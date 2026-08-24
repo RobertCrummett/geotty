@@ -74,6 +74,16 @@ static void scale_range(sc_app *a, double factor)
 
 /* --------------------------------------------------------------- geometry */
 
+/* Backends that draw real pixels need the terminal's cell size; the half-block
+   backend defines its own and must keep it, or every mouse coordinate would be
+   scaled by the font instead of by the two pixels a cell actually shows. */
+static void sync_cell_size(sc_app *a)
+{
+    if (a->gfx->fixed_cell) return;
+    a->gfx->cell_w = a->term.cell_w;
+    a->gfx->cell_h = a->term.cell_h;
+}
+
 static void fit_view(sc_app *a)
 {
     sc_view_fit(&a->view, a->raster->width, a->raster->height);
@@ -193,6 +203,7 @@ int sc_app_command(sc_app *a, const char *line)
         }
         a->gfx->destroy(a->gfx);
         a->gfx = g;
+        sync_cell_size(a);
         a->dirty = 1;
         status(a, "gfx %s", g->name);
         return 0;
@@ -409,8 +420,7 @@ static void handle_event(sc_app *a, const sc_input_event *ev)
 {
     if (ev->kind == SC_EV_PIXELSIZE) {
         if (sc_term_set_pixel_size(&a->term, ev->px_w, ev->px_h)) a->dirty = 1;
-        a->gfx->cell_w = a->term.cell_w;
-        a->gfx->cell_h = a->term.cell_h;
+        sync_cell_size(a);
         return;
     }
     if (a->cmd_mode) { handle_cmdline(a, ev); a->dirty = 1; return; }
@@ -560,6 +570,9 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
                  cfg->gfx_name);
         return -1;
     }
+    /* An explicit --gfx is an instruction, not a preference: only an
+       unspecified backend is subject to the capability probe. */
+    a->gfx_explicit = cfg->gfx_name && *cfg->gfx_name;
 
     a->cmap = sc_colormap_by_name(cfg->cmap_name ? cfg->cmap_name : "viridis");
     if (!a->cmap) {
@@ -591,9 +604,22 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
         return -1;
     }
     a->term_active = 1;
-    a->gfx->cell_w = a->term.cell_w;
-    a->gfx->cell_h = a->term.cell_h;
-    sc_term_query_pixel_size();
+
+    /* Ask before drawing.  A terminal that does not answer the graphics query
+       will not show a Kitty image either, and a viewer that renders nothing
+       at all is far worse than one that falls back to half-blocks. */
+    sc_term_probe(&a->term, &a->caps, 250);
+    if (!a->gfx_explicit && !a->caps.graphics &&
+        strcmp(a->gfx->name, "kitty") == 0) {
+        sc_gfx *g = sc_gfx_ansi_create();
+        a->gfx->destroy(a->gfx);
+        a->gfx = g;
+        status(a, a->caps.answered
+                      ? "no Kitty graphics here; using the half-block backend"
+                      : "terminal did not answer; using the half-block backend");
+    }
+    sync_cell_size(a);
+    if (!a->caps.px_w) sc_term_query_pixel_size();
 
     a->gfx->viewport(a->gfx, a->term.cols, a->term.rows - 1, &w, &h);
     a->view.w = w;

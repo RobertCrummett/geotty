@@ -104,13 +104,24 @@ moving the pointer moves the value readout.
 ## Terminals
 
 Developed against WezTerm on Windows, which supports the Kitty graphics
-protocol, mouse reporting and ConPTY. If pixel graphics do not appear, run
+protocol, mouse reporting and ConPTY.
+
+At startup `rv` asks the terminal whether it understands Kitty graphics and
+uses the half-block backend if it does not, so it shows something everywhere.
+`--gfx kitty` or `--gfx ansi` overrides that decision.
+
+If pixel graphics do not appear where you expected them, run
 
     build\termcheck.exe
-    build\termcheck.exe --gfx ansi
 
-to see which layer is at fault, and start `rv` with `--gfx ansi` in the
-meantime — the half-block fallback works in any truecolor terminal.
+which reports whether the query was answered and shows the terminal's reply to
+each image it draws rather than suppressing it.
+
+One Windows-specific trap is worth knowing about: a console program's output
+passes through ConPTY before reaching the terminal, and ConPTY may not forward
+the APC sequences the Kitty protocol is built from. The terminal can support
+the protocol and still never receive it. `termcheck` will say so, and the
+half-block fallback works in any truecolor terminal regardless.
 
 ## Documentation
 

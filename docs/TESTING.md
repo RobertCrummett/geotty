@@ -20,6 +20,9 @@ excuse for skipping it.
 - 2x2 pyramid means, including groups partly filled with nodata
 - tile cache hits, eviction and the level being part of the key
 - colormap endpoints and monotonicity, base64 vectors, the VT input decoder
+- the capability replies: a Kitty `OK`, a refusal and its reason, DA1, and
+  that other private sequences and other APCs are still skipped rather than
+  misread as keystrokes
 
 `tests\test_interaction.c` — the application, driven the way a user drives it.
 
@@ -40,7 +43,10 @@ through the real parser into the real handlers:
 - progressive loading: a cold view rendered with workers, then drained and
   re-rendered, must equal the frame a synchronous cache produces exactly, and
   a warm view must need no reads at all
-- the Kitty and half-block escape sequences, structurally
+- the Kitty and half-block escape sequences, structurally, including the
+  support query and that verbose mode really does unmute the transmit
+- that switching backend sizes the new one, and that the half-block backend
+  keeps its own 1x2 cell rather than being given the font's
 
 `tests\test_stress.c` — randomised and adversarial, fixed seed so failures
 reproduce.
@@ -129,11 +135,29 @@ of guessed at:
     build\termcheck.exe
     build\termcheck.exe --gfx ansi
 
-It reports the cell grid, the cell size in pixels and whether the terminal
-answered the pixel-size query, draws a test pattern, and echoes every decoded
-keypress and mouse event. Press `q` to quit.
+It reports the cell grid, the cell size in pixels, what the terminal said when
+asked about its capabilities, and the terminal's reply to each image it draws.
+It then draws a test pattern and echoes every decoded keypress and mouse
+event. Press `q` to quit.
 
-What to look for:
+Unlike `rv`, it never switches backend on its own: the point is to show what
+the terminal actually said.
+
+Read the two report lines first — they decide whether the rest is worth
+looking at:
+
+- **`kitty query: yes`** — the protocol reaches the terminal. If the test
+  pattern is still missing, the fault is ours, and the *reply to the last
+  drawn image* line says which key the terminal objected to.
+- **`kitty query: NO -- terminal replied, but not to the image query`** — the
+  terminal is answering queries, so the graphics query was seen and declined.
+  Either it has no Kitty support or something between us and it is eating APC
+  sequences. On Windows that something is usually ConPTY. Use `--gfx ansi`.
+- **`kitty query: NO -- terminal replied to nothing at all`** — nothing is
+  getting back, so the pixel-size query will have failed too and the cell size
+  is a guess. Check that this really is a terminal and not a pipe.
+
+If the query succeeds, the pattern should show:
 
 1. **An orange border on all four sides.** A missing edge means the image is
    being clipped or mis-sized.
@@ -142,7 +166,8 @@ What to look for:
 3. **A sharp checkerboard** below them. Blurring means the terminal is
    scaling the image; a moiré pattern means the cell size is wrong.
 4. **The pixel-size query is answered.** If it is not, the cell size falls
-   back to 10x20 and the aspect ratio will be wrong.
+   back to 10x20 and the aspect ratio will be wrong. This query is separate
+   from the graphics one and can fail on its own.
 5. **Keys decode correctly.** Arrows, shift-arrows, Ctrl combinations, page
    up and down, function keys, and a bare Escape (which should appear only
    after a short pause).

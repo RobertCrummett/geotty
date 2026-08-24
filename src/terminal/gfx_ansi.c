@@ -69,6 +69,7 @@ sc_gfx *sc_gfx_ansi_create(void)
     g->destroy = ansi_destroy;
     g->cell_w = 1;
     g->cell_h = 2;
+    g->fixed_cell = 1;
     return g;
 }
 

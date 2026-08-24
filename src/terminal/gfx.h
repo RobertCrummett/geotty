@@ -29,10 +29,25 @@ struct sc_gfx {
     void (*destroy)(sc_gfx *g);
 
     int cell_w, cell_h;   /* pixels per cell; the app keeps these current */
+
+    /* Set when cell_w/cell_h are a property of the backend rather than of the
+       terminal, so the app must not overwrite them with the real cell size.
+       The half-block backend is 1x2 by construction whatever the font is. */
+    int fixed_cell;
 };
 
 sc_gfx *sc_gfx_kitty_create(void);
 sc_gfx *sc_gfx_ansi_create(void);
+
+/* Appends the Kitty graphics support query.  The reply arrives through the
+   input parser as SC_EV_GRAPHICS; see sc_term_probe. */
+void sc_gfx_kitty_query(sc_buf *out);
+
+/* Stops suppressing the terminal's replies to ordinary draws, so that a
+   rejected image reports why instead of silently not appearing.  For
+   diagnosis only -- the viewer does not want a reply per frame.  Ignored by
+   backends other than Kitty. */
+void sc_gfx_kitty_set_verbose(sc_gfx *g, int on);
 
 /* name may be "kitty", "ansi", or NULL for the default. */
 sc_gfx *sc_gfx_create(const char *name);

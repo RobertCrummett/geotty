@@ -8,6 +8,8 @@
 
 #include "terminal/gfx.h"
 
+#include <string.h>
+
 #include "util/base64.h"
 
 #define CHUNK 4096          /* base64 characters per escape sequence */
@@ -17,7 +19,14 @@ typedef struct {
     char  *b64;
     size_t b64_cap;
     int    id;              /* id used by the frame on screen, 0 if none */
+    int    verbose;         /* let the terminal report errors back       */
 } kitty;
+
+/* Ignored for any other backend, so a caller need not check which it holds. */
+void sc_gfx_kitty_set_verbose(sc_gfx *g, int on)
+{
+    if (g && strcmp(g->name, "kitty") == 0) ((kitty *)g)->verbose = on;
+}
 
 static void kitty_viewport(sc_gfx *g, int cols, int rows, int *w, int *h)
 {
@@ -47,9 +56,10 @@ static void kitty_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb, int w, int h)
 
         if (first) {
             /* a=T transmit and display, f=24 RGB, q=2 suppress replies,
-               C=1 leave the cursor where it is. */
-            sc_buf_printf(out, "\x1b_Ga=T,f=24,s=%d,v=%d,i=%d,q=2,C=1,m=%d;",
-                          w, h, next_id, more);
+               C=1 leave the cursor where it is.  Dropping q=2 is how
+               termcheck gets the terminal to say why nothing appeared. */
+            sc_buf_printf(out, "\x1b_Ga=T,f=24,s=%d,v=%d,i=%d,%sC=1,m=%d;",
+                          w, h, next_id, k->verbose ? "" : "q=2,", more);
             first = 0;
         } else {
             sc_buf_printf(out, "\x1b_Gm=%d;", more);
@@ -62,6 +72,16 @@ static void kitty_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb, int w, int h)
     if (k->id)   /* retire the previous frame now the new one is up */
         sc_buf_printf(out, "\x1b_Ga=d,d=I,i=%d,q=2;\x1b\\", k->id);
     k->id = next_id;
+}
+
+void sc_gfx_kitty_query(sc_buf *out)
+{
+    /* Transmit a 1x1 image by direct payload and ask about it.  A terminal
+       that implements the protocol answers ESC _ G i=31;OK ST; one that does
+       not stays silent, as does anything in between that eats APC sequences.
+       No q= here: this is the one place a reply is wanted.  a=q makes it a
+       query only, so nothing is stored and nothing is drawn. */
+    sc_buf_puts(out, "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\");
 }
 
 static void kitty_clear(sc_gfx *g, sc_buf *out)

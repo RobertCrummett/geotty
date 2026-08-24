@@ -96,6 +96,12 @@ static void describe(char *out, int outsz, const sc_input_event *ev)
         snprintf(out, (size_t)outsz, "reply: text area %dx%d px",
                  ev->px_w, ev->px_h);
         break;
+    case SC_EV_GRAPHICS:
+        snprintf(out, (size_t)outsz, "graphics reply: %s", ev->text);
+        break;
+    case SC_EV_DA:
+        snprintf(out, (size_t)outsz, "reply: device attributes");
+        break;
     default:
         snprintf(out, (size_t)outsz, "?");
         break;
@@ -105,6 +111,7 @@ static void describe(char *out, int outsz, const sc_input_event *ev)
 int main(int argc, char **argv)
 {
     sc_term term;
+    sc_term_caps caps;
     sc_gfx *gfx;
     sc_input in;
     sc_buf out;
@@ -112,8 +119,8 @@ int main(int argc, char **argv)
     int rgb_w = 0, rgb_h = 0;
     const char *gfx_name = NULL;
     char last[128] = "(press keys; q quits)";
+    char draw_reply[64] = "(none yet)";
     int quit = 0, replied = 0, frames = 0;
-    uint64_t started;
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--gfx") == 0 && i + 1 < argc) gfx_name = argv[++i];
@@ -136,8 +143,17 @@ int main(int argc, char **argv)
     }
     memset(&out, 0, sizeof out);
     sc_input_init(&in);
-    sc_term_query_pixel_size();
-    started = sc_time_ns();
+
+    /* Ask first, then draw.  termcheck deliberately does not switch backend on
+       the answer the way rv does: the point here is to show what the terminal
+       said, not to paper over it. */
+    sc_term_probe(&term, &caps, 500);
+    replied = caps.px_w > 0;
+
+    /* Let the terminal complain about the real draws too.  If the query said
+       yes but nothing appears, the reason arrives here instead of being
+       swallowed. */
+    sc_gfx_kitty_set_verbose(gfx, 1);
 
     while (!quit) {
         char bytes[1024];
@@ -145,8 +161,10 @@ int main(int argc, char **argv)
         int n, w, h, img_rows = term.rows - 5;
 
         if (img_rows < 1) img_rows = 1;
-        gfx->cell_w = term.cell_w;
-        gfx->cell_h = term.cell_h;
+        if (!gfx->fixed_cell) {
+            gfx->cell_w = term.cell_w;
+            gfx->cell_h = term.cell_h;
+        }
         gfx->viewport(gfx, term.cols, img_rows, &w, &h);
         if (w != rgb_w || h != rgb_h) {
             rgb = sc_xrealloc(rgb, (size_t)w * h * 3);
@@ -159,20 +177,25 @@ int main(int argc, char **argv)
         sc_term_home(&out);
         gfx->draw(gfx, &out, rgb, rgb_w, rgb_h);
 
-        sc_term_move(&out, term.rows - 3, 1);
+        sc_term_move(&out, term.rows - 4, 1);
         sc_term_reset_style(&out);
         sc_term_clear_line(&out);
         sc_buf_printf(&out, "backend %-6s  grid %dx%d cells  cell %dx%d px  "
                             "image %dx%d px  frame %d",
                       gfx->name, term.cols, term.rows, term.cell_w, term.cell_h,
                       rgb_w, rgb_h, frames);
+        sc_term_move(&out, term.rows - 3, 1);
+        sc_term_clear_line(&out);
+        sc_buf_printf(&out, "kitty query: %-44s  pixel size: %s",
+                      caps.graphics
+                          ? "yes"
+                          : (caps.answered
+                                 ? "NO -- terminal replied, but not to the image query"
+                                 : "NO -- terminal replied to nothing at all"),
+                      replied ? "answered" : "no reply (fallback cell size)");
         sc_term_move(&out, term.rows - 2, 1);
         sc_term_clear_line(&out);
-        sc_buf_printf(&out, "pixel-size query: %s",
-                      replied ? "answered"
-                              : (sc_time_ns() - started > 1000000000ull
-                                     ? "no reply (using fallback cell size)"
-                                     : "waiting..."));
+        sc_buf_printf(&out, "reply to the last drawn image: %s", draw_reply);
         sc_term_move(&out, term.rows - 1, 1);
         sc_term_clear_line(&out);
         sc_buf_printf(&out, "last input: %s", last);
@@ -187,11 +210,16 @@ int main(int argc, char **argv)
         if (n > 0) {
             sc_input_feed(&in, bytes, n);
             while (sc_input_next(&in, &ev)) {
-                describe(last, sizeof last, &ev);
+                /* A per-frame graphics reply has its own line; it must not
+                   push the user's own keystrokes off the input line. */
+                if (ev.kind != SC_EV_GRAPHICS)
+                    describe(last, sizeof last, &ev);
                 if (ev.kind == SC_EV_PIXELSIZE) {
                     replied = 1;
                     sc_term_set_pixel_size(&term, ev.px_w, ev.px_h);
                 }
+                if (ev.kind == SC_EV_GRAPHICS)
+                    snprintf(draw_reply, sizeof draw_reply, "%s", ev.text);
                 if (ev.kind == SC_EV_KEY && (ev.ch == 'q' || ev.ch == 'Q'))
                     quit = 1;
                 if (ev.kind == SC_EV_KEY && ev.ch == 'c' &&
@@ -215,5 +243,12 @@ int main(int argc, char **argv)
     printf("termcheck: %d frames, cell size %dx%d px, pixel query %s\n",
            frames, term.cell_w, term.cell_h,
            replied ? "answered" : "unanswered");
+    printf("kitty graphics: %s\n",
+           caps.graphics
+               ? "supported"
+               : (caps.answered
+                      ? "not supported here, or stripped before reaching the "
+                        "terminal -- run with --gfx ansi"
+                      : "no reply to any query"));
     return 0;
 }

@@ -28,6 +28,25 @@ void sc_term_query_pixel_size(void);
 /* Records a reply and recomputes cell_w/cell_h.  Returns 1 if they changed. */
 int  sc_term_set_pixel_size(sc_term *t, int px_w, int px_h);
 
+/* What the terminal admitted to when asked. */
+typedef struct {
+    int answered;    /* replied to anything at all                    */
+    int graphics;    /* acknowledged the Kitty graphics query         */
+    int px_w, px_h;  /* text area in pixels, 0 if that went unanswered */
+} sc_term_caps;
+
+/* Asks what the terminal supports and waits briefly for the answers.
+ *
+ * Queries are answered in order, so a DA1 reply is proof that the graphics
+ * query was seen and declined rather than merely slow -- which is the only
+ * way to distinguish a terminal without pixel graphics from a pass-through
+ * layer that swallows APC sequences before they ever arrive.  Either way the
+ * conclusion is the same and correct: do not use Kitty graphics.
+ *
+ * Keystrokes arriving during the probe are discarded.  It runs before the
+ * first frame and normally finishes in a few milliseconds. */
+void sc_term_probe(sc_term *t, sc_term_caps *caps, int timeout_ms);
+
 void sc_term_flush(sc_buf *b);
 
 /* Escape-sequence helpers, all appending to b. */

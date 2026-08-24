@@ -551,9 +551,35 @@ static void test_input(void)
     CHECK(sc_input_next(&in, &ev) && ev.ch == 'k');
     CHECK(!sc_input_next(&in, &ev));
 
-    /* Unknown sequences are skipped, not misread as keys. */
+    /* A DA1 reply is an event now: it is the backstop that proves the
+       terminal answered a query round, so the probe must see it. */
     sc_input_init(&in);
     sc_input_feed(&in, "\x1b[?1;2c" "z", 8);
+    CHECK(sc_input_next(&in, &ev) && ev.kind == SC_EV_DA);
+    CHECK(sc_input_next(&in, &ev) && ev.kind == SC_EV_KEY && ev.ch == 'z');
+
+    /* Other private sequences are still skipped, not misread as keys. */
+    sc_input_init(&in);
+    sc_input_feed(&in, "\x1b[?25h" "z", 7);
+    CHECK(sc_input_next(&in, &ev) && ev.kind == SC_EV_KEY && ev.ch == 'z');
+
+    /* The Kitty graphics reply, which is what tells us pixel graphics are
+       actually reaching the terminal. */
+    sc_input_init(&in);
+    sc_input_feed(&in, "\x1b_Gi=31;OK\x1b\\" "z", 13);
+    CHECK(sc_input_next(&in, &ev) && ev.kind == SC_EV_GRAPHICS && ev.ok);
+    CHECK(sc_input_next(&in, &ev) && ev.kind == SC_EV_KEY && ev.ch == 'z');
+
+    /* A refusal is an answer too, and must not read as support.  The reason
+       is what termcheck shows, so it has to survive the parser. */
+    sc_input_init(&in);
+    sc_input_feed(&in, "\x1b_Gi=31;ENOTSUP:nope\x1b\\", 22);
+    CHECK(sc_input_next(&in, &ev) && ev.kind == SC_EV_GRAPHICS && !ev.ok);
+    CHECK(strcmp(ev.text, "ENOTSUP:nope") == 0);
+
+    /* Any other APC is still skipped. */
+    sc_input_init(&in);
+    sc_input_feed(&in, "\x1b_Xhello\x1b\\" "z", 11);
     CHECK(sc_input_next(&in, &ev) && ev.kind == SC_EV_KEY && ev.ch == 'z');
 }
 

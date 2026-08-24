@@ -69,6 +69,32 @@ finer tiles behind it unprobed, so the picture would take one frame per tile
 to sharpen instead of one frame.
 
 
+## Capability detection
+
+The terminal is asked what it supports before the first frame: the Kitty
+graphics support query, the text-area pixel size, and DA1 as a backstop.
+Replies arrive in order, so a DA1 reply is proof that the graphics query was
+seen and declined rather than merely slow. Without that backstop there is no
+way to distinguish a terminal that has no pixel graphics from one that simply
+has not answered yet, and the difference decides which backend to use.
+
+This matters more on Windows than elsewhere. A console program does not talk
+to the terminal directly: ConPTY sits in between, and it does not necessarily
+forward APC sequences, which is what the Kitty protocol is made of. A terminal
+can therefore support the protocol perfectly and still never see it. The probe
+reports the same result either way, and that result is the correct one — do
+not use Kitty graphics here.
+
+A backend that was not named on the command line is then chosen from the
+answer. An explicit `--gfx` is an instruction, not a preference, and is never
+overridden: someone debugging the Kitty path needs to be able to select it on
+a terminal that has just denied supporting it.
+
+`termcheck` deliberately does not switch backends, since hiding the problem is
+the opposite of its purpose. It also stops suppressing the terminal's replies
+to ordinary draws — the viewer sends `q=2` because it does not want a reply
+per frame, but that also silences the reason an image was rejected.
+
 ## Terminal input
 
 Input is read on a dedicated thread into a ring buffer. The UI thread waits

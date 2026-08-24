@@ -342,8 +342,12 @@ static void test_commands(void)
     /* Switching backend keeps the app alive. */
     CHECK(sc_app_command(&a, "gfx ansi") == 0);
     CHECK(strcmp(a.gfx->name, "ansi") == 0);
+    CHECK(a.gfx->cell_w == 1 && a.gfx->cell_h == 2);
     CHECK(sc_app_command(&a, "gfx kitty") == 0);
     CHECK(strcmp(a.gfx->name, "kitty") == 0);
+    /* Switching backends must size the new one, not leave it at its default
+       until the next pixel-size reply happens to arrive. */
+    CHECK(a.gfx->cell_w == a.term.cell_w && a.gfx->cell_h == a.term.cell_h);
     CHECK(sc_app_command(&a, "gfx sixel") == -1);
     CHECK(strcmp(a.gfx->name, "kitty") == 0);   /* unchanged after a refusal */
 
@@ -630,6 +634,27 @@ static void test_gfx_output(void)
     CHECK(strstr(b.data, "i=2,") != NULL);
     CHECK(strstr(b.data, "a=d,d=I,i=1,") != NULL);
 
+    /* The support query must ask for a reply, so no q=2 on this one, and must
+       not draw anything: a=q queries, t=d keeps the payload inline. */
+    sc_buf_clear(&b);
+    sc_gfx_kitty_query(&b);
+    CHECK(strstr(b.data, "a=q") != NULL);
+    CHECK(strstr(b.data, "q=2") == NULL);
+    CHECK(strstr(b.data, "a=T") == NULL);
+    CHECK(strstr(b.data, "\x1b\\") != NULL);
+
+    /* Verbose mode stops suppressing replies, so a rejected image can say
+       why instead of just not appearing. */
+    sc_gfx_kitty_set_verbose(g, 1);
+    sc_buf_clear(&b);
+    g->draw(g, &b, rgb, 2, 2);
+    CHECK(strstr(b.data, "a=T,f=24,s=2,v=2,") != NULL);
+    CHECK(strstr(b.data, "q=2,C=1") == NULL);   /* the transmit is unmuted */
+    sc_gfx_kitty_set_verbose(g, 0);
+    sc_buf_clear(&b);
+    g->draw(g, &b, rgb, 2, 2);
+    CHECK(strstr(b.data, "q=2,C=1") != NULL);
+
     /* Large images are split into chunks, all but the last marked m=1. */
     {
         int n = 400 * 400;
@@ -656,6 +681,9 @@ static void test_gfx_output(void)
         g->viewport(g, 80, 24, &w, &h);
         CHECK(w == 80 && h == 48);
     }
+    /* Its cell size is a property of the backend, not of the font, and the
+       app must be told to leave it alone or mouse coordinates go wrong. */
+    CHECK(g->fixed_cell && g->cell_w == 1 && g->cell_h == 2);
     sc_buf_clear(&b);
     {
         uint8_t px[2 * 2 * 3];

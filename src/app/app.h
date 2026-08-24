@@ -70,6 +70,8 @@ typedef struct {
 
     double frame_ms;
     int    term_active;
+    int    gfx_explicit;  /* the backend was named, so do not override it */
+    sc_term_caps caps;    /* what the terminal answered at startup       */
     int    pending;      /* tiles still loading, as of the last frame */
 } sc_app;
 

@@ -12,7 +12,9 @@ typedef enum {
     SC_EV_KEY,        /* ch holds a Unicode codepoint  */
     SC_EV_SPECIAL,    /* ch holds one of SC_K_*        */
     SC_EV_MOUSE,
-    SC_EV_PIXELSIZE   /* reply to the window size query */
+    SC_EV_PIXELSIZE,  /* reply to the window size query        */
+    SC_EV_GRAPHICS,   /* reply to the Kitty graphics query     */
+    SC_EV_DA          /* reply to Send Device Attributes (DA1) */
 } sc_ev_kind;
 
 enum {
@@ -39,6 +41,8 @@ typedef struct {
     int        wheel;     /* +1 up, -1 down                */
 
     int        px_w, px_h;
+    int        ok;        /* SC_EV_GRAPHICS: the terminal said OK      */
+    char       text[32];  /* SC_EV_GRAPHICS: its reply, e.g. "EINVAL"  */
 } sc_input_event;
 
 #define SC_INPUT_BUF 256

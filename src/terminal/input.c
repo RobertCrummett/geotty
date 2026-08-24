@@ -146,6 +146,13 @@ static int parse_csi(sc_input *in, sc_input_event *ev, int *produced)
         return i;
     }
 
+    if (priv == '?' && final == 'c') {            /* DA1 reply */
+        memset(ev, 0, sizeof *ev);
+        ev->kind = SC_EV_DA;
+        *produced = 1;
+        return i;
+    }
+
     if (priv) return i;                           /* ignore other private */
 
     switch (final) {
@@ -221,9 +228,33 @@ int sc_input_next(sc_input *in, sc_input_event *ev)
             if (in->buf[1] == 'P' || in->buf[1] == ']' || in->buf[1] == '_') {
                 /* DCS/OSC/APC: skip to ST or BEL, or wait for more. */
                 for (int i = 2; i < in->len; i++) {
-                    if (in->buf[i] == 0x07) { consume(in, i + 1); goto again; }
-                    if (in->buf[i] == 0x1b && i + 1 < in->len &&
-                        in->buf[i + 1] == '\\') { consume(in, i + 2); goto again; }
+                    int end = 0;
+                    if (in->buf[i] == 0x07) end = i + 1;
+                    else if (in->buf[i] == 0x1b && i + 1 < in->len &&
+                             in->buf[i + 1] == '\\') end = i + 2;
+                    if (!end) continue;
+
+                    /* The one APC worth understanding: the Kitty graphics
+                       reply, ESC _ G <keys> ; <status> ST.  Its absence is
+                       what tells us the protocol is not getting through. */
+                    if (in->buf[1] == '_' && in->buf[2] == 'G') {
+                        int s = 3, n;
+                        while (s < i && in->buf[s] != ';') s++;
+                        s++;                       /* past the ';' */
+                        n = i - s;
+                        if (n < 0) n = 0;
+                        if (n > (int)sizeof ev->text - 1)
+                            n = (int)sizeof ev->text - 1;
+                        memset(ev, 0, sizeof *ev);
+                        ev->kind = SC_EV_GRAPHICS;
+                        memcpy(ev->text, in->buf + s, (size_t)n);
+                        ev->text[n] = 0;
+                        ev->ok = strcmp(ev->text, "OK") == 0;
+                        consume(in, end);
+                        return 1;
+                    }
+                    consume(in, end);
+                    goto again;
                 }
                 return 0;
             }

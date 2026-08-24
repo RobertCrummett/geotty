@@ -1,6 +1,10 @@
 #include "terminal/term.h"
 
+#include <string.h>
+
 #include "platform/platform.h"
+#include "terminal/gfx.h"
+#include "terminal/input.h"
 
 /* Used until the terminal answers the pixel-size query.  A wrong guess only
    affects the aspect ratio of the first frame. */
@@ -79,6 +83,51 @@ int sc_term_set_pixel_size(sc_term *t, int px_w, int px_h)
     t->cell_w = cw;
     t->cell_h = ch;
     return 1;
+}
+
+void sc_term_probe(sc_term *t, sc_term_caps *caps, int timeout_ms)
+{
+    sc_buf    q;
+    sc_input  in;
+    uint64_t  deadline;
+    int       done = 0;
+
+    memset(caps, 0, sizeof *caps);
+    memset(&q, 0, sizeof q);
+    sc_input_init(&in);
+
+    sc_gfx_kitty_query(&q);
+    sc_buf_puts(&q, "\x1b[14t");        /* text area in pixels */
+    sc_buf_puts(&q, "\x1b[c");          /* DA1: the backstop   */
+    sc_term_flush(&q);
+    sc_buf_free(&q);
+
+    deadline = sc_time_ns() + (uint64_t)timeout_ms * 1000000ull;
+    while (!done) {
+        char bytes[256];
+        sc_input_event ev;
+        uint64_t now = sc_time_ns();
+        int n;
+
+        if (now >= deadline) break;
+        n = sc_console_read(bytes, sizeof bytes,
+                            (int)((deadline - now) / 1000000ull) + 1);
+        if (n <= 0) continue;
+        sc_input_feed(&in, bytes, n);
+        while (sc_input_next(&in, &ev)) {
+            if (ev.kind == SC_EV_GRAPHICS) {
+                caps->graphics = ev.ok;
+            } else if (ev.kind == SC_EV_PIXELSIZE) {
+                caps->px_w = ev.px_w;
+                caps->px_h = ev.px_h;
+                sc_term_set_pixel_size(t, ev.px_w, ev.px_h);
+            } else if (ev.kind == SC_EV_DA) {
+                caps->answered = 1;
+                done = 1;
+                break;
+            }
+        }
+    }
 }
 
 void sc_term_flush(sc_buf *b)
