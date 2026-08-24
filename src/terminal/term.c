@@ -5,6 +5,7 @@
 #include "platform/platform.h"
 #include "terminal/gfx.h"
 #include "terminal/input.h"
+#include "util/log.h"
 
 /* Used until the terminal answers the pixel-size query.  A wrong guess only
    affects the aspect ratio of the first frame. */
@@ -73,6 +74,7 @@ int sc_term_poll_size(sc_term *t)
 void sc_term_query_pixel_size(void)
 {
     static const char q[] = "\x1b[14t";
+    sc_log("asking for the text area in pixels");
     raw_write(q, sizeof q - 1);
 }
 
@@ -80,10 +82,20 @@ int sc_term_set_pixel_size(sc_term *t, int px_w, int px_h)
 {
     int cw, ch;
 
-    if (px_w <= 0 || px_h <= 0 || t->cols <= 0 || t->rows <= 0) return 0;
+    if (px_w <= 0 || px_h <= 0 || t->cols <= 0 || t->rows <= 0) {
+        sc_log("pixelsize rejected: %dx%d px over %dx%d cells",
+               px_w, px_h, t->cols, t->rows);
+        return 0;
+    }
     cw = px_w / t->cols;
     ch = px_h / t->rows;
-    if (cw < 2 || ch < 2) return 0;
+    if (cw < 2 || ch < 2) {
+        sc_log("pixelsize rejected: %dx%d px over %dx%d cells is cell %dx%d",
+               px_w, px_h, t->cols, t->rows, cw, ch);
+        return 0;
+    }
+    sc_log("pixelsize accepted: %dx%d px over %dx%d cells -> cell %dx%d",
+           px_w, px_h, t->cols, t->rows, cw, ch);
     t->px_w = px_w;
     t->px_h = px_h;
     if (cw == t->cell_w && ch == t->cell_h) return 0;
@@ -106,6 +118,8 @@ void sc_term_probe(sc_term *t, sc_term_caps *caps, int timeout_ms)
     sc_gfx_kitty_query(&q);
     sc_buf_puts(&q, "\x1b[14t");        /* text area in pixels */
     sc_buf_puts(&q, "\x1b[c");          /* DA1: the backstop   */
+    sc_log("probe: asking, %dx%d cells, timeout %d ms",
+           t->cols, t->rows, timeout_ms);
     sc_term_flush(&q);
     sc_buf_free(&q);
 
@@ -116,21 +130,45 @@ void sc_term_probe(sc_term *t, sc_term_caps *caps, int timeout_ms)
         uint64_t now = sc_time_ns();
         int n;
 
-        if (now >= deadline) break;
+        if (now >= deadline) {
+            sc_log("probe: no more replies, gave up after %d ms", timeout_ms);
+            break;
+        }
         n = sc_console_read(bytes, sizeof bytes,
                             (int)((deadline - now) / 1000000ull) + 1);
         if (n <= 0) continue;
         sc_input_feed(&in, bytes, n);
         while (sc_input_next(&in, &ev)) {
             if (ev.kind == SC_EV_GRAPHICS) {
+                sc_log("probe: kitty graphics reply, ok=%d", ev.ok);
                 caps->graphics = ev.ok;
             } else if (ev.kind == SC_EV_PIXELSIZE) {
                 caps->px_w = ev.px_w;
                 caps->px_h = ev.px_h;
                 sc_term_set_pixel_size(t, ev.px_w, ev.px_h);
             } else if (ev.kind == SC_EV_DA) {
+                sc_log("probe: DA1, sixel=%d", ev.ok);
                 caps->answered = 1;
                 caps->sixel = ev.ok;
+                /* A terminal that answers DA1 and nothing else must not cost
+                   the whole budget, so give the pixel size a short grace
+                   rather than the remaining timeout.  Measured round trip on
+                   the development machine is 20-35 ms. */
+                if (!caps->px_w) {
+                    uint64_t grace = sc_time_ns() + 120000000ull;
+                    if (grace < deadline) deadline = grace;
+                }
+            }
+            /* Stop once both answers are in, not merely when DA1 arrives.
+               DA1 was meant to be a backstop that could only reply after the
+               earlier queries -- and on Windows it is not, because ConPTY
+               answers DA1 from its own screen model in a fraction of a
+               millisecond while the pixel-size query travels on to the real
+               terminal and comes back tens of milliseconds later.  Stopping at
+               DA1 therefore threw away the cell size, and every first frame
+               was drawn against the fallback guess. */
+            if (caps->answered && caps->px_w) {
+                sc_log("probe: both answers in");
                 done = 1;
                 break;
             }

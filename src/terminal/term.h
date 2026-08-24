@@ -38,11 +38,19 @@ typedef struct {
 
 /* Asks what the terminal supports and waits briefly for the answers.
  *
- * Queries are answered in order, so a DA1 reply is proof that the graphics
- * query was seen and declined rather than merely slow -- which is the only
- * way to distinguish a terminal without pixel graphics from a pass-through
- * layer that swallows APC sequences before they ever arrive.  Either way the
- * conclusion is the same and correct: do not use Kitty graphics.
+ * DA1 goes last as a backstop: a terminal answers queries in order, so a DA1
+ * reply is proof that the graphics query was seen and declined rather than
+ * merely slow -- which is the only way to distinguish a terminal without pixel
+ * graphics from a pass-through layer that swallows APC sequences before they
+ * ever arrive.  Either way the conclusion is the same and correct: do not use
+ * Kitty graphics.
+ *
+ * On Windows that ordering does not hold, and it is worth knowing why.  ConPTY
+ * answers DA1 itself, from its own screen model, in a fraction of a
+ * millisecond -- so the "backstop" can arrive long before the queries it was
+ * supposed to bound, and the Sixel bit in it describes ConPTY rather than the
+ * terminal.  The probe therefore waits for the pixel size as well, with a
+ * short grace period once DA1 is in.
  *
  * Keystrokes arriving during the probe are discarded.  It runs before the
  * first frame and normally finishes in a few milliseconds. */

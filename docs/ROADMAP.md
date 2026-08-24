@@ -116,14 +116,18 @@ of them is a rewrite.
 
 *Nothing else matters until what is on screen is right on the machines we have.*
 
-- Fix the viewport sizing defect (below): the image renders at the 10x20
-  fallback cell size instead of the terminal's real cell size, so it occupies a
-  fraction of the window.
+- ~~Fix the viewport sizing defect: the image renders at the 10x20 fallback
+  cell size instead of the terminal's real cell size.~~ Done. Two causes: the
+  capability probe stopped as soon as DA1 arrived, and ConPTY answers DA1
+  itself in a tenth of a millisecond, so the cell size that came back 30 ms
+  later was never collected; and the fit computed against the provisional
+  viewport was never revised once the real size landed.
 - Screenshot-verify every backend at several window sizes and after a resize,
   and record the verdicts in `TESTING.md`.
-- Decide the default text backend on evidence: probe for sextant glyph support
-  (draw one, ask where the cursor ended up, compare — the same trick that
-  detects wide-character handling), and default to sextants where it succeeds.
+- Decide the default text backend on evidence. The obvious probe — draw a
+  sextant and ask where the cursor ended up — is not available to us: ConPTY
+  answers `CSI 6n` itself, so the reply describes ConPTY and not the terminal.
+  Some other signal is needed, or the choice has to be a setting.
 - Terminal resize under load: no scrolling, no stale status lines, no torn
   frame, no leaked Kitty placements.
 - Wide-character file paths. `survey (2024).rvr` works today; a path with a
@@ -228,17 +232,16 @@ These are the numbers a change must not regress:
 Kept here rather than in an issue tracker because there is one developer and
 this file is version-controlled.
 
-- **Viewport sizing.** `rv` draws at the fallback 10x20 cell size instead of
-  the terminal's real cell size: an 80x23 window of 22x43 cells gets an
-  800x460 image where 1760x946 was available. The arithmetic identifies the
-  cause exactly; the reply to `CSI 14 t` is either not arriving in `rv` or
-  being rejected by `sc_term_set_pixel_size`. `termcheck` gets it right, and
-  the difference between the two is the whole diagnosis. **Phase A, first.**
 - **File paths are ANSI**, so a non-ASCII path cannot be opened on Windows.
 - **Kitty placements can outlive a crash.** Normal exit deletes them; an
   abnormal one leaves the image on the terminal.
 - **No sextant capability probe**, so three times the detail sits behind a
   manual switch.
+- **`passthru` reports drawn/not-drawn from the cursor position**, which ConPTY
+  answers itself, so those verdicts are meaningless on Windows. The
+  sequence-class round trip it also measures is sound.
+- **Sixel support is read from a DA1 that ConPTY writes**, so the answer
+  describes ConPTY rather than the terminal.
 
 ## Decisions still open
 

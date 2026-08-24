@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "app/app.h"
+#include "util/log.h"
 #include "util/util.h"
 
 static const char USAGE[] =
@@ -39,6 +40,10 @@ int main(int argc, char **argv)
     int i;
 
     memset(&cfg, 0, sizeof cfg);
+
+    /* Nothing can be printed while the alternate screen is up, so anything we
+       would want to know about a run goes here instead.  Unset means off. */
+    sc_log_open(getenv("SCINTILLA_LOG"));
 
     for (i = 1; i < argc; i++) {
         const char *arg = argv[i];
@@ -93,5 +98,6 @@ int main(int argc, char **argv)
     }
     sc_app_run(&app);
     sc_app_close(&app);
+    sc_log_close();
     return 0;
 }

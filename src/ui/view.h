@@ -47,6 +47,15 @@ void sc_view_to_screen(const sc_view *v, double rx, double ry,
 /* Frames the whole raster with a little margin. */
 void sc_view_fit(sc_view *v, int64_t rw, int64_t rh);
 
+/* Changes the viewport size, keeping the centre and keeping whatever world
+   region was visible visible.  A view framing the whole dataset still frames
+   it afterwards; a view zoomed into a feature keeps that feature and gains the
+   extra pixels as extra surroundings, rather than losing its place.
+   That also repairs a view fitted against a provisional viewport size, which
+   is what the first frame always has: the terminal has not yet said how big a
+   character cell is when the first fit happens. */
+void sc_view_resize(sc_view *v, int w, int h);
+
 /* Sets scale to 1:1 about the viewport centre. */
 void sc_view_reset_zoom(sc_view *v);
 

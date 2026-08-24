@@ -28,10 +28,15 @@ typedef struct {
     sc_buf png;         /* the encoded frame, reused between frames */
     char  *b64;
     size_t b64_cap;
+    int    cols, rows;  /* the cell box the last viewport asked for */
 } iterm;
 
 static void iterm_viewport(sc_gfx *g, int cols, int rows, int *w, int *h)
 {
+    iterm *t = (iterm *)g;
+
+    t->cols = cols;
+    t->rows = rows;
     *w = cols * (g->cell_w > 0 ? g->cell_w : 1);
     *h = rows * (g->cell_h > 0 ? g->cell_h : 1);
 }
@@ -53,11 +58,20 @@ static void iterm_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb, int w, int h)
 
     sc_buf_reserve(out, enc + 128);
     sc_gfx_show_cursor(out);
-    /* Sizes in pixels rather than cells, so the image lands exactly where the
-       renderer drew it and does not depend on the terminal's idea of a cell. */
-    sc_buf_printf(out, "\x1b]1337;File=inline=1;width=%dpx;height=%dpx;"
+    /* The size is given in cells.  A bare number is cells in this protocol and
+       Npx is pixels; both were measured against a ruler of known length in the
+       same frame, and they land identically, so this is a choice between two
+       correct answers rather than a fix.  Cells win on one point: it is the
+       grid the status line is positioned in, so the image can never disagree
+       with the row the status line occupies -- while our pixel figure comes
+       from an integer division of the text-area size and can be a few pixels
+       short of the cells it is meant to cover.  The frame's own dimensions
+       still decide the detail, and preserveAspectRatio=0 makes the two meet
+       exactly. */
+    sc_buf_printf(out, "\x1b]1337;File=inline=1;width=%d;height=%d;"
                        "preserveAspectRatio=0;doNotMoveCursor=1;size=%zu:",
-                  w, h, t->png.len);
+                  t->cols > 0 ? t->cols : 1, t->rows > 0 ? t->rows : 1,
+                  t->png.len);
     sc_buf_append(out, t->b64, enc);
     sc_buf_append(out, "\x07", 1);      /* BEL: the form iTerm2 documents */
     sc_gfx_hide_cursor(out);

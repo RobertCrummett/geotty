@@ -29,6 +29,7 @@ endforeach()
 
 add_library(scintilla_core STATIC
     src/util/util.c
+    src/util/log.c
     src/util/base64.c
     src/util/png.c
     src/geo/geo.c

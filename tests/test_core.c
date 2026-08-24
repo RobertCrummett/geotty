@@ -148,6 +148,60 @@ static void test_view(void)
     CHECK(v.cx <= 1000 + v.w * 0.5 + 1);
     CHECK(v.cy >= -(v.h * 0.5) - 1);
 
+    /* Resizing the viewport keeps the region that was on screen on screen.
+       Both axes grow by the same factor here, so the scale follows exactly and
+       a fitted view stays fitted -- which is what repairs the first frame,
+       drawn before the terminal has said how big a character cell is. */
+    sc_view_init(&v, 800, 460);
+    sc_view_fit(&v, 3000, 2400);
+    {
+        double fitted = v.scale, x0, y0, x1, y1, nx0, ny0, nx1, ny1;
+
+        sc_view_bounds(&v, &x0, &y0, &x1, &y1);
+        sc_view_resize(&v, 1760, 989);
+        CHECK(v.w == 1760 && v.h == 989);
+        CHECK_NEAR(v.scale, fitted * 460.0 / 989.0, 1e-9);
+        sc_view_bounds(&v, &nx0, &ny0, &nx1, &ny1);
+        /* y was the binding axis before and after, so it is preserved
+           exactly; x can only have gained. */
+        CHECK_NEAR(ny0, y0, 1e-6);
+        CHECK_NEAR(ny1, y1, 1e-6);
+        CHECK(nx0 <= x0 + 1e-6 && nx1 >= x1 - 1e-6);
+    }
+
+    /* Growing one axis alone reveals more data rather than rescaling: there
+       is no scale that keeps the old region and uses the new width without
+       cropping the height. */
+    sc_view_init(&v, 800, 600);
+    v.cx = 100; v.cy = 50; v.scale = 2.0;
+    sc_view_resize(&v, 1600, 600);
+    CHECK_NEAR(v.scale, 2.0, 1e-12);
+    CHECK_NEAR(v.cx, 100, 1e-12);
+    CHECK_NEAR(v.cy, 50, 1e-12);
+
+    /* Shrinking is the same rule in reverse: the region survives, so the
+       scale has to coarsen. */
+    sc_view_init(&v, 800, 600);
+    v.cx = 0; v.cy = 0; v.scale = 1.0;
+    sc_view_resize(&v, 400, 300);
+    CHECK_NEAR(v.scale, 2.0, 1e-12);
+
+    /* Non-square pixels use the same y scale the rest of the view does. */
+    sc_view_init(&v, 800, 600);
+    sc_view_set_par(&v, 2.0);
+    v.scale = 2.0;
+    sc_view_resize(&v, 400, 600);
+    CHECK_NEAR(v.scale, 4.0, 1e-12);
+
+    /* Degenerate sizes are ignored rather than turned into a NaN scale. */
+    sc_view_init(&v, 800, 600);
+    v.scale = 3.0;
+    sc_view_resize(&v, 0, 600);
+    CHECK(v.w == 800 && v.h == 600);
+    CHECK_NEAR(v.scale, 3.0, 0.0);
+    sc_view_resize(&v, 800, -4);
+    CHECK(v.w == 800 && v.h == 600);
+
     /* Non-square screen pixels.  The text backends subdivide a character
        cell, so a screen pixel is generally taller than it is wide, and the
        view has to stretch y to keep a raster pixel square on the glass. */

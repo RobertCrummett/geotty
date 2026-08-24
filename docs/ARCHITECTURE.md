@@ -94,6 +94,21 @@ to follow the *finer* of the two axes. Choosing it from the y scale alone
 would pick a level that is adequate vertically while quietly blurring the
 horizontal detail the view is showing.
 
+## The first frame is drawn before the terminal has answered
+
+Nothing can be drawn until the cell size is known, and the cell size arrives
+tens of milliseconds after the program starts -- later still if the terminal is
+slow, and never if it does not implement the query. Waiting for it would trade
+a correct first frame for a blank window.
+
+So the first frame is drawn against a guess, and the guess is corrected in
+place: `sc_view_resize` changes the viewport while keeping the world region
+that was on screen on screen, choosing the scale that just contains it. A view
+framing the whole dataset still frames it afterwards; a view zoomed into a
+feature keeps the feature and gains the extra pixels as surroundings. The same
+function handles a terminal resize, and a `--goto` position survives both,
+which the old path -- refit on attach -- silently discarded.
+
 ## An image must be emitted with the cursor visible
 
 This one cost more than it should have, so it is written down.
@@ -117,6 +132,17 @@ evidence was "the user says nothing appears". What settled it was making the
 terminal observable -- see `tools/shot.ps1`, which runs a command in a real
 WezTerm and photographs the window, so a change can be checked by looking at it.
 
+Observation infrastructure has to be calibrated, though, or it invents bugs of
+its own. `shot.ps1` was DPI-unaware, so Windows handed it logical coordinates
+and a rescaled copy of the screen: a 1760-pixel-wide window arrived as a
+1458-pixel bitmap. Pixel counts measured there did not match the sizes the
+terminal reported, and the discrepancy looked exactly like an image protocol
+drawing everything a fifth too large. It was not; the ruler was. The script now
+opts in to per-monitor DPI awareness before it measures anything, and a
+comparison that has to hold is made inside a single frame -- an image beside a
+text ruler of known length -- rather than between two screenshots. When a
+measurement and a report disagree, suspect the instrument first.
+
 ## Capability detection
 
 The terminal is asked what it supports before the first frame: the Kitty
@@ -125,6 +151,20 @@ Replies arrive in order, so a DA1 reply is proof that the graphics query was
 seen and declined rather than merely slow. Without that backstop there is no
 way to distinguish a terminal that has no pixel graphics from one that simply
 has not answered yet, and the difference decides which backend to use.
+
+That ordering does not survive ConPTY, and the probe now allows for it.
+Measured here: DA1 comes back in 0.1 ms and the pixel size in 20-38 ms, from
+the same terminal, in that order. ConPTY answers DA1 itself out of its own
+screen model, so the backstop can arrive long before the queries it was meant
+to bound -- and the Sixel bit inside it describes ConPTY, not the terminal.
+The probe therefore waits for the pixel size as well, with a 120 ms grace once
+DA1 is in, so a terminal that answers nothing else cannot cost the whole
+budget.
+
+Getting that wrong was not cosmetic. Stopping at DA1 threw the cell size away,
+so every first frame was laid out against the 10x20 fallback, and the fit
+computed for that provisional viewport was never revised -- which is what made
+a maximised window show a small raster adrift in a sea of background.
 
 This matters more on Windows than elsewhere, and it is not hypothetical. On
 the development machine — WezTerm, which implements Kitty graphics — the probe

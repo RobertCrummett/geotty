@@ -40,6 +40,13 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 public class W {
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
+    // Without this the process is DPI-unaware, and Windows quietly rewrites
+    // every coordinate it hands us: GetWindowRect returns logical pixels and
+    // the screen copy comes back rescaled.  Measurements taken from such a
+    // capture cannot be compared with the pixel sizes the terminal reports,
+    // which are real ones -- and comparing them anyway is how a display scaled
+    // at 120% turns into an imaginary bug in the image protocol.
+    [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr ctx);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] public static extern IntPtr PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
@@ -80,6 +87,11 @@ if ($Rows -gt 0) { $wargs += @("--config", "initial_rows=$Rows") }
 $wargs += @("start", "--class", $CLASS,
             "--cwd", (Get-Location).Path,
             "--", "cmd.exe", "/c", $Command)
+
+# Opt in to real pixels before anything measures or captures.  -4 is
+# DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2; it fails harmlessly on a display
+# at 100%, where there is nothing to correct.
+try { [void][W]::SetProcessDpiAwarenessContext([IntPtr](-4)) } catch { }
 
 $before = [W]::ByClass($CLASS)
 $proc = Start-Process -FilePath $wez -ArgumentList $wargs -PassThru

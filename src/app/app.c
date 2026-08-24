@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "platform/platform.h"
+#include "util/log.h"
 #include "util/util.h"
 
 #define PAN_STEP      0.10   /* fraction of the viewport for h/j/k/l */
@@ -81,6 +82,11 @@ static void scale_range(sc_app *a, double factor)
 static void sync_cell_size(sc_app *a)
 {
     double pw, ph;
+
+    sc_log("sync_cell_size: term cell %dx%d, gfx %s cell %dx%d%s",
+           a->term.cell_w, a->term.cell_h, a->gfx->name,
+           a->gfx->cell_w, a->gfx->cell_h,
+           a->gfx->fixed_cell ? " (fixed)" : "");
 
     if (!a->gfx->fixed_cell) {
         a->gfx->cell_w = a->term.cell_w;
@@ -432,6 +438,7 @@ static void handle_mouse(sc_app *a, const sc_input_event *ev)
 static void handle_event(sc_app *a, const sc_input_event *ev)
 {
     if (ev->kind == SC_EV_PIXELSIZE) {
+        sc_log("event: pixel size %dx%d", ev->px_w, ev->px_h);
         if (sc_term_set_pixel_size(&a->term, ev->px_w, ev->px_h)) a->dirty = 1;
         sync_cell_size(a);
         return;
@@ -531,9 +538,17 @@ static void draw_frame(sc_app *a)
     if (img_rows < 1) img_rows = 1;
     a->gfx->viewport(a->gfx, a->term.cols, img_rows, &w, &h);
     if (w != a->img.w || h != a->img.h) {
+        sc_log("frame: %dx%d cells, cell %dx%d, image %dx%d",
+               a->term.cols, a->term.rows, a->gfx->cell_w, a->gfx->cell_h,
+               w, h);
         sc_image_resize(&a->img, w, h);
-        a->view.w = a->img.w;
-        a->view.h = a->img.h;
+        /* Keep what is on screen on screen.  The first frame is always drawn
+           against a provisional cell size -- the terminal has not answered the
+           pixel query yet -- so this is also what repairs the initial fit when
+           the real size arrives a few milliseconds later. */
+        sc_view_resize(&a->view, a->img.w, a->img.h);
+        sc_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
+        sc_view_clamp(&a->view, a->raster->width, a->raster->height);
     }
 
     memset(&o, 0, sizeof o);
@@ -659,10 +674,10 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
     sync_cell_size(a);
     if (!a->caps.px_w) sc_term_query_pixel_size();
 
+    /* Resize rather than refit: sc_app_open has already fitted the dataset,
+       and may have centred it somewhere else entirely if --goto was given. */
     a->gfx->viewport(a->gfx, a->term.cols, a->term.rows - 1, &w, &h);
-    a->view.w = w;
-    a->view.h = h;
-    fit_view(a);
+    sc_view_resize(&a->view, w, h);
     a->dirty = 1;
     return 0;
 }

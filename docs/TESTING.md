@@ -169,7 +169,8 @@ never reserves more tiles than the dataset contains.
 
 ## Looking at the terminal without a human
 
-    tools\shot.ps1 -Command "buildv.exe demo.rvr" -Wait 5 -Out shot.png
+    tools\shot.ps1 -Command "build
+v.exe demo.rvr" -Wait 5 -Out shot.png
 
 Runs the command in a WezTerm of its own and photographs that window, so a
 rendering change can be verified directly rather than described second hand.
@@ -179,6 +180,33 @@ exposes only one window handle however many it owns, so matching by process
 finds either nothing or somebody else's session.
 
 Nothing it does touches a window it did not open.
+
+It opts in to per-monitor DPI awareness before it measures anything, and that
+is not optional. Without it Windows hands the script logical coordinates and a
+rescaled copy of the screen -- a 1760-pixel window arrives as a 1458-pixel
+bitmap -- so pixel counts taken from the capture cannot be compared with the
+sizes the terminal reports, and the difference looks convincingly like a bug in
+whatever was being tested.
+
+The stronger discipline, when a measurement has to be exact, is to put both
+things in the same frame: draw the image and print a ruler of known character
+length beside it. If they end at the same column the answer holds whatever the
+capture did to the pixels. Comparing one screenshot against another is how two
+false conclusions got made here in an afternoon.
+
+## Seeing what the program did
+
+    $env:SCINTILLA_LOG = "rv.log"
+    buildv.exe survey.rvr
+
+A full-screen program cannot print: stdout is the display. With that variable
+set, `rv` writes a timestamped line for each thing worth knowing -- what the
+terminal answered and when, which backend was chosen, why a size was rejected,
+what size each frame came out. Unset, it costs a load and a branch.
+
+It is what turned "the image is too small" into a fifteen-line trace showing
+the pixel-size reply landing 30 ms after the first frame, and the fit never
+being revised.
 
 ## Asking the terminal instead of looking at it
 
@@ -194,13 +222,18 @@ which is known to arrive, so a fence that answers when the query did not
 proves the terminal was reached and the sequence was not. That separates
 "dropped somewhere in the middle" from "the terminal is just slow".
 
-Second, whether an image actually drew. An inline image moves the cursor, so
-the tool homes the cursor, draws without the flag that would suppress the
-movement, and asks `CSI 6n` where the cursor ended up. Row 1 means the
-sequence was swallowed and nothing was painted. This works identically for
-Kitty, Sixel and iTerm2, and it repeats at five sizes, because a protocol that
-draws a small image and not a large one has a length limit rather than a
-support problem -- and a length limit is fixable by chunking.
+Second, it repeats an image draw at five sizes, because a protocol that draws
+a small image and not a large one has a length limit rather than a support
+problem -- and a length limit is fixable by chunking.
+
+**Its drawn/not-drawn verdicts are not trustworthy on Windows and should be
+ignored.** They work by homing the cursor, drawing without the flag that
+suppresses cursor movement, and asking `CSI 6n` where the cursor ended up --
+on the assumption that only the terminal can answer. ConPTY answers `CSI 6n`
+itself, from its own screen model, so the measurement describes ConPTY rather
+than the terminal and reported "NOT DRAWN" for images that were plainly on the
+screen. The sequence-class round trip above is unaffected. Use `shot.ps1` to
+decide whether something drew.
 
 The report also flags `[WRITE TRUNCATED]` if the payload never fully left the
 process, which otherwise looks exactly like a terminal ignoring it.

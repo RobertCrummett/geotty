@@ -1,0 +1,28 @@
+/* log.h -- a diagnostic log, because the terminal is busy.
+ *
+ * A full-screen program cannot printf: stdout is the display.  Everything we
+ * would want to know while it runs -- what the terminal replied, which backend
+ * was chosen, why a size was rejected -- has nowhere to go.  This gives it
+ * somewhere.
+ *
+ * Off unless SCINTILLA_LOG names a file, so it costs a load and a branch in
+ * normal use.  Not a general logging framework and not intended to become one.
+ */
+#ifndef SC_LOG_H
+#define SC_LOG_H
+
+/* Starts logging to `path`.  NULL or empty disables it, which is what passing
+   getenv("SCINTILLA_LOG") does when the variable is unset. */
+void sc_log_open(const char *path);
+void sc_log_close(void);
+
+/* Appends one line, timestamped from sc_log_open.  Flushed immediately: a log
+   that loses its last line before a crash is worth very little. */
+#if defined(__GNUC__)
+__attribute__((format(printf, 1, 2)))
+#endif
+void sc_log(const char *fmt, ...);
+
+int sc_log_enabled(void);
+
+#endif /* SC_LOG_H */

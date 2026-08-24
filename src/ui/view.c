@@ -54,6 +54,32 @@ void sc_view_fit(sc_view *v, int64_t rw, int64_t rh)
     v->cy = rh * 0.5;
 }
 
+/* The rule is the same one sc_view_fit uses, applied to the region on screen
+   rather than to the dataset: choose the scale that just contains it.  Growing
+   only one axis therefore leaves the scale alone and reveals more data along
+   that axis, which is what a window getting wider should do; growing both
+   rescales, which is what makes a fitted view stay fitted. */
+void sc_view_resize(sc_view *v, int w, int h)
+{
+    double world_w, world_h, sx, sy, par;
+
+    if (w <= 0 || h <= 0) return;
+    if (v->w <= 0 || v->h <= 0) {            /* nothing was visible yet */
+        v->w = w;
+        v->h = h;
+        return;
+    }
+    par = v->par > 0.0 ? v->par : 1.0;
+    world_w = v->w * v->scale;
+    world_h = v->h * sc_view_scale_y(v);
+    v->w = w;
+    v->h = h;
+    sx = world_w / w;
+    sy = world_h / (h * par);
+    v->scale = SC_MAX(sx, sy);
+    if (v->scale < SC_SCALE_MIN) v->scale = SC_SCALE_MIN;
+}
+
 void sc_view_reset_zoom(sc_view *v) { v->scale = 1.0; }
 
 void sc_view_zoom_at(sc_view *v, double factor, double sx, double sy)
