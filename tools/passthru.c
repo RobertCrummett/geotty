@@ -40,6 +40,12 @@
 
 static sc_buf g_in;             /* everything the terminal has said so far */
 
+/* The report is accumulated, not printed as it goes.  Every draw test has to
+   clear the screen before it can tell whether an image landed on it, so
+   anything printed along the way is wiped by the next probe -- the first
+   version of this tool destroyed its own output and left the screen red. */
+static sc_buf g_report;
+
 static void say(const char *fmt, ...)
 {
     char    line[512];
@@ -51,8 +57,8 @@ static void say(const char *fmt, ...)
     va_end(ap);
     if (n < 0) return;
     if ((size_t)n > sizeof line - 1) n = (int)sizeof line - 1;
-    sc_console_write(line, (size_t)n);
-    sc_console_write("\r\n", 2);          /* raw mode: no newline translation */
+    sc_buf_append(&g_report, line, (size_t)n);
+    sc_buf_puts(&g_report, "\r\n");       /* raw mode: no newline translation */
 }
 
 static void emit(sc_buf *b)
@@ -212,19 +218,37 @@ static int draw_probe(img_fn fn, int w, int h, size_t *bytes)
     emit(&out);
     sc_buf_free(&out);
 
-    if (!await("R", 900)) return 0;
-    /* The reply is ESC [ row ; col R.  Take the first CSI in the buffer. */
-    p = find(g_in.data, g_in.len, "\x1b[");
-    if (!p || sscanf(p + 2, "%d", &row) != 1) row = 0;
+    if (!await("R", 900)) {
+        row = 0;
+    } else {
+        /* The reply is ESC [ row ; col R.  Take the first CSI in the buffer. */
+        p = find(g_in.data, g_in.len, "\x1b[");
+        if (!p || sscanf(p + 2, "%d", &row) != 1) row = 0;
+    }
+    /* Take the image back down before the next measurement, so that one which
+       did draw does not sit under the next one or outlive the run.  A Kitty
+       placement lives in the terminal's image store rather than in the cells,
+       so an erase does not touch it and it has to be deleted by name -- which
+       is very likely why the first run of this tool ended up with a red screen
+       that survived fifteen clears. */
+    {
+        static const char TIDY[] = "\x1b[2J\x1b[1;1H" "\x1b_Ga=d,d=A,q=2;\x1b\\";
+        sc_console_write(TIDY, sizeof TIDY - 1);
+    }
     return row;
 }
 
 static void draw_series(const char *name, img_fn fn)
 {
+    /* Spread roughly a decade apart, to bracket the limits worth suspecting:
+       a few KB, ~64 KB, a few hundred KB, ~1 MB, and a full frame. */
     static const int SIZE[][2] = {
-        { 32, 32 }, { 160, 96 }, { 480, 288 }, { 960, 576 }, { 1600, 960 }
+        { 32, 32 }, { 160, 96 }, { 240, 144 }, { 480, 288 },
+        { 680, 408 }, { 960, 576 }, { 1600, 960 }
     };
     uint64_t dropped = sc_console_write_dropped();
+
+    size_t best = 0, worst = 0;         /* largest that drew, smallest that did not */
 
     say("");
     say("  %s", name);
@@ -237,7 +261,17 @@ static void draw_series(const char *name, img_fn fn)
             row == 0 ? "no answer" : row == 1 ? "NOT DRAWN" : "drew",
             sc_console_write_dropped() > dropped ? "  [WRITE TRUNCATED]" : "");
         dropped = sc_console_write_dropped();
+
+        if (row > 1) best = bytes;
+        else if (row == 1 && !worst) worst = bytes;
     }
+
+    /* The verdict, in one line, because this is the whole point of the run. */
+    if (!best && !worst) say("    => no answer at any size");
+    else if (!best)      say("    => never draws: this protocol is unavailable here");
+    else if (!worst)     say("    => draws at every size tested");
+    else                 say("    => LENGTH LIMIT: draws at %zu bytes, not at %zu."
+                             "  Chunking would fix it.", best, worst);
 }
 
 /* ------------------------------------------------------------------ main */
@@ -277,7 +311,23 @@ int main(void)
     say("means the protocol works but a frame has to be chunked to fit it.");
     say("");
 
-    sc_buf_free(&g_in);
+    /* Only now is it safe to put anything on the screen.  Also written to a
+       file, because a report that has to be retyped from a photograph is a
+       report that arrives wrong. */
+    sc_console_write("\x1b[2J\x1b[1;1H", 10);
+    sc_console_write(g_report.data, g_report.len);
     sc_console_restore();
+
+    {
+        FILE *f = fopen("passthru.txt", "wb");
+        if (f) {
+            fwrite(g_report.data, 1, g_report.len, f);
+            fclose(f);
+            printf("(also written to passthru.txt)\n");
+        }
+    }
+
+    sc_buf_free(&g_report);
+    sc_buf_free(&g_in);
     return 0;
 }
