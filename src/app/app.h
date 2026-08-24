@@ -30,6 +30,7 @@ typedef struct {
     int         have_goto;
     double      goto_x, goto_y;   /* world coordinates */
     int         cols, rows;       /* headless viewport size; 0 = 80x24 */
+    int         workers;          /* 0 = default, negative = synchronous */
 } sc_app_config;
 
 typedef struct {
@@ -69,6 +70,7 @@ typedef struct {
 
     double frame_ms;
     int    term_active;
+    int    pending;      /* tiles still loading, as of the last frame */
 } sc_app;
 
 /* Opens the dataset and builds the view.  Touches no terminal, so tests can

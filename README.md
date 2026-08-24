@@ -12,6 +12,10 @@ The first vertical slice works: a raster far larger than RAM can be opened,
 panned, zoomed, recoloured and inspected at interactive rates, with bounded
 memory.
 
+Tiles are read on worker threads, so a frame never waits on the disk. A view
+of data that is not cached yet appears immediately, drawn from the overview
+pyramid, and sharpens as the tiles land.
+
 Windows 11 is the only supported platform, deliberately, until that layer is
 finished.
 
@@ -94,6 +98,7 @@ moving the pointer moves the value readout.
     --gfx BACKEND     kitty (default) or ansi
     --cmap NAME       initial colormap
     --cache MB        tile cache budget (default 256)
+    --workers N       tile reader threads (default 2, 0 = synchronous)
     --goto X,Y        open centred on world coordinates
 
 ## Terminals

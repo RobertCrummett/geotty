@@ -22,12 +22,24 @@ static const char USAGE[] =
     "\n"
     "  --size WxH      framebuffer size (default 1200x800)\n"
     "  --frames N      frames to render (default 30)\n"
+    "  --centre X,Y    view centre in raster pixels (default: middle)\n"
     "  --zoom SCALE    raster pixels per screen pixel (default: fit)\n"
     "  --pan           pan between frames instead of redrawing the same view\n"
     "  --cmap NAME     colormap (default viridis)\n"
     "  --auto          contrast from the visible samples, not the whole file\n"
     "  --cache MB      tile cache budget (default 256)\n"
+    "  --workers N     tile reader threads (default 0, synchronous)\n"
     "  --ppm FILE      write the last frame\n";
+
+static int parse_pair(const char *s, double *x, double *y)
+{
+    char *end;
+    *x = strtod(s, &end);
+    if (end == s || (*end != ',' && *end != ' ')) return -1;
+    s = end + 1;
+    *y = strtod(s, &end);
+    return end == s ? -1 : 0;
+}
 
 static int parse_size(const char *s, int *w, int *h)
 {
@@ -42,8 +54,8 @@ static int parse_size(const char *s, int *w, int *h)
 int main(int argc, char **argv)
 {
     const char *path = NULL, *ppm = NULL, *cmap_name = "viridis";
-    int w = 1200, h = 800, frames = 30, pan = 0, autorange = 0;
-    double zoom = 0.0;
+    int w = 1200, h = 800, frames = 30, pan = 0, autorange = 0, workers = 0;
+    double zoom = 0.0, cx = -1, cy = -1;
     size_t cache_mb = 256;
     char err[256] = {0};
 
@@ -53,7 +65,7 @@ int main(int argc, char **argv)
     sc_view v;
     sc_render_opts o;
     sc_cache_stats st;
-    uint64_t t0, total = 0, worst = 0;
+    uint64_t t0, total = 0, worst = 0, first = 0, first_nowait = 0;
 
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -63,8 +75,15 @@ int main(int argc, char **argv)
         }
         else if (strcmp(a, "--frames") == 0 && i + 1 < argc) frames = atoi(argv[++i]);
         else if (strcmp(a, "--zoom") == 0 && i + 1 < argc) zoom = atof(argv[++i]);
+        else if (strcmp(a, "--centre") == 0 && i + 1 < argc) {
+            if (parse_pair(argv[++i], &cx, &cy) != 0) {
+                fprintf(stderr, "rvbench: --centre wants X,Y\n");
+                return 2;
+            }
+        }
         else if (strcmp(a, "--pan") == 0) pan = 1;
         else if (strcmp(a, "--auto") == 0) autorange = 1;
+        else if (strcmp(a, "--workers") == 0 && i + 1 < argc) workers = atoi(argv[++i]);
         else if (strcmp(a, "--cmap") == 0 && i + 1 < argc) cmap_name = argv[++i];
         else if (strcmp(a, "--cache") == 0 && i + 1 < argc) cache_mb = (size_t)atoi(argv[++i]);
         else if (strcmp(a, "--ppm") == 0 && i + 1 < argc) ppm = argv[++i];
@@ -75,7 +94,7 @@ int main(int argc, char **argv)
 
     r = sc_rvr_open(path, err, sizeof err);
     if (!r) { fprintf(stderr, "rvbench: %s\n", err); return 1; }
-    c = sc_cache_create(r, cache_mb * 1024 * 1024);
+    c = sc_cache_create(r, cache_mb * 1024 * 1024, workers);
 
     memset(&img, 0, sizeof img);
     sc_image_resize(&img, w, h);
@@ -84,6 +103,10 @@ int main(int argc, char **argv)
     if (zoom > 0) {
         v.scale = zoom;
         sc_view_clamp_scale(&v, r->width, r->height);
+    }
+    if (cx >= 0 && cy >= 0) {
+        v.cx = cx;
+        v.cy = cy;
     }
 
     memset(&o, 0, sizeof o);
@@ -108,14 +131,27 @@ int main(int argc, char **argv)
         if (pan) sc_view_pan_screen(&v, w * 0.05, 0);
         t0 = sc_time_ns();
         sc_render(&img, c, r, &v, &o);
+        /* The cold first frame is the one that matters: with workers it is
+           what the user waits for before seeing anything at all. */
+        if (f == 0) first_nowait = sc_time_ns() - t0;
+        /* Asynchronous mode returns a coarse frame immediately; wait for the
+           tiles and redraw so the timing covers the same work in both modes. */
+        if (workers > 0) {
+            sc_cache_drain(c);
+            sc_render(&img, c, r, &v, &o);
+        }
         dt = sc_time_ns() - t0;
         total += dt;
+        if (f == 0) first = dt;
         if (dt > worst) worst = dt;
     }
 
     sc_cache_get_stats(c, &st);
     printf("%d frames: mean %.2f ms, worst %.2f ms\n", frames,
            (double)total / frames / 1e6, (double)worst / 1e6);
+    printf("cold first frame: %.2f ms to something on screen, "
+           "%.2f ms to fully resolved  (%d workers)\n",
+           (double)first_nowait / 1e6, (double)first / 1e6, workers);
     printf("cache: %d/%d tiles resident (%.1f MB), %lld hits, %lld misses, "
            "%lld evictions\n",
            st.resident, st.capacity, st.bytes / 1048576.0,

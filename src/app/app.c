@@ -48,7 +48,7 @@ static void auto_range(sc_app *a)
     double lo, hi;
 
     if (!sc_render_visible_range(a->cache, a->raster, &a->view, &lo, &hi)) {
-        status(a, "auto: nothing visible");
+        status(a, a->pending ? "auto: still loading" : "auto: nothing visible");
         return;
     }
     a->vmin = lo;
@@ -460,9 +460,10 @@ static void draw_status(sc_app *a, sc_buf *out)
 
     lx = (int64_t)floor(rx / (double)((int64_t)1 << level));
     ly = (int64_t)floor(ry / (double)((int64_t)1 << level));
-    value = sc_render_sample(a->cache, a->raster, level, lx, ly);
     if (rx < 0 || ry < 0 || rx >= a->raster->width || ry >= a->raster->height)
         snprintf(valtxt, sizeof valtxt, "--");
+    else if (!sc_render_sample_try(a->cache, a->raster, level, lx, ly, &value))
+        snprintf(valtxt, sizeof valtxt, "...");
     else if (sc_raster_is_nodata(a->raster, value))
         snprintf(valtxt, sizeof valtxt, "nodata");
     else
@@ -490,7 +491,8 @@ static void draw_status(sc_app *a, sc_buf *out)
                  coord, valtxt,
                  a->vmin, a->vmax, a->cmap->name, a->invert ? "!" : "",
                  a->frame_ms);
-    SC_UNUSED(n);
+    if (a->pending > 0 && n > 0 && n < (int)sizeof left)
+        snprintf(left + n, sizeof left - (size_t)n, "  loading %d", a->pending);
     sc_buf_printf(out, "%.*s", a->term.cols, left);
 }
 
@@ -518,8 +520,11 @@ static void draw_frame(sc_app *a)
     o.invert = a->invert;
     o.bg[0] = 16;  o.bg[1] = 16;  o.bg[2] = 20;
     o.nodata_rgb[0] = 40; o.nodata_rgb[1] = 40; o.nodata_rgb[2] = 46;
+    o.loading_rgb[0] = 28; o.loading_rgb[1] = 28; o.loading_rgb[2] = 34;
 
     sc_render(&a->img, a->cache, a->raster, &a->view, &o);
+    sc_render_prefetch(a->cache, a->raster, &a->view);
+    a->pending = sc_cache_pending(a->cache);
 
     sc_buf_clear(&a->out);
     sc_term_home(&a->out);
@@ -534,16 +539,20 @@ static void draw_frame(sc_app *a)
 
 int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
 {
-    int cols, rows, w, h;
+    int cols, rows, w, h, workers;
 
     memset(a, 0, sizeof *a);
 
     a->raster = sc_rvr_open(cfg->path, err, errsz);
     if (!a->raster) return -1;
 
+    /* Two readers keep the queue busy without turning disk access into a
+       thread-count experiment; measurement can revise this. */
+    workers = cfg->workers < 0 ? 0 : (cfg->workers > 0 ? cfg->workers : 2);
     a->cache = sc_cache_create(a->raster,
                                cfg->cache_bytes ? cfg->cache_bytes
-                                                : 256u * 1024 * 1024);
+                                                : 256u * 1024 * 1024,
+                               workers);
 
     a->gfx = sc_gfx_create(cfg->gfx_name);
     if (!a->gfx) {
@@ -653,7 +662,11 @@ void sc_app_run(sc_app *a)
             a->dirty = 0;
         }
 
-        n = sc_console_read(bytes, sizeof bytes, 33);
+        /* A tile landing makes the last frame out of date.  While reads are
+           outstanding, wake sooner so the picture visibly sharpens. */
+        if (sc_cache_take_arrivals(a->cache)) a->dirty = 1;
+
+        n = sc_console_read(bytes, sizeof bytes, a->pending ? 8 : 33);
         if (n > 0) sc_app_handle_input(a, bytes, n);
         else       sc_app_idle(a);
     }

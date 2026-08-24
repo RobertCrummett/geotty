@@ -146,6 +146,34 @@ void sc_mutex_destroy(sc_mutex *m) { DeleteCriticalSection((CRITICAL_SECTION *)m
 void sc_mutex_lock(sc_mutex *m)    { EnterCriticalSection((CRITICAL_SECTION *)m); }
 void sc_mutex_unlock(sc_mutex *m)  { LeaveCriticalSection((CRITICAL_SECTION *)m); }
 
+typedef char sc_cond_fits[sizeof(CONDITION_VARIABLE) <= sizeof(sc_cond) ? 1 : -1];
+
+void sc_cond_init(sc_cond *c)
+{
+    InitializeConditionVariable((CONDITION_VARIABLE *)c);
+}
+
+void sc_cond_destroy(sc_cond *c)
+{
+    SC_UNUSED(c);   /* condition variables need no teardown on Windows */
+}
+
+void sc_cond_wait(sc_cond *c, sc_mutex *m)
+{
+    SleepConditionVariableCS((CONDITION_VARIABLE *)c, (CRITICAL_SECTION *)m,
+                             INFINITE);
+}
+
+void sc_cond_signal(sc_cond *c) { WakeConditionVariable((CONDITION_VARIABLE *)c); }
+void sc_cond_broadcast(sc_cond *c) { WakeAllConditionVariable((CONDITION_VARIABLE *)c); }
+
+int sc_cpu_count(void)
+{
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    return si.dwNumberOfProcessors > 0 ? (int)si.dwNumberOfProcessors : 1;
+}
+
 void sc_event_init(sc_event *e)
 {
     e->opaque[0] = CreateEvent(NULL, FALSE, FALSE, NULL);

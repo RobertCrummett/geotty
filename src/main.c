@@ -13,6 +13,7 @@ static const char USAGE[] =
     "  --gfx BACKEND     kitty (default) or ansi\n"
     "  --cmap NAME       gray, viridis, magma, turbo, coolwarm\n"
     "  --cache MB        tile cache budget (default 256)\n"
+    "  --workers N       tile reader threads (default 2, 0 = synchronous)\n"
     "  --goto X,Y        centre on world coordinates\n"
     "  --help, --version\n"
     "\n"
@@ -56,6 +57,9 @@ int main(int argc, char **argv)
             cfg.cmap_name = argv[++i];
         } else if (strcmp(arg, "--cache") == 0 && i + 1 < argc) {
             cfg.cache_bytes = (size_t)atof(argv[++i]) * 1024u * 1024u;
+        } else if (strcmp(arg, "--workers") == 0 && i + 1 < argc) {
+            int n = atoi(argv[++i]);
+            cfg.workers = n > 0 ? n : -1;   /* negative means synchronous */
         } else if (strcmp(arg, "--goto") == 0 && i + 1 < argc) {
             if (parse_pair(argv[++i], &cfg.goto_x, &cfg.goto_y) != 0) {
                 fprintf(stderr, "rv: --goto wants X,Y\n");

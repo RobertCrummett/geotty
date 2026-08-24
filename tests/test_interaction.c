@@ -54,6 +54,7 @@ static int open_app(sc_app *a)
     cfg.cache_bytes = 1u << 20;
     cfg.cols = 80;
     cfg.rows = 25;              /* 24 image rows -> 80x48 pixels */
+    cfg.workers = -1;           /* synchronous: one frame, one exact answer */
 
     if (sc_app_open(a, &cfg, err, sizeof err) != 0) {
         printf("  setup failed: %s\n", err);
@@ -480,6 +481,116 @@ static void test_headless_render(void)
     sc_app_close(&a);
 }
 
+/* Asynchronous loading must be invisible in the end: a cold view draws
+   immediately from whatever coarse levels are around, and once the reads
+   finish it is pixel-for-pixel the frame a synchronous cache would have
+   produced. */
+static void test_progressive_refinement(void)
+{
+    sc_app_config cfg;
+    sc_app sync_app, async_app;
+    sc_render_opts o;
+    char err[256] = {0};
+    sc_cache_stats st;
+    uint8_t *reference;
+    size_t n;
+    size_t placeholder = 0;
+
+    sc_test_group("asynchronous loading");
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.path = TMPFILE;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+
+    memset(&o, 0, sizeof o);
+    o.cmap = sc_colormap_by_name("gray");
+    o.vmin = 0;
+    o.vmax = 510;
+    /* A colour the gray colormap cannot produce, so a placeholder pixel is
+       unmistakable. */
+    o.loading_rgb[0] = 255; o.loading_rgb[1] = 0; o.loading_rgb[2] = 0;
+
+    /* The answer, computed with every read done inline. */
+    cfg.workers = -1;
+    if (sc_app_open(&sync_app, &cfg, err, sizeof err) != 0) {
+        printf("  setup failed: %s\n", err);
+        return;
+    }
+    sync_app.view.scale = 1.0;
+    sync_app.view.cx = 128;
+    sync_app.view.cy = 128;
+    sc_image_resize(&sync_app.img, sync_app.view.w, sync_app.view.h);
+    sc_render(&sync_app.img, sync_app.cache, sync_app.raster, &sync_app.view, &o);
+    n = (size_t)sync_app.img.w * sync_app.img.h * 3;
+    reference = sc_xmalloc(n);
+    memcpy(reference, sync_app.img.rgb, n);
+    sc_app_close(&sync_app);
+
+    /* The same view, cold, with workers. */
+    cfg.workers = 2;
+    if (sc_app_open(&async_app, &cfg, err, sizeof err) != 0) {
+        printf("  setup failed: %s\n", err);
+        free(reference);
+        return;
+    }
+    async_app.view.scale = 1.0;
+    async_app.view.cx = 128;
+    async_app.view.cy = 128;
+    sc_image_resize(&async_app.img, async_app.view.w, async_app.view.h);
+
+    sc_render(&async_app.img, async_app.cache, async_app.raster,
+              &async_app.view, &o);
+
+    /* Whatever the cold frame drew, it drew from real data: the coarsest
+       level is waited for, so the placeholder colour must never appear.
+       Asserting this rather than anything about timing keeps the test honest
+       on a slow machine, where the workers may well finish mid-frame. */
+    for (size_t i = 0; i + 2 < n; i += 3)
+        if (async_app.img.rgb[i] == 255 && async_app.img.rgb[i + 1] == 0 &&
+            async_app.img.rgb[i + 2] == 0)
+            placeholder++;
+    CHECK(placeholder == 0);
+
+    /* And it scheduled the finer tiles rather than blocking for them. */
+    sc_cache_get_stats(async_app.cache, &st);
+    CHECK(st.misses > 0);
+
+    /* Once the reads land, the picture is exactly right. */
+    sc_cache_drain(async_app.cache);
+    CHECK(sc_cache_pending(async_app.cache) == 0);
+    CHECK(sc_cache_take_arrivals(async_app.cache) > 0);
+    sc_render(&async_app.img, async_app.cache, async_app.raster,
+              &async_app.view, &o);
+    CHECK(memcmp(reference, async_app.img.rgb, n) == 0);
+
+    /* Arrivals are consumed, not latched. */
+    CHECK(sc_cache_take_arrivals(async_app.cache) == 0);
+
+    /* A warm view needs no reads at all, so it is right immediately. */
+    memset(async_app.img.rgb, 0, n);
+    sc_render(&async_app.img, async_app.cache, async_app.raster,
+              &async_app.view, &o);
+    CHECK(memcmp(reference, async_app.img.rgb, n) == 0);
+    CHECK(sc_cache_pending(async_app.cache) == 0);
+
+    /* Panning to unseen data schedules work without blocking. */
+    async_app.view.cx = 20;
+    async_app.view.cy = 240;
+    sc_render(&async_app.img, async_app.cache, async_app.raster,
+              &async_app.view, &o);
+    sc_cache_drain(async_app.cache);
+    CHECK(sc_cache_pending(async_app.cache) == 0);
+
+    /* Closing with prefetches still in flight must not hang or corrupt. */
+    sc_render_prefetch(async_app.cache, async_app.raster, &async_app.view);
+    sc_app_close(&async_app);
+    free(reference);
+}
+
 /* ------------------------------------------------------------------ gfx */
 
 /* The escape sequences are checked structurally: they are the one thing that
@@ -574,6 +685,7 @@ void sc_tests_interaction(void)
     test_quit();
     test_mouse();
     test_headless_render();
+    test_progressive_refinement();
     test_gfx_output();
 
     remove(TMPFILE);

@@ -36,7 +36,8 @@ One pass, no incremental state:
   a viewer actually uses.
 - The **tile cache** is the only thing between the renderer and the file, and
   the only reason a dataset larger than RAM stays usable. It holds a fixed
-  number of decoded tiles and evicts the least recently used one.
+  number of decoded tiles, evicts the least recently used one, and serves
+  misses on worker threads so a frame never waits on the disk.
 - The **gfx backend** turns the framebuffer into escape sequences. Kitty
   graphics is the primary path; half-block characters are the fallback.
 
@@ -53,16 +54,20 @@ magnification can be added later as an explicit option.
 
 ## Why the cache holds one tile at a time
 
-`sc_cache_get` returns a pointer into the cache's own storage. It stays valid
-until a later call evicts it, and a freshly fetched tile is the most recently
-used one, so it cannot be the next victim. The renderer therefore holds
-exactly one tile pointer, refetching when the scan crosses a tile boundary.
-This keeps the cache free of pinning, reference counts and lifetimes.
+`sc_cache_try` returns a pointer into the cache's own storage. The tile it
+hands out is protected from eviction until the next successful call, so the
+caller may hold exactly one at a time. That is all the renderer needs, and it
+keeps the cache free of pinning, reference counts and lifetimes.
 
-The renderer scans in row-major order, so it revisits the tiles across a row
-once per scanline. That is fine while the cache holds more tiles than a row
-spans, which it does by a wide margin at the default budget. If that ever
-stops being true, the fix is tile-major traversal, not a bigger cache.
+The renderer walks each row in runs that share a source tile, resolving once
+per run rather than once per pixel. At the level the view selects a raster
+sample is roughly a screen pixel, so a run is most of a tile wide and the
+per-pixel work reduces to a lookup and a colour. Runs end at the *base* level
+tile boundary even when the sample came from a coarser tile that spans much
+more: a coarse tile can cover a whole row, and stopping there would leave the
+finer tiles behind it unprobed, so the picture would take one frame per tile
+to sharpen instead of one frame.
+
 
 ## Terminal input
 
@@ -94,11 +99,42 @@ which draws a test pattern and echoes decoded input.
 
 ## Concurrency
 
-One UI thread and one console reader thread. There is no I/O worker yet:
-tile reads happen synchronously on a cache miss. The interface was chosen so
-that adding one does not change any caller — `sc_cache_get` becomes a
-non-blocking lookup with a coarser-level fallback, and the renderer's
-progressive refinement falls out of that.
+One UI thread, one console reader thread, and a small pool of tile readers
+(two by default, `--workers N`).
+
+A cache miss does not stall the frame. `sc_cache_try` schedules the read and
+returns NULL; the renderer falls back to a coarser pyramid level and draws
+immediately, and the picture sharpens as tiles land. A tile arriving marks the
+frame stale, and while reads are outstanding the loop wakes at 8 ms instead of
+33 ms so the refinement is visible rather than stepwise.
+
+The one thing a frame will wait for is the **coarsest** level. That is not a
+compromise, it is what makes the design work: the pyramid is built until the
+whole level fits in a single tile, so the wait is bounded at one tile read per
+frame and every frame shows real data instead of a placeholder colour.
+
+Locking is one mutex over the table, the LRU list and the queue. A worker
+touches a tile's payload only while that slot is LOADING, and a LOADING slot
+is never evicted or handed out, so the payload itself needs no lock. Ordering
+through the mutex supplies the happens-before that makes it safe.
+
+### What the measurements actually said
+
+Worth recording, because the result was not the expected one. On this machine
+(NVMe, warm page cache) synchronous reads are so cheap that workers *cost*
+more than they save: an early version was slower than no workers at all, and
+its first frame was a placeholder colour rather than data.
+
+Two changes turned that around, and both are why the code looks as it does:
+
+- waiting for the coarsest level, so the first frame is real data;
+- resolving the source tile once per tile-run instead of once per pixel.
+
+Cold data at 1:1 now shows real pixels in 8-9 ms against 13-14 ms
+synchronous, and fully resolves by 17-18 ms. Synchronous remains competitive
+on fast local storage and is one flag away (`--workers 0`); the reason to keep
+workers on is the bound, not the average, and the bound is what matters on a
+slow disk or a network share.
 
 ## What is deliberately absent
 
@@ -110,8 +146,8 @@ requirements.
 ## Current limitations
 
 - Single band, single dataset, single pane.
-- Synchronous tile reads: a cold cache can stall a frame (measurably, tens of
-  milliseconds on first touch; see `rvbench`).
+- Prefetching is one ring of tiles around the viewport, and only when it is
+  free: a guess never evicts a tile that something actually asked for.
 - No reprojection. The CRS is carried and displayed, not interpreted.
 - File paths are ANSI, not wide characters.
 - Windows only, by design, until the Windows layer is complete.

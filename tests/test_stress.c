@@ -274,7 +274,7 @@ static void test_cache_fuzz(void)
     got  = sc_xmalloc((size_t)per_tile * sizeof *got);
 
     /* The minimum capacity is 8 tiles; ask for less to get exactly that. */
-    c = sc_cache_create(r, 1);
+    c = sc_cache_create(r, 1, 0);
 
     for (int iter = 0; iter < 20000 && !bad; iter++) {
         int L = rnd_range(0, r->nlevels - 1);
@@ -312,6 +312,113 @@ static void test_cache_fuzz(void)
             const float *p = sc_cache_get(c, 0, tx, ty);
             CHECK_NEAR((double)p[0], (tx * 16) * 1000.0 + ty * 16, 1e-3);
         }
+    }
+
+    free(want);
+    free(got);
+    sc_cache_destroy(c);
+    sc_raster_close(r);
+    remove(TMPFILE);
+}
+
+/* ------------------------------------------------------- cache with workers */
+
+/* The same hammering as above, but with reader threads: values must still be
+   exactly right, nothing may deadlock, and tearing down mid-flight must be
+   clean.  Worth running under the address sanitiser. */
+static void test_cache_async(void)
+{
+    sc_rvr_spec spec;
+    sc_rvr_writer *wr;
+    sc_raster *r;
+    sc_tilecache *c;
+    sc_cache_stats st;
+    char err[256] = {0};
+    double row[192];
+    float *want, *got;
+    int64_t per_tile;
+    int bad = 0, arrivals = 0;
+
+    sc_test_group("stress: cache with workers");
+
+    memset(&spec, 0, sizeof spec);
+    spec.width = spec.height = 192;
+    spec.dt = SC_DT_F32;
+    spec.tile_w = spec.tile_h = 16;
+    sc_gt_identity(&spec.gt);
+
+    wr = sc_rvr_create(TMPFILE, &spec, err, sizeof err);
+    CHECK(wr != NULL);
+    if (!wr) return;
+    for (int y = 0; y < 192; y++) {
+        for (int x = 0; x < 192; x++) row[x] = x * 1000.0 + y;
+        sc_rvr_write_row(wr, row);
+    }
+    CHECK(sc_rvr_finish(wr, err, sizeof err) == 0);
+
+    r = sc_rvr_open(TMPFILE, err, sizeof err);
+    CHECK(r != NULL);
+    if (!r) return;
+
+    per_tile = (int64_t)r->tile_w * r->tile_h;
+    want = sc_xmalloc((size_t)per_tile * sizeof *want);
+    got  = sc_xmalloc((size_t)per_tile * sizeof *got);
+
+    c = sc_cache_create(r, 64u * 1024, 3);
+
+    /* Blocking reads must be correct even while three workers are busy. */
+    for (int iter = 0; iter < 4000 && !bad; iter++) {
+        int L = rnd_range(0, r->nlevels - 1);
+        int64_t tx = rnd_range(0, (int)sc_raster_tiles_x(r, L) - 1);
+        int64_t ty = rnd_range(0, (int)sc_raster_tiles_y(r, L) - 1);
+        const float *p;
+
+        /* Mix in speculative and non-blocking requests so the queue, the
+           eviction path and the wait path all get exercised together. */
+        sc_cache_prefetch(c, L, tx + 1, ty);
+        if (rnd() & 1) (void)sc_cache_try(c, L, tx, ty);
+
+        p = sc_cache_get(c, L, tx, ty);
+        memcpy(got, p, (size_t)per_tile * sizeof *got);
+        if (sc_raster_read_tile(r, L, tx, ty, want) != 0) { bad = 1; break; }
+        if (memcmp(got, want, (size_t)per_tile * sizeof *got) != 0) {
+            printf("  FAIL async cache L%d tile %lld,%lld\n", L,
+                   (long long)tx, (long long)ty);
+            bad = 1;
+        }
+        arrivals += sc_cache_take_arrivals(c);
+    }
+    CHECK(!bad);
+    CHECK(arrivals > 0);
+
+    sc_cache_drain(c);
+    CHECK(sc_cache_pending(c) == 0);
+
+    sc_cache_get_stats(c, &st);
+    CHECK(st.loading == 0);
+    CHECK(st.hits + st.misses > 4000);
+
+    /* sc_cache_try on a cold key schedules work and says so. */
+    {
+        sc_tilecache *c2 = sc_cache_create(r, 1u << 20, 2);
+        const float *p = sc_cache_try(c2, 0, 5, 5);
+        CHECK(p == NULL);
+        CHECK(sc_cache_pending(c2) >= 1);
+        sc_cache_drain(c2);
+        p = sc_cache_try(c2, 0, 5, 5);
+        CHECK(p != NULL);
+        if (p) CHECK_NEAR((double)p[0], 5 * 16 * 1000.0 + 5 * 16, 1e-3);
+        sc_cache_destroy(c2);
+    }
+
+    /* Destroying with reads still queued must not hang. */
+    {
+        sc_tilecache *c3 = sc_cache_create(r, 1u << 20, 2);
+        for (int64_t ty = 0; ty < sc_raster_tiles_y(r, 0); ty++)
+            for (int64_t tx = 0; tx < sc_raster_tiles_x(r, 0); tx++)
+                (void)sc_cache_try(c3, 0, tx, ty);
+        sc_cache_destroy(c3);
+        CHECK(1);
     }
 
     free(want);
@@ -488,7 +595,7 @@ static void test_render_fuzz(void)
     r = sc_rvr_open(TMPFILE, err, sizeof err);
     CHECK(r != NULL);
     if (!r) return;
-    c = sc_cache_create(r, 1);          /* 8 tiles: force eviction mid-frame */
+    c = sc_cache_create(r, 1, 0);          /* 8 tiles: force eviction mid-frame */
 
     memset(&img, 0, sizeof img);
     memset(&o, 0, sizeof o);
@@ -654,7 +761,7 @@ static void test_bad_files(void)
         CHECK(r != NULL);
         if (r) {
             float *tile = sc_xmalloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
-            sc_tilecache *c = sc_cache_create(r, 1 << 20);
+            sc_tilecache *c = sc_cache_create(r, 1 << 20, 0);
             const float *p;
             CHECK(sc_raster_read_tile(r, 0, 0, 0, tile) != 0);
             /* The cache turns a failed read into nodata, not garbage. */
@@ -731,6 +838,7 @@ void sc_tests_stress(void)
 {
     test_geometries();
     test_cache_fuzz();
+    test_cache_async();
     test_input_fuzz();
     test_view_fuzz();
     test_render_fuzz();

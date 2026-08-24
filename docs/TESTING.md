@@ -37,6 +37,9 @@ through the real parser into the real handlers:
 - mouse wheel zoom about the pointer, drag panning, clicks on the status line
 - a headless render at every zoom decade, checked to write every byte of the
   framebuffer
+- progressive loading: a cold view rendered with workers, then drained and
+  re-rendered, must equal the frame a synchronous cache produces exactly, and
+  a warm view must need no reads at all
 - the Kitty and half-block escape sequences, structurally
 
 `tests\test_stress.c` — randomised and adversarial, fixed seed so failures
@@ -50,6 +53,10 @@ reproduce.
 - 20 000 random cache lookups against a cache too small to hold the working
   set, each compared with a direct read, then a sweep proving the hash table
   strands nothing after thousands of evictions
+- 4 000 randomised cache operations against three worker threads, mixing
+  blocking reads, non-blocking probes and prefetches, every result compared
+  with a direct read; then teardown with reads still queued, which must not
+  hang
 - 20 000 random byte strings through the input decoder, plus a check that
   feeding a script one byte at a time produces exactly the same events as
   feeding it in one block
@@ -65,7 +72,8 @@ reproduce.
   here but must not overflow
 
 Around 244 000 assertions in total. The whole suite also runs clean under the
-MSVC address sanitiser, which is what makes the fuzz tests worth having.
+MSVC address sanitiser, which is what makes the fuzz tests worth having, and
+matters most for the threaded cache.
 
 ## Benchmarks
 
@@ -82,24 +90,35 @@ anything: magnified far enough, the local values span a tiny fraction of the
 dataset's range and everything else maps to one flat colour. It is the same
 computation the viewer's `a` key performs.
 
-Measured on this machine (Release, 1600x900 framebuffer, warm page cache):
+Measured on this machine (Release, 1600x900 framebuffer):
 
-| Dataset            | View            | Cache  | Mean    | Worst   |
-|--------------------|-----------------|--------|---------|---------|
-| 4096², 89 MB       | whole extent    | 256 MB | 4.45 ms | 6.05 ms |
-| 4096², 89 MB       | 1:1, panning    | 256 MB | 3.89 ms | 9.14 ms |
-| 65536², 21.3 GB    | whole extent    | 64 MB  | 4.64 ms | 6.21 ms |
-| 65536², 21.3 GB    | 1:1, panning    | 64 MB  | 7.10 ms | 9.69 ms |
-| 65536², 21.3 GB    | 1:1, panning    | 2 MB   | 7.72 ms | 8.76 ms |
+Steady state, warm page cache, synchronous:
 
-Startup including the first frame is 21–26 ms and does not depend on file
+| Dataset            | View            | Cache  | Mean    | Worst    |
+|--------------------|-----------------|--------|---------|----------|
+| 4096 sq, 89 MB     | whole extent    | 256 MB | 3.90 ms |  5.24 ms |
+| 4096 sq, 89 MB     | 1:1, panning    | 256 MB | 3.27 ms | 13.17 ms |
+| 65536 sq, 21.3 GB  | whole extent    | 64 MB  | 3.98 ms |  5.30 ms |
+| 65536 sq, 21.3 GB  | 1:1, panning    | 64 MB  | 6.53 ms |  8.64 ms |
+
+Cold data, at 1:1 over regions of the 21.3 GB file never read before. Two
+numbers matter: how long until something real is on screen, and how long until
+it is fully sharp.
+
+| Workers | To real pixels | Fully resolved |
+|---------|----------------|----------------|
+| 0       | 13.4 - 14.5 ms | 13.4 - 14.5 ms |
+| 4       |  8.2 -  9.3 ms | 17.5 - 18.3 ms |
+
+Workers roughly halve the wait for a first look and cost about 30% on the way
+to fully sharp. On fast local storage synchronous is competitive and is one
+flag away; the reason workers are the default is the bound rather than the
+average, and the bound is what matters on a slow disk or a network share.
+
+Startup including the first frame is 21-26 ms and does not depend on file
 size. Peak working set while panning the 21.3 GB dataset with a 256 MB budget
 is 51.5 MB; the cache reserves its budget but only touches what it uses, and
 never reserves more tiles than the dataset contains.
-
-These numbers are with a warm OS page cache. A genuinely cold read of a tile
-costs a disk seek, and the renderer waits for it: that is the honest current
-limitation, and the reason asynchronous reads are the next milestone.
 
 ## Checking the terminal by hand
 

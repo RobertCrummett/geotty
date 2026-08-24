@@ -49,6 +49,19 @@ void sc_mutex_destroy(sc_mutex *m);
 void sc_mutex_lock(sc_mutex *m);
 void sc_mutex_unlock(sc_mutex *m);
 
+/* Condition variable, paired with an sc_mutex.  Used by the tile cache to
+   park workers on an empty queue and to wake readers when a tile lands. */
+typedef struct { void *opaque[2]; } sc_cond;
+
+void sc_cond_init(sc_cond *c);
+void sc_cond_destroy(sc_cond *c);
+void sc_cond_wait(sc_cond *c, sc_mutex *m);        /* releases m while waiting */
+void sc_cond_signal(sc_cond *c);
+void sc_cond_broadcast(sc_cond *c);
+
+/* Number of hardware threads, for sizing worker pools. */
+int sc_cpu_count(void);
+
 /* Auto-reset event: sc_event_wait consumes one signal. */
 void sc_event_init(sc_event *e);
 void sc_event_destroy(sc_event *e);

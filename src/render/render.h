@@ -24,21 +24,38 @@ void sc_image_free(sc_image *img);
 typedef struct {
     const sc_colormap *cmap;
     double  vmin, vmax;
-    uint8_t bg[3];         /* outside the dataset          */
-    uint8_t nodata_rgb[3]; /* inside it, but no value      */
+    uint8_t bg[3];          /* outside the dataset                        */
+    uint8_t nodata_rgb[3];  /* inside it, but no value                    */
+    uint8_t loading_rgb[3]; /* nothing available at any level yet         */
     int     invert;
 } sc_render_opts;
 
 /* Draws the view into img, sampling the coarsest pyramid level that still
    has at least one sample per screen pixel.  Nearest neighbour: at the zoom
-   levels a viewer actually uses, the pyramid has already done the averaging. */
+   levels a viewer actually uses, the pyramid has already done the averaging.
+ *
+ * Where the wanted tile is still loading it falls back to a coarser level, so
+ * a cold view appears immediately as a blocky image and sharpens as tiles
+ * land.  The one thing it waits for is the coarsest level, which the pyramid
+ * guarantees is a single tile: that bounds the stall at one tile read per
+ * frame and means real data is always drawn.  loading_rgb is used only if
+ * even that cannot be obtained. */
 void sc_render(sc_image *img, sc_tilecache *tc, sc_raster *r,
                const sc_view *v, const sc_render_opts *o);
+
+/* Asks the cache to start on the ring of tiles just outside the viewport, so
+   that panning does not wait for them.  Does nothing without workers. */
+void sc_render_prefetch(sc_tilecache *tc, sc_raster *r, const sc_view *v);
 
 /* Single-sample lookup, for the value readout.  Returns NaN outside the
    raster. */
 float sc_render_sample(sc_tilecache *tc, sc_raster *r, int level,
                        int64_t lx, int64_t ly);
+
+/* Non-blocking sample.  Returns 1 and stores the value (NaN outside the
+   raster), or 0 if the tile is still loading. */
+int sc_render_sample_try(sc_tilecache *tc, sc_raster *r, int level,
+                         int64_t lx, int64_t ly, float *out);
 
 /* Minimum and maximum of the samples the view covers, found on a coarse grid
    rather than exhaustively: cheap enough for a keypress at any zoom.  Returns

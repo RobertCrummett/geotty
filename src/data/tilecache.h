@@ -1,8 +1,13 @@
-/* tilecache.h -- bounded LRU cache of decoded tiles.
+/* tilecache.h -- bounded LRU cache of decoded tiles, with optional workers.
  *
  * This is the only thing standing between the renderer and the file, and the
  * only reason a dataset larger than RAM stays viewable: the cache holds a
  * fixed number of tiles and evicts the least recently used one to make room.
+ *
+ * With worker threads, a miss does not stall the caller.  sc_cache_try
+ * schedules the read and returns NULL; the renderer draws a coarser pyramid
+ * level in the meantime and the frame refines as tiles land.  With zero
+ * workers every read happens inline, which is what the tools and tests want.
  */
 #ifndef SC_TILECACHE_H
 #define SC_TILECACHE_H
@@ -15,22 +20,44 @@ typedef struct sc_tilecache sc_tilecache;
 
 typedef struct {
     int64_t hits, misses, evictions;
-    int     capacity, resident;
+    int     capacity, resident, loading;
     size_t  bytes;
 } sc_cache_stats;
 
-/* Creates a cache holding at most budget_bytes of tile data (rounded down to
-   whole tiles, minimum 8). */
-sc_tilecache *sc_cache_create(sc_raster *r, size_t budget_bytes);
+/* Creates a cache holding at most budget_bytes of tile data, never more tiles
+   than the dataset has, and never fewer than 8.  `workers` reader threads
+   service misses; 0 means every read happens on the calling thread. */
+sc_tilecache *sc_cache_create(sc_raster *r, size_t budget_bytes, int workers);
 void          sc_cache_destroy(sc_tilecache *c);
 
-/* Returns the tile data, reading it on a miss.  The pointer stays valid until
-   the next sc_cache_get that evicts it, which for the renderer means: use it
-   before asking for another tile.  Never returns NULL; on a read error the
-   tile is filled with NaN. */
+/* Returns the tile, reading it if necessary.  Never returns NULL; a failed
+   read yields a tile of NaN. */
 const float *sc_cache_get(sc_tilecache *c, int level, int64_t tx, int64_t ty);
 
-void sc_cache_get_stats(const sc_tilecache *c, sc_cache_stats *out);
+/* Returns the tile if it is already resident, otherwise schedules a read and
+   returns NULL.  Never blocks on I/O.
+ *
+ * The returned pointer stays valid until the next successful call: a tile
+ * just handed out is protected from eviction, so the caller may hold exactly
+ * one at a time.  That is all the renderer needs, and it keeps the cache free
+ * of pinning and reference counts. */
+const float *sc_cache_try(sc_tilecache *c, int level, int64_t tx, int64_t ty);
+
+/* Schedules a read without wanting the result yet.  Used to pull in tiles
+   just outside the viewport so panning does not wait for them. */
+void sc_cache_prefetch(sc_tilecache *c, int level, int64_t tx, int64_t ty);
+
+/* Tiles that finished loading since the last call, and resets the counter.
+   Non-zero means the last frame is now out of date. */
+int sc_cache_take_arrivals(sc_tilecache *c);
+
+/* Reads still outstanding. */
+int sc_cache_pending(sc_tilecache *c);
+
+/* Blocks until every outstanding read has finished.  For tests and tools. */
+void sc_cache_drain(sc_tilecache *c);
+
+void sc_cache_get_stats(sc_tilecache *c, sc_cache_stats *out);
 void sc_cache_reset_stats(sc_tilecache *c);
 
 #endif /* SC_TILECACHE_H */

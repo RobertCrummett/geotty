@@ -372,7 +372,7 @@ static void test_cache(void)
     if (!r) return;
 
     /* A budget of 8 tiles against 64 tiles of data: eviction is guaranteed. */
-    c = sc_cache_create(r, 8 * 16 * 16 * sizeof(float));
+    c = sc_cache_create(r, 8 * 16 * 16 * sizeof(float), 0);
     sc_cache_get_stats(c, &st);
     CHECK(st.capacity == 8);
 
@@ -594,7 +594,7 @@ static void test_render(void)
     r = sc_rvr_open(TMP_RASTER, err, sizeof err);
     CHECK(r != NULL);
     if (!r) return;
-    c = sc_cache_create(r, 1u << 20);
+    c = sc_cache_create(r, 1u << 20, 0);
 
     memset(&img, 0, sizeof img);
     sc_image_resize(&img, 64, 64);
