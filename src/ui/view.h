@@ -50,14 +50,23 @@ void sc_view_to_screen(const sc_view *v, double rx, double ry,
 /* Frames the whole raster with a little margin. */
 void sc_view_fit(sc_view *v, int64_t rw, int64_t rh);
 
-/* Changes the viewport size, keeping the centre and keeping whatever world
-   region was visible visible.  A view framing the whole dataset still frames
-   it afterwards; a view zoomed into a feature keeps that feature and gains the
-   extra pixels as extra surroundings, rather than losing its place.
-   That also repairs a view fitted against a provisional viewport size, which
-   is what the first frame always has: the terminal has not yet said how big a
-   character cell is when the first fit happens. */
+/* Changes the viewport size, keeping the centre and the scale: a bigger window
+   shows more of the dataset at the same magnification, which is what a window
+   getting bigger should do, and what nothing else does to the view behind the
+   user's back. */
 void sc_view_resize(sc_view *v, int w, int h);
+
+/* True when the view is exactly what sc_view_fit would produce for a raster of
+   this size -- that is, when the user is looking at the whole dataset rather
+   than at a part of it.  Derived rather than remembered, so no command has to
+   know to clear a flag, and so it cannot go stale.
+
+   The caller uses it to decide what a resize means: a view framing the whole
+   dataset should still frame it afterwards, while a view zoomed into a feature
+   should keep its magnification.  It is also what repairs the first fit, which
+   is always made against a provisional viewport -- the terminal has not yet
+   said how big a character cell is when the program starts. */
+int sc_view_is_fit(const sc_view *v, int64_t rw, int64_t rh);
 
 /* Sets scale to 1:1 about the viewport centre. */
 void sc_view_reset_zoom(sc_view *v);

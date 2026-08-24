@@ -148,59 +148,50 @@ static void test_view(void)
     CHECK(v.cx <= 1000 + v.w * 0.5 + 1);
     CHECK(v.cy >= -(v.h * 0.5) - 1);
 
-    /* Resizing the viewport keeps the region that was on screen on screen.
-       Both axes grow by the same factor here, so the scale follows exactly and
-       a fitted view stays fitted -- which is what repairs the first frame,
-       drawn before the terminal has said how big a character cell is. */
-    sc_view_init(&v, 800, 460);
-    sc_view_fit(&v, 3000, 2400);
-    {
-        double fitted = v.scale, x0, y0, x1, y1, nx0, ny0, nx1, ny1;
-
-        sc_view_bounds(&v, &x0, &y0, &x1, &y1);
-        sc_view_resize(&v, 1760, 989);
-        CHECK(v.w == 1760 && v.h == 989);
-        CHECK_NEAR(v.scale, fitted * 460.0 / 989.0, 1e-9);
-        sc_view_bounds(&v, &nx0, &ny0, &nx1, &ny1);
-        /* y was the binding axis before and after, so it is preserved
-           exactly; x can only have gained. */
-        CHECK_NEAR(ny0, y0, 1e-6);
-        CHECK_NEAR(ny1, y1, 1e-6);
-        CHECK(nx0 <= x0 + 1e-6 && nx1 >= x1 - 1e-6);
-    }
-
-    /* Growing one axis alone reveals more data rather than rescaling: there
-       is no scale that keeps the old region and uses the new width without
-       cropping the height. */
+    /* Resizing leaves the magnification and the centre alone: a bigger window
+       shows more data, it does not silently zoom. */
     sc_view_init(&v, 800, 600);
     v.cx = 100; v.cy = 50; v.scale = 2.0;
-    sc_view_resize(&v, 1600, 600);
+    sc_view_resize(&v, 1600, 900);
+    CHECK(v.w == 1600 && v.h == 900);
     CHECK_NEAR(v.scale, 2.0, 1e-12);
     CHECK_NEAR(v.cx, 100, 1e-12);
     CHECK_NEAR(v.cy, 50, 1e-12);
 
-    /* Shrinking is the same rule in reverse: the region survives, so the
-       scale has to coarsen. */
-    sc_view_init(&v, 800, 600);
-    v.cx = 0; v.cy = 0; v.scale = 1.0;
-    sc_view_resize(&v, 400, 300);
-    CHECK_NEAR(v.scale, 2.0, 1e-12);
+    /* Degenerate sizes are ignored rather than applied. */
+    sc_view_resize(&v, 0, 900);
+    CHECK(v.w == 1600 && v.h == 900);
+    sc_view_resize(&v, 1600, -4);
+    CHECK(v.w == 1600 && v.h == 900);
 
-    /* Non-square pixels use the same y scale the rest of the view does. */
-    sc_view_init(&v, 800, 600);
-    sc_view_set_par(&v, 2.0);
-    v.scale = 2.0;
-    sc_view_resize(&v, 400, 600);
-    CHECK_NEAR(v.scale, 4.0, 1e-12);
+    /* Whether the dataset is framed whole is derived, not remembered, so the
+       caller can tell what a resize should mean without any command having to
+       maintain a flag.  A fitted view resized and refitted is fitted again --
+       which is what repairs the first frame, laid out before the terminal has
+       said how big a character cell is. */
+    sc_view_init(&v, 800, 460);
+    sc_view_fit(&v, 3000, 2400);
+    CHECK(sc_view_is_fit(&v, 3000, 2400));
+    sc_view_resize(&v, 1760, 989);
+    CHECK(sc_view_is_fit(&v, 3000, 2400) == 0);   /* same scale, bigger window */
+    sc_view_fit(&v, 3000, 2400);
+    CHECK(sc_view_is_fit(&v, 3000, 2400));
+    {
+        double x0, y0, x1, y1;
+        sc_view_bounds(&v, &x0, &y0, &x1, &y1);
+        CHECK_NEAR(y1 - y0, 2400, 1e-6);          /* fills the new viewport */
+    }
 
-    /* Degenerate sizes are ignored rather than turned into a NaN scale. */
-    sc_view_init(&v, 800, 600);
-    v.scale = 3.0;
-    sc_view_resize(&v, 0, 600);
-    CHECK(v.w == 800 && v.h == 600);
-    CHECK_NEAR(v.scale, 3.0, 0.0);
-    sc_view_resize(&v, 800, -4);
-    CHECK(v.w == 800 && v.h == 600);
+    /* Anything the user does to the view stops it being a fit, without any
+       bookkeeping. */
+    sc_view_zoom_at(&v, 0.5, 100, 100);
+    CHECK(sc_view_is_fit(&v, 3000, 2400) == 0);
+    sc_view_fit(&v, 3000, 2400);
+    sc_view_pan_screen(&v, 40, 0);
+    CHECK(sc_view_is_fit(&v, 3000, 2400) == 0);
+
+    /* A degenerate raster is not a fit, rather than a division by zero. */
+    CHECK(sc_view_is_fit(&v, 0, 2400) == 0);
 
     /* Learning the pixel shape late must not hide anything that was visible.
        It cannot restore a fit computed against the wrong shape -- one scale

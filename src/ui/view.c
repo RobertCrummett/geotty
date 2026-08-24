@@ -85,19 +85,19 @@ void sc_view_fit(sc_view *v, int64_t rw, int64_t rh)
    rescales, which is what makes a fitted view stay fitted. */
 void sc_view_resize(sc_view *v, int w, int h)
 {
-    double world_w, world_h;
-
     if (w <= 0 || h <= 0) return;
-    if (v->w <= 0 || v->h <= 0) {            /* nothing was visible yet */
-        v->w = w;
-        v->h = h;
-        return;
-    }
-    world_w = v->w * v->scale;
-    world_h = v->h * sc_view_scale_y(v);
     v->w = w;
     v->h = h;
-    contain(v, world_w, world_h);
+}
+
+int sc_view_is_fit(const sc_view *v, int64_t rw, int64_t rh)
+{
+    sc_view t = *v;
+
+    if (rw <= 0 || rh <= 0) return 0;
+    sc_view_fit(&t, rw, rh);
+    return fabs(t.scale - v->scale) <= 1e-9 * t.scale &&
+           fabs(t.cx - v->cx) <= 0.5 && fabs(t.cy - v->cy) <= 0.5;
 }
 
 void sc_view_reset_zoom(sc_view *v) { v->scale = 1.0; }

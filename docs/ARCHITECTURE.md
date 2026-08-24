@@ -101,13 +101,26 @@ tens of milliseconds after the program starts -- later still if the terminal is
 slow, and never if it does not implement the query. Waiting for it would trade
 a correct first frame for a blank window.
 
-So the first frame is drawn against a guess, and the guess is corrected in
-place: `sc_view_resize` changes the viewport while keeping the world region
-that was on screen on screen, choosing the scale that just contains it. A view
-framing the whole dataset still frames it afterwards; a view zoomed into a
-feature keeps the feature and gains the extra pixels as surroundings. The same
-function handles a terminal resize, and a `--goto` position survives both,
-which the old path -- refit on attach -- silently discarded.
+So the first frame is drawn against a guess, and the guess is corrected when
+the answer arrives. What a size change should do depends on what the user is
+looking at, and the view can answer that itself: `sc_view_is_fit` asks whether
+the view is exactly what fitting this dataset would produce. If it is, the
+resized view is refitted -- a window framing the whole survey still frames it.
+If it is not, the scale and centre are left alone, so a window getting bigger
+shows more data rather than silently zooming.
+
+That test is derived, never remembered. A `fitted` flag would have to be
+cleared by every command that moves the view, and the one that forgets is a
+bug that only appears after a resize. There is nothing to forget here.
+
+The alternative -- keep whatever world region was visible, whatever the view
+was doing -- was implemented first and thrown away. It looks principled and it
+accumulates: a fit is bound by one axis and leaves slack on the other, so
+preserving the region preserves the slack, and after a few resizes a fitted
+view has drifted visibly smaller.
+
+A `--goto` position survives both paths, which the older code -- refit on
+attach -- silently discarded.
 
 ## An image must be emitted with the cursor visible
 

@@ -541,12 +541,17 @@ static void draw_frame(sc_app *a)
         sc_log("frame: %dx%d cells, cell %dx%d, image %dx%d",
                a->term.cols, a->term.rows, a->gfx->cell_w, a->gfx->cell_h,
                w, h);
+        /* Whether the whole dataset was framed decides what a resize means,
+           so ask before changing the size.  This is also what repairs the
+           first fit: the first frame is always laid out against a provisional
+           cell size, because the terminal has not answered the pixel query
+           yet, and the answer arrives a few milliseconds later. */
+        int was_fit = sc_view_is_fit(&a->view, a->raster->width,
+                                     a->raster->height);
+
         sc_image_resize(&a->img, w, h);
-        /* Keep what is on screen on screen.  The first frame is always drawn
-           against a provisional cell size -- the terminal has not answered the
-           pixel query yet -- so this is also what repairs the initial fit when
-           the real size arrives a few milliseconds later. */
         sc_view_resize(&a->view, a->img.w, a->img.h);
+        if (was_fit) fit_view(a);
         sc_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
         sc_view_clamp(&a->view, a->raster->width, a->raster->height);
     }
@@ -630,8 +635,6 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
 
 int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
 {
-    int w, h;
-
     if (sc_term_init(&a->term) != 0) {
         snprintf(err, (size_t)errsz,
                  "stdin/stdout is not a terminal (run scintilla directly)");
@@ -680,10 +683,11 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
     sync_cell_size(a);
     if (!a->caps.px_w) sc_term_query_pixel_size();
 
-    /* Resize rather than refit: sc_app_open has already fitted the dataset,
-       and may have centred it somewhere else entirely if --goto was given. */
-    a->gfx->viewport(a->gfx, a->term.cols, a->term.rows - 1, &w, &h);
-    sc_view_resize(&a->view, w, h);
+    /* The viewport is deliberately left alone here.  sc_app_open has already
+       fitted the dataset -- or centred it elsewhere, if --goto was given --
+       and draw_frame is what notices the size has changed.  It has to see the
+       view as it was in order to tell whether the dataset was framed whole,
+       and resizing it here would answer that question wrongly for it. */
     a->dirty = 1;
     return 0;
 }

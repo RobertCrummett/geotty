@@ -179,6 +179,14 @@ often puts a new window inside an already running process, and a process
 exposes only one window handle however many it owns, so matching by process
 finds either nothing or somebody else's session.
 
+    tools\shot.ps1 -Command "buildv.exe demo.rvr" -Wait 3 -Resize "900x700"
+
+`-Resize` moves the window to a new size once the program has drawn, which is
+the only way to check that a resize is survived: no scrolling, no stale status
+lines, no torn frame, and a view that still frames what it framed. The program
+hears about it through the console, exactly as it would from a person dragging
+the corner.
+
 Nothing it does touches a window it did not open.
 
 It opts in to per-monitor DPI awareness before it measures anything, and that
@@ -197,7 +205,8 @@ false conclusions got made here in an afternoon.
 ## Seeing what the program did
 
     $env:SCINTILLA_LOG = "rv.log"
-    buildv.exe survey.rvr
+    build
+v.exe survey.rvr
 
 A full-screen program cannot print: stdout is the display. With that variable
 set, `rv` writes a timestamped line for each thing worth knowing -- what the

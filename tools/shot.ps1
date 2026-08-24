@@ -26,7 +26,8 @@ param(
     [string]$Out  = "shot.png",
     [int]$Cols    = 0,          # 0 = let WezTerm choose a size that fits
     [int]$Rows    = 0,
-    [string]$Keys = ""          # sent after the wait, before the capture
+    [string]$Keys = "",         # sent after the wait, before the capture
+    [string]$Resize = ""        # "WxH" in pixels, applied before the capture
 )
 
 $ErrorActionPreference = "Stop"
@@ -48,6 +49,7 @@ public class W {
     // at 120% turns into an imaginary bug in the image protocol.
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr ctx);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int ht, bool repaint);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] public static extern IntPtr PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr p);
@@ -107,6 +109,18 @@ while ((Get-Date) -lt $deadline) {
 if ($hwnd -eq [IntPtr]::Zero) { throw "no window with class $CLASS appeared" }
 
 Start-Sleep -Seconds $Wait
+
+# Resizing after the program has drawn is the only way to test that it survives
+# a resize.  The program hears about it through the console, not from us.
+if ($Resize) {
+    if ($Resize -notmatch '^(\d+)x(\d+)$') { throw "-Resize wants WxH in pixels" }
+    $rw = [int]$Matches[1]
+    $rh = [int]$Matches[2]
+    $r0 = New-Object W+R
+    if (-not [W]::GetWindowRect($hwnd, [ref]$r0)) { throw "GetWindowRect failed" }
+    [void][W]::MoveWindow($hwnd, $r0.Left, $r0.Top, $rw, $rh, $true)
+    Start-Sleep -Seconds 2
+}
 
 # The capture copies screen pixels, not window contents, so anything overlapping
 # the window is what gets photographed -- raise it first.  (PrintWindow would
