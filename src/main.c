@@ -13,6 +13,7 @@ static const char USAGE[] =
     "usage: rv [options] FILE.rvr\n"
     "\n"
     "  --gfx BACKEND     kitty (default) or ansi\n"
+    "  --band N          band of a multi-band dataset (from 1)\n"
     "  --cmap NAME       gray, viridis, magma, turbo, coolwarm\n"
     "  --cache MB        tile cache budget (default 256)\n"
     "  --workers N       tile reader threads (default 2, 0 = synchronous)\n"
@@ -64,6 +65,12 @@ int main(int argc, char **argv)
             cfg.gfx_name = argv[++i];
         } else if (strcmp(arg, "--cmap") == 0 && i + 1 < argc) {
             cfg.cmap_name = argv[++i];
+        } else if (strcmp(arg, "--band") == 0 && i + 1 < argc) {
+            cfg.band = atoi(argv[++i]) - 1;   /* bands are 1-based outside */
+            if (cfg.band < 0) {
+                fprintf(stderr, "rv: --band counts from 1\n");
+                return 2;
+            }
         } else if (strcmp(arg, "--cache") == 0 && i + 1 < argc) {
             cfg.cache_bytes = (size_t)atof(argv[++i]) * 1024u * 1024u;
         } else if (strcmp(arg, "--workers") == 0 && i + 1 < argc) {

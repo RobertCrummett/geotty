@@ -129,7 +129,7 @@ static void rvr_close(sc_raster *r)
     free(r);
 }
 
-static const sc_raster_ops RVR_OPS = { rvr_read_tile, rvr_close };
+static const sc_raster_ops RVR_OPS = { rvr_read_tile, rvr_close, NULL };
 
 sc_raster *sc_rvr_open(const char *path, char *err, int errsz)
 {
@@ -190,6 +190,7 @@ sc_raster *sc_rvr_open(const char *path, char *err, int errsz)
         goto fail;
     }
     im->dtsize = sc_dt_size(r->dt);
+    snprintf(r->dtname, sizeof r->dtname, "%s", sc_dt_name(r->dt));
 
     sc_raster_derive_levels(r, nlevels);
     for (i = 0; i < nlevels; i++) {

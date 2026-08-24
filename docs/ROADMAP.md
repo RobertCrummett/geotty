@@ -172,9 +172,10 @@ closed.
   Deflate contains. JPEG and ZSTD are refused with a message naming the
   `gdal_translate` that fixes them, and are not planned: one is lossy and has
   no business under scientific data, the other is a dependency.
-- Multi-band datasets: read the band count, let the user choose one. Not
-  compositing, not RGB rendering — one scalar band at a time, which is what the
-  data model is.
+- ~~Multi-band datasets: read the band count, let the user choose one.~~ Done:
+  `--band N` and `:band N`, both interleavings, with the band shown in the
+  status line only when there is a choice. Not compositing, not RGB rendering
+  — one scalar band at a time, which is what the data model is.
 - A `gdal_translate` escape hatch documented for everything else, since GDAL is
   a companion tool by design and not a dependency.
 
@@ -274,9 +275,11 @@ argument.
 
 - ~~**Inflate: write it, or restrict the format?**~~ Written, in about 300
   lines, tested against streams zlib compressed. No dependency was added.
-- **Integer raster types.** The data model is float-only today, and real
-  surveys are frequently int16. Preference: convert on read, keep the model
-  float, and carry scale/offset as metadata.
+- ~~**Integer raster types.**~~ Settled the way the preference said: converted
+  on read, the model stays float, and the file's real type is carried
+  separately so the status line can say `uint8` rather than calling it
+  `float32`. Scale and offset are still not read; no file has needed them
+  here yet.
 - **Sextants by default.** Preference: yes, once the probe exists.
 - **A second pane.** Preference: not until Phase D, and then only after writing
   down what breaks in `app.c` when a second one appears.

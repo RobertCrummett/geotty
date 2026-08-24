@@ -487,7 +487,19 @@ static void gt_close(sc_raster *r)
     free(r);
 }
 
-static const sc_raster_ops GT_OPS = { gt_read_tile, gt_close };
+/* The band is held in the level structures rather than read from the raster
+   on every sample, so switching it is an assignment here rather than a branch
+   in the inner loop. */
+static int gt_select_band(sc_raster *r, int band)
+{
+    gt_impl *im = r->impl;
+
+    if (band < 0 || band >= im->lv[0].spp) return -1;
+    im->band = band;
+    return 0;
+}
+
+static const sc_raster_ops GT_OPS = { gt_read_tile, gt_close, gt_select_band };
 
 /* ------------------------------------------------------------------ geo */
 
@@ -591,7 +603,8 @@ sc_raster *sc_geotiff_open(const char *path, char *err, int errsz)
         if (read_level(t, i, &cand, ignored, sizeof ignored) != 0) break;
         if (!is_halving(cand.w, cand.h, im->lv[im->nlv - 1].w,
                         im->lv[im->nlv - 1].h) ||
-            cand.bits != im->lv[0].bits || cand.fmt != im->lv[0].fmt) {
+            cand.bits != im->lv[0].bits || cand.fmt != im->lv[0].fmt ||
+            cand.spp != im->lv[0].spp) {
             free(cand.off);
             free(cand.cnt);
             break;
@@ -604,8 +617,14 @@ sc_raster *sc_geotiff_open(const char *path, char *err, int errsz)
     r->tile_w = OUT_TILE;
     r->tile_h = OUT_TILE;
     r->nlevels = im->nlv;
+    r->nbands = im->lv[0].spp;
+    r->band = 0;
     r->dt = (im->lv[0].fmt == SC_TIFF_FMT_FLOAT && im->lv[0].bits == 64)
                 ? SC_DT_F64 : SC_DT_F32;
+    snprintf(r->dtname, sizeof r->dtname, "%s%d",
+             im->lv[0].fmt == SC_TIFF_FMT_FLOAT ? "float"
+                 : im->lv[0].fmt == SC_TIFF_FMT_INT ? "int" : "uint",
+             im->lv[0].bits);
     sc_raster_derive_levels(r, im->nlv);
 
     /* The derived dimensions are what the renderer uses to address levels, so

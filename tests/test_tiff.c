@@ -468,12 +468,23 @@ typedef struct {
     int msb;         /* big-endian file                        */
     int deflate;     /* wrap each tile in a zlib stream         */
     int predictor;   /* 1 none, 3 floating point               */
+    int spp;         /* samples per pixel; 0 means 1           */
 } img_opts;
 
 static float img_value(int x, int y)
 {
     if (x >= 40 && x < 56 && y >= 8 && y < 24) return NODATA;
     return (float)(x * 0.5 + y * 10.0);
+}
+
+/* A second band, unmistakably different from the first: a reader that
+   silently returns band 0 for both would pass a test where they were
+   merely similar. */
+static float img_value_b(int x, int y, int band)
+{
+    float v = img_value(x, y);
+    if (band == 0 || v == NODATA) return v;
+    return -v - 1000.0f;
 }
 
 /* A valid zlib stream made entirely of stored blocks.  No compressor is
@@ -536,15 +547,17 @@ static int build_image(twriter *w, const img_opts *o)
     const int ntx = (IMG_W + IMG_TW - 1) / IMG_TW;
     const int nty = (IMG_H + IMG_TH - 1) / IMG_TH;
     const int ntiles = ntx * nty;
-    const size_t tile_bytes = (size_t)IMG_TW * IMG_TH * 4;
+    size_t tile_bytes;
     unsigned long ifd, data, tiles;
     unsigned long off_tileoff, off_tilecnt, off_scale, off_tie, off_nodata;
     int i, t;
     static const int NTAGS = 16;
+    const int spp = o->spp > 0 ? o->spp : 1;
     uint8_t *raw, *packed;
     unsigned long *toff, *tcnt;
     unsigned long at;
 
+    tile_bytes = (size_t)IMG_TW * IMG_TH * 4 * (size_t)spp;
     w->msb = o->msb;
     w->len = 0;
     write_header(w, 8);
@@ -568,6 +581,9 @@ static int build_image(twriter *w, const img_opts *o)
         tw_u16(w, (unsigned)(tg)); tw_u16(w, SC_TIFF_LONG);  \
         tw_u32(w, 1); tw_u32(w, (unsigned long)(v));         \
     } while (0)
+    /* Per-sample tags carry one value per sample, and two shorts still fit
+       inside the entry, so this stays an inline value either way. */
+    #define SHORT2_TAG(tg, v) do {                               tw_u16(w, (unsigned)(tg)); tw_u16(w, SC_TIFF_SHORT);         tw_u32(w, (unsigned long)spp);                               tw_u16(w, (unsigned)(v));                                    if (spp > 1) tw_u16(w, (unsigned)(v)); else tw_u16(w, 0);     } while (0)
     #define REF_TAG(tg, ty, ct, at) do {                 \
         tw_u16(w, (unsigned)(tg)); tw_u16(w, (unsigned)(ty)); \
         tw_u32(w, (unsigned long)(ct)); tw_u32(w, (unsigned long)(at)); \
@@ -575,21 +591,22 @@ static int build_image(twriter *w, const img_opts *o)
 
     LONG_TAG(SC_TIFF_ImageWidth, IMG_W);
     LONG_TAG(SC_TIFF_ImageLength, IMG_H);
-    SHORT_TAG(SC_TIFF_BitsPerSample, 32);
+    SHORT2_TAG(SC_TIFF_BitsPerSample, 32);
     SHORT_TAG(SC_TIFF_Compression, o->deflate ? 8 : 1);
     SHORT_TAG(SC_TIFF_Predictor, o->predictor);
-    SHORT_TAG(SC_TIFF_SamplesPerPixel, 1);
+    SHORT_TAG(SC_TIFF_SamplesPerPixel, spp);
     SHORT_TAG(SC_TIFF_PlanarConfiguration, 1);
     SHORT_TAG(SC_TIFF_TileWidth, IMG_TW);
     SHORT_TAG(SC_TIFF_TileLength, IMG_TH);
     REF_TAG(SC_TIFF_TileOffsets, SC_TIFF_LONG, ntiles, off_tileoff);
     REF_TAG(SC_TIFF_TileByteCounts, SC_TIFF_LONG, ntiles, off_tilecnt);
-    SHORT_TAG(SC_TIFF_SampleFormat, SC_TIFF_FMT_FLOAT);
+    SHORT2_TAG(SC_TIFF_SampleFormat, SC_TIFF_FMT_FLOAT);
     REF_TAG(SC_TIFF_ModelPixelScale, SC_TIFF_DOUBLE, 3, off_scale);
     REF_TAG(SC_TIFF_ModelTiepoint, SC_TIFF_DOUBLE, 6, off_tie);
     REF_TAG(SC_TIFF_GdalNodata, SC_TIFF_ASCII, 6, off_nodata);
     SHORT_TAG(SC_TIFF_PhotometricInterpretation, 1);
     #undef SHORT_TAG
+    #undef SHORT2_TAG
     #undef LONG_TAG
     #undef REF_TAG
     tw_u32(w, 0);                      /* no further directory */
@@ -628,18 +645,25 @@ static int build_image(twriter *w, const img_opts *o)
 
         for (py = 0; py < IMG_TH; py++) {
             for (px = 0; px < IMG_TW; px++) {
-                /* Tiles are padded, not clipped: the samples past the edge
-                   are written and must not reach the caller. */
-                float v = img_value(tx * IMG_TW + px, ty * IMG_TH + py);
-                uint32_t b;
-                int k;
-                memcpy(&b, &v, 4);
-                for (k = 0; k < 4; k++)
-                    raw[(size_t)(py * IMG_TW + px) * 4 + (size_t)(o->msb ? 3 - k : k)] =
-                        (uint8_t)(b >> (8 * k));
+                int band;
+                for (band = 0; band < spp; band++) {
+                    /* Tiles are padded, not clipped: the samples past the
+                       edge are written and must not reach the caller. */
+                    float v = img_value_b(tx * IMG_TW + px,
+                                          ty * IMG_TH + py, band);
+                    uint32_t b;
+                    int k;
+                    size_t at = ((size_t)(py * IMG_TW + px) * (size_t)spp +
+                                 (size_t)band) * 4;
+                    memcpy(&b, &v, 4);
+                    for (k = 0; k < 4; k++)
+                        raw[at + (size_t)(o->msb ? 3 - k : k)] =
+                            (uint8_t)(b >> (8 * k));
+                }
             }
             if (o->predictor == 3)
-                predict3_row(raw + (size_t)py * IMG_TW * 4, IMG_TW, 4, o->msb);
+                predict3_row(raw + (size_t)py * IMG_TW * 4 * spp,
+                             IMG_TW * spp, 4, o->msb);
         }
 
         if (o->deflate) {
@@ -697,6 +721,7 @@ static void test_geotiff_one(const img_opts *o)
 
     CHECK(r->width == IMG_W && r->height == IMG_H);
     CHECK(r->dt == SC_DT_F32);
+    CHECK(strcmp(r->dtname, "float32") == 0);
     CHECK(r->nlevels == 1);
     CHECK(r->has_nodata);
     CHECK_NEAR(r->nodata, -9999.0, 0.0);
@@ -729,11 +754,34 @@ static void test_geotiff_one(const img_opts *o)
                 if (!sc_raster_is_nodata(r, got)) bad++;
                 continue;
             }
-            if (got != img_value(x, y)) bad++;
+            if (got != img_value_b(x, y, r->band)) bad++;
         }
     }
     CHECK(bad == 0);
     CHECK(holes == 16 * 16);
+
+    /* A second band must be reachable and must be the other band -- a reader
+       that quietly returns band 0 for every index passes nothing here. */
+    CHECK(r->nbands == (o->spp > 0 ? o->spp : 1));
+    if (r->nbands > 1) {
+        int wrong = 0;
+
+        CHECK(sc_raster_select_band(r, 1) == 0);
+        CHECK(r->band == 1);
+        CHECK(sc_raster_read_tile(r, 0, 0, 0, tile) == 0);
+        for (y = 0; y < IMG_H; y++)
+            for (x = 0; x < IMG_W; x++) {
+                float got = tile[y * r->tile_w + x];
+                if (img_value(x, y) == NODATA) continue;
+                if (got != img_value_b(x, y, 1)) wrong++;
+            }
+        CHECK(wrong == 0);
+        CHECK(sc_raster_select_band(r, r->nbands) == -1);   /* out of range */
+        CHECK(sc_raster_select_band(r, -1) == -1);
+        CHECK(sc_raster_select_band(r, 0) == 0);
+    } else {
+        CHECK(sc_raster_select_band(r, 1) == -1);
+    }
 
     free(tile);
     sc_raster_close(r);
@@ -761,11 +809,13 @@ static void test_geotiff_one(const img_opts *o)
 static void test_geotiff_raster(void)
 {
     static const img_opts CASES[] = {
-        { 0, 0, 1 },   /* little-endian, uncompressed             */
-        { 1, 0, 1 },   /* big-endian: every sample must be swapped */
-        { 0, 1, 1 },   /* deflated                                 */
-        { 0, 1, 3 },   /* deflated, floating point predictor       */
-        { 1, 1, 3 }    /* and all three at once                    */
+        { 0, 0, 1, 1 },   /* little-endian, uncompressed              */
+        { 1, 0, 1, 1 },   /* big-endian: every sample must be swapped */
+        { 0, 1, 1, 1 },   /* deflated                                 */
+        { 0, 1, 3, 1 },   /* deflated, floating point predictor       */
+        { 1, 1, 3, 1 },   /* and all three at once                    */
+        { 0, 0, 1, 2 },   /* two bands, pixel-interleaved             */
+        { 0, 1, 3, 2 }    /* two bands, compressed and predicted      */
     };
     int i;
 

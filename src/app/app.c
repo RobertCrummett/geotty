@@ -243,6 +243,29 @@ int sc_app_command(sc_app *a, const char *line)
         status(a, "gfx %s", g->name);
         return 0;
     }
+    if (strcmp(verb, "band") == 0) {
+        int n = atoi(rest);
+
+        if (a->raster->nbands <= 1) {
+            status(a, "%s has one band", a->raster->name);
+            return -1;
+        }
+        /* Bands are numbered from one on the command line and in this
+           command, because that is what every other tool does. */
+        if (n < 1 || sc_raster_select_band(a->raster, n - 1) != 0) {
+            status(a, "band must be between 1 and %d", a->raster->nbands);
+            return -1;
+        }
+        /* Every cached tile is now the wrong band.  The cache has no way to
+           discard its contents, and building one for this would be more
+           machinery than remaking it. */
+        sc_cache_destroy(a->cache);
+        a->cache = sc_cache_create(a->raster, a->cache_bytes, a->workers);
+        set_full_range(a);
+        a->dirty = 1;
+        status(a, "band %d of %d", n, a->raster->nbands);
+        return 0;
+    }
     if (strcmp(verb, "help") == 0) {
         status(a, "hjkl pan  +- zoom  gg fit  G 1:1  c cmap  a auto  "
                   "[] contrast  m/' marks  q quit");
@@ -528,11 +551,19 @@ static void draw_status(sc_app *a, sc_buf *out)
         return;
     }
 
+    /* The band is shown only when there is a choice, so a single-band file --
+       which is most of them -- does not carry a permanent "b1/1". */
+    char band[24] = "";
+    if (a->raster->nbands > 1)
+        snprintf(band, sizeof band, "  b%d/%d",
+                 a->raster->band + 1, a->raster->nbands);
+
     n = snprintf(left, sizeof left,
-                 "%s  %lldx%lld %s  L%d 1:%.3g  %s = %s  [%.4g,%.4g] %s%s  %.1fms",
+                 "%s  %lldx%lld %s%s  L%d 1:%.3g  %s = %s  [%.4g,%.4g] %s%s  %.1fms",
                  a->raster->name,
                  (long long)a->raster->width, (long long)a->raster->height,
-                 sc_dt_name(a->raster->dt),
+                 a->raster->dtname[0] ? a->raster->dtname
+                                      : sc_dt_name(a->raster->dt), band,
                  level, a->view.scale,
                  coord, valtxt,
                  a->vmin, a->vmax, a->cmap->name, a->invert ? "!" : "",
@@ -608,10 +639,19 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
     /* Two readers keep the queue busy without turning disk access into a
        thread-count experiment; measurement can revise this. */
     workers = cfg->workers < 0 ? 0 : (cfg->workers > 0 ? cfg->workers : 2);
-    a->cache = sc_cache_create(a->raster,
-                               cfg->cache_bytes ? cfg->cache_bytes
-                                                : 256u * 1024 * 1024,
-                               workers);
+    a->cache_bytes = cfg->cache_bytes ? cfg->cache_bytes : 256u * 1024 * 1024;
+    a->workers = workers;
+    a->cache = sc_cache_create(a->raster, a->cache_bytes, workers);
+
+    if (cfg->band > 0) {
+        if (sc_raster_select_band(a->raster, cfg->band) != 0) {
+            snprintf(err, (size_t)errsz, "%s has %d band%s, so band %d is not "
+                     "there", a->raster->name,
+                     a->raster->nbands > 0 ? a->raster->nbands : 1,
+                     a->raster->nbands == 1 ? "" : "s", cfg->band);
+            return -1;
+        }
+    }
 
     a->gfx = sc_gfx_create(cfg->gfx_name);
     if (!a->gfx) {

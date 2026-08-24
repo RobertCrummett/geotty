@@ -97,6 +97,16 @@ int sc_raster_is_nodata(const sc_raster *r, float v)
     return r->has_nodata && (double)v == r->nodata;
 }
 
+int sc_raster_select_band(sc_raster *r, int band)
+{
+    if (!r || band < 0 || band >= (r->nbands > 0 ? r->nbands : 1)) return -1;
+    if (band == r->band) return 0;
+    if (!r->ops || !r->ops->select_band) return -1;
+    if (r->ops->select_band(r, band) != 0) return -1;
+    r->band = band;
+    return 0;
+}
+
 /* Enough tiles to characterise a raster without reading it.  On a file with
    overviews the coarsest level is one tile and this never bites; on one
    without, it is the difference between a bounded estimate and reading

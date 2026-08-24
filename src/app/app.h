@@ -27,6 +27,7 @@ typedef struct {
     const char *gfx_name;
     const char *cmap_name;
     size_t      cache_bytes;
+    int         band;            /* which band of a multi-band file  */
     int         have_goto;
     double      goto_x, goto_y;   /* world coordinates */
     int         cols, rows;       /* headless viewport size; 0 = 80x24 */
@@ -36,6 +37,8 @@ typedef struct {
 typedef struct {
     sc_raster    *raster;
     sc_tilecache *cache;
+    size_t        cache_bytes;   /* remembered, so a band change can remake it */
+    int           workers;
     sc_view       view;
     sc_term       term;
     sc_gfx       *gfx;

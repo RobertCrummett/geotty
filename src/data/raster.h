@@ -34,6 +34,9 @@ typedef struct {
        filled with NaN.  Returns 0 on success. */
     int  (*read_tile)(sc_raster *r, int level, int64_t tx, int64_t ty, float *dst);
     void (*close)(sc_raster *r);
+    /* Chooses which band subsequent reads return.  NULL if the format has
+       only ever one.  Returns 0 on success. */
+    int  (*select_band)(sc_raster *r, int band);
 } sc_raster_ops;
 
 struct sc_raster {
@@ -43,12 +46,24 @@ struct sc_raster {
     int64_t lh[SC_MAX_LEVELS];
     int     tile_w, tile_h;
 
+    /* Samples reach the renderer as float whatever the file holds, so `dt`
+       says only whether the source needed more than 32 bits.  `dtname` is what
+       the file actually stores, because a status line that calls an 8-bit
+       image "float32" is telling the user something untrue about their data. */
     sc_datatype     dt;
+    char            dtname[16];
     int             has_nodata;
     double          nodata;
     sc_geotransform gt;
     char            crs[64];
     char            name[128];               /* for the status line         */
+
+    /* A dataset may hold several bands -- a radiometric survey is usually
+       potassium, uranium, thorium and total count together -- but the viewer
+       shows one at a time, because that is what a scalar raster is.  `band` is
+       which one, and changing it invalidates every cached tile. */
+    int    nbands;
+    int    band;
 
     /* Value range reported by the file, if it knows one. */
     int    has_range;
@@ -70,6 +85,11 @@ int64_t sc_raster_tile_count(const sc_raster *r, int level);
 
 int  sc_raster_read_tile(sc_raster *r, int level, int64_t tx, int64_t ty, float *dst);
 void sc_raster_close(sc_raster *r);
+
+/* Chooses the band subsequent reads return.  Returns 0 on success, -1 if the
+   index is out of range or the format has only one band.  The caller is
+   responsible for discarding cached tiles. */
+int sc_raster_select_band(sc_raster *r, int band);
 
 /* An estimate of the value range, for files that do not record one -- which
    is most of them, since only our own writer does.  It reads the coarsest

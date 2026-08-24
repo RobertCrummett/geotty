@@ -104,6 +104,7 @@ moving the pointer moves the value readout.
 ## Commands
 
     :q  :quit                 quit
+    :band N                   band of a multi-band dataset, from 1
     :cmap NAME                gray, viridis, magma, turbo, coolwarm
     :range MIN MAX            set the colour range explicitly
     :auto                     auto contrast
@@ -119,6 +120,7 @@ moving the pointer moves the value readout.
 
     rv [options] FILE.rvr
 
+    --band N          band of a multi-band dataset, counting from 1
     --gfx BACKEND     kitty, sixel, iterm, sextant or ansi
     --cmap NAME       initial colormap
     --cache MB        tile cache budget (default 256)
