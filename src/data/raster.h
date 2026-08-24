@@ -71,6 +71,20 @@ int64_t sc_raster_tile_count(const sc_raster *r, int level);
 int  sc_raster_read_tile(sc_raster *r, int level, int64_t tx, int64_t ty, float *dst);
 void sc_raster_close(sc_raster *r);
 
+/* An estimate of the value range, for files that do not record one -- which
+   is most of them, since only our own writer does.  It reads the coarsest
+   pyramid level, and at most a bounded number of its tiles, so the cost does
+   not grow with the dataset: on a file with overviews that is a single tile.
+   Returns 0 if it found any real values, -1 if the raster is entirely
+   missing. */
+int sc_raster_estimate_range(sc_raster *r, double *vmin, double *vmax);
+
+/* Opens whichever format the file turns out to be, chosen by what is in it
+   rather than by what it is called: a raster arrives from somebody else's
+   pipeline as often as not, and .tif, .tiff and no extension at all are the
+   same file.  On failure returns NULL and writes a message to err. */
+sc_raster *sc_raster_open(const char *path, char *err, int errsz);
+
 /* A sample is missing if it is NaN (out of bounds, or an unset pixel) or
    equal to the declared nodata value. */
 int sc_raster_is_nodata(const sc_raster *r, float v);

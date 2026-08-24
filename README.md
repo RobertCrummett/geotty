@@ -5,6 +5,7 @@ gridded geophysical data. Keyboard-first, no GUI toolkit, no runtime
 dependencies beyond the C library and Windows itself.
 
     build\rv.exe survey.rvr
+    build\rv.exe survey.tif
 
 ## Status
 
@@ -19,9 +20,14 @@ pyramid, and sharpens as the tiles land.
 Windows 11 is the only supported platform, deliberately, until that layer is
 finished.
 
-What is not there yet is the other half of the name: scintilla reads only its
-own `.rvr` format, and it carries a CRS identifier without interpreting it.
-GeoTIFF and projection mathematics are the next two phases —
+GeoTIFF and BigTIFF open too, as long as they are uncompressed: tiled or
+stripped, 8/16/32/64-bit integer or floating point, with the overviews GDAL
+writes used as the pyramid. The format is chosen by what is in the file rather
+than by what it is called.
+
+What is still missing is the other half of the name. The CRS is carried and
+displayed but not interpreted, so a coordinate can only be read in the system
+the file was written in. Projections are the next phase —
 [`docs/ROADMAP.md`](docs/ROADMAP.md) has the plan and the current defect list.
 
 ## Building
@@ -57,6 +63,12 @@ Binaries land in `build\`:
 
 `mkraster` is happy to make something much larger; a 65536x65536 float32
 raster is 21 GB on disk and opens instantly.
+
+For a GeoTIFF that scintilla will not open -- a compressed one, today -- GDAL
+is the companion tool rather than a dependency:
+
+    gdal_translate -co TILED=YES -co COMPRESS=NONE in.tif out.tif
+    gdaladdo -r average out.tif 2 4 8 16
 
 ## Keys
 

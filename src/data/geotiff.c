@@ -1,0 +1,491 @@
+#include "data/geotiff.h"
+
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "data/tiff.h"
+#include "platform/platform.h"
+#include "util/util.h"
+
+/* The tile the raster model presents, whatever the file uses internally.  A
+   stripped file can have strips as wide as the image, and a tiled one can use
+   a block size of its own; both are gathered into this. */
+#define OUT_TILE 256
+
+/* Bounds on what a file may claim, so a corrupt one fails rather than
+   allocates.  A 2 GB block is far past anything a writer produces. */
+#define MAX_BLOCK_BYTES (1u << 31)
+
+typedef struct {
+    int      dir;             /* directory index in the TIFF          */
+    int64_t  w, h;            /* pixel dimensions of this level       */
+    int      tiled;
+    int64_t  bw, bh;          /* block: tile size, or strip geometry  */
+    int64_t  nbx, nby;
+    uint64_t *off, *cnt;      /* per block, in file order             */
+    int64_t   nblocks;
+
+    int bits, fmt, spp, planar;
+} level;
+
+typedef struct {
+    sc_tiff *t;
+    level    lv[SC_MAX_LEVELS];
+    int      nlv;
+    int      band;            /* which sample of a multi-sample pixel */
+} gt_impl;
+
+static void seterr(char *err, int errsz, const char *fmt, ...)
+{
+    va_list ap;
+    if (!err || errsz <= 0) return;
+    va_start(ap, fmt);
+    vsnprintf(err, (size_t)errsz, fmt, ap);
+    va_end(ap);
+}
+
+/* ------------------------------------------------------------ geometry */
+
+/* A raster the whole of whose data is one sample: everything below assumes
+   sample size divides evenly, which every real type does. */
+static int sample_bytes(const level *l) { return l->bits / 8; }
+
+static float sample_at(const level *l, const uint8_t *p)
+{
+    switch (l->fmt) {
+    case SC_TIFF_FMT_FLOAT:
+        if (l->bits == 32) { float v;  memcpy(&v, p, 4); return v; }
+        if (l->bits == 64) { double v; memcpy(&v, p, 8); return (float)v; }
+        return 0.0f;
+    case SC_TIFF_FMT_INT:
+        if (l->bits == 8)  return (float)*(const int8_t *)p;
+        if (l->bits == 16) { int16_t v; memcpy(&v, p, 2); return (float)v; }
+        if (l->bits == 32) { int32_t v; memcpy(&v, p, 4); return (float)v; }
+        if (l->bits == 64) { int64_t v; memcpy(&v, p, 8); return (float)v; }
+        return 0.0f;
+    default:
+        if (l->bits == 8)  return (float)*p;
+        if (l->bits == 16) { uint16_t v; memcpy(&v, p, 2); return (float)v; }
+        if (l->bits == 32) { uint32_t v; memcpy(&v, p, 4); return (float)v; }
+        if (l->bits == 64) { uint64_t v; memcpy(&v, p, 8); return (float)v; }
+        return 0.0f;
+    }
+}
+
+/* Bytes one block occupies when uncompressed.  Strips at the bottom edge are
+   short, and a reader that assumes otherwise walks off the end of the file. */
+static uint64_t block_bytes(const level *l, int64_t bx, int64_t by)
+{
+    int64_t w = l->bw, h = l->bh;
+
+    if (!l->tiled) {                    /* strips are clipped, tiles padded */
+        if ((by + 1) * l->bh > l->h) h = l->h - by * l->bh;
+    }
+    SC_UNUSED(bx);
+    return (uint64_t)w * (uint64_t)h * (uint64_t)sample_bytes(l) *
+           (uint64_t)(l->planar == 2 ? 1 : l->spp);
+}
+
+/* --------------------------------------------------------------- levels */
+
+/* Fills `l` from one TIFF directory.  Returns 0, or -1 with a message saying
+   which unsupported thing was found. */
+static int read_level(sc_tiff *t, int dir, level *l, char *err, int errsz)
+{
+    const sc_tiff_dir *d = sc_tiff_dir_at(t, dir);
+    uint64_t u, comp = 1;
+    int64_t  n;
+
+    memset(l, 0, sizeof *l);
+    l->dir = dir;
+    l->spp = 1;
+    l->planar = 1;
+    l->bits = 8;
+    l->fmt = SC_TIFF_FMT_UINT;
+
+    if (sc_tiff_uint(t, d, SC_TIFF_ImageWidth, &u) != 0) {
+        seterr(err, errsz, "directory %d has no image width", dir);
+        return -1;
+    }
+    l->w = (int64_t)u;
+    if (sc_tiff_uint(t, d, SC_TIFF_ImageLength, &u) != 0) {
+        seterr(err, errsz, "directory %d has no image length", dir);
+        return -1;
+    }
+    l->h = (int64_t)u;
+    if (l->w <= 0 || l->h <= 0) {
+        seterr(err, errsz, "directory %d is %lldx%lld",
+               dir, (long long)l->w, (long long)l->h);
+        return -1;
+    }
+
+    if (sc_tiff_uint(t, d, SC_TIFF_Compression, &comp) != 0) comp = 1;
+    if (comp != 1) {
+        seterr(err, errsz,
+               "compressed TIFF (compression %llu) is not supported yet -- "
+               "gdal_translate -co COMPRESS=NONE will make a readable copy",
+               (unsigned long long)comp);
+        return -1;
+    }
+
+    if (sc_tiff_uint(t, d, SC_TIFF_SamplesPerPixel, &u) == 0) l->spp = (int)u;
+    if (sc_tiff_uint(t, d, SC_TIFF_PlanarConfiguration, &u) == 0)
+        l->planar = (int)u;
+    if (l->spp < 1 || l->spp > 64) {
+        seterr(err, errsz, "%d samples per pixel", l->spp);
+        return -1;
+    }
+
+    /* BitsPerSample and SampleFormat carry one value per sample; this reads
+       the first and requires the rest to match, since a raster of mixed
+       sample types is not something the data model can describe. */
+    {
+        uint64_t bps[64], fmts[64];
+        int64_t k, got;
+
+        got = sc_tiff_uints(t, d, SC_TIFF_BitsPerSample, bps,
+                            l->spp < 64 ? l->spp : 64);
+        if (got < 1) {
+            seterr(err, errsz, "directory %d has no bits per sample", dir);
+            return -1;
+        }
+        l->bits = (int)bps[0];
+        for (k = 1; k < got; k++)
+            if ((int)bps[k] != l->bits) {
+                seterr(err, errsz, "samples of differing width");
+                return -1;
+            }
+        got = sc_tiff_uints(t, d, SC_TIFF_SampleFormat, fmts,
+                            l->spp < 64 ? l->spp : 64);
+        l->fmt = got >= 1 ? (int)fmts[0] : SC_TIFF_FMT_UINT;
+    }
+    if (l->bits != 8 && l->bits != 16 && l->bits != 32 && l->bits != 64) {
+        seterr(err, errsz, "%d bits per sample", l->bits);
+        return -1;
+    }
+    if (l->fmt == SC_TIFF_FMT_FLOAT && l->bits != 32 && l->bits != 64) {
+        seterr(err, errsz, "%d-bit floating point", l->bits);
+        return -1;
+    }
+    if (l->fmt != SC_TIFF_FMT_UINT && l->fmt != SC_TIFF_FMT_INT &&
+        l->fmt != SC_TIFF_FMT_FLOAT) {
+        seterr(err, errsz, "sample format %d", l->fmt);
+        return -1;
+    }
+
+    l->tiled = sc_tiff_find(d, SC_TIFF_TileOffsets) != NULL;
+    if (l->tiled) {
+        if (sc_tiff_uint(t, d, SC_TIFF_TileWidth, &u) != 0) {
+            seterr(err, errsz, "tiled directory %d has no tile width", dir);
+            return -1;
+        }
+        l->bw = (int64_t)u;
+        if (sc_tiff_uint(t, d, SC_TIFF_TileLength, &u) != 0) {
+            seterr(err, errsz, "tiled directory %d has no tile length", dir);
+            return -1;
+        }
+        l->bh = (int64_t)u;
+    } else {
+        l->bw = l->w;
+        if (sc_tiff_uint(t, d, SC_TIFF_RowsPerStrip, &u) != 0 || u == 0)
+            u = (uint64_t)l->h;       /* the default is one strip */
+        l->bh = (int64_t)u;
+        if (l->bh > l->h) l->bh = l->h;
+    }
+    if (l->bw <= 0 || l->bh <= 0) {
+        seterr(err, errsz, "directory %d has a %lldx%lld block",
+               dir, (long long)l->bw, (long long)l->bh);
+        return -1;
+    }
+    if (block_bytes(l, 0, 0) > MAX_BLOCK_BYTES) {
+        seterr(err, errsz, "directory %d has an implausible %lldx%lld block",
+               dir, (long long)l->bw, (long long)l->bh);
+        return -1;
+    }
+
+    l->nbx = (l->w + l->bw - 1) / l->bw;
+    l->nby = (l->h + l->bh - 1) / l->bh;
+    n = l->nbx * l->nby * (l->planar == 2 ? l->spp : 1);
+
+    {
+        int otag = l->tiled ? SC_TIFF_TileOffsets : SC_TIFF_StripOffsets;
+        int ctag = l->tiled ? SC_TIFF_TileByteCounts : SC_TIFF_StripByteCounts;
+        int64_t got;
+
+        if ((int64_t)sc_tiff_count(d, otag) < n) {
+            seterr(err, errsz, "directory %d lists %llu blocks, needs %lld",
+                   dir, (unsigned long long)sc_tiff_count(d, otag),
+                   (long long)n);
+            return -1;
+        }
+        l->off = sc_xmalloc((size_t)n * sizeof *l->off);
+        l->cnt = sc_xcalloc((size_t)n, sizeof *l->cnt);
+        l->nblocks = n;
+        got = sc_tiff_uints(t, d, otag, l->off, n);
+        if (got != n) {
+            seterr(err, errsz, "directory %d has unreadable block offsets", dir);
+            free(l->off);
+            free(l->cnt);
+            l->off = l->cnt = NULL;
+            return -1;
+        }
+        /* Byte counts are not needed while everything is uncompressed, but
+           reading them now is what will make a compressed file work later,
+           and their absence is worth noticing either way. */
+        (void)sc_tiff_uints(t, d, ctag, l->cnt, n);
+    }
+    return 0;
+}
+
+/* --------------------------------------------------------------- reading */
+
+/* Copies the part of block (bx, by) that falls inside the requested window. */
+static int gather_block(sc_tiff *t, const level *l, int band,
+                        int64_t x0, int64_t y0, int tw, int th,
+                        int64_t bx, int64_t by, float *dst)
+{
+    int64_t bpx = bx * l->bw, bpy = by * l->bh;
+    int64_t rows = l->bh, cols = l->bw;
+    int64_t x, y, sx, sy;
+    int      ss = sample_bytes(l);
+    int64_t  stride_samples = l->planar == 2 ? 1 : l->spp;
+    uint8_t *raw;
+    uint64_t bytes;
+    int64_t  idx;
+
+    if (!l->tiled && (by + 1) * l->bh > l->h) rows = l->h - by * l->bh;
+
+    idx = (l->planar == 2 ? (int64_t)band * l->nbx * l->nby : 0) +
+          by * l->nbx + bx;
+    if (idx < 0 || idx >= l->nblocks) return -1;
+
+    bytes = block_bytes(l, bx, by);
+    raw = malloc((size_t)bytes);
+    if (!raw) return -1;
+    if (sc_tiff_read(t, raw, (size_t)bytes, l->off[idx]) != 0) {
+        free(raw);
+        return -1;
+    }
+
+    /* Intersection of the block with the window, in image coordinates. */
+    for (y = 0; y < rows; y++) {
+        sy = bpy + y;
+        if (sy < y0 || sy >= y0 + th || sy >= l->h) continue;
+        for (x = 0; x < cols; x++) {
+            const uint8_t *p;
+            sx = bpx + x;
+            if (sx < x0 || sx >= x0 + tw || sx >= l->w) continue;
+            p = raw + ((y * cols + x) * stride_samples +
+                       (l->planar == 2 ? 0 : band)) * ss;
+            dst[(sy - y0) * tw + (sx - x0)] = sample_at(l, p);
+        }
+    }
+    free(raw);
+    return 0;
+}
+
+static int gt_read_tile(sc_raster *r, int lvl, int64_t tx, int64_t ty,
+                        float *dst)
+{
+    gt_impl *im = r->impl;
+    const level *l;
+    int64_t x0, y0, bx0, by0, bx1, by1, bx, by;
+    int64_t i, n = (int64_t)r->tile_w * r->tile_h;
+
+    if (lvl < 0 || lvl >= im->nlv) return -1;
+    l = &im->lv[lvl];
+
+    /* Anything the file does not cover stays missing rather than zero: a
+       raster's edge is not a valley. */
+    for (i = 0; i < n; i++) dst[i] = (float)NAN;
+
+    x0 = tx * r->tile_w;
+    y0 = ty * r->tile_h;
+    if (x0 >= l->w || y0 >= l->h) return 0;
+
+    bx0 = x0 / l->bw;
+    by0 = y0 / l->bh;
+    bx1 = (x0 + r->tile_w - 1) / l->bw;
+    by1 = (y0 + r->tile_h - 1) / l->bh;
+    if (bx1 >= l->nbx) bx1 = l->nbx - 1;
+    if (by1 >= l->nby) by1 = l->nby - 1;
+
+    for (by = by0; by <= by1; by++)
+        for (bx = bx0; bx <= bx1; bx++)
+            if (gather_block(im->t, l, im->band, x0, y0,
+                             r->tile_w, r->tile_h, bx, by, dst) != 0)
+                return -1;
+    return 0;
+}
+
+static void gt_close(sc_raster *r)
+{
+    gt_impl *im = r->impl;
+    int i;
+
+    if (im) {
+        for (i = 0; i < im->nlv; i++) {
+            free(im->lv[i].off);
+            free(im->lv[i].cnt);
+        }
+        sc_tiff_close(im->t);
+        free(im);
+    }
+    free(r);
+}
+
+static const sc_raster_ops GT_OPS = { gt_read_tile, gt_close };
+
+/* ------------------------------------------------------------------ geo */
+
+/* GeoTIFF stores the mapping either as a scale plus a tie point, which is the
+   common case and describes a north-up raster, or as a full six-parameter
+   transform for a rotated one. */
+static void read_geo(sc_tiff *t, const sc_tiff_dir *d, sc_raster *r)
+{
+    double m[16], s[3], tp[6];
+
+    sc_gt_identity(&r->gt);
+
+    if (sc_tiff_doubles(t, d, SC_TIFF_ModelTransformation, m, 16) == 16) {
+        r->gt.a[0] = m[3];  r->gt.a[1] = m[0];  r->gt.a[2] = m[1];
+        r->gt.a[3] = m[7];  r->gt.a[4] = m[4];  r->gt.a[5] = m[5];
+        return;
+    }
+    if (sc_tiff_doubles(t, d, SC_TIFF_ModelPixelScale, s, 3) == 3 &&
+        sc_tiff_doubles(t, d, SC_TIFF_ModelTiepoint, tp, 6) == 6) {
+        /* The tie point maps raster (i, j) to world (x, y); y decreases down
+           the image, which is what the negative scale records. */
+        r->gt.a[0] = tp[3] - tp[0] * s[0];
+        r->gt.a[1] = s[0];
+        r->gt.a[2] = 0.0;
+        r->gt.a[3] = tp[4] + tp[1] * s[1];
+        r->gt.a[4] = 0.0;
+        r->gt.a[5] = -s[1];
+    }
+}
+
+/* The GeoKey directory is a list of (key, location, count, value) shorts.  Two
+   keys carry the EPSG code we want: one for projected systems and one for
+   geographic ones.  Everything else in there describes the projection in
+   detail, which is a job for the projection work in a later phase. */
+static void read_crs(sc_tiff *t, const sc_tiff_dir *d, sc_raster *r)
+{
+    uint64_t keys[512];
+    int64_t  got, i;
+
+    r->crs[0] = 0;
+    got = sc_tiff_uints(t, d, SC_TIFF_GeoKeyDirectory, keys, 512);
+    if (got < 4) return;
+    for (i = 4; i + 3 < got; i += 4) {
+        uint64_t key = keys[i], loc = keys[i + 1], val = keys[i + 3];
+
+        if (loc != 0) continue;                /* not stored inline */
+        if (key == 3072 || key == 2048) {      /* Projected / Geographic */
+            if (val != 0 && val != 32767) {
+                snprintf(r->crs, sizeof r->crs, "EPSG:%llu",
+                         (unsigned long long)val);
+                if (key == 3072) return;       /* projected wins */
+            }
+        }
+    }
+}
+
+/* -------------------------------------------------------------- overviews */
+
+/* A directory is an overview if it says so, or -- for the writers that do not
+   set the flag -- if it is roughly half the size of the one before it.  The
+   raster model requires each level to be the previous one halved, so a chain
+   that does not do that is stopped rather than misrepresented. */
+static int is_halving(int64_t w, int64_t h, int64_t pw, int64_t ph)
+{
+    int64_t ew = (pw + 1) / 2, eh = (ph + 1) / 2;
+    int64_t dw = w > ew ? w - ew : ew - w;
+    int64_t dh = h > eh ? h - eh : eh - h;
+
+    return dw <= 1 && dh <= 1;
+}
+
+/* ------------------------------------------------------------------ open */
+
+sc_raster *sc_geotiff_open(const char *path, char *err, int errsz)
+{
+    sc_tiff   *t;
+    sc_raster *r;
+    gt_impl   *im;
+    const sc_tiff_dir *d0;
+    char       nodata[64];
+    int        i;
+
+    t = sc_tiff_open(path, err, errsz);
+    if (!t) return NULL;
+
+    r  = sc_xcalloc(1, sizeof *r);
+    im = sc_xcalloc(1, sizeof *im);
+    im->t = t;
+    r->impl = im;
+    r->ops = &GT_OPS;
+
+    if (read_level(t, 0, &im->lv[0], err, errsz) != 0) goto fail;
+    im->nlv = 1;
+
+    /* Later directories are overviews when they halve.  Anything else -- a
+       mask, a thumbnail, a second unrelated image -- is left alone. */
+    for (i = 1; i < sc_tiff_ndirs(t) && im->nlv < SC_MAX_LEVELS; i++) {
+        level cand;
+        char  ignored[128];
+
+        if (read_level(t, i, &cand, ignored, sizeof ignored) != 0) break;
+        if (!is_halving(cand.w, cand.h, im->lv[im->nlv - 1].w,
+                        im->lv[im->nlv - 1].h) ||
+            cand.bits != im->lv[0].bits || cand.fmt != im->lv[0].fmt) {
+            free(cand.off);
+            free(cand.cnt);
+            break;
+        }
+        im->lv[im->nlv++] = cand;
+    }
+
+    r->width  = im->lv[0].w;
+    r->height = im->lv[0].h;
+    r->tile_w = OUT_TILE;
+    r->tile_h = OUT_TILE;
+    r->nlevels = im->nlv;
+    r->dt = (im->lv[0].fmt == SC_TIFF_FMT_FLOAT && im->lv[0].bits == 64)
+                ? SC_DT_F64 : SC_DT_F32;
+    sc_raster_derive_levels(r, im->nlv);
+
+    /* The derived dimensions are what the renderer uses to address levels, so
+       a file whose overviews disagree with them would be sampled wrongly.
+       Trust the derivation and stop the chain where it stops matching. */
+    for (i = 1; i < r->nlevels; i++) {
+        if (im->lv[i].w != r->lw[i] || im->lv[i].h != r->lh[i]) {
+            r->nlevels = i;
+            im->nlv = i;
+            sc_raster_derive_levels(r, r->nlevels);
+            break;
+        }
+    }
+
+    d0 = sc_tiff_dir_at(t, 0);
+    read_geo(t, d0, r);
+    read_crs(t, d0, r);
+    if (sc_tiff_string(t, d0, SC_TIFF_GdalNodata, nodata, sizeof nodata) == 0 &&
+        nodata[0]) {
+        char *end = NULL;
+        double v = strtod(nodata, &end);
+        if (end && end != nodata) {
+            r->has_nodata = 1;
+            r->nodata = v;
+        }
+    }
+    snprintf(r->name, sizeof r->name, "%s", sc_path_basename(path));
+    return r;
+
+fail:
+    gt_close(r);
+    return NULL;
+}

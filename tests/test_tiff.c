@@ -13,6 +13,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <math.h>
+#include <stdio.h>
+
+#include "data/geotiff.h"
+#include "data/raster.h"
 #include "data/tiff.h"
 #include "platform/platform.h"
 
@@ -442,6 +447,201 @@ static void test_tiff_refuses_nonsense(void)
     CHECK(sc_tiff_open(TMP_TIFF, err, sizeof err) == NULL);
 }
 
+/* ------------------------------------------------ a raster, end to end */
+
+/* Everything above tests the container.  This builds a complete little image
+   -- tiled, float, geolocated, with a hole in it -- and reads it back through
+   the raster interface the rest of the program uses.  The fixtures written by
+   GDAL that this was developed against cannot live in the repository, and a
+   test that needs GDAL installed is a test that does not run. */
+
+#define IMG_W 100
+#define IMG_H  60
+#define IMG_TW 32
+#define IMG_TH 32
+#define NODATA (-9999.0f)
+
+static float img_value(int x, int y)
+{
+    if (x >= 40 && x < 56 && y >= 8 && y < 24) return NODATA;
+    return (float)(x * 0.5 + y * 10.0);
+}
+
+/* Writes a tiled float32 GeoTIFF.  Offsets are computed rather than guessed:
+   the directory is laid out first, then the values too big to sit in it, then
+   the tiles. */
+static int build_image(twriter *w)
+{
+    const int ntx = (IMG_W + IMG_TW - 1) / IMG_TW;
+    const int nty = (IMG_H + IMG_TH - 1) / IMG_TH;
+    const int ntiles = ntx * nty;
+    const size_t tile_bytes = (size_t)IMG_TW * IMG_TH * 4;
+    unsigned long ifd, data, tiles;
+    unsigned long off_tileoff, off_tilecnt, off_scale, off_tie, off_nodata;
+    int i, t;
+    static const int NTAGS = 14;
+
+    w->len = 0;
+    write_header(w, 8);
+    ifd = 8;
+    data = ifd + 2 + (unsigned long)NTAGS * 12 + 4;
+
+    off_tileoff = data;
+    off_tilecnt = off_tileoff + (unsigned long)ntiles * 4;
+    off_scale   = off_tilecnt + (unsigned long)ntiles * 4;
+    off_tie     = off_scale + 24;
+    off_nodata  = off_tie + 48;
+    tiles       = off_nodata + 6;
+
+    tw_u16(w, (unsigned)NTAGS);
+    /* tag, type, count, then either the value or where it lives. */
+    #define SHORT_TAG(tg, v) do {                        \
+        tw_u16(w, (unsigned)(tg)); tw_u16(w, SC_TIFF_SHORT); \
+        tw_u32(w, 1); tw_u16(w, (unsigned)(v)); tw_u16(w, 0); \
+    } while (0)
+    #define LONG_TAG(tg, v) do {                         \
+        tw_u16(w, (unsigned)(tg)); tw_u16(w, SC_TIFF_LONG);  \
+        tw_u32(w, 1); tw_u32(w, (unsigned long)(v));         \
+    } while (0)
+    #define REF_TAG(tg, ty, ct, at) do {                 \
+        tw_u16(w, (unsigned)(tg)); tw_u16(w, (unsigned)(ty)); \
+        tw_u32(w, (unsigned long)(ct)); tw_u32(w, (unsigned long)(at)); \
+    } while (0)
+
+    LONG_TAG(SC_TIFF_ImageWidth, IMG_W);
+    LONG_TAG(SC_TIFF_ImageLength, IMG_H);
+    SHORT_TAG(SC_TIFF_BitsPerSample, 32);
+    SHORT_TAG(SC_TIFF_Compression, 1);
+    SHORT_TAG(SC_TIFF_SamplesPerPixel, 1);
+    SHORT_TAG(SC_TIFF_PlanarConfiguration, 1);
+    SHORT_TAG(SC_TIFF_TileWidth, IMG_TW);
+    SHORT_TAG(SC_TIFF_TileLength, IMG_TH);
+    REF_TAG(SC_TIFF_TileOffsets, SC_TIFF_LONG, ntiles, off_tileoff);
+    REF_TAG(SC_TIFF_TileByteCounts, SC_TIFF_LONG, ntiles, off_tilecnt);
+    SHORT_TAG(SC_TIFF_SampleFormat, SC_TIFF_FMT_FLOAT);
+    REF_TAG(SC_TIFF_ModelPixelScale, SC_TIFF_DOUBLE, 3, off_scale);
+    REF_TAG(SC_TIFF_ModelTiepoint, SC_TIFF_DOUBLE, 6, off_tie);
+    REF_TAG(SC_TIFF_GdalNodata, SC_TIFF_ASCII, 6, off_nodata);
+    #undef SHORT_TAG
+    #undef LONG_TAG
+    #undef REF_TAG
+    tw_u32(w, 0);                      /* no further directory */
+
+    if (w->len != data) return -1;     /* the layout must be exact */
+
+    for (t = 0; t < ntiles; t++)
+        tw_u32(w, (unsigned long)(tiles + (unsigned long)t * tile_bytes));
+    for (t = 0; t < ntiles; t++)
+        tw_u32(w, (unsigned long)tile_bytes);
+
+    {   /* pixel scale, then the tie point that anchors it */
+        static const double scale[3] = { 25.0, 25.0, 0.0 };
+        static const double tie[6] = { 0, 0, 0, 500000.0, 6940000.0, 0 };
+        uint64_t bits;
+        for (i = 0; i < 3; i++) { memcpy(&bits, &scale[i], 8); tw_u64(w, bits); }
+        for (i = 0; i < 6; i++) { memcpy(&bits, &tie[i], 8); tw_u64(w, bits); }
+    }
+    tw_bytes(w, "-9999", 6);
+
+    if (w->len != tiles) return -1;
+
+    for (t = 0; t < ntiles; t++) {
+        int tx = t % ntx, ty = t / ntx;
+        int px, py;
+        for (py = 0; py < IMG_TH; py++) {
+            for (px = 0; px < IMG_TW; px++) {
+                /* Tiles are padded, not clipped: the samples past the edge
+                   are written and must not reach the caller. */
+                float v = img_value(tx * IMG_TW + px, ty * IMG_TH + py);
+                uint32_t b;
+                memcpy(&b, &v, 4);
+                tw_u32(w, (unsigned long)b);
+            }
+        }
+    }
+    return 0;
+}
+
+static void test_geotiff_raster(void)
+{
+    twriter    w;
+    sc_raster *r;
+    char       err[256] = {0};
+    float     *tile;
+    int        x, y, bad = 0, holes = 0;
+
+    memset(&w, 0, sizeof w);
+    CHECK(build_image(&w) == 0);
+    CHECK(write_file(&w) == 0);
+    free(w.b);
+
+    r = sc_geotiff_open(TMP_TIFF, err, sizeof err);
+    CHECK(r != NULL);
+    if (!r) {
+        printf("  (geotiff open said: %s)\n", err);
+        sc_file_remove(TMP_TIFF);
+        return;
+    }
+
+    CHECK(r->width == IMG_W && r->height == IMG_H);
+    CHECK(r->dt == SC_DT_F32);
+    CHECK(r->nlevels == 1);
+    CHECK(r->has_nodata);
+    CHECK_NEAR(r->nodata, -9999.0, 0.0);
+
+    /* North-up: origin at the tie point, y decreasing down the image. */
+    CHECK_NEAR(r->gt.a[0], 500000.0, 1e-9);
+    CHECK_NEAR(r->gt.a[1], 25.0, 1e-12);
+    CHECK_NEAR(r->gt.a[2], 0.0, 0.0);
+    CHECK_NEAR(r->gt.a[3], 6940000.0, 1e-9);
+    CHECK_NEAR(r->gt.a[4], 0.0, 0.0);
+    CHECK_NEAR(r->gt.a[5], -25.0, 1e-12);
+
+    tile = malloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
+    CHECK(sc_raster_read_tile(r, 0, 0, 0, tile) == 0);
+
+    /* One 256x256 output tile covers this whole image, which is the point:
+       the file's 32x32 blocks are gathered into whatever the model asks for,
+       and the tiles that fall off the right and bottom edges are padded in
+       the file and must arrive as missing rather than as padding. */
+    for (y = 0; y < r->tile_h; y++) {
+        for (x = 0; x < r->tile_w; x++) {
+            float got = tile[y * r->tile_w + x];
+
+            if (x >= IMG_W || y >= IMG_H) {
+                if (!isnan(got)) bad++;
+                continue;
+            }
+            if (img_value(x, y) == NODATA) {
+                holes++;
+                if (!sc_raster_is_nodata(r, got)) bad++;
+                continue;
+            }
+            if (got != img_value(x, y)) bad++;
+        }
+    }
+    CHECK(bad == 0);
+    CHECK(holes == 16 * 16);
+
+    free(tile);
+    sc_raster_close(r);
+
+    /* And the dispatcher finds it without being told what it is. */
+    r = sc_raster_open(TMP_TIFF, err, sizeof err);
+    CHECK(r != NULL);
+    if (r) {
+        double lo = 0, hi = 0;
+        CHECK(r->width == IMG_W);
+        /* The range has to be estimated: no TIFF records one.  Nodata must
+           stay out of it, or every such file opens as one flat colour. */
+        CHECK(sc_raster_estimate_range(r, &lo, &hi) == 0);
+        CHECK_NEAR(lo, 0.0, 1e-6);
+        CHECK_NEAR(hi, img_value(IMG_W - 1, IMG_H - 1), 1e-6);
+        sc_raster_close(r);
+    }
+    sc_file_remove(TMP_TIFF);
+}
+
 void sc_tests_tiff(void)
 {
     sc_test_group("tiff container");
@@ -449,4 +649,5 @@ void sc_tests_tiff(void)
     test_tiff_inline_boundary();
     test_tiff_chain();
     test_tiff_refuses_nonsense();
+    test_geotiff_raster();
 }

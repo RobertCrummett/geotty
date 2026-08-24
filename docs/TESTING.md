@@ -104,6 +104,23 @@ Around 244 000 assertions in total. The whole suite also runs clean under the
 MSVC address sanitiser, which is what makes the fuzz tests worth having, and
 matters most for the threaded cache.
 
+## Checking the TIFF reader against something we did not write
+
+The suite builds its own TIFFs byte by byte, which is right for coverage and
+wrong for one thing: it cannot tell us whether we agree with the rest of the
+world. GDAL's command-line tools do that, and they are a companion rather than
+a dependency, so this is a manual check rather than part of the suite:
+
+    gdal_translate -of GTiff -ot Float32 -a_srs EPSG:32755 -a_nodata -9999         -co TILED=YES -co BLOCKXSIZE=128 -co COMPRESS=NONE grid.asc tiled.tif
+    gdaladdo -r average tiled.tif 2 4 8
+
+Then read every sample back and compare it with the values the source was
+generated from. What that turned up, and what to look for again: the geometry
+agreed exactly for tiled and stripped files, int16 through float64, classic
+TIFF and BigTIFF; and each overview level matched the average of the block
+beneath it to the last bit, which is the check that catches a pyramid indexed
+one level out.
+
 ## Benchmarks
 
 `rvbench` renders frames without a terminal and can write the result as a

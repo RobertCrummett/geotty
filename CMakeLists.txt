@@ -34,6 +34,7 @@ add_library(scintilla_core STATIC
     src/util/png.c
     src/geo/geo.c
     src/data/raster.c
+    src/data/geotiff.c
     src/data/rvr.c
     src/data/tiff.c
     src/data/tilecache.c

@@ -1,8 +1,13 @@
 #include "data/raster.h"
 
 #include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
+#include "data/geotiff.h"
+#include "data/rvr.h"
+#include "platform/platform.h"
 #include "util/util.h"
 
 int sc_dt_size(sc_datatype dt)
@@ -90,4 +95,75 @@ int sc_raster_is_nodata(const sc_raster *r, float v)
 {
     if (isnan(v)) return 1;
     return r->has_nodata && (double)v == r->nodata;
+}
+
+/* Enough tiles to characterise a raster without reading it.  On a file with
+   overviews the coarsest level is one tile and this never bites; on one
+   without, it is the difference between a bounded estimate and reading
+   everything. */
+#define RANGE_TILES 16
+
+int sc_raster_estimate_range(sc_raster *r, double *vmin, double *vmax)
+{
+    int      lv = r->nlevels - 1;
+    int64_t  ntx = sc_raster_tiles_x(r, lv), nty = sc_raster_tiles_y(r, lv);
+    int64_t  total = ntx * nty, step = 1;
+    int64_t  n = (int64_t)r->tile_w * r->tile_h, i, k;
+    float   *tile;
+    double   lo = 0, hi = 0;
+    int      any = 0;
+
+    if (lv < 0 || ntx <= 0 || nty <= 0) return -1;
+    if (total > RANGE_TILES) step = (total + RANGE_TILES - 1) / RANGE_TILES;
+
+    tile = malloc((size_t)n * sizeof *tile);
+    if (!tile) return -1;
+
+    for (k = 0; k < total; k += step) {
+        if (sc_raster_read_tile(r, lv, k % ntx, k / ntx, tile) != 0) continue;
+        for (i = 0; i < n; i++) {
+            float v = tile[i];
+            if (sc_raster_is_nodata(r, v)) continue;
+            if (!any) { lo = hi = v; any = 1; }
+            else if (v < lo) lo = v;
+            else if (v > hi) hi = v;
+        }
+    }
+    free(tile);
+    if (!any) return -1;
+    *vmin = lo;
+    *vmax = hi;
+    return 0;
+}
+
+/* Formats are told apart by their first bytes.  Extensions are a hint, not a
+   fact -- a GeoTIFF may be called .tif, .tiff, .gtiff or nothing at all, and a
+   file with the wrong extension should still open. */
+sc_raster *sc_raster_open(const char *path, char *err, int errsz)
+{
+    uint8_t  magic[8];
+    sc_file *f;
+    int      got;
+
+    f = sc_file_open_read(path);
+    if (!f) {
+        snprintf(err, (size_t)errsz, "cannot open %s", path);
+        return NULL;
+    }
+    got = sc_file_pread(f, magic, sizeof magic, 0) == 0;
+    sc_file_close(f);
+    if (!got) {
+        snprintf(err, (size_t)errsz, "%s: too short to be a raster", path);
+        return NULL;
+    }
+
+    if (memcmp(magic, SC_RVR_MAGIC, 8) == 0)
+        return sc_rvr_open(path, err, errsz);
+    if ((magic[0] == 'I' && magic[1] == 'I') ||
+        (magic[0] == 'M' && magic[1] == 'M'))
+        return sc_geotiff_open(path, err, errsz);
+
+    snprintf(err, (size_t)errsz,
+             "%s: not a scintilla raster or a TIFF", path);
+    return NULL;
 }

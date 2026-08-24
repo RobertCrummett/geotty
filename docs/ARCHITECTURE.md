@@ -358,9 +358,44 @@ the renderer beyond a single function. A single-pane viewer does not need
 them, and adding them before a second pane exists would be guessing at the
 requirements.
 
+## Reading somebody else's file
+
+A raster arrives as a `.rvr` we wrote or as a TIFF somebody's pipeline
+produced, and the two are told apart by their first two bytes rather than by
+the name -- a GeoTIFF may be called `.tif`, `.tiff`, `.gtiff` or nothing at
+all, and one with the wrong extension should still open.
+
+The TIFF side is two layers. `data/tiff.c` is the container and knows nothing
+about images: header, directory chain, tags, and one conversion through which
+every numeric type funnels, so a caller can ask for a pixel scale without
+caring whether the writer stored it as DOUBLE, RATIONAL or SHORT -- which real
+files do, interchangeably. `data/geotiff.c` turns a directory into a level of
+the raster model.
+
+Two decisions there are worth stating. The file's own block geometry is not
+exposed: whatever it uses -- 128x128 tiles, or strips as wide as the image --
+is gathered into the 256x256 tile the rest of the program expects. That one
+choice covers tiled files, stripped files, overviews with a different block
+size from the base image, and the padding TIFF puts in edge tiles, which must
+arrive as missing rather than as data. And a later directory is taken as an
+overview only if it halves the one before it, because the renderer addresses
+levels by derived dimensions; a chain that stops halving is stopped rather
+than misrepresented.
+
+The value range is estimated when the file does not record one, which is
+almost always -- only our own writer stores it. It comes from the coarsest
+pyramid level and at most sixteen of its tiles, so the cost does not grow with
+the dataset. The placeholder this replaced, zero to one, rendered a GeoTIFF of
+counts per second as a solid yellow rectangle.
+
 ## Current limitations
 
-- Single band, single dataset, single pane.
+- Single band, single dataset, single pane. A multi-sample TIFF reads its
+  first sample.
+- Compressed TIFF is refused, with a message naming the `gdal_translate` that
+  would fix it. Deflate needs an inflate, which is the next piece.
+- A TIFF without overviews opens, but the renderer then samples the base level
+  everywhere, which is fine for a moderate raster and slow for a large one.
 - Prefetching is one ring of tiles around the viewport, and only when it is
   free: a guess never evicts a tile that something actually asked for.
 - No reprojection. The CRS is carried and displayed, not interpreted.

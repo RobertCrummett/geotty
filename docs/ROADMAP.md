@@ -60,13 +60,13 @@ scintilla is how you *look* at the result.
 | M7 | Colour mapping and inspection | done — five colormaps, contrast control, value readout |
 | M8 | Geospatial coordinates | partial — affine geotransform and a CRS *string*; nothing is interpreted |
 | M9 | Projections | not started |
-| M10 | GeoTIFF | not started |
+| M10 | GeoTIFF | uncompressed files read, verified against GDAL's own output |
 | M11 | Vim-like polish | partial — motions, counts, marks, a command line |
 
-The honest summary: **the viewer is roughly finished and the geospatial half is
-roughly not started.** Everything from the file to the glass works, on a format
-we invented, on a machine we control. It cannot yet open a file that anyone
-else produced, and it cannot say where anything is except in whatever
+The honest summary: **the viewer is roughly finished, and the geospatial half
+has just started.** It now opens files other people produced -- uncompressed
+GeoTIFF, which is most of what a processing pipeline emits before compression
+is turned on -- but it still cannot say where anything is except in whatever
 coordinate system the file was written in.
 
 That asymmetry is the single most important input to the plan.
@@ -144,9 +144,17 @@ closed.
 
 *The step that turns a demo into a tool: open files we did not write.*
 
-- **GeoTIFF and BigTIFF reader.** Tiled and stripped, float32/float64 first,
+- ~~**GeoTIFF and BigTIFF reader.** Tiled and stripped, float32/float64 first,
   then the integer types real survey data actually uses. Overviews from the
-  file when present, synthesised on the fly when not.
+  file when present.~~ Done for uncompressed files, and verified against
+  fixtures written by GDAL rather than by us: tiled and stripped, both byte
+  orders, both container sizes, int16 through float64, and overviews that
+  match the average of the block beneath them exactly.
+- Overviews when the file has none. A file without them can still be opened,
+  but the renderer then samples the base level everywhere, which is fine for a
+  moderate raster and hopeless for a large one. The options are a sidecar
+  pyramid built on open, or telling the user to run `gdaladdo`. Undecided;
+  the honest short-term answer is the message.
 - Compression: uncompressed and Deflate cover most scientific rasters. Deflate
   means writing an inflate — about 400 lines, and it is on the critical path
   anyway if we ever want to *write* anything.

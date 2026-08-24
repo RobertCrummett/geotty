@@ -33,15 +33,31 @@ static void probe_raster(const sc_app *a, double *rx, double *ry)
 
 /* ------------------------------------------------------------- contrast */
 
+/* The colour range a dataset starts with, and what `A` goes back to.
+ *
+ * A file that records its own range is believed.  Most do not -- only our own
+ * writer stores one -- and the placeholder that used to stand in, zero to one,
+ * turned a GeoTIFF of counts per second into a solid yellow rectangle.  So the
+ * range is estimated from the coarsest pyramid level instead, which is one
+ * tile read on a file with overviews. */
 static void set_full_range(sc_app *a)
 {
+    double lo, hi;
+
     if (a->raster->has_range && a->raster->vmax > a->raster->vmin) {
         a->vmin = a->raster->vmin;
         a->vmax = a->raster->vmax;
-    } else {
-        a->vmin = 0.0;
-        a->vmax = 1.0;
+        return;
     }
+    if (sc_raster_estimate_range(a->raster, &lo, &hi) == 0 && hi > lo) {
+        a->vmin = lo;
+        a->vmax = hi;
+        return;
+    }
+    /* A raster that is entirely nodata, or one flat value.  Any range shows
+       it equally well. */
+    a->vmin = 0.0;
+    a->vmax = 1.0;
 }
 
 static void auto_range(sc_app *a)
@@ -586,7 +602,7 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
 
     memset(a, 0, sizeof *a);
 
-    a->raster = sc_rvr_open(cfg->path, err, errsz);
+    a->raster = sc_raster_open(cfg->path, err, errsz);
     if (!a->raster) return -1;
 
     /* Two readers keep the queue busy without turning disk access into a
