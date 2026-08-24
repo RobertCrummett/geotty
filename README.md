@@ -88,7 +88,7 @@ moving the pointer moves the value readout.
     :fit                      fit the dataset
     :zoom SCALE               raster pixels per screen pixel
     :goto X Y                 centre on world coordinates
-    :gfx kitty|sixel|sextant|ansi
+    :gfx kitty|sixel|iterm|sextant|ansi
                               switch graphics backend
     :help                     key reminder
 
@@ -96,7 +96,7 @@ moving the pointer moves the value readout.
 
     rv [options] FILE.rvr
 
-    --gfx BACKEND     kitty, sixel, sextant or ansi (default: ask)
+    --gfx BACKEND     kitty, sixel, iterm, sextant or ansi
     --cmap NAME       initial colormap
     --cache MB        tile cache budget (default 256)
     --workers N       tile reader threads (default 2, 0 = synchronous)
@@ -132,14 +132,24 @@ classes it does not handle. On the development machine that removes both
 Kitty (APC) and Sixel (DCS), even though WezTerm implements both. The
 terminal supports the protocol and never receives it.
 
-WezTerm ships its own `conpty.dll` and prefers it over the system one, and the
-20240203 release bundles one from February 2024 -- before the ConPTY work that
-added Sixel passthrough. So the version that matters is not the terminal's or
-Windows', but whichever `conpty.dll` the terminal loaded.
+ConPTY is not uniform about this, and the asymmetry is useful: it forwards
+unrecognised **OSC** sequences to the terminal while dropping unrecognised
+**DCS** (microsoft/terminal#17313). Kitty graphics is APC and Sixel is DCS;
+the iTerm2 inline image protocol is OSC 1337. So `--gfx iterm` is the one
+image protocol with a documented route through ConPTY, and it is worth trying
+before giving up on pixels.
 
-This is why text output is treated as a first-class backend rather than a
-consolation prize, and why `sextant` is worth trying: on a machine where no
-image protocol survives, it is the highest-resolution thing left.
+Two things to check on WezTerm specifically:
+
+- `enable_kitty_graphics = true` is **not** the default. If Kitty graphics
+  matter to you, set it in `wezterm.lua` before concluding it is blocked.
+- WezTerm ships its own `conpty.dll` and prefers it over the system one; the
+  20240203 release bundles one from February 2024, before the ConPTY work on
+  Sixel passthrough. The version that decides this is whichever `conpty.dll`
+  the terminal loaded, not Windows' own.
+
+If no image protocol survives, text output is not a consolation prize -- it is
+the whole product, which is why `sextant` exists.
 
 ## Documentation
 

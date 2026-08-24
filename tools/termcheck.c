@@ -136,7 +136,7 @@ int main(int argc, char **argv)
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--gfx") == 0 && i + 1 < argc) gfx_name = argv[++i];
         else if (strcmp(argv[i], "--help") == 0) {
-            puts("usage: termcheck [--gfx kitty|sixel|sextant|ansi]");
+            puts("usage: termcheck [--gfx kitty|sixel|iterm|sextant|ansi]");
             return 0;
         }
     }
@@ -232,7 +232,7 @@ int main(int argc, char **argv)
                    protocol actually reaches this terminal. */
                 if (ev.kind == SC_EV_KEY && ev.ch == 'g') {
                     static const char *NAMES[] = {
-                        "kitty", "sixel", "sextant", "ansi"
+                        "kitty", "sixel", "iterm", "sextant", "ansi"
                     };
                     const int NN = (int)(sizeof NAMES / sizeof NAMES[0]);
                     sc_gfx *ng;

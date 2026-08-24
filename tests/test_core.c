@@ -17,6 +17,7 @@
 #include "terminal/input.h"
 #include "ui/view.h"
 #include "util/base64.h"
+#include "util/png.h"
 #include "util/util.h"
 
 #include "test.h"
@@ -219,6 +220,159 @@ static void test_view(void)
     sc_view_set_par(&v, 4.0);
     v.scale = 1.0;                            /* y is at 4.0 */
     CHECK(sc_view_level(&v, 8) == 0);
+}
+
+/* ------------------------------------------------------------------- png */
+
+/* Decodes what sc_png_encode produces, checking every structural field and
+   both checksums along the way, and reconstructs the pixels.  Stored deflate
+   blocks are simple enough to parse outright, so this is a true round trip
+   rather than a restatement of the encoder. */
+static uint32_t crc32_ref(const uint8_t *p, size_t n)
+{
+    uint32_t c = 0xffffffffu;
+    for (size_t i = 0; i < n; i++) {
+        c ^= p[i];
+        for (int k = 0; k < 8; k++)
+            c = (c & 1) ? 0xedb88320u ^ (c >> 1) : c >> 1;
+    }
+    return c ^ 0xffffffffu;
+}
+
+static uint32_t be32_at(const uint8_t *p)
+{
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+           ((uint32_t)p[2] << 8) | p[3];
+}
+
+static int png_decode(const uint8_t *png, size_t n, uint8_t *rgb, int w, int h)
+{
+    static const uint8_t SIG[8] = { 137, 80, 78, 71, 13, 10, 26, 10 };
+    const uint8_t *idat = NULL;
+    size_t idat_len = 0, pos = 8;
+    int saw_end = 0;
+
+    if (n < 8 || memcmp(png, SIG, 8) != 0) return -1;
+
+    while (pos + 12 <= n) {
+        uint32_t len = be32_at(png + pos);
+        const char *type = (const char *)png + pos + 4;
+        const uint8_t *data = png + pos + 8;
+
+        if (pos + 12 + len > n) return -1;
+        if (crc32_ref(png + pos + 4, len + 4) != be32_at(data + len)) return -1;
+
+        if (memcmp(type, "IHDR", 4) == 0) {
+            if (len != 13) return -1;
+            if ((int)be32_at(data) != w || (int)be32_at(data + 4) != h) return -1;
+            if (data[8] != 8 || data[9] != 2) return -1;      /* 8-bit RGB */
+            if (data[10] || data[11] || data[12]) return -1;
+        } else if (memcmp(type, "IDAT", 4) == 0) {
+            idat = data;
+            idat_len = len;
+        } else if (memcmp(type, "IEND", 4) == 0) {
+            saw_end = 1;
+        }
+        pos += 12 + len;
+    }
+    if (!saw_end || !idat || idat_len < 6) return -1;
+    if (pos != n) return -1;
+
+    /* zlib header: deflate, and the two bytes must be a multiple of 31. */
+    if ((idat[0] & 0x0f) != 8) return -1;
+    if ((((unsigned)idat[0] << 8) | idat[1]) % 31 != 0) return -1;
+
+    {
+        size_t ip = 2, out = 0;
+        size_t raw = ((size_t)w * 3 + 1) * (size_t)h;
+        uint8_t *flat = sc_xmalloc(raw);
+        uint32_t a = 1, b = 0;
+        int final = 0, bad = 0;
+
+        while (!final && ip + 5 <= idat_len) {
+            unsigned hdr = idat[ip++];
+            size_t blen, nlen;
+
+            final = hdr & 1;
+            if ((hdr >> 1) & 3) { bad = 1; break; }     /* must be stored */
+            blen = idat[ip] | ((size_t)idat[ip + 1] << 8);
+            nlen = idat[ip + 2] | ((size_t)idat[ip + 3] << 8);
+            ip += 4;
+            if ((blen ^ 0xffff) != nlen) { bad = 1; break; }
+            if (ip + blen > idat_len || out + blen > raw) { bad = 1; break; }
+            memcpy(flat + out, idat + ip, blen);
+            ip += blen;
+            out += blen;
+        }
+        if (bad || !final || out != raw) { free(flat); return -1; }
+
+        for (size_t i = 0; i < raw; i++) {
+            a = (a + flat[i]) % 65521;
+            b = (b + a) % 65521;
+        }
+        if (ip + 4 != idat_len) { free(flat); return -1; }
+        if (be32_at(idat + ip) != ((b << 16) | a)) { free(flat); return -1; }
+
+        for (int y = 0; y < h; y++) {
+            const uint8_t *row = flat + (size_t)y * ((size_t)w * 3 + 1);
+            if (row[0] != 0) { free(flat); return -1; }   /* filter: none */
+            memcpy(rgb + (size_t)y * w * 3, row + 1, (size_t)w * 3);
+        }
+        free(flat);
+    }
+    return 0;
+}
+
+static void test_png(void)
+{
+    static const int SIZES[][2] = {
+        {1, 1}, {1, 40}, {40, 1}, {17, 13}, {64, 64}, {200, 91}, {320, 240}
+    };
+
+    sc_test_group("png");
+
+    for (size_t si = 0; si < sizeof SIZES / sizeof SIZES[0]; si++) {
+        int w = SIZES[si][0], h = SIZES[si][1];
+        size_t n = (size_t)w * h * 3;
+        uint8_t *src = sc_xmalloc(n);
+        uint8_t *got = sc_xmalloc(n);
+        sc_buf b;
+        unsigned seed = 9001u + (unsigned)si;
+
+        for (size_t i = 0; i < n; i++) {
+            seed = seed * 1103515245u + 12345u;
+            src[i] = (uint8_t)(seed >> 16);
+        }
+
+        memset(&b, 0, sizeof b);
+        sc_png_encode(&b, src, w, h);
+
+        /* The reserve hint must not be a lie: too small and every frame
+           reallocates, too large and it wastes a megabyte a frame. */
+        CHECK(b.len == sc_png_size(w, h));
+
+        CHECK(png_decode((const uint8_t *)b.data, b.len, got, w, h) == 0);
+        CHECK(memcmp(src, got, n) == 0);
+
+        /* A larger buffer must not be read as a valid image. */
+        CHECK(png_decode((const uint8_t *)b.data, b.len - 1, got, w, h) != 0);
+
+        sc_buf_free(&b);
+        free(src);
+        free(got);
+    }
+
+    /* Degenerate sizes write nothing rather than a malformed file. */
+    {
+        sc_buf b;
+        uint8_t one[3] = {1, 2, 3};
+        memset(&b, 0, sizeof b);
+        sc_png_encode(&b, one, 0, 5);
+        CHECK(b.len == 0);
+        sc_png_encode(&b, one, 5, 0);
+        CHECK(b.len == 0);
+        sc_buf_free(&b);
+    }
 }
 
 /* ---------------------------------------------------------------- raster */
@@ -772,6 +926,7 @@ void sc_tests_core(void)
 {
     test_geo();
     test_view();
+    test_png();
     test_raster_geometry();
     test_rvr_roundtrip();
     test_rvr_f64();

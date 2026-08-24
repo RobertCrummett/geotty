@@ -1,0 +1,166 @@
+/* png.c -- just enough PNG to hand a framebuffer to a terminal.
+ *
+ * The iTerm2 image protocol takes an image *file*, not raw pixels, so
+ * something has to produce one.  A PNG is a signature, three chunks and two
+ * checksums, and the compressed stream may legally consist entirely of stored
+ * (uncompressed) deflate blocks -- so a complete, conformant encoder is about
+ * a hundred lines and needs no zlib.
+ *
+ * Nothing here compresses.  The output is a little larger than the raw pixels
+ * rather than smaller, which is the wrong trade for a file on disk and the
+ * right one for a frame that has to be produced sixty times a second: a
+ * terminal image is written once and read once, and the cost that matters is
+ * the time to produce it.
+ */
+
+#include "util/png.h"
+
+#include <string.h>
+
+#define STORED_MAX 65535        /* a deflate stored block cannot exceed this */
+
+static uint32_t crc_table[256];
+static int      crc_ready;
+
+static void crc_init(void)
+{
+    for (uint32_t n = 0; n < 256; n++) {
+        uint32_t c = n;
+        for (int k = 0; k < 8; k++)
+            c = (c & 1) ? 0xedb88320u ^ (c >> 1) : c >> 1;
+        crc_table[n] = c;
+    }
+    crc_ready = 1;
+}
+
+static uint32_t crc32_of(const uint8_t *p, size_t n, uint32_t c)
+{
+    if (!crc_ready) crc_init();
+    for (size_t i = 0; i < n; i++)
+        c = crc_table[(c ^ p[i]) & 0xff] ^ (c >> 8);
+    return c;
+}
+
+static void put_be32(sc_buf *b, uint32_t v)
+{
+    uint8_t t[4] = { (uint8_t)(v >> 24), (uint8_t)(v >> 16),
+                     (uint8_t)(v >> 8),  (uint8_t)v };
+    sc_buf_append(b, t, 4);
+}
+
+/* A chunk is length, type, data, then the CRC of type and data together. */
+static void put_chunk(sc_buf *b, const char *type,
+                      const uint8_t *data, size_t n)
+{
+    uint32_t c;
+
+    put_be32(b, (uint32_t)n);
+    sc_buf_append(b, type, 4);
+    if (n) sc_buf_append(b, data, n);
+    c = crc32_of((const uint8_t *)type, 4, 0xffffffffu);
+    if (n) c = crc32_of(data, n, c);
+    put_be32(b, c ^ 0xffffffffu);
+}
+
+/* Adler-32 in blocks.  65521 is prime and the sums cannot overflow 32 bits
+   within 5552 bytes, so the two modulos come out of the inner loop entirely --
+   which is the difference between this costing something and costing nothing
+   next to the memcpy beside it. */
+static void adler_update(uint32_t *pa, uint32_t *pb, const uint8_t *p, size_t n)
+{
+    uint32_t a = *pa, b = *pb;
+
+    while (n) {
+        size_t k = n < 5552 ? n : 5552;
+        n -= k;
+        while (k--) { a += *p++; b += a; }
+        a %= 65521;
+        b %= 65521;
+    }
+    *pa = a;
+    *pb = b;
+}
+
+void sc_png_encode(sc_buf *out, const uint8_t *rgb, int w, int h)
+{
+    static const uint8_t SIG[8] = { 137, 80, 78, 71, 13, 10, 26, 10 };
+    static const uint8_t FILTER_NONE = 0;
+    const size_t row = (size_t)w * 3;
+    const size_t raw = (row + 1) * (size_t)h;     /* a filter byte per row */
+    uint8_t ihdr[13];
+    uint8_t *idat;
+    size_t   ip = 0, left = raw, col = 0;
+    int      y = 0, need_filter = 1;
+    uint32_t a = 1, b = 0;
+
+    if (w <= 0 || h <= 0) return;
+
+    sc_buf_append(out, SIG, sizeof SIG);
+
+    ihdr[0] = (uint8_t)(w >> 24); ihdr[1] = (uint8_t)(w >> 16);
+    ihdr[2] = (uint8_t)(w >> 8);  ihdr[3] = (uint8_t)w;
+    ihdr[4] = (uint8_t)(h >> 24); ihdr[5] = (uint8_t)(h >> 16);
+    ihdr[6] = (uint8_t)(h >> 8);  ihdr[7] = (uint8_t)h;
+    ihdr[8]  = 8;    /* bits per channel                  */
+    ihdr[9]  = 2;    /* colour type 2: truecolour RGB     */
+    ihdr[10] = 0;    /* compression: deflate              */
+    ihdr[11] = 0;    /* filter method 0                   */
+    ihdr[12] = 0;    /* not interlaced                    */
+    put_chunk(out, "IHDR", ihdr, sizeof ihdr);
+
+    /* zlib header, then the filtered scanlines as stored deflate blocks, then
+       the adler32 of the *uncompressed* data -- which is the scanlines, not
+       the block headers interleaved with them. */
+    idat = sc_xmalloc(2 + raw + (raw / STORED_MAX + 1) * 5 + 4);
+    idat[ip++] = 0x78;      /* deflate, 32K window            */
+    idat[ip++] = 0x01;      /* chosen so the pair divides 31  */
+
+    while (left > 0) {
+        size_t take = left < STORED_MAX ? left : STORED_MAX;
+        size_t rem = take;
+
+        idat[ip++] = (uint8_t)(take == left ? 1 : 0);   /* BFINAL, stored */
+        idat[ip++] = (uint8_t)(take & 0xff);
+        idat[ip++] = (uint8_t)(take >> 8);
+        idat[ip++] = (uint8_t)(~take & 0xff);
+        idat[ip++] = (uint8_t)((~take >> 8) & 0xff);
+
+        while (rem > 0) {
+            size_t chunk;
+
+            if (need_filter) {
+                idat[ip++] = FILTER_NONE;
+                adler_update(&a, &b, &FILTER_NONE, 1);
+                need_filter = 0;
+                col = 0;
+                rem--;
+                continue;
+            }
+            chunk = row - col;
+            if (chunk > rem) chunk = rem;
+            memcpy(idat + ip, rgb + (size_t)y * row + col, chunk);
+            adler_update(&a, &b, rgb + (size_t)y * row + col, chunk);
+            ip += chunk;
+            col += chunk;
+            rem -= chunk;
+            if (col == row) { need_filter = 1; y++; }
+        }
+        left -= take;
+    }
+
+    idat[ip++] = (uint8_t)(b >> 8);
+    idat[ip++] = (uint8_t)b;
+    idat[ip++] = (uint8_t)(a >> 8);
+    idat[ip++] = (uint8_t)a;
+
+    put_chunk(out, "IDAT", idat, ip);
+    free(idat);
+
+    put_chunk(out, "IEND", NULL, 0);
+}
+
+size_t sc_png_size(int w, int h)
+{
+    size_t raw = ((size_t)w * 3 + 1) * (size_t)h;
+    return 8 + 25 + 12 + 12 + 2 + 4 + raw + (raw / STORED_MAX + 1) * 5;
+}

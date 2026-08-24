@@ -25,6 +25,12 @@ excuse for skipping it.
 - 2x2 pyramid means, including groups partly filled with nodata
 - tile cache hits, eviction and the level being part of the key
 - colormap endpoints and monotonicity, base64 vectors, the VT input decoder
+- PNG: seven image sizes encoded and decoded again by a decoder written
+  against the format, checking the signature, every IHDR field, both the
+  chunk CRCs and the zlib adler32, that the deflate blocks are well-formed
+  stored blocks, and that the pixels come back byte for byte; that the size
+  hint is exact rather than approximate; and that a truncated file is
+  rejected rather than half-read
 - the capability replies: a Kitty `OK`, a refusal and its reason, DA1, and
   that other private sequences and other APCs are still skipped rather than
   misread as keystrokes
@@ -144,9 +150,10 @@ Encoding the frame is separate from rendering it, and `--gfx` times that too:
 
 | Backend    | Encode  | Bytes per frame | Pixels drawn          |
 |------------|---------|-----------------|-----------------------|
-| kitty      |  3.1 ms | 8.0 MB          | 1896x1075             |
+| kitty      |  2.9 ms | 8.0 MB          | 1896x1075             |
+| iterm      | 15.2 ms | 8.0 MB          | 1896x1075             |
 | sixel      | 16.4 ms | 0.9 MB          | 1896x1075, 101 levels |
-| sextant    |  0.7 ms | 0.11 MB         | 316x129               |
+| sextant    |  0.8 ms | 0.11 MB         | 316x129               |
 | half-block |  0.7 ms | 0.15 MB         | 158x86                |
 
 The text backends are cheap because they draw thousands of pixels where the

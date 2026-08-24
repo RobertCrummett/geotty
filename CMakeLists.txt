@@ -30,6 +30,7 @@ endforeach()
 add_library(scintilla_core STATIC
     src/util/util.c
     src/util/base64.c
+    src/util/png.c
     src/geo/geo.c
     src/data/raster.c
     src/data/rvr.c
@@ -42,6 +43,7 @@ add_library(scintilla_core STATIC
     src/terminal/gfx_text.c
     src/terminal/gfx_kitty.c
     src/terminal/gfx_sixel.c
+    src/terminal/gfx_iterm.c
     src/app/app.c
     src/platform/windows/plat_win.c
 )

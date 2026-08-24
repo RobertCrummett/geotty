@@ -119,10 +119,23 @@ it bundles predates the ConPTY work that added Sixel passthrough — so the
 version that decides this is neither Windows' nor the terminal's, but
 whichever ConPTY the terminal happened to load.
 
-The conclusion is the one the code is built around: on Windows, text output is
-not a consolation prize, it is frequently the only thing that arrives. The
-order is Kitty, then Sixel, then characters, and the last of those has to be
-good.
+ConPTY is not uniform about what it drops, though, and the asymmetry decides
+the design. It forwards unrecognised **OSC** sequences to the terminal and
+drops unrecognised **DCS** (microsoft/terminal#17313). Of the three image
+protocols, Kitty is APC, Sixel is DCS, and iTerm2 is OSC 1337 — so iTerm2 is
+the only one with a documented route through, which is why `gfx_iterm.c`
+exists despite being the least capable of the three on paper.
+
+It pays for that route twice over. The protocol carries an image *file* rather
+than pixels, so a frame has to be encoded as a PNG (`util/png.c`, about a
+hundred lines: a signature, three chunks, two checksums, and a deflate stream
+made entirely of stored blocks, which is legal and costs nothing to produce).
+And there is no chunking — the whole image is a single OSC string, so a
+terminal or pass-through layer with a maximum string length will discard a
+large frame outright. That risk is real and unmeasured.
+
+Underneath all of it: on Windows, text output is not a consolation prize, it
+is frequently the only thing that arrives, and it has to be good.
 
 A backend that was not named on the command line is chosen from the answer. An
 explicit `--gfx` is an instruction, not a preference, and is never overridden:
@@ -139,12 +152,13 @@ per frame, but that also silences the reason an image was rejected.
 The three backends cost very differently, measured at 1896x1075 (a 158x43
 grid at 12x25 pixels per cell) on the 89 MB survey raster:
 
-| Backend    | Encode  | Bytes per frame | Pixels drawn      |
-|------------|---------|-----------------|-------------------|
-| kitty      |  3.1 ms | 8.0 MB          | 1896x1075         |
+| Backend    | Encode  | Bytes per frame | Pixels drawn          |
+|------------|---------|-----------------|-----------------------|
+| kitty      |  2.9 ms | 8.0 MB          | 1896x1075             |
+| iterm      | 15.2 ms | 8.0 MB          | 1896x1075             |
 | sixel      | 16.4 ms | 0.9 MB          | 1896x1075, 101 levels |
-| sextant    |  0.7 ms | 0.11 MB         | 316x129           |
-| half-block |  0.7 ms | 0.15 MB         | 158x86            |
+| sextant    |  0.8 ms | 0.11 MB         | 316x129               |
+| half-block |  0.7 ms | 0.15 MB         | 158x86                |
 
 Kitty is trivial to produce because it is just base64 of the framebuffer.
 Sixel costs real work: the frame must be reduced to a 256-colour palette and
