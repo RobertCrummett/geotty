@@ -14,3 +14,7 @@
 # Rasters and render dumps are generated, never committed.
 *.rvr
 *.ppm
+
+# Screen captures and terminal transcripts from the manual harnesses.
+*.png
+*.out

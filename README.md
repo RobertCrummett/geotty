@@ -19,6 +19,11 @@ pyramid, and sharpens as the tiles land.
 Windows 11 is the only supported platform, deliberately, until that layer is
 finished.
 
+What is not there yet is the other half of the name: scintilla reads only its
+own `.rvr` format, and it carries a CRS identifier without interpreting it.
+GeoTIFF and projection mathematics are the next two phases —
+[`docs/ROADMAP.md`](docs/ROADMAP.md) has the plan and the current defect list.
+
 ## Building
 
 Requires Visual Studio 2022 or later with the C++ build tools (for `cl.exe`),
@@ -108,9 +113,18 @@ moving the pointer moves the value readout.
 Developed against WezTerm on Windows, which supports the Kitty graphics
 protocol, mouse reporting and ConPTY.
 
-At startup `rv` asks the terminal what it supports and picks a backend: Kitty
-graphics, else Sixel, else half-block characters.
-`--gfx kitty|sixel|sextant|ansi` overrides that decision.
+At startup `rv` asks the terminal what it supports and picks a backend. On
+Windows that answer is usually "not Kitty", because ConPTY drops the sequences
+before the terminal sees them, so on WezTerm and iTerm2 the iTerm2 inline image
+protocol is chosen instead; failing that, Sixel; failing that, half-block
+characters. `--gfx kitty|sixel|iterm|sextant|ansi` overrides the decision and
+is never second-guessed.
+
+One rule is worth knowing if you are writing anything similar: **an inline
+image is only drawn if the cursor is visible when the sequence arrives.** The
+identical bytes are discarded with the cursor hidden, which is the state every
+full-screen program is in. Each backend here shows the cursor around the image
+and hides it again afterwards.
 
 If text output is all that gets through, try `sextant`. It packs 2x3 pixels
 into a character cell instead of 1x2, so it draws three times as many pixels
@@ -154,6 +168,7 @@ the whole product, which is why `sextant` exists.
 
 ## Documentation
 
+- [`docs/ROADMAP.md`](docs/ROADMAP.md) — the goal, the plan, and what is broken
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — layers and the frame path
 - [`docs/FORMAT.md`](docs/FORMAT.md) — the `.rvr` byte layout
 - [`docs/TESTING.md`](docs/TESTING.md) — how this is tested, and by hand

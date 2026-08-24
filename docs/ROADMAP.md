@@ -1,0 +1,256 @@
+# Roadmap
+
+`ARCHITECTURE.md` describes what exists. This describes what we are building
+towards, what we have learned that changed the plan, and what is next.
+
+## The goal, in one sentence
+
+**A terminal program that opens a geospatial raster of any size and lets you
+look at it properly — immediately, with the keyboard, with real coordinates
+and real values, and with no dependencies beyond the C library and the
+operating system.**
+
+The test of "properly" is deliberately concrete. Someone with a 40 GB airborne
+radiometric survey on a remote machine, connected over SSH, should be able to
+type
+
+    rv survey.tif
+
+and within a second be looking at the whole survey, then pan to a lease
+boundary, read the counts-per-second under the cursor, tighten the contrast to
+see a subtle anomaly, and know the coordinate to hand to somebody else. No
+file conversion, no X forwarding, no desktop, no GIS.
+
+Everything in the plan below is judged against that scenario.
+
+### The three properties, ranked
+
+When two of these conflict, the earlier one wins.
+
+1. **Truthful.** It shows the data, not a plausible picture of the data.
+   Nearest-neighbour by default, nodata visibly distinct from a real low
+   value, the value readout exact, the coordinate correct or absent. A
+   scientific viewer that flatters its input is worse than useless.
+2. **Immediate.** Something correct on screen in the first frame, always;
+   input answered within a frame; refinement visible rather than stepwise.
+   Bounded memory is part of this, not separate from it — it is what makes
+   the first frame fast on a file larger than RAM.
+3. **Small.** No runtime dependency we did not write. Every subsystem should
+   be readable in an afternoon. The whole program is currently under 10,000
+   lines and there is no reason for that to change by an order of magnitude.
+
+### Explicitly not the goal
+
+Not a GIS. Not an editor. Not a plotting library. No vector layers, no styling
+language, no plugins, no embedded scripting, no web tiles, no 3D, no
+collaborative anything. Analysis belongs in the tools that already do it well;
+scintilla is how you *look* at the result.
+
+## Where the project actually stands
+
+| | Milestone | State |
+|---|---|---|
+| M0 | Windows skeleton | done |
+| M1 | Raw mode and input | done — dedicated reader thread, VT decoder, mouse |
+| M2 | Pixel graphics | done, hard-won — Kitty, Sixel and iTerm2 backends; only iTerm2 survives ConPTY here |
+| M3 | Static raster display | done — `.rvr`, tiled, pyramided |
+| M4 | Interactive pan and zoom | done |
+| M5 | Tile cache, bounded memory | done — LRU, one pinned tile, a 21 GB raster opens instantly |
+| M6 | Asynchronous I/O | done — worker pool, progressive refinement, never blocks a frame |
+| M7 | Colour mapping and inspection | done — five colormaps, contrast control, value readout |
+| M8 | Geospatial coordinates | partial — affine geotransform and a CRS *string*; nothing is interpreted |
+| M9 | Projections | not started |
+| M10 | GeoTIFF | not started |
+| M11 | Vim-like polish | partial — motions, counts, marks, a command line |
+
+The honest summary: **the viewer is roughly finished and the geospatial half is
+roughly not started.** Everything from the file to the glass works, on a format
+we invented, on a machine we control. It cannot yet open a file that anyone
+else produced, and it cannot say where anything is except in whatever
+coordinate system the file was written in.
+
+That asymmetry is the single most important input to the plan.
+
+## What the terminal work taught us, and what it changes
+
+Five things were learned the expensive way. Each one changes the plan, not just
+the code.
+
+**1. An inline image only draws if the cursor is visible.** Every frame we ever
+emitted went out with the cursor hidden, so every protocol looked unsupported
+while working perfectly in isolation. *Change:* no rendering claim is made
+without a picture of a real terminal. `tools/shot.ps1` is infrastructure and
+gets maintained like infrastructure.
+
+**2. ConPTY decides what the terminal receives.** It forwards unrecognised OSC
+and drops unrecognised APC and DCS, so Kitty and Sixel never arrive on Windows
+regardless of what the terminal implements. *Change:* the iTerm2 OSC protocol
+is the primary pixel path on Windows, not the fallback; and capability
+detection must keep meaning "what got through", never "what the terminal
+supports".
+
+**3. Text output is not a consolation prize.** On a large fraction of real
+Windows setups — and on any ssh session through something unhelpful — coloured
+character cells are the only thing that arrives. *Change:* the text backends
+are a first-class rendering path with a quality bar of their own, not a
+degraded mode. Sextants draw three times the pixels of half-blocks for the same
+cost and in fewer bytes; the only thing keeping half-blocks the default is that
+nothing can ask a terminal whether it has the glyphs. That is worth solving
+rather than living with.
+
+**4. Three plausible theories survived for weeks because the evidence was "the
+user says nothing appears".** *Change:* when a subsystem cannot be observed, the
+next commit builds the observation, not the fix.
+
+**5. Measurement contradicted the design twice** — worker threads were initially
+slower than synchronous reads, and two thirds of the Sixel encode time was in a
+scan nobody suspected. *Change:* the benchmark stays in the repository and is
+run before and after anything performance-shaped.
+
+## The plan
+
+Four phases. Each leaves a program more useful than the one before it, and none
+of them is a rewrite.
+
+### Phase A — Trust the picture
+
+*Nothing else matters until what is on screen is right on the machines we have.*
+
+- Fix the viewport sizing defect (below): the image renders at the 10x20
+  fallback cell size instead of the terminal's real cell size, so it occupies a
+  fraction of the window.
+- Screenshot-verify every backend at several window sizes and after a resize,
+  and record the verdicts in `TESTING.md`.
+- Decide the default text backend on evidence: probe for sextant glyph support
+  (draw one, ask where the cursor ended up, compare — the same trick that
+  detects wide-character handling), and default to sextants where it succeeds.
+- Terminal resize under load: no scrolling, no stale status lines, no torn
+  frame, no leaked Kitty placements.
+- Wide-character file paths. `survey (2024).rvr` works today; a path with a
+  non-ASCII character does not, and that is a Windows defect, not a nicety.
+
+**Exit:** on WezTerm, Windows Terminal and one SSH session, every backend draws
+correctly at three window sizes, and the sizing, resize and path defects are
+closed.
+
+### Phase B — Real data
+
+*The step that turns a demo into a tool: open files we did not write.*
+
+- **GeoTIFF and BigTIFF reader.** Tiled and stripped, float32/float64 first,
+  then the integer types real survey data actually uses. Overviews from the
+  file when present, synthesised on the fly when not.
+- Compression: uncompressed and Deflate cover most scientific rasters. Deflate
+  means writing an inflate — about 400 lines, and it is on the critical path
+  anyway if we ever want to *write* anything.
+- Multi-band datasets: read the band count, let the user choose one. Not
+  compositing, not RGB rendering — one scalar band at a time, which is what the
+  data model is.
+- A `gdal_translate` escape hatch documented for everything else, since GDAL is
+  a companion tool by design and not a dependency.
+
+**Exit:** a real survey GeoTIFF from an external source opens as fast as an
+equivalent `.rvr`, with correct extents, nodata and value range.
+
+### Phase C — Real coordinates
+
+*Making the readout mean something outside its own file.*
+
+- Projection mathematics for the cases that matter: geographic, Transverse
+  Mercator / UTM, Web Mercator, Lambert Conformal Conic. Forward and inverse,
+  tested against known points and for round-trip tolerance.
+- Enough CRS identification to recognise the common EPSG codes and the GeoTIFF
+  keys that encode them, and to say plainly when it does not know.
+- Readout in a *chosen* CRS, not only the file's: standing over a UTM raster
+  and reading latitude and longitude is most of the value.
+- Deliberately deferred: reprojecting the raster itself. Displaying in the
+  file's own grid and translating coordinates covers the scenario above;
+  warping is another program's job until it demonstrably is not.
+
+**Exit:** open a UTM survey, read a coordinate as latitude/longitude, hand it
+to `cs2cs`, and get the same answer to within a metre.
+
+### Phase D — The workspace it is meant to become
+
+*Only after A-C. This is where the original vision starts, and where scope
+discipline matters most.*
+
+- Splits and multiple datasets — the first real test of whether the single-pane
+  architecture generalises, and the point at which the "no widget tree" choice
+  gets re-examined honestly.
+- Compare two rasters: difference, swipe, linked views.
+- Export what is on screen (`png.c` already exists) and a headless render mode,
+  so scintilla is usable from a script.
+- The editor-adjacent interface: `rv --goto`, a stable command vocabulary,
+  something a Neovim plugin could drive without either program knowing much
+  about the other.
+
+Linux comes after the Windows layer is complete, per the standing rule, and it
+will be less work than it looks: the whole OS surface is `platform.h`, about a
+hundred lines, and the terminal layer will be *easier* without ConPTY in the
+way.
+
+## Standing rules
+
+These are the invariants that keep the thing small. Breaking one should require
+a paragraph in a commit message explaining why.
+
+1. **No runtime dependency** beyond the C library and the OS. GDAL and PROJ are
+   companion programs invoked by the user, never linked.
+2. **Nothing above `platform/` includes `windows.h`.**
+3. **Never load a whole raster.** Every path from file to screen goes through
+   tiles.
+4. **A frame never blocks on I/O**, and a frame is written in one call so it
+   cannot tear.
+5. **Never fabricate data.** Interpolation is opt-in, nodata is never averaged
+   into a real value, and an unknown coordinate is printed as unknown.
+6. **A rendering change is verified by looking at a real terminal**, not by
+   reasoning about the bytes.
+7. **Mathematics gets a test with a known answer**; transforms get a round-trip
+   test with a stated tolerance.
+8. **Measure before optimising, and again afterwards.**
+
+## Performance budget
+
+Measured on the development machine, at a 158x43 grid on an 89 MB raster.
+These are the numbers a change must not regress:
+
+| | Budget | Now |
+|---|---|---|
+| Startup to first frame | < 200 ms | instant on a 21 GB file |
+| Frame, cached | < 16 ms | 3-6 ms (Kitty encode 2.9 ms) |
+| Frame, cold at 1:1 | real data < 20 ms | 8-9 ms, resolved by 17-18 ms |
+| Key to redraw | < 1 frame | met |
+| Memory | cache budget plus one frame | met, `--cache MB` |
+
+## Known defects
+
+Kept here rather than in an issue tracker because there is one developer and
+this file is version-controlled.
+
+- **Viewport sizing.** `rv` draws at the fallback 10x20 cell size instead of
+  the terminal's real cell size: an 80x23 window of 22x43 cells gets an
+  800x460 image where 1760x946 was available. The arithmetic identifies the
+  cause exactly; the reply to `CSI 14 t` is either not arriving in `rv` or
+  being rejected by `sc_term_set_pixel_size`. `termcheck` gets it right, and
+  the difference between the two is the whole diagnosis. **Phase A, first.**
+- **File paths are ANSI**, so a non-ASCII path cannot be opened on Windows.
+- **Kitty placements can outlive a crash.** Normal exit deletes them; an
+  abnormal one leaves the image on the terminal.
+- **No sextant capability probe**, so three times the detail sits behind a
+  manual switch.
+
+## Decisions still open
+
+Recorded with a current preference, to be settled with evidence rather than
+argument.
+
+- **Inflate: write it, or restrict the format?** Preference: write it. It is
+  bounded, it is testable against known streams, and it unlocks both Deflate
+  GeoTIFF and any future compressed `.rvr`.
+- **Integer raster types.** The data model is float-only today, and real
+  surveys are frequently int16. Preference: convert on read, keep the model
+  float, and carry scale/offset as metadata.
+- **Sextants by default.** Preference: yes, once the probe exists.
+- **A second pane.** Preference: not until Phase D, and then only after writing
+  down what breaks in `app.c` when a second one appears.

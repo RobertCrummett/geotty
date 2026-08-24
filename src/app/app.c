@@ -207,7 +207,7 @@ int sc_app_command(sc_app *a, const char *line)
         sc_gfx *g = sc_gfx_create(rest);
         if (!g) {
             status(a, "unknown backend: %s "
-                      "(kitty, sixel, sextant or ansi)", rest);
+                      "(kitty, sixel, iterm, sextant or ansi)", rest);
             return -1;
         }
         if (a->term_active) {
