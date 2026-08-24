@@ -179,7 +179,8 @@ often puts a new window inside an already running process, and a process
 exposes only one window handle however many it owns, so matching by process
 finds either nothing or somebody else's session.
 
-    tools\shot.ps1 -Command "buildv.exe demo.rvr" -Wait 3 -Resize "900x700"
+    tools\shot.ps1 -Command "build
+v.exe demo.rvr" -Wait 3 -Resize "900x700"
 
 `-Resize` moves the window to a new size once the program has drawn, which is
 the only way to check that a resize is survived: no scrolling, no stale status
@@ -216,6 +217,25 @@ what size each frame came out. Unset, it costs a load and a branch.
 It is what turned "the image is too small" into a fifteen-line trace showing
 the pixel-size reply landing 30 ms after the first frame, and the fit never
 being revised.
+
+### What has been looked at
+
+WezTerm on Windows 11, a 3000x2400 survey raster, at a full window (80x24
+cells) and after resizing to 900x700 pixels:
+
+| Backend | Full window | After resize | Notes |
+|---------|-------------|--------------|-------|
+| iterm   | correct     | correct      | fills the height, letterboxed either side |
+| sextant | correct     | correct      | 1:47 where half-blocks manage 1:94 |
+| ansi    | correct     | correct      | |
+| kitty   | nothing     | nothing      | APC never reaches the terminal through ConPTY |
+| sixel   | nothing     | nothing      | DCS likewise |
+
+`termcheck --gfx iterm` draws its pattern in exactly the rows it claims and
+leaves all five status lines uncovered.
+
+Still to check: a resize while tiles are still loading, whether a Kitty
+placement survives one, and any of this on Windows Terminal or over SSH.
 
 ## Asking the terminal instead of looking at it
 
