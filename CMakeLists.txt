@@ -35,6 +35,7 @@ add_library(scintilla_core STATIC
     src/geo/geo.c
     src/data/raster.c
     src/data/rvr.c
+    src/data/tiff.c
     src/data/tilecache.c
     src/render/colormap.c
     src/render/render.c
@@ -88,6 +89,7 @@ add_executable(tests
     tests/test_main.c
     tests/test_core.c
     tests/test_interaction.c
+    tests/test_tiff.c
     tests/test_stress.c
 )
 
