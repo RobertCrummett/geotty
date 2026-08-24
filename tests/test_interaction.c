@@ -1,0 +1,580 @@
+/* test_interaction.c -- drives the application the way a user would.
+ *
+ * sc_app_open builds the whole application except the terminal, so keys and
+ * commands can be pushed through the real input parser and the real handlers
+ * without a console.  This is where the keybindings are actually verified. */
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "app/app.h"
+#include "data/rvr.h"
+#include "test.h"
+#include "util/util.h"
+
+#define TMPFILE "scintilla_test_interaction.rvr"
+
+static void write_ramp(const char *path, int64_t w, int64_t h)
+{
+    sc_rvr_spec spec;
+    sc_rvr_writer *wr;
+    char err[256] = {0};
+    double *row = sc_xmalloc((size_t)w * sizeof *row);
+
+    memset(&spec, 0, sizeof spec);
+    spec.width = w;
+    spec.height = h;
+    spec.dt = SC_DT_F32;
+    spec.tile_w = spec.tile_h = 32;
+    spec.crs = "EPSG:32755";
+    /* 10 m pixels, north-up, origin at (100000, 200000). */
+    spec.gt.a[0] = 100000; spec.gt.a[1] = 10; spec.gt.a[2] = 0;
+    spec.gt.a[3] = 200000; spec.gt.a[4] = 0;  spec.gt.a[5] = -10;
+
+    wr = sc_rvr_create(path, &spec, err, sizeof err);
+    if (!wr) { printf("  setup failed: %s\n", err); free(row); return; }
+    for (int64_t y = 0; y < h; y++) {
+        for (int64_t x = 0; x < w; x++) row[x] = (double)(x + y);
+        sc_rvr_write_row(wr, row);
+    }
+    sc_rvr_finish(wr, err, sizeof err);
+    free(row);
+}
+
+static int open_app(sc_app *a)
+{
+    sc_app_config cfg;
+    char err[256] = {0};
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.path = TMPFILE;
+    cfg.gfx_name = "ansi";      /* 1x2 pixels per cell: a predictable viewport */
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;              /* 24 image rows -> 80x48 pixels */
+
+    if (sc_app_open(a, &cfg, err, sizeof err) != 0) {
+        printf("  setup failed: %s\n", err);
+        return -1;
+    }
+    return 0;
+}
+
+static void keys(sc_app *a, const char *s)
+{
+    sc_app_handle_input(a, s, (int)strlen(s));
+}
+
+/* --------------------------------------------------------------- movement */
+
+static void test_pan_zoom(void)
+{
+    sc_app a;
+    double cx, cy, scale, d1, d5;
+
+    sc_test_group("keys: pan and zoom");
+    if (open_app(&a) != 0) return;
+
+    CHECK(a.view.w == 80 && a.view.h == 48);
+    CHECK_NEAR(a.view.scale, 256.0 / 48.0, 1e-12);   /* fit is height-bound */
+    CHECK_NEAR(a.view.cx, 128, 1e-12);
+    CHECK_NEAR(a.view.cy, 128, 1e-12);
+
+    /* h/l move along x only, j/k along y only, in the expected direction. */
+    cx = a.view.cx; cy = a.view.cy;
+    keys(&a, "l");
+    CHECK(a.view.cx > cx);
+    CHECK_NEAR(a.view.cy, cy, 1e-12);
+    d1 = a.view.cx - cx;
+
+    keys(&a, "h");
+    CHECK_NEAR(a.view.cx, cx, 1e-9);
+
+    keys(&a, "j");
+    CHECK(a.view.cy > cy);
+    keys(&a, "k");
+    CHECK_NEAR(a.view.cy, cy, 1e-9);
+
+    /* A count prefix repeats the motion. */
+    cx = a.view.cx;
+    keys(&a, "5l");
+    d5 = a.view.cx - cx;
+    CHECK_NEAR(d5, 5 * d1, 1e-9);
+
+    /* A two digit count. */
+    cx = a.view.cx;
+    keys(&a, "12h");
+    CHECK_NEAR(cx - a.view.cx, 12 * d1, 1e-9);
+
+    /* Shifted motions are the fast ones, and they are a fixed multiple. */
+    cx = a.view.cx;
+    keys(&a, "L");
+    CHECK_NEAR(a.view.cx - cx, 5 * d1, 1e-9);
+
+    /* Zoom: + magnifies, - shrinks, and they are exact inverses. */
+    a.view.cx = 128; a.view.cy = 128;
+    scale = a.view.scale;
+    keys(&a, "+");
+    CHECK(a.view.scale < scale);
+    keys(&a, "-");
+    CHECK_NEAR(a.view.scale, scale, 1e-9);
+
+    /* Two presses of - double the scale. */
+    scale = a.view.scale;
+    keys(&a, "--");
+    CHECK_NEAR(a.view.scale, scale * 2.0, 1e-9);
+
+    /* Zoom keeps the viewport centre fixed. */
+    a.view.cx = 100; a.view.cy = 70; a.view.scale = 2.0;
+    keys(&a, "+");
+    CHECK_NEAR(a.view.cx, 100, 1e-9);
+    CHECK_NEAR(a.view.cy, 70, 1e-9);
+
+    /* G is 1:1, gg fits the dataset. */
+    keys(&a, "G");
+    CHECK_NEAR(a.view.scale, 1.0, 1e-12);
+    keys(&a, "gg");
+    CHECK_NEAR(a.view.scale, 256.0 / 48.0, 1e-9);
+    CHECK_NEAR(a.view.cx, 128, 1e-9);
+
+    /* Arrow keys are the same motions; shift makes them fast. */
+    a.view.cx = 128;
+    keys(&a, "\x1b[C");
+    CHECK_NEAR(a.view.cx - 128, d1, 1e-9);
+    a.view.cx = 128;
+    keys(&a, "\x1b[1;2C");
+    CHECK_NEAR(a.view.cx - 128, 5 * d1, 1e-9);
+
+    /* Panning is bounded: the view cannot be lost off in empty space. */
+    for (int i = 0; i < 200; i++) keys(&a, "L");
+    CHECK(a.view.cx < 256 + a.view.w * a.view.scale);
+    for (int i = 0; i < 400; i++) keys(&a, "H");
+    CHECK(a.view.cx > -(a.view.w * a.view.scale));
+
+    /* Zooming out is bounded too, so the dataset never becomes a speck. */
+    for (int i = 0; i < 100; i++) keys(&a, "-");
+    CHECK(a.view.scale <= 8.0 * (256.0 / 48.0) + 1e-9);
+    /* And zooming in stops before the arithmetic gets silly. */
+    for (int i = 0; i < 200; i++) keys(&a, "+");
+    CHECK(a.view.scale >= 1.0 / 256.0 - 1e-12);
+    CHECK(a.view.scale > 0);
+
+    sc_app_close(&a);
+}
+
+/* ------------------------------------------------------------ appearance */
+
+static void test_appearance(void)
+{
+    sc_app a;
+    const sc_colormap *first;
+    double span;
+
+    sc_test_group("keys: colormap and contrast");
+    if (open_app(&a) != 0) return;
+
+    CHECK(strcmp(a.cmap->name, "gray") == 0);
+    first = a.cmap;
+    keys(&a, "c");
+    CHECK(a.cmap != first);
+    keys(&a, "C");
+    CHECK(a.cmap == first);
+    /* Cycling all the way round returns to the start. */
+    for (int i = 0; i < sc_colormap_count(); i++) keys(&a, "c");
+    CHECK(a.cmap == first);
+
+    CHECK(a.invert == 0);
+    keys(&a, "i");
+    CHECK(a.invert == 1);
+    keys(&a, "i");
+    CHECK(a.invert == 0);
+
+    /* The default range comes from the file. */
+    CHECK_NEAR(a.vmin, 0.0, 1e-6);
+    CHECK_NEAR(a.vmax, 254.0 + 256.0, 1e-3);   /* max of x+y over 256x256 */
+
+    /* [ narrows the range about its midpoint, ] widens it. */
+    span = a.vmax - a.vmin;
+    keys(&a, "[");
+    CHECK(a.vmax - a.vmin < span);
+    CHECK_NEAR((a.vmin + a.vmax) / 2, span / 2, 1e-6);
+    keys(&a, "]");
+    CHECK_NEAR(a.vmax - a.vmin, span, 1e-6);
+
+    /* { and } shift the window without changing its width. */
+    span = a.vmax - a.vmin;
+    keys(&a, "}");
+    CHECK_NEAR(a.vmax - a.vmin, span, 1e-6);
+    CHECK(a.vmin > 0);
+    keys(&a, "{");
+    CHECK_NEAR(a.vmin, 0.0, 1e-6);
+
+    /* Auto range narrows to what is visible; A restores the dataset range. */
+    keys(&a, "G");                  /* 1:1, so only a corner is visible */
+    a.view.cx = 20; a.view.cy = 20;
+    keys(&a, "a");
+    CHECK(a.vmax < 400);
+    CHECK(a.vmin >= 0);
+    CHECK(a.status[0] != 0);
+    keys(&a, "A");
+    CHECK_NEAR(a.vmax, 510.0, 1e-3);
+
+    sc_app_close(&a);
+}
+
+/* ----------------------------------------------------------------- marks */
+
+static void test_marks(void)
+{
+    sc_app a;
+
+    sc_test_group("keys: marks");
+    if (open_app(&a) != 0) return;
+
+    keys(&a, "G");
+    a.view.cx = 60; a.view.cy = 70;
+    keys(&a, "ma");
+
+    keys(&a, "LLJJ");
+    CHECK(a.view.cx != 60 || a.view.cy != 70);
+
+    keys(&a, "'a");
+    CHECK_NEAR(a.view.cx, 60, 1e-9);
+    CHECK_NEAR(a.view.cy, 70, 1e-9);
+    CHECK_NEAR(a.view.scale, 1.0, 1e-12);
+
+    /* Marks remember zoom as well as position. */
+    keys(&a, "+");
+    keys(&a, "mb");
+    keys(&a, "'a");
+    CHECK_NEAR(a.view.scale, 1.0, 1e-12);
+    keys(&a, "'b");
+    CHECK(a.view.scale < 1.0);
+
+    /* An unset mark says so rather than jumping somewhere arbitrary. */
+    a.status[0] = 0;
+    keys(&a, "'z");
+    CHECK(strstr(a.status, "not set") != NULL);
+
+    sc_app_close(&a);
+}
+
+/* -------------------------------------------------------------- commands */
+
+static void test_commands(void)
+{
+    sc_app a;
+
+    sc_test_group("command line");
+    if (open_app(&a) != 0) return;
+
+    /* Typing a command echoes into cmdline and only acts on Enter. */
+    keys(&a, ":");
+    CHECK(a.cmd_mode == 1);
+    keys(&a, "cmap magma");
+    CHECK(strcmp(a.cmdline, "cmap magma") == 0);
+    CHECK(strcmp(a.cmap->name, "gray") == 0);
+    keys(&a, "\r");
+    CHECK(a.cmd_mode == 0);
+    CHECK(strcmp(a.cmap->name, "magma") == 0);
+
+    /* Escape abandons the command.  A bare ESC only becomes a keypress once
+       the terminal has gone quiet, which is what sc_app_idle decides. */
+    keys(&a, ":range 1 2");
+    keys(&a, "\x1b");
+    CHECK(a.cmd_mode == 1);
+    sc_app_idle(&a);
+    CHECK(a.cmd_mode == 0);
+    CHECK(a.vmin != 1.0);
+
+    /* Backspace edits, and backspacing past the start leaves the mode. */
+    keys(&a, ":zoomX");
+    keys(&a, "\x7f");
+    CHECK(strcmp(a.cmdline, "zoom") == 0);
+    keys(&a, "\x7f\x7f\x7f\x7f");
+    CHECK(a.cmdlen == 0);
+    CHECK(a.cmd_mode == 1);
+    keys(&a, "\x7f");
+    CHECK(a.cmd_mode == 0);
+
+    /* range, zoom, fit, full, auto. */
+    CHECK(sc_app_command(&a, "range 5 10") == 0);
+    CHECK_NEAR(a.vmin, 5, 1e-12);
+    CHECK_NEAR(a.vmax, 10, 1e-12);
+    CHECK(sc_app_command(&a, "range 10 5") == -1);      /* inverted */
+    CHECK(sc_app_command(&a, "range 1") == -1);         /* missing argument */
+    CHECK(sc_app_command(&a, "range abc def") == -1);
+    CHECK_NEAR(a.vmin, 5, 1e-12);                       /* unchanged on error */
+
+    CHECK(sc_app_command(&a, "zoom 4") == 0);
+    CHECK_NEAR(a.view.scale, 4.0, 1e-12);
+    CHECK(sc_app_command(&a, "zoom -1") == -1);
+    CHECK(sc_app_command(&a, "zoom") == -1);
+
+    CHECK(sc_app_command(&a, "full") == 0);
+    CHECK_NEAR(a.vmax, 510.0, 1e-3);
+
+    CHECK(sc_app_command(&a, "fit") == 0);
+    CHECK_NEAR(a.view.cx, 128, 1e-9);
+
+    /* goto takes world coordinates and lands on the right pixel. */
+    CHECK(sc_app_command(&a, "goto 100600 199300") == 0);
+    CHECK_NEAR(a.view.cx, 60, 1e-6);
+    CHECK_NEAR(a.view.cy, 70, 1e-6);
+    CHECK(sc_app_command(&a, "goto 100600,199300") == 0);
+    CHECK_NEAR(a.view.cx, 60, 1e-6);
+    CHECK(sc_app_command(&a, "goto 1") == -1);
+
+    CHECK(sc_app_command(&a, "cmap nonesuch") == -1);
+    CHECK(sc_app_command(&a, "wibble") == -1);
+    CHECK(strstr(a.status, "unknown command") != NULL);
+
+    /* An empty command is accepted and does nothing. */
+    CHECK(sc_app_command(&a, "") == 0);
+    CHECK(sc_app_command(&a, "   ") == 0);
+
+    CHECK(sc_app_command(&a, "help") == 0);
+    CHECK(a.status[0] != 0);
+
+    /* Switching backend keeps the app alive. */
+    CHECK(sc_app_command(&a, "gfx ansi") == 0);
+    CHECK(strcmp(a.gfx->name, "ansi") == 0);
+    CHECK(sc_app_command(&a, "gfx kitty") == 0);
+    CHECK(strcmp(a.gfx->name, "kitty") == 0);
+    CHECK(sc_app_command(&a, "gfx sixel") == -1);
+    CHECK(strcmp(a.gfx->name, "kitty") == 0);   /* unchanged after a refusal */
+
+    CHECK(a.quit == 0);
+    CHECK(sc_app_command(&a, "q") == 0);
+    CHECK(a.quit == 1);
+
+    sc_app_close(&a);
+}
+
+static void test_quit(void)
+{
+    sc_app a;
+
+    sc_test_group("keys: quit");
+    if (open_app(&a) != 0) return;
+    CHECK(a.quit == 0);
+    keys(&a, "q");
+    CHECK(a.quit == 1);
+    sc_app_close(&a);
+
+    if (open_app(&a) != 0) return;
+    keys(&a, "\x03");            /* Ctrl-C */
+    CHECK(a.quit == 1);
+    sc_app_close(&a);
+
+    if (open_app(&a) != 0) return;
+    keys(&a, ":quit\r");
+    CHECK(a.quit == 1);
+    sc_app_close(&a);
+}
+
+/* ----------------------------------------------------------------- mouse */
+
+static void test_mouse(void)
+{
+    sc_app a;
+    double scale, cx;
+
+    sc_test_group("mouse");
+    if (open_app(&a) != 0) return;
+
+    a.gfx->cell_w = 1;
+    a.gfx->cell_h = 2;
+
+    /* The wheel zooms, keeping the point under the cursor fixed. */
+    keys(&a, "G");
+    a.view.cx = 128; a.view.cy = 128;
+    scale = a.view.scale;
+    {
+        double rx, ry, sx, sy;
+        sc_view_to_raster(&a.view, 19.5, 19.0, &rx, &ry);
+        keys(&a, "\x1b[<64;20;10M");           /* wheel up at col 20 row 10 */
+        CHECK(a.view.scale < scale);
+        sc_view_to_screen(&a.view, rx, ry, &sx, &sy);
+        CHECK_NEAR(sx, 19.5, 1e-6);
+        CHECK_NEAR(sy, 19.0, 1e-6);
+    }
+    keys(&a, "\x1b[<65;20;10M");               /* wheel down undoes it */
+    CHECK_NEAR(a.view.scale, scale, 1e-9);
+
+    /* Press, move, release pans by the drag distance. */
+    a.view.cx = 128; a.view.cy = 128; a.view.scale = 1.0;
+    cx = a.view.cx;
+    keys(&a, "\x1b[<0;40;12M");                /* press  */
+    keys(&a, "\x1b[<32;30;12M");               /* drag left by 10 cells */
+    CHECK_NEAR(a.view.cx, cx + 10, 1e-9);      /* content follows the mouse */
+    keys(&a, "\x1b[<0;30;12m");                /* release */
+    keys(&a, "\x1b[<32;20;12M");               /* motion after release */
+    CHECK_NEAR(a.view.cx, cx + 10, 1e-9);      /* no longer dragging */
+
+    /* Clicks on the status line are ignored. */
+    cx = a.view.cx;
+    keys(&a, "\x1b[<64;10;25M");
+    CHECK_NEAR(a.view.cx, cx, 1e-12);
+
+    /* The probe follows the mouse, and x returns it to the centre. */
+    CHECK(a.probe_from_mouse == 1);
+    keys(&a, "x");
+    CHECK(a.probe_from_mouse == 0);
+
+    sc_app_close(&a);
+}
+
+/* ------------------------------------------------------------- rendering */
+
+/* The app renders through the same path the terminal loop uses, so a headless
+   render exercises view sizing, level choice, colour mapping and nodata. */
+static void test_headless_render(void)
+{
+    sc_app a;
+    sc_render_opts o;
+    int nonbg = 0;
+
+    sc_test_group("headless render");
+    if (open_app(&a) != 0) return;
+
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+    memset(&o, 0, sizeof o);
+    o.cmap = a.cmap;
+    o.vmin = a.vmin;
+    o.vmax = a.vmax;
+    o.bg[0] = 1; o.bg[1] = 1; o.bg[2] = 1;
+    o.nodata_rgb[0] = 2; o.nodata_rgb[1] = 2; o.nodata_rgb[2] = 2;
+
+    /* Every pixel must be written at every zoom.  Rendering twice over two
+       different fills and comparing catches anything left untouched, without
+       assuming some byte value never occurs in the output. */
+    {
+        size_t n = (size_t)a.img.w * a.img.h * 3;
+        uint8_t *first = sc_xmalloc(n);
+
+        for (double s = 1.0 / 64; s < 4096; s *= 1.7) {
+            a.view.scale = s;
+            memset(a.img.rgb, 0x00, n);
+            sc_render(&a.img, a.cache, a.raster, &a.view, &o);
+            memcpy(first, a.img.rgb, n);
+            memset(a.img.rgb, 0xff, n);
+            sc_render(&a.img, a.cache, a.raster, &a.view, &o);
+            CHECK(memcmp(first, a.img.rgb, n) == 0);
+        }
+        free(first);
+    }
+    SC_UNUSED(nonbg);
+
+    /* The value ramp increases left to right and top to bottom. */
+    a.view.scale = 1.0;
+    a.view.cx = 128; a.view.cy = 128;
+    sc_render(&a.img, a.cache, a.raster, &a.view, &o);
+    CHECK(a.img.rgb[(24 * a.img.w + 0) * 3] <
+          a.img.rgb[(24 * a.img.w + a.img.w - 1) * 3]);
+    CHECK(a.img.rgb[(0 * a.img.w + 40) * 3] <
+          a.img.rgb[((a.img.h - 1) * a.img.w + 40) * 3]);
+
+    sc_app_close(&a);
+}
+
+/* ------------------------------------------------------------------ gfx */
+
+/* The escape sequences are checked structurally: they are the one thing that
+   cannot be verified without a terminal, so at least verify the framing. */
+static void test_gfx_output(void)
+{
+    sc_gfx *g;
+    sc_buf b;
+    uint8_t rgb[4 * 3];
+    int chunks;
+
+    sc_test_group("graphics backends");
+
+    memset(&b, 0, sizeof b);
+    memset(rgb, 0x40, sizeof rgb);
+
+    g = sc_gfx_kitty_create();
+    CHECK(g != NULL);
+    g->cell_w = 10;
+    g->cell_h = 20;
+    {
+        int w, h;
+        g->viewport(g, 80, 24, &w, &h);
+        CHECK(w == 800 && h == 480);
+    }
+    g->draw(g, &b, rgb, 2, 2);
+    CHECK(strstr(b.data, "\x1b_Ga=T,f=24,s=2,v=2,") != NULL);
+    CHECK(strstr(b.data, ",q=2,C=1,m=0;") != NULL);
+    CHECK(strstr(b.data, "QEBAQEBAQEBAQEBA") != NULL);   /* base64 of 0x40 */
+    CHECK(strstr(b.data, "\x1b\\") != NULL);
+    /* The first frame has nothing to retire. */
+    CHECK(strstr(b.data, "a=d,d=I") == NULL);
+
+    /* The second frame uses the other id and deletes the first. */
+    sc_buf_clear(&b);
+    g->draw(g, &b, rgb, 2, 2);
+    CHECK(strstr(b.data, "i=2,") != NULL);
+    CHECK(strstr(b.data, "a=d,d=I,i=1,") != NULL);
+
+    /* Large images are split into chunks, all but the last marked m=1. */
+    {
+        int n = 400 * 400;
+        uint8_t *big = sc_xcalloc((size_t)n, 3);
+        sc_buf_clear(&b);
+        g->draw(g, &b, big, 400, 400);
+        chunks = 0;
+        for (const char *p = b.data; (p = strstr(p, "\x1b_G")) != NULL; p++) chunks++;
+        CHECK(chunks > 100);
+        CHECK(strstr(b.data, "m=1;") != NULL);
+        CHECK(strstr(b.data, "m=0;") != NULL);
+        free(big);
+    }
+
+    sc_buf_clear(&b);
+    g->clear(g, &b);
+    CHECK(strstr(b.data, "a=d,d=A") != NULL);
+    g->destroy(g);
+
+    /* The half-block backend: two pixel rows per character cell. */
+    g = sc_gfx_ansi_create();
+    {
+        int w, h;
+        g->viewport(g, 80, 24, &w, &h);
+        CHECK(w == 80 && h == 48);
+    }
+    sc_buf_clear(&b);
+    {
+        uint8_t px[2 * 2 * 3];
+        memset(px, 0, sizeof px);
+        px[0] = 255;                       /* top-left red channel  */
+        px[(2 + 0) * 3 + 2] = 255;         /* bottom-left blue      */
+        g->draw(g, &b, px, 2, 2);
+        CHECK(strstr(b.data, "\x1b[38;2;255;0;0m") != NULL);
+        CHECK(strstr(b.data, "\x1b[48;2;0;0;255m") != NULL);
+        CHECK(strstr(b.data, "\xe2\x96\x80") != NULL);
+    }
+    g->destroy(g);
+
+    sc_buf_free(&b);
+}
+
+/* ----------------------------------------------------------------- suite */
+
+void sc_tests_interaction(void)
+{
+    write_ramp(TMPFILE, 256, 256);
+
+    test_pan_zoom();
+    test_appearance();
+    test_marks();
+    test_commands();
+    test_quit();
+    test_mouse();
+    test_headless_render();
+    test_gfx_output();
+
+    remove(TMPFILE);
+}

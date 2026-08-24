@@ -1,0 +1,684 @@
+/* test_core.c -- unit tests for the parts that have to be right.
+ *
+ * Everything here runs without a terminal so it can be part of the build.
+ * Interactive behaviour is checked by hand; the mathematics is checked here.
+ */
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "data/rvr.h"
+#include "data/tilecache.h"
+#include "geo/geo.h"
+#include "render/colormap.h"
+#include "render/render.h"
+#include "terminal/input.h"
+#include "ui/view.h"
+#include "util/base64.h"
+#include "util/util.h"
+
+#include "test.h"
+
+/* ------------------------------------------------------------------- geo */
+
+static void test_geo(void)
+{
+    sc_geotransform gt, inv;
+    double x, y, c, r;
+    sc_extent e;
+
+    sc_test_group("geo");
+
+    /* North-up transform: 50 m pixels, origin at the top-left corner. */
+    gt.a[0] = 500000; gt.a[1] = 50; gt.a[2] = 0;
+    gt.a[3] = 7000000; gt.a[4] = 0; gt.a[5] = -50;
+
+    sc_gt_apply(&gt, 0, 0, &x, &y);
+    CHECK_NEAR(x, 500000, 1e-9);
+    CHECK_NEAR(y, 7000000, 1e-9);
+
+    sc_gt_apply(&gt, 10, 4, &x, &y);
+    CHECK_NEAR(x, 500500, 1e-9);
+    CHECK_NEAR(y, 6999800, 1e-9);
+
+    CHECK(sc_gt_invert(&gt, &inv) == 0);
+    sc_gt_apply(&inv, x, y, &c, &r);
+    CHECK_NEAR(c, 10, 1e-9);
+    CHECK_NEAR(r, 4, 1e-9);
+
+    CHECK(sc_gt_is_north_up(&gt));
+    CHECK_NEAR(sc_gt_pixel_width(&gt), 50, 1e-12);
+    CHECK_NEAR(sc_gt_pixel_height(&gt), 50, 1e-12);
+
+    e = sc_gt_extent(&gt, 100, 200);
+    CHECK_NEAR(e.xmin, 500000, 1e-9);
+    CHECK_NEAR(e.xmax, 505000, 1e-9);
+    CHECK_NEAR(e.ymax, 7000000, 1e-9);
+    CHECK_NEAR(e.ymin, 6990000, 1e-9);
+
+    /* A rotated transform must still invert exactly. */
+    gt.a[0] = 10; gt.a[1] = 2; gt.a[2] = 0.5;
+    gt.a[3] = -3; gt.a[4] = 0.25; gt.a[5] = -1.5;
+    CHECK(sc_gt_invert(&gt, &inv) == 0);
+    for (int i = 0; i < 20; i++) {
+        double col = i * 3.5 - 20, row = i * -2.25 + 7;
+        sc_gt_apply(&gt, col, row, &x, &y);
+        sc_gt_apply(&inv, x, y, &c, &r);
+        CHECK_NEAR(c, col, 1e-9);
+        CHECK_NEAR(r, row, 1e-9);
+    }
+    CHECK(!sc_gt_is_north_up(&gt));
+
+    /* Singular transforms are refused rather than silently producing NaN. */
+    gt.a[1] = 0; gt.a[2] = 0; gt.a[4] = 0; gt.a[5] = 0;
+    CHECK(sc_gt_invert(&gt, &inv) == -1);
+}
+
+/* ------------------------------------------------------------------ view */
+
+static void test_view(void)
+{
+    sc_view v;
+    double rx, ry, sx, sy;
+
+    sc_test_group("view");
+
+    sc_view_init(&v, 800, 600);
+    v.cx = 100; v.cy = 50; v.scale = 2.0;
+
+    /* Screen centre maps to the view centre. */
+    sc_view_to_raster(&v, 400, 300, &rx, &ry);
+    CHECK_NEAR(rx, 100, 1e-9);
+    CHECK_NEAR(ry, 50, 1e-9);
+
+    /* One screen pixel is `scale` raster pixels. */
+    sc_view_to_raster(&v, 401, 300, &rx, &ry);
+    CHECK_NEAR(rx, 102, 1e-9);
+
+    /* Round trip. */
+    for (int i = 0; i < 10; i++) {
+        double px = i * 71.5, py = i * -33.25 + 10;
+        sc_view_to_raster(&v, px, py, &rx, &ry);
+        sc_view_to_screen(&v, rx, ry, &sx, &sy);
+        CHECK_NEAR(sx, px, 1e-9);
+        CHECK_NEAR(sy, py, 1e-9);
+    }
+
+    /* Fit covers the whole raster and centres it. */
+    sc_view_fit(&v, 8000, 3000);
+    CHECK_NEAR(v.cx, 4000, 1e-9);
+    CHECK_NEAR(v.cy, 1500, 1e-9);
+    CHECK_NEAR(v.scale, 10.0, 1e-9);      /* 8000/800 dominates 3000/600 */
+    sc_view_to_raster(&v, 0, 0, &rx, &ry);
+    CHECK(rx <= 0.0 && ry <= 0.0);
+    sc_view_to_raster(&v, v.w, v.h, &rx, &ry);
+    CHECK(rx >= 8000.0 && ry >= 3000.0);
+
+    /* Zooming about a point keeps that point stationary. */
+    v.cx = 1234; v.cy = 567; v.scale = 3.0;
+    sc_view_to_raster(&v, 123, 456, &rx, &ry);
+    sc_view_zoom_at(&v, 0.5, 123, 456);
+    sc_view_to_screen(&v, rx, ry, &sx, &sy);
+    CHECK_NEAR(sx, 123, 1e-9);
+    CHECK_NEAR(sy, 456, 1e-9);
+    CHECK_NEAR(v.scale, 1.5, 1e-12);
+
+    /* Panning by a screen delta moves the centre by delta * scale. */
+    v.cx = 0; v.cy = 0; v.scale = 4.0;
+    sc_view_pan_screen(&v, 10, -5);
+    CHECK_NEAR(v.cx, 40, 1e-12);
+    CHECK_NEAR(v.cy, -20, 1e-12);
+
+    /* Level selection: the coarsest level with at least one sample per pixel. */
+    v.scale = 0.5;  CHECK(sc_view_level(&v, 8) == 0);
+    v.scale = 1.0;  CHECK(sc_view_level(&v, 8) == 0);
+    v.scale = 1.99; CHECK(sc_view_level(&v, 8) == 0);
+    v.scale = 2.0;  CHECK(sc_view_level(&v, 8) == 1);
+    v.scale = 3.9;  CHECK(sc_view_level(&v, 8) == 1);
+    v.scale = 4.0;  CHECK(sc_view_level(&v, 8) == 2);
+    v.scale = 1e9;  CHECK(sc_view_level(&v, 8) == 7);
+    v.scale = 1e9;  CHECK(sc_view_level(&v, 1) == 0);
+
+    /* Clamping keeps the centre within reach of the data. */
+    v.scale = 1.0; v.cx = 1e12; v.cy = -1e12;
+    sc_view_clamp(&v, 1000, 1000);
+    CHECK(v.cx <= 1000 + v.w * 0.5 + 1);
+    CHECK(v.cy >= -(v.h * 0.5) - 1);
+}
+
+/* ---------------------------------------------------------------- raster */
+
+static void test_raster_geometry(void)
+{
+    sc_raster r;
+
+    sc_test_group("raster geometry");
+
+    memset(&r, 0, sizeof r);
+    r.width = 1000; r.height = 700;
+    r.tile_w = r.tile_h = 256;
+
+    sc_raster_derive_levels(&r, 4);
+    CHECK(r.lw[0] == 1000 && r.lh[0] == 700);
+    CHECK(r.lw[1] == 500  && r.lh[1] == 350);
+    CHECK(r.lw[2] == 250  && r.lh[2] == 175);
+    CHECK(r.lw[3] == 125  && r.lh[3] == 88);
+
+    CHECK(sc_raster_tiles_x(&r, 0) == 4);   /* ceil(1000/256) */
+    CHECK(sc_raster_tiles_y(&r, 0) == 3);   /* ceil(700/256)  */
+    CHECK(sc_raster_tile_count(&r, 0) == 12);
+    CHECK(sc_raster_tiles_x(&r, 3) == 1);
+
+    /* Odd dimensions round up, never to zero. */
+    r.width = 3; r.height = 1;
+    sc_raster_derive_levels(&r, 6);
+    CHECK(r.lw[1] == 2 && r.lh[1] == 1);
+    CHECK(r.lw[2] == 1 && r.lh[2] == 1);
+    CHECK(r.lw[5] == 1 && r.lh[5] == 1);
+
+    CHECK(sc_raster_auto_levels(256, 256, 256, 256) == 1);
+    CHECK(sc_raster_auto_levels(512, 256, 256, 256) == 2);
+    CHECK(sc_raster_auto_levels(4096, 4096, 256, 256) == 5);
+
+    r.has_nodata = 1;
+    r.nodata = -9999.0;
+    CHECK(sc_raster_is_nodata(&r, -9999.0f));
+    CHECK(sc_raster_is_nodata(&r, (float)NAN));
+    CHECK(!sc_raster_is_nodata(&r, 0.0f));
+    r.has_nodata = 0;
+    CHECK(!sc_raster_is_nodata(&r, -9999.0f));
+}
+
+/* ------------------------------------------------------------------- rvr */
+
+#define TMP_RASTER "scintilla_test_tmp.rvr"
+
+/* Writes a raster whose value is exactly x + y*width so every sample can be
+   predicted, then checks reading, tiling, pyramids and nodata. */
+static void test_rvr_roundtrip(void)
+{
+    sc_rvr_spec spec;
+    sc_rvr_writer *w;
+    sc_raster *r;
+    char err[256] = {0};
+    const int64_t W = 300, H = 200;
+    double row[300];
+    float *tile;
+
+    sc_test_group("rvr round trip");
+
+    memset(&spec, 0, sizeof spec);
+    spec.width = W;
+    spec.height = H;
+    spec.dt = SC_DT_F32;
+    spec.tile_w = spec.tile_h = 64;
+    spec.crs = "EPSG:32755";
+    spec.has_nodata = 1;
+    spec.nodata = -9999.0;
+    spec.gt.a[0] = 1000; spec.gt.a[1] = 5; spec.gt.a[2] = 0;
+    spec.gt.a[3] = 2000; spec.gt.a[4] = 0; spec.gt.a[5] = -5;
+
+    w = sc_rvr_create(TMP_RASTER, &spec, err, sizeof err);
+    CHECK(w != NULL);
+    if (!w) { printf("  %s\n", err); return; }
+
+    for (int64_t y = 0; y < H; y++) {
+        for (int64_t x = 0; x < W; x++)
+            row[x] = (y == 5 && x == 7) ? spec.nodata : (double)(x + y * W);
+        CHECK(sc_rvr_write_row(w, row) == 0);
+    }
+    CHECK(sc_rvr_finish(w, err, sizeof err) == 0);
+
+    r = sc_rvr_open(TMP_RASTER, err, sizeof err);
+    CHECK(r != NULL);
+    if (!r) { printf("  %s\n", err); return; }
+
+    CHECK(r->width == W && r->height == H);
+    CHECK(r->tile_w == 64 && r->tile_h == 64);
+    CHECK(r->dt == SC_DT_F32);
+    CHECK(r->has_nodata && r->nodata == -9999.0);
+    CHECK(strcmp(r->crs, "EPSG:32755") == 0);
+    CHECK_NEAR(r->gt.a[1], 5, 1e-12);
+    CHECK(r->nlevels == sc_raster_auto_levels(W, H, 64, 64));
+    CHECK(r->has_range);
+    CHECK_NEAR(r->vmin, 0, 1e-9);
+    CHECK_NEAR(r->vmax, (double)(W * H - 1), 1e-3);
+
+    tile = sc_xmalloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
+
+    /* Level 0 must reproduce every sample exactly. */
+    for (int64_t ty = 0; ty < sc_raster_tiles_y(r, 0); ty++) {
+        for (int64_t tx = 0; tx < sc_raster_tiles_x(r, 0); tx++) {
+            CHECK(sc_raster_read_tile(r, 0, tx, ty, tile) == 0);
+            for (int j = 0; j < r->tile_h; j++) {
+                for (int i = 0; i < r->tile_w; i++) {
+                    int64_t x = tx * r->tile_w + i, y = ty * r->tile_h + j;
+                    float got = tile[j * r->tile_w + i];
+                    if (x >= W || y >= H) {
+                        /* Padding outside the raster reads as nodata. */
+                        if (!sc_raster_is_nodata(r, got)) {
+                            sc_test_checks++; sc_test_fails++;
+                            printf("  FAIL padding at %lld,%lld = %g\n",
+                                   (long long)x, (long long)y, (double)got);
+                        } else {
+                            sc_test_checks++;
+                        }
+                    } else if (x == 7 && y == 5) {
+                        CHECK(sc_raster_is_nodata(r, got));
+                    } else {
+                        CHECK_NEAR((double)got, (double)(x + y * W), 1e-3);
+                    }
+                }
+            }
+        }
+    }
+
+    /* Level 1 is the 2x2 mean of level 0, skipping nodata. */
+    CHECK(sc_raster_read_tile(r, 1, 0, 0, tile) == 0);
+    {
+        double expect = ((0 + 1) + (double)W + (W + 1)) / 4.0;
+        CHECK_NEAR((double)tile[0], expect, 1e-3);
+    }
+    {
+        /* The nodata sample at (7,5) leaves its 2x2 group with three values. */
+        int64_t ox = 3, oy = 2;   /* level-1 pixel covering (6..7, 4..5) */
+        double a = 6 + 4.0 * W, b = 7 + 4.0 * W, c = 6 + 5.0 * W;
+        double expect = (a + b + c) / 3.0;
+        CHECK_NEAR((double)tile[oy * r->tile_w + ox], expect, 1e-3);
+    }
+
+    /* Out-of-range requests are answered with nodata, not a crash. */
+    CHECK(sc_raster_read_tile(r, 0, 999, 999, tile) == 0);
+    CHECK(sc_raster_is_nodata(r, tile[0]));
+    CHECK(sc_raster_read_tile(r, 99, 0, 0, tile) == 0);
+    CHECK(sc_raster_is_nodata(r, tile[0]));
+
+    free(tile);
+    sc_raster_close(r);
+}
+
+static void test_rvr_f64(void)
+{
+    sc_rvr_spec spec;
+    sc_rvr_writer *w;
+    sc_raster *r;
+    char err[256] = {0};
+    double row[40];
+    float *tile;
+
+    sc_test_group("rvr float64");
+
+    memset(&spec, 0, sizeof spec);
+    spec.width = 40;
+    spec.height = 40;
+    spec.dt = SC_DT_F64;
+    spec.tile_w = spec.tile_h = 16;
+    sc_gt_identity(&spec.gt);
+
+    w = sc_rvr_create(TMP_RASTER, &spec, err, sizeof err);
+    CHECK(w != NULL);
+    if (!w) return;
+    for (int y = 0; y < 40; y++) {
+        for (int x = 0; x < 40; x++) row[x] = x * 0.25 + y;
+        CHECK(sc_rvr_write_row(w, row) == 0);
+    }
+    CHECK(sc_rvr_finish(w, err, sizeof err) == 0);
+
+    r = sc_rvr_open(TMP_RASTER, err, sizeof err);
+    CHECK(r != NULL);
+    if (!r) return;
+    CHECK(r->dt == SC_DT_F64);
+
+    tile = sc_xmalloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
+    CHECK(sc_raster_read_tile(r, 0, 1, 2, tile) == 0);
+    CHECK_NEAR((double)tile[3 * 16 + 4], (16 + 4) * 0.25 + (32 + 3), 1e-6);
+    free(tile);
+    sc_raster_close(r);
+}
+
+/* ----------------------------------------------------------------- cache */
+
+static void test_cache(void)
+{
+    sc_rvr_spec spec;
+    sc_rvr_writer *w;
+    sc_raster *r;
+    sc_tilecache *c;
+    sc_cache_stats st;
+    char err[256] = {0};
+    double row[128];
+
+    sc_test_group("tile cache");
+
+    memset(&spec, 0, sizeof spec);
+    spec.width = spec.height = 128;
+    spec.dt = SC_DT_F32;
+    spec.tile_w = spec.tile_h = 16;   /* 8x8 = 64 tiles at level 0 */
+    sc_gt_identity(&spec.gt);
+
+    w = sc_rvr_create(TMP_RASTER, &spec, err, sizeof err);
+    CHECK(w != NULL);
+    if (!w) return;
+    for (int y = 0; y < 128; y++) {
+        for (int x = 0; x < 128; x++) row[x] = x + y * 128.0;
+        sc_rvr_write_row(w, row);
+    }
+    CHECK(sc_rvr_finish(w, err, sizeof err) == 0);
+
+    r = sc_rvr_open(TMP_RASTER, err, sizeof err);
+    CHECK(r != NULL);
+    if (!r) return;
+
+    /* A budget of 8 tiles against 64 tiles of data: eviction is guaranteed. */
+    c = sc_cache_create(r, 8 * 16 * 16 * sizeof(float));
+    sc_cache_get_stats(c, &st);
+    CHECK(st.capacity == 8);
+
+    /* Correct values regardless of eviction. */
+    for (int pass = 0; pass < 3; pass++) {
+        for (int64_t ty = 0; ty < 8; ty++) {
+            for (int64_t tx = 0; tx < 8; tx++) {
+                const float *t = sc_cache_get(c, 0, tx, ty);
+                int64_t x = tx * 16 + 5, y = ty * 16 + 9;
+                CHECK_NEAR((double)t[9 * 16 + 5], (double)(x + y * 128), 1e-3);
+            }
+        }
+    }
+    sc_cache_get_stats(c, &st);
+    CHECK(st.resident == 8);
+    CHECK(st.bytes == 8u * 16 * 16 * sizeof(float));
+    CHECK(st.evictions > 0);
+
+    /* Repeatedly touching one tile must hit, and never evict itself. */
+    sc_cache_reset_stats(c);
+    for (int i = 0; i < 50; i++) (void)sc_cache_get(c, 0, 3, 4);
+    sc_cache_get_stats(c, &st);
+    CHECK(st.hits >= 49);
+
+    /* A working set that fits stays resident: no misses on the second pass. */
+    sc_cache_reset_stats(c);
+    for (int pass = 0; pass < 2; pass++)
+        for (int64_t tx = 0; tx < 8; tx++) (void)sc_cache_get(c, 0, tx, 0);
+    sc_cache_get_stats(c, &st);
+    CHECK(st.hits == 8);
+
+    /* Level is part of the key. */
+    {
+        const float *a = sc_cache_get(c, 1, 0, 0);
+        float v1 = a[0];
+        const float *b = sc_cache_get(c, 0, 0, 0);
+        float v0 = b[0];
+        CHECK(v0 != v1);
+    }
+
+    sc_cache_destroy(c);
+    sc_raster_close(r);
+    remove(TMP_RASTER);
+}
+
+/* -------------------------------------------------------------- colormap */
+
+static void test_colormap(void)
+{
+    const sc_colormap *g, *v;
+
+    sc_test_group("colormap");
+
+    CHECK(sc_colormap_count() >= 5);
+    g = sc_colormap_by_name("gray");
+    CHECK(g != NULL);
+    CHECK(g->rgb[0][0] == 0 && g->rgb[0][1] == 0 && g->rgb[0][2] == 0);
+    CHECK(g->rgb[255][0] == 255 && g->rgb[255][1] == 255 && g->rgb[255][2] == 255);
+    for (int i = 1; i < SC_CMAP_SIZE; i++)
+        CHECK(g->rgb[i][0] >= g->rgb[i - 1][0]);
+
+    v = sc_colormap_by_name("viridis");
+    CHECK(v != NULL);
+    CHECK(v->rgb[0][0] == 68 && v->rgb[0][2] == 84);
+    CHECK(v->rgb[255][0] == 253 && v->rgb[255][1] == 231);
+
+    CHECK(sc_colormap_by_name("no-such-map") == NULL);
+    CHECK(sc_colormap_at(sc_colormap_index(v)) == v);
+    /* Cycling wraps in both directions. */
+    CHECK(sc_colormap_at(-1) == sc_colormap_at(sc_colormap_count() - 1));
+}
+
+/* ---------------------------------------------------------------- base64 */
+
+static void test_base64(void)
+{
+    char out[64];
+    size_t n;
+
+    sc_test_group("base64");
+
+    n = sc_base64_encode("", 0, out);
+    CHECK(n == 0);
+    n = sc_base64_encode("f", 1, out);
+    out[n] = 0;
+    CHECK(strcmp(out, "Zg==") == 0);
+    n = sc_base64_encode("fo", 2, out);
+    out[n] = 0;
+    CHECK(strcmp(out, "Zm8=") == 0);
+    n = sc_base64_encode("foo", 3, out);
+    out[n] = 0;
+    CHECK(strcmp(out, "Zm9v") == 0);
+    n = sc_base64_encode("foobar", 6, out);
+    out[n] = 0;
+    CHECK(strcmp(out, "Zm9vYmFy") == 0);
+    CHECK(sc_base64_len(0) == 0);
+    CHECK(sc_base64_len(1) == 4);
+    CHECK(sc_base64_len(3) == 4);
+    CHECK(sc_base64_len(4) == 8);
+}
+
+/* ----------------------------------------------------------------- input */
+
+static int next_of(const char *bytes, int n, sc_input_event *ev)
+{
+    sc_input in;
+    sc_input_init(&in);
+    sc_input_feed(&in, bytes, n);
+    return sc_input_next(&in, ev);
+}
+
+static void test_input(void)
+{
+    sc_input in;
+    sc_input_event ev;
+
+    sc_test_group("input");
+
+    CHECK(next_of("q", 1, &ev) && ev.kind == SC_EV_KEY && ev.ch == 'q');
+    CHECK(next_of("\r", 1, &ev) && ev.kind == SC_EV_SPECIAL && ev.ch == SC_K_ENTER);
+    CHECK(next_of("\x01", 1, &ev) && ev.kind == SC_EV_KEY && ev.ch == 'a' &&
+          (ev.mods & SC_MOD_CTRL));
+
+    CHECK(next_of("\x1b[A", 3, &ev) && ev.kind == SC_EV_SPECIAL && ev.ch == SC_K_UP);
+    CHECK(next_of("\x1b[B", 3, &ev) && ev.ch == SC_K_DOWN);
+    CHECK(next_of("\x1b[C", 3, &ev) && ev.ch == SC_K_RIGHT);
+    CHECK(next_of("\x1b[D", 3, &ev) && ev.ch == SC_K_LEFT);
+    CHECK(next_of("\x1b[1;2A", 6, &ev) && ev.ch == SC_K_UP &&
+          (ev.mods & SC_MOD_SHIFT));
+    CHECK(next_of("\x1b[5~", 4, &ev) && ev.ch == SC_K_PGUP);
+    CHECK(next_of("\x1b[6~", 4, &ev) && ev.ch == SC_K_PGDN);
+    CHECK(next_of("\x1bOP", 3, &ev) && ev.ch == SC_K_F1);
+
+    /* Alt+key. */
+    CHECK(next_of("\x1bx", 2, &ev) && ev.kind == SC_EV_KEY && ev.ch == 'x' &&
+          (ev.mods & SC_MOD_ALT));
+
+    /* Window size reply. */
+    CHECK(next_of("\x1b[4;800;1200t", 13, &ev) && ev.kind == SC_EV_PIXELSIZE &&
+          ev.px_h == 800 && ev.px_w == 1200);
+
+    /* SGR mouse. */
+    CHECK(next_of("\x1b[<0;10;20M", 11, &ev) && ev.kind == SC_EV_MOUSE &&
+          ev.mouse_kind == SC_MOUSE_PRESS && ev.col == 10 && ev.row == 20);
+    CHECK(next_of("\x1b[<0;10;20m", 11, &ev) && ev.mouse_kind == SC_MOUSE_RELEASE);
+    CHECK(next_of("\x1b[<64;5;6M", 10, &ev) && ev.mouse_kind == SC_MOUSE_WHEEL &&
+          ev.wheel == 1);
+    CHECK(next_of("\x1b[<65;5;6M", 10, &ev) && ev.mouse_kind == SC_MOUSE_WHEEL &&
+          ev.wheel == -1);
+    CHECK(next_of("\x1b[<32;7;8M", 10, &ev) && ev.mouse_kind == SC_MOUSE_MOVE);
+
+    /* UTF-8. */
+    CHECK(next_of("\xc3\xa9", 2, &ev) && ev.kind == SC_EV_KEY && ev.ch == 0xe9);
+
+    /* Split sequences: nothing is emitted until the sequence is complete. */
+    sc_input_init(&in);
+    sc_input_feed(&in, "\x1b", 1);
+    CHECK(!sc_input_next(&in, &ev));
+    sc_input_feed(&in, "[", 1);
+    CHECK(!sc_input_next(&in, &ev));
+    sc_input_feed(&in, "C", 1);
+    CHECK(sc_input_next(&in, &ev) && ev.ch == SC_K_RIGHT);
+
+    /* A lone ESC resolves only on a timeout. */
+    sc_input_init(&in);
+    sc_input_feed(&in, "\x1b", 1);
+    CHECK(!sc_input_next(&in, &ev));
+    CHECK(sc_input_timeout(&in, &ev) && ev.ch == SC_K_ESC);
+    CHECK(!sc_input_timeout(&in, &ev));
+
+    /* Several keys in one read. */
+    sc_input_init(&in);
+    sc_input_feed(&in, "hjk", 3);
+    CHECK(sc_input_next(&in, &ev) && ev.ch == 'h');
+    CHECK(sc_input_next(&in, &ev) && ev.ch == 'j');
+    CHECK(sc_input_next(&in, &ev) && ev.ch == 'k');
+    CHECK(!sc_input_next(&in, &ev));
+
+    /* Unknown sequences are skipped, not misread as keys. */
+    sc_input_init(&in);
+    sc_input_feed(&in, "\x1b[?1;2c" "z", 8);
+    CHECK(sc_input_next(&in, &ev) && ev.kind == SC_EV_KEY && ev.ch == 'z');
+}
+
+/* ---------------------------------------------------------------- render */
+
+static void test_render(void)
+{
+    sc_rvr_spec spec;
+    sc_rvr_writer *w;
+    sc_raster *r;
+    sc_tilecache *c;
+    sc_image img;
+    sc_view v;
+    sc_render_opts o;
+    char err[256] = {0};
+    double row[64];
+
+    sc_test_group("render");
+
+    memset(&spec, 0, sizeof spec);
+    spec.width = spec.height = 64;
+    spec.dt = SC_DT_F32;
+    spec.tile_w = spec.tile_h = 32;
+    spec.has_nodata = 1;
+    spec.nodata = -1.0;
+    sc_gt_identity(&spec.gt);
+
+    w = sc_rvr_create(TMP_RASTER, &spec, err, sizeof err);
+    CHECK(w != NULL);
+    if (!w) return;
+    for (int y = 0; y < 64; y++) {
+        for (int x = 0; x < 64; x++)
+            row[x] = (x == 0 && y == 0) ? spec.nodata : x / 63.0;
+        sc_rvr_write_row(w, row);
+    }
+    CHECK(sc_rvr_finish(w, err, sizeof err) == 0);
+
+    r = sc_rvr_open(TMP_RASTER, err, sizeof err);
+    CHECK(r != NULL);
+    if (!r) return;
+    c = sc_cache_create(r, 1u << 20);
+
+    memset(&img, 0, sizeof img);
+    sc_image_resize(&img, 64, 64);
+    sc_view_init(&v, 64, 64);
+    v.cx = 32; v.cy = 32; v.scale = 1.0;
+
+    memset(&o, 0, sizeof o);
+    o.cmap = sc_colormap_by_name("gray");
+    o.vmin = 0.0;
+    o.vmax = 1.0;
+    o.bg[0] = o.bg[1] = o.bg[2] = 1;
+    o.nodata_rgb[0] = o.nodata_rgb[1] = o.nodata_rgb[2] = 2;
+
+    sc_render(&img, c, r, &v, &o);
+
+    /* 1:1, so screen pixel (x, y) is raster pixel (x, y). */
+    CHECK(img.rgb[(0 * 64 + 0) * 3] == 2);                  /* the nodata hole */
+    CHECK(img.rgb[(10 * 64 + 63) * 3] == 255);              /* value 1.0       */
+    CHECK(img.rgb[(10 * 64 + 0) * 3] == 0);                 /* value 0.0       */
+    /* Monotonic left to right. */
+    for (int x = 1; x < 64; x++)
+        CHECK(img.rgb[(10 * 64 + x) * 3] >= img.rgb[(10 * 64 + x - 1) * 3]);
+
+    /* Zoomed out far enough that the raster no longer fills the view, the
+       margins must be background. */
+    v.scale = 4.0;
+    sc_render(&img, c, r, &v, &o);
+    CHECK(img.rgb[0] == 1);
+    CHECK(img.rgb[(63 * 64 + 63) * 3] == 1);
+
+    /* Values outside [vmin, vmax] clamp rather than wrap. */
+    o.vmin = 0.4; o.vmax = 0.6;
+    v.scale = 1.0;
+    sc_render(&img, c, r, &v, &o);
+    CHECK(img.rgb[(10 * 64 + 0) * 3] == 0);
+    CHECK(img.rgb[(10 * 64 + 63) * 3] == 255);
+
+    /* Point sampling agrees with the file. */
+    CHECK_NEAR((double)sc_render_sample(c, r, 0, 20, 30), 20 / 63.0, 1e-6);
+    CHECK(isnan(sc_render_sample(c, r, 0, -1, 0)));
+    CHECK(isnan(sc_render_sample(c, r, 0, 64, 0)));
+
+    /* The visible range covers the whole ramp when the whole raster is in
+       view, and narrows when it is not.  The nodata sample is excluded. */
+    {
+        double lo, hi;
+        v.cx = 32; v.cy = 32; v.scale = 1.0;
+        CHECK(sc_render_visible_range(c, r, &v, &lo, &hi) == 1);
+        CHECK_NEAR(lo, 0.0, 1e-6);
+        CHECK_NEAR(hi, 1.0, 1e-6);
+        CHECK(lo > -0.5);          /* not the nodata value of -1 */
+
+        /* A window over the right-hand half starts well above zero. */
+        v.cx = 56; v.scale = 0.25;
+        CHECK(sc_render_visible_range(c, r, &v, &lo, &hi) == 1);
+        CHECK(lo > 0.5);
+        CHECK(hi <= 1.0 + 1e-6);
+
+        /* Entirely off the dataset: nothing to report, and lo/hi are left
+           alone rather than filled with something meaningless. */
+        v.cx = -100000; v.cy = -100000; v.scale = 1.0;
+        lo = hi = 12345.0;
+        CHECK(sc_render_visible_range(c, r, &v, &lo, &hi) == 0);
+        CHECK(lo == 12345.0 && hi == 12345.0);
+    }
+
+    sc_image_free(&img);
+    sc_cache_destroy(c);
+    sc_raster_close(r);
+    remove(TMP_RASTER);
+}
+
+/* ----------------------------------------------------------------- suite */
+
+void sc_tests_core(void)
+{
+    test_geo();
+    test_view();
+    test_raster_geometry();
+    test_rvr_roundtrip();
+    test_rvr_f64();
+    test_cache();
+    test_colormap();
+    test_base64();
+    test_input();
+    test_render();
+}

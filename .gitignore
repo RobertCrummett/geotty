@@ -1,0 +1,16 @@
+# Build outputs and generated test data.  These are anchored to the project
+# root with a leading slash: an unanchored "data/" would also match src/data/.
+/build/
+/build-*/
+/data/
+
+*.exe
+*.obj
+*.o
+*.pdb
+*.ilk
+*.lib
+
+# Rasters and render dumps are generated, never committed.
+*.rvr
+*.ppm

@@ -1,0 +1,137 @@
+/* rvbench.c -- headless render benchmark and visual check.
+ *
+ * Renders frames the way the viewer does, without a terminal, so the
+ * rendering path can be timed and inspected in isolation.  Writing a PPM is
+ * the cheapest possible way to look at the result; convert it if you want
+ * something else.
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "data/rvr.h"
+#include "data/tilecache.h"
+#include "platform/platform.h"
+#include "render/render.h"
+#include "ui/view.h"
+#include "util/util.h"
+
+static const char USAGE[] =
+    "usage: rvbench [options] FILE.rvr\n"
+    "\n"
+    "  --size WxH      framebuffer size (default 1200x800)\n"
+    "  --frames N      frames to render (default 30)\n"
+    "  --zoom SCALE    raster pixels per screen pixel (default: fit)\n"
+    "  --pan           pan between frames instead of redrawing the same view\n"
+    "  --cmap NAME     colormap (default viridis)\n"
+    "  --auto          contrast from the visible samples, not the whole file\n"
+    "  --cache MB      tile cache budget (default 256)\n"
+    "  --ppm FILE      write the last frame\n";
+
+static int parse_size(const char *s, int *w, int *h)
+{
+    char *end;
+    *w = (int)strtol(s, &end, 10);
+    if (end == s || (*end != 'x' && *end != 'X')) return -1;
+    s = end + 1;
+    *h = (int)strtol(s, &end, 10);
+    return (end == s || *w <= 0 || *h <= 0) ? -1 : 0;
+}
+
+int main(int argc, char **argv)
+{
+    const char *path = NULL, *ppm = NULL, *cmap_name = "viridis";
+    int w = 1200, h = 800, frames = 30, pan = 0, autorange = 0;
+    double zoom = 0.0;
+    size_t cache_mb = 256;
+    char err[256] = {0};
+
+    sc_raster *r;
+    sc_tilecache *c;
+    sc_image img;
+    sc_view v;
+    sc_render_opts o;
+    sc_cache_stats st;
+    uint64_t t0, total = 0, worst = 0;
+
+    for (int i = 1; i < argc; i++) {
+        const char *a = argv[i];
+        if (strcmp(a, "--help") == 0) { fputs(USAGE, stdout); return 0; }
+        else if (strcmp(a, "--size") == 0 && i + 1 < argc) {
+            if (parse_size(argv[++i], &w, &h) != 0) return 2;
+        }
+        else if (strcmp(a, "--frames") == 0 && i + 1 < argc) frames = atoi(argv[++i]);
+        else if (strcmp(a, "--zoom") == 0 && i + 1 < argc) zoom = atof(argv[++i]);
+        else if (strcmp(a, "--pan") == 0) pan = 1;
+        else if (strcmp(a, "--auto") == 0) autorange = 1;
+        else if (strcmp(a, "--cmap") == 0 && i + 1 < argc) cmap_name = argv[++i];
+        else if (strcmp(a, "--cache") == 0 && i + 1 < argc) cache_mb = (size_t)atoi(argv[++i]);
+        else if (strcmp(a, "--ppm") == 0 && i + 1 < argc) ppm = argv[++i];
+        else if (a[0] == '-' && a[1]) { fprintf(stderr, "rvbench: unknown option %s\n", a); return 2; }
+        else path = a;
+    }
+    if (!path) { fputs(USAGE, stderr); return 2; }
+
+    r = sc_rvr_open(path, err, sizeof err);
+    if (!r) { fprintf(stderr, "rvbench: %s\n", err); return 1; }
+    c = sc_cache_create(r, cache_mb * 1024 * 1024);
+
+    memset(&img, 0, sizeof img);
+    sc_image_resize(&img, w, h);
+    sc_view_init(&v, w, h);
+    sc_view_fit(&v, r->width, r->height);
+    if (zoom > 0) {
+        v.scale = zoom;
+        sc_view_clamp_scale(&v, r->width, r->height);
+    }
+
+    memset(&o, 0, sizeof o);
+    o.cmap = sc_colormap_by_name(cmap_name);
+    if (!o.cmap) { fprintf(stderr, "rvbench: unknown colormap %s\n", cmap_name); return 1; }
+    o.vmin = r->has_range ? r->vmin : 0.0;
+    o.vmax = r->has_range ? r->vmax : 1.0;
+    o.bg[0] = 16; o.bg[1] = 16; o.bg[2] = 20;
+    o.nodata_rgb[0] = 40; o.nodata_rgb[1] = 40; o.nodata_rgb[2] = 46;
+
+    if (autorange && !sc_render_visible_range(c, r, &v, &o.vmin, &o.vmax))
+        fprintf(stderr, "rvbench: nothing visible to auto-scale\n");
+
+    printf("%s  %lldx%lld %s  %d levels  tile %dx%d\n", r->name,
+           (long long)r->width, (long long)r->height, sc_dt_name(r->dt),
+           r->nlevels, r->tile_w, r->tile_h);
+    printf("view %dx%d  scale %.4g  level %d  range [%.6g, %.6g]\n",
+           w, h, v.scale, sc_view_level(&v, r->nlevels), o.vmin, o.vmax);
+
+    for (int f = 0; f < frames; f++) {
+        uint64_t dt;
+        if (pan) sc_view_pan_screen(&v, w * 0.05, 0);
+        t0 = sc_time_ns();
+        sc_render(&img, c, r, &v, &o);
+        dt = sc_time_ns() - t0;
+        total += dt;
+        if (dt > worst) worst = dt;
+    }
+
+    sc_cache_get_stats(c, &st);
+    printf("%d frames: mean %.2f ms, worst %.2f ms\n", frames,
+           (double)total / frames / 1e6, (double)worst / 1e6);
+    printf("cache: %d/%d tiles resident (%.1f MB), %lld hits, %lld misses, "
+           "%lld evictions\n",
+           st.resident, st.capacity, st.bytes / 1048576.0,
+           (long long)st.hits, (long long)st.misses, (long long)st.evictions);
+
+    if (ppm) {
+        FILE *fp = fopen(ppm, "wb");
+        if (!fp) { fprintf(stderr, "rvbench: cannot write %s\n", ppm); return 1; }
+        fprintf(fp, "P6\n%d %d\n255\n", img.w, img.h);
+        fwrite(img.rgb, 1, (size_t)img.w * img.h * 3, fp);
+        fclose(fp);
+        printf("wrote %s\n", ppm);
+    }
+
+    sc_image_free(&img);
+    sc_cache_destroy(c);
+    sc_raster_close(r);
+    return 0;
+}

@@ -1,0 +1,103 @@
+#include "ui/view.h"
+
+#include <math.h>
+
+#include "util/util.h"
+
+/* Beyond these the view is either pointless (a single pixel filling the
+   screen) or numerically unpleasant. */
+#define SC_SCALE_MIN (1.0 / 256.0)
+
+void sc_view_init(sc_view *v, int w, int h)
+{
+    v->cx = v->cy = 0.0;
+    v->scale = 1.0;
+    v->w = w > 0 ? w : 1;
+    v->h = h > 0 ? h : 1;
+}
+
+void sc_view_to_raster(const sc_view *v, double sx, double sy,
+                       double *rx, double *ry)
+{
+    *rx = v->cx + (sx - v->w * 0.5) * v->scale;
+    *ry = v->cy + (sy - v->h * 0.5) * v->scale;
+}
+
+void sc_view_to_screen(const sc_view *v, double rx, double ry,
+                       double *sx, double *sy)
+{
+    *sx = (rx - v->cx) / v->scale + v->w * 0.5;
+    *sy = (ry - v->cy) / v->scale + v->h * 0.5;
+}
+
+void sc_view_fit(sc_view *v, int64_t rw, int64_t rh)
+{
+    double sx, sy;
+
+    if (rw <= 0 || rh <= 0) return;
+    sx = (double)rw / v->w;
+    sy = (double)rh / v->h;
+    v->scale = SC_MAX(sx, sy);
+    if (v->scale < SC_SCALE_MIN) v->scale = SC_SCALE_MIN;
+    v->cx = rw * 0.5;
+    v->cy = rh * 0.5;
+}
+
+void sc_view_reset_zoom(sc_view *v) { v->scale = 1.0; }
+
+void sc_view_zoom_at(sc_view *v, double factor, double sx, double sy)
+{
+    double rx, ry;
+
+    if (!(factor > 0.0) || !isfinite(factor)) return;
+    sc_view_to_raster(v, sx, sy, &rx, &ry);
+    v->scale *= factor;
+    /* Move the centre so (rx, ry) stays under (sx, sy). */
+    v->cx = rx - (sx - v->w * 0.5) * v->scale;
+    v->cy = ry - (sy - v->h * 0.5) * v->scale;
+}
+
+void sc_view_pan_screen(sc_view *v, double dx, double dy)
+{
+    v->cx += dx * v->scale;
+    v->cy += dy * v->scale;
+}
+
+void sc_view_clamp_scale(sc_view *v, int64_t rw, int64_t rh)
+{
+    /* Zooming out until the dataset is a speck is not useful; allow at most
+       8x beyond the fit-to-window scale. */
+    double fit = SC_MAX((double)rw / v->w, (double)rh / v->h);
+    double smax = SC_MAX(fit * 8.0, 1.0);
+
+    if (!isfinite(v->scale) || v->scale < SC_SCALE_MIN) v->scale = SC_SCALE_MIN;
+    if (v->scale > smax) v->scale = smax;
+}
+
+void sc_view_clamp(sc_view *v, int64_t rw, int64_t rh)
+{
+    double mx = v->w * v->scale * 0.5;
+    double my = v->h * v->scale * 0.5;
+
+    if (!isfinite(v->cx)) v->cx = rw * 0.5;
+    if (!isfinite(v->cy)) v->cy = rh * 0.5;
+    v->cx = SC_CLAMP(v->cx, -mx, (double)rw + mx);
+    v->cy = SC_CLAMP(v->cy, -my, (double)rh + my);
+}
+
+int sc_view_level(const sc_view *v, int nlevels)
+{
+    int level;
+
+    if (nlevels <= 1) return 0;
+    if (!(v->scale > 1.0)) return 0;
+    level = (int)floor(log2(v->scale));
+    return SC_CLAMP(level, 0, nlevels - 1);
+}
+
+void sc_view_bounds(const sc_view *v, double *x0, double *y0,
+                    double *x1, double *y1)
+{
+    sc_view_to_raster(v, 0, 0, x0, y0);
+    sc_view_to_raster(v, v->w, v->h, x1, y1);
+}

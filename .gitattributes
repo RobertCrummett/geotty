@@ -1,0 +1,6 @@
+# Store text with LF in the repository and check it out unchanged, so the
+# same bytes reach both cl.exe and gcc regardless of platform settings.
+* text=auto eol=lf
+
+*.rvr binary
+*.ppm binary

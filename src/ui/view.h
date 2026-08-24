@@ -1,0 +1,61 @@
+/* view.h -- viewport mathematics.
+ *
+ * Pure arithmetic: no raster, no terminal, no allocation.  Everything the
+ * viewer does to navigate reduces to changing (cx, cy, scale) here, which
+ * makes pan/zoom easy to test in isolation.
+ *
+ * Coordinate spaces:
+ *   raster space  - continuous level-0 pixel coordinates, +x right, +y down.
+ *   screen space  - framebuffer pixels, origin at the top-left of the viewport.
+ *
+ * `scale` is level-0 raster pixels per screen pixel: 1.0 is 1:1, 4.0 shows the
+ * dataset decimated 4x (zoomed out), 0.25 magnifies 4x.
+ */
+#ifndef SC_VIEW_H
+#define SC_VIEW_H
+
+#include <stdint.h>
+
+typedef struct {
+    double cx, cy;   /* viewport centre, raster space           */
+    double scale;    /* raster pixels per screen pixel          */
+    int    w, h;     /* viewport size, screen pixels            */
+} sc_view;
+
+void sc_view_init(sc_view *v, int w, int h);
+
+/* Screen <-> raster mapping. */
+void sc_view_to_raster(const sc_view *v, double sx, double sy,
+                       double *rx, double *ry);
+void sc_view_to_screen(const sc_view *v, double rx, double ry,
+                       double *sx, double *sy);
+
+/* Frames the whole raster with a little margin. */
+void sc_view_fit(sc_view *v, int64_t rw, int64_t rh);
+
+/* Sets scale to 1:1 about the viewport centre. */
+void sc_view_reset_zoom(sc_view *v);
+
+/* Multiplies `scale` by `factor` (>1 zooms out) keeping the raster point
+   currently under (sx, sy) fixed on screen. */
+void sc_view_zoom_at(sc_view *v, double factor, double sx, double sy);
+
+/* Pans by a screen-pixel delta. */
+void sc_view_pan_screen(sc_view *v, double dx, double dy);
+
+/* Keeps the centre within one viewport of the dataset so the user cannot get
+   lost in empty space. */
+void sc_view_clamp(sc_view *v, int64_t rw, int64_t rh);
+
+/* Clamps `scale` to a sane range for a raster of this size. */
+void sc_view_clamp_scale(sc_view *v, int64_t rw, int64_t rh);
+
+/* Overview level to sample from: the largest level whose 2^L decimation is
+   still no coarser than the current scale.  Result is in [0, nlevels-1]. */
+int sc_view_level(const sc_view *v, int nlevels);
+
+/* Raster-space rectangle covered by the viewport (half-open, unclamped). */
+void sc_view_bounds(const sc_view *v, double *x0, double *y0,
+                    double *x1, double *y1);
+
+#endif /* SC_VIEW_H */

@@ -1,0 +1,78 @@
+/* platform.h -- the only interface through which scintilla touches the OS.
+ *
+ * Everything above this header is portable C.  The Windows implementation
+ * lives in platform/windows/plat_win.c; other platforms come later and must
+ * not be stubbed out in the meantime.
+ */
+#ifndef SC_PLATFORM_H
+#define SC_PLATFORM_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+/* ------------------------------------------------------------------ time */
+
+/* Monotonic nanoseconds from an arbitrary origin. */
+uint64_t sc_time_ns(void);
+void     sc_sleep_ms(int ms);
+
+/* ------------------------------------------------------------------ files */
+
+/* Positional I/O only: no shared file cursor, so several worker threads can
+   read one dataset without coordination. */
+typedef struct sc_file sc_file;
+
+sc_file *sc_file_open_read(const char *path);
+sc_file *sc_file_create(const char *path);
+void     sc_file_close(sc_file *f);
+int64_t  sc_file_size(sc_file *f);
+
+/* Read or write exactly n bytes at off.  Return 0 on success, -1 otherwise
+   (a short read at end-of-file is an error). */
+int sc_file_pread(sc_file *f, void *buf, size_t n, uint64_t off);
+int sc_file_pwrite(sc_file *f, const void *buf, size_t n, uint64_t off);
+
+/* ---------------------------------------------------------------- threads */
+
+typedef struct sc_thread sc_thread;
+
+sc_thread *sc_thread_start(void (*fn)(void *), void *arg);
+void       sc_thread_join(sc_thread *t);
+
+/* Opaque storage sized generously for the underlying primitive; the
+   implementation static-asserts that it fits. */
+typedef struct { void *opaque[8]; } sc_mutex;
+typedef struct { void *opaque[2]; } sc_event;
+
+void sc_mutex_init(sc_mutex *m);
+void sc_mutex_destroy(sc_mutex *m);
+void sc_mutex_lock(sc_mutex *m);
+void sc_mutex_unlock(sc_mutex *m);
+
+/* Auto-reset event: sc_event_wait consumes one signal. */
+void sc_event_init(sc_event *e);
+void sc_event_destroy(sc_event *e);
+void sc_event_signal(sc_event *e);
+int  sc_event_wait(sc_event *e, int timeout_ms);   /* 1 signalled, 0 timeout */
+
+/* ---------------------------------------------------------------- console */
+
+/* Puts the console into raw VT mode and starts the input reader thread.
+   Returns 0 on success, -1 if stdin/stdout is not a console. */
+int  sc_console_init(void);
+void sc_console_restore(void);
+
+/* Current window size in character cells. */
+void sc_console_size(int *cols, int *rows);
+
+/* Writes exactly n bytes to stdout. */
+void sc_console_write(const void *buf, size_t n);
+
+/* Pops up to n buffered input bytes, waiting at most timeout_ms
+   (0 = poll, -1 = forever).  Returns bytes read, or 0 on timeout. */
+int sc_console_read(void *buf, size_t n, int timeout_ms);
+
+/* Basename of a path, for display. */
+const char *sc_path_basename(const char *path);
+
+#endif /* SC_PLATFORM_H */

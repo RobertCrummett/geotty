@@ -1,0 +1,90 @@
+# scintilla -- a terminal-native scientific raster viewer.
+#
+# One static library holds every layer; the executables are thin entry points.
+# Windows is the only supported platform for now, and the platform layer is
+# the only place that changes when that stops being true.
+
+cmake_minimum_required(VERSION 3.20)
+project(scintilla C)
+
+if(NOT WIN32)
+    message(FATAL_ERROR
+        "scintilla currently targets Windows only. "
+        "Add a platform/<os> implementation before configuring elsewhere.")
+endif()
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
+endif()
+
+# Executables land directly in the build directory for every generator, so the
+# same paths work whether Ninja or Visual Studio produced them.
+foreach(cfg "" _DEBUG _RELEASE _RELWITHDEBINFO _MINSIZEREL)
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY${cfg} "${CMAKE_BINARY_DIR}")
+endforeach()
+
+add_library(scintilla_core STATIC
+    src/util/util.c
+    src/util/base64.c
+    src/geo/geo.c
+    src/data/raster.c
+    src/data/rvr.c
+    src/data/tilecache.c
+    src/render/colormap.c
+    src/render/render.c
+    src/ui/view.c
+    src/terminal/term.c
+    src/terminal/input.c
+    src/terminal/gfx_ansi.c
+    src/terminal/gfx_kitty.c
+    src/app/app.c
+    src/platform/windows/plat_win.c
+)
+
+target_include_directories(scintilla_core PUBLIC src)
+target_compile_definitions(scintilla_core PUBLIC _WIN32_WINNT=0x0A00)
+
+option(SCINTILLA_ASAN "Build with the address sanitiser" OFF)
+
+if(MSVC)
+    # /W4 with the two warnings that only fire on deliberate choices: unused
+    # parameters (interface uniformity) and the CRT deprecation notices.
+    target_compile_options(scintilla_core PUBLIC
+        /W4 /wd4100 /wd4996 /utf-8 /permissive-)
+    target_compile_definitions(scintilla_core PUBLIC _CRT_SECURE_NO_WARNINGS)
+    if(SCINTILLA_ASAN)
+        target_compile_options(scintilla_core PUBLIC /fsanitize=address /Zi)
+        target_link_options(scintilla_core PUBLIC /INCREMENTAL:NO)
+    endif()
+else()
+    target_compile_options(scintilla_core PUBLIC
+        -Wall -Wextra -Wshadow -Wvla -Wno-unused-parameter)
+    target_link_libraries(scintilla_core PUBLIC m)
+    if(SCINTILLA_ASAN)
+        target_compile_options(scintilla_core PUBLIC -fsanitize=address,undefined)
+        target_link_options(scintilla_core PUBLIC -fsanitize=address,undefined)
+    endif()
+endif()
+
+# rv: the viewer.  mkraster/rvbench: development tools.
+add_executable(rv       src/main.c)
+add_executable(mkraster tools/mkraster.c)
+add_executable(rvbench  tools/rvbench.c)
+add_executable(termcheck tools/termcheck.c)
+add_executable(tests
+    tests/test_main.c
+    tests/test_core.c
+    tests/test_interaction.c
+    tests/test_stress.c
+)
+
+foreach(target rv mkraster rvbench termcheck tests)
+    target_link_libraries(${target} PRIVATE scintilla_core)
+endforeach()
+
+enable_testing()
+add_test(NAME unit COMMAND tests)

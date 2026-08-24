@@ -1,0 +1,299 @@
+/* plat_win.c -- Windows 11 implementation of the platform interface. */
+
+#include "platform/platform.h"
+
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+#include "util/util.h"
+
+/* ------------------------------------------------------------------ time */
+
+uint64_t sc_time_ns(void)
+{
+    static LARGE_INTEGER freq;
+    LARGE_INTEGER t;
+
+    if (freq.QuadPart == 0) QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&t);
+    return (uint64_t)(t.QuadPart / freq.QuadPart) * 1000000000ull +
+           (uint64_t)(t.QuadPart % freq.QuadPart) * 1000000000ull /
+               (uint64_t)freq.QuadPart;
+}
+
+void sc_sleep_ms(int ms) { Sleep((DWORD)(ms < 0 ? 0 : ms)); }
+
+/* ------------------------------------------------------------------ files */
+
+struct sc_file { HANDLE h; };
+
+static sc_file *file_wrap(HANDLE h)
+{
+    sc_file *f;
+    if (h == INVALID_HANDLE_VALUE) return NULL;
+    f = sc_xmalloc(sizeof *f);
+    f->h = h;
+    return f;
+}
+
+sc_file *sc_file_open_read(const char *path)
+{
+    return file_wrap(CreateFileA(path, GENERIC_READ,
+                                 FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                                 OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL));
+}
+
+sc_file *sc_file_create(const char *path)
+{
+    return file_wrap(CreateFileA(path, GENERIC_READ | GENERIC_WRITE,
+                                 FILE_SHARE_READ, NULL, CREATE_ALWAYS,
+                                 FILE_ATTRIBUTE_NORMAL, NULL));
+}
+
+void sc_file_close(sc_file *f)
+{
+    if (!f) return;
+    CloseHandle(f->h);
+    free(f);
+}
+
+int64_t sc_file_size(sc_file *f)
+{
+    LARGE_INTEGER sz;
+    if (!f || !GetFileSizeEx(f->h, &sz)) return -1;
+    return (int64_t)sz.QuadPart;
+}
+
+int sc_file_pread(sc_file *f, void *buf, size_t n, uint64_t off)
+{
+    char *p = buf;
+
+    if (!f) return -1;
+    while (n > 0) {
+        OVERLAPPED ov;
+        DWORD want = (DWORD)(n > 0x10000000u ? 0x10000000u : n);
+        DWORD got = 0;
+
+        memset(&ov, 0, sizeof ov);
+        ov.Offset     = (DWORD)(off & 0xffffffffu);
+        ov.OffsetHigh = (DWORD)(off >> 32);
+        if (!ReadFile(f->h, p, want, &got, &ov) || got == 0) return -1;
+        p   += got;
+        off += got;
+        n   -= got;
+    }
+    return 0;
+}
+
+int sc_file_pwrite(sc_file *f, const void *buf, size_t n, uint64_t off)
+{
+    const char *p = buf;
+
+    if (!f) return -1;
+    while (n > 0) {
+        OVERLAPPED ov;
+        DWORD want = (DWORD)(n > 0x10000000u ? 0x10000000u : n);
+        DWORD put = 0;
+
+        memset(&ov, 0, sizeof ov);
+        ov.Offset     = (DWORD)(off & 0xffffffffu);
+        ov.OffsetHigh = (DWORD)(off >> 32);
+        if (!WriteFile(f->h, p, want, &put, &ov) || put == 0) return -1;
+        p   += put;
+        off += put;
+        n   -= put;
+    }
+    return 0;
+}
+
+/* ---------------------------------------------------------------- threads */
+
+struct sc_thread {
+    HANDLE h;
+    void (*fn)(void *);
+    void  *arg;
+};
+
+static DWORD WINAPI thread_trampoline(LPVOID p)
+{
+    sc_thread *t = p;
+    t->fn(t->arg);
+    return 0;
+}
+
+sc_thread *sc_thread_start(void (*fn)(void *), void *arg)
+{
+    sc_thread *t = sc_xmalloc(sizeof *t);
+    t->fn  = fn;
+    t->arg = arg;
+    t->h = CreateThread(NULL, 0, thread_trampoline, t, 0, NULL);
+    if (!t->h) sc_fatal("CreateThread failed");
+    return t;
+}
+
+void sc_thread_join(sc_thread *t)
+{
+    if (!t) return;
+    WaitForSingleObject(t->h, INFINITE);
+    CloseHandle(t->h);
+    free(t);
+}
+
+typedef char sc_mutex_fits[sizeof(CRITICAL_SECTION) <= sizeof(sc_mutex) ? 1 : -1];
+
+void sc_mutex_init(sc_mutex *m)    { InitializeCriticalSection((CRITICAL_SECTION *)m); }
+void sc_mutex_destroy(sc_mutex *m) { DeleteCriticalSection((CRITICAL_SECTION *)m); }
+void sc_mutex_lock(sc_mutex *m)    { EnterCriticalSection((CRITICAL_SECTION *)m); }
+void sc_mutex_unlock(sc_mutex *m)  { LeaveCriticalSection((CRITICAL_SECTION *)m); }
+
+void sc_event_init(sc_event *e)
+{
+    e->opaque[0] = CreateEvent(NULL, FALSE, FALSE, NULL);
+    if (!e->opaque[0]) sc_fatal("CreateEvent failed");
+}
+
+void sc_event_destroy(sc_event *e)
+{
+    if (e->opaque[0]) CloseHandle((HANDLE)e->opaque[0]);
+    e->opaque[0] = NULL;
+}
+
+void sc_event_signal(sc_event *e) { SetEvent((HANDLE)e->opaque[0]); }
+
+int sc_event_wait(sc_event *e, int timeout_ms)
+{
+    DWORD t = timeout_ms < 0 ? INFINITE : (DWORD)timeout_ms;
+    return WaitForSingleObject((HANDLE)e->opaque[0], t) == WAIT_OBJECT_0;
+}
+
+/* ---------------------------------------------------------------- console */
+
+/* Input arrives on a dedicated thread so the UI loop can wait with a timeout
+   without risking a blocking ReadFile on a console handle. */
+
+#define IN_RING (1 << 16)
+
+static HANDLE   g_in, g_out;
+static DWORD    g_in_mode, g_out_mode;
+static int      g_console_live;
+static char     g_ring[IN_RING];
+static size_t   g_head, g_tail;      /* head == tail means empty */
+static sc_mutex g_ring_mu;
+static sc_event g_ring_ev;
+
+static size_t ring_used(void) { return (g_head - g_tail) & (IN_RING - 1); }
+
+static void reader_thread(void *unused)
+{
+    char tmp[4096];
+    DWORD got;
+
+    SC_UNUSED(unused);
+    for (;;) {
+        if (!ReadFile(g_in, tmp, sizeof tmp, &got, NULL) || got == 0) break;
+
+        sc_mutex_lock(&g_ring_mu);
+        for (DWORD i = 0; i < got; i++) {
+            size_t next = (g_head + 1) & (IN_RING - 1);
+            if (next == g_tail) break;       /* full: drop the rest */
+            g_ring[g_head] = tmp[i];
+            g_head = next;
+        }
+        sc_mutex_unlock(&g_ring_mu);
+        sc_event_signal(&g_ring_ev);
+    }
+}
+
+int sc_console_init(void)
+{
+    g_in  = GetStdHandle(STD_INPUT_HANDLE);
+    g_out = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (g_in == INVALID_HANDLE_VALUE || g_out == INVALID_HANDLE_VALUE) return -1;
+    if (!GetConsoleMode(g_in, &g_in_mode))   return -1;
+    if (!GetConsoleMode(g_out, &g_out_mode)) return -1;
+
+    SetConsoleOutputCP(CP_UTF8);
+    if (!SetConsoleMode(g_out, g_out_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING |
+                                   DISABLE_NEWLINE_AUTO_RETURN))
+        return -1;
+    /* Raw: no line buffering, echo, Ctrl-C translation or quick-edit. */
+    if (!SetConsoleMode(g_in, ENABLE_VIRTUAL_TERMINAL_INPUT |
+                                  ENABLE_EXTENDED_FLAGS | ENABLE_MOUSE_INPUT)) {
+        SetConsoleMode(g_out, g_out_mode);
+        return -1;
+    }
+
+    sc_mutex_init(&g_ring_mu);
+    sc_event_init(&g_ring_ev);
+    g_console_live = 1;
+
+    /* Never joined: the thread is parked in ReadFile and dies with the
+       process.  Cancelling console reads portably is not worth the code. */
+    sc_thread_start(reader_thread, NULL);
+    return 0;
+}
+
+void sc_console_restore(void)
+{
+    if (!g_console_live) return;
+    g_console_live = 0;
+    SetConsoleMode(g_in, g_in_mode);
+    SetConsoleMode(g_out, g_out_mode);
+}
+
+void sc_console_size(int *cols, int *rows)
+{
+    CONSOLE_SCREEN_BUFFER_INFO csbi;
+
+    *cols = 80;
+    *rows = 24;
+    if (g_out && GetConsoleScreenBufferInfo(g_out, &csbi)) {
+        int c = csbi.srWindow.Right - csbi.srWindow.Left + 1;
+        int r = csbi.srWindow.Bottom - csbi.srWindow.Top + 1;
+        if (c > 0) *cols = c;
+        if (r > 0) *rows = r;
+    }
+}
+
+void sc_console_write(const void *buf, size_t n)
+{
+    const char *p = buf;
+
+    if (!g_out) g_out = GetStdHandle(STD_OUTPUT_HANDLE);
+    while (n > 0) {
+        DWORD want = (DWORD)(n > 0x100000u ? 0x100000u : n);
+        DWORD put = 0;
+        if (!WriteFile(g_out, p, want, &put, NULL) || put == 0) return;
+        p += put;
+        n -= put;
+    }
+}
+
+int sc_console_read(void *buf, size_t n, int timeout_ms)
+{
+    char  *out = buf;
+    size_t got = 0;
+
+    if (!g_console_live) return 0;
+
+    sc_mutex_lock(&g_ring_mu);
+    if (ring_used() == 0) {
+        sc_mutex_unlock(&g_ring_mu);
+        if (!sc_event_wait(&g_ring_ev, timeout_ms)) return 0;
+        sc_mutex_lock(&g_ring_mu);
+    }
+    while (got < n && g_tail != g_head) {
+        out[got++] = g_ring[g_tail];
+        g_tail = (g_tail + 1) & (IN_RING - 1);
+    }
+    sc_mutex_unlock(&g_ring_mu);
+    return (int)got;
+}
+
+const char *sc_path_basename(const char *path)
+{
+    const char *b = path;
+    for (const char *p = path; *p; p++)
+        if (*p == '/' || *p == '\\') b = p + 1;
+    return b;
+}

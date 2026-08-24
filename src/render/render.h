@@ -1,0 +1,49 @@
+/* render.h -- CPU renderer: tiles in, RGB framebuffer out.
+ *
+ * The interface is deliberately narrow (one call, no state) so that a GPU
+ * renderer can be dropped in later with the same semantics.
+ */
+#ifndef SC_RENDER_H
+#define SC_RENDER_H
+
+#include <stdint.h>
+
+#include "data/tilecache.h"
+#include "render/colormap.h"
+#include "ui/view.h"
+
+typedef struct {
+    uint8_t *rgb;      /* w * h * 3, row-major, top-left origin */
+    int      w, h;
+    size_t   cap;
+} sc_image;
+
+void sc_image_resize(sc_image *img, int w, int h);
+void sc_image_free(sc_image *img);
+
+typedef struct {
+    const sc_colormap *cmap;
+    double  vmin, vmax;
+    uint8_t bg[3];         /* outside the dataset          */
+    uint8_t nodata_rgb[3]; /* inside it, but no value      */
+    int     invert;
+} sc_render_opts;
+
+/* Draws the view into img, sampling the coarsest pyramid level that still
+   has at least one sample per screen pixel.  Nearest neighbour: at the zoom
+   levels a viewer actually uses, the pyramid has already done the averaging. */
+void sc_render(sc_image *img, sc_tilecache *tc, sc_raster *r,
+               const sc_view *v, const sc_render_opts *o);
+
+/* Single-sample lookup, for the value readout.  Returns NaN outside the
+   raster. */
+float sc_render_sample(sc_tilecache *tc, sc_raster *r, int level,
+                       int64_t lx, int64_t ly);
+
+/* Minimum and maximum of the samples the view covers, found on a coarse grid
+   rather than exhaustively: cheap enough for a keypress at any zoom.  Returns
+   1 if anything valid was visible, 0 otherwise (lo/hi untouched). */
+int sc_render_visible_range(sc_tilecache *tc, sc_raster *r, const sc_view *v,
+                            double *lo, double *hi);
+
+#endif /* SC_RENDER_H */

@@ -1,0 +1,660 @@
+#include "app/app.h"
+
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "platform/platform.h"
+#include "util/util.h"
+
+#define PAN_STEP      0.10   /* fraction of the viewport for h/j/k/l */
+#define PAN_STEP_FAST 0.50   /* for H/J/K/L                          */
+#define ZOOM_STEP     1.4142135623730951   /* one octave in two presses */
+
+static void status(sc_app *a, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(a->status, sizeof a->status, fmt, ap);
+    va_end(ap);
+}
+
+/* ------------------------------------------------------------- inspection */
+
+/* Raster coordinates currently being inspected. */
+static void probe_raster(const sc_app *a, double *rx, double *ry)
+{
+    double sx = a->probe_from_mouse ? a->probe_sx : a->view.w * 0.5;
+    double sy = a->probe_from_mouse ? a->probe_sy : a->view.h * 0.5;
+    sc_view_to_raster(&a->view, sx, sy, rx, ry);
+}
+
+/* ------------------------------------------------------------- contrast */
+
+static void set_full_range(sc_app *a)
+{
+    if (a->raster->has_range && a->raster->vmax > a->raster->vmin) {
+        a->vmin = a->raster->vmin;
+        a->vmax = a->raster->vmax;
+    } else {
+        a->vmin = 0.0;
+        a->vmax = 1.0;
+    }
+}
+
+static void auto_range(sc_app *a)
+{
+    double lo, hi;
+
+    if (!sc_render_visible_range(a->cache, a->raster, &a->view, &lo, &hi)) {
+        status(a, "auto: nothing visible");
+        return;
+    }
+    a->vmin = lo;
+    a->vmax = hi;
+    status(a, "auto range %.6g .. %.6g", lo, hi);
+}
+
+static void shift_range(sc_app *a, double fraction)
+{
+    double span = a->vmax - a->vmin;
+    a->vmin += span * fraction;
+    a->vmax += span * fraction;
+}
+
+static void scale_range(sc_app *a, double factor)
+{
+    double mid = (a->vmin + a->vmax) * 0.5;
+    double half = (a->vmax - a->vmin) * 0.5 * factor;
+    if (half <= 0) half = 1e-12;
+    a->vmin = mid - half;
+    a->vmax = mid + half;
+}
+
+/* --------------------------------------------------------------- geometry */
+
+static void fit_view(sc_app *a)
+{
+    sc_view_fit(&a->view, a->raster->width, a->raster->height);
+}
+
+static void after_move(sc_app *a)
+{
+    sc_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
+    sc_view_clamp(&a->view, a->raster->width, a->raster->height);
+    a->dirty = 1;
+}
+
+static void goto_world(sc_app *a, double x, double y)
+{
+    sc_geotransform inv;
+
+    if (sc_gt_invert(&a->raster->gt, &inv) != 0) {
+        status(a, "geotransform is not invertible");
+        return;
+    }
+    sc_gt_apply(&inv, x, y, &a->view.cx, &a->view.cy);
+    after_move(a);
+}
+
+/* --------------------------------------------------------------- commands */
+
+static int parse_double(const char *s, double *out)
+{
+    char *end;
+    double v = strtod(s, &end);
+    if (end == s) return -1;
+    *out = v;
+    return 0;
+}
+
+int sc_app_command(sc_app *a, const char *line)
+{
+    char verb[32];
+    const char *rest;
+    size_t n = 0;
+
+    while (*line == ' ' || *line == ':') line++;
+    while (line[n] && line[n] != ' ' && n < sizeof verb - 1) {
+        verb[n] = line[n];
+        n++;
+    }
+    verb[n] = 0;
+    rest = line + n;
+    while (*rest == ' ') rest++;
+
+    if (!*verb) return 0;
+
+    if (strcmp(verb, "q") == 0 || strcmp(verb, "quit") == 0) {
+        a->quit = 1;
+        return 0;
+    }
+    if (strcmp(verb, "cmap") == 0) {
+        const sc_colormap *cm = sc_colormap_by_name(rest);
+        if (!cm) {
+            status(a, "unknown colormap: %s", rest);
+            return -1;
+        }
+        a->cmap = cm;
+        a->dirty = 1;
+        status(a, "cmap %s", cm->name);
+        return 0;
+    }
+    if (strcmp(verb, "range") == 0) {
+        double lo, hi;
+        char *sp = strchr((char *)rest, ' ');
+        if (!sp || parse_double(rest, &lo) != 0 || parse_double(sp + 1, &hi) != 0) {
+            status(a, "usage: range MIN MAX");
+            return -1;
+        }
+        if (hi <= lo) {
+            status(a, "range: MAX must exceed MIN");
+            return -1;
+        }
+        a->vmin = lo;
+        a->vmax = hi;
+        a->dirty = 1;
+        return 0;
+    }
+    if (strcmp(verb, "auto") == 0)  { auto_range(a); a->dirty = 1; return 0; }
+    if (strcmp(verb, "full") == 0)  { set_full_range(a); a->dirty = 1; return 0; }
+    if (strcmp(verb, "fit") == 0)   { fit_view(a); after_move(a); return 0; }
+    if (strcmp(verb, "goto") == 0) {
+        double x, y;
+        char *sp = strchr((char *)rest, ' ');
+        if (!sp) sp = strchr((char *)rest, ',');
+        if (!sp || parse_double(rest, &x) != 0 || parse_double(sp + 1, &y) != 0) {
+            status(a, "usage: goto X Y   (world coordinates)");
+            return -1;
+        }
+        goto_world(a, x, y);
+        return 0;
+    }
+    if (strcmp(verb, "zoom") == 0) {
+        double z;
+        if (parse_double(rest, &z) != 0 || z <= 0) {
+            status(a, "usage: zoom SCALE   (raster pixels per screen pixel)");
+            return -1;
+        }
+        a->view.scale = z;
+        after_move(a);
+        return 0;
+    }
+    if (strcmp(verb, "gfx") == 0) {
+        sc_gfx *g = sc_gfx_create(rest);
+        if (!g) {
+            status(a, "unknown backend: %s (try kitty or ansi)", rest);
+            return -1;
+        }
+        if (a->term_active) {
+            a->gfx->clear(a->gfx, &a->out);
+            sc_term_flush(&a->out);
+        }
+        a->gfx->destroy(a->gfx);
+        a->gfx = g;
+        a->dirty = 1;
+        status(a, "gfx %s", g->name);
+        return 0;
+    }
+    if (strcmp(verb, "help") == 0) {
+        status(a, "hjkl pan  +- zoom  gg fit  G 1:1  c cmap  a auto  "
+                  "[] contrast  m/' marks  q quit");
+        return 0;
+    }
+
+    status(a, "unknown command: %s", verb);
+    return -1;
+}
+
+/* ------------------------------------------------------------------ keys */
+
+static void pan(sc_app *a, double fx, double fy, int count)
+{
+    double n = count > 0 ? count : 1;
+    sc_view_pan_screen(&a->view, fx * a->view.w * n, fy * a->view.h * n);
+    after_move(a);
+}
+
+static void zoom_centre(sc_app *a, double factor, int count)
+{
+    int n = count > 0 ? count : 1;
+    double sx = a->probe_from_mouse ? a->probe_sx : a->view.w * 0.5;
+    double sy = a->probe_from_mouse ? a->probe_sy : a->view.h * 0.5;
+
+    for (int i = 0; i < n; i++) sc_view_zoom_at(&a->view, factor, sx, sy);
+    after_move(a);
+}
+
+static void handle_char(sc_app *a, int ch, int mods);
+
+static void handle_pending(sc_app *a, int ch)
+{
+    int op = a->pending_op;
+    a->pending_op = 0;
+
+    if (op == 'g') {
+        if (ch == 'g') { fit_view(a); after_move(a); }
+        else status(a, "g%c is not a command", ch);
+        return;
+    }
+    if (op == 'm') {
+        if (ch >= 0 && ch < SC_NMARKS) {
+            a->marks[ch].cx = a->view.cx;
+            a->marks[ch].cy = a->view.cy;
+            a->marks[ch].scale = a->view.scale;
+            a->marks[ch].set = 1;
+            status(a, "mark %c set", ch);
+        }
+        return;
+    }
+    if (op == '\'') {
+        if (ch >= 0 && ch < SC_NMARKS && a->marks[ch].set) {
+            a->view.cx = a->marks[ch].cx;
+            a->view.cy = a->marks[ch].cy;
+            a->view.scale = a->marks[ch].scale;
+            after_move(a);
+            status(a, "jumped to mark %c", ch);
+        } else {
+            status(a, "mark %c is not set", ch);
+        }
+        return;
+    }
+}
+
+static void handle_char(sc_app *a, int ch, int mods)
+{
+    int count = a->count;
+
+    if (a->pending_op) { handle_pending(a, ch); a->count = 0; return; }
+
+    if (ch >= '1' && ch <= '9') { a->count = a->count * 10 + (ch - '0'); return; }
+    if (ch == '0' && a->count)  { a->count *= 10; return; }
+
+    a->count = 0;
+    a->status[0] = 0;
+
+    if (mods & SC_MOD_CTRL) {
+        switch (ch) {
+        case 'c': a->quit = 1; return;
+        case 'l': a->dirty = 1; a->gfx->clear(a->gfx, &a->out); return;
+        default:  return;
+        }
+    }
+
+    switch (ch) {
+    case 'q': a->quit = 1; break;
+
+    case 'h': pan(a, -PAN_STEP, 0, count); break;
+    case 'l': pan(a,  PAN_STEP, 0, count); break;
+    case 'k': pan(a, 0, -PAN_STEP, count); break;
+    case 'j': pan(a, 0,  PAN_STEP, count); break;
+    case 'H': pan(a, -PAN_STEP_FAST, 0, count); break;
+    case 'L': pan(a,  PAN_STEP_FAST, 0, count); break;
+    case 'K': pan(a, 0, -PAN_STEP_FAST, count); break;
+    case 'J': pan(a, 0,  PAN_STEP_FAST, count); break;
+
+    case '+': case '=': zoom_centre(a, 1.0 / ZOOM_STEP, count); break;
+    case '-': case '_': zoom_centre(a, ZOOM_STEP, count); break;
+
+    case 'g': a->pending_op = 'g'; break;
+    case 'G': a->view.scale = 1.0; after_move(a); break;
+
+    case 'c': a->cmap = sc_colormap_at(sc_colormap_index(a->cmap) + 1);
+              status(a, "cmap %s", a->cmap->name); a->dirty = 1; break;
+    case 'C': a->cmap = sc_colormap_at(sc_colormap_index(a->cmap) - 1);
+              status(a, "cmap %s", a->cmap->name); a->dirty = 1; break;
+    case 'i': a->invert = !a->invert; a->dirty = 1;
+              status(a, "colormap %s", a->invert ? "inverted" : "normal"); break;
+
+    case 'a': auto_range(a); a->dirty = 1; break;
+    case 'A': set_full_range(a); a->dirty = 1; status(a, "full range"); break;
+    case '[': scale_range(a, 1.0 / 1.25); a->dirty = 1; break;
+    case ']': scale_range(a, 1.25); a->dirty = 1; break;
+    case '{': shift_range(a, -0.1); a->dirty = 1; break;
+    case '}': shift_range(a,  0.1); a->dirty = 1; break;
+
+    case 'm':  a->pending_op = 'm'; break;
+    case '\'': a->pending_op = '\''; break;
+
+    case 'x': a->probe_from_mouse = 0; a->dirty = 1; break;
+
+    case ':':
+        a->cmd_mode = 1;
+        a->cmdlen = 0;
+        a->cmdline[0] = 0;
+        break;
+
+    case '?': sc_app_command(a, "help"); break;
+
+    default: break;
+    }
+}
+
+static void handle_cmdline(sc_app *a, const sc_input_event *ev)
+{
+    if (ev->kind == SC_EV_SPECIAL) {
+        if (ev->ch == SC_K_ESC) {
+            a->cmd_mode = 0;
+            a->status[0] = 0;
+            return;
+        }
+        if (ev->ch == SC_K_BACKSPACE) {
+            if (a->cmdlen > 0) a->cmdline[--a->cmdlen] = 0;
+            else a->cmd_mode = 0;
+            return;
+        }
+        if (ev->ch == SC_K_ENTER) {
+            a->cmd_mode = 0;
+            a->status[0] = 0;
+            sc_app_command(a, a->cmdline);
+            a->cmdlen = 0;
+            a->cmdline[0] = 0;
+            return;
+        }
+        return;
+    }
+    if (ev->kind == SC_EV_KEY && ev->ch >= 0x20 && ev->ch < 0x7f) {
+        if (a->cmdlen < (int)sizeof a->cmdline - 1) {
+            a->cmdline[a->cmdlen++] = (char)ev->ch;
+            a->cmdline[a->cmdlen] = 0;
+        }
+    }
+}
+
+static void handle_mouse(sc_app *a, const sc_input_event *ev)
+{
+    /* Cell coordinates are 1-based and the image starts at the top-left of
+       the text area, so the pixel is the middle of that cell. */
+    double sx = (ev->col - 0.5) * a->gfx->cell_w;
+    double sy = (ev->row - 0.5) * a->gfx->cell_h;
+
+    /* Rows past the bottom of the image are the status line. */
+    if (sy >= a->view.h) return;
+
+    switch (ev->mouse_kind) {
+    case SC_MOUSE_WHEEL:
+        sc_view_zoom_at(&a->view, ev->wheel > 0 ? 1.0 / ZOOM_STEP : ZOOM_STEP,
+                        sx, sy);
+        after_move(a);
+        break;
+    case SC_MOUSE_PRESS:
+        a->drag_active = 1;
+        a->drag_col = ev->col;
+        a->drag_row = ev->row;
+        break;
+    case SC_MOUSE_RELEASE:
+        a->drag_active = 0;
+        break;
+    case SC_MOUSE_MOVE:
+        if (a->drag_active) {
+            sc_view_pan_screen(&a->view,
+                               (double)(a->drag_col - ev->col) * a->gfx->cell_w,
+                               (double)(a->drag_row - ev->row) * a->gfx->cell_h);
+            a->drag_col = ev->col;
+            a->drag_row = ev->row;
+            after_move(a);
+        }
+        break;
+    default:
+        break;
+    }
+    a->probe_from_mouse = 1;
+    a->probe_sx = sx;
+    a->probe_sy = sy;
+    a->dirty = 1;
+}
+
+static void handle_event(sc_app *a, const sc_input_event *ev)
+{
+    if (ev->kind == SC_EV_PIXELSIZE) {
+        if (sc_term_set_pixel_size(&a->term, ev->px_w, ev->px_h)) a->dirty = 1;
+        a->gfx->cell_w = a->term.cell_w;
+        a->gfx->cell_h = a->term.cell_h;
+        return;
+    }
+    if (a->cmd_mode) { handle_cmdline(a, ev); a->dirty = 1; return; }
+
+    switch (ev->kind) {
+    case SC_EV_KEY:
+        handle_char(a, ev->ch, ev->mods);
+        break;
+    case SC_EV_SPECIAL:
+        switch (ev->ch) {
+        case SC_K_LEFT:  handle_char(a, ev->mods & SC_MOD_SHIFT ? 'H' : 'h', 0); break;
+        case SC_K_RIGHT: handle_char(a, ev->mods & SC_MOD_SHIFT ? 'L' : 'l', 0); break;
+        case SC_K_UP:    handle_char(a, ev->mods & SC_MOD_SHIFT ? 'K' : 'k', 0); break;
+        case SC_K_DOWN:  handle_char(a, ev->mods & SC_MOD_SHIFT ? 'J' : 'j', 0); break;
+        case SC_K_PGUP:  pan(a, 0, -PAN_STEP_FAST, 0); break;
+        case SC_K_PGDN:  pan(a, 0,  PAN_STEP_FAST, 0); break;
+        case SC_K_HOME:  fit_view(a); after_move(a); break;
+        case SC_K_ESC:   a->count = 0; a->pending_op = 0; a->status[0] = 0; break;
+        default: break;
+        }
+        break;
+    case SC_EV_MOUSE:
+        handle_mouse(a, ev);
+        break;
+    default:
+        break;
+    }
+    a->dirty = 1;
+}
+
+/* ------------------------------------------------------------ status line */
+
+static void draw_status(sc_app *a, sc_buf *out)
+{
+    char left[512];
+    double rx, ry, wx, wy;
+    float value;
+    int level = sc_view_level(&a->view, a->raster->nlevels);
+    int64_t lx, ly;
+    char coord[96];
+    char valtxt[48];
+    int n;
+
+    probe_raster(a, &rx, &ry);
+    sc_gt_apply(&a->raster->gt, rx, ry, &wx, &wy);
+    sc_format_coord(coord, sizeof coord, a->raster->crs, wx, wy);
+
+    lx = (int64_t)floor(rx / (double)((int64_t)1 << level));
+    ly = (int64_t)floor(ry / (double)((int64_t)1 << level));
+    value = sc_render_sample(a->cache, a->raster, level, lx, ly);
+    if (rx < 0 || ry < 0 || rx >= a->raster->width || ry >= a->raster->height)
+        snprintf(valtxt, sizeof valtxt, "--");
+    else if (sc_raster_is_nodata(a->raster, value))
+        snprintf(valtxt, sizeof valtxt, "nodata");
+    else
+        snprintf(valtxt, sizeof valtxt, "%.6g", (double)value);
+
+    sc_term_move(out, a->term.rows, 1);
+    sc_term_reset_style(out);
+    sc_term_clear_line(out);
+
+    if (a->cmd_mode) {
+        sc_buf_printf(out, ":%s", a->cmdline);
+        return;
+    }
+    if (a->status[0]) {
+        sc_buf_printf(out, "%.*s", a->term.cols, a->status);
+        return;
+    }
+
+    n = snprintf(left, sizeof left,
+                 "%s  %lldx%lld %s  L%d 1:%.3g  %s = %s  [%.4g,%.4g] %s%s  %.1fms",
+                 a->raster->name,
+                 (long long)a->raster->width, (long long)a->raster->height,
+                 sc_dt_name(a->raster->dt),
+                 level, a->view.scale,
+                 coord, valtxt,
+                 a->vmin, a->vmax, a->cmap->name, a->invert ? "!" : "",
+                 a->frame_ms);
+    SC_UNUSED(n);
+    sc_buf_printf(out, "%.*s", a->term.cols, left);
+}
+
+/* ---------------------------------------------------------------- drawing */
+
+static void draw_frame(sc_app *a)
+{
+    uint64_t t0 = sc_time_ns();
+    sc_render_opts o;
+    int w, h;
+    int img_rows = a->term.rows - 1;
+
+    if (img_rows < 1) img_rows = 1;
+    a->gfx->viewport(a->gfx, a->term.cols, img_rows, &w, &h);
+    if (w != a->img.w || h != a->img.h) {
+        sc_image_resize(&a->img, w, h);
+        a->view.w = a->img.w;
+        a->view.h = a->img.h;
+    }
+
+    memset(&o, 0, sizeof o);
+    o.cmap = a->cmap;
+    o.vmin = a->vmin;
+    o.vmax = a->vmax;
+    o.invert = a->invert;
+    o.bg[0] = 16;  o.bg[1] = 16;  o.bg[2] = 20;
+    o.nodata_rgb[0] = 40; o.nodata_rgb[1] = 40; o.nodata_rgb[2] = 46;
+
+    sc_render(&a->img, a->cache, a->raster, &a->view, &o);
+
+    sc_buf_clear(&a->out);
+    sc_term_home(&a->out);
+    a->gfx->draw(a->gfx, &a->out, a->img.rgb, a->img.w, a->img.h);
+    draw_status(a, &a->out);
+    sc_term_flush(&a->out);
+
+    a->frame_ms = (double)(sc_time_ns() - t0) / 1e6;
+}
+
+/* ------------------------------------------------------------------ setup */
+
+int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
+{
+    int cols, rows, w, h;
+
+    memset(a, 0, sizeof *a);
+
+    a->raster = sc_rvr_open(cfg->path, err, errsz);
+    if (!a->raster) return -1;
+
+    a->cache = sc_cache_create(a->raster,
+                               cfg->cache_bytes ? cfg->cache_bytes
+                                                : 256u * 1024 * 1024);
+
+    a->gfx = sc_gfx_create(cfg->gfx_name);
+    if (!a->gfx) {
+        snprintf(err, (size_t)errsz, "unknown graphics backend: %s",
+                 cfg->gfx_name);
+        return -1;
+    }
+
+    a->cmap = sc_colormap_by_name(cfg->cmap_name ? cfg->cmap_name : "viridis");
+    if (!a->cmap) {
+        snprintf(err, (size_t)errsz, "unknown colormap: %s", cfg->cmap_name);
+        return -1;
+    }
+    set_full_range(a);
+
+    cols = cfg->cols > 0 ? cfg->cols : 80;
+    rows = cfg->rows > 0 ? cfg->rows : 24;
+    a->gfx->viewport(a->gfx, cols, rows - 1, &w, &h);
+
+    sc_input_init(&a->input);
+    sc_view_init(&a->view, w, h);
+    fit_view(a);
+    if (cfg->have_goto) goto_world(a, cfg->goto_x, cfg->goto_y);
+
+    a->dirty = 1;
+    return 0;
+}
+
+int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
+{
+    int w, h;
+
+    if (sc_term_init(&a->term) != 0) {
+        snprintf(err, (size_t)errsz,
+                 "stdin/stdout is not a terminal (run scintilla directly)");
+        return -1;
+    }
+    a->term_active = 1;
+    a->gfx->cell_w = a->term.cell_w;
+    a->gfx->cell_h = a->term.cell_h;
+    sc_term_query_pixel_size();
+
+    a->gfx->viewport(a->gfx, a->term.cols, a->term.rows - 1, &w, &h);
+    a->view.w = w;
+    a->view.h = h;
+    fit_view(a);
+    a->dirty = 1;
+    return 0;
+}
+
+void sc_app_close(sc_app *a)
+{
+    if (a->gfx) {
+        if (a->term_active) {
+            sc_buf_clear(&a->out);
+            a->gfx->clear(a->gfx, &a->out);
+            sc_term_flush(&a->out);
+        }
+        a->gfx->destroy(a->gfx);
+        a->gfx = NULL;
+    }
+    if (a->term_active) {
+        sc_term_shutdown(&a->term);
+        a->term_active = 0;
+    }
+    sc_image_free(&a->img);
+    sc_buf_free(&a->out);
+    sc_cache_destroy(a->cache);
+    a->cache = NULL;
+    sc_raster_close(a->raster);
+    a->raster = NULL;
+}
+
+void sc_app_handle_input(sc_app *a, const void *bytes, int n)
+{
+    sc_input_event ev;
+
+    sc_input_feed(&a->input, bytes, n);
+    while (sc_input_next(&a->input, &ev)) handle_event(a, &ev);
+}
+
+void sc_app_idle(sc_app *a)
+{
+    sc_input_event ev;
+
+    /* A bare ESC is only distinguishable from the start of a longer sequence
+       by the pause that follows it. */
+    if (sc_input_timeout(&a->input, &ev)) handle_event(a, &ev);
+}
+
+void sc_app_run(sc_app *a)
+{
+    char bytes[4096];
+
+    while (!a->quit) {
+        int n;
+
+        if (sc_term_poll_size(&a->term)) {
+            sc_buf_clear(&a->out);
+            a->gfx->clear(a->gfx, &a->out);
+            sc_term_clear(&a->out);
+            sc_term_flush(&a->out);
+            a->dirty = 1;
+        }
+        if (a->dirty) {
+            draw_frame(a);
+            a->dirty = 0;
+        }
+
+        n = sc_console_read(bytes, sizeof bytes, 33);
+        if (n > 0) sc_app_handle_input(a, bytes, n);
+        else       sc_app_idle(a);
+    }
+}

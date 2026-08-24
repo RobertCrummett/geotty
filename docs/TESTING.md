@@ -1,0 +1,151 @@
+# Testing
+
+    .\build.ps1 -Test            build and run everything
+    .\build.ps1 -Asan -Test      the same, under the address sanitiser
+    .\build.ps1 -Gcc -Test       cross-check with a second compiler
+
+The suite runs in a couple of seconds and needs no terminal, so there is no
+excuse for skipping it.
+
+## What is covered
+
+`tests\test_core.c` — the mathematics and the file format.
+
+- geotransform apply, invert and round trip, including rotated and singular
+  transforms
+- viewport round trips, fit, zoom-about-a-point, pan, pyramid level selection
+- raster indexing, tile counts, level derivation with odd dimensions
+- `.rvr` write/read round trip with predictable values, checked sample by
+  sample, including float64 and nodata
+- 2x2 pyramid means, including groups partly filled with nodata
+- tile cache hits, eviction and the level being part of the key
+- colormap endpoints and monotonicity, base64 vectors, the VT input decoder
+
+`tests\test_interaction.c` — the application, driven the way a user drives it.
+
+`sc_app_open` builds everything except the terminal, so real keystrokes go
+through the real parser into the real handlers:
+
+- every keybinding, count prefixes, and that fast motions are exactly five
+  times normal ones
+- zoom is centred and `+`/`-` are exact inverses
+- pan and zoom limits, so the view cannot be lost
+- colormap cycling in both directions, contrast narrowing, widening, shifting
+- marks remembering position *and* zoom
+- the command line: typing, backspace, escape, and every command including
+  its failure cases
+- mouse wheel zoom about the pointer, drag panning, clicks on the status line
+- a headless render at every zoom decade, checked to write every byte of the
+  framebuffer
+- the Kitty and half-block escape sequences, structurally
+
+`tests\test_stress.c` — randomised and adversarial, fixed seed so failures
+reproduce.
+
+- 33 raster geometries, fixed and random: 1x1, single row, single column,
+  exactly one tile, one sample past a tile edge, non-square tiles, odd
+  dimensions all the way down the pyramid. Every sample of every level is
+  compared against an independently computed reference, including the padding
+  inside edge tiles.
+- 20 000 random cache lookups against a cache too small to hold the working
+  set, each compared with a direct read, then a sweep proving the hash table
+  strands nothing after thousands of evictions
+- 20 000 random byte strings through the input decoder, plus a check that
+  feeding a script one byte at a time produces exactly the same events as
+  feeding it in one block
+- 20 000 random viewports checked for round-trip and zoom-invariance, plus
+  NaN, zero and degenerate inputs
+- 400 random renders with a cache of 8 tiles, each rendered twice over
+  different fills to prove every byte is written
+- damaged files: empty, wrong magic, wrong version, zeroed header, truncated
+  level table, corrupted level dimensions, and a file whose data has been cut
+  off — which must open and then report read failures rather than return
+  stale memory
+- index arithmetic for a 10^12-sample raster, which will not fit on any disk
+  here but must not overflow
+
+Around 244 000 assertions in total. The whole suite also runs clean under the
+MSVC address sanitiser, which is what makes the fuzz tests worth having.
+
+## Benchmarks
+
+`rvbench` renders frames without a terminal and can write the result as a
+PPM, so the render path can be timed and looked at in isolation.
+
+    build\rvbench.exe --size 1600x900 --frames 60 data\survey.rvr
+    build\rvbench.exe --size 1600x900 --zoom 1 --pan --cache 64 data\huge.rvr
+    build\rvbench.exe --zoom 0.25 --auto --ppm out.ppm data\huge.rvr
+
+`--auto` sets the contrast from what the view covers rather than from the
+whole file, which is the only way a deep zoom into a large dataset shows
+anything: magnified far enough, the local values span a tiny fraction of the
+dataset's range and everything else maps to one flat colour. It is the same
+computation the viewer's `a` key performs.
+
+Measured on this machine (Release, 1600x900 framebuffer, warm page cache):
+
+| Dataset            | View            | Cache  | Mean    | Worst   |
+|--------------------|-----------------|--------|---------|---------|
+| 4096², 89 MB       | whole extent    | 256 MB | 4.45 ms | 6.05 ms |
+| 4096², 89 MB       | 1:1, panning    | 256 MB | 3.89 ms | 9.14 ms |
+| 65536², 21.3 GB    | whole extent    | 64 MB  | 4.64 ms | 6.21 ms |
+| 65536², 21.3 GB    | 1:1, panning    | 64 MB  | 7.10 ms | 9.69 ms |
+| 65536², 21.3 GB    | 1:1, panning    | 2 MB   | 7.72 ms | 8.76 ms |
+
+Startup including the first frame is 21–26 ms and does not depend on file
+size. Peak working set while panning the 21.3 GB dataset with a 256 MB budget
+is 51.5 MB; the cache reserves its budget but only touches what it uses, and
+never reserves more tiles than the dataset contains.
+
+These numbers are with a warm OS page cache. A genuinely cold read of a tile
+costs a disk seek, and the renderer waits for it: that is the honest current
+limitation, and the reason asynchronous reads are the next milestone.
+
+## Checking the terminal by hand
+
+The terminal layer is the one part that cannot be tested without a terminal.
+`termcheck` exists so that a display problem can be pinned on a layer instead
+of guessed at:
+
+    build\termcheck.exe
+    build\termcheck.exe --gfx ansi
+
+It reports the cell grid, the cell size in pixels and whether the terminal
+answered the pixel-size query, draws a test pattern, and echoes every decoded
+keypress and mouse event. Press `q` to quit.
+
+What to look for:
+
+1. **An orange border on all four sides.** A missing edge means the image is
+   being clipped or mis-sized.
+2. **Eight colour bars** across the top, in order: white, yellow, cyan,
+   green, magenta, red, blue, dark grey.
+3. **A sharp checkerboard** below them. Blurring means the terminal is
+   scaling the image; a moiré pattern means the cell size is wrong.
+4. **The pixel-size query is answered.** If it is not, the cell size falls
+   back to 10x20 and the aspect ratio will be wrong.
+5. **Keys decode correctly.** Arrows, shift-arrows, Ctrl combinations, page
+   up and down, function keys, and a bare Escape (which should appear only
+   after a short pause).
+6. **Mouse reporting works.** Moving, clicking and the wheel should all
+   appear on the input line.
+
+Then the viewer itself:
+
+    build\mkraster.exe --size 8192x8192 --nodata -9999 survey.rvr
+    build\rv.exe survey.rvr
+
+- The dataset appears immediately, filling the window, with the nodata hole
+  visible in grey.
+- `hjkl` pans smoothly, `HJKL` pans faster, `5j` moves five steps.
+- `+` and `-` zoom about the centre; the status line's coordinate readout
+  tracks the centre.
+- `gg` returns to the full extent from anywhere.
+- `c` cycles colormaps without flicker.
+- **Resize the terminal window** while it is running. The image should
+  re-fit, and nothing should be left behind on screen.
+- `q` quits and leaves the terminal in a sane state: prompt visible, echo
+  working, cursor showing, no stray colours.
+
+The last point is worth repeating deliberately, including quitting from
+inside the command line and while the mouse is held down.

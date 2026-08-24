@@ -1,0 +1,93 @@
+/* main.c -- command line entry point. */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "app/app.h"
+#include "util/util.h"
+
+static const char USAGE[] =
+    "usage: rv [options] FILE.rvr\n"
+    "\n"
+    "  --gfx BACKEND     kitty (default) or ansi\n"
+    "  --cmap NAME       gray, viridis, magma, turbo, coolwarm\n"
+    "  --cache MB        tile cache budget (default 256)\n"
+    "  --goto X,Y        centre on world coordinates\n"
+    "  --help, --version\n"
+    "\n"
+    "keys: hjkl pan  HJKL fast pan  +/- zoom  gg fit  G 1:1\n"
+    "      c/C colormap  i invert  a auto contrast  A full range\n"
+    "      [ ] contrast  { } shift  m{k} mark  '{k} jump  : command  q quit\n";
+
+static int parse_pair(const char *s, double *x, double *y)
+{
+    char *end;
+    *x = strtod(s, &end);
+    if (end == s || (*end != ',' && *end != ' ')) return -1;
+    s = end + 1;
+    *y = strtod(s, &end);
+    return end == s ? -1 : 0;
+}
+
+int main(int argc, char **argv)
+{
+    sc_app_config cfg;
+    sc_app app;
+    char err[512] = {0};
+    int i;
+
+    memset(&cfg, 0, sizeof cfg);
+
+    for (i = 1; i < argc; i++) {
+        const char *arg = argv[i];
+
+        if (strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0) {
+            fputs(USAGE, stdout);
+            return 0;
+        }
+        if (strcmp(arg, "--version") == 0) {
+            puts("scintilla rv 0.1");
+            return 0;
+        }
+        if (strcmp(arg, "--gfx") == 0 && i + 1 < argc) {
+            cfg.gfx_name = argv[++i];
+        } else if (strcmp(arg, "--cmap") == 0 && i + 1 < argc) {
+            cfg.cmap_name = argv[++i];
+        } else if (strcmp(arg, "--cache") == 0 && i + 1 < argc) {
+            cfg.cache_bytes = (size_t)atof(argv[++i]) * 1024u * 1024u;
+        } else if (strcmp(arg, "--goto") == 0 && i + 1 < argc) {
+            if (parse_pair(argv[++i], &cfg.goto_x, &cfg.goto_y) != 0) {
+                fprintf(stderr, "rv: --goto wants X,Y\n");
+                return 2;
+            }
+            cfg.have_goto = 1;
+        } else if (arg[0] == '-' && arg[1]) {
+            fprintf(stderr, "rv: unknown option %s\n", arg);
+            return 2;
+        } else if (!cfg.path) {
+            cfg.path = arg;
+        } else {
+            fprintf(stderr, "rv: only one dataset at a time for now\n");
+            return 2;
+        }
+    }
+
+    if (!cfg.path) {
+        fputs(USAGE, stderr);
+        return 2;
+    }
+
+    if (sc_app_open(&app, &cfg, err, sizeof err) != 0) {
+        fprintf(stderr, "rv: %s\n", err[0] ? err : "cannot open dataset");
+        return 1;
+    }
+    if (sc_app_attach_terminal(&app, err, sizeof err) != 0) {
+        fprintf(stderr, "rv: %s\n", err);
+        sc_app_close(&app);
+        return 1;
+    }
+    sc_app_run(&app);
+    sc_app_close(&app);
+    return 0;
+}

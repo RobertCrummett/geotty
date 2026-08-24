@@ -1,0 +1,45 @@
+/* util.h -- tiny shared helpers.  No dependencies beyond the C library. */
+#ifndef SC_UTIL_H
+#define SC_UTIL_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define SC_MIN(a, b)       ((a) < (b) ? (a) : (b))
+#define SC_MAX(a, b)       ((a) > (b) ? (a) : (b))
+#define SC_CLAMP(v, lo, hi) SC_MIN(SC_MAX((v), (lo)), (hi))
+#define SC_COUNT(a)        ((int)(sizeof(a) / sizeof((a)[0])))
+#define SC_UNUSED(x)       ((void)(x))
+
+/* Allocation wrappers that abort rather than return NULL.  scintilla has no
+   meaningful recovery path for a failed small allocation; large speculative
+   allocations (tile cache) use plain malloc and check. */
+void *sc_xmalloc(size_t n);
+void *sc_xcalloc(size_t n, size_t size);
+void *sc_xrealloc(void *p, size_t n);
+char *sc_xstrdup(const char *s);
+
+/* Restores the terminal (if the terminal layer is live) and exits(1). */
+void sc_fatal(const char *fmt, ...);
+
+/* Registered by the terminal layer so sc_fatal can leave a sane console. */
+void sc_fatal_set_cleanup(void (*fn)(void));
+
+/* Growable byte buffer, used for building escape-sequence output. */
+typedef struct {
+    char  *data;
+    size_t len;
+    size_t cap;
+} sc_buf;
+
+void sc_buf_free(sc_buf *b);
+void sc_buf_clear(sc_buf *b);
+void sc_buf_reserve(sc_buf *b, size_t extra);
+void sc_buf_append(sc_buf *b, const void *p, size_t n);
+void sc_buf_puts(sc_buf *b, const char *s);
+void sc_buf_printf(sc_buf *b, const char *fmt, ...);
+
+#endif /* SC_UTIL_H */
