@@ -780,6 +780,30 @@ static void test_sextant(void)
         CHECK(strstr(b.data, "\x1b[48;2;200;30;40m") != NULL);
     }
 
+    /* Three colours in a cell: two of them have to merge, but the partition
+       must be by colour and not by brightness.  Four white subpixels, one
+       orange and one dark: orange is brighter than the midpoint of the
+       luminance range, so a luminance split would sweep it in with the whites
+       and leave the foreground a muddy pink -- losing the colour that four of
+       the six pixels actually are.  Splitting on distance keeps white exact. */
+    {
+        static const uint8_t WHITE[3] = {200, 200, 200};
+        static const uint8_t ORANGE[3] = {255, 80, 0};
+        static const uint8_t DARK[3] = {25, 25, 35};
+        uint8_t px[2 * 3 * 3];
+
+        for (int i = 0; i < 4; i++) memcpy(px + i * 3, WHITE, 3);
+        memcpy(px + 4 * 3, ORANGE, 3);
+        memcpy(px + 5 * 3, DARK, 3);
+
+        sc_buf_clear(&b);
+        g->draw(g, &b, px, 2, 3);
+        CHECK(strstr(b.data, "\x1b[38;2;200;200;200m") != NULL);
+        /* And the orange is not silently dropped: it is averaged into the
+           background it was grouped with, not into the foreground. */
+        CHECK(strstr(b.data, "\x1b[48;2;140;53;18m") != NULL);
+    }
+
     /* A whole grid, to prove the cursor is repositioned per row and that
        sizes which are not multiples of the cell do not read out of bounds. */
     {

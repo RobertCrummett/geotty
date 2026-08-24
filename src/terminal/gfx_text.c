@@ -138,32 +138,58 @@ static void half_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb, int w, int h)
     }
 }
 
-/* Splits six subpixels into two groups along luminance and averages each.
-   One pass of 2-means in one dimension: for a colormapped raster the six are
-   near-collinear in colour space anyway, so a second pass buys nothing. */
+/* Splits the subpixels of a cell into two groups and averages each.
+ *
+ * The partition is seeded with the two most distant colours in RGB and each
+ * subpixel then joins the nearer of them.  Splitting on luminance alone was
+ * simpler and wrong: two colours can differ sharply in hue and barely at all
+ * in brightness -- orange against a mid grey, say -- and a luminance split
+ * merges them into one muddy average.  Fifteen distance computations for six
+ * subpixels is nothing next to the escape sequences that follow.
+ *
+ * Averaging within a group is the best two colours can do once the partition
+ * is fixed, so only the partition was ever worth improving.  A cell holding
+ * three genuinely different colours still loses one of them; that is the
+ * format, not the algorithm. */
+static int lum_of(const uint8_t *c)
+{
+    return 299 * c[0] + 587 * c[1] + 114 * c[2];   /* integer Rec. 601 */
+}
+
+static int dist2(const uint8_t *a, const uint8_t *b)
+{
+    int dr = (int)a[0] - b[0], dg = (int)a[1] - b[1], db = (int)a[2] - b[2];
+    return dr * dr + dg * dg + db * db;
+}
+
 static int split_cell(const uint8_t *px[6], int n,
                       uint8_t fg[3], uint8_t bg[3])
 {
-    int lum[6], lo = 1 << 30, hi = -1, mid, mask = 0;
+    int ia = 0, ib = 0, far = -1, mask = 0;
     int fsum[3] = {0, 0, 0}, bsum[3] = {0, 0, 0}, fn = 0, bn = 0;
+    const uint8_t *fseed, *bseed;
 
-    for (int i = 0; i < n; i++) {
-        /* Integer Rec. 601; the exact weights matter far less than that the
-           ordering is perceptual rather than by channel. */
-        lum[i] = 299 * px[i][0] + 587 * px[i][1] + 114 * px[i][2];
-        if (lum[i] < lo) lo = lum[i];
-        if (lum[i] > hi) hi = lum[i];
-    }
+    for (int i = 0; i < n; i++)
+        for (int j = i + 1; j < n; j++) {
+            int d = dist2(px[i], px[j]);
+            if (d > far) { far = d; ia = i; ib = j; }
+        }
 
-    if (hi - lo <= 2) {                 /* flat cell: one colour, no glyph */
+    /* Within a couple of levels per channel there is nothing to partition:
+       one background colour and a space says it in fewer bytes. */
+    if (far <= 12) {
         for (int k = 0; k < 3; k++) bg[k] = px[0][k];
         fg[0] = fg[1] = fg[2] = 0;
         return 0;
     }
 
-    mid = (lo + hi) / 2;
+    /* The brighter seed is the foreground, so that a given pair of colours
+       always lands the same way round and the runs stay long. */
+    if (lum_of(px[ia]) >= lum_of(px[ib])) { fseed = px[ia]; bseed = px[ib]; }
+    else                                  { fseed = px[ib]; bseed = px[ia]; }
+
     for (int i = 0; i < n; i++) {
-        if (lum[i] > mid) {
+        if (dist2(px[i], fseed) <= dist2(px[i], bseed)) {
             mask |= 1 << i;
             for (int k = 0; k < 3; k++) fsum[k] += px[i][k];
             fn++;

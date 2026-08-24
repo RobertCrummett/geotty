@@ -201,8 +201,12 @@ If the query succeeds, the pattern should show:
    being clipped or mis-sized.
 2. **Eight colour bars** across the top, in order: white, yellow, cyan,
    green, magenta, red, blue, dark grey.
-3. **A sharp checkerboard** below them. Blurring means the terminal is
-   scaling the image; a moiré pattern means the cell size is wrong.
+3. **A wedge of checkerboards** below them, squares halving from left to
+   right: 16, 8, 4, 2, 1 pixels. Read off where they stop resolving — that is
+   the backend's real resolution. Kitty and Sixel should hold all five; the
+   sextant grid gives up around 2, and half-blocks earlier still, and that is
+   correct rather than broken. Blurring in the coarse bands means the terminal
+   is scaling the image; a moiré pattern means the cell size is wrong.
 4. **The pixel-size query is answered.** If it is not, the cell size falls
    back to 10x20 and the aspect ratio will be wrong. This query is separate
    from the graphics one and can fail on its own.

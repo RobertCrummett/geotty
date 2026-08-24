@@ -168,14 +168,31 @@ only a background, and most cells of a smooth raster are close enough to one
 colour to take that path.
 
 What sextants do cost is colour: six pixels in a cell share a foreground and a
-background, chosen by splitting them at the midpoint of their luminance range
-and averaging each group. That is one pass of 2-means in one dimension, which
-is enough because the six colours of a colormapped raster lie almost on a line
-to begin with. A cell needs two colours in the data before it loses anything,
-and then it loses one level of shading, not the structure.
+background. The partition is seeded with the two most distant colours in RGB
+and each pixel joins the nearer one. Splitting on luminance was simpler and
+wrong — two colours can differ sharply in hue and hardly at all in brightness,
+and a luminance split merges them into one muddy average. With a border pixel,
+a bright check and a dark check in one cell, the luminance split lost the
+colour four of the six pixels actually were; the distance split keeps it
+exact. Averaging within a group is optimal once the partition is fixed, which
+is why only the partition was worth improving. A cell holding three genuinely
+different colours still loses one of them: that is the format, not the
+algorithm.
 
 Half-blocks remain the default only because there is no way to ask a terminal
 whether it has sextant glyphs.
+
+## Autowrap is off
+
+The alternate screen is entered with `DECAWM` disabled, and that is not a
+detail. A status line longer than the window wraps, and wrapping on the bottom
+row scrolls the alternate screen — once per frame, so the display marches
+upwards and fills with stale status lines. It only appears in a window narrow
+enough for some line to overflow, which is exactly why it looked like a
+half-screen bug and vanished when maximised.
+
+With autowrap off, an overlong line is simply truncated at the right edge,
+which is the correct behaviour for a full-screen program.
 
 ## Terminal input
 

@@ -11,9 +11,15 @@
 #define FALLBACK_CELL_W 10
 #define FALLBACK_CELL_H 20
 
+/* Autowrap has to be off.  A status line longer than the window would
+   otherwise wrap at the bottom row, and wrapping on the bottom row scrolls the
+   alternate screen -- once per frame, so the display marches upwards and fills
+   with old status lines.  It only shows up in a window narrow enough for a
+   line to overflow, which is why a maximised terminal looks fine. */
 static const char ENTER_SEQ[] =
     "\x1b[?1049h"   /* alternate screen        */
     "\x1b[?25l"     /* hide cursor             */
+    "\x1b[?7l"      /* no autowrap             */
     "\x1b[?1000h"   /* mouse: button events    */
     "\x1b[?1002h"   /* mouse: drag reporting   */
     "\x1b[?1006h"   /* mouse: SGR coordinates  */
@@ -21,6 +27,7 @@ static const char ENTER_SEQ[] =
 
 static const char LEAVE_SEQ[] =
     "\x1b[?1006l\x1b[?1002l\x1b[?1000l"
+    "\x1b[?7h"
     "\x1b[?25h"
     "\x1b[0m"
     "\x1b[?1049l";

@@ -20,15 +20,24 @@
 #include "terminal/term.h"
 #include "util/util.h"
 
-/* A pattern where sizing and colour mistakes are obvious: colour bars across
-   the top, a fine checkerboard below, and a one-pixel border. */
+/* A pattern that says something useful at any resolution.
+ *
+ * Colour bars across the top, then a wedge of checkerboards whose squares
+ * halve from left to right, then a one-pixel border.  A fixed fine check was
+ * the wrong test for the text backends: at 2x3 pixels per character cell a
+ * four-pixel square cannot survive, so the pattern looked broken when the
+ * backend was working exactly as well as it can.  The wedge instead shows
+ * where each backend stops resolving, which is the thing worth knowing. */
+static const int CHECK_SIZES[] = { 16, 8, 4, 2, 1 };
+#define NCHECKS ((int)(sizeof CHECK_SIZES / sizeof CHECK_SIZES[0]))
+
 static void test_pattern(uint8_t *rgb, int w, int h)
 {
     static const uint8_t BAR[8][3] = {
         {255, 255, 255}, {255, 255, 0}, {0, 255, 255}, {0, 255, 0},
         {255, 0, 255},   {255, 0, 0},   {0, 0, 255},   {30, 30, 30},
     };
-    int bar_h = h / 3 > 0 ? h / 3 : 1;
+    int bar_h = h / 4 > 0 ? h / 4 : 1;
 
     for (int y = 0; y < h; y++) {
         for (int x = 0; x < w; x++) {
@@ -37,10 +46,12 @@ static void test_pattern(uint8_t *rgb, int w, int h)
             if (y < bar_h) {
                 const uint8_t *c = BAR[(x * 8) / (w > 0 ? w : 1) % 8];
                 p[0] = c[0]; p[1] = c[1]; p[2] = c[2];
-            } else if (((x / 4) + (y / 4)) & 1) {
-                p[0] = 200; p[1] = 200; p[2] = 200;
             } else {
-                p[0] = 25; p[1] = 25; p[2] = 35;
+                int band = (x * NCHECKS) / (w > 0 ? w : 1);
+                int size = CHECK_SIZES[band < NCHECKS ? band : NCHECKS - 1];
+                int on = ((x / size) + ((y - bar_h) / size)) & 1;
+                if (on) { p[0] = 200; p[1] = 200; p[2] = 200; }
+                else    { p[0] = 25;  p[1] = 25;  p[2] = 35;  }
             }
             /* Border: if any edge is missing, the image is being clipped. */
             if (x == 0 || y == 0 || x == w - 1 || y == h - 1) {
@@ -180,31 +191,26 @@ int main(int argc, char **argv)
         sc_term_move(&out, term.rows - 4, 1);
         sc_term_reset_style(&out);
         sc_term_clear_line(&out);
-        sc_buf_printf(&out, "backend %-7s grid %dx%d cells  cell %dx%d px  "
-                            "image %dx%d px  frame %d",
+        sc_buf_printf(&out, "%-7s  %dx%d cells  cell %dx%d  image %dx%d  f%d",
                       gfx->name, term.cols, term.rows, term.cell_w, term.cell_h,
                       rgb_w, rgb_h, frames);
         sc_term_move(&out, term.rows - 3, 1);
         sc_term_clear_line(&out);
-        sc_buf_printf(&out, "kitty: %-46s  sixel: %-3s  pixel size: %s",
-                      caps.graphics
-                          ? "yes"
-                          : (caps.answered
-                                 ? "NO -- terminal replied, but not to the image query"
-                                 : "NO -- terminal replied to nothing at all"),
+        sc_buf_printf(&out, "kitty %-9s sixel %-3s  px-size %s",
+                      caps.graphics ? "yes"
+                                    : (caps.answered ? "no" : "no reply"),
                       caps.sixel ? "yes" : "no",
-                      replied ? "answered" : "no reply (fallback cell size)");
+                      replied ? "yes" : "no (guessing cell size)");
         sc_term_move(&out, term.rows - 2, 1);
         sc_term_clear_line(&out);
-        sc_buf_printf(&out, "reply to the last drawn image: %s", draw_reply);
+        sc_buf_printf(&out, "last image reply: %s", draw_reply);
         sc_term_move(&out, term.rows - 1, 1);
         sc_term_clear_line(&out);
         sc_buf_printf(&out, "last input: %s", last);
         sc_term_move(&out, term.rows, 1);
         sc_term_clear_line(&out);
-        sc_buf_puts(&out, "expect: orange border on all four sides, "
-                          "8 colour bars, sharp checkerboard.  "
-                          "g cycles backend, q quits.");
+        sc_buf_puts(&out, "expect: orange border, 8 bars, checks halving "
+                          "16-8-4-2-1 left to right.  g backend, q quit.");
         sc_term_flush(&out);
         frames++;
 
