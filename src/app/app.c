@@ -609,12 +609,18 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
     }
     set_full_range(a);
 
-    cols = cfg->cols > 0 ? cfg->cols : 80;
-    rows = cfg->rows > 0 ? cfg->rows : 24;
+    sc_term_defaults(&a->term);
+    cols = cfg->cols > 0 ? cfg->cols : a->term.cols;
+    rows = cfg->rows > 0 ? cfg->rows : a->term.rows;
+    a->term.cols = cols;
+    a->term.rows = rows;
     a->gfx->viewport(a->gfx, cols, rows - 1, &w, &h);
 
     sc_input_init(&a->input);
     sc_view_init(&a->view, w, h);
+    /* Before the fit, not after: the fit depends on the shape of a screen
+       pixel, and a text backend's pixel is nothing like square. */
+    sync_cell_size(a);
     fit_view(a);
     if (cfg->have_goto) goto_world(a, cfg->goto_x, cfg->goto_y);
 

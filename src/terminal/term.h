@@ -14,6 +14,13 @@ typedef struct {
     int cell_w, cell_h;   /* derived, with a fallback until then          */
 } sc_term;
 
+/* The sizes assumed before a terminal has been asked: an 80x24 grid of 10x20
+   cells.  The application needs them before it attaches to a terminal, because
+   the shape of a screen pixel has to be known before the first view is fitted
+   -- fitting first and learning the shape afterwards leaves the view wrong by
+   exactly the aspect it did not know about. */
+void sc_term_defaults(sc_term *t);
+
 /* Raw mode, alternate screen, cursor hidden, mouse reporting on. */
 int  sc_term_init(sc_term *t);
 void sc_term_shutdown(sc_term *t);

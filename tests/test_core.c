@@ -202,6 +202,31 @@ static void test_view(void)
     sc_view_resize(&v, 800, -4);
     CHECK(v.w == 800 && v.h == 600);
 
+    /* Learning the pixel shape late must not hide anything that was visible.
+       It cannot restore a fit computed against the wrong shape -- one scale
+       cannot hold both axes fixed while the y mapping changes -- which is why
+       the app establishes the shape before the first fit.  What it does
+       guarantee is that the view only ever gains. */
+    {
+        double x0, y0, x1, y1, nx0, ny0, nx1, ny1;
+
+        sc_view_init(&v, 160, 69);
+        sc_view_fit(&v, 3000, 2400);
+        sc_view_bounds(&v, &x0, &y0, &x1, &y1);
+        sc_view_set_par(&v, 43.0 / 3.0 / (22.0 / 2.0));
+        sc_view_bounds(&v, &nx0, &ny0, &nx1, &ny1);
+        CHECK(nx0 <= x0 + 1e-6 && nx1 >= x1 - 1e-6);
+        CHECK(ny0 <= y0 + 1e-6 && ny1 >= y1 - 1e-6);
+
+        /* Establishing it first is what the app does, and it fills the view. */
+        sc_view_init(&v, 160, 69);
+        sc_view_set_par(&v, 43.0 / 3.0 / (22.0 / 2.0));
+        sc_view_fit(&v, 3000, 2400);
+        sc_view_bounds(&v, &x0, &y0, &x1, &y1);
+        CHECK_NEAR(y1 - y0, 2400, 1e-6);      /* y binds: no vertical slack */
+        CHECK(x1 - x0 >= 3000 - 1e-6);
+    }
+
     /* Non-square screen pixels.  The text backends subdivide a character
        cell, so a screen pixel is generally taller than it is wide, and the
        view has to stretch y to keep a raster pixel square on the glass. */

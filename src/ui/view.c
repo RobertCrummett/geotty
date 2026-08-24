@@ -22,9 +22,33 @@ double sc_view_scale_y(const sc_view *v)
     return v->scale * (v->par > 0.0 ? v->par : 1.0);
 }
 
+/* Chooses the scale that just contains a world region of world_w x world_h in
+   the current viewport -- the same rule sc_view_fit applies to a dataset. */
+static void contain(sc_view *v, double world_w, double world_h)
+{
+    double par = v->par > 0.0 ? v->par : 1.0;
+    double sx = world_w / v->w;
+    double sy = world_h / (v->h * par);
+
+    v->scale = SC_MAX(sx, sy);
+    if (v->scale < SC_SCALE_MIN) v->scale = SC_SCALE_MIN;
+}
+
+/* Changing the pixel shape changes how much world a row of pixels covers, so
+   the scale has to follow or the view silently stops framing what it framed.
+   That is not hypothetical: the app learns the real pixel shape after the
+   first fit, and on the sextant grid, where a pixel is 1.3 times taller than
+   it is wide, leaving the scale alone drew the dataset at 77% of the size it
+   was fitted to -- centred, with a wide black margin, looking for all the
+   world like a viewer that could not fill its window. */
 void sc_view_set_par(sc_view *v, double par)
 {
-    if (par > 0.0 && isfinite(par)) v->par = par;
+    double world_h;
+
+    if (!(par > 0.0) || !isfinite(par)) return;
+    world_h = v->h * sc_view_scale_y(v);
+    v->par = par;
+    contain(v, v->w * v->scale, world_h);
 }
 
 void sc_view_to_raster(const sc_view *v, double sx, double sy,
@@ -61,7 +85,7 @@ void sc_view_fit(sc_view *v, int64_t rw, int64_t rh)
    rescales, which is what makes a fitted view stay fitted. */
 void sc_view_resize(sc_view *v, int w, int h)
 {
-    double world_w, world_h, sx, sy, par;
+    double world_w, world_h;
 
     if (w <= 0 || h <= 0) return;
     if (v->w <= 0 || v->h <= 0) {            /* nothing was visible yet */
@@ -69,15 +93,11 @@ void sc_view_resize(sc_view *v, int w, int h)
         v->h = h;
         return;
     }
-    par = v->par > 0.0 ? v->par : 1.0;
     world_w = v->w * v->scale;
     world_h = v->h * sc_view_scale_y(v);
     v->w = w;
     v->h = h;
-    sx = world_w / w;
-    sy = world_h / (h * par);
-    v->scale = SC_MAX(sx, sy);
-    if (v->scale < SC_SCALE_MIN) v->scale = SC_SCALE_MIN;
+    contain(v, world_w, world_h);
 }
 
 void sc_view_reset_zoom(sc_view *v) { v->scale = 1.0; }

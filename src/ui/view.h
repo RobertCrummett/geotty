@@ -35,7 +35,10 @@ void sc_view_init(sc_view *v, int w, int h);
 /* Raster pixels per screen pixel down the y axis: scale * par. */
 double sc_view_scale_y(const sc_view *v);
 
-/* Sets the pixel aspect, ignoring values that are not positive and finite. */
+/* Sets the pixel aspect, ignoring values that are not positive and finite.
+   The scale follows, so the region on screen stays on screen: a taller pixel
+   covers more world per row, and leaving the scale alone would quietly shrink
+   what the view frames. */
 void sc_view_set_par(sc_view *v, double par);
 
 /* Screen <-> raster mapping. */

@@ -37,12 +37,19 @@ static void raw_write(const char *s, size_t n) { sc_console_write(s, n); }
 
 static void cleanup_hook(void) { raw_write(LEAVE_SEQ, sizeof LEAVE_SEQ - 1); sc_console_restore(); }
 
-int sc_term_init(sc_term *t)
+void sc_term_defaults(sc_term *t)
 {
-    if (sc_console_init() != 0) return -1;
+    t->cols = 80;
+    t->rows = 24;
     t->px_w = t->px_h = 0;
     t->cell_w = FALLBACK_CELL_W;
     t->cell_h = FALLBACK_CELL_H;
+}
+
+int sc_term_init(sc_term *t)
+{
+    if (sc_console_init() != 0) return -1;
+    sc_term_defaults(t);
     sc_console_size(&t->cols, &t->rows);
     raw_write(ENTER_SEQ, sizeof ENTER_SEQ - 1);
     sc_fatal_set_cleanup(cleanup_hook);
