@@ -26,10 +26,10 @@ One pass, no incremental state:
 
     file  ->  tile cache  ->  renderer  ->  RGB framebuffer  ->  gfx backend  ->  terminal
 
-- The **view** (`ui/view.h`) is three numbers: a centre in raster pixel
-  coordinates and a scale in raster pixels per screen pixel. Every navigation
-  command is a change to those three numbers, which is why pan and zoom can
-  be tested without a raster, a renderer or a terminal.
+- The **view** (`ui/view.h`) is a centre in raster pixel coordinates, a scale
+  in raster pixels per screen pixel, and the shape of a screen pixel. Every
+  navigation command is a change to those numbers, which is why pan and zoom
+  can be tested without a raster, a renderer or a terminal.
 - The **renderer** picks the coarsest pyramid level that still has at least
   one sample per screen pixel, then samples it nearest-neighbour. The pyramid
   has already done the averaging, so nothing more is needed at the zoom levels
@@ -38,9 +38,9 @@ One pass, no incremental state:
   the only reason a dataset larger than RAM stays usable. It holds a fixed
   number of decoded tiles, evicts the least recently used one, and serves
   misses on worker threads so a frame never waits on the disk.
-- The **gfx backend** turns the framebuffer into escape sequences. Kitty
-  graphics is the primary path, Sixel the one that usually survives ConPTY,
-  and half-block characters the fallback that works anywhere.
+- The **gfx backend** turns the framebuffer into escape sequences: Kitty
+  graphics, Sixel, or coloured character cells in either a 1x2 or a 2x3
+  subpixel grid.
 
 A frame is built entirely into one `sc_buf` and written with a single call,
 so a frame never tears.
@@ -70,6 +70,30 @@ finer tiles behind it unprobed, so the picture would take one frame per tile
 to sharpen instead of one frame.
 
 
+## Screen pixels are not square
+
+A character cell is roughly twice as tall as it is wide — 12x25 on the
+development machine — and a text backend subdivides one into a small grid, so
+the pixel it produces is whatever shape that grid leaves over. A 1x2 grid gives
+12x12.5, near enough to square to ignore. A 2x3 grid gives 6x8.33, which is
+not: ignoring it would stretch the raster vertically by 39%.
+
+So the view carries `par`, the physical height of a screen pixel over its
+width, and the y scale is `scale * par`. The app derives it from the cell size
+and the backend's grid, which yields exactly 1.0 for Kitty and Sixel, so the
+pixel backends are unaffected.
+
+The invariant worth remembering, because it is easy to get backwards: taller
+pixels cover *more* raster per row, so a tall-pixel grid is bound by x sooner
+than by y, not later. Fitting a square raster into a square grid of
+double-height pixels is limited by width. What comes out square regardless is
+a raster pixel on the glass, which is the whole point.
+
+One consequence reaches further than the mapping: pyramid level selection has
+to follow the *finer* of the two axes. Choosing it from the y scale alone
+would pick a level that is adequate vertically while quietly blurring the
+horizontal detail the view is showing.
+
 ## Capability detection
 
 The terminal is asked what it supports before the first frame: the Kitty
@@ -87,10 +111,18 @@ console program does not talk to the terminal directly: ConPTY sits in
 between, and it does not forward the APC sequences the Kitty protocol is built
 from. The terminal supports the protocol and never receives it.
 
-That is the reason there are three backends rather than two. Sixel travels as
-DCS, a different sequence class, and is reported through DA1, which is CSI and
-therefore survives the same path. So the order is Kitty, then Sixel, then
-half-blocks: each step down is a step the previous one could not take.
+Sixel was the obvious next thing to try, since it travels as DCS rather than
+APC and announces itself through DA1, which is CSI and survives the same path
+the working queries do. On this machine it does not arrive either. WezTerm
+ships its own `conpty.dll` and prefers it over the system one, and the version
+it bundles predates the ConPTY work that added Sixel passthrough — so the
+version that decides this is neither Windows' nor the terminal's, but
+whichever ConPTY the terminal happened to load.
+
+The conclusion is the one the code is built around: on Windows, text output is
+not a consolation prize, it is frequently the only thing that arrives. The
+order is Kitty, then Sixel, then characters, and the last of those has to be
+good.
 
 A backend that was not named on the command line is chosen from the answer. An
 explicit `--gfx` is an instruction, not a preference, and is never overridden:
@@ -107,11 +139,12 @@ per frame, but that also silences the reason an image was rejected.
 The three backends cost very differently, measured at 1896x1075 (a 158x43
 grid at 12x25 pixels per cell) on the 89 MB survey raster:
 
-| Backend    | Encode  | Bytes per frame | Resolution        |
+| Backend    | Encode  | Bytes per frame | Pixels drawn      |
 |------------|---------|-----------------|-------------------|
-| kitty      | 3.1 ms  | 8.0 MB          | full              |
-| sixel      | 16.4 ms | 0.9 MB          | full, 101 levels  |
-| half-block | 0.7 ms  | 0.15 MB         | 158x86 pixels     |
+| kitty      |  3.1 ms | 8.0 MB          | 1896x1075         |
+| sixel      | 16.4 ms | 0.9 MB          | 1896x1075, 101 levels |
+| sextant    |  0.7 ms | 0.11 MB         | 316x129           |
+| half-block |  0.7 ms | 0.15 MB         | 158x86            |
 
 Kitty is trivial to produce because it is just base64 of the framebuffer.
 Sixel costs real work: the frame must be reduced to a 256-colour palette and
@@ -127,8 +160,22 @@ colour appears in only a handful of columns, and scanning the span was two
 thirds of the time. Together those took a frame from 27 ms to 16 ms with
 byte-identical output.
 
-The half-block figure is not comparable — it is cheap because it draws 13,588
-pixels where the others draw two million.
+The two text backends are cheap because they draw thousands of pixels where
+the others draw two million. Between those two there is no real trade: the
+sextant grid draws three times as many pixels as half-blocks, in the same time
+and in fewer bytes. It comes out smaller because a cell of one colour needs
+only a background, and most cells of a smooth raster are close enough to one
+colour to take that path.
+
+What sextants do cost is colour: six pixels in a cell share a foreground and a
+background, chosen by splitting them at the midpoint of their luminance range
+and averaging each group. That is one pass of 2-means in one dimension, which
+is enough because the six colours of a colormapped raster lie almost on a line
+to begin with. A cell needs two colours in the data before it loses anything,
+and then it loses one level of shading, not the structure.
+
+Half-blocks remain the default only because there is no way to ask a terminal
+whether it has sextant glyphs.
 
 ## Terminal input
 

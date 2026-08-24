@@ -685,6 +685,125 @@ static int sixel_decode(const char *s, uint8_t *rgb, int w, int h)
     return (s[0] == 0x1b && s[1] == '\\') ? 0 : -1;
 }
 
+/* The sextant codepoint for a subpixel pattern, counted rather than accumulated
+   so it does not simply restate the encoder's own loop.  U+1FB00.. runs through
+   the patterns in numeric order, skipping the four that already had characters
+   long before sextants existed. */
+static unsigned sextant_cp(int v)
+{
+    unsigned cp = 0x1FB00;
+
+    if (v == 0)  return 0x20;
+    if (v == 3)  return 0x2580;
+    if (v == 48) return 0x2584;
+    if (v == 63) return 0x2588;
+    for (int i = 1; i < v; i++)
+        if (i != 3 && i != 48) cp++;
+    return cp;
+}
+
+static void utf8_of(unsigned cp, char *out)
+{
+    if (cp < 0x80)         { out[0] = (char)cp; out[1] = 0; }
+    else if (cp < 0x800)   { out[0] = (char)(0xc0 | (cp >> 6));
+                             out[1] = (char)(0x80 | (cp & 0x3f)); out[2] = 0; }
+    else if (cp < 0x10000) { out[0] = (char)(0xe0 | (cp >> 12));
+                             out[1] = (char)(0x80 | ((cp >> 6) & 0x3f));
+                             out[2] = (char)(0x80 | (cp & 0x3f)); out[3] = 0; }
+    else                   { out[0] = (char)(0xf0 | (cp >> 18));
+                             out[1] = (char)(0x80 | ((cp >> 12) & 0x3f));
+                             out[2] = (char)(0x80 | ((cp >> 6) & 0x3f));
+                             out[3] = (char)(0x80 | (cp & 0x3f)); out[4] = 0; }
+}
+
+static void test_sextant(void)
+{
+    sc_gfx *g = sc_gfx_sextant_create();
+    sc_buf b;
+    int w, h;
+
+    sc_test_group("sextant backend");
+    memset(&b, 0, sizeof b);
+
+    g->viewport(g, 80, 24, &w, &h);
+    CHECK(w == 160 && h == 72);              /* 2x3 subpixels per cell */
+    CHECK(g->fixed_cell && g->cell_w == 2 && g->cell_h == 3);
+
+    /* Every pattern that two colours can express must pick the right glyph.
+       Bit k is the k'th subpixel in reading order, which is exactly Unicode's
+       sextant numbering. */
+    for (int v = 1; v <= 62; v++) {
+        uint8_t px[2 * 3 * 3];
+        char expect[8];
+
+        for (int i = 0; i < 6; i++) {
+            uint8_t *p = px + ((i / 2) * 2 + (i % 2)) * 3;
+            uint8_t on = (uint8_t)(((v >> i) & 1) ? 255 : 0);
+            p[0] = p[1] = p[2] = on;
+        }
+        sc_buf_clear(&b);
+        g->draw(g, &b, px, 2, 3);
+        utf8_of(sextant_cp(v), expect);
+
+        CHECK(strstr(b.data, expect) != NULL);
+        CHECK(strstr(b.data, "\x1b[38;2;255;255;255m") != NULL);
+        CHECK(strstr(b.data, "\x1b[48;2;0;0;0m") != NULL);
+    }
+
+    /* A cell of one colour needs no glyph at all: a space over that
+       background says the same thing in fewer bytes, and emitting a
+       foreground would only break the run. */
+    {
+        uint8_t px[2 * 3 * 3];
+        memset(px, 0x40, sizeof px);
+        sc_buf_clear(&b);
+        g->draw(g, &b, px, 2, 3);
+        CHECK(strstr(b.data, "\x1b[48;2;64;64;64m") != NULL);
+        CHECK(strstr(b.data, "\x1b[38;2;") == NULL);
+    }
+
+    /* Two colours in a cell are reproduced exactly, not averaged away: the
+       quantisation only has to choose, and there is nothing to choose. */
+    {
+        uint8_t px[2 * 3 * 3];
+        for (int i = 0; i < 6; i++) {
+            uint8_t *p = px + ((i / 2) * 2 + (i % 2)) * 3;
+            p[0] = (uint8_t)(i < 3 ? 200 : 10);
+            p[1] = (uint8_t)(i < 3 ? 30 : 90);
+            p[2] = (uint8_t)(i < 3 ? 40 : 250);
+        }
+        sc_buf_clear(&b);
+        g->draw(g, &b, px, 2, 3);
+        /* The brighter of the two becomes the foreground, and
+           (10,90,250) outweighs (200,30,40) perceptually. */
+        CHECK(strstr(b.data, "\x1b[38;2;10;90;250m") != NULL);
+        CHECK(strstr(b.data, "\x1b[48;2;200;30;40m") != NULL);
+    }
+
+    /* A whole grid, to prove the cursor is repositioned per row and that
+       sizes which are not multiples of the cell do not read out of bounds. */
+    {
+        int gw = 2 * 7, gh = 3 * 5;
+        uint8_t *px = sc_xmalloc((size_t)gw * gh * 3);
+        for (size_t i = 0; i < (size_t)gw * gh; i++) {
+            px[i * 3 + 0] = (uint8_t)(i * 3);
+            px[i * 3 + 1] = (uint8_t)(i * 5);
+            px[i * 3 + 2] = (uint8_t)(i * 7);
+        }
+        sc_buf_clear(&b);
+        g->draw(g, &b, px, gw, gh);
+        for (int row = 1; row <= 5; row++) {
+            char want[16];
+            snprintf(want, sizeof want, "\x1b[%d;1H", row);
+            CHECK(strstr(b.data, want) != NULL);
+        }
+        free(px);
+    }
+
+    g->destroy(g);
+    sc_buf_free(&b);
+}
+
 /* Sixel carries colour as percentages, so a channel can only land within
    half a step of 100 levels.  Anything worse than that is our fault. */
 #define SIXEL_TOL 2
@@ -875,6 +994,7 @@ void sc_tests_interaction(void)
     test_progressive_refinement();
     test_gfx_output();
     test_sixel_roundtrip();
+    test_sextant();
 
     remove(TMPFILE);
 }

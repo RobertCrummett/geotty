@@ -1,0 +1,271 @@
+/* gfx_text.c -- drawing with coloured character cells.
+ *
+ * On Windows this is not the fallback it looks like.  A console program's
+ * output reaches the terminal through ConPTY, which forwards neither the APC
+ * that Kitty graphics needs nor, on older builds, the DCS that Sixel needs, so
+ * text output is frequently the only thing that arrives.  It is worth doing
+ * properly.
+ *
+ * A cell can show two colours: the glyph's foreground and its background.  The
+ * trick is to pick a glyph that partitions the cell into the shape the data
+ * wants, and there are two useful grids:
+ *
+ *   half     U+2580, one cell is 1x2 pixels, each its own colour, exact
+ *   sextant  U+1FB00.., one cell is 2x3 pixels sharing two colours
+ *
+ * Sextants give three times as many pixels for the same grid of cells, at the
+ * cost of quantising each group of six to two colours.  For smooth data -- a
+ * colormapped raster is about as smooth as data gets -- that trade is well
+ * worth taking.  Neither grid is square, so both report a pixel aspect that
+ * the view corrects for.
+ */
+
+#include "terminal/gfx.h"
+
+#include <string.h>
+
+#define UPPER_HALF "\xe2\x96\x80"   /* U+2580 */
+
+typedef struct {
+    sc_gfx base;
+    int    sub_w, sub_h;        /* pixels per cell */
+    char   glyph[64][5];        /* sextant patterns, NUL-terminated UTF-8 */
+} text_gfx;
+
+/* ------------------------------------------------------------- sextants */
+
+static void utf8_put(char *dst, unsigned cp)
+{
+    if (cp < 0x80) {
+        dst[0] = (char)cp;
+        dst[1] = 0;
+    } else if (cp < 0x800) {
+        dst[0] = (char)(0xc0 | (cp >> 6));
+        dst[1] = (char)(0x80 | (cp & 0x3f));
+        dst[2] = 0;
+    } else if (cp < 0x10000) {
+        dst[0] = (char)(0xe0 | (cp >> 12));
+        dst[1] = (char)(0x80 | ((cp >> 6) & 0x3f));
+        dst[2] = (char)(0x80 | (cp & 0x3f));
+        dst[3] = 0;
+    } else {
+        dst[0] = (char)(0xf0 | (cp >> 18));
+        dst[1] = (char)(0x80 | ((cp >> 12) & 0x3f));
+        dst[2] = (char)(0x80 | ((cp >> 6) & 0x3f));
+        dst[3] = (char)(0x80 | (cp & 0x3f));
+        dst[4] = 0;
+    }
+}
+
+/* Bit k of the pattern is the k'th subpixel in reading order:
+ *
+ *      bit0 bit1
+ *      bit2 bit3
+ *      bit4 bit5
+ *
+ * which is exactly Unicode's sextant numbering.  U+1FB00..U+1FB3B run through
+ * the patterns in that order, but skip the four that already had characters:
+ * empty, upper half, lower half and full block. */
+static void build_sextants(char glyph[64][5])
+{
+    unsigned cp = 0x1FB00;
+
+    for (int v = 0; v < 64; v++) {
+        unsigned c;
+        if      (v == 0)  c = 0x20;      /* space           */
+        else if (v == 3)  c = 0x2580;    /* upper half      */
+        else if (v == 48) c = 0x2584;    /* lower half      */
+        else if (v == 63) c = 0x2588;    /* full block      */
+        else              c = cp++;
+        utf8_put(glyph[v], c);
+    }
+}
+
+/* ------------------------------------------------------------- geometry */
+
+static void text_viewport(sc_gfx *g, int cols, int rows, int *w, int *h)
+{
+    text_gfx *t = (text_gfx *)g;
+    *w = cols * t->sub_w;
+    *h = rows * t->sub_h;
+}
+
+/* ------------------------------------------------------------- painting */
+
+/* Emits an SGR only when the colour actually changed.  A frame is mostly
+   runs of one colour, so this is the difference between 12 MB and 150 KB. */
+typedef struct { int r, g, b; } rgbv;
+
+static void set_fg(sc_buf *out, rgbv *last, const uint8_t *c)
+{
+    if (c[0] == last->r && c[1] == last->g && c[2] == last->b) return;
+    sc_buf_printf(out, "\x1b[38;2;%d;%d;%dm", c[0], c[1], c[2]);
+    last->r = c[0]; last->g = c[1]; last->b = c[2];
+}
+
+static void set_bg(sc_buf *out, rgbv *last, const uint8_t *c)
+{
+    if (c[0] == last->r && c[1] == last->g && c[2] == last->b) return;
+    sc_buf_printf(out, "\x1b[48;2;%d;%d;%dm", c[0], c[1], c[2]);
+    last->r = c[0]; last->g = c[1]; last->b = c[2];
+}
+
+static void half_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb, int w, int h)
+{
+    int rows = h / 2;
+    rgbv fg, bg;
+
+    SC_UNUSED(g);
+    sc_buf_reserve(out, (size_t)w * rows * 40 + 64);
+
+    for (int y = 0; y < rows; y++) {
+        const uint8_t *top = rgb + (size_t)(2 * y) * w * 3;
+        const uint8_t *bot = rgb + (size_t)(2 * y + 1) * w * 3;
+
+        sc_buf_printf(out, "\x1b[%d;1H", y + 1);
+        fg.r = fg.g = fg.b = -1;
+        bg.r = bg.g = bg.b = -1;
+
+        for (int x = 0; x < w; x++) {
+            const uint8_t *t = top + x * 3;
+            const uint8_t *b = (2 * y + 1 < h) ? bot + x * 3 : t;
+
+            set_fg(out, &fg, t);
+            set_bg(out, &bg, b);
+            sc_buf_puts(out, UPPER_HALF);
+        }
+        sc_buf_puts(out, "\x1b[0m");
+    }
+}
+
+/* Splits six subpixels into two groups along luminance and averages each.
+   One pass of 2-means in one dimension: for a colormapped raster the six are
+   near-collinear in colour space anyway, so a second pass buys nothing. */
+static int split_cell(const uint8_t *px[6], int n,
+                      uint8_t fg[3], uint8_t bg[3])
+{
+    int lum[6], lo = 1 << 30, hi = -1, mid, mask = 0;
+    int fsum[3] = {0, 0, 0}, bsum[3] = {0, 0, 0}, fn = 0, bn = 0;
+
+    for (int i = 0; i < n; i++) {
+        /* Integer Rec. 601; the exact weights matter far less than that the
+           ordering is perceptual rather than by channel. */
+        lum[i] = 299 * px[i][0] + 587 * px[i][1] + 114 * px[i][2];
+        if (lum[i] < lo) lo = lum[i];
+        if (lum[i] > hi) hi = lum[i];
+    }
+
+    if (hi - lo <= 2) {                 /* flat cell: one colour, no glyph */
+        for (int k = 0; k < 3; k++) bg[k] = px[0][k];
+        fg[0] = fg[1] = fg[2] = 0;
+        return 0;
+    }
+
+    mid = (lo + hi) / 2;
+    for (int i = 0; i < n; i++) {
+        if (lum[i] > mid) {
+            mask |= 1 << i;
+            for (int k = 0; k < 3; k++) fsum[k] += px[i][k];
+            fn++;
+        } else {
+            for (int k = 0; k < 3; k++) bsum[k] += px[i][k];
+            bn++;
+        }
+    }
+    for (int k = 0; k < 3; k++) {
+        fg[k] = (uint8_t)(fn ? (fsum[k] + fn / 2) / fn : 0);
+        bg[k] = (uint8_t)(bn ? (bsum[k] + bn / 2) / bn : 0);
+    }
+    return mask;
+}
+
+static void sextant_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb,
+                         int w, int h)
+{
+    text_gfx *t = (text_gfx *)g;
+    int cols = w / 2, rows = h / 3;
+    rgbv fg, bg;
+
+    sc_buf_reserve(out, (size_t)cols * rows * 24 + 64);
+
+    for (int cy = 0; cy < rows; cy++) {
+        sc_buf_printf(out, "\x1b[%d;1H", cy + 1);
+        fg.r = fg.g = fg.b = -1;
+        bg.r = bg.g = bg.b = -1;
+
+        for (int cx = 0; cx < cols; cx++) {
+            const uint8_t *px[6];
+            uint8_t fc[3], bc[3];
+            int n = 0, mask;
+
+            for (int sy = 0; sy < 3; sy++) {
+                int y = cy * 3 + sy;
+                for (int sx = 0; sx < 2; sx++) {
+                    int x = cx * 2 + sx;
+                    px[n++] = rgb + ((size_t)(y < h ? y : h - 1) * w +
+                                     (x < w ? x : w - 1)) * 3;
+                }
+            }
+
+            mask = split_cell(px, n, fc, bc);
+            /* An all-background cell needs no foreground and an all-foreground
+               cell needs no background; leaving the other one alone avoids an
+               SGR that would only break the run. */
+            if (mask != 0)  set_fg(out, &fg, fc);
+            if (mask != 63) set_bg(out, &bg, bc);
+            sc_buf_puts(out, t->glyph[mask]);
+        }
+        sc_buf_puts(out, "\x1b[0m");
+    }
+}
+
+/* ---------------------------------------------------------------- common */
+
+static void text_clear(sc_gfx *g, sc_buf *out)
+{
+    SC_UNUSED(g);
+    sc_buf_puts(out, "\x1b[0m\x1b[2J");
+}
+
+static void text_destroy(sc_gfx *g) { free(g); }
+
+static text_gfx *text_create(const char *name, int sub_w, int sub_h)
+{
+    text_gfx *t = sc_xcalloc(1, sizeof *t);
+
+    t->base.name = name;
+    t->base.viewport = text_viewport;
+    t->base.clear = text_clear;
+    t->base.destroy = text_destroy;
+    t->base.cell_w = sub_w;
+    t->base.cell_h = sub_h;
+    t->base.fixed_cell = 1;
+    t->sub_w = sub_w;
+    t->sub_h = sub_h;
+    return t;
+}
+
+sc_gfx *sc_gfx_ansi_create(void)
+{
+    text_gfx *t = text_create("ansi", 1, 2);
+    t->base.draw = half_draw;
+    return &t->base;
+}
+
+sc_gfx *sc_gfx_sextant_create(void)
+{
+    text_gfx *t = text_create("sextant", 2, 3);
+    t->base.draw = sextant_draw;
+    build_sextants(t->glyph);
+    return &t->base;
+}
+
+sc_gfx *sc_gfx_create(const char *name)
+{
+    if (name && strcmp(name, "ansi") == 0)    return sc_gfx_ansi_create();
+    if (name && strcmp(name, "sextant") == 0) return sc_gfx_sextant_create();
+    if (name && strcmp(name, "kitty") == 0)   return sc_gfx_kitty_create();
+    if (name && strcmp(name, "sixel") == 0)   return sc_gfx_sixel_create();
+    if (name && *name) return NULL;
+    return sc_gfx_kitty_create();
+}

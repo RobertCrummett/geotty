@@ -12,22 +12,33 @@ void sc_view_init(sc_view *v, int w, int h)
 {
     v->cx = v->cy = 0.0;
     v->scale = 1.0;
+    v->par = 1.0;
     v->w = w > 0 ? w : 1;
     v->h = h > 0 ? h : 1;
+}
+
+double sc_view_scale_y(const sc_view *v)
+{
+    return v->scale * (v->par > 0.0 ? v->par : 1.0);
+}
+
+void sc_view_set_par(sc_view *v, double par)
+{
+    if (par > 0.0 && isfinite(par)) v->par = par;
 }
 
 void sc_view_to_raster(const sc_view *v, double sx, double sy,
                        double *rx, double *ry)
 {
     *rx = v->cx + (sx - v->w * 0.5) * v->scale;
-    *ry = v->cy + (sy - v->h * 0.5) * v->scale;
+    *ry = v->cy + (sy - v->h * 0.5) * sc_view_scale_y(v);
 }
 
 void sc_view_to_screen(const sc_view *v, double rx, double ry,
                        double *sx, double *sy)
 {
     *sx = (rx - v->cx) / v->scale + v->w * 0.5;
-    *sy = (ry - v->cy) / v->scale + v->h * 0.5;
+    *sy = (ry - v->cy) / sc_view_scale_y(v) + v->h * 0.5;
 }
 
 void sc_view_fit(sc_view *v, int64_t rw, int64_t rh)
@@ -36,7 +47,7 @@ void sc_view_fit(sc_view *v, int64_t rw, int64_t rh)
 
     if (rw <= 0 || rh <= 0) return;
     sx = (double)rw / v->w;
-    sy = (double)rh / v->h;
+    sy = (double)rh / (v->h * (v->par > 0.0 ? v->par : 1.0));
     v->scale = SC_MAX(sx, sy);
     if (v->scale < SC_SCALE_MIN) v->scale = SC_SCALE_MIN;
     v->cx = rw * 0.5;
@@ -54,20 +65,21 @@ void sc_view_zoom_at(sc_view *v, double factor, double sx, double sy)
     v->scale *= factor;
     /* Move the centre so (rx, ry) stays under (sx, sy). */
     v->cx = rx - (sx - v->w * 0.5) * v->scale;
-    v->cy = ry - (sy - v->h * 0.5) * v->scale;
+    v->cy = ry - (sy - v->h * 0.5) * sc_view_scale_y(v);
 }
 
 void sc_view_pan_screen(sc_view *v, double dx, double dy)
 {
     v->cx += dx * v->scale;
-    v->cy += dy * v->scale;
+    v->cy += dy * sc_view_scale_y(v);
 }
 
 void sc_view_clamp_scale(sc_view *v, int64_t rw, int64_t rh)
 {
     /* Zooming out until the dataset is a speck is not useful; allow at most
        8x beyond the fit-to-window scale. */
-    double fit = SC_MAX((double)rw / v->w, (double)rh / v->h);
+    double fit = SC_MAX((double)rw / v->w,
+                        (double)rh / (v->h * (v->par > 0.0 ? v->par : 1.0)));
     double smax = SC_MAX(fit * 8.0, 1.0);
 
     if (!isfinite(v->scale) || v->scale < SC_SCALE_MIN) v->scale = SC_SCALE_MIN;
@@ -77,7 +89,7 @@ void sc_view_clamp_scale(sc_view *v, int64_t rw, int64_t rh)
 void sc_view_clamp(sc_view *v, int64_t rw, int64_t rh)
 {
     double mx = v->w * v->scale * 0.5;
-    double my = v->h * v->scale * 0.5;
+    double my = v->h * sc_view_scale_y(v) * 0.5;
 
     if (!isfinite(v->cx)) v->cx = rw * 0.5;
     if (!isfinite(v->cy)) v->cy = rh * 0.5;
@@ -89,9 +101,13 @@ int sc_view_level(const sc_view *v, int nlevels)
 {
     int level;
 
+    /* The finer axis decides: a level that is right for y can still be
+       undersampling x, and the pyramid must not blur what the view shows. */
+    double s = SC_MIN(v->scale, sc_view_scale_y(v));
+
     if (nlevels <= 1) return 0;
-    if (!(v->scale > 1.0)) return 0;
-    level = (int)floor(log2(v->scale));
+    if (!(s > 1.0)) return 0;
+    level = (int)floor(log2(s));
     return SC_CLAMP(level, 0, nlevels - 1);
 }
 

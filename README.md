@@ -88,14 +88,15 @@ moving the pointer moves the value readout.
     :fit                      fit the dataset
     :zoom SCALE               raster pixels per screen pixel
     :goto X Y                 centre on world coordinates
-    :gfx kitty|sixel|ansi     switch graphics backend
+    :gfx kitty|sixel|sextant|ansi
+                              switch graphics backend
     :help                     key reminder
 
 ## Command line
 
     rv [options] FILE.rvr
 
-    --gfx BACKEND     kitty, sixel or ansi (default: ask the terminal)
+    --gfx BACKEND     kitty, sixel, sextant or ansi (default: ask)
     --cmap NAME       initial colormap
     --cache MB        tile cache budget (default 256)
     --workers N       tile reader threads (default 2, 0 = synchronous)
@@ -107,8 +108,15 @@ Developed against WezTerm on Windows, which supports the Kitty graphics
 protocol, mouse reporting and ConPTY.
 
 At startup `rv` asks the terminal what it supports and picks a backend: Kitty
-graphics, else Sixel, else half-block characters. `--gfx kitty|sixel|ansi`
-overrides that decision.
+graphics, else Sixel, else half-block characters.
+`--gfx kitty|sixel|sextant|ansi` overrides that decision.
+
+If text output is all that gets through, try `sextant`. It packs 2x3 pixels
+into a character cell instead of 1x2, so it draws three times as many pixels
+for the same cost -- 316x129 rather than 158x86 on a 158x43 grid. The price is
+that the six pixels in a cell share two colours, which for a colormapped
+raster is barely visible. It is not the default only because nothing can ask
+a terminal whether it has the glyphs; press `g` in `termcheck` to find out.
 
 If pixel graphics do not appear where you expected them, run
 
@@ -117,18 +125,21 @@ If pixel graphics do not appear where you expected them, run
 which reports whether the query was answered and shows the terminal's reply to
 each image it draws rather than suppressing it.
 
-One Windows-specific trap is worth knowing about, and it is not theoretical:
-a console program's output passes through ConPTY before reaching the terminal,
-and ConPTY does not forward the APC sequences the Kitty protocol is built
-from. WezTerm implements Kitty graphics and still never receives them. This is
-why Sixel exists here: it travels as DCS, a class ConPTY does forward for
-Windows Terminal's own Sixel support. Whether it survives on any particular
-setup is a question for `termcheck` rather than for this file, which is why
-the half-block backend is kept as a floor that works in any truecolor
-terminal.
+One Windows trap is worth knowing about, and it is not theoretical. A console
+program's output does not go to the terminal directly; it passes through
+ConPTY, which understands the stream and re-emits it, dropping sequence
+classes it does not handle. On the development machine that removes both
+Kitty (APC) and Sixel (DCS), even though WezTerm implements both. The
+terminal supports the protocol and never receives it.
 
-Press `g` in `termcheck` to cycle the backends and see which one this terminal
-actually draws.
+WezTerm ships its own `conpty.dll` and prefers it over the system one, and the
+20240203 release bundles one from February 2024 -- before the ConPTY work that
+added Sixel passthrough. So the version that matters is not the terminal's or
+Windows', but whichever `conpty.dll` the terminal loaded.
+
+This is why text output is treated as a first-class backend rather than a
+consolation prize, and why `sextant` is worth trying: on a machine where no
+image protocol survives, it is the highest-resolution thing left.
 
 ## Documentation
 

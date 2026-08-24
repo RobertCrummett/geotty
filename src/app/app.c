@@ -74,14 +74,26 @@ static void scale_range(sc_app *a, double factor)
 
 /* --------------------------------------------------------------- geometry */
 
-/* Backends that draw real pixels need the terminal's cell size; the half-block
-   backend defines its own and must keep it, or every mouse coordinate would be
-   scaled by the font instead of by the two pixels a cell actually shows. */
+/* Keeps the backend's idea of a screen pixel and the view's idea of its shape
+   in step.  A pixel backend takes the terminal's cell size; a text backend
+   defines its own subcell grid and must keep it, or mouse coordinates would be
+   scaled by the font instead of by the pixels a cell actually shows. */
 static void sync_cell_size(sc_app *a)
 {
-    if (a->gfx->fixed_cell) return;
-    a->gfx->cell_w = a->term.cell_w;
-    a->gfx->cell_h = a->term.cell_h;
+    double pw, ph;
+
+    if (!a->gfx->fixed_cell) {
+        a->gfx->cell_w = a->term.cell_w;
+        a->gfx->cell_h = a->term.cell_h;
+    }
+    /* One screen pixel spans cell_w/gfx->cell_w of the cell horizontally and
+       cell_h/gfx->cell_h of it vertically.  For a pixel backend those are the
+       cell itself and the ratio is 1; for a text backend it is whatever the
+       subcell grid leaves over, and the view has to undo it or the raster
+       comes out stretched. */
+    pw = (double)a->term.cell_w / (a->gfx->cell_w > 0 ? a->gfx->cell_w : 1);
+    ph = (double)a->term.cell_h / (a->gfx->cell_h > 0 ? a->gfx->cell_h : 1);
+    if (pw > 0.0) sc_view_set_par(&a->view, ph / pw);
 }
 
 static void fit_view(sc_app *a)
@@ -194,7 +206,8 @@ int sc_app_command(sc_app *a, const char *line)
     if (strcmp(verb, "gfx") == 0) {
         sc_gfx *g = sc_gfx_create(rest);
         if (!g) {
-            status(a, "unknown backend: %s (try kitty or ansi)", rest);
+            status(a, "unknown backend: %s "
+                      "(kitty, sixel, sextant or ansi)", rest);
             return -1;
         }
         if (a->term_active) {
@@ -616,11 +629,16 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
         sc_gfx *g = a->caps.sixel ? sc_gfx_sixel_create() : sc_gfx_ansi_create();
         a->gfx->destroy(a->gfx);
         a->gfx = g;
+        /* Half-blocks are the safe choice because nothing can tell us whether
+           the terminal has sextant glyphs, but sextants are three times the
+           detail for the same cost, so say so rather than let it go unused. */
         status(a, a->caps.sixel
                       ? "no Kitty graphics here; using Sixel"
                       : (a->caps.answered
-                             ? "no pixel graphics here; using half-blocks"
-                             : "terminal did not answer; using half-blocks"));
+                             ? "no pixel graphics here; half-blocks "
+                               "(:gfx sextant for 3x the detail)"
+                             : "terminal did not answer; half-blocks "
+                               "(:gfx sextant for 3x the detail)"));
     }
     sync_cell_size(a);
     if (!a->caps.px_w) sc_term_query_pixel_size();

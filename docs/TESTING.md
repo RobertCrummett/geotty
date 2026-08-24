@@ -14,6 +14,11 @@ excuse for skipping it.
 - geotransform apply, invert and round trip, including rotated and singular
   transforms
 - viewport round trips, fit, zoom-about-a-point, pan, pyramid level selection
+- non-square screen pixels: that y alone is stretched, that round trip and
+  zoom-about-a-point still hold, that fit is bound by the axis it should be,
+  that a raster pixel comes out physically square for any aspect, that the
+  pyramid level follows the finer axis, and that a nonsensical aspect is
+  refused rather than propagated into every coordinate
 - raster indexing, tile counts, level derivation with odd dimensions
 - `.rvr` write/read round trip with predictable values, checked sample by
   sample, including float64 and nodata
@@ -53,6 +58,12 @@ through the real parser into the real handlers:
   grid rather than fail or truncate
 - that switching backend sizes the new one, and that the half-block backend
   keeps its own 1x2 cell rather than being given the font's
+- the sextant grid: all 62 patterns two colours can express, each checked
+  against a codepoint derived by counting the four patterns Unicode skipped
+  rather than by repeating the encoder's own loop; that a cell of one colour
+  emits no foreground at all; that two colours in a cell survive exactly; and
+  that a grid whose size is not a multiple of the cell reads nothing out of
+  bounds
 
 `tests\test_stress.c` — randomised and adversarial, fixed seed so failures
 reproduce.
@@ -131,16 +142,18 @@ Encoding the frame is separate from rendering it, and `--gfx` times that too:
 
     build\rvbench.exe --size 1896x1075 --gfx sixel data\survey.rvr
 
-| Backend    | Encode  | Bytes per frame | Resolution       |
-|------------|---------|-----------------|------------------|
-| kitty      |  3.1 ms | 8.0 MB          | full             |
-| sixel      | 16.4 ms | 0.9 MB          | full, 101 levels |
-| half-block |  0.7 ms | 0.15 MB         | 158x86 pixels    |
+| Backend    | Encode  | Bytes per frame | Pixels drawn          |
+|------------|---------|-----------------|-----------------------|
+| kitty      |  3.1 ms | 8.0 MB          | 1896x1075             |
+| sixel      | 16.4 ms | 0.9 MB          | 1896x1075, 101 levels |
+| sextant    |  0.7 ms | 0.11 MB         | 316x129               |
+| half-block |  0.7 ms | 0.15 MB         | 158x86                |
 
-The half-block figure is not comparable: it is cheap because it draws 13,588
-pixels where the others draw two million. Sixel costs the most to produce and
-the least to transmit, which is the trade that matters when a terminal has to
-parse it.
+The text backends are cheap because they draw thousands of pixels where the
+others draw two million. Sixel costs the most to produce and the least to
+transmit, which is the trade that matters when a terminal has to parse it.
+Between the two text backends there is no trade at all: sextants draw three
+times the pixels in the same time and fewer bytes.
 
 Startup including the first frame is 21-26 ms and does not depend on file
 size. Peak working set while panning the 21.3 GB dataset with a 256 MB budget

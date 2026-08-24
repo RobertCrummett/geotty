@@ -10,6 +10,13 @@
  *
  * `scale` is level-0 raster pixels per screen pixel: 1.0 is 1:1, 4.0 shows the
  * dataset decimated 4x (zoomed out), 0.25 magnifies 4x.
+ *
+ * A screen pixel is not always square.  A character cell is typically twice as
+ * tall as it is wide, so the text backends, which subdivide a cell into a
+ * small grid, produce pixels of whatever shape that grid leaves over.  `par`
+ * is the physical height of a screen pixel divided by its width, and the y
+ * scale is `scale * par`, which is what keeps a raster pixel square on the
+ * glass rather than square in the framebuffer.  1.0 for real pixel graphics.
  */
 #ifndef SC_VIEW_H
 #define SC_VIEW_H
@@ -18,11 +25,18 @@
 
 typedef struct {
     double cx, cy;   /* viewport centre, raster space           */
-    double scale;    /* raster pixels per screen pixel          */
+    double scale;    /* raster pixels per screen pixel, in x    */
+    double par;      /* screen pixel height / width, physically */
     int    w, h;     /* viewport size, screen pixels            */
 } sc_view;
 
 void sc_view_init(sc_view *v, int w, int h);
+
+/* Raster pixels per screen pixel down the y axis: scale * par. */
+double sc_view_scale_y(const sc_view *v);
+
+/* Sets the pixel aspect, ignoring values that are not positive and finite. */
+void sc_view_set_par(sc_view *v, double par);
 
 /* Screen <-> raster mapping. */
 void sc_view_to_raster(const sc_view *v, double sx, double sy,

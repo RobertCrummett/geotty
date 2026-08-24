@@ -146,6 +146,79 @@ static void test_view(void)
     sc_view_clamp(&v, 1000, 1000);
     CHECK(v.cx <= 1000 + v.w * 0.5 + 1);
     CHECK(v.cy >= -(v.h * 0.5) - 1);
+
+    /* Non-square screen pixels.  The text backends subdivide a character
+       cell, so a screen pixel is generally taller than it is wide, and the
+       view has to stretch y to keep a raster pixel square on the glass. */
+    sc_view_init(&v, 800, 600);
+    CHECK_NEAR(v.par, 1.0, 0.0);              /* square unless told otherwise */
+    sc_view_set_par(&v, 2.0);
+    v.cx = 100; v.cy = 50; v.scale = 2.0;
+    CHECK_NEAR(sc_view_scale_y(&v), 4.0, 1e-12);
+
+    /* Nonsense is refused rather than propagated into every coordinate. */
+    sc_view_set_par(&v, 0.0);   CHECK_NEAR(v.par, 2.0, 0.0);
+    sc_view_set_par(&v, -1.0);  CHECK_NEAR(v.par, 2.0, 0.0);
+    sc_view_set_par(&v, HUGE_VAL); CHECK_NEAR(v.par, 2.0, 0.0);
+
+    /* x is unaffected; y moves at scale * par. */
+    sc_view_to_raster(&v, 400, 300, &rx, &ry);
+    CHECK_NEAR(rx, 100, 1e-9);
+    CHECK_NEAR(ry, 50, 1e-9);
+    sc_view_to_raster(&v, 401, 301, &rx, &ry);
+    CHECK_NEAR(rx, 102, 1e-9);
+    CHECK_NEAR(ry, 54, 1e-9);
+
+    /* Round trip still holds on both axes. */
+    for (int i = 0; i < 32; i++) {
+        double px = i * 17.0, py = i * 11.0, bx, by;
+        sc_view_to_raster(&v, px, py, &rx, &ry);
+        sc_view_to_screen(&v, rx, ry, &bx, &by);
+        CHECK_NEAR(bx, px, 1e-6);
+        CHECK_NEAR(by, py, 1e-6);
+    }
+
+    /* Zoom about a point keeps that point fixed with par != 1 too. */
+    sc_view_zoom_at(&v, 1.7, 123, 456);
+    sc_view_to_raster(&v, 123, 456, &rx, &ry);
+    {
+        double bx, by;
+        sc_view_to_screen(&v, rx, ry, &bx, &by);
+        CHECK_NEAR(bx, 123, 1e-6);
+        CHECK_NEAR(by, 456, 1e-6);
+    }
+
+    /* Fit accounts for the stretch.  Taller pixels cover more raster per row,
+       so y binds *less* readily, not more: a square raster in a grid of
+       double-height pixels is bound by x. */
+    sc_view_init(&v, 600, 600);
+    sc_view_set_par(&v, 2.0);
+    sc_view_fit(&v, 1200, 1200);
+    CHECK_NEAR(v.scale, 2.0, 1e-9);           /* 1200/600 beats 1200/1200 */
+
+    /* And when the raster really is tall enough, y does bind. */
+    sc_view_init(&v, 600, 600);
+    sc_view_set_par(&v, 2.0);
+    sc_view_fit(&v, 600, 4800);
+    CHECK_NEAR(v.scale, 4.0, 1e-9);           /* 4800/(600*2) beats 600/600 */
+
+    /* The invariant that matters: whatever par is, one raster pixel comes out
+       physically square.  Its width is 1/scale of a screen pixel width, its
+       height 1/scale_y of a screen pixel height, and a screen pixel is par
+       times as tall as it is wide. */
+    for (int i = 1; i <= 8; i++) {
+        double par = i * 0.37;
+        sc_view_set_par(&v, par);
+        v.scale = 1.0 + i;
+        CHECK_NEAR(1.0 / v.scale, par / sc_view_scale_y(&v), 1e-12);
+    }
+
+    /* The level must follow the finer axis, or the pyramid blurs x while y
+       is still adequately sampled. */
+    sc_view_init(&v, 800, 600);
+    sc_view_set_par(&v, 4.0);
+    v.scale = 1.0;                            /* y is at 4.0 */
+    CHECK(sc_view_level(&v, 8) == 0);
 }
 
 /* ---------------------------------------------------------------- raster */

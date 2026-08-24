@@ -206,8 +206,9 @@ void sc_render(sc_image *img, sc_tilecache *tc, sc_raster *r,
        centre, not the view's, so an image that has not yet been resized to
        match is still centred rather than skewed. */
     const double step = v->scale / lscale;
+    const double step_y = sc_view_scale_y(v) / lscale;
     const double x_origin = (v->cx / lscale) + (0.5 - img->w * 0.5) * step;
-    const double y_origin = (v->cy / lscale) + (0.5 - img->h * 0.5) * step;
+    const double y_origin = (v->cy / lscale) + (0.5 - img->h * 0.5) * step_y;
 
     const double span = o->vmax - o->vmin;
     const double norm = span != 0.0 ? (SC_CMAP_SIZE - 1) / span : 0.0;
@@ -219,7 +220,7 @@ void sc_render(sc_image *img, sc_tilecache *tc, sc_raster *r,
 
     for (int y = 0; y < img->h; y++) {
         uint8_t *out = img->rgb + (size_t)y * img->w * 3;
-        double   fy = y_origin + y * step;
+        double   fy = y_origin + y * step_y;
         int64_t  ly = (int64_t)floor(fy);
         int      x = 0;
 

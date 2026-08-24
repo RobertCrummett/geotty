@@ -125,7 +125,7 @@ int main(int argc, char **argv)
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--gfx") == 0 && i + 1 < argc) gfx_name = argv[++i];
         else if (strcmp(argv[i], "--help") == 0) {
-            puts("usage: termcheck [--gfx kitty|sixel|ansi]");
+            puts("usage: termcheck [--gfx kitty|sixel|sextant|ansi]");
             return 0;
         }
     }
@@ -180,7 +180,7 @@ int main(int argc, char **argv)
         sc_term_move(&out, term.rows - 4, 1);
         sc_term_reset_style(&out);
         sc_term_clear_line(&out);
-        sc_buf_printf(&out, "backend %-6s  grid %dx%d cells  cell %dx%d px  "
+        sc_buf_printf(&out, "backend %-7s grid %dx%d cells  cell %dx%d px  "
                             "image %dx%d px  frame %d",
                       gfx->name, term.cols, term.rows, term.cell_w, term.cell_h,
                       rgb_w, rgb_h, frames);
@@ -225,12 +225,15 @@ int main(int argc, char **argv)
                 /* Cycling in one run is the quickest way to find out which
                    protocol actually reaches this terminal. */
                 if (ev.kind == SC_EV_KEY && ev.ch == 'g') {
-                    static const char *NAMES[] = { "kitty", "sixel", "ansi" };
+                    static const char *NAMES[] = {
+                        "kitty", "sixel", "sextant", "ansi"
+                    };
+                    const int NN = (int)(sizeof NAMES / sizeof NAMES[0]);
                     sc_gfx *ng;
                     int cur = 0;
-                    for (int j = 0; j < 3; j++)
+                    for (int j = 0; j < NN; j++)
                         if (strcmp(gfx->name, NAMES[j]) == 0) cur = j;
-                    ng = sc_gfx_create(NAMES[(cur + 1) % 3]);
+                    ng = sc_gfx_create(NAMES[(cur + 1) % NN]);
                     sc_buf_clear(&out);
                     gfx->clear(gfx, &out);
                     sc_term_flush(&out);
