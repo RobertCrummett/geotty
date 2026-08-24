@@ -128,10 +128,13 @@ of them is a rewrite.
   sextant and ask where the cursor ended up — is not available to us: ConPTY
   answers `CSI 6n` itself, so the reply describes ConPTY and not the terminal.
   Some other signal is needed, or the choice has to be a setting.
-- Terminal resize under load: no scrolling, no stale status lines, no torn
-  frame, no leaked Kitty placements.
-- Wide-character file paths. `survey (2024).rvr` works today; a path with a
-  non-ASCII character does not, and that is a Windows defect, not a nicety.
+- ~~Terminal resize: no scrolling, no stale status lines, no torn frame.~~
+  Done and photographed; `shot.ps1 -Resize` is how. Still to check: resize
+  while tiles are still loading, and Kitty placements surviving one.
+- ~~Wide-character file paths.~~ Done: paths are UTF-8 throughout and become
+  UTF-16 at the Windows boundary, and the command line is recovered as UTF-16
+  rather than taken from the C runtime, which had already mangled it into the
+  process code page.
 
 **Exit:** on WezTerm, Windows Terminal and one SSH session, every backend draws
 correctly at three window sizes, and the sizing, resize and path defects are
@@ -232,7 +235,6 @@ These are the numbers a change must not regress:
 Kept here rather than in an issue tracker because there is one developer and
 this file is version-controlled.
 
-- **File paths are ANSI**, so a non-ASCII path cannot be opened on Windows.
 - **Kitty placements can outlive a crash.** Normal exit deletes them; an
   abnormal one leaves the image on the terminal.
 - **No sextant capability probe**, so three times the detail sits behind a

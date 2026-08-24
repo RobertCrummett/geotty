@@ -12,6 +12,7 @@
 #include "data/rvr.h"
 #include "data/tilecache.h"
 #include "geo/geo.h"
+#include "platform/platform.h"
 #include "render/colormap.h"
 #include "render/render.h"
 #include "terminal/input.h"
@@ -715,6 +716,55 @@ static void test_cache(void)
     remove(TMP_RASTER);
 }
 
+/* A path a Windows program cannot open unless it converts to UTF-16: the
+   narrow API would encode it in the process code page, which on an ordinary
+   machine here has no room for either character.  Written in escapes rather
+   than literally so this file stays plain ASCII, and so what is being tested
+   is unambiguous: U+00E4 and U+03A9, as UTF-8. */
+#define TMP_UNICODE "scintilla_tÃ¤st_Î©.rvr"
+
+static void test_unicode_paths(void)
+{
+    sc_rvr_spec spec;
+    sc_rvr_writer *w;
+    sc_raster *r;
+    double row[64];
+    char err[256] = {0};
+    float tile[64 * 64];
+
+    sc_test_group("unicode paths");
+
+    memset(&spec, 0, sizeof spec);
+    spec.width = 64;
+    spec.height = 64;
+    spec.dt = SC_DT_F32;
+    spec.tile_w = spec.tile_h = 64;
+    sc_gt_identity(&spec.gt);
+
+    w = sc_rvr_create(TMP_UNICODE, &spec, err, sizeof err);
+    CHECK(w != NULL);
+    if (!w) return;
+    for (int y = 0; y < 64; y++) {
+        for (int x = 0; x < 64; x++) row[x] = x + y * 64.0;
+        CHECK(sc_rvr_write_row(w, row) == 0);
+    }
+    CHECK(sc_rvr_finish(w, err, sizeof err) == 0);
+
+    r = sc_rvr_open(TMP_UNICODE, err, sizeof err);
+    CHECK(r != NULL);
+    if (r) {
+        CHECK(r->width == 64 && r->height == 64);
+        CHECK(sc_raster_read_tile(r, 0, 0, 0, tile) == 0);
+        CHECK_NEAR(tile[0], 0.0, 0.0);
+        CHECK_NEAR(tile[63 * 64 + 63], 63 + 63 * 64.0, 0.0);
+        sc_raster_close(r);
+    }
+
+    CHECK(sc_file_remove(TMP_UNICODE) == 0);
+    /* And it really is gone, rather than a different file being removed. */
+    CHECK(sc_rvr_open(TMP_UNICODE, err, sizeof err) == NULL);
+}
+
 /* -------------------------------------------------------------- colormap */
 
 static void test_colormap(void)
@@ -996,6 +1046,7 @@ void sc_tests_core(void)
 {
     test_geo();
     test_view();
+    test_unicode_paths();
     test_png();
     test_raster_geometry();
     test_rvr_roundtrip();

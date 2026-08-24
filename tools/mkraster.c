@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "data/rvr.h"
+#include "platform/platform.h"
 #include "util/util.h"
 
 static const char USAGE[] =
@@ -115,6 +116,8 @@ int main(int argc, char **argv)
     double *row;
     char err[256] = {0};
     int64_t y;
+
+    argv = sc_argv_utf8(argc, argv, &argc);
 
     memset(&spec, 0, sizeof spec);
     spec.dt = SC_DT_F32;

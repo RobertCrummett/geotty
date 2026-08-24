@@ -4,6 +4,10 @@
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+/* WIN32_LEAN_AND_MEAN drops this one, and CommandLineToArgvW lives in it.
+   Without the declaration the call compiles to an int-returning function and
+   the truncated pointer takes the process down. */
+#include <shellapi.h>
 
 #include "util/util.h"
 
@@ -27,6 +31,26 @@ void sc_sleep_ms(int ms) { Sleep((DWORD)(ms < 0 ? 0 : ms)); }
 
 struct sc_file { HANDLE h; };
 
+/* Paths are UTF-8 above this file, and Windows filenames are UTF-16.  The
+   narrow API would encode them in the process code page instead, which cannot
+   represent most of what a filename may contain -- so a survey under a path
+   with an accent in it simply could not be opened.  Callers free with free(). */
+static WCHAR *to_wide(const char *utf8)
+{
+    int n;
+    WCHAR *w;
+
+    if (!utf8) return NULL;
+    n = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, NULL, 0);
+    if (n <= 0) return NULL;
+    w = sc_xmalloc((size_t)n * sizeof *w);
+    if (MultiByteToWideChar(CP_UTF8, 0, utf8, -1, w, n) <= 0) {
+        free(w);
+        return NULL;
+    }
+    return w;
+}
+
 static sc_file *file_wrap(HANDLE h)
 {
     sc_file *f;
@@ -38,16 +62,72 @@ static sc_file *file_wrap(HANDLE h)
 
 sc_file *sc_file_open_read(const char *path)
 {
-    return file_wrap(CreateFileA(path, GENERIC_READ,
-                                 FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
-                                 OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL));
+    WCHAR *w = to_wide(path);
+    sc_file *f;
+
+    if (!w) return NULL;
+    f = file_wrap(CreateFileW(w, GENERIC_READ,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL));
+    free(w);
+    return f;
 }
 
 sc_file *sc_file_create(const char *path)
 {
-    return file_wrap(CreateFileA(path, GENERIC_READ | GENERIC_WRITE,
-                                 FILE_SHARE_READ, NULL, CREATE_ALWAYS,
-                                 FILE_ATTRIBUTE_NORMAL, NULL));
+    WCHAR *w = to_wide(path);
+    sc_file *f;
+
+    if (!w) return NULL;
+    f = file_wrap(CreateFileW(w, GENERIC_READ | GENERIC_WRITE,
+                              FILE_SHARE_READ, NULL, CREATE_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, NULL));
+    free(w);
+    return f;
+}
+
+/* The C runtime hands main() its arguments in the process code page, so a
+   path this program can open is not necessarily one it can be given.  The
+   real arguments are always available as UTF-16; this converts them once, to
+   UTF-8, which is what everything above the platform layer speaks. */
+char **sc_argv_utf8(int argc, char **argv, int *out_argc)
+{
+    LPWSTR  *wargv;
+    int      wargc = 0, i;
+    char   **out;
+
+    wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
+    if (!wargv || wargc <= 0) {          /* no reason for this to happen */
+        *out_argc = argc;
+        return argv;
+    }
+    out = sc_xmalloc(((size_t)wargc + 1) * sizeof *out);
+    for (i = 0; i < wargc; i++) {
+        int n = WideCharToMultiByte(CP_UTF8, 0, wargv[i], -1,
+                                    NULL, 0, NULL, NULL);
+        if (n <= 0) {
+            out[i] = sc_xmalloc(1);
+            out[i][0] = 0;
+            continue;
+        }
+        out[i] = sc_xmalloc((size_t)n);
+        WideCharToMultiByte(CP_UTF8, 0, wargv[i], -1, out[i], n, NULL, NULL);
+    }
+    out[wargc] = NULL;
+    LocalFree(wargv);
+    *out_argc = wargc;
+    return out;
+}
+
+int sc_file_remove(const char *path)
+{
+    WCHAR *w = to_wide(path);
+    int ok;
+
+    if (!w) return -1;
+    ok = DeleteFileW(w) ? 0 : -1;
+    free(w);
+    return ok;
 }
 
 void sc_file_close(sc_file *f)

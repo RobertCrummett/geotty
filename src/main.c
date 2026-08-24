@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "app/app.h"
+#include "platform/platform.h"
 #include "util/log.h"
 #include "util/util.h"
 
@@ -40,6 +41,9 @@ int main(int argc, char **argv)
     int i;
 
     memset(&cfg, 0, sizeof cfg);
+
+    /* Before anything reads a path out of them. */
+    argv = sc_argv_utf8(argc, argv, &argc);
 
     /* Nothing can be printed while the alternate screen is up, so anything we
        would want to know about a run goes here instead.  Unset means off. */

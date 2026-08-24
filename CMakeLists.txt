@@ -61,6 +61,9 @@ if(MSVC)
     target_compile_options(scintilla_core PUBLIC
         /W4 /wd4100 /wd4996 /utf-8 /permissive-)
     target_compile_definitions(scintilla_core PUBLIC _CRT_SECURE_NO_WARNINGS)
+    # shell32 is for CommandLineToArgvW, which recovers the real (UTF-16)
+    # command line the C runtime has already mangled into the code page.
+    target_link_libraries(scintilla_core PUBLIC shell32)
     if(SCINTILLA_ASAN)
         target_compile_options(scintilla_core PUBLIC /fsanitize=address /Zi)
         target_link_options(scintilla_core PUBLIC /INCREMENTAL:NO)

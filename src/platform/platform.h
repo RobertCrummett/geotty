@@ -32,6 +32,17 @@ int64_t  sc_file_size(sc_file *f);
 int sc_file_pread(sc_file *f, void *buf, size_t n, uint64_t off);
 int sc_file_pwrite(sc_file *f, const void *buf, size_t n, uint64_t off);
 
+/* Deletes a file.  Returns 0 on success.  Takes a UTF-8 path like the rest of
+   this interface, which the C library's remove() does not. */
+int sc_file_remove(const char *path);
+
+/* Command-line arguments as UTF-8, whatever the OS hands the C runtime.  On
+   Windows the runtime encodes them in the process code page, which cannot
+   represent most filenames; the UTF-16 originals are recovered instead.  The
+   result may be `argv` itself, and is never freed -- it lives as long as the
+   process, like the arguments it replaces. */
+char **sc_argv_utf8(int argc, char **argv, int *out_argc);
+
 /* ---------------------------------------------------------------- threads */
 
 typedef struct sc_thread sc_thread;
