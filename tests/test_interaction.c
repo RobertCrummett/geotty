@@ -610,6 +610,10 @@ static int sixel_decode(const char *s, uint8_t *rgb, int w, int h)
     memset(pal, 0, sizeof pal);
     memset(rgb, 0, (size_t)w * h * 3);
 
+    /* Find the DCS rather than assume the stream opens with it: an image is
+       bracketed by cursor-visibility sequences, because a terminal will not
+       draw one emitted with the cursor hidden. */
+    while (*s && strncmp(s, "\x1bP", 2) != 0) s++;
     if (strncmp(s, "\x1bP", 2) != 0) return -1;
     while (*s && *s != 'q') s++;
     if (*s != 'q') return -1;

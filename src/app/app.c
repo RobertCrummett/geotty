@@ -624,11 +624,27 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
     sc_term_probe(&a->term, &a->caps, 250);
     if (!a->gfx_explicit && !a->caps.graphics &&
         strcmp(a->gfx->name, "kitty") == 0) {
-        /* Sixel before half-blocks: it is real pixels, and it travels as DCS,
-           which gets through paths that drop the APC that Kitty needs. */
-        sc_gfx *g = a->caps.sixel ? sc_gfx_sixel_create() : sc_gfx_ansi_create();
+        /* On Windows every console program's output passes through ConPTY,
+           which forwards unrecognised OSC but drops unrecognised APC and DCS.
+           Kitty is APC and Sixel is DCS, so both are lost before the terminal
+           ever sees them -- measured, not assumed: the same Sixel bytes draw
+           nothing whether our program writes them or `type` does.  The iTerm2
+           protocol is OSC, and it draws.
+
+           TERM_PROGRAM is the terminal naming itself, which is the closest
+           thing to a capability query this protocol has: there is nothing to
+           ask, because a terminal that ignores the sequence stays silent. */
+        const char *prog = getenv("TERM_PROGRAM");
+        int osc_images = prog && (strcmp(prog, "WezTerm") == 0 ||
+                                  strcmp(prog, "iTerm.app") == 0);
+        sc_gfx *g = osc_images    ? sc_gfx_iterm_create()
+                  : a->caps.sixel ? sc_gfx_sixel_create()
+                                  : sc_gfx_ansi_create();
         a->gfx->destroy(a->gfx);
         a->gfx = g;
+        if (osc_images)
+            status(a, "no Kitty graphics here; using the iTerm2 protocol");
+        else
         /* Half-blocks are the safe choice because nothing can tell us whether
            the terminal has sextant glyphs, but sextants are three times the
            detail for the same cost, so say so rather than let it go unused. */

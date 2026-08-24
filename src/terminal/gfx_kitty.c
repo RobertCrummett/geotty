@@ -49,6 +49,7 @@ static void kitty_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb, int w, int h)
     enc = sc_base64_encode(rgb, n, k->b64);
 
     sc_buf_reserve(out, enc + enc / CHUNK * 32 + 128);
+    sc_gfx_show_cursor(out);
 
     while (off < enc) {
         size_t take = enc - off < CHUNK ? enc - off : CHUNK;
@@ -72,6 +73,7 @@ static void kitty_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb, int w, int h)
     if (k->id)   /* retire the previous frame now the new one is up */
         sc_buf_printf(out, "\x1b_Ga=d,d=I,i=%d,q=2;\x1b\\", k->id);
     k->id = next_id;
+    sc_gfx_hide_cursor(out);
 }
 
 void sc_gfx_kitty_query(sc_buf *out)

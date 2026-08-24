@@ -167,6 +167,19 @@ size. Peak working set while panning the 21.3 GB dataset with a 256 MB budget
 is 51.5 MB; the cache reserves its budget but only touches what it uses, and
 never reserves more tiles than the dataset contains.
 
+## Looking at the terminal without a human
+
+    tools\shot.ps1 -Command "buildv.exe demo.rvr" -Wait 5 -Out shot.png
+
+Runs the command in a WezTerm of its own and photographs that window, so a
+rendering change can be verified directly rather than described second hand.
+It identifies its window by an exclusive `--class`, never by process: WezTerm
+often puts a new window inside an already running process, and a process
+exposes only one window handle however many it owns, so matching by process
+finds either nothing or somebody else's session.
+
+Nothing it does touches a window it did not open.
+
 ## Asking the terminal instead of looking at it
 
 `termcheck` shows a picture and leaves a human to judge it. `passthru` does

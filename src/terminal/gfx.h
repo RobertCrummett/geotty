@@ -44,6 +44,20 @@ sc_gfx *sc_gfx_sextant_create(void);
 
 /* Appends the Kitty graphics support query.  The reply arrives through the
    input parser as SC_EV_GRAPHICS; see sc_term_probe. */
+/* An image has to be emitted with the cursor visible.  Measured, not assumed:
+   the identical byte sequence draws when the cursor is shown and is silently
+   discarded when it is hidden, and re-showing the cursor immediately before
+   the image restores it.  Hiding it again straight afterwards is fine, so the
+   two below bracket every image a backend emits.
+
+   This matters because the alternate screen is entered with the cursor hidden
+   -- so every frame the application ever drew was emitted into the one state
+   in which no terminal here would draw it, which is why Kitty, Sixel and
+   iTerm2 all appeared to be unsupported while each one worked perfectly when
+   tested on its own. */
+void sc_gfx_show_cursor(sc_buf *out);
+void sc_gfx_hide_cursor(sc_buf *out);
+
 void sc_gfx_kitty_query(sc_buf *out);
 
 /* Stops suppressing the terminal's replies to ordinary draws, so that a

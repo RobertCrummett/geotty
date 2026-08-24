@@ -40,6 +40,7 @@ add_library(scintilla_core STATIC
     src/ui/view.c
     src/terminal/term.c
     src/terminal/input.c
+    src/terminal/gfx.c
     src/terminal/gfx_text.c
     src/terminal/gfx_kitty.c
     src/terminal/gfx_sixel.c

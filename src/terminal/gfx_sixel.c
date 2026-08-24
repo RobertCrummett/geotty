@@ -199,6 +199,7 @@ static void sixel_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb, int w, int h)
        attributes give square pixels and the exact size, which saves the
        terminal from guessing. */
     sc_buf_reserve(out, (size_t)w * (size_t)bands + (size_t)s->npal * 24 + 128);
+    sc_gfx_show_cursor(out);
     sc_buf_printf(out, "\x1bP0;1;0q\"1;1;%d;%d", w, h);
 
     for (int i = 0; i < s->npal; i++)
@@ -300,6 +301,7 @@ static void sixel_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb, int w, int h)
     }
 
     sc_buf_puts(out, "\x1b\\");
+    sc_gfx_hide_cursor(out);
 }
 
 static void sixel_clear(sc_gfx *g, sc_buf *out)

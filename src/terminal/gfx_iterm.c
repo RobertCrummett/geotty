@@ -52,6 +52,7 @@ static void iterm_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb, int w, int h)
     enc = sc_base64_encode((const uint8_t *)t->png.data, t->png.len, t->b64);
 
     sc_buf_reserve(out, enc + 128);
+    sc_gfx_show_cursor(out);
     /* Sizes in pixels rather than cells, so the image lands exactly where the
        renderer drew it and does not depend on the terminal's idea of a cell. */
     sc_buf_printf(out, "\x1b]1337;File=inline=1;width=%dpx;height=%dpx;"
@@ -59,6 +60,7 @@ static void iterm_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb, int w, int h)
                   w, h, t->png.len);
     sc_buf_append(out, t->b64, enc);
     sc_buf_append(out, "\x07", 1);      /* BEL: the form iTerm2 documents */
+    sc_gfx_hide_cursor(out);
 }
 
 static void iterm_clear(sc_gfx *g, sc_buf *out)

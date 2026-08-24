@@ -94,6 +94,29 @@ to follow the *finer* of the two axes. Choosing it from the y scale alone
 would pick a level that is adequate vertically while quietly blurring the
 horizontal detail the view is showing.
 
+## An image must be emitted with the cursor visible
+
+This one cost more than it should have, so it is written down.
+
+A terminal here draws an inline image only if the cursor is visible at the
+moment the sequence arrives. The identical bytes, in the identical terminal,
+draw with the cursor shown and are silently discarded with it hidden. Showing
+the cursor immediately before the image restores it, and hiding it again
+immediately afterwards is harmless.
+
+The alternate screen is entered with the cursor hidden, which every full-screen
+program does and which we do in `ENTER_SEQ`. So every frame the application had
+ever drawn was emitted into the one state in which nothing would be drawn --
+and each protocol looked unsupported while working perfectly whenever it was
+tested on its own. `sc_gfx_show_cursor` / `sc_gfx_hide_cursor` bracket every
+image a backend emits.
+
+The lesson worth keeping is about method rather than cursors: three separate
+theories about ConPTY, all plausible and all wrong, survived because the
+evidence was "the user says nothing appears". What settled it was making the
+terminal observable -- see `tools/shot.ps1`, which runs a command in a real
+WezTerm and photographs the window, so a change can be checked by looking at it.
+
 ## Capability detection
 
 The terminal is asked what it supports before the first frame: the Kitty
