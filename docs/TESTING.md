@@ -121,6 +121,23 @@ TIFF and BigTIFF; and each overview level matched the average of the block
 beneath it to the last bit, which is the check that catches a pyramid indexed
 one level out.
 
+### What overviews are worth
+
+Measured with `rvbench` on the same 6000x6000 float raster written twice, once
+with `gdaladdo -r average 2 4 8 16 32` and once without, fitted to a 1200x800
+view:
+
+    buildvbench.exe --frames 3 --workers 2 big_ovr.tif
+    buildvbench.exe --frames 3 --workers 2 big_noovr.tif
+
+    with overviews     3.8 ms to first pixels,  50 tiles,  12.5 MB resident
+    without          149.3 ms to first pixels, 576 tiles, 144.0 MB resident
+
+576 tiles is the whole raster. The renderer has to touch every tile of the
+base level to draw a zoomed-out view when there is nothing coarser to sample,
+so the cost scales with the file rather than with the window -- which is why
+the viewer says so at startup rather than letting it look like a mystery.
+
 ## Benchmarks
 
 `rvbench` renders frames without a terminal and can write the result as a

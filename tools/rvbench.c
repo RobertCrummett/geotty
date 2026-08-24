@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "data/rvr.h"
+#include "data/raster.h"
 #include "data/tilecache.h"
 #include "platform/platform.h"
 #include "render/render.h"
@@ -96,7 +96,7 @@ int main(int argc, char **argv)
     }
     if (!path) { fputs(USAGE, stderr); return 2; }
 
-    r = sc_rvr_open(path, err, sizeof err);
+    r = sc_raster_open(path, err, sizeof err);
     if (!r) { fprintf(stderr, "rvbench: %s\n", err); return 1; }
     c = sc_cache_create(r, cache_mb * 1024 * 1024, workers);
 

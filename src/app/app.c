@@ -696,6 +696,17 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
                              : "terminal did not answer; half-blocks "
                                "(:gfx sextant for 3x the detail)"));
     }
+    /* Said last so it is what the user sees: which backend was chosen is a
+       detail, while a dataset that will be slow to look at is not.  The
+       threshold is where it starts to matter -- below it the whole raster is
+       a handful of tiles and the pyramid would save nothing. */
+    if (a->raster->nlevels == 1 &&
+        a->raster->width * a->raster->height >
+            (int64_t)16 * a->raster->tile_w * a->raster->tile_h)
+        status(a, "%s has no overviews: zoomed-out views must read the "
+                  "full-resolution data.  gdaladdo -r average %s 2 4 8 16",
+               a->raster->name, a->raster->name);
+
     sync_cell_size(a);
     if (!a->caps.px_w) sc_term_query_pixel_size();
 

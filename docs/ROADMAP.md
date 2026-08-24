@@ -150,11 +150,21 @@ closed.
   fixtures written by GDAL rather than by us: tiled and stripped, both byte
   orders, both container sizes, int16 through float64, and overviews that
   match the average of the block beneath them exactly.
-- Overviews when the file has none. A file without them can still be opened,
-  but the renderer then samples the base level everywhere, which is fine for a
-  moderate raster and hopeless for a large one. The options are a sidecar
-  pyramid built on open, or telling the user to run `gdaladdo`. Undecided;
-  the honest short-term answer is the message.
+- Overviews when the file has none. Measured, on the same 6000x6000 float
+  raster with and without them, fitted to a 1200x800 view:
+
+  | | First frame | Tiles read | Resident |
+  |---|---|---|---|
+  | with overviews | 3.8 ms | 50 | 12.5 MB |
+  | without | 149 ms | 576 — the entire raster | 144 MB |
+
+  So a file without overviews is usable at a few thousand pixels square and
+  unusable at forty thousand: the renderer touches every tile of the base
+  level to draw a zoomed-out view, whatever the cache budget says. The viewer
+  now says so at startup and names the `gdaladdo` that fixes it. Building a
+  sidecar pyramid ourselves is the real answer and is not free -- it is
+  `gdaladdo`, in our code, with a progress indicator -- so it waits until
+  somebody actually has a file they cannot run gdaladdo on.
 - ~~Compression: uncompressed and Deflate cover most scientific rasters.~~
   Done, with our own inflate (`util/inflate.c`), and both predictors: the
   integer one and the floating-point one, which is what makes float data
