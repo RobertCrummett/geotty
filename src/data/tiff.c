@@ -312,6 +312,7 @@ void sc_tiff_close(sc_tiff *t)
 
 int sc_tiff_ndirs(const sc_tiff *t) { return t ? t->ndirs : 0; }
 int sc_tiff_is_bigtiff(const sc_tiff *t) { return t ? t->big : 0; }
+int sc_tiff_swapped(const sc_tiff *t) { return t ? t->swap : 0; }
 
 const sc_tiff_dir *sc_tiff_dir_at(const sc_tiff *t, int i)
 {

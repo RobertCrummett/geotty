@@ -29,6 +29,7 @@ endforeach()
 
 add_library(scintilla_core STATIC
     src/util/util.c
+    src/util/inflate.c
     src/util/log.c
     src/util/base64.c
     src/util/png.c
@@ -90,6 +91,7 @@ add_executable(tests
     tests/test_main.c
     tests/test_core.c
     tests/test_interaction.c
+    tests/test_inflate.c
     tests/test_tiff.c
     tests/test_stress.c
 )

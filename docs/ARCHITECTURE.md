@@ -382,6 +382,23 @@ overview only if it halves the one before it, because the renderer addresses
 levels by derived dimensions; a chain that stops halving is stopped rather
 than misrepresented.
 
+Deflate is decompressed by `util/inflate.c`, which is ours. The dependency
+policy asks what a library would buy: zlib would be the project's first
+third-party runtime dependency, on every platform, for a decoder that is
+completely specified and fits in three hundred lines. It is tested against
+streams zlib itself compressed, because a decompressor can only be checked
+against somebody else's encoder -- one written to match it would agree with it
+about any mistake they shared.
+
+Both TIFF predictors are undone here too. The integer one stores differences
+between neighbouring samples; the floating-point one splits each row into a
+plane per byte position, most significant first, and takes differences of
+bytes -- which is what makes float data compress at all, since the exponent
+bytes of neighbouring samples are usually identical while the mantissa bytes
+are not. Reassembling those planes is the one place where the file's byte
+order, the plane order and the host's order all meet, and it took a test in
+all four combinations to get right.
+
 The value range is estimated when the file does not record one, which is
 almost always -- only our own writer stores it. It comes from the coarsest
 pyramid level and at most sixteen of its tiles, so the cost does not grow with

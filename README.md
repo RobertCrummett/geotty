@@ -20,10 +20,11 @@ pyramid, and sharpens as the tiles land.
 Windows 11 is the only supported platform, deliberately, until that layer is
 finished.
 
-GeoTIFF and BigTIFF open too, as long as they are uncompressed: tiled or
-stripped, 8/16/32/64-bit integer or floating point, with the overviews GDAL
-writes used as the pyramid. The format is chosen by what is in the file rather
-than by what it is called.
+GeoTIFF and BigTIFF open too: tiled or stripped, either byte order,
+8/16/32/64-bit integer or floating point, uncompressed or Deflate with either
+predictor, and the overviews GDAL writes used as the pyramid. The format is
+chosen by what is in the file rather than by what it is called. Nothing was
+linked in to do it -- the inflate is ours, about three hundred lines.
 
 What is still missing is the other half of the name. The CRS is carried and
 displayed but not interpreted, so a coordinate can only be read in the system
@@ -64,11 +65,14 @@ Binaries land in `build\`:
 `mkraster` is happy to make something much larger; a 65536x65536 float32
 raster is 21 GB on disk and opens instantly.
 
-For a GeoTIFF that scintilla will not open -- a compressed one, today -- GDAL
+For a GeoTIFF that scintilla will not open -- an LZW or JPEG one, today -- GDAL
 is the companion tool rather than a dependency:
 
-    gdal_translate -co TILED=YES -co COMPRESS=NONE in.tif out.tif
+    gdal_translate -co TILED=YES -co COMPRESS=DEFLATE in.tif out.tif
     gdaladdo -r average out.tif 2 4 8 16
+
+The second line is worth running on anything large: without overviews the
+viewer has to sample the full-resolution data to draw a zoomed-out view.
 
 ## Keys
 

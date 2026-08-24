@@ -19,6 +19,7 @@
 #include "data/geotiff.h"
 #include "data/raster.h"
 #include "data/tiff.h"
+#include "util/inflate.h"
 #include "platform/platform.h"
 
 #define TMP_TIFF "scintilla_test_tmp.tif"
@@ -461,16 +462,76 @@ static void test_tiff_refuses_nonsense(void)
 #define IMG_TH 32
 #define NODATA (-9999.0f)
 
+/* How the image under test is stored.  The reader has to produce the same
+   samples from every combination of these. */
+typedef struct {
+    int msb;         /* big-endian file                        */
+    int deflate;     /* wrap each tile in a zlib stream         */
+    int predictor;   /* 1 none, 3 floating point               */
+} img_opts;
+
 static float img_value(int x, int y)
 {
     if (x >= 40 && x < 56 && y >= 8 && y < 24) return NODATA;
     return (float)(x * 0.5 + y * 10.0);
 }
 
+/* A valid zlib stream made entirely of stored blocks.  No compressor is
+   needed to produce one, which is the point: it exercises the whole
+   decompression path -- header checks, block framing, the Adler-32 -- without
+   the test having to contain an encoder.  util/inflate is tested against real
+   compressed streams separately. */
+static size_t zlib_store(uint8_t *dst, const uint8_t *src, size_t n)
+{
+    size_t pos = 0, off = 0;
+    uint32_t ad;
+
+    dst[pos++] = 0x78;              /* deflate, 32K window */
+    dst[pos++] = 0x01;              /* check bits make 0x7801 divisible by 31 */
+    do {
+        size_t chunk = n - off < 65535u ? n - off : 65535u;
+        int final = (off + chunk == n);
+
+        dst[pos++] = (uint8_t)(final ? 1 : 0);
+        dst[pos++] = (uint8_t)(chunk & 0xff);
+        dst[pos++] = (uint8_t)(chunk >> 8);
+        dst[pos++] = (uint8_t)(~chunk & 0xff);
+        dst[pos++] = (uint8_t)((~chunk >> 8) & 0xff);
+        memcpy(dst + pos, src + off, chunk);
+        pos += chunk;
+        off += chunk;
+    } while (off < n);
+
+    ad = sc_adler32(src, n);
+    dst[pos++] = (uint8_t)(ad >> 24);
+    dst[pos++] = (uint8_t)(ad >> 16);
+    dst[pos++] = (uint8_t)(ad >> 8);
+    dst[pos++] = (uint8_t)ad;
+    return pos;
+}
+
+/* The floating point predictor, applied forwards: split each row into one
+   plane per byte position, most significant first, then store byte
+   differences. */
+static void predict3_row(uint8_t *row, int cols, int ss, int msb)
+{
+    uint8_t *tmp = malloc((size_t)cols * ss);
+    int i, k;
+
+    for (i = 0; i < cols; i++)
+        for (k = 0; k < ss; k++)
+            tmp[(size_t)k * cols + i] =
+                row[(size_t)i * ss + (msb ? k : ss - 1 - k)];
+    for (i = (int)((size_t)cols * ss) - 1; i > 0; i--)
+        tmp[i] = (uint8_t)(tmp[i] - tmp[i - 1]);
+    memcpy(row, tmp, (size_t)cols * ss);
+    free(tmp);
+}
+
 /* Writes a tiled float32 GeoTIFF.  Offsets are computed rather than guessed:
    the directory is laid out first, then the values too big to sit in it, then
    the tiles. */
-static int build_image(twriter *w)
+static int build_image(twriter *w, const img_opts *o)
 {
     const int ntx = (IMG_W + IMG_TW - 1) / IMG_TW;
     const int nty = (IMG_H + IMG_TH - 1) / IMG_TH;
@@ -479,8 +540,12 @@ static int build_image(twriter *w)
     unsigned long ifd, data, tiles;
     unsigned long off_tileoff, off_tilecnt, off_scale, off_tie, off_nodata;
     int i, t;
-    static const int NTAGS = 14;
+    static const int NTAGS = 16;
+    uint8_t *raw, *packed;
+    unsigned long *toff, *tcnt;
+    unsigned long at;
 
+    w->msb = o->msb;
     w->len = 0;
     write_header(w, 8);
     ifd = 8;
@@ -511,7 +576,8 @@ static int build_image(twriter *w)
     LONG_TAG(SC_TIFF_ImageWidth, IMG_W);
     LONG_TAG(SC_TIFF_ImageLength, IMG_H);
     SHORT_TAG(SC_TIFF_BitsPerSample, 32);
-    SHORT_TAG(SC_TIFF_Compression, 1);
+    SHORT_TAG(SC_TIFF_Compression, o->deflate ? 8 : 1);
+    SHORT_TAG(SC_TIFF_Predictor, o->predictor);
     SHORT_TAG(SC_TIFF_SamplesPerPixel, 1);
     SHORT_TAG(SC_TIFF_PlanarConfiguration, 1);
     SHORT_TAG(SC_TIFF_TileWidth, IMG_TW);
@@ -522,6 +588,7 @@ static int build_image(twriter *w)
     REF_TAG(SC_TIFF_ModelPixelScale, SC_TIFF_DOUBLE, 3, off_scale);
     REF_TAG(SC_TIFF_ModelTiepoint, SC_TIFF_DOUBLE, 6, off_tie);
     REF_TAG(SC_TIFF_GdalNodata, SC_TIFF_ASCII, 6, off_nodata);
+    SHORT_TAG(SC_TIFF_PhotometricInterpretation, 1);
     #undef SHORT_TAG
     #undef LONG_TAG
     #undef REF_TAG
@@ -545,24 +612,69 @@ static int build_image(twriter *w)
 
     if (w->len != tiles) return -1;
 
+    /* Tiles are encoded into a scratch buffer first, since a compressed one
+       is not the size the directory guessed; the offsets and byte counts
+       written above are patched afterwards. */
+    raw = malloc(tile_bytes);
+    packed = malloc(tile_bytes * 2 + 1024);
+    toff = malloc((size_t)ntiles * sizeof *toff);
+    tcnt = malloc((size_t)ntiles * sizeof *tcnt);
+    at = tiles;
+
     for (t = 0; t < ntiles; t++) {
         int tx = t % ntx, ty = t / ntx;
         int px, py;
+        size_t nbytes;
+
         for (py = 0; py < IMG_TH; py++) {
             for (px = 0; px < IMG_TW; px++) {
                 /* Tiles are padded, not clipped: the samples past the edge
                    are written and must not reach the caller. */
                 float v = img_value(tx * IMG_TW + px, ty * IMG_TH + py);
                 uint32_t b;
+                int k;
                 memcpy(&b, &v, 4);
-                tw_u32(w, (unsigned long)b);
+                for (k = 0; k < 4; k++)
+                    raw[(size_t)(py * IMG_TW + px) * 4 + (size_t)(o->msb ? 3 - k : k)] =
+                        (uint8_t)(b >> (8 * k));
             }
+            if (o->predictor == 3)
+                predict3_row(raw + (size_t)py * IMG_TW * 4, IMG_TW, 4, o->msb);
         }
+
+        if (o->deflate) {
+            nbytes = zlib_store(packed, raw, tile_bytes);
+            tw_bytes(w, packed, nbytes);
+        } else {
+            nbytes = tile_bytes;
+            tw_bytes(w, raw, nbytes);
+        }
+        toff[t] = at;
+        tcnt[t] = (unsigned long)nbytes;
+        at += (unsigned long)nbytes;
     }
+
+    /* Patch the block table now the sizes are known. */
+    {
+        twriter patch;
+        int i2;
+
+        memset(&patch, 0, sizeof patch);
+        patch.msb = o->msb;
+        for (i2 = 0; i2 < ntiles; i2++) tw_u32(&patch, toff[i2]);
+        for (i2 = 0; i2 < ntiles; i2++) tw_u32(&patch, tcnt[i2]);
+        memcpy(w->b + off_tileoff, patch.b, patch.len);
+        free(patch.b);
+    }
+
+    free(raw);
+    free(packed);
+    free(toff);
+    free(tcnt);
     return 0;
 }
 
-static void test_geotiff_raster(void)
+static void test_geotiff_one(const img_opts *o)
 {
     twriter    w;
     sc_raster *r;
@@ -571,7 +683,7 @@ static void test_geotiff_raster(void)
     int        x, y, bad = 0, holes = 0;
 
     memset(&w, 0, sizeof w);
-    CHECK(build_image(&w) == 0);
+    CHECK(build_image(&w, o) == 0);
     CHECK(write_file(&w) == 0);
     free(w.b);
 
@@ -640,6 +752,25 @@ static void test_geotiff_raster(void)
         sc_raster_close(r);
     }
     sc_file_remove(TMP_TIFF);
+}
+
+/* The same image, stored every way the reader claims to handle: both byte
+   orders, raw and deflated, with and without the floating point predictor.
+   Every one has to produce identical samples, which is the only claim that
+   matters. */
+static void test_geotiff_raster(void)
+{
+    static const img_opts CASES[] = {
+        { 0, 0, 1 },   /* little-endian, uncompressed             */
+        { 1, 0, 1 },   /* big-endian: every sample must be swapped */
+        { 0, 1, 1 },   /* deflated                                 */
+        { 0, 1, 3 },   /* deflated, floating point predictor       */
+        { 1, 1, 3 }    /* and all three at once                    */
+    };
+    int i;
+
+    for (i = 0; i < (int)(sizeof CASES / sizeof CASES[0]); i++)
+        test_geotiff_one(&CASES[i]);
 }
 
 void sc_tests_tiff(void)

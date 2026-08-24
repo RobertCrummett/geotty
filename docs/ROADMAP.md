@@ -60,7 +60,7 @@ scintilla is how you *look* at the result.
 | M7 | Colour mapping and inspection | done — five colormaps, contrast control, value readout |
 | M8 | Geospatial coordinates | partial — affine geotransform and a CRS *string*; nothing is interpreted |
 | M9 | Projections | not started |
-| M10 | GeoTIFF | uncompressed files read, verified against GDAL's own output |
+| M10 | GeoTIFF | uncompressed and Deflate, verified against GDAL's own output |
 | M11 | Vim-like polish | partial — motions, counts, marks, a command line |
 
 The honest summary: **the viewer is roughly finished, and the geospatial half
@@ -155,9 +155,10 @@ closed.
   moderate raster and hopeless for a large one. The options are a sidecar
   pyramid built on open, or telling the user to run `gdaladdo`. Undecided;
   the honest short-term answer is the message.
-- Compression: uncompressed and Deflate cover most scientific rasters. Deflate
-  means writing an inflate — about 400 lines, and it is on the critical path
-  anyway if we ever want to *write* anything.
+- ~~Compression: uncompressed and Deflate cover most scientific rasters.~~
+  Done, with our own inflate (`util/inflate.c`), and both predictors: the
+  integer one and the floating-point one, which is what makes float data
+  compress at all. LZW is the obvious next one; it is what older files use.
 - Multi-band datasets: read the band count, let the user choose one. Not
   compositing, not RGB rendering — one scalar band at a time, which is what the
   data model is.
@@ -258,9 +259,8 @@ this file is version-controlled.
 Recorded with a current preference, to be settled with evidence rather than
 argument.
 
-- **Inflate: write it, or restrict the format?** Preference: write it. It is
-  bounded, it is testable against known streams, and it unlocks both Deflate
-  GeoTIFF and any future compressed `.rvr`.
+- ~~**Inflate: write it, or restrict the format?**~~ Written, in about 300
+  lines, tested against streams zlib compressed. No dependency was added.
 - **Integer raster types.** The data model is float-only today, and real
   surveys are frequently int16. Preference: convert on read, keep the model
   float, and carry scale/offset as metadata.

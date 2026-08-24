@@ -100,6 +100,11 @@ int                sc_tiff_ndirs(const sc_tiff *t);
 const sc_tiff_dir *sc_tiff_dir_at(const sc_tiff *t, int i);
 int                sc_tiff_is_bigtiff(const sc_tiff *t);
 
+/* Whether the file's byte order differs from this machine's.  Tag values are
+   converted already; pixel data is not, because it is never read through this
+   header -- so whoever reads it has to ask. */
+int                sc_tiff_swapped(const sc_tiff *t);
+
 /* The entry for `tag`, or NULL. */
 const sc_tiff_entry *sc_tiff_find(const sc_tiff_dir *d, int tag);
 

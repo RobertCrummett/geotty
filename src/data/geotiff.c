@@ -8,6 +8,7 @@
 
 #include "data/tiff.h"
 #include "platform/platform.h"
+#include "util/inflate.h"
 #include "util/util.h"
 
 /* The tile the raster model presents, whatever the file uses internally.  A
@@ -29,6 +30,7 @@ typedef struct {
     int64_t   nblocks;
 
     int bits, fmt, spp, planar;
+    int comp, predictor, swap;
 } level;
 
 typedef struct {
@@ -53,8 +55,25 @@ static void seterr(char *err, int errsz, const char *fmt, ...)
    sample size divides evenly, which every real type does. */
 static int sample_bytes(const level *l) { return l->bits / 8; }
 
-static float sample_at(const level *l, const uint8_t *p)
+/* Pixel data is stored in the file's byte order, and nothing has converted it
+   on the way here: the container reader converts tag values, but a tile is
+   read straight off the disk.  Every sample therefore passes through this. */
+static void order_sample(const level *l, const uint8_t *src, uint8_t *dst)
 {
+    int n = l->bits / 8, i;
+
+    if (!l->swap) {
+        memcpy(dst, src, (size_t)n);
+        return;
+    }
+    for (i = 0; i < n; i++) dst[i] = src[n - 1 - i];
+}
+
+static float sample_at(const level *l, const uint8_t *raw)
+{
+    uint8_t p[8];
+
+    order_sample(l, raw, p);
     switch (l->fmt) {
     case SC_TIFF_FMT_FLOAT:
         if (l->bits == 32) { float v;  memcpy(&v, p, 4); return v; }
@@ -123,11 +142,22 @@ static int read_level(sc_tiff *t, int dir, level *l, char *err, int errsz)
     }
 
     if (sc_tiff_uint(t, d, SC_TIFF_Compression, &comp) != 0) comp = 1;
-    if (comp != 1) {
+    /* 8 is Deflate as the TIFF supplement defines it; 32946 is the older
+       private tag for the same thing, and files in the wild use both. */
+    if (comp != 1 && comp != 8 && comp != 32946) {
         seterr(err, errsz,
-               "compressed TIFF (compression %llu) is not supported yet -- "
-               "gdal_translate -co COMPRESS=NONE will make a readable copy",
+               "compression %llu is not supported -- "
+               "gdal_translate -co COMPRESS=DEFLATE will make a readable copy",
                (unsigned long long)comp);
+        return -1;
+    }
+    l->comp = (int)comp;
+    l->swap = sc_tiff_swapped(t);
+
+    l->predictor = 1;
+    if (sc_tiff_uint(t, d, SC_TIFF_Predictor, &u) == 0) l->predictor = (int)u;
+    if (l->predictor != 1 && l->predictor != 2 && l->predictor != 3) {
+        seterr(err, errsz, "predictor %d", l->predictor);
         return -1;
     }
 
@@ -242,6 +272,115 @@ static int read_level(sc_tiff *t, int dir, level *l, char *err, int errsz)
 
 /* --------------------------------------------------------------- reading */
 
+/* Undoes a predictor, which is a reversible transform the writer applied to
+   make the data compress better.  Both forms work along a row and stop at its
+   end, so a decoded block has to be walked row by row.
+ *
+ * Predictor 2 stores the difference between neighbouring samples of the same
+ * channel.  Predictor 3 does the same to *bytes*, after splitting each row
+ * into one plane per byte position -- which is what makes floating point
+ * compress at all, since the exponent bytes of neighbouring samples are
+ * usually identical while the mantissa bytes are not. */
+static void unpredict_row(const level *l, uint8_t *row, int64_t cols)
+{
+    int      ss = sample_bytes(l);
+    int64_t  stride = l->planar == 2 ? 1 : l->spp;
+    int64_t  n = cols * stride;
+    int64_t  i;
+
+    if (l->predictor == 2) {
+        for (i = stride; i < n; i++) {
+            uint8_t a[8], b[8];
+            uint8_t *cur = row + i * ss, *prev = row + (i - stride) * ss;
+
+            order_sample(l, cur, a);
+            order_sample(l, prev, b);
+            switch (ss) {
+            case 1: a[0] = (uint8_t)(a[0] + b[0]); break;
+            case 2: {
+                uint16_t x, y;
+                memcpy(&x, a, 2); memcpy(&y, b, 2);
+                x = (uint16_t)(x + y);
+                memcpy(a, &x, 2);
+                break;
+            }
+            case 4: {
+                uint32_t x, y;
+                memcpy(&x, a, 4); memcpy(&y, b, 4);
+                x += y;
+                memcpy(a, &x, 4);
+                break;
+            }
+            default: {
+                uint64_t x, y;
+                memcpy(&x, a, 8); memcpy(&y, b, 8);
+                x += y;
+                memcpy(a, &x, 8);
+                break;
+            }
+            }
+            order_sample(l, a, cur);
+        }
+        return;
+    }
+
+    if (l->predictor == 3) {
+        int64_t  total = n * ss;
+        uint8_t *tmp;
+
+        for (i = 1; i < total; i++) row[i] = (uint8_t)(row[i] + row[i - 1]);
+
+        /* The planes hold the most significant byte of every sample, then the
+           next, and so on, so a sample is reassembled big-endian first and
+           then put into the order the rest of this file expects. */
+        tmp = malloc((size_t)total);
+        if (!tmp) return;
+        memcpy(tmp, row, (size_t)total);
+        for (i = 0; i < n; i++) {
+            uint8_t be[8];
+            int k;
+            for (k = 0; k < ss; k++) be[k] = tmp[(int64_t)k * n + i];
+            /* Every sample here goes back through order_sample later, so
+               what has to be written is the sample in the *file's* order --
+               which is the plane order itself when the file is big-endian,
+               and its reverse when it is not. */
+            for (k = 0; k < ss; k++)
+                row[i * ss + k] = l->swap ? be[k] : be[ss - 1 - k];
+        }
+        free(tmp);
+    }
+}
+
+/* Reads one block and leaves it decompressed and unpredicted. */
+static int load_block(sc_tiff *t, const level *l, int64_t idx,
+                      uint8_t *out, uint64_t want)
+{
+    if (l->comp == 1)
+        return sc_tiff_read(t, out, (size_t)want, l->off[idx]);
+
+    {
+        uint64_t n = l->cnt[idx];
+        uint8_t *packed;
+        int64_t  got;
+
+        if (n == 0 || n > want + (want >> 1) + (1u << 20)) return -1;
+        packed = malloc((size_t)n);
+        if (!packed) return -1;
+        if (sc_tiff_read(t, packed, (size_t)n, l->off[idx]) != 0) {
+            free(packed);
+            return -1;
+        }
+        got = sc_inflate_zlib(packed, (size_t)n, out, (size_t)want);
+        free(packed);
+        /* A short block is legal at the edge of a stripped image; a long one
+           is not, and sc_inflate_zlib refuses it rather than overrunning. */
+        if (got < 0) return -1;
+        if ((uint64_t)got < want)
+            memset(out + got, 0, (size_t)(want - (uint64_t)got));
+    }
+    return 0;
+}
+
 /* Copies the part of block (bx, by) that falls inside the requested window. */
 static int gather_block(sc_tiff *t, const level *l, int band,
                         int64_t x0, int64_t y0, int tw, int th,
@@ -265,9 +404,16 @@ static int gather_block(sc_tiff *t, const level *l, int band,
     bytes = block_bytes(l, bx, by);
     raw = malloc((size_t)bytes);
     if (!raw) return -1;
-    if (sc_tiff_read(t, raw, (size_t)bytes, l->off[idx]) != 0) {
+    if (load_block(t, l, idx, raw, bytes) != 0) {
         free(raw);
         return -1;
+    }
+    if (l->predictor != 1) {
+        int64_t rr;
+        int64_t row_bytes = cols * (l->planar == 2 ? 1 : l->spp) *
+                            sample_bytes(l);
+        for (rr = 0; rr < rows; rr++)
+            unpredict_row(l, raw + rr * row_bytes, cols);
     }
 
     /* Intersection of the block with the window, in image coordinates. */
