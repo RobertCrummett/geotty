@@ -252,6 +252,14 @@ static void draw_series(const char *name, img_fn fn)
 
     say("");
     say("  %s", name);
+    /* Smallest first, and stop climbing at the first size that fails.  A
+       length limit still shows up exactly -- it is the boundary between the
+       last size that drew and the first that did not -- but a protocol that
+       draws nothing costs the terminal four kilobytes instead of ten
+       megabytes.  The first version of this sweep pushed roughly 30 MB of
+       escape sequences that no terminal here could interpret, every one of
+       which has to be buffered whole before it can be discarded, and that is
+       the most likely reason a terminal fell over during a run. */
     for (size_t i = 0; i < sizeof SIZE / sizeof *SIZE; i++) {
         size_t bytes = 0;
         int    row = draw_probe(fn, SIZE[i][0], SIZE[i][1], &bytes);
@@ -262,8 +270,13 @@ static void draw_series(const char *name, img_fn fn)
             sc_console_write_dropped() > dropped ? "  [WRITE TRUNCATED]" : "");
         dropped = sc_console_write_dropped();
 
-        if (row > 1) best = bytes;
-        else if (row == 1 && !worst) worst = bytes;
+        if (row > 1) {
+            best = bytes;
+        } else {
+            worst = bytes;
+            if (i) say("    (stopping here: no point sending more)");
+            break;
+        }
     }
 
     /* The verdict, in one line, because this is the whole point of the run. */
