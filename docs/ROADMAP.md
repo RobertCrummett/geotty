@@ -168,7 +168,10 @@ closed.
 - ~~Compression: uncompressed and Deflate cover most scientific rasters.~~
   Done, with our own inflate (`util/inflate.c`), and both predictors: the
   integer one and the floating-point one, which is what makes float data
-  compress at all. LZW is the obvious next one; it is what older files use.
+  compress at all. LZW followed, since that is what an archive from before
+  Deflate contains. JPEG and ZSTD are refused with a message naming the
+  `gdal_translate` that fixes them, and are not planned: one is lossy and has
+  no business under scientific data, the other is a dependency.
 - Multi-band datasets: read the band count, let the user choose one. Not
   compositing, not RGB rendering — one scalar band at a time, which is what the
   data model is.

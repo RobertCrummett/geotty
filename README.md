@@ -21,8 +21,9 @@ Windows 11 is the only supported platform, deliberately, until that layer is
 finished.
 
 GeoTIFF and BigTIFF open too: tiled or stripped, either byte order,
-8/16/32/64-bit integer or floating point, uncompressed or Deflate with either
-predictor, and the overviews GDAL writes used as the pyramid. The format is
+8/16/32/64-bit integer or floating point, uncompressed or compressed with
+Deflate or LZW and either predictor, and the overviews GDAL writes used as the
+pyramid. The format is
 chosen by what is in the file rather than by what it is called. Nothing was
 linked in to do it -- the inflate is ours, about three hundred lines.
 
@@ -65,7 +66,7 @@ Binaries land in `build\`:
 `mkraster` is happy to make something much larger; a 65536x65536 float32
 raster is 21 GB on disk and opens instantly.
 
-For a GeoTIFF that scintilla will not open -- an LZW or JPEG one, today -- GDAL
+For a GeoTIFF that scintilla will not open -- a JPEG or ZSTD one, today -- GDAL
 is the companion tool rather than a dependency:
 
     gdal_translate -co TILED=YES -co COMPRESS=DEFLATE in.tif out.tif

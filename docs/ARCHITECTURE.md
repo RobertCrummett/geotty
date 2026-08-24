@@ -390,6 +390,14 @@ streams zlib itself compressed, because a decompressor can only be checked
 against somebody else's encoder -- one written to match it would agree with it
 about any mistake they shared.
 
+LZW (`util/lzw.c`) is the other half of the compression story, and the one
+with a trap in it. TIFF's variant is not GIF's: codes are packed most
+significant bit first, and the code width grows one code earlier than the
+algorithm suggests -- a bug in an early encoder that was written into the
+specification and is now what every file contains. Getting either wrong
+decodes the whole stream into plausible rubbish rather than failing, which is
+why the fixtures are streams GDAL compressed rather than anything of ours.
+
 Both TIFF predictors are undone here too. The integer one stores differences
 between neighbouring samples; the floating-point one splits each row into a
 plane per byte position, most significant first, and takes differences of

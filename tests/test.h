@@ -36,6 +36,7 @@ void sc_test_group(const char *name);
 void sc_tests_core(void);
 void sc_tests_interaction(void);
 void sc_tests_inflate(void);
+void sc_tests_lzw(void);
 void sc_tests_tiff(void);
 void sc_tests_stress(void);
 

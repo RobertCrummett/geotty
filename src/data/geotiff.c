@@ -9,6 +9,7 @@
 #include "data/tiff.h"
 #include "platform/platform.h"
 #include "util/inflate.h"
+#include "util/lzw.h"
 #include "util/util.h"
 
 /* The tile the raster model presents, whatever the file uses internally.  A
@@ -143,8 +144,9 @@ static int read_level(sc_tiff *t, int dir, level *l, char *err, int errsz)
 
     if (sc_tiff_uint(t, d, SC_TIFF_Compression, &comp) != 0) comp = 1;
     /* 8 is Deflate as the TIFF supplement defines it; 32946 is the older
-       private tag for the same thing, and files in the wild use both. */
-    if (comp != 1 && comp != 8 && comp != 32946) {
+       private tag for the same thing, and files in the wild use both.  5 is
+       LZW, which is what an archive from before Deflate arrived contains. */
+    if (comp != 1 && comp != 5 && comp != 8 && comp != 32946) {
         seterr(err, errsz,
                "compression %llu is not supported -- "
                "gdal_translate -co COMPRESS=DEFLATE will make a readable copy",
@@ -370,7 +372,9 @@ static int load_block(sc_tiff *t, const level *l, int64_t idx,
             free(packed);
             return -1;
         }
-        got = sc_inflate_zlib(packed, (size_t)n, out, (size_t)want);
+        got = l->comp == 5
+                  ? sc_lzw_decode(packed, (size_t)n, out, (size_t)want)
+                  : sc_inflate_zlib(packed, (size_t)n, out, (size_t)want);
         free(packed);
         /* A short block is legal at the edge of a stripped image; a long one
            is not, and sc_inflate_zlib refuses it rather than overrunning. */
