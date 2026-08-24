@@ -167,6 +167,31 @@ size. Peak working set while panning the 21.3 GB dataset with a 256 MB budget
 is 51.5 MB; the cache reserves its budget but only touches what it uses, and
 never reserves more tiles than the dataset contains.
 
+## Asking the terminal instead of looking at it
+
+`termcheck` shows a picture and leaves a human to judge it. `passthru` does
+not need one:
+
+    build\passthru.exe
+
+It measures two things and prints them. First, whether each class of escape
+sequence survives the round trip -- CSI, OSC, DCS and APC each have a query
+with a defined reply, and each is followed by a DA1 fence. DA1 travels as CSI,
+which is known to arrive, so a fence that answers when the query did not
+proves the terminal was reached and the sequence was not. That separates
+"dropped somewhere in the middle" from "the terminal is just slow".
+
+Second, whether an image actually drew. An inline image moves the cursor, so
+the tool homes the cursor, draws without the flag that would suppress the
+movement, and asks `CSI 6n` where the cursor ended up. Row 1 means the
+sequence was swallowed and nothing was painted. This works identically for
+Kitty, Sixel and iTerm2, and it repeats at five sizes, because a protocol that
+draws a small image and not a large one has a length limit rather than a
+support problem -- and a length limit is fixable by chunking.
+
+The report also flags `[WRITE TRUNCATED]` if the payload never fully left the
+process, which otherwise looks exactly like a terminal ignoring it.
+
 ## Checking the terminal by hand
 
 The terminal layer is the one part that cannot be tested without a terminal.

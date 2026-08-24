@@ -78,6 +78,7 @@ add_executable(rv       src/main.c)
 add_executable(mkraster tools/mkraster.c)
 add_executable(rvbench  tools/rvbench.c)
 add_executable(termcheck tools/termcheck.c)
+add_executable(passthru  tools/passthru.c)
 add_executable(tests
     tests/test_main.c
     tests/test_core.c
@@ -85,7 +86,7 @@ add_executable(tests
     tests/test_stress.c
 )
 
-foreach(target rv mkraster rvbench termcheck tests)
+foreach(target rv mkraster rvbench termcheck passthru tests)
     target_link_libraries(${target} PRIVATE scintilla_core)
 endforeach()
 

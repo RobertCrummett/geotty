@@ -283,19 +283,47 @@ void sc_console_size(int *cols, int *rows)
     }
 }
 
+/* Bytes that could not be written.  An image protocol fails silently and
+   invisibly if part of its payload is dropped -- the terminal sees a truncated
+   escape sequence and discards the whole thing -- so this is counted rather
+   than ignored, and the diagnostics report it. */
+static uint64_t g_dropped;
+
+/* 32 KB at a time.  WriteFile to a console handle is documented to fail with
+   ERROR_NOT_ENOUGH_MEMORY on large buffers when memory is tight, and the
+   practical ceiling is well under 64 KB; a multi-megabyte frame written in one
+   call is exactly the case that hits it.  Smaller writes also let the terminal
+   start decoding before the whole frame has been handed over. */
+#define WRITE_CHUNK 0x8000u
+
 void sc_console_write(const void *buf, size_t n)
 {
     const char *p = buf;
+    size_t      chunk = WRITE_CHUNK;
 
     if (!g_out) g_out = GetStdHandle(STD_OUTPUT_HANDLE);
     while (n > 0) {
-        DWORD want = (DWORD)(n > 0x100000u ? 0x100000u : n);
+        DWORD want = (DWORD)(n > chunk ? chunk : n);
         DWORD put = 0;
-        if (!WriteFile(g_out, p, want, &put, NULL) || put == 0) return;
+
+        if (!WriteFile(g_out, p, want, &put, NULL)) {
+            /* Out of memory means the buffer was too big, not that the write
+               is impossible; halve it and try again, down to a floor.  The
+               smaller size sticks for the rest of the payload. */
+            if (GetLastError() == ERROR_NOT_ENOUGH_MEMORY && chunk > 1024) {
+                chunk /= 2;
+                continue;
+            }
+            g_dropped += n;
+            return;
+        }
+        if (put == 0) { g_dropped += n; return; }
         p += put;
         n -= put;
     }
 }
+
+uint64_t sc_console_write_dropped(void) { return g_dropped; }
 
 int sc_console_read(void *buf, size_t n, int timeout_ms)
 {

@@ -689,17 +689,52 @@ static int sixel_decode(const char *s, uint8_t *rgb, int w, int h)
    so it does not simply restate the encoder's own loop.  U+1FB00.. runs through
    the patterns in numeric order, skipping the four that already had characters
    long before sextants existed. */
+/* The mapping from a 2x3 pattern to a codepoint, stated independently of the
+   implementation.  The first version of this helper re-derived it with the
+   same wrong rule the code used, so the two agreed and the test passed while
+   the display was wrong; the anchors below come from the Unicode chart
+   instead, and pin the run at both ends and either side of each gap. */
 static unsigned sextant_cp(int v)
 {
     unsigned cp = 0x1FB00;
 
-    if (v == 0)  return 0x20;
-    if (v == 3)  return 0x2580;
-    if (v == 48) return 0x2584;
-    if (v == 63) return 0x2588;
+    if (v == 0)  return 0x20;      /* SPACE                  */
+    if (v == 21) return 0x258c;    /* LEFT HALF BLOCK        */
+    if (v == 42) return 0x2590;    /* RIGHT HALF BLOCK       */
+    if (v == 63) return 0x2588;    /* FULL BLOCK             */
     for (int i = 1; i < v; i++)
-        if (i != 3 && i != 48) cp++;
+        if (i != 21 && i != 42) cp++;
     return cp;
+}
+
+static void test_sextant_chart(void)
+{
+    /* codepoint, pattern, and the Unicode name it is published under */
+    static const struct { unsigned cp; int v; } ANCHOR[] = {
+        { 0x1FB00, 1  },   /* BLOCK SEXTANT-1      */
+        { 0x1FB01, 2  },   /* BLOCK SEXTANT-2      */
+        { 0x1FB02, 3  },   /* BLOCK SEXTANT-12     */
+        { 0x1FB13, 20 },   /* BLOCK SEXTANT-35, just below the left-half gap  */
+        { 0x1FB14, 22 },   /* BLOCK SEXTANT-235, just above it                */
+        { 0x1FB27, 41 },   /* just below the right-half gap                   */
+        { 0x1FB28, 43 },   /* just above it                                   */
+        { 0x1FB3B, 62 },   /* BLOCK SEXTANT-23456, the last of the run        */
+    };
+    int seen[0x1FB3C - 0x1FB00];
+
+    for (size_t i = 0; i < sizeof ANCHOR / sizeof *ANCHOR; i++)
+        CHECK(sextant_cp(ANCHOR[i].v) == ANCHOR[i].cp);
+
+    /* The run is used exactly once each, and nothing falls outside it. */
+    memset(seen, 0, sizeof seen);
+    for (int v = 1; v < 63; v++) {
+        unsigned cp = sextant_cp(v);
+        if (v == 21 || v == 42) continue;
+        CHECK(cp >= 0x1FB00 && cp <= 0x1FB3B);
+        CHECK(seen[cp - 0x1FB00]++ == 0);
+    }
+    for (size_t i = 0; i < sizeof seen / sizeof *seen; i++)
+        CHECK(seen[i] == 1);
 }
 
 static void utf8_of(unsigned cp, char *out)
@@ -1018,6 +1053,7 @@ void sc_tests_interaction(void)
     test_progressive_refinement();
     test_gfx_output();
     test_sixel_roundtrip();
+    test_sextant_chart();
     test_sextant();
 
     remove(TMPFILE);

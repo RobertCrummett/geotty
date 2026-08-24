@@ -81,6 +81,11 @@ void sc_console_size(int *cols, int *rows);
 /* Writes exactly n bytes to stdout. */
 void sc_console_write(const void *buf, size_t n);
 
+/* Bytes sc_console_write was unable to hand over, ever.  A truncated escape
+   sequence is discarded whole by the terminal, so a dropped write shows up as
+   an image that simply never appears -- worth being able to rule out. */
+uint64_t sc_console_write_dropped(void);
+
 /* Pops up to n buffered input bytes, waiting at most timeout_ms
    (0 = poll, -1 = forever).  Returns bytes read, or 0 on timeout. */
 int sc_console_read(void *buf, size_t n, int timeout_ms);

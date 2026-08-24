@@ -63,20 +63,29 @@ static void utf8_put(char *dst, unsigned cp)
  *      bit2 bit3
  *      bit4 bit5
  *
- * which is exactly Unicode's sextant numbering.  U+1FB00..U+1FB3B run through
- * the patterns in that order, but skip the four that already had characters:
- * empty, upper half, lower half and full block. */
+ * which is exactly Unicode's sextant numbering.  U+1FB00..U+1FB3B is a run of
+ * sixty characters, and there are sixty-four patterns, so four are missing:
+ * the four that already had characters before this block existed.  They are
+ * empty, full, and the two *vertical* halves -- left column and right column.
+ * Not the horizontal halves: U+2580 covers the top half of a cell and three
+ * rows of subpixels cannot express a half, only thirds.  Skipping the top and
+ * bottom thirds instead, as though they were U+2580 and U+2584, is the obvious
+ * mistake and it shifts every codepoint above it, so nearly every cell draws
+ * the wrong shape. */
+#define SX_LEFT_HALF  21        /* 0b010101: bits 0,2,4 -- the left column  */
+#define SX_RIGHT_HALF 42        /* 0b101010: bits 1,3,5 -- the right column */
+
 static void build_sextants(char glyph[64][5])
 {
     unsigned cp = 0x1FB00;
 
     for (int v = 0; v < 64; v++) {
         unsigned c;
-        if      (v == 0)  c = 0x20;      /* space           */
-        else if (v == 3)  c = 0x2580;    /* upper half      */
-        else if (v == 48) c = 0x2584;    /* lower half      */
-        else if (v == 63) c = 0x2588;    /* full block      */
-        else              c = cp++;
+        if      (v == 0)             c = 0x20;      /* space            */
+        else if (v == SX_LEFT_HALF)  c = 0x258c;    /* left half block  */
+        else if (v == SX_RIGHT_HALF) c = 0x2590;    /* right half block */
+        else if (v == 63)            c = 0x2588;    /* full block       */
+        else                         c = cp++;
         utf8_put(glyph[v], c);
     }
 }

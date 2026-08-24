@@ -42,6 +42,7 @@ Binaries land in `build\`:
 | `mkraster`    | generate synthetic `.rvr` datasets                     |
 | `rvbench`     | headless render benchmark, writes a PPM                |
 | `termcheck`   | interactive check of the terminal layer                |
+| `passthru`    | measures what the terminal passes through, without eyes |
 | `tests`       | the unit, interaction and stress suites                |
 
 ## Trying it

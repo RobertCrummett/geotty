@@ -194,6 +194,11 @@ int main(int argc, char **argv)
         sc_buf_printf(&out, "%-7s  %dx%d cells  cell %dx%d  image %dx%d  f%d",
                       gfx->name, term.cols, term.rows, term.cell_w, term.cell_h,
                       rgb_w, rgb_h, frames);
+        /* A payload that never fully left the process would look exactly like
+           a terminal that ignored it, so say which one happened. */
+        if (sc_console_write_dropped())
+            sc_buf_printf(&out, "  DROPPED %llu bytes",
+                          (unsigned long long)sc_console_write_dropped());
         sc_term_move(&out, term.rows - 3, 1);
         sc_term_clear_line(&out);
         sc_buf_printf(&out, "kitty %-9s sixel %-3s  px-size %s",

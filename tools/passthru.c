@@ -1,0 +1,283 @@
+/* passthru.c -- what does ConPTY actually let through?
+ *
+ * Three image protocols draw nothing on this machine while coloured text
+ * draws perfectly, and the usual way to investigate that is to stare at a
+ * terminal and guess.  This asks the terminal instead.
+ *
+ * Two measurements, neither of which needs a human to look at the screen:
+ *
+ *   round trip   Each sequence class has a query with a defined reply -- CSI
+ *                has DA1, OSC has the colour queries, DCS has DECRQSS, APC
+ *                has the Kitty support query.  A reply proves the class
+ *                survives the trip out *and* back.  Every query is followed
+ *                by a DA1 fence: DA1 travels as CSI, which we know arrives,
+ *                so if the fence answers and the query did not, the terminal
+ *                was reached and the sequence was not.  That distinguishes
+ *                "dropped" from "still thinking".
+ *
+ *   did it draw  An inline image moves the cursor.  So: home the cursor, draw
+ *                a small image *without* the flag that suppresses cursor
+ *                movement, then ask where the cursor is with CSI 6n.  If it
+ *                moved, the terminal decoded and drew the image.  That is the
+ *                whole question, answered by the program rather than by eye,
+ *                and it works the same way for Kitty, Sixel and iTerm2.
+ *
+ * Repeating the draw at increasing sizes finds a length limit if there is
+ * one, which is the difference between "this protocol cannot work here" and
+ * "this protocol works but a frame is too big and must be chunked".
+ */
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "platform/platform.h"
+#include "util/base64.h"
+#include "util/png.h"
+#include "util/util.h"
+
+/* ------------------------------------------------------------------- io */
+
+static sc_buf g_in;             /* everything the terminal has said so far */
+
+static void say(const char *fmt, ...)
+{
+    char    line[512];
+    va_list ap;
+    int     n;
+
+    va_start(ap, fmt);
+    n = vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    if (n < 0) return;
+    if ((size_t)n > sizeof line - 1) n = (int)sizeof line - 1;
+    sc_console_write(line, (size_t)n);
+    sc_console_write("\r\n", 2);          /* raw mode: no newline translation */
+}
+
+static void emit(sc_buf *b)
+{
+    sc_console_write(b->data, b->len);
+    sc_buf_clear(b);
+}
+
+static const char *find(const char *hay, size_t n, const char *needle)
+{
+    size_t m = strlen(needle);
+
+    if (m == 0 || n < m) return NULL;
+    for (size_t i = 0; i + m <= n; i++)
+        if (memcmp(hay + i, needle, m) == 0) return hay + i;
+    return NULL;
+}
+
+/* Reads until `needle` shows up or the time runs out.  Replies arrive split
+   across reads, so everything is accumulated and searched as one string. */
+static int await(const char *needle, int timeout_ms)
+{
+    uint64_t deadline = sc_time_ns() + (uint64_t)timeout_ms * 1000000ull;
+
+    for (;;) {
+        char     bytes[4096];
+        uint64_t now = sc_time_ns();
+        int      n;
+
+        if (g_in.len && find(g_in.data, g_in.len, needle)) return 1;
+        now = sc_time_ns();
+        if (now >= deadline) return 0;
+        n = sc_console_read(bytes, sizeof bytes,
+                            (int)((deadline - now) / 1000000ull) + 1);
+        if (n > 0) sc_buf_append(&g_in, bytes, (size_t)n);
+    }
+}
+
+static void drain(void)
+{
+    char bytes[4096];
+
+    while (sc_console_read(bytes, sizeof bytes, 20) > 0)
+        ;
+    sc_buf_clear(&g_in);
+}
+
+/* ------------------------------------------------------- class round trip */
+
+/* Sends `query`, then a DA1 fence, and reports which of the two came back. */
+static const char *round_trip(const char *query, size_t qlen, const char *reply)
+{
+    sc_buf out;
+
+    memset(&out, 0, sizeof out);
+    drain();
+    sc_buf_append(&out, query, qlen);
+    sc_buf_puts(&out, "\x1b[c");            /* the fence */
+    emit(&out);
+    sc_buf_free(&out);
+
+    if (await(reply, 400)) return "answered";
+    /* The fence has had the same 400 ms; if it landed, the terminal is awake
+       and simply never produced this reply. */
+    return await("\x1b[?", 100) ? "no reply (but it answered the fence)"
+                                : "silent (it answered nothing)";
+}
+
+/* ------------------------------------------------------------ draw tests */
+
+static uint8_t *flat_rgb(int w, int h, size_t *n)
+{
+    uint8_t *rgb;
+
+    *n = (size_t)w * (size_t)h * 3;
+    rgb = sc_xmalloc(*n);
+    for (size_t i = 0; i < *n; i += 3) {
+        rgb[i] = 200; rgb[i + 1] = 40; rgb[i + 2] = 40;
+    }
+    return rgb;
+}
+
+/* Each of these draws a flat red rectangle, and deliberately omits the flag
+   that would keep the cursor still -- movement is the measurement. */
+static void img_kitty(sc_buf *out, int w, int h)
+{
+    size_t   n, enc, off = 0;
+    uint8_t *rgb = flat_rgb(w, h, &n);
+    char    *b64 = sc_xmalloc(sc_base64_len(n));
+
+    enc = sc_base64_encode(rgb, n, b64);
+    /* Kitty carries a payload in 4096-byte chunks; m=1 means more follows. */
+    while (off < enc) {
+        size_t take = enc - off < 4096 ? enc - off : 4096;
+        int    more = off + take < enc;
+
+        if (off == 0) sc_buf_printf(out, "\x1b_Ga=T,f=24,s=%d,v=%d,m=%d;",
+                                    w, h, more);
+        else          sc_buf_printf(out, "\x1b_Gm=%d;", more);
+        sc_buf_append(out, b64 + off, take);
+        sc_buf_puts(out, "\x1b\\");
+        off += take;
+    }
+    free(rgb);
+    free(b64);
+}
+
+static void img_sixel(sc_buf *out, int w, int h)
+{
+    int bands = (h + 5) / 6;
+
+    sc_buf_printf(out, "\x1bPq\"1;1;%d;%d#0;2;78;16;16", w, h);
+    for (int b = 0; b < bands; b++) {
+        sc_buf_printf(out, "#0!%d~", w);    /* all six rows of the band set */
+        if (b + 1 < bands) sc_buf_puts(out, "-");
+    }
+    sc_buf_puts(out, "\x1b\\");
+}
+
+static void img_iterm(sc_buf *out, int w, int h)
+{
+    size_t   n, enc;
+    uint8_t *rgb = flat_rgb(w, h, &n);
+    sc_buf   png;
+    char    *b64;
+
+    memset(&png, 0, sizeof png);
+    sc_png_encode(&png, rgb, w, h);
+    b64 = sc_xmalloc(sc_base64_len(png.len));
+    enc = sc_base64_encode(png.data, png.len, b64);
+
+    sc_buf_printf(out, "\x1b]1337;File=inline=1;width=%dpx;height=%dpx;"
+                       "preserveAspectRatio=0;size=%zu:", w, h, png.len);
+    sc_buf_append(out, b64, enc);
+    sc_buf_append(out, "\x07", 1);
+    free(rgb);
+    free(b64);
+    sc_buf_free(&png);
+}
+
+typedef void (*img_fn)(sc_buf *, int, int);
+
+/* Home the cursor, draw, then ask where the cursor ended up.  Returns the row
+   it reports, or 0 if it never answered.  Row 1 means nothing was drawn. */
+static int draw_probe(img_fn fn, int w, int h, size_t *bytes)
+{
+    sc_buf      out;
+    const char *p;
+    int         row = 0;
+
+    memset(&out, 0, sizeof out);
+    drain();
+    sc_buf_puts(&out, "\x1b[2J\x1b[1;1H");
+    fn(&out, w, h);
+    *bytes = out.len;
+    sc_buf_puts(&out, "\x1b[6n");
+    emit(&out);
+    sc_buf_free(&out);
+
+    if (!await("R", 900)) return 0;
+    /* The reply is ESC [ row ; col R.  Take the first CSI in the buffer. */
+    p = find(g_in.data, g_in.len, "\x1b[");
+    if (!p || sscanf(p + 2, "%d", &row) != 1) row = 0;
+    return row;
+}
+
+static void draw_series(const char *name, img_fn fn)
+{
+    static const int SIZE[][2] = {
+        { 32, 32 }, { 160, 96 }, { 480, 288 }, { 960, 576 }, { 1600, 960 }
+    };
+    uint64_t dropped = sc_console_write_dropped();
+
+    say("");
+    say("  %s", name);
+    for (size_t i = 0; i < sizeof SIZE / sizeof *SIZE; i++) {
+        size_t bytes = 0;
+        int    row = draw_probe(fn, SIZE[i][0], SIZE[i][1], &bytes);
+
+        say("    %4dx%-4d %8zu bytes out   cursor row %-3d %s%s",
+            SIZE[i][0], SIZE[i][1], bytes, row,
+            row == 0 ? "no answer" : row == 1 ? "NOT DRAWN" : "drew",
+            sc_console_write_dropped() > dropped ? "  [WRITE TRUNCATED]" : "");
+        dropped = sc_console_write_dropped();
+    }
+}
+
+/* ------------------------------------------------------------------ main */
+
+int main(void)
+{
+    static const char CSIQ[]  = "\x1b[c";
+    static const char OSC11[] = "\x1b]11;?\x1b\\";
+    static const char DCSQ[]  = "\x1bP$qm\x1b\\";
+    static const char APCQ[]  = "\x1b_Gi=777,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\";
+
+    if (sc_console_init() != 0) {
+        fprintf(stderr, "passthru: stdin/stdout is not a console\n");
+        return 1;
+    }
+
+    say("");
+    say("sequence class round trip -- does a reply come back?");
+    say("  CSI  ESC [ c              %s",
+        round_trip(CSIQ, sizeof CSIQ - 1, "\x1b[?"));
+    say("  OSC  ESC ] 11 ; ? ST      %s",
+        round_trip(OSC11, sizeof OSC11 - 1, "\x1b]11;"));
+    say("  DCS  ESC P $ q m ST       %s",
+        round_trip(DCSQ, sizeof DCSQ - 1, "\x1bP"));
+    say("  APC  ESC _ G a=q ... ST   %s",
+        round_trip(APCQ, sizeof APCQ - 1, "\x1b_G"));
+
+    say("");
+    say("did it draw? -- an inline image moves the cursor, so we ask CSI 6n");
+    draw_series("kitty  (APC)", img_kitty);
+    draw_series("sixel  (DCS)", img_sixel);
+    draw_series("iterm2 (OSC)", img_iterm);
+
+    say("");
+    say("cursor row 1 means the terminal consumed the sequence and drew nothing;");
+    say("a size that draws below a size that does not is a length limit, and");
+    say("means the protocol works but a frame has to be chunked to fit it.");
+    say("");
+
+    sc_buf_free(&g_in);
+    sc_console_restore();
+    return 0;
+}
