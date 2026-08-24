@@ -125,7 +125,7 @@ int main(int argc, char **argv)
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--gfx") == 0 && i + 1 < argc) gfx_name = argv[++i];
         else if (strcmp(argv[i], "--help") == 0) {
-            puts("usage: termcheck [--gfx kitty|ansi]");
+            puts("usage: termcheck [--gfx kitty|sixel|ansi]");
             return 0;
         }
     }
@@ -186,12 +186,13 @@ int main(int argc, char **argv)
                       rgb_w, rgb_h, frames);
         sc_term_move(&out, term.rows - 3, 1);
         sc_term_clear_line(&out);
-        sc_buf_printf(&out, "kitty query: %-44s  pixel size: %s",
+        sc_buf_printf(&out, "kitty: %-46s  sixel: %-3s  pixel size: %s",
                       caps.graphics
                           ? "yes"
                           : (caps.answered
                                  ? "NO -- terminal replied, but not to the image query"
                                  : "NO -- terminal replied to nothing at all"),
+                      caps.sixel ? "yes" : "no",
                       replied ? "answered" : "no reply (fallback cell size)");
         sc_term_move(&out, term.rows - 2, 1);
         sc_term_clear_line(&out);
@@ -202,7 +203,8 @@ int main(int argc, char **argv)
         sc_term_move(&out, term.rows, 1);
         sc_term_clear_line(&out);
         sc_buf_puts(&out, "expect: orange border on all four sides, "
-                          "8 colour bars, sharp checkerboard.  q quits.");
+                          "8 colour bars, sharp checkerboard.  "
+                          "g cycles backend, q quits.");
         sc_term_flush(&out);
         frames++;
 
@@ -220,6 +222,24 @@ int main(int argc, char **argv)
                 }
                 if (ev.kind == SC_EV_GRAPHICS)
                     snprintf(draw_reply, sizeof draw_reply, "%s", ev.text);
+                /* Cycling in one run is the quickest way to find out which
+                   protocol actually reaches this terminal. */
+                if (ev.kind == SC_EV_KEY && ev.ch == 'g') {
+                    static const char *NAMES[] = { "kitty", "sixel", "ansi" };
+                    sc_gfx *ng;
+                    int cur = 0;
+                    for (int j = 0; j < 3; j++)
+                        if (strcmp(gfx->name, NAMES[j]) == 0) cur = j;
+                    ng = sc_gfx_create(NAMES[(cur + 1) % 3]);
+                    sc_buf_clear(&out);
+                    gfx->clear(gfx, &out);
+                    sc_term_flush(&out);
+                    gfx->destroy(gfx);
+                    gfx = ng;
+                    sc_gfx_kitty_set_verbose(gfx, 1);
+                    snprintf(draw_reply, sizeof draw_reply, "(none yet)");
+                    rgb_w = rgb_h = 0;      /* force the pattern to be rebuilt */
+                }
                 if (ev.kind == SC_EV_KEY && (ev.ch == 'q' || ev.ch == 'Q'))
                     quit = 1;
                 if (ev.kind == SC_EV_KEY && ev.ch == 'c' &&

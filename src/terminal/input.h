@@ -41,7 +41,8 @@ typedef struct {
     int        wheel;     /* +1 up, -1 down                */
 
     int        px_w, px_h;
-    int        ok;        /* SC_EV_GRAPHICS: the terminal said OK      */
+    int        ok;        /* SC_EV_GRAPHICS: the terminal said OK
+                             SC_EV_DA:       it listed Sixel support   */
     char       text[32];  /* SC_EV_GRAPHICS: its reply, e.g. "EINVAL"  */
 } sc_input_event;
 

@@ -32,6 +32,7 @@ int  sc_term_set_pixel_size(sc_term *t, int px_w, int px_h);
 typedef struct {
     int answered;    /* replied to anything at all                    */
     int graphics;    /* acknowledged the Kitty graphics query         */
+    int sixel;       /* listed Sixel among its device attributes      */
     int px_w, px_h;  /* text area in pixels, 0 if that went unanswered */
 } sc_term_caps;
 

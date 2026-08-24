@@ -149,6 +149,10 @@ static int parse_csi(sc_input *in, sc_input_event *ev, int *produced)
     if (priv == '?' && final == 'c') {            /* DA1 reply */
         memset(ev, 0, sizeof *ev);
         ev->kind = SC_EV_DA;
+        /* Attribute 4 is Sixel.  Worth having: unlike the Kitty query this
+           one travels as CSI, so it survives paths that eat APC. */
+        for (int k = 0; k < np; k++)
+            if (params[k] == 4) ev->ok = 1;
         *produced = 1;
         return i;
     }

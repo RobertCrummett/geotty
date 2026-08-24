@@ -45,6 +45,12 @@ through the real parser into the real handlers:
   a warm view must need no reads at all
 - the Kitty and half-block escape sequences, structurally, including the
   support query and that verbose mode really does unmute the transmit
+- Sixel end to end: eight image sizes, including ones that do not divide into
+  six-row bands, encoded and then decoded again by a decoder written against
+  the format rather than against our encoder, every channel compared within
+  the one step of 100 levels the format can represent; plus an image with more
+  distinct colours than the palette holds, which must fall back to a coarser
+  grid rather than fail or truncate
 - that switching backend sizes the new one, and that the half-block backend
   keeps its own 1x2 cell rather than being given the font's
 
@@ -121,6 +127,21 @@ to fully sharp. On fast local storage synchronous is competitive and is one
 flag away; the reason workers are the default is the bound rather than the
 average, and the bound is what matters on a slow disk or a network share.
 
+Encoding the frame is separate from rendering it, and `--gfx` times that too:
+
+    build\rvbench.exe --size 1896x1075 --gfx sixel data\survey.rvr
+
+| Backend    | Encode  | Bytes per frame | Resolution       |
+|------------|---------|-----------------|------------------|
+| kitty      |  3.1 ms | 8.0 MB          | full             |
+| sixel      | 16.4 ms | 0.9 MB          | full, 101 levels |
+| half-block |  0.7 ms | 0.15 MB         | 158x86 pixels    |
+
+The half-block figure is not comparable: it is cheap because it draws 13,588
+pixels where the others draw two million. Sixel costs the most to produce and
+the least to transmit, which is the trade that matters when a terminal has to
+parse it.
+
 Startup including the first frame is 21-26 ms and does not depend on file
 size. Peak working set while panning the 21.3 GB dataset with a 256 MB budget
 is 51.5 MB; the cache reserves its budget but only touches what it uses, and
@@ -133,7 +154,7 @@ The terminal layer is the one part that cannot be tested without a terminal.
 of guessed at:
 
     build\termcheck.exe
-    build\termcheck.exe --gfx ansi
+    build\termcheck.exe --gfx sixel
 
 It reports the cell grid, the cell size in pixels, what the terminal said when
 asked about its capabilities, and the terminal's reply to each image it draws.
@@ -146,14 +167,18 @@ the terminal actually said.
 Read the two report lines first — they decide whether the rest is worth
 looking at:
 
-- **`kitty query: yes`** — the protocol reaches the terminal. If the test
+Press `g` to cycle Kitty, Sixel and half-blocks in one run -- the quickest way
+to find which protocol actually reaches this terminal.
+
+- **`kitty: yes`** — the protocol reaches the terminal. If the test
   pattern is still missing, the fault is ours, and the *reply to the last
   drawn image* line says which key the terminal objected to.
-- **`kitty query: NO -- terminal replied, but not to the image query`** — the
+- **`kitty: NO -- terminal replied, but not to the image query`** — the
   terminal is answering queries, so the graphics query was seen and declined.
   Either it has no Kitty support or something between us and it is eating APC
-  sequences. On Windows that something is usually ConPTY. Use `--gfx ansi`.
-- **`kitty query: NO -- terminal replied to nothing at all`** — nothing is
+  sequences. On Windows that something is ConPTY. Check the `sixel:` field on
+  the same line and press `g` to try it.
+- **`kitty: NO -- terminal replied to nothing at all`** — nothing is
   getting back, so the pixel-size query will have failed too and the cell size
   is a guess. Check that this really is a terminal and not a pipe.
 

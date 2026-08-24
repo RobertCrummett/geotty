@@ -123,6 +123,7 @@ void sc_term_probe(sc_term *t, sc_term_caps *caps, int timeout_ms)
                 sc_term_set_pixel_size(t, ev.px_w, ev.px_h);
             } else if (ev.kind == SC_EV_DA) {
                 caps->answered = 1;
+                caps->sixel = ev.ok;
                 done = 1;
                 break;
             }

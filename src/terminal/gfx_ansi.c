@@ -77,6 +77,7 @@ sc_gfx *sc_gfx_create(const char *name)
 {
     if (name && strcmp(name, "ansi") == 0) return sc_gfx_ansi_create();
     if (name && strcmp(name, "kitty") == 0) return sc_gfx_kitty_create();
+    if (name && strcmp(name, "sixel") == 0) return sc_gfx_sixel_create();
     if (name && *name) return NULL;
     return sc_gfx_kitty_create();
 }

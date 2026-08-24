@@ -37,6 +37,7 @@ struct sc_gfx {
 };
 
 sc_gfx *sc_gfx_kitty_create(void);
+sc_gfx *sc_gfx_sixel_create(void);
 sc_gfx *sc_gfx_ansi_create(void);
 
 /* Appends the Kitty graphics support query.  The reply arrives through the

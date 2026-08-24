@@ -39,7 +39,8 @@ One pass, no incremental state:
   number of decoded tiles, evicts the least recently used one, and serves
   misses on worker threads so a frame never waits on the disk.
 - The **gfx backend** turns the framebuffer into escape sequences. Kitty
-  graphics is the primary path; half-block characters are the fallback.
+  graphics is the primary path, Sixel the one that usually survives ConPTY,
+  and half-block characters the fallback that works anywhere.
 
 A frame is built entirely into one `sc_buf` and written with a single call,
 so a frame never tears.
@@ -78,22 +79,56 @@ seen and declined rather than merely slow. Without that backstop there is no
 way to distinguish a terminal that has no pixel graphics from one that simply
 has not answered yet, and the difference decides which backend to use.
 
-This matters more on Windows than elsewhere. A console program does not talk
-to the terminal directly: ConPTY sits in between, and it does not necessarily
-forward APC sequences, which is what the Kitty protocol is made of. A terminal
-can therefore support the protocol perfectly and still never see it. The probe
-reports the same result either way, and that result is the correct one — do
-not use Kitty graphics here.
+This matters more on Windows than elsewhere, and it is not hypothetical. On
+the development machine — WezTerm, which implements Kitty graphics — the probe
+answers the pixel-size query and DA1 but never answers the graphics query, and
+565 consecutive image draws with replies unmuted produced no reply either. A
+console program does not talk to the terminal directly: ConPTY sits in
+between, and it does not forward the APC sequences the Kitty protocol is built
+from. The terminal supports the protocol and never receives it.
 
-A backend that was not named on the command line is then chosen from the
-answer. An explicit `--gfx` is an instruction, not a preference, and is never
-overridden: someone debugging the Kitty path needs to be able to select it on
-a terminal that has just denied supporting it.
+That is the reason there are three backends rather than two. Sixel travels as
+DCS, a different sequence class, and is reported through DA1, which is CSI and
+therefore survives the same path. So the order is Kitty, then Sixel, then
+half-blocks: each step down is a step the previous one could not take.
+
+A backend that was not named on the command line is chosen from the answer. An
+explicit `--gfx` is an instruction, not a preference, and is never overridden:
+someone debugging the Kitty path needs to be able to select it on a terminal
+that has just denied supporting it.
 
 `termcheck` deliberately does not switch backends, since hiding the problem is
 the opposite of its purpose. It also stops suppressing the terminal's replies
 to ordinary draws — the viewer sends `q=2` because it does not want a reply
 per frame, but that also silences the reason an image was rejected.
+
+## Encoding a frame
+
+The three backends cost very differently, measured at 1896x1075 (a 158x43
+grid at 12x25 pixels per cell) on the 89 MB survey raster:
+
+| Backend    | Encode  | Bytes per frame | Resolution        |
+|------------|---------|-----------------|-------------------|
+| kitty      | 3.1 ms  | 8.0 MB          | full              |
+| sixel      | 16.4 ms | 0.9 MB          | full, 101 levels  |
+| half-block | 0.7 ms  | 0.15 MB         | 158x86 pixels     |
+
+Kitty is trivial to produce because it is just base64 of the framebuffer.
+Sixel costs real work: the frame must be reduced to a 256-colour palette and
+then emitted once per colour per six-row band. It repays that with an order of
+magnitude fewer bytes, which matters when the terminal has to parse them.
+
+Two things made the Sixel encoder fast enough to use. Colour components are
+quantised through a 256-entry lookup table rather than three divisions per
+pixel. More importantly, each band is turned into a list of (column, colour)
+entries and counting-sorted by colour, instead of scanning every colour's full
+column span: a colour's span often stretches across most of a band while the
+colour appears in only a handful of columns, and scanning the span was two
+thirds of the time. Together those took a frame from 27 ms to 16 ms with
+byte-identical output.
+
+The half-block figure is not comparable — it is cheap because it draws 13,588
+pixels where the others draw two million.
 
 ## Terminal input
 

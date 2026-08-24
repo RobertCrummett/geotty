@@ -14,6 +14,7 @@
 #include "data/tilecache.h"
 #include "platform/platform.h"
 #include "render/render.h"
+#include "terminal/gfx.h"
 #include "ui/view.h"
 #include "util/util.h"
 
@@ -29,6 +30,7 @@ static const char USAGE[] =
     "  --auto          contrast from the visible samples, not the whole file\n"
     "  --cache MB      tile cache budget (default 256)\n"
     "  --workers N     tile reader threads (default 0, synchronous)\n"
+    "  --gfx BACKEND   also time encoding the frame: kitty, sixel or ansi\n"
     "  --ppm FILE      write the last frame\n";
 
 static int parse_pair(const char *s, double *x, double *y)
@@ -54,6 +56,7 @@ static int parse_size(const char *s, int *w, int *h)
 int main(int argc, char **argv)
 {
     const char *path = NULL, *ppm = NULL, *cmap_name = "viridis";
+    const char *gfx_name = NULL;
     int w = 1200, h = 800, frames = 30, pan = 0, autorange = 0, workers = 0;
     double zoom = 0.0, cx = -1, cy = -1;
     size_t cache_mb = 256;
@@ -86,6 +89,7 @@ int main(int argc, char **argv)
         else if (strcmp(a, "--workers") == 0 && i + 1 < argc) workers = atoi(argv[++i]);
         else if (strcmp(a, "--cmap") == 0 && i + 1 < argc) cmap_name = argv[++i];
         else if (strcmp(a, "--cache") == 0 && i + 1 < argc) cache_mb = (size_t)atoi(argv[++i]);
+        else if (strcmp(a, "--gfx") == 0 && i + 1 < argc) gfx_name = argv[++i];
         else if (strcmp(a, "--ppm") == 0 && i + 1 < argc) ppm = argv[++i];
         else if (a[0] == '-' && a[1]) { fprintf(stderr, "rvbench: unknown option %s\n", a); return 2; }
         else path = a;
@@ -156,6 +160,33 @@ int main(int argc, char **argv)
            "%lld evictions\n",
            st.resident, st.capacity, st.bytes / 1048576.0,
            (long long)st.hits, (long long)st.misses, (long long)st.evictions);
+
+    /* The renderer is only half the frame: the escape sequence that carries it
+       has to be built too, and Sixel is much more work than the others. */
+    if (gfx_name) {
+        sc_gfx *g = sc_gfx_create(gfx_name);
+        sc_buf b;
+        uint64_t etotal = 0, eworst = 0;
+
+        if (!g) { fprintf(stderr, "rvbench: unknown backend %s\n", gfx_name); return 1; }
+        memset(&b, 0, sizeof b);
+        g->cell_w = 10;
+        g->cell_h = 20;
+        for (int f = 0; f < frames; f++) {
+            uint64_t dt;
+            sc_buf_clear(&b);
+            t0 = sc_time_ns();
+            g->draw(g, &b, img.rgb, img.w, img.h);
+            dt = sc_time_ns() - t0;
+            etotal += dt;
+            if (dt > eworst) eworst = dt;
+        }
+        printf("%s encode: mean %.2f ms, worst %.2f ms, %.1f KB per frame\n",
+               g->name, (double)etotal / frames / 1e6, (double)eworst / 1e6,
+               b.len / 1024.0);
+        sc_buf_free(&b);
+        g->destroy(g);
+    }
 
     if (ppm) {
         FILE *fp = fopen(ppm, "wb");

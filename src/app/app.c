@@ -611,12 +611,16 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
     sc_term_probe(&a->term, &a->caps, 250);
     if (!a->gfx_explicit && !a->caps.graphics &&
         strcmp(a->gfx->name, "kitty") == 0) {
-        sc_gfx *g = sc_gfx_ansi_create();
+        /* Sixel before half-blocks: it is real pixels, and it travels as DCS,
+           which gets through paths that drop the APC that Kitty needs. */
+        sc_gfx *g = a->caps.sixel ? sc_gfx_sixel_create() : sc_gfx_ansi_create();
         a->gfx->destroy(a->gfx);
         a->gfx = g;
-        status(a, a->caps.answered
-                      ? "no Kitty graphics here; using the half-block backend"
-                      : "terminal did not answer; using the half-block backend");
+        status(a, a->caps.sixel
+                      ? "no Kitty graphics here; using Sixel"
+                      : (a->caps.answered
+                             ? "no pixel graphics here; using half-blocks"
+                             : "terminal did not answer; using half-blocks"));
     }
     sync_cell_size(a);
     if (!a->caps.px_w) sc_term_query_pixel_size();

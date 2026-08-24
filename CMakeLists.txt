@@ -41,6 +41,7 @@ add_library(scintilla_core STATIC
     src/terminal/input.c
     src/terminal/gfx_ansi.c
     src/terminal/gfx_kitty.c
+    src/terminal/gfx_sixel.c
     src/app/app.c
     src/platform/windows/plat_win.c
 )

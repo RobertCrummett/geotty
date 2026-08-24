@@ -348,8 +348,10 @@ static void test_commands(void)
     /* Switching backends must size the new one, not leave it at its default
        until the next pixel-size reply happens to arrive. */
     CHECK(a.gfx->cell_w == a.term.cell_w && a.gfx->cell_h == a.term.cell_h);
-    CHECK(sc_app_command(&a, "gfx sixel") == -1);
-    CHECK(strcmp(a.gfx->name, "kitty") == 0);   /* unchanged after a refusal */
+    CHECK(sc_app_command(&a, "gfx sixel") == 0);
+    CHECK(strcmp(a.gfx->name, "sixel") == 0);
+    CHECK(sc_app_command(&a, "gfx iterm2") == -1);
+    CHECK(strcmp(a.gfx->name, "sixel") == 0);   /* unchanged after a refusal */
 
     CHECK(a.quit == 0);
     CHECK(sc_app_command(&a, "q") == 0);
@@ -597,6 +599,163 @@ static void test_progressive_refinement(void)
 
 /* ------------------------------------------------------------------ gfx */
 
+/* A Sixel decoder, written against the format rather than against our
+   encoder, so that a round trip actually proves something.  Returns 0 on
+   success and fills rgb with what a terminal would have painted. */
+static int sixel_decode(const char *s, uint8_t *rgb, int w, int h)
+{
+    int pal[256][3];
+    int x = 0, band = 0, colour = 0;
+
+    memset(pal, 0, sizeof pal);
+    memset(rgb, 0, (size_t)w * h * 3);
+
+    if (strncmp(s, "\x1bP", 2) != 0) return -1;
+    while (*s && *s != 'q') s++;
+    if (*s != 'q') return -1;
+    s++;
+    if (*s == '"') {                       /* raster attributes */
+        while (*s && *s != '#' && *s != '-' && *s != '$' && *s != 0x1b) s++;
+    }
+
+    while (*s && *s != 0x1b) {
+        if (*s == '#') {
+            int n = 0, r, gg, bb;
+            s++;
+            while (*s >= '0' && *s <= '9') n = n * 10 + (*s++ - '0');
+            if (n < 0 || n > 255) return -1;
+            if (*s == ';') {               /* a definition, not a selection */
+                int mode = 0;
+                s++;
+                while (*s >= '0' && *s <= '9') mode = mode * 10 + (*s++ - '0');
+                if (mode != 2 || *s != ';') return -1;
+                s++;
+                r = 0;  while (*s >= '0' && *s <= '9') r  = r  * 10 + (*s++ - '0');
+                if (*s++ != ';') return -1;
+                gg = 0; while (*s >= '0' && *s <= '9') gg = gg * 10 + (*s++ - '0');
+                if (*s++ != ';') return -1;
+                bb = 0; while (*s >= '0' && *s <= '9') bb = bb * 10 + (*s++ - '0');
+                /* Back from sixel's 0..100 to 0..255. */
+                pal[n][0] = (r * 255 + 50) / 100;
+                pal[n][1] = (gg * 255 + 50) / 100;
+                pal[n][2] = (bb * 255 + 50) / 100;
+            }
+            colour = n;
+            continue;
+        }
+        if (*s == '$') { x = 0; s++; continue; }
+        if (*s == '-') { x = 0; band++; s++; continue; }
+        if (*s == '!') {
+            int n = 0;
+            s++;
+            while (*s >= '0' && *s <= '9') n = n * 10 + (*s++ - '0');
+            if (*s < 0x3f || *s > 0x7e) return -1;
+            for (int i = 0; i < n; i++) {
+                int bits = *s - 0x3f;
+                for (int k = 0; k < 6; k++) {
+                    int y = band * 6 + k;
+                    if ((bits & (1 << k)) && x < w && y < h) {
+                        uint8_t *p = rgb + ((size_t)y * w + x) * 3;
+                        p[0] = (uint8_t)pal[colour][0];
+                        p[1] = (uint8_t)pal[colour][1];
+                        p[2] = (uint8_t)pal[colour][2];
+                    }
+                }
+                x++;
+            }
+            s++;
+            continue;
+        }
+        if (*s >= 0x3f && *s <= 0x7e) {
+            int bits = *s - 0x3f;
+            for (int k = 0; k < 6; k++) {
+                int y = band * 6 + k;
+                if ((bits & (1 << k)) && x < w && y < h) {
+                    rgb[((size_t)y * w + x) * 3 + 0] = (uint8_t)pal[colour][0];
+                    rgb[((size_t)y * w + x) * 3 + 1] = (uint8_t)pal[colour][1];
+                    rgb[((size_t)y * w + x) * 3 + 2] = (uint8_t)pal[colour][2];
+                }
+            }
+            x++;
+            s++;
+            continue;
+        }
+        return -1;                          /* nothing else is legal here */
+    }
+    return (s[0] == 0x1b && s[1] == '\\') ? 0 : -1;
+}
+
+/* Sixel carries colour as percentages, so a channel can only land within
+   half a step of 100 levels.  Anything worse than that is our fault. */
+#define SIXEL_TOL 2
+
+static void test_sixel_roundtrip(void)
+{
+    static const int SIZES[][2] = {
+        {1, 1}, {7, 1}, {1, 7}, {16, 6}, {17, 13}, {64, 37}, {31, 6}, {96, 96}
+    };
+    sc_gfx *g = sc_gfx_sixel_create();
+    sc_buf b;
+
+    memset(&b, 0, sizeof b);
+
+    for (size_t si = 0; si < sizeof SIZES / sizeof SIZES[0]; si++) {
+        int w = SIZES[si][0], h = SIZES[si][1];
+        uint8_t *src = sc_xmalloc((size_t)w * h * 3);
+        uint8_t *got = sc_xmalloc((size_t)w * h * 3);
+        int worst = 0;
+
+        /* Smooth-ish data from a colormap, which is what the viewer actually
+           produces, plus a few flat regions to exercise the run encoding. */
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                const sc_colormap *cm = sc_colormap_by_name("viridis");
+                int t = (x * 255) / (w > 1 ? w - 1 : 1);
+                uint8_t *p = src + ((size_t)y * w + x) * 3;
+                if (y % 5 == 0) t = 128;              /* a flat row */
+                p[0] = cm->rgb[t][0];
+                p[1] = cm->rgb[t][1];
+                p[2] = cm->rgb[t][2];
+            }
+        }
+
+        sc_buf_clear(&b);
+        g->draw(g, &b, src, w, h);
+        CHECK(sixel_decode(b.data, got, w, h) == 0);
+
+        for (size_t i = 0; i < (size_t)w * h * 3; i++) {
+            int d = (int)src[i] - (int)got[i];
+            if (d < 0) d = -d;
+            if (d > worst) worst = d;
+        }
+        CHECK(worst <= SIXEL_TOL);
+
+        free(src);
+        free(got);
+    }
+
+    /* More distinct colours than the palette can hold: the encoder must fall
+       back to a coarser grid rather than fail or truncate. */
+    {
+        int w = 64, h = 24;
+        uint8_t *src = sc_xmalloc((size_t)w * h * 3);
+        uint8_t *got = sc_xmalloc((size_t)w * h * 3);
+        for (size_t i = 0; i < (size_t)w * h; i++) {
+            src[i * 3 + 0] = (uint8_t)(i * 7);
+            src[i * 3 + 1] = (uint8_t)(i * 13);
+            src[i * 3 + 2] = (uint8_t)(i * 29);
+        }
+        sc_buf_clear(&b);
+        g->draw(g, &b, src, w, h);
+        CHECK(sixel_decode(b.data, got, w, h) == 0);
+        free(src);
+        free(got);
+    }
+
+    g->destroy(g);
+    sc_buf_free(&b);
+}
+
 /* The escape sequences are checked structurally: they are the one thing that
    cannot be verified without a terminal, so at least verify the framing. */
 static void test_gfx_output(void)
@@ -715,6 +874,7 @@ void sc_tests_interaction(void)
     test_headless_render();
     test_progressive_refinement();
     test_gfx_output();
+    test_sixel_roundtrip();
 
     remove(TMPFILE);
 }
