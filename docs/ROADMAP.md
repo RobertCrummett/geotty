@@ -180,7 +180,13 @@ closed.
   a companion tool by design and not a dependency.
 
 **Exit:** a real survey GeoTIFF from an external source opens as fast as an
-equivalent `.rvr`, with correct extents, nodata and value range.
+equivalent `.rvr`, with correct extents, nodata and value range. **Met, with
+one number to keep an eye on.** On the same 6000x6000 raster: `.rvr` shows
+data in 3.2 ms and resolves in 6.2; an uncompressed GeoTIFF 3.8 and 9.2; a
+Deflate one with the floating-point predictor 6.5 and 40.2. Steady-state
+panning is 5.3 ms for all three. The 40 ms is decompression of cold tiles and
+is the only figure outside its budget; it is the price of the format, and the
+viewer stays responsive throughout because the first frame never waits for it.
 
 ### Phase C — Real coordinates
 
@@ -250,6 +256,7 @@ These are the numbers a change must not regress:
 | Startup to first frame | < 200 ms | instant on a 21 GB file |
 | Frame, cached | < 16 ms | 3-6 ms (Kitty encode 2.9 ms) |
 | Frame, cold at 1:1 | real data < 20 ms | 8-9 ms, resolved by 17-18 ms |
+| Frame, cold, Deflate GeoTIFF | real data < 20 ms | 6.5 ms, resolved by 40 ms |
 | Key to redraw | < 1 frame | met |
 | Memory | cache budget plus one frame | met, `--cache MB` |
 

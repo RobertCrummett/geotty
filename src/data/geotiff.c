@@ -283,7 +283,8 @@ static int read_level(sc_tiff *t, int dir, level *l, char *err, int errsz)
  * into one plane per byte position -- which is what makes floating point
  * compress at all, since the exponent bytes of neighbouring samples are
  * usually identical while the mantissa bytes are not. */
-static void unpredict_row(const level *l, uint8_t *row, int64_t cols)
+static void unpredict_row(const level *l, uint8_t *row, int64_t cols,
+                          uint8_t *scratch)
 {
     int      ss = sample_bytes(l);
     int64_t  stride = l->planar == 2 ? 1 : l->spp;
@@ -328,15 +329,13 @@ static void unpredict_row(const level *l, uint8_t *row, int64_t cols)
 
     if (l->predictor == 3) {
         int64_t  total = n * ss;
-        uint8_t *tmp;
+        uint8_t *tmp = scratch;
 
         for (i = 1; i < total; i++) row[i] = (uint8_t)(row[i] + row[i - 1]);
 
         /* The planes hold the most significant byte of every sample, then the
            next, and so on, so a sample is reassembled big-endian first and
            then put into the order the rest of this file expects. */
-        tmp = malloc((size_t)total);
-        if (!tmp) return;
         memcpy(tmp, row, (size_t)total);
         for (i = 0; i < n; i++) {
             uint8_t be[8];
@@ -349,7 +348,6 @@ static void unpredict_row(const level *l, uint8_t *row, int64_t cols)
             for (k = 0; k < ss; k++)
                 row[i * ss + k] = l->swap ? be[k] : be[ss - 1 - k];
         }
-        free(tmp);
     }
 }
 
@@ -413,11 +411,22 @@ static int gather_block(sc_tiff *t, const level *l, int band,
         return -1;
     }
     if (l->predictor != 1) {
-        int64_t rr;
-        int64_t row_bytes = cols * (l->planar == 2 ? 1 : l->spp) *
-                            sample_bytes(l);
+        int64_t  rr;
+        int64_t  row_bytes = cols * (l->planar == 2 ? 1 : l->spp) *
+                             sample_bytes(l);
+        /* One scratch row for the whole block.  Allocating it per row cost
+           more than the arithmetic did: a tile is 256 rows and a frame is
+           fifty tiles, which was thirteen thousand allocations per frame. */
+        uint8_t *scratch = l->predictor == 3
+                               ? malloc((size_t)row_bytes) : NULL;
+
+        if (l->predictor == 3 && !scratch) {
+            free(raw);
+            return -1;
+        }
         for (rr = 0; rr < rows; rr++)
-            unpredict_row(l, raw + rr * row_bytes, cols);
+            unpredict_row(l, raw + rr * row_bytes, cols, scratch);
+        free(scratch);
     }
 
     /* Intersection of the block with the window, in image coordinates. */

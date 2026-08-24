@@ -121,14 +121,38 @@ TIFF and BigTIFF; and each overview level matched the average of the block
 beneath it to the last bit, which is the check that catches a pyramid indexed
 one level out.
 
+### What compression costs
+
+Two files of the same 6000x6000 float raster, both with overviews, fitted to
+1200x800 and panned twenty frames:
+
+    uncompressed          3.8 ms to first pixels,   9.2 ms fully resolved
+    deflate + predictor   6.5 ms to first pixels,  40.2 ms fully resolved
+    steady-state pan      5.3 ms mean either way
+
+The decompression is the difference, and it is worth knowing how ours compares
+with the library we did not link. On 16 MB of raster-shaped float data --
+which compresses about 1.14 to 1 and is therefore almost all literals:
+
+    zlib   262 MB/s
+    ours   195 MB/s      (106 MB/s before the nine-bit lookup table)
+
+On highly compressible data, where long matches dominate and the Huffman
+decoder matters less, ours reaches 790 MB/s against zlib's 1309. Three
+quarters of zlib's speed for a decoder that fits on three screens is the trade
+this project is happy with; the next lever, if one is ever needed, is a wider
+table and a dedicated literal loop.
+
 ### What overviews are worth
 
 Measured with `rvbench` on the same 6000x6000 float raster written twice, once
 with `gdaladdo -r average 2 4 8 16 32` and once without, fitted to a 1200x800
 view:
 
-    buildvbench.exe --frames 3 --workers 2 big_ovr.tif
-    buildvbench.exe --frames 3 --workers 2 big_noovr.tif
+    build
+vbench.exe --frames 3 --workers 2 big_ovr.tif
+    build
+vbench.exe --frames 3 --workers 2 big_noovr.tif
 
     with overviews     3.8 ms to first pixels,  50 tiles,  12.5 MB resident
     without          149.3 ms to first pixels, 576 tiles, 144.0 MB resident
