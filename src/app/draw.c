@@ -191,7 +191,11 @@ static void render_stats(sc_app *a, sc_buf *out)
                       (long long)cs.evictions,
                       100.0 * (double)cs.hits / (double)(cs.hits + cs.misses));
     else
-        sc_buf_printf(out, "    nothing read yet\n");
+        /* Empty is a true answer and a useless one.  Say what would make it
+           measure something rather than leaving somebody to guess that this
+           tool has to be given work before it can report on it. */
+        sc_buf_printf(out, "    nothing read yet -- put a --render or a"
+                           " --print value ahead of this one\n");
     sc_buf_printf(out, "    %d loading, %d pending\n", cs.loading, a->pending);
     if (a->workers > 0)
         sc_buf_printf(out, "    %d reader thread%s\n", a->workers,
@@ -213,7 +217,8 @@ static void render_stats(sc_app *a, sc_buf *out)
                            "%.1f min, %.1f mean, %.1f max\n",
                       a->frame_ms, have, lo, sum / have, hi);
     } else {
-        sc_buf_printf(out, "    none drawn yet\n");
+        sc_buf_printf(out, "    none drawn to a terminal yet"
+                           "   (rvbench times a headless render)\n");
     }
     sc_buf_printf(out, "\n");
 

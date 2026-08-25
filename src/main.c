@@ -150,6 +150,7 @@ int main(int argc, char **argv)
     sc_app app;
     char err[512] = {0};
     int i;
+    int render_failed = 0;
 
     memset(&cfg, 0, sizeof cfg);
 
@@ -311,7 +312,17 @@ int main(int argc, char **argv)
         fprintf(stderr, "rv: %s\n", err[0] ? err : "cannot open dataset");
         return 1;
     }
-    /* Before --render, so that a run doing both prints what it drew. */
+    /* Drawn before the questions are answered, so that a run doing both
+       reports what it drew rather than what it had not yet drawn.  The
+       comment here used to claim that and the order used to defeat it:
+       --print stats asks about the cache and the frames, and both are empty
+       until something has been drawn.  A failure is held back rather than
+       reported here, so that asking a question and drawing a picture in one
+       run still answers the question when the picture cannot be written. */
+    if (cfg.render_to &&
+        sc_app_write_png(&app, cfg.render_to, err, sizeof err) != 0)
+        render_failed = 1;
+
     for (i = 0; i < cfg.nprints; i++) {
         sc_buf text;
 
@@ -329,7 +340,7 @@ int main(int argc, char **argv)
     }
 
     if (cfg.render_to) {
-        if (sc_app_write_png(&app, cfg.render_to, err, sizeof err) != 0) {
+        if (render_failed) {
             fprintf(stderr, "rv: %s\n", err);
             sc_app_close(&app);
             return 1;
