@@ -192,6 +192,7 @@ void sc_term_probe(sc_term *t, sc_term_caps *caps, int timeout_ms)
             } else if (ev.kind == SC_EV_PIXELSIZE) {
                 sc_log("probe: pixel size after %.1f ms",
                        (double)(sc_time_ns() - sent) / 1e6);
+                if (sc_time_ns() - sent < 5000000ull) caps->px_local = 1;
                 caps->px_w = ev.px_w;
                 caps->px_h = ev.px_h;
                 sc_term_set_pixel_size(t, ev.px_w, ev.px_h);

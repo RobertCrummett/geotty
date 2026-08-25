@@ -170,15 +170,26 @@ static void render_stats(sc_app *a, sc_buf *out)
                       a->gfx->name, a->term.cols, a->term.rows,
                       a->gfx->cell_w, a->gfx->cell_h,
                       sc_term_cell_forced(&a->term) ? "  (set by hand)"
-                                                    : "  (from the terminal)");
+                      : a->caps.px_local ? "  (from ConPTY, not the terminal)"
+                                         : "  (from the terminal)");
     }
     sc_buf_printf(out, "    framebuffer %dx%d\n", a->img.w, a->img.h);
-    if (a->term_active)
+    if (a->term_active) {
         sc_buf_printf(out, "    query answered %s, sixel %s, "
                            "kitty graphics %s\n",
                       a->caps.answered ? "yes" : "no",
                       a->caps.sixel ? "yes" : "no",
                       a->caps.graphics ? "yes" : "no");
+        /* Who answered, which is not the same question and is usually the
+           more useful one.  A reply that came back faster than anything
+           could travel was written by ConPTY, and describes ConPTY: the
+           Sixel bit then says whether the *pipe* will carry Sixel rather
+           than whether the terminal can draw it.  That is the right thing
+           to switch on, and the wrong thing to report as the terminal's. */
+        if (a->caps.da_local)
+            sc_buf_printf(out, "      attributes came from ConPTY, not the "
+                               "terminal\n");
+    }
     else
         sc_buf_printf(out, "    nothing was asked\n");
     /* How many colours the stream is allowed to ask for, and where that

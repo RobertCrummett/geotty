@@ -2744,6 +2744,70 @@ static void test_narrow_live_panels(void)
     remove(TMPFILE);
 }
 
+/* The diagnostics say who answered, not only what the answer was.
+ *
+ * On Windows most of these questions can be answered by ConPTY without ever
+ * reaching the terminal, and the reply is indistinguishable from a real one
+ * except by how fast it came back.  It matters for every conclusion drawn
+ * from the panel: a cell size from ConPTY is a nominal 10x20 and explains a
+ * soft picture, and a Sixel bit from ConPTY describes what the pipe will
+ * carry rather than what the terminal can draw.  Reporting either as the
+ * terminal's sent this project's own documentation wrong twice. */
+static void test_stats_says_who_answered(void)
+{
+    sc_app a;
+    sc_buf out;
+
+    sc_test_group("the diagnostics say who answered");
+
+    /* 256x256, which is what the groups after this one expect to find.
+       TMPFILE is shared: a group either leaves it as it found it or removes
+       it, and this one leaves it, because several later groups open it
+       without writing it first.  Writing a 32x32 here cost four of them. */
+    write_ramp(TMPFILE, 256, 256);
+    if (open_app(&a) != 0) return;
+    memset(&out, 0, sizeof out);
+
+    /* Pretend a terminal is attached, because the provenance only exists
+       when something was asked.  Nothing here touches the console: the
+       panel reads these fields and prints them. */
+    a.term_active = 1;
+    a.caps.answered = 1;
+
+    /* Answers that travelled. */
+    a.caps.da_local = 0;
+    a.caps.px_local = 0;
+    sc_buf_clear(&out);
+    CHECK(sc_app_print(&a, "stats", &out) == 0);
+    CHECK(memmem_ascii(out.data, out.len, "(from the terminal)"));
+    CHECK(!memmem_ascii(out.data, out.len, "came from ConPTY"));
+    CHECK(!memmem_ascii(out.data, out.len, "from ConPTY, not the terminal)"));
+
+    /* Answers that did not. */
+    a.caps.da_local = 1;
+    a.caps.px_local = 1;
+    sc_buf_clear(&out);
+    CHECK(sc_app_print(&a, "stats", &out) == 0);
+    CHECK(memmem_ascii(out.data, out.len,
+                       "attributes came from ConPTY, not the terminal"));
+    CHECK(memmem_ascii(out.data, out.len, "(from ConPTY, not the terminal)"));
+    CHECK(!memmem_ascii(out.data, out.len, "(from the terminal)"));
+
+    /* A cell set by hand outranks both: the user knows where it came from. */
+    sc_term_force_cell(&a.term, 12, 24);
+    sc_buf_clear(&out);
+    CHECK(sc_app_print(&a, "stats", &out) == 0);
+    CHECK(memmem_ascii(out.data, out.len, "(set by hand)"));
+    CHECK(!memmem_ascii(out.data, out.len, "(from ConPTY, not the terminal)"));
+
+    sc_buf_free(&out);
+    a.term_active = 0;
+    sc_app_close(&a);
+    /* The fixture stays: the groups after this one share it, and removing it
+       here broke four of them.  The empty-group check named them, which is
+       what it is for. */
+}
+
 static void test_cell_override(void)
 {
     sc_app a;
@@ -5894,6 +5958,7 @@ void sc_tests_interaction(void)
     test_backend_choice();
     test_live_panels();
     test_stats_without_a_terminal();
+    test_stats_says_who_answered();
     test_blind_backend();
     test_pan_zoom();
     test_appearance();

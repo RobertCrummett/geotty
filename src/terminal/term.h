@@ -69,6 +69,12 @@ typedef struct {
        the device attributes" is true of the attributes and false about
        WezTerm, which implements Sixel and never saw the question. */
     int da_local;
+    /* The same for the pixel-size answer, which is the one that decides how
+       big the frame is drawn.  Under Windows Terminal it comes back in
+       0.1 ms carrying a nominal 10x20 cell; under WezTerm and mintty it
+       takes 15-25 ms and is real.  "Why is the picture soft" has this as its
+       answer more often than anything else. */
+    int px_local;
     int px_w, px_h;  /* text area in pixels, 0 if that went unanswered */
     /* What the terminal called itself in answer to XTVERSION, empty if it
        did not answer.  Worth having because the alternative is TERM_PROGRAM,
