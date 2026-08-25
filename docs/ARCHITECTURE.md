@@ -9,16 +9,28 @@ Dependencies point downward only. Nothing above `platform/` includes
 `windows.h`.
 
     app/        state, keybindings, commands, the interactive loop
+      app.c       state and everything that changes it
+      draw.c      everything that turns state into pixels and characters
+      help.c      the command table, the key table and the manual
+      internal.h  the nine names the first two share
     ui/         viewport mathematics
-    render/     resampling, colour mapping, framebuffer
-    data/       raster model, .rvr reader/writer, tile cache
-    geo/        geotransform, extent, CRS identifier
+    render/     resampling, colour mapping, framebuffer, overlays
+    data/       raster model, .rvr, TIFF/GeoTIFF, tile cache
+    geo/        geotransform, extent, CRS, projections
     terminal/   raw-mode state, VT input decoding, graphics backends
     platform/   files, threads, timers, console      <- the only OS dependency
-    util/       buffers, allocation, base64
+    util/       buffers, allocation, base64, PNG, inflate, deflate, LZW, log
 
 `util/` is used by everything; `platform/` is used by `terminal/`, `data/`
 and `app/`.
+
+`app/` is one module in four files rather than four modules. The split is
+along a one-way relationship: `draw.c` reads state and never changes it, and
+`internal.h` is the whole of what the two halves say to each other. Nine names
+crossed it when it was divided, and that count is the test of whether the seam
+is in the right place -- if it grows, the split is wrong rather than merely
+awkward. Commands and keys were both measured as alternative seams and
+rejected: they mutate state, so they belong with it.
 
 ## The frame
 
@@ -354,9 +366,14 @@ slow disk or a network share.
 ## What is deliberately absent
 
 No widget tree, no event framework, no plugin system, no abstraction over
-the renderer beyond a single function. A single-pane viewer does not need
-them, and adding them before a second pane exists would be guessing at the
-requirements.
+the renderer beyond two functions -- one that walks the frame and one that
+colours values. A single-pane viewer does not need them, and adding them
+before a second pane exists would be guessing at the requirements.
+
+The panels are the case worth naming. The manual, `:messages` and `:stats` are
+one mechanism: text generated into a buffer, wrapped to the window, scrolled by
+line. What differs between them is only which text is generated. Three
+"screens" and no screen abstraction.
 
 ## Reading somebody else's file
 
@@ -498,7 +515,18 @@ It samples the visible view on a 128x128 grid through the renderer's own
 progressive lookup, so the cost does not grow with the zoom and the answer is
 about the pixels on screen rather than about pixels still loading. Sixteen
 thousand samples are sorted per keystroke, which is under a millisecond and
-exact; a histogram would avoid the sort and would have to guess a bin width.
+exact; binning would avoid the sort and would have to guess a bin width.
+
+There *is* a histogram, but for a different job: `d` draws the distribution of
+what is on screen, each bar in the colour the picture is giving that value and
+grey where the value falls outside the display range. The grey is the point --
+it says how much data is being flattened onto the ends of the ramp, which is
+the question the contrast keys are pressed to answer and which they otherwise
+give no way of seeing. Its bars are square-rooted: a radiometric channel is
+mostly background, and a linear axis draws one spike and sixty empty bins, so
+the tail -- the part being looked at -- disappears. The bin count follows the
+width available rather than being a constant, or the whole overlay refuses to
+draw on a small framebuffer.
 
 ## Coordinates that mean something elsewhere
 
@@ -529,18 +557,112 @@ position under the cursor is translated, and which system the numbers are in
 is always named. Reprojecting the data is a different program's job until it
 demonstrably is not.
 
+## The vocabulary is a table, not a parser
+
+Everything a user can type lives in `app/help.c` as data: a row per command
+with its canonical name, how few characters may stand for it, its arguments,
+a summary and an example; a row per key; and the topics of the manual.
+
+The `:` parser resolves what was typed through that table before dispatching,
+so every branch below compares against the canonical spelling and no command
+remembers its own abbreviations. `rv --help` prints from the same table. A
+command therefore cannot exist without documentation, and a test asserts both
+directions: that every declared abbreviation still resolves to its own command,
+and that every command appears in the manual.
+
+Abbreviation follows vim's rule rather than "shortest unique prefix". Each
+command declares its own minimum, so `:w` stays `write` when a `:wipe` is added
+one day. Deriving the minimum instead would mean every new command silently
+changed what an old abbreviation meant -- and the test caught exactly that when
+`:hist` arrived and `:h` had to keep meaning `help`.
+
+Because the parser is the only vocabulary, `--cmd` can hand a script the whole
+of it: any `:` command, run before the first frame. That is what keeps
+`--render` from needing an option per feature.
+
+## Region mode
+
+The one mode beyond the command line. `v` anchors a box at the readout, `hjkl`
+size it, and what is pressed next acts on what is inside it.
+
+It earns its place on one key. `a` alone can only ever mean "stretch the
+contrast to what is on screen"; only a selection can mean "stretch to this
+anomaly and leave the rest of the survey out of it". Zooming to the box and
+reporting statistics over it came for nothing once a box existed. That is
+vim's actual idea -- select, then operate -- and it is worth more here than a
+mode per property would be, which would spend a keystroke to enter and one to
+leave in order to save none.
+
+The statistics are read at the pyramid level the frame is drawn from. Reading
+finer data than the user can see would report numbers the picture does not
+show, which is a good way to make somebody doubt the picture.
+
+## One walk, colours or values
+
+The difference view needed two rasters sampled at once. That turned out not to
+need a wider renderer: the frame walk now writes either colours or floats, and
+`sc_render` is the walk plus a colouring pass.
+
+The walk is the part with the subtle rules in it -- falling back to a coarser
+level while a tile loads, and ending a run at the base-level tile boundary even
+when the sample came from a coarser tile, so a view sharpens in one frame
+rather than one frame per tile. Writing that twice would have been the real
+cost of the feature. As values, anything that is not a real sample is NaN:
+outside the dataset, nodata, or not loaded. A caller differencing two rasters
+wants all three treated alike, and NaN is already how the raster model spells
+"no value".
+
+`:diff` is then resample, subtract, colour. Both sides go through the same
+view, translated into each file's own pixels on the way, so a pixel of the
+result is one place on the ground in both surveys. Where either side has no
+value the difference has none -- a difference against nothing is not zero.
+
+It borrows a diverging colormap and a range symmetric about zero rather than
+owning them: the dataset's own colour state is already saved in its slot, so
+turning the difference off restores it without this having to remember
+anything. Measured before and after the factoring: 3.75 ms against 3.77, so it
+was free.
+
+## Diagnostics are part of the program
+
+A number only a debugger can see is not a diagnostic. `:stats` reports the
+backend chosen and what the terminal answered, the cell and framebuffer size,
+the scale and pyramid level, cache residency and hit rate, tiles in flight, and
+the last thirty-two frame times as minimum, mean and maximum -- three numbers
+rather than a mean, because a mean hides the single slow frame that is worth
+explaining.
+
+`status()` does three things from one place: sets the line, keeps a copy in a
+ring of sixty-four for `:messages`, and writes it to the log. A message worth
+showing a user is worth having in a bug report. The diagnostics block is
+written to the log on the way out too, so a log sent with a complaint already
+carries the state that explains it.
+
+Writing that block found its first bug immediately: `.rvr` reported "0 bands",
+a field the reader never set and which three call sites were quietly
+compensating for.
+
 ## Current limitations
 
-- Single band, single dataset, single pane. A multi-sample TIFF reads its
-  first sample.
-- Compressed TIFF is refused, with a message naming the `gdal_translate` that
-  would fix it. Deflate needs an inflate, which is the next piece.
-- A TIFF without overviews opens, but the renderer then samples the base level
-  everywhere, which is fine for a moderate raster and slow for a large one.
-- Prefetching is one ring of tiles around the viewport, and only when it is
-  free: a guess never evicts a tile that something actually asked for.
-- No reprojection: a position is translated for the readout, the raster is
-  not. Lambert Conformal Conic is absent, which North American data will want,
-  and a CRS outside the recognised list is shown but not interpreted.
-- File paths are ANSI, not wide characters.
-- Windows only, by design, until the Windows layer is complete.
+- **Single pane.** Up to sixteen datasets open together and `tab` moves
+  between them; two can be swiped or differenced. What does not exist is two
+  independently navigable views. `render_band` is the primitive; what is
+  missing is deciding which state is per-pane, which the dataset work answered
+  for everything except the view itself.
+- **No reprojection.** A position is translated for the readout; the raster
+  stays in the grid it was written in. A CRS outside the recognised list is
+  shown but not interpreted.
+- **A TIFF without overviews opens**, but the renderer then samples the base
+  level everywhere: 149 ms against 3.8 ms on one survey. `gdaladdo` is the
+  fix and the status line says so.
+- **JPEG and ZSTD TIFF are refused**, with a message naming the
+  `gdal_translate` that would convert them. Deflate and LZW are read directly.
+- **Prefetching is one ring** of tiles around the viewport, and only when it
+  is free: a guess never evicts a tile something actually asked for.
+- **Scale and offset tags are ignored.** No file here has used them.
+- **Windows only**, by design, until the Windows layer is complete.
+- **On Windows Terminal the frame is drawn at fewer samples than the display
+  can show**, because ConPTY answers the size queries itself with a nominal
+  cell. The geometry is right -- the terminal scales to match -- but the
+  picture is softer than it needs to be, and there is no channel left to ask
+  through. `:cell WxH` overrides it by hand.
