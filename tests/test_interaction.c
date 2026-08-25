@@ -3028,6 +3028,14 @@ static void test_coarse_frame_policy(void)
     /* Nothing owed when the last frame was already sharp. */
     CHECK(sc_want_refine(0, 0, T, T - 5000 * MS) == 0);
 
+    /* Nothing has happened yet at all, which is not the same as nothing
+       having happened for a fifth of a second.  Before this, every coarse
+       frame drawn while tiles were still landing -- before any key had been
+       pressed -- was judged settled the instant it appeared and refined,
+       which is the alternation the settle exists to stop, reached by
+       another road. */
+    CHECK(sc_want_refine(1, 0, T, 0) == 0);
+
     /* Owed, and the input has stopped for long enough to believe it. */
     CHECK(sc_want_refine(1, 0, T, T - 400 * MS) == 1);
 
@@ -3044,6 +3052,83 @@ static void test_coarse_frame_policy(void)
        settle: the sharp frame would be drawn while still inside the burst
        and softened again immediately. */
     CHECK(SC_SETTLE_NS < SC_BURST_NS);
+}
+
+/* The manual stays up when a command is typed from inside it.
+ *
+ * Reading the manual is exactly when the next thing you want to type is :h
+ * something-else.  Closing it to take the command meant the screen vanished,
+ * the new topic arrived, and anyone wanting a third topic did the same dance
+ * again -- so the two commands most likely to be typed from the manual were
+ * the two it made most awkward. */
+static void test_command_from_the_manual(void)
+{
+    sc_app a;
+    char   line[640];
+
+    sc_test_group("a command typed from inside the manual");
+
+    write_ramp(TMPFILE, 64, 64);
+    if (open_app(&a) != 0) return;
+
+    keys(&a, ":h mot\r");
+    CHECK(a.panel == SC_PANEL_HELP);
+    CHECK(memmem_ascii(a.help.data, a.help.len, "Moving around") == 1);
+
+    /* The colon does not take the screen away. */
+    keys(&a, ":");
+    CHECK(a.panel == SC_PANEL_HELP);
+    CHECK(a.cmd_mode == 1);
+
+    /* And what is being typed is visible, on the row the manual's footer
+       had.  A prompt nobody can see is a program that has stopped
+       responding, as far as the person typing into it can tell. */
+    keys(&a, "h key");
+    status_text(&a, line, (int)sizeof line, 0, a.term.cols);
+    CHECK(strcmp(line, ":h key") == 0);
+
+    /* Through to a second topic without the manual ever going away, and
+       scrolled back to the top of the new one rather than left at whatever
+       row the old one was showing. */
+    keys(&a, "s\r");                     /* ":h keys" */
+    CHECK(a.panel == SC_PANEL_HELP);
+    CHECK(a.cmd_mode == 0);
+    CHECK(memmem_ascii(a.help.data, a.help.len, "Moving around") == 0);
+    CHECK(a.help_top == 0);
+
+    /* A refusal reaches the reader.  While the manual is up the status line
+       is not drawn -- the manual writes that row itself -- so a message left
+       by a command used to go nowhere, and typing a bad one looked like the
+       command line being broken. */
+    keys(&a, ":h nosuchtopic\r");
+    CHECK(a.panel == SC_PANEL_HELP);
+    CHECK(a.status[0] != 0);
+    status_text(&a, line, (int)sizeof line, 0, a.term.cols);
+    CHECK(strstr(line, "nosuchtopic") != NULL);
+
+    /* Escape off the prompt leaves the manual where it was -- and while the
+       prompt is up the keys that scroll the manual are just characters,
+       which is why abandoning it has to be possible at all. */
+    keys(&a, ":");
+    CHECK(a.cmd_mode == 1);
+    keys(&a, "jjj");
+    CHECK(a.help_top == 0);              /* typed, not scrolled */
+    status_text(&a, line, (int)sizeof line, 0, a.term.cols);
+    CHECK(strcmp(line, ":jjj") == 0);
+    keys(&a, "\x1b");
+    sc_app_idle(&a);                     /* the pause that makes it a bare
+                                            Escape and not the start of a
+                                            longer sequence */
+    CHECK(a.cmd_mode == 0);
+    CHECK(a.panel == SC_PANEL_HELP);
+
+    /* q still closes the manual itself. */
+    keys(&a, "q");
+    CHECK(a.panel == SC_PANEL_NONE);
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+    write_ramp(TMPFILE, 256, 256);       /* the size the other groups expect */
 }
 
 /* A log file whose name is not ASCII lands where the user asked for it.
@@ -6314,6 +6399,7 @@ void sc_tests_interaction(void)
     test_stats_says_who_answered();
     test_wsl_path_is_named_as_one();
     test_write_failure_says_why();
+    test_command_from_the_manual();
     test_log_name_is_utf8();
     test_coarse_frame_policy();
     test_color_conventions();

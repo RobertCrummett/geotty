@@ -1376,11 +1376,14 @@ int sc_want_coarse(double fine_ms, int scales_to_cells, int panel,
 }
 
 int sc_want_refine(int coarse_frame, int dirty, uint64_t now,
-                   uint64_t last_input_ns)
+                   uint64_t last_activity_ns)
 {
     if (!coarse_frame) return 0;   /* the picture is already sharp */
     if (dirty) return 0;           /* a frame is owed anyway; let it draw */
-    return now - last_input_ns > SC_SETTLE_NS;
+    /* Nothing has happened since the program started, which is not the same
+       as nothing having happened for a fifth of a second. */
+    if (last_activity_ns == 0) return 0;
+    return now - last_activity_ns > SC_SETTLE_NS;
 }
 
 void draw_frame(sc_app *a)
@@ -1444,8 +1447,16 @@ void draw_frame(sc_app *a)
     /* The manual writes its own last line -- how far through it you are, and
        how to leave.  The dataset's status line would overwrite exactly that,
        which is how the first version of this shipped a help screen that
-       stopped mid-sentence with no sign there was more. */
-    if (a->panel != SC_PANEL_HELP) draw_status(a, &a->out);
+       stopped mid-sentence with no sign there was more.
+     *
+       Two things do get that row while the manual is up, because both are
+       useless anywhere else: the command being typed, since : no longer
+       closes the manual, and a message a command left behind.  A refusal the
+       reader cannot see is worse than a footer they cannot see -- typing
+       :cmap nosuch and getting silence reads as the command line being
+       broken. */
+    if (a->panel != SC_PANEL_HELP || a->cmd_mode || a->status[0])
+        draw_status(a, &a->out);
 
     /* Measured before the flush empties it. */
     a->frame_bytes = a->out.len;

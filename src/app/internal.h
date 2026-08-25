@@ -83,7 +83,7 @@ int sc_want_coarse(double fine_ms, int scales_to_cells, int panel,
 
 /* Whether the movement has stopped for long enough to redraw it sharp. */
 int sc_want_refine(int coarse_frame, int dirty, uint64_t now,
-                   uint64_t last_input_ns);
+                   uint64_t last_activity_ns);
 
 /* Resizes the framebuffer and settles what the view should show at the new
    size.  Called when the terminal changes shape, and when it first says what

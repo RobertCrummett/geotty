@@ -22,6 +22,20 @@
 # frame and cannot miss.  Use -Keys only for what has to happen after
 # startup, such as responding to a resize.
 #
+# -Post is the better tool for that when plain characters will do.  It posts
+# WM_CHAR to the window by handle, so it needs no focus at all: it cannot
+# miss, and -- the reason it exists -- it cannot land anywhere else.  SendKeys
+# types into whatever is in front, so a raise that quietly failed would type
+# a pan sequence into whatever the person at the machine was doing.  Use
+# -Post for characters, -Keys only for what WM_CHAR cannot say (function
+# keys, modifiers, {ESC}).
+#
+#   tools\shot.ps1 -Command "build\rv.exe survey.rvr" -Post "jjjjjjjj"
+#
+# -PostGapMs spaces them out.  The default is faster than a person and slower
+# than a key repeat, which is what makes a burst of them look like a held
+# key to anything measuring the gaps.
+#
 # Finding the right window is the whole safety story here.  Processes are the
 # wrong handle for it: WezTerm frequently puts a new window inside an already
 # running wezterm-gui process, so no new process appears, and a process exposes
@@ -47,6 +61,9 @@ param(
     [int]$Cols    = 0,          # 0 = let WezTerm choose a size that fits
     [int]$Rows    = 0,
     [string]$Keys = "",         # sent after the wait, before the capture
+    [string]$Post = "",         # the same, but posted to the window by
+                                # handle instead of typed at the foreground
+    [int]$PostGapMs = 40,       # milliseconds between posted characters
     [string]$Run  = "",         # a command run on *this* machine after the
                                 # wait -- for reaching the program under test
                                 # by some route other than its keyboard
@@ -477,6 +494,23 @@ try {
             exit 0
         }
         Raise-Window $hwnd
+    }
+
+    if ($Post) {
+        foreach ($ch in $Post.ToCharArray()) {
+            # 0x0102 is WM_CHAR.  lParam is a repeat count of one; the scan
+            # code and flags are not read by anything that takes text this
+            # way, and posting rather than sending keeps this off the
+            # terminal's thread.
+            [void][W]::PostMessage($hwnd, 0x0102, [IntPtr][int][char]$ch,
+                                   [IntPtr]1)
+            Start-Sleep -Milliseconds $PostGapMs
+        }
+        Start-Sleep -Milliseconds 500
+        if (-not [W]::IsWindow($hwnd)) {
+            Write-Host "window closed after -Post; no capture taken"
+            exit 0
+        }
     }
 
     if ($Keys) {

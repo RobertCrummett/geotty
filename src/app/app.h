@@ -293,7 +293,14 @@ typedef struct {
      * frame's own quickness would argue against drawing another one and the
      * two would alternate. */
     uint64_t last_frame_ns;  /* when the last frame finished        */
-    uint64_t last_input_ns;  /* when input last arrived             */
+    /* When anything last changed what should be on screen.  Keys, and also
+       tiles landing: a picture sharpening as data arrives is as much a
+       movement as one being panned, and timing the settle from keys alone
+       meant that before the first keystroke -- when this was still zero --
+       every coarse frame was judged settled the instant it was drawn, and
+       refined.  Which is the alternation this was written to stop, arriving
+       by another road. */
+    uint64_t last_activity_ns;
     double fine_ms;      /* the last full-resolution frame          */
     int    coarse_frame; /* the last frame was coarse: one is owed  */
     int    want_fine;    /* draw this one full, whatever fine_ms is */
