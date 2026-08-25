@@ -197,6 +197,8 @@ too short lists what it could have meant rather than guessing.
     :w[rite] FILE.png         save what is on screen
     :i[nfo]                   everything the file says about itself
     :n[ext]  :p[rev]  :ds N   move between open datasets
+    :o[pen] FILE              open another dataset and show it
+    :cl[ose]                  close the one being shown
     :swipe [on|off|0..1]      compare two of them across a line
     :di[ff] [on|off]          one dataset minus the next
     :r[ange] MIN MAX          set the colour range explicitly

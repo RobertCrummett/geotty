@@ -29,6 +29,9 @@ static const sc_cmd_doc CMDS[] = {
 {"next",  1, "",            "show the next open dataset",             ":n"},
 {"prev",  1, "",            "show the previous open dataset",         ":p"},
 {"ds",    1, "N",           "show dataset N, counting from one",      ":ds 2"},
+{"open",  1, "FILE",        "open another dataset and show it",
+                            ":o survey2.tif"},
+{"close", 2, "",            "close the one being shown",              ":cl"},
 {"range", 1, "MIN MAX",     "set the colour range by value",
                             ":range 0 250"},
 {"auto",  1, "[LOW HIGH]",  "stretch to percentiles of what is visible",
@@ -275,6 +278,13 @@ static const sc_help_topic TOPICS[] = {
 "Name more than one file on the command line and they all open together.\n"
 "\n"
 "    rv 2019.tif 2024.tif\n"
+"\n"
+"    :o[pen] FILE    open another one and show it\n"
+"    :cl[ose]        close the one being shown\n"
+"\n"
+"A file opened this way arrives with its own contrast, found from its own\n"
+"data, rather than inheriting the range of whatever was open before.  The\n"
+"last one cannot be closed -- :q is what leaves.\n"
 "\n"
 "tab moves to the next, shift-tab to the previous, and :ds N goes to one by\n"
 "number.  The view is shared and translated through each file's own\n"

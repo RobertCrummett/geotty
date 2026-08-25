@@ -249,6 +249,34 @@ void relink(sc_view *v, const sc_raster *from, const sc_raster *to)
     v->scale *= px_from / px_to;
 }
 
+/* Gives one slot the settings a freshly opened dataset should have: the
+ * colormap in force, its own contrast found from its own data, and its own
+ * coordinate system.
+ *
+ * The live fields are the working copy, so this borrows them and puts them
+ * back.  Ugly for one line and right for the rest: every other path already
+ * goes through save_dataset/load_dataset, and a second way of filling a slot
+ * is a second thing to keep in step. */
+static void init_slot(sc_app *a, int i)
+{
+    int keep = a->cur;
+
+    a->cur = i;
+    a->raster = a->ds[i].raster;
+    a->cache = a->ds[i].cache;
+    a->invert = 0;
+    a->readout_latlon = 0;
+    a->clip_lo = 2.0;
+    a->clip_hi = 98.0;
+    if (a->raster->has_proj) a->proj = a->raster->proj;
+    else                     sc_proj_from_crs(&a->proj, a->raster->crs);
+    set_full_range(a);
+    save_dataset(a);
+
+    a->cur = keep;
+    load_dataset(a);
+}
+
 static int switch_dataset(sc_app *a, int to)
 {
     sc_raster *from;
@@ -608,6 +636,69 @@ int sc_app_command(sc_app *a, const char *line)
             a->swipe_at = at;
         }
         a->dirty = 1;
+        return 0;
+    }
+    if (strcmp(verb, "open") == 0) {
+        sc_dataset *d;
+        char        oerr[256] = {0};
+
+        if (!*rest) {
+            status(a, "usage: open FILE");
+            return -1;
+        }
+        if (a->nds >= SC_MAX_DATASETS) {
+            status(a, "%d datasets are open, which is the limit  (:close)",
+                   a->nds);
+            return -1;
+        }
+
+        d = &a->ds[a->nds];
+        memset(d, 0, sizeof *d);
+        d->raster = sc_raster_open(rest, oerr, sizeof oerr);
+        if (!d->raster) {
+            status(a, "%s", oerr[0] ? oerr : "cannot open it");
+            return -1;
+        }
+        /* Before the cache exists, nothing else can be reading this raster. */
+        d->cache = sc_cache_create(d->raster, a->cache_bytes, a->workers);
+        a->nds++;
+        init_slot(a, a->nds - 1);
+        sc_log("open: %s at runtime, now %d datasets", d->raster->name,
+               a->nds);
+
+        /* Opening something is a request to look at it. */
+        switch_dataset(a, a->nds - 1);
+        status(a, "%d/%d  %s", a->cur + 1, a->nds, a->raster->name);
+        return 0;
+    }
+    if (strcmp(verb, "close") == 0) {
+        int i, gone;
+
+        if (a->nds < 2) {
+            status(a, "%s is the only dataset open; :q quits",
+                   a->raster->name);
+            return -1;
+        }
+        gone = a->cur;
+
+        /* The comparison views name two datasets by position, so neither
+           survives one of them being removed from under it. */
+        a->swipe = 0;
+        if (a->diff) { a->diff = 0; load_dataset(a); }
+
+        sc_cache_destroy(a->ds[gone].cache);
+        sc_raster_close(a->ds[gone].raster);
+        for (i = gone; i < a->nds - 1; i++) a->ds[i] = a->ds[i + 1];
+        memset(&a->ds[a->nds - 1], 0, sizeof a->ds[0]);
+        a->nds--;
+
+        /* Whatever took its place, or the last one if it was the last. */
+        a->cur = gone < a->nds ? gone : a->nds - 1;
+        load_dataset(a);
+        sc_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
+        sc_view_clamp(&a->view, a->raster->width, a->raster->height);
+        a->dirty = 1;
+        status(a, "%d/%d  %s", a->cur + 1, a->nds, a->raster->name);
         return 0;
     }
     if (strcmp(verb, "next") == 0 || strcmp(verb, "prev") == 0 ||
@@ -1478,23 +1569,8 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
        copy rather than a scan -- and a scan would read tiles, which is not
        something a keystroke should do twice for the same file. */
     {
-        int i, keep = a->cur;
-
-        for (i = 0; i < a->nds; i++) {
-            a->cur = i;
-            a->raster = a->ds[i].raster;
-            a->cache = a->ds[i].cache;
-            a->invert = 0;
-            a->readout_latlon = 0;
-            a->clip_lo = 2.0;
-            a->clip_hi = 98.0;
-            if (a->raster->has_proj) a->proj = a->raster->proj;
-            else sc_proj_from_crs(&a->proj, a->raster->crs);
-            set_full_range(a);
-            save_dataset(a);
-        }
-        a->cur = keep;
-        load_dataset(a);
+        int i;
+        for (i = 0; i < a->nds; i++) init_slot(a, i);
     }
 
     sc_term_defaults(&a->term);

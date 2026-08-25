@@ -2004,6 +2004,100 @@ static void test_diff(void)
     remove(TMPFILE2);
 }
 
+
+/* Opening and closing datasets while running.
+ *
+ * The `:` prompt was taught to accept UTF-8 paths some time before anything
+ * consumed one; this is what it was for. */
+static void test_open_close(void)
+{
+    sc_app a;
+    int i;
+
+    sc_test_group("open and close");
+
+    write_ramp(TMPFILE, 256, 256);
+    write_ramp_at(TMPFILE2, 200, 200, 101000.0, 199000.0, 25.0);
+    if (open_app(&a) != 0) return;
+
+    CHECK(a.nds == 1);
+
+    /* Opening shows what was opened -- that is what asking for it means. */
+    CHECK(sc_app_command(&a, "open " TMPFILE2) == 0);
+    CHECK(a.nds == 2);
+    CHECK(a.cur == 1);
+    CHECK(strstr(a.raster->name, "interaction2") != NULL);
+
+    /* It arrives with its own contrast, found from its own data, rather than
+       inheriting the range of the file that was open before. */
+    CHECK(a.vmax > a.vmin);
+    CHECK_NEAR(a.vmin, a.ds[1].vmin, 1e-12);
+
+    /* And the view followed the ground, not the array index. */
+    CHECK(a.view.scale > 0.0);
+
+    /* A path that is not there says so and changes nothing. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "open no_such_file.rvr") == -1);
+    CHECK(a.nds == 2);
+    CHECK(a.status[0] != 0);
+
+    /* No path at all is a usage error, not an open of "". */
+    CHECK(sc_app_command(&a, "open") == -1);
+    CHECK(a.nds == 2);
+
+    /* Closing removes the one being shown and lands on a real neighbour. */
+    CHECK(sc_app_command(&a, "close") == 0);
+    CHECK(a.nds == 1);
+    CHECK(a.cur == 0);
+    CHECK(a.raster == a.ds[0].raster);
+    CHECK(a.cache == a.ds[0].cache);
+    CHECK(strstr(a.raster->name, "interaction2") == NULL);
+
+    /* The last one cannot be closed: that is what :q is for. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "close") == -1);
+    CHECK(a.nds == 1);
+    CHECK(strstr(a.status, "only dataset") != NULL);
+
+    /* Closing while swiping or differencing turns those off rather than
+       leaving them pointing at a slot that has moved. */
+    CHECK(sc_app_command(&a, "open " TMPFILE2) == 0);
+    CHECK(sc_app_command(&a, "swipe on") == 0);
+    CHECK(a.swipe == 1);
+    CHECK(sc_app_command(&a, "close") == 0);
+    CHECK(a.swipe == 0);
+    CHECK(a.nds == 1);
+
+    CHECK(sc_app_command(&a, "open " TMPFILE2) == 0);
+    CHECK(sc_app_command(&a, "diff on") == 0);
+    CHECK(a.diff == 1);
+    CHECK(sc_app_command(&a, "close") == 0);
+    CHECK(a.diff == 0);
+    /* And the colormap the difference borrowed went back. */
+    CHECK(strcmp(a.cmap->name, "coolwarm") != 0);
+
+    /* Filling the array is refused rather than overrunning it. */
+    for (i = a.nds; i < SC_MAX_DATASETS; i++)
+        CHECK(sc_app_command(&a, "open " TMPFILE2) == 0);
+    CHECK(a.nds == SC_MAX_DATASETS);
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "open " TMPFILE2) == -1);
+    CHECK(a.nds == SC_MAX_DATASETS);
+    CHECK(strstr(a.status, "limit") != NULL);
+
+    /* And they all close again without leaking or landing anywhere silly. */
+    while (a.nds > 1) {
+        CHECK(sc_app_command(&a, "close") == 0);
+        CHECK(a.cur >= 0 && a.cur < a.nds);
+        CHECK(a.raster == a.ds[a.cur].raster);
+    }
+    CHECK(a.nds == 1);
+
+    sc_app_close(&a);
+    remove(TMPFILE2);
+}
+
 void sc_tests_interaction(void)
 {
     write_ramp(TMPFILE, 256, 256);
@@ -2019,6 +2113,7 @@ void sc_tests_interaction(void)
     test_histogram();
     test_cmd_option();
     test_diff();
+    test_open_close();
     test_quit();
     test_mouse();
     test_headless_render();
