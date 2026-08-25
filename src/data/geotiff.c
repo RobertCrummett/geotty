@@ -1,5 +1,7 @@
 #include "data/geotiff.h"
 
+#include "util/log.h"
+
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -413,11 +415,27 @@ static int load_block(sc_tiff *t, const level *l, int64_t idx,
                   ? sc_lzw_decode(packed, (size_t)n, out, (size_t)want)
                   : sc_inflate_zlib(packed, (size_t)n, out, (size_t)want);
         free(packed);
-        /* A short block is legal at the edge of a stripped image; a long one
-           is not, and sc_inflate_zlib refuses it rather than overrunning. */
         if (got < 0) return -1;
-        if ((uint64_t)got < want)
-            memset(out + got, 0, (size_t)(want - (uint64_t)got));
+        /* A stream that stops early is a damaged one.  It used to be zero
+           filled, on the reasoning that the last strip of a stripped image is
+           short -- but `want` already comes from block_bytes, which clips the
+           last strip, so a conformant encoder's stream decodes to exactly
+           this and anything less means the bytes are wrong.
+           Zero is the worst possible filler: nought is a plausible reading,
+           so a damaged block would appear as a flat plateau of real data.
+           Failing the block instead makes it nodata, which the cache counts
+           and the status line reports.  Logged either way, because "N tiles
+           could not be read" is the right thing to say on screen and the
+           wrong amount of detail to debug from.
+           Measured before changing: none of the eleven GDAL encodings in
+           tools/gdalcheck.ps1, overviews included, decodes short. */
+        if ((uint64_t)got < want) {
+            sc_log("geotiff: block %lld decoded %lld bytes of %llu -- "
+                   "damaged, reported as nodata",
+                   (long long)idx, (long long)got,
+                   (unsigned long long)want);
+            return -1;
+        }
     }
     return 0;
 }

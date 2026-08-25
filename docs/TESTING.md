@@ -81,6 +81,17 @@ through the real parser into the real handlers:
   whatever the pool held, and must count the substitution -- the count is what
   lets the status line say so, and writing that test found a third call site
   that was not counting
+- a compressed TIFF block whose stream stops early: this used to be zero
+  filled, on the reasoning that the last strip of a stripped image is short.
+  It is not -- `block_bytes` already clips the last strip, so a conformant
+  encoder decodes to exactly the size asked for. Zero is the worst possible
+  filler, since nought is a plausible reading and a damaged block would show
+  as a flat plateau of real data. It is now a failed read, which becomes
+  nodata, gets counted and gets logged with the block number and the
+  shortfall. Checked before changing it: none of the eleven GDAL encodings,
+  overviews included, decodes short. Checked after: a deflate stream with two
+  thousand bytes flipped renders as a clean nodata rectangle rather than as
+  data
 - the sextant grid: all 62 patterns two colours can express, each checked
   against a codepoint derived by counting the four patterns Unicode skipped
   rather than by repeating the encoder's own loop; that a cell of one colour
