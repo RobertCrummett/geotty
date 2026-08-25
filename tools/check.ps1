@@ -242,6 +242,30 @@ Step "every format the code reads is in the manual" {
     ($names.Count -gt 1) -and ($missing.Count -eq 0)
 }
 
+# A colormap the program has and the manual has not.
+#
+# The same drift as the formats above, and likelier: colormaps arrive in
+# batches.  The program is its own authority here -- refusing an unknown name
+# lists the real ones, straight out of the table the code selects from -- so
+# the list cannot go stale against the code, only against the prose.
+#
+# Read from the command line rather than the status line, because there the
+# list is wrapped rather than cut to fit the window.
+Step "every colormap is in the manual" {
+    $msg = (& build\rv.exe --cmap nosuch data\survey.rvr 2>&1) -join " "
+    $tail = if ($msg -match "-- try (.+)$") { $Matches[1] } else { "" }
+    $names = @($tail -split ",| or " | ForEach-Object { $_.Trim() } |
+               Where-Object { $_ -match "^[a-z0-9][a-z0-9-]*$" } | Sort-Object -Unique)
+    $topic = ((& build\rv.exe --help display) -join " ")
+    $missing = @($names | Where-Object { $topic -notmatch [regex]::Escape($_) })
+    foreach ($n in $missing) {
+        Write-Host "   :cmap $n exists and is not in :h display" -ForegroundColor Red
+    }
+    Write-Host ("{0} colormaps, {1} in the manual" -f $names.Count,
+                ($names.Count - $missing.Count))
+    ($names.Count -gt 3) -and ($missing.Count -eq 0)
+}
+
 Step "every cross-reference in the manual resolves" {
     $out = & python tools\refcheck.py 2>&1
     Write-Host (LastLine $out)
