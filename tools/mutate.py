@@ -1,17 +1,29 @@
 """Break each thing a suite names, and check that it says so.
 
-A test is unverified until it has failed.  Every mutation is a plausible
+A test is unverified until it has failed.  Every mutation here is a plausible
 version of the code that is wrong in one way; the run reports whether the
 suite noticed.
 
+    python tools\\mutate.py src\\data\\geotiff.c tools\\mutations\\geotiff.py
+
+A mutation file is plain Python assigning MUTATIONS to a list of
+
+    (name, old, new)                 -- the suite is expected to catch this
+    (name, old, new, why_it_survives) -- it is expected not to, and this says
+                                        why, so a run of the file does not
+                                        report the same two false gaps for
+                                        ever
+
+`old` must appear exactly once in the source, which is the check that stops a
+mutation quietly matching the wrong line -- or matching a line that already
+says what the mutation says, which proves nothing in either direction.  The
+source is restored afterwards, including on an interrupt.
+
 The verdict comes from the failure count in the summary line, not from
 matching group names: the first version of this matched `FAIL (\\S+):`, which
-does not match a group whose name has a space in it, so it reported six
-uncaught mutations in a suite that had caught one of them.  A tool that can
-produce a verdict from nothing is worth less than no tool.
-
-usage: mutate.py SRCFILE MUTATIONS.py
-where MUTATIONS.py assigns a list of (name, old, new) triples to MUTATIONS.
+does not match a group whose name has a space in it, so it reported ten
+uncaught mutations in a suite that had already caught one of them.  A tool
+that can produce a verdict from nothing is worth less than no tool.
 """
 import io
 import os
@@ -37,7 +49,7 @@ def build_and_run():
                        encoding='utf-8', errors='replace')
     m = re.search(r'(\d+) checks, (\d+) failures', t.stdout or '')
     if not m:
-        # No summary means the run died before the end -- a crash is a catch,
+        # No summary means the run died before the end.  A crash is a catch,
         # and a loud one, but it is not the same thing as a failed check.
         return 'crash (exit %d)' % t.returncode, None
     return int(m.group(2)), None
@@ -49,10 +61,14 @@ def main():
     if base is None:
         raise SystemExit('the tree does not build clean: %s' % why)
     if base != 0:
-        raise SystemExit('%d failures before any mutation' % base)
+        raise SystemExit('%s failures before any mutation' % base)
     print('baseline: 0 failures')
+    gaps = 0
     try:
-        for name, old, new in MUTATIONS:
+        for m in MUTATIONS:
+            name, old, new = m[0], m[1], m[2]
+            expected = m[3] if len(m) > 3 else None
+
             if orig.count(old) != 1:
                 print('%-48s SKIP -- %d matches' % (name, orig.count(old)))
                 continue
@@ -65,12 +81,17 @@ def main():
                 print('%-48s caught -- %s' % (name, fails))
             elif fails:
                 print('%-48s caught -- %d failures' % (name, fails))
+            elif expected:
+                print('%-48s survives, as it should:\n%s%s'
+                      % (name, ' ' * 4, expected))
             else:
                 print('%-48s NOT CAUGHT' % name)
+                gaps += 1
             sys.stdout.flush()
     finally:
         io.open(SRC, 'w', encoding='utf-8', newline='').write(orig)
         print('restored')
+    print('%d mutation%s nothing noticed' % (gaps, '' if gaps == 1 else 's'))
 
 
 main()

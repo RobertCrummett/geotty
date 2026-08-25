@@ -726,7 +726,11 @@ static void test_ers_refusals(void)
     put_data(BASE, "IEEE4ByteReal", 0, 8, 8, 1, 0);
     r = sc_raster_open(HDRF, err, sizeof err);
     CHECK(r == NULL);
-    CHECK(strstr(err, "CellType") != NULL);
+    /* The whole phrase, not the tag name: the message for a CellType that is
+       not one of the eight also contains "CellType", so searching for that
+       alone cannot tell a missing one from a misspelt one -- and did not,
+       when the guard for the missing case was deleted to find out. */
+    CHECK(strstr(err, "no RasterInfo.CellType") != NULL);
     clean();
 
     /* No size. */

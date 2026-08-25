@@ -132,8 +132,21 @@ static void bucket_remove(sc_tilecache *c, int b)
 }
 
 /* Claims a slot for a new tile, evicting if necessary.  Returns -1 when every
-   slot is either loading or held, which can only happen with a tiny cache and
-   many outstanding reads.  Caller holds the lock. */
+   slot is either loading or held.  Caller holds the lock.
+ *
+   `s != c->held` is the guard that keeps sc_cache_get's returned pointer
+   valid: refilling that slot while the renderer reads from it is the one
+   cache fault that shows as wrong samples rather than a slow frame.  The LRU
+   hides it nearly always -- the tile just handed out is the most recent, so
+   it is the last thing this loop would reach.
+
+   It bites only when every other slot is LOADING, which needs worker threads
+   and more outstanding reads than slots.  **No test reaches it**: capacity is
+   floored at eight, synchronous mode never leaves a slot LOADING across a
+   call, and the asynchronous case is a race rather than a sequence.  Deleting
+   the term changes no check in the suite.  It stays because the cost of being
+   wrong is silent, and it is named here as untested rather than left looking
+   covered. */
 static int reserve_slot(sc_tilecache *c)
 {
     int s;
@@ -142,9 +155,13 @@ static int reserve_slot(sc_tilecache *c)
 
     for (s = c->tail; s != EMPTY; s = c->ents[s].prev) {
         if (c->ents[s].state == SLOT_READY && s != c->held) {
+            /* No state written here: every caller follows this with
+               begin_load, which sets SLOT_LOADING.  The SLOT_FREE that used
+               to be here was overwritten three lines later and read by
+               nothing -- changing it to SLOT_READY altered no check in the
+               suite, which is how it was found. */
             bucket_remove(c, c->ents[s].bucket);
             lru_unlink(c, s);
-            c->ents[s].state = SLOT_FREE;
             c->stats.evictions++;
             return s;
         }

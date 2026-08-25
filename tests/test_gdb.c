@@ -571,16 +571,137 @@ static void test_refusals(void)
     CHECK(strstr(err, "flight path") != NULL);
     if (r) { sc_raster_close(r); free(r); }
 
-    /* Something that starts like a database and is not one. */
+    /* Something that starts like a database and is not one.  The message is
+       compared rather than merely required to exist: with the length check
+       taken out the file is still refused, by the read that follows it, so
+       "some error happened" cannot tell the two apart. */
     {
         FILE *f = fopen(TMPGDB, "wb");
-        if (f) { fwrite("!CBD", 1, 4, f); fclose(f); }
+        int   k;
+
+        /* Long enough to be dispatched here -- sc_raster_open refuses
+           anything under eight bytes on its own -- and shorter than the 124
+           bytes of header this reader needs, so it is this reader's length
+           check that answers. */
+        if (f) {
+            fwrite("!CBD", 1, 4, f);
+            for (k = 4; k < 104; k++) fputc(0, f);
+            fclose(f);
+        }
     }
     err[0] = 0;
     r = sc_raster_open(TMPGDB, err, (int)sizeof err);
     CHECK(r == NULL);
-    CHECK(err[0] != 0);
+    CHECK(strstr(err, "too short") != NULL);
     if (r) { sc_raster_close(r); free(r); }
+
+    /* A file long enough to read but not a database.  sc_raster_open picks a
+       reader by the magic, so the only way to the magic check inside this one
+       is to call it directly -- and until this existed, deleting that check
+       changed no result in the suite. */
+    {
+        FILE *f = fopen(TMPGDB, "wb");
+        int   k;
+
+        if (f) {
+            for (k = 0; k < 4096; k++) fputc((k * 7 + 1) & 0xff, f);
+            fclose(f);
+        }
+        err[0] = 0;
+        r = sc_gdb_open(TMPGDB, err, (int)sizeof err);
+        CHECK(r == NULL);
+        CHECK(strstr(err, "not a Geosoft database") != NULL);
+        if (r) sc_raster_close(r);
+    }
+
+    /* A header that declares no channel capacity.  Every block's symbol id is
+       a line number times that capacity plus a channel number, so without it
+       nothing can be attributed to anything -- and the answer has to say so
+       rather than grid whichever column the arithmetic lands on. */
+    {
+        double v[NPTS];
+        int    i;
+
+        memset(&b, 0, sizeof b);
+        write_header(&b, 0);
+        put_i32(&b, 92, 0);
+        write_channel(&b, 0, "X", 5);
+        write_channel(&b, 1, "Y", 5);
+        write_line(&b, 0, "L10");
+        for (i = 0; i < NPTS; i++) v[i] = 500000 + i;
+        write_block(&b, 0, 0, 0, v, NPTS, 0);
+        for (i = 0; i < NPTS; i++) v[i] = 7000000;
+        write_block(&b, 1, 0, 1, v, NPTS, 0);
+        save(&b, TMPGDB);
+        free(b.d);
+
+        err[0] = 0;
+        r = sc_raster_open(TMPGDB, err, (int)sizeof err);
+        CHECK(r == NULL);
+        CHECK(strstr(err, "channel capacity") != NULL);
+        if (r) sc_raster_close(r);
+    }
+
+    /* Positions that are all Geosoft's no-data value.  The channels are
+       there, the blocks decode, and there is still nowhere to put anything;
+       a reader that counted rows rather than readings would grid an empty
+       extent and draw nothing, with no explanation. */
+    {
+        double v[NPTS];
+        int    i;
+
+        memset(&b, 0, sizeof b);
+        write_header(&b, 0);
+        write_channel(&b, 0, "X", 5);
+        write_channel(&b, 1, "Y", 5);
+        write_channel(&b, 2, "mag", 5);
+        write_line(&b, 0, "L10");
+        for (i = 0; i < NPTS; i++) v[i] = -1e32;
+        write_block(&b, 0, 0, 0, v, NPTS, 0);
+        write_block(&b, 1, 0, 1, v, NPTS, 0);
+        for (i = 0; i < NPTS; i++) v[i] = i;
+        write_block(&b, 2, 0, 2, v, NPTS, 0);
+        save(&b, TMPGDB);
+        free(b.d);
+
+        err[0] = 0;
+        r = sc_raster_open(TMPGDB, err, (int)sizeof err);
+        CHECK(r == NULL);
+        if (!strstr(err, "no-data"))
+            printf("  all-dummy positions said: %s\n", err);
+        CHECK(strstr(err, "no-data") != NULL);
+        if (r) sc_raster_close(r);
+    }
+
+    /* Every reading at one place.  A survey that never moved has no extent,
+       and a grid of no extent is a division by zero somewhere further on. */
+    {
+        double v[NPTS];
+        int    i;
+
+        memset(&b, 0, sizeof b);
+        write_header(&b, 0);
+        write_channel(&b, 0, "X", 5);
+        write_channel(&b, 1, "Y", 5);
+        write_channel(&b, 2, "mag", 5);
+        write_line(&b, 0, "L10");
+        for (i = 0; i < NPTS; i++) v[i] = 500000;
+        write_block(&b, 0, 0, 0, v, NPTS, 0);
+        for (i = 0; i < NPTS; i++) v[i] = 7000000;
+        write_block(&b, 1, 0, 1, v, NPTS, 0);
+        for (i = 0; i < NPTS; i++) v[i] = i;
+        write_block(&b, 2, 0, 2, v, NPTS, 0);
+        save(&b, TMPGDB);
+        free(b.d);
+
+        err[0] = 0;
+        r = sc_raster_open(TMPGDB, err, (int)sizeof err);
+        CHECK(r == NULL);
+        if (!strstr(err, "same place"))
+            printf("  a survey that never moved said: %s\n", err);
+        CHECK(strstr(err, "same place") != NULL);
+        if (r) sc_raster_close(r);
+    }
 
     remove(TMPGDB);
 }
@@ -650,6 +771,38 @@ static void test_speed(void)
        decoder that allowed it would read whatever was in the buffer. */
     stream[0] = 0x01;                    /* first item is a copy            */
     CHECK(sc_gdb_speed_decompress(stream, sizeof stream, out, 72) == -1);
+
+    /* A copy longer than the room left for it.
+     *
+       The length is four bits of a byte in the stream, so a damaged one can
+       always ask for more than the block owes -- and the block size comes
+       from the file too.  The copy is clipped to what is left rather than
+       refused, because a stream whose last group overshoots is otherwise
+       well formed and this is how it ends.  What must not happen is the
+       sixteen bytes being written into a buffer with four left.
+
+       Checked by the length coming back rather than by the overrun, which
+       only the sanitiser build can see: without the clip the decoder returns
+       twenty for a buffer of eight, and the canary here says the same thing
+       in an ordinary build. */
+    {
+        uint8_t buf[24];
+        int64_t got;
+        int     j;
+
+        memset(buf, 0xa5, sizeof buf);
+        stream[0] = 0x10;                /* items 0..3 literal, item 4 copy */
+        stream[1] = 0x00;
+        stream[2] = 'A'; stream[3] = 'B'; stream[4] = 'C'; stream[5] = 'D';
+        stream[6] = 0x0f;                /* length 16                       */
+        stream[7] = 0x04;                /* offset 4                        */
+
+        got = sc_gdb_speed_decompress(stream, sizeof stream, buf, 8);
+        if (got != 8) printf("  a copy past the end returned %lld\n",
+                             (long long)got);
+        CHECK(got == 8);
+        for (j = 8; j < (int)sizeof buf; j++) CHECK(buf[j] == 0xa5);
+    }
 }
 
 void sc_tests_gdb(void)

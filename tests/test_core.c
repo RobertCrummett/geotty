@@ -1070,6 +1070,30 @@ static void test_rvr_roundtrip(void)
 
     free(tile);
     sc_raster_close(r);
+
+    /* sc_rvr_open checks the magic itself rather than trusting that the
+       dispatcher looked first.  It is a public entry point, and the only way
+       to reach that check is to call it directly -- which is why deleting it
+       changed no result in the suite until this existed.  The file is longer
+       than the header, so "too short" is not what answers. */
+    {
+        char    err[256] = { 0 };
+        uint8_t junk[512];
+        FILE   *bad = fopen(TMP_RASTER, "wb");
+        size_t  k;
+
+        for (k = 0; k < sizeof junk; k++) junk[k] = (uint8_t)(k * 7 + 1);
+        CHECK(bad != NULL);
+        if (bad) {
+            fwrite(junk, 1, sizeof junk, bad);
+            fclose(bad);
+            CHECK(sc_rvr_open(TMP_RASTER, err, sizeof err) == NULL);
+            if (!strstr(err, "not a scintilla raster"))
+                printf("  junk opened as a raster said: %s\n", err);
+            CHECK(strstr(err, "not a scintilla raster") != NULL);
+        }
+        remove(TMP_RASTER);
+    }
 }
 
 static void test_rvr_f64(void)

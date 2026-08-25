@@ -53,50 +53,91 @@ runs the suite, and says whether anything noticed.
 python tools\mutate.py src\data\geotiff.c tools\mutations\geotiff.py
 ```
 
-A mutation list is plain Python — a list of `(name, old, new)` triples, where
-`old` must appear exactly once in the file. The run restores the source
-afterwards, including when it is interrupted.
+A mutation file is plain Python assigning `MUTATIONS` to a list of
+`(name, old, new)` triples, or `(name, old, new, why_it_survives)` for one
+that is *expected* to survive. `old` must appear exactly once in the source.
+The run restores the source afterwards, including when it is interrupted.
 
-It is worth having because of what it found. Ten mutations of the GeoTIFF
-reader, against a suite of a quarter of a million checks:
+### What the first sweep found
 
-| mutation | before | now |
-|---|---|---|
-| strips not clipped at the bottom edge | not caught | 18 failures |
-| strip rows not clipped when gathering | not caught | crashes the run |
-| rows per strip ignored | not caught | 4 failures |
-| a block list shorter than the image accepted | not caught | 1 failure |
-| an unsupported compression accepted | not caught | 3 failures |
-| samples of two widths accepted | not caught | 3 failures |
-| an odd sample width accepted | not caught | 1 failure |
-| an unknown sample format accepted | not caught | 3 failures |
-| a predictor left undone | not caught | 3 failures |
-| the truncation check removed | not caught | 3 failures |
+Every reader, one guard at a time. The "before" column is what the suite
+caught the first time each file was mutated:
 
-Every fixture the GeoTIFF tests built was **tiled**, so nothing exercised the
-strip path at all, and no test made a file the reader ought to refuse — the
-damaged-file test deliberately accepts any outcome, which is right for
-fuzzing and means it cannot notice a guard being deleted. The strip cases and
-`test_geotiff_refusals` in `tests\test_tiff.c` close both gaps.
+| file | mutations | caught before | caught now |
+|---|---|---|---|
+| `data/geotiff.c` | 10 | 0 | 10 |
+| `data/gdb.c` | 7 | 1 | 7 |
+| `data/ers.c` | 7 | 6 | 7 |
+| `data/rvr.c` | 5 | 4 | 5 |
+| `data/grd.c` | 8 | 8 | 8 |
+| `data/tilecache.c` | 5 | 3 | 3, and 2 that should survive |
 
-Two things worth remembering from the exercise:
+The GeoTIFF reader was the worst of them and for two reasons that are worth
+naming, because they are the two ways a suite ends up not testing something:
 
-- **The harness lied first.** It read its verdict from `FAIL (\S+):`, which
-  does not match a group whose name has a space in it — so it reported ten
-  uncaught mutations in a suite that had already caught one of them. It reads
-  the failure count out of the summary line now. A tool that can produce a
-  good verdict from nothing is worth less than no tool, and this one produced
-  a bad one from a regex.
+- **Every fixture was tiled.** The strip path had never run — not the
+  clipping of the short last strip, not the rows-per-strip default, nothing.
+  Both shapes are built now, including one strip covering the whole image.
+- **No test made a file the reader ought to refuse.** The damaged-file test
+  mutates a valid file at every offset and requires only that nothing
+  crashes, which is right for fuzzing and cannot notice a guard being
+  deleted. `test_geotiff_refusals` patches one field of a valid image seven
+  ways instead.
+
+The GDB reader had the same second problem in a smaller way: three of its
+refusals — no channel capacity, positions that are all no-data, every reading
+at one place — had no fixture at all, and its magic check was unreachable
+because `sc_raster_open` dispatches on the magic before calling it. Same for
+`sc_rvr_open`. Both are public entry points, so both keep the check and both
+now have a test that calls them directly.
+
+### Assertions that cannot fail
+
+Three of the gaps were not missing tests but assertions too loose to
+distinguish anything:
+
+- A four-byte `.gdb` was refused by `sc_raster_open`'s own "too short to be a
+  raster" before it ever reached the GDB reader, so a check for `too short`
+  passed whether or not the reader had a length check. The fixture is 104
+  bytes now — past the dispatcher, short of the header.
+- `strstr(err, "CellType")` matched both "an ERS header with no
+  RasterInfo.CellType" and "CellType Foo is not one of", so deleting the
+  first guard changed nothing. It looks for the whole phrase now.
+- `CHECK(err[0] != 0)` — some error happened — cannot tell which error.
+
+### The harness lied first
+
+It read its verdict from `FAIL (\S+):`, which does not match a group whose
+name has a space in it, so its first run reported ten uncaught mutations in a
+suite that had already caught one of them. It reads the failure count out of
+the summary line now. A tool that can produce a good verdict from nothing is
+worth less than no tool, and this one produced a bad one from a regex.
+
+Two more things learned the same way:
+
 - **A no-op is not a mutation.** `h = l->bh` looked like "remove the
-  clipping" and was the value the variable already held; it proved nothing
-  either way until it was written as deleting the line.
+  clipping" and was the value the variable already held. `old` appearing
+  exactly once is checked; a mutation that changes nothing is not, and has to
+  be read.
+- **Not every survivor is a gap.** Leaving the level out of the tile cache's
+  hash costs collisions and nothing else, because `find_bucket` compares the
+  whole key. And the `s != c->held` guard in `reserve_slot` is reachable only
+  when every other slot is loading, which needs worker threads and more
+  outstanding reads than slots — a race rather than a sequence. Both are
+  written down as expected survivors in `tools\mutations\tilecache.py`, so a
+  later run does not report the same two false gaps for ever.
+
+Deleting a guard is also how dead code shows up: `reserve_slot` assigned
+`SLOT_FREE` to the slot it had just taken, and changing that to `SLOT_READY`
+altered no check, because every caller follows it with `begin_load` three
+lines later. The assignment is gone.
 
 Adding a stripped fixture also turned up a bug in the *test* writer: a
 single-strip image keeps its whole block table inside the directory entry,
 because one `LONG` fits in the four bytes an entry has for a value. Written
 out of line instead, the block offset read back as the address of the block
-offset. That is a TIFF rule the fixture had never had to obey, since every
-tiled case has eight blocks.
+offset and all 6000 samples were wrong. Eight-block tiled images had never
+had to obey that rule.
 
 ## What is covered
 
