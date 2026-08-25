@@ -102,9 +102,12 @@ declares a nodata value.
 
 ## Creating one
 
-    build\mkraster.exe --size 4096x4096 --nodata -9999 survey.rvr
-    build\mkraster.exe --size 65536x65536 --pixel 25 --crs EPSG:32755 huge.rvr
-    build\mkraster.exe --pattern xy --type f64 --tile 64 exact.rvr
+    build\mkraster.exe --size 4096x4096 --nodata -9999 data\survey.rvr
+    build\mkraster.exe --size 65536x65536 --pixel 25 data\huge.rvr
+    build\mkraster.exe --pattern xy --type f64 --tile 64 data\exact.rvr
+
+`.\tools\mkdata.ps1` writes the standard set with the arguments the rest of
+the documentation assumes; the above is for making something else.
 
 The `xy` pattern stores `x + y*width`, so every sample can be checked by
 hand; the tests use it for exactly that.

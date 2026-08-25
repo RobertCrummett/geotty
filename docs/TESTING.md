@@ -447,8 +447,8 @@ If the query succeeds, the pattern should show:
 
 Then the viewer itself:
 
-    build\mkraster.exe --size 8192x8192 --nodata -9999 survey.rvr
-    build\rv.exe survey.rvr
+    .\tools\mkdata.ps1
+    build\rv.exe data\survey.rvr
 
 - The dataset appears immediately, filling the window, with the nodata hole
   visible in grey.

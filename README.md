@@ -4,7 +4,7 @@ A self-contained, terminal-native viewer for 2D scientific rasters, aimed at
 gridded geophysical data. Keyboard-first, no GUI toolkit, no runtime
 dependencies beyond the C library and Windows itself.
 
-    build\rv.exe survey.rvr
+    build\rv.exe data\survey.rvr      .\tools\mkdata.ps1 makes that one
     build\rv.exe survey.tif
     build\rv.exe k.tif th.tif u.tif   several at once; tab moves between
 
@@ -63,11 +63,25 @@ Binaries land in `build\`:
 
 ## Trying it
 
-    build\mkraster.exe --size 8192x8192 --nodata -9999 survey.rvr
-    build\rv.exe survey.rvr
+No raster is committed -- they are generated, and one of them is 21 GB. One
+script makes the standard set, into `data\`:
 
-`mkraster` is happy to make something much larger; a 65536x65536 float32
-raster is 21 GB on disk and opens instantly.
+    .\tools\mkdata.ps1           survey, small and xy (~100 MB, seconds)
+    .\tools\mkdata.ps1 -Huge     add huge.rvr (21 GB, minutes)
+    .\tools\mkdata.ps1 -List     what exists, and how big
+
+    build\rv.exe data\survey.rvr
+
+| File | What it is for |
+|------|----------------|
+| `survey.rvr` | the everyday one: float32, nodata holes, a UTM grid |
+| `small.rvr`  | small enough to run under the address sanitiser |
+| `xy.rvr`     | `x + y*width`, so indexing is checkable by hand |
+| `huge.rvr`   | 65536x65536, far larger than RAM |
+
+Values are deterministic functions of position, so a regenerated file is the
+same file: a test that passed against one made last month passes against one
+made just now. `build\mkraster.exe --help` covers making something else.
 
 For a GeoTIFF that scintilla will not open -- a JPEG or ZSTD one, today -- GDAL
 is the companion tool rather than a dependency:
