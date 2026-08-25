@@ -1239,6 +1239,112 @@ static void test_all_nodata(void)
     remove(TMPFILE);
 }
 
+/* Clipping a line to the width of a window.
+ *
+ * The status line carries a file name, and paths are UTF-8 throughout this
+ * program, so the obvious "%.*s" is wrong twice: it counts bytes where
+ * columns are meant, and it can cut a multi-byte sequence in half and put an
+ * incomplete one on the wire. */
+static void test_clipping(void)
+{
+    sc_buf b;
+
+    sc_test_group("clipping a line to the window");
+    memset(&b, 0, sizeof b);
+
+    /* Fits: nothing is added and nothing is lost. */
+    sc_buf_clear(&b);
+    sc_term_put_clipped(&b, "hello", 10);
+    CHECK(b.len == 5 && memcmp(b.data, "hello", 5) == 0);
+
+    /* Exactly fits: still no marker, because nothing was left out. */
+    sc_buf_clear(&b);
+    sc_term_put_clipped(&b, "hello", 5);
+    CHECK(b.len == 5 && memcmp(b.data, "hello", 5) == 0);
+
+    /* Too long: the last column says so, rather than the line ending in the
+       middle of a word as though that were the message. */
+    sc_buf_clear(&b);
+    sc_term_put_clipped(&b, "hello", 4);
+    CHECK(b.len == 4 && memcmp(b.data, "hel>", 4) == 0);
+
+    /* One column is the degenerate case and must still be a marker rather
+       than a character that looks like content. */
+    sc_buf_clear(&b);
+    sc_term_put_clipped(&b, "hello", 1);
+    CHECK(b.len == 1 && b.data[0] == '>');
+
+    /* Nothing at all, and nothing to write. */
+    sc_buf_clear(&b);
+    sc_term_put_clipped(&b, "hello", 0);
+    CHECK(b.len == 0);
+
+    /* The reason this exists.  "sur\xc3\xa9.rvr" is nine bytes and eight
+       characters; clipping to eight columns must keep all eight, and clipping
+       to four must not leave half of the two-byte one behind. */
+    {
+        static const char name[] = "sur\xc3\xa9""y.rvr";   /* 9 chars, 10 bytes */
+
+        sc_buf_clear(&b);
+        sc_term_put_clipped(&b, name, 9);
+        CHECK(b.len == 10);                   /* all nine characters */
+        CHECK(memcmp(b.data, name, 10) == 0);
+
+        sc_buf_clear(&b);
+        sc_term_put_clipped(&b, name, 4);
+        /* Three characters plus the marker: 's', 'u', 'r', '>'.  The
+           two-byte character is the fourth and does not fit beside a
+           marker, so it must be absent entirely rather than half present. */
+        CHECK(b.len == 4);
+        CHECK(memcmp(b.data, "sur>", 4) == 0);
+
+        /* And clipping to five keeps the whole two-byte character. */
+        sc_buf_clear(&b);
+        sc_term_put_clipped(&b, name, 5);
+        CHECK(b.len == 6);
+        CHECK(memcmp(b.data, "sur\xc3\xa9>", 6) == 0);
+    }
+
+    /* Whatever comes out has to be valid UTF-8, at every width, for every
+       shape of input.  Stated as "the last byte is never a continuation
+       byte" in the first version of this test, which is wrong: a string
+       ending in an accented character legitimately ends in one.  What must
+       hold is that every sequence is complete. */
+    {
+        static const char *S[] = {
+            "\xc3\xa9\xc3\xa9\xc3\xa9",             /* two-byte   */
+            "\xe2\x96\x80\xe2\x96\x80",             /* three-byte */
+            "\xf0\x9f\x93\x8a\xf0\x9f\x93\x8a",   /* four-byte  */
+            "a\xc3\xa9""b\xe2\x96\x80""c",           /* mixed      */
+        };
+        size_t i;
+        int    w;
+
+        for (i = 0; i < sizeof S / sizeof S[0]; i++)
+            for (w = 0; w < 12; w++) {
+                size_t j = 0;
+                sc_buf_clear(&b);
+                sc_term_put_clipped(&b, S[i], w);
+                while (j < b.len) {
+                    unsigned char c = (unsigned char)b.data[j];
+                    int n = c < 0x80 ? 1 : c >= 0xf0 ? 4 : c >= 0xe0 ? 3
+                          : c >= 0xc0 ? 2 : 0;
+                    int k, ok = n > 0 && j + (size_t)n <= b.len;
+                    for (k = 1; ok && k < n; k++)
+                        if (((unsigned char)b.data[j + k] & 0xc0) != 0x80)
+                            ok = 0;
+                    CHECK(ok);
+                    if (!ok) break;
+                    j += (size_t)n;
+                }
+                /* And never more columns than were asked for. */
+                CHECK((int)b.len <= w * 4);
+            }
+    }
+
+    sc_buf_free(&b);
+}
+
 static void test_palette_runs(void)
 {
     sc_gfx *g = sc_gfx_quadrant_create();
@@ -3271,6 +3377,7 @@ void sc_tests_interaction(void)
     test_sextant_chart();
     test_sextant();
     test_all_nodata();
+    test_clipping();
     test_palette_runs();
     test_quadrant_chart();
     test_quadrant();

@@ -103,6 +103,20 @@ int  sc_term_colors(void);
 /* The nearest palette entry, and colour escapes that respect the depth. */
 int  sc_term_color_index(const uint8_t rgb[3]);
 
+/* Appends at most `cols` columns of `s`, and a '>' in the last column if
+   anything was left out.
+ *
+ * Not the same as printf's "%.*s", which counts bytes.  A file name is UTF-8
+ * -- paths are UTF-8 throughout this program -- so counting bytes both
+ * under-fills a line containing any accented character and, worse, can cut a
+ * multi-byte sequence in half and put an incomplete one on the wire.
+ *
+ * One character is counted as one column.  That is wrong for the wide ones,
+ * and the alternative is a wcwidth table this program does not otherwise
+ * need; the failure mode is a line that stops a column or two early, which is
+ * what the marker is for. */
+void sc_term_put_clipped(sc_buf *b, const char *s, int cols);
+
 /* What that entry actually looks like.  The inverse of the map above, so a
    test can ask the question that matters -- how far from what was asked for
    is what will be shown -- rather than which entry happened to be chosen. */

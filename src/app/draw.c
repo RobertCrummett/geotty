@@ -652,7 +652,7 @@ static void draw_status(sc_app *a, sc_buf *out)
     sc_term_move(out, a->term.rows, 1);
     sc_term_reset_style(out);
     sc_term_clear_line(out);
-    sc_buf_printf(out, "%.*s", a->term.cols, line);
+    sc_term_put_clipped(out, line, a->term.cols);
 }
 
 /* ------------------------------------------------------------ metadata */
@@ -746,9 +746,14 @@ static void draw_info(sc_app *a, sc_buf *out)
         int         max = a->term.cols - 4;
 
         if (max < 0) max = 0;
-        if ((size_t)max > len) max = (int)len;
         sc_term_move(out, row++, 3);
-        sc_buf_printf(out, "%.*s", max, p);
+        {
+            char one[1024];
+            size_t take = len < sizeof one - 1 ? len : sizeof one - 1;
+            memcpy(one, p, take);
+            one[take] = 0;
+            sc_term_put_clipped(out, one, max);
+        }
         if (!nl) break;
         p = nl + 1;
     }
@@ -809,9 +814,8 @@ static void draw_help(sc_app *a, sc_buf *out)
             snprintf(foot, sizeof foot,
                      "  q closes   :h for the index");
         if (max < 0) max = 0;
-        if (max > (int)strlen(foot)) max = (int)strlen(foot);
         sc_term_move(out, a->term.rows, 1);
-        sc_buf_printf(out, "%.*s", max, foot);
+        sc_term_put_clipped(out, foot, max);
     }
 }
 

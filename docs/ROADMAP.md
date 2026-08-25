@@ -133,8 +133,10 @@ of them is a rewrite.
   (`TESTING.md`), and it said the default should be quadrants: both targets
   draw them, only WezTerm draws sextants, and neither draws octants.
 - ~~Terminal resize: no scrolling, no stale status lines, no torn frame.~~
-  Done and photographed; `shot.ps1 -Resize` is how. Still to check: resize
-  while tiles are still loading, and Kitty placements surviving one.
+  Done and photographed; `shot.ps1 -Resize` is how. A resize while tiles are
+  still loading is clean too -- driven with the 21 GB raster and an 8 MB cache
+  so reads are certainly outstanding. Whether a Kitty placement survives one
+  cannot be asked on this machine: ConPTY drops APC, so none is ever made.
 - ~~Wide-character file paths.~~ Done: paths are UTF-8 throughout and become
   UTF-16 at the Windows boundary, and the command line is recovered as UTF-16
   rather than taken from the C runtime, which had already mangled it into the

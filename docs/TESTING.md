@@ -98,6 +98,15 @@ through the real parser into the real handlers:
   emits no foreground at all; that two colours in a cell survive exactly; and
   that a grid whose size is not a multiple of the cell reads nothing out of
   bounds
+- clipping a line to the width of a window: the obvious `"%.*s"` counts bytes
+  where columns are meant, so a file name with an accented character in it
+  both under-fills the line and can be cut in half, putting an incomplete
+  UTF-8 sequence on the wire. Checked at every width from 0 to 11 against
+  two-, three- and four-byte characters and a mixture: the output must be
+  valid UTF-8 every time, and a line that was cut must say so in its last
+  column. The first version of that check asserted the last byte is never a
+  continuation byte, which is wrong -- a string ending in an accented
+  character legitimately ends in one
 - a survey with nothing in it, every sample nodata: the readout says the word
   rather than a number, stretching the contrast to the screen says nothing is
   visible, a box says nothing is inside and a line says nothing is along it,
@@ -577,8 +586,21 @@ real cell in that window is about 14x29. `passthru` says so itself, by
 dividing 14t by 18t and comparing with 16t -- the three answers agree with
 each other, which is what tells you they have one author rather than three.
 
-Still to check: a resize while tiles are still loading, whether a Kitty
-placement survives one, and any of this on Windows Terminal or over SSH.
+A resize **while tiles are still loading** is clean. Driven with the 21 GB
+raster and an 8 MB cache so that reads are certainly outstanding, and resized
+a third of a second in:
+
+    tools\shot.ps1 -Command "build\rv.exe --cache 8 data\huge.rvr" ^
+        -Resize 900x700 -Wait 0.35
+
+The frame is refitted to the new window, the colour bar and the scale bar
+land where they belong, and there is no tearing, no scrolling and no stale
+row. It also turned up the status line being cut mid-word, which is below.
+
+Whether a **Kitty placement** survives a resize cannot be checked here at all:
+ConPTY drops APC, so no Kitty placement is ever made on this machine. Left
+open, but as a question for a machine that can ask it rather than as a thing
+to get round to.
 
 ## Asking the terminal instead of looking at it
 

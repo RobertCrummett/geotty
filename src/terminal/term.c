@@ -373,6 +373,42 @@ int sc_term_color_index(const uint8_t rgb[3])
     return g_depth == SC_COLOR_16 ? nearest_16(rgb) : nearest_256(rgb);
 }
 
+void sc_term_put_clipped(sc_buf *b, const char *s, int cols)
+{
+    const unsigned char *p = (const unsigned char *)s;
+    size_t fits = 0;        /* bytes that fit in `cols`            */
+    size_t upto = 0;        /* bytes that fit in `cols` - 1        */
+    int    used = 0;
+
+    if (!s || cols <= 0) return;
+
+    while (*p) {
+        /* Sequence length from the lead byte.  A stray continuation byte is
+           taken as one byte rather than rejected: this is an output path and
+           dropping bytes here would hide the fault rather than show it. */
+        int n = (*p < 0x80) ? 1 : (*p >= 0xf0) ? 4 : (*p >= 0xe0) ? 3
+              : (*p >= 0xc0) ? 2 : 1;
+        int k;
+
+        for (k = 1; k < n; k++)
+            if ((p[k] & 0xc0) != 0x80) { n = k; break; }
+
+        if (used == cols) break;
+        if (used == cols - 1) upto = fits;
+        used++;
+        fits += (size_t)n;
+        p += n;
+    }
+
+    if (!*p) {                       /* the whole string fitted */
+        sc_buf_append(b, s, fits);
+        return;
+    }
+    if (cols == 1) { sc_buf_append(b, ">", 1); return; }
+    sc_buf_append(b, s, upto);
+    sc_buf_append(b, ">", 1);
+}
+
 void sc_term_put_fg(sc_buf *b, const uint8_t rgb[3])
 {
     if (g_depth == SC_COLOR_TRUE)
