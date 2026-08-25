@@ -519,6 +519,22 @@ static void test_view(void)
     sc_view_resample(&v, 800, -1);
     CHECK(v.w == 800 && v.h == 600);
 
+    /* The scale comes from the width, and the two sides are not always
+       reduced by the same ratio -- integer division sees to that.  Every case
+       above halves both exactly, which cannot tell which side was used:
+       taking the height instead passed all of them.  801 into 400 is 2.0025
+       across and 601 into 300 is 2.00333 down, and the documented answer is
+       the first. */
+    sc_view_init(&v, 801, 601);
+    v.cx = 10; v.cy = 20; v.scale = 1.0;
+    sc_view_resample(&v, 400, 300);
+    CHECK(v.w == 400 && v.h == 300);
+    CHECK_NEAR(v.scale, 801.0 / 400.0, 1e-12);
+    /* And the difference between the two ratios is where the framed height
+       moves to -- a fraction of a row at these sizes, which is why the
+       width is allowed to win. */
+    CHECK(fabs(v.h * v.scale - 601.0) < 1.0);
+
     /* Whether the dataset is framed whole is derived, not remembered, so the
        caller can tell what a resize should mean without any command having to
        maintain a flag.  A fitted view resized and refitted is fitted again --
