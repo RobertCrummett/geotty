@@ -249,6 +249,14 @@ static void render_stats(sc_app *a, sc_buf *out)
         sc_buf_printf(out, "    last %.1f ms   over the last %d: "
                            "%.1f min, %.1f mean, %.1f max\n",
                       a->frame_ms, have, lo, sum / have, hi);
+        /* Which third of it, because the answer decides what to do next
+           and is not guessable from the total.  The write is the one
+           nobody thinks of: it does not show up in a profiler, and at a
+           large cell size it is most of the frame. */
+        sc_buf_printf(out, "    render %.1f  encode %.1f  write %.1f"
+                           "   (%.0f KB to the terminal)\n",
+                      a->frame_render_ms, a->frame_encode_ms,
+                      a->frame_write_ms, (double)a->frame_bytes / 1024.0);
     } else {
         sc_buf_printf(out, "    none drawn to a terminal yet"
                            "   (rvbench times a headless render)\n");
@@ -1339,7 +1347,7 @@ void relayout_view(sc_app *a, int w, int h)
 
 void draw_frame(sc_app *a)
 {
-    uint64_t t0 = sc_time_ns();
+    uint64_t t0 = sc_time_ns(), t_render, t_encode, t1;
     int w, h;
     int img_rows = a->term.rows - 1;
 
@@ -1353,6 +1361,7 @@ void draw_frame(sc_app *a)
     }
 
     sc_app_render(a);
+    t_render = sc_time_ns();
 
     sc_buf_clear(&a->out);
     sc_term_home(&a->out);
@@ -1370,9 +1379,17 @@ void draw_frame(sc_app *a)
        which is how the first version of this shipped a help screen that
        stopped mid-sentence with no sign there was more. */
     if (a->panel != SC_PANEL_HELP) draw_status(a, &a->out);
+
+    /* Measured before the flush empties it. */
+    a->frame_bytes = a->out.len;
+    t_encode = sc_time_ns();
     sc_term_flush(&a->out);
 
-    a->frame_ms = (double)(sc_time_ns() - t0) / 1e6;
+    t1 = sc_time_ns();
+    a->frame_render_ms = (double)(t_render - t0) / 1e6;
+    a->frame_encode_ms = (double)(t_encode - t_render) / 1e6;
+    a->frame_write_ms  = (double)(t1 - t_encode) / 1e6;
+    a->frame_ms = (double)(t1 - t0) / 1e6;
     a->frame_hist[a->frame_n % (int)(sizeof a->frame_hist /
                                      sizeof a->frame_hist[0])] = a->frame_ms;
     a->frame_n++;
@@ -1381,8 +1398,11 @@ void draw_frame(sc_app *a)
        the logging itself measurable; a frame over two frame times is the one
        worth explaining, and it says what it was drawing at the time. */
     if (a->frame_ms > 33.0)
-        sc_log("frame: %.1f ms, %dx%d, scale %.3f, level %d, %d tiles pending",
-               a->frame_ms, a->img.w, a->img.h, a->view.scale,
+        sc_log("frame: %.1f ms (render %.1f, encode %.1f, write %.1f of "
+               "%.0f KB), %dx%d, scale %.3f, level %d, %d tiles pending",
+               a->frame_ms, a->frame_render_ms, a->frame_encode_ms,
+               a->frame_write_ms, (double)a->frame_bytes / 1024.0,
+               a->img.w, a->img.h, a->view.scale,
                sc_view_level(&a->view, a->raster->nlevels), a->pending);
 }
 

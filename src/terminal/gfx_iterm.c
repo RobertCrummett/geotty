@@ -23,6 +23,17 @@
  * this is worth revisiting if the compressor ever grows a level that stops
  * looking for matches sooner, and not before.
  *
+ * That "and not before" now has a number on it.  A frame in WezTerm at
+ * 120x34 cells of 22x43 px is 2640x1419, and splitting the frame time says
+ * where it goes: render 10 ms, encode 17, write 39 of 4881 KB.  The write is
+ * three fifths of the frame and runs at 122 MB/s.  Compressing nine times
+ * over would leave about 560 KB and save some 35 ms of it -- so the
+ * compressor has to manage 3.75 MB in under 35 ms, which is 107 MB/s, to
+ * break even, and more than that to be worth anything.  Ours does about 17.
+ * Six times faster is the bar, and it is a real bar rather than an
+ * impossible one: a greedy matcher with a short hash chain lives up there.
+ * Until then this stays stored.
+ *
  * There is no chunking in this protocol: the whole image is one OSC string,
  * and a terminal or a pass-through layer with a maximum string length will
  * simply discard an image that exceeds it.  That is the known risk here.

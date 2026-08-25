@@ -259,6 +259,19 @@ typedef struct {
     int drag_active, drag_col, drag_row;
 
     double frame_ms;
+
+    /* And where those milliseconds went.  A frame is three things in a row
+       -- colouring the samples into a framebuffer, encoding that into
+       whatever the terminal speaks, and writing the bytes -- and they are
+       not close to equal.  A total on its own says a frame was slow and
+       leaves the reader to guess which third to look at, which is the guess
+       that gets made wrong: the CPU work is visible in a profiler and the
+       write is not, so the write is what gets overlooked.  `bytes` is what
+       explains the write, since a terminal is a pipe and a pipe costs by
+       the byte. */
+    double frame_render_ms, frame_encode_ms, frame_write_ms;
+    size_t frame_bytes;
+
     /* The last few frame times, so the diagnostics can say whether a slow
        frame was the shape of things or one bad one.  A mean hides exactly
        the case worth seeing. */
