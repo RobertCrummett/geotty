@@ -15,12 +15,22 @@
 #define PAN_PAGE      1.00   /* a whole screen: Ctrl-F/B, PgUp/Dn, shift-arrow */
 #define ZOOM_STEP     1.4142135623730951   /* one octave in two presses */
 
+/* Sets the status line, keeps a copy, and mirrors it to the log.
+ *
+ * All three from one place on purpose.  A message worth showing the user is
+ * worth having in a bug report, and worth being able to scroll back to after
+ * the next keystroke has wiped the line. */
 static void status(sc_app *a, const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(a->status, sizeof a->status, fmt, ap);
     va_end(ap);
+
+    if (!a->status[0]) return;
+    snprintf(a->msg[a->nmsg % SC_NMSG], SC_MSGLEN, "%s", a->status);
+    a->nmsg++;
+    sc_log("status: %s", a->status);
 }
 
 /* ------------------------------------------------------------- inspection */
@@ -349,8 +359,24 @@ static void render_help(sc_app *a)
     if (width < 20) width = 20;
 
     memset(&raw, 0, sizeof raw);
-    if (a->help_which) sc_help_render((const sc_help_topic *)a->help_which, &raw);
-    else               sc_help_render_index(&raw);
+    if (a->help_kind == SC_HELP_MESSAGES) {
+        int first = a->nmsg > SC_NMSG ? a->nmsg - SC_NMSG : 0;
+
+        sc_buf_printf(&raw, "  Messages\n\n");
+        if (a->nmsg == 0)
+            sc_buf_printf(&raw, "  nothing yet\n");
+        for (i = first; i < a->nmsg; i++)
+            sc_buf_printf(&raw, "  %s\n", a->msg[i % SC_NMSG]);
+        if (sc_log_path())
+            sc_buf_printf(&raw, "\n  also being written to %s\n",
+                          sc_log_path());
+        else
+            sc_buf_printf(&raw, "\n  :log FILE writes these to a file too\n");
+    } else if (a->help_which) {
+        sc_help_render((const sc_help_topic *)a->help_which, &raw);
+    } else {
+        sc_help_render_index(&raw);
+    }
 
     a->help.len = 0;
     wrap_into(&a->help, (const char *)raw.data, raw.len, width);
@@ -369,6 +395,7 @@ static int open_help(sc_app *a, const char *topic)
 
     a->help_top = 0;
     a->help_which = NULL;
+    a->help_kind = SC_HELP_INDEX;
 
     if (!*topic) {
         /* the index */
@@ -389,6 +416,7 @@ static int open_help(sc_app *a, const char *topic)
             return -1;
         }
         a->help_which = t;
+        a->help_kind = SC_HELP_TOPIC;
     }
     (void)i;
 
@@ -702,6 +730,19 @@ int sc_app_command(sc_app *a, const char *line)
         return 0;
     }
     if (strcmp(verb, "help") == 0) return open_help(a, rest);
+    if (strcmp(verb, "messages") == 0) {
+        a->help_which = NULL;
+        a->help_kind = SC_HELP_MESSAGES;
+        a->help_top = 0;
+        render_help(a);
+        /* Opened at the end, where the newest messages are, since that is
+           what somebody asking to see them is looking for. */
+        a->help_top = a->help_lines - (a->term.rows - 1);
+        if (a->help_top < 0) a->help_top = 0;
+        a->panel = SC_PANEL_HELP;
+        a->dirty = 1;
+        return 0;
+    }
     if (strcmp(verb, "log") == 0) {
         if (*rest) {
             sc_log_open(rest);
@@ -1515,6 +1556,14 @@ static void draw_frame(sc_app *a)
     sc_term_flush(&a->out);
 
     a->frame_ms = (double)(sc_time_ns() - t0) / 1e6;
+
+    /* Only the outliers.  Logging every frame would make the log useless and
+       the logging itself measurable; a frame over two frame times is the one
+       worth explaining, and it says what it was drawing at the time. */
+    if (a->frame_ms > 33.0)
+        sc_log("frame: %.1f ms, %dx%d, scale %.3f, level %d, %d tiles pending",
+               a->frame_ms, a->img.w, a->img.h, a->view.scale,
+               sc_view_level(&a->view, a->raster->nlevels), a->pending);
 }
 
 /* Draws the current view into the framebuffer and emits nothing.
@@ -1630,8 +1679,7 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
                 sc_raster_select_band(d->raster, cfg->band) != 0) {
                 snprintf(err, (size_t)errsz,
                          "%s has %d band%s, so band %d is not there",
-                         d->raster->name,
-                         d->raster->nbands > 0 ? d->raster->nbands : 1,
+                         d->raster->name, d->raster->nbands,
                          d->raster->nbands == 1 ? "" : "s", cfg->band);
                 goto fail;
             }
@@ -1639,6 +1687,20 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
             d->clip_lo = 2.0;
             d->clip_hi = 98.0;
             a->nds = i + 1;
+            /* What the file turned out to be, as opposed to what it is
+               called.  Half of "why does this look wrong" is answered by the
+               tiling and the level count alone. */
+            sc_log("open: %s  %lldx%lld %s  %d band%s  %dx%d tiles  "
+                   "%d level%s  nodata=%s  crs=%s",
+                   d->raster->name,
+                   (long long)d->raster->width, (long long)d->raster->height,
+                   d->raster->dtname[0] ? d->raster->dtname
+                                        : sc_dt_name(d->raster->dt),
+                   d->raster->nbands, d->raster->nbands == 1 ? "" : "s",
+                   d->raster->tile_w, d->raster->tile_h,
+                   d->raster->nlevels, d->raster->nlevels == 1 ? "" : "s",
+                   d->raster->has_nodata ? "yes" : "no",
+                   d->raster->crs[0] ? d->raster->crs : "(none)");
         }
         a->cur = 0;
         a->raster = a->ds[0].raster;
@@ -1813,6 +1875,13 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
         sc_gfx *g = a->caps.sixel ? sc_gfx_sixel_create()
                   : osc_images    ? sc_gfx_iterm_create()
                                   : sc_gfx_ansi_create();
+        /* The reason, not just the answer.  "why is this terminal drawing
+           blocks" is the single most common thing to have to work out from
+           somebody else's machine, and every input to the decision is here. */
+        sc_log("gfx: chose %s -- sixel=%d answered=%d graphics=%d "
+               "TERM_PROGRAM=%s WT_SESSION=%s",
+               g->name, a->caps.sixel, a->caps.answered, a->caps.graphics,
+               prog ? prog : "(unset)", is_wt ? "set" : "(unset)");
         a->gfx->destroy(a->gfx);
         a->gfx = g;
         /* Half-blocks are the safe last resort because nothing can tell us

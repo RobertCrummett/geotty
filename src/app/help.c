@@ -59,6 +59,8 @@ static const sc_cmd_doc CMDS[] = {
 {"log",   3, "[FILE]",      "where diagnostics are being written, or start "
                             "writing them there",
                             ":log rv.log"},
+{"messages", 3, "",        "every status message so far, scrollable",
+                            ":mes"},
 };
 
 /* ----------------------------------------------------------------- keys */
@@ -425,11 +427,19 @@ static const sc_help_topic TOPICS[] = {
 "\n"
 "    :log             say where diagnostics are going, if anywhere\n"
 "    :log rv.log      start writing them there\n"
+"    :mes[sages]      every status message so far, scrollable\n"
+"\n"
+"The status line shows one message and loses it on the next keystroke, which\n"
+"is exactly the wrong behaviour for the message you did not finish reading.\n"
+":messages keeps the last sixty-four and scrolls with the same keys as the\n"
+"manual.  It opens at the end, where the newest are.\n"
 "\n"
 "The log records what the terminal answered when asked what it supports,\n"
-"which backend was chosen and why, the size and cell geometry of each new\n"
-"frame, and errors that a status line would have shown and lost.  Every\n"
-"line carries a timestamp in milliseconds since the program started.\n"
+"which backend was chosen and every input to that decision, what each file\n"
+"turned out to be -- size, type, tiling, levels, nodata, CRS -- the geometry\n"
+"of each new frame, any frame that took longer than two frame times and what\n"
+"it was drawing at the time, and every status message.  Each line carries a\n"
+"timestamp in milliseconds since the program started.\n"
 "\n"
 "When something looks wrong on screen, the log plus `:i` plus `--render` of\n"
 "the same view is usually enough to tell whether the fault is in the data,\n"

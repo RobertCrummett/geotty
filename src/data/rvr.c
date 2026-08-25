@@ -172,6 +172,10 @@ sc_raster *sc_rvr_open(const char *path, char *err, int errsz)
     r->tile_w = (int)get_u32(hdr + H_TILE_W);
     r->tile_h = (int)get_u32(hdr + H_TILE_H);
     r->dt     = (sc_datatype)get_u32(hdr + H_DATATYPE);
+    /* The format stores one band and always has.  Saying so is not
+       bookkeeping: nbands left at zero meant three call sites had to write
+       `nbands > 0 ? nbands : 1` to compensate, and the log said "0 bands". */
+    r->nbands = 1;
     for (i = 0; i < 6; i++) r->gt.a[i] = get_f64(hdr + H_GT + 8 * i);
     r->nodata     = get_f64(hdr + H_NODATA);
     r->has_nodata = hdr[H_HAS_NODATA] != 0;

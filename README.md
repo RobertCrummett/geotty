@@ -174,6 +174,7 @@ too short lists what it could have meant rather than guessing.
     :bar [on|off]             the colour scale
     :band N                   band of a multi-band dataset, from 1
     :log [FILE]               where diagnostics go
+    :mes[sages]               every status message so far, scrollable
 
 ## Command line
 
@@ -289,6 +290,21 @@ Two things to check on WezTerm specifically:
 
 If no image protocol survives, text output is not a consolation prize -- it is
 the whole product, which is why `sextant` exists.
+
+## When something looks wrong
+
+    :mes[sages]               what the status line showed and lost
+    :log rv.log               write diagnostics to a file from here on
+    set SCINTILLA_LOG=rv.log  or from the start, before launching
+
+The log records what the terminal answered when asked what it supports,
+which backend was chosen and every input to that decision, what each file
+turned out to be, the geometry of each new frame, any frame slower than two
+frame times and what it was drawing, and every status message. It is the
+difference between a bug report and a description of one.
+
+`rv --render out.png` draws the same frame with no terminal involved, which
+is how you tell a drawing problem from a terminal problem in one command.
 
 ## Documentation
 

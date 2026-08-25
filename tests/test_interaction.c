@@ -1463,6 +1463,45 @@ static void test_help(void)
     keys(&a, "\x1b");
     sc_app_idle(&a);
 
+    /* A single-band file says it has one band, not none.  This was zero
+       until the log printed it out loud, and three call sites were quietly
+       writing `nbands > 0 ? nbands : 1` to work around it. */
+    CHECK(a.raster->nbands == 1);
+
+    /* :messages keeps what the status line loses. */
+    {
+        int before = a.nmsg;
+
+        a.status[0] = 0;
+        keys(&a, ":cmap nosuchmap\r");
+        CHECK(a.nmsg == before + 1);
+
+        keys(&a, ":mes\r");
+        CHECK(a.panel == SC_PANEL_HELP);
+        CHECK(memmem_ascii(a.help.data, a.help.len, "nosuchmap") == 1);
+        CHECK(memmem_ascii(a.help.data, a.help.len, "Messages") == 1);
+        keys(&a, "q");
+        CHECK(a.panel == SC_PANEL_NONE);
+    }
+
+    /* The ring keeps the newest when it overflows, and never the oldest. */
+    {
+        int k;
+        char cmd[64];
+
+        for (k = 0; k < SC_NMSG + 8; k++) {
+            snprintf(cmd, sizeof cmd, ":cmap bogus%d\r", k);
+            keys(&a, cmd);
+        }
+        keys(&a, ":mes\r");
+        /* The last one written is present; one from well before the window
+           is not. */
+        snprintf(cmd, sizeof cmd, "bogus%d", SC_NMSG + 7);
+        CHECK(memmem_ascii(a.help.data, a.help.len, cmd) == 1);
+        CHECK(memmem_ascii(a.help.data, a.help.len, "bogus0\n") == 0);
+        keys(&a, "q");
+    }
+
     sc_app_close(&a);
 }
 

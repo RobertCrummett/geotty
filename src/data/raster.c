@@ -99,7 +99,7 @@ int sc_raster_is_nodata(const sc_raster *r, float v)
 
 int sc_raster_select_band(sc_raster *r, int band)
 {
-    if (!r || band < 0 || band >= (r->nbands > 0 ? r->nbands : 1)) return -1;
+    if (!r || band < 0 || band >= r->nbands) return -1;
     if (band == r->band) return 0;
     if (!r->ops || !r->ops->select_band) return -1;
     if (r->ops->select_band(r, band) != 0) return -1;

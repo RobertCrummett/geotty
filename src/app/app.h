@@ -18,6 +18,12 @@
 
 #define SC_NMARKS 128
 
+/* How many status messages are kept for :messages.  A screenful and a bit --
+   enough to see what went past while you were looking at the picture, and
+   small enough to be a fixed array. */
+#define SC_NMSG 64
+#define SC_MSGLEN 200
+
 /* More than anyone flips through by hand, and small enough that the array is
    not worth allocating. */
 #define SC_MAX_DATASETS 16
@@ -92,6 +98,16 @@ typedef struct {
     int           help_lines;    /* how many there are, after wrapping */
     const void   *help_which;    /* the topic being shown; NULL = the index */
     int           help_width;    /* the width it was wrapped to */
+    /* What the panel is showing, which decides how to redraw it after a
+       resize -- the text has to be generated again at the new width. */
+    enum { SC_HELP_INDEX = 0, SC_HELP_TOPIC, SC_HELP_MESSAGES } help_kind;
+
+    /* Every status message, kept.  The status line shows one at a time and
+       loses it on the next keystroke; a message you did not read is the one
+       you most needed.  `nmsg` counts everything ever written, so the ring is
+       indexed modulo its size and the count survives wrapping. */
+    char          msg[SC_NMSG][SC_MSGLEN];
+    int           nmsg;
     int           colorbar;       /* the colour scale is drawn      */
     /* Swipe: the current dataset on the left of a movable line, the next one
        on the right, sharing one view.  0 when off, otherwise the column the
