@@ -33,6 +33,13 @@
 # So the window is labelled instead.  --class sets the Windows window class for
 # every window this instance opens, and nothing else on the system carries that
 # class, so the match is exact and can never be a window we do not own.
+#
+# Whatever happens after that window opens, it is closed again: the body runs
+# in a try whose finally does the closing.  It did not, once, and the failure
+# compounded -- a throw left the window up, and the next run could not raise
+# its own window past the one still standing, so one failure turned into a
+# run of them and an rv.exe sat in front of the user.  Confirmed by throwing
+# on purpose just after the window appears and finding nothing left behind.
 param(
     [Parameter(Mandatory=$true)][string]$Command,
     [double]$Wait = 2.5,
@@ -282,6 +289,59 @@ $before = [W]::ByClass($winclass, $wintitle)
 $proc = Start-Process -FilePath $exe -ArgumentList $wargs -PassThru
 
 # Poll for the window rather than sleeping a fixed time and hoping.
+# Everything this script has to undo, in one place so it can be undone from
+# more than one.
+#
+# It used to live at the end of the success path, which meant any throw after
+# the window opened left the window open -- and the throw that actually
+# happens is the foreground check three lines of setup later.  Twice that
+# left an rv.exe running in front of the user, and the second time the next
+# attempt could not raise its own window because the first one was still
+# there, so one failure quietly became a run of them.  It is a finally block
+# now.
+#
+# Idempotent on purpose: it is called from a finally that also runs after the
+# normal close, and asking a window that has gone to close again must be
+# quiet rather than an error.
+function Close-Shot {
+    param([IntPtr]$hwnd, $proc, [string]$minttyBat)
+
+    if ($minttyBat) { Remove-Item $minttyBat -ErrorAction SilentlyContinue }
+    if ($hwnd -eq [IntPtr]::Zero -or -not [W]::IsWindow($hwnd)) {
+        try { if ($proc -and -not $proc.HasExited) { $proc.Kill() } } catch {}
+        return
+    }
+
+    # Close by window handle, never by process: the process may well be hosting the
+    # user's session too.  WM_CLOSE on our own window is the whole cleanup.
+    [void][W]::PostMessage($hwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+    Start-Sleep -Milliseconds 500
+    try { if ($proc -and -not $proc.HasExited) { $proc.Kill() } } catch {}
+
+    # Then check it actually went.
+    #
+    # WM_CLOSE is a request, and a terminal running a full-screen program does not
+    # always grant it -- mintty has left a window and an rv.exe behind twice now,
+    # once in front of the user and once holding its own binary open so the next
+    # build failed with "LNK1104: cannot open file rv.exe".  Killing $proc does
+    # not always help either: mintty runs as a pair and the one this script
+    # started is not always the one owning the window.
+    #
+    # So the window is asked, waited for, and then closed the blunt way -- by the
+    # process that owns it, which is found from the window rather than guessed.
+    if ([W]::IsWindow($hwnd)) {
+        $owner = 0
+        [void][W]::GetWindowThreadProcessId($hwnd, [ref]$owner)
+        for ($i = 0; $i -lt 8 -and [W]::IsWindow($hwnd); $i++) {
+            Start-Sleep -Milliseconds 250
+        }
+        if ([W]::IsWindow($hwnd) -and $owner -ne 0) {
+            Write-Host "window did not close on request; ending process $owner"
+            try { Stop-Process -Id $owner -Force -ErrorAction Stop } catch {}
+        }
+    }
+}
+
 $hwnd = [IntPtr]::Zero
 $deadline = (Get-Date).AddSeconds(20)
 while ((Get-Date) -lt $deadline) {
@@ -294,186 +354,162 @@ if ($hwnd -eq [IntPtr]::Zero) {
     throw "no new $Terminal window matching class $winclass appeared"
 }
 
-# Loaded here rather than beside the first use: two of the three things this
-# script can do after the wait need it, and one of them used to load it only
-# when the other had already run.
-Add-Type -AssemblyName System.Windows.Forms
+# From here the window exists, so from here it has to be closed again however
+# this ends -- a throw, an early exit, or the photograph being taken.
+try {
+    # Loaded here rather than beside the first use: two of the three things this
+    # script can do after the wait need it, and one of them used to load it only
+    # when the other had already run.
+    Add-Type -AssemblyName System.Windows.Forms
 
-Start-Sleep -Seconds $Wait
+    Start-Sleep -Seconds $Wait
 
-# Resizing after the program has drawn is the only way to test that it survives
-# a resize.  The program hears about it through the console, not from us.
-if ($Resize) {
-    if ($Resize -notmatch '^(\d+)x(\d+)$') { throw "-Resize wants WxH in pixels" }
-    $rw = [int]$Matches[1]
-    $rh = [int]$Matches[2]
-    $r0 = New-Object W+R
-    if (-not [W]::GetWindowRect($hwnd, [ref]$r0)) { throw "GetWindowRect failed" }
-    [void][W]::MoveWindow($hwnd, $r0.Left, $r0.Top, $rw, $rh, $true)
-    Start-Sleep -Seconds 2
-}
-
-# The capture copies screen pixels, not window contents, so anything overlapping
-# the window is what gets photographed -- raise it first.  (PrintWindow would
-# avoid stealing focus, but WezTerm draws with the GPU and comes back black.)
-#
-# SetForegroundWindow alone is not enough and its failure is silent: Windows
-# refuses the call whenever the caller does not already own the foreground,
-# returns false, and the capture then photographs whatever is on top.  That
-# came back as "NOTHING DREW -- 0.00% coloured" for backends that draw
-# perfectly, moving from run to run, which is the worst kind of test result:
-# it reads as a finding about the program and is a finding about the desktop.
-#
-# So the window is made topmost first -- which needs no foreground rights and
-# is what actually guarantees nothing overlaps it -- and then the foreground
-# is checked rather than assumed.  If it cannot be had, this refuses to take
-# the photograph at all.
-function Raise-Window([IntPtr]$h) {
-    $HWND_TOPMOST = [IntPtr](-1)
-    $SWP = 0x0001 -bor 0x0002 -bor 0x0040   # NOSIZE | NOMOVE | SHOWWINDOW
-    [void][W]::ShowWindow($h, 9)            # SW_RESTORE, in case it minimised
-    [void][W]::SetWindowPos($h, $HWND_TOPMOST, 0, 0, 0, 0, $SWP)
-    for ($i = 0; $i -lt 12; $i++) {
-        [void][W]::SetForegroundWindow($h)
-        Start-Sleep -Milliseconds 250
-        if ([W]::GetForegroundWindow() -eq $h) { return }
-        # A window that has gone is a different failure and needs a different
-        # sentence: the raise cannot succeed and never will, and the cause is
-        # almost always the command itself -- a bad argument, a quoting
-        # mistake, a missing exe.  Saying "could not bring it to the
-        # foreground" about a window that no longer exists sends the reader
-        # looking at window management.
-        if (-not [W]::IsWindow($h)) {
-            throw ("the $Terminal window closed before it could be " +
-                   "photographed -- the command it was given probably " +
-                   "failed straight away.  Run it in a terminal by hand: " +
-                   $Command)
-        }
+    # Resizing after the program has drawn is the only way to test that it survives
+    # a resize.  The program hears about it through the console, not from us.
+    if ($Resize) {
+        if ($Resize -notmatch '^(\d+)x(\d+)$') { throw "-Resize wants WxH in pixels" }
+        $rw = [int]$Matches[1]
+        $rh = [int]$Matches[2]
+        $r0 = New-Object W+R
+        if (-not [W]::GetWindowRect($hwnd, [ref]$r0)) { throw "GetWindowRect failed" }
+        [void][W]::MoveWindow($hwnd, $r0.Left, $r0.Top, $rw, $rh, $true)
+        Start-Sleep -Seconds 2
     }
-    throw ("could not bring the $Terminal window to the foreground after " +
-           "three seconds -- refusing to photograph whatever is on top of it")
-}
 
-Raise-Window $hwnd
-
-# Clicks, in the window's own pixels rather than the screen's, so a
-# coordinate written down in a test still means the same place when the window
-# opens somewhere else.  Before -Keys rather than after: the useful order is
-# "do something, then quit", and nothing wants a keystroke that has to precede
-# a click.
-#
-# The system cursor really moves, which is the only way to reach a terminal
-# emulator -- none of them accept a synthesised WM_LBUTTONDOWN from outside.
-# It is put back afterwards, because moving somebody's pointer and leaving it
-# there is rude and because the next capture would inherit it.
-if ($Click) {
-    $rc = New-Object W+R
-    if (-not [W]::GetWindowRect($hwnd, [ref]$rc)) { throw "GetWindowRect failed" }
-    $was = [System.Windows.Forms.Cursor]::Position
-
-    foreach ($one in $Click.Split(";")) {
-        if ($one -notmatch '^\s*(\d+),(\d+)(,(wheelup|wheeldown))?\s*$') {
-            throw ("-Click wants X,Y or X,Y,wheelup or X,Y,wheeldown in " +
-                   "window pixels, several separated by ';' -- got '$one'")
+    # The capture copies screen pixels, not window contents, so anything overlapping
+    # the window is what gets photographed -- raise it first.  (PrintWindow would
+    # avoid stealing focus, but WezTerm draws with the GPU and comes back black.)
+    #
+    # SetForegroundWindow alone is not enough and its failure is silent: Windows
+    # refuses the call whenever the caller does not already own the foreground,
+    # returns false, and the capture then photographs whatever is on top.  That
+    # came back as "NOTHING DREW -- 0.00% coloured" for backends that draw
+    # perfectly, moving from run to run, which is the worst kind of test result:
+    # it reads as a finding about the program and is a finding about the desktop.
+    #
+    # So the window is made topmost first -- which needs no foreground rights and
+    # is what actually guarantees nothing overlaps it -- and then the foreground
+    # is checked rather than assumed.  If it cannot be had, this refuses to take
+    # the photograph at all.
+    function Raise-Window([IntPtr]$h) {
+        $HWND_TOPMOST = [IntPtr](-1)
+        $SWP = 0x0001 -bor 0x0002 -bor 0x0040   # NOSIZE | NOMOVE | SHOWWINDOW
+        [void][W]::ShowWindow($h, 9)            # SW_RESTORE, in case it minimised
+        [void][W]::SetWindowPos($h, $HWND_TOPMOST, 0, 0, 0, 0, $SWP)
+        for ($i = 0; $i -lt 12; $i++) {
+            [void][W]::SetForegroundWindow($h)
+            Start-Sleep -Milliseconds 250
+            if ([W]::GetForegroundWindow() -eq $h) { return }
+            # A window that has gone is a different failure and needs a different
+            # sentence: the raise cannot succeed and never will, and the cause is
+            # almost always the command itself -- a bad argument, a quoting
+            # mistake, a missing exe.  Saying "could not bring it to the
+            # foreground" about a window that no longer exists sends the reader
+            # looking at window management.
+            if (-not [W]::IsWindow($h)) {
+                throw ("the $Terminal window closed before it could be " +
+                       "photographed -- the command it was given probably " +
+                       "failed straight away.  Run it in a terminal by hand: " +
+                       $Command)
+            }
         }
-        $cx = [int]$Matches[1]
-        $cy = [int]$Matches[2]
-        $wheel = $Matches[4]
-
-        [void][W]::SetCursorPos($rc.Left + $cx, $rc.Top + $cy)
-        Start-Sleep -Milliseconds 250
-        if ($wheel) {
-            # WHEEL, one notch; the sign is the direction.
-            [W]::mouse_event(0x0800, 0, 0,
-                             $(if ($wheel -eq "wheelup") { 120 } else { -120 }),
-                             [IntPtr]::Zero)
-        } else {
-            [W]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)   # LEFTDOWN
-            Start-Sleep -Milliseconds 120
-            [W]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)   # LEFTUP
-        }
-        Start-Sleep -Milliseconds 400
+        throw ("could not bring the $Terminal window to the foreground after " +
+               "three seconds -- refusing to photograph whatever is on top of it")
     }
-    [System.Windows.Forms.Cursor]::Position = $was
-    Start-Sleep -Milliseconds 200
-}
 
-# Something done to the program under test from outside it, after it has
-# started and before the photograph.  -Keys and -Click reach it through the
-# terminal; this reaches it any other way -- today, raising a console control
-# event in it, which no keystroke on this machine can be made to do.
-#
-# Run before -Keys for the same reason clicks are: the useful order is "do
-# something, then quit".
-if ($Run) {
-    Write-Host "run: $Run"
-    & cmd.exe /c $Run
-    Start-Sleep -Milliseconds 1200
-    if (-not [W]::IsWindow($hwnd)) {
-        Write-Host "window closed after -Run; no capture taken"
-        exit 0
-    }
     Raise-Window $hwnd
-}
 
-if ($Keys) {
-    [System.Windows.Forms.SendKeys]::SendWait($Keys)
-    Start-Sleep -Milliseconds 800
-    # Sending q to a program whose job is to quit is a legitimate use of this
-    # -- mousecheck.ps1 does exactly that, so termcheck reaches its own exit
-    # and writes its report -- and there is then nothing left to photograph.
-    # That is the run doing what it was asked, not a failure.
-    if (-not [W]::IsWindow($hwnd)) {
-        Write-Host "window closed after -Keys; no capture taken"
-        exit 0
+    # Clicks, in the window's own pixels rather than the screen's, so a
+    # coordinate written down in a test still means the same place when the window
+    # opens somewhere else.  Before -Keys rather than after: the useful order is
+    # "do something, then quit", and nothing wants a keystroke that has to precede
+    # a click.
+    #
+    # The system cursor really moves, which is the only way to reach a terminal
+    # emulator -- none of them accept a synthesised WM_LBUTTONDOWN from outside.
+    # It is put back afterwards, because moving somebody's pointer and leaving it
+    # there is rude and because the next capture would inherit it.
+    if ($Click) {
+        $rc = New-Object W+R
+        if (-not [W]::GetWindowRect($hwnd, [ref]$rc)) { throw "GetWindowRect failed" }
+        $was = [System.Windows.Forms.Cursor]::Position
+
+        foreach ($one in $Click.Split(";")) {
+            if ($one -notmatch '^\s*(\d+),(\d+)(,(wheelup|wheeldown))?\s*$') {
+                throw ("-Click wants X,Y or X,Y,wheelup or X,Y,wheeldown in " +
+                       "window pixels, several separated by ';' -- got '$one'")
+            }
+            $cx = [int]$Matches[1]
+            $cy = [int]$Matches[2]
+            $wheel = $Matches[4]
+
+            [void][W]::SetCursorPos($rc.Left + $cx, $rc.Top + $cy)
+            Start-Sleep -Milliseconds 250
+            if ($wheel) {
+                # WHEEL, one notch; the sign is the direction.
+                [W]::mouse_event(0x0800, 0, 0,
+                                 $(if ($wheel -eq "wheelup") { 120 } else { -120 }),
+                                 [IntPtr]::Zero)
+            } else {
+                [W]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)   # LEFTDOWN
+                Start-Sleep -Milliseconds 120
+                [W]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)   # LEFTUP
+            }
+            Start-Sleep -Milliseconds 400
+        }
+        [System.Windows.Forms.Cursor]::Position = $was
+        Start-Sleep -Milliseconds 200
     }
-    Raise-Window $hwnd
-}
 
-$r = New-Object W+R
-if (-not [W]::GetWindowRect($hwnd, [ref]$r)) { throw "GetWindowRect failed" }
-$w = $r.Right - $r.Left
-$h = $r.Bottom - $r.Top
-if ($w -le 0 -or $h -le 0) { throw "window has no area" }
-
-$bmp = New-Object System.Drawing.Bitmap($w, $h)
-$g = [System.Drawing.Graphics]::FromImage($bmp)
-$g.CopyFromScreen($r.Left, $r.Top, 0, 0, $bmp.Size)
-$bmp.Save($outPath, [System.Drawing.Imaging.ImageFormat]::Png)
-$g.Dispose(); $bmp.Dispose()
-
-if ($minttyBat) { Remove-Item $minttyBat -ErrorAction SilentlyContinue }
-
-# Close by window handle, never by process: the process may well be hosting the
-# user's session too.  WM_CLOSE on our own window is the whole cleanup.
-[void][W]::PostMessage($hwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
-Start-Sleep -Milliseconds 500
-try { if ($proc -and -not $proc.HasExited) { $proc.Kill() } } catch {}
-
-# Then check it actually went.
-#
-# WM_CLOSE is a request, and a terminal running a full-screen program does not
-# always grant it -- mintty has left a window and an rv.exe behind twice now,
-# once in front of the user and once holding its own binary open so the next
-# build failed with "LNK1104: cannot open file rv.exe".  Killing $proc does
-# not always help either: mintty runs as a pair and the one this script
-# started is not always the one owning the window.
-#
-# So the window is asked, waited for, and then closed the blunt way -- by the
-# process that owns it, which is found from the window rather than guessed.
-if ([W]::IsWindow($hwnd)) {
-    $owner = 0
-    [void][W]::GetWindowThreadProcessId($hwnd, [ref]$owner)
-    for ($i = 0; $i -lt 8 -and [W]::IsWindow($hwnd); $i++) {
-        Start-Sleep -Milliseconds 250
+    # Something done to the program under test from outside it, after it has
+    # started and before the photograph.  -Keys and -Click reach it through the
+    # terminal; this reaches it any other way -- today, raising a console control
+    # event in it, which no keystroke on this machine can be made to do.
+    #
+    # Run before -Keys for the same reason clicks are: the useful order is "do
+    # something, then quit".
+    if ($Run) {
+        Write-Host "run: $Run"
+        & cmd.exe /c $Run
+        Start-Sleep -Milliseconds 1200
+        if (-not [W]::IsWindow($hwnd)) {
+            Write-Host "window closed after -Run; no capture taken"
+            exit 0
+        }
+        Raise-Window $hwnd
     }
-    if ([W]::IsWindow($hwnd) -and $owner -ne 0) {
-        Write-Host "window did not close on request; ending process $owner"
-        try { Stop-Process -Id $owner -Force -ErrorAction Stop } catch {}
-    }
-}
 
-Write-Output "captured ${w}x${h} -> $outPath"
+    if ($Keys) {
+        [System.Windows.Forms.SendKeys]::SendWait($Keys)
+        Start-Sleep -Milliseconds 800
+        # Sending q to a program whose job is to quit is a legitimate use of this
+        # -- mousecheck.ps1 does exactly that, so termcheck reaches its own exit
+        # and writes its report -- and there is then nothing left to photograph.
+        # That is the run doing what it was asked, not a failure.
+        if (-not [W]::IsWindow($hwnd)) {
+            Write-Host "window closed after -Keys; no capture taken"
+            exit 0
+        }
+        Raise-Window $hwnd
+    }
+
+    $r = New-Object W+R
+    if (-not [W]::GetWindowRect($hwnd, [ref]$r)) { throw "GetWindowRect failed" }
+    $w = $r.Right - $r.Left
+    $h = $r.Bottom - $r.Top
+    if ($w -le 0 -or $h -le 0) { throw "window has no area" }
+
+    $bmp = New-Object System.Drawing.Bitmap($w, $h)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen($r.Left, $r.Top, 0, 0, $bmp.Size)
+    $bmp.Save($outPath, [System.Drawing.Imaging.ImageFormat]::Png)
+    $g.Dispose(); $bmp.Dispose()
+
+    Write-Output "captured ${w}x${h} -> $outPath"
+}
+finally {
+    Close-Shot $hwnd $proc $minttyBat
+}
 
 # Explicit, because without it PowerShell hands back whatever the last native
 # command happened to return -- and with -Run that is somebody else's program.
