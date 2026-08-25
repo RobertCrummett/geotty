@@ -1435,6 +1435,55 @@ static void putenv_(const char *kv) { (void)_putenv(kv); }
  * byte -- passthru pushes payloads up to 1600x960 without one, and a frame is
  * about seven megabytes -- so the other half is untestable here and is left
  * to the tool that can push until something breaks. */
+/* A command too long to hold is refused, not cut.
+ *
+ * `--keys` arrives as one `normal ...` line, so a long key sequence is a long
+ * command.  Cutting it is invisible and changes what it does: six hundred
+ * keystrokes ending in `gg` ran the six hundred and lost the `gg`, leaving
+ * the view at the edge of the raster with nothing said.  Half a command is
+ * not a smaller command, it is a different one. */
+static void test_command_too_long(void)
+{
+    sc_app a;
+    char   big[900];
+    double cx;
+    size_t i;
+
+    sc_test_group("a command too long to hold");
+    write_ramp(TMPFILE, 256, 256);
+    if (open_app(&a) != 0) return;
+
+    /* Short enough: every key runs, including the last one. */
+    {
+        char ok_[200];
+        for (i = 0; i < 120; i++) ok_[i] = 'l';
+        memcpy(ok_ + 120, "gg", 3);
+        char line[300];
+        snprintf(line, sizeof line, "normal %s", ok_);
+        a.status[0] = 0;
+        CHECK(sc_app_command(&a, line) == 0);
+    }
+    CHECK_NEAR(a.view.cx, 128.0, 1e-6);                /* gg refitted */
+
+    /* Too long: refused, and the view is left exactly where it was rather
+       than part-way through a sequence that was never going to finish. */
+    for (i = 0; i < sizeof big - 1; i++) big[i] = 'l';
+    big[sizeof big - 1] = 0;
+    cx = a.view.cx;
+    a.status[0] = 0;
+    {
+        char line[1000];
+        snprintf(line, sizeof line, "normal %s", big);
+        CHECK(sc_app_command(&a, line) != 0);
+    }
+    CHECK(strstr(a.status, "characters") != NULL);
+    CHECK(strstr(a.status, "the most is") != NULL);
+    CHECK_NEAR(a.view.cx, cx, 1e-12);
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_no_spurious_drop_report(void)
 {
     sc_app a;
@@ -4213,6 +4262,7 @@ void sc_tests_interaction(void)
     test_all_nodata();
     test_manual_fits_eighty();
     test_panels_fit_eighty();
+    test_command_too_long();
     test_no_spurious_drop_report();
     test_colour_diagnostics();
     test_zoom_out_of_range();

@@ -208,7 +208,21 @@ int main(int argc, char **argv)
             {
                 static char buf[SC_MAX_CMDS][512];
                 int slot = cfg.ncmds;
-                snprintf(buf[slot], sizeof buf[slot], "normal %s", argv[++i]);
+                const char *keys = argv[++i];
+
+                /* snprintf would cut this and say nothing, and the cut is
+                   invisible: six hundred keystrokes ending in `gg` ran the
+                   six hundred and lost the `gg`, leaving the view somewhere
+                   nobody asked for.  Half a key sequence is not a shorter
+                   one, it is a different one. */
+                if (strlen(keys) + sizeof "normal " > sizeof buf[slot]) {
+                    fprintf(stderr,
+                            "rv: --keys is %d characters; the most is %d\n",
+                            (int)strlen(keys),
+                            (int)(sizeof buf[slot] - sizeof "normal "));
+                    return 2;
+                }
+                snprintf(buf[slot], sizeof buf[slot], "normal %s", keys);
                 cfg.cmds[cfg.ncmds++] = buf[slot];
             }
         } else if (strcmp(arg, "--cmd") == 0 && i + 1 < argc) {

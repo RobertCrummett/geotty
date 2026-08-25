@@ -669,7 +669,11 @@ int sc_app_command(sc_app *a, const char *line)
             int  len = (int)(bar - line);
             int  rc;
 
-            if (len > (int)sizeof head - 1) len = (int)sizeof head - 1;
+            if (len > (int)sizeof head - 1) {
+                status(a, "command is %d characters; the most is %d",
+                       len, (int)sizeof head - 1);
+                return -1;
+            }
             memcpy(head, line, (size_t)len);
             head[len] = 0;
             unescape_bars(head);
@@ -690,6 +694,17 @@ int sc_app_command(sc_app *a, const char *line)
         int len;
 
         while (*line == ' ' || *line == ':') line++;
+        /* A command longer than the buffer used to be quietly cut here, and
+           the cut is invisible: `--keys` arrives as one `normal ...` line, so
+           six hundred keystrokes with a `gg` at the end ran the six hundred
+           and lost the `gg`, leaving the view somewhere nobody asked for with
+           nothing said.  Refused rather than truncated -- half a command is
+           not a smaller command, it is a different one. */
+        if (strlen(line) >= sizeof buf) {
+            status(a, "command is %zu characters; the most is %zu",
+                   strlen(line), sizeof buf - 1);
+            return -1;
+        }
         snprintf(buf, sizeof buf, "%s", line);
         len = (int)strlen(buf);
         while (len > 0 && (buf[len - 1] == ' ' || buf[len - 1] == '	'))
@@ -2333,7 +2348,11 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
         int c;
         for (c = 0; c < cfg->ncmds; c++) {
             if (sc_app_command(a, cfg->cmds[c]) != 0) {
-                snprintf(err, (size_t)errsz, "--cmd %s: %s", cfg->cmds[c],
+                /* The command is echoed so it is clear which of several
+                   failed, and clipped so that a long one does not bury the
+                   reason it failed under itself. */
+                snprintf(err, (size_t)errsz, "--cmd %.60s%s: %s", cfg->cmds[c],
+                         strlen(cfg->cmds[c]) > 60 ? ">" : "",
                          a->status[0] ? a->status : "not understood");
                 goto fail;
             }

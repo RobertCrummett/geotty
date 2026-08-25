@@ -114,6 +114,14 @@ through the real parser into the real handlers:
   Checked in all four directions, that the view still goes as far as it can
   rather than refusing, and that a position on the boundary the raster does
   contain does not trigger it
+- a command too long to hold, which is refused rather than cut. `--keys`
+  arrives as one `normal ...` line, so a long key sequence is a long command,
+  and cutting one is invisible and changes what it does: six hundred
+  keystrokes ending in `gg` ran the six hundred and lost the `gg`, leaving
+  the view at the edge of the raster with nothing said. Half a command is not
+  a smaller command. Checked at both ends -- a sequence that fits runs to its
+  last key, and one that does not is refused with both numbers and leaves the
+  view exactly where it was
 - that nothing is said about writes that were fine. A frame that does not
   fully reach the terminal is now counted and reported -- an image protocol
   discards a truncated payload whole, so the symptom is a picture missing or
