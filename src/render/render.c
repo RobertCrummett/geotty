@@ -718,3 +718,87 @@ void sc_render_rect(sc_image *img, int x0, int y0, int x1, int y1)
     outline(img, x0 - 1, y0 - 1, x1 + 1, y1 + 1, DARK);
     outline(img, x0,     y0,     x1,     y1,     LIGHT);
 }
+
+/* -------------------------------------------------------------- histogram */
+
+int sc_render_sample_region(sc_tilecache *tc, sc_raster *r, int level,
+                            double x0, double y0, double x1, double y1,
+                            float *out, int max)
+{
+    if (x1 < x0) { double t = x0; x0 = x1; x1 = t; }
+    if (y1 < y0) { double t = y0; y0 = y1; y1 = t; }
+    return sample_rect(tc, r, level, x0, y0, x1, y1, out, max);
+}
+
+void sc_render_histogram(sc_image *img, const sc_render_opts *o,
+                         const float *values, int n, double dmin, double dmax)
+{
+    enum { MAXBIN = 64 };
+    int    bin[MAXBIN];
+    int    nbin, i, x, w, h, pad, x0, y0, peak = 0;
+    double span;
+
+    if (!img || !img->rgb || !o || !o->cmap || n < 2) return;
+    if (!(dmax > dmin)) return;
+
+    w = img->w / 4;
+    if (w > 256) w = 256;
+    h = img->h / 8;
+    if (h > 96) h = 96;
+    pad = img->w / 80;
+    if (pad < 1) pad = 1;
+    /* Below this there is no room for a shape, only for a smudge that would
+       be mistaken for one. */
+    if (w < 8 || h < 6) return;
+
+    /* Never more bins than there are columns to draw them in.  The sextant
+       grid gives a framebuffer of 160x69, where a fixed sixty-four bins would
+       be four columns wide in total; the number of bins is a property of the
+       space available, not a constant. */
+    nbin = w < MAXBIN ? w : MAXBIN;
+
+    memset(bin, 0, sizeof bin);
+    span = dmax - dmin;
+    for (i = 0; i < n; i++) {
+        int b = (int)(((double)values[i] - dmin) / span * nbin);
+        bin[SC_CLAMP(b, 0, nbin - 1)]++;
+    }
+    for (i = 0; i < nbin; i++) if (bin[i] > peak) peak = bin[i];
+    if (peak < 1) return;
+
+    /* Top right: the colour scale has the bottom left and the distance scale
+       the bottom right, and a histogram over the busiest part of an image is
+       worse than one over a corner of it. */
+    x0 = img->w - pad - w;
+    y0 = pad;
+
+    fill_rect(img, x0 - 1, y0 - 1, w + 2, h + 2, 200, 200, 204);
+    fill_rect(img, x0, y0, w, h, 20, 20, 26);
+
+    for (x = 0; x < w; x++) {
+        int b = x * nbin / w;
+        /* Height on a square root, not linearly: a radiometric channel is
+           mostly background, and a linear axis draws one spike and sixty
+           flat bins.  The shape of the tail is the part being looked at. */
+        int bh = (int)(sqrt((double)bin[b] / peak) * (h - 1) + 0.5);
+        /* The value this bin holds, and the colour the picture is giving it
+           -- so the histogram says which colours are in use, not merely how
+           many samples there are. */
+        double v = dmin + (b + 0.5) / nbin * span;
+        double t = (v - o->vmin) / (o->vmax - o->vmin);
+        const uint8_t *c;
+        uint8_t grey[3] = { 90, 90, 96 };
+
+        if (t < 0.0 || t > 1.0) {
+            /* Outside the display range: these samples are being flattened
+               onto one end of the ramp, and that is what the user is trying
+               to see when they open this. */
+            c = grey;
+        } else {
+            int idx = (int)(t * 255.0 + 0.5);
+            idx = SC_CLAMP(idx, 0, 255);
+            c = o->cmap->rgb[o->invert ? 255 - idx : idx];
+        }
+        if (bh > 0) fill_rect(img, x0 + x, y0 + h - bh, 1, bh, c[0], c[1], c[2]);
+    }
+}

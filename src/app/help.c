@@ -54,6 +54,7 @@ static const sc_cmd_doc CMDS[] = {
                             "reports it wrongly",
                             ":cell 10x20"},
 {"bar",   3, "[on|off]",    "the colour scale down the side",         ":bar"},
+{"hist",  2, "[on|off]",    "the distribution of what is on screen",  ":hist"},
 {"band",  3, "N",           "band of a multi-band dataset, from one",
                             ":band 2"},
 {"log",   3, "[FILE]",      "where diagnostics are being written, or start "
@@ -82,6 +83,7 @@ static const sc_key_doc KEYS[] = {
 {"[  ]",        "narrow, widen the contrast window"},
 {"{  }",        "shift the contrast window down, up"},
 {"b",           "the colour scale on or off"},
+{"d",           "the distribution of the values on screen"},
 {"I",           "everything the file says about itself"},
 {"p",           "position in degrees, or the file's own coordinates"},
 {"x",           "put the value readout back on the centre"},
@@ -224,6 +226,17 @@ static const sc_help_topic TOPICS[] = {
 "\n"
 "b turns the colour scale on and off.  It is labelled with the ends of the\n"
 "current range, so a screenshot says what it means.\n"
+"\n"
+"d turns on the distribution of the values on screen, in the top-right\n"
+"corner.  Each bar is drawn in the colour the picture is giving that value,\n"
+"and bars outside the display range are grey -- so it shows at a glance how\n"
+"much data is being flattened onto the ends of the ramp, which is the\n"
+"question [ ] { } are being pressed to answer.  With a region up it shows\n"
+"the distribution inside the region instead.\n"
+"\n"
+"The bars are square-rooted, not linear.  A radiometric channel is mostly\n"
+"background: on a linear axis it draws one spike and sixty empty bins, and\n"
+"the tail -- the part being looked at -- is invisible.\n"
 "\n"
 "Nodata is never coloured as if it were a value.  It draws in a flat grey\n"
 "that is deliberately outside every colormap, and it is never averaged into\n"
@@ -370,6 +383,8 @@ static const sc_help_topic TOPICS[] = {
 "    --gfx BACKEND       kitty, sixel, iterm, sextant or ansi\n"
 "    --cell WxH          pixels per character cell, when the terminal\n"
 "                        reports it wrongly\n"
+"    --cmd COMMAND       run a : command before the first frame; may be\n"
+"                        given more than once\n"
 "    --render FILE.png   write one frame and exit; no terminal needed\n"
 "    --size WxH          pixel size for --render, default 1200x800\n"
 "    --help [TOPIC]      print this manual, or one topic of it, and exit\n"
@@ -382,6 +397,13 @@ static const sc_help_topic TOPICS[] = {
 "    rv --render survey.png --size 1600x1000 --cmap magma survey.tif\n"
 "    rv --render detail.png --goto 27.5S,147.5E --zoom 1 survey.tif\n"
 "    rv --render compare.png --swipe 2019.tif 2024.tif\n"
+"\n"
+"--cmd runs anything the `:` line accepts, which is what stops --render\n"
+"needing an option per feature.  Whatever the viewer can show, a script can\n"
+"write out:\n"
+"\n"
+"    rv --render fig.png --cmd \"auto 5 95\" --cmd \"hist on\" survey.tif\n"
+"    rv --render fig.png --cmd \"range 0 250\" --cmd \"bar on\" survey.tif\n"
 "\n"
 "--help prints to standard output, so the manual is available to anything\n"
 "that can run a program and read its output:\n"

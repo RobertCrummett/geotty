@@ -115,6 +115,7 @@ viewer has to sample the full-resolution data to draw a zoomed-out view.
 | `w`            | swipe: two datasets split by a line             |
 | `<` `>`        | move the swipe line                             |
 | `b`            | colour scale on or off                          |
+| `d`            | the distribution of the values on screen        |
 | `I`            | everything the file says about itself           |
 | `p`            | position in degrees, or the file's own coordinates |
 | `x`            | put the value readout back on the centre        |
@@ -130,6 +131,21 @@ its own rather than a multiple of a step.
 
 The mouse works if you want it: wheel zooms about the pointer, drag pans, and
 moving the pointer moves the value readout.
+
+## Seeing the contrast
+
+`d` draws the distribution of the values on screen, in the top-right corner.
+Each bar is in the colour the picture is giving that value, and **bars outside
+the display range are grey** -- so it shows at a glance how much data is being
+flattened onto the ends of the ramp.
+
+That is the question `a`, `[`, `]`, `{` and `}` are being pressed to answer,
+and until this existed they were being pressed blind. With a region up it
+shows the distribution inside the region instead.
+
+The bars are square-rooted rather than linear. A radiometric channel is mostly
+background: on a linear axis it draws one spike and sixty empty bins, and the
+tail -- the part being looked at -- is invisible.
 
 ## Regions
 
@@ -193,6 +209,7 @@ too short lists what it could have meant rather than guessing.
     :cr[s] [latlon|file]      the file's system, or which one the readout uses
     :ce[ll] [WxH]             pixels per cell, when the terminal reports wrong
     :bar [on|off]             the colour scale
+    :hi[st] [on|off]          the distribution of what is on screen
     :band N                   band of a multi-band dataset, from 1
     :log [FILE]               where diagnostics go
     :mes[sages]               every status message so far, scrollable
@@ -212,6 +229,7 @@ too short lists what it could have meant rather than guessing.
     --cache MB        tile cache budget (default 256)
     --workers N       tile reader threads (default 2, 0 = synchronous)
     --goto X,Y        open centred there; 27.3S,147.3E works too
+    --cmd COMMAND     run a : command before the first frame; repeatable
     --help [TOPIC]    print the manual, or one topic of it
 
 `rv --help options` is the authoritative list -- it is printed from the same
@@ -242,6 +260,12 @@ writes that out without a terminal.
 
     rv --render survey.png --size 1600x1000 --cmap magma survey.tif
     rv --render detail.png --goto 27.5S,147.5E --zoom 1 survey.tif
+    rv --render fig.png --cmd "auto 5 95" --cmd "hist on" survey.tif
+
+`--cmd` runs anything the `:` line accepts, which is what stops `--render`
+needing an option per feature: whatever the viewer can show, a script can write
+out. A command that fails stops the run and says which one, rather than
+producing a picture that quietly is not what was asked for.
 
 which makes a figure for a report, or a thousand of them for a directory of
 surveys. `:write FILE.png` saves what is on screen from inside the viewer.

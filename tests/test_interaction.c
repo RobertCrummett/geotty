@@ -1303,12 +1303,18 @@ static void test_help(void)
            of another command. */
         CHECK(sc_cmd_resolve(cmds[i].name, NULL, NULL, 0) == &cmds[i]);
 
-        /* One character shorter must not resolve to a different command --
-           it may resolve to nothing, which is the ambiguous case. */
+        /* One character shorter must not land on a command that has not
+           earned that prefix.  It may resolve to nothing -- the ambiguous
+           case -- or to another command that legitimately claims it: `h` is
+           help even though hist exists, because help asked for one letter
+           and hist asked for two. */
         if (cmds[i].least > 1) {
             snprintf(buf, sizeof buf, "%.*s", cmds[i].least - 1, cmds[i].name);
             got = sc_cmd_resolve(buf, NULL, NULL, 0);
-            CHECK(got == NULL || got == &cmds[i]);
+            if (got && got != &cmds[i] && got->least > cmds[i].least - 1)
+                printf("  %s: %s resolves to %s, which needs %d\n",
+                       cmds[i].name, buf, got->name, got->least);
+            CHECK(!got || got == &cmds[i] || got->least <= cmds[i].least - 1);
         }
 
         /* No two commands share a name. */
@@ -1716,6 +1722,163 @@ static void test_region_drawn(void)
     sc_app_close(&a);
 }
 
+
+/* The distribution overlay. */
+static void test_histogram(void)
+{
+    sc_app a;
+    size_t n;
+    uint8_t *without;
+    int i, differing = 0, coloured = 0;
+
+    sc_test_group("histogram");
+    if (open_app(&a) != 0) return;
+
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+    keys(&a, "gg");
+    keys(&a, "x");
+    a.colorbar = 0;                    /* one overlay at a time */
+
+    n = (size_t)a.img.w * a.img.h * 3;
+    without = sc_xmalloc(n);
+    sc_app_render(&a);
+    memcpy(without, a.img.rgb, n);
+
+    CHECK(a.hist == 0);
+    keys(&a, "d");
+    CHECK(a.hist == 1);
+    sc_app_render(&a);
+
+    for (i = 0; i < (int)n; i += 3)
+        if (memcmp(a.img.rgb + i, without + i, 3) != 0) differing++;
+
+    /* It occupies a corner: present, and nowhere near the whole frame. */
+    if (differing < 100)
+        printf("  only %d pixels changed when the histogram appeared\n",
+               differing);
+    CHECK(differing > 100);
+    CHECK(differing < (int)(n / 3) / 8);
+
+    /* It lands in the top right, which is where it says it goes. */
+    {
+        int right = 0, left = 0;
+        int x, y;
+        for (y = 0; y < a.img.h / 3; y++)
+            for (x = 0; x < a.img.w; x++) {
+                size_t k = ((size_t)y * a.img.w + x) * 3;
+                if (memcmp(a.img.rgb + k, without + k, 3) == 0) continue;
+                if (x > a.img.w / 2) right++; else left++;
+            }
+        CHECK(right > 100);
+        CHECK(left == 0);
+    }
+
+    /* Toggling it off restores the frame exactly. */
+    keys(&a, "d");
+    CHECK(a.hist == 0);
+    sc_app_render(&a);
+    CHECK(memcmp(a.img.rgb, without, n) == 0);
+
+    /* :hist is the same switch, and takes on and off. */
+    CHECK(sc_app_command(&a, "hist on") == 0);
+    CHECK(a.hist == 1);
+    CHECK(sc_app_command(&a, "hist off") == 0);
+    CHECK(a.hist == 0);
+    CHECK(sc_app_command(&a, "hi") == 0);          /* the abbreviation */
+    CHECK(a.hist == 1);
+    CHECK(sc_app_command(&a, "hist sideways") == -1);
+
+    /* Bars carry colormap colours, not just grey: the overlay is meant to
+       say which colours the picture is using. */
+    keys(&a, "a");
+    sc_app_render(&a);
+    for (i = 0; i < (int)n; i += 3) {
+        const uint8_t *p = a.img.rgb + i;
+        if (p[0] != p[1] || p[1] != p[2]) coloured++;
+    }
+    CHECK(coloured > 0);
+
+    /* A degenerate range must not draw anything or divide by zero. */
+    a.vmin = a.vmax = 1.0;
+    sc_app_render(&a);
+
+    free(without);
+    sc_app_close(&a);
+}
+
+
+/* --cmd: the : vocabulary, reachable from a script.
+ *
+ * This is what keeps --render able to produce any picture the viewer can
+ * show without growing an option per feature, so it is worth a test that the
+ * commands really run and that a bad one is refused rather than ignored. */
+static void test_cmd_option(void)
+{
+    sc_app a;
+    sc_app_config cfg;
+    char err[256] = {0};
+
+    sc_test_group("--cmd");
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.path = TMPFILE;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.workers = -1;
+    cfg.cmds[cfg.ncmds++] = "hist on";
+    cfg.cmds[cfg.ncmds++] = "bar off";
+    cfg.cmds[cfg.ncmds++] = "cmap viridis";
+    cfg.cmds[cfg.ncmds++] = "range 10 20";
+
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+        printf("  open failed: %s\n", err);
+        CHECK(0);
+        return;
+    }
+    CHECK(a.hist == 1);
+    CHECK(a.colorbar == 0);
+    CHECK(strcmp(a.cmap->name, "viridis") == 0);
+    CHECK_NEAR(a.vmin, 10.0, 1e-9);
+    CHECK_NEAR(a.vmax, 20.0, 1e-9);
+    /* The status line is left clean: a startup option is not a message. */
+    CHECK(a.status[0] == 0);
+    sc_app_close(&a);
+
+    /* Abbreviations work here too -- it is the same parser. */
+    memset(&cfg, 0, sizeof cfg);
+    cfg.path = TMPFILE;
+    cfg.gfx_name = "ansi";
+    cfg.cache_bytes = 1u << 20;
+    cfg.workers = -1;
+    cfg.cmds[cfg.ncmds++] = "cm magma";
+    CHECK(sc_app_open(&a, &cfg, err, sizeof err) == 0);
+    CHECK(strcmp(a.cmap->name, "magma") == 0);
+    sc_app_close(&a);
+
+    /* A command that fails stops the open and says which one, rather than
+       rendering something that quietly is not what was asked for. */
+    memset(&cfg, 0, sizeof cfg);
+    cfg.path = TMPFILE;
+    cfg.gfx_name = "ansi";
+    cfg.cache_bytes = 1u << 20;
+    cfg.workers = -1;
+    cfg.cmds[cfg.ncmds++] = "cmap nosuchmap";
+    err[0] = 0;
+    CHECK(sc_app_open(&a, &cfg, err, sizeof err) != 0);
+    CHECK(strstr(err, "cmap nosuchmap") != NULL);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.path = TMPFILE;
+    cfg.gfx_name = "ansi";
+    cfg.cache_bytes = 1u << 20;
+    cfg.workers = -1;
+    cfg.cmds[cfg.ncmds++] = "wibble";
+    err[0] = 0;
+    CHECK(sc_app_open(&a, &cfg, err, sizeof err) != 0);
+    CHECK(strstr(err, "wibble") != NULL);
+}
+
 void sc_tests_interaction(void)
 {
     write_ramp(TMPFILE, 256, 256);
@@ -1728,6 +1891,8 @@ void sc_tests_interaction(void)
     test_help();
     test_region();
     test_region_drawn();
+    test_histogram();
+    test_cmd_option();
     test_quit();
     test_mouse();
     test_headless_render();

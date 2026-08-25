@@ -102,6 +102,24 @@ int sc_render_visible_percentiles(sc_tilecache *tc, sc_raster *r,
                                   const sc_view *v, double plo, double phi,
                                   double *lo, double *hi);
 
+/* Fills `out` with up to `max` samples of the rectangle, on the same coarse
+   grid the contrast stretch uses.  Exposed because the histogram needs the
+   samples themselves rather than a summary of them. */
+int sc_render_sample_region(sc_tilecache *tc, sc_raster *r, int level,
+                            double x0, double y0, double x1, double y1,
+                            float *out, int max);
+
+/* The distribution of those samples, drawn in the top-right corner.
+ *
+ * Each bar is coloured by the colormap at the value it represents, and bars
+ * outside the display range are grey -- so the picture says which colours are
+ * in use and how much data is being clipped onto the ends of the ramp.  That
+ * is the question `[` `]` `{` `}` are being pressed to answer, and until this
+ * existed they were being pressed blind. */
+void sc_render_histogram(sc_image *img, const sc_render_opts *o,
+                         const float *values, int n,
+                         double dmin, double dmax);
+
 typedef struct {
     int    n;              /* valid samples found; 0 means nothing else is set */
     double min, max, mean;

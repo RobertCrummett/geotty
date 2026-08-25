@@ -666,6 +666,14 @@ int sc_app_command(sc_app *a, const char *line)
         a->dirty = 1;
         return 0;
     }
+    if (strcmp(verb, "hist") == 0) {
+        if (strcmp(rest, "on") == 0)       a->hist = 1;
+        else if (strcmp(rest, "off") == 0) a->hist = 0;
+        else if (!*rest)                   a->hist = !a->hist;
+        else { status(a, "hist on | off"); return -1; }
+        a->dirty = 1;
+        return 0;
+    }
     if (strcmp(verb, "info") == 0) {
         a->panel = SC_PANEL_INFO;
         a->dirty = 1;
@@ -1047,6 +1055,12 @@ static void handle_char(sc_app *a, int ch, int mods)
         a->colorbar = !a->colorbar;
         a->dirty = 1;
         status(a, a->colorbar ? "colour scale on" : "colour scale off");
+        break;
+    case 'd':
+        a->hist = !a->hist;
+        a->dirty = 1;
+        status(a, a->hist ? "distribution on; grey bars are being clipped"
+                          : "distribution off");
         break;
     case 'w':
         if (a->nds < 2) {
@@ -1666,6 +1680,48 @@ static void draw_overlays(sc_app *a, const sc_render_opts *o)
                            !sc_crs_is_geographic(a->raster->crs));
 }
 
+/* The distribution of what is on screen -- or of what is inside the region,
+ * if one is up, since that is then what the contrast keys are working on.
+ *
+ * Sampled per frame rather than cached, because a frame is only drawn when
+ * something changed, and everything that changes the picture also changes
+ * this.  Four thousand samples: enough for sixty-four bins, and a quarter of
+ * what the stretch uses, because a shape does not need the precision a
+ * percentile does. */
+static void draw_histogram(sc_app *a)
+{
+    enum { MAXS = 64 * 64 };
+    static float s[MAXS];
+    double x0, y0, x1, y1, dmin, dmax;
+    int    n, i;
+    sc_render_opts o;
+
+    if (!a->hist) return;
+
+    if (a->visual) region_box(a, &x0, &y0, &x1, &y1);
+    else           sc_view_bounds(&a->view, &x0, &y0, &x1, &y1);
+
+    n = sc_render_sample_region(a->cache, a->raster,
+                                sc_view_level(&a->view, a->raster->nlevels),
+                                x0, y0, x1, y1, s, MAXS);
+    if (n < 2) return;
+
+    /* The axis spans the data, not the display range: the point is to see
+       what is being clipped, which needs the clipped part to be on it. */
+    dmin = dmax = s[0];
+    for (i = 1; i < n; i++) {
+        if (s[i] < dmin) dmin = s[i];
+        if (s[i] > dmax) dmax = s[i];
+    }
+    /* But never a window so much wider than the display range that the part
+       being adjusted is a few pixels of it. */
+    if (dmin > a->vmin) dmin = a->vmin;
+    if (dmax < a->vmax) dmax = a->vmax;
+
+    render_opts(a, &o);
+    sc_render_histogram(&a->img, &o, s, n, dmin, dmax);
+}
+
 /* The selection box, in framebuffer pixels.
  *
  * Drawn after everything else and outside the colorbar's business, so it sits
@@ -1809,6 +1865,7 @@ void sc_app_render(sc_app *a)
         sc_render(&a->img, a->cache, a->raster, &a->view, &o);
     }
     draw_overlays(a, &o);
+    draw_histogram(a);
     draw_region(a);
     sc_render_prefetch(a->cache, a->raster, &a->view);
     a->pending = sc_cache_pending(a->cache);
@@ -2036,6 +2093,21 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
         sc_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
         sc_view_clamp(&a->view, a->raster->width, a->raster->height);
     }
+
+    /* Last, so a command sees the view the other options built and can
+       override any of it.  Run through the same parser the `:` line uses --
+       there is no second vocabulary to keep in step. */
+    {
+        int c;
+        for (c = 0; c < cfg->ncmds; c++) {
+            if (sc_app_command(a, cfg->cmds[c]) != 0) {
+                snprintf(err, (size_t)errsz, "--cmd %s: %s", cfg->cmds[c],
+                         a->status[0] ? a->status : "not understood");
+                goto fail;
+            }
+        }
+    }
+    a->status[0] = 0;
 
     a->dirty = 1;
     return 0;

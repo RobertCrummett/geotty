@@ -28,6 +28,9 @@
    not worth allocating. */
 #define SC_MAX_DATASETS 16
 
+/* More --cmd options than any command line has ever wanted. */
+#define SC_MAX_CMDS 16
+
 typedef struct {
     double cx, cy, scale;
     int    set;
@@ -50,6 +53,12 @@ typedef struct {
     double      zoom;             /* raster pixels per screen pixel; 0 = fit */
     int         have_goto_ll;
     double      goto_lon, goto_lat;   /* degrees, if that is how it was given */
+    /* Commands to run once the datasets are open, before the first frame.
+       Anything typeable at `:` is reachable from a script this way, which is
+       what keeps --render able to produce any picture the viewer can show
+       without a flag per feature. */
+    const char *cmds[SC_MAX_CMDS];
+    int         ncmds;
     int         cols, rows;       /* headless viewport size; 0 = 80x24 */
     int         workers;          /* 0 = default, negative = synchronous */
 } sc_app_config;
@@ -109,6 +118,7 @@ typedef struct {
     char          msg[SC_NMSG][SC_MSGLEN];
     int           nmsg;
     int           colorbar;       /* the colour scale is drawn      */
+    int           hist;           /* the distribution is drawn too  */
     /* Swipe: the current dataset on the left of a movable line, the next one
        on the right, sharing one view.  0 when off, otherwise the column the
        line sits at. */
