@@ -366,6 +366,50 @@ not that it draws outside the frame or divides by a dimension that turned out
 to be zero. Run under the address sanitiser, which is what makes it a check
 on the arithmetic rather than on whether it happened to crash.
 
+### Windows too narrow for the words
+
+A separate problem from the one above, and a worse one, because it fails
+without looking like a failure.
+
+Both the status line and the metadata panel used to be cut to the width of the
+window, and what the cut landed in was almost always a number. Measured on the
+4096x4096 survey at the widths a split terminal actually has:
+
+| columns | what the status line showed |
+|---|---|
+| 102 | `... L3 1:8.9  602400.00 6897600.00 = 37.6786  [0.2384,87.47] viridis  0.0ms` |
+| 80 | `... 602400.00 6897600.00 = 37.6786  [0.238>` |
+| 70 | `... 602400.00 6897600.00 = 37.67>` |
+| 60 | `... 602400.00 6897600.>` |
+
+`37.67` is not the value and `6897600.` is not the position, and both read
+exactly like a value and a position that are. The `>` was there, sixty columns
+away from where the eye reads.
+
+Neither surface clips now. The status line is built from ranked fields and
+sheds whole ones -- frame time, colour range, size and type, name -- until it
+fits, and says `>` when it has. The metadata panel folds its long lines
+instead, indenting the continuation. Photographed at sixty columns in WezTerm:
+
+    survey.rvr  L2 1:6.8  673634.78 6897600.00 = 48.7439  >
+
+and at sixty-two, the extent running onto a second line with every digit
+intact:
+
+    extent 500000.0000 .. 704800.0000, 6795200.0000 ..
+        7000000.0000
+
+Both are checked at every width, not at one: the status line from 140 columns
+down to 20, the panel at 100, 80, 70, 60, 50, 40 and 30. The invariant is not
+"it fits" -- it is that the readout is whole or absent, never partial, and
+that every word of the panel carrying a digit survives folding. Both checks
+were run against the old behaviour first: the status line fails at 106 columns
+and in four other places, the panel at twelve widths.
+
+The one case neither can fix is a window narrower than the readout itself. The
+line is then the readout alone and the clip returns, which is the right answer
+because at that width the `>` is next to the number rather than far from it.
+
 ## Checking the TIFF reader against something we did not write
 
 The suite builds its own TIFFs byte by byte, which is right for coverage and

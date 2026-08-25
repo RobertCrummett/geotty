@@ -2240,6 +2240,104 @@ static void test_narrow_status(void)
     remove(TMPFILE);
 }
 
+/* The metadata panel in a window narrower than its longest line.
+ *
+ * Everything long in that panel ends in numbers -- the extent is two
+ * coordinate pairs -- and it used to be clipped, which put the cut inside
+ * one of them.  The check is not that the panel fits but that every number
+ * in it reaches the screen whole, at every width it might be read at. */
+static void test_narrow_info(void)
+{
+    static const int WIDTH[] = { 100, 80, 70, 60, 50, 40, 30 };
+    sc_app a;
+    sc_buf full;
+    size_t w;
+
+    sc_test_group("the metadata panel in a narrow window");
+    write_ramp_at(TMPFILE, 512, 512, 500000.0, 7000000.0, 50.0);
+    if (open_app(&a) != 0) return;
+
+    memset(&full, 0, sizeof full);
+    CHECK(sc_app_print(&a, "info", &full) == 0);
+
+    for (w = 0; w < sizeof WIDTH / sizeof WIDTH[0]; w++) {
+        sc_buf      folded;
+        const char *p, *end;
+        int         checked = 0, longest = 0;
+
+        memset(&folded, 0, sizeof folded);
+        info_text(&a, &folded, WIDTH[w]);
+
+        /* It fits. */
+        p = (const char *)folded.data;
+        end = p + folded.len;
+        while (p < end) {
+            const char *nl = memchr(p, '\n', (size_t)(end - p));
+            int         len = (int)((nl ? nl : end) - p);
+
+            if (len > longest) longest = len;
+            if (len > WIDTH[w])
+                printf("  %d columns: a line of %d: %.*s\n",
+                       WIDTH[w], len, len, p);
+            CHECK(len <= WIDTH[w]);
+            if (!nl) break;
+            p = nl + 1;
+        }
+        /* And it is not empty, which would make the check above vacuous. */
+        CHECK(longest > 8);
+
+        /* Every word of the unfolded panel that carries a digit is still
+           there.  Folding breaks at spaces, so a word that arrives at all
+           arrives whole -- a word that does not arrive is the bug. */
+        p = (const char *)full.data;
+        end = p + full.len;
+        while (p < end) {
+            const char *sp = p;
+            char        word[128];
+            int         len, i, digit = 0;
+
+            while (sp < end && *sp != ' ' && *sp != '\n') sp++;
+            len = (int)(sp - p);
+            for (i = 0; i < len; i++)
+                if (p[i] >= '0' && p[i] <= '9') digit = 1;
+            if (digit && len >= 5 && len < (int)sizeof word &&
+                len <= WIDTH[w]) {
+                memcpy(word, p, (size_t)len);
+                word[len] = 0;
+                if (!memmem_ascii(folded.data, folded.len, word)) {
+                    printf("  %d columns: \"%s\" did not survive folding\n",
+                           WIDTH[w], word);
+                    CHECK(0);
+                } else {
+                    CHECK(1);
+                }
+                checked++;
+            }
+            p = sp;
+            while (p < end && (*p == ' ' || *p == '\n')) p++;
+        }
+        /* The loop above proves nothing if it found nothing to look at. */
+        CHECK(checked >= 8);
+        sc_buf_free(&folded);
+    }
+
+    /* No window to fold to: the lines are exactly as composed. */
+    {
+        sc_buf same;
+
+        memset(&same, 0, sizeof same);
+        info_text(&a, &same, 0);
+        CHECK(same.len == full.len);
+        CHECK(same.len == full.len &&
+              memcmp(same.data, full.data, same.len) == 0);
+        sc_buf_free(&same);
+    }
+
+    sc_buf_free(&full);
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_cell_override(void)
 {
     sc_app a;
@@ -4980,6 +5078,7 @@ void sc_tests_interaction(void)
     test_goto_outside();
     test_status_is_live();
     test_narrow_status();
+    test_narrow_info();
     test_cell_override();
     test_every_command_implemented();
     test_every_option_documented();

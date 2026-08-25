@@ -342,7 +342,7 @@ int sc_app_print(sc_app *a, const char *what, sc_buf *out)
         sc_buf_printf(out, "%d\n", r.level);
         return 0;
     }
-    if (strcmp(what, "info") == 0)  { info_text(a, out);   return 0; }
+    if (strcmp(what, "info") == 0)  { info_text(a, out, 0); return 0; }
     if (strcmp(what, "stats") == 0) { render_stats(a, out); return 0; }
     if (strcmp(what, "messages") == 0) {
         int first = a->nmsg > SC_NMSG ? a->nmsg - SC_NMSG : 0, i;
@@ -845,7 +845,7 @@ static void draw_status(sc_app *a, sc_buf *out)
  * three places: on the screen, in a log, and on standard output for a
  * script that has no terminal to draw on.  Composing them once and
  * positioning them separately is what makes that possible. */
-void info_text(sc_app *a, sc_buf *out)
+static void info_compose(sc_app *a, sc_buf *out)
 {
     const sc_raster *r = a->raster;
     sc_extent e = sc_gt_extent(&r->gt, (double)r->width, (double)r->height);
@@ -901,27 +901,78 @@ void info_text(sc_app *a, sc_buf *out)
     #undef INFO
 }
 
+/* Wraps one already-laid-out line, indenting what runs over.
+ *
+ * Not wrap_into: that one refills paragraphs, and every line here is a table
+ * row whose two-space margin it would treat as prose and join to the row
+ * above. */
+static void wrap_line_into(sc_buf *dst, const char *p, size_t len, int width)
+{
+    int lead = 0;
+
+    if (len == 0) { sc_buf_append(dst, "\n", 1); return; }
+    while ((size_t)lead < len && p[lead] == ' ') lead++;
+    /* Four past the line's own margin, so a continuation is visibly one. */
+    wrap_one(dst, p, len, lead + 4, width);
+}
+
+/* The same words, folded to a window.
+ *
+ * `cols` of 0 means there is no window -- a log, or a script's standard
+ * output -- and the lines are left as composed.  Given a width, long lines
+ * wrap rather than being clipped: everything long in this panel ends in
+ * numbers, the extent being two coordinate pairs, and at sixty columns the
+ * clip landed inside one of them.  `6795200.0000 .. 7000000.0000` came out
+ * as `6795200.0000 .. 700>`, which reads like a coordinate that was never
+ * there. */
+void info_text(sc_app *a, sc_buf *out, int cols)
+{
+    sc_buf      raw;
+    const char *p, *end;
+
+    if (cols <= 0) { info_compose(a, out); return; }
+
+    memset(&raw, 0, sizeof raw);
+    info_compose(a, &raw);
+    p = (const char *)raw.data;
+    end = p + raw.len;
+    while (p < end) {
+        const char *nl = memchr(p, '\n', (size_t)(end - p));
+        size_t      len = nl ? (size_t)(nl - p) : (size_t)(end - p);
+
+        wrap_line_into(out, p, len, cols);
+        if (!nl) break;
+        p = nl + 1;
+    }
+    sc_buf_free(&raw);
+}
+
 /* The panel: the same words, positioned.  From row two and column three, and
    never onto the status row -- a window too short for the panel loses its last
-   lines rather than the line that says where you are. */
+   lines rather than the line that says where you are.
+ *
+ * The folding is info_text's, so what a test reads at a width and what a
+ * terminal is handed at that width are the same lines.  Clipping is kept
+ * underneath for the one case folding cannot help: a single token wider
+ * than the whole window. */
 static void draw_info(sc_app *a, sc_buf *out)
 {
-    sc_buf      t;
+    sc_buf      wrapped;
     const char *p, *end;
     int         row = 2;
+    int         max = a->term.cols - 4;
 
-    memset(&t, 0, sizeof t);
-    info_text(a, &t);
+    if (max < 8) max = 8;
+    memset(&wrapped, 0, sizeof wrapped);
+    info_text(a, &wrapped, max);
 
     sc_term_clear(out);
-    p = (const char *)t.data;
-    end = p + t.len;
+    p = (const char *)wrapped.data;
+    end = p + wrapped.len;
     while (p < end && row < a->term.rows) {
         const char *nl = memchr(p, '\n', (size_t)(end - p));
         size_t      len = nl ? (size_t)(nl - p) : (size_t)(end - p);
-        int         max = a->term.cols - 4;
 
-        if (max < 0) max = 0;
         sc_term_move(out, row++, 3);
         {
             char one[1024];
@@ -933,7 +984,7 @@ static void draw_info(sc_app *a, sc_buf *out)
         if (!nl) break;
         p = nl + 1;
     }
-    sc_buf_free(&t);
+    sc_buf_free(&wrapped);
 }
 
 

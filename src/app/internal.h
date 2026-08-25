@@ -101,7 +101,10 @@ void probe_readout(sc_app *a, int wait, sc_readout *r);
    have to fit in one: fields are dropped whole rather than clipped, so
    a narrow terminal never shows half of a coordinate. */
 void status_text(sc_app *a, char *out, int outsz, int wait, int cols);
-void info_text(sc_app *a, sc_buf *out);
+/* `cols` folds the panel to a window; 0 leaves the lines as composed.
+   Same rule as status_text, and for the same reason: what has to fit is
+   folded, never cut through a number. */
+void info_text(sc_app *a, sc_buf *out, int cols);
 
 /* Writes the diagnostics to the log, if there is one.  Called on the way out,
    so a log mailed in with a complaint already carries the state that explains
