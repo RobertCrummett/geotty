@@ -214,10 +214,191 @@ void sc_term_move(sc_buf *b, int row, int col)
 
 void sc_term_fg(sc_buf *b, int r, int g, int bl)
 {
-    sc_buf_printf(b, "\x1b[38;2;%d;%d;%dm", r, g, bl);
+    uint8_t c[3];
+    c[0] = (uint8_t)r; c[1] = (uint8_t)g; c[2] = (uint8_t)bl;
+    sc_term_put_fg(b, c);
 }
 
 void sc_term_bg(sc_buf *b, int r, int g, int bl)
 {
-    sc_buf_printf(b, "\x1b[48;2;%d;%d;%dm", r, g, bl);
+    uint8_t c[3];
+    c[0] = (uint8_t)r; c[1] = (uint8_t)g; c[2] = (uint8_t)bl;
+    sc_term_put_bg(b, c);
+}
+
+/* --------------------------------------------------------- colour depth */
+
+/* How many colours the stream is allowed to ask for.
+ *
+ * Truecolour is nearly universal and not quite: tmux without RGB in its
+ * terminal-overrides passes the escape through mangled, an older conhost does
+ * not understand it, and a 256-colour terminal at the far end of an ssh
+ * session will show the wrong thing rather than nothing.  Every one of those
+ * looks like a broken program rather than a missing capability, which is why
+ * it is worth detecting and worth being able to say by hand. */
+static int g_depth = SC_COLOR_TRUE;
+
+void sc_term_set_colors(int depth)
+{
+    if (depth == SC_COLOR_TRUE || depth == SC_COLOR_256 ||
+        depth == SC_COLOR_16)
+        g_depth = depth;
+}
+
+int sc_term_colors(void) { return g_depth; }
+
+void sc_term_detect_colors(void)
+{
+    const char *ct = getenv("COLORTERM");
+    const char *term = getenv("TERM");
+
+    /* COLORTERM is the convention, and saying so is the only positive
+       evidence there is -- no terminal answers a query about this. */
+    if (ct && (strstr(ct, "truecolor") || strstr(ct, "24bit"))) {
+        g_depth = SC_COLOR_TRUE;
+        return;
+    }
+    if (term && strstr(term, "256color")) {
+        g_depth = SC_COLOR_256;
+        return;
+    }
+    /* No TERM at all is the ordinary Windows console, which has done
+       truecolour since virtual terminal processing existed -- and virtual
+       terminal processing is what this program needs anyway. */
+    if (!term || !*term) {
+        g_depth = SC_COLOR_TRUE;
+        return;
+    }
+    /* A TERM that names something and does not mention colour: assume the
+       sixteen every terminal has had since the 1980s.  Being dull is
+       recoverable; being unreadable is not. */
+    if (strstr(term, "color")) g_depth = SC_COLOR_256;
+    else                       g_depth = SC_COLOR_16;
+}
+
+/* The nearest entry of the xterm 256-colour palette.
+ *
+ * Entries 16..231 are a 6x6x6 cube whose levels are 0, 95, 135, 175, 215 and
+ * 255 -- not evenly spaced, which is why the level is chosen by comparing
+ * against the boundaries rather than by dividing.  232..255 are a grey ramp
+ * finer than the cube's diagonal, so a grey is better served there, and a
+ * colormapped raster is grey more often than not. */
+static int nearest_256(const uint8_t c[3])
+{
+    static const int L[6] = { 0, 95, 135, 175, 215, 255 };
+    int idx[3], i, k, cube, cube_err = 0, grey_err, grey, gl;
+
+    for (k = 0; k < 3; k++) {
+        int best = 0, berr = 1 << 30;
+        for (i = 0; i < 6; i++) {
+            int e = c[k] - L[i];
+            if (e < 0) e = -e;
+            if (e < berr) { berr = e; best = i; }
+        }
+        idx[k] = best;
+        cube_err += berr * berr;
+    }
+    cube = 16 + 36 * idx[0] + 6 * idx[1] + idx[2];
+
+    /* The grey ramp is only a candidate for something that is actually grey.
+       Judged on total squared error alone it can win for a saturated colour
+       -- three middling errors beating one large one -- and then a colour
+       lands on a grey and one channel is fifty off.  A spread of a couple of
+       dozen is the width of "grey enough to be served by a grey". */
+    {
+        int lo = c[0], hi = c[0], k2;
+        for (k2 = 1; k2 < 3; k2++) {
+            if (c[k2] < lo) lo = c[k2];
+            if (c[k2] > hi) hi = c[k2];
+        }
+        if (hi - lo > 24) return cube;
+    }
+
+    /* The grey ramp: 8, 18, ... 238, so the entry is (v - 8) / 10 rounded.
+       Truncating instead makes the map dip: grey 87 took the cube's 95 while
+       88 took the ramp's 88, so a smooth ramp of greys came out with a step
+       backwards in it -- which on a colormapped raster is a false edge. */
+    gl = (c[0] + c[1] + c[2]) / 3;
+    grey = (gl - 8 + 5) / 10;
+    if (gl < 8) grey = 0;
+    grey = SC_CLAMP(grey, 0, 23);
+    {
+        int gv = 8 + grey * 10;
+        grey_err = 0;
+        for (k = 0; k < 3; k++) {
+            int e = c[k] - gv;
+            grey_err += e * e;
+        }
+    }
+    return grey_err < cube_err ? 232 + grey : cube;
+}
+
+/* The nearest of the sixteen. */
+static int nearest_16(const uint8_t c[3])
+{
+    /* The usual xterm values.  Approximate by nature -- every terminal
+       themes these -- so this is about hue and brightness, not accuracy. */
+    static const uint8_t P[16][3] = {
+        {  0,  0,  0}, {205,  0,  0}, {  0,205,  0}, {205,205,  0},
+        {  0,  0,238}, {205,  0,205}, {  0,205,205}, {229,229,229},
+        {127,127,127}, {255,  0,  0}, {  0,255,  0}, {255,255,  0},
+        { 92, 92,255}, {255,  0,255}, {  0,255,255}, {255,255,255}
+    };
+    int best = 0, berr = 1 << 30, i, k;
+
+    for (i = 0; i < 16; i++) {
+        int e = 0;
+        for (k = 0; k < 3; k++) {
+            int d = c[k] - P[i][k];
+            e += d * d;
+        }
+        if (e < berr) { berr = e; best = i; }
+    }
+    return best;
+}
+
+int sc_term_color_index(const uint8_t rgb[3])
+{
+    return g_depth == SC_COLOR_16 ? nearest_16(rgb) : nearest_256(rgb);
+}
+
+void sc_term_put_fg(sc_buf *b, const uint8_t rgb[3])
+{
+    if (g_depth == SC_COLOR_TRUE)
+        sc_buf_printf(b, "\x1b[38;2;%d;%d;%dm", rgb[0], rgb[1], rgb[2]);
+    else
+        sc_buf_printf(b, "\x1b[38;5;%dm", sc_term_color_index(rgb));
+}
+
+void sc_term_put_bg(sc_buf *b, const uint8_t rgb[3])
+{
+    if (g_depth == SC_COLOR_TRUE)
+        sc_buf_printf(b, "\x1b[48;2;%d;%d;%dm", rgb[0], rgb[1], rgb[2]);
+    else
+        sc_buf_printf(b, "\x1b[48;5;%dm", sc_term_color_index(rgb));
+}
+
+void sc_term_color_rgb(int index, uint8_t out[3])
+{
+    static const int L[6] = { 0, 95, 135, 175, 215, 255 };
+    static const uint8_t P[16][3] = {
+        {  0,  0,  0}, {205,  0,  0}, {  0,205,  0}, {205,205,  0},
+        {  0,  0,238}, {205,  0,205}, {  0,205,205}, {229,229,229},
+        {127,127,127}, {255,  0,  0}, {  0,255,  0}, {255,255,  0},
+        { 92, 92,255}, {255,  0,255}, {  0,255,255}, {255,255,255}
+    };
+
+    if (index < 0) index = 0;
+    if (index < 16) {
+        out[0] = P[index][0]; out[1] = P[index][1]; out[2] = P[index][2];
+    } else if (index < 232) {
+        int i = index - 16;
+        out[0] = (uint8_t)L[(i / 36) % 6];
+        out[1] = (uint8_t)L[(i / 6) % 6];
+        out[2] = (uint8_t)L[i % 6];
+    } else {
+        int v = 8 + (index - 232) * 10;
+        if (v > 255) v = 255;
+        out[0] = out[1] = out[2] = (uint8_t)v;
+    }
 }

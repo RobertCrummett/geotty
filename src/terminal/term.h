@@ -84,6 +84,31 @@ void sc_term_clear(sc_buf *b);
 void sc_term_clear_line(sc_buf *b);
 void sc_term_reset_style(sc_buf *b);
 void sc_term_fg(sc_buf *b, int r, int g, int bl);
+
+/* How many colours the stream may ask for.
+ *
+ * Truecolour is nearly universal and not quite.  tmux without RGB in its
+ * terminal-overrides mangles the escape, an older console does not know it,
+ * and a 256-colour terminal at the end of an ssh session shows the wrong
+ * colour rather than none -- all of which look like a broken program rather
+ * than a missing capability. */
+enum { SC_COLOR_TRUE = 0, SC_COLOR_256, SC_COLOR_16 };
+
+/* Reads COLORTERM and TERM.  There is no query for this, so the environment
+   is the only evidence there is; --colors overrides it. */
+void sc_term_detect_colors(void);
+void sc_term_set_colors(int depth);
+int  sc_term_colors(void);
+
+/* The nearest palette entry, and colour escapes that respect the depth. */
+int  sc_term_color_index(const uint8_t rgb[3]);
+
+/* What that entry actually looks like.  The inverse of the map above, so a
+   test can ask the question that matters -- how far from what was asked for
+   is what will be shown -- rather than which entry happened to be chosen. */
+void sc_term_color_rgb(int index, uint8_t out[3]);
+void sc_term_put_fg(sc_buf *b, const uint8_t rgb[3]);
+void sc_term_put_bg(sc_buf *b, const uint8_t rgb[3]);
 void sc_term_bg(sc_buf *b, int r, int g, int bl);
 
 #endif /* SC_TERM_H */

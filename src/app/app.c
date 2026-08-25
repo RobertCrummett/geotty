@@ -1181,6 +1181,34 @@ int sc_app_command(sc_app *a, const char *line)
                k ? list : "   (mKEY sets one)");
         return 0;
     }
+    if (strcmp(verb, "colors") == 0 || strcmp(verb, "colours") == 0) {
+        static const char *NAMES[] = { "true", "256", "16" };
+        int i;
+
+        if (!*rest) {
+            status(a, "colors %s   (:colors true | 256 | 16)",
+                   NAMES[sc_term_colors()]);
+            return 0;
+        }
+        for (i = 0; i < 3; i++)
+            if (strcmp(rest, NAMES[i]) == 0) break;
+        if (i == 3) {
+            status(a, "colors true | 256 | 16");
+            return -1;
+        }
+        sc_term_set_colors(i);
+        a->dirty = 1;
+        /* Sixteen colours cannot hold a hue ramp: viridis collapses onto
+           four unrelated hues and the structure goes with it, while a grey
+           ramp lands on the four greys the terminal has and still reads.
+           Measured by photograph, not assumed -- see docs/TESTING.md. */
+        if (i == SC_COLOR_16 && strcmp(a->cmap->name, "gray") != 0)
+            status(a, "colors 16 -- :cmap gray reads better than a hue ramp "
+                      "at this depth");
+        else
+            status(a, "colors %s", NAMES[i]);
+        return 0;
+    }
     if (strcmp(verb, "mode") == 0) {
         int nkinds = (int)(sizeof KINDS / sizeof KINDS[0]), i;
         sc_dataset *d = &a->ds[a->cur];
@@ -2166,6 +2194,22 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
     /* After the framebuffer has been sized, because turning the difference on
        composes a frame in order to have something to stretch the contrast to
        -- and before --cmd, so a command line can override what it chose. */
+    /* Before anything is drawn, and before the mode below picks a
+       colormap, so the first frame is already in the right depth. */
+    sc_term_detect_colors();
+    if (sc_term_colors() == SC_COLOR_16)
+        sc_log("colors: sixteen, from TERM=%s COLORTERM=%s",
+               getenv("TERM") ? getenv("TERM") : "(unset)",
+               getenv("COLORTERM") ? getenv("COLORTERM") : "(unset)");
+    if (cfg->colors_name) {
+        char line[48];
+        snprintf(line, sizeof line, "colors %s", cfg->colors_name);
+        if (sc_app_command(a, line) != 0) {
+            snprintf(err, (size_t)errsz, "--colors %s: try true, 256 or 16",
+                     cfg->colors_name);
+            goto fail;
+        }
+    }
     if (cfg->mode_name) {
         char line[64];
         snprintf(line, sizeof line, "mode %s", cfg->mode_name);

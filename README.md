@@ -331,6 +331,7 @@ its argument is keys, and a bar could be one. A literal bar elsewhere is `\|`.
     --cell WxH        pixels per cell, when the terminal reports it wrongly
     --zoom SCALE      raster pixels per screen pixel (default: fit)
     --cmap NAME       initial colormap
+    --colors DEPTH    true, 256 or 16 (read from COLORTERM/TERM otherwise)
     --mode KIND       generic, radiometric, magnetic or gravity
     --cache MB        tile cache budget (default 256)
     --workers N       tile reader threads (default 2, 0 = synchronous)
@@ -433,6 +434,18 @@ protocol, since ConPTY drops the sequences Kitty graphics is built from before
 the terminal ever sees them. Failing that, half-block characters.
 `--gfx kitty|sixel|iterm|sextant|ansi` overrides the decision and is never
 second-guessed.
+
+How many colours to ask for is read from `COLORTERM` and `TERM`, because there
+is no query for it. The guess is sometimes wrong in a way that looks like a
+broken program -- tmux without `RGB` in its `terminal-overrides` passes a
+24-bit escape through mangled, and a 256-colour terminal at the far end of an
+SSH session shows the wrong colour rather than none -- so `:colors true|256|16`
+and `--colors` override it.
+
+**At sixteen colours, ask for a grey colormap.** A hue ramp has nowhere to
+land: viridis collapses onto four unrelated hues and the structure goes with
+it, while a grey ramp lands on the four greys the terminal has and still reads
+as data. The program says so when it detects sixteen.
 
 Both of those terminals are checked by photograph, and they need different
 backends -- neither has to be told which.

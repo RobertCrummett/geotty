@@ -24,6 +24,8 @@
 
 #include <string.h>
 
+#include "terminal/term.h"
+
 #define UPPER_HALF "\xe2\x96\x80"   /* U+2580 */
 
 typedef struct {
@@ -108,14 +110,14 @@ typedef struct { int r, g, b; } rgbv;
 static void set_fg(sc_buf *out, rgbv *last, const uint8_t *c)
 {
     if (c[0] == last->r && c[1] == last->g && c[2] == last->b) return;
-    sc_buf_printf(out, "\x1b[38;2;%d;%d;%dm", c[0], c[1], c[2]);
+    sc_term_put_fg(out, c);
     last->r = c[0]; last->g = c[1]; last->b = c[2];
 }
 
 static void set_bg(sc_buf *out, rgbv *last, const uint8_t *c)
 {
     if (c[0] == last->r && c[1] == last->g && c[2] == last->b) return;
-    sc_buf_printf(out, "\x1b[48;2;%d;%d;%dm", c[0], c[1], c[2]);
+    sc_term_put_bg(out, c);
     last->r = c[0]; last->g = c[1]; last->b = c[2];
 }
 

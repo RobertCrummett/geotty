@@ -51,6 +51,8 @@ static const sc_cmd_doc CMDS[] = {
 {"full",  2, "",            "colour range back to the dataset's own",
                             ":full"},
 {"fit",   2, "",            "frame the whole dataset",                ":fit"},
+{"colors", 3, "[true|256|16]", "how many colours to ask the terminal for",
+                            ":col 256"},
 {"cmap",  2, "NAME",        "colormap: gray, viridis, magma, turbo, coolwarm",
                             ":cmap viridis"},
 {"crs",   2, "[latlon|file]", "what system the file is in, or which one the "
@@ -664,6 +666,30 @@ static const sc_help_topic TOPICS[] = {
 "pixels as half blocks for the same cost, and on colourmapped data the loss\n"
 "is barely visible.  It is not the default only because nothing can ask a\n"
 "terminal whether it has the glyphs.\n"
+"\n"
+"How many colours to ask for is read from COLORTERM and TERM, because\n"
+"there is no query for it -- no terminal answers a question about its own\n"
+"colour depth.  COLORTERM saying truecolor or 24bit means twenty-four bit;\n"
+"a TERM naming 256color means the xterm palette; a TERM that mentions no\n"
+"colour at all is assumed to have the sixteen every terminal has had since\n"
+"the 1980s.  No TERM is the ordinary Windows console, which has done\n"
+"truecolour for as long as it has understood escapes at all.\n"
+"\n"
+"    :col[ors]           say which is in force\n"
+"    :colors true        twenty-four bit\n"
+"    :colors 256         the xterm palette\n"
+"    :colors 16          the basic sixteen\n"
+"    rv --colors 256 survey.tif\n"
+"\n"
+"Worth knowing because the guess is sometimes wrong in a way that looks\n"
+"like a broken program: tmux without RGB in its terminal-overrides passes\n"
+"a twenty-four bit escape through mangled, and a 256-colour terminal at\n"
+"the far end of an ssh session shows the wrong colour rather than none.\n"
+"\n"
+"At sixteen, ask for a grey colormap.  A hue ramp has nowhere to land --\n"
+"viridis collapses onto four unrelated hues and the structure goes with\n"
+"it -- while a grey ramp lands on the four greys the terminal has and\n"
+"still reads as data.  The program says so when it detects sixteen.\n"
 "\n"
 "If the picture is the wrong size, the terminal is probably reporting its\n"
 "cell size wrongly -- ConPTY answers that query itself on Windows Terminal.\n"

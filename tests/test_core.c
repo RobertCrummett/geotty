@@ -23,6 +23,8 @@
 
 #include "test.h"
 
+#include "terminal/term.h"
+
 /* ------------------------------------------------------------------- geo */
 
 static void test_geo(void)
@@ -1069,8 +1071,162 @@ static void test_render(void)
 
 /* ----------------------------------------------------------------- suite */
 
+/* ---------------------------------------------------- colour depth */
+
+/* Falling back from truecolour.
+ *
+ * A terminal that does not do twenty-four bit gets the nearest entry of the
+ * palette it does have.  What matters is that the mapping is a mapping --
+ * monotone in luminance, exact where the palette has the colour exactly --
+ * because a colormapped raster is a ramp and a ramp that jumps around is
+ * worse than a coarse one.
+ */
+static void test_color_depth(void)
+{
+    int saved = sc_term_colors();
+    uint8_t c[3];
+    int i;
+
+    sc_test_group("colour depth");
+
+    sc_term_set_colors(SC_COLOR_256);
+
+    /* The six cube levels land on themselves. */
+    {
+        static const int L[6] = { 0, 95, 135, 175, 215, 255 };
+        int r, g, b;
+        for (r = 0; r < 6; r++)
+            for (g = 0; g < 6; g++)
+                for (b = 0; b < 6; b++) {
+                    int want = 16 + 36 * r + 6 * g + b;
+                    c[0] = (uint8_t)L[r];
+                    c[1] = (uint8_t)L[g];
+                    c[2] = (uint8_t)L[b];
+                    /* A grey may legitimately prefer the finer grey ramp,
+                       so only the off-diagonal is required to be exact. */
+                    if (r == g && g == b) continue;
+                    CHECK(sc_term_color_index(c) == want);
+                }
+    }
+
+    /* Greys stay grey, stay close, and stay in order.
+     *
+       Not "they use the grey ramp": a grey that matches a cube level exactly
+       is better served by the cube, and asserting the mechanism rather than
+       the property is how a test ends up forbidding the right answer. */
+    {
+        int last = -1, monotone = 1;
+        for (i = 0; i <= 255; i++) {
+            uint8_t got[3];
+            int idx, e;
+
+            c[0] = c[1] = c[2] = (uint8_t)i;
+            idx = sc_term_color_index(c);
+            sc_term_color_rgb(idx, got);
+
+            CHECK(got[0] == got[1] && got[1] == got[2]);   /* still grey */
+            e = (int)got[0] - i;
+            if (e < 0) e = -e;
+            /* Nine, because that is the worst the palette allows: the grey
+               ramp stops at 238 and the next grey available is the cube's
+               white at 255, so a value in the middle of that gap is eight
+               and a half away from anything.  A tighter bound would be a
+               claim about a palette we do not control. */
+            if (e > 9)
+                printf("  grey %d lands on %d\n", i, got[0]);
+            CHECK(e <= 9);
+
+            if ((int)got[0] < last) {
+                printf("  grey %d lands on %d after %d\n",
+                       i, got[0], last);
+                monotone = 0;
+            }
+            last = got[0];
+        }
+        CHECK(monotone == 1);
+    }
+
+    /* Every colour maps somewhere in range, and near enough that a ramp is
+       still a ramp: the cube's spacing is 40 at its widest, so half of that
+       is the worst a nearest-entry map can be off per channel. */
+    {
+        uint32_t seed = 12345;
+        int worst = 0;
+        for (i = 0; i < 4000; i++) {
+            int idx, k;
+            for (k = 0; k < 3; k++) {
+                seed = seed * 1103515245u + 12345u;
+                c[k] = (uint8_t)(seed >> 16);
+            }
+            idx = sc_term_color_index(c);
+            CHECK(idx >= 16 && idx <= 255);
+            /* Near enough that a ramp is still a ramp.  Forty-eight,
+               because the xterm cube's first step is 0 to 95 -- there is
+               nothing between them -- so a dark channel can be forty-seven
+               away from the nearest thing the palette has.  The bound is a
+               fact about that palette, not a target. */
+            {
+                uint8_t got[3];
+                int k2;
+                sc_term_color_rgb(idx, got);
+                for (k2 = 0; k2 < 3; k2++) {
+                    int e = (int)got[k2] - (int)c[k2];
+                    if (e < 0) e = -e;
+                    if (e > worst) worst = e;
+                }
+            }
+        }
+        /* Forty-seven as measured, which is also the most the cube
+           allows: its first step is 0 to 95 with nothing between, so a
+           dark channel can be forty-seven from anything.  The bound is
+           a fact about that palette rather than a target, and the
+           number is reported only when it is beaten. */
+        if (worst > 47)
+            printf("  worst per-channel error: %d\n", worst);
+        CHECK(worst <= 48);
+    }
+
+    /* Sixteen colours: still in range, and black and white are exact. */
+    sc_term_set_colors(SC_COLOR_16);
+    c[0] = c[1] = c[2] = 0;
+    CHECK(sc_term_color_index(c) == 0);
+    c[0] = c[1] = c[2] = 255;
+    CHECK(sc_term_color_index(c) == 15);
+    {
+        uint32_t seed = 999;
+        for (i = 0; i < 2000; i++) {
+            int idx, k;
+            for (k = 0; k < 3; k++) {
+                seed = seed * 1103515245u + 12345u;
+                c[k] = (uint8_t)(seed >> 16);
+            }
+            idx = sc_term_color_index(c);
+            CHECK(idx >= 0 && idx <= 15);
+        }
+    }
+
+    /* The escapes match the depth. */
+    {
+        sc_buf b;
+        memset(&b, 0, sizeof b);
+        sc_term_set_colors(SC_COLOR_TRUE);
+        c[0] = 10; c[1] = 20; c[2] = 30;
+        sc_term_put_fg(&b, c);
+        CHECK(b.len > 0 && memchr(b.data, '2', b.len) != NULL);
+        b.len = 0;
+        sc_term_set_colors(SC_COLOR_256);
+        sc_term_put_fg(&b, c);
+        /* 38;5;N rather than 38;2;r;g;b -- shorter, and that is the tell. */
+        CHECK(b.len < 12);
+        sc_buf_free(&b);
+    }
+
+    sc_term_set_colors(saved);
+}
+
 void sc_tests_core(void)
 {
+    test_color_depth();
     test_geo();
     test_view();
     test_unicode_paths();
@@ -1084,3 +1240,4 @@ void sc_tests_core(void)
     test_input();
     test_render();
 }
+
