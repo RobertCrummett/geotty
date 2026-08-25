@@ -30,7 +30,9 @@ typedef struct {
     size_t      cache_bytes;
     int         band;            /* which band of a multi-band file  */
     int         have_goto;
-    double      goto_x, goto_y;   /* world coordinates */
+    double      goto_x, goto_y;   /* the file's own coordinates */
+    int         have_goto_ll;
+    double      goto_lon, goto_lat;   /* degrees, if that is how it was given */
     int         cols, rows;       /* headless viewport size; 0 = 80x24 */
     int         workers;          /* 0 = default, negative = synchronous */
 } sc_app_config;

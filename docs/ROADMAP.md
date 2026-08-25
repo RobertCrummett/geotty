@@ -223,9 +223,11 @@ discipline matters most.*
 - Compare two rasters: difference, swipe, linked views.
 - Export what is on screen (`png.c` already exists) and a headless render mode,
   so scintilla is usable from a script.
-- The editor-adjacent interface: `rv --goto`, a stable command vocabulary,
-  something a Neovim plugin could drive without either program knowing much
-  about the other.
+- The editor-adjacent interface: a stable command vocabulary, something a
+  Neovim plugin could drive without either program knowing much about the
+  other. `--goto` is the first piece and closes its own loop already -- what
+  the readout prints, `--goto` and `:goto` accept, in degrees or in the file's
+  coordinates, told apart by the hemisphere letters.
 
 Linux comes after the Windows layer is complete, per the standing rule, and it
 will be less work than it looks: the whole OS surface is `platform.h`, about a

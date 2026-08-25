@@ -123,12 +123,38 @@ static void test_proj_recognition(void)
 
 static void test_proj_format(void)
 {
-    char s[64];
+    char   s[64];
+    double lon, lat;
 
     sc_proj_format_lonlat(s, sizeof s, 151.2093, -33.8688);
     CHECK(strcmp(s, "33.86880S 151.20930E") == 0);
     sc_proj_format_lonlat(s, sizeof s, -0.1278, 51.5074);
     CHECK(strcmp(s, "51.50740N 0.12780W") == 0);
+
+    /* What it prints has to read back: the readout is meant to be copied. */
+    sc_proj_format_lonlat(s, sizeof s, 151.2093, -33.8688);
+    CHECK(sc_proj_parse_lonlat(s, &lon, &lat) == 0);
+    CHECK(fabs(lon - 151.2093) < 1e-5 && fabs(lat - (-33.8688)) < 1e-5);
+
+    /* Either order, either case, commas or spaces. */
+    CHECK(sc_proj_parse_lonlat("147.3E 27.3S", &lon, &lat) == 0);
+    CHECK(fabs(lon - 147.3) < 1e-9 && fabs(lat - (-27.3)) < 1e-9);
+    CHECK(sc_proj_parse_lonlat("27.3s,147.3e", &lon, &lat) == 0);
+    CHECK(fabs(lon - 147.3) < 1e-9 && fabs(lat - (-27.3)) < 1e-9);
+    CHECK(sc_proj_parse_lonlat("  51.5N   0.13W ", &lon, &lat) == 0);
+    CHECK(fabs(lon - (-0.13)) < 1e-9 && fabs(lat - 51.5) < 1e-9);
+
+    /* A pair of plain numbers is the file's own coordinates and must never be
+       taken for degrees; that distinction is what lets one command accept
+       both. */
+    CHECK(sc_proj_parse_lonlat("530000 6977500", &lon, &lat) == -1);
+    CHECK(sc_proj_parse_lonlat("530000,6977500", &lon, &lat) == -1);
+    CHECK(sc_proj_parse_lonlat("27.3S", &lon, &lat) == -1);   /* half of one */
+    CHECK(sc_proj_parse_lonlat("27.3S 33.1S", &lon, &lat) == -1);
+    CHECK(sc_proj_parse_lonlat("", &lon, &lat) == -1);
+    CHECK(sc_proj_parse_lonlat(NULL, &lon, &lat) == -1);
+    CHECK(sc_proj_parse_lonlat("north south", &lon, &lat) == -1);
+    CHECK(sc_proj_parse_lonlat("95.0N 10.0E", &lon, &lat) == -1);  /* no such */
 }
 
 void sc_tests_proj(void)

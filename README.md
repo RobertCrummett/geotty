@@ -115,7 +115,8 @@ moving the pointer moves the value readout.
     :full                     the dataset's full range
     :fit                      fit the dataset
     :zoom SCALE               raster pixels per screen pixel
-    :goto X Y                 centre on world coordinates
+    :goto X Y                 centre on the file's own coordinates
+    :goto 27.3S 147.3E        centre on a position in degrees
     :gfx kitty|sixel|iterm|sextant|ansi
                               switch graphics backend
     :help                     key reminder
@@ -129,7 +130,7 @@ moving the pointer moves the value readout.
     --cmap NAME       initial colormap
     --cache MB        tile cache budget (default 256)
     --workers N       tile reader threads (default 2, 0 = synchronous)
-    --goto X,Y        open centred on world coordinates
+    --goto X,Y        open centred there; 27.3S,147.3E works too
 
 ## Terminals
 

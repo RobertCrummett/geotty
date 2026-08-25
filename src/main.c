@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "app/app.h"
+#include "geo/proj.h"
 #include "platform/platform.h"
 #include "util/log.h"
 #include "util/util.h"
@@ -77,11 +78,18 @@ int main(int argc, char **argv)
             int n = atoi(argv[++i]);
             cfg.workers = n > 0 ? n : -1;   /* negative means synchronous */
         } else if (strcmp(arg, "--goto") == 0 && i + 1 < argc) {
-            if (parse_pair(argv[++i], &cfg.goto_x, &cfg.goto_y) != 0) {
-                fprintf(stderr, "rv: --goto wants X,Y\n");
+            const char *v = argv[++i];
+            /* Degrees if it carries hemisphere letters, the file's own
+               coordinates otherwise -- the same rule the :goto command uses,
+               so a position copied from the status line works either way. */
+            if (sc_proj_parse_lonlat(v, &cfg.goto_lon, &cfg.goto_lat) == 0) {
+                cfg.have_goto_ll = 1;
+            } else if (parse_pair(v, &cfg.goto_x, &cfg.goto_y) == 0) {
+                cfg.have_goto = 1;
+            } else {
+                fprintf(stderr, "rv: --goto wants X,Y or 27.3S,147.3E\n");
                 return 2;
             }
-            cfg.have_goto = 1;
         } else if (arg[0] == '-' && arg[1]) {
             fprintf(stderr, "rv: unknown option %s\n", arg);
             return 2;

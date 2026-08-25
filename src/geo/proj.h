@@ -53,4 +53,12 @@ int sc_proj_from_lonlat(const sc_proj *p, double lon, double lat,
    rather than a sign. */
 void sc_proj_format_lonlat(char *out, int outsz, double lon, double lat);
 
+/* Reads back what that printed, and the other ways the same thing is written:
+   "27.32528S 147.30325E", "147.3E 27.3S", "-27.32528 147.30325S".  Returns 0
+   only when both a latitude and a longitude were identified by hemisphere
+   letters, so a pair of plain numbers is never mistaken for degrees -- the
+   viewer uses that to tell a position in degrees from one in the file's own
+   coordinates without needing a separate command for each. */
+int sc_proj_parse_lonlat(const char *s, double *lon, double *lat);
+
 #endif /* SC_PROJ_H */

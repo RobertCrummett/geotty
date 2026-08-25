@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define PI      3.14159265358979323846
@@ -253,6 +254,35 @@ int sc_proj_from_lonlat(const sc_proj *p, double lon, double lat,
     case SC_PROJ_WEBMERC: return wm_forward(p, lon, lat, x, y);
     default:              return -1;
     }
+}
+
+int sc_proj_parse_lonlat(const char *s, double *lon, double *lat)
+{
+    int got_lat = 0, got_lon = 0;
+
+    if (!s) return -1;
+    while (*s) {
+        char  *end;
+        double v;
+        char   h;
+
+        while (*s == ' ' || *s == ',' || *s == '	') s++;
+        if (!*s) break;
+        v = strtod(s, &end);
+        if (end == s) return -1;               /* not a number at all */
+        s = end;
+        while (*s == ' ') s++;
+        h = *s;
+        if (h == 'N' || h == 'n')      { *lat =  fabs(v); got_lat = 1; s++; }
+        else if (h == 'S' || h == 's') { *lat = -fabs(v); got_lat = 1; s++; }
+        else if (h == 'E' || h == 'e') { *lon =  fabs(v); got_lon = 1; s++; }
+        else if (h == 'W' || h == 'w') { *lon = -fabs(v); got_lon = 1; s++; }
+        else return -1;                        /* a bare number: not degrees */
+    }
+    if (!got_lat || !got_lon) return -1;
+    if (*lat < -90.0 || *lat > 90.0 || *lon < -360.0 || *lon > 360.0)
+        return -1;
+    return 0;
 }
 
 void sc_proj_format_lonlat(char *out, int outsz, double lon, double lat)

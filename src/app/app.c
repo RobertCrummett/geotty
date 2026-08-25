@@ -216,11 +216,26 @@ int sc_app_command(sc_app *a, const char *line)
     if (strcmp(verb, "full") == 0)  { set_full_range(a); a->dirty = 1; return 0; }
     if (strcmp(verb, "fit") == 0)   { fit_view(a); after_move(a); return 0; }
     if (strcmp(verb, "goto") == 0) {
-        double x, y;
-        char *sp = strchr((char *)rest, ' ');
+        double x, y, lon, lat;
+        char *sp;
+
+        /* Degrees are recognised by their hemisphere letters, which is what
+           the readout prints -- so a position read off one screen can be
+           pasted into another without a second command for the purpose. */
+        if (sc_proj_parse_lonlat(rest, &lon, &lat) == 0) {
+            if (sc_proj_from_lonlat(&a->proj, lon, lat, &x, &y) != 0) {
+                status(a, "cannot place degrees: %s is not a system this knows",
+                       a->raster->crs[0] ? a->raster->crs : "the file's CRS");
+                return -1;
+            }
+            goto_world(a, x, y);
+            return 0;
+        }
+
+        sp = strchr((char *)rest, ' ');
         if (!sp) sp = strchr((char *)rest, ',');
         if (!sp || parse_double(rest, &x) != 0 || parse_double(sp + 1, &y) != 0) {
-            status(a, "usage: goto X Y   (world coordinates)");
+            status(a, "usage: goto X Y  or  goto 27.3S 147.3E");
             return -1;
         }
         goto_world(a, x, y);
@@ -746,7 +761,23 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
        pixel, and a text backend's pixel is nothing like square. */
     sync_cell_size(a);
     fit_view(a);
-    if (cfg->have_goto) goto_world(a, cfg->goto_x, cfg->goto_y);
+    if (cfg->have_goto) {
+        goto_world(a, cfg->goto_x, cfg->goto_y);
+    } else if (cfg->have_goto_ll) {
+        double gx, gy;
+        if (sc_proj_from_lonlat(&a->proj, cfg->goto_lon, cfg->goto_lat,
+                                &gx, &gy) != 0) {
+            snprintf(err, (size_t)errsz,
+                     "cannot place degrees: %s is not a coordinate system "
+                     "this knows",
+                     a->raster->crs[0] ? a->raster->crs : "the file's CRS");
+            return -1;
+        }
+        goto_world(a, gx, gy);
+        /* Opened at a named place, so the readout should be in the units it
+           was named in. */
+        a->readout_latlon = 1;
+    }
 
     a->dirty = 1;
     return 0;
