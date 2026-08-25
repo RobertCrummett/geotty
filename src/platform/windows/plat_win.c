@@ -176,6 +176,30 @@ void sc_file_why(const char *path, char *out, int outsz)
         return;
     }
 
+    /* A WSL path handed to a Windows program.
+     *
+     * This program runs perfectly well from a WSL shell -- checked, with a
+     * Windows path -- and the first thing anybody there will type is the
+     * path their shell just completed, which is /mnt/c/... .  Windows cannot
+     * resolve that and says ERROR_PATH_NOT_FOUND, which comes out as "no
+     * such directory in that path" and reads as though the file were
+     * missing.  It is not: it is the same file under a name this side of the
+     * boundary cannot spell.  Naming the drive costs three lines and saves
+     * the reader working out that they have crossed one. */
+    if (path[0] == '/' && path[1] == 'm' && path[2] == 'n' && path[3] == 't' &&
+        path[4] == '/' && path[5] && path[6] == '/') {
+        /* Offered as a path that can be pasted straight back, not as an
+           instruction to convert one.  Forward slashes are fine here --
+           checked, it opens -- so there is nothing for the reader to do but
+           copy the drive letter and the rest. */
+        snprintf(out, (size_t)outsz,
+                 "that is a WSL path and this is a Windows program -- "
+                 "try %c:%s",
+                 path[5] >= 'a' && path[5] <= 'z' ? path[5] - 32 : path[5],
+                 path + 6);
+        return;
+    }
+
     switch (e) {
     case ERROR_FILE_NOT_FOUND:
         snprintf(out, (size_t)outsz, "no such file");

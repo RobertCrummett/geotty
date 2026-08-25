@@ -2808,6 +2808,53 @@ static void test_stats_says_who_answered(void)
        what it is for. */
 }
 
+/* A WSL path handed to a Windows program.
+ *
+ * This program runs from a WSL shell -- checked, with a Windows path, and it
+ * works -- so the first thing anybody there will type is the path their shell
+ * completed for them, which begins /mnt/c/.  Windows cannot resolve that and
+ * reports ERROR_PATH_NOT_FOUND, which came out as "no such directory in that
+ * path" and reads as though the file were missing.  It is not: it is the same
+ * file under a name this side of the boundary cannot spell. */
+static void test_wsl_path_is_named_as_one(void)
+{
+    char err[256];
+
+    sc_test_group("a WSL path is recognised as one");
+
+    /* No file is opened: this is the explainer, asked why a path failed. */
+    err[0] = 0;
+    sc_file_why("/mnt/c/Users/somebody/survey.rvr", err, (int)sizeof err);
+    if (!strstr(err, "WSL")) printf("  said: %s\n", err);
+    CHECK(strstr(err, "WSL") != NULL);
+    /* The drive, upper-cased, and the rest of the path offered back whole --
+       forward slashes and all, because those open perfectly well and telling
+       the reader to convert them would be work for nothing. */
+    CHECK(strstr(err, "C:/Users/somebody/survey.rvr") != NULL);
+
+    err[0] = 0;
+    sc_file_why("/mnt/d/data/x.tif", err, (int)sizeof err);
+    CHECK(strstr(err, "D:/data/x.tif") != NULL);
+
+    /* Not everything starting with a slash is one of these.  A plain Unix
+       path has no drive to offer and must fall through to the ordinary
+       explanation rather than inventing one. */
+    err[0] = 0;
+    sc_file_why("/home/somebody/survey.rvr", err, (int)sizeof err);
+    CHECK(strstr(err, "WSL") == NULL);
+    CHECK(err[0] != 0);
+
+    err[0] = 0;
+    sc_file_why("/mnt/", err, (int)sizeof err);
+    CHECK(strstr(err, "WSL") == NULL);
+
+    /* And an ordinary Windows path is still explained the ordinary way. */
+    err[0] = 0;
+    sc_file_why("Z:\\nowhere\\nothing.rvr", err, (int)sizeof err);
+    CHECK(strstr(err, "WSL") == NULL);
+    CHECK(err[0] != 0);
+}
+
 static void test_cell_override(void)
 {
     sc_app a;
@@ -5959,6 +6006,7 @@ void sc_tests_interaction(void)
     test_live_panels();
     test_stats_without_a_terminal();
     test_stats_says_who_answered();
+    test_wsl_path_is_named_as_one();
     test_blind_backend();
     test_pan_zoom();
     test_appearance();

@@ -1113,6 +1113,35 @@ ConPTY drops APC, so no Kitty placement is ever made on this machine. Left
 open, but as a question for a machine that can ask it rather than as a thing
 to get round to.
 
+### A fourth environment: run from a WSL shell
+
+Not a terminal, an *interop* -- a Windows binary launched from a Linux shell,
+which is how a good many people on this platform work: editor and shell in
+WSL, data on the Windows filesystem.
+
+    wsl -e /mnt/c/.../build/rv.exe --print status C:/path/to/survey.rvr
+
+It works, unchanged, with no special handling anywhere -- the console goes
+through the same ConPTY and the picture draws. Worth knowing, because it was
+never tried and could as easily not have.
+
+The one thing that does not work is the path, and it is the first thing anyone
+there will type, because it is what their shell completes:
+
+    rv: cannot open /mnt/c/.../survey.rvr: no such directory in that path
+
+Windows cannot resolve `/mnt/c/...` and reports `ERROR_PATH_NOT_FOUND`, which
+came out as a sentence meaning "the file is missing". It is not missing; it is
+the same file under a name this side of the boundary cannot spell. It now says
+so, and hands back a path that can be pasted:
+
+    rv: cannot open /mnt/c/.../survey.rvr: that is a WSL path and this is a
+    Windows program -- try C:/Users/you/Documents/scintilla/data/survey.rvr
+
+Forward slashes and all, because Windows opens those perfectly well -- checked
+before writing the message, since telling the reader to convert them would
+have been work for nothing.
+
 ### A third terminal: mintty
 
 Git for Windows installs mintty, which makes it the one terminal on this
