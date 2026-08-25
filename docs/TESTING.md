@@ -98,6 +98,15 @@ through the real parser into the real handlers:
   emits no foreground at all; that two colours in a cell survive exactly; and
   that a grid whose size is not a multiple of the cell reads nothing out of
   bounds
+- a survey with nothing in it, every sample nodata: the readout says the word
+  rather than a number, stretching the contrast to the screen says nothing is
+  visible, a box says nothing is inside and a line says nothing is along it,
+  and none of the four contains 'nan' or 'inf'. Those three sentences existed
+  in the source and no test reached any of them, which is how a message meant
+  for a person ends up reading 'min inf mean nan max -inf'. The frame is also
+  drawn twice and compared byte for byte -- not for uniformity, since the
+  colour bar and the scale bar are part of it, but for determinism, which is
+  what fails when a value that was never computed is drawn anyway
 - run suppression below twenty-four bits: two colours a shade apart share one
   xterm palette entry, so at 256 colours at most one foreground escape and one
   background escape may be written for a cell holding both -- and two colours
