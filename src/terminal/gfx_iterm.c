@@ -9,6 +9,14 @@
  *
  * The payload is an image file rather than raw pixels, so a frame is encoded
  * as a PNG with a stored (uncompressed) deflate stream -- see util/png.c.
+ *
+ * Stored on purpose, and measured: deflating the frame makes it nine times
+ * smaller and fifteen times dearer, 99 ms against 6.7 for a 1760x989 frame,
+ * to save about sixty milliseconds of writing.  A net loss of forty.  The
+ * write really is the expensive part -- roughly sixty of a seventy millisecond
+ * frame on this machine -- so this is worth revisiting if the compressor ever
+ * grows a level that stops looking for matches sooner, and not before.
+ *
  * There is no chunking in this protocol: the whole image is one OSC string,
  * and a terminal or a pass-through layer with a maximum string length will
  * simply discard an image that exceeds it.  That is the known risk here.

@@ -476,6 +476,43 @@ turn that off was proposed in microsoft/terminal#1985 and never shipped --
 `consoleapi.h` in SDK 10.0.26100 defines fourteen console mode flags and none
 of them is a passthrough.
 
+### What the budget was not measuring
+
+The figures above are the renderer and the encoder. They are not the frame.
+A frame also has to be *written*, and on the primary target that is where
+almost all of the time goes -- measured from the program's own log, in
+WezTerm, at the size it actually chooses:
+
+| framebuffer | payload | frame |
+|---|---|---|
+| 880x483 | 1.7 MB | never logged; below the two-frame threshold |
+| 1760x989 | 6.8 MB | 69-78 ms |
+| 3520x1978 | 27 MB | 258-325 ms |
+
+Render is about 4 ms of that and encode 6.7, so roughly sixty of the seventy
+is the write: 6.8 MB through ConPTY in 32 KB pieces, about 100 MB/s. The
+relationship is linear in bytes, which is what the three rows are for --
+quadrupling the pixels quadruples the frame.
+
+So **the 16 ms target is met by the renderer and not by the program**, at full
+resolution on this machine. It is met comfortably at half the framebuffer,
+which is what a smaller window gets anyway.
+
+The obvious remedy does not work, and was measured rather than assumed. The
+iTerm2 payload is a PNG with a *stored* deflate stream, so compressing it
+should trade CPU for bytes -- and it does, in the wrong direction:
+
+| | encode | payload |
+|---|---|---|
+| stored | 6.7 ms | 6801 KB |
+| deflated | 99.0 ms | 976 KB |
+
+Nine times smaller and fifteen times dearer. Ninety-nine milliseconds of
+compression to save about sixty of writing is a net loss of forty, and our
+deflate is doing about 53 MB/s to get there. A faster compressor -- one with
+a level knob that stops looking for matches sooner -- might turn this round,
+and is the only route from here that would.
+
 Encoding is measured separately, at the framebuffer size each backend
 actually uses rather than at one size for all of them -- a text backend never
 sees 1600x900, because that would be 1600x450 character cells:
