@@ -269,6 +269,12 @@ int sc_app_command(sc_app *a, const char *line)
         status(a, "gfx %s", g->name);
         return 0;
     }
+    if (strcmp(verb, "info") == 0) {
+        a->info_open = 1;
+        a->dirty = 1;
+        status(a, "any key returns");
+        return 0;
+    }
     if (strcmp(verb, "crs") == 0) {
         int want_latlon = strcmp(rest, "latlon") == 0 ||
                           strcmp(rest, "lonlat") == 0 ||
@@ -317,7 +323,8 @@ int sc_app_command(sc_app *a, const char *line)
         return 0;
     }
     if (strcmp(verb, "help") == 0) {
-        status(a, "hjkl pan  +- zoom  gg fit  G 1:1  c cmap  a auto  p degrees  "
+        status(a, "hjkl pan  +- zoom  gg fit  G 1:1  c cmap  a auto  "
+                  "p degrees  I info  "
                   "[] contrast  m/' marks  q quit");
         return 0;
     }
@@ -385,6 +392,14 @@ static void handle_char(sc_app *a, int ch, int mods)
 {
     int count = a->count;
 
+    /* The panel is a held key away from anything else, so it takes the next
+       keystroke whatever it is -- including q, which should still quit. */
+    if (a->info_open) {
+        a->info_open = 0;
+        a->dirty = 1;
+        if (ch != 'q') return;
+    }
+
     if (a->pending_op) { handle_pending(a, ch); a->count = 0; return; }
 
     if (ch >= '1' && ch <= '9') { a->count = a->count * 10 + (ch - '0'); return; }
@@ -418,6 +433,11 @@ static void handle_char(sc_app *a, int ch, int mods)
 
     case 'g': a->pending_op = 'g'; break;
     case 'G': a->view.scale = 1.0; after_move(a); break;
+    case 'I':
+        a->info_open = 1;
+        a->dirty = 1;
+        status(a, "any key returns");
+        break;
     case 'p':
         if (set_readout(a, !a->readout_latlon) != 0)
             status(a, a->raster->crs[0]
@@ -646,6 +666,69 @@ static void draw_status(sc_app *a, sc_buf *out)
     sc_buf_printf(out, "%.*s", a->term.cols, left);
 }
 
+/* ------------------------------------------------------------ metadata */
+
+/* Everything the file says about itself, on one screen.
+ *
+ * A panel rather than a line, and drawn instead of the image rather than over
+ * it: text written into cells an inline image occupies is at the mercy of the
+ * terminal's idea of what happens next, and a metadata display that sometimes
+ * appears is worse than one that costs a keystroke to leave. */
+static void draw_info(sc_app *a, sc_buf *out)
+{
+    const sc_raster *r = a->raster;
+    sc_extent e = sc_gt_extent(&r->gt, (double)r->width, (double)r->height);
+    int row = 2;
+    char line[512];
+
+    sc_term_clear(out);
+
+    /* Nothing may be written onto the status row, so a window too short for
+       the panel loses its last lines rather than its status line. */
+    #define INFO(...) do {                                                if (row < a->term.rows) {                                             snprintf(line, sizeof line, __VA_ARGS__);                         sc_term_move(out, row, 3);                                        sc_buf_printf(out, "%.*s", a->term.cols - 4, line);           }                                                                 row++;                                                        } while (0)
+
+    INFO("%s", r->name);
+    row++;
+    INFO("  %lld x %lld  %s", (long long)r->width, (long long)r->height,
+         r->dtname[0] ? r->dtname : sc_dt_name(r->dt));
+    if (r->nbands > 1)
+        INFO("  %d bands, showing %d", r->nbands, r->band + 1);
+    INFO("  stored as %s", r->detail[0] ? r->detail : "(unrecorded)");
+    INFO("  read in %dx%d tiles, %d pyramid level%s", r->tile_w, r->tile_h,
+         r->nlevels, r->nlevels == 1 ? " (no overviews)" : "s");
+    if (r->has_nodata) INFO("  nodata %g", r->nodata);
+    else               INFO("  no nodata value");
+    row++;
+
+    INFO("  %s%s%s",
+         r->crs[0] ? r->crs : "no coordinate system recorded",
+         a->proj.kind != SC_PROJ_NONE ? "  --  " : "",
+         a->proj.kind != SC_PROJ_NONE ? a->proj.name : "");
+    INFO("  origin %.4f %.4f", r->gt.a[0], r->gt.a[3]);
+    INFO("  pixel  %.6g x %.6g", sc_gt_pixel_width(&r->gt),
+         sc_gt_pixel_height(&r->gt));
+    if (!sc_gt_is_north_up(&r->gt))
+        INFO("  rotated: [%g %g %g %g]", r->gt.a[1], r->gt.a[2],
+             r->gt.a[4], r->gt.a[5]);
+    INFO("  extent %.4f .. %.4f, %.4f .. %.4f",
+         e.xmin, e.xmax, e.ymin, e.ymax);
+    if (a->proj.kind != SC_PROJ_NONE) {
+        double lo1, la1, lo2, la2;
+        char   c1[64], c2[64];
+
+        if (sc_proj_to_lonlat(&a->proj, e.xmin, e.ymin, &lo1, &la1) == 0 &&
+            sc_proj_to_lonlat(&a->proj, e.xmax, e.ymax, &lo2, &la2) == 0) {
+            sc_proj_format_lonlat(c1, sizeof c1, lo1, la1);
+            sc_proj_format_lonlat(c2, sizeof c2, lo2, la2);
+            INFO("         %s  ..  %s", c1, c2);
+        }
+    }
+    row++;
+    INFO("  showing [%.6g, %.6g] through %s%s", a->vmin, a->vmax,
+         a->cmap->name, a->invert ? " inverted" : "");
+    #undef INFO
+}
+
 /* ---------------------------------------------------------------- drawing */
 
 static void draw_frame(sc_app *a)
@@ -691,7 +774,14 @@ static void draw_frame(sc_app *a)
 
     sc_buf_clear(&a->out);
     sc_term_home(&a->out);
-    a->gfx->draw(a->gfx, &a->out, a->img.rgb, a->img.w, a->img.h);
+    if (a->info_open) {
+        /* The image is not drawn at all while the panel is up, so whatever
+           the backend left on screen has to go first. */
+        a->gfx->clear(a->gfx, &a->out);
+        draw_info(a, &a->out);
+    } else {
+        a->gfx->draw(a->gfx, &a->out, a->img.rgb, a->img.w, a->img.h);
+    }
     draw_status(a, &a->out);
     sc_term_flush(&a->out);
 

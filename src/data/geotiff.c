@@ -661,6 +661,14 @@ sc_raster *sc_geotiff_open(const char *path, char *err, int errsz)
         }
     }
     snprintf(r->name, sizeof r->name, "%s", sc_path_basename(path));
+    snprintf(r->detail, sizeof r->detail, "%sTIFF, %s %lldx%lld, %s%s",
+             sc_tiff_is_bigtiff(t) ? "Big" : "",
+             im->lv[0].tiled ? "tiles" : "strips",
+             (long long)im->lv[0].bw, (long long)im->lv[0].bh,
+             im->lv[0].comp == 1 ? "uncompressed"
+                 : im->lv[0].comp == 5 ? "LZW" : "deflate",
+             im->lv[0].predictor == 2 ? ", differenced"
+                 : im->lv[0].predictor == 3 ? ", float predictor" : "");
     return r;
 
 fail:

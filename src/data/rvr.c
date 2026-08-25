@@ -191,6 +191,8 @@ sc_raster *sc_rvr_open(const char *path, char *err, int errsz)
     }
     im->dtsize = sc_dt_size(r->dt);
     snprintf(r->dtname, sizeof r->dtname, "%s", sc_dt_name(r->dt));
+    snprintf(r->detail, sizeof r->detail, "scintilla raster v%d, tiles %dx%d",
+             SC_RVR_VERSION, r->tile_w, r->tile_h);
 
     sc_raster_derive_levels(r, nlevels);
     for (i = 0; i < nlevels; i++) {

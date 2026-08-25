@@ -44,6 +44,7 @@ typedef struct {
        reprojected. */
     sc_proj       proj;
     int           readout_latlon;
+    int           info_open;      /* the metadata panel is showing */
 
     sc_tilecache *cache;
     size_t        cache_bytes;   /* remembered, so a band change can remake it */

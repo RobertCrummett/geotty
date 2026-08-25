@@ -21,7 +21,8 @@ static const char USAGE[] =
     "  --goto X,Y        centre there; 27.3S,147.3E works too\n"
     "  --help, --version\n"
     "\n"
-    "keys: hjkl pan  HJKL fast pan  +/- zoom  gg fit  G 1:1  p degrees\n"
+    "keys: hjkl pan  HJKL fast pan  +/- zoom  gg fit  G 1:1\n"
+    "      p degrees  I metadata\n"
     "      c/C colormap  i invert  a auto contrast  A full range\n"
     "      [ ] contrast  { } shift  m{k} mark  '{k} jump  : command  q quit\n";
 
