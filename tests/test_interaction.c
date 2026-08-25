@@ -166,6 +166,50 @@ static void test_datasets(void)
     CHECK_NEAR(a.vmin, 1.0, 1e-12);
     CHECK_NEAR(a.vmax, 2.0, 1e-12);
 
+    /* Swipe: two datasets on one screen, sharing one view.  What is checked
+       here is the framebuffer, because the whole feature is which pixels come
+       from which file. */
+    CHECK(sc_app_command(&a, "ds 1") == 0);
+    CHECK(sc_app_command(&a, "range 0 1000") == 0);
+    CHECK(sc_app_command(&a, "fit") == 0);
+    {
+        sc_image plain;
+        int mid, y, left_same = 0, right_same = 0;
+
+        /* A frame of the first dataset alone, to compare against.  The
+           framebuffer is sized by draw_frame, which needs a terminal, so a
+           headless test sizes it itself. */
+        sc_image_resize(&a.img, a.view.w, a.view.h);
+        CHECK(a.img.w > 8 && a.img.h > 8);
+        CHECK(a.swipe == 0);
+        sc_app_render(&a);
+        memset(&plain, 0, sizeof plain);
+        sc_image_resize(&plain, a.img.w, a.img.h);
+        memcpy(plain.rgb, a.img.rgb, (size_t)a.img.w * a.img.h * 3);
+
+        CHECK(sc_app_command(&a, "swipe 0.5") == 0);
+        CHECK(a.swipe == 1);
+        sc_app_render(&a);
+
+        mid = (int)(0.5 * a.img.w + 0.5);
+        for (y = 0; y < a.img.h; y++) {
+            const uint8_t *p1 = plain.rgb + (size_t)y * a.img.w * 3;
+            const uint8_t *p2 = a.img.rgb + (size_t)y * a.img.w * 3;
+            if (memcmp(p1, p2, (size_t)(mid - 1) * 3) == 0) left_same++;
+            if (memcmp(p1 + (size_t)(mid + 1) * 3, p2 + (size_t)(mid + 1) * 3,
+                       (size_t)(a.img.w - mid - 1) * 3) == 0) right_same++;
+        }
+        /* Left of the line is the same picture; right of it is not. */
+        CHECK(left_same == a.img.h);
+        CHECK(right_same < a.img.h / 4);
+
+        CHECK(sc_app_command(&a, "swipe off") == 0);
+        sc_app_render(&a);
+        CHECK(memcmp(plain.rgb, a.img.rgb,
+                     (size_t)a.img.w * a.img.h * 3) == 0);
+        sc_image_free(&plain);
+    }
+
     /* Out of range is refused, and by number is not. */
     CHECK(sc_app_command(&a, "ds 0") == -1);
     CHECK(sc_app_command(&a, "ds 3") == -1);

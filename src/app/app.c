@@ -25,11 +25,15 @@ static void status(sc_app *a, const char *fmt, ...)
 /* ------------------------------------------------------------- inspection */
 
 /* Raster coordinates currently being inspected. */
-static void probe_raster(const sc_app *a, double *rx, double *ry)
+/* Where the readout is pointing, in the raster coordinates of a given view.
+   The view is a parameter because while swiping there are two of them, one
+   per side, and the answer has to come from the side the cursor is on. */
+static void probe_view(const sc_app *a, const sc_view *v,
+                       double *rx, double *ry)
 {
     double sx = a->probe_from_mouse ? a->probe_sx : a->view.w * 0.5;
     double sy = a->probe_from_mouse ? a->probe_sy : a->view.h * 0.5;
-    sc_view_to_raster(&a->view, sx, sy, rx, ry);
+    sc_view_to_raster(v, sx, sy, rx, ry);
 }
 
 /* ------------------------------------------------------------- contrast */
@@ -157,7 +161,7 @@ static void load_dataset(sc_app *a)
  * to speak of, and the pixel coordinates are kept unchanged -- which is the
  * right answer for two rasters of the same shape and the only available one
  * otherwise. */
-static void relink_view(sc_app *a, const sc_raster *from, const sc_raster *to)
+static void relink(sc_view *v, const sc_raster *from, const sc_raster *to)
 {
     double wx, wy, px_from, px_to;
     sc_geotransform inv;
@@ -171,11 +175,11 @@ static void relink_view(sc_app *a, const sc_raster *from, const sc_raster *to)
     if (sc_gt_is_identity(&from->gt) || sc_gt_is_identity(&to->gt)) return;
     if (sc_gt_invert(&to->gt, &inv) != 0) return;
 
-    sc_gt_apply(&from->gt, a->view.cx, a->view.cy, &wx, &wy);
-    sc_gt_apply(&inv, wx, wy, &a->view.cx, &a->view.cy);
+    sc_gt_apply(&from->gt, v->cx, v->cy, &wx, &wy);
+    sc_gt_apply(&inv, wx, wy, &v->cx, &v->cy);
     /* scale is raster pixels per screen pixel, and a raster pixel is a
        different size on the ground in each file. */
-    a->view.scale *= px_from / px_to;
+    v->scale *= px_from / px_to;
 }
 
 static int switch_dataset(sc_app *a, int to)
@@ -187,11 +191,26 @@ static int switch_dataset(sc_app *a, int to)
     from = a->raster;
     a->cur = to;
     load_dataset(a);
-    relink_view(a, from, a->raster);
+    relink(&a->view, from, a->raster);
     sc_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
     sc_view_clamp(&a->view, a->raster->width, a->raster->height);
     a->dirty = 1;
     return 0;
+}
+
+/* Which dataset the swipe shows on the right. */
+static int swipe_other(const sc_app *a)
+{
+    return a->nds > 1 ? (a->cur + 1) % a->nds : a->cur;
+}
+
+static int swipe_column(const sc_app *a)
+{
+    int x = (int)(a->swipe_at * a->img.w + 0.5);
+
+    if (x < 1) x = 1;
+    if (x > a->img.w - 1) x = a->img.w - 1;
+    return x;
 }
 
 /* --------------------------------------------------------------- geometry */
@@ -398,6 +417,26 @@ int sc_app_command(sc_app *a, const char *line)
         status(a, "wrote %s  (%dx%d)", rest, a->img.w, a->img.h);
         return 0;
     }
+    if (strcmp(verb, "swipe") == 0) {
+        if (a->nds < 2) {
+            status(a, "swipe needs two datasets open");
+            return -1;
+        }
+        if (strcmp(rest, "off") == 0)      a->swipe = 0;
+        else if (strcmp(rest, "on") == 0)  a->swipe = 1;
+        else if (!*rest)                   a->swipe = !a->swipe;
+        else {
+            double at;
+            if (parse_double(rest, &at) != 0 || at < 0.0 || at > 1.0) {
+                status(a, "swipe on | off | FRACTION");
+                return -1;
+            }
+            a->swipe = 1;
+            a->swipe_at = at;
+        }
+        a->dirty = 1;
+        return 0;
+    }
     if (strcmp(verb, "next") == 0 || strcmp(verb, "prev") == 0 ||
         strcmp(verb, "ds") == 0) {
         int to;
@@ -484,7 +523,7 @@ int sc_app_command(sc_app *a, const char *line)
         return 0;
     }
     if (strcmp(verb, "band") == 0) {
-        int n = atoi(rest);
+        int want = atoi(rest);
 
         if (a->raster->nbands <= 1) {
             status(a, "%s has one band", a->raster->name);
@@ -492,7 +531,7 @@ int sc_app_command(sc_app *a, const char *line)
         }
         /* Bands are numbered from one on the command line and in this
            command, because that is what every other tool does. */
-        if (n < 1 || n > a->raster->nbands) {
+        if (want < 1 || want > a->raster->nbands) {
             status(a, "band must be between 1 and %d", a->raster->nbands);
             return -1;
         }
@@ -504,8 +543,8 @@ int sc_app_command(sc_app *a, const char *line)
            to discard its contents would be more machinery than remaking it. */
         sc_cache_destroy(a->cache);
         a->cache = NULL;
-        if (sc_raster_select_band(a->raster, n - 1) != 0) {
-            status(a, "cannot select band %d", n);
+        if (sc_raster_select_band(a->raster, want - 1) != 0) {
+            status(a, "cannot select band %d", want);
             a->cache = sc_cache_create(a->raster, a->cache_bytes, a->workers);
             return -1;
         }
@@ -513,7 +552,7 @@ int sc_app_command(sc_app *a, const char *line)
         set_full_range(a);
         save_dataset(a);      /* the slot holds the new cache and range */
         a->dirty = 1;
-        status(a, "band %d of %d", n, a->raster->nbands);
+        status(a, "band %d of %d", want, a->raster->nbands);
         return 0;
     }
     if (strcmp(verb, "help") == 0) {
@@ -631,6 +670,34 @@ static void handle_char(sc_app *a, int ch, int mods)
         a->colorbar = !a->colorbar;
         a->dirty = 1;
         status(a, a->colorbar ? "colour scale on" : "colour scale off");
+        break;
+    case 'w':
+        if (a->nds < 2) {
+            status(a, "swipe needs two datasets open");
+            break;
+        }
+        a->swipe = !a->swipe;
+        a->dirty = 1;
+        if (a->swipe)
+            status(a, "swipe: %s | %s   < > moves the line",
+                   a->ds[a->cur].raster->name,
+                   a->ds[swipe_other(a)].raster->name);
+        else
+            status(a, "swipe off");
+        break;
+    case '<': case ',':
+        if (a->swipe) {
+            a->swipe_at -= 0.05 * (count > 0 ? count : 1);
+            if (a->swipe_at < 0.02) a->swipe_at = 0.02;
+            a->dirty = 1;
+        }
+        break;
+    case '>': case '.':
+        if (a->swipe) {
+            a->swipe_at += 0.05 * (count > 0 ? count : 1);
+            if (a->swipe_at > 0.98) a->swipe_at = 0.98;
+            a->dirty = 1;
+        }
         break;
     case 'I':
         a->panel = SC_PANEL_INFO;
@@ -839,34 +906,48 @@ static void draw_status(sc_app *a, sc_buf *out)
     char left[512];
     double rx, ry, wx, wy;
     float value;
-    int level = sc_view_level(&a->view, a->raster->nlevels);
+    int level;
     int64_t lx, ly;
     char coord[96];
     char valtxt[48];
     int n;
+    /* While swiping, the readout answers for the side the cursor is on --
+       otherwise hovering over the right-hand image reports the left-hand
+       file's value, which is the one thing a comparison must not do. */
+    const sc_dataset *probe = &a->ds[a->cur];
+    sc_view pv = a->view;
 
-    probe_raster(a, &rx, &ry);
-    sc_gt_apply(&a->raster->gt, rx, ry, &wx, &wy);
+    if (a->swipe && a->nds > 1 && a->probe_from_mouse &&
+        a->probe_sx >= swipe_column(a)) {
+        probe = &a->ds[swipe_other(a)];
+        relink(&pv, a->raster, probe->raster);
+    }
+    level = sc_view_level(&pv, probe->raster->nlevels);
+
+    probe_view(a, &pv, &rx, &ry);
+    sc_gt_apply(&probe->raster->gt, rx, ry, &wx, &wy);
     /* Either the file's own coordinates or the same place in degrees; which
        one is showing is named, because two pairs of numbers that both look
        plausible are worse than one. */
     if (a->readout_latlon) {
         double lon, lat;
-        if (sc_proj_to_lonlat(&a->proj, wx, wy, &lon, &lat) == 0)
+        if (sc_proj_to_lonlat(&probe->proj, wx, wy, &lon, &lat) == 0)
             sc_proj_format_lonlat(coord, sizeof coord, lon, lat);
         else
             snprintf(coord, sizeof coord, "?");
     } else {
-        sc_format_coord(coord, sizeof coord, a->raster->crs, wx, wy);
+        sc_format_coord(coord, sizeof coord, probe->raster->crs, wx, wy);
     }
 
     lx = (int64_t)floor(rx / (double)((int64_t)1 << level));
     ly = (int64_t)floor(ry / (double)((int64_t)1 << level));
-    if (rx < 0 || ry < 0 || rx >= a->raster->width || ry >= a->raster->height)
+    if (rx < 0 || ry < 0 || rx >= probe->raster->width ||
+        ry >= probe->raster->height)
         snprintf(valtxt, sizeof valtxt, "--");
-    else if (!sc_render_sample_try(a->cache, a->raster, level, lx, ly, &value))
+    else if (!sc_render_sample_try(probe->cache, probe->raster, level,
+                                   lx, ly, &value))
         snprintf(valtxt, sizeof valtxt, "...");
-    else if (sc_raster_is_nodata(a->raster, value))
+    else if (sc_raster_is_nodata(probe->raster, value))
         snprintf(valtxt, sizeof valtxt, "nodata");
     else
         snprintf(valtxt, sizeof valtxt, "%.6g", (double)value);
@@ -890,20 +971,24 @@ static void draw_status(sc_app *a, sc_buf *out)
     int  bn = 0;
 
     if (a->nds > 1)
-        bn = snprintf(band, sizeof band, "  %d/%d", a->cur + 1, a->nds);
-    if (a->raster->nbands > 1 && bn >= 0 && bn < (int)sizeof band)
+        bn = snprintf(band, sizeof band, "  %d/%d",
+                      (int)(probe - a->ds) + 1, a->nds);
+    if (probe->raster->nbands > 1 && bn >= 0 && bn < (int)sizeof band)
         snprintf(band + bn, sizeof band - (size_t)bn, "  b%d/%d",
-                 a->raster->band + 1, a->raster->nbands);
+                 probe->raster->band + 1, probe->raster->nbands);
 
     n = snprintf(left, sizeof left,
                  "%s  %lldx%lld %s%s  L%d 1:%.3g  %s = %s  [%.4g,%.4g] %s%s  %.1fms",
-                 a->raster->name,
-                 (long long)a->raster->width, (long long)a->raster->height,
-                 a->raster->dtname[0] ? a->raster->dtname
-                                      : sc_dt_name(a->raster->dt), band,
+                 probe->raster->name,
+                 (long long)probe->raster->width,
+                 (long long)probe->raster->height,
+                 probe->raster->dtname[0] ? probe->raster->dtname
+                                          : sc_dt_name(probe->raster->dt),
+                 band,
                  level, a->view.scale,
                  coord, valtxt,
-                 a->vmin, a->vmax, a->cmap->name, a->invert ? "!" : "",
+                 probe->vmin, probe->vmax, probe->cmap->name,
+                 probe->invert ? "!" : "",
                  a->frame_ms);
     if (a->pending > 0 && n > 0 && n < (int)sizeof left)
         snprintf(left + n, sizeof left - (size_t)n, "  loading %d", a->pending);
@@ -999,7 +1084,8 @@ static void draw_help(sc_app *a, sc_buf *out)
         "  p        degrees    b        colour bar",
         "  I        file info  x        recentre",
         "  m{k} '{k}  marks    Ctrl-L   redraw",
-        "  tab      next file  :        command",
+        "  tab      next file  w        swipe two",
+        "  < >      move the swipe line  :  command",
         "  q        quit",
         "",
         "  :write FILE.png  :info  :band N  :next :prev",
@@ -1063,12 +1149,50 @@ static void draw_overlays(sc_app *a, const sc_render_opts *o)
                            !sc_crs_is_geographic(a->raster->crs));
 }
 
+/* Renders one dataset into a vertical band of the framebuffer.
+ *
+ * The band is a window onto the same view as everything else, so the sub-view
+ * keeps the scale and shifts the centre by however far the band's middle is
+ * from the frame's -- which is what makes two datasets drawn side by side
+ * show the same ground rather than two views of it.
+ *
+ * Rendering into a scratch image and copying is a row memcpy per row.  The
+ * alternative, teaching the renderer about destination rectangles, would
+ * widen the one interface this program keeps deliberately narrow. */
+static void render_band(sc_app *a, const sc_dataset *d, int x0, int w,
+                        const sc_render_opts *base)
+{
+    sc_render_opts o = *base;
+    sc_view v = a->view;
+    int y;
+
+    if (w < 1 || x0 < 0 || x0 + w > a->img.w) return;
+
+    /* Into the band, then into the other file's pixels.  The order matters:
+       the offset is in screen pixels of the shared view, and the conversion
+       is what makes "the same ground" mean the same ground. */
+    v.w = w;
+    v.cx += ((double)x0 + w * 0.5 - a->img.w * 0.5) * v.scale;
+    relink(&v, a->raster, d->raster);
+
+    o.cmap = d->cmap;
+    o.vmin = d->vmin;
+    o.vmax = d->vmax;
+    o.invert = d->invert;
+
+    sc_image_resize(&a->scratch, w, a->img.h);
+    sc_render(&a->scratch, d->cache, d->raster, &v, &o);
+
+    for (y = 0; y < a->img.h; y++)
+        memcpy(a->img.rgb + ((size_t)y * a->img.w + x0) * 3,
+               a->scratch.rgb + (size_t)y * w * 3, (size_t)w * 3);
+}
+
 /* ---------------------------------------------------------------- drawing */
 
 static void draw_frame(sc_app *a)
 {
     uint64_t t0 = sc_time_ns();
-    sc_render_opts o;
     int w, h;
     int img_rows = a->term.rows - 1;
 
@@ -1093,11 +1217,7 @@ static void draw_frame(sc_app *a)
         sc_view_clamp(&a->view, a->raster->width, a->raster->height);
     }
 
-    render_opts(a, &o);
-    sc_render(&a->img, a->cache, a->raster, &a->view, &o);
-    draw_overlays(a, &o);
-    sc_render_prefetch(a->cache, a->raster, &a->view);
-    a->pending = sc_cache_pending(a->cache);
+    sc_app_render(a);
 
     sc_buf_clear(&a->out);
     sc_term_home(&a->out);
@@ -1116,11 +1236,41 @@ static void draw_frame(sc_app *a)
     a->frame_ms = (double)(sc_time_ns() - t0) / 1e6;
 }
 
+/* Draws the current view into the framebuffer and emits nothing.
+ *
+ * The frame on screen and the frame written to a file are the same picture,
+ * and this is the one place that decides what it looks like -- which is how
+ * an exported PNG stays a copy of what the user was looking at, swipe and
+ * scales included, rather than a second implementation of it. */
+void sc_app_render(sc_app *a)
+{
+    sc_render_opts o;
+
+    render_opts(a, &o);
+    if (a->swipe && a->nds > 1) {
+        int split = swipe_column(a);
+        int y;
+
+        save_dataset(a);
+        render_band(a, &a->ds[a->cur], 0, split, &o);
+        render_band(a, &a->ds[swipe_other(a)], split, a->img.w - split, &o);
+        /* A line, so the join is a comparison rather than a coincidence. */
+        for (y = 0; y < a->img.h; y++) {
+            uint8_t *p = a->img.rgb + ((size_t)y * a->img.w + split) * 3;
+            p[0] = 235; p[1] = 235; p[2] = 238;
+        }
+    } else {
+        sc_render(&a->img, a->cache, a->raster, &a->view, &o);
+    }
+    draw_overlays(a, &o);
+    sc_render_prefetch(a->cache, a->raster, &a->view);
+    a->pending = sc_cache_pending(a->cache);
+}
+
 /* --------------------------------------------------------------- export */
 
 int sc_app_write_png(sc_app *a, const char *path, char *err, int errsz)
 {
-    sc_render_opts o;
     sc_buf   png;
     sc_file *f;
     int      ok;
@@ -1137,10 +1287,8 @@ int sc_app_write_png(sc_app *a, const char *path, char *err, int errsz)
     /* Rendered again rather than reusing the last frame, and drained first:
        what is on screen may still be sharpening, and a file keeps whatever it
        was given for ever. */
-    render_opts(a, &o);
     sc_cache_drain(a->cache);
-    sc_render(&a->img, a->cache, a->raster, &a->view, &o);
-    draw_overlays(a, &o);
+    sc_app_render(a);
 
     memset(&png, 0, sizeof png);
     sc_png_encode_compressed(&png, a->img.rgb, a->img.w, a->img.h);
@@ -1272,6 +1420,8 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
     /* On by default: a colour picture of numbers with no scale beside it is
        a picture, and this is meant to be data. */
     a->colorbar = 1;
+    a->swipe_at = 0.5;
+    a->swipe = cfg->swipe && a->nds > 1;
     a->clip_lo = a->ds[0].clip_lo;
     a->clip_hi = a->ds[0].clip_hi;
     a->cfg_cell_w = cfg->cell_w;
@@ -1438,6 +1588,7 @@ void sc_app_close(sc_app *a)
         a->term_active = 0;
     }
     sc_image_free(&a->img);
+    sc_image_free(&a->scratch);
     sc_buf_free(&a->out);
     /* The live copies are aliases into the array, so the array is what gets
        closed and the aliases are only cleared. */

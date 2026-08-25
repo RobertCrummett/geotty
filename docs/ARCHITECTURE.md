@@ -466,6 +466,24 @@ the architecture review raised: the hard part of a second pane is deciding
 which state is per-pane, not any widget machinery. That is now answered for
 everything except the view itself.
 
+The swipe is the second half arriving early. `w` puts two datasets on the
+screen at once, split by a line, and it needed exactly one new primitive:
+rendering a dataset into a vertical band of the framebuffer. The band is a
+window onto the shared view, so the sub-view keeps the scale and shifts the
+centre by however far the band's middle is from the frame's, then converts
+into the other file's pixels the same way switching does. Two bands with one
+line between them is a swipe; the same primitive with two views instead of one
+is a split, whenever that is wanted.
+
+Rendering into a scratch image and copying rows is deliberate. Teaching the
+renderer about destination rectangles would widen the one interface this
+program keeps narrowest, and a row memcpy is not what a frame's time goes on.
+
+The readout follows the cursor across the line -- hovering right of it reports
+the right-hand file, at the same place on the ground. A comparison where the
+numbers came from one file whichever half you pointed at would be worse than
+no comparison.
+
 ## Contrast is a percentile, not a range
 
 `a` stretches to what is on screen between the 2nd and 98th percentiles rather

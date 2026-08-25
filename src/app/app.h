@@ -40,6 +40,7 @@ typedef struct {
     const char *render_to;        /* write one frame here and exit    */
     int         render_w, render_h;  /* its size in pixels, not cells */
     int         cell_w, cell_h;   /* override the terminal's answer      */
+    int         swipe;            /* start with the swipe on */
     double      zoom;             /* raster pixels per screen pixel; 0 = fit */
     int         have_goto_ll;
     double      goto_lon, goto_lat;   /* degrees, if that is how it was given */
@@ -85,6 +86,12 @@ typedef struct {
        it, which is why one field says which rather than one flag each. */
     enum { SC_PANEL_NONE = 0, SC_PANEL_INFO, SC_PANEL_HELP } panel;
     int           colorbar;       /* the colour scale is drawn      */
+    /* Swipe: the current dataset on the left of a movable line, the next one
+       on the right, sharing one view.  0 when off, otherwise the column the
+       line sits at. */
+    int           swipe;
+    double        swipe_at;       /* fraction of the width, 0..1 */
+    sc_image      scratch;        /* one pane's worth, reused per frame */
     double        clip_lo, clip_hi;  /* percentiles `a` stretches to */
     int           cfg_cell_w, cfg_cell_h;  /* from --cell, 0 if not given */
 
@@ -133,6 +140,12 @@ typedef struct {
 /* Opens the dataset and builds the view.  Touches no terminal, so tests can
    drive the whole interaction layer headlessly. */
 int  sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz);
+
+/* Draws the current view into the framebuffer and emits nothing -- the frame
+   on screen and the frame written to a file come from here, so they cannot
+   drift apart.  Exposed for the tests, which check what is drawn without
+   needing a terminal to draw it on. */
+void sc_app_render(sc_app *a);
 
 /* Renders the current view and writes it as a PNG.  Needs no terminal, which
    is what makes scintilla usable from a script.  Returns 0 on success. */

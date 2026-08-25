@@ -234,8 +234,12 @@ discipline matters most.*
   the work above confirmed it: the hard part is which state is per-pane, not
   any widget machinery. Multiple datasets answered that question for
   everything except the view, which splits will make per-pane too.
-- Compare two rasters: difference and swipe. Linked views are done -- flipping
-  between two open datasets is already a blink comparison.
+- ~~Compare two rasters: swipe. Linked views.~~ Both done: flipping between
+  open datasets is a blink comparison, and `w` puts two of them on the screen
+  at once across a movable line, with the readout following the cursor across
+  it. What is left of this item is a difference view -- A minus B -- which
+  needs the renderer to sample two rasters at once and is a bigger change than
+  either of these was.
 - ~~Export what is on screen and a headless render mode, so scintilla is
   usable from a script.~~ Done: `:write FILE.png`, and `rv --render out.png
   --size WxH --zoom S --goto ...` which needs no terminal at all. It needed a

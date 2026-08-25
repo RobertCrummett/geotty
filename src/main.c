@@ -19,6 +19,7 @@ static const char USAGE[] =
     "  --band N          band of a multi-band dataset (from 1)\n"
     "  --cell WxH        pixels per cell, if the terminal reports it wrongly\n"
     "  --zoom SCALE      raster pixels per screen pixel (default: fit)\n"
+    "  --swipe           start with two datasets split by a line\n"
     "  --render FILE.png write one frame and exit, no terminal needed\n"
     "  --size WxH        pixels for --render (default 1200x800)\n"
     "  --cmap NAME       gray, viridis, magma, turbo, coolwarm\n"
@@ -76,6 +77,8 @@ int main(int argc, char **argv)
             cfg.gfx_name = argv[++i];
         } else if (strcmp(arg, "--cmap") == 0 && i + 1 < argc) {
             cfg.cmap_name = argv[++i];
+        } else if (strcmp(arg, "--swipe") == 0) {
+            cfg.swipe = 1;
         } else if (strcmp(arg, "--cell") == 0 && i + 1 < argc) {
             double cw, ch;
             if (parse_pair(argv[++i], &cw, &ch) != 0 || cw < 2 || ch < 2) {

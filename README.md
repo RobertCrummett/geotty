@@ -97,6 +97,8 @@ viewer has to sample the full-resolution data to draw a zoomed-out view.
 | `m{key}`       | set a mark (position and zoom)                  |
 | `'{key}`       | jump to a mark                                  |
 | `tab`          | next dataset (shift-tab for the previous)       |
+| `w`            | swipe: two datasets split by a line             |
+| `<` `>`        | move the swipe line                             |
 | `?`            | every key and command, on one screen            |
 | `b`            | colour scale on or off                          |
 | `I`            | everything the file says about itself           |
@@ -116,6 +118,7 @@ moving the pointer moves the value readout.
     :write FILE.png           save what is on screen
     :bar on | off             the colour scale
     :next  :prev  :ds N       move between open datasets
+    :swipe [on|off|0..1]      compare two of them across a line
     :info                     everything the file says about itself
     :crs                      what coordinate system the file is in
     :crs latlon | file        which system the position readout uses
@@ -133,9 +136,10 @@ moving the pointer moves the value readout.
 
 ## Command line
 
-    rv [options] FILE.rvr
+    rv [options] FILE...        several open together; tab moves between
 
     --band N          band of a multi-band dataset, counting from 1
+    --swipe           start with two datasets split by a line
     --render FILE.png write one frame and exit; no terminal needed
     --size WxH        pixels for --render (default 1200x800)
     --gfx BACKEND     kitty, sixel, iterm, sextant or ansi
@@ -153,6 +157,14 @@ through each file's geotransform on the way, so the second arrives showing the
 same ground at the same size -- which is what makes flipping between them a
 comparison rather than two pictures. Contrast, colormap and the rest stay with
 their own dataset.
+
+`w` puts them side by side instead, split by a line that `<` and `>` move.
+The readout answers for whichever side the cursor is on, so moving across the
+line reads one file and then the other at the same place on the ground.
+
+    rv --render compare.png --swipe 2019.tif 2024.tif
+
+writes that out without a terminal.
 
 ## From a script
 
