@@ -1572,6 +1572,36 @@ static int cmd_select(sc_app *a, const char *verb, const char *rest)
     return 1;
 }
 
+/* `NAME [N]` -- one of a few words, and how many times.  Returns the key
+   that does it, or 0 when the word is not one of `names`; `names` is
+   NULL-terminated and `keys` runs parallel to it.  `steps` comes back as 1
+   when no count was given or the count was not positive.
+ *
+   :pan and :contrast are the same command with different words, and were the
+   same twenty lines each.  Both called sscanf twice -- once to see whether
+   anything parsed and once to see whether the count did -- which is not
+   needed: sscanf leaves an argument it did not reach alone, so setting the
+   default first is enough. */
+static int word_key(const char *rest, const char *const *names,
+                    const char *keys, int letters, int *steps)
+{
+    char word[16] = {0};
+    int  i;
+
+    *steps = 1;
+    if (sscanf(rest, "%15s %d", word, steps) < 1) return 0;
+    if (*steps < 1) *steps = 1;
+    for (i = 0; names[i]; i++)
+        if (strcmp(word, names[i]) == 0) return keys[i];
+    /* :pan takes the key itself as well as the word -- `pan l` is `pan
+       right` -- and :contrast does not, because [ and ] are not words
+       anybody would type after a command name. */
+    if (letters && word[0] && !word[1])
+        for (i = 0; names[i]; i++)
+            if (word[0] == keys[i]) return keys[i];
+    return 0;
+}
+
 int sc_app_command(sc_app *a, const char *line)
 {
     char verb[32];
@@ -1992,24 +2022,15 @@ int sc_app_command(sc_app *a, const char *line)
         return 0;
     }
     if (strcmp(verb, "pan") == 0) {
-        static const char DIRS[] = "hjkl";
-        const char *names[] = { "left", "down", "up", "right" };
-        int i, key = 0, steps;
-        char dir[16] = {0};
+        static const char *const NAMES[] = { "left", "down", "up", "right", 0 };
+        int steps, key = word_key(rest, NAMES, "hjkl", 1, &steps);
 
-        if (sscanf(rest, "%15s %d", dir, &steps) < 1) {
+        if (!key) {
             status(a, "usage: pan left|down|up|right [STEPS]");
             return -1;
         }
-        if (sscanf(rest, "%15s %d", dir, &steps) < 2) steps = 1;
-        for (i = 0; i < 4; i++)
-            if (strcmp(dir, names[i]) == 0 ||
-                (dir[1] == 0 && dir[0] == DIRS[i])) key = DIRS[i];
-        if (!key) {
-            status(a, "pan left|down|up|right [STEPS]");
-            return -1;
-        }
-        if (steps < 1) steps = 1;
+        /* A count, not a repeat: the motion keys take one, and a hundred
+           columns of pan is one jump rather than a hundred frames. */
         a->count = steps;
         handle_char(a, key, 0);
         return 0;
@@ -2024,43 +2045,32 @@ int sc_app_command(sc_app *a, const char *line)
         return 0;
     }
     if (strcmp(verb, "contrast") == 0) {
-        const char *names[] = { "narrow", "widen", "down", "up" };
-        static const char KEYS[] = "[]{}";
-        char what[16] = {0};
-        int  i, key = 0, steps;
+        static const char *const NAMES[] = { "narrow", "widen", "down",
+                                             "up", 0 };
+        int i, steps, key = word_key(rest, NAMES, "[]{}", 0, &steps);
 
-        if (sscanf(rest, "%15s %d", what, &steps) < 1) {
+        if (!key) {
             status(a, "usage: contrast narrow|widen|down|up [STEPS]");
             return -1;
         }
-        if (sscanf(rest, "%15s %d", what, &steps) < 2) steps = 1;
-        for (i = 0; i < 4; i++)
-            if (strcmp(what, names[i]) == 0) key = KEYS[i];
-        if (!key) {
-            status(a, "contrast narrow|widen|down|up [STEPS]");
-            return -1;
-        }
-        for (i = 0; i < (steps > 0 ? steps : 1); i++) handle_char(a, key, 0);
+        /* Repeats, not a count: these keys have no count prefix, and each
+           press moves the range by a fraction of what is left. */
+        for (i = 0; i < steps; i++) handle_char(a, key, 0);
         a->dirty = 1;
         return 0;
     }
-    if (strcmp(verb, "mark") == 0) {
+    if (strcmp(verb, "mark") == 0 || strcmp(verb, "jump") == 0) {
+        int jump = verb[0] == 'j';
+
         if (!rest[0] || rest[1]) {
-            status(a, "usage: mark KEY   (one character)");
+            status(a, "usage: %s KEY   (one character)", verb);
             return -1;
         }
-        a->pending_op = 'm';
+        a->pending_op = jump ? '\'' : 'm';
         handle_char(a, (unsigned char)rest[0], 0);
-        return 0;
-    }
-    if (strcmp(verb, "jump") == 0) {
-        if (!rest[0] || rest[1]) {
-            status(a, "usage: jump KEY   (one character)");
-            return -1;
-        }
-        a->pending_op = '\'';
-        handle_char(a, (unsigned char)rest[0], 0);
-        return a->status[0] && strstr(a->status, "not set") ? -1 : 0;
+        /* Jumping to a mark nobody set is a failure a script has to see;
+           setting one cannot fail. */
+        return jump && a->status[0] && strstr(a->status, "not set") ? -1 : 0;
     }
     if (strcmp(verb, "marks") == 0) {
         char list[240];
