@@ -71,6 +71,17 @@ commands (230 lines), input handling (260), drawing (270). When splits arrive,
 that is the file to divide, and the division is obvious enough that it does not
 need designing in advance.
 
+> **Since:** it reached 2,300 lines — region mode, the histogram, the manual
+> and the message ring — and was divided along the drawing seam, which was the
+> narrowest of the three. `draw.c` (660 lines) reads state and writes pixels
+> and characters; `app.c` (1,660) owns the state and everything that changes
+> it. The seam is nine names in `internal.h`, seven one way and two the other,
+> and that count is the test of whether it was put in the right place. The
+> other two seams were measured and rejected: commands would have needed
+> fourteen names, because commands mutate state and drawing does not.
+> Test count before and after: 247,113 both times, which is the evidence it
+> was a move rather than a rewrite.
+
 **Nothing in the app is per-pane yet.** View, colormap, contrast, marks,
 readout mode, the raster and the cache are all fields of `sc_app`. A second
 pane wants the first six per pane and the last two shared or not depending on

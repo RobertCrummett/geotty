@@ -54,6 +54,7 @@ add_library(scintilla_core STATIC
     src/terminal/gfx_iterm.c
     src/app/app.c
     src/app/help.c
+    src/app/draw.c
     src/platform/windows/plat_win.c
 )
 

@@ -1,14 +1,14 @@
 #include "app/app.h"
-#include "app/help.h"
 
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
+#include "app/help.h"
+#include "app/internal.h"
 #include "platform/platform.h"
 #include "util/log.h"
-#include "util/png.h"
 #include "util/util.h"
 
 #define PAN_STEP      0.10   /* fraction of the viewport for h/j/k/l */
@@ -39,7 +39,7 @@ static void status(sc_app *a, const char *fmt, ...)
 /* Where the readout is pointing, in the raster coordinates of a given view.
    The view is a parameter because while swiping there are two of them, one
    per side, and the answer has to come from the side the cursor is on. */
-static void probe_view(const sc_app *a, const sc_view *v,
+void probe_view(const sc_app *a, const sc_view *v,
                        double *rx, double *ry)
 {
     double sx = a->probe_from_mouse ? a->probe_sx : a->view.w * 0.5;
@@ -131,7 +131,7 @@ static int set_readout(sc_app *a, int latlon)
 
 /* --------------------------------------------------------------- datasets */
 
-static void save_dataset(sc_app *a)
+void save_dataset(sc_app *a)
 {
     sc_dataset *d = &a->ds[a->cur];
 
@@ -172,7 +172,7 @@ static void load_dataset(sc_app *a)
  * to speak of, and the pixel coordinates are kept unchanged -- which is the
  * right answer for two rasters of the same shape and the only available one
  * otherwise. */
-static void relink(sc_view *v, const sc_raster *from, const sc_raster *to)
+void relink(sc_view *v, const sc_raster *from, const sc_raster *to)
 {
     double wx, wy, px_from, px_to;
     sc_geotransform inv;
@@ -210,12 +210,12 @@ static int switch_dataset(sc_app *a, int to)
 }
 
 /* Which dataset the swipe shows on the right. */
-static int swipe_other(const sc_app *a)
+int swipe_other(const sc_app *a)
 {
     return a->nds > 1 ? (a->cur + 1) % a->nds : a->cur;
 }
 
-static int swipe_column(const sc_app *a)
+int swipe_column(const sc_app *a)
 {
     int x = (int)(a->swipe_at * a->img.w + 0.5);
 
@@ -253,7 +253,7 @@ static void sync_cell_size(sc_app *a)
     if (pw > 0.0) sc_view_set_par(&a->view, ph / pw);
 }
 
-static void fit_view(sc_app *a)
+void fit_view(sc_app *a)
 {
     sc_view_fit(&a->view, a->raster->width, a->raster->height);
 }
@@ -286,106 +286,6 @@ static int parse_double(const char *s, double *out)
     if (end == s) return -1;
     *out = v;
     return 0;
-}
-
-/* Folds `src` to `width` columns, breaking at spaces and keeping the
-   indentation of the line being broken.
- *
- * Truncating instead would be four lines rather than thirty, and would lose
- * text silently in a narrow window -- which is the one situation where
- * somebody is most likely to be reading the help on a machine they do not
- * control. */
-static void wrap_into(sc_buf *dst, const char *src, size_t len, int width)
-{
-    const char *p = src, *end = src + len;
-
-    if (width < 8) width = 8;
-
-    while (p < end) {
-        const char *nl = memchr(p, '\n', (size_t)(end - p));
-        const char *stop = nl ? nl : end;
-        int         indent = 0;
-
-        while (p + indent < stop && p[indent] == ' ' && indent < width / 2)
-            indent++;
-
-        if (stop - p <= width) {
-            sc_buf_append(dst, p, (size_t)(stop - p));
-            sc_buf_append(dst, "\n", 1);
-        } else {
-            int first = 1;
-            while (p < stop) {
-                int avail = width - (first ? 0 : indent);
-                const char *brk;
-
-                if (!first) {
-                    int k;
-                    for (k = 0; k < indent; k++) sc_buf_append(dst, " ", 1);
-                    while (p < stop && *p == ' ') p++;   /* no leading gap */
-                }
-                if (stop - p <= avail) {
-                    sc_buf_append(dst, p, (size_t)(stop - p));
-                    sc_buf_append(dst, "\n", 1);
-                    break;
-                }
-                /* Back up to a space; if there is none, break mid-word
-                   rather than overflowing. */
-                brk = p + avail;
-                while (brk > p && *brk != ' ') brk--;
-                if (brk == p) brk = p + avail;
-
-                sc_buf_append(dst, p, (size_t)(brk - p));
-                sc_buf_append(dst, "\n", 1);
-                p = brk;
-                first = 0;
-            }
-        }
-        if (!nl) break;
-        p = nl + 1;
-    }
-}
-
-/* Renders the open topic into the panel buffer, wrapped to the window, and
- * counts the lines it came to.
- *
- * The text is generated rather than stored so that the help and the command
- * table cannot disagree; the cost is a few kilobytes of formatting, paid when
- * the panel opens or the window changes width. */
-static void render_help(sc_app *a)
-{
-    sc_buf raw;
-    int    width = a->term.cols - 2, i;
-
-    if (width < 20) width = 20;
-
-    memset(&raw, 0, sizeof raw);
-    if (a->help_kind == SC_HELP_MESSAGES) {
-        int first = a->nmsg > SC_NMSG ? a->nmsg - SC_NMSG : 0;
-
-        sc_buf_printf(&raw, "  Messages\n\n");
-        if (a->nmsg == 0)
-            sc_buf_printf(&raw, "  nothing yet\n");
-        for (i = first; i < a->nmsg; i++)
-            sc_buf_printf(&raw, "  %s\n", a->msg[i % SC_NMSG]);
-        if (sc_log_path())
-            sc_buf_printf(&raw, "\n  also being written to %s\n",
-                          sc_log_path());
-        else
-            sc_buf_printf(&raw, "\n  :log FILE writes these to a file too\n");
-    } else if (a->help_which) {
-        sc_help_render((const sc_help_topic *)a->help_which, &raw);
-    } else {
-        sc_help_render_index(&raw);
-    }
-
-    a->help.len = 0;
-    wrap_into(&a->help, (const char *)raw.data, raw.len, width);
-    sc_buf_free(&raw);
-
-    a->help_width = width;
-    a->help_lines = 0;
-    for (i = 0; i < (int)a->help.len; i++)
-        if (a->help.data[i] == '\n') a->help_lines++;
 }
 
 static int open_help(sc_app *a, const char *topic)
@@ -776,7 +676,7 @@ int sc_app_command(sc_app *a, const char *line)
 /* ---------------------------------------------------------- region mode */
 
 /* The selection, ordered, in raster samples. */
-static void region_box(const sc_app *a, double *x0, double *y0,
+void region_box(const sc_app *a, double *x0, double *y0,
                        double *x1, double *y1)
 {
     *x0 = SC_MIN(a->anchor_x, a->cur_x);
@@ -1337,270 +1237,6 @@ static void handle_event(sc_app *a, const sc_input_event *ev)
     a->dirty = 1;
 }
 
-/* ------------------------------------------------------------ status line */
-
-/* How far across something is, on the ground, in a unit a person would use.
-   Metres up to ten kilometres and kilometres past it; degrees stay degrees,
-   because a fraction of a degree is what a geographic grid is measured in. */
-static void format_extent(char *out, int outsz, const sc_raster *r,
-                          double w, double h)
-{
-    if (sc_crs_is_geographic(r->crs))
-        snprintf(out, (size_t)outsz, "%.4g x %.4g deg", w, h);
-    else if (SC_MAX(w, h) >= 10000.0)
-        snprintf(out, (size_t)outsz, "%.4g x %.4g km", w / 1000.0, h / 1000.0);
-    else
-        snprintf(out, (size_t)outsz, "%.4g x %.4g m", w, h);
-}
-
-static void draw_status(sc_app *a, sc_buf *out)
-{
-    char left[512];
-    double rx, ry, wx, wy;
-    float value;
-    int level;
-    int64_t lx, ly;
-    char coord[96];
-    char valtxt[48];
-    int n;
-    /* While swiping, the readout answers for the side the cursor is on --
-       otherwise hovering over the right-hand image reports the left-hand
-       file's value, which is the one thing a comparison must not do. */
-    const sc_dataset *probe = &a->ds[a->cur];
-    sc_view pv = a->view;
-
-    if (a->swipe && a->nds > 1 && a->probe_from_mouse &&
-        a->probe_sx >= swipe_column(a)) {
-        probe = &a->ds[swipe_other(a)];
-        relink(&pv, a->raster, probe->raster);
-    }
-    level = sc_view_level(&pv, probe->raster->nlevels);
-
-    probe_view(a, &pv, &rx, &ry);
-    sc_gt_apply(&probe->raster->gt, rx, ry, &wx, &wy);
-    /* Either the file's own coordinates or the same place in degrees; which
-       one is showing is named, because two pairs of numbers that both look
-       plausible are worse than one. */
-    if (a->readout_latlon) {
-        double lon, lat;
-        if (sc_proj_to_lonlat(&probe->proj, wx, wy, &lon, &lat) == 0)
-            sc_proj_format_lonlat(coord, sizeof coord, lon, lat);
-        else
-            snprintf(coord, sizeof coord, "?");
-    } else {
-        sc_format_coord(coord, sizeof coord, probe->raster->crs, wx, wy);
-    }
-
-    lx = (int64_t)floor(rx / (double)((int64_t)1 << level));
-    ly = (int64_t)floor(ry / (double)((int64_t)1 << level));
-    if (rx < 0 || ry < 0 || rx >= probe->raster->width ||
-        ry >= probe->raster->height)
-        snprintf(valtxt, sizeof valtxt, "--");
-    else if (!sc_render_sample_try(probe->cache, probe->raster, level,
-                                   lx, ly, &value))
-        snprintf(valtxt, sizeof valtxt, "...");
-    else if (sc_raster_is_nodata(probe->raster, value))
-        snprintf(valtxt, sizeof valtxt, "nodata");
-    else
-        snprintf(valtxt, sizeof valtxt, "%.6g", (double)value);
-
-    sc_term_move(out, a->term.rows, 1);
-    sc_term_reset_style(out);
-    sc_term_clear_line(out);
-
-    if (a->cmd_mode) {
-        sc_buf_printf(out, ":%s", a->cmdline);
-        return;
-    }
-    if (a->status[0]) {
-        sc_buf_printf(out, "%.*s", a->term.cols, a->status);
-        return;
-    }
-
-    /* A region on screen replaces the readout with what the region is: how
-       big it is on the ground, and what is inside it.  The value under one
-       cursor is the wrong thing to report when the user has just drawn a box
-       around several million of them. */
-    if (a->visual) {
-        double x0, y0, x1, y1;
-        char   dims[64], ground[48] = "";
-
-        region_box(a, &x0, &y0, &x1, &y1);
-        snprintf(dims, sizeof dims, "%.0fx%.0f", x1 - x0, y1 - y0);
-        if (!sc_gt_is_identity(&a->raster->gt))
-            format_extent(ground, sizeof ground, a->raster,
-                          (x1 - x0) * sc_gt_pixel_width(&a->raster->gt),
-                          (y1 - y0) * sc_gt_pixel_height(&a->raster->gt));
-
-        /* Ordered by what is worth keeping when the window is narrow: the
-           numbers first, the size next, the reminder of the keys last.  The
-           first version put the ground extent first and an eighty-column
-           terminal cut the statistics off entirely -- which are the reason
-           anybody drew the box. */
-        if (a->vstats.n < 1)
-            snprintf(left, sizeof left, "region %s  nothing inside", dims);
-        else
-            snprintf(left, sizeof left,
-                     "region %s  min %.5g  mean %.5g  max %.5g  n=%d%s%s"
-                     "   a z o v",
-                     dims, a->vstats.min, a->vstats.mean, a->vstats.max,
-                     a->vstats.n, ground[0] ? "  " : "", ground);
-        sc_buf_printf(out, "%.*s", a->term.cols, left);
-        return;
-    }
-
-    /* Shown only when there is a choice, so the usual case -- one file, one
-       band -- does not carry a permanent "1/1  b1/1". */
-    char band[40] = "";
-    int  bn = 0;
-
-    if (a->nds > 1)
-        bn = snprintf(band, sizeof band, "  %d/%d",
-                      (int)(probe - a->ds) + 1, a->nds);
-    if (probe->raster->nbands > 1 && bn >= 0 && bn < (int)sizeof band)
-        snprintf(band + bn, sizeof band - (size_t)bn, "  b%d/%d",
-                 probe->raster->band + 1, probe->raster->nbands);
-
-    n = snprintf(left, sizeof left,
-                 "%s  %lldx%lld %s%s  L%d 1:%.3g  %s = %s  [%.4g,%.4g] %s%s  %.1fms",
-                 probe->raster->name,
-                 (long long)probe->raster->width,
-                 (long long)probe->raster->height,
-                 probe->raster->dtname[0] ? probe->raster->dtname
-                                          : sc_dt_name(probe->raster->dt),
-                 band,
-                 level, a->view.scale,
-                 coord, valtxt,
-                 probe->vmin, probe->vmax, probe->cmap->name,
-                 probe->invert ? "!" : "",
-                 a->frame_ms);
-    if (a->pending > 0 && n > 0 && n < (int)sizeof left)
-        snprintf(left + n, sizeof left - (size_t)n, "  loading %d", a->pending);
-    sc_buf_printf(out, "%.*s", a->term.cols, left);
-}
-
-/* ------------------------------------------------------------ metadata */
-
-/* Everything the file says about itself, on one screen.
- *
- * A panel rather than a line, and drawn instead of the image rather than over
- * it: text written into cells an inline image occupies is at the mercy of the
- * terminal's idea of what happens next, and a metadata display that sometimes
- * appears is worse than one that costs a keystroke to leave. */
-static void draw_info(sc_app *a, sc_buf *out)
-{
-    const sc_raster *r = a->raster;
-    sc_extent e = sc_gt_extent(&r->gt, (double)r->width, (double)r->height);
-    int row = 2;
-    char line[512];
-
-    sc_term_clear(out);
-
-    /* Nothing may be written onto the status row, so a window too short for
-       the panel loses its last lines rather than its status line. */
-    #define INFO(...) do {                                                if (row < a->term.rows) {                                             snprintf(line, sizeof line, __VA_ARGS__);                         sc_term_move(out, row, 3);                                        sc_buf_printf(out, "%.*s", a->term.cols - 4, line);           }                                                                 row++;                                                        } while (0)
-
-    if (a->nds > 1) INFO("%s   (%d of %d open)", r->name, a->cur + 1, a->nds);
-    else            INFO("%s", r->name);
-    row++;
-    INFO("  %lld x %lld  %s", (long long)r->width, (long long)r->height,
-         r->dtname[0] ? r->dtname : sc_dt_name(r->dt));
-    if (r->nbands > 1)
-        INFO("  %d bands, showing %d", r->nbands, r->band + 1);
-    INFO("  stored as %s", r->detail[0] ? r->detail : "(unrecorded)");
-    INFO("  read in %dx%d tiles, %d pyramid level%s", r->tile_w, r->tile_h,
-         r->nlevels, r->nlevels == 1 ? " (no overviews)" : "s");
-    if (r->has_nodata) INFO("  nodata %g", r->nodata);
-    else               INFO("  no nodata value");
-    row++;
-
-    INFO("  %s%s%s",
-         r->crs[0] ? r->crs : "no coordinate system recorded",
-         a->proj.kind != SC_PROJ_NONE ? "  --  " : "",
-         a->proj.kind != SC_PROJ_NONE ? a->proj.name : "");
-    INFO("  origin %.4f %.4f", r->gt.a[0], r->gt.a[3]);
-    INFO("  pixel  %.6g x %.6g", sc_gt_pixel_width(&r->gt),
-         sc_gt_pixel_height(&r->gt));
-    if (!sc_gt_is_north_up(&r->gt))
-        INFO("  rotated: [%g %g %g %g]", r->gt.a[1], r->gt.a[2],
-             r->gt.a[4], r->gt.a[5]);
-    INFO("  extent %.4f .. %.4f, %.4f .. %.4f",
-         e.xmin, e.xmax, e.ymin, e.ymax);
-    if (a->proj.kind != SC_PROJ_NONE) {
-        double lo1, la1, lo2, la2;
-        char   c1[64], c2[64];
-
-        if (sc_proj_to_lonlat(&a->proj, e.xmin, e.ymin, &lo1, &la1) == 0 &&
-            sc_proj_to_lonlat(&a->proj, e.xmax, e.ymax, &lo2, &la2) == 0) {
-            sc_proj_format_lonlat(c1, sizeof c1, lo1, la1);
-            sc_proj_format_lonlat(c2, sizeof c2, lo2, la2);
-            INFO("         %s  ..  %s", c1, c2);
-        }
-    }
-    row++;
-    INFO("  showing [%.6g, %.6g] through %s%s", a->vmin, a->vmax,
-         a->cmap->name, a->invert ? " inverted" : "");
-    #undef INFO
-}
-
-/* The manual, scrolled.
- *
- * The text was rendered into a->help when the panel was opened; this walks it
- * and prints the visible window of lines.  Long lines are truncated rather
- * than wrapped: help.c wraps its bodies to 72 columns, so truncation only
- * bites in a window narrower than that, and a hard cut is easier to recognise
- * as "your window is too narrow" than a ragged rewrap would be. */
-static void draw_help(sc_app *a, sc_buf *out)
-{
-    int         rows = a->term.rows - 1;   /* the status line keeps one */
-    int         row = 1, line = 0;
-    const char *p = (const char *)a->help.data;
-    const char *end = p + a->help.len;
-
-    if (rows < 1) rows = 1;
-    sc_term_clear(out);
-
-    /* The text was wrapped to this width when the topic was opened; a resize
-       since then means doing it again. */
-    if (a->help_width != a->term.cols - 2) render_help(a);
-
-    while (p < end && row <= rows) {
-        const char *nl = memchr(p, '\n', (size_t)(end - p));
-        size_t      len = nl ? (size_t)(nl - p) : (size_t)(end - p);
-
-        if (line++ >= a->help_top) {
-            /* Bounded by the line as well: %.*s given only a column count
-               would run straight through the newline and print the next line
-               too. */
-            sc_term_move(out, row++, 1);
-            sc_buf_printf(out, "%.*s", (int)len, p);
-        }
-        if (!nl) break;
-        p = nl + 1;
-    }
-
-    /* Say so when there is more, because a help screen that silently ends
-       mid-sentence reads as a bug in the help rather than a short window.
-       The footer is written last and truncated to the window, so it can
-       never wrap and scroll the screen out from under itself. */
-    {
-        char foot[160];
-        int  max = a->term.cols - 2;
-
-        if (a->help_top + rows < a->help_lines)
-            snprintf(foot, sizeof foot,
-                     "  -- more --  j k scroll, Ctrl-F/B page, q closes  "
-                     "(%d/%d)", a->help_top + rows, a->help_lines);
-        else
-            snprintf(foot, sizeof foot,
-                     "  q closes   :h for the index");
-        if (max < 0) max = 0;
-        if (max > (int)strlen(foot)) max = (int)strlen(foot);
-        sc_term_move(out, a->term.rows, 1);
-        sc_buf_printf(out, "%.*s", max, foot);
-    }
-}
-
 /* Keys while the manual is up.  Only scrolling and leaving: a help screen
    that quietly changed the colormap because you pressed c to scroll would be
    a poor way to learn what c does. */
@@ -1637,280 +1273,6 @@ static void help_key(sc_app *a, int ch, int mods)
     a->count = 0;
     a->help_top = SC_CLAMP(a->help_top, 0, last);
     a->dirty = 1;
-}
-
-/* How the renderer is asked to draw, in one place.
- *
- * Two callers need it -- the frame on screen and the frame written to a file
- * -- and they were building it separately, which is a slow way of arranging
- * for an exported image to stop matching what the user was looking at. */
-static void render_opts(const sc_app *a, sc_render_opts *o)
-{
-    memset(o, 0, sizeof *o);
-    o->cmap = a->cmap;
-    o->vmin = a->vmin;
-    o->vmax = a->vmax;
-    o->invert = a->invert;
-    o->bg[0] = 16;  o->bg[1] = 16;  o->bg[2] = 20;
-    o->nodata_rgb[0] = 40; o->nodata_rgb[1] = 40; o->nodata_rgb[2] = 46;
-    o->loading_rgb[0] = 28; o->loading_rgb[1] = 28; o->loading_rgb[2] = 34;
-}
-
-/* The scales drawn onto a frame: what the colours mean, and how far it is
-   across.  Both are labelled from here because only the app knows what the
-   numbers are -- the value range it is showing, and whether the raster's
-   world units are metres or degrees. */
-static void draw_overlays(sc_app *a, const sc_render_opts *o)
-{
-    char lo[24], hi[24];
-    double px;
-
-    if (!a->colorbar) return;
-
-    snprintf(lo, sizeof lo, "%.4g", a->vmin);
-    snprintf(hi, sizeof hi, "%.4g", a->vmax);
-    sc_render_colorbar(&a->img, o, lo, hi);
-
-    /* One framebuffer pixel covers `scale` raster pixels, each of which is
-       the geotransform's pixel size across.  A raster with no geotransform
-       gets no distance scale rather than a meaningless one. */
-    px = sc_gt_pixel_width(&a->raster->gt) * a->view.scale;
-    if (px > 0.0 && a->raster->gt.a[1] != 1.0)
-        sc_render_scalebar(&a->img, px,
-                           !sc_crs_is_geographic(a->raster->crs));
-}
-
-/* The distribution of what is on screen -- or of what is inside the region,
- * if one is up, since that is then what the contrast keys are working on.
- *
- * Sampled per frame rather than cached, because a frame is only drawn when
- * something changed, and everything that changes the picture also changes
- * this.  Four thousand samples: enough for sixty-four bins, and a quarter of
- * what the stretch uses, because a shape does not need the precision a
- * percentile does. */
-static void draw_histogram(sc_app *a)
-{
-    enum { MAXS = 64 * 64 };
-    static float s[MAXS];
-    double x0, y0, x1, y1, dmin, dmax;
-    int    n, i;
-    sc_render_opts o;
-
-    if (!a->hist) return;
-
-    if (a->visual) region_box(a, &x0, &y0, &x1, &y1);
-    else           sc_view_bounds(&a->view, &x0, &y0, &x1, &y1);
-
-    n = sc_render_sample_region(a->cache, a->raster,
-                                sc_view_level(&a->view, a->raster->nlevels),
-                                x0, y0, x1, y1, s, MAXS);
-    if (n < 2) return;
-
-    /* The axis spans the data, not the display range: the point is to see
-       what is being clipped, which needs the clipped part to be on it. */
-    dmin = dmax = s[0];
-    for (i = 1; i < n; i++) {
-        if (s[i] < dmin) dmin = s[i];
-        if (s[i] > dmax) dmax = s[i];
-    }
-    /* But never a window so much wider than the display range that the part
-       being adjusted is a few pixels of it. */
-    if (dmin > a->vmin) dmin = a->vmin;
-    if (dmax < a->vmax) dmax = a->vmax;
-
-    render_opts(a, &o);
-    sc_render_histogram(&a->img, &o, s, n, dmin, dmax);
-}
-
-/* The selection box, in framebuffer pixels.
- *
- * Drawn after everything else and outside the colorbar's business, so it sits
- * on top of the picture rather than being resampled with it. */
-static void draw_region(sc_app *a)
-{
-    double rx0, ry0, rx1, ry1, sx0, sy0, sx1, sy1;
-
-    if (!a->visual) return;
-
-    region_box(a, &rx0, &ry0, &rx1, &ry1);
-    sc_view_to_screen(&a->view, rx0, ry0, &sx0, &sy0);
-    sc_view_to_screen(&a->view, rx1, ry1, &sx1, &sy1);
-    sc_render_rect(&a->img, (int)(sx0 + 0.5), (int)(sy0 + 0.5),
-                   (int)(sx1 + 0.5), (int)(sy1 + 0.5));
-}
-
-/* Renders one dataset into a vertical band of the framebuffer.
- *
- * The band is a window onto the same view as everything else, so the sub-view
- * keeps the scale and shifts the centre by however far the band's middle is
- * from the frame's -- which is what makes two datasets drawn side by side
- * show the same ground rather than two views of it.
- *
- * Rendering into a scratch image and copying is a row memcpy per row.  The
- * alternative, teaching the renderer about destination rectangles, would
- * widen the one interface this program keeps deliberately narrow. */
-static void render_band(sc_app *a, const sc_dataset *d, int x0, int w,
-                        const sc_render_opts *base)
-{
-    sc_render_opts o = *base;
-    sc_view v = a->view;
-    int y;
-
-    if (w < 1 || x0 < 0 || x0 + w > a->img.w) return;
-
-    /* Into the band, then into the other file's pixels.  The order matters:
-       the offset is in screen pixels of the shared view, and the conversion
-       is what makes "the same ground" mean the same ground. */
-    v.w = w;
-    v.cx += ((double)x0 + w * 0.5 - a->img.w * 0.5) * v.scale;
-    relink(&v, a->raster, d->raster);
-
-    o.cmap = d->cmap;
-    o.vmin = d->vmin;
-    o.vmax = d->vmax;
-    o.invert = d->invert;
-
-    sc_image_resize(&a->scratch, w, a->img.h);
-    sc_render(&a->scratch, d->cache, d->raster, &v, &o);
-
-    for (y = 0; y < a->img.h; y++)
-        memcpy(a->img.rgb + ((size_t)y * a->img.w + x0) * 3,
-               a->scratch.rgb + (size_t)y * w * 3, (size_t)w * 3);
-}
-
-/* ---------------------------------------------------------------- drawing */
-
-static void draw_frame(sc_app *a)
-{
-    uint64_t t0 = sc_time_ns();
-    int w, h;
-    int img_rows = a->term.rows - 1;
-
-    if (img_rows < 1) img_rows = 1;
-    a->gfx->viewport(a->gfx, a->term.cols, img_rows, &w, &h);
-    if (w != a->img.w || h != a->img.h) {
-        sc_log("frame: %dx%d cells, cell %dx%d, image %dx%d",
-               a->term.cols, a->term.rows, a->gfx->cell_w, a->gfx->cell_h,
-               w, h);
-        /* Whether the whole dataset was framed decides what a resize means,
-           so ask before changing the size.  This is also what repairs the
-           first fit: the first frame is always laid out against a provisional
-           cell size, because the terminal has not answered the pixel query
-           yet, and the answer arrives a few milliseconds later. */
-        int was_fit = sc_view_is_fit(&a->view, a->raster->width,
-                                     a->raster->height);
-
-        sc_image_resize(&a->img, w, h);
-        sc_view_resize(&a->view, a->img.w, a->img.h);
-        if (was_fit) fit_view(a);
-        sc_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
-        sc_view_clamp(&a->view, a->raster->width, a->raster->height);
-    }
-
-    sc_app_render(a);
-
-    sc_buf_clear(&a->out);
-    sc_term_home(&a->out);
-    if (a->panel) {
-        /* The image is not drawn at all while the panel is up, so whatever
-           the backend left on screen has to go first. */
-        a->gfx->clear(a->gfx, &a->out);
-        if (a->panel == SC_PANEL_HELP) draw_help(a, &a->out);
-        else                           draw_info(a, &a->out);
-    } else {
-        a->gfx->draw(a->gfx, &a->out, a->img.rgb, a->img.w, a->img.h);
-    }
-    /* The manual writes its own last line -- how far through it you are, and
-       how to leave.  The dataset's status line would overwrite exactly that,
-       which is how the first version of this shipped a help screen that
-       stopped mid-sentence with no sign there was more. */
-    if (a->panel != SC_PANEL_HELP) draw_status(a, &a->out);
-    sc_term_flush(&a->out);
-
-    a->frame_ms = (double)(sc_time_ns() - t0) / 1e6;
-
-    /* Only the outliers.  Logging every frame would make the log useless and
-       the logging itself measurable; a frame over two frame times is the one
-       worth explaining, and it says what it was drawing at the time. */
-    if (a->frame_ms > 33.0)
-        sc_log("frame: %.1f ms, %dx%d, scale %.3f, level %d, %d tiles pending",
-               a->frame_ms, a->img.w, a->img.h, a->view.scale,
-               sc_view_level(&a->view, a->raster->nlevels), a->pending);
-}
-
-/* Draws the current view into the framebuffer and emits nothing.
- *
- * The frame on screen and the frame written to a file are the same picture,
- * and this is the one place that decides what it looks like -- which is how
- * an exported PNG stays a copy of what the user was looking at, swipe and
- * scales included, rather than a second implementation of it. */
-void sc_app_render(sc_app *a)
-{
-    sc_render_opts o;
-
-    render_opts(a, &o);
-    if (a->swipe && a->nds > 1) {
-        int split = swipe_column(a);
-        int y;
-
-        save_dataset(a);
-        render_band(a, &a->ds[a->cur], 0, split, &o);
-        render_band(a, &a->ds[swipe_other(a)], split, a->img.w - split, &o);
-        /* A line, so the join is a comparison rather than a coincidence. */
-        for (y = 0; y < a->img.h; y++) {
-            uint8_t *p = a->img.rgb + ((size_t)y * a->img.w + split) * 3;
-            p[0] = 235; p[1] = 235; p[2] = 238;
-        }
-    } else {
-        sc_render(&a->img, a->cache, a->raster, &a->view, &o);
-    }
-    draw_overlays(a, &o);
-    draw_histogram(a);
-    draw_region(a);
-    sc_render_prefetch(a->cache, a->raster, &a->view);
-    a->pending = sc_cache_pending(a->cache);
-}
-
-/* --------------------------------------------------------------- export */
-
-int sc_app_write_png(sc_app *a, const char *path, char *err, int errsz)
-{
-    sc_buf   png;
-    sc_file *f;
-    int      ok;
-
-    if (!path || !*path) {
-        snprintf(err, (size_t)errsz, "no file named");
-        return -1;
-    }
-    if (a->img.w <= 0 || a->img.h <= 0) {
-        snprintf(err, (size_t)errsz, "nothing has been drawn yet");
-        return -1;
-    }
-
-    /* Rendered again rather than reusing the last frame, and drained first:
-       what is on screen may still be sharpening, and a file keeps whatever it
-       was given for ever. */
-    sc_cache_drain(a->cache);
-    sc_app_render(a);
-
-    memset(&png, 0, sizeof png);
-    sc_png_encode_compressed(&png, a->img.rgb, a->img.w, a->img.h);
-
-    f = sc_file_create(path);
-    if (!f) {
-        snprintf(err, (size_t)errsz, "cannot write %s", path);
-        sc_buf_free(&png);
-        return -1;
-    }
-    ok = sc_file_pwrite(f, png.data, png.len, 0);
-    sc_file_close(f);
-    sc_buf_free(&png);
-    if (ok != 0) {
-        snprintf(err, (size_t)errsz, "cannot write %s", path);
-        return -1;
-    }
-    return 0;
 }
 
 /* ------------------------------------------------------------------ setup */

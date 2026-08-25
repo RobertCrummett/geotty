@@ -1,0 +1,55 @@
+/* internal.h -- what app.c and draw.c share.
+ *
+ * app.c owns the state and everything that changes it; draw.c owns everything
+ * that turns that state into pixels and characters.  Neither is a layer above
+ * the other and neither is public: this header exists so the two halves of one
+ * module can see each other without those names escaping into the program.
+ *
+ * The list is deliberately short.  It was nine names when the file was split,
+ * and it is the measure of whether the seam is in the right place -- if it
+ * starts growing, the split is wrong rather than merely inconvenient.
+ */
+#ifndef SC_APP_INTERNAL_H
+#define SC_APP_INTERNAL_H
+
+#include "app/app.h"
+
+/* ------------------------------------------------- app.c, used by draw.c */
+
+/* Where the readout is pointing, in the raster coordinates of a given view.
+   The view is a parameter because while swiping there are two of them, one
+   per side, and the answer has to come from the side the cursor is on. */
+void probe_view(const sc_app *a, const sc_view *v, double *rx, double *ry);
+
+/* Copies the live fields back into the current dataset's slot.  Anything that
+   draws more than one dataset has to do this first, or the other slot is
+   drawn with a stale colormap and range. */
+void save_dataset(sc_app *a);
+
+/* Converts a view expressed in one raster's pixels into the same ground
+   position in another's.  What makes two files line up. */
+void relink(sc_view *v, const sc_raster *from, const sc_raster *to);
+
+/* Which dataset is on the other side of the swipe, and the column the line
+   sits at. */
+int  swipe_other(const sc_app *a);
+int  swipe_column(const sc_app *a);
+
+/* Frames the whole dataset. */
+void fit_view(sc_app *a);
+
+/* The selection, ordered, in raster samples. */
+void region_box(const sc_app *a, double *x0, double *y0,
+                double *x1, double *y1);
+
+/* ------------------------------------------------- draw.c, used by app.c */
+
+/* Lays the open help topic out for the current window width and counts its
+   lines.  Called when a topic is opened and again when the window changes
+   width, since what is wrapped depends on it. */
+void render_help(sc_app *a);
+
+/* Composes and emits one frame. */
+void draw_frame(sc_app *a);
+
+#endif /* SC_APP_INTERNAL_H */
