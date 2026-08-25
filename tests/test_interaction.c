@@ -2275,6 +2275,55 @@ static void test_language(void)
 
     CHECK(sc_app_command(&a, "normal") == -1);
 
+    /* --print: the answering half.  Everything the viewer would show as
+       words, available to something with nowhere to draw. */
+    {
+        sc_buf t;
+        const char *names[] = { "status", "info", "stats", "messages" };
+        int i;
+
+        for (i = 0; i < 4; i++) {
+            memset(&t, 0, sizeof t);
+            CHECK(sc_app_print(&a, names[i], &t) == 0);
+            CHECK(t.len > 0);
+            sc_buf_free(&t);
+        }
+
+        /* A pending message is what the status line says, so that is what
+           gets printed; the readout is underneath it.  sc_app_open clears
+           the line after --cmd for exactly this reason. */
+        snprintf(a.status, sizeof a.status, "something happened");
+        memset(&t, 0, sizeof t);
+        CHECK(sc_app_print(&a, "status", &t) == 0);
+        CHECK(memmem_ascii(t.data, t.len, "something happened") == 1);
+        sc_buf_free(&t);
+
+        /* With nothing pending it names the file, the scale and the level it
+           read from -- which is what stops a printed value claiming more
+           than it knows. */
+        a.status[0] = 0;
+        memset(&t, 0, sizeof t);
+        CHECK(sc_app_print(&a, "status", &t) == 0);
+        CHECK(memmem_ascii(t.data, t.len, a.raster->name) == 1);
+        CHECK(memmem_ascii(t.data, t.len, " 1:") == 1);
+        CHECK(memmem_ascii(t.data, t.len, " = ") == 1);
+        sc_buf_free(&t);
+
+        /* info is the same words the panel shows. */
+        memset(&t, 0, sizeof t);
+        CHECK(sc_app_print(&a, "info", &t) == 0);
+        CHECK(memmem_ascii(t.data, t.len, "pyramid level") == 1);
+        CHECK(memmem_ascii(t.data, t.len, a.raster->crs) == 1);
+        sc_buf_free(&t);
+
+        /* A name it does not know is refused rather than printing nothing
+           and looking like an empty answer. */
+        memset(&t, 0, sizeof t);
+        CHECK(sc_app_print(&a, "wibble", &t) == -1);
+        CHECK(t.len == 0);
+        sc_buf_free(&t);
+    }
+
     sc_app_close(&a);
 }
 

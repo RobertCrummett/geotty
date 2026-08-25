@@ -60,6 +60,9 @@ typedef struct {
        without a flag per feature. */
     const char *cmds[SC_MAX_CMDS];
     int         ncmds;
+    /* What to write to standard output once the commands have run. */
+    const char *prints[SC_MAX_CMDS];
+    int         nprints;
     int         cols, rows;       /* headless viewport size; 0 = 80x24 */
     int         workers;          /* 0 = default, negative = synchronous */
 } sc_app_config;
@@ -228,6 +231,12 @@ void sc_app_handle_input(sc_app *a, const void *bytes, int n);
 
 /* Called when no input has arrived for a moment; resolves a bare ESC. */
 void sc_app_idle(sc_app *a);
+
+/* Anything the viewer would show as words -- "status", "info", "stats" or
+   "messages" -- appended to `out` as plain text.  This is what lets a program
+   driving this one read as well as write.  Returns 0 if `what` named
+   something. */
+int  sc_app_print(sc_app *a, const char *what, sc_buf *out);
 
 /* Applies a : command, returns 0 if it was understood. */
 int  sc_app_command(sc_app *a, const char *line);

@@ -52,6 +52,12 @@ void render_help(sc_app *a);
 /* Composes and emits one frame. */
 void draw_frame(sc_app *a);
 
+/* The words the status line and the metadata panel are made of, without the
+   positioning.  Composed once and drawn, printed or logged by whoever asked;
+   see sc_app_print. */
+void status_text(sc_app *a, char *out, int outsz, int wait);
+void info_text(sc_app *a, sc_buf *out);
+
 /* Writes the diagnostics to the log, if there is one.  Called on the way out,
    so a log mailed in with a complaint already carries the state that explains
    it rather than needing the reporter to have thought to look. */

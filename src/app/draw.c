@@ -176,6 +176,33 @@ static void render_stats(sc_app *a, sc_buf *out)
     else sc_buf_printf(out, "    off   (:log FILE, or set SCINTILLA_LOG)\n");
 }
 
+/* Anything the viewer would show as words, as words.
+ *
+ * The panels and the status line already compose text and then position it;
+ * this hands the text to a caller with nowhere to position it -- a script, or
+ * a program driving this one.  Without it a viewer driven from a command line
+ * could be told everything and asked nothing.
+ *
+ * Returns 0 if `what` named something. */
+int sc_app_print(sc_app *a, const char *what, sc_buf *out)
+{
+    if (strcmp(what, "status") == 0) {
+        char line[640];
+        status_text(a, line, (int)sizeof line, 1);
+        sc_buf_printf(out, "%s\n", line);
+        return 0;
+    }
+    if (strcmp(what, "info") == 0)  { info_text(a, out);   return 0; }
+    if (strcmp(what, "stats") == 0) { render_stats(a, out); return 0; }
+    if (strcmp(what, "messages") == 0) {
+        int first = a->nmsg > SC_NMSG ? a->nmsg - SC_NMSG : 0, i;
+        for (i = first; i < a->nmsg; i++)
+            sc_buf_printf(out, "%s\n", a->msg[i % SC_NMSG]);
+        return 0;
+    }
+    return -1;
+}
+
 void log_stats(sc_app *a)
 {
     sc_buf      b;
@@ -262,7 +289,26 @@ static void format_extent(char *out, int outsz, const sc_raster *r,
         snprintf(out, (size_t)outsz, "%.4g x %.4g m", w, h);
 }
 
-static void draw_status(sc_app *a, sc_buf *out)
+/* One sample for the readout.  Returns 1 if `out` was filled.
+ *
+ * On screen it must not block: a frame that waits on the disk is the one
+ * thing this program does not do.  Printed for a script there is no frame to
+ * hold up, and "..." would be a useless answer to a question somebody asked
+ * in a pipeline -- so that caller waits. */
+static int readout_sample(sc_tilecache *tc, sc_raster *r, int level,
+                          int64_t lx, int64_t ly, int wait, float *out)
+{
+    if (!wait) return sc_render_sample_try(tc, r, level, lx, ly, out);
+    *out = sc_render_sample(tc, r, level, lx, ly);
+    return 1;
+}
+
+/* What the status line says, as text.
+ *
+ * The line is the program's answer to "where am I and what am I looking at",
+ * which is exactly what a script wants too -- so it is composed here and
+ * drawn, printed or logged by whoever asked. */
+void status_text(sc_app *a, char *out, int outsz, int wait)
 {
     char left[512];
     double rx, ry, wx, wy;
@@ -307,8 +353,8 @@ static void draw_status(sc_app *a, sc_buf *out)
     if (rx < 0 || ry < 0 || rx >= probe->raster->width ||
         ry >= probe->raster->height)
         snprintf(valtxt, sizeof valtxt, "--");
-    else if (!sc_render_sample_try(probe->cache, probe->raster, level,
-                                   lx, ly, &value))
+    else if (!readout_sample(probe->cache, probe->raster, level, lx, ly,
+                             wait, &value))
         snprintf(valtxt, sizeof valtxt, "...");
     else if (sc_raster_is_nodata(probe->raster, value))
         snprintf(valtxt, sizeof valtxt, "nodata");
@@ -338,8 +384,8 @@ static void draw_status(sc_app *a, sc_buf *out)
         if (bx < 0 || by < 0 || bx >= B->raster->width ||
             by >= B->raster->height)
             snprintf(btxt, sizeof btxt, "--");
-        else if (!sc_render_sample_try(B->cache, B->raster, blevel,
-                                       blx, bly, &bvalue))
+        else if (!readout_sample(B->cache, B->raster, blevel, blx, bly,
+                                 wait, &bvalue))
             snprintf(btxt, sizeof btxt, "...");
         else if (sc_raster_is_nodata(B->raster, bvalue))
             snprintf(btxt, sizeof btxt, "nodata");
@@ -359,16 +405,12 @@ static void draw_status(sc_app *a, sc_buf *out)
         snprintf(valtxt, sizeof valtxt, "%s - %s = %s", valtxt, btxt, dtxt);
     }
 
-    sc_term_move(out, a->term.rows, 1);
-    sc_term_reset_style(out);
-    sc_term_clear_line(out);
-
     if (a->cmd_mode) {
-        sc_buf_printf(out, ":%s", a->cmdline);
+        snprintf(out, (size_t)outsz, ":%s", a->cmdline);
         return;
     }
     if (a->status[0]) {
-        sc_buf_printf(out, "%.*s", a->term.cols, a->status);
+        snprintf(out, (size_t)outsz, "%s", a->status);
         return;
     }
 
@@ -401,7 +443,7 @@ static void draw_status(sc_app *a, sc_buf *out)
                      "   a z o v",
                      dims, a->vstats.min, a->vstats.mean, a->vstats.max,
                      a->vstats.n, ground[0] ? "  " : "", ground);
-        sc_buf_printf(out, "%.*s", a->term.cols, left);
+        snprintf(out, (size_t)outsz, "%s", left);
         return;
     }
 
@@ -441,7 +483,19 @@ static void draw_status(sc_app *a, sc_buf *out)
                  a->frame_ms);
     if (a->pending > 0 && n > 0 && n < (int)sizeof left)
         snprintf(left + n, sizeof left - (size_t)n, "  loading %d", a->pending);
-    sc_buf_printf(out, "%.*s", a->term.cols, left);
+    snprintf(out, (size_t)outsz, "%s", left);
+}
+
+/* The same line, on the terminal. */
+static void draw_status(sc_app *a, sc_buf *out)
+{
+    char line[640];
+
+    status_text(a, line, (int)sizeof line, 0);
+    sc_term_move(out, a->term.rows, 1);
+    sc_term_reset_style(out);
+    sc_term_clear_line(out);
+    sc_buf_printf(out, "%.*s", a->term.cols, line);
 }
 
 /* ------------------------------------------------------------ metadata */
@@ -452,22 +506,27 @@ static void draw_status(sc_app *a, sc_buf *out)
  * it: text written into cells an inline image occupies is at the mercy of the
  * terminal's idea of what happens next, and a metadata display that sometimes
  * appears is worse than one that costs a keystroke to leave. */
-static void draw_info(sc_app *a, sc_buf *out)
+/* Everything the file says about itself, as plain text.
+ *
+ * Text rather than a drawn panel because the same words are wanted in
+ * three places: on the screen, in a log, and on standard output for a
+ * script that has no terminal to draw on.  Composing them once and
+ * positioning them separately is what makes that possible. */
+void info_text(sc_app *a, sc_buf *out)
 {
     const sc_raster *r = a->raster;
     sc_extent e = sc_gt_extent(&r->gt, (double)r->width, (double)r->height);
-    int row = 2;
     char line[512];
 
-    sc_term_clear(out);
 
-    /* Nothing may be written onto the status row, so a window too short for
-       the panel loses its last lines rather than its status line. */
-    #define INFO(...) do {                                                if (row < a->term.rows) {                                             snprintf(line, sizeof line, __VA_ARGS__);                         sc_term_move(out, row, 3);                                        sc_buf_printf(out, "%.*s", a->term.cols - 4, line);           }                                                                 row++;                                                        } while (0)
+    #define INFO(...) do {                                         \
+        snprintf(line, sizeof line, __VA_ARGS__);                  \
+        sc_buf_printf(out, "%s\n", line);                          \
+    } while (0)
 
     if (a->nds > 1) INFO("%s   (%d of %d open)", r->name, a->cur + 1, a->nds);
     else            INFO("%s", r->name);
-    row++;
+    sc_buf_printf(out, "\n");
     INFO("  %lld x %lld  %s", (long long)r->width, (long long)r->height,
          r->dtname[0] ? r->dtname : sc_dt_name(r->dt));
     if (r->nbands > 1)
@@ -477,7 +536,7 @@ static void draw_info(sc_app *a, sc_buf *out)
          r->nlevels, r->nlevels == 1 ? " (no overviews)" : "s");
     if (r->has_nodata) INFO("  nodata %g", r->nodata);
     else               INFO("  no nodata value");
-    row++;
+    sc_buf_printf(out, "\n");
 
     INFO("  %s%s%s",
          r->crs[0] ? r->crs : "no coordinate system recorded",
@@ -502,11 +561,42 @@ static void draw_info(sc_app *a, sc_buf *out)
             INFO("         %s  ..  %s", c1, c2);
         }
     }
-    row++;
+    sc_buf_printf(out, "\n");
     INFO("  showing [%.6g, %.6g] through %s%s", a->vmin, a->vmax,
          a->cmap->name, a->invert ? " inverted" : "");
     #undef INFO
 }
+
+/* The panel: the same words, positioned.  From row two and column three, and
+   never onto the status row -- a window too short for the panel loses its last
+   lines rather than the line that says where you are. */
+static void draw_info(sc_app *a, sc_buf *out)
+{
+    sc_buf      t;
+    const char *p, *end;
+    int         row = 2;
+
+    memset(&t, 0, sizeof t);
+    info_text(a, &t);
+
+    sc_term_clear(out);
+    p = (const char *)t.data;
+    end = p + t.len;
+    while (p < end && row < a->term.rows) {
+        const char *nl = memchr(p, '\n', (size_t)(end - p));
+        size_t      len = nl ? (size_t)(nl - p) : (size_t)(end - p);
+        int         max = a->term.cols - 4;
+
+        if (max < 0) max = 0;
+        if ((size_t)max > len) max = (int)len;
+        sc_term_move(out, row++, 3);
+        sc_buf_printf(out, "%.*s", max, p);
+        if (!nl) break;
+        p = nl + 1;
+    }
+    sc_buf_free(&t);
+}
+
 
 /* The manual, scrolled.
  *

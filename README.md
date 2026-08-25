@@ -268,6 +268,7 @@ too short lists what it could have meant rather than guessing.
     --goto X,Y        open centred there; 27.3S,147.3E works too
     --cmd COMMAND     run a : command before the first frame; repeatable
     --keys KEYS       press keys before the first frame; repeatable
+    --print WHAT      status, info, stats or messages, as text; repeatable
     --help [TOPIC]    print the manual, or one topic of it
 
 `rv --help options` is the authoritative list -- it is printed from the same
@@ -313,6 +314,18 @@ difference between them.
     rv --render detail.png --goto 27.5S,147.5E --zoom 1 survey.tif
     rv --render fig.png --cmd "auto 5 95" --cmd "hist on" survey.tif
     rv --render fig.png --keys "10jv8l6ja" survey.tif
+
+`--print` is the answering half: it writes what the viewer would have shown as
+words rather than as a picture, so a program driving this one can act, ask and
+see without a terminal anywhere.
+
+    $ rv --print status --zoom 1 --cmd "goto 27.5S 147.5E" survey.tif
+    survey.tif  4096x4096 float32  L0 1:1  549386.67 6958083.68 = 47.4344 ...
+
+`--zoom 1` matters when a value is what you want: at any other scale the
+readout reports the pyramid level it is drawing, which is an average of the
+samples rather than one of them. The level is always named -- `L0` is the data,
+`L3` is not -- so a printed line never claims more than it knows.
 
 `--cmd` runs anything the `:` line accepts, which is what stops `--render`
 needing an option per feature: whatever the viewer can show, a script can write

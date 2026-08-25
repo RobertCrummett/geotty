@@ -103,6 +103,13 @@ int main(int argc, char **argv)
             cfg.swipe = 1;
         } else if (strcmp(arg, "--diff") == 0) {
             cfg.diff = 1;
+        } else if (strcmp(arg, "--print") == 0 && i + 1 < argc) {
+            if (cfg.nprints >= SC_MAX_CMDS) {
+                fprintf(stderr, "rv: at most %d --print options\n",
+                        SC_MAX_CMDS);
+                return 2;
+            }
+            cfg.prints[cfg.nprints++] = argv[++i];
         } else if (strcmp(arg, "--keys") == 0 && i + 1 < argc) {
             /* Sugar for --cmd "normal ...", because driving a viewer from a
                script is mostly keys and spelling that out every time reads
@@ -196,6 +203,22 @@ int main(int argc, char **argv)
         fprintf(stderr, "rv: %s\n", err[0] ? err : "cannot open dataset");
         return 1;
     }
+    /* Before --render, so that a run doing both prints what it drew. */
+    for (i = 0; i < cfg.nprints; i++) {
+        sc_buf text;
+
+        memset(&text, 0, sizeof text);
+        if (sc_app_print(&app, cfg.prints[i], &text) != 0) {
+            fprintf(stderr, "rv: --print %s: try status, info, stats or "
+                            "messages\n", cfg.prints[i]);
+            sc_buf_free(&text);
+            sc_app_close(&app);
+            return 2;
+        }
+        fwrite(text.data, 1, text.len, stdout);
+        sc_buf_free(&text);
+    }
+
     if (cfg.render_to) {
         if (sc_app_write_png(&app, cfg.render_to, err, sizeof err) != 0) {
             fprintf(stderr, "rv: %s\n", err);
@@ -203,6 +226,11 @@ int main(int argc, char **argv)
             return 1;
         }
         printf("%s\n", cfg.render_to);
+    }
+    /* Asking for words is asking for an answer, not for a session: a run that
+       printed something and then tried to take over the terminal would fail
+       in a pipeline, which is the one place --print is for. */
+    if (cfg.render_to || cfg.nprints) {
         sc_app_close(&app);
         sc_log_close();
         return 0;
