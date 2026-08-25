@@ -773,8 +773,7 @@ static void shade_status(sc_app *a)
        under a picture composed from several datasets otherwise looks like a
        key that did nothing. */
     if (!shade_applies(a)) {
-        status(a, "hillshade is on and is not drawn %s -- it composes its "
-                  "pixels from more than one dataset",
+        status(a, "hillshade is on but not drawn %s -- it needs one dataset",
                a->ternary ? "under a ternary image" : "across a swipe");
         return;
     }
@@ -1278,8 +1277,8 @@ int sc_app_command(sc_app *a, const char *line)
             status(a, "contour every %g", v);
             return 0;
         }
-        status(a, "contour [on|off|N], or contour interval/base/index N, "
-                  "or contour auto   (:h contour)");
+        status(a, "contour [on|off|N|auto], or contour "
+                  "interval/base/index N  (:h contour)");
         return -1;
     }
 
@@ -1368,8 +1367,8 @@ int sc_app_command(sc_app *a, const char *line)
             status(a, "grid every %g", v);
             return 0;
         }
-        status(a, "grid [on|off|N], grid spacing X [Y], grid origin X [Y], "
-                  "or grid labels   (:h grid)");
+        status(a, "grid [on|off|N|labels], or grid spacing/origin X [Y]"
+                  "   (:h grid)");
         return -1;
     }
 
@@ -1427,8 +1426,8 @@ int sc_app_command(sc_app *a, const char *line)
             a->dirty = 1;
             return 0;
         }
-        status(a, "frame origin X Y, frame rot DEGREES, frame bearing "
-                  "DEGREES, or frame off   (:h grid)");
+        status(a, "frame [off], frame origin X Y, or frame rot/bearing "
+                  "DEGREES  (:h grid)");
         return -1;
     }
 
@@ -1632,8 +1631,8 @@ int sc_app_command(sc_app *a, const char *line)
                because it does not fit on this line. */
             if (!sc_term_cell_forced(&a->term) && terminal_is_wt() &&
                 a->term.cell_w == 10 && a->term.cell_h == 20)
-                status(a, "cell 10x20 (nominal: Windows Terminal says this "
-                          "whatever its font -- :h terminal)");
+                status(a, "cell 10x20 -- nominal, whatever the font  "
+                          "(:h terminal)");
             else
                 status(a, "cell %dx%d%s", a->term.cell_w, a->term.cell_h,
                        sc_term_cell_forced(&a->term) ? " (set by hand)"
@@ -3294,9 +3293,16 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
     if (a->raster->nlevels == 1 &&
         a->raster->width * a->raster->height >
             (int64_t)16 * a->raster->tile_w * a->raster->tile_h)
-        status(a, "%s has no overviews: zoomed-out views must read the "
-                  "full-resolution data.  gdaladdo -r average %s 2 4 8 16",
+    {
+        /* The remedy is the whole of this message, so it is what has to
+           survive the clip.  It was 106 columns with two file names in it,
+           which loses the gdaladdo line -- the only part anybody can act
+           on.  Why it matters goes to the log, where there is room. */
+        sc_log("overviews: %s has none, so a zoomed-out view must read the "
+               "full-resolution data", a->raster->name);
+        status(a, "%s has no overviews -- gdaladdo -r average %s 2 4 8 16",
                a->raster->name, a->raster->name);
+    }
 
     sync_cell_size(a);
     if (!a->caps.px_w) sc_term_query_pixel_size();
@@ -3404,7 +3410,7 @@ void sc_app_run(sc_app *a)
                 if (cs.failed > a->read_failures) {
                     a->read_failures = cs.failed;
                     status(a, "%lld tiles could not be read -- shown as "
-                              "nodata, which is not what the data says",
+                              "nodata, which they are not",
                            (long long)cs.failed);
                 }
             }

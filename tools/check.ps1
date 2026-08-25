@@ -9,6 +9,7 @@
 #   2. the test suite, under each build
 #   3. examplecheck.py -- every command line the manual and README print
 #   4. refcheck.py     -- every `:h TOPIC` the manual points at is a topic
+#      msgcheck.py     -- every status message fits an eighty-column window
 #   5. exitcheck.ps1   -- the exit statuses and every documented option
 #   5. pngcheck.py     -- read back by zlib, twice: the frame a terminal is
 #                        handed, and the PNG file the user asks for
@@ -207,6 +208,13 @@ Step "the manual and the command table agree" {
 
     Write-Host ("{0} documented, {1} dispatched" -f $table.Count, $disp.Count)
     ($table.Count -gt 10) -and ($missing.Count -eq 0) -and ($extra.Count -eq 0)
+}
+
+Step "every status message fits the window" {
+    $out = & python tools\msgcheck.py 2>&1
+    foreach ($l in $out) { if ($l -match "is \d+ columns$|^      ") { Write-Host "   $l" -ForegroundColor Red } }
+    Write-Host (LastLine $out)
+    (LastLine $out) -match "^ok"
 }
 
 Step "every cross-reference in the manual resolves" {
