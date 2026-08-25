@@ -1373,6 +1373,63 @@ static unsigned app_fingerprint(const sc_app *a)
  * A key that says something also leaves a transient message, and a message
  * wins over the readout until the next keystroke -- so the message is cleared
  * here before asking, which is what a redraw after the next key does. */
+/* Going somewhere the file does not cover.
+ *
+ * The view is clamped to the nearest edge, which is the right thing to do and
+ * the wrong thing to do quietly: `--goto 60N,10E` on an Australian survey
+ * landed in a corner and said nothing, so a script that went on to ask for a
+ * value got one, from somewhere else entirely.  Two commits ago the same
+ * shape of fault was found in panning; this is the version of it that a
+ * program rather than a person walks into. */
+static void test_goto_outside(void)
+{
+    sc_app a;
+
+    sc_test_group("going where the file is not");
+    /* 64x64 samples of 10 m from (100000, 200000), so the ground it covers is
+       100000..100640 east and 199360..200000 north. */
+    write_ramp(TMPFILE, 64, 64);
+    if (open_app(&a) != 0) return;
+
+    /* Inside: no complaint, and the view goes exactly there. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "goto 100320 199680") == 0);
+    CHECK(a.status[0] == 0);
+    CHECK_NEAR(a.view.cx, 32.0, 1e-6);
+    CHECK_NEAR(a.view.cy, 32.0, 1e-6);
+
+    /* Outside, in each direction, and each one says so. */
+    {
+        static const struct { const char *cmd; } AWAY[] = {
+            { "goto 90000 199680" },      /* west of it  */
+            { "goto 200000 199680" },     /* east of it  */
+            { "goto 100320 100000" },     /* south of it */
+            { "goto 100320 900000" },     /* north of it */
+        };
+        size_t i;
+
+        for (i = 0; i < sizeof AWAY / sizeof AWAY[0]; i++) {
+            a.status[0] = 0;
+            CHECK(sc_app_command(&a, AWAY[i].cmd) == 0);
+            if (!strstr(a.status, "does not cover"))
+                printf("  %s said [%s]\n", AWAY[i].cmd, a.status);
+            CHECK(strstr(a.status, "does not cover") != NULL);
+            /* And it still went as far as it could rather than refusing. */
+            CHECK(a.view.cx >= 0.0 && a.view.cx <= 64.0);
+            CHECK(a.view.cy >= 0.0 && a.view.cy <= 64.0);
+        }
+    }
+
+    /* A corner is inside, and the message must not fire on the boundary the
+       raster does contain. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "goto 100005 199995") == 0);
+    CHECK(a.status[0] == 0);
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_status_is_live(void)
 {
     sc_app a;
@@ -3869,6 +3926,7 @@ void sc_tests_interaction(void)
     test_sextant_chart();
     test_sextant();
     test_all_nodata();
+    test_goto_outside();
     test_status_is_live();
     test_cell_override();
     test_every_command_implemented();

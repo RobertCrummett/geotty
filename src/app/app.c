@@ -445,6 +445,7 @@ static void set_jump(sc_app *a)
 static void goto_world(sc_app *a, double x, double y)
 {
     sc_geotransform inv;
+    double rx, ry;
 
     if (sc_gt_invert(&a->raster->gt, &inv) != 0) {
         status(a, "geotransform is not invertible");
@@ -453,8 +454,21 @@ static void goto_world(sc_app *a, double x, double y)
     /* After the thing that can fail: a jump that did not happen should not
        leave a mark saying you came from somewhere. */
     set_jump(a);
-    sc_gt_apply(&inv, x, y, &a->view.cx, &a->view.cy);
+    sc_gt_apply(&inv, x, y, &rx, &ry);
+    a->view.cx = rx;
+    a->view.cy = ry;
     after_move(a);
+
+    /* A position outside the raster is clamped to the nearest edge, which is
+       the right thing to do and the wrong thing to do quietly.  `--goto
+       60N,10E` on an Australian survey landed in a corner and said nothing,
+       so a script that went on to ask for a value got one -- from somewhere
+       else entirely.  Said after the move, so the view is where it can get to
+       and the message says where that is not. */
+    if (rx < 0 || ry < 0 ||
+        rx >= (double)a->raster->width || ry >= (double)a->raster->height)
+        status(a, "%s does not cover that position; stopped at the nearest "
+                  "edge", a->raster->name);
 }
 
 /* --------------------------------------------------------------- commands */
@@ -2119,10 +2133,14 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
                middle of a tile while the band it reads changes underneath. */
             if (cfg->band > 0 &&
                 sc_raster_select_band(d->raster, cfg->band) != 0) {
+                /* cfg->band is zero based -- main.c subtracts one, because
+                   bands are one based everywhere a person can see them.  The
+                   message has to add it back or it names a band nobody
+                   asked for: --band 9 used to be refused as band 8. */
                 snprintf(err, (size_t)errsz,
                          "%s has %d band%s, so band %d is not there",
                          d->raster->name, d->raster->nbands,
-                         d->raster->nbands == 1 ? "" : "s", cfg->band);
+                         d->raster->nbands == 1 ? "" : "s", cfg->band + 1);
                 goto fail;
             }
             d->cache = sc_cache_create(d->raster, a->cache_bytes, workers);

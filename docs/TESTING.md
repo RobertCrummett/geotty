@@ -98,6 +98,13 @@ through the real parser into the real handlers:
   emits no foreground at all; that two colours in a cell survive exactly; and
   that a grid whose size is not a multiple of the cell reads nothing out of
   bounds
+- going where the file is not: a `goto` outside the raster is clamped to the
+  nearest edge, which is right, and used to be silent, which is not -- `--goto
+  60N,10E` on an Australian survey landed in a corner and said nothing, so a
+  script that went on to ask for a value got one from somewhere else entirely.
+  Checked in all four directions, that the view still goes as far as it can
+  rather than refusing, and that a position on the boundary the raster does
+  contain does not trigger it
 - that the status line is not a stale copy of what the viewer is doing. It
   reads the current dataset's slot rather than the live working set, because
   while swiping it answers for the side the cursor is on -- and the keys that
