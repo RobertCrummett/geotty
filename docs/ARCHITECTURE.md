@@ -65,6 +65,55 @@ without adding information. Zoomed in, nearest-neighbour is what a scientific
 viewer should do: it shows the data, not a smoothed guess at it. Interpolated
 magnification can be added later as an explicit option.
 
+## Shaded relief is of the picture, not of the file
+
+The gradient is taken across the framebuffer, at the overview level the view
+is drawn from, rather than across full-resolution data.
+
+That is a deliberate choice and not an economy. Shading the file while drawing
+an averaged picture would put relief on screen that the screen cannot show:
+slopes from samples that no pixel represents, arriving as noise textured like
+a landscape. A reader cannot tell that kind of noise from fabric, which makes
+it worse than missing detail — it is a claim about the ground made out of a
+fact about the sampling. Zoomed out, the honest picture is the relief of the
+averaged surface: gentler slopes, small features absent because they are not
+on screen either. `G` — one sample per pixel — is where the shading is of the
+data itself, and it sharpens as tiles land for the same reason the picture
+does.
+
+Magnified past 1:1 the difference is taken over a whole sample rather than a
+pixel. Over a pixel it would be a waffle iron: flat inside each
+nearest-neighbour block and a cliff at its edge.
+
+At a magnification that is not a whole number of samples — 6.7 screen pixels
+to a sample, say — a faint grid remains. A nearest-neighbour picture has a
+sample grid in it, and a gradient finds edges. It is the same grid the
+unshaded picture shows as a staircase, and it goes away at a whole number: 2,
+4, 8 screen pixels to a sample. Not worth correcting: the fix is to snap the
+zoom, and snapping the zoom is a worse thing to do to somebody than a faint
+grid at 6.7.
+
+## Vertical exaggeration has no natural value, so it is measured
+
+`z` is the ratio of the value's units to the ground's. Elevation in metres on
+a metre grid gives 1, and the slope on screen is the real slope. Counts per
+second against metres gives nothing — relief is a metaphor there — so the
+default is measured from what is on screen: the `z` that puts the steepest
+tenth of the visible gradient at 45 degrees. The status line marks a measured
+one with a star, because a number the program chose and a number the user
+chose should not look alike.
+
+It is re-measured when the zoom crosses into another overview level, and not
+while panning. Re-measuring continuously would make the relief breathe as the
+view moved — a picture changing while the data did not.
+
+A geotransform in degrees is converted to metres at the latitude in the middle
+of the view. Without that, a `z` of 1 is wrong by a factor of about a hundred
+thousand, and wrong by *different* factors east and north, which tilts the
+light rather than merely exaggerating it. The result is a plausible picture of
+a survey nobody flew, which is the failure mode worth the most trouble to
+avoid.
+
 ## Why the cache holds one tile at a time
 
 `sc_cache_try` returns a pointer into the cache's own storage. The tile it
@@ -169,6 +218,9 @@ text ruler of known length -- rather than between two screenshots. When a
 measurement and a report disagree, suspect the instrument first.
 
 ## Capability detection
+
+The measurements this rests on — which sequence classes survive ConPTY, and
+how to tell a terminal's reply from ConPTY's own — are in `docs/TERMINALS.md`.
 
 The terminal is asked what it supports before the first frame: the Kitty
 graphics support query, the text-area pixel size, and DA1 as a backstop.
