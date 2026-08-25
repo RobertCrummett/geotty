@@ -1221,6 +1221,12 @@ int sc_app_command(sc_app *a, const char *line)
             while (*arg == ' ') arg++;
             if (strcmp(what, "auto") == 0) {
                 a->contour_interval = 0.0;      /* choose one per view */
+                /* On, like every other way of setting the interval.  This
+                   returned before the line at the end of this block that
+                   does it, so `contour auto` was the one setting that
+                   arranged the lines and did not show them -- while
+                   answering with a number, which reads as success. */
+                if (!a->contour) a->contour = 1;
                 a->contour_said = 0;
                 a->dirty = 1;
                 status(a, "contour interval auto -- %g here",

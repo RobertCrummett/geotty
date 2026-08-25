@@ -3202,6 +3202,62 @@ static void test_command_from_the_manual(void)
     write_ramp(TMPFILE, 256, 256);       /* the size the other groups expect */
 }
 
+/* Setting a contour setting shows the contours.
+ *
+ * There are five ways to say what the lines should be -- a bare number, an
+ * interval, a base, an index, and auto -- and four of them turned the lines
+ * on as well, because somebody adjusting the interval plainly wants to see
+ * the result.  `auto` returned before the line that does it, so it set the
+ * interval and drew nothing, and answered "contour interval auto -- 5 here"
+ * while doing so.  A message that names a number is a message that says it
+ * worked.
+ *
+ * Found by rendering the same view with each setting and comparing the size
+ * of the PNG: no contours and `contour auto` came to 203031 and 203329
+ * bytes, `contour 5` to 301884.  Lines are entropy and entropy is bytes. */
+static void test_every_contour_setting_shows_them(void)
+{
+    static const char *SETTINGS[] = {
+        "contour auto", "contour 5", "contour interval 5",
+        "contour base 10", "contour index 3"
+    };
+    int i;
+
+    sc_test_group("every contour setting shows the contours");
+
+    write_ramp(TMPFILE, 256, 256);
+
+    for (i = 0; i < (int)(sizeof SETTINGS / sizeof SETTINGS[0]); i++) {
+        sc_app a;
+
+        if (open_app(&a) != 0) return;
+        CHECK(a.contour == 0);                 /* off to begin with */
+        if (sc_app_command(&a, SETTINGS[i]) != 0) {
+            printf("  :%s was refused: %s\n", SETTINGS[i], a.status);
+            CHECK(0);
+            sc_app_close(&a);
+            continue;
+        }
+        if (!a.contour)
+            printf("  :%s set up the lines and left them off: \"%s\"\n",
+                   SETTINGS[i], a.status);
+        CHECK(a.contour == 1);
+        sc_app_close(&a);
+    }
+
+    /* And off stays off, or the toggle would be unreachable. */
+    {
+        sc_app a;
+
+        if (open_app(&a) != 0) return;
+        CHECK(sc_app_command(&a, "contour on") == 0);
+        CHECK(a.contour == 1);
+        CHECK(sc_app_command(&a, "contour off") == 0);
+        CHECK(a.contour == 0);
+        sc_app_close(&a);
+    }
+}
+
 /* A log file whose name is not ASCII lands where the user asked for it.
  *
  * Every path in this program is UTF-8, because that is what arrives from the
@@ -6473,6 +6529,7 @@ void sc_tests_interaction(void)
     test_command_from_the_manual();
     test_log_name_is_utf8();
     test_coarse_frame_policy();
+    test_every_contour_setting_shows_them();
     test_color_conventions();
     test_blind_backend();
     test_pan_zoom();

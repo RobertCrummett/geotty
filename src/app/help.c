@@ -515,7 +515,7 @@ static const sc_help_topic TOPICS[] = {
 "    :contour 25         every 25, and on\n"
 "    :contour base 100   a level that is always a line\n"
 "    :contour index 5    every fifth line heavier\n"
-"    :contour auto       choose the interval from what is in view\n"
+"    :contour auto       choose the interval from the view, and on\n"
 "\n"
 "The interval is the step between levels and the base is a level that is\n"
 "always one of them.  Together they say exactly which values get a line:\n"
