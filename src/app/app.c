@@ -572,12 +572,14 @@ static int open_help(sc_app *a, const char *topic)
 
         if (!t) {
             if (namb > 0) {
-                char list[160];
-                int  k = 0;
-                for (i = 0; i < namb && k < (int)sizeof list - 12; i++)
-                    k += snprintf(list + k, sizeof list - (size_t)k, "%s%s",
-                                  i ? ", " : "", amb[i]);
-                status(a, "no help for %s -- did you mean %s", topic, list);
+                /* Ambiguous is not unknown.  "no help for t" about a prefix
+                   that matches two topics reads as "t is not a topic" when
+                   the truth is "t is two of them", and costs a second guess.
+                   The sentence is composed in help.c so that this and the
+                   command line cannot say it differently again. */
+                char line[160];
+                sc_help_ambiguity(line, (int)sizeof line, topic, amb, namb);
+                status(a, "%s", line);
             } else {
                 status(a, "no help for %s   (:h for the index)", topic);
             }

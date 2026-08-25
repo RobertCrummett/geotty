@@ -36,11 +36,18 @@ static void print_help(const char *topic)
         const sc_help_topic *t = sc_help_resolve(topic, amb, &namb, 12);
 
         if (!t) {
-            fprintf(stderr, "rv: no help for %s\n", topic);
-            if (namb > 1) {
-                fprintf(stderr, "    did you mean:");
-                for (i = 0; i < namb; i++) fprintf(stderr, " %s", amb[i]);
-                fputc('\n', stderr);
+            /* Two different answers, because they need two different next
+               moves: an ambiguous prefix wants more letters, an unknown one
+               wants the index.  Saying "no help for ter" about a prefix that
+               matches both ternary and terminal sends the reader looking for
+               a topic that is there. */
+            if (namb > 0) {
+                char line[160];
+                sc_help_ambiguity(line, (int)sizeof line, topic, amb, namb);
+                fprintf(stderr, "rv: %s\n", line);
+            } else {
+                fprintf(stderr, "rv: no help for %s\n", topic);
+                fprintf(stderr, "    rv --help   lists every topic\n");
             }
             sc_buf_free(&out);
             return;

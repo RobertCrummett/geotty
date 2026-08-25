@@ -51,6 +51,17 @@ const sc_cmd_doc *sc_cmd_resolve(const char *verb, const char **amb,
 const sc_help_topic *sc_help_resolve(const char *name, const char **amb,
                                      int *namb, int maxamb);
 
+/* The sentence to print when one of the two above returned NULL with
+   candidates: "ter is ambiguous: ternary, terminal".
+ *
+ * Here rather than at each caller because there are two of them -- the
+ * command line and the status line -- and they had already drifted: one said
+ * the prefix was ambiguous and named the candidates, the other said there was
+ * no help for it and then named them anyway, which reads as "that is not a
+ * topic" about a prefix that is two of them. */
+void sc_help_ambiguity(char *out, int outsz, const char *typed,
+                       const char **amb, int namb);
+
 /* Completes a partially typed command line in place: extends `buf` to the
    longest common prefix of everything it could become.  Returns the number of
    candidates -- 1 when it completed to a single command, 0 when nothing

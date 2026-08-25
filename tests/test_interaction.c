@@ -2476,6 +2476,45 @@ static void test_backend_change_keeps_the_fit(void)
     remove(TMPFILE);
 }
 
+/* What the viewer says when a help topic is short of being one topic.
+ *
+ * Two situations, two next moves: an ambiguous prefix wants another letter,
+ * an unknown one wants the index.  One message for both told the reader the
+ * wrong thing about the commoner of the two. */
+static void test_ambiguous_topic(void)
+{
+    sc_app a;
+
+    sc_test_group("asking for half a topic name");
+
+    write_ramp(TMPFILE, 32, 32);
+    if (open_app(&a) != 0) return;
+
+    CHECK(sc_app_command(&a, "h ter") != 0);
+    CHECK(strstr(a.status, "is ambiguous") != NULL);
+    CHECK(strstr(a.status, "ternary") != NULL);
+    CHECK(strstr(a.status, "terminal") != NULL);
+    CHECK(strstr(a.status, "no help for") == NULL);
+
+    /* Unknown is still unknown, and still points at the index. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h zzz") != 0);
+    CHECK(strstr(a.status, "no help for") != NULL);
+    CHECK(strstr(a.status, "is ambiguous") == NULL);
+    CHECK(strstr(a.status, ":h") != NULL);
+
+    /* And enough letters still opens the topic. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h term") == 0);
+    CHECK(a.panel == SC_PANEL_HELP);
+    /* help_which is a void * in the header, so the topic is named through
+       the table rather than through the pointer. */
+    CHECK(a.help_which == sc_help_resolve("terminal", NULL, NULL, 0));
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_cell_override(void)
 {
     sc_app a;
@@ -3421,6 +3460,39 @@ static void test_help(void)
         CHECK(strcmp(sc_cmd_resolve("h", NULL, NULL, 0)->name, "help") == 0);
         CHECK(sc_cmd_resolve("zz", NULL, NULL, 0) == NULL);
         CHECK(sc_cmd_resolve("", NULL, NULL, 0) == NULL);
+    }
+
+    /* Ambiguous is said as ambiguous, in one sentence, in both places that
+       say it.
+     *
+     * They had drifted: the command line said "no help for ter" and then
+       listed ternary and terminal underneath it, which reads as "ter is not
+       a topic" about a prefix that is two of them -- and sends the reader
+       looking for a topic that is there.  Composing the sentence once is
+       what stops them differing again. */
+    {
+        const char *amb[8];
+        int         namb = 0;
+        char        line[160];
+
+        CHECK(sc_help_resolve("ter", amb, &namb, 8) == NULL);
+        CHECK(namb == 2);
+        sc_help_ambiguity(line, (int)sizeof line, "ter", amb, namb);
+        CHECK(strcmp(line, "ter is ambiguous: ternary, terminal") == 0 ||
+              strcmp(line, "ter is ambiguous: terminal, ternary") == 0);
+        if (strncmp(line, "ter is ambiguous: ", 18) != 0)
+            printf("  got \"%s\"\n", line);
+        CHECK(strncmp(line, "ter is ambiguous: ", 18) == 0);
+        CHECK(strstr(line, "ternary") != NULL);
+        CHECK(strstr(line, "terminal") != NULL);
+
+        /* A buffer too small for the list truncates rather than running
+           over, and a buffer too small for anything writes nothing. */
+        sc_help_ambiguity(line, 12, "ter", amb, namb);
+        CHECK(strlen(line) < 12);
+        line[0] = '!';
+        sc_help_ambiguity(line, 0, "ter", amb, namb);
+        CHECK(line[0] == '!');
     }
 
     /* Completion extends as far as the candidates agree and no further. */
@@ -5415,6 +5487,7 @@ void sc_tests_interaction(void)
     test_narrow_status();
     test_narrow_info();
     test_backend_change_keeps_the_fit();
+    test_ambiguous_topic();
     test_cell_override();
     test_every_command_implemented();
     test_every_option_documented();

@@ -1150,6 +1150,19 @@ const sc_cmd_doc *sc_cmd_resolve(const char *verb, const char **amb,
     return i < 0 ? NULL : &CMDS[i];
 }
 
+void sc_help_ambiguity(char *out, int outsz, const char *typed,
+                       const char **amb, int namb)
+{
+    int i, k;
+
+    if (outsz < 1) return;
+    k = snprintf(out, (size_t)outsz, "%s is ambiguous: ", typed);
+    if (k < 0 || k >= outsz) { out[outsz - 1] = 0; return; }
+    for (i = 0; i < namb && k < outsz - 1; i++)
+        k += snprintf(out + k, (size_t)(outsz - k), "%s%s",
+                      i ? ", " : "", amb[i]);
+}
+
 const sc_help_topic *sc_help_resolve(const char *name, const char **amb,
                                      int *namb, int maxamb)
 {
