@@ -737,6 +737,15 @@ int sc_app_command(sc_app *a, const char *line)
         return 0;
     }
     if (strcmp(verb, "help") == 0) return open_help(a, rest);
+    if (strcmp(verb, "stats") == 0) {
+        a->help_which = NULL;
+        a->help_kind = SC_HELP_STATS;
+        a->help_top = 0;
+        render_help(a);
+        a->panel = SC_PANEL_HELP;
+        a->dirty = 1;
+        return 0;
+    }
     if (strcmp(verb, "messages") == 0) {
         a->help_which = NULL;
         a->help_kind = SC_HELP_MESSAGES;
@@ -1679,6 +1688,9 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
 
 void sc_app_close(sc_app *a)
 {
+    /* Before anything is torn down, while the numbers still exist. */
+    log_stats(a);
+
     sc_buf_free(&a->help);
     free(a->dbuf);
     free(a->dtmp);

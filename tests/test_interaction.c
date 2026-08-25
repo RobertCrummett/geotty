@@ -1490,6 +1490,21 @@ static void test_help(void)
         CHECK(a.panel == SC_PANEL_NONE);
     }
 
+    /* :stats reports the machinery rather than the data. */
+    {
+        keys(&a, ":st\r");
+        CHECK(a.panel == SC_PANEL_HELP);
+        CHECK(memmem_ascii(a.help.data, a.help.len, "Diagnostics") == 1);
+        CHECK(memmem_ascii(a.help.data, a.help.len, "terminal") == 1);
+        CHECK(memmem_ascii(a.help.data, a.help.len, "tiles") == 1);
+        CHECK(memmem_ascii(a.help.data, a.help.len, "resident") == 1);
+        CHECK(memmem_ascii(a.help.data, a.help.len, "frames") == 1);
+        /* The open file is named, so a report says which one it was. */
+        CHECK(memmem_ascii(a.help.data, a.help.len, a.raster->name) == 1);
+        keys(&a, "q");
+        CHECK(a.panel == SC_PANEL_NONE);
+    }
+
     /* The ring keeps the newest when it overflows, and never the oldest. */
     {
         int k;

@@ -81,6 +81,126 @@ static void wrap_into(sc_buf *dst, const char *src, size_t len, int width)
     }
 }
 
+/* Everything that answers "why is it slow" or "why does it look like that".
+ *
+ * All of it already existed -- in the cache, in the terminal capabilities, in
+ * the view -- and none of it was reachable from inside the program.  A number
+ * that only a debugger can see is not a diagnostic. */
+static void render_stats(sc_app *a, sc_buf *out)
+{
+    sc_cache_stats cs;
+    const char *prog = getenv("TERM_PROGRAM");
+    int    nf = (int)(sizeof a->frame_hist / sizeof a->frame_hist[0]);
+    int    have = a->frame_n < nf ? a->frame_n : nf;
+    double lo = 0.0, hi = 0.0, sum = 0.0;
+    int    i;
+
+    sc_cache_get_stats(a->cache, &cs);
+
+    sc_buf_printf(out, "  Diagnostics\n\n");
+
+    sc_buf_printf(out, "  terminal\n");
+    sc_buf_printf(out, "    %s, %dx%d cells, cell %dx%d px%s\n",
+                  a->gfx->name, a->term.cols, a->term.rows,
+                  a->gfx->cell_w, a->gfx->cell_h,
+                  sc_term_cell_forced(&a->term) ? "  (set by hand)"
+                                                : "  (from the terminal)");
+    sc_buf_printf(out, "    framebuffer %dx%d\n", a->img.w, a->img.h);
+    sc_buf_printf(out, "    query answered %s, sixel %s, kitty graphics %s\n",
+                  a->caps.answered ? "yes" : "no",
+                  a->caps.sixel ? "yes" : "no",
+                  a->caps.graphics ? "yes" : "no");
+    sc_buf_printf(out, "    TERM_PROGRAM=%s  WT_SESSION=%s\n",
+                  prog ? prog : "(unset)",
+                  getenv("WT_SESSION") ? "set" : "(unset)");
+    sc_buf_printf(out, "\n");
+
+    sc_buf_printf(out, "  view\n");
+    sc_buf_printf(out, "    scale %.4g  (level %d of %d)\n",
+                  a->view.scale,
+                  sc_view_level(&a->view, a->raster->nlevels),
+                  a->raster->nlevels);
+    sc_buf_printf(out, "    centre %.1f, %.1f  of %lldx%lld\n",
+                  a->view.cx, a->view.cy,
+                  (long long)a->raster->width, (long long)a->raster->height);
+    sc_buf_printf(out, "\n");
+
+    sc_buf_printf(out, "  tiles\n");
+    sc_buf_printf(out, "    resident %d of %d   %.1f MB of %.0f MB\n",
+                  cs.resident, cs.capacity, cs.bytes / 1048576.0,
+                  a->cache_bytes / 1048576.0);
+    if (cs.hits + cs.misses > 0)
+        sc_buf_printf(out, "    hits %lld  misses %lld  evictions %lld"
+                           "   (%.2f%% hit)\n",
+                      (long long)cs.hits, (long long)cs.misses,
+                      (long long)cs.evictions,
+                      100.0 * (double)cs.hits / (double)(cs.hits + cs.misses));
+    else
+        sc_buf_printf(out, "    nothing read yet\n");
+    sc_buf_printf(out, "    %d loading, %d pending\n", cs.loading, a->pending);
+    if (a->workers > 0)
+        sc_buf_printf(out, "    %d reader thread%s\n", a->workers,
+                      a->workers == 1 ? "" : "s");
+    else
+        sc_buf_printf(out, "    reading on the main thread (--workers 0)\n");
+    sc_buf_printf(out, "\n");
+
+    sc_buf_printf(out, "  frames\n");
+    if (have > 0) {
+        lo = hi = a->frame_hist[0];
+        for (i = 0; i < have; i++) {
+            double v = a->frame_hist[i];
+            if (v < lo) lo = v;
+            if (v > hi) hi = v;
+            sum += v;
+        }
+        sc_buf_printf(out, "    last %.1f ms   over the last %d: "
+                           "%.1f min, %.1f mean, %.1f max\n",
+                      a->frame_ms, have, lo, sum / have, hi);
+    } else {
+        sc_buf_printf(out, "    none drawn yet\n");
+    }
+    sc_buf_printf(out, "\n");
+
+    sc_buf_printf(out, "  datasets\n");
+    for (i = 0; i < a->nds; i++)
+        sc_buf_printf(out, "    %c %d  %s\n", i == a->cur ? '>' : ' ', i + 1,
+                      a->ds[i].raster->name);
+    if (a->diff)  sc_buf_printf(out, "    showing the difference\n");
+    if (a->swipe) sc_buf_printf(out, "    swiping at %.2f\n", a->swipe_at);
+    sc_buf_printf(out, "\n");
+
+    sc_buf_printf(out, "  log\n");
+    if (sc_log_path()) sc_buf_printf(out, "    writing to %s\n",
+                                     sc_log_path());
+    else sc_buf_printf(out, "    off   (:log FILE, or set SCINTILLA_LOG)\n");
+}
+
+void log_stats(sc_app *a)
+{
+    sc_buf      b;
+    const char *p, *end;
+
+    if (!sc_log_path() || !a->cache || !a->raster) return;
+
+    memset(&b, 0, sizeof b);
+    render_stats(a, &b);
+
+    /* One log line per line of the panel, so the log reads the same way the
+       screen does. */
+    p = (const char *)b.data;
+    end = p + b.len;
+    while (p < end) {
+        const char *nl = memchr(p, '\n', (size_t)(end - p));
+        size_t      len = nl ? (size_t)(nl - p) : (size_t)(end - p);
+
+        if (len) sc_log("%.*s", (int)len, p);
+        if (!nl) break;
+        p = nl + 1;
+    }
+    sc_buf_free(&b);
+}
+
 /* Renders the open topic into the panel buffer, wrapped to the window, and
  * counts the lines it came to.
  *
@@ -95,7 +215,9 @@ void render_help(sc_app *a)
     if (width < 20) width = 20;
 
     memset(&raw, 0, sizeof raw);
-    if (a->help_kind == SC_HELP_MESSAGES) {
+    if (a->help_kind == SC_HELP_STATS) {
+        render_stats(a, &raw);
+    } else if (a->help_kind == SC_HELP_MESSAGES) {
         int first = a->nmsg > SC_NMSG ? a->nmsg - SC_NMSG : 0;
 
         sc_buf_printf(&raw, "  Messages\n\n");
@@ -635,6 +757,9 @@ void draw_frame(sc_app *a)
     sc_term_flush(&a->out);
 
     a->frame_ms = (double)(sc_time_ns() - t0) / 1e6;
+    a->frame_hist[a->frame_n % (int)(sizeof a->frame_hist /
+                                     sizeof a->frame_hist[0])] = a->frame_ms;
+    a->frame_n++;
 
     /* Only the outliers.  Logging every frame would make the log useless and
        the logging itself measurable; a frame over two frame times is the one

@@ -63,6 +63,9 @@ static const sc_cmd_doc CMDS[] = {
                             ":log rv.log"},
 {"messages", 3, "",        "every status message so far, scrollable",
                             ":mes"},
+{"stats", 2, "",           "what the cache, the terminal and the frames "
+                           "are doing",
+                            ":st"},
 };
 
 /* ----------------------------------------------------------------- keys */
@@ -498,6 +501,15 @@ static const sc_help_topic TOPICS[] = {
 "    :log             say where diagnostics are going, if anywhere\n"
 "    :log rv.log      start writing them there\n"
 "    :mes[sages]      every status message so far, scrollable\n"
+"    :st[ats]         what the cache, terminal and frames are doing\n"
+"\n"
+":stats is the screen to open first when something is slow or looks\n"
+"wrong.  It says which backend was chosen and what the terminal\n"
+"answered, the cell and framebuffer size, the scale and pyramid level\n"
+"being drawn, how full the tile cache is and how often it is hitting,\n"
+"how many tiles are still coming, and the minimum, mean and maximum of\n"
+"the last thirty-two frames -- a mean on its own hides the one bad\n"
+"frame, which is usually the interesting one.\n"
 "\n"
 "The status line shows one message and loses it on the next keystroke, which\n"
 "is exactly the wrong behaviour for the message you did not finish reading.\n"

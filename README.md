@@ -214,6 +214,7 @@ too short lists what it could have meant rather than guessing.
     :band N                   band of a multi-band dataset, from 1
     :log [FILE]               where diagnostics go
     :mes[sages]               every status message so far, scrollable
+    :st[ats]                  what the cache, terminal and frames are doing
 
 ## Command line
 
@@ -353,9 +354,18 @@ the whole product, which is why `sextant` exists.
 
 ## When something looks wrong
 
+    :st[ats]                  the first screen to open: cache, terminal, frames
     :mes[sages]               what the status line showed and lost
     :log rv.log               write diagnostics to a file from here on
     set SCINTILLA_LOG=rv.log  or from the start, before launching
+
+`:stats` says which backend was chosen and what the terminal answered, the cell
+and framebuffer size, the scale and pyramid level being drawn, how full the
+tile cache is and how often it is hitting, how many tiles are still coming, and
+the minimum, mean and maximum of the last thirty-two frames -- a mean on its
+own hides the one bad frame, which is usually the interesting one. The same
+block is written to the log on exit, so a log sent with a complaint already
+carries the state that explains it.
 
 The log records what the terminal answered when asked what it supports,
 which backend was chosen and every input to that decision, what each file

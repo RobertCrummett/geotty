@@ -52,4 +52,9 @@ void render_help(sc_app *a);
 /* Composes and emits one frame. */
 void draw_frame(sc_app *a);
 
+/* Writes the diagnostics to the log, if there is one.  Called on the way out,
+   so a log mailed in with a complaint already carries the state that explains
+   it rather than needing the reporter to have thought to look. */
+void log_stats(sc_app *a);
+
 #endif /* SC_APP_INTERNAL_H */

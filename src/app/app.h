@@ -110,7 +110,8 @@ typedef struct {
     int           help_width;    /* the width it was wrapped to */
     /* What the panel is showing, which decides how to redraw it after a
        resize -- the text has to be generated again at the new width. */
-    enum { SC_HELP_INDEX = 0, SC_HELP_TOPIC, SC_HELP_MESSAGES } help_kind;
+    enum { SC_HELP_INDEX = 0, SC_HELP_TOPIC, SC_HELP_MESSAGES,
+           SC_HELP_STATS } help_kind;
 
     /* Every status message, kept.  The status line shows one at a time and
        loses it on the next keystroke; a message you did not read is the one
@@ -187,6 +188,11 @@ typedef struct {
     int drag_active, drag_col, drag_row;
 
     double frame_ms;
+    /* The last few frame times, so the diagnostics can say whether a slow
+       frame was the shape of things or one bad one.  A mean hides exactly
+       the case worth seeing. */
+    double frame_hist[32];
+    int    frame_n;
     int    term_active;
     int    gfx_explicit;  /* the backend was named, so do not override it */
     sc_term_caps caps;    /* what the terminal answered at startup       */
