@@ -325,6 +325,26 @@ agreement above meant nothing.
 It skips rather than fails when GDAL is not on PATH: GDAL is a companion
 program here, never a dependency.
 
+### Running the manual
+
+A command line in a manual is the first thing anybody copies, and one that no
+longer works is worse than no example at all -- it costs the reader the time
+to work out whether they mistyped it. So the examples are run:
+
+    python tools\examplecheck.py
+    python tools\examplecheck.py --rv build-gcc\rv.exe
+    ok -- all 25 examples in the manual run (6 skipped as notation)
+
+They are extracted from `rv --help all`, which is the same text the panels
+show, so this checks what a reader sees rather than a list kept beside it.
+Three kinds are treated differently and each is worth stating. Notation is
+skipped: `...` means "and the rest", `<CR>` is a keystroke, `[options]` is the
+shape of a command line. A deliberate failure -- the manual uses two of them
+to show what a refusal looks like -- has to fail. And an example with no
+`--print` or `--render` is asking for a session, so it is run anyway and
+required to get as far as complaining that there is no terminal, which is what
+says every option in it parsed and every file in it opened.
+
 ### Checking the exit statuses
 
 A program driving this one has the exit status and nothing else to go on, so
