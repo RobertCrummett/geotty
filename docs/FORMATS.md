@@ -1,9 +1,9 @@
 # What scintilla reads
 
-Two families of file open today: scintilla's own `.rvr` container, and TIFF —
-classic or BigTIFF, plain or GeoTIFF. Nothing was linked in to do either;
-both readers are in this repository, and so are the LZW and Deflate decoders
-they use.
+Three kinds of file open today: scintilla's own `.rvr` container; TIFF —
+classic or BigTIFF, plain or GeoTIFF; and the ER Mapper `.ers` pair. Nothing
+was linked in to do any of them. Every reader is in this repository, and so
+are the LZW and Deflate decoders two of them use.
 
 This document is the detailed reference: which bytes are looked at, which
 tags are honoured, what is refused and what the refusal says. The byte-level
@@ -21,15 +21,19 @@ Formats are told apart by their first bytes, never by the name. A GeoTIFF may
 be called `.tif`, `.tiff`, `.gtiff`, `.ovr` or nothing at all, and a file with
 the wrong extension should still open.
 
-| First bytes         | Reader                    |
-|---------------------|---------------------------|
-| `SCINTRVR`          | `.rvr` (`src/data/rvr.c`) |
-| `II` or `MM`        | TIFF (`src/data/geotiff.c`) |
+| First bytes                            | Reader                      |
+|----------------------------------------|-----------------------------|
+| `SCINTRVR`                             | `.rvr` (`src/data/rvr.c`)   |
+| `II` or `MM`                           | TIFF (`src/data/geotiff.c`) |
+| `DatasetHeader` in the first kilobyte  | ERS (`src/data/ers.c`)      |
 
-Eight bytes are read from offset zero and the file is closed again before
-either reader opens it properly. A file too short to yield eight bytes is
-refused as `too short to be a raster` rather than being read as a raster of
-whatever the uninitialised buffer held.
+A kilobyte is read from offset zero and the file is closed again before any
+reader opens it properly. A kilobyte rather than eight bytes because not
+every format announces itself in the first word: an ERS header is text, and
+the line that identifies it is the first line rather than the first byte. A
+file too short to yield eight bytes is refused as `too short to be a raster`
+rather than being read as a raster of whatever the uninitialised buffer
+held.
 
 ## When it is neither
 
@@ -380,6 +384,193 @@ there is one and the uncompressed block size where there is not, skips the
 zero offsets that mean "sparse", and refuses when a block ends past the end
 of the file.
 
+## ERS
+
+ER Mapper's format is a text header beside a headerless binary file:
+`survey.ers` describes `survey`. It is the simplest container here — no
+compression, no tiling, no overview mechanism — and it is how a great deal of
+airborne radiometric data is delivered, which is why it is read directly
+rather than converted. The reader is `src/data/ers.c`.
+
+Note that `.ers` is ER Mapper's, not Geosoft's; the two turn up together in
+the same archives, which is where the confusion comes from.
+
+### The header
+
+A tree of named blocks, in a syntax of its own:
+
+    DatasetHeader Begin
+        ByteOrder       = LSBFirst
+        RasterInfo Begin
+            CellType    = IEEE4ByteReal
+            CellInfo Begin
+                Xdimension  = 80
+            CellInfo End
+        RasterInfo End
+    DatasetHeader End
+
+It is flattened into dotted keys — `RasterInfo.CellInfo.Xdimension` — because
+every question the reader asks of it is a question about one value, and a tree
+would be a structure kept alive for no other reason. The outermost block is
+dropped from the key, being `DatasetHeader` in every file.
+
+Values are quoted when they contain spaces and bare when they do not, and the
+same key is written both ways by different writers, so quotes are stripped
+either way. Tabs and spaces are interchangeable, both line endings work, and
+a line without an `=` is a `Begin`/`End` or nothing — which is what lets the
+vertex lists inside a `RegionInfo` block be bare numbers without the parser
+having to know that `RegionInfo` exists.
+
+Bounded rather than trusted: 512 entries, keys of 96 bytes, values of 160,
+eight levels of nesting, and a megabyte of header in total. A `.ers` larger
+than that is not a header, and the refusal says so.
+
+### Fields that are read
+
+| Key | Used for |
+|---|---|
+| `DataFile` | where the samples are; the default is this file without its extension |
+| `ByteOrder` | `LSBFirst` (default) or `MSBFirst` |
+| `RasterInfo.CellType` | the sample type; see below |
+| `RasterInfo.NrOfCellsPerLine` | width |
+| `RasterInfo.NrOfLines` | height |
+| `RasterInfo.NrOfBands` | band count, default 1 |
+| `RasterInfo.HeaderOffset` | where the samples start, default 0 |
+| `RasterInfo.NullCellValue` | nodata |
+| `RasterInfo.CellInfo.Xdimension`, `.Ydimension` | pixel size |
+| `RasterInfo.RegistrationCoord.*` | the origin; see below |
+| `RasterInfo.RegistrationCellX`, `...Y` | which cell that origin is on |
+| `RasterInfo.BandId.Value` | the name of each band, in order |
+| `CoordinateSpace.Projection`, `.Datum`, `.CoordinateType` | the coordinate system |
+
+### Cell types
+
+All eight the format defines. Samples reach the renderer as float32 whatever
+they were stored as, and the file's own name for the type is carried
+alongside so `:info` says `uint16` rather than pretending.
+
+| `CellType` | Reported as |
+|---|---|
+| `Unsigned8BitInteger` | `uint8` |
+| `Signed8BitInteger` | `int8` |
+| `Unsigned16BitInteger` | `uint16` |
+| `Signed16BitInteger` | `int16` |
+| `Unsigned32BitInteger` | `uint32` |
+| `Signed32BitInteger` | `int32` |
+| `IEEE4ByteReal` | `float32` |
+| `IEEE8ByteReal` | `float64` |
+
+`MSBFirst` files are byte-reversed on the way in. That path is worth having
+rather than refusing: ER Mapper wrote a great deal of data on big-endian
+workstations, and a survey read with the bytes the wrong way round does not
+look broken — it looks like a survey of somewhere else.
+
+### Layout
+
+Band interleaved by line. One row of every band, then the next row, so the
+sample at band *b*, column *x*, row *y* is at
+
+    HeaderOffset + itemsize * ((y * nbands + b) * width + x)
+
+A band's row is contiguous and consecutive rows of one band are not, so a
+tile costs one read per row however small it is. That is the storage layout's
+price rather than something a reader can avoid; the tile cache is what stops
+it being paid twice.
+
+### Overviews
+
+There are none, and there is nowhere in the format to put any. An ERS raster
+therefore reports one pyramid level and a zoomed-out view is drawn from full
+resolution, exactly as it is for a GeoTIFF without overviews.
+
+Building a pyramid on the fly was the alternative and is worse than it looks:
+the coarsest level would be a single tile covering the whole raster, and the
+range estimate taken at open would then read the entire file before the first
+frame appeared. Converting is the answer for anything large, and the advice
+above applies unchanged.
+
+### Georeferencing
+
+ER Mapper writes the mapping as a cell size and the coordinate of one
+nominated cell rather than as the corner of the raster, so the origin is
+walked back from that cell:
+
+    a[0] = x0 - RegistrationCellX * Xdimension
+    a[3] = y0 + RegistrationCellY * Ydimension
+
+`RegistrationCellX`/`Y` default to zero, which is the top-left corner and is
+what almost every file uses. The origin itself is read from `Eastings` and
+`Northings`, or `MetersX` and `MetersY`, or `Longitude` and `Latitude` —
+the last of which may be written as degrees, minutes and seconds joined by
+colons, `147:30:15.2`, with one sign on the front for the whole angle.
+
+A file with no registration coordinate at all gets no geotransform. A cell
+size is not a position, and putting the raster at the origin of a projected
+system would draw an Australian survey in the Gulf of Guinea and print
+coordinates for it.
+
+Rotation is not applied. `CoordinateSpace.Rotation` lands in the header table
+like every other key and nothing reads it, so a rotated ERS is drawn north-up.
+Applying it would mean picking a sign convention with no reference file to
+check it against, and a wrong one tilts a survey silently — worse than not
+turning it at all. This is the one thing here that is known to be missing
+rather than deliberately absent.
+
+### Coordinate systems
+
+This format names its system rather than coding it — a projection name beside
+a datum name — and it is the pair that identifies an EPSG code:
+
+| Projection | Datum | Code |
+|---|---|---|
+| `GEODETIC` | `WGS84`, `GDA94`, `GDA2020`, `ETRS89`, `NAD83`, `AGD66`, `AGD84` | 4326, 4283, 7844, 4258, 4269, 4202, 4203 |
+| `NUTM`*n* | `WGS84`, `NAD83`, `ETRS89` | 32600+*n*, 26900+*n*, 25800+*n* |
+| `SUTM`*n* | `WGS84` | 32700+*n* |
+| `MGA`*n* | `GDA94`, `GDA2020` | 28300+*n*, 7800+*n* |
+| `AMG`*n* | `AGD66`, `AGD84` | 20200+*n*, 20300+*n* |
+
+A pair that is not in that table comes through as the two names — `AMG54 /
+WGS84` — and `:info` prints them as the file wrote them. Inventing a code
+from half a match would be worse than saying nothing: a wrong code is a wrong
+position, arrived at silently. `CoordinateType = RAW` means the file says
+outright that its numbers are not coordinates, and nothing is claimed for
+them.
+
+Some of the codes above name systems the projection code cannot transform
+— `AMG` is one — and that is not a problem. The code is still correct, the
+file's own coordinates are still shown, and `p` says plainly that it does not
+know the system rather than translating it wrongly.
+
+### What it refuses
+
+Nothing here is a corrupt file in the usual sense. Every one of these is a
+well-formed thing that is not the thing that was wanted, which is why the
+message has to say which.
+
+| Condition | What it says |
+|---|---|
+| the data file is missing | ``this is only the header -- the samples live in a separate file, and survey: no such file.  Copy survey alongside it, or point DataFile in the header at where it went`` |
+| the data file is short | ``truncated -- 64x48 float32 in 4 bands needs 48.0 kB and short has 19.5 kB, so 28.5 kB never arrived`` |
+| the data half was opened by name | ``this is the data half of an ER Mapper pair -- open survey.ers instead, which is the header that says what these bytes are`` |
+| it is an ER Mapper algorithm | ``an ER Mapper algorithm rather than a raster -- .ers names both.  The dataset it processes is a different file`` |
+| an unknown `CellType` | ``CellType IEEE4ByteFloat is not one of: Unsigned8BitInteger, ...`` — all eight named, because a wrong one is nearly always a misspelling of a right one |
+| no `CellType` | ``nothing here says how wide a sample is, so nothing can be read`` |
+| no size | ``the header gives no usable size -- NrOfCellsPerLine 0 by NrOfLines 0`` |
+| `NrOfBands` outside 1..4096 | ``NrOfBands 0 is outside 1..4096`` |
+| `DataFile` names the header itself | ``the header names itself as its own data file`` |
+| a `.ers` bigger than a megabyte | ``an ERS header of 4.2 MB is not a header -- the samples belong in the data file beside it`` |
+
+The truncation check matters more here than anywhere else, because the two
+halves are separate files and only one of them has a name anybody recognises.
+The header survives a cut-off copy perfectly, so a truncated ERS looks
+entirely well formed; every read past the end then fails, and a failed read
+is drawn as nodata. Half a survey would show as a survey with a hole in it —
+a claim about the ground made out of a fact about the file.
+
+Sizes are printed in a unit somebody would use. The same sentence in fixed
+megabytes read `needs 0.0 MB and has 0.0 MB, so 0.0 MB never arrived`, which
+is three numbers that between them say nothing.
+
 ## What is not read
 
 Not a list of everything in the world — a list of what is deliberately absent
@@ -408,6 +599,17 @@ one band is shown at a time — this is a scalar viewer, and three bands are
 three surveys rather than a colour. `:band N` picks one, the status line
 carries `b2/4` while there is a choice to make, and `:info` lists the count.
 `.rvr` stores one band and always has.
+
+ERS is multi-band by design — a radiometric survey is potassium, uranium,
+thorium and total count in one array — and it names them. `:info` gives the
+name beside the index, because "showing 3 of 4" is an index and the question
+somebody has is whether it is thorium:
+
+    4 bands, showing 3, Thorium
+
+The names come from the `BandId` blocks in the order the bands are stored. A
+format with no names for its bands answers none, rather than answering
+"band 3" — which would be the index dressed up as a name.
 
 ## Reporting
 
@@ -443,5 +645,5 @@ that and registers a magic-byte signature in `sc_raster_open`. Nothing above
 `src/data` knows which reader answered — which is the point, and is what
 keeps a format from deciding the architecture.
 
-Readers for Geosoft's ERS and GDB formats are being written as this is
-committed; they will appear here when they land.
+A reader for Geosoft's GDB format is being written as this is committed; it
+will appear here when it lands.

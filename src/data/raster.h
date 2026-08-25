@@ -38,6 +38,11 @@ typedef struct {
     /* Chooses which band subsequent reads return.  NULL if the format has
        only ever one.  Returns 0 on success. */
     int  (*select_band)(sc_raster *r, int band);
+    /* What the file calls a band, or NULL where it does not say -- which is
+       most formats, and is why this is optional rather than a field.  A
+       four-band radiometric grid is potassium, uranium, thorium and total
+       count, and "band 3 of 4" is not the question anybody has. */
+    const char *(*band_name)(const sc_raster *r, int band);
 } sc_raster_ops;
 
 struct sc_raster {
@@ -101,6 +106,9 @@ void sc_raster_close(sc_raster *r);
    index is out of range or the format has only one band.  The caller is
    responsible for discarding cached tiles. */
 int sc_raster_select_band(sc_raster *r, int band);
+
+/* The file's own name for a band, or NULL if it has none. */
+const char *sc_raster_band_name(const sc_raster *r, int band);
 
 /* An estimate of the value range, for files that do not record one -- which
    is most of them, since only our own writer does.  It reads the coarsest

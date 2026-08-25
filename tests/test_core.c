@@ -1245,7 +1245,9 @@ static void test_input(void)
        when there is no environment to go on.  The literal below is what
        WezTerm answered through ConPTY, copied from a run. */
     sc_input_init(&in);
-    sc_input_feed(&in, "\x1bP>|WezTerm 20240203-110809-5046fc22\x1b\\" "z", 41);
+    /* 39, not 41: the literal is 39 bytes and the two past it were a global
+       buffer overflow that only the address sanitiser saw. */
+    sc_input_feed(&in, "\x1bP>|WezTerm 20240203-110809-5046fc22\x1b\\" "z", 39);
     CHECK(sc_input_next(&in, &ev) && ev.kind == SC_EV_NAME);
     CHECK(strcmp(ev.text, "WezTerm 20240203-110809-5046fc22") == 0);
     CHECK(sc_input_next(&in, &ev) && ev.kind == SC_EV_KEY && ev.ch == 'z');

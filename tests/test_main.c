@@ -18,7 +18,9 @@ int main(void)
     sc_tests_inflate();
     sc_tests_deflate();
     sc_tests_lzw();
+    sc_tests_gdb();
     sc_tests_tiff();
+    sc_tests_ers();
     sc_tests_stress();
 
     printf("\n%d checks, %d failures\n", sc_test_checks, sc_test_fails);

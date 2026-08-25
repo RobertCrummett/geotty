@@ -26,10 +26,23 @@
    malformed, truncated, or larger than dstcap. */
 int64_t sc_inflate(const void *src, size_t srclen, void *dst, size_t dstcap);
 
+/* As above, and says where the stream ended -- which is not always where the
+   buffer does.  A caller holding a padded block needs that to find what
+   follows the compressed data. */
+int64_t sc_inflate_used(const void *src, size_t srclen, void *dst,
+                        size_t dstcap, size_t *used);
+
 /* A zlib stream: two header bytes, the deflate data, and an Adler-32 of the
-   output.  The checksum is verified. */
+   output.  The checksum is verified.
+ *
+ * The plain form expects the buffer to end exactly where the stream does, so
+ * the checksum is its last four bytes -- true of a TIFF tile.  The padded
+ * form finds the end of the stream first, for a container that hands over a
+ * whole block with the compressed data somewhere inside it. */
 int64_t sc_inflate_zlib(const void *src, size_t srclen, void *dst,
                         size_t dstcap);
+int64_t sc_inflate_zlib_padded(const void *src, size_t srclen, void *dst,
+                               size_t dstcap);
 
 /* Exposed for the checksum test; also used by the zlib wrapper. */
 uint32_t sc_adler32(const void *data, size_t n);

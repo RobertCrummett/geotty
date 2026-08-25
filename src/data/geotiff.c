@@ -565,7 +565,8 @@ static int gt_select_band(sc_raster *r, int band)
     return 0;
 }
 
-static const sc_raster_ops GT_OPS = { gt_read_tile, gt_close, gt_select_band };
+static const sc_raster_ops GT_OPS = { gt_read_tile, gt_close, gt_select_band,
+                                     NULL };
 
 /* ------------------------------------------------------------------ geo */
 

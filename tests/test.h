@@ -39,7 +39,9 @@ void sc_tests_proj(void);
 void sc_tests_inflate(void);
 void sc_tests_deflate(void);
 void sc_tests_lzw(void);
+void sc_tests_gdb(void);
 void sc_tests_tiff(void);
+void sc_tests_ers(void);
 void sc_tests_stress(void);
 
 #endif /* SC_TEST_H */

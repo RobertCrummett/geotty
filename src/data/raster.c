@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "data/ers.h"
+#include "data/gdb.h"
 #include "data/geotiff.h"
 #include "data/rvr.h"
 #include "platform/platform.h"
@@ -105,6 +107,16 @@ int sc_raster_select_band(sc_raster *r, int band)
     if (r->ops->select_band(r, band) != 0) return -1;
     r->band = band;
     return 0;
+}
+
+const char *sc_raster_band_name(const sc_raster *r, int band)
+{
+    const char *s;
+
+    if (!r || !r->ops || !r->ops->band_name) return NULL;
+    if (band < 0 || band >= r->nbands) return NULL;
+    s = r->ops->band_name(r, band);
+    return (s && *s) ? s : NULL;
 }
 
 /* Enough tiles to characterise a raster without reading it.  On a file with
@@ -228,12 +240,18 @@ static const char *looks_like(const uint8_t *m, int *advice)
 
 /* Formats are told apart by their first bytes.  Extensions are a hint, not a
    fact -- a GeoTIFF may be called .tif, .tiff, .gtiff or nothing at all, and a
-   file with the wrong extension should still open. */
+   file with the wrong extension should still open.
+
+   A kilobyte is read rather than eight bytes, because not every format
+   announces itself in the first word: an ER Mapper header is text, and the
+   line that identifies it is the first line rather than the first byte. */
 sc_raster *sc_raster_open(const char *path, char *err, int errsz)
 {
-    uint8_t  magic[8];
+    uint8_t  magic[1024];
     sc_file *f;
-    int      got;
+    int64_t  size;
+    size_t   n;
+    int      got, algorithm = 0;
 
     f = sc_file_open_read(path);
     if (!f) {
@@ -242,7 +260,10 @@ sc_raster *sc_raster_open(const char *path, char *err, int errsz)
         snprintf(err, (size_t)errsz, "cannot open %s: %s", path, why);
         return NULL;
     }
-    got = sc_file_pread(f, magic, sizeof magic, 0) == 0;
+    size = sc_file_size(f);
+    n = (size > 0 && (uint64_t)size < sizeof magic) ? (size_t)size
+                                                    : sizeof magic;
+    got = size >= 8 && sc_file_pread(f, magic, n, 0) == 0;
     sc_file_close(f);
     if (!got) {
         snprintf(err, (size_t)errsz, "%s: too short to be a raster", path);
@@ -254,6 +275,35 @@ sc_raster *sc_raster_open(const char *path, char *err, int errsz)
     if ((magic[0] == 'I' && magic[1] == 'I') ||
         (magic[0] == 'M' && magic[1] == 'M'))
         return sc_geotiff_open(path, err, errsz);
+    if (memcmp(magic, SC_GDB_MAGIC, 4) == 0)
+        return sc_gdb_open(path, err, errsz);
+    if (sc_ers_looks_like(magic, n, &algorithm))
+        return sc_ers_open(path, err, errsz);
+    if (algorithm) {
+        /* The .ers extension carries two unrelated things, and this is the
+           other one.  "Not a raster" would be true and useless: the file is
+           exactly what it claims to be and is not what was wanted. */
+        snprintf(err, (size_t)errsz,
+                 "%s: an ER Mapper algorithm rather than a raster -- .ers "
+                 "names both.  The dataset it processes is a different file",
+                 path);
+        return NULL;
+    }
+
+    /* The data half of an ERS pair has no extension and no magic number, so
+       it arrives here looking like nothing at all -- when the whole dataset
+       is in fact present and only the argument is wrong. */
+    {
+        char hdr[1024];
+
+        if (sc_ers_header_beside(path, hdr, (int)sizeof hdr) == 0) {
+            snprintf(err, (size_t)errsz,
+                     "%s: this is the data half of an ER Mapper pair -- open "
+                     "%s instead, which is the header that says what these "
+                     "bytes are", path, sc_path_basename(hdr));
+            return NULL;
+        }
+    }
 
     {
         int         advice;
@@ -274,16 +324,16 @@ sc_raster *sc_raster_open(const char *path, char *err, int errsz)
            suggestion you have to think about. */
         if (advice == ADV_GDAL)
             snprintf(err, (size_t)errsz,
-                     "%s: not a scintilla raster or a TIFF -- %s.  "
+                     "%s: not a raster this program reads -- %s.  "
                      "gdal_translate -of GTiff %s out.tif converts most "
                      "things", path, head, path);
         else if (advice == ADV_UNPACK)
             snprintf(err, (size_t)errsz,
-                     "%s: not a scintilla raster or a TIFF -- %s, so unpack "
+                     "%s: not a raster this program reads -- %s, so unpack "
                      "it first", path, head);
         else
             snprintf(err, (size_t)errsz,
-                     "%s: not a scintilla raster or a TIFF -- %s",
+                     "%s: not a raster this program reads -- %s",
                      path, head);
     }
     return NULL;

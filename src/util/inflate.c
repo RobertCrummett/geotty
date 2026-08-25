@@ -273,7 +273,8 @@ static int dynamic_tables(bitreader *b, huff *lit, huff *dist)
     return 0;
 }
 
-int64_t sc_inflate(const void *src, size_t srclen, void *dst, size_t dstcap)
+int64_t sc_inflate_used(const void *src, size_t srclen, void *dst,
+                        size_t dstcap, size_t *used)
 {
     bitreader b;
     outbuf    o;
@@ -326,7 +327,17 @@ int64_t sc_inflate(const void *src, size_t srclen, void *dst, size_t dstcap)
         }
     } while (!final);
 
-    return b.bad ? -1 : (int64_t)o.len;
+    if (b.bad) return -1;
+    /* Where the stream ended, for a caller that has to find what follows it.
+       The bit reader has usually buffered whole bytes it never handed out;
+       those belong to whatever comes next, so they are given back. */
+    if (used) *used = b.pos - (size_t)(b.nbits / 8);
+    return (int64_t)o.len;
+}
+
+int64_t sc_inflate(const void *src, size_t srclen, void *dst, size_t dstcap)
+{
+    return sc_inflate_used(src, srclen, dst, dstcap, NULL);
 }
 
 uint32_t sc_adler32(const void *data, size_t n)
@@ -365,6 +376,40 @@ int64_t sc_inflate_zlib(const void *src, size_t srclen, void *dst,
 
     want = ((uint32_t)p[srclen - 4] << 24) | ((uint32_t)p[srclen - 3] << 16) |
            ((uint32_t)p[srclen - 2] << 8) | (uint32_t)p[srclen - 1];
+    if (sc_adler32(dst, (size_t)n) != want) return -1;
+    return n;
+}
+
+/* The same, for a stream that does not end where the buffer does.
+ *
+ * A GeoTIFF hands over exactly the bytes of its stream, so sc_inflate_zlib
+ * can read the checksum off the end of the buffer.  A Geosoft database hands
+ * over the whole block, which is padded, so the checksum is four bytes after
+ * wherever the compressed data happens to stop.  Finding that point is the
+ * only difference, and it is worth finding rather than skipping the check:
+ * silently ignoring a corrupt channel is how wrong numbers end up on screen
+ * looking exactly like right ones. */
+int64_t sc_inflate_zlib_padded(const void *src, size_t srclen, void *dst,
+                               size_t dstcap)
+{
+    const uint8_t *p = src;
+    size_t         used = 0;
+    int64_t        n;
+    uint32_t       want;
+
+    if (srclen < 6) return -1;
+    if ((p[0] & 0x0f) != 8) return -1;
+    if ((p[0] >> 4) > 7) return -1;
+    if (((uint32_t)p[0] << 8 | p[1]) % 31u != 0) return -1;
+    if (p[1] & 0x20) return -1;
+
+    n = sc_inflate_used(p + 2, srclen - 2, dst, dstcap, &used);
+    if (n < 0) return -1;
+    if (2 + used + 4 > srclen) return -1;
+
+    p += 2 + used;
+    want = ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+           ((uint32_t)p[2] << 8) | (uint32_t)p[3];
     if (sc_adler32(dst, (size_t)n) != want) return -1;
     return n;
 }

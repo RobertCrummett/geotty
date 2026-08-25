@@ -129,7 +129,8 @@ static void rvr_close(sc_raster *r)
     free(r);
 }
 
-static const sc_raster_ops RVR_OPS = { rvr_read_tile, rvr_close, NULL };
+static const sc_raster_ops RVR_OPS = { rvr_read_tile, rvr_close, NULL,
+                                      NULL };
 
 sc_raster *sc_rvr_open(const char *path, char *err, int errsz)
 {

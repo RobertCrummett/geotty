@@ -35,6 +35,16 @@ channel names, so `I` says the third band is thorium rather than that it is
 the third. The header is the half to open; open the other and the message
 says which name to use instead.
 
+Geosoft `.gdb` databases open as well, which is a survey before anybody gridded
+it: flight lines and channels rather than a picture. All three of its
+compression settings are read, including Speed -- an LZRW1 variant whose
+encoding is written down in `docs/GDB.md` along with everything else the format
+turned out to be. Opening one grids it, at the survey's own along-line sample
+spacing, averaging where lines cross and filling between them out to four
+cells. That is a quick look and a way to read values off the lines; it is not a
+gridding to contour, and `I` says what cell size it chose so nobody has to
+guess.
+
 A position can be read in degrees as well as in the file's own coordinates:
 `p` switches between them for UTM and MGA zones, Lambert conformal conic and
 Albers equal area grids, Web Mercator and geographic systems -- and for a file

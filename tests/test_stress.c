@@ -979,7 +979,7 @@ static void test_infinities(void)
 
 static void test_failing_reads(void)
 {
-    static const sc_raster_ops OPS = { always_fails, stub_close, NULL };
+    static const sc_raster_ops OPS = { always_fails, stub_close, NULL, NULL };
     sc_raster     r;
     sc_tilecache *c;
     const float  *p;
