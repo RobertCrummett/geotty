@@ -1691,7 +1691,15 @@ int sc_app_write_png(sc_app *a, const char *path, char *err, int errsz)
 
     f = sc_file_create(path);
     if (!f) {
-        snprintf(err, (size_t)errsz, "cannot write %s", path);
+        /* With the reason, the way opening one has said it for a long time.
+           "cannot write X" on its own leaves the reader to guess between a
+           directory that is not there, a permission, a name Windows will not
+           take, and -- from a WSL shell, where this program runs perfectly
+           well -- a path from the wrong side of the boundary. */
+        char why[200];
+
+        sc_file_why(path, why, (int)sizeof why);
+        snprintf(err, (size_t)errsz, "cannot write %s: %s", path, why);
         sc_buf_free(&png);
         return -1;
     }
@@ -1699,7 +1707,12 @@ int sc_app_write_png(sc_app *a, const char *path, char *err, int errsz)
     sc_file_close(f);
     sc_buf_free(&png);
     if (ok != 0) {
-        snprintf(err, (size_t)errsz, "cannot write %s", path);
+        /* The file was created and the bytes would not go into it, which is
+           a different story: a full disk, a disconnected share, a quota. */
+        char why[200];
+
+        sc_file_why(path, why, (int)sizeof why);
+        snprintf(err, (size_t)errsz, "wrote nothing to %s: %s", path, why);
         return -1;
     }
     return 0;

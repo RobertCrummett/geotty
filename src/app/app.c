@@ -1691,7 +1691,10 @@ int sc_app_command(sc_app *a, const char *line)
         if (*rest) {
             sc_log_open(rest);
             if (!sc_log_path()) {
-                status(a, "cannot write %s", rest);
+                char why[200];
+
+                sc_file_why(rest, why, (int)sizeof why);
+                status(a, "cannot write %s: %s", rest, why);
                 return -1;
             }
             sc_log("log opened from the command line");

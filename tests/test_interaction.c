@@ -17,6 +17,15 @@
 #include "test.h"
 #include "util/util.h"
 
+/* One raster, shared by most of the groups below, and 256x256 unless a group
+   deliberately replaces it.
+ *
+ * Several groups open it without writing it first, so a group that writes a
+ * different size leaves the ones after it looking at the wrong raster --
+ * which fails as wrong view arithmetic several hundred lines away and reads
+ * as a bug in panning.  Two groups have now been written that did exactly
+ * that.  If a test needs another size, write it, use it, and write 256x256
+ * back before returning. */
 #define TMPFILE "scintilla_test_interaction.rvr"
 
 static void write_ramp_at(const char *path, int64_t w, int64_t h,
@@ -2853,6 +2862,55 @@ static void test_wsl_path_is_named_as_one(void)
     sc_file_why("Z:\\nowhere\\nothing.rvr", err, (int)sizeof err);
     CHECK(strstr(err, "WSL") == NULL);
     CHECK(err[0] != 0);
+}
+
+/* A refused write says why, the way a refused read has for a long time.
+ *
+ * "cannot write X" on its own leaves the reader to guess between a directory
+ * that is not there, a permission, a name Windows will not take, and -- from
+ * a WSL shell, where this program runs perfectly well -- a path from the
+ * wrong side of the boundary.  --render is the scripting path, so this is
+ * also the message an agent gets. */
+static void test_write_failure_says_why(void)
+{
+    sc_app a;
+    char   err[256];
+
+    sc_test_group("a refused write says why");
+
+    write_ramp(TMPFILE, 256, 256);
+    if (open_app(&a) != 0) return;
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+
+    /* A directory is the one people hit, because a shell completes one as
+       readily as a file. */
+    err[0] = 0;
+    CHECK(sc_app_write_png(&a, ".", err, (int)sizeof err) != 0);
+    if (!strstr(err, "directory")) printf("  said: %s\n", err);
+    CHECK(strstr(err, "directory") != NULL);
+    CHECK(strstr(err, "cannot write") != NULL);
+
+    /* A path whose directories do not exist. */
+    err[0] = 0;
+    CHECK(sc_app_write_png(&a, "no_such_dir_here/x.png",
+                           err, (int)sizeof err) != 0);
+    CHECK(err[0] != 0);
+    CHECK(strchr(err, ':') != NULL);      /* "cannot write X: <reason>" */
+
+    /* And the one that brought this on. */
+    err[0] = 0;
+    CHECK(sc_app_write_png(&a, "/mnt/c/tmp/x.png", err, (int)sizeof err) != 0);
+    if (!strstr(err, "WSL")) printf("  said: %s\n", err);
+    CHECK(strstr(err, "WSL") != NULL);
+    CHECK(strstr(err, "C:/tmp/x.png") != NULL);
+
+    /* A write that works still works, and says nothing. */
+    err[0] = 0;
+    CHECK(sc_app_write_png(&a, "written.png", err, (int)sizeof err) == 0);
+    CHECK(err[0] == 0);
+    remove("written.png");
+
+    sc_app_close(&a);
 }
 
 static void test_cell_override(void)
@@ -6007,6 +6065,7 @@ void sc_tests_interaction(void)
     test_stats_without_a_terminal();
     test_stats_says_who_answered();
     test_wsl_path_is_named_as_one();
+    test_write_failure_says_why();
     test_blind_backend();
     test_pan_zoom();
     test_appearance();
