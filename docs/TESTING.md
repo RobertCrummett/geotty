@@ -1125,6 +1125,31 @@ It works, unchanged, with no special handling anywhere -- the console goes
 through the same ConPTY and the picture draws. Worth knowing, because it was
 never tried and could as easily not have.
 
+It draws, too -- photographed in Windows Terminal, 42.8% of the window
+coloured, colour bar and scale bar where they belong. But **it draws with
+quadrants where the same terminal natively gets Sixel**, and that turns out to
+be right rather than a loss to fix.
+
+The probe explains it in one line:
+
+    probe: DA1 after 0.0 ms, sixel=0
+    gfx: chose quadrant -- sixel=0 answered=1 graphics=0 name=(no reply)
+
+Natively that same terminal answers `sixel=1`. The interop relay is a
+different pipe and gives a different answer, which is exactly what the device
+attributes are *for* -- they describe what the pipe will carry, not what the
+terminal can draw. Checked rather than assumed: forcing `--gfx sixel` through
+the interop draws nothing at all, 0.01% coloured. The attribute was telling
+the truth and the automatic choice was right to believe it.
+
+This is the first prediction that model has made. Everything before it was
+explaining measurements already taken; here the rule said "a different pipe
+may answer differently, and the answer is about the pipe", and the picture and
+the forced test both agreed. The warning also names the right thing without
+being touched:
+
+    sixel may not draw: the attributes came from ConPTY -- :gfx quadrant
+
 The one thing that does not work is the path, and it is the first thing anyone
 there will type, because it is what their shell completes:
 
