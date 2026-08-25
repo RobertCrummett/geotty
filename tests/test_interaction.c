@@ -3362,6 +3362,26 @@ static void test_every_grid_setting_shows_them(void)
             sc_app_close(&a);
         }
     }
+
+    /* And the answer names the spacing that was asked for.  One printf served
+       both the one- and the two-number forms with a conditional `%.*g` on the
+       end, and a precision of zero for %g means one significant digit rather
+       than none -- so `grid spacing 100` answered "grid every 1000", a number
+       nobody typed and a grid nobody got.  Compared whole rather than
+       searched for: "grid every 100" is a substring of the wrong answer. */
+    {
+        sc_app a;
+
+        if (open_app(&a) != 0) return;
+        CHECK(sc_app_command(&a, "grid spacing 100") == 0);
+        CHECK(strcmp(a.status, "grid every 100") == 0);
+        CHECK(a.grid_dx == 100.0);
+        CHECK(a.grid_dy == 0.0);
+        CHECK(sc_app_command(&a, "grid spacing 100 250") == 0);
+        CHECK(strcmp(a.status, "grid every 100 by 250") == 0);
+        CHECK(a.grid_dy == 250.0);
+        sc_app_close(&a);
+    }
 }
 
 /* The same command line writes the same bytes.

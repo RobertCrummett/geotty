@@ -843,6 +843,37 @@ static void grid_default(sc_app *a)
     a->grid_label = 1;
 }
 
+/* The second word of a command that has settings: `contour base 40`,
+   `grid spacing 100`, `hillshade az 315`.  When it is one of the
+   space-separated `names`, copies it into `what` and returns what follows
+   it, spaces trimmed.  NULL when it is not, which sends the caller on to
+   the command's other forms.
+ *
+   Four commands spelled this out with a sscanf, a strlen and a loop each,
+   and one of the four measured its argument from the length of the wrong
+   string -- a bug that reached a release.  A whole word is matched, not a
+   prefix, so `rot` cannot be answered by a table that offers `rotate`. */
+static const char *subverb(const char *rest, const char *names,
+                           char *what, int whatsz)
+{
+    const char *p;
+    int         n = 0;
+
+    while (rest[n] && rest[n] != ' ') n++;
+    if (n == 0 || n >= whatsz) return NULL;
+    memcpy(what, rest, (size_t)n);
+    what[n] = 0;
+
+    for (p = names; (p = strstr(p, what)) != NULL; p += n)
+        if ((p == names || p[-1] == ' ') && (p[n] == 0 || p[n] == ' '))
+            break;
+    if (!p) return NULL;
+
+    rest += n;
+    while (*rest == ' ') rest++;
+    return rest;
+}
+
 /* The overlays: lines and marks drawn over the picture rather than
    instead of it.
  *
@@ -854,8 +885,9 @@ static void grid_default(sc_app *a)
 static int cmd_overlay(sc_app *a, const char *verb, const char *rest)
 {
     if (strcmp(verb, "contour") == 0) {
-        char   what[16] = {0};
-        double v;
+        char        what[16] = {0};
+        const char *arg;
+        double      v;
 
         if (!*rest) {
             a->contour = !a->contour;
@@ -875,12 +907,16 @@ static int cmd_overlay(sc_app *a, const char *verb, const char *rest)
             status(a, "contour %s", rest);
             return 0;
         }
-        if (sscanf(rest, "%15s", what) == 1 &&
-            (strcmp(what, "interval") == 0 || strcmp(what, "base") == 0 ||
-             strcmp(what, "index") == 0 || strcmp(what, "auto") == 0)) {
-            const char *arg = rest + strlen(what);
-
-            while (*arg == ' ') arg++;
+        arg = subverb(rest, "interval base index auto", what, sizeof what);
+        /* A bare number is the interval, which is the setting anybody
+           reaches for first and the one worth spelling shortest.  It enters
+           the block below rather than sitting beside it: as its own block it
+           was a second copy of the check and of both of its messages. */
+        if (!arg && parse_double(rest, &v) == 0) {
+            memcpy(what, "interval", sizeof "interval");
+            arg = rest;
+        }
+        if (arg) {
             if (strcmp(what, "auto") == 0) {
                 a->contour_interval = 0.0;      /* choose one per view */
                 /* On, like every other way of setting the interval.  This
@@ -925,29 +961,16 @@ static int cmd_overlay(sc_app *a, const char *verb, const char *rest)
             a->dirty = 1;
             return 0;
         }
-        /* A bare number is the interval, which is the setting anybody
-           reaches for first and the one worth spelling shortest. */
-        if (parse_double(rest, &v) == 0) {
-            if (!(v > 0.0)) {
-                status(a, "a contour interval is a positive step between "
-                          "levels; contour auto chooses one");
-                return -1;
-            }
-            a->contour_interval = v;
-            a->contour = 1;
-            a->contour_said = 0;
-            a->dirty = 1;
-            status(a, "contour every %g", v);
-            return 0;
-        }
         status(a, "contour [on|off|N|auto], or contour "
                   "interval/base/index N  (:h contour)");
         return -1;
     }
 
     if (strcmp(verb, "grid") == 0) {
-        char   what[16] = {0};
-        double v, v2;
+        char        what[16] = {0};
+        const char *arg;
+        double      v, v2;
+        int         got;
 
         if (!*rest) {
             a->grid = !a->grid;
@@ -983,12 +1006,12 @@ static int cmd_overlay(sc_app *a, const char *verb, const char *rest)
                        a->grid_label ? "on" : "off");
             return 0;
         }
-        if (sscanf(rest, "%15s", what) == 1 &&
-            (strcmp(what, "spacing") == 0 || strcmp(what, "origin") == 0)) {
-            const char *arg = rest + strlen(what);
-            int         got;
-
-            while (*arg == ' ') arg++;
+        arg = subverb(rest, "spacing origin", what, sizeof what);
+        if (!arg && parse_double(rest, &v) == 0) {     /* a bare N is spacing */
+            memcpy(what, "spacing", sizeof "spacing");
+            arg = rest;
+        }
+        if (arg) {
             got = sscanf(arg, "%lf %lf", &v, &v2);
             if (got < 1) {
                 status(a, "usage: grid %s X [Y]", what);
@@ -1009,8 +1032,13 @@ static int cmd_overlay(sc_app *a, const char *verb, const char *rest)
                 /* One number means a square grid, which is what a survey
                    grid usually is; two mean lines and stations apart. */
                 a->grid_dy = (got == 2) ? v2 : 0.0;
-                status(a, "grid every %g%s%.*g", v, got == 2 ? " by " : "",
-                       got == 2 ? 6 : 0, got == 2 ? v2 : 0.0);
+                /* Two calls rather than one printf with three conditional
+                   arguments.  That one ended in a `%.*g` given a precision
+                   of zero for the one-number form -- and a precision of zero
+                   for %g means one significant digit, not none, so
+                   `grid spacing 100` answered "grid every 1000". */
+                if (got == 2) status(a, "grid every %g by %g", v, v2);
+                else          status(a, "grid every %g", v);
             } else {
                 a->grid_ox = v;
                 a->grid_oy = (got == 2) ? v2 : v;
@@ -1021,28 +1049,15 @@ static int cmd_overlay(sc_app *a, const char *verb, const char *rest)
             a->dirty = 1;
             return 0;
         }
-        if (parse_double(rest, &v) == 0) {
-            if (!(v > 0.0)) {
-                status(a, "a grid spacing is a positive distance between "
-                          "lines");
-                return -1;
-            }
-            a->grid_dx = v;
-            a->grid_dy = 0.0;
-            a->grid = 1;
-            a->grid_said = 0;
-            a->dirty = 1;
-            status(a, "grid every %g", v);
-            return 0;
-        }
         status(a, "grid [on|off|N|labels], or grid spacing/origin X [Y]"
                   "   (:h grid)");
         return -1;
     }
 
     if (strcmp(verb, "frame") == 0) {
-        char   what[16] = {0};
-        double v, v2;
+        char        what[16] = {0};
+        const char *arg;
+        double      v, v2;
 
         if (!*rest) {
             if (!a->frame.on) {
@@ -1061,14 +1076,10 @@ static int cmd_overlay(sc_app *a, const char *verb, const char *rest)
             status(a, "frame off -- the file's own coordinates");
             return 0;
         }
-        if (sscanf(rest, "%15s", what) == 1 &&
-            (strcmp(what, "origin") == 0 || strcmp(what, "rot") == 0 ||
-             strcmp(what, "bearing") == 0)) {
-            const char *arg = rest + strlen(what);
-            int         got;
+        arg = subverb(rest, "origin rot bearing", what, sizeof what);
+        if (arg) {
+            int got = sscanf(arg, "%lf %lf", &v, &v2);
 
-            while (*arg == ' ') arg++;
-            got = sscanf(arg, "%lf %lf", &v, &v2);
             if (got < 1) {
                 status(a, "usage: frame %s %s", what,
                        strcmp(what, "origin") == 0 ? "X Y" : "DEGREES");
@@ -1100,19 +1111,16 @@ static int cmd_overlay(sc_app *a, const char *verb, const char *rest)
     }
 
     if (strcmp(verb, "hillshade") == 0) {
-        char what[16] = {0};
-        double v;
+        char        what[16] = {0};
+        const char *arg;
+        double      v;
 
         /* One command with a handful of settings rather than four commands.
            They are only ever used together -- turning the shading on and then
            deciding the light -- and four verbs would spend four abbreviations
            on one feature. */
-        if (sscanf(rest, "%15s", what) == 1 &&
-            (strcmp(what, "az") == 0 || strcmp(what, "alt") == 0 ||
-             strcmp(what, "z") == 0)) {
-            const char *arg = rest + strlen(what);
-
-            while (*arg == ' ') arg++;
+        arg = subverb(rest, "az alt z", what, sizeof what);
+        if (arg) {
             if (strcmp(what, "z") == 0 && strcmp(arg, "auto") == 0) {
                 a->shade_z = 0.0;
                 a->shade_z_used = 0.0;      /* measure it again */
