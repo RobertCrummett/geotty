@@ -3336,6 +3336,32 @@ static void test_every_grid_setting_shows_them(void)
         CHECK(strstr(a.status, "grid is off") == NULL);
         sc_app_close(&a);
     }
+
+    /* A spacing is a distance between lines, so it is positive in both
+       directions.  The guard on the second number existed and could not run:
+       it tested the wrong `n` -- the length of the verb, four for "grid" --
+       so :grid spacing 100 -5 was taken and drew "every 100 by -5".  Both
+       numbers are checked here, because a guard that only ever saw the first
+       one is exactly what was wrong. */
+    {
+        static const char *BAD[] = {
+            "grid spacing 0", "grid spacing -100",
+            "grid spacing 100 0", "grid spacing 100 -5"
+        };
+        int k;
+
+        for (k = 0; k < (int)(sizeof BAD / sizeof BAD[0]); k++) {
+            sc_app a;
+
+            if (open_app(&a) != 0) return;
+            if (sc_app_command(&a, BAD[k]) == 0)
+                printf("  :%s was taken: \"%s\"\n", BAD[k], a.status);
+            CHECK(sc_app_command(&a, BAD[k]) == -1);
+            CHECK(strstr(a.status, "positive distance") != NULL);
+            CHECK(a.grid == 0);
+            sc_app_close(&a);
+        }
+    }
 }
 
 /* The same command line writes the same bytes.
