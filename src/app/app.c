@@ -924,7 +924,8 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
     /* Recognised or not, this is only ever used to translate a position for
        the readout.  An unrecognised system is not an error: the file's own
        coordinates are still correct and still shown. */
-    sc_proj_from_crs(&a->proj, a->raster->crs);
+    if (a->raster->has_proj) a->proj = a->raster->proj;
+    else                     sc_proj_from_crs(&a->proj, a->raster->crs);
 
     a->gfx = sc_gfx_create(cfg->gfx_name);
     if (!a->gfx) {

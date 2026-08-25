@@ -543,25 +543,158 @@ static void read_geo(sc_tiff *t, const sc_tiff_dir *d, sc_raster *r)
    keys carry the EPSG code we want: one for projected systems and one for
    geographic ones.  Everything else in there describes the projection in
    detail, which is a job for the projection work in a later phase. */
+/* The GeoKey directory is a list of (key, where, count, value) shorts: `where`
+   is 0 when the value is the short itself, or the tag number of the array the
+   value is indexed out of.  Doubles live in GeoDoubleParams and strings in
+   GeoAsciiParams, which is why reading a projection out of a file means
+   reading three tags rather than one. */
+typedef struct {
+    uint64_t keys[512];
+    int64_t  nkeys;             /* entries, not shorts */
+    double   dbl[256];
+    int64_t  ndbl;
+} geokeys;
+
+static int gk_load(sc_tiff *t, const sc_tiff_dir *d, geokeys *g)
+{
+    int64_t got = sc_tiff_uints(t, d, SC_TIFF_GeoKeyDirectory, g->keys, 512);
+
+    if (got < 4) return -1;
+    g->nkeys = (got - 4) / 4;
+    if (g->nkeys > (int64_t)(g->keys[3])) g->nkeys = (int64_t)g->keys[3];
+    g->ndbl = sc_tiff_doubles(t, d, SC_TIFF_GeoDoubleParams, g->dbl, 256);
+    if (g->ndbl < 0) g->ndbl = 0;
+    return 0;
+}
+
+/* A key whose value is a short.  Returns 0 when the key is present. */
+static int gk_short(const geokeys *g, int key, uint64_t *out)
+{
+    int64_t i;
+
+    for (i = 0; i < g->nkeys; i++) {
+        const uint64_t *e = g->keys + 4 + i * 4;
+        if ((int)e[0] == key && e[1] == 0) { *out = e[3]; return 0; }
+    }
+    return -1;
+}
+
+/* A key whose value is a double, indexed into GeoDoubleParams. */
+static int gk_double(const geokeys *g, int key, double *out)
+{
+    int64_t i;
+
+    for (i = 0; i < g->nkeys; i++) {
+        const uint64_t *e = g->keys + 4 + i * 4;
+        if ((int)e[0] != key) continue;
+        if (e[1] != SC_TIFF_GeoDoubleParams) continue;
+        if ((int64_t)e[3] >= g->ndbl) return -1;
+        *out = g->dbl[e[3]];
+        return 0;
+    }
+    return -1;
+}
+
+/* The ellipsoid: spelled out if the file says so, otherwise implied by the
+   datum or the geographic system it names, otherwise WGS 84 -- which is what
+   a file that does not say is overwhelmingly likely to mean. */
+static void gk_ellipsoid(const geokeys *g, double *a, double *f)
+{
+    uint64_t code;
+    double   semi_major = 0, inv_flat = 0, semi_minor = 0;
+
+    *a = 6378137.0;
+    *f = 1.0 / 298.257223563;                 /* WGS 84 */
+
+    if (gk_short(g, 2050, &code) == 0 || gk_short(g, 2048, &code) == 0) {
+        if (code == 6269 || code == 4269 ||   /* NAD83  */
+            code == 6283 || code == 4283 ||   /* GDA94  */
+            code == 6258 || code == 4258 ||   /* ETRS89 */
+            code == 1168 || code == 7844)     /* GDA2020 */
+            *f = 1.0 / 298.257222101;         /* GRS 80 */
+    }
+    if (gk_double(g, 2057, &semi_major) == 0 && semi_major > 1e6) {
+        *a = semi_major;
+        if (gk_double(g, 2059, &inv_flat) == 0 && inv_flat > 1.0)
+            *f = 1.0 / inv_flat;
+        else if (gk_double(g, 2058, &semi_minor) == 0 && semi_minor > 1e6)
+            *f = (semi_major - semi_minor) / semi_major;
+    }
+}
+
+/* Builds a projection from the parameters the file carries, for a file whose
+   system has no EPSG code or has one this does not know.  Only the two conics
+   and transverse Mercator are handled, which are the transforms the rest of
+   this can do. */
+static int gk_projection(const geokeys *g, sc_proj *p)
+{
+    uint64_t trans = 0;
+    double   a, f, lon0 = 0, lat0 = 0, lat1 = 0, lat2 = 0;
+    double   k0 = 1.0, x0 = 0, y0 = 0;
+
+    if (gk_short(g, 3075, &trans) != 0) return -1;   /* ProjCoordTrans */
+    gk_ellipsoid(g, &a, &f);
+
+    /* The keys come in two families -- "natural origin" and "false origin" --
+       and which one a writer uses depends on the transform and on its mood.
+       Take whichever is present. */
+    if (gk_double(g, 3080, &lon0) != 0 &&             /* NatOriginLong  */
+        gk_double(g, 3084, &lon0) != 0 &&             /* FalseOriginLong */
+        gk_double(g, 3088, &lon0) != 0)               /* CenterLong      */
+        return -1;
+    if (gk_double(g, 3081, &lat0) != 0 &&             /* NatOriginLat   */
+        gk_double(g, 3085, &lat0) != 0 &&             /* FalseOriginLat */
+        gk_double(g, 3089, &lat0) != 0)               /* CenterLat      */
+        lat0 = 0.0;
+    if (gk_double(g, 3082, &x0) != 0) (void)gk_double(g, 3086, &x0);
+    if (gk_double(g, 3083, &y0) != 0) (void)gk_double(g, 3087, &y0);
+    if (gk_double(g, 3092, &k0) != 0) (void)gk_double(g, 3094, &k0);
+    (void)gk_double(g, 3078, &lat1);
+    (void)gk_double(g, 3079, &lat2);
+
+    switch (trans) {
+    case 1:      /* CT_TransverseMercator */
+        return sc_proj_set(p, SC_PROJ_TM, a, f, lon0, lat0, 0, 0, k0, x0, y0,
+                           "transverse Mercator");
+    case 8:      /* CT_LambertConfConic_2SP */
+        if (lat1 == 0.0 && lat2 == 0.0) return -1;
+        return sc_proj_set(p, SC_PROJ_LCC, a, f, lon0, lat0, lat1, lat2,
+                           1.0, x0, y0, "Lambert conformal conic");
+    case 11:     /* CT_AlbersEqualArea */
+        if (lat1 == 0.0 && lat2 == 0.0) return -1;
+        return sc_proj_set(p, SC_PROJ_AEA, a, f, lon0, lat0, lat1, lat2,
+                           1.0, x0, y0, "Albers equal area");
+    default:
+        return -1;
+    }
+}
+
 static void read_crs(sc_tiff *t, const sc_tiff_dir *d, sc_raster *r)
 {
-    uint64_t keys[512];
-    int64_t  got, i;
+    geokeys  g;
+    uint64_t code;
 
     r->crs[0] = 0;
-    got = sc_tiff_uints(t, d, SC_TIFF_GeoKeyDirectory, keys, 512);
-    if (got < 4) return;
-    for (i = 4; i + 3 < got; i += 4) {
-        uint64_t key = keys[i], loc = keys[i + 1], val = keys[i + 3];
+    r->has_proj = 0;
+    if (gk_load(t, d, &g) != 0) return;
 
-        if (loc != 0) continue;                /* not stored inline */
-        if (key == 3072 || key == 2048) {      /* Projected / Geographic */
-            if (val != 0 && val != 32767) {
-                snprintf(r->crs, sizeof r->crs, "EPSG:%llu",
-                         (unsigned long long)val);
-                if (key == 3072) return;       /* projected wins */
-            }
-        }
+    /* A code first, since it names the system as well as describing it. */
+    if (gk_short(&g, 3072, &code) == 0 && code != 0 && code != 32767)
+        snprintf(r->crs, sizeof r->crs, "EPSG:%llu", (unsigned long long)code);
+    else if (gk_short(&g, 2048, &code) == 0 && code != 0 && code != 32767)
+        snprintf(r->crs, sizeof r->crs, "EPSG:%llu", (unsigned long long)code);
+
+    /* Then the parameters, which are used when the code is missing or is one
+       we cannot look up.  A file that carries both and disagrees with itself
+       is trusting its code, which is the reading everything else takes. */
+    if (r->crs[0] && sc_proj_from_crs(&r->proj, r->crs) == 0) {
+        r->has_proj = 1;
+        return;
+    }
+    if (gk_projection(&g, &r->proj) == 0) {
+        r->has_proj = 1;
+        if (!r->crs[0])
+            snprintf(r->crs, sizeof r->crs, "%s", r->proj.name);
     }
 }
 

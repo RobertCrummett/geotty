@@ -445,10 +445,19 @@ with no number on it measures nothing.
 ## Coordinates that mean something elsewhere
 
 `geo/proj.c` is deliberately not PROJ. It covers what gridded geophysical data
-is delivered in -- geographic degrees, a transverse Mercator zone, Web
-Mercator -- recognises the EPSG codes for those, and says plainly when it does
-not recognise one. Guessing would be worse than admitting ignorance, because a
-wrong coordinate looks exactly like a right one.
+is delivered in -- geographic degrees, a transverse Mercator zone, the two
+conics that national and continental grids use, and Web Mercator -- and says
+plainly when it does not recognise a system. Guessing would be worse than
+admitting ignorance, because a wrong coordinate looks exactly like a right one.
+
+A system arrives one of two ways. Most files name an EPSG code: the UTM and
+MGA zones are derived arithmetically, and the conics come from a short table
+whose every row was read out of PROJ rather than remembered. But a file may
+also spell its projection out in GeoKeys, parameter by parameter, and some
+describe systems that have no code at all -- so those are read too, and a
+projection built from them directly. That is not an exotic case: a processing
+pipeline that picks its own standard parallels produces exactly it, and
+refusing them would mean refusing a good deal of processed data.
 
 The mathematics is Snyder's series, which holds to a few millimetres inside a
 UTM zone: far below the pixel size of any survey and far below the accuracy of

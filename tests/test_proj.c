@@ -46,7 +46,8 @@ static void test_proj_against_proj(void)
    the reference points do. */
 static void test_proj_round_trip(void)
 {
-    static const int CODES[] = { 32756, 32633, 28355, 26910, 3857, 4326 };
+    static const int CODES[] = { 32756, 32633, 28355, 26910, 3857, 4326,
+                                 2154, 3347, 3978, 5070, 3005, 3577 };
     int c;
 
     for (c = 0; c < (int)(sizeof CODES / sizeof CODES[0]); c++) {
@@ -58,9 +59,14 @@ static void test_proj_round_trip(void)
 
         for (i = -20; i <= 20; i++) {
             for (j = -8; j <= 8; j++) {
-                double lon0 = p.kind == SC_PROJ_TM ? p.lon0 : 0.0;
-                double lon = lon0 + i * 0.15;      /* within a 6-degree zone */
-                double lat = j * 9.0;
+                int    conic = p.kind == SC_PROJ_LCC || p.kind == SC_PROJ_AEA;
+                double lon0 = p.kind == SC_PROJ_TM || conic ? p.lon0 : 0.0;
+                /* A conic covers a continent, so it is swept across tens of
+                   degrees; a transverse Mercator zone is six degrees wide and
+                   is swept across that. */
+                double lon = lon0 + i * (conic ? 1.2 : 0.15);
+                double lat = conic ? (p.lat1 + p.lat2) / 2.0 + j * 1.7
+                                   : j * 9.0;
                 double x, y, lon2, lat2, dlon;
 
                 if (fabs(lat) > 84.0) continue;
@@ -101,6 +107,43 @@ static void test_proj_recognition(void)
     CHECK(fabs(p.lon0 - (-177.0)) < 1e-12 && p.y0 == 10000000.0);
     CHECK(sc_proj_from_epsg(&p, 28355) == 0);
     CHECK(fabs(p.lon0 - 147.0) < 1e-12 && p.y0 == 10000000.0);
+
+    /* The conics come from a table rather than from arithmetic, so what is
+       checked is that the table says what PROJ says. */
+    CHECK(sc_proj_from_epsg(&p, 3577) == 0);
+    CHECK(p.kind == SC_PROJ_AEA);
+    CHECK(fabs(p.lon0 - 132.0) < 1e-12);
+    CHECK(fabs(p.lat1 - (-18.0)) < 1e-12 && fabs(p.lat2 - (-36.0)) < 1e-12);
+    CHECK(sc_proj_from_epsg(&p, 2154) == 0);
+    CHECK(p.kind == SC_PROJ_LCC);
+    CHECK(fabs(p.lat0 - 46.5) < 1e-12 && fabs(p.x0 - 700000.0) < 1e-9);
+
+    /* Parameters, for a file that describes a projection with no code. */
+    CHECK(sc_proj_set(&p, SC_PROJ_LCC, 6378137.0, 1.0 / 298.257222101,
+                      -95.0, 49.0, 49.0, 77.0, 1.0, 0.0, 0.0, "from a file")
+          == 0);
+    {
+        sc_proj q;
+        double  x1, y1, x2, y2;
+
+        CHECK(sc_proj_from_epsg(&q, 3978) == 0);      /* the same thing */
+        CHECK(sc_proj_from_lonlat(&p, -75.7, 45.4, &x1, &y1) == 0);
+        CHECK(sc_proj_from_lonlat(&q, -75.7, 45.4, &x2, &y2) == 0);
+        CHECK(fabs(x1 - x2) < 1e-6 && fabs(y1 - y2) < 1e-6);
+    }
+    /* Nonsense parameters are refused rather than producing NaN later. */
+    CHECK(sc_proj_set(&p, SC_PROJ_LCC, -1.0, 0.0, 0, 0, 10, 20, 1, 0, 0, "x")
+          == -1);
+    CHECK(sc_proj_set(&p, SC_PROJ_NONE, 6378137.0, 0.0, 0, 0, 10, 20, 1, 0, 0,
+                      "x") == -1);
+    /* Two parallels that mirror each other describe no cone at all, and the
+       transform has to fail rather than divide by zero. */
+    CHECK(sc_proj_set(&p, SC_PROJ_AEA, 6378137.0, 1.0 / 298.257222101,
+                      0.0, 0.0, 30.0, -30.0, 1.0, 0.0, 0.0, "mirrored") == 0);
+    {
+        double x, y;
+        CHECK(sc_proj_from_lonlat(&p, 0.0, 10.0, &x, &y) == -1);
+    }
 
     /* Anything unrecognised has to say so.  Guessing a projection is worse
        than admitting ignorance: a wrong coordinate looks exactly like a right

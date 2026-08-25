@@ -18,6 +18,7 @@
 
 #include "data/geotiff.h"
 #include "data/raster.h"
+#include "geo/proj.h"
 #include "data/tiff.h"
 #include "util/inflate.h"
 #include "platform/platform.h"
@@ -469,7 +470,19 @@ typedef struct {
     int deflate;     /* wrap each tile in a zlib stream         */
     int predictor;   /* 1 none, 3 floating point               */
     int spp;         /* samples per pixel; 0 means 1           */
+    int geokeys;     /* describe a projection with no EPSG code */
 } img_opts;
+
+/* The projection the GeoKey case describes: an Albers with parameters that
+   match no EPSG code, so the reader has no way to get them except out of the
+   file. */
+#define GK_LAT1  (-18.5)
+#define GK_LAT2  (-36.25)
+#define GK_LON0  (131.75)
+#define GK_LAT0  (1.5)
+#define GK_FE    (12345.0)
+#define GK_FN    (67890.0)
+#define GK_INVF  (298.257222101)
 
 static float img_value(int x, int y)
 {
@@ -551,11 +564,15 @@ static int build_image(twriter *w, const img_opts *o)
     unsigned long ifd, data, tiles;
     unsigned long off_tileoff, off_tilecnt, off_scale, off_tie, off_nodata;
     int i, t;
-    static const int NTAGS = 16;
+    /* Eleven keys: the directory header, then the model type, the
+       user-defined code, the transform, and the parameters. */
+    static const int NGK = 11;
+    static const int NGD = 8;
+    const int NTAGS = o->geokeys ? 18 : 16;
     const int spp = o->spp > 0 ? o->spp : 1;
     uint8_t *raw, *packed;
     unsigned long *toff, *tcnt;
-    unsigned long at;
+    unsigned long at, off_gk = 0, off_gd = 0;
 
     tile_bytes = (size_t)IMG_TW * IMG_TH * 4 * (size_t)spp;
     w->msb = o->msb;
@@ -570,6 +587,11 @@ static int build_image(twriter *w, const img_opts *o)
     off_tie     = off_scale + 24;
     off_nodata  = off_tie + 48;
     tiles       = off_nodata + 6;
+    if (o->geokeys) {
+        off_gk = tiles;
+        off_gd = off_gk + (unsigned long)(4 + 4 * NGK) * 2;
+        tiles  = off_gd + (unsigned long)NGD * 8;
+    }
 
     tw_u16(w, (unsigned)NTAGS);
     /* tag, type, count, then either the value or where it lives. */
@@ -605,6 +627,10 @@ static int build_image(twriter *w, const img_opts *o)
     REF_TAG(SC_TIFF_ModelTiepoint, SC_TIFF_DOUBLE, 6, off_tie);
     REF_TAG(SC_TIFF_GdalNodata, SC_TIFF_ASCII, 6, off_nodata);
     SHORT_TAG(SC_TIFF_PhotometricInterpretation, 1);
+    if (o->geokeys) {
+        REF_TAG(SC_TIFF_GeoKeyDirectory, SC_TIFF_SHORT, 4 + 4 * NGK, off_gk);
+        REF_TAG(SC_TIFF_GeoDoubleParams, SC_TIFF_DOUBLE, NGD, off_gd);
+    }
     #undef SHORT_TAG
     #undef SHORT2_TAG
     #undef LONG_TAG
@@ -626,6 +652,43 @@ static int build_image(twriter *w, const img_opts *o)
         for (i = 0; i < 6; i++) { memcpy(&bits, &tie[i], 8); tw_u64(w, bits); }
     }
     tw_bytes(w, "-9999", 6);
+
+    if (o->geokeys) {
+        static const struct { int key, where, count, value; } GK[] = {
+            { 1024, 0, 1, 1 },          /* projected            */
+            { 2057, SC_TIFF_GeoDoubleParams, 1, 6 },   /* semi-major   */
+            { 2059, SC_TIFF_GeoDoubleParams, 1, 7 },   /* inverse flat */
+            { 3072, 0, 1, 32767 },      /* user-defined code    */
+            { 3075, 0, 1, 11 },         /* Albers equal area    */
+            { 3078, SC_TIFF_GeoDoubleParams, 1, 0 },
+            { 3079, SC_TIFF_GeoDoubleParams, 1, 1 },
+            { 3080, SC_TIFF_GeoDoubleParams, 1, 2 },
+            { 3081, SC_TIFF_GeoDoubleParams, 1, 3 },
+            { 3082, SC_TIFF_GeoDoubleParams, 1, 4 },
+            { 3083, SC_TIFF_GeoDoubleParams, 1, 5 }
+        };
+        static const double GD[8] = {
+            GK_LAT1, GK_LAT2, GK_LON0, GK_LAT0, GK_FE, GK_FN,
+            6378137.0, GK_INVF
+        };
+        int k;
+
+        if (w->len != off_gk) return -1;
+        tw_u16(w, 1); tw_u16(w, 1); tw_u16(w, 0);   /* version, revisions */
+        tw_u16(w, (unsigned)NGK);
+        for (k = 0; k < NGK; k++) {
+            tw_u16(w, (unsigned)GK[k].key);
+            tw_u16(w, (unsigned)GK[k].where);
+            tw_u16(w, (unsigned)GK[k].count);
+            tw_u16(w, (unsigned)GK[k].value);
+        }
+        if (w->len != off_gd) return -1;
+        for (k = 0; k < NGD; k++) {
+            uint64_t bits;
+            memcpy(&bits, &GD[k], 8);
+            tw_u64(w, bits);
+        }
+    }
 
     if (w->len != tiles) return -1;
 
@@ -760,6 +823,35 @@ static void test_geotiff_one(const img_opts *o)
     CHECK(bad == 0);
     CHECK(holes == 16 * 16);
 
+    /* A projection that no EPSG code describes, read out of the file's own
+       GeoKeys.  Every parameter is deliberately not a round number, so a
+       reader that fell back to a default would be obvious. */
+    if (o->geokeys) {
+        CHECK(r->has_proj);
+        CHECK(r->proj.kind == SC_PROJ_AEA);
+        CHECK_NEAR(r->proj.lon0, GK_LON0, 1e-12);
+        CHECK_NEAR(r->proj.lat0, GK_LAT0, 1e-12);
+        CHECK_NEAR(r->proj.lat1, GK_LAT1, 1e-12);
+        CHECK_NEAR(r->proj.lat2, GK_LAT2, 1e-12);
+        CHECK_NEAR(r->proj.x0, GK_FE, 1e-9);
+        CHECK_NEAR(r->proj.y0, GK_FN, 1e-9);
+        CHECK_NEAR(1.0 / r->proj.f, GK_INVF, 1e-9);
+        CHECK_NEAR(r->proj.a, 6378137.0, 1e-6);
+        /* And it transforms, which the parameters alone would not prove. */
+        {
+            double lon, lat, x, y;
+            CHECK(sc_proj_to_lonlat(&r->proj, GK_FE, GK_FN, &lon, &lat) == 0);
+            CHECK(sc_proj_from_lonlat(&r->proj, lon, lat, &x, &y) == 0);
+            CHECK_NEAR(x, GK_FE, 1e-4);
+            CHECK_NEAR(y, GK_FN, 1e-4);
+            /* The false origin is the origin: that point is lat0/lon0. */
+            CHECK_NEAR(lon, GK_LON0, 1e-9);
+            CHECK_NEAR(lat, GK_LAT0, 1e-9);
+        }
+    } else {
+        CHECK(r->has_proj == 0);
+    }
+
     /* A second band must be reachable and must be the other band -- a reader
        that quietly returns band 0 for every index passes nothing here. */
     CHECK(r->nbands == (o->spp > 0 ? o->spp : 1));
@@ -809,13 +901,15 @@ static void test_geotiff_one(const img_opts *o)
 static void test_geotiff_raster(void)
 {
     static const img_opts CASES[] = {
-        { 0, 0, 1, 1 },   /* little-endian, uncompressed              */
-        { 1, 0, 1, 1 },   /* big-endian: every sample must be swapped */
-        { 0, 1, 1, 1 },   /* deflated                                 */
-        { 0, 1, 3, 1 },   /* deflated, floating point predictor       */
-        { 1, 1, 3, 1 },   /* and all three at once                    */
-        { 0, 0, 1, 2 },   /* two bands, pixel-interleaved             */
-        { 0, 1, 3, 2 }    /* two bands, compressed and predicted      */
+        { 0, 0, 1, 1, 0 },   /* little-endian, uncompressed           */
+        { 1, 0, 1, 1, 0 },   /* big-endian: samples must be swapped   */
+        { 0, 1, 1, 1, 0 },   /* deflated                              */
+        { 0, 1, 3, 1, 0 },   /* deflated, floating point predictor    */
+        { 1, 1, 3, 1, 0 },   /* and all three at once                 */
+        { 0, 0, 1, 2, 0 },   /* two bands, pixel-interleaved          */
+        { 0, 1, 3, 2, 0 },   /* two bands, compressed and predicted   */
+        { 0, 0, 1, 1, 1 },   /* a projection with no EPSG code        */
+        { 1, 1, 3, 1, 1 }    /* the same, big-endian and compressed   */
     };
     int i;
 

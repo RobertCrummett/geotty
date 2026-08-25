@@ -19,18 +19,31 @@ typedef enum {
     SC_PROJ_NONE = 0,   /* not recognised: say so rather than guess */
     SC_PROJ_LATLON,     /* geographic, degrees                      */
     SC_PROJ_TM,         /* transverse Mercator; UTM is one setting  */
-    SC_PROJ_WEBMERC     /* spherical Mercator, as the web uses it   */
+    SC_PROJ_WEBMERC,    /* spherical Mercator, as the web uses it   */
+    SC_PROJ_LCC,        /* Lambert conformal conic, two parallels   */
+    SC_PROJ_AEA         /* Albers equal area, two parallels         */
 } sc_proj_kind;
 
 typedef struct {
     sc_proj_kind kind;
     double a, f;        /* ellipsoid: semi-major axis and flattening */
     double lon0;        /* central meridian, degrees                 */
+    double lat0;        /* latitude of origin; the conics need it    */
+    double lat1, lat2;  /* standard parallels, for the conics        */
     double k0;          /* scale factor on the central meridian      */
     double x0, y0;      /* false easting and northing                */
     int    epsg;
-    char   name[32];    /* "UTM 56S", "WGS 84", for the status line  */
+    char   name[40];    /* "UTM 56S", "WGS 84", for the status line  */
 } sc_proj;
+
+/* Builds a projection from parameters rather than from a code, which is what
+   a GeoTIFF that spells its projection out in GeoKeys needs -- a file may
+   describe a system that has no EPSG code at all, and refusing those would
+   mean refusing a good deal of processed data.  `kind` must be one of the
+   projected kinds.  Returns 0 on success. */
+int sc_proj_set(sc_proj *p, sc_proj_kind kind, double a, double f,
+                double lon0, double lat0, double lat1, double lat2,
+                double k0, double x0, double y0, const char *name);
 
 /* Recognises an EPSG code, or a "EPSG:nnnn" string.  Returns 0 on success and
    -1 when the code is not one of the ones handled, in which case p->kind is

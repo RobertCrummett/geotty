@@ -28,8 +28,9 @@ chosen by what is in the file rather than by what it is called. Nothing was
 linked in to do it -- the inflate is ours, about three hundred lines.
 
 A position can be read in degrees as well as in the file's own coordinates:
-`p` switches between them for UTM and MGA zones, Web Mercator and geographic
-systems. The projections are ours, checked against PROJ, and the raster itself
+`p` switches between them for UTM and MGA zones, Lambert conformal conic and
+Albers equal area grids, Web Mercator and geographic systems -- and for a file
+that spells its projection out in GeoKeys rather than naming an EPSG code. The projections are ours, checked against PROJ, and the raster itself
 is never reprojected -- it stays in the grid it was written in.
 [`docs/ROADMAP.md`](docs/ROADMAP.md) has the plan and the current defect list.
 

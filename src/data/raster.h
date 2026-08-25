@@ -15,6 +15,7 @@
 #include <stdint.h>
 
 #include "geo/geo.h"
+#include "geo/proj.h"
 
 #define SC_MAX_LEVELS 24
 
@@ -56,6 +57,12 @@ struct sc_raster {
     double          nodata;
     sc_geotransform gt;
     char            crs[64];
+
+    /* A file may describe its projection in full rather than naming a code --
+       and some describe systems that have no code.  When the reader can build
+       one, this is it, and it takes precedence over looking up `crs`. */
+    sc_proj         proj;
+    int             has_proj;
     char            name[128];               /* for the status line         */
     /* How the file stores what it stores, in the reader's own words: block
        geometry, compression, container.  Shown by :info, because the answer

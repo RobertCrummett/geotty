@@ -59,7 +59,7 @@ scintilla is how you *look* at the result.
 | M6 | Asynchronous I/O | done — worker pool, progressive refinement, never blocks a frame |
 | M7 | Colour mapping and inspection | done — five colormaps, contrast control, value readout |
 | M8 | Geospatial coordinates | done — geotransform, extent, and a CRS that is now interpreted |
-| M9 | Projections | UTM, MGA, Web Mercator and geographic, within a centimetre of PROJ |
+| M9 | Projections | UTM, MGA, both conics, Web Mercator and geographic; within a centimetre of PROJ, and read from GeoKeys when there is no code |
 | M10 | GeoTIFF | uncompressed and Deflate, verified against GDAL's own output |
 | M11 | Vim-like polish | partial — motions, counts, marks, a command line |
 
@@ -195,10 +195,15 @@ viewer stays responsive throughout because the first frame never waits for it.
 - ~~Projection mathematics for the cases that matter: geographic, Transverse
   Mercator / UTM, Web Mercator. Forward and inverse, tested against known
   points and for round-trip tolerance.~~ Done, to within a centimetre of PROJ
-  at twenty-one reference points across seven systems. Lambert Conformal Conic
-  is still absent and is what North American data will want.
-- Enough CRS identification to recognise the common EPSG codes and the GeoTIFF
-  keys that encode them, and to say plainly when it does not know.
+  at forty-eight reference points across thirteen systems -- now including
+  both conics, which is what national and continental grids use: Lambert-93,
+  the two Canadian Lamberts, Conus and BC Albers, and the Australian Albers
+  that national radiometric compilations are published in.
+- ~~Enough CRS identification to recognise the common EPSG codes and the
+  GeoTIFF keys that encode them, and to say plainly when it does not know.~~
+  Done, including the case that matters more than more codes would: a file
+  that spells its projection out in GeoKeys is read parameter by parameter, so
+  a system with no EPSG code at all still works.
 - ~~Readout in a *chosen* CRS, not only the file's.~~ Half done: `p` switches
   the readout between the file's coordinates and degrees. Reading it in a
   *third* system -- a neighbouring UTM zone, say -- is not there and needs a
