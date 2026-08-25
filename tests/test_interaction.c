@@ -15,6 +15,7 @@
 #include "platform/platform.h"
 #include "render/colormap.h"
 #include "test.h"
+#include "util/log.h"
 #include "util/util.h"
 
 /* One raster, shared by most of the groups below, and 256x256 unless a group
@@ -2324,6 +2325,71 @@ static void test_narrow_status(void)
 
     sc_app_close(&a);
     remove(TMPFILE);
+
+    /* The same, with a name whose characters are two columns wide.
+     *
+     * The line is measured in bytes, and a UTF-8 byte count is never less
+     * than the width the text occupies -- three bytes for a two-column
+     * ideograph -- so a line that fits in `cols` bytes fits in `cols`
+     * columns.  Counting characters instead would look more correct and
+     * would let twelve ideographs pass as twelve columns when they occupy
+     * twenty-four, and the line would run off the end of the window.
+     *
+     * Twelve of them and not two: fields are shed whole, so a measure that
+     * is wrong by less than the width of one field never lands anywhere the
+     * shedding can see it.  Written first with two ideographs, and a
+     * character count passed it unnoticed. */
+    {
+        static const char CJK[] = "scintilla_test_"
+            "\xe5\x9c\xb0\xe8\xb3\xaa\xe8\xaa\xbf\xe6\x9f\xbb"
+            "\xe5\x9c\xb0\xe8\xb3\xaa\xe8\xaa\xbf\xe6\x9f\xbb"
+            "\xe5\x9c\xb0\xe8\xb3\xaa\xe8\xaa\xbf\xe6\x9f\xbb.rvr";
+        sc_app_config cfg;
+        sc_readout    ro2;
+        char          e2[256] = {0};
+        char          floor_[160];
+        int           w;
+
+        write_ramp(CJK, 64, 64);
+        memset(&cfg, 0, sizeof cfg);
+        cfg.path = CJK;
+        cfg.gfx_name = "ansi";
+        cfg.cmap_name = "gray";
+        cfg.cache_bytes = 1u << 20;
+        cfg.cols = 80;
+        cfg.rows = 25;
+        cfg.workers = -1;
+        if (sc_app_open(&a, &cfg, e2, sizeof e2) != 0) {
+            printf("  setup failed: %s\n", e2);
+            CHECK(0);
+        } else {
+            /* The floor is the readout by itself, exactly as above: a
+               window narrower than the readout gets the readout and the clip
+               that follows.  Anything else at that width is an overflow.
+               Asking merely whether an '=' is present would pass every line
+               ever composed, since the readout is almost always in it. */
+            probe_readout(&a, 1, &ro2);
+            snprintf(floor_, sizeof floor_, "%s = %s", ro2.coord, ro2.valtxt);
+            for (w = 120; w >= 30; w--) {
+                status_text(&a, line, (int)sizeof line, 1, w);
+                if ((int)strlen(line) > w && strcmp(line, floor_) != 0) {
+                    printf("  %d columns with a wide name: %d bytes\n",
+                           w, (int)strlen(line));
+                    CHECK(0);
+                    break;
+                }
+            }
+            if (w < 30) CHECK(1);
+            /* And the name is really in there at a width that holds it, or
+               this proves nothing about wide characters at all. */
+            status_text(&a, line, (int)sizeof line, 1, 120);
+            CHECK(strstr(line, "\xe5\x9c\xb0\xe8\xb3\xaa") != NULL);
+            sc_app_close(&a);
+        }
+        /* Not remove(): the C library reads the process code page, and this
+           name is UTF-8.  It would leave the file behind. */
+        sc_file_remove(CJK);
+    }
 }
 
 /* The metadata panel in a window narrower than its longest line.
@@ -2862,6 +2928,72 @@ static void test_wsl_path_is_named_as_one(void)
     sc_file_why("Z:\\nowhere\\nothing.rvr", err, (int)sizeof err);
     CHECK(strstr(err, "WSL") == NULL);
     CHECK(err[0] != 0);
+}
+
+/* A log file whose name is not ASCII lands where the user asked for it.
+ *
+ * Every path in this program is UTF-8, because that is what arrives from the
+ * terminal and from the command line.  The C library's fopen on Windows does
+ * not read UTF-8: it reads the process code page, so the three bytes of an
+ * ideograph become three separate Latin-1 letters and the log appears under a
+ * mojibake name.  The open succeeds, `:log` reports success, and the file the
+ * user goes looking for is not there -- the worst shape a diagnostic tool can
+ * fail in, since it is reached by someone already trying to explain a
+ * problem.  The platform layer converts properly; the check is that the log
+ * goes through it. */
+static void test_log_name_is_utf8(void)
+{
+    static const char NAME[] = "scintilla_test_\xe5\x9c\xb0\xe8\xb3\xaa.log";
+    sc_file *f;
+
+    sc_test_group("a log file keeps a non-ASCII name");
+
+    sc_file_remove(NAME);
+    sc_log_open(NAME);
+    CHECK(sc_log_enabled());
+    CHECK(sc_log_path() != NULL && strcmp(sc_log_path(), NAME) == 0);
+    sc_log("a line with a number: %d", 42);
+    /* A line longer than the buffer says it was cut.  A log that silently
+       halves a line is worse than one that loses it: the reader has no way
+       to tell a truncated path from a short one. */
+    {
+        char big[4096];
+
+        memset(big, 'x', sizeof big - 1);
+        big[sizeof big - 1] = 0;
+        sc_log("%s", big);
+    }
+    sc_log_close();
+
+    /* Opened by the name the user gave, not by whatever the code page made
+       of it. */
+    f = sc_file_open_read(NAME);
+    CHECK(f != NULL);
+    if (f) {
+        char    buf[8192];
+        int64_t n = sc_file_size(f);
+
+        CHECK(n > 0);
+        if (n > 0 && n < (int64_t)sizeof buf) {
+            const char *cut;
+
+            memset(buf, 0, sizeof buf);
+            CHECK(sc_file_pread(f, buf, (size_t)n, 0) == 0);
+            CHECK(strstr(buf, "a line with a number: 42") != NULL);
+
+            /* The long line arrived short, ended in the marker, and did not
+               run past the buffer it was formatted in. */
+            cut = strstr(buf, " [cut]");
+            CHECK(cut != NULL);
+            if (cut) {
+                CHECK(cut[6] == '\n');
+                CHECK(n < 4096);
+            }
+        }
+        sc_file_close(f);
+    }
+    sc_file_remove(NAME);
+    CHECK(sc_file_open_read(NAME) == NULL);
 }
 
 /* A refused write says why, the way a refused read has for a long time.
@@ -6066,6 +6198,7 @@ void sc_tests_interaction(void)
     test_stats_says_who_answered();
     test_wsl_path_is_named_as_one();
     test_write_failure_says_why();
+    test_log_name_is_utf8();
     test_blind_backend();
     test_pan_zoom();
     test_appearance();

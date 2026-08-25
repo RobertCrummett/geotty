@@ -286,6 +286,32 @@ char **sc_argv_utf8(int argc, char **argv, int *out_argc)
     return out;
 }
 
+char *sc_getenv_utf8(const char *name)
+{
+    WCHAR *wname = to_wide(name);
+    DWORD  n;
+    WCHAR *wval;
+    char  *out;
+    int    m;
+
+    if (!wname) return NULL;
+    /* Ask for the length first: the value may be longer than any buffer
+       worth guessing at, and a PATH-sized log directory is not absurd. */
+    n = GetEnvironmentVariableW(wname, NULL, 0);
+    if (n == 0) { free(wname); return NULL; }        /* unset */
+    wval = sc_xmalloc((size_t)n * sizeof *wval);
+    n = GetEnvironmentVariableW(wname, wval, n);
+    free(wname);
+    if (n == 0 || wval[0] == 0) { free(wval); return NULL; }
+
+    m = WideCharToMultiByte(CP_UTF8, 0, wval, -1, NULL, 0, NULL, NULL);
+    if (m <= 0) { free(wval); return NULL; }
+    out = sc_xmalloc((size_t)m);
+    WideCharToMultiByte(CP_UTF8, 0, wval, -1, out, m, NULL, NULL);
+    free(wval);
+    return out;
+}
+
 int sc_file_remove(const char *path)
 {
     WCHAR *w = to_wide(path);

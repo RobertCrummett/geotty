@@ -71,6 +71,14 @@ int sc_file_remove(const char *path);
    process, like the arguments it replaces. */
 char **sc_argv_utf8(int argc, char **argv, int *out_argc);
 
+/* One environment variable as UTF-8, or NULL if it is unset or empty.  The C
+   library's getenv has the same trouble as its argv: on Windows it encodes
+   the value in the process code page, so a path through a home directory
+   named Muller with an umlaut comes back in bytes that are not UTF-8 and
+   every path function downstream is handed nonsense.  The result is owned by
+   the caller and must be freed. */
+char *sc_getenv_utf8(const char *name);
+
 /* ---------------------------------------------------------------- threads */
 
 typedef struct sc_thread sc_thread;

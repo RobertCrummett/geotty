@@ -167,7 +167,15 @@ int main(int argc, char **argv)
 
     /* Nothing can be printed while the alternate screen is up, so anything we
        would want to know about a run goes here instead.  Unset means off. */
-    sc_log_open(getenv("SCINTILLA_LOG"));
+    {
+        /* Not getenv: the value is a path, and on Windows getenv hands back
+           the process code page rather than the UTF-8 the rest of this
+           program speaks. */
+        char *lp = sc_getenv_utf8("SCINTILLA_LOG");
+
+        sc_log_open(lp);
+        free(lp);
+    }
 
     for (i = 1; i < argc; i++) {
         const char *arg = argv[i];

@@ -489,10 +489,20 @@ static void field_add(sc_fields *fs, int rank, const char *fmt, ...)
  * `cols` of 0 means there is no window to fit into -- a log line, or a
  * script's standard output -- and every field is kept.
  *
- * Widths are counted in bytes rather than columns, which over-counts a
- * non-ASCII filename and so drops one field sooner than strictly necessary.
- * The final clip in sc_term_put_clipped counts properly; being a column
- * pessimistic here costs nothing and keeps this loop simple. */
+ * Widths are counted in bytes rather than columns.  That over-counts a
+ * non-ASCII filename and so may drop one field sooner than strictly
+ * necessary -- and it is not merely a cheap approximation, it is what makes
+ * a wide character safe here.  A UTF-8 byte count is never less than the
+ * display width: one byte per column for ASCII, two bytes for a one-column
+ * accented letter, three for a two-column CJK ideograph, four for a
+ * two-column emoji, and two or three for a combining mark that occupies
+ * none.  So a line that fits in `cols` bytes fits in `cols` columns, always.
+ *
+ * Counting characters instead would look more correct and would be wrong in
+ * the one direction that matters: four CJK characters are four characters
+ * and eight columns, and a status line built to that measure runs off the
+ * end of the window.  Photographed with a CJK dataset name at 72 columns to
+ * be sure of it. */
 static void fields_join(const sc_fields *fs, char *out, int outsz, int cols)
 {
     int keep[SC_NFIELD];
