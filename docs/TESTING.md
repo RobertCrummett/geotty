@@ -98,6 +98,16 @@ through the real parser into the real handlers:
   emits no foreground at all; that two colours in a cell survive exactly; and
   that a grid whose size is not a multiple of the cell reads nothing out of
   bounds
+- that the status line is not a stale copy of what the viewer is doing. It
+  reads the current dataset's slot rather than the live working set, because
+  while swiping it answers for the side the cursor is on -- and the keys that
+  change a colormap or a contrast change the working set. The two had parted:
+  `c` drew the new colormap and the readout went on naming the old one, which
+  is invisible in a screenshot of a picture that looks right. Checked through
+  both the key path and the command path, for the colormap, the invert marker
+  and both ends of the contrast window. A transient message wins over the
+  readout until the next keystroke, so the test clears it first, which is what
+  the next redraw does
 - that panning cannot lose the data. Eight presses of `l` at the fitted zoom
   used to leave a black window, a readout saying `--` and a selection
   reporting 'nothing inside'; the clamp allowed half a screen of overshoot in

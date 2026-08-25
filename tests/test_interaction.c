@@ -1330,6 +1330,82 @@ static unsigned app_fingerprint(const sc_app *a)
  * the aspect *and* bring the scale with it -- the fit depends on the pixel
  * shape, and changing one without the other draws the dataset smaller than
  * the window it was fitted to. */
+/* The status line reports what the viewer is actually doing.
+ *
+ * It reads the current dataset's slot rather than the live working set,
+ * because while swiping it has to answer for the side the cursor is on -- and
+ * the keys that change a colormap or a contrast change the working set.  The
+ * two parted: pressing `c` drew the new colormap and the readout went on
+ * naming the old one, which is invisible in a screenshot of a picture that
+ * looks right.
+ *
+ * A key that says something also leaves a transient message, and a message
+ * wins over the readout until the next keystroke -- so the message is cleared
+ * here before asking, which is what a redraw after the next key does. */
+static void test_status_is_live(void)
+{
+    sc_app a;
+    sc_buf out;
+
+    sc_test_group("the status line is not a stale copy");
+    write_ramp(TMPFILE, 64, 64);
+    if (open_app(&a) != 0) return;
+    memset(&out, 0, sizeof out);
+
+/* The readout, with any transient message got out of the way first. */
+#define READOUT(s) (a.status[0] = 0, sc_buf_clear(&out),        \
+                    sc_app_print(&a, "status", &out) == 0 &&    \
+                    memmem_ascii(out.data, out.len, (s)))
+
+    CHECK(READOUT("gray"));              /* the fixture opens with gray */
+
+    keys(&a, "c");
+    /* First: the message really does win, which is why the macro clears it. */
+    sc_buf_clear(&out);
+    CHECK(sc_app_print(&a, "status", &out) == 0);
+    CHECK(memmem_ascii(out.data, out.len, "cmap "));
+    /* Then: the readout underneath names the colormap now in force. */
+    CHECK(READOUT(a.cmap->name));
+    CHECK(!READOUT("gray"));
+
+    /* By command too, which is the path a script uses. */
+    CHECK(sc_app_command(&a, "cmap turbo") == 0);
+    CHECK(READOUT("turbo"));
+
+    /* The invert marker is part of the same copy. */
+    keys(&a, "i");
+    CHECK(READOUT("turbo!"));
+    keys(&a, "i");
+    CHECK(!READOUT("turbo!"));
+    CHECK(READOUT("turbo"));
+
+    /* So is the contrast window.  Stretching to the screen has to show in the
+       range the line prints, not only in the message it leaves behind. */
+    {
+        char want[64];
+        keys(&a, "a");
+        snprintf(want, sizeof want, "%.4g", a.vmin);
+        CHECK(READOUT(want));
+        snprintf(want, sizeof want, "%.4g", a.vmax);
+        CHECK(READOUT(want));
+    }
+
+    /* Widening moves it again, and the line follows. */
+    {
+        char want[64];
+        double was_lo = a.vmin;
+        keys(&a, "]");
+        CHECK(a.vmin != was_lo);
+        snprintf(want, sizeof want, "%.4g", a.vmin);
+        CHECK(READOUT(want));
+    }
+
+#undef READOUT
+    sc_buf_free(&out);
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_cell_override(void)
 {
     sc_app a;
@@ -3762,6 +3838,7 @@ void sc_tests_interaction(void)
     test_sextant_chart();
     test_sextant();
     test_all_nodata();
+    test_status_is_live();
     test_cell_override();
     test_every_command_implemented();
     test_every_option_documented();

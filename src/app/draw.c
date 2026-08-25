@@ -506,6 +506,14 @@ void status_text(sc_app *a, char *out, int outsz, int wait)
     sc_readout ro;
     int n;
 
+    /* The readout answers per dataset rather than from the live working set,
+       because while swiping it has to answer for the side the cursor is on.
+       That makes the current dataset's slot part of what this line reads --
+       and the keys that change a colormap or a contrast change the working
+       set, not the slot.  Without this the line reported the colormap and
+       the range as they were before the last `c`, `i`, `a` or `:cmap`. */
+    save_dataset(a);
+
     probe_readout(a, wait, &ro);
     probe = ro.ds;
     snprintf(valtxt, sizeof valtxt, "%s", ro.valtxt);
