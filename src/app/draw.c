@@ -396,7 +396,7 @@ void render_help(sc_app *a)
     } else if (a->help_which) {
         sc_help_render((const sc_help_topic *)a->help_which, &raw);
     } else {
-        sc_help_render_index(&raw);
+        sc_help_render_index(&raw, 1);
     }
 
     a->help.len = 0;

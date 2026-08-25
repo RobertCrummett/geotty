@@ -1105,6 +1105,66 @@ static void test_open_failures(void)
     err[0] = 0;
     r = sc_raster_open("no_such_file_here.tif", err, sizeof err);
     CHECK(strstr(err, "no_such_file_here.tif") != NULL);
+
+    /* A file that is not one of ours: what it appears to be, and what to do
+       about it.  These are the files people in this line of work actually
+       have on disk, and "not a raster" would send every one of them back to
+       look at their command line rather than at the file. */
+    {
+        static const struct {
+            const char *name;
+            const char *head;
+            size_t      n;
+            const char *says;
+            const char *advises;
+        } CASES[] = {
+            { "sniff_png.bin",  "\x89PNG\r\n\x1a\n",  8, "a PNG",
+              "gdal_translate" },
+            { "sniff_zip.bin",  "PK\x03\x04zzzz",       8, "zip archive",
+              "unpack it first" },
+            { "sniff_gz.bin",   "\x1f\x8bzzzzzz",       8, "gzip",
+              "unpack it first" },
+            { "sniff_grd.bin",  "DSAA\n10 10",           9, "Surfer",
+              "gdal_translate" },
+            { "sniff_asc.bin",  "ncols 40\n",            9, "ESRI ASCII",
+              "gdal_translate" },
+            { "sniff_html.bin", "<!DOCTYPE html>",       15, "HTML",
+              NULL },
+            { "sniff_exe.bin",  "MZ\x90\x00zzzz",        8, "Windows program",
+              NULL },
+            /* Not recognised, and not text: the bytes themselves are the
+               most useful thing left to say -- and the converter is still
+               worth offering, because an unknown binary may well be a format
+               gdal reads and this one does not. */
+            { "sniff_odd.bin",  "\x01\x02\x03\x04zzzz", 8, "starts 01 02 03 04",
+              "gdal_translate" },
+        };
+        size_t i;
+
+        for (i = 0; i < sizeof CASES / sizeof CASES[0]; i++) {
+            FILE *fp = fopen(CASES[i].name, "wb");
+
+            CHECK(fp != NULL);
+            if (!fp) continue;
+            fwrite(CASES[i].head, 1, CASES[i].n, fp);
+            fclose(fp);
+
+            err[0] = 0;
+            r = sc_raster_open(CASES[i].name, err, sizeof err);
+            CHECK(r == NULL);
+            if (!strstr(err, CASES[i].says))
+                printf("  %s: %s\n", CASES[i].name, err);
+            CHECK(strstr(err, CASES[i].says) != NULL);
+            CHECK(strstr(err, CASES[i].name) != NULL);
+            if (CASES[i].advises)
+                CHECK(strstr(err, CASES[i].advises) != NULL);
+            else
+                /* Nothing to suggest is better than a confident suggestion
+                   that cannot work: gdal_translate on an executable. */
+                CHECK(strstr(err, "gdal_translate") == NULL);
+            sc_file_remove(CASES[i].name);
+        }
+    }
 }
 
 void sc_tests_tiff(void)

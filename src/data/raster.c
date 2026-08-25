@@ -155,6 +155,77 @@ int sc_raster_estimate_range(sc_raster *r, double *vmin, double *vmax)
     return 0;
 }
 
+/* What a file that is not one of ours appears to be, and what to do about it.
+ *
+ * Worth the table because of what people actually have on disk in this line of
+ * work: a Surfer grid, an ESRI ASCII grid, a downloaded archive, or -- the one
+ * that wastes an afternoon -- an HTML error page saved under the name of the
+ * dataset it failed to fetch.  "not a raster" sends somebody to look at their
+ * command line.  "it looks like HTML" sends them to look at the file, which is
+ * where the answer is.
+ *
+ * The advice differs by as much as the diagnosis does.  An archive wants
+ * unpacking, not converting, and telling somebody to run gdal_translate on
+ * their .zip is worse than saying nothing: it is confident and wrong. */
+enum { ADV_GDAL, ADV_UNPACK, ADV_NONE };
+
+static const char *looks_like(const uint8_t *m, int *advice)
+{
+    static const struct {
+        const char *magic;
+        int         n;
+        const char *what;
+        int         advice;
+    } K[] = {
+        { "\x89PNG\r\n\x1a\n",  8, "a PNG",                    ADV_GDAL },
+        { "\xff\xd8\xff",       3, "a JPEG",                   ADV_GDAL },
+        { "GIF8",               4, "a GIF",                    ADV_GDAL },
+        { "%PDF",               4, "a PDF",                    ADV_NONE },
+        { "PK\x03\x04",         4, "a zip archive",            ADV_UNPACK },
+        { "\x1f\x8b",           2, "gzip-compressed",          ADV_UNPACK },
+        { "BZh",                3, "bzip2-compressed",         ADV_UNPACK },
+        { "\xfd" "7zXZ",        6, "xz-compressed",            ADV_UNPACK },
+        { "\x28\xb5\x2f\xfd",   4, "zstd-compressed",          ADV_UNPACK },
+        { "7z\xbc\xaf",         4, "a 7-zip archive",          ADV_UNPACK },
+        { "\x89HDF\r\n\x1a\n",  8, "HDF5",                     ADV_GDAL },
+        { "CDF\x01",            4, "NetCDF",                   ADV_GDAL },
+        { "CDF\x02",            4, "NetCDF",                   ADV_GDAL },
+        { "GRIB",               4, "GRIB",                     ADV_GDAL },
+        { "SIMPLE",             6, "FITS",                     ADV_GDAL },
+        { "DSAA",               4, "a Surfer ASCII grid",      ADV_GDAL },
+        { "DSBB",               4, "a Surfer 6 binary grid",   ADV_GDAL },
+        { "DSRB",               4, "a Surfer 7 binary grid",   ADV_GDAL },
+        { "ncols",              5, "an ESRI ASCII grid",       ADV_GDAL },
+        { "NCOLS",              5, "an ESRI ASCII grid",       ADV_GDAL },
+        { "<?xml",              5, "XML",                      ADV_NONE },
+        { "<!DOC",              5, "HTML -- a failed download, perhaps",
+                                                               ADV_NONE },
+        { "<html",              5, "HTML -- a failed download, perhaps",
+                                                               ADV_NONE },
+        { "MZ",                 2, "a Windows program",        ADV_NONE },
+        { "\x7f" "ELF",         4, "an ELF binary",            ADV_NONE },
+    };
+    size_t i;
+
+    *advice = ADV_GDAL;
+    for (i = 0; i < sizeof K / sizeof K[0]; i++) {
+        if (memcmp(m, K[i].magic, (size_t)K[i].n) == 0) {
+            *advice = K[i].advice;
+            return K[i].what;
+        }
+    }
+
+    /* Nothing recognised.  Printable ASCII in the first eight bytes is worth
+       saying anyway: most text formats are somebody's own, and knowing it is
+       text is most of the way to knowing what to do with it. */
+    for (i = 0; i < 8; i++) {
+        if (!((m[i] >= 0x20 && m[i] < 0x7f) || m[i] == '\t' ||
+              m[i] == '\r' || m[i] == '\n'))
+            return NULL;
+    }
+    return "text";
+}
+
 /* Formats are told apart by their first bytes.  Extensions are a hint, not a
    fact -- a GeoTIFF may be called .tif, .tiff, .gtiff or nothing at all, and a
    file with the wrong extension should still open. */
@@ -184,7 +255,36 @@ sc_raster *sc_raster_open(const char *path, char *err, int errsz)
         (magic[0] == 'M' && magic[1] == 'M'))
         return sc_geotiff_open(path, err, errsz);
 
-    snprintf(err, (size_t)errsz,
-             "%s: not a scintilla raster or a TIFF", path);
+    {
+        int         advice;
+        const char *seems = looks_like(magic, &advice);
+        char        head[64];
+
+        /* Say what it is, or failing that what it starts with -- four bytes
+           somebody can look up is better than a refusal with no evidence in
+           it. */
+        if (seems)
+            snprintf(head, sizeof head, "it looks like %s", seems);
+        else
+            snprintf(head, sizeof head, "it starts %02x %02x %02x %02x",
+                     magic[0], magic[1], magic[2], magic[3]);
+
+        /* The command is spelled out with this file's name in it, the way the
+           overview advice is, because a suggestion you have to assemble is a
+           suggestion you have to think about. */
+        if (advice == ADV_GDAL)
+            snprintf(err, (size_t)errsz,
+                     "%s: not a scintilla raster or a TIFF -- %s.  "
+                     "gdal_translate -of GTiff %s out.tif converts most "
+                     "things", path, head, path);
+        else if (advice == ADV_UNPACK)
+            snprintf(err, (size_t)errsz,
+                     "%s: not a scintilla raster or a TIFF -- %s, so unpack "
+                     "it first", path, head);
+        else
+            snprintf(err, (size_t)errsz,
+                     "%s: not a scintilla raster or a TIFF -- %s",
+                     path, head);
+    }
     return NULL;
 }

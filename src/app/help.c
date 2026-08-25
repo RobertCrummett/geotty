@@ -738,6 +738,13 @@ static const sc_help_topic TOPICS[] = {
 "download would show as a survey with a hole in it -- a claim about the\n"
 "ground made out of a fact about the file.  Copy it again.\n"
 "\n"
+"A file that is neither is refused by what is inside it rather than by what\n"
+"it is called, and the message says what it appears to be: a Surfer grid, an\n"
+"ESRI ASCII grid, HDF5, a zip that wants unpacking first, or the HTML error\n"
+"page a failed download leaves behind under the name of the dataset it did\n"
+"not fetch.  Where converting would help, it names the command with the file\n"
+"already in it.\n"
+"\n"
 "For a file this cannot open -- a JPEG or ZSTD GeoTIFF today -- GDAL is a\n"
 "companion program, not a dependency:\n"
 "\n"
@@ -1075,14 +1082,24 @@ void sc_help_render_commands(sc_buf *out)
     }
 }
 
-void sc_help_render_index(sc_buf *out)
+void sc_help_render_index(sc_buf *out, int for_panel)
 {
     int i, n;
     const sc_help_topic *t = sc_help_table(&n);
 
     sc_buf_printf(out, "  scintilla -- a terminal raster viewer\n\n");
-    sc_buf_printf(out, "  :h TOPIC   opens one of these; the letters before\n");
-    sc_buf_printf(out, "             the bracket are enough\n\n");
+    if (for_panel) {
+        sc_buf_printf(out, "  :h TOPIC   opens one of these; the letters "
+                           "before\n             the bracket are enough\n\n");
+    } else {
+        /* Printed into a shell rather than drawn in a panel, so it says how
+           to run the program and how to read a topic from out here.  It used
+           to say "q or Escape closes this", to somebody with nothing open. */
+        sc_buf_printf(out, "      rv [options] FILE...\n\n");
+        sc_buf_printf(out, "  rv --help TOPIC   prints one of these; the "
+                           "letters before\n                    the bracket "
+                           "are enough\n\n");
+    }
     for (i = 0; i < n; i++) {
         char spelled[40];
         int  len = (int)strlen(t[i].name);
@@ -1094,8 +1111,13 @@ void sc_help_render_index(sc_buf *out)
                      t[i].name, t[i].name + t[i].least);
         sc_buf_printf(out, "    %-14s %s\n", spelled, t[i].title);
     }
-    sc_buf_printf(out, "\n  q or Escape closes this.  j k scroll, "
-                       "Ctrl-F Ctrl-B page.\n");
+    if (for_panel)
+        sc_buf_printf(out, "\n  q or Escape closes this.  j k scroll, "
+                           "Ctrl-F Ctrl-B page.\n");
+    else
+        sc_buf_printf(out, "\n  rv --help all prints every topic at once.  "
+                           "Inside the viewer, :h\n  opens this list and "
+                           ":h TOPIC opens one.\n");
 }
 
 /* Bodies carry @KEYS@ and @COMMANDS@ where a generated table belongs, so the

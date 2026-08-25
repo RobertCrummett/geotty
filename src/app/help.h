@@ -62,7 +62,11 @@ int sc_cmd_complete(char *buf, int bufsz, const char **amb, int maxamb);
 void sc_help_render(const sc_help_topic *t, sc_buf *out);
 
 /* The index: what topics exist, one per line. */
-void sc_help_render_index(sc_buf *out);
+/* The list of topics.  `for_panel` decides which of two audiences it is
+   addressed to: the panel inside the viewer, where the useful advice is which
+   keys close and scroll it, or a shell, where it is how to run the program
+   and how to read a topic without starting it. */
+void sc_help_render_index(sc_buf *out, int for_panel);
 
 /* Every command, formatted as the `commands` topic shows them. */
 void sc_help_render_commands(sc_buf *out);

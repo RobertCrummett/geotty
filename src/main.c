@@ -22,10 +22,10 @@ static void print_help(const char *topic)
     memset(&out, 0, sizeof out);
 
     if (!topic || !*topic) {
-        sc_help_render_index(&out);
+        sc_help_render_index(&out, 0);
     } else if (strcmp(topic, "all") == 0) {
         const sc_help_topic *t = sc_help_table(&n);
-        sc_help_render_index(&out);
+        sc_help_render_index(&out, 0);
         for (i = 0; i < n; i++) {
             sc_buf_printf(&out, "\n\n");
             sc_help_render(&t[i], &out);

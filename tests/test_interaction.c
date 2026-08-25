@@ -1817,18 +1817,54 @@ static void test_manual_fits_eighty(void)
         }
     }
 
-    /* And the index, which is rendered by a different function. */
-    sc_buf_clear(&out);
-    sc_help_render_index(&out);
+    /* And the index, which is rendered by a different function, in two forms
+       for two audiences. */
     {
-        const char *p = (const char *)out.data, *end = p + out.len;
-        while (p < end) {
-            const char *nl = memchr(p, '\n', (size_t)(end - p));
-            int len = (int)((nl ? nl : end) - p);
-            CHECK(len <= 78);
-            if (!nl) break;
-            p = nl + 1;
+        int form;
+
+        for (form = 0; form < 2; form++) {
+            const char *p, *end;
+
+            sc_buf_clear(&out);
+            sc_help_render_index(&out, form);
+            p = (const char *)out.data;
+            end = p + out.len;
+            while (p < end) {
+                const char *nl = memchr(p, '\n', (size_t)(end - p));
+                int len = (int)((nl ? nl : end) - p);
+                CHECK(len <= 78);
+                if (!nl) break;
+                p = nl + 1;
+            }
         }
+    }
+
+    /* The panel form tells you how to get out of it.  The printed form must
+       not: `rv --help` used to end with "q or Escape closes this", addressed
+       to somebody with nothing open, and never said how to run the program at
+       all.  Two audiences, and the wrong advice for one of them is worse than
+       none. */
+    sc_buf_clear(&out);
+    sc_help_render_index(&out, 1);
+    CHECK(memmem_ascii(out.data, out.len, "Escape closes this"));
+    CHECK(memmem_ascii(out.data, out.len, ":h TOPIC"));
+    CHECK(!memmem_ascii(out.data, out.len, "rv [options]"));
+
+    sc_buf_clear(&out);
+    sc_help_render_index(&out, 0);
+    CHECK(!memmem_ascii(out.data, out.len, "Escape closes this"));
+    CHECK(memmem_ascii(out.data, out.len, "rv [options] FILE"));
+    CHECK(memmem_ascii(out.data, out.len, "rv --help TOPIC"));
+    CHECK(memmem_ascii(out.data, out.len, "rv --help all"));
+
+    /* Both forms list every topic, whatever else differs. */
+    {
+        const sc_help_topic *tt;
+        int nn, k;
+
+        tt = sc_help_table(&nn);
+        for (k = 0; k < nn; k++)
+            CHECK(memmem_ascii(out.data, out.len, tt[k].title));
     }
 
     /* The check has to be near the limit to be worth anything: if the widest
