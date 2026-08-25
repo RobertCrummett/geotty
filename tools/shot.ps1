@@ -36,6 +36,15 @@
 # than a key repeat, which is what makes a burst of them look like a held
 # key to anything measuring the gaps.
 #
+# It reaches WezTerm and mintty and does NOT reach Windows Terminal: twenty
+# keys posted there produced no frames at all, while the same twenty produced
+# twenty-two in mintty.  Windows Terminal's top-level window is a frame around
+# a child control, and WM_CHAR posted to the frame never reaches the control.
+# Finding that child and posting to it would fix it and has not been done,
+# because nothing needs driving in Windows Terminal yet.  Written down so that
+# the next person to try does not spend the afternoon concluding the feature
+# under test is broken when it is the keystrokes that never arrived.
+#
 # Finding the right window is the whole safety story here.  Processes are the
 # wrong handle for it: WezTerm frequently puts a new window inside an already
 # running wezterm-gui process, so no new process appears, and a process exposes
@@ -373,7 +382,15 @@ function Close-Shot {
             Start-Sleep -Milliseconds 250
         }
         if ([W]::IsWindow($hwnd) -and $owner -ne 0) {
-            Write-Host "window did not close on request; ending process $owner"
+            # Said only where it is news.  mintty refuses WM_CLOSE every
+            # single time -- it is the reason the paragraph above exists --
+            # so announcing it on every capture puts twenty-one warnings in
+            # a matrix run that is going perfectly, and a warning that is
+            # always there is one people stop reading.  Anywhere else it has
+            # not happened before and is worth knowing.
+            if ($Terminal -ne "mintty") {
+                Write-Host "window did not close on request; ending process $owner"
+            }
             try { Stop-Process -Id $owner -Force -ErrorAction Stop } catch {}
         }
     }

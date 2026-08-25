@@ -793,6 +793,26 @@ a working frame, and looks like a grid of question marks when you zoom in.
 `-Keep` leaves the captures on disk for when a text backend is what is in
 doubt.
 
+What the three targets actually cost, measured through the log with
+`SCINTILLA_FRAME_LOG_MS=0` so that every frame is recorded rather than only
+the slow ones. Each is the backend the viewer chose for itself, panning a
+65536x65536 float32 raster with nothing left to read from disk:
+
+| terminal | backend | framebuffer | a frame |
+|---|---|---|---|
+| WezTerm | iterm | 2640x1419 | 65 ms full, 17.5 ms at half detail |
+| Windows Terminal | sixel | 1200x580 | 20-21 ms |
+| mintty | quadrant | 200x58 | 1.6-2.2 ms |
+
+The spread is not the terminals being fast or slow. It is the size of the
+framebuffer, which is the window in cells times the cell in pixels, and the
+cell is what differs: WezTerm reports a real 22x43, Windows Terminal a
+nominal 10x20 whatever the font, and a text backend defines its own. A pixel
+backend sends the whole picture every frame, so the bytes follow the
+framebuffer and the write follows the bytes. Half-detail frames engage only
+above 24 ms, which is why the first row has them and the other two do not --
+and why nothing was given up on a terminal that did not need it.
+
 When what is in doubt is the *terminal* rather than the viewer, photograph
 something with nothing else in it. `tools\mksixel.py` writes a solid Sixel
 rectangle of an exact size, which `type` can hand to a terminal directly:
