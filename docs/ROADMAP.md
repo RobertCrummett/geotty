@@ -349,8 +349,18 @@ written once for both. Measured before and after: 3.75 ms against 3.77, so the
 factoring was free.
 
 What remains in Phase D is **splits** -- two independently navigable panes,
-where the view becomes per-pane. `render_band` is the primitive; what is
-missing is the data layout, which `REVIEW.md` describes.
+where the view becomes per-pane. `CLAUDE.md` requires writing down what breaks
+before building it, and that is now
+[`docs/SPLITS.md`](SPLITS.md). Its conclusion is **not yet**: the cost is
+concentrated in unwinding the working set that keeps the current dataset's
+fields directly in `sc_app`, and the benefit is one use case -- an overview
+beside a detail -- that nothing has asked for. `tab`, the swipe and `:diff`
+cover comparing two surveys, and `:diff` arrived after that document was
+outlined and covers more of the real need than a split would.
+
+The document records the order to build it in if that changes, and the one
+thing that would change it: something concrete wanting two views that move
+independently.
 
 ## The first objective is met
 
@@ -438,5 +448,7 @@ argument.
   `float32`. Scale and offset are still not read; no file has needed them
   here yet.
 - **Sextants by default.** Preference: yes, once the probe exists.
-- **A second pane.** Preference: not until Phase D, and then only after writing
-  down what breaks in `app.c` when a second one appears.
+- ~~**A second pane.**~~ Written down, in [`SPLITS.md`](SPLITS.md), and
+  settled for now: not yet. Three cheaper things already put two datasets in
+  front of a user, and the one case they miss -- two views moving
+  independently -- has not been asked for. The analysis stands ready if it is.

@@ -384,5 +384,6 @@ is how you tell a drawing problem from a terminal problem in one command.
 - [`docs/ROADMAP.md`](docs/ROADMAP.md) — the goal, the plan, and what is broken
 - [`docs/REVIEW.md`](docs/REVIEW.md) — the architecture, evaluated at the first objective
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — layers and the frame path
+- [`docs/SPLITS.md`](docs/SPLITS.md) — what a second pane would cost, and why not yet
 - [`docs/FORMAT.md`](docs/FORMAT.md) — the `.rvr` byte layout
 - [`docs/TESTING.md`](docs/TESTING.md) — how this is tested, and by hand
