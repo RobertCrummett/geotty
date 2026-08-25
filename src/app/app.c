@@ -114,6 +114,86 @@ static int set_readout(sc_app *a, int latlon)
     return 0;
 }
 
+/* --------------------------------------------------------------- datasets */
+
+static void save_dataset(sc_app *a)
+{
+    sc_dataset *d = &a->ds[a->cur];
+
+    d->raster = a->raster;
+    d->cache = a->cache;
+    d->proj = a->proj;
+    d->cmap = a->cmap;
+    d->vmin = a->vmin;
+    d->vmax = a->vmax;
+    d->invert = a->invert;
+    d->readout_latlon = a->readout_latlon;
+    d->clip_lo = a->clip_lo;
+    d->clip_hi = a->clip_hi;
+}
+
+static void load_dataset(sc_app *a)
+{
+    const sc_dataset *d = &a->ds[a->cur];
+
+    a->raster = d->raster;
+    a->cache = d->cache;
+    a->proj = d->proj;
+    a->cmap = d->cmap;
+    a->vmin = d->vmin;
+    a->vmax = d->vmax;
+    a->invert = d->invert;
+    a->readout_latlon = d->readout_latlon;
+    a->clip_lo = d->clip_lo;
+    a->clip_hi = d->clip_hi;
+}
+
+/* Moves the view from one raster's pixels to another's, keeping the place on
+   the ground rather than the place in the array.
+ *
+ * Two surveys of the same area are compared by flipping between them, and
+ * that is only a comparison if the second arrives showing the same ground at
+ * the same size.  Where either raster has no geotransform there is no ground
+ * to speak of, and the pixel coordinates are kept unchanged -- which is the
+ * right answer for two rasters of the same shape and the only available one
+ * otherwise. */
+static void relink_view(sc_app *a, const sc_raster *from, const sc_raster *to)
+{
+    double wx, wy, px_from, px_to;
+    sc_geotransform inv;
+
+    if (!from || !to || from == to) return;
+    px_from = sc_gt_pixel_width(&from->gt);
+    px_to = sc_gt_pixel_width(&to->gt);
+    if (!(px_from > 0.0) || !(px_to > 0.0)) return;
+
+    /* An identity transform means the file said nothing about where it is. */
+    if (sc_gt_is_identity(&from->gt) || sc_gt_is_identity(&to->gt)) return;
+    if (sc_gt_invert(&to->gt, &inv) != 0) return;
+
+    sc_gt_apply(&from->gt, a->view.cx, a->view.cy, &wx, &wy);
+    sc_gt_apply(&inv, wx, wy, &a->view.cx, &a->view.cy);
+    /* scale is raster pixels per screen pixel, and a raster pixel is a
+       different size on the ground in each file. */
+    a->view.scale *= px_from / px_to;
+}
+
+static int switch_dataset(sc_app *a, int to)
+{
+    sc_raster *from;
+
+    if (to < 0 || to >= a->nds || to == a->cur) return -1;
+    save_dataset(a);
+    from = a->raster;
+    a->cur = to;
+    load_dataset(a);
+    relink_view(a, from, a->raster);
+    sc_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
+    sc_view_clamp(&a->view, a->raster->width, a->raster->height);
+    a->dirty = 1;
+    return 0;
+}
+
 /* --------------------------------------------------------------- geometry */
 
 /* Keeps the backend's idea of a screen pixel and the view's idea of its shape
@@ -318,6 +398,30 @@ int sc_app_command(sc_app *a, const char *line)
         status(a, "wrote %s  (%dx%d)", rest, a->img.w, a->img.h);
         return 0;
     }
+    if (strcmp(verb, "next") == 0 || strcmp(verb, "prev") == 0 ||
+        strcmp(verb, "ds") == 0) {
+        int to;
+
+        if (a->nds < 2) {
+            status(a, "only one dataset is open");
+            return -1;
+        }
+        if (strcmp(verb, "ds") == 0) {
+            double v;
+            if (parse_double(rest, &v) != 0 || v < 1 || v > a->nds) {
+                status(a, "dataset must be between 1 and %d", a->nds);
+                return -1;
+            }
+            to = (int)v - 1;
+        } else {
+            int step = strcmp(verb, "next") == 0 ? 1 : a->nds - 1;
+            to = (a->cur + step) % a->nds;
+        }
+        if (to == a->cur) return 0;
+        switch_dataset(a, to);
+        status(a, "%d/%d  %s", a->cur + 1, a->nds, a->raster->name);
+        return 0;
+    }
     if (strcmp(verb, "cell") == 0) {
         double cw, ch;
         char  *sp2;
@@ -407,6 +511,7 @@ int sc_app_command(sc_app *a, const char *line)
         }
         a->cache = sc_cache_create(a->raster, a->cache_bytes, a->workers);
         set_full_range(a);
+        save_dataset(a);      /* the slot holds the new cache and range */
         a->dirty = 1;
         status(a, "band %d of %d", n, a->raster->nbands);
         return 0;
@@ -703,6 +808,16 @@ static void handle_event(sc_app *a, const sc_input_event *ev)
         case SC_K_DOWN:  handle_char(a, ev->mods & SC_MOD_SHIFT ? 'J' : 'j', 0); break;
         case SC_K_PGUP:  pan(a, 0, -PAN_STEP_FAST, 0); break;
         case SC_K_PGDN:  pan(a, 0,  PAN_STEP_FAST, 0); break;
+        /* Tab is the byte 0x09, which is also Ctrl-I; the parser resolves it
+           to SC_K_TAB before the Ctrl-letter rule, so this is where both
+           spellings arrive. */
+        case SC_K_TAB:
+            if (a->nds > 1) sc_app_command(a, "next");
+            else            status(a, "only one dataset is open");
+            break;
+        case SC_K_BACKTAB:
+            if (a->nds > 1) sc_app_command(a, "prev");
+            break;
         case SC_K_HOME:  fit_view(a); after_move(a); break;
         case SC_K_ESC:   a->count = 0; a->pending_op = 0; a->status[0] = 0; break;
         default: break;
@@ -769,11 +884,15 @@ static void draw_status(sc_app *a, sc_buf *out)
         return;
     }
 
-    /* The band is shown only when there is a choice, so a single-band file --
-       which is most of them -- does not carry a permanent "b1/1". */
-    char band[24] = "";
-    if (a->raster->nbands > 1)
-        snprintf(band, sizeof band, "  b%d/%d",
+    /* Shown only when there is a choice, so the usual case -- one file, one
+       band -- does not carry a permanent "1/1  b1/1". */
+    char band[40] = "";
+    int  bn = 0;
+
+    if (a->nds > 1)
+        bn = snprintf(band, sizeof band, "  %d/%d", a->cur + 1, a->nds);
+    if (a->raster->nbands > 1 && bn >= 0 && bn < (int)sizeof band)
+        snprintf(band + bn, sizeof band - (size_t)bn, "  b%d/%d",
                  a->raster->band + 1, a->raster->nbands);
 
     n = snprintf(left, sizeof left,
@@ -812,7 +931,8 @@ static void draw_info(sc_app *a, sc_buf *out)
        the panel loses its last lines rather than its status line. */
     #define INFO(...) do {                                                if (row < a->term.rows) {                                             snprintf(line, sizeof line, __VA_ARGS__);                         sc_term_move(out, row, 3);                                        sc_buf_printf(out, "%.*s", a->term.cols - 4, line);           }                                                                 row++;                                                        } while (0)
 
-    INFO("%s", r->name);
+    if (a->nds > 1) INFO("%s   (%d of %d open)", r->name, a->cur + 1, a->nds);
+    else            INFO("%s", r->name);
     row++;
     INFO("  %lld x %lld  %s", (long long)r->width, (long long)r->height,
          r->dtname[0] ? r->dtname : sc_dt_name(r->dt));
@@ -879,9 +999,10 @@ static void draw_help(sc_app *a, sc_buf *out)
         "  p        degrees    b        colour bar",
         "  I        file info  x        recentre",
         "  m{k} '{k}  marks    Ctrl-L   redraw",
-        "  :        command    q        quit",
+        "  tab      next file  :        command",
+        "  q        quit",
         "",
-        "  :write FILE.png  :info  :band N",
+        "  :write FILE.png  :info  :band N  :next :prev",
         "  :crs latlon|file  :cmap NAME  :bar",
         "  :range MIN MAX  :auto LO HI  :fit",
         "  :zoom S  :goto 27.3S 147.3E  :gfx NAME",
@@ -1048,24 +1169,52 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
 
     memset(a, 0, sizeof *a);
 
-    a->raster = sc_raster_open(cfg->path, err, errsz);
-    if (!a->raster) return -1;
-
     /* Two readers keep the queue busy without turning disk access into a
        thread-count experiment; measurement can revise this. */
     workers = cfg->workers < 0 ? 0 : (cfg->workers > 0 ? cfg->workers : 2);
     a->cache_bytes = cfg->cache_bytes ? cfg->cache_bytes : 256u * 1024 * 1024;
     a->workers = workers;
-    /* Before the cache exists, so no reader thread can be in the middle of a
-       tile while the band it reads changes underneath it. */
-    if (cfg->band > 0 && sc_raster_select_band(a->raster, cfg->band) != 0) {
-        snprintf(err, (size_t)errsz,
-                 "%s has %d band%s, so band %d is not there", a->raster->name,
-                 a->raster->nbands > 0 ? a->raster->nbands : 1,
-                 a->raster->nbands == 1 ? "" : "s", cfg->band);
-        goto fail;
+
+    {
+        const char *paths[SC_MAX_DATASETS];
+        int n = 0, i;
+
+        if (cfg->npaths > 0) {
+            for (i = 0; i < cfg->npaths && n < SC_MAX_DATASETS; i++)
+                paths[n++] = cfg->paths[i];
+        } else if (cfg->path) {
+            paths[n++] = cfg->path;
+        }
+        if (n == 0) {
+            snprintf(err, (size_t)errsz, "no dataset named");
+            return -1;
+        }
+
+        for (i = 0; i < n; i++) {
+            sc_dataset *d = &a->ds[i];
+
+            d->raster = sc_raster_open(paths[i], err, errsz);
+            if (!d->raster) goto fail;
+            /* Before the cache exists, so no reader thread can be in the
+               middle of a tile while the band it reads changes underneath. */
+            if (cfg->band > 0 &&
+                sc_raster_select_band(d->raster, cfg->band) != 0) {
+                snprintf(err, (size_t)errsz,
+                         "%s has %d band%s, so band %d is not there",
+                         d->raster->name,
+                         d->raster->nbands > 0 ? d->raster->nbands : 1,
+                         d->raster->nbands == 1 ? "" : "s", cfg->band);
+                goto fail;
+            }
+            d->cache = sc_cache_create(d->raster, a->cache_bytes, workers);
+            d->clip_lo = 2.0;
+            d->clip_hi = 98.0;
+            a->nds = i + 1;
+        }
+        a->cur = 0;
+        a->raster = a->ds[0].raster;
+        a->cache = a->ds[0].cache;
     }
-    a->cache = sc_cache_create(a->raster, a->cache_bytes, workers);
 
     /* Recognised or not, this is only ever used to translate a position for
        the readout.  An unrecognised system is not an error: the file's own
@@ -1088,7 +1237,30 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
         snprintf(err, (size_t)errsz, "unknown colormap: %s", cfg->cmap_name);
         goto fail;
     }
-    set_full_range(a);
+
+    /* Every dataset gets the colormap that was asked for and a contrast found
+       from its own data.  Doing it here, once, means switching later is a
+       copy rather than a scan -- and a scan would read tiles, which is not
+       something a keystroke should do twice for the same file. */
+    {
+        int i, keep = a->cur;
+
+        for (i = 0; i < a->nds; i++) {
+            a->cur = i;
+            a->raster = a->ds[i].raster;
+            a->cache = a->ds[i].cache;
+            a->invert = 0;
+            a->readout_latlon = 0;
+            a->clip_lo = 2.0;
+            a->clip_hi = 98.0;
+            if (a->raster->has_proj) a->proj = a->raster->proj;
+            else sc_proj_from_crs(&a->proj, a->raster->crs);
+            set_full_range(a);
+            save_dataset(a);
+        }
+        a->cur = keep;
+        load_dataset(a);
+    }
 
     sc_term_defaults(&a->term);
     cols = cfg->cols > 0 ? cfg->cols : a->term.cols;
@@ -1100,8 +1272,8 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
     /* On by default: a colour picture of numbers with no scale beside it is
        a picture, and this is meant to be data. */
     a->colorbar = 1;
-    a->clip_lo = 2.0;
-    a->clip_hi = 98.0;
+    a->clip_lo = a->ds[0].clip_lo;
+    a->clip_hi = a->ds[0].clip_hi;
     a->cfg_cell_w = cfg->cell_w;
     a->cfg_cell_h = cfg->cell_h;
 
@@ -1267,9 +1439,19 @@ void sc_app_close(sc_app *a)
     }
     sc_image_free(&a->img);
     sc_buf_free(&a->out);
-    sc_cache_destroy(a->cache);
+    /* The live copies are aliases into the array, so the array is what gets
+       closed and the aliases are only cleared. */
+    {
+        int i;
+        for (i = 0; i < a->nds; i++) {
+            sc_cache_destroy(a->ds[i].cache);
+            a->ds[i].cache = NULL;
+            sc_raster_close(a->ds[i].raster);
+            a->ds[i].raster = NULL;
+        }
+        a->nds = 0;
+    }
     a->cache = NULL;
-    sc_raster_close(a->raster);
     a->raster = NULL;
 }
 

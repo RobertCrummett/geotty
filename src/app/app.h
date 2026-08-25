@@ -18,13 +18,19 @@
 
 #define SC_NMARKS 128
 
+/* More than anyone flips through by hand, and small enough that the array is
+   not worth allocating. */
+#define SC_MAX_DATASETS 16
+
 typedef struct {
     double cx, cy, scale;
     int    set;
 } sc_mark;
 
 typedef struct {
-    const char *path;
+    const char *path;            /* one dataset; or use paths/npaths */
+    const char *paths[SC_MAX_DATASETS];
+    int         npaths;
     const char *gfx_name;
     const char *cmap_name;
     size_t      cache_bytes;
@@ -41,7 +47,34 @@ typedef struct {
     int         workers;          /* 0 = default, negative = synchronous */
 } sc_app_config;
 
+/* What belongs to a file rather than to the window.
+ *
+ * The current one is kept live in sc_app -- `raster`, `cache`, `cmap` and the
+ * rest are the fields everything already reads -- and switching saves those
+ * back into their slot and loads the next.  A working set, in other words.
+ * The alternative, reaching through a->ds[a->cur] everywhere, would have
+ * rewritten two hundred call sites to say the same thing at greater length.
+ *
+ * The view is deliberately *not* in here.  Two surveys of the same ground are
+ * compared by flipping between them, and that only works if the second one
+ * arrives showing the same place -- so the view is shared, and translated
+ * through the two geotransforms on the way. */
 typedef struct {
+    sc_raster    *raster;
+    sc_tilecache *cache;
+    sc_proj       proj;
+    const sc_colormap *cmap;
+    double        vmin, vmax;
+    int           invert;
+    int           readout_latlon;
+    double        clip_lo, clip_hi;
+} sc_dataset;
+
+typedef struct {
+    sc_dataset    ds[SC_MAX_DATASETS];
+    int           nds;            /* how many were opened */
+    int           cur;            /* which one is live below */
+
     sc_raster    *raster;
     /* The dataset's coordinate system, if it is one we know.  Used only to
        translate a position for the readout; the raster itself is never

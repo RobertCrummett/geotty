@@ -442,6 +442,30 @@ trade worth making, so the ramp is drawn alone and the numbers stay in the
 status line, where they are anyway. The distance bar is all or nothing: a bar
 with no number on it measures nothing.
 
+## More than one dataset, one view
+
+Several files open together and `tab` moves between them. What belongs to a
+file -- the raster, its cache, its contrast, colormap, band and readout units
+-- lives in an `sc_dataset`; the current one is kept live in `sc_app`, and
+switching saves those fields back into their slot and loads the next. A
+working set. Reaching through `a->ds[a->cur]` everywhere would have rewritten
+two hundred call sites to say the same thing at greater length.
+
+The view is deliberately *not* per dataset. Two surveys of the same ground are
+compared by flipping between them, and that is only a comparison if the second
+arrives showing the same place at the same size -- so the view is shared and
+translated on the way: the centre through both geotransforms, and the scale by
+the ratio of the two pixel sizes, because a raster pixel is a different
+distance on the ground in each file. Where either file has no geotransform
+there is no ground to speak of and the pixel coordinates are kept, which is
+right for two rasters of the same shape and is the only available answer
+otherwise.
+
+This is the half of "splits" worth having first, and it settled the question
+the architecture review raised: the hard part of a second pane is deciding
+which state is per-pane, not any widget machinery. That is now answered for
+everything except the view itself.
+
 ## Contrast is a percentile, not a range
 
 `a` stretches to what is on screen between the 2nd and 98th percentiles rather

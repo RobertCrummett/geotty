@@ -21,7 +21,11 @@ enum {
     SC_K_ESC = 1, SC_K_ENTER, SC_K_TAB, SC_K_BACKSPACE,
     SC_K_UP, SC_K_DOWN, SC_K_LEFT, SC_K_RIGHT,
     SC_K_HOME, SC_K_END, SC_K_PGUP, SC_K_PGDN, SC_K_DELETE,
-    SC_K_F1, SC_K_F2, SC_K_F3, SC_K_F4
+    SC_K_F1, SC_K_F2, SC_K_F3, SC_K_F4,
+    /* Shift-Tab, which arrives as CSI Z.  Plain Tab does not appear here: it
+       is the byte 0x09, indistinguishable from Ctrl-I, and is reported as
+       that. */
+    SC_K_BACKTAB
 };
 
 #define SC_MOD_SHIFT 1

@@ -11,7 +11,9 @@
 #include "util/util.h"
 
 static const char USAGE[] =
-    "usage: rv [options] FILE   (.rvr or .tif)\n"
+    "usage: rv [options] FILE...   (.rvr or .tif)\n"
+    "                              several files open together;\n"
+    "                              tab moves between them\n"
     "\n"
     "  --gfx BACKEND     kitty, sixel, iterm, sextant or ansi\n"
     "  --band N          band of a multi-band dataset (from 1)\n"
@@ -126,15 +128,16 @@ int main(int argc, char **argv)
         } else if (arg[0] == '-' && arg[1]) {
             fprintf(stderr, "rv: unknown option %s\n", arg);
             return 2;
-        } else if (!cfg.path) {
-            cfg.path = arg;
+        } else if (cfg.npaths < SC_MAX_DATASETS) {
+            cfg.paths[cfg.npaths++] = arg;
         } else {
-            fprintf(stderr, "rv: only one dataset at a time for now\n");
+            fprintf(stderr, "rv: at most %d datasets at once\n",
+                    SC_MAX_DATASETS);
             return 2;
         }
     }
 
-    if (!cfg.path) {
+    if (cfg.npaths == 0) {
         fputs(USAGE, stderr);
         return 2;
     }

@@ -10,6 +10,12 @@ void sc_gt_identity(sc_geotransform *gt)
     gt->a[3] = 0.0; gt->a[4] = 0.0; gt->a[5] = 1.0;
 }
 
+int sc_gt_is_identity(const sc_geotransform *gt)
+{
+    return gt->a[0] == 0.0 && gt->a[1] == 1.0 && gt->a[2] == 0.0 &&
+           gt->a[3] == 0.0 && gt->a[4] == 0.0 && gt->a[5] == 1.0;
+}
+
 int sc_gt_is_north_up(const sc_geotransform *gt)
 {
     return gt->a[2] == 0.0 && gt->a[4] == 0.0;

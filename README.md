@@ -6,6 +6,7 @@ dependencies beyond the C library and Windows itself.
 
     build\rv.exe survey.rvr
     build\rv.exe survey.tif
+    build\rv.exe k.tif th.tif u.tif   several at once; tab moves between
 
 ## Status
 
@@ -95,6 +96,7 @@ viewer has to sample the full-resolution data to draw a zoomed-out view.
 | `{` `}`        | shift the contrast window                       |
 | `m{key}`       | set a mark (position and zoom)                  |
 | `'{key}`       | jump to a mark                                  |
+| `tab`          | next dataset (shift-tab for the previous)       |
 | `?`            | every key and command, on one screen            |
 | `b`            | colour scale on or off                          |
 | `I`            | everything the file says about itself           |
@@ -113,6 +115,7 @@ moving the pointer moves the value readout.
     :band N                   band of a multi-band dataset, from 1
     :write FILE.png           save what is on screen
     :bar on | off             the colour scale
+    :next  :prev  :ds N       move between open datasets
     :info                     everything the file says about itself
     :crs                      what coordinate system the file is in
     :crs latlon | file        which system the position readout uses
@@ -140,6 +143,16 @@ moving the pointer moves the value readout.
     --cache MB        tile cache budget (default 256)
     --workers N       tile reader threads (default 2, 0 = synchronous)
     --goto X,Y        open centred there; 27.3S,147.3E works too
+
+## Comparing two surveys
+
+    rv 2019.tif 2024.tif
+
+opens both and puts `tab` between them. The view is shared and translated
+through each file's geotransform on the way, so the second arrives showing the
+same ground at the same size -- which is what makes flipping between them a
+comparison rather than two pictures. Contrast, colormap and the rest stay with
+their own dataset.
 
 ## From a script
 

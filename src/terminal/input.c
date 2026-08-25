@@ -164,6 +164,7 @@ static int parse_csi(sc_input *in, sc_input_event *ev, int *produced)
     case 'B': ev_special(ev, SC_K_DOWN,  decode_mods(np > 1 ? params[1] : 0)); *produced = 1; break;
     case 'C': ev_special(ev, SC_K_RIGHT, decode_mods(np > 1 ? params[1] : 0)); *produced = 1; break;
     case 'D': ev_special(ev, SC_K_LEFT,  decode_mods(np > 1 ? params[1] : 0)); *produced = 1; break;
+    case 'Z': ev_special(ev, SC_K_BACKTAB, SC_MOD_SHIFT); *produced = 1; break;
     case 'H': ev_special(ev, SC_K_HOME,  0); *produced = 1; break;
     case 'F': ev_special(ev, SC_K_END,   0); *produced = 1; break;
     case 't':

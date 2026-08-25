@@ -15,7 +15,8 @@
 
 #define TMPFILE "scintilla_test_interaction.rvr"
 
-static void write_ramp(const char *path, int64_t w, int64_t h)
+static void write_ramp_at(const char *path, int64_t w, int64_t h,
+                          double ox, double oy, double px)
 {
     sc_rvr_spec spec;
     sc_rvr_writer *wr;
@@ -28,9 +29,8 @@ static void write_ramp(const char *path, int64_t w, int64_t h)
     spec.dt = SC_DT_F32;
     spec.tile_w = spec.tile_h = 32;
     spec.crs = "EPSG:32755";
-    /* 10 m pixels, north-up, origin at (100000, 200000). */
-    spec.gt.a[0] = 100000; spec.gt.a[1] = 10; spec.gt.a[2] = 0;
-    spec.gt.a[3] = 200000; spec.gt.a[4] = 0;  spec.gt.a[5] = -10;
+    spec.gt.a[0] = ox; spec.gt.a[1] = px;  spec.gt.a[2] = 0;
+    spec.gt.a[3] = oy; spec.gt.a[4] = 0;   spec.gt.a[5] = -px;
 
     wr = sc_rvr_create(path, &spec, err, sizeof err);
     if (!wr) { printf("  setup failed: %s\n", err); free(row); return; }
@@ -40,6 +40,12 @@ static void write_ramp(const char *path, int64_t w, int64_t h)
     }
     sc_rvr_finish(wr, err, sizeof err);
     free(row);
+}
+
+/* 10 m pixels, north-up, origin at (100000, 200000). */
+static void write_ramp(const char *path, int64_t w, int64_t h)
+{
+    write_ramp_at(path, w, h, 100000.0, 200000.0, 10.0);
 }
 
 static int open_app(sc_app *a)
@@ -66,6 +72,109 @@ static int open_app(sc_app *a)
 static void keys(sc_app *a, const char *s)
 {
     sc_app_handle_input(a, s, (int)strlen(s));
+}
+
+
+/* --------------------------------------------------------------- datasets */
+
+#define TMPFILE2 "scintilla_test_interaction2.rvr"
+
+/* Two surveys of overlapping ground at different resolutions -- which is what
+   two epochs of the same area actually look like -- opened together. */
+static void test_datasets(void)
+{
+    sc_app a;
+    sc_app_config cfg;
+    char err[256] = {0};
+    double wx1, wy1, wx2, wy2, ground1, ground2;
+
+    sc_test_group("datasets");
+
+    /* 10 m pixels at (100000, 200000), and 25 m pixels at (101000, 199000). */
+    write_ramp(TMPFILE, 256, 256);
+    write_ramp_at(TMPFILE2, 200, 200, 101000.0, 199000.0, 25.0);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE;
+    cfg.paths[1] = TMPFILE2;
+    cfg.npaths = 2;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+        printf("  setup failed: %s\n", err);
+        return;
+    }
+
+    CHECK(a.nds == 2);
+    CHECK(a.cur == 0);
+    CHECK(a.ds[0].raster != a.ds[1].raster);
+    CHECK(a.ds[0].cache != a.ds[1].cache);
+    /* Each found its own contrast from its own data: the second raster is
+       smaller, so its ramp does not reach as high. */
+    CHECK(a.ds[0].vmax > a.ds[1].vmax);
+
+    /* Put the view somewhere definite, then switch and ask where it is. */
+    CHECK(sc_app_command(&a, "goto 102000 198500") == 0);
+    CHECK(sc_app_command(&a, "zoom 2") == 0);
+    sc_gt_apply(&a.raster->gt, a.view.cx, a.view.cy, &wx1, &wy1);
+    ground1 = a.view.scale * sc_gt_pixel_width(&a.raster->gt);
+
+    CHECK(sc_app_command(&a, "next") == 0);
+    CHECK(a.cur == 1);
+    CHECK(a.raster == a.ds[1].raster);
+    sc_gt_apply(&a.raster->gt, a.view.cx, a.view.cy, &wx2, &wy2);
+    ground2 = a.view.scale * sc_gt_pixel_width(&a.raster->gt);
+
+    /* The same ground, at the same size on the screen -- which is the whole
+       point of flipping between two surveys.  Within half a pixel of the
+       coarser raster, since the centre lands where it lands. */
+    CHECK_NEAR(wx2, wx1, 12.5);
+    CHECK_NEAR(wy2, wy1, 12.5);
+    CHECK_NEAR(ground2, ground1, 1e-9);
+    /* Which means the pixel coordinates themselves are different, or nothing
+       was translated at all. */
+    CHECK(a.view.scale != 2.0);
+
+    /* And back, to where it started. */
+    CHECK(sc_app_command(&a, "prev") == 0);
+    CHECK(a.cur == 0);
+    sc_gt_apply(&a.raster->gt, a.view.cx, a.view.cy, &wx2, &wy2);
+    CHECK_NEAR(wx2, wx1, 12.5);
+    CHECK_NEAR(wy2, wy1, 12.5);
+    CHECK_NEAR(a.view.scale, 2.0, 1e-9);
+
+    /* Tab does the same thing, and shift-tab -- which arrives as CSI Z --
+       goes the other way. */
+    keys(&a, "\t");
+    CHECK(a.cur == 1);
+    keys(&a, "\x1b[Z");
+    CHECK(a.cur == 0);
+    keys(&a, "\t");
+    CHECK(a.cur == 1);
+    keys(&a, "\t");
+    CHECK(a.cur == 0);
+
+    /* Per-dataset settings stay with their dataset. */
+    CHECK(sc_app_command(&a, "range 1 2") == 0);
+    CHECK(sc_app_command(&a, "next") == 0);
+    CHECK(a.vmin != 1.0);
+    CHECK(sc_app_command(&a, "prev") == 0);
+    CHECK_NEAR(a.vmin, 1.0, 1e-12);
+    CHECK_NEAR(a.vmax, 2.0, 1e-12);
+
+    /* Out of range is refused, and by number is not. */
+    CHECK(sc_app_command(&a, "ds 0") == -1);
+    CHECK(sc_app_command(&a, "ds 3") == -1);
+    CHECK(sc_app_command(&a, "ds 2") == 0);
+    CHECK(a.cur == 1);
+
+    sc_app_close(&a);
+    CHECK(a.nds == 0);
+    remove(TMPFILE2);
 }
 
 /* --------------------------------------------------------------- movement */
@@ -1061,6 +1170,7 @@ void sc_tests_interaction(void)
 {
     write_ramp(TMPFILE, 256, 256);
 
+    test_datasets();
     test_pan_zoom();
     test_appearance();
     test_marks();

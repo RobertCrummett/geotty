@@ -25,6 +25,11 @@ void sc_gt_identity(sc_geotransform *gt);
 /* True when the transform is axis-aligned (no rotation/shear). */
 int sc_gt_is_north_up(const sc_geotransform *gt);
 
+/* True when the transform is the identity -- which is what a file that said
+   nothing about where it is ends up with.  Worth asking before treating a
+   pixel coordinate as a position on the ground. */
+int sc_gt_is_identity(const sc_geotransform *gt);
+
 void sc_gt_apply(const sc_geotransform *gt, double col, double row,
                  double *x, double *y);
 

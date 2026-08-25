@@ -225,10 +225,17 @@ reads `27.32528S 147.30325E` at the centre of a zone 55S raster; `cs2cs` says
 *Only after A-C. This is where the original vision starts, and where scope
 discipline matters most.*
 
-- Splits and multiple datasets — the first real test of whether the single-pane
-  architecture generalises, and the point at which the "no widget tree" choice
-  gets re-examined honestly.
-- Compare two rasters: difference, swipe, linked views.
+- ~~Multiple datasets~~ — done, and it was the half worth doing first.
+  `rv a.tif b.tif` opens both, `tab` moves between them, and the view is
+  shared and translated through each file's geotransform, so the second
+  arrives showing the same ground at the same size. Everything else --
+  contrast, colormap, band, readout units -- belongs to its own dataset.
+- Splits: two of them on the screen at once. The review's point stands, and
+  the work above confirmed it: the hard part is which state is per-pane, not
+  any widget machinery. Multiple datasets answered that question for
+  everything except the view, which splits will make per-pane too.
+- Compare two rasters: difference and swipe. Linked views are done -- flipping
+  between two open datasets is already a blink comparison.
 - ~~Export what is on screen and a headless render mode, so scintilla is
   usable from a script.~~ Done: `:write FILE.png`, and `rv --render out.png
   --size WxH --zoom S --goto ...` which needs no terminal at all. It needed a
