@@ -576,8 +576,55 @@ should trade CPU for bytes -- and it does, in the wrong direction:
 
 Nine times smaller and fifteen times dearer. Ninety-nine milliseconds of
 compression to save about sixty of writing is a net loss of forty, and our
-deflate is doing about 53 MB/s to get there. A faster compressor -- one with
-a level knob that stops looking for matches sooner -- might turn this round.
+deflate is doing about 53 MB/s to get there.
+
+It said here for a long time that a faster compressor -- one with a level knob
+that stops looking for matches sooner -- might turn this round. **It does
+not**, and that is now measured rather than hoped.
+
+Our deflate has exactly one such knob: `MAX_CHAIN`, how far the hash chain is
+walked. Timed with `rv --render` at 1870x1075, which is 6.03 MB of RGB, with
+the 12 ms of startup and rendering taken off:
+
+| chain | deflate | throughput | payload | ratio |
+|---|---|---|---|---|
+| 32 (today) | 100.0 ms | 60 MB/s | 658 KB | 9.4x |
+| 8 | 62.1 ms | 97 MB/s | 755 KB | 8.2x |
+| 4 | 49.7 ms | 121 MB/s | 826 KB | 7.5x |
+| 2 | 47.6 ms | 127 MB/s | 906 KB | 6.8x |
+| 1 | 47.3 ms | 127 MB/s | 1014 KB | 6.1x |
+
+There is a real knee at 4 to 8 -- chain 8 keeps 87% of the compression for 62%
+of the time -- and for a PNG written to a *file* none of it matters, because
+nobody is waiting on a frame and the smaller file is the better one. So the
+default stays at 32.
+
+For the frame it does not pay at any setting, and the reason is a single
+comparison: **compression tops out at 127 MB/s and the console write already
+runs at about 100.** Trading writing for compressing only wins when the
+compressor is much the faster of the two, and it is barely faster at all. Put
+through the two sizes that were measured earlier:
+
+| | today | with chain-4 deflate |
+|---|---|---|
+| 1870x1075, 1.96 MB | 10.2 encode + 25 write = **35 ms** | 10.2 + 16 + 7 = **33 ms** |
+| 3740x2150, 10.2 MB | 30.7 encode + 96 write = **127 ms** | 30.7 + 84 + 27 = **142 ms** |
+
+A wash at one size and worse at the other. For this to come out differently
+the compressor would have to run at several hundred MB/s, which means an
+LZ4-class encoder, which produces a format no terminal will accept -- the
+payload has to stay a PNG.
+
+Two things could still change the arithmetic and neither is a compressor.
+Compressing and writing could be *pipelined*, which turns a sum into a maximum
+-- 84 ms rather than 127 at the large size -- at the cost of a thread and a
+chunked encoder, for about 12%. Or the frame could carry fewer pixels, which
+is what the palette encoder below already did once and did far better.
+
+For reference, zlib on the same palette payload: level 1 gives 3.9x at
+151 MB/s, level 6 gives 4.7x at 49. Ours at chain 4 is within 20% of level 1
+on speed, so this is not a deficiency in our deflate to be fixed -- the
+ceiling is the arithmetic, not the implementation.
 
 It was once written here that a faster compressor was *the only* route from
 here. That was wrong, and the thing that showed it was counting rather than
