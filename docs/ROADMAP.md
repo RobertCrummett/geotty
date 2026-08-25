@@ -425,10 +425,21 @@ this file is version-controlled.
 - **No sextant capability probe**, so three times the detail sits behind a
   manual switch.
 - **On Windows Terminal the frame is drawn at fewer samples than the display
-  can show** -- 1200x580 for a 1718x877 window -- because ConPTY answers the
-  size queries itself with a nominal 10x20 cell. The geometry is right, since
-  the terminal scales to match; the picture is just softer than it needs to be,
-  and there is no channel left to ask through.
+  can show.** Measured again in August 2026 and unchanged: a 1718x907 window,
+  120x30 cells, ConPTY replying `1200x600 px` -- exactly 120x30 nominal 10x20
+  cells -- when the real cell is about 14x30. So the frame is 1200x580 for a
+  window that could show roughly 1718x870, and Windows Terminal upscales it.
+  The geometry is right; the picture is softer than it needs to be.
+
+  Two routes have now been ruled out by measurement rather than argument.
+  Sending more pixels does not help: Windows Terminal scales Sixel by the
+  ratio of its real cell to the nominal one, so the useful ceiling is
+  `nominal cell x cells` however much is sent, and `--cell` overshoots and
+  distorts. And **Windows Terminal does not implement the iTerm2 inline image
+  protocol** -- driven with `--gfx iterm` it draws a black screen while the
+  status line renders normally, which is what a terminal that ignores OSC 1337
+  looks like. Windows Terminal 1.22 did add CSI 14t support, but the terminal
+  never sees the query: ConPTY answers it first.
 - **`passthru` reports drawn/not-drawn from the cursor position**, which ConPTY
   answers itself, so those verdicts are meaningless on Windows. The
   sequence-class round trip it also measures is sound.
