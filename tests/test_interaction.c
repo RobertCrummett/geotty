@@ -1246,6 +1246,82 @@ static int count_occurrences(const char *hay, const char *needle)
  * with no width still tells the reader nothing, and every route to one is
  * worth pinning: opening the file, stretching to the screen, stretching to a
  * selection. */
+/* A geotransform that cannot be inverted is said, once, at the door.
+ *
+ * With no scale in it every sample maps to the same point, so the readout
+ * prints one plausible-looking pair of numbers wherever the cursor goes and a
+ * distance measured off the picture is zero.  The samples are fine and the
+ * picture is fine -- only the georeferencing is not -- so the file opens and
+ * draws, and the one thing that would otherwise be silently wrong is said. */
+static void test_degenerate_geotransform(void)
+{
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+    sc_rvr_spec   spec;
+    sc_rvr_writer *wr;
+    double       *row;
+    int64_t       x, y;
+
+    sc_test_group("a geotransform with nothing in it");
+
+    memset(&spec, 0, sizeof spec);
+    spec.width = spec.height = 64;
+    spec.dt = SC_DT_F32;
+    spec.tile_w = spec.tile_h = 32;
+    spec.crs = "EPSG:32755";
+    spec.gt.a[0] = 100000.0; spec.gt.a[3] = 200000.0;   /* and no scale */
+    row = sc_xmalloc(64 * sizeof *row);
+    wr = sc_rvr_create(TMPFILE, &spec, err, sizeof err);
+    if (!wr) { printf("  setup failed: %s\n", err); free(row); return; }
+    for (y = 0; y < 64; y++) {
+        for (x = 0; x < 64; x++) row[x] = (double)(x + y);
+        sc_rvr_write_row(wr, row);
+    }
+    sc_rvr_finish(wr, err, sizeof err);
+    free(row);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.path = TMPFILE;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+        printf("  open failed: %s\n", err);
+        return;
+    }
+
+    /* It opened -- refusing would throw away a perfectly good raster. */
+    CHECK(a.raster != NULL);
+    /* And it said so.  Checked in the message ring rather than in the one
+       current message, because opening a file says several things and the
+       status line only holds the last of them. */
+    {
+        sc_buf m;
+        memset(&m, 0, sizeof m);
+        CHECK(sc_app_print(&a, "messages", &m) == 0);
+        CHECK(memmem_ascii(m.data, m.len, "geotransform"));
+        sc_buf_free(&m);
+    }
+
+    /* A goto refuses for the same reason rather than going somewhere wrong. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "goto 100320 199680") != 0);
+    CHECK(strstr(a.status, "not invertible") != NULL);
+
+    /* Drawing is unaffected: the picture is raster space and owes the
+       geotransform nothing. */
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+    sc_app_render(&a);
+    CHECK(a.img.w > 0 && a.img.h > 0);
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_flat_raster_range(void)
 {
     sc_app a;
@@ -4337,6 +4413,7 @@ void sc_tests_interaction(void)
     test_nearest_name();
     test_sextant_chart();
     test_sextant();
+    test_degenerate_geotransform();
     test_flat_raster_range();
     test_all_nodata();
     test_manual_fits_eighty();

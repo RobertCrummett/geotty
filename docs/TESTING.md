@@ -240,6 +240,15 @@ through the real parser into the real handlers:
   overview averages 2x2 blocks and launders an infinity into a NaN beside a
   finite number, which hid the bug until the fix was removed and the test
   still passed
+- a geotransform that cannot be inverted. With no scale in it every sample
+  maps to one point, so the readout printed the same plausible-looking pair of
+  numbers wherever the cursor went and a distance measured off the picture was
+  zero. The samples and the picture are fine -- only the georeferencing is not
+  -- so the file opens, draws, and says once that positions will not mean
+  anything. `goto` refuses rather than moving, and now reports the refusal:
+  it used to say 'not invertible' on the status line and exit 0, so a script
+  was told the move had happened and read a value from wherever the view
+  already was
 - a contrast window always has width, by every route to one: opening a file
   whose samples are all the same number, stretching to the screen, stretching
   to the full extent, stretching to a selection. Zero width is the division by

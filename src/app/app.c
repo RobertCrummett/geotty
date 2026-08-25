@@ -472,14 +472,18 @@ static void set_jump(sc_app *a)
     a->marks['\''].set = 1;
 }
 
-static void goto_world(sc_app *a, double x, double y)
+/* Returns 0 if the view moved.  A failure has to reach the caller: `--cmd
+   "goto ..."` on a file whose geotransform cannot be inverted said so on the
+   status line and then exited 0, so a script was told the move had happened
+   and went on to read a value from wherever the view already was. */
+static int goto_world(sc_app *a, double x, double y)
 {
     sc_geotransform inv;
     double rx, ry;
 
     if (sc_gt_invert(&a->raster->gt, &inv) != 0) {
         status(a, "geotransform is not invertible");
-        return;
+        return -1;
     }
     /* After the thing that can fail: a jump that did not happen should not
        leave a mark saying you came from somewhere. */
@@ -499,6 +503,7 @@ static void goto_world(sc_app *a, double x, double y)
         rx >= (double)a->raster->width || ry >= (double)a->raster->height)
         status(a, "%s does not cover that position; stopped at the nearest "
                   "edge", a->raster->name);
+    return 0;
 }
 
 /* --------------------------------------------------------------- commands */
@@ -861,8 +866,7 @@ int sc_app_command(sc_app *a, const char *line)
                        a->raster->crs[0] ? a->raster->crs : "the file's CRS");
                 return -1;
             }
-            goto_world(a, x, y);
-            return 0;
+            return goto_world(a, x, y);
         }
 
         sp = strchr((char *)rest, ' ');
@@ -871,8 +875,7 @@ int sc_app_command(sc_app *a, const char *line)
             status(a, "usage: goto X Y  or  goto 27.3S 147.3E");
             return -1;
         }
-        goto_world(a, x, y);
-        return 0;
+        return goto_world(a, x, y);
     }
     if (strcmp(verb, "zoom") == 0) {
         double z;
@@ -2231,6 +2234,22 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
                    d->raster->nlevels, d->raster->nlevels == 1 ? "" : "s",
                    d->raster->has_nodata ? "yes" : "no",
                    d->raster->crs[0] ? d->raster->crs : "(none)");
+            /* A geotransform with no scale maps every sample to one point,
+               so the readout would print the same plausible-looking pair of
+               numbers wherever the cursor went, and a distance measured off
+               the picture would be zero.  The samples are fine and the
+               picture is fine; only the georeferencing is not, so this is
+               said rather than refused. */
+            {
+                sc_geotransform inv;
+                if (sc_gt_invert(&d->raster->gt, &inv) != 0) {
+                    status(a, "%s has no usable geotransform; positions and "
+                              "distances will not mean anything",
+                           d->raster->name);
+                    sc_log("open: %s has a geotransform that cannot be "
+                           "inverted", d->raster->name);
+                }
+            }
         }
         a->cur = 0;
         a->raster = a->ds[0].raster;
