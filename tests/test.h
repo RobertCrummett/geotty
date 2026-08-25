@@ -37,6 +37,7 @@ void sc_tests_core(void);
 void sc_tests_interaction(void);
 void sc_tests_proj(void);
 void sc_tests_inflate(void);
+void sc_tests_deflate(void);
 void sc_tests_lzw(void);
 void sc_tests_tiff(void);
 void sc_tests_stress(void);

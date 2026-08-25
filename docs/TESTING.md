@@ -121,6 +121,25 @@ TIFF and BigTIFF; and each overview level matched the average of the block
 beneath it to the last bit, which is the check that catches a pyramid indexed
 one level out.
 
+### Checking the compressor against zlib
+
+Our deflate is tested by round trip through our own inflate, which proves the
+two agree and not that either is right -- two halves written together can
+share a misunderstanding and be perfectly consistent about it. What settles it
+is asking zlib:
+
+    defbench raw.bin out.z          # compresses with sc_deflate_zlib
+    python -c "import zlib; ..."    # decompresses, compares with raw.bin
+
+Last run: 4 MB of frame-shaped data compressed to 36,666 bytes at 436 MB/s,
+and zlib returned the original exactly. zlib at level 6 makes it 14,377
+bytes -- ours is 2.55x larger, which is what fixed Huffman codes cost and is
+the trade this compressor exists to make. An exported 1200x800 view is 258 KB
+against 2.9 MB uncompressed.
+
+The other direction is covered by the inflate fixtures, which are streams zlib
+compressed. Both directions together are what make the pair trustworthy.
+
 ### What compression costs
 
 Two files of the same 6000x6000 float raster, both with overviews, fitted to

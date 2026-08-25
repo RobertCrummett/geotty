@@ -7,6 +7,7 @@
 
 #include "platform/platform.h"
 #include "util/log.h"
+#include "util/png.h"
 #include "util/util.h"
 
 #define PAN_STEP      0.10   /* fraction of the viewport for h/j/k/l */
@@ -267,6 +268,20 @@ int sc_app_command(sc_app *a, const char *line)
         sync_cell_size(a);
         a->dirty = 1;
         status(a, "gfx %s", g->name);
+        return 0;
+    }
+    if (strcmp(verb, "write") == 0 || strcmp(verb, "w") == 0) {
+        char werr[256] = {0};
+
+        if (!*rest) {
+            status(a, "usage: write FILE.png");
+            return -1;
+        }
+        if (sc_app_write_png(a, rest, werr, sizeof werr) != 0) {
+            status(a, "%s", werr);
+            return -1;
+        }
+        status(a, "wrote %s  (%dx%d)", rest, a->img.w, a->img.h);
         return 0;
     }
     if (strcmp(verb, "bar") == 0) {
@@ -802,6 +817,58 @@ static void draw_frame(sc_app *a)
     a->frame_ms = (double)(sc_time_ns() - t0) / 1e6;
 }
 
+/* --------------------------------------------------------------- export */
+
+int sc_app_write_png(sc_app *a, const char *path, char *err, int errsz)
+{
+    sc_render_opts o;
+    sc_buf   png;
+    sc_file *f;
+    int      ok;
+
+    if (!path || !*path) {
+        snprintf(err, (size_t)errsz, "no file named");
+        return -1;
+    }
+    if (a->img.w <= 0 || a->img.h <= 0) {
+        snprintf(err, (size_t)errsz, "nothing has been drawn yet");
+        return -1;
+    }
+
+    /* Rendered again rather than reusing the last frame, and drained first:
+       what is on screen may still be sharpening, and a file keeps whatever it
+       was given for ever. */
+    memset(&o, 0, sizeof o);
+    o.cmap = a->cmap;
+    o.vmin = a->vmin;
+    o.vmax = a->vmax;
+    o.invert = a->invert;
+    o.bg[0] = 16;  o.bg[1] = 16;  o.bg[2] = 20;
+    o.nodata_rgb[0] = 40; o.nodata_rgb[1] = 40; o.nodata_rgb[2] = 46;
+    o.loading_rgb[0] = 28; o.loading_rgb[1] = 28; o.loading_rgb[2] = 34;
+    sc_cache_drain(a->cache);
+    sc_render(&a->img, a->cache, a->raster, &a->view, &o);
+    if (a->colorbar) sc_render_colorbar(&a->img, &o);
+
+    memset(&png, 0, sizeof png);
+    sc_png_encode_compressed(&png, a->img.rgb, a->img.w, a->img.h);
+
+    f = sc_file_create(path);
+    if (!f) {
+        snprintf(err, (size_t)errsz, "cannot write %s", path);
+        sc_buf_free(&png);
+        return -1;
+    }
+    ok = sc_file_pwrite(f, png.data, png.len, 0);
+    sc_file_close(f);
+    sc_buf_free(&png);
+    if (ok != 0) {
+        snprintf(err, (size_t)errsz, "cannot write %s", path);
+        return -1;
+    }
+    return 0;
+}
+
 /* ------------------------------------------------------------------ setup */
 
 int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
@@ -868,7 +935,17 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
     /* Before the fit, not after: the fit depends on the shape of a screen
        pixel, and a text backend's pixel is nothing like square. */
     sync_cell_size(a);
+    /* A file has square pixels whatever backend was configured, and the pixel
+       shape has to be settled before any scale is chosen from it -- otherwise
+       an explicit --zoom would be quietly adjusted afterwards. */
+    if (cfg->render_to) sc_view_set_par(&a->view, 1.0);
     fit_view(a);
+    /* Before the position, so that clamping sees the scale the caller asked
+       for rather than the fitted one. */
+    if (cfg->zoom > 0.0) {
+        a->view.scale = cfg->zoom;
+        sc_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
+    }
     if (cfg->have_goto) {
         goto_world(a, cfg->goto_x, cfg->goto_y);
     } else if (cfg->have_goto_ll) {
@@ -885,6 +962,22 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
         /* Opened at a named place, so the readout should be in the units it
            was named in. */
         a->readout_latlon = 1;
+    }
+
+    /* A headless render is measured in pixels, not in character cells: there
+       is no terminal to have cells.  The view is set up for exactly the frame
+       that will be written. */
+    if (cfg->render_to) {
+        int rw = cfg->render_w > 0 ? cfg->render_w : 1200;
+        int rh = cfg->render_h > 0 ? cfg->render_h : 800;
+        int was_fit = sc_view_is_fit(&a->view, a->raster->width,
+                                     a->raster->height);
+
+        sc_image_resize(&a->img, rw, rh);
+        sc_view_resize(&a->view, a->img.w, a->img.h);
+        if (was_fit) fit_view(a);
+        sc_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
+        sc_view_clamp(&a->view, a->raster->width, a->raster->height);
     }
 
     a->dirty = 1;

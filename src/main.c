@@ -15,6 +15,9 @@ static const char USAGE[] =
     "\n"
     "  --gfx BACKEND     kitty, sixel, iterm, sextant or ansi\n"
     "  --band N          band of a multi-band dataset (from 1)\n"
+    "  --zoom SCALE      raster pixels per screen pixel (default: fit)\n"
+    "  --render FILE.png write one frame and exit, no terminal needed\n"
+    "  --size WxH        pixels for --render (default 1200x800)\n"
     "  --cmap NAME       gray, viridis, magma, turbo, coolwarm\n"
     "  --cache MB        tile cache budget (default 256)\n"
     "  --workers N       tile reader threads (default 2, 0 = synchronous)\n"
@@ -30,7 +33,10 @@ static int parse_pair(const char *s, double *x, double *y)
 {
     char *end;
     *x = strtod(s, &end);
-    if (end == s || (*end != ',' && *end != ' ')) return -1;
+    /* "1200x800", "1200,800" and "1200 800" all mean the same thing, because
+       which one a person types depends on what they last typed it into. */
+    if (end == s || (*end != ',' && *end != ' ' && *end != 'x' && *end != 'X'))
+        return -1;
     s = end + 1;
     *y = strtod(s, &end);
     return end == s ? -1 : 0;
@@ -67,6 +73,23 @@ int main(int argc, char **argv)
             cfg.gfx_name = argv[++i];
         } else if (strcmp(arg, "--cmap") == 0 && i + 1 < argc) {
             cfg.cmap_name = argv[++i];
+        } else if (strcmp(arg, "--zoom") == 0 && i + 1 < argc) {
+            cfg.zoom = atof(argv[++i]);
+            if (!(cfg.zoom > 0.0)) {
+                fprintf(stderr, "rv: --zoom wants raster pixels per screen "
+                                "pixel, above zero\n");
+                return 2;
+            }
+        } else if (strcmp(arg, "--render") == 0 && i + 1 < argc) {
+            cfg.render_to = argv[++i];
+        } else if (strcmp(arg, "--size") == 0 && i + 1 < argc) {
+            double sw, sh;
+            if (parse_pair(argv[++i], &sw, &sh) != 0 || sw < 8 || sh < 8) {
+                fprintf(stderr, "rv: --size wants WxH in pixels\n");
+                return 2;
+            }
+            cfg.render_w = (int)sw;
+            cfg.render_h = (int)sh;
         } else if (strcmp(arg, "--band") == 0 && i + 1 < argc) {
             cfg.band = atoi(argv[++i]) - 1;   /* bands are 1-based outside */
             if (cfg.band < 0) {
@@ -111,6 +134,18 @@ int main(int argc, char **argv)
         fprintf(stderr, "rv: %s\n", err[0] ? err : "cannot open dataset");
         return 1;
     }
+    if (cfg.render_to) {
+        if (sc_app_write_png(&app, cfg.render_to, err, sizeof err) != 0) {
+            fprintf(stderr, "rv: %s\n", err);
+            sc_app_close(&app);
+            return 1;
+        }
+        printf("%s\n", cfg.render_to);
+        sc_app_close(&app);
+        sc_log_close();
+        return 0;
+    }
+
     if (sc_app_attach_terminal(&app, err, sizeof err) != 0) {
         fprintf(stderr, "rv: %s\n", err);
         sc_app_close(&app);

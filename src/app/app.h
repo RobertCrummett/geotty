@@ -31,6 +31,9 @@ typedef struct {
     int         band;            /* which band of a multi-band file  */
     int         have_goto;
     double      goto_x, goto_y;   /* the file's own coordinates */
+    const char *render_to;        /* write one frame here and exit    */
+    int         render_w, render_h;  /* its size in pixels, not cells */
+    double      zoom;             /* raster pixels per screen pixel; 0 = fit */
     int         have_goto_ll;
     double      goto_lon, goto_lat;   /* degrees, if that is how it was given */
     int         cols, rows;       /* headless viewport size; 0 = 80x24 */
@@ -92,6 +95,10 @@ typedef struct {
 /* Opens the dataset and builds the view.  Touches no terminal, so tests can
    drive the whole interaction layer headlessly. */
 int  sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz);
+
+/* Renders the current view and writes it as a PNG.  Needs no terminal, which
+   is what makes scintilla usable from a script.  Returns 0 on success. */
+int  sc_app_write_png(sc_app *a, const char *path, char *err, int errsz);
 
 /* Puts the terminal into raw mode and sizes the view to the window. */
 int  sc_app_attach_terminal(sc_app *a, char *err, int errsz);

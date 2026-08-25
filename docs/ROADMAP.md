@@ -221,8 +221,11 @@ discipline matters most.*
   architecture generalises, and the point at which the "no widget tree" choice
   gets re-examined honestly.
 - Compare two rasters: difference, swipe, linked views.
-- Export what is on screen (`png.c` already exists) and a headless render mode,
-  so scintilla is usable from a script.
+- ~~Export what is on screen and a headless render mode, so scintilla is
+  usable from a script.~~ Done: `:write FILE.png`, and `rv --render out.png
+  --size WxH --zoom S --goto ...` which needs no terminal at all. It needed a
+  compressor -- `util/deflate.c` -- since a stored-block PNG of a 1200x800
+  view is nearly three megabytes.
 - The editor-adjacent interface: a stable command vocabulary, something a
   Neovim plugin could drive without either program knowing much about the
   other. `--goto` is the first piece and closes its own loop already -- what

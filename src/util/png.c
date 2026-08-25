@@ -17,6 +17,8 @@
 
 #include <string.h>
 
+#include "util/deflate.h"
+
 #define STORED_MAX 65535        /* a deflate stored block cannot exceed this */
 
 static uint32_t crc_table[256];
@@ -155,6 +157,54 @@ void sc_png_encode(sc_buf *out, const uint8_t *rgb, int w, int h)
 
     put_chunk(out, "IDAT", idat, ip);
     free(idat);
+
+    put_chunk(out, "IEND", NULL, 0);
+}
+
+void sc_png_encode_compressed(sc_buf *out, const uint8_t *rgb, int w, int h)
+{
+    static const uint8_t SIG[8] = { 137, 80, 78, 71, 13, 10, 26, 10 };
+    const size_t row = (size_t)w * 3;
+    uint8_t  ihdr[13];
+    uint8_t *filtered;
+    sc_buf   z;
+    int      y;
+
+    if (w <= 0 || h <= 0) return;
+
+    sc_buf_append(out, SIG, sizeof SIG);
+    ihdr[0] = (uint8_t)(w >> 24); ihdr[1] = (uint8_t)(w >> 16);
+    ihdr[2] = (uint8_t)(w >> 8);  ihdr[3] = (uint8_t)w;
+    ihdr[4] = (uint8_t)(h >> 24); ihdr[5] = (uint8_t)(h >> 16);
+    ihdr[6] = (uint8_t)(h >> 8);  ihdr[7] = (uint8_t)h;
+    ihdr[8]  = 8;
+    ihdr[9]  = 2;
+    ihdr[10] = 0;
+    ihdr[11] = 0;
+    ihdr[12] = 0;
+    put_chunk(out, "IHDR", ihdr, sizeof ihdr);
+
+    /* Filter type 1, "Sub": each byte less the one three back, which is the
+       same channel of the pixel to its left.  It costs one pass and turns a
+       smooth image into mostly small numbers, which is most of what a simple
+       compressor can take advantage of. */
+    filtered = sc_xmalloc((row + 1) * (size_t)h);
+    for (y = 0; y < h; y++) {
+        uint8_t       *d = filtered + (row + 1) * (size_t)y;
+        const uint8_t *s2 = rgb + row * (size_t)y;
+        size_t         i;
+
+        d[0] = 1;
+        for (i = 0; i < row; i++)
+            d[1 + i] = (uint8_t)(s2[i] - (i >= 3 ? s2[i - 3] : 0));
+    }
+
+    memset(&z, 0, sizeof z);
+    sc_buf_reserve(&z, sc_deflate_bound((row + 1) * (size_t)h));
+    sc_deflate_zlib(&z, filtered, (row + 1) * (size_t)h);
+    put_chunk(out, "IDAT", (const uint8_t *)z.data, z.len);
+    sc_buf_free(&z);
+    free(filtered);
 
     put_chunk(out, "IEND", NULL, 0);
 }

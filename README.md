@@ -109,6 +109,7 @@ moving the pointer moves the value readout.
 
     :q  :quit                 quit
     :band N                   band of a multi-band dataset, from 1
+    :write FILE.png           save what is on screen
     :bar on | off             the colour scale
     :info                     everything the file says about itself
     :crs                      what coordinate system the file is in
@@ -130,11 +131,26 @@ moving the pointer moves the value readout.
     rv [options] FILE.rvr
 
     --band N          band of a multi-band dataset, counting from 1
+    --render FILE.png write one frame and exit; no terminal needed
+    --size WxH        pixels for --render (default 1200x800)
     --gfx BACKEND     kitty, sixel, iterm, sextant or ansi
     --cmap NAME       initial colormap
     --cache MB        tile cache budget (default 256)
     --workers N       tile reader threads (default 2, 0 = synchronous)
     --goto X,Y        open centred there; 27.3S,147.3E works too
+
+## From a script
+
+`rv` does not need a terminal to draw:
+
+    rv --render survey.png --size 1600x1000 --cmap magma survey.tif
+    rv --render detail.png --goto 27.5S,147.5E --zoom 1 survey.tif
+
+which makes a figure for a report, or a thousand of them for a directory of
+surveys. `:write FILE.png` saves what is on screen from inside the viewer.
+
+The PNGs are compressed by our own deflate -- about a quarter of a megabyte
+for a 1200x800 view, against nearly three uncompressed.
 
 ## Terminals
 
