@@ -854,14 +854,27 @@ every screen wants full-resolution data, 93 tiles and 23.2 MB with no
 evictions at all. The pyramid is why the first number is so small -- a
 zoomed-out view of a huge file reads a handful of coarse tiles, not the file.
 
-Say precisely what that does and does not show. It shows the working set is
-bounded and sits far below its budget, which is the property the design
-promises. It does *not* show reads coming off a disk that cannot be cached:
-this machine has 31.7 GB of RAM and the file is 21.3 GB, so the operating
-system could be holding most of it. Demonstrating that would need a fixture
-larger than the machine's memory -- about 98304x98304, some 48 GB with its
-overviews -- and there is disk for it. Nobody has made one, and this is the
-note that says so rather than leaving the claim looking tested.
+That much shows the working set is bounded. It does not show reads coming off
+a disk that cannot be cached: this machine has 31.7 GB of RAM and that file is
+21.3 GB, so the operating system could be holding most of it.
+
+So one was made that could not be. 98304x98304 float32, ten pyramid levels,
+**48.0 GB against 31.7 GB of RAM** -- half as large again as the machine, so
+no amount of caching holds it. Written by `mkraster` at 38 MB/s, which is
+twenty minutes, and deleted afterwards; the command is
+
+    build\mkraster.exe --size 98304x98304 --pattern survey bigger.rvr
+
+Panned at `--zoom 1`, where every screen wants full-resolution samples and the
+pyramid cannot help:
+
+    peak working set 82.1 MB, over 140 samples
+    cache 91 tiles resident, 22.8 MB of 256 MB, level 0 of 10, no evictions
+    frames 61-74 ms at 2640x1419, the same as on the 21 GB file
+
+The last line is the point worth keeping: frame cost follows the framebuffer,
+not the file. A raster half again the size of memory costs the same per frame
+as one a fiftieth of it, and 82 MB to look at.
 
 What the three targets actually cost, measured through the log with
 `SCINTILLA_FRAME_LOG_MS=0` so that every frame is recorded rather than only

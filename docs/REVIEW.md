@@ -95,9 +95,9 @@ anything else ever needs to invalidate.
 
 ## What the tests cover, and what they do not
 
-Thirty-five groups, 246,000 checks, run under three compilers and the address
-sanitiser. Covered directly: view mathematics, geotransforms, projections
-against PROJ, the raster model, `.rvr` round trips, the tile cache under
+A hundred and twenty-five groups, 266,000 checks, run under three compilers
+and the address sanitiser. Covered directly: view mathematics, geotransforms,
+projections against PROJ, the raster model, `.rvr` round trips, the tile cache under
 eviction and with workers, colour mapping, the renderer, the input parser, the
 TIFF container, GeoTIFF end to end, inflate, deflate, LZW, damaged files of
 two formats, and the key bindings driven through the real parser.
@@ -119,12 +119,38 @@ Not covered by automated tests, and unlikely to be:
 | | Budget | Now |
 |---|---|---|
 | Startup to first frame | < 200 ms | instant on a 21 GB file |
-| Frame, cached | < 16 ms | 3-6 ms |
+| Render stage, cached | < 16 ms | 3-6 ms small, 10-12 at 2640x1419 |
+| Whole frame, WezTerm | < 16 ms | **65 ms**, 17.5 at half detail |
+| Whole frame, Windows Terminal | < 16 ms | 20-21 ms |
+| Whole frame, mintty | < 16 ms | 1.6-2.2 ms |
 | Frame, cold at 1:1 | < 20 ms | 8-9 ms, resolved by 17-18 |
 | Deflate GeoTIFF, cold | < 20 ms | 6.5 ms, resolved by 40 |
-| Memory | cache budget + one frame | held |
+| Memory, panning a 21 GB raster | cache budget | 53 MB peak of 256 |
 
-The one number outside its budget is the last stage of a compressed GeoTIFF,
+The second row is a correction, and the reason it is worth spelling out is
+that the first version of this table did not have it. "Frame, cached: 3-6 ms"
+measured the *render stage* -- colouring samples into a framebuffer, which is
+what a headless benchmark times -- and called it the frame. A frame is three
+things: render, encode, write. Split in the log, at 120x34 cells of 22x43
+pixels in WezTerm, they are 10, 17 and 38 milliseconds. Sixty-five, not four,
+and the budget missed by four times rather than met by three.
+
+The write is three fifths of it, and is the bytes going through the pipe
+rather than the terminal's work with them -- measured against a control, an
+inline image and an OSC of the same size that the terminal discards cost the
+same at every size. So the frame follows the framebuffer, and the framebuffer
+is the window in cells times the cell in pixels. That is why the three
+terminals differ by a factor of thirty with the same code: WezTerm reports a
+real 22x43 cell, Windows Terminal a nominal 10x20 whatever the font, and a
+text backend defines its own.
+
+Half-resolution frames while the view is moving bring the worst case to 17.5
+ms, and are drawn only above 24 ms so the other two terminals never give up a
+pixel. That is the budget approached rather than met, and it is honest to say
+so: the one place this program does not hit its own number is a large window
+in a terminal with a large cell.
+
+The other row outside its budget is the last stage of a compressed GeoTIFF,
 and it is decompression of cold tiles. The first frame never waits for it, so
 the viewer stays responsive; it is the price of the format.
 
