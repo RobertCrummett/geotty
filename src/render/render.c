@@ -302,8 +302,8 @@ int sc_render_visible_range(sc_tilecache *tc, sc_raster *r, const sc_view *v,
  * nodata, or nothing loaded yet.  A caller differencing two rasters wants all
  * three treated the same way, and NaN is already how the raster model spells
  * "no value". */
-static void render_core(uint8_t *rgb, float *vals, int iw, int ih,
-                        sc_tilecache *tc, sc_raster *r,
+static void render_core(uint8_t *rgb, float *vals, uint8_t *cov,
+                        int iw, int ih, sc_tilecache *tc, sc_raster *r,
                         const sc_view *v, const sc_render_opts *o)
 {
     const int level = sc_view_level(v, r->nlevels);
@@ -332,6 +332,7 @@ static void render_core(uint8_t *rgb, float *vals, int iw, int ih,
     for (int y = 0; y < ih; y++) {
         uint8_t *out = rgb ? rgb + (size_t)y * iw * 3 : NULL;
         float   *vout = vals ? vals + (size_t)y * iw : NULL;
+        uint8_t *cout = cov ? cov + (size_t)y * iw : NULL;
         double   fy = y_origin + y * step_y;
         int64_t  ly = (int64_t)floor(fy);
         int      x = 0;
@@ -378,6 +379,7 @@ static void render_core(uint8_t *rgb, float *vals, int iw, int ih,
                    claimed, which needs a cache too small for one tile. */
                 if (vout) {
                     vout[x] = NOVALUE;
+                    if (cout) cout[x] = 1;      /* covered, just not here yet */
                 } else {
                     out[x * 3 + 0] = o->loading_rgb[0];
                     out[x * 3 + 1] = o->loading_rgb[1];
@@ -411,6 +413,10 @@ static void render_core(uint8_t *rgb, float *vals, int iw, int ih,
                     float   value = row[slx % tw];
 
                     vout[i] = sc_raster_is_nodata(r, value) ? NOVALUE : value;
+                    /* Covered even where the sample is nodata: the raster is
+                       there and the reading is missing, which is a different
+                       thing from the raster not being there. */
+                    if (cout) cout[i] = 1;
                 }
             } else {
                 for (int i = x; i < x_end; i++) {
@@ -452,17 +458,17 @@ static void render_core(uint8_t *rgb, float *vals, int iw, int ih,
 void sc_render(sc_image *img, sc_tilecache *tc, sc_raster *r,
                const sc_view *v, const sc_render_opts *o)
 {
-    render_core(img->rgb, NULL, img->w, img->h, tc, r, v, o);
+    render_core(img->rgb, NULL, NULL, img->w, img->h, tc, r, v, o);
 }
 
-void sc_render_values(float *dst, int w, int h, sc_tilecache *tc,
-                      sc_raster *r, const sc_view *v)
+void sc_render_values(float *dst, uint8_t *cov, int w, int h,
+                      sc_tilecache *tc, sc_raster *r, const sc_view *v)
 {
-    render_core(NULL, dst, w, h, tc, r, v, NULL);
+    render_core(NULL, dst, cov, w, h, tc, r, v, NULL);
 }
 
 void sc_render_from_values(sc_image *img, const float *vals,
-                           const sc_render_opts *o)
+                           const uint8_t *cov, const sc_render_opts *o)
 {
     const double span = o->vmax - o->vmin;
     const double norm = span != 0.0 ? (SC_CMAP_SIZE - 1) / span : 0.0;
@@ -473,8 +479,20 @@ void sc_render_from_values(sc_image *img, const float *vals,
         double   t;
         int      idx;
 
-        /* NaN fails every comparison, which is what makes this the whole
-           nodata test: it covers "outside", "nodata" and "not loaded". */
+        /* NaN fails every comparison, so it is the whole no-value test --
+           but it does not say *why* there is no value, and two of the
+           reasons are different pictures.  A place no raster covers is
+           background; a place a raster covers and has no reading for is
+           nodata.  Without `cov` they are the same colour, and a difference
+           of two surveys drew its whole margin as though the surveys were
+           there and empty -- measured at (40,40,46) where the ordinary
+           renderer puts (16,16,20). */
+        if (cov && !cov[i]) {
+            px[0] = o->bg[0];
+            px[1] = o->bg[1];
+            px[2] = o->bg[2];
+            continue;
+        }
         if (!(vals[i] == vals[i])) {
             px[0] = o->nodata_rgb[0];
             px[1] = o->nodata_rgb[1];

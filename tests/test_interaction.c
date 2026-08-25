@@ -2581,6 +2581,88 @@ static void test_terminal_modes_are_balanced(void)
     CHECK(strstr(off, "\x1b_Ga=d") != NULL);
 }
 
+/* Defined further down, beside the hillshade tests that also want it. */
+static void write_plane_hole(const char *path, int64_t w, int64_t h);
+
+/* A difference has to tell empty space from a missing reading.
+ *
+ * They are the same NaN in a value buffer -- deliberately, because a caller
+ * subtracting two rasters wants "outside", "nodata" and "not loaded" treated
+ * alike in the arithmetic.  They are not alike in the picture: a place no
+ * survey covers is background, and a place a survey covers with nothing
+ * recorded there is nodata.  Drawn the same, the margin around a difference
+ * reads as two surveys that reached that far and were empty.
+ *
+ * Measured before the fix on a real pair: the margin came out (40,40,46),
+ * which is the nodata colour, where the ordinary renderer puts (16,16,20).
+ *
+ * Stated against the ordinary renderer rather than against those two numbers.
+ * The colours are chosen in one static function this cannot reach, and a test
+ * carrying its own copy of them would fail the day somebody retunes the
+ * palette -- which is not this bug and would look exactly like it. */
+static void test_diff_margin_is_not_nodata(void)
+{
+    sc_app  a;
+    uint8_t bg[3], hole[3];
+    int     x, y, mid, found_bg = 0, found_hole = 0;
+
+    sc_test_group("empty space and a missing reading are different colours");
+
+    /* Two surveys of the same ground, each with a hole in the middle, so one
+       frame holds both kinds of absence at once. */
+    write_plane_hole(TMPFILE, 64, 64);
+    write_plane_hole(TMPFILE2, 64, 64);
+    if (open_app(&a) != 0) return;
+    if (sc_app_command(&a, "open " TMPFILE2) != 0) { sc_app_close(&a); return; }
+
+    keys(&a, "gg");
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+    mid = a.img.h / 2;
+
+    /* What the ordinary renderer calls empty space, and what it calls a
+       missing reading.  The frame is wider than the square raster, so the
+       left edge is outside it and the centre is the hole. */
+    sc_app_render(&a);
+    memcpy(bg, a.img.rgb + ((size_t)mid * a.img.w + 0) * 3, 3);
+    memcpy(hole, a.img.rgb + ((size_t)mid * a.img.w + a.img.w / 2) * 3, 3);
+    if (memcmp(bg, hole, 3) == 0)
+        printf("  the fixture gives the same colour for both: %d,%d,%d\n",
+               bg[0], bg[1], bg[2]);
+    CHECK(memcmp(bg, hole, 3) != 0);      /* or this proves nothing */
+
+    /* Now the difference, over exactly the same ground. */
+    CHECK(sc_app_command(&a, "diff on") == 0);
+    sc_app_render(&a);
+
+    for (x = 0; x < a.img.w; x++) {
+        const uint8_t *px = a.img.rgb + ((size_t)mid * a.img.w + x) * 3;
+        if (memcmp(px, bg, 3) == 0) found_bg = 1;
+        if (memcmp(px, hole, 3) == 0) found_hole = 1;
+    }
+    if (!found_bg)   printf("  no empty space on the middle row\n");
+    if (!found_hole) printf("  no missing reading on the middle row\n");
+    CHECK(found_bg);
+    CHECK(found_hole);
+
+    /* And every corner, which cannot be anything but empty space. */
+    for (y = 0; y < 2; y++) {
+        for (x = 0; x < 2; x++) {
+            const uint8_t *px = a.img.rgb +
+                ((size_t)(y ? a.img.h - 1 : 0) * a.img.w +
+                 (x ? a.img.w - 1 : 0)) * 3;
+            if (memcmp(px, bg, 3) != 0)
+                printf("  corner %d,%d is %d,%d,%d, not the %d,%d,%d the "
+                       "ordinary renderer uses\n", x, y,
+                       px[0], px[1], px[2], bg[0], bg[1], bg[2]);
+            CHECK(memcmp(px, bg, 3) == 0);
+        }
+    }
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+    remove(TMPFILE2);
+}
+
 static void test_cell_override(void)
 {
     sc_app a;
@@ -5779,6 +5861,7 @@ void sc_tests_interaction(void)
     test_backend_change_keeps_the_fit();
     test_ambiguous_topic();
     test_terminal_modes_are_balanced();
+    test_diff_margin_is_not_nodata();
     test_cell_override();
     test_every_command_implemented();
     test_every_option_documented();

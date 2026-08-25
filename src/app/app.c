@@ -186,13 +186,15 @@ static int cmp_float_asc(const void *x, const void *y)
  * needed at once. */
 void ensure_channels(sc_app *a, size_t n)
 {
-    if (n <= a->dcap && a->dbuf && a->dtmp && a->tbuf) return;
+    if (n <= a->dcap && a->dbuf && a->dtmp && a->tbuf && a->dcov) return;
     free(a->dbuf);
     free(a->dtmp);
     free(a->tbuf);
+    free(a->dcov);
     a->dbuf = sc_xmalloc(n * sizeof *a->dbuf);
     a->dtmp = sc_xmalloc(n * sizeof *a->dtmp);
     a->tbuf = sc_xmalloc(n * sizeof *a->tbuf);
+    a->dcov = sc_xmalloc(n * sizeof *a->dcov);
     a->dcap = n;
 }
 
@@ -2954,7 +2956,9 @@ void sc_app_close(sc_app *a)
     free(a->dbuf);
     free(a->dtmp);
     free(a->tbuf);
+    free(a->dcov);
     a->dbuf = a->dtmp = a->tbuf = NULL;
+    a->dcov = NULL;
     a->dcap = 0;
     free(a->vbuf);
     free(a->shbuf);

@@ -49,15 +49,23 @@ void sc_render(sc_image *img, sc_tilecache *tc, sc_raster *r,
  * or nothing loaded yet -- because a caller combining two rasters wants all
  * three treated the same way.  `dst` holds w*h floats.
  *
+ * That is right for the arithmetic and wrong for the colour: a place no
+ * raster covers is background, and a place a raster covers with no reading
+ * is nodata.  `cov`, if not NULL, records which -- 1 at every pixel this
+ * raster covers, including the ones where the reading is missing, and *left
+ * alone* elsewhere, so several rasters accumulate into one buffer the caller
+ * has zeroed.  A difference is uncovered only where neither side is.
+ *
  * This exists so that two datasets can be differenced at the same ground
  * position: resample each, subtract, then colour the result. */
-void sc_render_values(float *dst, int w, int h, sc_tilecache *tc,
-                      sc_raster *r, const sc_view *v);
+void sc_render_values(float *dst, uint8_t *cov, int w, int h,
+                      sc_tilecache *tc, sc_raster *r, const sc_view *v);
 
-/* Colours a float buffer of img->w * img->h values, NaN taking the nodata
-   colour.  The other half of the pair above. */
+/* Colours a float buffer of img->w * img->h values: uncovered takes the
+   background, covered-but-NaN takes the nodata colour.  `cov` may be NULL,
+   and then every NaN is nodata.  The other half of the pair above. */
 void sc_render_from_values(sc_image *img, const float *vals,
-                           const sc_render_opts *o);
+                           const uint8_t *cov, const sc_render_opts *o);
 
 /* One channel of a ternary image: the resampled values and the range that
    fills its ramp.  Three of these make a picture. */

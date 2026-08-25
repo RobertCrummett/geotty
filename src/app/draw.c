@@ -1428,8 +1428,15 @@ static void render_diff(sc_app *a)
        of its slot: the slot's colour fields are deliberately stale while the
        difference borrows the colormap, and save_dataset here would overwrite
        the very state that turning the difference off restores. */
-    sc_render_values(a->dbuf, a->img.w, a->img.h, a->cache, a->raster, &va);
-    sc_render_values(a->dtmp, a->img.w, a->img.h, B->cache, B->raster, &vb);
+    /* Zeroed once and accumulated into by both sides: a pixel is covered if
+       *either* survey reaches it.  Where one does and the other does not
+       there is no difference to show, but there is something there -- that
+       is nodata, not empty space. */
+    memset(a->dcov, 0, n);
+    sc_render_values(a->dbuf, a->dcov, a->img.w, a->img.h,
+                     a->cache, a->raster, &va);
+    sc_render_values(a->dtmp, a->dcov, a->img.w, a->img.h,
+                     B->cache, B->raster, &vb);
 
     for (i = 0; i < n; i++) a->dbuf[i] -= a->dtmp[i];
 }
@@ -1466,7 +1473,8 @@ static void render_ternary(sc_app *a, const sc_render_opts *base)
         sc_view v = a->view;
 
         relink(&v, a->raster, d->raster);
-        sc_render_values(buf[c], a->img.w, a->img.h, d->cache, d->raster, &v);
+        sc_render_values(buf[c], NULL, a->img.w, a->img.h,
+                         d->cache, d->raster, &v);
         ch[c].v = buf[c];
         ch[c].vmin = d->vmin;
         ch[c].vmax = d->vmax;
@@ -1592,7 +1600,7 @@ void sc_app_render(sc_app *a)
     }
     if (a->diff && a->nds > 1) {
         render_diff(a);
-        sc_render_from_values(&a->img, a->dbuf, &o);
+        sc_render_from_values(&a->img, a->dbuf, a->dcov, &o);
         /* The difference is already a value per framebuffer pixel, so
            shading it costs nothing beyond the light itself. */
         if (shade_applies(a)) apply_shade(a, a->dbuf);
@@ -1625,7 +1633,7 @@ void sc_app_render(sc_app *a)
                measured, and inside the frame budget -- where the alternative
                was a third copy of the innermost loop in the program. */
             ensure_shade(a, (size_t)a->img.w * a->img.h);
-            sc_render_values(a->vbuf, a->img.w, a->img.h, a->cache,
+            sc_render_values(a->vbuf, NULL, a->img.w, a->img.h, a->cache,
                              a->raster, &a->view);
             apply_shade(a, a->vbuf);
         }

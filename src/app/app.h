@@ -167,6 +167,11 @@ typedef struct {
        framebuffer pixel. */
     int           diff;
     float        *dbuf, *dtmp;
+    /* Which framebuffer pixels either side actually covers.  Without it the
+       colourer cannot tell "no raster here" from "raster here, no reading",
+       and the margin around a difference is drawn as though the surveys
+       reached that far and were empty. */
+    uint8_t      *dcov;
     size_t        dcap;
     /* Ternary: three datasets drawn as one picture, each through its own
        perceptually matched ramp -- how a radiometric survey is read, since

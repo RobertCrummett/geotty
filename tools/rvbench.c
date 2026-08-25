@@ -250,7 +250,7 @@ int main(int argc, char **argv)
             /* Measured once, off the first frame, exactly as the viewer
                measures it -- and not counted in the per-frame time, because
                the viewer does not pay it per frame either. */
-            sc_render_values(vals, w, h, c, r, &v);
+            sc_render_values(vals, NULL, w, h, c, r, &v);
             light.z = sc_hillshade_auto_z(vals, w, h, shade_step, &light, 90.0);
         }
         printf("hillshade %s  light 315/45  z %.4g  step %d  %s\n",
@@ -277,7 +277,7 @@ int main(int argc, char **argv)
         if (shade) {
             uint64_t s0 = sc_time_ns();
 
-            sc_render_values(vals, w, h, c, r, &v);
+            sc_render_values(vals, NULL, w, h, c, r, &v);
             sc_hillshade_buffer(shbuf, vals, w, h, shade_step, &light);
             if (shade == 2) sc_hillshade_grey(&img, shbuf);
             else            sc_hillshade_blend(&img, shbuf);
