@@ -300,6 +300,23 @@ never reserves more tiles than the dataset contains.
 
 ## Looking at the terminal without a human
 
+Set up the state with rv's own `--keys` rather than with the harness's
+`-Keys`, wherever it can be reached before the first frame:
+
+    tools\shot.ps1 -Command "build\rv.exe --keys xv8l6j data\survey.rvr"
+
+`-Keys` goes through `SendKeys`, which needs the window to have focus and
+does not reliably get it -- several photographs during this work came back
+showing a program that had received no keystroke at all, which looks exactly
+like a feature that does not work. `--keys` is applied by the program before
+it draws anything and cannot miss. Reserve `-Keys` for what must happen
+*after* startup.
+
+One more thing worth knowing when photographing a mode or a status line: pass
+`--gfx` explicitly. Choosing a backend automatically leaves a message on the
+status line ("no Kitty graphics here; using..."), which is correct behaviour
+and sits exactly where the thing being photographed would be.
+
     tools\shot.ps1 -Command "build
 v.exe demo.rvr" -Wait 5 -Out shot.png
 

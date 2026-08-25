@@ -9,6 +9,17 @@
 #   tools\shot.ps1 -Command "build\termcheck.exe" -Wait 3
 #   tools\shot.ps1 -Command "build\rv.exe survey.rvr --gfx sixel" -Keys "q"
 #
+# Prefer rv's own --keys for setting up what is to be photographed:
+#
+#   tools\shot.ps1 -Command "build\rv.exe --keys xv8l6j data\survey.rvr"
+#
+# -Keys goes through SendKeys, which needs the window to have focus and does
+# not reliably get it -- several photographs have come back showing a program
+# that never received the keystroke, which looks exactly like a feature that
+# does not work.  --keys is applied by the program itself before the first
+# frame and cannot miss.  Use -Keys only for what has to happen after
+# startup, such as responding to a resize.
+#
 # Finding the right window is the whole safety story here.  Processes are the
 # wrong handle for it: WezTerm frequently puts a new window inside an already
 # running wezterm-gui process, so no new process appears, and a process exposes
