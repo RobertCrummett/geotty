@@ -816,6 +816,167 @@ static int always_fails(sc_raster *r, int level, int64_t tx, int64_t ty,
 
 static void stub_close(sc_raster *r) { SC_UNUSED(r); }
 
+/* ------------------------------------------------- values a survey should
+                                                       not have */
+
+/* Infinities, and a raster with one flat value.
+ *
+ * An infinity is not a measurement -- it arrives from a division somewhere
+ * upstream -- and one of them used to crash the renderer.  The range became
+ * [-inf, inf], the normalised position of every sample came out NaN, and the
+ * clamp that turns a position into a colormap index was written as two
+ * comparisons: NaN answers false to both, so it passed through, and (int)NaN
+ * is INT_MIN on this hardware.  A colormap indexed at INT_MIN is an
+ * access violation, which is what it was.
+ *
+ * Two things had to be wrong at once, so both are fixed and both are tested:
+ * the scan no longer lets a non-finite value into the range, and the clamp is
+ * written so that NaN lands at zero rather than passing through. */
+/* Written through a variable so the compiler does not fold it: MSVC refuses
+   a literal division by zero at compile time, which is the usual way to spell
+   an infinity in a test. */
+static float inf_f(void)
+{
+    volatile float one = 1.0f, zero = 0.0f;
+    return one / zero;
+}
+
+static void write_values(const char *path, const float *pattern, int n)
+{
+    sc_rvr_spec    spec;
+    sc_rvr_writer *wr;
+    char           err[256] = {0};
+    double        *row;
+    int64_t        x, y;
+    const int64_t  W = 64, H = 64;
+
+    memset(&spec, 0, sizeof spec);
+    spec.width = W;
+    spec.height = H;
+    spec.dt = SC_DT_F32;
+    spec.tile_w = spec.tile_h = 32;
+    /* One level on purpose.  The range is estimated from the coarsest, and
+       an overview averages 2x2 blocks -- which launders an infinity into a
+       NaN beside a finite number, hiding the very thing under test.  Found
+       by removing the fix and watching the test still pass. */
+    spec.nlevels = 1;
+    spec.crs = "EPSG:32755";
+    spec.gt.a[0] = 100000.0; spec.gt.a[1] = 10.0; spec.gt.a[2] = 0;
+    spec.gt.a[3] = 200000.0; spec.gt.a[4] = 0;    spec.gt.a[5] = -10.0;
+
+    row = sc_xmalloc((size_t)W * sizeof *row);
+    wr = sc_rvr_create(path, &spec, err, sizeof err);
+    if (!wr) { printf("  setup failed: %s\n", err); free(row); return; }
+    for (y = 0; y < H; y++) {
+        for (x = 0; x < W; x++) row[x] = pattern[(y * W + x) % n];
+        sc_rvr_write_row(wr, row);
+    }
+    sc_rvr_finish(wr, err, sizeof err);
+    free(row);
+}
+
+static void render_it(const char *path, double *lo, double *hi)
+{
+    sc_raster    *r = sc_raster_open(path, NULL, 0);
+    sc_tilecache *c;
+    sc_image      img;
+    sc_view       v;
+    sc_render_opts o;
+
+    CHECK(r != NULL);
+    if (!r) return;
+
+    *lo = *hi = 0.0;
+    CHECK(sc_raster_estimate_range(r, lo, hi) == 0);
+
+    c = sc_cache_create(r, 1 << 20, 0);
+    memset(&img, 0, sizeof img);
+    sc_image_resize(&img, 40, 40);
+    sc_view_init(&v, img.w, img.h);
+    sc_view_fit(&v, r->width, r->height);
+
+    memset(&o, 0, sizeof o);
+    o.cmap = sc_colormap_by_name("viridis");
+    o.vmin = *lo;
+    o.vmax = *hi;
+    /* The crash was here: every pixel indexed the colormap at INT_MIN. */
+    sc_render(&img, c, r, &v, &o);
+
+    sc_image_free(&img);
+    sc_cache_destroy(c);
+    sc_raster_close(r);
+}
+
+static void test_infinities(void)
+{
+    double lo = 0, hi = 0;
+
+    sc_test_group("stress: values a survey should not have");
+
+    /* Infinities among real values: the range must be the real ones. */
+    {
+        float pat[4];
+        pat[0] = 1.0f;
+        pat[1] = 5.0f;
+        pat[2] = inf_f();
+        pat[3] = -inf_f();
+        write_values(TMPFILE, pat, 4);
+        render_it(TMPFILE, &lo, &hi);
+        /* Finite at both ends is the whole of it.  Not the exact 1 and 5:
+           the range is estimated from whichever pyramid level is cheapest,
+           and an overview holds averages of the level below rather than the
+           values written here. */
+        CHECK(isfinite(lo) && isfinite(hi));
+        CHECK(lo <= hi);
+    }
+
+    /* Nothing but infinities: no range at all rather than an infinite one. */
+    {
+        float pat[2];
+        pat[0] = inf_f();
+        pat[1] = -inf_f();
+        write_values(TMPFILE, pat, 2);
+        {
+            sc_raster *r = sc_raster_open(TMPFILE, NULL, 0);
+            double a = 0, b = 0;
+            CHECK(r != NULL);
+            if (r) {
+                CHECK(sc_raster_estimate_range(r, &a, &b) != 0);
+                sc_raster_close(r);
+            }
+        }
+    }
+
+    /* One flat value: the range comes back equal at both ends, and drawing
+       it is not a special case. */
+    {
+        float pat[1];
+        pat[0] = 42.0f;
+        write_values(TMPFILE, pat, 1);
+        render_it(TMPFILE, &lo, &hi);
+        CHECK(lo == 42.0 && hi == 42.0);
+    }
+
+    /* And the largest floats there are, which are ordinary numbers and must
+       not be mistaken for infinities. */
+    {
+        /* All one value, so an overview holds it too: alternating +3e38 and
+           -3e38 averages to nothing and would prove only that averaging
+           works. */
+        float pat[1];
+        pat[0] = 3.0e38f;
+        write_values(TMPFILE, pat, 1);
+        render_it(TMPFILE, &lo, &hi);
+        CHECK(isfinite(lo) && isfinite(hi));
+        CHECK(lo <= hi);
+        /* And they were not thrown away as if they were infinities: an
+           average of these is still enormous. */
+        CHECK(hi > 1.0e30 && lo > 1.0e30);
+    }
+
+    remove(TMPFILE);
+}
+
 static void test_failing_reads(void)
 {
     static const sc_raster_ops OPS = { always_fails, stub_close, NULL };
@@ -928,6 +1089,7 @@ void sc_tests_stress(void)
     test_view_fuzz();
     test_render_fuzz();
     test_bad_files();
+    test_infinities();
     test_failing_reads();
     test_large_arithmetic();
 }

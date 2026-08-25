@@ -430,9 +430,14 @@ static void render_core(uint8_t *rgb, float *vals, int iw, int ih,
                         continue;
                     }
                     t = ((double)value - o->vmin) * norm;
-                    idx = (int)(t < 0 ? 0
-                                      : t > SC_CMAP_SIZE - 1 ? SC_CMAP_SIZE - 1
-                                                             : t);
+                    /* `!(t >= 0)` rather than `t < 0`, because NaN answers
+                       false to both of the obvious comparisons and would
+                       pass straight through a clamp written the obvious way.
+                       (int)NaN is INT_MIN on this hardware, and INT_MIN is a
+                       colormap index that crashes -- which is exactly what a
+                       raster containing an infinity used to do. */
+                    idx = !(t >= 0) ? 0
+                        : t > SC_CMAP_SIZE - 1 ? SC_CMAP_SIZE - 1 : (int)t;
                     if (o->invert) idx = SC_CMAP_SIZE - 1 - idx;
                     px[0] = cm->rgb[idx][0];
                     px[1] = cm->rgb[idx][1];
@@ -477,7 +482,9 @@ void sc_render_from_values(sc_image *img, const float *vals,
             continue;
         }
         t = ((double)vals[i] - o->vmin) * norm;
-        idx = (int)(t < 0 ? 0 : t > SC_CMAP_SIZE - 1 ? SC_CMAP_SIZE - 1 : t);
+        /* NaN-safe, for the reason given at the other site. */
+        idx = !(t >= 0) ? 0
+            : t > SC_CMAP_SIZE - 1 ? SC_CMAP_SIZE - 1 : (int)t;
         if (o->invert) idx = SC_CMAP_SIZE - 1 - idx;
         px[0] = o->cmap->rgb[idx][0];
         px[1] = o->cmap->rgb[idx][1];

@@ -140,13 +140,22 @@ static void set_full_range(sc_app *a)
         a->vmax = a->raster->vmax;
         return;
     }
-    if (sc_raster_estimate_range(a->raster, &lo, &hi) == 0 && hi > lo) {
-        a->vmin = lo;
-        a->vmax = hi;
+    if (sc_raster_estimate_range(a->raster, &lo, &hi) == 0) {
+        if (hi > lo) {
+            a->vmin = lo;
+            a->vmax = hi;
+            return;
+        }
+        /* One flat value.  Any range draws it equally well -- every sample
+           lands on the same colour whatever the ends are -- but the readout
+           prints the range beside the value, and `= 42  [0,1]` reads as a
+           contradiction.  Centred on the value instead, so the two numbers
+           agree about what is in the file. */
+        a->vmin = lo - 0.5;
+        a->vmax = lo + 0.5;
         return;
     }
-    /* A raster that is entirely nodata, or one flat value.  Any range shows
-       it equally well. */
+    /* Nothing to measure at all: every sample is nodata, or not finite. */
     a->vmin = 0.0;
     a->vmax = 1.0;
 }
@@ -205,6 +214,20 @@ static int diff_range(sc_app *a, double plo, double phi)
     return 0;
 }
 
+/* A contrast window with no width, which happens whenever everything measured
+   is the same number -- a flat region, a masked survey, a single-valued grid.
+   Every sample lands on one colour whatever the ends are, so the picture is
+   the same; what is not the same is the readout, which would print `[42,42]`
+   and say nothing about the data.  Widened so the two numbers describe
+   something, and the caller says which value it was. */
+static int widen_flat(double *lo, double *hi)
+{
+    if (*hi > *lo) return 0;
+    *lo -= 0.5;
+    *hi += 0.5;
+    return 1;
+}
+
 static void auto_range(sc_app *a, double plo, double phi)
 {
     double lo, hi;
@@ -222,6 +245,13 @@ static void auto_range(sc_app *a, double plo, double phi)
     if (!sc_render_visible_percentiles(a->cache, a->raster, &a->view,
                                        plo, phi, &lo, &hi)) {
         status(a, a->pending ? "auto: still loading" : "auto: nothing visible");
+        return;
+    }
+    if (widen_flat(&lo, &hi)) {
+        a->vmin = lo;
+        a->vmax = hi;
+        status(a, "every sample on screen is %.6g; the scale spans %.6g to "
+                  "%.6g", (lo + hi) / 2.0, lo, hi);
         return;
     }
     a->vmin = lo;
@@ -1605,6 +1635,13 @@ static int region_key(sc_app *a, int ch, int mods, int count)
         if (a->vstats.n < 2) { status(a, "nothing measurable in the region"); return 1; }
         a->vmin = a->vstats.lo;
         a->vmax = a->vstats.hi;
+        if (widen_flat(&a->vmin, &a->vmax)) {
+            save_dataset(a);
+            a->dirty = 1;
+            status(a, "every sample in the region is %.6g; the scale spans "
+                      "%.6g to %.6g", a->vstats.lo, a->vmin, a->vmax);
+            return 1;
+        }
         save_dataset(a);
         a->dirty = 1;
         status(a, "contrast %.6g .. %.6g from %d samples in the region",

@@ -134,6 +134,15 @@ int sc_raster_estimate_range(sc_raster *r, double *vmin, double *vmax)
         for (i = 0; i < n; i++) {
             float v = tile[i];
             if (sc_raster_is_nodata(r, v)) continue;
+            /* An infinity is not a measurement, and one of them ruins the
+               range for every real value beside it: the window becomes
+               infinitely wide, every sample maps to the same colour, and the
+               normalised position comes out NaN.  Skipped like nodata --
+               which is what it is, arrived at by a division somewhere
+               upstream rather than by a decision.  isfinite rather than a
+               magnitude test: 3e38 is a perfectly good float32 and belongs in
+               the range. */
+            if (!isfinite(v)) continue;
             if (!any) { lo = hi = v; any = 1; }
             else if (v < lo) lo = v;
             else if (v > hi) hi = v;

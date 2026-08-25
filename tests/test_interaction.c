@@ -45,6 +45,36 @@ static void write_ramp_at(const char *path, int64_t w, int64_t h,
     free(row);
 }
 
+/* Every sample the same number.  Not contrived: a masked grid, a constant
+   background, or a region of one value all look like this to the contrast
+   machinery, and a window with no width is what they used to produce. */
+static void write_flat(const char *path, int64_t w, int64_t h, double v)
+{
+    sc_rvr_spec    spec;
+    sc_rvr_writer *wr;
+    char           err[256] = {0};
+    double        *row = sc_xmalloc((size_t)w * sizeof *row);
+    int64_t        x, y;
+
+    memset(&spec, 0, sizeof spec);
+    spec.width = w;
+    spec.height = h;
+    spec.dt = SC_DT_F32;
+    spec.tile_w = spec.tile_h = 32;
+    spec.crs = "EPSG:32755";
+    spec.gt.a[0] = 100000.0; spec.gt.a[1] = 10.0; spec.gt.a[2] = 0;
+    spec.gt.a[3] = 200000.0; spec.gt.a[4] = 0;    spec.gt.a[5] = -10.0;
+
+    wr = sc_rvr_create(path, &spec, err, sizeof err);
+    if (!wr) { printf("  setup failed: %s\n", err); free(row); return; }
+    for (y = 0; y < h; y++) {
+        for (x = 0; x < w; x++) row[x] = v;
+        sc_rvr_write_row(wr, row);
+    }
+    sc_rvr_finish(wr, err, sizeof err);
+    free(row);
+}
+
 /* A survey with nothing in it: every sample is the nodata value.  Not a
    contrived file -- a view out to sea, or a fully masked region, is the same
    thing, and every number the program computes from samples has to have an
@@ -1204,6 +1234,54 @@ static int count_occurrences(const char *hay, const char *needle)
  * Each of these three messages exists in the source and none of them was
  * reached by a test, which is how a sentence meant for a person ends up
  * saying "min inf mean nan max -inf" without anyone noticing. */
+/* A contrast window always has width.
+ *
+ * Zero width is a division by zero one step later: the renderer normalises a
+ * value as (v - vmin) / (vmax - vmin), and the result is NaN, and the clamp
+ * that turns it into a colormap index used to be written as two comparisons
+ * that NaN answers false to.  (int)NaN is INT_MIN, and a colormap indexed at
+ * INT_MIN is an access violation.
+ *
+ * The clamp is NaN-safe now, so this is no longer a crash -- but a window
+ * with no width still tells the reader nothing, and every route to one is
+ * worth pinning: opening the file, stretching to the screen, stretching to a
+ * selection. */
+static void test_flat_raster_range(void)
+{
+    sc_app a;
+
+    sc_test_group("a contrast window always has width");
+    write_flat(TMPFILE, 64, 64, 42.0);
+    if (open_app(&a) != 0) return;
+
+    /* On open. */
+    CHECK(a.vmax > a.vmin);
+    CHECK(a.vmin <= 42.0 && a.vmax >= 42.0);
+
+    /* Stretching to the screen. */
+    keys(&a, "a");
+    CHECK(a.vmax > a.vmin);
+
+    /* And to the full extent of what is shown. */
+    CHECK(sc_app_command(&a, "auto 0 100") == 0);
+    CHECK(a.vmax > a.vmin);
+
+    /* And to a selection. */
+    keys(&a, "v");
+    keys(&a, "10l5j");
+    keys(&a, "a");
+    CHECK(a.vmax > a.vmin);
+    keys(&a, "\x1b");
+
+    /* Drawing it is then an ordinary frame rather than a special case. */
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+    sc_app_render(&a);
+    CHECK(a.img.w > 0);
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_all_nodata(void)
 {
     sc_app a;
@@ -4259,6 +4337,7 @@ void sc_tests_interaction(void)
     test_nearest_name();
     test_sextant_chart();
     test_sextant();
+    test_flat_raster_range();
     test_all_nodata();
     test_manual_fits_eighty();
     test_panels_fit_eighty();

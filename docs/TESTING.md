@@ -227,6 +227,23 @@ through the real parser into the real handlers:
   column. The first version of that check asserted the last byte is never a
   continuation byte, which is wrong -- a string ending in an accented
   character legitimately ends in one
+- values a survey should not have. An infinity is not a measurement -- it
+  arrives from a division somewhere upstream -- and one of them crashed the
+  renderer. The range became [-inf, inf], every sample normalised to NaN, and
+  the clamp that turns a normalised value into a colormap index was written as
+  two comparisons: NaN answers false to both, so it passed through, and
+  (int)NaN is INT_MIN. ASan called it an access violation with rbx = 80000000.
+  Both halves are fixed and both are tested: the range scan skips what is not
+  finite, and the clamp is written so NaN lands at zero. Also checked that the
+  largest floats there are, which are ordinary numbers, are not mistaken for
+  infinities -- and that the test file has one pyramid level, because an
+  overview averages 2x2 blocks and launders an infinity into a NaN beside a
+  finite number, which hid the bug until the fix was removed and the test
+  still passed
+- a contrast window always has width, by every route to one: opening a file
+  whose samples are all the same number, stretching to the screen, stretching
+  to the full extent, stretching to a selection. Zero width is the division by
+  zero that produced the NaN above
 - a survey with nothing in it, every sample nodata: the readout says the word
   rather than a number, stretching the contrast to the screen says nothing is
   visible, a box says nothing is inside and a line says nothing is along it,
