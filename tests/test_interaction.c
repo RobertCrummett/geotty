@@ -1311,6 +1311,88 @@ static unsigned app_fingerprint(const sc_app *a)
  * Each command is given a fresh app because several of them are not
  * reversible -- quit sets a flag, the panels take over the screen -- and one
  * command's leftovers would decide the next one's answer. */
+/* The escape hatch for a terminal that reports its cell size wrongly.
+ *
+ * This is not a hypothetical option.  Windows Terminal answers every geometry
+ * query out of a nominal 10x20 cell whatever its font is doing, and a wrong
+ * cell is not a cosmetic problem: the pixel aspect the view corrects for is
+ * the ratio of the real cell to the backend's subcell grid, so a raster comes
+ * out stretched in one direction and a distance read off it is wrong.
+ *
+ * `:cell WxH` says what the cell really is.  What it has to do is recompute
+ * the aspect *and* bring the scale with it -- the fit depends on the pixel
+ * shape, and changing one without the other draws the dataset smaller than
+ * the window it was fitted to. */
+static void test_cell_override(void)
+{
+    sc_app a;
+    double framed_w, framed_h;
+
+    sc_test_group("telling it the cell size by hand");
+    write_ramp(TMPFILE, 64, 64);
+    if (open_app(&a) != 0) return;
+
+    /* The ansi backend is 1x2 subpixels to a cell, so the aspect is
+       (cell_h / 2) / (cell_w / 1) and the arithmetic is exact. */
+    CHECK(a.gfx->cell_w == 1 && a.gfx->cell_h == 2);
+
+    CHECK(sc_app_command(&a, "cell 10x20") == 0);
+    CHECK(a.view.par == 1.0);                  /* 10 wide, 10 tall: square */
+
+    CHECK(sc_app_command(&a, "cell 10x30") == 0);
+    CHECK(a.view.par == 1.5);                  /* 10 wide, 15 tall */
+
+    CHECK(sc_app_command(&a, "cell 20x20") == 0);
+    CHECK(a.view.par == 0.5);                  /* 20 wide, 10 tall */
+
+    /* It says so afterwards, and says which of the two answers it is using --
+       "from the terminal" and "set by hand" are the whole content of that
+       message when somebody is working out why a picture is the wrong shape. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "cell") == 0);
+    CHECK(strstr(a.status, "20x20") != NULL);
+    CHECK(strstr(a.status, "set by hand") != NULL);
+
+    /* Nonsense is refused, and refused without changing anything: a rejected
+       instruction that half applied would be worse than one that failed. */
+    {
+        double was = a.view.par;
+        a.status[0] = 0;
+        CHECK(sc_app_command(&a, "cell 10") != 0);
+        CHECK(strstr(a.status, "usage") != NULL);
+        CHECK(a.view.par == was);
+        CHECK(sc_app_command(&a, "cell 1x1") != 0);     /* too small to mean anything */
+        CHECK(a.view.par == was);
+        CHECK(sc_app_command(&a, "cell axb") != 0);
+        CHECK(a.view.par == was);
+    }
+
+    /* And the fit follows the aspect.  Framed to the whole dataset, the view
+       must still cover it after the cell changes shape -- the failure this
+       guards against drew the raster at 77% of the window, centred, looking
+       exactly like a viewer that could not fill its own screen. */
+    CHECK(sc_app_command(&a, "cell 10x40") == 0);
+    CHECK(sc_app_command(&a, "fit") == 0);
+    framed_w = a.view.w * a.view.scale;
+    framed_h = a.view.h * sc_view_scale_y(&a.view);
+    CHECK(framed_w >= 64.0 - 1e-6);
+    CHECK(framed_h >= 64.0 - 1e-6);
+
+    /* Told that the cell is squarer than it was, a pixel now covers less
+       ground vertically, so the scale has to grow or the view stops reaching
+       the bottom of the dataset it was framing.  Going the other way is not a
+       test of anything: a taller pixel covers more ground, and a view that
+       covers too much still covers enough. */
+    CHECK(sc_app_command(&a, "cell 10x20") == 0);
+    framed_w = a.view.w * a.view.scale;
+    framed_h = a.view.h * sc_view_scale_y(&a.view);
+    CHECK(framed_w >= 64.0 - 1e-6);
+    CHECK(framed_h >= 64.0 - 1e-6);
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_every_command_implemented(void)
 {
     const sc_cmd_doc *cmds;
@@ -3673,6 +3755,7 @@ void sc_tests_interaction(void)
     test_sextant_chart();
     test_sextant();
     test_all_nodata();
+    test_cell_override();
     test_every_command_implemented();
     test_every_option_documented();
     test_every_key_documented();

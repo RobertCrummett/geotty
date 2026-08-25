@@ -98,6 +98,19 @@ through the real parser into the real handlers:
   emits no foreground at all; that two colours in a cell survive exactly; and
   that a grid whose size is not a multiple of the cell reads nothing out of
   bounds
+- `:cell WxH`, the escape hatch for a terminal that reports its cell size
+  wrongly -- which Windows Terminal does, answering every geometry query out
+  of a nominal 10x20 whatever its font is doing. A wrong cell is not cosmetic:
+  the pixel aspect the view corrects for is the ratio of the real cell to the
+  backend's subcell grid, so the raster comes out stretched and a distance
+  read off it is wrong. Three shapes give three exact aspects, nonsense is
+  refused without changing anything, and the framing has to follow. That last
+  one only tests something in one direction: told the cell is *squarer*, a
+  pixel covers less ground and the scale has to grow or the view stops
+  reaching the bottom of what it was framing. Told it is taller, a view that
+  covers too much still covers enough, and the check passes either way --
+  which is how the first version of it passed with the scale deliberately
+  left behind
 - that nothing documented is unimplemented. The dispatcher resolves a verb
   through the command table before doing anything, so a handler with no table
   row is unreachable and an undocumented command cannot exist; the other
