@@ -329,9 +329,145 @@ static void fill_rect(sc_image *img, int x0, int y0, int w, int h,
     }
 }
 
-void sc_render_colorbar(sc_image *img, const sc_render_opts *o)
+/* A five-pixel font, holding only what a number or a distance needs.
+ *
+ * Five pixels is the smallest height at which digits stay apart, and it is
+ * chosen for the sextant grid: the whole framebuffer there is 69 pixels tall,
+ * so a label has to fit in a fourteenth of it.  Pixel backends draw the same
+ * glyphs at two or three times the size.
+ *
+ * Each glyph is five rows of three bits, most significant bit leftmost. */
+static const struct { char c; uint8_t row[5]; } GLYPHS[] = {
+    { '0', { 7, 5, 5, 5, 7 } },
+    { '1', { 2, 6, 2, 2, 7 } },
+    { '2', { 7, 1, 7, 4, 7 } },
+    { '3', { 7, 1, 3, 1, 7 } },
+    { '4', { 5, 5, 7, 1, 1 } },
+    { '5', { 7, 4, 7, 1, 7 } },
+    { '6', { 7, 4, 7, 5, 7 } },
+    { '7', { 7, 1, 1, 2, 2 } },
+    { '8', { 7, 5, 7, 5, 7 } },
+    { '9', { 7, 5, 7, 1, 7 } },
+    { '.', { 0, 0, 0, 0, 2 } },
+    { '-', { 0, 0, 7, 0, 0 } },
+    { '+', { 0, 2, 7, 2, 0 } },
+    { 'e', { 0, 7, 5, 6, 3 } },
+    { 'k', { 4, 5, 6, 5, 5 } },
+    { 'm', { 0, 0, 7, 7, 5 } },
+    { 'd', { 1, 1, 3, 5, 7 } },
+    { 'g', { 7, 5, 7, 1, 7 } },
+    { 'n', { 0, 0, 6, 5, 5 } },
+    { 'a', { 0, 3, 5, 5, 7 } },
+    { ' ', { 0, 0, 0, 0, 0 } }
+};
+
+#define GLYPH_W 3
+#define GLYPH_H 5
+
+static const uint8_t *glyph_for(char c)
 {
-    int bw, bh, pad, x0, y0, x;
+    size_t i;
+
+    for (i = 0; i < sizeof GLYPHS / sizeof GLYPHS[0]; i++)
+        if (GLYPHS[i].c == c) return GLYPHS[i].row;
+    return NULL;
+}
+
+int sc_render_text_width(const char *s, int scale)
+{
+    int n = 0;
+
+    if (!s) return 0;
+    while (*s) { n++; s++; }
+    if (scale < 1) scale = 1;
+    return n * (GLYPH_W + 1) * scale;
+}
+
+void sc_render_text(sc_image *img, int x, int y, int scale, const char *s,
+                    const uint8_t rgb[3])
+{
+    if (!img || !img->rgb || !s) return;
+    if (scale < 1) scale = 1;
+
+    for (; *s; s++) {
+        const uint8_t *g = glyph_for(*s);
+        int row, col;
+
+        if (g) {
+            for (row = 0; row < GLYPH_H; row++)
+                for (col = 0; col < GLYPH_W; col++)
+                    if (g[row] & (1u << (GLYPH_W - 1 - col)))
+                        fill_rect(img, x + col * scale, y + row * scale,
+                                  scale, scale, rgb[0], rgb[1], rgb[2]);
+        }
+        x += (GLYPH_W + 1) * scale;
+    }
+}
+
+/* A round number: 1, 2 or 5 times a power of ten, at or below `v`.  What a
+   scale bar has to be, because "3.7 km" tells you nothing you can measure
+   another distance against. */
+static double nice_below(double v)
+{
+    double p = 1.0, m;
+
+    if (!(v > 0.0)) return 0.0;
+    while (v / p >= 10.0) p *= 10.0;
+    while (v / p < 1.0)   p /= 10.0;
+    m = v / p;
+    return (m >= 5.0 ? 5.0 : m >= 2.0 ? 2.0 : 1.0) * p;
+}
+
+void sc_render_scalebar(sc_image *img, double world_per_px, int metres)
+{
+    static const uint8_t INK[3] = { 235, 235, 238 };
+    char   label[32];
+    double want, len;
+    int    px, bh, pad, x0, y0, tscale, tw;
+
+    if (!img || !img->rgb || !(world_per_px > 0.0)) return;
+
+    tscale = img->w >= 900 ? 3 : img->w >= 400 ? 2 : 1;
+    bh = tscale;
+    pad = img->w / 80;
+    if (pad < 1) pad = 1;
+    /* A distance bar with no number on it measures nothing, so unlike the
+       colour ramp this is all or nothing: if the label will not fit without
+       taking a fifth of the frame, there is no scale bar. */
+    if (img->w < 120 ||
+        img->h < 5 * (bh + 2 * tscale + GLYPH_H * tscale + pad)) return;
+
+    /* Aim for a fifth of the width, then round down to something readable. */
+    want = (double)img->w / 5.0 * world_per_px;
+    len = nice_below(want);
+    if (!(len > 0.0)) return;
+    px = (int)(len / world_per_px + 0.5);
+    if (px < 8 || px > img->w / 2) return;
+
+    if (metres) {
+        if (len >= 1000.0) snprintf(label, sizeof label, "%g km", len / 1000.0);
+        else               snprintf(label, sizeof label, "%g m", len);
+    } else {
+        snprintf(label, sizeof label, "%g deg", len);
+    }
+
+    tw = sc_render_text_width(label, tscale);
+    x0 = img->w - pad - (px > tw ? px : tw);
+    y0 = img->h - pad - GLYPH_H * tscale - 2 * tscale - bh;
+    if (x0 < 0 || y0 < 0) return;
+
+    /* The bar, with a tick at each end so its extent is unambiguous. */
+    fill_rect(img, x0, y0, px, bh, INK[0], INK[1], INK[2]);
+    fill_rect(img, x0, y0 - bh, bh, bh * 3, INK[0], INK[1], INK[2]);
+    fill_rect(img, x0 + px - bh, y0 - bh, bh, bh * 3, INK[0], INK[1], INK[2]);
+    sc_render_text(img, x0, y0 + 2 * tscale + bh, tscale, label, INK);
+}
+
+void sc_render_colorbar(sc_image *img, const sc_render_opts *o,
+                        const char *lo, const char *hi)
+{
+    static const uint8_t INK[3] = { 235, 235, 238 };
+    int bw, bh, pad, x0, y0, x, tscale, labels;
 
     if (!img || !img->rgb || !o || !o->cmap) return;
 
@@ -345,11 +481,20 @@ void sc_render_colorbar(sc_image *img, const sc_render_opts *o)
     if (bh > 14) bh = 14;
     pad = img->w / 80;
     if (pad < 1) pad = 1;
-    if (bw < 16 || img->w < 48 || img->h < 4 * bh) return;
+    tscale = img->w >= 900 ? 3 : img->w >= 400 ? 2 : 1;
+    /* Labels only where they would not cost a fifth of the frame.  On the
+       sextant grid the whole framebuffer can be 96x39, and three rows of
+       legend under a thirteen-row picture is not a trade worth making -- the
+       ramp still says which end is which, and the numbers are in the status
+       line either way. */
+    labels = lo && hi &&
+             img->h >= 5 * (bh + 2 * tscale + GLYPH_H * tscale + pad);
+    if (bw < 16 || img->w < 48 || img->h < 4 * bh + 2 * pad) return;
 
     x0 = pad;
-    y0 = img->h - bh - pad;
-    if (y0 < 0) return;
+    y0 = labels ? img->h - pad - GLYPH_H * tscale - 2 * tscale - bh
+                : img->h - pad - bh;
+    if (y0 < 1) return;
 
     /* A frame only where there is resolution to spare.  On the sextant grid
        the whole framebuffer is 160x69, and a one-pixel border there is a
@@ -362,6 +507,15 @@ void sc_render_colorbar(sc_image *img, const sc_render_opts *o)
         const uint8_t *c = o->cmap->rgb[o->invert ? 255 - t : t];
 
         fill_rect(img, x0 + x, y0, 1, bh, c[0], c[1], c[2]);
+    }
+
+    /* The ends of the ramp, written under the ends of the ramp.  Without
+       them the bar says which colour is high and nothing about how high. */
+    if (labels) {
+        int tw = sc_render_text_width(hi, tscale);
+        sc_render_text(img, x0, y0 + bh + 2 * tscale, tscale, lo, INK);
+        sc_render_text(img, x0 + bw - tw, y0 + bh + 2 * tscale, tscale, hi,
+                       INK);
     }
 }
 

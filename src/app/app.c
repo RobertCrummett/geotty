@@ -757,6 +757,30 @@ static void draw_info(sc_app *a, sc_buf *out)
     #undef INFO
 }
 
+/* The scales drawn onto a frame: what the colours mean, and how far it is
+   across.  Both are labelled from here because only the app knows what the
+   numbers are -- the value range it is showing, and whether the raster's
+   world units are metres or degrees. */
+static void draw_overlays(sc_app *a, const sc_render_opts *o)
+{
+    char lo[24], hi[24];
+    double px;
+
+    if (!a->colorbar) return;
+
+    snprintf(lo, sizeof lo, "%.4g", a->vmin);
+    snprintf(hi, sizeof hi, "%.4g", a->vmax);
+    sc_render_colorbar(&a->img, o, lo, hi);
+
+    /* One framebuffer pixel covers `scale` raster pixels, each of which is
+       the geotransform's pixel size across.  A raster with no geotransform
+       gets no distance scale rather than a meaningless one. */
+    px = sc_gt_pixel_width(&a->raster->gt) * a->view.scale;
+    if (px > 0.0 && a->raster->gt.a[1] != 1.0)
+        sc_render_scalebar(&a->img, px,
+                           !sc_crs_is_geographic(a->raster->crs));
+}
+
 /* ---------------------------------------------------------------- drawing */
 
 static void draw_frame(sc_app *a)
@@ -797,7 +821,7 @@ static void draw_frame(sc_app *a)
     o.loading_rgb[0] = 28; o.loading_rgb[1] = 28; o.loading_rgb[2] = 34;
 
     sc_render(&a->img, a->cache, a->raster, &a->view, &o);
-    if (a->colorbar) sc_render_colorbar(&a->img, &o);
+    draw_overlays(a, &o);
     sc_render_prefetch(a->cache, a->raster, &a->view);
     a->pending = sc_cache_pending(a->cache);
 
@@ -848,7 +872,7 @@ int sc_app_write_png(sc_app *a, const char *path, char *err, int errsz)
     o.loading_rgb[0] = 28; o.loading_rgb[1] = 28; o.loading_rgb[2] = 34;
     sc_cache_drain(a->cache);
     sc_render(&a->img, a->cache, a->raster, &a->view, &o);
-    if (a->colorbar) sc_render_colorbar(&a->img, &o);
+    draw_overlays(a, &o);
 
     memset(&png, 0, sizeof png);
     sc_png_encode_compressed(&png, a->img.rgb, a->img.w, a->img.h);

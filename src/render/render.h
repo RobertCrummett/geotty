@@ -53,7 +53,22 @@ void sc_render(sc_image *img, sc_tilecache *tc, sc_raster *r,
  * and 160x69 for the sextant grid; a fixed size would be invisible on one and
  * cover a quarter of the other.  The numbers at its ends live in the status
  * line, since a framebuffer has no font. */
-void sc_render_colorbar(sc_image *img, const sc_render_opts *o);
+void sc_render_colorbar(sc_image *img, const sc_render_opts *o,
+                        const char *lo, const char *hi);
+
+/* A distance scale: a bar of a round number of world units, labelled.
+   `world_per_px` is how much of the world one framebuffer pixel covers and
+   `unit` names it -- metres for a projected raster, degrees for a geographic
+   one -- and the caller is the only thing that knows which. */
+void sc_render_scalebar(sc_image *img, double world_per_px, int metres);
+
+/* The smallest text this can draw and still be read: five pixels tall, and
+   only the characters a number or a distance needs.  Exposed because the
+   colour scale and the distance scale both label themselves, and because a
+   framebuffer is the only surface every backend shares. */
+void sc_render_text(sc_image *img, int x, int y, int scale, const char *s,
+                    const uint8_t rgb[3]);
+int  sc_render_text_width(const char *s, int scale);
 
 /* Asks the cache to start on the ring of tiles just outside the viewport, so
    that panning does not wait for them.  Does nothing without workers. */

@@ -423,11 +423,24 @@ alternative -- drawing it as coloured text cells -- would need doing again for
 each.
 
 It sizes itself to the framebuffer, which is 1760x989 for pixel graphics and
-160x69 for the sextant grid. A fixed size would be invisible on one and cover
-a quarter of the other. The frame around it is drawn only where there is
+96x39 for the sextant grid. A fixed size would be invisible on one and cover a
+quarter of the other. The frame around it is drawn only where there is
 resolution to spare: on the text grid a one-pixel border is a third of the
-bar's height and stops being a frame. The numbers at its ends stay in the
-status line, because a framebuffer has no font.
+bar's height and stops being a frame.
+
+A framebuffer has no font, so there is a five-pixel one -- digits, a decimal
+point, a minus, and the handful of letters "10 km" and "1.2e-05" need. Five
+pixels is the smallest height at which digits stay apart, and it is chosen for
+the sextant grid rather than for pixel graphics, which draw the same glyphs at
+two or three times the size. With it, both scales label themselves: the ramp
+with the range it is showing, and the distance bar with a round number of
+metres or degrees.
+
+Where the labels will not fit they are dropped rather than shrunk. On a
+96x39 framebuffer three rows of legend under a thirteen-row picture is not a
+trade worth making, so the ramp is drawn alone and the numbers stay in the
+status line, where they are anyway. The distance bar is all or nothing: a bar
+with no number on it measures nothing.
 
 ## Coordinates that mean something elsewhere
 
