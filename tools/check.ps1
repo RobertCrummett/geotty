@@ -14,6 +14,8 @@
 #                        handed, and the PNG file the user asks for
 #   6. gdalcheck.ps1   -- eleven GeoTIFF encodings, one picture
 #   7. matrix.ps1      -- with -Visual: every backend in each terminal
+#   8. resizecheck.ps1 -- with -Visual: a square raster stays square when
+#                        the terminal changes shape
 #   8. mousecheck.ps1  -- with -Visual: a click, in each terminal
 #   9. keycheck.ps1    -- with -Visual: the modifiers, in each terminal
 #
@@ -251,6 +253,19 @@ if ($Visual) {
             Write-Host (LastLine $out)
             $LASTEXITCODE -eq 0
         }
+    }
+
+    # The terminal changing shape, which every user does and nothing checked.
+    # A square raster must come out square at four very different window
+    # shapes, and the picture must change size with the window -- a viewer
+    # that stopped redrawing would draw a perfectly square picture of the
+    # wrong size for ever and pass a check that only looked at the aspect.
+    Step "the picture survives a resize" {
+        $out = & powershell -NoProfile -File tools\resizecheck.ps1 2>&1
+        $out | Where-Object { $_ -match "NOT SQUARE|never changed|no capture" } |
+            ForEach-Object { Write-Host "   $_" }
+        Write-Host (LastLine $out)
+        $LASTEXITCODE -eq 0
     }
 
     # Cheaper than the matrix -- no image is drawn and nothing is

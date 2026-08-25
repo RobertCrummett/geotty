@@ -793,6 +793,26 @@ a working frame, and looks like a grid of question marks when you zoom in.
 `-Keep` leaves the captures on disk for when a text backend is what is in
 doubt.
 
+Resizing is checked the same way, by `toolsesizecheck.ps1`. It has a sharp
+assertion to lean on: a square raster must be drawn square. The view fits the
+dataset to the window with a margin, so the picture's aspect is the
+framebuffer size, the cell size and the pixel aspect all agreeing -- and a
+resize is exactly where those three are recomputed. Get one wrong and a
+square survey comes out a rectangle, which is the shape this bug took the
+last time it happened.
+
+    toolsesizecheck.ps1
+    toolsesizecheck.ps1 -Terminal mintty -Keep
+
+Four window shapes, deliberately awkward: much wider than tall, much taller
+than wide, near-square, and narrow. A fit that is subtly wrong looks fine at
+the shape it was developed at and wrong at the extremes. The second assertion
+matters as much as the first -- the block must *change* size with the window,
+because a viewer that stopped redrawing altogether would draw a perfectly
+square picture of the wrong size for ever and sail through a check that only
+looked at the aspect. Confirmed against a deliberate break: with the relayout
+disabled, all four shapes fail, the widest by 902 pixels.
+
 What the three targets actually cost, measured through the log with
 `SCINTILLA_FRAME_LOG_MS=0` so that every frame is recorded rather than only
 the slow ones. Each is the backend the viewer chose for itself, panning a
