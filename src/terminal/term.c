@@ -142,7 +142,7 @@ void sc_term_probe(sc_term *t, sc_term_caps *caps, int timeout_ms)
 {
     sc_buf    q;
     sc_input  in;
-    uint64_t  deadline;
+    uint64_t  deadline, sent;
     int       done = 0;
 
     memset(caps, 0, sizeof *caps);
@@ -163,7 +163,8 @@ void sc_term_probe(sc_term *t, sc_term_caps *caps, int timeout_ms)
     sc_term_flush(&q);
     sc_buf_free(&q);
 
-    deadline = sc_time_ns() + (uint64_t)timeout_ms * 1000000ull;
+    sent = sc_time_ns();
+    deadline = sent + (uint64_t)timeout_ms * 1000000ull;
     while (!done) {
         char bytes[256];
         sc_input_event ev;
@@ -183,24 +184,61 @@ void sc_term_probe(sc_term *t, sc_term_caps *caps, int timeout_ms)
                 sc_log("probe: kitty graphics reply, ok=%d", ev.ok);
                 caps->graphics = ev.ok;
             } else if (ev.kind == SC_EV_NAME) {
+                sc_log("probe: name after %.1f ms",
+                       (double)(sc_time_ns() - sent) / 1e6);
                 snprintf(caps->name, sizeof caps->name, "%s", ev.text);
                 caps->answered = 1;
                 sc_log("probe: terminal names itself %s", caps->name);
             } else if (ev.kind == SC_EV_PIXELSIZE) {
+                sc_log("probe: pixel size after %.1f ms",
+                       (double)(sc_time_ns() - sent) / 1e6);
                 caps->px_w = ev.px_w;
                 caps->px_h = ev.px_h;
                 sc_term_set_pixel_size(t, ev.px_w, ev.px_h);
             } else if (ev.kind == SC_EV_DA) {
-                sc_log("probe: DA1, sixel=%d", ev.ok);
+                sc_log("probe: DA1 after %.1f ms, sixel=%d",
+                       (double)(sc_time_ns() - sent) / 1e6, ev.ok);
                 caps->answered = 1;
                 caps->sixel = ev.ok;
                 /* A terminal that answers DA1 and nothing else must not cost
                    the whole budget, so give the pixel size a short grace
-                   rather than the remaining timeout.  Measured round trip on
-                   the development machine is 20-35 ms. */
+                   rather than the remaining timeout.
+                 *
+                 * Only when the DA1 plausibly came from the terminal.  On
+                 * Windows ConPTY answers it from its own screen model
+                 * without asking anybody: measured at 0.0 ms in WezTerm,
+                 * against 37.8 ms for the two replies that actually
+                 * travelled to the terminal and back.  So an instant DA1 is
+                 * evidence about the emulator and none at all about the
+                 * terminal -- and starting the grace on it capped the budget
+                 * for the terminal's own answers at 120 ms rather than the
+                 * 250 it was given.
+                 *
+                 * Locally that is invisible, 38 being comfortably under 120.
+                 * Over a link with a round trip longer than the grace it is
+                 * not: the cell size and the name never arrive, the frame is
+                 * laid out against the fallback guess, and the terminal is
+                 * unidentified for the colour depth too.  That is the ssh
+                 * case, and it is why this now waits.
+                 *
+                 * Where the DA1 did travel, its round trip is a measurement
+                 * of the link, and three times it is a fair allowance for
+                 * replies that were sent before it. */
                 if (!caps->px_w) {
-                    uint64_t grace = sc_time_ns() + 120000000ull;
-                    if (grace < deadline) deadline = grace;
+                    uint64_t rtt = sc_time_ns() - sent;
+                    uint64_t grace;
+
+                    if (rtt < 5000000ull) {         /* under 5 ms: not real */
+                        sc_log("probe: DA1 came back in %.1f ms, so it was "
+                               "answered locally -- keeping the full budget "
+                               "for the terminal's own replies",
+                               (double)rtt / 1e6);
+                    } else {
+                        grace = sc_time_ns() + 3 * rtt;
+                        if (grace < sc_time_ns() + 120000000ull)
+                            grace = sc_time_ns() + 120000000ull;
+                        if (grace < deadline) deadline = grace;
+                    }
                 }
             }
             /* Stop once both answers are in, not merely when DA1 arrives.

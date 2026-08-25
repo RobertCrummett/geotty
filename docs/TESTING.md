@@ -1534,6 +1534,49 @@ screen", and the clamp moves the centre -- not a failure of the fixed point.
 The fixed point is a property of the zoom, and the clamp is a separate rule
 applied after it.
 
+### How long each answer takes, and who actually answered
+
+Every probe reply is timed from the query going out, and the numbers say
+something the capability flags cannot: *who replied*.
+
+| | DA1 | XTVERSION | pixel size |
+|---|---|---|---|
+| WezTerm | 0.0 ms | 24.5 ms | 24.5 ms |
+| mintty | 0.0 ms | 14.5 ms | 14.6 ms |
+| Windows Terminal | 0.1 ms | never | **0.1 ms** |
+
+A reply in a tenth of a millisecond did not reach a terminal. So on Windows
+**DA1 is answered on the way out, by ConPTY, from its own screen model** --
+which the code had asserted in a comment for a long time and never measured.
+And in Windows Terminal the *pixel size* is answered there too, which is a
+better account of the nominal 10x20 cell than "Windows Terminal reports it
+wrongly": the question never gets there. `:h terminal` said the wrong thing
+about that and now says the measured one, because the difference decides
+which project a bug report should go to.
+
+It also found a defect. A locally-answered DA1 was starting the 120 ms grace
+that exists so a terminal answering DA1 and nothing else does not cost the
+whole budget -- and since ConPTY answers DA1 instantly and always, that grace
+started at once, every time, capping the budget for the terminal's own replies
+at 120 ms rather than the 250 it was given. Locally invisible: 38 is
+comfortably under 120. Over a link with a round trip longer than the grace it
+is not, and the cell size and the name never arrive at all -- the frame laid
+out against the fallback guess, the terminal unidentified for the colour depth
+too. That is the ssh case, characterised without an ssh session.
+
+A DA1 that comes back in under five milliseconds is now taken as evidence
+about the emulator and none about the terminal, and does not shorten
+anything. One that did travel is a measurement of the link, and its round trip
+times three is the allowance given to replies that were sent before it. The
+cost is that a terminal answering DA1 alone now waits the full 250 ms rather
+than 120; the common case is unchanged, still exiting at 25 ms with both
+answers in.
+
+The limit that remains, stated rather than discovered later: a link whose
+round trip exceeds the 250 ms budget still loses the cell size, and falls back
+to the guess. That is honest -- `:stats` says the answer was not measured --
+but it is a limit.
+
 ## Asking the terminal instead of looking at it
 
 `termcheck` shows a picture and leaves a human to judge it. `passthru` does
