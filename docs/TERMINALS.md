@@ -1,0 +1,192 @@
+# Terminals: what actually reaches one, and how it was measured
+
+`:h terminal` says what to do. This says why, and shows the measurements the
+advice rests on, so that a future decision can be argued with rather than
+inherited.
+
+Everything here was measured on Windows 11 against WezTerm, Windows Terminal
+and mintty. Where a number is quoted, `tools/passthru.exe` or
+`tools/termcheck.exe` produced it and will produce it again on your machine.
+
+
+## The one fact that decides everything: ConPTY is not a wire
+
+On Windows the program's output does not reach the terminal. It reaches
+ConPTY, which parses the stream, keeps a screen model, and re-emits it.
+Sequence classes it does not handle are dropped rather than passed along, and
+the classes are not treated alike:
+
+| Class | Introducer | Through ConPTY |
+|---|---|---|
+| OSC | `ESC ]` | forwarded even when unrecognised |
+| DCS | `ESC P` | dropped when unrecognised |
+| APC | `ESC _` | dropped |
+
+Every graphics protocol is one of the three, so this table is the whole story:
+
+| Backend | Class | WezTerm | Windows Terminal | mintty |
+|---|---|---|---|---|
+| iterm (OSC 1337) | OSC | **draws** | blank | blank |
+| sixel | DCS | blank | **draws** | blank |
+| kitty | APC | blank | blank | blank |
+| sextant / quadrant / ansi | text | draws | quadrant/ansi only | draws |
+
+Chosen automatically: WezTerm → `iterm`, Windows Terminal → `sixel`, mintty →
+`quadrant`.
+
+Two of those cells are worth reading twice.
+
+**Windows Terminal draws Sixel and WezTerm does not**, though WezTerm is the
+one with a Sixel implementation. The system ConPTY understands Sixel and
+forwards it; WezTerm ships its own older `conpty.dll`, which does not, so the
+DCS is dropped on the way out and never reaches the terminal that would have
+drawn it. Nothing about WezTerm is at fault, and nothing in this program can
+fix it.
+
+**mintty implements Sixel and is told it does not.** The device-attributes
+reply says no Sixel, because the reply is ConPTY's rather than mintty's — and
+the picture would not draw anyway, because the Sixel is dropped downstream.
+Same outcome, two independent reasons. The reason is what decides where a bug
+report should go.
+
+**There is no Kitty backend** for this reason and no other. The protocol is
+APC; APC is dropped; it drew nothing in any terminal this program supports.
+It was written, measured, and removed. Reviving it needs a platform where the
+output path is a wire — a Linux or macOS terminal layer — not a change here.
+
+
+## Do not read a reply as proof the terminal sent it
+
+Several queries are answered by ConPTY itself, from its screen model, without
+ever reaching the terminal: device attributes everywhere, the pixel size under
+Windows Terminal, and any question about whether a private mode is set.
+
+The round trip tells you which happened. A reply from ConPTY comes back in
+well under a millisecond. A reply that travelled to a terminal and back takes
+fifteen to forty.
+
+| Query | WezTerm | Windows Terminal | mintty |
+|---|---|---|---|
+| cell size (`CSI 16 t`) | 25–38 ms | **0.1 ms** | 15 ms |
+
+`tools/passthru.exe` reports both the answer and the time, which is the only
+way to tell an answer from an echo.
+
+
+## The nominal 10x20 cell, and why not to correct it
+
+Windows Terminal reports a cell of 10x20 pixels whatever font is loaded.
+Shrink the font and the character grid grows while the reported cell does not
+move, so the frame is built for a smaller window than the real one, and the
+terminal then scales it up by exactly the ratio it was out by. The picture
+fills the window and lands where it should. Only detail is lost.
+
+`:cell WxH` with the true measured numbers makes it worse. Photographed both
+ways:
+
+| `:cell` | Frame built | On screen |
+|---|---|---|
+| reported 10x20 | small | fills the window, soft |
+| true 8x17 | larger, sharper | runs off the right and the bottom |
+
+The terminal applies its own scaling either way; supplying a bigger frame
+does not stop it. So the reported value is kept, `:cell` says when it is that
+nominal one, and `:cell WxH` exists for the opposite fault — a picture that
+does *not* fill the window, where the reported cell is wrong in a way the
+terminal does not compensate for.
+
+
+## What a frame costs, and where it goes
+
+A frame is render + encode + write, and the three are unequal. WezTerm at
+2640x1419:
+
+| Stage | ms |
+|---|---|
+| render | 10 |
+| encode | 17 |
+| write | 38 |
+| **total** | **65** |
+
+The write is bytes through a pipe at roughly 100 MB/s. It is *not* the
+terminal doing image work: a control payload of the same size that the
+terminal recognises and discards costs the same, and asking the terminal to
+scale the image into a cell box is free. So the lever is payload size, and
+only payload size.
+
+That is what half detail is. Halving the framebuffer quarters the colouring,
+the encoding and the write; the iTerm2 protocol sizes the image in *cells*, so
+the picture comes back softer rather than smaller. 65 ms → 17.5 ms.
+
+It is switched on only after a full frame has actually been measured over
+about 25 ms, and a single key press does not count as movement — so a tap
+draws sharp rather than flashing soft first.
+
+**Compressing the payload was measured and rejected.** To pay for itself at
+this frame rate the compressor would have to run at 107 MB/s. Ours does 17.
+
+
+## quadrant is cheaper than ansi, not dearer
+
+The obvious expectation is that more detail per cell costs more. At the same
+cell grid:
+
+| Backend | Bytes/frame | ms/frame |
+|---|---|---|
+| quadrant (2x2, two colours) | 74 KB | 0.49 |
+| ansi (1x2, exact colour) | 145 KB | 0.65 |
+
+Quantising a cell to two colours makes long runs of identical cells, and exact
+per-subpixel colour makes none. On colourmapped data the loss is hard to see,
+which is why quadrant is the fallback and not ansi.
+
+`ansi` is still the one to reach for deliberately: it is the only text backend
+that keeps colour exactly, so it separates a colour problem from a protocol
+problem.
+
+`sextant` is 2x3 to a cell and is never chosen automatically. No terminal can
+be asked whether it has the glyphs. WezTerm draws them; Windows Terminal shows
+a replacement character in every cell, which is what a grid of boxes on screen
+means. The quadrants are Block Elements from Unicode 1.0 and every terminal
+tested draws them.
+
+
+## Colour depth is guessed, because it cannot be asked
+
+No terminal answers a question about its own colour depth. So:
+
+1. `COLORTERM` saying `truecolor` or `24bit` → twenty-four bit.
+2. A `TERM` naming `256color` → the xterm palette.
+3. A `TERM` mentioning no colour → the sixteen every terminal has had since
+   the 1980s.
+4. No `TERM` at all → the ordinary Windows console, which has done truecolour
+   for as long as it has understood escapes.
+
+Then the terminal's *name* can raise the guess, because several terminals have
+been twenty-four bit for a decade and still hand a program `TERM=xterm` and no
+`COLORTERM`. mintty is the one that made this necessary: read from the
+environment alone, it drew a viridis ramp as three blocks of grey, teal and
+yellow.
+
+The name is taken from `TERM_PROGRAM`, or from the terminal's own answer to
+XTVERSION. The second is better, and the difference matters:
+
+- `TERM_PROGRAM` is an environment variable, so it is inherited by every child
+  process and says what terminal you *were* in. It does not cross ssh.
+- An answer to XTVERSION comes from the terminal that is actually there, and
+  does cross ssh.
+
+`:stats` shows both, the terminal's own answer first. The name can only raise
+the guess, and never over an explicit `:colors`.
+
+
+## Reproducing all of this
+
+    tools/passthru.exe          what survives the pipe, with round-trip times
+    tools/termcheck.exe         an interactive check of the whole layer
+    tools/matrix.ps1            every backend in the terminal you are in
+    tools/shotmeasure.py        did anything actually draw, from a screenshot
+
+`tools/matrix.ps1` is the one that catches a regression: it draws through
+every backend and reports which produced a picture, so a claim in this
+document can be re-checked in a minute rather than believed.

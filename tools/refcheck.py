@@ -14,6 +14,10 @@ text the panels show, and each one is put back to `rv --help TOPIC` to see
 whether it answers.  No list is kept beside the manual: a list would go stale
 in exactly the way this is meant to catch.
 
+It checks the files the manual names as well -- "see docs/TERMINALS.md" is
+the same promise, made about something that can be renamed without the
+manual noticing.
+
     python tools/refcheck.py
     python tools/refcheck.py --rv build-gcc/rv.exe
 """
@@ -38,6 +42,13 @@ import sys
 # written to find, while reporting that all is well.
 REF = re.compile(r":h(?:elp)?\s+([a-z][a-z0-9-]*)"
                  r"(?=\s*[).,;:]|\s*$|\s{2,})", re.M)
+
+# The manual also sends a reader out of the program: "measured in
+# docs/TERMINALS.md".  That is the same promise as a `:h` reference and rots
+# the same way -- a file renamed or moved, and nothing anywhere notices,
+# because nothing in the program reads its own manual.  Cheap to check, so
+# check it.
+DOC = re.compile(r"\b(docs/[A-Za-z0-9_-]+\.md)\b")
 
 
 def main(argv):
@@ -79,9 +90,23 @@ def main(argv):
         print("  :h %s goes nowhere" % topic)
         print("      written as: %s" % where[topic])
 
-    print("%s -- %d references, %d resolve"
-          % ("ok" if not bad else "FAILED", len(where), len(where) - len(bad)))
-    return 1 if bad else 0
+    # And the files the manual points at outside itself.
+    docs = {}
+    for line in text.splitlines():
+        for m in DOC.finditer(line):
+            docs.setdefault(m.group(1), line.strip())
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    missing = [d for d in sorted(docs)
+               if not os.path.exists(os.path.join(root, d))]
+    for d in missing:
+        print("  %s does not exist" % d)
+        print("      written as: %s" % docs[d])
+
+    n = len(where) + len(docs)
+    print("%s -- %d references (%d :h, %d files), %d resolve"
+          % ("ok" if not bad and not missing else "FAILED",
+             n, len(where), len(docs), n - len(bad) - len(missing)))
+    return 1 if bad or missing else 0
 
 
 if __name__ == "__main__":
