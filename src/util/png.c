@@ -17,6 +17,28 @@
  * instead of three bytes a pixel, for a third of the payload at about the
  * same price.  That is not compression -- it is not sending what was never
  * there.
+ *
+ * Two ways of making the paletted encoder faster were tried and neither
+ * worked.  Both are written down because both look obviously right, and an
+ * idea that looks obviously right gets tried again by whoever comes next.
+ * The measurements are at 2640x1419 -- a real frame at a real terminal cell
+ * -- where this encoder takes 15.1 ms.
+ *
+ * Keeping the two working buffers between frames rather than allocating
+ * about 3.75 MB of each every time: 15.1 ms to 14.6.  Three per cent, and
+ * the price is a pure function turning into one with state in it.  The
+ * operating system is evidently better at handing back a page it has just
+ * taken than the arithmetic suggests.
+ *
+ * Checking the previous pixel's colour before hashing, on the theory that a
+ * colourmapped raster comes in runs: 15.1 ms to 16.5.  Worse.  A smooth ramp
+ * over noisy data changes colour at nearly every pixel, so the extra compare
+ * almost never hits and the branch never predicts.  The runs were assumed
+ * and were not there.
+ *
+ * What that leaves is that the per-pixel work here is close to its floor for
+ * this data, and the frame's real cost is elsewhere: writing the bytes, at
+ * three fifths of the frame.  See gfx_iterm.c.
  */
 
 #include "util/png.h"
