@@ -24,6 +24,10 @@
 #define SC_NMSG 64
 #define SC_MSGLEN 200
 
+/* Points sampled along a line for the profile.  More than any framebuffer
+   this draws on is wide, so the plot is never the limit on detail. */
+#define SC_PROFILE_MAX 2048
+
 /* More than anyone flips through by hand, and small enough that the array is
    not worth allocating. */
 #define SC_MAX_DATASETS 16
@@ -165,7 +169,12 @@ typedef struct {
        key can say "stretch the contrast to what is on screen"; only a
        selection can say "to what is inside this anomaly", and once a region
        exists, zooming to it and reporting statistics over it are free. */
-    int    visual;               /* the mode is on */
+    int    visual;               /* a selection is up */
+    /* Which kind.  A box and a line are alternative answers to "which part
+       of this?", so they share the anchor and the cursor and differ only in
+       what is done with them -- v is the box, V is the line, the way vim
+       spells its two visual modes. */
+    int    line_mode;
     double anchor_x, anchor_y;   /* where it was entered */
     double cur_x, cur_y;         /* where the cursor is now */
     sc_stats vstats;             /* over the box, recomputed as it changes */

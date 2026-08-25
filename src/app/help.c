@@ -61,7 +61,9 @@ static const sc_cmd_doc CMDS[] = {
 {"hist",  2, "[on|off]",    "the distribution of what is on screen",  ":hist"},
 {"band",  3, "N",           "band of a multi-band dataset, from one",
                             ":band 2"},
-{"log",   3, "[FILE]",      "where diagnostics are being written, or start "
+{"line",  2, "[on|off]",    "the selection line -- V   (:h region)",
+                            ":li on"},
+{"log",   2, "[FILE]",      "where diagnostics are being written, or start "
                             "writing them there",
                             ":log rv.log"},
 {"messages", 3, "",        "every status message so far, scrollable",
@@ -111,7 +113,8 @@ static const sc_key_doc KEYS[] = {
 {"I",           "everything the file says about itself"},
 {"p",           "position in degrees, or the file's own coordinates"},
 {"x",           "put the value readout back on the centre"},
-{"v",           "region mode: a box to act on   (:h region)"},
+{"v",           "select a box to act on         (:h region)"},
+{"V",           "select a line, and profile along it"},
 {"tab",         "next dataset; shift-tab for the previous"},
 {"w",           "swipe: two datasets split by a line"},
 {"<  >",        "move the swipe line"},
@@ -350,7 +353,7 @@ static const sc_help_topic TOPICS[] = {
 "Three.\n"
 "\n"
 "    normal          keys move the view and change how it is drawn\n"
-"    region          a box is up, and keys act on what is inside it\n"
+"    region          a box or a line is up, and keys act on it -- v and V\n"
 "    command-line    entered with `:`, left with Enter or Escape\n"
 "\n"
 "On the command line, Backspace on an empty line leaves it, Escape\n"
@@ -365,21 +368,36 @@ static const sc_help_topic TOPICS[] = {
 "from anywhere, and a mode to reach it would be one more key, not one\n"
 "fewer.  Region mode is different, and :h region says why.\n"},
 
-{"region", 3, "Region mode",
-"v draws a box.  hjkl size it, and everything you then press acts on what is\n"
-"inside it rather than on the whole screen.\n"
+{"region", 3, "Selecting: a box and a line",
+"v draws a box; V draws a line.  hjkl size either, and everything you press\n"
+"next acts on what is selected rather than on the whole screen.  vim spells\n"
+"its two visual modes the same way round.\n"
 "\n"
-"    v               start a region at the readout, or leave the one up\n"
-"    h j k l         move the corner; a count multiplies, 20l is far\n"
-"    o               swap corners, to adjust the end you started from\n"
-"    a               stretch the contrast to what is inside the box\n"
-"    A               stretch it to the box\'s full range\n"
-"    z  or  Enter    zoom to the box\n"
-"    Escape  q  v    clear it\n"
+"    v               a box, from the readout\n"
+"    V               a line, from the readout\n"
+"    h j k l         move the corner, or the far end; a count multiplies\n"
+"    o               swap ends, to adjust the one you started from\n"
+"    a               stretch the contrast to what is selected\n"
+"    A               stretch it to the selection\'s full range\n"
+"    z  or  Enter    zoom to it\n"
+"    Escape  q       clear it\n"
+"    v / V           switch between a box and a line, keeping the ends\n"
 "\n"
-"The status line reports the box while it is up: how many samples across, how\n"
-"far that is on the ground, and the count, minimum, mean and maximum of what\n"
-"is inside.  Panning, zooming and the colormap keys still work, so the box\n"
+"A line draws its profile across the top of the frame: the values along it,\n"
+"in the colours the map is giving them, so a feature on the profile and the\n"
+"same feature on the map can be found by eye.  The profile has its own\n"
+"vertical scale, labelled at both ends -- a transect is read for the shape\n"
+"of the variation along it, and squeezing that into whatever the picture is\n"
+"stretched to would flatten the shape.  The distribution overlay gives way\n"
+"to it, since both want the top of the frame and the profile is the more\n"
+"specific answer.\n"
+"\n"
+"The status line reports the length in samples and on the ground, and the\n"
+"count, minimum, mean and maximum along it.\n"
+"\n"
+"For a box the status line reports how many samples across, how far that is\n"
+"on the ground, and the count, minimum, mean and maximum of what is inside.\n"
+"Panning, zooming and the colormap keys still work in both, so a selection\n"
 "stays put while you look around it.\n"
 "\n"
 "This is the one mode that earns its place, and `a` is the reason.  A key\n"

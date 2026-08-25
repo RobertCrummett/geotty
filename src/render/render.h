@@ -136,6 +136,23 @@ void sc_render_histogram(sc_image *img, const sc_render_opts *o,
                          const float *values, int n,
                          double dmin, double dmax);
 
+/* Samples `n` points evenly along a line given in level-0 coordinates.  A
+   point with no value -- outside, nodata, or not loaded -- is NaN.  Returns
+   how many were written, which is `n` or zero. */
+int sc_render_sample_line(sc_tilecache *tc, sc_raster *r, int level,
+                          double x0, double y0, double x1, double y1,
+                          float *out, int n);
+
+/* Draws those samples as a profile across the top of the frame.
+ *
+ * On its own vertical scale rather than the colour range: a profile is read
+ * for the shape of the variation along it, and clipping that to whatever the
+ * picture happens to be stretched to would flatten the shape.  The line is
+ * coloured by the colormap, so a feature on the profile and the same feature
+ * on the map are the same colour and can be found by eye. */
+void sc_render_profile(sc_image *img, const sc_render_opts *o,
+                       const float *v, int n);
+
 typedef struct {
     int    n;              /* valid samples found; 0 means nothing else is set */
     double min, max, mean;
@@ -157,5 +174,9 @@ int sc_render_stats(sc_tilecache *tc, sc_raster *r, int level,
    that it is visible against any colormap.  Coordinates are framebuffer
    pixels and may lie outside it; the parts that do are clipped. */
 void sc_render_rect(sc_image *img, int x0, int y0, int x1, int y1);
+
+/* A line between two framebuffer points, in the same two tones as the
+   rectangle so that a line and a box read as the same kind of mark. */
+void sc_render_line(sc_image *img, int x0, int y0, int x1, int y1);
 
 #endif /* SC_RENDER_H */

@@ -500,13 +500,94 @@ static void run_keys(sc_app *a, const char *keys)
     a->normal_depth--;
 }
 
+/* Where a bar splits one line into two commands, or NULL.
+ *
+ * vim's rule, including the exception: `:normal` takes the rest of the line
+ * whatever is in it, because its argument is keys and a bar could be one.  A
+ * literal bar elsewhere is written `\|`. */
+static const char *bar_split(const char *line)
+{
+    const sc_cmd_doc *cd;
+    char  verb[32];
+    size_t n = 0;
+    const char *p;
+
+    while (*line == ' ' || *line == ':') line++;
+    while (line[n] && line[n] != ' ' && n < sizeof verb - 1) {
+        verb[n] = line[n];
+        n++;
+    }
+    verb[n] = 0;
+    cd = sc_cmd_resolve(verb, NULL, NULL, 0);
+    if (cd && strcmp(cd->name, "normal") == 0) return NULL;
+
+    for (p = line; *p; p++) {
+        if (*p == '\\' && p[1]) { p++; continue; }
+        if (*p == '|') return p;
+    }
+    return NULL;
+}
+
+/* Removes the backslashes that were protecting bars. */
+static void unescape_bars(char *s)
+{
+    char *w = s;
+    while (*s) {
+        if (*s == '\\' && s[1] == '|') s++;
+        *w++ = *s++;
+    }
+    *w = 0;
+}
+
 int sc_app_command(sc_app *a, const char *line)
 {
     char verb[32];
+    /* On the stack, not static: this function calls itself to run the far
+       side of a bar, and some commands call it to turn another one off, so a
+       shared buffer would let an inner call rewrite the outer one's line. */
+    char buf[512];
     const char *rest;
     size_t n = 0;
 
-    while (*line == ' ' || *line == ':') line++;
+    /* Several commands on one line, as vim spells it.  This is what makes a
+       single --cmd worth writing: "cmap magma | auto 5 95 | hist on" reads
+       like the sentence it is, rather than three flags that have to be kept
+       in order by hand. */
+    {
+        const char *bar = bar_split(line);
+        if (bar) {
+            char head[512];
+            int  len = (int)(bar - line);
+            int  rc;
+
+            if (len > (int)sizeof head - 1) len = (int)sizeof head - 1;
+            memcpy(head, line, (size_t)len);
+            head[len] = 0;
+            unescape_bars(head);
+            rc = sc_app_command(a, head);
+            /* A failure stops the line.  Running the rest after something
+               did not work would leave the view in a state nobody asked
+               for and no message explaining it. */
+            if (rc != 0) return rc;
+            return sc_app_command(a, bar + 1);
+        }
+    }
+
+    /* Into a buffer so the trailing whitespace can go.  Without this a
+       command split off a bar arrives as "cmap magma " and the colormap
+       "magma " is not one we have -- and the same is true of anything typed
+       with a stray space at the end. */
+    {
+        int len;
+
+        while (*line == ' ' || *line == ':') line++;
+        snprintf(buf, sizeof buf, "%s", line);
+        len = (int)strlen(buf);
+        while (len > 0 && (buf[len - 1] == ' ' || buf[len - 1] == '	'))
+            buf[--len] = 0;
+        line = buf;
+    }
+
     while (line[n] && line[n] != ' ' && n < sizeof verb - 1) {
         verb[n] = line[n];
         n++;
@@ -1032,13 +1113,23 @@ int sc_app_command(sc_app *a, const char *line)
                k ? list : "   (mKEY sets one)");
         return 0;
     }
-    if (strcmp(verb, "region") == 0) {
-        int want = a->visual;
+    if (strcmp(verb, "region") == 0 || strcmp(verb, "line") == 0) {
+        int as_line = verb[0] == 'l';
+        int want = a->visual && a->line_mode == as_line;
+
         if (strcmp(rest, "on") == 0)       want = 1;
         else if (strcmp(rest, "off") == 0) want = 0;
-        else if (!*rest)                   want = !a->visual;
-        else { status(a, "region on | off"); return -1; }
-        if (want != a->visual) handle_char(a, 'v', 0);
+        else if (!*rest)                   want = !want;
+        else { status(a, "%s on | off", verb); return -1; }
+
+        if (want) {
+            if (!a->visual) handle_char(a, as_line ? 'V' : 'v', 0);
+            else if (a->line_mode != as_line)
+                handle_char(a, as_line ? 'V' : 'v', 0);
+        } else if (a->visual && a->line_mode == as_line) {
+            a->visual = 0;
+            a->dirty = 1;
+        }
         return 0;
     }
     if (strcmp(verb, "probe") == 0) {
@@ -1131,9 +1222,44 @@ void region_box(const sc_app *a, double *x0, double *y0,
  *
  * Reading a finer level than the one being displayed would report numbers the
  * user cannot see, which is a good way to make someone doubt the picture. */
+/* The values along the line, for the profile and for what is said about it.
+   Sampled at the level the frame is drawn from, like everything else that
+   reports numbers: a profile of finer data than the picture shows would be a
+   different transect from the one drawn on it. */
+int line_samples(sc_app *a, float *out, int n)
+{
+    return sc_render_sample_line(a->cache, a->raster,
+                                 sc_view_level(&a->view, a->raster->nlevels),
+                                 a->anchor_x, a->anchor_y, a->cur_x, a->cur_y,
+                                 out, n);
+}
+
 static void region_measure(sc_app *a)
 {
     double x0, y0, x1, y1;
+
+    if (a->line_mode) {
+        static float s[SC_PROFILE_MAX];
+        int n = line_samples(a, s, SC_PROFILE_MAX), i, got = 0;
+        double sum = 0.0;
+
+        memset(&a->vstats, 0, sizeof a->vstats);
+        for (i = 0; i < n; i++) {
+            if (!(s[i] == s[i])) continue;
+            if (!got) a->vstats.min = a->vstats.max = s[i];
+            if (s[i] < a->vstats.min) a->vstats.min = s[i];
+            if (s[i] > a->vstats.max) a->vstats.max = s[i];
+            sum += s[i];
+            got++;
+        }
+        a->vstats.n = got;
+        if (got) {
+            a->vstats.mean = sum / got;
+            a->vstats.lo = a->vstats.min;
+            a->vstats.hi = a->vstats.max;
+        }
+        return;
+    }
 
     region_box(a, &x0, &y0, &x1, &y1);
     if (!sc_render_stats(a->cache, a->raster,
@@ -1142,7 +1268,7 @@ static void region_measure(sc_app *a)
         a->vstats.n = 0;
 }
 
-static void region_enter(sc_app *a)
+static void region_enter(sc_app *a, int as_line)
 {
     double rx, ry;
 
@@ -1150,6 +1276,7 @@ static void region_enter(sc_app *a)
     a->anchor_x = a->cur_x = rx;
     a->anchor_y = a->cur_y = ry;
     a->visual = 1;
+    a->line_mode = as_line;
     region_measure(a);
     a->dirty = 1;
 }
@@ -1200,10 +1327,20 @@ static int region_key(sc_app *a, int ch, int mods, int count)
     case 'k': region_move(a, 0, -1, count); return 1;
     case 'j': region_move(a, 0,  1, count); return 1;
 
-    case 'v': case 'q':
+    case 'v': case 'V': case 'q':
+        /* v while a line is up, or V while a box is, switches kind rather
+           than clearing: it is the same question asked a different way, and
+           having to clear and re-draw would be a small insult. */
+        if ((ch == 'v' && a->line_mode) || (ch == 'V' && !a->line_mode)) {
+            a->line_mode = !a->line_mode;
+            region_measure(a);
+            a->dirty = 1;
+            status(a, a->line_mode ? "line" : "region");
+            return 1;
+        }
         a->visual = 0;
         a->dirty = 1;
-        status(a, "region cleared");
+        status(a, a->line_mode ? "line cleared" : "region cleared");
         return 1;
 
     case 'o':
@@ -1238,6 +1375,14 @@ static int region_key(sc_app *a, int ch, int mods, int count)
 
     case 'z': case '\r': case '\n':
         region_box(a, &x0, &y0, &x1, &y1);
+        /* A line has no area, so zooming to it frames what it crosses --
+           its bounding box, widened so a purely horizontal or vertical one
+           is not a zero-height rectangle. */
+        if (a->line_mode) {
+            double pad = SC_MAX(x1 - x0, y1 - y0) * 0.05 + 1.0;
+            x0 -= pad; x1 += pad;
+            y0 -= pad; y1 += pad;
+        }
         if (x1 - x0 < 1e-9 || y1 - y0 < 1e-9) {
             status(a, "the region has no area");
             return 1;
@@ -1284,7 +1429,8 @@ static int is_repeatable(int ch, int mods)
 {
     if (mods & SC_MOD_CTRL) return ch == 'f' || ch == 'b';
     switch (ch) {
-    case '.': case ':': case 'q': case 'v': /* the repeat itself, and exits */
+    case '.': case ':': case 'q':          /* the repeat itself, and exits  */
+    case 'v': case 'V':                    /* selections, not actions       */
     case 'm': case '\'': case 'g':          /* awaiting a second keystroke   */
     case 'I':                              /* a panel, dismissed by any key */
         return 0;
@@ -1470,9 +1616,14 @@ static void handle_char(sc_app *a, int ch, int mods)
     case 'x': a->probe_from_mouse = 0; a->dirty = 1; break;
 
     case 'v':
-        region_enter(a);
+        region_enter(a, 0);
         status(a, "region: hjkl sizes it, a stretches to it, z zooms to it, "
                   "v clears");
+        break;
+    case 'V':
+        region_enter(a, 1);
+        status(a, "line: hjkl moves the far end, the profile is along the "
+                  "top, V clears");
         break;
 
     case ':':

@@ -879,3 +879,144 @@ void sc_render_histogram(sc_image *img, const sc_render_opts *o,
         if (bh > 0) fill_rect(img, x0 + x, y0 + h - bh, 1, bh, c[0], c[1], c[2]);
     }
 }
+
+/* ----------------------------------------------------------- profile */
+
+int sc_render_sample_line(sc_tilecache *tc, sc_raster *r, int level,
+                          double x0, double y0, double x1, double y1,
+                          float *out, int n)
+{
+    const double lscale = (double)((int64_t)1 << level);
+    lookup lk;
+    int    i;
+
+    if (n < 2) return 0;
+    lookup_init(&lk);
+
+    for (i = 0; i < n; i++) {
+        double  t = (double)i / (n - 1);
+        double  fx = (x0 + (x1 - x0) * t) / lscale;
+        double  fy = (y0 + (y1 - y0) * t) / lscale;
+        int64_t lx = (int64_t)floor(fx), ly = (int64_t)floor(fy);
+        const float *tile;
+        int     shift;
+        float   value;
+
+        out[i] = (float)NAN;
+        if (lx < 0 || ly < 0 || lx >= r->lw[level] || ly >= r->lh[level])
+            continue;
+        tile = resolve(&lk, tc, r, level, lx, ly, &shift);
+        if (!tile) continue;
+        value = tile[((ly >> shift) % r->tile_h) * r->tile_w +
+                     ((lx >> shift) % r->tile_w)];
+        if (sc_raster_is_nodata(r, value)) continue;
+        out[i] = value;
+    }
+    return n;
+}
+
+void sc_render_profile(sc_image *img, const sc_render_opts *o,
+                       const float *v, int n)
+{
+    static const uint8_t INK[3] = { 235, 235, 238 };
+    int    x, w, h, pad, x0, y0, i, prev = -1, any = 0;
+    double lo = 0.0, hi = 0.0, span;
+
+    if (!img || !img->rgb || !o || !o->cmap || n < 2) return;
+
+    pad = img->w / 80;
+    if (pad < 1) pad = 1;
+    w = img->w - 2 * pad;
+    h = img->h / 5;
+    if (h > 160) h = 160;
+    /* Small is still useful -- a sparkline says where the peaks are -- but
+       below this it is a smudge that would be read as data.  The same floor
+       the distribution uses, and for the same reason: the sextant grid gives
+       a framebuffer of 160x69 and it should still get one. */
+    if (w < 24 || h < 6) return;
+    x0 = pad;
+    y0 = pad;
+
+    for (i = 0; i < n; i++) {
+        if (!(v[i] == v[i])) continue;
+        if (!any) { lo = hi = v[i]; any = 1; continue; }
+        if (v[i] < lo) lo = v[i];
+        if (v[i] > hi) hi = v[i];
+    }
+    if (!any) return;
+    /* Its own vertical scale, not the colour range: a profile is read for
+       the shape of the variation along it, and clipping that to whatever the
+       picture happens to be stretched to would flatten the shape. */
+    span = hi - lo;
+    if (!(span > 0.0)) span = 1.0;
+
+    fill_rect(img, x0 - 1, y0 - 1, w + 2, h + 2, 200, 200, 204);
+    fill_rect(img, x0, y0, w, h, 20, 20, 26);
+
+    for (x = 0; x < w; x++) {
+        int   i0 = (int)((double)x * (n - 1) / (w - 1) + 0.5);
+        float value = v[i0 < n ? i0 : n - 1];
+        int   yv, idx;
+        double t;
+        const uint8_t *c;
+
+        if (!(value == value)) { prev = -1; continue; }
+
+        yv = (int)((1.0 - ((double)value - lo) / span) * (h - 1) + 0.5);
+        yv = SC_CLAMP(yv, 0, h - 1);
+
+        /* Coloured by the colormap, so a point on the profile and the same
+           point on the map are the same colour and can be found by eye. */
+        t = (o->vmax > o->vmin) ? ((double)value - o->vmin) /
+                                  (o->vmax - o->vmin) : 0.5;
+        idx = (int)(SC_CLAMP(t, 0.0, 1.0) * 255.0 + 0.5);
+        c = o->cmap->rgb[o->invert ? 255 - idx : idx];
+
+        /* Join to the previous sample, or a steep section reads as a row of
+           unconnected dots rather than as a slope. */
+        if (prev >= 0) {
+            int step = yv > prev ? 1 : -1, y;
+            for (y = prev; y != yv; y += step)
+                fill_rect(img, x0 + x, y0 + y, 1, 1, c[0], c[1], c[2]);
+        }
+        fill_rect(img, x0 + x, y0 + yv, 1, 1, c[0], c[1], c[2]);
+        prev = yv;
+    }
+
+    /* The ends of its own scale, since they are not the colour scale's. */
+    if (h >= 24 && img->w >= 400) {
+        char txt[24];
+        int  ts = img->w >= 900 ? 2 : 1;
+
+        snprintf(txt, sizeof txt, "%.4g", hi);
+        sc_render_text(img, x0 + 2, y0 + 2, ts, txt, INK);
+        snprintf(txt, sizeof txt, "%.4g", lo);
+        sc_render_text(img, x0 + 2, y0 + h - GLYPH_H * ts - 2, ts, txt, INK);
+    }
+}
+
+void sc_render_line(sc_image *img, int x0, int y0, int x1, int y1)
+{
+    /* The same two-tone outline the selection box uses, so a line and a box
+       read as the same kind of mark.  Bresenham, drawn twice: the dark pass
+       one pixel below and right, which is enough to separate it from the
+       data underneath at any colormap. */
+    static const uint8_t DARK[3]  = {  0,   0,   0};
+    static const uint8_t LIGHT[3] = {255, 255, 255};
+    int dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+    int dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+    int err = dx + dy, x = x0, y = y0;
+
+    if (!img || !img->rgb) return;
+
+    for (;;) {
+        int e2;
+
+        px(img, x + 1, y + 1, DARK);
+        px(img, x, y, LIGHT);
+        if (x == x1 && y == y1) break;
+        e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x += sx; }
+        if (e2 <= dx) { err += dx; y += sy; }
+    }
+}

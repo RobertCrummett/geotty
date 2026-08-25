@@ -422,6 +422,39 @@ void status_text(sc_app *a, char *out, int outsz, int wait)
         double x0, y0, x1, y1;
         char   dims[64], ground[48] = "";
 
+        if (a->line_mode) {
+            /* How far it is, not how big -- a line has a length. */
+            double dx = a->cur_x - a->anchor_x;
+            double dy = a->cur_y - a->anchor_y;
+            double px = sc_gt_pixel_width(&a->raster->gt);
+            double py = sc_gt_pixel_height(&a->raster->gt);
+            double len = sqrt(dx * dx + dy * dy);
+
+            snprintf(dims, sizeof dims, "%.0f samples", len);
+            if (!sc_gt_is_identity(&a->raster->gt)) {
+                double gx = dx * px, gy = dy * py;
+                double g = sqrt(gx * gx + gy * gy);
+                if (sc_crs_is_geographic(a->raster->crs))
+                    snprintf(ground, sizeof ground, "%.4g deg", g);
+                else if (g >= 10000.0)
+                    snprintf(ground, sizeof ground, "%.4g km", g / 1000.0);
+                else
+                    snprintf(ground, sizeof ground, "%.4g m", g);
+            }
+            if (a->vstats.n < 1)
+                snprintf(left, sizeof left,
+                         "-- LINE --  %s  nothing along it", dims);
+            else
+                snprintf(left, sizeof left,
+                         "-- LINE --  %s%s%s  min %.5g  mean %.5g  max %.5g"
+                         "  n=%d   a z o V",
+                         dims, ground[0] ? ", " : "", ground,
+                         a->vstats.min, a->vstats.mean, a->vstats.max,
+                         a->vstats.n);
+            snprintf(out, (size_t)outsz, "%s", left);
+            return;
+        }
+
         region_box(a, &x0, &y0, &x1, &y1);
         snprintf(dims, sizeof dims, "%.0fx%.0f", x1 - x0, y1 - y0);
         if (!sc_gt_is_identity(&a->raster->gt))
@@ -713,7 +746,10 @@ static void draw_histogram(sc_app *a)
     int    n, i;
     sc_render_opts o;
 
-    if (!a->hist) return;
+    /* Both want the top of the frame, and a profile is the more specific
+       answer: it is about the line just drawn, and the distribution is about
+       the whole view whether or not one was asked for. */
+    if (!a->hist || (a->visual && a->line_mode)) return;
 
     /* A difference is not in any file, so it is sampled from the frame that
        was just composed rather than from the raster. */
@@ -762,11 +798,37 @@ static void draw_region(sc_app *a)
 
     if (!a->visual) return;
 
+    if (a->line_mode) {
+        sc_view_to_screen(&a->view, a->anchor_x, a->anchor_y, &sx0, &sy0);
+        sc_view_to_screen(&a->view, a->cur_x, a->cur_y, &sx1, &sy1);
+        sc_render_line(&a->img, (int)(sx0 + 0.5), (int)(sy0 + 0.5),
+                       (int)(sx1 + 0.5), (int)(sy1 + 0.5));
+        return;
+    }
+
     region_box(a, &rx0, &ry0, &rx1, &ry1);
     sc_view_to_screen(&a->view, rx0, ry0, &sx0, &sy0);
     sc_view_to_screen(&a->view, rx1, ry1, &sx1, &sy1);
     sc_render_rect(&a->img, (int)(sx0 + 0.5), (int)(sy0 + 0.5),
                    (int)(sx1 + 0.5), (int)(sy1 + 0.5));
+}
+
+/* The values along the line, across the top of the frame. */
+static void draw_profile(sc_app *a)
+{
+    static float s[SC_PROFILE_MAX];
+    sc_render_opts o;
+    int n, want = a->img.w;
+
+    if (!a->visual || !a->line_mode) return;
+    if (want > SC_PROFILE_MAX) want = SC_PROFILE_MAX;
+    if (want < 2) return;
+
+    n = line_samples(a, s, want);
+    if (n < 2) return;
+
+    render_opts(a, &o);
+    sc_render_profile(&a->img, &o, s, n);
 }
 
 /* Renders one dataset into a vertical band of the framebuffer.
@@ -919,6 +981,7 @@ void sc_app_render(sc_app *a)
         draw_overlays(a, &o);
         draw_histogram(a);
         draw_region(a);
+        draw_profile(a);
         sc_render_prefetch(a->cache, a->raster, &a->view);
         a->pending = sc_cache_pending(a->cache);
         return;
@@ -941,6 +1004,7 @@ void sc_app_render(sc_app *a)
     draw_overlays(a, &o);
     draw_histogram(a);
     draw_region(a);
+    draw_profile(a);
     sc_render_prefetch(a->cache, a->raster, &a->view);
     a->pending = sc_cache_pending(a->cache);
 }

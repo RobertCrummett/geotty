@@ -120,7 +120,7 @@ viewer has to sample the full-resolution data to draw a zoomed-out view.
 | `I`            | everything the file says about itself           |
 | `p`            | position in degrees, or the file's own coordinates |
 | `x`            | put the value readout back on the centre        |
-| `v`            | region: draw a box and act on what is inside it |
+| `v` `V`        | select a box, or a line with a profile along it  |
 | `Ctrl-L`       | redraw                                          |
 | `:`            | command line                                    |
 | `q`            | quit                                            |
@@ -148,19 +148,31 @@ The bars are square-rooted rather than linear. A radiometric channel is mostly
 background: on a linear axis it draws one spike and sixty empty bins, and the
 tail -- the part being looked at -- is invisible.
 
-## Regions
+## Selecting: a box and a line
 
-`v` draws a box; `hjkl` size it. What you press next acts on what is inside
-it rather than on the whole screen.
+`v` draws a box; `V` draws a line. `hjkl` size either, and what you press next
+acts on the selection rather than on the whole screen. Vim spells its two
+visual modes the same way round.
 
-    a       stretch the contrast to what is inside the box
-    A       to the box's full range
-    z       zoom to the box
-    o       swap corners, to adjust the end you started from
-    v       clear it
+    a       stretch the contrast to what is selected
+    A       to the selection's full range
+    z       zoom to it
+    o       swap ends, to adjust the one you started from
+    v / V   switch between a box and a line, keeping the ends
+    Esc q   clear it
 
-The status line reports the box while it is up -- how many samples across, and
-the count, minimum, mean and maximum of what is inside.
+**A line draws its profile across the top of the frame** -- the values along
+it, in the colours the map is giving them, so a feature on the profile and the
+same feature on the map can be found by eye. The profile has its own vertical
+scale, labelled at both ends: a transect is read for the *shape* of the
+variation along it, and squeezing that into whatever the picture happens to be
+stretched to would flatten the shape.
+
+    rv --keys "xV18l10j" --render transect.png survey.tif
+
+The status line reports the selection while it is up -- a box's size or a
+line's length, on the ground as well as in samples, and the count, minimum,
+mean and maximum.
 
 `a` is the reason the mode exists. A key pressed on its own can only ever mean
 *stretch to what is on screen*; only a selection can mean *stretch to this
@@ -200,7 +212,7 @@ as "press this key"**, so they cannot disagree about what happens.
 | `i` | `:invert [on\|off]` |
 | `[` `]` `{` `}` | `:contrast narrow\|widen\|down\|up [N]` |
 | `m{key}` `'{key}` | `:mark KEY` `:jump KEY` `:marks` |
-| `v` | `:region [on\|off]` |
+| `v` `V` | `:region [on\|off]` `:line [on\|off]` |
 | `x` | `:probe centre` or `:probe COL ROW` |
 
 The join between them is `:normal`, which presses keys:
@@ -219,6 +231,15 @@ Commands abbreviate the way vim's do: each declares how few characters may
 stand for it, so `:w` is always `write`. Tab completes, and a prefix that is
 too short lists what it could have meant rather than guessing.
 
+Several commands go on one line, separated by `|`, as in vim. A failure stops
+the line rather than running the rest:
+
+    :cmap magma | auto 5 95 | hist on
+    rv --cmd "cmap magma | auto 5 95 | hist on" --render fig.png survey.tif
+
+`:normal` is the exception and takes the rest of the line whatever is in it --
+its argument is keys, and a bar could be one. A literal bar elsewhere is `\|`.
+
     :h[elp] [TOPIC]           the manual
     :q[uit]                   quit
     :w[rite] FILE.png         save what is on screen
@@ -228,7 +249,7 @@ too short lists what it could have meant rather than guessing.
     :cl[ose]                  close the one being shown
     :nor[mal] KEYS            press keys, as though typed
     :pa[n] DIR [N]            :zoom in|out [N]     :cmap next|prev
-    :inv[ert]                 :con[trast] WHAT [N] :re[gion]
+    :inv[ert]                 :con[trast] WHAT [N] :re[gion]  :li[ne]
     :m[ark] K  :j[ump] K      :marks               :pro[be] centre|COL ROW
     :swipe [on|off|0..1]      compare two of them across a line
     :di[ff] [on|off]          one dataset minus the next

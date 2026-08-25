@@ -42,6 +42,10 @@ void fit_view(sc_app *a);
 void region_box(const sc_app *a, double *x0, double *y0,
                 double *x1, double *y1);
 
+/* The values along the selected line, for the profile and for the numbers
+   said about it.  Returns how many were written. */
+int  line_samples(sc_app *a, float *out, int n);
+
 /* ------------------------------------------------- draw.c, used by app.c */
 
 /* Lays the open help topic out for the current window width and counts its

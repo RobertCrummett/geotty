@@ -10,6 +10,7 @@
 
 #include "app/app.h"
 #include "app/help.h"
+#include "app/internal.h"
 #include "data/rvr.h"
 #include "test.h"
 #include "util/util.h"
@@ -2327,6 +2328,169 @@ static void test_language(void)
     sc_app_close(&a);
 }
 
+
+/* The line selection and its profile.
+ *
+ * The test raster is a ramp, value == x + y, which makes a transect
+ * checkable: along a line going right and down the values rise, and the
+ * minimum and maximum are the values at its two ends. */
+static void test_line(void)
+{
+    sc_app a;
+    float  s[64];
+    int    n, i;
+
+    sc_test_group("line and profile");
+    if (open_app(&a) != 0) return;
+
+    keys(&a, "gg");
+    keys(&a, "x");
+
+    /* V selects a line where v selects a box, and they share the ends. */
+    CHECK(a.visual == 0);
+    keys(&a, "V");
+    CHECK(a.visual == 1);
+    CHECK(a.line_mode == 1);
+    CHECK_NEAR(a.anchor_x, a.cur_x, 1e-9);
+
+    keys(&a, "6l4j");
+    CHECK(a.cur_x > a.anchor_x);
+    CHECK(a.cur_y > a.anchor_y);
+
+    /* v switches kind without losing the ends, and V switches back. */
+    {
+        double ax = a.anchor_x, cx = a.cur_x;
+        keys(&a, "v");
+        CHECK(a.visual == 1);
+        CHECK(a.line_mode == 0);
+        CHECK_NEAR(a.anchor_x, ax, 1e-9);
+        CHECK_NEAR(a.cur_x, cx, 1e-9);
+        keys(&a, "V");
+        CHECK(a.line_mode == 1);
+        CHECK_NEAR(a.cur_x, cx, 1e-9);
+    }
+
+    /* The samples along it rise, because the raster does. */
+    n = line_samples(&a, s, 64);
+    CHECK(n == 64);
+    {
+        int rising = 0, valid = 0;
+        float first = 0, last = 0;
+        for (i = 0; i < n; i++) {
+            if (!(s[i] == s[i])) continue;
+            if (!valid) first = s[i];
+            last = s[i];
+            valid++;
+        }
+        CHECK(valid > 8);
+        CHECK(last > first);
+        (void)rising;
+    }
+
+    /* And the statistics describe the line, not the screen. */
+    CHECK(a.vstats.n > 8);
+    CHECK(a.vstats.min <= a.vstats.mean);
+    CHECK(a.vstats.mean <= a.vstats.max);
+    CHECK(a.vstats.max > a.vstats.min);
+
+    /* a stretches to the line. */
+    keys(&a, "a");
+    CHECK_NEAR(a.vmin, a.vstats.min, 1e-6);
+
+    /* z zooms to what it crosses and leaves the selection. */
+    {
+        double before = a.view.scale;
+        keys(&a, "z");
+        CHECK(a.visual == 0);
+        CHECK(a.view.scale < before);
+    }
+
+    /* A line straight across still has area to zoom to -- the bounding box
+       is padded, so a horizontal transect is not a zero-height rectangle. */
+    keys(&a, "gg");
+    keys(&a, "V");
+    keys(&a, "6l");
+    CHECK_NEAR(a.cur_y, a.anchor_y, 1e-9);
+    a.status[0] = 0;
+    keys(&a, "z");
+    CHECK(a.visual == 0);
+    CHECK(strstr(a.status, "no area") == NULL);
+
+    /* V then V clears, and Escape clears. */
+    keys(&a, "V");
+    CHECK(a.visual == 1);
+    keys(&a, "V");
+    CHECK(a.visual == 0);
+    keys(&a, "V");
+    keys(&a, "\x1b");
+    sc_app_idle(&a);
+    CHECK(a.visual == 0);
+
+    /* :line is the long form, and :region switches kind. */
+    CHECK(sc_app_command(&a, "line on") == 0);
+    CHECK(a.visual == 1 && a.line_mode == 1);
+    CHECK(sc_app_command(&a, "region on") == 0);
+    CHECK(a.visual == 1 && a.line_mode == 0);
+    CHECK(sc_app_command(&a, "li on") == 0);
+    CHECK(a.line_mode == 1);
+    CHECK(sc_app_command(&a, "line off") == 0);
+    CHECK(a.visual == 0);
+    CHECK(sc_app_command(&a, "line sideways") == -1);
+
+    sc_app_close(&a);
+}
+
+/* The profile is actually drawn, and takes the place of the histogram. */
+static void test_profile_drawn(void)
+{
+    sc_app a;
+    size_t n;
+    uint8_t *without;
+    int i, differing = 0, top = 0;
+
+    sc_test_group("profile is drawn");
+    if (open_app(&a) != 0) return;
+
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+    keys(&a, "gg");
+    keys(&a, "x");
+    a.colorbar = 0;
+
+    n = (size_t)a.img.w * a.img.h * 3;
+    without = sc_xmalloc(n);
+    sc_app_render(&a);
+    memcpy(without, a.img.rgb, n);
+
+    keys(&a, "V6l4j");
+    sc_app_render(&a);
+
+    for (i = 0; i < (int)n; i += 3)
+        if (memcmp(a.img.rgb + i, without + i, 3) != 0) {
+            differing++;
+            if (i / 3 / a.img.w < a.img.h / 3) top++;
+        }
+    if (differing < 20)
+        printf("  only %d pixels changed when the line appeared\n", differing);
+    CHECK(differing > 20);
+    /* Most of the change is the profile, which lives across the top. */
+    CHECK(top > differing / 2);
+
+    /* With a line up the distribution gives way to it. */
+    a.hist = 1;
+    sc_app_render(&a);
+    CHECK(a.visual == 1 && a.line_mode == 1);
+
+    /* Clearing puts the frame back exactly. */
+    a.hist = 0;
+    keys(&a, "V");
+    CHECK(a.visual == 0);
+    sc_app_render(&a);
+    CHECK(memcmp(a.img.rgb, without, n) == 0);
+
+    free(without);
+    sc_app_close(&a);
+}
+
 void sc_tests_interaction(void)
 {
     write_ramp(TMPFILE, 256, 256);
@@ -2339,6 +2503,8 @@ void sc_tests_interaction(void)
     test_help();
     test_region();
     test_region_drawn();
+    test_line();
+    test_profile_drawn();
     test_histogram();
     test_cmd_option();
     test_diff();
