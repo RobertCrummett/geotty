@@ -60,16 +60,28 @@ scintilla is how you *look* at the result.
 | M7 | Colour mapping and inspection | done — five colormaps, contrast control, value readout |
 | M8 | Geospatial coordinates | done — geotransform, extent, and a CRS that is now interpreted |
 | M9 | Projections | UTM, MGA, both conics, Web Mercator and geographic; within a centimetre of PROJ, and read from GeoKeys when there is no code |
-| M10 | GeoTIFF | uncompressed and Deflate, verified against GDAL's own output |
-| M11 | Vim-like polish | partial — motions, counts, marks, a command line |
+| M10 | GeoTIFF | uncompressed, Deflate and LZW, either predictor, BigTIFF, GDAL's overviews as the pyramid; eleven encodings of one raster give one picture |
+| M11 | Vim-like polish | done — motions, counts, marks, a command line, abbreviations, selection, a manual |
 
-The honest summary: **the viewer is roughly finished, and the geospatial half
-has just started.** It now opens files other people produced -- uncompressed
-GeoTIFF, which is most of what a processing pipeline emits before compression
-is turned on -- but it still cannot say where anything is except in whatever
-coordinate system the file was written in.
+The honest summary has changed twice. It was **the viewer is roughly finished
+and the geospatial half has just started**, and then the projections and the
+CRS work landed: a position can now be read in degrees or in the file's own
+units, and `:crs` switches between them, so the asymmetry that drove the plan
+is gone.
 
-That asymmetry is the single most important input to the plan.
+What it is now: **the objective is met and the work is maintenance of a
+different kind.** Nothing in the definition of done is outstanding, and the
+recent commits have not been features but the same fault found in eleven
+places -- the program doing something reasonable with what it was given and
+not saying that it was not what was asked for. A pan that walked off the
+raster, a `--goto` that landed in a corner, a `--zoom` that became a different
+number, a truncated file read as a survey with a hole in it, a status line
+naming last frame's colormap, a manual too wide for the terminal it is read
+in. None of those is a crash and none of them looks wrong in a screenshot,
+which is why finding them took reading the output rather than the source.
+
+What is deliberately not done is listed under Known defects and Decisions
+still open, and both lists are short.
 
 ## What the terminal work taught us, and what it changes
 
@@ -418,6 +430,22 @@ a paragraph in a commit message explaining why.
    commands, modes and command-line options alike.
 11. **Only add a command when the benefit is apparent.** The key namespace is
    small and every binding spends part of it.
+12. **Say when what happened was not what was asked for.** Clamping a pan,
+   substituting a zoom, stopping a `goto` at the edge, filling a failed read
+   with nodata -- every one of those is the right thing to do and the wrong
+   thing to do silently. The rule is not "never adjust"; it is that an
+   adjustment the user cannot see is a lie about their data.
+13. **Read the output, not the source.** Nearly every fault found lately was
+   invisible in the code and obvious in what the program printed: a manual
+   whose source lines were all under eighty and whose rendered lines were
+   not, a status line naming the previous colormap, a `--print stats` with
+   nothing in it. Run it, read what comes out, at the width it will be read
+   at.
+14. **A new test is unverified until it has failed.** Break the thing it
+   guards and watch it complain, by name. Four tests written recently passed
+   for reasons unrelated to what they were meant to check -- an invariant that
+   was true of any input, a fit that only tightens in one direction, an
+   assertion about a message that a different message satisfied.
 
 ## Performance budget
 
