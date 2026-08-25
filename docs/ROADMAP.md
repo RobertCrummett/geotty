@@ -272,6 +272,21 @@ the gap. The direction, set by the user:
 
 *E1, E2, E3 and E5 are done; E4 is done in the one form that earned it.*
 
+Two things arrived alongside them that were not on the list and earned their
+places anyway. **The distribution overlay** (`d`): the contrast keys were being
+pressed blind, and the grey bars at each end of the histogram are exactly the
+data being clipped. **`--cmd`**: any `:` command, run before the first frame,
+which stops `--render` needing an option per feature -- whatever the viewer can
+show, a script can now write out. It arrived because the screenshot harness
+could not be relied on to deliver a keystroke, and turned out to be the better
+tool.
+
+The performance budget was re-measured after all of it: 3.77 ms mean for a
+cached frame against a 16 ms budget, 8.43 ms cold at 1:1 against 20 ms. The
+interface work does not touch the frame path -- the region and the histogram
+draw only when they are on, and the region's statistics are computed on the
+keystroke that moves it, not per frame.
+
 **E1 -- Key hygiene.** No key means the same thing shifted and unshifted.
 `H J K L` go; `10j` is how you travel far, and `.` repeats the last action.
 `,` and `.` stop being aliases for `<` and `>`. Done when the key table has no
