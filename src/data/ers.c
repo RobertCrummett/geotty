@@ -640,70 +640,88 @@ int sc_ers_header_beside(const char *datapath, char *out, int outsz)
 
 /* -------------------------------------------------------------------- open */
 
-sc_raster *sc_ers_open(const char *path, char *err, int errsz)
+/* The header file, whole, as a NUL-terminated string.
+ *
+ * It is text, and small -- a few kilobytes is the largest anybody has seen --
+ * so reading all of it is simpler than streaming it, and the size check is
+ * what says that out loud rather than assuming it. */
+static char *read_header_text(const char *path, char *err, int errsz)
 {
-    sc_file   *hf = NULL;
-    char      *text = NULL;
-    hdr       *h = NULL;
-    sc_raster *r = NULL;
-    ers_impl  *im = NULL;
-    char       dpath[1024];
-    const char *v;
-    int64_t    hsize, w, hgt;
-    int        nb, i, cell = -1, csize = 0;
-    const char *dtname = NULL;
-    uint64_t   need, data_off;
+    sc_file *f = sc_file_open_read(path);
+    int64_t  n;
+    char    *text;
 
-    hf = sc_file_open_read(path);
-    if (!hf) {
+    if (!f) {
         char why[160];
+
         sc_file_why(path, why, (int)sizeof why);
         seterr(err, errsz, "cannot open %s: %s", path, why);
         return NULL;
     }
-    hsize = sc_file_size(hf);
-    if (hsize <= 0 || hsize > MAX_HEADER_BYTES) {
+    n = sc_file_size(f);
+    if (n <= 0 || n > MAX_HEADER_BYTES) {
         seterr(err, errsz,
                "%s: an ERS header of %.1f MB is not a header -- the samples "
                "belong in the data file beside it, not in this one",
-               path, (double)(hsize < 0 ? 0 : hsize) / 1048576.0);
-        sc_file_close(hf);
+               path, (double)(n < 0 ? 0 : n) / 1048576.0);
+        sc_file_close(f);
         return NULL;
     }
-    text = malloc((size_t)hsize + 1);
-    h = malloc(sizeof *h);
-    if (!text || !h) {
+    text = malloc((size_t)n + 1);
+    if (!text) {
         seterr(err, errsz, "%s: out of memory reading the header", path);
-        goto fail;
+        sc_file_close(f);
+        return NULL;
     }
-    if (sc_file_pread(hf, text, (size_t)hsize, 0) != 0) {
+    if (sc_file_pread(f, text, (size_t)n, 0) != 0) {
         seterr(err, errsz, "%s: the header could not be read", path);
-        goto fail;
+        sc_file_close(f);
+        free(text);
+        return NULL;
     }
-    text[hsize] = 0;
-    sc_file_close(hf);
-    hf = NULL;
+    text[n] = 0;
+    sc_file_close(f);
+    return text;
+}
 
-    hdr_parse(h, text);
+/* What the header says the samples are.
+ *
+ * One struct rather than eight locals, because each of the three steps after
+ * it -- the data file, the truncation check, the raster -- wants most of the
+ * same fields, and passing them one at a time is how this file came to have a
+ * two-hundred-and-fifty-line function with no seam anywhere in it. */
+typedef struct {
+    int64_t     w, h;
+    int         nb;
+    int         cell, csize;
+    const char *dtname;
+    uint64_t    data_off;
+    uint64_t    need;            /* what the data file has to hold */
+} ers_shape;
 
-    /* -------- what it has to say, and what it must not leave out -------- */
+static int read_shape(const hdr *hd, const char *path, ers_shape *s,
+                      char *err, int errsz)
+{
+    const char *v;
+    int         i;
 
-    v = hdr_find(h, "RasterInfo.CellType");
+    s->cell = -1;
+    v = hdr_find(hd, "RasterInfo.CellType");
     if (!v) {
         seterr(err, errsz,
                "%s: an ERS header with no RasterInfo.CellType -- nothing here "
                "says how wide a sample is, so nothing can be read",
                path);
-        goto fail;
+        return -1;
     }
     for (i = 0; i < (int)(sizeof CELLS / sizeof CELLS[0]); i++)
         if (eqi(v, CELLS[i].name)) {
-            cell   = CELLS[i].cell;
-            csize  = CELLS[i].size;
-            dtname = CELLS[i].dtname;
+            s->cell   = CELLS[i].cell;
+            s->csize  = CELLS[i].size;
+            s->dtname = CELLS[i].dtname;
             break;
         }
-    if (cell < 0) {
+    if (s->cell < 0) {
         /* Naming the eight that do work is the whole message: the list is
            short enough to print and a wrong CellType is nearly always a
            misspelling of one of them. */
@@ -715,53 +733,59 @@ sc_raster *sc_ers_open(const char *path, char *err, int errsz)
                           i ? ", " : "", CELLS[i].name);
         seterr(err, errsz, "%s: CellType %.40s is not one of: %s",
                path, v, list);
-        goto fail;
+        return -1;
     }
 
-    w  = (int64_t)hdr_num(h, "RasterInfo.NrOfCellsPerLine", 0);
-    hgt = (int64_t)hdr_num(h, "RasterInfo.NrOfLines", 0);
-    nb = (int)hdr_num(h, "RasterInfo.NrOfBands", 1);
-    if (w <= 0 || hgt <= 0) {
+    s->w  = (int64_t)hdr_num(hd, "RasterInfo.NrOfCellsPerLine", 0);
+    s->h  = (int64_t)hdr_num(hd, "RasterInfo.NrOfLines", 0);
+    s->nb = (int)hdr_num(hd, "RasterInfo.NrOfBands", 1);
+    if (s->w <= 0 || s->h <= 0) {
         seterr(err, errsz,
                "%s: the header gives no usable size -- NrOfCellsPerLine %lld "
-               "by NrOfLines %lld", path, (long long)w, (long long)hgt);
-        goto fail;
+               "by NrOfLines %lld", path, (long long)s->w, (long long)s->h);
+        return -1;
     }
-    if (nb < 1 || nb > MAX_BANDS) {
+    if (s->nb < 1 || s->nb > MAX_BANDS) {
         seterr(err, errsz, "%s: NrOfBands %d is outside 1..%d",
-               path, nb, MAX_BANDS);
-        goto fail;
+               path, s->nb, MAX_BANDS);
+        return -1;
     }
-    if ((uint64_t)w > UINT64_MAX / (uint64_t)hgt / (uint64_t)nb /
-                      (uint64_t)csize) {
+    if ((uint64_t)s->w > UINT64_MAX / (uint64_t)s->h / (uint64_t)s->nb /
+                         (uint64_t)s->csize) {
         seterr(err, errsz,
                "%s: %lldx%lld in %d bands of %s is more data than can be "
                "addressed -- the header is wrong",
-               path, (long long)w, (long long)hgt, nb, dtname);
-        goto fail;
+               path, (long long)s->w, (long long)s->h, s->nb, s->dtname);
+        return -1;
     }
 
-    data_off = (uint64_t)hdr_num(h, "RasterInfo.HeaderOffset", 0.0);
-    need = data_off + (uint64_t)w * (uint64_t)hgt * (uint64_t)nb *
-                      (uint64_t)csize;
+    s->data_off = (uint64_t)hdr_num(hd, "RasterInfo.HeaderOffset", 0.0);
+    s->need = s->data_off + (uint64_t)s->w * (uint64_t)s->h *
+                            (uint64_t)s->nb * (uint64_t)s->csize;
+    return 0;
+}
 
-    /* ---------------------------- the data file ---------------------------- */
+/* The other half of the dataset, opened and checked to be long enough.  Its
+   name goes back in `dpath` because the messages after this one name it. */
+static sc_file *open_data(const char *path, const hdr *hd,
+                          const ers_shape *s, char *dpath, size_t dpathsz,
+                          char *err, int errsz)
+{
+    sc_file *f;
+    int64_t  dsize;
 
-    data_path(path, hdr_find(h, "DataFile"), dpath, sizeof dpath);
+    data_path(path, hdr_find(hd, "DataFile"), dpath, dpathsz);
 
     if (strcmp(dpath, path) == 0) {
         seterr(err, errsz,
                "%s: the header names itself as its own data file -- an ERS "
                "header describes a second file, and this name gives no way "
                "to work out which", path);
-        goto fail;
+        return NULL;
     }
 
-    r  = sc_xcalloc(1, sizeof *r);
-    im = sc_xcalloc(1, sizeof *im);
-
-    im->f = sc_file_open_read(dpath);
-    if (!im->f) {
+    f = sc_file_open_read(dpath);
+    if (!f) {
         char why[160];
 
         sc_file_why(dpath, why, (int)sizeof why);
@@ -773,50 +797,57 @@ sc_raster *sc_ers_open(const char *path, char *err, int errsz)
                "file, and %s: %s.  Copy %s alongside it, or point DataFile in "
                "the header at where it went",
                path, dpath, why, sc_path_basename(dpath));
-        goto fail;
-    }
-    {
-        int64_t dsize = sc_file_size(im->f);
-
-        if (dsize >= 0 && (uint64_t)dsize < need) {
-            char wants[32], has[32], missing[32];
-
-            human_bytes(wants, sizeof wants, (double)need);
-            human_bytes(has, sizeof has, (double)dsize);
-            human_bytes(missing, sizeof missing,
-                        (double)(need - (uint64_t)dsize));
-            seterr(err, errsz,
-                   "%s: truncated -- %lldx%lld %s in %d band%s needs %s and "
-                   "%s has %s, so %s never arrived (an interrupted copy or "
-                   "download looks like this)",
-                   path, (long long)w, (long long)hgt, dtname, nb,
-                   nb == 1 ? "" : "s", wants,
-                   sc_path_basename(dpath), has, missing);
-            goto fail;
-        }
+        return NULL;
     }
 
-    /* --------------------------- the raster --------------------------- */
+    dsize = sc_file_size(f);
+    if (dsize >= 0 && (uint64_t)dsize < s->need) {
+        char wants[32], has[32], missing[32];
 
-    im->data_off = data_off;
-    im->cell     = cell;
-    im->itemsize = csize;
+        human_bytes(wants, sizeof wants, (double)s->need);
+        human_bytes(has, sizeof has, (double)dsize);
+        human_bytes(missing, sizeof missing,
+                    (double)(s->need - (uint64_t)dsize));
+        seterr(err, errsz,
+               "%s: truncated -- %lldx%lld %s in %d band%s needs %s and "
+               "%s has %s, so %s never arrived (an interrupted copy or "
+               "download looks like this)",
+               path, (long long)s->w, (long long)s->h, s->dtname, s->nb,
+               s->nb == 1 ? "" : "s", wants,
+               sc_path_basename(dpath), has, missing);
+        sc_file_close(f);
+        return NULL;
+    }
+    return f;
+}
+
+/* Everything the rest of the program reads off a raster.  Nothing here can
+   fail, which is what lets sc_ers_open below have no unwinding in it. */
+static void fill_raster(sc_raster *r, ers_impl *im, const hdr *hd,
+                        const ers_shape *s, const char *path)
+{
+    const char *v;
+    int         i;
+
+    im->data_off = s->data_off;
+    im->cell     = s->cell;
+    im->itemsize = s->csize;
     im->band     = 0;
     /* The file is written in one order and read on a machine with another.
        Everything scintilla runs on today is little-endian, so MSBFirst is the
        case that needs the work -- and it is the one ER Mapper wrote on the
        workstations a lot of older survey data came off. */
-    v = hdr_find(h, "ByteOrder");
-    im->swap = (v && eqi(v, "MSBFirst") && csize > 1);
+    v = hdr_find(hd, "ByteOrder");
+    im->swap = (v && eqi(v, "MSBFirst") && s->csize > 1);
 
-    r->width   = w;
-    r->height  = hgt;
+    r->width   = s->w;
+    r->height  = s->h;
     r->tile_w  = OUT_TILE;
     r->tile_h  = OUT_TILE;
-    r->nbands  = nb;
+    r->nbands  = s->nb;
     r->band    = 0;
-    r->dt      = (cell == CELL_F64) ? SC_DT_F64 : SC_DT_F32;
-    snprintf(r->dtname, sizeof r->dtname, "%s", dtname);
+    r->dt      = (s->cell == CELL_F64) ? SC_DT_F64 : SC_DT_F32;
+    snprintf(r->dtname, sizeof r->dtname, "%s", s->dtname);
 
     /* One level.  ERS has no overview mechanism at all -- there is nowhere in
        the format to put one -- so a zoomed-out view is drawn from full
@@ -827,17 +858,17 @@ sc_raster *sc_ers_open(const char *path, char *err, int errsz)
        before the first frame.  `:h formats` says what to convert to instead. */
     sc_raster_derive_levels(r, 1);
 
-    if (hdr_has(h, "RasterInfo.NullCellValue")) {
+    if (hdr_has(hd, "RasterInfo.NullCellValue")) {
         r->has_nodata = 1;
-        r->nodata = hdr_num(h, "RasterInfo.NullCellValue", 0.0);
+        r->nodata = hdr_num(hd, "RasterInfo.NullCellValue", 0.0);
     }
 
-    read_geo(h, r);
+    read_geo(hd, r);
 
     {
-        const char *proj  = hdr_find(h, "CoordinateSpace.Projection");
-        const char *datum = hdr_find(h, "CoordinateSpace.Datum");
-        const char *ctype = hdr_find(h, "CoordinateSpace.CoordinateType");
+        const char *proj  = hdr_find(hd, "CoordinateSpace.Projection");
+        const char *datum = hdr_find(hd, "CoordinateSpace.Datum");
+        const char *ctype = hdr_find(hd, "CoordinateSpace.CoordinateType");
         int         epsg;
 
         if (ctype && eqi(ctype, "RAW")) {
@@ -858,11 +889,12 @@ sc_raster *sc_ers_open(const char *path, char *err, int errsz)
     snprintf(r->name, sizeof r->name, "%s", sc_path_basename(path));
 
     /* The channel names travel with the raster rather than with the header,
-       which is freed here.  They are the answer to the question a four-band
-       radiometric grid actually raises -- which of these is thorium. */
-    for (i = 0; i < h->nbandnames && i < nb; i++)
-        snprintf(im->name[i], sizeof im->name[i], "%s", h->band[i]);
-    im->nnames = (h->nbandnames < nb) ? h->nbandnames : nb;
+       which is freed by the caller.  They are the answer to the question a
+       four-band radiometric grid actually raises -- which of these is
+       thorium. */
+    for (i = 0; i < hd->nbandnames && i < s->nb; i++)
+        snprintf(im->name[i], sizeof im->name[i], "%s", hd->band[i]);
+    im->nnames = (hd->nbandnames < s->nb) ? hd->nbandnames : s->nb;
 
     /* What :info says under "stored as": how the file stores what it stores,
        and nothing that is shown somewhere else.  The byte order is named only
@@ -871,29 +903,59 @@ sc_raster *sc_ers_open(const char *path, char *err, int errsz)
        file. */
     snprintf(r->detail, sizeof r->detail, "ER Mapper, band interleaved by "
              "line%s", im->swap ? ", MSB first" : "");
+}
 
-    if (h->dropped)
-        sc_log("ers: %s has more than %d header entries; %d were not read",
-               path, MAX_ENTRIES, h->dropped);
-    sc_log("ers: %s -> %s, %lldx%lld %s, %d band%s, %s, offset %llu",
-           path, dpath, (long long)w, (long long)hgt, dtname, nb,
-           nb == 1 ? "" : "s", im->swap ? "MSB first" : "LSB first",
-           (unsigned long long)data_off);
+/* Read the header, believe as little of it as possible, find the file it
+   describes, and only then build anything.  In that order there is one place
+   that allocates the raster and nothing after it that can fail, so there is
+   no unwinding here at all. */
+sc_raster *sc_ers_open(const char *path, char *err, int errsz)
+{
+    char      *text;
+    hdr       *hd;
+    ers_shape  s;
+    sc_file   *df;
+    sc_raster *r;
+    ers_impl  *im;
+    char       dpath[1024];
 
+    text = read_header_text(path, err, errsz);
+    if (!text) return NULL;
+
+    hd = malloc(sizeof *hd);
+    if (!hd) {
+        seterr(err, errsz, "%s: out of memory reading the header", path);
+        free(text);
+        return NULL;
+    }
+    /* hdr_add copies every key and value into hd, so the text has no reader
+       after this line and no lifetime worth tracking through the rest. */
+    hdr_parse(hd, text);
+    free(text);
+
+    df = NULL;
+    if (read_shape(hd, path, &s, err, errsz) == 0)
+        df = open_data(path, hd, &s, dpath, sizeof dpath, err, errsz);
+    if (!df) {
+        free(hd);
+        return NULL;
+    }
+
+    r  = sc_xcalloc(1, sizeof *r);
+    im = sc_xcalloc(1, sizeof *im);
+    im->f = df;
+    fill_raster(r, im, hd, &s, path);
     r->ops  = &ERS_OPS;
     r->impl = im;
-    free(text);
-    free(h);
-    return r;
 
-fail:
-    if (hf) sc_file_close(hf);
-    if (im) {
-        if (im->f) sc_file_close(im->f);
-        free(im);
-    }
-    free(r);
-    free(text);
-    free(h);
-    return NULL;
+    if (hd->dropped)
+        sc_log("ers: %s has more than %d header entries; %d were not read",
+               path, MAX_ENTRIES, hd->dropped);
+    sc_log("ers: %s -> %s, %lldx%lld %s, %d band%s, %s, offset %llu",
+           path, dpath, (long long)s.w, (long long)s.h, s.dtname, s.nb,
+           s.nb == 1 ? "" : "s", im->swap ? "MSB first" : "LSB first",
+           (unsigned long long)s.data_off);
+
+    free(hd);
+    return r;
 }
