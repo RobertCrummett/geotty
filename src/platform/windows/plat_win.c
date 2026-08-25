@@ -565,7 +565,14 @@ static uint64_t g_dropped;
    ERROR_NOT_ENOUGH_MEMORY on large buffers when memory is tight, and the
    practical ceiling is well under 64 KB; a multi-megabyte frame written in one
    call is exactly the case that hits it.  Smaller writes also let the terminal
-   start decoding before the whole frame has been handed over. */
+   start decoding before the whole frame has been handed over.
+
+   Larger chunks were measured, since a 6.8 MB frame is 213 calls at this size
+   and the write is most of a frame.  They do not help: three runs each in
+   WezTerm gave a best frame of 63.1 ms at 32 KB and 63.4 ms at 1 MB.  The cost
+   is what ConPTY does with the bytes, not the number of times it is handed
+   them -- so this stays where it is, and the progressive-decoding argument
+   above is the only reason that still has to hold. */
 #define WRITE_CHUNK 0x8000u
 
 void sc_console_write(const void *buf, size_t n)

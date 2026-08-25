@@ -513,6 +513,12 @@ deflate is doing about 53 MB/s to get there. A faster compressor -- one with
 a level knob that stops looking for matches sooner -- might turn this round,
 and is the only route from here that would.
 
+Writing in larger pieces does not help either, which was the other thing worth
+trying: a 6.8 MB frame is 213 calls at the 32 KB chunk size, and three runs at
+each of 32 KB and 1 MB gave a best frame of 63.1 ms and 63.4 ms. The cost is
+what ConPTY does with the bytes rather than the number of times it is handed
+them.
+
 Encoding is measured separately, at the framebuffer size each backend
 actually uses rather than at one size for all of them -- a text backend never
 sees 1600x900, because that would be 1600x450 character cells:
