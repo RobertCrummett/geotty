@@ -99,34 +99,26 @@ static float sample_at(const level *l, const uint8_t *raw)
 
 /* Bytes one block occupies when uncompressed.  Strips at the bottom edge are
    short, and a reader that assumes otherwise walks off the end of the file. */
-static uint64_t block_bytes(const level *l, int64_t bx, int64_t by)
+static uint64_t block_bytes(const level *l, int64_t by)
 {
     int64_t w = l->bw, h = l->bh;
 
     if (!l->tiled) {                    /* strips are clipped, tiles padded */
         if ((by + 1) * l->bh > l->h) h = l->h - by * l->bh;
     }
-    SC_UNUSED(bx);
     return (uint64_t)w * (uint64_t)h * (uint64_t)sample_bytes(l) *
            (uint64_t)(l->planar == 2 ? 1 : l->spp);
 }
 
 /* --------------------------------------------------------------- levels */
 
-/* Fills `l` from one TIFF directory.  Returns 0, or -1 with a message saying
-   which unsupported thing was found. */
-static int read_level(sc_tiff *t, int dir, level *l, char *err, int errsz)
+/* What a sample is: how many, how wide, and how the bytes turn into a
+   number.  Every refusal names the thing it will not read rather than
+   the file, because the caller prints the file. */
+static int read_sample_format(sc_tiff *t, const sc_tiff_dir *d, int dir,
+                              level *l, char *err, int errsz)
 {
-    const sc_tiff_dir *d = sc_tiff_dir_at(t, dir);
     uint64_t u, comp = 1;
-    int64_t  n;
-
-    memset(l, 0, sizeof *l);
-    l->dir = dir;
-    l->spp = 1;
-    l->planar = 1;
-    l->bits = 8;
-    l->fmt = SC_TIFF_FMT_UINT;
 
     if (sc_tiff_uint(t, d, SC_TIFF_ImageWidth, &u) != 0) {
         seterr(err, errsz, "directory %d has no image width", dir);
@@ -209,6 +201,16 @@ static int read_level(sc_tiff *t, int dir, level *l, char *err, int errsz)
         seterr(err, errsz, "sample format %d", l->fmt);
         return -1;
     }
+    return 0;
+}
+
+/* The grid the samples are stored in: tiles, or strips, which are tiles
+   the width of the image and are clipped at the bottom rather than
+   padded. */
+static int read_block_geometry(sc_tiff *t, const sc_tiff_dir *d, int dir,
+                               level *l, char *err, int errsz)
+{
+    uint64_t u;
 
     l->tiled = sc_tiff_find(d, SC_TIFF_TileOffsets) != NULL;
     if (l->tiled) {
@@ -234,7 +236,7 @@ static int read_level(sc_tiff *t, int dir, level *l, char *err, int errsz)
                dir, (long long)l->bw, (long long)l->bh);
         return -1;
     }
-    if (block_bytes(l, 0, 0) > MAX_BLOCK_BYTES) {
+    if (block_bytes(l, 0) > MAX_BLOCK_BYTES) {
         seterr(err, errsz, "directory %d has an implausible %lldx%lld block",
                dir, (long long)l->bw, (long long)l->bh);
         return -1;
@@ -242,75 +244,100 @@ static int read_level(sc_tiff *t, int dir, level *l, char *err, int errsz)
 
     l->nbx = (l->w + l->bw - 1) / l->bw;
     l->nby = (l->h + l->bh - 1) / l->bh;
-    n = l->nbx * l->nby * (l->planar == 2 ? l->spp : 1);
+    return 0;
+}
 
-    {
-        int otag = l->tiled ? SC_TIFF_TileOffsets : SC_TIFF_StripOffsets;
-        int ctag = l->tiled ? SC_TIFF_TileByteCounts : SC_TIFF_StripByteCounts;
-        int64_t got;
+/* Where the blocks are, and whether they are in the file at all.
+ *
+   Frees what it allocated when it refuses.  A failed read_level has to
+   leave the level as empty as it was handed over -- the caller reads a
+   candidate overview into one on the stack and drops it on any refusal
+   -- and doing that at each exit is how the two copies of this cleanup
+   came to exist. */
+static int read_block_table(sc_tiff *t, const sc_tiff_dir *d, int dir,
+                            level *l, char *err, int errsz)
+{
+    int otag = l->tiled ? SC_TIFF_TileOffsets : SC_TIFF_StripOffsets;
+    int ctag = l->tiled ? SC_TIFF_TileByteCounts : SC_TIFF_StripByteCounts;
+    int64_t  n = l->nbx * l->nby * (l->planar == 2 ? l->spp : 1);
+    int64_t  size = sc_tiff_size(t), i, got;
+    uint64_t worst = 0;
+    int64_t  worst_i = -1;
 
-        if ((int64_t)sc_tiff_count(d, otag) < n) {
-            seterr(err, errsz, "directory %d lists %llu blocks, needs %lld",
-                   dir, (unsigned long long)sc_tiff_count(d, otag),
-                   (long long)n);
-            return -1;
-        }
-        l->off = sc_xmalloc((size_t)n * sizeof *l->off);
-        l->cnt = sc_xcalloc((size_t)n, sizeof *l->cnt);
-        l->nblocks = n;
-        got = sc_tiff_uints(t, d, otag, l->off, n);
-        if (got != n) {
-            seterr(err, errsz, "directory %d has unreadable block offsets", dir);
-            free(l->off);
-            free(l->cnt);
-            l->off = l->cnt = NULL;
-            return -1;
-        }
-        /* Byte counts are not needed while everything is uncompressed, but
-           reading them now is what will make a compressed file work later,
-           and their absence is worth noticing either way. */
-        (void)sc_tiff_uints(t, d, ctag, l->cnt, n);
+    if ((int64_t)sc_tiff_count(d, otag) < n) {
+        seterr(err, errsz, "directory %d lists %llu blocks, needs %lld",
+               dir, (unsigned long long)sc_tiff_count(d, otag),
+               (long long)n);
+        return -1;
+    }
+    l->off = sc_xmalloc((size_t)n * sizeof *l->off);
+    l->cnt = sc_xcalloc((size_t)n, sizeof *l->cnt);
+    l->nblocks = n;
+    got = sc_tiff_uints(t, d, otag, l->off, n);
+    if (got != n) {
+        seterr(err, errsz, "directory %d has unreadable block offsets", dir);
+        goto fail;
+    }
+    /* Byte counts are not needed while everything is uncompressed, but
+       reading them now is what will make a compressed file work later,
+       and their absence is worth noticing either way. */
+    (void)sc_tiff_uints(t, d, ctag, l->cnt, n);
 
-        /* Do the blocks this directory points at actually exist?  A file cut
-           short still has a complete header and a complete directory -- those
-           live at the front -- so it opens, and then every read past the end
-           fails, and a failed read becomes NaN, and NaN draws as nodata.  An
-           interrupted download would read as a survey with a hole in it,
-           which is a claim about the ground made out of a fact about the
-           file.  Refuse, and say which block ran off the end.
-           An offset of zero is GDAL's marker for a block that was never
-           written -- a sparse file -- and is not a truncation. */
-        {
-            int64_t size = sc_tiff_size(t), i;
-            uint64_t worst = 0;
-            int64_t worst_i = -1;
+    /* Do the blocks this directory points at actually exist?  A file cut
+       short still has a complete header and a complete directory -- those
+       live at the front -- so it opens, and then every read past the end
+       fails, and a failed read becomes NaN, and NaN draws as nodata.  An
+       interrupted download would read as a survey with a hole in it,
+       which is a claim about the ground made out of a fact about the
+       file.  Refuse, and say which block ran off the end.
+       An offset of zero is GDAL's marker for a block that was never
+       written -- a sparse file -- and is not a truncation. */
+    for (i = 0; i < n; i++) {
+        uint64_t bytes = l->cnt[i] ? l->cnt[i] : block_bytes(l, 0);
+        uint64_t end;
 
-            for (i = 0; i < n; i++) {
-                uint64_t bytes = l->cnt[i] ? l->cnt[i]
-                                           : (uint64_t)block_bytes(l, 0, 0);
-                uint64_t end;
-                if (l->off[i] == 0) continue;
-                end = l->off[i] + bytes;
-                if (end > worst) { worst = end; worst_i = i; }
-            }
-            if (size >= 0 && worst > (uint64_t)size) {
-                seterr(err, errsz,
-                       "directory %d is truncated -- block %lld of %lld ends "
-                       "at %.1f MB and the file is %.1f MB, so %.1f MB never "
-                       "arrived (an interrupted copy or download looks like "
-                       "this)",
-                       dir, (long long)worst_i, (long long)n,
-                       (double)worst / 1048576.0, (double)size / 1048576.0,
-                       (double)(worst - (uint64_t)size) / 1048576.0);
-                free(l->off);
-                free(l->cnt);
-                l->off = l->cnt = NULL;
-                l->nblocks = 0;
-                return -1;
-            }
-        }
+        if (l->off[i] == 0) continue;
+        end = l->off[i] + bytes;
+        if (end > worst) { worst = end; worst_i = i; }
+    }
+    if (size >= 0 && worst > (uint64_t)size) {
+        seterr(err, errsz,
+               "directory %d is truncated -- block %lld of %lld ends "
+               "at %.1f MB and the file is %.1f MB, so %.1f MB never "
+               "arrived (an interrupted copy or download looks like "
+               "this)",
+               dir, (long long)worst_i, (long long)n,
+               (double)worst / 1048576.0, (double)size / 1048576.0,
+               (double)(worst - (uint64_t)size) / 1048576.0);
+        goto fail;
     }
     return 0;
+
+fail:
+    free(l->off);
+    free(l->cnt);
+    l->off = l->cnt = NULL;
+    l->nblocks = 0;
+    return -1;
+}
+
+/* Fills `l` from one TIFF directory.  Returns 0, or -1 with a message
+   saying which unsupported thing was found, having left the level as
+   empty as it was handed over. */
+static int read_level(sc_tiff *t, int dir, level *l, char *err, int errsz)
+{
+    const sc_tiff_dir *d = sc_tiff_dir_at(t, dir);
+
+    memset(l, 0, sizeof *l);
+    l->dir = dir;
+    l->spp = 1;
+    l->planar = 1;
+    l->bits = 8;
+    l->fmt = SC_TIFF_FMT_UINT;
+
+    if (read_sample_format(t, d, dir, l, err, errsz) != 0) return -1;
+    if (read_block_geometry(t, d, dir, l, err, errsz) != 0) return -1;
+    return read_block_table(t, d, dir, l, err, errsz);
 }
 
 /* --------------------------------------------------------------- reading */
@@ -460,7 +487,7 @@ static int gather_block(sc_tiff *t, const level *l, int band,
           by * l->nbx + bx;
     if (idx < 0 || idx >= l->nblocks) return -1;
 
-    bytes = block_bytes(l, bx, by);
+    bytes = block_bytes(l, by);
     raw = malloc((size_t)bytes);
     if (!raw) return -1;
     if (load_block(t, l, idx, raw, bytes) != 0) {

@@ -66,6 +66,80 @@ static void tw_u32(twriter *w, unsigned long v)
     tw_bytes(w, p, 4);
 }
 
+/* ------------------------------------------ reaching back into what was
+   written
+
+   The three below index the first directory rather than append to it, which
+   is what makes a fixture that is valid everywhere except the one field
+   under test.  Entries are twelve bytes at 10, 22, 34...: tag, type, count,
+   then either the values or where they are. */
+
+static unsigned tw_get16(const twriter *w, size_t at)
+{
+    const uint8_t *p = w->b + at;
+    return w->msb ? (unsigned)((p[0] << 8) | p[1])
+                  : (unsigned)((p[1] << 8) | p[0]);
+}
+
+static void tw_put16(twriter *w, size_t at, unsigned v)
+{
+    uint8_t *p = w->b + at;
+    p[w->msb ? 0 : 1] = (uint8_t)(v >> 8);
+    p[w->msb ? 1 : 0] = (uint8_t)v;
+}
+
+static size_t tw_entry(const twriter *w, int tag)
+{
+    unsigned n = tw_get16(w, 8), i;
+
+    for (i = 0; i < n; i++)
+        if (tw_get16(w, 10 + (size_t)i * 12) == (unsigned)tag)
+            return 10 + (size_t)i * 12;
+    return 0;
+}
+
+/* The k'th short of a tag's value.  Two of them still fit inside the entry,
+   which is where BitsPerSample and SampleFormat live for a two-band image. */
+static int tw_patch_short(twriter *w, int tag, int k, unsigned v)
+{
+    size_t at = tw_entry(w, tag);
+
+    if (!at) return -1;
+    tw_put16(w, at + 8 + (size_t)k * 2, v);
+    return 0;
+}
+
+/* How many values a tag claims to have. */
+static int tw_patch_count(twriter *w, int tag, unsigned long n)
+{
+    size_t at = tw_entry(w, tag);
+    uint8_t p[4];
+    int     i;
+
+    if (!at) return -1;
+    for (i = 0; i < 4; i++)
+        p[w->msb ? 3 - i : i] = (uint8_t)(n >> (8 * i));
+    memcpy(w->b + at + 4, p, 4);
+    return 0;
+}
+
+/* A tag's whole four-byte value field.  For a tag with one LONG in it that
+   is the value itself rather than a pointer to it -- the TIFF rule that
+   anything fitting in four bytes lives in the entry -- which is how a
+   single-strip image stores its entire block table. */
+static int tw_patch_long(twriter *w, int tag, unsigned long v)
+{
+    size_t at = tw_entry(w, tag);
+    uint8_t p[4];
+    int     i;
+
+    if (!at) return -1;
+    for (i = 0; i < 4; i++)
+        p[w->msb ? 3 - i : i] = (uint8_t)(v >> (8 * i));
+    memcpy(w->b + at + 8, p, 4);
+    return 0;
+}
+
 static void tw_u64(twriter *w, uint64_t v)
 {
     uint8_t p[8];
@@ -471,6 +545,13 @@ typedef struct {
     int predictor;   /* 1 none, 3 floating point               */
     int spp;         /* samples per pixel; 0 means 1           */
     int geokeys;     /* describe a projection with no EPSG code */
+    /* Rows per strip, or 0 for tiles.  Strips are the other half of the
+       format and were the untested half: they are the width of the image and
+       the last one is short, where a tile is padded to a full block.  A
+       reader that treats a strip as padded walks off the end of the file, and
+       nothing here noticed until the clipping was deliberately removed and
+       every check stayed green. */
+    int strips;
 } img_opts;
 
 /* The projection the GeoKey case describes: an Albers with parameters that
@@ -557,8 +638,10 @@ static void predict3_row(uint8_t *row, int cols, int ss, int msb)
    the tiles. */
 static int build_image(twriter *w, const img_opts *o)
 {
-    const int ntx = (IMG_W + IMG_TW - 1) / IMG_TW;
-    const int nty = (IMG_H + IMG_TH - 1) / IMG_TH;
+    const int bw = o->strips ? IMG_W : IMG_TW;
+    const int bh = o->strips ? o->strips : IMG_TH;
+    const int ntx = (IMG_W + bw - 1) / bw;
+    const int nty = (IMG_H + bh - 1) / bh;
     const int ntiles = ntx * nty;
     size_t tile_bytes;
     unsigned long ifd, data, tiles;
@@ -568,13 +651,15 @@ static int build_image(twriter *w, const img_opts *o)
        user-defined code, the transform, and the parameters. */
     static const int NGK = 11;
     static const int NGD = 8;
-    const int NTAGS = o->geokeys ? 18 : 16;
+    /* One tag fewer for strips: a rows-per-strip in place of a tile width
+       and a tile length. */
+    const int NTAGS = (o->geokeys ? 18 : 16) - (o->strips ? 1 : 0);
     const int spp = o->spp > 0 ? o->spp : 1;
     uint8_t *raw, *packed;
     unsigned long *toff, *tcnt;
     unsigned long at, off_gk = 0, off_gd = 0;
 
-    tile_bytes = (size_t)IMG_TW * IMG_TH * 4 * (size_t)spp;
+    tile_bytes = (size_t)bw * (size_t)bh * 4 * (size_t)spp;
     w->msb = o->msb;
     w->len = 0;
     write_header(w, 8);
@@ -618,10 +703,16 @@ static int build_image(twriter *w, const img_opts *o)
     SHORT_TAG(SC_TIFF_Predictor, o->predictor);
     SHORT_TAG(SC_TIFF_SamplesPerPixel, spp);
     SHORT_TAG(SC_TIFF_PlanarConfiguration, 1);
-    SHORT_TAG(SC_TIFF_TileWidth, IMG_TW);
-    SHORT_TAG(SC_TIFF_TileLength, IMG_TH);
-    REF_TAG(SC_TIFF_TileOffsets, SC_TIFF_LONG, ntiles, off_tileoff);
-    REF_TAG(SC_TIFF_TileByteCounts, SC_TIFF_LONG, ntiles, off_tilecnt);
+    if (o->strips) {
+        SHORT_TAG(SC_TIFF_RowsPerStrip, bh);
+        REF_TAG(SC_TIFF_StripOffsets, SC_TIFF_LONG, ntiles, off_tileoff);
+        REF_TAG(SC_TIFF_StripByteCounts, SC_TIFF_LONG, ntiles, off_tilecnt);
+    } else {
+        SHORT_TAG(SC_TIFF_TileWidth, IMG_TW);
+        SHORT_TAG(SC_TIFF_TileLength, IMG_TH);
+        REF_TAG(SC_TIFF_TileOffsets, SC_TIFF_LONG, ntiles, off_tileoff);
+        REF_TAG(SC_TIFF_TileByteCounts, SC_TIFF_LONG, ntiles, off_tilecnt);
+    }
     SHORT2_TAG(SC_TIFF_SampleFormat, SC_TIFF_FMT_FLOAT);
     REF_TAG(SC_TIFF_ModelPixelScale, SC_TIFF_DOUBLE, 3, off_scale);
     REF_TAG(SC_TIFF_ModelTiepoint, SC_TIFF_DOUBLE, 6, off_tie);
@@ -705,18 +796,21 @@ static int build_image(twriter *w, const img_opts *o)
         int tx = t % ntx, ty = t / ntx;
         int px, py;
         size_t nbytes;
+        /* The one place the two block shapes differ. */
+        int    rows = (o->strips && (ty + 1) * bh > IMG_H)
+                          ? IMG_H - ty * bh : bh;
+        size_t used = (size_t)bw * (size_t)rows * 4 * (size_t)spp;
 
-        for (py = 0; py < IMG_TH; py++) {
-            for (px = 0; px < IMG_TW; px++) {
+        for (py = 0; py < rows; py++) {
+            for (px = 0; px < bw; px++) {
                 int band;
                 for (band = 0; band < spp; band++) {
                     /* Tiles are padded, not clipped: the samples past the
                        edge are written and must not reach the caller. */
-                    float v = img_value_b(tx * IMG_TW + px,
-                                          ty * IMG_TH + py, band);
+                    float v = img_value_b(tx * bw + px, ty * bh + py, band);
                     uint32_t b;
                     int k;
-                    size_t off = ((size_t)(py * IMG_TW + px) * (size_t)spp +
+                    size_t off = ((size_t)(py * bw + px) * (size_t)spp +
                                   (size_t)band) * 4;
                     memcpy(&b, &v, 4);
                     for (k = 0; k < 4; k++)
@@ -725,15 +819,15 @@ static int build_image(twriter *w, const img_opts *o)
                 }
             }
             if (o->predictor == 3)
-                predict3_row(raw + (size_t)py * IMG_TW * 4 * spp,
-                             IMG_TW * spp, 4, o->msb);
+                predict3_row(raw + (size_t)py * bw * 4 * spp,
+                             bw * spp, 4, o->msb);
         }
 
         if (o->deflate) {
-            nbytes = zlib_store(packed, raw, tile_bytes);
+            nbytes = zlib_store(packed, raw, used);
             tw_bytes(w, packed, nbytes);
         } else {
-            nbytes = tile_bytes;
+            nbytes = used;
             tw_bytes(w, raw, nbytes);
         }
         toff[t] = at;
@@ -741,8 +835,20 @@ static int build_image(twriter *w, const img_opts *o)
         at += (unsigned long)nbytes;
     }
 
-    /* Patch the block table now the sizes are known. */
-    {
+    /* Patch the block table now the sizes are known.
+     *
+       A single-block image keeps its table in the directory entries rather
+       than beside them, because one LONG fits in the four bytes an entry has
+       for a value.  Writing it out of line instead produced a file whose
+       block offset was the address of the block offset, and every sample in
+       it came back wrong -- which is what the one-strip case here is for. */
+    if (ntiles == 1) {
+        CHECK(tw_patch_long(w, o->strips ? SC_TIFF_StripOffsets
+                                         : SC_TIFF_TileOffsets, toff[0]) == 0);
+        CHECK(tw_patch_long(w, o->strips ? SC_TIFF_StripByteCounts
+                                         : SC_TIFF_TileByteCounts,
+                            tcnt[0]) == 0);
+    } else {
         twriter patch;
         int i2;
 
@@ -820,6 +926,10 @@ static void test_geotiff_one(const img_opts *o)
             if (got != img_value_b(x, y, r->band)) bad++;
         }
     }
+    if (bad) printf("  (msb %d deflate %d pred %d spp %d gk %d strips %d:"
+                    " %d bad)\n",
+                    o->msb, o->deflate, o->predictor, o->spp, o->geokeys,
+                    o->strips, bad);
     CHECK(bad == 0);
     CHECK(holes == 16 * 16);
 
@@ -901,15 +1011,22 @@ static void test_geotiff_one(const img_opts *o)
 static void test_geotiff_raster(void)
 {
     static const img_opts CASES[] = {
-        { 0, 0, 1, 1, 0 },   /* little-endian, uncompressed           */
-        { 1, 0, 1, 1, 0 },   /* big-endian: samples must be swapped   */
-        { 0, 1, 1, 1, 0 },   /* deflated                              */
-        { 0, 1, 3, 1, 0 },   /* deflated, floating point predictor    */
-        { 1, 1, 3, 1, 0 },   /* and all three at once                 */
-        { 0, 0, 1, 2, 0 },   /* two bands, pixel-interleaved          */
-        { 0, 1, 3, 2, 0 },   /* two bands, compressed and predicted   */
-        { 0, 0, 1, 1, 1 },   /* a projection with no EPSG code        */
-        { 1, 1, 3, 1, 1 }    /* the same, big-endian and compressed   */
+        { 0, 0, 1, 1, 0, 0 },   /* little-endian, uncompressed           */
+        { 1, 0, 1, 1, 0, 0 },   /* big-endian: samples must be swapped   */
+        { 0, 1, 1, 1, 0, 0 },   /* deflated                              */
+        { 0, 1, 3, 1, 0, 0 },   /* deflated, floating point predictor    */
+        { 1, 1, 3, 1, 0, 0 },   /* and all three at once                 */
+        { 0, 0, 1, 2, 0, 0 },   /* two bands, pixel-interleaved          */
+        { 0, 1, 3, 2, 0, 0 },   /* two bands, compressed and predicted   */
+        { 0, 0, 1, 1, 1, 0 },   /* a projection with no EPSG code     */
+        { 1, 1, 3, 1, 1, 0 },   /* the same, big-endian and compressed */
+        /* Strips.  16 into 60 leaves a last strip of 12 rows, which is the
+           case a reader that assumes whole blocks reads past the end of. */
+        { 0, 0, 1, 1, 0, 16 },
+        { 1, 0, 1, 1, 0, 16 },  /* big-endian                          */
+        { 0, 1, 3, 1, 0, 16 },  /* compressed and predicted            */
+        { 0, 0, 1, 2, 0, 16 },  /* two bands                           */
+        { 0, 0, 1, 1, 0, 60 }   /* one strip for the whole image       */
     };
     int i;
 
@@ -1067,6 +1184,89 @@ static void test_geotiff_damaged(void)
  * "cannot open survey.tif" tells somebody nothing they did not know.  Which
  * of the handful of reasons it is happens to be the whole content of the
  * message, so each one is checked by name. */
+/* ------------------------------------------------------- what it refuses
+
+   Every "the file says something I will not read" path in the GeoTIFF
+   reader, made by building a valid image and changing one field of it.
+ *
+   None of these was covered until each guard was deleted in turn and the
+   whole suite stayed green -- six of them, in a quarter of a million checks.
+   A refusal nobody exercises is a refusal nobody knows is broken, and every
+   one of these breaks quietly: a predictor left undone looks like noise,
+   samples of two widths look like samples of one, and a block list one entry
+   short reads whatever follows it in the file. */
+/* How many tiles the image above has: four across and two down. */
+#define NTX    ((IMG_W + IMG_TW - 1) / IMG_TW)
+#define NTY    ((IMG_H + IMG_TH - 1) / IMG_TH)
+#define NTILES (NTX * NTY)
+
+static void test_geotiff_refusals(void)
+{
+    static const struct {
+        const char *why;
+        int         spp;        /* the image to build */
+        int         tag, k;
+        unsigned    value;
+        int         is_count;   /* patch how many values, not the value */
+        const char *says;
+    } CASE[] = {
+        { "an unsupported compression", 1,
+          SC_TIFF_Compression, 0, 7, 0, "compression 7" },
+        { "a predictor nothing undoes", 1,
+          SC_TIFF_Predictor, 0, 4, 0, "predictor 4" },
+        { "samples of an odd width", 1,
+          SC_TIFF_BitsPerSample, 0, 24, 0, "24 bits per sample" },
+        { "16-bit floating point, which is not a thing here", 1,
+          SC_TIFF_BitsPerSample, 0, 16, 0, "floating point" },
+        { "samples of two different widths", 2,
+          SC_TIFF_BitsPerSample, 1, 16, 0, "differing width" },
+        { "a sample format with no meaning", 1,
+          SC_TIFF_SampleFormat, 0, 4, 0, "sample format 4" },
+        { "a block list shorter than the image", 1,
+          SC_TIFF_TileOffsets, 0, 0, 1, "needs" }
+    };
+    size_t i;
+
+    sc_test_group("what a GeoTIFF will not be read as");
+
+    for (i = 0; i < sizeof CASE / sizeof CASE[0]; i++) {
+        twriter    w;
+        img_opts   o;
+        sc_raster *r;
+        char       err[256] = { 0 };
+
+        memset(&o, 0, sizeof o);
+        o.predictor = 1;
+        o.spp = CASE[i].spp;
+        memset(&w, 0, sizeof w);
+        if (build_image(&w, &o) != 0) { CHECK(0); free(w.b); continue; }
+
+        if (CASE[i].is_count)
+            CHECK(tw_patch_count(&w, CASE[i].tag,
+                                 (unsigned long)(NTILES - 1)) == 0);
+        else
+            CHECK(tw_patch_short(&w, CASE[i].tag, CASE[i].k,
+                                 CASE[i].value) == 0);
+
+        CHECK(write_file(&w) == 0);
+        free(w.b);
+
+        r = sc_geotiff_open(TMP_TIFF, err, sizeof err);
+        if (r) {
+            printf("  %s was opened anyway\n", CASE[i].why);
+            sc_raster_close(r);
+        }
+        CHECK(r == NULL);
+        if (!strstr(err, CASE[i].says))
+            printf("  %s said: %s\n", CASE[i].why, err);
+        CHECK(strstr(err, CASE[i].says) != NULL);
+        /* And the file is named, because a script opening a hundred of them
+           has to be told which one. */
+        CHECK(strstr(err, TMP_TIFF) != NULL);
+        sc_file_remove(TMP_TIFF);
+    }
+}
+
 static void test_open_failures(void)
 {
     char err[256];
@@ -1176,5 +1376,6 @@ void sc_tests_tiff(void)
     test_tiff_chain();
     test_tiff_refuses_nonsense();
     test_geotiff_raster();
+    test_geotiff_refusals();
     test_geotiff_damaged();
 }

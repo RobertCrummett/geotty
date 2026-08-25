@@ -43,6 +43,61 @@ photograph has to be looked at. `-Asan` builds and runs the suite under the
 address sanitiser and is opt-in for time rather than for availability; the
 gate finds the runtime beside the compiler.
 
+## Breaking the thing a test names
+
+A test is unverified until it has failed. `tools\mutate.py` does that
+mechanically: it applies one wrong version of the code at a time, rebuilds,
+runs the suite, and says whether anything noticed.
+
+```
+python tools\mutate.py src\data\geotiff.c tools\mutations\geotiff.py
+```
+
+A mutation list is plain Python — a list of `(name, old, new)` triples, where
+`old` must appear exactly once in the file. The run restores the source
+afterwards, including when it is interrupted.
+
+It is worth having because of what it found. Ten mutations of the GeoTIFF
+reader, against a suite of a quarter of a million checks:
+
+| mutation | before | now |
+|---|---|---|
+| strips not clipped at the bottom edge | not caught | 18 failures |
+| strip rows not clipped when gathering | not caught | crashes the run |
+| rows per strip ignored | not caught | 4 failures |
+| a block list shorter than the image accepted | not caught | 1 failure |
+| an unsupported compression accepted | not caught | 3 failures |
+| samples of two widths accepted | not caught | 3 failures |
+| an odd sample width accepted | not caught | 1 failure |
+| an unknown sample format accepted | not caught | 3 failures |
+| a predictor left undone | not caught | 3 failures |
+| the truncation check removed | not caught | 3 failures |
+
+Every fixture the GeoTIFF tests built was **tiled**, so nothing exercised the
+strip path at all, and no test made a file the reader ought to refuse — the
+damaged-file test deliberately accepts any outcome, which is right for
+fuzzing and means it cannot notice a guard being deleted. The strip cases and
+`test_geotiff_refusals` in `tests\test_tiff.c` close both gaps.
+
+Two things worth remembering from the exercise:
+
+- **The harness lied first.** It read its verdict from `FAIL (\S+):`, which
+  does not match a group whose name has a space in it — so it reported ten
+  uncaught mutations in a suite that had already caught one of them. It reads
+  the failure count out of the summary line now. A tool that can produce a
+  good verdict from nothing is worth less than no tool, and this one produced
+  a bad one from a regex.
+- **A no-op is not a mutation.** `h = l->bh` looked like "remove the
+  clipping" and was the value the variable already held; it proved nothing
+  either way until it was written as deleting the line.
+
+Adding a stripped fixture also turned up a bug in the *test* writer: a
+single-strip image keeps its whole block table inside the directory entry,
+because one `LONG` fits in the four bytes an entry has for a value. Written
+out of line instead, the block offset read back as the address of the block
+offset. That is a TIFF rule the fixture had never had to obey, since every
+tiled case has eight blocks.
+
 ## What is covered
 
 `tests\test_core.c` — the mathematics and the file format.
