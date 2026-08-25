@@ -4513,12 +4513,72 @@ static void test_first_layout(void)
     sc_app_close(&a);
 }
 
+/* A backend that cannot draw here should say so.
+ *
+ * The automatic choice always picks one that works, so this is only ever
+ * reached by naming one -- and naming one is allowed, because the evidence is
+ * a device-attributes reply and an environment variable and both can be
+ * wrong.  What must not happen is silence: a blank window with a working
+ * status line looks exactly like a viewer that is broken, and it is the
+ * hardest kind of failure to attribute from somebody else's machine.
+ *
+ * Photographed in Windows Terminal with --gfx iterm, which is the real case:
+ * "iterm may not draw: Windows Terminal has no iTerm2 images -- :gfx
+ * sixel", unclipped at 120 columns and short enough for eighty. */
+static void test_blind_backend(void)
+{
+    sc_app a;
+
+    sc_test_group("a backend that cannot draw");
+
+    if (open_app(&a) != 0) return;
+
+    /* A terminal that answered nothing taught us nothing, so nothing is
+       said: guessing from silence is how a working setup gets told it is
+       broken. */
+    a.caps.answered = 0;
+    a.caps.graphics = 0;
+    CHECK(sc_app_command(&a, "gfx kitty") == 0);
+    CHECK(strstr(a.status, "may not draw") == NULL);
+
+    /* It did answer, and the answer had no Kitty graphics in it. */
+    a.caps.answered = 1;
+    CHECK(sc_app_command(&a, "gfx ansi") == 0);
+    CHECK(sc_app_command(&a, "gfx kitty") == 0);
+    CHECK(strstr(a.status, "may not draw") != NULL);
+    CHECK(strstr(a.status, "kitty") != NULL);
+    CHECK(strstr(a.status, ":gfx ") != NULL);      /* and what to do instead */
+    /* Never advice to switch to the backend already in use. */
+    CHECK(strstr(a.status, ":gfx kitty") == NULL);
+
+    /* The characters always draw, so they are never doubted. */
+    CHECK(sc_app_command(&a, "gfx quadrant") == 0);
+    CHECK(strstr(a.status, "may not draw") == NULL);
+    CHECK(sc_app_command(&a, "gfx ansi") == 0);
+    CHECK(strstr(a.status, "may not draw") == NULL);
+
+    /* Sixel doubted only when the device attributes did not mention it. */
+    a.caps.sixel = 1;
+    CHECK(sc_app_command(&a, "gfx sixel") == 0);
+    CHECK(strstr(a.status, "may not draw") == NULL);
+    a.caps.sixel = 0;
+    CHECK(sc_app_command(&a, "gfx ansi") == 0);
+    CHECK(sc_app_command(&a, "gfx sixel") == 0);
+    CHECK(strstr(a.status, "may not draw") != NULL);
+
+    /* And the whole message fits a small window without being cut off. */
+    CHECK(strlen(a.status) <= 80);
+
+    sc_app_close(&a);
+}
+
 void sc_tests_interaction(void)
 {
     write_ramp(TMPFILE, 256, 256);
 
     test_datasets();
     test_first_layout();
+    test_blind_backend();
     test_pan_zoom();
     test_appearance();
     test_marks();

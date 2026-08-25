@@ -558,6 +558,9 @@ static int open_help(sc_app *a, const char *topic)
 
 static void handle_char(sc_app *a, int ch, int mods);
 static void handle_event(sc_app *a, const sc_input_event *ev);
+/* Defined beside the automatic backend choice, because it is the same
+   evidence read the other way round. */
+static void warn_if_backend_is_blind(sc_app *a);
 
 /* Turns the escapes a key string may carry into the bytes they stand for.
  *
@@ -929,6 +932,10 @@ int sc_app_command(sc_app *a, const char *line)
         sync_cell_size(a);
         a->dirty = 1;
         status(a, "gfx %s", g->name);
+        /* Said after the confirmation so it replaces it: which backend is in
+           use is in the warning too, and why it may not draw is the part
+           worth the line. */
+        warn_if_backend_is_blind(a);
         return 0;
     }
     if (strcmp(verb, "write") == 0) {
@@ -2430,6 +2437,82 @@ fail:
     return -1;
 }
 
+/* Windows Terminal names itself in WT_SESSION and nowhere else.  It matters
+   because TERM_PROGRAM is inherited by every child process: start Windows
+   Terminal from a WezTerm shell and it arrives claiming to be WezTerm, and
+   the iTerm2 protocol it does not implement draws a black screen.  A variable
+   that says what terminal you are in is really saying what terminal you were
+   in. */
+static int terminal_is_wt(void)
+{
+    return getenv("WT_SESSION") != NULL;
+}
+
+/* TERM_PROGRAM is the terminal naming itself, which is the closest thing to a
+   capability query the iTerm2 protocol has: there is nothing to ask, because
+   a terminal that ignores the sequence stays silent. */
+static int terminal_draws_osc_images(void)
+{
+    const char *prog = getenv("TERM_PROGRAM");
+
+    return !terminal_is_wt() && prog &&
+           (strcmp(prog, "WezTerm") == 0 || strcmp(prog, "iTerm.app") == 0);
+}
+
+/* The backend the automatic choice lands on here.  One function, so that what
+   the viewer picks and what it suggests can never disagree.
+
+   An advertised capability beats a guess from the environment: Sixel is
+   announced in the device attributes, by the terminal itself, in reply to a
+   question we asked -- there is nothing stale about it.
+
+   Quadrants, not half-blocks, when it comes to characters.  Twice the pixels
+   for the same cells, and measured at 158x43 cells they also cost less to
+   send -- 74 KB and 0.49 ms against 145 KB and 0.65 -- because quantising a
+   cell to two colours makes long runs where exact per-subpixel colour makes
+   none.  The risk that used to argue for half-blocks belongs to sextants: the
+   quadrants are Block Elements from Unicode 1.0, and Windows Terminal draws
+   them (and tofus every sextant) in a photograph taken for this. */
+static const char *auto_backend(const sc_app *a)
+{
+    if (a->caps.sixel) return "sixel";
+    if (terminal_draws_osc_images()) return "iterm";
+    return "quadrant";
+}
+
+/* Says so when the backend in use is one the evidence says cannot draw here.
+ *
+ * This is only ever reached for a backend somebody named -- the automatic
+ * choice picks a working one.  Naming a backend is allowed, and sometimes
+ * right: the evidence is a device-attributes reply and an environment
+ * variable, and both can be wrong.  But a blank window with a working status
+ * line is the hardest kind of failure to attribute, and it looks identical to
+ * a viewer that is broken.  So say what is known, and name the backend that
+ * would draw. */
+static void warn_if_backend_is_blind(sc_app *a)
+{
+    const char *name = a->gfx->name, *alt = auto_backend(a), *why = NULL;
+
+    /* A terminal that answered nothing taught us nothing.  Guessing from
+       silence is how a working setup gets told it is broken. */
+    if (!a->caps.answered) return;
+
+    if (strcmp(name, "kitty") == 0 && !a->caps.graphics)
+        why = "no answer to the graphics query";
+    else if (strcmp(name, "sixel") == 0 && !a->caps.sixel)
+        why = "no Sixel in the device attributes";
+    else if (strcmp(name, "iterm") == 0 && terminal_is_wt())
+        why = "Windows Terminal has no iTerm2 images";
+
+    if (!why || strcmp(alt, name) == 0) return;
+
+    /* Short enough to survive an eighty-column window, which is where
+       somebody is most likely to be reading it.  The long form is in the log
+       and in `:h terminal`. */
+    sc_log("gfx: %s may not draw -- %s; %s would draw", name, why, alt);
+    status(a, "%s may not draw: %s -- :gfx %s", name, why, alt);
+}
+
 int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
 {
     if (sc_term_init(&a->term) != 0) {
@@ -2454,36 +2537,11 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
            Kitty is APC and Sixel is DCS, so both are lost before the terminal
            ever sees them -- measured, not assumed: the same Sixel bytes draw
            nothing whether our program writes them or `type` does.  The iTerm2
-           protocol is OSC, and it draws.
-
-           TERM_PROGRAM is the terminal naming itself, which is the closest
-           thing to a capability query this protocol has: there is nothing to
-           ask, because a terminal that ignores the sequence stays silent. */
+           protocol is OSC, and it draws. */
         const char *prog = getenv("TERM_PROGRAM");
-        /* Windows Terminal names itself here and nowhere else.  It matters
-           because TERM_PROGRAM is inherited by every child process: start
-           Windows Terminal from a WezTerm shell and it arrives claiming to be
-           WezTerm, and the iTerm2 protocol it does not implement draws a
-           black screen.  A variable that says what terminal you are in is
-           really saying what terminal you were in. */
-        int is_wt = getenv("WT_SESSION") != NULL;
-        int osc_images = !is_wt && prog &&
-                         (strcmp(prog, "WezTerm") == 0 ||
-                          strcmp(prog, "iTerm.app") == 0);
-        /* An advertised capability beats a guess from the environment.  Sixel
-           is announced in the device attributes, by the terminal itself, in
-           reply to a question we asked -- there is nothing stale about it. */
-        /* Quadrants, not half-blocks, when it comes to characters.  Twice
-           the pixels for the same cells, and measured at 158x43 cells they
-           also cost less to send -- 74 KB and 0.49 ms against 145 KB and
-           0.65 -- because quantising a cell to two colours makes long runs
-           where exact per-subpixel colour makes none.  The risk that used to
-           argue for half-blocks belongs to sextants: the quadrants are Block
-           Elements from Unicode 1.0, and Windows Terminal draws them (and
-           tofus every sextant) in a photograph taken for this. */
-        sc_gfx *g = a->caps.sixel ? sc_gfx_sixel_create()
-                  : osc_images    ? sc_gfx_iterm_create()
-                                  : sc_gfx_quadrant_create();
+        int is_wt = terminal_is_wt();
+        sc_gfx *g = sc_gfx_create(auto_backend(a));
+
         /* The reason, not just the answer.  "why is this terminal drawing
            blocks" is the single most common thing to have to work out from
            somebody else's machine, and every input to the decision is here. */
@@ -2500,13 +2558,15 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
         const char *more = is_wt ? "" : " (:gfx sextant for 50% more detail)";
         if (a->caps.sixel)
             status(a, "no Kitty graphics here; using Sixel");
-        else if (osc_images)
+        else if (terminal_draws_osc_images())
             status(a, "no Kitty graphics here; using the iTerm2 protocol");
         else if (a->caps.answered)
             status(a, "no pixel graphics here; drawing with quadrants%s", more);
         else
             status(a, "terminal did not answer; drawing with quadrants%s",
                    more);
+    } else if (a->gfx_explicit) {
+        warn_if_backend_is_blind(a);
     }
     /* Said last so it is what the user sees: which backend was chosen is a
        detail, while a dataset that will be slow to look at is not.  The
