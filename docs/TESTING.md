@@ -751,6 +751,31 @@ untouched. Checked afterwards at 264 and 288 characters -- open, status, and
 render to a long output path -- and that an ordinary path, a relative one, an
 accented one and a missing one all behave as they did.
 
+### What a path can be
+
+Swept once, from outside, because a path is the one input every run has and
+the ways one can be spelled on Windows are not obvious:
+
+| | |
+|---|---|
+| `data/small.rvr` | forward slashes, relative |
+| `data\small.rvr` | backslashes |
+| a folder with spaces | opens |
+| `levé-survéy.rvr` | UTF-8, opens |
+| 264 and 288 characters | opens, since the `\\?\` work above |
+| `\\localhost\c$\...` | UNC, both slash spellings |
+| a directory | `it is a directory` |
+| `nul`, `con` | `not a file -- Windows keeps names like CON and NUL...` |
+| a file another program holds | `another program has it open` |
+| a file that is not a raster | `not a scintilla raster or a TIFF` |
+| a name that is not there | `no such file` |
+| an empty name | `empty file name (an unset variable...)` |
+
+The last one was the only thing that came back wrong. `rv ""` -- which is how
+`rv "$FILE"` arrives with `FILE` unset, and therefore how it will actually
+happen -- said "cannot open : no such directory in that path", describing the
+filesystem rather than the mistake.
+
 ### The legacy console, and why it is not photographed
 
 `passthru` runs under a console started by `conhost.exe` and answers from

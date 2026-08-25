@@ -332,6 +332,14 @@ int main(int argc, char **argv)
             fprintf(stderr, "rv: unknown option %s   "
                             "(rv --help options lists them)\n", arg);
             return 2;
+        } else if (!*arg) {
+            /* An empty argument is how an unset shell variable arrives --
+               `rv "$FILE"` with nothing in FILE -- and it used to be carried
+               all the way down to "cannot open : no such directory in that
+               path", which describes the filesystem rather than the mistake. */
+            fprintf(stderr, "rv: empty file name (an unset variable in the "
+                            "command line looks like this)\n");
+            return 2;
         } else if (cfg.npaths < SC_MAX_DATASETS) {
             cfg.paths[cfg.npaths++] = arg;
         } else {
