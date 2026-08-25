@@ -935,6 +935,21 @@ this file is version-controlled.
   lands the probe in the wrong place: it would have to be turned on only for
   terminals known by name to answer it, the way the truecolour list works.
 
+  Asking the terminal instead was tried and cannot be done. `CSI ?1016$p`
+  asks whether the mode is set, and all three terminals answer
+  `ESC[?1016;0$y` -- "not recognised" -- in under a millisecond, which is
+  ConPTY's timescale rather than a terminal's. It is false for two of them.
+  So there is no runtime check available: the choice would rest on a name
+  with nothing to verify it against, and the failure it guards is a probe
+  that silently reads a value from somewhere else on the raster.
+
+  **Left unbuilt, deliberately.** The gain is sub-cell precision for the
+  *mouse* readout, in two of three terminals. The keyboard probe is already
+  exact, `x` recentres it, and the mouse is documented as the optional half
+  of the interaction. That is not enough to buy an unverifiable assumption
+  in the one place this program most needs to be trustworthy -- the number
+  it prints for the point you are indicating.
+
   Two further routes were ruled out earlier.
   Sending more pixels does not help: Windows Terminal scales Sixel by the
   ratio of its real cell to the nominal one, so the useful ceiling is

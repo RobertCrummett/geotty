@@ -1577,6 +1577,39 @@ round trip exceeds the 250 ms budget still loses the cell size, and falls back
 to the guess. That is honest -- `:stats` says the answer was not measured --
 but it is a limit.
 
+### Why no private mode can be capability-checked on Windows
+
+`CSI ? <n> $p` -- DECRQM -- asks a terminal whether a private mode is set, and
+the reply says 1 for set, 2 for reset and **0 for "I do not recognise that
+mode"**. It is the obvious way to find out whether a mode one has just
+switched on actually took, and on Windows it does not work at all.
+
+Asked for mode 1016 -- pixel mouse reporting -- immediately after setting it:
+
+| | reply | when |
+|---|---|---|
+| WezTerm | `ESC[?1016;0$y` | 0.7 ms |
+| Windows Terminal | `ESC[?1016;0$y` | 0.9 ms |
+| mintty | `ESC[?1016;0$y` | 0.6 ms |
+
+Three terminals, one answer: *not recognised*. And it is false for two of
+them -- WezTerm and mintty both honour 1016, measured by clicking and reading
+the coordinates back. The timings say who is lying: under a millisecond is the
+ConPTY timescale, not the terminal's, which is 15 to 32 ms for a reply that
+travels. **ConPTY answers DECRQM itself, and answers "no" whatever the truth
+is.**
+
+That is the third query found to be answered on the way out, after DA1
+everywhere and the pixel size under Windows Terminal, and it is the one with
+the widest consequence: *no* private mode can be capability-checked on
+Windows. Anything beyond the modes ConPTY itself implements has to be decided
+some other way -- which is why this program decides by name, and why the
+terminal's own answer to XTVERSION is worth as much as it is.
+
+Worth writing down for anyone building something similar, because the failure
+is quiet: the query is answered, promptly, in the right format, with the wrong
+answer.
+
 ## Asking the terminal instead of looking at it
 
 `termcheck` shows a picture and leaves a human to judge it. `passthru` does
