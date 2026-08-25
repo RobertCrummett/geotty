@@ -753,28 +753,98 @@ static void test_bad_files(void)
         CHECK(strstr(err, "disagree") != NULL);
         buf[SC_RVR_HEADER_SIZE] ^= 0xff;
 
-        /* Header intact but the sample data truncated away: opening still
-           works (the header is self-describing) and reads report failure
-           rather than returning stale memory. */
+        /* Header intact but the sample data truncated away.  This must be
+           refused, and the reason matters more than the refusal: reading it
+           anyway fails per tile, the cache fills the tile with NaN, and the
+           renderer draws NaN as nodata -- so half a downloaded survey would
+           read as a survey with a hole in it.  The viewer would be making a
+           statement about the ground out of a statement about the file. */
         write_bytes(TMPFILE, buf, SC_RVR_HEADER_SIZE + 32 * 8);
+        err[0] = 0;
+        CHECK(sc_rvr_open(TMPFILE, err, sizeof err) == NULL);
+        CHECK(strstr(err, "truncated") != NULL);
+        /* And it says how much is missing, because "truncated" alone does not
+           distinguish a nearly complete copy from an empty one. */
+        CHECK(strstr(err, "never arrived") != NULL);
+
+        /* One byte short is short.  The check is a boundary and boundaries
+           are where an off-by-one hides. */
+        write_bytes(TMPFILE, buf, (size_t)size - 1);
+        err[0] = 0;
+        CHECK(sc_rvr_open(TMPFILE, err, sizeof err) == NULL);
+        CHECK(strstr(err, "truncated") != NULL);
+
+        /* Exactly long enough opens, and so does longer: the format says
+           where the tiles end, not where the file does, and refusing trailing
+           bytes would reject a file nothing is wrong with. */
+        write_bytes(TMPFILE, buf, (size_t)size);
+        err[0] = 0;
         r = sc_rvr_open(TMPFILE, err, sizeof err);
         CHECK(r != NULL);
-        if (r) {
-            float *tile = sc_xmalloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
-            sc_tilecache *c = sc_cache_create(r, 1 << 20, 0);
-            const float *p;
-            CHECK(sc_raster_read_tile(r, 0, 0, 0, tile) != 0);
-            /* The cache turns a failed read into nodata, not garbage. */
-            p = sc_cache_get(c, 0, 0, 0);
-            CHECK(sc_raster_is_nodata(r, p[0]));
-            sc_cache_destroy(c);
-            free(tile);
-            sc_raster_close(r);
+        if (r) sc_raster_close(r);
+        {
+            unsigned char *longer = sc_xmalloc((size_t)size + 4096);
+            memcpy(longer, buf, (size_t)size);
+            memset(longer + size, 0xa5, 4096);
+            write_bytes(TMPFILE, longer, (size_t)size + 4096);
+            err[0] = 0;
+            r = sc_rvr_open(TMPFILE, err, sizeof err);
+            CHECK(r != NULL);
+            if (r) sc_raster_close(r);
+            free(longer);
         }
         free(buf);
     }
 
     remove(TMPFILE);
+}
+
+/* --------------------------------------------------- a read that fails */
+
+/* A truncated file is now refused at the door, but a read can still fail
+   after a file is open -- a network share that goes away, a disk error, a
+   file replaced underneath us.  The cache must turn that into nodata rather
+   than into whatever the pool happened to hold, and this is the only way left
+   to reach that path: a raster whose reads simply fail. */
+static int always_fails(sc_raster *r, int level, int64_t tx, int64_t ty,
+                        float *dst)
+{
+    SC_UNUSED(r); SC_UNUSED(level); SC_UNUSED(tx); SC_UNUSED(ty);
+    SC_UNUSED(dst);
+    return -1;
+}
+
+static void stub_close(sc_raster *r) { SC_UNUSED(r); }
+
+static void test_failing_reads(void)
+{
+    static const sc_raster_ops OPS = { always_fails, stub_close, NULL };
+    sc_raster     r;
+    sc_tilecache *c;
+    const float  *p;
+
+    sc_test_group("stress: a read that fails");
+
+    memset(&r, 0, sizeof r);
+    r.width = r.height = 512;
+    r.tile_w = r.tile_h = 256;
+    r.nbands = 1;
+    r.dt = SC_DT_F32;
+    sc_raster_derive_levels(&r, 1);
+    r.ops = &OPS;
+
+    c = sc_cache_create(&r, 1 << 20, 0);
+    p = sc_cache_get(c, 0, 0, 0);
+    CHECK(p != NULL);
+    /* Every sample, not just the first: a partial fill would leave the tail
+       holding whatever the pool held before. */
+    if (p) {
+        int64_t i, bad = 0;
+        for (i = 0; i < (int64_t)r.tile_w * r.tile_h; i++)
+            if (!sc_raster_is_nodata(&r, p[i])) bad++;
+        CHECK(bad == 0);
+    }
+    sc_cache_destroy(c);
 }
 
 /* ------------------------------------------------------ large arithmetic */
@@ -843,5 +913,6 @@ void sc_tests_stress(void)
     test_view_fuzz();
     test_render_fuzz();
     test_bad_files();
+    test_failing_reads();
     test_large_arithmetic();
 }

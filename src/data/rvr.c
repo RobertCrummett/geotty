@@ -218,6 +218,37 @@ sc_raster *sc_rvr_open(const char *path, char *err, int errsz)
         im->level_off[i] = get_u64(rec + 16);
     }
 
+    /* A file shorter than its own layout is truncated, and opening it anyway
+       is the worst of the options.  A read past the end fails, the cache fills
+       the tile with NaN, and the renderer draws NaN as nodata -- so half a
+       downloaded survey reads as a survey with a hole in it.  "No value was
+       recorded here" is a statement about the ground; "these bytes never
+       arrived" is a statement about the file, and a viewer that cannot tell
+       them apart is worse than one that refuses. */
+    {
+        int64_t  size = sc_file_size(f);
+        uint64_t need = 0;
+
+        for (i = 0; i < nlevels; i++) {
+            uint64_t end = im->level_off[i] +
+                           (uint64_t)sc_raster_tile_count(r, i) *
+                           (uint64_t)r->tile_w * (uint64_t)r->tile_h *
+                           (uint64_t)im->dtsize;
+            if (end > need) need = end;
+        }
+        if (size >= 0 && (uint64_t)size < need) {
+            double missing = (double)(need - (uint64_t)size);
+            seterr(err, errsz,
+                   "%s: truncated -- %lldx%lld %s in %d levels needs "
+                   "%.1f MB and the file has %.1f MB, so %.1f MB never "
+                   "arrived (an interrupted copy or download looks like this)",
+                   path, (long long)r->width, (long long)r->height, r->dtname,
+                   nlevels, (double)need / 1048576.0,
+                   (double)size / 1048576.0, missing / 1048576.0);
+            goto fail;
+        }
+    }
+
     r->ops  = &RVR_OPS;
     r->impl = im;
     return r;

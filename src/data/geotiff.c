@@ -268,6 +268,45 @@ static int read_level(sc_tiff *t, int dir, level *l, char *err, int errsz)
            reading them now is what will make a compressed file work later,
            and their absence is worth noticing either way. */
         (void)sc_tiff_uints(t, d, ctag, l->cnt, n);
+
+        /* Do the blocks this directory points at actually exist?  A file cut
+           short still has a complete header and a complete directory -- those
+           live at the front -- so it opens, and then every read past the end
+           fails, and a failed read becomes NaN, and NaN draws as nodata.  An
+           interrupted download would read as a survey with a hole in it,
+           which is a claim about the ground made out of a fact about the
+           file.  Refuse, and say which block ran off the end.
+           An offset of zero is GDAL's marker for a block that was never
+           written -- a sparse file -- and is not a truncation. */
+        {
+            int64_t size = sc_tiff_size(t), i;
+            uint64_t worst = 0;
+            int64_t worst_i = -1;
+
+            for (i = 0; i < n; i++) {
+                uint64_t bytes = l->cnt[i] ? l->cnt[i]
+                                           : (uint64_t)block_bytes(l, 0, 0);
+                uint64_t end;
+                if (l->off[i] == 0) continue;
+                end = l->off[i] + bytes;
+                if (end > worst) { worst = end; worst_i = i; }
+            }
+            if (size >= 0 && worst > (uint64_t)size) {
+                seterr(err, errsz,
+                       "directory %d is truncated -- block %lld of %lld ends "
+                       "at %.1f MB and the file is %.1f MB, so %.1f MB never "
+                       "arrived (an interrupted copy or download looks like "
+                       "this)",
+                       dir, (long long)worst_i, (long long)n,
+                       (double)worst / 1048576.0, (double)size / 1048576.0,
+                       (double)(worst - (uint64_t)size) / 1048576.0);
+                free(l->off);
+                free(l->cnt);
+                l->off = l->cnt = NULL;
+                l->nblocks = 0;
+                return -1;
+            }
+        }
     }
     return 0;
 }
@@ -805,6 +844,15 @@ sc_raster *sc_geotiff_open(const char *path, char *err, int errsz)
     return r;
 
 fail:
+    /* Every message from here down names a directory and not a file, which
+       reads fine with one dataset on the command line and not at all with
+       four.  Prefixed once, rather than at each of the ten places that can
+       set it. */
+    if (err && errsz > 0 && err[0]) {
+        char detail[256];
+        snprintf(detail, sizeof detail, "%s", err);
+        snprintf(err, (size_t)errsz, "%s: %s", path, detail);
+    }
     gt_close(r);
     return NULL;
 }

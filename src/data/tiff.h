@@ -130,4 +130,8 @@ int sc_tiff_string(sc_tiff *t, const sc_tiff_dir *d, int tag,
 /* Raw file access, for the pixel data this header deliberately ignores. */
 int sc_tiff_read(sc_tiff *t, void *buf, size_t n, uint64_t off);
 
+/* The length of the file, so a reader can tell whether the blocks a directory
+   points at are actually there.  Negative if it cannot be determined. */
+int64_t sc_tiff_size(const sc_tiff *t);
+
 #endif /* SC_TIFF_H */

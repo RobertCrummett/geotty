@@ -937,7 +937,7 @@ static void test_geotiff_damaged(void)
     img_opts o;
     uint8_t *copy;
     size_t   n, k;
-    int      opened = 0, refused = 0;
+    int      opened = 0, refused = 0, cut_refused = 0;
 
     memset(&o, 0, sizeof o);
     o.spp = 1;
@@ -991,13 +991,19 @@ static void test_geotiff_damaged(void)
     }
 
     /* Truncation at every length, which is what an interrupted copy looks
-       like -- and unlike a bit flip, it is a case a reader meets often. */
+       like -- and unlike a bit flip, it is a case a reader meets often.
+       A cut file must never open and then report the missing bytes as
+       nodata: the header and directory live at the front and survive the
+       cut, so the file looks perfectly well formed, and every read past the
+       end becomes NaN, and NaN draws as nodata.  That turns a fact about the
+       file into a claim about the ground. */
     for (k = 0; k <= n; k += (k < 400 ? 7 : 1499)) {
         char       err[256];
         sc_raster *r;
         sc_file   *f = sc_file_create(TMP_TIFF);
 
         if (f) { if (k) sc_file_pwrite(f, w.b, k, 0); sc_file_close(f); }
+        err[0] = 0;
         r = sc_raster_open(TMP_TIFF, err, sizeof err);
         if (r) {
             float *tile = malloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
@@ -1006,8 +1012,43 @@ static void test_geotiff_damaged(void)
                 free(tile);
             }
             sc_raster_close(r);
+        } else if (strstr(err, "truncated")) {
+            cut_refused++;
         }
     }
+
+    /* One byte short is short, and it is the boundary the check is made of. */
+    {
+        char       err[256];
+        sc_raster *r;
+        sc_file   *f = sc_file_create(TMP_TIFF);
+
+        if (f) { sc_file_pwrite(f, w.b, n - 1, 0); sc_file_close(f); }
+        err[0] = 0;
+        r = sc_raster_open(TMP_TIFF, err, sizeof err);
+        CHECK(r == NULL);
+        CHECK(strstr(err, "truncated") != NULL);
+        /* It says the file, not just the directory: with four datasets on the
+           command line, "directory 0 is truncated" names none of them. */
+        CHECK(strstr(err, TMP_TIFF) != NULL);
+        if (r) sc_raster_close(r);
+    }
+
+    /* And the whole file still opens, so the check is not simply refusing
+       everything. */
+    {
+        char       err[256];
+        sc_raster *r;
+        sc_file   *f = sc_file_create(TMP_TIFF);
+
+        if (f) { sc_file_pwrite(f, w.b, n, 0); sc_file_close(f); }
+        err[0] = 0;
+        r = sc_raster_open(TMP_TIFF, err, sizeof err);
+        CHECK(r != NULL);
+        if (r) sc_raster_close(r);
+    }
+
+    CHECK(cut_refused > 0);
 
     /* Both outcomes have to occur, or the test is measuring nothing: if
        everything were refused it would prove only that the magic number

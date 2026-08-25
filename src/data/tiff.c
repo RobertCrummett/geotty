@@ -137,6 +137,11 @@ static double value_double(const sc_tiff *t, const uint8_t *p, int type)
 
 /* ------------------------------------------------------------ reading */
 
+int64_t sc_tiff_size(const sc_tiff *t)
+{
+    return t ? sc_file_size(t->f) : -1;
+}
+
 int sc_tiff_read(sc_tiff *t, void *buf, size_t n, uint64_t off)
 {
     return sc_file_pread(t->f, buf, n, off);

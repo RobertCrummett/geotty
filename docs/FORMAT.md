@@ -69,6 +69,16 @@ Level dimensions are fully determined by the header:
 The reader derives them and treats the stored values as a consistency check;
 a file whose table disagrees is rejected rather than trusted.
 
+The layout also fixes where the tile data ends, so the reader knows the least
+a file can be and refuses one shorter than that. Opening a truncated file
+anyway is the worst of the options available: a read past the end fails, the
+cache fills the tile with NaN, and the renderer draws NaN as nodata -- so half
+a downloaded survey would read as a survey with a hole in it. "No value was
+recorded here" is a statement about the ground and "these bytes never arrived"
+is a statement about the file, and a viewer that cannot tell them apart is
+worse than one that refuses. A file *longer* than the layout requires is fine;
+the format says where the tiles end, not where the file does.
+
 ## Tile data
 
 Within a level, tiles are stored in row-major order of the tile grid:

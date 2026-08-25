@@ -70,6 +70,15 @@ through the real parser into the real handlers:
   which is the half worth testing -- a confident wrong suggestion is worse
   than none. Also that the backend list the error messages print is the
   factory's own: every name in it constructs, and nothing else does
+- truncation, in both readers and at many lengths: a cut file has a complete
+  header and a complete directory, because those live at the front, so it
+  opens and then reads NaN for the missing bytes -- which the renderer draws
+  as nodata. Both readers now compute where the data must end and refuse a
+  file shorter than that, saying how much never arrived; one byte short is
+  checked as the boundary, and a file with trailing bytes still opens. A
+  raster whose reads simply fail covers what is left: the cache must fill
+  every sample of the tile with nodata rather than leave the tail holding
+  whatever the pool held
 - the sextant grid: all 62 patterns two colours can express, each checked
   against a codepoint derived by counting the four patterns Unicode skipped
   rather than by repeating the encoder's own loop; that a cell of one colour
