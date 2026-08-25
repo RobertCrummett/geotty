@@ -664,8 +664,14 @@ before giving up on pixels.
 
 Two things to check on WezTerm specifically:
 
-- `enable_kitty_graphics = true` is **not** the default. If Kitty graphics
-  matter to you, set it in `wezterm.lua` before concluding it is blocked.
+- `enable_kitty_graphics = true` is **not** the default. That advice used to
+  stop there, which left the whole Kitty conclusion resting on measurements
+  possibly taken with the protocol switched off at the far end. It has been
+  checked: with `--config enable_kitty_graphics=true` the APC query still
+  goes unanswered and `--gfx kitty` still draws nothing, photographed at
+  0.01% of the window coloured. The setting really was applied -- misspell
+  the key and WezTerm refuses to start at all, so being started is the
+  evidence that it was accepted.
 - WezTerm ships its own `conpty.dll` and prefers it over the system one; the
   20240203 release bundles one from February 2024, before the ConPTY work on
   Sixel passthrough. The version that decides this is whichever `conpty.dll`

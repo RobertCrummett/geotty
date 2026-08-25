@@ -47,6 +47,8 @@ param(
     [string]$Click = "",        # "X,Y" in the window's own pixels, or
                                 # "X,Y,wheelup" / "X,Y,wheeldown";
                                 # several separated by ";"
+    [string[]]$TermConfig = @(), # KEY=VALUE settings for the terminal
+                                 # itself, not for the program under test
     [string]$Terminal = "wezterm"   # or "wt", or "mintty"
 )
 
@@ -163,6 +165,13 @@ if ($Terminal -eq "wezterm") {
     $wargs = @()
     if ($Cols -gt 0) { $wargs += @("--config", "initial_cols=$Cols") }
     if ($Rows -gt 0) { $wargs += @("--config", "initial_rows=$Rows") }
+    # Settings for the terminal, so that a question about what it does when
+    # configured differently can be photographed rather than argued about.
+    # enable_kitty_graphics is the one this was added for: it is off by
+    # default in WezTerm, and every measurement this project had taken of
+    # Kitty graphics was therefore taken with the protocol switched off at
+    # the far end.
+    foreach ($c in $TermConfig) { $wargs += @("--config", $c) }
     $wargs += @("start", "--class", $CLASS,
                 "--cwd", (Get-Location).Path,
                 "--", "cmd.exe", "/c", $Command)
@@ -179,6 +188,11 @@ if ($Terminal -eq "wezterm") {
         # at a size that was never applied looks like a result.
         Write-Warning ("-Cols/-Rows do not apply to Windows Terminal; " +
                        "use wt --size COLS,ROWS by hand, or -Terminal wezterm")
+    }
+    if ($TermConfig.Count -gt 0) {
+        throw ("-TermConfig is a WezTerm thing; Windows Terminal is " +
+               "configured through its settings file, and a photograph taken " +
+               "as though the setting had applied would be a lie")
     }
     $wargs = @("--window", "-1", "new-tab", "--title", $CLASS,
                "--startingDirectory", (Get-Location).Path,
@@ -203,6 +217,9 @@ if ($Terminal -eq "wezterm") {
     # still there when the next capture runs.  That left an rv.exe holding
     # its own binary open, which the next build reported as
     # "LNK1104: cannot open file rv.exe".
+    if ($TermConfig.Count -gt 0) {
+        throw "-TermConfig is a WezTerm thing; mintty takes -o instead"
+    }
     $wargs = @("-o", "ConfirmExit=no", "-t", $CLASS)
     if ($Cols -gt 0 -and $Rows -gt 0) { $wargs += @("-s", "$Cols,$Rows") }
     elseif ($Cols -gt 0 -or $Rows -gt 0) {

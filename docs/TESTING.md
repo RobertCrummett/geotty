@@ -1577,6 +1577,31 @@ round trip exceeds the 250 ms budget still loses the cell size, and falls back
 to the guess. That is honest -- `:stats` says the answer was not measured --
 but it is a limit.
 
+### Checking the caveat the documentation kept telling people to check
+
+The README has said for a long time that `enable_kitty_graphics` is not on by
+default in WezTerm and should be set "before concluding it is blocked". Good
+advice to give a reader, and the project had never taken it -- so every
+measurement of Kitty graphics might have been taken with the protocol
+switched off at the far end, and the whole conclusion with it.
+
+`shot.ps1 -TermConfig KEY=VALUE` passes settings to the terminal itself, so
+this is now a photograph rather than an argument:
+
+    tools\shot.ps1 -Terminal wezterm -TermConfig "enable_kitty_graphics=true" `
+                  -Command "build\rv.exe data\survey.rvr --gfx kitty"
+
+With the protocol explicitly enabled, the APC round trip is still unanswered
+and the frame still measures 0.01% of the window coloured. The conclusion
+stands, and now stands on evidence.
+
+The control matters as much as the result. A setting that was quietly ignored
+would produce exactly the same photograph as one that applied and did not
+help. Misspelling the key -- `enable_kitty_grafix` -- makes WezTerm refuse to
+start at all, and no window appears; so a window appearing is proof the key
+was accepted. Without that check this measurement would have been worth
+nothing.
+
 ### Why no private mode can be capability-checked on Windows
 
 `CSI ? <n> $p` -- DECRQM -- asks a terminal whether a private mode is set, and
