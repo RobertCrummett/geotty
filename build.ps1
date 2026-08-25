@@ -75,6 +75,48 @@ if ($Gcc) {
 & cmake @cmakeArgs
 if ($LASTEXITCODE -ne 0) { throw "cmake configure failed" }
 
+# A binary that is being used while it is being rebuilt.
+#
+# A running rv.exe holds its own image open, so the link fails with "LNK1104:
+# cannot open file rv.exe" and the build stops -- which means nobody can look
+# at a dataset while the program that draws it is being worked on.  That is a
+# poor arrangement for a tool whose whole point is looking at datasets.
+#
+# Windows will not delete a running image.  It will rename one: the running
+# program keeps the file it already opened, under whatever name, and the name
+# it was using comes free for the next link.  So the only question is whether
+# the file is locked, and the way to ask is to try to open it exclusively.
+#
+# This is not hot reloading and does not pretend to be.  Reloading a running
+# program means splitting it into pieces that can be swapped, which for a
+# statically linked C program means DLLs and an architecture built around
+# them -- against the point of a self-contained executable.  What somebody
+# actually wants when they ask for it is to keep using the program while it
+# is rebuilt, and that is what this gives: the next `rv` picks up the change,
+# and the one already open carries on undisturbed.
+foreach ($name in @("rv.exe", "tests.exe", "rvbench.exe", "passthru.exe",
+                    "termcheck.exe", "mkraster.exe")) {
+    $exe = Join-Path $buildDir $name
+    if (-not (Test-Path $exe)) { continue }
+    try {
+        # Opened with no sharing: this throws if anything else has it.
+        $fs = [IO.File]::Open((Resolve-Path $exe), "Open", "ReadWrite", "None")
+        $fs.Close()
+    } catch {
+        $aside = "$exe.inuse-" + (Get-Random -Maximum 100000)
+        try {
+            Move-Item -LiteralPath $exe -Destination $aside -ErrorAction Stop
+            Write-Host "$name is in use; moved aside so the link can proceed" -ForegroundColor Yellow
+        } catch {
+            Write-Host "$name is in use and could not be moved aside" -ForegroundColor Red
+        }
+    }
+}
+
+# Tidy the ones whose programs have since exited.  Left alone if still held.
+Get-ChildItem -Path $buildDir -Filter "*.inuse-*" -ErrorAction SilentlyContinue |
+    ForEach-Object { Remove-Item -LiteralPath $_.FullName -ErrorAction SilentlyContinue }
+
 & cmake --build $buildDir --config $Config
 if ($LASTEXITCODE -ne 0) { throw "build failed" }
 

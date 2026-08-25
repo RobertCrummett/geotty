@@ -64,6 +64,8 @@ param(
     [string]$Post = "",         # the same, but posted to the window by
                                 # handle instead of typed at the foreground
     [int]$PostGapMs = 40,       # milliseconds between posted characters
+    [switch]$Raise,             # bring the window to the front to photograph
+                                # it, instead of asking it to draw itself
     [string]$Run  = "",         # a command run on *this* machine after the
                                 # wait -- for reaching the program under test
                                 # by some route other than its keyboard
@@ -137,6 +139,7 @@ public class W {
     [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr h, ref int pid);
     [DllImport("user32.dll")] public static extern IntPtr PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr p);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
@@ -320,6 +323,23 @@ $proc = Start-Process -FilePath $exe -ArgumentList $wargs -PassThru
 # Idempotent on purpose: it is called from a finally that also runs after the
 # normal close, and asking a window that has gone to close again must be
 # quiet rather than an error.
+# Is this bitmap all one colour?  Then it is not a picture of anything.
+#
+# Sampled on a coarse grid rather than read whole: a 2 megapixel bitmap read a
+# pixel at a time through GetPixel takes longer than the photograph did, and
+# any blank frame is blank everywhere.
+function Test-Uniform {
+    param($bmp)
+
+    $first = $bmp.GetPixel(0, 0)
+    for ($y = 0; $y -lt $bmp.Height; $y += 37) {
+        for ($x = 0; $x -lt $bmp.Width; $x += 41) {
+            if ($bmp.GetPixel($x, $y) -ne $first) { return $false }
+        }
+    }
+    return $true
+}
+
 function Close-Shot {
     param([IntPtr]$hwnd, $proc, [string]$minttyBat)
 
@@ -434,7 +454,7 @@ try {
                "three seconds -- refusing to photograph whatever is on top of it")
     }
 
-    Raise-Window $hwnd
+    if ($Raise) { Raise-Window $hwnd }
 
     # Clicks, in the window's own pixels rather than the screen's, so a
     # coordinate written down in a test still means the same place when the window
@@ -493,7 +513,7 @@ try {
             Write-Host "window closed after -Run; no capture taken"
             exit 0
         }
-        Raise-Window $hwnd
+        if ($Raise) { Raise-Window $hwnd }
     }
 
     if ($Post) {
@@ -524,7 +544,7 @@ try {
             Write-Host "window closed after -Keys; no capture taken"
             exit 0
         }
-        Raise-Window $hwnd
+        if ($Raise) { Raise-Window $hwnd }
     }
 
     $r = New-Object W+R
@@ -535,7 +555,39 @@ try {
 
     $bmp = New-Object System.Drawing.Bitmap($w, $h)
     $g = [System.Drawing.Graphics]::FromImage($bmp)
-    $g.CopyFromScreen($r.Left, $r.Top, 0, 0, $bmp.Size)
+
+    # Ask the window to draw itself into our bitmap rather than copying
+    # whatever happens to be on the glass.  Nothing has to be in front, so
+    # nothing flashes over whoever is using the machine -- which matters
+    # because this runs on somebody's desktop while they are working on it,
+    # and a photograph that steals the foreground twice a minute is its own
+    # kind of damage.
+    #
+    # This was tried once and written off as coming back black: WezTerm draws
+    # with the GPU and a plain PrintWindow does not see that.  The missing
+    # piece was flag 2, PW_RENDERFULLCONTENT, which exists for exactly that
+    # case.  With it, a GPU-drawn WezTerm captures correctly -- raster,
+    # colourbar, scale bar and status line all present -- with the window
+    # untouched behind whatever is in front of it.
+    #
+    # Black is still the failure mode to expect on a terminal that has not
+    # been tried, so it is checked for rather than trusted: a capture that
+    # comes back all one colour is not a picture of anything, and the raise
+    # is what to fall back on.
+    $printed = $false
+    if (-not $Raise) {
+        $hdc = $g.GetHdc()
+        $printed = [W]::PrintWindow($hwnd, $hdc, 2)
+        $g.ReleaseHdc($hdc)
+        if ($printed -and (Test-Uniform $bmp)) {
+            Write-Host "PrintWindow came back blank; raising the window instead"
+            $printed = $false
+        }
+    }
+    if (-not $printed) {
+        Raise-Window $hwnd
+        $g.CopyFromScreen($r.Left, $r.Top, 0, 0, $bmp.Size)
+    }
     $bmp.Save($outPath, [System.Drawing.Imaging.ImageFormat]::Png)
     $g.Dispose(); $bmp.Dispose()
 
