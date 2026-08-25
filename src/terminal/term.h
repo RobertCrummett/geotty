@@ -98,6 +98,9 @@ enum { SC_COLOR_TRUE = 0, SC_COLOR_256, SC_COLOR_16 };
    is the only evidence there is; --colors overrides it. */
 void sc_term_detect_colors(void);
 void sc_term_set_colors(int depth);
+/* Non-zero when the depth came from sc_term_set_colors rather than from
+   the environment -- that is, from --colors or :colors. */
+int  sc_term_colors_forced(void);
 int  sc_term_colors(void);
 
 /* The nearest palette entry, and colour escapes that respect the depth. */

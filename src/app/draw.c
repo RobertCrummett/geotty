@@ -162,6 +162,20 @@ static void render_stats(sc_app *a, sc_buf *out)
                   a->caps.answered ? "yes" : "no",
                   a->caps.sixel ? "yes" : "no",
                   a->caps.graphics ? "yes" : "no");
+    /* How many colours the stream is allowed to ask for, and where that
+       came from.  There is no query for it, so it is read from two
+       environment variables -- and "why are the colours wrong" is answered by
+       those two names far more often than by anything else here. */
+    {
+        int d = sc_term_colors();
+        const char *ct = getenv("COLORTERM"), *tm = getenv("TERM");
+        sc_buf_printf(out, "    colours %s  %s  (COLORTERM=%s  TERM=%s)\n",
+                      d == SC_COLOR_TRUE ? "24-bit"
+                          : d == SC_COLOR_256 ? "256" : "16",
+                      sc_term_colors_forced() ? "(set by hand)"
+                                              : "(from the environment)",
+                      ct && *ct ? ct : "(unset)", tm && *tm ? tm : "(unset)");
+    }
     sc_buf_printf(out, "    TERM_PROGRAM=%s  WT_SESSION=%s\n",
                   prog ? prog : "(unset)",
                   getenv("WT_SESSION") ? "set" : "(unset)");

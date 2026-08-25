@@ -796,6 +796,7 @@ static const sc_help_topic TOPICS[] = {
 "truecolour for as long as it has understood escapes at all.\n"
 "\n"
 "    :col[ors]           say which is in force\n"
+"    :stats              and where it came from, with everything else\n"
 "    :colors true        twenty-four bit\n"
 "    :colors 256         the xterm palette\n"
 "    :colors 16          the basic sixteen\n"

@@ -248,20 +248,36 @@ void sc_term_bg(sc_buf *b, int r, int g, int bl)
  * looks like a broken program rather than a missing capability, which is why
  * it is worth detecting and worth being able to say by hand. */
 static int g_depth = SC_COLOR_TRUE;
+/* Whether the depth was chosen by hand.  The same distinction the cell size
+   makes, for the same reason: "why are the colours wrong" is a different
+   question depending on whether the answer came from an environment variable
+   or from the command line, and a diagnostic that cannot tell them apart
+   sends somebody to check the wrong one. */
+static int g_depth_forced;
 
 void sc_term_set_colors(int depth)
 {
     if (depth == SC_COLOR_TRUE || depth == SC_COLOR_256 ||
-        depth == SC_COLOR_16)
+        depth == SC_COLOR_16) {
         g_depth = depth;
+        g_depth_forced = 1;
+    }
 }
 
 int sc_term_colors(void) { return g_depth; }
+int sc_term_colors_forced(void) { return g_depth_forced; }
 
 void sc_term_detect_colors(void)
 {
     const char *ct = getenv("COLORTERM");
     const char *term = getenv("TERM");
+
+    /* A fresh look at the environment is not a hand-set depth, whatever was
+       set before it.  Detection runs once at startup and --colors is applied
+       after it, so this only matters to whoever calls them in the other
+       order -- but a flag that says "by hand" about a value the environment
+       just chose is worse than no flag. */
+    g_depth_forced = 0;
 
     /* COLORTERM is the convention, and saying so is the only positive
        evidence there is -- no terminal answers a query about this. */

@@ -2349,7 +2349,9 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
 {
     if (sc_term_init(&a->term) != 0) {
         snprintf(err, (size_t)errsz,
-                 "stdin/stdout is not a terminal (run scintilla directly)");
+                 "stdin/stdout is not a terminal -- run rv directly, or "
+                 "ask it a question instead: --print WHAT writes an answer "
+                 "and --render FILE.png writes a picture");
         return -1;
     }
     a->term_active = 1;

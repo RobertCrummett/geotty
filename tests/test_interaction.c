@@ -1388,6 +1388,58 @@ static unsigned app_fingerprint(const sc_app *a)
  * is not a view of anything.  Both are right and both were silent, so
  * `--zoom 100000` quietly became 71.2 -- a different picture from the one
  * that was asked for, with nothing to say so. */
+/* The diagnostics say where the colour depth came from.
+ *
+ * There is no query for it -- no terminal answers a question about its own
+ * colour depth -- so it is read from two environment variables, and "why are
+ * the colours wrong" is answered by those two names more often than by
+ * anything else on that screen.  Which also means the answer differs
+ * depending on whether the depth was detected or given, and a line that
+ * cannot tell those apart sends somebody to check the wrong thing. */
+static void test_colour_diagnostics(void)
+{
+    sc_app a;
+    sc_buf out;
+
+    sc_test_group("where the colour depth came from");
+    write_ramp(TMPFILE, 32, 32);
+    if (open_app(&a) != 0) return;
+    memset(&out, 0, sizeof out);
+
+    /* Detected: the two variable names are printed whatever they hold, so a
+       reader can see that an unset one is why. */
+    sc_term_detect_colors();
+    CHECK(sc_term_colors_forced() == 0);
+    sc_buf_clear(&out);
+    CHECK(sc_app_print(&a, "stats", &out) == 0);
+    CHECK(memmem_ascii(out.data, out.len, "colours"));
+    CHECK(memmem_ascii(out.data, out.len, "from the environment"));
+    CHECK(memmem_ascii(out.data, out.len, "COLORTERM="));
+    CHECK(memmem_ascii(out.data, out.len, "TERM="));
+
+    /* Given: same line, different provenance, and the depth itself named. */
+    CHECK(sc_app_command(&a, "colors 16") == 0);
+    CHECK(sc_term_colors() == SC_COLOR_16);
+    CHECK(sc_term_colors_forced() == 1);
+    sc_buf_clear(&out);
+    CHECK(sc_app_print(&a, "stats", &out) == 0);
+    CHECK(memmem_ascii(out.data, out.len, "colours 16"));
+    CHECK(memmem_ascii(out.data, out.len, "set by hand"));
+    CHECK(!memmem_ascii(out.data, out.len, "from the environment"));
+
+    CHECK(sc_app_command(&a, "colors 256") == 0);
+    sc_buf_clear(&out);
+    CHECK(sc_app_print(&a, "stats", &out) == 0);
+    CHECK(memmem_ascii(out.data, out.len, "colours 256"));
+
+    /* Put it back, so a later test is not run at sixteen colours. */
+    CHECK(sc_app_command(&a, "colors true") == 0);
+
+    sc_buf_free(&out);
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_zoom_out_of_range(void)
 {
     sc_app a;
@@ -3989,6 +4041,7 @@ void sc_tests_interaction(void)
     test_sextant_chart();
     test_sextant();
     test_all_nodata();
+    test_colour_diagnostics();
     test_zoom_out_of_range();
     test_goto_outside();
     test_status_is_live();
