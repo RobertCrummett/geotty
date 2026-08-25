@@ -1041,6 +1041,38 @@ static void render_band(sc_app *a, const sc_dataset *d, int x0, int w,
 
 /* ---------------------------------------------------------------- drawing */
 
+/* Gives the view a new framebuffer size, and decides what that should mean
+   for what is on screen.
+ *
+ * Two callers, and they are the same problem: the terminal changed shape, or
+ * the terminal finally said what shape it was.  Every session starts with a
+ * provisional character cell, because the pixel query takes a few
+ * milliseconds to come back, so the first frame is always laid out against a
+ * guess and this repairs it.
+ *
+ * Whether the whole dataset was framed decides the answer, and the question
+ * is about the *scale* rather than the centre: a view at the fit scale that
+ * has merely been panned is still looking at the whole dataset, so it is
+ * refitted and the pan is kept.  Asking the stricter question cost a real
+ * bug -- pressing a pan key in the first fifty milliseconds left the raster
+ * drawn at two thirds of the window for the rest of the session. */
+void relayout_view(sc_app *a, int w, int h)
+{
+    int was_fit = sc_view_is_fit_scale(&a->view, a->raster->width,
+                                       a->raster->height);
+    double cx = a->view.cx, cy = a->view.cy;
+
+    sc_image_resize(&a->img, w, h);
+    sc_view_resize(&a->view, a->img.w, a->img.h);
+    if (was_fit) {
+        fit_view(a);
+        a->view.cx = cx;
+        a->view.cy = cy;
+    }
+    sc_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
+    sc_view_clamp(&a->view, a->raster->width, a->raster->height);
+}
+
 void draw_frame(sc_app *a)
 {
     uint64_t t0 = sc_time_ns();
@@ -1053,19 +1085,7 @@ void draw_frame(sc_app *a)
         sc_log("frame: %dx%d cells, cell %dx%d, image %dx%d",
                a->term.cols, a->term.rows, a->gfx->cell_w, a->gfx->cell_h,
                w, h);
-        /* Whether the whole dataset was framed decides what a resize means,
-           so ask before changing the size.  This is also what repairs the
-           first fit: the first frame is always laid out against a provisional
-           cell size, because the terminal has not answered the pixel query
-           yet, and the answer arrives a few milliseconds later. */
-        int was_fit = sc_view_is_fit(&a->view, a->raster->width,
-                                     a->raster->height);
-
-        sc_image_resize(&a->img, w, h);
-        sc_view_resize(&a->view, a->img.w, a->img.h);
-        if (was_fit) fit_view(a);
-        sc_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
-        sc_view_clamp(&a->view, a->raster->width, a->raster->height);
+        relayout_view(a, w, h);
     }
 
     sc_app_render(a);

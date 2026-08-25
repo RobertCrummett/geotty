@@ -106,6 +106,15 @@ void sc_view_resize(sc_view *v, int w, int h)
     v->h = h;
 }
 
+int sc_view_is_fit_scale(const sc_view *v, int64_t rw, int64_t rh)
+{
+    sc_view t = *v;
+
+    if (rw <= 0 || rh <= 0) return 0;
+    sc_view_fit(&t, rw, rh);
+    return fabs(t.scale - v->scale) <= 1e-9 * t.scale;
+}
+
 int sc_view_is_fit(const sc_view *v, int64_t rw, int64_t rh)
 {
     sc_view t = *v;

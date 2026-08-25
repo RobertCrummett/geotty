@@ -689,7 +689,21 @@ this file is version-controlled.
   the softness is Windows Terminal's upscale rather than our arithmetic. And
   an image taller than the rows left below the cursor loses its bottom
   silently, which is worth knowing before anything is drawn anywhere but the
-  top of the screen. And **Windows Terminal does not implement the iTerm2 inline image
+  top of the screen.
+
+  Having a trustworthy instrument then caught one of ours. A frame
+  photographed in the same window measured 644 pixels of raster where 812 was
+  right, and the rectangle above proves the terminal was not at fault. It was
+  the viewer: the session had been started with `--keys jj`, and a pan before
+  the terminal answers the pixel query used to cost the layout that answer
+  pays for. Every session lays the viewport out twice -- once against a
+  provisional character cell, once against the real one -- and the second
+  layout only refitted a view that was *exactly* a fit, centre included. One
+  press of `j` and the dataset stayed at the provisional scale for the rest of
+  the session. A resize now asks whether the *scale* is the fit scale and
+  keeps the pan, which is also the better answer for a window resized after a
+  nudge: `sc_view_is_fit_scale`, and `relayout_view` in `app/draw.c`, which is
+  now one function rather than the same block written twice. And **Windows Terminal does not implement the iTerm2 inline image
   protocol** -- driven with `--gfx iterm` it draws a black screen while the
   status line renders normally, which is what a terminal that ignores OSC 1337
   looks like. Windows Terminal 1.22 did add CSI 14t support, and the

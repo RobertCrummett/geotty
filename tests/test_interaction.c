@@ -4455,11 +4455,70 @@ static void test_tiny_terminal(void)
     }
 }
 
+/* The first frame of every session is drawn against a guess.
+ *
+ * The terminal is asked how big a character cell is, and the answer takes a
+ * few milliseconds to come back, so the viewport is laid out twice: once
+ * provisionally and once for real.  Anything the user does in between used to
+ * cost them the second layout -- one press of `j` and the dataset stayed at
+ * the provisional scale for the rest of the session, drawn at two thirds of
+ * the window.  It was found in a photograph of Windows Terminal and measured
+ * there: 644 pixels of raster where 812 was right. */
+static void test_first_layout(void)
+{
+    sc_app a;
+    double before, after;
+
+    sc_test_group("the first layout");
+
+    if (open_app(&a) != 0) return;
+
+    /* Where the provisional layout leaves it. */
+    relayout_view(&a, 80, 48);
+    CHECK(sc_view_is_fit(&a.view, a.raster->width, a.raster->height));
+    before = a.view.scale;
+
+    /* The real answer arrives: a bigger viewport, so a smaller scale -- more
+       raster pixels are visible per screen pixel when there are fewer of
+       them, and the whole dataset still fits. */
+    relayout_view(&a, 160, 96);
+    CHECK(a.view.scale < before);
+    CHECK(sc_view_is_fit(&a.view, a.raster->width, a.raster->height));
+
+    /* Now the case that was broken: a pan before the real answer arrives. */
+    relayout_view(&a, 80, 48);
+    before = a.view.scale;
+    keys(&a, "j");
+    CHECK(sc_view_is_fit(&a.view, a.raster->width, a.raster->height) == 0);
+
+    relayout_view(&a, 160, 96);
+    after = a.view.scale;
+    CHECK(after < before);              /* refitted, not frozen */
+    {
+        /* And refitted to exactly what a fresh fit would have chosen. */
+        sc_view t = a.view;
+        sc_view_fit(&t, a.raster->width, a.raster->height);
+        CHECK(fabs(t.scale - after) <= 1e-9 * t.scale);
+    }
+
+    /* A view the user has deliberately zoomed keeps its magnification, which
+       is the behaviour the looser question must not have cost. */
+    keys(&a, "-");
+    before = a.view.scale;
+    CHECK(sc_view_is_fit_scale(&a.view, a.raster->width,
+                               a.raster->height) == 0);
+    relayout_view(&a, 240, 144);
+    CHECK(fabs(a.view.scale - before) <= 1e-9 * before);
+
+    sc_app_close(&a);
+}
+
 void sc_tests_interaction(void)
 {
     write_ramp(TMPFILE, 256, 256);
 
     test_datasets();
+    test_first_layout();
     test_pan_zoom();
     test_appearance();
     test_marks();

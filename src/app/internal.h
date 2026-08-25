@@ -38,6 +38,11 @@ int  swipe_column(const sc_app *a);
 /* Frames the whole dataset. */
 void fit_view(sc_app *a);
 
+/* Resizes the framebuffer and settles what the view should show at the new
+   size.  Called when the terminal changes shape, and when it first says what
+   shape it is.  See the comment on the definition in draw.c. */
+void relayout_view(sc_app *a, int w, int h);
+
 /* The selection, ordered, in raster samples. */
 void region_box(const sc_app *a, double *x0, double *y0,
                 double *x1, double *y1);

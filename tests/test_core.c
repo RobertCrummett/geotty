@@ -193,6 +193,17 @@ static void test_view(void)
     sc_view_pan_screen(&v, 40, 0);
     CHECK(sc_view_is_fit(&v, 3000, 2400) == 0);
 
+    /* A pan is not a zoom, though, and a resize cares about the zoom.  The
+       looser question separates the two: panned, the scale is still the fit
+       scale; zoomed, it is not.  A resize asks this one, so that nudging a
+       fitted view does not cost it the refit -- see relayout_view. */
+    CHECK(sc_view_is_fit_scale(&v, 3000, 2400));
+    sc_view_zoom_at(&v, 0.5, 100, 100);
+    CHECK(sc_view_is_fit_scale(&v, 3000, 2400) == 0);
+    sc_view_fit(&v, 3000, 2400);
+    CHECK(sc_view_is_fit_scale(&v, 3000, 2400));
+    CHECK(sc_view_is_fit_scale(&v, 0, 2400) == 0);
+
     /* A degenerate raster is not a fit, rather than a division by zero. */
     CHECK(sc_view_is_fit(&v, 0, 2400) == 0);
 

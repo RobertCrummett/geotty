@@ -72,6 +72,22 @@ void sc_view_resize(sc_view *v, int w, int h);
    said how big a character cell is when the program starts. */
 int sc_view_is_fit(const sc_view *v, int64_t rw, int64_t rh);
 
+/* True when the *scale* is the one sc_view_fit would choose, wherever the
+   view happens to be centred.
+
+   This is the question a resize should ask, and asking the stricter one cost
+   a real bug: pan once and the view is no longer a fit, so a later resize
+   preserved its magnification instead of refitting -- and the first resize
+   every session is the one that replaces the provisional character cell with
+   the real one.  Pressing `j` in the first fifty milliseconds therefore left
+   the dataset drawn at two thirds of the window for the rest of the session,
+   photographed and measured in Windows Terminal.
+
+   Keeping the magnification is right for a view zoomed into a feature.  It is
+   wrong for a view showing the whole dataset that has merely been nudged, and
+   what makes it wrong is the scale, not the centre. */
+int sc_view_is_fit_scale(const sc_view *v, int64_t rw, int64_t rh);
+
 /* Sets scale to 1:1 about the viewport centre. */
 void sc_view_reset_zoom(sc_view *v);
 

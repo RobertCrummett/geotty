@@ -2367,14 +2367,7 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
     if (cfg->render_to) {
         int rw = cfg->render_w > 0 ? cfg->render_w : 1200;
         int rh = cfg->render_h > 0 ? cfg->render_h : 800;
-        int was_fit = sc_view_is_fit(&a->view, a->raster->width,
-                                     a->raster->height);
-
-        sc_image_resize(&a->img, rw, rh);
-        sc_view_resize(&a->view, a->img.w, a->img.h);
-        if (was_fit) fit_view(a);
-        sc_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
-        sc_view_clamp(&a->view, a->raster->width, a->raster->height);
+        relayout_view(a, rw, rh);
     }
 
     /* After the framebuffer has been sized, because turning the difference on
