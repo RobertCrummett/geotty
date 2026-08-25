@@ -409,11 +409,34 @@ These are the numbers a change must not regress:
 | | Budget | Now |
 |---|---|---|
 | Startup to first frame | < 200 ms | instant on a 21 GB file |
-| Frame, cached | < 16 ms | 3-6 ms (Kitty encode 2.9 ms) |
+| Frame, cached | < 16 ms | 3.7-3.8 ms |
 | Frame, cold at 1:1 | real data < 20 ms | 8-9 ms, resolved by 17-18 ms |
-| Frame, cold, Deflate GeoTIFF | real data < 20 ms | 6.5 ms, resolved by 40 ms |
 | Key to redraw | < 1 frame | met |
 | Memory | cache budget plus one frame | met, `--cache MB` |
+
+Every figure above was measured on `.rvr`, which is our own format and so the
+easiest possible case. These are the same measurements on GeoTIFFs GDAL wrote
+-- 4096x4096 float32, 256-pixel tiles, `gdaladdo` overviews -- panning at 1:1
+with two reader threads, which is what the viewer actually runs:
+
+| | to first pixels | fully resolved | mean frame |
+|---|---|---|---|
+| uncompressed, 85 MB | 7.1 ms | 12.6 ms | 10.3 ms |
+| Deflate + float predictor, 46 MB | 12.0 ms | 48.0 ms | 11.7 ms |
+
+**First pixels is the number that matters** and both are inside the 20 ms
+budget. The 48 ms is decompression of cold tiles finishing behind the frame,
+which no keystroke waits for -- and it is the price of the format, not of the
+viewer: the same data uncompressed resolves in a quarter of the time and takes
+twice the disk.
+
+One number here is worth watching rather than fixing. The mean frame is
+*higher* with workers than without -- 10.3 ms against 5.3 -- because with
+workers there are more frames of partly-loaded data, and drawing those goes
+through the coarser-level fallback rather than a straight hit. It is doing
+more work per frame in exchange for never blocking, which is the trade the
+whole design makes, and 10 ms is still inside the frame budget. If it ever is
+not, the fallback path is where to look.
 
 ## Known defects
 

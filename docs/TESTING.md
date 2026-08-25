@@ -215,6 +215,28 @@ the viewer says so at startup rather than letting it look like a mystery.
 
 ## Benchmarks
 
+### On a GeoTIFF rather than on our own format
+
+`.rvr` is the easiest possible case: our tiling, our layout, no compression.
+Numbers from it say what the renderer and cache cost and nothing about what a
+real file costs. To measure that, build one with GDAL and point `rvbench` at
+it. The source is a raw float32 block plus a `.vrt` header describing it,
+which is the cheapest way to hand GDAL 64 MB of floats:
+
+    python mkraw.py src.raw 4096          # numpy, writes src.raw and src.raw.vrt
+    gdal_translate -co TILED=YES -co BLOCKXSIZE=256 -co BLOCKYSIZE=256 \
+        src.raw.vrt plain.tif
+    gdal_translate -co TILED=YES -co BLOCKXSIZE=256 -co BLOCKYSIZE=256 \
+        -co COMPRESS=DEFLATE -co PREDICTOR=3 src.raw.vrt deflate.tif
+    gdaladdo -r average plain.tif 2 4 8 16
+    gdaladdo -r average deflate.tif 2 4 8 16
+
+    build\rvbench.exe --size 1600x900 --zoom 1 --pan --cache 64 --workers 2 deflate.tif
+
+`--workers 2` matters: without it the reads happen on the calling thread and
+the worst frame includes a decompression the viewer would never make anybody
+wait for. The numbers are in ROADMAP.md's budget table.
+
 `rvbench` renders frames without a terminal and can write the result as a
 PPM, so the render path can be timed and looked at in isolation.
 
