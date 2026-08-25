@@ -45,6 +45,9 @@ static const sc_cmd_doc CMDS[] = {
 {"diff",  2, "[on|off]",    "show one dataset minus the next",        ":diff"},
 {"ternary", 3, "[on|off]",  "three datasets as one colour image",
                             ":ter on"},
+{"hillshade", 3, "[on|off|grey]",
+                            "light the surface from a low sun -- s",
+                            ":hil az 45"},
 {"goto",  2, "X Y",         "centre on a position, degrees or file units",
                             ":goto 27.3S 147.3E"},
 {"gfx",   2, "BACKEND",     "choose the graphics backend by hand",
@@ -124,6 +127,8 @@ static const sc_key_doc KEYS[] = {
 {"A",           "back to the dataset's full range"},
 {"[  ]",        "narrow, widen the contrast window"},
 {"{  }",        "shift the contrast window down, up"},
+{"s",           "hillshade: off, into the colours, alone in grey"},
+{"S",           "turn the light 45 degrees; 2S turns it 90"},
 {"b",           "the colour scale on or off"},
 {"d",           "the distribution of the values on screen"},
 {"I",           "everything the file says about itself"},
@@ -154,6 +159,7 @@ static const sc_opt_doc OPTS[] = {
     { "--swipe",   0 },
     { "--diff",    0 },
     { "--ternary", 0 },
+    { "--hillshade", 0 },
     { "--cache",   1 },
     { "--workers", 1 },
     { "--gfx",     1 },
@@ -470,6 +476,101 @@ static const sc_help_topic TOPICS[] = {
 "question and one picture can only be one of them, so turning any of them\n"
 "on turns the others off.\n"},
 
+{"hillshade", 3, "Shaded relief",
+"The surface lit from a low sun, so that shape is read as shape instead of\n"
+"being inferred from colour.  It is the oldest trick in terrain drawing and\n"
+"it works on anything that varies smoothly across the ground, which is most\n"
+"potential-field and radiometric data.\n"
+"\n"
+"    s               off, then lit colour, then the light alone in grey\n"
+"    S               turn the light 45 degrees; 2S turns it 90\n"
+"    45s             a count on s sets the bearing instead: from the NE\n"
+"    :hillshade      the same three states; :hil will do\n"
+"    :hil grey       the light alone\n"
+"    :hil az 45      where the light comes from, degrees clockwise from N\n"
+"    :hil alt 30     how high it is above the horizon\n"
+"    :hil z 2        vertical exaggeration; :hil z auto measures one\n"
+"    rv --hillshade survey.rvr\n"
+"\n"
+"Two combinations, because they answer different questions.  Blended keeps\n"
+"the colours -- the value is still readable off the picture, darkened where\n"
+"the ground faces away from the light.  Grey throws the values away and\n"
+"shows only the shape, which is what to reach for when the question is\n"
+"about texture, fabric or the direction a lineament runs.\n"
+"\n"
+"Turning the light is the control worth pressing repeatedly.  A feature\n"
+"running along the light disappears in it -- that is a property of the\n"
+"lighting, not of the ground -- so a lineament seen at one bearing and not\n"
+"at another is a lineament, and one seen at every bearing is a feature.\n"
+"Nothing else tells the two apart.\n"
+"\n"
+"WHAT IT IS THE RELIEF OF\n"
+"\n"
+"The gradient is taken across the picture, at the overview level the view\n"
+"is drawn from, not across the file.  Zoomed out, that means it is the\n"
+"relief of the averaged surface: the slopes are gentler than the ground's\n"
+"and small features are not in it, because they are not on screen either.\n"
+"Shading the full-resolution data instead would draw relief the screen\n"
+"cannot show, which is aliasing noise into a landscape.  G, one sample per\n"
+"pixel, is where the shading is of the data itself.\n"
+"\n"
+"It sharpens as the tiles land, with the picture, for the same reason.\n"
+"\n"
+"Magnified past 1:1 the difference is taken over a whole sample rather\n"
+"than a pixel, or the shading would be a waffle iron: flat inside each\n"
+"nearest-neighbour block and a cliff at its edge.  At a magnification\n"
+"that is not a whole number of samples -- 6.7 screen pixels to a sample,\n"
+"say -- a faint grid remains, because a nearest-neighbour picture has a\n"
+"sample grid in it and a gradient finds edges.  It is the same grid the\n"
+"unshaded picture shows as a staircase, and it goes away at a whole\n"
+"number: 2, 4, 8 screen pixels to a sample.\n"
+"\n"
+"THE EXAGGERATION, AND WHY IT IS A CHOICE\n"
+"\n"
+"z is the ratio of the value's units to the ground's.  For elevation in\n"
+"metres on a metre grid it is 1 and the slope on screen is the real slope.\n"
+"For counts per second against metres there is no such number -- relief is\n"
+"a metaphor here -- so unless you name one, it is measured: the value that\n"
+"puts the steepest tenth of what is on screen at 45 degrees.  The status\n"
+"line shows it, with a star when the program chose it rather than you.\n"
+"\n"
+"    shade 315/45 z229* per metre\n"
+"\n"
+"A measured z is taken again when the zoom crosses into another overview\n"
+"level, and not while panning: relief that breathed as the view moved would\n"
+"be a picture changing while the data did not.\n"
+"\n"
+"A geotransform in degrees is converted to metres first, at the latitude in\n"
+"the middle of the view, and the status line says so.  Without that a z of\n"
+"1 would be wrong by a factor of about a hundred thousand, and wrong by\n"
+"different factors east and north, which tilts the light rather than merely\n"
+"exaggerating it -- a plausible picture of a survey nobody flew.  A file\n"
+"with no geotransform at all has no ground and no north: the gradient is\n"
+"per sample, the status line says \"per sample\", and up the screen is taken\n"
+"to be north so the default light still arrives from the top left.\n"
+"\n"
+"NODATA AND EDGES\n"
+"\n"
+"A sample with no value is not shaded and keeps the nodata colour; a hole\n"
+"is not a flat plain.  Nor does it enter its neighbours' gradients -- they\n"
+"are differenced one-sidedly against what is really there.  The edge of the\n"
+"raster is the same case as the edge of a hole, so neither draws a rim that\n"
+"is not in the data.\n"
+"\n"
+"WHAT IT DOES NOT DO\n"
+"\n"
+"The colour bar describes level ground only.  Once the light is blended in,\n"
+"a colour is a value and a slope together, and the bar cannot say which --\n"
+"read exact values off the readout, or press s again.  In grey there is\n"
+"no colour bar at all, because there are no values on the screen for it\n"
+"to be a legend for.  The distance scale stays in both.\n"
+"\n"
+"It is not drawn across a swipe or under a ternary image, which compose\n"
+"their pixels from two and three datasets; :diff can be shaded, and the\n"
+"relief is then the relief of the difference.\n"
+"\n"
+"See also  :h display  :h modes  :h inspect\n"},
+
 {"mouse", 3, "The mouse",
 "Optional, but it works.\n"
 "\n"
@@ -672,6 +773,8 @@ static const sc_help_topic TOPICS[] = {
 "    --diff              start showing the first dataset minus the second\n"
 "    --ternary           start with the first three datasets composed as\n"
 "                        one radiometric image  (:h ternary)\n"
+"    --hillshade         start with the surface lit from a low sun\n"
+"                        (:h hillshade)\n"
 "    --cache MB          tile cache budget, default 256, at least 1\n"
 "    --workers N         tile reader threads, default 2; 0 reads on the\n"
 "                        main thread, which is only useful for debugging;\n"

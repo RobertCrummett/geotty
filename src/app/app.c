@@ -196,6 +196,23 @@ void ensure_channels(sc_app *a, size_t n)
     a->dcap = n;
 }
 
+/* The same, for the shading: one value and one lit fraction per framebuffer
+ * pixel.
+ *
+ * Separate from the three above because the shading is not exclusive with
+ * them -- a difference can be shaded, and the difference is already using
+ * dbuf for its result -- and because it is only allocated by a session that
+ * asks for it. */
+void ensure_shade(sc_app *a, size_t n)
+{
+    if (n <= a->shcap && a->vbuf && a->shbuf) return;
+    free(a->vbuf);
+    free(a->shbuf);
+    a->vbuf = sc_xmalloc(n * sizeof *a->vbuf);
+    a->shbuf = sc_xmalloc(n * sizeof *a->shbuf);
+    a->shcap = n;
+}
+
 static int diff_range(sc_app *a, double plo, double phi)
 {
     enum { MAXS = 128 * 128 };
@@ -728,6 +745,45 @@ static void unescape_bars(char *s)
     *w = 0;
 }
 
+/* The compass point a bearing falls in, for the message that confirms it.
+   "az 315" is a number; "az 315 (northwest)" is the thing the user meant, and
+   it is how a wrapped or mistyped bearing gets noticed. */
+static const char *compass_name(double az)
+{
+    static const char *const N[] = {"north", "northeast", "east", "southeast",
+                                    "south", "southwest", "west", "northwest"};
+    int i = (int)((az + 22.5) / 45.0) & 7;
+    return N[i];
+}
+
+/* What the shading is, said the same way wherever it is switched.
+ *
+ * Three callers -- the key, the command and the startup option -- and the
+ * sentence has to carry the exaggeration, because unless the user named one
+ * the program chose it and a chosen number nobody sees is a picture nobody
+ * can check.  The number is only known after a frame has measured it, so a
+ * session that has not drawn yet says what it will do rather than inventing
+ * a figure. */
+static void shade_status(sc_app *a)
+{
+    if (!a->shade) { status(a, "hillshade off"); return; }
+    /* On, and not drawn, is the case worth saying out loud: turning it on
+       under a picture composed from several datasets otherwise looks like a
+       key that did nothing. */
+    if (!shade_applies(a)) {
+        status(a, "hillshade is on and is not drawn %s -- it composes its "
+                  "pixels from more than one dataset",
+               a->ternary ? "under a ternary image" : "across a swipe");
+        return;
+    }
+    status(a, "hillshade %s, light from the %s at %.0f degrees; "
+              "%s   (:h hillshade)",
+           a->shade == SC_SHADE_GREY ? "grey -- the light alone"
+                                     : "blended into the colours",
+           compass_name(a->shade_az), a->shade_alt,
+           a->shade_z > 0.0 ? "z as told" : "z measured from what is on screen");
+}
+
 int sc_app_command(sc_app *a, const char *line)
 {
     char verb[32];
@@ -1075,6 +1131,76 @@ int sc_app_command(sc_app *a, const char *line)
             status(a, "ternary off");
         }
         a->dirty = 1;
+        return 0;
+    }
+    if (strcmp(verb, "hillshade") == 0) {
+        char what[16] = {0};
+        double v;
+
+        /* One command with a handful of settings rather than four commands.
+           They are only ever used together -- turning the shading on and then
+           deciding the light -- and four verbs would spend four abbreviations
+           on one feature. */
+        if (sscanf(rest, "%15s", what) == 1 &&
+            (strcmp(what, "az") == 0 || strcmp(what, "alt") == 0 ||
+             strcmp(what, "z") == 0)) {
+            const char *arg = rest + strlen(what);
+
+            while (*arg == ' ') arg++;
+            if (strcmp(what, "z") == 0 && strcmp(arg, "auto") == 0) {
+                a->shade_z = 0.0;
+                a->shade_z_used = 0.0;      /* measure it again */
+                a->dirty = 1;
+                status(a, "hillshade z auto");
+                return 0;
+            }
+            if (parse_double(arg, &v) != 0) {
+                status(a, "usage: hillshade %s N%s", what,
+                       strcmp(what, "z") == 0 ? "   (or auto)" : "   (degrees)");
+                return -1;
+            }
+            if (strcmp(what, "az") == 0) {
+                /* Wrapped rather than refused: 360 and -45 are both things
+                   somebody means, and a compass has no ends. */
+                v = fmod(v, 360.0);
+                if (v < 0.0) v += 360.0;
+                a->shade_az = v;
+                status(a, "hillshade az %.0f   (%s)", v, compass_name(v));
+            } else if (strcmp(what, "alt") == 0) {
+                if (v < 0.0 || v > 90.0) {
+                    status(a, "hillshade alt is degrees above the horizon, "
+                              "0 to 90");
+                    return -1;
+                }
+                a->shade_alt = v;
+                status(a, "hillshade alt %.0f", v);
+            } else {
+                if (!(v > 0.0)) {
+                    status(a, "hillshade z must be positive; "
+                              "hillshade z auto measures one");
+                    return -1;
+                }
+                a->shade_z = v;
+                status(a, "hillshade z %g", v);
+            }
+            if (!a->shade) a->shade = SC_SHADE_BLEND;
+            a->dirty = 1;
+            return 0;
+        }
+
+        if (strcmp(rest, "off") == 0)        a->shade = SC_SHADE_OFF;
+        else if (strcmp(rest, "grey") == 0 ||
+                 strcmp(rest, "gray") == 0)  a->shade = SC_SHADE_GREY;
+        else if (strcmp(rest, "on") == 0 ||
+                 strcmp(rest, "blend") == 0) a->shade = SC_SHADE_BLEND;
+        else if (!*rest)
+            a->shade = a->shade ? SC_SHADE_OFF : SC_SHADE_BLEND;
+        else {
+            status(a, "hillshade on | off | grey | az DEG | alt DEG | z N");
+            return -1;
+        }
+        a->dirty = 1;
+        shade_status(a);
         return 0;
     }
     if (strcmp(verb, "swipe") == 0) {
@@ -1943,6 +2069,43 @@ static void handle_char(sc_app *a, int ch, int mods)
 
     case 'g': a->pending_op = 'g'; break;
     case 'G': set_jump(a); a->view.scale = 1.0; after_move(a); break;
+    case 's':
+        /* Off, then lit colour, then the light alone.  Three states on one
+           key because they are three answers to one question -- "what does
+           the surface look like" -- and the middle one is the one most
+           sessions stop at.  A count sets the bearing instead: 45s lights it
+           from the northeast, which is the adjustment a reader makes over and
+           over while deciding whether a lineament is real. */
+        if (count > 0) {
+            char cmd[48];
+            snprintf(cmd, sizeof cmd, "hillshade az %d", count % 360);
+            sc_app_command(a, cmd);
+            break;
+        }
+        a->shade = a->shade == SC_SHADE_OFF   ? SC_SHADE_BLEND
+                 : a->shade == SC_SHADE_BLEND ? SC_SHADE_GREY
+                                              : SC_SHADE_OFF;
+        a->dirty = 1;
+        shade_status(a);
+        break;
+    case 'S':
+        /* Turns the light, by 45 degrees a press and a count of them at once.
+           A different action from `s` rather than a louder one, which is what
+           shift is for -- and it is the one hillshade control worth a key,
+           because a feature running along the light disappears in it and the
+           only way to know is to move the light. */
+        {
+            char cmd[48];
+            /* Eight forty-fives is a full turn, so a count is taken modulo
+               eight -- which is also what keeps 45 * count inside an int for
+               a count somebody leant on the keyboard to produce. */
+            int  n = (count > 0 ? count : 1) % 8;
+            snprintf(cmd, sizeof cmd, "hillshade az %d",
+                     ((int)a->shade_az + 45 * n) % 360);
+            if (!a->shade) a->shade = SC_SHADE_BLEND;
+            sc_app_command(a, cmd);
+        }
+        break;
     case 'b':
         a->colorbar = !a->colorbar;
         a->dirty = 1;
@@ -2420,6 +2583,15 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
        a picture, and this is meant to be data. */
     a->colorbar = 1;
     a->swipe_at = 0.5;
+    /* Northwest and forty-five degrees, which is what every shaded-relief map
+       since the nineteenth century has used.  It is a convention rather than
+       a physical fact -- the sun is never in the north in the northern
+       hemisphere -- and it exists because the eye reads a lit-from-above
+       picture as raised and a lit-from-below one as sunken, and the top left
+       is where "above" is on a page. */
+    a->shade_az = 315.0;
+    a->shade_alt = 45.0;
+    a->shade_z = 0.0;                     /* from the data */
     a->swipe = cfg->swipe && a->nds > 1;
     a->clip_lo = a->ds[0].clip_lo;
     a->clip_hi = a->ds[0].clip_hi;
@@ -2504,6 +2676,7 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
             goto fail;
         }
     }
+    if (cfg->hillshade) sc_app_command(a, "hillshade on");
     if (cfg->diff && a->nds > 1) sc_app_command(a, "diff on");
     if (cfg->ternary && a->nds > 2) sc_app_command(a, "ternary on");
 
@@ -2766,6 +2939,10 @@ void sc_app_close(sc_app *a)
     free(a->tbuf);
     a->dbuf = a->dtmp = a->tbuf = NULL;
     a->dcap = 0;
+    free(a->vbuf);
+    free(a->shbuf);
+    a->vbuf = a->shbuf = NULL;
+    a->shcap = 0;
     if (a->gfx) {
         if (a->term_active) {
             sc_buf_clear(&a->out);

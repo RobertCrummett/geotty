@@ -13,6 +13,7 @@
 #include "data/raster.h"
 #include "data/tilecache.h"
 #include "platform/platform.h"
+#include "render/hillshade.h"
 #include "render/render.h"
 #include "terminal/gfx.h"
 #include "terminal/term.h"
@@ -36,6 +37,12 @@ static const char USAGE[] =
     "  --pan           pan between frames instead of redrawing the same view\n"
     "  --cmap NAME     colormap (default viridis)\n"
     "  --auto          contrast from the visible samples, not the whole file\n"
+    "  --hillshade [grey]  light the surface, which is a second pass over\n"
+    "                  the tiles and a gradient per pixel -- off by default\n"
+    "                  and the reason this option exists is that it is not\n"
+    "                  free\n"
+    "  --shade-z N     vertical exaggeration; the default is measured from\n"
+    "                  the frame, once, as the viewer does\n"
     "  --cache MB      tile cache budget (default 256)\n"
     "  --workers N     tile reader threads (default 0, synchronous)\n"
     "  --gfx BACKEND   also time encoding the frame: kitty, sixel, iterm,\n"
@@ -90,6 +97,13 @@ int main(int argc, char **argv)
     const char *gfx_name = NULL;
     const char *colors_name = NULL;
     int w = 1200, h = 800, frames = 30, pan = 0, autorange = 0, workers = 0;
+    int shade = 0;               /* 0 off, 1 blended, 2 grey */
+    double shade_z = 0.0;        /* 0: measure one, as the viewer does */
+    float *vals = NULL, *shbuf = NULL;
+    sc_light light;
+    char  unit[96] = "";
+    int   shade_step = 1;
+    uint64_t shade_total = 0;
     /* A terminal, rather than a framebuffer.  Zero means none was asked for. */
     int cells_c = 0, cells_r = 0, cell_w = 9, cell_h = 17;
     double zoom = 0.0, cx = -1, cy = -1;
@@ -120,6 +134,15 @@ int main(int argc, char **argv)
         }
         else if (strcmp(a, "--pan") == 0) pan = 1;
         else if (strcmp(a, "--auto") == 0) autorange = 1;
+        else if (strcmp(a, "--hillshade") == 0) {
+            shade = 1;
+            if (i + 1 < argc && strcmp(argv[i + 1], "grey") == 0) {
+                shade = 2;
+                i++;
+            }
+        }
+        else if (strcmp(a, "--shade-z") == 0 && i + 1 < argc)
+            shade_z = atof(argv[++i]);
         else if (strcmp(a, "--workers") == 0 && i + 1 < argc) {
             /* The same cap the cache applies, so the number this prints in
                its report is the number of threads that existed. */
@@ -212,6 +235,28 @@ int main(int argc, char **argv)
     printf("view %dx%d  scale %.4g  level %d  range [%.6g, %.6g]\n",
            w, h, v.scale, sc_view_level(&v, r->nlevels), o.vmin, o.vmax);
 
+    /* The shading needs a value per framebuffer pixel and a lit fraction per
+       framebuffer pixel, which is what the viewer allocates too. */
+    if (shade) {
+        vals = sc_xmalloc((size_t)w * h * sizeof *vals);
+        shbuf = sc_xmalloc((size_t)w * h * sizeof *shbuf);
+        light.azimuth = 315.0;
+        light.altitude = 45.0;
+        light.z = shade_z;
+        shade_step = sc_hillshade_geometry(&light, &r->gt, r->crs, &v,
+                                           sc_view_level(&v, r->nlevels),
+                                           unit, sizeof unit);
+        if (!(light.z > 0.0)) {
+            /* Measured once, off the first frame, exactly as the viewer
+               measures it -- and not counted in the per-frame time, because
+               the viewer does not pay it per frame either. */
+            sc_render_values(vals, w, h, c, r, &v);
+            light.z = sc_hillshade_auto_z(vals, w, h, shade_step, &light, 90.0);
+        }
+        printf("hillshade %s  light 315/45  z %.4g  step %d  %s\n",
+               shade == 2 ? "grey" : "blended", light.z, shade_step, unit);
+    }
+
     for (int f = 0; f < frames; f++) {
         uint64_t dt;
         if (pan) sc_view_pan_screen(&v, w * 0.05, 0);
@@ -226,6 +271,18 @@ int main(int argc, char **argv)
             sc_cache_drain(c);
             sc_render(&img, c, r, &v, &o);
         }
+        /* Timed inside the frame, and separately, because the whole point
+           of measuring it is to know what the shading costs rather than
+           what a shaded frame costs. */
+        if (shade) {
+            uint64_t s0 = sc_time_ns();
+
+            sc_render_values(vals, w, h, c, r, &v);
+            sc_hillshade_buffer(shbuf, vals, w, h, shade_step, &light);
+            if (shade == 2) sc_hillshade_grey(&img, shbuf);
+            else            sc_hillshade_blend(&img, shbuf);
+            shade_total += sc_time_ns() - s0;
+        }
         dt = sc_time_ns() - t0;
         total += dt;
         if (f == 0) first = dt;
@@ -235,6 +292,9 @@ int main(int argc, char **argv)
     sc_cache_get_stats(c, &st);
     printf("%d frames: mean %.2f ms, worst %.2f ms\n", frames,
            (double)total / frames / 1e6, (double)worst / 1e6);
+    if (shade)
+        printf("  of which shading: %.2f ms a frame\n",
+               (double)shade_total / frames / 1e6);
     printf("cold first frame: %.2f ms to something on screen, "
            "%.2f ms to fully resolved  (%d workers)\n",
            (double)first_nowait / 1e6, (double)first / 1e6, workers);

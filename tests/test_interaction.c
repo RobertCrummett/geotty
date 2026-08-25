@@ -1548,6 +1548,7 @@ static unsigned app_fingerprint(const sc_app *a)
     MIX(a->panel); MIX(a->help_top); MIX(a->help_kind);
     MIX(a->colorbar); MIX(a->hist); MIX(a->swipe); MIX(a->swipe_at);
     MIX(a->diff); MIX(a->cur); MIX(a->quit);
+    MIX(a->shade); MIX(a->shade_az); MIX(a->shade_alt); MIX(a->shade_z);
     MIX(a->visual); MIX(a->line_mode);
     MIX(a->anchor_x); MIX(a->anchor_y); MIX(a->cur_x); MIX(a->cur_y);
     MIX(a->count); MIX(a->pending_op); MIX(a->cmd_mode); MIX(a->cmdlen);
@@ -5498,6 +5499,229 @@ static void test_blind_backend(void)
     sc_app_close(&a);
 }
 
+
+/* Shaded relief, from the keys down to the pixels.
+ *
+ * The fixture is a plane -- every sample is x + y -- with a disc of nodata
+ * punched out of it.  A plane is the surface whose shading has an answer that
+ * can be checked without computing it: the gradient is the same everywhere,
+ * so every lit pixel in the frame is the same grey, and every way the
+ * implementation could go wrong at a boundary shows up as a pixel that is
+ * not.  A one-sided difference taken against nodata, a NaN leaking into a
+ * neighbour, a rim drawn around the hole, an edge of the raster shaded
+ * differently from the middle: each of those is a second grey in a picture
+ * that should have one. */
+static void write_plane_hole(const char *path, int64_t w, int64_t h)
+{
+    sc_rvr_spec    spec;
+    sc_rvr_writer *wr;
+    char           err[256] = {0};
+    double        *row = sc_xmalloc((size_t)w * sizeof *row);
+    int64_t        x, y;
+
+    memset(&spec, 0, sizeof spec);
+    spec.width = w;
+    spec.height = h;
+    spec.dt = SC_DT_F32;
+    spec.tile_w = spec.tile_h = 32;
+    spec.crs = "EPSG:32755";
+    spec.gt.a[0] = 100000.0; spec.gt.a[1] = 10.0; spec.gt.a[2] = 0;
+    spec.gt.a[3] = 200000.0; spec.gt.a[4] = 0;    spec.gt.a[5] = -10.0;
+    spec.has_nodata = 1;
+    spec.nodata = -9999.0;
+
+    wr = sc_rvr_create(path, &spec, err, sizeof err);
+    if (!wr) { printf("  setup failed: %s\n", err); free(row); return; }
+    for (y = 0; y < h; y++) {
+        for (x = 0; x < w; x++) {
+            double dx = (double)x - w / 2, dy = (double)y - h / 2;
+
+            row[x] = dx * dx + dy * dy < 100.0 ? -9999.0 : (double)(x + y);
+        }
+        sc_rvr_write_row(wr, row);
+    }
+    sc_rvr_finish(wr, err, sizeof err);
+    free(row);
+}
+
+/* How many distinct colours the frame holds, and the two commonest of them.
+   Returns the count, capped. */
+static int frame_colours(const sc_app *a, unsigned *seen, int max)
+{
+    size_t i, n = (size_t)a->img.w * a->img.h;
+    int    k = 0, j;
+
+    for (i = 0; i < n; i++) {
+        unsigned c = ((unsigned)a->img.rgb[i * 3] << 16) |
+                     ((unsigned)a->img.rgb[i * 3 + 1] << 8) |
+                      (unsigned)a->img.rgb[i * 3 + 2];
+
+        for (j = 0; j < k; j++) if (seen[j] == c) break;
+        if (j == k && k < max) seen[k++] = c;
+    }
+    return k;
+}
+
+static void test_hillshade(void)
+{
+    sc_app   a;
+    sc_buf   out;
+    unsigned seen[16];
+    int      n;
+    unsigned lit_at_0, lit_at_180;
+
+    sc_test_group("shaded relief");
+    write_plane_hole(TMPFILE, 256, 256);
+    if (open_app(&a) != 0) return;
+    memset(&out, 0, sizeof out);
+
+    /* Off until asked for: this changes what a colour means, so it is not
+       something to arrive already on. */
+    CHECK(a.shade == SC_SHADE_OFF);
+
+    /* One key, three states, in the order a session wants them. */
+    keys(&a, "s");
+    CHECK(a.shade == SC_SHADE_BLEND);
+    CHECK(a.status[0] != 0);
+    keys(&a, "s");
+    CHECK(a.shade == SC_SHADE_GREY);
+    keys(&a, "s");
+    CHECK(a.shade == SC_SHADE_OFF);
+
+    CHECK(sc_app_command(&a, "hil grey") == 0);
+    CHECK(a.shade == SC_SHADE_GREY);
+    CHECK(sc_app_command(&a, "hillshade off") == 0);
+    CHECK(a.shade == SC_SHADE_OFF);
+
+    /* Naming the light turns the light on.  Setting a bearing and seeing
+       nothing happen would be a command that did what it said and nothing
+       the user wanted. */
+    CHECK(sc_app_command(&a, "hillshade az 45") == 0);
+    CHECK(a.shade != SC_SHADE_OFF);
+    CHECK_NEAR(a.shade_az, 45.0, 1e-9);
+    /* A compass has no ends. */
+    CHECK(sc_app_command(&a, "hillshade az 400") == 0);
+    CHECK_NEAR(a.shade_az, 40.0, 1e-9);
+    CHECK(sc_app_command(&a, "hillshade az -45") == 0);
+    CHECK_NEAR(a.shade_az, 315.0, 1e-9);
+    /* An altitude does. */
+    CHECK(sc_app_command(&a, "hillshade alt 30") == 0);
+    CHECK_NEAR(a.shade_alt, 30.0, 1e-9);
+    CHECK(sc_app_command(&a, "hillshade alt 120") != 0);
+    CHECK_NEAR(a.shade_alt, 30.0, 1e-9);
+    CHECK(sc_app_command(&a, "hillshade alt 45") == 0);
+    CHECK(sc_app_command(&a, "hillshade z -1") != 0);
+    CHECK(sc_app_command(&a, "hillshade z 2") == 0);
+    CHECK_NEAR(a.shade_z, 2.0, 1e-9);
+    CHECK(sc_app_command(&a, "hillshade z auto") == 0);
+    CHECK(a.shade_z == 0.0);
+    CHECK(sc_app_command(&a, "hillshade sideways") != 0);
+
+    /* Shift turns the light rather than repeating what s did, and a count is
+       how far it turns -- which is the rule the whole key table follows. */
+    CHECK(sc_app_command(&a, "hillshade az 0") == 0);
+    keys(&a, "S");
+    CHECK_NEAR(a.shade_az, 45.0, 1e-9);
+    keys(&a, "2S");
+    CHECK_NEAR(a.shade_az, 135.0, 1e-9);
+    keys(&a, "45s");
+    CHECK_NEAR(a.shade_az, 45.0, 1e-9);
+    /* And `.` replays it. */
+    keys(&a, "S");
+    keys(&a, ".");
+    CHECK_NEAR(a.shade_az, 135.0, 1e-9);
+
+    /* ---- the picture ------------------------------------------------ */
+
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+    CHECK(a.img.w > 8 && a.img.h > 8);
+    CHECK(sc_app_command(&a, "zoom 1") == 0);
+    CHECK(sc_app_command(&a, "bar off") == 0);
+    CHECK(sc_app_command(&a, "hillshade az 315 | hillshade grey") == 0);
+    sc_app_render(&a);
+
+    /* Two colours and no more: the plane, lit once, and the hole.  Every
+       boundary in the frame is in this assertion -- the rim of the hole and
+       the edge of the raster both have to come out the same grey as the
+       middle, because on a plane a one-sided difference is the same number
+       as a central one. */
+    n = frame_colours(&a, seen, 16);
+    if (n != 2)
+        printf("  %d colours in a frame that should hold two\n", n);
+    CHECK(n == 2);
+    CHECK(seen[0] == 0x28282e || seen[1] == 0x28282e);   /* the nodata grey */
+    lit_at_0 = seen[0] == 0x28282e ? seen[1] : seen[0];
+
+    /* Turning the light changes the picture.  If it did not, nothing above
+       would be measuring the lighting at all. */
+    CHECK(sc_app_command(&a, "hillshade az 135") == 0);
+    sc_app_render(&a);
+    n = frame_colours(&a, seen, 16);
+    CHECK(n == 2);
+    lit_at_180 = seen[0] == 0x28282e ? seen[1] : seen[0];
+    CHECK(lit_at_0 != lit_at_180);
+
+    /* Blended, the hole still keeps its own colour rather than being lit as
+       though it were level ground. */
+    CHECK(sc_app_command(&a, "hillshade blend") == 0);
+    sc_app_render(&a);
+    n = frame_colours(&a, seen, 16);
+    CHECK(n == 2);
+    CHECK(seen[0] == 0x28282e || seen[1] == 0x28282e);
+
+    /* With the scales back on, the colour ramp is drawn beside a blended
+       picture and not beside a grey one.  Grey has thrown the values away,
+       so a ramp beside it would be a legend for a picture that is not on the
+       screen -- the same reason a ternary image has none.  Counted rather
+       than looked for: the ramp is 256 colours and the distance scale, which
+       stays in both, is two or three. */
+    CHECK(sc_app_command(&a, "bar on") == 0);
+    sc_app_render(&a);
+    CHECK(frame_colours(&a, seen, 16) == 16);      /* the ramp, capped */
+    CHECK(sc_app_command(&a, "hillshade grey") == 0);
+    sc_app_render(&a);
+    CHECK(frame_colours(&a, seen, 16) < 8);
+    CHECK(sc_app_command(&a, "hillshade blend | bar off") == 0);
+    sc_app_render(&a);
+
+    /* And the status line says what it is doing, including the exaggeration
+       it chose, which is the number nobody can check unless it is shown. */
+    /* The message the last command left wins over the readout until the next
+       keystroke, so it goes first -- exactly as a redraw after a key does. */
+    a.status[0] = 0;
+    sc_buf_clear(&out);
+    CHECK(sc_app_print(&a, "status", &out) == 0);
+    CHECK(memmem_ascii(out.data, out.len, "shade 135/45"));
+    CHECK(memmem_ascii(out.data, out.len, "per metre"));
+    /* On this plane the gradient is a metre in ten east and a metre in ten
+       times the pixel aspect north, so the exaggeration that calls it 45
+       degrees is between seven and nine.  Checked as a range rather than a
+       number because the aspect belongs to the backend; what is being
+       asserted is that a measurement happened and reached the line. */
+    {
+        char want[32];
+
+        CHECK(a.shade_z_used > 7.0 && a.shade_z_used < 9.0);
+        /* And the number on the line is that number, with the star that says
+           the program picked it rather than the user. */
+        snprintf(want, sizeof want, "z%.3g*", a.shade_z_used);
+        CHECK(memmem_ascii(out.data, out.len, want));
+    }
+
+    /* A named exaggeration is not starred; a measured one is. */
+    CHECK(sc_app_command(&a, "hillshade z 3") == 0);
+    sc_app_render(&a);
+    a.status[0] = 0;
+    sc_buf_clear(&out);
+    CHECK(sc_app_print(&a, "status", &out) == 0);
+    CHECK(memmem_ascii(out.data, out.len, "z3 "));
+    CHECK(!memmem_ascii(out.data, out.len, "z3*"));
+
+    sc_buf_free(&out);
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 void sc_tests_interaction(void)
 {
     write_ramp(TMPFILE, 256, 256);
@@ -5540,6 +5764,7 @@ void sc_tests_interaction(void)
     test_degenerate_geotransform();
     test_flat_raster_range();
     test_all_nodata();
+    test_hillshade();
     test_manual_fits_eighty();
     test_panels_fit_eighty();
     test_command_too_long();

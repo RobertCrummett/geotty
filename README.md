@@ -137,6 +137,8 @@ viewer has to sample the full-resolution data to draw a zoomed-out view.
 | `tab`          | next dataset (shift-tab for the previous)       |
 | `w`            | swipe: two datasets split by a line             |
 | `<` `>`        | move the swipe line                             |
+| `s`            | hillshade: off, into the colours, alone in grey |
+| `S`            | turn the light 45 degrees (`2S` turns it 90)    |
 | `b`            | colour scale on or off                          |
 | `d`            | the distribution of the values on screen        |
 | `I`            | everything the file says about itself           |
@@ -321,6 +323,8 @@ its argument is keys, and a bar could be one. A literal bar elsewhere is `\|`.
     :swipe [on|off|0..1]      compare two of them across a line
     :di[ff] [on|off]          one dataset minus the next
     :tern[ary] [on|off]       three datasets as one radiometric image
+    :hil[lshade] [on|off|grey]  light the surface from a low sun
+    :hil az D  :hil alt D     where the light is; :hil z N|auto
     :r[ange] MIN MAX          set the colour range explicitly
     :a[uto] [LOW HIGH]        auto contrast by percentile (default 2 98)
     :z[oom] SCALE             raster pixels per screen pixel
@@ -348,6 +352,7 @@ its argument is keys, and a bar could be one. A literal bar elsewhere is `\|`.
     --swipe           start with two datasets split by a line
     --diff            start showing the first dataset minus the second
     --ternary         compose the first three as one radiometric image
+    --hillshade       light the surface from a low sun
     --render FILE.png write one frame and exit; no terminal needed
     --size WxH        pixels for --render (default 1200x800)
     --gfx BACKEND     kitty, sixel, iterm, sextant, quadrant or ansi
@@ -432,6 +437,48 @@ working on.
 A pixel needs a value in all three. Two counts and a hole is not a ternary
 colour, so it draws as nodata -- for the same reason a difference against
 nothing is not zero.
+
+## Shaded relief
+
+`s` lights the surface from a low sun, so shape is read as shape rather than
+inferred from colour. Press it again for the light alone in grey, again for
+off. `S` turns the light by 45 degrees, `2S` by 90.
+
+    rv --hillshade survey.rvr
+    rv --render fig.png --cmd "hillshade grey | hillshade az 45" survey.tif
+
+Turning the light is the control worth pressing repeatedly: a feature running
+*along* the light disappears in it, which is a property of the lighting and
+not of the ground. A lineament seen at one bearing and not another is a
+lineament; one seen at every bearing is a feature.
+
+Two honest caveats, both of which the status line and `:h hillshade` state.
+
+**It is the relief of what is on screen.** The gradient is taken across the
+picture at the overview level the view is drawn from, so zoomed out it
+describes the averaged surface -- gentler than the ground, without the small
+features, because those are not on screen either. Shading the full-resolution
+data instead would draw relief the screen cannot show. `G` is where the
+shading is of the data itself.
+
+**The vertical exaggeration is a choice unless your values are a height.**
+`z` is the ratio of the value's units to the ground's: 1 for elevation in
+metres on a metre grid, and undefined for counts per second against metres,
+where relief is a metaphor. So unless you name one with `:hil z N`, it is
+measured -- the value putting the steepest tenth of the frame at 45 degrees --
+and the status line shows it with a star to say the program chose it:
+
+    shade 315/45 z229* per metre
+
+A geotransform in degrees is converted to metres first, at the latitude in
+the middle of the view, and the line says so. Without that, a `z` of 1 would
+be out by a factor of about a hundred thousand and out by different factors
+east and north, which tilts the light rather than merely exaggerating it -- a
+plausible picture of a survey nobody flew.
+
+Nodata is not shaded and does not enter its neighbours' gradients; the edge
+of the raster is the same case as the edge of a hole, so neither draws a rim
+that is not in the data.
 
 ## Perceptually uniform colour maps
 

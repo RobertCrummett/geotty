@@ -431,6 +431,65 @@ fallback, and ending a run on the base-level tile boundary -- and it is now
 written once for both. Measured before and after: 3.75 ms against 3.77, so the
 factoring was free.
 
+**Shaded relief is done.** `s` cycles off, blended into the colours, and the
+light alone in grey; `S` turns the light, which is the control worth pressing
+repeatedly because a feature running along the light disappears in it.
+`render/hillshade.c` is the whole of it: a gradient, a normal, a dot product.
+
+Two decisions in it were the work, and both are the kind that produce a
+plausible picture rather than an error when taken wrongly.
+
+*What is shaded* is the resampled framebuffer at the overview level the view
+is drawn from, not the file. At the scale the viewer draws, one framebuffer
+pixel is about one sample of that level, so a difference across the picture is
+a difference between neighbouring samples of the data on screen -- and shading
+level 0 at 1:256 would be drawing relief the screen cannot show, which is
+aliasing noise into a landscape. The cost is stated rather than hidden: zoomed
+out, the shading is the relief of the averaged surface. It also refines with
+the picture, for free. Magnified past 1:1 the difference is taken over a whole
+sample rather than a pixel, or the gradient would be zero inside each
+nearest-neighbour block and enormous at its edges -- a waffle iron drawn from
+the resampling.
+
+*What a ground unit is* has three answers and the middle one is dangerous. A
+projected grid is metres. A **geographic** grid is degrees, and an
+exaggeration computed against degrees is out by a factor of about a hundred
+thousand -- and out by different factors east and north, which tilts the light
+rather than merely over-driving it. So the spacing is converted at the
+latitude in the middle of the view and the status line says that it happened.
+A file with no geotransform has no ground and no north: the gradient is per
+sample, up the screen stands in for north, and the line says "per sample". A
+north-up geotransform has a *negative* north-per-row, and taking its magnitude
+would light the picture from the opposite side with nothing on screen to say
+so; `sc_hillshade_geometry` is a separate function with a test for exactly
+that reason.
+
+And the exaggeration itself is a choice whenever the values are not a height.
+For counts per second against metres no honest `z` exists, so unless one is
+named it is measured -- the value putting the steepest tenth of the frame at
+45 degrees -- taken again when the zoom crosses into another overview level
+and not while panning, and shown in the status line with a star saying the
+program chose it.
+
+Measured, at 1200x800 on `data/survey.rvr`, with `rvbench --hillshade`:
+
+| | mean frame | of which shading |
+|---|---|---|
+| off | 3.34 ms | -- |
+| blended | 13.00 ms | 9.70 ms |
+| grey, 1:1 | 16.87 ms | 12.05 ms |
+
+Nine to twelve milliseconds is real, and it is the price of a second walk over
+the tiles plus a gradient and a lit fraction for every pixel. Two things about
+it. It is paid only when the shading is on -- the unshaded frame measured 3.34
+ms against 3.29 before this landed. And the first version was 20.4 ms rather
+than 13.0: `sin` and `cos` of the azimuth and the altitude were being computed
+per pixel, four transcendental calls a pixel all answering the same question,
+which hoisting out of the loop removed. What is left is the per-pixel work
+itself; going further would mean single precision or SIMD in the one loop that
+is currently readable, and the frame it sits inside costs 35 ms to write to
+WezTerm anyway.
+
 What remains in Phase D is **splits** -- two independently navigable panes,
 where the view becomes per-pane. `CLAUDE.md` requires writing down what breaks
 before building it, and that is now

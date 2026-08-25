@@ -46,6 +46,7 @@ add_library(scintilla_core STATIC
     src/data/tilecache.c
     src/render/cet.c
     src/render/colormap.c
+    src/render/hillshade.c
     src/render/render.c
     src/ui/view.c
     src/terminal/term.c

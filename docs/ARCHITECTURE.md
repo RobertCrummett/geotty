@@ -14,7 +14,7 @@ Dependencies point downward only. Nothing above `platform/` includes
       help.c      the command table, the key table and the manual
       internal.h  the nine names the first two share
     ui/         viewport mathematics
-    render/     resampling, colour mapping, framebuffer, overlays
+    render/     resampling, colour mapping, shading, framebuffer, overlays
     data/       raster model, .rvr, TIFF/GeoTIFF, tile cache
     geo/        geotransform, extent, CRS, projections
     terminal/   raw-mode state, VT input decoding, graphics backends

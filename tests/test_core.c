@@ -14,6 +14,7 @@
 #include "geo/geo.h"
 #include "platform/platform.h"
 #include "render/colormap.h"
+#include "render/hillshade.h"
 #include "render/render.h"
 #include "terminal/input.h"
 #include "ui/view.h"
@@ -1566,6 +1567,333 @@ static void test_color_depth(void)
     sc_term_set_colors(saved);
 }
 
+
+/* ------------------------------------------------------------- hillshade */
+
+/* A plane, so that every difference has an answer that can be written down.
+ *
+ * v[y][x] = base + ge*x + gr*y, on a grid whose columns are `ecol` east and
+ * whose rows are `nrow` north.  A plane is the one surface for which the
+ * central difference, both one-sided differences and any sample spacing all
+ * give the same gradient, which is what makes the edge and nodata cases
+ * checkable against a number rather than against each other. */
+static void fill_plane(float *v, int w, int h, double base,
+                       double per_col, double per_row)
+{
+    int x, y;
+
+    for (y = 0; y < h; y++)
+        for (x = 0; x < w; x++)
+            v[(size_t)y * w + x] = (float)(base + per_col * x + per_row * y);
+}
+
+static void test_hillshade(void)
+{
+    enum { W = 17, H = 13 };
+    static float v[W * H], sh[W * H];
+    sc_light L;
+    double   ge, gn;
+    int      x, y;
+
+    sc_test_group("hillshade");
+
+    /* One metre a column east, one metre a row *south* -- the sign a
+       north-up geotransform has, and the one thing here that is easy to get
+       backwards without the picture looking wrong. */
+    L.azimuth = 315.0;
+    L.altitude = 45.0;
+    L.z = 1.0;
+    L.east_per_col = 1.0;
+    L.north_per_row = -1.0;
+
+    /* --- a plane with a known gradient ------------------------------- */
+
+    /* Rising 3 per column: three per metre east, nothing north. */
+    fill_plane(v, W, H, 100.0, 3.0, 0.0);
+    CHECK(sc_hillshade_grad(v, W, H, 8, 6, 1, &L, &ge, &gn) == 1);
+    CHECK_NEAR(ge, 3.0, 1e-9);
+    CHECK_NEAR(gn, 0.0, 1e-9);
+
+    /* Rising 2 per row, and a row is a metre south, so it falls 2 a metre
+       north.  Reading this as +2 would light the picture from the wrong
+       side. */
+    fill_plane(v, W, H, 100.0, 0.0, 2.0);
+    CHECK(sc_hillshade_grad(v, W, H, 8, 6, 1, &L, &ge, &gn) == 1);
+    CHECK_NEAR(ge, 0.0, 1e-9);
+    CHECK_NEAR(gn, -2.0, 1e-9);
+
+    /* The spacing is a distance, not a count: fifty-metre pixels make the
+       same numbers a fiftieth of the slope. */
+    L.east_per_col = 50.0;
+    L.north_per_row = -50.0;
+    fill_plane(v, W, H, 0.0, 5.0, -5.0);
+    CHECK(sc_hillshade_grad(v, W, H, 8, 6, 1, &L, &ge, &gn) == 1);
+    CHECK_NEAR(ge, 0.1, 1e-12);
+    CHECK_NEAR(gn, 0.1, 1e-12);
+
+    /* Differencing over more than one sample gives the same plane back --
+       which is what lets the shading difference over a whole source sample
+       when the view is magnified past 1:1. */
+    L.east_per_col = 1.0;
+    L.north_per_row = -1.0;
+    fill_plane(v, W, H, 0.0, 3.0, 0.0);
+    CHECK(sc_hillshade_grad(v, W, H, 8, 6, 4, &L, &ge, &gn) == 1);
+    CHECK_NEAR(ge, 3.0, 1e-9);
+
+    /* --- the lighting, at angles with known answers ------------------- */
+
+    /* Level ground takes the sine of the altitude, whatever the bearing. */
+    L.z = 1.0;
+    CHECK_NEAR(sc_hillshade(&L, 0.0, 0.0), 0.70710678, 1e-7);
+    L.altitude = 90.0;
+    CHECK_NEAR(sc_hillshade(&L, 0.0, 0.0), 1.0, 1e-9);
+    L.altitude = 30.0;
+    CHECK_NEAR(sc_hillshade(&L, 0.0, 0.0), 0.5, 1e-9);
+
+    /* A 45-degree slope facing the light square-on, with the light at 45
+       degrees, is fully lit -- the one geometry whose answer is exactly 1.
+       Facing north means falling one metre north per metre. */
+    L.altitude = 45.0;
+    L.azimuth = 0.0;
+    CHECK_NEAR(sc_hillshade(&L, 0.0, -1.0), 1.0, 1e-9);
+    /* And the same slope with the light behind it is exactly grazing. */
+    L.azimuth = 180.0;
+    CHECK_NEAR(sc_hillshade(&L, 0.0, -1.0), 0.0, 1e-9);
+    /* Past grazing is darkness, not a negative amount of light. */
+    CHECK_NEAR(sc_hillshade(&L, 0.0, -4.0), 0.0, 1e-12);
+
+    /* Azimuth is clockwise from north, so east is the sine: a slope facing
+       east is fully lit from 90 and grazed from 270.  Getting this the
+       mathematical way round would rotate every picture by ninety degrees
+       and still look like a hillshade. */
+    L.azimuth = 90.0;
+    CHECK_NEAR(sc_hillshade(&L, -1.0, 0.0), 1.0, 1e-9);
+    L.azimuth = 270.0;
+    CHECK_NEAR(sc_hillshade(&L, -1.0, 0.0), 0.0, 1e-9);
+
+    /* The default: from the northwest.  A slope facing northwest -- falling
+       west and falling north -- is the bright one. */
+    L.azimuth = 315.0;
+    CHECK(sc_hillshade(&L, 1.0, -1.0) > sc_hillshade(&L, 0.0, 0.0));
+    CHECK(sc_hillshade(&L, -1.0, 1.0) < sc_hillshade(&L, 0.0, 0.0));
+
+    /* The exaggeration multiplies the gradient and nothing else. */
+    L.azimuth = 0.0;
+    L.z = 2.0;
+    CHECK_NEAR(sc_hillshade(&L, 0.0, -0.5), 1.0, 1e-9);
+    L.z = 1.0;
+
+    /* --- nodata does not become a value, or contaminate one ----------- */
+
+    L.azimuth = 315.0;
+    fill_plane(v, W, H, 0.0, 3.0, 0.0);
+
+    /* A hole is not shaded at all. */
+    v[(size_t)6 * W + 8] = (float)NAN;
+    CHECK(sc_hillshade_grad(v, W, H, 8, 6, 1, &L, &ge, &gn) == 0);
+
+    /* And its neighbour is differenced against what is really there.  On a
+       plane the one-sided answer is the same number, so a wrong answer here
+       is a wrong answer of any kind: a zero, a half, or the NaN leaking
+       through. */
+    CHECK(sc_hillshade_grad(v, W, H, 9, 6, 1, &L, &ge, &gn) == 1);
+    CHECK_NEAR(ge, 3.0, 1e-9);
+    CHECK_NEAR(gn, 0.0, 1e-9);
+    CHECK(sc_hillshade_grad(v, W, H, 7, 6, 1, &L, &ge, &gn) == 1);
+    CHECK_NEAR(ge, 3.0, 1e-9);
+
+    /* Nothing on either side along an axis reads as level along that axis.
+       A dark rim around every hole would be a scarp the survey never flew. */
+    fill_plane(v, W, H, 0.0, 3.0, 0.0);
+    for (y = 0; y < H; y++) {
+        v[(size_t)y * W + 7] = (float)NAN;
+        v[(size_t)y * W + 9] = (float)NAN;
+    }
+    CHECK(sc_hillshade_grad(v, W, H, 8, 6, 1, &L, &ge, &gn) == 1);
+    CHECK_NEAR(ge, 0.0, 1e-12);
+    CHECK_NEAR(gn, 0.0, 1e-12);
+    CHECK_NEAR(sc_hillshade(&L, ge, gn), 0.70710678, 1e-7);   /* level */
+
+    /* --- the edge of the raster is the edge of a hole ----------------- */
+
+    fill_plane(v, W, H, 0.0, 3.0, -2.0);
+    CHECK(sc_hillshade_grad(v, W, H, 0, 6, 1, &L, &ge, &gn) == 1);
+    CHECK_NEAR(ge, 3.0, 1e-9);
+    CHECK(sc_hillshade_grad(v, W, H, W - 1, 6, 1, &L, &ge, &gn) == 1);
+    CHECK_NEAR(ge, 3.0, 1e-9);
+    /* Both corners, where neither axis has two neighbours. */
+    CHECK(sc_hillshade_grad(v, W, H, 0, 0, 1, &L, &ge, &gn) == 1);
+    CHECK_NEAR(ge, 3.0, 1e-9);
+    CHECK_NEAR(gn, 2.0, 1e-9);
+    CHECK(sc_hillshade_grad(v, W, H, W - 1, H - 1, 1, &L, &ge, &gn) == 1);
+    CHECK_NEAR(ge, 3.0, 1e-9);
+    CHECK_NEAR(gn, 2.0, 1e-9);
+    /* A plane is lit identically everywhere, edge included, so the whole
+       buffer is one number.  This is the check that an edge draws no rim. */
+    sc_hillshade_buffer(sh, v, W, H, 1, &L);
+    for (y = 0; y < H; y++)
+        for (x = 0; x < W; x++)
+            CHECK_NEAR(sh[(size_t)y * W + x], sh[0], 1e-6);
+    /* And a differencing distance wider than the raster still has one
+       neighbour to work with on each axis, so it still says "plane". */
+    sc_hillshade_buffer(sh, v, W, H, 40, &L);
+    CHECK_NEAR(sh[(size_t)6 * W + 8], sh[0], 1e-6);
+
+    /* --- an unshadeable pixel stays unshaded ------------------------- */
+
+    v[(size_t)6 * W + 8] = (float)NAN;
+    sc_hillshade_buffer(sh, v, W, H, 1, &L);
+    CHECK(!(sh[(size_t)6 * W + 8] == sh[(size_t)6 * W + 8]));
+    CHECK(sh[(size_t)6 * W + 7] == sh[(size_t)6 * W + 7]);
+
+    /* --- the exaggeration measured from the data --------------------- */
+
+    /* Every gradient on a plane is the same, so every percentile is that
+       gradient and the answer is exactly its reciprocal: the slope the
+       shading calls 45 degrees. */
+    fill_plane(v, W, H, 0.0, 0.25, 0.0);
+    L.east_per_col = 1.0;
+    CHECK_NEAR(sc_hillshade_auto_z(v, W, H, 1, &L, 90.0), 4.0, 1e-6);
+    fill_plane(v, W, H, 0.0, 0.0, 0.0);
+    CHECK_NEAR(sc_hillshade_auto_z(v, W, H, 1, &L, 90.0), 0.0, 1e-12);
+    /* Nothing to measure is not an exaggeration of infinity. */
+    for (y = 0; y < H; y++)
+        for (x = 0; x < W; x++) v[(size_t)y * W + x] = (float)NAN;
+    CHECK_NEAR(sc_hillshade_auto_z(v, W, H, 1, &L, 90.0), 0.0, 1e-12);
+
+    /* --- how it reaches the picture ---------------------------------- */
+
+    {
+        sc_image img;
+        int      i;
+
+        memset(&img, 0, sizeof img);
+        sc_image_resize(&img, 4, 1);
+        for (i = 0; i < 4; i++) {
+            img.rgb[i * 3 + 0] = 200;
+            img.rgb[i * 3 + 1] = 100;
+            img.rgb[i * 3 + 2] = 50;
+        }
+        sh[0] = 1.0f; sh[1] = 0.5f; sh[2] = 0.0f; sh[3] = (float)NAN;
+
+        sc_hillshade_blend(&img, sh);
+        CHECK(img.rgb[0] == 200 && img.rgb[1] == 100 && img.rgb[2] == 50);
+        CHECK(img.rgb[3] == 100 && img.rgb[4] == 50 && img.rgb[5] == 25);
+        CHECK(img.rgb[6] == 0 && img.rgb[7] == 0 && img.rgb[8] == 0);
+        /* The pixel with no shade keeps the colour it was given, which is
+           what leaves nodata, the background and a still-loading tile
+           looking like themselves. */
+        CHECK(img.rgb[9] == 200 && img.rgb[10] == 100 && img.rgb[11] == 50);
+
+        for (i = 0; i < 4; i++) {
+            img.rgb[i * 3 + 0] = 200;
+            img.rgb[i * 3 + 1] = 100;
+            img.rgb[i * 3 + 2] = 50;
+        }
+        sc_hillshade_grey(&img, sh);
+        CHECK(img.rgb[0] == 255 && img.rgb[1] == 255 && img.rgb[2] == 255);
+        CHECK(img.rgb[3] == 128 && img.rgb[4] == 128 && img.rgb[5] == 128);
+        CHECK(img.rgb[6] == 0 && img.rgb[7] == 0 && img.rgb[8] == 0);
+        CHECK(img.rgb[9] == 200 && img.rgb[10] == 100 && img.rgb[11] == 50);
+        sc_image_free(&img);
+    }
+}
+
+
+/* What a ground unit is, per kind of file.
+ *
+ * The three answers are metres, converted metres and samples, and the
+ * dangerous one is the middle: a degree is about 111 km, so an exaggeration
+ * computed against degrees is out by five orders of magnitude -- and out by
+ * different amounts east and north, which tilts the light rather than merely
+ * over-driving it.  That produces a picture that looks exactly like a
+ * hillshade and is not one, which is why it is checked here against numbers
+ * rather than left to look right. */
+static void test_hillshade_units(void)
+{
+    sc_geotransform gt;
+    sc_view  v;
+    sc_light L;
+    char     unit[96];
+    int      d;
+
+    sc_test_group("hillshade ground units");
+
+    sc_view_init(&v, 800, 600);
+    v.scale = 1.0;
+    v.par = 1.0;
+    L.azimuth = 315; L.altitude = 45; L.z = 1;
+
+    /* A projected grid: fifty-metre pixels, north-up. */
+    gt.a[0] = 500000; gt.a[1] = 50; gt.a[2] = 0;
+    gt.a[3] = 7000000; gt.a[4] = 0; gt.a[5] = -50;
+    d = sc_hillshade_geometry(&L, &gt, "EPSG:32755", &v, 0, unit, sizeof unit);
+    CHECK(d == 1);
+    CHECK_NEAR(L.east_per_col, 50.0, 1e-9);
+    /* Negative: a row down is fifty metres *south*.  The sign is the whole
+       difference between a light from the northwest and one from the
+       southwest, and nothing in the picture would say which it was. */
+    CHECK_NEAR(L.north_per_row, -50.0, 1e-9);
+    CHECK(strcmp(unit, "per metre") == 0);
+
+    /* The view's scale is part of the spacing: at 1:4 a framebuffer pixel
+       covers four samples, so it is four times as far to the next one. */
+    v.scale = 4.0;
+    sc_hillshade_geometry(&L, &gt, "EPSG:32755", &v, 2, unit, sizeof unit);
+    CHECK_NEAR(L.east_per_col, 200.0, 1e-9);
+    CHECK_NEAR(L.north_per_row, -200.0, 1e-9);
+
+    /* Magnified past 1:1 the difference is taken over a whole sample, which
+       is more than one framebuffer pixel. */
+    v.scale = 0.25;
+    d = sc_hillshade_geometry(&L, &gt, "EPSG:32755", &v, 0, unit, sizeof unit);
+    CHECK(d == 4);
+    CHECK_NEAR(L.east_per_col, 12.5, 1e-9);
+
+    /* A geographic grid, at 30 degrees south.  One hundredth of a degree is
+       about 1112 m of latitude and that times cos(30) of longitude. */
+    v.scale = 1.0;
+    gt.a[0] = 147.0;  gt.a[1] = 0.01; gt.a[2] = 0;
+    gt.a[3] = -30.0;  gt.a[4] = 0;    gt.a[5] = -0.01;
+    v.cx = 0; v.cy = 0;                        /* the top-left corner */
+    d = sc_hillshade_geometry(&L, &gt, "EPSG:4326", &v, 0, unit, sizeof unit);
+    CHECK_NEAR(L.north_per_row, -1111.949, 1e-3);
+    CHECK_NEAR(L.east_per_col, 1111.949 * cos(30.0 * 3.14159265358979 / 180.0),
+               1e-3);
+    /* And it says so, rather than leaving a reader to wonder which units the
+       exaggeration beside it is in. */
+    CHECK(strstr(unit, "degrees converted") != NULL);
+    CHECK(strstr(unit, "30") != NULL);
+    CHECK(strstr(unit, "S") != NULL);
+
+    /* Not the same factor in both axes -- which is the failure this whole
+       branch exists to prevent, and it is not visible in a picture. */
+    CHECK(L.east_per_col < -L.north_per_row);
+
+    /* The northern hemisphere is named as such, and the cosine is symmetric
+       about the equator rather than negative above it. */
+    gt.a[3] = 30.0;
+    sc_hillshade_geometry(&L, &gt, "EPSG:4326", &v, 0, unit, sizeof unit);
+    CHECK(strstr(unit, "N") != NULL);
+    CHECK(L.east_per_col > 0.0);
+
+    /* A file that says nothing about where it is has no ground and no north.
+       The gradient is per sample, and up the screen stands in for north so
+       that the default light still comes from the top left. */
+    sc_gt_identity(&gt);
+    sc_hillshade_geometry(&L, &gt, "", &v, 0, unit, sizeof unit);
+    CHECK_NEAR(L.east_per_col, 1.0, 1e-12);
+    CHECK_NEAR(L.north_per_row, -1.0, 1e-12);
+    CHECK(strcmp(unit, "per sample") == 0);
+
+    /* A raster stored the other way up is lit from the bearing that was
+       asked for, not from its mirror image. */
+    gt.a[0] = 500000; gt.a[1] = 50; gt.a[2] = 0;
+    gt.a[3] = 6795200; gt.a[4] = 0; gt.a[5] = 50;
+    sc_hillshade_geometry(&L, &gt, "EPSG:32755", &v, 0, unit, sizeof unit);
+    CHECK_NEAR(L.north_per_row, 50.0, 1e-9);
+}
+
 void sc_tests_core(void)
 {
     test_color_depth();
@@ -1582,5 +1910,7 @@ void sc_tests_core(void)
     test_base64();
     test_input();
     test_render();
+    test_hillshade();
+    test_hillshade_units();
 }
 

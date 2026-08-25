@@ -58,6 +58,7 @@ typedef struct {
     int         swipe;            /* start with the swipe on */
     int         diff;             /* start showing the difference */
     int         ternary;          /* start with the three-channel composite */
+    int         hillshade;        /* start with the shaded relief on */
     double      zoom;             /* raster pixels per screen pixel; 0 = fit */
     int         have_goto_ll;
     double      goto_lon, goto_lat;   /* degrees, if that is how it was given */
@@ -86,6 +87,11 @@ typedef struct {
  * compared by flipping between them, and that only works if the second one
  * arrives showing the same place -- so the view is shared, and translated
  * through the two geotransforms on the way. */
+/* How the shading is combined with the colour.  Both are worth having: grey
+   is the shape on its own with nothing else competing for the eye, and blend
+   keeps the values readable while giving them a surface. */
+enum { SC_SHADE_OFF = 0, SC_SHADE_BLEND, SC_SHADE_GREY };
+
 /* What kind of survey a dataset is.
  *
  * A mode, in the sense the word is used here: it is the data that decides
@@ -173,6 +179,22 @@ typedef struct {
      * them. */
     int           ternary;
     float        *tbuf;
+    /* Hillshade: the picture lit from a low sun, so that shape is read as
+     * shape rather than as colour.
+     *
+     * `shade_z` is the vertical exaggeration in value units per ground unit,
+     * and 0 means "choose one from the data" -- which is the only honest
+     * default for a raster whose values are not a height.  The number
+     * actually used is kept beside it because a chosen exaggeration has to be
+     * visible, and the level it was chosen at because the answer belongs to
+     * the resolution it was measured on. */
+    int           shade;          /* SC_SHADE_OFF, _BLEND or _GREY */
+    double        shade_az, shade_alt;
+    double        shade_z;        /* 0 = from the data */
+    double        shade_z_used;
+    int           shade_z_level;  /* pyramid level shade_z_used came from */
+    float        *vbuf, *shbuf;   /* values and light, one per frame pixel */
+    size_t        shcap;
     double        clip_lo, clip_hi;  /* percentiles `a` stretches to */
     int           cfg_cell_w, cfg_cell_h;  /* from --cell, 0 if not given */
 

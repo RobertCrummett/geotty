@@ -20,6 +20,7 @@
 
 #include "app/help.h"
 #include "geo/geo.h"
+#include "render/hillshade.h"
 #include "platform/platform.h"
 #include "util/log.h"
 #include "util/png.h"
@@ -872,6 +873,11 @@ void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
     else
         field_add(&fs, 5, "[%.4g,%.4g] %s%s", probe->vmin, probe->vmax,
                   probe->cmap->name, probe->invert ? "!" : "");
+    if (shade_applies(a)) {
+        char sh[128];
+        shade_text(a, sh, sizeof sh);
+        field_add(&fs, 5, "%s", sh);
+    }
     if (a->pending > 0) field_add(&fs, 1, "loading %d", a->pending);
     field_add(&fs, 6, "%.1fms", a->frame_ms);
     fields_join(&fs, out, outsz, cols);
@@ -1153,9 +1159,12 @@ static void draw_overlays(sc_app *a, const sc_render_opts *o)
        to draw and the bar would show whichever colormap happened to be
        current -- a legend for a map that is not on screen, which is worse
        than no legend.  Which file is which colour is said in words instead,
-       where there is room to say it.  The distance scale still applies and
-       still gets drawn. */
-    if (!a->ternary) {
+       where there is room to say it.
+     *
+       Grey shading is the same case: the values are not on the screen at all,
+       only the shape.  The distance scale still applies to both and is still
+       drawn for both. */
+    if (!a->ternary && a->shade != SC_SHADE_GREY) {
         snprintf(lo, sizeof lo, "%.4g", a->vmin);
         snprintf(hi, sizeof hi, "%.4g", a->vmax);
         sc_render_colorbar(&a->img, o, lo, hi);
@@ -1465,6 +1474,109 @@ static void render_ternary(sc_app *a, const sc_render_opts *base)
     sc_render_ternary(&a->img, ch, base);
 }
 
+/* The light this frame is lit by: the user's bearing and altitude, and the
+   ground geometry worked out from the raster and the view.  The geometry is
+   in hillshade.c, with the units reasoning beside it, because it is the same
+   question for anything that shades a raster and it wanted a test of its
+   own. */
+static int shade_light(const sc_app *a, sc_light *L, char *unit, int unitsz)
+{
+    L->azimuth = a->shade_az;
+    L->altitude = a->shade_alt;
+    L->z = 1.0;
+    return sc_hillshade_geometry(L, &a->raster->gt, a->raster->crs, &a->view,
+                                 sc_view_level(&a->view, a->raster->nlevels),
+                                 unit, unitsz);
+}
+
+/* Whether the shading is actually drawn.  A swipe and a ternary image
+   compose their pixels out of two and three datasets and there is no single
+   surface to light, so both leave the shading off -- and nothing may claim
+   otherwise. */
+int shade_applies(const sc_app *a)
+{
+    if (!a->shade) return 0;
+    if (a->ternary && a->nds > 2) return 0;
+    if (a->swipe && a->nds > 1) return 0;
+    return 1;
+}
+
+/* What the status line says the shading is doing.  Here because shade_light
+   is what knows, and because the exaggeration in use is a number the program
+   chose and therefore a number it has to show. */
+void shade_text(const sc_app *a, char *out, int outsz)
+{
+    sc_light L;
+    char     unit[96];
+
+    if (!shade_applies(a)) { out[0] = 0; return; }
+    shade_light(a, &L, unit, sizeof unit);
+    /* "z auto" until a frame has measured one, rather than the zero the field
+       still holds: a session that has been asked for shading and has not
+       drawn yet -- --print status with no --render -- would otherwise report
+       an exaggeration of nothing as though that were the answer. */
+    if (!(a->shade_z_used > 0.0))
+        snprintf(out, (size_t)outsz, "shade %.0f/%.0f z auto",
+                 a->shade_az, a->shade_alt);
+    else
+        snprintf(out, (size_t)outsz, "shade %.0f/%.0f z%.3g%s %s",
+                 a->shade_az, a->shade_alt, a->shade_z_used,
+                 a->shade_z > 0.0 ? "" : "*", unit);
+}
+
+/* Lights the frame that has just been drawn, from the values it was drawn
+ * from.
+ *
+ * **What the gradient is computed on.**  The framebuffer, not the file.  At
+ * the scale the viewer is drawing, one framebuffer pixel is about one sample
+ * of the pyramid level it chose, so a difference across the framebuffer is a
+ * difference between neighbouring samples of the data that is actually on
+ * screen.  Shading level 0 instead would be shading data the screen cannot
+ * show: at 1:256 the relief of individual samples is far below a pixel, and
+ * drawing it would be aliasing noise into a landscape.  The consequence is
+ * worth stating plainly, and the manual states it -- zoomed out, the shading
+ * is the relief of the averaged surface, so the slopes are gentler than the
+ * ground's.  It also means the shading sharpens with the picture as finer
+ * tiles land, for free.
+ *
+ * The picture is composed first and shaded second, so every pixel that is not
+ * a value -- outside the raster, nodata, still loading -- keeps the colour it
+ * was given.  A hole in the data is not a plain and must not be lit as one;
+ * the shade for those pixels is NaN and neither pass touches them. */
+static void apply_shade(sc_app *a, const float *vals)
+{
+    size_t n = (size_t)a->img.w * a->img.h;
+    sc_light L;
+    char     unit[96];
+    int      d, level;
+
+    if (n < 1) return;
+    ensure_shade(a, n);
+    d = shade_light(a, &L, unit, sizeof unit);
+    level = sc_view_level(&a->view, a->raster->nlevels);
+
+    if (a->shade_z > 0.0) {
+        L.z = a->shade_z;
+        a->shade_z_used = L.z;
+    } else {
+        /* Chosen from the data, and kept until the zoom crosses into another
+           pyramid level.  Recomputing every frame would make the relief
+           breathe as the view panned, which is a picture changing while the
+           data does not; never recomputing would flatten it to nothing on the
+           way out, because a coarser surface really is gentler. */
+        if (!(a->shade_z_used > 0.0) || a->shade_z_level != level) {
+            a->shade_z_used = sc_hillshade_auto_z(vals, a->img.w, a->img.h,
+                                                  d, &L, 90.0);
+            a->shade_z_level = level;
+        }
+        L.z = a->shade_z_used;
+    }
+
+    sc_hillshade_buffer(a->shbuf, vals, a->img.w, a->img.h, d, &L);
+    if (a->shade == SC_SHADE_GREY) sc_hillshade_grey(&a->img, a->shbuf);
+    else                           sc_hillshade_blend(&a->img, a->shbuf);
+}
+
 void sc_app_render(sc_app *a)
 {
     sc_render_opts o;
@@ -1481,6 +1593,9 @@ void sc_app_render(sc_app *a)
     if (a->diff && a->nds > 1) {
         render_diff(a);
         sc_render_from_values(&a->img, a->dbuf, &o);
+        /* The difference is already a value per framebuffer pixel, so
+           shading it costs nothing beyond the light itself. */
+        if (shade_applies(a)) apply_shade(a, a->dbuf);
         draw_overlays(a, &o);
         draw_histogram(a);
         draw_region(a);
@@ -1503,6 +1618,17 @@ void sc_app_render(sc_app *a)
         }
     } else {
         sc_render(&a->img, a->cache, a->raster, &a->view, &o);
+        if (shade_applies(a)) {
+            /* A second walk over the same tiles rather than one walk writing
+               both.  The tile lookups are memoised across it, so what it
+               costs is the resampling arithmetic and a pass over memory --
+               measured, and inside the frame budget -- where the alternative
+               was a third copy of the innermost loop in the program. */
+            ensure_shade(a, (size_t)a->img.w * a->img.h);
+            sc_render_values(a->vbuf, a->img.w, a->img.h, a->cache,
+                             a->raster, &a->view);
+            apply_shade(a, a->vbuf);
+        }
     }
     draw_overlays(a, &o);
     draw_histogram(a);

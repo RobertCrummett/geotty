@@ -34,6 +34,11 @@ void relink(sc_view *v, const sc_raster *from, const sc_raster *to);
    difference and the ternary composite; see app.c. */
 void ensure_channels(sc_app *a, size_t n);
 
+/* Grows the value and shade buffers the hillshade draws from.  Separate from
+   the three above because the shading is not exclusive with the difference,
+   which is already using one of them for its result. */
+void ensure_shade(sc_app *a, size_t n);
+
 /* Which dataset is on the other side of the swipe, and the column the line
    sits at. */
 int  swipe_other(const sc_app *a);
@@ -105,6 +110,15 @@ void probe_readout(sc_app *a, int wait, sc_readout *r);
    have to fit in one: fields are dropped whole rather than clipped, so
    a narrow terminal never shows half of a coordinate. */
 void status_text(sc_app *a, char *out, int outsz, int wait, int cols);
+/* What the shading is doing, in the few words the status line has room
+   for: the light, the exaggeration in use, and what a ground unit is.
+   Empty when the shading is off.  The exaggeration is there because the
+   program chooses it unless it is told one, and a chosen number that
+   nothing shows is the definition of a picture nobody can check. */
+void shade_text(const sc_app *a, char *out, int outsz);
+/* Whether it is drawn at all: a swipe and a ternary image compose their
+   pixels from more than one dataset and leave it off. */
+int  shade_applies(const sc_app *a);
 /* `cols` folds the panel to a window; 0 leaves the lines as composed.
    Same rule as status_text, and for the same reason: what has to fit is
    folded, never cut through a number. */
