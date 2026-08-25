@@ -90,7 +90,12 @@ int main(int argc, char **argv)
         }
         else if (strcmp(a, "--pan") == 0) pan = 1;
         else if (strcmp(a, "--auto") == 0) autorange = 1;
-        else if (strcmp(a, "--workers") == 0 && i + 1 < argc) workers = atoi(argv[++i]);
+        else if (strcmp(a, "--workers") == 0 && i + 1 < argc) {
+            /* The same cap the cache applies, so the number this prints in
+               its report is the number of threads that existed. */
+            workers = atoi(argv[++i]);
+            if (workers > SC_MAX_WORKERS) workers = SC_MAX_WORKERS;
+        }
         else if (strcmp(a, "--cmap") == 0 && i + 1 < argc) cmap_name = argv[++i];
         else if (strcmp(a, "--cache") == 0 && i + 1 < argc) cache_mb = (size_t)atoi(argv[++i]);
         else if (strcmp(a, "--gfx") == 0 && i + 1 < argc) gfx_name = argv[++i];

@@ -16,6 +16,12 @@
 
 #include "data/raster.h"
 
+/* The most reader threads worth having.  A tile read is a disk read, and
+   disks stop rewarding concurrency long before this; two was the fastest
+   measured here.  The number exists so that `--workers 999` costs a message
+   rather than 999 threads. */
+#define SC_MAX_WORKERS 32
+
 typedef struct sc_tilecache sc_tilecache;
 
 typedef struct {

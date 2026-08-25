@@ -1381,6 +1381,69 @@ static unsigned app_fingerprint(const sc_app *a)
  * value got one, from somewhere else entirely.  Two commits ago the same
  * shape of fault was found in panning; this is the version of it that a
  * program rather than a person walks into. */
+/* A zoom that cannot be given is said, not silently substituted.
+ *
+ * The scale is clamped at both ends: not finer than a fixed floor, and not
+ * more than eight times out from the fit, because a dataset drawn as a speck
+ * is not a view of anything.  Both are right and both were silent, so
+ * `--zoom 100000` quietly became 71.2 -- a different picture from the one
+ * that was asked for, with nothing to say so. */
+static void test_zoom_out_of_range(void)
+{
+    sc_app a;
+    double got;
+
+    sc_test_group("a zoom that cannot be given");
+    write_ramp(TMPFILE, 256, 256);
+    if (open_app(&a) != 0) return;
+
+    /* A scale that is available is taken exactly, and says nothing. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "zoom 2") == 0);
+    CHECK_NEAR(a.view.scale, 2.0, 1e-12);
+    CHECK(a.status[0] == 0);
+
+    /* Far too far out: clamped, and the message names both numbers so the
+       one that was asked for is still visible in the answer. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "zoom 99999") == 0);
+    CHECK(a.view.scale < 99999.0);
+    CHECK(strstr(a.status, "99999") != NULL);
+    CHECK(strstr(a.status, "out of range") != NULL);
+    got = a.view.scale;
+
+    /* Asking again for the value it actually used is in range, and silent --
+       so the message means "not what you asked for" rather than "you are at
+       a limit". */
+    {
+        char cmd[64];
+        snprintf(cmd, sizeof cmd, "zoom %.17g", got);
+        a.status[0] = 0;
+        CHECK(sc_app_command(&a, cmd) == 0);
+        CHECK(a.status[0] == 0);
+    }
+
+    /* And far too far in. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "zoom 0.0000001") == 0);
+    CHECK(a.view.scale > 0.0000001);
+    CHECK(strstr(a.status, "out of range") != NULL);
+
+    /* The stepping keys reach the same limits and stay quiet, because a key
+       that stops moving is its own answer and a message per press would
+       push the readout off the screen. */
+    {
+        int i;
+        for (i = 0; i < 40; i++) keys(&a, "-");
+        a.status[0] = 0;
+        keys(&a, "-");
+        CHECK(a.status[0] == 0);
+    }
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_goto_outside(void)
 {
     sc_app a;
@@ -3926,6 +3989,7 @@ void sc_tests_interaction(void)
     test_sextant_chart();
     test_sextant();
     test_all_nodata();
+    test_zoom_out_of_range();
     test_goto_outside();
     test_status_is_live();
     test_cell_override();

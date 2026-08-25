@@ -98,6 +98,15 @@ through the real parser into the real handlers:
   emits no foreground at all; that two colours in a cell survive exactly; and
   that a grid whose size is not a multiple of the cell reads nothing out of
   bounds
+- a zoom that cannot be given. The scale is clamped at both ends -- not finer
+  than a fixed floor, and not more than eight times out from the fit, because
+  a dataset drawn as a speck is not a view of anything -- and both were
+  silent, so `--zoom 100000` quietly became 71.2. An explicit scale that is
+  not honoured now says both numbers. Asking again for the number it used is
+  in range and silent, which is what makes the message mean 'not what you
+  asked for' rather than 'you are at a limit'; the stepping keys reach the
+  same limits and stay quiet, because a key that stops moving is its own
+  answer
 - going where the file is not: a `goto` outside the raster is clamped to the
   nearest edge, which is right, and used to be silent, which is not -- `--goto
   60N,10E` on an Australian survey landed in a corner and said nothing, so a

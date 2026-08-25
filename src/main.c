@@ -254,9 +254,28 @@ int main(int argc, char **argv)
                 return 2;
             }
         } else if (strcmp(arg, "--cache") == 0 && i + 1 < argc) {
-            cfg.cache_bytes = (size_t)atof(argv[++i]) * 1024u * 1024u;
+            double mb = atof(argv[++i]);
+            /* Zero reads as "not given" further in, so it would silently
+               become the default rather than the nothing it asks for -- and
+               there is no such thing as no cache: a tile has to be somewhere
+               while it is drawn. */
+            if (!(mb >= 1.0)) {
+                fprintf(stderr, "rv: --cache wants megabytes, at least 1 "
+                                "-- got %s\n", argv[i]);
+                return 2;
+            }
+            cfg.cache_bytes = (size_t)mb * 1024u * 1024u;
         } else if (strcmp(arg, "--workers") == 0 && i + 1 < argc) {
             int n = atoi(argv[++i]);
+            /* Clamped rather than refused, because a big number is a wish for
+               "as many as help" rather than a mistake -- but said, because
+               asking for 999 and getting 32 is worth knowing when the next
+               thing measured is how long a read took. */
+            if (n > SC_MAX_WORKERS) {
+                fprintf(stderr, "rv: --workers %d is more than helps; "
+                                "using %d\n", n, SC_MAX_WORKERS);
+                n = SC_MAX_WORKERS;
+            }
             cfg.workers = n > 0 ? n : -1;   /* negative means synchronous */
         } else if (strcmp(arg, "--goto") == 0 && i + 1 < argc) {
             const char *v = argv[++i];

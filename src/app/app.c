@@ -842,6 +842,17 @@ int sc_app_command(sc_app *a, const char *line)
         }
         a->view.scale = z;
         after_move(a);
+        /* after_move clamps: not below one sample per screen pixel divided by
+           256, and not more than eight times zoomed out from the fit, because
+           a dataset drawn as a speck is not a view of anything.  Both are
+           right and both were silent -- `--zoom 100000` quietly became 71.2,
+           which is a different picture from the one that was asked for.
+           Only said for an explicit scale.  The `=` and `-` keys reach the
+           same limits and do not need telling: nothing happening when a key
+           is pressed repeatedly is its own answer, and a message on every
+           press would push the readout off the screen. */
+        if (a->view.scale != z)
+            status(a, "zoom %g is out of range; using %g", z, a->view.scale);
         return 0;
     }
     if (strcmp(verb, "gfx") == 0) {
@@ -2238,6 +2249,11 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
     if (cfg->zoom > 0.0) {
         a->view.scale = cfg->zoom;
         sc_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
+        /* The same sentence :zoom says, for the same reason: a scale that was
+           not honoured is a different picture from the one asked for. */
+        if (a->view.scale != cfg->zoom)
+            status(a, "zoom %g is out of range; using %g",
+                   cfg->zoom, a->view.scale);
     }
     if (cfg->have_goto) {
         goto_world(a, cfg->goto_x, cfg->goto_y);

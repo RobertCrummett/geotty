@@ -274,6 +274,7 @@ sc_tilecache *sc_cache_create(sc_raster *r, size_t budget_bytes, int workers)
     sc_cond_init(&c->work_cv);
     sc_cond_init(&c->done_cv);
 
+    if (workers > SC_MAX_WORKERS) workers = SC_MAX_WORKERS;
     if (workers > 0) {
         c->nworkers = workers;
         c->workers = sc_xcalloc((size_t)workers, sizeof *c->workers);
