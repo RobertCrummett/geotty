@@ -1,612 +1,372 @@
 # CLAUDE.md — scintilla
 
-## Project
+## What this is
 
-scintilla is a self-contained, terminal-native scientific raster viewer initially
-focused on 2D radiometric geophysical data.
+scintilla is a self-contained, terminal-native **viewer** for 2D scientific
+rasters, aimed first at radiometric geophysical data. The program is `rv`.
 
-The long-term vision is a Vim-inspired scientific workspace in which spatial
-datasets, plots, tables, terminals, and text editors can coexist naturally.
-Do not attempt to implement the entire vision at once. The initial product is
-a fast, keyboard-first 2D raster viewer.
+The first objective is met and was evaluated (`docs/REVIEW.md`). It opens a
+raster larger than memory, pans and zooms from the keyboard and the mouse,
+inspects values and coordinates, changes the colour scale, survives a resize,
+stays responsive while reading, and quits cleanly. It reads `.rvr`,
+GeoTIFF/BigTIFF, ERS and Geosoft `.gdb`, with nothing linked in to do it.
 
-The project should be small, understandable, portable, and minimally
-dependent on third-party libraries.
+The project should stay small, understandable, and almost free of third-party
+dependencies.
 
-## Current Platform Scope
+## What this is never
 
-### Primary target: Windows 11
+**scintilla does not edit spatial data.** This is not a preference to be
+revisited when a feature would be convenient. It is what the program is.
 
-Windows 11 is the only platform to implement initially.
+It never writes to a dataset. It never converts one. It never repairs,
+reprojects, resamples-to-disk, georeferences, digitises, or otherwise
+produces spatial output of any kind. A raster it has opened is opened for
+reading and is left exactly as it was found.
 
-The platform abstraction must be designed so that Linux and macOS can be added
-later, but **do not implement Linux or macOS platform layers until the Windows
-implementation is complete and working**.
+The only things it may write are:
 
-Do not add `#ifdef` branches or placeholder Linux/macOS implementations merely
-for theoretical portability. Keep platform-specific code behind a clean
-interface.
+- a PNG of what is on screen (`--render`, `:w`)
+- a diagnostic log (`:log`, or `SCINTILLA_LOG` in the environment)
 
-The intended first terminal target is **WezTerm on Windows**.
+Both are pictures of a session, not data. Neither is a spatial file.
 
-WezTerm supports Kitty graphics, Sixel, Kitty keyboard protocol, mouse
-reporting, and Windows ConPTY, making it a strong development target. Do not
-make the application depend on WezTerm-specific behavior beyond the terminal
-capability layer. The application should eventually detect capabilities and
-select an appropriate graphics/input backend.
+If a task seems to need writing spatial data, the answer is an external tool
+— `gdal_translate`, `gdalwarp`, `gdaldem`, `cs2cs` — and, at most, a message
+from rv naming the command to run. Naming the command is help. Running it is
+not our business.
 
-## Design Philosophy
+This rule exists because a viewer that edits is two programs, and the second
+one needs a undo model, a save model, a conflict model, and a much larger
+claim on the user's trust. Refusing all of that is what keeps this one small
+enough to be correct.
 
-1. Prefer simple, explicit architecture over frameworks.
-2. Minimize third-party runtime dependencies.
-3. Implement core mechanisms ourselves when they are reasonably small and
-   educational.
-4. Use external mature tools such as GDAL and PROJ as optional command-line
-   companions, not mandatory runtime dependencies.
-5. Do not turn scintilla into a GIS clone.
-6. Do not turn Vim into a GIS. scintilla is a separate application that should
-   interact naturally with editors and shells.
-7. Keyboard interaction is primary; mouse interaction is optional but should
-   be good.
-8. Never block the interactive UI on disk I/O or expensive computation.
-9. Large datasets must remain usable without loading the entire dataset into
-   RAM.
-10. Design interfaces for future GPU acceleration without requiring GPU
-    rendering in the first implementation.
-11. Prefer boring, inspectable code over clever abstractions.
-12. Keep the executable fast to start.
+Related and equally settled: this is not a GIS, not a layer manager, not a
+processing pipeline, and not a text editor. Vim and Neovim remain the tools
+for text; scintilla is the visualisation counterpart, and the two should
+cooperate through a small command-line interface rather than being coupled.
 
-## Initial Product Scope
+## Current phase: consolidate and simplify
 
-The first useful release should support:
+The building phase is over. The work now is to make what exists smaller,
+clearer, and harder to get wrong. New features are not the objective and
+should be resisted unless a concrete need is demonstrated.
 
-- 2D scalar rasters
-- float32 and float64 values
-- arbitrary raster dimensions
-- large files through windowed/tiled access
-- bounded memory usage
-- pan and zoom
-- keyboard-first navigation
-- optional mouse navigation
-- scalar-to-color rendering
-- configurable color maps
-- minimum/maximum and contrast control
-- nodata/masking
-- pixel/value inspection
-- geographic coordinate readout
-- raster metadata display
-- responsive terminal rendering
-- simple commands and keybindings
-- graceful terminal resize
-- a text/ANSI fallback when pixel graphics are unavailable
+In priority order:
 
-Initially support a deliberately simple native raster representation. Add
-GeoTIFF/BigTIFF after the core viewer is proven.
+**1. Delete what does not work.** Code that no supported configuration
+exercises is not portability, it is unverified weight that still has to be
+read, built and reasoned about. The same rule this project already applies to
+platform layers — no fake or partial implementations for theoretical
+portability — applies to everything else.
 
-Do not initially implement:
+**2. Delete what earns nothing.** An option nobody needs, a helper with one
+caller whose name restates its body, a second way to do something there is
+already a way to do. Each of these is a path that can be wrong.
 
-- 3D rendering
-- 4D visualization
-- vector editing
-- remote datasets
-- web map tiles
-- terrain/globe rendering
-- sophisticated GIS layer management
-- GPU computation
-- Python embedding
-- plugin systems
-- collaborative editing
-- complex reprojection pipelines
-- full PROJ compatibility
-- full GDAL compatibility
+**3. Rewrite what is verbose.** Long functions that do three things, comments
+that restate the code, repeated blocks that want one shared form. Whole files
+may be rewritten where that is the honest way to make them simple. Prefer a
+rewrite that removes lines to a patch that adds them.
 
-These may become later projects.
+**4. Reduce surface area.** Fewer states, fewer code paths, fewer options,
+fewer names crossing a seam. Where two mechanisms do one job, keep the better
+and remove the other — do not keep both and document the difference.
+
+**5. Only then, features.** And only with a concrete need.
+
+Every simplification must leave the checks green and the documentation true.
+A removal that quietly drops behaviour is a bug, not a simplification: say
+what went, in the commit, with the measurement that justified it.
+
+## Documentation standard
+
+Documentation is not a chore attached to this project. It is most of what
+makes the project worth having, and it is held to the same standard as the
+code.
+
+**Everything a user can type is documented, with an example.** Every command,
+key, and option. `rv --help TOPIC` is the manual; `:h TOPIC` is the same text
+in a panel.
+
+**Comments say why, not what.** The code says what. A comment earns its place
+by recording the reason, the alternative that was rejected, and the
+measurement that settled it. "Measured at 15.1 ms, and 14.6 with the buffers
+kept — three per cent, not worth the state" is a comment. "Encode the frame"
+is not.
+
+**Negative results are written down.** An idea that looked obviously right
+and did not work is worth more than silence, because the next person will
+have the same idea. Record what was tried, what it measured, and why it was
+dropped, next to the code it concerns.
+
+**Documentation is checked, not asserted.** `tools\check.ps1` verifies that
+every command, format, colormap and cross-reference the manual names actually
+exists, that every documented example runs and changes the picture, and that
+every status message fits the window it will be read in. When you add a kind
+of documentation, add the check that keeps it true.
+
+**Say what is not known.** A claim that is argued rather than measured should
+say so. A limit that cannot be tested should be named as a limit. `TESTING.md`
+and `REVIEW.md` are meant to be read again later; both are more useful for
+recording what was *not* established than for listing what was.
+
+## Design philosophy
+
+1. Prefer simple, explicit structure over frameworks and abstraction.
+2. Prefer boring, inspectable code. Clever is a cost paid at every reading.
+3. Minimise third-party runtime dependencies.
+4. Implement core mechanisms ourselves when they are small and inspectable.
+5. Treat GDAL and PROJ as optional external command-line companions, never as
+   runtime dependencies.
+6. Keyboard interaction is primary; mouse interaction is optional and good.
+7. Never block the interactive UI on disk I/O or expensive computation.
+8. Never assume a raster fits in memory.
+9. Keep startup fast.
+10. When uncertain between the simple thing and the general thing, choose the
+    simple thing.
 
 ## Architecture
 
-Maintain these conceptual layers:
+The layers, and the direction of dependency:
 
-    Application
-        commands, buffers, views, state
+    app/        state, keys, commands, panels, the loop
+    ui/         viewport mathematics
+    render/     resampling, colour, framebuffer, overlays
+    data/       raster model, .rvr, TIFF/GeoTIFF, ERS, GDB, tile cache
+    geo/        geotransform, extent, projections
+    terminal/   raw mode, VT input, graphics backends
+    platform/   files, threads, timers, console — Windows only
+    util/       buffers, base64, PNG, inflate, deflate, LZW, log
 
-    UI
-        panes, viewport, status line, interaction
+Nothing above `platform/` may include `windows.h`. `geo/` depends on nothing
+but itself. `ui/` depends on nothing but `util/`. These hold today; check
+them rather than assume them.
 
-    Data Model
-        Dataset, Raster, metadata, CRS, geotransform
+One inversion is deliberate and documented: `util/log.c` calls `sc_time_ns`
+and the `sc_file_*` family, because a log needs a timestamp and needs to open
+a file by the name the user gave, which `fopen` on Windows cannot do.
 
-    Data Engine
-        windows, tiles, cache, asynchronous I/O
-
-    Renderer
-        resampling, color mapping, compositing
-
-    Geospatial Core
-        coordinates, transforms, initial projections
-
-    Terminal Layer
-        input, output, graphics protocols, mouse, resize
-
-    Platform Layer
-        Windows APIs, filesystem, threads, timers, process handling
-
-The upper layers should not directly depend on Windows APIs.
-
-### Suggested source organization
-
-    src/
-        main.c
-
-        app/
-        ui/
-        data/
-        render/
-        geo/
-        terminal/
-        platform/
-            windows/
-
-        util/
-
-Names may evolve, but keep responsibilities similarly separated.
+`app/` is now the largest directory, and the seam between `app.c` and
+`draw.c` — the list in `app/internal.h` — has grown from nine names to
+twenty-six. That file says of its own list that growth means the split is
+wrong rather than inconvenient. Narrowing that seam is squarely within the
+current phase; `REVIEW.md` records how the names divide.
 
 ## Language
 
-Use C for the core application unless a concrete engineering reason makes
-another choice compelling.
+C. Not C++ for convenience, and no UI framework.
 
-Reasons:
+The reasons are minimal runtime assumptions, direct access to platform
+facilities, control over memory and I/O, a small inspectable dependency
+surface, and easy interoperation with scientific C libraries.
 
-- minimal runtime assumptions
-- excellent C ABI/interoperability
-- direct access to Windows/POSIX facilities
-- easy control over memory and I/O
-- straightforward terminal protocol implementation
-- easy future integration with scientific C libraries
-- small and inspectable dependency surface
+## Dependencies
 
-Do not introduce C++ merely for convenience.
+As few as possible. Use the C standard library, the Windows API behind
+`platform/`, standard terminal escape sequences, direct file I/O, native
+threads and timers.
 
-Do not introduce a large UI framework.
+Before adding a library: establish that the functionality is genuinely
+substantial, estimate a small internal replacement, prefer a small stable
+dependency to a framework, document why it exists, and reject anything that
+would dictate the architecture. Never add one to make a prototype faster.
 
-## Dependency Policy
+## Terminal layer
 
-The project should depend on as few third-party projects as reasonably
-possible.
+The terminal layer is independent of the UI and the renderer. It abstracts
+raw keyboard input, modifiers, mouse, size, cursor, the alternate screen,
+ANSI/CSI output, graphics protocols, and capability detection.
 
-### Preferred built-in/system facilities
+### What actually works, measured
 
-Use:
+Every Windows console program's output passes through ConPTY, which parses
+the stream and re-emits it. It forwards unrecognised **OSC** and drops
+unrecognised **DCS** and **APC**. That one asymmetry decides everything
+below.
 
-- C standard library
-- Windows APIs on Windows
-- standard terminal escape sequences
-- direct file I/O
-- memory mapping where appropriate
-- native threading/synchronization
-- native high-resolution timers
+| backend | protocol | WezTerm | Windows Terminal | mintty |
+|---|---|---|---|---|
+| iterm | OSC 1337 | **draws** | no | no |
+| sixel | DCS | no | **draws** | no |
+| kitty | APC | no | no | no |
+| sextant / quadrant / ansi | text | draws | draws | draws |
+| automatic choice | | iterm | sixel | quadrant |
 
-### Optional external programs
+Sixel reaches Windows Terminal because the system ConPTY implements it and
+says so in the device attributes; WezTerm bundles an older `conpty.dll` that
+does not.
 
-GDAL and PROJ should be treated as external command-line tools.
+**The Kitty backend draws in none of the three targets and should be
+removed.** It is APC, and ConPTY never lets it out. Keeping it means a
+protocol in every backend list, every warning, every topic and every capability
+probe that has never once put a pixel on a supported terminal. Removing it is
+the first job of the current phase. If a platform ever arrives where APC
+survives, it is roughly a hundred and fifteen lines to write again, and the
+measurements that justified the removal are in `TESTING.md`.
 
-scintilla should eventually be able to coexist with commands such as:
-
-    gdal_translate
-    gdalwarp
-    gdaldem
-    proj
-    cs2cs
-
-but should not require those programs to launch or display a basic raster.
-
-### Third-party libraries
-
-Before adding a library:
-
-1. Determine whether the required functionality is genuinely substantial.
-2. Estimate the implementation cost of a small internal replacement.
-3. Prefer a small, stable dependency over a huge framework.
-4. Document why the dependency exists.
-5. Avoid dependencies that dictate the application's architecture.
-
-Do not add a dependency simply because it makes the first prototype faster.
-
-## Terminal Layer
-
-The terminal layer must be independent of the UI and renderer.
-
-It should abstract:
-
-- raw keyboard input
-- modifier keys
-- mouse input
-- terminal size
-- cursor position
-- alternate screen
-- ANSI/CSI output
-- clipboard where available
-- graphics protocols
-- terminal capability detection
-
-### Initial graphics target
-
-Target WezTerm on Windows first.
-
-Use the Kitty graphics protocol as the initial pixel-rendering backend.
-
-The architecture should permit future backends such as:
-
-- Sixel
-- other terminal graphics protocols
-- ANSI/character fallback
-
-Do not assume every terminal supports pixel graphics.
+Do not depend on WezTerm-specific behaviour beyond the capability layer. Do
+not assume any terminal has pixel graphics; the text backends are the
+fallback and must stay good.
 
 ### Input
 
-Keyboard input must eventually support Vim-like interaction.
+Vim-like interaction, through standard terminal protocols rather than
+hard-coded terminal-specific sequences. Handle resize cleanly.
 
-The application should not hard-code WezTerm-specific key sequences where
-standard terminal protocols can provide the information.
+## Rendering
 
-Handle terminal resize cleanly.
+CPU only. No Vulkan, OpenGL, Direct3D or CUDA.
 
-## Rendering Strategy
+    file -> tile reader -> cache -> resampling -> colour -> framebuffer
+         -> terminal protocol -> terminal
 
-### CPU first
+A frame is three things — render, encode, write — and they are not close to
+equal. Measure all three before optimising any of them; the write is usually
+the largest and is the one nobody suspects, because it does not appear in a
+profiler.
 
-The first renderer must be CPU-based.
+The renderer keeps a clean interface so that a GPU renderer could replace it,
+but no GPU work should begin until measurement demands it.
 
-Initial pipeline:
+## Large data
 
-    file
-      -> tile/window reader
-      -> CPU cache
-      -> resampling
-      -> color mapping
-      -> RGBA framebuffer
-      -> Kitty graphics protocol
-      -> terminal
+Never assume a raster fits in memory. The viewer operates as:
 
-Do NOT begin by implementing Vulkan, OpenGL, Direct3D, CUDA, or another GPU
-pipeline.
+    dataset -> viewport -> resolution -> tiles -> async reads -> cache -> renderer
 
-The renderer must nevertheless have a clean interface so a GPU renderer can
-replace the CPU renderer later.
+Requirements: bounded memory, asynchronous I/O, tile caching with eviction,
+prefetch where it helps, progressive refinement, no UI stall on disk, no
+full-raster copies.
 
-A future architecture may contain:
+Demonstrated: a 48 GB raster — half again this machine's memory — panned at
+1:1 with an 82 MB peak working set. Frame cost follows the framebuffer, not
+the file.
 
-    CpuRenderer
-    GpuRenderer
+If a file's storage layout makes random access expensive, say so rather than
+pretending otherwise.
 
-with equivalent high-level rendering semantics.
+## Geospatial core
 
-GPU acceleration becomes relevant later for:
+Deliberately small: coordinate, CRS, extent, transform, projection. Support
+the systems that make radiometric viewing useful and expand from real need.
+Implement the mathematics directly where practical.
 
-- complex shaders
-- large-scale dynamic resampling
-- hillshade
-- contours
-- raster math
-- reprojection
-- 3D
-- 4D
-- interactive image processing
+Do not attempt to reproduce PROJ. Interoperating broadly — recognising and
+emitting EPSG codes, PROJ strings and WKT — is a different and cheaper thing
+than transforming broadly, and a CRS that is recognised but not computable
+must say so rather than silently produce wrong coordinates.
 
-## Large Dataset Requirements
+## Interaction
 
-Large-file behavior is a core requirement, not an optimization to add later.
+Borrow Vim's interaction philosophy without being Vim: keyboard first,
+composable commands, marks, jumps, splits, a status line, predictable motion,
+and modes only where they earn their place. Modes are editor states — moving,
+profiling, recolouring. A dataset's kind is not a mode; it is closer to a
+filetype.
 
-Never assume a raster fits into RAM.
+`:q` quits. A bare `q` closes a panel or a selection and says so; it does not
+quit, because leaving by accident is worse than pressing one more character.
 
-The viewer should operate conceptually as:
+Design for ergonomics rather than copying Vim's bindings.
 
-    dataset
-      -> required viewport
-      -> required resolution
-      -> tiles/windows
-      -> asynchronous reads
-      -> cache
-      -> renderer
+## Performance
 
-Requirements:
+Responsiveness is a requirement, not an optimisation.
 
-- bounded memory
-- asynchronous disk I/O
-- tile/window caching
-- cache eviction
-- prefetching where useful
-- progressive refinement
-- no UI blocking on disk
-- no unnecessary full-raster copies
+- near-instant startup
+- input response within one frame
+- roughly 60 FPS for cached viewport updates
+- visible content immediately, refining progressively
+- no visible stall from disk
 
-If the source file is poorly tiled, acknowledge the limitations of the storage
-layout rather than pretending random access is free.
-
-## Native Raster Format
-
-Before supporting complicated formats, create a simple native test format.
-
-A minimal format may contain:
-
-    dimensions
-    datatype
-    origin
-    pixel spacing
-    nodata
-    CRS identifier
-    raster values
-
-A simple sidecar metadata representation is acceptable for early development.
-
-The native format exists to isolate viewer engineering from file-format
-complexity.
-
-## GeoTIFF
-
-GeoTIFF/BigTIFF is the first major external raster format to support after
-the native format.
-
-Do not let GeoTIFF support determine the architecture.
-
-The data model should expose something like:
-
-    Raster
-        width
-        height
-        bands
-        datatype
-        nodata
-        geotransform
-        CRS
-        read_window(...)
-
-File-format readers adapt their source format to this model.
-
-## Geospatial Core
-
-The initial geospatial implementation should be deliberately small.
-
-Provide abstractions for:
-
-    Coordinate
-    CRS
-    Extent
-    Transform
-    Projection
-
-Initially support only the coordinate systems required to make radiometric
-viewing useful.
-
-Likely first projections:
-
-- longitude/latitude
-- Web Mercator
-- UTM / Transverse Mercator
-
-Do not attempt to reproduce all of PROJ.
-
-Implement projection mathematics ourselves when practical, and expand based
-on actual project requirements.
-
-## UI / Vim Influence
-
-scintilla should borrow the *interaction philosophy* of Vim without trying to
-be Vim.
-
-Important concepts:
-
-- modes only where they improve interaction
-- keyboard-first navigation
-- commands
-- key mappings
-- marks
-- jumps
-- splits
-- views
-- status line
-- predictable motion
-- composable commands
-
-Potential early mappings:
-
-    h j k l     pan
-    H J K L     faster pan
-    + -         zoom
-    gg          full extent
-    G           dataset extent
-    /           search
-    m{key}      mark
-    '{key}      jump to mark
-    q           quit
-
-These are examples, not rigid requirements. The interaction should be
-designed and tested for ergonomics rather than blindly copying Vim.
-
-## Buffers and External Editors
-
-Do not implement a text editor.
-
-Vim/Neovim remains the excellent tool for:
-
-- source code
-- manuscripts
-- documentation
-- configuration
-- scripts
-
-scintilla is the visualization counterpart.
-
-Eventually the two programs should communicate through a small, explicit
-protocol or command-line interface.
-
-For example:
-
-    rv survey.tif
-    rv --goto 514232 4879123
-
-The long-term goal is for a terminal workspace to make switching between
-Neovim, scintilla, shells, and processing programs feel like moving between
-different kinds of buffers.
-
-Do not tightly couple scintilla to Neovim.
-
-## Performance Targets
-
-Treat responsiveness as a first-class requirement.
-
-Initial aspirational targets:
-
-- near-instant startup for normal datasets
-- input response under one frame
-- approximately 60 FPS for cached viewport updates
-- visible content should appear immediately
-- high-resolution data should progressively refine
-- no visible UI stalls caused by disk access
-
-Measure before optimizing.
-
-Keep benchmarks in the repository.
+Measure before optimising, and measure again afterwards. Keep benchmarks in
+the repository. Where a target is missed, say so in `REVIEW.md` with the
+number rather than rounding it into a pass.
 
 ## Concurrency
 
-Initially use a simple architecture.
-
-Conceptually:
-
-    UI/main thread
-        |
-        +-- I/O worker(s)
-        |
-        +-- computation worker(s), if necessary
-
-Do not create an elaborate task scheduler until measurements demonstrate the
-need.
-
-All shared-state ownership must be explicit.
+A UI thread, I/O workers, and computation workers only if measurement demands
+them. No elaborate scheduler. All shared-state ownership explicit.
 
 ## Testing
 
-Tests are required for core mathematical and data functionality.
+Tests are required for the mathematics and the data handling: raster
+indexing, coordinate transforms, projection round trips against known
+tolerances, window and tile calculation, cache behaviour, colour mapping,
+zoom and pan arithmetic, nodata, file boundary conditions, large dimensions,
+and resize.
 
-At minimum test:
+**A new test is unverified until it has failed.** Break the thing it names
+and watch it catch that, every time. The failure mode is not a test that
+fails wrongly; it is a test that passes while measuring nothing, because the
+property held for a reason unrelated to the code — background that was
+already dark, a character that appears in every line, a message no test ever
+emits. Four such checks were found in a single day, and every one of them
+looked green.
 
-- raster indexing
-- coordinate transforms
-- projection forward/inverse consistency
-- window calculations
-- tile calculations
-- cache behavior
-- color mapping
-- zoom/pan mathematics
-- nodata handling
-- file boundary conditions
-- large dimensions
-- resize handling
+The same applies to any tool that produces a verdict. A tool must be unable
+to produce a good verdict from nothing, and its inputs are worth checking as
+carefully as its output.
 
-Include synthetic datasets with known values.
+What automated tests cannot cover — the terminal itself, and how anything
+looks — is covered by photographs: `tools\shot.ps1` drives a real terminal
+and `tools\matrix.ps1` reduces a capture to a number. Use them. Several
+defects were found only by looking at a picture.
 
-Projection tests should compare forward followed by inverse transformation
-against known tolerances.
+## Working practice
 
-## Development Process for a Long-Running Agent
+Work incrementally. Every substantial change should build, pass the tests,
+pass a focused terminal check when terminal behaviour is involved, update the
+documentation, and land as a coherent commit.
 
-Work incrementally.
+Keep the program buildable at every point. Prefer vertical slices to
+subsystems built in isolation. Do not spend long on speculative
+infrastructure.
 
-Every substantial change should:
+Commit messages carry the reasoning and the numbers: what was wrong, what was
+measured, what was rejected. They are part of the documentation.
 
-1. Build.
-2. Run automated tests.
-3. Run a focused manual test when terminal behavior is involved.
-4. Check for regressions.
-5. Update documentation if behavior or architecture changed.
-6. Commit coherent milestones.
+## Windows-first rule
 
-Do not spend long periods making speculative infrastructure.
+Absolute. **Do not implement Linux or macOS platform code until the Windows
+layer is complete.** Portable interfaces are fine; fake or partial
+implementations to make the architecture look portable are not.
 
-At every point, keep the program buildable.
+When Windows is complete, Linux, then macOS.
 
-Prefer vertical slices over building entire subsystems in isolation.
+## Agent behaviour
 
-Good milestones:
+Behave like a long-running senior systems programmer.
 
-    M0: buildable Windows skeleton
-    M1: terminal raw mode and input
-    M2: Kitty image output
-    M3: static native raster display
-    M4: interactive pan/zoom
-    M5: tile cache and bounded memory
-    M6: asynchronous I/O
-    M7: color mapping and inspection
-    M8: geospatial coordinates
-    M9: simple projections
-    M10: GeoTIFF
-    M11: polished Vim-like interaction
+Before writing anything substantial: read the existing code, read the
+existing notes — `TESTING.md` and `REVIEW.md` record what has already been
+tried and what is known not to work — understand the interfaces, find the
+smallest useful increment, and check whether the problem is already solved.
+Going looking for something the project has already written down is a
+recurring and avoidable waste.
 
-Each milestone should leave behind a usable program.
+Do not expand scope without a concrete reason. Do not introduce third-party
+frameworks silently. When uncertain between the simple implementation and the
+general one, choose the simple one.
 
-## Windows-First Rule
+The one place this differs from earlier guidance: *do* rewrite working code
+when the rewrite makes it meaningfully simpler or smaller. That is the
+current phase. It is still not licence to rewrite for taste — the test is
+whether the result is smaller, plainer, and as well covered.
 
-This rule is absolute for the initial development phase:
+## Definition of "done" for this phase
 
-**Do not implement Linux or macOS platform code until the Windows platform
-layer is complete.**
+The program keeps everything it does today, and:
 
-It is acceptable to design portable interfaces.
+- no backend, option or code path remains that no supported configuration
+  exercises
+- `app/` and its seam are meaningfully smaller
+- no file is long because nobody has read it lately
+- every user-visible thing is documented with an example, and a check keeps
+  that true
+- the whole of `tools\check.ps1` passes, and each check has been shown to
+  fail when the thing it names is broken
 
-It is not acceptable to maintain fake or partial Linux/macOS implementations
-just to make the architecture appear portable.
-
-When Windows is complete, add Linux as the next platform, then macOS.
-
-## Agent Behavior
-
-The agent should behave like a long-running senior systems programmer.
-
-Before implementing a substantial subsystem:
-
-- inspect the existing code
-- understand current interfaces
-- identify the smallest useful increment
-- check whether an existing implementation already solves the problem
-- avoid unnecessary dependencies
-
-Do not rewrite working code merely because another design looks cleaner.
-
-Do not expand scope without a concrete reason.
-
-Do not silently introduce third-party frameworks.
-
-When uncertain between a simple implementation and a generalized framework,
-choose the simple implementation unless future requirements clearly justify
-the abstraction.
-
-Maintain a concise architecture document as the implementation evolves.
-
-## Definition of "Done" for the Initial Project
-
-The first major objective is reached when the following works on Windows 11
-inside WezTerm:
-
-    rv survey.rvr
-
-opens a large 2D scalar raster and allows the user to:
-
-- immediately see the dataset
-- pan with the keyboard
-- zoom with the keyboard
-- optionally use the mouse
-- inspect values and coordinates
-- change the color scale
-- navigate a raster substantially larger than RAM
-- resize the terminal without crashing or corrupting state
-- maintain responsive interaction while data is being read
-- quit cleanly
-
-At that point, stop and evaluate the architecture before adding features.
-
-The objective is not to accumulate functionality.
-
-The objective is to establish an excellent foundation for a terminal-native
-scientific viewer.
+The objective is not to accumulate functionality. It is to leave a viewer
+small enough that its correctness is obvious.
