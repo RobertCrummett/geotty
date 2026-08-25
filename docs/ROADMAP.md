@@ -270,6 +270,8 @@ the gap. The direction, set by the user:
 > benefit is apparent. Future work should focus on debugging, logging and
 > documentation.
 
+*E1, E2, E3 and E5 are done; E4 is done in the one form that earned it.*
+
 **E1 -- Key hygiene.** No key means the same thing shifted and unshifted.
 `H J K L` go; `10j` is how you travel far, and `.` repeats the last action.
 `,` and `.` stop being aliases for `<` and `>`. Done when the key table has no
@@ -287,20 +289,35 @@ completes, and an ambiguous prefix lists what it could have meant. The same
 rule for help topics. Done when every command has a shortest unambiguous
 abbreviation and a test asserts they stay unambiguous as commands are added.
 
-**E4 -- Modes.** Where a mode is genuinely the natural answer rather than a
-way of making the program feel Vim-shaped. The candidate that pays for itself
-is a visual/region mode: select an area, then act on it -- stretch the contrast
-to what is inside it, zoom to it, write it out, report statistics over it.
-Select-then-operate is Vim's actual idea, and it is worth more here than a
-mode per property would be. Done when a mode earns a line in this file
-explaining what it made possible that a key could not.
+**E4 -- Modes. Done, once.** Region mode: `v` draws a box, `hjkl` size it,
+and `a` stretches the contrast to what is inside it, `z` zooms to it, `o`
+swaps corners. The status line reports count, minimum, mean and maximum over
+the box, read at the pyramid level the screen is drawn from so the numbers
+describe what is visible.
 
-**E5 -- Debugging and logging.** A bug report should be a file, not a
-description. `SCINTILLA_LOG` exists; what is missing is that the interesting
-things go through it -- what the terminal answered, which backend was chosen
-and why, what a frame cost, which tiles were waited on -- and a way to see that
-from inside the program rather than only afterwards. Done when a rendering
-complaint can be diagnosed from a log the user mailed in.
+The line this file asked for, on what the mode made possible that a key could
+not: **`a` on its own can only ever mean "stretch to what is on screen".**
+Only a selection can mean "stretch to this anomaly, and leave the rest of the
+survey out of it". Everything else the mode does -- zoom to the box, measure
+the box -- came for nothing once a box existed.
+
+No other mode was added, deliberately. One per property would spend a
+keystroke to enter and one to leave in order to save none: `c` already means
+colormap from anywhere. The rule for a future one is the paragraph above --
+it has to enable something a key cannot express, not merely group keys that
+already work.
+
+**E5 -- Debugging and logging. Done.** The log now carries which backend
+was chosen and every input to that decision, what each file turned out to be,
+the geometry of each new frame, any frame over two frame times with what it
+was drawing, and every status message. `:log [FILE]` turns it on from inside;
+`:messages` shows what the status line threw away.
+
+It paid immediately and twice. The file summary printed "0 bands" for `.rvr`,
+a field the reader never set and three call sites were compensating for. And
+a region that would not appear in a photograph was diagnosed from the log
+rather than by guessing -- the keys were arriving around a resize, not the
+mode failing.
 
 ## The first objective is met
 

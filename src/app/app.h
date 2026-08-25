@@ -135,6 +135,18 @@ typedef struct {
     int quit;
     int dirty;
 
+    /* Region mode: an anchor and a cursor, both in raster samples of the
+       current dataset, and the box between them.
+     *
+       This is the one mode beyond the command line that pays for itself.  A
+       key can say "stretch the contrast to what is on screen"; only a
+       selection can say "to what is inside this anomaly", and once a region
+       exists, zooming to it and reporting statistics over it are free. */
+    int    visual;               /* the mode is on */
+    double anchor_x, anchor_y;   /* where it was entered */
+    double cur_x, cur_y;         /* where the cursor is now */
+    sc_stats vstats;             /* over the box, recomputed as it changes */
+
     /* Vim-style pending input. */
     int  count;          /* numeric prefix, 0 when absent */
     /* What `.` replays: the last action, its modifiers and its count. */

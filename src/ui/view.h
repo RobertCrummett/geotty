@@ -47,6 +47,10 @@ void sc_view_to_raster(const sc_view *v, double sx, double sy,
 void sc_view_to_screen(const sc_view *v, double rx, double ry,
                        double *sx, double *sy);
 
+/* Frames an arbitrary rectangle of raster space: the scale that just contains
+   it, centred, with a little margin.  What zooming to a selected region is. */
+void sc_view_frame(sc_view *v, double x0, double y0, double x1, double y1);
+
 /* Frames the whole raster with a little margin. */
 void sc_view_fit(sc_view *v, int64_t rw, int64_t rh);
 

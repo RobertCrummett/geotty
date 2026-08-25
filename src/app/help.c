@@ -85,6 +85,7 @@ static const sc_key_doc KEYS[] = {
 {"I",           "everything the file says about itself"},
 {"p",           "position in degrees, or the file's own coordinates"},
 {"x",           "put the value readout back on the centre"},
+{"v",           "region mode: a box to act on   (:h region)"},
 {"tab",         "next dataset; shift-tab for the previous"},
 {"w",           "swipe: two datasets split by a line"},
 {"<  >",        "move the swipe line"},
@@ -126,7 +127,7 @@ static const sc_help_topic TOPICS[] = {
 "ways to choose a contrast range, and shift-arrow moves by a page, which is\n"
 "a unit rather than a multiple.\n"
 "\n"
-"See also  :h motion  :h count  :h display  :h inspect\n"},
+"See also  :h motion  :h count  :h display  :h inspect  :h region\n"},
 
 {"motion", 3, "Moving around",
 "h j k l pan by a tenth of the window.  The arrow keys are the same motions\n"
@@ -218,6 +219,9 @@ static const sc_help_topic TOPICS[] = {
 "percentiles are taken from a sample of the visible pixels, not all of\n"
 "them, which is why it is instant on a large view.\n"
 "\n"
+"For a stretch to something smaller than the screen, draw a box round it\n"
+"with v and press a there instead -- see :h region.\n"
+"\n"
 "b turns the colour scale on and off.  It is labelled with the ends of the\n"
 "current range, so a screenshot says what it means.\n"
 "\n"
@@ -287,22 +291,52 @@ static const sc_help_topic TOPICS[] = {
 "centre when you are done pointing at things.\n"},
 
 {"modes", 3, "Modes",
-"There are two, and the second is the one every terminal program has.\n"
+"Three.\n"
 "\n"
 "    normal          keys move the view and change how it is drawn\n"
+"    region          a box is up, and keys act on what is inside it\n"
 "    command-line    entered with `:`, left with Enter or Escape\n"
 "\n"
 "On the command line, Backspace on an empty line leaves it, Escape\n"
 "abandons what was typed, and Tab completes.  See :h commands.\n"
 "\n"
-"Escape in normal mode cancels a half-typed count or a pending m, quote or\n"
-"g, and clears the status line.\n"
+"Escape leaves whatever it is in: a region, a panel, a half-typed count, or\n"
+"a pending m, quote or g.\n"
 "\n"
 "A mode is only worth having when it changes what the whole keyboard means.\n"
-"Making one per property -- a colour mode, a zoom mode -- would spend\n"
-"keystrokes to save none, so this program does not.  A region mode, where\n"
-"you select an area and then act on it, is the one candidate that would\n"
-"earn its place; it is not built yet.\n"},
+"One per property -- a colour mode, a zoom mode -- would spend keystrokes to\n"
+"save none, so this program does not have them: c already means colormap\n"
+"from anywhere, and a mode to reach it would be one more key, not one\n"
+"fewer.  Region mode is different, and :h region says why.\n"},
+
+{"region", 3, "Region mode",
+"v draws a box.  hjkl size it, and everything you then press acts on what is\n"
+"inside it rather than on the whole screen.\n"
+"\n"
+"    v               start a region at the readout, or leave the one up\n"
+"    h j k l         move the corner; a count multiplies, 20l is far\n"
+"    o               swap corners, to adjust the end you started from\n"
+"    a               stretch the contrast to what is inside the box\n"
+"    A               stretch it to the box\'s full range\n"
+"    z  or  Enter    zoom to the box\n"
+"    Escape  q  v    clear it\n"
+"\n"
+"The status line reports the box while it is up: how many samples across, how\n"
+"far that is on the ground, and the count, minimum, mean and maximum of what\n"
+"is inside.  Panning, zooming and the colormap keys still work, so the box\n"
+"stays put while you look around it.\n"
+"\n"
+"This is the one mode that earns its place, and `a` is the reason.  A key\n"
+"pressed on its own can only ever mean \"stretch to what is on screen\";\n"
+"only a selection can mean \"stretch to this anomaly, and leave the rest of\n"
+"the survey out of it\".  Once a region exists, zooming to it and measuring\n"
+"it come for nothing -- which is Vim\'s actual idea: select, then operate.\n"
+"\n"
+"The statistics are read at the pyramid level the screen is drawn from, so\n"
+"they describe the data you are looking at rather than finer data you are\n"
+"not.  Zoom in and measure again to refine them.\n"
+"\n"
+"Nodata is left out of every number.\n"},
 
 {"commands", 3, "The command line",
 "`:` opens it.  Enter runs, Escape abandons, Backspace on an empty line\n"

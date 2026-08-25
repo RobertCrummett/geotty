@@ -78,6 +78,22 @@ void sc_view_fit(sc_view *v, int64_t rw, int64_t rh)
     v->cy = rh * 0.5;
 }
 
+/* Frames an arbitrary rectangle of raster space, the same way sc_view_fit
+   frames the whole dataset: the scale that just contains it, centred.
+   A little margin, so the thing selected does not sit against the edge. */
+void sc_view_frame(sc_view *v, double x0, double y0, double x1, double y1)
+{
+    double w = x1 - x0, h = y1 - y0, sx, sy;
+
+    if (!(w > 0.0) || !(h > 0.0)) return;
+    sx = w / v->w;
+    sy = h / (v->h * (v->par > 0.0 ? v->par : 1.0));
+    v->scale = SC_MAX(sx, sy) * 1.05;
+    if (v->scale < SC_SCALE_MIN) v->scale = SC_SCALE_MIN;
+    v->cx = (x0 + x1) * 0.5;
+    v->cy = (y0 + y1) * 0.5;
+}
+
 /* The rule is the same one sc_view_fit uses, applied to the region on screen
    rather than to the dataset: choose the scale that just contains it.  Growing
    only one axis therefore leaves the scale alone and reveals more data along

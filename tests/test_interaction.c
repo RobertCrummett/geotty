@@ -1505,6 +1505,217 @@ static void test_help(void)
     sc_app_close(&a);
 }
 
+
+/* Region mode.
+ *
+ * The test raster is a ramp, value == x + y, so what is inside a box is
+ * predictable: a region in the top-left holds small values and one in the
+ * bottom-right holds large ones, and a stretch to either must differ from a
+ * stretch to the whole picture. */
+static void test_region(void)
+{
+    sc_app a;
+    double x0, y0, x1, y1, scale;
+    double vmin_all, vmax_all, vmin_box, vmax_box;
+
+    sc_test_group("region mode");
+    if (open_app(&a) != 0) return;
+
+    keys(&a, "gg");
+    keys(&a, "a");                    /* stretch to the whole dataset */
+    vmin_all = a.vmin;
+    vmax_all = a.vmax;
+
+    /* v starts a region where the readout is, with no area yet. */
+    CHECK(a.visual == 0);
+    keys(&a, "v");
+    CHECK(a.visual == 1);
+    CHECK_NEAR(a.anchor_x, a.cur_x, 1e-9);
+    CHECK_NEAR(a.anchor_y, a.cur_y, 1e-9);
+
+    /* hjkl size it; the anchor stays put. */
+    x0 = a.anchor_x; y0 = a.anchor_y;
+    keys(&a, "10l10j");
+    CHECK_NEAR(a.anchor_x, x0, 1e-9);
+    CHECK_NEAR(a.anchor_y, y0, 1e-9);
+    CHECK(a.cur_x > x0);
+    CHECK(a.cur_y > y0);
+    CHECK(a.vstats.n > 0);
+
+    /* A count multiplies, as everywhere else.  From the middle: at the edge
+       the clamp decides the distance, not the count. */
+    keys(&a, "v");
+    keys(&a, "gg");
+    keys(&a, "v");
+    {
+        double before = a.cur_x, step, five;
+
+        keys(&a, "l");
+        step = a.cur_x - before;
+        CHECK(step > 0);
+
+        before = a.cur_x;
+        keys(&a, "5l");
+        five = a.cur_x - before;
+        CHECK_NEAR(five, 5 * step, 1e-6);
+    }
+
+    /* Give it some height as well, or the box has no area and the
+       operators that need one are right to refuse. */
+    keys(&a, "6j");
+    CHECK(a.cur_y > a.anchor_y);
+
+    /* o swaps the corners, so the box is the same box. */
+    {
+        double ax = a.anchor_x, ay = a.anchor_y, cx = a.cur_x, cy = a.cur_y;
+        keys(&a, "o");
+        CHECK_NEAR(a.anchor_x, cx, 1e-9);
+        CHECK_NEAR(a.cur_x, ax, 1e-9);
+        CHECK_NEAR(a.anchor_y, cy, 1e-9);
+        CHECK_NEAR(a.cur_y, ay, 1e-9);
+        keys(&a, "o");
+        CHECK_NEAR(a.anchor_x, ax, 1e-9);
+    }
+
+    /* The statistics describe the box, not the screen: on a ramp, the mean
+       inside a corner box is not the mean of the whole raster. */
+    CHECK(a.vstats.n > 0);
+    CHECK(a.vstats.min <= a.vstats.mean);
+    CHECK(a.vstats.mean <= a.vstats.max);
+
+    /* Stretching to the region differs from stretching to the screen, which
+       is the entire reason the mode exists. */
+    keys(&a, "a");
+    vmin_box = a.vmin;
+    vmax_box = a.vmax;
+    CHECK(vmin_box != vmin_all || vmax_box != vmax_all);
+    CHECK(vmax_box > vmin_box);
+
+    /* A stays inside the region too. */
+    keys(&a, "A");
+    CHECK_NEAR(a.vmin, a.vstats.min, 1e-6);
+    CHECK_NEAR(a.vmax, a.vstats.max, 1e-6);
+
+    /* Panning and the colormap still work with a box up: the mode takes the
+       keys it defines and leaves the rest alone. */
+    {
+        const sc_colormap *before = a.cmap;
+        keys(&a, "c");
+        CHECK(a.cmap != before);
+        CHECK(a.visual == 1);
+    }
+
+    /* z zooms to the box and leaves the mode. */
+    x0 = a.anchor_x < a.cur_x ? a.anchor_x : a.cur_x;
+    x1 = a.anchor_x < a.cur_x ? a.cur_x : a.anchor_x;
+    y0 = a.anchor_y < a.cur_y ? a.anchor_y : a.cur_y;
+    y1 = a.anchor_y < a.cur_y ? a.cur_y : a.anchor_y;
+    scale = a.view.scale;
+    keys(&a, "z");
+    CHECK(a.visual == 0);
+    CHECK(a.view.scale < scale);              /* a corner box is smaller */
+    CHECK_NEAR(a.view.cx, (x0 + x1) * 0.5, 1e-6);
+    CHECK_NEAR(a.view.cy, (y0 + y1) * 0.5, 1e-6);
+
+    /* v then Escape clears without acting. */
+    keys(&a, "v");
+    CHECK(a.visual == 1);
+    keys(&a, "\x1b");
+    sc_app_idle(&a);
+    CHECK(a.visual == 0);
+
+    /* v then v clears too. */
+    keys(&a, "v");
+    keys(&a, "v");
+    CHECK(a.visual == 0);
+
+    /* A box with no area cannot be zoomed to, and says so. */
+    keys(&a, "v");
+    a.status[0] = 0;
+    keys(&a, "z");
+    CHECK(strstr(a.status, "no area") != NULL);
+    CHECK(a.visual == 1);
+    keys(&a, "v");
+
+    /* The cursor cannot be driven off the raster. */
+    keys(&a, "v");
+    {
+        int i;
+        for (i = 0; i < 100; i++) keys(&a, "20l20j");
+        CHECK(a.cur_x <= 256.0 + 1e-9);
+        CHECK(a.cur_y <= 256.0 + 1e-9);
+        for (i = 0; i < 100; i++) keys(&a, "20h20k");
+        CHECK(a.cur_x >= -1e-9);
+        CHECK(a.cur_y >= -1e-9);
+    }
+    keys(&a, "v");
+
+    sc_app_close(&a);
+}
+
+
+/* The selection is actually drawn.
+ *
+ * The photograph harness could not be made to hold still long enough to show
+ * this reliably, and "the outline is in the framebuffer" is a thing a machine
+ * can check better than an eye can: sc_app_render composes exactly the frame
+ * the screen and an exported PNG both get, so asserting on its pixels is the
+ * same evidence a screenshot would be. */
+static void test_region_drawn(void)
+{
+    sc_app a;
+    size_t n;
+    uint8_t *without;
+    int      differing = 0, white = 0, i;
+
+    sc_test_group("region is drawn");
+    if (open_app(&a) != 0) return;
+
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+    keys(&a, "gg");
+    keys(&a, "x");                      /* readout on the centre, not a mouse */
+
+    n = (size_t)a.img.w * a.img.h * 3;
+    without = sc_xmalloc(n);
+    sc_app_render(&a);
+    memcpy(without, a.img.rgb, n);
+
+    /* A box a quarter of the way across, well inside the raster. */
+    keys(&a, "v");
+    CHECK(a.visual == 1);
+    keys(&a, "4l4j");
+    CHECK(a.cur_x > a.anchor_x);
+    CHECK(a.cur_y > a.anchor_y);
+
+    sc_app_render(&a);
+
+    for (i = 0; i < (int)n; i += 3) {
+        if (memcmp(a.img.rgb + i, without + i, 3) != 0) differing++;
+        if (a.img.rgb[i] == 255 && a.img.rgb[i + 1] == 255 &&
+            a.img.rgb[i + 2] == 255)
+            white++;
+    }
+
+    /* The outline is two rectangles, so the pixels it changes are of the
+       order of the box's perimeter -- present, and nowhere near the whole
+       frame, which would mean something else moved. */
+    if (differing < 20)
+        printf("  only %d pixels changed when the region appeared\n",
+               differing);
+    CHECK(differing > 20);
+    CHECK(differing < (int)(n / 3) / 4);
+    CHECK(white > 10);
+
+    /* Clearing it puts the frame back exactly as it was. */
+    keys(&a, "v");
+    CHECK(a.visual == 0);
+    sc_app_render(&a);
+    CHECK(memcmp(a.img.rgb, without, n) == 0);
+
+    free(without);
+    sc_app_close(&a);
+}
+
 void sc_tests_interaction(void)
 {
     write_ramp(TMPFILE, 256, 256);
@@ -1515,6 +1726,8 @@ void sc_tests_interaction(void)
     test_marks();
     test_commands();
     test_help();
+    test_region();
+    test_region_drawn();
     test_quit();
     test_mouse();
     test_headless_render();

@@ -102,4 +102,26 @@ int sc_render_visible_percentiles(sc_tilecache *tc, sc_raster *r,
                                   const sc_view *v, double plo, double phi,
                                   double *lo, double *hi);
 
+typedef struct {
+    int    n;              /* valid samples found; 0 means nothing else is set */
+    double min, max, mean;
+    double lo, hi;         /* the percentiles that were asked for */
+} sc_stats;
+
+/* The same coarse scan over an arbitrary rectangle, in level-0 sample
+   coordinates, plus the summary a person wants when they have drawn a box
+   around something: how many samples, and what they are.
+ *
+ * `level` is which pyramid level to read, normally sc_view_level for what the
+ * screen is showing -- statistics over a region should describe the data the
+ * user is looking at, not silently read finer data they are not. */
+int sc_render_stats(sc_tilecache *tc, sc_raster *r, int level,
+                    double x0, double y0, double x1, double y1,
+                    double plo, double phi, sc_stats *out);
+
+/* A rectangle outline, drawn twice in contrasting colours one pixel apart so
+   that it is visible against any colormap.  Coordinates are framebuffer
+   pixels and may lie outside it; the parts that do are clipped. */
+void sc_render_rect(sc_image *img, int x0, int y0, int x1, int y1);
+
 #endif /* SC_RENDER_H */

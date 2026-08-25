@@ -765,6 +765,145 @@ int sc_app_command(sc_app *a, const char *line)
     return -1;
 }
 
+/* ---------------------------------------------------------- region mode */
+
+/* The selection, ordered, in raster samples. */
+static void region_box(const sc_app *a, double *x0, double *y0,
+                       double *x1, double *y1)
+{
+    *x0 = SC_MIN(a->anchor_x, a->cur_x);
+    *x1 = SC_MAX(a->anchor_x, a->cur_x);
+    *y0 = SC_MIN(a->anchor_y, a->cur_y);
+    *y1 = SC_MAX(a->anchor_y, a->cur_y);
+}
+
+/* Statistics over the box, at the level the screen is drawn from.
+ *
+ * Reading a finer level than the one being displayed would report numbers the
+ * user cannot see, which is a good way to make someone doubt the picture. */
+static void region_measure(sc_app *a)
+{
+    double x0, y0, x1, y1;
+
+    region_box(a, &x0, &y0, &x1, &y1);
+    if (!sc_render_stats(a->cache, a->raster,
+                         sc_view_level(&a->view, a->raster->nlevels),
+                         x0, y0, x1, y1, a->clip_lo, a->clip_hi, &a->vstats))
+        a->vstats.n = 0;
+}
+
+static void region_enter(sc_app *a)
+{
+    double rx, ry;
+
+    probe_view(a, &a->view, &rx, &ry);
+    a->anchor_x = a->cur_x = rx;
+    a->anchor_y = a->cur_y = ry;
+    a->visual = 1;
+    region_measure(a);
+    a->dirty = 1;
+}
+
+/* Moves the cursor, and brings the view with it when it would leave.
+ *
+ * A step is a fortieth of the window rather than a tenth: drawing a box round
+ * a feature is finer work than travelling, and a count is there for when it
+ * is not -- 20l crosses half the screen. */
+static void region_move(sc_app *a, double fx, double fy, int count)
+{
+    double n = count > 0 ? count : 1;
+    double x0, y0, x1, y1, margin;
+
+    a->cur_x += fx * a->view.w * a->view.scale * n / 40.0;
+    a->cur_y += fy * a->view.h * sc_view_scale_y(&a->view) * n / 40.0;
+    a->cur_x = SC_CLAMP(a->cur_x, 0.0, (double)a->raster->width);
+    a->cur_y = SC_CLAMP(a->cur_y, 0.0, (double)a->raster->height);
+
+    /* Follow the cursor rather than letting it walk off the edge. */
+    sc_view_bounds(&a->view, &x0, &y0, &x1, &y1);
+    margin = (x1 - x0) * 0.05;
+    if (a->cur_x < x0 + margin) a->view.cx -= (x0 + margin) - a->cur_x;
+    if (a->cur_x > x1 - margin) a->view.cx += a->cur_x - (x1 - margin);
+    margin = (y1 - y0) * 0.05;
+    if (a->cur_y < y0 + margin) a->view.cy -= (y0 + margin) - a->cur_y;
+    if (a->cur_y > y1 - margin) a->view.cy += a->cur_y - (y1 - margin);
+    sc_view_clamp(&a->view, a->raster->width, a->raster->height);
+
+    region_measure(a);
+    a->dirty = 1;
+}
+
+/* Keys while a region is selected.
+ *
+ * Deliberately few.  The value of the mode is select-then-operate, and every
+ * key that does something unrelated to the selection is a key that makes
+ * leaving the mode feel necessary before doing anything else. */
+static int region_key(sc_app *a, int ch, int mods, int count)
+{
+    double x0, y0, x1, y1;
+
+    if (mods & SC_MOD_CTRL) return 0;
+
+    switch (ch) {
+    case 'h': region_move(a, -1, 0, count); return 1;
+    case 'l': region_move(a,  1, 0, count); return 1;
+    case 'k': region_move(a, 0, -1, count); return 1;
+    case 'j': region_move(a, 0,  1, count); return 1;
+
+    case 'v': case 'q':
+        a->visual = 0;
+        a->dirty = 1;
+        status(a, "region cleared");
+        return 1;
+
+    case 'o':
+        /* Swap which corner the cursor is on, so a box drawn the wrong way
+           can be adjusted from the other end.  vim spells it the same. */
+        { double t = a->anchor_x; a->anchor_x = a->cur_x; a->cur_x = t;
+          t = a->anchor_y; a->anchor_y = a->cur_y; a->cur_y = t; }
+        a->dirty = 1;
+        return 1;
+
+    case 'a':
+        /* The reason the mode exists: stretch to what is inside the box.
+           `a` alone can only ever mean "what is on screen". */
+        if (a->vstats.n < 2) { status(a, "nothing measurable in the region"); return 1; }
+        a->vmin = a->vstats.lo;
+        a->vmax = a->vstats.hi;
+        save_dataset(a);
+        a->dirty = 1;
+        status(a, "contrast %.6g .. %.6g from %d samples in the region",
+               a->vmin, a->vmax, a->vstats.n);
+        return 1;
+
+    case 'A':
+        if (a->vstats.n < 2) { status(a, "nothing measurable in the region"); return 1; }
+        a->vmin = a->vstats.min;
+        a->vmax = a->vstats.max;
+        save_dataset(a);
+        a->dirty = 1;
+        status(a, "contrast %.6g .. %.6g, the region's full range",
+               a->vmin, a->vmax);
+        return 1;
+
+    case 'z': case '\r': case '\n':
+        region_box(a, &x0, &y0, &x1, &y1);
+        if (x1 - x0 < 1e-9 || y1 - y0 < 1e-9) {
+            status(a, "the region has no area");
+            return 1;
+        }
+        sc_view_frame(&a->view, x0, y0, x1, y1);
+        sc_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
+        a->visual = 0;
+        after_move(a);
+        status(a, "zoomed to the region");
+        return 1;
+
+    default:
+        return 0;
+    }
+}
+
 /* ------------------------------------------------------------------ keys */
 
 static void pan(sc_app *a, double fx, double fy, int count)
@@ -795,7 +934,7 @@ static int is_repeatable(int ch, int mods)
 {
     if (mods & SC_MOD_CTRL) return ch == 'f' || ch == 'b';
     switch (ch) {
-    case '.': case ':': case 'q':          /* the repeat itself, and exits  */
+    case '.': case ':': case 'q': case 'v': /* the repeat itself, and exits */
     case 'm': case '\'': case 'g':          /* awaiting a second keystroke   */
     case 'I':                              /* a panel, dismissed by any key */
         return 0;
@@ -873,6 +1012,10 @@ static void handle_char(sc_app *a, int ch, int mods)
         a->rep_mods  = mods;
         a->rep_count = count;
     }
+
+    /* The region takes the keys it defines and leaves the rest alone, so
+       zoom, colormap and : all still work while a box is up. */
+    if (a->visual && region_key(a, ch, mods, count)) return;
 
     if (mods & SC_MOD_CTRL) {
         switch (ch) {
@@ -969,6 +1112,12 @@ static void handle_char(sc_app *a, int ch, int mods)
     case '\'': a->pending_op = '\''; break;
 
     case 'x': a->probe_from_mouse = 0; a->dirty = 1; break;
+
+    case 'v':
+        region_enter(a);
+        status(a, "region: hjkl sizes it, a stretches to it, z zooms to it, "
+                  "v clears");
+        break;
 
     case ':':
         a->cmd_mode = 1;
@@ -1156,7 +1305,11 @@ static void handle_event(sc_app *a, const sc_input_event *ev)
         case SC_K_HOME:  fit_view(a); after_move(a); break;
         case SC_K_ESC:
             if (a->panel) { a->panel = SC_PANEL_NONE; break; }
+            if (a->visual) { a->visual = 0; break; }
             a->count = 0; a->pending_op = 0; a->status[0] = 0;
+            break;
+        case SC_K_ENTER:
+            if (a->visual) handle_char(a, '\r', 0);
             break;
         default: break;
         }
@@ -1171,6 +1324,20 @@ static void handle_event(sc_app *a, const sc_input_event *ev)
 }
 
 /* ------------------------------------------------------------ status line */
+
+/* How far across something is, on the ground, in a unit a person would use.
+   Metres up to ten kilometres and kilometres past it; degrees stay degrees,
+   because a fraction of a degree is what a geographic grid is measured in. */
+static void format_extent(char *out, int outsz, const sc_raster *r,
+                          double w, double h)
+{
+    if (sc_crs_is_geographic(r->crs))
+        snprintf(out, (size_t)outsz, "%.4g x %.4g deg", w, h);
+    else if (SC_MAX(w, h) >= 10000.0)
+        snprintf(out, (size_t)outsz, "%.4g x %.4g km", w / 1000.0, h / 1000.0);
+    else
+        snprintf(out, (size_t)outsz, "%.4g x %.4g m", w, h);
+}
 
 static void draw_status(sc_app *a, sc_buf *out)
 {
@@ -1233,6 +1400,38 @@ static void draw_status(sc_app *a, sc_buf *out)
     }
     if (a->status[0]) {
         sc_buf_printf(out, "%.*s", a->term.cols, a->status);
+        return;
+    }
+
+    /* A region on screen replaces the readout with what the region is: how
+       big it is on the ground, and what is inside it.  The value under one
+       cursor is the wrong thing to report when the user has just drawn a box
+       around several million of them. */
+    if (a->visual) {
+        double x0, y0, x1, y1;
+        char   dims[64], ground[48] = "";
+
+        region_box(a, &x0, &y0, &x1, &y1);
+        snprintf(dims, sizeof dims, "%.0fx%.0f", x1 - x0, y1 - y0);
+        if (!sc_gt_is_identity(&a->raster->gt))
+            format_extent(ground, sizeof ground, a->raster,
+                          (x1 - x0) * sc_gt_pixel_width(&a->raster->gt),
+                          (y1 - y0) * sc_gt_pixel_height(&a->raster->gt));
+
+        /* Ordered by what is worth keeping when the window is narrow: the
+           numbers first, the size next, the reminder of the keys last.  The
+           first version put the ground extent first and an eighty-column
+           terminal cut the statistics off entirely -- which are the reason
+           anybody drew the box. */
+        if (a->vstats.n < 1)
+            snprintf(left, sizeof left, "region %s  nothing inside", dims);
+        else
+            snprintf(left, sizeof left,
+                     "region %s  min %.5g  mean %.5g  max %.5g  n=%d%s%s"
+                     "   a z o v",
+                     dims, a->vstats.min, a->vstats.mean, a->vstats.max,
+                     a->vstats.n, ground[0] ? "  " : "", ground);
+        sc_buf_printf(out, "%.*s", a->term.cols, left);
         return;
     }
 
@@ -1467,6 +1666,23 @@ static void draw_overlays(sc_app *a, const sc_render_opts *o)
                            !sc_crs_is_geographic(a->raster->crs));
 }
 
+/* The selection box, in framebuffer pixels.
+ *
+ * Drawn after everything else and outside the colorbar's business, so it sits
+ * on top of the picture rather than being resampled with it. */
+static void draw_region(sc_app *a)
+{
+    double rx0, ry0, rx1, ry1, sx0, sy0, sx1, sy1;
+
+    if (!a->visual) return;
+
+    region_box(a, &rx0, &ry0, &rx1, &ry1);
+    sc_view_to_screen(&a->view, rx0, ry0, &sx0, &sy0);
+    sc_view_to_screen(&a->view, rx1, ry1, &sx1, &sy1);
+    sc_render_rect(&a->img, (int)(sx0 + 0.5), (int)(sy0 + 0.5),
+                   (int)(sx1 + 0.5), (int)(sy1 + 0.5));
+}
+
 /* Renders one dataset into a vertical band of the framebuffer.
  *
  * The band is a window onto the same view as everything else, so the sub-view
@@ -1593,6 +1809,7 @@ void sc_app_render(sc_app *a)
         sc_render(&a->img, a->cache, a->raster, &a->view, &o);
     }
     draw_overlays(a, &o);
+    draw_region(a);
     sc_render_prefetch(a->cache, a->raster, &a->view);
     a->pending = sc_cache_pending(a->cache);
 }

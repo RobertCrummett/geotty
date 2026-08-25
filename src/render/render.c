@@ -152,18 +152,23 @@ static int x_reaching(double target, double x_origin, double step,
    the grid is what makes the cost independent of the zoom, and taking the
    samples through the renderer's own progressive lookup is what keeps the
    answer about the pixels on screen rather than about pixels still loading. */
-static int sample_visible(sc_tilecache *tc, sc_raster *r, const sc_view *v,
-                          float *out, int max)
+/* Samples a rectangle given in level-0 coordinates on a fixed 128x128 grid.
+ *
+ * One implementation for both callers: the contrast stretch, which passes the
+ * view's bounds, and the region statistics, which pass a box the user drew.
+ * A grid rather than every sample because this runs on a keystroke and the
+ * answer -- a percentile, a mean -- does not improve with more than sixteen
+ * thousand of them. */
+static int sample_rect(sc_tilecache *tc, sc_raster *r, int level,
+                       double x0, double y0, double x1, double y1,
+                       float *out, int max)
 {
-    const int level = sc_view_level(v, r->nlevels);
     const double lscale = (double)((int64_t)1 << level);
     const int N = 128;
-    double x0, y0, x1, y1;
     int n = 0;
     lookup lk;
 
     lookup_init(&lk);
-    sc_view_bounds(v, &x0, &y0, &x1, &y1);
     x0 /= lscale; y0 /= lscale;
     x1 /= lscale; y1 /= lscale;
 
@@ -187,6 +192,16 @@ static int sample_visible(sc_tilecache *tc, sc_raster *r, const sc_view *v,
         }
     }
     return n;
+}
+
+static int sample_visible(sc_tilecache *tc, sc_raster *r, const sc_view *v,
+                          float *out, int max)
+{
+    double x0, y0, x1, y1;
+
+    sc_view_bounds(v, &x0, &y0, &x1, &y1);
+    return sample_rect(tc, r, sc_view_level(v, r->nlevels),
+                       x0, y0, x1, y1, out, max);
 }
 
 static int cmp_float(const void *a, const void *b)
@@ -624,4 +639,82 @@ void sc_render_prefetch(sc_tilecache *tc, sc_raster *r, const sc_view *v)
             sc_cache_prefetch(tc, level, tx, ty);
         }
     }
+}
+
+/* ------------------------------------------------------ region statistics */
+
+int sc_render_stats(sc_tilecache *tc, sc_raster *r, int level,
+                    double x0, double y0, double x1, double y1,
+                    double plo, double phi, sc_stats *out)
+{
+    enum { MAXS = 128 * 128 };
+    float *s;
+    int    n, i0, i1, i;
+    double sum = 0.0;
+
+    memset(out, 0, sizeof *out);
+    if (x1 < x0) { double t = x0; x0 = x1; x1 = t; }
+    if (y1 < y0) { double t = y0; y0 = y1; y1 = t; }
+
+    s = malloc(MAXS * sizeof *s);
+    if (!s) return 0;
+    n = sample_rect(tc, r, level, x0, y0, x1, y1, s, MAXS);
+    if (n < 1) { free(s); return 0; }
+
+    qsort(s, (size_t)n, sizeof *s, cmp_float);
+    for (i = 0; i < n; i++) sum += s[i];
+
+    if (plo < 0.0) plo = 0.0;
+    if (phi > 100.0) phi = 100.0;
+    i0 = (int)(plo / 100.0 * (n - 1) + 0.5);
+    i1 = (int)(phi / 100.0 * (n - 1) + 0.5);
+    i0 = SC_CLAMP(i0, 0, n - 1);
+    i1 = SC_CLAMP(i1, i0, n - 1);
+
+    out->n    = n;
+    out->min  = s[0];
+    out->max  = s[n - 1];
+    out->mean = sum / n;
+    out->lo   = s[i0];
+    out->hi   = s[i1];
+    /* A window of zero width would map every value to one colour. */
+    if (out->hi <= out->lo)
+        out->hi = out->lo + (fabs(out->lo) > 1e-9 ? fabs(out->lo) * 1e-6 : 1e-9);
+
+    free(s);
+    return 1;
+}
+
+/* ---------------------------------------------------------- selection box */
+
+static void px(sc_image *img, int x, int y, const uint8_t rgb[3])
+{
+    uint8_t *p;
+    if (x < 0 || y < 0 || x >= img->w || y >= img->h) return;
+    p = img->rgb + ((size_t)y * img->w + x) * 3;
+    p[0] = rgb[0]; p[1] = rgb[1]; p[2] = rgb[2];
+}
+
+static void outline(sc_image *img, int x0, int y0, int x1, int y1,
+                    const uint8_t rgb[3])
+{
+    int x, y;
+    for (x = x0; x <= x1; x++) { px(img, x, y0, rgb); px(img, x, y1, rgb); }
+    for (y = y0; y <= y1; y++) { px(img, x0, y, rgb); px(img, x1, y, rgb); }
+}
+
+void sc_render_rect(sc_image *img, int x0, int y0, int x1, int y1)
+{
+    /* Two outlines, light inside dark.  One colour cannot be seen against
+       every colormap -- white vanishes on the top of viridis, black on the
+       bottom of gray -- and a pair always has one half that shows. */
+    static const uint8_t DARK[3]  = {  0,   0,   0};
+    static const uint8_t LIGHT[3] = {255, 255, 255};
+    int t;
+
+    if (x1 < x0) { t = x0; x0 = x1; x1 = t; }
+    if (y1 < y0) { t = y0; y0 = y1; y1 = t; }
+
+    outline(img, x0 - 1, y0 - 1, x1 + 1, y1 + 1, DARK);
+    outline(img, x0,     y0,     x1,     y1,     LIGHT);
 }

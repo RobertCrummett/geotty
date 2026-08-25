@@ -118,6 +118,7 @@ viewer has to sample the full-resolution data to draw a zoomed-out view.
 | `I`            | everything the file says about itself           |
 | `p`            | position in degrees, or the file's own coordinates |
 | `x`            | put the value readout back on the centre        |
+| `v`            | region: draw a box and act on what is inside it |
 | `Ctrl-L`       | redraw                                          |
 | `:`            | command line                                    |
 | `q`            | quit                                            |
@@ -129,6 +130,26 @@ its own rather than a multiple of a step.
 
 The mouse works if you want it: wheel zooms about the pointer, drag pans, and
 moving the pointer moves the value readout.
+
+## Regions
+
+`v` draws a box; `hjkl` size it. What you press next acts on what is inside
+it rather than on the whole screen.
+
+    a       stretch the contrast to what is inside the box
+    A       to the box's full range
+    z       zoom to the box
+    o       swap corners, to adjust the end you started from
+    v       clear it
+
+The status line reports the box while it is up -- how many samples across, and
+the count, minimum, mean and maximum of what is inside.
+
+`a` is the reason the mode exists. A key pressed on its own can only ever mean
+*stretch to what is on screen*; only a selection can mean *stretch to this
+anomaly and leave the rest of the survey out of it*. Once a region exists,
+zooming to it and measuring it come for free -- which is Vim's actual idea:
+select, then operate.
 
 ## The manual
 
