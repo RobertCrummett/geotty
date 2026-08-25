@@ -433,11 +433,17 @@ These are the numbers a change must not regress:
 | Encoding a frame | < 16 ms with the render | see below |
 | Memory | cache budget plus one frame | met, `--cache MB` |
 
-Where the iTerm2 encode goes, measured by compiling each checksum out in turn
-rather than by reasoning about it: of 6.5 ms for a 1760x989 frame, Adler-32 is
-1.0 and CRC-32 is 1.8, and the remaining 3.6 is the copy, the base64 and the
+Where the iTerm2 encode goes, measured by compiling each stage out in turn
+rather than by reasoning about it: of 6.7 ms for a 1760x989 frame, base64 is
+2.0, CRC-32 is 1.8, Adler-32 is 1.0, and the remaining 1.9 is one copy and the
 buffers. Unrolling the Adler sixteen at a time changes nothing, which is the
 sort of thing worth recording so it is not tried twice.
+
+The three times that Kitty is cheaper for the same pixels is not reachable
+here: it travels as APC, ConPTY drops APC, and the console mode that would
+turn that off was proposed in microsoft/terminal#1985 and never shipped --
+`consoleapi.h` in SDK 10.0.26100 defines fourteen console mode flags and none
+of them is a passthrough.
 
 Encoding is measured separately, at the framebuffer size each backend
 actually uses rather than at one size for all of them -- a text backend never

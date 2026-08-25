@@ -258,13 +258,25 @@ at a time on a 1760x989 frame:
 
 | | |
 |---|---|
-| whole encode | 6.5 ms |
-| of which Adler-32 | 1.0 ms |
+| whole encode | 6.7 ms |
+| of which base64 | 2.0 ms |
 | of which CRC-32 | 1.8 ms |
-| the rest -- copy, base64, buffers | 3.6 ms |
+| of which Adler-32 | 1.0 ms |
+| the rest -- one copy, and buffers | 1.9 ms |
 
 The deflate stream is *stored*, so none of this is compression: it is two
-checksums and two passes over five megabytes. Both checksums are required by
+checksums, a base64 and two passes over five megabytes. Read against Kitty's
+2.2 ms for the same pixels, the shape is plain: base64 is the part they share
+and PNG framing is the 4.5 ms of difference.
+
+Which makes the largest available win not an optimisation at all. **Kitty is
+three times cheaper and cannot be reached**: it travels as APC, ConPTY drops
+APC, and there is no way to ask ConPTY to stop. `ENABLE_PASSTHROUGH_MODE` was
+proposed for exactly this in microsoft/terminal#1985, the issue is closed, and
+no such constant exists in the Windows SDK on this machine -- 10.0.26100's
+`consoleapi.h` defines fourteen console mode flags and none of them is it.
+Checked rather than assumed, because a flag that existed would be worth more
+than every encode optimisation in this file put together. Both checksums are required by
 the format, and one obvious way to make each cheaper has been tried and does
 not work. Unrolling the Adler sixteen bytes at a time, which is what zlib
 does, measured 6.50-6.67 ms against 6.54 -- no change, because each `b`
