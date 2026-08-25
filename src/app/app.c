@@ -1307,7 +1307,18 @@ int sc_app_command(sc_app *a, const char *line)
         if (strcmp(rest, "labels") == 0 || strcmp(rest, "label") == 0) {
             a->grid_label = !a->grid_label;
             a->dirty = 1;
-            status(a, "grid labels %s", a->grid_label ? "on" : "off");
+            /* Says so when there is no grid to label.  This is the only grid
+               setting that does not turn the grid on -- the others set where
+               the lines go, and wanting lines somewhere plainly means wanting
+               lines, while labels are a property of a grid rather than a
+               reason to have one.  But a confident "grid labels on" followed
+               by no change on screen is how somebody concludes the setting is
+               broken, so the answer names the reason instead. */
+            if (a->grid)
+                status(a, "grid labels %s", a->grid_label ? "on" : "off");
+            else
+                status(a, "grid labels %s -- and the grid is off  (:grid)",
+                       a->grid_label ? "on" : "off");
             return 0;
         }
         if (sscanf(rest, "%15s", what) == 1 &&

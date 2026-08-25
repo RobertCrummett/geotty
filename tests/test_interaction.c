@@ -3258,6 +3258,65 @@ static void test_every_contour_setting_shows_them(void)
     }
 }
 
+/* The same question of the grid, whose settings have the same shape.
+ *
+ * Placing the lines turns them on -- somebody who says where the lines go
+ * plainly wants lines.  Labels are the exception and deliberately so: they
+ * are a property of a grid rather than a reason to have one, and turning the
+ * grid on because its labels were toggled would be the surprise in the other
+ * direction.  What the exception must not do is answer "grid labels on" and
+ * leave the screen unchanged with no reason given, which is how the contour
+ * bug above read to somebody using it. */
+static void test_every_grid_setting_shows_them(void)
+{
+    static const char *PLACES[] = {
+        "grid 20000", "grid spacing 5000", "grid spacing 5000 2000",
+        "grid origin 0 0"
+    };
+    int i;
+
+    sc_test_group("every grid setting that places lines shows them");
+
+    write_ramp(TMPFILE, 256, 256);
+
+    for (i = 0; i < (int)(sizeof PLACES / sizeof PLACES[0]); i++) {
+        sc_app a;
+
+        if (open_app(&a) != 0) return;
+        CHECK(a.grid == 0);
+        if (sc_app_command(&a, PLACES[i]) != 0) {
+            printf("  :%s was refused: %s\n", PLACES[i], a.status);
+            CHECK(0);
+            sc_app_close(&a);
+            continue;
+        }
+        if (!a.grid)
+            printf("  :%s placed the lines and left them off: \"%s\"\n",
+                   PLACES[i], a.status);
+        CHECK(a.grid == 1);
+        sc_app_close(&a);
+    }
+
+    /* Labels with no grid: allowed to change nothing, required to say so. */
+    {
+        sc_app a;
+
+        if (open_app(&a) != 0) return;
+        CHECK(a.grid == 0);
+        CHECK(sc_app_command(&a, "grid labels") == 0);
+        CHECK(a.grid == 0);
+        if (!strstr(a.status, "grid is off"))
+            printf("  labels with no grid said: \"%s\"\n", a.status);
+        CHECK(strstr(a.status, "grid is off") != NULL);
+
+        /* And with a grid, the reason is not there to read as a complaint. */
+        CHECK(sc_app_command(&a, "grid on") == 0);
+        CHECK(sc_app_command(&a, "grid labels") == 0);
+        CHECK(strstr(a.status, "grid is off") == NULL);
+        sc_app_close(&a);
+    }
+}
+
 /* A log file whose name is not ASCII lands where the user asked for it.
  *
  * Every path in this program is UTF-8, because that is what arrives from the
@@ -6530,6 +6589,7 @@ void sc_tests_interaction(void)
     test_log_name_is_utf8();
     test_coarse_frame_policy();
     test_every_contour_setting_shows_them();
+    test_every_grid_setting_shows_them();
     test_color_conventions();
     test_blind_backend();
     test_pan_zoom();
