@@ -95,6 +95,10 @@ add_executable(mkraster tools/mkraster.c)
 add_executable(rvbench  tools/rvbench.c)
 add_executable(termcheck tools/termcheck.c)
 add_executable(passthru  tools/passthru.c)
+# Raises a console control event in another process, so the viewer's interrupt
+# handling can be driven from a script.  Windows only, and links nothing of
+# ours -- it is three Win32 calls and a usage message.
+add_executable(interrupt tools/interrupt.c)
 add_executable(tests
     tests/test_main.c
     tests/test_core.c

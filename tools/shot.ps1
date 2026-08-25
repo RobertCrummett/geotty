@@ -40,6 +40,9 @@ param(
     [int]$Cols    = 0,          # 0 = let WezTerm choose a size that fits
     [int]$Rows    = 0,
     [string]$Keys = "",         # sent after the wait, before the capture
+    [string]$Run  = "",         # a command run on *this* machine after the
+                                # wait -- for reaching the program under test
+                                # by some route other than its keyboard
     [string]$Resize = "",       # "WxH" in pixels, applied before the capture
     [string]$Click = "",        # "X,Y" in the window's own pixels, or
                                 # "X,Y,wheelup" / "X,Y,wheeldown";
@@ -377,6 +380,24 @@ if ($Click) {
     Start-Sleep -Milliseconds 200
 }
 
+# Something done to the program under test from outside it, after it has
+# started and before the photograph.  -Keys and -Click reach it through the
+# terminal; this reaches it any other way -- today, raising a console control
+# event in it, which no keystroke on this machine can be made to do.
+#
+# Run before -Keys for the same reason clicks are: the useful order is "do
+# something, then quit".
+if ($Run) {
+    Write-Host "run: $Run"
+    & cmd.exe /c $Run
+    Start-Sleep -Milliseconds 1200
+    if (-not [W]::IsWindow($hwnd)) {
+        Write-Host "window closed after -Run; no capture taken"
+        exit 0
+    }
+    Raise-Window $hwnd
+}
+
 if ($Keys) {
     [System.Windows.Forms.SendKeys]::SendWait($Keys)
     Start-Sleep -Milliseconds 800
@@ -412,3 +433,9 @@ Start-Sleep -Milliseconds 500
 try { if ($proc -and -not $proc.HasExited) { $proc.Kill() } } catch {}
 
 Write-Output "captured ${w}x${h} -> $outPath"
+
+# Explicit, because without it PowerShell hands back whatever the last native
+# command happened to return -- and with -Run that is somebody else's program.
+# A capture that succeeded reported 58 once, which any caller checking the
+# status would have read as a failed photograph.
+exit 0

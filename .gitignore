@@ -26,3 +26,7 @@
 
 # scratch from the hunk picker in tools/, never part of a change.
 /.pick.patch
+
+# One per test run, named by pid, removed when the run ends normally.  A
+# leftover means a run was killed; it is empty and harmless.
+/scintilla-tests-*/

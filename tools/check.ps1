@@ -16,6 +16,9 @@
 #   8. mousecheck.ps1  -- with -Visual: a click, in each terminal
 #   9. keycheck.ps1    -- with -Visual: the modifiers, in each terminal
 #
+# Not run from here, because they need a person to look or a decision made:
+# termcheck, passthru, glyphcheck, and interrupt (see docs/TESTING.md).
+#
 # -Visual adds the ones that need a terminal: every backend photographed in
 # WezTerm, in Windows Terminal and in mintty, each capture measured, and a
 # click driven into each of the three and read back.  The

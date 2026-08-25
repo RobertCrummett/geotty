@@ -1224,6 +1224,49 @@ Two harness faults surfaced while writing it, both worth keeping fixed:
   because the capture came afterwards and the window had gone. That is the run
   doing what it was asked; it now says "no capture taken" and exits 0
 
+### Being interrupted
+
+The viewer installs a console control handler so that being interrupted still
+puts the terminal back -- leaves the alternate screen, shows the cursor, turns
+mouse reporting off. The damage it prevents outlives the program, so it is
+worth more than an assurance, and it had never been fired by anything but
+hope.
+
+It cannot be fired from outside in the ordinary way. `SendKeys` delivers the
+*keystroke* Ctrl+Break to a window and no terminal here turns that into a
+console control event; the photograph of that attempt shows rv still running,
+unbothered. So `tools\interrupt.c` asks Windows directly: let go of its own
+console, attach to the target's, raise `CTRL_BREAK_EVENT`. It takes a process
+id or an image name -- a name, because the alternative is a script finding the
+number and passing it through `cmd /c`, which has broken this harness twice
+already. When several processes share a name it takes the newest and says so,
+since interrupting last week's leftover and reporting it as this run is the
+failure that would look like success.
+
+`shot.ps1` gained `-Run` for it: a command run on *this* machine after the
+wait and before the photograph. `-Keys` and `-Click` reach the program through
+the terminal; `-Run` reaches it any other way.
+
+    tools\shot.ps1 -Terminal mintty -Command "build\rv.exe data\survey.rvr" `
+                  -Wait 4 -Run "build\interrupt.exe rv.exe" -Out int.png
+
+The handler works. In mintty the screen after the break is normal -- cmd's
+`^CTerminate batch job (Y/N)?` on a clean screen, cursor visible, no raster,
+no alternate screen. In Windows Terminal it is `^C` and `[process exited with
+code 3221225786 (0xc000013a)]`, which is `STATUS_CONTROL_C_EXIT`, on an
+equally clean screen.
+
+In WezTerm there is nothing to photograph: the break ends the `cmd /c` that
+was started, and WezTerm closes its window when its command exits. That is not
+coverage, and is not counted as any. `shot.ps1` reports "window closed after
+-Run; no capture taken" and exits 0, which is the run doing what it was asked.
+
+One thing this found that had nothing to do with interrupts: `shot.ps1` had no
+explicit exit status, so it handed back whatever the last native command
+returned. With `-Run` that is somebody else's program, and a capture that
+succeeded reported 58 -- which any caller checking the status would have read
+as a failed photograph.
+
 ### Driving the keyboard
 
 `tools\keycheck.ps1` is the other half of the same idea: `mousecheck` asks
