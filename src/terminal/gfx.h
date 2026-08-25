@@ -1,9 +1,10 @@
 /* gfx.h -- pixel output backends.
  *
  * The renderer always produces an RGB framebuffer; a backend decides how it
- * reaches the terminal.  Kitty graphics is the primary path; the half-block
- * backend is the fallback when pixel graphics are unavailable, and doubles as
- * a way to tell whether a display problem is ours or the protocol.
+ * reaches the terminal.  Sixel and the iTerm2 protocol are the pixel paths,
+ * one of which works on any given Windows terminal and neither on all; the
+ * text backends are the fallback when pixel graphics are unavailable, and
+ * double as a way to tell whether a display problem is ours or the protocol.
  */
 #ifndef SC_GFX_H
 #define SC_GFX_H
@@ -42,21 +43,18 @@ struct sc_gfx {
        viewer trade detail for speed while the view is moving.
      *
        iTerm2 says width and height in cells and is the one backend here that
-       does.  Kitty could -- its placement takes c= and r= -- and does not
-       today; Sixel has no scaling at all; and the text backends are their own
-       cell grid, where the framebuffer and the window are the same thing. */
+       does.  Sixel has no scaling at all, and the text backends are their
+       own cell grid, where the framebuffer and the window are the same
+       thing. */
     int scales_to_cells;
 };
 
-sc_gfx *sc_gfx_kitty_create(void);
 sc_gfx *sc_gfx_sixel_create(void);
 sc_gfx *sc_gfx_iterm_create(void);
 sc_gfx *sc_gfx_ansi_create(void);
 sc_gfx *sc_gfx_quadrant_create(void);
 sc_gfx *sc_gfx_sextant_create(void);
 
-/* Appends the Kitty graphics support query.  The reply arrives through the
-   input parser as SC_EV_GRAPHICS; see sc_term_probe. */
 /* An image has to be emitted with the cursor visible.  Measured, not assumed:
    the identical byte sequence draws when the cursor is shown and is silently
    discarded when it is hidden, and re-showing the cursor immediately before
@@ -71,15 +69,7 @@ sc_gfx *sc_gfx_sextant_create(void);
 void sc_gfx_show_cursor(sc_buf *out);
 void sc_gfx_hide_cursor(sc_buf *out);
 
-void sc_gfx_kitty_query(sc_buf *out);
-
-/* Stops suppressing the terminal's replies to ordinary draws, so that a
-   rejected image reports why instead of silently not appearing.  For
-   diagnosis only -- the viewer does not want a reply per frame.  Ignored by
-   backends other than Kitty. */
-void sc_gfx_kitty_set_verbose(sc_gfx *g, int on);
-
-/* name may be "kitty", "ansi", or NULL for the default. */
+/* name may be "iterm", "ansi", and so on, or NULL for the default. */
 sc_gfx *sc_gfx_create(const char *name);
 
 /* Every name sc_gfx_create accepts, most detailed first, so that an error

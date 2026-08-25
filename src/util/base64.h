@@ -1,4 +1,4 @@
-/* base64.h -- the Kitty graphics protocol carries payloads as base64. */
+/* base64.h -- the iTerm2 image protocol carries its payload as base64. */
 #ifndef SC_BASE64_H
 #define SC_BASE64_H
 

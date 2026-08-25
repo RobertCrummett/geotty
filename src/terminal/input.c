@@ -149,8 +149,8 @@ static int parse_csi(sc_input *in, sc_input_event *ev, int *produced)
     if (priv == '?' && final == 'c') {            /* DA1 reply */
         memset(ev, 0, sizeof *ev);
         ev->kind = SC_EV_DA;
-        /* Attribute 4 is Sixel.  Worth having: unlike the Kitty query this
-           one travels as CSI, so it survives paths that eat APC. */
+        /* Attribute 4 is Sixel.  Worth having: this travels as CSI, which
+           survives the paths that eat APC and DCS. */
         for (int k = 0; k < np; k++)
             if (params[k] == 4) ev->ok = 1;
         *produced = 1;
@@ -239,26 +239,7 @@ int sc_input_next(sc_input *in, sc_input_event *ev)
                              in->buf[i + 1] == '\\') end = i + 2;
                     if (!end) continue;
 
-                    /* The one APC worth understanding: the Kitty graphics
-                       reply, ESC _ G <keys> ; <status> ST.  Its absence is
-                       what tells us the protocol is not getting through. */
-                    if (in->buf[1] == '_' && in->buf[2] == 'G') {
-                        int s = 3, n;
-                        while (s < i && in->buf[s] != ';') s++;
-                        s++;                       /* past the ';' */
-                        n = i - s;
-                        if (n < 0) n = 0;
-                        if (n > (int)sizeof ev->text - 1)
-                            n = (int)sizeof ev->text - 1;
-                        memset(ev, 0, sizeof *ev);
-                        ev->kind = SC_EV_GRAPHICS;
-                        memcpy(ev->text, in->buf + s, (size_t)n);
-                        ev->text[n] = 0;
-                        ev->ok = strcmp(ev->text, "OK") == 0;
-                        consume(in, end);
-                        return 1;
-                    }
-                    /* And the one DCS: the XTVERSION reply,
+                    /* The one DCS worth understanding: the XTVERSION reply,
                        ESC P > | <name> ST.  It is the terminal naming
                        itself, in answer to a question -- which is a
                        different thing from TERM_PROGRAM naming the terminal

@@ -139,11 +139,9 @@ static void render_stats(sc_app *a, sc_buf *out)
     }
     sc_buf_printf(out, "    framebuffer %dx%d\n", a->img.w, a->img.h);
     if (a->term_active) {
-        sc_buf_printf(out, "    query answered %s, sixel %s, "
-                           "kitty graphics %s\n",
+        sc_buf_printf(out, "    query answered %s, sixel %s\n",
                       a->caps.answered ? "yes" : "no",
-                      a->caps.sixel ? "yes" : "no",
-                      a->caps.graphics ? "yes" : "no");
+                      a->caps.sixel ? "yes" : "no");
         /* Who answered, which is not the same question and is usually the
            more useful one.  A reply that came back faster than anything
            could travel was written by ConPTY, and describes ConPTY: the

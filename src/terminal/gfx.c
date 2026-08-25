@@ -1,7 +1,7 @@
 /* gfx.c -- what the graphics backends share: the factory, and the cursor.
  *
  * The factory used to live in gfx_text.c, which meant the text backends owned
- * the constructor for Kitty and Sixel as well.  It belongs here.
+ * the constructor for every other backend as well.  It belongs here.
  */
 
 #include "terminal/gfx.h"
@@ -22,7 +22,6 @@ static const struct {
     const char *name;
     sc_gfx *(*create)(void);
 } BACKENDS[] = {
-    { "kitty",    sc_gfx_kitty_create    },
     { "sixel",    sc_gfx_sixel_create    },
     { "iterm",    sc_gfx_iterm_create    },
     { "sextant",  sc_gfx_sextant_create  },
@@ -45,7 +44,13 @@ sc_gfx *sc_gfx_create(const char *name)
 {
     int i;
 
-    if (!name || !*name) return sc_gfx_kitty_create();
+    /* Quadrants when nobody has said.  The terminal has not been probed
+       yet at this point, and a text backend is the one thing that draws
+       everywhere -- so the first frame is a picture rather than a gamble,
+       and sc_app_attach_terminal swaps in a pixel backend once it knows
+       there is one.  This used to default to Kitty, which drew nothing on
+       any supported terminal, so the first frame was always blank. */
+    if (!name || !*name) return sc_gfx_quadrant_create();
     for (i = 0; i < NBACKENDS; i++)
         if (strcmp(name, BACKENDS[i].name) == 0) return BACKENDS[i].create();
     return NULL;

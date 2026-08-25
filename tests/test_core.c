@@ -1572,21 +1572,16 @@ static void test_input(void)
     sc_input_feed(&in, "\x1b[?25h" "z", 7);
     CHECK(sc_input_next(&in, &ev) && ev.kind == SC_EV_KEY && ev.ch == 'z');
 
-    /* The Kitty graphics reply, which is what tells us pixel graphics are
-       actually reaching the terminal. */
+    /* A Kitty graphics reply is skipped like any other APC.  It used to be
+       parsed, because there was a Kitty backend whose query it answered;
+       there is not, because the protocol is APC and ConPTY drops APC, so it
+       drew nothing in any terminal this program supports.  What matters now
+       is only that an unsolicited one cannot be mistaken for keystrokes. */
     sc_input_init(&in);
     sc_input_feed(&in, "\x1b_Gi=31;OK\x1b\\" "z", 13);
-    CHECK(sc_input_next(&in, &ev) && ev.kind == SC_EV_GRAPHICS && ev.ok);
     CHECK(sc_input_next(&in, &ev) && ev.kind == SC_EV_KEY && ev.ch == 'z');
 
-    /* A refusal is an answer too, and must not read as support.  The reason
-       is what termcheck shows, so it has to survive the parser. */
-    sc_input_init(&in);
-    sc_input_feed(&in, "\x1b_Gi=31;ENOTSUP:nope\x1b\\", 22);
-    CHECK(sc_input_next(&in, &ev) && ev.kind == SC_EV_GRAPHICS && !ev.ok);
-    CHECK(strcmp(ev.text, "ENOTSUP:nope") == 0);
-
-    /* Any other APC is still skipped. */
+    /* Any other APC is skipped too. */
     sc_input_init(&in);
     sc_input_feed(&in, "\x1b_Xhello\x1b\\" "z", 11);
     CHECK(sc_input_next(&in, &ev) && ev.kind == SC_EV_KEY && ev.ch == 'z');

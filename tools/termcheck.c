@@ -107,9 +107,6 @@ static void describe(char *out, int outsz, const sc_input_event *ev)
         snprintf(out, (size_t)outsz, "reply: text area %dx%d px",
                  ev->px_w, ev->px_h);
         break;
-    case SC_EV_GRAPHICS:
-        snprintf(out, (size_t)outsz, "graphics reply: %s", ev->text);
-        break;
     case SC_EV_DA:
         snprintf(out, (size_t)outsz, "reply: device attributes");
         break;
@@ -136,7 +133,6 @@ int main(int argc, char **argv)
     char        seen[16][128];
     int         nseen = 0;
     char last[128] = "(press keys; q quits)";
-    char draw_reply[64] = "(none yet)";
     int quit = 0, replied = 0, frames = 0;
 
     for (int i = 1; i < argc; i++) {
@@ -189,7 +185,6 @@ int main(int argc, char **argv)
     /* Let the terminal complain about the real draws too.  If the query said
        yes but nothing appears, the reason arrives here instead of being
        swallowed. */
-    sc_gfx_kitty_set_verbose(gfx, 1);
 
     while (!quit) {
         char bytes[1024];
@@ -226,15 +221,10 @@ int main(int argc, char **argv)
                           (unsigned long long)sc_console_write_dropped());
         sc_term_move(&out, term.rows - 3, 1);
         sc_term_clear_line(&out);
-        sc_buf_printf(&out, "kitty %-9s sixel %-3s  px-size %-24s %.16s",
-                      caps.graphics ? "yes"
-                                    : (caps.answered ? "no" : "no reply"),
+        sc_buf_printf(&out, "sixel %-3s  px-size %-24s %.16s",
                       caps.sixel ? "yes" : "no",
                       replied ? "yes" : "no (guessing cell size)",
                       caps.name[0] ? caps.name : "unnamed");
-        sc_term_move(&out, term.rows - 2, 1);
-        sc_term_clear_line(&out);
-        sc_buf_printf(&out, "last image reply: %s", draw_reply);
         sc_term_move(&out, term.rows - 1, 1);
         sc_term_clear_line(&out);
         sc_buf_printf(&out, "last input: %s", last);
@@ -249,19 +239,13 @@ int main(int argc, char **argv)
         if (n > 0) {
             sc_input_feed(&in, bytes, n);
             while (sc_input_next(&in, &ev)) {
-                /* A per-frame graphics reply has its own line; it must not
-                   push the user's own keystrokes off the input line. */
-                if (ev.kind != SC_EV_GRAPHICS) {
-                    describe(last, sizeof last, &ev);
-                    if (nseen < (int)(sizeof seen / sizeof seen[0]))
-                        snprintf(seen[nseen++], sizeof seen[0], "%s", last);
-                }
+                describe(last, sizeof last, &ev);
+                if (nseen < (int)(sizeof seen / sizeof seen[0]))
+                    snprintf(seen[nseen++], sizeof seen[0], "%s", last);
                 if (ev.kind == SC_EV_PIXELSIZE) {
                     replied = 1;
                     sc_term_set_pixel_size(&term, ev.px_w, ev.px_h);
                 }
-                if (ev.kind == SC_EV_GRAPHICS)
-                    snprintf(draw_reply, sizeof draw_reply, "%s", ev.text);
                 /* Cycling in one run is the quickest way to find out which
                    protocol actually reaches this terminal. */
                 if (ev.kind == SC_EV_KEY && ev.ch == 'g') {
@@ -279,8 +263,6 @@ int main(int argc, char **argv)
                     sc_term_flush(&out);
                     gfx->destroy(gfx);
                     gfx = ng;
-                    sc_gfx_kitty_set_verbose(gfx, 1);
-                    snprintf(draw_reply, sizeof draw_reply, "(none yet)");
                     rgb_w = rgb_h = 0;      /* force the pattern to be rebuilt */
                 }
                 if (ev.kind == SC_EV_KEY && (ev.ch == 'q' || ev.ch == 'Q'))
@@ -306,13 +288,6 @@ int main(int argc, char **argv)
     printf("termcheck: %d frames, cell size %dx%d px, pixel query %s\n",
            frames, term.cell_w, term.cell_h,
            replied ? "answered" : "unanswered");
-    printf("kitty graphics: %s\n",
-           caps.graphics
-               ? "supported"
-               : (caps.answered
-                      ? "not supported here, or stripped before reaching the "
-                        "terminal -- run with --gfx ansi"
-                      : "no reply to any query"));
     /* The terminal's own name, which is the one fact here that survives being
        pasted into a bug report: an environment variable describes the machine
        it was copied from, and this describes the terminal that answered. */
@@ -335,7 +310,6 @@ int main(int argc, char **argv)
         fprintf(f, "cell-from %s\n", replied ? "terminal" : "guess");
         fprintf(f, "name %s\n", caps.name[0] ? caps.name : "(no reply)");
         fprintf(f, "sixel %d\n", caps.sixel);
-        fprintf(f, "kitty %d\n", caps.graphics);
         fprintf(f, "inputs %d\n", nseen);
         for (int i = 0; i < nseen; i++) fprintf(f, "input %s\n", seen[i]);
         fclose(f);

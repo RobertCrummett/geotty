@@ -60,7 +60,6 @@ int  sc_term_cell_forced(const sc_term *t);
 /* What the terminal admitted to when asked. */
 typedef struct {
     int answered;    /* replied to anything at all                    */
-    int graphics;    /* acknowledged the Kitty graphics query         */
     int sixel;       /* listed Sixel among its device attributes      */
     /* The device attributes came back faster than anything could travel to a
        terminal and return -- so they are ConPTY's own answer, and describe
@@ -90,11 +89,9 @@ typedef struct {
 /* Asks what the terminal supports and waits briefly for the answers.
  *
  * DA1 goes last as a backstop: a terminal answers queries in order, so a DA1
- * reply is proof that the graphics query was seen and declined rather than
- * merely slow -- which is the only way to distinguish a terminal without pixel
- * graphics from a pass-through layer that swallows APC sequences before they
- * ever arrive.  Either way the conclusion is the same and correct: do not use
- * Kitty graphics.
+ * reply is proof that the queries before it were seen and declined rather
+ * than merely slow.  Without it, a terminal that has nothing to say is
+ * indistinguishable from one that never received the question.
  *
  * On Windows that ordering does not hold, and it is worth knowing why.  ConPTY
  * answers DA1 itself, from its own screen model, in a fraction of a

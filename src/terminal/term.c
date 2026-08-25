@@ -27,12 +27,6 @@ static const char ENTER_SEQ[] =
     "\x1b[2J";
 
 static const char LEAVE_SEQ[] =
-    /* Delete every Kitty placement.  A terminal that does not
-       implement the protocol ignores an unrecognised APC, so this
-       costs nothing anywhere else -- and without it an image can
-       survive the program that drew it, which is the one piece of
-       mess a viewer must not leave behind. */
-    "\x1b_Ga=d\x1b\\"
     "\x1b[?1006l\x1b[?1002l\x1b[?1000l"
     "\x1b[?7h"
     "\x1b[?25h"
@@ -149,7 +143,6 @@ void sc_term_probe(sc_term *t, sc_term_caps *caps, int timeout_ms)
     memset(&q, 0, sizeof q);
     sc_input_init(&in);
 
-    sc_gfx_kitty_query(&q);
     /* XTVERSION, before the pixel query: both are answered by the terminal
        rather than by ConPTY, so this reply arrives in the same breath as the
        pixel size and is in hand before the probe stops on "both answers in".
@@ -180,10 +173,7 @@ void sc_term_probe(sc_term *t, sc_term_caps *caps, int timeout_ms)
         if (n <= 0) continue;
         sc_input_feed(&in, bytes, n);
         while (sc_input_next(&in, &ev)) {
-            if (ev.kind == SC_EV_GRAPHICS) {
-                sc_log("probe: kitty graphics reply, ok=%d", ev.ok);
-                caps->graphics = ev.ok;
-            } else if (ev.kind == SC_EV_NAME) {
+            if (ev.kind == SC_EV_NAME) {
                 sc_log("probe: name after %.1f ms",
                        (double)(sc_time_ns() - sent) / 1e6);
                 snprintf(caps->name, sizeof caps->name, "%s", ev.text);

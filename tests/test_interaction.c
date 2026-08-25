@@ -680,8 +680,8 @@ static void test_commands(void)
     CHECK(sc_app_command(&a, "gfx ansi") == 0);
     CHECK(strcmp(a.gfx->name, "ansi") == 0);
     CHECK(a.gfx->cell_w == 1 && a.gfx->cell_h == 2);
-    CHECK(sc_app_command(&a, "gfx kitty") == 0);
-    CHECK(strcmp(a.gfx->name, "kitty") == 0);
+    CHECK(sc_app_command(&a, "gfx iterm") == 0);
+    CHECK(strcmp(a.gfx->name, "iterm") == 0);
     /* Switching backends must size the new one, not leave it at its default
        until the next pixel-size reply happens to arrive. */
     CHECK(a.gfx->cell_w == a.term.cell_w && a.gfx->cell_h == a.term.cell_h);
@@ -1111,7 +1111,7 @@ static void test_nearest_name(void)
         "gray", "viridis", "magma", "turbo", "coolwarm"
     };
     static const char *const GFX[] = {
-        "kitty", "sixel", "iterm", "sextant", "quadrant", "ansi"
+        "sixel", "iterm", "sextant", "quadrant", "ansi"
     };
     const int NC = (int)(sizeof CMAPS / sizeof CMAPS[0]);
     const int NG = (int)(sizeof GFX / sizeof GFX[0]);
@@ -1130,7 +1130,7 @@ static void test_nearest_name(void)
     CHECK(strcmp(sc_nearest_name("grey",     CMAPS, NC), "gray")    == 0);
     CHECK(strcmp(sc_nearest_name("quadrent", GFX,   NG), "quadrant") == 0);
     CHECK(strcmp(sc_nearest_name("sixl",     GFX,   NG), "sixel")   == 0);
-    CHECK(strcmp(sc_nearest_name("kity",     GFX,   NG), "kitty")   == 0);
+    CHECK(strcmp(sc_nearest_name("itrem",    GFX,   NG), "iterm")   == 0);
 
     /* A word that is simply something else gets no suggestion.  A confident
        wrong answer is worse than none, so this is the half worth testing. */
@@ -1139,7 +1139,7 @@ static void test_nearest_name(void)
     CHECK(sc_nearest_name("zzzzz",    GFX,   NG) == NULL);
     CHECK(sc_nearest_name("",         GFX,   NG) == NULL);
     CHECK(sc_nearest_name(NULL,       GFX,   NG) == NULL);
-    CHECK(sc_nearest_name("kitty",    GFX,   0)  == NULL);
+    CHECK(sc_nearest_name("sixel",    GFX,   0)  == NULL);
 
     /* An exact name is its own nearest, which is what makes it safe to call
        this after a lookup has already failed. */
@@ -2710,9 +2710,10 @@ static void test_terminal_modes_are_balanced(void)
        whole shell in yellow. */
     CHECK(strstr(off, "\x1b[0m") != NULL);
 
-    /* And the one piece of mess that is not a mode at all: a Kitty image can
-       outlive the program that drew it, so the placements are deleted. */
-    CHECK(strstr(off, "\x1b_Ga=d") != NULL);
+    /* It used to delete Kitty placements here as well, because an image can
+       outlive the program that drew it.  With no Kitty backend there is no
+       placement to leave behind, and the sequence went with it. */
+    CHECK(strstr(off, "\x1b_Ga=d") == NULL);
 }
 
 /* Defined further down, beside the hillshade tests that also want it. */
@@ -4444,75 +4445,11 @@ static void test_gfx_output(void)
     sc_gfx *g;
     sc_buf b;
     uint8_t rgb[4 * 3];
-    int chunks;
 
     sc_test_group("graphics backends");
 
     memset(&b, 0, sizeof b);
     memset(rgb, 0x40, sizeof rgb);
-
-    g = sc_gfx_kitty_create();
-    CHECK(g != NULL);
-    g->cell_w = 10;
-    g->cell_h = 20;
-    {
-        int w, h;
-        g->viewport(g, 80, 24, &w, &h);
-        CHECK(w == 800 && h == 480);
-    }
-    g->draw(g, &b, rgb, 2, 2);
-    CHECK(strstr(b.data, "\x1b_Ga=T,f=24,s=2,v=2,") != NULL);
-    CHECK(strstr(b.data, ",q=2,C=1,m=0;") != NULL);
-    CHECK(strstr(b.data, "QEBAQEBAQEBAQEBA") != NULL);   /* base64 of 0x40 */
-    CHECK(strstr(b.data, "\x1b\\") != NULL);
-    /* The first frame has nothing to retire. */
-    CHECK(strstr(b.data, "a=d,d=I") == NULL);
-
-    /* The second frame uses the other id and deletes the first. */
-    sc_buf_clear(&b);
-    g->draw(g, &b, rgb, 2, 2);
-    CHECK(strstr(b.data, "i=2,") != NULL);
-    CHECK(strstr(b.data, "a=d,d=I,i=1,") != NULL);
-
-    /* The support query must ask for a reply, so no q=2 on this one, and must
-       not draw anything: a=q queries, t=d keeps the payload inline. */
-    sc_buf_clear(&b);
-    sc_gfx_kitty_query(&b);
-    CHECK(strstr(b.data, "a=q") != NULL);
-    CHECK(strstr(b.data, "q=2") == NULL);
-    CHECK(strstr(b.data, "a=T") == NULL);
-    CHECK(strstr(b.data, "\x1b\\") != NULL);
-
-    /* Verbose mode stops suppressing replies, so a rejected image can say
-       why instead of just not appearing. */
-    sc_gfx_kitty_set_verbose(g, 1);
-    sc_buf_clear(&b);
-    g->draw(g, &b, rgb, 2, 2);
-    CHECK(strstr(b.data, "a=T,f=24,s=2,v=2,") != NULL);
-    CHECK(strstr(b.data, "q=2,C=1") == NULL);   /* the transmit is unmuted */
-    sc_gfx_kitty_set_verbose(g, 0);
-    sc_buf_clear(&b);
-    g->draw(g, &b, rgb, 2, 2);
-    CHECK(strstr(b.data, "q=2,C=1") != NULL);
-
-    /* Large images are split into chunks, all but the last marked m=1. */
-    {
-        int n = 400 * 400;
-        uint8_t *big = sc_xcalloc((size_t)n, 3);
-        sc_buf_clear(&b);
-        g->draw(g, &b, big, 400, 400);
-        chunks = 0;
-        for (const char *p = b.data; (p = strstr(p, "\x1b_G")) != NULL; p++) chunks++;
-        CHECK(chunks > 100);
-        CHECK(strstr(b.data, "m=1;") != NULL);
-        CHECK(strstr(b.data, "m=0;") != NULL);
-        free(big);
-    }
-
-    sc_buf_clear(&b);
-    g->clear(g, &b);
-    CHECK(strstr(b.data, "a=d,d=A") != NULL);
-    g->destroy(g);
 
     /* The half-block backend: two pixel rows per character cell. */
     g = sc_gfx_ansi_create();
@@ -6558,19 +6495,19 @@ static void test_blind_backend(void)
        said: guessing from silence is how a working setup gets told it is
        broken. */
     a.caps.answered = 0;
-    a.caps.graphics = 0;
-    CHECK(sc_app_command(&a, "gfx kitty") == 0);
+    a.caps.sixel = 0;
+    CHECK(sc_app_command(&a, "gfx sixel") == 0);
     CHECK(strstr(a.status, "may not draw") == NULL);
 
-    /* It did answer, and the answer had no Kitty graphics in it. */
+    /* It did answer, and the answer had no Sixel in it. */
     a.caps.answered = 1;
     CHECK(sc_app_command(&a, "gfx ansi") == 0);
-    CHECK(sc_app_command(&a, "gfx kitty") == 0);
+    CHECK(sc_app_command(&a, "gfx sixel") == 0);
     CHECK(strstr(a.status, "may not draw") != NULL);
-    CHECK(strstr(a.status, "kitty") != NULL);
+    CHECK(strstr(a.status, "sixel") != NULL);
     CHECK(strstr(a.status, ":gfx ") != NULL);      /* and what to do instead */
     /* Never advice to switch to the backend already in use. */
-    CHECK(strstr(a.status, ":gfx kitty") == NULL);
+    CHECK(strstr(a.status, ":gfx sixel") == NULL);
 
     /* The characters always draw, so they are never doubted. */
     CHECK(sc_app_command(&a, "gfx quadrant") == 0);

@@ -99,7 +99,7 @@ void sc_render_ternary(sc_image *img, const sc_ternary_channel ch[3],
 /* Draws the colour scale into a corner of the framebuffer: the ramp the
    values are being mapped through, so a picture can be read as data rather
    than as a picture.  It goes in here rather than in the terminal layer
-   because the framebuffer is what every backend draws, from Kitty graphics
+   because the framebuffer is what every backend draws, from Sixel
    down to half-blocks -- one implementation covers all of them.
  *
  * It scales itself to the framebuffer, which is 1760x989 for pixel graphics

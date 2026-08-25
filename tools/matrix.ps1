@@ -26,15 +26,15 @@
 #
 # Two things are asserted. The backend the viewer *chooses for itself* must
 # draw. And a backend that draws nothing must have said so: most of the blanks
-# in this table are correct behaviour on Windows -- Kitty graphics is APC and
-# ConPTY drops it, Sixel is DCS and WezTerm never sees it, Windows Terminal
-# does not implement the iTerm2 protocol -- but a blank window that explains
+# in this table are correct behaviour on Windows -- Sixel is DCS and the
+# ConPTY WezTerm bundles never forwards it, and Windows Terminal does not
+# implement the iTerm2 protocol -- but a blank window that explains
 # itself is a limitation, and a blank window that says nothing is a bug. The
 # viewer writes that explanation to its log as well as its status line, so the
 # check is a search of the log rather than a reading of the screen.
 param(
     [string]$Terminal = "wezterm",
-    [string[]]$Backends = @("auto", "iterm", "sixel", "kitty",
+    [string[]]$Backends = @("auto", "iterm", "sixel",
                             "sextant", "quadrant", "ansi"),
     [int[]]$Cols = @(80, 120, 40),
     [int[]]$Rows = @(24, 30, 12),

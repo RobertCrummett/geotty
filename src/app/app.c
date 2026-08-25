@@ -3197,19 +3197,7 @@ static void warn_if_backend_is_blind(sc_app *a)
        silence is how a working setup gets told it is broken. */
     if (!a->caps.answered) return;
 
-    if (strcmp(name, "kitty") == 0 && !a->caps.graphics)
-        /* Not "the terminal did not answer", which is what this used to say
-           and which sends the reader off to check whether their terminal
-           supports Kitty graphics.  That is a dead end, and a documented
-           one: WezTerm implements the protocol, and with
-           enable_kitty_graphics=true explicitly set the query still goes
-           unanswered and the frame still draws nothing -- photographed at
-           0.01% of the window coloured.  The query is APC, ConPTY does not
-           forward APC, and the terminal never sees it.  Say the thing that
-           is actually in the way. */
-        why = a->caps.da_local ? "ConPTY does not forward APC"
-                               : "no answer to the graphics query";
-    else if (strcmp(name, "sixel") == 0 && !a->caps.sixel)
+    if (strcmp(name, "sixel") == 0 && !a->caps.sixel)
         /* Whose attributes, though.  On Windows the reply usually comes
            from ConPTY in a fraction of a millisecond, and ConPTY does not
            advertise Sixel whatever the terminal behind it can do -- WezTerm
@@ -3277,9 +3265,9 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
     }
     a->term_active = 1;
 
-    /* Ask before drawing.  A terminal that does not answer the graphics query
-       will not show a Kitty image either, and a viewer that renders nothing
-       at all is far worse than one that falls back to half-blocks. */
+    /* Ask before drawing, so the backend is chosen from what the terminal
+       says rather than from hope.  A viewer that renders nothing at all is
+       far worse than one that falls back to half-blocks. */
     if (a->cfg_cell_w > 0 && a->cfg_cell_h > 0)
         sc_term_force_cell(&a->term, a->cfg_cell_w, a->cfg_cell_h);
     sc_term_probe(&a->term, &a->caps, 250);
@@ -3296,14 +3284,16 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
         sc_log("colors: truecolour, because the terminal says it is %s "
                "(TERM=%s said nothing)", a->caps.name,
                getenv("TERM") ? getenv("TERM") : "(unset)");
-    if (!a->gfx_explicit && !a->caps.graphics &&
-        strcmp(a->gfx->name, "kitty") == 0) {
-        /* On Windows every console program's output passes through ConPTY,
-           which forwards unrecognised OSC but drops unrecognised APC and DCS.
-           Kitty is APC and Sixel is DCS, so both are lost before the terminal
-           ever sees them -- measured, not assumed: the same Sixel bytes draw
-           nothing whether our program writes them or `type` does.  The iTerm2
-           protocol is OSC, and it draws. */
+    if (!a->gfx_explicit) {
+        /* Now that the terminal has answered, pick the backend properly.
+           Until this point it is quadrants, which draw everywhere.
+         *
+           On Windows every console program's output passes through ConPTY,
+           which forwards unrecognised OSC but drops unrecognised DCS --
+           measured, not assumed: the same Sixel bytes draw nothing whether
+           this program writes them or `type` does.  The iTerm2 protocol is
+           OSC, and it draws.  Which of the two is available depends on the
+           ConPTY behind the terminal, so it is asked rather than guessed. */
         const char *prog = getenv("TERM_PROGRAM");
         int is_wt = terminal_is_wt();
         sc_gfx *g = sc_gfx_create(auto_backend(a));
@@ -3311,9 +3301,9 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
         /* The reason, not just the answer.  "why is this terminal drawing
            blocks" is the single most common thing to have to work out from
            somebody else's machine, and every input to the decision is here. */
-        sc_log("gfx: chose %s -- sixel=%d answered=%d graphics=%d "
+        sc_log("gfx: chose %s -- sixel=%d answered=%d "
                "name=%s TERM_PROGRAM=%s WT_SESSION=%s",
-               g->name, a->caps.sixel, a->caps.answered, a->caps.graphics,
+               g->name, a->caps.sixel, a->caps.answered,
                a->caps.name[0] ? a->caps.name : "(no reply)",
                prog ? prog : "(unset)", is_wt ? "set" : "(unset)");
         a->gfx->destroy(a->gfx);
@@ -3326,17 +3316,23 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
            itself the suggestion, so clipping it loses the point of saying
            anything.  The number is kept because it is what makes sextants
            worth trying. */
-        const char *more = is_wt ? "" : " (:gfx sextant, 50% finer)";
-        if (a->caps.sixel)
-            status(a, "no Kitty graphics here; using Sixel");
-        else if (terminal_draws_osc_images(a))
-            status(a, "no Kitty graphics here; using the iTerm2 protocol");
-        else if (a->caps.answered)
-            status(a, "no pixel graphics here; drawing with quadrants%s", more);
-        else
-            status(a, "terminal did not answer; drawing with quadrants%s",
-                   more);
-    } else if (a->gfx_explicit) {
+        /* Only the fallback is worth saying.  A pixel backend that works
+           needs no announcement -- it is what the user expected, :stats
+           names it, and the status line is one line that the next keystroke
+           takes away.  Characters instead of pixels is the case somebody
+           has to be told about, because the picture looks different and the
+           reason is not on screen. */
+        if (!a->caps.sixel && !terminal_draws_osc_images(a)) {
+            const char *more = is_wt ? "" : " (:gfx sextant, 50% finer)";
+
+            if (a->caps.answered)
+                status(a, "no pixel graphics here; drawing with quadrants%s",
+                       more);
+            else
+                status(a, "terminal did not answer; drawing with quadrants%s",
+                       more);
+        }
+    } else {
         warn_if_backend_is_blind(a);
     }
     /* Said last so it is what the user sees: which backend was chosen is a
