@@ -104,6 +104,17 @@ Around 244 000 assertions in total. The whole suite also runs clean under the
 MSVC address sanitiser, which is what makes the fuzz tests worth having, and
 matters most for the threaded cache.
 
+### Windows that are too small to draw in
+
+Every overlay has a size below which it refuses: the colour scale, the
+distribution, the profile, the manual. A window can be smaller than all of
+them at once, and the suite drives the whole application at 80x24, 40x12,
+20x6, 10x4, 4x2 and 1x1 with every overlay on, a selection up, and each panel
+opened. What must happen is that the program keeps working and draws less --
+not that it draws outside the frame or divides by a dimension that turned out
+to be zero. Run under the address sanitiser, which is what makes it a check
+on the arithmetic rather than on whether it happened to crash.
+
 ## Checking the TIFF reader against something we did not write
 
 The suite builds its own TIFFs byte by byte, which is right for coverage and

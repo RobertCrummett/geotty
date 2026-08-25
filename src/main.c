@@ -76,6 +76,21 @@ static void print_help(const char *topic)
     sc_buf_free(&out);
 }
 
+/* Options that take a value, so that one given without its value can be
+   told from one that does not exist. */
+static int is_known_option(const char *a)
+{
+    static const char *WITH_VALUE[] = {
+        "--gfx", "--cmap", "--mode", "--colors", "--print", "--keys", "--cmd",
+        "--cell", "--zoom", "--render", "--size", "--band", "--cache",
+        "--workers", "--goto"
+    };
+    size_t i;
+    for (i = 0; i < sizeof WITH_VALUE / sizeof WITH_VALUE[0]; i++)
+        if (strcmp(a, WITH_VALUE[i]) == 0) return 1;
+    return 0;
+}
+
 static int parse_pair(const char *s, double *x, double *y)
 {
     char *end;
@@ -163,7 +178,9 @@ int main(int argc, char **argv)
         } else if (strcmp(arg, "--cell") == 0 && i + 1 < argc) {
             double cw, ch;
             if (parse_pair(argv[++i], &cw, &ch) != 0 || cw < 2 || ch < 2) {
-                fprintf(stderr, "rv: --cell wants WxH in pixels\n");
+                fprintf(stderr,
+                        "rv: --cell wants WxH in pixels, at least 2x2 "
+                        "-- got %s\n", argv[i]);
                 return 2;
             }
             cfg.cell_w = (int)cw;
@@ -180,7 +197,9 @@ int main(int argc, char **argv)
         } else if (strcmp(arg, "--size") == 0 && i + 1 < argc) {
             double sw, sh;
             if (parse_pair(argv[++i], &sw, &sh) != 0 || sw < 8 || sh < 8) {
-                fprintf(stderr, "rv: --size wants WxH in pixels\n");
+                fprintf(stderr,
+                        "rv: --size wants WxH in pixels, at least 8x8 "
+                        "-- got %s\n", argv[i]);
                 return 2;
             }
             cfg.render_w = (int)sw;
@@ -188,7 +207,8 @@ int main(int argc, char **argv)
         } else if (strcmp(arg, "--band") == 0 && i + 1 < argc) {
             cfg.band = atoi(argv[++i]) - 1;   /* bands are 1-based outside */
             if (cfg.band < 0) {
-                fprintf(stderr, "rv: --band counts from 1\n");
+                fprintf(stderr, "rv: --band counts from 1, so 1 is the "
+                                "first -- got %s\n", argv[i]);
                 return 2;
             }
         } else if (strcmp(arg, "--cache") == 0 && i + 1 < argc) {
@@ -206,11 +226,21 @@ int main(int argc, char **argv)
             } else if (parse_pair(v, &cfg.goto_x, &cfg.goto_y) == 0) {
                 cfg.have_goto = 1;
             } else {
-                fprintf(stderr, "rv: --goto wants X,Y or 27.3S,147.3E\n");
+                fprintf(stderr, "rv: --goto wants X,Y in the file's own "
+                                "units, or 27.3S,147.3E in degrees "
+                                "-- got %s\n", argv[i]);
                 return 2;
             }
+        } else if (arg[0] == '-' && arg[1] && i + 1 >= argc &&
+                   is_known_option(arg)) {
+            /* The last argument being an option that takes a value is a
+               typo, not an unknown option, and saying "unknown" sends
+               somebody to check the spelling of something spelled right. */
+            fprintf(stderr, "rv: %s needs a value after it\n", arg);
+            return 2;
         } else if (arg[0] == '-' && arg[1]) {
-            fprintf(stderr, "rv: unknown option %s\n", arg);
+            fprintf(stderr, "rv: unknown option %s   "
+                            "(rv --help options lists them)\n", arg);
             return 2;
         } else if (cfg.npaths < SC_MAX_DATASETS) {
             cfg.paths[cfg.npaths++] = arg;

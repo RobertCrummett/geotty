@@ -2763,6 +2763,75 @@ static void test_mode(void)
     remove(TMPFILE2);
 }
 
+
+/* A terminal too small to draw in.
+ *
+ * Every overlay has a size below which it refuses -- the colour scale, the
+ * distribution, the profile, the manual.  A window can be smaller than all of
+ * them at once, and what must happen then is that the program keeps working
+ * and draws less, rather than drawing outside the frame or dividing by a
+ * dimension that turned out to be zero.
+ */
+static void test_tiny_terminal(void)
+{
+    static const int SIZES[][2] = {
+        { 80, 24 }, { 40, 12 }, { 20, 6 }, { 10, 4 }, { 4, 2 }, { 1, 1 }
+    };
+    int k;
+
+    sc_test_group("tiny terminals");
+
+    for (k = 0; k < (int)(sizeof SIZES / sizeof SIZES[0]); k++) {
+        sc_app a;
+        sc_app_config cfg;
+        char err[256] = {0};
+
+        memset(&cfg, 0, sizeof cfg);
+        cfg.path = TMPFILE;
+        cfg.gfx_name = "ansi";
+        cfg.cmap_name = "viridis";
+        cfg.cache_bytes = 1u << 20;
+        cfg.workers = -1;
+        cfg.cols = SIZES[k][0];
+        cfg.rows = SIZES[k][1];
+
+        if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+            printf("  %dx%d: %s\n", SIZES[k][0], SIZES[k][1], err);
+            CHECK(0);
+            continue;
+        }
+
+        /* Everything on at once, which is the worst case for a small frame. */
+        a.colorbar = 1;
+        a.hist = 1;
+        sc_image_resize(&a.img, a.view.w, a.view.h);
+
+        sc_app_render(&a);
+        CHECK(a.img.w >= 1 && a.img.h >= 1);
+
+        /* With a selection, which adds the box and then the profile. */
+        keys(&a, "x");
+        keys(&a, "v3l2j");
+        sc_app_render(&a);
+        keys(&a, "V");
+        sc_app_render(&a);
+        keys(&a, "V");
+
+        /* And the panels, which lay themselves out against the window. */
+        CHECK(sc_app_command(&a, "help language") == 0);
+        CHECK(a.help_lines > 0);
+        CHECK(sc_app_command(&a, "stats") == 0);
+        CHECK(sc_app_command(&a, "info") == 0);
+
+        /* Motion and contrast still work at any size. */
+        keys(&a, "5l3j=-a");
+        sc_app_render(&a);
+        CHECK(a.vmax > a.vmin);
+
+        sc_app_close(&a);
+    }
+}
+
 void sc_tests_interaction(void)
 {
     write_ramp(TMPFILE, 256, 256);
@@ -2785,6 +2854,7 @@ void sc_tests_interaction(void)
     test_language();
     test_jump_back();
     test_mode();
+    test_tiny_terminal();
     test_quit();
     test_mouse();
     test_headless_render();

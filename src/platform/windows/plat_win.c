@@ -414,6 +414,9 @@ static void reader_thread(void *unused)
     }
 }
 
+/* The codepages as we found them, so they can be put back. */
+static UINT g_out_cp, g_in_cp;
+
 int sc_console_init(void)
 {
     g_in  = GetStdHandle(STD_INPUT_HANDLE);
@@ -422,7 +425,23 @@ int sc_console_init(void)
     if (!GetConsoleMode(g_in, &g_in_mode))   return -1;
     if (!GetConsoleMode(g_out, &g_out_mode)) return -1;
 
+    /* Both directions, and both remembered.
+     *
+     * Output, because the half-block and sextant glyphs are UTF-8 and any
+     * other codepage renders them as mojibake.  Input, because a path typed
+     * at the `:` prompt arrives as bytes in the input codepage -- the parser
+     * decodes UTF-8, so anything else mis-decodes, and the one thing that
+     * work was for was being able to type a path that can be opened from the
+     * command line.
+     *
+     * Remembered because a codepage is the console's, not ours.  Leaving it
+     * changed after we exit is the same discourtesy as leaving the alternate
+     * screen up, and it can break an older program run afterwards in the same
+     * window. */
+    g_out_cp = GetConsoleOutputCP();
+    g_in_cp  = GetConsoleCP();
     SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCP(CP_UTF8);
     if (!SetConsoleMode(g_out, g_out_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING |
                                    DISABLE_NEWLINE_AUTO_RETURN))
         return -1;
@@ -430,6 +449,8 @@ int sc_console_init(void)
     if (!SetConsoleMode(g_in, ENABLE_VIRTUAL_TERMINAL_INPUT |
                                   ENABLE_EXTENDED_FLAGS | ENABLE_MOUSE_INPUT)) {
         SetConsoleMode(g_out, g_out_mode);
+        if (g_out_cp) SetConsoleOutputCP(g_out_cp);
+        if (g_in_cp)  SetConsoleCP(g_in_cp);
         return -1;
     }
 
@@ -449,6 +470,8 @@ void sc_console_restore(void)
     g_console_live = 0;
     SetConsoleMode(g_in, g_in_mode);
     SetConsoleMode(g_out, g_out_mode);
+    if (g_out_cp) SetConsoleOutputCP(g_out_cp);
+    if (g_in_cp)  SetConsoleCP(g_in_cp);
 }
 
 void sc_console_size(int *cols, int *rows)
