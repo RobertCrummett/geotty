@@ -242,7 +242,11 @@ sc_tiff *sc_tiff_open(const char *path, char *err, int errsz)
     t = sc_xcalloc(1, sizeof *t);
     t->f = sc_file_open_read(path);
     if (!t->f) {
-        seterr(err, errsz, "cannot open %s", path);
+        {
+            char why[160];
+            sc_file_why(path, why, (int)sizeof why);
+            seterr(err, errsz, "cannot open %s: %s", path, why);
+        }
         free(t);
         return NULL;
     }

@@ -157,7 +157,9 @@ sc_raster *sc_raster_open(const char *path, char *err, int errsz)
 
     f = sc_file_open_read(path);
     if (!f) {
-        snprintf(err, (size_t)errsz, "cannot open %s", path);
+        char why[160];
+        sc_file_why(path, why, (int)sizeof why);
+        snprintf(err, (size_t)errsz, "cannot open %s: %s", path, why);
         return NULL;
     }
     got = sc_file_pread(f, magic, sizeof magic, 0) == 0;

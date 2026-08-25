@@ -1020,8 +1020,55 @@ static void test_geotiff_damaged(void)
     sc_file_remove(TMP_TIFF);
 }
 
+
+/* What the program says when a file will not open.
+ *
+ * "cannot open survey.tif" tells somebody nothing they did not know.  Which
+ * of the handful of reasons it is happens to be the whole content of the
+ * message, so each one is checked by name. */
+static void test_open_failures(void)
+{
+    char err[256];
+    sc_raster *r;
+
+    sc_test_group("why a file will not open");
+
+    err[0] = 0;
+    r = sc_raster_open("no_such_file_here.tif", err, sizeof err);
+    CHECK(r == NULL);
+    CHECK(strstr(err, "no such file") != NULL);
+
+    /* A directory: every shell completes one as readily as a file, so this
+       is the mistake people actually make. */
+    err[0] = 0;
+    r = sc_raster_open(".", err, sizeof err);
+    CHECK(r == NULL);
+    CHECK(strstr(err, "directory") != NULL);
+
+    /* A reserved device name.  Windows keeps CON and NUL in every directory
+       and opening one succeeds, so this used to open the console and block
+       for ever waiting to read a raster out of the keyboard.  The test is
+       that it returns at all; what it says is the second thing. */
+    err[0] = 0;
+    r = sc_raster_open("CON", err, sizeof err);
+    CHECK(r == NULL);
+    CHECK(strstr(err, "device") != NULL);
+
+    err[0] = 0;
+    r = sc_raster_open("NUL", err, sizeof err);
+    CHECK(r == NULL);
+    CHECK(strstr(err, "device") != NULL);
+
+    /* Every message names the file, so a script opening a hundred of them
+       says which one went wrong. */
+    err[0] = 0;
+    r = sc_raster_open("no_such_file_here.tif", err, sizeof err);
+    CHECK(strstr(err, "no_such_file_here.tif") != NULL);
+}
+
 void sc_tests_tiff(void)
 {
+    test_open_failures();
     sc_test_group("tiff container");
     test_tiff_shapes();
     test_tiff_inline_boundary();

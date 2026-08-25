@@ -15,6 +15,17 @@
 /* Monotonic nanoseconds from an arbitrary origin. */
 uint64_t sc_time_ns(void);
 
+/* Why a file could not be opened, in words somebody can act on.
+ *
+ * "cannot open survey.tif" tells a user nothing they did not already know.
+ * Whether it is missing, a directory, or held open by something else is the
+ * whole content of the message, and it is the difference between fixing the
+ * problem and guessing at it.
+ *
+ * Probes the path itself rather than reading a saved error code, so it does
+ * not matter what has been called in between. */
+void sc_file_why(const char *path, char *out, int outsz);
+
 /* Whether standard output goes to a terminal rather than a file or a pipe.
    Colour is for a person looking at it; a pipe wants the characters. */
 int sc_stdout_is_terminal(void);

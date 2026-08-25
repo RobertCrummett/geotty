@@ -66,6 +66,16 @@ static sc_file *file_wrap(HANDLE h)
 {
     sc_file *f;
     if (h == INVALID_HANDLE_VALUE) return NULL;
+    /* Only a file on a disk.  Windows keeps reserved device names in every
+       directory -- CON, NUL, COM1, LPT1 and the rest -- and opening one
+       succeeds, so `rv con` used to open the console and block for ever
+       waiting to read a raster out of the keyboard.  A raster is a thing you
+       can seek in; nothing else here is. */
+    if (GetFileType(h) != FILE_TYPE_DISK) {
+        CloseHandle(h);
+        SetLastError(ERROR_INVALID_NAME);
+        return NULL;
+    }
     f = sc_xmalloc(sizeof *f);
     f->h = h;
     return f;
@@ -82,6 +92,87 @@ sc_file *sc_file_open_read(const char *path)
                               OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL));
     free(w);
     return f;
+}
+
+void sc_file_why(const char *path, char *out, int outsz)
+{
+    WCHAR *w = to_wide(path);
+    HANDLE h;
+    DWORD  attr, e;
+
+    if (!w) {
+        snprintf(out, (size_t)outsz, "the name is not valid text");
+        return;
+    }
+
+    /* Ask the same question the open asked, rather than a different one about
+       the same path.  GetFileAttributes calls CON an ordinary file, so a
+       check built on it says "permissions" about a console. */
+    h = CreateFileW(w, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h != INVALID_HANDLE_VALUE) {
+        DWORD type = GetFileType(h);
+        CloseHandle(h);
+        free(w);
+        if (type != FILE_TYPE_DISK)
+            snprintf(out, (size_t)outsz,
+                     "it is a device, not a file -- Windows keeps names like "
+                     "CON and NUL in every directory");
+        else
+            snprintf(out, (size_t)outsz,
+                     "it opens now, so whatever held it has let go");
+        return;
+    }
+
+    e = GetLastError();
+    attr = GetFileAttributesW(w);
+    free(w);
+
+    /* A directory is the one that catches people, because every shell
+       completes one as readily as a file. */
+    if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY)) {
+        snprintf(out, (size_t)outsz, "it is a directory");
+        return;
+    }
+
+    switch (e) {
+    case ERROR_FILE_NOT_FOUND:
+        snprintf(out, (size_t)outsz, "no such file");
+        break;
+    case ERROR_PATH_NOT_FOUND:
+        snprintf(out, (size_t)outsz, "no such directory in that path");
+        break;
+    case ERROR_ACCESS_DENIED:
+        snprintf(out, (size_t)outsz, "permission denied");
+        break;
+    case ERROR_INVALID_NAME:
+        snprintf(out, (size_t)outsz, "not a usable filename");
+        break;
+    case ERROR_SHARING_VIOLATION:
+        snprintf(out, (size_t)outsz, "another program has it open");
+        break;
+    default: {
+        /* Windows' own words before a bare number: they are not as good as
+           the sentences above, and they are far better than "error 1392". */
+        char  msg[200];
+        DWORD n = FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM |
+                                     FORMAT_MESSAGE_IGNORE_INSERTS,
+                                 NULL, e, 0, msg, (DWORD)sizeof msg, NULL);
+        while (n > 0 && (msg[n - 1] == '\r' || msg[n - 1] == '\n' ||
+                         msg[n - 1] == '.' || msg[n - 1] == ' '))
+            msg[--n] = 0;
+        if (n > 0) {
+            /* Lower case, so it reads as the end of our sentence rather than
+               the start of somebody else's. */
+            if (msg[0] >= 'A' && msg[0] <= 'Z') msg[0] = (char)(msg[0] + 32);
+            snprintf(out, (size_t)outsz, "%s", msg);
+        } else {
+            snprintf(out, (size_t)outsz, "Windows error %lu",
+                     (unsigned long)e);
+        }
+        break;
+    }
+    }
 }
 
 sc_file *sc_file_create(const char *path)

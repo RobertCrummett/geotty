@@ -143,7 +143,11 @@ sc_raster *sc_rvr_open(const char *path, char *err, int errsz)
 
     f = sc_file_open_read(path);
     if (!f) {
-        seterr(err, errsz, "cannot open %s", path);
+        {
+            char why[160];
+            sc_file_why(path, why, (int)sizeof why);
+            seterr(err, errsz, "cannot open %s: %s", path, why);
+        }
         return NULL;
     }
     if (sc_file_pread(f, hdr, sizeof hdr, 0) != 0) {
