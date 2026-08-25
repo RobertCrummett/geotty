@@ -42,6 +42,22 @@ void sc_file_why(const char *path, char *out, int outsz);
 /* Whether standard output goes to a terminal rather than a file or a pipe.
    Colour is for a person looking at it; a pipe wants the characters. */
 int sc_stdout_is_terminal(void);
+
+/* Columns available on standard error, or 0 when it is not a console.
+ *
+ * Not sc_console_size: that measures the window this program took over, and
+ * these messages are printed before it takes one over and after it has given
+ * it back.  A redirected stderr has no width at all, and says so rather than
+ * reporting eighty as though eighty had been measured -- the caller decides
+ * what a page is worth when nobody is watching. */
+int sc_stderr_width(void);
+
+/* Why sc_console_init refused, in words, the way sc_file_why explains a path
+   that would not open.  There are four reasons and the return code carries
+   none of them, which leaves the one message a user gets naming both streams
+   and blaming neither: "run rv directly" is no use to somebody who ran it
+   directly and redirected the output to capture it. */
+void sc_console_why(char *out, int outsz);
 void     sc_sleep_ms(int ms);
 
 /* ------------------------------------------------------------------ files */

@@ -109,7 +109,15 @@ def check(lines, tmp, seen):
             ok = r.returncode != 0
             note = "  (refused, as the text says it is)"
         elif needs_terminal:
-            ok = r.returncode != 0 and "is not a terminal" in said
+            # The diagnosis and the remedy, rather than one phrase of the
+            # diagnosis.  This matched "is not a terminal" until the message
+            # learned to say which stream it meant and what that stream is
+            # instead -- "standard output is a file rather than a terminal"
+            # -- and eight examples went red for an improvement.  What has to
+            # hold is that the run stopped for want of a terminal and said
+            # what to do about it, so that is what is asked.
+            ok = (r.returncode != 0 and "terminal" in said
+                  and "--render" in said and "--print" in said)
             note = "  (wanted a terminal, as far as it gets here)"
         else:
             ok = r.returncode == 0

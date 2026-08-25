@@ -589,6 +589,64 @@ void sc_console_restore(void)
     if (g_in_cp)  SetConsoleCP(g_in_cp);
 }
 
+/* What a standard handle actually is, when it is not a console. */
+static const char *handle_kind(HANDLE h)
+{
+    if (!h || h == INVALID_HANDLE_VALUE) return "closed";
+    switch (GetFileType(h)) {
+    case FILE_TYPE_PIPE: return "a pipe";
+    case FILE_TYPE_DISK: return "a file";
+    /* A character device that is not a console: NUL is the one anybody
+       actually meets, usually from a launcher that gave the child no
+       terminal at all. */
+    case FILE_TYPE_CHAR: return "a device such as NUL";
+    default:             return "not a terminal";
+    }
+}
+
+void sc_console_why(char *out, int outsz)
+{
+    HANDLE in  = GetStdHandle(STD_INPUT_HANDLE);
+    HANDLE out_h = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD  mode;
+    int    in_ok, out_ok;
+
+    in_ok  = in != INVALID_HANDLE_VALUE && GetConsoleMode(in, &mode);
+    out_ok = out_h != INVALID_HANDLE_VALUE && GetConsoleMode(out_h, &mode);
+
+    if (!in_ok && !out_ok)
+        snprintf(out, (size_t)outsz,
+                 "neither standard input nor standard output is a terminal "
+                 "(input is %s, output is %s)",
+                 handle_kind(in), handle_kind(out_h));
+    else if (!out_ok)
+        snprintf(out, (size_t)outsz,
+                 "standard output is %s rather than a terminal, so there is "
+                 "nowhere to draw", handle_kind(out_h));
+    else if (!in_ok)
+        snprintf(out, (size_t)outsz,
+                 "standard input is %s rather than a terminal, so there is "
+                 "no keyboard to read", handle_kind(in));
+    else
+        /* Both are consoles and it still failed, which leaves the modes:
+           another program holding them, or a console that will not take
+           virtual terminal processing. */
+        snprintf(out, (size_t)outsz,
+                 "the console would not enter raw mode");
+}
+
+int sc_stderr_width(void)
+{
+    CONSOLE_SCREEN_BUFFER_INFO csbi;
+    HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
+    int    c;
+
+    if (!h || h == INVALID_HANDLE_VALUE) return 0;
+    if (!GetConsoleScreenBufferInfo(h, &csbi)) return 0;   /* redirected */
+    c = csbi.srWindow.Right - csbi.srWindow.Left + 1;
+    return c > 0 ? c : 0;
+}
+
 void sc_console_size(int *cols, int *rows)
 {
     CONSOLE_SCREEN_BUFFER_INFO csbi;

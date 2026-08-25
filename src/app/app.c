@@ -2888,10 +2888,17 @@ static void warn_if_backend_is_blind(sc_app *a)
 int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
 {
     if (sc_term_init(&a->term) != 0) {
+        /* Which one, and what it is instead.  "stdin/stdout is not a
+           terminal" named both and blamed neither, which is no help at all
+           to the commonest way of arriving here: running rv directly and
+           redirecting the output to capture it. */
+        char why[200];
+
+        sc_console_why(why, (int)sizeof why);
         snprintf(err, (size_t)errsz,
-                 "stdin/stdout is not a terminal -- run rv directly, or "
-                 "ask it a question instead: --print WHAT writes an answer "
-                 "and --render FILE.png writes a picture");
+                 "%s -- run rv in a terminal, or ask it a question instead: "
+                 "--print WHAT writes an answer and --render FILE.png "
+                 "writes a picture", why);
         return -1;
     }
     a->term_active = 1;

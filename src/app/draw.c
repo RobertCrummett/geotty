@@ -33,48 +33,11 @@
  * text silently in a narrow window -- which is the one situation where
  * somebody is most likely to be reading the help on a machine they do not
  * control. */
-/* One already-laid-out line, broken only if it is too wide for the window.
-   Continuations keep the line's own indentation so a wrapped table row still
-   reads as belonging to the row above it. */
-static void wrap_one(sc_buf *dst, const char *p, size_t len, int indent,
-                     int width)
-{
-    const char *stop = p + len;
-    int first = 1;
-
-    while (p < stop) {
-        int avail = width - (first ? 0 : indent);
-        const char *brk;
-
-        if (!first) {
-            int k;
-            for (k = 0; k < indent; k++) sc_buf_append(dst, " ", 1);
-            while (p < stop && *p == ' ') p++;   /* no leading gap */
-        }
-        if (avail < 1) avail = 1;
-        if (stop - p <= avail) {
-            sc_buf_append(dst, p, (size_t)(stop - p));
-            sc_buf_append(dst, "\n", 1);
-            return;
-        }
-        /* Back up to a space; if there is none, break mid-word rather than
-           overflowing. */
-        brk = p + avail;
-        while (brk > p && *brk != ' ') brk--;
-        if (brk == p) brk = p + avail;
-
-        sc_buf_append(dst, p, (size_t)(brk - p));
-        sc_buf_append(dst, "\n", 1);
-        p = brk;
-        first = 0;
-    }
-}
-
 /* Fills the gathered paragraph to the window and empties it. */
 static void flush_para(sc_buf *dst, sc_buf *para, int width, int indent)
 {
     if (!para->len) return;
-    wrap_one(dst, (const char *)para->data, para->len, indent, width);
+    sc_wrap_line(dst, (const char *)para->data, para->len, indent, width);
     para->len = 0;
 }
 
@@ -124,7 +87,7 @@ static void wrap_into(sc_buf *dst, const char *src, size_t len, int width)
             if (blank) {
                 sc_buf_append(dst, "\n", 1);
             } else {
-                wrap_one(dst, p, llen, indent, width);
+                sc_wrap_line(dst, p, llen, indent, width);
             }
         }
 
@@ -1005,7 +968,7 @@ static void wrap_line_into(sc_buf *dst, const char *p, size_t len, int width)
     if (len == 0) { sc_buf_append(dst, "\n", 1); return; }
     while ((size_t)lead < len && p[lead] == ' ') lead++;
     /* Four past the line's own margin, so a continuation is visibly one. */
-    wrap_one(dst, p, len, lead + 4, width);
+    sc_wrap_line(dst, p, len, lead + 4, width);
 }
 
 /* The same words, folded to a window.

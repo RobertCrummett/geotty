@@ -137,6 +137,43 @@ static int edits(const char *a, const char *b)
     return la == 0 ? lb : prev[lb];
 }
 
+/* One already-laid-out line, broken only if it is too wide for the window.
+   Continuations keep the line's own indentation so a wrapped table row still
+   reads as belonging to the row above it. */
+void sc_wrap_line(sc_buf *dst, const char *p, size_t len, int indent,
+                     int width)
+{
+    const char *stop = p + len;
+    int first = 1;
+
+    while (p < stop) {
+        int avail = width - (first ? 0 : indent);
+        const char *brk;
+
+        if (!first) {
+            int k;
+            for (k = 0; k < indent; k++) sc_buf_append(dst, " ", 1);
+            while (p < stop && *p == ' ') p++;   /* no leading gap */
+        }
+        if (avail < 1) avail = 1;
+        if (stop - p <= avail) {
+            sc_buf_append(dst, p, (size_t)(stop - p));
+            sc_buf_append(dst, "\n", 1);
+            return;
+        }
+        /* Back up to a space; if there is none, break mid-word rather than
+           overflowing. */
+        brk = p + avail;
+        while (brk > p && *brk != ' ') brk--;
+        if (brk == p) brk = p + avail;
+
+        sc_buf_append(dst, p, (size_t)(brk - p));
+        sc_buf_append(dst, "\n", 1);
+        p = brk;
+        first = 0;
+    }
+}
+
 const char *sc_nearest_name(const char *want, const char *const *names, int n)
 {
     const char *best = NULL;

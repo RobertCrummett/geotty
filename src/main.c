@@ -1,5 +1,6 @@
 /* main.c -- command line entry point. */
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,6 +12,57 @@
 #include "platform/platform.h"
 #include "util/log.h"
 #include "util/util.h"
+
+/* One message to standard error, wrapped to the window it will be read in.
+ *
+ * These are the only words this program says outside its own screen, and the
+ * longest of them ran to a hundred and fifty-three columns: an unknown
+ * colormap prints the ones that exist, and that list grows every time a map
+ * is added.  Unwrapped, the terminal breaks such a line mid-word wherever
+ * its edge happens to fall -- and what falls off the end is the remedy,
+ * which is the half worth reading.
+ *
+ * Continuations are indented four past the line's own indent, so the tail of
+ * an "rv: ..." sits under the message rather than under the "rv:", and a
+ * hint line already indented four wraps to eight.  The same rule the
+ * metadata panel uses, and the same wrapper.
+ *
+ * A trailing newline is optional.  Every one of these ended in one before it
+ * was converted, and a message that gained a blank line for being made
+ * readable would be a poor trade. */
+static void errf(const char *fmt, ...)
+{
+    char        msg[2048];
+    sc_buf      out;
+    va_list     ap;
+    const char *p, *end;
+    int         width = sc_stderr_width();
+
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof msg, fmt, ap);
+    va_end(ap);
+
+    /* Nobody is watching a redirected stream, so pick the width a file is
+       read at rather than the width of a window that is not there. */
+    if (width <= 0) width = 80;
+
+    memset(&out, 0, sizeof out);
+    p = msg;
+    end = msg + strlen(msg);
+    while (end > p && end[-1] == '\n') end--;
+    while (p < end) {
+        const char *nl = memchr(p, '\n', (size_t)(end - p));
+        size_t      len = nl ? (size_t)(nl - p) : (size_t)(end - p);
+        int         lead = 0;
+
+        while (lead < (int)len && p[lead] == ' ') lead++;
+        sc_wrap_line(&out, p, len, lead + 4, width);
+        if (!nl) break;
+        p = nl + 1;
+    }
+    fwrite(out.data, 1, out.len, stderr);
+    sc_buf_free(&out);
+}
 
 /* The manual is the usage text.  Two copies of the same list is how a
    program ends up documenting options it no longer has. */
@@ -44,9 +96,9 @@ static void print_help(const char *topic)
             if (namb > 0) {
                 char line[160];
                 sc_help_ambiguity(line, (int)sizeof line, topic, amb, namb);
-                fprintf(stderr, "rv: %s\n", line);
+                errf("rv: %s\n", line);
             } else {
-                fprintf(stderr, "rv: no help for %s\n", topic);
+                errf("rv: no help for %s\n", topic);
                 fprintf(stderr, "    rv --help   lists every topic\n");
             }
             sc_buf_free(&out);
@@ -210,8 +262,8 @@ int main(int argc, char **argv)
             cfg.hillshade = 1;
         } else if (strcmp(arg, "--print") == 0 && i + 1 < argc) {
             if (cfg.nprints >= SC_MAX_CMDS) {
-                fprintf(stderr, "rv: at most %d --print options\n",
-                        SC_MAX_CMDS);
+                errf("rv: at most %d --print options\n",
+             SC_MAX_CMDS);
                 return 2;
             }
             cfg.prints[cfg.nprints++] = argv[++i];
@@ -220,8 +272,8 @@ int main(int argc, char **argv)
                script is mostly keys and spelling that out every time reads
                badly. */
             if (cfg.ncmds >= SC_MAX_CMDS) {
-                fprintf(stderr, "rv: at most %d --cmd/--keys options\n",
-                        SC_MAX_CMDS);
+                errf("rv: at most %d --cmd/--keys options\n",
+             SC_MAX_CMDS);
                 return 2;
             }
             {
@@ -235,10 +287,9 @@ int main(int argc, char **argv)
                    nobody asked for.  Half a key sequence is not a shorter
                    one, it is a different one. */
                 if (strlen(keys) + sizeof "normal " > sizeof buf[slot]) {
-                    fprintf(stderr,
-                            "rv: --keys is %d characters; the most is %d\n",
-                            (int)strlen(keys),
-                            (int)(sizeof buf[slot] - sizeof "normal "));
+                    errf("rv: --keys is %d characters; the most is %d\n",
+                         (int)strlen(keys),
+                         (int)(sizeof buf[slot] - sizeof "normal "));
                     return 2;
                 }
                 snprintf(buf[slot], sizeof buf[slot], "normal %s", keys);
@@ -246,16 +297,15 @@ int main(int argc, char **argv)
             }
         } else if (strcmp(arg, "--cmd") == 0 && i + 1 < argc) {
             if (cfg.ncmds >= SC_MAX_CMDS) {
-                fprintf(stderr, "rv: at most %d --cmd options\n", SC_MAX_CMDS);
+                errf("rv: at most %d --cmd options\n", SC_MAX_CMDS);
                 return 2;
             }
             cfg.cmds[cfg.ncmds++] = argv[++i];
         } else if (strcmp(arg, "--cell") == 0 && i + 1 < argc) {
             double cw, ch;
             if (parse_pair(argv[++i], &cw, &ch) != 0 || cw < 2 || ch < 2) {
-                fprintf(stderr,
-                        "rv: --cell wants WxH in pixels, at least 2x2 "
-                        "-- got %s\n", argv[i]);
+                errf("rv: --cell wants WxH in pixels, at least 2x2 "
+                     "-- got %s\n", argv[i]);
                 return 2;
             }
             cfg.cell_w = (int)cw;
@@ -263,8 +313,8 @@ int main(int argc, char **argv)
         } else if (strcmp(arg, "--zoom") == 0 && i + 1 < argc) {
             cfg.zoom = atof(argv[++i]);
             if (!(cfg.zoom > 0.0)) {
-                fprintf(stderr, "rv: --zoom wants raster pixels per screen "
-                                "pixel, above zero\n");
+                errf("rv: --zoom wants raster pixels per screen "
+                     "pixel, above zero\n");
                 return 2;
             }
         } else if (strcmp(arg, "--render") == 0 && i + 1 < argc) {
@@ -280,16 +330,14 @@ int main(int argc, char **argv)
             double sw, sh;
 
             if (parse_pair(argv[++i], &sw, &sh) != 0 || sw < 8 || sh < 8) {
-                fprintf(stderr,
-                        "rv: --size wants WxH in pixels, at least 8x8 "
-                        "-- got %s\n", argv[i]);
+                errf("rv: --size wants WxH in pixels, at least 8x8 "
+                     "-- got %s\n", argv[i]);
                 return 2;
             }
             if (sw * sh > MAXPX) {
-                fprintf(stderr,
-                        "rv: --size %s is %.0f megapixels; the most is %.0f "
-                        "(16384x16384), which is A0 at 300 dpi with room "
-                        "over\n", argv[i], sw * sh / 1e6, MAXPX / 1e6);
+                errf("rv: --size %s is %.0f megapixels; the most is %.0f "
+                     "(16384x16384), which is A0 at 300 dpi with room "
+                     "over\n", argv[i], sw * sh / 1e6, MAXPX / 1e6);
                 return 2;
             }
             cfg.render_w = (int)sw;
@@ -297,8 +345,8 @@ int main(int argc, char **argv)
         } else if (strcmp(arg, "--band") == 0 && i + 1 < argc) {
             cfg.band = atoi(argv[++i]) - 1;   /* bands are 1-based outside */
             if (cfg.band < 0) {
-                fprintf(stderr, "rv: --band counts from 1, so 1 is the "
-                                "first -- got %s\n", argv[i]);
+                errf("rv: --band counts from 1, so 1 is the "
+                     "first -- got %s\n", argv[i]);
                 return 2;
             }
         } else if (strcmp(arg, "--cache") == 0 && i + 1 < argc) {
@@ -308,8 +356,8 @@ int main(int argc, char **argv)
                there is no such thing as no cache: a tile has to be somewhere
                while it is drawn. */
             if (!(mb >= 1.0)) {
-                fprintf(stderr, "rv: --cache wants megabytes, at least 1 "
-                                "-- got %s\n", argv[i]);
+                errf("rv: --cache wants megabytes, at least 1 "
+                     "-- got %s\n", argv[i]);
                 return 2;
             }
             cfg.cache_bytes = (size_t)mb * 1024u * 1024u;
@@ -320,8 +368,8 @@ int main(int argc, char **argv)
                asking for 999 and getting 32 is worth knowing when the next
                thing measured is how long a read took. */
             if (n > SC_MAX_WORKERS) {
-                fprintf(stderr, "rv: --workers %d is more than helps; "
-                                "using %d\n", n, SC_MAX_WORKERS);
+                errf("rv: --workers %d is more than helps; "
+                     "using %d\n", n, SC_MAX_WORKERS);
                 n = SC_MAX_WORKERS;
             }
             cfg.workers = n > 0 ? n : -1;   /* negative means synchronous */
@@ -335,9 +383,9 @@ int main(int argc, char **argv)
             } else if (parse_pair(v, &cfg.goto_x, &cfg.goto_y) == 0) {
                 cfg.have_goto = 1;
             } else {
-                fprintf(stderr, "rv: --goto wants X,Y in the file's own "
-                                "units, or 27.3S,147.3E in degrees "
-                                "-- got %s\n", argv[i]);
+                errf("rv: --goto wants X,Y in the file's own "
+                     "units, or 27.3S,147.3E in degrees "
+                     "-- got %s\n", argv[i]);
                 return 2;
             }
         } else if (arg[0] == '-' && arg[1] && i + 1 >= argc &&
@@ -345,25 +393,25 @@ int main(int argc, char **argv)
             /* The last argument being an option that takes a value is a
                typo, not an unknown option, and saying "unknown" sends
                somebody to check the spelling of something spelled right. */
-            fprintf(stderr, "rv: %s needs a value after it\n", arg);
+            errf("rv: %s needs a value after it\n", arg);
             return 2;
         } else if (arg[0] == '-' && arg[1]) {
-            fprintf(stderr, "rv: unknown option %s   "
-                            "(rv --help options lists them)\n", arg);
+            errf("rv: unknown option %s   "
+                 "(rv --help options lists them)\n", arg);
             return 2;
         } else if (!*arg) {
             /* An empty argument is how an unset shell variable arrives --
                `rv "$FILE"` with nothing in FILE -- and it used to be carried
                all the way down to "cannot open : no such directory in that
                path", which describes the filesystem rather than the mistake. */
-            fprintf(stderr, "rv: empty file name (an unset variable in the "
-                            "command line looks like this)\n");
+            errf("rv: empty file name (an unset variable in the "
+                 "command line looks like this)\n");
             return 2;
         } else if (cfg.npaths < SC_MAX_DATASETS) {
             cfg.paths[cfg.npaths++] = arg;
         } else {
-            fprintf(stderr, "rv: at most %d datasets at once\n",
-                    SC_MAX_DATASETS);
+            errf("rv: at most %d datasets at once\n",
+         SC_MAX_DATASETS);
             return 2;
         }
     }
@@ -373,11 +421,10 @@ int main(int argc, char **argv)
         const char *ate = option_that_ate_the_file(argc, argv, &at);
 
         if (ate)
-            fprintf(stderr,
-                    "rv: no dataset given -- %s took %s as its value\n"
-                    "    %s wants a value of its own, so put one after it, "
-                    "or drop %s\n",
-                    ate, argv[at], ate, ate);
+            errf("rv: no dataset given -- %s took %s as its value\n"
+                 "    %s wants a value of its own, so put one after it, "
+                 "or drop %s\n",
+                 ate, argv[at], ate, ate);
         fprintf(stderr, "usage: rv [options] FILE...   (.rvr or .tif)\n"
                         "       rv --help options     every option\n"
                         "       rv --help             the manual\n");
@@ -391,7 +438,7 @@ int main(int argc, char **argv)
         int rc = sc_app_open(&app, &cfg, err, sizeof err);
 
         if (rc != 0) {
-            fprintf(stderr, "rv: %s\n", err[0] ? err : "cannot open dataset");
+            errf("rv: %s\n", err[0] ? err : "cannot open dataset");
             return rc == -2 ? 2 : 1;
         }
     }
@@ -411,9 +458,9 @@ int main(int argc, char **argv)
 
         memset(&text, 0, sizeof text);
         if (sc_app_print(&app, cfg.prints[i], &text) != 0) {
-            fprintf(stderr, "rv: --print %s: try value, position, level, "
-                            "status, info, stats or messages\n",
-                    cfg.prints[i]);
+            errf("rv: --print %s: try value, position, level, "
+                 "status, info, stats or messages\n",
+         cfg.prints[i]);
             sc_buf_free(&text);
             sc_app_close(&app);
             return 2;
@@ -424,7 +471,7 @@ int main(int argc, char **argv)
 
     if (cfg.render_to) {
         if (render_failed) {
-            fprintf(stderr, "rv: %s\n", err);
+            errf("rv: %s\n", err);
             sc_app_close(&app);
             return 1;
         }
@@ -440,7 +487,7 @@ int main(int argc, char **argv)
     }
 
     if (sc_app_attach_terminal(&app, err, sizeof err) != 0) {
-        fprintf(stderr, "rv: %s\n", err);
+        errf("rv: %s\n", err);
         sc_app_close(&app);
         return 1;
     }

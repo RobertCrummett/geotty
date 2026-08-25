@@ -16,9 +16,10 @@
 #   8. mousecheck.ps1  -- with -Visual: a click, in each terminal
 #   9. keycheck.ps1    -- with -Visual: the modifiers, in each terminal
 #
-# and one check with no tool behind it: that every test suite declared in
+# and two checks with no tool behind them: that every test suite declared in
 # tests/test.h is called from test_main.c, since a suite nobody calls does
-# not fail, it disappears.
+# not fail, it disappears; and that no error message reaches stderr without
+# going through the wrapper that breaks it to the window.
 #
 # Not run from here, because they need a person to look or a decision made:
 # termcheck, passthru, glyphcheck, and interrupt (see docs/TESTING.md).
@@ -115,6 +116,27 @@ Step "every test suite is actually called" {
     }
     Write-Host ("{0} suites declared, {1} called" -f $decl.Count, $call.Count)
     ($decl.Count -gt 0) -and ($missing.Count -eq 0)
+}
+
+# An error message that goes out unwrapped.
+#
+# Every one of these is printed by errf, which breaks it to the width of the
+# window it will be read in.  A plain fprintf to stderr skips that, and the
+# terminal breaks the line wherever its edge happens to fall -- mid-word, and
+# usually mid-remedy, since the remedy is at the end.  Six of them read that
+# way before errf existed, the longest a hundred and fifty-three columns.
+#
+# Nothing about the wrapper makes it hard to forget: the two spellings look
+# the same at a glance, and the message still appears, just badly.  So the
+# check is that the old spelling is gone rather than that the new one is
+# used.
+Step "every error message goes through the wrapper" {
+    $raw = Select-String -Path src\main.c -Pattern 'fprintf\(stderr,\s*$|fprintf\(stderr, *"rv: '
+    foreach ($m in $raw) {
+        Write-Host ("   main.c:{0}: fprintf to stderr, not errf" -f $m.LineNumber) -ForegroundColor Red
+    }
+    Write-Host ("{0} unwrapped error messages" -f $raw.Count)
+    $raw.Count -eq 0
 }
 
 if (-not $Fast -and (Get-Command gcc -ErrorAction SilentlyContinue)) {

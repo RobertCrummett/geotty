@@ -50,6 +50,20 @@ void sc_buf_free(sc_buf *b);
 void sc_buf_clear(sc_buf *b);
 void sc_buf_reserve(sc_buf *b, size_t extra);
 void sc_buf_append(sc_buf *b, const void *p, size_t n);
+
+/* Appends one already-laid-out line to `dst`, broken only if it is wider
+   than `width`.  Continuations are indented by `indent`, so a wrapped table
+   row still reads as belonging to the row above it, and a wrapped sentence
+   still reads as one sentence.  Always ends in a newline.
+
+   Truncating instead would be four lines rather than thirty, and would lose
+   text silently in a narrow window -- which is the one situation where
+   somebody is most likely to be reading this on a machine they do not
+   control.  Used for the help panel, the metadata panel, and the errors this
+   program prints before it has a window at all. */
+void sc_wrap_line(sc_buf *dst, const char *p, size_t len, int indent,
+                  int width);
+
 void sc_buf_puts(sc_buf *b, const char *s);
 void sc_buf_printf(sc_buf *b, const char *fmt, ...);
 
