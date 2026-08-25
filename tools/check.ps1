@@ -161,6 +161,54 @@ Step "the manual's examples" {
     $LASTEXITCODE -eq 0
 }
 
+# A command the manual does not know about, or one it knows about that is not
+# there.
+#
+# There are two lists and they have to agree: the table in help.c, which is
+# what the manual prints and what resolves abbreviations, and the branches in
+# app.c that actually do the work.  Neither one fails if the other is missing
+# an entry.  A command dispatched but undocumented cannot be found, cannot be
+# abbreviated, and -- because resolution happens against the table before any
+# branch is reached -- cannot even be typed in full: `:colours` was in that
+# state, unreachable code answering a spelling this manual uses on nearly
+# every page.  A command documented but not dispatched is worse, because the
+# manual promises it.
+#
+# The same shape as the suite check above: two greps and a set comparison, no
+# pattern to go stale, and an answer that is a name rather than a judgement.
+Step "the manual and the command table agree" {
+    # Sliced to the CMDS table rather than grepped over the file: help.c also
+    # holds the topic list and the key table, and every one of them is a
+    # brace and a quoted name at the start of a line.  Grepping the lot
+    # reported seventy-two commands, twenty-eight of which were topics and
+    # keystrokes -- a checker whose inputs are wrong is worse than none,
+    # because it fails loudly at something that is not a fault.
+    $src = Get-Content -Raw src\app\help.c
+    $i = $src.IndexOf('static const sc_cmd_doc CMDS[] = {')
+    $j = if ($i -ge 0) { $src.IndexOf("`n};", $i) } else { -1 }
+    if ($i -lt 0 -or $j -lt 0) {
+        Write-Host "   cannot find the CMDS table in help.c" -ForegroundColor Red
+        return $false
+    }
+    $region = $src.Substring($i, $j - $i)
+    $table = @([regex]::Matches($region, '(?m)^\{"([a-z0-9]+)"') |
+              ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+
+    $app = Get-Content -Raw src\app\app.c
+    $disp = @([regex]::Matches($app, 'strcmp\(verb, "([a-z0-9]+)"\)') |
+             ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+
+    $missing = @($table | Where-Object { $disp -notcontains $_ })
+    $extra   = @($disp  | Where-Object { $table -notcontains $_ })
+    foreach ($c in $extra) {
+        Write-Host "   :$c is dispatched in app.c and not in the manual" -ForegroundColor Red }
+    foreach ($c in $missing) {
+        Write-Host "   :$c is in the manual and not dispatched in app.c" -ForegroundColor Red }
+
+    Write-Host ("{0} documented, {1} dispatched" -f $table.Count, $disp.Count)
+    ($table.Count -gt 10) -and ($missing.Count -eq 0) -and ($extra.Count -eq 0)
+}
+
 Step "every cross-reference in the manual resolves" {
     $out = & python tools\refcheck.py 2>&1
     Write-Host (LastLine $out)

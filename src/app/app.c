@@ -885,6 +885,37 @@ int sc_app_command(sc_app *a, const char *line)
 
     if (!*verb) return 0;
 
+    /* This manual is written in British English -- "how many colours to ask
+       the terminal for" -- and the command is spelled the American way,
+       because the option it mirrors is --colors.  So the spelling a reader
+       has just been reading is not the spelling that works, and `:colours`
+       answered "unknown command" to somebody typing the word off the screen
+       in front of them.
+     *
+       Normalised before resolution rather than added to the command table:
+       an alias in that table would appear in the command list as though it
+       were a second command, and would take a share of the abbreviation
+       space that `:col` should hand to the real one.  A branch further down
+       used to test for this spelling and could never be reached, because
+       resolution rejects an unknown verb before any branch sees it.
+     *
+       A table of its own, small as it is, because check.ps1 compares the
+       commands app.c dispatches against the ones the manual documents, and
+       a lone strcmp here reads to that check exactly like a forty-fifth
+       undocumented command. */
+    {
+        static const struct { const char *from, *to; } SPELLINGS[] = {
+            { "colours", "colors" },
+        };
+        size_t s;
+
+        for (s = 0; s < sizeof SPELLINGS / sizeof *SPELLINGS; s++)
+            if (strcmp(verb, SPELLINGS[s].from) == 0) {
+                snprintf(verb, sizeof verb, "%s", SPELLINGS[s].to);
+                break;
+            }
+    }
+
     /* Abbreviations are resolved once, here, so every branch below can
        compare against the canonical spelling and no command has to remember
        its own short forms.  help.c owns which prefixes are allowed. */
@@ -1788,7 +1819,7 @@ int sc_app_command(sc_app *a, const char *line)
                k ? list : "   (mKEY sets one)");
         return 0;
     }
-    if (strcmp(verb, "colors") == 0 || strcmp(verb, "colours") == 0) {
+    if (strcmp(verb, "colors") == 0) {
         static const char *NAMES[] = { "true", "256", "16" };
         int i;
 
