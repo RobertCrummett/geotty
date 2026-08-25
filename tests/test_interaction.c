@@ -1396,6 +1396,74 @@ static unsigned app_fingerprint(const sc_app *a)
  * anything else on that screen.  Which also means the answer differs
  * depending on whether the depth was detected or given, and a line that
  * cannot tell those apart sends somebody to check the wrong thing. */
+/* Every line of the manual fits an eighty-column terminal.
+ *
+ * Autowrap is off inside the alternate screen -- it has to be, or a status
+ * line longer than the window scrolls the screen once a frame -- so a help
+ * line that does not fit is not wrapped, it is cut.  The command table is
+ * where this bites: it is a fixed three-column layout, and a summary a few
+ * characters too long silently loses its tail.  Eight of them did, one by
+ * twenty-three characters, which took "generic, radiometric, magnetic,
+ * gravity" down to "generic, radiometric, magn".
+ *
+ * Eighty is the width to hold: it is the default of every terminal this runs
+ * in, and the panel draws into cols - 4 with a two-space margin, so 78 is
+ * what a line may be. */
+static void test_manual_fits_eighty(void)
+{
+    const sc_help_topic *tops;
+    sc_buf out;
+    int n, i;
+    int longest = 0;
+
+    sc_test_group("the manual fits eighty columns");
+
+    tops = sc_help_table(&n);
+    CHECK(n > 10);
+    memset(&out, 0, sizeof out);
+
+    for (i = 0; i < n; i++) {
+        const char *p, *end;
+
+        sc_buf_clear(&out);
+        sc_help_render(&tops[i], &out);
+        p = (const char *)out.data;
+        end = p + out.len;
+        while (p < end) {
+            const char *nl = memchr(p, '\n', (size_t)(end - p));
+            int len = (int)((nl ? nl : end) - p);
+
+            if (len > longest) longest = len;
+            if (len > 78)
+                printf("  %s: %d columns: %.*s\n", tops[i].name, len, len, p);
+            CHECK(len <= 78);
+            if (!nl) break;
+            p = nl + 1;
+        }
+    }
+
+    /* And the index, which is rendered by a different function. */
+    sc_buf_clear(&out);
+    sc_help_render_index(&out);
+    {
+        const char *p = (const char *)out.data, *end = p + out.len;
+        while (p < end) {
+            const char *nl = memchr(p, '\n', (size_t)(end - p));
+            int len = (int)((nl ? nl : end) - p);
+            CHECK(len <= 78);
+            if (!nl) break;
+            p = nl + 1;
+        }
+    }
+
+    /* The check has to be near the limit to be worth anything: if the widest
+       line in the manual were forty columns this would pass whatever anybody
+       wrote next. */
+    CHECK(longest > 60);
+
+    sc_buf_free(&out);
+}
+
 static void test_colour_diagnostics(void)
 {
     sc_app a;
@@ -4041,6 +4109,7 @@ void sc_tests_interaction(void)
     test_sextant_chart();
     test_sextant();
     test_all_nodata();
+    test_manual_fits_eighty();
     test_colour_diagnostics();
     test_zoom_out_of_range();
     test_goto_outside();

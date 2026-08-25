@@ -43,8 +43,7 @@ static const sc_cmd_doc CMDS[] = {
 {"swipe", 1, "[on|off|F]",  "compare two datasets across a line",
                             ":swipe 0.5"},
 {"diff",  2, "[on|off]",    "show one dataset minus the next",        ":diff"},
-{"goto",  2, "X Y",         "centre on a position, in degrees or the "
-                            "file's own units",
+{"goto",  2, "X Y",         "centre on a position, degrees or file units",
                             ":goto 27.3S 147.3E"},
 {"gfx",   2, "BACKEND",     "choose the graphics backend by hand",
                             ":gfx quadrant"},
@@ -53,31 +52,25 @@ static const sc_cmd_doc CMDS[] = {
 {"fit",   2, "",            "frame the whole dataset",                ":fit"},
 {"colors", 3, "[true|256|16]", "how many colours to ask the terminal for",
                             ":col 256"},
-{"cmap",  2, "NAME",        "colormap: gray, viridis, magma, turbo, coolwarm",
+{"cmap",  2, "NAME",        "colormap: gray viridis magma turbo coolwarm",
                             ":cmap viridis"},
-{"crs",   2, "[latlon|file]", "what system the file is in, or which one the "
-                            "readout uses",
+{"crs",   2, "[latlon|file]", "the file's system, or the readout's",
                             ":crs latlon"},
-{"cell",  2, "[WxH]",       "pixels per character cell, when the terminal "
-                            "reports it wrongly",
+{"cell",  2, "[WxH]",       "pixels per cell, when the terminal is wrong",
                             ":cell 10x20"},
 {"bar",   3, "[on|off]",    "the colour scale down the side",         ":bar"},
 {"hist",  2, "[on|off]",    "the distribution of what is on screen",  ":hist"},
-{"band",  3, "N|next|prev", "band of a multi-band dataset, from one "
-                           "-- Ctrl-N, Ctrl-P",
+{"band",  3, "N|next|prev", "band of a multi-band file -- Ctrl-N, Ctrl-P",
                             ":ban next"},
 {"line",  2, "[on|off]",    "the selection line -- V   (:h region)",
                             ":li on"},
-{"log",   2, "[FILE]",      "where diagnostics are being written, or start "
-                            "writing them there",
+{"log",   2, "[FILE]",      "where diagnostics go, or start writing them",
                             ":log rv.log"},
-{"mode",  2, "[KIND]",      "what kind of survey this is: generic, "
-                           "radiometric, magnetic, gravity",
+{"mode",  2, "[KIND]",      "survey kind: radiometric, magnetic, gravity",
                             ":mo magnetic"},
 {"messages", 3, "",        "every status message so far, scrollable",
                             ":mes"},
-{"stats", 2, "",           "what the cache, the terminal and the frames "
-                           "are doing",
+{"stats", 2, "",           "what the cache and the terminal are doing",
                             ":st"},
 
 /* The long forms.  Each is the key beside it, spelled out: same behaviour,

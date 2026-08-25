@@ -154,6 +154,15 @@ through the real parser into the real handlers:
   Every command is now run, and so is its shortest allowed abbreviation, on a
   fresh app each time because several are not reversible. Checked by adding a
   table row with no handler and watching it fail by name
+- that every line of the manual fits an eighty-column terminal. Autowrap is
+  off inside the alternate screen -- it has to be, or a status line longer
+  than the window scrolls the screen once a frame -- so a help line that does
+  not fit is not wrapped but cut. The command table is where that bites, being
+  a fixed three-column layout: eight of its summaries were too long, one by
+  twenty-three characters, which took 'generic, radiometric, magnetic,
+  gravity' down to 'generic, radiometric, magn'. The check also requires the
+  widest line to be over sixty columns, or it would pass whatever anybody
+  wrote next
 - that nothing on the command line is undocumented. The parser used to keep
   its own list of options while the manual described them from memory, and
   `--colors` and `--mode` had been accepted by one and missing from the other
