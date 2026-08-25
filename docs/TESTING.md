@@ -679,9 +679,42 @@ ConPTY at about 100 MB/s. `iterm` is also the only one of the two that gets
 through ConPTY at all, so on the primary target this is not a choice.
 
 Startup including the first frame is 21-26 ms and does not depend on file
-size. Peak working set while panning the 21.3 GB dataset with a 256 MB budget
-is 51.5 MB; the cache reserves its budget but only touches what it uses, and
-never reserves more tiles than the dataset contains.
+size.
+
+Memory is bounded by the cache budget and nothing else, which is the whole
+point of the design and is worth stating with the workload attached -- a
+figure without one reads as *the* number and is only a number. Panning the
+21.3 GB raster at 1:1 into an 1800x850 framebuffer, four workers, two hundred
+frames, peak working set sampled every 20 ms:
+
+| `--cache` | peak working set | cache resident | evictions |
+|---|---|---|---|
+| 16 MB | 33 MB | 16.0 MB (full) | 486 |
+| 64 MB | 81 MB | 64.0 MB (full) | 230 |
+| 256 MB | 138 MB | 120.8 MB | 0 |
+
+Peak is the resident cache plus about seventeen megabytes of everything else
+-- framebuffer, scratch, runtime -- and the file's size appears nowhere in it.
+**Thirty-three megabytes of RAM to pan a twenty-one gigabyte raster at full
+resolution**, with a 99.98% cache hit rate over 2.7 million lookups.
+
+An earlier line here said 51.5 MB at a 256 MB budget. That is not in conflict:
+it was a gentler pan that never touched enough tiles to fill the cache, which
+is the same sentence as "the cache reserves its budget but only touches what
+it uses" -- it just did not say which pan it was.
+
+The other half of the trade, on the same raster, is what workers buy:
+
+| workers | mean frame | worst | to something on screen | fully resolved |
+|---|---|---|---|---|
+| 0 | 7.75 ms | 16.20 | 16.20 ms | 16.20 ms |
+| 4 | 14.88 ms | 16.39 | 8.28 ms | 15.79 ms |
+| 8 | 14.18 ms | 15.11 | 7.95 ms | 15.02 ms |
+
+The mean frame roughly doubles and the time to *something* halves, because
+with workers there are more frames drawn from a mix of pyramid levels while
+the full-resolution tiles are still arriving. That is the trade the whole
+design makes, and both columns stay inside the frame budget.
 
 ## Looking at the terminal without a human
 
