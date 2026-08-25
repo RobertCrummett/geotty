@@ -26,6 +26,16 @@ void sc_term_defaults(sc_term *t);
 int  sc_term_init(sc_term *t);
 void sc_term_shutdown(sc_term *t);
 
+/* What init writes to the terminal, and what shutdown writes to undo it.
+ *
+ * Exposed so a test can check they pair up.  Every private mode init turns on
+ * has to be turned off again on the way out, and forgetting one leaves the
+ * user's shell with the mouse reporting into it or the cursor invisible --
+ * damage that outlives the program and that nothing inside the program can
+ * notice.  It is one line of code to add a mode and one line to leak it. */
+const char *sc_term_enter_sequence(void);
+const char *sc_term_leave_sequence(void);
+
 /* Re-reads the cell grid.  Returns 1 if it changed. */
 int  sc_term_poll_size(sc_term *t);
 

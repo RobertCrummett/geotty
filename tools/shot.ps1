@@ -216,11 +216,25 @@ if ($Terminal -eq "wezterm") {
     # command prompt and reads as a program that produced no output.  One
     # argument with no spaces in it cannot be re-split, so that is what it
     # gets.
+    #
+    # Written a line at a time.  The first version built the cd line with `+`
+    # inside the array literal, and PowerShell split it into three elements
+    # instead of concatenating them -- so every mintty capture began with
+    #
+    #     The filename, directory name, or volume label syntax is incorrect.
+    #     'C:\Users\...\scintilla' is not recognized as an internal or ...
+    #
+    # and nobody noticed for a dozen photographs, because the program being
+    # photographed drew over the top of it.  The cd was failing harmlessly
+    # only because mintty inherits this script's working directory anyway,
+    # which is exactly the kind of luck that stops being luck later.
     $minttyBat = Join-Path $env:TEMP "scintilla-shot-$PID.bat"
-    Set-Content -Path $minttyBat -Encoding ASCII -Value @(
-        "@echo off",
-        "cd /d """ + (Get-Location).Path + """",
-        $Command)
+    $cwd = (Get-Location).Path
+    $bat = @()
+    $bat += "@echo off"
+    $bat += "cd /d `"$cwd`""
+    $bat += $Command
+    Set-Content -Path $minttyBat -Encoding ASCII -Value $bat
     $wargs += @("-e", $minttyBat)
 } else {
     throw "-Terminal must be wezterm, wt or mintty"

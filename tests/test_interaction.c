@@ -2515,6 +2515,71 @@ static void test_ambiguous_topic(void)
     remove(TMPFILE);
 }
 
+/* Everything the terminal is put into, it is taken back out of.
+ *
+ * The damage this prevents outlives the program, which is why it is worth a
+ * test rather than a habit: a private mode left on belongs to the user's
+ * shell afterwards, and mouse reporting into a shell prompt or an invisible
+ * cursor is not something the program can notice or apologise for.  Adding a
+ * mode is one line and leaking it is the same line.
+ *
+ * Checked as a property of the two strings rather than as a list of modes, so
+ * a mode added tomorrow is covered without anybody remembering to come here. */
+static void test_terminal_modes_are_balanced(void)
+{
+    const char *on = sc_term_enter_sequence();
+    const char *off = sc_term_leave_sequence();
+    int checked = 0;
+    const char *p;
+
+    sc_test_group("every terminal mode turned on is turned off");
+
+    CHECK(on && *on);
+    CHECK(off && *off);
+    if (!on || !off) return;
+
+    /* Every "ESC [ ? <n> h" in the one wants an "ESC [ ? <n> l" in the
+       other, and every "l" wants an "h" -- both directions, because the
+       cursor and autowrap are turned *off* on the way in and have to be put
+       back.  The first version of this only looked at "h" and found four
+       modes where there are six, which is how the two it missed would have
+       been missed for real. */
+    for (p = on; (p = strstr(p, "\x1b[?")) != NULL; p++) {
+        char want[24];
+        int  n = 0;
+        const char *d = p + 3;
+
+        while (*d >= '0' && *d <= '9' && n < 16) n++, d++;
+        if (n == 0 || (*d != 'h' && *d != 'l')) continue;
+
+        snprintf(want, sizeof want, "\x1b[?%.*s%c", n, p + 3,
+                 *d == 'h' ? 'l' : 'h');
+        if (!strstr(off, want)) {
+            printf("  enter sets ?%.*s%c and leave has no %s\n",
+                   n, p + 3, *d, want + 2);
+            CHECK(0);
+        } else {
+            CHECK(1);
+        }
+        checked++;
+    }
+
+    /* The loop proves nothing if it found nothing: there really are modes in
+       there, and this is the number that has to be revisited deliberately. */
+    if (checked < 5) printf("  only %d modes found in the enter sequence\n",
+                            checked);
+    CHECK(checked >= 5);
+
+    /* One thing that is not a ?-mode pair and would slip past the rule
+       above: the style is reset, because a colour left set is somebody's
+       whole shell in yellow. */
+    CHECK(strstr(off, "\x1b[0m") != NULL);
+
+    /* And the one piece of mess that is not a mode at all: a Kitty image can
+       outlive the program that drew it, so the placements are deleted. */
+    CHECK(strstr(off, "\x1b_Ga=d") != NULL);
+}
+
 static void test_cell_override(void)
 {
     sc_app a;
@@ -5488,6 +5553,7 @@ void sc_tests_interaction(void)
     test_narrow_info();
     test_backend_change_keeps_the_fit();
     test_ambiguous_topic();
+    test_terminal_modes_are_balanced();
     test_cell_override();
     test_every_command_implemented();
     test_every_option_documented();

@@ -39,6 +39,9 @@ static const char LEAVE_SEQ[] =
     "\x1b[0m"
     "\x1b[?1049l";
 
+const char *sc_term_enter_sequence(void) { return ENTER_SEQ; }
+const char *sc_term_leave_sequence(void) { return LEAVE_SEQ; }
+
 static void raw_write(const char *s, size_t n) { sc_console_write(s, n); }
 
 static void cleanup_hook(void) { raw_write(LEAVE_SEQ, sizeof LEAVE_SEQ - 1); sc_console_restore(); }
