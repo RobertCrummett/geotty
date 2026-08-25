@@ -219,7 +219,6 @@ static void screen_to_frame(const sc_view *v, const sc_geotransform *gt,
  * is legible over every colormap. */
 static void grid_label(sc_image *img, double x, double y, double value)
 {
-    static const uint8_t DARK[3]  = {  0,   0,   0};
     static const uint8_t LIGHT[3] = {235, 235, 238};
     char txt[32];
     int  ix, iy, wpx;
@@ -240,8 +239,18 @@ static void grid_label(sc_image *img, double x, double y, double value)
        because it reads as a different number. */
     if (ix < 1 || iy < 1 || ix + wpx + 1 >= img->w || iy + 8 >= img->h)
         return;
-    sc_render_text(img, ix + 1, iy + 1, 1, txt, DARK);
-    sc_render_text(img, ix, iy, 1, txt, LIGHT);
+    /* Outlined, not shadowed.
+     *
+     * The lines above use two tones offset by a pixel, which is right for a
+     * line: whichever tone the ground hides, the other one still draws a
+     * line in the same place, and it reads as one mark.  A glyph has to keep
+     * its shape, and a shadow gives it two -- over mid-grey both copies show
+     * and the number reads embossed and doubled.  Photographed side by side
+     * over the same ground before choosing.
+     *
+     * So: lines are two-toned, text is outlined, and every piece of text
+     * drawn over the data goes through the same call. */
+    sc_render_text_halo(img, ix, iy, 1, txt, LIGHT);
 }
 
 /* Where a segment crosses a horizontal or vertical line, if it does. */
