@@ -2821,7 +2821,17 @@ static void warn_if_backend_is_blind(sc_app *a)
     if (!a->caps.answered) return;
 
     if (strcmp(name, "kitty") == 0 && !a->caps.graphics)
-        why = "no answer to the graphics query";
+        /* Not "the terminal did not answer", which is what this used to say
+           and which sends the reader off to check whether their terminal
+           supports Kitty graphics.  That is a dead end, and a documented
+           one: WezTerm implements the protocol, and with
+           enable_kitty_graphics=true explicitly set the query still goes
+           unanswered and the frame still draws nothing -- photographed at
+           0.01% of the window coloured.  The query is APC, ConPTY does not
+           forward APC, and the terminal never sees it.  Say the thing that
+           is actually in the way. */
+        why = a->caps.da_local ? "ConPTY does not forward APC"
+                               : "no answer to the graphics query";
     else if (strcmp(name, "sixel") == 0 && !a->caps.sixel)
         /* Whose attributes, though.  On Windows the reply usually comes
            from ConPTY in a fraction of a millisecond, and ConPTY does not
@@ -2831,9 +2841,8 @@ static void warn_if_backend_is_blind(sc_app *a)
            about the terminal, and sends the reader to the wrong project.
            The advice is the same either way, because ConPTY drops the DCS
            the picture would travel in; only the reason changes. */
-        why = a->caps.da_local
-                  ? "ConPTY answered the attributes, not the terminal"
-                  : "no Sixel in the device attributes";
+        why = a->caps.da_local ? "the attributes came from ConPTY"
+                               : "no Sixel in the device attributes";
     else if (strcmp(name, "iterm") == 0 && !terminal_draws_osc_images(a)) {
         /* Named, when the terminal named itself: "mintty has no iTerm2
            images" is a sentence somebody can act on, and "no iTerm2 images
@@ -2860,7 +2869,12 @@ static void warn_if_backend_is_blind(sc_app *a)
 
     /* Short enough to survive an eighty-column window, which is where
        somebody is most likely to be reading it.  The long form is in the log
-       and in `:h terminal`. */
+       and in `:h terminal`.
+     *
+     * Measured rather than eyeballed, because the part that gets clipped is
+     * the end, and the end is the remedy.  "ConPTY does not forward APC, so
+     * the terminal never sees it" made the line 92 columns and cost the
+     * `:gfx iterm` that tells the reader what to do about it. */
     sc_log("gfx: %s may not draw -- %s; %s would draw", name, why, alt);
     status(a, "%s may not draw: %s -- :gfx %s", name, why, alt);
 }
