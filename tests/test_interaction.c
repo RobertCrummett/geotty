@@ -1245,6 +1245,103 @@ static void test_all_nodata(void)
  * program, so the obvious "%.*s" is wrong twice: it counts bytes where
  * columns are meant, and it can cut a multi-byte sequence in half and put an
  * incomplete one on the wire. */
+/* A window nobody would choose, which is exactly why it has to work.
+ *
+ * People drag windows small, tile them into a corner, and split a terminal
+ * four ways.  Every one of those arrives here as a cols/rows pair the code
+ * has never seen, and the arithmetic that lays out a frame -- a viewport of
+ * rows - 1, a fit that divides by the height, overlays that want a corner --
+ * has a zero or a one in it at these sizes.  Run under ASan this is also the
+ * check that nothing steps outside a one-pixel framebuffer. */
+static void test_tiny_windows(void)
+{
+    static const struct { int cols, rows; } SIZE[] = {
+        {  1,  1 }, {  1,  2 }, {  2,  1 }, {  2,  2 }, {  3,  2 },
+        {  1, 25 }, { 80,  1 }, { 80,  2 }, {  4,  4 }, { 200, 1 },
+    };
+    size_t i;
+
+    sc_test_group("windows nobody would choose");
+    write_ramp(TMPFILE, 64, 64);
+
+    for (i = 0; i < sizeof SIZE / sizeof SIZE[0]; i++) {
+        sc_app_config cfg;
+        sc_app        a;
+        sc_buf        out;
+        char          err[256] = {0};
+
+        memset(&cfg, 0, sizeof cfg);
+        cfg.path = TMPFILE;
+        cfg.gfx_name = "ansi";
+        cfg.cmap_name = "gray";
+        cfg.cache_bytes = 1u << 20;
+        cfg.cols = SIZE[i].cols;
+        cfg.rows = SIZE[i].rows;
+        cfg.workers = -1;
+
+        if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+            /* Refusing is a legitimate answer at these sizes; saying nothing
+               is not. */
+            CHECK(err[0] != 0);
+            continue;
+        }
+        memset(&out, 0, sizeof out);
+
+        /* One row belongs to the status line, always.  With a single row
+           there is no picture at all and the readout is the whole window,
+           which is the right way round: a window too small for an image is
+           not too small for the number under the cursor.  The ansi backend
+           is 1x2 pixels to a cell, so the arithmetic is exact. */
+        {
+            int want_h = (SIZE[i].rows - 1) * 2;
+            CHECK(a.view.w == SIZE[i].cols);
+            /* Never zero, even with a single row and no picture to draw: the
+               view keeps a floor of one pixel because a fit divides by the
+               height, and a viewport with no area would divide by nothing. */
+            CHECK(a.view.h == (want_h > 0 ? want_h : 1));
+        }
+
+        /* Everything the status line does at this width, including the parts
+           that measure a selection, which is where an empty span divides. */
+        CHECK(sc_app_print(&a, "status", &out) == 0);
+        sc_buf_clear(&out);
+        CHECK(sc_app_print(&a, "value", &out) == 0);
+        sc_buf_clear(&out);
+        CHECK(sc_app_print(&a, "stats", &out) == 0);
+        sc_buf_clear(&out);
+
+        keys(&a, "v");
+        keys(&a, "5l3j");
+        CHECK(sc_app_print(&a, "status", &out) == 0);
+        CHECK(!memmem_ascii(out.data, out.len, "nan"));
+        sc_buf_clear(&out);
+        keys(&a, "\x1b");
+
+        keys(&a, "V");
+        keys(&a, "5l");
+        CHECK(sc_app_print(&a, "status", &out) == 0);
+        CHECK(!memmem_ascii(out.data, out.len, "nan"));
+        sc_buf_clear(&out);
+        keys(&a, "\x1b");
+
+        /* And a frame, with the overlays that want a corner of it. */
+        sc_image_resize(&a.img, a.view.w, a.view.h);
+        CHECK(sc_app_command(&a, "hist on") == 0);
+        sc_app_render(&a);
+
+        /* Panning and zooming at one pixel across must stay inside the
+           raster rather than running the view off the end of it. */
+        keys(&a, "jjjkkkhhhlll+++---");
+        sc_app_render(&a);
+        CHECK(a.view.cx >= 0 && a.view.cx <= 64);
+        CHECK(a.view.cy >= 0 && a.view.cy <= 64);
+
+        sc_buf_free(&out);
+        sc_app_close(&a);
+    }
+    remove(TMPFILE);
+}
+
 static void test_clipping(void)
 {
     sc_buf b;
@@ -3377,6 +3474,7 @@ void sc_tests_interaction(void)
     test_sextant_chart();
     test_sextant();
     test_all_nodata();
+    test_tiny_windows();
     test_clipping();
     test_palette_runs();
     test_quadrant_chart();

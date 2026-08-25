@@ -98,6 +98,16 @@ through the real parser into the real handlers:
   emits no foreground at all; that two colours in a cell survive exactly; and
   that a grid whose size is not a multiple of the cell reads nothing out of
   bounds
+- windows nobody would choose: 1x1, 2x1, 1x25, 80x1, 200x1 and six more.
+  People drag windows small, tile them into a corner and split a terminal four
+  ways, and every one of those arrives as a cols/rows pair the layout has
+  never seen -- a viewport of rows - 1, a fit that divides by the height,
+  overlays that want a corner. Each size opens, prints its status, its value
+  and its statistics, takes a box and a line selection, draws a frame with the
+  histogram on, and is then panned and zoomed in every direction; nothing may
+  say 'nan' and the view must stay inside the raster. Run under ASan this is
+  also what says nothing steps outside a one-pixel framebuffer. All of it
+  already worked
 - clipping a line to the width of a window: the obvious `"%.*s"` counts bytes
   where columns are meant, so a file name with an accented character in it
   both under-fills the line and can be cut in half, putting an incomplete
