@@ -27,6 +27,12 @@ static const char ENTER_SEQ[] =
     "\x1b[2J";
 
 static const char LEAVE_SEQ[] =
+    /* Delete every Kitty placement.  A terminal that does not
+       implement the protocol ignores an unrecognised APC, so this
+       costs nothing anywhere else -- and without it an image can
+       survive the program that drew it, which is the one piece of
+       mess a viewer must not leave behind. */
+    "\x1b_Ga=d\x1b\\"
     "\x1b[?1006l\x1b[?1002l\x1b[?1000l"
     "\x1b[?7h"
     "\x1b[?25h"
@@ -53,6 +59,10 @@ int sc_term_init(sc_term *t)
     sc_console_size(&t->cols, &t->rows);
     raw_write(ENTER_SEQ, sizeof ENTER_SEQ - 1);
     sc_fatal_set_cleanup(cleanup_hook);
+    /* The same cleanup for the ways the console is taken away rather than
+       left: closing the window, Ctrl-Break, a logoff.  Without it the shell
+       that comes back is in raw mode with the cursor hidden. */
+    sc_console_on_interrupt(cleanup_hook);
     return 0;
 }
 
@@ -60,6 +70,7 @@ void sc_term_shutdown(sc_term *t)
 {
     SC_UNUSED(t);
     sc_fatal_set_cleanup(NULL);
+    sc_console_on_interrupt(NULL);
     raw_write(LEAVE_SEQ, sizeof LEAVE_SEQ - 1);
     sc_console_restore();
 }

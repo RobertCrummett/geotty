@@ -15,6 +15,19 @@
 /* Monotonic nanoseconds from an arbitrary origin. */
 uint64_t sc_time_ns(void);
 
+/* Runs `fn` when the console is taken away rather than left: the window
+   closed, Ctrl-Break, a logoff or a shutdown.
+ *
+ * Not Ctrl-C, which in raw mode arrives as an ordinary byte and is handled
+ * like any other key.  These four do not: the process is about to be
+ * terminated with the alternate screen up, the cursor hidden, mouse reporting
+ * on and possibly an image left on the terminal.  Windows allows a few
+ * seconds to put that right, and `fn` is called on another thread, so it must
+ * do nothing but write a fixed string and restore what it saved.
+
+   Passing NULL removes the handler. */
+void sc_console_on_interrupt(void (*fn)(void));
+
 /* Why a file could not be opened, in words somebody can act on.
  *
  * "cannot open survey.tif" tells a user nothing they did not already know.

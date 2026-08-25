@@ -464,6 +464,30 @@ int sc_console_init(void)
     return 0;
 }
 
+static void (*g_interrupt_fn)(void);
+
+static BOOL WINAPI ctrl_handler(DWORD type)
+{
+    switch (type) {
+    case CTRL_BREAK_EVENT:
+    case CTRL_CLOSE_EVENT:
+    case CTRL_LOGOFF_EVENT:
+    case CTRL_SHUTDOWN_EVENT:
+        if (g_interrupt_fn) g_interrupt_fn();
+        /* FALSE, so the default handler still ends the process.  Returning
+           TRUE here would mean claiming to have dealt with a shutdown. */
+        return FALSE;
+    default:
+        return FALSE;
+    }
+}
+
+void sc_console_on_interrupt(void (*fn)(void))
+{
+    g_interrupt_fn = fn;
+    SetConsoleCtrlHandler(ctrl_handler, fn != NULL);
+}
+
 void sc_console_restore(void)
 {
     if (!g_console_live) return;

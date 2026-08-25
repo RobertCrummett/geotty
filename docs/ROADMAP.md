@@ -462,8 +462,18 @@ not, the fallback path is where to look.
 Kept here rather than in an issue tracker because there is one developer and
 this file is version-controlled.
 
-- **Kitty placements can outlive a crash.** Normal exit deletes them; an
-  abnormal one leaves the image on the terminal.
+- ~~**Kitty placements can outlive a crash.**~~ Mostly closed. The sequence
+  the terminal is left with now begins by deleting every placement, and it is
+  emitted from three places: a normal quit, `sc_fatal`, and a console control
+  handler for the ways the console is taken away rather than left -- the
+  window closed, Ctrl-Break, a logoff, a shutdown. A terminal that does not
+  implement the protocol ignores the unrecognised APC, so it costs nothing
+  elsewhere.
+
+  What is still not covered, and cannot easily be: a hard kill, or a crash
+  that never reaches `sc_fatal`. Windows gives no opportunity to write to the
+  terminal in either case. Photographed after a normal quit: the shell comes
+  back with its cursor, its colours and no image.
 - **No sextant capability probe**, so three times the detail sits behind a
   manual switch.
 - **On Windows Terminal the frame is drawn at fewer samples than the display
