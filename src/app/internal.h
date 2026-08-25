@@ -71,6 +71,13 @@ void fit_view(sc_app *a);
    version of this did on every keystroke. */
 #define SC_SETTLE_NS 200000000ull
 
+/* How many input-free frames may evict something before the viewer stops
+   chasing a picture that is not improving.  Small, because every one of them
+   is a whole frame spent redrawing the same thing out of different pieces;
+   not one, because a single eviction at the edge of a viewport that does fit
+   is ordinary and would end refinement early. */
+#define SC_CHURN_MAX 8
+
 /* Whether this frame should be drawn at half detail.
  *
  * Pulled out of draw_frame so it can be asked without a terminal.  Every

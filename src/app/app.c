@@ -3424,15 +3424,43 @@ void sc_app_run(sc_app *a)
         }
 
         /* A tile landing makes the last frame out of date.  While reads are
-           outstanding, wake sooner so the picture visibly sharpens. */
+           outstanding, wake sooner so the picture visibly sharpens.
+         *
+           Unless it is not going to sharpen.  See `churn` in app.h: when the
+           cache cannot hold the view, every redraw evicts what the next one
+           needs and this loop never stops.  The count is of input-free
+           frames that evicted something, which a viewport merely still
+           loading does not do. */
         if (sc_cache_take_arrivals(a->cache)) {
-            a->dirty = 1;
-            a->last_activity_ns = sc_time_ns();
+            sc_cache_stats cs;
+
+            sc_cache_get_stats(a->cache, &cs);
+            if (cs.evictions > a->last_evictions) a->churn++;
+            else                                  a->churn = 0;
+            a->last_evictions = cs.evictions;
+
+            if (a->churn < SC_CHURN_MAX) {
+                a->dirty = 1;
+                a->last_activity_ns = sc_time_ns();
+            } else if (!a->churn_said) {
+                a->churn_said = 1;
+                sc_log("cache: %lld evictions and no progress -- giving up "
+                       "on refining this view", (long long)cs.evictions);
+                /* 72 columns.  The first draft ran to 106 and was cut at
+                   "-- a l" in a 110-column window, which loses the remedy
+                   and keeps the complaint -- the one way round that is no
+                   use to anybody. */
+                status(a, "the cache cannot hold this view -- it will not "
+                          "sharpen; raise --cache MB");
+            }
         }
 
         n = sc_console_read(bytes, sizeof bytes, a->pending ? 8 : 33);
         if (n > 0) {
             a->last_activity_ns = sc_time_ns();
+            /* A new view may well fit where the last one did not. */
+            a->churn = 0;
+            a->churn_said = 0;
             sc_app_handle_input(a, bytes, n);
         } else {
             sc_app_idle(a);

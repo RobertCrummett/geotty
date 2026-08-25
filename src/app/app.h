@@ -348,6 +348,27 @@ typedef struct {
        told why rather than left to discover it. */
     int    render_unsettled;
 
+    /* Chasing a picture that will never arrive.
+     *
+     * A tile landing makes the last frame out of date, so it is redrawn.
+     * When the cache cannot hold what the view needs, drawing that frame
+     * evicts tiles it is about to want again, they are read again, they land
+     * again, and the viewer redraws for ever: measured at 281 frames in
+     * thirteen seconds with nothing touched, against four and then silence
+     * at the default cache.  Nobody is looking at a sharper picture -- it is
+     * the same picture, assembled out of different substitutes each time --
+     * and the machine is at full tilt with the fan on for no reason.
+     *
+     * Evictions are what tell the two apart.  A viewport still loading takes
+     * misses and evicts nothing, because the cache has room; a viewport too
+     * big for the cache evicts on every frame.  So: frames drawn with no
+     * input, each of which evicted something, counted -- and after a few in
+     * a row the chase is called off and said out loud.  Cleared by input,
+     * because the next view may well fit. */
+    int64_t last_evictions;
+    int     churn;         /* input-free frames that evicted something */
+    int     churn_said;
+
     /* The framebuffer the terminal is asking for, which is no longer the size
        of a->img: a coarse frame is smaller than the window wants.  The view
        is laid out against this one, so everything the user is told -- the
