@@ -70,6 +70,11 @@ void region_box(const sc_app *a, double *x0, double *y0,
    said about it.  Returns how many were written. */
 int  line_samples(sc_app *a, float *out, int n);
 
+/* The name of a survey kind: "magnetic", "radiometric".  It was in app.h,
+   where it read as part of what the viewer offers the program around it, and
+   nothing outside these two files has ever called it. */
+const char *sc_kind_name(int kind);
+
 /* -------------------------------------------------- draw.c, called by app.c */
 
 /* Composes and emits one frame. */

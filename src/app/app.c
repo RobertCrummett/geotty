@@ -162,12 +162,6 @@ const char *sc_kind_name(int kind)
     return KINDS[kind].name;
 }
 
-int sc_kind_is_signed(int kind)
-{
-    if (kind < 0 || kind >= (int)(sizeof KINDS / sizeof KINDS[0])) return 0;
-    return KINDS[kind].signed_field;
-}
-
 /* ------------------------------------------------------------- contrast */
 
 /* The colour range a dataset starts with, and what `A` goes back to.
@@ -1359,6 +1353,217 @@ static int cmd_diag(sc_app *a, const char *verb, const char *rest)
     return 1;
 }
 
+/* The colour scale: which ramp, and what range of values it spans.
+   Not every colour command -- :invert flips a ramp and :colors is
+   about the terminal rather than the data -- so this is the four that
+   decide what a colour means.
+ *
+   Returns 0 or -1 as sc_app_command does, and 1 for a verb that is
+   none of these.  Contiguous and in its original order, so this
+   moved code rather than rearranging it. */
+static int cmd_scale(sc_app *a, const char *verb, const char *rest)
+{
+    if (strcmp(verb, "cmap") == 0) {
+        const sc_colormap *cm;
+
+        if (strcmp(rest, "next") == 0) { handle_char(a, 'c', 0); return 0; }
+        if (strcmp(rest, "prev") == 0) { handle_char(a, 'C', 0); return 0; }
+
+        cm = sc_colormap_by_name(rest);
+        if (!cm) {
+            char hint[160], shown[40];
+            int nn;
+            const char *const *names = cmap_names(&nn);
+
+            elide(shown, sizeof shown, rest, 32);
+            status(a, "unknown colormap: %s%s", shown,
+                   suggest(hint, sizeof hint, rest, names, nn,
+                           78 - (int)sizeof "unknown colormap: "
+                              - (int)strlen(shown), "(:h display)"));
+            return -1;
+        }
+        a->cmap = cm;
+        a->dirty = 1;
+        status(a, "cmap %s", cm->name);
+        return 0;
+    }
+    if (strcmp(verb, "range") == 0) {
+        double lo, hi;
+        char *sp = strchr((char *)rest, ' ');
+        if (!sp || parse_double(rest, &lo) != 0 || parse_double(sp + 1, &hi) != 0) {
+            status(a, "usage: range MIN MAX");
+            return -1;
+        }
+        if (hi <= lo) {
+            status(a, "range: MAX must exceed MIN");
+            return -1;
+        }
+        a->vmin = lo;
+        a->vmax = hi;
+        a->dirty = 1;
+        return 0;
+    }
+    if (strcmp(verb, "auto") == 0) {
+        double plo = a->clip_lo, phi = a->clip_hi;
+        char  *sp2;
+
+        /* "auto" uses the configured clip; "auto LO HI" names one, and
+           remembers it, since somebody who wants 0 and 100 once usually
+           wants them again. */
+        if (*rest) {
+            sp2 = strchr((char *)rest, ' ');
+            if (!sp2 || parse_double(rest, &plo) != 0 ||
+                parse_double(sp2 + 1, &phi) != 0 ||
+                plo < 0.0 || phi > 100.0 || phi <= plo) {
+                status(a, "usage: auto LOW HIGH   (percentiles, 0 to 100)");
+                return -1;
+            }
+            a->clip_lo = plo;
+            a->clip_hi = phi;
+        }
+        auto_range(a, plo, phi);
+        a->dirty = 1;
+        return 0;
+    }
+    if (strcmp(verb, "full") == 0)  { set_full_range(a); a->dirty = 1; return 0; }
+    return 1;
+}
+
+/* Where the view is: framed on the whole dataset, centred somewhere, or
+   at a scale.  :pan and :normal are keys forwarded rather than a view
+   set, and are further down.
+ *
+   Returns 0 or -1 as sc_app_command does, and 1 for a verb that is
+   none of these.  Contiguous and in its original order, so this
+   moved code rather than rearranging it. */
+static int cmd_move(sc_app *a, const char *verb, const char *rest)
+{
+    if (strcmp(verb, "fit") == 0)   { set_jump(a); fit_view(a); after_move(a);
+                                      return 0; }
+    if (strcmp(verb, "goto") == 0) {
+        double x, y, lon, lat;
+        char *sp;
+
+        /* Degrees are recognised by their hemisphere letters, which is what
+           the readout prints -- so a position read off one screen can be
+           pasted into another without a second command for the purpose. */
+        if (sc_proj_parse_lonlat(rest, &lon, &lat) == 0) {
+            if (sc_proj_from_lonlat(&a->proj, lon, lat, &x, &y) != 0) {
+                status(a, "cannot place degrees: %s is not a system this knows",
+                       a->raster->crs[0] ? a->raster->crs : "the file's CRS");
+                return -1;
+            }
+            return goto_world(a, x, y);
+        }
+
+        sp = strchr((char *)rest, ' ');
+        if (!sp) sp = strchr((char *)rest, ',');
+        if (!sp || parse_double(rest, &x) != 0 || parse_double(sp + 1, &y) != 0) {
+            status(a, "usage: goto X Y  or  goto 27.3S 147.3E");
+            return -1;
+        }
+        return goto_world(a, x, y);
+    }
+    if (strcmp(verb, "zoom") == 0) {
+        double z;
+        char   what[16] = {0};
+        int    steps = 1;
+
+        /* "zoom 4" is a scale; "zoom in 4" is four steps.  Both are the
+           obvious reading of what was typed, so both work. */
+        if (sscanf(rest, "%15s %d", what, &steps) >= 1 &&
+            (strcmp(what, "in") == 0 || strcmp(what, "out") == 0)) {
+            if (sscanf(rest, "%15s %d", what, &steps) < 2) steps = 1;
+            a->count = steps > 0 ? steps : 1;
+            handle_char(a, what[1] == 'n' ? '=' : '-', 0);
+            return 0;
+        }
+        if (parse_double(rest, &z) != 0 || z <= 0) {
+            status(a, "usage: zoom SCALE, or zoom in|out [STEPS]");
+            return -1;
+        }
+        a->view.scale = z;
+        after_move(a);
+        /* after_move clamps: not below one sample per screen pixel divided by
+           256, and not more than eight times zoomed out from the fit, because
+           a dataset drawn as a speck is not a view of anything.  Both are
+           right and both were silent -- `--zoom 100000` quietly became 71.2,
+           which is a different picture from the one that was asked for.
+           Only said for an explicit scale.  The `=` and `-` keys reach the
+           same limits and do not need telling: nothing happening when a key
+           is pressed repeatedly is its own answer, and a message on every
+           press would push the readout off the screen. */
+        if (a->view.scale != z)
+            status(a, "zoom %g is out of range; using %g", z, a->view.scale);
+        return 0;
+    }
+    return 1;
+}
+
+/* The selection and the probe: a box, a line, and a reading taken
+   somewhere the view is not.
+ *
+   Returns 0 or -1 as sc_app_command does, and 1 for a verb that is
+   none of these.  Contiguous and in its original order, so this
+   moved code rather than rearranging it. */
+static int cmd_select(sc_app *a, const char *verb, const char *rest)
+{
+    if (strcmp(verb, "region") == 0 || strcmp(verb, "line") == 0) {
+        int as_line = verb[0] == 'l';
+        int want = a->visual && a->line_mode == as_line;
+
+        if (strcmp(rest, "on") == 0)       want = 1;
+        else if (strcmp(rest, "off") == 0) want = 0;
+        else if (!*rest)                   want = !want;
+        else { status(a, "%s on | off", verb); return -1; }
+
+        if (want) {
+            if (!a->visual) handle_char(a, as_line ? 'V' : 'v', 0);
+            else if (a->line_mode != as_line)
+                handle_char(a, as_line ? 'V' : 'v', 0);
+        } else if (a->visual && a->line_mode == as_line) {
+            a->visual = 0;
+            a->dirty = 1;
+        }
+        return 0;
+    }
+    if (strcmp(verb, "probe") == 0) {
+        double px, py;
+        char  *sp;
+
+        if (!*rest || strcmp(rest, "centre") == 0 ||
+            strcmp(rest, "center") == 0) {
+            handle_char(a, 'x', 0);
+            return 0;
+        }
+        sp = strchr((char *)rest, ' ');
+        if (!sp) sp = strchr((char *)rest, ',');
+        if (!sp || parse_double(rest, &px) != 0 ||
+            parse_double(sp + 1, &py) != 0) {
+            status(a, "usage: probe centre   or   probe COL ROW");
+            return -1;
+        }
+        /* A raster position, put where the readout looks: the screen pixel
+           it currently occupies -- which may be off the screen, and that is
+           allowed.  Clamping it into the view was the first version and was
+           wrong twice over: asking about a position outside the view
+           answered about the edge of it instead, and three different
+           positions above the view all gave the same number.  A script
+           asking about a place is asking about that place, not about the
+           nearest one that happens to be visible. */
+        {
+            double sx, sy;
+            sc_view_to_screen(&a->view, px, py, &sx, &sy);
+            a->probe_sx = sx;
+            a->probe_sy = sy;
+            a->probe_from_mouse = 1;
+            a->dirty = 1;
+        }
+        return 0;
+    }
+    return 1;
+}
+
 int sc_app_command(sc_app *a, const char *line)
 {
     char verb[32];
@@ -1499,128 +1704,12 @@ int sc_app_command(sc_app *a, const char *line)
         a->quit = 1;
         return 0;
     }
-    if (strcmp(verb, "cmap") == 0) {
-        const sc_colormap *cm;
+    { int rc = cmd_scale(a, verb, rest);
+      if (rc <= 0) return rc; }
 
-        if (strcmp(rest, "next") == 0) { handle_char(a, 'c', 0); return 0; }
-        if (strcmp(rest, "prev") == 0) { handle_char(a, 'C', 0); return 0; }
+    { int rc = cmd_move(a, verb, rest);
+      if (rc <= 0) return rc; }
 
-        cm = sc_colormap_by_name(rest);
-        if (!cm) {
-            char hint[160], shown[40];
-            int nn;
-            const char *const *names = cmap_names(&nn);
-
-            elide(shown, sizeof shown, rest, 32);
-            status(a, "unknown colormap: %s%s", shown,
-                   suggest(hint, sizeof hint, rest, names, nn,
-                           78 - (int)sizeof "unknown colormap: "
-                              - (int)strlen(shown), "(:h display)"));
-            return -1;
-        }
-        a->cmap = cm;
-        a->dirty = 1;
-        status(a, "cmap %s", cm->name);
-        return 0;
-    }
-    if (strcmp(verb, "range") == 0) {
-        double lo, hi;
-        char *sp = strchr((char *)rest, ' ');
-        if (!sp || parse_double(rest, &lo) != 0 || parse_double(sp + 1, &hi) != 0) {
-            status(a, "usage: range MIN MAX");
-            return -1;
-        }
-        if (hi <= lo) {
-            status(a, "range: MAX must exceed MIN");
-            return -1;
-        }
-        a->vmin = lo;
-        a->vmax = hi;
-        a->dirty = 1;
-        return 0;
-    }
-    if (strcmp(verb, "auto") == 0) {
-        double plo = a->clip_lo, phi = a->clip_hi;
-        char  *sp2;
-
-        /* "auto" uses the configured clip; "auto LO HI" names one, and
-           remembers it, since somebody who wants 0 and 100 once usually
-           wants them again. */
-        if (*rest) {
-            sp2 = strchr((char *)rest, ' ');
-            if (!sp2 || parse_double(rest, &plo) != 0 ||
-                parse_double(sp2 + 1, &phi) != 0 ||
-                plo < 0.0 || phi > 100.0 || phi <= plo) {
-                status(a, "usage: auto LOW HIGH   (percentiles, 0 to 100)");
-                return -1;
-            }
-            a->clip_lo = plo;
-            a->clip_hi = phi;
-        }
-        auto_range(a, plo, phi);
-        a->dirty = 1;
-        return 0;
-    }
-    if (strcmp(verb, "full") == 0)  { set_full_range(a); a->dirty = 1; return 0; }
-    if (strcmp(verb, "fit") == 0)   { set_jump(a); fit_view(a); after_move(a);
-                                      return 0; }
-    if (strcmp(verb, "goto") == 0) {
-        double x, y, lon, lat;
-        char *sp;
-
-        /* Degrees are recognised by their hemisphere letters, which is what
-           the readout prints -- so a position read off one screen can be
-           pasted into another without a second command for the purpose. */
-        if (sc_proj_parse_lonlat(rest, &lon, &lat) == 0) {
-            if (sc_proj_from_lonlat(&a->proj, lon, lat, &x, &y) != 0) {
-                status(a, "cannot place degrees: %s is not a system this knows",
-                       a->raster->crs[0] ? a->raster->crs : "the file's CRS");
-                return -1;
-            }
-            return goto_world(a, x, y);
-        }
-
-        sp = strchr((char *)rest, ' ');
-        if (!sp) sp = strchr((char *)rest, ',');
-        if (!sp || parse_double(rest, &x) != 0 || parse_double(sp + 1, &y) != 0) {
-            status(a, "usage: goto X Y  or  goto 27.3S 147.3E");
-            return -1;
-        }
-        return goto_world(a, x, y);
-    }
-    if (strcmp(verb, "zoom") == 0) {
-        double z;
-        char   what[16] = {0};
-        int    steps = 1;
-
-        /* "zoom 4" is a scale; "zoom in 4" is four steps.  Both are the
-           obvious reading of what was typed, so both work. */
-        if (sscanf(rest, "%15s %d", what, &steps) >= 1 &&
-            (strcmp(what, "in") == 0 || strcmp(what, "out") == 0)) {
-            if (sscanf(rest, "%15s %d", what, &steps) < 2) steps = 1;
-            a->count = steps > 0 ? steps : 1;
-            handle_char(a, what[1] == 'n' ? '=' : '-', 0);
-            return 0;
-        }
-        if (parse_double(rest, &z) != 0 || z <= 0) {
-            status(a, "usage: zoom SCALE, or zoom in|out [STEPS]");
-            return -1;
-        }
-        a->view.scale = z;
-        after_move(a);
-        /* after_move clamps: not below one sample per screen pixel divided by
-           256, and not more than eight times zoomed out from the fit, because
-           a dataset drawn as a speck is not a view of anything.  Both are
-           right and both were silent -- `--zoom 100000` quietly became 71.2,
-           which is a different picture from the one that was asked for.
-           Only said for an explicit scale.  The `=` and `-` keys reach the
-           same limits and do not need telling: nothing happening when a key
-           is pressed repeatedly is its own answer, and a message on every
-           press would push the readout off the screen. */
-        if (a->view.scale != z)
-            status(a, "zoom %g is out of range; using %g", z, a->view.scale);
-        return 0;
-    }
     if (strcmp(verb, "gfx") == 0) {
         sc_gfx *g = sc_gfx_create(rest);
         if (!g) {
@@ -2050,59 +2139,9 @@ int sc_app_command(sc_app *a, const char *line)
         status(a, "mode %s -- %s", KINDS[i].name, KINDS[i].what);
         return 0;
     }
-    if (strcmp(verb, "region") == 0 || strcmp(verb, "line") == 0) {
-        int as_line = verb[0] == 'l';
-        int want = a->visual && a->line_mode == as_line;
+    { int rc = cmd_select(a, verb, rest);
+      if (rc <= 0) return rc; }
 
-        if (strcmp(rest, "on") == 0)       want = 1;
-        else if (strcmp(rest, "off") == 0) want = 0;
-        else if (!*rest)                   want = !want;
-        else { status(a, "%s on | off", verb); return -1; }
-
-        if (want) {
-            if (!a->visual) handle_char(a, as_line ? 'V' : 'v', 0);
-            else if (a->line_mode != as_line)
-                handle_char(a, as_line ? 'V' : 'v', 0);
-        } else if (a->visual && a->line_mode == as_line) {
-            a->visual = 0;
-            a->dirty = 1;
-        }
-        return 0;
-    }
-    if (strcmp(verb, "probe") == 0) {
-        double px, py;
-        char  *sp;
-
-        if (!*rest || strcmp(rest, "centre") == 0 ||
-            strcmp(rest, "center") == 0) {
-            handle_char(a, 'x', 0);
-            return 0;
-        }
-        sp = strchr((char *)rest, ' ');
-        if (!sp) sp = strchr((char *)rest, ',');
-        if (!sp || parse_double(rest, &px) != 0 ||
-            parse_double(sp + 1, &py) != 0) {
-            status(a, "usage: probe centre   or   probe COL ROW");
-            return -1;
-        }
-        /* A raster position, put where the readout looks: the screen pixel
-           it currently occupies -- which may be off the screen, and that is
-           allowed.  Clamping it into the view was the first version and was
-           wrong twice over: asking about a position outside the view
-           answered about the edge of it instead, and three different
-           positions above the view all gave the same number.  A script
-           asking about a place is asking about that place, not about the
-           nearest one that happens to be visible. */
-        {
-            double sx, sy;
-            sc_view_to_screen(&a->view, px, py, &sx, &sy);
-            a->probe_sx = sx;
-            a->probe_sy = sy;
-            a->probe_from_mouse = 1;
-            a->dirty = 1;
-        }
-        return 0;
-    }
     { int rc = cmd_diag(a, verb, rest);
       if (rc <= 0) return rc; }
 

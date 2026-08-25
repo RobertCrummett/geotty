@@ -6233,13 +6233,13 @@ static void test_mode(void)
 
     /* Gravity is the same shape of quantity and gets the same treatment. */
     CHECK(sc_app_command(&a, "mode gravity") == 0);
-    CHECK(sc_kind_is_signed(a.ds[a.cur].kind) == 1);
+    CHECK(a.ds[a.cur].kind == SC_KIND_GRAVITY);
     CHECK_NEAR(a.vmin, -a.vmax, 1e-9);
 
     /* Radiometric counts are not signed: a sequential ramp, and no
        insistence that zero be in the middle of it. */
     CHECK(sc_app_command(&a, "mode radiometric") == 0);
-    CHECK(sc_kind_is_signed(a.ds[a.cur].kind) == 0);
+    CHECK(a.ds[a.cur].kind == SC_KIND_RADIOMETRIC);
     CHECK(strcmp(a.cmap->name, "viridis") == 0);
     CHECK(sc_app_command(&a, "auto") == 0);
     CHECK(a.vmin > 0.0);          /* the test ramp is all positive */
