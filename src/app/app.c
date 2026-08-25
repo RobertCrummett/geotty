@@ -786,6 +786,24 @@ static void shade_status(sc_app *a)
            a->shade_z > 0.0 ? "z as told" : "z measured from what is on screen");
 }
 
+/* A grid spacing nobody had to choose, from the ground the view covers.
+ *
+ * The same reasoning as the contour interval next door: the number that
+ * makes a readable grid depends on how far across the window is, which is
+ * what the user has just changed by zooming.  Rounded to one, two or five
+ * times a power of ten, because a grid every 637 metres is a grid nobody can
+ * count along. */
+static void grid_default(sc_app *a)
+{
+    double across = sc_gt_pixel_width(&a->raster->gt) * a->view.scale
+                  * a->view.w;
+
+    a->grid_dx = sc_nice_step(across, 8);
+    a->grid_dy = 0.0;
+    if (!(a->grid_dx > 0.0)) a->grid_dx = 1.0;
+    a->grid_label = 1;
+}
+
 int sc_app_command(sc_app *a, const char *line)
 {
     char verb[32];
@@ -1135,6 +1153,237 @@ int sc_app_command(sc_app *a, const char *line)
         a->dirty = 1;
         return 0;
     }
+    /* Contours, the grid, and the frame the grid is drawn on.
+     *
+     * Three verbs rather than one, because they are three ideas: what the
+     * data does, where the ground is, and what system the ground is measured
+     * in.  A frame outlives the grid that made somebody set it -- it is what
+     * the readout will report in as well -- and burying it inside :grid
+     * would have made that the wrong shape later. */
+    if (strcmp(verb, "contour") == 0) {
+        char   what[16] = {0};
+        double v;
+
+        if (!*rest) {
+            a->contour = !a->contour;
+            a->contour_said = 0;
+            a->dirty = 1;
+            if (a->contour)
+                status(a, "contour on, every %g   (:contour N sets it)",
+                       contour_interval(a));
+            else
+                status(a, "contour off");
+            return 0;
+        }
+        if (strcmp(rest, "on") == 0 || strcmp(rest, "off") == 0) {
+            a->contour = (strcmp(rest, "on") == 0);
+            a->contour_said = 0;
+            a->dirty = 1;
+            status(a, "contour %s", rest);
+            return 0;
+        }
+        if (sscanf(rest, "%15s", what) == 1 &&
+            (strcmp(what, "interval") == 0 || strcmp(what, "base") == 0 ||
+             strcmp(what, "index") == 0 || strcmp(what, "auto") == 0)) {
+            const char *arg = rest + strlen(what);
+
+            while (*arg == ' ') arg++;
+            if (strcmp(what, "auto") == 0) {
+                a->contour_interval = 0.0;      /* choose one per view */
+                a->contour_said = 0;
+                a->dirty = 1;
+                status(a, "contour interval auto -- %g here",
+                       contour_interval(a));
+                return 0;
+            }
+            if (parse_double(arg, &v) != 0) {
+                status(a, "usage: contour %s N", what);
+                return -1;
+            }
+            if (strcmp(what, "interval") == 0) {
+                if (!(v > 0.0)) {
+                    status(a, "a contour interval is a positive step "
+                              "between levels; contour auto chooses one");
+                    return -1;
+                }
+                a->contour_interval = v;
+                status(a, "contour every %g", v);
+            } else if (strcmp(what, "base") == 0) {
+                a->contour_base = v;
+                status(a, "contour base %g -- levels at %g, %g, %g", v, v,
+                       v + contour_interval(a), v + 2 * contour_interval(a));
+            } else {
+                if (v < 0.0) v = 0.0;
+                a->contour_index = (int)v;
+                if (a->contour_index > 1)
+                    status(a, "every %dth contour heavier",
+                           a->contour_index);
+                else
+                    status(a, "contours all the same weight");
+            }
+            if (!a->contour) a->contour = 1;
+            a->contour_said = 0;
+            a->dirty = 1;
+            return 0;
+        }
+        /* A bare number is the interval, which is the setting anybody
+           reaches for first and the one worth spelling shortest. */
+        if (parse_double(rest, &v) == 0) {
+            if (!(v > 0.0)) {
+                status(a, "a contour interval is a positive step between "
+                          "levels; contour auto chooses one");
+                return -1;
+            }
+            a->contour_interval = v;
+            a->contour = 1;
+            a->contour_said = 0;
+            a->dirty = 1;
+            status(a, "contour every %g", v);
+            return 0;
+        }
+        status(a, "contour [on|off|N], or contour interval/base/index N, "
+                  "or contour auto   (:h contour)");
+        return -1;
+    }
+
+    if (strcmp(verb, "grid") == 0) {
+        char   what[16] = {0};
+        double v, v2;
+
+        if (!*rest) {
+            a->grid = !a->grid;
+            a->grid_said = 0;
+            if (a->grid && !(a->grid_dx > 0.0)) grid_default(a);
+            a->dirty = 1;
+            if (a->grid) status(a, "grid on, every %g", a->grid_dx);
+            else         status(a, "grid off");
+            return 0;
+        }
+        if (strcmp(rest, "on") == 0 || strcmp(rest, "off") == 0) {
+            a->grid = (strcmp(rest, "on") == 0);
+            if (a->grid && !(a->grid_dx > 0.0)) grid_default(a);
+            a->grid_said = 0;
+            a->dirty = 1;
+            status(a, "grid %s", rest);
+            return 0;
+        }
+        if (strcmp(rest, "labels") == 0 || strcmp(rest, "label") == 0) {
+            a->grid_label = !a->grid_label;
+            a->dirty = 1;
+            status(a, "grid labels %s", a->grid_label ? "on" : "off");
+            return 0;
+        }
+        if (sscanf(rest, "%15s", what) == 1 &&
+            (strcmp(what, "spacing") == 0 || strcmp(what, "origin") == 0)) {
+            const char *arg = rest + strlen(what);
+            int         got;
+
+            while (*arg == ' ') arg++;
+            got = sscanf(arg, "%lf %lf", &v, &v2);
+            if (got < 1) {
+                status(a, "usage: grid %s X [Y]", what);
+                return -1;
+            }
+            if (strcmp(what, "spacing") == 0) {
+                if (!(v > 0.0) || (n == 2 && !(v2 > 0.0))) {
+                    status(a, "a grid spacing is a positive distance "
+                              "between lines");
+                    return -1;
+                }
+                a->grid_dx = v;
+                /* One number means a square grid, which is what a survey
+                   grid usually is; two mean lines and stations apart. */
+                a->grid_dy = (got == 2) ? v2 : 0.0;
+                status(a, "grid every %g%s%.*g", v, got == 2 ? " by " : "",
+                       got == 2 ? 6 : 0, got == 2 ? v2 : 0.0);
+            } else {
+                a->grid_ox = v;
+                a->grid_oy = (got == 2) ? v2 : v;
+                status(a, "grid through %g %g", a->grid_ox, a->grid_oy);
+            }
+            a->grid = 1;
+            a->grid_said = 0;
+            a->dirty = 1;
+            return 0;
+        }
+        if (parse_double(rest, &v) == 0) {
+            if (!(v > 0.0)) {
+                status(a, "a grid spacing is a positive distance between "
+                          "lines");
+                return -1;
+            }
+            a->grid_dx = v;
+            a->grid_dy = 0.0;
+            a->grid = 1;
+            a->grid_said = 0;
+            a->dirty = 1;
+            status(a, "grid every %g", v);
+            return 0;
+        }
+        status(a, "grid [on|off|N], grid spacing X [Y], grid origin X [Y], "
+                  "or grid labels   (:h grid)");
+        return -1;
+    }
+
+    if (strcmp(verb, "frame") == 0) {
+        char   what[16] = {0};
+        double v, v2;
+
+        if (!*rest) {
+            if (!a->frame.on) {
+                status(a, "no local frame -- coordinates are the file's own "
+                          "(:h grid)");
+            } else {
+                status(a, "frame origin %g %g, turned %g   (grid north %g)",
+                       a->frame.x0, a->frame.y0, a->frame.rot,
+                       -a->frame.rot);
+            }
+            return 0;
+        }
+        if (strcmp(rest, "off") == 0) {
+            sc_frame_none(&a->frame);
+            a->dirty = 1;
+            status(a, "frame off -- the file's own coordinates");
+            return 0;
+        }
+        if (sscanf(rest, "%15s", what) == 1 &&
+            (strcmp(what, "origin") == 0 || strcmp(what, "rot") == 0 ||
+             strcmp(what, "bearing") == 0)) {
+            const char *arg = rest + strlen(what);
+            int         got;
+
+            while (*arg == ' ') arg++;
+            got = sscanf(arg, "%lf %lf", &v, &v2);
+            if (got < 1) {
+                status(a, "usage: frame %s %s", what,
+                       strcmp(what, "origin") == 0 ? "X Y" : "DEGREES");
+                return -1;
+            }
+            if (strcmp(what, "origin") == 0) {
+                if (got < 2) {
+                    status(a, "frame origin wants both: frame origin X Y");
+                    return -1;
+                }
+                sc_frame_set(&a->frame, v, v2, a->frame.rot);
+                status(a, "frame origin %g %g", v, v2);
+            } else if (strcmp(what, "rot") == 0) {
+                sc_frame_set(&a->frame, a->frame.x0, a->frame.y0, v);
+                status(a, "frame turned %g   (grid north bearing %g)",
+                       a->frame.rot, -a->frame.rot);
+            } else {
+                sc_frame_set_bearing(&a->frame, a->frame.x0, a->frame.y0, v);
+                status(a, "grid north bearing %g   (frame turned %g)", v,
+                       a->frame.rot);
+            }
+            a->grid_said = 0;
+            a->dirty = 1;
+            return 0;
+        }
+        status(a, "frame origin X Y, frame rot DEGREES, frame bearing "
+                  "DEGREES, or frame off   (:h grid)");
+        return -1;
+    }
+
     if (strcmp(verb, "hillshade") == 0) {
         char what[16] = {0};
         double v;
@@ -2476,6 +2725,12 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
     int cols, rows, w, h, workers;
 
     memset(a, 0, sizeof *a);
+    /* Labels on unless turned off.  A grid with numbers on it says where
+       things are; one without says only how far apart they are, which is
+       half of what somebody turns a grid on to find out.  Set here rather
+       than in whichever path first switches the grid on, so that turning
+       them off stays off across a later :grid 1000. */
+    a->grid_label = 1;
 
     /* Two readers keep the queue busy without turning disk access into a
        thread-count experiment; measurement can revise this. */

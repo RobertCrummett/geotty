@@ -61,6 +61,16 @@ static const sc_cmd_doc CMDS[] = {
                             ":cmap viridis"},
 {"crs",   2, "[latlon|file]", "the file's system, or the readout's",
                             ":crs latlon"},
+/* Five, not three: contrast got here first and owns con, cont and every
+   shorter form of both.  The resolver only offers a command once the
+   typed length reaches that command's own minimum, so this takes conto
+   and leaves contrast alone rather than making both ambiguous. */
+{"contour", 5, "[on|off|N]", "contour lines N apart  (:h contour)",
+                            ":contour 25"},
+{"grid",  2, "[on|off|N]",  "a coordinate grid, N apart  (:h grid)",
+                            ":grid 1000"},
+{"frame", 2, "[SETTING]",   "a local grid, turned and shifted  (:h grid)",
+                            ":frame origin 500000 7000000"},
 {"cell",  2, "[WxH]",       "pixels per cell, when the terminal is wrong",
                             ":cell 10x20"},
 {"bar",   3, "[on|off]",    "the colour scale down the side",         ":bar"},
@@ -495,6 +505,106 @@ static const sc_help_topic TOPICS[] = {
 "Ternary, the swipe and the difference are three answers to the same\n"
 "question and one picture can only be one of them, so turning any of them\n"
 "on turns the others off.\n"},
+
+{"contour", 5, "Contour lines",
+"Lines along constant value, drawn over the colours rather than instead\n"
+"of them.  Colour says roughly how much and a contour says exactly where\n"
+"a level is, which is why maps have carried both for two hundred years.\n"
+"\n"
+"    :conto[ur]          on, then off\n"
+"    :contour 25         every 25, and on\n"
+"    :contour base 100   a level that is always a line\n"
+"    :contour index 5    every fifth line heavier\n"
+"    :contour auto       choose the interval from what is in view\n"
+"\n"
+"The interval is the step between levels and the base is a level that is\n"
+"always one of them.  Together they say exactly which values get a line:\n"
+"base 100 every 25 draws 100, 125, 150, and also 75 and 50.  A base is\n"
+"worth setting when a particular value matters -- sea level, a detection\n"
+"threshold, zero on a difference -- because otherwise the lines land\n"
+"wherever the interval happens to put them.\n"
+"\n"
+"Nothing has to be chosen to start.  Turned on with no interval set, one\n"
+"is picked from the range in view and rounded to one, two or five times a\n"
+"power of ten, because a map contoured every 6.4375 is a map nobody can\n"
+"read a value off.  That choice follows the view: zoom into a flatter\n"
+"part and the interval finds a finer step, until an interval is named,\n"
+"after which it is left alone.  :contour auto goes back to choosing.\n"
+"\n"
+"The lines are not a colour, and cannot be set to one.  No single tone is\n"
+"legible over every colormap -- black disappears into the dark end of\n"
+"viridis and white into the light end of grey -- so each line pushes the\n"
+"pixels it covers away from what they already are, darker where the\n"
+"picture is light and lighter where it is dark.\n"
+"\n"
+"An interval finer than the screen can show is refused rather than drawn\n"
+"as a solid block, and the status line says so while it is refused.  Zoom\n"
+"in, or name a wider interval; :contour auto always names one that works.\n"
+"\n"
+"Contours follow one surface, so they are not drawn on a ternary image or\n"
+"either side of a swipe: three channels at once and two datasets at once\n"
+"are more than one surface, and a line over them would belong to none of\n"
+"them in particular.  A difference is one surface and is contoured.\n"
+"\n"
+"    rv --render fig.png --cmd \"contour 25\" survey.rvr\n"
+"    rv --render fig.png --cmd \"contour base 0 | contour index 5\" survey.rvr\n"
+"\n"},
+
+{"grid",  2, "A coordinate grid",
+"Straight lines at a chosen spacing, drawn over the picture and labelled\n"
+"at the edge, so a position can be read off the map instead of off the\n"
+"status line one point at a time.\n"
+"\n"
+"    :gr[id]             on, then off\n"
+"    :grid 1000          every 1000, and on\n"
+"    :grid spacing 500 200   lines 500 apart, stations 200\n"
+"    :grid origin 0 0    a line runs through here\n"
+"    :grid labels        the numbers at the edge, on or off\n"
+"\n"
+"The units are whatever the file is in -- metres for a projected raster,\n"
+"degrees for a geographic one -- unless a local frame is set, and then\n"
+"they are the frame.\n"
+"\n"
+"    A local frame\n"
+"\n"
+"Survey data is routinely worked in a system that is not the one the file\n"
+"is written in: a mine grid with its own origin, a set of lines flown on\n"
+"a bearing, metres east and north of a peg somebody drove in.  A frame is\n"
+"that system -- an origin and a rotation, which is the whole of what a\n"
+"rigid local grid is.\n"
+"\n"
+"    :fr[ame]                    say what is set\n"
+"    :frame origin 500000 7000000    put the local zero there\n"
+"    :frame rot 30               turn the axes 30 degrees anticlockwise\n"
+"    :frame bearing 30           the same, said as grid north\n"
+"    :frame off                  back to the file own coordinates\n"
+"\n"
+"Two ways of saying the angle, because there are two conventions and the\n"
+"sign is the thing that gets got wrong.  rot is degrees anticlockwise\n"
+"from the file own x axis, which for a north-up raster is east.  bearing\n"
+"is how a survey states it: the compass bearing of grid north, clockwise\n"
+"from file north.  They are the same frame from opposite ends -- rot 30\n"
+"and bearing -30 are one thing -- and each command says the other back to\n"
+"you so a wrong sign shows up immediately rather than as a tilted map.\n"
+"\n"
+"The frame does not move, reproject or alter the data in any way.  The\n"
+"raster stays in the projection it was written in.  What changes is the\n"
+"numbers the grid is drawn on, which is the point: the grid then falls on\n"
+"the lines the survey was flown on rather than on lines of easting.\n"
+"\n"
+"It is deliberately not a projection.  An origin and a rotation applied\n"
+"to already-projected coordinates covers local survey grids and nothing\n"
+"else; anything wanting another ellipsoid or another kind of surface is a\n"
+"projection and belongs to :h coordinates.\n"
+"\n"
+"A spacing that would put more lines on the screen than there are pixels\n"
+"is refused rather than drawn, and the status line says so while it is.\n"
+"Labels stop being drawn well before that, once they would be closer\n"
+"together than the digits are wide.\n"
+"\n"
+"    rv --render fig.png --cmd \"grid 1000\" survey.rvr\n"
+"    rv --render fig.png --cmd \"frame bearing 30 | grid 500\" survey.rvr\n"
+"\n"},
 
 {"hillshade", 3, "Shaded relief",
 "The surface lit from a low sun, so that shape is read as shape instead of\n"

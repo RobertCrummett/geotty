@@ -88,6 +88,16 @@ int sc_want_refine(int coarse_frame, int dirty, uint64_t now,
 /* Resizes the framebuffer and settles what the view should show at the new
    size.  Called when the terminal changes shape, and when it first says what
    shape it is.  See the comment on the definition in draw.c. */
+/* A round number near a span: one, two or five times a power of ten.
+   Shared because a contour interval and a grid spacing want the same
+   courtesy -- a first value chosen from what is on screen, so that turning
+   either on shows something rather than asking a question. */
+double sc_nice_step(double span, int want);
+
+/* The contour interval in force: the one that was set, or one chosen from
+   the range in view.  app.c reports it; draw.c decides it. */
+double contour_interval(const sc_app *a);
+
 void relayout_view(sc_app *a, int w, int h);
 
 /* The name of the backend the automatic choice lands on, given what the

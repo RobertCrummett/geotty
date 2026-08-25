@@ -224,7 +224,15 @@ static void grid_label(sc_image *img, double x, double y, double value)
     char txt[32];
     int  ix, iy, wpx;
 
-    snprintf(txt, sizeof txt, "%.6g", value);
+    /* A round coordinate is written out in full rather than in exponent
+       form.  %g turns a northing of 6950000 into 6.95e+06, which is the one
+       audience least likely to want it: a survey coordinate is read, copied
+       and typed back, and nobody types 6.95e+06 into anything.  Anything
+       that is not a whole number, or is too big to be one, falls back. */
+    if (value == floor(value) && fabs(value) < 1e12)
+        snprintf(txt, sizeof txt, "%.0f", value);
+    else
+        snprintf(txt, sizeof txt, "%.6g", value);
     wpx = sc_render_text_width(txt, 1);
     ix = (int)(x + 0.5);
     iy = (int)(y + 0.5);
