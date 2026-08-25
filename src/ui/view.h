@@ -106,9 +106,6 @@ int sc_view_is_fit(const sc_view *v, int64_t rw, int64_t rh);
    what makes it wrong is the scale, not the centre. */
 int sc_view_is_fit_scale(const sc_view *v, int64_t rw, int64_t rh);
 
-/* Sets scale to 1:1 about the viewport centre. */
-void sc_view_reset_zoom(sc_view *v);
-
 /* Multiplies `scale` by `factor` (>1 zooms out) keeping the raster point
    currently under (sx, sy) fixed on screen. */
 void sc_view_zoom_at(sc_view *v, double factor, double sx, double sy);

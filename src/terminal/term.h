@@ -183,6 +183,5 @@ void sc_term_put_clipped(sc_buf *b, const char *s, int cols);
 void sc_term_color_rgb(int index, uint8_t out[3]);
 void sc_term_put_fg(sc_buf *b, const uint8_t rgb[3]);
 void sc_term_put_bg(sc_buf *b, const uint8_t rgb[3]);
-void sc_term_bg(sc_buf *b, int r, int g, int bl);
 
 #endif /* SC_TERM_H */

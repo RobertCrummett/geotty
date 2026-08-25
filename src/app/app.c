@@ -2382,7 +2382,6 @@ static void zoom_centre(sc_app *a, double factor, int count)
     after_move(a);
 }
 
-static void handle_char(sc_app *a, int ch, int mods);
 static void help_key(sc_app *a, int ch, int mods);
 
 /* Which actions `.` will replay.  Everything that changes what is on screen,

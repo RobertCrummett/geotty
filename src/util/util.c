@@ -40,14 +40,6 @@ void *sc_xrealloc(void *p, size_t n)
     return q;
 }
 
-char *sc_xstrdup(const char *s)
-{
-    size_t n = strlen(s) + 1;
-    char *p = sc_xmalloc(n);
-    memcpy(p, s, n);
-    return p;
-}
-
 void sc_buf_free(sc_buf *b)
 {
     free(b->data);

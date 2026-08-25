@@ -273,13 +273,6 @@ void sc_term_fg(sc_buf *b, int r, int g, int bl)
     sc_term_put_fg(b, c);
 }
 
-void sc_term_bg(sc_buf *b, int r, int g, int bl)
-{
-    uint8_t c[3];
-    c[0] = (uint8_t)r; c[1] = (uint8_t)g; c[2] = (uint8_t)bl;
-    sc_term_put_bg(b, c);
-}
-
 /* --------------------------------------------------------- colour depth */
 
 /* How many colours the stream is allowed to ask for.

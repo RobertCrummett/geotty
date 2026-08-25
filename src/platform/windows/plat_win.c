@@ -36,7 +36,6 @@ uint64_t sc_time_ns(void)
                (uint64_t)freq.QuadPart;
 }
 
-void sc_sleep_ms(int ms) { Sleep((DWORD)(ms < 0 ? 0 : ms)); }
 
 /* ------------------------------------------------------------------ files */
 
@@ -440,23 +439,10 @@ void sc_cond_wait(sc_cond *c, sc_mutex *m)
 void sc_cond_signal(sc_cond *c) { WakeConditionVariable((CONDITION_VARIABLE *)c); }
 void sc_cond_broadcast(sc_cond *c) { WakeAllConditionVariable((CONDITION_VARIABLE *)c); }
 
-int sc_cpu_count(void)
-{
-    SYSTEM_INFO si;
-    GetSystemInfo(&si);
-    return si.dwNumberOfProcessors > 0 ? (int)si.dwNumberOfProcessors : 1;
-}
-
 void sc_event_init(sc_event *e)
 {
     e->opaque[0] = CreateEvent(NULL, FALSE, FALSE, NULL);
     if (!e->opaque[0]) sc_fatal("CreateEvent failed");
-}
-
-void sc_event_destroy(sc_event *e)
-{
-    if (e->opaque[0]) CloseHandle((HANDLE)e->opaque[0]);
-    e->opaque[0] = NULL;
 }
 
 void sc_event_signal(sc_event *e) { SetEvent((HANDLE)e->opaque[0]); }

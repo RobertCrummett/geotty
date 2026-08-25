@@ -20,7 +20,6 @@
 void *sc_xmalloc(size_t n);
 void *sc_xcalloc(size_t n, size_t size);
 void *sc_xrealloc(void *p, size_t n);
-char *sc_xstrdup(const char *s);
 
 /* Restores the terminal (if the terminal layer is live) and exits(1). */
 void sc_fatal(const char *fmt, ...);

@@ -58,7 +58,6 @@ int sc_stderr_width(void);
    and blaming neither: "run rv directly" is no use to somebody who ran it
    directly and redirected the output to capture it. */
 void sc_console_why(char *out, int outsz);
-void     sc_sleep_ms(int ms);
 
 /* ------------------------------------------------------------------ files */
 
@@ -122,12 +121,14 @@ void sc_cond_wait(sc_cond *c, sc_mutex *m);        /* releases m while waiting *
 void sc_cond_signal(sc_cond *c);
 void sc_cond_broadcast(sc_cond *c);
 
-/* Number of hardware threads, for sizing worker pools. */
-int sc_cpu_count(void);
-
-/* Auto-reset event: sc_event_wait consumes one signal. */
+/* Auto-reset event: sc_event_wait consumes one signal.
+ *
+ * No destroy, deliberately.  There is one event in the program, held for the
+ * life of the process by the console reader, and that thread is never joined
+ * -- it is parked in ReadFile and dies with the process, which is what the
+ * comment where it is started says.  A destroy nothing can call is a promise
+ * that something can be torn down, and nothing here can be. */
 void sc_event_init(sc_event *e);
-void sc_event_destroy(sc_event *e);
 void sc_event_signal(sc_event *e);
 int  sc_event_wait(sc_event *e, int timeout_ms);   /* 1 signalled, 0 timeout */
 

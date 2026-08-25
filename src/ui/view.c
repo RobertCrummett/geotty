@@ -133,7 +133,6 @@ int sc_view_is_fit(const sc_view *v, int64_t rw, int64_t rh)
            fabs(t.cx - v->cx) <= 0.5 && fabs(t.cy - v->cy) <= 0.5;
 }
 
-void sc_view_reset_zoom(sc_view *v) { v->scale = 1.0; }
 
 void sc_view_zoom_at(sc_view *v, double factor, double sx, double sy)
 {
