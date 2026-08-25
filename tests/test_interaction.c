@@ -3317,6 +3317,107 @@ static void test_every_grid_setting_shows_them(void)
     }
 }
 
+/* The same command line writes the same bytes.
+ *
+ * --render is the scripting path, and it did not.  A tile that has not
+ * arrived is drawn as the coarser one already in the cache rather than as a
+ * hole, so the picture depended on which reads finished first: 119636 bytes
+ * and 119681, run back to back.  Right on screen, where the next frame fixes
+ * it, and wrong in a file, which has no next frame.
+ *
+ * A cold cache each time is the thing that varies, so this opens the app
+ * afresh for every render rather than rendering twice from one.  Reader
+ * threads are asked for explicitly -- the fault cannot occur without them,
+ * and the rest of this file runs synchronous.
+ *
+ * Honest about what it is: a race that showed up in about half of runs, so
+ * four rounds catch it with high probability rather than with certainty.
+ * The certainty lives in the code, which renders until two renders running
+ * agree; this is here to notice if that is taken out. */
+static void test_render_writes_the_same_bytes(void)
+{
+    static const char BIG[] = "scintilla_test_repro.rvr";
+    static const char OUT[] = "scintilla_test_repro.png";
+    unsigned char *first = NULL;
+    int64_t        firstn = 0;
+    int            round;
+
+    sc_test_group("the same command line writes the same bytes");
+
+    /* Big enough to need several tiles, or every read completes before the
+       first one is wanted and there is no race to lose. */
+    write_ramp(BIG, 1024, 1024);
+
+    for (round = 0; round < 4; round++) {
+        sc_app        a;
+        sc_app_config cfg;
+        char          err[256] = {0};
+        sc_file      *f;
+        int64_t       n;
+        unsigned char *buf;
+
+        memset(&cfg, 0, sizeof cfg);
+        cfg.path = BIG;
+        cfg.gfx_name = "ansi";
+        cfg.cmap_name = "viridis";
+        /* Big enough to hold what the view needs at once.  At one megabyte
+           this raster's 32x32 tiles thrash -- every tile drawn evicts one
+           still wanted -- and the picture then depends on eviction order
+           rather than on the data, which no amount of re-rendering settles.
+           That is a real limit and the program now says so when it happens;
+           it is not what this group is about. */
+        cfg.cache_bytes = 64u << 20;
+        cfg.cols = 80;
+        cfg.rows = 25;
+        cfg.workers = 2;          /* the path that used to vary */
+        cfg.render_to = OUT;
+        cfg.render_w = 400;
+        cfg.render_h = 300;
+
+        if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+            printf("  setup failed: %s\n", err);
+            CHECK(0);
+            break;
+        }
+        err[0] = 0;
+        if (sc_app_write_png(&a, OUT, err, (int)sizeof err) != 0) {
+            printf("  write failed: %s\n", err);
+            CHECK(0);
+            sc_app_close(&a);
+            break;
+        }
+        sc_app_close(&a);
+
+        f = sc_file_open_read(OUT);
+        CHECK(f != NULL);
+        if (!f) break;
+        n = sc_file_size(f);
+        CHECK(n > 0);
+        buf = malloc((size_t)n);
+        if (buf && sc_file_pread(f, buf, (size_t)n, 0) != 0) {
+            free(buf);
+            buf = NULL;
+        }
+        sc_file_close(f);
+        if (!buf) { CHECK(0); break; }
+
+        if (!first) {
+            first = buf;
+            firstn = n;
+        } else {
+            if (n != firstn || memcmp(first, buf, (size_t)n) != 0)
+                printf("  round %d wrote %d bytes, round 0 wrote %d\n",
+                       round, (int)n, (int)firstn);
+            CHECK(n == firstn);
+            CHECK(n == firstn && memcmp(first, buf, (size_t)n) == 0);
+            free(buf);
+        }
+    }
+    free(first);
+    sc_file_remove(OUT);
+    sc_file_remove(BIG);
+}
+
 /* A log file whose name is not ASCII lands where the user asked for it.
  *
  * Every path in this program is UTF-8, because that is what arrives from the
@@ -6590,6 +6691,7 @@ void sc_tests_interaction(void)
     test_coarse_frame_policy();
     test_every_contour_setting_shows_them();
     test_every_grid_setting_shows_them();
+    test_render_writes_the_same_bytes();
     test_color_conventions();
     test_blind_backend();
     test_pan_zoom();

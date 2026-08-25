@@ -339,6 +339,15 @@ typedef struct {
     int    want_fine;    /* draw this one full, whatever fine_ms is */
     int    said_coarse;  /* logged the change, so it is said once   */
 
+    /* Set when a picture was written before it stopped changing.  It happens
+       when the cache is too small to hold what the view needs at once: every
+       tile drawn evicts one still wanted, so the frame is built from
+       whichever substitutes survived, and rendering again gives a different
+       answer rather than the same one.  Nothing can be done about it from
+       here -- but a script whose output changes run to run deserves to be
+       told why rather than left to discover it. */
+    int    render_unsettled;
+
     /* The framebuffer the terminal is asking for, which is no longer the size
        of a->img: a coarse frame is smaller than the window wants.  The view
        is laid out against this one, so everything the user is told -- the

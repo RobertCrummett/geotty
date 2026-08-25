@@ -1929,12 +1929,24 @@ int sc_app_write_png(sc_app *a, const char *path, char *err, int errsz)
            substitutes.  The count cannot see that and the pixels can. */
         n = (size_t)a->img.w * (size_t)a->img.h * 3;
         prev = malloc(n);
+        a->render_unsettled = 0;
         if (prev) {
             for (spin = 0; spin < 8; spin++) {
                 memcpy(prev, a->img.rgb, n);
                 sc_cache_drain(a->cache);
                 sc_app_render(a);
                 if (memcmp(prev, a->img.rgb, n) == 0) break;
+            }
+            /* Ran out of tries.  Two renders never agreed, which means the
+               cache cannot hold what this view needs at once: each tile
+               drawn evicts one still wanted.  Measured -- a 1024x1024 raster
+               of 32x32 tiles through a one-megabyte cache never settles, and
+               the same raster through sixty-four megabytes settles at once
+               and is identical every run. */
+            if (spin >= 8) {
+                a->render_unsettled = 1;
+                sc_log("render: still changing after %d passes -- the cache "
+                       "cannot hold this view", spin);
             }
             free(prev);
         }

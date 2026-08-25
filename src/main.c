@@ -453,6 +453,16 @@ int main(int argc, char **argv)
         sc_app_write_png(&app, cfg.render_to, err, sizeof err) != 0)
         render_failed = 1;
 
+    /* The picture was written and is not the picture a second run would
+       write.  Not a failure -- the file is there and is a fair drawing of
+       the data -- but a script that diffs its output against yesterday's
+       would otherwise chase a change that is only the cache. */
+    if (cfg.render_to && !render_failed && app.render_unsettled)
+        errf("rv: %s was written before the picture stopped changing, so "
+             "another run may differ -- the tile cache cannot hold this view "
+             "at once; --cache MB with a larger number settles it\n",
+             cfg.render_to);
+
     for (i = 0; i < cfg.nprints; i++) {
         sc_buf text;
 
