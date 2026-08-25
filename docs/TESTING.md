@@ -1116,6 +1116,43 @@ Both fixes landed in commit `3ddec37` rather than in a commit of their own:
 they were sitting uncommitted in a shared tree when another agent staged the
 directory. The test and this entry are the record of what they are.
 
+### Two copies of the suite at once
+
+The suite writes its fixtures under fixed names -- `scintilla_test_*.rvr` and
+friends -- in whatever directory it was started from. Fine once, wrong twice.
+Two copies of `tests.exe` running together write and remove each other's
+files, and what comes out is a scatter of failures in whichever run lost the
+race, in files neither run has touched.
+
+That was not hypothetical: it happened while four agents shared this tree, and
+one of them reported it as pre-existing rather than something it had caused,
+which was right. A failure that belongs to another process is the most
+expensive kind to read, because every instinct points at the code in front of
+you.
+
+The fixture names are not the thing to fix. There are over a hundred of them
+and several are compile-time concatenations -- `"open " TMPFILE2`, `BASE
+".dat"` -- so making them run-time values would touch every suite to solve a
+problem none of them has. `tests.exe` now creates `scintilla-tests-<pid>`,
+enters it before the first test and removes it after the last. Not one fixture
+name changed.
+
+Measured against the failure it exists to prevent. Two suites started
+together, with the change:
+
+    264991 checks, 0 failures
+    264991 checks, 0 failures
+
+and with `enter_scratch()` disabled:
+
+    264716 checks, 35 failures
+      FAIL tiff container:889  sc_raster_estimate_range(r, ...
+
+-- and three fixtures left in the repository afterwards, which the change also
+stops. The directory is only removed when it is empty, so a test that forgets
+to clean up now says so by name instead of leaving litter that looks like part
+of the project.
+
 ## Driving the mouse
 
 Mouse reporting was the last part of the terminal layer that had never been
