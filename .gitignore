@@ -20,3 +20,6 @@
 *.out
 /passthru.txt
 *.sixel
+
+# A clone that lives here for reference, not a part of this project.
+/resources/pygdb/
