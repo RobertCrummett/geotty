@@ -43,6 +43,22 @@ typedef struct {
 void sc_render(sc_image *img, sc_tilecache *tc, sc_raster *r,
                const sc_view *v, const sc_render_opts *o);
 
+/* The same walk, resampling into a float buffer instead of colouring it.
+ *
+ * Anything that is not a real sample is NaN -- outside the dataset, nodata,
+ * or nothing loaded yet -- because a caller combining two rasters wants all
+ * three treated the same way.  `dst` holds w*h floats.
+ *
+ * This exists so that two datasets can be differenced at the same ground
+ * position: resample each, subtract, then colour the result. */
+void sc_render_values(float *dst, int w, int h, sc_tilecache *tc,
+                      sc_raster *r, const sc_view *v);
+
+/* Colours a float buffer of img->w * img->h values, NaN taking the nodata
+   colour.  The other half of the pair above. */
+void sc_render_from_values(sc_image *img, const float *vals,
+                           const sc_render_opts *o);
+
 /* Draws the colour scale into a corner of the framebuffer: the ramp the
    values are being mapped through, so a picture can be read as data rather
    than as a picture.  It goes in here rather than in the terminal layer

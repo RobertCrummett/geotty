@@ -197,6 +197,7 @@ too short lists what it could have meant rather than guessing.
     :i[nfo]                   everything the file says about itself
     :n[ext]  :p[rev]  :ds N   move between open datasets
     :swipe [on|off|0..1]      compare two of them across a line
+    :di[ff] [on|off]          one dataset minus the next
     :r[ange] MIN MAX          set the colour range explicitly
     :a[uto] [LOW HIGH]        auto contrast by percentile (default 2 98)
     :z[oom] SCALE             raster pixels per screen pixel
@@ -220,6 +221,7 @@ too short lists what it could have meant rather than guessing.
 
     --band N          band of a multi-band dataset, counting from 1
     --swipe           start with two datasets split by a line
+    --diff            start showing the first dataset minus the second
     --render FILE.png write one frame and exit; no terminal needed
     --size WxH        pixels for --render (default 1200x800)
     --gfx BACKEND     kitty, sixel, iterm, sextant or ansi
@@ -253,6 +255,19 @@ line reads one file and then the other at the same place on the ground.
     rv --render compare.png --swipe 2019.tif 2024.tif
 
 writes that out without a terminal.
+
+`:diff` shows one **minus** the other instead of either. Both are resampled
+through the same view and translated into each file's own pixels on the way, so
+a pixel of the result is one place on the ground in both surveys whatever grids
+they were flown on. Where either side has no value the difference has none --
+a difference against nothing is not zero.
+
+It switches to a diverging colormap and a range symmetric about zero, so the
+middle colour is *no change* and the two ends are the two signs; `a`
+re-stretches it, still symmetric. The readout gives both values and the
+difference between them.
+
+    rv --render change.png --diff 2019.tif 2024.tif
 
 ## From a script
 

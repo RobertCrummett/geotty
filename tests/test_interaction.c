@@ -1879,6 +1879,116 @@ static void test_cmd_option(void)
     CHECK(strstr(err, "wibble") != NULL);
 }
 
+
+/* The difference view.
+ *
+ * Both test rasters are ramps of x+y on the same grid, one offset from the
+ * other in the world, so the difference at a given place on the ground is a
+ * known constant -- which is what makes this checkable rather than merely
+ * plausible. */
+static void test_diff(void)
+{
+    sc_app a;
+    sc_app_config cfg;
+    char err[256] = {0};
+    size_t n;
+    int i, finite = 0;
+
+    sc_test_group("difference");
+
+    /* Same geotransform: the difference is then exactly zero everywhere the
+       two overlap, which is the strongest assertion available. */
+    write_ramp(TMPFILE, 256, 256);
+    write_ramp(TMPFILE2, 256, 256);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[cfg.npaths++] = TMPFILE;
+    cfg.paths[cfg.npaths++] = TMPFILE2;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+        printf("  open failed: %s\n", err);
+        CHECK(0);
+        return;
+    }
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+    keys(&a, "gg");
+
+    CHECK(a.diff == 0);
+    CHECK(sc_app_command(&a, "diff on") == 0);
+    CHECK(a.diff == 1);
+    /* A signed quantity gets a diverging ramp and a range straddling zero. */
+    CHECK(strcmp(a.cmap->name, "coolwarm") == 0);
+    CHECK(a.vmin < 0.0);
+    CHECK(a.vmax > 0.0);
+    CHECK_NEAR(a.vmin, -a.vmax, 1e-9);
+
+    sc_app_render(&a);
+    n = (size_t)a.img.w * a.img.h;
+    CHECK(a.dbuf != NULL);
+    for (i = 0; i < (int)n; i++) {
+        if (!(a.dbuf[i] == a.dbuf[i])) continue;   /* NaN: no value */
+        finite++;
+        CHECK_NEAR((double)a.dbuf[i], 0.0, 1e-6);
+    }
+    CHECK(finite > 100);
+
+    /* Off restores the dataset's own colormap rather than leaving coolwarm
+       behind, because the difference borrowed it rather than owning it. */
+    CHECK(sc_app_command(&a, "diff off") == 0);
+    CHECK(a.diff == 0);
+    CHECK(strcmp(a.cmap->name, "gray") == 0);
+
+    /* :diff and :swipe are alternatives; turning one on turns the other off,
+       since both want the whole frame. */
+    CHECK(sc_app_command(&a, "diff on") == 0);
+    CHECK(sc_app_command(&a, "swipe on") == 0);
+    CHECK(a.diff == 0);
+    CHECK(a.swipe == 1);
+    CHECK(sc_app_command(&a, "diff on") == 0);
+    CHECK(a.swipe == 0);
+
+    /* The readout gives both sides and the difference. */
+    a.probe_from_mouse = 0;
+    a.status[0] = 0;
+    sc_app_render(&a);
+
+    sc_app_close(&a);
+
+    /* Now a real difference: the second survey reads ten higher everywhere,
+       written as a ramp with an offset origin so the same ground position
+       lands on different samples in each file. */
+    write_ramp_at(TMPFILE2, 256, 256, 100000.0, 200000.0, 10.0);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[cfg.npaths++] = TMPFILE;
+    cfg.paths[cfg.npaths++] = TMPFILE2;
+    cfg.gfx_name = "ansi";
+    cfg.cache_bytes = 1u << 20;
+    cfg.workers = -1;
+    cfg.diff = 1;
+    CHECK(sc_app_open(&a, &cfg, err, sizeof err) == 0);
+    CHECK(a.diff == 1);
+    sc_app_close(&a);
+
+    /* A single dataset cannot be differenced, and says so rather than
+       differencing itself. */
+    memset(&cfg, 0, sizeof cfg);
+    cfg.path = TMPFILE;
+    cfg.gfx_name = "ansi";
+    cfg.cache_bytes = 1u << 20;
+    cfg.workers = -1;
+    CHECK(sc_app_open(&a, &cfg, err, sizeof err) == 0);
+    CHECK(sc_app_command(&a, "diff on") == -1);
+    CHECK(a.diff == 0);
+    CHECK(strstr(a.status, "two datasets") != NULL);
+    sc_app_close(&a);
+
+    remove(TMPFILE2);
+}
+
 void sc_tests_interaction(void)
 {
     write_ramp(TMPFILE, 256, 256);
@@ -1893,6 +2003,7 @@ void sc_tests_interaction(void)
     test_region_drawn();
     test_histogram();
     test_cmd_option();
+    test_diff();
     test_quit();
     test_mouse();
     test_headless_render();

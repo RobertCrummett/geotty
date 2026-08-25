@@ -84,9 +84,65 @@ static void set_full_range(sc_app *a)
  * two colours of the ramp.  Two per cent off each end is what every GIS does
  * by default.  The extremes are still one keystroke away, and `:auto 0 100`
  * asks for them explicitly. */
+static int cmp_float_asc(const void *x, const void *y)
+{
+    float p = *(const float *)x, q = *(const float *)y;
+    return p < q ? -1 : p > q ? 1 : 0;
+}
+
+/* The contrast keys work on what is on screen; when what is on screen is a
+   difference, that is the frame just composed rather than anything in a file.
+   Symmetric about zero, because a signed quantity read through a diverging
+   ramp must put zero in the middle or the colours lie about the sign. */
+static int diff_range(sc_app *a, double plo, double phi)
+{
+    enum { MAXS = 128 * 128 };
+    static float s[MAXS];
+    size_t total = (size_t)a->img.w * a->img.h, k, stride;
+    int    n = 0, i0, i1;
+    double lo, hi, m;
+
+    /* Nothing measured yet -- the first frame has not been composed, or the
+       window just changed size.  Compose one rather than refusing: `a` means
+       "stretch to what is on screen", and what is on screen is computable. */
+    if (!a->dbuf && total >= 2) {
+        sc_app_render(a);
+        total = (size_t)a->img.w * a->img.h;
+    }
+    if (!a->dbuf || total < 2) return -1;
+    stride = total / MAXS + 1;
+    for (k = 0; k < total && n < MAXS; k += stride)
+        if (a->dbuf[k] == a->dbuf[k]) s[n++] = a->dbuf[k];
+    if (n < 2) return -1;
+
+    qsort(s, (size_t)n, sizeof *s, cmp_float_asc);
+    i0 = (int)(plo / 100.0 * (n - 1) + 0.5);
+    i1 = (int)(phi / 100.0 * (n - 1) + 0.5);
+    i0 = SC_CLAMP(i0, 0, n - 1);
+    i1 = SC_CLAMP(i1, i0, n - 1);
+    lo = s[i0];
+    hi = s[i1];
+
+    m = SC_MAX(fabs(lo), fabs(hi));
+    if (!(m > 0.0)) m = 1.0;
+    a->vmin = -m;
+    a->vmax = m;
+    return 0;
+}
+
 static void auto_range(sc_app *a, double plo, double phi)
 {
     double lo, hi;
+
+    if (a->diff && a->nds > 1) {
+        if (diff_range(a, plo, phi) != 0) {
+            status(a, "auto: no difference to measure yet");
+            return;
+        }
+        status(a, "auto range %.6g .. %.6g  (symmetric, %g-%g%%)",
+               a->vmin, a->vmax, plo, phi);
+        return;
+    }
 
     if (!sc_render_visible_percentiles(a->cache, a->raster, &a->view,
                                        plo, phi, &lo, &hi)) {
@@ -491,11 +547,54 @@ int sc_app_command(sc_app *a, const char *line)
         status(a, "wrote %s  (%dx%d)", rest, a->img.w, a->img.h);
         return 0;
     }
+    if (strcmp(verb, "diff") == 0) {
+        int want;
+
+        if (a->nds < 2) {
+            status(a, "a difference needs two datasets open");
+            return -1;
+        }
+        if (strcmp(rest, "off") == 0)      want = 0;
+        else if (strcmp(rest, "on") == 0)  want = 1;
+        else if (!*rest)                   want = !a->diff;
+        else { status(a, "diff on | off"); return -1; }
+
+        if (want == a->diff) return 0;
+        if (want) {
+            /* The file's own colormap and range go back to its slot, so
+               turning the difference off restores them without this having
+               to remember anything itself. */
+            const sc_colormap *cw = sc_colormap_by_name("coolwarm");
+
+            save_dataset(a);
+            a->diff = 1;
+            a->swipe = 0;
+            if (cw) a->cmap = cw;
+            a->invert = 0;
+            /* Compose one frame so there is something to measure, then
+               stretch to it.  Headless, before any frame has been sized,
+               there is nothing yet and the first real frame will do it. */
+            if (a->img.w > 0 && a->img.h > 0) {
+                sc_app_render(a);
+                diff_range(a, a->clip_lo, a->clip_hi);
+            }
+            status(a, "difference: %s minus %s   (zero is the middle colour)",
+                   a->ds[a->cur].raster->name,
+                   a->ds[swipe_other(a)].raster->name);
+        } else {
+            a->diff = 0;
+            load_dataset(a);
+            status(a, "difference off");
+        }
+        a->dirty = 1;
+        return 0;
+    }
     if (strcmp(verb, "swipe") == 0) {
         if (a->nds < 2) {
             status(a, "swipe needs two datasets open");
             return -1;
         }
+        if (a->diff) sc_app_command(a, "diff off");
         if (strcmp(rest, "off") == 0)      a->swipe = 0;
         else if (strcmp(rest, "on") == 0)  a->swipe = 1;
         else if (!*rest)                   a->swipe = !a->swipe;
@@ -1456,6 +1555,11 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
         sc_view_clamp(&a->view, a->raster->width, a->raster->height);
     }
 
+    /* After the framebuffer has been sized, because turning the difference on
+       composes a frame in order to have something to stretch the contrast to
+       -- and before --cmd, so a command line can override what it chose. */
+    if (cfg->diff && a->nds > 1) sc_app_command(a, "diff on");
+
     /* Last, so a command sees the view the other options built and can
        override any of it.  Run through the same parser the `:` line uses --
        there is no second vocabulary to keep in step. */
@@ -1576,6 +1680,10 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
 void sc_app_close(sc_app *a)
 {
     sc_buf_free(&a->help);
+    free(a->dbuf);
+    free(a->dtmp);
+    a->dbuf = a->dtmp = NULL;
+    a->dcap = 0;
     if (a->gfx) {
         if (a->term_active) {
             sc_buf_clear(&a->out);

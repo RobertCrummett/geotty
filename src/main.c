@@ -101,6 +101,8 @@ int main(int argc, char **argv)
             cfg.cmap_name = argv[++i];
         } else if (strcmp(arg, "--swipe") == 0) {
             cfg.swipe = 1;
+        } else if (strcmp(arg, "--diff") == 0) {
+            cfg.diff = 1;
         } else if (strcmp(arg, "--cmd") == 0 && i + 1 < argc) {
             if (cfg.ncmds >= SC_MAX_CMDS) {
                 fprintf(stderr, "rv: at most %d --cmd options\n", SC_MAX_CMDS);

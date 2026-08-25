@@ -50,6 +50,7 @@ typedef struct {
     int         render_w, render_h;  /* its size in pixels, not cells */
     int         cell_w, cell_h;   /* override the terminal's answer      */
     int         swipe;            /* start with the swipe on */
+    int         diff;             /* start showing the difference */
     double      zoom;             /* raster pixels per screen pixel; 0 = fit */
     int         have_goto_ll;
     double      goto_lon, goto_lat;   /* degrees, if that is how it was given */
@@ -125,6 +126,14 @@ typedef struct {
     int           swipe;
     double        swipe_at;       /* fraction of the width, 0..1 */
     sc_image      scratch;        /* one pane's worth, reused per frame */
+    /* Difference: the current dataset minus the next one, at the same
+       position on the ground.  Held as values rather than colours because
+       subtracting colours would be meaningless -- `dbuf` is the difference
+       and `dtmp` is the subtrahend on its way there, one float per
+       framebuffer pixel. */
+    int           diff;
+    float        *dbuf, *dtmp;
+    size_t        dcap;
     double        clip_lo, clip_hi;  /* percentiles `a` stretches to */
     int           cfg_cell_w, cfg_cell_h;  /* from --cell, 0 if not given */
 

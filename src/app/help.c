@@ -37,6 +37,7 @@ static const sc_cmd_doc CMDS[] = {
                             ":zoom 1"},
 {"swipe", 1, "[on|off|F]",  "compare two datasets across a line",
                             ":swipe 0.5"},
+{"diff",  2, "[on|off]",    "show one dataset minus the next",        ":diff"},
 {"goto",  2, "X Y",         "centre on a position, in degrees or the "
                             "file's own units",
                             ":goto 27.3S 147.3E"},
@@ -289,6 +290,18 @@ static const sc_help_topic TOPICS[] = {
 "    :swipe          on or off\n"
 "    :swipe 0.25     put the line a quarter of the way across\n"
 "\n"
+":diff shows one dataset minus the next instead of either of them.  Both are\n"
+"resampled through the same view and translated into each file\'s own pixels\n"
+"on the way, so a pixel of the result is one place on the ground in both\n"
+"surveys whatever grids they were flown on.  Where either side has no value\n"
+"the difference has none -- a difference against nothing is not zero.\n"
+"\n"
+"It switches to a diverging colormap and a range symmetric about zero, so\n"
+"the middle colour is no change and the two ends are the two signs.  `a`\n"
+"re-stretches it, still symmetric.  The readout gives both values and the\n"
+"difference between them.  Turning it off puts the dataset\'s own colormap\n"
+"and range back.\n"
+"\n"
 "At most sixteen datasets open at once.\n"},
 
 {"mouse", 3, "The mouse",
@@ -377,6 +390,7 @@ static const sc_help_topic TOPICS[] = {
 "                        to fit the dataset to the window\n"
 "    --goto X,Y          open centred there; 27.3S,147.3E works too\n"
 "    --swipe             start with two datasets split by a line\n"
+"    --diff              start showing the first dataset minus the second\n"
 "    --cache MB          tile cache budget, default 256\n"
 "    --workers N         tile reader threads, default 2; 0 reads on the\n"
 "                        main thread, which is only useful for debugging\n"

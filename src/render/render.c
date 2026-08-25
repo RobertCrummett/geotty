@@ -290,8 +290,21 @@ int sc_render_visible_range(sc_tilecache *tc, sc_raster *r, const sc_view *v,
     return 1;
 }
 
-void sc_render(sc_image *img, sc_tilecache *tc, sc_raster *r,
-               const sc_view *v, const sc_render_opts *o)
+/* One walk over the frame, writing either colours or values.
+ *
+ * Exactly one of `rgb` and `vals` is non-NULL.  The alternative -- a separate
+ * function for values -- would have been seventy lines of duplicated tile
+ * walking, and the walking is the part with the subtle rules in it: the
+ * coarse-level fallback, and ending a run on the base-level tile boundary so
+ * a view sharpens in one frame rather than one frame per tile.
+ *
+ * As values, anything that is not a real sample is NaN: outside the dataset,
+ * nodata, or nothing loaded yet.  A caller differencing two rasters wants all
+ * three treated the same way, and NaN is already how the raster model spells
+ * "no value". */
+static void render_core(uint8_t *rgb, float *vals, int iw, int ih,
+                        sc_tilecache *tc, sc_raster *r,
+                        const sc_view *v, const sc_render_opts *o)
 {
     const int level = sc_view_level(v, r->nlevels);
     const double lscale = (double)((int64_t)1 << level);
@@ -304,25 +317,28 @@ void sc_render(sc_image *img, sc_tilecache *tc, sc_raster *r,
        match is still centred rather than skewed. */
     const double step = v->scale / lscale;
     const double step_y = sc_view_scale_y(v) / lscale;
-    const double x_origin = (v->cx / lscale) + (0.5 - img->w * 0.5) * step;
-    const double y_origin = (v->cy / lscale) + (0.5 - img->h * 0.5) * step_y;
+    const double x_origin = (v->cx / lscale) + (0.5 - iw * 0.5) * step;
+    const double y_origin = (v->cy / lscale) + (0.5 - ih * 0.5) * step_y;
 
-    const double span = o->vmax - o->vmin;
+    const double span = rgb ? o->vmax - o->vmin : 0.0;
     const double norm = span != 0.0 ? (SC_CMAP_SIZE - 1) / span : 0.0;
-    const sc_colormap *cm = o->cmap;
+    const sc_colormap *cm = rgb ? o->cmap : NULL;
+    const float  NOVALUE = (float)NAN;
 
     lookup lk;
 
     lookup_init(&lk);
 
-    for (int y = 0; y < img->h; y++) {
-        uint8_t *out = img->rgb + (size_t)y * img->w * 3;
+    for (int y = 0; y < ih; y++) {
+        uint8_t *out = rgb ? rgb + (size_t)y * iw * 3 : NULL;
+        float   *vout = vals ? vals + (size_t)y * iw : NULL;
         double   fy = y_origin + y * step_y;
         int64_t  ly = (int64_t)floor(fy);
         int      x = 0;
 
         if (ly < 0 || ly >= lh) {
-            for (int i = 0; i < img->w; i++) {
+            for (int i = 0; i < iw; i++) {
+                if (vout) { vout[i] = NOVALUE; continue; }
                 out[i * 3 + 0] = o->bg[0];
                 out[i * 3 + 1] = o->bg[1];
                 out[i * 3 + 2] = o->bg[2];
@@ -334,7 +350,7 @@ void sc_render(sc_image *img, sc_tilecache *tc, sc_raster *r,
            view selects, one raster sample is roughly one screen pixel, so a
            run is most of a tile wide and the per-pixel work reduces to a
            lookup and a colour. */
-        while (x < img->w) {
+        while (x < iw) {
             int64_t lx = (int64_t)floor(x_origin + x * step);
             const float *tile;
             const float *row;
@@ -343,11 +359,11 @@ void sc_render(sc_image *img, sc_tilecache *tc, sc_raster *r,
 
             if (lx < 0 || lx >= lw) {
                 /* Outside the dataset: fill to wherever that stops being so. */
-                x_end = lx < 0 ? x_reaching(0, x_origin, step, x, img->w)
-                               : img->w;
+                x_end = lx < 0 ? x_reaching(0, x_origin, step, x, iw) : iw;
                 if (x_end <= x) x_end = x + 1;
-                if (x_end > img->w) x_end = img->w;
+                if (x_end > iw) x_end = iw;
                 for (int i = x; i < x_end; i++) {
+                    if (vout) { vout[i] = NOVALUE; continue; }
                     out[i * 3 + 0] = o->bg[0];
                     out[i * 3 + 1] = o->bg[1];
                     out[i * 3 + 2] = o->bg[2];
@@ -360,9 +376,13 @@ void sc_render(sc_image *img, sc_tilecache *tc, sc_raster *r,
             if (!tile) {
                 /* Only reachable if even the coarsest level could not be
                    claimed, which needs a cache too small for one tile. */
-                out[x * 3 + 0] = o->loading_rgb[0];
-                out[x * 3 + 1] = o->loading_rgb[1];
-                out[x * 3 + 2] = o->loading_rgb[2];
+                if (vout) {
+                    vout[x] = NOVALUE;
+                } else {
+                    out[x * 3 + 0] = o->loading_rgb[0];
+                    out[x * 3 + 1] = o->loading_rgb[1];
+                    out[x * 3 + 2] = o->loading_rgb[2];
+                }
                 x++;
                 continue;
             }
@@ -375,36 +395,93 @@ void sc_render(sc_image *img, sc_tilecache *tc, sc_raster *r,
             tx = lx / tw;
             run_end_lx = (tx + 1) * (int64_t)tw;
             if (run_end_lx > lw) run_end_lx = lw;
-            x_end = x_reaching((double)run_end_lx, x_origin, step, x, img->w);
+            x_end = x_reaching((double)run_end_lx, x_origin, step, x, iw);
             if (x_end <= x) x_end = x + 1;
-            if (x_end > img->w) x_end = img->w;
+            if (x_end > iw) x_end = iw;
 
             row = tile + (((ly >> shift) % th) * (int64_t)tw);
 
-            for (int i = x; i < x_end; i++) {
-                int64_t slx = (int64_t)floor(x_origin + i * step) >> shift;
-                /* The base tile nests inside the resolved tile, so the column
-                   within the resolved tile is just slx modulo the width. */
-                float   value = row[slx % tw];
-                uint8_t *px = out + (size_t)i * 3;
-                int idx;
-                double t;
+            /* Two inner loops rather than one with a test in it.  The test
+               would be perfectly predicted and cost almost nothing, but this
+               is the hottest loop in the program and it is worth being able
+               to read each version on its own. */
+            if (vout) {
+                for (int i = x; i < x_end; i++) {
+                    int64_t slx = (int64_t)floor(x_origin + i * step) >> shift;
+                    float   value = row[slx % tw];
 
-                if (sc_raster_is_nodata(r, value)) {
-                    px[0] = o->nodata_rgb[0];
-                    px[1] = o->nodata_rgb[1];
-                    px[2] = o->nodata_rgb[2];
-                    continue;
+                    vout[i] = sc_raster_is_nodata(r, value) ? NOVALUE : value;
                 }
-                t = ((double)value - o->vmin) * norm;
-                idx = (int)(t < 0 ? 0 : t > SC_CMAP_SIZE - 1 ? SC_CMAP_SIZE - 1 : t);
-                if (o->invert) idx = SC_CMAP_SIZE - 1 - idx;
-                px[0] = cm->rgb[idx][0];
-                px[1] = cm->rgb[idx][1];
-                px[2] = cm->rgb[idx][2];
+            } else {
+                for (int i = x; i < x_end; i++) {
+                    int64_t slx = (int64_t)floor(x_origin + i * step) >> shift;
+                    /* The base tile nests inside the resolved tile, so the
+                       column within the resolved tile is just slx modulo the
+                       width. */
+                    float   value = row[slx % tw];
+                    uint8_t *px = out + (size_t)i * 3;
+                    int idx;
+                    double t;
+
+                    if (sc_raster_is_nodata(r, value)) {
+                        px[0] = o->nodata_rgb[0];
+                        px[1] = o->nodata_rgb[1];
+                        px[2] = o->nodata_rgb[2];
+                        continue;
+                    }
+                    t = ((double)value - o->vmin) * norm;
+                    idx = (int)(t < 0 ? 0
+                                      : t > SC_CMAP_SIZE - 1 ? SC_CMAP_SIZE - 1
+                                                             : t);
+                    if (o->invert) idx = SC_CMAP_SIZE - 1 - idx;
+                    px[0] = cm->rgb[idx][0];
+                    px[1] = cm->rgb[idx][1];
+                    px[2] = cm->rgb[idx][2];
+                }
             }
             x = x_end;
         }
+    }
+}
+
+void sc_render(sc_image *img, sc_tilecache *tc, sc_raster *r,
+               const sc_view *v, const sc_render_opts *o)
+{
+    render_core(img->rgb, NULL, img->w, img->h, tc, r, v, o);
+}
+
+void sc_render_values(float *dst, int w, int h, sc_tilecache *tc,
+                      sc_raster *r, const sc_view *v)
+{
+    render_core(NULL, dst, w, h, tc, r, v, NULL);
+}
+
+void sc_render_from_values(sc_image *img, const float *vals,
+                           const sc_render_opts *o)
+{
+    const double span = o->vmax - o->vmin;
+    const double norm = span != 0.0 ? (SC_CMAP_SIZE - 1) / span : 0.0;
+    size_t i, n = (size_t)img->w * img->h;
+
+    for (i = 0; i < n; i++) {
+        uint8_t *px = img->rgb + i * 3;
+        double   t;
+        int      idx;
+
+        /* NaN fails every comparison, which is what makes this the whole
+           nodata test: it covers "outside", "nodata" and "not loaded". */
+        if (!(vals[i] == vals[i])) {
+            px[0] = o->nodata_rgb[0];
+            px[1] = o->nodata_rgb[1];
+            px[2] = o->nodata_rgb[2];
+            continue;
+        }
+        t = ((double)vals[i] - o->vmin) * norm;
+        idx = (int)(t < 0 ? 0 : t > SC_CMAP_SIZE - 1 ? SC_CMAP_SIZE - 1 : t);
+        if (o->invert) idx = SC_CMAP_SIZE - 1 - idx;
+        px[0] = o->cmap->rgb[idx][0];
+        px[1] = o->cmap->rgb[idx][1];
+        px[2] = o->cmap->rgb[idx][2];
     }
 }
 

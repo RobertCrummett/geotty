@@ -144,11 +144,12 @@ static void draw_status(sc_app *a, sc_buf *out)
 {
     char left[512];
     double rx, ry, wx, wy;
-    float value;
+    float value = 0.0f;   /* only read when have_value says it is real */
     int level;
     int64_t lx, ly;
     char coord[96];
-    char valtxt[48];
+    char valtxt[80];
+    int  have_value = 0;
     int n;
     /* While swiping, the readout answers for the side the cursor is on --
        otherwise hovering over the right-hand image reports the left-hand
@@ -188,8 +189,52 @@ static void draw_status(sc_app *a, sc_buf *out)
         snprintf(valtxt, sizeof valtxt, "...");
     else if (sc_raster_is_nodata(probe->raster, value))
         snprintf(valtxt, sizeof valtxt, "nodata");
-    else
+    else {
         snprintf(valtxt, sizeof valtxt, "%.6g", (double)value);
+        have_value = 1;
+    }
+
+    /* Showing a difference, the single number under the cursor is the least
+       interesting of the three.  Both sides and the difference between them
+       is what somebody pointing at a change wants to read. */
+    if (a->diff && a->nds > 1) {
+        const sc_dataset *B = &a->ds[swipe_other(a)];
+        sc_view  vb = a->view;
+        double   bx, by;
+        float    bvalue = 0.0f;
+        int      blevel, have_b = 0;
+        int64_t  blx, bly;
+        char     btxt[24], dtxt[24];
+
+        relink(&vb, a->raster, B->raster);
+        blevel = sc_view_level(&vb, B->raster->nlevels);
+        probe_view(a, &vb, &bx, &by);
+        blx = (int64_t)floor(bx / (double)((int64_t)1 << blevel));
+        bly = (int64_t)floor(by / (double)((int64_t)1 << blevel));
+
+        if (bx < 0 || by < 0 || bx >= B->raster->width ||
+            by >= B->raster->height)
+            snprintf(btxt, sizeof btxt, "--");
+        else if (!sc_render_sample_try(B->cache, B->raster, blevel,
+                                       blx, bly, &bvalue))
+            snprintf(btxt, sizeof btxt, "...");
+        else if (sc_raster_is_nodata(B->raster, bvalue))
+            snprintf(btxt, sizeof btxt, "nodata");
+        else {
+            snprintf(btxt, sizeof btxt, "%.6g", (double)bvalue);
+            have_b = 1;
+        }
+
+        /* Only where both sides really have a value.  A difference against
+           nothing is not zero, and the readout must not imply it is. */
+        if (have_value && have_b)
+            snprintf(dtxt, sizeof dtxt, "%+.6g",
+                     (double)value - (double)bvalue);
+        else
+            snprintf(dtxt, sizeof dtxt, "--");
+
+        snprintf(valtxt, sizeof valtxt, "%s - %s = %s", valtxt, btxt, dtxt);
+    }
 
     sc_term_move(out, a->term.rows, 1);
     sc_term_reset_style(out);
@@ -447,13 +492,26 @@ static void draw_histogram(sc_app *a)
 
     if (!a->hist) return;
 
-    if (a->visual) region_box(a, &x0, &y0, &x1, &y1);
-    else           sc_view_bounds(&a->view, &x0, &y0, &x1, &y1);
+    /* A difference is not in any file, so it is sampled from the frame that
+       was just composed rather than from the raster. */
+    if (a->diff && a->nds > 1) {
+        size_t total = (size_t)a->img.w * a->img.h, k;
+        size_t stride = total / MAXS + 1;
 
-    n = sc_render_sample_region(a->cache, a->raster,
-                                sc_view_level(&a->view, a->raster->nlevels),
-                                x0, y0, x1, y1, s, MAXS);
-    if (n < 2) return;
+        n = 0;
+        for (k = 0; k < total && n < MAXS; k += stride)
+            if (a->dbuf[k] == a->dbuf[k]) s[n++] = a->dbuf[k];
+        if (n < 2) return;
+    } else {
+        if (a->visual) region_box(a, &x0, &y0, &x1, &y1);
+        else           sc_view_bounds(&a->view, &x0, &y0, &x1, &y1);
+
+        n = sc_render_sample_region(a->cache, a->raster,
+                                    sc_view_level(&a->view,
+                                                  a->raster->nlevels),
+                                    x0, y0, x1, y1, s, MAXS);
+        if (n < 2) return;
+    }
 
     /* The axis spans the data, not the display range: the point is to see
        what is being clipped, which needs the clipped part to be on it. */
@@ -593,11 +651,52 @@ void draw_frame(sc_app *a)
  * and this is the one place that decides what it looks like -- which is how
  * an exported PNG stays a copy of what the user was looking at, swipe and
  * scales included, rather than a second implementation of it. */
+/* The current dataset minus the next one, into a->dbuf.
+ *
+ * Both are resampled through the same view -- translated into each file's own
+ * pixels on the way -- so a pixel of the result is one place on the ground in
+ * both surveys, whatever grids they were flown on.  Where either side has no
+ * value the difference has none: a difference against nothing is not zero. */
+static void render_diff(sc_app *a)
+{
+    size_t n = (size_t)a->img.w * a->img.h, i;
+    sc_view va = a->view, vb = a->view;
+    const sc_dataset *B = &a->ds[swipe_other(a)];
+
+    if (n > a->dcap) {
+        free(a->dbuf);
+        free(a->dtmp);
+        a->dbuf = sc_xmalloc(n * sizeof *a->dbuf);
+        a->dtmp = sc_xmalloc(n * sizeof *a->dtmp);
+        a->dcap = n;
+    }
+
+    relink(&vb, a->raster, B->raster);
+    /* Side A is the live dataset, read straight from the app rather than out
+       of its slot: the slot's colour fields are deliberately stale while the
+       difference borrows the colormap, and save_dataset here would overwrite
+       the very state that turning the difference off restores. */
+    sc_render_values(a->dbuf, a->img.w, a->img.h, a->cache, a->raster, &va);
+    sc_render_values(a->dtmp, a->img.w, a->img.h, B->cache, B->raster, &vb);
+
+    for (i = 0; i < n; i++) a->dbuf[i] -= a->dtmp[i];
+}
+
 void sc_app_render(sc_app *a)
 {
     sc_render_opts o;
 
     render_opts(a, &o);
+    if (a->diff && a->nds > 1) {
+        render_diff(a);
+        sc_render_from_values(&a->img, a->dbuf, &o);
+        draw_overlays(a, &o);
+        draw_histogram(a);
+        draw_region(a);
+        sc_render_prefetch(a->cache, a->raster, &a->view);
+        a->pending = sc_cache_pending(a->cache);
+        return;
+    }
     if (a->swipe && a->nds > 1) {
         int split = swipe_column(a);
         int y;

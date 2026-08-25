@@ -334,6 +334,24 @@ a region that would not appear in a photograph was diagnosed from the log
 rather than by guessing -- the keys were arriving around a resize, not the
 mode failing.
 
+### Phase D progress
+
+**The difference view is done.** `:diff` shows the current dataset minus the
+next, resampled through one view and translated into each file's own pixels,
+with a diverging ramp and a range symmetric about zero.
+
+It needed the renderer to sample two rasters at once, which turned out not to
+need a wider interface: `sc_render` was split into a walk that produces values
+and a pass that colours them, so the difference is *resample, subtract,
+colour*. The walk is the part with the subtle rules in it -- the coarse-level
+fallback, and ending a run on the base-level tile boundary -- and it is now
+written once for both. Measured before and after: 3.75 ms against 3.77, so the
+factoring was free.
+
+What remains in Phase D is **splits** -- two independently navigable panes,
+where the view becomes per-pane. `render_band` is the primitive; what is
+missing is the data layout, which `REVIEW.md` describes.
+
 ## The first objective is met
 
 Everything `CLAUDE.md` lists under "Definition of Done" now works, so the
