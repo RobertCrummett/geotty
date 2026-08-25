@@ -539,9 +539,20 @@ this file is version-controlled.
   looks like. Windows Terminal 1.22 did add CSI 14t support, and the
   reply that comes back is nominal -- see the table above, which was written
   after this line and contradicts the explanation it used to carry.
-- **`passthru` reports drawn/not-drawn from the cursor position**, which ConPTY
-  answers itself, so those verdicts are meaningless on Windows. The
-  sequence-class round trip it also measures is sound.
+- ~~**`passthru` reports drawn/not-drawn from the cursor position**, which
+  ConPTY answers itself, so those verdicts are meaningless on Windows.~~ Half
+  right, and the half that was wrong was the dangerous half: the tool was
+  printing "never draws: this protocol is unavailable here" about a protocol
+  that draws. On WezTerm the iTerm2 image reports a cursor that stayed put,
+  and photographs of that same terminal show it drawn perfectly.
+
+  Not meaningless, though. A cursor that *moves* is proof the image was
+  decoded and given room -- nothing else moves it. A cursor that stays is
+  simply no evidence either way. So the tool now reports the measurement it
+  actually takes, says in its own output which way the inference runs, and
+  names the counterexample rather than leaving somebody to rediscover it.
+  For Sixel the cursor and the photograph have agreed everywhere this has been
+  run; for APC and OSC images, only the photograph settles it.
 - **Sixel support is read from a DA1 that ConPTY writes**, so the answer
   describes ConPTY rather than the terminal.
 

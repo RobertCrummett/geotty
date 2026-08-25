@@ -15,12 +15,20 @@
  *                was reached and the sequence was not.  That distinguishes
  *                "dropped" from "still thinking".
  *
- *   did it draw  An inline image moves the cursor.  So: home the cursor, draw
- *                a small image *without* the flag that suppresses cursor
- *                movement, then ask where the cursor is with CSI 6n.  If it
- *                moved, the terminal decoded and drew the image.  That is the
- *                whole question, answered by the program rather than by eye,
- *                and it works the same way for Kitty, Sixel and iTerm2.
+ *   did it draw  An inline image usually moves the cursor.  So: home the
+ *                cursor, draw a small image *without* the flag that
+ *                suppresses cursor movement, then ask where the cursor is
+ *                with CSI 6n.
+ *
+ *                A cursor that moved is proof the image was decoded and given
+ *                room.  A cursor that stayed is not proof of the opposite,
+ *                and the tool now says so rather than printing "never draws":
+ *                on WezTerm the iTerm2 protocol reports a cursor that stayed
+ *                while photographs of that terminal show the image drawn
+ *                perfectly.  Whatever answers CSI 6n on Windows does not
+ *                account for every kind of inline image.  For Sixel the two
+ *                have agreed everywhere this has been run; for APC and OSC
+ *                images, only a photograph settles it.
  *
  * Repeating the draw at increasing sizes finds a length limit if there is
  * one, which is the difference between "this protocol cannot work here" and
@@ -347,7 +355,8 @@ static void draw_series(const char *name, img_fn fn)
 
         say("    %4dx%-4d %8zu bytes out   cursor row %-3d %s%s",
             SIZE[i][0], SIZE[i][1], bytes, row,
-            row == 0 ? "no answer" : row == 1 ? "NOT DRAWN" : "drew",
+            row == 0 ? "no answer"
+                     : row == 1 ? "cursor stayed" : "cursor moved",
             sc_console_write_dropped() > dropped ? "  [WRITE TRUNCATED]" : "");
         dropped = sc_console_write_dropped();
 
@@ -362,8 +371,9 @@ static void draw_series(const char *name, img_fn fn)
 
     /* The verdict, in one line, because this is the whole point of the run. */
     if (!best && !worst) say("    => no answer at any size");
-    else if (!best)      say("    => never draws: this protocol is unavailable here");
-    else if (!worst)     say("    => draws at every size tested");
+    else if (!best)      say("    => the cursor never moved -- which is weaker "
+                             "than \"never draws\"; see below");
+    else if (!worst)     say("    => the cursor moved at every size tested");
     else                 say("    => LENGTH LIMIT: draws at %zu bytes, not at %zu."
                              "  Chunking would fix it.", best, worst);
 }
@@ -396,15 +406,25 @@ int main(void)
     geometry();
 
     say("");
-    say("did it draw? -- an inline image moves the cursor, so we ask CSI 6n");
+    say("did it draw? -- an inline image usually moves the cursor, so we ask");
+    say("CSI 6n.  Read the answer carefully; the note underneath says why.");
     draw_series("kitty  (APC)", img_kitty);
     draw_series("sixel  (DCS)", img_sixel);
     draw_series("iterm2 (OSC)", img_iterm);
 
     say("");
-    say("cursor row 1 means the terminal consumed the sequence and drew nothing;");
-    say("a size that draws below a size that does not is a length limit, and");
-    say("means the protocol works but a frame has to be chunked to fit it.");
+    say("A cursor that moves is proof the image was decoded and given room.");
+    say("A cursor that stays is NOT proof of the opposite, and this is the one");
+    say("thing to know before believing a line above: on WezTerm the iTerm2");
+    say("protocol reports a cursor that stayed, and photographs of the same");
+    say("terminal show the image drawn perfectly.  Whatever answers CSI 6n on");
+    say("Windows does not account for every kind of inline image, so for APC");
+    say("and OSC images only a photograph settles it -- tools/shot.ps1 takes");
+    say("one.  For Sixel the two have agreed everywhere it has been tried.");
+    say("");
+    say("A size whose cursor moves below a size whose cursor does not is a");
+    say("length limit, and means the protocol works but a frame has to be");
+    say("chunked to fit it.");
     say("");
 
     /* Only now is it safe to put anything on the screen.  Also written to a

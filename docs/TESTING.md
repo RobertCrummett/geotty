@@ -545,14 +545,20 @@ Second, it repeats an image draw at five sizes, because a protocol that draws
 a small image and not a large one has a length limit rather than a support
 problem -- and a length limit is fixable by chunking.
 
-**Its drawn/not-drawn verdicts are not trustworthy on Windows and should be
-ignored.** They work by homing the cursor, drawing without the flag that
-suppresses cursor movement, and asking `CSI 6n` where the cursor ended up --
-on the assumption that only the terminal can answer. ConPTY answers `CSI 6n`
-itself, from its own screen model, so the measurement describes ConPTY rather
-than the terminal and reported "NOT DRAWN" for images that were plainly on the
-screen. The sequence-class round trip above is unaffected. Use `shot.ps1` to
-decide whether something drew.
+**Its cursor verdicts run in one direction only.** They work by homing the
+cursor, drawing without the flag that suppresses cursor movement, and asking
+`CSI 6n` where the cursor ended up. A cursor that *moved* is proof the image
+was decoded and given room -- nothing else moves it, and that direction is
+sound. A cursor that stayed is no evidence either way: on WezTerm the iTerm2
+image reports a cursor that stayed put, and photographs of that terminal show
+it drawn perfectly.
+
+The tool used to print "never draws: this protocol is unavailable here" on
+that reading, which is a false statement about a working protocol and is
+worse than no measurement. It now reports the movement it measured, says
+which way the inference runs, and names that counterexample in its own
+output. For Sixel the cursor and the photograph have agreed everywhere this
+has been run; for APC and OSC images, use `shot.ps1` and look.
 
 The report also flags `[WRITE TRUNCATED]` if the payload never fully left the
 process, which otherwise looks exactly like a terminal ignoring it.
