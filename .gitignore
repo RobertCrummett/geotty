@@ -23,3 +23,6 @@
 
 # A clone that lives here for reference, not a part of this project.
 /resources/pygdb/
+
+# scratch from the hunk picker in tools/, never part of a change.
+/.pick.patch

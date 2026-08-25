@@ -2414,6 +2414,68 @@ static void test_narrow_info(void)
     remove(TMPFILE);
 }
 
+/* Changing backend must not silently zoom the picture.
+ *
+ * Found in mintty, which is the first terminal where the automatic choice
+ * lands on a text backend -- WezTerm and Windows Terminal both draw iTerm2
+ * images, so the switch there is between two backends whose cell is the
+ * terminal's own and nothing moves.  In mintty the cell went from 9x17 to
+ * 2x2, the pixel aspect changed with it, and by the time the frame noticed
+ * the framebuffer had shrunk from 1000x300 to 200x30 the view no longer
+ * looked fitted.  So it was not refitted, and kept a scale computed for a
+ * framebuffer five times wider: a fifth of the survey stretched across the
+ * whole window, measured at 77% of it coloured where every other backend
+ * measured 23%.  It looked like a broken renderer.
+ *
+ * `:gfx` is the same code path -- sync_cell_size -- so this needs no
+ * terminal. */
+static void test_backend_change_keeps_the_fit(void)
+{
+    sc_app a;
+    double zoomed;
+
+    sc_test_group("changing backend keeps the picture fitted");
+
+    write_ramp(TMPFILE, 512, 512);
+    if (open_app(&a) != 0) return;
+
+    keys(&a, "gg");                     /* the whole dataset */
+    draw_frame(&a);
+    CHECK(sc_view_is_fit_scale(&a.view, a.raster->width, a.raster->height));
+
+    /* Each of these has a different subcell grid, so each changes the pixel
+       aspect -- which is what the fit has to survive. */
+    CHECK(sc_app_command(&a, "gfx quadrant") == 0);
+    draw_frame(&a);
+    CHECK(sc_view_is_fit_scale(&a.view, a.raster->width, a.raster->height));
+
+    CHECK(sc_app_command(&a, "gfx sextant") == 0);
+    draw_frame(&a);
+    CHECK(sc_view_is_fit_scale(&a.view, a.raster->width, a.raster->height));
+
+    CHECK(sc_app_command(&a, "gfx ansi") == 0);
+    draw_frame(&a);
+    CHECK(sc_view_is_fit_scale(&a.view, a.raster->width, a.raster->height));
+
+    /* The other half of the rule: a view somebody has zoomed is left where
+       they put it.  Only what was whole stays whole. */
+    /* Three steps, not two.  Two is a factor of exactly two, which is also
+       what the framebuffer width changes by between these two backends -- so
+       the zoomed scale would land on the new fit scale and the last check
+       below would pass for the wrong reason. */
+    keys(&a, "===");                    /* = zooms in; + is not a key */
+    draw_frame(&a);
+    CHECK(!sc_view_is_fit_scale(&a.view, a.raster->width, a.raster->height));
+    zoomed = a.view.scale;
+    CHECK(sc_app_command(&a, "gfx quadrant") == 0);
+    draw_frame(&a);
+    CHECK(a.view.scale == zoomed);
+    CHECK(!sc_view_is_fit_scale(&a.view, a.raster->width, a.raster->height));
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_cell_override(void)
 {
     sc_app a;
@@ -5352,6 +5414,7 @@ void sc_tests_interaction(void)
     test_status_is_live();
     test_narrow_status();
     test_narrow_info();
+    test_backend_change_keeps_the_fit();
     test_cell_override();
     test_every_command_implemented();
     test_every_option_documented();

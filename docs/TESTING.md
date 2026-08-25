@@ -963,7 +963,7 @@ the ways one can be spelled on Windows are not obvious:
 | a directory | `it is a directory` |
 | `nul`, `con` | `not a file -- Windows keeps names like CON and NUL...` |
 | a file another program holds | `another program has it open` |
-| a file that is not a raster | `not a scintilla raster or a TIFF` |
+| a file that is not a raster | `not a raster this program reads` |
 | a name that is not there | `no such file` |
 | an empty name | `empty file name (an unset variable...)` |
 
@@ -1088,6 +1088,33 @@ What it found, in order of how much it mattered:
   worth knowing before something does
 - `CSI 14t`, `16t` and `18t` all agree with each other -- a 9x17 cell -- which
   is more than Windows Terminal manages
+
+Running the whole backend matrix there -- `tools\matrix.ps1 -Terminal mintty`
+-- then found two more, both of which only a third terminal could find:
+
+- **The automatic choice drew the survey stretched across the whole window.**
+  It measured 76.8% of the window coloured where every other backend measured
+  23%, and photographed as a fifth of the raster smeared over a 3.5:1 area.
+  mintty is the first terminal where the automatic choice lands on a *text*
+  backend -- WezTerm and Windows Terminal both draw iTerm2 images, so the
+  switch there is between two backends whose cell is the terminal's own and
+  nothing moves. Here the cell went from 9x17 to 2x2, the pixel aspect changed
+  with it, and by the time the frame noticed the framebuffer had shrunk from
+  1000x300 to 200x30 the view no longer looked fitted, so it was not refitted
+  and kept the old scale. `sync_cell_size` now asks whether the view was
+  framing the whole dataset *before* it changes the aspect, and refits if it
+  was. A view somebody had zoomed is left alone. Checked by `:gfx`, which is
+  the same code path and needs no terminal
+- **`--gfx iterm` drew nothing and said nothing.** The blind-backend warning
+  knew three cases and one of them was "Windows Terminal has no iTerm2
+  images", which is a fact about one terminal standing in for the rule. The
+  rule is the one `terminal_draws_osc_images` already applies, and it now
+  names the terminal that answered: `iterm may not draw: mintty has no iTerm2
+  images -- :gfx quadrant`
+
+Both fixes landed in commit `3ddec37` rather than in a commit of their own:
+they were sitting uncommitted in a shared tree when another agent staged the
+directory. The test and this entry are the record of what they are.
 
 ## Asking the terminal instead of looking at it
 
