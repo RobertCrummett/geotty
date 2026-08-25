@@ -452,7 +452,8 @@ Then the viewer itself:
 
 - The dataset appears immediately, filling the window, with the nodata hole
   visible in grey.
-- `hjkl` pans smoothly, `HJKL` pans faster, `5j` moves five steps.
+- `hjkl` pans smoothly, `5j` moves five steps, `.` repeats, and Ctrl-F
+  moves a whole page.
 - `+` and `-` zoom about the centre; the status line's coordinate readout
   tracks the centre.
 - `gg` returns to the full extent from anywhere.

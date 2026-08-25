@@ -25,4 +25,9 @@ void sc_log(const char *fmt, ...);
 
 int sc_log_enabled(void);
 
+/* Where it is being written, or NULL.  The viewer says so when asked,
+   which is the difference between "logging is on" and a file you can
+   actually find afterwards. */
+const char *sc_log_path(void);
+
 #endif /* SC_LOG_H */

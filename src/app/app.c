@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/help.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -11,7 +12,7 @@
 #include "util/util.h"
 
 #define PAN_STEP      0.10   /* fraction of the viewport for h/j/k/l */
-#define PAN_STEP_FAST 0.50   /* for H/J/K/L                          */
+#define PAN_PAGE      1.00   /* a whole screen: Ctrl-F/B, PgUp/Dn, shift-arrow */
 #define ZOOM_STEP     1.4142135623730951   /* one octave in two presses */
 
 static void status(sc_app *a, const char *fmt, ...)
@@ -277,6 +278,127 @@ static int parse_double(const char *s, double *out)
     return 0;
 }
 
+/* Folds `src` to `width` columns, breaking at spaces and keeping the
+   indentation of the line being broken.
+ *
+ * Truncating instead would be four lines rather than thirty, and would lose
+ * text silently in a narrow window -- which is the one situation where
+ * somebody is most likely to be reading the help on a machine they do not
+ * control. */
+static void wrap_into(sc_buf *dst, const char *src, size_t len, int width)
+{
+    const char *p = src, *end = src + len;
+
+    if (width < 8) width = 8;
+
+    while (p < end) {
+        const char *nl = memchr(p, '\n', (size_t)(end - p));
+        const char *stop = nl ? nl : end;
+        int         indent = 0;
+
+        while (p + indent < stop && p[indent] == ' ' && indent < width / 2)
+            indent++;
+
+        if (stop - p <= width) {
+            sc_buf_append(dst, p, (size_t)(stop - p));
+            sc_buf_append(dst, "\n", 1);
+        } else {
+            int first = 1;
+            while (p < stop) {
+                int avail = width - (first ? 0 : indent);
+                const char *brk;
+
+                if (!first) {
+                    int k;
+                    for (k = 0; k < indent; k++) sc_buf_append(dst, " ", 1);
+                    while (p < stop && *p == ' ') p++;   /* no leading gap */
+                }
+                if (stop - p <= avail) {
+                    sc_buf_append(dst, p, (size_t)(stop - p));
+                    sc_buf_append(dst, "\n", 1);
+                    break;
+                }
+                /* Back up to a space; if there is none, break mid-word
+                   rather than overflowing. */
+                brk = p + avail;
+                while (brk > p && *brk != ' ') brk--;
+                if (brk == p) brk = p + avail;
+
+                sc_buf_append(dst, p, (size_t)(brk - p));
+                sc_buf_append(dst, "\n", 1);
+                p = brk;
+                first = 0;
+            }
+        }
+        if (!nl) break;
+        p = nl + 1;
+    }
+}
+
+/* Renders the open topic into the panel buffer, wrapped to the window, and
+ * counts the lines it came to.
+ *
+ * The text is generated rather than stored so that the help and the command
+ * table cannot disagree; the cost is a few kilobytes of formatting, paid when
+ * the panel opens or the window changes width. */
+static void render_help(sc_app *a)
+{
+    sc_buf raw;
+    int    width = a->term.cols - 2, i;
+
+    if (width < 20) width = 20;
+
+    memset(&raw, 0, sizeof raw);
+    if (a->help_which) sc_help_render((const sc_help_topic *)a->help_which, &raw);
+    else               sc_help_render_index(&raw);
+
+    a->help.len = 0;
+    wrap_into(&a->help, (const char *)raw.data, raw.len, width);
+    sc_buf_free(&raw);
+
+    a->help_width = width;
+    a->help_lines = 0;
+    for (i = 0; i < (int)a->help.len; i++)
+        if (a->help.data[i] == '\n') a->help_lines++;
+}
+
+static int open_help(sc_app *a, const char *topic)
+{
+    const char *amb[12];
+    int         namb = 0, i;
+
+    a->help_top = 0;
+    a->help_which = NULL;
+
+    if (!*topic) {
+        /* the index */
+    } else {
+        const sc_help_topic *t = sc_help_resolve(topic, amb, &namb, 12);
+
+        if (!t) {
+            if (namb > 0) {
+                char list[160];
+                int  k = 0;
+                for (i = 0; i < namb && k < (int)sizeof list - 12; i++)
+                    k += snprintf(list + k, sizeof list - (size_t)k, "%s%s",
+                                  i ? ", " : "", amb[i]);
+                status(a, "no help for %s -- did you mean %s", topic, list);
+            } else {
+                status(a, "no help for %s   (:h for the index)", topic);
+            }
+            return -1;
+        }
+        a->help_which = t;
+    }
+    (void)i;
+
+    render_help(a);
+    a->panel = SC_PANEL_HELP;
+    a->dirty = 1;
+    a->status[0] = 0;
+    return 0;
+}
+
 int sc_app_command(sc_app *a, const char *line)
 {
     char verb[32];
@@ -294,7 +416,31 @@ int sc_app_command(sc_app *a, const char *line)
 
     if (!*verb) return 0;
 
-    if (strcmp(verb, "q") == 0 || strcmp(verb, "quit") == 0) {
+    /* Abbreviations are resolved once, here, so every branch below can
+       compare against the canonical spelling and no command has to remember
+       its own short forms.  help.c owns which prefixes are allowed. */
+    {
+        const char       *amb[8];
+        int               namb = 0;
+        const sc_cmd_doc *cd = sc_cmd_resolve(verb, amb, &namb, 8);
+
+        if (!cd) {
+            if (namb > 0) {
+                char list[160];
+                int  i, k = 0;
+                for (i = 0; i < namb && k < (int)sizeof list - 12; i++)
+                    k += snprintf(list + k, sizeof list - (size_t)k, "%s%s",
+                                  i ? ", " : "", amb[i]);
+                status(a, "%s is ambiguous: %s", verb, list);
+            } else {
+                status(a, "unknown command: %s   (:h commands)", verb);
+            }
+            return -1;
+        }
+        snprintf(verb, sizeof verb, "%s", cd->name);
+    }
+
+    if (strcmp(verb, "quit") == 0) {
         a->quit = 1;
         return 0;
     }
@@ -403,7 +549,7 @@ int sc_app_command(sc_app *a, const char *line)
         status(a, "gfx %s", g->name);
         return 0;
     }
-    if (strcmp(verb, "write") == 0 || strcmp(verb, "w") == 0) {
+    if (strcmp(verb, "write") == 0) {
         char werr[256] = {0};
 
         if (!*rest) {
@@ -555,14 +701,26 @@ int sc_app_command(sc_app *a, const char *line)
         status(a, "band %d of %d", want, a->raster->nbands);
         return 0;
     }
-    if (strcmp(verb, "help") == 0) {
-        a->panel = SC_PANEL_HELP;
-        a->dirty = 1;
-        status(a, "any key returns");
+    if (strcmp(verb, "help") == 0) return open_help(a, rest);
+    if (strcmp(verb, "log") == 0) {
+        if (*rest) {
+            sc_log_open(rest);
+            if (!sc_log_path()) {
+                status(a, "cannot write %s", rest);
+                return -1;
+            }
+            sc_log("log opened from the command line");
+        }
+        status(a, sc_log_path() ? "logging to %s"
+                                : "not logging%s   (:h logging)",
+               sc_log_path() ? sc_log_path() : "");
         return 0;
     }
 
-    status(a, "unknown command: %s", verb);
+    /* Unreachable: sc_cmd_resolve above rejects anything not in the table.
+       Kept so that adding a command to help.c and forgetting to implement it
+       says so rather than silently doing nothing. */
+    status(a, "%s is documented but not implemented", verb);
     return -1;
 }
 
@@ -586,6 +744,24 @@ static void zoom_centre(sc_app *a, double factor, int count)
 }
 
 static void handle_char(sc_app *a, int ch, int mods);
+static void help_key(sc_app *a, int ch, int mods);
+
+/* Which actions `.` will replay.  Everything that changes what is on screen,
+   and nothing that opens something expecting a further keystroke: repeating a
+   half-typed mark or a command prompt would replay an intention, not an
+   action. */
+static int is_repeatable(int ch, int mods)
+{
+    if (mods & SC_MOD_CTRL) return ch == 'f' || ch == 'b';
+    switch (ch) {
+    case '.': case ':': case 'q':          /* the repeat itself, and exits  */
+    case 'm': case '\'': case 'g':          /* awaiting a second keystroke   */
+    case 'I':                              /* a panel, dismissed by any key */
+        return 0;
+    default:
+        return ch > 0x20;
+    }
+}
 
 static void handle_pending(sc_app *a, int ch)
 {
@@ -625,8 +801,10 @@ static void handle_char(sc_app *a, int ch, int mods)
 {
     int count = a->count;
 
-    /* The panel is a held key away from anything else, so it takes the next
-       keystroke whatever it is -- including q, which should still quit. */
+    /* The metadata panel is a held key away from anything else, so it takes
+       the next keystroke whatever it is -- including q, which should still
+       quit.  The manual is different: it scrolls. */
+    if (a->panel == SC_PANEL_HELP) { help_key(a, ch, mods); return; }
     if (a->panel) {
         a->panel = SC_PANEL_NONE;
         a->dirty = 1;
@@ -641,10 +819,26 @@ static void handle_char(sc_app *a, int ch, int mods)
     a->count = 0;
     a->status[0] = 0;
 
+    /* `.` replays the last action, which is how far-travel works now that no
+       key means "the same thing, but more".  A count on the `.` itself wins
+       over the remembered one, as it does in vim: 3j then 10. moves ten. */
+    if (ch == '.' && !(mods & SC_MOD_CTRL)) {
+        if (!a->rep_ch) { status(a, "nothing to repeat"); return; }
+        ch    = a->rep_ch;
+        mods  = a->rep_mods;
+        count = count > 0 ? count : a->rep_count;
+    } else if (is_repeatable(ch, mods)) {
+        a->rep_ch    = ch;
+        a->rep_mods  = mods;
+        a->rep_count = count;
+    }
+
     if (mods & SC_MOD_CTRL) {
         switch (ch) {
         case 'c': a->quit = 1; return;
         case 'l': a->dirty = 1; a->gfx->clear(a->gfx, &a->out); return;
+        case 'f': pan(a, 0,  PAN_PAGE, count); return;
+        case 'b': pan(a, 0, -PAN_PAGE, count); return;
         default:  return;
         }
     }
@@ -652,17 +846,16 @@ static void handle_char(sc_app *a, int ch, int mods)
     switch (ch) {
     case 'q': a->quit = 1; break;
 
+    /* Distance is a count -- 10j -- and `.` repeats.  There is deliberately
+       no shifted pan key: shift changes what a key does here, it never means
+       the same thing with a bigger number in it. */
     case 'h': pan(a, -PAN_STEP, 0, count); break;
     case 'l': pan(a,  PAN_STEP, 0, count); break;
     case 'k': pan(a, 0, -PAN_STEP, count); break;
     case 'j': pan(a, 0,  PAN_STEP, count); break;
-    case 'H': pan(a, -PAN_STEP_FAST, 0, count); break;
-    case 'L': pan(a,  PAN_STEP_FAST, 0, count); break;
-    case 'K': pan(a, 0, -PAN_STEP_FAST, count); break;
-    case 'J': pan(a, 0,  PAN_STEP_FAST, count); break;
 
-    case '+': case '=': zoom_centre(a, 1.0 / ZOOM_STEP, count); break;
-    case '-': case '_': zoom_centre(a, ZOOM_STEP, count); break;
+    case '=': zoom_centre(a, 1.0 / ZOOM_STEP, count); break;
+    case '-': zoom_centre(a, ZOOM_STEP, count); break;
 
     case 'g': a->pending_op = 'g'; break;
     case 'G': a->view.scale = 1.0; after_move(a); break;
@@ -685,14 +878,14 @@ static void handle_char(sc_app *a, int ch, int mods)
         else
             status(a, "swipe off");
         break;
-    case '<': case ',':
+    case '<':
         if (a->swipe) {
             a->swipe_at -= 0.05 * (count > 0 ? count : 1);
             if (a->swipe_at < 0.02) a->swipe_at = 0.02;
             a->dirty = 1;
         }
         break;
-    case '>': case '.':
+    case '>':
         if (a->swipe) {
             a->swipe_at += 0.05 * (count > 0 ? count : 1);
             if (a->swipe_at > 0.98) a->swipe_at = 0.98;
@@ -742,8 +935,6 @@ static void handle_char(sc_app *a, int ch, int mods)
         a->cmdline[0] = 0;
         break;
 
-    case '?': sc_app_command(a, "help"); break;
-
     default: break;
     }
 }
@@ -767,6 +958,28 @@ static void handle_cmdline(sc_app *a, const sc_input_event *ev)
                 unsigned char c = (unsigned char)a->cmdline[--a->cmdlen];
                 a->cmdline[a->cmdlen] = 0;
                 if ((c & 0xc0) != 0x80) break;
+            }
+            return;
+        }
+        if (ev->ch == SC_K_TAB) {
+            /* Completes the verb only.  Completing a filename would be a
+               second, larger job -- the shell already does that for the
+               command line, and :write is the only place it would help. */
+            const char *amb[12];
+            int n;
+
+            if (strchr(a->cmdline, ' ')) return;   /* past the verb */
+            n = sc_cmd_complete(a->cmdline, (int)sizeof a->cmdline, amb, 12);
+            a->cmdlen = (int)strlen(a->cmdline);
+            if (n == 0) {
+                status(a, "no command starts with %s", a->cmdline);
+            } else if (n > 1) {
+                char list[160];
+                int  i, k = 0;
+                for (i = 0; i < n && k < (int)sizeof list - 12; i++)
+                    k += snprintf(list + k, sizeof list - (size_t)k, "%s%s",
+                                  i ? " " : "", amb[i]);
+                status(a, "%s", list);
             }
             return;
         }
@@ -869,12 +1082,26 @@ static void handle_event(sc_app *a, const sc_input_event *ev)
         break;
     case SC_EV_SPECIAL:
         switch (ev->ch) {
-        case SC_K_LEFT:  handle_char(a, ev->mods & SC_MOD_SHIFT ? 'H' : 'h', 0); break;
-        case SC_K_RIGHT: handle_char(a, ev->mods & SC_MOD_SHIFT ? 'L' : 'l', 0); break;
-        case SC_K_UP:    handle_char(a, ev->mods & SC_MOD_SHIFT ? 'K' : 'k', 0); break;
-        case SC_K_DOWN:  handle_char(a, ev->mods & SC_MOD_SHIFT ? 'J' : 'j', 0); break;
-        case SC_K_PGUP:  pan(a, 0, -PAN_STEP_FAST, 0); break;
-        case SC_K_PGDN:  pan(a, 0,  PAN_STEP_FAST, 0); break;
+        /* Shift moves by a page -- a named unit, one whole screen -- rather
+           than doing what the bare arrow does with a bigger number. */
+        case SC_K_LEFT:
+            if (ev->mods & SC_MOD_SHIFT) pan(a, -PAN_PAGE, 0, a->count);
+            else                         handle_char(a, 'h', 0);
+            break;
+        case SC_K_RIGHT:
+            if (ev->mods & SC_MOD_SHIFT) pan(a,  PAN_PAGE, 0, a->count);
+            else                         handle_char(a, 'l', 0);
+            break;
+        case SC_K_UP:
+            if (ev->mods & SC_MOD_SHIFT) pan(a, 0, -PAN_PAGE, a->count);
+            else                         handle_char(a, 'k', 0);
+            break;
+        case SC_K_DOWN:
+            if (ev->mods & SC_MOD_SHIFT) pan(a, 0,  PAN_PAGE, a->count);
+            else                         handle_char(a, 'j', 0);
+            break;
+        case SC_K_PGUP:  pan(a, 0, -PAN_PAGE, a->count); break;
+        case SC_K_PGDN:  pan(a, 0,  PAN_PAGE, a->count); break;
         /* Tab is the byte 0x09, which is also Ctrl-I; the parser resolves it
            to SC_K_TAB before the Ctrl-letter rule, so this is where both
            spellings arrive. */
@@ -886,7 +1113,10 @@ static void handle_event(sc_app *a, const sc_input_event *ev)
             if (a->nds > 1) sc_app_command(a, "prev");
             break;
         case SC_K_HOME:  fit_view(a); after_move(a); break;
-        case SC_K_ESC:   a->count = 0; a->pending_op = 0; a->status[0] = 0; break;
+        case SC_K_ESC:
+            if (a->panel) { a->panel = SC_PANEL_NONE; break; }
+            a->count = 0; a->pending_op = 0; a->status[0] = 0;
+            break;
         default: break;
         }
         break;
@@ -1059,53 +1289,100 @@ static void draw_info(sc_app *a, sc_buf *out)
     #undef INFO
 }
 
-/* Every key and command, on one screen.  A viewer whose vocabulary is only in
-   its README is one the user has to leave to learn. */
+/* The manual, scrolled.
+ *
+ * The text was rendered into a->help when the panel was opened; this walks it
+ * and prints the visible window of lines.  Long lines are truncated rather
+ * than wrapped: help.c wraps its bodies to 72 columns, so truncation only
+ * bites in a window narrower than that, and a hard cut is easier to recognise
+ * as "your window is too narrow" than a ragged rewrap would be. */
 static void draw_help(sc_app *a, sc_buf *out)
 {
-    /* Kept inside fifty columns and seventeen lines on purpose: a help
-       screen that needs a big window is no help in a small one, and the
-       first version of this was truncated on both axes in an ordinary
-       terminal. */
-    /* Inside forty-four columns and nineteen lines on purpose: printed from
-       column three and truncated at cols - 4, that is the widest that
-       survives a forty-eight column terminal.  The first two versions of
-       this were cut off on both axes in an ordinary window -- which the
-       photograph showed and the line count had not. */
-    static const char *LINES[] = {
-        "  scintilla",
-        "",
-        "  h j k l  pan        H J K L  faster",
-        "  5j 12l   count      + -      zoom",
-        "  gg       fit        G        1:1",
-        "  c C      colormap   i        invert",
-        "  a        auto 2-98% A        full range",
-        "  [ ] { }  contrast window",
-        "  p        degrees    b        colour bar",
-        "  I        file info  x        recentre",
-        "  m{k} '{k}  marks    Ctrl-L   redraw",
-        "  tab      next file  w        swipe two",
-        "  < >      move the swipe line  :  command",
-        "  q        quit",
-        "",
-        "  :write FILE.png  :info  :band N  :next :prev",
-        "  :crs latlon|file  :cmap NAME  :bar",
-        "  :range MIN MAX  :auto LO HI  :fit",
-        "  :zoom S  :goto 27.3S 147.3E  :gfx NAME",
-        "  mouse: wheel zooms, drag pans"
-    };
-    /* From the first row, unlike the metadata panel: nineteen lines and a
-       status line is exactly a twenty-row terminal, and losing the last line
-       of the help to a margin would be a poor joke. */
-    int row = 1;
-    size_t i;
+    int         rows = a->term.rows - 1;   /* the status line keeps one */
+    int         row = 1, line = 0;
+    const char *p = (const char *)a->help.data;
+    const char *end = p + a->help.len;
 
+    if (rows < 1) rows = 1;
     sc_term_clear(out);
-    for (i = 0; i < sizeof LINES / sizeof LINES[0]; i++) {
-        if (row >= a->term.rows) break;
-        sc_term_move(out, row++, 3);
-        sc_buf_printf(out, "%.*s", a->term.cols - 4, LINES[i]);
+
+    /* The text was wrapped to this width when the topic was opened; a resize
+       since then means doing it again. */
+    if (a->help_width != a->term.cols - 2) render_help(a);
+
+    while (p < end && row <= rows) {
+        const char *nl = memchr(p, '\n', (size_t)(end - p));
+        size_t      len = nl ? (size_t)(nl - p) : (size_t)(end - p);
+
+        if (line++ >= a->help_top) {
+            /* Bounded by the line as well: %.*s given only a column count
+               would run straight through the newline and print the next line
+               too. */
+            sc_term_move(out, row++, 1);
+            sc_buf_printf(out, "%.*s", (int)len, p);
+        }
+        if (!nl) break;
+        p = nl + 1;
     }
+
+    /* Say so when there is more, because a help screen that silently ends
+       mid-sentence reads as a bug in the help rather than a short window.
+       The footer is written last and truncated to the window, so it can
+       never wrap and scroll the screen out from under itself. */
+    {
+        char foot[160];
+        int  max = a->term.cols - 2;
+
+        if (a->help_top + rows < a->help_lines)
+            snprintf(foot, sizeof foot,
+                     "  -- more --  j k scroll, Ctrl-F/B page, q closes  "
+                     "(%d/%d)", a->help_top + rows, a->help_lines);
+        else
+            snprintf(foot, sizeof foot,
+                     "  q closes   :h for the index");
+        if (max < 0) max = 0;
+        if (max > (int)strlen(foot)) max = (int)strlen(foot);
+        sc_term_move(out, a->term.rows, 1);
+        sc_buf_printf(out, "%.*s", max, foot);
+    }
+}
+
+/* Keys while the manual is up.  Only scrolling and leaving: a help screen
+   that quietly changed the colormap because you pressed c to scroll would be
+   a poor way to learn what c does. */
+static void help_key(sc_app *a, int ch, int mods)
+{
+    int page = a->term.rows - 2;
+    int last = a->help_lines - (a->term.rows - 1);
+    int n = a->count > 0 ? a->count : 1;
+
+    if (page < 1) page = 1;
+    if (last < 0) last = 0;
+
+    if (mods & SC_MOD_CTRL) {
+        if (ch == 'f') a->help_top += page * n;
+        else if (ch == 'b') a->help_top -= page * n;
+        a->count = 0;
+        a->help_top = SC_CLAMP(a->help_top, 0, last);
+        a->dirty = 1;
+        return;
+    }
+    if (ch >= '1' && ch <= '9') { a->count = a->count * 10 + (ch - '0'); return; }
+    if (ch == '0' && a->count)  { a->count *= 10; return; }
+
+    switch (ch) {
+    case 'q': case SC_K_ESC: a->panel = SC_PANEL_NONE; break;
+    case 'j': a->help_top += n; break;
+    case 'k': a->help_top -= n; break;
+    case 'G': a->help_top = last; break;
+    case 'g': a->help_top = 0; break;
+    case ':': a->panel = SC_PANEL_NONE;
+              a->cmd_mode = 1; a->cmdlen = 0; a->cmdline[0] = 0; break;
+    default:  break;
+    }
+    a->count = 0;
+    a->help_top = SC_CLAMP(a->help_top, 0, last);
+    a->dirty = 1;
 }
 
 /* How the renderer is asked to draw, in one place.
@@ -1230,7 +1507,11 @@ static void draw_frame(sc_app *a)
     } else {
         a->gfx->draw(a->gfx, &a->out, a->img.rgb, a->img.w, a->img.h);
     }
-    draw_status(a, &a->out);
+    /* The manual writes its own last line -- how far through it you are, and
+       how to leave.  The dataset's status line would overwrite exactly that,
+       which is how the first version of this shipped a help screen that
+       stopped mid-sentence with no sign there was more. */
+    if (a->panel != SC_PANEL_HELP) draw_status(a, &a->out);
     sc_term_flush(&a->out);
 
     a->frame_ms = (double)(sc_time_ns() - t0) / 1e6;
@@ -1574,6 +1855,7 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
 
 void sc_app_close(sc_app *a)
 {
+    sc_buf_free(&a->help);
     if (a->gfx) {
         if (a->term_active) {
             sc_buf_clear(&a->out);

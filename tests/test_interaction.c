@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "app/app.h"
+#include "app/help.h"
 #include "data/rvr.h"
 #include "test.h"
 #include "util/util.h"
@@ -46,6 +47,20 @@ static void write_ramp_at(const char *path, int64_t w, int64_t h,
 static void write_ramp(const char *path, int64_t w, int64_t h)
 {
     write_ramp_at(path, w, h, 100000.0, 200000.0, 10.0);
+}
+
+
+/* Does `needle` appear in the first `n` bytes?  sc_buf is not NUL terminated,
+   so strstr is not available here. */
+static int memmem_ascii(const void *hay, size_t n, const char *needle)
+{
+    const char *h = (const char *)hay;
+    size_t      m = strlen(needle), i;
+
+    if (m == 0 || n < m) return 0;
+    for (i = 0; i + m <= n; i++)
+        if (memcmp(h + i, needle, m) == 0) return 1;
+    return 0;
 }
 
 static int open_app(sc_app *a)
@@ -226,7 +241,7 @@ static void test_datasets(void)
 static void test_pan_zoom(void)
 {
     sc_app a;
-    double cx, cy, scale, d1, d5;
+    double cx, cy, scale, d1, d5, step;
 
     sc_test_group("keys: pan and zoom");
     if (open_app(&a) != 0) return;
@@ -262,15 +277,37 @@ static void test_pan_zoom(void)
     keys(&a, "12h");
     CHECK_NEAR(cx - a.view.cx, 12 * d1, 1e-9);
 
-    /* Shifted motions are the fast ones, and they are a fixed multiple. */
+    /* There is no shifted pan key at all -- that is the point of the rule.
+       A capital L must not move the view. */
     cx = a.view.cx;
     keys(&a, "L");
-    CHECK_NEAR(a.view.cx - cx, 5 * d1, 1e-9);
+    CHECK_NEAR(a.view.cx, cx, 1e-12);
 
-    /* Zoom: + magnifies, - shrinks, and they are exact inverses. */
+    /* `.` repeats the last action, which is what replaces the fast keys. */
+    cx = a.view.cx;
+    keys(&a, "l.");
+    CHECK_NEAR(a.view.cx - cx, 2 * d1, 1e-9);
+
+    /* A count on the repeat wins over the remembered one: 3l then 10. */
+    cx = a.view.cx;
+    keys(&a, "3l");
+    CHECK_NEAR(a.view.cx - cx, 3 * d1, 1e-9);
+    cx = a.view.cx;
+    keys(&a, "10.");
+    CHECK_NEAR(a.view.cx - cx, 10 * d1, 1e-9);
+
+    /* With no count the repeat keeps the one it was given.  Back to the
+       middle first: near the edge the clamp, not the binding, decides. */
+    a.view.cx = 128;
+    keys(&a, "3l");
+    cx = a.view.cx;
+    keys(&a, ".");
+    CHECK_NEAR(a.view.cx - cx, 3 * d1, 1e-9);
+
+    /* Zoom: = magnifies, - shrinks, and they are exact inverses. */
     a.view.cx = 128; a.view.cy = 128;
     scale = a.view.scale;
-    keys(&a, "+");
+    keys(&a, "=");
     CHECK(a.view.scale < scale);
     keys(&a, "-");
     CHECK_NEAR(a.view.scale, scale, 1e-9);
@@ -282,7 +319,7 @@ static void test_pan_zoom(void)
 
     /* Zoom keeps the viewport centre fixed. */
     a.view.cx = 100; a.view.cy = 70; a.view.scale = 2.0;
-    keys(&a, "+");
+    keys(&a, "=");
     CHECK_NEAR(a.view.cx, 100, 1e-9);
     CHECK_NEAR(a.view.cy, 70, 1e-9);
 
@@ -293,18 +330,34 @@ static void test_pan_zoom(void)
     CHECK_NEAR(a.view.scale, 256.0 / 48.0, 1e-9);
     CHECK_NEAR(a.view.cx, 128, 1e-9);
 
-    /* Arrow keys are the same motions; shift makes them fast. */
+    /* Arrow keys are the same motions; shift moves by a whole page, which
+       is a different unit rather than a bigger number of the same one.
+       At 1:1 a page fits inside the raster, so the clamp stays out of it. */
+    keys(&a, "G");
     a.view.cx = 128;
     keys(&a, "\x1b[C");
-    CHECK_NEAR(a.view.cx - 128, d1, 1e-9);
+    step = a.view.cx - 128;
+    CHECK(step > 0);
     a.view.cx = 128;
     keys(&a, "\x1b[1;2C");
-    CHECK_NEAR(a.view.cx - 128, 5 * d1, 1e-9);
+    CHECK_NEAR(a.view.cx - 128, 10 * step, 1e-9);   /* a page is ten steps */
+
+    /* Ctrl-F and Ctrl-B page too, which is how vim spells it, and they
+       are exact inverses. */
+    a.view.cy = 128;
+    keys(&a, "j");
+    step = a.view.cy - 128;
+    CHECK(step > 0);
+    a.view.cy = 128;
+    keys(&a, "\x06");
+    CHECK_NEAR(a.view.cy - 128, 10 * step, 1e-9);
+    keys(&a, "\x02");
+    CHECK_NEAR(a.view.cy, 128, 1e-9);
 
     /* Panning is bounded: the view cannot be lost off in empty space. */
-    for (int i = 0; i < 200; i++) keys(&a, "L");
+    for (int i = 0; i < 200; i++) keys(&a, "l");
     CHECK(a.view.cx < 256 + a.view.w * a.view.scale);
-    for (int i = 0; i < 400; i++) keys(&a, "H");
+    for (int i = 0; i < 400; i++) keys(&a, "h");
     CHECK(a.view.cx > -(a.view.w * a.view.scale));
 
     /* Zooming out is bounded too, so the dataset never becomes a speck. */
@@ -391,7 +444,7 @@ static void test_marks(void)
     a.view.cx = 60; a.view.cy = 70;
     keys(&a, "ma");
 
-    keys(&a, "LLJJ");
+    keys(&a, "lljj");
     CHECK(a.view.cx != 60 || a.view.cy != 70);
 
     keys(&a, "'a");
@@ -400,7 +453,7 @@ static void test_marks(void)
     CHECK_NEAR(a.view.scale, 1.0, 1e-12);
 
     /* Marks remember zoom as well as position. */
-    keys(&a, "+");
+    keys(&a, "=");
     keys(&a, "mb");
     keys(&a, "'a");
     CHECK_NEAR(a.view.scale, 1.0, 1e-12);
@@ -504,7 +557,8 @@ static void test_commands(void)
     CHECK(sc_app_command(&a, "   ") == 0);
 
     CHECK(sc_app_command(&a, "help") == 0);
-    CHECK(a.status[0] != 0);
+    CHECK(a.panel == SC_PANEL_HELP);
+    a.panel = SC_PANEL_NONE;
 
     /* Switching backend keeps the app alive. */
     CHECK(sc_app_command(&a, "gfx ansi") == 0);
@@ -1210,6 +1264,208 @@ static void test_gfx_output(void)
 
 /* ----------------------------------------------------------------- suite */
 
+
+/* The manual and the vocabulary.
+ *
+ * These are the tests that keep help.c honest: a command that exists but is
+ * undocumented, or an abbreviation that quietly starts meaning something else
+ * because a new command was added next to it, both fail here rather than in
+ * front of a user. */
+static void test_help(void)
+{
+    int i, n, j, m;
+    const sc_cmd_doc    *cmds = sc_cmd_table(&n);
+    const sc_help_topic *tops = sc_help_table(&m);
+    sc_app a;
+
+    sc_test_group("help and abbreviations");
+
+    /* Every command's declared abbreviation resolves to it, and nothing
+       shorter does.  This is the property that lets `least` be chosen by
+       hand: adding a colliding command breaks the build, not a user. */
+    for (i = 0; i < n; i++) {
+        char buf[32];
+        const sc_cmd_doc *got;
+        int len = (int)strlen(cmds[i].name);
+
+        CHECK(cmds[i].least >= 1 && cmds[i].least <= len);
+        CHECK(cmds[i].summary && cmds[i].summary[0]);
+        CHECK(cmds[i].args != NULL);
+
+        snprintf(buf, sizeof buf, "%.*s", cmds[i].least, cmds[i].name);
+        got = sc_cmd_resolve(buf, NULL, NULL, 0);
+        if (got != &cmds[i])
+            printf("  %s: %s resolves to %s\n", cmds[i].name, buf,
+                   got ? got->name : "nothing");
+        CHECK(got == &cmds[i]);
+
+        /* The full name always resolves to itself, even when it is a prefix
+           of another command. */
+        CHECK(sc_cmd_resolve(cmds[i].name, NULL, NULL, 0) == &cmds[i]);
+
+        /* One character shorter must not resolve to a different command --
+           it may resolve to nothing, which is the ambiguous case. */
+        if (cmds[i].least > 1) {
+            snprintf(buf, sizeof buf, "%.*s", cmds[i].least - 1, cmds[i].name);
+            got = sc_cmd_resolve(buf, NULL, NULL, 0);
+            CHECK(got == NULL || got == &cmds[i]);
+        }
+
+        /* No two commands share a name. */
+        for (j = i + 1; j < n; j++)
+            CHECK(strcmp(cmds[i].name, cmds[j].name) != 0);
+    }
+
+    /* Ambiguity is reported rather than guessed. */
+    {
+        const char *amb[8];
+        int namb = 0;
+        /* Neither bar nor band allows one letter, but the user should be
+           told which two they were short of rather than "unknown". */
+        CHECK(sc_cmd_resolve("b", amb, &namb, 8) == NULL);
+        CHECK(namb == 2);
+        CHECK(sc_cmd_resolve("ba", amb, &namb, 8) == NULL);
+        CHECK(namb == 2);
+        CHECK(sc_cmd_resolve("zz", amb, &namb, 8) == NULL);
+        CHECK(namb == 0);          /* short of nothing at all */
+        CHECK(sc_cmd_resolve("bar", NULL, NULL, 0) != NULL);
+        CHECK(strcmp(sc_cmd_resolve("bar", NULL, NULL, 0)->name, "bar") == 0);
+        CHECK(strcmp(sc_cmd_resolve("ban", NULL, NULL, 0)->name, "band") == 0);
+        CHECK(strcmp(sc_cmd_resolve("w", NULL, NULL, 0)->name, "write") == 0);
+        CHECK(strcmp(sc_cmd_resolve("q", NULL, NULL, 0)->name, "quit") == 0);
+        CHECK(strcmp(sc_cmd_resolve("h", NULL, NULL, 0)->name, "help") == 0);
+        CHECK(sc_cmd_resolve("zz", NULL, NULL, 0) == NULL);
+        CHECK(sc_cmd_resolve("", NULL, NULL, 0) == NULL);
+    }
+
+    /* Completion extends as far as the candidates agree and no further. */
+    {
+        char buf[32];
+        const char *amb[8];
+
+        snprintf(buf, sizeof buf, "ba");
+        CHECK(sc_cmd_complete(buf, sizeof buf, amb, 8) == 2);
+        CHECK(strcmp(buf, "ba") == 0);        /* bar and band diverge here */
+
+        snprintf(buf, sizeof buf, "ban");
+        CHECK(sc_cmd_complete(buf, sizeof buf, amb, 8) == 1);
+        CHECK(strcmp(buf, "band") == 0);
+
+        snprintf(buf, sizeof buf, "sw");
+        CHECK(sc_cmd_complete(buf, sizeof buf, amb, 8) == 1);
+        CHECK(strcmp(buf, "swipe") == 0);
+
+        snprintf(buf, sizeof buf, "zz");
+        CHECK(sc_cmd_complete(buf, sizeof buf, amb, 8) == 0);
+    }
+
+    /* Every topic renders, is reachable by its abbreviation, and says
+       something. */
+    for (i = 0; i < m; i++) {
+        char buf[32];
+        sc_buf out;
+
+        CHECK(tops[i].title && tops[i].title[0]);
+        CHECK(tops[i].body && tops[i].body[0]);
+        snprintf(buf, sizeof buf, "%.*s", tops[i].least, tops[i].name);
+        CHECK(sc_help_resolve(buf, NULL, NULL, 0) == &tops[i]);
+
+        memset(&out, 0, sizeof out);
+        sc_help_render(&tops[i], &out);
+        CHECK(out.len > 40);
+        /* The generated tables were substituted, not printed literally. */
+        CHECK(memmem_ascii(out.data, out.len, "@KEYS@") == 0);
+        CHECK(memmem_ascii(out.data, out.len, "@COMMANDS@") == 0);
+        sc_buf_free(&out);
+    }
+
+    /* Every command appears in the commands topic, so a command cannot be
+       added without showing up in the manual. */
+    {
+        sc_buf out;
+        memset(&out, 0, sizeof out);
+        sc_help_render_commands(&out);
+        for (i = 0; i < n; i++) {
+            char want[40];
+            snprintf(want, sizeof want, ":%.*s", cmds[i].least, cmds[i].name);
+            if (!memmem_ascii(out.data, out.len, want))
+                printf("  %s missing from the commands topic\n", cmds[i].name);
+            CHECK(memmem_ascii(out.data, out.len, want) == 1);
+        }
+        sc_buf_free(&out);
+    }
+
+    /* And it works through the real command line. */
+    if (open_app(&a) != 0) return;
+
+    keys(&a, ":h\r");
+    CHECK(a.panel == SC_PANEL_HELP);
+    CHECK(a.help_lines > 5);
+    CHECK(a.help_top == 0);
+    keys(&a, "q");
+    CHECK(a.panel == SC_PANEL_NONE);
+
+    /* A topic, by abbreviation.  This one is longer than the window, which
+       is what makes the scrolling observable at all. */
+    keys(&a, ":h mot\r");
+    CHECK(a.panel == SC_PANEL_HELP);
+    CHECK(memmem_ascii(a.help.data, a.help.len, "Moving around") == 1);
+    CHECK(a.help_lines > a.term.rows);
+
+    keys(&a, "j");                       /* scrolls rather than dismissing */
+    CHECK(a.panel == SC_PANEL_HELP);
+    CHECK(a.help_top == 1);
+    keys(&a, "5j");
+    CHECK(a.help_top == 6);
+    keys(&a, "k");
+    CHECK(a.help_top == 5);
+    keys(&a, "gg");
+    CHECK(a.help_top == 0);
+
+    /* Escape closes it too -- after the pause that tells a bare Escape from
+       the start of a sequence. */
+    keys(&a, "\x1b");
+    sc_app_idle(&a);
+    CHECK(a.panel == SC_PANEL_NONE);
+
+    /* An unknown topic says so and leaves the panel closed. */
+    a.status[0] = 0;
+    keys(&a, ":h nosuchtopic\r");
+    CHECK(a.panel == SC_PANEL_NONE);
+    CHECK(strstr(a.status, "no help") != NULL);
+
+    /* A topic prefix that is short of two says which two. */
+    a.status[0] = 0;
+    keys(&a, ":h mo\r");
+    CHECK(strstr(a.status, "motion") != NULL);
+    CHECK(strstr(a.status, "modes") != NULL);
+
+    /* An ambiguous command lists what it could have meant. */
+    a.status[0] = 0;
+    keys(&a, ":ba\r");
+    CHECK(strstr(a.status, "ambiguous") != NULL);
+    CHECK(strstr(a.status, "bar") != NULL);
+    CHECK(strstr(a.status, "band") != NULL);
+
+    /* Abbreviations really do run the command. */
+    a.colorbar = 0;
+    keys(&a, ":bar on\r");
+    CHECK(a.colorbar == 1);
+
+    /* `?` is no longer help -- it was rebound away deliberately. */
+    a.panel = SC_PANEL_NONE;
+    keys(&a, "?");
+    CHECK(a.panel == SC_PANEL_NONE);
+
+    /* Tab completes the verb on the command line. */
+    keys(&a, ":sw\t");
+    CHECK(strcmp(a.cmdline, "swipe") == 0);
+    keys(&a, "\x1b");
+    sc_app_idle(&a);
+
+    sc_app_close(&a);
+}
+
 void sc_tests_interaction(void)
 {
     write_ramp(TMPFILE, 256, 256);
@@ -1219,6 +1475,7 @@ void sc_tests_interaction(void)
     test_appearance();
     test_marks();
     test_commands();
+    test_help();
     test_quit();
     test_mouse();
     test_headless_render();

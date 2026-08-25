@@ -256,6 +256,52 @@ will be less work than it looks: the whole OS surface is `platform.h`, about a
 hundred lines, and the terminal layer will be *easier* without ConPTY in the
 way.
 
+### Phase E -- The interface it deserves
+
+Phases A to D made the picture trustworthy, the data real and the coordinates
+honest. None of them asked whether the program is *pleasant*, and that is now
+the gap. The direction, set by the user:
+
+> Shift should change the action of a key, not repeat it. Distance comes from
+> counts, not from a second key. Help is `:h`, never `?`. The help should be
+> comprehensive and navigable, like Vim's, with examples, and an agent should
+> get as much from it as a person. Partial matches should resolve like Vim's
+> abbreviations. Use modes where they are natural. Only add a command when the
+> benefit is apparent. Future work should focus on debugging, logging and
+> documentation.
+
+**E1 -- Key hygiene.** No key means the same thing shifted and unshifted.
+`H J K L` go; `10j` is how you travel far, and `.` repeats the last action.
+`,` and `.` stop being aliases for `<` and `>`. Done when the key table has no
+row whose action is another row's action with a bigger number in it.
+
+**E2 -- Help worth reading.** `:h` opens an index; `:h TOPIC` opens a topic;
+every command, key, mode and command-line option appears with an example.
+Navigable -- scroll, jump between topics, get back. The same text is printed
+by `rv --help TOPIC` to standard output, which is what makes it useful to a
+script and to an agent that has no terminal to draw on. Done when nothing a
+user can type is undocumented, checked by a test rather than by eye.
+
+**E3 -- Completion.** `:cma` resolves to `:cmap` when unambiguous, Tab
+completes, and an ambiguous prefix lists what it could have meant. The same
+rule for help topics. Done when every command has a shortest unambiguous
+abbreviation and a test asserts they stay unambiguous as commands are added.
+
+**E4 -- Modes.** Where a mode is genuinely the natural answer rather than a
+way of making the program feel Vim-shaped. The candidate that pays for itself
+is a visual/region mode: select an area, then act on it -- stretch the contrast
+to what is inside it, zoom to it, write it out, report statistics over it.
+Select-then-operate is Vim's actual idea, and it is worth more here than a
+mode per property would be. Done when a mode earns a line in this file
+explaining what it made possible that a key could not.
+
+**E5 -- Debugging and logging.** A bug report should be a file, not a
+description. `SCINTILLA_LOG` exists; what is missing is that the interesting
+things go through it -- what the terminal answered, which backend was chosen
+and why, what a frame cost, which tiles were waited on -- and a way to see that
+from inside the program rather than only afterwards. Done when a rendering
+complaint can be diagnosed from a log the user mailed in.
+
 ## The first objective is met
 
 Everything `CLAUDE.md` lists under "Definition of Done" now works, so the
@@ -288,6 +334,12 @@ a paragraph in a commit message explaining why.
 7. **Mathematics gets a test with a known answer**; transforms get a round-trip
    test with a stated tolerance.
 8. **Measure before optimising, and again afterwards.**
+9. **Shift changes what a key does**; it never means "the same thing, but
+   more". Distance is a count, and `.` repeats.
+10. **Anything a user can type is in the help, with an example** -- keys,
+   commands, modes and command-line options alike.
+11. **Only add a command when the benefit is apparent.** The key namespace is
+   small and every binding spends part of it.
 
 ## Performance budget
 

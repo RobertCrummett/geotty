@@ -96,10 +96,11 @@ viewer has to sample the full-resolution data to draw a zoomed-out view.
 
 | Key            | Action                                          |
 |----------------|-------------------------------------------------|
-| `h j k l`      | pan (arrow keys also work)                      |
-| `H J K L`      | pan faster (shift + arrows)                     |
+| `h j k l`      | pan one step (arrow keys also work)             |
 | `5j`, `12l`    | any motion takes a count prefix                 |
-| `+` `-`        | zoom in and out                                 |
+| `.`            | repeat the last action                          |
+| `Ctrl-F` `Ctrl-B` | one page down / up (PgDn, PgUp, shift-arrow) |
+| `=` `-`        | zoom in and out                                 |
 | `gg`           | fit the whole dataset                           |
 | `G`            | 1:1, one raster sample per screen pixel         |
 | `c` `C`        | next / previous colormap                        |
@@ -113,7 +114,6 @@ viewer has to sample the full-resolution data to draw a zoomed-out view.
 | `tab`          | next dataset (shift-tab for the previous)       |
 | `w`            | swipe: two datasets split by a line             |
 | `<` `>`        | move the swipe line                             |
-| `?`            | every key and command, on one screen            |
 | `b`            | colour scale on or off                          |
 | `I`            | everything the file says about itself           |
 | `p`            | position in degrees, or the file's own coordinates |
@@ -122,31 +122,58 @@ viewer has to sample the full-resolution data to draw a zoomed-out view.
 | `:`            | command line                                    |
 | `q`            | quit                                            |
 
+**Shift changes what a key does; it never means the same thing with a bigger
+number in it.** There is no `H J K L`: distance is a count -- `10j` -- and `.`
+repeats. Where shift is bound it does something else, and a page is a unit of
+its own rather than a multiple of a step.
+
 The mouse works if you want it: wheel zooms about the pointer, drag pans, and
 moving the pointer moves the value readout.
 
+## The manual
+
+`:h` opens it; `:h TOPIC` opens a topic. It covers every key, command and
+command-line option, with examples, and it scrolls with the same keys the
+viewer uses.
+
+    :h            the index
+    :h motion     one topic -- abbreviations work here too
+    :h commands   every command
+    :h options    every command-line option
+
+The same text prints to standard output, so it is available to a script -- or
+to an agent -- with no terminal involved:
+
+    rv --help            the index
+    rv --help motion     one topic
+    rv --help all        the whole manual, end to end
+
 ## Commands
 
-    :q  :quit                 quit
-    :band N                   band of a multi-band dataset, from 1
-    :write FILE.png           save what is on screen
-    :bar on | off             the colour scale
-    :next  :prev  :ds N       move between open datasets
+Commands abbreviate the way vim's do: each declares how few characters may
+stand for it, so `:w` is always `write`. Tab completes, and a prefix that is
+too short lists what it could have meant rather than guessing.
+
+    :h[elp] [TOPIC]           the manual
+    :q[uit]                   quit
+    :w[rite] FILE.png         save what is on screen
+    :i[nfo]                   everything the file says about itself
+    :n[ext]  :p[rev]  :ds N   move between open datasets
     :swipe [on|off|0..1]      compare two of them across a line
-    :info                     everything the file says about itself
-    :crs                      what coordinate system the file is in
-    :crs latlon | file        which system the position readout uses
-    :cmap NAME                gray, viridis, magma, turbo, coolwarm
-    :range MIN MAX            set the colour range explicitly
-    :auto [LOW HIGH]          auto contrast by percentile (default 2 98)
-    :full                     the dataset's full range
-    :fit                      fit the dataset
-    :zoom SCALE               raster pixels per screen pixel
-    :goto X Y                 centre on the file's own coordinates
-    :goto 27.3S 147.3E        centre on a position in degrees
-    :gfx kitty|sixel|iterm|sextant|ansi
-                              switch graphics backend
-    :help                     every key and command
+    :r[ange] MIN MAX          set the colour range explicitly
+    :a[uto] [LOW HIGH]        auto contrast by percentile (default 2 98)
+    :z[oom] SCALE             raster pixels per screen pixel
+    :go[to] X Y               centre on the file's own coordinates
+    :go[to] 27.3S 147.3E      centre on a position in degrees
+    :gf[x] BACKEND            kitty, sixel, iterm, sextant or ansi
+    :fu[ll]                   the dataset's full range
+    :fi[t]                    fit the dataset
+    :cm[ap] NAME              gray, viridis, magma, turbo, coolwarm
+    :cr[s] [latlon|file]      the file's system, or which one the readout uses
+    :ce[ll] [WxH]             pixels per cell, when the terminal reports wrong
+    :bar [on|off]             the colour scale
+    :band N                   band of a multi-band dataset, from 1
+    :log [FILE]               where diagnostics go
 
 ## Command line
 
@@ -157,10 +184,17 @@ moving the pointer moves the value readout.
     --render FILE.png write one frame and exit; no terminal needed
     --size WxH        pixels for --render (default 1200x800)
     --gfx BACKEND     kitty, sixel, iterm, sextant or ansi
+    --cell WxH        pixels per cell, when the terminal reports it wrongly
+    --zoom SCALE      raster pixels per screen pixel (default: fit)
     --cmap NAME       initial colormap
     --cache MB        tile cache budget (default 256)
     --workers N       tile reader threads (default 2, 0 = synchronous)
     --goto X,Y        open centred there; 27.3S,147.3E works too
+    --help [TOPIC]    print the manual, or one topic of it
+
+`rv --help options` is the authoritative list -- it is printed from the same
+table the viewer resolves commands through, so it cannot drift from what the
+program accepts.
 
 ## Comparing two surveys
 

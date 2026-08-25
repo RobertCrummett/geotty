@@ -85,6 +85,13 @@ typedef struct {
     /* A full-screen panel, drawn instead of the image.  Any key dismisses
        it, which is why one field says which rather than one flag each. */
     enum { SC_PANEL_NONE = 0, SC_PANEL_INFO, SC_PANEL_HELP } panel;
+    /* The help panel holds rendered text rather than a topic pointer: it is
+       scrollable, and what scrolls is lines, not table rows. */
+    sc_buf        help;
+    int           help_top;      /* first visible line */
+    int           help_lines;    /* how many there are, after wrapping */
+    const void   *help_which;    /* the topic being shown; NULL = the index */
+    int           help_width;    /* the width it was wrapped to */
     int           colorbar;       /* the colour scale is drawn      */
     /* Swipe: the current dataset on the left of a movable line, the next one
        on the right, sharing one view.  0 when off, otherwise the column the
@@ -114,6 +121,8 @@ typedef struct {
 
     /* Vim-style pending input. */
     int  count;          /* numeric prefix, 0 when absent */
+    /* What `.` replays: the last action, its modifiers and its count. */
+    int  rep_ch, rep_mods, rep_count;
     int  pending_op;     /* 'g', 'm' or '\'' awaiting a second key */
     int  cmd_mode;       /* typing a : command                    */
     char cmdline[128];

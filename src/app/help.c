@@ -1,0 +1,660 @@
+/* help.c -- the vocabulary and the manual.
+ *
+ * Everything a user can type is described here exactly once.  See help.h for
+ * why the tables rather than the parser are the source of truth.
+ */
+
+#include "app/help.h"
+
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+
+/* ------------------------------------------------------------- commands */
+
+/* `least` is how few characters may stand for the command.  It is chosen, not
+   derived: deriving it would mean every new command silently changed what an
+   old abbreviation meant.  tests/test_interaction.c asserts that each one
+   still resolves, so adding a colliding command fails the build rather than
+   surprising somebody a month later. */
+static const sc_cmd_doc CMDS[] = {
+{"help",  1, "[TOPIC]",     "open the manual, at a topic if you name one",
+                            ":h motion"},
+{"quit",  1, "",            "leave; the terminal is put back as it was",
+                            ":q"},
+{"write", 1, "FILE.png",    "save what is on screen as a PNG",
+                            ":w figure.png"},
+{"info",  1, "",            "everything the file says about itself",
+                            ":i"},
+{"next",  1, "",            "show the next open dataset",             ":n"},
+{"prev",  1, "",            "show the previous open dataset",         ":p"},
+{"ds",    1, "N",           "show dataset N, counting from one",      ":ds 2"},
+{"range", 1, "MIN MAX",     "set the colour range by value",
+                            ":range 0 250"},
+{"auto",  1, "[LOW HIGH]",  "stretch to percentiles of what is visible",
+                            ":auto 2 98"},
+{"zoom",  1, "SCALE",       "raster samples per screen pixel",
+                            ":zoom 1"},
+{"swipe", 1, "[on|off|F]",  "compare two datasets across a line",
+                            ":swipe 0.5"},
+{"goto",  2, "X Y",         "centre on a position, in degrees or the "
+                            "file's own units",
+                            ":goto 27.3S 147.3E"},
+{"gfx",   2, "BACKEND",     "choose the graphics backend by hand",
+                            ":gfx sextant"},
+{"full",  2, "",            "colour range back to the dataset's own",
+                            ":full"},
+{"fit",   2, "",            "frame the whole dataset",                ":fit"},
+{"cmap",  2, "NAME",        "colormap: gray, viridis, magma, turbo, coolwarm",
+                            ":cmap viridis"},
+{"crs",   2, "[latlon|file]", "what system the file is in, or which one the "
+                            "readout uses",
+                            ":crs latlon"},
+{"cell",  2, "[WxH]",       "pixels per character cell, when the terminal "
+                            "reports it wrongly",
+                            ":cell 10x20"},
+{"bar",   3, "[on|off]",    "the colour scale down the side",         ":bar"},
+{"band",  3, "N",           "band of a multi-band dataset, from one",
+                            ":band 2"},
+{"log",   3, "[FILE]",      "where diagnostics are being written, or start "
+                            "writing them there",
+                            ":log rv.log"},
+};
+
+/* ----------------------------------------------------------------- keys */
+
+static const sc_key_doc KEYS[] = {
+{"h j k l",     "pan one step; the arrow keys do the same"},
+{"5j  12l",     "a count repeats a motion"},
+{".",           "repeat the last action; a count on the . wins"},
+{"Ctrl-F/B",    "one page down or up; PgDn/PgUp and shift-arrow too"},
+{"=  -",        "zoom in, zoom out"},
+{"gg",          "frame the whole dataset"},
+{"G",           "1:1, one raster sample per screen pixel"},
+{"m{key}",      "set a mark here, remembering position and zoom"},
+{"'{key}",      "jump back to that mark"},
+{"c  C",        "next, previous colormap"},
+{"i",           "invert the colormap"},
+{"a",           "auto contrast, clipping 2% off each end"},
+{"A",           "back to the dataset's full range"},
+{"[  ]",        "narrow, widen the contrast window"},
+{"{  }",        "shift the contrast window down, up"},
+{"b",           "the colour scale on or off"},
+{"I",           "everything the file says about itself"},
+{"p",           "position in degrees, or the file's own coordinates"},
+{"x",           "put the value readout back on the centre"},
+{"tab",         "next dataset; shift-tab for the previous"},
+{"w",           "swipe: two datasets split by a line"},
+{"<  >",        "move the swipe line"},
+{":",           "the command line"},
+{"Ctrl-L",      "redraw"},
+{"q",           "quit"},
+};
+
+/* --------------------------------------------------------------- topics */
+
+static const sc_help_topic TOPICS[] = {
+{"intro", 3, "What this is",
+"scintilla shows one 2D scientific raster at a time, in a terminal, and\n"
+"tries to make looking at it fast and quiet.  It is keyboard-first: the\n"
+"mouse works, but nothing needs it.\n"
+"\n"
+"The model is small enough to hold in your head.  A dataset is a grid of\n"
+"samples with a position on the ground.  A view is a window onto that grid:\n"
+"a centre, and a scale in raster samples per screen pixel.  Everything you\n"
+"press moves the view, changes how values become colours, or asks a\n"
+"question about what is under the cursor.\n"
+"\n"
+"Nothing is ever loaded whole.  A 21 GB file opens as fast as a small one,\n"
+"because only the tiles the view needs are read, on a background thread, and\n"
+"a coarse version from the overview pyramid is shown until they land.\n"
+"\n"
+"    :h keys       every key\n"
+"    :h commands   every command\n"
+"    :h options    every command-line option\n"},
+
+{"keys", 1, "Keys",
+"Every binding, with the rule they follow underneath.\n"
+"\n"
+"@KEYS@\n"
+"Shift changes what a key does; it never means the same thing with a bigger\n"
+"number in it.  That is why there is no H, J, K or L: distance is a count,\n"
+"10j, and `.` repeats.  Where shift is bound it does something else --  c\n"
+"and C go opposite ways through the colormaps, a and A are two different\n"
+"ways to choose a contrast range, and shift-arrow moves by a page, which is\n"
+"a unit rather than a multiple.\n"
+"\n"
+"See also  :h motion  :h count  :h display  :h inspect\n"},
+
+{"motion", 3, "Moving around",
+"h j k l pan by a tenth of the window.  The arrow keys are the same motions\n"
+"for anyone who has not settled into hjkl yet.\n"
+"\n"
+"A count multiplies a motion: 10j pans ten steps, which is one full screen.\n"
+"Type the digits first, then the motion.\n"
+"\n"
+"A page is a whole screen at once: Ctrl-F and Ctrl-B, or PgDn and PgUp, or\n"
+"shift with an arrow key.  A count applies: 3Ctrl-F is three screens.\n"
+"\n"
+"= zooms in and - zooms out, by a factor of the square root of two, so two\n"
+"presses double or halve the scale.  A count applies here too: 4= is four\n"
+"steps in.  Zoom keeps the point under the mouse fixed if the mouse is over\n"
+"the image, and the centre of the view otherwise.\n"
+"\n"
+"gg frames the whole dataset.  G goes to 1:1, one raster sample per screen\n"
+"pixel, which is the scale at which you are seeing the real data rather\n"
+"than a resampling of it.\n"
+"\n"
+"The view is bounded: pan as far as you like and the dataset stays at least\n"
+"partly on screen.  Zooming out stops once the dataset is an eighth of the\n"
+"window, because a speck in the middle of an empty screen helps nobody.\n"
+"\n"
+"    :goto 27.3S 147.3E     centre on a position in degrees\n"
+"    :goto 512300 7233100   or in the file's own coordinates\n"
+"    :zoom 1                the same scale G gives\n"
+"    :fit                   the same framing gg gives\n"
+"\n"
+"See also  :h count  :h marks  :h mouse\n"},
+
+{"count", 3, "Counts and repeating",
+"Two mechanisms replace every \"do it harder\" key.\n"
+"\n"
+"A count before a motion repeats it: 10j, 25l, 4=.  Digits accumulate until\n"
+"a non-digit arrives, so 100j is a hundred steps, not ten then zero.  A\n"
+"leading zero is not a count -- there is nothing for it to mean yet.\n"
+"\n"
+"`.` repeats the last action, whatever it was: a pan, a zoom, a colormap\n"
+"change, a contrast adjustment.  A count on the `.` replaces the one the\n"
+"original had, exactly as in vim:\n"
+"\n"
+"    3l      pan three steps right\n"
+"    .       three more\n"
+"    10.     ten, not three\n"
+"    .       ten again -- the count is remembered\n"
+"\n"
+"Actions that are waiting for a second keystroke are not repeatable: `m`,\n"
+"a quote, `g` and `:` all expect something to follow, and replaying half of\n"
+"an intention is not a useful thing for a program to do.\n"},
+
+{"marks", 3, "Marks and jumps",
+"m followed by any key sets a mark there.  A quote followed by the same key\n"
+"jumps back to it.\n"
+"\n"
+"    ma      set mark a here\n"
+"    'a      go back to it\n"
+"\n"
+"A mark remembers the zoom as well as the position, so jumping back to a\n"
+"feature returns you to it at the scale you were looking at it.  Marks last\n"
+"as long as the program does; there is no file of them.\n"
+"\n"
+"Any printable key can name a mark, which is more than anyone uses.  A mark\n"
+"that has not been set says so rather than jumping somewhere arbitrary.\n"},
+
+{"display", 3, "Colour and contrast",
+"A raster is numbers; what you see is a choice about how numbers become\n"
+"colours.  Two things make that choice: a colormap, and a range.\n"
+"\n"
+"c and C step forward and back through the colormaps -- gray, viridis,\n"
+"magma, turbo, coolwarm -- and i inverts whichever is current.  :cmap names\n"
+"one directly.\n"
+"\n"
+"The range is the pair of values mapped to the two ends of the colormap.\n"
+"It starts at the dataset's full range, which is usually the wrong thing to\n"
+"look at: one hot pixel flattens everything else into the middle of the\n"
+"scale.\n"
+"\n"
+"    a               stretch to the 2nd and 98th percentile of what is\n"
+"                    visible right now -- the key you will use most\n"
+"    A               back to the dataset's full range\n"
+"    [  ]            narrow, widen the window about its centre\n"
+"    {  }            shift the window down, up\n"
+"    :range 0 250    set it by value\n"
+"    :auto 5 95      auto contrast, at percentiles you choose\n"
+"\n"
+"`a` works on what is on screen, not on the whole file, so panning into a\n"
+"quiet area and pressing it again gives that area its own stretch.  The\n"
+"percentiles are taken from a sample of the visible pixels, not all of\n"
+"them, which is why it is instant on a large view.\n"
+"\n"
+"b turns the colour scale on and off.  It is labelled with the ends of the\n"
+"current range, so a screenshot says what it means.\n"
+"\n"
+"Nodata is never coloured as if it were a value.  It draws in a flat grey\n"
+"that is deliberately outside every colormap, and it is never averaged into\n"
+"a neighbouring sample when the view is resampled.\n"},
+
+{"inspect", 3, "Reading values and positions",
+"The status line always says what is under the probe: the value there, the\n"
+"raster column and row, and the position on the ground.\n"
+"\n"
+"The probe follows the mouse when the mouse is over the image, and sits at\n"
+"the centre of the view otherwise.  x puts it back on the centre.\n"
+"\n"
+"p switches the position between degrees and the file's own coordinates.\n"
+"It works when the file's coordinate system is one this program knows --\n"
+"UTM and MGA zones, Lambert conformal conic, Albers equal area, Web\n"
+"Mercator and plain longitude/latitude -- and says so plainly when it is\n"
+"not.  The raster is never reprojected: it stays in the grid it was written\n"
+"in, and only the number in the status line is translated.\n"
+"\n"
+"    :crs            what system the file says it is in\n"
+"    :crs latlon     read positions in degrees\n"
+"    :crs file       read them in the file's own units\n"
+"\n"
+"I opens everything the file says about itself: size, type, bands, tiling,\n"
+"pyramid levels, nodata, coordinate system, origin, pixel size, extent in\n"
+"both systems, and the range currently being shown.  Any key closes it.\n"
+"\n"
+"A position printed in degrees can be pasted straight back into :goto, in\n"
+"this program or another copy of it.\n"},
+
+{"datasets", 3, "Several datasets at once",
+"Name more than one file on the command line and they all open together.\n"
+"\n"
+"    rv 2019.tif 2024.tif\n"
+"\n"
+"tab moves to the next, shift-tab to the previous, and :ds N goes to one by\n"
+"number.  The view is shared and translated through each file's own\n"
+"geotransform on the way, so the next dataset arrives showing the same\n"
+"ground at the same scale -- which is what makes flipping between them a\n"
+"comparison rather than two separate pictures.\n"
+"\n"
+"Colormap, contrast, band and readout mode stay with their own dataset, so\n"
+"two surveys can be stretched differently without one undoing the other.\n"
+"\n"
+"w puts two of them side by side, split by a vertical line that < and >\n"
+"move.  The readout answers for whichever side the cursor is on, so moving\n"
+"the mouse across the line reads first one file and then the other at the\n"
+"same place on the ground.\n"
+"\n"
+"    :swipe          on or off\n"
+"    :swipe 0.25     put the line a quarter of the way across\n"
+"\n"
+"At most sixteen datasets open at once.\n"},
+
+{"mouse", 3, "The mouse",
+"Optional, but it works.\n"
+"\n"
+"    move        the value readout follows the pointer\n"
+"    drag        pan\n"
+"    wheel       zoom about the pointer, not about the centre\n"
+"\n"
+"Zooming about the pointer is the one place the mouse does something the\n"
+"keyboard does differently: = and - zoom about the centre unless the\n"
+"pointer is already over the image.  x takes the readout back to the\n"
+"centre when you are done pointing at things.\n"},
+
+{"modes", 3, "Modes",
+"There are two, and the second is the one every terminal program has.\n"
+"\n"
+"    normal          keys move the view and change how it is drawn\n"
+"    command-line    entered with `:`, left with Enter or Escape\n"
+"\n"
+"On the command line, Backspace on an empty line leaves it, Escape\n"
+"abandons what was typed, and Tab completes.  See :h commands.\n"
+"\n"
+"Escape in normal mode cancels a half-typed count or a pending m, quote or\n"
+"g, and clears the status line.\n"
+"\n"
+"A mode is only worth having when it changes what the whole keyboard means.\n"
+"Making one per property -- a colour mode, a zoom mode -- would spend\n"
+"keystrokes to save none, so this program does not.  A region mode, where\n"
+"you select an area and then act on it, is the one candidate that would\n"
+"earn its place; it is not built yet.\n"},
+
+{"commands", 3, "The command line",
+"`:` opens it.  Enter runs, Escape abandons, Backspace on an empty line\n"
+"leaves.  Tab completes.\n"
+"\n"
+"Commands abbreviate the way vim's do: every command declares how few\n"
+"characters may stand for it, so :w is always write and never something\n"
+"added later.  Type fewer than that and the program lists what you might\n"
+"have meant rather than guessing.\n"
+"\n"
+"@COMMANDS@\n"
+"The abbreviation is the first few characters shown in bold above; :ban is\n"
+"band and :bar is bar, because three characters are needed to tell them\n"
+"apart.\n"},
+
+{"options", 1, "Command-line options",
+"    rv [options] FILE...\n"
+"\n"
+"Several files open together; tab moves between them.  A file is opened by\n"
+"what is inside it rather than by what it is called.\n"
+"\n"
+"    --band N            band of a multi-band dataset, counting from one\n"
+"    --cmap NAME         initial colormap\n"
+"    --zoom SCALE        raster samples per screen pixel; the default is\n"
+"                        to fit the dataset to the window\n"
+"    --goto X,Y          open centred there; 27.3S,147.3E works too\n"
+"    --swipe             start with two datasets split by a line\n"
+"    --cache MB          tile cache budget, default 256\n"
+"    --workers N         tile reader threads, default 2; 0 reads on the\n"
+"                        main thread, which is only useful for debugging\n"
+"    --gfx BACKEND       kitty, sixel, iterm, sextant or ansi\n"
+"    --cell WxH          pixels per character cell, when the terminal\n"
+"                        reports it wrongly\n"
+"    --render FILE.png   write one frame and exit; no terminal needed\n"
+"    --size WxH          pixel size for --render, default 1200x800\n"
+"    --help [TOPIC]      print this manual, or one topic of it, and exit\n"
+"    --version\n"
+"\n"
+"--render is what makes this usable from a script: it draws the same frame\n"
+"the screen would show, through the same code, and writes it as a PNG\n"
+"without needing a terminal at all.\n"
+"\n"
+"    rv --render survey.png --size 1600x1000 --cmap magma survey.tif\n"
+"    rv --render detail.png --goto 27.5S,147.5E --zoom 1 survey.tif\n"
+"    rv --render compare.png --swipe 2019.tif 2024.tif\n"
+"\n"
+"--help prints to standard output, so the manual is available to anything\n"
+"that can run a program and read its output:\n"
+"\n"
+"    rv --help              the index\n"
+"    rv --help motion       one topic\n"
+"    rv --help all          every topic, end to end\n"},
+
+{"formats", 1, "What it opens",
+"Two families, told apart by what is inside the file.\n"
+"\n"
+"**.rvr** is this program's own format: a dull container with a fixed\n"
+"header, a level table and tiled samples.  It exists so that the viewer\n"
+"could be finished before file-format complexity arrived.  mkraster makes\n"
+"them, including ones far larger than memory.\n"
+"\n"
+"**TIFF and BigTIFF**, including GeoTIFF: tiled or stripped, either byte\n"
+"order, 8/16/32/64-bit integer or floating point, uncompressed or\n"
+"compressed with Deflate or LZW, either predictor, and the overviews GDAL\n"
+"writes used as the pyramid.  Nothing was linked in to do it.\n"
+"\n"
+"Samples are read as float32 whatever they are stored as, and the file's\n"
+"real type is carried alongside so the status line can say uint16 rather\n"
+"than pretending.  NaN always means no value.\n"
+"\n"
+"For a file this cannot open -- a JPEG or ZSTD GeoTIFF today -- GDAL is a\n"
+"companion program, not a dependency:\n"
+"\n"
+"    gdal_translate -co TILED=YES -co COMPRESS=DEFLATE in.tif out.tif\n"
+"    gdaladdo -r average out.tif 2 4 8 16\n"
+"\n"
+"The second line is worth running on anything large.  Without overviews the\n"
+"viewer has to read full-resolution data to draw a zoomed-out view, and it\n"
+"will be slower for it -- measurably: 149 ms against 3.8 ms on one survey.\n"},
+
+{"terminal", 1, "Terminals and graphics",
+"At startup the program asks the terminal what it can do and picks a way to\n"
+"draw.  An advertised capability wins over a claim about identity.\n"
+"\n"
+"    kitty     the Kitty graphics protocol\n"
+"    sixel     Sixel; how Windows Terminal is driven\n"
+"    iterm     the iTerm2 inline image protocol; how WezTerm is driven\n"
+"    sextant   2x3 pixels per character cell, in text\n"
+"    ansi      half blocks, 1x2 per cell\n"
+"\n"
+"`:gfx NAME` or `--gfx NAME` overrides the choice and is never second\n"
+"guessed.\n"
+"\n"
+"On Windows the output does not reach the terminal directly: it passes\n"
+"through ConPTY, which understands the stream and re-emits it, dropping\n"
+"sequence classes it does not handle.  That removes Kitty graphics (APC)\n"
+"and Sixel (DCS) even when the terminal implements both.  It forwards\n"
+"unrecognised OSC, which is why the iTerm2 protocol is the one that gets\n"
+"through, and why it is the default on WezTerm.\n"
+"\n"
+"If no pixel protocol survives, try sextant.  It draws three times as many\n"
+"pixels as half blocks for the same cost, and on colourmapped data the loss\n"
+"is barely visible.  It is not the default only because nothing can ask a\n"
+"terminal whether it has the glyphs.\n"
+"\n"
+"If the picture is the wrong size, the terminal is probably reporting its\n"
+"cell size wrongly -- ConPTY answers that query itself on Windows Terminal.\n"
+"`:cell` says what is in use and `:cell WxH` overrides it.\n"
+"\n"
+"    termcheck    an interactive check of the whole terminal layer\n"
+"    passthru     what survives the pipe, measured rather than guessed\n"},
+
+{"logging", 1, "Logging and debugging",
+"Nothing can be printed while the alternate screen is up, so anything worth\n"
+"knowing about a run goes to a log file instead.\n"
+"\n"
+"    set SCINTILLA_LOG=rv.log     (cmd)\n"
+"    $env:SCINTILLA_LOG=\"rv.log\"  (PowerShell)\n"
+"    rv survey.rvr\n"
+"\n"
+"or from inside the program:\n"
+"\n"
+"    :log             say where diagnostics are going, if anywhere\n"
+"    :log rv.log      start writing them there\n"
+"\n"
+"The log records what the terminal answered when asked what it supports,\n"
+"which backend was chosen and why, the size and cell geometry of each new\n"
+"frame, and errors that a status line would have shown and lost.  Every\n"
+"line carries a timestamp in milliseconds since the program started.\n"
+"\n"
+"When something looks wrong on screen, the log plus `:i` plus `--render` of\n"
+"the same view is usually enough to tell whether the fault is in the data,\n"
+"the drawing or the terminal.\n"
+"\n"
+"    rv --workers 0 survey.tif    read tiles on the main thread; slower,\n"
+"                                 but takes threading out of the picture\n"
+"    rv --render out.png ...      the same frame, without any terminal\n"},
+};
+
+/* ------------------------------------------------------------- resolving */
+
+static int prefix_of(const char *typed, const char *name)
+{
+    while (*typed) {
+        if (*typed != *name) return 0;
+        typed++;
+        name++;
+    }
+    return 1;
+}
+
+/* One rule, used for commands and for topics: an exact name wins, otherwise
+   a prefix at least `least` characters long that matches exactly one thing.
+   The two tables are different types with the same two leading fields, so the
+   offsets are passed in rather than assumed -- it is a little clerical, and
+   it is what keeps one rule instead of two copies that drift. */
+static int resolve(const char *typed, const void *base, size_t stride, int n,
+                   size_t name_off, size_t least_off,
+                   const char **amb, int *namb, int maxamb)
+{
+    int    i, found = -1, count = 0;
+    size_t len = strlen(typed);
+
+    if (namb) *namb = 0;
+    if (!len) return -1;
+
+    for (i = 0; i < n; i++) {
+        const char *row   = (const char *)base + (size_t)i * stride;
+        const char *name  = *(const char *const *)(row + name_off);
+        int         least = *(const int *)(row + least_off);
+
+        if (strcmp(typed, name) == 0) {
+            if (namb) *namb = 0;
+            return i;
+        }
+        if ((int)len >= least && prefix_of(typed, name)) {
+            if (amb && count < maxamb) amb[count] = name;
+            found = i;
+            count++;
+        }
+    }
+    if (count == 1) {
+        if (namb) *namb = 1;
+        return found;
+    }
+
+    /* Nothing qualified, or several did.  Either way the caller is about to
+       tell the user off, and "unknown command: ba" is a worse thing to say
+       than "ba is ambiguous: bar, band" -- so when the typed text is too
+       short for anything, gather what it is short *of*. */
+    if (count == 0) {
+        for (i = 0; i < n; i++) {
+            const char *row  = (const char *)base + (size_t)i * stride;
+            const char *name = *(const char *const *)(row + name_off);
+
+            if (!prefix_of(typed, name)) continue;
+            if (amb && count < maxamb) amb[count] = name;
+            count++;
+        }
+    }
+    if (namb) *namb = count;
+    return -1;
+}
+
+const sc_cmd_doc *sc_cmd_table(int *n)
+{
+    if (n) *n = (int)(sizeof CMDS / sizeof CMDS[0]);
+    return CMDS;
+}
+
+const sc_help_topic *sc_help_table(int *n)
+{
+    if (n) *n = (int)(sizeof TOPICS / sizeof TOPICS[0]);
+    return TOPICS;
+}
+
+const sc_key_doc *sc_key_table(int *n)
+{
+    if (n) *n = (int)(sizeof KEYS / sizeof KEYS[0]);
+    return KEYS;
+}
+
+const sc_cmd_doc *sc_cmd_resolve(const char *verb, const char **amb,
+                                 int *namb, int maxamb)
+{
+    int i = resolve(verb, CMDS, sizeof CMDS[0],
+                    (int)(sizeof CMDS / sizeof CMDS[0]),
+                    offsetof(sc_cmd_doc, name), offsetof(sc_cmd_doc, least),
+                    amb, namb, maxamb);
+    return i < 0 ? NULL : &CMDS[i];
+}
+
+const sc_help_topic *sc_help_resolve(const char *name, const char **amb,
+                                     int *namb, int maxamb)
+{
+    int i = resolve(name, TOPICS, sizeof TOPICS[0],
+                    (int)(sizeof TOPICS / sizeof TOPICS[0]),
+                    offsetof(sc_help_topic, name),
+                    offsetof(sc_help_topic, least),
+                    amb, namb, maxamb);
+    return i < 0 ? NULL : &TOPICS[i];
+}
+
+int sc_cmd_complete(char *buf, int bufsz, const char **amb, int maxamb)
+{
+    int    i, n = (int)(sizeof CMDS / sizeof CMDS[0]), count = 0;
+    size_t len = strlen(buf), common = 0;
+    const char *first = NULL;
+
+    for (i = 0; i < n; i++) {
+        if (!prefix_of(buf, CMDS[i].name)) continue;
+        if (amb && count < maxamb) amb[count] = CMDS[i].name;
+        if (!first) {
+            first = CMDS[i].name;
+            common = strlen(first);
+        } else {
+            size_t k = 0;
+            while (k < common && first[k] && CMDS[i].name[k] == first[k]) k++;
+            common = k;
+        }
+        count++;
+    }
+    if (count == 0) return 0;
+
+    /* Extend to the longest common prefix.  With one candidate that is the
+       whole name; with several it is as far as they agree, which is what a
+       second Tab has to work with. */
+    if (common > len && (int)common < bufsz - 1) {
+        memcpy(buf, first, common);
+        buf[common] = 0;
+    }
+    return count;
+}
+
+/* ------------------------------------------------------------- rendering */
+
+void sc_help_render_keys(sc_buf *out)
+{
+    int i, n;
+    const sc_key_doc *k = sc_key_table(&n);
+
+    for (i = 0; i < n; i++)
+        sc_buf_printf(out, "    %-12s %s\n", k[i].keys, k[i].summary);
+}
+
+void sc_help_render_commands(sc_buf *out)
+{
+    int i, n;
+    const sc_cmd_doc *c = sc_cmd_table(&n);
+
+    for (i = 0; i < n; i++) {
+        char spelled[48];
+        int  len = (int)strlen(c[i].name);
+
+        /* :ba[nd] -- the part that may be left off shown in brackets, which
+           is how vim's own help spells an abbreviation. */
+        if (c[i].least >= len)
+            snprintf(spelled, sizeof spelled, ":%s", c[i].name);
+        else
+            snprintf(spelled, sizeof spelled, ":%.*s[%s]", c[i].least,
+                     c[i].name, c[i].name + c[i].least);
+
+        sc_buf_printf(out, "    %-14s %-13s %s\n", spelled, c[i].args,
+                      c[i].summary);
+        if (c[i].example)
+            sc_buf_printf(out, "    %-14s %s\n", "", c[i].example);
+    }
+}
+
+void sc_help_render_index(sc_buf *out)
+{
+    int i, n;
+    const sc_help_topic *t = sc_help_table(&n);
+
+    sc_buf_printf(out, "  scintilla -- a terminal raster viewer\n\n");
+    sc_buf_printf(out, "  :h TOPIC   opens one of these; the letters before\n");
+    sc_buf_printf(out, "             the bracket are enough\n\n");
+    for (i = 0; i < n; i++) {
+        char spelled[40];
+        int  len = (int)strlen(t[i].name);
+
+        if (t[i].least >= len)
+            snprintf(spelled, sizeof spelled, "%s", t[i].name);
+        else
+            snprintf(spelled, sizeof spelled, "%.*s[%s]", t[i].least,
+                     t[i].name, t[i].name + t[i].least);
+        sc_buf_printf(out, "    %-14s %s\n", spelled, t[i].title);
+    }
+    sc_buf_printf(out, "\n  q or Escape closes this.  j k scroll, "
+                       "Ctrl-F Ctrl-B page.\n");
+}
+
+/* Bodies carry @KEYS@ and @COMMANDS@ where a generated table belongs, so the
+   prose and the table cannot disagree about what exists. */
+void sc_help_render(const sc_help_topic *t, sc_buf *out)
+{
+    const char *p = t->body;
+
+    sc_buf_printf(out, "  %s\n\n", t->title);
+
+    while (*p) {
+        const char *nl = strchr(p, '\n');
+        size_t      len = nl ? (size_t)(nl - p) : strlen(p);
+
+        if (len == 6 && memcmp(p, "@KEYS@", 6) == 0) {
+            sc_help_render_keys(out);
+        } else if (len == 10 && memcmp(p, "@COMMANDS@", 10) == 0) {
+            sc_help_render_commands(out);
+        } else if (len == 0) {
+            sc_buf_printf(out, "\n");    /* no indent on a blank line */
+        } else {
+            sc_buf_printf(out, "  %.*s\n", (int)len, p);
+        }
+        if (!nl) break;
+        p = nl + 1;
+    }
+}

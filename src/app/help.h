@@ -1,0 +1,75 @@
+/* help.h -- the command vocabulary and the manual, in one place.
+ *
+ * The tables here are the single source of truth for what a user can type.
+ * The `:` parser resolves abbreviations through the command table, the help
+ * screen is printed from it, and `rv --help TOPIC` prints the same text to
+ * standard output -- so a command cannot exist without documentation, and a
+ * reader with no terminal (a script, or an agent) gets exactly what a person
+ * sitting in front of the program gets.
+ *
+ * Abbreviation follows vim's rule rather than "shortest unique prefix":
+ * every command declares how few characters may stand for it, so `:w` stays
+ * `write` even after a `:wipe` is added one day.
+ */
+#ifndef SC_HELP_H
+#define SC_HELP_H
+
+#include "util/util.h"
+
+typedef struct {
+    const char *name;      /* canonical spelling                        */
+    int         least;     /* fewest characters that may stand for it   */
+    const char *args;      /* argument sketch, "" when it takes none    */
+    const char *summary;   /* one line, present tense                   */
+    const char *example;   /* may be NULL                               */
+} sc_cmd_doc;
+
+typedef struct {
+    const char *keys;      /* as the user types it                      */
+    const char *summary;
+} sc_key_doc;
+
+typedef struct {
+    const char *name;
+    int         least;
+    const char *title;
+    const char *body;      /* newline-separated, wrapped to 72 columns  */
+} sc_help_topic;
+
+const sc_cmd_doc    *sc_cmd_table(int *n);
+const sc_help_topic *sc_help_table(int *n);
+
+/* Resolves what the user typed to one command.  An exact name always wins;
+   otherwise the typed text must be a prefix of the name and at least `least`
+   characters long.  Returns NULL when nothing or more than one thing matches,
+   filling `amb` with up to `maxamb` candidate names so the caller can say
+   what it could have meant. */
+const sc_cmd_doc *sc_cmd_resolve(const char *verb, const char **amb,
+                                 int *namb, int maxamb);
+
+/* The same rule over help topics. */
+const sc_help_topic *sc_help_resolve(const char *name, const char **amb,
+                                     int *namb, int maxamb);
+
+/* Completes a partially typed command line in place: extends `buf` to the
+   longest common prefix of everything it could become.  Returns the number of
+   candidates -- 1 when it completed to a single command, 0 when nothing
+   matches, more when the caller should list them. */
+int sc_cmd_complete(char *buf, int bufsz, const char **amb, int maxamb);
+
+/* Renders one topic as plain text, one line per call to the callback.  Used
+   by the help panel (which draws lines) and by --help (which prints them). */
+void sc_help_render(const sc_help_topic *t, sc_buf *out);
+
+/* The index: what topics exist, one per line. */
+void sc_help_render_index(sc_buf *out);
+
+/* Every command, formatted as the `commands` topic shows them. */
+void sc_help_render_commands(sc_buf *out);
+
+/* Every key. */
+void sc_help_render_keys(sc_buf *out);
+
+const sc_key_doc *sc_key_table(int *n);
+
+#endif /* SC_HELP_H */

@@ -5,33 +5,51 @@
 #include <string.h>
 
 #include "app/app.h"
+#include "app/help.h"
 #include "geo/proj.h"
 #include "platform/platform.h"
 #include "util/log.h"
 #include "util/util.h"
 
-static const char USAGE[] =
-    "usage: rv [options] FILE...   (.rvr or .tif)\n"
-    "                              several files open together;\n"
-    "                              tab moves between them\n"
-    "\n"
-    "  --gfx BACKEND     kitty, sixel, iterm, sextant or ansi\n"
-    "  --band N          band of a multi-band dataset (from 1)\n"
-    "  --cell WxH        pixels per cell, if the terminal reports it wrongly\n"
-    "  --zoom SCALE      raster pixels per screen pixel (default: fit)\n"
-    "  --swipe           start with two datasets split by a line\n"
-    "  --render FILE.png write one frame and exit, no terminal needed\n"
-    "  --size WxH        pixels for --render (default 1200x800)\n"
-    "  --cmap NAME       gray, viridis, magma, turbo, coolwarm\n"
-    "  --cache MB        tile cache budget (default 256)\n"
-    "  --workers N       tile reader threads (default 2, 0 = synchronous)\n"
-    "  --goto X,Y        centre there; 27.3S,147.3E works too\n"
-    "  --help, --version\n"
-    "\n"
-    "keys: hjkl pan  HJKL fast pan  +/- zoom  gg fit  G 1:1\n"
-    "      p degrees  I metadata\n"
-    "      c/C colormap  i invert  a auto contrast  A full range\n"
-    "      [ ] contrast  { } shift  m{k} mark  '{k} jump  : command  q quit\n";
+/* The manual is the usage text.  Two copies of the same list is how a
+   program ends up documenting options it no longer has. */
+static void print_help(const char *topic)
+{
+    sc_buf out;
+    int    i, n;
+
+    memset(&out, 0, sizeof out);
+
+    if (!topic || !*topic) {
+        sc_help_render_index(&out);
+    } else if (strcmp(topic, "all") == 0) {
+        const sc_help_topic *t = sc_help_table(&n);
+        sc_help_render_index(&out);
+        for (i = 0; i < n; i++) {
+            sc_buf_printf(&out, "\n\n");
+            sc_help_render(&t[i], &out);
+        }
+    } else {
+        const char          *amb[12];
+        int                  namb = 0;
+        const sc_help_topic *t = sc_help_resolve(topic, amb, &namb, 12);
+
+        if (!t) {
+            fprintf(stderr, "rv: no help for %s\n", topic);
+            if (namb > 1) {
+                fprintf(stderr, "    did you mean:");
+                for (i = 0; i < namb; i++) fprintf(stderr, " %s", amb[i]);
+                fputc('\n', stderr);
+            }
+            sc_buf_free(&out);
+            return;
+        }
+        sc_help_render(t, &out);
+    }
+
+    fwrite(out.data, 1, out.len, stdout);
+    sc_buf_free(&out);
+}
 
 static int parse_pair(const char *s, double *x, double *y)
 {
@@ -66,7 +84,11 @@ int main(int argc, char **argv)
         const char *arg = argv[i];
 
         if (strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0) {
-            fputs(USAGE, stdout);
+            /* `--help TOPIC` prints one topic; the topic is optional, and a
+               following filename is not mistaken for one. */
+            const char *topic = (i + 1 < argc && argv[i + 1][0] != '-' &&
+                                 !strchr(argv[i + 1], '.')) ? argv[++i] : "";
+            print_help(topic);
             return 0;
         }
         if (strcmp(arg, "--version") == 0) {
@@ -141,7 +163,9 @@ int main(int argc, char **argv)
     }
 
     if (cfg.npaths == 0) {
-        fputs(USAGE, stderr);
+        fprintf(stderr, "usage: rv [options] FILE...   (.rvr or .tif)\n"
+                        "       rv --help options     every option\n"
+                        "       rv --help             the manual\n");
         return 2;
     }
 
