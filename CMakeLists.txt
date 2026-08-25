@@ -41,6 +41,7 @@ add_library(scintilla_core STATIC
     src/data/raster.c
     src/data/ers.c
     src/data/gdb.c
+    src/data/grd.c
     src/data/geotiff.c
     src/data/rvr.c
     src/data/tiff.c
@@ -112,6 +113,7 @@ add_executable(tests
     tests/test_gdb.c
     tests/test_tiff.c
     tests/test_ers.c
+    tests/test_grd.c
     tests/test_stress.c
 )
 

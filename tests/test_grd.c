@@ -1,0 +1,470 @@
+/* test_grd.c -- Geosoft binary grids.
+ *
+ * Every fixture is written by the test, header and blocks both, because the
+ * things worth checking are the ones a well-formed file cannot show: a block
+ * table that points backwards, a block that inflates short, a header that
+ * claims a form of the format the reader refuses.
+ *
+ * The value stored at a cell is distinct in column and row and its sign says
+ * which half of the grid it came from, so a reader that transposes, or that
+ * forgets the file counts its rows from the south, is caught by reading any
+ * sample rather than by reading the right one.
+ */
+
+#include "test.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "data/grd.h"
+#include "data/raster.h"
+#include "geo/geo.h"
+#include "platform/platform.h"
+#include "util/deflate.h"
+#include "util/util.h"
+
+#define GRDF "scintilla_test.grd"
+
+#define NE   5      /* columns                                    */
+#define NV   7      /* rows -- not a multiple of RPB, so the last */
+#define RPB  3      /* block is short, which is the case that     */
+                    /* trips a reader that assumes whole blocks   */
+
+#define DUMMY (-1.0e32f)
+
+/* Distinct in both axes, and negative in the northern half so that a grid
+   read upside down is wrong everywhere rather than wrong nowhere. */
+static float cell_value(int x, int y)
+{
+    if (x == 1 && y == 2) return DUMMY;
+    return (float)((y < NV / 2 ? -1 : 1) * (1000 * (y + 1) + (x + 1)));
+}
+
+/* ------------------------------------------------------------- fixtures */
+
+static void put_file(const char *path, const void *p, size_t n)
+{
+    FILE *f = fopen(path, "wb");
+
+    if (!f) { printf("  cannot write %s\n", path); CHECK(0); return; }
+    if (n) fwrite(p, 1, n, f);
+    fclose(f);
+}
+
+static void put32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8);
+    p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);
+}
+
+static void put64(uint8_t *p, uint64_t v)
+{
+    put32(p, (uint32_t)v);
+    put32(p + 4, (uint32_t)(v >> 32));
+}
+
+static void putf64(uint8_t *p, double v)
+{
+    uint64_t u;
+    memcpy(&u, &v, sizeof u);
+    put64(p, u);
+}
+
+static void putf32(uint8_t *p, float v)
+{
+    uint32_t u;
+    memcpy(&u, &v, sizeof u);
+    put32(p, u);
+}
+
+typedef struct {
+    int    es, sf, ne, nv, kx;
+    double de, dv, x0, y0, rot, zbase, zmult;
+} head_spec;
+
+static head_spec plain(int compressed)
+{
+    head_spec h;
+
+    h.es = 4 + (compressed ? 1024 : 0);
+    h.sf = 2;
+    h.ne = NE;
+    h.nv = NV;
+    h.kx = 1;
+    h.de = 25.0;
+    h.dv = 50.0;
+    h.x0 = 1000.0;
+    h.y0 = 2000.0;
+    h.rot = h.zbase = 0.0;
+    h.zmult = 1.0;
+    return h;
+}
+
+static void put_head(uint8_t *p, const head_spec *h)
+{
+    memset(p, 0, 512);
+    put32(p + 0, (uint32_t)h->es);
+    put32(p + 4, (uint32_t)h->sf);
+    put32(p + 8, (uint32_t)h->ne);
+    put32(p + 12, (uint32_t)h->nv);
+    put32(p + 16, (uint32_t)h->kx);
+    putf64(p + 20, h->de);
+    putf64(p + 28, h->dv);
+    putf64(p + 36, h->x0);
+    putf64(p + 44, h->y0);
+    putf64(p + 52, h->rot);
+    putf64(p + 60, h->zbase);
+    putf64(p + 68, h->zmult);
+}
+
+/* The samples, bottom-up as the format stores them: file row 0 is the
+   southernmost, which is raster row NV-1. */
+static void put_rows(uint8_t *dst, int first, int rows)
+{
+    int r, x;
+
+    for (r = 0; r < rows; r++)
+        for (x = 0; x < NE; x++)
+            putf32(dst + ((size_t)r * NE + x) * 4,
+                   cell_value(x, NV - 1 - (first + r)));
+}
+
+/* A whole compressed grid.  `damage` picks a way to break it:
+     0  none
+     1  a block table that walks backwards
+     2  a block whose sentinel is wrong
+     3  a block whose stream inflates short  */
+static void write_compressed(const head_spec *h, int damage)
+{
+    sc_buf   out = { 0, 0, 0 };
+    uint8_t  head[512 + 16];
+    int      nb = (NV + RPB - 1) / RPB;
+    uint64_t off[8];
+    uint8_t  raw[RPB * NE * 4];
+    int      b;
+
+    put_head(head, h);
+    put32(head + 512, 0xf8e7d8c7u);
+    put32(head + 516, 2);
+    put32(head + 520, (uint32_t)nb);
+    put32(head + 524, RPB);
+
+    sc_buf_append(&out, head, sizeof head);
+    /* Room for the table; the offsets are not known until the blocks are. */
+    for (b = 0; b < nb; b++) sc_buf_append(&out, "\0\0\0\0\0\0\0\0", 8);
+
+    for (b = 0; b < nb; b++) {
+        int rows = NV - b * RPB;
+        int n;
+
+        if (rows > RPB) rows = RPB;
+        n = rows * NE * 4;
+        put_rows(raw, b * RPB, rows);
+
+        off[b] = out.len;
+        sc_buf_append(&out, "\x0f\x0e\xff\xfe\x12\x34\x56\x78", 8);
+        if (damage == 2 && b == 1) out.data[out.len - 1] = 0;
+        sc_buf_append(&out, "\2\0\0\0\1\0\0\0", 8);
+        /* One sample short, which inflates to less than the block owes. */
+        sc_deflate_zlib(&out, raw, (size_t)(damage == 3 && b == 1 ? n - 4 : n));
+    }
+
+    if (damage == 1) { uint64_t t = off[0]; off[0] = off[1]; off[1] = t; }
+    for (b = 0; b < nb; b++)
+        put64((uint8_t *)out.data + sizeof head + b * 8, off[b]);
+
+    put_file(GRDF, out.data, out.len);
+    sc_buf_free(&out);
+}
+
+static void write_flat(const head_spec *h, int trunc)
+{
+    sc_buf  out = { 0, 0, 0 };
+    uint8_t head[512];
+    uint8_t raw[NV * NE * 4];
+
+    put_head(head, h);
+    put_rows(raw, 0, NV);
+    sc_buf_append(&out, head, sizeof head);
+    sc_buf_append(&out, raw, sizeof raw - (trunc ? 8u : 0u));
+    put_file(GRDF, out.data, out.len);
+    sc_buf_free(&out);
+}
+
+/* --------------------------------------------------------------- reading */
+
+/* Every sample of the raster, through the tile interface the viewer uses. */
+static void check_all_samples(sc_raster *r)
+{
+    float *tile;
+    int    x, y;
+
+    CHECK(r->width == NE);
+    CHECK(r->height == NV);
+    tile = malloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
+    if (!tile) { CHECK(0); return; }
+
+    CHECK(sc_raster_read_tile(r, 0, 0, 0, tile) == 0);
+    for (y = 0; y < NV; y++)
+        for (x = 0; x < NE; x++)
+            CHECK(tile[y * r->tile_w + x] == cell_value(x, y));
+
+    /* Outside the raster but inside the tile: NaN, not the last row again. */
+    CHECK(tile[NE] != tile[NE]);
+    free(tile);
+}
+
+static void test_grd_compressed(void)
+{
+    head_spec  h = plain(1);
+    sc_raster *r;
+    char       err[256] = { 0 };
+
+    sc_test_group("grd: a compressed grid");
+
+    write_compressed(&h, 0);
+    r = sc_raster_open(GRDF, err, (int)sizeof err);
+    if (!r) { printf("  %s\n", err); CHECK(0); return; }
+
+    check_all_samples(r);
+    CHECK(r->dt == SC_DT_F32);
+    CHECK(strcmp(r->dtname, "float32") == 0);
+    CHECK(r->nlevels == 1);
+    CHECK(r->nbands == 1);
+    CHECK(r->has_nodata);
+    CHECK(r->nodata == (double)DUMMY);
+    /* The detail line is what :info shows; it should say how the file is
+       laid out, since that is the answer to "why is this slow". */
+    CHECK(strstr(r->detail, "Geosoft") != NULL);
+    CHECK(strstr(r->detail, "deflate") != NULL);
+
+    /* X0/Y0 are the centre of the southwest sample, so the origin is half a
+       cell west of it and the whole grid north. */
+    CHECK_NEAR(r->gt.a[0], h.x0 - h.de / 2.0, 1e-9);
+    CHECK_NEAR(r->gt.a[1], h.de, 1e-12);
+    CHECK_NEAR(r->gt.a[3], h.y0 + (NV - 0.5) * h.dv, 1e-9);
+    CHECK_NEAR(r->gt.a[5], -h.dv, 1e-12);
+    CHECK(r->gt.a[2] == 0.0 && r->gt.a[4] == 0.0);
+
+    sc_raster_close(r);
+    sc_file_remove(GRDF);
+}
+
+static void test_grd_flat(void)
+{
+    head_spec  h = plain(0);
+    sc_raster *r;
+    char       err[256] = { 0 };
+
+    sc_test_group("grd: an uncompressed grid");
+
+    write_flat(&h, 0);
+    r = sc_raster_open(GRDF, err, (int)sizeof err);
+    if (!r) { printf("  %s\n", err); CHECK(0); return; }
+    check_all_samples(r);
+    CHECK(strstr(r->detail, "uncompressed") != NULL);
+    sc_raster_close(r);
+    sc_file_remove(GRDF);
+}
+
+/* ------------------------------------------------------------- detection */
+
+static void test_grd_detection(void)
+{
+    head_spec h = plain(1);
+    uint8_t   buf[512 + 16];
+
+    sc_test_group("grd: told apart by its header");
+
+    put_head(buf, &h);
+    put32(buf + 512, 0xf8e7d8c7u);
+    CHECK(sc_grd_looks_like(buf, sizeof buf) == 1);
+
+    /* Not enough of the file to be sure of anything. */
+    CHECK(sc_grd_looks_like(buf, 64) == 0);
+
+    /* Compressed and the payload does not say so: the header alone is not
+       enough, and this is the case that keeps the guess honest. */
+    put32(buf + 512, 0x12345678u);
+    CHECK(sc_grd_looks_like(buf, sizeof buf) == 0);
+
+    /* Fields that cannot be true.  Each is restored before the next, so a
+       check that passes for the wrong reason shows up as its neighbour
+       failing. */
+    {
+        static const struct { int at; uint32_t bad; } BAD[] = {
+            { 0,  3 },          /* element size 3                       */
+            { 0,  2048 },       /* a bit above the compression flag     */
+            { 4,  9 },          /* type code out of range               */
+            { 8,  0 },          /* no columns                           */
+            { 12, 0xffffffffu },/* negative rows                        */
+            { 16, 7 }           /* KX is 1 or -1                        */
+        };
+        size_t i;
+
+        for (i = 0; i < sizeof BAD / sizeof BAD[0]; i++) {
+            put_head(buf, &h);
+            put32(buf + 512, 0xf8e7d8c7u);
+            put32(buf + BAD[i].at, BAD[i].bad);
+            CHECK(sc_grd_looks_like(buf, sizeof buf) == 0);
+        }
+    }
+
+    /* Nonsense in the numbers, which is what a file of some other format
+       looks like when it is read as this one. */
+    put_head(buf, &h);
+    put32(buf + 512, 0xf8e7d8c7u);
+    putf64(buf + 20, 0.0);                       /* a spacing of nothing */
+    CHECK(sc_grd_looks_like(buf, sizeof buf) == 0);
+    put_head(buf, &h);
+    put32(buf + 512, 0xf8e7d8c7u);
+    putf64(buf + 68, 0.0);                       /* a multiplier of zero */
+    CHECK(sc_grd_looks_like(buf, sizeof buf) == 0);
+
+    /* And a file that is plainly something else is left to the reader that
+       does know it, or to the message about unknown formats. */
+    memcpy(buf, "\x89PNG\r\n\x1a\n", 8);
+    CHECK(sc_grd_looks_like(buf, sizeof buf) == 0);
+}
+
+/* -------------------------------------------------------------- refusals */
+
+/* Each of these is a form of the format that no file to hand uses.  The
+   reader refuses them by name rather than guessing, and the message has to
+   carry the file's own numbers -- that is the whole reason for refusing
+   rather than drawing something plausible. */
+static void test_grd_refusals(void)
+{
+    sc_test_group("grd: what it will not guess at");
+
+    {
+        static const struct {
+            const char *why;
+            int         field;      /* offset in the header */
+            uint32_t    i32;
+            double      f64;
+            const char *says;
+        } CASE[] = {
+            { "two-byte samples", 0, 2 + 1024, 0.0, "2 bytes" },
+            { "integer samples",  4, 1,        0.0, "SF 2"    },
+            { "column vectors",  16, 0xffffffffu, 0.0, "KX"   },
+            { "a turned grid",   52, 0,        30.0, "turned" },
+            { "scaled samples",  68, 0,        2.0,  "ZMULT"  }
+        };
+        size_t i;
+
+        for (i = 0; i < sizeof CASE / sizeof CASE[0]; i++) {
+            head_spec  h = plain(1);
+            char       err[256] = { 0 };
+            sc_raster *r;
+            uint8_t   *p;
+
+            write_compressed(&h, 0);
+            /* Patch the field in the file that was just written, so
+               everything else about it is exactly the file that works. */
+            {
+                long  n;
+                FILE *fp = fopen(GRDF, "r+b");
+
+                if (!fp) { CHECK(0); continue; }
+                fseek(fp, 0, SEEK_END);
+                n = ftell(fp);
+                p = malloc((size_t)n);
+                fseek(fp, 0, SEEK_SET);
+                if (!p || fread(p, 1, (size_t)n, fp) != (size_t)n) {
+                    CHECK(0); fclose(fp); free(p); continue;
+                }
+                if (CASE[i].f64 != 0.0) putf64(p + CASE[i].field, CASE[i].f64);
+                else                    put32(p + CASE[i].field, CASE[i].i32);
+                fseek(fp, 0, SEEK_SET);
+                fwrite(p, 1, (size_t)n, fp);
+                fclose(fp);
+                free(p);
+            }
+            r = sc_grd_open(GRDF, err, (int)sizeof err);
+            if (r) {
+                printf("  %s was opened anyway\n", CASE[i].why);
+                sc_raster_close(r);
+            }
+            CHECK(r == NULL);
+            if (!strstr(err, CASE[i].says))
+                printf("  %s said: %s\n", CASE[i].why, err);
+            CHECK(strstr(err, CASE[i].says) != NULL);
+            sc_file_remove(GRDF);
+        }
+    }
+
+    /* A file cut short is refused rather than drawn with a hole in it. */
+    {
+        head_spec  h = plain(0);
+        char       err[256] = { 0 };
+        sc_raster *r;
+
+        write_flat(&h, 1);
+        r = sc_grd_open(GRDF, err, (int)sizeof err);
+        if (r) sc_raster_close(r);
+        CHECK(r == NULL);
+        CHECK(strstr(err, "the file holds") != NULL);
+        sc_file_remove(GRDF);
+    }
+
+    /* A block table that walks backwards: refused at open, because a table
+       is cheap to check and a bad one would otherwise be found halfway
+       through a frame. */
+    {
+        head_spec  h = plain(1);
+        char       err[256] = { 0 };
+        sc_raster *r;
+
+        write_compressed(&h, 1);
+        r = sc_grd_open(GRDF, err, (int)sizeof err);
+        if (r) sc_raster_close(r);
+        CHECK(r == NULL);
+        CHECK(strstr(err, "block") != NULL);
+        sc_file_remove(GRDF);
+    }
+}
+
+/* A block that is damaged rather than mis-placed cannot be found until it is
+   read, so the failure has to arrive as a failed tile.  What must not happen
+   is a tile of stale buffer contents presented as samples. */
+static void test_grd_bad_block(void)
+{
+    static const struct { int damage; const char *why; } CASE[] = {
+        { 2, "a wrong sentinel" }, { 3, "a stream that inflates short" }
+    };
+    size_t i;
+
+    sc_test_group("grd: a block that does not decode");
+
+    for (i = 0; i < sizeof CASE / sizeof CASE[0]; i++) {
+        head_spec  h = plain(1);
+        char       err[256] = { 0 };
+        sc_raster *r;
+        float     *tile;
+
+        write_compressed(&h, CASE[i].damage);
+        r = sc_grd_open(GRDF, err, (int)sizeof err);
+        if (!r) { printf("  %s\n", err); CHECK(0); continue; }
+
+        tile = malloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
+        if (!tile) { CHECK(0); sc_raster_close(r); continue; }
+        if (sc_raster_read_tile(r, 0, 0, 0, tile) == 0)
+            printf("  %s was read as a good tile\n", CASE[i].why);
+        CHECK(sc_raster_read_tile(r, 0, 0, 0, tile) != 0);
+        free(tile);
+        sc_raster_close(r);
+        sc_file_remove(GRDF);
+    }
+}
+
+void sc_tests_grd(void)
+{
+    test_grd_detection();
+    test_grd_compressed();
+    test_grd_flat();
+    test_grd_refusals();
+    test_grd_bad_block();
+}

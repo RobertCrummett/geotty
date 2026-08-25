@@ -110,6 +110,7 @@ int main(void)
     sc_tests_gdb();
     sc_tests_tiff();
     sc_tests_ers();
+    sc_tests_grd();
     sc_tests_stress();
 
     close_group();

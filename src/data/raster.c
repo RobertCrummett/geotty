@@ -7,6 +7,7 @@
 
 #include "data/ers.h"
 #include "data/gdb.h"
+#include "data/grd.h"
 #include "data/geotiff.h"
 #include "data/rvr.h"
 #include "platform/platform.h"
@@ -277,6 +278,8 @@ sc_raster *sc_raster_open(const char *path, char *err, int errsz)
         return sc_geotiff_open(path, err, errsz);
     if (memcmp(magic, SC_GDB_MAGIC, 4) == 0)
         return sc_gdb_open(path, err, errsz);
+    if (sc_grd_looks_like(magic, n))
+        return sc_grd_open(path, err, errsz);
     if (sc_ers_looks_like(magic, n, &algorithm))
         return sc_ers_open(path, err, errsz);
     if (algorithm) {

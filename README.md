@@ -45,6 +45,15 @@ cells. That is a quick look and a way to read values off the lines; it is not a
 gridding to contour, and `I` says what cell size it chose so nobody has to
 guess.
 
+Geosoft `.grd` grids are the same survey after somebody gridded it, and are
+what the national compilations are published as. A fixed header, then the
+samples row by row from the south, either flat or in deflate blocks of whole
+rows -- read with the same inflate the TIFF reader uses. The format has no
+magic number to recognise, so it is told by whether every field of its header
+is possible at once; `docs/GRD.md` says what was checked against a real grid
+and what was not, and the forms that were not are refused by name rather than
+guessed at.
+
 A position can be read in degrees as well as in the file's own coordinates:
 `p` switches between them for UTM and MGA zones, Lambert conformal conic and
 Albers equal area grids, Web Mercator and geographic systems -- and for a file

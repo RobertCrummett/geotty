@@ -9,7 +9,8 @@ The first objective is met and was evaluated (`docs/REVIEW.md`). It opens a
 raster larger than memory, pans and zooms from the keyboard and the mouse,
 inspects values and coordinates, changes the colour scale, survives a resize,
 stays responsive while reading, and quits cleanly. It reads `.rvr`,
-GeoTIFF/BigTIFF, ERS and Geosoft `.gdb`, with nothing linked in to do it.
+GeoTIFF/BigTIFF, ERS and Geosoft's `.gdb` and `.grd`, with nothing linked
+in to do it.
 
 The project should stay small, understandable, and almost free of third-party
 dependencies.

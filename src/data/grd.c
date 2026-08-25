@@ -1,0 +1,477 @@
+#include "data/grd.h"
+
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "platform/platform.h"
+#include "util/inflate.h"
+#include "util/util.h"
+
+/* The tile the raster model presents.  The file's own unit is a band of whole
+   rows, which is not a tile shape; what that costs is measured in
+   grd_read_tile. */
+#define OUT_TILE 256
+
+/* The fixed header, and where the samples begin. */
+#define HEADER 512
+
+/* Believable limits, so a wrong header is refused rather than allocated.  A
+   grid of a million blocks at the twenty-one rows this writer uses would be
+   twenty million rows, which is larger than anything published. */
+enum { MAX_BLOCKS = 1 << 20 };
+
+/* The compressed payload announces itself; the header does not. */
+static const uint8_t CMAGIC[4]   = { 0xc7, 0xd8, 0xe7, 0xf8 };
+static const uint8_t SENTINEL[8] = { 0x0f, 0x0e, 0xff, 0xfe,
+                                     0x12, 0x34, 0x56, 0x78 };
+
+/* Geosoft's no-data for 4-byte real samples.  Written as a float constant
+   rather than as the bytes, because -1e32 is exactly representable to the
+   same 0xf49dc5ae either way, and the constant is the one somebody can
+   check against Geosoft's own documentation. */
+#define DUMMY_F32 (-1.0e32f)
+
+static void seterr(char *err, int errsz, const char *fmt, ...)
+{
+    va_list ap;
+    if (!err || errsz <= 0) return;
+    va_start(ap, fmt);
+    vsnprintf(err, (size_t)errsz, fmt, ap);
+    va_end(ap);
+}
+
+/* ------------------------------------------------------- little-endian */
+
+static uint32_t rd32(const uint8_t *p)
+{
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static int32_t rds32(const uint8_t *p) { return (int32_t)rd32(p); }
+
+static uint64_t rd64(const uint8_t *p)
+{
+    return (uint64_t)rd32(p) | ((uint64_t)rd32(p + 4) << 32);
+}
+
+static double rdf64(const uint8_t *p)
+{
+    uint64_t u = rd64(p);
+    double   d;
+    memcpy(&d, &u, sizeof d);
+    return d;
+}
+
+static float rdf32(const uint8_t *p)
+{
+    uint32_t u = rd32(p);
+    float    f;
+    memcpy(&f, &u, sizeof f);
+    return f;
+}
+
+/* ------------------------------------------------------------- the header */
+
+/* The 512-byte header, as far as this reader uses it:
+ *
+ *   0    int32   ES     element size in bytes, plus 1024 when compressed
+ *   4    int32   SF     what the elements are: 2 is IEEE
+ *   8    int32   NE     elements per vector -- columns
+ *   12   int32   NV     vectors -- rows
+ *   16   int32   KX     1 when vectors run along +x
+ *   20   double  DE     spacing along a vector
+ *   28   double  DV     spacing between vectors
+ *   36   double  X0     centre of the first element of the first vector
+ *   44   double  Y0
+ *   52   double  ROT    degrees, anticlockwise
+ *   60   double  ZBASE  the value a stored zero means
+ *   68   double  ZMULT  what a stored one is worth
+ *
+ * The rest is a label, a map file name, and space Geosoft may put a
+ * projection in; every file seen leaves that space zero. */
+typedef struct {
+    int     esize, sf, compressed, kx;
+    int64_t ne, nv;
+    double  de, dv, x0, y0, rot, zbase, zmult;
+} grd_head;
+
+static int finite_num(double v) { return v == v && v > -HUGE_VAL && v < HUGE_VAL; }
+
+/* Reads the header and says whether every field in it is possible.  This is
+   the whole of the format detection, so it is deliberately unforgiving: a
+   field that could be anything identifies nothing. */
+static int read_head(const uint8_t *p, grd_head *g)
+{
+    uint32_t es = rd32(p);
+
+    g->compressed = (es & 1024u) != 0;
+    g->esize      = (int)(es & 1023u);
+    if (es != (uint32_t)g->esize + (g->compressed ? 1024u : 0u)) return 0;
+    if (g->esize != 1 && g->esize != 2 && g->esize != 4 && g->esize != 8)
+        return 0;
+
+    g->sf = rds32(p + 4);
+    if (g->sf < 0 || g->sf > 3) return 0;
+
+    g->ne = rds32(p + 8);
+    g->nv = rds32(p + 12);
+    if (g->ne <= 0 || g->nv <= 0) return 0;
+
+    g->kx = rds32(p + 16);
+    if (g->kx != 1 && g->kx != -1) return 0;
+
+    g->de    = rdf64(p + 20);
+    g->dv    = rdf64(p + 28);
+    g->x0    = rdf64(p + 36);
+    g->y0    = rdf64(p + 44);
+    g->rot   = rdf64(p + 52);
+    g->zbase = rdf64(p + 60);
+    g->zmult = rdf64(p + 68);
+    if (!(g->de > 0.0) || !(g->dv > 0.0)) return 0;
+    if (!finite_num(g->x0) || !finite_num(g->y0)) return 0;
+    if (!(g->rot > -360.0 && g->rot < 360.0)) return 0;
+    if (!finite_num(g->zbase) || !finite_num(g->zmult) || g->zmult == 0.0)
+        return 0;
+    return 1;
+}
+
+int sc_grd_looks_like(const void *head, size_t n)
+{
+    const uint8_t *p = head;
+    grd_head       g;
+
+    if (n < HEADER + 4) return 0;
+    if (!read_head(p, &g)) return 0;
+    /* A compressed grid does have a signature -- at 512, where its first
+       block starts -- and requiring it makes that case certain.  An
+       uncompressed one has nothing but the header, which is why the checks
+       above are as tight as they are. */
+    if (g.compressed) return memcmp(p + HEADER, CMAGIC, 4) == 0;
+    return 1;
+}
+
+/* --------------------------------------------------------------- the reader */
+
+typedef struct {
+    sc_file  *f;
+    int64_t   ne, nv;
+    int       compressed;
+    int       rpb;            /* rows per block                          */
+    int       nblocks;
+    uint64_t *off;            /* nblocks + 1 offsets; the last is the end */
+    size_t    maxcomp;        /* largest block as stored                  */
+} grd_impl;
+
+static int64_t rows_in(const grd_impl *im, int b)
+{
+    int64_t left = im->nv - (int64_t)b * im->rpb;
+    return left < im->rpb ? left : im->rpb;
+}
+
+/* One block: the sentinel, two int32s nothing here needs, then a zlib
+   stream.  `want` is what it must inflate to, which is the whole point of
+   checking it -- a block that decodes short would otherwise leave the rows
+   after it holding whatever the buffer held before. */
+static int load_block(const grd_impl *im, int b, uint8_t *comp, uint8_t *out,
+                      size_t want)
+{
+    uint64_t at  = im->off[b];
+    size_t   len = (size_t)(im->off[b + 1] - at);
+
+    if (len < 16) return -1;
+    if (sc_file_pread(im->f, comp, len, at) != 0) return -1;
+    if (memcmp(comp, SENTINEL, sizeof SENTINEL) != 0) return -1;
+    return sc_inflate_zlib_padded(comp + 16, len - 16, out, want) ==
+           (int64_t)want ? 0 : -1;
+}
+
+/* One tile.
+ *
+ * The file counts its rows from the south and the raster model counts from
+ * the north, so a tile walks the file backwards.  Blocks are therefore
+ * visited in descending order and each one exactly once, which is why a
+ * single block buffer is enough and no state has to survive the call --
+ * read_tile runs on the cache's worker threads.
+ *
+ * A block is whole rows, so a 256-wide tile inflates the full width of the
+ * grid and keeps 256 columns of it.  For the 774x645 file this was written
+ * against, twelve tiles inflate 132 blocks -- 8.4 MB to keep 2 -- and drawing
+ * the whole raster costs 47 ms more than reading the same samples flat: 106
+ * ms against 59 for an ERS copy of it, ten whole runs of each.
+ *
+ * It is the wrong trade for a grid tens of thousands of columns wide, where a
+ * tile would inflate a hundred times what it keeps.  The fix then is a tile
+ * as wide as the grid and as tall as a block, which makes the two units the
+ * same thing; it should wait for a file that shows the problem rather than be
+ * guessed at now, because it also makes a tile megabytes and that has a cost
+ * of its own in the cache. */
+static int grd_read_tile(sc_raster *r, int level, int64_t tx, int64_t ty,
+                         float *dst)
+{
+    grd_impl *im = r->impl;
+    int64_t   n = (int64_t)r->tile_w * r->tile_h;
+    int64_t   x0 = tx * r->tile_w, y0 = ty * r->tile_h;
+    int64_t   w = r->width - x0, y, i;
+    uint8_t  *buf = NULL, *comp = NULL;
+    int       held = -1, rc = -1;
+
+    for (i = 0; i < n; i++) dst[i] = (float)NAN;
+    if (level != 0) return -1;                 /* no pyramid: see sc_grd_open */
+    if (x0 >= r->width || y0 >= r->height) return 0;
+    if (w > r->tile_w) w = r->tile_w;
+    if (w <= 0) return 0;
+
+    if (im->compressed) {
+        buf  = malloc((size_t)im->rpb * (size_t)im->ne * 4u);
+        comp = malloc(im->maxcomp);
+    } else {
+        buf = malloc((size_t)w * 4u);
+    }
+    if (!buf || (im->compressed && !comp)) goto done;
+
+    for (y = 0; y < r->tile_h && y0 + y < r->height; y++) {
+        int64_t        frow = r->height - 1 - (y0 + y);
+        const uint8_t *p;
+
+        if (im->compressed) {
+            int b = (int)(frow / im->rpb);
+
+            if (b != held) {
+                size_t want = (size_t)rows_in(im, b) * (size_t)im->ne * 4u;
+
+                if (load_block(im, b, comp, buf, want) != 0) goto done;
+                held = b;
+            }
+            p = buf + ((frow % im->rpb) * im->ne + x0) * 4;
+        } else {
+            uint64_t at = HEADER + (uint64_t)(frow * im->ne + x0) * 4u;
+
+            if (sc_file_pread(im->f, buf, (size_t)w * 4u, at) != 0) goto done;
+            p = buf;
+        }
+        for (i = 0; i < w; i++)
+            dst[y * r->tile_w + i] = rdf32(p + i * 4);
+    }
+    rc = 0;
+done:
+    free(buf);
+    free(comp);
+    return rc;
+}
+
+static void grd_close(sc_raster *r)
+{
+    grd_impl *im;
+
+    if (!r) return;
+    im = r->impl;
+    if (im) {
+        sc_file_close(im->f);
+        free(im->off);
+        free(im);
+    }
+    free(r);
+}
+
+static const sc_raster_ops GRD_OPS = { grd_read_tile, grd_close, NULL, NULL };
+
+/* ----------------------------------------------------------------- opening */
+
+/* The block table: nblocks 64-bit file offsets at 528, one per block, and
+   every one of them checked.  A table that walks backwards or off the end of
+   the file is how a wrong header turns into a read of something else. */
+static int read_table(grd_impl *im, sc_file *f, int64_t size,
+                      const char *path, char *err, int errsz)
+{
+    uint8_t *tab;
+    size_t   nbytes = (size_t)im->nblocks * 8u;
+    int      i, ok = -1;
+
+    tab = malloc(nbytes);
+    if (!tab) return -1;
+    if (sc_file_pread(f, tab, nbytes, HEADER + 16) != 0) {
+        seterr(err, errsz, "%s: the block table is past the end of the file",
+               path);
+        goto done;
+    }
+    im->off = sc_xcalloc((size_t)im->nblocks + 1, sizeof *im->off);
+    for (i = 0; i < im->nblocks; i++) im->off[i] = rd64(tab + i * 8);
+    im->off[im->nblocks] = (uint64_t)size;
+
+    for (i = 0; i < im->nblocks; i++) {
+        if (im->off[i] < HEADER + 16 + nbytes ||
+            im->off[i] + 16 > (uint64_t)size ||
+            im->off[i] >= im->off[i + 1]) {
+            seterr(err, errsz,
+                   "%s: block %d of %d says it is at %llu, which is not "
+                   "somewhere in this file after the one before it",
+                   path, i + 1, im->nblocks, (unsigned long long)im->off[i]);
+            goto done;
+        }
+        if (im->off[i + 1] - im->off[i] > im->maxcomp)
+            im->maxcomp = (size_t)(im->off[i + 1] - im->off[i]);
+    }
+    ok = 0;
+done:
+    free(tab);
+    return ok;
+}
+
+sc_raster *sc_grd_open(const char *path, char *err, int errsz)
+{
+    uint8_t    head[HEADER + 16];
+    grd_head   g;
+    grd_impl  *im = NULL;
+    sc_raster *r = NULL;
+    sc_file   *f;
+    int64_t    size;
+
+    f = sc_file_open_read(path);
+    if (!f) {
+        char why[160];
+        sc_file_why(path, why, (int)sizeof why);
+        seterr(err, errsz, "cannot open %s: %s", path, why);
+        return NULL;
+    }
+    size = sc_file_size(f);
+    if (size < (int64_t)sizeof head ||
+        sc_file_pread(f, head, sizeof head, 0) != 0 || !read_head(head, &g)) {
+        seterr(err, errsz, "%s: not a Geosoft grid -- the header is short or "
+                           "holds impossible sizes", path);
+        goto fail;
+    }
+
+    /* What this reader does not do, said plainly and with the file's own
+       numbers in it.  Every one of these is a form of the format that no
+       file to hand uses, and guessing at one would be a picture that looks
+       right and is not.  docs/GRD.md says what each would take. */
+    if (g.esize != 4 || g.sf != 2) {
+        seterr(err, errsz,
+               "%s: samples are %d bytes of type %d; only 4-byte IEEE floats "
+               "(ES 4, SF 2) have been checked against a real grid",
+               path, g.esize, g.sf);
+        goto fail;
+    }
+    if (g.kx != 1) {
+        seterr(err, errsz,
+               "%s: KX %d -- the vectors run down the columns, and this reads "
+               "grids whose vectors are rows", path, g.kx);
+        goto fail;
+    }
+    if (g.rot != 0.0) {
+        seterr(err, errsz,
+               "%s: the grid is turned %g degrees, which this does not place",
+               path, g.rot);
+        goto fail;
+    }
+    if (g.zbase != 0.0 || g.zmult != 1.0) {
+        seterr(err, errsz,
+               "%s: samples are scaled (ZBASE %g, ZMULT %g) and the scaling "
+               "has not been checked against a grid that uses it",
+               path, g.zbase, g.zmult);
+        goto fail;
+    }
+    if (g.ne > INT64_MAX / g.nv / 4) {
+        seterr(err, errsz, "%s: %lldx%lld floats is more than can be "
+                           "addressed -- the header is wrong",
+               path, (long long)g.ne, (long long)g.nv);
+        goto fail;
+    }
+
+    r  = sc_xcalloc(1, sizeof *r);
+    im = sc_xcalloc(1, sizeof *im);
+    r->impl = im;
+    r->ops  = &GRD_OPS;
+    im->f   = f;
+    im->ne  = g.ne;
+    im->nv  = g.nv;
+    im->compressed = g.compressed;
+
+    if (g.compressed) {
+        int ver = rds32(head + HEADER + 4);
+
+        im->nblocks = rds32(head + HEADER + 8);
+        im->rpb     = rds32(head + HEADER + 12);
+        if (memcmp(head + HEADER, CMAGIC, 4) != 0 || ver != 2) {
+            seterr(err, errsz,
+                   "%s: the compressed grid is version %d, and this reads "
+                   "version 2", path, ver);
+            goto fail;
+        }
+        if (im->nblocks <= 0 || im->nblocks > MAX_BLOCKS || im->rpb <= 0 ||
+            (int64_t)(im->nblocks - 1) * im->rpb >= g.nv ||
+            (int64_t)im->nblocks * im->rpb < g.nv) {
+            seterr(err, errsz,
+                   "%s: %d blocks of %d rows do not make the %lld rows the "
+                   "header claims", path, im->nblocks, im->rpb,
+                   (long long)g.nv);
+            goto fail;
+        }
+        if (read_table(im, f, size, path, err, errsz) != 0) goto fail;
+    } else if (size < HEADER + g.ne * g.nv * 4) {
+        seterr(err, errsz,
+               "%s: %lldx%lld floats need %lld bytes and the file holds %lld",
+               path, (long long)g.ne, (long long)g.nv,
+               (long long)(HEADER + g.ne * g.nv * 4), (long long)size);
+        goto fail;
+    }
+
+    r->width  = g.ne;
+    r->height = g.nv;
+    r->tile_w = OUT_TILE;
+    r->tile_h = OUT_TILE;
+    r->nbands = 1;
+    r->band   = 0;
+    r->dt     = SC_DT_F32;
+    snprintf(r->dtname, sizeof r->dtname, "float32");
+
+    /* One level.  A Geosoft grid has no overview mechanism, so a zoomed-out
+       view is drawn from full resolution -- the same answer, and for the same
+       reason, as ERS and an overview-less GeoTIFF.  `:h formats` says what to
+       convert to when that is too slow. */
+    sc_raster_derive_levels(r, 1);
+
+    r->has_nodata = 1;
+    r->nodata     = (double)DUMMY_F32;
+
+    /* X0 and Y0 are the centre of the first sample of the first vector, and
+       the first vector is the southernmost -- so the origin is a corner
+       walked half a cell out and the height of the grid up, and the rows are
+       read back to front. */
+    sc_gt_identity(&r->gt);
+    r->gt.a[0] = g.x0 - g.de / 2.0;
+    r->gt.a[1] = g.de;
+    r->gt.a[2] = 0.0;
+    r->gt.a[3] = g.y0 + ((double)g.nv - 0.5) * g.dv;
+    r->gt.a[4] = 0.0;
+    r->gt.a[5] = -g.dv;
+
+    /* The header has room for a projection and every published grid leaves it
+       empty; the coordinate system travels in the .gi or .xml beside the file
+       instead.  Saying nothing is right: an unreferenced grid still pans,
+       zooms and reads values, and a guessed system would print coordinates
+       that look authoritative. */
+    r->crs[0] = 0;
+
+    snprintf(r->name, sizeof r->name, "%s", sc_path_basename(path));
+    if (g.compressed)
+        snprintf(r->detail, sizeof r->detail,
+                 "Geosoft grid, %d blocks of %d rows, deflate",
+                 im->nblocks, im->rpb);
+    else
+        snprintf(r->detail, sizeof r->detail, "Geosoft grid, uncompressed");
+    return r;
+
+fail:
+    if (r) {
+        free(im->off);
+        free(im);
+        free(r);
+    }
+    sc_file_close(f);
+    return NULL;
+}

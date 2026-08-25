@@ -1,9 +1,15 @@
 # What scintilla reads
 
-Three kinds of file open today: scintilla's own `.rvr` container; TIFF —
-classic or BigTIFF, plain or GeoTIFF; and the ER Mapper `.ers` pair. Nothing
-was linked in to do any of them. Every reader is in this repository, and so
-are the LZW and Deflate decoders two of them use.
+Five kinds of file open today: scintilla's own `.rvr` container; TIFF —
+classic or BigTIFF, plain or GeoTIFF; the ER Mapper `.ers` pair; and Geosoft's
+two, the `.gdb` databases and the `.grd` grids. Nothing was linked in to do
+any of them. Every reader is in this repository, and so are the LZW and
+Deflate decoders three of them use.
+
+The two Geosoft formats have their own documents, because both were worked out
+by reading files rather than from a specification and what matters about them
+is which parts are certain: [`docs/GDB.md`](GDB.md) and
+[`docs/GRD.md`](GRD.md).
 
 This document is the detailed reference: which bytes are looked at, which
 tags are honoured, what is refused and what the refusal says. The byte-level
@@ -25,7 +31,17 @@ the wrong extension should still open.
 |----------------------------------------|-----------------------------|
 | `SCINTRVR`                             | `.rvr` (`src/data/rvr.c`)   |
 | `II` or `MM`                           | TIFF (`src/data/geotiff.c`) |
+| `!CBD`                                 | GDB (`src/data/gdb.c`)      |
+| a whole header that is possible        | GRD (`src/data/grd.c`)      |
 | `DatasetHeader` in the first kilobyte  | ERS (`src/data/ers.c`)      |
+
+A Geosoft grid is the one that cannot be told by a signature: its first field
+is an element size, so a compressed grid of 4-byte samples begins `04 04 00
+00`, which is a number. Detection reads forty bytes of header instead and asks
+whether every field in it is possible together, and for a compressed grid it
+also requires the one real magic word the format has — at offset 512, where
+the first block starts. It is tried before ERS because ERS is recognised by
+text anywhere in the first kilobyte, which is the looser test of the two.
 
 A kilobyte is read from offset zero and the file is closed again before any
 reader opens it properly. A kilobyte rather than eight bytes because not
