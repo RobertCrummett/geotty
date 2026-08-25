@@ -229,6 +229,7 @@ typedef struct {
     int    gfx_explicit;  /* the backend was named, so do not override it */
     sc_term_caps caps;    /* what the terminal answered at startup       */
     int    pending;      /* tiles still loading, as of the last frame */
+    int64_t read_failures;  /* how many failures had been reported already */
 } sc_app;
 
 /* Opens the dataset and builds the view.  Touches no terminal, so tests can

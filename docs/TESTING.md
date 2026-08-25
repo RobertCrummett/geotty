@@ -78,7 +78,9 @@ through the real parser into the real handlers:
   checked as the boundary, and a file with trailing bytes still opens. A
   raster whose reads simply fail covers what is left: the cache must fill
   every sample of the tile with nodata rather than leave the tail holding
-  whatever the pool held
+  whatever the pool held, and must count the substitution -- the count is what
+  lets the status line say so, and writing that test found a third call site
+  that was not counting
 - the sextant grid: all 62 patterns two colours can express, each checked
   against a codepoint derived by counting the four patterns Unicode skipped
   rather than by repeating the encoder's own loop; that a cell of one colour

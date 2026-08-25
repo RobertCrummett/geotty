@@ -844,6 +844,21 @@ static void test_failing_reads(void)
             if (!sc_raster_is_nodata(&r, p[i])) bad++;
         CHECK(bad == 0);
     }
+
+    /* And the substitution is counted, because it is otherwise invisible:
+       nodata drawn for a failed read looks exactly like nodata that is in the
+       file.  The count is what lets the status line say so. */
+    {
+        sc_cache_stats st;
+        sc_cache_get_stats(c, &st);
+        CHECK(st.failed == 1);
+        (void)sc_cache_get(c, 0, 1, 0);
+        sc_cache_get_stats(c, &st);
+        CHECK(st.failed == 2);
+        sc_cache_reset_stats(c);
+        sc_cache_get_stats(c, &st);
+        CHECK(st.failed == 0);
+    }
     sc_cache_destroy(c);
 }
 

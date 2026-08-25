@@ -181,6 +181,9 @@ static void render_stats(sc_app *a, sc_buf *out)
     sc_buf_printf(out, "    resident %d of %d   %.1f MB of %.0f MB\n",
                   cs.resident, cs.capacity, cs.bytes / 1048576.0,
                   a->cache_bytes / 1048576.0);
+    if (cs.failed)
+        sc_buf_printf(out, "    %lld tiles could not be read and were drawn "
+                           "as nodata\n", (long long)cs.failed);
     if (cs.hits + cs.misses > 0)
         sc_buf_printf(out, "    hits %lld  misses %lld  evictions %lld"
                            "   (%.2f%% hit)\n",

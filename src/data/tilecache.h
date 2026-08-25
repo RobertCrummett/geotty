@@ -20,6 +20,13 @@ typedef struct sc_tilecache sc_tilecache;
 
 typedef struct {
     int64_t hits, misses, evictions;
+    /* Tiles whose read failed and were filled with nodata instead.  Counted
+       because the substitution is invisible otherwise: a tile that could not
+       be read looks exactly like a tile with no data in it, and the viewer
+       would be making a claim about the ground out of a failed disk read.
+       A truncated file is refused at open, so this is what is left -- a share
+       that goes away, a disk error, a file replaced underneath us. */
+    int64_t failed;
     int     capacity, resident, loading;
     size_t  bytes;
 } sc_cache_stats;

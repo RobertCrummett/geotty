@@ -176,14 +176,19 @@ static void finish_load(sc_tilecache *c, int s)
 }
 
 /* Performs the read for slot s.  Caller must not hold the lock; the slot is
-   LOADING, so nothing else will touch its payload. */
-static void do_read(sc_tilecache *c, int s)
+   LOADING, so nothing else will touch its payload.  Returns -1 if the read
+   failed, for the caller to record once it has the lock again -- this runs on
+   a worker thread, so it must not touch the stats itself. */
+static int do_read(sc_tilecache *c, int s)
 {
     float *data = c->pool + (int64_t)s * c->tile_len;
 
     if (sc_raster_read_tile(c->r, c->ents[s].level, c->ents[s].tx,
-                            c->ents[s].ty, data) != 0)
-        for (int64_t i = 0; i < c->tile_len; i++) data[i] = (float)NAN;
+                            c->ents[s].ty, data) == 0)
+        return 0;
+
+    for (int64_t i = 0; i < c->tile_len; i++) data[i] = (float)NAN;
+    return -1;
 }
 
 static void queue_push(sc_tilecache *c, int s)
@@ -213,8 +218,11 @@ static void worker_main(void *arg)
 
         s = queue_pop(c);
         sc_mutex_unlock(&c->mu);
-        do_read(c, s);
-        sc_mutex_lock(&c->mu);
+        {
+            int bad = do_read(c, s);
+            sc_mutex_lock(&c->mu);
+            if (bad) c->stats.failed++;
+        }
         finish_load(c, s);
     }
     sc_mutex_unlock(&c->mu);
@@ -332,7 +340,7 @@ const float *sc_cache_try(sc_tilecache *c, int level, int64_t tx, int64_t ty)
     if (c->nworkers == 0) {
         /* Synchronous mode is single threaded, so reading under the lock
            costs nothing and keeps the state machine obvious. */
-        do_read(c, s);
+        if (do_read(c, s) != 0) c->stats.failed++;
         finish_load(c, s);
         c->held = s;
         result = c->pool + (int64_t)s * c->tile_len;
@@ -412,7 +420,7 @@ const float *sc_cache_get(sc_tilecache *c, int level, int64_t tx, int64_t ty)
         begin_load(c, s, level, tx, ty);
 
         if (c->nworkers == 0) {
-            do_read(c, s);
+            if (do_read(c, s) != 0) c->stats.failed++;
             finish_load(c, s);
             c->held = s;
             result = c->pool + (int64_t)s * c->tile_len;
@@ -469,5 +477,6 @@ void sc_cache_reset_stats(sc_tilecache *c)
 {
     sc_mutex_lock(&c->mu);
     c->stats.hits = c->stats.misses = c->stats.evictions = 0;
+    c->stats.failed = 0;
     sc_mutex_unlock(&c->mu);
 }

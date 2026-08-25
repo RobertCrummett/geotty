@@ -2476,6 +2476,21 @@ void sc_app_run(sc_app *a)
         if (a->dirty) {
             draw_frame(a);
             a->dirty = 0;
+            /* A read that fails is filled with nodata so the frame can be
+               drawn, and that substitution is invisible: a tile that could
+               not be read looks exactly like a tile with nothing in it.  Say
+               so the first time, and again only if it gets worse -- once per
+               frame would bury everything else. */
+            {
+                sc_cache_stats cs;
+                sc_cache_get_stats(a->cache, &cs);
+                if (cs.failed > a->read_failures) {
+                    a->read_failures = cs.failed;
+                    status(a, "%lld tiles could not be read -- shown as "
+                              "nodata, which is not what the data says",
+                           (long long)cs.failed);
+                }
+            }
         }
 
         /* A tile landing makes the last frame out of date.  While reads are
