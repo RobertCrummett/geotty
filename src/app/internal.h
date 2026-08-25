@@ -97,7 +97,10 @@ void probe_readout(sc_app *a, int wait, sc_readout *r);
 /* The words the status line and the metadata panel are made of, without the
    positioning.  Composed once and drawn, printed or logged by whoever asked;
    see sc_app_print. */
-void status_text(sc_app *a, char *out, int outsz, int wait);
+/* `cols` is the window the line has to fit in, and 0 means it does not
+   have to fit in one: fields are dropped whole rather than clipped, so
+   a narrow terminal never shows half of a coordinate. */
+void status_text(sc_app *a, char *out, int outsz, int wait, int cols);
 void info_text(sc_app *a, sc_buf *out);
 
 /* Writes the diagnostics to the log, if there is one.  Called on the way out,

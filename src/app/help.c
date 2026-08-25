@@ -342,7 +342,15 @@ static const sc_help_topic TOPICS[] = {
 "both systems, and the range currently being shown.  Any key closes it.\n"
 "\n"
 "A position printed in degrees can be pasted straight back into :goto, in\n"
-"this program or another copy of it.\n"},
+"this program or another copy of it.\n"
+"\n"
+"In a window too narrow for the whole line, whole fields are dropped\n"
+"rather than the line being cut, and a > at the end says that some\n"
+"were.  The frame time goes first, then the colour range, then the size\n"
+"and type of the file, then its name; the zoom and the readout are the\n"
+"last to go, and I shows everything the line had to leave out.  A\n"
+"coordinate or a value is never shown with its end cut off, because\n"
+"602400.00 6897600. reads exactly like a position and is not one.\n"},
 
 {"datasets", 3, "Several datasets at once",
 "Name more than one file on the command line and they all open together.\n"

@@ -2123,6 +2123,123 @@ static void test_status_is_live(void)
     remove(TMPFILE);
 }
 
+/* A narrow window drops fields; it does not cut through one.
+ *
+ * The status line is where numbers are read, and clipping it from the right
+ * used to land in the middle of them: on a real survey at sixty columns
+ * `602400.00 6897600.00` came out as `602400.00 6897600.` -- a coordinate
+ * that is not the coordinate, and reads exactly like one that is.  So the
+ * invariant checked here is not "it fits" but "whatever is shown is whole". */
+static void test_narrow_status(void)
+{
+    sc_app      a;
+    sc_readout  ro;
+    char        readout[160], line[640];
+    int         cols;
+
+    sc_test_group("the status line in a narrow window");
+
+    write_ramp(TMPFILE, 512, 512);
+    if (open_app(&a) != 0) return;
+    a.status[0] = 0;
+
+    probe_readout(&a, 1, &ro);
+    snprintf(readout, sizeof readout, "%s = %s", ro.coord, ro.valtxt);
+
+    /* No window to fit into: everything, and no marker claiming otherwise. */
+    status_text(&a, line, (int)sizeof line, 1, 0);
+    CHECK(strstr(line, readout) != NULL);
+    CHECK(strstr(line, "ms") != NULL);             /* the frame time */
+    CHECK(strstr(line, a.cmap->name) != NULL);     /* the colour range */
+    CHECK(strstr(line, "512x512") != NULL);        /* the shape of the file */
+    CHECK(line[strlen(line) - 1] != '>');
+
+    /* Every width a terminal might plausibly be, down to narrower than the
+       readout itself.  Two things must hold at all of them. */
+    for (cols = 140; cols >= 20; cols--) {
+        status_text(&a, line, (int)sizeof line, 1, cols);
+
+        /* It fits -- or, in a window narrower than the readout itself, it
+           is the readout and nothing else, and the clip that follows puts
+           its `>` right beside the number rather than sixty columns away
+           where nobody reading the number would see it. */
+        if ((int)strlen(line) > cols && strcmp(line, readout) != 0) {
+            printf("  %d columns: %d wide, \"%s\"\n", cols,
+                   (int)strlen(line), line);
+            CHECK(0);
+            break;
+        }
+        /* And what it shows of the readout is all of it or none of it.  The
+           readout is rank 0, so "none of it" only happens below the width
+           where composing it whole is impossible at all. */
+        if (cols >= (int)strlen(readout)) {
+            if (!strstr(line, readout)) {
+                printf("  %d columns: readout not whole in \"%s\"\n",
+                       cols, line);
+                CHECK(0);
+                break;
+            }
+        }
+        /* Something was left out iff the line says so. */
+        if (strstr(line, "ms") == NULL && strstr(line, "  >") == NULL &&
+            cols >= (int)strlen(readout) + 3) {
+            printf("  %d columns dropped silently: \"%s\"\n", cols, line);
+            CHECK(0);
+            break;
+        }
+    }
+    if (cols < 20) CHECK(1);   /* the loop ran to the end without complaint */
+
+    /* The order it sheds in, checked at the widths where each step happens
+       rather than asserted in the abstract.  The frame time is the first
+       thing nobody navigates by; the readout is the last thing standing. */
+    status_text(&a, line, (int)sizeof line, 1, 0);
+    {
+        int full = (int)strlen(line);
+
+        status_text(&a, line, (int)sizeof line, 1, full - 1);
+        CHECK(strstr(line, "ms") == NULL);          /* frame time went first */
+        CHECK(strstr(line, readout) != NULL);
+        CHECK(strstr(line, "512x512") != NULL);
+
+        status_text(&a, line, (int)sizeof line, 1, 40);
+        CHECK(strstr(line, readout) != NULL);       /* still whole at 40 */
+        CHECK(strstr(line, "512x512") == NULL);     /* the shape is gone */
+        CHECK(strstr(line, a.cmap->name) == NULL);  /* so is the colour range */
+    }
+
+    /* A region reports statistics for the same reason, and loses them the
+       same way it used to: `max 812.4` clipped to `max 812.` is a number
+       that is not the number. */
+    keys(&a, "v");
+    keys(&a, "lllljjjj");
+    for (cols = 120; cols >= 30; cols--) {
+        status_text(&a, line, (int)sizeof line, 1, cols);
+        /* Same rule: too wide is allowed only once the statistics are all
+           that is left, which is the one field a region line may not lose. */
+        if ((int)strlen(line) > cols && strncmp(line, "min ", 4) != 0) {
+            printf("  region at %d columns: %d wide, \"%s\"\n", cols,
+                   (int)strlen(line), line);
+            CHECK(0);
+            break;
+        }
+        /* Whatever survives of "min X  mean Y  max Z" survives whole: the
+           statistics are one field, so the last character of the line is
+           never a half-written digit. */
+        if (strstr(line, "min ") && !strstr(line, "n=")) {
+            printf("  region at %d columns: half a statistic in \"%s\"\n",
+                   cols, line);
+            CHECK(0);
+            break;
+        }
+    }
+    if (cols < 30) CHECK(1);
+    keys(&a, "\x1b");
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_cell_override(void)
 {
     sc_app a;
@@ -4862,6 +4979,7 @@ void sc_tests_interaction(void)
     test_zoom_out_of_range();
     test_goto_outside();
     test_status_is_live();
+    test_narrow_status();
     test_cell_override();
     test_every_command_implemented();
     test_every_option_documented();

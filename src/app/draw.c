@@ -13,6 +13,7 @@
 #include "app/internal.h"
 
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -305,7 +306,7 @@ int sc_app_print(sc_app *a, const char *what, sc_buf *out)
 {
     if (strcmp(what, "status") == 0) {
         char line[640];
-        status_text(a, line, (int)sizeof line, 1);
+        status_text(a, line, (int)sizeof line, 1, 0);
         sc_buf_printf(out, "%s\n", line);
         return 0;
     }
@@ -428,6 +429,100 @@ void render_help(sc_app *a)
 }
 
 /* ------------------------------------------------------------ status line */
+
+/* The status line is assembled from whole fields rather than printed as one
+ * long string, so that a narrow window can drop fields instead of cutting
+ * through them.
+ *
+ * It used to clip from the right, and what the cut landed in was usually a
+ * number.  Measured on a 4096x4096 survey: at seventy columns the value
+ * `37.6786` was shown as `37.67`, and at sixty the position `602400.00
+ * 6897600.00` was shown as `602400.00 6897600.`.  Both still read as a
+ * complete coordinate and a complete value.  A readout whose entire job is to
+ * say what is under the cursor must never show a number that is not the
+ * number, and a trailing `>` sixty columns away is not a warning anybody
+ * reading the value will see.
+ *
+ * So fields carry a rank, the least useful are dropped whole until the line
+ * fits, and the line ends in `>` when any were.  Clipping is still the last
+ * resort, for a window too narrow to hold even the readout. */
+enum { SC_NFIELD = 10 };
+
+typedef struct {
+    char text[192];
+    int  rank;        /* 0 never drops; higher ranks drop sooner */
+} sc_field;
+
+typedef struct {
+    sc_field f[SC_NFIELD];
+    int      n;
+} sc_fields;
+
+/* An empty field is not added, so a caller can compose a conditional field
+   without an `if` around it. */
+static void field_add(sc_fields *fs, int rank, const char *fmt, ...)
+{
+    va_list ap;
+
+    if (fs->n >= SC_NFIELD) return;
+    fs->f[fs->n].rank = rank;
+    va_start(ap, fmt);
+    vsnprintf(fs->f[fs->n].text, sizeof fs->f[fs->n].text, fmt, ap);
+    va_end(ap);
+    if (fs->f[fs->n].text[0]) fs->n++;
+}
+
+/* Joins the fields with two spaces, dropping what does not fit in `cols`.
+ *
+ * `cols` of 0 means there is no window to fit into -- a log line, or a
+ * script's standard output -- and every field is kept.
+ *
+ * Widths are counted in bytes rather than columns, which over-counts a
+ * non-ASCII filename and so drops one field sooner than strictly necessary.
+ * The final clip in sc_term_put_clipped counts properly; being a column
+ * pessimistic here costs nothing and keeps this loop simple. */
+static void fields_join(const sc_fields *fs, char *out, int outsz, int cols)
+{
+    int keep[SC_NFIELD];
+    int i, width = 0, dropped = 0, k = 0;
+
+    for (i = 0; i < fs->n; i++) {
+        keep[i] = 1;
+        width += (int)strlen(fs->f[i].text) + (i ? 2 : 0);
+    }
+
+    /* Once anything has been dropped, three columns are held back for the
+       "  >" that says so -- otherwise saying the line is short is itself what
+       makes it too long. */
+    while (cols > 0 && width > cols - (dropped ? 3 : 0)) {
+        int worst = -1;
+
+        /* The highest rank still present, and the rightmost of equals: two
+           fields worth the same are shed from the end of the line, which is
+           where a reader stops looking first. */
+        for (i = 0; i < fs->n; i++)
+            if (keep[i] && fs->f[i].rank > 0 &&
+                (worst < 0 || fs->f[i].rank >= fs->f[worst].rank))
+                worst = i;
+        if (worst < 0) break;          /* only undroppable fields are left */
+        keep[worst] = 0;
+        width -= (int)strlen(fs->f[worst].text) + 2;
+        dropped = 1;
+    }
+
+    out[0] = 0;
+    for (i = 0; i < fs->n; i++) {
+        int n;
+
+        if (!keep[i]) continue;
+        n = snprintf(out + k, (size_t)(outsz - k), "%s%s",
+                     k ? "  " : "", fs->f[i].text);
+        if (n < 0 || n >= outsz - k) { k = outsz - 1; break; }
+        k += n;
+    }
+    if (dropped && k + 3 <= cols && k + 4 <= outsz)
+        snprintf(out + k, (size_t)(outsz - k), "  >");
+}
 
 /* How far across something is, on the ground, in a unit a person would use.
    Metres up to ten kilometres and kilometres past it; degrees stay degrees,
@@ -559,14 +654,15 @@ void probe_readout(sc_app *a, int wait, sc_readout *r)
     }
 }
 
-void status_text(sc_app *a, char *out, int outsz, int wait)
+void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
 {
-    char left[512];
+    sc_fields fs;
     char valtxt[80];
     char name[160];
     const sc_dataset *probe;
     sc_readout ro;
-    int n;
+
+    memset(&fs, 0, sizeof fs);
 
     /* The readout answers per dataset rather than from the live working set,
        because while swiping it has to answer for the side the cursor is on.
@@ -630,17 +726,19 @@ void status_text(sc_app *a, char *out, int outsz, int wait)
                 else
                     snprintf(ground, sizeof ground, "%.4g m", g);
             }
+            /* The mode and the statistics are why the line was drawn; the
+               length on the ground and the reminder of the keys are what a
+               narrow window can do without. */
+            field_add(&fs, 1, "-- LINE --");
+            field_add(&fs, 3, "%s%s%s", dims, ground[0] ? ", " : "", ground);
             if (a->vstats.n < 1)
-                snprintf(left, sizeof left,
-                         "-- LINE --  %s  nothing along it", dims);
+                field_add(&fs, 0, "nothing along it");
             else
-                snprintf(left, sizeof left,
-                         "-- LINE --  %s%s%s  min %.5g  mean %.5g  max %.5g"
-                         "  n=%d   a z o V",
-                         dims, ground[0] ? ", " : "", ground,
-                         a->vstats.min, a->vstats.mean, a->vstats.max,
-                         a->vstats.n);
-            snprintf(out, (size_t)outsz, "%s", left);
+                field_add(&fs, 0, "min %.5g  mean %.5g  max %.5g  n=%d",
+                          a->vstats.min, a->vstats.mean, a->vstats.max,
+                          a->vstats.n);
+            field_add(&fs, 4, " a z o V");
+            fields_join(&fs, out, outsz, cols);
             return;
         }
 
@@ -656,16 +754,17 @@ void status_text(sc_app *a, char *out, int outsz, int wait)
            first version put the ground extent first and an eighty-column
            terminal cut the statistics off entirely -- which are the reason
            anybody drew the box. */
+        field_add(&fs, 1, "-- REGION --");
+        field_add(&fs, 2, "%s", dims);
         if (a->vstats.n < 1)
-            snprintf(left, sizeof left, "-- REGION --  %s  nothing inside",
-                     dims);
+            field_add(&fs, 0, "nothing inside");
         else
-            snprintf(left, sizeof left,
-                     "-- REGION --  %s  min %.5g  mean %.5g  max %.5g  n=%d%s%s"
-                     "   a z o v",
-                     dims, a->vstats.min, a->vstats.mean, a->vstats.max,
-                     a->vstats.n, ground[0] ? "  " : "", ground);
-        snprintf(out, (size_t)outsz, "%s", left);
+            field_add(&fs, 0, "min %.5g  mean %.5g  max %.5g  n=%d",
+                      a->vstats.min, a->vstats.mean, a->vstats.max,
+                      a->vstats.n);
+        field_add(&fs, 3, "%s", ground);
+        field_add(&fs, 4, " a z o v");
+        fields_join(&fs, out, outsz, cols);
         return;
     }
 
@@ -695,22 +794,29 @@ void status_text(sc_app *a, char *out, int outsz, int wait)
     else
         snprintf(name, sizeof name, "%s", probe->raster->name);
 
-    n = snprintf(left, sizeof left,
-                 "%s  %lldx%lld %s%s  L%d 1:%.3g  %s = %s  [%.4g,%.4g] %s%s  %.1fms",
-                 name,
-                 (long long)probe->raster->width,
-                 (long long)probe->raster->height,
-                 probe->raster->dtname[0] ? probe->raster->dtname
-                                          : sc_dt_name(probe->raster->dt),
-                 band,
-                 ro.level, a->view.scale,
-                 ro.coord, valtxt,
-                 probe->vmin, probe->vmax, probe->cmap->name,
-                 probe->invert ? "!" : "",
-                 a->frame_ms);
-    if (a->pending > 0 && n > 0 && n < (int)sizeof left)
-        snprintf(left + n, sizeof left - (size_t)n, "  loading %d", a->pending);
-    snprintf(out, (size_t)outsz, "%s", left);
+    /* Ranked by what a narrow window can lose.  The frame time is a
+       measurement nobody navigates by; the colour range and the shape of the
+       file are one keystroke away in `:info`; which file and which band goes
+       next, because the name is also the longest and most variable field
+       here.  The zoom outlasts the name because it is how you know where you
+       are, `loading N` outlasts both because it is why the picture is not
+       finished, and the readout never goes: it is the reason the line
+       exists.  The dataset and band counters travel with the name rather
+       than with the dimensions, so that what identifies the picture is not
+       split across two fields that vanish at different widths. */
+    field_add(&fs, 3, "%s%s", name, band);
+    field_add(&fs, 4, "%lldx%lld %s",
+              (long long)probe->raster->width,
+              (long long)probe->raster->height,
+              probe->raster->dtname[0] ? probe->raster->dtname
+                                       : sc_dt_name(probe->raster->dt));
+    field_add(&fs, 2, "L%d 1:%.3g", ro.level, a->view.scale);
+    field_add(&fs, 0, "%s = %s", ro.coord, valtxt);
+    field_add(&fs, 5, "[%.4g,%.4g] %s%s", probe->vmin, probe->vmax,
+              probe->cmap->name, probe->invert ? "!" : "");
+    if (a->pending > 0) field_add(&fs, 1, "loading %d", a->pending);
+    field_add(&fs, 6, "%.1fms", a->frame_ms);
+    fields_join(&fs, out, outsz, cols);
 }
 
 /* The same line, on the terminal. */
@@ -718,7 +824,7 @@ static void draw_status(sc_app *a, sc_buf *out)
 {
     char line[640];
 
-    status_text(a, line, (int)sizeof line, 0);
+    status_text(a, line, (int)sizeof line, 0, a->term.cols);
     sc_term_move(out, a->term.rows, 1);
     sc_term_reset_style(out);
     sc_term_clear_line(out);
