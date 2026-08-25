@@ -148,7 +148,7 @@ viewer has to sample the full-resolution data to draw a zoomed-out view.
 | `v` `V`        | select a box, or a line with a profile along it  |
 | `Ctrl-L`       | redraw                                          |
 | `:`            | command line                                    |
-| `q`            | quit                                            |
+| `q`            | close what is open; `:q` quits                  |
 
 **Shift changes what a key does; it never means the same thing with a bigger
 number in it.** There is no `H J K L`: distance is a count -- `10j` -- and `.`

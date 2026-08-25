@@ -696,25 +696,82 @@ static void test_commands(void)
     sc_app_close(&a);
 }
 
+/* Leaving takes a command, not a keystroke.
+ *
+ * q quit for as long as there was a q, and a single mistyped key ended the
+ * session -- from a program whose whole job is to be looked at, and often
+ * after a minute of arranging the view.  There is nothing to save, so the
+ * loss is the arrangement, which is exactly the thing no undo can bring
+ * back.  :q is two more keystrokes and cannot be arrived at by accident.
+ *
+ * q keeps the meaning it already had everywhere else in the program, which
+ * is "close this": a panel, or a selection.  With nothing open it says what
+ * does quit, because a key that silently does nothing is indistinguishable
+ * from a program that has stopped responding -- which is precisely what
+ * somebody pressing q to leave would conclude. */
 static void test_quit(void)
 {
     sc_app a;
 
-    sc_test_group("keys: quit");
+    sc_test_group("q does not quit; :q does");
+
+    /* The key, with nothing open: no quit, and a message naming what does. */
     if (open_app(&a) != 0) return;
     CHECK(a.quit == 0);
     keys(&a, "q");
-    CHECK(a.quit == 1);
+    CHECK(a.quit == 0);
+    if (a.quit) printf("  q still quits\n");
+    CHECK(a.status[0] != 0);
+    if (!strstr(a.status, ":q")) printf("  said: \"%s\"\n", a.status);
+    CHECK(strstr(a.status, ":q") != NULL);
     sc_app_close(&a);
 
+    /* Held down, or leant on: still there. */
     if (open_app(&a) != 0) return;
-    keys(&a, "\x03");            /* Ctrl-C */
-    CHECK(a.quit == 1);
+    keys(&a, "qqqqqqqq");
+    CHECK(a.quit == 0);
     sc_app_close(&a);
 
+    /* The command, in full and abbreviated -- : resolves it like vim. */
     if (open_app(&a) != 0) return;
     keys(&a, ":quit\r");
     CHECK(a.quit == 1);
+    sc_app_close(&a);
+
+    if (open_app(&a) != 0) return;
+    keys(&a, ":q\r");
+    CHECK(a.quit == 1);
+    sc_app_close(&a);
+
+    /* Ctrl-C is the terminal's own way out and stays one: a program that
+       ignored it would be worse behaved than the one this replaces. */
+    if (open_app(&a) != 0) return;
+    keys(&a, "\x03");
+    CHECK(a.quit == 1);
+    sc_app_close(&a);
+
+    /* q over a panel closes the panel and stops there.  It used to do both
+       -- close it and quit -- so dismissing :stats ended the session. */
+    if (open_app(&a) != 0) return;
+    keys(&a, ":st\r");
+    CHECK(a.panel != SC_PANEL_NONE);
+    keys(&a, "q");
+    CHECK(a.panel == SC_PANEL_NONE);
+    CHECK(a.quit == 0);
+
+    /* And over the manual, which scrolls rather than dismissing on any key. */
+    keys(&a, ":h\r");
+    CHECK(a.panel == SC_PANEL_HELP);
+    keys(&a, "q");
+    CHECK(a.panel == SC_PANEL_NONE);
+    CHECK(a.quit == 0);
+
+    /* And over a selection, where q has always meant clear. */
+    keys(&a, "v5j5l");
+    CHECK(a.visual);
+    keys(&a, "q");
+    CHECK(!a.visual);
+    CHECK(a.quit == 0);
     sc_app_close(&a);
 }
 

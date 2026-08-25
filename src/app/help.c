@@ -142,7 +142,7 @@ static const sc_key_doc KEYS[] = {
 {"?",           "says where the manual is; :h opens it"},
 {":",           "the command line"},
 {"Ctrl-L",      "redraw"},
-{"q",           "quit"},
+{"q",           "close what is open; :q quits"},
 };
 
 /* -------------------------------------------------------------- options */
@@ -211,6 +211,12 @@ static const sc_help_topic TOPICS[] = {
 "and C go opposite ways through the colormaps, a and A are two different\n"
 "ways to choose a contrast range, and shift-arrow moves by a page, which is\n"
 "a unit rather than a multiple.\n"
+"\n"
+"q closes whatever is open -- a panel, a selection -- and does not\n"
+"leave.  :q does that, spelt out.  A viewer is something you arrange,\n"
+"and there is nothing in it to save: what a stray keystroke costs is\n"
+"the view itself, which no undo brings back.  Ctrl-C still works,\n"
+"being the terminal's way out rather than this program's.\n"
 "\n"
 "See also  :h motion  :h count  :h display  :h inspect  :h region\n"},
 

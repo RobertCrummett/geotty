@@ -1954,6 +1954,8 @@ static int is_repeatable(int ch, int mods)
     if (mods & SC_MOD_CTRL) return ch == 'f' || ch == 'b';
     switch (ch) {
     case '.': case ':': case 'q':          /* the repeat itself, and exits  */
+                                           /* q closes or explains itself;  */
+                                           /* neither is worth replaying    */
     case 'v': case 'V':                    /* selections, not actions       */
     case 'm': case '\'': case 'g':          /* awaiting a second keystroke   */
     case 'I':                              /* a panel, dismissed by any key */
@@ -2008,13 +2010,13 @@ static void handle_char(sc_app *a, int ch, int mods)
     int count = a->count;
 
     /* The metadata panel is a held key away from anything else, so it takes
-       the next keystroke whatever it is -- including q, which should still
-       quit.  The manual is different: it scrolls. */
+       the next keystroke whatever it is, and dismissing it is all that
+       keystroke does.  The manual is different: it scrolls. */
     if (a->panel == SC_PANEL_HELP) { help_key(a, ch, mods); return; }
     if (a->panel) {
         a->panel = SC_PANEL_NONE;
         a->dirty = 1;
-        if (ch != 'q') return;
+        return;
     }
 
     if (a->pending_op) { handle_pending(a, ch); a->count = 0; return; }
@@ -2059,7 +2061,19 @@ static void handle_char(sc_app *a, int ch, int mods)
     }
 
     switch (ch) {
-    case 'q': a->quit = 1; break;
+    /* q closes what is open -- a panel, a selection -- and both of those are
+       handled before this.  Reaching here means there was nothing to close,
+       and the reason somebody pressed it is almost always that they wanted
+       to leave, so say what leaves.
+     *
+       It used to quit outright.  One mistyped key ended a session that had
+       taken a minute to arrange, from a program whose whole purpose is to be
+       looked at; there is nothing to save, so what is lost is the view, and
+       no undo brings that back.  Saying nothing at all would be worse than
+       either: a key that silently does nothing looks exactly like a program
+       that has stopped responding, which is what the next three presses of
+       it would be trying to find out. */
+    case 'q': status(a, "q does not quit -- :q does"); break;
 
     /* Distance is a count -- 10j -- and `.` repeats.  There is deliberately
        no shifted pan key: shift changes what a key does here, it never means

@@ -9,7 +9,7 @@
 #   tools\shot.ps1 -Command "build\termcheck.exe" -Wait 3
 #   tools\shot.ps1 -Command "build\rv.exe survey.rvr" -Terminal mintty
 #   tools\shot.ps1 -Command "build\termcheck.exe" -Click "300,200"
-#   tools\shot.ps1 -Command "build\rv.exe survey.rvr --gfx sixel" -Keys "q"
+#   tools\shot.ps1 -Command "build\rv.exe survey.rvr --gfx sixel" -Keys ":q{ENTER}"
 #
 # Prefer rv's own --keys for setting up what is to be photographed:
 #
