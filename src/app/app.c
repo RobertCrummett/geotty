@@ -2823,7 +2823,17 @@ static void warn_if_backend_is_blind(sc_app *a)
     if (strcmp(name, "kitty") == 0 && !a->caps.graphics)
         why = "no answer to the graphics query";
     else if (strcmp(name, "sixel") == 0 && !a->caps.sixel)
-        why = "no Sixel in the device attributes";
+        /* Whose attributes, though.  On Windows the reply usually comes
+           from ConPTY in a fraction of a millisecond, and ConPTY does not
+           advertise Sixel whatever the terminal behind it can do -- WezTerm
+           implements Sixel and never sees the question.  Saying "no Sixel in
+           the device attributes" there is true of the attributes and wrong
+           about the terminal, and sends the reader to the wrong project.
+           The advice is the same either way, because ConPTY drops the DCS
+           the picture would travel in; only the reason changes. */
+        why = a->caps.da_local
+                  ? "ConPTY answered the attributes, not the terminal"
+                  : "no Sixel in the device attributes";
     else if (strcmp(name, "iterm") == 0 && !terminal_draws_osc_images(a)) {
         /* Named, when the terminal named itself: "mintty has no iTerm2
            images" is a sentence somebody can act on, and "no iTerm2 images

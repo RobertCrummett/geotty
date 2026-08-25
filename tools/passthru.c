@@ -117,10 +117,27 @@ static void drain(void)
 
 /* ------------------------------------------------------- class round trip */
 
-/* Sends `query`, then a DA1 fence, and reports which of the two came back. */
+/* Sends `query`, then a DA1 fence, and reports which of the two came back --
+ * and how long it took, which turns out to be the more important half.
+ *
+ * "Answered" is not the same as "reached the terminal".  On Windows ConPTY
+ * answers several queries from its own screen model without passing them on:
+ * DA1 everywhere, the pixel size under Windows Terminal, DECRQM always.  Those
+ * replies come back in a fraction of a millisecond, where a reply that
+ * travelled to a terminal and back takes fifteen to forty.  Two orders of
+ * magnitude apart, with nothing in between, so the elapsed time says which
+ * happened -- and without it this tool reports "the class survives" about a
+ * class that never left the pipe.
+ *
+ * That is not hypothetical: this file reported DCS as surviving to mintty on
+ * the strength of a reply, and mintty draws no Sixel. */
+static char g_trip[96];
+
 static const char *round_trip(const char *query, size_t qlen, const char *reply)
 {
-    sc_buf out;
+    sc_buf   out;
+    uint64_t t0;
+    double   ms;
 
     memset(&out, 0, sizeof out);
     drain();
@@ -129,7 +146,17 @@ static const char *round_trip(const char *query, size_t qlen, const char *reply)
     emit(&out);
     sc_buf_free(&out);
 
-    if (await(reply, 400)) return "answered";
+    t0 = sc_time_ns();
+    if (await(reply, 400)) {
+        ms = (double)(sc_time_ns() - t0) / 1e6;
+        if (ms < 5.0)
+            snprintf(g_trip, sizeof g_trip,
+                     "answered in %.1f ms -- too fast to have left the pipe",
+                     ms);
+        else
+            snprintf(g_trip, sizeof g_trip, "answered in %.1f ms", ms);
+        return g_trip;
+    }
     /* The fence has had the same 400 ms; if it landed, the terminal is awake
        and simply never produced this reply. */
     return await("\x1b[?", 100) ? "no reply (but it answered the fence)"
@@ -492,6 +519,12 @@ int main(void)
 
     say("");
     say("sequence class round trip -- does a reply come back?");
+    say("  (and from where: under five milliseconds is ConPTY answering,");
+    say("   not the terminal.  The CSI and DCS queries here are both ones");
+    say("   ConPTY implements, so those two rows measure ConPTY and say");
+    say("   nothing about what reaches the terminal.  There is no DCS query");
+    say("   that could: one ConPTY knows it answers, one it does not it");
+    say("   drops.  Only drawing settles that, which is further down.)");
     say("  CSI  ESC [ c              %s",
         round_trip(CSIQ, sizeof CSIQ - 1, "\x1b[?"));
     say("  OSC  ESC ] 11 ; ? ST      %s",

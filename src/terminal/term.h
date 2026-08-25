@@ -62,6 +62,13 @@ typedef struct {
     int answered;    /* replied to anything at all                    */
     int graphics;    /* acknowledged the Kitty graphics query         */
     int sixel;       /* listed Sixel among its device attributes      */
+    /* The device attributes came back faster than anything could travel to a
+       terminal and return -- so they are ConPTY's own answer, and describe
+       ConPTY rather than the terminal.  Measured: 0.0 ms against 15-32 ms
+       for a reply that travels.  It matters for what to *say*: "no Sixel in
+       the device attributes" is true of the attributes and false about
+       WezTerm, which implements Sixel and never saw the question. */
+    int da_local;
     int px_w, px_h;  /* text area in pixels, 0 if that went unanswered */
     /* What the terminal called itself in answer to XTVERSION, empty if it
        did not answer.  Worth having because the alternative is TERM_PROGRAM,

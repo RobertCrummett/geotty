@@ -1140,14 +1140,16 @@ What it found, in order of how much it mattered:
   the terminal says it is, from `TERM_PROGRAM` at startup and from the
   XTVERSION reply once it arrives; the same photograph now shows the survey in
   full viridis with a smooth bar
-- **DCS survives the round trip to mintty**, which it does not to WezTerm
-  through ConPTY. `passthru.exe` run inside mintty answers DECRQSS, where the
-  same binary in WezTerm does not. Sixel still does not draw, but for a
-  different and honest reason: mintty's device attributes are
-  `61;6;7;21;22;23;24;28;32;42`, with no attribute 4, so the program says
-  `sixel may not draw: no Sixel in the device attributes -- :gfx quadrant` and
-  draws with quadrants. That warning was written for WezTerm and had never
-  been seen in another terminal until now
+- **A DCS reply comes back from mintty -- and it was wrong to read that as
+  the class surviving.** `passthru` reported it as "answered", and this entry
+  said so, and both halves of the conclusion drawn from it were false. Timed
+  since: the reply arrives in **0.0 ms**, which is ConPTY answering DECRQSS
+  itself. The query never reached mintty. And mintty *does* implement Sixel,
+  so "mintty simply does not implement it" was wrong too -- the attributes
+  that said otherwise were also ConPTY's. The picture does not draw because
+  the Sixel data is dropped on the way out, which is the same outcome by a
+  different route. `passthru` now times every round trip and labels anything
+  under five milliseconds as never having left the pipe
 - **OSC replies do not come back**: the colour query got no answer while the
   fence did, the opposite of WezTerm. Nothing depends on it today, which is
   worth knowing before something does

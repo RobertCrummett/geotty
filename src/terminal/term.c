@@ -224,6 +224,7 @@ void sc_term_probe(sc_term *t, sc_term_caps *caps, int timeout_ms)
                  * Where the DA1 did travel, its round trip is a measurement
                  * of the link, and three times it is a fair allowance for
                  * replies that were sent before it. */
+                if (sc_time_ns() - sent < 5000000ull) caps->da_local = 1;
                 if (!caps->px_w) {
                     uint64_t rtt = sc_time_ns() - sent;
                     uint64_t grace;
