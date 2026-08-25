@@ -312,7 +312,10 @@ keystroke that moves it, not per frame.
 
 **E1 -- Key hygiene.** No key means the same thing shifted and unshifted.
 `H J K L` go; `10j` is how you travel far, and `.` repeats the last action.
-`,` and `.` stop being aliases for `<` and `>`. Done when the key table has no
+`,` and `.` stop being aliases for `<` and `>`. `?` is not the manual either, and
+says where the manual is rather than nothing: a key pressed with a clear
+intention and answered with silence leaves somebody deciding whether the
+program heard them. Done when the key table has no
 row whose action is another row's action with a bigger number in it.
 
 **E2 -- Help worth reading.** `:h` opens an index; `:h TOPIC` opens a topic;

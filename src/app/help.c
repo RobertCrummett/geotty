@@ -121,6 +121,7 @@ static const sc_key_doc KEYS[] = {
 {"tab",         "next dataset; shift-tab for the previous"},
 {"w",           "swipe: two datasets split by a line"},
 {"<  >",        "move the swipe line"},
+{"?",           "says where the manual is; :h opens it"},
 {":",           "the command line"},
 {"Ctrl-L",      "redraw"},
 {"q",           "quit"},

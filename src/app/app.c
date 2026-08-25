@@ -1926,6 +1926,16 @@ static void handle_char(sc_app *a, int ch, int mods)
                   "top, V clears");
         break;
 
+    /* `?` opens the manual in most things, and does not here -- the help is
+       `:h`, deliberately, because `?` is a search in vim and this program
+       borrows vim's grammar rather than its bindings.  What it must not do is
+       nothing: a key pressed with a clear intention and answered with silence
+       leaves somebody deciding whether the program heard them.  So it says
+       where the manual is instead of opening it. */
+    case '?':
+        status(a, "help is :h -- :h for the index, :h keys for these keys");
+        break;
+
     case ':':
         a->cmd_mode = 1;
         a->cmdlen = 0;

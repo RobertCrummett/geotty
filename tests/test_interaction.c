@@ -3054,6 +3054,15 @@ static void test_help(void)
     sc_app_idle(&a);
     CHECK(a.panel == SC_PANEL_NONE);
 
+    /*  is where most programs put the manual and is a search in vim, so it
+       does not open the help here -- but it says where the help is, because a
+       key pressed with a clear intention and answered with silence leaves
+       somebody wondering whether the program heard them. */
+    a.status[0] = 0;
+    keys(&a, "?");
+    CHECK(a.panel == SC_PANEL_NONE);
+    CHECK(strstr(a.status, ":h") != NULL);
+
     /* An unknown topic says so and leaves the panel closed. */
     a.status[0] = 0;
     keys(&a, ":h nosuchtopic\r");
@@ -3077,11 +3086,6 @@ static void test_help(void)
     a.colorbar = 0;
     keys(&a, ":bar on\r");
     CHECK(a.colorbar == 1);
-
-    /* `?` is no longer help -- it was rebound away deliberately. */
-    a.panel = SC_PANEL_NONE;
-    keys(&a, "?");
-    CHECK(a.panel == SC_PANEL_NONE);
 
     /* Tab completes the verb on the command line. */
     keys(&a, ":sw\t");
