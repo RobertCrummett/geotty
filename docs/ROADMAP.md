@@ -553,8 +553,25 @@ this file is version-controlled.
   names the counterexample rather than leaving somebody to rediscover it.
   For Sixel the cursor and the photograph have agreed everywhere this has been
   run; for APC and OSC images, only the photograph settles it.
-- **Sixel support is read from a DA1 that ConPTY writes**, so the answer
-  describes ConPTY rather than the terminal.
+- ~~**Sixel support is read from a DA1 that ConPTY writes**, so the answer
+  describes ConPTY rather than the terminal.~~ Measured, and it does not.
+  `passthru` now prints the reply rather than only whether one arrived:
+
+  | | device attributes | attribute 4 |
+  |---|---|---|
+  | WezTerm | `61;6;7;22;23;24;28;32;42` | absent |
+  | Windows Terminal | `61;4;6;7;14;21;22;23;24;28;32;42;52` | **present** |
+  | conhost | `61;1;6;7;21;22;23;24;28;32;42;52` | absent |
+
+  Windows Terminal and conhost sit on the same system console layer and give
+  different answers -- Windows Terminal adds `4` and `14` and drops `1` -- so
+  the reply is not written by a shared ConPTY. And the bit the viewer actually
+  reads is right in all three: Sixel draws under Windows Terminal and does not
+  under the other two, which is exactly what attribute 4 says.
+
+  This does not prove nothing is ever rewritten in passing. It does prove the
+  answer tracks the terminal on every machine configuration tried here, which
+  is what the decision needs.
 
 ## Decisions still open
 

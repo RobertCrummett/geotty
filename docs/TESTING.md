@@ -502,6 +502,22 @@ they do.
 `termcheck --gfx iterm` draws its pattern in exactly the rows it claims and
 leaves all five status lines uncovered.
 
+### What each terminal says it can do
+
+`passthru` prints the device attributes reply, not just whether one arrived,
+because that reply is what picks the Sixel backend:
+
+| | device attributes | attribute 4 |
+|---|---|---|
+| WezTerm | `61;6;7;22;23;24;28;32;42` | absent |
+| Windows Terminal | `61;4;6;7;14;21;22;23;24;28;32;42;52` | **present** |
+| conhost | `61;1;6;7;21;22;23;24;28;32;42;52` | absent |
+
+Windows Terminal and conhost share the system console layer and still differ,
+so the reply is not something a shared ConPTY writes on the terminal's behalf.
+Attribute 4 is right in all three cases: Sixel draws under Windows Terminal
+and not under the other two.
+
 ### What each terminal says about its own geometry
 
 `passthru` puts all three geometry questions to the terminal and writes the

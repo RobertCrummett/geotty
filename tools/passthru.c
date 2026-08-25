@@ -136,6 +136,55 @@ static const char *round_trip(const char *query, size_t qlen, const char *reply)
                                 : "silent (it answered nothing)";
 }
 
+/* ------------------------------------------------------------------ da1 */
+
+/* What the device attributes reply actually said.
+ *
+ * "answered" above proves CSI survives the round trip; it does not say what
+ * came back, and what came back is how the viewer decides whether to use
+ * Sixel.  Attribute 4 is the Sixel bit.  Printing the whole list means the
+ * decision can be checked from a report rather than reasoned about, and means
+ * a terminal that advertises something unexpected is visible rather than
+ * silently believed.
+ */
+static void device_attributes(void)
+{
+    sc_buf out;
+    const char *p, *q;
+    int sixel = 0;
+
+    memset(&out, 0, sizeof out);
+    drain();
+    sc_buf_puts(&out, "\x1b[c");
+    emit(&out);
+    sc_buf_free(&out);
+
+    say("");
+    if (!await("\x1b[?", 400)) {
+        say("device attributes -- no reply");
+        say("");
+        return;
+    }
+    p = find(g_in.data, g_in.len, "\x1b[?");
+    if (!p) { say("device attributes -- no reply"); say(""); return; }
+    p += 3;
+
+    /* The reply is CSI ? a ; b ; c ... c -- a list of numbers.  Scan it for
+       the one that matters rather than trying to name all of them. */
+    for (q = p; *q && *q != 'c'; q++) {
+        if (q == p || q[-1] == ';') {
+            int v = atoi(q);
+            if (v == 4) sixel = 1;
+        }
+    }
+
+    say("device attributes -- what the terminal says it is");
+    say("  CSI ? %.*s c", (int)(q - p), p);
+    say("  attribute 4 (Sixel) %s -- this is what picks the Sixel backend",
+        sixel ? "PRESENT" : "absent");
+    say("");
+}
+
 /* ------------------------------------------------------- window geometry */
 
 /* The three geometry queries, and who answers them.
@@ -403,6 +452,7 @@ int main(void)
     say("  APC  ESC _ G a=q ... ST   %s",
         round_trip(APCQ, sizeof APCQ - 1, "\x1b_G"));
 
+    device_attributes();
     geometry();
 
     say("");
