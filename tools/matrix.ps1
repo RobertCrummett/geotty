@@ -39,6 +39,8 @@ param(
     [int[]]$Cols = @(80, 120, 40),
     [int[]]$Rows = @(24, 30, 12),
     [string]$Dataset = "data\survey.rvr",
+    [string]$Colors  = "",         # true, 256 or 16; blank leaves it alone
+    [string]$Cmap    = "",         # a colormap; blank leaves it alone
     [double]$Wait = 4.0,
     [switch]$Keep                  # leave the captures on disk to look at
 )
@@ -83,6 +85,15 @@ foreach ($size in $sizes) {
         $label = if ($size[0] -gt 0) { "$b @ $($size[0])x$($size[1])" }
                  else                { "$b" }
         $gfx = if ($b -eq "auto") { "" } else { "--gfx $b " }
+        # Reduced colour depth is a compatibility axis rather than a
+        # preference: plenty of terminals have never had more than
+        # sixteen colours, and the viewer's own advice at that depth is
+        # to ask for a grey colormap.  That advice went untested for a
+        # long time because the measurement could not see a grey picture
+        # at all -- it looked for hue -- so a working backend measured as
+        # blank.  Both are fixed; this is what keeps them fixed.
+        $depth = if ($Colors) { "--colors $Colors " } else { "" }
+        $cm    = if ($Cmap)   { "--cmap $Cmap " } else { "" }
         $png = Join-Path $outDir ("{0}-{1}-{2}x{3}.png" -f `
                                   $Terminal, $b, $size[0], $size[1])
 
@@ -95,7 +106,7 @@ foreach ($size in $sizes) {
         $env:SCINTILLA_LOG = $log
 
         $shotArgs = @{
-            Command  = "build\rv.exe $gfx$Dataset"
+            Command  = "build\rv.exe $gfx$depth$cm$Dataset"
             Out      = $png
             Wait     = $Wait
             Terminal = $Terminal

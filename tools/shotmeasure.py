@@ -60,6 +60,14 @@ GREY = 70        # a pixel with no hue is still drawn if it is this bright
 # Those numbers moved when greys started counting as drawn -- the chrome is
 # grey too, which is the 0.4 rather than the 0.3 it used to be.  Both ends
 # moved together and the gap did not narrow.
+#
+# What cannot be measured, and is not pretended otherwise: the *bounds* of a
+# picture whose dark end matches the terminal's background.  A greyscale
+# frame reports a block shorter than it is, because its darkest rows are
+# indistinguishable from the window behind them -- 1074x819 where the frame
+# is 1074x1074.  The drawn-or-blank verdict is the share of the whole window
+# and is unaffected; only the block is approximate, and only for a picture
+# that is dark on dark.
 BLANK = 5.0
 
 

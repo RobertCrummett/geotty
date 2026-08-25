@@ -311,6 +311,20 @@ if ($Visual) {
         }
     }
 
+    # And the same backends at sixteen colours with a grey map, which is what
+    # rv itself advises at that depth and what a terminal that has never had
+    # more than sixteen gives you.  Untested until recently for a reason
+    # worth remembering: the measurement looked for hue, so it could not see
+    # a grey picture and called a working backend blank.
+    Step "every backend at sixteen colours" {
+        $out = & powershell -NoProfile -File tools\matrix.ps1 `
+                   -Colors 16 -Cmap gray -Cols 100 -Rows 16 2>&1
+        $out | Where-Object { $_ -match "NOTHING DREW|SAID NOTHING" } |
+            ForEach-Object { Write-Host "   $_" }
+        Write-Host (LastLine $out)
+        $LASTEXITCODE -eq 0
+    }
+
     # The terminal changing shape, which every user does and nothing checked.
     # A square raster must come out square at four very different window
     # shapes, and the picture must change size with the window -- a viewer
