@@ -317,7 +317,7 @@ int sc_app_command(sc_app *a, const char *line)
         return 0;
     }
     if (strcmp(verb, "help") == 0) {
-        status(a, "hjkl pan  +- zoom  gg fit  G 1:1  c cmap  a auto  "
+        status(a, "hjkl pan  +- zoom  gg fit  G 1:1  c cmap  a auto  p degrees  "
                   "[] contrast  m/' marks  q quit");
         return 0;
     }

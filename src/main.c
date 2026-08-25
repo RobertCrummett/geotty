@@ -11,17 +11,17 @@
 #include "util/util.h"
 
 static const char USAGE[] =
-    "usage: rv [options] FILE.rvr\n"
+    "usage: rv [options] FILE   (.rvr or .tif)\n"
     "\n"
-    "  --gfx BACKEND     kitty (default) or ansi\n"
+    "  --gfx BACKEND     kitty, sixel, iterm, sextant or ansi\n"
     "  --band N          band of a multi-band dataset (from 1)\n"
     "  --cmap NAME       gray, viridis, magma, turbo, coolwarm\n"
     "  --cache MB        tile cache budget (default 256)\n"
     "  --workers N       tile reader threads (default 2, 0 = synchronous)\n"
-    "  --goto X,Y        centre on world coordinates\n"
+    "  --goto X,Y        centre there; 27.3S,147.3E works too\n"
     "  --help, --version\n"
     "\n"
-    "keys: hjkl pan  HJKL fast pan  +/- zoom  gg fit  G 1:1\n"
+    "keys: hjkl pan  HJKL fast pan  +/- zoom  gg fit  G 1:1  p degrees\n"
     "      c/C colormap  i invert  a auto contrast  A full range\n"
     "      [ ] contrast  { } shift  m{k} mark  '{k} jump  : command  q quit\n";
 

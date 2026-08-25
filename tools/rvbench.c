@@ -19,7 +19,7 @@
 #include "util/util.h"
 
 static const char USAGE[] =
-    "usage: rvbench [options] FILE.rvr\n"
+    "usage: rvbench [options] FILE   (.rvr or .tif)\n"
     "\n"
     "  --size WxH      framebuffer size (default 1200x800)\n"
     "  --frames N      frames to render (default 30)\n"
@@ -30,7 +30,8 @@ static const char USAGE[] =
     "  --auto          contrast from the visible samples, not the whole file\n"
     "  --cache MB      tile cache budget (default 256)\n"
     "  --workers N     tile reader threads (default 0, synchronous)\n"
-    "  --gfx BACKEND   also time encoding the frame: kitty, sixel or ansi\n"
+    "  --gfx BACKEND   also time encoding the frame: kitty, sixel, iterm,\n"
+    "                  sextant or ansi\n"
     "  --ppm FILE      write the last frame\n";
 
 static int parse_pair(const char *s, double *x, double *y)
