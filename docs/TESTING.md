@@ -617,6 +617,25 @@ cells) and after resizing to 900x700 pixels:
 | kitty   | nothing     | nothing      | APC never reaches the terminal through ConPTY |
 | sixel   | nothing     | nothing      | DCS likewise -- on WezTerm; see above |
 
+Re-photographed in August 2026 after a week of changes to the frame path, this
+time with a box selection up so the overlays are in the picture: `iterm`,
+`quadrant` and `ansi` all draw the raster, the colour bar, the scale bar, the
+selection and a status line clipped with `>` where it does not fit.
+
+One thing that looked wrong in those photographs was not. The selection box
+has what appears to be a heavy black band around its white outline on the text
+backends, and does not on `iterm`. Rendered to a PNG at the text backend's own
+158x86 and read back pixel by pixel, the outline is what the code says it is:
+
+    column 100:  ..........KW............WK..........
+
+One dark pixel and one light one, which is the least a pair can be -- and a
+pair is needed, because one colour cannot be seen against every colormap:
+white vanishes on the top of viridis and black on the bottom of gray. What
+looks like a band is a single pixel scaled up by nine, which is what a 158x86
+frame in a 1370-pixel window means. The eye was wrong and the measurement was
+quick; that is the order to take them in.
+
 On Windows Terminal, chosen automatically: Sixel, correct, square, filling the
 window. The two terminals need different backends and both are picked without
 being told.

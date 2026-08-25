@@ -288,7 +288,12 @@ could not be relied on to deliver a keystroke, and turned out to be the better
 tool.
 
 The performance budget was re-measured after all of it: 3.77 ms mean for a
-cached frame against a 16 ms budget, 8.43 ms cold at 1:1 against 20 ms. The
+cached frame against a 16 ms budget, 8.43 ms cold at 1:1 against 20 ms. Again
+in August 2026, after the interface and correctness work that followed: 2.09
+ms mean cached, 8.9-9.1 ms cold at 1:1, 3.3 ms panning the 21 GB raster with a
+64 MB cache. The first cold reading of a session comes in around 18 ms and is
+the operating system's file cache rather than ours -- worth knowing before
+reading a single number as a regression. The
 interface work does not touch the frame path -- the region and the histogram
 draw only when they are on, and the region's statistics are computed on the
 keystroke that moves it, not per frame.
