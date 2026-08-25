@@ -152,16 +152,33 @@ static void render_stats(sc_app *a, sc_buf *out)
     sc_buf_printf(out, "  Diagnostics\n\n");
 
     sc_buf_printf(out, "  terminal\n");
-    sc_buf_printf(out, "    %s, %dx%d cells, cell %dx%d px%s\n",
-                  a->gfx->name, a->term.cols, a->term.rows,
-                  a->gfx->cell_w, a->gfx->cell_h,
-                  sc_term_cell_forced(&a->term) ? "  (set by hand)"
-                                                : "  (from the terminal)");
+    /* There may not be one.  `rv --print stats` runs without attaching to a
+       terminal at all, and this used to report a cell size "(from the
+       terminal)" and a query "answered no" as though both had happened --
+       which is the diagnostic asserting the thing it is there to find out.
+       Nothing was asked, so say that instead of answering for it. */
+    if (!a->term_active) {
+        sc_buf_printf(out, "    none attached -- these are the defaults, not "
+                           "a measurement\n");
+        sc_buf_printf(out, "    %s, %dx%d cells, cell %dx%d px\n",
+                      a->gfx->name, a->term.cols, a->term.rows,
+                      a->gfx->cell_w, a->gfx->cell_h);
+    } else {
+        sc_buf_printf(out, "    %s, %dx%d cells, cell %dx%d px%s\n",
+                      a->gfx->name, a->term.cols, a->term.rows,
+                      a->gfx->cell_w, a->gfx->cell_h,
+                      sc_term_cell_forced(&a->term) ? "  (set by hand)"
+                                                    : "  (from the terminal)");
+    }
     sc_buf_printf(out, "    framebuffer %dx%d\n", a->img.w, a->img.h);
-    sc_buf_printf(out, "    query answered %s, sixel %s, kitty graphics %s\n",
-                  a->caps.answered ? "yes" : "no",
-                  a->caps.sixel ? "yes" : "no",
-                  a->caps.graphics ? "yes" : "no");
+    if (a->term_active)
+        sc_buf_printf(out, "    query answered %s, sixel %s, "
+                           "kitty graphics %s\n",
+                      a->caps.answered ? "yes" : "no",
+                      a->caps.sixel ? "yes" : "no",
+                      a->caps.graphics ? "yes" : "no");
+    else
+        sc_buf_printf(out, "    nothing was asked\n");
     /* How many colours the stream is allowed to ask for, and where that
        came from.  There is no query for it, so it is read from two
        environment variables -- and "why are the colours wrong" is answered by
@@ -195,9 +212,10 @@ static void render_stats(sc_app *a, sc_buf *out)
        terminal on the other end of the wire, and it crosses an ssh
        connection.  Listed first for that reason: when both are here and they
        disagree, this is the one to believe. */
-    sc_buf_printf(out, "    says it is %.40s%s\n",
-                  a->caps.name[0] ? a->caps.name : "(did not answer)",
-                  strlen(a->caps.name) > 40 ? ">" : "");
+    if (a->term_active)
+        sc_buf_printf(out, "    says it is %.40s%s\n",
+                      a->caps.name[0] ? a->caps.name : "(did not answer)",
+                      strlen(a->caps.name) > 40 ? ">" : "");
     /* Clipped for the same reason as the two above: the value is somebody
        else's to choose and the window is eighty columns wide. */
     sc_buf_printf(out, "    TERM_PROGRAM=%.32s%s  WT_SESSION=%s\n",

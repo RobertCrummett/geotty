@@ -539,9 +539,22 @@ WezTerm, at the size it actually chooses:
 | 1760x989 | 6.8 MB | 69-78 ms |
 | 3520x1978 | 27 MB | 258-325 ms |
 
-(Those payloads are the truecolour figures the measurement was taken with.
-A palette frame is a third of them -- see below -- and 1760x989 now runs at
-34.9 ms.)
+Those are the truecolour figures the budget was written against. The palette
+encoder below replaced them; measured again in WezTerm on 25 August 2026, at
+the nearest sizes this screen can be made to produce:
+
+| framebuffer | payload | encode | frame |
+|---|---|---|---|
+| 880x483 | 0.54 MB | 2.5 ms | still below the logging threshold |
+| 1870x1075 | 2.6 MB | 10.2 ms | 35 ms |
+| 3740x2150 | 10.2 MB | 30.7 ms | 127-133 ms |
+
+The middle rows are within six percent of each other in pixels, so 69-78 ms
+becoming 35 is a like-for-like halving; the largest rows differ by fourteen
+percent and show the same. The largest framebuffer is reached by `--cell
+44x86` in a window that could not otherwise hold one -- the frame is built at
+that size and the terminal scales it down, which measures the cost of building
+and writing it exactly. Everything is linear in pixels, encode included.
 
 Render is about 4 ms of that and encode 6.7, so roughly sixty of the seventy
 is the write: 6.8 MB through ConPTY in 32 KB pieces, about 100 MB/s. The

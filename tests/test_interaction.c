@@ -1730,6 +1730,41 @@ static void test_no_spurious_drop_report(void)
     remove(TMPFILE);
 }
 
+/* Diagnostics with no terminal to diagnose.
+ *
+ * `rv --print stats` runs without attaching to one, and the terminal section
+ * used to answer anyway: a cell size "(from the terminal)" and a query
+ * "answered no", as though both had happened.  That is the diagnostic
+ * asserting the very thing it exists to find out, and it is the shape of
+ * answer an agent is most likely to believe. */
+static void test_stats_without_a_terminal(void)
+{
+    sc_app a;
+    sc_buf out;
+
+    sc_test_group("diagnostics with no terminal");
+
+    if (open_app(&a) != 0) return;
+    memset(&out, 0, sizeof out);
+
+    CHECK(a.term_active == 0);
+    CHECK(sc_app_print(&a, "stats", &out) == 0);
+    CHECK(memmem_ascii(out.data, out.len, "none attached"));
+    CHECK(memmem_ascii(out.data, out.len, "nothing was asked"));
+    CHECK(!memmem_ascii(out.data, out.len, "from the terminal"));
+    CHECK(!memmem_ascii(out.data, out.len, "query answered"));
+    CHECK(!memmem_ascii(out.data, out.len, "says it is"));
+
+    /* What does not depend on a terminal is still reported, because the
+       other half of this panel is why the colours or the cache are wrong. */
+    CHECK(memmem_ascii(out.data, out.len, "colours"));
+    CHECK(memmem_ascii(out.data, out.len, "tiles"));
+    CHECK(memmem_ascii(out.data, out.len, "datasets"));
+
+    sc_buf_free(&out);
+    sc_app_close(&a);
+}
+
 static void test_panels_fit_eighty(void)
 {
     sc_app a;
@@ -4786,6 +4821,7 @@ void sc_tests_interaction(void)
     test_first_layout();
     test_backend_choice();
     test_live_panels();
+    test_stats_without_a_terminal();
     test_blind_backend();
     test_pan_zoom();
     test_appearance();
