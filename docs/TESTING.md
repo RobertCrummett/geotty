@@ -7,6 +7,31 @@
 The suite runs in a couple of seconds and needs no terminal, so there is no
 excuse for skipping it.
 
+## One command
+
+There are eight ways to check this project and there was no single door to
+them, which meant coming back after a while and having to remember all eight.
+
+    tools\check.ps1            build, test, and every checker
+    tools\check.ps1 -Fast      skip gcc and the GDAL suite
+
+    == build (msvc)            ok -> build/
+    == tests (msvc)            258915 checks, 0 failures
+    == build (gcc)             ok -> build-gcc/
+    == tests (gcc)             258915 checks, 0 failures
+    == the manual's examples   all 28 run (7 skipped)
+    == exit statuses           35 checks
+    == a PNG read by zlib      400x300, both checksums accepted
+    == eleven encodings        one picture
+
+    ok -- all 8 checks passed
+
+It runs nothing that needs a person: `shot.ps1`, `termcheck`, `passthru` and
+`glyphcheck` are further down this file and are run by hand, because a
+photograph has to be looked at. It does not build with ASan either -- that
+needs the sanitiser runtime on PATH, which is a property of the machine rather
+than of the project, and the command for it is in the benchmarks section.
+
 ## What is covered
 
 `tests\test_core.c` — the mathematics and the file format.
