@@ -1149,6 +1149,36 @@ Both fixes landed in commit `3ddec37` rather than in a commit of their own:
 they were sitting uncommitted in a shared tree when another agent staged the
 directory. The test and this entry are the record of what they are.
 
+### A fixture that cannot be lit, and one that can
+
+`data/survey.rvr` is built from *value* noise -- a random height at each
+lattice point, interpolated with smoothstep. Smoothstep exists to meet its
+neighbour smoothly, and it does that by having zero derivative at both ends.
+So the surface is flat along every lattice line, in both directions,
+everywhere in the raster.
+
+Colour that and it looks like a survey. Light it from the side and the flat
+lines light differently from their surroundings, and the generator's grid
+appears across the picture as creases about forty-five pixels apart. It looks
+exactly like a bug in the shading, and the only way to be sure it is not is to
+render the same view from a fixture built differently.
+
+So `mkraster --pattern relief` exists: the same survey, from *gradient* noise,
+which puts a random slope at each lattice point rather than a random height,
+so nothing is forced flat anywhere. Quintic smoothing on top -- zero first and
+second derivative at the ends -- so a slope renderer finds no edges the data
+does not have. Rendered at the same size and the same 1:1 zoom, the creases
+are gone.
+
+`survey` is deliberately unchanged. Every payload size, colour count and
+compression ratio in this file and in `ROADMAP.md` was measured on it, and
+quietly changing what that word generates would leave a shelf of figures that
+no longer describe anything. `tools\mkdata.ps1` makes both.
+
+The rule this is an instance of: a fixture is a measuring instrument, and an
+instrument with a defect in the quantity being measured is worse than no
+instrument, because it produces confident wrong answers.
+
 ### Two copies of the suite at once
 
 The suite writes its fixtures under fixed names -- `scintilla_test_*.rvr` and

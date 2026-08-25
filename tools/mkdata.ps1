@@ -35,6 +35,12 @@ $sets = @(
         Args = @("--size", "4096x4096", "--nodata", "-9999", "--crs", "EPSG:32755")
     },
     @{
+        Name = "relief.rvr"
+        Why  = "the same survey from gradient noise, for anything lit"
+        Args = @("--size", "2048x2048", "--pattern", "relief",
+                 "--nodata", "-9999", "--crs", "EPSG:32755")
+    },
+    @{
         Name = "small.rvr"
         Why  = "small enough to run under the address sanitiser"
         Args = @("--size", "320x320", "--nodata", "-9999")

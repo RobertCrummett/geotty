@@ -21,14 +21,15 @@ static const char USAGE[] =
     "  --size WxH        raster dimensions (default 4096x4096)\n"
     "  --tile N          tile size (default 256)\n"
     "  --type f32|f64    sample type (default f32)\n"
-    "  --pattern NAME    survey, radial, gradient, checker, xy (default survey)\n"
+    "  --pattern NAME    survey, relief, radial, gradient, checker, xy\n"
+    "                    (default survey)\n"
     "  --nodata VALUE    declare a nodata value and punch holes with it\n"
     "  --crs NAME        CRS identifier string (default EPSG:32755)\n"
     "  --origin X,Y      world coordinate of the top-left corner\n"
     "  --pixel SIZE      world units per pixel (default 50)\n"
     "  --levels N        overview levels (default: until it fits one tile)\n";
 
-enum { P_SURVEY, P_RADIAL, P_GRADIENT, P_CHECKER, P_XY };
+enum { P_SURVEY, P_RELIEF, P_RADIAL, P_GRADIENT, P_CHECKER, P_XY };
 
 /* A cheap deterministic hash, used for the noise term.  Not a good PRNG, but
    it is reproducible and needs no state. */
@@ -52,6 +53,47 @@ static double smooth_noise(double x, double y)
     return (a * (1 - ux) + b * ux) * (1 - uy) + (c * (1 - ux) + d * ux) * uy;
 }
 
+/* Gradient noise, for anything that will be judged by its slope.
+ *
+ * `smooth_noise` above is *value* noise: a random height at each lattice
+ * point, interpolated with smoothstep.  Smoothstep exists to make the
+ * interpolation meet its neighbour smoothly, and it does that by having zero
+ * derivative at both ends -- so the surface is flat along every lattice line,
+ * in both directions, everywhere in the raster.  Colour that and it looks
+ * fine; light it from the side and the flat lines light differently from
+ * their surroundings, and the generator's grid appears across the picture as
+ * a set of creases about forty-five pixels apart.  It is not a rendering
+ * fault, and it took a photograph to be sure of that.
+ *
+ * Gradient noise puts a random *slope* at each lattice point instead of a
+ * random height, so nothing is forced flat anywhere.  Quintic smoothing on
+ * top, which is the usual pairing: it has zero first *and* second derivative
+ * at the ends, so the second derivative of the surface is continuous too and
+ * a slope renderer finds no edges that the data does not have. */
+static double grad_noise(double x, double y)
+{
+    int64_t ix = (int64_t)floor(x), iy = (int64_t)floor(y);
+    double  fx = x - ix, fy = y - iy;
+    /* Quintic: 6t^5 - 15t^4 + 10t^3. */
+    double  ux = fx * fx * fx * (fx * (fx * 6 - 15) + 10);
+    double  uy = fy * fy * fy * (fy * (fy * 6 - 15) + 10);
+    double  d[4];
+    int     k;
+
+    for (k = 0; k < 4; k++) {
+        int64_t cx = ix + (k & 1), cy = iy + (k >> 1);
+        /* A unit vector from the hash, and the offset from that corner. */
+        double  ang = hash01(cx, cy) * 6.283185307179586;
+        double  dx = fx - (k & 1), dy = fy - (k >> 1);
+
+        d[k] = cos(ang) * dx + sin(ang) * dy;
+    }
+    /* Bilinear over the four dot products, then into 0..1 to match the
+       value-noise range so the amplitudes below mean the same thing. */
+    return ((d[0] * (1 - ux) + d[1] * ux) * (1 - uy) +
+            (d[2] * (1 - ux) + d[3] * ux) * uy) * 0.7071 + 0.5;
+}
+
 static double sample(int pattern, int64_t x, int64_t y, int64_t w, int64_t h)
 {
     double nx = (double)x / (double)w;
@@ -69,10 +111,30 @@ static double sample(int pattern, int64_t x, int64_t y, int64_t w, int64_t h)
     case P_XY:
         /* Exactly recoverable: used by the tests to check indexing. */
         return (double)(x + y * w);
+    case P_RELIEF: {
+        /* The same shape of survey, built from gradient noise so that it can
+           be lit.  Kept as a separate pattern rather than replacing the one
+           below: every payload size, colour count and compression ratio
+           recorded in docs/ was measured on `survey`, and quietly changing
+           what that word generates would leave a shelf of figures that no
+           longer describe anything. */
+        double v = 0.0;
+        v += 60.0 * grad_noise(nx * 6.0, ny * 6.0);
+        v += 25.0 * grad_noise(nx * 23.0, ny * 23.0);
+        v +=  8.0 * grad_noise(nx * 91.0, ny * 91.0);
+        v += 15.0 * exp(-40.0 * fabs(ny - 0.35 - 0.15 * sin(nx * 6.28318)));
+        v += 10.0 * sin(nx * 12.0) * cos(ny * 9.0);
+        return v;
+    }
     case P_SURVEY:
     default: {
         /* Something that looks like a gridded radiometric channel: broad
-           geological trends, a lineament, and fine-scale texture. */
+           geological trends, a lineament, and fine-scale texture.
+         *
+         * Value noise, which is flat along every lattice line -- see
+         * grad_noise above.  Fine for everything this fixture is used for
+         * except being lit from the side; `relief` is the one to reach for
+         * there. */
         double v = 0.0;
         v += 60.0 * smooth_noise(nx * 6.0, ny * 6.0);
         v += 25.0 * smooth_noise(nx * 23.0, ny * 23.0);
@@ -141,11 +203,16 @@ int main(int argc, char **argv)
         } else if (strcmp(arg, "--pattern") == 0 && i + 1 < argc) {
             const char *p = argv[++i];
             if (strcmp(p, "survey") == 0) pattern = P_SURVEY;
+            else if (strcmp(p, "relief") == 0) pattern = P_RELIEF;
             else if (strcmp(p, "radial") == 0) pattern = P_RADIAL;
             else if (strcmp(p, "gradient") == 0) pattern = P_GRADIENT;
             else if (strcmp(p, "checker") == 0) pattern = P_CHECKER;
             else if (strcmp(p, "xy") == 0) pattern = P_XY;
-            else { fprintf(stderr, "mkraster: unknown pattern %s\n", p); return 2; }
+            else {
+                fprintf(stderr, "mkraster: unknown pattern %s -- try survey, "
+                                "relief, radial, gradient, checker or xy\n", p);
+                return 2;
+            }
         } else if (strcmp(arg, "--nodata") == 0 && i + 1 < argc) {
             spec.has_nodata = 1;
             spec.nodata = atof(argv[++i]);
