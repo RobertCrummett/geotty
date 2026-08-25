@@ -467,7 +467,7 @@ to work out whether they mistyped it. So the examples are run:
 
     python tools\examplecheck.py
     python tools\examplecheck.py --rv build-gcc\rv.exe
-    ok -- all 28 examples in the manual and README run (7 skipped)
+    ok -- all 36 examples in the manual and README run (8 skipped)
 
 They come from the two places a reader arrives at: `rv --help all`, which is
 the same text the panels show, and README.md, which is the front door. Both
@@ -490,7 +490,7 @@ only observable by running the thing.
 
     tools\exitcheck.ps1
     tools\exitcheck.ps1 -Rv build-gcc\rv.exe
-    ok -- 32 checks: every exit status and every documented option
+    ok -- 41 checks: every exit status and every documented option
 
 | | |
 |---|---|
@@ -512,7 +512,7 @@ half:
 
     build\rv.exe --render out.png --size 400x300 data\survey.rvr
     python tools\pngcheck.py out.png
-    ok  400x300  filters [1] -- every chunk CRC matches zlib, and zlib
+    ok  400x300  truecolour  filters [1] -- every chunk CRC matches zlib,
     inflated the stream, which means it accepted the Adler-32
 
 zlib recomputes every chunk CRC, and inflating the stream is what checks the
@@ -1148,6 +1148,53 @@ Running the whole backend matrix there -- `tools\matrix.ps1 -Terminal mintty`
 Both fixes landed in commit `3ddec37` rather than in a commit of their own:
 they were sitting uncommitted in a shared tree when another agent staged the
 directory. The test and this entry are the record of what they are.
+
+### A checker for stale sentences, and why there is not one
+
+The commonest defect found in this project lately is not in the code. It is a
+sentence that used to be true: a message is reworded, the manual is updated,
+and the README goes on quoting the old one -- or a checker gains a case and
+the document showing its output keeps the old count. Four of those were found
+by reading in one week. The gate refuses a command with no documentation and
+an option the parser does not know, but a *sentence* can rot for weeks because
+it still reads perfectly.
+
+An attempt was made to check it mechanically, and it does not work. Recorded
+here so the next attempt starts further along than this one did.
+
+The idea: documentation quotes output in indented blocks, and a message in
+this project is written `<what> -- <why>`, so a line of that shape in an
+indented block is almost always something that was printed. Compare it against
+every string literal in `src/` and `tools/`; if nothing could produce it, it is
+quoting something nothing says any more.
+
+Three ways of comparing, each failing differently:
+
+- **A run of N words appearing anywhere.** Catches nothing. `iterm may not
+  draw` is four words that survive any rewording of the rest of the message,
+  so the check passed the exact line it had been built to catch -- the stale
+  `iterm may not draw: Windows Terminal has no iTerm2 images -- :gfx sixel`
+  that had been sitting in the README, put back deliberately to test it. A
+  check that passes the case it exists for is worse than no check
+- **The whole line, flattened to letters, inside one source string.** Catches
+  that line, and also reports two correct ones: PowerShell interpolates with
+  `$ran`, which is not a format specifier and cannot be told from a word, and
+  a line quoting real output contains the *substituted* text -- `truecolour`,
+  `[1]` -- which by definition is not in the format string
+- **The format string's fragments, in order, inside the line.** Fixes both
+  false positives and loses the true one again, because `%s may not draw: %s
+  -- :gfx %s` genuinely can produce the stale line. The program really can say
+  that shape. What was wrong was *which terminal the example named*, and no
+  amount of string matching reaches that
+
+The reason it cannot be done this way, stated once: the defect is that an
+example is no longer the right example, and being the right example is not a
+property of the string. It is a property of what the reader is being taught.
+
+What the attempt was worth: three genuinely stale lines in this file, found on
+the way and fixed -- the example count, the exit-status count, and a
+`pngcheck` line written before the palette encoder added a colour-type field
+to it.
 
 ### A fixture that cannot be lit, and one that can
 
