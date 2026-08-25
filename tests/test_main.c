@@ -10,9 +10,42 @@ int         sc_test_checks;
 int         sc_test_fails;
 const char *sc_test_group_name = "";
 
+/* A group that checked nothing.
+ *
+ * Sixty-one places in the interaction suite alone return early -- a fixture
+ * that would not write, an app that would not open, a backend that is not
+ * built.  Each prints a line saying so and returns, and the suite goes on to
+ * report "0 failures", because nothing failed.  Nothing happened either.
+ *
+ * That is the same fault as a benchmark timing an empty screen and a PNG
+ * checker passing a picture of nothing, in the instrument this project leans
+ * on hardest: two hundred and sixty-five thousand assertions is a number
+ * nobody reads closely enough to notice ten thousand missing.
+ *
+ * So each group is required to have checked something.  It is counted as a
+ * failure rather than a warning: a test that did not run is not a test that
+ * passed. */
+static int  g_group_at;
+static int  g_group_open;
+
+static void close_group(void)
+{
+    if (!g_group_open) return;
+    g_group_open = 0;
+    if (sc_test_checks == g_group_at) {
+        sc_test_fails++;
+        printf("  FAIL %s  checked nothing -- the group ran and asserted "
+               "not one thing, which is not the same as passing\n",
+               sc_test_group_name);
+    }
+}
+
 void sc_test_group(const char *name)
 {
+    close_group();
     sc_test_group_name = name;
+    g_group_at = sc_test_checks;
+    g_group_open = 1;
     printf("%s\n", name);
 }
 
@@ -79,6 +112,7 @@ int main(void)
     sc_tests_ers();
     sc_tests_stress();
 
+    close_group();
     leave_scratch();
 
     printf("\n%d checks, %d failures\n", sc_test_checks, sc_test_fails);

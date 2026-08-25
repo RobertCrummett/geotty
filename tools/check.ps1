@@ -16,6 +16,10 @@
 #   8. mousecheck.ps1  -- with -Visual: a click, in each terminal
 #   9. keycheck.ps1    -- with -Visual: the modifiers, in each terminal
 #
+# and one check with no tool behind it: that every test suite declared in
+# tests/test.h is called from test_main.c, since a suite nobody calls does
+# not fail, it disappears.
+#
 # Not run from here, because they need a person to look or a decision made:
 # termcheck, passthru, glyphcheck, and interrupt (see docs/TESTING.md).
 #
@@ -67,6 +71,28 @@ Step "tests (msvc)" {
     $out = & .\build\tests.exe 2>&1
     Write-Host (LastLine $out)
     (LastLine $out) -match "0 failures"
+}
+
+# A whole suite that is never called.
+#
+# tests.exe reports what it ran, and there is nothing in "0 failures" to say
+# that a file was left out -- add tests/test_foo.c, declare sc_tests_foo, and
+# forget the one line in test_main.c, and it never runs.  The count would fall
+# and no one reads a six-digit number closely enough to see it.
+#
+# Two greps and a set comparison, which is exact: no pattern to go stale, and
+# the answer is a name rather than a judgement.
+Step "every test suite is actually called" {
+    $decl = (Select-String -Path tests\test.h -Pattern 'sc_tests_\w+' -AllMatches).
+            Matches.Value | Sort-Object -Unique
+    $call = (Select-String -Path tests\test_main.c -Pattern 'sc_tests_\w+' -AllMatches).
+            Matches.Value | Sort-Object -Unique
+    $missing = $decl | Where-Object { $call -notcontains $_ }
+    foreach ($m in $missing) {
+        Write-Host "   $m is declared in test.h and never called" -ForegroundColor Red
+    }
+    Write-Host ("{0} suites declared, {1} called" -f $decl.Count, $call.Count)
+    ($decl.Count -gt 0) -and ($missing.Count -eq 0)
 }
 
 if (-not $Fast -and (Get-Command gcc -ErrorAction SilentlyContinue)) {

@@ -1188,12 +1188,38 @@ verdict about a picture of nothing?* -- and two more could:
   palette entry count and the number of colours the picture uses are two
   different things and it now prints both.
 
+The suite itself was the worst of them, and the last to be looked at.
+
+Sixty-one places in the interaction tests alone return early -- a fixture that
+would not write, an app that would not open, a backend that is not built. Each
+prints a line and returns, and the run reports "0 failures", because nothing
+failed. Nothing happened either. Two hundred and sixty-five thousand
+assertions is not a number anybody reads closely enough to notice ten thousand
+missing.
+
+So a group that reaches its end having asserted nothing is now a failure, not
+a warning -- a test that did not run is not a test that passed:
+
+    FAIL the status line in a narrow window  checked nothing -- the group
+    ran and asserted not one thing, which is not the same as passing
+
+No group in the suite currently does. That was worth knowing on its own.
+
+A whole suite that is never *called* is the same fault one level up: add
+`tests/test_foo.c`, declare `sc_tests_foo` in `test.h`, forget the line in
+`test_main.c`, and it silently never runs. The gate compares the two files --
+two greps and a set difference, exact rather than heuristic, and the answer is
+a name:
+
+    sc_tests_forgotten is declared in test.h and never called
+    11 suites declared, 10 called
+
 The ones that already had it, for the record: `shotmeasure.py` fails a window
 that is under five percent coloured, `matrix.ps1` requires the automatic
 choice to have drawn, `mousecheck.ps1` requires three clicks to come back,
 `keycheck.ps1` requires a letter and an arrow and control-and-a-letter,
-`rvbench` now warns on a single-coloured frame, and the unit suite counts its
-assertions so a group that returned early shows up as a smaller number.
+`rvbench` now warns on a single-coloured frame, and the unit suite fails a group
+that asserted nothing and a suite nobody called.
 
 The rule, since it has earned being written down: **a tool that produces a
 verdict must be unable to produce a good one from nothing.** Reaching that is
