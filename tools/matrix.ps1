@@ -128,6 +128,31 @@ foreach ($size in $sizes) {
                 $failed += $label
             }
         }
+
+        # And did it say it in a width somebody can read?
+        #
+        # These messages end in the remedy -- ":gfx iterm" -- and the status
+        # line clips from the right, so a message too long for the window
+        # loses exactly the part that says what to do about it.  Three
+        # separate wordings have been written here that read well and did not
+        # fit, so it is measured rather than judged.  Eighty is the width to
+        # survive; seventy-eight leaves room for the clip marker itself.
+        if (Test-Path $log) {
+            foreach ($m in Select-String -Path $log -Pattern "status: (.+)$") {
+                $msg = $m.Matches[0].Groups[1].Value.TrimEnd()
+                if ($msg.Length -gt 78) {
+                    # Parenthesised, because -f binds tighter than + and a
+                    # concatenation formats only its last fragment.  Made
+                    # this exact mistake in mousecheck.ps1 as well; it fails
+                    # by printing "{0}" where the number should be.
+                    Write-Host ((("   TOO WIDE ({0} columns, the remedy is " +
+                                  "what an 80-column window loses):")) `
+                                -f $msg.Length) -ForegroundColor Red
+                    Write-Host "   $msg" -ForegroundColor Red
+                    $failed += "$label (message $($msg.Length) columns)"
+                }
+            }
+        }
         $results += [pscustomobject]@{ What = $label; Result = $text }
         if ($rc -ne 0 -and $b -eq "auto") { $failed += $label }
         if (-not $Keep) {
