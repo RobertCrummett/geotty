@@ -28,6 +28,13 @@ pyramid. The format is
 chosen by what is in the file rather than by what it is called. Nothing was
 linked in to do it -- the inflate is ours, about three hundred lines.
 
+ERS opens too -- the ER Mapper pair a great deal of radiometric data is
+delivered as, a text header beside a headerless binary file. All eight cell
+types, either byte order, any number of bands interleaved by line, and the
+channel names, so `I` says the third band is thorium rather than that it is
+the third. The header is the half to open; open the other and the message
+says which name to use instead.
+
 A position can be read in degrees as well as in the file's own coordinates:
 `p` switches between them for UTM and MGA zones, Lambert conformal conic and
 Albers equal area grids, Web Mercator and geographic systems -- and for a file
@@ -303,6 +310,7 @@ its argument is keys, and a bar could be one. A literal bar elsewhere is `\|`.
     :m[ark] K  :j[ump] K      :marks               :pro[be] centre|COL ROW
     :swipe [on|off|0..1]      compare two of them across a line
     :di[ff] [on|off]          one dataset minus the next
+    :tern[ary] [on|off]       three datasets as one radiometric image
     :r[ange] MIN MAX          set the colour range explicitly
     :a[uto] [LOW HIGH]        auto contrast by percentile (default 2 98)
     :z[oom] SCALE             raster pixels per screen pixel
@@ -311,7 +319,8 @@ its argument is keys, and a bar could be one. A literal bar elsewhere is `\|`.
     :gf[x] BACKEND            kitty, sixel, iterm, sextant, quadrant, ansi
     :fu[ll]                   the dataset's full range
     :fi[t]                    fit the dataset
-    :cm[ap] NAME              gray, viridis, magma, turbo, coolwarm
+    :cm[ap] NAME              gray, viridis, magma, turbo, coolwarm,
+                              cet-l1, cet-l4, cet-r2, cet-d1a
     :cr[s] [latlon|file]      the file's system, or which one the readout uses
     :ce[ll] [WxH]             pixels per cell, when the terminal reports wrong
     :bar [on|off]             the colour scale
@@ -328,6 +337,7 @@ its argument is keys, and a bar could be one. A literal bar elsewhere is `\|`.
     --band N          band of a multi-band dataset, counting from 1
     --swipe           start with two datasets split by a line
     --diff            start showing the first dataset minus the second
+    --ternary         compose the first three as one radiometric image
     --render FILE.png write one frame and exit; no terminal needed
     --size WxH        pixels for --render (default 1200x800)
     --gfx BACKEND     kitty, sixel, iterm, sextant, quadrant or ansi
@@ -379,6 +389,67 @@ re-stretches it, still symmetric. The readout gives both values and the
 difference between them.
 
     rv --render change.png --diff 2019.tif 2024.tif
+
+## Ternary radiometrics
+
+A radiometric survey is three counts of the same ground -- potassium, thorium
+and uranium -- and the question asked of them is which of the three dominates
+where. A ternary image answers it by drawing all three at once, one per
+colour.
+
+    rv --ternary k.rvr th.rvr u.rvr
+    rv --render ternary.png --ternary k.tif th.tif u.tif
+
+The channels are the first three datasets in the order they were opened.
+Nothing guesses which file is which mineral: a program that read that off a
+filename would be right most of the time and silently wrong the rest. The
+status line says which file has which colour, and the readout gives all three
+values at the probe rather than one of them.
+
+The three ramps are **not** red, green and blue. The eye is not equally
+sensitive to the primaries -- in CIELAB their lightnesses are 53, 88 and 32 --
+so a unit of thorium on a green channel arrives looking nearly three times as
+strong as the same unit of uranium on a blue one, and which mineral appears to
+dominate depends partly on which channel it happened to be given. These are
+Peter Kovesi's basis colours for ternary images, which reach lightness 50, 46
+and 44, within six of each other.
+
+Each channel keeps its own colour range, because three counts of different
+minerals in different units share no scale. `tab` picks a channel and `a`, `[`,
+`]`, `{` and `}` stretch that one; the status line names the channel they are
+working on.
+
+A pixel needs a value in all three. Two counts and a hole is not a ternary
+colour, so it draws as nodata -- for the same reason a difference against
+nothing is not zero.
+
+## Perceptually uniform colour maps
+
+`cet-l1`, `cet-l4`, `cet-r2` and `cet-d1a` are from the CET set published by
+the Centre for Exploration Targeting, described in Peter Kovesi, *Good Colour
+Maps: How to Design Them* (arXiv:1509.03700) and released under CC-BY. Equal
+steps along them are equal steps to the eye.
+
+An ordinary ramp is not. Measured on the maps this program already shipped,
+the lightness step over an eighth of the map varies by 30% in `gray` and by
+100% in `viridis`; in `cet-l1` it varies by 12%. `turbo` is not monotonic in
+lightness at all -- ninety of its 255 steps go backwards -- which is why it
+draws boundaries that are not in the data. Through a map whose lightness races
+and crawls, the same anomaly looks strong in one part of the range and weak in
+another, and nothing on screen says which is which.
+
+| map | what it is for |
+|---|---|
+| `cet-l1` | grey, done properly |
+| `cet-l4` | black-red-yellow, for counts |
+| `cet-r2` | a rainbow that is safe to use |
+| `cet-d1a` | blue-white-red, for a signed field |
+
+The tables are carried whole in `src/render/cet.c` rather than resampled onto
+a few anchors like the other maps: sampling every eighth entry leaves about
+1 dE of error against the real table, and it lands where the map curves most,
+which is exactly where the uniformity is being paid for.
+`tools/mkcet.py` regenerates them.
 
 ## From a script
 

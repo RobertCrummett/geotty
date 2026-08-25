@@ -654,6 +654,48 @@ void probe_readout(sc_app *a, int wait, sc_readout *r)
     }
 }
 
+/* All three channels at the probe, as text.
+ *
+ * A ternary pixel is a colour made of three numbers, and the one number the
+ * ordinary readout would give is the one belonging to whichever channel
+ * happens to be current -- which reads as "the value here" and is a third of
+ * it.  Composed in the same words the single readout uses, so "nodata" and
+ * "--" mean the same thing in both. */
+static void ternary_readout(sc_app *a, int wait, char *out, int outsz)
+{
+    int c, k = 0;
+
+    for (c = 0; c < 3 && k < outsz; c++) {
+        const sc_dataset *d = &a->ds[c];
+        sc_view  v = a->view;
+        double   rx, ry;
+        float    value = 0.0f;
+        int      level;
+        int64_t  lx, ly;
+        char     one[32];
+
+        relink(&v, a->raster, d->raster);
+        level = sc_view_level(&v, d->raster->nlevels);
+        probe_view(a, &v, &rx, &ry);
+        lx = (int64_t)floor(rx / (double)((int64_t)1 << level));
+        ly = (int64_t)floor(ry / (double)((int64_t)1 << level));
+
+        if (rx < 0 || ry < 0 || rx >= d->raster->width ||
+            ry >= d->raster->height)
+            snprintf(one, sizeof one, "--");
+        else if (!readout_sample(d->cache, d->raster, level, lx, ly, wait,
+                                 &value))
+            snprintf(one, sizeof one, "...");
+        else if (sc_raster_is_nodata(d->raster, value))
+            snprintf(one, sizeof one, "nodata");
+        else
+            snprintf(one, sizeof one, "%.5g", (double)value);
+
+        k += snprintf(out + k, (size_t)(outsz - k), "%s%s",
+                      c ? " / " : "", one);
+    }
+}
+
 void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
 {
     sc_fields fs;
@@ -675,6 +717,9 @@ void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
     probe_readout(a, wait, &ro);
     probe = ro.ds;
     snprintf(valtxt, sizeof valtxt, "%s", ro.valtxt);
+
+    if (a->ternary && a->nds > 2) ternary_readout(a, wait, valtxt,
+                                                  (int)sizeof valtxt);
 
     if (ro.differencing) {
         char dtxt[24];
@@ -783,7 +828,14 @@ void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
     /* While differencing, the frame is not either file, so naming one of
        them would be a lie by omission -- tab re-pairs, and the reader has to
        be able to see what against what. */
-    if (a->diff && a->nds > 1)
+    if (a->ternary && a->nds > 2)
+        /* In the order the ramps are applied, which is the order they were
+           opened in.  Somebody reading a colour off the picture needs to
+           know which file it came from, and this is the only place that can
+           say so once the colour bar has gone. */
+        snprintf(name, sizeof name, "%s+%s+%s", a->ds[0].raster->name,
+                 a->ds[1].raster->name, a->ds[2].raster->name);
+    else if (a->diff && a->nds > 1)
         snprintf(name, sizeof name, "%s - %s", a->raster->name,
                  a->ds[swipe_other(a)].raster->name);
     else if (probe->kind != SC_KIND_GENERIC)
@@ -812,8 +864,14 @@ void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
                                        : sc_dt_name(probe->raster->dt));
     field_add(&fs, 2, "L%d 1:%.3g", ro.level, a->view.scale);
     field_add(&fs, 0, "%s = %s", ro.coord, valtxt);
-    field_add(&fs, 5, "[%.4g,%.4g] %s%s", probe->vmin, probe->vmax,
-              probe->cmap->name, probe->invert ? "!" : "");
+    if (a->ternary && a->nds > 2)
+        /* Which channel the contrast keys are working on: three ranges are
+           in play and only one of them moves when `a` or `[` is pressed. */
+        field_add(&fs, 5, "ternary  [%.4g,%.4g] on %s", probe->vmin,
+                  probe->vmax, probe->raster->name);
+    else
+        field_add(&fs, 5, "[%.4g,%.4g] %s%s", probe->vmin, probe->vmax,
+                  probe->cmap->name, probe->invert ? "!" : "");
     if (a->pending > 0) field_add(&fs, 1, "loading %d", a->pending);
     field_add(&fs, 6, "%.1fms", a->frame_ms);
     fields_join(&fs, out, outsz, cols);
@@ -862,8 +920,15 @@ static void info_compose(sc_app *a, sc_buf *out)
     sc_buf_printf(out, "\n");
     INFO("  %lld x %lld  %s", (long long)r->width, (long long)r->height,
          r->dtname[0] ? r->dtname : sc_dt_name(r->dt));
-    if (r->nbands > 1)
-        INFO("  %d bands, showing %d", r->nbands, r->band + 1);
+    if (r->nbands > 1) {
+        const char *bn = sc_raster_band_name(r, r->band);
+
+        /* Named where the file names it: "showing 3" is an index, and what
+           somebody looking at a radiometric survey needs to know is that the
+           index means thorium. */
+        if (bn) INFO("  %d bands, showing %d, %s", r->nbands, r->band + 1, bn);
+        else    INFO("  %d bands, showing %d", r->nbands, r->band + 1);
+    }
     INFO("  stored as %s", r->detail[0] ? r->detail : "(unrecorded)");
     INFO("  read in %dx%d tiles, %d pyramid level%s", r->tile_w, r->tile_h,
          r->nlevels, r->nlevels == 1 ? " (no overviews)" : "s");
@@ -1084,9 +1149,17 @@ static void draw_overlays(sc_app *a, const sc_render_opts *o)
 
     if (!a->colorbar) return;
 
-    snprintf(lo, sizeof lo, "%.4g", a->vmin);
-    snprintf(hi, sizeof hi, "%.4g", a->vmax);
-    sc_render_colorbar(&a->img, o, lo, hi);
+    /* A ternary picture is three ramps at once, so there is no single scale
+       to draw and the bar would show whichever colormap happened to be
+       current -- a legend for a map that is not on screen, which is worse
+       than no legend.  Which file is which colour is said in words instead,
+       where there is room to say it.  The distance scale still applies and
+       still gets drawn. */
+    if (!a->ternary) {
+        snprintf(lo, sizeof lo, "%.4g", a->vmin);
+        snprintf(hi, sizeof hi, "%.4g", a->vmax);
+        sc_render_colorbar(&a->img, o, lo, hi);
+    }
 
     /* One framebuffer pixel covers `scale` raster pixels, each of which is
        the geotransform's pixel size across.  A raster with no geotransform
@@ -1334,17 +1407,12 @@ void draw_frame(sc_app *a)
  * value the difference has none: a difference against nothing is not zero. */
 static void render_diff(sc_app *a)
 {
-    size_t n = (size_t)a->img.w * a->img.h, i;
+    size_t n = (size_t)a->img.w * a->img.h;
+    size_t i;
     sc_view va = a->view, vb = a->view;
     const sc_dataset *B = &a->ds[swipe_other(a)];
 
-    if (n > a->dcap) {
-        free(a->dbuf);
-        free(a->dtmp);
-        a->dbuf = sc_xmalloc(n * sizeof *a->dbuf);
-        a->dtmp = sc_xmalloc(n * sizeof *a->dtmp);
-        a->dcap = n;
-    }
+    ensure_channels(a, n);
 
     relink(&vb, a->raster, B->raster);
     /* Side A is the live dataset, read straight from the app rather than out
@@ -1357,11 +1425,59 @@ static void render_diff(sc_app *a)
     for (i = 0; i < n; i++) a->dbuf[i] -= a->dtmp[i];
 }
 
+/* The first three datasets as one picture, into the framebuffer.
+ *
+ * The channels are the first three in the order they were opened, which is
+ * the order they were named on the command line -- `rv k.rvr th.rvr u.rvr`.
+ * Nothing here guesses which file is which mineral: a program that decided
+ * potassium from a filename would be right most of the time and silently
+ * wrong the rest, and the status line says which file is which colour so the
+ * assignment is visible rather than assumed.
+ *
+ * Each channel is resampled through its own copy of the view, translated
+ * into that file's own pixels on the way, so one framebuffer pixel is one
+ * place on the ground in all three -- the surveys need not share a grid. */
+static void render_ternary(sc_app *a, const sc_render_opts *base)
+{
+    size_t n = (size_t)a->img.w * a->img.h;
+    sc_ternary_channel ch[3];
+    float *buf[3];
+    int    c;
+
+    ensure_channels(a, n);
+    buf[0] = a->dbuf; buf[1] = a->dtmp; buf[2] = a->tbuf;
+
+    /* The live working set belongs to whichever dataset is current, so it is
+       written back before the slots are read: without this, stretching a
+       channel with `a` changed the readout and not the picture. */
+    save_dataset(a);
+
+    for (c = 0; c < 3; c++) {
+        const sc_dataset *d = &a->ds[c];
+        sc_view v = a->view;
+
+        relink(&v, a->raster, d->raster);
+        sc_render_values(buf[c], a->img.w, a->img.h, d->cache, d->raster, &v);
+        ch[c].v = buf[c];
+        ch[c].vmin = d->vmin;
+        ch[c].vmax = d->vmax;
+    }
+    sc_render_ternary(&a->img, ch, base);
+}
+
 void sc_app_render(sc_app *a)
 {
     sc_render_opts o;
 
     render_opts(a, &o);
+    if (a->ternary && a->nds > 2) {
+        render_ternary(a, &o);
+        draw_overlays(a, &o);
+        draw_region(a);
+        sc_render_prefetch(a->cache, a->raster, &a->view);
+        a->pending = sc_cache_pending(a->cache);
+        return;
+    }
     if (a->diff && a->nds > 1) {
         render_diff(a);
         sc_render_from_values(&a->img, a->dbuf, &o);

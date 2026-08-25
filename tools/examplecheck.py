@@ -44,8 +44,17 @@ DATA = {
     "rtp.tif":    "data/survey.rvr",
     "2019.tif":   "data/survey.rvr",
     "2024.tif":   "data/small.rvr",
+    # A ternary example needs three, and three that are not the same file:
+    # opening one raster three times would run the command without exercising
+    # the thing the example is about.
+    "k.rvr":      "data/survey.rvr",
+    "th.rvr":     "data/small.rvr",
+    "u.rvr":      "data/xy.rvr",
+    "k.tif":      "data/survey.rvr",
+    "th.tif":     "data/small.rvr",
+    "u.tif":      "data/xy.rvr",
 }
-for want in ("data/survey.rvr", "data/small.rvr"):
+for want in ("data/survey.rvr", "data/small.rvr", "data/xy.rvr"):
     if not os.path.exists(want):
         sys.exit("%s not found -- run tools\\mkdata.ps1 first" % want)
 

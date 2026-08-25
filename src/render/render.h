@@ -59,6 +59,35 @@ void sc_render_values(float *dst, int w, int h, sc_tilecache *tc,
 void sc_render_from_values(sc_image *img, const float *vals,
                            const sc_render_opts *o);
 
+/* One channel of a ternary image: the resampled values and the range that
+   fills its ramp.  Three of these make a picture. */
+typedef struct {
+    const float *v;          /* img->w * img->h values, NaN where none */
+    double       vmin, vmax;
+} sc_ternary_channel;
+
+/* Three channels into one picture, the way a radiometric survey is read.
+ *
+ * Potassium, thorium and uranium are three counts of the same ground, and the
+ * question asked of them is which of the three dominates where -- so they are
+ * shown at once, one per colour, rather than three pictures side by side.
+ *
+ * The three ramps are not red, green and blue.  The eye is not equally
+ * sensitive to the primaries: in CIELAB their lightnesses are 53, 88 and 32,
+ * so a unit of thorium on the green channel arrives looking nearly three
+ * times as strong as the same unit of uranium on the blue one, and which
+ * mineral appears to dominate an image depends partly on which channel it was
+ * assigned to.  Kovesi's basis colours for ternary images fix that: they
+ * reach lightness 50, 46 and 44, within six of each other, so the picture
+ * says what the data says.  See cet.c.
+ *
+ * A pixel needs all three channels to have a value.  Two counts and a hole is
+ * not a ternary colour, and drawing it as though the missing channel read
+ * zero would invent a mineral deficit that the survey never measured -- the
+ * same reason a difference against nothing is not zero. */
+void sc_render_ternary(sc_image *img, const sc_ternary_channel ch[3],
+                       const sc_render_opts *o);
+
 /* Draws the colour scale into a corner of the framebuffer: the ramp the
    values are being mapped through, so a picture can be read as data rather
    than as a picture.  It goes in here rather than in the terminal layer

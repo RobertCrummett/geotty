@@ -42,6 +42,7 @@ add_library(scintilla_core STATIC
     src/data/rvr.c
     src/data/tiff.c
     src/data/tilecache.c
+    src/render/cet.c
     src/render/colormap.c
     src/render/render.c
     src/ui/view.c

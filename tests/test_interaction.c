@@ -13,6 +13,7 @@
 #include "app/internal.h"
 #include "data/rvr.h"
 #include "platform/platform.h"
+#include "render/colormap.h"
 #include "test.h"
 #include "util/util.h"
 
@@ -157,6 +158,7 @@ static void keys(sc_app *a, const char *s)
 /* --------------------------------------------------------------- datasets */
 
 #define TMPFILE2 "scintilla_test_interaction2.rvr"
+#define TMPFILE3 "scintilla_test_interaction3.rvr"
 
 /* Two surveys of overlapping ground at different resolutions -- which is what
    two epochs of the same area actually look like -- opened together. */
@@ -4050,6 +4052,201 @@ static void test_diff(void)
  *
  * The `:` prompt was taught to accept UTF-8 paths some time before anything
  * consumed one; this is what it was for. */
+/* Gives every open dataset the same colour range, through the commands a
+   user would type -- `:ds N` then `:range LO HI` -- so that what is being
+   set is the same thing the keys set, and comes back through the same
+   save_dataset path the composite reads. */
+static void set_ranges(sc_app *a, double lo, double hi)
+{
+    char cmd[64];
+    int  i;
+
+    for (i = 0; i < a->nds; i++) {
+        snprintf(cmd, sizeof cmd, "ds %d", i + 1);
+        CHECK(sc_app_command(a, cmd) == 0);
+        snprintf(cmd, sizeof cmd, "range %g %g", lo, hi);
+        CHECK(sc_app_command(a, cmd) == 0);
+    }
+    CHECK(sc_app_command(a, "ds 1") == 0);
+}
+
+/* Three datasets as one picture.
+ *
+ * The composite is easy to get subtly wrong in a way that still produces a
+ * plausible image -- one channel drawn twice, the ranges shared, a missing
+ * value read as zero -- so the assertions here are about which number
+ * reached which colour, not about the picture looking colourful. */
+static void test_ternary(void)
+{
+    sc_app        a;
+    sc_app_config cfg;
+    sc_buf        out;
+    char          err[256] = {0};
+    size_t        n;
+
+    sc_test_group("ternary");
+
+    /* One dataset first: the refusal has to name the shortfall, because
+       "it needs three" without saying how many are open is a message that
+       sends somebody to count files by hand. */
+    write_ramp(TMPFILE, 64, 64);
+    if (open_app(&a) != 0) return;
+    CHECK(sc_app_command(&a, "ternary on") == -1);
+    CHECK(a.ternary == 0);
+    CHECK(strstr(a.status, "three") != NULL);
+    CHECK(strstr(a.status, "1 is open") != NULL);
+    sc_app_close(&a);
+
+    /* Three rasters on the same ground, each holding one constant, so every
+       pixel of the composite has one predictable colour.
+     *
+     * The range is set by hand rather than left to the dataset's own.  A
+     * raster with no variation in it does not get a degenerate window -- the
+     * contrast machinery widens it deliberately, so that a constant grid is
+     * not a black screen -- which puts a flat value in the middle of its
+     * ramp rather than at either end.  That is right, and it is not what
+     * this test wants to measure. */
+    write_flat(TMPFILE, 64, 64, 1.0);
+    write_flat(TMPFILE2, 64, 64, 1.0);
+    write_flat(TMPFILE3, 64, 64, 1.0);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[cfg.npaths++] = TMPFILE;
+    cfg.paths[cfg.npaths++] = TMPFILE2;
+    cfg.paths[cfg.npaths++] = TMPFILE3;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+        printf("  open failed: %s\n", err);
+        CHECK(0);
+        return;
+    }
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+    keys(&a, "gg");
+    memset(&out, 0, sizeof out);
+    n = (size_t)a.img.w * a.img.h;
+
+    CHECK(a.nds == 3);
+    CHECK(a.ternary == 0);
+    CHECK(sc_app_command(&a, "ternary on") == 0);
+    CHECK(a.ternary == 1);
+
+    /* Every channel sitting at the bottom of its ramp is black, not grey and
+       not a colour: a survey reading its minimum everywhere contributes
+       nothing, and anything else would be a floor of colour that is in none
+       of the three files. */
+    set_ranges(&a, 1.0, 2.0);
+    sc_app_render(&a);
+    {
+        size_t i;
+        int    black = 0, other = 0;
+
+        for (i = 0; i < n; i++) {
+            const uint8_t *p = a.img.rgb + i * 3;
+            if (p[0] == 0 && p[1] == 0 && p[2] == 0) black++;
+            else other++;
+        }
+        if (black == 0) printf("  nothing black: %d other\n", other);
+        CHECK(black > (int)n / 2);
+    }
+
+    /* Turning it off puts the ordinary picture back. */
+    CHECK(sc_app_command(&a, "ternary off") == 0);
+    CHECK(a.ternary == 0);
+
+    /* The three view modes exclude each other: one picture can only be one
+       of them, and a mode left half on is a picture nobody asked for. */
+    CHECK(sc_app_command(&a, "ternary on") == 0);
+    CHECK(sc_app_command(&a, "diff on") == 0);
+    CHECK(a.ternary == 0);
+    CHECK(a.diff == 1);
+    CHECK(sc_app_command(&a, "ternary on") == 0);
+    CHECK(a.diff == 0);
+    CHECK(a.ternary == 1);
+    CHECK(sc_app_command(&a, "swipe on") == 0);
+    CHECK(a.ternary == 0);
+    CHECK(a.swipe == 1);
+    CHECK(sc_app_command(&a, "swipe off") == 0);
+
+    sc_app_close(&a);
+
+    /* Now with every channel at the top of its range instead. */
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[cfg.npaths++] = TMPFILE;
+    cfg.paths[cfg.npaths++] = TMPFILE2;
+    cfg.paths[cfg.npaths++] = TMPFILE3;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+        printf("  open failed: %s\n", err);
+        CHECK(0);
+        return;
+    }
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+    keys(&a, "gg");
+    CHECK(sc_app_command(&a, "ternary on") == 0);
+    set_ranges(&a, 0.0, 1.0);
+
+    /* Each channel is pinned to the top of its own range, so the pixel is
+       the sum of the three basis colours at full strength.  Checked against
+       the tables rather than against a colour written down here, which would
+       just be the same table copied into the test. */
+    sc_app_render(&a);
+    {
+        const uint8_t *p = a.img.rgb + ((size_t)(a.img.h / 2) * a.img.w +
+                                        a.img.w / 2) * 3;
+        int c, j, want[3] = {0, 0, 0};
+
+        for (c = 0; c < 3; c++)
+            for (j = 0; j < 3; j++)
+                want[j] += sc_colormap_ternary(c)->rgb[SC_CMAP_SIZE - 1][j];
+        for (j = 0; j < 3; j++) {
+            int w = want[j] > 255 ? 255 : want[j];
+            if (p[j] != w)
+                printf("  channel %d: got %d want %d\n", j, p[j], w);
+            CHECK(p[j] == w);
+        }
+        /* And that colour is not one of the primaries: if it were, the
+           basis would not have been used. */
+        CHECK(!(p[0] == 255 && p[1] == 0 && p[2] == 0));
+    }
+
+    /* The readout gives three values, not one, and the status line says
+       which file carries which colour -- the only thing left saying so once
+       the colour bar has gone. */
+    sc_buf_clear(&out);
+    a.status[0] = 0;
+    CHECK(sc_app_print(&a, "status", &out) == 0);
+    CHECK(memmem_ascii(out.data, out.len, " / "));
+    CHECK(memmem_ascii(out.data, out.len, "ternary"));
+    CHECK(memmem_ascii(out.data, out.len, "+"));
+
+    /* The colour bar is suppressed, the distance scale is not.  Checked by
+       what changes when the bar is asked for, since a ternary frame has no
+       single ramp to draw one from. */
+    {
+        uint8_t *with = sc_xmalloc(n * 3);
+
+        CHECK(a.colorbar == 1);
+        sc_app_render(&a);
+        memcpy(with, a.img.rgb, n * 3);
+        CHECK(sc_app_command(&a, "bar off") == 0);
+        sc_app_render(&a);
+        CHECK(memcmp(with, a.img.rgb, n * 3) == 0);
+        CHECK(sc_app_command(&a, "bar on") == 0);
+        free(with);
+    }
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+    remove(TMPFILE2);
+    remove(TMPFILE3);
+}
+
 static void test_open_close(void)
 {
     sc_app a;
@@ -5125,6 +5322,7 @@ void sc_tests_interaction(void)
     test_histogram();
     test_cmd_option();
     test_diff();
+    test_ternary();
     test_open_close();
     test_language();
     test_jump_back();

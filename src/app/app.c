@@ -178,6 +178,24 @@ static int cmp_float_asc(const void *x, const void *y)
    difference, that is the frame just composed rather than anything in a file.
    Symmetric about zero, because a signed quantity read through a diverging
    ramp must put zero in the middle or the colours lie about the sign. */
+/* One float per framebuffer pixel per channel, grown with the window.
+ *
+ * Shared by the difference and the ternary composite so that a window which
+ * grew while one of them was off still finds room when the other is turned
+ * on.  They are never both on, so three buffers is the most that is ever
+ * needed at once. */
+void ensure_channels(sc_app *a, size_t n)
+{
+    if (n <= a->dcap && a->dbuf && a->dtmp && a->tbuf) return;
+    free(a->dbuf);
+    free(a->dtmp);
+    free(a->tbuf);
+    a->dbuf = sc_xmalloc(n * sizeof *a->dbuf);
+    a->dtmp = sc_xmalloc(n * sizeof *a->dtmp);
+    a->tbuf = sc_xmalloc(n * sizeof *a->tbuf);
+    a->dcap = n;
+}
+
 static int diff_range(sc_app *a, double plo, double phi)
 {
     enum { MAXS = 128 * 128 };
@@ -422,6 +440,22 @@ int swipe_column(const sc_app *a)
 static void sync_cell_size(sc_app *a)
 {
     double pw, ph;
+    /* Asked before anything moves, and for the same reason relayout_view
+       asks it: a view that was framing the whole dataset should still be
+       framing the whole dataset afterwards.
+     *
+     * This is not theoretical.  Under mintty the automatic choice lands on a
+     * text backend -- the first terminal where it does, because WezTerm and
+     * Windows Terminal both draw iTerm2 images -- and the backend changes
+     * from one whose cell is the terminal's to one whose cell is two pixels
+     * square.  The pixel aspect changes with it, so by the time the frame
+     * noticed the framebuffer had shrunk from 1000x300 to 200x30 the view no
+     * longer looked fitted, was not refitted, and kept a scale computed for
+     * a framebuffer five times wider: a fifth of the survey, stretched
+     * across the window.  Photographed, it looked like a broken renderer. */
+    int was_fit = a->raster && sc_view_is_fit_scale(&a->view,
+                                                    a->raster->width,
+                                                    a->raster->height);
 
     sc_log("sync_cell_size: term cell %dx%d, gfx %s cell %dx%d%s",
            a->term.cell_w, a->term.cell_h, a->gfx->name,
@@ -440,6 +474,11 @@ static void sync_cell_size(sc_app *a)
     pw = (double)a->term.cell_w / (a->gfx->cell_w > 0 ? a->gfx->cell_w : 1);
     ph = (double)a->term.cell_h / (a->gfx->cell_h > 0 ? a->gfx->cell_h : 1);
     if (pw > 0.0) sc_view_set_par(&a->view, ph / pw);
+
+    /* Refitted here rather than left to the frame, because the frame asks
+       the question after the answer has already changed.  A view the user
+       had zoomed is left where it was: only what was whole stays whole. */
+    if (was_fit) fit_view(a);
 }
 
 void fit_view(sc_app *a)
@@ -975,6 +1014,7 @@ int sc_app_command(sc_app *a, const char *line)
             save_dataset(a);
             a->diff = 1;
             a->swipe = 0;
+            a->ternary = 0;
             if (cw) a->cmap = cw;
             a->invert = 0;
             /* Compose one frame so there is something to measure, then
@@ -995,12 +1035,53 @@ int sc_app_command(sc_app *a, const char *line)
         a->dirty = 1;
         return 0;
     }
+    if (strcmp(verb, "ternary") == 0) {
+        int want;
+
+        /* Three, not two: this is not a comparison, it is a composite, and
+           the third channel is not optional.  Two counts drawn as though
+           they were three would be a picture of a survey nobody flew. */
+        if (a->nds < 3) {
+            status(a, "a ternary image needs three datasets open -- "
+                      "%d %s (rv k.rvr th.rvr u.rvr)",
+                   a->nds, a->nds == 1 ? "is open" : "are open");
+            return -1;
+        }
+        if (strcmp(rest, "off") == 0)      want = 0;
+        else if (strcmp(rest, "on") == 0)  want = 1;
+        else if (!*rest)                   want = !a->ternary;
+        else { status(a, "ternary on | off"); return -1; }
+
+        if (want == a->ternary) return 0;
+        if (want) {
+            /* Each channel keeps its own colour range: three counts of
+               different minerals in different units share no scale, and
+               stretching them together would say potassium is scarce
+               wherever thorium is plentiful.  Saving here is what makes the
+               live range of the current dataset part of what is composed. */
+            save_dataset(a);
+            a->ternary = 1;
+            a->diff = 0;
+            a->swipe = 0;
+            status(a, "ternary: %s red, %s green, %s blue   "
+                      "(tab picks a channel, a stretches it)",
+                   a->ds[0].raster->name, a->ds[1].raster->name,
+                   a->ds[2].raster->name);
+        } else {
+            a->ternary = 0;
+            load_dataset(a);
+            status(a, "ternary off");
+        }
+        a->dirty = 1;
+        return 0;
+    }
     if (strcmp(verb, "swipe") == 0) {
         if (a->nds < 2) {
             status(a, "swipe needs two datasets open");
             return -1;
         }
         if (a->diff) sc_app_command(a, "diff off");
+        if (a->ternary) sc_app_command(a, "ternary off");
         if (strcmp(rest, "off") == 0)      a->swipe = 0;
         else if (strcmp(rest, "on") == 0)  a->swipe = 1;
         else if (!*rest)                   a->swipe = !a->swipe;
@@ -2422,6 +2503,7 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
         }
     }
     if (cfg->diff && a->nds > 1) sc_app_command(a, "diff on");
+    if (cfg->ternary && a->nds > 2) sc_app_command(a, "ternary on");
 
     /* Last, so a command sees the view the other options built and can
        override any of it.  Run through the same parser the `:` line uses --
@@ -2538,6 +2620,7 @@ const char *auto_backend(const sc_app *a)
 static void warn_if_backend_is_blind(sc_app *a)
 {
     const char *name = a->gfx->name, *alt = auto_backend(a), *why = NULL;
+    char whybuf[96], whobuf[32];
 
     /* A terminal that answered nothing taught us nothing.  Guessing from
        silence is how a working setup gets told it is broken. */
@@ -2547,8 +2630,27 @@ static void warn_if_backend_is_blind(sc_app *a)
         why = "no answer to the graphics query";
     else if (strcmp(name, "sixel") == 0 && !a->caps.sixel)
         why = "no Sixel in the device attributes";
-    else if (strcmp(name, "iterm") == 0 && terminal_is_wt())
-        why = "Windows Terminal has no iTerm2 images";
+    else if (strcmp(name, "iterm") == 0 && !terminal_draws_osc_images(a)) {
+        /* Named, when the terminal named itself: "mintty has no iTerm2
+           images" is a sentence somebody can act on, and "no iTerm2 images
+           here" is one they have to work out.  The version is dropped -- it
+           reads oddly in the middle of a sentence and changes nothing. */
+        if (a->caps.name[0]) {
+            size_t k = 0;
+            while (a->caps.name[k] && a->caps.name[k] != ' ' &&
+                   k < sizeof whobuf - 1) {
+                whobuf[k] = a->caps.name[k];
+                k++;
+            }
+            whobuf[k] = 0;
+            snprintf(whybuf, sizeof whybuf, "%s has no iTerm2 images",
+                     whobuf);
+        } else {
+            snprintf(whybuf, sizeof whybuf,
+                     "this terminal is not one known to draw iTerm2 images");
+        }
+        why = whybuf;
+    }
 
     if (!why || strcmp(alt, name) == 0) return;
 
@@ -2659,7 +2761,8 @@ void sc_app_close(sc_app *a)
     sc_buf_free(&a->help);
     free(a->dbuf);
     free(a->dtmp);
-    a->dbuf = a->dtmp = NULL;
+    free(a->tbuf);
+    a->dbuf = a->dtmp = a->tbuf = NULL;
     a->dcap = 0;
     if (a->gfx) {
         if (a->term_active) {

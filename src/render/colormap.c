@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#include "render/cet.h"
 #include "util/util.h"
 
 typedef struct {
@@ -9,10 +10,16 @@ typedef struct {
     uint8_t r, g, b;
 } anchor;
 
+/* A map is either a handful of anchors to interpolate between, or a table
+   that is already 256 entries long.  Both, and not one or the other, because
+   the two kinds of map are made differently on purpose: an ordinary ramp is
+   a few colours somebody chose, and a CET map is a measured path through
+   CIELAB that must not be resampled.  See cet.c. */
 typedef struct {
     const char   *name;
     const anchor *stops;
     int           nstops;
+    const uint8_t (*table)[3];
 } cmap_def;
 
 /* Anchor points sampled from the reference maps at even intervals.  Linear
@@ -42,17 +49,33 @@ static const anchor A_COOLWARM[] = {
     {0.750, 246, 163, 133}, {1.000, 180,   4,  38},
 };
 
+/* Appended rather than interleaved, so that `c` and `C` still step through
+   the maps in the order anybody who has used this program already knows, and
+   the new ones follow. */
 static const cmap_def DEFS[] = {
-    {"gray",     A_GRAY,     SC_COUNT(A_GRAY)},
-    {"viridis",  A_VIRIDIS,  SC_COUNT(A_VIRIDIS)},
-    {"magma",    A_MAGMA,    SC_COUNT(A_MAGMA)},
-    {"turbo",    A_TURBO,    SC_COUNT(A_TURBO)},
-    {"coolwarm", A_COOLWARM, SC_COUNT(A_COOLWARM)},
+    {"gray",     A_GRAY,     SC_COUNT(A_GRAY),     NULL},
+    {"viridis",  A_VIRIDIS,  SC_COUNT(A_VIRIDIS),  NULL},
+    {"magma",    A_MAGMA,    SC_COUNT(A_MAGMA),    NULL},
+    {"turbo",    A_TURBO,    SC_COUNT(A_TURBO),    NULL},
+    {"coolwarm", A_COOLWARM, SC_COUNT(A_COOLWARM), NULL},
+    {"cet-l1",   NULL, 0, SC_CET_L1},
+    {"cet-l4",   NULL, 0, SC_CET_L4},
+    {"cet-r2",   NULL, 0, SC_CET_R2},
+    {"cet-d1a",  NULL, 0, SC_CET_D1A},
+};
+
+/* The ternary basis, kept out of the list above.  See colormap.h. */
+static const cmap_def TERNARY[] = {
+    {"cet-l13", NULL, 0, SC_CET_L13},
+    {"cet-l14", NULL, 0, SC_CET_L14},
+    {"cet-l15", NULL, 0, SC_CET_L15},
 };
 
 #define NMAPS SC_COUNT(DEFS)
+#define NTERN SC_COUNT(TERNARY)
 
 static sc_colormap g_maps[NMAPS];
+static sc_colormap g_tern[NTERN];
 static int         g_built;
 
 static uint8_t lerp8(uint8_t a, uint8_t b, double f)
@@ -66,6 +89,10 @@ static void build(sc_colormap *out, const cmap_def *def)
     int i, seg = 0;
 
     out->name = def->name;
+    if (def->table) {
+        memcpy(out->rgb, def->table, sizeof out->rgb);
+        return;
+    }
     for (i = 0; i < SC_CMAP_SIZE; i++) {
         double t = (double)i / (SC_CMAP_SIZE - 1);
         double span, f;
@@ -89,6 +116,7 @@ static void ensure_built(void)
     int i;
     if (g_built) return;
     for (i = 0; i < NMAPS; i++) build(&g_maps[i], &DEFS[i]);
+    for (i = 0; i < NTERN; i++) build(&g_tern[i], &TERNARY[i]);
     g_built = 1;
 }
 
@@ -119,4 +147,12 @@ int sc_colormap_index(const sc_colormap *cm)
     for (i = 0; i < NMAPS; i++)
         if (cm == &g_maps[i]) return i;
     return 0;
+}
+
+const sc_colormap *sc_colormap_ternary(int channel)
+{
+    ensure_built();
+    if (channel < 0) channel = 0;
+    if (channel >= (int)NTERN) channel = (int)NTERN - 1;
+    return &g_tern[channel];
 }

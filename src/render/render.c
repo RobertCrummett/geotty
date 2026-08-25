@@ -492,6 +492,52 @@ void sc_render_from_values(sc_image *img, const float *vals,
     }
 }
 
+void sc_render_ternary(sc_image *img, const sc_ternary_channel ch[3],
+                       const sc_render_opts *o)
+{
+    const sc_colormap *basis[3];
+    size_t n = (size_t)img->w * img->h, i;
+    int    c, j0;
+
+    for (c = 0; c < 3; c++) basis[c] = sc_colormap_ternary(c);
+
+    for (i = 0; i < n; i++) {
+        uint8_t *px = img->rgb + i * 3;
+        int      sum[3] = {0, 0, 0};
+        int      missing = 0;
+
+        for (c = 0; c < 3; c++) {
+            double span = ch[c].vmax - ch[c].vmin;
+            double f;
+            int    k, j;
+
+            /* NaN fails every comparison, which is what catches it here. */
+            if (!(ch[c].v[i] == ch[c].v[i])) { missing = 1; break; }
+            f = span > 0 ? (ch[c].v[i] - ch[c].vmin) / span : 0.0;
+            if (o->invert) f = 1.0 - f;
+            if (f < 0) f = 0;
+            if (f > 1) f = 1;
+            k = (int)(f * (SC_CMAP_SIZE - 1) + 0.5);
+            for (j = 0; j < 3; j++) sum[j] += basis[c]->rgb[k][j];
+        }
+        if (missing) {
+            px[0] = o->nodata_rgb[0];
+            px[1] = o->nodata_rgb[1];
+            px[2] = o->nodata_rgb[2];
+            continue;
+        }
+        /* Clipped, not scaled.  Scaling the sum back down would make the
+           brightness of one pixel depend on the other two channels, so a
+           strong potassium reading would dim wherever thorium happened to be
+           strong too -- and the whole point of the basis is that a channel
+           reads the same whatever its neighbours do.  Ground that is high in
+           all three is white, which is what a ternary image has always
+           meant. */
+        for (j0 = 0; j0 < 3; j0++)
+            px[j0] = (uint8_t)(sum[j0] > 255 ? 255 : sum[j0]);
+    }
+}
+
 /* A dark surround so the ramp reads against data of any colour, and a light
    frame so it reads against the background too. */
 static void fill_rect(sc_image *img, int x0, int y0, int w, int h,

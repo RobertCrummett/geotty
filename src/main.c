@@ -189,6 +189,8 @@ int main(int argc, char **argv)
             cfg.swipe = 1;
         } else if (strcmp(arg, "--diff") == 0) {
             cfg.diff = 1;
+        } else if (strcmp(arg, "--ternary") == 0) {
+            cfg.ternary = 1;
         } else if (strcmp(arg, "--print") == 0 && i + 1 < argc) {
             if (cfg.nprints >= SC_MAX_CMDS) {
                 fprintf(stderr, "rv: at most %d --print options\n",

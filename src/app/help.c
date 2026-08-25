@@ -43,6 +43,8 @@ static const sc_cmd_doc CMDS[] = {
 {"swipe", 1, "[on|off|F]",  "compare two datasets across a line",
                             ":swipe 0.5"},
 {"diff",  2, "[on|off]",    "show one dataset minus the next",        ":diff"},
+{"ternary", 3, "[on|off]",  "three datasets as one colour image",
+                            ":ter on"},
 {"goto",  2, "X Y",         "centre on a position, degrees or file units",
                             ":goto 27.3S 147.3E"},
 {"gfx",   2, "BACKEND",     "choose the graphics backend by hand",
@@ -52,7 +54,7 @@ static const sc_cmd_doc CMDS[] = {
 {"fit",   2, "",            "frame the whole dataset",                ":fit"},
 {"colors", 3, "[true|256|16]", "how many colours to ask the terminal for",
                             ":col 256"},
-{"cmap",  2, "NAME",        "colormap: gray viridis magma turbo coolwarm",
+{"cmap",  2, "NAME",        "colormap by name -- c cycles  (:h display)",
                             ":cmap viridis"},
 {"crs",   2, "[latlon|file]", "the file's system, or the readout's",
                             ":crs latlon"},
@@ -140,6 +142,7 @@ static const sc_opt_doc OPTS[] = {
     { "--goto",    1 },
     { "--swipe",   0 },
     { "--diff",    0 },
+    { "--ternary", 0 },
     { "--cache",   1 },
     { "--workers", 1 },
     { "--gfx",     1 },
@@ -276,9 +279,27 @@ static const sc_help_topic TOPICS[] = {
 "A raster is numbers; what you see is a choice about how numbers become\n"
 "colours.  Two things make that choice: a colormap, and a range.\n"
 "\n"
-"c and C step forward and back through the colormaps -- gray, viridis,\n"
-"magma, turbo, coolwarm -- and i inverts whichever is current.  :cmap names\n"
-"one directly.\n"
+"c and C step forward and back through the colormaps and i inverts\n"
+"whichever is current.  :cmap names one directly.\n"
+"\n"
+"    gray viridis magma turbo coolwarm     the usual ones\n"
+"    cet-l1                                grey, done properly\n"
+"    cet-l4                                black-red-yellow, for counts\n"
+"    cet-r2                                a rainbow that is safe to use\n"
+"    cet-d1a                               blue-white-red, for a signed field\n"
+"\n"
+"The cet- maps are Peter Kovesi\'s, published by the Centre for Exploration\n"
+"Targeting, and they are perceptually uniform: equal steps along the map are\n"
+"equal steps to the eye.  An ordinary ramp is not.  Measured on what this\n"
+"program shipped before them, the lightness step over an eighth of the map\n"
+"varies by 30% in gray and by 100% in viridis; in cet-l1 it varies by 12%.\n"
+"turbo is not monotonic in lightness at all -- ninety of its 255 steps go\n"
+"backwards -- which is why it draws boundaries that are not in the data.\n"
+"\n"
+"That matters when a picture is being read rather than looked at: through a\n"
+"map whose lightness races and crawls, the same anomaly looks strong in one\n"
+"part of the range and weak in another, and nothing on screen says which is\n"
+"which.\n"
 "\n"
 "The range is the pair of values mapped to the two ends of the colormap.\n"
 "It starts at the dataset's full range, which is usually the wrong thing to\n"
@@ -394,6 +415,49 @@ static const sc_help_topic TOPICS[] = {
 "and range back.\n"
 "\n"
 "At most sixteen datasets open at once.\n"},
+
+{"ternary", 4, "Ternary radiometric images",
+"A radiometric survey is three counts of the same ground -- potassium,\n"
+"thorium and uranium -- and the question asked of them is which of the\n"
+"three dominates where.  A ternary image answers it by drawing all three at\n"
+"once, one per colour, instead of three pictures side by side.\n"
+"\n"
+"    rv k.rvr th.rvr u.rvr --ternary\n"
+"    :ternary            on or off; :ter will do\n"
+"\n"
+"The channels are the first three datasets in the order they were opened.\n"
+"Nothing guesses which file is which mineral: a program that read that off\n"
+"a filename would be right most of the time and silently wrong the rest.\n"
+"The status line says which file has which colour, and the readout gives\n"
+"all three values at the probe rather than one of them.\n"
+"\n"
+"The three ramps are not red, green and blue.  The eye is not equally\n"
+"sensitive to the primaries -- in CIELAB their lightnesses are 53, 88 and\n"
+"32 -- so a unit of thorium on a green channel arrives looking nearly three\n"
+"times as strong as the same unit of uranium on a blue one, and which\n"
+"mineral appears to dominate depends partly on which channel it was given.\n"
+"These are Kovesi\'s basis colours for ternary images: they reach lightness\n"
+"50, 46 and 44, within six of each other, so the picture says what the data\n"
+"says.  (:h display, for the rest of his maps.)\n"
+"\n"
+"Each channel keeps its own colour range, because three counts of different\n"
+"minerals in different units share no scale.  tab picks a channel and a, [,\n"
+"], { and } stretch that one; the status line names the channel they are\n"
+"working on.\n"
+"\n"
+"A pixel needs a value in all three.  Two counts and a hole is not a\n"
+"ternary colour, and drawing it as though the missing one read zero would\n"
+"invent a deficit the survey never measured -- so it draws as nodata, for\n"
+"the same reason a difference against nothing is not zero.\n"
+"\n"
+"There is no colour scale in this mode.  Three ramps have no single bar,\n"
+"and a bar showing whichever map happened to be current would be a legend\n"
+"for a picture that is not on screen.  The distance scale still applies and\n"
+"is still drawn.\n"
+"\n"
+"Ternary, the swipe and the difference are three answers to the same\n"
+"question and one picture can only be one of them, so turning any of them\n"
+"on turns the others off.\n"},
 
 {"mouse", 3, "The mouse",
 "Optional, but it works.\n"
@@ -595,6 +659,8 @@ static const sc_help_topic TOPICS[] = {
 "    --goto X,Y          open centred there; 27.3S,147.3E works too\n"
 "    --swipe             start with two datasets split by a line\n"
 "    --diff              start showing the first dataset minus the second\n"
+"    --ternary           start with the first three datasets composed as\n"
+"                        one radiometric image  (:h ternary)\n"
 "    --cache MB          tile cache budget, default 256, at least 1\n"
 "    --workers N         tile reader threads, default 2; 0 reads on the\n"
 "                        main thread, which is only useful for debugging;\n"
@@ -716,7 +782,8 @@ static const sc_help_topic TOPICS[] = {
 "    cell 22x43 (from the terminal)\n"},
 
 {"formats", 1, "What it opens",
-"Two families, told apart by what is inside the file.\n"
+"Every one of them told apart by what is inside the file rather than by\n"
+"what it is called.\n"
 "\n"
 "**.rvr** is this program's own format: a dull container with a fixed\n"
 "header, a level table and tiled samples.  It exists so that the viewer\n"
@@ -728,11 +795,69 @@ static const sc_help_topic TOPICS[] = {
 "compressed with Deflate or LZW, either predictor, and the overviews GDAL\n"
 "writes used as the pyramid.  Nothing was linked in to do it.\n"
 "\n"
+"**ERS**, the ER Mapper pair, which is how a great deal of radiometric\n"
+"data is delivered: a text header beside a headerless binary file.  All\n"
+"eight of its cell types, either byte order, any number of bands, band\n"
+"interleaved by line, and the channel names -- so `I` says the third band\n"
+"is thorium rather than that it is the third.\n"
+"\n"
+"The header is the half to open.  The samples live beside it under the\n"
+"same name without the .ers, and because only one of the two files has a\n"
+"name anybody recognises, it is the other one that gets left behind by a\n"
+"copy.  Both mistakes are named rather than described:\n"
+"\n"
+"    rv: survey.ers: this is only the header -- the samples live in a\n"
+"    separate file, and survey: no such file.  Copy survey alongside it\n"
+"\n"
+"    rv: survey: this is the data half of an ER Mapper pair -- open\n"
+"    survey.ers instead, which says what these bytes are\n"
+"\n"
+"The same extension also names an ER Mapper *algorithm*, which is not a\n"
+"raster and is refused as itself rather than as a bad file.  There is\n"
+"nowhere in the format to put an overview, so a large ERS is worth\n"
+"converting -- see below.\n"
+"\n"
+"**.gdb**, a Geosoft Oasis montaj database, which is what a survey looks\n"
+"like before anybody grids it: flight lines down one axis and channels\n"
+"across the other, holding the readings as they were flown.  All three of\n"
+"its compression settings are read -- None, Size and Speed -- along with\n"
+"every scalar channel type, string channels, and the coordinate system it\n"
+"spells out in its parameter registry.\n"
+"\n"
+"Nothing in one is on a grid, so opening it grids it: readings are binned\n"
+"into cells at the survey's own along-line sample spacing, cells holding\n"
+"more than one reading are averaged, and cells holding none take the\n"
+"nearest reading within four cells.  Past that they stay empty, because\n"
+"empty is what they are.  That is a quick look and a way to read values\n"
+"off the lines; it is not a gridding anybody should contour, and nothing\n"
+"here pretends otherwise.  I says what cell size was chosen.\n"
+"\n"
+"Which columns hold position comes from the file where its registry names\n"
+"them, and from their names where it does not: x, easting, longitude and\n"
+"the matching northings and latitudes.  Every other numeric channel\n"
+"becomes a band, named, so I says the band is mag rather than that it is\n"
+"the second.  Array channels -- a 256-window spectrum held in one column\n"
+"-- are left out, because there is no single value in one to grid.\n"
+"\n"
+"A database that cannot be drawn says which kind it is:\n"
+"\n"
+"    rv: survey.gdb: no position channels -- it holds ramp, noise, and\n"
+"    none of those is named as x/y by the file or looks like a\n"
+"    coordinate.  A database has to say where its readings were taken\n"
+"    before they can be drawn\n"
+"\n"
+"    rv: line.gdb: X and Y are the only numeric channels, so there is\n"
+"    nothing to draw but the flight path\n"
+"\n"
+"The format is undocumented and none of this came from Geosoft.  It was\n"
+"worked out by comparing files whose contents were known; docs/GDB.md\n"
+"says which parts are certain and which are inference.\n"
+"\n"
 "Samples are read as float32 whatever they are stored as, and the file's\n"
 "real type is carried alongside so the status line can say uint16 rather\n"
 "than pretending.  NaN always means no value.\n"
 "\n"
-"A file cut short is refused rather than opened.  Both readers work out\n"
+"A file cut short is refused rather than opened.  Every reader works out\n"
 "where the data has to end and compare that with the file, and say how\n"
 "much never arrived:\n"
 "\n"
@@ -763,7 +888,10 @@ static const sc_help_topic TOPICS[] = {
 "viewer has to read full-resolution data to draw a zoomed-out view, and it\n"
 "will be slower for it -- measurably: 149 ms against 3.8 ms on one survey.\n"},
 
-{"terminal", 1, "Terminals and graphics",
+/* Four, not one: `ternary` arrived and `t`, `te` and `ter` stopped
+   naming one topic.  Vim resolves an ambiguous abbreviation by
+   refusing rather than by guessing, and so does this. */
+{"terminal", 4, "Terminals and graphics",
 "At startup the program asks the terminal what it can do and picks a way to\n"
 "draw.  An advertised capability wins over a claim about identity.\n"
 "\n"

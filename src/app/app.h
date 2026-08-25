@@ -57,6 +57,7 @@ typedef struct {
     int         cell_w, cell_h;   /* override the terminal's answer      */
     int         swipe;            /* start with the swipe on */
     int         diff;             /* start showing the difference */
+    int         ternary;          /* start with the three-channel composite */
     double      zoom;             /* raster pixels per screen pixel; 0 = fit */
     int         have_goto_ll;
     double      goto_lon, goto_lat;   /* degrees, if that is how it was given */
@@ -161,6 +162,17 @@ typedef struct {
     int           diff;
     float        *dbuf, *dtmp;
     size_t        dcap;
+    /* Ternary: three datasets drawn as one picture, each through its own
+       perceptually matched ramp -- how a radiometric survey is read, since
+       potassium, thorium and uranium are three counts of the same ground and
+       the question is which dominates where.
+     *
+     * The first two channels borrow dbuf and dtmp and the third has tbuf,
+     * because this and the difference cannot both be on: they are two
+     * answers to the same question and one picture can only be one of
+     * them. */
+    int           ternary;
+    float        *tbuf;
     double        clip_lo, clip_hi;  /* percentiles `a` stretches to */
     int           cfg_cell_w, cfg_cell_h;  /* from --cell, 0 if not given */
 

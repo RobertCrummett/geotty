@@ -30,6 +30,10 @@ void save_dataset(sc_app *a);
    position in another's.  What makes two files line up. */
 void relink(sc_view *v, const sc_raster *from, const sc_raster *to);
 
+/* Grows the per-channel value buffers to `n` floats each.  Shared by the
+   difference and the ternary composite; see app.c. */
+void ensure_channels(sc_app *a, size_t n);
+
 /* Which dataset is on the other side of the swipe, and the column the line
    sits at. */
 int  swipe_other(const sc_app *a);

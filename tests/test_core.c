@@ -915,6 +915,193 @@ static void test_colormap(void)
     CHECK(sc_colormap_at(-1) == sc_colormap_at(sc_colormap_count() - 1));
 }
 
+/* ------------------------------------------------------ perceptual maps */
+
+/* sRGB to CIELAB, which is where "perceptually uniform" is defined.
+ *
+ * Written out here rather than borrowed from the renderer because the
+ * renderer does not need it: the maps are tables, and nothing in the program
+ * ever converts a colour to Lab.  A test that reused the code under test
+ * would be checking that two copies of the same mistake agree.  These are the
+ * textbook constants -- D65 white, the sRGB primaries, the CIE 1976
+ * definition -- and they are what the claim about these maps is made in. */
+static void srgb_to_lab(const uint8_t rgb[3], double lab[3])
+{
+    static const double M[3][3] = {
+        {0.4124564, 0.3575761, 0.1804375},
+        {0.2126729, 0.7151522, 0.0721750},
+        {0.0193339, 0.1191920, 0.9503041},
+    };
+    static const double WHITE[3] = {0.95047, 1.0, 1.08883};
+    double lin[3], xyz[3], f[3];
+    int    i, j;
+
+    for (i = 0; i < 3; i++) {
+        double c = rgb[i] / 255.0;
+        lin[i] = c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
+    }
+    for (i = 0; i < 3; i++) {
+        xyz[i] = 0.0;
+        for (j = 0; j < 3; j++) xyz[i] += M[i][j] * lin[j];
+        xyz[i] /= WHITE[i];
+        f[i] = xyz[i] > 216.0 / 24389.0 ? pow(xyz[i], 1.0 / 3.0)
+                                        : (841.0 / 108.0) * xyz[i] + 4.0 / 29.0;
+    }
+    lab[0] = 116.0 * f[1] - 16.0;
+    lab[1] = 500.0 * (f[0] - f[1]);
+    lab[2] = 200.0 * (f[1] - f[2]);
+}
+
+static double lightness(const sc_colormap *cm, int i)
+{
+    double lab[3];
+    srgb_to_lab(cm->rgb[i], lab);
+    return lab[0];
+}
+
+/* How far the lightness climbs over a window of the map, at its most and
+ * least, as a fraction of the average climb.
+ *
+ * Measured over eight entries rather than one because at one entry the
+ * answer is about 8-bit rounding and not about the map: a greyscale moves a
+ * single RGB unit per step and CIELAB is not linear in RGB near black, so
+ * even a perfect map shows 100% variation between neighbouring steps.  Eight
+ * entries is 3% of the map and well clear of the quantisation. */
+static double lightness_spread(const sc_colormap *cm, int *reversals)
+{
+    enum { W = 8 };
+    double sum = 0.0, lo = 1e30, hi = -1e30, mean;
+    int    i, n = 0, rev = 0;
+
+    for (i = 0; i + W < SC_CMAP_SIZE; i++) {
+        double d = lightness(cm, i + W) - lightness(cm, i);
+        sum += d;
+        if (d < lo) lo = d;
+        if (d > hi) hi = d;
+        n++;
+    }
+    for (i = 1; i < SC_CMAP_SIZE; i++)
+        if (lightness(cm, i) < lightness(cm, i - 1) - 0.25) rev++;
+    if (reversals) *reversals = rev;
+    mean = sum / n;
+    if (!(fabs(mean) > 1e-9)) return 1e30;
+    return SC_MAX(hi - mean, mean - lo) / fabs(mean);
+}
+
+/* The property the CET maps exist to have, checked on the shipped tables.
+ *
+ * Not a spot check of a few entries: a table can be truncated, transposed or
+ * wired to the wrong map and still have the right first and last colour.
+ * What cannot survive any of those is the uniformity itself. */
+static void test_perceptual_maps(void)
+{
+    static const struct { const char *name; double bound; } LINEAR[] = {
+        {"cet-l1", 0.20},   /* measured 0.12 */
+        {"cet-l4", 0.45},   /* measured 0.38 */
+    };
+    const sc_colormap *cm;
+    double lab_r[3], lab_g[3], lab_b[3], lo, hi;
+    size_t k;
+    int    i, rev;
+
+    sc_test_group("perceptually uniform maps");
+
+    for (k = 0; k < sizeof LINEAR / sizeof LINEAR[0]; k++) {
+        double spread;
+
+        cm = sc_colormap_by_name(LINEAR[k].name);
+        CHECK(cm != NULL);
+        if (!cm) continue;
+        spread = lightness_spread(cm, &rev);
+        if (spread > LINEAR[k].bound || rev != 0)
+            printf("  %s: spread %.2f (bound %.2f), %d reversals\n",
+                   LINEAR[k].name, spread, LINEAR[k].bound, rev);
+        CHECK(spread <= LINEAR[k].bound);
+        /* A linear map must never get darker on the way up.  A step that
+           goes backwards draws a boundary the data does not have. */
+        CHECK(rev == 0);
+    }
+
+    /* The same bound applied to what the program shipped before these fails,
+       which is what says the measurement discriminates rather than passing
+       everything put in front of it. */
+    cm = sc_colormap_by_name("gray");
+    CHECK(cm != NULL && lightness_spread(cm, &rev) > 0.20);
+    cm = sc_colormap_by_name("viridis");
+    CHECK(cm != NULL && lightness_spread(cm, &rev) > 0.45);
+    /* turbo is not a lightness ramp at all, and says so loudly. */
+    cm = sc_colormap_by_name("turbo");
+    CHECK(cm != NULL);
+    lightness_spread(cm, &rev);
+    CHECK(rev > 50);
+
+    /* The diverging map is two ramps back to back, so lightness is meant to
+       reverse exactly once -- at the middle, where zero is.  What must hold
+       is that the two ends are dark and the centre is light. */
+    cm = sc_colormap_by_name("cet-d1a");
+    CHECK(cm != NULL);
+    if (cm) {
+        CHECK(lightness(cm, 128) > lightness(cm, 0) + 20.0);
+        CHECK(lightness(cm, 128) > lightness(cm, 255) + 20.0);
+    }
+
+    /* ---- the ternary basis ---- */
+
+    /* Every one of them starts at black: a channel reading its minimum must
+       contribute nothing, or the composite has a floor of colour that is not
+       in any of the three surveys. */
+    for (i = 0; i < 3; i++) {
+        cm = sc_colormap_ternary(i);
+        CHECK(cm != NULL);
+        CHECK(cm->rgb[0][0] == 0 && cm->rgb[0][1] == 0 && cm->rgb[0][2] == 0);
+        CHECK(lightness_spread(cm, &rev) <= 0.30);
+        CHECK(rev == 0);
+    }
+
+    /* The whole reason not to use red, green and blue.  The three basis
+       colours must arrive at nearly the same lightness, so that a unit of
+       one channel is worth a unit of another however they were assigned. */
+    srgb_to_lab(sc_colormap_ternary(0)->rgb[255], lab_r);
+    srgb_to_lab(sc_colormap_ternary(1)->rgb[255], lab_g);
+    srgb_to_lab(sc_colormap_ternary(2)->rgb[255], lab_b);
+    lo = SC_MIN(lab_r[0], SC_MIN(lab_g[0], lab_b[0]));
+    hi = SC_MAX(lab_r[0], SC_MAX(lab_g[0], lab_b[0]));
+    if (hi - lo > 8.0)
+        printf("  ternary basis lightnesses %.1f %.1f %.1f\n",
+               lab_r[0], lab_g[0], lab_b[0]);
+    CHECK(hi - lo <= 8.0);
+
+    /* And the primaries they replace do not, by a factor of seven.  This is
+       the comparison the documentation makes, checked rather than asserted,
+       so that it cannot quietly stop being true. */
+    {
+        static const uint8_t RED[3] = {255, 0, 0};
+        static const uint8_t GRN[3] = {0, 255, 0};
+        static const uint8_t BLU[3] = {0, 0, 255};
+        double pr[3], pg[3], pb[3], plo, phi;
+
+        srgb_to_lab(RED, pr);
+        srgb_to_lab(GRN, pg);
+        srgb_to_lab(BLU, pb);
+        plo = SC_MIN(pr[0], SC_MIN(pg[0], pb[0]));
+        phi = SC_MAX(pr[0], SC_MAX(pg[0], pb[0]));
+        CHECK(phi - plo > 50.0);
+    }
+
+    /* The basis is not in the cycle: pressing `c` nine times must never
+       land on a ramp that is only meaningful as one third of a picture. */
+    for (i = 0; i < sc_colormap_count(); i++) {
+        int j;
+        for (j = 0; j < 3; j++)
+            CHECK(sc_colormap_at(i) != sc_colormap_ternary(j));
+    }
+    CHECK(sc_colormap_by_name("cet-l13") == NULL);
+
+    /* Out-of-range channels clamp rather than reading past the array. */
+    CHECK(sc_colormap_ternary(-1) == sc_colormap_ternary(0));
+    CHECK(sc_colormap_ternary(99) == sc_colormap_ternary(2));
+}
+
 /* ---------------------------------------------------------------- base64 */
 
 static void test_base64(void)
@@ -1389,6 +1576,7 @@ void sc_tests_core(void)
     test_rvr_f64();
     test_cache();
     test_colormap();
+    test_perceptual_maps();
     test_base64();
     test_input();
     test_render();
