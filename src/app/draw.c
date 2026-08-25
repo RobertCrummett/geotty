@@ -186,6 +186,10 @@ static void render_stats(sc_app *a, sc_buf *out)
                       tm && *tm ? tm : "(unset)",
                       tm && strlen(tm) > 25 ? ">" : "");
     }
+    if (sc_console_write_dropped())
+        sc_buf_printf(out, "    %llu bytes of frames never left this "
+                           "process\n",
+                      (unsigned long long)sc_console_write_dropped());
     /* Clipped for the same reason as the two above: the value is somebody
        else's to choose and the window is eighty columns wide. */
     sc_buf_printf(out, "    TERM_PROGRAM=%.32s%s  WT_SESSION=%s\n",

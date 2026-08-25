@@ -2544,6 +2544,19 @@ void sc_app_run(sc_app *a)
                            (long long)cs.failed);
                 }
             }
+            /* And the other end of the same idea: a frame that did not fully
+               reach the terminal.  An image protocol discards a truncated
+               payload whole, so the symptom is a picture that is missing or
+               torn and nothing on screen to say the bytes are the reason. */
+            {
+                uint64_t dropped = sc_console_write_dropped();
+                if (dropped > a->write_dropped) {
+                    a->write_dropped = dropped;
+                    status(a, "%llu bytes of a frame could not be written; "
+                              "the picture may be torn or missing",
+                           (unsigned long long)dropped);
+                }
+            }
         }
 
         /* A tile landing makes the last frame out of date.  While reads are

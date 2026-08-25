@@ -230,6 +230,11 @@ typedef struct {
     sc_term_caps caps;    /* what the terminal answered at startup       */
     int    pending;      /* tiles still loading, as of the last frame */
     int64_t read_failures;  /* how many failures had been reported already */
+    /* Bytes of a frame that never left this process.  An image protocol
+       fails silently when part of its payload is dropped -- the terminal sees
+       a truncated escape and discards the whole thing -- so a torn or missing
+       picture would otherwise look like a bug in the drawing. */
+    uint64_t write_dropped;
 } sc_app;
 
 /* Opens the dataset and builds the view.  Touches no terminal, so tests can

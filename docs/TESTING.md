@@ -114,6 +114,15 @@ through the real parser into the real handlers:
   Checked in all four directions, that the view still goes as far as it can
   rather than refusing, and that a position on the boundary the raster does
   contain does not trigger it
+- that nothing is said about writes that were fine. A frame that does not
+  fully reach the terminal is now counted and reported -- an image protocol
+  discards a truncated payload whole, so the symptom is a picture missing or
+  torn with nothing on screen to say the bytes are the reason. Only half of
+  that is testable here: with nothing dropped, nothing may be said, because a
+  diagnostic that cries wolf on every run is worse than one that is missing.
+  This machine has never dropped a byte -- `passthru` pushes payloads to
+  1600x960 without one and a frame is about seven megabytes -- so the other
+  half belongs to the tools that push until something breaks
 - that the status line is not a stale copy of what the viewer is doing. It
   reads the current dataset's slot rather than the live working set, because
   while swiping it answers for the side the cursor is on -- and the keys that

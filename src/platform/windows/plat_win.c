@@ -515,7 +515,9 @@ void sc_console_size(int *cols, int *rows)
 /* Bytes that could not be written.  An image protocol fails silently and
    invisibly if part of its payload is dropped -- the terminal sees a truncated
    escape sequence and discards the whole thing -- so this is counted rather
-   than ignored, and the diagnostics report it. */
+   than ignored.  The viewer says it on the status line the first time and
+   again only if it grows, and :stats carries the total; termcheck and passthru
+   report it too, being the tools that push a payload until something breaks. */
 static uint64_t g_dropped;
 
 /* 32 KB at a time.  WriteFile to a console handle is documented to fail with

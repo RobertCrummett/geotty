@@ -12,6 +12,7 @@
 #include "app/help.h"
 #include "app/internal.h"
 #include "data/rvr.h"
+#include "platform/platform.h"
 #include "test.h"
 #include "util/util.h"
 
@@ -1420,6 +1421,42 @@ static void putenv_(const char *kv) { (void)_putenv(kv); }
  * somebody else's decision.  A diagnostic that runs off the side of the
  * window is hiding the thing it was opened to show, so the values are
  * clipped with the same `>` the status line uses. */
+/* A frame that did not fully reach the terminal is counted and said.
+ *
+ * An image protocol discards a truncated payload whole, so the symptom is a
+ * picture that is missing or torn with nothing on screen to say that the
+ * bytes are the reason.  The platform layer has counted dropped bytes for a
+ * while and its comment said "the diagnostics report it" -- which was true of
+ * termcheck and passthru and not of the viewer.
+ *
+ * What can be checked here is the half that matters to everybody: with
+ * nothing dropped, nothing is said.  A diagnostic that cries wolf on every
+ * run is worse than one that is missing, and this machine has never dropped a
+ * byte -- passthru pushes payloads up to 1600x960 without one, and a frame is
+ * about seven megabytes -- so the other half is untestable here and is left
+ * to the tool that can push until something breaks. */
+static void test_no_spurious_drop_report(void)
+{
+    sc_app a;
+    sc_buf out;
+
+    sc_test_group("nothing said about writes that were fine");
+
+    CHECK(sc_console_write_dropped() == 0);
+
+    write_ramp(TMPFILE, 32, 32);
+    if (open_app(&a) != 0) return;
+    memset(&out, 0, sizeof out);
+
+    CHECK(sc_app_print(&a, "stats", &out) == 0);
+    CHECK(!memmem_ascii(out.data, out.len, "never left this process"));
+    CHECK(a.write_dropped == 0);
+
+    sc_buf_free(&out);
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_panels_fit_eighty(void)
 {
     sc_app a;
@@ -4176,6 +4213,7 @@ void sc_tests_interaction(void)
     test_all_nodata();
     test_manual_fits_eighty();
     test_panels_fit_eighty();
+    test_no_spurious_drop_report();
     test_colour_diagnostics();
     test_zoom_out_of_range();
     test_goto_outside();
