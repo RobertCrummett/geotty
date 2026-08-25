@@ -584,7 +584,7 @@ These are the numbers a change must not regress:
 
 | | Budget | Now |
 |---|---|---|
-| Startup to first frame | < 200 ms | instant on a 21 GB file |
+| Startup to first frame | < 200 ms | 1.0-38.6 ms on a 21 GB file, see below |
 | Frame, cached | < 16 ms | 3.7-3.8 ms |
 | Frame, cold at 1:1 | real data < 20 ms | 8-9 ms, resolved by 17-18 ms |
 | Key to redraw | < 1 frame | met |
@@ -602,6 +602,37 @@ here: it travels as APC, ConPTY drops APC, and the console mode that would
 turn that off was proposed in microsoft/terminal#1985 and never shipped --
 `consoleapi.h` in SDK 10.0.26100 defines fourteen console mode flags and none
 of them is a passthrough.
+
+### Startup, with a terminal actually attached
+
+"Instant" is what this table used to say. Measured from the program's own log,
+opening the 21 GB raster, in each of the three terminals:
+
+| | open | first frame | what the wait is |
+|---|---|---|---|
+| WezTerm | 5.3 ms | 38.6 ms | the probe: its replies take 24-38 ms |
+| Windows Terminal | 0.3 ms | 1.0 ms | nothing; ConPTY answers in 0.1 ms |
+| mintty | 0.3 ms | 1.6 ms | nothing; ConPTY answers the attributes |
+
+The file's size appears nowhere in it -- the fit view of a 65536-square raster
+is one tile at level 8 -- and every figure is two orders under the target.
+
+What the wait *is*, where there is one, is the terminal answering. rv asks
+before it draws so the first frame is laid out against a real cell size rather
+than a guess, and in WezTerm that costs 33 ms of the 38.
+
+That could be avoided: draw immediately against the fallback cell and relayout
+when the answer arrives, which is machinery that already exists for a pixel
+size that turns up late. **Not done, and worth saying why.** Thirty-eight
+milliseconds is under one frame; what it would buy is a first picture at the
+wrong aspect ratio, corrected visibly a moment later, in exchange for nothing
+anybody can perceive.
+
+The case where it *would* matter is a slow link, where the probe can now run to
+its full 250 ms budget -- so the trade changes from "invisible gain, visible
+flicker" to "quarter of a second, visible flicker". That is worth revisiting
+if a real ssh session is ever measured; it is not worth guessing about before
+one is.
 
 ### What the budget was not measuring
 
