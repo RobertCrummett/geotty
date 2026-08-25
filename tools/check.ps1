@@ -8,7 +8,8 @@
 #   1. the build, under MSVC and gcc if gcc is there
 #   2. the test suite, under each build
 #   3. examplecheck.py -- every command line the manual and README print
-#   4. exitcheck.ps1   -- the exit statuses and every documented option
+#   4. refcheck.py     -- every `:h TOPIC` the manual points at is a topic
+#   5. exitcheck.ps1   -- the exit statuses and every documented option
 #   5. pngcheck.py     -- read back by zlib, twice: the frame a terminal is
 #                        handed, and the PNG file the user asks for
 #   6. gdalcheck.ps1   -- eleven GeoTIFF encodings, one picture
@@ -156,6 +157,13 @@ Step "the manual's examples" {
     $out = & python tools\examplecheck.py 2>&1
     Write-Host (LastLine $out)
     $LASTEXITCODE -eq 0
+}
+
+Step "every cross-reference in the manual resolves" {
+    $out = & python tools\refcheck.py 2>&1
+    Write-Host (LastLine $out)
+    foreach ($l in $out) { if ($l -match "goes nowhere|written as") { Write-Host "   $l" -ForegroundColor Red } }
+    (LastLine $out) -match "^ok"
 }
 
 Step "exit statuses and options" {

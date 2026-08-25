@@ -1,0 +1,88 @@
+"""refcheck.py -- every `:h TOPIC` the manual points at must be a topic.
+
+A cross-reference that goes nowhere is worse than no cross-reference.  The
+reader is told where the answer is, goes there, and is told there is no such
+topic -- so they conclude the manual is stale and stop trusting the rest of
+it, which is a large price for one wrong word.
+
+They appear the ordinary way: a topic is renamed, or a topic is referred to
+before it is written.  Neither shows up as a failure anywhere, because
+nothing in the program reads its own manual.
+
+So read it.  The references come out of `rv --help all`, which is the same
+text the panels show, and each one is put back to `rv --help TOPIC` to see
+whether it answers.  No list is kept beside the manual: a list would go stale
+in exactly the way this is meant to catch.
+
+    python tools/refcheck.py
+    python tools/refcheck.py --rv build-gcc/rv.exe
+"""
+
+import os
+import re
+import subprocess
+import sys
+
+# What separates a reference from a word.
+#
+# A reference stands alone: it ends the sentence, or is closed by a bracket,
+# or sits in a table column with a gap after it.  Prose does not -- "`:h`
+# opens it" in the key table is the manual naming the key and carrying on in
+# English, and a checker that reports that as a broken link is a checker
+# people learn to ignore.
+#
+# The single space is the whole distinction, so it is worth saying why the
+# rule is that and not something tidier.  Requiring punctuation alone was
+# tried and dropped two real references -- ":h keys       every key" and its
+# neighbour -- which is the worse failure: a checker that misses what it was
+# written to find, while reporting that all is well.
+REF = re.compile(r":h(?:elp)?\s+([a-z][a-z0-9-]*)"
+                 r"(?=\s*[).,;:]|\s*$|\s{2,})", re.M)
+
+
+def main(argv):
+    rv = os.path.join("build", "rv.exe")
+    if "--rv" in argv:
+        rv = argv[argv.index("--rv") + 1]
+    if not os.path.exists(rv):
+        sys.stderr.write("refcheck: no %s -- build first, or pass --rv\n" % rv)
+        return 2
+
+    all_text = subprocess.run([rv, "--help", "all"],
+                              capture_output=True, text=True)
+    if all_text.returncode != 0:
+        sys.stderr.write("refcheck: %s --help all failed\n" % rv)
+        return 2
+    text = all_text.stdout
+
+    # Where each reference was written, so a bad one can be found and fixed
+    # rather than merely reported.
+    where = {}
+    for line in text.splitlines():
+        for m in REF.finditer(line):
+            where.setdefault(m.group(1), line.strip())
+
+    if not where:
+        sys.stderr.write("refcheck: found no :h references at all, which "
+                         "means the pattern is wrong, not the manual\n")
+        return 2
+
+    bad = []
+    for topic in sorted(where):
+        r = subprocess.run([rv, "--help", topic], capture_output=True,
+                           text=True)
+        said = (r.stdout or "") + (r.stderr or "")
+        if r.returncode != 0 or "no help for" in said:
+            bad.append(topic)
+
+    for topic in bad:
+        print("  :h %s goes nowhere" % topic)
+        print("      written as: %s" % where[topic])
+
+    print("%s -- %d references, %d resolve"
+          % ("ok" if not bad else "FAILED", len(where), len(where) - len(bad)))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
