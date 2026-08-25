@@ -237,10 +237,10 @@ int main(int argc, char **argv)
                 /* Cycling in one run is the quickest way to find out which
                    protocol actually reaches this terminal. */
                 if (ev.kind == SC_EV_KEY && ev.ch == 'g') {
-                    static const char *NAMES[] = {
-                        "kitty", "sixel", "iterm", "sextant", "quadrant", "ansi"
-                    };
-                    const int NN = (int)(sizeof NAMES / sizeof NAMES[0]);
+                    /* From the factory rather than a copy of its list, so a
+                       new backend joins the cycle by existing. */
+                    int NN;
+                    const char *const *NAMES = sc_gfx_names(&NN);
                     sc_gfx *ng;
                     int cur = 0;
                     for (int j = 0; j < NN; j++)

@@ -15,14 +15,38 @@
 void sc_gfx_show_cursor(sc_buf *out) { sc_buf_puts(out, "\x1b[?25h"); }
 void sc_gfx_hide_cursor(sc_buf *out) { sc_buf_puts(out, "\x1b[?25l"); }
 
+/* Ordered as a person would rank them: the pixel protocols, then the text
+   grids by how much detail each carries.  Anything that prints the list gets
+   that order for free. */
+static const struct {
+    const char *name;
+    sc_gfx *(*create)(void);
+} BACKENDS[] = {
+    { "kitty",    sc_gfx_kitty_create    },
+    { "sixel",    sc_gfx_sixel_create    },
+    { "iterm",    sc_gfx_iterm_create    },
+    { "sextant",  sc_gfx_sextant_create  },
+    { "quadrant", sc_gfx_quadrant_create },
+    { "ansi",     sc_gfx_ansi_create     },
+};
+#define NBACKENDS ((int)(sizeof BACKENDS / sizeof BACKENDS[0]))
+
+const char *const *sc_gfx_names(int *n)
+{
+    static const char *names[NBACKENDS];
+    int i;
+
+    for (i = 0; i < NBACKENDS; i++) names[i] = BACKENDS[i].name;
+    if (n) *n = NBACKENDS;
+    return names;
+}
+
 sc_gfx *sc_gfx_create(const char *name)
 {
-    if (name && strcmp(name, "ansi") == 0)     return sc_gfx_ansi_create();
-    if (name && strcmp(name, "quadrant") == 0) return sc_gfx_quadrant_create();
-    if (name && strcmp(name, "sextant") == 0)  return sc_gfx_sextant_create();
-    if (name && strcmp(name, "kitty") == 0)    return sc_gfx_kitty_create();
-    if (name && strcmp(name, "sixel") == 0)    return sc_gfx_sixel_create();
-    if (name && strcmp(name, "iterm") == 0)    return sc_gfx_iterm_create();
-    if (name && *name) return NULL;
-    return sc_gfx_kitty_create();
+    int i;
+
+    if (!name || !*name) return sc_gfx_kitty_create();
+    for (i = 0; i < NBACKENDS; i++)
+        if (strcmp(name, BACKENDS[i].name) == 0) return BACKENDS[i].create();
+    return NULL;
 }

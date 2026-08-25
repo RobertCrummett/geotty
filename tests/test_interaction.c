@@ -933,6 +933,62 @@ static unsigned sextant_cp(int v)
     return cp;
 }
 
+static void test_nearest_name(void)
+{
+    static const char *const CMAPS[] = {
+        "gray", "viridis", "magma", "turbo", "coolwarm"
+    };
+    static const char *const GFX[] = {
+        "kitty", "sixel", "iterm", "sextant", "quadrant", "ansi"
+    };
+    const int NC = (int)(sizeof CMAPS / sizeof CMAPS[0]);
+    const int NG = (int)(sizeof GFX / sizeof GFX[0]);
+    int i, n;
+    const char *const *names;
+
+    sc_test_group("nearest name");
+
+    /* The mistakes people actually make: a dropped letter, a doubled one, a
+       swapped pair, a wrong one, the wrong case. */
+    CHECK(strcmp(sc_nearest_name("virdis",   CMAPS, NC), "viridis") == 0);
+    CHECK(strcmp(sc_nearest_name("viridiss", CMAPS, NC), "viridis") == 0);
+    CHECK(strcmp(sc_nearest_name("viridsi",  CMAPS, NC), "viridis") == 0);
+    CHECK(strcmp(sc_nearest_name("veridis",  CMAPS, NC), "viridis") == 0);
+    CHECK(strcmp(sc_nearest_name("Viridis",  CMAPS, NC), "viridis") == 0);
+    CHECK(strcmp(sc_nearest_name("grey",     CMAPS, NC), "gray")    == 0);
+    CHECK(strcmp(sc_nearest_name("quadrent", GFX,   NG), "quadrant") == 0);
+    CHECK(strcmp(sc_nearest_name("sixl",     GFX,   NG), "sixel")   == 0);
+    CHECK(strcmp(sc_nearest_name("kity",     GFX,   NG), "kitty")   == 0);
+
+    /* A word that is simply something else gets no suggestion.  A confident
+       wrong answer is worse than none, so this is the half worth testing. */
+    CHECK(sc_nearest_name("rainbow",  CMAPS, NC) == NULL);
+    CHECK(sc_nearest_name("jet",      CMAPS, NC) == NULL);
+    CHECK(sc_nearest_name("zzzzz",    GFX,   NG) == NULL);
+    CHECK(sc_nearest_name("",         GFX,   NG) == NULL);
+    CHECK(sc_nearest_name(NULL,       GFX,   NG) == NULL);
+    CHECK(sc_nearest_name("kitty",    GFX,   0)  == NULL);
+
+    /* An exact name is its own nearest, which is what makes it safe to call
+       this after a lookup has already failed. */
+    for (i = 0; i < NC; i++)
+        CHECK(strcmp(sc_nearest_name(CMAPS[i], CMAPS, NC), CMAPS[i]) == 0);
+
+    /* And the backend list the messages print really is the factory's: every
+       name in it constructs, and nothing else does. */
+    names = sc_gfx_names(&n);
+    CHECK(n == NG);
+    for (i = 0; i < n; i++) {
+        sc_gfx *g = sc_gfx_create(names[i]);
+        CHECK(g != NULL);
+        if (g) {
+            CHECK(strcmp(g->name, names[i]) == 0);
+            g->destroy(g);
+        }
+    }
+    CHECK(sc_gfx_create("nosuchbackend") == NULL);
+}
+
 static void test_sextant_chart(void)
 {
     /* codepoint, pattern, and the Unicode name it is published under */
@@ -3006,6 +3062,7 @@ void sc_tests_interaction(void)
     test_progressive_refinement();
     test_gfx_output();
     test_sixel_roundtrip();
+    test_nearest_name();
     test_sextant_chart();
     test_sextant();
     test_quadrant_chart();

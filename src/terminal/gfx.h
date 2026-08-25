@@ -70,4 +70,9 @@ void sc_gfx_kitty_set_verbose(sc_gfx *g, int on);
 /* name may be "kitty", "ansi", or NULL for the default. */
 sc_gfx *sc_gfx_create(const char *name);
 
+/* Every name sc_gfx_create accepts, most detailed first, so that an error
+   message and a backend-cycling key cannot fall out of step with the factory
+   the way three separate copies of the list were doing. */
+const char *const *sc_gfx_names(int *n);
+
 #endif /* SC_GFX_H */

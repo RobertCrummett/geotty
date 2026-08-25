@@ -45,6 +45,34 @@ param(
 $ErrorActionPreference = "Stop"
 $CLASS = "scintilla-shot"
 
+# Settle where the picture goes before anything else happens.  Getting this
+# wrong used to cost a terminal launch, a five-second wait and a screen capture
+# before failing with "The given path's format is not supported" -- which is
+# .NET describing the string it was handed, not the mistake that produced it.
+# The mistake is nearly always one of two: an absolute path, which the old code
+# glued onto the working directory and turned into nonsense, or a directory
+# that does not exist.  Both are worth saying plainly, and worth saying first.
+$outPath = $Out
+if (-not [System.IO.Path]::IsPathRooted($outPath)) {
+    $outPath = Join-Path (Get-Location).Path $outPath
+}
+try {
+    $outPath = [System.IO.Path]::GetFullPath($outPath)
+} catch {
+    throw ("-Out is not a usable path: '$Out'`n" +
+           "  Give a file name (shot.png), a relative path (docs/shot.png) " +
+           "or a full one (C:\tmp\shot.png).")
+}
+$outDir = [System.IO.Path]::GetDirectoryName($outPath)
+if (-not (Test-Path -LiteralPath $outDir -PathType Container)) {
+    throw ("-Out names a directory that does not exist: $outDir`n" +
+           "  Create it first, or write into one that is already there.")
+}
+if ([System.IO.Path]::GetExtension($outPath) -eq "") {
+    throw ("-Out has no file extension: $outPath`n" +
+           "  The capture is written as PNG, so end the name in .png.")
+}
+
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
 using System;
@@ -204,7 +232,7 @@ if ($w -le 0 -or $h -le 0) { throw "window has no area" }
 $bmp = New-Object System.Drawing.Bitmap($w, $h)
 $g = [System.Drawing.Graphics]::FromImage($bmp)
 $g.CopyFromScreen($r.Left, $r.Top, 0, 0, $bmp.Size)
-$bmp.Save((Join-Path (Get-Location).Path $Out), [System.Drawing.Imaging.ImageFormat]::Png)
+$bmp.Save($outPath, [System.Drawing.Imaging.ImageFormat]::Png)
 $g.Dispose(); $bmp.Dispose()
 
 # Close by window handle, never by process: the process may well be hosting the
@@ -213,4 +241,4 @@ $g.Dispose(); $bmp.Dispose()
 Start-Sleep -Milliseconds 500
 try { if ($proc -and -not $proc.HasExited) { $proc.Kill() } } catch {}
 
-Write-Output "captured ${w}x${h} -> $Out"
+Write-Output "captured ${w}x${h} -> $outPath"

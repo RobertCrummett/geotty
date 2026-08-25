@@ -21,6 +21,45 @@
  * All three from one place on purpose.  A message worth showing the user is
  * worth having in a bug report, and worth being able to scroll back to after
  * the next keystroke has wiped the line. */
+/* The colormap names, as an array, for the suggestion helper.  There are
+   only a handful and they change rarely, but building the list from the
+   registry means a new colormap is suggestible the day it is added. */
+static const char *const *cmap_names(int *n)
+{
+    static const char *names[32];
+    int i, count = sc_colormap_count();
+
+    if (count > (int)(sizeof names / sizeof names[0]))
+        count = (int)(sizeof names / sizeof names[0]);
+    for (i = 0; i < count; i++) names[i] = sc_colormap_at(i)->name;
+    *n = count;
+    return names;
+}
+
+/* " -- did you mean viridis?", or the whole list when nothing is close.
+   Written into a caller's buffer so it can be dropped into one message: a
+   second line would be lost in the status bar, which has only one. */
+static const char *suggest(char *buf, size_t sz, const char *want,
+                           const char *const *names, int n)
+{
+    const char *near = sc_nearest_name(want, names, n);
+    size_t used;
+    int i;
+
+    if (near) {
+        snprintf(buf, sz, " -- did you mean %s?", near);
+        return buf;
+    }
+    snprintf(buf, sz, " -- try");
+    used = strlen(buf);
+    for (i = 0; i < n && used + 2 < sz; i++) {
+        snprintf(buf + used, sz - used, "%s%s",
+                 i == 0 ? " " : (i == n - 1 ? " or " : ", "), names[i]);
+        used = strlen(buf);
+    }
+    return buf;
+}
+
 static void status(sc_app *a, const char *fmt, ...)
 {
     va_list ap;
@@ -690,7 +729,11 @@ int sc_app_command(sc_app *a, const char *line)
 
         cm = sc_colormap_by_name(rest);
         if (!cm) {
-            status(a, "unknown colormap: %s", rest);
+            char hint[160];
+            int nn;
+            const char *const *names = cmap_names(&nn);
+            status(a, "unknown colormap: %s%s", rest,
+                   suggest(hint, sizeof hint, rest, names, nn));
             return -1;
         }
         a->cmap = cm;
@@ -790,8 +833,11 @@ int sc_app_command(sc_app *a, const char *line)
     if (strcmp(verb, "gfx") == 0) {
         sc_gfx *g = sc_gfx_create(rest);
         if (!g) {
-            status(a, "unknown backend: %s "
-                      "(kitty, sixel, iterm, sextant, quadrant or ansi)", rest);
+            char hint[160];
+            int nn;
+            const char *const *names = sc_gfx_names(&nn);
+            status(a, "unknown backend: %s%s", rest,
+                   suggest(hint, sizeof hint, rest, names, nn));
             return -1;
         }
         if (a->term_active) {
@@ -2101,8 +2147,12 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
 
     a->gfx = sc_gfx_create(cfg->gfx_name);
     if (!a->gfx) {
-        snprintf(err, (size_t)errsz, "unknown graphics backend: %s",
-                 cfg->gfx_name);
+        char hint[160];
+        int nn;
+        const char *const *names = sc_gfx_names(&nn);
+        snprintf(err, (size_t)errsz, "unknown graphics backend: %s%s",
+                 cfg->gfx_name,
+                 suggest(hint, sizeof hint, cfg->gfx_name, names, nn));
         goto fail;
     }
     /* An explicit --gfx is an instruction, not a preference: only an
@@ -2111,7 +2161,11 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
 
     a->cmap = sc_colormap_by_name(cfg->cmap_name ? cfg->cmap_name : "viridis");
     if (!a->cmap) {
-        snprintf(err, (size_t)errsz, "unknown colormap: %s", cfg->cmap_name);
+        char hint[160];
+        int nn;
+        const char *const *names = cmap_names(&nn);
+        snprintf(err, (size_t)errsz, "unknown colormap: %s%s", cfg->cmap_name,
+                 suggest(hint, sizeof hint, cfg->cmap_name, names, nn));
         goto fail;
     }
 

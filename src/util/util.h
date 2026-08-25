@@ -28,6 +28,17 @@ void sc_fatal(const char *fmt, ...);
 /* Registered by the terminal layer so sc_fatal can leave a sane console. */
 void sc_fatal_set_cleanup(void (*fn)(void));
 
+/* The name in `names` closest to `want`, or NULL if none is close enough to
+   be worth suggesting.  For turning "unknown colormap: virdis" into a message
+   that also says `viridis` -- a typo is the usual reason to be here, and the
+   list of valid names is not always short enough to print in full.
+
+   Case is folded, and a transposition counts as one edit rather than two, so
+   `veridis` and `viridsi` both land.  Anything further away is treated as a
+   different word and gets NULL, because a confident wrong suggestion is worse
+   than none. */
+const char *sc_nearest_name(const char *want, const char *const *names, int n);
+
 /* Growable byte buffer, used for building escape-sequence output. */
 typedef struct {
     char  *data;

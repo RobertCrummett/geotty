@@ -1,6 +1,7 @@
 #include "util/util.h"
 
 #include <stdarg.h>
+#include <string.h>
 
 static void (*g_cleanup)(void);
 
@@ -93,4 +94,65 @@ void sc_buf_printf(sc_buf *b, const char *fmt, ...)
         }
         sc_buf_reserve(b, (size_t)n + 1);
     }
+}
+
+
+/* Damerau-Levenshtein, bounded and case-folded.  Two rows rather than a
+   matrix; the names this is asked about are single words. */
+#define NEAR_MAX 32          /* longer than any name we compare against */
+
+static int fold(int c)
+{
+    return (c >= 'A' && c <= 'Z') ? c - 'A' + 'a' : c;
+}
+
+static int edits(const char *a, const char *b)
+{
+    int la = (int)strlen(a), lb = (int)strlen(b);
+    int prev2[NEAR_MAX + 1], prev[NEAR_MAX + 1], cur[NEAR_MAX + 1];
+    int i, j;
+
+    if (la > NEAR_MAX || lb > NEAR_MAX) return NEAR_MAX + 1;
+
+    for (j = 0; j <= lb; j++) prev[j] = j;
+    for (i = 1; i <= la; i++) {
+        cur[0] = i;
+        for (j = 1; j <= lb; j++) {
+            int cost = fold(a[i - 1]) == fold(b[j - 1]) ? 0 : 1;
+            int best = prev[j] + 1;                 /* delete      */
+            if (cur[j - 1] + 1 < best) best = cur[j - 1] + 1;      /* insert */
+            if (prev[j - 1] + cost < best) best = prev[j - 1] + cost;
+            /* A transposition is one mistake, not two: `viridsi` for
+               `viridis` should be as close as `viridas` is. */
+            if (i > 1 && j > 1 &&
+                fold(a[i - 1]) == fold(b[j - 2]) &&
+                fold(a[i - 2]) == fold(b[j - 1]) &&
+                prev2[j - 2] + 1 < best)
+                best = prev2[j - 2] + 1;
+            cur[j] = best;
+        }
+        memcpy(prev2, prev, sizeof(int) * (size_t)(lb + 1));
+        memcpy(prev, cur, sizeof(int) * (size_t)(lb + 1));
+    }
+    return la == 0 ? lb : prev[lb];
+}
+
+const char *sc_nearest_name(const char *want, const char *const *names, int n)
+{
+    const char *best = NULL;
+    int bestd = 0, i, len;
+
+    if (!want || !*want || !names) return NULL;
+    len = (int)strlen(want);
+
+    /* How wrong a word may be and still be the same word.  One edit in a
+       short name, two in a longer one; beyond that the user meant something
+       else and a suggestion would only mislead. */
+    bestd = len >= 4 ? 3 : 2;
+
+    for (i = 0; i < n; i++) {
+        int d = edits(want, names[i]);
+        if (d < bestd) { bestd = d; best = names[i]; }
+    }
+    return best;
 }

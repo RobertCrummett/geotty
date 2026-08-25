@@ -64,6 +64,12 @@ through the real parser into the real handlers:
   grid rather than fail or truncate
 - that switching backend sizes the new one, and that the half-block backend
   keeps its own 1x2 cell rather than being given the font's
+- the name suggester behind "did you mean viridis?": a dropped letter, a
+  doubled one, a swapped pair, a wrong one and the wrong case all resolve;
+  a word that is simply something else (`rainbow`, `jet`) resolves to nothing,
+  which is the half worth testing -- a confident wrong suggestion is worse
+  than none. Also that the backend list the error messages print is the
+  factory's own: every name in it constructs, and nothing else does
 - the sextant grid: all 62 patterns two colours can express, each checked
   against a codepoint derived by counting the four patterns Unicode skipped
   rather than by repeating the encoder's own loop; that a cell of one colour
