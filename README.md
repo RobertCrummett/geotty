@@ -89,12 +89,13 @@ viewer has to sample the full-resolution data to draw a zoomed-out view.
 | `G`            | 1:1, one raster sample per screen pixel         |
 | `c` `C`        | next / previous colormap                        |
 | `i`            | invert the colormap                             |
-| `a`            | auto contrast from what is on screen            |
+| `a`            | auto contrast, clipping 2% off each end         |
 | `A`            | back to the dataset's full range                |
 | `[` `]`        | narrow / widen the contrast window              |
 | `{` `}`        | shift the contrast window                       |
 | `m{key}`       | set a mark (position and zoom)                  |
 | `'{key}`       | jump to a mark                                  |
+| `?`            | every key and command, on one screen            |
 | `b`            | colour scale on or off                          |
 | `I`            | everything the file says about itself           |
 | `p`            | position in degrees, or the file's own coordinates |
@@ -117,7 +118,7 @@ moving the pointer moves the value readout.
     :crs latlon | file        which system the position readout uses
     :cmap NAME                gray, viridis, magma, turbo, coolwarm
     :range MIN MAX            set the colour range explicitly
-    :auto                     auto contrast
+    :auto [LOW HIGH]          auto contrast by percentile (default 2 98)
     :full                     the dataset's full range
     :fit                      fit the dataset
     :zoom SCALE               raster pixels per screen pixel
@@ -125,7 +126,7 @@ moving the pointer moves the value readout.
     :goto 27.3S 147.3E        centre on a position in degrees
     :gfx kitty|sixel|iterm|sextant|ansi
                               switch graphics backend
-    :help                     key reminder
+    :help                     every key and command
 
 ## Command line
 
