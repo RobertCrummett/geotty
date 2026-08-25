@@ -924,7 +924,7 @@ static const sc_help_topic TOPICS[] = {
 "    --size WxH          pixel size for --render, default 1200x800; at\n"
 "                        least 8x8 and at most 268 megapixels\n"
 "    --help [TOPIC]      print this manual, or one topic of it, and exit\n"
-"    --version\n"
+"    --version           what this is, on one line, and exit\n"
 "\n"
 "--render is what makes this usable from a script: it draws the same frame\n"
 "the screen would show, through the same code, and writes it as a PNG\n"
