@@ -148,15 +148,30 @@ void sc_view_clamp_scale(sc_view *v, int64_t rw, int64_t rh)
     if (v->scale > smax) v->scale = smax;
 }
 
+/* Keeps the centre of the screen over the dataset.
+ *
+ * It used to allow half a screen of overshoot in each direction, which meant
+ * the raster could be pushed entirely out of view: eight presses of `l` at the
+ * fitted zoom left a black window, a readout saying `--`, and a selection
+ * reporting "nothing inside", with nothing on screen to say what had happened
+ * or that `gg` would undo it.
+ *
+ * The centre is the right thing to bound rather than the edges.  Bounding it
+ * to the raster means the readout always has something to report, a quarter of
+ * the window always holds data, and every corner of the raster can still be
+ * brought to the middle of the screen -- which is all panning has to be able
+ * to do.  What is given up is the ability to look at nothing, which is not a
+ * thing a survey needs to be looked at against. */
 void sc_view_clamp(sc_view *v, int64_t rw, int64_t rh)
 {
-    double mx = v->w * v->scale * 0.5;
-    double my = v->h * sc_view_scale_y(v) * 0.5;
-
     if (!isfinite(v->cx)) v->cx = rw * 0.5;
     if (!isfinite(v->cy)) v->cy = rh * 0.5;
-    v->cx = SC_CLAMP(v->cx, -mx, (double)rw + mx);
-    v->cy = SC_CLAMP(v->cy, -my, (double)rh + my);
+    /* The centres of the first and last samples rather than the corners of
+       the raster: a view centred exactly on the far corner is pointing at a
+       coordinate the raster does not contain, and the readout would say `--`
+       at the very limit of panning, which reads as having gone too far. */
+    v->cx = SC_CLAMP(v->cx, 0.5, rw > 1 ? (double)rw - 0.5 : (double)rw * 0.5);
+    v->cy = SC_CLAMP(v->cy, 0.5, rh > 1 ? (double)rh - 0.5 : (double)rh * 0.5);
 }
 
 int sc_view_level(const sc_view *v, int nlevels)

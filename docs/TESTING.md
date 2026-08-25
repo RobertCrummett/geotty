@@ -98,6 +98,15 @@ through the real parser into the real handlers:
   emits no foreground at all; that two colours in a cell survive exactly; and
   that a grid whose size is not a multiple of the cell reads nothing out of
   bounds
+- that panning cannot lose the data. Eight presses of `l` at the fitted zoom
+  used to leave a black window, a readout saying `--` and a selection
+  reporting 'nothing inside'; the clamp allowed half a screen of overshoot in
+  each direction, which is enough to push the raster out of sight. The centre
+  is now bound to the raster -- to the first and last samples, not the
+  corners, so the readout at the limit reports a value rather than `--`. The
+  pan test measures distances and had to zoom in first: a step is a tenth of
+  the window, and at the fitted zoom the window holds the whole raster, so
+  three steps reach the edge and the clamp rather than the binding decides
 - `:cell WxH`, the escape hatch for a terminal that reports its cell size
   wrongly -- which Windows Terminal does, answering every geometry query out
   of a nominal 10x20 whatever its font is doing. A wrong cell is not cosmetic:

@@ -284,6 +284,13 @@ static void test_pan_zoom(void)
     CHECK_NEAR(a.view.cx, 128, 1e-12);
     CHECK_NEAR(a.view.cy, 128, 1e-12);
 
+    /* Zoom in before measuring how far a key moves.  A step is a tenth of
+       the viewport, and at the fitted zoom the viewport holds the whole
+       raster, so three steps reach the edge and the clamp -- not the binding
+       -- decides the distance.  Three zooms in make a step an eightieth of
+       the raster, and the arithmetic below is about the binding. */
+    keys(&a, "===");
+
     /* h/l move along x only, j/k along y only, in the expected direction. */
     cx = a.view.cx; cy = a.view.cy;
     keys(&a, "l");
