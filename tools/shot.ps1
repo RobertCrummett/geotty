@@ -89,6 +89,9 @@ public class W {
     // at 120% turns into an imaginary bug in the image protocol.
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr ctx);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int ht, uint flags);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int ht, bool repaint);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] public static extern IntPtr PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
@@ -218,15 +221,39 @@ if ($Resize) {
 # The capture copies screen pixels, not window contents, so anything overlapping
 # the window is what gets photographed -- raise it first.  (PrintWindow would
 # avoid stealing focus, but WezTerm draws with the GPU and comes back black.)
-[void][W]::SetForegroundWindow($hwnd)
-Start-Sleep -Milliseconds 400
+#
+# SetForegroundWindow alone is not enough and its failure is silent: Windows
+# refuses the call whenever the caller does not already own the foreground,
+# returns false, and the capture then photographs whatever is on top.  That
+# came back as "NOTHING DREW -- 0.00% coloured" for backends that draw
+# perfectly, moving from run to run, which is the worst kind of test result:
+# it reads as a finding about the program and is a finding about the desktop.
+#
+# So the window is made topmost first -- which needs no foreground rights and
+# is what actually guarantees nothing overlaps it -- and then the foreground
+# is checked rather than assumed.  If it cannot be had, this refuses to take
+# the photograph at all.
+function Raise-Window([IntPtr]$h) {
+    $HWND_TOPMOST = [IntPtr](-1)
+    $SWP = 0x0001 -bor 0x0002 -bor 0x0040   # NOSIZE | NOMOVE | SHOWWINDOW
+    [void][W]::ShowWindow($h, 9)            # SW_RESTORE, in case it minimised
+    [void][W]::SetWindowPos($h, $HWND_TOPMOST, 0, 0, 0, 0, $SWP)
+    for ($i = 0; $i -lt 12; $i++) {
+        [void][W]::SetForegroundWindow($h)
+        Start-Sleep -Milliseconds 250
+        if ([W]::GetForegroundWindow() -eq $h) { return }
+    }
+    throw ("could not bring the $Terminal window to the foreground after " +
+           "three seconds -- refusing to photograph whatever is on top of it")
+}
+
+Raise-Window $hwnd
 
 if ($Keys) {
     Add-Type -AssemblyName System.Windows.Forms
     [System.Windows.Forms.SendKeys]::SendWait($Keys)
     Start-Sleep -Milliseconds 800
-    [void][W]::SetForegroundWindow($hwnd)
-    Start-Sleep -Milliseconds 200
+    Raise-Window $hwnd
 }
 
 $r = New-Object W+R

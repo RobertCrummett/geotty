@@ -756,6 +756,25 @@ often puts a new window inside an already running process, and a process
 exposes only one window handle however many it owns, so matching by process
 finds either nothing or somebody else's session.
 
+Having found the window it must also get it in front, because the capture
+copies screen pixels rather than window contents -- `PrintWindow` avoids
+stealing focus but comes back black, WezTerm drawing on the GPU. Raising it
+used to be one call to `SetForegroundWindow`, whose result was not checked.
+Windows refuses that call whenever the caller does not already own the
+foreground; it returns false, says nothing, and the photograph is then of
+whatever is on top. In August 2026 that made the backend matrix fail three
+times running with a different set of backends each time -- `sextant` and
+`quadrant` are pure text and cannot draw differently between two runs -- and
+one manual capture came back showing the session that had asked for it. The
+verdict read as a finding about the program and was a finding about the
+desktop, which is worse than no test.
+
+The window is now made topmost first, which needs no foreground rights and is
+what actually guarantees nothing overlaps it, and the foreground is then
+checked rather than assumed: up to twelve attempts over three seconds, and a
+refusal to photograph at all if it never arrives. Three consecutive matrix
+runs passed afterwards where three consecutive runs had failed before.
+
     tools\shot.ps1 -Command "build
 v.exe demo.rvr" -Wait 3 -Resize "900x700"
 
