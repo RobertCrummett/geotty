@@ -342,6 +342,60 @@ static void test_geo(void)
 
 /* ------------------------------------------------------------------ view */
 
+/* Anything drawn over the picture must be legible over any picture.
+ *
+ * The scale bar and the colour bar's numbers were near-white and nothing
+ * else, which is not faint over a light colormap on bright ground -- it is
+ * absent.  Measured over a picture filled with the light end of gray, the
+ * corner the scale bar occupies contained no dark pixel at all, and a
+ * photograph over a checkerboard showed the bar and half of "5 km" missing
+ * wherever the ground was white.
+ *
+ * The check is that ink drawn over a light field leaves dark pixels behind
+ * and ink over a dark field leaves light ones: two tones with an edge
+ * between them, which is what makes a paper map readable over its own
+ * colours. */
+static void test_overlay_text_is_legible_either_way(void)
+{
+    static const uint8_t INK[3] = { 235, 235, 238 };
+    sc_image img;
+    size_t   i, n;
+    int      dark, light;
+
+    sc_test_group("text over the picture reads either way");
+
+    memset(&img, 0, sizeof img);
+    sc_image_resize(&img, 200, 40);
+    n = (size_t)img.w * img.h * 3;
+
+    /* Over white. */
+    memset(img.rgb, 255, n);
+    sc_render_text_halo(&img, 4, 8, 2, "50 km", INK);
+    dark = 0;
+    for (i = 0; i < n; i += 3) if (img.rgb[i] < 100) dark++;
+    if (!dark) printf("  nothing dark over a white picture\n");
+    CHECK(dark > 20);
+
+    /* Over black, where the plain ink already worked and must keep doing. */
+    memset(img.rgb, 0, n);
+    sc_render_text_halo(&img, 4, 8, 2, "50 km", INK);
+    light = 0;
+    for (i = 0; i < n; i += 3) if (img.rgb[i] > 200) light++;
+    if (!light) printf("  nothing light over a black picture\n");
+    CHECK(light > 20);
+
+    /* And the plain one is still plain: one tone, so over white it leaves
+       nothing.  This is what the haloed one exists to fix, and stating it
+       here is what stops the two being confused later. */
+    memset(img.rgb, 255, n);
+    sc_render_text(&img, 4, 8, 2, "50 km", INK);
+    dark = 0;
+    for (i = 0; i < n; i += 3) if (img.rgb[i] < 100) dark++;
+    CHECK(dark == 0);
+
+    sc_image_free(&img);
+}
+
 static void test_view(void)
 {
     sc_view v;
@@ -2198,6 +2252,7 @@ void sc_tests_core(void)
     test_frame();
     test_contours();
     test_grid();
+    test_overlay_text_is_legible_either_way();
     test_view();
     test_unicode_paths();
     test_png();

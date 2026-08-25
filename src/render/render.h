@@ -113,6 +113,12 @@ void sc_render_colorbar(sc_image *img, const sc_render_opts *o,
    `world_per_px` is how much of the world one framebuffer pixel covers and
    `unit` names it -- metres for a projected raster, degrees for a geographic
    one -- and the caller is the only thing that knows which. */
+/* Text with a dark outline, legible over a picture of any colour.  Plain
+   sc_render_text is for text on ground this program chose; anything drawn
+   over the data wants this one. */
+void sc_render_text_halo(sc_image *img, int x, int y, int scale,
+                         const char *s, const uint8_t rgb[3]);
+
 void sc_render_scalebar(sc_image *img, double world_per_px, int metres);
 
 /* The smallest text this can draw and still be read: five pixels tall, and

@@ -701,11 +701,67 @@ void sc_render_scalebar(sc_image *img, double world_per_px, int metres)
     y0 = img->h - pad - GLYPH_H * tscale - 2 * tscale - bh;
     if (x0 < 0 || y0 < 0) return;
 
-    /* The bar, with a tick at each end so its extent is unambiguous. */
+    /* The bar, with a tick at each end so its extent is unambiguous.
+     *
+     * Drawn twice: once in dark, spread one pixel in each direction, and
+     * then in light on top.  A single tone cannot be read over a picture
+     * whose colours are the data -- near-white ink over a gray colormap on
+     * bright ground is invisible, and it was: over a checkerboard the bar
+     * and half of "5 km" simply were not there, while the same bar over
+     * dark ground read perfectly.  Two tones with an edge between them read
+     * over anything, which is what every paper map does and for the same
+     * reason.
+     *
+     * A halo rather than pushing the pixels away from what they are, which
+     * is what the contour lines do: a contour is a line and reads as one
+     * whatever it is made of, while a glyph has to keep its shape. */
+    {
+        static const uint8_t EDGE[3] = { 20, 20, 24 };
+        static const int OFF[8][2] = {
+            {-1,-1}, {0,-1}, {1,-1}, {-1,0}, {1,0}, {-1,1}, {0,1}, {1,1}
+        };
+        int k;
+
+        for (k = 0; k < 8; k++) {
+            int dx = OFF[k][0], dy = OFF[k][1];
+
+            fill_rect(img, x0 + dx, y0 + dy, px, bh, EDGE[0], EDGE[1], EDGE[2]);
+            fill_rect(img, x0 + dx, y0 - bh + dy, bh, bh * 3,
+                      EDGE[0], EDGE[1], EDGE[2]);
+            fill_rect(img, x0 + px - bh + dx, y0 - bh + dy, bh, bh * 3,
+                      EDGE[0], EDGE[1], EDGE[2]);
+        }
+    }
     fill_rect(img, x0, y0, px, bh, INK[0], INK[1], INK[2]);
     fill_rect(img, x0, y0 - bh, bh, bh * 3, INK[0], INK[1], INK[2]);
     fill_rect(img, x0 + px - bh, y0 - bh, bh, bh * 3, INK[0], INK[1], INK[2]);
-    sc_render_text(img, x0, y0 + 2 * tscale + bh, tscale, label, INK);
+    sc_render_text_halo(img, x0, y0 + 2 * tscale + bh, tscale, label, INK);
+}
+
+/* The same text, outlined, so it reads over a picture whose colours are the
+   data rather than a background chosen to suit it.
+ *
+ * A single tone cannot: near-white ink over the light end of a gray colormap
+ * is not faint, it is absent.  Measured over an all-light picture, the scale
+ * bar contributed no dark pixel at all to the corner it occupies, and a
+ * photograph of it over a checkerboard showed the bar and half of "5 km"
+ * simply missing wherever the ground was white.
+ *
+ * Two tones with an edge between them read over anything, which is what
+ * every paper map does and for the same reason.  Eight offsets rather than
+ * four, or the diagonals of a glyph sit on the picture unbacked. */
+void sc_render_text_halo(sc_image *img, int x, int y, int scale,
+                         const char *s, const uint8_t rgb[3])
+{
+    static const uint8_t EDGE[3] = { 20, 20, 24 };
+    static const int OFF[8][2] = {
+        {-1,-1}, {0,-1}, {1,-1}, {-1,0}, {1,0}, {-1,1}, {0,1}, {1,1}
+    };
+    int k;
+
+    for (k = 0; k < 8; k++)
+        sc_render_text(img, x + OFF[k][0], y + OFF[k][1], scale, s, EDGE);
+    sc_render_text(img, x, y, scale, s, rgb);
 }
 
 int sc_render_label_scale(const char *lo, const char *hi, int bw,
@@ -793,8 +849,8 @@ void sc_render_colorbar(sc_image *img, const sc_render_opts *o,
             int tw = sc_render_text_width(hi, ls);
             int ty = y0 + bh + 2 * tscale;
 
-            sc_render_text(img, x0, ty, ls, lo, INK);
-            sc_render_text(img, x0 + bw - tw, ty, ls, hi, INK);
+            sc_render_text_halo(img, x0, ty, ls, lo, INK);
+            sc_render_text_halo(img, x0 + bw - tw, ty, ls, hi, INK);
         }
     }
 }
@@ -1095,9 +1151,10 @@ void sc_render_profile(sc_image *img, const sc_render_opts *o,
         int  ts = img->w >= 900 ? 2 : 1;
 
         snprintf(txt, sizeof txt, "%.4g", hi);
-        sc_render_text(img, x0 + 2, y0 + 2, ts, txt, INK);
+        sc_render_text_halo(img, x0 + 2, y0 + 2, ts, txt, INK);
         snprintf(txt, sizeof txt, "%.4g", lo);
-        sc_render_text(img, x0 + 2, y0 + h - GLYPH_H * ts - 2, ts, txt, INK);
+        sc_render_text_halo(img, x0 + 2, y0 + h - GLYPH_H * ts - 2, ts, txt,
+                            INK);
     }
 }
 
