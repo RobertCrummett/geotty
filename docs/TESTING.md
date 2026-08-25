@@ -544,6 +544,16 @@ compressed. Both directions together are what make the pair trustworthy.
 Two files of the same 6000x6000 float raster, both with overviews, fitted to
 1200x800 and panned twenty frames:
 
+**These three figures are optimistic and the last of them is unreliable.**
+`rvbench --pan` used to walk five percent of the width east every frame with
+nothing to stop it, so at the *fit* zoom -- where a 6000-square raster
+occupies about 800 of 1200 pixels -- it left the dataset around frame
+seventeen and the last frames of the run drew an empty screen. The two
+cold-frame numbers come from frame zero and are unaffected; the steady-state
+pan is a mean over frames that were not all pictures. Worth re-measuring when
+those two files exist again. `--pan` turns back at the edges now, and rvbench
+says so when a run ends on a blank frame.
+
     uncompressed          3.8 ms to first pixels,   9.2 ms fully resolved
     deflate + predictor   6.5 ms to first pixels,  40.2 ms fully resolved
     steady-state pan      5.3 ms mean either way

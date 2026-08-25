@@ -789,7 +789,19 @@ backend -- the order reverses and the margin is an order of magnitude:
 | quadrant | 400x100 | 0.07 ms | 0.75 ms | 100 KB |
 | ansi | 200x100 | 0.06 ms | 0.92 ms | 197 KB |
 | sextant | 400x150 | 0.13 ms | 1.10 ms | 147 KB |
+| kitty | 1800x850 | 3.76 ms | 2.03 ms | 5990 KB |
 | iterm | 1800x850 | 3.76 ms | 7.21 ms | 1995 KB |
+| sixel | 1800x850 | 3.76 ms | 10.25 ms | 697 KB |
+
+The two pixel backends that work on Windows sit at opposite ends of that
+trade, and the automatic choice already picks the right one for each
+terminal. `iterm` builds a palette PNG: cheaper to encode, three times the
+bytes. `sixel` is the dearest encode here and puts a third of `iterm`'s
+payload on the wire, which is the better half of the trade on a path where
+the write runs at about 100 MB/s -- roughly 17 ms a frame all in against 27.
+Windows Terminal, the one terminal of the three that takes Sixel, is the one
+that gets it. `kitty` is cheapest of all to build, being raw RGB, and its six
+megabytes never reach a terminal on Windows anyway.
 
 Which is obvious once stated: a text backend draws one glyph per cell, and a
 pixel backend draws a pixel per pixel, so at a given window the text backend

@@ -34,7 +34,8 @@ static const char USAGE[] =
     "  --frames N      frames to render (default 30)\n"
     "  --centre X,Y    view centre in raster pixels (default: middle)\n"
     "  --zoom SCALE    raster pixels per screen pixel (default: fit)\n"
-    "  --pan           pan between frames instead of redrawing the same view\n"
+    "  --pan           pan between frames instead of redrawing the same\n"
+    "                  view, turning back at the edges so it stays on data\n"
     "  --cmap NAME     colormap (default viridis)\n"
     "  --auto          contrast from the visible samples, not the whole file\n"
     "  --hillshade [grey]  light the surface, which is a second pass over\n"
@@ -97,6 +98,7 @@ int main(int argc, char **argv)
     const char *gfx_name = NULL;
     const char *colors_name = NULL;
     int w = 1200, h = 800, frames = 30, pan = 0, autorange = 0, workers = 0;
+    int pan_dir = 1;
     int shade = 0;               /* 0 off, 1 blended, 2 grey */
     double shade_z = 0.0;        /* 0: measure one, as the viewer does */
     float *vals = NULL, *shbuf = NULL;
@@ -259,7 +261,24 @@ int main(int argc, char **argv)
 
     for (int f = 0; f < frames; f++) {
         uint64_t dt;
-        if (pan) sc_view_pan_screen(&v, w * 0.05, 0);
+        if (pan) {
+            /* Turned back at the edge rather than allowed to keep going.
+             *
+             * This used to pan five percent of the width east every frame
+             * with nothing to stop it, so at the fit zoom -- where the
+             * raster is about half the framebuffer wide -- it walked clean
+             * off the dataset after ten frames and the rest of the run
+             * measured an empty screen.  It reported that as a result: sixel
+             * "1.3 KB per frame" against 697 KB for a real one, and an
+             * encode time to match.  A benchmark that quietly starts
+             * measuring nothing is worse than one that refuses.
+             *
+             * The centre is kept on the raster rather than merely overlapping
+             * it, so at least half of every frame is data. */
+            sc_view_pan_screen(&v, pan_dir * w * 0.05, 0);
+            if (v.cx < 0)                  { v.cx = 0;               pan_dir = 1; }
+            if (v.cx > (double)r->width)   { v.cx = (double)r->width; pan_dir = -1; }
+        }
         t0 = sc_time_ns();
         sc_render(&img, c, r, &v, &o);
         /* The cold first frame is the one that matters: with workers it is
@@ -363,6 +382,25 @@ int main(int argc, char **argv)
         fclose(fp);
         printf("wrote %s (%.1f KB)\n", png_out, b.len / 1024.0);
         sc_buf_free(&b);
+    }
+
+    /* Whatever the view was told to do, the frame that came out may hold
+       nothing -- a --centre outside the raster, a --zoom past the end, a pan
+       that got away.  Every number above would still be printed, and would
+       still look like a measurement.  One pass over the last frame is cheap
+       insurance against believing them. */
+    {
+        size_t np = (size_t)img.w * img.h, k;
+        const uint8_t *p0 = img.rgb;
+        int varied = 0;
+
+        for (k = 1; k < np; k++)
+            if (img.rgb[k * 3] != p0[0] || img.rgb[k * 3 + 1] != p0[1] ||
+                img.rgb[k * 3 + 2] != p0[2]) { varied = 1; break; }
+        if (!varied)
+            printf("WARNING: the last frame is one colour (%d,%d,%d) -- "
+                   "nothing was drawn, so the times above measure an empty "
+                   "screen\n", p0[0], p0[1], p0[2]);
     }
 
     if (ppm) {
