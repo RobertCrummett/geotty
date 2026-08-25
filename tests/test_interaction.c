@@ -1964,14 +1964,33 @@ static void test_manual_fits_eighty(void)
     CHECK(memmem_ascii(out.data, out.len, "rv --help TOPIC"));
     CHECK(memmem_ascii(out.data, out.len, "rv --help all"));
 
-    /* Both forms list every topic, whatever else differs. */
+    /* Both forms list every topic a person would read, whatever else
+       differs -- and neither lists a hidden one.  A hidden topic is written
+       for a program driving rv, and putting it in the index a reader is
+       handed is what "hidden" exists to prevent.  Both halves are checked,
+       because a table with the field ignored would pass the first alone. */
     {
         const sc_help_topic *tt;
-        int nn, k;
+        int nn, k, shown = 0, gone = 0;
 
         tt = sc_help_table(&nn);
-        for (k = 0; k < nn; k++)
-            CHECK(memmem_ascii(out.data, out.len, tt[k].title));
+        for (k = 0; k < nn; k++) {
+            int listed = memmem_ascii(out.data, out.len, tt[k].title) != 0;
+            CHECK(listed == !tt[k].hidden);
+            if (tt[k].hidden) gone++; else shown++;
+        }
+        CHECK(shown > 10);
+        CHECK(gone > 0);       /* or the second half checks nothing */
+
+        /* Hidden is not gone: it still answers to its name, which is how a
+           program reaches it once --help has pointed at it. */
+        {
+            const sc_help_topic *h = sc_help_resolve("agent", NULL, NULL, 0);
+            CHECK(h != NULL && h->hidden);
+            sc_buf_clear(&out);
+            sc_help_render(h, &out);
+            CHECK(memmem_ascii(out.data, out.len, "--print"));
+        }
     }
 
     /* The check has to be near the limit to be worth anything: if the widest

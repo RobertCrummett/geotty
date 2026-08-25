@@ -34,6 +34,13 @@ typedef struct {
     int         least;
     const char *title;
     const char *body;      /* newline-separated, wrapped to 72 columns  */
+    /* Kept out of the index, and reachable by name.  For text written for
+       programs rather than for people: an agent driving rv wants every
+       example there is, and a person reading the manual wants a short list
+       of topics that are about looking at a raster.  Serving both from one
+       index serves neither.  Omitted from every ordinary topic, which C
+       zero-fills, so adding one costs nothing anywhere else. */
+    int         hidden;
 } sc_help_topic;
 
 const sc_cmd_doc    *sc_cmd_table(int *n);
