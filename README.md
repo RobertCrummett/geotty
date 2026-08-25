@@ -94,6 +94,7 @@ viewer has to sample the full-resolution data to draw a zoomed-out view.
 | `{` `}`        | shift the contrast window                       |
 | `m{key}`       | set a mark (position and zoom)                  |
 | `'{key}`       | jump to a mark                                  |
+| `b`            | colour scale on or off                          |
 | `I`            | everything the file says about itself           |
 | `p`            | position in degrees, or the file's own coordinates |
 | `x`            | put the value readout back on the centre        |
@@ -108,6 +109,7 @@ moving the pointer moves the value readout.
 
     :q  :quit                 quit
     :band N                   band of a multi-band dataset, from 1
+    :bar on | off             the colour scale
     :info                     everything the file says about itself
     :crs                      what coordinate system the file is in
     :crs latlon | file        which system the position readout uses

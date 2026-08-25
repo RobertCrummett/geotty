@@ -43,6 +43,18 @@ typedef struct {
 void sc_render(sc_image *img, sc_tilecache *tc, sc_raster *r,
                const sc_view *v, const sc_render_opts *o);
 
+/* Draws the colour scale into a corner of the framebuffer: the ramp the
+   values are being mapped through, so a picture can be read as data rather
+   than as a picture.  It goes in here rather than in the terminal layer
+   because the framebuffer is what every backend draws, from Kitty graphics
+   down to half-blocks -- one implementation covers all of them.
+ *
+ * It scales itself to the framebuffer, which is 1760x989 for pixel graphics
+ * and 160x69 for the sextant grid; a fixed size would be invisible on one and
+ * cover a quarter of the other.  The numbers at its ends live in the status
+ * line, since a framebuffer has no font. */
+void sc_render_colorbar(sc_image *img, const sc_render_opts *o);
+
 /* Asks the cache to start on the ring of tiles just outside the viewport, so
    that panning does not wait for them.  Does nothing without workers. */
 void sc_render_prefetch(sc_tilecache *tc, sc_raster *r, const sc_view *v);

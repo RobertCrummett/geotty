@@ -45,6 +45,7 @@ typedef struct {
     sc_proj       proj;
     int           readout_latlon;
     int           info_open;      /* the metadata panel is showing */
+    int           colorbar;       /* the colour scale is drawn      */
 
     sc_tilecache *cache;
     size_t        cache_bytes;   /* remembered, so a band change can remake it */

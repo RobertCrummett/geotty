@@ -311,6 +311,60 @@ void sc_render(sc_image *img, sc_tilecache *tc, sc_raster *r,
     }
 }
 
+/* A dark surround so the ramp reads against data of any colour, and a light
+   frame so it reads against the background too. */
+static void fill_rect(sc_image *img, int x0, int y0, int w, int h,
+                      uint8_t r, uint8_t g, uint8_t b)
+{
+    int x, y;
+
+    for (y = y0; y < y0 + h; y++) {
+        if (y < 0 || y >= img->h) continue;
+        for (x = x0; x < x0 + w; x++) {
+            uint8_t *p;
+            if (x < 0 || x >= img->w) continue;
+            p = img->rgb + ((size_t)y * img->w + x) * 3;
+            p[0] = r; p[1] = g; p[2] = b;
+        }
+    }
+}
+
+void sc_render_colorbar(sc_image *img, const sc_render_opts *o)
+{
+    int bw, bh, pad, x0, y0, x;
+
+    if (!img || !img->rgb || !o || !o->cmap) return;
+
+    /* A quarter of the width, capped, and a height that stays a visible band
+       without becoming a block.  Below a certain size there is no room for a
+       scale that could be read, so none is drawn. */
+    bw = img->w / 4;
+    if (bw > 240) bw = 240;
+    bh = img->h / 28;
+    if (bh < 2) bh = 2;
+    if (bh > 14) bh = 14;
+    pad = img->w / 80;
+    if (pad < 1) pad = 1;
+    if (bw < 16 || img->w < 48 || img->h < 4 * bh) return;
+
+    x0 = pad;
+    y0 = img->h - bh - pad;
+    if (y0 < 0) return;
+
+    /* A frame only where there is resolution to spare.  On the sextant grid
+       the whole framebuffer is 160x69, and a one-pixel border there is a
+       third of the bar's height -- it stops being a frame and becomes the
+       loudest thing on the screen. */
+    if (bh >= 4) fill_rect(img, x0 - 1, y0 - 1, bw + 2, bh + 2, 200, 200, 204);
+
+    for (x = 0; x < bw; x++) {
+        int t = bw > 1 ? (x * 255) / (bw - 1) : 0;
+        const uint8_t *c = o->cmap->rgb[o->invert ? 255 - t : t];
+
+        fill_rect(img, x0 + x, y0, 1, bh, c[0], c[1], c[2]);
+    }
+}
+
 void sc_render_prefetch(sc_tilecache *tc, sc_raster *r, const sc_view *v)
 {
     const int level = sc_view_level(v, r->nlevels);

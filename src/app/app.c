@@ -269,6 +269,14 @@ int sc_app_command(sc_app *a, const char *line)
         status(a, "gfx %s", g->name);
         return 0;
     }
+    if (strcmp(verb, "bar") == 0) {
+        if (strcmp(rest, "on") == 0)       a->colorbar = 1;
+        else if (strcmp(rest, "off") == 0) a->colorbar = 0;
+        else if (!*rest)                   a->colorbar = !a->colorbar;
+        else { status(a, "bar on | off"); return -1; }
+        a->dirty = 1;
+        return 0;
+    }
     if (strcmp(verb, "info") == 0) {
         a->info_open = 1;
         a->dirty = 1;
@@ -433,6 +441,11 @@ static void handle_char(sc_app *a, int ch, int mods)
 
     case 'g': a->pending_op = 'g'; break;
     case 'G': a->view.scale = 1.0; after_move(a); break;
+    case 'b':
+        a->colorbar = !a->colorbar;
+        a->dirty = 1;
+        status(a, a->colorbar ? "colour scale on" : "colour scale off");
+        break;
     case 'I':
         a->info_open = 1;
         a->dirty = 1;
@@ -769,6 +782,7 @@ static void draw_frame(sc_app *a)
     o.loading_rgb[0] = 28; o.loading_rgb[1] = 28; o.loading_rgb[2] = 34;
 
     sc_render(&a->img, a->cache, a->raster, &a->view, &o);
+    if (a->colorbar) sc_render_colorbar(&a->img, &o);
     sc_render_prefetch(a->cache, a->raster, &a->view);
     a->pending = sc_cache_pending(a->cache);
 
@@ -844,6 +858,10 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
     a->term.cols = cols;
     a->term.rows = rows;
     a->gfx->viewport(a->gfx, cols, rows - 1, &w, &h);
+
+    /* On by default: a colour picture of numbers with no scale beside it is
+       a picture, and this is meant to be data. */
+    a->colorbar = 1;
 
     sc_input_init(&a->input);
     sc_view_init(&a->view, w, h);

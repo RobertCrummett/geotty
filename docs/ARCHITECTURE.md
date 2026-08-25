@@ -413,6 +413,22 @@ pyramid level and at most sixteen of its tiles, so the cost does not grow with
 the dataset. The placeholder this replaced, zero to one, rendered a GeoTIFF of
 counts per second as a solid yellow rectangle.
 
+## The colour scale is drawn into the framebuffer
+
+A picture of numbers with no scale beside it is a picture, so the ramp is
+drawn in a corner of every frame. It goes in the renderer rather than the
+terminal layer because the framebuffer is what every backend draws, from Kitty
+graphics down to half-blocks: one implementation covers all of them, and the
+alternative -- drawing it as coloured text cells -- would need doing again for
+each.
+
+It sizes itself to the framebuffer, which is 1760x989 for pixel graphics and
+160x69 for the sextant grid. A fixed size would be invisible on one and cover
+a quarter of the other. The frame around it is drawn only where there is
+resolution to spare: on the text grid a one-pixel border is a third of the
+bar's height and stops being a frame. The numbers at its ends stay in the
+status line, because a framebuffer has no font.
+
 ## Coordinates that mean something elsewhere
 
 `geo/proj.c` is deliberately not PROJ. It covers what gridded geophysical data
