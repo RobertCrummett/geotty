@@ -111,6 +111,8 @@ viewer has to sample the full-resolution data to draw a zoomed-out view.
 | `[` `]`        | narrow / widen the contrast window              |
 | `{` `}`        | shift the contrast window                       |
 | `m{key}`       | set a mark (position and zoom)                  |
+| `''`           | back to where you were before the last jump     |
+| `Ctrl-N` `Ctrl-P` | next / previous band of a multi-band dataset |
 | `'{key}`       | jump to a mark                                  |
 | `tab`          | next dataset (shift-tab for the previous)       |
 | `w`            | swipe: two datasets split by a line             |

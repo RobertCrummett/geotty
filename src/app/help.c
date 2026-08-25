@@ -59,8 +59,9 @@ static const sc_cmd_doc CMDS[] = {
                             ":cell 10x20"},
 {"bar",   3, "[on|off]",    "the colour scale down the side",         ":bar"},
 {"hist",  2, "[on|off]",    "the distribution of what is on screen",  ":hist"},
-{"band",  3, "N",           "band of a multi-band dataset, from one",
-                            ":band 2"},
+{"band",  3, "N|next|prev", "band of a multi-band dataset, from one "
+                           "-- Ctrl-N, Ctrl-P",
+                            ":ban next"},
 {"line",  2, "[on|off]",    "the selection line -- V   (:h region)",
                             ":li on"},
 {"log",   2, "[FILE]",      "where diagnostics are being written, or start "
@@ -97,6 +98,8 @@ static const sc_key_doc KEYS[] = {
 {"5j  12l",     "a count repeats a motion"},
 {".",           "repeat the last action; a count on the . wins"},
 {"Ctrl-F/B",    "one page down or up; PgDn/PgUp and shift-arrow too"},
+{"Ctrl-N/P",    "next, previous band of a multi-band dataset"},
+{"''",          "back to where you were before the last jump"},
 {"=  -",        "zoom in, zoom out"},
 {"gg",          "frame the whole dataset"},
 {"G",           "1:1, one raster sample per screen pixel"},

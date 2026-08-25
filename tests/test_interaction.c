@@ -2551,6 +2551,76 @@ static void test_profile_drawn(void)
     sc_app_close(&a);
 }
 
+
+/* Coming back from a jump, and moving between bands.
+ *
+ * '' is not a new mechanism: a quote is a printable character, so the mark
+ * it names is one of the ordinary ones, and the only new thing is which
+ * actions write it. */
+static void test_jump_back(void)
+{
+    sc_app a;
+    double cx, cy, scale;
+
+    sc_test_group("jump back and bands");
+    if (open_app(&a) != 0) return;
+
+    /* Somewhere particular, then away, then back. */
+    keys(&a, "G");
+    a.view.cx = 60; a.view.cy = 70;
+    cx = a.view.cx; cy = a.view.cy; scale = a.view.scale;
+
+    keys(&a, "gg");                       /* a jump */
+    CHECK(a.view.cx != cx || a.view.scale != scale);
+    keys(&a, "''");
+    CHECK_NEAR(a.view.cx, cx, 1e-9);
+    CHECK_NEAR(a.view.cy, cy, 1e-9);
+    CHECK_NEAR(a.view.scale, scale, 1e-12);
+
+    /* And '' again goes back to the other place, so it flicks between two.
+       That only works because jumping to a mark writes the mark first. */
+    keys(&a, "''");
+    CHECK_NEAR(a.view.scale, 256.0 / 48.0, 1e-9);   /* the fitted view */
+
+    /* A pan is not a jump: looking around from where you are must not
+       overwrite where you came from. */
+    keys(&a, "''");
+    cx = a.view.cx;
+    keys(&a, "5l3j");
+    keys(&a, "''");
+    CHECK(fabs(a.view.cx - cx) > 1e-9);   /* went back to the fitted view */
+
+    /* :goto sets it too. */
+    keys(&a, "G");
+    a.view.cx = 100; a.view.cy = 100;
+    CHECK(sc_app_command(&a, "goto 101000 199000") == 0);
+    keys(&a, "''");
+    CHECK_NEAR(a.view.cx, 100, 1e-9);
+    CHECK_NEAR(a.view.cy, 100, 1e-9);
+
+    /* So does zooming to a selection. */
+    keys(&a, "G");
+    a.view.cx = 120; a.view.cy = 120;
+    cx = a.view.cx;
+    keys(&a, "xv6l6jz");
+    CHECK(a.visual == 0);
+    keys(&a, "''");
+    CHECK_NEAR(a.view.cx, cx, 1e-6);
+
+    /* A single-band file says so rather than pretending to cycle. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "band next") == -1);
+    CHECK(strstr(a.status, "one band") != NULL);
+    CHECK(a.raster->nbands == 1);
+
+    /* Ctrl-N reaches the same command, and says the same thing. */
+    a.status[0] = 0;
+    keys(&a, "\x0e");
+    CHECK(strstr(a.status, "one band") != NULL);
+
+    sc_app_close(&a);
+}
+
 void sc_tests_interaction(void)
 {
     write_ramp(TMPFILE, 256, 256);
@@ -2570,6 +2640,7 @@ void sc_tests_interaction(void)
     test_diff();
     test_open_close();
     test_language();
+    test_jump_back();
     test_quit();
     test_mouse();
     test_headless_render();

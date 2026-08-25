@@ -350,6 +350,24 @@ static void after_move(sc_app *a)
     a->dirty = 1;
 }
 
+/* Remembers where the view was, in the mark named by a quote.
+ *
+ * vim's rule: anything that moves you somewhere else in one step sets it, so
+ * '' comes back.  A pan or a zoom step does not -- they are how you look
+ * around from where you are, and setting the mark on each would mean '' took
+ * you back one keystroke rather than to where you were before you left.
+ *
+ * It costs nothing that the mark machinery does not already do: the quote is
+ * a printable character, so it is simply one of the hundred and twenty-eight
+ * marks, and '' is already spelled as "jump to the mark named '". */
+static void set_jump(sc_app *a)
+{
+    a->marks['\''].cx = a->view.cx;
+    a->marks['\''].cy = a->view.cy;
+    a->marks['\''].scale = a->view.scale;
+    a->marks['\''].set = 1;
+}
+
 static void goto_world(sc_app *a, double x, double y)
 {
     sc_geotransform inv;
@@ -358,6 +376,9 @@ static void goto_world(sc_app *a, double x, double y)
         status(a, "geotransform is not invertible");
         return;
     }
+    /* After the thing that can fail: a jump that did not happen should not
+       leave a mark saying you came from somewhere. */
+    set_jump(a);
     sc_gt_apply(&inv, x, y, &a->view.cx, &a->view.cy);
     after_move(a);
 }
@@ -681,7 +702,8 @@ int sc_app_command(sc_app *a, const char *line)
         return 0;
     }
     if (strcmp(verb, "full") == 0)  { set_full_range(a); a->dirty = 1; return 0; }
-    if (strcmp(verb, "fit") == 0)   { fit_view(a); after_move(a); return 0; }
+    if (strcmp(verb, "fit") == 0)   { set_jump(a); fit_view(a); after_move(a);
+                                      return 0; }
     if (strcmp(verb, "goto") == 0) {
         double x, y, lon, lat;
         char *sp;
@@ -988,12 +1010,23 @@ int sc_app_command(sc_app *a, const char *line)
         return 0;
     }
     if (strcmp(verb, "band") == 0) {
-        int want = atoi(rest);
+        int want;
 
         if (a->raster->nbands <= 1) {
             status(a, "%s has one band", a->raster->name);
             return -1;
         }
+        /* Radiometric data arrives as potassium, thorium and uranium, and
+           looking at one after another is most of what is done with it --
+           so next and previous wrap rather than stopping at the ends. */
+        if (strcmp(rest, "next") == 0)
+            want = (a->raster->band + 1) % a->raster->nbands + 1;
+        else if (strcmp(rest, "prev") == 0)
+            want = (a->raster->band + a->raster->nbands - 1)
+                       % a->raster->nbands + 1;
+        else
+            want = atoi(rest);
+
         /* Bands are numbered from one on the command line and in this
            command, because that is what every other tool does. */
         if (want < 1 || want > a->raster->nbands) {
@@ -1392,6 +1425,7 @@ static int region_key(sc_app *a, int ch, int mods, int count)
             status(a, "the region has no area");
             return 1;
         }
+        set_jump(a);
         sc_view_frame(&a->view, x0, y0, x1, y1);
         sc_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
         a->visual = 0;
@@ -1450,7 +1484,7 @@ static void handle_pending(sc_app *a, int ch)
     a->pending_op = 0;
 
     if (op == 'g') {
-        if (ch == 'g') { fit_view(a); after_move(a); }
+        if (ch == 'g') { set_jump(a); fit_view(a); after_move(a); }
         else status(a, "g%c is not a command", ch);
         return;
     }
@@ -1466,9 +1500,15 @@ static void handle_pending(sc_app *a, int ch)
     }
     if (op == '\'') {
         if (ch >= 0 && ch < SC_NMARKS && a->marks[ch].set) {
-            a->view.cx = a->marks[ch].cx;
-            a->view.cy = a->marks[ch].cy;
-            a->view.scale = a->marks[ch].scale;
+            /* Copied before the view moves, and the mark is overwritten as
+               part of moving: '' twice returns to where you started, which
+               is what makes it a way of flicking between two places. */
+            sc_mark to = a->marks[ch];
+
+            set_jump(a);
+            a->view.cx = to.cx;
+            a->view.cy = to.cy;
+            a->view.scale = to.scale;
             after_move(a);
             status(a, "jumped to mark %c", ch);
         } else {
@@ -1524,6 +1564,11 @@ static void handle_char(sc_app *a, int ch, int mods)
         case 'l': a->dirty = 1; a->gfx->clear(a->gfx, &a->out); return;
         case 'f': pan(a, 0,  PAN_PAGE, count); return;
         case 'b': pan(a, 0, -PAN_PAGE, count); return;
+        /* Ctrl rather than a letter: n and p already belong to :next and
+           :prev, which move between files, and a key that meant something
+           else by the same name would be worse than two keystrokes. */
+        case 'n': sc_app_command(a, "band next"); return;
+        case 'p': sc_app_command(a, "band prev"); return;
         default:  return;
         }
     }
@@ -1543,7 +1588,7 @@ static void handle_char(sc_app *a, int ch, int mods)
     case '-': zoom_centre(a, ZOOM_STEP, count); break;
 
     case 'g': a->pending_op = 'g'; break;
-    case 'G': a->view.scale = 1.0; after_move(a); break;
+    case 'G': set_jump(a); a->view.scale = 1.0; after_move(a); break;
     case 'b':
         a->colorbar = !a->colorbar;
         a->dirty = 1;
@@ -1814,7 +1859,7 @@ static void handle_event(sc_app *a, const sc_input_event *ev)
         case SC_K_BACKTAB:
             if (a->nds > 1) sc_app_command(a, "prev");
             break;
-        case SC_K_HOME:  fit_view(a); after_move(a); break;
+        case SC_K_HOME:  set_jump(a); fit_view(a); after_move(a); break;
         case SC_K_ESC:
             if (a->panel) { a->panel = SC_PANEL_NONE; break; }
             if (a->visual) { a->visual = 0; break; }
