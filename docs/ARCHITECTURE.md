@@ -413,6 +413,26 @@ pyramid level and at most sixteen of its tiles, so the cost does not grow with
 the dataset. The placeholder this replaced, zero to one, rendered a GeoTIFF of
 counts per second as a solid yellow rectangle.
 
+## Coordinates that mean something elsewhere
+
+`geo/proj.c` is deliberately not PROJ. It covers what gridded geophysical data
+is delivered in -- geographic degrees, a transverse Mercator zone, Web
+Mercator -- recognises the EPSG codes for those, and says plainly when it does
+not recognise one. Guessing would be worse than admitting ignorance, because a
+wrong coordinate looks exactly like a right one.
+
+The mathematics is Snyder's series, which holds to a few millimetres inside a
+UTM zone: far below the pixel size of any survey and far below the accuracy of
+the data. It is checked against twenty-one points computed by PROJ, spread
+across each zone rather than clustered at its centre, and separately by round
+trip -- because a forward and inverse pair can be each other's exact inverse
+and both be wrong.
+
+None of it transforms the raster. The grid stays as it was written; only the
+position under the cursor is translated, and which system the numbers are in
+is always named. Reprojecting the data is a different program's job until it
+demonstrably is not.
+
 ## Current limitations
 
 - Single band, single dataset, single pane. A multi-sample TIFF reads its
@@ -423,6 +443,8 @@ counts per second as a solid yellow rectangle.
   everywhere, which is fine for a moderate raster and slow for a large one.
 - Prefetching is one ring of tiles around the viewport, and only when it is
   free: a guess never evicts a tile that something actually asked for.
-- No reprojection. The CRS is carried and displayed, not interpreted.
+- No reprojection: a position is translated for the readout, the raster is
+  not. Lambert Conformal Conic is absent, which North American data will want,
+  and a CRS outside the recognised list is shown but not interpreted.
 - File paths are ANSI, not wide characters.
 - Windows only, by design, until the Windows layer is complete.

@@ -14,6 +14,7 @@ int main(void)
 {
     sc_tests_core();
     sc_tests_interaction();
+    sc_tests_proj();
     sc_tests_inflate();
     sc_tests_lzw();
     sc_tests_tiff();

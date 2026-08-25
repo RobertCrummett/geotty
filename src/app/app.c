@@ -89,6 +89,17 @@ static void scale_range(sc_app *a, double factor)
     a->vmax = mid + half;
 }
 
+/* Switches the position readout between the file's own coordinates and
+   degrees.  Refuses rather than shows nonsense when the system is not one we
+   recognise: a wrong coordinate looks exactly like a right one. */
+static int set_readout(sc_app *a, int latlon)
+{
+    if (latlon && a->proj.kind == SC_PROJ_NONE) return -1;
+    a->readout_latlon = latlon;
+    a->dirty = 1;
+    return 0;
+}
+
 /* --------------------------------------------------------------- geometry */
 
 /* Keeps the backend's idea of a screen pixel and the view's idea of its shape
@@ -243,6 +254,30 @@ int sc_app_command(sc_app *a, const char *line)
         status(a, "gfx %s", g->name);
         return 0;
     }
+    if (strcmp(verb, "crs") == 0) {
+        int want_latlon = strcmp(rest, "latlon") == 0 ||
+                          strcmp(rest, "lonlat") == 0 ||
+                          strcmp(rest, "degrees") == 0 ||
+                          strcmp(rest, "wgs84") == 0;
+
+        if (!*rest) {
+            status(a, "%s%s%s", a->raster->crs[0] ? a->raster->crs : "no CRS",
+                   a->proj.kind != SC_PROJ_NONE ? " -- " : "",
+                   a->proj.kind != SC_PROJ_NONE ? a->proj.name : "");
+            return 0;
+        }
+        if (!want_latlon && strcmp(rest, "file") != 0 &&
+            strcmp(rest, "native") != 0) {
+            status(a, "crs latlon | file");
+            return -1;
+        }
+        if (set_readout(a, want_latlon) != 0) {
+            status(a, "cannot show degrees: %s is not a system this knows",
+                   a->raster->crs[0] ? a->raster->crs : "the file's CRS");
+            return -1;
+        }
+        return 0;
+    }
     if (strcmp(verb, "band") == 0) {
         int n = atoi(rest);
 
@@ -368,6 +403,18 @@ static void handle_char(sc_app *a, int ch, int mods)
 
     case 'g': a->pending_op = 'g'; break;
     case 'G': a->view.scale = 1.0; after_move(a); break;
+    case 'p':
+        if (set_readout(a, !a->readout_latlon) != 0)
+            status(a, a->raster->crs[0]
+                       ? "%s is not a coordinate system this knows"
+                       : "%sthe file does not say what its coordinates mean",
+                   a->raster->crs);
+        else
+            status(a, a->readout_latlon
+                       ? "position in degrees (%s)"
+                       : "position in the file's own coordinates (%s)",
+                   a->proj.name[0] ? a->proj.name : a->raster->crs);
+        break;
 
     case 'c': a->cmap = sc_colormap_at(sc_colormap_index(a->cmap) + 1);
               status(a, "cmap %s", a->cmap->name); a->dirty = 1; break;
@@ -525,7 +572,18 @@ static void draw_status(sc_app *a, sc_buf *out)
 
     probe_raster(a, &rx, &ry);
     sc_gt_apply(&a->raster->gt, rx, ry, &wx, &wy);
-    sc_format_coord(coord, sizeof coord, a->raster->crs, wx, wy);
+    /* Either the file's own coordinates or the same place in degrees; which
+       one is showing is named, because two pairs of numbers that both look
+       plausible are worse than one. */
+    if (a->readout_latlon) {
+        double lon, lat;
+        if (sc_proj_to_lonlat(&a->proj, wx, wy, &lon, &lat) == 0)
+            sc_proj_format_lonlat(coord, sizeof coord, lon, lat);
+        else
+            snprintf(coord, sizeof coord, "?");
+    } else {
+        sc_format_coord(coord, sizeof coord, a->raster->crs, wx, wy);
+    }
 
     lx = (int64_t)floor(rx / (double)((int64_t)1 << level));
     ly = (int64_t)floor(ry / (double)((int64_t)1 << level));
@@ -652,6 +710,11 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
             return -1;
         }
     }
+
+    /* Recognised or not, this is only ever used to translate a position for
+       the readout.  An unrecognised system is not an error: the file's own
+       coordinates are still correct and still shown. */
+    sc_proj_from_crs(&a->proj, a->raster->crs);
 
     a->gfx = sc_gfx_create(cfg->gfx_name);
     if (!a->gfx) {

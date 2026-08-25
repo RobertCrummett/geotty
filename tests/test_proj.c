@@ -1,0 +1,141 @@
+/* test_proj.c -- projections, against PROJ and against themselves. */
+
+#include "test.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "geo/proj.h"
+
+#include "proj_fixtures.h"
+
+/* How far from PROJ we allow ourselves to be.  Snyder's series is good to a
+   few millimetres inside a zone; a centimetre is a bound that would catch a
+   real error while leaving room for the last digit of a double. */
+#define TOL_M 0.01
+
+static void test_proj_against_proj(void)
+{
+    int i;
+
+    for (i = 0; i < PROJ_NREFS; i++) {
+        const sc_proj_ref *r = &PROJ_REFS[i];
+        sc_proj p;
+        double  x = 0, y = 0, lon = 0, lat = 0;
+
+        CHECK(sc_proj_from_epsg(&p, r->epsg) == 0);
+        CHECK(p.kind != SC_PROJ_NONE);
+
+        CHECK(sc_proj_from_lonlat(&p, r->lon, r->lat, &x, &y) == 0);
+        if (fabs(x - r->x) > TOL_M || fabs(y - r->y) > TOL_M)
+            printf("  %s (%.4f, %.4f): got %.4f %.4f, PROJ says %.4f %.4f\n",
+                   r->name, r->lon, r->lat, x, y, r->x, r->y);
+        CHECK(fabs(x - r->x) <= TOL_M);
+        CHECK(fabs(y - r->y) <= TOL_M);
+
+        /* And back.  A tenth of a microdegree is about a centimetre. */
+        CHECK(sc_proj_to_lonlat(&p, r->x, r->y, &lon, &lat) == 0);
+        CHECK(fabs(lon - r->lon) <= 1e-7);
+        CHECK(fabs(lat - r->lat) <= 1e-7);
+    }
+}
+
+/* A forward and inverse pair can be exact inverses of one another and both be
+   wrong, which is why this is not the only test -- but a pair that does not
+   round trip is definitely wrong, and this covers far more of each zone than
+   the reference points do. */
+static void test_proj_round_trip(void)
+{
+    static const int CODES[] = { 32756, 32633, 28355, 26910, 3857, 4326 };
+    int c;
+
+    for (c = 0; c < (int)(sizeof CODES / sizeof CODES[0]); c++) {
+        sc_proj p;
+        int     i, j;
+        double  worst = 0.0;
+
+        CHECK(sc_proj_from_epsg(&p, CODES[c]) == 0);
+
+        for (i = -20; i <= 20; i++) {
+            for (j = -8; j <= 8; j++) {
+                double lon0 = p.kind == SC_PROJ_TM ? p.lon0 : 0.0;
+                double lon = lon0 + i * 0.15;      /* within a 6-degree zone */
+                double lat = j * 9.0;
+                double x, y, lon2, lat2, dlon;
+
+                if (fabs(lat) > 84.0) continue;
+                if (sc_proj_from_lonlat(&p, lon, lat, &x, &y) != 0) continue;
+                if (sc_proj_to_lonlat(&p, x, y, &lon2, &lat2) != 0) continue;
+
+                dlon = fabs(lon2 - lon) * cos(lat * 3.14159265358979 / 180.0);
+                if (dlon > worst) worst = dlon;
+                if (fabs(lat2 - lat) > worst) worst = fabs(lat2 - lat);
+            }
+        }
+        /* A microdegree is about ten centimetres. */
+        CHECK(worst < 1e-6);
+    }
+}
+
+static void test_proj_recognition(void)
+{
+    sc_proj p;
+
+    /* The forms a reader actually produces. */
+    CHECK(sc_proj_from_crs(&p, "EPSG:32756") == 0);
+    CHECK(p.kind == SC_PROJ_TM);
+    CHECK(strcmp(p.name, "UTM 56S") == 0);
+    CHECK(sc_proj_from_crs(&p, "epsg:4326") == 0);
+    CHECK(p.kind == SC_PROJ_LATLON);
+    CHECK(sc_proj_from_crs(&p, "3857") == 0);
+    CHECK(p.kind == SC_PROJ_WEBMERC);
+
+    /* Zone arithmetic, at both ends and across the hemispheres. */
+    CHECK(sc_proj_from_epsg(&p, 32601) == 0);
+    CHECK(fabs(p.lon0 - (-177.0)) < 1e-12 && p.y0 == 0.0);
+    CHECK(sc_proj_from_epsg(&p, 32660) == 0);   /* zone 60 north */
+    CHECK(fabs(p.lon0 - 177.0) < 1e-12 && p.y0 == 0.0);
+    CHECK(sc_proj_from_epsg(&p, 32760) == 0);   /* and 60 south, one apart */
+    CHECK(fabs(p.lon0 - 177.0) < 1e-12 && p.y0 == 10000000.0);
+    CHECK(sc_proj_from_epsg(&p, 32701) == 0);
+    CHECK(fabs(p.lon0 - (-177.0)) < 1e-12 && p.y0 == 10000000.0);
+    CHECK(sc_proj_from_epsg(&p, 28355) == 0);
+    CHECK(fabs(p.lon0 - 147.0) < 1e-12 && p.y0 == 10000000.0);
+
+    /* Anything unrecognised has to say so.  Guessing a projection is worse
+       than admitting ignorance: a wrong coordinate looks exactly like a right
+       one. */
+    CHECK(sc_proj_from_epsg(&p, 27700) == -1);      /* British National Grid */
+    CHECK(p.kind == SC_PROJ_NONE);
+    CHECK(sc_proj_from_crs(&p, "") == -1);
+    CHECK(sc_proj_from_crs(&p, NULL) == -1);
+    CHECK(sc_proj_from_crs(&p, "EPSG:") == -1);
+    CHECK(sc_proj_from_crs(&p, "WGS 84 / UTM zone 56S") == -1);
+    CHECK(sc_proj_from_crs(&p, "EPSG:32756x") == -1);
+
+    /* And a system that is not recognised must not transform anything. */
+    {
+        double a = 0, b = 0;
+        CHECK(sc_proj_to_lonlat(&p, 1.0, 2.0, &a, &b) == -1);
+        CHECK(sc_proj_from_lonlat(&p, 1.0, 2.0, &a, &b) == -1);
+    }
+}
+
+static void test_proj_format(void)
+{
+    char s[64];
+
+    sc_proj_format_lonlat(s, sizeof s, 151.2093, -33.8688);
+    CHECK(strcmp(s, "33.86880S 151.20930E") == 0);
+    sc_proj_format_lonlat(s, sizeof s, -0.1278, 51.5074);
+    CHECK(strcmp(s, "51.50740N 0.12780W") == 0);
+}
+
+void sc_tests_proj(void)
+{
+    sc_test_group("projections");
+    test_proj_recognition();
+    test_proj_against_proj();
+    test_proj_round_trip();
+    test_proj_format();
+}

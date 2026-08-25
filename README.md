@@ -27,9 +27,10 @@ pyramid. The format is
 chosen by what is in the file rather than by what it is called. Nothing was
 linked in to do it -- the inflate is ours, about three hundred lines.
 
-What is still missing is the other half of the name. The CRS is carried and
-displayed but not interpreted, so a coordinate can only be read in the system
-the file was written in. Projections are the next phase —
+A position can be read in degrees as well as in the file's own coordinates:
+`p` switches between them for UTM and MGA zones, Web Mercator and geographic
+systems. The projections are ours, checked against PROJ, and the raster itself
+is never reprojected -- it stays in the grid it was written in.
 [`docs/ROADMAP.md`](docs/ROADMAP.md) has the plan and the current defect list.
 
 ## Building
@@ -93,6 +94,7 @@ viewer has to sample the full-resolution data to draw a zoomed-out view.
 | `{` `}`        | shift the contrast window                       |
 | `m{key}`       | set a mark (position and zoom)                  |
 | `'{key}`       | jump to a mark                                  |
+| `p`            | position in degrees, or the file's own coordinates |
 | `x`            | put the value readout back on the centre        |
 | `Ctrl-L`       | redraw                                          |
 | `:`            | command line                                    |
@@ -105,6 +107,8 @@ moving the pointer moves the value readout.
 
     :q  :quit                 quit
     :band N                   band of a multi-band dataset, from 1
+    :crs                      what coordinate system the file is in
+    :crs latlon | file        which system the position readout uses
     :cmap NAME                gray, viridis, magma, turbo, coolwarm
     :range MIN MAX            set the colour range explicitly
     :auto                     auto contrast

@@ -58,8 +58,8 @@ scintilla is how you *look* at the result.
 | M5 | Tile cache, bounded memory | done — LRU, one pinned tile, a 21 GB raster opens instantly |
 | M6 | Asynchronous I/O | done — worker pool, progressive refinement, never blocks a frame |
 | M7 | Colour mapping and inspection | done — five colormaps, contrast control, value readout |
-| M8 | Geospatial coordinates | partial — affine geotransform and a CRS *string*; nothing is interpreted |
-| M9 | Projections | not started |
+| M8 | Geospatial coordinates | done — geotransform, extent, and a CRS that is now interpreted |
+| M9 | Projections | UTM, MGA, Web Mercator and geographic, within a centimetre of PROJ |
 | M10 | GeoTIFF | uncompressed and Deflate, verified against GDAL's own output |
 | M11 | Vim-like polish | partial — motions, counts, marks, a command line |
 
@@ -192,19 +192,25 @@ viewer stays responsive throughout because the first frame never waits for it.
 
 *Making the readout mean something outside its own file.*
 
-- Projection mathematics for the cases that matter: geographic, Transverse
-  Mercator / UTM, Web Mercator, Lambert Conformal Conic. Forward and inverse,
-  tested against known points and for round-trip tolerance.
+- ~~Projection mathematics for the cases that matter: geographic, Transverse
+  Mercator / UTM, Web Mercator. Forward and inverse, tested against known
+  points and for round-trip tolerance.~~ Done, to within a centimetre of PROJ
+  at twenty-one reference points across seven systems. Lambert Conformal Conic
+  is still absent and is what North American data will want.
 - Enough CRS identification to recognise the common EPSG codes and the GeoTIFF
   keys that encode them, and to say plainly when it does not know.
-- Readout in a *chosen* CRS, not only the file's: standing over a UTM raster
-  and reading latitude and longitude is most of the value.
+- ~~Readout in a *chosen* CRS, not only the file's.~~ Half done: `p` switches
+  the readout between the file's coordinates and degrees. Reading it in a
+  *third* system -- a neighbouring UTM zone, say -- is not there and needs a
+  way to name one.
 - Deliberately deferred: reprojecting the raster itself. Displaying in the
   file's own grid and translating coordinates covers the scenario above;
   warping is another program's job until it demonstrably is not.
 
 **Exit:** open a UTM survey, read a coordinate as latitude/longitude, hand it
-to `cs2cs`, and get the same answer to within a metre.
+to `cs2cs`, and get the same answer to within a metre. **Met.** The viewer
+reads `27.32528S 147.30325E` at the centre of a zone 55S raster; `cs2cs` says
+`-27.325278 147.303250`.
 
 ### Phase D — The workspace it is meant to become
 

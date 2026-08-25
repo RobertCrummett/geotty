@@ -35,6 +35,7 @@ add_library(scintilla_core STATIC
     src/util/base64.c
     src/util/png.c
     src/geo/geo.c
+    src/geo/proj.c
     src/data/raster.c
     src/data/geotiff.c
     src/data/rvr.c
@@ -92,6 +93,7 @@ add_executable(tests
     tests/test_main.c
     tests/test_core.c
     tests/test_interaction.c
+    tests/test_proj.c
     tests/test_inflate.c
     tests/test_lzw.c
     tests/test_tiff.c

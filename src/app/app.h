@@ -8,6 +8,7 @@
 #define SC_APP_H
 
 #include "data/rvr.h"
+#include "geo/proj.h"
 #include "data/tilecache.h"
 #include "render/render.h"
 #include "terminal/gfx.h"
@@ -36,6 +37,12 @@ typedef struct {
 
 typedef struct {
     sc_raster    *raster;
+    /* The dataset's coordinate system, if it is one we know.  Used only to
+       translate a position for the readout; the raster itself is never
+       reprojected. */
+    sc_proj       proj;
+    int           readout_latlon;
+
     sc_tilecache *cache;
     size_t        cache_bytes;   /* remembered, so a band change can remake it */
     int           workers;
