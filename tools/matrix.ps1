@@ -14,8 +14,9 @@
 # So this drives the whole matrix and measures each photograph rather than
 # showing it. `shotmeasure.py` reduces a capture to a number -- how much of the
 # window is coloured -- and a blank window is unmistakable in that number: a
-# real frame covers 42-48% of the window and a backend that draws nothing
-# measures a third of one percent.
+# real frame covers a third of the window or so, measured between 28% and 48%
+# across window shapes, and a backend that draws nothing measures a third of
+# one percent.
 #
 # It measures whether something was drawn, not whether it was the right thing.
 # Windows Terminal has no sextant glyphs and draws a replacement character in
@@ -23,12 +24,14 @@
 # a working frame and looks, zoomed in, like a grid of question marks. Use
 # -Keep and look, when a text backend is what is in question.
 #
-# What is asserted, and it is deliberately only this: the backend the viewer
-# *chooses for itself* must draw. Everything else is reported. The reason is
-# that most of the blanks in this table are correct behaviour on Windows --
-# Kitty graphics is APC and ConPTY drops it, Sixel is DCS and WezTerm never
-# sees it, Windows Terminal does not implement the iTerm2 protocol -- and a
-# check that fails on the truth is a check people learn to ignore.
+# Two things are asserted. The backend the viewer *chooses for itself* must
+# draw. And a backend that draws nothing must have said so: most of the blanks
+# in this table are correct behaviour on Windows -- Kitty graphics is APC and
+# ConPTY drops it, Sixel is DCS and WezTerm never sees it, Windows Terminal
+# does not implement the iTerm2 protocol -- but a blank window that explains
+# itself is a limitation, and a blank window that says nothing is a bug. The
+# viewer writes that explanation to its log as well as its status line, so the
+# check is a search of the log rather than a reading of the screen.
 param(
     [string]$Terminal = "wezterm",
     [string[]]$Backends = @("auto", "iterm", "sixel", "kitty",
@@ -83,6 +86,14 @@ foreach ($size in $sizes) {
         $png = Join-Path $outDir ("{0}-{1}-{2}x{3}.png" -f `
                                   $Terminal, $b, $size[0], $size[1])
 
+        # Its own log, so the explanation for a blank window can be found
+        # without reading the screen.  shot.ps1 runs in this process, and the
+        # terminal it starts inherits this.
+        $log = Join-Path $outDir ("{0}-{1}-{2}x{3}.log" -f `
+                                  $Terminal, $b, $size[0], $size[1])
+        Remove-Item $log -ErrorAction SilentlyContinue
+        $env:SCINTILLA_LOG = $log
+
         $shotArgs = @{
             Command  = "build\rv.exe $gfx$Dataset"
             Out      = $png
@@ -104,9 +115,25 @@ foreach ($size in $sizes) {
         # The file name is in every line and says nothing the table does not.
         $text = ($out -join " ") -replace [regex]::Escape($png), ""
         $text = $text.TrimStart(": ".ToCharArray())
+
+        if ($rc -ne 0) {
+            # Blank.  Did it say why?  The viewer warns when the evidence says
+            # the backend it was told to use cannot draw here.
+            $said = (Test-Path $log) -and
+                    (Select-String -Path $log -Pattern "may not draw" -Quiet)
+            if ($said) {
+                $text += "  (and said so)"
+            } else {
+                $text += "  AND SAID NOTHING"
+                $failed += $label
+            }
+        }
         $results += [pscustomobject]@{ What = $label; Result = $text }
         if ($rc -ne 0 -and $b -eq "auto") { $failed += $label }
-        if (-not $Keep) { Remove-Item $png -ErrorAction SilentlyContinue }
+        if (-not $Keep) {
+            Remove-Item $png -ErrorAction SilentlyContinue
+            Remove-Item $log -ErrorAction SilentlyContinue
+        }
     }
 }
 
@@ -116,11 +143,14 @@ $results | ForEach-Object {
 }
 Write-Host ""
 
+$env:SCINTILLA_LOG = $null
+
 if ($failed.Count -gt 0) {
-    Write-Host ("the backend chosen automatically drew nothing: " +
-                ($failed -join ", ")) -ForegroundColor Red
+    Write-Host ("drew nothing, or drew nothing without explaining itself: " +
+                (($failed | Sort-Object -Unique) -join ", ")) -ForegroundColor Red
     exit 1
 }
-Write-Host "ok -- the automatic choice drew at every size" -ForegroundColor Green
+Write-Host ("ok -- the automatic choice drew everywhere, and every blank " +
+            "explained itself") -ForegroundColor Green
 if ($Keep) { Write-Host "captures in $outDir" }
 exit 0

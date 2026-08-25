@@ -26,10 +26,16 @@ measures 42.8% coloured and four thousand colours, exactly like the frame it is
 failing to be. Zoomed in, it is a grid of question marks. Use `-Keep` and look
 when a text backend is the thing in question.
 
-Telling those apart automatically is possible -- average every cell-sized tile
-together and see whether a glyph survives the averaging, which it does for tofu
-and does not for data -- and it needs the cell pitch, which this does not know.
-Worth doing if it ever matters more than looking does.
+Telling those apart automatically looked easy and is not. The idea was to
+average every cell-sized tile together: an identical glyph in every cell
+survives that averaging and data does not. Prototyped and measured on the four
+Windows Terminal captures, with the pitch found by autocorrelating the edge
+energy, it does not separate them -- 0.084 for the tofu against 0.052, 0.049
+and 0.046 for three real pictures, which is noise rather than a margin. The
+pitch is the reason: the real cell is 14.3 pixels wide, so tiles cut at whole
+pixels drift across the glyph and average it away just like data. Sub-pixel
+alignment would fix it, and that is a bigger machine than looking at the
+picture. Left undone deliberately.
 """
 import sys
 
@@ -47,8 +53,9 @@ FLOOR = 60       # and how bright, so that near-black noise does not count
 # parts of the status line, a sliver of whatever window is behind it, an icon
 # in the title bar.  Measured on this machine: the iTerm2 backend in Windows
 # Terminal, which draws nothing at all, comes to 0.3%, while every backend that
-# does draw covers 42-48% of the window.  The gap is two orders of magnitude
-# wide, so the line can sit anywhere sensible in it and five is sensible.
+# does draw covers 28-48% of the window depending on its shape.  The gap is two
+# orders of magnitude wide, so the line can sit anywhere sensible in it and five
+# is sensible.
 BLANK = 5.0
 
 

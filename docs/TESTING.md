@@ -652,15 +652,19 @@ drives the whole matrix and *measures* each capture instead of showing it:
     tools\matrix.ps1 -Backends auto,sixel -Keep
 
 `tools\shotmeasure.py` is what reduces a capture to a number -- how much of
-the window is coloured, and where the block sits. A frame covers 42-48% of the
-window; a backend that draws nothing measures a third of one percent. Two
-orders of magnitude apart, so the verdict is never close.
+the window is coloured, and where the block sits. A frame covers 28-48% of the
+window depending on its shape; a backend that draws nothing measures a third of
+one percent. Two orders of magnitude apart, so the verdict is never close.
 
-Only one thing is asserted: the backend the viewer *chooses for itself* must
-draw. The rest is reported, because most of the blanks in that table are
-correct behaviour on Windows -- Kitty graphics is APC and Sixel is DCS and
-ConPTY drops both, and Windows Terminal does not implement the iTerm2
-protocol. A check that fails on the truth is a check people learn to ignore.
+Two things are asserted. The backend the viewer *chooses for itself* must draw.
+And a backend that draws nothing must have said so -- most of the blanks in
+that table are correct behaviour on Windows, since Kitty graphics is APC and
+Sixel is DCS and ConPTY drops both, and Windows Terminal has no iTerm2 images,
+but a blank window that explains itself is a limitation and a blank window that
+says nothing is a bug. The explanation goes to the log as well as the status
+line, so the check is a search of the log rather than a reading of the screen.
+A check that fails on the truth is one people learn to ignore, which is why
+nothing else in the table is a failure.
 
 It measures whether something was drawn, not whether it was the right thing.
 Windows Terminal has no sextant glyphs and draws a replacement character in
