@@ -1,23 +1,26 @@
-"""examplecheck.py -- run every `rv ...` line the manual prints.
+"""examplecheck.py -- run every `rv ...` line the documentation prints.
 
-The manual is full of command lines, and a command line in a manual is the
-first thing anybody copies.  One that no longer works is worse than no example
-at all: it does not merely fail to help, it costs the reader the time to work
-out whether they mistyped it.
+A command line in a manual is the first thing anybody copies.  One that no
+longer works is worse than no example at all: it does not merely fail to help,
+it costs the reader the time to work out whether they mistyped it.
 
-So run them.  The examples are extracted from `rv --help all`, which is the
-same text the panels show, so this checks what a reader actually sees rather
-than a list kept somewhere alongside it.
+So run them.  They come from the two places a reader arrives at: `rv --help
+all`, which is the same text the panels show, and README.md, which is the
+front door.  Both are read as output rather than as a list kept beside them.
 
     python tools/examplecheck.py
     python tools/examplecheck.py --rv build-gcc/rv.exe
 
-Lines that are notation rather than commands are skipped and counted: `...`
-stands for "and the rest", `<CR>` for a keystroke, `[options]` for the shape
-of the command line.  Everything else has to run.  A few examples are meant to
-fail -- the manual uses them to show what a refusal looks like -- and are
-recognised by the deliberately invalid name they contain.
+Three kinds of line need different treatment.  Notation is skipped and
+counted: `...` stands for "and the rest", `<CR>` for a keystroke, `[options]`
+for the shape of a command line.  A deliberate failure -- the documentation
+uses a couple to show what a refusal looks like -- has to fail, and is
+recognised by the invalid name in it.  And an example with no `--print` or
+`--render` is asking for a session, which cannot be had here: rather than skip
+it, it is run and required to get as far as complaining that there is no
+terminal, which is what says every option in it parsed and every file opened.
 """
+import io
 import os
 import re
 import shutil
@@ -33,10 +36,12 @@ if argv[:1] == ["--rv"]:
 if not os.path.exists(rv):
     sys.exit("%s not built -- run .\\build.ps1 first" % rv)
 
+# The examples name files that do not exist here.  What they demonstrate is
+# the options, not the container, so any real raster stands in.
 DATA = {
     "survey.rvr": "data/survey.rvr",
-    "survey.tif": "data/survey.rvr",     # the examples are about options
-    "rtp.tif":    "data/survey.rvr",     # not about the container
+    "survey.tif": "data/survey.rvr",
+    "rtp.tif":    "data/survey.rvr",
     "2019.tif":   "data/survey.rvr",
     "2024.tif":   "data/small.rvr",
 }
@@ -44,34 +49,42 @@ for want in ("data/survey.rvr", "data/small.rvr"):
     if not os.path.exists(want):
         sys.exit("%s not found -- run tools\\mkdata.ps1 first" % want)
 
-out = subprocess.run([rv, "--help", "all"], capture_output=True, text=True)
-if out.returncode != 0:
-    sys.exit("rv --help all exited %d" % out.returncode)
+manual = subprocess.run([rv, "--help", "all"], capture_output=True, text=True)
+if manual.returncode != 0:
+    sys.exit("rv --help all exited %d" % manual.returncode)
 
-tmp = tempfile.mkdtemp(prefix="rvexample")
-ran = skipped = bad = 0
-try:
-    for line in out.stdout.splitlines():
+sources = [("the manual", manual.stdout.splitlines())]
+if os.path.exists("README.md"):
+    with io.open("README.md", encoding="utf-8") as f:
+        # A shell prompt is how README spells a command; strip it.
+        sources.append(("README", [re.sub(r"^\s*\$ ", "", ln)
+                                   for ln in f.read().splitlines()]))
+
+
+def check(lines, tmp, seen):
+    """Runs the examples in `lines`.  Returns (ran, skipped, failed)."""
+    ran = skipped = bad = 0
+
+    for line in lines:
         s = line.strip()
         if not s.startswith("rv ") and s != "rv":
             continue
-        # The manual sets a trailing comment two or more spaces away.
+        # Both sources set a trailing comment two or more spaces away.
         s = re.split(r"\s{2,}", s)[0].strip()
         if "..." in s or "<CR>" in s or "[options]" in s:
             skipped += 1
             continue
+        if s in seen:          # the same example appears in both
+            continue
+        seen.add(s)
 
-        # A shell-ish split that keeps quoted arguments whole.
+        # A shell-ish split that keeps a quoted argument whole.
         args = [a.strip('"') for a in re.findall(r'"[^"]*"|\S+', s)][1:]
         args = [DATA.get(a, a) for a in args]
-        # Anything written is written where it can be thrown away.
+        # Anything written goes where it can be thrown away.
         args = [os.path.join(tmp, a) if a.endswith(".png") else a
                 for a in args]
 
-        # An example with no --print, --render, --help or --version is asking
-        # for a session, and there is no terminal here.  It is still worth
-        # running: it has to get all the way to wanting one, which is what
-        # says every option in it parsed and every file in it opened.
         needs_terminal = not any(
             a in ("--print", "--render", "--help", "--version") for a in args)
         want_fail = any("nosuch" in a for a in args)
@@ -82,13 +95,13 @@ try:
         ran += 1
 
         if want_fail:
-            # A deliberate failure is refused before anything else, including
-            # before it can want a terminal.
+            # Refused before anything else, including before wanting a
+            # terminal, so this case has to be asked about first.
             ok = r.returncode != 0
-            note = "  (refused, as the manual says it is)"
+            note = "  (refused, as the text says it is)"
         elif needs_terminal:
             ok = r.returncode != 0 and "is not a terminal" in said
-            note = "  (wanted a terminal, which is as far as it can get here)"
+            note = "  (wanted a terminal, as far as it gets here)"
         else:
             ok = r.returncode == 0
             note = ""
@@ -99,12 +112,25 @@ try:
             bad += 1
             print("  FAIL  rv %s" % shown)
             print("        exit %d: %s" % (r.returncode, said[:160]))
+    return ran, skipped, bad
+
+
+tmp = tempfile.mkdtemp(prefix="rvexample")
+total = skipped = bad = 0
+seen = set()
+try:
+    for where, lines in sources:
+        print("  -- %s" % where)
+        a, b, c = check(lines, tmp, seen)
+        total += a
+        skipped += b
+        bad += c
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
 print("")
 if bad:
     sys.exit("%d of %d examples do not work (%d skipped as notation)"
-             % (bad, ran, skipped))
-print("ok -- all %d examples in the manual run (%d skipped as notation)"
-      % (ran, skipped))
+             % (bad, total, skipped))
+print("ok -- all %d examples in the manual and README run (%d skipped)"
+      % (total, skipped))

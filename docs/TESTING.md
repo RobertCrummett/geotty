@@ -333,10 +333,12 @@ to work out whether they mistyped it. So the examples are run:
 
     python tools\examplecheck.py
     python tools\examplecheck.py --rv build-gcc\rv.exe
-    ok -- all 25 examples in the manual run (6 skipped as notation)
+    ok -- all 28 examples in the manual and README run (7 skipped)
 
-They are extracted from `rv --help all`, which is the same text the panels
-show, so this checks what a reader sees rather than a list kept beside it.
+They come from the two places a reader arrives at: `rv --help all`, which is
+the same text the panels show, and README.md, which is the front door. Both
+are read as output rather than as a list kept beside them, and an example that
+appears in both is run once.
 Three kinds are treated differently and each is worth stating. Notation is
 skipped: `...` means "and the rest", `<CR>` is a keystroke, `[options]` is the
 shape of a command line. A deliberate failure -- the manual uses two of them
