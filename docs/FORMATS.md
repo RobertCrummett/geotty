@@ -1,0 +1,447 @@
+# What scintilla reads
+
+Two families of file open today: scintilla's own `.rvr` container, and TIFF —
+classic or BigTIFF, plain or GeoTIFF. Nothing was linked in to do either;
+both readers are in this repository, and so are the LZW and Deflate decoders
+they use.
+
+This document is the detailed reference: which bytes are looked at, which
+tags are honoured, what is refused and what the refusal says. The byte-level
+layout of `.rvr` itself is a separate document,
+[`docs/FORMAT.md`](FORMAT.md), because that one is a specification somebody
+might implement against and this one describes a reader.
+
+For the two-paragraph version, `rv --help formats` (or `:h formats` inside
+the viewer) says the same thing at the length somebody wants while a file is
+refusing to open.
+
+## Choosing a reader
+
+Formats are told apart by their first bytes, never by the name. A GeoTIFF may
+be called `.tif`, `.tiff`, `.gtiff`, `.ovr` or nothing at all, and a file with
+the wrong extension should still open.
+
+| First bytes         | Reader                    |
+|---------------------|---------------------------|
+| `SCINTRVR`          | `.rvr` (`src/data/rvr.c`) |
+| `II` or `MM`        | TIFF (`src/data/geotiff.c`) |
+
+Eight bytes are read from offset zero and the file is closed again before
+either reader opens it properly. A file too short to yield eight bytes is
+refused as `too short to be a raster` rather than being read as a raster of
+whatever the uninitialised buffer held.
+
+## When it is neither
+
+A refusal that says only "unsupported format" tells you nothing you did not
+already know, so the first eight bytes are matched against a table of
+signatures and the message says what the file appears to be. Twenty-five
+signatures, in `looks_like()` in `src/data/raster.c`:
+
+| Appears to be | Signature | Advice |
+|---|---|---|
+| a PNG | `89 50 4E 47 0D 0A 1A 0A` | convert |
+| a JPEG | `FF D8 FF` | convert |
+| a GIF | `GIF8` | convert |
+| HDF5 | `89 48 44 46 0D 0A 1A 0A` | convert |
+| NetCDF | `CDF\x01`, `CDF\x02` | convert |
+| GRIB | `GRIB` | convert |
+| FITS | `SIMPLE` | convert |
+| a Surfer ASCII grid | `DSAA` | convert |
+| a Surfer 6 binary grid | `DSBB` | convert |
+| a Surfer 7 binary grid | `DSRB` | convert |
+| an ESRI ASCII grid | `ncols`, `NCOLS` | convert |
+| a zip archive | `PK\x03\x04` | unpack first |
+| gzip-compressed | `1F 8B` | unpack first |
+| bzip2-compressed | `BZh` | unpack first |
+| xz-compressed | `FD 37 7A 58 5A` | unpack first |
+| zstd-compressed | `28 B5 2F FD` | unpack first |
+| a 7-zip archive | `7z\xBC\xAF` | unpack first |
+| a PDF | `%PDF` | none |
+| XML | `<?xml` | none |
+| HTML — a failed download, perhaps | `<!DOC`, `<html` | none |
+| a Windows program | `MZ` | none |
+| an ELF binary | `7F ELF` | none |
+
+Anything unrecognised whose first eight bytes are printable ASCII is reported
+as `text`, which is most of the way to knowing what to do with it: most
+remaining grid formats are somebody's own plain-text layout. Anything else is
+reported by its first four bytes in hex, because four bytes somebody can look
+up beat a refusal with no evidence in it.
+
+The three kinds of advice produce three messages. Where converting would
+help, the command is spelled out with this file's name already in it — a
+suggestion you have to assemble is a suggestion you have to think about:
+
+    rv: survey.png: not a raster this program reads -- it looks like a PNG.
+    gdal_translate -of GTiff survey.png out.tif converts most things
+
+    rv: survey.tif.gz: not a raster this program reads -- it looks like
+    gzip-compressed, so unpack it first
+
+    rv: survey.tif: not a raster this program reads -- it looks like HTML --
+    a failed download, perhaps
+
+Unrecognised binary gets the same treatment with the evidence in hex:
+`it starts 01 02 03 04`. The opening clause is deliberately not a fixed
+string — it changes as readers are added, so match on the file name and the
+`--` if you are parsing these.
+
+HTML under the name of a dataset is worth its own entry because it is what an
+expired link, a login page or a rate limit leaves behind, and the file is
+exactly as long and as present as a real one.
+
+## `.rvr`
+
+The native container. It exists so that the viewer's hard parts — tiling,
+caching, pyramids, bounded memory — could be finished before file-format
+complexity arrived, and it is deliberately dull: a fixed 256-byte header, a
+level table, and fixed-size tiles at every level. It is not an interchange
+format.
+
+[`docs/FORMAT.md`](FORMAT.md) has the field-by-field layout. What the reader
+does with it:
+
+- **Little-endian throughout**, on every platform. There is no byte-order
+  mark to honour and none is wanted.
+- **Two sample types**, float32 and float64. A float64 file is converted on
+  read; everything above the reader sees float32.
+- **The pyramid geometry is derived, not trusted.** Level dimensions follow
+  from the header — `lw[L] = max(1, ceil(lw[L-1] / 2))` — and the values in
+  the level table are compared against that derivation. A file whose table
+  disagrees is refused with `level N dimensions disagree` rather than read
+  through a geometry the renderer would address wrongly. Up to 24 levels.
+- **Tile offsets come from the table**, so a writer may lay levels out in any
+  order, but within a level the tiles are row-major and the offset of one is
+  arithmetic rather than a lookup.
+- **Edge tiles are stored full size**, padded with the nodata value or with
+  NaN where the file declares none. That wastes a little space and buys a
+  completely uniform read path.
+- **A stored minimum and maximum**, when the header marks them meaningful,
+  let the first frame choose a contrast without scanning the file.
+- **The CRS is a 64-byte string**, conventionally `EPSG:32755`. It is a name,
+  not a definition; `src/geo` decides what it can do with it.
+
+### What it refuses
+
+| Message | Cause |
+|---|---|
+| `not a scintilla raster` | the magic is wrong (the dispatcher above normally catches this first) |
+| `unsupported version N` | the version field is not 1 |
+| `header is inconsistent` | a non-positive dimension or tile size, an unknown datatype, or a level count outside 1..24 |
+| `truncated level table` | the table does not contain the levels the header claims |
+| `level N dimensions disagree` | the stored geometry is not the derived geometry |
+| `truncated -- ...` | the file is shorter than its own layout requires |
+
+The truncation check is the one worth explaining. The layout fixes where the
+tile data ends, so the reader knows the least a file can be:
+
+    rv: survey.rvr: truncated -- 4096x4096 float32 in 5 levels needs 85.3 MB
+    and the file has 40.0 MB, so 45.3 MB never arrived (an interrupted copy
+    or download looks like this)
+
+Opening it anyway is the worst of the available options. The header and the
+level table live at the front of the file and survive being cut, so a
+truncated raster looks perfectly well formed; every read past the end then
+fails, the cache fills the tile with NaN, and the renderer draws NaN as
+nodata. Half a downloaded survey would read as a survey with a hole in it —
+a claim about the ground made out of a fact about the file. A file *longer*
+than the layout requires is fine; the format says where the tiles end, not
+where the file does.
+
+### Making one
+
+    build\mkraster.exe --size 4096x4096 --nodata -9999 data\survey.rvr
+    build\mkraster.exe --size 65536x65536 --pixel 25 data\huge.rvr
+    build\mkraster.exe --pattern xy --type f64 --tile 64 data\exact.rvr
+
+`.\tools\mkdata.ps1` writes the standard set the rest of the documentation
+assumes. The `xy` pattern stores `x + y*width`, so every sample can be
+checked by hand, and the tests do exactly that.
+
+## TIFF, BigTIFF and GeoTIFF
+
+One reader covers all three, because they are one format with two container
+sizes and an optional set of tags. `src/data/tiff.c` is the container — the
+header, the chain of image file directories, and the answers to questions
+about tags — and knows nothing about rasters, pixels, colour or geography.
+`src/data/geotiff.c` builds a raster on top of it.
+
+Nothing is read eagerly except the directories. A tag's value is fetched when
+it is asked for: a directory is a few hundred bytes and the pixels are
+gigabytes, and the pixels belong to the tile cache.
+
+### The container
+
+- **Both byte orders**: `II` little-endian and `MM` big-endian. Values are
+  swapped on read where they differ from the host.
+- **Both container sizes**: classic TIFF, whose offsets are 32-bit, and
+  BigTIFF, whose offsets are 64-bit. Survey data crosses the 4 GB line
+  routinely, so BigTIFF is not an extra.
+- **All fifteen field types** parse, including the BigTIFF-only `LONG8`,
+  `SLONG8` and `IFD8`. Tags the program has no use for parse and are ignored
+  rather than rejected.
+- **The full directory chain** is walked. `SubIFD` is recognised.
+
+### Tags that are read
+
+| Tag | Number | Used for |
+|---|---:|---|
+| `ImageWidth` | 256 | level width |
+| `ImageLength` | 257 | level height |
+| `BitsPerSample` | 258 | sample width |
+| `Compression` | 259 | how blocks are stored |
+| `StripOffsets` | 273 | block locations |
+| `SamplesPerPixel` | 277 | band count |
+| `RowsPerStrip` | 278 | strip geometry |
+| `StripByteCounts` | 279 | compressed block lengths |
+| `PlanarConfiguration` | 284 | interleaved or separate planes |
+| `Predictor` | 317 | differencing before compression |
+| `TileWidth` | 322 | block geometry |
+| `TileLength` | 323 | block geometry |
+| `TileOffsets` | 324 | block locations, and how tiled is told from stripped |
+| `TileByteCounts` | 325 | compressed block lengths |
+| `NewSubfileType` | 254 | is this directory an overview |
+| `SubIFD` | 330 | nested directories |
+| `SampleFormat` | 339 | unsigned, signed or floating point |
+| `ModelPixelScale` | 33550 | georeferencing |
+| `ModelTiepoint` | 33922 | georeferencing |
+| `ModelTransformation` | 34264 | georeferencing |
+| `GeoKeyDirectory` | 34735 | CRS |
+| `GeoDoubleParams` | 34736 | CRS |
+| `GeoAsciiParams` | 34737 | CRS |
+| `GDAL_NODATA` | 42113 | nodata value |
+
+`PhotometricInterpretation` (262) is recognised by the container and never
+consulted by the raster builder. This is a scalar viewer: what a band *means*
+is the colormap's business and the user's, not the file's.
+
+### Sample model
+
+- **Widths**: 8, 16, 32 and 64 bits. Anything else is refused as
+  `N bits per sample`. Sub-byte and 24-bit samples are not read.
+- **Formats**: `SampleFormat` 1 (unsigned), 2 (signed) and 3 (floating
+  point). A file with no `SampleFormat` is treated as unsigned, which is what
+  the specification says. Floating point is accepted at 32 and 64 bits only.
+- **Bands**: 1 to 64 samples per pixel. All bands must have the same width —
+  a raster of mixed sample types is not something the data model can
+  describe, and `samples of differing width` says so rather than reading the
+  first band and hoping.
+- **Interleave**: `PlanarConfiguration` 1 (chunky) and 2 (separate planes)
+  are both read.
+- Every sample is presented as float32 whatever it was stored as, and the
+  file's real type is carried alongside, so the status line and `:info` can
+  say `uint16` rather than pretending. A float64 file keeps float64 as its
+  declared type. NaN always means "no value".
+
+### Blocks
+
+Tiled and stripped files are both read. Which one a file is depends on
+whether it has `TileOffsets`, not on what it is called.
+
+- A stripped file with no `RowsPerStrip` is one strip, which is the
+  specification's default, and a `RowsPerStrip` larger than the image is
+  clamped to it.
+- Whatever the file uses internally, the raster model presents 256x256 tiles.
+  A strip as wide as the image and a 512x512 internal tile are both gathered
+  into that, so the cache, the pyramid and the renderer see one geometry.
+- A block claiming more than 2 GB is refused as
+  `directory N has an implausible WxH block`. The point is that a corrupt
+  file fails rather than allocates.
+- An offset of zero is GDAL's marker for a block that was never written — a
+  sparse file. The truncation check below skips those, so a sparse file is
+  not reported as a short one. Nothing further is done with them: a sparse
+  *compressed* block has a byte count of zero, the read fails, and the tile
+  becomes nodata, which is the right picture by an accident of the failure
+  path; a sparse *uncompressed* block would be read from offset zero, which
+  is the TIFF header. No such file has been put in front of it. Worth
+  knowing before one is.
+
+### Compression
+
+| `Compression` | Meaning |
+|---:|---|
+| 1 | none |
+| 5 | LZW |
+| 8 | Deflate, as the TIFF supplement defines it |
+| 32946 | Deflate, under the older private tag; files in the wild use both |
+
+Anything else is refused, and the message carries the command that would fix
+it rather than making you look it up:
+
+    compression 7 is not supported -- gdal_translate -co COMPRESS=DEFLATE
+    will make a readable copy
+
+JPEG (7), ZSTD (50000), LERC, PackBits and the rest fall here today.
+
+Predictors 1 (none), 2 (horizontal differencing) and 3 (floating-point
+predictor) are all undone. The floating-point predictor is the awkward one:
+the bytes arrive as planes holding every sample's most significant byte, then
+every sample's next byte, and so on, so a sample is reassembled big-endian
+first and then reordered.
+
+### Overviews
+
+Later directories are used as pyramid levels — the reason `gdaladdo` is worth
+running on anything large. A directory is taken as an overview when it says so
+through `NewSubfileType`, or, for the writers that do not set the flag, when
+it is within one pixel of half the size of the level before it.
+
+The chain stops rather than bends at the first directory that is not a
+halving, or whose sample width, format or band count differs from level
+zero's. Anything else in the file — a mask, a thumbnail, a second unrelated
+image — is left alone.
+
+The derived level dimensions are what the renderer uses to address levels, so
+after the chain is built it is checked against them once more and truncated
+where it stops matching. A pyramid that disagrees with the derivation would be
+sampled at the wrong place, which draws a plausible picture of the wrong data.
+
+Without overviews a zoomed-out view has to read full-resolution data. That is
+measurable rather than theoretical: 149 ms against 3.8 ms on one survey.
+
+    gdaladdo -r average out.tif 2 4 8 16
+
+### Georeferencing
+
+Two ways of writing it, in the order they are preferred:
+
+1. `ModelTransformation` (34264), sixteen doubles — used whole, taking the
+   six that a GDAL-order geotransform needs.
+2. `ModelPixelScale` (33550) with `ModelTiepoint` (33922). The tie point maps
+   a raster coordinate to a world coordinate, and y decreases down the image,
+   which is what the negative scale in the derived transform records.
+
+A file with neither gets the identity transform and is shown in pixel
+coordinates, which is honest: `:info` reports what it found.
+
+### Coordinate systems
+
+The GeoKey directory (34735) is a list of shorts, each naming a key, where
+its value lives — the short itself, `GeoDoubleParams` or `GeoAsciiParams` —
+and its count. Reading a projection out of a file therefore means reading
+three tags rather than one.
+
+An EPSG code is preferred, since it names the system as well as describing
+it: key 3072 (`ProjectedCSTypeGeoKey`) first, then key 2048
+(`GeographicTypeGeoKey`). Codes 0 and 32767 are the specification's "unset"
+and "user-defined" and are ignored.
+
+Where there is no code, or the code is one this program cannot look up, the
+projection parameters are read instead — key 3075 (`ProjCoordTransGeoKey`)
+plus the natural-origin, false-origin and centre families, whichever the
+writer used. Three transforms are understood, being the three `src/geo` can
+compute:
+
+| `ProjCoordTrans` | Projection |
+|---:|---|
+| 1 | transverse Mercator (so UTM and the MGA zones) |
+| 8 | Lambert conformal conic, 2SP |
+| 11 | Albers equal area |
+
+A file carrying both a code and parameters that disagree is read by its code,
+which is the reading everything else takes.
+
+### Nodata
+
+`GDAL_NODATA` (42113) is an ASCII string, and is parsed with `strtod`. A tag
+that does not parse as a number leaves the raster with no nodata value rather
+than with a wrong one. NaN samples are nodata regardless.
+
+### What it refuses
+
+Every message names the directory it came from, and the path is prefixed once
+on the way out — which matters with four datasets on one command line.
+
+| Message | Cause |
+|---|---|
+| `directory N has no image width` / `no image length` | a required tag is missing |
+| `directory N is WxH` | a non-positive dimension |
+| `compression C is not supported -- ...` | see the table above |
+| `predictor P` | a predictor other than 1, 2 or 3 |
+| `N samples per pixel` | fewer than 1 or more than 64 |
+| `directory N has no bits per sample` | a required tag is missing |
+| `samples of differing width` | bands of mixed sample width |
+| `N bits per sample` | not 8, 16, 32 or 64 |
+| `N-bit floating point` | floating point at a width other than 32 or 64 |
+| `sample format N` | not unsigned, signed or floating point |
+| `tiled directory N has no tile width` / `no tile length` | `TileOffsets` without the geometry |
+| `directory N has a WxH block` | a non-positive block size |
+| `directory N has an implausible WxH block` | a block over 2 GB |
+| `directory N lists B blocks, needs M` | the offset array is shorter than the block grid |
+| `directory N has unreadable block offsets` | the offset array does not read back |
+| truncation | a block that runs off the end of the file |
+
+The truncation check is the same argument as for `.rvr`, and matters more
+here: a TIFF's header and directory live at the front and survive being cut,
+so a half-downloaded GeoTIFF opens perfectly and then reads as a survey with
+a hole in it. The check walks the block table, uses the byte count where
+there is one and the uncompressed block size where there is not, skips the
+zero offsets that mean "sparse", and refuses when a block ends past the end
+of the file.
+
+## What is not read
+
+Not a list of everything in the world — a list of what is deliberately absent
+and what to do instead.
+
+| Not read | Instead |
+|---|---|
+| JPEG, ZSTD, LERC, PackBits, CCITT compression | `gdal_translate -co COMPRESS=DEFLATE` |
+| sub-byte and 24-bit samples | `gdal_translate -ot Float32` |
+| palette and YCbCr colour | this is a scalar viewer; convert or pick a band |
+| everything in the refusal table above | the message names the fix where there is one |
+
+GDAL and PROJ are companion programs here, not dependencies. Nothing needs
+them to launch or to display a raster; they are what converts the file this
+cannot open into the one it can.
+
+    gdal_translate -co TILED=YES -co COMPRESS=DEFLATE in.tif out.tif
+    gdaladdo -r average out.tif 2 4 8 16
+
+The second line is worth running on anything large.
+
+## Bands
+
+A TIFF with more than one sample per pixel opens as a multi-band raster and
+one band is shown at a time — this is a scalar viewer, and three bands are
+three surveys rather than a colour. `:band N` picks one, the status line
+carries `b2/4` while there is a choice to make, and `:info` lists the count.
+`.rvr` stores one band and always has.
+
+## Reporting
+
+`:info` (or `rv --print info`) says what the reader found. The `stored as`
+line names the container and how the pixels are packed inside it; the line
+under it names the geometry the viewer gathered them into. Measured, not
+supposed — these are the real outputs for four files written by
+`gdal_translate`:
+
+    stored as scintilla raster v1, tiles 256x256
+    stored as TIFF, tiles 256x256, deflate, float predictor
+    stored as TIFF, strips 64x64, LZW, differenced
+    stored as BigTIFF, tiles 256x256, uncompressed
+
+    read in 256x256 tiles, 3 pyramid levels
+    read in 256x256 tiles, 1 pyramid level (no overviews)
+
+A file written with `-co BLOCKXSIZE=16 -co BLOCKYSIZE=16` and given
+overviews by `gdaladdo -r average gtc.tif 2 4` reports
+`stored as TIFF, tiles 16x16, uncompressed` over
+`read in 256x256 tiles, 3 pyramid levels` — the two lines disagreeing is the
+gathering working, not a fault.
+
+Both lines are assembled from what was actually parsed rather than from the
+file's name, so they are worth reading first when a file behaves
+unexpectedly.
+
+## Adding a format
+
+`sc_raster` is the whole interface: dimensions, bands, datatype, nodata,
+geotransform, CRS, and a windowed read. A reader adapts its source format to
+that and registers a magic-byte signature in `sc_raster_open`. Nothing above
+`src/data` knows which reader answered — which is the point, and is what
+keeps a format from deciding the architecture.
+
+Readers for Geosoft's ERS and GDB formats are being written as this is
+committed; they will appear here when they land.

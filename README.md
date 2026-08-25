@@ -631,5 +631,6 @@ is how you tell a drawing problem from a terminal problem in one command.
 - [`docs/REVIEW.md`](docs/REVIEW.md) — the architecture, evaluated at the first objective
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — layers and the frame path
 - [`docs/SPLITS.md`](docs/SPLITS.md) — what a second pane would cost, and why not yet
+- [`docs/FORMATS.md`](docs/FORMATS.md) — every format it reads, tag by tag, and what it refuses
 - [`docs/FORMAT.md`](docs/FORMAT.md) — the `.rvr` byte layout
 - [`docs/TESTING.md`](docs/TESTING.md) — how this is tested, and by hand

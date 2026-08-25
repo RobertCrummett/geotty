@@ -8,6 +8,10 @@ format, and GeoTIFF will not be made to look like it.
 Everything is little-endian. All offsets are absolute byte offsets from the
 start of the file.
 
+This document is the layout, for somebody implementing against it.
+[`docs/FORMATS.md`](FORMATS.md) is the reader's side — what this one does
+with the fields below, and every other format scintilla opens.
+
 ## Layout
 
     0                                                header (256 bytes)
