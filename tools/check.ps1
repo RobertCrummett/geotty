@@ -14,8 +14,11 @@
 #   6. gdalcheck.ps1   -- eleven GeoTIFF encodings, one picture
 #   7. matrix.ps1      -- with -Visual: every backend in each terminal
 #
-# -Visual adds the two that need a terminal: every backend photographed in
-# WezTerm and in Windows Terminal, and each capture measured.  That used to be
+# -Visual adds the ones that need a terminal: every backend photographed in
+# WezTerm, in Windows Terminal and in mintty, and each capture measured.  The
+# third is not padding -- it is the only one of the three where the automatic
+# choice lands on a text backend, and that is where it drew a stretched frame
+# for a week of green runs in the other two.  That used to be
 # impossible to put here -- a photograph had to be looked at -- and is not any
 # more, because matrix.ps1 reduces one to a number and to a verdict.  It is off
 # by default because it opens windows on the machine it runs on, which is not
@@ -121,7 +124,11 @@ if (-not $Fast) {
 
 # Last, because they take a minute each and open windows while they do it.
 if ($Visual) {
-    foreach ($term in @("wezterm", "wt")) {
+    # mintty last, and included at all because it is the one terminal here
+    # that is neither of the other two: the automatic choice lands on a text
+    # backend there and nowhere else, which is how the stretched-frame bug in
+    # 3ddec37 was found after a week of green runs in the other two.
+    foreach ($term in @("wezterm", "wt", "mintty")) {
         Step "every backend in $term" {
             # One window size here rather than three: this is a door people
             # walk through often, and the sizes are what matrix.ps1 is for.
