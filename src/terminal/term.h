@@ -12,6 +12,7 @@ typedef struct {
     int cols, rows;       /* character cells                              */
     int px_w, px_h;       /* text area in pixels, 0 until the reply lands */
     int cell_w, cell_h;   /* derived, with a fallback until then          */
+    int cell_forced;      /* set by hand; ignore whatever the terminal says */
 } sc_term;
 
 /* The sizes assumed before a terminal has been asked: an 80x24 grid of 10x20
@@ -34,6 +35,17 @@ void sc_term_query_pixel_size(void);
 
 /* Records a reply and recomputes cell_w/cell_h.  Returns 1 if they changed. */
 int  sc_term_set_pixel_size(sc_term *t, int px_w, int px_h);
+
+/* Fixes the cell size and makes the terminal's own answer stop mattering.
+   For a terminal that reports the wrong size and draws what it is given --
+   not for one that reports a nominal size and scales to match, where the
+   reported size is the right thing to draw for and forcing the true one makes
+   the picture worse.  Windows Terminal is the second kind; see
+   docs/TESTING.md, which has the measurements. */
+void sc_term_force_cell(sc_term *t, int cell_w, int cell_h);
+
+/* Whether the cell size was forced rather than measured. */
+int  sc_term_cell_forced(const sc_term *t);
 
 /* What the terminal admitted to when asked. */
 typedef struct {

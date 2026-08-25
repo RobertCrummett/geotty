@@ -138,7 +138,10 @@ of them is a rewrite.
 
 **Exit:** on WezTerm, Windows Terminal and one SSH session, every backend draws
 correctly at three window sizes, and the sizing, resize and path defects are
-closed.
+closed. **Two of the three.** WezTerm and Windows Terminal are both verified by
+photograph, and they need different backends -- iTerm2 and Sixel respectively --
+both chosen without being told. An SSH session is still unverified, and is where
+the capability probe has the least to go on.
 
 ### Phase B — Real data
 
@@ -285,6 +288,11 @@ this file is version-controlled.
   abnormal one leaves the image on the terminal.
 - **No sextant capability probe**, so three times the detail sits behind a
   manual switch.
+- **On Windows Terminal the frame is drawn at fewer samples than the display
+  can show** -- 1200x580 for a 1718x877 window -- because ConPTY answers the
+  size queries itself with a nominal 10x20 cell. The geometry is right, since
+  the terminal scales to match; the picture is just softer than it needs to be,
+  and there is no channel left to ask through.
 - **`passthru` reports drawn/not-drawn from the cursor position**, which ConPTY
   answers itself, so those verdicts are meaningless on Windows. The
   sequence-class round trip it also measures is sound.

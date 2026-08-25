@@ -15,6 +15,7 @@ static const char USAGE[] =
     "\n"
     "  --gfx BACKEND     kitty, sixel, iterm, sextant or ansi\n"
     "  --band N          band of a multi-band dataset (from 1)\n"
+    "  --cell WxH        pixels per cell, if the terminal reports it wrongly\n"
     "  --zoom SCALE      raster pixels per screen pixel (default: fit)\n"
     "  --render FILE.png write one frame and exit, no terminal needed\n"
     "  --size WxH        pixels for --render (default 1200x800)\n"
@@ -73,6 +74,14 @@ int main(int argc, char **argv)
             cfg.gfx_name = argv[++i];
         } else if (strcmp(arg, "--cmap") == 0 && i + 1 < argc) {
             cfg.cmap_name = argv[++i];
+        } else if (strcmp(arg, "--cell") == 0 && i + 1 < argc) {
+            double cw, ch;
+            if (parse_pair(argv[++i], &cw, &ch) != 0 || cw < 2 || ch < 2) {
+                fprintf(stderr, "rv: --cell wants WxH in pixels\n");
+                return 2;
+            }
+            cfg.cell_w = (int)cw;
+            cfg.cell_h = (int)ch;
         } else if (strcmp(arg, "--zoom") == 0 && i + 1 < argc) {
             cfg.zoom = atof(argv[++i]);
             if (!(cfg.zoom > 0.0)) {

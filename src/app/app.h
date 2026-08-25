@@ -33,6 +33,7 @@ typedef struct {
     double      goto_x, goto_y;   /* the file's own coordinates */
     const char *render_to;        /* write one frame here and exit    */
     int         render_w, render_h;  /* its size in pixels, not cells */
+    int         cell_w, cell_h;   /* override the terminal's answer      */
     double      zoom;             /* raster pixels per screen pixel; 0 = fit */
     int         have_goto_ll;
     double      goto_lon, goto_lat;   /* degrees, if that is how it was given */
@@ -52,6 +53,7 @@ typedef struct {
     enum { SC_PANEL_NONE = 0, SC_PANEL_INFO, SC_PANEL_HELP } panel;
     int           colorbar;       /* the colour scale is drawn      */
     double        clip_lo, clip_hi;  /* percentiles `a` stretches to */
+    int           cfg_cell_w, cfg_cell_h;  /* from --cell, 0 if not given */
 
     sc_tilecache *cache;
     size_t        cache_bytes;   /* remembered, so a band change can remake it */

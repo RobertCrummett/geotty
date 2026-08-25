@@ -85,9 +85,22 @@ void sc_term_query_pixel_size(void)
     raw_write(q, sizeof q - 1);
 }
 
+void sc_term_force_cell(sc_term *t, int cell_w, int cell_h)
+{
+    if (cell_w < 2 || cell_h < 2) return;
+    t->cell_w = cell_w;
+    t->cell_h = cell_h;
+    t->cell_forced = 1;
+    sc_log("cell size forced to %dx%d", cell_w, cell_h);
+}
+
+int sc_term_cell_forced(const sc_term *t) { return t->cell_forced; }
+
 int sc_term_set_pixel_size(sc_term *t, int px_w, int px_h)
 {
     int cw, ch;
+
+    if (t->cell_forced) return 0;    /* the caller knows better */
 
     if (px_w <= 0 || px_h <= 0 || t->cols <= 0 || t->rows <= 0) {
         sc_log("pixelsize rejected: %dx%d px over %dx%d cells",

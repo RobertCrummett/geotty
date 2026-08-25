@@ -318,6 +318,29 @@ int sc_app_command(sc_app *a, const char *line)
         status(a, "wrote %s  (%dx%d)", rest, a->img.w, a->img.h);
         return 0;
     }
+    if (strcmp(verb, "cell") == 0) {
+        double cw, ch;
+        char  *sp2;
+
+        if (!*rest) {
+            status(a, "cell %dx%d%s", a->term.cell_w, a->term.cell_h,
+                   sc_term_cell_forced(&a->term) ? " (set by hand)"
+                                                 : " (from the terminal)");
+            return 0;
+        }
+        sp2 = strchr((char *)rest, 'x');
+        if (!sp2) sp2 = strchr((char *)rest, ' ');
+        if (!sp2 || parse_double(rest, &cw) != 0 ||
+            parse_double(sp2 + 1, &ch) != 0 || cw < 2 || ch < 2) {
+            status(a, "usage: cell WxH   (pixels per character cell)");
+            return -1;
+        }
+        sc_term_force_cell(&a->term, (int)cw, (int)ch);
+        sync_cell_size(a);
+        a->dirty = 1;
+        status(a, "cell %dx%d", (int)cw, (int)ch);
+        return 0;
+    }
     if (strcmp(verb, "bar") == 0) {
         if (strcmp(rest, "on") == 0)       a->colorbar = 1;
         else if (strcmp(rest, "off") == 0) a->colorbar = 0;
@@ -1038,6 +1061,8 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
     a->colorbar = 1;
     a->clip_lo = 2.0;
     a->clip_hi = 98.0;
+    a->cfg_cell_w = cfg->cell_w;
+    a->cfg_cell_h = cfg->cell_h;
 
     sc_input_init(&a->input);
     sc_view_init(&a->view, w, h);
@@ -1105,6 +1130,8 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
     /* Ask before drawing.  A terminal that does not answer the graphics query
        will not show a Kitty image either, and a viewer that renders nothing
        at all is far worse than one that falls back to half-blocks. */
+    if (a->cfg_cell_w > 0 && a->cfg_cell_h > 0)
+        sc_term_force_cell(&a->term, a->cfg_cell_w, a->cfg_cell_h);
     sc_term_probe(&a->term, &a->caps, 250);
     if (!a->gfx_explicit && !a->caps.graphics &&
         strcmp(a->gfx->name, "kitty") == 0) {
@@ -1119,26 +1146,38 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
            thing to a capability query this protocol has: there is nothing to
            ask, because a terminal that ignores the sequence stays silent. */
         const char *prog = getenv("TERM_PROGRAM");
-        int osc_images = prog && (strcmp(prog, "WezTerm") == 0 ||
-                                  strcmp(prog, "iTerm.app") == 0);
-        sc_gfx *g = osc_images    ? sc_gfx_iterm_create()
-                  : a->caps.sixel ? sc_gfx_sixel_create()
+        /* Windows Terminal names itself here and nowhere else.  It matters
+           because TERM_PROGRAM is inherited by every child process: start
+           Windows Terminal from a WezTerm shell and it arrives claiming to be
+           WezTerm, and the iTerm2 protocol it does not implement draws a
+           black screen.  A variable that says what terminal you are in is
+           really saying what terminal you were in. */
+        int is_wt = getenv("WT_SESSION") != NULL;
+        int osc_images = !is_wt && prog &&
+                         (strcmp(prog, "WezTerm") == 0 ||
+                          strcmp(prog, "iTerm.app") == 0);
+        /* An advertised capability beats a guess from the environment.  Sixel
+           is announced in the device attributes, by the terminal itself, in
+           reply to a question we asked -- there is nothing stale about it. */
+        sc_gfx *g = a->caps.sixel ? sc_gfx_sixel_create()
+                  : osc_images    ? sc_gfx_iterm_create()
                                   : sc_gfx_ansi_create();
         a->gfx->destroy(a->gfx);
         a->gfx = g;
-        if (osc_images)
+        /* Half-blocks are the safe last resort because nothing can tell us
+           whether the terminal has sextant glyphs, but sextants are three
+           times the detail for the same cost, so say so rather than let it go
+           unused. */
+        if (a->caps.sixel)
+            status(a, "no Kitty graphics here; using Sixel");
+        else if (osc_images)
             status(a, "no Kitty graphics here; using the iTerm2 protocol");
+        else if (a->caps.answered)
+            status(a, "no pixel graphics here; half-blocks "
+                      "(:gfx sextant for 3x the detail)");
         else
-        /* Half-blocks are the safe choice because nothing can tell us whether
-           the terminal has sextant glyphs, but sextants are three times the
-           detail for the same cost, so say so rather than let it go unused. */
-        status(a, a->caps.sixel
-                      ? "no Kitty graphics here; using Sixel"
-                      : (a->caps.answered
-                             ? "no pixel graphics here; half-blocks "
-                               "(:gfx sextant for 3x the detail)"
-                             : "terminal did not answer; half-blocks "
-                               "(:gfx sextant for 3x the detail)"));
+            status(a, "terminal did not answer; half-blocks "
+                      "(:gfx sextant for 3x the detail)");
     }
     /* Said last so it is what the user sees: which backend was chosen is a
        detail, while a dataset that will be slow to look at is not.  The

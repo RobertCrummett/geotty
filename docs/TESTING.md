@@ -295,6 +295,47 @@ It is what turned "the image is too small" into a fifteen-line trace showing
 the pixel-size reply landing 30 ms after the first frame, and the fit never
 being revised.
 
+### Windows Terminal
+
+    tools\shot.ps1 -Terminal wt -Command "build
+v.exe survey.tif"
+
+The harness can drive Windows Terminal as well as WezTerm. Identifying its
+window is the awkward part: there is no equivalent of WezTerm's `--class`, so
+every one of its windows carries `CASCADIA_HOSTING_WINDOW_CLASS`, including
+the user's. `--window -1 new-tab --title scintilla-shot` gives ours a name
+nothing else has, and the match is class *and* title, against a snapshot of
+what already existed.
+
+It also clears the terminal identity it inherited before launching anything.
+That is not tidiness. Started from WezTerm, the harness handed
+`TERM_PROGRAM=WezTerm` to Windows Terminal, the viewer believed it, chose the
+iTerm2 protocol that Windows Terminal does not implement, and drew a black
+screen -- a bug in the measurement that looked exactly like a bug in the
+program.
+
+What the run turned up, all of it worth knowing:
+
+- **Sixel works.** Windows Terminal advertises attribute 4 in its device
+  attributes and draws what we send.
+- **The size queries are answered by ConPTY, not by the terminal.** `CSI 14 t`
+  says 1200x600 for a 120x30 grid and `CSI 16 t` says a 10x20 cell, whatever
+  the font really is -- here the real cell is 14.3x30.2. ConPTY cannot know
+  the font metrics, and it answers rather than forwarding.
+- **That is self-consistent, so the picture is correct anyway.** The terminal
+  scales a Sixel image by the ratio between its real cell and the nominal one,
+  so a frame drawn for the reported 1200x580 fills the window exactly. A
+  square raster measures square: 812x804.
+- **Which makes `--cell` a footgun there.** Forcing the true 14x30 produces a
+  frame the terminal then scales *again*, and the same square raster comes out
+  1109x804 -- stretched by a third and clipped. The override is for a terminal
+  that reports the wrong size and does not rescale; Windows Terminal is not
+  one.
+
+The cost that does remain is resolution: the frame is drawn at 1200x580
+samples for a display showing 1718x877, so it is softer than it needs to be,
+and there is no way to ask for better through a channel ConPTY answers itself.
+
 ### What has been looked at
 
 WezTerm on Windows 11, a 3000x2400 survey raster, at a full window (80x24
@@ -306,7 +347,11 @@ cells) and after resizing to 900x700 pixels:
 | sextant | correct     | correct      | 1:47 where half-blocks manage 1:94 |
 | ansi    | correct     | correct      | |
 | kitty   | nothing     | nothing      | APC never reaches the terminal through ConPTY |
-| sixel   | nothing     | nothing      | DCS likewise |
+| sixel   | nothing     | nothing      | DCS likewise -- on WezTerm; see above |
+
+On Windows Terminal, chosen automatically: Sixel, correct, square, filling the
+window. The two terminals need different backends and both are picked without
+being told.
 
 `termcheck --gfx iterm` draws its pattern in exactly the rows it claims and
 leaves all five status lines uncovered.

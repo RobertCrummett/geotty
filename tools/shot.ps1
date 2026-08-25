@@ -27,7 +27,8 @@ param(
     [int]$Cols    = 0,          # 0 = let WezTerm choose a size that fits
     [int]$Rows    = 0,
     [string]$Keys = "",         # sent after the wait, before the capture
-    [string]$Resize = ""        # "WxH" in pixels, applied before the capture
+    [string]$Resize = "",       # "WxH" in pixels, applied before the capture
+    [string]$Terminal = "wezterm"   # or "wt" for Windows Terminal
 )
 
 $ErrorActionPreference = "Stop"
@@ -54,18 +55,32 @@ public class W {
     [DllImport("user32.dll")] public static extern IntPtr PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr p);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
     delegate bool EnumProc(IntPtr h, IntPtr p);
     [StructLayout(LayoutKind.Sequential)] public struct R {
         public int Left, Top, Right, Bottom;
     }
-    // Every visible top-level window carrying the given class.
-    public static List<IntPtr> ByClass(string want) {
+    // Every visible top-level window carrying the given class, optionally
+    // narrowed to those whose title contains `title`.  WezTerm can be given a
+    // class of its own and so needs no title; Windows Terminal shares one
+    // class with every window the user already has open, so there the title is
+    // the only thing that distinguishes ours -- and getting that wrong would
+    // mean photographing, and later closing, somebody else's session.
+    public static List<IntPtr> ByClass(string want, string title) {
         var hits = new List<IntPtr>();
         EnumWindows((h, p) => {
             if (IsWindowVisible(h)) {
                 var c = new StringBuilder(256);
                 GetClassNameW(h, c, 256);
-                if (c.ToString() == want) hits.Add(h);
+                if (c.ToString() == want) {
+                    if (title == null || title.Length == 0) {
+                        hits.Add(h);
+                    } else {
+                        var t = new StringBuilder(512);
+                        GetWindowTextW(h, t, 512);
+                        if (t.ToString().Contains(title)) hits.Add(h);
+                    }
+                }
             }
             return true;
         }, IntPtr.Zero);
@@ -74,39 +89,72 @@ public class W {
 }
 "@
 
-# wezterm-gui.exe, not wezterm.exe.  The latter asks the running instance to do
-# the work and exits, which can leave a tab inside a window we do not own.
-$wez = "C:\Program Files\WezTerm\wezterm-gui.exe"
-if (-not (Test-Path $wez)) { throw "wezterm-gui not found at $wez" }
+if ($Terminal -eq "wezterm") {
+    # wezterm-gui.exe, not wezterm.exe.  The latter asks the running instance to
+    # do the work and exits, which can leave a tab inside a window we do not own.
+    $exe = "C:\Program Files\WezTerm\wezterm-gui.exe"
+    if (-not (Test-Path $exe)) { throw "wezterm-gui not found at $exe" }
+    $winclass = $CLASS
+    $wintitle = ""
 
-# --config is a global option and has to precede the subcommand.  Forcing a grid
-# larger than the screen can hold is worse than useless: the program is told it
-# has columns that are not there, its status line overruns, and the scroll that
-# follows walks any image off the top of the screen.  Ask only when asked.
-$wargs = @()
-if ($Cols -gt 0) { $wargs += @("--config", "initial_cols=$Cols") }
-if ($Rows -gt 0) { $wargs += @("--config", "initial_rows=$Rows") }
-$wargs += @("start", "--class", $CLASS,
-            "--cwd", (Get-Location).Path,
-            "--", "cmd.exe", "/c", $Command)
+    # --config is a global option and has to precede the subcommand.  Forcing a
+    # grid larger than the screen can hold is worse than useless: the program is
+    # told it has columns that are not there, its status line overruns, and the
+    # scroll that follows walks any image off the top of the screen.  Ask only
+    # when asked.
+    $wargs = @()
+    if ($Cols -gt 0) { $wargs += @("--config", "initial_cols=$Cols") }
+    if ($Rows -gt 0) { $wargs += @("--config", "initial_rows=$Rows") }
+    $wargs += @("start", "--class", $CLASS,
+                "--cwd", (Get-Location).Path,
+                "--", "cmd.exe", "/c", $Command)
+} elseif ($Terminal -eq "wt") {
+    # Windows Terminal has no equivalent of --class: every one of its windows
+    # carries the same one, including the user's.  --window -1 forces a new
+    # window rather than a tab in an existing one, and --title gives it a name
+    # nothing else will have, which is what makes the match safe.
+    $exe = "wt.exe"
+    $winclass = "CASCADIA_HOSTING_WINDOW_CLASS"
+    $wintitle = $CLASS
+    $wargs = @("--window", "-1", "new-tab", "--title", $CLASS,
+               "--startingDirectory", (Get-Location).Path,
+               "cmd.exe", "/c", $Command)
+} else {
+    throw "-Terminal must be wezterm or wt"
+}
+
+# The terminal being launched sets its own identity; the one this script was
+# started from must not leak into it.  Without this, running the harness from
+# WezTerm hands TERM_PROGRAM=WezTerm to Windows Terminal, the program under
+# test believes it, picks a protocol Windows Terminal does not implement, and
+# draws a black screen -- a bug in the measurement that looks exactly like a
+# bug in the program.
+foreach ($v in @("TERM_PROGRAM", "TERM_PROGRAM_VERSION", "TERM",
+                 "WEZTERM_PANE", "WEZTERM_UNIX_SOCKET", "WEZTERM_EXECUTABLE",
+                 "WT_SESSION", "WT_PROFILE_ID", "COLORTERM")) {
+    Remove-Item "env:$v" -ErrorAction SilentlyContinue
+}
 
 # Opt in to real pixels before anything measures or captures.  -4 is
 # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2; it fails harmlessly on a display
 # at 100%, where there is nothing to correct.
 try { [void][W]::SetProcessDpiAwarenessContext([IntPtr](-4)) } catch { }
 
-$before = [W]::ByClass($CLASS)
-$proc = Start-Process -FilePath $wez -ArgumentList $wargs -PassThru
+$before = [W]::ByClass($winclass, $wintitle)
+$proc = Start-Process -FilePath $exe -ArgumentList $wargs -PassThru
 
 # Poll for the window rather than sleeping a fixed time and hoping.
 $hwnd = [IntPtr]::Zero
 $deadline = (Get-Date).AddSeconds(20)
 while ((Get-Date) -lt $deadline) {
-    $now = [W]::ByClass($CLASS) | Where-Object { $before -notcontains $_ }
+    $now = [W]::ByClass($winclass, $wintitle) |
+           Where-Object { $before -notcontains $_ }
     if ($now) { $hwnd = @($now)[-1]; break }
     Start-Sleep -Milliseconds 200
 }
-if ($hwnd -eq [IntPtr]::Zero) { throw "no window with class $CLASS appeared" }
+if ($hwnd -eq [IntPtr]::Zero) {
+    throw "no new $Terminal window matching class $winclass appeared"
+}
 
 Start-Sleep -Seconds $Wait
 

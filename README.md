@@ -159,12 +159,17 @@ for a 1200x800 view, against nearly three uncompressed.
 Developed against WezTerm on Windows, which supports the Kitty graphics
 protocol, mouse reporting and ConPTY.
 
-At startup `rv` asks the terminal what it supports and picks a backend. On
-Windows that answer is usually "not Kitty", because ConPTY drops the sequences
-before the terminal sees them, so on WezTerm and iTerm2 the iTerm2 inline image
-protocol is chosen instead; failing that, Sixel; failing that, half-block
-characters. `--gfx kitty|sixel|iterm|sextant|ansi` overrides the decision and
-is never second-guessed.
+At startup `rv` asks the terminal what it supports and picks a backend. An
+advertised capability wins: a terminal that lists Sixel in its device
+attributes gets Sixel, which is how Windows Terminal is driven. Failing that,
+a terminal that names itself WezTerm or iTerm2 gets the iTerm2 inline image
+protocol, since ConPTY drops the sequences Kitty graphics is built from before
+the terminal ever sees them. Failing that, half-block characters.
+`--gfx kitty|sixel|iterm|sextant|ansi` overrides the decision and is never
+second-guessed.
+
+Both of those terminals are checked by photograph, and they need different
+backends -- neither has to be told which.
 
 One rule is worth knowing if you are writing anything similar: **an inline
 image is only drawn if the cursor is visible when the sequence arrives.** The
