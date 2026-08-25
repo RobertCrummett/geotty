@@ -69,6 +69,23 @@ static const sc_cmd_doc CMDS[] = {
 {"stats", 2, "",           "what the cache, the terminal and the frames "
                            "are doing",
                             ":st"},
+
+/* The long forms.  Each is the key beside it, spelled out: same behaviour,
+   two spellings, one implementation.  A script and a reader get the sentence;
+   the hands get the letter. */
+{"normal", 3, "KEYS",      "run a key sequence as though it were typed",
+                            ":nor 10jv5l5ja"},
+{"pan",   2, "DIR [N]",    "left, down, up or right -- h j k l",
+                            ":pa right 10"},
+{"invert", 3, "[on|off]",  "invert the colormap -- i",       ":inv"},
+{"contrast", 3, "WHAT [N]", "narrow, widen, down or up -- [ ] { }",
+                            ":con narrow 3"},
+{"mark",  1, "KEY",        "set a mark here -- m{key}",      ":m a"},
+{"jump",  1, "KEY",        "go to a mark -- '{key}",         ":j a"},
+{"marks", 5, "",           "which marks are set",            ":marks"},
+{"region", 2, "[on|off]",  "the selection box -- v",         ":re on"},
+{"probe", 3, "centre|COL ROW", "where the value readout points -- x",
+                            ":pro 2048 1024"},
 };
 
 /* ----------------------------------------------------------------- keys */
@@ -377,6 +394,56 @@ static const sc_help_topic TOPICS[] = {
 "\n"
 "Nodata is left out of every number.\n"},
 
+{"language", 2, "Keys and commands are one thing",
+"Everything has two spellings.  A key, for the hands; a command, which says\n"
+"what it does.  They are not two implementations -- every long form is\n"
+"written as \"press this key\", so they cannot disagree about what happens.\n"
+"\n"
+"    h j k l          :pan left|down|up|right [N]\n"
+"    =  -             :zoom in|out [N]      (:zoom SCALE still sets one)\n"
+"    c  C             :cmap next|prev       (:cmap NAME still names one)\n"
+"    i                :invert [on|off]\n"
+"    [ ] { }          :contrast narrow|widen|down|up [N]\n"
+"    m{key} \'{key}    :mark KEY  :jump KEY  :marks\n"
+"    v                :region [on|off]\n"
+"    x                :probe centre   or   :probe COL ROW\n"
+"    gg  G            :fit  :zoom 1\n"
+"    a  A             :auto [LOW HIGH]  :full\n"
+"    b  d             :bar  :hist\n"
+"    tab  w           :next  :swipe\n"
+"\n"
+"The join between them is :normal, which presses keys:\n"
+"\n"
+"    :normal 10j              ten steps down\n"
+"    :nor v8l6ja              select a box and stretch the contrast to it\n"
+"\n"
+"so a command can reach anything a key can, and a key can reach anything a\n"
+"command can by typing it.  Neither half is the poor relation.\n"
+"\n"
+"A key sequence has to survive a shell, a command line and a C string, none\n"
+"of which can carry an Escape.  So:\n"
+"\n"
+"    \\e   Escape          \\t   Tab\n"
+"    \\r   Enter           \\\\   a backslash\n"
+"    \\xNN any byte        -- \\x06 is Ctrl-F, one page down\n"
+"\n"
+"Like vim, :normal finishes what it starts: a sequence that leaves a\n"
+"half-typed command line or a pending mark has those abandoned rather than\n"
+"handed to whoever ran it.\n"
+"\n"
+"From outside, --keys is the same thing, and --cmd is the : line:\n"
+"\n"
+"    rv --keys 10jv8l6ja --render fig.png survey.tif\n"
+"    rv --cmd \"pan down 10\" --cmd \"auto 5 95\" --render fig.png survey.tif\n"
+"\n"
+"Both are repeatable and run in the order given, before the first frame.\n"
+"That is what lets a script -- or a program driving this one -- reach every\n"
+"part of the viewer without a terminal: set it up, render it, look at the\n"
+"PNG.  See :h options.\n"
+"\n"
+"Counts multiply and `.` repeats, everywhere, in both spellings: 10j and\n"
+":pan down 10 are the same instruction.  See :h count.\n"},
+
 {"commands", 3, "The command line",
 "`:` opens it.  Enter runs, Escape abandons, Backspace on an empty line\n"
 "leaves.  Tab completes.\n"
@@ -412,6 +479,8 @@ static const sc_help_topic TOPICS[] = {
 "                        reports it wrongly\n"
 "    --cmd COMMAND       run a : command before the first frame; may be\n"
 "                        given more than once\n"
+"    --keys KEYS         press keys before the first frame; the same thing\n"
+"                        as --cmd \"normal KEYS\", and repeatable too\n"
 "    --render FILE.png   write one frame and exit; no terminal needed\n"
 "    --size WxH          pixel size for --render, default 1200x800\n"
 "    --help [TOPIC]      print this manual, or one topic of it, and exit\n"

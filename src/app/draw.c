@@ -393,10 +393,11 @@ static void draw_status(sc_app *a, sc_buf *out)
            terminal cut the statistics off entirely -- which are the reason
            anybody drew the box. */
         if (a->vstats.n < 1)
-            snprintf(left, sizeof left, "region %s  nothing inside", dims);
+            snprintf(left, sizeof left, "-- REGION --  %s  nothing inside",
+                     dims);
         else
             snprintf(left, sizeof left,
-                     "region %s  min %.5g  mean %.5g  max %.5g  n=%d%s%s"
+                     "-- REGION --  %s  min %.5g  mean %.5g  max %.5g  n=%d%s%s"
                      "   a z o v",
                      dims, a->vstats.min, a->vstats.mean, a->vstats.max,
                      a->vstats.n, ground[0] ? "  " : "", ground);

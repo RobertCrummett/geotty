@@ -2109,6 +2109,175 @@ static void test_open_close(void)
     remove(TMPFILE2);
 }
 
+
+/* The two spellings are one behaviour.
+ *
+ * Every key has a long-form command and every long form is implemented by
+ * pressing the key, so the interesting assertion is not that each works but
+ * that each pair agrees -- which is what stops the two drifting. */
+static void test_language(void)
+{
+    sc_app a;
+    double cx, cy, scale;
+    const sc_colormap *cm;
+
+    sc_test_group("keys and their long forms");
+    if (open_app(&a) != 0) return;
+
+    keys(&a, "gg");
+    keys(&a, "x");
+
+    /* :pan is hjkl. */
+    cx = a.view.cx;
+    keys(&a, "5l");
+    scale = a.view.cx - cx;                 /* five steps, whatever they are */
+    a.view.cx = cx;
+    CHECK(sc_app_command(&a, "pan right 5") == 0);
+    CHECK_NEAR(a.view.cx - cx, scale, 1e-9);
+
+    a.view.cx = cx;
+    CHECK(sc_app_command(&a, "pa l 5") == 0);   /* the letter spellings too */
+    CHECK_NEAR(a.view.cx - cx, scale, 1e-9);
+
+    cy = a.view.cy;
+    CHECK(sc_app_command(&a, "pan down") == 0);
+    CHECK(a.view.cy > cy);
+    CHECK(sc_app_command(&a, "pan up") == 0);
+    CHECK_NEAR(a.view.cy, cy, 1e-9);
+
+    CHECK(sc_app_command(&a, "pan sideways") == -1);
+    CHECK(sc_app_command(&a, "pan") == -1);
+
+    /* :zoom in|out is = and -, and :zoom SCALE still means a scale. */
+    keys(&a, "G");
+    scale = a.view.scale;
+    CHECK(sc_app_command(&a, "zoom in 2") == 0);
+    CHECK(a.view.scale < scale);
+    CHECK(sc_app_command(&a, "zoom out 2") == 0);
+    CHECK_NEAR(a.view.scale, scale, 1e-9);
+    CHECK(sc_app_command(&a, "zoom 4") == 0);
+    CHECK_NEAR(a.view.scale, 4.0, 1e-12);
+
+    /* :cmap next|prev is c and C, and :cmap NAME still names one. */
+    cm = a.cmap;
+    CHECK(sc_app_command(&a, "cmap next") == 0);
+    CHECK(a.cmap != cm);
+    CHECK(sc_app_command(&a, "cmap prev") == 0);
+    CHECK(a.cmap == cm);
+    CHECK(sc_app_command(&a, "cmap magma") == 0);
+    CHECK(strcmp(a.cmap->name, "magma") == 0);
+
+    /* :invert is i. */
+    CHECK(a.invert == 0);
+    CHECK(sc_app_command(&a, "invert") == 0);
+    CHECK(a.invert == 1);
+    CHECK(sc_app_command(&a, "invert on") == 0);
+    CHECK(a.invert == 1);                       /* already on, still on */
+    CHECK(sc_app_command(&a, "inv off") == 0);
+    CHECK(a.invert == 0);
+
+    /* :contrast is [ ] { }. */
+    CHECK(sc_app_command(&a, "range 0 100") == 0);
+    CHECK(sc_app_command(&a, "contrast narrow") == 0);
+    CHECK(a.vmax - a.vmin < 100.0);
+    CHECK(sc_app_command(&a, "con widen") == 0);
+    CHECK_NEAR(a.vmax - a.vmin, 100.0, 1e-9);
+    CHECK(sc_app_command(&a, "contrast sideways") == -1);
+
+    /* :mark and :jump are m and '. */
+    CHECK(sc_app_command(&a, "zoom 2") == 0);
+    a.view.cx = 60; a.view.cy = 70;
+    CHECK(sc_app_command(&a, "mark q") == 0);
+    keys(&a, "10l10j");
+    CHECK(a.view.cx != 60);
+    CHECK(sc_app_command(&a, "jump q") == 0);
+    CHECK_NEAR(a.view.cx, 60, 1e-9);
+    CHECK_NEAR(a.view.cy, 70, 1e-9);
+
+    /* And they agree with the keys they stand for. */
+    keys(&a, "'q");
+    CHECK_NEAR(a.view.cx, 60, 1e-9);
+
+    CHECK(sc_app_command(&a, "jump Z") == -1);      /* not set */
+    CHECK(sc_app_command(&a, "mark") == -1);        /* needs a key */
+    CHECK(sc_app_command(&a, "mark ab") == -1);     /* exactly one */
+
+    /* :marks says which are set, which nothing else can tell you. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "marks") == 0);
+    CHECK(strchr(a.status, 'q') != NULL);
+
+    /* :region is v. */
+    CHECK(a.visual == 0);
+    CHECK(sc_app_command(&a, "region on") == 0);
+    CHECK(a.visual == 1);
+    CHECK(sc_app_command(&a, "re off") == 0);
+    CHECK(a.visual == 0);
+
+    /* :probe centre is x; :probe COL ROW puts the readout somewhere. */
+    a.probe_from_mouse = 1;
+    CHECK(sc_app_command(&a, "probe centre") == 0);
+    CHECK(a.probe_from_mouse == 0);
+    CHECK(sc_app_command(&a, "pro 60 70") == 0);
+    CHECK(a.probe_from_mouse == 1);
+    {
+        double rx, ry;
+        sc_view_to_raster(&a.view, a.probe_sx, a.probe_sy, &rx, &ry);
+        CHECK_NEAR(rx, 60, 2.0);
+        CHECK_NEAR(ry, 70, 2.0);
+    }
+    CHECK(sc_app_command(&a, "probe sideways") == -1);
+
+    /* :normal presses keys, and a count reaches them. */
+    keys(&a, "gg");
+    cx = a.view.cx;
+    keys(&a, "3l");
+    scale = a.view.cx - cx;
+    a.view.cx = cx;
+    CHECK(sc_app_command(&a, "normal 3l") == 0);
+    CHECK_NEAR(a.view.cx - cx, scale, 1e-9);
+
+    /* Escapes reach the parser: \x1b leaves region mode. */
+    CHECK(sc_app_command(&a, "region on") == 0);
+    CHECK(a.visual == 1);
+    CHECK(sc_app_command(&a, "normal \\e") == 0);
+    CHECK(a.visual == 0);
+
+    /* \x06 is Ctrl-F, one page down. */
+    keys(&a, "G");
+    a.view.cy = 128;
+    keys(&a, "\x06");
+    cy = a.view.cy;
+    a.view.cy = 128;
+    CHECK(sc_app_command(&a, "normal \\x06") == 0);
+    CHECK_NEAR(a.view.cy, cy, 1e-9);
+
+    /* An incomplete sequence is finished rather than handed back: a
+       half-typed command line, a pending mark or a dangling count is
+       state the caller did not ask for.  vim's :normal aborts the same
+       way and for the same reason. */
+    CHECK(sc_app_command(&a, "normal :cmap magm") == 0);
+    CHECK(a.cmd_mode == 0);
+    CHECK(a.cmdlen == 0);
+    CHECK(sc_app_command(&a, "normal m") == 0);
+    CHECK(a.pending_op == 0);
+    CHECK(sc_app_command(&a, "normal 25") == 0);
+    CHECK(a.count == 0);
+
+    /* Commands calling keys calling commands is allowed two deep and
+       then refused, rather than looping until the stack runs out.  The
+       inner carriage return is escaped twice, so the outer level
+       unescapes one backslash and passes a live \\r down to the next. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a,
+                         "normal :normal :normal l\\\\r\\r") == 0);
+    CHECK(strstr(a.status, "too deep") != NULL);
+
+    CHECK(sc_app_command(&a, "normal") == -1);
+
+    sc_app_close(&a);
+}
+
 void sc_tests_interaction(void)
 {
     write_ramp(TMPFILE, 256, 256);
@@ -2125,6 +2294,7 @@ void sc_tests_interaction(void)
     test_cmd_option();
     test_diff();
     test_open_close();
+    test_language();
     test_quit();
     test_mouse();
     test_headless_render();

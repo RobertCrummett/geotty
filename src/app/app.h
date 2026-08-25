@@ -173,6 +173,7 @@ typedef struct {
     int  rep_ch, rep_mods, rep_count;
     int  pending_op;     /* 'g', 'm' or '\'' awaiting a second key */
     int  cmd_mode;       /* typing a : command                    */
+    int  normal_depth;   /* :normal running keys, to stop a loop  */
     char cmdline[128];
     int  cmdlen;
 

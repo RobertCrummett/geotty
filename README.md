@@ -186,6 +186,33 @@ to an agent -- with no terminal involved:
     rv --help motion     one topic
     rv --help all        the whole manual, end to end
 
+## Keys and commands are one thing
+
+Everything has two spellings: a key for the hands, and a command that says
+what it does. They are not two implementations -- **every long form is written
+as "press this key"**, so they cannot disagree about what happens.
+
+| key | command |
+|---|---|
+| `h j k l` | `:pan left\|down\|up\|right [N]` |
+| `=` `-` | `:zoom in\|out [N]` (`:zoom SCALE` still sets one) |
+| `c` `C` | `:cmap next\|prev` (`:cmap NAME` still names one) |
+| `i` | `:invert [on\|off]` |
+| `[` `]` `{` `}` | `:contrast narrow\|widen\|down\|up [N]` |
+| `m{key}` `'{key}` | `:mark KEY` `:jump KEY` `:marks` |
+| `v` | `:region [on\|off]` |
+| `x` | `:probe centre` or `:probe COL ROW` |
+
+The join between them is `:normal`, which presses keys:
+
+    :normal 10j        ten steps down
+    :nor v8l6ja        select a box and stretch the contrast to it
+
+so a command can reach anything a key can, and a key can reach anything a
+command can by typing it. Like vim, `:normal` finishes what it starts -- a
+sequence that leaves a half-typed command line has it abandoned rather than
+handed to whoever ran it.
+
 ## Commands
 
 Commands abbreviate the way vim's do: each declares how few characters may
@@ -199,6 +226,10 @@ too short lists what it could have meant rather than guessing.
     :n[ext]  :p[rev]  :ds N   move between open datasets
     :o[pen] FILE              open another dataset and show it
     :cl[ose]                  close the one being shown
+    :nor[mal] KEYS            press keys, as though typed
+    :pa[n] DIR [N]            :zoom in|out [N]     :cmap next|prev
+    :inv[ert]                 :con[trast] WHAT [N] :re[gion]
+    :m[ark] K  :j[ump] K      :marks               :pro[be] centre|COL ROW
     :swipe [on|off|0..1]      compare two of them across a line
     :di[ff] [on|off]          one dataset minus the next
     :r[ange] MIN MAX          set the colour range explicitly
@@ -236,6 +267,7 @@ too short lists what it could have meant rather than guessing.
     --workers N       tile reader threads (default 2, 0 = synchronous)
     --goto X,Y        open centred there; 27.3S,147.3E works too
     --cmd COMMAND     run a : command before the first frame; repeatable
+    --keys KEYS       press keys before the first frame; repeatable
     --help [TOPIC]    print the manual, or one topic of it
 
 `rv --help options` is the authoritative list -- it is printed from the same
@@ -280,6 +312,7 @@ difference between them.
     rv --render survey.png --size 1600x1000 --cmap magma survey.tif
     rv --render detail.png --goto 27.5S,147.5E --zoom 1 survey.tif
     rv --render fig.png --cmd "auto 5 95" --cmd "hist on" survey.tif
+    rv --render fig.png --keys "10jv8l6ja" survey.tif
 
 `--cmd` runs anything the `:` line accepts, which is what stops `--render`
 needing an option per feature: whatever the viewer can show, a script can write

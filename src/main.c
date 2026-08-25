@@ -103,6 +103,21 @@ int main(int argc, char **argv)
             cfg.swipe = 1;
         } else if (strcmp(arg, "--diff") == 0) {
             cfg.diff = 1;
+        } else if (strcmp(arg, "--keys") == 0 && i + 1 < argc) {
+            /* Sugar for --cmd "normal ...", because driving a viewer from a
+               script is mostly keys and spelling that out every time reads
+               badly. */
+            if (cfg.ncmds >= SC_MAX_CMDS) {
+                fprintf(stderr, "rv: at most %d --cmd/--keys options\n",
+                        SC_MAX_CMDS);
+                return 2;
+            }
+            {
+                static char buf[SC_MAX_CMDS][512];
+                int slot = cfg.ncmds;
+                snprintf(buf[slot], sizeof buf[slot], "normal %s", argv[++i]);
+                cfg.cmds[cfg.ncmds++] = buf[slot];
+            }
         } else if (strcmp(arg, "--cmd") == 0 && i + 1 < argc) {
             if (cfg.ncmds >= SC_MAX_CMDS) {
                 fprintf(stderr, "rv: at most %d --cmd options\n", SC_MAX_CMDS);

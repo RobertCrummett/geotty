@@ -1,5 +1,6 @@
 #include "app/app.h"
 
+#include <ctype.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -411,6 +412,94 @@ static int open_help(sc_app *a, const char *topic)
     return 0;
 }
 
+static void handle_char(sc_app *a, int ch, int mods);
+static void handle_event(sc_app *a, const sc_input_event *ev);
+
+/* Turns the escapes a key string may carry into the bytes they stand for.
+ *
+ * A key sequence has to survive a shell, a command line and a C string, none
+ * of which can carry an Escape byte.  \e \r \n \t and \\ cover what is typed
+ * by hand; \xNN covers the rest, which is how a control key is written --
+ * Ctrl-F is \x06.  Returns the number of bytes produced. */
+static int unescape_keys(const char *src, char *out, int outsz)
+{
+    int n = 0;
+
+    while (*src && n < outsz) {
+        if (*src != '\\') { out[n++] = *src++; continue; }
+        src++;
+        switch (*src) {
+        case 'e':  out[n++] = 0x1b; src++; break;
+        case 'r':  out[n++] = '\r'; src++; break;
+        case 'n':  out[n++] = '\n'; src++; break;
+        case 't':  out[n++] = '\t'; src++; break;
+        case '\\': out[n++] = '\\'; src++; break;
+        case 'x': {
+            int v = 0, k = 0;
+            src++;
+            while (k < 2 && isxdigit((unsigned char)*src)) {
+                int d = *src;
+                d = d <= '9' ? d - '0' : (d | 32) - 'a' + 10;
+                v = v * 16 + d;
+                src++;
+                k++;
+            }
+            if (k) out[n++] = (char)v;
+            break;
+        }
+        case 0:    out[n++] = '\\'; break;
+        default:   out[n++] = *src++; break;   /* \q is q */
+        }
+    }
+    return n;
+}
+
+/* Runs a key sequence as though it had been typed.
+ *
+ * Through its own parser rather than the application's: the application's is
+ * mid-parse whenever this is reached -- the Enter that submitted the command
+ * came out of it -- and handing it more bytes would interleave two sequences.
+ *
+ * This is the join between the two halves of the vocabulary.  Every key has a
+ * command, and this gives every command the keys, so neither is the poor
+ * relation of the other and a script can reach all of it. */
+static void run_keys(sc_app *a, const char *keys)
+{
+    sc_input       in;
+    sc_input_event ev;
+    char           bytes[512];
+    int            n;
+
+    /* :normal that runs a :normal that runs a :normal is a loop written by
+       accident rather than a use anybody has.  Two deep is enough for a
+       command that calls one. */
+    if (a->normal_depth >= 2) {
+        status(a, "normal: nested too deep");
+        return;
+    }
+    a->normal_depth++;
+
+    n = unescape_keys(keys, bytes, (int)sizeof bytes);
+    sc_input_init(&in);
+    sc_input_feed(&in, bytes, n);
+    while (sc_input_next(&in, &ev)) handle_event(a, &ev);
+    /* A sequence ending in a bare Escape needs the pause to resolve, and
+       there is no pause here -- so supply the end of one. */
+    if (sc_input_timeout(&in, &ev)) handle_event(a, &ev);
+
+    /* Whatever it started, it finishes.  A sequence that leaves a half-typed
+       command line, a pending mark or a dangling count would hand that state
+       to whoever called it, and the caller did not type it.  vim's :normal
+       aborts an incomplete command the same way and for the same reason. */
+    a->cmd_mode = 0;
+    a->cmdlen = 0;
+    a->cmdline[0] = 0;
+    a->pending_op = 0;
+    a->count = 0;
+
+    a->normal_depth--;
+}
+
 int sc_app_command(sc_app *a, const char *line)
 {
     char verb[32];
@@ -457,7 +546,12 @@ int sc_app_command(sc_app *a, const char *line)
         return 0;
     }
     if (strcmp(verb, "cmap") == 0) {
-        const sc_colormap *cm = sc_colormap_by_name(rest);
+        const sc_colormap *cm;
+
+        if (strcmp(rest, "next") == 0) { handle_char(a, 'c', 0); return 0; }
+        if (strcmp(rest, "prev") == 0) { handle_char(a, 'C', 0); return 0; }
+
+        cm = sc_colormap_by_name(rest);
         if (!cm) {
             status(a, "unknown colormap: %s", rest);
             return -1;
@@ -535,8 +629,20 @@ int sc_app_command(sc_app *a, const char *line)
     }
     if (strcmp(verb, "zoom") == 0) {
         double z;
+        char   what[16] = {0};
+        int    steps = 1;
+
+        /* "zoom 4" is a scale; "zoom in 4" is four steps.  Both are the
+           obvious reading of what was typed, so both work. */
+        if (sscanf(rest, "%15s %d", what, &steps) >= 1 &&
+            (strcmp(what, "in") == 0 || strcmp(what, "out") == 0)) {
+            if (sscanf(rest, "%15s %d", what, &steps) < 2) steps = 1;
+            a->count = steps > 0 ? steps : 1;
+            handle_char(a, what[1] == 'n' ? '=' : '-', 0);
+            return 0;
+        }
         if (parse_double(rest, &z) != 0 || z <= 0) {
-            status(a, "usage: zoom SCALE   (raster pixels per screen pixel)");
+            status(a, "usage: zoom SCALE, or zoom in|out [STEPS]");
             return -1;
         }
         a->view.scale = z;
@@ -831,6 +937,137 @@ int sc_app_command(sc_app *a, const char *line)
         save_dataset(a);      /* the slot holds the new cache and range */
         a->dirty = 1;
         status(a, "band %d of %d", want, a->raster->nbands);
+        return 0;
+    }
+    /* Every key has a long form, and every long form is implemented by
+       pressing the key.  One behaviour with two spellings -- a short one for
+       the hands and a self-describing one for a script or a reader -- rather
+       than two implementations that drift. */
+    if (strcmp(verb, "normal") == 0) {
+        if (!*rest) { status(a, "usage: normal KEYS"); return -1; }
+        run_keys(a, rest);
+        return 0;
+    }
+    if (strcmp(verb, "pan") == 0) {
+        static const char DIRS[] = "hjkl";
+        const char *names[] = { "left", "down", "up", "right" };
+        int i, key = 0, steps;
+        char dir[16] = {0};
+
+        if (sscanf(rest, "%15s %d", dir, &steps) < 1) {
+            status(a, "usage: pan left|down|up|right [STEPS]");
+            return -1;
+        }
+        if (sscanf(rest, "%15s %d", dir, &steps) < 2) steps = 1;
+        for (i = 0; i < 4; i++)
+            if (strcmp(dir, names[i]) == 0 ||
+                (dir[1] == 0 && dir[0] == DIRS[i])) key = DIRS[i];
+        if (!key) {
+            status(a, "pan left|down|up|right [STEPS]");
+            return -1;
+        }
+        if (steps < 1) steps = 1;
+        a->count = steps;
+        handle_char(a, key, 0);
+        return 0;
+    }
+    if (strcmp(verb, "invert") == 0) {
+        int want = a->invert;
+        if (strcmp(rest, "on") == 0)       want = 1;
+        else if (strcmp(rest, "off") == 0) want = 0;
+        else if (!*rest)                   want = !a->invert;
+        else { status(a, "invert on | off"); return -1; }
+        if (want != a->invert) handle_char(a, 'i', 0);
+        return 0;
+    }
+    if (strcmp(verb, "contrast") == 0) {
+        const char *names[] = { "narrow", "widen", "down", "up" };
+        static const char KEYS[] = "[]{}";
+        char what[16] = {0};
+        int  i, key = 0, steps;
+
+        if (sscanf(rest, "%15s %d", what, &steps) < 1) {
+            status(a, "usage: contrast narrow|widen|down|up [STEPS]");
+            return -1;
+        }
+        if (sscanf(rest, "%15s %d", what, &steps) < 2) steps = 1;
+        for (i = 0; i < 4; i++)
+            if (strcmp(what, names[i]) == 0) key = KEYS[i];
+        if (!key) {
+            status(a, "contrast narrow|widen|down|up [STEPS]");
+            return -1;
+        }
+        for (i = 0; i < (steps > 0 ? steps : 1); i++) handle_char(a, key, 0);
+        a->dirty = 1;
+        return 0;
+    }
+    if (strcmp(verb, "mark") == 0) {
+        if (!rest[0] || rest[1]) {
+            status(a, "usage: mark KEY   (one character)");
+            return -1;
+        }
+        a->pending_op = 'm';
+        handle_char(a, (unsigned char)rest[0], 0);
+        return 0;
+    }
+    if (strcmp(verb, "jump") == 0) {
+        if (!rest[0] || rest[1]) {
+            status(a, "usage: jump KEY   (one character)");
+            return -1;
+        }
+        a->pending_op = '\'';
+        handle_char(a, (unsigned char)rest[0], 0);
+        return a->status[0] && strstr(a->status, "not set") ? -1 : 0;
+    }
+    if (strcmp(verb, "marks") == 0) {
+        char list[240];
+        int  i, k = 0;
+
+        for (i = 0; i < SC_NMARKS && k < (int)sizeof list - 24; i++) {
+            if (!a->marks[i].set || i <= ' ' || i > '~') continue;
+            k += snprintf(list + k, sizeof list - (size_t)k, "%s%c",
+                          k ? " " : "", (char)i);
+        }
+        status(a, k ? "marks set: %s   ('KEY jumps)" : "no marks set%s",
+               k ? list : "   (mKEY sets one)");
+        return 0;
+    }
+    if (strcmp(verb, "region") == 0) {
+        int want = a->visual;
+        if (strcmp(rest, "on") == 0)       want = 1;
+        else if (strcmp(rest, "off") == 0) want = 0;
+        else if (!*rest)                   want = !a->visual;
+        else { status(a, "region on | off"); return -1; }
+        if (want != a->visual) handle_char(a, 'v', 0);
+        return 0;
+    }
+    if (strcmp(verb, "probe") == 0) {
+        double px, py;
+        char  *sp;
+
+        if (!*rest || strcmp(rest, "centre") == 0 ||
+            strcmp(rest, "center") == 0) {
+            handle_char(a, 'x', 0);
+            return 0;
+        }
+        sp = strchr((char *)rest, ' ');
+        if (!sp) sp = strchr((char *)rest, ',');
+        if (!sp || parse_double(rest, &px) != 0 ||
+            parse_double(sp + 1, &py) != 0) {
+            status(a, "usage: probe centre   or   probe COL ROW");
+            return -1;
+        }
+        /* A raster position, put where the readout looks: the screen pixel
+           it currently occupies.  Outside the view it is clamped, because a
+           readout pointing off the screen reports nothing useful. */
+        {
+            double sx, sy;
+            sc_view_to_screen(&a->view, px, py, &sx, &sy);
+            a->probe_sx = SC_CLAMP(sx, 0.0, (double)(a->view.w - 1));
+            a->probe_sy = SC_CLAMP(sy, 0.0, (double)(a->view.h - 1));
+            a->probe_from_mouse = 1;
+            a->dirty = 1;
+        }
         return 0;
     }
     if (strcmp(verb, "help") == 0) return open_help(a, rest);
