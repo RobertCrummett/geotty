@@ -14,6 +14,7 @@
 #include "data/rvr.h"
 #include "platform/platform.h"
 #include "render/colormap.h"
+#include "terminal/term.h"
 #include "test.h"
 #include "util/log.h"
 #include "util/util.h"
@@ -2928,6 +2929,50 @@ static void test_wsl_path_is_named_as_one(void)
     sc_file_why("Z:\\nowhere\\nothing.rvr", err, (int)sizeof err);
     CHECK(strstr(err, "WSL") == NULL);
     CHECK(err[0] != 0);
+}
+
+/* Colour on standard output follows the conventions other tools use.
+ *
+ * The default cannot be asserted here -- it is whatever stdout happens to be
+ * when the suite runs -- so each case is checked against what the default
+ * would have said, which makes "overrides it" and "falls through to it" two
+ * different claims rather than one lucky one.
+ *
+ * The first check is the vacuous one when the suite runs into a pipe: no
+ * colour is what a pipe would have said anyway.  The one that catches a
+ * missing NO_COLOR is the check below it, where a force is set and colour is
+ * still refused.  Both were confirmed by deleting the rule they name. */
+static void test_color_conventions(void)
+{
+    int tty;
+
+    sc_test_group("NO_COLOR and CLICOLOR_FORCE");
+
+    tty = sc_stdout_is_terminal();
+
+    /* Set and non-empty: no colour, whatever stdout is. */
+    _putenv_s("NO_COLOR", "1");
+    _putenv_s("CLICOLOR_FORCE", "");
+    CHECK(sc_term_want_color() == 0);
+
+    /* Even against a force, because a contradiction is one of them having
+       been inherited by accident. */
+    _putenv_s("CLICOLOR_FORCE", "1");
+    CHECK(sc_term_want_color() == 0);
+
+    /* A force alone beats a pipe, which is what `| less -R` needs. */
+    _putenv_s("NO_COLOR", "");
+    CHECK(sc_term_want_color() == 1);
+
+    /* The BSD reading of an explicit zero: not a force, so the default
+       stands rather than being inverted. */
+    _putenv_s("CLICOLOR_FORCE", "0");
+    CHECK(sc_term_want_color() == tty);
+
+    /* Empty is how a shell says "not that" after inheriting one. */
+    _putenv_s("NO_COLOR", "");
+    _putenv_s("CLICOLOR_FORCE", "");
+    CHECK(sc_term_want_color() == tty);
 }
 
 /* A log file whose name is not ASCII lands where the user asked for it.
@@ -6199,6 +6244,7 @@ void sc_tests_interaction(void)
     test_wsl_path_is_named_as_one();
     test_write_failure_says_why();
     test_log_name_is_utf8();
+    test_color_conventions();
     test_blind_backend();
     test_pan_zoom();
     test_appearance();

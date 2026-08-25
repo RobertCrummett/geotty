@@ -406,6 +406,21 @@ void sc_term_detect_colors(void)
  * hand: a guess that turns out to have been pessimistic is worth correcting,
  * a choice the user made is not.  Returns 1 if it changed anything, so the
  * caller can say so in the log rather than the depth moving silently. */
+int sc_term_want_color(void)
+{
+    const char *v;
+
+    /* Present and non-empty is what the convention means by set: NO_COLOR=""
+       is how a shell says "not that", having inherited it from somewhere. */
+    v = getenv("NO_COLOR");
+    if (v && *v) return 0;
+
+    v = getenv("CLICOLOR_FORCE");
+    if (v && *v && strcmp(v, "0") != 0) return 1;
+
+    return sc_stdout_is_terminal();
+}
+
 int sc_term_colors_from_name(const char *name)
 {
     if (g_depth_forced || g_depth == SC_COLOR_TRUE) return 0;

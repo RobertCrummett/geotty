@@ -135,6 +135,28 @@ void sc_term_detect_colors(void);
    environment.  Never lowers it and never overrides --colors.  Returns 1
    if it changed the depth. */
 int  sc_term_colors_from_name(const char *name);
+
+/* Whether text written to standard output should carry colour.
+ *
+ * The honest default is a terminal test: colour for a person, plain for a
+ * pipe, since a script reading --help should not have to strip escapes.  Two
+ * environment variables override it, and both are worth honouring because
+ * both describe something no terminal test can see.
+ *
+ * NO_COLOR (no-color.org) is set by people for whom colour is worse than
+ * none -- a palette that renders one of these greys illegibly, a screen
+ * reader, a terminal claiming support it does not have.  CLICOLOR_FORCE is
+ * for when the pipe is not the end of the line: `rv --help all | less -R`
+ * has a terminal at the far end of it and isatty cannot know.
+ *
+ * NO_COLOR wins when both are set.  A contradiction between them means one
+ * was inherited by accident, and of the two readings of an accident the
+ * legible one is the safe one.
+ *
+ * This is about text.  It does not touch the picture: the raster is drawn in
+ * colour because there the colour is the data, and --colors or --gfx is how
+ * to ask for less of that. */
+int  sc_term_want_color(void);
 void sc_term_set_colors(int depth);
 /* Non-zero when the depth came from sc_term_set_colors rather than from
    the environment -- that is, from --colors or :colors. */

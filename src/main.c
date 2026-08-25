@@ -61,7 +61,7 @@ static void print_help(const char *topic)
     {
         const char *p = (const char *)out.data;
         const char *end = p + out.len;
-        int colour = sc_stdout_is_terminal();
+        int colour = sc_term_want_color();
         int line = 0;
         sc_buf styled;
 
