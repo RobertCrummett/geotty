@@ -442,6 +442,22 @@ trade worth making, so the ramp is drawn alone and the numbers stay in the
 status line, where they are anyway. The distance bar is all or nothing: a bar
 with no number on it measures nothing.
 
+## Contrast is a percentile, not a range
+
+`a` stretches to what is on screen between the 2nd and 98th percentiles rather
+than between its minimum and maximum. Minimum to maximum is the obvious rule
+and the wrong one for real data: a radiometric survey has spikes, edge
+artefacts and the occasional unflagged value, and any one of them squeezes
+everything of interest into the middle two colours of the ramp. Clipping is
+what every GIS does by default. `:auto 0 100` asks for the extremes, and
+remembers that it was asked.
+
+It samples the visible view on a 128x128 grid through the renderer's own
+progressive lookup, so the cost does not grow with the zoom and the answer is
+about the pixels on screen rather than about pixels still loading. Sixteen
+thousand samples are sorted per keystroke, which is under a millisecond and
+exact; a histogram would avoid the sort and would have to guess a bin width.
+
 ## Coordinates that mean something elsewhere
 
 `geo/proj.c` is deliberately not PROJ. It covers what gridded geophysical data

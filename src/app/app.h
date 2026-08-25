@@ -47,8 +47,11 @@ typedef struct {
        reprojected. */
     sc_proj       proj;
     int           readout_latlon;
-    int           info_open;      /* the metadata panel is showing */
+    /* A full-screen panel, drawn instead of the image.  Any key dismisses
+       it, which is why one field says which rather than one flag each. */
+    enum { SC_PANEL_NONE = 0, SC_PANEL_INFO, SC_PANEL_HELP } panel;
     int           colorbar;       /* the colour scale is drawn      */
+    double        clip_lo, clip_hi;  /* percentiles `a` stretches to */
 
     sc_tilecache *cache;
     size_t        cache_bytes;   /* remembered, so a band change can remake it */

@@ -61,17 +61,30 @@ static void set_full_range(sc_app *a)
     a->vmax = 1.0;
 }
 
-static void auto_range(sc_app *a)
+/* Contrast from what is on screen, clipping a little off each end.
+ *
+ * Minimum to maximum is the obvious rule and the wrong one for real data: a
+ * radiometric survey has spikes, edge artefacts and the occasional unflagged
+ * value, and any one of them squeezes everything of interest into the middle
+ * two colours of the ramp.  Two per cent off each end is what every GIS does
+ * by default.  The extremes are still one keystroke away, and `:auto 0 100`
+ * asks for them explicitly. */
+static void auto_range(sc_app *a, double plo, double phi)
 {
     double lo, hi;
 
-    if (!sc_render_visible_range(a->cache, a->raster, &a->view, &lo, &hi)) {
+    if (!sc_render_visible_percentiles(a->cache, a->raster, &a->view,
+                                       plo, phi, &lo, &hi)) {
         status(a, a->pending ? "auto: still loading" : "auto: nothing visible");
         return;
     }
     a->vmin = lo;
     a->vmax = hi;
-    status(a, "auto range %.6g .. %.6g", lo, hi);
+    if (plo <= 0.0 && phi >= 100.0)
+        status(a, "auto range %.6g .. %.6g  (full extent of what is shown)",
+               lo, hi);
+    else
+        status(a, "auto range %.6g .. %.6g  (%g-%g%%)", lo, hi, plo, phi);
 }
 
 static void shift_range(sc_app *a, double fraction)
@@ -213,7 +226,28 @@ int sc_app_command(sc_app *a, const char *line)
         a->dirty = 1;
         return 0;
     }
-    if (strcmp(verb, "auto") == 0)  { auto_range(a); a->dirty = 1; return 0; }
+    if (strcmp(verb, "auto") == 0) {
+        double plo = a->clip_lo, phi = a->clip_hi;
+        char  *sp2;
+
+        /* "auto" uses the configured clip; "auto LO HI" names one, and
+           remembers it, since somebody who wants 0 and 100 once usually
+           wants them again. */
+        if (*rest) {
+            sp2 = strchr((char *)rest, ' ');
+            if (!sp2 || parse_double(rest, &plo) != 0 ||
+                parse_double(sp2 + 1, &phi) != 0 ||
+                plo < 0.0 || phi > 100.0 || phi <= plo) {
+                status(a, "usage: auto LOW HIGH   (percentiles, 0 to 100)");
+                return -1;
+            }
+            a->clip_lo = plo;
+            a->clip_hi = phi;
+        }
+        auto_range(a, plo, phi);
+        a->dirty = 1;
+        return 0;
+    }
     if (strcmp(verb, "full") == 0)  { set_full_range(a); a->dirty = 1; return 0; }
     if (strcmp(verb, "fit") == 0)   { fit_view(a); after_move(a); return 0; }
     if (strcmp(verb, "goto") == 0) {
@@ -293,7 +327,7 @@ int sc_app_command(sc_app *a, const char *line)
         return 0;
     }
     if (strcmp(verb, "info") == 0) {
-        a->info_open = 1;
+        a->panel = SC_PANEL_INFO;
         a->dirty = 1;
         status(a, "any key returns");
         return 0;
@@ -346,9 +380,9 @@ int sc_app_command(sc_app *a, const char *line)
         return 0;
     }
     if (strcmp(verb, "help") == 0) {
-        status(a, "hjkl pan  +- zoom  gg fit  G 1:1  c cmap  a auto  "
-                  "p degrees  I info  "
-                  "[] contrast  m/' marks  q quit");
+        a->panel = SC_PANEL_HELP;
+        a->dirty = 1;
+        status(a, "any key returns");
         return 0;
     }
 
@@ -417,8 +451,8 @@ static void handle_char(sc_app *a, int ch, int mods)
 
     /* The panel is a held key away from anything else, so it takes the next
        keystroke whatever it is -- including q, which should still quit. */
-    if (a->info_open) {
-        a->info_open = 0;
+    if (a->panel) {
+        a->panel = SC_PANEL_NONE;
         a->dirty = 1;
         if (ch != 'q') return;
     }
@@ -462,7 +496,7 @@ static void handle_char(sc_app *a, int ch, int mods)
         status(a, a->colorbar ? "colour scale on" : "colour scale off");
         break;
     case 'I':
-        a->info_open = 1;
+        a->panel = SC_PANEL_INFO;
         a->dirty = 1;
         status(a, "any key returns");
         break;
@@ -486,7 +520,7 @@ static void handle_char(sc_app *a, int ch, int mods)
     case 'i': a->invert = !a->invert; a->dirty = 1;
               status(a, "colormap %s", a->invert ? "inverted" : "normal"); break;
 
-    case 'a': auto_range(a); a->dirty = 1; break;
+    case 'a': auto_range(a, a->clip_lo, a->clip_hi); a->dirty = 1; break;
     case 'A': set_full_range(a); a->dirty = 1; status(a, "full range"); break;
     case '[': scale_range(a, 1.0 / 1.25); a->dirty = 1; break;
     case ']': scale_range(a, 1.25); a->dirty = 1; break;
@@ -757,6 +791,53 @@ static void draw_info(sc_app *a, sc_buf *out)
     #undef INFO
 }
 
+/* Every key and command, on one screen.  A viewer whose vocabulary is only in
+   its README is one the user has to leave to learn. */
+static void draw_help(sc_app *a, sc_buf *out)
+{
+    /* Kept inside fifty columns and seventeen lines on purpose: a help
+       screen that needs a big window is no help in a small one, and the
+       first version of this was truncated on both axes in an ordinary
+       terminal. */
+    /* Inside forty-four columns and nineteen lines on purpose: printed from
+       column three and truncated at cols - 4, that is the widest that
+       survives a forty-eight column terminal.  The first two versions of
+       this were cut off on both axes in an ordinary window -- which the
+       photograph showed and the line count had not. */
+    static const char *LINES[] = {
+        "  scintilla",
+        "",
+        "  h j k l  pan        H J K L  faster",
+        "  5j 12l   count      + -      zoom",
+        "  gg       fit        G        1:1",
+        "  c C      colormap   i        invert",
+        "  a        auto 2-98% A        full range",
+        "  [ ] { }  contrast window",
+        "  p        degrees    b        colour bar",
+        "  I        file info  x        recentre",
+        "  m{k} '{k}  marks    Ctrl-L   redraw",
+        "  :        command    q        quit",
+        "",
+        "  :write FILE.png  :info  :band N",
+        "  :crs latlon|file  :cmap NAME  :bar",
+        "  :range MIN MAX  :auto LO HI  :fit",
+        "  :zoom S  :goto 27.3S 147.3E  :gfx NAME",
+        "  mouse: wheel zooms, drag pans"
+    };
+    /* From the first row, unlike the metadata panel: nineteen lines and a
+       status line is exactly a twenty-row terminal, and losing the last line
+       of the help to a margin would be a poor joke. */
+    int row = 1;
+    size_t i;
+
+    sc_term_clear(out);
+    for (i = 0; i < sizeof LINES / sizeof LINES[0]; i++) {
+        if (row >= a->term.rows) break;
+        sc_term_move(out, row++, 3);
+        sc_buf_printf(out, "%.*s", a->term.cols - 4, LINES[i]);
+    }
+}
+
 /* The scales drawn onto a frame: what the colours mean, and how far it is
    across.  Both are labelled from here because only the app knows what the
    numbers are -- the value range it is showing, and whether the raster's
@@ -827,11 +908,12 @@ static void draw_frame(sc_app *a)
 
     sc_buf_clear(&a->out);
     sc_term_home(&a->out);
-    if (a->info_open) {
+    if (a->panel) {
         /* The image is not drawn at all while the panel is up, so whatever
            the backend left on screen has to go first. */
         a->gfx->clear(a->gfx, &a->out);
-        draw_info(a, &a->out);
+        if (a->panel == SC_PANEL_HELP) draw_help(a, &a->out);
+        else                           draw_info(a, &a->out);
     } else {
         a->gfx->draw(a->gfx, &a->out, a->img.rgb, a->img.w, a->img.h);
     }
@@ -954,6 +1036,8 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
     /* On by default: a colour picture of numbers with no scale beside it is
        a picture, and this is meant to be data. */
     a->colorbar = 1;
+    a->clip_lo = 2.0;
+    a->clip_hi = 98.0;
 
     sc_input_init(&a->input);
     sc_view_init(&a->view, w, h);

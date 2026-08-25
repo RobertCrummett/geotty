@@ -1,6 +1,7 @@
 #include "render/render.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "util/util.h"
@@ -144,6 +145,87 @@ static int x_reaching(double target, double x_origin, double step,
     while (x > from && floor(x_origin + (x - 1) * step) >= target) x--;
     while (x < wmax && floor(x_origin + x * step) < target) x++;
     return x;
+}
+
+/* Samples the visible view on a coarse grid, into `out` (at most `max`), and
+   returns how many real values were found.  Both range functions share it:
+   the grid is what makes the cost independent of the zoom, and taking the
+   samples through the renderer's own progressive lookup is what keeps the
+   answer about the pixels on screen rather than about pixels still loading. */
+static int sample_visible(sc_tilecache *tc, sc_raster *r, const sc_view *v,
+                          float *out, int max)
+{
+    const int level = sc_view_level(v, r->nlevels);
+    const double lscale = (double)((int64_t)1 << level);
+    const int N = 128;
+    double x0, y0, x1, y1;
+    int n = 0;
+    lookup lk;
+
+    lookup_init(&lk);
+    sc_view_bounds(v, &x0, &y0, &x1, &y1);
+    x0 /= lscale; y0 /= lscale;
+    x1 /= lscale; y1 /= lscale;
+
+    for (int j = 0; j < N && n < max; j++) {
+        for (int i = 0; i < N && n < max; i++) {
+            double fx = x0 + (x1 - x0) * (i + 0.5) / N;
+            double fy = y0 + (y1 - y0) * (j + 0.5) / N;
+            int64_t lx = (int64_t)floor(fx), ly = (int64_t)floor(fy);
+            float value;
+            int shift;
+            const float *tile;
+
+            if (lx < 0 || ly < 0 || lx >= r->lw[level] || ly >= r->lh[level])
+                continue;
+            tile = resolve(&lk, tc, r, level, lx, ly, &shift);
+            if (!tile) continue;
+            value = tile[((ly >> shift) % r->tile_h) * r->tile_w +
+                         ((lx >> shift) % r->tile_w)];
+            if (sc_raster_is_nodata(r, value)) continue;
+            out[n++] = value;
+        }
+    }
+    return n;
+}
+
+static int cmp_float(const void *a, const void *b)
+{
+    float x = *(const float *)a, y = *(const float *)b;
+    return x < y ? -1 : x > y ? 1 : 0;
+}
+
+int sc_render_visible_percentiles(sc_tilecache *tc, sc_raster *r,
+                                  const sc_view *v, double plo, double phi,
+                                  double *lo, double *hi)
+{
+    enum { MAXS = 128 * 128 };
+    float *s = malloc(MAXS * sizeof *s);
+    int    n, i0, i1;
+
+    if (!s) return 0;
+    n = sample_visible(tc, r, v, s, MAXS);
+    if (n < 1) { free(s); return 0; }
+
+    /* Sixteen thousand samples at most, sorted once per keystroke.  A
+       histogram would avoid the sort and would also have to guess a bin
+       width; at this size the sort is under a millisecond and exact. */
+    qsort(s, (size_t)n, sizeof *s, cmp_float);
+
+    if (plo < 0.0) plo = 0.0;
+    if (phi > 100.0) phi = 100.0;
+    i0 = (int)(plo / 100.0 * (n - 1) + 0.5);
+    i1 = (int)(phi / 100.0 * (n - 1) + 0.5);
+    if (i0 < 0) i0 = 0;
+    if (i1 > n - 1) i1 = n - 1;
+    if (i1 < i0) i1 = i0;
+
+    *lo = s[i0];
+    *hi = s[i1];
+    /* A window of zero width would map every value to one colour. */
+    if (*hi <= *lo) *hi = *lo + (fabs(*lo) > 1e-9 ? fabs(*lo) * 1e-6 : 1e-9);
+    free(s);
+    return 1;
 }
 
 int sc_render_visible_range(sc_tilecache *tc, sc_raster *r, const sc_view *v,

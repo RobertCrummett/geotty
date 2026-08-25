@@ -1032,6 +1032,33 @@ static void test_render(void)
         lo = hi = 12345.0;
         CHECK(sc_render_visible_range(c, r, &v, &lo, &hi) == 0);
         CHECK(lo == 12345.0 && hi == 12345.0);
+
+        /* Percentiles.  The raster here is a clean ramp from 0 to 1, so the
+           2nd and 98th percentiles land near 0.02 and 0.98 -- which is the
+           check that the clip is a clip and not a coincidence. */
+        v.cx = 32; v.cy = 32; v.scale = 1.0;
+        CHECK(sc_render_visible_percentiles(c, r, &v, 2, 98, &lo, &hi) == 1);
+        CHECK(lo > 0.005 && lo < 0.06);
+        CHECK(hi > 0.94 && hi < 0.995);
+
+        /* Asking for the whole range gives back the whole range, so the two
+           functions agree where they overlap. */
+        {
+            double flo, fhi, plo, phi;
+            CHECK(sc_render_visible_range(c, r, &v, &flo, &fhi) == 1);
+            CHECK(sc_render_visible_percentiles(c, r, &v, 0, 100, &plo, &phi)
+                  == 1);
+            CHECK_NEAR(plo, flo, 1e-6);
+            CHECK_NEAR(phi, fhi, 1e-6);
+        }
+
+        /* Degenerate requests are clamped rather than indexing off the end. */
+        CHECK(sc_render_visible_percentiles(c, r, &v, -10, 200, &lo, &hi) == 1);
+        CHECK(sc_render_visible_percentiles(c, r, &v, 50, 50, &lo, &hi) == 1);
+        CHECK(hi > lo);          /* never a window of zero width */
+
+        v.cx = -100000; v.cy = -100000;
+        CHECK(sc_render_visible_percentiles(c, r, &v, 2, 98, &lo, &hi) == 0);
     }
 
     sc_image_free(&img);
