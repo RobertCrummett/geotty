@@ -2663,6 +2663,87 @@ static void test_diff_margin_is_not_nodata(void)
     remove(TMPFILE2);
 }
 
+/* The two live panels, folded to a narrow window.
+ *
+ * The metadata panel was fixed to fold rather than clip, and checked at seven
+ * widths.  The diagnostics and the message list are drawn through a different
+ * path -- render_help, which fills a->help -- and were never checked at all.
+ * They carry the longest lines in the program: a colormap name beside a CRS
+ * beside the value of TERM_PROGRAM, none of which this program chooses the
+ * length of. */
+static void test_narrow_live_panels(void)
+{
+    static const int WIDTH[] = { 100, 80, 60, 40, 30 };
+    static const char *WHICH[] = { "stats", "messages" };
+    size_t w, k;
+
+    sc_test_group("the live panels in a narrow window");
+
+    /* Somebody else's values, at somebody else's length: these lines are
+       only too long when an environment variable is. */
+    putenv_("TERM=xterm-256color-and-then-some-more-of-it-besides");
+    putenv_("COLORTERM=truecolor-at-considerable-and-unhelpful-length");
+    putenv_("TERM_PROGRAM=a-terminal-with-a-really-quite-long-name-indeed");
+    write_ramp(TMPFILE, 64, 64);
+
+    for (w = 0; w < sizeof WIDTH / sizeof WIDTH[0]; w++) {
+        for (k = 0; k < sizeof WHICH / sizeof WHICH[0]; k++) {
+            sc_app_config cfg;
+            sc_app        a;
+            char          err[256] = {0};
+            const char   *p, *end;
+            int           longest = 0, budget;
+
+            memset(&cfg, 0, sizeof cfg);
+            cfg.path = TMPFILE;
+            cfg.gfx_name = "ansi";
+            cfg.cmap_name = "gray";
+            cfg.cache_bytes = 1u << 20;
+            cfg.cols = WIDTH[w];
+            cfg.rows = 40;
+            cfg.workers = -1;
+            if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+                printf("  %d columns: %s\n", WIDTH[w], err);
+                CHECK(0);
+                continue;
+            }
+
+            /* A message to have something in the list. */
+            CHECK(sc_app_command(&a, "cmap nosuch") != 0);
+            CHECK(sc_app_command(&a, WHICH[k]) == 0);
+            CHECK(a.panel == SC_PANEL_HELP);
+
+            p = (const char *)a.help.data;
+            end = p + a.help.len;
+            budget = WIDTH[w] - 2;
+            while (p < end) {
+                const char *nl = memchr(p, '\n', (size_t)(end - p));
+                int         len = (int)((nl ? nl : end) - p);
+
+                if (len > longest) longest = len;
+                if (len > budget)
+                    printf("  %s at %d columns: a line of %d: %.*s\n",
+                           WHICH[k], WIDTH[w], len, len, p);
+                CHECK(len <= budget);
+                if (!nl) break;
+                p = nl + 1;
+            }
+            /* And it is not empty, which would make the above vacuous. */
+            if (longest <= 8)
+                printf("  %s at %d columns: nothing rendered\n",
+                       WHICH[k], WIDTH[w]);
+            CHECK(longest > 8);
+
+            sc_app_close(&a);
+        }
+    }
+
+    putenv_("TERM=");
+    putenv_("COLORTERM=");
+    putenv_("TERM_PROGRAM=");
+    remove(TMPFILE);
+}
+
 static void test_cell_override(void)
 {
     sc_app a;
@@ -5858,6 +5939,7 @@ void sc_tests_interaction(void)
     test_status_is_live();
     test_narrow_status();
     test_narrow_info();
+    test_narrow_live_panels();
     test_backend_change_keeps_the_fit();
     test_ambiguous_topic();
     test_terminal_modes_are_balanced();
