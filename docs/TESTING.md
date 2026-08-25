@@ -1048,6 +1048,47 @@ ConPTY drops APC, so no Kitty placement is ever made on this machine. Left
 open, but as a question for a machine that can ask it rather than as a thing
 to get round to.
 
+### A third terminal: mintty
+
+Git for Windows installs mintty, which makes it the one terminal on this
+machine that is neither WezTerm nor Windows Terminal -- and therefore the only
+independent check that the program is not quietly built around the habits of
+two. `tools\shot.ps1 -Terminal mintty` photographs it.
+
+Two things had to be got right before it would run anything at all. mintty is
+a Cygwin program and re-splits its own command line, so `-e cmd.exe /c
+"build\rv.exe survey.rvr"` opened an interactive shell and ran nothing --
+which photographs as a command prompt and reads as a program that produced no
+output. The command now goes into a one-argument batch file that cannot be
+re-split. And `ConfirmExit=no`, or the WM_CLOSE at the end raises a "close?"
+dialog instead of closing: that left an `rv.exe` running, holding its own
+binary open, and the next build failed with `LNK1104: cannot open file
+rv.exe`.
+
+What it found, in order of how much it mattered:
+
+- **The colour depth was wrong, badly.** mintty has been truecolour since
+  2015 and hands a native Windows program `TERM=xterm` and no `COLORTERM`,
+  which the environment rules read as sixteen colours. Photographed, a viridis
+  ramp came out as three blocks of grey, teal and yellow over a flat grey
+  field -- not a dull colour scale but no colour scale. Fixed by asking who
+  the terminal says it is, from `TERM_PROGRAM` at startup and from the
+  XTVERSION reply once it arrives; the same photograph now shows the survey in
+  full viridis with a smooth bar
+- **DCS survives the round trip to mintty**, which it does not to WezTerm
+  through ConPTY. `passthru.exe` run inside mintty answers DECRQSS, where the
+  same binary in WezTerm does not. Sixel still does not draw, but for a
+  different and honest reason: mintty's device attributes are
+  `61;6;7;21;22;23;24;28;32;42`, with no attribute 4, so the program says
+  `sixel may not draw: no Sixel in the device attributes -- :gfx quadrant` and
+  draws with quadrants. That warning was written for WezTerm and had never
+  been seen in another terminal until now
+- **OSC replies do not come back**: the colour query got no answer while the
+  fence did, the opposite of WezTerm. Nothing depends on it today, which is
+  worth knowing before something does
+- `CSI 14t`, `16t` and `18t` all agree with each other -- a 9x17 cell -- which
+  is more than Windows Terminal manages
+
 ## Asking the terminal instead of looking at it
 
 `termcheck` shows a picture and leaves a human to judge it. `passthru` does

@@ -7,6 +7,7 @@
 # a person in the middle of every iteration.
 #
 #   tools\shot.ps1 -Command "build\termcheck.exe" -Wait 3
+#   tools\shot.ps1 -Command "build\rv.exe survey.rvr" -Terminal mintty
 #   tools\shot.ps1 -Command "build\rv.exe survey.rvr --gfx sixel" -Keys "q"
 #
 # Prefer rv's own --keys for setting up what is to be photographed:
@@ -39,11 +40,12 @@ param(
     [int]$Rows    = 0,
     [string]$Keys = "",         # sent after the wait, before the capture
     [string]$Resize = "",       # "WxH" in pixels, applied before the capture
-    [string]$Terminal = "wezterm"   # or "wt" for Windows Terminal
+    [string]$Terminal = "wezterm"   # or "wt", or "mintty"
 )
 
 $ErrorActionPreference = "Stop"
 $CLASS = "scintilla-shot"
+$minttyBat = $null
 
 # Settle where the picture goes before anything else happens.  Getting this
 # wrong used to cost a terminal launch, a five-second wait and a screen capture
@@ -167,8 +169,51 @@ if ($Terminal -eq "wezterm") {
     $wargs = @("--window", "-1", "new-tab", "--title", $CLASS,
                "--startingDirectory", (Get-Location).Path,
                "cmd.exe", "/c", $Command)
+} elseif ($Terminal -eq "mintty") {
+    # The terminal Git for Windows installs, and the reason it is worth
+    # photographing: it is the one terminal on this machine that is not
+    # WezTerm or Windows Terminal, and DCS survives the round trip to it,
+    # which it does not to the other two.
+    #
+    # Matched the way Windows Terminal is -- shared class, unique title --
+    # because mintty's own window class is shared with any Git Bash the user
+    # already has open, and photographing one of those would be photographing
+    # somebody's shell.
+    $exe = "C:\Program Files\Git\usr\bin\mintty.exe"
+    if (-not (Test-Path $exe)) { throw "mintty not found at $exe" }
+    $winclass = "mintty"
+    $wintitle = $CLASS
+
+    # ConfirmExit=no or the WM_CLOSE at the end raises a "close?" dialog
+    # instead of closing, and the window -- and the program under test -- are
+    # still there when the next capture runs.  That left an rv.exe holding
+    # its own binary open, which the next build reported as
+    # "LNK1104: cannot open file rv.exe".
+    $wargs = @("-o", "ConfirmExit=no", "-t", $CLASS)
+    if ($Cols -gt 0 -and $Rows -gt 0) { $wargs += @("-s", "$Cols,$Rows") }
+    elseif ($Cols -gt 0 -or $Rows -gt 0) {
+        # Half a size is not a size: mintty takes both or neither, and
+        # silently applying one of them is a measurement at a width nobody
+        # asked for.
+        throw "-Cols and -Rows go together for mintty"
+    }
+
+    # The command goes into a batch file rather than after -e.
+    #
+    # mintty is a Cygwin program and does its own command-line splitting;
+    # handed `-e cmd.exe /c "build\rv.exe survey.rvr"` through PowerShell it
+    # opened an interactive shell and ran nothing, which photographs as a
+    # command prompt and reads as a program that produced no output.  One
+    # argument with no spaces in it cannot be re-split, so that is what it
+    # gets.
+    $minttyBat = Join-Path $env:TEMP "scintilla-shot-$PID.bat"
+    Set-Content -Path $minttyBat -Encoding ASCII -Value @(
+        "@echo off",
+        "cd /d """ + (Get-Location).Path + """",
+        $Command)
+    $wargs += @("-e", $minttyBat)
 } else {
-    throw "-Terminal must be wezterm or wt"
+    throw "-Terminal must be wezterm, wt or mintty"
 }
 
 # The terminal being launched sets its own identity; the one this script was
@@ -267,6 +312,8 @@ $g = [System.Drawing.Graphics]::FromImage($bmp)
 $g.CopyFromScreen($r.Left, $r.Top, 0, 0, $bmp.Size)
 $bmp.Save($outPath, [System.Drawing.Imaging.ImageFormat]::Png)
 $g.Dispose(); $bmp.Dispose()
+
+if ($minttyBat) { Remove-Item $minttyBat -ErrorAction SilentlyContinue }
 
 # Close by window handle, never by process: the process may well be hosting the
 # user's session too.  WM_CLOSE on our own window is the whole cleanup.

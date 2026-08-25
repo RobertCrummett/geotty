@@ -106,6 +106,12 @@ enum { SC_COLOR_TRUE = 0, SC_COLOR_256, SC_COLOR_16 };
 /* Reads COLORTERM and TERM.  There is no query for this, so the environment
    is the only evidence there is; --colors overrides it. */
 void sc_term_detect_colors(void);
+
+/* Raises the depth to truecolour if `name` -- an XTVERSION reply -- is a
+   terminal known to do 24-bit colour without saying so in the
+   environment.  Never lowers it and never overrides --colors.  Returns 1
+   if it changed the depth. */
+int  sc_term_colors_from_name(const char *name);
 void sc_term_set_colors(int depth);
 /* Non-zero when the depth came from sc_term_set_colors rather than from
    the environment -- that is, from --colors or :colors. */

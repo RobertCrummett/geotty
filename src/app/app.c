@@ -2398,9 +2398,11 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
        colormap, so the first frame is already in the right depth. */
     sc_term_detect_colors();
     if (sc_term_colors() == SC_COLOR_16)
-        sc_log("colors: sixteen, from TERM=%s COLORTERM=%s",
+        sc_log("colors: sixteen, from TERM=%s COLORTERM=%s TERM_PROGRAM=%s "
+               "-- the terminal may raise this when it names itself",
                getenv("TERM") ? getenv("TERM") : "(unset)",
-               getenv("COLORTERM") ? getenv("COLORTERM") : "(unset)");
+               getenv("COLORTERM") ? getenv("COLORTERM") : "(unset)",
+               getenv("TERM_PROGRAM") ? getenv("TERM_PROGRAM") : "(unset)");
     if (cfg->colors_name) {
         char line[48];
         snprintf(line, sizeof line, "colors %s", cfg->colors_name);
@@ -2574,6 +2576,19 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
     if (a->cfg_cell_w > 0 && a->cfg_cell_h > 0)
         sc_term_force_cell(&a->term, a->cfg_cell_w, a->cfg_cell_h);
     sc_term_probe(&a->term, &a->caps, 250);
+
+    /* The colour depth was decided from the environment before the terminal
+       was attached, because the first frame has to be drawn in some depth.
+       Now the terminal has named itself, which is better evidence and the
+       only evidence that crosses ssh -- so ask again.  This can only raise
+       the depth, and never over --colors.
+     *
+     * mintty is why: it is truecolour, hands a native program TERM=xterm
+     * and no COLORTERM, and was therefore drawn in sixteen colours. */
+    if (sc_term_colors_from_name(a->caps.name))
+        sc_log("colors: truecolour, because the terminal says it is %s "
+               "(TERM=%s said nothing)", a->caps.name,
+               getenv("TERM") ? getenv("TERM") : "(unset)");
     if (!a->gfx_explicit && !a->caps.graphics &&
         strcmp(a->gfx->name, "kitty") == 0) {
         /* On Windows every console program's output passes through ConPTY,

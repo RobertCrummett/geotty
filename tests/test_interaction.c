@@ -1954,6 +1954,80 @@ static void test_colour_diagnostics(void)
     remove(TMPFILE);
 }
 
+/* A terminal that is truecolour and does not say so in the environment.
+ *
+ * mintty is the case this was written for: truecolour since 2015, and it
+ * hands a native Windows program TERM=xterm and no COLORTERM, which the
+ * environment rules read as sixteen colours.  Photographed under mintty, a
+ * viridis ramp in sixteen colours came out as three blocks of grey, teal and
+ * yellow -- not a dull colour scale but no colour scale at all. */
+static void test_truecolour_by_name(void)
+{
+    sc_test_group("a terminal that is truecolour and does not say so");
+
+    /* What mintty actually gives a native program, measured rather than
+       supposed: TERM=xterm, TERM_PROGRAM=mintty, no COLORTERM. */
+    putenv_("COLORTERM=");
+    putenv_("TERM=xterm");
+    putenv_("TERM_PROGRAM=");
+    sc_term_detect_colors();
+    CHECK(sc_term_colors() == SC_COLOR_16);      /* the old answer */
+
+    putenv_("TERM_PROGRAM=mintty");
+    sc_term_detect_colors();
+    CHECK(sc_term_colors() == SC_COLOR_TRUE);    /* the new one */
+
+    /* And over ssh, where TERM_PROGRAM does not travel but the terminal's
+       own answer to XTVERSION does.  The reply carries a version after the
+       name, so the match is on the prefix. */
+    putenv_("TERM_PROGRAM=");
+    sc_term_detect_colors();
+    CHECK(sc_term_colors() == SC_COLOR_16);
+    CHECK(sc_term_colors_from_name("mintty 3.7.1") == 1);
+    CHECK(sc_term_colors() == SC_COLOR_TRUE);
+
+    /* Case does not matter: WezTerm answers with a capital W. */
+    sc_term_detect_colors();
+    CHECK(sc_term_colors_from_name("WezTerm 20240203-110809-5046fc22") == 1);
+    CHECK(sc_term_colors() == SC_COLOR_TRUE);
+
+    /* A terminal nobody has heard of is left alone rather than guessed at. */
+    sc_term_detect_colors();
+    CHECK(sc_term_colors_from_name("SomeTerminal 1.0") == 0);
+    CHECK(sc_term_colors() == SC_COLOR_16);
+    CHECK(sc_term_colors_from_name("") == 0);
+    CHECK(sc_term_colors_from_name(NULL) == 0);
+    CHECK(sc_term_colors() == SC_COLOR_16);
+
+    /* A near miss is a miss: the match is a prefix of the reply, not a
+       substring of the name, so "notmintty" is not mintty. */
+    CHECK(sc_term_colors_from_name("notmintty 1.0") == 0);
+    CHECK(sc_term_colors() == SC_COLOR_16);
+
+    /* It never argues with the user.  --colors 16 in a terminal that could
+       do more is a choice, not a mistake to be corrected. */
+    sc_term_set_colors(SC_COLOR_16);
+    CHECK(sc_term_colors_forced() == 1);
+    CHECK(sc_term_colors_from_name("mintty 3.7.1") == 0);
+    CHECK(sc_term_colors() == SC_COLOR_16);
+
+    /* And it never lowers one.  A terminal on the list that COLORTERM had
+       already settled is not re-decided. */
+    putenv_("COLORTERM=truecolor");
+    sc_term_detect_colors();
+    CHECK(sc_term_colors() == SC_COLOR_TRUE);
+    CHECK(sc_term_colors_from_name("mintty 3.7.1") == 0);   /* nothing to do */
+    CHECK(sc_term_colors() == SC_COLOR_TRUE);
+
+    /* Leave the environment and the depth as the rest of the suite wants
+       them: a test that dims every test after it is worse than no test. */
+    putenv_("TERM=");
+    putenv_("COLORTERM=");
+    putenv_("TERM_PROGRAM=");
+    sc_term_detect_colors();
+    CHECK(sc_term_colors() == SC_COLOR_TRUE);
+}
+
 static void test_zoom_out_of_range(void)
 {
     sc_app a;
@@ -5074,6 +5148,7 @@ void sc_tests_interaction(void)
     test_command_too_long();
     test_no_spurious_drop_report();
     test_colour_diagnostics();
+    test_truecolour_by_name();
     test_zoom_out_of_range();
     test_goto_outside();
     test_status_is_live();

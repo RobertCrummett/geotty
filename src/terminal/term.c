@@ -277,6 +277,42 @@ void sc_term_set_colors(int depth)
 int sc_term_colors(void) { return g_depth; }
 int sc_term_colors_forced(void) { return g_depth_forced; }
 
+/* Terminals that have done 24-bit colour for years and do not say so.
+ *
+ * COLORTERM is the convention, and for a long time the only positive
+ * evidence there was.  mintty is what made a second source necessary: it has
+ * been truecolour since 2015, and it hands a native Windows program
+ * TERM=xterm and no COLORTERM at all, which the rule below reads as sixteen
+ * colours.  Photographed under mintty, a viridis ramp in sixteen colours is
+ * three blocks of grey, teal and yellow -- not a dull colour scale but no
+ * colour scale.
+ *
+ * Matched case-insensitively on a prefix, because an XTVERSION reply carries
+ * a version after the name: "mintty 3.7.1", "WezTerm 20240203-110809-...".
+ * Every entry has been true for years.  A terminal that gains truecolour
+ * tomorrow can say COLORTERM like everybody else -- this list is for the
+ * ones that were already right before the convention existed. */
+static int is_truecolor_name(const char *s)
+{
+    static const char *NAMES[] = {
+        "mintty", "wezterm", "kitty", "foot", "iterm2", "contour",
+        "rio", "ghostty", "alacritty", "konsole", "vscode", "hyper",
+    };
+    size_t i, k;
+
+    if (!s || !*s) return 0;
+    for (i = 0; i < sizeof NAMES / sizeof NAMES[0]; i++) {
+        const char *want = NAMES[i];
+        for (k = 0; want[k]; k++) {
+            int a = s[k], b = want[k];
+            if (a >= 'A' && a <= 'Z') a += 'a' - 'A';
+            if (a != b) break;
+        }
+        if (!want[k]) return 1;
+    }
+    return 0;
+}
+
 void sc_term_detect_colors(void)
 {
     const char *ct = getenv("COLORTERM");
@@ -306,11 +342,33 @@ void sc_term_detect_colors(void)
         g_depth = SC_COLOR_TRUE;
         return;
     }
+    /* Before believing a TERM that mentions no colour, ask who the terminal
+       says it is.  Several set TERM_PROGRAM and leave TERM at "xterm". */
+    if (is_truecolor_name(getenv("TERM_PROGRAM"))) {
+        g_depth = SC_COLOR_TRUE;
+        return;
+    }
     /* A TERM that names something and does not mention colour: assume the
        sixteen every terminal has had since the 1980s.  Being dull is
        recoverable; being unreadable is not. */
     if (strstr(term, "color")) g_depth = SC_COLOR_256;
     else                       g_depth = SC_COLOR_16;
+}
+
+/* The same question asked of better evidence: the terminal's own answer to
+ * XTVERSION, which arrives a few milliseconds after startup and -- unlike
+ * TERM_PROGRAM -- survives ssh.
+ *
+ * It can only raise the depth, never lower it, and never touches one set by
+ * hand: a guess that turns out to have been pessimistic is worth correcting,
+ * a choice the user made is not.  Returns 1 if it changed anything, so the
+ * caller can say so in the log rather than the depth moving silently. */
+int sc_term_colors_from_name(const char *name)
+{
+    if (g_depth_forced || g_depth == SC_COLOR_TRUE) return 0;
+    if (!is_truecolor_name(name)) return 0;
+    g_depth = SC_COLOR_TRUE;
+    return 1;
 }
 
 /* The nearest entry of the xterm 256-colour palette.
