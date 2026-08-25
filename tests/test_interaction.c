@@ -1409,6 +1409,71 @@ static unsigned app_fingerprint(const sc_app *a)
  * Eighty is the width to hold: it is the default of every terminal this runs
  * in, and the panel draws into cols - 4 with a two-space margin, so 78 is
  * what a line may be. */
+/* Setting an environment variable, the one way both compilers agree on. */
+static void putenv_(const char *kv) { (void)_putenv(kv); }
+
+/* And so do the panels, whose text comes from outside the program.
+ *
+ * The manual is written here and can simply be kept short.  The information
+ * and diagnostics screens are not: they carry a file name, a CRS, and the
+ * values of COLORTERM, TERM and TERM_PROGRAM, and how long those are is
+ * somebody else's decision.  A diagnostic that runs off the side of the
+ * window is hiding the thing it was opened to show, so the values are
+ * clipped with the same `>` the status line uses. */
+static void test_panels_fit_eighty(void)
+{
+    sc_app a;
+    sc_buf out;
+    static const char *WHAT[] = { "info", "stats" };
+    size_t k;
+
+    sc_test_group("the panels fit eighty columns");
+
+    /* An absurd environment, because the ordinary one proves nothing: these
+       lines are only too long when somebody else's value is. */
+    putenv_("TERM=xterm-256color-with-an-absurdly-long-name-set-by-hand");
+    putenv_("COLORTERM=truecolor-but-spelled-at-considerable-length");
+    putenv_("TERM_PROGRAM=a-terminal-with-a-really-quite-long-name-indeed");
+
+    write_ramp(TMPFILE, 64, 64);
+    if (open_app(&a) != 0) return;
+    memset(&out, 0, sizeof out);
+
+    for (k = 0; k < sizeof WHAT / sizeof WHAT[0]; k++) {
+        const char *p, *end;
+
+        sc_buf_clear(&out);
+        CHECK(sc_app_print(&a, WHAT[k], &out) == 0);
+        p = (const char *)out.data;
+        end = p + out.len;
+        while (p < end) {
+            const char *nl = memchr(p, '\n', (size_t)(end - p));
+            int len = (int)((nl ? nl : end) - p);
+
+            if (len > 78)
+                printf("  %s: %d columns: %.*s\n", WHAT[k], len, len, p);
+            CHECK(len <= 78);
+            if (!nl) break;
+            p = nl + 1;
+        }
+    }
+
+    /* The long values really did reach the screen, clipped -- otherwise the
+       check above is passing because nothing was printed. */
+    sc_buf_clear(&out);
+    CHECK(sc_app_print(&a, "stats", &out) == 0);
+    CHECK(memmem_ascii(out.data, out.len, "TERM_PROGRAM=a-terminal"));
+    CHECK(memmem_ascii(out.data, out.len, ">"));
+
+    putenv_("TERM=");
+    putenv_("COLORTERM=");
+    putenv_("TERM_PROGRAM=");
+
+    sc_buf_free(&out);
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_manual_fits_eighty(void)
 {
     const sc_help_topic *tops;
@@ -4110,6 +4175,7 @@ void sc_tests_interaction(void)
     test_sextant();
     test_all_nodata();
     test_manual_fits_eighty();
+    test_panels_fit_eighty();
     test_colour_diagnostics();
     test_zoom_out_of_range();
     test_goto_outside();

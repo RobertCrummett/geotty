@@ -154,6 +154,14 @@ through the real parser into the real handlers:
   Every command is now run, and so is its shortest allowed abbreviation, on a
   fresh app each time because several are not reversible. Checked by adding a
   table row with no handler and watching it fail by name
+- and so do the information and diagnostics panels, which is a different
+  problem: the manual is written here and can simply be kept short, while
+  those two carry a file name, a CRS, and the values of COLORTERM, TERM and
+  TERM_PROGRAM, whose length is somebody else's decision. Each is clipped
+  with the same '>' the status line uses. Checked with an absurd environment
+  rather than the ordinary one, because these lines are only too long when
+  somebody else's value is -- and checked that the long values still reach
+  the screen, or the width check would be passing on an empty panel
 - that every line of the manual fits an eighty-column terminal. Autowrap is
   off inside the alternate screen -- it has to be, or a status line longer
   than the window scrolls the screen once a frame -- so a help line that does

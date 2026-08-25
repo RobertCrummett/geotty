@@ -169,15 +169,28 @@ static void render_stats(sc_app *a, sc_buf *out)
     {
         int d = sc_term_colors();
         const char *ct = getenv("COLORTERM"), *tm = getenv("TERM");
-        sc_buf_printf(out, "    colours %s  %s  (COLORTERM=%s  TERM=%s)\n",
+        /* Two lines, and each value clipped.  These come from the
+           environment, so their length is somebody else's decision -- and a
+           diagnostic that runs off the side of an eighty-column window is
+           hiding the thing it was opened to show.  Both variables are ASCII
+           by their own specifications, so counting bytes is counting
+           columns here. */
+        sc_buf_printf(out, "    colours %s  %s\n",
                       d == SC_COLOR_TRUE ? "24-bit"
                           : d == SC_COLOR_256 ? "256" : "16",
                       sc_term_colors_forced() ? "(set by hand)"
-                                              : "(from the environment)",
-                      ct && *ct ? ct : "(unset)", tm && *tm ? tm : "(unset)");
+                                              : "(from the environment)");
+        sc_buf_printf(out, "      COLORTERM=%.25s%s  TERM=%.25s%s\n",
+                      ct && *ct ? ct : "(unset)",
+                      ct && strlen(ct) > 25 ? ">" : "",
+                      tm && *tm ? tm : "(unset)",
+                      tm && strlen(tm) > 25 ? ">" : "");
     }
-    sc_buf_printf(out, "    TERM_PROGRAM=%s  WT_SESSION=%s\n",
-                  prog ? prog : "(unset)",
+    /* Clipped for the same reason as the two above: the value is somebody
+       else's to choose and the window is eighty columns wide. */
+    sc_buf_printf(out, "    TERM_PROGRAM=%.32s%s  WT_SESSION=%s\n",
+                  prog && *prog ? prog : "(unset)",
+                  prog && strlen(prog) > 32 ? ">" : "",
                   getenv("WT_SESSION") ? "set" : "(unset)");
     sc_buf_printf(out, "\n");
 
