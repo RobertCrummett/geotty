@@ -66,11 +66,23 @@ Check 2 "a cache of nothing is not a cache" @("--cache", "0", $Data)
 Check 2 "an unset variable, which arrives empty" @("")
 Check 2 "a size nothing could render"     @("--size", "100000x100000", "--render", "x.png", $Data)
 
+# An unknown *value* is the same kind of mistake as an unknown option, and the
+# manual has always said so: "2 -- the command line was wrong: an unknown
+# option, an unknown value".  Four of them exited 1 for an implementation
+# reason -- a colormap, a backend, a colour depth and a mode are all looked up
+# after the application has been built, and everything from there was one
+# status.  This file asserted the 1 and passed, so the checker and the manual
+# disagreed with each other in writing for as long as both existed.
+Check 2 "a colormap that does not exist"   @("--cmap", "nosuch", $Data)
+Check 2 "a backend that does not exist"    @("--gfx", "nosuch", $Data)
+Check 2 "a colour depth that is not one"   @("--colors", "nosuch", $Data)
+Check 2 "a mode that is not a mode"        @("--mode", "nosuch", $Data)
+
 Write-Host ""
 Write-Host "1 -- the line was fine and the work failed"
 Check 1 "a file that is not there"         @("--print", "value", "data\nosuch.rvr")
-Check 1 "a colormap that does not exist"   @("--cmap", "nosuch", $Data)
 Check 1 "a picture that cannot be written" @("--render", "\nowhere\x.png", $Data)
+Check 1 "a band the file does not have"    @("--band", "9", "--print", "value", $Data)
 Check 1 "a --cmd is an instruction, and a refused one stops the run" `
         @("--cmd", "cmap nosuch", $Data)
 

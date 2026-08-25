@@ -376,9 +376,16 @@ int main(int argc, char **argv)
         return 2;
     }
 
-    if (sc_app_open(&app, &cfg, err, sizeof err) != 0) {
-        fprintf(stderr, "rv: %s\n", err[0] ? err : "cannot open dataset");
-        return 1;
+    {
+        /* -2 is "the command line named something that does not exist",
+           which the manual calls 2; anything else that failed to open is
+           work that did not come off, which is 1. */
+        int rc = sc_app_open(&app, &cfg, err, sizeof err);
+
+        if (rc != 0) {
+            fprintf(stderr, "rv: %s\n", err[0] ? err : "cannot open dataset");
+            return rc == -2 ? 2 : 1;
+        }
     }
     /* Drawn before the questions are answered, so that a run doing both
        reports what it drew rather than what it had not yet drawn.  The

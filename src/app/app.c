@@ -2547,7 +2547,7 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
         snprintf(err, (size_t)errsz, "unknown graphics backend: %s%s",
                  cfg->gfx_name,
                  suggest(hint, sizeof hint, cfg->gfx_name, names, nn));
-        goto fail;
+        goto badvalue;
     }
     /* An explicit --gfx is an instruction, not a preference: only an
        unspecified backend is subject to the capability probe. */
@@ -2560,7 +2560,7 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
         const char *const *names = cmap_names(&nn);
         snprintf(err, (size_t)errsz, "unknown colormap: %s%s", cfg->cmap_name,
                  suggest(hint, sizeof hint, cfg->cmap_name, names, nn));
-        goto fail;
+        goto badvalue;
     }
 
     /* Every dataset gets the colormap that was asked for and a contrast found
@@ -2664,7 +2664,7 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
         if (sc_app_command(a, line) != 0) {
             snprintf(err, (size_t)errsz, "--colors %s: try true, 256 or 16",
                      cfg->colors_name);
-            goto fail;
+            goto badvalue;
         }
     }
     if (cfg->mode_name) {
@@ -2673,7 +2673,7 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
         if (sc_app_command(a, line) != 0) {
             snprintf(err, (size_t)errsz, "--mode %s: %s", cfg->mode_name,
                      a->status);
-            goto fail;
+            goto badvalue;
         }
     }
     if (cfg->hillshade) sc_app_command(a, "hillshade on");
@@ -2713,6 +2713,23 @@ fail:
        hundred rasters, and the sanitiser build is the reason to be sure. */
     sc_app_close(a);
     return -1;
+
+    /* The same, for a command line that named something that does not exist.
+     *
+     * The manual promises a caller that 2 means "the command line was wrong
+     * -- an unknown option, an unknown value" and 1 means "the command line
+     * was fine and the work failed".  An unknown colormap is an unknown
+     * value by that rule and by any other, and it was exiting 1 -- as were
+     * an unknown backend, an unknown colour depth and an unknown mode --
+     * because all four are found after the application has been built and
+     * everything from there was one status.  `--print nosuch`, which is the
+     * same kind of mistake caught in the argument parser, exits 2.
+     *
+     * A program driving this one has nothing to go on but the status, so the
+     * two kinds are told apart here rather than left to agree by accident. */
+badvalue:
+    sc_app_close(a);
+    return -2;
 }
 
 /* Windows Terminal names itself in WT_SESSION and nowhere else.  It matters
