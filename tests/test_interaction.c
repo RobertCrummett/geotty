@@ -258,6 +258,37 @@ static void test_datasets(void)
         sc_image_free(&plain);
     }
 
+    /* `<` and `>` belong to the swipe, and with the swipe off they used to do
+       nothing at all and say nothing either -- which leaves somebody deciding
+       whether they pressed the wrong key or the program is broken.  `w` was
+       already given a message for the same situation. */
+    {
+        double at = a.swipe_at;
+
+        CHECK(a.swipe == 0);
+        a.status[0] = 0;
+        keys(&a, ">");
+        CHECK(a.status[0] != 0);
+        CHECK(strstr(a.status, "no swipe line") != NULL);
+        CHECK(a.swipe_at == at);
+
+        a.status[0] = 0;
+        keys(&a, "<");
+        CHECK(strstr(a.status, "no swipe line") != NULL);
+        CHECK(a.swipe_at == at);
+
+        /* With the swipe on they move it and say nothing, because the line
+           moving on screen is the answer. */
+        CHECK(sc_app_command(&a, "swipe 0.5") == 0);
+        a.status[0] = 0;
+        keys(&a, ">");
+        CHECK(a.swipe_at > 0.5);
+        CHECK(a.status[0] == 0);
+        keys(&a, "<");
+        CHECK_NEAR(a.swipe_at, 0.5, 1e-9);
+        CHECK(sc_app_command(&a, "swipe off") == 0);
+    }
+
     /* Out of range is refused, and by number is not. */
     CHECK(sc_app_command(&a, "ds 0") == -1);
     CHECK(sc_app_command(&a, "ds 3") == -1);

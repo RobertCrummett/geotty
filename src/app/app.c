@@ -1459,6 +1459,16 @@ static void region_measure(sc_app *a)
         a->vstats.n = 0;
 }
 
+/* `<` and `>` belong to the swipe and did nothing at all without one, which
+   is the same silence `w` was given a message for: a key that cannot act says
+   why, or the user is left deciding whether they pressed the wrong thing or
+   the program is broken. */
+static void no_swipe_line(sc_app *a)
+{
+    status(a, a->nds > 1 ? "no swipe line -- w splits the two datasets"
+                         : "no swipe line; swipe needs two datasets open");
+}
+
 static void region_enter(sc_app *a, int as_line)
 {
     double rx, ry;
@@ -1772,14 +1782,14 @@ static void handle_char(sc_app *a, int ch, int mods)
             a->swipe_at -= 0.05 * (count > 0 ? count : 1);
             if (a->swipe_at < 0.02) a->swipe_at = 0.02;
             a->dirty = 1;
-        }
+        } else no_swipe_line(a);
         break;
     case '>':
         if (a->swipe) {
             a->swipe_at += 0.05 * (count > 0 ? count : 1);
             if (a->swipe_at > 0.98) a->swipe_at = 0.98;
             a->dirty = 1;
-        }
+        } else no_swipe_line(a);
         break;
     case 'I':
         a->panel = SC_PANEL_INFO;
