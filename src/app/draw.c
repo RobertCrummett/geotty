@@ -21,6 +21,7 @@
 #include "app/help.h"
 #include "geo/geo.h"
 #include "render/hillshade.h"
+#include "render/overlay.h"
 #include "platform/platform.h"
 #include "util/log.h"
 #include "util/png.h"
@@ -863,6 +864,18 @@ void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
               probe->raster->dtname[0] ? probe->raster->dtname
                                        : sc_dt_name(probe->raster->dt));
     field_add(&fs, 2, "L%d 1:%.3g", ro.level, a->view.scale);
+
+    /* An overlay that was asked for and is not on screen.
+     *
+     * Contours at too fine an interval, or a grid at too fine a spacing, are
+     * refused whole rather than drawn as a solid block -- and a refusal that
+     * says nothing is indistinguishable from a feature that does not work.
+     * Rank 1, so it outlives the file name and the dimensions: what is wrong
+     * with the picture matters more than what the picture is called.  It is
+     * gone the moment the view or the setting makes the overlay drawable, so
+     * nothing has to remember to clear it. */
+    if (a->contour_said) field_add(&fs, 1, "contour interval too fine");
+    if (a->grid_said)    field_add(&fs, 1, "grid spacing too fine");
     field_add(&fs, 0, "%s = %s", ro.coord, valtxt);
     if (a->ternary && a->nds > 2)
         /* Which channel the contrast keys are working on: three ranges are
@@ -1147,6 +1160,82 @@ static void render_opts(const sc_app *a, sc_render_opts *o)
    across.  Both are labelled from here because only the app knows what the
    numbers are -- the value range it is showing, and whether the raster's
    world units are metres or degrees. */
+/* A contour interval nobody had to choose.
+ *
+ * Turning contours on and being asked for an interval first is a worse
+ * experience than being shown some: the number that makes a readable map
+ * depends on the range in view, which is the thing the user has just changed
+ * by zooming.  So a first interval is picked from the range and can then be
+ * overridden, and it is picked in the units a person would have picked in --
+ * one, two or five times a power of ten -- because a map contoured every
+ * 6.4375 is a map nobody can read a value off.
+ *
+ * About fifteen lines across the range: enough to show shape, few enough to
+ * see the picture underneath. */
+double sc_nice_step(double span, int want)
+{
+    double raw, mag, norm;
+
+    if (!(span > 0.0) || want < 1) return 0.0;
+    raw = span / want;
+    mag = pow(10.0, floor(log10(raw)));
+    norm = raw / mag;
+    if (norm < 1.5)      return 1.0 * mag;
+    else if (norm < 3.5) return 2.0 * mag;
+    else if (norm < 7.5) return 5.0 * mag;
+    return 10.0 * mag;
+}
+
+/* The interval in force: the one that was asked for, or one chosen from what
+   is on screen.  Not stored back, so that a range the user changes gets a
+   fresh suggestion while a chosen interval is never quietly replaced. */
+double contour_interval(const sc_app *a)
+{
+    if (a->contour_interval > 0.0) return a->contour_interval;
+    return sc_nice_step(a->vmax - a->vmin, 15);
+}
+
+/* Contours and the grid, over a picture that is otherwise finished.
+ *
+ * After the hillshade, because a contour is a line on the map rather than a
+ * property of the surface and shading it would make it fade wherever the
+ * slope faced away.  Before the colour bar and the scale bar, which are
+ * furniture and belong on top of everything. */
+static void draw_marks(sc_app *a, const float *vals)
+{
+    if (a->contour && vals) {
+        sc_contour_opts c;
+
+        memset(&c, 0, sizeof c);
+        c.base = a->contour_base;
+        c.interval = contour_interval(a);
+        c.index_every = a->contour_index;
+        /* Recorded rather than announced.  A message repeated every frame
+           cannot be read and buries whatever else the status line had to
+           say; a field that is present while the condition is and gone when
+           it is not says the same thing and stops saying it by itself. */
+        a->contour_said = (sc_draw_contours(&a->img, vals, &c) < 0);
+        if (a->contour_said)
+            sc_log("contour: interval %g refused over range %g..%g",
+                   c.interval, a->vmin, a->vmax);
+    }
+
+    if (a->grid) {
+        sc_grid_opts g;
+
+        memset(&g, 0, sizeof g);
+        g.x0 = a->grid_ox;
+        g.y0 = a->grid_oy;
+        g.dx = a->grid_dx;
+        g.dy = a->grid_dy;
+        g.label = a->grid_label;
+        a->grid_said =
+            (sc_draw_grid(&a->img, &a->view, &a->raster->gt, &a->frame, &g) < 0);
+        if (a->grid_said)
+            sc_log("grid: spacing %g refused at scale %g", g.dx, a->view.scale);
+    }
+}
+
 static void draw_overlays(sc_app *a, const sc_render_opts *o)
 {
     char lo[24], hi[24];
@@ -1392,6 +1481,24 @@ int sc_status_wanted(int panel, int cmd_mode, int have_status)
     return cmd_mode || have_status;
 }
 
+/* Read once: this is on the frame path, and getenv is not free. */
+static double frame_log_ms(void)
+{
+    static double ms = -1.0;
+
+    if (ms < 0.0) {
+        const char *v = getenv("SCINTILLA_FRAME_LOG_MS");
+        char       *end;
+
+        ms = 33.0;
+        if (v && *v) {
+            double d = strtod(v, &end);
+            if (end != v && d >= 0.0) ms = d;
+        }
+    }
+    return ms;
+}
+
 void draw_frame(sc_app *a)
 {
     uint64_t t0 = sc_time_ns(), t_render, t_encode, t1;
@@ -1490,8 +1597,14 @@ void draw_frame(sc_app *a)
 
     /* Only the outliers.  Logging every frame would make the log useless and
        the logging itself measurable; a frame over two frame times is the one
-       worth explaining, and it says what it was drawing at the time. */
-    if (a->frame_ms > 33.0)
+       worth explaining, and it says what it was drawing at the time.
+     *
+       SCINTILLA_FRAME_LOG_MS moves that line, and 0 puts every frame in the
+       log.  Wanted the first time a frame got faster: the frames worth
+       studying were then the quick ones, and they were precisely the ones
+       the threshold was hiding.  A diagnostic that shows only what is slow
+       cannot be used to find out whether something got fast. */
+    if (a->frame_ms > frame_log_ms())
         sc_log("frame: %.1f ms (render %.1f, encode %.1f, write %.1f of "
                "%.0f KB), %dx%d, scale %.3f, level %d, %d tiles pending",
                a->frame_ms, a->frame_render_ms, a->frame_encode_ms,
@@ -1686,10 +1799,16 @@ static void apply_shade(sc_app *a, const float *vals)
 void sc_app_render(sc_app *a)
 {
     sc_render_opts o;
+    int have_values = 0;
 
     render_opts(a, &o);
     if (a->ternary && a->nds > 2) {
         render_ternary(a, &o);
+        /* No contours: three channels at once is three surfaces, and a
+           contour of one of them drawn over a picture of all three would be
+           a line nobody could attribute.  The grid is geometry and applies
+           to any picture at all. */
+        draw_marks(a, NULL);
         draw_overlays(a, &o);
         draw_region(a);
         sc_render_prefetch(a->cache, a->raster, &a->view);
@@ -1702,6 +1821,7 @@ void sc_app_render(sc_app *a)
         /* The difference is already a value per framebuffer pixel, so
            shading it costs nothing beyond the light itself. */
         if (shade_applies(a)) apply_shade(a, a->dbuf);
+        draw_marks(a, a->dbuf);
         draw_overlays(a, &o);
         draw_histogram(a);
         draw_region(a);
@@ -1722,9 +1842,16 @@ void sc_app_render(sc_app *a)
             uint8_t *p = a->img.rgb + ((size_t)y * a->img.w + split) * 3;
             p[0] = 235; p[1] = 235; p[2] = 238;
         }
+        /* Two datasets side by side are two surfaces, as ternary is three.
+           The grid still applies; contours would need saying which side
+           they belong to, and there is nowhere to say it. */
     } else {
         sc_render(&a->img, a->cache, a->raster, &a->view, &o);
-        if (shade_applies(a)) {
+        /* One resampling pass, however many things want the values.  The
+           hillshade wanted them first and paid for the buffer; contours are
+           the second customer and would otherwise walk the same tiles a
+           second time for the same numbers. */
+        if (shade_applies(a) || a->contour) {
             /* A second walk over the same tiles rather than one walk writing
                both.  The tile lookups are memoised across it, so what it
                costs is the resampling arithmetic and a pass over memory --
@@ -1733,9 +1860,11 @@ void sc_app_render(sc_app *a)
             ensure_shade(a, (size_t)a->img.w * a->img.h);
             sc_render_values(a->vbuf, NULL, a->img.w, a->img.h, a->cache,
                              a->raster, &a->view);
-            apply_shade(a, a->vbuf);
+            if (shade_applies(a)) apply_shade(a, a->vbuf);
+            have_values = 1;
         }
     }
+    draw_marks(a, have_values ? a->vbuf : NULL);
     draw_overlays(a, &o);
     draw_histogram(a);
     draw_region(a);

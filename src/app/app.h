@@ -8,6 +8,7 @@
 #define SC_APP_H
 
 #include "data/rvr.h"
+#include "geo/frame.h"
 #include "geo/proj.h"
 #include "data/tilecache.h"
 #include "render/render.h"
@@ -184,6 +185,38 @@ typedef struct {
      * them. */
     int           ternary;
     float        *tbuf;
+    /* Contours, a coordinate grid, and the frame the grid is drawn on.
+     *
+     * The frame is here rather than inside the grid because it is not the
+     * grid that wants it.  Survey data is routinely worked in a local system
+     * -- a mine grid with its own origin, a set of lines flown on a bearing
+     * -- and the question that system answers is "where is this", which the
+     * readout asks as much as the grid does.  Giving the grid a private
+     * coordinate system would have meant a second one for the readout later,
+     * and two ways of saying where the origin is.  One frame, used by both.
+     *
+     * A contour interval of zero means one has not been chosen, and one is
+     * picked from the range in view the first time the contours are drawn.
+     * Kept as zero rather than filled in, so that changing the range still
+     * gets a sensible interval while a chosen one is never overridden. */
+    int      contour;
+    double   contour_base;
+    double   contour_interval;
+    int      contour_index;       /* every Nth line heavier; 0 for none */
+
+    int      grid;
+    double   grid_dx, grid_dy;    /* dy <= 0 means the same as dx */
+    double   grid_ox, grid_oy;    /* a line runs through here, frame units */
+    int      grid_label;
+
+    /* Whether the refusal has already been said.  A message that reappears
+       sixty times a second cannot be read, and buries whatever else the
+       status line had to say; these are cleared whenever the setting they
+       are about changes, so a new interval gets a new answer. */
+    int      contour_said, grid_said;
+
+    sc_frame frame;
+
     /* Hillshade: the picture lit from a low sun, so that shape is read as
      * shape rather than as colour.
      *

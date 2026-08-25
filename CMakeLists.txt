@@ -35,6 +35,7 @@ add_library(scintilla_core STATIC
     src/util/log.c
     src/util/base64.c
     src/util/png.c
+    src/geo/frame.c
     src/geo/geo.c
     src/geo/proj.c
     src/data/raster.c
@@ -47,6 +48,7 @@ add_library(scintilla_core STATIC
     src/render/cet.c
     src/render/colormap.c
     src/render/hillshade.c
+    src/render/overlay.c
     src/render/render.c
     src/ui/view.c
     src/terminal/term.c

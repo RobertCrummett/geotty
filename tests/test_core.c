@@ -11,10 +11,12 @@
 
 #include "data/rvr.h"
 #include "data/tilecache.h"
+#include "geo/frame.h"
 #include "geo/geo.h"
 #include "platform/platform.h"
 #include "render/colormap.h"
 #include "render/hillshade.h"
+#include "render/overlay.h"
 #include "render/render.h"
 #include "terminal/input.h"
 #include "ui/view.h"
@@ -27,6 +29,263 @@
 #include "terminal/term.h"
 
 /* ------------------------------------------------------------------- geo */
+
+/* A local frame: shifted origin, turned axes.
+ *
+ * The whole of what a survey grid is, so the whole of what can be got wrong
+ * is the sign of the angle and which way a bearing runs.  Both are checked
+ * against a direction somebody can picture rather than against the formula
+ * restated -- restating the formula would pass whatever the code happens to
+ * do, including the sign being backwards. */
+static void test_frame(void)
+{
+    sc_frame f;
+    double   lx, ly, x, y;
+
+    sc_test_group("a local coordinate frame");
+
+    /* The identity passes coordinates through, so nothing needs a separate
+       path for "no frame". */
+    sc_frame_none(&f);
+    CHECK(f.on == 0);
+    sc_frame_to_local(&f, 500000, 7000000, &lx, &ly);
+    CHECK_NEAR(lx, 500000, 1e-9);
+    CHECK_NEAR(ly, 7000000, 1e-9);
+
+    /* A shift and no rotation: the origin becomes zero. */
+    sc_frame_set(&f, 500000, 7000000, 0.0);
+    sc_frame_to_local(&f, 500000, 7000000, &lx, &ly);
+    CHECK_NEAR(lx, 0, 1e-9);
+    CHECK_NEAR(ly, 0, 1e-9);
+    sc_frame_to_local(&f, 501000, 7000500, &lx, &ly);
+    CHECK_NEAR(lx, 1000, 1e-9);
+    CHECK_NEAR(ly, 500, 1e-9);
+
+    /* A quarter turn anticlockwise: local x now points along the file +y
+       axis.  A point a kilometre north of the origin is a kilometre along
+       local x and nowhere along local y. */
+    sc_frame_set(&f, 500000, 7000000, 90.0);
+    sc_frame_to_local(&f, 500000, 7001000, &lx, &ly);
+    CHECK_NEAR(lx, 1000, 1e-6);
+    CHECK_NEAR(ly, 0, 1e-6);
+    /* And a kilometre east is a kilometre back down local y. */
+    sc_frame_to_local(&f, 501000, 7000000, &lx, &ly);
+    CHECK_NEAR(lx, 0, 1e-6);
+    CHECK_NEAR(ly, -1000, 1e-6);
+
+    /* Thirty degrees, against arithmetic done by hand: a point 1000 east of
+       the origin lands at (1000 cos30, -1000 sin30). */
+    sc_frame_set(&f, 0, 0, 30.0);
+    sc_frame_to_local(&f, 1000, 0, &lx, &ly);
+    CHECK_NEAR(lx, 866.0254037844387, 1e-6);
+    CHECK_NEAR(ly, -500.0, 1e-6);
+
+    /* Forward then inverse is the identity, which is what makes reading a
+       position off the screen and typing it back land in the same place. */
+    {
+        int i;
+
+        for (i = 0; i < 8; i++) {
+            double rot = -170.0 + i * 47.0;
+            double px = 512345.678, py = 6987654.321;
+
+            sc_frame_set(&f, 500000, 7000000, rot);
+            sc_frame_to_local(&f, px, py, &lx, &ly);
+            sc_frame_to_file(&f, lx, ly, &x, &y);
+            CHECK_NEAR(x, px, 1e-6);
+            CHECK_NEAR(y, py, 1e-6);
+        }
+    }
+
+    /* The angle is wrapped, so -370 and 350 are one frame and the status
+       line says a number somebody recognises. */
+    sc_frame_set(&f, 0, 0, 370.0);
+    CHECK_NEAR(f.rot, 10.0, 1e-9);
+    sc_frame_set(&f, 0, 0, -370.0);
+    CHECK_NEAR(f.rot, -10.0, 1e-9);
+
+    /* A bearing is the other convention and runs the other way: grid north
+       at 30 degrees is the frame turned 30 degrees clockwise.  Under it a
+       point due grid north of the origin must come out east of file north,
+       which is the direction that is easy to get backwards. */
+    sc_frame_set_bearing(&f, 0, 0, 30.0);
+    CHECK_NEAR(f.rot, -30.0, 1e-9);
+    sc_frame_to_file(&f, 0, 1000, &x, &y);
+    CHECK(x > 0.0);
+    CHECK(y > 0.0);
+    CHECK_NEAR(x, 500.0, 1e-6);
+    CHECK_NEAR(y, 866.0254037844387, 1e-6);
+}
+
+/* Contours over a surface whose contours are known without drawing them.
+ *
+ * A ramp is that surface: values 0 to 63 at an interval of ten are seven
+ * levels and six boundaries, wherever they happen to fall on the screen. */
+static void test_contours(void)
+{
+    enum { W = 64, H = 32 };
+    static float    v[W * H];
+    sc_image        img;
+    sc_contour_opts c;
+    int             x, y, n, painted;
+
+    sc_test_group("contours");
+
+    memset(&img, 0, sizeof img);
+    sc_image_resize(&img, W, H);
+
+    for (y = 0; y < H; y++)
+        for (x = 0; x < W; x++)
+            v[y * W + x] = (float)x;              /* 0..63, left to right */
+
+    memset(&c, 0, sizeof c);
+    c.base = 0.0;
+    c.interval = 10.0;
+
+    /* Flat grey, so that a changed pixel is a drawn pixel. */
+    memset(img.rgb, 128, (size_t)W * H * 3);
+    n = sc_draw_contours(&img, v, &c);
+    CHECK(n == 7);
+
+    /* The lines are vertical because the surface is: every column that was
+       painted was painted the whole way down. */
+    painted = 0;
+    for (x = 0; x < W; x++) {
+        int col = 0;
+
+        for (y = 0; y < H - 1; y++)
+            if (img.rgb[((size_t)y * W + x) * 3] != 128) col++;
+        if (col) {
+            painted++;
+            CHECK(col == H - 1);
+        }
+    }
+    /* One boundary at each of 10, 20, 30, 40, 50 and 60. */
+    CHECK(painted == 6);
+
+    /* The base moves them.  Offset by half an interval and they land
+       between where they were, which is what a base is for. */
+    memset(img.rgb, 128, (size_t)W * H * 3);
+    c.base = 5.0;
+    sc_draw_contours(&img, v, &c);
+    /* Base five, interval ten: the levels are at 5, 15, 25, so the marked
+       pixel of each pair is 4, 14, 24 -- and the ones marked with a base
+       of zero are not.  Written the other way round first, which is how
+       this test earned its keep before the feature had shipped. */
+    CHECK(img.rgb[(5 * (size_t)W + 14) * 3] != 128);
+    CHECK(img.rgb[(5 * (size_t)W + 9) * 3] == 128);
+
+    /* An interval that would draw more line than picture is refused whole
+       rather than drawn: that is not a contour map, it is a flood fill, and
+       the caller is in a position to say so. */
+    c.base = 0.0;
+    c.interval = 0.001;
+    memset(img.rgb, 128, (size_t)W * H * 3);
+    CHECK(sc_draw_contours(&img, v, &c) == -1);
+    CHECK(img.rgb[0] == 128);
+
+    /* Nor is a nonsensical interval taken on trust. */
+    c.interval = 0.0;
+    CHECK(sc_draw_contours(&img, v, &c) == -1);
+    c.interval = -5.0;
+    CHECK(sc_draw_contours(&img, v, &c) == -1);
+
+    /* A view with no readings in it has no contours, and that is not an
+       error: an empty view is not a bad interval, and telling them apart is
+       the difference between a message worth reading and a wrong one. */
+    for (y = 0; y < H; y++)
+        for (x = 0; x < W; x++)
+            v[y * W + x] = (float)NAN;
+    c.interval = 10.0;
+    memset(img.rgb, 128, (size_t)W * H * 3);
+    CHECK(sc_draw_contours(&img, v, &c) == 0);
+    CHECK(img.rgb[0] == 128);
+
+    /* A hole in the data does not grow a contour around itself. */
+    for (y = 0; y < H; y++)
+        for (x = 0; x < W; x++)
+            v[y * W + x] = (float)x;
+    for (y = 0; y < H; y++) v[y * W + 32] = (float)NAN;
+    memset(img.rgb, 128, (size_t)W * H * 3);
+    sc_draw_contours(&img, v, &c);
+    CHECK(img.rgb[(5 * (size_t)W + 31) * 3] == 128);
+
+    sc_image_free(&img);
+}
+
+/* A coordinate grid over a known view. */
+static void test_grid(void)
+{
+    sc_image        img;
+    sc_view         v;
+    sc_geotransform gt;
+    sc_frame        f;
+    sc_grid_opts    g;
+    int             n, unrotated;
+
+    sc_test_group("a coordinate grid");
+
+    memset(&img, 0, sizeof img);
+    sc_image_resize(&img, 200, 100);
+    memset(img.rgb, 128, 200u * 100u * 3u);
+
+    /* A metre a pixel, north up, origin somewhere round. */
+    sc_gt_identity(&gt);
+    gt.a[0] = 500000; gt.a[1] = 1; gt.a[2] = 0;
+    gt.a[3] = 7000000; gt.a[4] = 0; gt.a[5] = -1;
+
+    sc_view_init(&v, 200, 100);
+    v.scale = 1.0;
+    v.cx = 100; v.cy = 50;
+
+    sc_frame_none(&f);
+    memset(&g, 0, sizeof g);
+    g.dx = 50.0;
+
+    n = sc_draw_grid(&img, &v, &gt, &f, &g);
+    /* 200 across and 100 down at fifty apart: five verticals and three
+       horizontals, give or take the one landing on each edge. */
+    CHECK(n >= 7 && n <= 10);
+    unrotated = n;
+
+    {
+        int i, changed = 0;
+
+        for (i = 0; i < 200 * 100; i++)
+            if (img.rgb[(size_t)i * 3] != 128) changed++;
+        CHECK(changed > 100);
+    }
+
+    /* A spacing finer than the view can show is refused whole rather than
+       drawn until it runs out of screen. */
+    memset(img.rgb, 128, 200u * 100u * 3u);
+    g.dx = 0.01;
+    CHECK(sc_draw_grid(&img, &v, &gt, &f, &g) == -1);
+    CHECK(img.rgb[0] == 128);
+
+    g.dx = 0.0;
+    CHECK(sc_draw_grid(&img, &v, &gt, &f, &g) == -1);
+    g.dx = -50.0;
+    CHECK(sc_draw_grid(&img, &v, &gt, &f, &g) == -1);
+
+    /* A turned frame still draws a grid, and needs at least as many lines
+       to cover the same window -- the diagonal is what has to be spanned. */
+    g.dx = 50.0;
+    sc_frame_set(&f, 500100, 6999950, 45.0);
+    memset(img.rgb, 128, 200u * 100u * 3u);
+    n = sc_draw_grid(&img, &v, &gt, &f, &g);
+    CHECK(n > 0);
+    CHECK(n >= unrotated);
+
+    /* dy defaults to dx, and is honoured when it is given. */
+    sc_frame_none(&f);
+    g.dx = 50.0; g.dy = 0.0;
+    n = sc_draw_grid(&img, &v, &gt, &f, &g);
+    g.dy = 25.0;
+    CHECK(sc_draw_grid(&img, &v, &gt, &f, &g) > n);
+
+    sc_image_free(&img);
+}
 
 static void test_geo(void)
 {
@@ -1936,6 +2195,9 @@ void sc_tests_core(void)
 {
     test_color_depth();
     test_geo();
+    test_frame();
+    test_contours();
+    test_grid();
     test_view();
     test_unicode_paths();
     test_png();
