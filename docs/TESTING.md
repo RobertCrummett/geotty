@@ -1187,6 +1187,39 @@ Two harness faults surfaced while writing it, both worth keeping fixed:
   because the capture came afterwards and the window had gone. That is the run
   doing what it was asked; it now says "no capture taken" and exits 0
 
+### Driving the keyboard
+
+`tools\keycheck.ps1` is the other half of the same idea: `mousecheck` asks
+whether a click arrives, this asks whether a *modifier* does. It sends ten
+real keystrokes into a real terminal and reads back what `termcheck --report`
+decoded.
+
+| sent | WezTerm | Windows Terminal | mintty |
+|---|---|---|---|
+| `a` | `key a` | `key a` | `key a` |
+| Ctrl+A | `key C-a` | `key C-a` | `key C-a` |
+| Left | `key LEFT` | `key LEFT` | `key LEFT` |
+| Ctrl+Left | `key C-LEFT` | `key C-LEFT` | `key C-LEFT` |
+| Shift+Left | `key S-LEFT` | `key S-LEFT` | `key S-LEFT` |
+| F1, Home, PageDown, Tab | all | all | all |
+| **Alt+A** | `key M-a` | `key M-a` | **`key a`** |
+
+Everything arrives everywhere except Alt in mintty -- and what arrives there
+is not *nothing*, it is the bare letter with the modifier gone. That is the
+worst of the three possible outcomes. A key that does nothing is a puzzle; a
+key that quietly does something else is a bug report nobody can write, because
+in this program `a` stretches the contrast and the user pressed Alt+A.
+
+Nothing binds Alt today, and the comment above the key table in `help.c` now
+says why nothing should. That is the durable half of this finding: a table of
+measurements in a document is a fact, and a sentence where the next binding
+would be written is a rule.
+
+A missing modifier does not fail the check. A terminal is entitled to keep
+Alt+F for its own menu, and calling that a defect in this program would be
+wrong. What does fail it is the floor -- a letter, a bare arrow,
+control-and-a-letter -- because without those there is no keyboard at all.
+
 ### The wheel, and the point it keeps still
 
 `:h motion` says zooming keeps the point under the mouse fixed, and

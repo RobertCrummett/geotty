@@ -14,6 +14,7 @@
 #   6. gdalcheck.ps1   -- eleven GeoTIFF encodings, one picture
 #   7. matrix.ps1      -- with -Visual: every backend in each terminal
 #   8. mousecheck.ps1  -- with -Visual: a click, in each terminal
+#   9. keycheck.ps1    -- with -Visual: the modifiers, in each terminal
 #
 # -Visual adds the ones that need a terminal: every backend photographed in
 # WezTerm, in Windows Terminal and in mintty, each capture measured, and a
@@ -152,6 +153,24 @@ if ($Visual) {
             $out = & powershell -NoProfile -File tools\mousecheck.ps1 `
                        -Terminal $term 2>&1
             $out | Where-Object { $_ -match "^measured|FAIL|further apart" } |
+                ForEach-Object { Write-Host "   $_" }
+            Write-Host ("   {0,-8} {1}" -f $term, (LastLine $out))
+            if ($LASTEXITCODE -ne 0) { $ok = $false }
+        }
+        $ok
+    }
+
+    # And the keyboard.  A modifier a terminal keeps for itself is not a bug
+    # in this program, so this fails only when something the program cannot
+    # work without -- a letter, an arrow, control-and-a-letter -- never
+    # arrives.  The rest is reported, because "my shortcut does nothing" is
+    # not a thing anybody should have to investigate twice.
+    Step "the modifiers in every terminal" {
+        $ok = $true
+        foreach ($term in @("wezterm", "wt", "mintty")) {
+            $out = & powershell -NoProfile -File tools\keycheck.ps1 `
+                       -Terminal $term 2>&1
+            $out | Where-Object { $_ -match "MISSING" } |
                 ForEach-Object { Write-Host "   $_" }
             Write-Host ("   {0,-8} {1}" -f $term, (LastLine $out))
             if ($LASTEXITCODE -ne 0) { $ok = $false }

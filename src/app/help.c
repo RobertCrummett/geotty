@@ -95,6 +95,17 @@ static const sc_cmd_doc CMDS[] = {
 
 /* ----------------------------------------------------------------- keys */
 
+/* Nothing here uses Alt, and nothing here should.
+ *
+ * Measured with tools\keycheck.ps1, which sends a real Alt+A into a real
+ * terminal and reads back what was decoded: WezTerm and Windows Terminal
+ * deliver it as Alt+A, and mintty delivers a bare `a`.  Not "nothing" -- the
+ * letter, with the modifier gone.  In this program that is the difference
+ * between a shortcut doing nothing and a shortcut silently stretching the
+ * contrast, and a user would have no way to tell which had happened.
+ *
+ * Control and Shift arrive everywhere, as do the arrows, the function keys
+ * and the navigation block.  Those are what a binding may rely on. */
 static const sc_key_doc KEYS[] = {
 {"h j k l",     "pan one step; the arrow keys do the same"},
 {"5j  12l",     "a count repeats a motion"},
