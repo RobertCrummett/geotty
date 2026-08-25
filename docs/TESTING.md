@@ -98,6 +98,14 @@ through the real parser into the real handlers:
   emits no foreground at all; that two colours in a cell survive exactly; and
   that a grid whose size is not a multiple of the cell reads nothing out of
   bounds
+- that nothing documented is unimplemented. The dispatcher resolves a verb
+  through the command table before doing anything, so a handler with no table
+  row is unreachable and an undocumented command cannot exist; the other
+  direction can, and the bottom of the dispatch chain has a line that says
+  'documented but not implemented' for it. Nothing was pulling on that line.
+  Every command is now run, and so is its shortest allowed abbreviation, on a
+  fresh app each time because several are not reversible. Checked by adding a
+  table row with no handler and watching it fail by name
 - that nothing on the command line is undocumented. The parser used to keep
   its own list of options while the manual described them from memory, and
   `--colors` and `--mode` had been accepted by one and missing from the other

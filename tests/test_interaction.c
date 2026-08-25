@@ -1299,6 +1299,64 @@ static unsigned app_fingerprint(const sc_app *a)
  * --colors and --mode had been accepted by one and missing from the other for
  * long enough that the index was lying.  There is one list now, in help.c,
  * and the parser reads it; this checks the prose against it. */
+/* Every documented command is implemented.
+ *
+ * The dispatcher resolves a verb through the table before it does anything,
+ * so a handler with no table row is unreachable and the undocumented-command
+ * direction cannot happen.  The other direction can: a row added to help.c
+ * and never implemented would fall out of the bottom of the chain, where
+ * there is a line that says so.  That line is the safety net and nothing was
+ * pulling on it.
+ *
+ * Each command is given a fresh app because several of them are not
+ * reversible -- quit sets a flag, the panels take over the screen -- and one
+ * command's leftovers would decide the next one's answer. */
+static void test_every_command_implemented(void)
+{
+    const sc_cmd_doc *cmds;
+    int n, i;
+
+    sc_test_group("nothing documented is unimplemented");
+
+    cmds = sc_cmd_table(&n);
+    CHECK(n > 10);
+    write_ramp(TMPFILE, 64, 64);
+
+    for (i = 0; i < n; i++) {
+        sc_app a;
+
+        if (open_app(&a) != 0) return;
+        a.status[0] = 0;
+        /* No arguments: a command that wants one is expected to say so, and
+           what is being looked for is the one message that means the table
+           and the code have parted. */
+        (void)sc_app_command(&a, cmds[i].name);
+        if (strstr(a.status, "documented but not implemented"))
+            printf("  :%s is in the table and does nothing\n", cmds[i].name);
+        CHECK(strstr(a.status, "documented but not implemented") == NULL);
+        sc_app_close(&a);
+    }
+
+    /* And the shortest allowed abbreviation reaches the same command, so a
+       row whose `least` is wrong is caught here rather than by a user typing
+       it. */
+    for (i = 0; i < n; i++) {
+        sc_app a;
+        char   ab[32];
+
+        if (open_app(&a) != 0) return;
+        a.status[0] = 0;
+        snprintf(ab, sizeof ab, "%.*s", cmds[i].least, cmds[i].name);
+        (void)sc_app_command(&a, ab);
+        CHECK(strstr(a.status, "unknown command") == NULL);
+        CHECK(strstr(a.status, "is ambiguous") == NULL);
+        CHECK(strstr(a.status, "documented but not implemented") == NULL);
+        sc_app_close(&a);
+    }
+
+    remove(TMPFILE);
+}
+
 static void test_every_option_documented(void)
 {
     const sc_opt_doc *opts;
@@ -3615,6 +3673,7 @@ void sc_tests_interaction(void)
     test_sextant_chart();
     test_sextant();
     test_all_nodata();
+    test_every_command_implemented();
     test_every_option_documented();
     test_every_key_documented();
     test_tiny_windows();
