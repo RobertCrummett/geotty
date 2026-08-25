@@ -13,6 +13,17 @@
 
 /* ------------------------------------------------------------------ time */
 
+int sc_stdout_is_terminal(void)
+{
+    DWORD mode;
+    HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+
+    /* GetConsoleMode succeeds only on a console handle, which is exactly the
+       question -- redirected to a file or a pipe it fails, and that is the
+       case where escapes would end up in somebody's data. */
+    return h != INVALID_HANDLE_VALUE && GetConsoleMode(h, &mode);
+}
+
 uint64_t sc_time_ns(void)
 {
     static LARGE_INTEGER freq;

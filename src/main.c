@@ -6,6 +6,7 @@
 
 #include "app/app.h"
 #include "app/help.h"
+#include "terminal/term.h"
 #include "geo/proj.h"
 #include "platform/platform.h"
 #include "util/log.h"
@@ -47,7 +48,31 @@ static void print_help(const char *topic)
         sc_help_render(t, &out);
     }
 
-    fwrite(out.data, 1, out.len, stdout);
+    /* Coloured for a person, plain for a pipe.  The same characters either
+       way -- the escapes are the only difference, and a script reading this
+       should not have to strip them. */
+    {
+        const char *p = (const char *)out.data;
+        const char *end = p + out.len;
+        int colour = sc_stdout_is_terminal();
+        int line = 0;
+        sc_buf styled;
+
+        memset(&styled, 0, sizeof styled);
+        while (p < end) {
+            const char *nl = memchr(p, '\n', (size_t)(end - p));
+            size_t      len = nl ? (size_t)(nl - p) : (size_t)(end - p);
+
+            sc_help_write_line(&styled, p, len, line == 0, colour);
+            if (colour) sc_term_reset_style(&styled);
+            sc_buf_append(&styled, "\n", 1);
+            line++;
+            if (!nl) break;
+            p = nl + 1;
+        }
+        fwrite(styled.data, 1, styled.len, stdout);
+        sc_buf_free(&styled);
+    }
     sc_buf_free(&out);
 }
 

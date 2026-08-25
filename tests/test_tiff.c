@@ -716,11 +716,11 @@ static int build_image(twriter *w, const img_opts *o)
                                           ty * IMG_TH + py, band);
                     uint32_t b;
                     int k;
-                    size_t at = ((size_t)(py * IMG_TW + px) * (size_t)spp +
-                                 (size_t)band) * 4;
+                    size_t off = ((size_t)(py * IMG_TW + px) * (size_t)spp +
+                                  (size_t)band) * 4;
                     memcpy(&b, &v, 4);
                     for (k = 0; k < 4; k++)
-                        raw[at + (size_t)(o->msb ? 3 - k : k)] =
+                        raw[off + (size_t)(o->msb ? 3 - k : k)] =
                             (uint8_t)(b >> (8 * k));
                 }
             }
@@ -839,11 +839,11 @@ static void test_geotiff_one(const img_opts *o)
         CHECK_NEAR(r->proj.a, 6378137.0, 1e-6);
         /* And it transforms, which the parameters alone would not prove. */
         {
-            double lon, lat, x, y;
+            double lon, lat, ex, no;
             CHECK(sc_proj_to_lonlat(&r->proj, GK_FE, GK_FN, &lon, &lat) == 0);
-            CHECK(sc_proj_from_lonlat(&r->proj, lon, lat, &x, &y) == 0);
-            CHECK_NEAR(x, GK_FE, 1e-4);
-            CHECK_NEAR(y, GK_FN, 1e-4);
+            CHECK(sc_proj_from_lonlat(&r->proj, lon, lat, &ex, &no) == 0);
+            CHECK_NEAR(ex, GK_FE, 1e-4);
+            CHECK_NEAR(no, GK_FN, 1e-4);
             /* The false origin is the origin: that point is lat0/lon0. */
             CHECK_NEAR(lon, GK_LON0, 1e-9);
             CHECK_NEAR(lat, GK_LAT0, 1e-9);

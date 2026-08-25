@@ -193,12 +193,25 @@ viewer uses.
     :h commands   every command
     :h options    every command-line option
 
+It is coloured by what things are, not by where they sit: **amber for the
+heading, green for keys, blue for commands and options, magenta for the
+placeholders** you fill in, and the terminal's own foreground for the prose.
+Four hues rather than four shades, because the point is to find the key you
+half remember without reading the sentence it is in.
+
+Paragraphs are filled to the window rather than to the width they were written
+at, so the manual reads the same in an eighty-column terminal and a wide one.
+Tables and examples are left exactly as laid out.
+
 The same text prints to standard output, so it is available to a script -- or
 to an agent -- with no terminal involved:
 
     rv --help            the index
     rv --help motion     one topic
     rv --help all        the whole manual, end to end
+
+Coloured when standard output is a terminal, plain when it is a pipe -- a
+script reading this should not have to strip escapes.
 
 ## Keys and commands are one thing
 

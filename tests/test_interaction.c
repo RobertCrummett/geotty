@@ -2621,6 +2621,80 @@ static void test_jump_back(void)
     sc_app_close(&a);
 }
 
+
+/* The manual is laid out for the window it is in.
+ *
+ * The source is wrapped to seventy-two columns.  Re-wrapping each of its
+ * lines separately at some other width gives one long line and one short one
+ * alternating, which is what a paragraph looks like when it has been folded
+ * twice -- so paragraphs are gathered and filled from the whole. */
+static void test_help_layout(void)
+{
+    sc_app a;
+    int widths[] = { 40, 60, 100, 140 };
+    int w;
+
+    sc_test_group("manual layout");
+    if (open_app(&a) != 0) return;
+
+    for (w = 0; w < (int)(sizeof widths / sizeof widths[0]); w++) {
+        int cols = widths[w];
+        const char *p, *end;
+        int ragged = 0, longest = 0, lines = 0;
+        int prev_len = -1, prev_prose = 0;
+
+        a.term.cols = cols;
+        a.term.rows = 40;
+        CHECK(sc_app_command(&a, "help language") == 0);
+
+        p = (const char *)a.help.data;
+        end = p + a.help.len;
+        while (p < end) {
+            const char *nl = memchr(p, '\n', (size_t)(end - p));
+            int len = (int)(nl ? nl - p : end - p);
+            int indent = 0, prose;
+
+            while (indent < len && p[indent] == ' ') indent++;
+            prose = len > 0 && indent < 4;
+
+            if (len > longest) longest = len;
+            lines++;
+
+            /* A prose line followed by another prose line, where the first
+               stopped well short of the width, is the ragged symptom. */
+            if (prev_prose && prose && prev_len < cols / 2) ragged++;
+
+            prev_len = len;
+            prev_prose = prose;
+            if (!nl) break;
+            p = nl + 1;
+        }
+
+        /* Nothing wider than the window it was laid out for. */
+        if (longest > cols - 2)
+            printf("  at %d columns the longest line is %d\n", cols, longest);
+        CHECK(longest <= cols - 2);
+        CHECK(lines > 10);
+
+        /* And no half-empty line in the middle of a paragraph. */
+        if (ragged)
+            printf("  at %d columns, %d ragged prose lines\n", cols, ragged);
+        CHECK(ragged == 0);
+    }
+
+    /* Re-laid out when the window changes width, not left at the old one. */
+    a.term.cols = 100;
+    CHECK(sc_app_command(&a, "help language") == 0);
+    {
+        int wide = a.help_lines;
+        a.term.cols = 40;
+        render_help(&a);
+        CHECK(a.help_lines > wide);   /* narrower means more lines */
+    }
+
+    sc_app_close(&a);
+}
+
 void sc_tests_interaction(void)
 {
     write_ramp(TMPFILE, 256, 256);
@@ -2631,6 +2705,7 @@ void sc_tests_interaction(void)
     test_marks();
     test_commands();
     test_help();
+    test_help_layout();
     test_region();
     test_region_drawn();
     test_line();

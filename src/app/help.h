@@ -72,4 +72,18 @@ void sc_help_render_keys(sc_buf *out);
 
 const sc_key_doc *sc_key_table(int *n);
 
+/* Writes one line of the manual, coloured by what its parts are: the title,
+   the keys, the commands and options, and the prose around them.
+ *
+ * A page of undifferentiated grey text is a page nobody reads twice.  The
+ * colours are chosen to be four obviously different hues rather than four
+ * shades, because the point is to be able to find the key you half remember
+ * without reading the sentence it is in.
+ *
+ * `len` is the line without its newline; pass `title` for the heading.  With
+ * `colour` zero it writes the same characters and no escapes, which is what
+ * a pipe gets. */
+void sc_help_write_line(sc_buf *out, const char *line, size_t len,
+                        int title, int colour);
+
 #endif /* SC_HELP_H */

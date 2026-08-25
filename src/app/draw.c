@@ -31,54 +31,106 @@
  * text silently in a narrow window -- which is the one situation where
  * somebody is most likely to be reading the help on a machine they do not
  * control. */
+/* One already-laid-out line, broken only if it is too wide for the window.
+   Continuations keep the line's own indentation so a wrapped table row still
+   reads as belonging to the row above it. */
+static void wrap_one(sc_buf *dst, const char *p, size_t len, int indent,
+                     int width)
+{
+    const char *stop = p + len;
+    int first = 1;
+
+    while (p < stop) {
+        int avail = width - (first ? 0 : indent);
+        const char *brk;
+
+        if (!first) {
+            int k;
+            for (k = 0; k < indent; k++) sc_buf_append(dst, " ", 1);
+            while (p < stop && *p == ' ') p++;   /* no leading gap */
+        }
+        if (avail < 1) avail = 1;
+        if (stop - p <= avail) {
+            sc_buf_append(dst, p, (size_t)(stop - p));
+            sc_buf_append(dst, "\n", 1);
+            return;
+        }
+        /* Back up to a space; if there is none, break mid-word rather than
+           overflowing. */
+        brk = p + avail;
+        while (brk > p && *brk != ' ') brk--;
+        if (brk == p) brk = p + avail;
+
+        sc_buf_append(dst, p, (size_t)(brk - p));
+        sc_buf_append(dst, "\n", 1);
+        p = brk;
+        first = 0;
+    }
+}
+
+/* Fills the gathered paragraph to the window and empties it. */
+static void flush_para(sc_buf *dst, sc_buf *para, int width, int indent)
+{
+    if (!para->len) return;
+    wrap_one(dst, (const char *)para->data, para->len, indent, width);
+    para->len = 0;
+}
+
 static void wrap_into(sc_buf *dst, const char *src, size_t len, int width)
 {
     const char *p = src, *end = src + len;
+    sc_buf      para;          /* a paragraph, joined back into one string */
+    int         para_indent = 0;
 
     if (width < 8) width = 8;
+    memset(&para, 0, sizeof para);
 
-    while (p < end) {
-        const char *nl = memchr(p, '\n', (size_t)(end - p));
+    while (p <= end) {
+        const char *nl = p < end ? memchr(p, '\n', (size_t)(end - p)) : NULL;
         const char *stop = nl ? nl : end;
+        size_t      llen = (size_t)(stop - p);
         int         indent = 0;
+        int         preformatted, blank;
 
-        while (p + indent < stop && p[indent] == ' ' && indent < width / 2)
+        while ((size_t)indent < llen && p[indent] == ' ' && indent < width / 2)
             indent++;
+        blank = llen == 0;
+        /* Indented four or more is a table row or an example: laid out by
+           hand, and reflowing it would destroy the columns.  Everything else
+           is prose. */
+        preformatted = !blank && indent >= 4;
 
-        if (stop - p <= width) {
-            sc_buf_append(dst, p, (size_t)(stop - p));
-            sc_buf_append(dst, "\n", 1);
+        if (!blank && !preformatted) {
+            /* Gather the paragraph rather than emitting the line.  The source
+               is wrapped to seventy-two columns, and re-wrapping each of its
+               lines separately at some other width gives one long line and
+               one short one alternating -- filled text has to be filled from
+               the whole paragraph. */
+            /* Every line the manual generates carries a two-space margin.
+               Joined as it stands that margin lands in the middle of a
+               sentence, so it is taken off here and put back once, when the
+               filled paragraph is emitted. */
+            if (para.len) {
+                sc_buf_append(&para, " ", 1);
+                sc_buf_append(&para, p + indent, llen - (size_t)indent);
+            } else {
+                para_indent = indent;
+                sc_buf_append(&para, p, llen);
+            }
         } else {
-            int first = 1;
-            while (p < stop) {
-                int avail = width - (first ? 0 : indent);
-                const char *brk;
-
-                if (!first) {
-                    int k;
-                    for (k = 0; k < indent; k++) sc_buf_append(dst, " ", 1);
-                    while (p < stop && *p == ' ') p++;   /* no leading gap */
-                }
-                if (stop - p <= avail) {
-                    sc_buf_append(dst, p, (size_t)(stop - p));
-                    sc_buf_append(dst, "\n", 1);
-                    break;
-                }
-                /* Back up to a space; if there is none, break mid-word
-                   rather than overflowing. */
-                brk = p + avail;
-                while (brk > p && *brk != ' ') brk--;
-                if (brk == p) brk = p + avail;
-
-                sc_buf_append(dst, p, (size_t)(brk - p));
+            flush_para(dst, &para, width, para_indent);
+            if (blank) {
                 sc_buf_append(dst, "\n", 1);
-                p = brk;
-                first = 0;
+            } else {
+                wrap_one(dst, p, llen, indent, width);
             }
         }
+
         if (!nl) break;
         p = nl + 1;
     }
+    flush_para(dst, &para, width, para_indent);
+    sc_buf_free(&para);
 }
 
 /* Everything that answers "why is it slow" or "why does it look like that".
@@ -715,13 +767,14 @@ static void draw_help(sc_app *a, sc_buf *out)
         const char *nl = memchr(p, '\n', (size_t)(end - p));
         size_t      len = nl ? (size_t)(nl - p) : (size_t)(end - p);
 
-        if (line++ >= a->help_top) {
-            /* Bounded by the line as well: %.*s given only a column count
-               would run straight through the newline and print the next line
-               too. */
+        if (line >= a->help_top) {
             sc_term_move(out, row++, 1);
-            sc_buf_printf(out, "%.*s", (int)len, p);
+            /* The title is the first line of whatever was generated, and it
+               is the one line that is a heading rather than a sentence. */
+            sc_help_write_line(out, p, len, line == 0, 1);
+            sc_term_reset_style(out);
         }
+        line++;
         if (!nl) break;
         p = nl + 1;
     }

@@ -14,6 +14,10 @@
 
 /* Monotonic nanoseconds from an arbitrary origin. */
 uint64_t sc_time_ns(void);
+
+/* Whether standard output goes to a terminal rather than a file or a pipe.
+   Colour is for a person looking at it; a pipe wants the characters. */
+int sc_stdout_is_terminal(void);
 void     sc_sleep_ms(int ms);
 
 /* ------------------------------------------------------------------ files */

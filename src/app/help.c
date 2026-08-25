@@ -10,6 +10,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "terminal/term.h"
+
 /* ------------------------------------------------------------- commands */
 
 /* `least` is how few characters may stand for the command.  It is chosen, not
@@ -217,13 +219,22 @@ static const sc_help_topic TOPICS[] = {
 "\n"
 "    ma      set mark a here\n"
 "    'a      go back to it\n"
+"    ''      back to where you were before the last jump\n"
 "\n"
 "A mark remembers the zoom as well as the position, so jumping back to a\n"
 "feature returns you to it at the scale you were looking at it.  Marks last\n"
 "as long as the program does; there is no file of them.\n"
 "\n"
 "Any printable key can name a mark, which is more than anyone uses.  A mark\n"
-"that has not been set says so rather than jumping somewhere arbitrary.\n"},
+"that has not been set says so rather than jumping somewhere arbitrary.\n"
+"\n"
+"The mark named by a quote is written for you, by anything that moves the\n"
+"view somewhere else in one step -- gg, G, :goto, jumping to another mark,\n"
+"zooming to a selection.  So '' comes back, and '' again returns,\n"
+"which makes it a way of flicking between two places.  A pan or a zoom\n"
+"step does not set it: those are how you look around from where you are,\n"
+"and if they did, '' would take you back one keystroke rather\n"
+"than to where you were before you left.\n"},
 
 {"display", 3, "Colour and contrast",
 "A raster is numbers; what you see is a choice about how numbers become\n"
@@ -886,5 +897,140 @@ void sc_help_render(const sc_help_topic *t, sc_buf *out)
         }
         if (!nl) break;
         p = nl + 1;
+    }
+}
+
+/* ------------------------------------------------------------- colouring */
+
+/* Four hues, not four greys.  The manual is read by somebody hunting for a
+   key they half remember, and the eye finds a colour before it reads a word.
+ *
+ * Chosen to stay legible on a dark background, which is what a terminal
+ * running a raster viewer is, and to be distinguishable from each other by
+ * hue alone rather than by brightness -- brightness is what a colour-blind
+ * reader has least of, and what a badly configured palette flattens first. */
+static const uint8_t C_TITLE[3] = { 255, 198,  92 };   /* amber   */
+static const uint8_t C_KEY[3]   = { 138, 226, 138 };   /* green   */
+static const uint8_t C_CMD[3]   = { 124, 190, 255 };   /* blue    */
+static const uint8_t C_ARG[3]   = { 224, 160, 224 };   /* magenta */
+
+/* Every character an upper-case letter or a digit or one of the few
+   punctuation marks a placeholder uses.  FILE.png is one; "The" is not. */
+static int all_upper(const char *s, size_t n)
+{
+    size_t i;
+    for (i = 0; i < n; i++) {
+        char c = s[i];
+        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+            c == '.' || c == '_' || c == '[' || c == ']' || c == '|')
+            continue;
+        return 0;
+    }
+    return 1;
+}
+
+static void ink(sc_buf *out, const uint8_t c[3], int colour)
+{
+    if (colour) sc_term_fg(out, c[0], c[1], c[2]);
+}
+
+static void ink_off(sc_buf *out, int colour)
+{
+    if (colour) sc_term_reset_style(out);
+}
+
+static size_t token_end(const char *line, size_t len, size_t i)
+{
+    while (i < len && line[i] != ' ' && line[i] != ',' && line[i] != ';' &&
+           line[i] != ')' && line[i] != '"')
+        i++;
+    return i;
+}
+
+void sc_help_write_line(sc_buf *out, const char *line, size_t len,
+                        int title, int colour)
+{
+    size_t i = 0, indent = 0, term_end = 0;
+
+    if (title) {
+        ink(out, C_TITLE, colour);
+        sc_buf_append(out, line, len);
+        ink_off(out, colour);
+        return;
+    }
+
+    while (indent < len && line[indent] == ' ') indent++;
+
+    /* An indented line is an example or a table row: what stands before two
+       or more spaces is the thing being named, and gets the colour of its
+       kind.  This is what puts the generated key and command tables in their
+       own colours without either table knowing about colour. */
+    if (indent >= 4 && indent < len) {
+        size_t j = indent;
+        int    found = 0;
+
+        while (j + 1 < len) {
+            if (line[j] == ' ' && line[j + 1] == ' ') { found = 1; break; }
+            j++;
+        }
+        /* Both conditions earn their place.  Without `found`, a line with no
+           run of spaces in it -- a wrapped continuation, or a parenthesis --
+           has its whole length treated as the thing being named and comes out
+           entirely in the key colour.  Without the width limit, a long first
+           column swallows the sentence after it. */
+        if (found && j - indent <= 24) term_end = j;
+    }
+
+    while (i < len) {
+        size_t j;
+
+        if (line[i] == ' ') { sc_buf_append(out, line + i, 1); i++; continue; }
+
+        /* Backticks already mark keys in the prose; they are markup, so they
+           are consumed rather than shown. */
+        if (line[i] == '`') {
+            size_t close = i + 1;
+            while (close < len && line[close] != '`') close++;
+            if (close < len) {
+                ink(out, C_KEY, colour);
+                sc_buf_append(out, line + i + 1, close - i - 1);
+                ink_off(out, colour);
+                i = close + 1;
+                continue;
+            }
+        }
+
+        j = token_end(line, len, i);
+        /* A separator is its own token of one character.  Without this the
+           scanner stops dead on the first comma in the manual: token_end
+           returns where it started, nothing is written, and nothing
+           advances. */
+        if (j == i) {
+            ink_off(out, colour);
+            sc_buf_append(out, line + i, 1);
+            i++;
+            continue;
+        }
+
+        if (line[i] == ':' && j > i + 1) {
+            ink(out, C_CMD, colour);
+        } else if (i + 1 < len && line[i] == '-' && line[i + 1] == '-' &&
+                   j > i + 2) {
+            ink(out, C_CMD, colour);
+        } else if (term_end && i < term_end) {
+            /* The named thing in a table row: a command if it looks like
+               one, a key otherwise. */
+            ink(out, C_KEY, colour);
+        } else if (j > i && line[i] >= 'A' && line[i] <= 'Z' &&
+                   j - i > 1 && all_upper(line + i, j - i)) {
+            /* FILE.png, WHAT, COL ROW: the placeholders in a usage line. */
+            ink(out, C_ARG, colour);
+        } else {
+            ink_off(out, colour);
+        }
+
+        sc_buf_append(out, line + i, j - i);
+        ink_off(out, colour);
+        i = j;
     }
 }
