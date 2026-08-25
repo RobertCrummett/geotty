@@ -161,6 +161,36 @@ photograph, and they need different backends -- iTerm2 and Sixel respectively --
 both chosen without being told. An SSH session is still unverified, and is where
 the capability probe has the least to go on.
 
+The other two are now checked by a script rather than by remembering to look.
+`tools\matrix.ps1` starts a real terminal for every backend at every size,
+photographs it, and measures the capture: a frame covers 42-48% of the window
+and a backend that draws nothing measures a third of one percent, so the
+verdict is never close. Measured on this machine, WezTerm at three sizes and
+Windows Terminal at the one size it can be started at:
+
+| backend | WezTerm 80x24 / 120x30 / 40x12 | Windows Terminal |
+|---|---|---|
+| automatic | draws, draws, draws | draws |
+| iterm | draws, draws, draws | blank |
+| sixel | blank, blank, blank | draws |
+| kitty | blank, blank, blank | blank |
+| sextant | draws, draws, draws | tofu (see below) |
+| quadrant | draws, draws, draws | draws |
+| ansi | draws, draws, draws | draws |
+
+Every blank there is correct behaviour: Kitty graphics is APC and Sixel is DCS
+and ConPTY drops both, so neither reaches WezTerm; Windows Terminal does not
+implement the iTerm2 protocol. The script asserts only that the automatic
+choice draws, because a check that fails on the truth is one people learn to
+ignore.
+
+The sextant row is the honest limit of measuring instead of looking. Windows
+Terminal has no glyphs for those blocks and draws a replacement character in
+every cell, in the foreground and background colours that cell asked for -- so
+it measures 42.8% coloured and four thousand colours, exactly like the frame it
+is failing to be. Zoomed in it is a grid of question marks. That is why the
+viewer neither chooses sextants nor suggests them there.
+
 The reason it has least to go on is now fixed, which is the part that could be
 done without a second machine. Over ssh there is no `TERM_PROGRAM`, and the
 iTerm2 backend was chosen from `TERM_PROGRAM` alone -- so a WezTerm user

@@ -642,6 +642,33 @@ like a feature that does not work. `--keys` is applied by the program before
 it draws anything and cannot miss. Reserve `-Keys` for what must happen
 *after* startup.
 
+Photographing one backend at a time is fine once and useless as a check:
+nobody repeats it after every change, and a backend that quietly stops drawing
+looks exactly like a backend nobody has looked at lately. `tools\matrix.ps1`
+drives the whole matrix and *measures* each capture instead of showing it:
+
+    tools\matrix.ps1                        # WezTerm, three sizes
+    tools\matrix.ps1 -Terminal wt           # Windows Terminal, one size
+    tools\matrix.ps1 -Backends auto,sixel -Keep
+
+`tools\shotmeasure.py` is what reduces a capture to a number -- how much of
+the window is coloured, and where the block sits. A frame covers 42-48% of the
+window; a backend that draws nothing measures a third of one percent. Two
+orders of magnitude apart, so the verdict is never close.
+
+Only one thing is asserted: the backend the viewer *chooses for itself* must
+draw. The rest is reported, because most of the blanks in that table are
+correct behaviour on Windows -- Kitty graphics is APC and Sixel is DCS and
+ConPTY drops both, and Windows Terminal does not implement the iTerm2
+protocol. A check that fails on the truth is a check people learn to ignore.
+
+It measures whether something was drawn, not whether it was the right thing.
+Windows Terminal has no sextant glyphs and draws a replacement character in
+every cell, in the colours that cell asked for -- which measures exactly like
+a working frame, and looks like a grid of question marks when you zoom in.
+`-Keep` leaves the captures on disk for when a text backend is what is in
+doubt.
+
 When what is in doubt is the *terminal* rather than the viewer, photograph
 something with nothing else in it. `tools\mksixel.py` writes a solid Sixel
 rectangle of an exact size, which `type` can hand to a terminal directly:

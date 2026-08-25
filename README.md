@@ -48,6 +48,7 @@ and CMake. `build.ps1` locates the toolchain itself.
     tools\check.ps1            build, test and every other checker
     .\build.ps1 -Clean          start from scratch
     .\tools\gdalcheck.ps1       read GeoTIFFs that GDAL wrote (needs GDAL)
+    .\tools\matrix.ps1          photograph every backend in a real terminal
 
 `CMakeLists.txt` is the single source of truth for sources and flags, so any
 CMake-aware IDE works too.

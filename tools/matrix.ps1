@@ -1,0 +1,126 @@
+# matrix.ps1 -- every backend, at several window sizes, photographed and measured.
+#
+#   tools\matrix.ps1                       # WezTerm, three sizes
+#   tools\matrix.ps1 -Terminal wt          # Windows Terminal, one size
+#   tools\matrix.ps1 -Backends auto,sixel  # just these two
+#
+# The exit criterion for the first phase of this project is that every backend
+# draws correctly at three window sizes in each target terminal. That was met
+# by photographing them one at a time and looking, which is fine once and
+# useless as a check: nobody repeats it after every change, and a backend that
+# quietly stops drawing looks exactly like a backend nobody has looked at
+# lately.
+#
+# So this drives the whole matrix and measures each photograph rather than
+# showing it. `shotmeasure.py` reduces a capture to a number -- how much of the
+# window is coloured -- and a blank window is unmistakable in that number: a
+# real frame covers 42-48% of the window and a backend that draws nothing
+# measures a third of one percent.
+#
+# It measures whether something was drawn, not whether it was the right thing.
+# Windows Terminal has no sextant glyphs and draws a replacement character in
+# every cell, in the colours that cell asked for -- which measures exactly like
+# a working frame and looks, zoomed in, like a grid of question marks. Use
+# -Keep and look, when a text backend is what is in question.
+#
+# What is asserted, and it is deliberately only this: the backend the viewer
+# *chooses for itself* must draw. Everything else is reported. The reason is
+# that most of the blanks in this table are correct behaviour on Windows --
+# Kitty graphics is APC and ConPTY drops it, Sixel is DCS and WezTerm never
+# sees it, Windows Terminal does not implement the iTerm2 protocol -- and a
+# check that fails on the truth is a check people learn to ignore.
+param(
+    [string]$Terminal = "wezterm",
+    [string[]]$Backends = @("auto", "iterm", "sixel", "kitty",
+                            "sextant", "quadrant", "ansi"),
+    [int[]]$Cols = @(80, 120, 40),
+    [int[]]$Rows = @(24, 30, 12),
+    [string]$Dataset = "data\survey.rvr",
+    [double]$Wait = 4.0,
+    [switch]$Keep                  # leave the captures on disk to look at
+)
+
+$ErrorActionPreference = "Stop"
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$root = Split-Path -Parent $here
+
+if (-not (Test-Path (Join-Path $root $Dataset))) {
+    Write-Host ("no dataset at $Dataset -- tools\mkdata.ps1 writes the test " +
+                "rasters, and they are not committed because one is 21 GB") `
+               -ForegroundColor Red
+    exit 2
+}
+if (-not (Test-Path (Join-Path $root "build\rv.exe"))) {
+    Write-Host "no build\rv.exe -- run .\build.ps1 first" -ForegroundColor Red
+    exit 2
+}
+
+# Windows Terminal has no way to be started at a given grid, so asking for
+# three sizes there would photograph the same window three times and report it
+# as three results. One size, and say why.
+$sizes = @()
+if ($Terminal -eq "wt") {
+    Write-Host ("Windows Terminal cannot be started at a chosen size, so " +
+                "this is one size only.") -ForegroundColor DarkGray
+    $sizes += ,@(0, 0)
+} else {
+    for ($i = 0; $i -lt $Cols.Count; $i++) {
+        $sizes += ,@($Cols[$i], $Rows[$i])
+    }
+}
+
+$outDir = Join-Path $env:TEMP "scintilla-matrix"
+New-Item -ItemType Directory -Force $outDir | Out-Null
+
+$results = @()
+$failed = @()
+
+foreach ($size in $sizes) {
+    foreach ($b in $Backends) {
+        $label = if ($size[0] -gt 0) { "$b @ $($size[0])x$($size[1])" }
+                 else                { "$b" }
+        $gfx = if ($b -eq "auto") { "" } else { "--gfx $b " }
+        $png = Join-Path $outDir ("{0}-{1}-{2}x{3}.png" -f `
+                                  $Terminal, $b, $size[0], $size[1])
+
+        $shotArgs = @{
+            Command  = "build\rv.exe $gfx$Dataset"
+            Out      = $png
+            Wait     = $Wait
+            Terminal = $Terminal
+        }
+        if ($size[0] -gt 0) { $shotArgs.Cols = $size[0]; $shotArgs.Rows = $size[1] }
+
+        try {
+            & (Join-Path $here "shot.ps1") @shotArgs | Out-Null
+        } catch {
+            $results += [pscustomobject]@{ What = $label; Result = "no capture: $_" }
+            if ($b -eq "auto") { $failed += $label }
+            continue
+        }
+
+        $out = & python (Join-Path $here "shotmeasure.py") $png 2>&1
+        $rc = $LASTEXITCODE
+        # The file name is in every line and says nothing the table does not.
+        $text = ($out -join " ") -replace [regex]::Escape($png), ""
+        $text = $text.TrimStart(": ".ToCharArray())
+        $results += [pscustomobject]@{ What = $label; Result = $text }
+        if ($rc -ne 0 -and $b -eq "auto") { $failed += $label }
+        if (-not $Keep) { Remove-Item $png -ErrorAction SilentlyContinue }
+    }
+}
+
+Write-Host ""
+$results | ForEach-Object {
+    "{0,-24}  {1}" -f $_.What, $_.Result | Write-Host
+}
+Write-Host ""
+
+if ($failed.Count -gt 0) {
+    Write-Host ("the backend chosen automatically drew nothing: " +
+                ($failed -join ", ")) -ForegroundColor Red
+    exit 1
+}
+Write-Host "ok -- the automatic choice drew at every size" -ForegroundColor Green
+if ($Keep) { Write-Host "captures in $outDir" }
+exit 0

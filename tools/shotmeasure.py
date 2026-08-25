@@ -1,0 +1,120 @@
+"""Measure what actually got drawn in a screen capture.
+
+    python tools\\shotmeasure.py shot.png
+
+Prints one line describing the coloured block -- its size, where it sits, how
+much of the window it covers, and how many distinct colours are in it -- and
+exits 1 if nothing coloured is there at all.
+
+The point is to close the loop that `shot.ps1` opens. A photograph proves a
+terminal drew something, but only if somebody looks at it; a number can be
+compared, recorded, and checked by a script that nobody is watching. Every
+measurement in ROADMAP.md that says "drawn 420x420" came from counting pixels
+this way, and doing it by hand each time is how a wrong threshold survives.
+
+"Coloured" is deliberately crude: a pixel whose channels differ by enough that
+it cannot be text, a background or a window frame. The viewer draws a colormap,
+so its picture is saturated and the terminal's furniture is not. That
+distinction is what makes a blank window -- the failure this is really looking
+for -- unmistakable.
+
+What it cannot tell you, and this is worth knowing before trusting a number
+from it: whether the picture is a *picture*. Windows Terminal has no glyphs for
+the sextant blocks and draws a replacement character in every cell instead --
+in the foreground and background colours the cell asked for, so a capture of it
+measures 42.8% coloured and four thousand colours, exactly like the frame it is
+failing to be. Zoomed in, it is a grid of question marks. Use `-Keep` and look
+when a text backend is the thing in question.
+
+Telling those apart automatically is possible -- average every cell-sized tile
+together and see whether a glyph survives the averaging, which it does for tofu
+and does not for data -- and it needs the cell pitch, which this does not know.
+Worth doing if it ever matters more than looking does.
+"""
+import sys
+
+try:
+    from PIL import Image
+except ImportError:                                     # pragma: no cover
+    sys.stderr.write("shotmeasure.py: needs Pillow (pip install pillow)\n")
+    sys.exit(2)
+
+SPREAD = 40      # how far apart the channels must be to count as colour
+FLOOR = 60       # and how bright, so that near-black noise does not count
+
+# Below this share of the window, call it blank.  Not zero, and not nearly
+# zero: a capture of a terminal that drew nothing still catches the coloured
+# parts of the status line, a sliver of whatever window is behind it, an icon
+# in the title bar.  Measured on this machine: the iTerm2 backend in Windows
+# Terminal, which draws nothing at all, comes to 0.3%, while every backend that
+# does draw covers 42-48% of the window.  The gap is two orders of magnitude
+# wide, so the line can sit anywhere sensible in it and five is sensible.
+BLANK = 5.0
+
+
+def coloured(p):
+    return max(p) - min(p) > SPREAD and max(p) > FLOOR
+
+
+def span(counts, peak_fraction=0.5):
+    """First and last index whose count is a real part of the block.
+
+    Against the peak rather than an absolute number: a picture 200 pixels
+    tall and one 800 pixels tall are both blocks, and a threshold tuned to
+    one of them silently trims the other.
+    """
+    peak = max(counts) if counts else 0
+    if peak == 0:
+        return None, None
+    live = [i for i, c in enumerate(counts) if c > peak * peak_fraction]
+    return (live[0], live[-1]) if live else (None, None)
+
+
+def main(argv):
+    if len(argv) != 2:
+        sys.stderr.write("usage: shotmeasure.py IMAGE\n")
+        return 2
+    try:
+        im = Image.open(argv[1]).convert("RGB")
+    except (OSError, ValueError) as e:
+        sys.stderr.write("shotmeasure.py: cannot read %s: %s\n" % (argv[1], e))
+        return 2
+
+    w, h = im.size
+    px = im.load()
+    rows = [0] * h
+    cols = [0] * w
+    seen = set()
+    total = 0
+    for y in range(h):
+        for x in range(w):
+            p = px[x, y]
+            if coloured(p):
+                rows[y] += 1
+                cols[x] += 1
+                seen.add(p)
+                total += 1
+
+    share = 100.0 * total / (w * h)
+    if share < BLANK:
+        print("%s: %dx%d window, NOTHING DREW -- %.2f%% coloured, which is "
+              "a blank picture with a little furniture in it"
+              % (argv[1], w, h, share))
+        return 1
+
+    y0, y1 = span(rows)
+    x0, x1 = span(cols)
+    if x0 is None or y0 is None:
+        print("%s: %dx%d window, %d coloured pixels but no block"
+              % (argv[1], w, h, total))
+        return 1
+
+    print("%s: %dx%d window, block %dx%d at (%d,%d), %.1f%% coloured, "
+          "%d distinct colours"
+          % (argv[1], w, h, x1 - x0 + 1, y1 - y0 + 1, x0, y0,
+             share, len(seen)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
