@@ -271,6 +271,7 @@ static void draw_status(sc_app *a, sc_buf *out)
     int64_t lx, ly;
     char coord[96];
     char valtxt[80];
+    char name[160];
     int  have_value = 0;
     int n;
     /* While swiping, the readout answers for the side the cursor is on --
@@ -415,9 +416,18 @@ static void draw_status(sc_app *a, sc_buf *out)
         snprintf(band + bn, sizeof band - (size_t)bn, "  b%d/%d",
                  probe->raster->band + 1, probe->raster->nbands);
 
+    /* While differencing, the frame is not either file, so naming one of
+       them would be a lie by omission -- tab re-pairs, and the reader has to
+       be able to see what against what. */
+    if (a->diff && a->nds > 1)
+        snprintf(name, sizeof name, "%s - %s", a->raster->name,
+                 a->ds[swipe_other(a)].raster->name);
+    else
+        snprintf(name, sizeof name, "%s", probe->raster->name);
+
     n = snprintf(left, sizeof left,
                  "%s  %lldx%lld %s%s  L%d 1:%.3g  %s = %s  [%.4g,%.4g] %s%s  %.1fms",
-                 probe->raster->name,
+                 name,
                  (long long)probe->raster->width,
                  (long long)probe->raster->height,
                  probe->raster->dtname[0] ? probe->raster->dtname

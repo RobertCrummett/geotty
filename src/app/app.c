@@ -666,6 +666,12 @@ int sc_app_command(sc_app *a, const char *line)
         sc_log("open: %s at runtime, now %d datasets", d->raster->name,
                a->nds);
 
+        /* Both comparison views are statements about a specific pair, and
+           the pair has just changed.  Leaving either on would silently start
+           comparing two files nobody asked to compare. */
+        a->swipe = 0;
+        if (a->diff) { a->diff = 0; load_dataset(a); }
+
         /* Opening something is a request to look at it. */
         switch_dataset(a, a->nds - 1);
         status(a, "%d/%d  %s", a->cur + 1, a->nds, a->raster->name);

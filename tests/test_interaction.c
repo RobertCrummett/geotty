@@ -2077,6 +2077,17 @@ static void test_open_close(void)
     /* And the colormap the difference borrowed went back. */
     CHECK(strcmp(a.cmap->name, "coolwarm") != 0);
 
+    /* Opening a third file while comparing two turns the comparison off:
+       both name a pair by position, and the pair has just changed. */
+    CHECK(sc_app_command(&a, "open " TMPFILE2) == 0);
+    CHECK(sc_app_command(&a, "diff on") == 0);
+    CHECK(a.diff == 1);
+    CHECK(sc_app_command(&a, "open " TMPFILE2) == 0);
+    CHECK(a.diff == 0);
+    CHECK(sc_app_command(&a, "swipe on") == 0);
+    CHECK(sc_app_command(&a, "open " TMPFILE2) == 0);
+    CHECK(a.swipe == 0);
+
     /* Filling the array is refused rather than overrunning it. */
     for (i = a.nds; i < SC_MAX_DATASETS; i++)
         CHECK(sc_app_command(&a, "open " TMPFILE2) == 0);
