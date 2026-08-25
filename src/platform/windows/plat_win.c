@@ -59,6 +59,47 @@ static WCHAR *to_wide(const char *utf8)
         free(w);
         return NULL;
     }
+
+    /* A path of 260 characters or more needs the extended-length prefix, or
+       CreateFileW refuses it with "the system cannot find the path" -- which
+       is a lie about a file that is sitting there, and the message this
+       program built on top of it said "no such directory in that path" about
+       a directory that exists.  Measured: 258 characters opened and 264 did
+       not.
+     *
+     * `\\?\` turns off path normalisation as well as the length limit, so
+       the path has to be normalised first -- backslashes, no `.` or `..`,
+       fully qualified -- which is exactly what GetFullPathNameW does.  A UNC
+       path needs `\\?\UNC\server\share`, its two leading backslashes replaced
+       rather than kept.
+     *
+     * Only for the long ones.  A short path takes the same route it always
+       has, so the change cannot affect the paths every existing run uses. */
+    if (n >= MAX_PATH && wcsncmp(w, L"\\\\?\\", 4) != 0) {
+        DWORD  full = GetFullPathNameW(w, 0, NULL, NULL);
+        WCHAR *abs;
+
+        if (full > 0) {
+            abs = sc_xmalloc(((size_t)full + 8) * sizeof *abs);
+            if (GetFullPathNameW(w, full, abs, NULL) > 0) {
+                size_t unc = (abs[0] == L'\\' && abs[1] == L'\\') ? 1 : 0;
+                size_t plen = unc ? 8 : 4;   /* \\?\UNC\ or \\?\ */
+                WCHAR *out = sc_xmalloc((plen + wcslen(abs) + 1) * sizeof *out);
+
+                if (unc) {
+                    wcscpy(out, L"\\\\?\\UNC\\");
+                    wcscat(out, abs + 2);
+                } else {
+                    wcscpy(out, L"\\\\?\\");
+                    wcscat(out, abs);
+                }
+                free(abs);
+                free(w);
+                return out;
+            }
+            free(abs);
+        }
+    }
     return w;
 }
 

@@ -731,6 +731,26 @@ they do.
 `termcheck --gfx iterm` draws its pattern in exactly the rows it claims and
 leaves all five status lines uncovered.
 
+### Long paths
+
+Windows refuses a path of 260 characters or more through the ordinary API, and
+the refusal is a lie about a file that is sitting there: `CreateFileW` returns
+"the system cannot find the path", and the message built on top of it said
+"no such directory in that path" about a directory that exists. Measured by
+lengthening a name one step at a time under a twenty-deep directory: 258
+characters opened and 264 did not.
+
+The wide path now gets the `\\?\` prefix when it is long enough to need one,
+after being normalised by `GetFullPathNameW` -- the prefix turns off path
+normalisation as well as the length limit, so a path carrying `..` or forward
+slashes would then be refused for a different reason. A UNC path takes
+`\\?\UNC\` with its two leading backslashes replaced.
+
+Only long paths take that route, so every path an existing run uses is
+untouched. Checked afterwards at 264 and 288 characters -- open, status, and
+render to a long output path -- and that an ordinary path, a relative one, an
+accented one and a missing one all behave as they did.
+
 ### The legacy console, and why it is not photographed
 
 `passthru` runs under a console started by `conhost.exe` and answers from
