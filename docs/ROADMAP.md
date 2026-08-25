@@ -650,6 +650,13 @@ this file is version-controlled.
   cell in that window is about 14x29. There is no second query to cross-check
   against, because all three agree with each other -- they have one author.
 
+  **Nominal, and provably so.** August 2026: the font was shrunk three times
+  in a running window with Ctrl+Minus, so the grid grew 120x30 -> 129x32 ->
+  140x35 -> 152x38 in a window that never moved. The reported cell stayed
+  exactly 10x20 at every one of the four, and the reported pixel area stayed
+  exactly the grid times it. A number that does not change when the thing it
+  describes changes is not a measurement of it.
+
   Which author is now less clear than this file used to say. WezTerm answers
   truthfully through a ConPTY of its own, and bare conhost does not answer the
   pixel queries at all, so "ConPTY answers it first" cannot be the whole story
@@ -661,7 +668,28 @@ this file is version-controlled.
   Sending more pixels does not help: Windows Terminal scales Sixel by the
   ratio of its real cell to the nominal one, so the useful ceiling is
   `nominal cell x cells` however much is sent, and `--cell` overshoots and
-  distorts. And **Windows Terminal does not implement the iTerm2 inline image
+  distorts.
+
+  That scaling has now been measured on its own rather than inferred from a
+  frame, with `tools\mksixel.py` -- a solid rectangle of a stated size, no fit
+  and no overlays to confuse the answer -- photographed in the same 1718x907
+  window as the table above:
+
+  | declared | drawn | scale |
+  |---|---|---|
+  | 300x300 | 420x420 | 1.400 x 1.400 |
+  | 600x300 | 840x420 | 1.400 x 1.400 |
+  | 900x300 | 1260x420 | 1.400 x 1.400 |
+  | 1200x580 | 1680x784 | 1.400 x 1.352 |
+
+  Exactly 1.4 in both axes, which is 14/10 and 28/20 -- the real cell over the
+  nominal one. The aspect is preserved, so nothing is distorted; the last row
+  is not a different scale but the bottom running out of rows and being cut
+  off. Two things follow. Sending `1200x580` for a 120x30 grid is right, and
+  the softness is Windows Terminal's upscale rather than our arithmetic. And
+  an image taller than the rows left below the cursor loses its bottom
+  silently, which is worth knowing before anything is drawn anywhere but the
+  top of the screen. And **Windows Terminal does not implement the iTerm2 inline image
   protocol** -- driven with `--gfx iterm` it draws a black screen while the
   status line renders normally, which is what a terminal that ignores OSC 1337
   looks like. Windows Terminal 1.22 did add CSI 14t support, and the

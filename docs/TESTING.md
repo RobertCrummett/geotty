@@ -642,6 +642,19 @@ like a feature that does not work. `--keys` is applied by the program before
 it draws anything and cannot miss. Reserve `-Keys` for what must happen
 *after* startup.
 
+When what is in doubt is the *terminal* rather than the viewer, photograph
+something with nothing else in it. `tools\mksixel.py` writes a solid Sixel
+rectangle of an exact size, which `type` can hand to a terminal directly:
+
+    python tools\mksixel.py 300 300 sq.sixel
+    tools\shot.ps1 -Terminal wt -Command "type sq.sixel & timeout /t 25 > nul"
+
+A frame from the viewer has a fit, a colormap, overlays and a pan in it, so a
+picture that comes back the wrong size names no culprit. A rectangle of a
+stated size has one number to measure. That is how the 1.4 Sixel upscale in
+ROADMAP.md was pinned down, and how the same measurement showed the aspect
+ratio is *not* disturbed -- which a frame alone had made look doubtful.
+
 One more thing worth knowing when photographing a mode or a status line: pass
 `--gfx` explicitly. Choosing a backend automatically leaves a message on the
 status line ("no Kitty graphics here; using..."), which is correct behaviour
