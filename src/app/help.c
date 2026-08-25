@@ -1012,7 +1012,7 @@ static const sc_help_topic TOPICS[] = {
 "Three questions are asked, and two of them are answered by the terminal\n"
 "itself rather than by the environment:\n"
 "\n"
-"    device attributes   does it list Sixel?\n"
+"    device attributes   is Sixel offered on the way out?\n"
 "    XTVERSION           what does it call itself?\n"
 "    a Kitty query       does pixel graphics reach it at all?\n"
 "\n"

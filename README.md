@@ -577,9 +577,13 @@ protocol, mouse reporting and ConPTY. Windows Terminal and mintty are checked
 too -- all three by photograph, and each needs a different backend without
 being told which.
 
-At startup `rv` asks the terminal what it supports and picks a backend. An
-advertised capability wins: a terminal that lists Sixel in its device
-attributes gets Sixel, which is how Windows Terminal is driven. Failing that,
+At startup `rv` asks what the connection supports and picks a backend. An
+advertised capability wins: if Sixel is offered in the device attributes, the
+Sixel backend gets it -- which is how Windows Terminal is driven. That answer
+comes from ConPTY rather than from the terminal, measured by how fast it
+arrives, and that turns out to be the more useful of the two: it says whether
+the *pipe* will carry Sixel, which is what decides whether a picture ever
+reaches the far end. Failing that,
 a terminal that names itself WezTerm or iTerm2 gets the iTerm2 inline image
 protocol, since ConPTY drops the sequences Kitty graphics is built from before
 the terminal ever sees them. Failing that, quadrant characters -- which is

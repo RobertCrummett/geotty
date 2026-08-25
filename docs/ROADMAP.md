@@ -204,11 +204,29 @@ that an environment variable does not.
 | WezTerm | `WezTerm 20240203-110809-5046fc22` | no Sixel |
 | Windows Terminal | no reply | Sixel present |
 
-Measured through ConPTY with `passthru`, which now asks it. The two targets are
-cleanly told apart by evidence that comes from the terminal, with no
-environment involved at all -- and with `TERM_PROGRAM` and `WT_SESSION` both
-cleared, WezTerm is still identified and still draws, photographed. What
-remains unverified is a real ssh session end to end, which needs a second
+Measured through ConPTY with `passthru`, which now asks it. The two targets
+are cleanly told apart with no environment involved at all -- and with
+`TERM_PROGRAM` and `WT_SESSION` both cleared, WezTerm is still identified and
+still draws, photographed.
+
+The two columns are not the same kind of evidence, which this used to say they
+were. The name is the terminal's: it comes back after 24.5 ms, having
+travelled. The Sixel attribute is not -- it comes back in 0.0 ms, from ConPTY,
+and the two pipes give different answers because they are different builds:
+
+    WezTerm's bundled ConPTY   ?61;6;7;22;23;24;28;32;42
+    the system one, via WT     ?61;4;6;7;14;21;22;23;24;28;32;42;52
+
+Attribute 4 is Sixel, and only the newer one claims it. That reads at first
+like the attribute being worthless, and it is the opposite: **what the bit
+describes is whether the pipe will carry Sixel, which is exactly what
+determines whether a picture arrives.** WezTerm implements Sixel and never
+receives it; mintty implements Sixel and never receives it; Windows Terminal
+receives it because the ConPTY in front of it forwards it, and says so in
+advance. A statement about the terminal's abilities would have been the less
+useful of the two.
+
+What remains unverified is a real ssh session end to end, which needs a second
 machine or key-based login to this one.
 
 ### Phase B — Real data
