@@ -312,6 +312,16 @@ bytes, and Block Elements from Unicode 1.0 that predate anyone needing to ask.
 Sextants stay a manual switch, and are not even suggested on the terminal
 known to tofu them.
 
+The doubling is all horizontal. Both grids put two subpixels down a cell, so
+at 80x24 cells the framebuffer is 160x38 for quadrants against 80x38 for
+half-blocks — photographed, from termcheck's own header. That also makes a
+quadrant pixel twice as tall as it is wide in a typical 1:2 cell, where a
+half-block pixel is square; the view undoes it through the same pixel-aspect
+path the sextant grid already needed, which derives the ratio from the
+backend's subcell grid and the terminal's real cell rather than from a table
+of backends. Nothing had to be added for quadrants, and the survey comes out
+square in the capture.
+
 ## Autowrap is off
 
 The alternate screen is entered with `DECAWM` disabled, and that is not a

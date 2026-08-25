@@ -578,9 +578,17 @@ If the query succeeds, the pattern should show:
    green, magenta, red, blue, dark grey.
 3. **A wedge of checkerboards** below them, squares halving from left to
    right: 16, 8, 4, 2, 1 pixels. Read off where they stop resolving — that is
-   the backend's real resolution. Kitty and Sixel should hold all five; the
-   sextant grid gives up around 2, quadrants a little before that, and
-   half-blocks earlier still, and that is correct rather than broken. Blurring in the coarse bands means the terminal
+   the backend's real resolution. Kitty and Sixel should hold all five.
+
+   The text backends hold all five too, which looks wrong and is not: a
+   checkerboard of single pixels is *exactly* what two colours in a cell can
+   express, so it is the one pattern a mosaic grid reproduces perfectly. The
+   wedge measures whether the terminal is scaling the image, which is what it
+   was written for; it does not rank the text grids against each other. What
+   separates those is how many pixels there are in the first place, and
+   termcheck's own header line says so directly -- photographed at 80x24
+   cells, `quadrant` reports `image 160x38` where `ansi` reports `image
+   80x38`. Blurring in the coarse bands means the terminal
    is scaling the image; a moiré pattern means the cell size is wrong.
 4. **The pixel-size query is answered.** If it is not, the cell size falls
    back to 10x20 and the aspect ratio will be wrong. This query is separate

@@ -91,6 +91,46 @@ static int is_known_option(const char *a)
     return 0;
 }
 
+/* Does this argument look like it was meant to be the dataset?  Only the
+   suffix, deliberately: no filesystem call, because the mistake is worth
+   catching whether or not the file happens to exist. */
+static int looks_like_dataset(const char *a)
+{
+    static const char *EXT[] = { ".rvr", ".tif", ".tiff" };
+    size_t la = strlen(a), i, j;
+
+    for (i = 0; i < sizeof EXT / sizeof EXT[0]; i++) {
+        size_t le = strlen(EXT[i]);
+        if (la < le) continue;
+        for (j = 0; j < le; j++) {
+            int c = a[la - le + j];
+            if (c >= 'A' && c <= 'Z') c = c - 'A' + 'a';
+            if (c != EXT[i][j]) break;
+        }
+        if (j == le) return 1;
+    }
+    return 0;
+}
+
+/* An option that takes a value will happily take the filename, and then the
+   run fails with "usage:" as though nothing had been typed -- which sends
+   somebody looking for the missing argument they can see on the line in front
+   of them.  Names the option that ate it instead. */
+static const char *option_that_ate_the_file(int argc, char **argv, int *at)
+{
+    int i;
+
+    for (i = 1; i < argc; i++) {
+        if (!is_known_option(argv[i])) continue;
+        if (i + 1 < argc && looks_like_dataset(argv[i + 1])) {
+            *at = i + 1;
+            return argv[i];
+        }
+        i++;                    /* skip the value; it is not an option */
+    }
+    return NULL;
+}
+
 static int parse_pair(const char *s, double *x, double *y)
 {
     char *end;
@@ -252,6 +292,15 @@ int main(int argc, char **argv)
     }
 
     if (cfg.npaths == 0) {
+        int at = 0;
+        const char *ate = option_that_ate_the_file(argc, argv, &at);
+
+        if (ate)
+            fprintf(stderr,
+                    "rv: no dataset given -- %s took %s as its value\n"
+                    "    %s wants a value of its own, so put one after it, "
+                    "or drop %s\n",
+                    ate, argv[at], ate, ate);
         fprintf(stderr, "usage: rv [options] FILE...   (.rvr or .tif)\n"
                         "       rv --help options     every option\n"
                         "       rv --help             the manual\n");
