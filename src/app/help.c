@@ -133,6 +133,38 @@ static const sc_key_doc KEYS[] = {
 {"q",           "quit"},
 };
 
+/* -------------------------------------------------------------- options */
+
+/* Ordered as the options topic lists them, so a reader comparing the two is
+   comparing like with like. */
+static const sc_opt_doc OPTS[] = {
+    { "--band",    1 },
+    { "--cmap",    1 },
+    { "--mode",    1 },
+    { "--colors",  1 },
+    { "--zoom",    1 },
+    { "--goto",    1 },
+    { "--swipe",   0 },
+    { "--diff",    0 },
+    { "--cache",   1 },
+    { "--workers", 1 },
+    { "--gfx",     1 },
+    { "--cell",    1 },
+    { "--cmd",     1 },
+    { "--keys",    1 },
+    { "--print",   1 },
+    { "--render",  1 },
+    { "--size",    1 },
+    { "--help",    0 },
+    { "--version", 0 },
+};
+
+const sc_opt_doc *sc_option_table(int *n)
+{
+    *n = (int)(sizeof OPTS / sizeof OPTS[0]);
+    return OPTS;
+}
+
 /* --------------------------------------------------------------- topics */
 
 static const sc_help_topic TOPICS[] = {
@@ -547,6 +579,10 @@ static const sc_help_topic TOPICS[] = {
 "\n"
 "    --band N            band of a multi-band dataset, counting from one\n"
 "    --cmap NAME         initial colormap\n"
+"    --mode KIND         what sort of survey it is: generic,\n"
+"                        radiometric, magnetic, gravity  (:h modes)\n"
+"    --colors N          colours to ask the terminal for: true, 256\n"
+"                        or 16  (:h terminal)\n"
 "    --zoom SCALE        raster samples per screen pixel; the default is\n"
 "                        to fit the dataset to the window\n"
 "    --goto X,Y          open centred there; 27.3S,147.3E works too\n"

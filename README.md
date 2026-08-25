@@ -417,7 +417,7 @@ line was fine and the work failed. `--cmd` and `--keys` differ there on
 purpose -- a `--cmd` is an instruction and a refused one stops the run, while
 keys are typing and typing something wrong is not a failure, so the complaint
 goes to `--print messages` and the run still exits 0. `tools\exitcheck.ps1`
-checks all thirteen cases.
+checks those, and that every option the manual names is one the parser accepts.
 
 `:probe COL ROW` asks about a raster position whether or not it is on screen,
 so a value can be read without arranging the view around it.

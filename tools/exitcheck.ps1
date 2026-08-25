@@ -1,4 +1,4 @@
-# exitcheck.ps1 -- does rv exit with the status it promises?
+# exitcheck.ps1 -- does rv keep the promises its command line makes?
 #
 # A program driving this one has the exit status and nothing else to go on, so
 # the three codes are a contract:
@@ -71,9 +71,37 @@ Check 1 "a picture that cannot be written" @("--render", "\nowhere\x.png", $Data
 Check 1 "a --cmd is an instruction, and a refused one stops the run" `
         @("--cmd", "cmap nosuch", $Data)
 
+# Every option the manual names has to be one the parser knows.  The manual's
+# own table is what the parser reads, so a name that appears in the topic and
+# not in the parser can only be a typo in the prose -- which is exactly the
+# kind of thing nobody notices, because it looks like documentation.
+Write-Host ""
+Write-Host "every documented option is accepted"
+$opts = & $Rv --help options 2>$null |
+        Select-String -Pattern "--[a-z][a-z-]*" -AllMatches |
+        ForEach-Object { $_.Matches } | ForEach-Object { $_.Value } |
+        Sort-Object -Unique
+if ($opts.Count -lt 10) {
+    Write-Host "  FAIL  only $($opts.Count) options found in the topic" -ForegroundColor Red
+    $fails++
+}
+foreach ($o in $opts) {
+    $ran++
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $said = & $Rv $o 2>&1 | Out-String
+    $ErrorActionPreference = $prev
+    if ($said -match "unknown option") {
+        Write-Host ("  FAIL  {0} is in the manual and the parser does not know it" -f $o) -ForegroundColor Red
+        $fails++
+    } else {
+        Write-Host ("  ok    {0}" -f $o)
+    }
+}
+
 Write-Host ""
 if ($fails -gt 0) {
-    Write-Host ("$fails of $ran wrong") -ForegroundColor Red
+    Write-Host ("$fails of $ran checks wrong") -ForegroundColor Red
     exit 1
 }
-Write-Host ("ok -- all $ran exit statuses are what the manual says") -ForegroundColor Green
+Write-Host ("ok -- $ran checks: every exit status and every documented option") -ForegroundColor Green

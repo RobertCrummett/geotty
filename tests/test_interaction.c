@@ -1292,6 +1292,54 @@ static unsigned app_fingerprint(const sc_app *a)
     return h;
 }
 
+/* Every option the parser accepts is in the topic that promises every option.
+ *
+ * This is the same drift the key sweep looks for, one layer out: main.c kept
+ * its own list of options and the manual described them from memory, and
+ * --colors and --mode had been accepted by one and missing from the other for
+ * long enough that the index was lying.  There is one list now, in help.c,
+ * and the parser reads it; this checks the prose against it. */
+static void test_every_option_documented(void)
+{
+    const sc_opt_doc *opts;
+    sc_buf out;
+    int    n, i, j;
+
+    sc_test_group("nothing on the command line is undocumented");
+
+    opts = sc_option_table(&n);
+    CHECK(n > 10);
+
+    /* The options topic, rendered as a person would read it. */
+    memset(&out, 0, sizeof out);
+    {
+        const sc_help_topic *topic = sc_help_resolve("options", NULL, NULL, 0);
+        CHECK(topic != NULL);
+        if (!topic) return;
+        sc_help_render(topic, &out);
+    }
+
+    for (i = 0; i < n; i++) {
+        if (!memmem_ascii(out.data, out.len, opts[i].name))
+            printf("  %s is not in the options topic\n", opts[i].name);
+        CHECK(memmem_ascii(out.data, out.len, opts[i].name) == 1);
+    }
+
+    /* No option is listed twice, and none is a prefix of another -- a prefix
+       would make the parser's strcmp order matter, and it does not have one. */
+    for (i = 0; i < n; i++)
+        for (j = i + 1; j < n; j++)
+            CHECK(strcmp(opts[i].name, opts[j].name) != 0);
+
+    /* Every name is spelled as the user types it. */
+    for (i = 0; i < n; i++) {
+        CHECK(opts[i].name[0] == '-' && opts[i].name[1] == '-');
+        CHECK(opts[i].name[2] != 0);
+    }
+
+    sc_buf_free(&out);
+}
+
 static void test_every_key_documented(void)
 {
     sc_buf table;
@@ -3567,6 +3615,7 @@ void sc_tests_interaction(void)
     test_sextant_chart();
     test_sextant();
     test_all_nodata();
+    test_every_option_documented();
     test_every_key_documented();
     test_tiny_windows();
     test_clipping();

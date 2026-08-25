@@ -72,6 +72,19 @@ void sc_help_render_keys(sc_buf *out);
 
 const sc_key_doc *sc_key_table(int *n);
 
+/* Every command-line option, and whether a value follows it.
+ *
+ * One list, in the manual, used by the parser -- rather than the parser
+ * keeping its own and the manual describing it from memory.  That is how
+ * --colors and --mode came to be accepted by one and missing from the other
+ * while the index promised "every option". */
+typedef struct {
+    const char *name;          /* "--gfx", with the dashes */
+    int         takes_value;   /* a value follows it       */
+} sc_opt_doc;
+
+const sc_opt_doc *sc_option_table(int *n);
+
 /* Writes one line of the manual, coloured by what its parts are: the title,
    the keys, the commands and options, and the prose around them.
  *

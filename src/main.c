@@ -78,16 +78,17 @@ static void print_help(const char *topic)
 
 /* Options that take a value, so that one given without its value can be
    told from one that does not exist. */
+/* Does this option take a value?  Read from the manual's own table rather
+   than from a second list kept here, which is how --colors and --mode came to
+   be accepted by the parser and missing from the topic that calls itself
+   "every option". */
 static int is_known_option(const char *a)
 {
-    static const char *WITH_VALUE[] = {
-        "--gfx", "--cmap", "--mode", "--colors", "--print", "--keys", "--cmd",
-        "--cell", "--zoom", "--render", "--size", "--band", "--cache",
-        "--workers", "--goto"
-    };
-    size_t i;
-    for (i = 0; i < sizeof WITH_VALUE / sizeof WITH_VALUE[0]; i++)
-        if (strcmp(a, WITH_VALUE[i]) == 0) return 1;
+    int n, i;
+    const sc_opt_doc *opts = sc_option_table(&n);
+
+    for (i = 0; i < n; i++)
+        if (opts[i].takes_value && strcmp(a, opts[i].name) == 0) return 1;
     return 0;
 }
 

@@ -98,6 +98,14 @@ through the real parser into the real handlers:
   emits no foreground at all; that two colours in a cell survive exactly; and
   that a grid whose size is not a multiple of the cell reads nothing out of
   bounds
+- that nothing on the command line is undocumented. The parser used to keep
+  its own list of options while the manual described them from memory, and
+  `--colors` and `--mode` had been accepted by one and missing from the other
+  while the index promised 'every option'. There is one table now, in
+  `help.c`, and the parser reads it; the test checks every entry appears in
+  the options topic, and `exitcheck.ps1` checks the other direction from
+  outside -- every option the topic names is one the parser accepts, which is
+  what catches a typo in prose that looks like documentation
 - that nothing typeable is undocumented, asked of the program rather than read
   out of it. The commands topic is already checked against the command table,
   but the key table is a hand-written list while the keys themselves live in a
@@ -253,7 +261,7 @@ only observable by running the thing.
 
     tools\exitcheck.ps1
     tools\exitcheck.ps1 -Rv build-gcc\rv.exe
-    ok -- all 13 exit statuses are what the manual says
+    ok -- 32 checks: every exit status and every documented option
 
 | | |
 |---|---|
