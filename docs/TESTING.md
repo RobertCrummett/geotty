@@ -502,6 +502,28 @@ they do.
 `termcheck --gfx iterm` draws its pattern in exactly the rows it claims and
 leaves all five status lines uncovered.
 
+### What each terminal says about its own geometry
+
+`passthru` puts all three geometry questions to the terminal and writes the
+answers to `passthru.txt`, so this needs no photograph:
+
+    tools\shot.ps1 -Terminal wt -Command "build\passthru.exe" -Wait 12
+    type passthru.txt
+
+| | `CSI 14t` text area | `CSI 16t` cell | `CSI 18t` cells |
+|---|---|---|---|
+| WezTerm, 80x24 | 1760x1032 px | 22x43 px | 80x24 |
+| Windows Terminal, 120x30 | 1200x600 px | 10x20 px | 120x30 |
+| Windows Terminal, 100x20 | 1000x400 px | 10x20 px | 100x20 |
+| conhost, 120x30 | no reply | no reply | 120x30 |
+
+Read the second and third rows together: the cell is the same at both grids
+and the pixel area is exactly the grid times that cell, so Windows Terminal's
+pixel answer is arithmetic on a nominal 10x20 rather than a measurement. Its
+real cell in that window is about 14x29. `passthru` says so itself, by
+dividing 14t by 18t and comparing with 16t -- the three answers agree with
+each other, which is what tells you they have one author rather than three.
+
 Still to check: a resize while tiles are still loading, whether a Kitty
 placement survives one, and any of this on Windows Terminal or over SSH.
 

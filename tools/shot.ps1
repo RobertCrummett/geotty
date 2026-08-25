@@ -155,6 +155,12 @@ if ($Terminal -eq "wezterm") {
     $exe = "wt.exe"
     $winclass = "CASCADIA_HOSTING_WINDOW_CLASS"
     $wintitle = $CLASS
+    if ($Cols -gt 0 -or $Rows -gt 0) {
+        # Silently doing nothing is worse than refusing: a measurement taken
+        # at a size that was never applied looks like a result.
+        Write-Warning ("-Cols/-Rows do not apply to Windows Terminal; " +
+                       "use wt --size COLS,ROWS by hand, or -Terminal wezterm")
+    }
     $wargs = @("--window", "-1", "new-tab", "--title", $CLASS,
                "--startingDirectory", (Get-Location).Path,
                "cmd.exe", "/c", $Command)

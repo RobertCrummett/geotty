@@ -502,15 +502,43 @@ this file is version-controlled.
   window that could show roughly 1718x870, and Windows Terminal upscales it.
   The geometry is right; the picture is softer than it needs to be.
 
-  Two routes have now been ruled out by measurement rather than argument.
+  Three routes have now been ruled out by measurement rather than argument.
+
+  **Asking for the cell directly does not help.** `CSI 16t` asks a terminal
+  for its cell size in pixels, and it is answered here -- with a constant.
+  Measured with `passthru`, which now puts all three geometry questions to the
+  terminal at once:
+
+  | | `CSI 14t` text area | `CSI 16t` cell | `CSI 18t` cells |
+  |---|---|---|---|
+  | WezTerm, 80x24 | 1760x1032 px | 22x43 px | 80x24 |
+  | Windows Terminal, 120x30 | 1200x600 px | 10x20 px | 120x30 |
+  | Windows Terminal, 100x20 | 1000x400 px | 10x20 px | 100x20 |
+  | conhost, 120x30 | no reply | no reply | 120x30 |
+
+  The cell Windows Terminal reports is 10x20 at both grids, and the pixel area
+  is exactly the grid times that cell, so the pixel answer is computed from a
+  fixed nominal cell and carries no information about the window. The real
+  cell in that window is about 14x29. There is no second query to cross-check
+  against, because all three agree with each other -- they have one author.
+
+  Which author is now less clear than this file used to say. WezTerm answers
+  truthfully through a ConPTY of its own, and bare conhost does not answer the
+  pixel queries at all, so "ConPTY answers it first" cannot be the whole story
+  for a query that reaches WezTerm and that conhost ignores. What is certain
+  is the part that matters: under Windows Terminal the answer is nominal, it
+  is nominal consistently, and nothing we can ask returns the real geometry.
+
+  Two further routes were ruled out earlier.
   Sending more pixels does not help: Windows Terminal scales Sixel by the
   ratio of its real cell to the nominal one, so the useful ceiling is
   `nominal cell x cells` however much is sent, and `--cell` overshoots and
   distorts. And **Windows Terminal does not implement the iTerm2 inline image
   protocol** -- driven with `--gfx iterm` it draws a black screen while the
   status line renders normally, which is what a terminal that ignores OSC 1337
-  looks like. Windows Terminal 1.22 did add CSI 14t support, but the terminal
-  never sees the query: ConPTY answers it first.
+  looks like. Windows Terminal 1.22 did add CSI 14t support, and the
+  reply that comes back is nominal -- see the table above, which was written
+  after this line and contradicts the explanation it used to carry.
 - **`passthru` reports drawn/not-drawn from the cursor position**, which ConPTY
   answers itself, so those verdicts are meaningless on Windows. The
   sequence-class round trip it also measures is sound.

@@ -29,6 +29,7 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "platform/platform.h"
@@ -125,6 +126,86 @@ static const char *round_trip(const char *query, size_t qlen, const char *reply)
        and simply never produced this reply. */
     return await("\x1b[?", 100) ? "no reply (but it answered the fence)"
                                 : "silent (it answered nothing)";
+}
+
+/* ------------------------------------------------------- window geometry */
+
+/* The three geometry queries, and who answers them.
+ *
+ * On Windows this is not idle curiosity.  ConPTY sits between the program and
+ * the terminal and answers `CSI 14t` itself, out of its own idea of a cell --
+ * a nominal 10x20 -- so the pixel size that comes back describes ConPTY and
+ * not the window.  Everything downstream believes it: the framebuffer is
+ * sized from it, and so is the pixel aspect the view corrects for.
+ *
+ * `CSI 16t` asks for the cell directly.  If ConPTY does not implement it, it
+ * may reach the terminal, and then the reply is the real cell -- which is
+ * worth knowing whether or not it can be used, because the two answers
+ * together say which of them is a fiction.
+ *
+ * Reply forms, all CSI, all ending in `t`:
+ *
+ *      CSI 4 ; height ; width t     to 14t, text area in pixels
+ *      CSI 6 ; height ; width t     to 16t, one cell in pixels
+ *      CSI 8 ; rows   ; cols  t     to 18t, text area in cells
+ */
+static int window_query(const char *query, char lead, int *first, int *second)
+{
+    sc_buf out;
+    char   want[8];
+    const char *p;
+
+    memset(&out, 0, sizeof out);
+    drain();
+    sc_buf_puts(&out, query);
+    sc_buf_puts(&out, "\x1b[c");            /* the same fence as above */
+    emit(&out);
+    sc_buf_free(&out);
+
+    snprintf(want, sizeof want, "\x1b[%c;", lead);
+    if (!await(want, 400)) return 0;
+
+    p = find(g_in.data, g_in.len, want);
+    if (!p) return 0;
+    p += strlen(want);
+    *first = atoi(p);
+    while (*p && *p != ';') p++;
+    if (*p != ';') return 0;
+    *second = atoi(p + 1);
+    return 1;
+}
+
+static void geometry(void)
+{
+    int px_h = 0, px_w = 0, cell_h = 0, cell_w = 0, rows = 0, cols = 0;
+    int have_px, have_cell, have_cells;
+
+    have_px    = window_query("\x1b[14t", '4', &px_h, &px_w);
+    have_cell  = window_query("\x1b[16t", '6', &cell_h, &cell_w);
+    have_cells = window_query("\x1b[18t", '8', &rows, &cols);
+
+    say("");
+    say("window geometry -- three questions about the same window");
+    if (have_px)    say("  CSI 14t  text area   %d x %d px", px_w, px_h);
+    else            say("  CSI 14t  text area   no reply");
+    if (have_cell)  say("  CSI 16t  one cell    %d x %d px", cell_w, cell_h);
+    else            say("  CSI 16t  one cell    no reply");
+    if (have_cells) say("  CSI 18t  text area   %d x %d cells", cols, rows);
+    else            say("  CSI 18t  text area   no reply");
+
+    /* The cross-check that names the liar.  If the pixel area divided by the
+       cell count is not the cell the terminal reports, then one of the two
+       replies did not come from the terminal. */
+    if (have_px && have_cells && rows > 0 && cols > 0) {
+        int implied_w = px_w / cols, implied_h = px_h / rows;
+        say("  14t / 18t implies a cell of %d x %d px", implied_w, implied_h);
+        if (have_cell && (implied_w != cell_w || implied_h != cell_h))
+            say("  -- and 16t disagrees, so the two answers have "
+                "different authors");
+        else if (have_cell)
+            say("  -- and 16t agrees, so both came from the same place");
+    }
+    say("");
 }
 
 /* ------------------------------------------------------------ draw tests */
@@ -311,6 +392,8 @@ int main(void)
         round_trip(DCSQ, sizeof DCSQ - 1, "\x1bP"));
     say("  APC  ESC _ G a=q ... ST   %s",
         round_trip(APCQ, sizeof APCQ - 1, "\x1b_G"));
+
+    geometry();
 
     say("");
     say("did it draw? -- an inline image moves the cursor, so we ask CSI 6n");
