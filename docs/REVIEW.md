@@ -22,10 +22,36 @@ was found rather than only what was changed.
     platform/     540   files, threads, timers, console, Windows
     ui/           260   viewport mathematics
 
+> **Since:** ERS and Geosoft readers, contours, a coordinate grid and a local
+> frame, hillshading, ternary images, half-resolution frames and a dozen
+> checks later, it is
+>
+>     src/         23,500 lines           tests/    15,600 lines
+>
+>     app/        8,100   data/       5,700   render/     3,000
+>     terminal/   2,300   util/       1,700   platform/     900
+>     geo/          900   ui/           350
+>
+> Two and a half times the source and three and a half times the tests. The
+> proportions have held -- `data/` is still where the world's complexity
+> lives -- with one exception: `app/` has gone from an eighth of the source
+> to a third, and is now the largest directory. That is the growth this
+> section predicted, arriving from features rather than from a second pane.
+
 The dependency direction holds with no exceptions: nothing above `platform/`
 includes `windows.h`, `geo/` depends on nothing but itself, `ui/` on nothing
 but `util/`. The one inversion is `util/log.c` calling `sc_time_ns`, which is
 deliberate and documented — a timestamp is the whole point of the file.
+
+> **Since:** that inversion is wider. `util/log.c` now calls `sc_file_create`,
+> `sc_file_pwrite` and `sc_file_close` as well, because `fopen` on Windows
+> reads the process code page rather than UTF-8, so `:log 地質.txt` wrote a
+> mojibake file and reported success. Going through the platform layer is the
+> only way to open a file by the name the user gave. The direction is the same
+> one already argued for -- the file exists to write a file, and it cannot do
+> that portably without the layer that opens files -- but it is three names
+> now rather than one, and the other checks above still hold with no
+> exceptions.
 
 The proportions look right for what this is. `data/` being the largest is
 correct: file formats are where the world's complexity actually lives, and
@@ -81,6 +107,30 @@ need designing in advance.
 > fourteen names, because commands mutate state and drawing does not.
 > Test count before and after: 247,113 both times, which is the evidence it
 > was a move rather than a rewrite.
+>
+> **Since, again:** the seam is twenty-six functions and four constants, not
+> nine. `internal.h` says of its own list that "if it starts growing, the
+> split is wrong rather than merely inconvenient", so by the criterion this
+> project set itself, that is a finding rather than a shrug.
+>
+> Three of the twenty-six are not coupling and should be read separately.
+> `sc_want_coarse`, `sc_want_refine` and `sc_status_wanted` are pure
+> predicates over a few scalars, with the four constants that go with them;
+> they are shared the way `util/` is shared, and they live here only because
+> there was nowhere else to put them. Lifting them into a unit of their own
+> would leave twenty-three, which is the honest number: still two and a half
+> times what the split started at.
+>
+> What the twenty-three say about where the next seam is: nine are drawing
+> that app.c asks for (`draw_frame`, `relayout_view`, `render_help`,
+> `info_text`, `status_text`, `region_box`, `line_samples`, `shade_text`,
+> `log_stats`), and fourteen are state that draw.c reads (`swipe_column`,
+> `probe_readout`, `ensure_shade`, `save_dataset` and the rest). The
+> asymmetry is the same one the original split found and rejected commands
+> for: drawing does not mutate, so the nine could move behind a narrower
+> interface than the fourteen. Nobody should act on that until a second pane
+> makes it pay -- the point of writing it down is that the measurement was
+> taken, not that a refactor is due.
 
 **Nothing in the app is per-pane yet.** View, colormap, contrast, marks,
 readout mode, the raster and the cache are all fields of `sc_app`. A second
