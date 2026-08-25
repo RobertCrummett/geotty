@@ -24,6 +24,12 @@ static const char USAGE[] =
     "usage: rvbench [options] FILE   (.rvr or .tif)\n"
     "\n"
     "  --size WxH      framebuffer size (default 1200x800)\n"
+    "  --cells CxR     terminal size instead, in characters -- the\n"
+    "                  framebuffer is worked out from the backend's own\n"
+    "                  cell, which is the only way two backends can be\n"
+    "                  compared honestly\n"
+    "  --cell WxH      what a character cell is, in pixels, for a pixel\n"
+    "                  backend under --cells (default 9x17)\n"
     "  --frames N      frames to render (default 30)\n"
     "  --centre X,Y    view centre in raster pixels (default: middle)\n"
     "  --zoom SCALE    raster pixels per screen pixel (default: fit)\n"
@@ -49,6 +55,17 @@ static int parse_pair(const char *s, double *x, double *y)
     return end == s ? -1 : 0;
 }
 
+/* Reads a WxH, and says so when it is not one.
+ *
+ * `--size bad` used to exit 2 and print nothing at all, which is the same
+ * thing a program does when it has crashed quietly, and leaves the reader
+ * looking at the wrong half of their command line.  --centre next door had
+ * always said what it wanted; this is that, three times over and in one
+ * place, so the three cannot drift into describing the same thing three
+ * ways. */
+static int want_size(const char *opt, const char *s, int *w, int *h,
+                     const char *eg);
+
 static int parse_size(const char *s, int *w, int *h)
 {
     char *end;
@@ -59,12 +76,22 @@ static int parse_size(const char *s, int *w, int *h)
     return (end == s || *w <= 0 || *h <= 0) ? -1 : 0;
 }
 
+static int want_size(const char *opt, const char *s, int *w, int *h,
+                     const char *eg)
+{
+    if (parse_size(s, w, h) == 0 && *w > 0 && *h > 0) return 0;
+    fprintf(stderr, "rvbench: %s %s: wants WxH, like %s\n", opt, s, eg);
+    return -1;
+}
+
 int main(int argc, char **argv)
 {
     const char *path = NULL, *ppm = NULL, *png_out = NULL, *cmap_name = "viridis";
     const char *gfx_name = NULL;
     const char *colors_name = NULL;
     int w = 1200, h = 800, frames = 30, pan = 0, autorange = 0, workers = 0;
+    /* A terminal, rather than a framebuffer.  Zero means none was asked for. */
+    int cells_c = 0, cells_r = 0, cell_w = 9, cell_h = 17;
     double zoom = 0.0, cx = -1, cy = -1;
     size_t cache_mb = 256;
     char err[256] = {0};
@@ -81,7 +108,7 @@ int main(int argc, char **argv)
         const char *a = argv[i];
         if (strcmp(a, "--help") == 0) { fputs(USAGE, stdout); return 0; }
         else if (strcmp(a, "--size") == 0 && i + 1 < argc) {
-            if (parse_size(argv[++i], &w, &h) != 0) return 2;
+            if (want_size(a, argv[++i], &w, &h, "1200x800") != 0) return 2;
         }
         else if (strcmp(a, "--frames") == 0 && i + 1 < argc) frames = atoi(argv[++i]);
         else if (strcmp(a, "--zoom") == 0 && i + 1 < argc) zoom = atof(argv[++i]);
@@ -101,6 +128,14 @@ int main(int argc, char **argv)
         }
         else if (strcmp(a, "--cmap") == 0 && i + 1 < argc) cmap_name = argv[++i];
         else if (strcmp(a, "--cache") == 0 && i + 1 < argc) cache_mb = (size_t)atoi(argv[++i]);
+        else if (strcmp(a, "--cells") == 0 && i + 1 < argc) {
+            if (want_size(a, argv[++i], &cells_c, &cells_r, "200x50") != 0)
+                return 2;
+        }
+        else if (strcmp(a, "--cell") == 0 && i + 1 < argc) {
+            if (want_size(a, argv[++i], &cell_w, &cell_h, "9x17") != 0)
+                return 2;
+        }
         else if (strcmp(a, "--gfx") == 0 && i + 1 < argc) gfx_name = argv[++i];
         else if (strcmp(a, "--colors") == 0 && i + 1 < argc) colors_name = argv[++i];
         else if (strcmp(a, "--ppm") == 0 && i + 1 < argc) ppm = argv[++i];
@@ -109,6 +144,39 @@ int main(int argc, char **argv)
         else path = a;
     }
     if (!path) { fputs(USAGE, stderr); return 2; }
+
+    /* A terminal size is turned into a framebuffer here, before anything is
+       sized, because the answer depends on which backend is being timed.
+     *
+     * This exists because the obvious comparison is wrong and wrong in the
+     * alarming direction.  Timed at the same framebuffer the text backends
+     * look four to nine times dearer than the pixel one -- and that
+     * comparison has no meaning, because a text backend's framebuffer is
+     * cells times its subcell grid.  1200x800 is a six-hundred-column
+     * terminal for quadrant and a twelve-hundred-column one for `ansi`.  At
+     * the same *terminal* the order reverses and the margin is an order of
+     * magnitude the other way.  See "The text backends, and a comparison
+     * that is backwards" in docs/ROADMAP.md.
+     *
+     * A pixel backend's cell is the terminal's own and there is no terminal
+     * here to ask, so it is assumed and said out loud below. */
+    if (cells_c > 0 && cells_r > 0) {
+        int cw = cell_w, ch = cell_h;
+
+        if (gfx_name) {
+            sc_gfx *probe = sc_gfx_create(gfx_name);
+            if (!probe) {
+                fprintf(stderr, "rvbench: unknown backend %s\n", gfx_name);
+                return 1;
+            }
+            if (probe->fixed_cell) { cw = probe->cell_w; ch = probe->cell_h; }
+            probe->destroy(probe);
+        }
+        w = cells_c * cw;
+        h = cells_r * ch;
+        printf("%dx%d cells at %dx%d px  ->  framebuffer %dx%d\n",
+               cells_c, cells_r, cw, ch, w, h);
+    }
 
     r = sc_raster_open(path, err, sizeof err);
     if (!r) { fprintf(stderr, "rvbench: %s\n", err); return 1; }

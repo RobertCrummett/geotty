@@ -653,6 +653,60 @@ more work per frame in exchange for never blocking, which is the trade the
 whole design makes, and 10 ms is still inside the frame budget. If it ever is
 not, the fallback path is where to look.
 
+### The text backends, and a comparison that is backwards
+
+mintty made this worth measuring: it is the first terminal where the automatic
+choice lands on a *text* backend, so quadrant is now on a real user's critical
+path rather than being the fallback nobody reaches.
+
+The obvious comparison is wrong, and it is wrong in the alarming direction.
+Timed at the same framebuffer -- 1200x800 -- the text backends look terrible:
+
+| backend | encode | payload |
+|---|---|---|
+| iterm | 5.1 ms | 1252 KB |
+| sextant | 19.0 ms | 2524 KB |
+| quadrant | 21.6 ms | 3136 KB |
+| ansi | 43.8 ms | 8818 KB |
+
+Four to nine times dearer than the pixel backend, and I was most of the way
+into looking at the quadrant encoder before noticing that the comparison has
+no meaning. A text backend's framebuffer is *cells times its subcell grid*.
+1200x800 for quadrant is a six-hundred-column terminal; for `ansi`, whose cell
+is one pixel wide, it is twelve hundred columns. Nobody has that terminal.
+
+At the same *terminal* -- 200x50 cells, mintty's 9x17 cell for the pixel
+backend -- the order reverses and the margin is an order of magnitude:
+
+| backend | framebuffer | render | encode | payload |
+|---|---|---|---|---|
+| quadrant | 400x100 | 0.07 ms | 0.75 ms | 100 KB |
+| ansi | 200x100 | 0.06 ms | 0.92 ms | 197 KB |
+| sextant | 400x150 | 0.13 ms | 1.10 ms | 147 KB |
+| iterm | 1800x850 | 3.76 ms | 7.21 ms | 1995 KB |
+
+Which is obvious once stated: a text backend draws one glyph per cell, and a
+pixel backend draws a pixel per pixel, so at a given window the text backend
+is resampling and encoding twenty times fewer pixels. The whole frame is under
+a millisecond and the payload is a tenth.
+
+So there is nothing to optimise here, and the useful output of the exercise is
+the rule rather than the numbers: **backends are only comparable at the same
+terminal size, never at the same framebuffer size.**
+
+A rule is worth writing down only if the right thing is also the easy thing to
+type, and it was not -- `rvbench --size` takes a framebuffer, so the wrong
+comparison was one flag and the right one was arithmetic I got wrong the first
+time. It now takes `--cells COLSxROWS` as well, works the framebuffer out from
+the backend's own subcell grid, and prints the assumption it made:
+
+    200x50 cells at 2x2 px  ->  framebuffer 400x100
+    quadrant encode: mean 0.78 ms, worst 1.31 ms, 99.6 KB per frame
+
+A pixel backend has no subcell grid of its own -- its cell is the terminal's,
+and there is no terminal in a benchmark -- so 9x17 is assumed, said out loud
+on that line rather than buried, and overridable with `--cell WxH`.
+
 ## Known defects
 
 Kept here rather than in an issue tracker because there is one developer and
