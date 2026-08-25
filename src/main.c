@@ -425,7 +425,16 @@ int main(int argc, char **argv)
                  "    %s wants a value of its own, so put one after it, "
                  "or drop %s\n",
                  ate, argv[at], ate, ate);
-        fprintf(stderr, "usage: rv [options] FILE...   (.rvr or .tif)\n"
+        /* No list of extensions here.  It said "(.rvr or .tif)" while
+           the program had grown ERS and Geosoft readers, which is the
+           first line a new user sees and the last one anybody thinks
+           to update.  It was also wrong in principle: every format is
+           told apart by what is inside the file rather than by what it
+           is called, so naming extensions teaches the wrong rule.  The
+           topic that lists them is generated from the readers and
+           cannot go stale. */
+        fprintf(stderr, "usage: rv [options] FILE...\n"
+                        "       rv --help formats     what it opens\n"
                         "       rv --help options     every option\n"
                         "       rv --help             the manual\n");
         return 2;

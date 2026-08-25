@@ -217,6 +217,31 @@ Step "every status message fits the window" {
     (LastLine $out) -match "^ok"
 }
 
+# A format the program reads and the manual has never heard of.
+#
+# The formats arrive one at a time and the prose does not follow on its own.
+# The usage line said "(.rvr or .tif)" long after ERS and Geosoft readers had
+# been added -- the first line a new user sees, and the last one anybody
+# thinks to update.  It says nothing about extensions now, because every
+# format here is told apart by what is inside the file, but the topic still
+# has to list them.
+#
+# The dispatch in raster.c is the authority: whatever it calls, the topic
+# must name.
+Step "every format the code reads is in the manual" {
+    $src = Get-Content -Raw src\data\raster.c
+    $names = @([regex]::Matches($src, 'sc_([a-z0-9]+)_open\(path') |
+              ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+    $topic = ((& build\rv.exe --help formats) -join " ")
+    $missing = @($names | Where-Object { $topic -notmatch [regex]::Escape($_) })
+    foreach ($n in $missing) {
+        Write-Host "   $n is read by the code and not named in :h formats" -ForegroundColor Red
+    }
+    Write-Host ("{0} readers, {1} named in the manual" -f $names.Count,
+                ($names.Count - $missing.Count))
+    ($names.Count -gt 1) -and ($missing.Count -eq 0)
+}
+
 Step "every cross-reference in the manual resolves" {
     $out = & python tools\refcheck.py 2>&1
     Write-Host (LastLine $out)
