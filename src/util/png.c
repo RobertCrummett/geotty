@@ -104,9 +104,10 @@ static void put_chunk(sc_buf *b, const char *type,
 }
 
 /* Adler-32 in blocks.  65521 is prime and the sums cannot overflow 32 bits
-   within 5552 bytes, so the two modulos come out of the inner loop entirely --
-   which is the difference between this costing something and costing nothing
-   next to the memcpy beside it. */
+   within 5552 bytes, so the two modulos come out of the inner loop entirely.
+   That was once described here as making this cost nothing next to the memcpy
+   beside it, which was optimism: measured by stubbing it out, it is 1.0 ms of
+   the 6.5 a 1760x989 frame takes to encode for the iTerm2 backend. */
 static void adler_update(uint32_t *pa, uint32_t *pb, const uint8_t *p, size_t n)
 {
     uint32_t a = *pa, b = *pb;
@@ -114,6 +115,12 @@ static void adler_update(uint32_t *pa, uint32_t *pb, const uint8_t *p, size_t n)
     while (n) {
         size_t k = n < 5552 ? n : 5552;
         n -= k;
+        /* Left as a byte at a time on purpose.  Unrolling sixteen at a time,
+           which is what zlib does, was tried here and measured at 6.50-6.67 ms
+           against 6.54 -- no change.  Nothing in this loop vectorises: each b
+           depends on the a before it and each a on the byte before that, so
+           the dependency chain is the floor and the loop bookkeeping was never
+           the cost. */
         while (k--) { a += *p++; b += a; }
         a %= 65521;
         b %= 65521;

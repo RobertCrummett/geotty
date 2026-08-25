@@ -421,6 +421,12 @@ These are the numbers a change must not regress:
 | Encoding a frame | < 16 ms with the render | see below |
 | Memory | cache budget plus one frame | met, `--cache MB` |
 
+Where the iTerm2 encode goes, measured by compiling each checksum out in turn
+rather than by reasoning about it: of 6.5 ms for a 1760x989 frame, Adler-32 is
+1.0 and CRC-32 is 1.8, and the remaining 3.6 is the copy, the base64 and the
+buffers. Unrolling the Adler sixteen at a time changes nothing, which is the
+sort of thing worth recording so it is not tried twice.
+
 Encoding is measured separately, at the framebuffer size each backend
 actually uses rather than at one size for all of them -- a text backend never
 sees 1600x900, because that would be 1600x450 character cells:

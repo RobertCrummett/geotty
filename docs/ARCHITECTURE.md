@@ -252,6 +252,50 @@ cells -- a text backend never sees 1896x1075, because that would be 1896 by
 | half-block |  0.7 ms | 0.15 MB         | 158x86                |
 
 Kitty is trivial to produce because it is just base64 of the framebuffer.
+iTerm2 carries the same pixels wrapped in a PNG, and costs three times as
+much for it. Where that goes, measured by compiling the two checksums out one
+at a time on a 1760x989 frame:
+
+| | |
+|---|---|
+| whole encode | 6.5 ms |
+| of which Adler-32 | 1.0 ms |
+| of which CRC-32 | 1.8 ms |
+| the rest -- copy, base64, buffers | 3.6 ms |
+
+The deflate stream is *stored*, so none of this is compression: it is two
+checksums and two passes over five megabytes. Both checksums are required by
+the format, and one obvious way to make each cheaper has been tried and does
+not work. Unrolling the Adler sixteen bytes at a time, which is what zlib
+does, measured 6.50-6.67 ms against 6.54 -- no change, because each `b`
+depends on the `a` before it and the dependency chain is the floor rather than
+the loop bookkeeping. What is left would be slicing the CRC by sixteen instead
+of eight, worth perhaps a tenth of the encode for a doubled table, and fusing
+the base64 into the PNG assembly to lose one five-megabyte pass. Neither is
+worth its complexity while a frame plus its render fits a 16 ms budget with
+six milliseconds to spare.
+iTerm2 carries the same pixels wrapped in a PNG, and costs three times as
+much for it. Where that goes, measured by compiling the two checksums out one
+at a time on a 1760x989 frame:
+
+| | |
+|---|---|
+| whole encode | 6.5 ms |
+| of which Adler-32 | 1.0 ms |
+| of which CRC-32 | 1.8 ms |
+| the rest -- copy, base64, buffers | 3.6 ms |
+
+The deflate stream is *stored*, so none of this is compression: it is two
+checksums and two passes over five megabytes. Both checksums are required by
+the format, and one obvious way to make each cheaper has been tried and does
+not work. Unrolling the Adler sixteen bytes at a time, which is what zlib
+does, measured 6.50-6.67 ms against 6.54 -- no change, because each `b`
+depends on the `a` before it and the dependency chain is the floor rather than
+the loop bookkeeping. What is left would be slicing the CRC by sixteen instead
+of eight, worth perhaps a tenth of the encode for a doubled table, and fusing
+the base64 into the PNG assembly to lose one five-megabyte pass. Neither is
+worth its complexity while a frame plus its render fits a 16 ms budget with
+six milliseconds to spare.
 Sixel costs real work: the frame must be reduced to a 256-colour palette and
 then emitted once per colour per six-row band. It repays that with an order of
 magnitude fewer bytes, which matters when the terminal has to parse them.
