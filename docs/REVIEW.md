@@ -1,0 +1,135 @@
+# Architecture review at the first objective
+
+`CLAUDE.md` says to stop and evaluate when the first objective is met, before
+adding features. It is met: on Windows 11, `rv survey.rvr` — and now
+`rv survey.tif` — opens a raster larger than RAM, pans and zooms from the
+keyboard and the mouse, inspects values and coordinates, changes the colour
+scale, survives a resize, stays responsive while reading, and quits cleanly.
+
+This is the evaluation. It is meant to be read again later, so it records what
+was found rather than only what was changed.
+
+## What the shape of the code says
+
+    src/          9,800 lines           tests/     4,300 lines
+
+    app/        1,300   state, keys, commands, panels, the loop
+    data/       2,500   raster model, .rvr, TIFF, GeoTIFF, tile cache
+    render/       730   resampling, colour, framebuffer, overlays
+    terminal/   1,100   raw mode, VT input, five graphics backends
+    util/       1,000   buffers, base64, PNG, inflate, deflate, LZW, log
+    geo/          650   geotransform, extent, projections
+    platform/     540   files, threads, timers, console, Windows
+    ui/           260   viewport mathematics
+
+The dependency direction holds with no exceptions: nothing above `platform/`
+includes `windows.h`, `geo/` depends on nothing but itself, `ui/` on nothing
+but `util/`. The one inversion is `util/log.c` calling `sc_time_ns`, which is
+deliberate and documented — a timestamp is the whole point of the file.
+
+The proportions look right for what this is. `data/` being the largest is
+correct: file formats are where the world's complexity actually lives, and
+`geotiff.c` at 810 lines is the price of reading what other people write.
+
+## What is genuinely wrong, and what was done about it
+
+Four things came out of reading it rather than running it. All four are fixed
+in the commit this document arrived with.
+
+**A data race on the band.** `:band N` changed the raster's current band and
+*then* destroyed the tile cache. Between those two statements a reader thread
+could be inside `read_tile` using the field being written. The fix is
+ordering: destroy the cache first, which joins the workers, and only then
+change the band. The same ordering was wrong at startup and is now right for
+the same reason. Nothing observable was broken — an `int` write does not tear
+on any machine this runs on — but it is the kind of thing that stops being
+harmless the moment somebody adds a second field.
+
+**The render options were built twice.** `draw_frame` and `sc_app_write_png`
+each assembled their own `sc_render_opts`, which is a slow way of arranging
+for an exported image to stop matching what the user was looking at. One
+function now, used by both.
+
+**Failure paths in `sc_app_open` leaked.** An unknown colormap returned -1
+with the raster and the cache still allocated. The process is usually about to
+exit, so nothing was ever observed, but a test that opens a hundred bad files
+should not grow by a hundred rasters.
+
+**The command prompt was ASCII-only.** A path with an accent could be opened
+from the command line and not typed at `:`, which is exactly the sort of
+inconsistency that makes a program feel unfinished. The parser already hands
+over codepoints; the prompt now encodes them back to UTF-8, and backspace
+removes a character rather than a byte.
+
+## What is not wrong but will be
+
+**`app/app.c` is 1,300 lines and does four jobs**: state, the key bindings,
+the command vocabulary, and everything that draws. It is still navigable, and
+splitting it now would be restructuring for a feature that does not exist. But
+it is where a second pane will hurt, and the seams are already visible —
+commands (230 lines), input handling (260), drawing (270). When splits arrive,
+that is the file to divide, and the division is obvious enough that it does not
+need designing in advance.
+
+**Nothing in the app is per-pane yet.** View, colormap, contrast, marks,
+readout mode, the raster and the cache are all fields of `sc_app`. A second
+pane wants the first six per pane and the last two shared or not depending on
+whether the panes show the same file. That is the real content of the "splits"
+work, and it is a data-layout question rather than a widget question — which
+is the argument for having no widget tree.
+
+**The cache cannot be invalidated.** Changing the band remakes it, which
+costs the resident tiles. Fine at the frequency a band changes; wrong if
+anything else ever needs to invalidate.
+
+## What the tests cover, and what they do not
+
+Thirty-five groups, 246,000 checks, run under three compilers and the address
+sanitiser. Covered directly: view mathematics, geotransforms, projections
+against PROJ, the raster model, `.rvr` round trips, the tile cache under
+eviction and with workers, colour mapping, the renderer, the input parser, the
+TIFF container, GeoTIFF end to end, inflate, deflate, LZW, damaged files of
+two formats, and the key bindings driven through the real parser.
+
+Not covered by automated tests, and unlikely to be:
+
+- **`platform/windows/`** — threads, files, the console. Exercised constantly
+  through everything else; nothing tests it directly.
+- **`terminal/term.c` and the graphics backends against a real terminal.**
+  This is what `tools/shot.ps1` is for, and the answer is photographs rather
+  than assertions. The bytes each backend emits *are* checked.
+- **Anything about how it looks.** Three defects this month were found by
+  looking at a picture and would not have been found any other way: a legend
+  that vanished on the sextant grid, a panel that wrote onto the status line,
+  and a help screen too wide for an ordinary window.
+
+## What the measurements say
+
+| | Budget | Now |
+|---|---|---|
+| Startup to first frame | < 200 ms | instant on a 21 GB file |
+| Frame, cached | < 16 ms | 3-6 ms |
+| Frame, cold at 1:1 | < 20 ms | 8-9 ms, resolved by 17-18 |
+| Deflate GeoTIFF, cold | < 20 ms | 6.5 ms, resolved by 40 |
+| Memory | cache budget + one frame | held |
+
+The one number outside its budget is the last stage of a compressed GeoTIFF,
+and it is decompression of cold tiles. The first frame never waits for it, so
+the viewer stays responsive; it is the price of the format.
+
+## The judgement
+
+The architecture has not needed rescuing. The layers held while three file
+formats, two compressors, five graphics backends and a projection library were
+added underneath them, and none of that reached the parts above. The two
+decisions that paid best were the narrowest ones: `sc_raster` exposing nothing
+but `read_tile`, so GeoTIFF arrived without the renderer noticing, and the
+framebuffer being the only thing a graphics backend sees, so the colour scale,
+the distance scale and the labels were written once for all five.
+
+The decision worth re-examining is not in the code but in the plan:
+**reprojection stays out**. Every phase so far ended with a smaller program
+than a general one would have been, and the readout translating a position
+covers the scenario the goal is written around. If that stops being true, it
+will be because somebody wants two rasters in different systems on the screen
+at once — which is Phase D, and is the point at which to ask again.

@@ -300,6 +300,20 @@ static void test_commands(void)
     keys(&a, "\x7f");
     CHECK(a.cmd_mode == 0);
 
+    /* A path is UTF-8, and one the program can open from the command line
+       has to be nameable at the prompt too.  Backspace then removes a
+       character rather than a byte, which outside ASCII is not the same
+       thing. */
+    keys(&a, ":write K\xc3\xa4rnten \xce\xa9.png");
+    CHECK(strcmp(a.cmdline, "write K\xc3\xa4rnten \xce\xa9.png") == 0);
+    keys(&a, "\x7f\x7f\x7f\x7f");            /* .png */
+    CHECK(strcmp(a.cmdline, "write K\xc3\xa4rnten \xce\xa9") == 0);
+    keys(&a, "\x7f");                        /* the two-byte omega */
+    CHECK(strcmp(a.cmdline, "write K\xc3\xa4rnten ") == 0);
+    keys(&a, "\x1b");
+    sc_app_idle(&a);
+    CHECK(a.cmd_mode == 0);
+
     /* range, zoom, fit, full, auto. */
     CHECK(sc_app_command(&a, "range 5 10") == 0);
     CHECK_NEAR(a.vmin, 5, 1e-12);

@@ -388,14 +388,23 @@ int sc_app_command(sc_app *a, const char *line)
         }
         /* Bands are numbered from one on the command line and in this
            command, because that is what every other tool does. */
-        if (n < 1 || sc_raster_select_band(a->raster, n - 1) != 0) {
+        if (n < 1 || n > a->raster->nbands) {
             status(a, "band must be between 1 and %d", a->raster->nbands);
             return -1;
         }
-        /* Every cached tile is now the wrong band.  The cache has no way to
-           discard its contents, and building one for this would be more
-           machinery than remaking it. */
+        /* The cache goes first, and that ordering is the whole point: a
+           reader thread may be inside read_tile at this moment, and the band
+           it reads is a field of the raster.  sc_cache_destroy joins the
+           workers, so after it nothing else is touching the raster -- and
+           every cached tile is the wrong band anyway.  Giving the cache a way
+           to discard its contents would be more machinery than remaking it. */
         sc_cache_destroy(a->cache);
+        a->cache = NULL;
+        if (sc_raster_select_band(a->raster, n - 1) != 0) {
+            status(a, "cannot select band %d", n);
+            a->cache = sc_cache_create(a->raster, a->cache_bytes, a->workers);
+            return -1;
+        }
         a->cache = sc_cache_create(a->raster, a->cache_bytes, a->workers);
         set_full_range(a);
         a->dirty = 1;
@@ -576,8 +585,17 @@ static void handle_cmdline(sc_app *a, const sc_input_event *ev)
             return;
         }
         if (ev->ch == SC_K_BACKSPACE) {
-            if (a->cmdlen > 0) a->cmdline[--a->cmdlen] = 0;
-            else a->cmd_mode = 0;
+            if (a->cmdlen == 0) {
+                a->cmd_mode = 0;      /* backspace off an empty prompt */
+                return;
+            }
+            /* One character, not one byte: a continuation byte on its own is
+               not something the user typed and not something they can see. */
+            while (a->cmdlen > 0) {
+                unsigned char c = (unsigned char)a->cmdline[--a->cmdlen];
+                a->cmdline[a->cmdlen] = 0;
+                if ((c & 0xc0) != 0x80) break;
+            }
             return;
         }
         if (ev->ch == SC_K_ENTER) {
@@ -590,9 +608,31 @@ static void handle_cmdline(sc_app *a, const sc_input_event *ev)
         }
         return;
     }
-    if (ev->kind == SC_EV_KEY && ev->ch >= 0x20 && ev->ch < 0x7f) {
-        if (a->cmdlen < (int)sizeof a->cmdline - 1) {
-            a->cmdline[a->cmdlen++] = (char)ev->ch;
+    /* The parser hands over a codepoint; the command line holds UTF-8,
+       because that is what a path is here.  Without this, a file the program
+       can open from the command line cannot be named at the : prompt. */
+    if (ev->kind == SC_EV_KEY && ev->ch >= 0x20 && ev->ch != 0x7f) {
+        char  enc[4];
+        int   n = 0, cp = ev->ch;
+
+        if (cp < 0x80) {
+            enc[n++] = (char)cp;
+        } else if (cp < 0x800) {
+            enc[n++] = (char)(0xc0 | (cp >> 6));
+            enc[n++] = (char)(0x80 | (cp & 0x3f));
+        } else if (cp < 0x10000) {
+            enc[n++] = (char)(0xe0 | (cp >> 12));
+            enc[n++] = (char)(0x80 | ((cp >> 6) & 0x3f));
+            enc[n++] = (char)(0x80 | (cp & 0x3f));
+        } else {
+            enc[n++] = (char)(0xf0 | (cp >> 18));
+            enc[n++] = (char)(0x80 | ((cp >> 12) & 0x3f));
+            enc[n++] = (char)(0x80 | ((cp >> 6) & 0x3f));
+            enc[n++] = (char)(0x80 | (cp & 0x3f));
+        }
+        if (a->cmdlen + n < (int)sizeof a->cmdline) {
+            memcpy(a->cmdline + a->cmdlen, enc, (size_t)n);
+            a->cmdlen += n;
             a->cmdline[a->cmdlen] = 0;
         }
     }
@@ -861,6 +901,23 @@ static void draw_help(sc_app *a, sc_buf *out)
     }
 }
 
+/* How the renderer is asked to draw, in one place.
+ *
+ * Two callers need it -- the frame on screen and the frame written to a file
+ * -- and they were building it separately, which is a slow way of arranging
+ * for an exported image to stop matching what the user was looking at. */
+static void render_opts(const sc_app *a, sc_render_opts *o)
+{
+    memset(o, 0, sizeof *o);
+    o->cmap = a->cmap;
+    o->vmin = a->vmin;
+    o->vmax = a->vmax;
+    o->invert = a->invert;
+    o->bg[0] = 16;  o->bg[1] = 16;  o->bg[2] = 20;
+    o->nodata_rgb[0] = 40; o->nodata_rgb[1] = 40; o->nodata_rgb[2] = 46;
+    o->loading_rgb[0] = 28; o->loading_rgb[1] = 28; o->loading_rgb[2] = 34;
+}
+
 /* The scales drawn onto a frame: what the colours mean, and how far it is
    across.  Both are labelled from here because only the app knows what the
    numbers are -- the value range it is showing, and whether the raster's
@@ -915,15 +972,7 @@ static void draw_frame(sc_app *a)
         sc_view_clamp(&a->view, a->raster->width, a->raster->height);
     }
 
-    memset(&o, 0, sizeof o);
-    o.cmap = a->cmap;
-    o.vmin = a->vmin;
-    o.vmax = a->vmax;
-    o.invert = a->invert;
-    o.bg[0] = 16;  o.bg[1] = 16;  o.bg[2] = 20;
-    o.nodata_rgb[0] = 40; o.nodata_rgb[1] = 40; o.nodata_rgb[2] = 46;
-    o.loading_rgb[0] = 28; o.loading_rgb[1] = 28; o.loading_rgb[2] = 34;
-
+    render_opts(a, &o);
     sc_render(&a->img, a->cache, a->raster, &a->view, &o);
     draw_overlays(a, &o);
     sc_render_prefetch(a->cache, a->raster, &a->view);
@@ -967,14 +1016,7 @@ int sc_app_write_png(sc_app *a, const char *path, char *err, int errsz)
     /* Rendered again rather than reusing the last frame, and drained first:
        what is on screen may still be sharpening, and a file keeps whatever it
        was given for ever. */
-    memset(&o, 0, sizeof o);
-    o.cmap = a->cmap;
-    o.vmin = a->vmin;
-    o.vmax = a->vmax;
-    o.invert = a->invert;
-    o.bg[0] = 16;  o.bg[1] = 16;  o.bg[2] = 20;
-    o.nodata_rgb[0] = 40; o.nodata_rgb[1] = 40; o.nodata_rgb[2] = 46;
-    o.loading_rgb[0] = 28; o.loading_rgb[1] = 28; o.loading_rgb[2] = 34;
+    render_opts(a, &o);
     sc_cache_drain(a->cache);
     sc_render(&a->img, a->cache, a->raster, &a->view, &o);
     draw_overlays(a, &o);
@@ -1014,17 +1056,16 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
     workers = cfg->workers < 0 ? 0 : (cfg->workers > 0 ? cfg->workers : 2);
     a->cache_bytes = cfg->cache_bytes ? cfg->cache_bytes : 256u * 1024 * 1024;
     a->workers = workers;
-    a->cache = sc_cache_create(a->raster, a->cache_bytes, workers);
-
-    if (cfg->band > 0) {
-        if (sc_raster_select_band(a->raster, cfg->band) != 0) {
-            snprintf(err, (size_t)errsz, "%s has %d band%s, so band %d is not "
-                     "there", a->raster->name,
-                     a->raster->nbands > 0 ? a->raster->nbands : 1,
-                     a->raster->nbands == 1 ? "" : "s", cfg->band);
-            return -1;
-        }
+    /* Before the cache exists, so no reader thread can be in the middle of a
+       tile while the band it reads changes underneath it. */
+    if (cfg->band > 0 && sc_raster_select_band(a->raster, cfg->band) != 0) {
+        snprintf(err, (size_t)errsz,
+                 "%s has %d band%s, so band %d is not there", a->raster->name,
+                 a->raster->nbands > 0 ? a->raster->nbands : 1,
+                 a->raster->nbands == 1 ? "" : "s", cfg->band);
+        goto fail;
     }
+    a->cache = sc_cache_create(a->raster, a->cache_bytes, workers);
 
     /* Recognised or not, this is only ever used to translate a position for
        the readout.  An unrecognised system is not an error: the file's own
@@ -1036,7 +1077,7 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
     if (!a->gfx) {
         snprintf(err, (size_t)errsz, "unknown graphics backend: %s",
                  cfg->gfx_name);
-        return -1;
+        goto fail;
     }
     /* An explicit --gfx is an instruction, not a preference: only an
        unspecified backend is subject to the capability probe. */
@@ -1045,7 +1086,7 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
     a->cmap = sc_colormap_by_name(cfg->cmap_name ? cfg->cmap_name : "viridis");
     if (!a->cmap) {
         snprintf(err, (size_t)errsz, "unknown colormap: %s", cfg->cmap_name);
-        return -1;
+        goto fail;
     }
     set_full_range(a);
 
@@ -1090,7 +1131,7 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
                      "cannot place degrees: %s is not a coordinate system "
                      "this knows",
                      a->raster->crs[0] ? a->raster->crs : "the file's CRS");
-            return -1;
+            goto fail;
         }
         goto_world(a, gx, gy);
         /* Opened at a named place, so the readout should be in the units it
@@ -1116,6 +1157,13 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
 
     a->dirty = 1;
     return 0;
+
+fail:
+    /* Everything taken so far is given back.  The process is usually about to
+       exit, but a test that opens a hundred bad files should not grow by a
+       hundred rasters, and the sanitiser build is the reason to be sure. */
+    sc_app_close(a);
+    return -1;
 }
 
 int sc_app_attach_terminal(sc_app *a, char *err, int errsz)

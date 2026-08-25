@@ -245,6 +245,19 @@ will be less work than it looks: the whole OS surface is `platform.h`, about a
 hundred lines, and the terminal layer will be *easier* without ConPTY in the
 way.
 
+## The first objective is met
+
+Everything `CLAUDE.md` lists under "Definition of Done" now works, so the
+architecture was evaluated before going further, as that document asks.
+[`REVIEW.md`](REVIEW.md) is the evaluation: what the shape of the code says,
+the four defects reading it turned up, what will break when a second pane
+arrives, and what the tests do not cover.
+
+The short version: the layers held while three file formats, two compressors,
+five graphics backends and a projection library were added underneath them.
+`app/app.c` at 1,300 lines is where a second pane will hurt, and its seams are
+already visible; splitting it before that feature exists would be guessing.
+
 ## Standing rules
 
 These are the invariants that keep the thing small. Breaking one should require
