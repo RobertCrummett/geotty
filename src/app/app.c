@@ -1149,13 +1149,18 @@ int sc_app_command(sc_app *a, const char *line)
             return -1;
         }
         /* A raster position, put where the readout looks: the screen pixel
-           it currently occupies.  Outside the view it is clamped, because a
-           readout pointing off the screen reports nothing useful. */
+           it currently occupies -- which may be off the screen, and that is
+           allowed.  Clamping it into the view was the first version and was
+           wrong twice over: asking about a position outside the view
+           answered about the edge of it instead, and three different
+           positions above the view all gave the same number.  A script
+           asking about a place is asking about that place, not about the
+           nearest one that happens to be visible. */
         {
             double sx, sy;
             sc_view_to_screen(&a->view, px, py, &sx, &sy);
-            a->probe_sx = SC_CLAMP(sx, 0.0, (double)(a->view.w - 1));
-            a->probe_sy = SC_CLAMP(sy, 0.0, (double)(a->view.h - 1));
+            a->probe_sx = sx;
+            a->probe_sy = sy;
             a->probe_from_mouse = 1;
             a->dirty = 1;
         }

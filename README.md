@@ -289,7 +289,8 @@ its argument is keys, and a bar could be one. A literal bar elsewhere is `\|`.
     --goto X,Y        open centred there; 27.3S,147.3E works too
     --cmd COMMAND     run a : command before the first frame; repeatable
     --keys KEYS       press keys before the first frame; repeatable
-    --print WHAT      status, info, stats or messages, as text; repeatable
+    --print WHAT      value, position, level, status, info, stats or
+                      messages, as text; repeatable
     --help [TOPIC]    print the manual, or one topic of it
 
 `rv --help options` is the authoritative list -- it is printed from the same
@@ -340,8 +341,20 @@ difference between them.
 words rather than as a picture, so a program driving this one can act, ask and
 see without a terminal anywhere.
 
+    $ rv --print value --zoom 1 --cmd "goto 27.5S 147.5E" survey.tif
+    47.4344
+
+`value`, `position` and `level` are one answer with no sentence around them,
+which is what something parsing the output wants. **A place with no value
+reads as a word rather than a number** -- `nodata` for a hole, `--` for outside
+the raster -- so an answer can never be mistaken for a reading. `status` gives
+the whole line instead:
+
     $ rv --print status --zoom 1 --cmd "goto 27.5S 147.5E" survey.tif
     survey.tif  4096x4096 float32  L0 1:1  549386.67 6958083.68 = 47.4344 ...
+
+`:probe COL ROW` asks about a raster position whether or not it is on screen,
+so a value can be read without arranging the view around it.
 
 `--zoom 1` matters when a value is what you want: at any other scale the
 readout reports the pyramid level it is drawing, which is an average of the

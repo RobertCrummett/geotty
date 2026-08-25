@@ -192,6 +192,38 @@ int sc_app_print(sc_app *a, const char *what, sc_buf *out)
         sc_buf_printf(out, "%s\n", line);
         return 0;
     }
+    /* One answer, no sentence around it.  A program asking what is at a
+       place wants a number it can use, not a line to take apart -- and the
+       words for "there is nothing there" have to be distinguishable from a
+       number, which is why they are the same words the screen uses. */
+    if (strcmp(what, "value") == 0) {
+        sc_readout r;
+
+        probe_readout(a, 1, &r);
+        if (r.differencing) {
+            if (r.have_value && r.have_b)
+                sc_buf_printf(out, "%.9g\n", r.value - r.bvalue);
+            else
+                sc_buf_printf(out, "--\n");
+        } else {
+            sc_buf_printf(out, "%s\n", r.valtxt);
+        }
+        return 0;
+    }
+    if (strcmp(what, "position") == 0) {
+        sc_readout r;
+
+        probe_readout(a, 0, &r);
+        sc_buf_printf(out, "%s\n", r.coord);
+        return 0;
+    }
+    if (strcmp(what, "level") == 0) {
+        sc_readout r;
+
+        probe_readout(a, 0, &r);
+        sc_buf_printf(out, "%d\n", r.level);
+        return 0;
+    }
     if (strcmp(what, "info") == 0)  { info_text(a, out);   return 0; }
     if (strcmp(what, "stats") == 0) { render_stats(a, out); return 0; }
     if (strcmp(what, "messages") == 0) {
@@ -308,23 +340,25 @@ static int readout_sample(sc_tilecache *tc, sc_raster *r, int level,
  * The line is the program's answer to "where am I and what am I looking at",
  * which is exactly what a script wants too -- so it is composed here and
  * drawn, printed or logged by whoever asked. */
-void status_text(sc_app *a, char *out, int outsz, int wait)
+/* What the readout is pointing at: the value there, the position, and which
+ * dataset answered.
+ *
+ * Composed here rather than inside the status line because the same question
+ * is asked by a script that wants one number and no sentence around it.
+ * `wait` is passed through to the sample: see readout_sample. */
+void probe_readout(sc_app *a, int wait, sc_readout *r)
 {
-    char left[512];
     double rx, ry, wx, wy;
-    float value = 0.0f;   /* only read when have_value says it is real */
-    int level;
+    float  value = 0.0f;   /* only read when have_value says it is real */
+    int    level;
     int64_t lx, ly;
-    char coord[96];
-    char valtxt[80];
-    char name[160];
-    int  have_value = 0;
-    int n;
     /* While swiping, the readout answers for the side the cursor is on --
        otherwise hovering over the right-hand image reports the left-hand
        file's value, which is the one thing a comparison must not do. */
     const sc_dataset *probe = &a->ds[a->cur];
     sc_view pv = a->view;
+
+    memset(r, 0, sizeof *r);
 
     if (a->swipe && a->nds > 1 && a->probe_from_mouse &&
         a->probe_sx >= swipe_column(a)) {
@@ -341,27 +375,33 @@ void status_text(sc_app *a, char *out, int outsz, int wait)
     if (a->readout_latlon) {
         double lon, lat;
         if (sc_proj_to_lonlat(&probe->proj, wx, wy, &lon, &lat) == 0)
-            sc_proj_format_lonlat(coord, sizeof coord, lon, lat);
+            sc_proj_format_lonlat(r->coord, sizeof r->coord, lon, lat);
         else
-            snprintf(coord, sizeof coord, "?");
+            snprintf(r->coord, sizeof r->coord, "?");
     } else {
-        sc_format_coord(coord, sizeof coord, probe->raster->crs, wx, wy);
+        sc_format_coord(r->coord, sizeof r->coord, probe->raster->crs, wx, wy);
     }
 
     lx = (int64_t)floor(rx / (double)((int64_t)1 << level));
     ly = (int64_t)floor(ry / (double)((int64_t)1 << level));
     if (rx < 0 || ry < 0 || rx >= probe->raster->width ||
         ry >= probe->raster->height)
-        snprintf(valtxt, sizeof valtxt, "--");
+        snprintf(r->valtxt, sizeof r->valtxt, "--");
     else if (!readout_sample(probe->cache, probe->raster, level, lx, ly,
                              wait, &value))
-        snprintf(valtxt, sizeof valtxt, "...");
+        snprintf(r->valtxt, sizeof r->valtxt, "...");
     else if (sc_raster_is_nodata(probe->raster, value))
-        snprintf(valtxt, sizeof valtxt, "nodata");
+        snprintf(r->valtxt, sizeof r->valtxt, "nodata");
     else {
-        snprintf(valtxt, sizeof valtxt, "%.6g", (double)value);
-        have_value = 1;
+        snprintf(r->valtxt, sizeof r->valtxt, "%.6g", (double)value);
+        r->have_value = 1;
     }
+
+    r->ds = probe;
+    r->rx = rx;
+    r->ry = ry;
+    r->level = level;
+    r->value = (double)value;
 
     /* Showing a difference, the single number under the cursor is the least
        interesting of the three.  Both sides and the difference between them
@@ -371,9 +411,8 @@ void status_text(sc_app *a, char *out, int outsz, int wait)
         sc_view  vb = a->view;
         double   bx, by;
         float    bvalue = 0.0f;
-        int      blevel, have_b = 0;
+        int      blevel;
         int64_t  blx, bly;
-        char     btxt[24], dtxt[24];
 
         relink(&vb, a->raster, B->raster);
         blevel = sc_view_level(&vb, B->raster->nlevels);
@@ -383,26 +422,46 @@ void status_text(sc_app *a, char *out, int outsz, int wait)
 
         if (bx < 0 || by < 0 || bx >= B->raster->width ||
             by >= B->raster->height)
-            snprintf(btxt, sizeof btxt, "--");
+            snprintf(r->btxt, sizeof r->btxt, "--");
         else if (!readout_sample(B->cache, B->raster, blevel, blx, bly,
                                  wait, &bvalue))
-            snprintf(btxt, sizeof btxt, "...");
+            snprintf(r->btxt, sizeof r->btxt, "...");
         else if (sc_raster_is_nodata(B->raster, bvalue))
-            snprintf(btxt, sizeof btxt, "nodata");
+            snprintf(r->btxt, sizeof r->btxt, "nodata");
         else {
-            snprintf(btxt, sizeof btxt, "%.6g", (double)bvalue);
-            have_b = 1;
+            snprintf(r->btxt, sizeof r->btxt, "%.6g", (double)bvalue);
+            r->have_b = 1;
         }
+        r->bvalue = (double)bvalue;
+        r->differencing = 1;
+    }
+}
+
+void status_text(sc_app *a, char *out, int outsz, int wait)
+{
+    char left[512];
+    char valtxt[80];
+    char name[160];
+    const sc_dataset *probe;
+    sc_readout ro;
+    int n;
+
+    probe_readout(a, wait, &ro);
+    probe = ro.ds;
+    snprintf(valtxt, sizeof valtxt, "%s", ro.valtxt);
+
+    if (ro.differencing) {
+        char dtxt[24];
 
         /* Only where both sides really have a value.  A difference against
            nothing is not zero, and the readout must not imply it is. */
-        if (have_value && have_b)
-            snprintf(dtxt, sizeof dtxt, "%+.6g",
-                     (double)value - (double)bvalue);
+        if (ro.have_value && ro.have_b)
+            snprintf(dtxt, sizeof dtxt, "%+.6g", ro.value - ro.bvalue);
         else
             snprintf(dtxt, sizeof dtxt, "--");
 
-        snprintf(valtxt, sizeof valtxt, "%s - %s = %s", valtxt, btxt, dtxt);
+        snprintf(valtxt, sizeof valtxt, "%s - %s = %s", ro.valtxt, ro.btxt,
+                 dtxt);
     }
 
     if (a->cmd_mode) {
@@ -509,8 +568,8 @@ void status_text(sc_app *a, char *out, int outsz, int wait)
                  probe->raster->dtname[0] ? probe->raster->dtname
                                           : sc_dt_name(probe->raster->dt),
                  band,
-                 level, a->view.scale,
-                 coord, valtxt,
+                 ro.level, a->view.scale,
+                 ro.coord, valtxt,
                  probe->vmin, probe->vmax, probe->cmap->name,
                  probe->invert ? "!" : "",
                  a->frame_ms);

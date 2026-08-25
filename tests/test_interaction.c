@@ -2325,6 +2325,66 @@ static void test_language(void)
         sc_buf_free(&t);
     }
 
+    /* One answer with no sentence around it, which is what a program asking
+       a question wants.  The test raster is a ramp, value == x + y, so the
+       answer is known rather than merely plausible. */
+    {
+        sc_buf t;
+        char   buf[64];
+
+        CHECK(sc_app_command(&a, "zoom 1") == 0);
+        CHECK(sc_app_command(&a, "probe 100 50") == 0);
+        memset(&t, 0, sizeof t);
+        CHECK(sc_app_print(&a, "value", &t) == 0);
+        snprintf(buf, sizeof buf, "%.*s", (int)t.len, (char *)t.data);
+        CHECK(atof(buf) > 149.0 && atof(buf) < 151.0);   /* 100 + 50 */
+        sc_buf_free(&t);
+
+        /* A position outside the raster is "--", not the nearest value that
+           happens to be on screen.  Clamping the probe into the view was
+           the first version of this and answered about the wrong place. */
+        CHECK(sc_app_command(&a, "probe -50 -50") == 0);
+        memset(&t, 0, sizeof t);
+        CHECK(sc_app_print(&a, "value", &t) == 0);
+        CHECK(memmem_ascii(t.data, t.len, "--") == 1);
+        sc_buf_free(&t);
+
+        /* Two positions far outside the view give two different answers,
+           which the clamped version could not: they all landed on the same
+           edge pixel. */
+        {
+            char first[64], second[64];
+
+            CHECK(sc_app_command(&a, "probe 10 10") == 0);
+            memset(&t, 0, sizeof t);
+            CHECK(sc_app_print(&a, "value", &t) == 0);
+            snprintf(first, sizeof first, "%.*s", (int)t.len, (char *)t.data);
+            sc_buf_free(&t);
+
+            CHECK(sc_app_command(&a, "probe 200 200") == 0);
+            memset(&t, 0, sizeof t);
+            CHECK(sc_app_print(&a, "value", &t) == 0);
+            snprintf(second, sizeof second, "%.*s", (int)t.len,
+                     (char *)t.data);
+            sc_buf_free(&t);
+
+            CHECK(strcmp(first, second) != 0);
+            CHECK(atof(second) > atof(first));
+        }
+
+        /* position and level answer about the same place. */
+        memset(&t, 0, sizeof t);
+        CHECK(sc_app_print(&a, "position", &t) == 0);
+        CHECK(t.len > 1);
+        sc_buf_free(&t);
+
+        memset(&t, 0, sizeof t);
+        CHECK(sc_app_print(&a, "level", &t) == 0);
+        snprintf(buf, sizeof buf, "%.*s", (int)t.len, (char *)t.data);
+        CHECK(atoi(buf) == 0);          /* at 1:1 it is the data itself */
+        sc_buf_free(&t);
+    }
+
     sc_app_close(&a);
 }
 

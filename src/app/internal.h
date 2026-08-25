@@ -56,6 +56,24 @@ void render_help(sc_app *a);
 /* Composes and emits one frame. */
 void draw_frame(sc_app *a);
 
+/* What the readout is pointing at.  The status line dresses this up in a
+   sentence; a script asking for one number wants it undressed. */
+typedef struct {
+    const sc_dataset *ds;     /* which dataset answered -- the swipe has two */
+    double rx, ry;            /* raster coordinates within it */
+    int    level;             /* the pyramid level it was read from */
+    int    have_value;
+    double value;
+    char   valtxt[80];        /* the value, or "--", "nodata" or "..." */
+    char   coord[96];         /* the position, in whichever units are showing */
+    /* The second reading, when a difference is being shown. */
+    int    differencing, have_b;
+    double bvalue;
+    char   btxt[24];
+} sc_readout;
+
+void probe_readout(sc_app *a, int wait, sc_readout *r);
+
 /* The words the status line and the metadata panel are made of, without the
    positioning.  Composed once and drawn, printed or logged by whoever asked;
    see sc_app_print. */

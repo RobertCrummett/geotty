@@ -209,8 +209,9 @@ int main(int argc, char **argv)
 
         memset(&text, 0, sizeof text);
         if (sc_app_print(&app, cfg.prints[i], &text) != 0) {
-            fprintf(stderr, "rv: --print %s: try status, info, stats or "
-                            "messages\n", cfg.prints[i]);
+            fprintf(stderr, "rv: --print %s: try value, position, level, "
+                            "status, info, stats or messages\n",
+                    cfg.prints[i]);
             sc_buf_free(&text);
             sc_app_close(&app);
             return 2;
