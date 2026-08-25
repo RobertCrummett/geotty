@@ -64,17 +64,42 @@ def coloured(p):
 
 
 def span(counts, peak_fraction=0.5):
-    """First and last index whose count is a real part of the block.
+    """The longest unbroken stretch that is a real part of the block.
 
     Against the peak rather than an absolute number: a picture 200 pixels
     tall and one 800 pixels tall are both blocks, and a threshold tuned to
     one of them silently trims the other.
+
+    Longest *unbroken* stretch, rather than first-to-last, because the frame
+    has more than the raster in it. The colour bar sits below the picture with
+    a gap of empty rows between them, and it is about half the picture's width
+    -- which put it exactly on the peak_fraction line, so it joined the block
+    or did not depending on a pixel here and there. The same backend at the
+    same size measured 645 tall in one run and 718 in the next. A threshold
+    that sits where the data is is not a threshold; taking the longest run
+    moves the question to one the gap answers unambiguously.
+
+    A dataset with a wide empty band across it would be split the same way and
+    under-report its block.  That costs nothing where it matters: the
+    drawn-or-blank verdict is the share of the whole window, not the block.
     """
     peak = max(counts) if counts else 0
     if peak == 0:
         return None, None
-    live = [i for i, c in enumerate(counts) if c > peak * peak_fraction]
-    return (live[0], live[-1]) if live else (None, None)
+
+    best = (0, None, None)
+    start = None
+    for i, c in enumerate(counts):
+        if c > peak * peak_fraction:
+            if start is None:
+                start = i
+        elif start is not None:
+            if i - start > best[0]:
+                best = (i - start, start, i - 1)
+            start = None
+    if start is not None and len(counts) - start > best[0]:
+        best = (len(counts) - start, start, len(counts) - 1)
+    return best[1], best[2]
 
 
 def main(argv):
