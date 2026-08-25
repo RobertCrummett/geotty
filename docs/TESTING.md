@@ -556,6 +556,15 @@ PPM, so the render path can be timed and looked at in isolation.
     build\rvbench.exe --size 1600x900 --zoom 1 --pan --cache 64 data\huge.rvr
     build\rvbench.exe --zoom 0.25 --auto --ppm out.ppm data\huge.rvr
 
+`--png` writes the same frame as the PNG the iTerm2 backend would send --
+palette when the frame fits 256 colours, truecolour when it does not. That is
+a different encoder from the one `rv --render` uses for a file on disk, and it
+is the one the display depends on, so `tools\check.ps1` reads both back
+through zlib:
+
+    build\rvbench.exe --frames 1 --size 400x300 --png frame.png data\survey.rvr
+    python tools\pngcheck.py frame.png
+
 `--auto` sets the contrast from what the view covers rather than from the
 whole file, which is the only way a deep zoom into a large dataset shows
 anything: magnified far enough, the local values span a tiny fraction of the
@@ -594,7 +603,7 @@ Encoding the frame is separate from rendering it, and `--gfx` times that too:
 | Backend    | Encode  | Bytes per frame | Pixels drawn          |
 |------------|---------|-----------------|-----------------------|
 | kitty      |  2.7 ms | 8.0 MB          | 1896x1075             |
-| iterm      |  7.7 ms | 8.0 MB          | 1896x1075             |
+| iterm      |  9.7 ms | 2.7 MB          | 1896x1075, palette    |
 | sixel      | 13.2 ms | 0.9 MB          | 1896x1075, 101 levels |
 | sextant    |  0.8 ms | 0.11 MB         | 316x129               |
 | quadrant   |  0.5 ms | 0.07 MB         | 316x86                |
@@ -606,6 +615,13 @@ transmit, which is the trade that matters when a terminal has to parse it.
 Among the three text backends there is barely a trade at all: the mosaic
 grids draw two and three times the pixels in the same time or less, and in
 fewer bytes.
+
+The two full-resolution backends carry the same picture at very different
+weights. `kitty` sends raw RGB and is the cheapest to build; `iterm` sends a
+palette PNG, three times as dear to build and a third of the bytes -- which is
+the better half of that trade on Windows, where every byte goes through
+ConPTY at about 100 MB/s. `iterm` is also the only one of the two that gets
+through ConPTY at all, so on the primary target this is not a choice.
 
 Startup including the first frame is 21-26 ms and does not depend on file
 size. Peak working set while panning the 21.3 GB dataset with a 256 MB budget

@@ -17,6 +17,7 @@
 #include "terminal/gfx.h"
 #include "terminal/term.h"
 #include "ui/view.h"
+#include "util/png.h"
 #include "util/util.h"
 
 static const char USAGE[] =
@@ -34,7 +35,9 @@ static const char USAGE[] =
     "  --gfx BACKEND   also time encoding the frame: kitty, sixel, iterm,\n"
     "                  sextant, quadrant or ansi\n"
     "  --colors N      colour depth for the text backends: true, 256 or 16\n"
-    "  --ppm FILE      write the last frame\n";
+    "  --ppm FILE      write the last frame\n"
+    "  --png FILE      write the last frame as the PNG the iterm backend\n"
+    "                  would send -- palette if it fits, truecolour if not\n";
 
 static int parse_pair(const char *s, double *x, double *y)
 {
@@ -58,7 +61,7 @@ static int parse_size(const char *s, int *w, int *h)
 
 int main(int argc, char **argv)
 {
-    const char *path = NULL, *ppm = NULL, *cmap_name = "viridis";
+    const char *path = NULL, *ppm = NULL, *png_out = NULL, *cmap_name = "viridis";
     const char *gfx_name = NULL;
     const char *colors_name = NULL;
     int w = 1200, h = 800, frames = 30, pan = 0, autorange = 0, workers = 0;
@@ -101,6 +104,7 @@ int main(int argc, char **argv)
         else if (strcmp(a, "--gfx") == 0 && i + 1 < argc) gfx_name = argv[++i];
         else if (strcmp(a, "--colors") == 0 && i + 1 < argc) colors_name = argv[++i];
         else if (strcmp(a, "--ppm") == 0 && i + 1 < argc) ppm = argv[++i];
+        else if (strcmp(a, "--png") == 0 && i + 1 < argc) png_out = argv[++i];
         else if (a[0] == '-' && a[1]) { fprintf(stderr, "rvbench: unknown option %s\n", a); return 2; }
         else path = a;
     }
@@ -211,6 +215,26 @@ int main(int argc, char **argv)
                b.len / 1024.0);
         sc_buf_free(&b);
         g->destroy(g);
+    }
+
+    /* The bytes the terminal would actually be handed, decodable by anything
+       that reads a PNG.  Our own tests check this encoder against a decoder
+       written beside it, which cannot catch a shared misunderstanding of the
+       format; somebody else's decoder can. */
+    if (png_out) {
+        sc_buf b;
+        FILE *fp = fopen(png_out, "wb");
+        if (!fp) {
+            fprintf(stderr, "rvbench: cannot write %s\n", png_out);
+            return 1;
+        }
+        memset(&b, 0, sizeof b);
+        if (sc_png_encode_paletted(&b, img.rgb, img.w, img.h) != 0)
+            sc_png_encode(&b, img.rgb, img.w, img.h);
+        fwrite(b.data, 1, b.len, fp);
+        fclose(fp);
+        printf("wrote %s (%.1f KB)\n", png_out, b.len / 1024.0);
+        sc_buf_free(&b);
     }
 
     if (ppm) {

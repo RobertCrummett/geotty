@@ -10,12 +10,18 @@
  * The payload is an image file rather than raw pixels, so a frame is encoded
  * as a PNG with a stored (uncompressed) deflate stream -- see util/png.c.
  *
+ * A frame is written as a *palette* PNG when it fits 256 colours, which it
+ * nearly always does, because the picture is a 256-entry colormap plus a
+ * handful of overlay colours.  That is a byte a pixel rather than three, and
+ * the write is what a frame costs.
+ *
  * Stored on purpose, and measured: deflating the frame makes it nine times
  * smaller and fifteen times dearer, 99 ms against 6.7 for a 1760x989 frame,
  * to save about sixty milliseconds of writing.  A net loss of forty.  The
- * write really is the expensive part -- roughly sixty of a seventy millisecond
- * frame on this machine -- so this is worth revisiting if the compressor ever
- * grows a level that stops looking for matches sooner, and not before.
+ * palette gets most of those bytes for a millisecond and a half instead, and
+ * compressing what is left is still the losing side of the same trade, so
+ * this is worth revisiting if the compressor ever grows a level that stops
+ * looking for matches sooner, and not before.
  *
  * There is no chunking in this protocol: the whole image is one OSC string,
  * and a terminal or a pass-through layer with a maximum string length will
@@ -29,6 +35,7 @@
 #include "terminal/gfx.h"
 
 #include "util/base64.h"
+#include "util/log.h"
 #include "util/png.h"
 
 typedef struct {
@@ -37,6 +44,7 @@ typedef struct {
     char  *b64;
     size_t b64_cap;
     int    cols, rows;  /* the cell box the last viewport asked for */
+    int    paletted;    /* what the last frame used: -1 nothing yet */
 } iterm;
 
 static void iterm_viewport(sc_gfx *g, int cols, int rows, int *w, int *h)
@@ -54,9 +62,26 @@ static void iterm_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb, int w, int h)
     iterm *t = (iterm *)g;
     size_t enc;
 
+    /* Palette first: the picture is a 256-entry colormap plus a few overlay
+       colours, so it nearly always fits one, and then it is a byte a pixel
+       instead of three.  Falls back to truecolour when it does not fit --
+       which costs one pass over the frame and no correctness. */
     sc_buf_clear(&t->png);
-    sc_buf_reserve(&t->png, sc_png_size(w, h));
-    sc_png_encode(&t->png, rgb, w, h);
+    sc_buf_reserve(&t->png, sc_png_paletted_size(w, h));
+    if (sc_png_encode_paletted(&t->png, rgb, w, h) == 0) {
+        if (t->paletted != 1) sc_log("iterm: palette png, %dx%d", w, h);
+        t->paletted = 1;
+    } else {
+        /* Worth saying once, and only when it changes: a frame that stops
+           fitting a palette costs three times the bytes and about twice the
+           milliseconds, and that is otherwise an unexplained slowdown. */
+        if (t->paletted != 0)
+            sc_log("iterm: over 256 colours, truecolour png, %dx%d", w, h);
+        t->paletted = 0;
+        sc_buf_clear(&t->png);
+        sc_buf_reserve(&t->png, sc_png_size(w, h));
+        sc_png_encode(&t->png, rgb, w, h);
+    }
 
     if (sc_base64_len(t->png.len) > t->b64_cap) {
         t->b64_cap = sc_base64_len(t->png.len);
@@ -108,6 +133,7 @@ sc_gfx *sc_gfx_iterm_create(void)
     t->base.draw = iterm_draw;
     t->base.clear = iterm_clear;
     t->base.destroy = iterm_destroy;
+    t->paletted = -1;
     t->base.cell_w = 10;
     t->base.cell_h = 20;
     return &t->base;

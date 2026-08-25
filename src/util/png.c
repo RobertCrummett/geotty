@@ -11,6 +11,12 @@
  * right one for a frame that has to be produced sixty times a second: a
  * terminal image is written once and read once, and the cost that matters is
  * the time to produce it.
+ *
+ * Bytes still matter, though, because the terminal has to read them: see
+ * sc_png_encode_paletted, which sends a byte a pixel and a table of colours
+ * instead of three bytes a pixel, for a third of the payload at about the
+ * same price.  That is not compression -- it is not sending what was never
+ * there.
  */
 
 #include "util/png.h"
@@ -253,6 +259,134 @@ void sc_png_encode_compressed(sc_buf *out, const uint8_t *rgb, int w, int h)
     free(filtered);
 
     put_chunk(out, "IEND", NULL, 0);
+}
+
+/* ------------------------------------------------------------- palette */
+
+/* A frame from this program comes from a 256-entry colormap plus a few fixed
+   overlay colours, so it very nearly always fits a palette -- 251 distinct
+   colours in a real 1760x989 frame with the bar and the scale on.  One byte a
+   pixel instead of three is worth having because a frame costs far more to
+   write to the terminal than to build.
+ *
+ * The hash is the one the Sixel backend uses, for the same reason: three
+ * bytes of key, a multiply, and linear probing in a table that fits in L1. */
+#define PAL_HASH 1024u          /* power of two, comfortably over 256 */
+
+int sc_png_encode_paletted(sc_buf *out, const uint8_t *rgb, int w, int h)
+{
+    static const uint8_t SIG[8] = { 137, 80, 78, 71, 13, 10, 26, 10 };
+    static const uint8_t FILTER_NONE = 0;
+    const size_t npx = (size_t)w * (size_t)h;
+    const size_t raw = ((size_t)w + 1) * (size_t)h;   /* a filter byte a row */
+    uint32_t hash[PAL_HASH];
+    uint8_t  hval[PAL_HASH];
+    uint8_t  pal[256][3];
+    uint8_t  ihdr[13];
+    uint8_t *idx, *idat;
+    size_t   i, ip = 0, left, col = 0;
+    int      npal = 0, y = 0, need_filter = 1;
+    uint32_t a = 1, b = 0;
+
+    if (w <= 0 || h <= 0) return -1;
+
+    idx = sc_xmalloc(npx);
+    memset(hash, 0, sizeof hash);
+
+    for (i = 0; i < npx; i++) {
+        const uint8_t *p = rgb + i * 3;
+        uint32_t key = ((uint32_t)p[0] << 16) | ((uint32_t)p[1] << 8) | p[2];
+        uint32_t probe = (key * 2654435761u) & (PAL_HASH - 1);
+
+        for (;;) {
+            if (hash[probe] == 0) {
+                if (npal >= 256) { free(idx); return -1; }   /* too many */
+                hash[probe] = key + 1;      /* + 1, so 0 means empty */
+                hval[probe] = (uint8_t)npal;
+                pal[npal][0] = p[0];
+                pal[npal][1] = p[1];
+                pal[npal][2] = p[2];
+                npal++;
+                break;
+            }
+            if (hash[probe] == key + 1) break;
+            probe = (probe + 1) & (PAL_HASH - 1);
+        }
+        idx[i] = hval[probe];
+    }
+
+    sc_buf_append(out, SIG, sizeof SIG);
+
+    ihdr[0] = (uint8_t)(w >> 24); ihdr[1] = (uint8_t)(w >> 16);
+    ihdr[2] = (uint8_t)(w >> 8);  ihdr[3] = (uint8_t)w;
+    ihdr[4] = (uint8_t)(h >> 24); ihdr[5] = (uint8_t)(h >> 16);
+    ihdr[6] = (uint8_t)(h >> 8);  ihdr[7] = (uint8_t)h;
+    ihdr[8]  = 8;    /* bits per index                    */
+    ihdr[9]  = 3;    /* colour type 3: palette            */
+    ihdr[10] = 0;
+    ihdr[11] = 0;
+    ihdr[12] = 0;
+    put_chunk(out, "IHDR", ihdr, sizeof ihdr);
+    put_chunk(out, "PLTE", pal[0], (size_t)npal * 3);
+
+    /* The same stored-deflate framing as the truecolour encoder, over one
+       byte a pixel rather than three. */
+    left = raw;
+    idat = sc_xmalloc(2 + raw + (raw / STORED_MAX + 1) * 5 + 4);
+    idat[ip++] = 0x78;
+    idat[ip++] = 0x01;
+
+    while (left > 0) {
+        size_t take = left < STORED_MAX ? left : STORED_MAX;
+        size_t rem = take;
+
+        idat[ip++] = (uint8_t)(take == left ? 1 : 0);
+        idat[ip++] = (uint8_t)(take & 0xff);
+        idat[ip++] = (uint8_t)(take >> 8);
+        idat[ip++] = (uint8_t)(~take & 0xff);
+        idat[ip++] = (uint8_t)((~take >> 8) & 0xff);
+
+        while (rem > 0) {
+            size_t chunk;
+
+            if (need_filter) {
+                idat[ip++] = FILTER_NONE;
+                adler_update(&a, &b, &FILTER_NONE, 1);
+                need_filter = 0;
+                col = 0;
+                rem--;
+                continue;
+            }
+            chunk = (size_t)w - col;
+            if (chunk > rem) chunk = rem;
+            memcpy(idat + ip, idx + (size_t)y * w + col, chunk);
+            adler_update(&a, &b, idx + (size_t)y * w + col, chunk);
+            ip += chunk;
+            col += chunk;
+            rem -= chunk;
+            if (col == (size_t)w) { need_filter = 1; y++; }
+        }
+        left -= take;
+    }
+
+    idat[ip++] = (uint8_t)(b >> 8);
+    idat[ip++] = (uint8_t)b;
+    idat[ip++] = (uint8_t)(a >> 8);
+    idat[ip++] = (uint8_t)a;
+
+    put_chunk(out, "IDAT", idat, ip);
+    free(idat);
+    free(idx);
+
+    put_chunk(out, "IEND", NULL, 0);
+    return 0;
+}
+
+size_t sc_png_paletted_size(int w, int h)
+{
+    size_t raw = ((size_t)w + 1) * (size_t)h;
+    return 8 + 25 + (12 + 256 * 3) + 12 + 12 + 2 + 4 +
+           raw + (raw / STORED_MAX + 1) * 5;
 }
 
 size_t sc_png_size(int w, int h)

@@ -297,10 +297,14 @@ static void test_view(void)
 
 /* ------------------------------------------------------------------- png */
 
-/* Decodes what sc_png_encode produces, checking every structural field and
-   both checksums along the way, and reconstructs the pixels.  Stored deflate
-   blocks are simple enough to parse outright, so this is a true round trip
-   rather than a restatement of the encoder. */
+/* Decodes what sc_png_encode and sc_png_encode_paletted produce, checking
+   every structural field and both checksums along the way, and reconstructs
+   the pixels.  Stored deflate blocks are simple enough to parse outright, so
+   this is a true round trip rather than a restatement of the encoder.
+
+   Both encoders are checked through the one decoder on purpose: the palette
+   image has to come back as the *same picture*, so the comparison at the end
+   is against the same RGB the truecolour path is compared against. */
 static uint32_t crc32_ref(const uint8_t *p, size_t n)
 {
     uint32_t c = 0xffffffffu;
@@ -321,9 +325,9 @@ static uint32_t be32_at(const uint8_t *p)
 static int png_decode(const uint8_t *png, size_t n, uint8_t *rgb, int w, int h)
 {
     static const uint8_t SIG[8] = { 137, 80, 78, 71, 13, 10, 26, 10 };
-    const uint8_t *idat = NULL;
-    size_t idat_len = 0, pos = 8;
-    int saw_end = 0;
+    const uint8_t *idat = NULL, *plte = NULL;
+    size_t idat_len = 0, plte_len = 0, pos = 8;
+    int saw_end = 0, colour = -1, bpp;
 
     if (n < 8 || memcmp(png, SIG, 8) != 0) return -1;
 
@@ -338,8 +342,13 @@ static int png_decode(const uint8_t *png, size_t n, uint8_t *rgb, int w, int h)
         if (memcmp(type, "IHDR", 4) == 0) {
             if (len != 13) return -1;
             if ((int)be32_at(data) != w || (int)be32_at(data + 4) != h) return -1;
-            if (data[8] != 8 || data[9] != 2) return -1;      /* 8-bit RGB */
+            if (data[8] != 8) return -1;                 /* 8 bits either way */
+            if (data[9] != 2 && data[9] != 3) return -1;  /* RGB or palette */
+            colour = data[9];
             if (data[10] || data[11] || data[12]) return -1;
+        } else if (memcmp(type, "PLTE", 4) == 0) {
+            plte = data;
+            plte_len = len;
         } else if (memcmp(type, "IDAT", 4) == 0) {
             idat = data;
             idat_len = len;
@@ -350,6 +359,13 @@ static int png_decode(const uint8_t *png, size_t n, uint8_t *rgb, int w, int h)
     }
     if (!saw_end || !idat || idat_len < 6) return -1;
     if (pos != n) return -1;
+    if (colour == 3) {
+        if (!plte || plte_len == 0 || plte_len % 3 != 0 || plte_len > 768)
+            return -1;
+    } else if (plte) {
+        return -1;                      /* a truecolour PNG has no palette */
+    }
+    bpp = colour == 3 ? 1 : 3;
 
     /* zlib header: deflate, and the two bytes must be a multiple of 31. */
     if ((idat[0] & 0x0f) != 8) return -1;
@@ -357,7 +373,8 @@ static int png_decode(const uint8_t *png, size_t n, uint8_t *rgb, int w, int h)
 
     {
         size_t ip = 2, out = 0;
-        size_t raw = ((size_t)w * 3 + 1) * (size_t)h;
+        size_t stride = (size_t)w * bpp + 1;
+        size_t raw = stride * (size_t)h;
         uint8_t *flat = sc_xmalloc(raw);
         uint32_t a = 1, b = 0;
         int final = 0, bad = 0;
@@ -387,9 +404,17 @@ static int png_decode(const uint8_t *png, size_t n, uint8_t *rgb, int w, int h)
         if (be32_at(idat + ip) != ((b << 16) | a)) { free(flat); return -1; }
 
         for (int y = 0; y < h; y++) {
-            const uint8_t *row = flat + (size_t)y * ((size_t)w * 3 + 1);
+            const uint8_t *row = flat + (size_t)y * stride;
             if (row[0] != 0) { free(flat); return -1; }   /* filter: none */
-            memcpy(rgb + (size_t)y * w * 3, row + 1, (size_t)w * 3);
+            if (colour == 2) {
+                memcpy(rgb + (size_t)y * w * 3, row + 1, (size_t)w * 3);
+            } else {
+                for (int x = 0; x < w; x++) {
+                    unsigned e = row[1 + x];
+                    if (e * 3u >= plte_len) { free(flat); return -1; }
+                    memcpy(rgb + ((size_t)y * w + x) * 3, plte + e * 3, 3);
+                }
+            }
         }
         free(flat);
     }
@@ -435,6 +460,88 @@ static void test_png(void)
         free(got);
     }
 
+    /* The palette encoder: the same picture, a third of the bytes.
+     *
+     * The pixels here are drawn from a table of 256 colours the way a real
+     * frame is drawn from a colormap, so this is the case the encoder exists
+     * for rather than a case invented to pass. */
+    for (size_t si = 0; si < sizeof SIZES / sizeof SIZES[0]; si++) {
+        int w = SIZES[si][0], h = SIZES[si][1];
+        size_t npx = (size_t)w * h, n = npx * 3;
+        uint8_t table[256][3];
+        uint8_t *src = sc_xmalloc(n);
+        uint8_t *got = sc_xmalloc(n);
+        sc_buf b;
+        unsigned seed = 4242u + (unsigned)si;
+
+        for (int c = 0; c < 256; c++) {
+            table[c][0] = (uint8_t)(255 - c);
+            table[c][1] = (uint8_t)(c * 7);
+            table[c][2] = (uint8_t)c;
+        }
+        for (size_t i = 0; i < npx; i++) {
+            seed = seed * 1103515245u + 12345u;
+            memcpy(src + i * 3, table[(seed >> 16) & 0xff], 3);
+        }
+
+        memset(&b, 0, sizeof b);
+        CHECK(sc_png_encode_paletted(&b, src, w, h) == 0);
+
+        /* The reserve hint has to cover it, and may only overshoot by the
+           palette entries the frame did not use. */
+        CHECK(b.len <= sc_png_paletted_size(w, h));
+        CHECK(sc_png_paletted_size(w, h) - b.len <= 256 * 3);
+
+        /* Smaller than the truecolour form, once the picture is bigger than
+           the table it carries: two bytes a pixel saved against a palette of
+           at most 780 bytes, so a frame wins and a thumbnail does not. */
+        if (npx > 512)
+            CHECK(b.len < sc_png_size(w, h));
+
+        CHECK(png_decode((const uint8_t *)b.data, b.len, got, w, h) == 0);
+        CHECK(memcmp(src, got, n) == 0);
+
+        sc_buf_free(&b);
+        free(src);
+        free(got);
+    }
+
+    /* Too many colours: refused, and nothing appended -- the caller retries
+       with sc_png_encode into the same buffer, so a half-written header would
+       corrupt the frame that follows it. */
+    {
+        int w = 300, h = 4;                 /* 1200 pixels, 257 colours */
+        size_t npx = (size_t)w * h;
+        uint8_t *src = sc_xmalloc(npx * 3);
+        sc_buf b;
+
+        for (size_t i = 0; i < npx; i++) {
+            unsigned c = (unsigned)(i % 257);
+            src[i * 3]     = (uint8_t)(c & 0xff);
+            src[i * 3 + 1] = (uint8_t)(c >> 8);
+            src[i * 3 + 2] = 0;
+        }
+
+        memset(&b, 0, sizeof b);
+        sc_buf_append(&b, "before", 6);
+        CHECK(sc_png_encode_paletted(&b, src, w, h) == -1);
+        CHECK(b.len == 6);
+
+        /* One colour fewer and it fits, which is what says the refusal above
+           was the count and not the picture. */
+        for (size_t i = 0; i < npx; i++) {
+            unsigned c = (unsigned)(i % 256);
+            src[i * 3]     = (uint8_t)c;
+            src[i * 3 + 1] = 0;
+            src[i * 3 + 2] = 0;
+        }
+        sc_buf_clear(&b);
+        CHECK(sc_png_encode_paletted(&b, src, w, h) == 0);
+
+        sc_buf_free(&b);
+        free(src);
+    }
+
     /* Degenerate sizes write nothing rather than a malformed file. */
     {
         sc_buf b;
@@ -443,6 +550,9 @@ static void test_png(void)
         sc_png_encode(&b, one, 0, 5);
         CHECK(b.len == 0);
         sc_png_encode(&b, one, 5, 0);
+        CHECK(b.len == 0);
+        CHECK(sc_png_encode_paletted(&b, one, 0, 5) == -1);
+        CHECK(sc_png_encode_paletted(&b, one, 5, 0) == -1);
         CHECK(b.len == 0);
         sc_buf_free(&b);
     }

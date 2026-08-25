@@ -489,6 +489,10 @@ WezTerm, at the size it actually chooses:
 | 1760x989 | 6.8 MB | 69-78 ms |
 | 3520x1978 | 27 MB | 258-325 ms |
 
+(Those payloads are the truecolour figures the measurement was taken with.
+A palette frame is a third of them -- see below -- and 1760x989 now runs at
+34.9 ms.)
+
 Render is about 4 ms of that and encode 6.7, so roughly sixty of the seventy
 is the write: 6.8 MB through ConPTY in 32 KB pieces, about 100 MB/s. The
 relationship is linear in bytes, which is what the three rows are for --
@@ -510,8 +514,32 @@ should trade CPU for bytes -- and it does, in the wrong direction:
 Nine times smaller and fifteen times dearer. Ninety-nine milliseconds of
 compression to save about sixty of writing is a net loss of forty, and our
 deflate is doing about 53 MB/s to get there. A faster compressor -- one with
-a level knob that stops looking for matches sooner -- might turn this round,
-and is the only route from here that would.
+a level knob that stops looking for matches sooner -- might turn this round.
+
+It was once written here that a faster compressor was *the only* route from
+here. That was wrong, and the thing that showed it was counting rather than
+reasoning: a real 1760x989 frame with the colour bar and the scale bar on it
+holds **251 distinct colours**. Of course it does -- the picture is a
+256-entry colormap plus a handful of overlay colours. So the frame does not
+need three bytes a pixel; it needs one byte and a table, which is a palette
+PNG, which is a format we were already writing and only had to write
+differently:
+
+| | encode | payload | frame in WezTerm |
+|---|---|---|---|
+| truecolour | 6.7 ms | 6801 KB | 69-78 ms |
+| palette | 8.2 ms | 2269 KB | 34.9 ms |
+
+A millisecond and a half of encoding to remove four and a half megabytes of
+writing. The frame halved, at the size the terminal actually chooses, and the
+80x24 default is now comfortably inside a 60 Hz budget where it was not.
+
+The fallback matters as much as the win: a frame that does not fit 256 colours
+is encoded truecolour instead, which costs one wasted pass over the pixels and
+no correctness. Nothing this program draws today should ever hit it -- but a
+continuous colormap with more than 256 entries would, and when it happens the
+log says so, once, because a frame that silently triples in size is otherwise
+an unexplained slowdown.
 
 Writing in larger pieces does not help either, which was the other thing worth
 trying: a 6.8 MB frame is 213 calls at the 32 KB chunk size, and three runs at
