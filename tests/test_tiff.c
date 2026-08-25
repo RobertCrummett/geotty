@@ -823,6 +823,109 @@ static void test_geotiff_raster(void)
         test_geotiff_one(&CASES[i]);
 }
 
+/* ------------------------------------------------------- damaged files */
+
+/* A GeoTIFF arrives from somebody else's pipeline, over somebody else's
+   network, off somebody else's disk.  Every structural number in it -- how
+   many directory entries, how many values a tag holds, where a tile lives,
+   how big a block is -- is read from the file and used to index or allocate,
+   so a reader that trusts them is one truncated download away from doing
+   something unfortunate.
+ *
+ * This mutates a valid file at every part of its structure and requires only
+ * that the reader survives: opening may succeed or fail, and reading may
+ * return anything, but it may not crash, hang, or touch memory it does not
+ * own.  Run under the address sanitiser, that last one is checked rather than
+ * hoped for. */
+static void test_geotiff_damaged(void)
+{
+    twriter  w;
+    img_opts o;
+    uint8_t *copy;
+    size_t   n, k;
+    int      opened = 0, refused = 0;
+
+    memset(&o, 0, sizeof o);
+    o.spp = 1;
+    o.predictor = 1;
+    memset(&w, 0, sizeof w);
+    CHECK(build_image(&w, &o) == 0);
+    n = w.len;
+    copy = malloc(n);
+
+    /* Densely over the header and directory, where every structural number
+       lives, and then sparsely through the pixel data. */
+    for (k = 0; k < n; k += (k < 400 ? 1 : 997)) {
+        char       err[256];
+        sc_raster *r;
+
+        memcpy(copy, w.b, n);
+        copy[k] ^= 0xff;
+        {
+            sc_file *f = sc_file_create(TMP_TIFF);
+            if (f) { sc_file_pwrite(f, copy, n, 0); sc_file_close(f); }
+        }
+        err[0] = 0;
+        r = sc_raster_open(TMP_TIFF, err, sizeof err);
+        if (!r) {
+            refused++;
+            CHECK(err[0] != 0);          /* a refusal has to say why */
+            continue;
+        }
+        opened++;
+        /* Whatever it decided the file was, reading has to stay inside it. */
+        {
+            float  *tile = malloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
+            int64_t ntx = sc_raster_tiles_x(r, 0);
+            int64_t nty = sc_raster_tiles_y(r, 0);
+            int     lv;
+
+            if (tile) {
+                for (lv = 0; lv < r->nlevels && lv < 3; lv++)
+                    (void)sc_raster_read_tile(r, lv, 0, 0, tile);
+                if (ntx > 0 && nty > 0)
+                    (void)sc_raster_read_tile(r, 0, ntx - 1, nty - 1, tile);
+                /* Out of range on purpose: the reader must clamp or refuse,
+                   not index past the block table. */
+                (void)sc_raster_read_tile(r, 0, ntx + 5, nty + 5, tile);
+                (void)sc_raster_read_tile(r, -1, 0, 0, tile);
+                (void)sc_raster_read_tile(r, r->nlevels + 3, 0, 0, tile);
+                free(tile);
+            }
+            sc_raster_close(r);
+        }
+    }
+
+    /* Truncation at every length, which is what an interrupted copy looks
+       like -- and unlike a bit flip, it is a case a reader meets often. */
+    for (k = 0; k <= n; k += (k < 400 ? 7 : 1499)) {
+        char       err[256];
+        sc_raster *r;
+        sc_file   *f = sc_file_create(TMP_TIFF);
+
+        if (f) { if (k) sc_file_pwrite(f, w.b, k, 0); sc_file_close(f); }
+        r = sc_raster_open(TMP_TIFF, err, sizeof err);
+        if (r) {
+            float *tile = malloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
+            if (tile) {
+                (void)sc_raster_read_tile(r, 0, 0, 0, tile);
+                free(tile);
+            }
+            sc_raster_close(r);
+        }
+    }
+
+    /* Both outcomes have to occur, or the test is measuring nothing: if
+       everything were refused it would prove only that the magic number
+       check works. */
+    CHECK(refused > 0);
+    CHECK(opened > 0);
+
+    free(copy);
+    free(w.b);
+    sc_file_remove(TMP_TIFF);
+}
+
 void sc_tests_tiff(void)
 {
     sc_test_group("tiff container");
@@ -831,4 +934,5 @@ void sc_tests_tiff(void)
     test_tiff_chain();
     test_tiff_refuses_nonsense();
     test_geotiff_raster();
+    test_geotiff_damaged();
 }
