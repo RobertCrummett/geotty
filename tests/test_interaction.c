@@ -3143,6 +3143,13 @@ static void test_command_from_the_manual(void)
     keys(&a, "h key");
     status_text(&a, line, (int)sizeof line, 0, a.term.cols);
     CHECK(strcmp(line, ":h key") == 0);
+    /* Composed is not drawn.  While the manual is up the status line is
+       deliberately kept off the last row, so asking status_text alone would
+       pass whether or not the prompt ever reached the screen -- which is
+       what the first version of this test did.  The bytes cannot be read
+       back either: the frame is flushed and the buffer emptied.  So the
+       decision itself is asked. */
+    CHECK(sc_status_wanted(SC_PANEL_HELP, 1, 0) == 1);
 
     /* Through to a second topic without the manual ever going away, and
        scrolled back to the top of the new one rather than left at whatever
@@ -3162,6 +3169,13 @@ static void test_command_from_the_manual(void)
     CHECK(a.status[0] != 0);
     status_text(&a, line, (int)sizeof line, 0, a.term.cols);
     CHECK(strstr(line, "nosuchtopic") != NULL);
+    CHECK(sc_status_wanted(SC_PANEL_HELP, 0, 1) == 1);
+
+    /* And the footer keeps the row the rest of the time, which is the whole
+       reason the status line was held off it. */
+    CHECK(sc_status_wanted(SC_PANEL_HELP, 0, 0) == 0);
+    CHECK(sc_status_wanted(SC_PANEL_NONE, 0, 0) == 1);
+    CHECK(sc_status_wanted(SC_PANEL_INFO, 0, 0) == 1);
 
     /* Escape off the prompt leaves the manual where it was -- and while the
        prompt is up the keys that scroll the manual are just characters,
