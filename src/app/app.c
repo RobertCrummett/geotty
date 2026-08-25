@@ -561,6 +561,7 @@ static void handle_event(sc_app *a, const sc_input_event *ev);
 /* Defined beside the automatic backend choice, because it is the same
    evidence read the other way round. */
 static void warn_if_backend_is_blind(sc_app *a);
+static int  terminal_is_wt(void);
 
 /* Turns the escapes a key string may carry into the bytes they stand for.
  *
@@ -1113,9 +1114,22 @@ int sc_app_command(sc_app *a, const char *line)
         char  *sp2;
 
         if (!*rest) {
-            status(a, "cell %dx%d%s", a->term.cell_w, a->term.cell_h,
-                   sc_term_cell_forced(&a->term) ? " (set by hand)"
-                                                 : " (from the terminal)");
+            /* Windows Terminal answers every geometry query from a fixed
+               nominal 10x20 cell whatever font it is using -- measured by
+               shrinking the font three times in a window that never moved
+               and watching the answer not move either.  Somebody typing
+               `:cell` because the picture looks soft is owed the fact that
+               the number they are reading is not a measurement.  What to do
+               about it -- which is mostly "nothing" -- is in `:h terminal`,
+               because it does not fit on this line. */
+            if (!sc_term_cell_forced(&a->term) && terminal_is_wt() &&
+                a->term.cell_w == 10 && a->term.cell_h == 20)
+                status(a, "cell 10x20 (nominal: Windows Terminal says this "
+                          "whatever its font -- :h terminal)");
+            else
+                status(a, "cell %dx%d%s", a->term.cell_w, a->term.cell_h,
+                       sc_term_cell_forced(&a->term) ? " (set by hand)"
+                                                     : " (from the terminal)");
             return 0;
         }
         sp2 = strchr((char *)rest, 'x');
@@ -2424,6 +2438,11 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
             }
         }
     }
+    /* The status line starts clean: a startup option is not a message, and
+       nothing said while the options were being applied is news by the time
+       there is a window to read it in.  Nothing is lost -- every message is
+       kept in the ring `--print messages` writes out, which is where an
+       answer to `--cmd cell` is to be read. */
     a->status[0] = 0;
 
     a->dirty = 1;

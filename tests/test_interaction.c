@@ -2065,6 +2065,41 @@ static void test_cell_override(void)
        (cell_h / 2) / (cell_w / 1) and the arithmetic is exact. */
     CHECK(a.gfx->cell_w == 1 && a.gfx->cell_h == 2);
 
+    /* Before anything is set by hand: a cell that came from the terminal,
+       and a terminal that reports a nominal one.
+     *
+     * Windows Terminal answers every geometry query from a fixed 10x20 cell
+       whatever font it is using -- measured by shrinking the font three
+       times in a window that never moved and watching the answer not move.
+       Somebody typing `:cell` because the picture looks soft is exactly the
+       person who needs to be told the number is not a measurement. */
+    a.term.cell_w = 10;
+    a.term.cell_h = 20;
+    CHECK(sc_term_cell_forced(&a.term) == 0);
+
+    putenv_("WT_SESSION=for-the-test");
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "cell") == 0);
+    CHECK(strstr(a.status, "10x20") != NULL);
+    CHECK(strstr(a.status, "nominal") != NULL);
+    CHECK(strstr(a.status, ":h terminal") != NULL);
+
+    /* Any other size there is a real answer, and is not doubted. */
+    a.term.cell_h = 21;
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "cell") == 0);
+    CHECK(strstr(a.status, "nominal") == NULL);
+    CHECK(strstr(a.status, "from the terminal") != NULL);
+
+    /* And 10x20 somewhere else is a terminal with a small font, not a
+       terminal with a habit. */
+    putenv_("WT_SESSION=");
+    a.term.cell_h = 20;
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "cell") == 0);
+    CHECK(strstr(a.status, "nominal") == NULL);
+    CHECK(strstr(a.status, "from the terminal") != NULL);
+
     CHECK(sc_app_command(&a, "cell 10x20") == 0);
     CHECK(a.view.par == 1.0);                  /* 10 wide, 10 tall: square */
 
@@ -3493,6 +3528,28 @@ static void test_cmd_option(void)
     cfg.cmds[cfg.ncmds++] = "cm magma";
     CHECK(sc_app_open(&a, &cfg, err, sizeof err) == 0);
     CHECK(strcmp(a.cmap->name, "magma") == 0);
+    sc_app_close(&a);
+
+    /* The answer to a question asked with --cmd is not lost when the status
+       line is cleared: every message is kept, and `--print messages` writes
+       them out.  That is the channel for `rv --cmd cell`, and it is what
+       makes the clean status line above safe. */
+    memset(&cfg, 0, sizeof cfg);
+    cfg.path = TMPFILE;
+    cfg.gfx_name = "ansi";
+    cfg.cache_bytes = 1u << 20;
+    cfg.workers = -1;
+    cfg.cmds[cfg.ncmds++] = "cell";
+    CHECK(sc_app_open(&a, &cfg, err, sizeof err) == 0);
+    CHECK(a.status[0] == 0);
+    {
+        sc_buf msgs;
+        memset(&msgs, 0, sizeof msgs);
+        CHECK(sc_app_print(&a, "messages", &msgs) == 0);
+        CHECK(msgs.len > 0);
+        CHECK(memmem_ascii(msgs.data, msgs.len, "cell "));
+        sc_buf_free(&msgs);
+    }
     sc_app_close(&a);
 
     /* A command that fails stops the open and says which one, rather than
