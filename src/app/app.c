@@ -697,6 +697,13 @@ int sc_app_command(sc_app *a, const char *line)
         line = buf;
     }
 
+    /* Every command, before it is resolved or run.  This is what makes a log
+       reproducible: the status messages below say what happened, and without
+       this there is nothing saying what was asked for -- and --keys arrives
+       here as one "normal ..." line, so a scripted session records the whole
+       keystroke sequence in one place. */
+    sc_log("command: %s", line);
+
     while (line[n] && line[n] != ' ' && n < sizeof verb - 1) {
         verb[n] = line[n];
         n++;

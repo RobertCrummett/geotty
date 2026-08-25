@@ -675,6 +675,28 @@ they do.
 `termcheck --gfx iterm` draws its pattern in exactly the rows it claims and
 leaves all five status lines uncovered.
 
+### The legacy console, and why it is not photographed
+
+`passthru` runs under a console started by `conhost.exe` and answers from
+there, which is how the third row of both tables below was measured: no Sixel
+in the device attributes, no answer at all to the pixel-size queries. Under
+those conditions the viewer chooses `quadrant` and falls back to a nominal
+10x20 cell, which is the most conservative path it has.
+
+The viewer itself has been *run* there -- started that way it stays up and
+writes nothing to standard error -- but it has not been *photographed* there,
+and cannot be on this machine. Windows delegates console launches: with
+`HKCU:\Console\%%Startup` holding the all-zero GUIDs that mean "let Windows
+decide", `conhost.exe` hands the session to the default terminal application,
+and the window that appears belongs to that rather than to the classic
+console. Enumerating top-level windows after such a launch finds no new one at
+all, because it arrives as a tab in a Windows Terminal that was already open.
+
+So `shot.ps1` takes `wezterm` and `wt` and not `conhost`. A third option was
+written and removed again rather than shipped: one that cannot find its own
+window would produce a photograph of something else, which is worse than not
+offering it.
+
 ### What each terminal says it can do
 
 `passthru` prints the device attributes reply, not just whether one arrived,
