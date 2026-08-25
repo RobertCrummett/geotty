@@ -131,6 +131,26 @@ need designing in advance.
 > interface than the fourteen. Nobody should act on that until a second pane
 > makes it pay -- the point of writing it down is that the measurement was
 > taken, not that a refactor is due.
+>
+> **Since, a third time:** twenty-six was the wrong number too, and wrong in
+> the direction that flatters nobody -- it was counting the file rather than
+> the seam. Seven of the twenty-six are never called across it. They are
+> declared in `internal.h` so a test can reach them without a terminal:
+> `auto_backend`, `sc_want_coarse`, `sc_status_wanted`, `help_is_live`,
+> `probe_readout`, `status_text` and `info_text`, each used only inside the
+> file that defines it. An eighth, `shade_text`, was not even that: nothing
+> outside `draw.c` had ever called it, tests included, and it is now `static`.
+>
+> So the seam is **eighteen** names -- ten of app.c that draw.c calls, eight of
+> draw.c that app.c calls -- against nine at the split. Twice, not three times.
+>
+> The header now carries the two lists separately and says which measure is
+> which, because reading them as one is how it came to look twice as wide as
+> it is. The previous entry's division into "nine drawing, fourteen state" was
+> drawn from the same bad list and is wrong in its particulars: `status_text`,
+> `info_text` and `shade_text` are named there as drawing app.c asks for, and
+> app.c asks for none of them. The asymmetry it describes survives -- drawing
+> does not mutate, state does -- but the numbers to act on are ten and eight.
 
 **Nothing in the app is per-pane yet.** View, colormap, contrast, marks,
 readout mode, the raster and the cache are all fields of `sc_app`. A second

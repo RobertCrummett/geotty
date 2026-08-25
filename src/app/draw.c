@@ -695,6 +695,8 @@ static void ternary_readout(sc_app *a, int wait, char *out, int outsz)
     }
 }
 
+static void shade_text(const sc_app *a, char *out, int outsz);
+
 void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
 {
     sc_fields fs;
@@ -1721,7 +1723,7 @@ int shade_applies(const sc_app *a)
 /* What the status line says the shading is doing.  Here because shade_light
    is what knows, and because the exaggeration in use is a number the program
    chose and therefore a number it has to show. */
-void shade_text(const sc_app *a, char *out, int outsz)
+static void shade_text(const sc_app *a, char *out, int outsz)
 {
     sc_light L;
     char     unit[96];
