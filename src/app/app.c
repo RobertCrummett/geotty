@@ -39,24 +39,70 @@ static const char *const *cmap_names(int *n)
 /* " -- did you mean viridis?", or the whole list when nothing is close.
    Written into a caller's buffer so it can be dropped into one message: a
    second line would be lost in the status bar, which has only one. */
+/* What the user typed, short enough to say back to them.
+ *
+ * The name is echoed so they can see which of several spellings was refused,
+ * and it is their own text, so its length is theirs too: forty-eight
+ * characters of it put "unknown colormap: ... -- try  (:h display)" at
+ * eighty-seven columns with not one suggestion in it.  They typed it a
+ * moment ago and will recognise the front of it. */
+static const char *elide(char *buf, size_t sz, const char *s, size_t max)
+{
+    if (max + 1 > sz) max = sz - 1;
+    if (strlen(s) <= max) {
+        snprintf(buf, sz, "%s", s);
+        return buf;
+    }
+    snprintf(buf, sz, "%.*s...", (int)(max - 3), s);
+    return buf;
+}
+
+/* The tail of "unknown colormap: nosuch" -- a guess if there is a good one,
+   and the whole list if there is not.
+ *
+ * `budget` is how many columns the tail may take, or 0 for as many as it
+ * likes.  The status line has a width and this list does not: nine colormaps
+ * made that message 104 columns, which an eighty-column window cuts at
+ * "cet-l1, ce" -- half a list of names is worse than three names and an
+ * address, because the reader cannot tell whether what they wanted was in
+ * the half that went.  It also grows every time a colormap is added, so
+ * whatever fits today would not stay fitting.
+ *
+ * `more` is where the rest are, appended only when the list is cut.  The
+ * command line passes no budget at all: errf wraps it, so the whole list
+ * costs nothing there and is worth having. */
 static const char *suggest(char *buf, size_t sz, const char *want,
-                           const char *const *names, int n)
+                           const char *const *names, int n,
+                           int budget, const char *more)
 {
     const char *near = sc_nearest_name(want, names, n);
-    size_t used;
-    int i;
+    size_t used, room = sz;
+    int i, cut = 0;
 
     if (near) {
         snprintf(buf, sz, " -- did you mean %s?", near);
         return buf;
     }
+    /* Room kept for the address, since it is only written if the list is
+       cut, and a cut list without it is the thing being avoided. */
+    if (budget > 0) {
+        size_t b = (size_t)budget;
+        size_t tail = more ? strlen(more) + 2 : 0;
+
+        if (b < room) room = b;
+        room = room > tail ? room - tail : 1;
+    }
+
     snprintf(buf, sz, " -- try");
     used = strlen(buf);
-    for (i = 0; i < n && used + 2 < sz; i++) {
-        snprintf(buf + used, sz - used, "%s%s",
-                 i == 0 ? " " : (i == n - 1 ? " or " : ", "), names[i]);
+    for (i = 0; i < n; i++) {
+        const char *sep = i == 0 ? " " : (i == n - 1 ? " or " : ", ");
+
+        if (used + strlen(sep) + strlen(names[i]) >= room) { cut = 1; break; }
+        snprintf(buf + used, sz - used, "%s%s", sep, names[i]);
         used = strlen(buf);
     }
+    if (cut && more) snprintf(buf + used, sz - used, "  %s", more);
     return buf;
 }
 
@@ -951,11 +997,15 @@ int sc_app_command(sc_app *a, const char *line)
 
         cm = sc_colormap_by_name(rest);
         if (!cm) {
-            char hint[160];
+            char hint[160], shown[40];
             int nn;
             const char *const *names = cmap_names(&nn);
-            status(a, "unknown colormap: %s%s", rest,
-                   suggest(hint, sizeof hint, rest, names, nn));
+
+            elide(shown, sizeof shown, rest, 32);
+            status(a, "unknown colormap: %s%s", shown,
+                   suggest(hint, sizeof hint, rest, names, nn,
+                           78 - (int)sizeof "unknown colormap: "
+                              - (int)strlen(shown), "(:h display)"));
             return -1;
         }
         a->cmap = cm;
@@ -1064,11 +1114,14 @@ int sc_app_command(sc_app *a, const char *line)
     if (strcmp(verb, "gfx") == 0) {
         sc_gfx *g = sc_gfx_create(rest);
         if (!g) {
-            char hint[160];
+            char hint[160], shown[40];
             int nn;
             const char *const *names = sc_gfx_names(&nn);
-            status(a, "unknown backend: %s%s", rest,
-                   suggest(hint, sizeof hint, rest, names, nn));
+            elide(shown, sizeof shown, rest, 32);
+            status(a, "unknown backend: %s%s", shown,
+                   suggest(hint, sizeof hint, rest, names, nn,
+                           78 - (int)sizeof "unknown backend: "
+                              - (int)strlen(shown), "(:h terminal)"));
             return -1;
         }
         if (a->term_active) {
@@ -2872,7 +2925,7 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
         const char *const *names = sc_gfx_names(&nn);
         snprintf(err, (size_t)errsz, "unknown graphics backend: %s%s",
                  cfg->gfx_name,
-                 suggest(hint, sizeof hint, cfg->gfx_name, names, nn));
+                 suggest(hint, sizeof hint, cfg->gfx_name, names, nn, 0, NULL));
         goto badvalue;
     }
     /* An explicit --gfx is an instruction, not a preference: only an
@@ -2885,7 +2938,7 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
         int nn;
         const char *const *names = cmap_names(&nn);
         snprintf(err, (size_t)errsz, "unknown colormap: %s%s", cfg->cmap_name,
-                 suggest(hint, sizeof hint, cfg->cmap_name, names, nn));
+                 suggest(hint, sizeof hint, cfg->cmap_name, names, nn, 0, NULL));
         goto badvalue;
     }
 
@@ -3295,13 +3348,22 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
             (int64_t)16 * a->raster->tile_w * a->raster->tile_h)
     {
         /* The remedy is the whole of this message, so it is what has to
-           survive the clip.  It was 106 columns with two file names in it,
-           which loses the gdaladdo line -- the only part anybody can act
-           on.  Why it matters goes to the log, where there is room. */
+           survive the clip -- and what threatens it is not the wording but
+           the file name.  Written with the name in it twice this ran to 106
+           columns before either was substituted, and 158 with a real one:
+           GSQ_Cloncurry_2019_radiometrics_K_percent_filtered.rvr is 54
+           characters and that is an ordinary name for a survey.  At eighty
+           columns the whole gdaladdo line went.
+         *
+           So the name is not in it.  The status line already carries the
+           file name in its own field, and FILE is a word anybody can
+           substitute; what could not be reconstructed is the flags and the
+           levels, and those are what is kept.  The exact line, with the name
+           filled in, goes to the log where there is room for it. */
         sc_log("overviews: %s has none, so a zoomed-out view must read the "
-               "full-resolution data", a->raster->name);
-        status(a, "%s has no overviews -- gdaladdo -r average %s 2 4 8 16",
+               "full-resolution data.  gdaladdo -r average %s 2 4 8 16",
                a->raster->name, a->raster->name);
+        status(a, "no overviews -- gdaladdo -r average FILE 2 4 8 16");
     }
 
     sync_cell_size(a);

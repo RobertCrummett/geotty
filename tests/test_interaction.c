@@ -3418,6 +3418,61 @@ static void test_render_writes_the_same_bytes(void)
     sc_file_remove(BIG);
 }
 
+/* A message whose length is not in the source.
+ *
+ * msgcheck.py measures the literal text of every status message, which is
+ * what catches a wording that is too long.  It cannot catch a wording that
+ * is short and grows: "unknown colormap: %s%s" is twenty-two characters and
+ * came to 104 on screen, because the second %s is the list of every colormap
+ * there is.  An eighty-column window cut it at "cet-l1, ce", and half a list
+ * of names is worse than three names and an address -- the reader cannot
+ * tell whether what they wanted was in the half that went.  It also grows
+ * every time a colormap is added, so a wording that fits today would not
+ * keep fitting.
+ *
+ * The command line is not bounded the same way, because errf wraps it, and
+ * there the whole list is worth having. */
+static void test_suggestions_fit_the_status_line(void)
+{
+    sc_app a;
+
+    sc_test_group("a list of names fits the status line");
+
+    write_ramp(TMPFILE, 256, 256);
+    if (open_app(&a) != 0) return;
+
+    /* Nothing close: the list, cut to fit, and where the rest are. */
+    CHECK(sc_app_command(&a, "cmap nosuch") != 0);
+    if ((int)strlen(a.status) > 78)
+        printf("  %d columns: %s\n", (int)strlen(a.status), a.status);
+    CHECK((int)strlen(a.status) <= 78);
+    CHECK(strstr(a.status, "unknown colormap") != NULL);
+    CHECK(strstr(a.status, "(:h display)") != NULL);
+
+    CHECK(sc_app_command(&a, "gfx nosuch") != 0);
+    if ((int)strlen(a.status) > 78)
+        printf("  %d columns: %s\n", (int)strlen(a.status), a.status);
+    CHECK((int)strlen(a.status) <= 78);
+    CHECK(strstr(a.status, "(:h terminal)") != NULL);
+
+    /* Something close: a guess rather than a list, and no address, because
+       there is nothing to go and look up. */
+    CHECK(sc_app_command(&a, "cmap virdis") != 0);
+    CHECK((int)strlen(a.status) <= 78);
+    CHECK(strstr(a.status, "did you mean viridis") != NULL);
+    CHECK(strstr(a.status, "(:h display)") == NULL);
+
+    /* A long name of its own does not push it over either. */
+    CHECK(sc_app_command(&a,
+        "cmap aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") != 0);
+    if ((int)strlen(a.status) > 78)
+        printf("  long name gave %d columns: %s\n",
+               (int)strlen(a.status), a.status);
+    CHECK((int)strlen(a.status) <= 78);
+
+    sc_app_close(&a);
+}
+
 /* A log file whose name is not ASCII lands where the user asked for it.
  *
  * Every path in this program is UTF-8, because that is what arrives from the
@@ -6692,6 +6747,7 @@ void sc_tests_interaction(void)
     test_every_contour_setting_shows_them();
     test_every_grid_setting_shows_them();
     test_render_writes_the_same_bytes();
+    test_suggestions_fit_the_status_line();
     test_color_conventions();
     test_blind_backend();
     test_pan_zoom();
