@@ -47,20 +47,42 @@ except ImportError:                                     # pragma: no cover
 
 SPREAD = 40      # how far apart the channels must be to count as colour
 FLOOR = 60       # and how bright, so that near-black noise does not count
+GREY = 70        # a pixel with no hue is still drawn if it is this bright
 
 # Below this share of the window, call it blank.  Not zero, and not nearly
-# zero: a capture of a terminal that drew nothing still catches the coloured
-# parts of the status line, a sliver of whatever window is behind it, an icon
-# in the title bar.  Measured on this machine: the iTerm2 backend in Windows
-# Terminal, which draws nothing at all, comes to 0.3%, while every backend that
-# does draw covers 28-48% of the window depending on its shape.  The gap is two
-# orders of magnitude wide, so the line can sit anywhere sensible in it and five
-# is sensible.
+# zero: a capture of a terminal that drew nothing still catches the status
+# line, a sliver of whatever window is behind it, an icon in the title bar.
+# Measured on this machine: a backend that draws nothing comes to 0.4% and a
+# backend that draws covers 45-51% of the window depending on its shape.  The
+# gap is two orders of magnitude wide, so the line can sit anywhere sensible
+# in it and five is sensible.
+#
+# Those numbers moved when greys started counting as drawn -- the chrome is
+# grey too, which is the 0.4 rather than the 0.3 it used to be.  Both ends
+# moved together and the gap did not narrow.
 BLANK = 5.0
 
 
-def coloured(p):
-    return max(p) - min(p) > SPREAD and max(p) > FLOOR
+# A grey picture has no colour in it and is still a picture.
+#
+# This asked for a spread between the channels, which is a test for hue, and
+# a greyscale frame has none: `--colors 16 --cmap gray` drew a perfectly
+# readable picture -- four greys, structure everywhere -- and measured 0.01%,
+# reported as NOTHING DREW.  That is the configuration the program itself
+# recommends at that depth, so the tool could not see the case it most needed
+# to.
+#
+# So: a pixel is part of the picture if it has hue, or if it is light enough
+# not to be the terminal's background.  Chrome is light too -- a status line,
+# a title bar -- but that is a percent or two of a window against the third
+# a drawn frame covers, and BLANK sits between them by two orders of
+# magnitude either way.
+def drawn(p):
+    return (max(p) - min(p) > SPREAD and max(p) > FLOOR) or max(p) > GREY
+
+
+def coloured(p):        # the old name, for anything still calling it
+    return drawn(p)
 
 
 def span(counts, peak_fraction=0.5):
@@ -121,7 +143,7 @@ def main(argv):
     for y in range(h):
         for x in range(w):
             p = px[x, y]
-            if coloured(p):
+            if drawn(p):
                 rows[y] += 1
                 cols[x] += 1
                 seen.add(p)

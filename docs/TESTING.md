@@ -772,9 +772,19 @@ drives the whole matrix and *measures* each capture instead of showing it:
     tools\matrix.ps1 -Backends auto,sixel -Keep
 
 `tools\shotmeasure.py` is what reduces a capture to a number -- how much of
-the window is coloured, and where the block sits. A frame covers 28-48% of the
-window depending on its shape; a backend that draws nothing measures a third of
-one percent. Two orders of magnitude apart, so the verdict is never close.
+the window is drawn on, and where the block sits. A frame covers 45-51% of the
+window depending on its shape; a backend that draws nothing measures four
+tenths of one percent. Two orders of magnitude apart, so the verdict is never
+close.
+
+"Drawn on" and not "coloured", which it used to be: the test was for a spread
+between the red, green and blue of a pixel, and a greyscale frame has none.
+`--colors 16 --cmap gray` drew a perfectly readable picture -- four greys,
+structure everywhere -- and measured 0.01%, reported as NOTHING DREW. That is
+the configuration rv itself recommends at sixteen colours, so the tool was
+blind to the case it most needed to see, and would have called a working
+backend broken for anybody who looked. A pixel now counts if it has hue or is
+simply lighter than the terminal's background.
 
 Two things are asserted. The backend the viewer *chooses for itself* must draw.
 And a backend that draws nothing must have said so -- most of the blanks in
