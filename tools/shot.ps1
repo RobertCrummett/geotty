@@ -109,6 +109,7 @@ public class W {
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int ht, bool repaint);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr h, ref int pid);
     [DllImport("user32.dll")] public static extern IntPtr PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr p);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
@@ -431,6 +432,29 @@ if ($minttyBat) { Remove-Item $minttyBat -ErrorAction SilentlyContinue }
 [void][W]::PostMessage($hwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
 Start-Sleep -Milliseconds 500
 try { if ($proc -and -not $proc.HasExited) { $proc.Kill() } } catch {}
+
+# Then check it actually went.
+#
+# WM_CLOSE is a request, and a terminal running a full-screen program does not
+# always grant it -- mintty has left a window and an rv.exe behind twice now,
+# once in front of the user and once holding its own binary open so the next
+# build failed with "LNK1104: cannot open file rv.exe".  Killing $proc does
+# not always help either: mintty runs as a pair and the one this script
+# started is not always the one owning the window.
+#
+# So the window is asked, waited for, and then closed the blunt way -- by the
+# process that owns it, which is found from the window rather than guessed.
+if ([W]::IsWindow($hwnd)) {
+    $owner = 0
+    [void][W]::GetWindowThreadProcessId($hwnd, [ref]$owner)
+    for ($i = 0; $i -lt 8 -and [W]::IsWindow($hwnd); $i++) {
+        Start-Sleep -Milliseconds 250
+    }
+    if ([W]::IsWindow($hwnd) -and $owner -ne 0) {
+        Write-Host "window did not close on request; ending process $owner"
+        try { Stop-Process -Id $owner -Force -ErrorAction Stop } catch {}
+    }
+}
 
 Write-Output "captured ${w}x${h} -> $outPath"
 
