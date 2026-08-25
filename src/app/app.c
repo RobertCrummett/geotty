@@ -2859,8 +2859,11 @@ static void warn_if_backend_is_blind(sc_app *a)
             snprintf(whybuf, sizeof whybuf, "%s has no iTerm2 images",
                      whobuf);
         } else {
+            /* 86 columns with the remedy on the end, which an
+               eighty-column window cuts off.  The honest short form: not
+               that it cannot, but that it is not one we know can. */
             snprintf(whybuf, sizeof whybuf,
-                     "this terminal is not one known to draw iTerm2 images");
+                     "not a terminal known to draw them");
         }
         why = whybuf;
     }
@@ -2935,7 +2938,11 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
            terminal can be asked whether it has the glyphs -- so mention them
            rather than choose them, and do not mention them at all where they
            are known to fail. */
-        const char *more = is_wt ? "" : " (:gfx sextant for 50% more detail)";
+        /* Trimmed to fit: the whole line was 81 columns, and this tail is
+           itself the suggestion, so clipping it loses the point of saying
+           anything.  The number is kept because it is what makes sextants
+           worth trying. */
+        const char *more = is_wt ? "" : " (:gfx sextant, 50% finer)";
         if (a->caps.sixel)
             status(a, "no Kitty graphics here; using Sixel");
         else if (terminal_draws_osc_images(a))
