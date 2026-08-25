@@ -892,12 +892,48 @@ this file is version-controlled.
   exactly the grid times it. A number that does not change when the thing it
   describes changes is not a measurement of it.
 
-  Which author is now less clear than this file used to say. WezTerm answers
-  truthfully through a ConPTY of its own, and bare conhost does not answer the
-  pixel queries at all, so "ConPTY answers it first" cannot be the whole story
-  for a query that reaches WezTerm and that conhost ignores. What is certain
-  is the part that matters: under Windows Terminal the answer is nominal, it
-  is nominal consistently, and nothing we can ask returns the real geometry.
+  **Which author, settled by timing.** Every probe reply is now timed from
+  the query going out, and the answer is unambiguous:
+
+  | | DA1 | XTVERSION | pixel size |
+  |---|---|---|---|
+  | WezTerm | 0.0 ms | 24.5 ms | 24.5 ms |
+  | mintty | 0.0 ms | 14.5 ms | 14.6 ms |
+  | Windows Terminal | 0.1 ms | never | **0.1 ms** |
+
+  A reply in a tenth of a millisecond did not reach a terminal. Under Windows
+  Terminal the pixel size is answered on the way out; under WezTerm and mintty
+  the same query travels and comes back tens of milliseconds later. This file
+  used to say the author was unclear because WezTerm answers truthfully and
+  conhost not at all -- both are consistent with the timing, since WezTerm
+  bundles a ConPTY of its own that forwards the query, and conhost simply does
+  not implement it.
+
+  **A fourth route, and it fails where it is needed.** `CSI ?1016h` asks a
+  terminal to report the mouse in *pixels* rather than cells, which would give
+  the real cell size as a ratio against the cell report -- the one measurement
+  nothing else provides. Tried, by turning it on and clicking three times at
+  known window pixels:
+
+  | | reported | |
+  |---|---|---|
+  | WezTerm | `30,2` `750,2` `30,322` | pixels: the deltas are the 720x320 that were clicked |
+  | mintty | `51,22` `771,22` `51,342` | pixels |
+  | Windows Terminal | `3,1` `55,1` `3,12` | cells, unchanged -- the mode is ignored |
+
+  So the two terminals that report the mouse in pixels are the two that
+  already report their cell size honestly, and the one with the nominal cell
+  ignores the mode. The route is closed for this defect.
+
+  It is not worthless, though, and it is written down here because it is
+  evidence for a different thing. The readout currently points at the centre
+  of a *cell*, and WezTerm's cell is 22x43 pixels -- so at 1:1 the value under
+  the cursor can be forty-three raster rows from where the user is pointing.
+  Pixel mouse reporting would make that exact in the two terminals that
+  support it. The danger is that a terminal ignoring the mode reports cells in
+  the identical SGR format, so misreading one as the other is silent and
+  lands the probe in the wrong place: it would have to be turned on only for
+  terminals known by name to answer it, the way the truecolour list works.
 
   Two further routes were ruled out earlier.
   Sending more pixels does not help: Windows Terminal scales Sixel by the
