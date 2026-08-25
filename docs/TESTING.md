@@ -9,8 +9,10 @@ excuse for skipping it.
 
 ## One command
 
-There are ten ways to check this project and there was no single door to
-them, which meant coming back after a while and having to remember all ten.
+There are a dozen ways to check this project and there was no single door to
+them, which meant coming back after a while and having to remember them all.
+Counting them here would only be one more thing to keep in step, so it does
+not.
 
     tools\check.ps1            build, test, and every headless checker
     tools\check.ps1 -Fast      skip gcc and the GDAL suite

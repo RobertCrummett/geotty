@@ -1,7 +1,8 @@
 # check.ps1 -- everything that can be checked without a person looking.
 #
-# There are ten ways to check this project and no single door to them, which
-# means a developer coming back to it after a while has to remember all ten.
+# There are a dozen ways to check this project and no single door to them,
+# which means a developer coming back to it after a while has to remember them
+# all.  The count is deliberately not written down: it was wrong twice.
 # This is the door.  It runs, in order:
 #
 #   1. the build, under MSVC and gcc if gcc is there
