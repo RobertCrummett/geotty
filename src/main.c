@@ -237,11 +237,26 @@ int main(int argc, char **argv)
         } else if (strcmp(arg, "--render") == 0 && i + 1 < argc) {
             cfg.render_to = argv[++i];
         } else if (strcmp(arg, "--size") == 0 && i + 1 < argc) {
+            /* 256 megapixels, which is 16384 square and holds an A0 sheet at
+               300 dpi with room over.  There has to be a ceiling: --size
+               100000x100000 asks for ten gigapixels and thirty gigabytes of
+               framebuffer, and the program sat there trying rather than
+               saying so, which is the worst of the three things it could
+               do. */
+            const double MAXPX = 268435456.0;
             double sw, sh;
+
             if (parse_pair(argv[++i], &sw, &sh) != 0 || sw < 8 || sh < 8) {
                 fprintf(stderr,
                         "rv: --size wants WxH in pixels, at least 8x8 "
                         "-- got %s\n", argv[i]);
+                return 2;
+            }
+            if (sw * sh > MAXPX) {
+                fprintf(stderr,
+                        "rv: --size %s is %.0f megapixels; the most is %.0f "
+                        "(16384x16384), which is A0 at 300 dpi with room "
+                        "over\n", argv[i], sw * sh / 1e6, MAXPX / 1e6);
                 return 2;
             }
             cfg.render_w = (int)sw;

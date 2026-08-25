@@ -1160,7 +1160,13 @@ int sc_app_write_png(sc_app *a, const char *path, char *err, int errsz)
         return -1;
     }
     if (a->img.w <= 0 || a->img.h <= 0) {
-        snprintf(err, (size_t)errsz, "nothing has been drawn yet");
+        /* True on a terminal only before the first frame, and always without
+           one -- which is where somebody meets it: :write from --cmd, in a
+           script, with no framebuffer to write.  The option that does work
+           headlessly is named rather than left to be found. */
+        snprintf(err, (size_t)errsz,
+                 "nothing has been drawn yet -- with no terminal, "
+                 "--render FILE.png --size WxH is what writes a picture");
         return -1;
     }
 

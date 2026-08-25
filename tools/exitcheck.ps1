@@ -63,6 +63,7 @@ Check 2 "a --print target that does not exist" @("--print", "nosuch", $Data)
 Check 2 "an option with nothing after it"  @($Data, "--cmap")
 Check 2 "a size that is not a size"        @("--size", "1200", $Data)
 Check 2 "a cache of nothing is not a cache" @("--cache", "0", $Data)
+Check 2 "a size nothing could render"     @("--size", "100000x100000", "--render", "x.png", $Data)
 
 Write-Host ""
 Write-Host "1 -- the line was fine and the work failed"
