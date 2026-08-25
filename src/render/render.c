@@ -290,6 +290,31 @@ int sc_render_visible_range(sc_tilecache *tc, sc_raster *r, const sc_view *v,
     return 1;
 }
 
+/* One sample, one colour: normalise into the table, clamp, invert.
+ *
+ * `!(t >= 0)` rather than `t < 0`, because NaN answers false to both of the
+ * obvious comparisons and would pass straight through a clamp written the
+ * obvious way.  (int)NaN is INT_MIN on this hardware, and INT_MIN is a
+ * colormap index that crashes -- which is exactly what a raster containing an
+ * infinity used to do.
+ *
+ * There were two copies of this, one in the tile renderer and one in the
+ * renderer that colours a buffer of values, the second carrying a comment
+ * saying to go and read the first.  Mutating them found it: every guard here
+ * matched twice, so none of them could be tested one at a time. */
+static void put_colour(uint8_t *px, const sc_colormap *cm, double value,
+                       double vmin, double norm, int invert)
+{
+    double t = (value - vmin) * norm;
+    int    idx = !(t >= 0) ? 0
+               : t > SC_CMAP_SIZE - 1 ? SC_CMAP_SIZE - 1 : (int)t;
+
+    if (invert) idx = SC_CMAP_SIZE - 1 - idx;
+    px[0] = cm->rgb[idx][0];
+    px[1] = cm->rgb[idx][1];
+    px[2] = cm->rgb[idx][2];
+}
+
 /* One walk over the frame, writing either colours or values.
  *
  * Exactly one of `rgb` and `vals` is non-NULL.  The alternative -- a separate
@@ -424,10 +449,8 @@ static void render_core(uint8_t *rgb, float *vals, uint8_t *cov,
                     /* The base tile nests inside the resolved tile, so the
                        column within the resolved tile is just slx modulo the
                        width. */
-                    float   value = row[slx % tw];
+                    float    value = row[slx % tw];
                     uint8_t *px = out + (size_t)i * 3;
-                    int idx;
-                    double t;
 
                     if (sc_raster_is_nodata(r, value)) {
                         px[0] = o->nodata_rgb[0];
@@ -435,19 +458,7 @@ static void render_core(uint8_t *rgb, float *vals, uint8_t *cov,
                         px[2] = o->nodata_rgb[2];
                         continue;
                     }
-                    t = ((double)value - o->vmin) * norm;
-                    /* `!(t >= 0)` rather than `t < 0`, because NaN answers
-                       false to both of the obvious comparisons and would
-                       pass straight through a clamp written the obvious way.
-                       (int)NaN is INT_MIN on this hardware, and INT_MIN is a
-                       colormap index that crashes -- which is exactly what a
-                       raster containing an infinity used to do. */
-                    idx = !(t >= 0) ? 0
-                        : t > SC_CMAP_SIZE - 1 ? SC_CMAP_SIZE - 1 : (int)t;
-                    if (o->invert) idx = SC_CMAP_SIZE - 1 - idx;
-                    px[0] = cm->rgb[idx][0];
-                    px[1] = cm->rgb[idx][1];
-                    px[2] = cm->rgb[idx][2];
+                    put_colour(px, cm, value, o->vmin, norm, o->invert);
                 }
             }
             x = x_end;
@@ -476,8 +487,6 @@ void sc_render_from_values(sc_image *img, const float *vals,
 
     for (i = 0; i < n; i++) {
         uint8_t *px = img->rgb + i * 3;
-        double   t;
-        int      idx;
 
         /* NaN fails every comparison, so it is the whole no-value test --
            but it does not say *why* there is no value, and two of the
@@ -499,14 +508,7 @@ void sc_render_from_values(sc_image *img, const float *vals,
             px[2] = o->nodata_rgb[2];
             continue;
         }
-        t = ((double)vals[i] - o->vmin) * norm;
-        /* NaN-safe, for the reason given at the other site. */
-        idx = !(t >= 0) ? 0
-            : t > SC_CMAP_SIZE - 1 ? SC_CMAP_SIZE - 1 : (int)t;
-        if (o->invert) idx = SC_CMAP_SIZE - 1 - idx;
-        px[0] = o->cmap->rgb[idx][0];
-        px[1] = o->cmap->rgb[idx][1];
-        px[2] = o->cmap->rgb[idx][2];
+        put_colour(px, o->cmap, vals[i], o->vmin, norm, o->invert);
     }
 }
 

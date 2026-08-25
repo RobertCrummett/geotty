@@ -1792,6 +1792,78 @@ static void test_render(void)
         CHECK(sc_render_visible_percentiles(c, r, &v, 2, 98, &lo, &hi) == 0);
     }
 
+    /* A sample that is not a number by the time it becomes an index.
+     *
+       The values here are infinite and so is the range taken from them, so
+       value - vmin is inf - inf, which is NaN.  NaN fails every comparison,
+       so a clamp written the obvious way -- `t < 0 ? 0 : t > max ? max :
+       (int)t` -- lets it through, and (int)NaN is INT_MIN: an index into a
+       256-entry table from two billion below zero.  That was a real crash on
+       a raster with an infinity in it, and until this existed, writing the
+       clamp the obvious way again broke nothing in the suite.
+
+       An infinity is not filtered on the way in, unlike a NaN, because it is
+       a number: it is a reading of "off the top of the instrument", and it
+       belongs at the top of the colormap rather than nowhere. */
+    {
+        sc_image  bad;
+        float     vals[4];
+        sc_render_opts n;
+        int       k;
+
+        memset(&bad, 0, sizeof bad);
+        sc_image_resize(&bad, 2, 2);
+        memset(&n, 0, sizeof n);
+        n.cmap = sc_colormap_by_name("viridis");
+        n.vmin = n.vmax = (double)INFINITY;
+        for (k = 0; k < 4; k++) vals[k] = (float)INFINITY;
+
+        sc_render_from_values(&bad, vals, NULL, &n);
+        for (k = 0; k < 4; k++) {
+            CHECK(bad.rgb[k * 3 + 0] == n.cmap->rgb[0][0]);
+            CHECK(bad.rgb[k * 3 + 1] == n.cmap->rgb[0][1]);
+            CHECK(bad.rgb[k * 3 + 2] == n.cmap->rgb[0][2]);
+        }
+
+        /* And an infinity against a real range is the top of it, not the
+           bottom: the clamp has to send the two ends different ways. */
+        n.vmin = 0.0;
+        n.vmax = 100.0;
+        sc_render_from_values(&bad, vals, NULL, &n);
+        CHECK(bad.rgb[0] == n.cmap->rgb[SC_CMAP_SIZE - 1][0]);
+        CHECK(bad.rgb[1] == n.cmap->rgb[SC_CMAP_SIZE - 1][1]);
+        for (k = 0; k < 4; k++) vals[k] = (float)-INFINITY;
+        sc_render_from_values(&bad, vals, NULL, &n);
+        CHECK(bad.rgb[0] == n.cmap->rgb[0][0]);
+        CHECK(bad.rgb[1] == n.cmap->rgb[0][1]);
+
+        /* Inverting reads the table from the other end, which is the whole
+           of what the option does: the bottom of the range takes the colour
+           of the top.  Checked at the two ends rather than in the middle, so
+           the check does not restate the interpolation it is checking. */
+        n.invert = 1;
+        n.vmin = 0.0;
+        /* 128 rather than 100: 255/128 is exact in binary and 255/100 is
+           not, so the top of the range lands on 254.99999999999997 and the
+           colour is the one next to the one meant.  A test that has to be
+           right about the last bit should choose numbers that have one. */
+        n.vmax = 128.0;
+        for (k = 0; k < 4; k++) vals[k] = 0.0f;
+        sc_render_from_values(&bad, vals, NULL, &n);
+        CHECK(bad.rgb[0] == n.cmap->rgb[SC_CMAP_SIZE - 1][0]);
+        CHECK(bad.rgb[2] == n.cmap->rgb[SC_CMAP_SIZE - 1][2]);
+        for (k = 0; k < 4; k++) vals[k] = 128.0f;
+        sc_render_from_values(&bad, vals, NULL, &n);
+        CHECK(bad.rgb[0] == n.cmap->rgb[0][0]);
+        CHECK(bad.rgb[2] == n.cmap->rgb[0][2]);
+        /* And the two ends are not the same colour, or none of the above
+           would mean anything. */
+        CHECK(n.cmap->rgb[0][0] != n.cmap->rgb[SC_CMAP_SIZE - 1][0] ||
+              n.cmap->rgb[0][2] != n.cmap->rgb[SC_CMAP_SIZE - 1][2]);
+
+        sc_image_free(&bad);
+    }
+
     sc_image_free(&img);
     sc_cache_destroy(c);
     sc_raster_close(r);
@@ -2056,6 +2128,22 @@ static void test_hillshade(void)
     CHECK_NEAR(sc_hillshade(&L, -1.0, 0.0), 1.0, 1e-9);
     L.azimuth = 270.0;
     CHECK_NEAR(sc_hillshade(&L, -1.0, 0.0), 0.0, 1e-9);
+
+    /* A slope that is neither square-on nor grazing, where the answer is not
+       0, 1, or the sine of the altitude.
+     *
+       Every case above is one of those three, and all three survive the
+       normal not being normalised: on flat ground the length is 1 anyway,
+       grazing is zero either way, and the square-on case comes out at 1.414
+       and is clamped back to 1.  So the divide by sqrt(1 + gx^2 + gy^2)
+       could be deleted and every check here still passed.
+
+       Half a metre north per metre, lit from due north at 45 degrees:
+       (0.5 cos45 + cos45) / sqrt(1.25). */
+    L.azimuth = 0.0;
+    CHECK_NEAR(sc_hillshade(&L, 0.0, -0.5), 0.94868330, 1e-7);
+    /* Which is also what says the clamp is not doing the work: an answer
+       strictly inside (0, 1) cannot have been clamped. */
 
     /* The default: from the northwest.  A slope facing northwest -- falling
        west and falling north -- is the bright one. */
