@@ -121,6 +121,38 @@ TIFF and BigTIFF; and each overview level matched the average of the block
 beneath it to the last bit, which is the check that catches a pyramid indexed
 one level out.
 
+That was a check somebody had to sit and do. It is now a script:
+
+    .\tools\gdalcheck.ps1
+    .\tools\gdalcheck.ps1 -Keep     leave the files behind to look at
+
+It writes an ESRI ASCII grid -- the one raster format a script can produce
+with no library at all, which keeps our own code out of the chain from values
+to file -- then has GDAL store it eleven ways: stripped, tiled, Deflate, LZW,
+both predictors, BigTIFF, float32, float64, and 512-pixel blocks. Every one
+holds the same values, so **`rv --render` must produce byte-identical PNGs**,
+and the SHA-256 of each says whether it did. A decoder that is wrong for one
+variant produces a different file and the table names it.
+
+    stripped           E975E95880C0
+    tiled              E975E95880C0
+    deflate            E975E95880C0
+    ...
+    ok -- 11 ways of storing one raster, one picture
+
+Fixing the size and the colour range with `--cmd "range 0 100"` is what makes
+the comparison meaningful: with an automatic stretch, two files could differ
+in the data and agree in the picture.
+
+The last line matters as much as the rest. A test that cannot fail proves
+nothing, so the script also stores the grid with every value halved and
+requires *that* to come out as a different picture. If the control ever
+matches, the harness is comparing something other than the pixels and its
+agreement above meant nothing.
+
+It skips rather than fails when GDAL is not on PATH: GDAL is a companion
+program here, never a dependency.
+
 ### Checking the compressor against zlib
 
 Our deflate is tested by round trip through our own inflate, which proves the

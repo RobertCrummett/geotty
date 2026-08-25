@@ -46,6 +46,7 @@ and CMake. `build.ps1` locates the toolchain itself.
     .\build.ps1 -Asan -Test     build with the address sanitiser and test
     .\build.ps1 -Gcc            cross-check the build with MinGW gcc
     .\build.ps1 -Clean          start from scratch
+    .\tools\gdalcheck.ps1       read GeoTIFFs that GDAL wrote (needs GDAL)
 
 `CMakeLists.txt` is the single source of truth for sources and flags, so any
 CMake-aware IDE works too.
