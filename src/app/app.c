@@ -2911,6 +2911,93 @@ static void help_key(sc_app *a, int ch, int mods)
 
 /* ------------------------------------------------------------------ setup */
 
+/* Opens every file the command line named, and settles on the first.
+ *
+ * Out of sc_app_open, which had this loop and a hundred and fifty lines of
+ * ordering after it -- and the ordering is the part worth reading, every
+ * step of it commented with what it has to come before.  A seventy-line
+ * digression in the middle of that is a digression.
+ *
+ * Returns -1 for anything that went wrong, having said why in `err` or on
+ * the status line; the caller unwinds, because it is the one that knows what
+ * has been taken so far. */
+static int open_datasets(sc_app *a, const sc_app_config *cfg,
+                         char *err, int errsz)
+{
+    const char *paths[SC_MAX_DATASETS];
+    int n = 0, i;
+
+    if (cfg->npaths > 0) {
+        for (i = 0; i < cfg->npaths && n < SC_MAX_DATASETS; i++)
+            paths[n++] = cfg->paths[i];
+    } else if (cfg->path) {
+        paths[n++] = cfg->path;
+    }
+    if (n == 0) {
+        snprintf(err, (size_t)errsz, "no dataset named");
+        return -1;
+    }
+
+    for (i = 0; i < n; i++) {
+        sc_dataset *d = &a->ds[i];
+
+        d->raster = sc_raster_open(paths[i], err, errsz);
+        if (!d->raster) return -1;
+        /* Before the cache exists, so no reader thread can be in the
+           middle of a tile while the band it reads changes underneath. */
+        if (cfg->band > 0 &&
+            sc_raster_select_band(d->raster, cfg->band) != 0) {
+            /* cfg->band is zero based -- main.c subtracts one, because
+               bands are one based everywhere a person can see them.  The
+               message has to add it back or it names a band nobody
+               asked for: --band 9 used to be refused as band 8. */
+            snprintf(err, (size_t)errsz,
+                     "%s has %d band%s, so band %d is not there",
+                     d->raster->name, d->raster->nbands,
+                     d->raster->nbands == 1 ? "" : "s", cfg->band + 1);
+            return -1;
+        }
+        d->cache = sc_cache_create(d->raster, a->cache_bytes, a->workers);
+        d->clip_lo = 2.0;
+        d->clip_hi = 98.0;
+        a->nds = i + 1;
+        /* What the file turned out to be, as opposed to what it is
+           called.  Half of "why does this look wrong" is answered by the
+           tiling and the level count alone. */
+        sc_log("open: %s  %lldx%lld %s  %d band%s  %dx%d tiles  "
+               "%d level%s  nodata=%s  crs=%s",
+               d->raster->name,
+               (long long)d->raster->width, (long long)d->raster->height,
+               d->raster->dtname[0] ? d->raster->dtname
+                                    : sc_dt_name(d->raster->dt),
+               d->raster->nbands, d->raster->nbands == 1 ? "" : "s",
+               d->raster->tile_w, d->raster->tile_h,
+               d->raster->nlevels, d->raster->nlevels == 1 ? "" : "s",
+               d->raster->has_nodata ? "yes" : "no",
+               d->raster->crs[0] ? d->raster->crs : "(none)");
+        /* A geotransform with no scale maps every sample to one point,
+           so the readout would print the same plausible-looking pair of
+           numbers wherever the cursor went, and a distance measured off
+           the picture would be zero.  The samples are fine and the
+           picture is fine; only the georeferencing is not, so this is
+           said rather than refused. */
+        {
+            sc_geotransform inv;
+            if (sc_gt_invert(&d->raster->gt, &inv) != 0) {
+                status(a, "%s has no usable geotransform; positions and "
+                          "distances will not mean anything",
+                       d->raster->name);
+                sc_log("open: %s has a geotransform that cannot be "
+                       "inverted", d->raster->name);
+            }
+        }
+    }
+    a->cur = 0;
+    a->raster = a->ds[0].raster;
+    a->cache = a->ds[0].cache;
+    return 0;
+}
+
 int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
 {
     int cols, rows, w, h, workers;
@@ -2929,79 +3016,7 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
     a->cache_bytes = cfg->cache_bytes ? cfg->cache_bytes : 256u * 1024 * 1024;
     a->workers = workers;
 
-    {
-        const char *paths[SC_MAX_DATASETS];
-        int n = 0, i;
-
-        if (cfg->npaths > 0) {
-            for (i = 0; i < cfg->npaths && n < SC_MAX_DATASETS; i++)
-                paths[n++] = cfg->paths[i];
-        } else if (cfg->path) {
-            paths[n++] = cfg->path;
-        }
-        if (n == 0) {
-            snprintf(err, (size_t)errsz, "no dataset named");
-            return -1;
-        }
-
-        for (i = 0; i < n; i++) {
-            sc_dataset *d = &a->ds[i];
-
-            d->raster = sc_raster_open(paths[i], err, errsz);
-            if (!d->raster) goto fail;
-            /* Before the cache exists, so no reader thread can be in the
-               middle of a tile while the band it reads changes underneath. */
-            if (cfg->band > 0 &&
-                sc_raster_select_band(d->raster, cfg->band) != 0) {
-                /* cfg->band is zero based -- main.c subtracts one, because
-                   bands are one based everywhere a person can see them.  The
-                   message has to add it back or it names a band nobody
-                   asked for: --band 9 used to be refused as band 8. */
-                snprintf(err, (size_t)errsz,
-                         "%s has %d band%s, so band %d is not there",
-                         d->raster->name, d->raster->nbands,
-                         d->raster->nbands == 1 ? "" : "s", cfg->band + 1);
-                goto fail;
-            }
-            d->cache = sc_cache_create(d->raster, a->cache_bytes, workers);
-            d->clip_lo = 2.0;
-            d->clip_hi = 98.0;
-            a->nds = i + 1;
-            /* What the file turned out to be, as opposed to what it is
-               called.  Half of "why does this look wrong" is answered by the
-               tiling and the level count alone. */
-            sc_log("open: %s  %lldx%lld %s  %d band%s  %dx%d tiles  "
-                   "%d level%s  nodata=%s  crs=%s",
-                   d->raster->name,
-                   (long long)d->raster->width, (long long)d->raster->height,
-                   d->raster->dtname[0] ? d->raster->dtname
-                                        : sc_dt_name(d->raster->dt),
-                   d->raster->nbands, d->raster->nbands == 1 ? "" : "s",
-                   d->raster->tile_w, d->raster->tile_h,
-                   d->raster->nlevels, d->raster->nlevels == 1 ? "" : "s",
-                   d->raster->has_nodata ? "yes" : "no",
-                   d->raster->crs[0] ? d->raster->crs : "(none)");
-            /* A geotransform with no scale maps every sample to one point,
-               so the readout would print the same plausible-looking pair of
-               numbers wherever the cursor went, and a distance measured off
-               the picture would be zero.  The samples are fine and the
-               picture is fine; only the georeferencing is not, so this is
-               said rather than refused. */
-            {
-                sc_geotransform inv;
-                if (sc_gt_invert(&d->raster->gt, &inv) != 0) {
-                    status(a, "%s has no usable geotransform; positions and "
-                              "distances will not mean anything",
-                           d->raster->name);
-                    sc_log("open: %s has a geotransform that cannot be "
-                           "inverted", d->raster->name);
-                }
-            }
-        }
-        a->cur = 0;
-        a->raster = a->ds[0].raster;
-        a->cache = a->ds[0].cache;
-    }
+    if (open_datasets(a, cfg, err, errsz) != 0) goto fail;
 
     /* Recognised or not, this is only ever used to translate a position for
        the readout.  An unrecognised system is not an error: the file's own
