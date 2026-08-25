@@ -70,6 +70,12 @@ through the real parser into the real handlers:
   emits no foreground at all; that two colours in a cell survive exactly; and
   that a grid whose size is not a multiple of the cell reads nothing out of
   bounds
+- the quadrant grid, the same way, and the same reason for the independence:
+  its 16 patterns come from a table rather than a run, so the expected
+  codepoint is recovered by parsing the *names* Unicode publishes -- "UPPER
+  LEFT AND LOWER RIGHT" and the rest spell out the mask -- instead of
+  restating the table. A test that re-ran the encoder's own table would agree
+  with it however the two halves were transposed
 
 `tests\test_stress.c` — randomised and adversarial, fixed seed so failures
 reproduce.
@@ -309,17 +315,19 @@ Encoding the frame is separate from rendering it, and `--gfx` times that too:
 
 | Backend    | Encode  | Bytes per frame | Pixels drawn          |
 |------------|---------|-----------------|-----------------------|
-| kitty      |  2.9 ms | 8.0 MB          | 1896x1075             |
-| iterm      | 15.2 ms | 8.0 MB          | 1896x1075             |
-| sixel      | 16.4 ms | 0.9 MB          | 1896x1075, 101 levels |
+| kitty      |  2.7 ms | 8.0 MB          | 1896x1075             |
+| iterm      |  7.7 ms | 8.0 MB          | 1896x1075             |
+| sixel      | 15.0 ms | 0.9 MB          | 1896x1075, 101 levels |
 | sextant    |  0.8 ms | 0.11 MB         | 316x129               |
+| quadrant   |  0.5 ms | 0.07 MB         | 316x86                |
 | half-block |  0.7 ms | 0.15 MB         | 158x86                |
 
 The text backends are cheap because they draw thousands of pixels where the
 others draw two million. Sixel costs the most to produce and the least to
 transmit, which is the trade that matters when a terminal has to parse it.
-Between the two text backends there is no trade at all: sextants draw three
-times the pixels in the same time and fewer bytes.
+Among the three text backends there is barely a trade at all: the mosaic
+grids draw two and three times the pixels in the same time or less, and in
+fewer bytes.
 
 Startup including the first frame is 21-26 ms and does not depend on file
 size. Peak working set while panning the 21.3 GB dataset with a 256 MB budget
@@ -444,6 +452,7 @@ cells) and after resizing to 900x700 pixels:
 |---------|-------------|--------------|-------|
 | iterm   | correct     | correct      | fills the height, letterboxed either side |
 | sextant | correct     | correct      | 1:47 where half-blocks manage 1:94 |
+| quadrant| correct     | correct      | |
 | ansi    | correct     | correct      | |
 | kitty   | nothing     | nothing      | APC never reaches the terminal through ConPTY |
 | sixel   | nothing     | nothing      | DCS likewise -- on WezTerm; see above |
@@ -451,6 +460,38 @@ cells) and after resizing to 900x700 pixels:
 On Windows Terminal, chosen automatically: Sixel, correct, square, filling the
 window. The two terminals need different backends and both are picked without
 being told.
+
+### Which mosaic glyphs each terminal actually has
+
+Photographed in August 2026, by writing runs of each block to a real window and
+looking at the capture. This is the only way to find out: there is no query,
+and the cursor-position trick measures width accounting rather than whether a
+font has the character -- and on Windows ConPTY answers that query itself.
+
+    tools\shot.ps1 -Terminal wt ^
+        -Command "powershell -NoProfile -File tools\glyphcheck.ps1" -Out wt.png
+    tools\shot.ps1 ^
+        -Command "powershell -NoProfile -File tools\glyphcheck.ps1" -Out wez.png
+
+A row of empty or question-marked boxes is a block that terminal cannot draw.
+
+| Block | WezTerm | Windows Terminal |
+|-------|---------|------------------|
+| U+2580 half, U+2588 blocks | draws | draws |
+| U+2596..259F quadrants | draws | draws |
+| U+1FB00.. sextants | draws | replacement character |
+| U+1CD00.. octants | no glyph in any font | replacement character |
+
+So `quadrant` is safe to choose automatically and `sextant` is not, which is
+what the backend choice now does. A sextant frame on Windows Terminal is a
+grid of tofu with roughly the right colours behind it -- recognisable enough
+that the help says so by name.
+
+The octant row is why there is no 4x2 backend: Unicode 16 added the shapes
+that would make one, and neither terminal can draw them. WezTerm says so out
+loud, popping a "No fonts contain glyphs for these codepoints" notification
+over the window. Worth rechecking when fonts catch up; nothing to build until
+they do.
 
 `termcheck --gfx iterm` draws its pattern in exactly the rows it claims and
 leaves all five status lines uncovered.
@@ -532,8 +573,8 @@ If the query succeeds, the pattern should show:
 3. **A wedge of checkerboards** below them, squares halving from left to
    right: 16, 8, 4, 2, 1 pixels. Read off where they stop resolving — that is
    the backend's real resolution. Kitty and Sixel should hold all five; the
-   sextant grid gives up around 2, and half-blocks earlier still, and that is
-   correct rather than broken. Blurring in the coarse bands means the terminal
+   sextant grid gives up around 2, quadrants a little before that, and
+   half-blocks earlier still, and that is correct rather than broken. Blurring in the coarse bands means the terminal
    is scaling the image; a moiré pattern means the cell size is wrong.
 4. **The pixel-size query is answered.** If it is not, the cell size falls
    back to 10x20 and the aspect ratio will be wrong. This query is separate

@@ -237,15 +237,18 @@ per frame, but that also silences the reason an image was rejected.
 
 ## Encoding a frame
 
-The three backends cost very differently, measured at 1896x1075 (a 158x43
-grid at 12x25 pixels per cell) on the 89 MB survey raster:
+The backends cost very differently. Measured on the 89 MB survey raster,
+each at the framebuffer size it actually uses on a 158x43 grid of 12x25-pixel
+cells -- a text backend never sees 1896x1075, because that would be 1896 by
+430 cells:
 
 | Backend    | Encode  | Bytes per frame | Pixels drawn          |
 |------------|---------|-----------------|-----------------------|
-| kitty      |  2.9 ms | 8.0 MB          | 1896x1075             |
-| iterm      | 15.2 ms | 8.0 MB          | 1896x1075             |
-| sixel      | 16.4 ms | 0.9 MB          | 1896x1075, 101 levels |
+| kitty      |  2.7 ms | 8.0 MB          | 1896x1075             |
+| iterm      |  7.7 ms | 8.0 MB          | 1896x1075             |
+| sixel      | 15.0 ms | 0.9 MB          | 1896x1075, 101 levels |
 | sextant    |  0.8 ms | 0.11 MB         | 316x129               |
+| quadrant   |  0.5 ms | 0.07 MB         | 316x86                |
 | half-block |  0.7 ms | 0.15 MB         | 158x86                |
 
 Kitty is trivial to produce because it is just base64 of the framebuffer.
@@ -262,14 +265,15 @@ colour appears in only a handful of columns, and scanning the span was two
 thirds of the time. Together those took a frame from 27 ms to 16 ms with
 byte-identical output.
 
-The two text backends are cheap because they draw thousands of pixels where
-the others draw two million. Between those two there is no real trade: the
-sextant grid draws three times as many pixels as half-blocks, in the same time
-and in fewer bytes. It comes out smaller because a cell of one colour needs
-only a background, and most cells of a smooth raster are close enough to one
-colour to take that path.
+The three text backends are cheap because they draw thousands of pixels where
+the others draw two million. Among them there is barely a trade at all: the
+mosaic grids draw two and three times as many pixels as half-blocks, in the
+same time or less and in fewer bytes. They come out smaller because a cell of
+one colour needs only a background, and most cells of a smooth raster are
+close enough to one colour to take that path -- which is also why the coarser
+mosaic is the cheaper of the two.
 
-What sextants do cost is colour: six pixels in a cell share a foreground and a
+What the mosaics cost is colour: the pixels in a cell share a foreground and a
 background. The partition is seeded with the two most distant colours in RGB
 and each pixel joins the nearer one. Splitting on luminance was simpler and
 wrong — two colours can differ sharply in hue and hardly at all in brightness,
@@ -281,8 +285,21 @@ is why only the partition was worth improving. A cell holding three genuinely
 different colours still loses one of them: that is the format, not the
 algorithm.
 
-Half-blocks remain the default only because there is no way to ask a terminal
-whether it has sextant glyphs.
+Which mosaic is the default is settled by glyph coverage, not by detail.
+There is no way to ask a terminal what it can draw -- the cursor-position trick
+measures width accounting, not whether a font has the character, and on Windows
+ConPTY answers it anyway -- so the question was settled by photograph instead.
+Both target terminals were driven with each grid and the window captured:
+
+| | half | quadrant | sextant |
+|---|---|---|---|
+| WezTerm | draws | draws | draws |
+| Windows Terminal | draws | draws | replacement character in every cell |
+
+So quadrants are the automatic choice: twice the detail of half-blocks, fewer
+bytes, and Block Elements from Unicode 1.0 that predate anyone needing to ask.
+Sextants stay a manual switch, and are not even suggested on the terminal
+known to tofu them.
 
 ## Autowrap is off
 

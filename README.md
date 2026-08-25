@@ -305,7 +305,7 @@ its argument is keys, and a bar could be one. A literal bar elsewhere is `\|`.
     :z[oom] SCALE             raster pixels per screen pixel
     :go[to] X Y               centre on the file's own coordinates
     :go[to] 27.3S 147.3E      centre on a position in degrees
-    :gf[x] BACKEND            kitty, sixel, iterm, sextant or ansi
+    :gf[x] BACKEND            kitty, sixel, iterm, sextant, quadrant, ansi
     :fu[ll]                   the dataset's full range
     :fi[t]                    fit the dataset
     :cm[ap] NAME              gray, viridis, magma, turbo, coolwarm
@@ -327,7 +327,7 @@ its argument is keys, and a bar could be one. A literal bar elsewhere is `\|`.
     --diff            start showing the first dataset minus the second
     --render FILE.png write one frame and exit; no terminal needed
     --size WxH        pixels for --render (default 1200x800)
-    --gfx BACKEND     kitty, sixel, iterm, sextant or ansi
+    --gfx BACKEND     kitty, sixel, iterm, sextant, quadrant or ansi
     --cell WxH        pixels per cell, when the terminal reports it wrongly
     --zoom SCALE      raster pixels per screen pixel (default: fit)
     --cmap NAME       initial colormap
@@ -432,7 +432,8 @@ attributes gets Sixel, which is how Windows Terminal is driven. Failing that,
 a terminal that names itself WezTerm or iTerm2 gets the iTerm2 inline image
 protocol, since ConPTY drops the sequences Kitty graphics is built from before
 the terminal ever sees them. Failing that, half-block characters.
-`--gfx kitty|sixel|iterm|sextant|ansi` overrides the decision and is never
+`--gfx kitty|sixel|iterm|sextant|quadrant|ansi` overrides the decision and
+is never
 second-guessed.
 
 How many colours to ask for is read from `COLORTERM` and `TERM`, because there
@@ -456,12 +457,25 @@ identical bytes are discarded with the cursor hidden, which is the state every
 full-screen program is in. Each backend here shows the cursor around the image
 and hides it again afterwards.
 
-If text output is all that gets through, try `sextant`. It packs 2x3 pixels
-into a character cell instead of 1x2, so it draws three times as many pixels
-for the same cost -- 316x129 rather than 158x86 on a 158x43 grid. The price is
-that the six pixels in a cell share two colours, which for a colormapped
-raster is barely visible. It is not the default only because nothing can ask
-a terminal whether it has the glyphs; press `g` in `termcheck` to find out.
+If text output is all that gets through, the fallback is `quadrant`: 2x2
+pixels to a character cell instead of 1x2, so twice the pixels -- 316x86
+rather than 158x86 on a 158x43 grid. The price is that the four pixels in a
+cell share two colours, which on a colormapped raster is hard to see. It is
+also *cheaper* than half-blocks rather than dearer, 74 KB and 0.49 ms a frame
+against 145 KB and 0.65, because quantising a cell to two colours makes long
+runs where exact per-subpixel colour makes none.
+
+`sextant` is half again as much detail, 2x3 to a cell, and is not chosen
+automatically. No terminal can be asked whether it has the glyphs, and they
+are not universal: photographed side by side, WezTerm draws them and Windows
+Terminal shows a replacement character in every cell. So if `:gfx sextant`
+gives a grid of boxes with roughly the right colours behind them, that is what
+has happened, and `:gfx quadrant` is the answer. Press `g` in `termcheck` to
+see which your terminal draws.
+
+`ansi` is the only text backend that keeps colour exactly -- one cell is one
+pixel wide and two tall, each with its own colour. Reach for it to tell a
+colour problem from a protocol one.
 
 If pixel graphics do not appear where you expected them, run
 
@@ -494,7 +508,7 @@ Two things to check on WezTerm specifically:
   the terminal loaded, not Windows' own.
 
 If no image protocol survives, text output is not a consolation prize -- it is
-the whole product, which is why `sextant` exists.
+the whole product, which is why the mosaic backends exist.
 
 ## When something looks wrong
 

@@ -31,7 +31,7 @@ static const char USAGE[] =
     "  --cache MB      tile cache budget (default 256)\n"
     "  --workers N     tile reader threads (default 0, synchronous)\n"
     "  --gfx BACKEND   also time encoding the frame: kitty, sixel, iterm,\n"
-    "                  sextant or ansi\n"
+    "                  sextant, quadrant or ansi\n"
     "  --ppm FILE      write the last frame\n";
 
 static int parse_pair(const char *s, double *x, double *y)

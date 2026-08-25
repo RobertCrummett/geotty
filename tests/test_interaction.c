@@ -963,6 +963,78 @@ static void test_sextant_chart(void)
         CHECK(seen[i] == 1);
 }
 
+/* The quadrant codepoint for a 2x2 pattern, recovered from the chart rather
+   than restated from the table the encoder uses.  Unicode's names for
+   U+2596..U+259F literally spell out which quadrants are filled, so parsing
+   the name gives the mask -- an independent derivation, which is the whole
+   point: a test that re-ran the encoder's own table would agree with it
+   however the two halves were transposed. */
+static const struct { unsigned cp; const char *name; } QCHART[] = {
+    { 0x2596, "LOWER LEFT" },
+    { 0x2597, "LOWER RIGHT" },
+    { 0x2598, "UPPER LEFT" },
+    { 0x2599, "UPPER LEFT AND LOWER LEFT AND LOWER RIGHT" },
+    { 0x259a, "UPPER LEFT AND LOWER RIGHT" },
+    { 0x259b, "UPPER LEFT AND UPPER RIGHT AND LOWER LEFT" },
+    { 0x259c, "UPPER LEFT AND UPPER RIGHT AND LOWER RIGHT" },
+    { 0x259d, "UPPER RIGHT" },
+    { 0x259e, "UPPER RIGHT AND LOWER LEFT" },
+    { 0x259f, "UPPER RIGHT AND LOWER LEFT AND LOWER RIGHT" },
+};
+
+/* Bit k is the k'th subpixel in reading order: 0 upper left, 1 upper right,
+   2 lower left, 3 lower right. */
+static int quadrant_mask_of_name(const char *name)
+{
+    int m = 0;
+    if (strstr(name, "UPPER LEFT"))  m |= 1;
+    if (strstr(name, "UPPER RIGHT")) m |= 2;
+    if (strstr(name, "LOWER LEFT"))  m |= 4;
+    if (strstr(name, "LOWER RIGHT")) m |= 8;
+    return m;
+}
+
+static unsigned quadrant_cp(int v)
+{
+    /* The six shapes Block Elements already had when the quadrants were added
+       in 1.0, so the run of ten skips them. */
+    if (v == 0)  return 0x20;      /* SPACE            */
+    if (v == 3)  return 0x2580;    /* UPPER HALF BLOCK */
+    if (v == 5)  return 0x258c;    /* LEFT HALF BLOCK  */
+    if (v == 10) return 0x2590;    /* RIGHT HALF BLOCK */
+    if (v == 12) return 0x2584;    /* LOWER HALF BLOCK */
+    if (v == 15) return 0x2588;    /* FULL BLOCK       */
+
+    for (size_t i = 0; i < sizeof QCHART / sizeof *QCHART; i++)
+        if (quadrant_mask_of_name(QCHART[i].name) == v) return QCHART[i].cp;
+    return 0;                      /* no such pattern: the caller checks */
+}
+
+static void test_quadrant_chart(void)
+{
+    int seen[0x25a0 - 0x2596];
+
+    sc_test_group("quadrant chart");
+
+    /* Every one of the sixteen patterns has a character, the ten in the run
+       are used once each, and the six specials come from outside it. */
+    memset(seen, 0, sizeof seen);
+    for (int v = 0; v < 16; v++) {
+        unsigned cp = quadrant_cp(v);
+        CHECK(cp != 0);
+        if (cp >= 0x2596 && cp <= 0x259f) CHECK(seen[cp - 0x2596]++ == 0);
+    }
+    for (size_t i = 0; i < sizeof seen / sizeof *seen; i++)
+        CHECK(seen[i] == 1);
+
+    /* And the chart itself is transcribed right: ten distinct masks, none of
+       them one of the six that were already spoken for. */
+    for (size_t i = 0; i < sizeof QCHART / sizeof *QCHART; i++) {
+        int m = quadrant_mask_of_name(QCHART[i].name);
+        CHECK(m != 0 && m != 3 && m != 5 && m != 10 && m != 12 && m != 15);
+    }
+}
+
 static void utf8_of(unsigned cp, char *out)
 {
     if (cp < 0x80)         { out[0] = (char)cp; out[1] = 0; }
@@ -975,6 +1047,79 @@ static void utf8_of(unsigned cp, char *out)
                              out[1] = (char)(0x80 | ((cp >> 12) & 0x3f));
                              out[2] = (char)(0x80 | ((cp >> 6) & 0x3f));
                              out[3] = (char)(0x80 | (cp & 0x3f)); out[4] = 0; }
+}
+
+/* Rec. 601, the rule the backend uses to decide which of a cell's two
+   colours is the foreground.  Written out so the expectation below reads as
+   a consequence of the rule rather than as a memorised answer. */
+static int lum601(int r, int g, int b) { return 299*r + 587*g + 114*b; }
+
+static void test_quadrant(void)
+{
+    sc_gfx *g = sc_gfx_quadrant_create();
+    sc_buf b;
+    int w, h;
+
+    sc_test_group("quadrant backend");
+    memset(&b, 0, sizeof b);
+
+    g->viewport(g, 80, 24, &w, &h);
+    CHECK(w == 160 && h == 48);              /* 2x2 subpixels per cell */
+    CHECK(g->fixed_cell && g->cell_w == 2 && g->cell_h == 2);
+
+    /* Every pattern two colours can express must pick the right glyph.  This
+       is the check that matters on Windows Terminal, where the sextants are
+       replacement characters and these are not. */
+    for (int v = 1; v <= 14; v++) {
+        uint8_t px[2 * 2 * 3];
+        char expect[8];
+
+        for (int i = 0; i < 4; i++) {
+            uint8_t *p = px + (size_t)i * 3;
+            uint8_t on = (uint8_t)(((v >> i) & 1) ? 255 : 0);
+            p[0] = p[1] = p[2] = on;
+        }
+        sc_buf_clear(&b);
+        g->draw(g, &b, px, 2, 2);
+        utf8_of(quadrant_cp(v), expect);
+
+        CHECK(strstr(b.data, expect) != NULL);
+        CHECK(strstr(b.data, "\x1b[38;2;255;255;255m") != NULL);
+        CHECK(strstr(b.data, "\x1b[48;2;0;0;0m") != NULL);
+    }
+
+    /* A cell of one colour needs no glyph, exactly as with sextants. */
+    {
+        uint8_t px[2 * 2 * 3];
+        memset(px, 0x40, sizeof px);
+        sc_buf_clear(&b);
+        g->draw(g, &b, px, 2, 2);
+        CHECK(strstr(b.data, "\x1b[48;2;64;64;64m") != NULL);
+        CHECK(strstr(b.data, "\x1b[38;2;") == NULL);
+    }
+
+    /* Two colours in a cell survive intact: with four subpixels split two and
+       two there is nothing for the averaging to blur.  The brighter of the
+       pair becomes the foreground whichever row it is on, so here the top row
+       ends up the background and the glyph is the lower half. */
+    {
+        uint8_t px[2 * 2 * 3];
+        for (int i = 0; i < 4; i++) {
+            uint8_t *p = px + (size_t)i * 3;
+            p[0] = (uint8_t)(i < 2 ? 200 : 10);
+            p[1] = (uint8_t)(i < 2 ? 30 : 90);
+            p[2] = (uint8_t)(i < 2 ? 40 : 250);
+        }
+        sc_buf_clear(&b);
+        g->draw(g, &b, px, 2, 2);
+        CHECK(lum601(10, 90, 250) > lum601(200, 30, 40));
+        CHECK(strstr(b.data, "\x1b[38;2;10;90;250m") != NULL);
+        CHECK(strstr(b.data, "\x1b[48;2;200;30;40m") != NULL);
+        CHECK(strstr(b.data, "\xe2\x96\x84") != NULL);   /* LOWER HALF BLOCK */
+    }
+
+    sc_buf_free(&b);
+    g->destroy(g);
 }
 
 static void test_sextant(void)
@@ -2863,6 +3008,8 @@ void sc_tests_interaction(void)
     test_sixel_roundtrip();
     test_sextant_chart();
     test_sextant();
+    test_quadrant_chart();
+    test_quadrant();
 
     remove(TMPFILE);
 }

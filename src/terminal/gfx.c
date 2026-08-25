@@ -17,11 +17,12 @@ void sc_gfx_hide_cursor(sc_buf *out) { sc_buf_puts(out, "\x1b[?25l"); }
 
 sc_gfx *sc_gfx_create(const char *name)
 {
-    if (name && strcmp(name, "ansi") == 0)    return sc_gfx_ansi_create();
-    if (name && strcmp(name, "sextant") == 0) return sc_gfx_sextant_create();
-    if (name && strcmp(name, "kitty") == 0)   return sc_gfx_kitty_create();
-    if (name && strcmp(name, "sixel") == 0)   return sc_gfx_sixel_create();
-    if (name && strcmp(name, "iterm") == 0)   return sc_gfx_iterm_create();
+    if (name && strcmp(name, "ansi") == 0)     return sc_gfx_ansi_create();
+    if (name && strcmp(name, "quadrant") == 0) return sc_gfx_quadrant_create();
+    if (name && strcmp(name, "sextant") == 0)  return sc_gfx_sextant_create();
+    if (name && strcmp(name, "kitty") == 0)    return sc_gfx_kitty_create();
+    if (name && strcmp(name, "sixel") == 0)    return sc_gfx_sixel_create();
+    if (name && strcmp(name, "iterm") == 0)    return sc_gfx_iterm_create();
     if (name && *name) return NULL;
     return sc_gfx_kitty_create();
 }

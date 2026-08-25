@@ -40,6 +40,7 @@ sc_gfx *sc_gfx_kitty_create(void);
 sc_gfx *sc_gfx_sixel_create(void);
 sc_gfx *sc_gfx_iterm_create(void);
 sc_gfx *sc_gfx_ansi_create(void);
+sc_gfx *sc_gfx_quadrant_create(void);
 sc_gfx *sc_gfx_sextant_create(void);
 
 /* Appends the Kitty graphics support query.  The reply arrives through the

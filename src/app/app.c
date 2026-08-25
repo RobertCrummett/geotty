@@ -791,7 +791,7 @@ int sc_app_command(sc_app *a, const char *line)
         sc_gfx *g = sc_gfx_create(rest);
         if (!g) {
             status(a, "unknown backend: %s "
-                      "(kitty, sixel, iterm, sextant or ansi)", rest);
+                      "(kitty, sixel, iterm, sextant, quadrant or ansi)", rest);
             return -1;
         }
         if (a->term_active) {
@@ -2288,9 +2288,17 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
         /* An advertised capability beats a guess from the environment.  Sixel
            is announced in the device attributes, by the terminal itself, in
            reply to a question we asked -- there is nothing stale about it. */
+        /* Quadrants, not half-blocks, when it comes to characters.  Twice
+           the pixels for the same cells, and measured at 158x43 cells they
+           also cost less to send -- 74 KB and 0.49 ms against 145 KB and
+           0.65 -- because quantising a cell to two colours makes long runs
+           where exact per-subpixel colour makes none.  The risk that used to
+           argue for half-blocks belongs to sextants: the quadrants are Block
+           Elements from Unicode 1.0, and Windows Terminal draws them (and
+           tofus every sextant) in a photograph taken for this. */
         sc_gfx *g = a->caps.sixel ? sc_gfx_sixel_create()
                   : osc_images    ? sc_gfx_iterm_create()
-                                  : sc_gfx_ansi_create();
+                                  : sc_gfx_quadrant_create();
         /* The reason, not just the answer.  "why is this terminal drawing
            blocks" is the single most common thing to have to work out from
            somebody else's machine, and every input to the decision is here. */
@@ -2300,20 +2308,20 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
                prog ? prog : "(unset)", is_wt ? "set" : "(unset)");
         a->gfx->destroy(a->gfx);
         a->gfx = g;
-        /* Half-blocks are the safe last resort because nothing can tell us
-           whether the terminal has sextant glyphs, but sextants are three
-           times the detail for the same cost, so say so rather than let it go
-           unused. */
+        /* Sextants are half again as much detail as quadrants, and no
+           terminal can be asked whether it has the glyphs -- so mention them
+           rather than choose them, and do not mention them at all where they
+           are known to fail. */
+        const char *more = is_wt ? "" : " (:gfx sextant for 50% more detail)";
         if (a->caps.sixel)
             status(a, "no Kitty graphics here; using Sixel");
         else if (osc_images)
             status(a, "no Kitty graphics here; using the iTerm2 protocol");
         else if (a->caps.answered)
-            status(a, "no pixel graphics here; half-blocks "
-                      "(:gfx sextant for 3x the detail)");
+            status(a, "no pixel graphics here; drawing with quadrants%s", more);
         else
-            status(a, "terminal did not answer; half-blocks "
-                      "(:gfx sextant for 3x the detail)");
+            status(a, "terminal did not answer; drawing with quadrants%s",
+                   more);
     }
     /* Said last so it is what the user sees: which backend was chosen is a
        detail, while a dataset that will be slow to look at is not.  The

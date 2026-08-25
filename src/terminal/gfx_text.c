@@ -10,14 +10,24 @@
  * trick is to pick a glyph that partitions the cell into the shape the data
  * wants, and there are two useful grids:
  *
- *   half     U+2580, one cell is 1x2 pixels, each its own colour, exact
- *   sextant  U+1FB00.., one cell is 2x3 pixels sharing two colours
+ *   half      U+2580, one cell is 1x2 pixels, each its own colour, exact
+ *   quadrant  U+2596.., one cell is 2x2 pixels sharing two colours
+ *   sextant   U+1FB00.., one cell is 2x3 pixels sharing two colours
  *
- * Sextants give three times as many pixels for the same grid of cells, at the
- * cost of quantising each group of six to two colours.  For smooth data -- a
- * colormapped raster is about as smooth as data gets -- that trade is well
- * worth taking.  Neither grid is square, so both report a pixel aspect that
+ * The finer grids give two and three times as many pixels for the same grid of
+ * cells, at the cost of quantising each group to two colours.  For smooth data
+ * -- a colormapped raster is about as smooth as data gets -- that trade is
+ * well worth taking.  No grid is square, so each reports a pixel aspect that
  * the view corrects for.
+ *
+ * Which of the three a terminal can actually draw is not something a terminal
+ * can be asked, and the answer differs across the two this project targets.
+ * Photographed rather than assumed: WezTerm draws all three; Windows Terminal
+ * draws the halves and the quadrants and shows a replacement character for
+ * every sextant, so a sextant frame there is a grid of tofu with the right
+ * colours behind it.  That is why quadrants exist -- they are twice the detail
+ * of half-blocks at, as far as any evidence here goes, none of the risk, both
+ * being Block Elements from Unicode 1.0 that predate the idea of asking.
  */
 
 #include "terminal/gfx.h"
@@ -31,10 +41,10 @@
 typedef struct {
     sc_gfx base;
     int    sub_w, sub_h;        /* pixels per cell */
-    char   glyph[64][5];        /* sextant patterns, NUL-terminated UTF-8 */
+    char   glyph[64][5];        /* one per bit pattern, NUL-terminated UTF-8 */
 } text_gfx;
 
-/* ------------------------------------------------------------- sextants */
+/* --------------------------------------------------------------- glyphs */
 
 static void utf8_put(char *dst, unsigned cp)
 {
@@ -76,6 +86,41 @@ static void utf8_put(char *dst, unsigned cp)
  * the wrong shape. */
 #define SX_LEFT_HALF  21        /* 0b010101: bits 0,2,4 -- the left column  */
 #define SX_RIGHT_HALF 42        /* 0b101010: bits 1,3,5 -- the right column */
+
+/* The quadrants use the same reading-order bitmask, two subpixels to a row:
+ *
+ *      bit0 bit1
+ *      bit2 bit3
+ *
+ * Unicode did not lay these out as a run.  They arrived in Block Elements in
+ * 1.0, twenty years before anyone thought of a mosaic block, and the four
+ * shapes that already had characters -- the two horizontal halves, the two
+ * vertical ones -- were not repeated, nor were the empty and full cells.  So
+ * this is a table and not arithmetic, and the six irregular entries are
+ * exactly the six that were already spoken for. */
+static void build_quadrants(char glyph[64][5])
+{
+    static const unsigned cp[16] = {
+        0x0020,   /* ....  space              */
+        0x2598,   /* #...  upper left         */
+        0x259d,   /* .#..  upper right        */
+        0x2580,   /* ##..  upper half         */
+        0x2596,   /* ..#.  lower left         */
+        0x258c,   /* #.#.  left half          */
+        0x259e,   /* .##.  the rising pair    */
+        0x259b,   /* ###.                     */
+        0x2597,   /* ...#  lower right        */
+        0x259a,   /* #..#  the falling pair   */
+        0x2590,   /* .#.#  right half         */
+        0x259c,   /* ##.#                     */
+        0x2584,   /* ..##  lower half         */
+        0x2599,   /* #.##                     */
+        0x259f,   /* .###                     */
+        0x2588,   /* ####  full block         */
+    };
+
+    for (int v = 0; v < 16; v++) utf8_put(glyph[v], cp[v]);
+}
 
 static void build_sextants(char glyph[64][5])
 {
@@ -216,17 +261,21 @@ static int split_cell(const uint8_t *px[6], int n,
     return mask;
 }
 
-static void sextant_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb,
-                         int w, int h)
+/* One path for both mosaic grids: all that differs is how many subpixels a
+   cell holds and which glyph table names the shapes. */
+static void mosaic_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb,
+                        int w, int h)
 {
     text_gfx *t = (text_gfx *)g;
-    int cols = w / 2, rows = h / 3;
+    int sw = t->sub_w, sh = t->sub_h;
+    int per = sw * sh, full = (1 << per) - 1;
+    int cols = w / sw, rows = h / sh;
     rgbv fg, bg;
 
     sc_buf_reserve(out, (size_t)cols * rows * 24 + 64);
 
     for (int cy = 0; cy < rows; cy++) {
-        sc_buf_printf(out, "\x1b[%d;1H", cy + 1);
+        sc_buf_printf(out, "[%d;1H", cy + 1);
         fg.r = fg.g = fg.b = -1;
         bg.r = bg.g = bg.b = -1;
 
@@ -235,10 +284,10 @@ static void sextant_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb,
             uint8_t fc[3], bc[3];
             int n = 0, mask;
 
-            for (int sy = 0; sy < 3; sy++) {
-                int y = cy * 3 + sy;
-                for (int sx = 0; sx < 2; sx++) {
-                    int x = cx * 2 + sx;
+            for (int sy = 0; sy < sh; sy++) {
+                int y = cy * sh + sy;
+                for (int sx = 0; sx < sw; sx++) {
+                    int x = cx * sw + sx;
                     px[n++] = rgb + ((size_t)(y < h ? y : h - 1) * w +
                                      (x < w ? x : w - 1)) * 3;
                 }
@@ -248,11 +297,11 @@ static void sextant_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb,
             /* An all-background cell needs no foreground and an all-foreground
                cell needs no background; leaving the other one alone avoids an
                SGR that would only break the run. */
-            if (mask != 0)  set_fg(out, &fg, fc);
-            if (mask != 63) set_bg(out, &bg, bc);
+            if (mask != 0)    set_fg(out, &fg, fc);
+            if (mask != full) set_bg(out, &bg, bc);
             sc_buf_puts(out, t->glyph[mask]);
         }
-        sc_buf_puts(out, "\x1b[0m");
+        sc_buf_puts(out, "[0m");
     }
 }
 
@@ -289,10 +338,18 @@ sc_gfx *sc_gfx_ansi_create(void)
     return &t->base;
 }
 
+sc_gfx *sc_gfx_quadrant_create(void)
+{
+    text_gfx *t = text_create("quadrant", 2, 2);
+    t->base.draw = mosaic_draw;
+    build_quadrants(t->glyph);
+    return &t->base;
+}
+
 sc_gfx *sc_gfx_sextant_create(void)
 {
     text_gfx *t = text_create("sextant", 2, 3);
-    t->base.draw = sextant_draw;
+    t->base.draw = mosaic_draw;
     build_sextants(t->glyph);
     return &t->base;
 }

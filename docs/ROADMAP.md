@@ -124,10 +124,14 @@ of them is a rewrite.
   viewport was never revised once the real size landed.
 - Screenshot-verify every backend at several window sizes and after a resize,
   and record the verdicts in `TESTING.md`.
-- Decide the default text backend on evidence. The obvious probe — draw a
-  sextant and ask where the cursor ended up — is not available to us: ConPTY
-  answers `CSI 6n` itself, so the reply describes ConPTY and not the terminal.
-  Some other signal is needed, or the choice has to be a setting.
+- ~~Decide the default text backend on evidence.~~ Done. The obvious probe —
+  draw a sextant and ask where the cursor ended up — is not available to us:
+  ConPTY answers `CSI 6n` itself, so the reply describes ConPTY and not the
+  terminal. Nor would it answer the question if it did arrive, since it
+  measures width accounting rather than whether a font has the glyph. So the
+  evidence came from a photograph of each block in each terminal instead
+  (`TESTING.md`), and it said the default should be quadrants: both targets
+  draw them, only WezTerm draws sextants, and neither draws octants.
 - ~~Terminal resize: no scrolling, no stale status lines, no torn frame.~~
   Done and photographed; `shot.ps1 -Resize` is how. Still to check: resize
   while tiles are still loading, and Kitty placements surviving one.
@@ -425,6 +429,7 @@ sees 1600x900, because that would be 1600x450 character cells:
 | iterm, 1760x989 | 6.7 ms | 6801 KB |
 | sixel, 1200x580 | 6.2 ms | 436 KB |
 | sextant, 316x129 | 0.8 ms | 109 KB |
+| quadrant, 316x86 | 0.5 ms | 75 KB |
 | ansi, 158x86 | 0.7 ms | 145 KB |
 
 `iterm` was 12.2 ms until the CRC-32 in the PNG wrapper was changed from a
@@ -474,8 +479,22 @@ this file is version-controlled.
   that never reaches `sc_fatal`. Windows gives no opportunity to write to the
   terminal in either case. Photographed after a normal quit: the shell comes
   back with its cursor, its colours and no image.
-- **No sextant capability probe**, so three times the detail sits behind a
-  manual switch.
+- ~~**No sextant capability probe**, so three times the detail sits behind a
+  manual switch.~~ Closed, though not the way it was written. There is no
+  probe to be had -- the cursor-position trick measures width accounting
+  rather than glyph coverage, and on Windows ConPTY answers it before the
+  terminal sees it -- so the question was answered by photograph instead, and
+  the answer was that sextants are the wrong thing to reach for. Windows
+  Terminal shows a replacement character for every one of them.
+
+  What was actually sitting behind a manual switch was **twice** the detail,
+  in a block both target terminals draw: the quadrants, U+2596..259F, Block
+  Elements since Unicode 1.0. They are now the automatic text backend. They
+  are also cheaper than the half-blocks they replace -- 74 KB and 0.49 ms a
+  frame against 145 KB and 0.65 -- because quantising a cell to two colours
+  makes long runs where exact per-subpixel colour makes none. Sextants stay a
+  manual switch and are no longer suggested on the terminal that cannot draw
+  them.
 - **On Windows Terminal the frame is drawn at fewer samples than the display
   can show.** Measured again in August 2026 and unchanged: a 1718x907 window,
   120x30 cells, ConPTY replying `1200x600 px` -- exactly 120x30 nominal 10x20
@@ -510,7 +529,11 @@ argument.
   separately so the status line can say `uint8` rather than calling it
   `float32`. Scale and offset are still not read; no file has needed them
   here yet.
-- **Sextants by default.** Preference: yes, once the probe exists.
+- ~~**Sextants by default.**~~ Settled against the preference, by evidence.
+  The probe the preference was waiting on cannot exist, and the photograph
+  taken instead shows Windows Terminal tofuing every sextant. Quadrants are
+  the default instead: two thirds of the detail, no glyph risk on either
+  target, and fewer bytes than what they replace.
 - ~~**A second pane.**~~ Written down, in [`SPLITS.md`](SPLITS.md), and
   settled for now: not yet. Three cheaper things already put two datasets in
   front of a user, and the one case they miss -- two views moving

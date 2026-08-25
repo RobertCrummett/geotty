@@ -47,7 +47,7 @@ static const sc_cmd_doc CMDS[] = {
                             "file's own units",
                             ":goto 27.3S 147.3E"},
 {"gfx",   2, "BACKEND",     "choose the graphics backend by hand",
-                            ":gfx sextant"},
+                            ":gfx quadrant"},
 {"full",  2, "",            "colour range back to the dataset's own",
                             ":full"},
 {"fit",   2, "",            "frame the whole dataset",                ":fit"},
@@ -549,7 +549,7 @@ static const sc_help_topic TOPICS[] = {
 "    --cache MB          tile cache budget, default 256\n"
 "    --workers N         tile reader threads, default 2; 0 reads on the\n"
 "                        main thread, which is only useful for debugging\n"
-"    --gfx BACKEND       kitty, sixel, iterm, sextant or ansi\n"
+"    --gfx BACKEND       kitty, sixel, iterm, sextant, quadrant or ansi\n"
 "    --cell WxH          pixels per character cell, when the terminal\n"
 "                        reports it wrongly\n"
 "    --cmd COMMAND       run a : command before the first frame; may be\n"
@@ -649,8 +649,9 @@ static const sc_help_topic TOPICS[] = {
 "    kitty     the Kitty graphics protocol\n"
 "    sixel     Sixel; how Windows Terminal is driven\n"
 "    iterm     the iTerm2 inline image protocol; how WezTerm is driven\n"
-"    sextant   2x3 pixels per character cell, in text\n"
-"    ansi      half blocks, 1x2 per cell\n"
+"    sextant   2x3 pixels per cell, in text; not everywhere\n"
+"    quadrant  2x2 per cell; the fallback, drawn everywhere\n"
+"    ansi      half blocks, 1x2 per cell, exact colour\n"
 "\n"
 "`:gfx NAME` or `--gfx NAME` overrides the choice and is never second\n"
 "guessed.\n"
@@ -662,10 +663,24 @@ static const sc_help_topic TOPICS[] = {
 "unrecognised OSC, which is why the iTerm2 protocol is the one that gets\n"
 "through, and why it is the default on WezTerm.\n"
 "\n"
-"If no pixel protocol survives, try sextant.  It draws three times as many\n"
-"pixels as half blocks for the same cost, and on colourmapped data the loss\n"
-"is barely visible.  It is not the default only because nothing can ask a\n"
-"terminal whether it has the glyphs.\n"
+"If no pixel protocol survives, the fallback is quadrant: 2x2 pixels per\n"
+"cell, the four sharing two colours.  On colourmapped data that loss is\n"
+"hard to see, and it is cheaper than half blocks rather than dearer --\n"
+"74 KB and 0.49 ms a frame against 145 KB and 0.65 at the same cell grid,\n"
+"because quantising a cell to two colours makes long runs where exact\n"
+"per-subpixel colour makes none.\n"
+"\n"
+"sextant is half again as much detail, 2x3 to a cell, and is not chosen\n"
+"automatically: no terminal can be asked whether it has the glyphs, and\n"
+"they are not universal.  WezTerm draws them.  Windows Terminal does not,\n"
+"and shows a replacement character in every cell -- so if `:gfx sextant`\n"
+"gives a grid of boxes, that is what has happened, and `:gfx quadrant`\n"
+"is the answer.  The quadrants are Block Elements from Unicode 1.0 and\n"
+"both terminals draw them.\n"
+"\n"
+"ansi is the only text backend that keeps colour exactly: one cell is one\n"
+"pixel wide and two tall, each with its own colour.  Worth reaching for\n"
+"to tell a colour problem from a protocol problem.\n"
 "\n"
 "How many colours to ask for is read from COLORTERM and TERM, because\n"
 "there is no query for it -- no terminal answers a question about its own\n"
