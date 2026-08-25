@@ -48,8 +48,9 @@ guess.
 A position can be read in degrees as well as in the file's own coordinates:
 `p` switches between them for UTM and MGA zones, Lambert conformal conic and
 Albers equal area grids, Web Mercator and geographic systems -- and for a file
-that spells its projection out in GeoKeys rather than naming an EPSG code. The projections are ours, checked against PROJ, and the raster itself
-is never reprojected -- it stays in the grid it was written in.
+that spells its projection out in GeoKeys rather than naming an EPSG code. The
+projections are ours, checked against PROJ, and the raster itself is never
+reprojected -- it stays in the grid it was written in.
 [`docs/ROADMAP.md`](docs/ROADMAP.md) has the plan and the current defect list.
 
 ## Building
@@ -572,21 +573,39 @@ for a 1200x800 view, against nearly three uncompressed.
 ## Terminals
 
 Developed against WezTerm on Windows, which supports the Kitty graphics
-protocol, mouse reporting and ConPTY.
+protocol, mouse reporting and ConPTY. Windows Terminal and mintty are checked
+too -- all three by photograph, and each needs a different backend without
+being told which.
 
 At startup `rv` asks the terminal what it supports and picks a backend. An
 advertised capability wins: a terminal that lists Sixel in its device
 attributes gets Sixel, which is how Windows Terminal is driven. Failing that,
 a terminal that names itself WezTerm or iTerm2 gets the iTerm2 inline image
 protocol, since ConPTY drops the sequences Kitty graphics is built from before
-the terminal ever sees them. Failing that, half-block characters.
-`--gfx kitty|sixel|iterm|sextant|quadrant|ansi` overrides the decision and
-is never
-second-guessed.
+the terminal ever sees them. Failing that, quadrant characters -- which is
+what mintty gets, being the one of the three that implements no pixel protocol
+this program can reach.
 
-How many colours to ask for is read from `COLORTERM` and `TERM`, because there
-is no query for it. The guess is sometimes wrong in a way that looks like a
-broken program -- tmux without `RGB` in its `terminal-overrides` passes a
+`--gfx kitty|sixel|iterm|sextant|quadrant|ansi` overrides the decision and is
+never second-guessed -- but it is checked. If what the terminal said means the
+named backend cannot draw, the status line says so and names one that can:
+
+    iterm may not draw: mintty has no iTerm2 images -- :gfx quadrant
+
+A blank window with a working status line looks exactly like a broken
+program, so it is worth a line. Nothing is said when the terminal answered
+nothing, because silence teaches nothing.
+
+How many colours to ask for is read from `COLORTERM` and `TERM`, and from who
+the terminal says it is -- `TERM_PROGRAM`, or its own answer to XTVERSION,
+which crosses SSH where `TERM_PROGRAM` does not. The name counts because
+several terminals have been 24-bit for a decade and still report
+`TERM=xterm`: mintty is one, and read from the environment alone it drew a
+viridis ramp as three blocks of grey, teal and yellow. A name can only raise
+the guess, never lower it, and never over `--colors`.
+
+The guess is still sometimes wrong in a way that looks like a broken
+program -- tmux without `RGB` in its `terminal-overrides` passes a
 24-bit escape through mangled, and a 256-colour terminal at the far end of an
 SSH session shows the wrong colour rather than none -- so `:colors true|256|16`
 and `--colors` override it.
@@ -595,9 +614,6 @@ and `--colors` override it.
 land: viridis collapses onto four unrelated hues and the structure goes with
 it, while a grey ramp lands on the four greys the terminal has and still reads
 as data. The program says so when it detects sixteen.
-
-Both of those terminals are checked by photograph, and they need different
-backends -- neither has to be told which.
 
 One rule is worth knowing if you are writing anything similar: **an inline
 image is only drawn if the cursor is visible when the sequence arrives.** The
