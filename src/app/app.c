@@ -48,6 +48,41 @@ void probe_view(const sc_app *a, const sc_view *v,
     sc_view_to_raster(v, sx, sy, rx, ry);
 }
 
+/* ------------------------------------------------------------------ modes */
+
+/* What each kind of survey wants by default.
+ *
+ * `signed_field` is the whole of it today: a magnetic residual and a gravity
+ * anomaly are signed quantities read against zero, so they want a diverging
+ * ramp with zero in the middle.  Shown through a sequential colormap
+ * stretched to percentiles -- which is right for counts -- the sign of the
+ * anomaly stops being visible at all, and the sign is the thing being looked
+ * for. */
+static const struct {
+    const char *name;
+    const char *what;
+    int         signed_field;
+    const char *cmap;
+} KINDS[] = {
+    { "generic",     "no assumptions about the values",   0, NULL       },
+    { "radiometric", "counts: potassium, thorium, uranium", 0, "viridis"  },
+    { "magnetic",    "a signed residual field",           1, "coolwarm" },
+    { "gravity",     "a signed anomaly",                  1, "coolwarm" },
+};
+
+const char *sc_kind_name(int kind)
+{
+    if (kind < 0 || kind >= (int)(sizeof KINDS / sizeof KINDS[0]))
+        return KINDS[0].name;
+    return KINDS[kind].name;
+}
+
+int sc_kind_is_signed(int kind)
+{
+    if (kind < 0 || kind >= (int)(sizeof KINDS / sizeof KINDS[0])) return 0;
+    return KINDS[kind].signed_field;
+}
+
 /* ------------------------------------------------------------- contrast */
 
 /* The colour range a dataset starts with, and what `A` goes back to.
@@ -1146,6 +1181,50 @@ int sc_app_command(sc_app *a, const char *line)
                k ? list : "   (mKEY sets one)");
         return 0;
     }
+    if (strcmp(verb, "mode") == 0) {
+        int nkinds = (int)(sizeof KINDS / sizeof KINDS[0]), i;
+        sc_dataset *d = &a->ds[a->cur];
+
+        if (!*rest) {
+            status(a, "mode %s -- %s   (:mode generic|radiometric|magnetic"
+                      "|gravity)",
+                   KINDS[d->kind].name, KINDS[d->kind].what);
+            return 0;
+        }
+        for (i = 0; i < nkinds; i++)
+            if (strcmp(rest, KINDS[i].name) == 0) break;
+        if (i == nkinds) {
+            status(a, "mode generic | radiometric | magnetic | gravity");
+            return -1;
+        }
+
+        d->kind = (sc_kind)i;
+        /* The defaults are applied on the way in, not held as a rule: once
+           set, the colormap and the range are the user's again, and changing
+           them does not silently put the mode back. */
+        if (KINDS[i].cmap) {
+            const sc_colormap *cm = sc_colormap_by_name(KINDS[i].cmap);
+            if (cm) a->cmap = cm;
+        }
+        if (KINDS[i].signed_field) {
+            double lo, hi, m;
+
+            if (sc_render_visible_percentiles(a->cache, a->raster, &a->view,
+                                              a->clip_lo, a->clip_hi,
+                                              &lo, &hi)) {
+                /* Zero in the middle, or a diverging ramp lies about which
+                   side of nothing a value is on. */
+                m = SC_MAX(fabs(lo), fabs(hi));
+                if (!(m > 0.0)) m = 1.0;
+                a->vmin = -m;
+                a->vmax = m;
+            }
+        }
+        save_dataset(a);
+        a->dirty = 1;
+        status(a, "mode %s -- %s", KINDS[i].name, KINDS[i].what);
+        return 0;
+    }
     if (strcmp(verb, "region") == 0 || strcmp(verb, "line") == 0) {
         int as_line = verb[0] == 'l';
         int want = a->visual && a->line_mode == as_line;
@@ -2087,6 +2166,15 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
     /* After the framebuffer has been sized, because turning the difference on
        composes a frame in order to have something to stretch the contrast to
        -- and before --cmd, so a command line can override what it chose. */
+    if (cfg->mode_name) {
+        char line[64];
+        snprintf(line, sizeof line, "mode %s", cfg->mode_name);
+        if (sc_app_command(a, line) != 0) {
+            snprintf(err, (size_t)errsz, "--mode %s: %s", cfg->mode_name,
+                     a->status);
+            goto fail;
+        }
+    }
     if (cfg->diff && a->nds > 1) sc_app_command(a, "diff on");
 
     /* Last, so a command sees the view the other options built and can

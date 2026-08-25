@@ -150,6 +150,38 @@ The bars are square-rooted rather than linear. A radiometric channel is mostly
 background: on a linear axis it draws one spike and sixty empty bins, and the
 tail -- the part being looked at -- is invisible.
 
+## Modes are data types
+
+A mode here is a property of the data, not of your fingers: what kind of survey
+is being looked at, and therefore what the program should assume.
+
+    :mode magnetic       a signed residual field
+    :mode gravity        a signed anomaly
+    :mode radiometric    counts: potassium, thorium, uranium
+    :mode generic        no assumptions -- the default
+
+    rv --mode magnetic rtp.tif
+
+Today it decides how values become colours, which is worth having on its own.
+**A magnetic residual and a gravity anomaly are signed, read against zero** --
+they want a diverging ramp with zero in the middle. Shown through a sequential
+ramp stretched to percentiles, which is right for counts, the sign stops being
+visible at all, and the sign is the thing being looked for.
+
+The defaults are applied on the way in rather than held as a rule: once a mode
+is set, the colormap and range are yours again. A mode belongs to its dataset,
+so two files open together can be two different kinds of survey.
+
+**Nothing guesses.** A filename with `mag` in it means nothing reliable, and a
+wrong assumption about what a number means is worse than no assumption -- the
+same reason an unrecognised coordinate system is reported rather than guessed
+at.
+
+This is also where per-kind keys will attach when there is a reason for them.
+Nothing does that yet. The two states that *do* change what the keyboard means
+-- a selection, and the `:` line -- are not called modes here, because they are
+not about the data.
+
 ## Selecting: a box and a line
 
 `v` draws a box; `V` draws a line. `hjkl` size either, and what you press next
@@ -299,6 +331,7 @@ its argument is keys, and a bar could be one. A literal bar elsewhere is `\|`.
     --cell WxH        pixels per cell, when the terminal reports it wrongly
     --zoom SCALE      raster pixels per screen pixel (default: fit)
     --cmap NAME       initial colormap
+    --mode KIND       generic, radiometric, magnetic or gravity
     --cache MB        tile cache budget (default 256)
     --workers N       tile reader threads (default 2, 0 = synchronous)
     --goto X,Y        open centred there; 27.3S,147.3E works too

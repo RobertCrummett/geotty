@@ -609,6 +609,11 @@ void status_text(sc_app *a, char *out, int outsz, int wait)
     if (a->diff && a->nds > 1)
         snprintf(name, sizeof name, "%s - %s", a->raster->name,
                  a->ds[swipe_other(a)].raster->name);
+    else if (probe->kind != SC_KIND_GENERIC)
+        /* Named only when it is not the default, so an ordinary raster does
+           not carry a permanent "[generic]" saying nothing. */
+        snprintf(name, sizeof name, "%s [%s]", probe->raster->name,
+                 sc_kind_name(probe->kind));
     else
         snprintf(name, sizeof name, "%s", probe->raster->name);
 
@@ -708,6 +713,7 @@ void info_text(sc_app *a, sc_buf *out)
     sc_buf_printf(out, "\n");
     INFO("  showing [%.6g, %.6g] through %s%s", a->vmin, a->vmax,
          a->cmap->name, a->invert ? " inverted" : "");
+    INFO("  mode %s", sc_kind_name(a->ds[a->cur].kind));
     #undef INFO
 }
 

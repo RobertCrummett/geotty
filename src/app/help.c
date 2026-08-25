@@ -69,6 +69,9 @@ static const sc_cmd_doc CMDS[] = {
 {"log",   2, "[FILE]",      "where diagnostics are being written, or start "
                             "writing them there",
                             ":log rv.log"},
+{"mode",  2, "[KIND]",      "what kind of survey this is: generic, "
+                           "radiometric, magnetic, gravity",
+                            ":mo magnetic"},
 {"messages", 3, "",        "every status message so far, scrollable",
                             ":mes"},
 {"stats", 2, "",           "what the cache, the terminal and the frames "
@@ -363,24 +366,56 @@ static const sc_help_topic TOPICS[] = {
 "pointer is already over the image.  x takes the readout back to the\n"
 "centre when you are done pointing at things.\n"},
 
-{"modes", 3, "Modes",
-"Three.\n"
+{"modes", 3, "Modes: what kind of survey this is",
+"A mode here is a property of the data, not of your fingers.  It says what\n"
+"kind of survey is being looked at, and the program uses that to decide what\n"
+"to assume.\n"
 "\n"
-"    normal          keys move the view and change how it is drawn\n"
-"    region          a box or a line is up, and keys act on it -- v and V\n"
-"    command-line    entered with `:`, left with Enter or Escape\n"
+"    :mo[de]                 say which one is in force\n"
+"    :mode generic           no assumptions -- the default\n"
+"    :mode radiometric       counts: potassium, thorium, uranium\n"
+"    :mode magnetic          a signed residual field\n"
+"    :mode gravity           a signed anomaly\n"
 "\n"
-"On the command line, Backspace on an empty line leaves it, Escape\n"
-"abandons what was typed, and Tab completes.  See :h commands.\n"
+"    rv --mode magnetic rtp.tif\n"
 "\n"
-"Escape leaves whatever it is in: a region, a panel, a half-typed count, or\n"
-"a pending m, quote or g.\n"
+"Today it chooses how values become colours, and that is worth having on its\n"
+"own.  A magnetic residual and a gravity anomaly are signed, read against\n"
+"zero: they want a diverging ramp with zero in the middle, and shown through\n"
+"a sequential one stretched to percentiles -- which is right for counts --\n"
+"the sign stops being visible at all, when the sign is the thing being\n"
+"looked for.\n"
 "\n"
-"A mode is only worth having when it changes what the whole keyboard means.\n"
-"One per property -- a colour mode, a zoom mode -- would spend keystrokes to\n"
-"save none, so this program does not have them: c already means colormap\n"
-"from anywhere, and a mode to reach it would be one more key, not one\n"
-"fewer.  Region mode is different, and :h region says why.\n"},
+"The defaults are applied on the way in rather than held as a rule.  Once a\n"
+"mode is set the colormap and the range are yours again, and changing them\n"
+"does not quietly put the mode back.\n"
+"\n"
+"A mode belongs to its dataset, so two files open together can be two\n"
+"different kinds of survey.  It is named in the status line when it is not\n"
+"generic, and always in :i.\n"
+"\n"
+"Nothing guesses.  A filename with \"mag\" in it means nothing reliable, and a\n"
+"wrong assumption about what a number means is worse than no assumption --\n"
+"the same reason an unrecognised coordinate system is reported rather than\n"
+"guessed at.  Say which it is, or leave it generic.\n"
+"\n"
+"This is also where per-kind keys will attach when there is a reason for\n"
+"them: a gravity dataset and a radiometric one want different questions\n"
+"asked, and the place to hang the difference is the data rather than the key\n"
+"handler.  Nothing does that yet.\n"
+"\n"
+"The two states that do change what the keyboard means are not called modes\n"
+"here, because they are not about the data:\n"
+"\n"
+"    a selection     v or V, and keys act on the box or the line -- :h region\n"
+"    the : line      entered with `:`, left with Enter or Escape\n"
+"\n"
+"Escape leaves whatever it is in: a selection, a panel, a half-typed count,\n"
+"or a pending m, quote or g.\n"
+"\n"
+"There is deliberately no mode per property.  One for colour and one for\n"
+"zoom would spend a keystroke to enter and one to leave in order to save\n"
+"none: `c` already means colormap from anywhere.\n"},
 
 {"region", 3, "Selecting: a box and a line",
 "v draws a box; V draws a line.  hjkl size either, and everything you press\n"

@@ -2695,6 +2695,74 @@ static void test_help_layout(void)
     sc_app_close(&a);
 }
 
+
+/* Modes: what kind of survey a dataset is.
+ *
+ * The value today is the display defaults, so that is what is checked --
+ * a signed field gets a range straddling zero, and counts do not. */
+static void test_mode(void)
+{
+    sc_app a;
+
+    sc_test_group("survey modes");
+    write_ramp_at(TMPFILE2, 200, 200, 101000.0, 199000.0, 25.0);
+    if (open_app(&a) != 0) return;
+
+    keys(&a, "gg");
+    CHECK(a.ds[a.cur].kind == SC_KIND_GENERIC);
+
+    /* Magnetic: a diverging ramp and zero in the middle. */
+    CHECK(sc_app_command(&a, "mode magnetic") == 0);
+    CHECK(a.ds[a.cur].kind == SC_KIND_MAGNETIC);
+    CHECK(strcmp(a.cmap->name, "coolwarm") == 0);
+    CHECK(a.vmin < 0.0 && a.vmax > 0.0);
+    CHECK_NEAR(a.vmin, -a.vmax, 1e-9);
+
+    /* Gravity is the same shape of quantity and gets the same treatment. */
+    CHECK(sc_app_command(&a, "mode gravity") == 0);
+    CHECK(sc_kind_is_signed(a.ds[a.cur].kind) == 1);
+    CHECK_NEAR(a.vmin, -a.vmax, 1e-9);
+
+    /* Radiometric counts are not signed: a sequential ramp, and no
+       insistence that zero be in the middle of it. */
+    CHECK(sc_app_command(&a, "mode radiometric") == 0);
+    CHECK(sc_kind_is_signed(a.ds[a.cur].kind) == 0);
+    CHECK(strcmp(a.cmap->name, "viridis") == 0);
+    CHECK(sc_app_command(&a, "auto") == 0);
+    CHECK(a.vmin > 0.0);          /* the test ramp is all positive */
+
+    /* The defaults are applied on the way in, not held as a rule: what the
+       user chooses afterwards stands. */
+    CHECK(sc_app_command(&a, "mode magnetic") == 0);
+    CHECK(sc_app_command(&a, "cmap magma") == 0);
+    CHECK(sc_app_command(&a, "range 0 100") == 0);
+    CHECK(strcmp(a.cmap->name, "magma") == 0);
+    CHECK_NEAR(a.vmin, 0.0, 1e-12);
+    CHECK(a.ds[a.cur].kind == SC_KIND_MAGNETIC);   /* still magnetic */
+
+    /* It belongs to the dataset, so it survives a switch away and back. */
+    CHECK(sc_app_command(&a, "open " TMPFILE2) == 0);
+    CHECK(a.ds[a.cur].kind == SC_KIND_GENERIC);    /* the new one */
+    CHECK(sc_app_command(&a, "ds 1") == 0);
+    CHECK(a.ds[a.cur].kind == SC_KIND_MAGNETIC);
+
+    /* Reporting, and refusing what it does not know. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "mode") == 0);
+    CHECK(strstr(a.status, "magnetic") != NULL);
+    CHECK(sc_app_command(&a, "mode wibble") == -1);
+    CHECK(a.ds[a.cur].kind == SC_KIND_MAGNETIC);
+
+    /* :mo is the abbreviation, and :m is still mark. */
+    CHECK(sc_app_command(&a, "mo gravity") == 0);
+    CHECK(a.ds[a.cur].kind == SC_KIND_GRAVITY);
+    CHECK(sc_app_command(&a, "m z") == 0);
+    CHECK(a.marks['z'].set == 1);
+
+    sc_app_close(&a);
+    remove(TMPFILE2);
+}
+
 void sc_tests_interaction(void)
 {
     write_ramp(TMPFILE, 256, 256);
@@ -2716,6 +2784,7 @@ void sc_tests_interaction(void)
     test_open_close();
     test_language();
     test_jump_back();
+    test_mode();
     test_quit();
     test_mouse();
     test_headless_render();

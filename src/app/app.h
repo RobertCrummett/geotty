@@ -45,6 +45,7 @@ typedef struct {
     const char *paths[SC_MAX_DATASETS];
     int         npaths;
     const char *gfx_name;
+    const char *mode_name;        /* --mode: what kind of survey it is */
     const char *cmap_name;
     size_t      cache_bytes;
     int         band;            /* which band of a multi-band file  */
@@ -83,9 +84,26 @@ typedef struct {
  * compared by flipping between them, and that only works if the second one
  * arrives showing the same place -- so the view is shared, and translated
  * through the two geotransforms on the way. */
+/* What kind of survey a dataset is.
+ *
+ * A mode, in the sense the word is used here: it is the data that decides
+ * what the program should assume, not the user's finger position.  Today it
+ * chooses how values become colours, which is the difference between a
+ * legible magnetic residual and a picture of nothing.  It is also the seam
+ * where per-kind keys will attach when there is a reason for them -- a
+ * gravity dataset and a radiometric one want different questions asked, and
+ * the place to hang the difference is here rather than in the key handler. */
+typedef enum {
+    SC_KIND_GENERIC = 0,
+    SC_KIND_RADIOMETRIC,
+    SC_KIND_MAGNETIC,
+    SC_KIND_GRAVITY
+} sc_kind;
+
 typedef struct {
     sc_raster    *raster;
     sc_tilecache *cache;
+    sc_kind       kind;
     sc_proj       proj;
     const sc_colormap *cmap;
     double        vmin, vmax;
@@ -240,6 +258,11 @@ void sc_app_handle_input(sc_app *a, const void *bytes, int n);
 
 /* Called when no input has arrived for a moment; resolves a bare ESC. */
 void sc_app_idle(sc_app *a);
+
+/* The name of a survey kind, and whether its values are signed and so want
+   a diverging ramp with zero in the middle. */
+const char *sc_kind_name(int kind);
+int         sc_kind_is_signed(int kind);
 
 /* Anything the viewer would show as words -- "status", "info", "stats" or
    "messages" -- appended to `out` as plain text.  This is what lets a program
