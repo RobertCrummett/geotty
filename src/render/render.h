@@ -86,6 +86,17 @@ void sc_render_text(sc_image *img, int x, int y, int scale, const char *s,
                     const uint8_t rgb[3]);
 int  sc_render_text_width(const char *s, int scale);
 
+/* The text scale the two colour-bar labels can be drawn at without touching,
+   or 0 if even the smallest will not fit and neither should be drawn.
+ *
+ * A seam rather than an inline calculation because it is the whole of the bug
+ * it exists for: the bar is a quarter of the frame and the numbers are
+ * whatever the data needs, so at 400 pixels a range of 1.247e-05 to 85.82
+ * came out as `1.247e-086.82` -- one wrong number rather than two right ones.
+ * Pixels cannot tell two overlapping labels from one wide one, so the
+ * decision is tested here instead of in the picture. */
+int  sc_render_label_scale(const char *lo, const char *hi, int bw, int tscale);
+
 /* Asks the cache to start on the ring of tiles just outside the viewport, so
    that panning does not wait for them.  Does nothing without workers. */
 void sc_render_prefetch(sc_tilecache *tc, sc_raster *r, const sc_view *v);

@@ -1253,6 +1253,76 @@ static int count_occurrences(const char *hay, const char *needle)
  * distance measured off the picture is zero.  The samples are fine and the
  * picture is fine -- only the georeferencing is not -- so the file opens and
  * draws, and the one thing that would otherwise be silently wrong is said. */
+/* Two numbers under a colour bar have to be two numbers.
+ *
+ * The bar is a quarter of the frame and the labels are whatever the data
+ * needs, so a narrow window and a wide number collide: at 400 pixels a range
+ * of 1.247e-05 to 85.82 came out as `1.247e-086.82`, which is not two numbers
+ * overlapping so much as one wrong one.
+ *
+ * Tested at the decision rather than in the picture, and the first attempt at
+ * the picture is why.  Two overlapping labels still leave gaps -- inside a
+ * zero, between two strokes -- so scanning the rendered row for a blank run
+ * found eighteen columns of blank in the broken case and forty-four in the
+ * fixed one, which is a threshold tuned to two particular numbers rather than
+ * a property.  A pixel cannot say which label it belongs to.  The scale the
+ * renderer chooses can. */
+static void test_colorbar_label_fit(void)
+{
+    sc_test_group("two numbers under a colour bar");
+
+    /* Wide enough for both at full size: nothing is given up. */
+    CHECK(sc_render_label_scale("0", "1", 240, 3) == 3);
+
+    /* The case that was wrong.  At 400 pixels the bar is 100 and the labels
+       are 72 and 40 at scale 2 -- they overlap by twelve -- so a smaller
+       scale is chosen and both fit inside it. */
+    {
+        int s = sc_render_label_scale("1.247e-05", "85.82", 100, 2);
+        CHECK(s >= 1 && s < 2);
+        CHECK(sc_render_text_width("1.247e-05", s) +
+              sc_render_text_width("85.82", s) < 100);
+    }
+
+    /* Whatever it returns, the two never touch: at every width from too
+       narrow to generous, either it says do not draw, or the two widths plus
+       a gap fit inside the bar. */
+    {
+        static const char *PAIRS[][2] = {
+            { "0", "1" },
+            { "1.247e-05", "85.82" },
+            { "-1.2345678e+30", "9.8765432e+30" },
+            { "0.000", "100.000" },
+        };
+        size_t p;
+        int bw, ts;
+
+        for (p = 0; p < sizeof PAIRS / sizeof PAIRS[0]; p++)
+            for (bw = 1; bw <= 260; bw++)
+                for (ts = 1; ts <= 3; ts++) {
+                    int s = sc_render_label_scale(PAIRS[p][0], PAIRS[p][1],
+                                                  bw, ts);
+                    if (s == 0) continue;
+                    CHECK(s >= 1 && s <= ts);
+                    if (sc_render_text_width(PAIRS[p][0], s) +
+                        sc_render_text_width(PAIRS[p][1], s) >= bw)
+                        printf("  %s / %s at bw=%d ts=%d: scale %d does not "
+                               "fit\n", PAIRS[p][0], PAIRS[p][1], bw, ts, s);
+                    CHECK(sc_render_text_width(PAIRS[p][0], s) +
+                          sc_render_text_width(PAIRS[p][1], s) < bw);
+                }
+    }
+
+    /* Nothing sensible to do with nothing. */
+    CHECK(sc_render_label_scale(NULL, "1", 100, 2) == 0);
+    CHECK(sc_render_label_scale("0", NULL, 100, 2) == 0);
+    CHECK(sc_render_label_scale("0", "1", 0, 2) == 0);
+
+    /* A bar too narrow for the smallest text draws neither, rather than one
+       label pretending to be the range. */
+    CHECK(sc_render_label_scale("1.247e-05", "85.82", 20, 3) == 0);
+}
+
 static void test_degenerate_geotransform(void)
 {
     sc_app_config cfg;
@@ -4413,6 +4483,7 @@ void sc_tests_interaction(void)
     test_nearest_name();
     test_sextant_chart();
     test_sextant();
+    test_colorbar_label_fit();
     test_degenerate_geotransform();
     test_flat_raster_range();
     test_all_nodata();

@@ -265,6 +265,17 @@ through the real parser into the real handlers:
   overview averages 2x2 blocks and launders an infinity into a NaN beside a
   finite number, which hid the bug until the fix was removed and the test
   still passed
+- that two numbers under a colour bar are two numbers. The bar is a quarter
+  of the frame and the labels are whatever the data needs, so at 400 pixels a
+  range of 1.247e-05 to 85.82 came out as '1.247e-086.82' -- one wrong number
+  rather than two right ones. Tested at the decision the renderer makes rather
+  than in the picture, and the first attempt at the picture is why: two
+  overlapping labels still leave gaps, inside a zero and between strokes, so
+  scanning the row for a blank run found eighteen columns in the broken case
+  and forty-four in the fixed one, which is a threshold tuned to two
+  particular numbers rather than a property. A pixel cannot say which label it
+  belongs to. Every width from 1 to 260 at every text scale is now checked
+  instead: either the renderer says draw neither, or both fit with a gap
 - a geotransform that cannot be inverted. With no scale in it every sample
   maps to one point, so the readout printed the same plausible-looking pair of
   numbers wherever the cursor went and a distance measured off the picture was

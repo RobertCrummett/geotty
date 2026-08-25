@@ -644,6 +644,27 @@ void sc_render_scalebar(sc_image *img, double world_per_px, int metres)
     sc_render_text(img, x0, y0 + 2 * tscale + bh, tscale, label, INK);
 }
 
+int sc_render_label_scale(const char *lo, const char *hi, int bw,
+                          int tscale)
+{
+    int ls = tscale < 1 ? 1 : tscale;
+
+    if (!lo || !hi || bw <= 0) return 0;
+
+    /* One character of gap at the chosen scale, so the two numbers are two
+       numbers rather than a run of digits.  Smaller text first: a legible
+       small number beats a large mangled one. */
+    while (ls > 1 && sc_render_text_width(lo, ls) +
+                     sc_render_text_width(hi, ls) +
+                     (GLYPH_W + 1) * ls > bw)
+        ls--;
+
+    if (sc_render_text_width(lo, ls) + sc_render_text_width(hi, ls) +
+        (GLYPH_W + 1) * ls > bw)
+        return 0;      /* not even the smallest fits: draw neither */
+    return ls;
+}
+
 void sc_render_colorbar(sc_image *img, const sc_render_opts *o,
                         const char *lo, const char *hi)
 {
@@ -691,12 +712,26 @@ void sc_render_colorbar(sc_image *img, const sc_render_opts *o,
     }
 
     /* The ends of the ramp, written under the ends of the ramp.  Without
-       them the bar says which colour is high and nothing about how high. */
+       them the bar says which colour is high and nothing about how high.
+     *
+     * They have to be checked against the width of the bar first.  The bar is
+     * a quarter of the frame and the numbers are whatever the data needs, so
+     * a narrow window and a wide number collide: at 400 pixels, a range of
+     * 1.247e-05 to 85.82 came out as `1.247e-086.82`, which is not two
+     * numbers overlapping so much as one wrong one.  Smaller text is tried
+     * first, since a legible small number beats a large mangled one, and if
+     * even the smallest will not fit then neither is drawn -- the ramp still
+     * says which end is which and the status line still has both. */
     if (labels) {
-        int tw = sc_render_text_width(hi, tscale);
-        sc_render_text(img, x0, y0 + bh + 2 * tscale, tscale, lo, INK);
-        sc_render_text(img, x0 + bw - tw, y0 + bh + 2 * tscale, tscale, hi,
-                       INK);
+        int ls = sc_render_label_scale(lo, hi, bw, tscale);
+
+        if (ls > 0) {
+            int tw = sc_render_text_width(hi, ls);
+            int ty = y0 + bh + 2 * tscale;
+
+            sc_render_text(img, x0, ty, ls, lo, INK);
+            sc_render_text(img, x0 + bw - tw, ty, ls, hi, INK);
+        }
     }
 }
 
