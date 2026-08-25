@@ -18,3 +18,5 @@
 # Screen captures and terminal transcripts from the manual harnesses.
 *.png
 *.out
+/passthru.txt
+*.sixel
