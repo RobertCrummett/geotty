@@ -402,6 +402,15 @@ the whole line instead:
     $ rv --print status --zoom 1 --cmd "goto 27.5S 147.5E" survey.tif
     survey.tif  4096x4096 float32  L0 1:1  549386.67 6958083.68 = 47.4344 ...
 
+Keys and questions compose, so measuring an area needs no option of its own:
+put a selection up with `--keys`, then ask for the line it changes.
+
+    $ rv --keys v10j20l --print status survey.rvr
+    -- REGION --  2048x1024  min 6.293  mean 42.586  max 73.377  n=16384 ...
+
+    $ rv --keys V20l10j --print status survey.rvr
+    -- LINE --  2290 samples, 114.5 km  min 19.805  mean 39.799  max 65.697 ...
+
 `:probe COL ROW` asks about a raster position whether or not it is on screen,
 so a value can be read without arranging the view around it.
 
