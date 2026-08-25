@@ -295,6 +295,7 @@ static void test_datasets(void)
         CHECK(left_same == a.img.h);
         CHECK(right_same < a.img.h / 4);
 
+
         CHECK(sc_app_command(&a, "swipe off") == 0);
         sc_app_render(&a);
         CHECK(memcmp(plain.rgb, a.img.rgb,
@@ -3471,6 +3472,92 @@ static void test_suggestions_fit_the_status_line(void)
     CHECK((int)strlen(a.status) <= 78);
 
     sc_app_close(&a);
+}
+
+/* The swipe line reads over the picture, not only beside it.
+ *
+ * It was a single near-white column.  Against the light end of a colormap
+ * that is invisible, and it is the worst mark to lose: the line is what says
+ * where one dataset stops and the other starts, so without it a swipe reads
+ * as one picture with a seam in the data.
+ *
+ * Two identical datasets, deliberately.  The first version of this check
+ * used the pair the group above opens, whose second raster sits somewhere
+ * else entirely -- so the pixel beside the line was background, background
+ * is dark, and the check passed with the single-tone line still in place.
+ * It was verified by putting the old line back and watching nothing fail.
+ * With the same raster on both sides there is real data everywhere, and with
+ * the range pushed past the top of it that data is light, so a dark pixel at
+ * the join can only have been drawn by the line. */
+static void test_swipe_line_is_two_tones(void)
+{
+    static const char A[] = "scintilla_test_swipe_a.rvr";
+    static const char B[] = "scintilla_test_swipe_b.rvr";
+    sc_app        a;
+    sc_app_config cfg;
+    char          err[256] = {0};
+    int           mid, y, light = 0, dark = 0, lit_rows = 0;
+
+    sc_test_group("the swipe line is two tones");
+
+    /* The same geometry twice, so neither side is background. */
+    write_ramp_at(A, 256, 256, 100000.0, 200000.0, 10.0);
+    write_ramp_at(B, 256, 256, 100000.0, 200000.0, 10.0);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = A;
+    cfg.paths[1] = B;
+    cfg.npaths = 2;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+        printf("  setup failed: %s\n", err);
+        CHECK(0);
+        return;
+    }
+
+    /* Every sample above the top of the range, so both sides draw at the
+       light end of gray and a dark pixel is not data. */
+    a.ds[0].vmin = a.ds[1].vmin = -100.0;
+    a.ds[0].vmax = a.ds[1].vmax = -99.0;
+    a.vmin = -100.0;
+    a.vmax = -99.0;
+
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+    CHECK(a.img.w > 8 && a.img.h > 8);
+    CHECK(sc_app_command(&a, "swipe 0.5") == 0);
+    sc_app_render(&a);
+
+    mid = (int)(0.5 * a.img.w + 0.5);
+    CHECK(mid + 1 < a.img.w);
+
+    for (y = 0; y < a.img.h; y++) {
+        const uint8_t *p = a.img.rgb + ((size_t)y * a.img.w + mid) * 3;
+
+        if (p[0] > 200 && p[1] > 200) light++;
+        if (p[3] < 60 && p[4] < 60)   dark++;
+        /* The ground either side really is light, or neither count above
+           means anything. */
+        if (p[-3] > 200 && p[6] > 200) lit_rows++;
+    }
+    if (lit_rows != a.img.h)
+        printf("  the picture beside the line is not light: %d of %d rows\n",
+               lit_rows, a.img.h);
+    CHECK(lit_rows == a.img.h);
+
+    if (light != a.img.h || dark != a.img.h)
+        printf("  swipe line: %d light, %d dark of %d rows\n",
+               light, dark, a.img.h);
+    CHECK(light == a.img.h);
+    CHECK(dark == a.img.h);
+
+    sc_app_close(&a);
+    sc_file_remove(A);
+    sc_file_remove(B);
 }
 
 /* A log file whose name is not ASCII lands where the user asked for it.
@@ -6748,6 +6835,7 @@ void sc_tests_interaction(void)
     test_every_grid_setting_shows_them();
     test_render_writes_the_same_bytes();
     test_suggestions_fit_the_status_line();
+    test_swipe_line_is_two_tones();
     test_color_conventions();
     test_blind_backend();
     test_pan_zoom();

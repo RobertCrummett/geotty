@@ -1837,10 +1837,21 @@ void sc_app_render(sc_app *a)
         save_dataset(a);
         render_band(a, &a->ds[a->cur], 0, split, &o);
         render_band(a, &a->ds[swipe_other(a)], split, a->img.w - split, &o);
-        /* A line, so the join is a comparison rather than a coincidence. */
+        /* A line, so the join is a comparison rather than a coincidence.
+         *
+         * Two tones, the same way a grid line and a selection are drawn:
+         * whichever the ground hides, the other still draws a line in the
+         * same place.  One near-white column was invisible against the light
+         * end of a colormap, which is the worst place to lose it -- the line
+         * is what says where one dataset stops and the other starts, and
+         * without it a swipe reads as one picture with a seam in the data. */
         for (y = 0; y < a->img.h; y++) {
             uint8_t *p = a->img.rgb + ((size_t)y * a->img.w + split) * 3;
+
             p[0] = 235; p[1] = 235; p[2] = 238;
+            if (split + 1 < a->img.w) {
+                p[3] = 0; p[4] = 0; p[5] = 0;
+            }
         }
         /* Two datasets side by side are two surfaces, as ternary is three.
            The grid still applies; contours would need saying which side
