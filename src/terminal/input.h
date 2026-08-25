@@ -14,7 +14,8 @@ typedef enum {
     SC_EV_MOUSE,
     SC_EV_PIXELSIZE,  /* reply to the window size query        */
     SC_EV_GRAPHICS,   /* reply to the Kitty graphics query     */
-    SC_EV_DA          /* reply to Send Device Attributes (DA1) */
+    SC_EV_DA,         /* reply to Send Device Attributes (DA1) */
+    SC_EV_NAME        /* reply to XTVERSION: the terminal names itself */
 } sc_ev_kind;
 
 enum {
@@ -47,7 +48,8 @@ typedef struct {
     int        px_w, px_h;
     int        ok;        /* SC_EV_GRAPHICS: the terminal said OK
                              SC_EV_DA:       it listed Sixel support   */
-    char       text[32];  /* SC_EV_GRAPHICS: its reply, e.g. "EINVAL"  */
+    char       text[64];  /* SC_EV_GRAPHICS: its reply, e.g. "EINVAL"
+                             SC_EV_NAME:     e.g. "WezTerm 20240203-..." */
 } sc_input_event;
 
 #define SC_INPUT_BUF 256

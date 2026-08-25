@@ -190,6 +190,14 @@ static void render_stats(sc_app *a, sc_buf *out)
         sc_buf_printf(out, "    %llu bytes of frames never left this "
                            "process\n",
                       (unsigned long long)sc_console_write_dropped());
+    /* What the terminal called itself when asked, which is a different and
+       better thing than what the environment claims -- it comes from the
+       terminal on the other end of the wire, and it crosses an ssh
+       connection.  Listed first for that reason: when both are here and they
+       disagree, this is the one to believe. */
+    sc_buf_printf(out, "    says it is %.40s%s\n",
+                  a->caps.name[0] ? a->caps.name : "(did not answer)",
+                  strlen(a->caps.name) > 40 ? ">" : "");
     /* Clipped for the same reason as the two above: the value is somebody
        else's to choose and the window is eighty columns wide. */
     sc_buf_printf(out, "    TERM_PROGRAM=%.32s%s  WT_SESSION=%s\n",
@@ -357,6 +365,11 @@ void log_stats(sc_app *a)
  * The text is generated rather than stored so that the help and the command
  * table cannot disagree; the cost is a few kilobytes of formatting, paid when
  * the panel opens or the window changes width. */
+int help_is_live(const sc_app *a)
+{
+    return a->help_kind == SC_HELP_STATS || a->help_kind == SC_HELP_MESSAGES;
+}
+
 void render_help(sc_app *a)
 {
     sc_buf raw;
@@ -818,8 +831,18 @@ static void draw_help(sc_app *a, sc_buf *out)
     sc_term_clear(out);
 
     /* The text was wrapped to this width when the topic was opened; a resize
-       since then means doing it again. */
-    if (a->help_width != a->term.cols - 2) render_help(a);
+       since then means doing it again.
+     *
+     * The two diagnostic panels are wrapped again every frame regardless,
+     * because they describe a system that is still moving and a snapshot of
+     * one is not a diagnostic -- it is a claim about a moment nobody can see
+     * any more.  `rv --cmd stats` opened one before the terminal had been
+     * probed, and it sat on screen saying the terminal had answered nothing
+     * while the log, four lines later, recorded exactly what it answered.
+     * Rewrapping a few kilobytes of text costs nothing beside the frame it
+     * is drawn in. */
+    if (a->help_width != a->term.cols - 2 || help_is_live(a))
+        render_help(a);
 
     while (p < end && row <= rows) {
         const char *nl = memchr(p, '\n', (size_t)(end - p));

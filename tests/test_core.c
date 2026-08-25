@@ -1051,6 +1051,38 @@ static void test_input(void)
     sc_input_init(&in);
     sc_input_feed(&in, "\x1b_Xhello\x1b\\" "z", 11);
     CHECK(sc_input_next(&in, &ev) && ev.kind == SC_EV_KEY && ev.ch == 'z');
+
+    /* The XTVERSION reply: the terminal naming itself, ESC P > | NAME ST.
+       It matters because it is the only name that crosses an ssh connection
+       -- TERM_PROGRAM does not -- and it is what chooses the iTerm2 protocol
+       when there is no environment to go on.  The literal below is what
+       WezTerm answered through ConPTY, copied from a run. */
+    sc_input_init(&in);
+    sc_input_feed(&in, "\x1bP>|WezTerm 20240203-110809-5046fc22\x1b\\" "z", 41);
+    CHECK(sc_input_next(&in, &ev) && ev.kind == SC_EV_NAME);
+    CHECK(strcmp(ev.text, "WezTerm 20240203-110809-5046fc22") == 0);
+    CHECK(sc_input_next(&in, &ev) && ev.kind == SC_EV_KEY && ev.ch == 'z');
+
+    /* Terminated with BEL rather than ST, which is legal and is what some
+       terminals send. */
+    sc_input_init(&in);
+    sc_input_feed(&in, "\x1bP>|contour 0.4\x07" "z", 17);
+    CHECK(sc_input_next(&in, &ev) && ev.kind == SC_EV_NAME);
+    CHECK(strcmp(ev.text, "contour 0.4") == 0);
+    CHECK(sc_input_next(&in, &ev) && ev.kind == SC_EV_KEY && ev.ch == 'z');
+
+    /* An empty name is still an answer, and must not read as a key. */
+    sc_input_init(&in);
+    sc_input_feed(&in, "\x1bP>|\x1b\\" "z", 7);
+    CHECK(sc_input_next(&in, &ev) && ev.kind == SC_EV_NAME);
+    CHECK(ev.text[0] == 0);
+    CHECK(sc_input_next(&in, &ev) && ev.kind == SC_EV_KEY && ev.ch == 'z');
+
+    /* Any other DCS is still skipped -- a DECRQSS answer, for instance, which
+       is what the round-trip probe in `passthru` sends. */
+    sc_input_init(&in);
+    sc_input_feed(&in, "\x1bP1$r0m\x1b\\" "z", 11);
+    CHECK(sc_input_next(&in, &ev) && ev.kind == SC_EV_KEY && ev.ch == 'z');
 }
 
 /* ---------------------------------------------------------------- render */

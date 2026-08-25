@@ -161,6 +161,26 @@ photograph, and they need different backends -- iTerm2 and Sixel respectively --
 both chosen without being told. An SSH session is still unverified, and is where
 the capability probe has the least to go on.
 
+The reason it has least to go on is now fixed, which is the part that could be
+done without a second machine. Over ssh there is no `TERM_PROGRAM`, and the
+iTerm2 backend was chosen from `TERM_PROGRAM` alone -- so a WezTerm user
+reaching this program over ssh got quadrants from a terminal that draws images
+perfectly well. The probe now also asks **XTVERSION** (`CSI > 0 q`), which the
+terminal answers with its own name, and a reply to a question crosses a wire
+that an environment variable does not.
+
+| | XTVERSION reply | device attributes |
+|---|---|---|
+| WezTerm | `WezTerm 20240203-110809-5046fc22` | no Sixel |
+| Windows Terminal | no reply | Sixel present |
+
+Measured through ConPTY with `passthru`, which now asks it. The two targets are
+cleanly told apart by evidence that comes from the terminal, with no
+environment involved at all -- and with `TERM_PROGRAM` and `WT_SESSION` both
+cleared, WezTerm is still identified and still draws, photographed. What
+remains unverified is a real ssh session end to end, which needs a second
+machine or key-based login to this one.
+
 ### Phase B — Real data
 
 *The step that turns a demo into a tool: open files we did not write.*

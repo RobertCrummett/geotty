@@ -53,6 +53,15 @@ typedef struct {
     int graphics;    /* acknowledged the Kitty graphics query         */
     int sixel;       /* listed Sixel among its device attributes      */
     int px_w, px_h;  /* text area in pixels, 0 if that went unanswered */
+    /* What the terminal called itself in answer to XTVERSION, empty if it
+       did not answer.  Worth having because the alternative is TERM_PROGRAM,
+       and an environment variable is not a property of the terminal: it is
+       inherited by every child process, so it names the terminal you were
+       in, and it does not cross an ssh connection at all.  Measured through
+       ConPTY: WezTerm answers "WezTerm 20240203-110809-5046fc22", Windows
+       Terminal does not answer (and does not need to -- it advertises Sixel
+       in its device attributes, which settles the choice anyway). */
+    char name[64];
 } sc_term_caps;
 
 /* Asks what the terminal supports and waits briefly for the answers.

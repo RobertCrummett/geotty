@@ -185,6 +185,55 @@ static void device_attributes(void)
     say("");
 }
 
+/* --------------------------------------------------------- xtversion */
+
+/* Asks the terminal to name itself: `CSI > 0 q`, answered with
+   `DCS > | NAME ST`.
+ *
+ * Worth knowing because the viewer's other way of learning the terminal's
+ * name is TERM_PROGRAM, and an environment variable is not a property of the
+ * terminal.  It is inherited by every child process, so it says what terminal
+ * you *were* in; and it does not cross an ssh connection at all, which is
+ * exactly the case where the viewer has least to go on and falls back to
+ * drawing with characters.  A reply here comes from the terminal on the other
+ * end of the wire, whatever the environment says.
+ *
+ * The reply is DCS, which is the class ConPTY is known to drop in the
+ * outbound direction -- so whether it survives *inbound* is a measurement and
+ * not a deduction, and it is the whole point of asking here. */
+static void xtversion(void)
+{
+    sc_buf out;
+    const char *p, *q;
+
+    memset(&out, 0, sizeof out);
+    drain();
+    sc_buf_puts(&out, "\x1b[>0q");
+    sc_buf_puts(&out, "\x1b[c");            /* the same fence as above */
+    emit(&out);
+    sc_buf_free(&out);
+
+    say("");
+    say("xtversion -- does the terminal name itself?");
+    if (!await("\x1bP>|", 400)) {
+        say("  CSI > 0 q   %s",
+            await("\x1b[?", 100) ? "no reply (but it answered the fence)"
+                                : "silent (it answered nothing)");
+        say("  -- so the terminal cannot be identified except by environment");
+        say("");
+        return;
+    }
+    p = find(g_in.data, g_in.len, "\x1bP>|");
+    if (!p) { say("  CSI > 0 q   no reply"); say(""); return; }
+    p += 4;
+    for (q = p; (size_t)(q - g_in.data) < g_in.len && *q != '\x1b' &&
+                *q != '\x07'; q++)
+        ;
+    say("  CSI > 0 q   %.*s", (int)(q - p), p);
+    say("  -- a name that arrives over ssh, where TERM_PROGRAM does not");
+    say("");
+}
+
 /* ------------------------------------------------------- window geometry */
 
 /* The three geometry queries, and who answers them.
@@ -453,6 +502,7 @@ int main(void)
         round_trip(APCQ, sizeof APCQ - 1, "\x1b_G"));
 
     device_attributes();
+    xtversion();
     geometry();
 
     say("");

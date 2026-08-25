@@ -43,6 +43,14 @@ void fit_view(sc_app *a);
    shape it is.  See the comment on the definition in draw.c. */
 void relayout_view(sc_app *a, int w, int h);
 
+/* The name of the backend the automatic choice lands on, given what the
+   terminal said and what the environment claims.  Exposed because the
+   decision is worth testing without a terminal to have it in: the inputs are
+   a device-attributes reply, an XTVERSION reply, and two environment
+   variables, and every combination of those is a machine somebody is
+   sitting at. */
+const char *auto_backend(const sc_app *a);
+
 /* The selection, ordered, in raster samples. */
 void region_box(const sc_app *a, double *x0, double *y0,
                 double *x1, double *y1);
@@ -57,6 +65,13 @@ int  line_samples(sc_app *a, float *out, int n);
    lines.  Called when a topic is opened and again when the window changes
    width, since what is wrapped depends on it. */
 void render_help(sc_app *a);
+
+/* Whether the panel now open describes something that is still moving, and
+   so has to be rebuilt for every frame rather than wrapped once when it was
+   opened.  The manual is fixed text; the diagnostics and the message list are
+   not.  A stale diagnostic is worse than no diagnostic -- see the comment in
+   draw_help. */
+int help_is_live(const sc_app *a);
 
 /* Composes and emits one frame. */
 void draw_frame(sc_app *a);

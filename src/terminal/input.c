@@ -258,6 +258,26 @@ int sc_input_next(sc_input *in, sc_input_event *ev)
                         consume(in, end);
                         return 1;
                     }
+                    /* And the one DCS: the XTVERSION reply,
+                       ESC P > | <name> ST.  It is the terminal naming
+                       itself, in answer to a question -- which is a
+                       different thing from TERM_PROGRAM naming the terminal
+                       somebody started this one from, and unlike an
+                       environment variable it crosses an ssh connection. */
+                    if (in->buf[1] == 'P' && i >= 4 && in->buf[2] == '>' &&
+                        in->buf[3] == '|') {
+                        int n = i - 4;
+
+                        if (n < 0) n = 0;
+                        if (n > (int)sizeof ev->text - 1)
+                            n = (int)sizeof ev->text - 1;
+                        memset(ev, 0, sizeof *ev);
+                        ev->kind = SC_EV_NAME;
+                        memcpy(ev->text, in->buf + 4, (size_t)n);
+                        ev->text[n] = 0;
+                        consume(in, end);
+                        return 1;
+                    }
                     consume(in, end);
                     goto again;
                 }

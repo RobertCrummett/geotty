@@ -4570,6 +4570,119 @@ static void test_first_layout(void)
     sc_app_close(&a);
 }
 
+/* A diagnostic that is a snapshot is not a diagnostic.
+ *
+ * The manual is fixed text: it is wrapped once when a topic is opened and
+ * again only if the window changes width.  The diagnostics panel and the
+ * message list are not fixed -- they describe a system that is still moving.
+ * `rv --cmd stats` opens the panel before the terminal has been probed, and
+ * it sat there saying "query answered no" while the log, four lines later,
+ * recorded the terminal's answer and its name.  Photographed both ways. */
+static void test_live_panels(void)
+{
+    sc_app a;
+
+    sc_test_group("panels that go stale");
+
+    if (open_app(&a) != 0) return;
+
+    CHECK(sc_app_command(&a, "stats") == 0);
+    CHECK(help_is_live(&a));
+
+    CHECK(sc_app_command(&a, "messages") == 0);
+    CHECK(help_is_live(&a));
+
+    /* The manual does not change under anybody, so it is wrapped once. */
+    CHECK(sc_app_command(&a, "help keys") == 0);
+    CHECK(!help_is_live(&a));
+    CHECK(sc_app_command(&a, "help") == 0);
+    CHECK(!help_is_live(&a));
+
+    /* And a rebuild really does pick up what has happened since.  The line
+       count alone would not have shown it: an empty list says "nothing yet",
+       so the first message replaces a line rather than adding one -- which is
+       exactly the kind of assertion that passes whatever the code does. */
+    CHECK(sc_app_command(&a, "messages") == 0);
+    CHECK(!memmem_ascii(a.help.data, a.help.len, "cell 10x20"));
+    a.term.cell_w = 10;
+    a.term.cell_h = 20;
+    CHECK(sc_app_command(&a, "cell") == 0);
+    render_help(&a);
+    CHECK(memmem_ascii(a.help.data, a.help.len, "cell 10x20"));
+
+    sc_app_close(&a);
+}
+
+/* Which backend the viewer picks, given what it was able to learn.
+ *
+ * Four inputs, and every combination of them is a machine somebody is sitting
+ * at: the Sixel bit in the device attributes, the name the terminal gives when
+ * asked (XTVERSION), TERM_PROGRAM, and WT_SESSION.  The first two come from
+ * the terminal, in answer to questions; the last two are environment, and
+ * environment is inherited -- it says what terminal you *were* in, and it does
+ * not cross an ssh connection at all.
+ *
+ * That last point is the whole reason XTVERSION is asked.  Over ssh there is
+ * no TERM_PROGRAM, and the viewer used to fall back to drawing with characters
+ * in a terminal that draws images perfectly well.  Measured through ConPTY:
+ * WezTerm answers "WezTerm 20240203-110809-5046fc22" and Windows Terminal does
+ * not answer at all. */
+static void test_backend_choice(void)
+{
+    sc_app a;
+
+    sc_test_group("which backend, and why");
+
+    if (open_app(&a) != 0) return;
+
+    putenv_("TERM_PROGRAM=");
+    putenv_("WT_SESSION=");
+    memset(&a.caps, 0, sizeof a.caps);
+    a.caps.answered = 1;
+
+    /* An advertised capability beats everything: Sixel is announced by the
+       terminal in reply to a question, and there is nothing stale about it. */
+    a.caps.sixel = 1;
+    CHECK(strcmp(auto_backend(&a), "sixel") == 0);
+    snprintf(a.caps.name, sizeof a.caps.name, "WezTerm 20240203-110809");
+    CHECK(strcmp(auto_backend(&a), "sixel") == 0);
+
+    /* No Sixel, but the terminal named itself, and the name is one whose
+       iTerm2 images we have seen draw.  This is the ssh case. */
+    a.caps.sixel = 0;
+    CHECK(strcmp(auto_backend(&a), "iterm") == 0);
+    snprintf(a.caps.name, sizeof a.caps.name, "iTerm2 3.5.0");
+    CHECK(strcmp(auto_backend(&a), "iterm") == 0);
+
+    /* A terminal that named itself something else has told us it is not
+       WezTerm, which is different from telling us nothing.  Characters. */
+    snprintf(a.caps.name, sizeof a.caps.name, "xterm(389)");
+    CHECK(strcmp(auto_backend(&a), "quadrant") == 0);
+
+    /* It told us nothing, so the environment is all there is. */
+    a.caps.name[0] = 0;
+    CHECK(strcmp(auto_backend(&a), "quadrant") == 0);
+    putenv_("TERM_PROGRAM=WezTerm");
+    CHECK(strcmp(auto_backend(&a), "iterm") == 0);
+
+    /* And the trap the environment sets: Windows Terminal started from a
+       WezTerm shell inherits TERM_PROGRAM=WezTerm and does not implement the
+       protocol it names.  WT_SESSION is the only thing that gives it away --
+       it does not answer XTVERSION either. */
+    putenv_("WT_SESSION=some-guid");
+    CHECK(strcmp(auto_backend(&a), "quadrant") == 0);
+
+    /* Unless the terminal itself speaks up, in which case the environment
+       does not get a vote.  A WezTerm reply through a WT_SESSION that was
+       inherited from somewhere is still a WezTerm. */
+    snprintf(a.caps.name, sizeof a.caps.name, "WezTerm 20240203-110809");
+    CHECK(strcmp(auto_backend(&a), "iterm") == 0);
+
+    putenv_("TERM_PROGRAM=");
+    putenv_("WT_SESSION=");
+    sc_app_close(&a);
+}
+
 /* A backend that cannot draw here should say so.
  *
  * The automatic choice always picks one that works, so this is only ever
@@ -4635,6 +4748,8 @@ void sc_tests_interaction(void)
 
     test_datasets();
     test_first_layout();
+    test_backend_choice();
+    test_live_panels();
     test_blind_backend();
     test_pan_zoom();
     test_appearance();

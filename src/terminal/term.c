@@ -147,6 +147,12 @@ void sc_term_probe(sc_term *t, sc_term_caps *caps, int timeout_ms)
     sc_input_init(&in);
 
     sc_gfx_kitty_query(&q);
+    /* XTVERSION, before the pixel query: both are answered by the terminal
+       rather than by ConPTY, so this reply arrives in the same breath as the
+       pixel size and is in hand before the probe stops on "both answers in".
+       A terminal that does not implement it ignores it silently -- measured
+       in Windows Terminal, which answers the fence and not this. */
+    sc_buf_puts(&q, "\x1b[>0q");        /* XTVERSION: name yourself */
     sc_buf_puts(&q, "\x1b[14t");        /* text area in pixels */
     sc_buf_puts(&q, "\x1b[c");          /* DA1: the backstop   */
     sc_log("probe: asking, %dx%d cells, timeout %d ms",
@@ -173,6 +179,10 @@ void sc_term_probe(sc_term *t, sc_term_caps *caps, int timeout_ms)
             if (ev.kind == SC_EV_GRAPHICS) {
                 sc_log("probe: kitty graphics reply, ok=%d", ev.ok);
                 caps->graphics = ev.ok;
+            } else if (ev.kind == SC_EV_NAME) {
+                snprintf(caps->name, sizeof caps->name, "%s", ev.text);
+                caps->answered = 1;
+                sc_log("probe: terminal names itself %s", caps->name);
             } else if (ev.kind == SC_EV_PIXELSIZE) {
                 caps->px_w = ev.px_w;
                 caps->px_h = ev.px_h;

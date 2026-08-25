@@ -2467,13 +2467,38 @@ static int terminal_is_wt(void)
     return getenv("WT_SESSION") != NULL;
 }
 
-/* TERM_PROGRAM is the terminal naming itself, which is the closest thing to a
-   capability query the iTerm2 protocol has: there is nothing to ask, because
-   a terminal that ignores the sequence stays silent. */
-static int terminal_draws_osc_images(void)
+/* Whether the terminal draws iTerm2 inline images.
+ *
+ * There is nothing to ask about the protocol itself -- a terminal that
+ * ignores OSC 1337 stays silent, and silence is what success looks like too.
+ * So the question becomes which terminal this is, and there are two ways to
+ * find out.
+ *
+ * The good one is XTVERSION: `CSI > 0 q`, answered by the terminal with its
+ * own name.  It is a reply to a question, so it describes the terminal on the
+ * other end of the wire whatever the environment says, and it crosses an ssh
+ * connection.  Measured through ConPTY: WezTerm answers "WezTerm 20240203-..."
+ * and Windows Terminal does not answer at all.
+ *
+ * The fallback is TERM_PROGRAM, which is not a property of the terminal: it
+ * is inherited by every child process, so it names the terminal you *were*
+ * in -- start Windows Terminal from a WezTerm shell and it arrives claiming
+ * to be WezTerm, and the iTerm2 protocol it does not implement draws a black
+ * screen.  Hence the WT_SESSION check beside it, and hence preferring the
+ * terminal's own answer whenever there is one. */
+static int terminal_draws_osc_images(const sc_app *a)
 {
-    const char *prog = getenv("TERM_PROGRAM");
+    const char *prog;
 
+    if (a->caps.name[0]) {
+        /* It named itself, so believe it and stop guessing -- including when
+           the name is one we do not recognise, which is a terminal that has
+           told us it is not WezTerm rather than one we know nothing about. */
+        return strncmp(a->caps.name, "WezTerm", 7) == 0 ||
+               strncmp(a->caps.name, "iTerm2", 6) == 0;
+    }
+
+    prog = getenv("TERM_PROGRAM");
     return !terminal_is_wt() && prog &&
            (strcmp(prog, "WezTerm") == 0 || strcmp(prog, "iTerm.app") == 0);
 }
@@ -2492,10 +2517,10 @@ static int terminal_draws_osc_images(void)
    none.  The risk that used to argue for half-blocks belongs to sextants: the
    quadrants are Block Elements from Unicode 1.0, and Windows Terminal draws
    them (and tofus every sextant) in a photograph taken for this. */
-static const char *auto_backend(const sc_app *a)
+const char *auto_backend(const sc_app *a)
 {
     if (a->caps.sixel) return "sixel";
-    if (terminal_draws_osc_images()) return "iterm";
+    if (terminal_draws_osc_images(a)) return "iterm";
     return "quadrant";
 }
 
@@ -2565,8 +2590,9 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
            blocks" is the single most common thing to have to work out from
            somebody else's machine, and every input to the decision is here. */
         sc_log("gfx: chose %s -- sixel=%d answered=%d graphics=%d "
-               "TERM_PROGRAM=%s WT_SESSION=%s",
+               "name=%s TERM_PROGRAM=%s WT_SESSION=%s",
                g->name, a->caps.sixel, a->caps.answered, a->caps.graphics,
+               a->caps.name[0] ? a->caps.name : "(no reply)",
                prog ? prog : "(unset)", is_wt ? "set" : "(unset)");
         a->gfx->destroy(a->gfx);
         a->gfx = g;
@@ -2577,7 +2603,7 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
         const char *more = is_wt ? "" : " (:gfx sextant for 50% more detail)";
         if (a->caps.sixel)
             status(a, "no Kitty graphics here; using Sixel");
-        else if (terminal_draws_osc_images())
+        else if (terminal_draws_osc_images(a))
             status(a, "no Kitty graphics here; using the iTerm2 protocol");
         else if (a->caps.answered)
             status(a, "no pixel graphics here; drawing with quadrants%s", more);
