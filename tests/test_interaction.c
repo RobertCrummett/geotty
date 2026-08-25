@@ -1253,6 +1253,99 @@ static void test_all_nodata(void)
  * rows - 1, a fit that divides by the height, overlays that want a corner --
  * has a zero or a one in it at these sizes.  Run under ASan this is also the
  * check that nothing steps outside a one-pixel framebuffer. */
+/* Nothing a user can type may be undocumented.
+ *
+ * The commands topic is already checked against the command table, but the
+ * key table is a hand-written list and the keys themselves live in a switch.
+ * A key added to the switch and forgotten in the table is invisible: it works,
+ * and no manual mentions it, and the only way to find it is to have been there
+ * when it was written.
+ *
+ * So ask the program instead of reading it.  Press every printable character
+ * at a fresh app and see whether anything observable moved; if it did, that
+ * character has to appear somewhere in the key table. */
+static unsigned app_fingerprint(const sc_app *a)
+{
+    unsigned h = 2166136261u;
+    const unsigned char *p;
+    size_t i;
+
+#define MIX(v) do {                                                     \
+        double  d_ = (double)(v);                                       \
+        p = (const unsigned char *)&d_;                                 \
+        for (i = 0; i < sizeof d_; i++) h = (h ^ p[i]) * 16777619u;     \
+    } while (0)
+
+    MIX(a->view.cx); MIX(a->view.cy); MIX(a->view.scale); MIX(a->view.par);
+    MIX(a->vmin); MIX(a->vmax); MIX(a->invert);
+    MIX(a->clip_lo); MIX(a->clip_hi);
+    MIX((double)(size_t)a->cmap);
+    MIX(a->panel); MIX(a->help_top); MIX(a->help_kind);
+    MIX(a->colorbar); MIX(a->hist); MIX(a->swipe); MIX(a->swipe_at);
+    MIX(a->diff); MIX(a->cur); MIX(a->quit);
+    MIX(a->visual); MIX(a->line_mode);
+    MIX(a->anchor_x); MIX(a->anchor_y); MIX(a->cur_x); MIX(a->cur_y);
+    MIX(a->count); MIX(a->pending_op); MIX(a->cmd_mode); MIX(a->cmdlen);
+    MIX(a->readout_latlon); MIX(a->nmsg);
+    MIX(a->probe_sx); MIX(a->probe_sy);
+#undef MIX
+    return h;
+}
+
+static void test_every_key_documented(void)
+{
+    sc_buf table;
+    int    n, ch, acted;
+    const sc_key_doc *keys_doc = sc_key_table(&n);
+    int    i;
+
+    sc_test_group("nothing typeable is undocumented");
+
+    /* The table, flattened, so a character can be looked for in it. */
+    memset(&table, 0, sizeof table);
+    for (i = 0; i < n; i++) {
+        sc_buf_puts(&table, keys_doc[i].keys);
+        sc_buf_puts(&table, " ");
+    }
+    sc_buf_append(&table, "", 1);
+    CHECK(n > 10);
+
+    write_ramp(TMPFILE, 64, 64);
+
+    for (ch = 33, acted = 0; ch < 127; ch++) {
+        sc_app    a;
+        unsigned  before, after;
+        char      one[2];
+
+        /* Digits are counts, documented once as "5j  12l" rather than ten
+           times, so they are not looked for individually. */
+        if (ch >= '0' && ch <= '9') continue;
+
+        if (open_app(&a) != 0) return;
+        before = app_fingerprint(&a);
+        one[0] = (char)ch;
+        one[1] = 0;
+        keys(&a, one);
+        after = app_fingerprint(&a);
+
+        if (after != before || a.status[0]) {
+            acted++;
+            if (!strchr(table.data, ch))
+                printf("  '%c' does something and is in no key table row\n", ch);
+            CHECK(strchr(table.data, ch) != NULL);
+        }
+        sc_app_close(&a);
+    }
+
+    /* And the sweep has to have found keys at all, or it is asserting
+       nothing.  Removing one row from the table makes it fail, which is how
+       this number was checked rather than assumed. */
+    CHECK(acted > 20);
+
+    sc_buf_free(&table);
+    remove(TMPFILE);
+}
+
 static void test_tiny_windows(void)
 {
     static const struct { int cols, rows; } SIZE[] = {
@@ -3474,6 +3567,7 @@ void sc_tests_interaction(void)
     test_sextant_chart();
     test_sextant();
     test_all_nodata();
+    test_every_key_documented();
     test_tiny_windows();
     test_clipping();
     test_palette_runs();

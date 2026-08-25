@@ -305,6 +305,13 @@ by `rv --help TOPIC` to standard output, which is what makes it useful to a
 script and to an agent that has no terminal to draw on. Done when nothing a
 user can type is undocumented, checked by a test rather than by eye.
 
+That last clause was half met for a while: a test checked every *command*
+against the commands topic, and nothing checked the keys, which are a
+hand-written table beside a switch. Now every printable character is pressed
+at a fresh app, and one that moves any observable state has to appear in the
+key table. It passed first time -- and was then checked by deleting a row and
+watching it name the key.
+
 **E3 -- Completion.** `:cma` resolves to `:cmap` when unambiguous, Tab
 completes, and an ambiguous prefix lists what it could have meant. The same
 rule for help topics. Done when every command has a shortest unambiguous

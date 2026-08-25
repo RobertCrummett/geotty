@@ -98,6 +98,18 @@ through the real parser into the real handlers:
   emits no foreground at all; that two colours in a cell survive exactly; and
   that a grid whose size is not a multiple of the cell reads nothing out of
   bounds
+- that nothing typeable is undocumented, asked of the program rather than read
+  out of it. The commands topic is already checked against the command table,
+  but the key table is a hand-written list while the keys themselves live in a
+  switch, so a key added to one and forgotten in the other works and is
+  mentioned nowhere. Every printable character is pressed at a fresh app and a
+  fingerprint of the observable state -- view, contrast, colormap, panel,
+  selection, pending operator, command line, message count -- is compared
+  before and after; a character that moved anything must appear somewhere in
+  the key table. Digits are skipped, being counts and documented once as
+  '5j  12l'. The sweep is required to find more than twenty keys, or it would
+  be asserting nothing, and it was checked by deleting one row from the table
+  and watching it fail on that key by name
 - windows nobody would choose: 1x1, 2x1, 1x25, 80x1, 200x1 and six more.
   People drag windows small, tile them into a corner and split a terminal four
   ways, and every one of those arrives as a cols/rows pair the layout has
