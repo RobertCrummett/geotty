@@ -427,7 +427,7 @@ sees 1600x900, because that would be 1600x450 character cells:
 |---|---|---|
 | kitty, 1760x989 | 2.2 ms | 6814 KB |
 | iterm, 1760x989 | 6.7 ms | 6801 KB |
-| sixel, 1200x580 | 6.2 ms | 436 KB |
+| sixel, 1200x580 | 5.2 ms | 436 KB |
 | sextant, 316x129 | 0.8 ms | 109 KB |
 | quadrant, 316x86 | 0.5 ms | 75 KB |
 | ansi, 158x86 | 0.7 ms | 145 KB |

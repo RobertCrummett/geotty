@@ -323,7 +323,7 @@ Encoding the frame is separate from rendering it, and `--gfx` times that too:
 |------------|---------|-----------------|-----------------------|
 | kitty      |  2.7 ms | 8.0 MB          | 1896x1075             |
 | iterm      |  7.7 ms | 8.0 MB          | 1896x1075             |
-| sixel      | 15.0 ms | 0.9 MB          | 1896x1075, 101 levels |
+| sixel      | 13.2 ms | 0.9 MB          | 1896x1075, 101 levels |
 | sextant    |  0.8 ms | 0.11 MB         | 316x129               |
 | quadrant   |  0.5 ms | 0.07 MB         | 316x86                |
 | half-block |  0.7 ms | 0.15 MB         | 158x86                |

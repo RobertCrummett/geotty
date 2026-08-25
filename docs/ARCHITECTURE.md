@@ -246,7 +246,7 @@ cells -- a text backend never sees 1896x1075, because that would be 1896 by
 |------------|---------|-----------------|-----------------------|
 | kitty      |  2.7 ms | 8.0 MB          | 1896x1075             |
 | iterm      |  7.7 ms | 8.0 MB          | 1896x1075             |
-| sixel      | 15.0 ms | 0.9 MB          | 1896x1075, 101 levels |
+| sixel      | 13.2 ms | 0.9 MB          | 1896x1075, 101 levels |
 | sextant    |  0.8 ms | 0.11 MB         | 316x129               |
 | quadrant   |  0.5 ms | 0.07 MB         | 316x86                |
 | half-block |  0.7 ms | 0.15 MB         | 158x86                |
@@ -256,7 +256,7 @@ Sixel costs real work: the frame must be reduced to a 256-colour palette and
 then emitted once per colour per six-row band. It repays that with an order of
 magnitude fewer bytes, which matters when the terminal has to parse them.
 
-Two things made the Sixel encoder fast enough to use. Colour components are
+Three things made the Sixel encoder fast enough to use. Colour components are
 quantised through a 256-entry lookup table rather than three divisions per
 pixel. More importantly, each band is turned into a list of (column, colour)
 entries and counting-sorted by colour, instead of scanning every colour's full
@@ -264,6 +264,17 @@ column span: a colour's span often stretches across most of a band while the
 colour appears in only a handful of columns, and scanning the span was two
 thirds of the time. Together those took a frame from 27 ms to 16 ms with
 byte-identical output.
+
+The third was to *remove* an optimisation. The palette pass used to skip the
+hash when a pixel repeated the previous colour, and deleting that check made
+the pass 15% faster — 6.2 ms a frame to 5.3 at the size Windows Terminal
+actually uses. Remembering the last colour is a loop-carried dependency, and
+the chain it sits in — three table lookups, a multiply, a dependent load from
+the hash — is long enough that serialising the iterations costs more than the
+branch saves. It is not free everywhere: magnified twenty times, where one
+sample covers twenty pixels, the run cache was worth 1.2 ms against 1.5. But
+that case is already four times cheaper, so the trade improves the frame that
+was near the budget and slightly worsens one that never was.
 
 The three text backends are cheap because they draw thousands of pixels where
 the others draw two million. Among them there is barely a trade at all: the
