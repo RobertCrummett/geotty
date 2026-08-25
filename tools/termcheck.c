@@ -129,17 +129,41 @@ int main(int argc, char **argv)
     uint8_t *rgb = NULL;
     int rgb_w = 0, rgb_h = 0;
     const char *gfx_name = NULL;
+    /* Every input decoded, kept so that a script can read what the terminal
+       actually sent rather than a photograph of it.  Sixteen is more than any
+       check needs and less than a scroll of noise. */
+    const char *report_path = NULL;
+    char        seen[16][128];
+    int         nseen = 0;
     char last[128] = "(press keys; q quits)";
     char draw_reply[64] = "(none yet)";
     int quit = 0, replied = 0, frames = 0;
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--gfx") == 0 && i + 1 < argc) gfx_name = argv[++i];
+        else if (strcmp(argv[i], "--report") == 0 && i + 1 < argc)
+            report_path = argv[++i];
         else if (strcmp(argv[i], "--help") == 0) {
             puts("usage: termcheck "
-                 "[--gfx kitty|sixel|iterm|sextant|quadrant|ansi]");
+                 "[--gfx kitty|sixel|iterm|sextant|quadrant|ansi] "
+                 "[--report FILE]");
+            puts("");
+            puts("  --report FILE  writes the cell size, the terminal's name");
+            puts("                 and every input it decoded, so a script");
+            puts("                 can check the mouse and the keyboard");
+            puts("                 without a photograph.");
             return 0;
         }
+    }
+
+    /* Also from the environment, because that is the one channel that
+       survives being passed through `cmd /c` inside a terminal launcher: a
+       quoted path as an argument comes out the far side with its quotes
+       nested and the program never starts.  matrix.ps1 already hands
+       SCINTILLA_LOG down the same way. */
+    if (!report_path) {
+        const char *e = getenv("SCINTILLA_TERMCHECK_REPORT");
+        if (e && *e) report_path = e;
     }
 
     gfx = sc_gfx_create(gfx_name);
@@ -227,8 +251,11 @@ int main(int argc, char **argv)
             while (sc_input_next(&in, &ev)) {
                 /* A per-frame graphics reply has its own line; it must not
                    push the user's own keystrokes off the input line. */
-                if (ev.kind != SC_EV_GRAPHICS)
+                if (ev.kind != SC_EV_GRAPHICS) {
                     describe(last, sizeof last, &ev);
+                    if (nseen < (int)(sizeof seen / sizeof seen[0]))
+                        snprintf(seen[nseen++], sizeof seen[0], "%s", last);
+                }
                 if (ev.kind == SC_EV_PIXELSIZE) {
                     replied = 1;
                     sc_term_set_pixel_size(&term, ev.px_w, ev.px_h);
@@ -292,5 +319,26 @@ int main(int argc, char **argv)
     printf("names itself: %s\n",
            caps.name[0] ? caps.name
                         : "no reply to XTVERSION (CSI > 0 q)");
+
+    /* The same facts in a shape a script can read.  A photograph is the right
+       evidence for "did it draw"; it is the wrong evidence for "what did the
+       terminal send", which is text and should arrive as text. */
+    if (report_path) {
+        FILE *f = fopen(report_path, "wb");
+
+        if (!f) {
+            fprintf(stderr, "termcheck: cannot write %s\n", report_path);
+            return 1;
+        }
+        fprintf(f, "cells %dx%d\n", term.cols, term.rows);
+        fprintf(f, "cell %dx%d\n", term.cell_w, term.cell_h);
+        fprintf(f, "cell-from %s\n", replied ? "terminal" : "guess");
+        fprintf(f, "name %s\n", caps.name[0] ? caps.name : "(no reply)");
+        fprintf(f, "sixel %d\n", caps.sixel);
+        fprintf(f, "kitty %d\n", caps.graphics);
+        fprintf(f, "inputs %d\n", nseen);
+        for (int i = 0; i < nseen; i++) fprintf(f, "input %s\n", seen[i]);
+        fclose(f);
+    }
     return 0;
 }

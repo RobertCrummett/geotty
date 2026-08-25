@@ -8,6 +8,7 @@
 #
 #   tools\shot.ps1 -Command "build\termcheck.exe" -Wait 3
 #   tools\shot.ps1 -Command "build\rv.exe survey.rvr" -Terminal mintty
+#   tools\shot.ps1 -Command "build\termcheck.exe" -Click "300,200"
 #   tools\shot.ps1 -Command "build\rv.exe survey.rvr --gfx sixel" -Keys "q"
 #
 # Prefer rv's own --keys for setting up what is to be photographed:
@@ -40,6 +41,9 @@ param(
     [int]$Rows    = 0,
     [string]$Keys = "",         # sent after the wait, before the capture
     [string]$Resize = "",       # "WxH" in pixels, applied before the capture
+    [string]$Click = "",        # "X,Y" in the window's own pixels, or
+                                # "X,Y,wheelup" / "X,Y,wheeldown";
+                                # several separated by ";"
     [string]$Terminal = "wezterm"   # or "wt", or "mintty"
 )
 
@@ -94,8 +98,14 @@ public class W {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int ht, uint flags);
+    // The mouse is driven the same way a hand drives it, through the system
+    // cursor, because that is the only path that reaches a terminal: there is
+    // no "send a click to this window" that a terminal emulator will honour.
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, int data, IntPtr extra);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int ht, bool repaint);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern IntPtr PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr p);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
@@ -249,6 +259,11 @@ if ($hwnd -eq [IntPtr]::Zero) {
     throw "no new $Terminal window matching class $winclass appeared"
 }
 
+# Loaded here rather than beside the first use: two of the three things this
+# script can do after the wait need it, and one of them used to load it only
+# when the other had already run.
+Add-Type -AssemblyName System.Windows.Forms
+
 Start-Sleep -Seconds $Wait
 
 # Resizing after the program has drawn is the only way to test that it survives
@@ -287,6 +302,18 @@ function Raise-Window([IntPtr]$h) {
         [void][W]::SetForegroundWindow($h)
         Start-Sleep -Milliseconds 250
         if ([W]::GetForegroundWindow() -eq $h) { return }
+        # A window that has gone is a different failure and needs a different
+        # sentence: the raise cannot succeed and never will, and the cause is
+        # almost always the command itself -- a bad argument, a quoting
+        # mistake, a missing exe.  Saying "could not bring it to the
+        # foreground" about a window that no longer exists sends the reader
+        # looking at window management.
+        if (-not [W]::IsWindow($h)) {
+            throw ("the $Terminal window closed before it could be " +
+                   "photographed -- the command it was given probably " +
+                   "failed straight away.  Run it in a terminal by hand: " +
+                   $Command)
+        }
     }
     throw ("could not bring the $Terminal window to the foreground after " +
            "three seconds -- refusing to photograph whatever is on top of it")
@@ -294,10 +321,59 @@ function Raise-Window([IntPtr]$h) {
 
 Raise-Window $hwnd
 
+# Clicks, in the window's own pixels rather than the screen's, so a
+# coordinate written down in a test still means the same place when the window
+# opens somewhere else.  Before -Keys rather than after: the useful order is
+# "do something, then quit", and nothing wants a keystroke that has to precede
+# a click.
+#
+# The system cursor really moves, which is the only way to reach a terminal
+# emulator -- none of them accept a synthesised WM_LBUTTONDOWN from outside.
+# It is put back afterwards, because moving somebody's pointer and leaving it
+# there is rude and because the next capture would inherit it.
+if ($Click) {
+    $rc = New-Object W+R
+    if (-not [W]::GetWindowRect($hwnd, [ref]$rc)) { throw "GetWindowRect failed" }
+    $was = [System.Windows.Forms.Cursor]::Position
+
+    foreach ($one in $Click.Split(";")) {
+        if ($one -notmatch '^\s*(\d+),(\d+)(,(wheelup|wheeldown))?\s*$') {
+            throw ("-Click wants X,Y or X,Y,wheelup or X,Y,wheeldown in " +
+                   "window pixels, several separated by ';' -- got '$one'")
+        }
+        $cx = [int]$Matches[1]
+        $cy = [int]$Matches[2]
+        $wheel = $Matches[4]
+
+        [void][W]::SetCursorPos($rc.Left + $cx, $rc.Top + $cy)
+        Start-Sleep -Milliseconds 250
+        if ($wheel) {
+            # WHEEL, one notch; the sign is the direction.
+            [W]::mouse_event(0x0800, 0, 0,
+                             $(if ($wheel -eq "wheelup") { 120 } else { -120 }),
+                             [IntPtr]::Zero)
+        } else {
+            [W]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)   # LEFTDOWN
+            Start-Sleep -Milliseconds 120
+            [W]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)   # LEFTUP
+        }
+        Start-Sleep -Milliseconds 400
+    }
+    [System.Windows.Forms.Cursor]::Position = $was
+    Start-Sleep -Milliseconds 200
+}
+
 if ($Keys) {
-    Add-Type -AssemblyName System.Windows.Forms
     [System.Windows.Forms.SendKeys]::SendWait($Keys)
     Start-Sleep -Milliseconds 800
+    # Sending q to a program whose job is to quit is a legitimate use of this
+    # -- mousecheck.ps1 does exactly that, so termcheck reaches its own exit
+    # and writes its report -- and there is then nothing left to photograph.
+    # That is the run doing what it was asked, not a failure.
+    if (-not [W]::IsWindow($hwnd)) {
+        Write-Host "window closed after -Keys; no capture taken"
+        exit 0
+    }
     Raise-Window $hwnd
 }
 

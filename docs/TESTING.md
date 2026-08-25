@@ -1116,6 +1116,77 @@ Both fixes landed in commit `3ddec37` rather than in a commit of their own:
 they were sitting uncommitted in a shared tree when another agent staged the
 directory. The test and this entry are the record of what they are.
 
+## Driving the mouse
+
+Mouse reporting was the last part of the terminal layer that had never been
+driven by anything but a hand. The unit tests feed synthetic SGR byte
+sequences to the parser, which proves the parser and nothing about whether a
+click on Windows survives ConPTY at all -- and Kitty graphics and Sixel do
+not, so the question was open rather than obvious.
+
+`tools\mousecheck.ps1` answers it, and takes no photograph. A photograph is
+the right evidence for "did it draw"; it is the wrong evidence for "what did
+the terminal send", which is text and should arrive as text. `termcheck
+--report FILE` writes the cell size, the terminal's name and every input it
+decoded, and the checker reads that.
+
+    tools\mousecheck.ps1                 # WezTerm
+    tools\mousecheck.ps1 -Terminal wt
+    tools\mousecheck.ps1 -Terminal mintty
+
+`shot.ps1` gained `-Click "X,Y"` -- several separated by `;`, and
+`X,Y,wheelup` / `X,Y,wheeldown` -- in the window's own pixels, so a coordinate
+written into a check still means the same place when the window opens
+somewhere else. The system cursor really moves, because that is the only path
+that reaches a terminal emulator: none of them accept a synthesised
+`WM_LBUTTONDOWN` from outside. It is put back afterwards.
+
+Three clicks: an origin, one moved in x alone, one moved in y alone. That
+tests the obvious thing -- a click arrives, and moving right moves the column
+and not the row -- and one less obvious one. The difference in reported cells
+over a known number of screen pixels **measures the terminal's real cell**,
+which is not always the cell it reports:
+
+| terminal | reports | measured from the mouse | ratio |
+|---|---|---|---|
+| WezTerm 20240203 | 22x43 | 21.8 x 45.7 | 0.99 x 1.06 |
+| mintty 3.7.1 | 9x17 | 9.0 x 16.8 | 1.00 x 0.99 |
+| Windows Terminal | 10x20 | 13.8 x 29.1 | **1.38 x 1.45** |
+
+That is the third independent sighting of Windows Terminal's nominal cell,
+through a channel that has nothing to do with the first two: not the image
+geometry, not the reported pixel size, but where a click says it landed. And
+it is the one that matters for input, because the reported cell and the mouse
+column are multiplied together on the way to a framebuffer pixel. They cancel
+today -- Windows Terminal scales a Sixel image by the same 1.4 -- which was
+confirmed by clicking on a known place in the raster with `--gfx sixel` and
+reading the position back: 537075.86 6961158.62 against 537070 6961027
+measured off the photograph, within the width of the edge estimate. If either
+half ever changed alone, the probe would land in the wrong place, and this is
+what would notice.
+
+A click is quantised to a cell, so crossing N cells measures the cell to about
+one part in N. The tolerance is computed from N rather than assumed: the first
+version used a flat 5% and cried wolf about WezTerm, whose seven rows of
+vertical travel cannot measure better than a seventh. Seven rows is not
+laziness -- WezTerm's cell is 43 pixels tall and its window is already as tall
+as the screen.
+
+Two harness faults surfaced while writing it, both worth keeping fixed:
+
+- `shot.ps1` reported "could not bring the window to the foreground" when the
+  window had *gone*. The raise cannot succeed and never will, and the cause is
+  almost always the command -- a bad argument, a quoting mistake, a missing
+  exe. It now says so, and names the command to run by hand. That message
+  found the next fault in one run
+- which was that a quoted path inside `-Command` comes out of `cmd /c` with
+  its quotes nested, so the program never started. The report path goes
+  through `SCINTILLA_TERMCHECK_REPORT` instead, the same way `matrix.ps1`
+  already hands `SCINTILLA_LOG` down
+- and sending `q` to a program whose job is to quit used to be an error,
+  because the capture came afterwards and the window had gone. That is the run
+  doing what it was asked; it now says "no capture taken" and exits 0
+
 ## Asking the terminal instead of looking at it
 
 `termcheck` shows a picture and leaves a human to judge it. `passthru` does
