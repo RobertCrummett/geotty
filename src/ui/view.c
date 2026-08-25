@@ -99,6 +99,14 @@ void sc_view_frame(sc_view *v, double x0, double y0, double x1, double y1)
    only one axis therefore leaves the scale alone and reveals more data along
    that axis, which is what a window getting wider should do; growing both
    rescales, which is what makes a fitted view stay fitted. */
+void sc_view_resample(sc_view *v, int w, int h)
+{
+    if (w <= 0 || h <= 0 || v->w <= 0) return;
+    v->scale *= (double)v->w / (double)w;
+    v->w = w;
+    v->h = h;
+}
+
 void sc_view_resize(sc_view *v, int w, int h)
 {
     if (w <= 0 || h <= 0) return;

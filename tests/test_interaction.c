@@ -2975,6 +2975,77 @@ static void test_color_conventions(void)
     CHECK(sc_term_want_color() == tty);
 }
 
+/* When a frame is drawn at half detail, and when it is redrawn sharp.
+ *
+ * Every clause of this was got wrong at least once while it was being
+ * written, and each mistake is invisible in the ordinary way: the picture
+ * still appears.  It is merely soft when it should be sharp, sharp and slow
+ * when it should be soft, or -- the one that actually shipped for an
+ * afternoon -- soft and then immediately sharp on every single keystroke,
+ * which costs both frames and is slower than doing nothing at all. */
+static void test_coarse_frame_policy(void)
+{
+    const uint64_t MS = 1000000ull;
+    const uint64_t T  = 10000ull * MS;         /* some time, well past zero */
+
+    sc_test_group("half-detail frames while the view moves");
+
+    /* The ordinary case: a slow full frame, a backend that scales, and
+       another frame a moment ago. */
+    CHECK(sc_want_coarse(67.0, 1, 0, 0, T, T - 40 * MS) == 1);
+
+    /* A fast frame gives nothing up.  A small window and a text backend both
+       land here, and never lose a pixel. */
+    CHECK(sc_want_coarse(8.0, 1, 0, 0, T, T - 40 * MS) == 0);
+    CHECK(sc_want_coarse(SC_COARSE_MS, 1, 0, 0, T, T - 40 * MS) == 0);
+
+    /* A backend that cannot scale an image to a cell box would draw a
+       smaller picture rather than a softer one. */
+    CHECK(sc_want_coarse(67.0, 0, 0, 0, T, T - 40 * MS) == 0);
+
+    /* A panel is text; there is no picture to coarsen. */
+    CHECK(sc_want_coarse(67.0, 1, 1, 0, T, T - 40 * MS) == 0);
+
+    /* The refine pass is never the one to soften it again. */
+    CHECK(sc_want_coarse(67.0, 1, 0, 1, T, T - 40 * MS) == 0);
+
+    /* The first frame of all: nothing has been drawn, so nothing is moving,
+       and the first thing the user sees is sharp. */
+    CHECK(sc_want_coarse(67.0, 1, 0, 0, T, 0) == 0);
+
+    /* A single tap after a pause is not a movement.  Without this, one key
+       press drew a soft frame and then a sharp one -- a flash of softness,
+       and both frames paid for. */
+    CHECK(sc_want_coarse(67.0, 1, 0, 0, T, T - 400 * MS) == 0);
+
+    /* A key held down repeats every thirty milliseconds or so, which is
+       comfortably inside the burst, and typing quickly is too. */
+    CHECK(sc_want_coarse(67.0, 1, 0, 0, T, T - 30 * MS) == 1);
+    CHECK(sc_want_coarse(67.0, 1, 0, 0, T, T - 150 * MS) == 1);
+
+    /* --- and when the sharp frame is drawn ------------------------------ */
+
+    /* Nothing owed when the last frame was already sharp. */
+    CHECK(sc_want_refine(0, 0, T, T - 5000 * MS) == 0);
+
+    /* Owed, and the input has stopped for long enough to believe it. */
+    CHECK(sc_want_refine(1, 0, T, T - 400 * MS) == 1);
+
+    /* Not yet: this gap is shorter than the gap between keystrokes, and a
+       sharp frame drawn here is thrown away by the next key -- a whole frame
+       spent displaying nothing. */
+    CHECK(sc_want_refine(1, 0, T, T - 50 * MS) == 0);
+
+    /* A frame is owed anyway, so let that one draw rather than forcing a
+       second: two frames where the user asked for one. */
+    CHECK(sc_want_refine(1, 1, T, T - 400 * MS) == 0);
+
+    /* The two thresholds have to stay in that order, or a movement can never
+       settle: the sharp frame would be drawn while still inside the burst
+       and softened again immediately. */
+    CHECK(SC_SETTLE_NS < SC_BURST_NS);
+}
+
 /* A log file whose name is not ASCII lands where the user asked for it.
  *
  * Every path in this program is UTF-8, because that is what arrives from the
@@ -6244,6 +6315,7 @@ void sc_tests_interaction(void)
     test_wsl_path_is_named_as_one();
     test_write_failure_says_why();
     test_log_name_is_utf8();
+    test_coarse_frame_policy();
     test_color_conventions();
     test_blind_backend();
     test_pan_zoom();

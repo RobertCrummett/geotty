@@ -60,6 +60,24 @@ void sc_view_fit(sc_view *v, int64_t rw, int64_t rh);
    user's back. */
 void sc_view_resize(sc_view *v, int w, int h);
 
+/* The other thing a change of viewport size can mean: keep the centre and
+   keep what is framed, and let the magnification follow.  The same ground,
+   drawn into fewer or more screen pixels.
+ *
+ * sc_view_resize is for the window changing size -- more window, more
+ * dataset, same magnification.  This is for the framebuffer changing
+ * resolution underneath a window that has not moved: the picture is to cover
+ * the same cells and show the same ground, in coarser pixels.  Halving both
+ * sides doubles the scale, and the pyramid level the renderer picks follows
+ * it, which is most of why a coarse frame is cheap rather than merely small.
+ *
+ * The scale is taken from the width.  If the two sides are not reduced by
+ * quite the same ratio -- integer division makes that likely -- the framed
+ * height moves by the difference, which at these sizes is a fraction of a
+ * row.  Nothing here is the view the user is told about: the caller renders
+ * from a copy and keeps the original. */
+void sc_view_resample(sc_view *v, int w, int h);
+
 /* True when the view is exactly what sc_view_fit would produce for a raster of
    this size -- that is, when the user is looking at the whole dataset rather
    than at a part of it.  Derived rather than remembered, so no command has to

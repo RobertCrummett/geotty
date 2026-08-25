@@ -140,6 +140,9 @@ sc_gfx *sc_gfx_iterm_create(void)
     iterm *t = sc_xcalloc(1, sizeof *t);
 
     t->base.name = "iterm";
+    /* width and height are given in cells below, so the terminal fits
+       whatever it is sent to that box. */
+    t->base.scales_to_cells = 1;
     t->base.viewport = iterm_viewport;
     t->base.draw = iterm_draw;
     t->base.clear = iterm_clear;

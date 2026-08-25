@@ -3106,7 +3106,22 @@ void sc_app_run(sc_app *a)
         if (sc_cache_take_arrivals(a->cache)) a->dirty = 1;
 
         n = sc_console_read(bytes, sizeof bytes, a->pending ? 8 : 33);
-        if (n > 0) sc_app_handle_input(a, bytes, n);
-        else       sc_app_idle(a);
+        if (n > 0) {
+            a->last_input_ns = sc_time_ns();
+            sc_app_handle_input(a, bytes, n);
+        } else {
+            sc_app_idle(a);
+        }
+
+        /* The movement that made the last frame coarse has stopped for long
+           enough to believe it: draw it once more, sharp.  Timed from the
+           last input rather than counted in polls, because the poll interval
+           itself changes -- it shortens while tiles are still arriving, and
+           a settle measured in polls would then be four times too quick. */
+        if (sc_want_refine(a->coarse_frame, a->dirty, sc_time_ns(),
+                           a->last_input_ns)) {
+            a->want_fine = 1;
+            a->dirty = 1;
+        }
     }
 }

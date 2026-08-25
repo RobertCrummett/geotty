@@ -168,6 +168,44 @@ static void test_view(void)
     sc_view_resize(&v, 1600, -4);
     CHECK(v.w == 1600 && v.h == 900);
 
+    /* Resampling means the other thing: the same ground, in fewer pixels.
+       What a coarse frame is -- the picture still covers the window, so the
+       magnification has to move by exactly what the framebuffer did. */
+    sc_view_init(&v, 800, 600);
+    v.cx = 100; v.cy = 50; v.scale = 2.0;
+    {
+        double x0, y0, x1, y1, nx0, ny0, nx1, ny1;
+
+        /* The corners of what is on screen, before and after. */
+        sc_view_to_raster(&v, 0, 0, &x0, &y0);
+        sc_view_to_raster(&v, v.w, v.h, &x1, &y1);
+
+        sc_view_resample(&v, 400, 300);
+        CHECK(v.w == 400 && v.h == 300);
+        CHECK_NEAR(v.scale, 4.0, 1e-12);
+        CHECK_NEAR(v.cx, 100, 1e-12);
+        CHECK_NEAR(v.cy, 50, 1e-12);
+
+        sc_view_to_raster(&v, 0, 0, &nx0, &ny0);
+        sc_view_to_raster(&v, v.w, v.h, &nx1, &ny1);
+        CHECK_NEAR(nx0, x0, 1e-9);
+        CHECK_NEAR(ny0, y0, 1e-9);
+        CHECK_NEAR(nx1, x1, 1e-9);
+        CHECK_NEAR(ny1, y1, 1e-9);
+    }
+
+    /* And back again, exactly: a burst of coarse frames must not walk the
+       view a little further out each time it returns to full detail. */
+    sc_view_resample(&v, 800, 600);
+    CHECK_NEAR(v.scale, 2.0, 1e-12);
+
+    /* Degenerate sizes are ignored here too. */
+    sc_view_resample(&v, 0, 600);
+    CHECK(v.w == 800 && v.h == 600);
+    CHECK_NEAR(v.scale, 2.0, 1e-12);
+    sc_view_resample(&v, 800, -1);
+    CHECK(v.w == 800 && v.h == 600);
+
     /* Whether the dataset is framed whole is derived, not remembered, so the
        caller can tell what a resize should mean without any command having to
        maintain a flag.  A fitted view resized and refitted is fitted again --

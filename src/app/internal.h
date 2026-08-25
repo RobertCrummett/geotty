@@ -47,6 +47,44 @@ int  swipe_column(const sc_app *a);
 /* Frames the whole dataset. */
 void fit_view(sc_app *a);
 
+/* Above this, a frame is slow enough that half the detail is the better
+   trade; below it nothing is given up.  Well clear of one sixtieth of a
+   second, so a frame that merely grazes the budget is left alone rather than
+   flipped between two resolutions. */
+#define SC_COARSE_MS 24.0
+
+/* Coarse only while the view is actually moving, and moving means another
+   frame was drawn a moment ago.
+ *
+ * Without this a single tap of a pan key drew a soft frame and then a sharp
+ * one, so a movement that was over before it started cost both -- and the
+ * user saw a flash of softness for nothing.  A key held down repeats every
+ * thirty milliseconds or so, well inside this, and a key tapped after a
+ * pause is not a movement at all. */
+#define SC_BURST_NS 250000000ull
+
+/* And how long the movement has to have stopped before the sharp frame is
+   drawn.  Longer than the gap between repeats, and longer than the gap
+   between keystrokes somebody is typing quickly, or the sharp frame lands in
+   the middle of the movement and is thrown away by the next one -- which
+   costs a full frame to display nothing, and is exactly what the first
+   version of this did on every keystroke. */
+#define SC_SETTLE_NS 200000000ull
+
+/* Whether this frame should be drawn at half detail.
+ *
+ * Pulled out of draw_frame so it can be asked without a terminal.  Every
+ * clause of it is a rule that was got wrong once, and a rule that is wrong
+ * here is invisible: the picture still appears, it is merely soft when it
+ * should be sharp, or sharp and slow when it should be soft.  Nothing about
+ * that shows up as a failure, which is why it is worth a test of its own. */
+int sc_want_coarse(double fine_ms, int scales_to_cells, int panel,
+                   int want_fine, uint64_t now, uint64_t last_frame_ns);
+
+/* Whether the movement has stopped for long enough to redraw it sharp. */
+int sc_want_refine(int coarse_frame, int dirty, uint64_t now,
+                   uint64_t last_input_ns);
+
 /* Resizes the framebuffer and settles what the view should show at the new
    size.  Called when the terminal changes shape, and when it first says what
    shape it is.  See the comment on the definition in draw.c. */

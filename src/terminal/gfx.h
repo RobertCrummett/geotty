@@ -34,6 +34,18 @@ struct sc_gfx {
        terminal, so the app must not overwrite them with the real cell size.
        The half-block backend is 1x2 by construction whatever the font is. */
     int fixed_cell;
+
+    /* Set when the image is placed in a box measured in character cells, so
+       the terminal scales whatever resolution it is handed to fill it.  Then
+       the frame's pixel size decides only its detail, and a smaller frame is
+       a softer picture rather than a smaller one -- which is what lets the
+       viewer trade detail for speed while the view is moving.
+     *
+       iTerm2 says width and height in cells and is the one backend here that
+       does.  Kitty could -- its placement takes c= and r= -- and does not
+       today; Sixel has no scaling at all; and the text backends are their own
+       cell grid, where the framebuffer and the window are the same thing. */
+    int scales_to_cells;
 };
 
 sc_gfx *sc_gfx_kitty_create(void);

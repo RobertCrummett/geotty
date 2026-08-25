@@ -272,6 +272,40 @@ typedef struct {
     double frame_render_ms, frame_encode_ms, frame_write_ms;
     size_t frame_bytes;
 
+    /* Trading detail for speed while the view is moving.
+     *
+     * A pixel backend sends the whole picture every frame, so the frame costs
+     * what the framebuffer is large -- and on a terminal reporting a 22x43
+     * cell that is 2640x1419 and about five megabytes, three fifths of it
+     * spent writing.  Fifteen frames a second, where the aim is sixty.
+     *
+     * Halving both sides is a quarter of the pixels through every stage: a
+     * quarter of the colouring, a quarter to encode, a quarter to write, and
+     * a coarser pyramid level read to fill it.  The terminal scales it back
+     * up to the same cells, so the picture is softer and not smaller, and
+     * one full-resolution frame follows as soon as the keys stop.
+     *
+     * Only when it is needed, and needed is measured rather than assumed:
+     * `fine_ms` is the last full frame, and nothing is given up until that
+     * exceeds the threshold.  A small window, a text backend or a fast
+     * machine never reaches it and never loses a pixel.  The threshold is
+     * read from the last *full* frame and not the last frame, or a coarse
+     * frame's own quickness would argue against drawing another one and the
+     * two would alternate. */
+    uint64_t last_frame_ns;  /* when the last frame finished        */
+    uint64_t last_input_ns;  /* when input last arrived             */
+    double fine_ms;      /* the last full-resolution frame          */
+    int    coarse_frame; /* the last frame was coarse: one is owed  */
+    int    want_fine;    /* draw this one full, whatever fine_ms is */
+    int    said_coarse;  /* logged the change, so it is said once   */
+
+    /* The framebuffer the terminal is asking for, which is no longer the size
+       of a->img: a coarse frame is smaller than the window wants.  The view
+       is laid out against this one, so everything the user is told -- the
+       scale, the readout, where the mouse is -- is the full-resolution
+       answer whatever the last frame happened to be drawn at. */
+    int fb_w, fb_h;
+
     /* The last few frame times, so the diagnostics can say whether a slow
        frame was the shape of things or one bad one.  A mean hides exactly
        the case worth seeing. */

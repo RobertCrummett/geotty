@@ -257,6 +257,13 @@ static void render_stats(sc_app *a, sc_buf *out)
                            "   (%.0f KB to the terminal)\n",
                       a->frame_render_ms, a->frame_encode_ms,
                       a->frame_write_ms, (double)a->frame_bytes / 1024.0);
+        /* A picture that is soft on purpose looks exactly like one that
+           is soft by accident, so the diagnostics have to be the
+           difference. */
+        if (a->img.w != a->fb_w || a->img.h != a->fb_h)
+            sc_buf_printf(out, "    drawn %dx%d into %dx%d -- half detail"
+                               " while moving, sharp when the keys stop\n",
+                          a->img.w, a->img.h, a->fb_w, a->fb_h);
     } else {
         sc_buf_printf(out, "    none drawn to a terminal yet"
                            "   (rvbench times a headless render)\n");
@@ -1345,22 +1352,82 @@ void relayout_view(sc_app *a, int w, int h)
     sc_view_clamp(&a->view, a->raster->width, a->raster->height);
 }
 
+int sc_want_coarse(double fine_ms, int scales_to_cells, int panel,
+                   int want_fine, uint64_t now, uint64_t last_frame_ns)
+{
+    /* The pass that owes the sharp picture is never the one to soften it. */
+    if (want_fine) return 0;
+    /* A panel is text: there is no picture to coarsen. */
+    if (panel) return 0;
+    /* A backend that does not scale to a cell box would draw a picture that
+       is smaller rather than softer, which is not the trade on offer. */
+    if (!scales_to_cells) return 0;
+    /* Nothing is given up until a full frame has shown it is worth giving
+       up.  Read from the last *full* frame, never the last frame, or a
+       coarse frame's own quickness argues against drawing another one and
+       the two alternate for ever. */
+    if (fine_ms <= SC_COARSE_MS) return 0;
+    /* And only while the view is moving.  No frame yet, or a long gap since
+       the last one, means this is the first of a movement rather than the
+       middle of one -- and a movement of one frame is over before a soft
+       picture could earn anything. */
+    if (last_frame_ns == 0) return 0;
+    return now - last_frame_ns < SC_BURST_NS;
+}
+
+int sc_want_refine(int coarse_frame, int dirty, uint64_t now,
+                   uint64_t last_input_ns)
+{
+    if (!coarse_frame) return 0;   /* the picture is already sharp */
+    if (dirty) return 0;           /* a frame is owed anyway; let it draw */
+    return now - last_input_ns > SC_SETTLE_NS;
+}
+
 void draw_frame(sc_app *a)
 {
     uint64_t t0 = sc_time_ns(), t_render, t_encode, t1;
-    int w, h;
+    int w, h, rw, rh, coarse;
+    sc_view fine;
     int img_rows = a->term.rows - 1;
 
     if (img_rows < 1) img_rows = 1;
     a->gfx->viewport(a->gfx, a->term.cols, img_rows, &w, &h);
-    if (w != a->img.w || h != a->img.h) {
+    if (w != a->fb_w || h != a->fb_h) {
         sc_log("frame: %dx%d cells, cell %dx%d, image %dx%d",
                a->term.cols, a->term.rows, a->gfx->cell_w, a->gfx->cell_h,
                w, h);
+        a->fb_w = w;
+        a->fb_h = h;
         relayout_view(a, w, h);
     }
 
+    /* Half resolution while the view is moving -- see the comment on fine_ms
+       in app.h for what this buys and what it costs.  A panel is text and
+       has no picture to coarsen; a backend that does not scale to a cell box
+       would draw a smaller picture rather than a softer one. */
+    coarse = sc_want_coarse(a->fine_ms, a->gfx->scales_to_cells, a->panel,
+                            a->want_fine, t0, a->last_frame_ns);
+    rw = coarse ? w / 2 : w;
+    rh = coarse ? h / 2 : h;
+    if (rw < 1) rw = 1;
+    if (rh < 1) rh = 1;
+    if (coarse != a->said_coarse) {
+        sc_log("frame: %s (last full frame %.1f ms, threshold %.0f)",
+               coarse ? "half resolution while moving" : "full resolution",
+               a->fine_ms, SC_COARSE_MS);
+        a->said_coarse = coarse;
+    }
+
+    /* The view the user is told about never changes.  The renderer and every
+       overlay in it read a->view, so the coarse one is put there for the
+       length of the render and taken away again -- which is why the scale on
+       the status line, the readout, and where the mouse points are the same
+       whether the last frame was coarse or not. */
+    sc_image_resize(&a->img, rw, rh);
+    fine = a->view;
+    if (coarse) sc_view_resample(&a->view, rw, rh);
     sc_app_render(a);
+    a->view = fine;
     t_render = sc_time_ns();
 
     sc_buf_clear(&a->out);
@@ -1390,6 +1457,16 @@ void draw_frame(sc_app *a)
     a->frame_encode_ms = (double)(t_encode - t_render) / 1e6;
     a->frame_write_ms  = (double)(t1 - t_encode) / 1e6;
     a->frame_ms = (double)(t1 - t0) / 1e6;
+
+    /* Only a full frame sets the benchmark the decision is made from. */
+    if (coarse) {
+        a->coarse_frame = 1;
+    } else {
+        a->fine_ms = a->frame_ms;
+        a->coarse_frame = 0;
+    }
+    a->want_fine = 0;
+    a->last_frame_ns = t1;
     a->frame_hist[a->frame_n % (int)(sizeof a->frame_hist /
                                      sizeof a->frame_hist[0])] = a->frame_ms;
     a->frame_n++;
