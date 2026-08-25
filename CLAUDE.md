@@ -100,6 +100,21 @@ and did not work is worth more than silence, because the next person will
 have the same idea. Record what was tried, what it measured, and why it was
 dropped, next to the code it concerns.
 
+**Two audiences, two texts.** A person at a keyboard wants a short entry that
+says what to press; a program driving `rv` wants exit statuses, output shapes,
+and as many worked examples as exist. One text serving both serves neither.
+So human topics are brief, structured like Vim help, and carry only examples
+that are obvious at a glance; agent topics are marked `hidden` in the topic
+table, are left out of the index, answer to their name, and are as long as
+they need to be. `rv --help agent` is the first of them, and `rv --help`
+names it in the shell output only.
+
+**The reason lives in `docs/`, not in the manual.** A topic that has grown
+into an essay is a topic somebody will stop reading. Move the derivation, the
+measurement and the rejected alternative into `docs/`, keep the conclusion in
+the topic, and name the file — `refcheck` checks that the file still exists,
+the same way it checks a `:h` reference.
+
 **Documentation is checked, not asserted.** `tools\check.ps1` verifies that
 every command, format, colormap and cross-reference the manual names actually
 exists, that every documented example runs and changes the picture, and that
