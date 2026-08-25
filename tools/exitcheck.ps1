@@ -1,0 +1,79 @@
+# exitcheck.ps1 -- does rv exit with the status it promises?
+#
+# A program driving this one has the exit status and nothing else to go on, so
+# the three codes are a contract:
+#
+#   0   it did what was asked
+#   2   the command line was wrong
+#   1   the command line was fine and the work failed
+#
+# `rv --help options` states that.  Nothing held it there: main.c is not linked
+# into the test binary, so the codes are only observable by running the thing.
+# This runs it.
+#
+#   tools\exitcheck.ps1
+#   tools\exitcheck.ps1 -Rv build-gcc\rv.exe
+param(
+    [string]$Rv   = "build\rv.exe",
+    [string]$Data = "data\small.rvr"
+)
+
+$ErrorActionPreference = "Stop"
+
+if (-not (Test-Path $Rv))   { throw "$Rv not built -- run .\build.ps1 first" }
+if (-not (Test-Path $Data)) { throw "$Data not found -- run tools\mkdata.ps1 first" }
+
+$fails = 0
+$ran   = 0
+
+function Check($want, $why, [string[]]$rvArgs) {
+    $script:ran++
+    # Output is discarded: what is being measured is the status, and every
+    # failing case prints to stderr by design.  PowerShell turns a native
+    # program writing to stderr into an error record, which under
+    # ErrorActionPreference = Stop would end the run on the first case that
+    # behaves exactly as intended -- so it is lifted for the call itself.
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    & $Rv @rvArgs 2>&1 | Out-Null
+    $got = $LASTEXITCODE
+    $ErrorActionPreference = $prev
+    if ($got -ne $want) {
+        Write-Host ("  FAIL  wanted {0}, got {1}   rv {2}" -f $want, $got, ($rvArgs -join ' ')) -ForegroundColor Red
+        Write-Host ("        {0}" -f $why)
+        $script:fails++
+    } else {
+        Write-Host ("  ok    {0}   rv {1}" -f $got, ($rvArgs -join ' '))
+    }
+}
+
+Write-Host ""
+Write-Host "0 -- it did what was asked"
+Check 0 "a question answered"              @("--print", "value", $Data)
+Check 0 "the manual is not a failure"      @("--help")
+Check 0 "nor is the version"               @("--version")
+Check 0 "keys are typing; a mistyped one is not a failed run" `
+        @("--keys", ":cmap nosuch`r", "--print", "value", $Data)
+
+Write-Host ""
+Write-Host "2 -- the command line was wrong"
+Check 2 "no dataset named"                 @("--print", "value")
+Check 2 "an option that does not exist"    @("--badoption", $Data)
+Check 2 "a --print target that does not exist" @("--print", "nosuch", $Data)
+Check 2 "an option with nothing after it"  @($Data, "--cmap")
+Check 2 "a size that is not a size"        @("--size", "1200", $Data)
+
+Write-Host ""
+Write-Host "1 -- the line was fine and the work failed"
+Check 1 "a file that is not there"         @("--print", "value", "data\nosuch.rvr")
+Check 1 "a colormap that does not exist"   @("--cmap", "nosuch", $Data)
+Check 1 "a picture that cannot be written" @("--render", "\nowhere\x.png", $Data)
+Check 1 "a --cmd is an instruction, and a refused one stops the run" `
+        @("--cmd", "cmap nosuch", $Data)
+
+Write-Host ""
+if ($fails -gt 0) {
+    Write-Host ("$fails of $ran wrong") -ForegroundColor Red
+    exit 1
+}
+Write-Host ("ok -- all $ran exit statuses are what the manual says") -ForegroundColor Green

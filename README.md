@@ -411,6 +411,14 @@ put a selection up with `--keys`, then ask for the line it changes.
     $ rv --keys V20l10j --print status survey.rvr
     -- LINE --  2290 samples, 114.5 km  min 19.805  mean 39.799  max 65.697 ...
 
+A program driving this one has the exit status and nothing else to go on:
+**0** did what was asked, **2** the command line was wrong, **1** the command
+line was fine and the work failed. `--cmd` and `--keys` differ there on
+purpose -- a `--cmd` is an instruction and a refused one stops the run, while
+keys are typing and typing something wrong is not a failure, so the complaint
+goes to `--print messages` and the run still exits 0. `tools\exitcheck.ps1`
+checks all thirteen cases.
+
 `:probe COL ROW` asks about a raster position whether or not it is on screen,
 so a value can be read without arranging the view around it.
 

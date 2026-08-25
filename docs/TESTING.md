@@ -222,6 +222,28 @@ agreement above meant nothing.
 It skips rather than fails when GDAL is not on PATH: GDAL is a companion
 program here, never a dependency.
 
+### Checking the exit statuses
+
+A program driving this one has the exit status and nothing else to go on, so
+the three codes are a contract, and `rv --help options` now states it. Nothing
+held it there: `main.c` is not linked into the test binary, so the codes are
+only observable by running the thing.
+
+    tools\exitcheck.ps1
+    tools\exitcheck.ps1 -Rv build-gcc\rv.exe
+    ok -- all 13 exit statuses are what the manual says
+
+| | |
+|---|---|
+| 0 | it did what was asked |
+| 2 | the command line was wrong -- unknown option, unknown value, no dataset |
+| 1 | the line was fine and the work failed -- no such file, unwritable picture, refused `--cmd` |
+
+The case worth knowing is the last of the zeros: `--keys` is typing, and
+typing something wrong is not a failed run. The complaint goes where a
+complaint goes on screen and `--print messages` fetches it, while a `--cmd`
+that is refused stops the run and exits 1.
+
 ### Checking the PNG against zlib
 
 Our own suite parses what `sc_png_encode` produces and checks both checksums
