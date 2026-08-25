@@ -1,7 +1,7 @@
 # check.ps1 -- everything that can be checked without a person looking.
 #
-# There are eight ways to check this project and no single door to them, which
-# means a developer coming back to it after a while has to remember all eight.
+# There are ten ways to check this project and no single door to them, which
+# means a developer coming back to it after a while has to remember all ten.
 # This is the door.  It runs, in order:
 #
 #   1. the build, under MSVC and gcc if gcc is there
@@ -11,16 +11,23 @@
 #   5. pngcheck.py     -- read back by zlib, twice: the frame a terminal is
 #                        handed, and the PNG file the user asks for
 #   6. gdalcheck.ps1   -- eleven GeoTIFF encodings, one picture
+#   7. matrix.ps1      -- with -Visual: every backend in each terminal
 #
-# What it deliberately does not run: anything needing a terminal or a person.
-# shot.ps1, termcheck, passthru and glyphcheck are in TESTING.md and are run by
-# hand, because a photograph has to be looked at.  An ASan build is not run
-# either: it needs its runtime on PATH, which is a property of the machine
-# rather than of the project.
+# -Visual adds the two that need a terminal: every backend photographed in
+# WezTerm and in Windows Terminal, and each capture measured.  That used to be
+# impossible to put here -- a photograph had to be looked at -- and is not any
+# more, because matrix.ps1 reduces one to a number and to a verdict.  It is off
+# by default because it opens windows on the machine it runs on, which is not
+# something to do to somebody who typed `check`.
 #
-#   tools\check.ps1            everything
+# What it still does not run: termcheck, passthru and glyphcheck, which ask a
+# person a question.  An ASan build is not run either: it needs its runtime on
+# PATH, which is a property of the machine rather than of the project.
+#
+#   tools\check.ps1            everything headless
 #   tools\check.ps1 -Fast      skip gcc and the GDAL suite
-param([switch]$Fast)
+#   tools\check.ps1 -Visual    and photograph both terminals
+param([switch]$Fast, [switch]$Visual)
 
 $ErrorActionPreference = "Continue"
 $failed = @()
@@ -108,6 +115,22 @@ if (-not $Fast) {
         $out = & powershell -NoProfile -File tools\gdalcheck.ps1 2>&1
         Write-Host (LastLine $out)
         $LASTEXITCODE -eq 0
+    }
+}
+
+# Last, because they take a minute each and open windows while they do it.
+if ($Visual) {
+    foreach ($term in @("wezterm", "wt")) {
+        Step "every backend in $term" {
+            # One window size here rather than three: this is a door people
+            # walk through often, and the sizes are what matrix.ps1 is for.
+            $out = & powershell -NoProfile -File tools\matrix.ps1 `
+                       -Terminal $term -Cols 100 -Rows 16 2>&1
+            $out | Where-Object { $_ -match "NOTHING DREW|SAID NOTHING" } |
+                ForEach-Object { Write-Host "   $_" }
+            Write-Host (LastLine $out)
+            $LASTEXITCODE -eq 0
+        }
     }
 }
 

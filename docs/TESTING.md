@@ -9,24 +9,33 @@ excuse for skipping it.
 
 ## One command
 
-There are eight ways to check this project and there was no single door to
-them, which meant coming back after a while and having to remember all eight.
+There are ten ways to check this project and there was no single door to
+them, which meant coming back after a while and having to remember all ten.
 
-    tools\check.ps1            build, test, and every checker
+    tools\check.ps1            build, test, and every headless checker
     tools\check.ps1 -Fast      skip gcc and the GDAL suite
+    tools\check.ps1 -Visual    and photograph both terminals
 
     == build (msvc)            ok -> build/
-    == tests (msvc)            258915 checks, 0 failures
+    == tests (msvc)            263940 checks, 0 failures
     == build (gcc)             ok -> build-gcc/
-    == tests (gcc)             258915 checks, 0 failures
-    == the manual's examples   all 28 run (7 skipped)
+    == tests (gcc)             263940 checks, 0 failures
+    == the manual's examples   all 29 run (7 skipped)
     == exit statuses           35 checks
-    == a PNG read by zlib      400x300, both checksums accepted
+    == the frame a terminal    400x300 palette, 247 colours
+    == a PNG read by zlib      400x300 truecolour, both checksums accepted
     == eleven encodings        one picture
 
-    ok -- all 8 checks passed
+    ok -- all 9 checks passed
 
-It runs nothing that needs a person: `shot.ps1`, `termcheck`, `passthru` and
+`-Visual` adds two more steps -- every backend photographed in WezTerm and in
+Windows Terminal, and each capture measured. That could not be part of this
+door until recently, because a photograph had to be looked at; `matrix.ps1`
+reduces one to a number and a verdict, so now it can. It is off by default
+because it opens windows on the machine it runs on, which is not a thing to do
+to somebody who typed `check`.
+
+It runs nothing that needs a person: `termcheck`, `passthru` and
 `glyphcheck` are further down this file and are run by hand, because a
 photograph has to be looked at. It does not build with ASan either -- that
 needs the sanitiser runtime on PATH, which is a property of the machine rather

@@ -46,6 +46,7 @@ and CMake. `build.ps1` locates the toolchain itself.
     .\build.ps1 -Asan -Test     build with the address sanitiser and test
     .\build.ps1 -Gcc            cross-check the build with MinGW gcc
     tools\check.ps1            build, test and every other checker
+    tools\check.ps1 -Visual    and photograph every backend in both terminals
     .\build.ps1 -Clean          start from scratch
     .\tools\gdalcheck.ps1       read GeoTIFFs that GDAL wrote (needs GDAL)
     .\tools\matrix.ps1          photograph every backend in a real terminal
