@@ -35,13 +35,20 @@
 # something to do to somebody who typed `check`.
 #
 # What it still does not run: termcheck, passthru and glyphcheck, which ask a
-# person a question.  An ASan build is not run either: it needs its runtime on
-# PATH, which is a property of the machine rather than of the project.
+# person a question.
+#
+# -Asan builds and runs the suite under the address sanitiser.  It used to say
+# here that this could not be done because the runtime has to be on PATH,
+# "which is a property of the machine rather than of the project".  That was
+# wrong: the runtime ships beside the compiler, and the project already finds
+# the compiler for itself.  It is opt-in because it is slow, not because it is
+# unavailable.
 #
 #   tools\check.ps1            everything headless
 #   tools\check.ps1 -Fast      skip gcc and the GDAL suite
-#   tools\check.ps1 -Visual    and photograph both terminals
-param([switch]$Fast, [switch]$Visual)
+#   tools\check.ps1 -Visual    and photograph every terminal
+#   tools\check.ps1 -Asan      and run the suite under the sanitiser
+param([switch]$Fast, [switch]$Visual, [switch]$Asan)
 
 $ErrorActionPreference = "Continue"
 $failed = @()
@@ -65,6 +72,21 @@ Step "build (msvc)" {
     $out = & powershell -NoProfile -File build.ps1 2>&1
     Write-Host (LastLine $out)
     $LASTEXITCODE -eq 0
+}
+
+# Beside the compiler, not on PATH: a sanitised binary that cannot find it
+# dies with 0xC0000135 and no message, which reads as the suite crashing.
+function Find-AsanRuntime {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} `
+                         "Microsoft Visual Studio\Installer\vswhere.exe"
+    if (-not (Test-Path $vswhere)) { return $null }
+    $vs = & $vswhere -latest -property installationPath
+    if (-not $vs) { return $null }
+    $dll = Get-ChildItem -Path (Join-Path $vs "VC\Tools\MSVC") -Recurse `
+                         -Filter "clang_rt.asan_dynamic-x86_64.dll" `
+                         -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($dll) { return $dll.DirectoryName }
+    return $null
 }
 
 Step "tests (msvc)" {
@@ -151,6 +173,34 @@ if (-not $Fast) {
         $out = & powershell -NoProfile -File tools\gdalcheck.ps1 2>&1
         Write-Host (LastLine $out)
         $LASTEXITCODE -eq 0
+    }
+}
+
+if ($Asan) {
+    Step "tests (address sanitiser)" {
+        $rt = Find-AsanRuntime
+        if (-not $rt) {
+            Write-Host "   no asan runtime found beside the compiler" `
+                       -ForegroundColor Red
+            return $false
+        }
+        $out = & powershell -NoProfile -File build.ps1 -Asan 2>&1
+        if ($LASTEXITCODE -ne 0) { Write-Host (LastLine $out); return $false }
+        $saved = $env:PATH
+        $env:PATH = "$rt;$env:PATH"
+        try {
+            $out = & .\build-asan\tests.exe 2>&1
+        } finally {
+            $env:PATH = $saved
+        }
+        # The sanitiser aborts, so the last line is "==1234==ABORTING",
+        # which says nothing at all.  What is worth seeing is the kind of
+        # fault and the line it happened on, and both are further up.
+        $out | Where-Object { $_ -match "^(==\d+==ERROR|SUMMARY: |    #[01] )" } |
+            Select-Object -First 5 |
+            ForEach-Object { Write-Host "   $_" }
+        Write-Host (LastLine $out)
+        (LastLine $out) -match "0 failures"
     }
 }
 

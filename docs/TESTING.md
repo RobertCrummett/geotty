@@ -39,9 +39,9 @@ to somebody who typed `check`.
 
 It runs nothing that needs a person: `termcheck`, `passthru` and
 `glyphcheck` are further down this file and are run by hand, because a
-photograph has to be looked at. It does not build with ASan either -- that
-needs the sanitiser runtime on PATH, which is a property of the machine rather
-than of the project, and the command for it is in the benchmarks section.
+photograph has to be looked at. `-Asan` builds and runs the suite under the
+address sanitiser and is opt-in for time rather than for availability; the
+gate finds the runtime beside the compiler.
 
 ## What is covered
 
@@ -354,6 +354,28 @@ reproduce.
 Around 244 000 assertions in total. The whole suite also runs clean under the
 MSVC address sanitiser, which is what makes the fuzz tests worth having, and
 matters most for the threaded cache.
+
+`tools\check.ps1 -Asan` builds it and runs the suite under it. That used to
+say here that it could not be done from the gate, because the sanitiser
+runtime has to be on `PATH` and that is "a property of the machine rather than
+of the project". Wrong on the facts: `clang_rt.asan_dynamic-x86_64.dll` ships
+beside the compiler, and the project already locates the compiler for itself
+with `vswhere`. So the gate locates the runtime the same way. It is opt-in
+because it takes a few minutes, not because it is unavailable.
+
+Without the runtime a sanitised binary dies with `0xC0000135` and no message
+at all, which reads as the suite having crashed -- worth knowing, because that
+is what the first attempt looked like.
+
+Controlled by reading one byte past a stack array, which is the fault the
+sanitiser exists for and the one an ordinary build cannot see:
+
+    ==35856==ERROR: AddressSanitizer: stack-buffer-overflow on address ...
+    SUMMARY: AddressSanitizer: stack-buffer-overflow ...
+
+The step prints those two lines rather than the last line of the run, because
+the sanitiser aborts and the last line is `==35856==ABORTING`, which says
+nothing about what happened.
 
 ### Windows that are too small to draw in
 
