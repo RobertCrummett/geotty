@@ -1386,6 +1386,12 @@ int sc_want_refine(int coarse_frame, int dirty, uint64_t now,
     return now - last_activity_ns > SC_SETTLE_NS;
 }
 
+int sc_status_wanted(int panel, int cmd_mode, int have_status)
+{
+    if (panel != SC_PANEL_HELP) return 1;
+    return cmd_mode || have_status;
+}
+
 void draw_frame(sc_app *a)
 {
     uint64_t t0 = sc_time_ns(), t_render, t_encode, t1;
@@ -1455,7 +1461,7 @@ void draw_frame(sc_app *a)
        reader cannot see is worse than a footer they cannot see -- typing
        :cmap nosuch and getting silence reads as the command line being
        broken. */
-    if (a->panel != SC_PANEL_HELP || a->cmd_mode || a->status[0])
+    if (sc_status_wanted(a->panel, a->cmd_mode, a->status[0] != 0))
         draw_status(a, &a->out);
 
     /* Measured before the flush empties it. */

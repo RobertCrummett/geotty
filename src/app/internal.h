@@ -121,6 +121,24 @@ void render_help(sc_app *a);
 int help_is_live(const sc_app *a);
 
 /* Composes and emits one frame. */
+/* Whether the last row belongs to the status line this frame.
+ *
+ * The manual writes that row itself -- how far through it you are, and how
+ * to leave -- so while it is up the status line stays off it.  Two things
+ * take it back, because neither is any use anywhere else: the command being
+ * typed, since `:` no longer closes the manual, and a message a command left
+ * behind.  A refusal the reader cannot see is worse than a footer they
+ * cannot see: typing :cmap nosuch and getting silence reads as the command
+ * line being broken.
+ *
+ * A predicate rather than a condition buried in draw_frame because getting
+ * it wrong is invisible in the ordinary way -- the frame still draws and the
+ * words are still composed, and only the last row is missing them.  Composing
+ * the text is what status_text does, and asking that alone passes whether or
+ * not the row was ever given up, which is exactly what the first version of
+ * this test did. */
+int sc_status_wanted(int panel, int cmd_mode, int have_status);
+
 void draw_frame(sc_app *a);
 
 /* What the readout is pointing at.  The status line dresses this up in a
