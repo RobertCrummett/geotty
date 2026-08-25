@@ -164,6 +164,23 @@ agreement above meant nothing.
 It skips rather than fails when GDAL is not on PATH: GDAL is a companion
 program here, never a dependency.
 
+### Checking the PNG against zlib
+
+Our own suite parses what `sc_png_encode` produces and checks both checksums
+against a reference implementation written beside it. That proves the encoder
+agrees with our understanding of PNG. `tools/pngcheck.py` closes the other
+half:
+
+    build\rv.exe --render out.png --size 400x300 data\survey.rvr
+    python tools\pngcheck.py out.png
+    ok  400x300  filters [1] -- every chunk CRC matches zlib, and zlib
+    inflated the stream, which means it accepted the Adler-32
+
+zlib recomputes every chunk CRC, and inflating the stream is what checks the
+Adler-32 -- a check we cannot write ourselves without writing zlib. It covers
+`--render`, which goes through **our own deflate**, so it is also the standing
+version of the manual zlib check described below.
+
 ### Checking the compressor against zlib
 
 Our deflate is tested by round trip through our own inflate, which proves the

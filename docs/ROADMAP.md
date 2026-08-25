@@ -412,7 +412,26 @@ These are the numbers a change must not regress:
 | Frame, cached | < 16 ms | 3.7-3.8 ms |
 | Frame, cold at 1:1 | real data < 20 ms | 8-9 ms, resolved by 17-18 ms |
 | Key to redraw | < 1 frame | met |
+| Encoding a frame | < 16 ms with the render | see below |
 | Memory | cache budget plus one frame | met, `--cache MB` |
+
+Encoding is measured separately, at the framebuffer size each backend
+actually uses rather than at one size for all of them -- a text backend never
+sees 1600x900, because that would be 1600x450 character cells:
+
+| | encode | bytes per frame |
+|---|---|---|
+| kitty, 1760x989 | 2.2 ms | 6814 KB |
+| iterm, 1760x989 | 6.7 ms | 6801 KB |
+| sixel, 1200x580 | 6.2 ms | 436 KB |
+| sextant, 316x129 | 0.8 ms | 109 KB |
+| ansi, 158x86 | 0.7 ms | 145 KB |
+
+`iterm` was 12.2 ms until the CRC-32 in the PNG wrapper was changed from a
+byte at a time to slicing by eight. That mattered because iterm is the default
+on WezTerm, the primary target: 12.2 ms of encoding plus 3.8 of rendering left
+no headroom in a 16 ms frame, and 6.7 leaves plenty. The CRC alone was 7.3 ms
+of the 12.2, measured by stubbing it out rather than guessed at.
 
 Every figure above was measured on `.rvr`, which is our own format and so the
 easiest possible case. These are the same measurements on GeoTIFFs GDAL wrote

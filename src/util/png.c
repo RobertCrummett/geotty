@@ -21,16 +21,38 @@
 
 #define STORED_MAX 65535        /* a deflate stored block cannot exceed this */
 
-static uint32_t crc_table[256];
+static uint32_t crc_table[8][256];
 static int      crc_ready;
 
+/* Slicing by eight.
+ *
+ * A byte-at-a-time CRC is one table lookup per byte, and a frame's IDAT is
+ * five megabytes: measured at 7.3 ms of the 12.2 ms the iTerm2 backend spent
+ * encoding a 1760x989 frame, which is most of a frame budget spent on a
+ * checksum.  Consuming eight bytes per iteration off eight tables costs eight
+ * lookups and one exclusive-or chain instead of eight dependent ones, and the
+ * table is 8 KB rather than 1 KB.
+ *
+ * The bytes are assembled explicitly rather than loaded as a word, so this
+ * says the same thing on either byte order.  The answer is checked against a
+ * bit-by-bit reference in the test suite, which is what makes a rewrite of
+ * something like this safe to do at all. */
 static void crc_init(void)
 {
-    for (uint32_t n = 0; n < 256; n++) {
+    uint32_t n, k;
+
+    for (n = 0; n < 256; n++) {
         uint32_t c = n;
-        for (int k = 0; k < 8; k++)
+        for (k = 0; k < 8; k++)
             c = (c & 1) ? 0xedb88320u ^ (c >> 1) : c >> 1;
-        crc_table[n] = c;
+        crc_table[0][n] = c;
+    }
+    for (n = 0; n < 256; n++) {
+        uint32_t c = crc_table[0][n];
+        for (k = 1; k < 8; k++) {
+            c = crc_table[0][c & 0xff] ^ (c >> 8);
+            crc_table[k][n] = c;
+        }
     }
     crc_ready = 1;
 }
@@ -38,8 +60,25 @@ static void crc_init(void)
 static uint32_t crc32_of(const uint8_t *p, size_t n, uint32_t c)
 {
     if (!crc_ready) crc_init();
-    for (size_t i = 0; i < n; i++)
-        c = crc_table[(c ^ p[i]) & 0xff] ^ (c >> 8);
+
+    while (n >= 8) {
+        uint32_t a = c ^ ((uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+                          ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24));
+        uint32_t b = (uint32_t)p[4] | ((uint32_t)p[5] << 8) |
+                     ((uint32_t)p[6] << 16) | ((uint32_t)p[7] << 24);
+
+        c = crc_table[7][ a        & 0xff] ^
+            crc_table[6][(a >>  8) & 0xff] ^
+            crc_table[5][(a >> 16) & 0xff] ^
+            crc_table[4][(a >> 24) & 0xff] ^
+            crc_table[3][ b        & 0xff] ^
+            crc_table[2][(b >>  8) & 0xff] ^
+            crc_table[1][(b >> 16) & 0xff] ^
+            crc_table[0][(b >> 24) & 0xff];
+        p += 8;
+        n -= 8;
+    }
+    while (n--) c = crc_table[0][(c ^ *p++) & 0xff] ^ (c >> 8);
     return c;
 }
 
