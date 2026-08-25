@@ -1187,6 +1187,31 @@ Two harness faults surfaced while writing it, both worth keeping fixed:
   because the capture came afterwards and the window had gone. That is the run
   doing what it was asked; it now says "no capture taken" and exits 0
 
+### The wheel, and the point it keeps still
+
+`:h motion` says zooming keeps the point under the mouse fixed, and
+`test_mouse` has always checked that arithmetic -- feeding the parser
+`ESC [ < 64 ; 20 ; 10 M` and asserting the raster point under the cursor comes
+back to the same screen pixel. What no test could reach is whether a real
+wheel notch in a real terminal ever gets that far.
+
+It does. Two wheel-ups at the same window pixel, photographed before and
+after:
+
+    L4 1:69.9   532545.74 6952213.33 = 62.0535
+    L4 1:34.9   532545.74 6952213.33 = 62.0535
+
+The scale halves -- two steps of the square root of two -- and the position
+and the value under the cursor are identical to the last digit. Nothing was
+changed as a result; this is the check passing.
+
+One thing that looked wrong and was not: wheeling *out* with the cursor
+outside the raster moved the easting while the northing stayed put. That is
+the zoom-out clamp -- "zooming out stops once the dataset is an eighth of the
+screen", and the clamp moves the centre -- not a failure of the fixed point.
+The fixed point is a property of the zoom, and the clamp is a separate rule
+applied after it.
+
 ## Asking the terminal instead of looking at it
 
 `termcheck` shows a picture and leaves a human to judge it. `passthru` does

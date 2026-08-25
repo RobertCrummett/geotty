@@ -13,9 +13,11 @@
 #                        handed, and the PNG file the user asks for
 #   6. gdalcheck.ps1   -- eleven GeoTIFF encodings, one picture
 #   7. matrix.ps1      -- with -Visual: every backend in each terminal
+#   8. mousecheck.ps1  -- with -Visual: a click, in each terminal
 #
 # -Visual adds the ones that need a terminal: every backend photographed in
-# WezTerm, in Windows Terminal and in mintty, and each capture measured.  The
+# WezTerm, in Windows Terminal and in mintty, each capture measured, and a
+# click driven into each of the three and read back.  The
 # third is not padding -- it is the only one of the three where the automatic
 # choice lands on a text backend, and that is where it drew a stretched frame
 # for a week of green runs in the other two.  That used to be
@@ -139,6 +141,22 @@ if ($Visual) {
             Write-Host (LastLine $out)
             $LASTEXITCODE -eq 0
         }
+    }
+
+    # Cheaper than the matrix -- no image is drawn and nothing is
+    # photographed -- and it covers the half of the terminal layer the matrix
+    # cannot see: the half where the terminal is talking to us.
+    Step "a click in every terminal" {
+        $ok = $true
+        foreach ($term in @("wezterm", "wt", "mintty")) {
+            $out = & powershell -NoProfile -File tools\mousecheck.ps1 `
+                       -Terminal $term 2>&1
+            $out | Where-Object { $_ -match "^measured|FAIL|further apart" } |
+                ForEach-Object { Write-Host "   $_" }
+            Write-Host ("   {0,-8} {1}" -f $term, (LastLine $out))
+            if ($LASTEXITCODE -ne 0) { $ok = $false }
+        }
+        $ok
     }
 }
 
