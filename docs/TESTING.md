@@ -1029,9 +1029,15 @@ of guessed at:
     build\termcheck.exe --gfx sixel
 
 It reports the cell grid, the cell size in pixels, what the terminal said when
-asked about its capabilities, and the terminal's reply to each image it draws.
-It then draws a test pattern and echoes every decoded keypress and mouse
-event. Press `q` to quit.
+asked about its capabilities, the name the terminal gives for itself, and its
+reply to each image it draws. It then draws a test pattern and echoes every
+decoded keypress and mouse event. Press `q` to quit.
+
+The name comes from XTVERSION rather than from the environment, so it is the
+one line here that survives being pasted into a bug report: `TERM_PROGRAM`
+describes the machine the report was written on, and this describes the
+terminal that answered. It is printed in full when `termcheck` exits, and
+shortened on the status line while it runs.
 
 Unlike `rv`, it never switches backend on its own: the point is to show what
 the terminal actually said.

@@ -202,11 +202,12 @@ int main(int argc, char **argv)
                           (unsigned long long)sc_console_write_dropped());
         sc_term_move(&out, term.rows - 3, 1);
         sc_term_clear_line(&out);
-        sc_buf_printf(&out, "kitty %-9s sixel %-3s  px-size %s",
+        sc_buf_printf(&out, "kitty %-9s sixel %-3s  px-size %-24s %.16s",
                       caps.graphics ? "yes"
                                     : (caps.answered ? "no" : "no reply"),
                       caps.sixel ? "yes" : "no",
-                      replied ? "yes" : "no (guessing cell size)");
+                      replied ? "yes" : "no (guessing cell size)",
+                      caps.name[0] ? caps.name : "unnamed");
         sc_term_move(&out, term.rows - 2, 1);
         sc_term_clear_line(&out);
         sc_buf_printf(&out, "last image reply: %s", draw_reply);
@@ -285,5 +286,11 @@ int main(int argc, char **argv)
                       ? "not supported here, or stripped before reaching the "
                         "terminal -- run with --gfx ansi"
                       : "no reply to any query"));
+    /* The terminal's own name, which is the one fact here that survives being
+       pasted into a bug report: an environment variable describes the machine
+       it was copied from, and this describes the terminal that answered. */
+    printf("names itself: %s\n",
+           caps.name[0] ? caps.name
+                        : "no reply to XTVERSION (CSI > 0 q)");
     return 0;
 }
