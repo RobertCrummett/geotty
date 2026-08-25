@@ -413,6 +413,33 @@ static void img_iterm(sc_buf *out, int w, int h)
     sc_buf_free(&png);
 }
 
+/* The same image, but placed in a box measured in character cells, so the
+   terminal scales it to fill that box.  Which is what the viewer does, and
+   what img_iterm above does not -- so the difference between the two is the
+   price of the scaling, and that is the number that decides whether sending
+   a smaller picture is worth anything. */
+static void img_iterm_cells(sc_buf *out, int w, int h, int cols, int rows)
+{
+    size_t   n, enc;
+    uint8_t *rgb = flat_rgb(w, h, &n);
+    sc_buf   png;
+    char    *b64;
+
+    memset(&png, 0, sizeof png);
+    sc_png_encode(&png, rgb, w, h);
+    b64 = sc_xmalloc(sc_base64_len(png.len));
+    enc = sc_base64_encode(png.data, png.len, b64);
+
+    sc_buf_printf(out, "\x1b]1337;File=inline=1;width=%d;height=%d;"
+                       "preserveAspectRatio=0;doNotMoveCursor=1;size=%zu:",
+                  cols, rows, png.len);
+    sc_buf_append(out, b64, enc);
+    sc_buf_append(out, "\x07", 1);
+    free(rgb);
+    free(b64);
+    sc_buf_free(&png);
+}
+
 typedef void (*img_fn)(sc_buf *, int, int);
 
 /* Home the cursor, draw, then ask where the cursor ended up.  Returns the row
@@ -503,6 +530,106 @@ static void draw_series(const char *name, img_fn fn)
                              "  Chunking would fix it.", best, worst);
 }
 
+/* ------------------------------------------------------- write throughput */
+
+/* How long does it take to hand the terminal a frame, and what decides it?
+ *
+ * The viewer spends three fifths of a frame writing, and the obvious model --
+ * a pipe costs by the byte -- predicts that a quarter of the bytes takes a
+ * quarter of the time.  It does not: a 4881 KB frame writes in 38 ms and a
+ * 1221 KB one in 27, four times fewer bytes for one and a half times less
+ * time.  Something other than the byte count is being paid for, and which it
+ * is decides whether there is anything left to win by sending less.
+ *
+ * So write two payloads of the same size and compare.  One is a real inline
+ * image, which the terminal has to base64-decode, inflate, and scale to the
+ * cells it was given.  The other is an OSC nobody implements: ConPTY parses
+ * it and the terminal discards it, so it costs the pipe exactly what the
+ * image costs the pipe and costs the terminal nothing.
+ *
+ * If the two run at the same speed, the bytes are the cost and sending fewer
+ * of them is worth it.  If the chaff is much faster, the cost is the
+ * terminal's picture-handling, and it is the size of the picture on screen
+ * that matters rather than the size of the payload -- which would mean a
+ * smaller font or a smaller window is the remedy to offer, and that
+ * compressing the payload is worth even less than it already looked. */
+static double write_ms(const char *p, size_t n)
+{
+    uint64_t t0 = sc_time_ns();
+
+    sc_console_write(p, n);
+    return (double)(sc_time_ns() - t0) / 1e6;
+}
+
+/* An OSC with a number nothing implements, padded to about `want` bytes. */
+static void chaff(sc_buf *out, size_t want)
+{
+    size_t i;
+
+    sc_buf_clear(out);
+    sc_buf_puts(out, "\x1b]9997;");
+    for (i = out->len; i < want; i++) sc_buf_append(out, "A", 1);
+    sc_buf_append(out, "\x07", 1);
+}
+
+static void throughput(void)
+{
+    /* Sizes chosen so the largest is about a real frame at a large cell. */
+    static const int SIDE[] = { 400, 700, 1000, 1400 };
+    sc_buf img, junk;
+    size_t i;
+    int    cols = 80, rows = 24;
+
+    memset(&img, 0, sizeof img);
+    memset(&junk, 0, sizeof junk);
+
+    say("");
+    say("write throughput -- what is actually being paid for");
+    say("  an inline image, and an OSC of the same size that the terminal");
+    say("  discards.  Same bytes through the same pipe; only one of them is");
+    say("  a picture.");
+    say("");
+    say("      bytes     chaff      as sent    scaled to the window");
+
+    sc_console_size(&cols, &rows);
+    for (i = 0; i < sizeof SIDE / sizeof *SIDE; i++) {
+        double a, b, c;
+        int    s = SIDE[i];
+
+        sc_buf_clear(&img);
+        img_iterm(&img, s, s);
+        chaff(&junk, img.len);
+
+        /* Home first, so a frame that moves the cursor does not scroll the
+           report off the screen while it is being written. */
+        sc_console_write("\x1b[H", 3);
+        b = write_ms(junk.data, junk.len);
+        sc_console_write("\x1b[H", 3);
+        a = write_ms(img.data, img.len);
+
+        sc_buf_clear(&img);
+        img_iterm_cells(&img, s, s, cols, rows > 1 ? rows - 1 : 1);
+        sc_console_write("\x1b[H", 3);
+        c = write_ms(img.data, img.len);
+
+        say("  %7zu KB  %6.1f ms   %6.1f ms   %6.1f ms",
+            img.len / 1024, b, a, c);
+    }
+    sc_buf_free(&img);
+    sc_buf_free(&junk);
+
+    say("");
+    say("");
+    say("  chaff and \"as sent\" together say what the pipe costs: if they");
+    say("  match, the bytes are the price and a smaller payload is worth");
+    say("  having.  The third column is the same image asked to fill the");
+    say("  whole window in cells, which is what the viewer sends, so what it");
+    say("  costs over the second is the terminal's scaling -- work set by the");
+    say("  size of the picture on screen rather than by the payload.  If that");
+    say("  is large, halving the frame gives back most of what it saved, and");
+    say("  the remedy to offer is a smaller font or a smaller window.");
+}
+
 /* ------------------------------------------------------------------ main */
 
 int main(void)
@@ -555,6 +682,8 @@ int main(void)
     say("and OSC images only a photograph settles it -- tools/shot.ps1 takes");
     say("one.  For Sixel the two have agreed everywhere it has been tried.");
     say("");
+    throughput();
+
     say("A size whose cursor moves below a size whose cursor does not is a");
     say("length limit, and means the protocol works but a frame has to be");
     say("chunked to fit it.");

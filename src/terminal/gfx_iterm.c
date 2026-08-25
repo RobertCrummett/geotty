@@ -34,6 +34,28 @@
  * impossible one: a greedy matcher with a short hash chain lives up there.
  * Until then this stays stored.
  *
+ * What the write actually is, measured against a control rather than
+ * inferred -- passthru's "write throughput" table.  The same payload sent
+ * as an inline image and as an OSC the terminal discards costs the same to
+ * within noise, at every size from 625 KB to 7.6 MB.  So the price is the
+ * bytes going through the pipe, linear, around 100 MB/s -- not the
+ * terminal's work with the picture, which was the other candidate and the
+ * one I would have bet on.
+ *
+ * The same table settles a second question, since the viewer asks the
+ * terminal to scale every frame into a box measured in cells.  An image
+ * sent at its natural size and the same image asked to fill the window
+ * cost the same.  The scaling is free.
+ *
+ * Which is what makes a half-resolution frame worth drawing: a quarter of
+ * the bytes really is a quarter of the write, and none of it is handed
+ * back at the far end.  65 ms against 17.5 in WezTerm over thirty frames
+ * of each.  An earlier reading of 33 ms for the coarse frame was one
+ * sample, and it was the first frame after a size change -- the only one
+ * the log showed, because the rest fell under its threshold.  A diagnostic
+ * that reports only what is slow cannot be used to find out whether
+ * something got fast, which is why that threshold is now settable.
+ *
  * There is no chunking in this protocol: the whole image is one OSC string,
  * and a terminal or a pass-through layer with a maximum string length will
  * simply discard an image that exceeds it.  That is the known risk here.
