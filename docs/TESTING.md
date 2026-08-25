@@ -98,6 +98,12 @@ through the real parser into the real handlers:
   emits no foreground at all; that two colours in a cell survive exactly; and
   that a grid whose size is not a multiple of the cell reads nothing out of
   bounds
+- run suppression below twenty-four bits: two colours a shade apart share one
+  xterm palette entry, so at 256 colours at most one foreground escape and one
+  background escape may be written for a cell holding both -- and two colours
+  far enough apart must still write both, or thrift has become corruption. The
+  test asserts the shared entry rather than assuming it, so a change to the
+  palette fails there instead of misleading here
 - the quadrant grid, the same way, and the same reason for the independence:
   its 16 patterns come from a table rather than a run, so the expected
   codepoint is recovered by parsing the *names* Unicode publishes -- "UPPER

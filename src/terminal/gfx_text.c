@@ -148,22 +148,43 @@ static void text_viewport(sc_gfx *g, int cols, int rows, int *w, int *h)
 
 /* ------------------------------------------------------------- painting */
 
-/* Emits an SGR only when the colour actually changed.  A frame is mostly
-   runs of one colour, so this is the difference between 12 MB and 150 KB. */
-typedef struct { int r, g, b; } rgbv;
+/* Emits an SGR only when the colour actually changed.  A frame is mostly runs
+   of one colour, so this is the difference between 12 MB and 150 KB.
+ *
+ * "Changed" has to mean changed *in the escape that will be written*, not in
+ * the RGB it came from.  Below twenty-four bits the colour is quantised to a
+ * palette index, and neighbouring cells that differ slightly in RGB collapse
+ * onto the same index -- so comparing RGB emits an SGR that sets the colour it
+ * already is.  Measured on a 158x43 grid: at sixteen colours a frame was
+ * 43.2 KB, barely under the 46.9 it took at 256, when sixteen colours cannot
+ * express more than a fraction of the changes.  Comparing the index instead is
+ * what makes a low-colour terminal cheap, which is the terminal at the far end
+ * of an ssh session or inside a tmux without RGB. */
+typedef struct { int key; } rgbv;
+
+/* What the stream will actually carry for this colour: the packed RGB when
+   the terminal takes twenty-four bits, the palette index otherwise. */
+static int colour_key(const uint8_t *c)
+{
+    if (sc_term_colors() == SC_COLOR_TRUE)
+        return ((int)c[0] << 16) | ((int)c[1] << 8) | (int)c[2];
+    return 0x1000000 | sc_term_color_index(c);
+}
 
 static void set_fg(sc_buf *out, rgbv *last, const uint8_t *c)
 {
-    if (c[0] == last->r && c[1] == last->g && c[2] == last->b) return;
+    int k = colour_key(c);
+    if (k == last->key) return;
     sc_term_put_fg(out, c);
-    last->r = c[0]; last->g = c[1]; last->b = c[2];
+    last->key = k;
 }
 
 static void set_bg(sc_buf *out, rgbv *last, const uint8_t *c)
 {
-    if (c[0] == last->r && c[1] == last->g && c[2] == last->b) return;
+    int k = colour_key(c);
+    if (k == last->key) return;
     sc_term_put_bg(out, c);
-    last->r = c[0]; last->g = c[1]; last->b = c[2];
+    last->key = k;
 }
 
 static void half_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb, int w, int h)
@@ -179,8 +200,7 @@ static void half_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb, int w, int h)
         const uint8_t *bot = rgb + (size_t)(2 * y + 1) * w * 3;
 
         sc_buf_printf(out, "\x1b[%d;1H", y + 1);
-        fg.r = fg.g = fg.b = -1;
-        bg.r = bg.g = bg.b = -1;
+        fg.key = bg.key = -1;    /* no colour has been emitted on this row */
 
         for (int x = 0; x < w; x++) {
             const uint8_t *t = top + x * 3;
@@ -276,8 +296,7 @@ static void mosaic_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb,
 
     for (int cy = 0; cy < rows; cy++) {
         sc_buf_printf(out, "[%d;1H", cy + 1);
-        fg.r = fg.g = fg.b = -1;
-        bg.r = bg.g = bg.b = -1;
+        fg.key = bg.key = -1;    /* no colour has been emitted on this row */
 
         for (int cx = 0; cx < cols; cx++) {
             const uint8_t *px[6];

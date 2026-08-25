@@ -15,6 +15,7 @@
 #include "platform/platform.h"
 #include "render/render.h"
 #include "terminal/gfx.h"
+#include "terminal/term.h"
 #include "ui/view.h"
 #include "util/util.h"
 
@@ -32,6 +33,7 @@ static const char USAGE[] =
     "  --workers N     tile reader threads (default 0, synchronous)\n"
     "  --gfx BACKEND   also time encoding the frame: kitty, sixel, iterm,\n"
     "                  sextant, quadrant or ansi\n"
+    "  --colors N      colour depth for the text backends: true, 256 or 16\n"
     "  --ppm FILE      write the last frame\n";
 
 static int parse_pair(const char *s, double *x, double *y)
@@ -58,6 +60,7 @@ int main(int argc, char **argv)
 {
     const char *path = NULL, *ppm = NULL, *cmap_name = "viridis";
     const char *gfx_name = NULL;
+    const char *colors_name = NULL;
     int w = 1200, h = 800, frames = 30, pan = 0, autorange = 0, workers = 0;
     double zoom = 0.0, cx = -1, cy = -1;
     size_t cache_mb = 256;
@@ -91,6 +94,7 @@ int main(int argc, char **argv)
         else if (strcmp(a, "--cmap") == 0 && i + 1 < argc) cmap_name = argv[++i];
         else if (strcmp(a, "--cache") == 0 && i + 1 < argc) cache_mb = (size_t)atoi(argv[++i]);
         else if (strcmp(a, "--gfx") == 0 && i + 1 < argc) gfx_name = argv[++i];
+        else if (strcmp(a, "--colors") == 0 && i + 1 < argc) colors_name = argv[++i];
         else if (strcmp(a, "--ppm") == 0 && i + 1 < argc) ppm = argv[++i];
         else if (a[0] == '-' && a[1]) { fprintf(stderr, "rvbench: unknown option %s\n", a); return 2; }
         else path = a;
@@ -170,6 +174,21 @@ int main(int argc, char **argv)
         uint64_t etotal = 0, eworst = 0;
 
         if (!g) { fprintf(stderr, "rvbench: unknown backend %s\n", gfx_name); return 1; }
+        /* The text backends emit one SGR per colour change, so how many
+           colours the stream is allowed to ask for changes both the time and
+           the size.  A 256-colour terminal at the far end of an ssh session
+           is the case worth being able to measure. */
+        if (colors_name) {
+            int d = strcmp(colors_name, "256") == 0 ? SC_COLOR_256
+                  : strcmp(colors_name, "16") == 0  ? SC_COLOR_16
+                  : strcmp(colors_name, "true") == 0 ? SC_COLOR_TRUE : -1;
+            if (d < 0) {
+                fprintf(stderr, "rvbench: --colors %s: try true, 256 or 16\n",
+                        colors_name);
+                return 1;
+            }
+            sc_term_set_colors(d);
+        }
         memset(&b, 0, sizeof b);
         g->cell_w = 10;
         g->cell_h = 20;

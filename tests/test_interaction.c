@@ -1110,6 +1110,100 @@ static void utf8_of(unsigned cp, char *out)
    a consequence of the rule rather than as a memorised answer. */
 static int lum601(int r, int g, int b) { return 299*r + 587*g + 114*b; }
 
+/* Counting escape sequences, so a claim about how many were emitted is a
+   count and not an impression. */
+static int count_occurrences(const char *hay, const char *needle)
+{
+    int n = 0;
+    size_t len = strlen(needle);
+    const char *p = hay;
+
+    while ((p = strstr(p, needle)) != NULL) { n++; p += len; }
+    return n;
+}
+
+/* Below twenty-four bits a colour becomes a palette index, and two cells that
+   differ in RGB can land on the same index.  The run suppression has to
+   compare the index, not the RGB, or it emits an escape that sets the colour
+   the terminal is already showing.  That is invisible on screen and doubles
+   the frame: measured on a 158x43 grid, sixteen colours cost 43.2 KB when it
+   compared RGB and 18.0 KB when it compared the index. */
+static void test_palette_runs(void)
+{
+    sc_gfx *g = sc_gfx_quadrant_create();
+    sc_buf  b;
+    uint8_t px[2 * 2 * 3];
+    uint8_t a[3], c[3];
+
+    sc_test_group("palette run suppression");
+    memset(&b, 0, sizeof b);
+
+    /* Two colours a shade apart.  At twenty-four bits they are two colours; in
+       the xterm cube they are one entry, and the test says so rather than
+       assuming it -- if the cube ever changed, this would fail here rather
+       than mislead below. */
+    a[0] = 90; a[1] = 92; a[2] = 94;
+    c[0] = 91; c[1] = 93; c[2] = 95;
+
+    sc_term_set_colors(SC_COLOR_256);
+    CHECK(sc_term_color_index(a) == sc_term_color_index(c));
+
+    /* A row of four subpixels: two of one colour, two of the other, so the
+       split has something to do and the two halves of the cell differ. */
+    for (int i = 0; i < 4; i++) {
+        uint8_t *p = px + (size_t)i * 3;
+        const uint8_t *src = i < 2 ? a : c;
+        p[0] = src[0]; p[1] = src[1]; p[2] = src[2];
+    }
+    sc_buf_clear(&b);
+    g->draw(g, &b, px, 2, 2);
+    /* Both colours reach the same palette entry, so at most one foreground
+       and one background escape are worth writing. */
+    CHECK(count_occurrences(b.data, "\x1b[38;5;") <= 1);
+    CHECK(count_occurrences(b.data, "\x1b[48;5;") <= 1);
+    /* And nothing asks for twenty-four bits while the depth says otherwise. */
+    CHECK(count_occurrences(b.data, "\x1b[38;2;") == 0);
+    CHECK(count_occurrences(b.data, "\x1b[48;2;") == 0);
+
+    /* Colours far enough apart to be different entries must still both be
+       set, or suppression has gone from thrifty to wrong. */
+    {
+        uint8_t far0[3] = { 255, 40, 40 }, far1[3] = { 40, 40, 255 };
+        CHECK(sc_term_color_index(far0) != sc_term_color_index(far1));
+        for (int i = 0; i < 4; i++) {
+            uint8_t *p = px + (size_t)i * 3;
+            const uint8_t *src = i < 2 ? far0 : far1;
+            p[0] = src[0]; p[1] = src[1]; p[2] = src[2];
+        }
+        sc_buf_clear(&b);
+        g->draw(g, &b, px, 2, 2);
+        CHECK(count_occurrences(b.data, "\x1b[38;5;") == 1);
+        CHECK(count_occurrences(b.data, "\x1b[48;5;") == 1);
+    }
+
+    /* At twenty-four bits the key is the RGB itself, so nothing is
+       suppressed and both colours are written in full.  Two distant ones,
+       because a and c are within the couple of levels at which split_cell
+       stops partitioning at all and writes a background and a space -- which
+       is a different economy, tested with the sextants. */
+    sc_term_set_colors(SC_COLOR_TRUE);
+    {
+        uint8_t far0[3] = { 255, 40, 40 }, far1[3] = { 40, 40, 255 };
+        for (int i = 0; i < 4; i++) {
+            uint8_t *p = px + (size_t)i * 3;
+            const uint8_t *src = i < 2 ? far0 : far1;
+            p[0] = src[0]; p[1] = src[1]; p[2] = src[2];
+        }
+    }
+    sc_buf_clear(&b);
+    g->draw(g, &b, px, 2, 2);
+    CHECK(count_occurrences(b.data, "\x1b[38;2;") == 1);
+    CHECK(count_occurrences(b.data, "\x1b[48;2;") == 1);
+
+    sc_buf_free(&b);
+    g->destroy(g);
+}
+
 static void test_quadrant(void)
 {
     sc_gfx *g = sc_gfx_quadrant_create();
@@ -3065,6 +3159,7 @@ void sc_tests_interaction(void)
     test_nearest_name();
     test_sextant_chart();
     test_sextant();
+    test_palette_runs();
     test_quadrant_chart();
     test_quadrant();
 

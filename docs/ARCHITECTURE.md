@@ -312,6 +312,27 @@ bytes, and Block Elements from Unicode 1.0 that predate anyone needing to ask.
 Sextants stay a manual switch, and are not even suggested on the terminal
 known to tofu them.
 
+A text frame is mostly escape sequences, so how many colours the terminal is
+allowed to be asked for decides how big it is:
+
+| bytes per frame | 24-bit | 256 | 16 |
+|---|---|---|---|
+| quadrant, 316x86 | 74.5 KB | 25.6 KB | 18.0 KB |
+| sextant, 316x129 | 109.3 KB | 31.9 KB | 22.7 KB |
+| half-block, 158x86 | 145.0 KB | 42.6 KB | 30.4 KB |
+
+Those figures are after fixing something the first version got wrong. The run
+suppression that keeps a frame from being 12 MB emits an SGR only when the
+colour changes -- and "changes" has to mean changes *in the escape that will
+be written*, not in the RGB it came from. Below twenty-four bits the colour
+becomes a palette index, and neighbouring cells that differ slightly in RGB
+collapse onto the same index, so comparing RGB wrote an escape setting the
+colour the terminal already had. Sixteen colours cost 43.2 KB that way, barely
+under the 46.9 that 256 cost, when sixteen colours cannot express a fraction
+of the changes. Comparing the index is what makes a low-colour terminal
+actually cheap -- which is the terminal at the far end of an ssh session, or
+inside a tmux without RGB in its overrides.
+
 The doubling is all horizontal. Both grids put two subpixels down a cell, so
 at 80x24 cells the framebuffer is 160x38 for quadrants against 80x38 for
 half-blocks — photographed, from termcheck's own header. That also makes a
