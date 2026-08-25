@@ -67,10 +67,53 @@ if colour == 3:
         bad = max(row) if row else 0
         assert bad < entries, \
             "row %d indexes palette entry %d of %d" % (y, bad, entries)
-    kind = "palette, %d colours" % entries
+    # "entries", not "colours": the count below says how many were actually
+    # drawn, and a table with more entries than the picture uses is a real
+    # and separate thing to be able to see.
+    kind = "palette, %d entries" % entries
 else:
     kind = "truecolour"
 
-print("ok  %dx%d  %s  filters %s -- every chunk CRC matches zlib, and zlib "
-      "inflated the stream, which means it accepted the Adler-32"
-      % (w, h, kind, sorted(seen)))
+# Everything above checks the container: the chunks, the CRCs, the Adler-32,
+# the palette indices.  All of it passes on a picture of nothing.  A frame
+# that came out blank -- a view panned off the raster, a colormap that
+# collapsed, a renderer that stopped -- is a well-formed PNG, and this said
+# "ok" about it.  A tool that produces a verdict has to be unable to produce a
+# good one from nothing.
+bpp = 1 if colour == 3 else 3
+stride = w * bpp
+flat = bytearray()
+prev = bytearray(stride)
+pos = 0
+for y in range(h):
+    f = raw[pos]
+    pos += 1
+    line = bytearray(raw[pos:pos + stride])
+    pos += stride
+    for i in range(stride):
+        a = line[i - bpp] if i >= bpp else 0
+        b = prev[i]
+        c = prev[i - bpp] if i >= bpp else 0
+        if f == 1:
+            line[i] = (line[i] + a) & 255
+        elif f == 2:
+            line[i] = (line[i] + b) & 255
+        elif f == 3:
+            line[i] = (line[i] + (a + b) // 2) & 255
+        elif f == 4:
+            p = a + b - c
+            pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+            pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+            line[i] = (line[i] + pr) & 255
+    flat += line
+    prev = line
+
+distinct = len(set(bytes(flat[i:i + bpp]) for i in range(0, len(flat), bpp)))
+assert distinct > 4, (
+    "the picture has %d distinct colour%s -- this is a well-formed PNG of "
+    "nothing, and every check above passes on it"
+    % (distinct, "" if distinct == 1 else "s"))
+
+print("ok  %dx%d  %s  %d colours drawn  filters %s -- every chunk CRC matches "
+      "zlib, and zlib inflated the stream, which means it accepted the "
+      "Adler-32" % (w, h, kind, distinct, sorted(seen)))

@@ -131,6 +131,16 @@ try:
     for where, lines in sources:
         print("  -- %s" % where)
         a, b, c = check(lines, tmp, seen)
+        # Nothing found is not everything passing.  The examples are pulled
+        # out of `rv --help all` and out of markdown by pattern, and either
+        # pattern could stop matching -- at which point this printed "ok --
+        # all 0 examples in the manual and README run" and exited 0.  Both
+        # sources certainly contain examples, so zero from one of them is
+        # this tool having gone blind rather than the project having lost
+        # its documentation.
+        if a + b == 0:
+            sys.exit("found no examples at all in %s -- the extraction is "
+                     "broken, not the examples" % where)
         total += a
         skipped += b
         bad += c

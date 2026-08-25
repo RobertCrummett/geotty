@@ -512,7 +512,7 @@ half:
 
     build\rv.exe --render out.png --size 400x300 data\survey.rvr
     python tools\pngcheck.py out.png
-    ok  400x300  truecolour  filters [1] -- every chunk CRC matches zlib,
+    ok  400x300  truecolour  250 colours drawn  filters [1] -- every chunk
     inflated the stream, which means it accepted the Adler-32
 
 zlib recomputes every chunk CRC, and inflating the stream is what checks the
@@ -1158,6 +1158,47 @@ Running the whole backend matrix there -- `tools\matrix.ps1 -Terminal mintty`
 Both fixes landed in commit `3ddec37` rather than in a commit of their own:
 they were sitting uncommitted in a shared tree when another agent staged the
 directory. The test and this entry are the record of what they are.
+
+### Anything that produces a number, checked against nothing
+
+Three instruments in this repository were found lying in one week. A fixture
+whose lattice a slope renderer drew as creases. A checker that green-lit the
+exact defect it was named for. A benchmark that panned off the dataset and
+timed an empty screen. None of them failed; each produced a confident number
+from nothing.
+
+So the rest were audited against the same question -- *can this print a good
+verdict about a picture of nothing?* -- and two more could:
+
+- `examplecheck.py` pulls its examples out of `rv --help all` and out of
+  markdown by pattern. Either pattern could stop matching, and the tool would
+  print `ok -- all 0 examples in the manual and README run` and exit 0. Both
+  sources certainly contain examples, so zero from one of them is the
+  extraction having gone blind, not the documentation having emptied. It says
+  so now and stops
+- `pngcheck.py` verified the *container* -- every chunk CRC, the Adler-32,
+  every palette index inside the table -- and none of that touches the
+  picture. A blank frame is a perfectly well-formed PNG. It now defilters the
+  image and counts the colours actually drawn, and refuses fewer than five:
+
+      the picture has 1 distinct colour -- this is a well-formed PNG of
+      nothing, and every check above passes on it
+
+  Which also made the report more useful in the ordinary case, because the
+  palette entry count and the number of colours the picture uses are two
+  different things and it now prints both.
+
+The ones that already had it, for the record: `shotmeasure.py` fails a window
+that is under five percent coloured, `matrix.ps1` requires the automatic
+choice to have drawn, `mousecheck.ps1` requires three clicks to come back,
+`keycheck.ps1` requires a letter and an arrow and control-and-a-letter,
+`rvbench` now warns on a single-coloured frame, and the unit suite counts its
+assertions so a group that returned early shows up as a smaller number.
+
+The rule, since it has earned being written down: **a tool that produces a
+verdict must be unable to produce a good one from nothing.** Reaching that is
+not the same as the tool working -- all five of these worked -- and it is
+cheap enough that there is no reason to leave it out.
 
 ### A checker for stale sentences, and why there is not one
 
