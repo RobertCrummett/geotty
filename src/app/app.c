@@ -1602,6 +1602,207 @@ static int word_key(const char *rest, const char *const *names,
     return 0;
 }
 
+/* How the picture is composed, and what is drawn beside it.
+ *
+   Lifted out of sc_app_command, which had grown to 1,211 lines in one chain.
+   Returns 0 or -1 as that function does, and 1 for a verb that is none of
+   these, which sends the caller on down the chain.  The run is contiguous and
+   in its original order, so this moved code rather than rearranging it. */
+static int cmd_picture(sc_app *a, const char *verb, const char *rest)
+{
+    if (strcmp(verb, "ternary") == 0) {
+        int want;
+
+        /* Three, not two: this is not a comparison, it is a composite, and
+           the third channel is not optional.  Two counts drawn as though
+           they were three would be a picture of a survey nobody flew. */
+        if (a->nds < 3) {
+            status(a, "a ternary image needs three datasets open -- "
+                      "%d %s (rv k.rvr th.rvr u.rvr)",
+                   a->nds, a->nds == 1 ? "is open" : "are open");
+            return -1;
+        }
+        if (strcmp(rest, "off") == 0)      want = 0;
+        else if (strcmp(rest, "on") == 0)  want = 1;
+        else if (!*rest)                   want = !a->ternary;
+        else { status(a, "ternary on | off"); return -1; }
+
+        if (want == a->ternary) return 0;
+        if (want) {
+            /* Each channel keeps its own colour range: three counts of
+               different minerals in different units share no scale, and
+               stretching them together would say potassium is scarce
+               wherever thorium is plentiful.  Saving here is what makes the
+               live range of the current dataset part of what is composed. */
+            save_dataset(a);
+            a->ternary = 1;
+            a->diff = 0;
+            a->swipe = 0;
+            status(a, "ternary: %s red, %s green, %s blue   "
+                      "(tab picks a channel, a stretches it)",
+                   a->ds[0].raster->name, a->ds[1].raster->name,
+                   a->ds[2].raster->name);
+        } else {
+            a->ternary = 0;
+            load_dataset(a);
+            status(a, "ternary off");
+        }
+        a->dirty = 1;
+        return 0;
+    }
+    /* Contours, the grid, and the frame the grid is drawn on.
+     *
+     * Three verbs rather than one, because they are three ideas: what the
+     * data does, where the ground is, and what system the ground is measured
+     * in.  A frame outlives the grid that made somebody set it -- it is what
+     * the readout will report in as well -- and burying it inside :grid
+     * would have made that the wrong shape later. */
+    { int rc = cmd_overlay(a, verb, rest);
+      if (rc <= 0) return rc; }
+
+    { int rc = cmd_dataset(a, verb, rest);
+      if (rc <= 0) return rc; }
+
+    if (strcmp(verb, "cell") == 0) {
+        double cw, ch;
+        char  *sp2;
+
+        if (!*rest) {
+            /* Windows Terminal answers every geometry query from a fixed
+               nominal 10x20 cell whatever font it is using -- measured by
+               shrinking the font three times in a window that never moved
+               and watching the answer not move either.  Somebody typing
+               `:cell` because the picture looks soft is owed the fact that
+               the number they are reading is not a measurement.  What to do
+               about it -- which is mostly "nothing" -- is in `:h terminal`,
+               because it does not fit on this line. */
+            if (!sc_term_cell_forced(&a->term) && terminal_is_wt() &&
+                a->term.cell_w == 10 && a->term.cell_h == 20)
+                status(a, "cell 10x20 -- nominal, whatever the font  "
+                          "(:h terminal)");
+            else
+                status(a, "cell %dx%d%s", a->term.cell_w, a->term.cell_h,
+                       sc_term_cell_forced(&a->term) ? " (set by hand)"
+                                                     : " (from the terminal)");
+            return 0;
+        }
+        sp2 = strchr((char *)rest, 'x');
+        if (!sp2) sp2 = strchr((char *)rest, ' ');
+        if (!sp2 || parse_double(rest, &cw) != 0 ||
+            parse_double(sp2 + 1, &ch) != 0 || cw < 2 || ch < 2) {
+            status(a, "usage: cell WxH   (pixels per character cell)");
+            return -1;
+        }
+        sc_term_force_cell(&a->term, (int)cw, (int)ch);
+        sync_cell_size(a);
+        a->dirty = 1;
+        status(a, "cell %dx%d", (int)cw, (int)ch);
+        return 0;
+    }
+    if (strcmp(verb, "bar") == 0) {
+        if (strcmp(rest, "on") == 0)       a->colorbar = 1;
+        else if (strcmp(rest, "off") == 0) a->colorbar = 0;
+        else if (!*rest)                   a->colorbar = !a->colorbar;
+        else { status(a, "bar on | off"); return -1; }
+        a->dirty = 1;
+        return 0;
+    }
+    if (strcmp(verb, "hist") == 0) {
+        if (strcmp(rest, "on") == 0)       a->hist = 1;
+        else if (strcmp(rest, "off") == 0) a->hist = 0;
+        else if (!*rest)                   a->hist = !a->hist;
+        else { status(a, "hist on | off"); return -1; }
+        a->dirty = 1;
+        return 0;
+    }
+    return 1;
+}
+
+/* What the dataset is, and which part of it is shown.
+ *
+   Lifted out of sc_app_command, which had grown to 1,211 lines in one chain.
+   Returns 0 or -1 as that function does, and 1 for a verb that is none of
+   these, which sends the caller on down the chain.  The run is contiguous and
+   in its original order, so this moved code rather than rearranging it. */
+static int cmd_meta(sc_app *a, const char *verb, const char *rest)
+{
+    if (strcmp(verb, "info") == 0) {
+        a->panel = SC_PANEL_INFO;
+        a->dirty = 1;
+        status(a, "any key returns");
+        return 0;
+    }
+    if (strcmp(verb, "crs") == 0) {
+        int want_latlon = strcmp(rest, "latlon") == 0 ||
+                          strcmp(rest, "lonlat") == 0 ||
+                          strcmp(rest, "degrees") == 0 ||
+                          strcmp(rest, "wgs84") == 0;
+
+        if (!*rest) {
+            status(a, "%s%s%s", a->raster->crs[0] ? a->raster->crs : "no CRS",
+                   a->proj.kind != SC_PROJ_NONE ? " -- " : "",
+                   a->proj.kind != SC_PROJ_NONE ? a->proj.name : "");
+            return 0;
+        }
+        if (!want_latlon && strcmp(rest, "file") != 0 &&
+            strcmp(rest, "native") != 0) {
+            status(a, "crs latlon | file");
+            return -1;
+        }
+        if (set_readout(a, want_latlon) != 0) {
+            status(a, "cannot show degrees: %s is not a system this knows",
+                   a->raster->crs[0] ? a->raster->crs : "the file's CRS");
+            return -1;
+        }
+        return 0;
+    }
+    if (strcmp(verb, "band") == 0) {
+        int want;
+
+        if (a->raster->nbands <= 1) {
+            status(a, "%s has one band", a->raster->name);
+            return -1;
+        }
+        /* Radiometric data arrives as potassium, thorium and uranium, and
+           looking at one after another is most of what is done with it --
+           so next and previous wrap rather than stopping at the ends. */
+        if (strcmp(rest, "next") == 0)
+            want = (a->raster->band + 1) % a->raster->nbands + 1;
+        else if (strcmp(rest, "prev") == 0)
+            want = (a->raster->band + a->raster->nbands - 1)
+                       % a->raster->nbands + 1;
+        else
+            want = atoi(rest);
+
+        /* Bands are numbered from one on the command line and in this
+           command, because that is what every other tool does. */
+        if (want < 1 || want > a->raster->nbands) {
+            status(a, "band must be between 1 and %d", a->raster->nbands);
+            return -1;
+        }
+        /* The cache goes first, and that ordering is the whole point: a
+           reader thread may be inside read_tile at this moment, and the band
+           it reads is a field of the raster.  sc_cache_destroy joins the
+           workers, so after it nothing else is touching the raster -- and
+           every cached tile is the wrong band anyway.  Giving the cache a way
+           to discard its contents would be more machinery than remaking it. */
+        sc_cache_destroy(a->cache);
+        a->cache = NULL;
+        if (sc_raster_select_band(a->raster, want - 1) != 0) {
+            status(a, "cannot select band %d", want);
+            a->cache = sc_cache_create(a->raster, a->cache_bytes, a->workers);
+            return -1;
+        }
+        a->cache = sc_cache_create(a->raster, a->cache_bytes, a->workers);
+        set_full_range(a);
+        save_dataset(a);      /* the slot holds the new cache and range */
+        a->dirty = 1;
+        status(a, "band %d of %d", want, a->raster->nbands);
+        return 0;
+    }
+    return 1;
+}
+
 int sc_app_command(sc_app *a, const char *line)
 {
     char verb[32];
@@ -1833,185 +2034,10 @@ int sc_app_command(sc_app *a, const char *line)
         a->dirty = 1;
         return 0;
     }
-    if (strcmp(verb, "ternary") == 0) {
-        int want;
-
-        /* Three, not two: this is not a comparison, it is a composite, and
-           the third channel is not optional.  Two counts drawn as though
-           they were three would be a picture of a survey nobody flew. */
-        if (a->nds < 3) {
-            status(a, "a ternary image needs three datasets open -- "
-                      "%d %s (rv k.rvr th.rvr u.rvr)",
-                   a->nds, a->nds == 1 ? "is open" : "are open");
-            return -1;
-        }
-        if (strcmp(rest, "off") == 0)      want = 0;
-        else if (strcmp(rest, "on") == 0)  want = 1;
-        else if (!*rest)                   want = !a->ternary;
-        else { status(a, "ternary on | off"); return -1; }
-
-        if (want == a->ternary) return 0;
-        if (want) {
-            /* Each channel keeps its own colour range: three counts of
-               different minerals in different units share no scale, and
-               stretching them together would say potassium is scarce
-               wherever thorium is plentiful.  Saving here is what makes the
-               live range of the current dataset part of what is composed. */
-            save_dataset(a);
-            a->ternary = 1;
-            a->diff = 0;
-            a->swipe = 0;
-            status(a, "ternary: %s red, %s green, %s blue   "
-                      "(tab picks a channel, a stretches it)",
-                   a->ds[0].raster->name, a->ds[1].raster->name,
-                   a->ds[2].raster->name);
-        } else {
-            a->ternary = 0;
-            load_dataset(a);
-            status(a, "ternary off");
-        }
-        a->dirty = 1;
-        return 0;
-    }
-    /* Contours, the grid, and the frame the grid is drawn on.
-     *
-     * Three verbs rather than one, because they are three ideas: what the
-     * data does, where the ground is, and what system the ground is measured
-     * in.  A frame outlives the grid that made somebody set it -- it is what
-     * the readout will report in as well -- and burying it inside :grid
-     * would have made that the wrong shape later. */
-    { int rc = cmd_overlay(a, verb, rest);
+    { int rc = cmd_picture(a, verb, rest);
       if (rc <= 0) return rc; }
-
-    { int rc = cmd_dataset(a, verb, rest);
+    { int rc = cmd_meta(a, verb, rest);
       if (rc <= 0) return rc; }
-
-    if (strcmp(verb, "cell") == 0) {
-        double cw, ch;
-        char  *sp2;
-
-        if (!*rest) {
-            /* Windows Terminal answers every geometry query from a fixed
-               nominal 10x20 cell whatever font it is using -- measured by
-               shrinking the font three times in a window that never moved
-               and watching the answer not move either.  Somebody typing
-               `:cell` because the picture looks soft is owed the fact that
-               the number they are reading is not a measurement.  What to do
-               about it -- which is mostly "nothing" -- is in `:h terminal`,
-               because it does not fit on this line. */
-            if (!sc_term_cell_forced(&a->term) && terminal_is_wt() &&
-                a->term.cell_w == 10 && a->term.cell_h == 20)
-                status(a, "cell 10x20 -- nominal, whatever the font  "
-                          "(:h terminal)");
-            else
-                status(a, "cell %dx%d%s", a->term.cell_w, a->term.cell_h,
-                       sc_term_cell_forced(&a->term) ? " (set by hand)"
-                                                     : " (from the terminal)");
-            return 0;
-        }
-        sp2 = strchr((char *)rest, 'x');
-        if (!sp2) sp2 = strchr((char *)rest, ' ');
-        if (!sp2 || parse_double(rest, &cw) != 0 ||
-            parse_double(sp2 + 1, &ch) != 0 || cw < 2 || ch < 2) {
-            status(a, "usage: cell WxH   (pixels per character cell)");
-            return -1;
-        }
-        sc_term_force_cell(&a->term, (int)cw, (int)ch);
-        sync_cell_size(a);
-        a->dirty = 1;
-        status(a, "cell %dx%d", (int)cw, (int)ch);
-        return 0;
-    }
-    if (strcmp(verb, "bar") == 0) {
-        if (strcmp(rest, "on") == 0)       a->colorbar = 1;
-        else if (strcmp(rest, "off") == 0) a->colorbar = 0;
-        else if (!*rest)                   a->colorbar = !a->colorbar;
-        else { status(a, "bar on | off"); return -1; }
-        a->dirty = 1;
-        return 0;
-    }
-    if (strcmp(verb, "hist") == 0) {
-        if (strcmp(rest, "on") == 0)       a->hist = 1;
-        else if (strcmp(rest, "off") == 0) a->hist = 0;
-        else if (!*rest)                   a->hist = !a->hist;
-        else { status(a, "hist on | off"); return -1; }
-        a->dirty = 1;
-        return 0;
-    }
-    if (strcmp(verb, "info") == 0) {
-        a->panel = SC_PANEL_INFO;
-        a->dirty = 1;
-        status(a, "any key returns");
-        return 0;
-    }
-    if (strcmp(verb, "crs") == 0) {
-        int want_latlon = strcmp(rest, "latlon") == 0 ||
-                          strcmp(rest, "lonlat") == 0 ||
-                          strcmp(rest, "degrees") == 0 ||
-                          strcmp(rest, "wgs84") == 0;
-
-        if (!*rest) {
-            status(a, "%s%s%s", a->raster->crs[0] ? a->raster->crs : "no CRS",
-                   a->proj.kind != SC_PROJ_NONE ? " -- " : "",
-                   a->proj.kind != SC_PROJ_NONE ? a->proj.name : "");
-            return 0;
-        }
-        if (!want_latlon && strcmp(rest, "file") != 0 &&
-            strcmp(rest, "native") != 0) {
-            status(a, "crs latlon | file");
-            return -1;
-        }
-        if (set_readout(a, want_latlon) != 0) {
-            status(a, "cannot show degrees: %s is not a system this knows",
-                   a->raster->crs[0] ? a->raster->crs : "the file's CRS");
-            return -1;
-        }
-        return 0;
-    }
-    if (strcmp(verb, "band") == 0) {
-        int want;
-
-        if (a->raster->nbands <= 1) {
-            status(a, "%s has one band", a->raster->name);
-            return -1;
-        }
-        /* Radiometric data arrives as potassium, thorium and uranium, and
-           looking at one after another is most of what is done with it --
-           so next and previous wrap rather than stopping at the ends. */
-        if (strcmp(rest, "next") == 0)
-            want = (a->raster->band + 1) % a->raster->nbands + 1;
-        else if (strcmp(rest, "prev") == 0)
-            want = (a->raster->band + a->raster->nbands - 1)
-                       % a->raster->nbands + 1;
-        else
-            want = atoi(rest);
-
-        /* Bands are numbered from one on the command line and in this
-           command, because that is what every other tool does. */
-        if (want < 1 || want > a->raster->nbands) {
-            status(a, "band must be between 1 and %d", a->raster->nbands);
-            return -1;
-        }
-        /* The cache goes first, and that ordering is the whole point: a
-           reader thread may be inside read_tile at this moment, and the band
-           it reads is a field of the raster.  sc_cache_destroy joins the
-           workers, so after it nothing else is touching the raster -- and
-           every cached tile is the wrong band anyway.  Giving the cache a way
-           to discard its contents would be more machinery than remaking it. */
-        sc_cache_destroy(a->cache);
-        a->cache = NULL;
-        if (sc_raster_select_band(a->raster, want - 1) != 0) {
-            status(a, "cannot select band %d", want);
-            a->cache = sc_cache_create(a->raster, a->cache_bytes, a->workers);
-            return -1;
-        }
-        a->cache = sc_cache_create(a->raster, a->cache_bytes, a->workers);
-        set_full_range(a);
-        save_dataset(a);      /* the slot holds the new cache and range */
-        a->dirty = 1;
-        status(a, "band %d of %d", want, a->raster->nbands);
-        return 0;
-    }
     /* Every key has a long form, and every long form is implemented by
        pressing the key.  One behaviour with two spellings -- a short one for
        the hands and a self-describing one for a script or a reader -- rather
