@@ -1898,9 +1898,47 @@ int sc_app_write_png(sc_app *a, const char *path, char *err, int errsz)
 
     /* Rendered again rather than reusing the last frame, and drained first:
        what is on screen may still be sharpening, and a file keeps whatever it
-       was given for ever. */
-    sc_cache_drain(a->cache);
-    sc_app_render(a);
+       was given for ever.
+     *
+       Drained and rendered until nothing is outstanding, rather than once.
+       A drain waits for the reads already asked for; the render that follows
+       then asks for the ones it turns out to need, and those were waited for
+       by nobody.  So the file kept whichever of them happened to arrive in
+       time, and two identical command lines wrote different pictures --
+       119636 bytes and 119681, run back to back.  On screen that is correct
+       behaviour and the next frame fixes it; a file has no next frame.
+     *
+       It settles in two passes in every case measured, and the bound is
+       there so that a dataset which cannot satisfy a view -- an unreadable
+       tile, retried for ever -- writes a worse picture rather than hanging a
+       script.  --workers 0 reads on this thread and was always reproducible,
+       which is what identified this. */
+    {
+        uint8_t *prev;
+        size_t   n;
+        int      spin;
+
+        sc_cache_drain(a->cache);
+        sc_app_render(a);
+
+        /* Until two renders running agree, rather than until nothing is
+           outstanding.  "Nothing outstanding" was tried first and did not
+           work: when a tile has not arrived the renderer draws the coarser
+           one it already has rather than a hole, so a frame can be complete,
+           report nothing pending, and still be built partly out of
+           substitutes.  The count cannot see that and the pixels can. */
+        n = (size_t)a->img.w * (size_t)a->img.h * 3;
+        prev = malloc(n);
+        if (prev) {
+            for (spin = 0; spin < 8; spin++) {
+                memcpy(prev, a->img.rgb, n);
+                sc_cache_drain(a->cache);
+                sc_app_render(a);
+                if (memcmp(prev, a->img.rgb, n) == 0) break;
+            }
+            free(prev);
+        }
+    }
 
     memset(&png, 0, sizeof png);
     sc_png_encode_compressed(&png, a->img.rgb, a->img.w, a->img.h);

@@ -603,8 +603,8 @@ static const sc_help_topic TOPICS[] = {
 "Labels stop being drawn well before that, once they would be closer\n"
 "together than the digits are wide.\n"
 "\n"
-"    rv --render fig.png --cmd \"grid 1000\" survey.rvr\n"
-"    rv --render fig.png --cmd \"frame bearing 30 | grid 500\" survey.rvr\n"
+"    rv --render fig.png --cmd \"grid 20000\" survey.rvr\n"
+"    rv --render fig.png --cmd \"frame bearing 30 | grid 10000\" survey.rvr\n"
 "\n"},
 
 {"hillshade", 3, "Shaded relief",

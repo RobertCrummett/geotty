@@ -70,9 +70,32 @@ if os.path.exists("README.md"):
                                    for ln in f.read().splitlines()]))
 
 
+def without_settings(args):
+    """The same command line with its --cmd and --keys removed.
+
+    An example that sets something up and draws it should not draw what it
+    would have drawn anyway.  If it does, either the example is wrong about
+    what it demonstrates or the feature it demonstrates does nothing -- and
+    the second has happened twice: `:contour auto` set the interval and left
+    the lines off, answering with a number, and `:grid labels` reported
+    itself on with no grid to label.  Both looked like working commands from
+    every angle except the picture.
+    """
+    out, skip = [], False
+    for a in args:
+        if skip:
+            skip = False
+            continue
+        if a in ("--cmd", "--keys"):
+            skip = True
+            continue
+        out.append(a)
+    return out
+
+
 def check(lines, tmp, seen):
     """Runs the examples in `lines`.  Returns (ran, skipped, failed)."""
-    ran = skipped = bad = 0
+    ran = skipped = bad = compared = 0
 
     for line in lines:
         s = line.strip()
@@ -123,22 +146,49 @@ def check(lines, tmp, seen):
             ok = r.returncode == 0
             note = ""
 
+        # An example that draws and configures must differ from the same
+        # example that only draws.  Only examples that render: there is
+        # nothing to compare for one that asks a question or wants a
+        # terminal.
+        if ok and "--render" in args:
+            bare = without_settings(args)
+            if len(bare) != len(args):
+                compared += 1
+                png = args[args.index("--render") + 1]
+                try:
+                    with io.open(png, "rb") as f:
+                        after = f.read()
+                except OSError:
+                    after = None
+                b_png = os.path.join(tmp, "bare.png")
+                bare[bare.index("--render") + 1] = b_png
+                subprocess.run([rv] + bare, capture_output=True, text=True)
+                try:
+                    with io.open(b_png, "rb") as f:
+                        before = f.read()
+                except OSError:
+                    before = None
+                if after is not None and before is not None and after == before:
+                    ok = False
+                    said = ("what it sets up changes nothing: the same line "
+                            "without its --cmd/--keys draws the same picture")
+
         if ok:
             print("  ok    rv %s%s" % (shown, note))
         else:
             bad += 1
             print("  FAIL  rv %s" % shown)
             print("        exit %d: %s" % (r.returncode, said[:160]))
-    return ran, skipped, bad
+    return ran, skipped, bad, compared
 
 
 tmp = tempfile.mkdtemp(prefix="rvexample")
-total = skipped = bad = 0
+total = skipped = bad = compared = 0
 seen = set()
 try:
     for where, lines in sources:
         print("  -- %s" % where)
-        a, b, c = check(lines, tmp, seen)
+        a, b, c, d = check(lines, tmp, seen)
         # Nothing found is not everything passing.  The examples are pulled
         # out of `rv --help all` and out of markdown by pattern, and either
         # pattern could stop matching -- at which point this printed "ok --
@@ -152,6 +202,7 @@ try:
         total += a
         skipped += b
         bad += c
+        compared += d
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
@@ -159,5 +210,14 @@ print("")
 if bad:
     sys.exit("%d of %d examples do not work (%d skipped as notation)"
              % (bad, total, skipped))
-print("ok -- all %d examples in the manual and README run (%d skipped)"
-      % (total, skipped))
+# The comparison count is printed rather than kept quiet, because a check
+# that silently ran zero times passes exactly like one that ran and found
+# nothing.  If this ever reads 0, the extraction has stopped finding examples
+# that both configure something and draw it, not the features stopped
+# working.
+if compared == 0:
+    sys.exit("no example both configures and draws, so nothing was compared "
+             "-- the extraction is broken, not the examples")
+print("ok -- all %d examples in the manual and README run (%d skipped), and "
+      "the %d that set something up all changed the picture"
+      % (total, skipped, compared))

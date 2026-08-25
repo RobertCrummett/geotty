@@ -793,6 +793,24 @@ a working frame, and looks like a grid of question marks when you zoom in.
 `-Keep` leaves the captures on disk for when a text backend is what is in
 doubt.
 
+`--render` writes the same bytes every time, and `examplecheck.py` leans on
+that. Two identical command lines used to produce different files -- 119636
+bytes and 119681, run back to back -- because a tile that has not arrived is
+drawn as the coarser one already in the cache rather than as a hole, so the
+picture depended on which reads happened to finish first. Correct on screen,
+where the next frame fixes it; a file has no next frame. It renders until two
+renders running agree now, and is byte-identical across runs *and* across
+`--workers 0`, `1`, `2` and `4`, which is the stronger property: the picture
+does not depend on threading at all.
+
+That is what makes a cheap check possible. Any example that both configures
+something and draws it must differ from the same line with its `--cmd` and
+`--keys` removed -- otherwise either the example is wrong about what it
+demonstrates, or the thing it demonstrates does nothing. The manual is its
+own list here, so nothing has to be maintained beside it. The count of
+comparisons is printed, and zero is a failure rather than a pass: a check
+that silently ran no times reads exactly like one that ran and found nothing.
+
 Resizing is checked the same way, by `toolsesizecheck.ps1`. It has a sharp
 assertion to lean on: a square raster must be drawn square. The view fits the
 dataset to the window with a margin, so the picture's aspect is the
