@@ -472,6 +472,158 @@ out:
     sc_file_remove(VFILE);
 }
 
+/* A reading with no value is drawn in the nodata colour, not coloured as a
+   value.  The distinction is the point of drawing the geometry -- "surveyed,
+   nothing recorded" against "no survey here" -- and no fixture could see it
+   before this one: the nodata colour is black and so is gray's first entry,
+   so a NaN pushed through the value mapping drew the same pixel.  Viridis
+   starts far from black, which is what makes the wrong colour visible. */
+static void test_vector_nodata_reading(void)
+{
+    static char body[20000];
+    char        err[256] = {0};
+    sc_app_config cfg;
+    sc_app      a;
+    char       *p = body;
+    int         i;
+
+    sc_test_group("a reading with no value is drawn as nodata");
+
+    p += snprintf(p, sizeof body, "LINE,E,N,VAL\n");
+    for (i = 0; i < 200; i++) {
+        double e = 500000.0 + (i % 20) * 100.0;
+        double nn = 6500000.0 + (i / 20) * 100.0;
+
+        /* The last station of the last line has no reading.  Last on
+           purpose: a segment is drawn in the colour of the station it
+           arrives at, so any station with a successor has its pixel
+           repainted in the successor's colour, and only the final one
+           keeps its own. */
+        if (i == 199)
+            p += snprintf(p, sizeof body - (size_t)(p - body),
+                          "%d,%.1f,%.1f,\n", 100 + i / 20, e, nn);
+        else
+            p += snprintf(p, sizeof body - (size_t)(p - body),
+                          "%d,%.1f,%.1f,%d\n", 100 + i / 20, e, nn, i);
+    }
+    if (write_text(VFILE, body) != 0) { CHECK(0); return; }
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.path = VFILE;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "viridis";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+        printf("  would not open: %s\n", err);
+        CHECK(0);
+        sc_file_remove(VFILE);
+        return;
+    }
+
+    CHECK(sc_app_command(&a, "bar off") == 0);
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+    sc_app_render(&a);
+
+    {
+        sc_geotransform inv;
+        double rx, ry, sx, sy;
+        int    cx, cy;
+        size_t at;
+
+        CHECK(sc_gt_invert(&a.raster->gt, &inv) == 0);
+
+        /* The unvalued station draws black -- the nodata colour. */
+        sc_gt_apply(&inv, 501900.0, 6500900.0, &rx, &ry);
+        sc_view_to_screen(&a.view, rx, ry, &sx, &sy);
+        cx = (int)floor(sx);
+        cy = (int)floor(sy);
+        CHECK(cx >= 0 && cx < a.img.w && cy >= 0 && cy < a.img.h);
+        at = (size_t)cy * a.img.w + cx;
+        /* have[] first, so black background cannot pass for a black mark. */
+        CHECK(a.img.have[at] == 1);
+        CHECK(a.img.rgb[at * 3 + 0] == 0 &&
+              a.img.rgb[at * 3 + 1] == 0 &&
+              a.img.rgb[at * 3 + 2] == 0);
+
+        /* And a valued station does not, or this test would pass over a
+           picture that failed to draw at all. */
+        sc_gt_apply(&inv, 500000.0, 6500900.0, &rx, &ry);
+        sc_view_to_screen(&a.view, rx, ry, &sx, &sy);
+        cx = (int)floor(sx);
+        cy = (int)floor(sy);
+        CHECK(cx >= 0 && cx < a.img.w && cy >= 0 && cy < a.img.h);
+        at = (size_t)cy * a.img.w + cx;
+        CHECK(a.img.have[at] == 1);
+        CHECK(a.img.rgb[at * 3 + 0] + a.img.rgb[at * 3 + 1] +
+              a.img.rgb[at * 3 + 2] > 0);
+    }
+
+    sc_app_close(&a);
+    sc_file_remove(VFILE);
+}
+
+/* A comment line whose fields are numbers must not become a station.  The
+   guess tests cover comments that precede the table; this is the one in the
+   middle of it, shaped exactly like a row, which only the row loop's own
+   is_comment guard rejects -- mutating that guard away was caught by
+   nothing until the twin files below existed. */
+static void test_comment_is_not_a_row(void)
+{
+    static char body[20000];
+    static char body2[20400];
+    char        err[256] = {0};
+    sc_raster  *r, *r2;
+    char       *p = body;
+    int         i;
+    int64_t     npts;
+
+    sc_test_group("a comment shaped like a row is not a row");
+
+    p += snprintf(p, sizeof body, "LINE,E,N,VAL\n");
+    for (i = 0; i < 120; i++)
+        p += snprintf(p, sizeof body - (size_t)(p - body),
+                      "%d,%.1f,%.1f,%d\n", 100 + i / 20,
+                      500000.0 + (i % 20) * 100.0,
+                      6500000.0 + (i / 20) * 100.0, i);
+
+    if (write_text(VFILE, body) != 0) { CHECK(0); return; }
+    r = sc_raster_open(VFILE, err, sizeof err);
+    CHECK(r != NULL);
+    if (!r) { sc_file_remove(VFILE); return; }
+    npts = sc_raster_vector(r)->npts;
+    CHECK(npts == 120);
+
+    /* The same table with a comment dropped into the middle of it, its
+       coordinates far outside the survey so that reading it as a station
+       would move the extent as well as the count.  Mid-table on purpose:
+       a comment before the header is rejected while the delimiter is
+       being guessed, and only the row loop's own guard sees this one. */
+    p = body2;
+    p += snprintf(p, sizeof body2, "LINE,E,N,VAL\n");
+    for (i = 0; i < 120; i++) {
+        if (i == 60)
+            p += snprintf(p, sizeof body2 - (size_t)(p - body2),
+                          "# flagged,999000.0,9999000.0,777\n");
+        p += snprintf(p, sizeof body2 - (size_t)(p - body2),
+                      "%d,%.1f,%.1f,%d\n", 100 + i / 20,
+                      500000.0 + (i % 20) * 100.0,
+                      6500000.0 + (i / 20) * 100.0, i);
+    }
+    if (write_text(VFILE, body2) != 0) { CHECK(0); sc_raster_close(r); return; }
+    r2 = sc_raster_open(VFILE, err, sizeof err);
+    CHECK(r2 != NULL);
+    if (r2) {
+        CHECK(sc_raster_vector(r2)->npts == npts);
+        CHECK(r2->width == r->width && r2->height == r->height);
+        sc_raster_close(r2);
+    }
+    sc_raster_close(r);
+    sc_file_remove(VFILE);
+}
+
 /* ----------------------------------------------------------- shapefiles */
 
 #define SHPFILE "scintilla_test.shp"
@@ -719,6 +871,8 @@ void sc_tests_vector(void)
     test_column_guessing();
     test_values_and_readout();
     test_vector_spread();
+    test_vector_nodata_reading();
+    test_comment_is_not_a_row();
     test_shapefile();
     test_vector_refusals();
 }

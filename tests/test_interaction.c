@@ -3841,7 +3841,7 @@ static void test_readout_matches_the_picture(void)
         if (!vals) { CHECK(0); sc_app_close(&a); return; }
 
         for (z = 0; z <= 7; z++) {
-            int    i, px, py, step_x, step_y;
+            int    i, px, py, step_x, step_y, pass;
             double stride;
 
             keys(&a, "gg");
@@ -3870,10 +3870,17 @@ static void test_readout_matches_the_picture(void)
             sc_render_values(vals, NULL, a.view.w, a.view.h, a.cache,
                              a.raster, &a.view);
 
-            /* A grid over the frame rather than every pixel: iterm is
-               800x480, and the answer is the same shape everywhere. */
-            step_x = a.view.w / 17 + 1;
-            step_y = a.view.h / 11 + 1;
+            /* Two grids rather than every pixel: many columns with a few
+               rows, then a few columns with every row.  The first is the
+               shape this test always had; the second exists because the y
+               half of the pixel-to-sample arithmetic could be replaced
+               with a local floor and nothing noticed -- eleven sparse rows
+               never landed within an ulp of a row boundary, while the
+               dense column grid caught the same mutation in x 64 times.
+               An axis is only tested where its coordinate is dense. */
+            for (pass = 0; pass < 2; pass++) {
+            step_x = pass ? a.view.w / 3 + 1  : a.view.w / 17 + 1;
+            step_y = pass ? 1                 : a.view.h / 11 + 1;
             for (py = 0; py < a.view.h; py += step_y) {
                 for (px = 0; px < a.view.w; px += step_x) {
                     sc_readout ro;
@@ -3908,6 +3915,7 @@ static void test_readout_matches_the_picture(void)
                     CHECK(off <= 1e-6);
                     if (off > 1e-6) edge++;
                 }
+            }
             }
         }
         free(vals);
