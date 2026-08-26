@@ -76,7 +76,7 @@ Check 2 "a size nothing could render"     @("--size", "100000x100000", "--render
 Check 2 "a colormap that does not exist"   @("--cmap", "nosuch", $Data)
 Check 2 "a backend that does not exist"    @("--gfx", "nosuch", $Data)
 Check 2 "a colour depth that is not one"   @("--colors", "nosuch", $Data)
-Check 2 "a mode that is not a mode"        @("--mode", "nosuch", $Data)
+Check 2 "a syntax that is not one"        @("--syntax", "nosuch", $Data)
 
 Write-Host ""
 Write-Host "1 -- the line was fine and the work failed"

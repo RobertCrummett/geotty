@@ -5397,7 +5397,7 @@ static void test_help(void)
     a.status[0] = 0;
     keys(&a, ":h mo\r");
     CHECK(strstr(a.status, "motion") != NULL);
-    CHECK(strstr(a.status, "modes") != NULL);
+    CHECK(strstr(a.status, "mouse") != NULL);
 
     /* An ambiguous command lists what it could have meant. */
     a.status[0] = 0;
@@ -6868,7 +6868,7 @@ static void test_mode(void)
 {
     sc_app a;
 
-    sc_test_group("survey modes");
+    sc_test_group("what kind of survey this is");
     write_ramp_at(TMPFILE2, 200, 200, 101000.0, 199000.0, 25.0);
     if (open_app(&a) != 0) return;
 
@@ -6876,20 +6876,20 @@ static void test_mode(void)
     CHECK(a.ds[a.cur].kind == SC_KIND_GENERIC);
 
     /* Magnetic: a diverging ramp and zero in the middle. */
-    CHECK(sc_app_command(&a, "mode magnetic") == 0);
+    CHECK(sc_app_command(&a, "syntax magnetic") == 0);
     CHECK(a.ds[a.cur].kind == SC_KIND_MAGNETIC);
     CHECK(strcmp(a.cmap->name, "coolwarm") == 0);
     CHECK(a.vmin < 0.0 && a.vmax > 0.0);
     CHECK_NEAR(a.vmin, -a.vmax, 1e-9);
 
     /* Gravity is the same shape of quantity and gets the same treatment. */
-    CHECK(sc_app_command(&a, "mode gravity") == 0);
+    CHECK(sc_app_command(&a, "syntax gravity") == 0);
     CHECK(a.ds[a.cur].kind == SC_KIND_GRAVITY);
     CHECK_NEAR(a.vmin, -a.vmax, 1e-9);
 
     /* Radiometric counts are not signed: a sequential ramp, and no
        insistence that zero be in the middle of it. */
-    CHECK(sc_app_command(&a, "mode radiometric") == 0);
+    CHECK(sc_app_command(&a, "syntax radiometric") == 0);
     CHECK(a.ds[a.cur].kind == SC_KIND_RADIOMETRIC);
     CHECK(strcmp(a.cmap->name, "viridis") == 0);
     CHECK(sc_app_command(&a, "auto") == 0);
@@ -6897,7 +6897,7 @@ static void test_mode(void)
 
     /* The defaults are applied on the way in, not held as a rule: what the
        user chooses afterwards stands. */
-    CHECK(sc_app_command(&a, "mode magnetic") == 0);
+    CHECK(sc_app_command(&a, "syntax magnetic") == 0);
     CHECK(sc_app_command(&a, "cmap magma") == 0);
     CHECK(sc_app_command(&a, "range 0 100") == 0);
     CHECK(strcmp(a.cmap->name, "magma") == 0);
@@ -6912,13 +6912,13 @@ static void test_mode(void)
 
     /* Reporting, and refusing what it does not know. */
     a.status[0] = 0;
-    CHECK(sc_app_command(&a, "mode") == 0);
+    CHECK(sc_app_command(&a, "syntax") == 0);
     CHECK(strstr(a.status, "magnetic") != NULL);
-    CHECK(sc_app_command(&a, "mode wibble") == -1);
+    CHECK(sc_app_command(&a, "syntax wibble") == -1);
     CHECK(a.ds[a.cur].kind == SC_KIND_MAGNETIC);
 
-    /* :mo is the abbreviation, and :m is still mark. */
-    CHECK(sc_app_command(&a, "mo gravity") == 0);
+    /* :syn is the abbreviation, and :m is still mark. */
+    CHECK(sc_app_command(&a, "syn gravity") == 0);
     CHECK(a.ds[a.cur].kind == SC_KIND_GRAVITY);
     CHECK(sc_app_command(&a, "m z") == 0);
     CHECK(a.marks['z'].set == 1);
@@ -8167,7 +8167,7 @@ static void test_undo(void)
         ":contour on\r", ":contour 25\r", ":grid on\r", ":grid 500\r",
         ":hillshade on\r", ":hillshade az 90\r", ":bar off\r",
         ":hist on\r", ":invert on\r", ":frame origin 1000 2000\r",
-        ":mode magnetic\r", ":goto 551000 6948000\r", ":zoom 3\r",
+        ":syntax magnetic\r", ":goto 551000 6948000\r", ":zoom 3\r",
     };
     /* And these must change nothing, so `u` reaches past them. */
     static const char *const DOES_NOT[] = {

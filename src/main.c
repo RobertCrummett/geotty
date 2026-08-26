@@ -248,8 +248,8 @@ int main(int argc, char **argv)
             cfg.gfx_name = argv[++i];
         } else if (strcmp(arg, "--colors") == 0 && i + 1 < argc) {
             cfg.colors_name = argv[++i];
-        } else if (strcmp(arg, "--mode") == 0 && i + 1 < argc) {
-            cfg.mode_name = argv[++i];
+        } else if (strcmp(arg, "--syntax") == 0 && i + 1 < argc) {
+            cfg.syntax_name = argv[++i];
         } else if (strcmp(arg, "--cmap") == 0 && i + 1 < argc) {
             cfg.cmap_name = argv[++i];
         } else if (strcmp(arg, "--swipe") == 0) {

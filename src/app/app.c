@@ -1720,20 +1720,20 @@ static int cmd_scale(sc_app *a, const char *verb, const char *rest)
         a->dirty = 1;
         return 0;
     }
-    if (strcmp(verb, "mode") == 0) {
+    if (strcmp(verb, "syntax") == 0) {
         int nkinds = (int)(sizeof KINDS / sizeof KINDS[0]), i;
         sc_dataset *d = &a->ds[a->cur];
 
         if (!*rest) {
-            status(a, "mode %s -- %s   (:mode generic|radiometric|magnetic"
-                      "|gravity)",
+            status(a, "syntax %s -- %s   (:syntax generic|radiometric"
+                      "|magnetic|gravity)",
                    KINDS[d->kind].name, KINDS[d->kind].what);
             return 0;
         }
         for (i = 0; i < nkinds; i++)
             if (strcmp(rest, KINDS[i].name) == 0) break;
         if (i == nkinds) {
-            status(a, "mode generic | radiometric | magnetic | gravity");
+            status(a, "syntax generic | radiometric | magnetic | gravity");
             return -1;
         }
 
@@ -1761,7 +1761,7 @@ static int cmd_scale(sc_app *a, const char *verb, const char *rest)
         }
         save_dataset(a);
         a->dirty = 1;
-        status(a, "mode %s -- %s", KINDS[i].name, KINDS[i].what);
+        status(a, "syntax %s -- %s", KINDS[i].name, KINDS[i].what);
         return 0;
     }
     return 1;
@@ -3521,7 +3521,7 @@ static int open_datasets(sc_app *a, const sc_app_config *cfg,
 
 /* The options that are commands.
  *
-   --colors, --mode, --hillshade, --diff, --ternary and --cmd are all
+   --colors, --syntax, --hillshade, --diff, --ternary and --cmd are all
    spellings of something the `:` line can already do, so each is run through
    the same parser rather than reimplemented beside it: there is no second
    vocabulary to keep in step.  The order is the whole content of this
@@ -3547,11 +3547,11 @@ static int apply_options(sc_app *a, const sc_app_config *cfg,
             return -2;
         }
     }
-    if (cfg->mode_name) {
+    if (cfg->syntax_name) {
         char line[64];
-        snprintf(line, sizeof line, "mode %s", cfg->mode_name);
+        snprintf(line, sizeof line, "syntax %s", cfg->syntax_name);
         if (sc_app_command(a, line) != 0) {
-            snprintf(err, (size_t)errsz, "--mode %s: %s", cfg->mode_name,
+            snprintf(err, (size_t)errsz, "--syntax %s: %s", cfg->syntax_name,
                      a->status);
             return -2;
         }
@@ -3715,7 +3715,7 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
         relayout_view(a, rw, rh);
     }
 
-    /* Before anything is drawn, and before --mode below picks a colormap,
+    /* Before anything is drawn, and before --syntax below picks a colormap,
        so the first frame is already in the right depth. */
     sc_term_detect_colors();
     if (sc_term_colors() == SC_COLOR_16)

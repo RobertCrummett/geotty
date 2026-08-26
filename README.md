@@ -225,17 +225,18 @@ The bars are square-rooted rather than linear. A radiometric channel is mostly
 background: on a linear axis it draws one spike and sixty empty bins, and the
 tail -- the part being looked at -- is invisible.
 
-## Modes are data types
+## Syntax: what kind of survey this is
 
-A mode here is a property of the data, not of your fingers: what kind of survey
-is being looked at, and therefore what the program should assume.
+Not a mode. A mode is a state your fingers are in; this is a property of the
+file. Vim would call it a filetype, and it does the same job: it says what the
+numbers mean so the program can stop guessing.
 
-    :mode magnetic       a signed residual field
-    :mode gravity        a signed anomaly
-    :mode radiometric    counts: potassium, thorium, uranium
-    :mode generic        no assumptions -- the default
+    :syntax magnetic     a signed residual field
+    :syntax gravity      a signed anomaly
+    :syntax radiometric  counts: potassium, thorium, uranium
+    :syntax generic      no assumptions -- the default
 
-    rv --mode magnetic rtp.tif
+    rv --syntax magnetic rtp.tif
 
 Today it decides how values become colours, which is worth having on its own.
 **A magnetic residual and a gravity anomaly are signed, read against zero** --
@@ -243,9 +244,9 @@ they want a diverging ramp with zero in the middle. Shown through a sequential
 ramp stretched to percentiles, which is right for counts, the sign stops being
 visible at all, and the sign is the thing being looked for.
 
-The defaults are applied on the way in rather than held as a rule: once a mode
-is set, the colormap and range are yours again. A mode belongs to its dataset,
-so two files open together can be two different kinds of survey.
+The defaults are applied on the way in rather than held as a rule: once a
+syntax is set, the colormap and range are yours again. It belongs to its
+dataset, so two files open together can be two different kinds of survey.
 
 **Nothing guesses.** A filename with `mag` in it means nothing reliable, and a
 wrong assumption about what a number means is worse than no assumption -- the
@@ -253,9 +254,12 @@ same reason an unrecognised coordinate system is reported rather than guessed
 at.
 
 This is also where per-kind keys will attach when there is a reason for them.
-Nothing does that yet. The two states that *do* change what the keyboard means
--- a selection, and the `:` line -- are not called modes here, because they are
-not about the data.
+Nothing does that yet.
+
+It was `:mode` until it was pointed out that it is not one -- and the manual
+page said so itself, in its first line, for as long as it was called that. The
+states that really do change what the keyboard means are a selection and the
+`:` line.
 
 ## Selecting: a box and a line
 
@@ -413,7 +417,7 @@ its argument is keys, and a bar could be one. A literal bar elsewhere is `\|`.
     --zoom SCALE      raster pixels per screen pixel (default: fit)
     --cmap NAME       initial colormap
     --colors DEPTH    true, 256 or 16 (read from COLORTERM/TERM otherwise)
-    --mode KIND       generic, radiometric, magnetic or gravity
+    --syntax KIND     generic, radiometric, magnetic or gravity
     --cache MB        tile cache budget (default 256)
     --workers N       tile reader threads (default 2, 0 = synchronous)
     --goto X,Y        open centred there; 27.3S,147.3E works too

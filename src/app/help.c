@@ -86,7 +86,7 @@ static const sc_cmd_doc CMDS[] = {
                             ":li on"},
 {"log",   2, "[FILE]",      "where diagnostics go, or start writing them",
                             ":log rv.log"},
-{"mode",  2, "[KIND]",      "survey kind: radiometric, magnetic, gravity",
+{"syntax", 3, "[KIND]",    "survey kind: radiometric, magnetic, gravity",
                             ":mo magnetic"},
 {"messages", 3, "",        "every status message so far, scrollable",
                             ":mes"},
@@ -169,7 +169,7 @@ static const sc_key_doc KEYS[] = {
 static const sc_opt_doc OPTS[] = {
     { "--band",    1 },
     { "--cmap",    1 },
-    { "--mode",    1 },
+    { "--syntax",  1 },
     { "--colors",  1 },
     { "--zoom",    1 },
     { "--goto",    1 },
@@ -746,7 +746,7 @@ static const sc_help_topic TOPICS[] = {
 "their pixels from two and three datasets.  :diff is one surface and can\n"
 "be shaded, and the relief is then the relief of the difference.\n"
 "\n"
-"See also  :h display  :h modes  :h inspect\n"},
+"See also  :h display  :h syntax  :h inspect\n"},
 
 {"mouse", 3, "The mouse",
 "Optional, but it works.\n"
@@ -760,18 +760,22 @@ static const sc_help_topic TOPICS[] = {
 "pointer is already over the image.  x takes the readout back to the\n"
 "centre when you are done pointing at things.\n"},
 
-{"modes", 3, "Modes: what kind of survey this is",
-"A mode here is a property of the data, not of your fingers.  It says what\n"
-"kind of survey is being looked at, and the program uses that to decide what\n"
-"to assume.\n"
+{"syntax", 3, "Syntax: what kind of survey this is",
+"Not a mode.  A mode is a state your fingers are in and this is a property\n"
+"of the file -- vim would call it a filetype, and it does the same job: it\n"
+"says what the numbers mean so the program can stop guessing.\n"
 "\n"
-"    :mo[de]                 say which one is in force\n"
-"    :mode generic           no assumptions -- the default\n"
-"    :mode radiometric       counts: potassium, thorium, uranium\n"
-"    :mode magnetic          a signed residual field\n"
-"    :mode gravity           a signed anomaly\n"
+"    :sy[ntax]               say which one is in force\n"
+"    :syntax generic         no assumptions -- the default\n"
+"    :syntax radiometric     counts: potassium, thorium, uranium\n"
+"    :syntax magnetic        a signed residual field\n"
+"    :syntax gravity         a signed anomaly\n"
 "\n"
-"    rv --mode magnetic rtp.tif\n"
+"    rv --syntax magnetic rtp.tif\n"
+"\n"
+"It was :mode until it was pointed out that it is not one, and the topic\n"
+"said so itself in its first line for as long as it was called that.  :mode\n"
+"is free for what the word means everywhere else.\n"
 "\n"
 "Today it chooses how values become colours, and that is worth having on its\n"
 "own.  A magnetic residual and a gravity anomaly are signed, read against\n"
@@ -781,12 +785,12 @@ static const sc_help_topic TOPICS[] = {
 "looked for.\n"
 "\n"
 "The defaults are applied on the way in rather than held as a rule.  Once a\n"
-"mode is set the colormap and the range are yours again, and changing them\n"
-"does not quietly put the mode back.\n"
+"syntax is set the colormap and the range are yours again, and changing them\n"
+"does not quietly put it back.\n"
 "\n"
-"A mode belongs to its dataset, so two files open together can be two\n"
-"different kinds of survey.  It is named in the status line when it is not\n"
-"generic, and always in :i.\n"
+"It belongs to its dataset, so two files open together can be two different\n"
+"kinds of survey.  It is named in the status line when it is not generic,\n"
+"and always in :i.\n"
 "\n"
 "Nothing guesses.  A filename with \"mag\" in it means nothing reliable, and a\n"
 "wrong assumption about what a number means is worse than no assumption --\n"
@@ -796,20 +800,7 @@ static const sc_help_topic TOPICS[] = {
 "This is also where per-kind keys will attach when there is a reason for\n"
 "them: a gravity dataset and a radiometric one want different questions\n"
 "asked, and the place to hang the difference is the data rather than the key\n"
-"handler.  Nothing does that yet.\n"
-"\n"
-"The two states that do change what the keyboard means are not called modes\n"
-"here, because they are not about the data:\n"
-"\n"
-"    a selection     v or V, and keys act on the box or the line -- :h region\n"
-"    the : line      entered with `:`, left with Enter or Escape\n"
-"\n"
-"Escape leaves whatever it is in: a selection, a panel, a half-typed count,\n"
-"or a pending m, quote or g.\n"
-"\n"
-"There is deliberately no mode per property.  One for colour and one for\n"
-"zoom would spend a keystroke to enter and one to leave in order to save\n"
-"none: `c` already means colormap from anywhere.\n"},
+"handler.  Nothing does that yet.\n"},
 
 {"region", 3, "Selecting: a box and a line",
 "v draws a box; V draws a line.  hjkl size either, and everything you press\n"
@@ -972,8 +963,8 @@ static const sc_help_topic TOPICS[] = {
 "\n"
 "    --band N            band of a multi-band dataset, counting from one\n"
 "    --cmap NAME         initial colormap\n"
-"    --mode KIND         what sort of survey it is: generic,\n"
-"                        radiometric, magnetic, gravity  (:h modes)\n"
+"    --syntax KIND       what sort of survey it is: generic,\n"
+"                        radiometric, magnetic, gravity  (:h syntax)\n"
 "    --colors N          colours to ask the terminal for: true, 256\n"
 "                        or 16  (:h terminal)\n"
 "    --zoom SCALE        raster samples per screen pixel; the default is\n"

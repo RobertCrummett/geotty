@@ -55,7 +55,7 @@ typedef struct {
     const char *paths[SC_MAX_DATASETS];
     int         npaths;
     const char *gfx_name;
-    const char *mode_name;        /* --mode: what kind of survey it is */
+    const char *syntax_name;      /* --syntax: what kind of survey it is */
     const char *colors_name;      /* --colors: true, 256 or 16          */
     const char *cmap_name;
     size_t      cache_bytes;
