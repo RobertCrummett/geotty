@@ -1586,6 +1586,41 @@ static void test_input(void)
     CHECK(next_of("\x1b[6~", 4, &ev) && ev.ch == SC_K_PGDN);
     CHECK(next_of("\x1bOP", 3, &ev) && ev.ch == SC_K_F1);
 
+    /* Characters that are not ASCII.
+     *
+       The decoder handles two-, three- and four-byte UTF-8 and nothing
+       exercised any of it: reading a three-byte character as two bytes,
+       taking a stray continuation byte as a character, and not checking
+       continuation bytes at all each left the whole suite green.  A `:`
+       command line takes typed text, and a path can be anything. */
+    CHECK(next_of("\xc3\xa9", 2, &ev) && ev.kind == SC_EV_KEY &&
+          ev.ch == 0xe9);                                    /* e-acute    */
+    CHECK(next_of("\xe5\x9c\xb0", 3, &ev) && ev.kind == SC_EV_KEY &&
+          ev.ch == 0x5730);                                  /* CJK "chi"  */
+    CHECK(next_of("\xf0\x9f\x98\x80", 4, &ev) && ev.kind == SC_EV_KEY &&
+          ev.ch == 0x1f600);                    /* outside the basic plane */
+
+    /* A character that has only partly arrived is not an event yet: the
+       terminal delivers bytes when it has them, not when they make sense. */
+    CHECK(next_of("\xe5\x9c", 2, &ev) == 0);
+    CHECK(next_of("\xf0\x9f\x98", 3, &ev) == 0);
+
+    /* And bytes that cannot be a character are the replacement character,
+       not whatever the byte happened to be.  A continuation byte on its own
+       is the common case -- it is what arrives when a paste is cut in half. */
+    CHECK(next_of("\xa9", 1, &ev) && ev.kind == SC_EV_KEY &&
+          ev.ch == 0xfffd);
+    {
+        /* A lead byte whose continuation is missing consumes only itself, so
+           the character after it is still read. */
+        sc_input two;
+
+        sc_input_init(&two);
+        sc_input_feed(&two, "\xc3" "A", 2);
+        CHECK(sc_input_next(&two, &ev) && ev.ch == 0xfffd);
+        CHECK(sc_input_next(&two, &ev) && ev.ch == 'A');
+    }
+
     /* Alt+key. */
     CHECK(next_of("\x1bx", 2, &ev) && ev.kind == SC_EV_KEY && ev.ch == 'x' &&
           (ev.mods & SC_MOD_ALT));

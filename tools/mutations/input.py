@@ -1,0 +1,25 @@
+"""input.c -- the VT input decoder: keys, modifiers, mouse, UTF-8."""
+MUTATIONS = [
+    ('the modifier parameter not biased by one',
+     'int m = 0, bits = param - 1;',
+     'int m = 0, bits = param;'),
+    ('shift and control swapped',
+     '''    if (bits & 1) m |= SC_MOD_SHIFT;
+    if (bits & 2) m |= SC_MOD_ALT;
+    if (bits & 4) m |= SC_MOD_CTRL;''',
+     '''    if (bits & 1) m |= SC_MOD_CTRL;
+    if (bits & 2) m |= SC_MOD_ALT;
+    if (bits & 4) m |= SC_MOD_SHIFT;'''),
+    ('a three-byte character read as two',
+     'else if ((c & 0xf0) == 0xe0) { need = 3; *cp = c & 0x0f; }',
+     'else if ((c & 0xf0) == 0xe0) { need = 2; *cp = c & 0x0f; }'),
+    ('an incomplete character taken as complete',
+     'if (n < need) return 0;',
+     '(void)0;'),
+    ('a stray continuation byte taken as a character',
+     "else                 { *cp = 0xfffd; return 1; }   /* stray continuation */",
+     'else                 { *cp = (int)c; return 1; }'),
+    ('continuation bytes not checked',
+     "if ((p[i] & 0xc0) != 0x80) { *cp = 0xfffd; return i; }",
+     '(void)0;'),
+]
