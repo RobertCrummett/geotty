@@ -493,6 +493,53 @@ It also checks the two clauses separately, because a rule with an "or" in it
 can be satisfied by the wrong half: a 20-pixel cell never divides by three,
 so an exact picture there is the second clause alone.
 
+### The mouse-anchored zoom, photographed at last
+
+The bug that started this investigation was that zooming did not keep the
+point under the mouse fixed. It was fixed early and checked in code ever
+since; it had never been checked with a real mouse in a real terminal, which
+is the only place the whole chain runs — wheel event, terminal, escape
+sequence, parser, view arithmetic, renderer, glyphs.
+
+`shot.ps1 -Click "X,Y,wheelup"` delivers a real wheel event at a real pixel.
+The subject is a raster of four blocks meeting at one point, so the picture
+has one internal boundary whose position can be measured, and a √2 zoom about
+an anchor must move it to `anchor + (old − anchor)·√2`.
+
+| anchor | predicted | measured | error |
+|---|---|---|---|
+| 450, 300 | x=265 y=212 | x=259 y=218 | −6, +6 |
+| 200, 150 | x=368 y=274 | x=369 y=268 | +1, −6 |
+| **320, 238** (on the boundary) | x=319 y=238 | **x=319 y=238** | **0, 0** |
+
+**Zooming on the feature leaves it exactly where it was.** Off-anchor the
+picture scales about the anchor to within six pixels, and six is the right
+size: the terminal reports the mouse in character cells, 10 wide and 20 tall
+here, so the anchor rv receives is quantised to the cell and half a cell
+scaled by √2 is 7 across and 14 down.
+
+#### Two measurements that had to be thrown away first
+
+Both looked like results.
+
+**The centroid of the light blocks is the corner only while both blocks are
+whole.** They are diagonally opposite and symmetric about the corner, which
+is what makes the centroid exact — and zooming in clips them against the
+window, after which the centroid measures the clipping. The giveaway was in
+the numbers all along: the light area grew from 78,540 pixels to about
+99,000 where a √2 zoom should have doubled it. Three anchored-zoom readings
+were taken with that method and discarded.
+
+**And the first edge-walk found the wrong edge.** rv outlines where the data
+stops with a one-pixel white line, so the first colour change along a row is
+the raster's own border and not the boundary inside it — the measurement came
+back x=129, which is the left margin. Taking the change nearest the middle of
+the data instead gives x=319, which is the corner.
+
+Neither of these is a defect in rv. Both are a measurement that stopped
+meaning what it meant when the thing being measured changed, which is the
+recurring hazard of photographing a program rather than asking it.
+
 ### All three backends, photographed against rv's own suggestion
 
 `even_zoom` computes the smallest zoom at which every sample is drawn the
