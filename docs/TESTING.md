@@ -342,6 +342,78 @@ An independent decoder is the strongest form a test of an encoder can take,
 and it is why a hundred and nine lines of bit-fiddling could be reduced to
 two shared helpers without anything to worry about.
 
+### The sextant question, answered as far as rv can answer it
+
+The complaint: at some zooms the sextant picture looks as though a few cells
+have been shifted by half a cell, while the rest of it is right. Thirteen
+candidate mechanisms had already been eliminated by measurement. Two more
+tests now close off rv's own arithmetic.
+
+A cell that looks shifted is a cell drawn a different width from its
+neighbours, and nearest-neighbour magnification permits exactly two run
+lengths — `floor(1/step)` and `ceil(1/step)` — and nothing else.
+`test_magnified_samples_are_drawn_evenly` measures every run in every row and
+column, across three text backends, six character-cell shapes and five
+zooms: **461,248 runs, none outside the two permitted lengths**.
+
+Evenness is not correctness, though, and the second test is the stronger one.
+`test_every_pixel_holds_the_sample_it_should` predicts the whole picture in
+closed form — on a ramp, screen pixel `(x, y)` must hold
+`2^L*(lx+ly) + 2^L - 1` for `lx = floor(x_origin + x*step)` — and checks it
+pixel by pixel over 1,584 views: magnified and minified, centred and panned
+to every edge and corner, four window shapes, a cache too small to hold a
+view. **6,383,520 pixels, 3,519,784 of them on the raster, none wrong, none
+missing, and none drawn where the raster does not reach.**
+
+So the framebuffer rv produces is exactly right, and whatever the eye is
+seeing is not in this arithmetic. What remains is the terminal's half: a 2×3
+subdivision of a character cell 20 pixels tall cannot have three equal bands,
+and comes out 7, 7, 6. That is real, visible, and not measurable from here —
+`:stats` now names it, and `tools\glyphcheck.ps1` photographs it.
+
+#### Two mutations that found nothing, and why that mattered
+
+Three mutations of `x_reaching` survived the first version of both tests,
+against 585,147 pixels. Two reasons, and each was a hole worth closing.
+
+**The coverage mask was thrown away.** `sc_render_values` writes NaN for two
+unrelated things: a pixel the raster does not reach, and a pixel it does
+reach whose tile has not arrived. The test skipped every NaN — which is
+exactly the failure it existed to find, since a run boundary one pixel too
+long paints background over a pixel that is on the raster. Passing `cov`
+separates them; the check became "on the raster, so the walk must have
+reached it".
+
+**A fixed window never reaches the code.** The corrections inside
+`x_reaching` fire on rounding error in `(target - x_origin)/step`, and an
+80×25 window never produces it, however many zooms and positions are swept —
+counted directly: 0 firings across 396 views and 3,041,280 pixels. One test
+in the whole suite reached them, the one that resizes the window, because an
+odd pixel width puts a half into the row origin. Sweeping four window shapes
+reaches them 1,770 times, and the mutation is then caught at 698 wrong
+pixels.
+
+Both are the same lesson as the four false checks recorded further down: the
+test was not too small, it was pointed at the wrong place. Three million
+pixels of the wrong window shape measure nothing about a path an odd width is
+required to reach.
+
+#### What `x_reaching`'s two walks are actually for
+
+Counting them settled a thing that reading them had not.
+
+| walk | what it prevents | measured |
+|---|---|---|
+| backward (`x--`) | a run ending one pixel inside the next tile, drawn from this one at the same offset — a whole tile's width out | deleting it draws **698** wrong pixels |
+| forward (`x++`) | a run ending early, which the caller simply resolves again | **1,088,420** tile-run resolves with it, **1,097,137** without — 0.8% |
+
+The backward walk is correctness. The forward walk is a 0.8% optimisation,
+and it is also why `ceil` in that function could be `floor` without any test
+noticing: the walk corrects the undershoot that `floor` would cause. Two
+mechanisms doing one job. Both are documented in place, and the forward walk
+is named in `tools\mutations\evenness.py` as a deliberate survivor rather
+than a gap.
+
 ### The other half of the status line, which nothing had ever checked
 
 The section below compares the readout's *value* against the picture. Nobody

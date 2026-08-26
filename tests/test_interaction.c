@@ -3947,6 +3947,381 @@ static void test_readout_matches_the_picture(void)
  * and --render, which is every run a script makes -- accepted the option,
  * documented it as overriding the terminal's answer, and ignored it.
  */
+/* Every pixel of the picture holds the sample the view says it should.
+ *
+ * The run-length test below asks whether the picture is *even*.  This one
+ * asks whether it is *right*, pixel by pixel, and the two are further apart
+ * than they look: run lengths are a property of the shape of the output,
+ * while which sample lands in a pixel depends on the walk through the tile
+ * cache -- how a row is cut into runs, which tile each run resolves to, and
+ * what happens at the seam between two of them.
+ *
+ * The ramp makes the whole picture predictable in closed form.  Screen pixel
+ * (x, y) shows the level sample at floor(x_origin + x*step) and
+ * floor(y_origin + y*step_y), and on a ramp that sample is worth exactly
+ * 2^L*(lx+ly) + 2^L - 1.  So every pixel has a right answer that owes
+ * nothing to the tile walk, and the tile walk has to produce it.
+ *
+ * This is what the run-length test cannot see.  x_reaching decides where one
+ * tile's run ends, and a run one pixel too long reads its last pixel out of
+ * the tile before it -- at the same offset, so it is a real sample of the
+ * right shape from the wrong place, a whole tile's width out.  The picture
+ * stays perfectly even and is wrong.  Measured: the two correction loops in
+ * x_reaching fire 780 and 1517 times across the suite, and before this test
+ * existed, deleting either of them changed nothing that 291,750 checks could
+ * see.
+ *
+ * Panned to the edges and the corners on purpose.  The other branch of the
+ * same walk -- the one that fills where the raster is not -- calls
+ * x_reaching with the raster's edge as its target, and it can only be
+ * reached with the edge on screen.  Centred views never test it.
+ */
+static void test_every_pixel_holds_the_sample_it_should(void)
+{
+    static const char *const BACKENDS[] = { "ansi", "quadrant", "sextant" };
+    /* Round numbers and awkward ones.  The awkward ones are the point:
+       a scale reached by pressing = five times is not 0.25, and the
+       corrections inside x_reaching exist for the rounding error in
+       (target - x_origin)/step, which a scale of 0.25 does not produce.
+       With round scales alone this sweep never reached those corrections
+       at all -- measured by counting them, before and after: unchanged. */
+    static const double ZOOMS[] = { 0.25, 0.4, 1.0, 1.7, 3.0, 6.5,
+                                    0.4713, 1.33333333, 3.77124, 7.919,
+                                    0.1234567, 2.718281828 };
+    /* Centred, then each edge and each corner, in fractions of the raster. */
+    static const double AT[][2] = {
+        { 0.5,  0.5  }, { 0.0,  0.5  }, { 1.0,  0.5  },
+        { 0.5,  0.0  }, { 0.5,  1.0  }, { 0.0,  0.0  },
+        { 1.0,  1.0  }, { 0.02, 0.98 }, { 0.97, 0.03 },
+        { 0.37174, 0.62913 }, { 0.6291, 0.3717 },
+    };
+    /* Odd window sizes as well as even ones.  The origin of a row is
+       (cx/lscale) + (0.5 - iw*0.5)*step, so an odd iw puts a half in it and
+       an even one does not, and that is what decides whether a tile
+       boundary lands close enough to a pixel boundary for the rounding in
+       x_reaching to matter.  Counting the corrections showed that a fixed
+       80x25 window never reaches them however many zooms and positions are
+       swept, and that one test in the whole suite did: the one that resizes
+       the window. */
+    static const int WINDOW[][2] = { {80, 25}, {63, 19}, {37, 11}, {101, 7} };
+    const int NW = (int)(sizeof WINDOW / sizeof WINDOW[0]);
+    const int NB = (int)(sizeof BACKENDS / sizeof BACKENDS[0]);
+    const int NZ = (int)(sizeof ZOOMS / sizeof ZOOMS[0]);
+    const int NA = (int)(sizeof AT / sizeof AT[0]);
+    int b, z, p, w, swept = 0, wrong = 0;
+    long pixels = 0, covered = 0, pending = 0;
+
+    sc_test_group("every pixel holds the sample the view says it should");
+
+    write_ramp(TMPFILE, 512, 512);
+
+    for (w = 0; w < NW; w++)
+    for (b = 0; b < NB; b++)
+    for (z = 0; z < NZ; z++)
+    for (p = 0; p < NA; p++) {
+        sc_app_config cfg;
+        sc_app        a;
+        char          err[256] = {0}, cmd[48];
+        float        *vals;
+        uint8_t      *cov;
+        double        ox, oy, step_x, step_y;
+        int           level, x, y;
+
+        memset(&cfg, 0, sizeof cfg);
+        cfg.path = TMPFILE;
+        cfg.gfx_name = BACKENDS[b];
+        cfg.cmap_name = "gray";
+        /* Small enough that a view of this raster cannot be held whole, so
+           the walk really does cross tiles and evict them. */
+        cfg.cache_bytes = 1u << 18;
+        cfg.cols = WINDOW[w][0];
+        cfg.rows = WINDOW[w][1];
+        cfg.workers = -1;
+        cfg.cell_w = 10;
+        cfg.cell_h = 20;
+
+        if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+            printf("  %s %dx%d: %s\n", BACKENDS[b], WINDOW[w][0],
+                   WINDOW[w][1], err);
+            CHECK(0);
+            continue;
+        }
+        snprintf(cmd, sizeof cmd, "zoom %g", ZOOMS[z]);
+        CHECK(sc_app_command(&a, cmd) == 0);
+        a.view.cx = AT[p][0] * (double)a.raster->width;
+        a.view.cy = AT[p][1] * (double)a.raster->height;
+        a.want_fine = 1;
+        draw_frame(&a);
+        /* Twice: the first frame may still be waiting on tiles, and a
+           picture drawn from what had arrived is not what is under test. */
+        draw_frame(&a);
+
+        level = sc_view_level(&a.view, a.raster->nlevels);
+        sc_render_pixel_origin(&a.view, level, a.view.w, a.view.h,
+                               &ox, &oy, &step_x, &step_y);
+
+        vals = sc_xmalloc((size_t)a.view.w * (size_t)a.view.h * sizeof *vals);
+        /* The coverage mask, which is the half of the answer the first
+           version of this test threw away by passing NULL.
+         *
+           sc_render_values writes NaN for two unrelated things: a pixel the
+           raster does not reach, and a pixel it does reach whose tile has
+           not arrived.  Skipping every NaN therefore skips the failure this
+           test exists to find -- a run boundary one pixel too long paints
+           background over a pixel that is on the raster, and that is a NaN
+           at a covered position.  Three mutations of x_reaching survived
+           against 585,147 pixels for exactly this reason.  cov separates
+           them: 1 wherever the raster reaches, whatever the value. */
+        cov = sc_xmalloc((size_t)a.view.w * (size_t)a.view.h);
+        memset(cov, 0, (size_t)a.view.w * (size_t)a.view.h);
+        sc_render_values(vals, cov, a.view.w, a.view.h,
+                         a.ds[a.cur].cache, a.raster, &a.view);
+        swept++;
+
+        for (y = 0; y < a.view.h; y++)
+        for (x = 0; x < a.view.w; x++) {
+            size_t  at = (size_t)y * (size_t)a.view.w + (size_t)x;
+            float   got = vals[at];
+            int64_t lx = (int64_t)floor(ox + x * step_x);
+            int64_t ly = (int64_t)floor(oy + y * step_y);
+            int     inside = lx >= 0 && ly >= 0 &&
+                             lx < a.raster->lw[level] &&
+                             ly < a.raster->lh[level];
+            double  want;
+
+            pixels++;
+            if (!inside) {
+                /* Off the raster is the one place a pixel may hold nothing,
+                   and it must hold nothing: a value there would be the walk
+                   reading past an edge.  Nor may it be claimed as covered. */
+                if (got == got || cov[at]) {
+                    if (wrong++ < 6)
+                        printf("  %s zoom %g at %g,%g: pixel %d,%d is off "
+                               "the raster and holds %g (cov %d)\n",
+                               BACKENDS[b], ZOOMS[z], AT[p][0], AT[p][1],
+                               x, y, (double)got, (int)cov[at]);
+                    CHECK(0);
+                }
+                continue;
+            }
+            covered++;
+            /* On the raster, so the walk has to have reached it.  This is
+               the check a run that stops in the wrong place fails: the pixel
+               is inside the data and the picture has nothing there. */
+            if (!cov[at]) {
+                if (wrong++ < 6)
+                    printf("  %s zoom %g at %g,%g: pixel %d,%d is on the "
+                           "raster at sample %lld,%lld and was not drawn\n",
+                           BACKENDS[b], ZOOMS[z], AT[p][0], AT[p][1], x, y,
+                           (long long)lx, (long long)ly);
+                CHECK(0);
+                continue;
+            }
+            if (!(got == got)) { pending++; continue; }   /* tile not in yet */
+
+            want = ramp_sample(level, lx, ly);
+            if ((double)got != want) {
+                if (wrong++ < 6)
+                    printf("  %s zoom %g at %g,%g: pixel %d,%d holds %g, "
+                           "sample %lld,%lld is %g\n", BACKENDS[b], ZOOMS[z],
+                           AT[p][0], AT[p][1], x, y, (double)got,
+                           (long long)lx, (long long)ly, want);
+                CHECK(0);
+            }
+        }
+
+        free(vals);
+        free(cov);
+        sc_app_close(&a);
+    }
+
+    printf("  %d views, %ld pixels, %ld on the raster, %ld still "
+           "loading\n", swept, pixels, covered, pending);
+    CHECK(swept > 100);
+    /* Most of the sweep has to be looking at data.  Without this the test is
+       satisfied by a hundred views panned entirely off the raster, where
+       every pixel is correctly nothing. */
+    CHECK(covered * 5 > pixels * 2);
+    /* And nearly all of those were actually compared.  A sweep where every
+       tile is still in flight checks the coverage mask and nothing else. */
+    CHECK(pending * 20 < covered);
+    remove(TMPFILE);
+}
+
+/* Magnified, every sample is drawn as a block of the same size but one.
+ *
+ * This is the shape of the complaint that started the investigation: at some
+ * zooms the sextant picture looks as though a few cells have been shifted
+ * by half a cell, while the rest of it is right.  A cell that looks shifted
+ * is a cell drawn a different width from its neighbours, and with
+ * nearest-neighbour magnification there is exactly one width that is
+ * allowed to vary and exactly one way it may vary: if a sample covers 1/s
+ * pixels, every run must be floor(1/s) or ceil(1/s) pixels long, and the two
+ * lengths must interleave.  A run of any other length is a sample drawn too
+ * narrow or too wide, and that is what the eye reads as a shift.
+ *
+ * The ramp makes runs measurable exactly.  Along a row of an axis-aligned
+ * view the y sample is fixed, so x + y changes only when the x sample
+ * changes, and it changes by exactly one when it does.  Two defects would
+ * show as a step of something other than one: a skipped sample (a column of
+ * the data missing from the picture) and a repeated one.
+ *
+ * Every text backend is swept, at six character-cell shapes, at five zooms.
+ * sextant is the one asked about, but it is not interesting on its own --
+ * what makes a backend different here is only the shape of its subdivision,
+ * and 2x3 against 2x2 against 1x2 on a cell that divides evenly and one that
+ * does not is the whole space.
+ *
+ * A note on what this cannot see.  It measures the framebuffer, which is
+ * where rv's arithmetic ends.  Whether a terminal then draws those subcells
+ * at equal sizes is the terminal's business: a 2x3 subdivision of a cell 20
+ * pixels tall cannot have three equal bands, and the rows come out 7, 7, 6.
+ * That is a real and visible unevenness, it is not measurable from here, and
+ * :stats now names it -- see the "does not divide" message in app.c.  So a
+ * pass here narrows the question rather than closing it, which is the honest
+ * thing for it to do.
+ */
+static void test_magnified_samples_are_drawn_evenly(void)
+{
+    static const char *const BACKENDS[] = { "ansi", "quadrant", "sextant" };
+    static const int SHAPES[][2] = { {10, 20}, {9, 21}, {8, 16},
+                                     {7, 15}, {12, 18}, {6, 13} };
+    static const double ZOOMS[] = { 0.5, 0.4, 0.3, 0.25, 0.125 };
+    const int NB = (int)(sizeof BACKENDS / sizeof BACKENDS[0]);
+    const int NS = (int)(sizeof SHAPES / sizeof SHAPES[0]);
+    const int NZ = (int)(sizeof ZOOMS / sizeof ZOOMS[0]);
+    int b, s, z, swept = 0, runs = 0;
+
+    sc_test_group("magnified, every sample is drawn the same width but one");
+
+    write_ramp(TMPFILE, 512, 512);
+
+    for (s = 0; s < NS; s++)
+    for (b = 0; b < NB; b++)
+    for (z = 0; z < NZ; z++) {
+        sc_app_config cfg;
+        sc_app        a;
+        char          err[256] = {0}, cmd[48];
+        float        *vals;
+        double        ox, oy, step_x, step_y;
+        int           level, x, y;
+
+        memset(&cfg, 0, sizeof cfg);
+        cfg.path = TMPFILE;
+        cfg.gfx_name = BACKENDS[b];
+        cfg.cmap_name = "gray";
+        cfg.cache_bytes = 1u << 20;
+        cfg.cols = 80;
+        cfg.rows = 25;
+        cfg.workers = -1;
+        cfg.cell_w = SHAPES[s][0];
+        cfg.cell_h = SHAPES[s][1];
+
+        if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+            printf("  %s %dx%d: %s\n", BACKENDS[b], SHAPES[s][0],
+                   SHAPES[s][1], err);
+            CHECK(0);
+            continue;
+        }
+        snprintf(cmd, sizeof cmd, "zoom %g", ZOOMS[z]);
+        CHECK(sc_app_command(&a, cmd) == 0);
+        a.want_fine = 1;
+        draw_frame(&a);
+
+        level = sc_view_level(&a.view, a.raster->nlevels);
+        sc_render_pixel_origin(&a.view, level, a.view.w, a.view.h,
+                               &ox, &oy, &step_x, &step_y);
+        /* Magnification only: minified, a sample is smaller than a pixel and
+           skipping samples is the correct thing to do, so there are no runs
+           to measure. */
+        if (step_x >= 1.0 || step_y >= 1.0) { sc_app_close(&a); continue; }
+
+        vals = sc_xmalloc((size_t)a.view.w * (size_t)a.view.h * sizeof *vals);
+        sc_render_values(vals, NULL, a.view.w, a.view.h,
+                         a.ds[a.cur].cache, a.raster, &a.view);
+        swept++;
+
+        /* Along each row: the y sample is fixed, so every change is an x
+           step, and every x step is one sample. */
+        for (y = 0; y < a.view.h; y++) {
+            const float *row = vals + (size_t)y * (size_t)a.view.w;
+            int run = 1, lo = (int)floor(1.0 / step_x);
+            int hi = lo + 1;
+
+            for (x = 1; x < a.view.w; x++) {
+                if (!(row[x] == row[x]) || !(row[x - 1] == row[x - 1])) {
+                    run = 1;                       /* off the raster */
+                    continue;
+                }
+                if (row[x] == row[x - 1]) { run++; continue; }
+
+                if (row[x] - row[x - 1] != 1.0f) {
+                    printf("  %s %dx%d zoom %g: row %d steps %g between "
+                           "columns %d and %d\n", BACKENDS[b], SHAPES[s][0],
+                           SHAPES[s][1], ZOOMS[z], y,
+                           (double)(row[x] - row[x - 1]), x - 1, x);
+                    CHECK(0);
+                }
+                /* The first run of a row starts against the window edge and
+                   is a partial view of a sample, so it is not evidence. */
+                if (x - run > 0) {
+                    if (run < lo || run > hi) {
+                        printf("  %s %dx%d zoom %g: row %d has a sample %d "
+                               "wide where %d or %d is allowed\n",
+                               BACKENDS[b], SHAPES[s][0], SHAPES[s][1],
+                               ZOOMS[z], y, run, lo, hi);
+                        CHECK(0);
+                    }
+                    runs++;
+                }
+                run = 1;
+            }
+        }
+
+        /* And down each column, which is the axis a 2x3 subdivision makes
+           different from a 2x2 one. */
+        for (x = 0; x < a.view.w; x++) {
+            int run = 1, lo = (int)floor(1.0 / step_y);
+            int hi = lo + 1;
+
+            for (y = 1; y < a.view.h; y++) {
+                float here = vals[(size_t)y * (size_t)a.view.w + (size_t)x];
+                float up = vals[(size_t)(y - 1) * (size_t)a.view.w + (size_t)x];
+
+                if (!(here == here) || !(up == up)) { run = 1; continue; }
+                if (here == up) { run++; continue; }
+
+                if (here - up != 1.0f) {
+                    printf("  %s %dx%d zoom %g: column %d steps %g between "
+                           "rows %d and %d\n", BACKENDS[b], SHAPES[s][0],
+                           SHAPES[s][1], ZOOMS[z], x, (double)(here - up),
+                           y - 1, y);
+                    CHECK(0);
+                }
+                if (y - run > 0) {
+                    if (run < lo || run > hi) {
+                        printf("  %s %dx%d zoom %g: column %d has a sample "
+                               "%d tall where %d or %d is allowed\n",
+                               BACKENDS[b], SHAPES[s][0], SHAPES[s][1],
+                               ZOOMS[z], x, run, lo, hi);
+                        CHECK(0);
+                    }
+                    runs++;
+                }
+                run = 1;
+            }
+        }
+
+        free(vals);
+        sc_app_close(&a);
+    }
+
+    printf("  %d views swept, %d runs measured\n", swept, runs);
+    CHECK(swept > 40);
+    CHECK(runs > 10000);
+    remove(TMPFILE);
+}
+
 static void test_cell_shape_keeps_samples_square(void)
 {
     static const char *const BACKENDS[] = { "ansi", "quadrant", "sextant",
@@ -9852,6 +10227,8 @@ void sc_tests_interaction(void)
     test_zoom_round_trip();
     test_zoom_geometry();
     test_readout_matches_the_picture();
+    test_every_pixel_holds_the_sample_it_should();
+    test_magnified_samples_are_drawn_evenly();
     test_cell_shape_keeps_samples_square();
     test_ambiguous_topic();
     test_terminal_modes_are_balanced();
