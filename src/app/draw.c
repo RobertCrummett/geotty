@@ -1286,6 +1286,10 @@ static void render_opts(const sc_app *a, sc_render_opts *o)
     o->vmin = a->vmin;
     o->vmax = a->vmax;
     o->invert = a->invert;
+    /* NULL when linear, which is the identity and one array read per pixel
+       cheaper.  The table lives in the working set, so it follows a dataset
+       change the way the colormap does. */
+    o->tf = a->dist == SC_DIST_LINEAR ? NULL : a->tf;
     /* Black, and the same black for a place with no survey and a place in
        the survey with no reading.  They were two greys six values apart,
        which is a distinction the eye reports as a smudge rather than as
@@ -1542,6 +1546,11 @@ static void render_band(sc_app *a, const sc_dataset *d, int x0, int w,
     o.vmin = d->vmin;
     o.vmax = d->vmax;
     o.invert = d->invert;
+    /* The other side of a swipe keeps its own distribution, as it keeps its
+       own colormap and range: the two halves are two pictures of the same
+       ground and the comparison is only honest if each is drawn its own
+       way. */
+    o.tf = d->dist == SC_DIST_LINEAR ? NULL : d->tf;
 
     sc_image_resize(&a->scratch, w, a->img.h);
     sc_render(&a->scratch, d->cache, d->raster, &v, &o);

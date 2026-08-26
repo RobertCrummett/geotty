@@ -7944,6 +7944,196 @@ static void test_command_history(void)
     sc_app_close(&a);
 }
 
+/* Two frames, and whether they are the same picture.
+ *
+ * Used by both of the tests below, which check different things the same
+ * way: render, do something, render again, and compare the bytes.  The
+ * framebuffer is the honest witness for anything that claims to change what
+ * is on screen -- it is what the user is looking at, and it is produced by
+ * code that knows nothing about the feature being tested. */
+static void frame_grab(sc_app *a, sc_image *dst)
+{
+    sc_app_render(a);
+    sc_image_resize(dst, a->img.w, a->img.h);
+    memcpy(dst->rgb, a->img.rgb, (size_t)a->img.w * a->img.h * 3);
+}
+
+static int frame_same(const sc_image *x, const sc_image *y)
+{
+    return x->w == y->w && x->h == y->h &&
+           memcmp(x->rgb, y->rgb, (size_t)x->w * x->h * 3) == 0;
+}
+
+/* Spreading the range over the colours.
+ *
+ * `a` decides where the colours end; :dist decides how they are spread
+ * between those ends.  Neither touches the file, which is the whole claim
+ * being made and the reason this belongs in a viewer at all.
+ *
+ * The check that matters is not "the picture changed" -- inverting the
+ * colormap changes the picture.  It is that equal-area *equalises*, and the
+ * definition of that is where the readings land on the ramp: a quarter of
+ * them below the quarter mark, half below the middle, three quarters below
+ * the three-quarter mark.  So this reads the quartiles of the colour index
+ * the readings actually take, and requires them near 64, 128 and 192 of 255.
+ *
+ * A first version counted the busiest ramp entry instead and could never
+ * have worked: a 256-entry lookup maps a bin to a bin and cannot split one,
+ * so the busiest entry after equalising is exactly the busiest before it.
+ * The measurement reported linear 0.018, equal 0.018 and would have gone on
+ * reporting that whatever the transform did.
+ *
+ * The range is set far wider than the data on purpose.  The fixture stores
+ * x + y and is close to uniform over its own range; equalising something
+ * already equal proves nothing.  Widened, every reading crowds into a small
+ * part of the ramp -- which is what one hot pixel does to a real survey, and
+ * the situation :dist exists for. */
+static void colour_quartiles(sc_app *a, int q[3])
+{
+    int    n = a->img.w * a->img.h, i, total = 0, run = 0, k = 0;
+    int    hist[SC_CMAP_SIZE];
+    float *vals = (float *)malloc((size_t)n * sizeof *vals);
+    double span = a->vmax - a->vmin;
+
+    q[0] = q[1] = q[2] = -1;
+    if (!vals || n <= 0 || !(span > 0.0)) { free(vals); return; }
+    sc_render_values(vals, NULL, a->img.w, a->img.h, a->cache, a->raster,
+                     &a->view);
+    for (i = 0; i < SC_CMAP_SIZE; i++) hist[i] = 0;
+    for (i = 0; i < n; i++) {
+        double x;
+        int    b;
+
+        if (!(vals[i] == vals[i])) continue;
+        x = (vals[i] - a->vmin) / span * (SC_CMAP_SIZE - 1);
+        b = !(x >= 0) ? 0 : x > SC_CMAP_SIZE - 1 ? SC_CMAP_SIZE - 1 : (int)x;
+        hist[a->tf[b]]++;            /* the ramp entry it really takes */
+        total++;
+    }
+    free(vals);
+    if (!total) return;
+    for (i = 0; i < SC_CMAP_SIZE && k < 3; i++) {
+        run += hist[i];
+        while (k < 3 && run * 4 >= total * (k + 1)) q[k++] = i;
+    }
+}
+
+static void test_distribution(void)
+{
+    sc_app   a;
+    sc_image lin, eq;
+    int      q[3], ql[3];
+
+    sc_test_group("spreading the range over the colours");
+
+    /* Its own fixture.  TMPFILE belongs to whichever test wrote it last and
+       the one before this removes it; without this the group opened nothing,
+       returned, and asserted not one thing -- which the runner caught, and
+       which is the whole reason it counts assertions per group. */
+    write_ramp(TMPFILE, 256, 256);
+    if (open_app(&a) != 0) return;
+    memset(&lin, 0, sizeof lin);
+    memset(&eq, 0, sizeof eq);
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+    sc_app_render(&a);
+
+    CHECK(sc_app_command(&a, "range -2000 5000") == 0);
+
+    /* Linear unless asked, and it says so.  Crowded like this, every reading
+       lands in a narrow band of the ramp: the quartiles sit almost on top of
+       one another, nowhere near 64, 128 and 192. */
+    CHECK(a.dist == SC_DIST_LINEAR);
+    CHECK(sc_app_command(&a, "dist") == 0);
+    CHECK(strstr(a.status, "linear") != NULL);
+    colour_quartiles(&a, ql);
+    CHECK(ql[2] - ql[0] < 40);
+    frame_grab(&a, &lin);
+
+    /* Equal-area puts them where they belong by definition. */
+    CHECK(sc_app_command(&a, "dist equal") == 0);
+    CHECK(a.dist == SC_DIST_EQUAL);
+    colour_quartiles(&a, q);
+    if (abs(q[0] - 64) > 26 || abs(q[1] - 128) > 26 || abs(q[2] - 192) > 26)
+        printf("  quartiles of the colour taken: linear %d %d %d, "
+               "equal %d %d %d -- want about 64 128 192\n",
+               ql[0], ql[1], ql[2], q[0], q[1], q[2]);
+    CHECK(abs(q[0] - 64) <= 26);
+    CHECK(abs(q[1] - 128) <= 26);
+    CHECK(abs(q[2] - 192) <= 26);
+    frame_grab(&a, &eq);
+    CHECK(!frame_same(&lin, &eq));
+
+    /* Logarithmic is not equal-area and does not pretend to be: it gives the
+       *bottom* of the range most of the colours, wherever the readings
+       happen to be.  Here they sit about a third of the way up, so log
+       compresses them rather than spreading them -- which is worth asserting
+       in that direction, because it is the direction that surprises people
+       and the first draft of this test asserted the opposite. */
+    CHECK(sc_app_command(&a, "dist log") == 0);
+    colour_quartiles(&a, q);
+    CHECK(q[2] - q[0] < ql[2] - ql[0]);      /* compressed, not spread */
+    CHECK(abs(q[1] - 128) > 26);             /* and certainly not equalised */
+
+    /* And where log does earn its place: readings crowded against the bottom
+       of the range, which is what a count channel looks like.  Now it opens
+       them out, and by a lot -- an order of magnitude of ramp.  Without this
+       half the test would be satisfied by a transform that only ever
+       squashed things. */
+    CHECK(sc_app_command(&a, "range 0 20000") == 0);
+    CHECK(sc_app_command(&a, "dist linear") == 0);
+    colour_quartiles(&a, ql);
+    CHECK(sc_app_command(&a, "dist log") == 0);
+    colour_quartiles(&a, q);
+    if (!(q[2] - q[0] > 5 * (ql[2] - ql[0]) && q[2] - q[0] > 10))
+        printf("  at the bottom of the range: linear spans %d, log spans %d\n",
+               ql[2] - ql[0], q[2] - q[0]);
+    CHECK(q[2] - q[0] > 5 * (ql[2] - ql[0]));
+    CHECK(q[2] - q[0] > 10);
+    CHECK(sc_app_command(&a, "range -2000 5000") == 0);
+    CHECK(sc_app_command(&a, "dist linear") == 0);
+
+    /* And back is exactly back: the same bytes, not merely a linear-looking
+       picture.  The table has to be reset, not just the name. */
+    CHECK(sc_app_command(&a, "dist linear") == 0);
+    frame_grab(&a, &eq);
+    CHECK(frame_same(&lin, &eq));
+
+    /* An unknown name is refused and changes nothing. */
+    CHECK(sc_app_command(&a, "dist nosuch") == -1);
+    CHECK(a.dist == SC_DIST_LINEAR);
+
+    /* The colour bar goes through the same table.  Drawn straight from the
+       ramp it would be a legend for a picture that is not on screen -- under
+       equal-area the middle colour is not at the middle value, and a bar
+       that says otherwise is worse than no bar at all. */
+    {
+        sc_image bar_lin, bar_eq;
+
+        memset(&bar_lin, 0, sizeof bar_lin);
+        memset(&bar_eq, 0, sizeof bar_eq);
+        a.colorbar = 1;
+        CHECK(sc_app_command(&a, "dist linear") == 0);
+        frame_grab(&a, &bar_lin);
+        CHECK(sc_app_command(&a, "dist equal") == 0);
+        frame_grab(&a, &bar_eq);
+        CHECK(!frame_same(&bar_lin, &bar_eq));
+        sc_image_free(&bar_lin);
+        sc_image_free(&bar_eq);
+    }
+
+    /* Undo covers it, like everything else that changes the picture. */
+    CHECK(sc_app_command(&a, "dist linear") == 0);
+    keys(&a, ":dist equal\r");
+    CHECK(a.dist == SC_DIST_EQUAL);
+    keys(&a, "u");
+    CHECK(a.dist == SC_DIST_LINEAR);
+
+    sc_image_free(&lin);
+    sc_image_free(&eq);
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 /* `u` puts back whatever the last thing changed.
  *
  * The snapshot in app.h is a list of fields, and a list of fields is exactly
@@ -7966,19 +8156,6 @@ static void test_command_history(void)
  * Everything goes through keys() rather than sc_app_command, because the
  * capture is around the *event*.  A command called directly is not something
  * the user did, which is what keeps --cmd at startup off the undo stack. */
-static void frame_grab(sc_app *a, sc_image *dst)
-{
-    sc_app_render(a);
-    sc_image_resize(dst, a->img.w, a->img.h);
-    memcpy(dst->rgb, a->img.rgb, (size_t)a->img.w * a->img.h * 3);
-}
-
-static int frame_same(const sc_image *x, const sc_image *y)
-{
-    return x->w == y->w && x->h == y->h &&
-           memcmp(x->rgb, y->rgb, (size_t)x->w * x->h * 3) == 0;
-}
-
 static void test_undo(void)
 {
     /* One per line, fed as typed.  The list is what a session looks like:
@@ -8105,6 +8282,7 @@ void sc_tests_interaction(void)
     test_bands_are_named();
     test_command_history();
     test_undo();
+    test_distribution();
     test_datasets();
     test_first_layout();
     test_backend_choice();

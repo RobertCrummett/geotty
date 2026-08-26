@@ -358,6 +358,8 @@ void save_dataset(sc_app *a)
     d->readout_latlon = a->readout_latlon;
     d->clip_lo = a->clip_lo;
     d->clip_hi = a->clip_hi;
+    d->dist = a->dist;
+    memcpy(d->tf, a->tf, sizeof d->tf);
 }
 
 static void load_dataset(sc_app *a)
@@ -374,6 +376,8 @@ static void load_dataset(sc_app *a)
     a->readout_latlon = d->readout_latlon;
     a->clip_lo = d->clip_lo;
     a->clip_hi = d->clip_hi;
+    a->dist = d->dist;
+    memcpy(a->tf, d->tf, sizeof a->tf);
 }
 
 /* Moves the view from one raster's pixels to another's, keeping the place on
@@ -425,6 +429,12 @@ static void init_slot(sc_app *a, int i)
     a->readout_latlon = 0;
     a->clip_lo = 2.0;
     a->clip_hi = 98.0;
+    /* Linear, and a table that says so.  The table is never read while the
+       distribution is linear, but a slot whose table is all zeros is one
+       memcpy away from painting the whole picture the first colour of the
+       ramp, and the identity costs 256 bytes once per dataset. */
+    a->dist = SC_DIST_LINEAR;
+    sc_render_tf_identity(a->tf);
     if (a->raster->has_proj) a->proj = a->raster->proj;
     else                     sc_proj_from_crs(&a->proj, a->raster->crs);
     set_full_range(a);
@@ -1640,6 +1650,53 @@ static int cmd_scale(sc_app *a, const char *verb, const char *rest)
         /* Asking for more than there is is a failure a script has to see:
            "undo 5" that undid two did not do what it was told. */
         return strstr(a->status, "nothing to") ? -1 : 0;
+    }
+    if (strcmp(verb, "dist") == 0) {
+        static const char *const NAMES[] = { "linear", "equal", "log" };
+        int i;
+
+        if (!*rest) {
+            status(a, "dist %s   (:dist linear | equal | log)",
+                   NAMES[a->dist]);
+            return 0;
+        }
+        for (i = 0; i < 3; i++) if (strcmp(rest, NAMES[i]) == 0) break;
+        if (i == 3) { status(a, "dist linear | equal | log"); return -1; }
+
+        if (i == SC_DIST_LINEAR) {
+            sc_render_tf_identity(a->tf);
+        } else if (i == SC_DIST_LOG) {
+            /* Three decades, which is the span of a radiometric count grid
+               and about as far as a ramp can be bent before the top end
+               becomes one colour. */
+            sc_render_tf_log(a->tf, 3.0);
+        } else {
+            /* From the frame, once, exactly as `a` stretches to what is
+               visible and then stays.  Headless, before any frame has been
+               sized, there is nothing to equalise and saying so beats
+               drawing one flat colour. */
+            float *vals = NULL;
+            int    n = a->img.w * a->img.h, ok = 0;
+
+            if (n > 0) vals = (float *)malloc((size_t)n * sizeof *vals);
+            if (vals) {
+                sc_render_values(vals, NULL, a->img.w, a->img.h, a->cache,
+                                 a->raster, &a->view);
+                ok = sc_render_tf_equal(a->tf, vals, n, a->vmin, a->vmax);
+                free(vals);
+            }
+            if (!ok) {
+                sc_render_tf_identity(a->tf);
+                status(a, "nothing on screen to spread; dist is still %s",
+                       NAMES[a->dist]);
+                return -1;
+            }
+        }
+        a->dist = (sc_dist)i;
+        save_dataset(a);
+        a->dirty = 1;
+        status(a, "dist %s", NAMES[i]);
+        return 0;
     }
     if (strcmp(verb, "invert") == 0) {
         int want = on_off(rest, a->invert);
@@ -3107,6 +3164,7 @@ static void undo_capture(sc_app *a, sc_undo *u)
         u->ds[i].invert         = a->ds[i].invert;
         u->ds[i].readout_latlon = a->ds[i].readout_latlon;
         u->ds[i].kind           = (int)a->ds[i].kind;
+        u->ds[i].dist           = (int)a->ds[i].dist;
     }
     u->contour          = a->contour;
     u->contour_index    = a->contour_index;
@@ -3144,6 +3202,7 @@ static void undo_apply(sc_app *a, const sc_undo *u)
         a->ds[i].invert         = u->ds[i].invert;
         a->ds[i].readout_latlon = u->ds[i].readout_latlon;
         a->ds[i].kind           = (sc_kind)u->ds[i].kind;
+        a->ds[i].dist           = (sc_dist)u->ds[i].dist;
     }
     /* Only if it still exists.  A dataset can be closed after the snapshot
        was taken, and undoing must not select one that has gone. */

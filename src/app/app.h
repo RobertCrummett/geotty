@@ -97,6 +97,19 @@ typedef struct {
  * compared by flipping between them, and that only works if the second one
  * arrives showing the same place -- so the view is shared, and translated
  * through the two geotransforms on the way. */
+/* How the range is spread over the colour ramp.
+ *
+ * Not a change to the data and not a change to the range: the same values
+ * with the same ends, differently distributed over the colours -- which is
+ * what `a` already does for the ends alone.  Geosoft calls this the colour
+ * distribution and the words are its words, because the people who need it
+ * already have them. */
+typedef enum {
+    SC_DIST_LINEAR = 0,
+    SC_DIST_EQUAL,
+    SC_DIST_LOG
+} sc_dist;
+
 /* How the shading is combined with the colour.  Both are worth having: grey
    is the shape on its own with nothing else competing for the eye, and blend
    keeps the values readable while giving them a surface. */
@@ -145,7 +158,7 @@ typedef struct {
     struct {
         const sc_colormap *cmap;
         double vmin, vmax, clip_lo, clip_hi;
-        int    invert, readout_latlon, kind;
+        int    invert, readout_latlon, kind, dist;
     } ds[SC_MAX_DATASETS];
 
     int      contour, contour_index, grid, grid_label;
@@ -168,6 +181,14 @@ typedef struct {
     int           invert;
     int           readout_latlon;
     double        clip_lo, clip_hi;
+    /* The distribution, and the table that carries it out.  The table is
+       kept here rather than rebuilt on demand because equal-area is built
+       from one frame and must not change as the view moves -- see
+       sc_render_tf_equal.  Undo remembers the choice and not the table:
+       switching back to a distribution reuses the table that was built for
+       it, which is the same picture the user last saw under that name. */
+    sc_dist       dist;
+    uint8_t       tf[SC_CMAP_SIZE];
 
     /* The file as it was when this was read, and as the last poll saw it.
      *
@@ -325,6 +346,8 @@ typedef struct {
     const sc_colormap *cmap;
     double vmin, vmax;
     int    invert;
+    sc_dist dist;
+    uint8_t tf[SC_CMAP_SIZE];
 
     int quit;
     int dirty;

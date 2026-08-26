@@ -39,7 +39,34 @@ typedef struct {
     uint8_t nodata_rgb[3];
     uint8_t loading_rgb[3]; /* nothing available at any level yet         */
     int     invert;
+    /* How the range is spread over the ramp: SC_CMAP_SIZE entries mapping
+       the linear position of a value to the ramp entry it takes, or NULL
+       for linear, which is the same thing as the identity and cheaper.
+     *
+       A lookup rather than a formula because the useful ones are not all
+       formulae.  Equal-area is a cumulative histogram of what is on screen
+       and has no closed form; logarithmic does, and putting both through one
+       table means the renderer has one path and the colour bar cannot fall
+       out of step with the picture -- which it would, drawn from the ramp
+       while the picture came from a formula. */
+    const uint8_t *tf;
 } sc_render_opts;
+
+/* Builds one of those tables.
+ *
+ * `equal` needs the values it is to equalise: a cumulative histogram of the
+ * samples on screen, so that each ramp entry covers the same number of
+ * readings and the colours say where the data actually is.  NaN is skipped.
+ * Returns 0 if there is nothing to equalise -- a view with no readings, or
+ * one where every reading is the same number -- in which case the table is
+ * left as the identity and the caller should say so.
+ *
+ * `log` needs nothing but its own shape.  Decades is how many powers of ten
+ * the ramp spans; three is the usual choice for counts. */
+int  sc_render_tf_equal(uint8_t *tf, const float *vals, int n,
+                        double vmin, double vmax);
+void sc_render_tf_log(uint8_t *tf, double decades);
+void sc_render_tf_identity(uint8_t *tf);
 
 /* Draws the view into img, sampling the coarsest pyramid level that still
    has at least one sample per screen pixel.  Nearest neighbour: at the zoom

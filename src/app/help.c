@@ -34,6 +34,8 @@ static const sc_cmd_doc CMDS[] = {
 {"open",  1, "FILE",        "open another dataset and show it",
                             ":o survey2.tif"},
 {"close", 2, "",            "close the one being shown",              ":cl"},
+{"dist",  4, "[NAME]",      "how the range is spread over the colours",
+                            ":dist equal"},
 {"undo",  1, "[N]",         "put back what the last key or command changed",
                             ":undo"},
 {"redo",  3, "[N]",         "do again what undo put back",            ":redo"},
@@ -315,7 +317,8 @@ static const sc_help_topic TOPICS[] = {
 
 {"display", 3, "Colour and contrast",
 "A raster is numbers; what you see is a choice about how numbers become\n"
-"colours.  Two things make that choice: a colormap, and a range.\n"
+"colours.  Three things make that choice: a colormap, a range, and how\n"
+"the range is spread between the ends of the map.\n"
 "\n"
 "c and C step forward and back through the colormaps and i inverts\n"
 "whichever is current.  :cmap names one directly.\n"
@@ -346,6 +349,35 @@ static const sc_help_topic TOPICS[] = {
 "\n"
 "    a               stretch to the 2nd and 98th percentile of what is\n"
 "                    visible right now -- the key you will use most\n"
+"\n"
+"`a` decides where the colours end.  :dist decides how they are spread\n"
+"between those ends.  Neither touches the file.\n"
+"\n"
+"    :dist linear    equal steps of value take equal steps of colour\n"
+"    :dist equal     equal *amounts of ground* take equal steps of colour\n"
+"    :dist log       the low end of the range gets most of the colours\n"
+"    :dist           says which is in force\n"
+"\n"
+"Equal-area is the one to reach for when a picture looks flat.  Survey\n"
+"values crowd into part of their range -- most of a magnetic grid sits near\n"
+"the background field, and the anomaly is the part you cannot see -- and\n"
+"equalising spends the colours where the readings are:\n"
+"\n"
+"    rv --cmd \"auto 1 99 | dist equal\" survey.rvr\n"
+"\n"
+"Logarithmic suits counts, where the structure is near the bottom and a\n"
+"linear ramp spends most of its colours on a handful of hot pixels.  Three\n"
+"decades.\n"
+"\n"
+"Equal-area is built from what is on screen when you ask for it, once, and\n"
+"then stays -- exactly as `a` stretches to what is visible and stays put.\n"
+"A table rebuilt every frame would make the colours change as you pan,\n"
+"which is the one thing a legend must not do.  Ask again after moving and\n"
+"it is rebuilt for where you are now.  The colour bar goes through the same\n"
+"table, so under :dist equal it shows the middle colour where it really\n"
+"falls, which is not the middle value.\n"
+"\n"
+"Each dataset keeps its own, as it keeps its own colormap and range.\n"
 "    A               back to the dataset's full range\n"
 "    [  ]            narrow, widen the window about its centre\n"
 "    {  }            shift the window down, up\n"

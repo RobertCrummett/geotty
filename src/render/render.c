@@ -306,16 +306,108 @@ int sc_render_visible_range(sc_tilecache *tc, sc_raster *r, const sc_view *v,
  * saying to go and read the first.  Mutating them found it: every guard here
  * matched twice, so none of them could be tested one at a time. */
 static void put_colour(uint8_t *px, const sc_colormap *cm, double value,
-                       double vmin, double norm, int invert)
+                       double vmin, double norm, int invert,
+                       const uint8_t *tf)
 {
     double t = (value - vmin) * norm;
     int    idx = !(t >= 0) ? 0
                : t > SC_CMAP_SIZE - 1 ? SC_CMAP_SIZE - 1 : (int)t;
 
+    /* Before the inversion, not after: inverting is about which end of the
+       ramp a value takes, and spreading is about where in the range it sits.
+       Doing them the other way round makes an inverted equal-area picture
+       the equalisation of the wrong distribution. */
+    if (tf)     idx = tf[idx];
     if (invert) idx = SC_CMAP_SIZE - 1 - idx;
     px[0] = cm->rgb[idx][0];
     px[1] = cm->rgb[idx][1];
     px[2] = cm->rgb[idx][2];
+}
+
+/* ------------------------------------------------ spreading the range */
+
+void sc_render_tf_identity(uint8_t *tf)
+{
+    int i;
+    for (i = 0; i < SC_CMAP_SIZE; i++) tf[i] = (uint8_t)i;
+}
+
+/* A ramp that gives the low end of the range most of the colours.
+ *
+ * Counts per second, activity, anything Poisson: the interesting structure is
+ * near the bottom and a linear ramp spends most of its colours on a handful
+ * of hot pixels.  `decades` is how many powers of ten the ramp covers; the
+ * curve is log(1 + k*x) / log(1 + k) with k = 10^decades - 1, which is the
+ * usual arrangement and has the merit of reaching both ends exactly. */
+void sc_render_tf_log(uint8_t *tf, double decades)
+{
+    double k = pow(10.0, decades > 0.0 ? decades : 3.0) - 1.0;
+    double d = log1p(k);
+    int    i;
+
+    for (i = 0; i < SC_CMAP_SIZE; i++) {
+        double x = (double)i / (SC_CMAP_SIZE - 1);
+        double y = log1p(k * x) / d;
+        int    j = (int)(y * (SC_CMAP_SIZE - 1) + 0.5);
+
+        tf[i] = (uint8_t)(j < 0 ? 0 : j > SC_CMAP_SIZE - 1
+                                      ? SC_CMAP_SIZE - 1 : j);
+    }
+}
+
+/* Every ramp entry covering the same number of readings.
+ *
+ * The cumulative histogram of what is on screen, which is what "equal area"
+ * means on a map: the colours are spread so that as much ground takes each
+ * one.  It is the transform that shows structure in data whose values crowd
+ * into part of their range -- most survey data -- and the transform that
+ * lies most readily about magnitude, which is why the colour bar has to be
+ * drawn through it too.
+ *
+ * Built from the frame rather than the file, and only when asked, exactly as
+ * `a` stretches to what is visible and then stays put.  A table rebuilt every
+ * frame would make the colours change as you pan, which is the one thing a
+ * legend must not do. */
+int sc_render_tf_equal(uint8_t *tf, const float *vals, int n,
+                       double vmin, double vmax)
+{
+    double span = vmax - vmin;
+    int    hist[SC_CMAP_SIZE];
+    int    i, total = 0;
+    long   run = 0;
+
+    sc_render_tf_identity(tf);
+    if (n <= 0 || !(span > 0.0)) return 0;
+
+    for (i = 0; i < SC_CMAP_SIZE; i++) hist[i] = 0;
+    for (i = 0; i < n; i++) {
+        double t;
+        int    b;
+
+        if (!(vals[i] == vals[i])) continue;          /* NaN: no reading */
+        t = (vals[i] - vmin) / span * (SC_CMAP_SIZE - 1);
+        b = !(t >= 0) ? 0 : t > SC_CMAP_SIZE - 1 ? SC_CMAP_SIZE - 1 : (int)t;
+        hist[b]++;
+        total++;
+    }
+    /* Nothing to spread, or everything in one bin: the identity is the
+       honest answer and the caller says so rather than drawing a picture
+       that is all one colour and calling it equalised. */
+    if (total == 0) return 0;
+    for (i = 0; i < SC_CMAP_SIZE; i++) if (hist[i] == total) return 0;
+
+    for (i = 0; i < SC_CMAP_SIZE; i++) {
+        /* Half the bin's own count, so a bin is placed at the middle of the
+           band it occupies rather than at its top.  Without it the darkest
+           values never reach the bottom of the ramp. */
+        double c = (double)(run + hist[i] * 0.5) / total;
+        int    j = (int)(c * (SC_CMAP_SIZE - 1) + 0.5);
+
+        run += hist[i];
+        tf[i] = (uint8_t)(j < 0 ? 0 : j > SC_CMAP_SIZE - 1
+                                      ? SC_CMAP_SIZE - 1 : j);
+    }
+    return 1;
 }
 
 /* One walk over the frame, writing either colours or values.
@@ -466,7 +558,8 @@ static void render_core(uint8_t *rgb, uint8_t *have, float *vals,
                         px[2] = o->nodata_rgb[2];
                         continue;
                     }
-                    put_colour(px, cm, value, o->vmin, norm, o->invert);
+                    put_colour(px, cm, value, o->vmin, norm, o->invert,
+                               o->tf);
                     if (hout) hout[i] = 1;
                 }
             }
@@ -518,7 +611,7 @@ void sc_render_from_values(sc_image *img, const float *vals,
             px[2] = o->nodata_rgb[2];
             continue;
         }
-        put_colour(px, o->cmap, vals[i], o->vmin, norm, o->invert);
+        put_colour(px, o->cmap, vals[i], o->vmin, norm, o->invert, o->tf);
         img->have[i] = 1;
     }
 }
@@ -866,8 +959,15 @@ void sc_render_colorbar(sc_image *img, const sc_render_opts *o,
 
     for (x = 0; x < bw; x++) {
         int t = bw > 1 ? (x * 255) / (bw - 1) : 0;
-        const uint8_t *c = o->cmap->rgb[o->invert ? 255 - t : t];
+        const uint8_t *c;
 
+        /* Through the same table the picture went through, in the same order
+           -- spread, then invert.  A bar drawn straight from the ramp under
+           an equal-area picture is a legend for a picture that is not on
+           screen: it would put the middle colour at the middle value, when
+           the whole point of equalising is that it is not there. */
+        if (o->tf) t = o->tf[t];
+        c = o->cmap->rgb[o->invert ? 255 - t : t];
         fill_rect(img, x0 + x, y0, 1, bh, c[0], c[1], c[2]);
     }
 
