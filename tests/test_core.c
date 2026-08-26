@@ -103,6 +103,25 @@ static void test_frame(void)
     CHECK_NEAR(f.rot, 10.0, 1e-9);
     sc_frame_set(&f, 0, 0, -370.0);
     CHECK_NEAR(f.rot, -10.0, 1e-9);
+    /* Those two are wrapped by the fmod alone.  Half a turn either way is
+       what the two comparisons after it are for, and deleting them left
+       every check above green: 200 degrees clockwise is 160 anticlockwise,
+       and a status line that says 200 is saying the long way round. */
+    sc_frame_set(&f, 0, 0, 200.0);
+    CHECK_NEAR(f.rot, -160.0, 1e-9);
+    sc_frame_set(&f, 0, 0, -200.0);
+    CHECK_NEAR(f.rot, 160.0, 1e-9);
+    /* And the frame is the same one either way round. */
+    {
+        double ax, ay, bx, by;
+
+        sc_frame_set(&f, 0, 0, 200.0);
+        sc_frame_to_local(&f, 1000, 500, &ax, &ay);
+        sc_frame_set(&f, 0, 0, -160.0);
+        sc_frame_to_local(&f, 1000, 500, &bx, &by);
+        CHECK_NEAR(ax, bx, 1e-9);
+        CHECK_NEAR(ay, by, 1e-9);
+    }
 
     /* A bearing is the other convention and runs the other way: grid north
        at 30 degrees is the frame turned 30 degrees clockwise.  Under it a
@@ -334,6 +353,18 @@ static void test_geo(void)
         CHECK_NEAR(r, row, 1e-9);
     }
     CHECK(!sc_gt_is_north_up(&gt));
+
+    /* A pixel of a rotated transform is as wide as the vector its column
+       step traces, not as wide as one term of it.  Every case above is
+       north-up, where the other term is zero and the two answers agree --
+       so returning a[1] alone passed all of them.  Here the column step is
+       (2, 0.25) and the row step is (0.5, -1.5). */
+    CHECK_NEAR(sc_gt_pixel_width(&gt), sqrt(2 * 2 + 0.25 * 0.25), 1e-12);
+    CHECK_NEAR(sc_gt_pixel_height(&gt), sqrt(0.5 * 0.5 + 1.5 * 1.5), 1e-12);
+    /* And neither is the term on its own, or the check above would hold for
+       the wrong reason. */
+    CHECK(fabs(sc_gt_pixel_width(&gt) - 2.0) > 0.01);
+    CHECK(fabs(sc_gt_pixel_height(&gt) - 1.5) > 0.01);
 
     /* Singular transforms are refused rather than silently producing NaN. */
     gt.a[1] = 0; gt.a[2] = 0; gt.a[4] = 0; gt.a[5] = 0;

@@ -1,0 +1,33 @@
+"""frame.c -- the local survey frame: an origin and a rotation."""
+MUTATIONS = [
+    ('the rotation turned the wrong way going in',
+     '''    *lx =  dx * f->cs + dy * f->sn;
+    *ly = -dx * f->sn + dy * f->cs;''',
+     '''    *lx = dx * f->cs - dy * f->sn;
+    *ly = dx * f->sn + dy * f->cs;'''),
+    ('the rotation turned the wrong way coming back',
+     '''    *x = f->x0 + lx * f->cs - ly * f->sn;
+    *y = f->y0 + lx * f->sn + ly * f->cs;''',
+     '''    *x = f->x0 + lx * f->cs + ly * f->sn;
+    *y = f->y0 - lx * f->sn + ly * f->cs;'''),
+    ('the origin not subtracted',
+     '''    dx = x - f->x0;
+    dy = y - f->y0;''',
+     '''    dx = x;
+    dy = y;'''),
+    ('a grid north bearing taken as a frame rotation',
+     'sc_frame_set(f, x0, y0, -bearing);',
+     'sc_frame_set(f, x0, y0, bearing);'),
+    ('the rotation not wrapped into -180..180',
+     '''    if (r <= -180.0) r += 360.0;
+    if (r >   180.0) r -= 360.0;''',
+     '    (void)0;'),
+    ('a frame that is off still moves the coordinates',
+     'if (!f->on) { *lx = x; *ly = y; return; }',
+     '(void)0;',
+     'sc_frame_none zeroes the origin and sets cs/sn to 1/0, so the general '
+     'path computes the identity anyway and no input can tell the two apart. '
+     'The early return says what is meant and costs a branch; it is the only '
+     'thing that would still be right if a frame could ever be turned off '
+     'without being cleared'),
+]
