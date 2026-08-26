@@ -493,6 +493,62 @@ It also checks the two clauses separately, because a rule with an "or" in it
 can be satisfied by the wrong half: a 20-pixel cell never divides by three,
 so an exact picture there is the second clause alone.
 
+### A short band, once every thirteen samples — the defect itself
+
+**This is the first thing found that is a defect in rv rather than a
+property of the terminal, and it is what the report describes.**
+
+A taller window was given to `gridcheck` so that high zooms would have
+enough samples to judge. Sextant at 4:1 — the zoom rv names as even, and
+which measured even in a fourteen-row window — came back **uneven** in a
+thirty-row one.
+
+The picture explains itself. Down one column: twenty-five runs of 20 pixels,
+and one of **13**, in the middle, with everything below it shifted up by 7:
+
+    y=282  light 20
+    y=302  dark  13    <-- one band short
+    y=315  light 20
+
+Seven pixels is one band of a 7/7/6 cell. One sample was drawn covering two
+bands instead of three. It is a full-width horizontal band, identical in
+every column, so it is in the picture and not in the measurement.
+
+#### It is rv's arithmetic, and here is the number
+
+At this configuration — a 10×20 cell, sextant, 40×30 cells, `:zoom 4:1` —
+the row-to-sample mapping is
+
+    step_y   0.33333333333333337        (a hair more than a third)
+    1/step   2.9999999999999996
+    oy     113.66666666666666
+
+and walking it gives **27 runs of 3 rows and a run of 2 at row 39**, in the
+middle, with the runs at each end cut off by the window.
+
+Three rows per sample is exact in the intended arithmetic: `N·cell_w·parts_y
+/ (parts_x·cell_h)` is `120/40`. It is not exact in doubles, because a third
+is not representable, and `oy` has a fractional part of two thirds — so the
+boundaries land within a rounding of an integer and the accumulated error
+crosses one after about thirteen samples. An 87-row picture gets two of them.
+
+#### Why nothing caught it
+
+`test_magnified_samples_are_drawn_evenly` requires every run to be
+`floor(1/step)` or `ceil(1/step)`. Here that is **2 or 3** — because `1/step`
+is 2.9999999999999996 rather than 3 — so a run of 2 is inside the allowance.
+The test was written to permit the honest alternation of nearest-neighbour
+magnification, and this hides inside it.
+
+The photographic checks did not catch it either until the window grew: at
+fourteen rows the picture holds nine samples, fewer than the thirteen it
+takes to accumulate the error, so every earlier photograph of 4:1 was even.
+**The defect was outside the window.**
+
+`gridcheck` reports it now, as one mismatch out of twenty, and that report is
+correct: rv predicts even and the picture is not. The fix is not in this
+commit.
+
 ### The check was comparing a prediction for the wrong cell
 
 `gridcheck` asks rv what zoom it expects to be even. rv run without a

@@ -54,7 +54,12 @@
 param(
     [int]$FontSize = 10,
     [string[]]$Backends = @("ansi", "quadrant", "sextant"),
-    [string[]]$Zooms = @("1:1", "2:1", "3:1", "4:1", "0.7071"),
+    # 6:1 and 8:1 are not padding.  Without them the set never tries a
+    # second multiple of the even zoom, nor a whole ratio above the first
+    # one that is not a multiple -- so "multiples of it, and only those"
+    # was checked at the bottom of the range and assumed above it.  For a
+    # sextant grid on a 10x20 cell, 6:1 must be uneven and 8:1 even.
+    [string[]]$Zooms = @("1:1", "2:1", "3:1", "4:1", "6:1", "8:1", "0.7071"),
     [string]$Terminal = "wezterm",
     [switch]$Across
 )
@@ -146,7 +151,7 @@ Start-Sleep -Seconds 25
         foreach ($z in $Zooms) {
             & powershell -NoProfile -File tools\shot.ps1 `
                 -Command "build\rv.exe --gfx $b --zoom $z --cmap gray $rvr" `
-                -Cols 40 -Rows 14 -Wait 3 -Terminal $Terminal `
+                -Cols 40 -Rows 30 -Wait 3 -Terminal $Terminal `
                 -TermConfig "font_size=$FontSize" -Out $shot *> $null
             if (-not (Test-Path $shot)) {
                 Write-Host ("    {0,-8} no photograph" -f $z)
@@ -161,14 +166,17 @@ Start-Sleep -Seconds 25
             Remove-Item $shot -ErrorAction SilentlyContinue
 
             $said = (($out |
-                      Select-String -Pattern 'even --|uneven --|flat') `
+                      Select-String -Pattern 'even --|uneven --|flat|too few') `
                      -join " ").Trim()
-            if ($said -match 'flat') {
+            if ($said -match 'flat|too few') {
                 # Nothing to measure: at half a row per sample the stripes
                 # sit at the Nyquist limit and alias to one colour.  That is
                 # the right answer to what was asked and no verdict either
                 # way, so it is counted as neither.
-                Write-Host ("    {0,-8} aliased, nothing to measure" -f $z)
+                Write-Host ("    {0,-8} {1}" -f $z,
+                            $(if ($said -match 'flat')
+                              { "aliased, nothing to measure" }
+                              else { "too few samples in the window" }))
                 continue
             }
 

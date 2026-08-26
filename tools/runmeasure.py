@@ -1,6 +1,6 @@
 """Run lengths down a column of a photographed frame.
 
-    python tools\\runmeasure.py SHOT.png [LINE] [--across]
+    python tools\\runmeasure.py SHOT.png [LINE] [--across] [--bottom N]
 
 Reduces a photograph of a terminal to the one number the grid arguments turn
 on: how big each sample is drawn, in screen pixels.  Fed a picture of
@@ -112,7 +112,12 @@ def main(argv):
         return (r * 299 + g * 587 + b * 114) // 1000
 
     across = '--across' in argv[2:]
+    bottom = 90
+    if '--bottom' in argv:
+        bottom = int(argv[argv.index('--bottom') + 1])
     rest = [a for a in argv[2:] if not a.startswith('--')]
+    if '--bottom' in argv:
+        rest = [a for a in rest if a != argv[argv.index('--bottom') + 1]]
     if across:
         # A row through the middle of the picture, clear of the title bar and
         # the status line -- and clear of rv's own edge.
@@ -142,9 +147,27 @@ def main(argv):
         vals = [lum(line, x) for x in range(lo_x, hi_x)]
     else:
         line = int(rest[0]) if rest else w // 3
-        # Below the title bar, above the status line: both are text, and text
-        # is not what is being measured.
-        top, bot = 60, h - 90
+        # A column runs the height of the window, so unlike a row it meets
+        # both the title bar and the status line, and both are text -- light
+        # on dark, which is indistinguishable from the picture to anything
+        # counting runs.
+        #
+        # The bottom margin used to be a fixed 90 pixels, which was the
+        # status line of a fourteen-row window.  In a thirty-row window it
+        # lands inside the picture instead, cuts a sample in half and leaves
+        # the piece as a run: one run of 13 among twenty-five of 20, which
+        # reads as an uneven grid and is a window edge.  Trimming to the
+        # picture's own extent instead does not help either, because the
+        # status line is part of what is lit.
+        #
+        # So the caller says how much to leave off the bottom; gridcheck
+        # passes the cell height it measured, which is exactly what the
+        # status line occupies, and a little more.
+        top = 60
+        bot = h - bottom
+        if bot - top < 40:
+            print('column %d is too short to measure' % line)
+            return 1
         vals = [lum(y, line) for y in range(top, bot)]
     col = line
     lo, hi = min(vals), max(vals)
@@ -169,9 +192,14 @@ def main(argv):
     runs = runs[1:-1]
     light = Counter(n for b, n in runs if b)
     dark = Counter(n for b, n in runs if not b)
-    if not light or not dark:
-        print('%s %d has runs of one colour only'
-              % ('row' if across else 'column', col))
+    # Four runs is the floor.  Two samples cannot show that every sample is
+    # the same size: at eight subpixels a sample a short window holds three
+    # and a half of them, and the two at the ends are cut off by where the
+    # window was sampled and dropped.  Saying "even" from what is left would
+    # be saying it from one measurement.
+    if not light or not dark or len(runs) < 4:
+        print('%s %d has too few runs to judge (%d)'
+              % ('row' if across else 'column', col, len(runs)))
         return 1
 
     print('%s %d, %d runs' % ('row' if across else 'column', col,
