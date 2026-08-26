@@ -10,6 +10,9 @@
 #   3. examplecheck.py -- every command line the manual and README print
 #   4. refcheck.py     -- every `:h TOPIC` the manual points at is a topic
 #      msgcheck.py     -- every status message fits an eighty-column window
+#      mosaiccheck.py  -- every mosaic glyph fills the subpixels its pattern
+#                        asks for, read out of the C and checked against the
+#                        Unicode database
 #   5. exitcheck.ps1   -- the exit statuses and every documented option
 #   5. pngcheck.py     -- read back by zlib, twice: the frame a terminal is
 #                        handed, and the PNG file the user asks for
@@ -270,6 +273,26 @@ Step "every cross-reference in the manual resolves" {
     $out = & python tools\refcheck.py 2>&1
     Write-Host (LastLine $out)
     foreach ($l in $out) { if ($l -match "goes nowhere|written as") { Write-Host "   $l" -ForegroundColor Red } }
+    (LastLine $out) -match "^ok"
+}
+
+# Every mosaic glyph fills the subpixels its pattern asks for.
+#
+# The text backends turn a bit pattern into a character and there is no way to
+# look at the result without a terminal and a person -- but Unicode's own names
+# for these characters say which subpixels they fill, so the mapping can be
+# checked against the standard.  mosaiccheck.py reads the tables out of
+# gfx_text.c and compares them with the database Python ships.
+#
+# Both halves of that matter.  A copy of the table kept in the checker is a
+# second statement of the same rule, and a second statement agrees with the
+# first however wrong the first is -- which is what happened once already,
+# inside test_interaction.c, where a helper re-derived the mapping the way the
+# encoder did and the two agreed while the display was wrong.
+Step "every mosaic glyph fills the right subpixels" {
+    $out = & python tools\mosaiccheck.py 2>&1
+    Write-Host (LastLine $out)
+    foreach ($l in $out) { if ($l -match "which fills|not a character") { Write-Host "   $l" -ForegroundColor Red } }
     (LastLine $out) -match "^ok"
 }
 
