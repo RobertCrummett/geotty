@@ -8146,14 +8146,24 @@ static void test_modes(void)
         CHECK_NEAR(a.vmin, lo, 1e-9);
     }
 
-    /* d cycles the distribution, which is the other thing this mode is for. */
+    /* D cycles the spread, which is the other thing this mode is for.  Not
+       d: that draws the histogram, which is exactly what somebody in this
+       mode wants beside them while the colours move, so the mode leaves it
+       alone. */
     CHECK(a.dist == SC_DIST_LINEAR);
-    keys(&a, "d");
+    keys(&a, "D");
     CHECK(a.dist == SC_DIST_EQUAL);
-    keys(&a, "d");
+    keys(&a, "D");
     CHECK(a.dist == SC_DIST_LOG);
-    keys(&a, "d");
+    keys(&a, "D");
     CHECK(a.dist == SC_DIST_LINEAR);
+    {
+        int was = a.hist;
+        keys(&a, "d");
+        CHECK(a.hist != was);
+        CHECK(a.dist == SC_DIST_LINEAR);
+        keys(&a, "d");
+    }
 
     /* Keys the mode has no meaning for fall through and do what they always
        do.  A mode that swallowed them would have to be left in order to
@@ -8219,7 +8229,7 @@ static void test_modes(void)
 
 /* Spreading the range over the colours.
  *
- * `a` decides where the colours end; :dist decides how they are spread
+ * `a` decides where the colours end; :spread decides how they are spread
  * between those ends.  Neither touches the file, which is the whole claim
  * being made and the reason this belongs in a viewer at all.
  *
@@ -8240,7 +8250,7 @@ static void test_modes(void)
  * x + y and is close to uniform over its own range; equalising something
  * already equal proves nothing.  Widened, every reading crowds into a small
  * part of the ramp -- which is what one hot pixel does to a real survey, and
- * the situation :dist exists for. */
+ * the situation :spread exists for. */
 static void colour_quartiles(sc_app *a, int q[3])
 {
     int    n = a->img.w * a->img.h, i, total = 0, run = 0, k = 0;
@@ -8296,14 +8306,14 @@ static void test_distribution(void)
        lands in a narrow band of the ramp: the quartiles sit almost on top of
        one another, nowhere near 64, 128 and 192. */
     CHECK(a.dist == SC_DIST_LINEAR);
-    CHECK(sc_app_command(&a, "dist") == 0);
+    CHECK(sc_app_command(&a, "spread") == 0);
     CHECK(strstr(a.status, "linear") != NULL);
     colour_quartiles(&a, ql);
     CHECK(ql[2] - ql[0] < 40);
     frame_grab(&a, &lin);
 
     /* Equal-area puts them where they belong by definition. */
-    CHECK(sc_app_command(&a, "dist equal") == 0);
+    CHECK(sc_app_command(&a, "spread equal") == 0);
     CHECK(a.dist == SC_DIST_EQUAL);
     colour_quartiles(&a, q);
     if (abs(q[0] - 64) > 26 || abs(q[1] - 128) > 26 || abs(q[2] - 192) > 26)
@@ -8322,7 +8332,7 @@ static void test_distribution(void)
        compresses them rather than spreading them -- which is worth asserting
        in that direction, because it is the direction that surprises people
        and the first draft of this test asserted the opposite. */
-    CHECK(sc_app_command(&a, "dist log") == 0);
+    CHECK(sc_app_command(&a, "spread log") == 0);
     colour_quartiles(&a, q);
     CHECK(q[2] - q[0] < ql[2] - ql[0]);      /* compressed, not spread */
     CHECK(abs(q[1] - 128) > 26);             /* and certainly not equalised */
@@ -8333,9 +8343,9 @@ static void test_distribution(void)
        half the test would be satisfied by a transform that only ever
        squashed things. */
     CHECK(sc_app_command(&a, "range 0 20000") == 0);
-    CHECK(sc_app_command(&a, "dist linear") == 0);
+    CHECK(sc_app_command(&a, "spread linear") == 0);
     colour_quartiles(&a, ql);
-    CHECK(sc_app_command(&a, "dist log") == 0);
+    CHECK(sc_app_command(&a, "spread log") == 0);
     colour_quartiles(&a, q);
     if (!(q[2] - q[0] > 5 * (ql[2] - ql[0]) && q[2] - q[0] > 10))
         printf("  at the bottom of the range: linear spans %d, log spans %d\n",
@@ -8343,16 +8353,16 @@ static void test_distribution(void)
     CHECK(q[2] - q[0] > 5 * (ql[2] - ql[0]));
     CHECK(q[2] - q[0] > 10);
     CHECK(sc_app_command(&a, "range -2000 5000") == 0);
-    CHECK(sc_app_command(&a, "dist linear") == 0);
+    CHECK(sc_app_command(&a, "spread linear") == 0);
 
     /* And back is exactly back: the same bytes, not merely a linear-looking
        picture.  The table has to be reset, not just the name. */
-    CHECK(sc_app_command(&a, "dist linear") == 0);
+    CHECK(sc_app_command(&a, "spread linear") == 0);
     frame_grab(&a, &eq);
     CHECK(frame_same(&lin, &eq));
 
     /* An unknown name is refused and changes nothing. */
-    CHECK(sc_app_command(&a, "dist nosuch") == -1);
+    CHECK(sc_app_command(&a, "spread nosuch") == -1);
     CHECK(a.dist == SC_DIST_LINEAR);
 
     /* The colour bar goes through the same table.  Drawn straight from the
@@ -8365,9 +8375,9 @@ static void test_distribution(void)
         memset(&bar_lin, 0, sizeof bar_lin);
         memset(&bar_eq, 0, sizeof bar_eq);
         a.colorbar = 1;
-        CHECK(sc_app_command(&a, "dist linear") == 0);
+        CHECK(sc_app_command(&a, "spread linear") == 0);
         frame_grab(&a, &bar_lin);
-        CHECK(sc_app_command(&a, "dist equal") == 0);
+        CHECK(sc_app_command(&a, "spread equal") == 0);
         frame_grab(&a, &bar_eq);
         CHECK(!frame_same(&bar_lin, &bar_eq));
         sc_image_free(&bar_lin);
@@ -8375,8 +8385,8 @@ static void test_distribution(void)
     }
 
     /* Undo covers it, like everything else that changes the picture. */
-    CHECK(sc_app_command(&a, "dist linear") == 0);
-    keys(&a, ":dist equal\r");
+    CHECK(sc_app_command(&a, "spread linear") == 0);
+    keys(&a, ":spread equal\r");
     CHECK(a.dist == SC_DIST_EQUAL);
     keys(&a, "u");
     CHECK(a.dist == SC_DIST_LINEAR);

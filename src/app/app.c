@@ -1651,17 +1651,17 @@ static int cmd_scale(sc_app *a, const char *verb, const char *rest)
            "undo 5" that undid two did not do what it was told. */
         return strstr(a->status, "nothing to") ? -1 : 0;
     }
-    if (strcmp(verb, "dist") == 0) {
+    if (strcmp(verb, "spread") == 0) {
         static const char *const NAMES[] = { "linear", "equal", "log" };
         int i;
 
         if (!*rest) {
-            status(a, "dist %s   (:dist linear | equal | log)",
+            status(a, "spread %s   (:spread linear | equal | log)",
                    NAMES[a->dist]);
             return 0;
         }
         for (i = 0; i < 3; i++) if (strcmp(rest, NAMES[i]) == 0) break;
-        if (i == 3) { status(a, "dist linear | equal | log"); return -1; }
+        if (i == 3) { status(a, "spread linear | equal | log"); return -1; }
 
         if (i == SC_DIST_LINEAR) {
             sc_render_tf_identity(a->tf);
@@ -1687,7 +1687,7 @@ static int cmd_scale(sc_app *a, const char *verb, const char *rest)
             }
             if (!ok) {
                 sc_render_tf_identity(a->tf);
-                status(a, "nothing on screen to spread; dist is still %s",
+                status(a, "nothing on screen to spread; still %s",
                        NAMES[a->dist]);
                 return -1;
             }
@@ -1695,7 +1695,7 @@ static int cmd_scale(sc_app *a, const char *verb, const char *rest)
         a->dist = (sc_dist)i;
         save_dataset(a);
         a->dirty = 1;
-        status(a, "dist %s", NAMES[i]);
+        status(a, "spread %s", NAMES[i]);
         return 0;
     }
     if (strcmp(verb, "invert") == 0) {
@@ -2616,11 +2616,13 @@ static int look_key(sc_app *a, int ch, int mods, int count)
     case 'l': for (i = 0; i < n; i++) scale_range(a, 1.25);       break;
     case 'j': for (i = 0; i < n; i++) shift_range(a, -0.1);       break;
     case 'k': for (i = 0; i < n; i++) shift_range(a,  0.1);       break;
-    /* The distribution is the other thing this mode is for, and :dist is a
-       long way to type while looking at a picture. */
-    case 'd': {
-        static const char *const NEXT[] = { "dist equal", "dist log",
-                                            "dist linear" };
+    /* Shift-D, not d: d already draws the histogram, and the histogram is
+       exactly what somebody in this mode wants beside them while the colours
+       move.  Taking it here would have been a mode swallowing the one key it
+       should have left alone. */
+    case 'D': {
+        static const char *const NEXT[] = { "spread equal", "spread log",
+                                            "spread linear" };
         sc_app_command(a, NEXT[a->dist]);
         return 1;
     }
@@ -3018,7 +3020,7 @@ static void handle_char(sc_app *a, int ch, int mods)
     case 'L':
         a->mode = SC_MODE_LOOK;
         a->dirty = 1;
-        status(a, "look: hjkl work the range, d cycles the distribution, "
+        status(a, "look: hjkl work the range, D spreads it, "
                   "L or Escape leaves");
         break;
 

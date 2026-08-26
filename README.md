@@ -173,6 +173,7 @@ viewer has to sample the full-resolution data to draw a zoomed-out view.
 | `h j k l`      | pan one step (arrow keys also work)             |
 | `5j`, `12l`    | any motion takes a count prefix                 |
 | `.`            | repeat the last action                          |
+| `u` `Ctrl-R`   | undo, redo                                      |
 | `Ctrl-F` `Ctrl-B` | one page down / up (PgDn, PgUp, shift-arrow) |
 | `=` `-`        | zoom in and out                                 |
 | `gg`           | fit the whole dataset                           |
@@ -198,6 +199,7 @@ viewer has to sample the full-resolution data to draw a zoomed-out view.
 | `p`            | position in degrees, or the file's own coordinates |
 | `x`            | put the value readout back on the centre        |
 | `v` `V`        | select a box, or a line with a profile along it  |
+| `L`            | look mode: `hjkl` work the colour range         |
 | `Ctrl-L`       | redraw                                          |
 | `:`            | command line                                    |
 | `q`            | close what is open; `:q` quits                  |
@@ -257,9 +259,91 @@ This is also where per-kind keys will attach when there is a reason for them.
 Nothing does that yet.
 
 It was `:mode` until it was pointed out that it is not one -- and the manual
-page said so itself, in its first line, for as long as it was called that. The
-states that really do change what the keyboard means are a selection and the
-`:` line.
+page said so itself, in its first line, for as long as it was called that.
+`:mode` now means what it means in vim; see below.
+
+## Modes: what the keys mean
+
+A mode changes what the keys do, and `hjkl` is the reason for all of them.
+They are the best keys on the board, and what you want them for depends on
+what you are doing.
+
+    move      hjkl pan, = and - zoom              the plain one
+    look      hjkl work the range, D spreads it   L enters
+    region    hjkl size a box                     v enters
+    line      hjkl move the far end of a line     V enters
+
+    :mode              which one you are in
+    :mode look         enter one by name
+
+Escape leaves any of them, and so does the key that entered it.
+
+**Look mode is the one to try.** Tuning a picture used to mean reaching for
+`[ ] { }`, four keys nobody has under their fingers:
+
+    L         into look mode
+    h  l      narrow, widen the range
+    j  k      shift it down, up
+    D         cycle linear, equal-area, logarithmic
+    L         back to moving
+
+Only those five keys are taken. `c`, `C`, `i`, `a`, `A`, `s`, `d` and `:` fall
+through and do what they always do -- a mode that captures keys it has no
+meaning for is a mode you have to leave in order to work. `d` in particular:
+the histogram is exactly what you want beside you while the colours move.
+
+## Spreading the range over the colours
+
+`a` decides where the colours end. `:spread` decides how they are spread
+between those ends. Neither touches the file.
+
+    :spread linear    equal steps of value take equal steps of colour
+    :spread equal     equal *amounts of ground* take equal steps of colour
+    :spread log       the low end of the range gets most of the colours
+
+**Equal-area is the one to reach for when a picture looks flat.** Survey
+values crowd into part of their range -- most of a magnetic grid sits near the
+background field, and the anomaly is the part you cannot see:
+
+    rv --cmd "auto 1 99 | spread equal" survey.rvr
+
+It is built from what is on screen when you ask for it, once, and then stays
+-- exactly as `a` stretches to what is visible and stays put. A table rebuilt
+every frame would make the colours change as you pan, which is the one thing a
+legend must not do. The colour bar goes through the same table, so under
+`:spread equal` it shows the middle colour where it really falls, which is not
+at the middle value.
+
+## Going back
+
+`u` puts back whatever the last key or command changed; `Ctrl-R` does it
+again. `:undo` and `:redo` are the same and take a count.
+
+    :cmap magma
+    :auto 5 95
+    u              the contrast is back
+    :undo          and so is the colormap
+    :redo 2        forward again, both of them
+
+Thirty-two steps. A drag with the mouse is one of them rather than one per
+report, and anything that changed nothing -- a refused command, a key that
+does not apply here -- takes no step at all, so `u` always reaches the last
+thing that did. It covers the view and the way it is drawn. It does not cover
+`:open`, `:close` or `:band`, which are structural, and nothing undoes `:q`.
+
+## The command line remembers
+
+Up and Down walk what you have typed at `:`, newest first, and they walk only
+the lines that start with what is on the line already:
+
+    :cmap magma          run it
+    :bar on              and this
+    :cmap<Up>            gives :cmap magma, not :bar on
+    :<Up>                with nothing typed, gives :bar on
+
+Editing the recalled line starts the search again from what is now on it. The
+history is this session's only: rv writes a picture and a log, and nothing
+else.
 
 ## Selecting: a box and a line
 

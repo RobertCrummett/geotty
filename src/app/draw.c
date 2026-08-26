@@ -1014,7 +1014,7 @@ void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
        point of it is watching the numbers while the colours move. */
     if (a->mode == SC_MODE_LOOK) {
         field_add(&fs, 1, "-- LOOK --");
-        field_add(&fs, 4, "hjkl range, d dist, L leaves");
+        field_add(&fs, 4, "hjkl range, D spread, L leaves");
     }
     if (a->contour_said) field_add(&fs, 1, "contour interval too fine");
     if (a->grid_said)    field_add(&fs, 1, "grid spacing too fine");
