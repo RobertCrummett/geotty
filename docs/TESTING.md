@@ -342,6 +342,79 @@ An independent decoder is the strongest form a test of an encoder can take,
 and it is why a hundred and nine lines of bit-fiddling could be reduced to
 two shared helpers without anything to worry about.
 
+### A defect in the sextant picture, found by asking for the best answer
+
+The framebuffer is exact (below). The step after it was not.
+
+A terminal draws a character cell in one foreground and one background, so a
+2×3 cell's six subpixels have to become two colours and a shape. `split_cell`
+chose them with a heuristic: take the two most distant colours as seeds,
+assign every subpixel to the nearer, average each group — one pass of
+k-means with farthest-pair seeding. Nothing had ever asked whether that was
+the best split available, and with six subpixels the question is small enough
+to answer exactly.
+
+It usually was, and occasionally was badly wrong:
+
+| | cells | worse than the best split | worst one |
+|---|---|---|---|
+| heuristic | 7,218 | 51 (0.7%) | 17,641 |
+| after | 32,003 | 854, none by more than a rounding | 2 |
+
+**0.7% is the worst possible shape for this defect.** A cell whose split is
+wrong draws its boundary a subpixel from where the data puts it — a third of
+a cell vertically at 2×3 — so the picture is right nearly everywhere with a
+handful of cells that look shifted. That is what was reported.
+
+Iterating the assignment to a fixed point fixes **2 of the 51**. The seeding
+is the trap, not the number of passes.
+
+What works is noticing that the colours in a cell come from a colormap, so
+they lie near a curve rather than filling the cube, and the best partition of
+points strung along a curve is a cut across it. Project onto the axis through
+the two most distant colours, sort, and try the n−1 cuts: five candidates for
+a sextant cell instead of the 2⁶ an exhaustive search needs. **It found the
+optimum on every one of the 7,218, the 51 included.**
+
+The residue in the table's second row is arithmetic, not partitioning: the
+oracle scores partitions with means rounded to whole levels, while the cut is
+chosen from the exact continuous objective. A misplaced boundary costs
+hundreds or thousands — the heuristic's worst was 17,641 — and what is left is
+at most 2.
+
+#### What it cost
+
+| | before | after |
+|---|---|---|
+| sextant encode, 200×60 | 1.75 ms | 1.88 ms |
+| quadrant encode, 200×60 | 1.08 ms | 1.10 ms |
+
+0.13 ms on twelve thousand cells. The first working version cost 2.44 ms
+because it recomputed each candidate cut from scratch; sweeping the cut with
+running sums makes each candidate O(1), since squared error within a group is
+`Σ|px|² − |S|²/n` and the first term is common to every cut.
+
+That rewrite introduced a bug worth recording, because it looks right. The
+quantity to maximise is `|S₀|²/n₀ + |S₁|²/n₁`; multiplying through by
+`n₀·n₁` clears the division — but that factor is **different for every
+candidate**, so scaling each by its own is not a comparison. It chose a worse
+cut than the heuristic it replaced, on 376 cells instead of none. Compared as
+a fraction by cross-multiplication instead.
+
+#### The input made two answers identical, again
+
+Six mutations, and one survived: sorting by brightness instead of along the
+cell's own axis. Both orders are the same order on a **gray ramp**, which was
+the only thing the test drew. `turbo` and `coolwarm` turn corners in colour
+space, where two subpixels can be equally bright and nothing alike — sweeping
+those three colormaps catches it.
+
+This is now the third time in this file that a check was blind because its
+input made two answers coincide (the readout probed at pixel centres; the
+tile walk swept only even window widths). The pattern is worth naming:
+**when a test compares two definitions, the input has to be chosen where they
+disagree** — and that is not the same as choosing a lot of input.
+
 ### The sextant question, answered as far as rv can answer it
 
 The complaint: at some zooms the sextant picture looks as though a few cells

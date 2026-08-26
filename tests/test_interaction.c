@@ -3947,6 +3947,304 @@ static void test_readout_matches_the_picture(void)
  * and --render, which is every run a script makes -- accepted the option,
  * documented it as overriding the terminal's answer, and ignored it.
  */
+/* A character cell has six subpixels and two colours, and the two it picks
+ * are the best two available.
+ *
+ * This is the last step inside rv that the sextant complaint could be about.
+ * The framebuffer is now known to be exact, pixel for pixel, so if a cell
+ * looks wrong the remaining suspect is what happens next: a 2x3 cell holds
+ * six subpixels, a terminal will draw it in one foreground and one
+ * background, and gfx_text.c has to choose which six-way split those two
+ * colours represent.  Choose badly at a boundary between two data cells and
+ * the edge lands one subpixel from where the data puts it -- which at 2x3 is
+ * a third of a cell vertically, and is exactly the kind of thing that reads
+ * as "shifted by half a cell".
+ *
+ * split_cell is a heuristic: take the two most distant colours in the cell as
+ * seeds, put every subpixel with the nearer of the two, average each group.
+ * One pass of k-means with farthest-pair seeding.  Nothing said whether that
+ * was the best available split, and with six subpixels the question is small
+ * enough to answer exactly -- 2^6 assignments, 32 after the symmetry, and the
+ * best possible sum of squared error is a search rather than an argument.
+ *
+ * The mask is not needed to ask this.  Whatever glyph comes out, the cost of
+ * a cell drawn in two colours is sum over subpixels of the distance to
+ * whichever of the two is nearer, because that is what the mask does.  So
+ * the emitted foreground and background are enough, and they are read back
+ * out of the byte stream the backend actually produced rather than from any
+ * reimplementation of it.
+ *
+ * A space means the cell was drawn in the background alone and no foreground
+ * was emitted for it; a full block means the reverse.  Both are read as one
+ * colour, which is what they are, and not scored against a stale colour left
+ * over from an earlier cell in the row.
+ */
+static int cell_cost(const uint8_t *px[], int n, const int *fg, const int *bg)
+{
+    int i, total = 0;
+
+    for (i = 0; i < n; i++) {
+        int best = -1, k, d;
+
+        for (k = 0; k < 2; k++) {
+            const int *c = k ? bg : fg;
+            if (c[0] < 0) continue;
+            d = (px[i][0] - c[0]) * (px[i][0] - c[0]) +
+                (px[i][1] - c[1]) * (px[i][1] - c[1]) +
+                (px[i][2] - c[2]) * (px[i][2] - c[2]);
+            if (best < 0 || d < best) best = d;
+        }
+        total += best < 0 ? 0 : best;
+    }
+    return total;
+}
+
+/* The best a cell can be drawn in two colours: every way of dividing n
+   subpixels into two groups, each group represented by its own mean, which
+   is the value that minimises squared error within a group. */
+static int best_cost(const uint8_t *px[], int n)
+{
+    int part, best = -1;
+
+    for (part = 0; part < (1 << n); part++) {
+        int sum[2][3] = {{0,0,0},{0,0,0}}, cnt[2] = {0, 0};
+        int mean[2][3], i, k, total = 0;
+
+        for (i = 0; i < n; i++) {
+            int g = (part >> i) & 1;
+            sum[g][0] += px[i][0];
+            sum[g][1] += px[i][1];
+            sum[g][2] += px[i][2];
+            cnt[g]++;
+        }
+        for (k = 0; k < 2; k++)
+            for (i = 0; i < 3; i++)
+                mean[k][i] = cnt[k] ? (sum[k][i] + cnt[k] / 2) / cnt[k] : 0;
+        for (i = 0; i < n; i++) {
+            int g = (part >> i) & 1;
+            int dr = px[i][0] - mean[g][0];
+            int dg = px[i][1] - mean[g][1];
+            int db = px[i][2] - mean[g][2];
+            total += dr * dr + dg * dg + db * db;
+        }
+        if (best < 0 || total < best) best = total;
+    }
+    return best;
+}
+
+/* And the best a cell can be drawn in one colour, which is its mean: the
+   fair question to ask of a cell that was deliberately not split. */
+static int best_one_cost(const uint8_t *px[], int n)
+{
+    int sum[3] = {0, 0, 0}, mean[3], i, total = 0;
+
+    for (i = 0; i < n; i++) {
+        sum[0] += px[i][0]; sum[1] += px[i][1]; sum[2] += px[i][2];
+    }
+    for (i = 0; i < 3; i++) mean[i] = (sum[i] + n / 2) / n;
+    for (i = 0; i < n; i++) {
+        int dr = px[i][0] - mean[0];
+        int dg = px[i][1] - mean[1];
+        int db = px[i][2] - mean[2];
+        total += dr * dr + dg * dg + db * db;
+    }
+    return total;
+}
+
+static void test_two_colours_are_the_best_two(void)
+{
+    static const struct { const char *name; int sw, sh; } BACKENDS[] = {
+        { "quadrant", 2, 2 }, { "sextant", 2, 3 },
+    };
+    /* Three colormaps, and the reason is the axis the subpixels are sorted
+       along.  gray climbs in brightness from one end to the other, so
+       sorting by brightness and sorting along the axis through the cell's
+       two most distant colours are the same order, and a mutation that
+       replaces one with the other cannot be seen at all -- measured: it
+       survived a sweep of 7,218 cells.  turbo and coolwarm turn corners in
+       colour space, where two subpixels can be equally bright and nothing
+       alike, and there the two orders part company. */
+    static const char *const CMAPS[] = { "gray", "turbo", "coolwarm" };
+    const int NC = (int)(sizeof CMAPS / sizeof CMAPS[0]);
+    const int NB = (int)(sizeof BACKENDS / sizeof BACKENDS[0]);
+    int b, z, c;
+    long pair = 0, pworse = 0, pexcess = 0, pworst = 0;
+    long solid = 0, sworse = 0, sexcess = 0, sworst = 0, spair = 0;
+
+    sc_test_group("a cell's two colours are the best two");
+
+    write_ramp(TMPFILE, 512, 512);
+
+    for (c = 0; c < NC; c++)
+    for (b = 0; b < NB; b++) {
+        sc_app a;
+        char   cmd[32];
+
+        if (open_app(&a) != 0) return;
+        snprintf(cmd, sizeof cmd, "gfx %s", BACKENDS[b].name);
+        CHECK(sc_app_command(&a, cmd) == 0);
+        snprintf(cmd, sizeof cmd, "cmap %s", CMAPS[c]);
+        CHECK(sc_app_command(&a, cmd) == 0);
+
+        for (z = 0; z <= 6; z++) {
+            sc_buf out;
+            const char *s;
+            int    sw = BACKENDS[b].sw, sh = BACKENDS[b].sh;
+            int    cols, cx = 0, cy = -1, i;
+            int    fg[3] = {-1,-1,-1}, bg[3] = {-1,-1,-1};
+
+            keys(&a, "gg");
+            keys(&a, "x");
+            for (i = 0; i < z; i++) keys(&a, "=");
+            a.want_fine = 1;
+            draw_frame(&a);
+            sc_app_render(&a);
+
+            memset(&out, 0, sizeof out);
+            a.gfx->draw(a.gfx, &out, a.img.rgb, a.img.w, a.img.h);
+            sc_buf_append(&out, "", 1);
+            cols = a.img.w / sw;
+
+            for (s = (const char *)out.data; *s; ) {
+                if (*s == 0x1b) {
+                    int p[8], np = 0, v = 0, seen = 0;
+                    const char *q = s + 1;
+
+                    if (*q != '[') { s++; continue; }
+                    for (q++; *q && !(*q >= 0x40 && *q <= 0x7e); q++) {
+                        if (*q >= '0' && *q <= '9') {
+                            v = v * 10 + (*q - '0');
+                            seen = 1;
+                        } else if (*q == ';') {
+                            if (np < 8) p[np++] = seen ? v : 0;
+                            v = 0; seen = 0;
+                        }
+                    }
+                    if (np < 8 && seen) p[np++] = v;
+                    if (*q == 'H') {
+                        cy++; cx = 0;
+                        fg[0] = bg[0] = -1;   /* the row starts uncoloured */
+                    } else if (*q == 'm' && np >= 5 && p[1] == 2) {
+                        int *c = p[0] == 38 ? fg : p[0] == 48 ? bg : NULL;
+                        if (c) { c[0] = p[2]; c[1] = p[3]; c[2] = p[4]; }
+                    }
+                    s = *q ? q + 1 : q;
+                    continue;
+                }
+                {
+                    const uint8_t *px[6];
+                    int   n = 0, sx, sy, k, glyph_bytes;
+                    int   only_bg, only_fg;
+                    int   got, opt;
+                    unsigned cp = 0;
+
+                    if ((*s & 0x80) == 0) {
+                        cp = (unsigned char)*s;
+                        glyph_bytes = 1;
+                    } else {
+                        glyph_bytes = (*s & 0xe0) == 0xc0 ? 2 :
+                                      (*s & 0xf0) == 0xe0 ? 3 : 4;
+                        cp = (unsigned char)*s & (0xff >> (glyph_bytes + 1));
+                        for (k = 1; k < glyph_bytes && s[k]; k++)
+                            cp = (cp << 6) | ((unsigned char)s[k] & 0x3f);
+                    }
+                    s += glyph_bytes;
+                    if (cy < 0 || cx >= cols) { cx++; continue; }
+
+                    only_bg = (cp == 0x20);         /* space: background only */
+                    only_fg = (cp == 0x2588);       /* full block: foreground */
+
+                    for (sy = 0; sy < sh; sy++) {
+                        int y = cy * sh + sy;
+                        for (sx = 0; sx < sw; sx++) {
+                            int x = cx * sw + sx;
+                            px[n++] = a.img.rgb +
+                                ((size_t)(y < a.img.h ? y : a.img.h - 1) *
+                                 a.img.w + (x < a.img.w ? x : a.img.w - 1)) * 3;
+                        }
+                    }
+                    cx++;
+
+                    {
+                        int usef[3], useb[3];
+
+                        for (k = 0; k < 3; k++) {
+                            usef[k] = only_bg ? -1 : fg[k];
+                            useb[k] = only_fg ? -1 : bg[k];
+                        }
+                        if (usef[0] < 0 && useb[0] < 0) continue;
+                        got = cell_cost(px, n, usef, useb);
+                    }
+
+                    /* Two questions, and running them together answers
+                       neither.  A cell drawn in one colour is not a failed
+                       two-colour split -- split_cell chose it, because the
+                       six subpixels were within a couple of levels of each
+                       other and a space costs fewer bytes than a glyph and
+                       two colours.  Scoring that against the best possible
+                       two-colour split just measures the trade, not a
+                       mistake. */
+                    if (only_bg || only_fg) {
+                        solid++;
+                        opt = best_one_cost(px, n);
+                        if (got > opt) {
+                            sworse++;
+                            sexcess += got - opt;
+                            if (got - opt > sworst) sworst = got - opt;
+                        }
+                        /* And what the shortcut gave up by not splitting at
+                           all, which is the size of the trade. */
+                        spair += got - best_cost(px, n);
+                    } else {
+                        pair++;
+                        opt = best_cost(px, n);
+                        if (got > opt) {
+                            if (got - opt > 8 && pworse < 4)
+                                printf("  a cell drawn at %d where %d was "
+                                       "available\n", got, opt);
+                            pworse++;
+                            pexcess += got - opt;
+                            if (got - opt > pworst) pworst = got - opt;
+                        }
+                    }
+                }
+            }
+            sc_buf_free(&out);
+        }
+        sc_app_close(&a);
+    }
+
+    printf("  %ld cells split in two: %ld worse than the best split, "
+           "%ld total excess, %ld worst\n", pair, pworse, pexcess, pworst);
+    printf("  %ld drawn in one colour: %ld worse than the best single "
+           "colour, %ld total excess, %ld worst\n", solid, sworse, sexcess,
+           sworst);
+    printf("  splitting those instead would have saved %ld\n", spair);
+    CHECK(pair > 2000);
+    CHECK(solid > 2000);
+    /* Every split cell drawn as well as two colours allow, to within a
+       rounding.  The oracle is an exhaustive search over every partition,
+       so there is a right answer -- but the oracle scores each partition
+       with means rounded to whole levels, while split_cell chooses its cut
+       from the exact continuous objective, and those two can disagree by a
+       hair.  The size of the gap is what says that is all it is: a wrongly
+       chosen partition costs hundreds or thousands, as the heuristic this
+       replaced did at 17,641 on one cell, and what is left is at most 2
+       over 32,003 cells.  Bounded here well under the smallest error a
+       misplaced boundary could produce, so a real regression cannot hide
+       inside the allowance. */
+    if (pworst > 8)
+        printf("  worst cell is %ld over the best partition\n", pworst);
+    CHECK(pworst <= 8);
+    CHECK(pexcess < pair);
+    /* And the shortcut that draws a near-uniform cell in one colour gives up
+       what its own threshold allows and no more: it is taken when the widest
+       distance in the cell is at most 12 squared, so six subpixels cannot
+       lose more than 72 between them.  Measured: 44. */
+    CHECK(sworst <= 72);
+    remove(TMPFILE);
+}
+
 /* Every pixel of the picture holds the sample the view says it should.
  *
  * The run-length test below asks whether the picture is *even*.  This one
@@ -10227,6 +10525,7 @@ void sc_tests_interaction(void)
     test_zoom_round_trip();
     test_zoom_geometry();
     test_readout_matches_the_picture();
+    test_two_colours_are_the_best_two();
     test_every_pixel_holds_the_sample_it_should();
     test_magnified_samples_are_drawn_evenly();
     test_cell_shape_keeps_samples_square();
