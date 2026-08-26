@@ -4957,12 +4957,21 @@ static void test_the_suggested_zoom_is_even(void)
         char          err[256] = {0};
         static const struct { const char *gfx; const char *want; } P[] = {
             { "ansi", "1" }, { "quadrant", "2" }, { "sextant", "4" },
-            { "iterm", "0" },          /* no character cell to divide */
+            /* A pixel backend answers 1, not 0.  It has no character cell to
+               divide, but that is not the question: iterm and sixel are
+               handed a framebuffer of exactly cols*cell_w by rows*cell_h and
+               send it at that size, so one framebuffer pixel is one screen
+               pixel and every whole ratio is even.  Photographed in iterm --
+               1:1 gave runs of 1 pixel, 2:1 of 2, 4:1 of 4, and 1.41:1
+               alternated 1 and 2.  This expected 0 until gridcheck said
+               otherwise, four mismatches out of five. */
+            { "iterm", "1" },
+            { "sixel", "1" },
         };
         int i;
 
         write_ramp(TMPFILE, 128, 128);
-        for (i = 0; i < 4; i++) {
+        for (i = 0; i < (int)(sizeof P / sizeof P[0]); i++) {
             sc_buf out;
 
             memset(&cfg, 0, sizeof cfg);

@@ -456,19 +456,33 @@ int sc_app_print(sc_app *a, const char *what, sc_buf *out)
         return 0;
     }
     /* The zoom at which every sample is drawn the same height, as the N of
-       N:1, or 0 where the backend has no cell to divide.
+       N:1.  Multiples of it are even too, and 0 means there is no such zoom.
      *
        Here because a program driving rv has the same question a person does
        and no status line to read it from: the answer is announced once, when
        the backend is chosen, and a script that set the backend on the
        command line never saw it.  It also lets tools\gridcheck.ps1 compare
        what rv predicts against what a photograph shows, instead of printing
-       both and leaving the comparison to whoever is reading. */
+       both and leaving the comparison to whoever is reading.
+     *
+       A pixel backend answers 1, not 0.  It has no character cell to divide,
+       which is what 0 used to be saying, but that is not the question --
+       iterm and sixel are both handed a framebuffer of exactly cols*cell_w
+       by rows*cell_h and send it at that size, so one framebuffer pixel is
+       one screen pixel and every whole ratio draws every sample alike.
+       Photographed in iterm, which is the one of the two WezTerm will draw:
+       1:1 gave runs of 1 pixel, 2:1 of 2, 3:1 of 3, 4:1 of 4, and 1.41:1
+       alternated 1 and 2.  Answering 0 there told a caller nothing where
+       the truth is the most permissive answer there is.
+     *
+       That was found by gridcheck rather than by reading: it expected uneven
+       at every whole ratio, because 0 means no multiple qualifies, and
+       reported four mismatches out of five. */
     if (strcmp(what, "evenzoom") == 0) {
-        int n = a->gfx && a->gfx->fixed_cell
-                ? even_zoom(a->term.cell_w, a->term.cell_h,
-                            a->gfx->cell_w, a->gfx->cell_h)
-                : 0;
+        int n = !a->gfx                ? 0
+              : !a->gfx->fixed_cell    ? 1
+              : even_zoom(a->term.cell_w, a->term.cell_h,
+                          a->gfx->cell_w, a->gfx->cell_h);
         sc_buf_printf(out, "%d\n", n);
         return 0;
     }
