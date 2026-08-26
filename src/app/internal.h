@@ -117,6 +117,13 @@ void log_stats(sc_app *a);
    its own is that the answer is checked against photographs of a real
    terminal rather than against rv: see
    test_split_matches_a_photographed_terminal. */
+/* app.c: the longest status message produced so far, and its length.
+   Here so that a test can require every message the suite triggers to fit
+   the window it will be read in -- with its arguments expanded, which is
+   the half tools\\msgcheck.py cannot see. */
+extern char sc_status_longest[];
+extern int  sc_status_longest_len;
+
 void split_sizes(char *out, size_t n, int total, int parts);
 
 /* app.c: the smallest N, in the status line's N:1, at which every sample is

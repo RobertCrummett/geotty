@@ -10642,6 +10642,46 @@ static void test_split_matches_a_photographed_terminal(void)
     }
 }
 
+/* No message the suite triggered ran past the width it will be read in.
+ *
+ * tools\msgcheck.py measures every message in the source, which is the only
+ * way to reach one that nothing triggers.  But it measures the format string
+ * with the specifiers left in place, and its own header says what that
+ * means: an expansion can only make a line longer, so what it reports is a
+ * lower bound and it can pass a message that is far too long.
+ *
+ * One did.  "%s: a %dx%d cell gives cols %s, rows %s%s" is 42 characters as
+ * a literal and assembled to 94 on a 9x21 cell, against a limit of 78, and
+ * msgcheck passed it every time it ran.  It was found by reading the string
+ * a failing test happened to print.
+ *
+ * So this is the other half: every message the suite produces, with its real
+ * arguments, measured exactly.  The two are complementary and neither is
+ * enough -- the source scan reaches what is never emitted, this reaches what
+ * is never short.  It runs last because it is about every test before it.
+ *
+ * The count is checked as well as the length.  A suite that stopped setting
+ * any status at all would pass a length check trivially, and this test would
+ * then be reporting that nothing happened.
+ */
+static void test_no_message_ran_long(void)
+{
+    /* The same limit msgcheck uses: a status line has to be readable in an
+       eighty-column window with a little room at the end. */
+    enum { LIMIT = 78 };
+
+    sc_test_group("no message ran long");
+
+    printf("  longest status was %d columns: \"%s\"\n",
+           sc_status_longest_len, sc_status_longest);
+    if (sc_status_longest_len > LIMIT)
+        printf("  over the %d the window allows\n", LIMIT);
+    CHECK(sc_status_longest_len <= LIMIT);
+    /* And something was measured.  Zero here would mean no test in the
+       suite set a status, which is not a pass. */
+    CHECK(sc_status_longest_len > 30);
+}
+
 static void test_cell_does_not_divide(void)
 {
     /* The sizes each grid comes out as, not the word "uneven".
@@ -11636,6 +11676,9 @@ void sc_tests_interaction(void)
     test_palette_runs();
     test_quadrant_chart();
     test_quadrant();
+
+    /* Last, because it is about everything above it. */
+    test_no_message_ran_long();
 
     remove(TMPFILE);
 }

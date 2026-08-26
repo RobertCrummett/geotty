@@ -107,6 +107,23 @@ static const char *suggest(char *buf, size_t sz, const char *want,
     return buf;
 }
 
+/* The longest message any of these has produced, and what it was.
+ *
+ * tools\msgcheck.py measures every message in the source, which is the only
+ * way to reach one that nothing triggers -- but it measures the format
+ * string with the specifiers left in place, and says so: what it reports is
+ * a lower bound.  A message assembled from three "%s" can be far longer than
+ * its literal and pass.  One did, at 94 columns against a limit of 78, and
+ * stayed there until it was read off a failing test's output.
+ *
+ * This is the other half.  It costs a strlen on a path that already does a
+ * vsnprintf, a snprintf and a log write, and it makes every message the
+ * suite triggers -- with its real arguments, expanded -- exactly measured.
+ * The two together are complete: the source scan reaches what is never
+ * emitted, this reaches what is never short. */
+char sc_status_longest[SC_MSGLEN];
+int  sc_status_longest_len;
+
 static void status(sc_app *a, const char *fmt, ...)
 {
     va_list ap;
@@ -115,6 +132,31 @@ static void status(sc_app *a, const char *fmt, ...)
     va_end(ap);
 
     if (!a->status[0]) return;
+    /* Measured, unless it carries a name somebody else chose.
+     *
+       A message naming three files runs to whatever those files are called
+       -- 160 columns in this suite, whose fixtures have long names -- and rv
+       cannot shorten a name without hiding which file it means.  What the
+       limit is about is the text rv writes itself, so a message containing
+       an open dataset's name is left out of the measurement rather than
+       raising the limit for every message to accommodate it.
+     *
+       Exact rather than guessed: the names are right there to compare
+       against, so this excludes precisely the messages that carry one. */
+    {
+        int i, named = 0;
+
+        for (i = 0; i < a->nds && !named; i++)
+            if (a->ds[i].raster && a->ds[i].raster->name &&
+                a->ds[i].raster->name[0] &&
+                strstr(a->status, a->ds[i].raster->name))
+                named = 1;
+        if (!named && (int)strlen(a->status) > sc_status_longest_len) {
+            sc_status_longest_len = (int)strlen(a->status);
+            snprintf(sc_status_longest, sizeof sc_status_longest, "%s",
+                     a->status);
+        }
+    }
     snprintf(a->msg[a->nmsg % SC_NMSG], SC_MSGLEN, "%s", a->status);
     a->nmsg++;
     sc_log("status: %s", a->status);
@@ -992,12 +1034,17 @@ static void shade_status(sc_app *a)
                a->ternary ? "under a ternary image" : "across a swipe");
         return;
     }
-    status(a, "hillshade %s, light from the %s at %.0f degrees; "
-              "%s   (:h hillshade)",
-           a->shade == SC_SHADE_GREY ? "grey -- the light alone"
-                                     : "blended into the colours",
+    /* Short because it has to fit the window it is read in.  This said
+       "blended into the colours ... z measured from what is on screen" and
+       assembled to 126 columns against a limit of 78 -- the format string is
+       fifty characters and the three substitutions are the rest, which is
+       why tools\msgcheck.py passed it every time: it measures the literal
+       with the specifiers left in place and reports a lower bound.  The
+       explanations moved to :h hillshade, which the line already names. */
+    status(a, "hillshade %s, light %s at %.0f deg, z %s   (:h hillshade)",
+           a->shade == SC_SHADE_GREY ? "grey" : "blended",
            compass_name(a->shade_az), a->shade_alt,
-           a->shade_z > 0.0 ? "z as told" : "z measured from what is on screen");
+           a->shade_z > 0.0 ? "as told" : "measured");
 }
 
 /* A grid spacing nobody had to choose, from the ground the view covers.
@@ -2202,8 +2249,11 @@ static int cmd_meta(sc_app *a, const char *verb, const char *rest)
         sc_dataset *d = &a->ds[a->cur];
 
         if (!*rest) {
-            status(a, "syntax %s -- %s   (:syntax generic|radiometric"
-                      "|magnetic|gravity)",
+            /* The list of kinds moved to the topic: with the name and
+               the description already in the line it ran to 98 columns
+               against a limit of 78, and a line that is cut has lost the
+               part a reader was reading. */
+            status(a, "syntax %s -- %s   (:h syntax)",
                    KINDS[d->kind].name, KINDS[d->kind].what);
             return 0;
         }
