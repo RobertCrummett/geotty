@@ -2779,6 +2779,95 @@ static void test_backend_change_keeps_the_fit(void)
     remove(TMPFILE);
 }
 
+/* The swipe readout answers for the side the cursor is really on.
+ *
+ * Two datasets split by a vertical line: hover left and the readout answers
+ * for the left file, hover right and it answers for the right one.  Getting
+ * that wrong is the single thing a comparison must not do -- it reports one
+ * survey's number under the other survey's name, confidently.
+ *
+ * Where the line falls is computed twice, from two different widths, and it
+ * has to be.  The renderer splits the *image* it is drawing into; the readout
+ * compares against probe_sx, which handle_mouse puts in the *view's*
+ * coordinates.  Those are the same number for every full frame, and differ by
+ * a factor of two for the frame after a softened one -- draw_frame renders a
+ * moving view into a half-size image and puts the fine view straight back.
+ *
+ * So one function taking a width, and two callers that say which they mean.
+ * It was one function reading a->img, and the readout therefore compared a
+ * view coordinate against an image column: with the swipe on and the view
+ * moving, a band a quarter of the window wide reported the wrong file.
+ */
+static void test_swipe_readout_picks_the_side(void)
+{
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+    sc_readout    ro;
+    int           fw;
+
+    sc_test_group("which side of the swipe the cursor is on");
+
+    write_ramp(TMPFILE, 256, 256);
+    write_ramp_at(TMPFILE2, 200, 200, 101000.0, 199000.0, 25.0);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE;
+    cfg.paths[1] = TMPFILE2;
+    cfg.npaths = 2;
+    cfg.gfx_name = "iterm";        /* the one that softens a moving view */
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+
+    a.want_fine = 1;
+    draw_frame(&a);
+    fw = a.view.w;
+    CHECK(a.img.w == fw);
+    CHECK(sc_app_command(&a, "swipe 0.5") == 0);
+    CHECK(a.swipe == 1);
+
+    /* A full frame: left of the middle is the first file, right is the
+       second.  This much always worked. */
+    a.probe_from_mouse = 1;
+    a.probe_sy = a.view.h * 0.5;
+    a.probe_sx = fw * 0.25;
+    probe_readout(&a, 1, &ro);
+    CHECK(ro.ds == &a.ds[0]);
+    a.probe_sx = fw * 0.75;
+    probe_readout(&a, 1, &ro);
+    CHECK(ro.ds == &a.ds[1]);
+
+    /* And the state draw_frame leaves after softening one frame: a half-size
+       image beside a whole view.  Set directly, because whether a frame is
+       coarse depends on how long the last one took and a test cannot ask for
+       a slow one.
+     *
+       x = 0.375 of the window is the case that mattered: left of the real
+       split at 0.5, and right of where an image column would put it. */
+    sc_image_resize(&a.img, fw / 2, a.view.h / 2);
+    a.probe_sx = fw * 0.375;
+    probe_readout(&a, 1, &ro);
+    if (ro.ds != &a.ds[0])
+        printf("  at %g of a %d-wide view the readout answered for the "
+               "right-hand file\n", 0.375, fw);
+    CHECK(ro.ds == &a.ds[0]);
+
+    a.probe_sx = fw * 0.25;
+    probe_readout(&a, 1, &ro);
+    CHECK(ro.ds == &a.ds[0]);
+    a.probe_sx = fw * 0.75;
+    probe_readout(&a, 1, &ro);
+    CHECK(ro.ds == &a.ds[1]);
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+    remove(TMPFILE2);
+}
+
 /* A file written straight after a moving frame is still the whole picture.
  *
  * draw_frame softens a moving view by rendering into a half-size image and
@@ -9278,6 +9367,7 @@ void sc_tests_interaction(void)
     test_narrow_live_panels();
     test_backend_change_keeps_the_fit();
     test_backend_change_keeps_the_ground();
+    test_swipe_readout_picks_the_side();
     test_write_png_after_a_coarse_frame();
     test_resize_keeps_the_view();
     test_zoom_round_trip();

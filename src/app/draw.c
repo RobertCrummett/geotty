@@ -73,12 +73,26 @@ static void ensure_shade(sc_app *a, size_t n)
     a->shcap = n;
 }
 
-static int swipe_column(const sc_app *a)
+/* Where the swipe line falls, in a picture `w` columns wide.
+ *
+ * The width is a parameter because there are two answers and both are needed.
+ * The renderer splits the *image* it is drawing into; the readout compares
+ * against probe_sx, which handle_mouse puts in the *view's* coordinates.
+ * Those agree for every full frame and differ by a factor of two for the
+ * frame after a softened one -- draw_frame renders a moving view into a
+ * half-size image and puts the fine view straight back.
+ *
+ * It read a->img for both, so the readout compared a view coordinate against
+ * an image column: with the swipe on and the view moving, everything from a
+ * quarter of the way across reported the right-hand file, including half of
+ * the left-hand picture.  Naming one survey's number under the other's is the
+ * single thing a comparison must not do. */
+static int swipe_column(const sc_app *a, int w)
 {
-    int x = (int)(a->swipe_at * a->img.w + 0.5);
+    int x = (int)(a->swipe_at * w + 0.5);
 
     if (x < 1) x = 1;
-    if (x > a->img.w - 1) x = a->img.w - 1;
+    if (x > w - 1) x = w - 1;
     return x;
 }
 
@@ -694,7 +708,7 @@ void probe_readout(sc_app *a, int wait, sc_readout *r)
     memset(r, 0, sizeof *r);
 
     if (a->swipe && a->nds > 1 && a->probe_from_mouse &&
-        a->probe_sx >= swipe_column(a)) {
+        a->probe_sx >= swipe_column(a, pv.w)) {
         probe = &a->ds[swipe_other(a)];
         relink(&pv, a->raster, probe->raster);
     }
@@ -2097,7 +2111,7 @@ void sc_app_render(sc_app *a)
         return;
     }
     if (a->swipe && a->nds > 1) {
-        int split = swipe_column(a);
+        int split = swipe_column(a, a->img.w);
         int y;
 
         save_dataset(a);
