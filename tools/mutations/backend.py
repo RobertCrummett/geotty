@@ -25,9 +25,15 @@ MUTATIONS = [
      '''        a->view.scale *= (double)a->fb_cell_w / (double)a->gfx->cell_w;
     a->fb_cell_w = a->gfx->cell_w;''',
      '''        a->view.scale *= (double)a->fb_cell_w / (double)a->gfx->cell_w;'''),
-    # The guard is what makes calling this from two places cheap; without it
-    # every frame relayouts, which refits a view the user had zoomed.
+    # Expected to survive, and worth keeping so a later run does not report
+    # it as a gap for ever.  The guard is there for cost, not correctness:
+    # without it every frame resizes an image to the size it already is,
+    # refits a view that is already fitted, and rescales by a ratio of one.
+    # All of that is invisible to a check.  What is not invisible is the log
+    # -- relayout_view writes a line each time it runs, so the mutant fills
+    # it at the frame rate -- and nothing measures the size of the log.
     ('no guard, so every frame lays the view out again',
      '    if (w == a->fb_w && h == a->fb_h) return;',
-     '    if (0) return;'),
+     '    if (0) return;',
+     'idempotent work plus a log line a frame; no check can see either'),
 ]
