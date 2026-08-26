@@ -91,6 +91,14 @@ enum { SC_CONTOUR_MAX = 400 };
  * which is the standard choice and the only one that cannot produce
  * segments that cross.
  *
+ * The cells run one further out than the sample centres on every side, so
+ * a contour meets the edge of the picture instead of stopping half a
+ * sample inside it.  Their outer corners read the edge sample, which is
+ * what a sample means -- the last thing known, covering the strip it sits
+ * in.  It cannot invent data: the field is NaN where there is no reading,
+ * so a cell reaching past the survey still has a NaN corner and is still
+ * skipped whole.
+ *
  * Nothing is drawn below SC_CONTOUR_MIN_PX pixels per sample; see there.
  * That threshold is read against the frame being drawn, which while the
  * view is moving is half resolution and therefore half the pixels per

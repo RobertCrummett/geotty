@@ -173,15 +173,15 @@ static void test_contours(void)
     n = sc_draw_contours(&img, v, &c);
     CHECK(n == 7);
 
-    /* The lines are vertical because the surface is: a painted column is
-       painted nearly the whole way down.
+    /* The lines are vertical because the surface is, and a painted column
+       is painted the whole way down.
      *
-       Nearly, not exactly, and the difference is a property of marching
-       samples rather than pixels: the cells run between sample centres,
-       so the strip below the last centre -- up to one sample -- has no
-       cell to draw in.  A contour stops half a sample short of the edge
-       of the data, which is where the data stops being able to say where
-       it goes next. */
+       The whole way, now.  This used to assert "nearly", because the
+       cells ran between sample centres and the strip beyond the last one
+       belonged to no cell -- a margin half a sample wide all round, which
+       somebody photographed at sixty-two to one where it is thirty pixels
+       of blank.  The lattice runs one cell further out than the centres
+       now, so the check is the stronger one it should always have been. */
     painted = 0;
     for (x = 0; x < W; x++) {
         int col = 0;
@@ -190,7 +190,7 @@ static void test_contours(void)
             if (img.rgb[((size_t)y * W + x) * 3] != 128) col++;
         if (col) {
             painted++;
-            CHECK(col >= H - 1 - (int)c.stepy);
+            CHECK(col == H - 1);
         }
     }
     /* One line at each of 10, 20, 30, 40, 50 and 60, two pixels wide at
@@ -389,11 +389,14 @@ static void test_contour_geometry(void)
     {
         int drawn = 0;
 
-        /* Inside this one cell only: the cell to its right has four good
-           corners and a crossing of its own, and counting that as a
-           failure here would be this check misreading its neighbour. */
-        for (y = 0; y <= 8; y++)
-            for (x = 0; x <= 8; x++)
+        /* Inside this one cell only, and clear of its edges.  The cell to
+           its right has four good corners and a crossing of its own, and
+           so do the cells that reach off the top and left of the image --
+           the lattice runs one cell further out than the sample centres
+           so that contours meet the edge.  Counting either as a failure
+           here would be this check misreading its neighbours. */
+        for (y = 2; y <= 7; y++)
+            for (x = 2; x <= 7; x++)
                 if (img.rgb[((size_t)y * W + x) * 3] != 128) drawn = 1;
         CHECK(!drawn);
     }
@@ -441,12 +444,12 @@ static void test_contour_geometry(void)
     for (y = 0; y < H; y++)
         for (x = 0; x < W; x++)
             v[y * W + x] = 5.0f;
-    for (y = 0; y < 5; y++)
-        for (x = 0; x < 5; x++)
-            v[y * W + x] = 10.0f;          /* sample (1,1) = 10 */
     for (y = 5; y < 13; y++)
         for (x = 5; x < 13; x++)
-            v[y * W + x] = 20.0f;          /* sample (9,9) = 20 */
+            v[y * W + x] = 10.0f;          /* sample (9,9) = 10 */
+    for (y = 13; y < 21; y++)
+        for (x = 13; x < 21; x++)
+            v[y * W + x] = 20.0f;          /* sample (17,17) = 20 */
     c.base = 0.0;
     c.interval = 10.0;                     /* a level exactly at 10 */
     memset(img.rgb, 128, (size_t)W * H * 3);
@@ -454,8 +457,15 @@ static void test_contour_geometry(void)
     {
         int drawn = 0;
 
-        for (y = 0; y <= 2; y++)
-            for (x = 0; x <= 2; x++)
+        /* Around the corner where the level lands, which is the second
+           sample centre rather than the first.  It was the first, and the
+           check stopped discriminating the moment the lattice grew a cell
+           beyond the centres: the edge cells paint over that corner
+           whether the degenerate segment is drawn or not, so the mutation
+           that drops it came back uncaught.  Two samples in is far enough
+           that only this cell can account for a mark. */
+        for (y = 7; y <= 10; y++)
+            for (x = 7; x <= 10; x++)
                 if (img.rgb[((size_t)y * W + x) * 3] != 128) drawn = 1;
         CHECK(drawn);
     }
@@ -492,6 +502,63 @@ static void test_contour_geometry(void)
         CHECK(drawn);
     }
     c.pixel_scale = 0.0;
+    c.stepx = c.stepy = 4.0;
+
+    /* --- a contour reaches the edge of the picture ---
+     *
+     * The cells run between sample centres, so the half sample beyond the
+     * outermost centre belonged to no cell and was left blank: a margin
+     * all round, invisible at a distance and thirty pixels wide at
+     * sixty-two to one.  Reported with a photograph, and worse on the
+     * mosaic backends because their framebuffer is smaller and the same
+     * half sample is a larger part of it.
+     *
+     * A ramp across the whole field crosses every level somewhere, so a
+     * column that has a line in it anywhere must have one at the top and
+     * bottom rows too, and a row must have one at the first and last
+     * column it reaches.
+     */
+    for (y = 0; y < H; y++)
+        for (x = 0; x < W; x++)
+            v[y * W + x] = (float)x;
+    c.base = 0.0;
+    c.interval = 8.0;
+    c.stepx = c.stepy = 8.0;
+    c.ox = c.oy = 0.5;
+    memset(img.rgb, 128, (size_t)W * H * 3);
+    CHECK(sc_draw_contours(&img, v, &c) > 0);
+    {
+        int top = 0, bottom = 0, left = 0, right = 0;
+
+        for (x = 0; x < W; x++) {
+            if (img.rgb[((size_t)0 * W + x) * 3] != 128)       top = 1;
+            if (img.rgb[((size_t)(H - 1) * W + x) * 3] != 128) bottom = 1;
+        }
+        /* The surface runs left to right, so its lines are vertical and
+           reach both the first and the last row. */
+        CHECK(top);
+        CHECK(bottom);
+        (void)left; (void)right;
+    }
+
+    /* The same surface turned ninety degrees: horizontal lines, which
+       reach the first and last column if the edge cells are there and
+       stop short of both if they are not. */
+    for (y = 0; y < H; y++)
+        for (x = 0; x < W; x++)
+            v[y * W + x] = (float)y;
+    memset(img.rgb, 128, (size_t)W * H * 3);
+    CHECK(sc_draw_contours(&img, v, &c) > 0);
+    {
+        int left = 0, right = 0;
+
+        for (y = 0; y < H; y++) {
+            if (img.rgb[((size_t)y * W + 0) * 3] != 128)       left = 1;
+            if (img.rgb[((size_t)y * W + (W - 1)) * 3] != 128) right = 1;
+        }
+        CHECK(left);
+        CHECK(right);
+    }
     c.stepx = c.stepy = 4.0;
 
     /* --- a base too large to add one to does not hang ---

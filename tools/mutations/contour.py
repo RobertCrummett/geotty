@@ -24,6 +24,10 @@ MUTATIONS = [
      '        double px = c->pixel_scale > 0.0 ? c->pixel_scale : 1.0;',
      '        double px = 1.0;'),
 
+    ('the lattice stopped at the sample centres, leaving a blank margin',
+     '''    for (j = -1; j < nj; j++) {''',
+     '''    for (j = 0; j < nj; j++) {'''),
+
     ('a cell with a hole in it contoured anyway',
      '            if (a != a || b != b || d != d || e != e) continue;',
      '            if (0) continue;'),

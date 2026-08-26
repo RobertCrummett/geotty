@@ -35,24 +35,34 @@ static void mark(sc_image *img, int x, int y, int strong)
         p[i] = (uint8_t)((p[i] * (100 - mix) + towards * mix) / 100);
 }
 
-/* One value from the field, at a framebuffer position, or NaN off the
-   edge.  Nearest rather than interpolated on purpose: the caller hands us
-   sample centres, and at those the field is the sample. */
+/* One value from the field, at a framebuffer position.  Nearest rather
+   than interpolated on purpose: the caller hands us sample centres, and at
+   those the field is the sample.
+ *
+ * Clamped to the framebuffer rather than refused past it, so that the half
+ * sample beyond the outermost centre is part of a cell instead of being
+ * outside every cell.  Without that the contours stopped half a sample
+ * short of the edge all round -- invisible at a distance and a blank
+ * margin thirty pixels wide at sixty-two to one, worse on the mosaic
+ * backends because their framebuffer is smaller and the same half sample
+ * is a larger part of it.  Reported with a photograph.
+ *
+ * What the clamp says is that the edge sample is the last thing known and
+ * the strip it covers is all of it, which is what the sample means.  It
+ * cannot invent data: the field is NaN wherever there is no reading, so a
+ * cell reaching past the survey still has a NaN corner and is still
+ * skipped whole. */
 static double at(const float *vals, int w, int h, double x, double y)
 {
-    /* A quiet NaN, written so the compiler cannot fold it: 0.0/0.0 with
-       both literals is a constant expression and MSVC refuses it. */
-    static const double ZERO = 0.0;
     /* floor, not a cast.  A cast truncates towards zero, so x = -0.6
-       becomes 0 rather than -1: the sample just off the left edge would
-       read the value of the pixel just inside it, and the first cell of
-       every frame would be contoured from a reading invented for it.
-       The lattice starts left of and above the image by design -- the
-       origin is the centre of the sample the top-left pixel falls in --
-       so this is the ordinary case, not a corner of one. */
+       becomes 0 rather than -1, and the clamp below would not be reached
+       for the pixel that needs it. */
     int ix = (int)floor(x + 0.5), iy = (int)floor(y + 0.5);
 
-    if (ix < 0 || iy < 0 || ix >= w || iy >= h) return ZERO / ZERO;
+    if (ix < 0) ix = 0;
+    if (iy < 0) iy = 0;
+    if (ix >= w) ix = w - 1;
+    if (iy >= h) iy = h - 1;
     return vals[(size_t)iy * w + ix];
 }
 
@@ -144,17 +154,20 @@ int sc_draw_contours(sc_image *img, const float *vals,
     if ((hi - lo) / c->interval > (double)SC_CONTOUR_MAX) return -1;
 
     /* Enough cells to cover the framebuffer from the first sample centre,
-       plus one so the last partial cell is drawn.  The lattice may start
-       left of and above the image, which is what ox and oy carry. */
-    ni = (int)((w - c->ox) / stepx) + 2;
-    nj = (int)((h - c->oy) / stepy) + 2;
+       plus one at each end.  The lattice may start left of and above the
+       image, which is what ox and oy carry -- and it has to run one cell
+       further out than that on every side, or the half sample between the
+       outermost centre and the edge belongs to no cell and is left blank.
+       The loops therefore start at -1 rather than at 0. */
+    ni = (int)((w - c->ox) / stepx) + 3;
+    nj = (int)((h - c->oy) / stepy) + 3;
     if (ni < 1 || nj < 1) return 0;
 
-    for (j = 0; j < nj; j++) {
+    for (j = -1; j < nj; j++) {
         double y0 = c->oy + stepy * j, y1 = y0 + stepy;
 
         if (y1 < 0.0 || y0 > (double)h) continue;
-        for (i = 0; i < ni; i++) {
+        for (i = -1; i < ni; i++) {
             double x0 = c->ox + stepx * i, x1 = x0 + stepx;
             double a, b, d, e, cmin, cmax, mid;
             double kmin, kmax, span;
