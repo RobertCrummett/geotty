@@ -496,6 +496,41 @@ distinguish anything:
   first guard changed nothing. It looks for the whole phrase now.
 - `CHECK(err[0] != 0)` — some error happened — cannot tell which error.
 
+### One seam, five bugs, and a sanitiser used as a clock
+
+`draw_frame` softens a moving view by rendering it into a half-size image, and
+puts the fine view straight back. For the length of that render `a->img` and
+`a->view` agree; from the moment it returns until the next full frame, they
+differ by a factor of two.
+
+Five defects came out of that seam in three days, and they are one sentence
+repeated:
+
+| what | what it did |
+|---|---|
+| the readout | indexed the image and bounds-checked the view, so it said `--` over pixels the picture had drawn |
+| `:w` | rendered a whole view into a half-size image: **half the ground at full magnification**, written to a file that has no next frame |
+| the swipe readout | compared a view coordinate against an image column, and named the wrong survey from a quarter of the way across the window |
+| two tests | compared a coarse picture against a fine readout and reported it as a disagreement — 110 failures, twice |
+
+**The sanitiser found them by being slow, not by finding memory errors.**
+Nothing here was a memory fault. `-Asan` makes every frame slow enough to be
+softened, so a path that fires once a week fires every time. That is worth
+knowing as a technique: *if something looks right and fails intermittently,
+run the suite under the sanitiser before theorising about it.*
+
+**And the count was a false clue.** 110 failures, then 110 again, then 33,
+then clean. The repetition read as determinism and the variation as
+interference — two sessions really were sharing the tree — and it was neither.
+It is however many sample points a coarse frame happened to disagree on. Three
+ticks were spent on that wrong answer, and what ended it was making `check.ps1`
+print the failing test names, which it had never done.
+
+**The last one was found by sweeping, not guessing.** After four found one at a
+time, `grep` for every reader of `a->img` took a minute and turned up
+`swipe_column` immediately. The rule is now stated once, on `draw_frame`, where
+the swap happens.
+
 ### The harness lied again, and this time about the suite
 
 `check.ps1` judged the test step with

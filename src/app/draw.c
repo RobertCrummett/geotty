@@ -1817,6 +1817,35 @@ void draw_frame(sc_app *a)
        length of the render and taken away again -- which is why the scale on
        the status line, the readout, and where the mouse points are the same
        whether the last frame was coarse or not. */
+    /* THE RULE, because getting it wrong has cost five bugs.
+     *
+     * For the length of this render, a->img is the coarse image and a->view
+     * is the coarse view, and they agree.  The moment the render returns,
+     * a->view is the *fine* one again and a->img is still coarse -- and they
+     * stay that way until the next full frame.
+     *
+     * So anything reading both has to know which it means:
+     *
+     *   inside sc_app_render      both, and they match.  Every overlay --
+     *                             the outline, the marks, the grid, the
+     *                             contours, the region, the profile -- is
+     *                             called from in there for this reason.
+     *   the readout               the *view*.  It answers for the view the
+     *                             user is told about, and the next full
+     *                             frame is the one that will be on screen.
+     *   :w and --render           the *view*, and it must resize the image
+     *                             to match before rendering: a whole view
+     *                             rendered into a half-size image is half
+     *                             the ground at full magnification, not a
+     *                             smaller picture of the same ground.
+     *   the swipe line            both, separately.  The renderer splits the
+     *                             image; the readout compares against
+     *                             probe_sx, which is in view coordinates.
+     *
+     * What made all five hard to find is that they are invisible whenever
+     * the machine is fast enough, and certain under the address sanitiser,
+     * which softens every frame by being slow.  If something here looks
+     * right and fails once a week, run the suite with -Asan first. */
     sc_image_resize(&a->img, rw, rh);
     fine = a->view;
     if (coarse) sc_view_resample(&a->view, rw, rh);
