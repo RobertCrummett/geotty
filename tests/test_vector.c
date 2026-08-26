@@ -187,6 +187,61 @@ static void test_column_guessing(void)
         one_guess("latitude written first", body, "x=LON", "y=LAT", 0, 900);
     }
 
+    /* Both inside ninety, where the numbers have nothing to say.
+     *
+       The case above works because a longitude of 115 cannot be a latitude.
+       A survey less than ninety degrees from its own meridian has no such
+       tell: southern Africa is 12E..33E and 35S..17S, and both columns fit
+       inside ninety however they are labelled.  The file's order then stood
+       and the country was drawn on its side -- 11.9N 35.0W, which is in the
+       Atlantic.
+     *
+       The names are the only evidence left, and they are good evidence.
+       Consulted here and nowhere else: which two columns are the
+       coordinates is still decided without them, and a name that disagrees
+       with a value past ninety still loses, because a header can be wrong
+       and a range cannot.
+     *
+       These are the real numbers, from the Southern Africa gravity survey
+       of 1986 -- 14,559 stations, latitude first, as it arrives. */
+    {
+        char  *p = body;
+        int    i;
+
+        p += snprintf(p, sizeof body, "latitude,longitude,elev_m,obs_grav\n");
+        for (i = 0; i < 900; i++)
+            p += snprintf(p, sizeof body - (size_t)(p - body),
+                          "%.5f,%.5f,%.2f,%.2f\n",
+                          -34.996 + (i / 30) * 0.58,
+                          11.9083 + (i % 30) * 0.69,
+                          -1038.0 + i * 4.0,
+                          978131.0 + (i % 97) * 16.0);
+        one_guess("both inside ninety, and named", body,
+                  "x=longitude", "y=latitude", 0, 900);
+    }
+
+    /* The same numbers with the names taken away, which is what the same
+       survey's fixed-width .ast file is.  Nothing can tell the two apart
+       then -- both fit inside ninety and neither has a name -- so the file's
+       order stands and the picture is transposed.  Written down as a limit
+       rather than left to be discovered: it is the honest answer, and the
+       remedy is a header. */
+    {
+        char  *p = body;
+        int    i;
+
+        p += snprintf(p, sizeof body, "%s", "");
+        for (i = 0; i < 900; i++)
+            p += snprintf(p, sizeof body - (size_t)(p - body),
+                          "%.5f %.5f %.2f %.2f\n",
+                          -34.996 + (i / 30) * 0.58,
+                          11.9083 + (i % 30) * 0.69,
+                          -1038.0 + i * 4.0,
+                          978131.0 + (i % 97) * 16.0);
+        one_guess("both inside ninety, unnamed: the order stands", body,
+                  "x=column 1", "y=column 2", 0, 900);
+    }
+
     /* Two channels that are both smooth functions of position fill very
        little of the plane they span, and must never beat the coordinates.
        Here the channels are the *first* two columns, so a reader falling

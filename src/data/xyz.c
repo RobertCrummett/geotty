@@ -193,6 +193,52 @@ static double magnitude(const column *c)
  * The two are indistinguishable by how often they change, because in that
  * survey they are two names for the same thing.  What tells them apart is
  * the shape of the block they make, which is pick_xy's job. */
+/* Does this column's name say which way it runs?
+ *
+ * The pair of coordinate columns is found without names, and that is the
+ * part worth having: it works on a file whose header is missing, wrong, or
+ * in a language nobody here reads.  Which of the pair is east and which is
+ * north is a different question, and the numbers answer it only sometimes --
+ * a value past ninety cannot be a latitude, so a survey wider than that
+ * settles itself.  Inside ninety degrees of longitude, which is most
+ * regional surveys, both columns fit and the numbers have nothing to say.
+ *
+ * Then a name is the only evidence there is, and it is good evidence.  The
+ * Southern Africa gravity survey arrives as "latitude,longitude" over
+ * 12E..33E and 35S..17S -- both inside ninety, so the file's order stood and
+ * the country was drawn on its side.
+ *
+ * Matched on a prefix so that "lat", "latitude", "lat_deg" and "Latitude"
+ * are one case.  Consulted only where the numbers are silent, so a name that
+ * disagrees with a value past ninety loses, which is the right way round: a
+ * header can be wrong and a range cannot.
+ */
+static int name_says(const char *s, const char *const *words)
+{
+    char low[SC_VEC_NAMELEN];
+    size_t i;
+    int    w;
+
+    for (i = 0; i + 1 < sizeof low && s[i]; i++)
+        low[i] = (char)((s[i] >= 'A' && s[i] <= 'Z') ? s[i] + 32 : s[i]);
+    low[i] = 0;
+    for (w = 0; words[w]; w++)
+        if (strncmp(low, words[w], strlen(words[w])) == 0) return 1;
+    return 0;
+}
+
+static int name_is_northing(const char *s)
+{
+    static const char *const W[] = { "lat", "northing", "north", 0 };
+    return name_says(s, W);
+}
+
+static int name_is_easting(const char *s)
+{
+    static const char *const W[] = { "lon", "easting", "east", 0 };
+    return name_says(s, W);
+}
+
 static int can_be_coordinate(const column *c, int64_t nrow)
 {
     if (c->finite * 10 < nrow * 9) return 0;
@@ -307,18 +353,29 @@ static int pick_xy(const column *col, int ncol, int64_t nrow,
 
     /* Which is which.  Latitude is the one that fits inside ninety when only
        one does; a UTM easting is the one inside the six-digit band when only
-       one is.  Otherwise the file's order stands. */
+       one is.  Where the numbers cannot tell, a name can; and where neither
+       can, the file's order stands. */
     {
         const column *A = &col[bx], *B = &col[by];
         int a_lat = A->min >= -90.0 && A->max <= 90.0;
         int b_lat = B->min >= -90.0 && B->max <= 90.0;
+        int swap = 0;
 
-        if (a_lat && !b_lat) { int s = bx; bx = by; by = s; }
+        if (a_lat && !b_lat) swap = 1;
         else if (!a_lat && !b_lat) {
             int a_east = A->min >= 100000.0 && A->max <= 900000.0;
             int b_east = B->min >= 100000.0 && B->max <= 900000.0;
-            if (b_east && !a_east) { int s = bx; bx = by; by = s; }
+            swap = b_east && !a_east;
+        } else if (a_lat && b_lat) {
+            /* Both inside ninety: the numbers are silent, which is the
+               ordinary case for a survey less than ninety degrees wide.
+               See name_is_northing. */
+            if (name_is_northing(A->name) && !name_is_northing(B->name))
+                swap = 1;
+            else if (name_is_easting(B->name) && !name_is_easting(A->name))
+                swap = 1;
         }
+        if (swap) { int s = bx; bx = by; by = s; }
     }
 
     *cx = bx;
