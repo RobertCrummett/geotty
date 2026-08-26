@@ -97,4 +97,13 @@ MUTATIONS = [
      'want = on_off(a, rest, a->contour);', 'want = on_off(a, rest, !a->contour);'),
     ('the bare :grid asks about the wrong state',
      'want = on_off(a, rest, a->grid);', 'want = on_off(a, rest, !a->grid);'),
+
+    # Reachable with two matches and one name longer than the sixty
+    # columns the list is budgeted at: the loop breaks before writing
+    # anything and "+N more" prints the stack.  The sanitiser sees
+    # nothing -- an uninitialised read is not an out-of-bounds one -- so
+    # only an exact comparison of the answer catches it.
+    ('the candidate list left uninitialised, so a long name prints stack',
+     'char list[96] = "";',
+     'char list[96];'),
 ]

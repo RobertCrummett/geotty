@@ -4103,7 +4103,14 @@ static void complete_path(sc_app *a)
            line is 78.  What is dropped is counted rather than cut off in
            the middle, so a list that does not fit still says how much of
            it is missing. */
-        char list[96];
+        /* Initialised because the loop below can break on its first
+           pass: one name too long for the room leaves nothing written,
+           and the "+N more" that follows would print whatever was on
+           the stack -- into the status line, the --print messages ring
+           and the log alike.  Two matches and one long survey name is
+           all it takes.  The sanitiser cannot see this: an
+           uninitialised read of stack is not an out-of-bounds one. */
+        char list[96] = "";
         int  k = 0, shown = 0;
 
         for (i = 0; i < n; i++) {

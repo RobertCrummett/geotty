@@ -6963,6 +6963,28 @@ static void test_command_from_the_manual(void)
     CHECK(a.panel == SC_PANEL_HELP);
     CHECK(a.cmd_mode == 1);
 
+    /* And the colon takes the last command's message away with it.  The
+       row shows the line and the message together, so anything left
+       standing there reads as an answer to what is being typed -- when it
+       is an answer to whatever was typed before.  Tab's list of
+       candidates is the only thing that belongs there now.
+
+       Asserted through the key rather than by calling enter_cmdline,
+       because the key is what a person presses and there are two of them
+       -- `:` in normal mode and `:` with a selection up. */
+    {
+        sc_app b;
+
+        if (open_app(&b) == 0) {
+            CHECK(sc_app_command(&b, "cmap nosuch") != 0);
+            CHECK(b.status[0] != 0);           /* or this proves nothing */
+            keys(&b, ":");
+            CHECK(b.cmd_mode == 1);
+            CHECK(b.status[0] == 0);
+            sc_app_close(&b);
+        }
+    }
+
     /* And what is being typed is visible, on the row the manual's footer
        had.  A prompt nobody can see is a program that has stopped
        responding, as far as the person typing into it can tell. */
@@ -9353,6 +9375,12 @@ static void test_session_round_trip(void)
     CHECK(sc_app_command(&a, "cmap magma") == 0);
     CHECK(sc_app_command(&a, "invert on") == 0);
     CHECK(sc_app_command(&a, "spread log") == 0);
+    /* Before the range, so the range still decides the picture: :auto
+       recomputes vmin and vmax as a side effect and the range line
+       overrides them, which is exactly the order the serialiser writes
+       and the reason it is safe to write at all. */
+    CHECK(sc_app_command(&a, "auto 5 95") == 0);
+    CHECK(a.clip_lo == 5.0 && a.clip_hi == 95.0);
     CHECK(sc_app_command(&a, "range 3.25 91.5") == 0);
     CHECK(sc_app_command(&a, "syntax radiometric") == 0);
     CHECK(sc_app_command(&a, "contour 25") == 0);
@@ -9406,6 +9434,13 @@ static void test_session_round_trip(void)
         remove(SESSFILE);
         return;
     }
+
+    /* The percentiles came back.  Named directly as well as left to the
+       byte comparison below, because what the two texts agreeing proves
+       is that the file round-trips -- not that this number is in it.  A
+       serialiser that dropped the line entirely would agree with itself
+       perfectly and hand back 2 and 98, which is the bug this closes. */
+    CHECK(b.clip_lo == 5.0 && b.clip_hi == 95.0);
 
     memset(&tb, 0, sizeof tb);
     sc_session_text(&b, &tb);
@@ -10197,6 +10232,26 @@ static void test_switch_grammar(void)
     CHECK(strcmp(a.status, "grid on") != 0);
     CHECK(sc_app_command(&a, "nogrid") == 0);
 
+    /* The same question asked of :contour, which had no test at all while
+       the :grid one above was held by its "1000".  Worth more than
+       symmetry: on_off hands a query back through the setting path, so a
+       question that reads the wrong state does not merely answer wrongly
+       -- it assigns the wrong state on the way past.  Asking flips it.
+       Both directions, because a negated `now` is wrong in both. */
+    CHECK(sc_app_command(&a, "contour 50") == 0);
+    CHECK(a.contour == 1);
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "contour?") == 0);
+    CHECK(a.contour == 1);                     /* the question changed nothing */
+    CHECK(strstr(a.status, "contour on") != NULL);
+
+    CHECK(sc_app_command(&a, "nocontour") == 0);
+    CHECK(a.contour == 0);
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "contour?") == 0);
+    CHECK(a.contour == 0);
+    CHECK(strcmp(a.status, "contour off") == 0);
+
     /* :layers? asks whether the stack is on.  Its bare form opens the
        list, and for a while the question opened it too and then answered
        "layers is not a setting to ask about", which is false twice: a
@@ -10658,6 +10713,44 @@ static void test_path_completion(void)
         keys(&a, ":e scintilla_tc_dir/two w\t");
         CHECK(strcmp(a.cmdline, "e scintilla_tc_dir/two words.rvr") == 0);
         remove(spaced);
+    }
+
+    /* Two names too long to list, which is the case that read the stack.
+     *
+       The list of candidates is budgeted at sixty columns and what does
+       not fit is counted rather than cut in the middle -- so a first name
+       longer than the whole budget breaks the loop before it writes
+       anything, and the "+N more" that follows used to print an
+       uninitialised buffer into the status line, the --print messages
+       ring and the log.  Both names are sixty-one characters, so it does
+       not matter which of the two the directory hands back first.
+
+       The answer is asserted exactly rather than searched for a "+2":
+       strstr would pass on stack that happened to contain a digit, and
+       what is being checked is that nothing precedes the count. */
+    keys(&a, "\x1b");
+    sc_app_idle(&a);
+    {
+        static const char STEM[] =
+            "radiometric_survey_2024_merged_reprocessed_final_v3";
+        char l1[192], l2[192];
+
+        snprintf(l1, sizeof l1, "%s/%s_alpha.rvr", dir, STEM);
+        snprintf(l2, sizeof l2, "%s/%s_bravo.rvr", dir, STEM);
+        CHECK(strlen(STEM) + strlen("_alpha.rvr") == 61);   /* over budget */
+        write_ramp(l1, 16, 16);
+        write_ramp(l2, 16, 16);
+
+        keys(&a, ":e scintilla_tc_dir/radio\t");
+        /* As far as the two agree, which is the stem and its underscore. */
+        CHECK(strncmp(a.cmdline, "e scintilla_tc_dir/", 19) == 0);
+        CHECK(strcmp(a.cmdline + 19 + strlen(STEM), "_") == 0);
+        CHECK(strcmp(a.status, "+2 more") == 0);
+
+        keys(&a, "\x1b");
+        sc_app_idle(&a);
+        remove(l1);
+        remove(l2);
     }
 
     /* A verb whose argument is not a file leaves the line alone.  :zoom

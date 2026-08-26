@@ -59,4 +59,14 @@ MUTATIONS = [
      '''    differ = now.len != a->session_base.len ||
              memcmp(now.data, a->session_base.data, now.len) != 0;''',
      '''    differ = 0;'''),
+
+    # The line the round trip cannot see the loss of.  Serialise, reload,
+    # serialise: a dropped line is dropped identically on both sides and
+    # the two texts agree perfectly, which is why the test names the two
+    # numbers as well as comparing the bytes.
+    ('the :auto percentiles left out, so a reload hands back 2 and 98',
+     '''        if (d->clip_lo != 2.0 || d->clip_hi != 98.0)
+            sc_buf_printf(out, "auto %.17g %.17g\\n",
+                          d->clip_lo, d->clip_hi);''',
+     ''),
 ]

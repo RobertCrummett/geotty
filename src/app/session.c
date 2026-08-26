@@ -98,6 +98,18 @@ void sc_session_text(sc_app *a, sc_buf *out)
         if (d->dist == SC_DIST_EQUAL ||
             (i == a->cur && a->equal_pending))
             sc_buf_printf(out, "spread equal\n");
+        /* `:auto LO HI` remembers its percentiles on purpose -- somebody
+           who wants 0 and 100 once usually wants them again -- and a
+           reload used to hand back 2 and 98.  Before the range and not
+           after: auto recomputes vmin and vmax as a side effect, and
+           the range line below overrides them, so the picture is
+           unchanged to the last bit and only the two numbers survive.
+           Replaying it costs nothing -- auto measures what is visible,
+           not what is in the file -- and the message it leaves behind
+           is cleared with the rest once the options have run. */
+        if (d->clip_lo != 2.0 || d->clip_hi != 98.0)
+            sc_buf_printf(out, "auto %.17g %.17g\n",
+                          d->clip_lo, d->clip_hi);
         sc_buf_printf(out, "range %.17g %.17g\n", d->vmin, d->vmax);
         if (d->readout_latlon) sc_buf_printf(out, "crs latlon\n");
         if (!d->shown) sc_buf_printf(out, "layers hide\n");
