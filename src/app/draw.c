@@ -2417,7 +2417,7 @@ void sc_app_render(sc_app *a)
            contour of one of them drawn over a picture of all three would be
            a line nobody could attribute.  The grid is geometry and applies
            to any picture at all. */
-        sc_render_outline(&a->img, EDGE_RGB);
+        if (a->border) sc_render_outline(&a->img, EDGE_RGB);
         draw_marks(a, NULL);
         draw_overlays(a, &o);
         draw_region(a);
@@ -2431,7 +2431,7 @@ void sc_app_render(sc_app *a)
            the profile, the colour bar and the readout all answer for the
            active layer, which is what the status line names.  Contours are
            passed nothing: n layers are n surfaces, ternary's rule again. */
-        sc_render_outline(&a->img, EDGE_RGB);
+        if (a->border) sc_render_outline(&a->img, EDGE_RGB);
         draw_marks(a, NULL);
         draw_overlays(a, &o);
         draw_histogram(a);
@@ -2447,7 +2447,7 @@ void sc_app_render(sc_app *a)
         /* The difference is already a value per framebuffer pixel, so
            shading it costs nothing beyond the light itself. */
         if (shade_applies(a)) apply_shade(a, a->dbuf);
-        sc_render_outline(&a->img, EDGE_RGB);
+        if (a->border) sc_render_outline(&a->img, EDGE_RGB);
         draw_marks(a, a->dbuf);
         draw_overlays(a, &o);
         draw_histogram(a);
@@ -2520,7 +2520,7 @@ void sc_app_render(sc_app *a)
             have_values = 1;
         }
     }
-    sc_render_outline(&a->img, EDGE_RGB);
+    if (a->border) sc_render_outline(&a->img, EDGE_RGB);
     draw_marks(a, have_values ? a->vbuf : NULL);
     draw_overlays(a, &o);
     draw_histogram(a);

@@ -1,0 +1,19 @@
+"""draw.c -- the line round the edge of the data, and its switch.
+
+The border says where the survey stops.  It was drawn unconditionally in
+four places and had no command at all; now it has one, and the way for
+that to go wrong quietly is for the switch to be read in three of the
+four.
+"""
+SOURCE = 'src/app/draw.c'
+MUTATIONS = [
+    # The plain-raster path, which is the one every ordinary frame takes.
+    # Quoted with the line after it because the same call appears in the
+    # ternary, stacked and difference paths too, and a mutation has to
+    # name exactly one place.
+    ('the border drawn whatever the switch says',
+     '    if (a->border) sc_render_outline(&a->img, EDGE_RGB);\n'
+     '    draw_marks(a, have_values ? a->vbuf : NULL);',
+     '    sc_render_outline(&a->img, EDGE_RGB);\n'
+     '    draw_marks(a, have_values ? a->vbuf : NULL);'),
+]

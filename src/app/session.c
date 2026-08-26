@@ -156,6 +156,7 @@ void sc_session_text(sc_app *a, sc_buf *out)
             sc_buf_printf(out, "hillshade z %.17g\n", a->shade_z);
     }
     if (!a->colorbar) sc_buf_printf(out, "bar off\n");
+    if (!a->border)   sc_buf_printf(out, "border off\n");
     if (a->hist)      sc_buf_printf(out, "hist on\n");
 
     /* A mark is a place and a zoom, and :mark takes neither -- it takes

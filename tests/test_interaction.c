@@ -9795,6 +9795,187 @@ static void test_layer_mode(void)
     sc_app_close(&a);
 }
 
+/* vim's three forms for a switch, and the border that had none.
+ *
+ * Bare flips, `on` and `off` say which, `no` in front turns it off, and a
+ * `?` on the end asks.  Two of those were missing, and the line around the
+ * data could not be turned off at all -- it was drawn unconditionally in
+ * four places.
+ *
+ * The `no` form is the one with a trap in it: `:normal` abbreviates to
+ * `:no`, so a prefix rule that ran first would read that as turning
+ * something off.  It runs only after the verb has failed to resolve on its
+ * own, and this checks that it still does.
+ */
+static void test_switch_grammar(void)
+{
+    sc_app a;
+
+    sc_test_group("switch grammar");
+
+    write_ramp(TMPFILE, 64, 64);
+    if (open_app(&a) != 0) return;
+
+    /* The border exists, is on, and turns off. */
+    CHECK(a.border == 1);
+    CHECK(sc_app_command(&a, "border off") == 0);
+    CHECK(a.border == 0);
+    CHECK(sc_app_command(&a, "border on") == 0);
+    CHECK(a.border == 1);
+    CHECK(sc_app_command(&a, "border") == 0);      /* bare flips */
+    CHECK(a.border == 0);
+
+    /* `no` in front is off, whatever it was. */
+    CHECK(sc_app_command(&a, "border on") == 0);
+    CHECK(sc_app_command(&a, "noborder") == 0);
+    CHECK(a.border == 0);
+    CHECK(sc_app_command(&a, "noborder") == 0);    /* and stays off */
+    CHECK(a.border == 0);
+
+    /* Abbreviated both halves: the prefix is taken off and what is left
+       resolves the way any other command would. */
+    CHECK(sc_app_command(&a, "bar on") == 0);
+    CHECK(a.colorbar == 1);
+    CHECK(sc_app_command(&a, "nobar") == 0);
+    CHECK(a.colorbar == 0);
+    CHECK(sc_app_command(&a, "nohist") == 0);
+    CHECK(a.hist == 0);
+
+    /* `?` asks and changes nothing, and says which. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "border?") == 0);
+    CHECK(a.border == 0);
+    CHECK(strcmp(a.status, "border off") == 0);
+    CHECK(sc_app_command(&a, "border on") == 0);
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "border?") == 0);
+    CHECK(a.border == 1);
+    CHECK(strcmp(a.status, "border on") == 0);
+
+    /* Abbreviations take the question mark too. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "bo?") == 0);
+    CHECK(strcmp(a.status, "border on") == 0);
+
+    /* And so does Tab: the suffix is grammar, not part of the name, so
+       `:bo?` completes to `:border?` and keeps the question.  Without
+       this the completer answered "no command starts with bo?", which is
+       true and no help at all. */
+    keys(&a, ":bo?\t");
+    CHECK(strcmp(a.cmdline, "border?") == 0);
+    CHECK(a.cmdlen == (int)strlen(a.cmdline));
+    keys(&a, "\r");
+    CHECK(strcmp(a.status, "border on") == 0);
+
+    /* The bang keeps the same rule, so the two suffixes cannot drift. */
+    keys(&a, ":q!\t");
+    CHECK(strcmp(a.cmdline, "quit!") == 0);
+    keys(&a, "\x1b");
+    sc_app_idle(&a);
+
+    /* A question with an argument is two commands in one breath. */
+    CHECK(sc_app_command(&a, "border? on") != 0);
+    CHECK(a.border == 1);
+
+    /* :normal keeps its own abbreviation.  This is the whole reason the
+       prefix is tried second: `no` is what `normal` shortens to, and a
+       rule that ran first would turn "rmal" off.
+     *
+       `nor`, not `no`: at two characters there is nothing left after the
+       prefix for the rule to misread, so `no` passes whether the rule is
+       tried first or second and proves nothing.  `nor` is the shortest
+       spelling that does -- strip its `no` and `r` resolves to :range,
+       so a rule that ran first would turn the range off and lose the
+       pan.  Found by the mutation surviving the first version of this. */
+    CHECK(a.view.cy > 0.0);
+    {
+        double before = a.view.cy;
+
+        CHECK(sc_app_command(&a, "no j") == 0);    /* normal j: pan down */
+        CHECK(a.view.cy != before);
+        before = a.view.cy;
+        CHECK(sc_app_command(&a, "nor j") == 0);
+        CHECK(a.view.cy != before);
+    }
+
+    /* A word that is not a switch is a misspelling, not an instruction --
+       the command table says which commands are switches and this asks
+       it rather than keeping a second list. */
+    CHECK(sc_app_command(&a, "nozoom") != 0);
+    CHECK(strstr(a.status, "unknown command") != NULL);
+
+    /* And a command with no switch in it says so when asked, rather than
+       letting the ? look as though it had done something. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "fit?") == 0);
+    CHECK(strstr(a.status, "not a setting") != NULL);
+
+    /* A command that answers in its own better words keeps them: a second
+       line saying "on" after "grid every 1000 from 0" is an echo, not an
+       answer.  Asked of :grid because its own report is the richest. */
+    CHECK(sc_app_command(&a, "grid 1000") == 0);
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "grid?") == 0);
+    CHECK(strstr(a.status, "1000") != NULL);
+    CHECK(strcmp(a.status, "grid on") != 0);
+    CHECK(sc_app_command(&a, "nogrid") == 0);
+
+    /* :layers? asks whether the stack is on.  Its bare form opens the
+       list, and for a while the question opened it too and then answered
+       "layers is not a setting to ask about", which is false twice: a
+       question with a side effect, and a wrong answer to it. */
+    a.status[0] = 0;
+    a.panel = SC_PANEL_NONE;
+    CHECK(sc_app_command(&a, "layers?") == 0);
+    CHECK(a.panel == SC_PANEL_NONE);
+    CHECK(strcmp(a.status, "layers off") == 0);
+    /* The bare form still opens the list, which is the other half of the
+       same rule. */
+    CHECK(sc_app_command(&a, "layers") == 0);
+    CHECK(a.panel == SC_PANEL_HELP);
+    a.panel = SC_PANEL_NONE;
+
+    /* And the switch reaches the picture.  Everything above is state; a
+       flag that no frame reads is a flag that does nothing, which is what
+       the border was one line away from being. */
+    {
+        sc_image on, off;
+
+        memset(&on, 0, sizeof on);
+        memset(&off, 0, sizeof off);
+        CHECK(sc_app_command(&a, "border on") == 0);
+        frame_grab(&a, &on);
+        CHECK(sc_app_command(&a, "border off") == 0);
+        frame_grab(&a, &off);
+        CHECK(!frame_same(&on, &off));
+        /* And back: the same switch, the same picture. */
+        CHECK(sc_app_command(&a, "border on") == 0);
+        frame_grab(&a, &off);
+        CHECK(frame_same(&on, &off));
+        sc_image_free(&on);
+        sc_image_free(&off);
+    }
+
+    /* A switch is part of the session and part of undo, like the others. */
+    {
+        sc_buf t;
+
+        memset(&t, 0, sizeof t);
+        CHECK(sc_app_command(&a, "noborder") == 0);
+        sc_session_text(&a, &t);
+        CHECK(strstr((char *)t.data, "border off") != NULL);
+        CHECK(sc_app_command(&a, "border on") == 0);
+        sc_buf_clear(&t);
+        sc_session_text(&a, &t);
+        CHECK(strstr((char *)t.data, "border off") == NULL);
+        sc_buf_free(&t);
+    }
+    keys(&a, "\x1b");
+    sc_app_idle(&a);
+
+    sc_app_close(&a);
+}
+
 /* How it is being drawn is part of the session, where it was chosen.
  *
  * :gfx, :cell and :colors were left out on the grounds that they belong
@@ -13496,6 +13677,7 @@ void sc_tests_interaction(void)
     test_layers_adrift();
     test_bands_interactively();
     test_session_keeps_the_drawing();
+    test_switch_grammar();
     test_path_completion();
     test_quit_guards_the_session();
     test_ternary();

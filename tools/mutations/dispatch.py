@@ -87,13 +87,13 @@ MUTATIONS = [
     # is caught only if two groups can both claim something, and none can;
     # what this really checks is that a handled command is not run twice.
     ('a group that handled the verb does not stop the search',
-     '            if (rc <= 0) return rc;\n        }\n    }',
-     '            if (rc < 0) return rc;\n        }\n    }'),
+     '            if (rc > 0) continue;',
+     '            if (rc >= 0) continue;'),
     # A switch with no argument flips.  :contour and :grid each read the
     # bare form twice -- a block of their own and then on_off -- and the
     # first hid the second, so only one of the two was ever run.
     ('the bare :contour turns contours on rather than flipping them',
-     'want = on_off(rest, a->contour);', 'want = on_off(rest, 0);'),
+     'want = on_off(a, rest, a->contour);', 'want = on_off(a, rest, 0);'),
     ('the bare :grid turns the grid on rather than flipping it',
-     'want = on_off(rest, a->grid);', 'want = on_off(rest, 0);'),
+     'want = on_off(a, rest, a->grid);', 'want = on_off(a, rest, 0);'),
 ]

@@ -218,7 +218,7 @@ typedef struct {
     sc_frame frame;
     int      shade;
     double   shade_az, shade_alt, shade_z;
-    int      colorbar, hist, ternary, diff, swipe, stack;
+    int      colorbar, hist, ternary, diff, swipe, stack, border;
     double   swipe_at;
 } sc_undo;
 
@@ -298,7 +298,7 @@ typedef struct {
     sc_dataset ds[SC_MAX_DATASETS];
     int        nds, cur;
     sc_view    view;
-    int        colorbar, hist, swipe, diff, ternary, stack;
+    int        colorbar, hist, swipe, diff, ternary, stack, border;
     double     swipe_at;
     int        contour, contour_index;
     double     contour_base, contour_interval;
@@ -418,6 +418,12 @@ typedef struct {
        sixty times a second cannot be read, and buries whatever else the
        status line had to say; these are cleared whenever the setting they
        are about changes, so a new interval gets a new answer. */
+    /* The white line around the edge of the data and around its holes.
+       On by default: a hole with no line round it looks like ground that
+       was measured as nothing, which is the opposite of what it means.
+       Off is for a figure where the survey's shape is already obvious and
+       the line is one more thing in the way. */
+    int      border;
     int      contour_said, grid_said;
 
     sc_frame frame;
@@ -560,6 +566,13 @@ typedef struct {
     int    equal_pending;
     /* The ! on the command being dispatched: :q! is quit with it set. */
     int    cmd_bang;
+    /* A command typed with a `?` on the end asks rather than sets, the way
+       vim's `:set number?` does.  Set for the length of one command; the
+       switch helper reads it and answers with the value instead of taking
+       a new one, and records that it did so, because the dispatcher has to
+       tell a switch that reported from a command that has no switch in it
+       at all -- `:zoom?` is a fair question and `:normal?` is not. */
+    int    cmd_query, cmd_query_seen, cmd_query_value;
 
     char status[256];    /* transient message, cleared on the next key */
 

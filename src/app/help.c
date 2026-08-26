@@ -96,6 +96,8 @@ static const sc_cmd_doc CMDS[] = {
 {"cell",  2, "[WxH]",       "pixels per cell, when the terminal is wrong",
                             ":cell 10x20"},
 {"bar",   1, "[on|off]",    "the colour scale down the side",         ":bar"},
+{"border", 2, "[on|off]",  "the white line round the data and its holes",
+                            ":bo off"},
 {"hist",  2, "[on|off]",    "the distribution of what is on screen",  ":hist"},
 {"band",  3, "N|next|prev", "band of a multi-band file -- Ctrl-N, Ctrl-P",
                             ":ban next"},
@@ -660,8 +662,8 @@ static const sc_help_topic TOPICS[] = {
 "once, and a line over them would belong to none in particular.  A\n"
 "difference is one surface and is contoured.\n"
 "\n"
-"    rv --render fig.png --cmd \"contour 25\" survey.rvr\n"
-"    rv --render fig.png --cmd \"contour base 0 | contour index 5\" survey.rvr\n"
+"    rv --render fig.png --zoom 0.2 --cmd \"contour 10\" survey.rvr\n"
+"    rv --render fig.png --zoom 0.2 --cmd \"contour index 5\" survey.rvr\n"
 "\n"},
 
 {"grid",  2, "A coordinate grid",
@@ -1195,6 +1197,21 @@ static const sc_help_topic TOPICS[] = {
 "Editing the recalled line starts the search again from what is now on it.\n"
 "The history is this session's only -- rv writes a picture and a log, and\n"
 "nothing else.\n"
+"\n"
+"A setting that is on or off takes vim's three forms.  Bare flips it,\n"
+"`on` and `off` say which, `no` in front turns it off, and a `?` on the\n"
+"end asks instead of telling:\n"
+"\n"
+"    :bar                 flip the colour scale\n"
+"    :bar off  :nobar     turn it off; the same thing, twice spelled\n"
+"    :bar?                say which it is, and change nothing\n"
+"\n"
+"The `no` form only reads as one when the word is not a command in its\n"
+"own right, so `:normal` keeps its abbreviation and `:nozoom` is a\n"
+"misspelling of `:zoom` rather than an instruction.  A command that\n"
+"is not a switch says what it is when asked with no argument at all,\n"
+"which is the same question spelled the older way: `:cmap`, `:zoom`,\n"
+"`:cell`, `:gfx`, `:mode`.\n"
 "\n"
 "Commands abbreviate the way vim's do: every command declares how few\n"
 "characters may stand for it, so :w is always write and never something\n"
@@ -1997,9 +2014,12 @@ static const sc_help_topic TOPICS[] = {
 "\n"
 "    rv --render sun.png --cmd \"hillshade grey | hillshade az 315\" survey.rvr\n"
 "\n"
-"Contours over the colours, every fifth line heavier:\n"
+"Contours over the colours, every fifth line heavier.  The zoom is not\n"
+"decoration: contours need about three screen pixels per sample before\n"
+"there is room to draw a curve, and a fitted view of a large survey has\n"
+"fewer  (:h contour).\n"
 "\n"
-"    rv --render c.png --cmd \"contour 10 | contour index 5\" survey.rvr\n"
+"    rv --render c.png --cmd \"zoom 0.2|contour 10|contour index 5\" survey.rvr\n"
 "\n"
 "A labelled grid in the file own units -- labels come on with the grid,\n"
 "and `grid labels` is the toggle that takes them off:\n"

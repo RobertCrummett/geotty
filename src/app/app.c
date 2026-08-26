@@ -1154,8 +1154,24 @@ static const char *subverb(const char *rest, const char *names,
  *
    Nine copies of the same four-line ladder before this, each naming its own
    field twice on the way past. */
-static int on_off(const char *rest, int now)
+/* What a switch should become.
+ *
+ * Bare flips it, `on` and `off` say it outright, and a `?` on the command
+ * asks instead of telling -- vim's `:set number` / `:set nonumber` /
+ * `:set number?`, which is the grammar this program borrows everywhere
+ * else and had not borrowed here.  The `no` prefix arrives as "off" from
+ * the dispatcher, so there is nothing to do for it.
+ *
+ * Takes the app because a question is answered from state the caller has
+ * and the dispatcher does not: this records the value so the one message
+ * can be written in one place rather than in fourteen. */
+static int on_off(sc_app *a, const char *rest, int now)
 {
+    if (a->cmd_query) {
+        a->cmd_query_seen = 1;
+        a->cmd_query_value = now;
+        return now;                        /* asked, so nothing changes */
+    }
     if (!*rest)                   return !now;
     if (strcmp(rest, "on") == 0)  return 1;
     if (strcmp(rest, "off") == 0) return 0;
@@ -1184,7 +1200,7 @@ static int cmd_contour(sc_app *a, const char *verb, const char *rest)
 
     if (strcmp(verb, "contour") != 0) return 1;
 
-    want = on_off(rest, a->contour);
+    want = on_off(a, rest, a->contour);
     if (want >= 0) {
         a->contour = want;
         a->contour_said = 0;
@@ -1269,7 +1285,7 @@ static int cmd_grid(sc_app *a, const char *verb, const char *rest)
 
     if (strcmp(verb, "grid") != 0) return 1;
 
-    want = on_off(rest, a->grid);
+    want = on_off(a, rest, a->grid);
     if (want >= 0) {
         a->grid = want;
         if (a->grid && !(a->grid_dx > 0.0)) grid_default(a);
@@ -1621,7 +1637,7 @@ static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
         if (a->diff) sc_app_command(a, "diff off");
         if (a->ternary) sc_app_command(a, "ternary off");
         a->stack = 0;
-        want = on_off(rest, a->swipe);
+        want = on_off(a, rest, a->swipe);
         if (want >= 0) a->swipe = want;
         else {
             double at;
@@ -1756,7 +1772,7 @@ static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
             status(a, "a difference needs two datasets open");
             return -1;
         }
-        want = on_off(rest, a->diff);
+        want = on_off(a, rest, a->diff);
         if (want < 0) { status(a, "diff on | off"); return -1; }
 
         if (want == a->diff) return 0;
@@ -2025,7 +2041,7 @@ static int cmd_scale(sc_app *a, const char *verb, const char *rest)
         return 0;
     }
     if (strcmp(verb, "invert") == 0) {
-        int want = on_off(rest, a->invert);
+        int want = on_off(a, rest, a->invert);
 
         if (want < 0) { status(a, "invert on | off"); return -1; }
         if (want != a->invert) handle_char(a, 'i', 0);
@@ -2223,7 +2239,7 @@ static int cmd_select(sc_app *a, const char *verb, const char *rest)
     if (strcmp(verb, "region") == 0 || strcmp(verb, "line") == 0) {
         int as_line = verb[0] == 'l';
         sc_mode want_mode = as_line ? SC_MODE_LINE : SC_MODE_REGION;
-        int     want = on_off(rest, a->mode == want_mode);
+        int     want = on_off(a, rest, a->mode == want_mode);
 
         if (want < 0) { status(a, "%s on | off", verb); return -1; }
 
@@ -2364,8 +2380,14 @@ static int cmd_picture(sc_app *a, const char *verb, const char *rest)
 
         /* Bare, the list: which layers, in what order, drawn how -- the
            question the other composites answer on the status line, but a
-           stack of sixteen does not fit one. */
-        if (!*rest) {
+           stack of sixteen does not fit one.
+         *
+           Not for `:layers?`, which asks whether the stack is on and
+           should be answered in a word: a question that opened a panel
+           would be the only one here with a side effect, and the answer
+           it then gave was "layers is not a setting to ask about",
+           which is false. */
+        if (!*rest && !a->cmd_query) {
             a->help_which = NULL;
             a->help_kind = SC_HELP_LAYERS;
             a->help_top = 0;
@@ -2390,11 +2412,14 @@ static int cmd_picture(sc_app *a, const char *verb, const char *rest)
                           : rest[0] == 't' ? a->nds - 1 : 0);
             return 0;
         }
-        if (a->nds < 2 && strcmp(rest, "off") != 0) {
+        /* A question is answerable with one dataset: whether the stack is
+           on is a fact about this workspace, not a request to build one.
+           The refusal belongs to setting it. */
+        if (a->nds < 2 && !a->cmd_query && strcmp(rest, "off") != 0) {
             status(a, "stacked layers need two datasets open");
             return -1;
         }
-        want = on_off(rest, a->stack);
+        want = on_off(a, rest, a->stack);
         if (want < 0) {
             status(a, "layers [on|off|up|down|top|bottom|hide|show]");
             return -1;
@@ -2426,7 +2451,7 @@ static int cmd_picture(sc_app *a, const char *verb, const char *rest)
         return 0;
     }
     if (strcmp(verb, "ternary") == 0) {
-        int want = on_off(rest, a->ternary);
+        int want = on_off(a, rest, a->ternary);
 
         if (want < 0) { status(a, "ternary on | off"); return -1; }
         if (want == a->ternary) return 0;
@@ -2509,15 +2534,23 @@ static int cmd_picture(sc_app *a, const char *verb, const char *rest)
         return 0;
     }
     if (strcmp(verb, "bar") == 0) {
-        int want = on_off(rest, a->colorbar);
+        int want = on_off(a, rest, a->colorbar);
 
         if (want < 0) { status(a, "bar on | off"); return -1; }
         a->colorbar = want;
         a->dirty = 1;
         return 0;
     }
+    if (strcmp(verb, "border") == 0) {
+        int want = on_off(a, rest, a->border);
+
+        if (want < 0) { status(a, "border on | off"); return -1; }
+        a->border = want;
+        a->dirty = 1;
+        return 0;
+    }
     if (strcmp(verb, "hist") == 0) {
-        int want = on_off(rest, a->hist);
+        int want = on_off(a, rest, a->hist);
 
         if (want < 0) { status(a, "hist on | off"); return -1; }
         a->hist = want;
@@ -3115,6 +3148,25 @@ int sc_app_command(sc_app *a, const char *line)
     a->cmd_bang = n > 1 && verb[n - 1] == '!';
     if (a->cmd_bang) verb[n - 1] = 0;
 
+    /* vim's question mark: `:bar?` asks what the switch is instead of
+       flipping it.  Off the verb here for the same reason the bang is,
+       and refused with an argument -- `:bar? on` is two commands in one
+       breath and neither of them is what was meant. */
+    a->cmd_query = a->cmd_query_seen = a->cmd_query_value = 0;
+    if (n > 1 && verb[n - 1] == '?') {
+        verb[--n] = 0;
+        if (*rest) {
+            status(a, "%s? asks; drop the %s to set it", verb, rest);
+            return -1;
+        }
+        a->cmd_query = 1;
+        /* A question is about to be answered, so whatever is on the line
+           is stale -- and the answer below is written only when nothing
+           else has been said, which cannot be told apart from a message
+           left by the command before this one otherwise. */
+        a->status[0] = 0;
+    }
+
     /* This manual is written in British English -- "how many colours to ask
        the terminal for" -- and the command is spelled the American way,
        because the option it mirrors is --colors.  So the spelling a reader
@@ -3153,6 +3205,48 @@ int sc_app_command(sc_app *a, const char *line)
         const char       *amb[8];
         int               namb = 0;
         const sc_cmd_doc *cd = sc_cmd_resolve(verb, amb, &namb, 8);
+
+        /* vim's `no` prefix: `:nobar` is `:bar off`.
+         *
+         * Tried only after the verb has failed to resolve on its own, which
+         * is what keeps `:normal` -- whose own abbreviation is `:no` -- from
+         * being read as "turn rmal off".  Anything that resolves keeps its
+         * meaning; only a word that means nothing today gets a second
+         * reading, so this can never take a spelling away from a command
+         * that arrives later either.
+         *
+         * The argument is forced rather than checked: `:nobar on` is a
+         * contradiction, and the message for it comes from the switch that
+         * receives an argument it was not given.
+         *
+         * `!cd` and `namb == 0` say the same thing twice -- resolve sets
+         * namb to one whenever it succeeds -- and both are kept because
+         * either alone reads as an accident.  Neither is load-bearing on
+         * its own, which is why the mutation that drops one is recorded
+         * as an expected survivor rather than chased. */
+        if (!cd && namb == 0 && n > 2 && verb[0] == 'n' && verb[1] == 'o') {
+            const sc_cmd_doc *nd = sc_cmd_resolve(verb + 2, NULL, NULL, 0);
+
+            /* Only for a command that is a switch, which the manual
+               already says: the table's argument column reads "[on|off]"
+               for exactly those, and check.ps1 keeps that column true.
+               Asking the table rather than keeping a second list here is
+               what stops the two drifting -- and it makes `:nozoom` say
+               there is no such command, which is the truth, instead of
+               handing zoom an "off" it has no use for. */
+            if (nd && nd->args && strstr(nd->args, "on|off")) {
+                if (*rest) {
+                    status(a, "no%s means off; drop the %s", nd->name, rest);
+                    return -1;
+                }
+                if (a->cmd_query) {
+                    status(a, "no%s sets; %s? asks", nd->name, nd->name);
+                    return -1;
+                }
+                cd = nd;
+                rest = "off";
+            }
+        }
 
         if (!cd) {
             if (namb > 0) {
@@ -3202,7 +3296,30 @@ int sc_app_command(sc_app *a, const char *line)
 
         for (g = 0; g < sizeof GROUPS / sizeof *GROUPS; g++) {
             int rc = GROUPS[g](a, verb, rest);
-            if (rc <= 0) return rc;
+
+            if (rc > 0) continue;
+            /* A question about a switch is answered here, once, rather
+               than in each of the fourteen commands that have one.  A
+               question about a command with no switch in it is left
+               alone: those already say what they are when asked with no
+               argument, which is the same question spelled the older
+               way.  A command that is neither -- `:fit?` -- says so, or
+               the `?` would look like it had done something. */
+            if (rc == 0 && a->cmd_query && !a->status[0]) {
+                /* Only when the command said nothing itself.  :grid and
+                   :swipe and :hillshade already answer in their own
+                   words, and better ones -- a spacing, a fraction, where
+                   the light is -- so a second line saying "on" after them
+                   is not an answer, it is an echo.  Asked in this order
+                   because the switch that says nothing is the common
+                   case, not the exception. */
+                if (a->cmd_query_seen)
+                    status(a, "%s %s", verb,
+                           a->cmd_query_value ? "on" : "off");
+                else
+                    status(a, "%s is not a setting to ask about", verb);
+            }
+            return rc;
         }
     }
 
@@ -4087,7 +4204,32 @@ static void handle_cmdline(sc_app *a, const sc_input_event *ev)
                that names a file, and a survey lives four directories down
                under a name nobody types twice. */
             if (strchr(a->cmdline, ' ')) { complete_path(a); return; }
-            n = sc_cmd_complete(a->cmdline, (int)sizeof a->cmdline, amb, 12);
+
+            /* A trailing ? or ! is grammar, not part of the name: `:ba?`
+               completes to `:bar?` and keeps the question.  Taken off,
+               completed, put back -- which is cheaper than teaching the
+               completer about a suffix, and keeps the one rule about what
+               a command is called in one place.  Without it Tab answered
+               "no command starts with bar?", which is true and no help. */
+            {
+                size_t len = strlen(a->cmdline);
+                char   suffix = 0;
+
+                if (len > 1 && (a->cmdline[len - 1] == '?' ||
+                                a->cmdline[len - 1] == '!')) {
+                    suffix = a->cmdline[len - 1];
+                    a->cmdline[len - 1] = 0;
+                }
+                n = sc_cmd_complete(a->cmdline, (int)sizeof a->cmdline,
+                                    amb, 12);
+                if (suffix) {
+                    len = strlen(a->cmdline);
+                    if (len + 2 <= sizeof a->cmdline) {
+                        a->cmdline[len] = suffix;
+                        a->cmdline[len + 1] = 0;
+                    }
+                }
+            }
             a->cmdlen = (int)strlen(a->cmdline);
             if (n == 0) {
                 status(a, "no command starts with %s", a->cmdline);
@@ -4232,6 +4374,7 @@ static void undo_capture(sc_app *a, sc_undo *u)
     u->shade_alt        = a->shade_alt;
     u->shade_z          = a->shade_z;
     u->colorbar         = a->colorbar;
+    u->border           = a->border;
     u->hist             = a->hist;
     u->ternary          = a->ternary;
     u->stack            = a->stack;
@@ -4280,6 +4423,7 @@ static void undo_apply(sc_app *a, const sc_undo *u)
     a->shade_z          = u->shade_z;
     a->shade_z_used     = 0.0;        /* measured again from the new view */
     a->colorbar         = u->colorbar;
+    a->border           = u->border;
     a->hist             = u->hist;
     a->ternary          = u->ternary;
     a->stack            = u->stack;
@@ -4830,6 +4974,7 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
     /* On by default: a colour picture of numbers with no scale beside it is
        a picture, and this is meant to be data. */
     a->colorbar = 1;
+    a->border = 1;                        /* see sc_app.border in app.h */
     a->swipe_at = 0.5;
     /* Northwest and forty-five degrees, which is what every shaded-relief map
        since the nineteenth century has used.  It is a convention rather than
