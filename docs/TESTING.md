@@ -129,6 +129,46 @@ off the dataset, which panning deliberately forbids. Four mutations in
 `tools\mutations\zoom.py` cover the floor, the ceiling, and both wrong
 places to put the clamp.
 
+### The .gdb scan window is not tested at all
+
+`scan_file` walks the file a megabyte at a time and reads 512 bytes past the
+end of each window, so that a record straddling a boundary is found whole.
+Which window may *claim* such a record is then the whole of the correctness:
+each of the four scans compares against `proper`, the window's own bytes,
+rather than `n`, everything it read. Get that wrong and every record in the
+overlap is found twice.
+
+Splitting the four scans out of one 178-line function gave those two lengths
+names, and made five mutations obvious. All five survive:
+
+| mutation | caught |
+|---|---|
+| a page claimed by both windows that can see it | no |
+| a channel descriptor claimed by both windows | no |
+| a line descriptor claimed by both windows | no |
+| the line table not filtered to the channel-table alignment | no |
+| every registry residue kept, not the dominant one | no |
+
+The reason is one fact about the fixtures: **every `.gdb` built in
+`test_gdb.c` is smaller than one scan window**, so the loop runs exactly once
+and the overlap never exists. The two filters are untested for the same kind
+of reason -- the fixtures have too few records for a false positive or a
+second residue to occur.
+
+The gap predates the split; the split only gave it a name. What would close
+it is a fixture whose regions are placed past 1 MB: the `OFF_*` offsets in
+`test_gdb.c` are absolute and could take a base, and a channel descriptor
+*starting* at `SCAN_WIN + 32` is the case that separates the two lengths --
+window 0 must reject it because it starts past `proper`, window 1 must accept
+it at offset 32. A duplicate shows up as a doubled band count. Pages and
+lines want the same trick at their own bases, which is three fixtures of
+about a megabyte each, in a suite that already writes megabyte rasters.
+
+Until that exists, the windowing in `data/gdb.c` is verified only by the fact
+that a real 24-channel GeoDAWN survey -- larger than one window -- renders a
+byte-identical PNG before and after the split. That is a real check and it is
+not a test, because the file is not in the repository.
+
 ### Assertions that cannot fail
 
 Three of the gaps were not missing tests but assertions too loose to

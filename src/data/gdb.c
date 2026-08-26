@@ -455,174 +455,226 @@ found:
     push_block(g, &b);
 }
 
+/* One window of the file, as the four scans below see it: `n` bytes read at
+   `pos`, of which the first `proper` are this window's own.  The rest is
+   overlap with the next window, there so that a record straddling the
+   boundary is found whole -- and claimed by the window it starts in, which
+   is what `proper` is for.
+ *
+   The four were one function of a hundred and seventy-eight lines.  They
+   share the window and nothing else: each knows a different record shape,
+   and two of them cannot decide what they have found until the whole file
+   has been walked. */
+typedef struct {
+    const uint8_t *buf;
+    int64_t        n, proper, pos;
+} win;
+
+/* Line and registry candidates are collected everywhere and filtered
+   afterwards, so both scans need somewhere to put far more than they keep. */
+typedef struct { int64_t off; char name[DESC_NAME_SIZE]; } line_cand;
+typedef struct { line_cand *v; int n, cap; } line_cands;
+typedef struct { reg_entry *v; int n, cap; } reg_cands;
+
+static void scan_pages(gdb *g, const win *w)
+{
+    int64_t at = 0;
+
+    for (;;) {
+        at = find_bytes(w->buf, w->n, PAGE_MAGIC, 4, at);
+        if (at < 0 || at >= w->proper) break;
+        scan_page(g, w->buf, w->n, w->pos, at);
+        at++;
+    }
+}
+
+/* Channel descriptors, anchored on the 1.0 they all carry at +100. */
+static void scan_chans(gdb *g, const win *w)
+{
+    int64_t at = 0;
+
+    for (;;) {
+        gdb_chan c;
+        int64_t  start;
+        int      type, asz;
+
+        at = find_bytes(w->buf, w->n, ONE_DOUBLE, 8, at);
+        if (at < 0) break;
+        start = at - DESC_ONE_OFF;
+        at++;
+        if (start < 0 || start >= w->proper) continue;
+        if (start + DESC_SIZE > w->n) continue;
+
+        memset(&c, 0, sizeof c);
+        if (!name_field_ok(w->buf + start, c.name)) continue;
+        type = rd_i16(w->buf + start + DESC_TYPE_OFF);
+        if (!channel_type_ok(type)) continue;
+        asz = rd_i16(w->buf + start + DESC_ARRAY_OFF);
+        if (asz < 1 || asz > 32767) asz = 1;
+        c.type_code  = type;
+        c.array_size = asz;
+        c.off        = w->pos + start;
+        push_chan(g, &c);
+    }
+}
+
+/* Line descriptors: the same record shape without the 1.0, carrying a line
+   category instead of a channel one. */
+static void scan_lines(const win *w, line_cands *out)
+{
+    int64_t at;
+
+    for (at = 0; at < w->proper && at + DESC_SIZE <= w->n; at++) {
+        uint8_t c0 = w->buf[at];
+        int     cat;
+
+        if (!((c0 >= '0' && c0 <= '9') || (c0 >= 'A' && c0 <= 'Z') ||
+              (c0 >= 'a' && c0 <= 'z') || c0 == '_'))
+            continue;
+        if (memcmp(w->buf + at + DESC_ONE_OFF, ONE_DOUBLE, 8) == 0) continue;
+        cat = rd_i16(w->buf + at + DESC_TYPE_OFF);
+        if (cat != LINE_NORMAL && cat != LINE_GROUP) continue;
+        if (out->n == out->cap) {
+            out->cap = out->cap ? out->cap * 2 : 32;
+            out->v = sc_xrealloc(out->v, (size_t)out->cap * sizeof *out->v);
+        }
+        if (!line_name_ok(w->buf + at, out->v[out->n].name)) continue;
+        out->v[out->n].off = w->pos + at;
+        out->n++;
+    }
+}
+
+/* Parameter registry entries: KEY NUL VALUE NUL inside a 256-byte record.
+   Collected loosely and filtered by alignment afterwards, because the same
+   shape occurs inside ordinary strings. */
+static void scan_regs(const win *w, reg_cands *out)
+{
+    int64_t at;
+
+    for (at = 0; at < w->proper; at++) {
+        int64_t k = 0, v;
+        uint8_t c0 = w->buf[at];
+
+        if (!((c0 >= 'A' && c0 <= 'Z') || c0 == '_')) continue;
+        if (at > 0 && w->buf[at - 1] != 0) continue;
+        while (at + k < w->n && k < 63) {
+            uint8_t c = w->buf[at + k];
+            if (c == 0) break;
+            if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                  c == '_' || c == '.'))
+                { k = -1; break; }
+            k++;
+        }
+        if (k < 2 || at + k >= w->n || w->buf[at + k] != 0) continue;
+        v = 0;
+        while (at + k + 1 + v < w->n && v < 299) {
+            uint8_t c = w->buf[at + k + 1 + v];
+            if (c == 0) break;
+            if (c < 0x20 || c > 0x7e) { v = -1; break; }
+            v++;
+        }
+        if (v < 1 || at + k + 1 + v >= w->n || w->buf[at + k + 1 + v] != 0)
+            continue;
+        if (out->n == out->cap) {
+            out->cap = out->cap ? out->cap * 2 : 32;
+            out->v = sc_xrealloc(out->v, (size_t)out->cap * sizeof *out->v);
+        }
+        out->v[out->n].off = w->pos + at;
+        memcpy(out->v[out->n].key, w->buf + at, (size_t)k);
+        out->v[out->n].key[k] = 0;
+        memcpy(out->v[out->n].val, w->buf + at + k + 1, (size_t)v);
+        out->v[out->n].val[v] = 0;
+        out->n++;
+    }
+}
+
+/* The line table shares the channel table's 128-byte alignment, and that is
+   what separates a real line record from the same shape occurring by chance
+   inside data: a raw scan finds both, the alignment finds only the first.
+   Across the corpus this rejects every false positive while keeping every
+   real line; without it, ordinary strings in the file become lines. */
+static void keep_aligned_lines(gdb *g, const line_cands *c)
+{
+    unsigned char used[DESC_SIZE];
+    int           i;
+
+    if (g->nchans < 1) return;
+    memset(used, 0, sizeof used);
+    for (i = 0; i < g->nchans; i++)
+        used[g->chans[i].off % DESC_SIZE] = 1;
+    for (i = 0; i < c->n; i++) {
+        gdb_line l;
+
+        if (!used[c->v[i].off % DESC_SIZE]) continue;
+        memset(&l, 0, sizeof l);
+        memcpy(l.name, c->v[i].name, sizeof l.name);
+        push_line(g, &l);
+    }
+}
+
+/* Registry entries likewise: keep the dominant 256-byte residue.  Returns
+   how many survived, compacted to the front. */
+static int keep_dominant_regs(reg_entry *v, int n)
+{
+    int  best = 0, bestn = 0, keep = 0, i, r;
+    int *counts;
+
+    if (n < 1) return 0;
+    counts = sc_xcalloc(REG_RECORD_SIZE, sizeof *counts);
+    for (i = 0; i < n; i++) counts[v[i].off % REG_RECORD_SIZE]++;
+    for (r = 0; r < REG_RECORD_SIZE; r++)
+        if (counts[r] > bestn) { bestn = counts[r]; best = r; }
+    free(counts);
+    for (i = 0; i < n; i++)
+        if (v[i].off % REG_RECORD_SIZE == best) v[keep++] = v[i];
+    return keep;
+}
+
+/* One pass over the file, a window at a time, looking for four things at
+   once.  There is no index to any of them: what a .gdb calls a header names
+   neither the channel table nor the line table, so everything below is found
+   by its shape.  docs/GDB.md has the shapes. */
 static int scan_file(gdb *g, reg_entry **regs_out, int *nregs_out,
                      char *err, int errsz)
 {
-    uint8_t  *buf = sc_xmalloc(SCAN_WIN + SCAN_OVER);
-    int64_t   pos = 0;
-    reg_entry *regs = NULL;
-    int        nregs = 0, regs_cap = 0;
-    /* Line candidates are collected at every offset and filtered afterwards
-       to the alignment the channel table turns out to use; until the channel
-       table is complete there is no way to know which that is. */
-    struct { int64_t off; char name[DESC_NAME_SIZE]; } *lcand = NULL;
-    int nlcand = 0, lcand_cap = 0;
-    int rc = 0, i;
+    uint8_t   *buf = sc_xmalloc(SCAN_WIN + SCAN_OVER);
+    line_cands lines;
+    reg_cands  regs;
+    int64_t    pos = 0;
+    int        rc = 0;
+
+    memset(&lines, 0, sizeof lines);
+    memset(&regs, 0, sizeof regs);
 
     while (pos < g->size) {
-        int64_t want = SC_MIN((int64_t)SCAN_WIN + SCAN_OVER, g->size - pos);
-        int64_t proper = SC_MIN((int64_t)SCAN_WIN, g->size - pos);
-        int64_t at;
+        win w;
 
-        if (sc_file_pread(g->f, buf, (size_t)want, (uint64_t)pos) != 0) {
+        w.buf    = buf;
+        w.n      = SC_MIN((int64_t)SCAN_WIN + SCAN_OVER, g->size - pos);
+        w.proper = SC_MIN((int64_t)SCAN_WIN, g->size - pos);
+        w.pos    = pos;
+
+        if (sc_file_pread(g->f, buf, (size_t)w.n, (uint64_t)pos) != 0) {
             snprintf(err, (size_t)errsz, "read failed at byte %lld",
                      (long long)pos);
             rc = -1;
             goto done;
         }
-
-        /* Data pages. */
-        at = 0;
-        for (;;) {
-            at = find_bytes(buf, want, PAGE_MAGIC, 4, at);
-            if (at < 0 || at >= proper) break;
-            scan_page(g, buf, want, pos, at);
-            at++;
-        }
-
-        /* Channel descriptors, anchored on the 1.0 they all carry at +100. */
-        at = 0;
-        for (;;) {
-            int64_t start;
-
-            at = find_bytes(buf, want, ONE_DOUBLE, 8, at);
-            if (at < 0) break;
-            start = at - DESC_ONE_OFF;
-            at++;
-            if (start < 0 || start >= proper) continue;
-            if (start + DESC_SIZE > want) continue;
-            {
-                gdb_chan c;
-                int      type, asz;
-
-                memset(&c, 0, sizeof c);
-                if (!name_field_ok(buf + start, c.name)) continue;
-                type = rd_i16(buf + start + DESC_TYPE_OFF);
-                if (!channel_type_ok(type)) continue;
-                asz = rd_i16(buf + start + DESC_ARRAY_OFF);
-                if (asz < 1 || asz > 32767) asz = 1;
-                c.type_code  = type;
-                c.array_size = asz;
-                c.off        = pos + start;
-                push_chan(g, &c);
-            }
-        }
-
-        /* Line descriptors: the same record shape without the 1.0, carrying a
-           line category instead of a channel one. */
-        for (at = 0; at < proper && at + DESC_SIZE <= want; at++) {
-            uint8_t c0 = buf[at];
-            int     cat;
-
-            if (!((c0 >= '0' && c0 <= '9') || (c0 >= 'A' && c0 <= 'Z') ||
-                  (c0 >= 'a' && c0 <= 'z') || c0 == '_'))
-                continue;
-            if (memcmp(buf + at + DESC_ONE_OFF, ONE_DOUBLE, 8) == 0) continue;
-            cat = rd_i16(buf + at + DESC_TYPE_OFF);
-            if (cat != LINE_NORMAL && cat != LINE_GROUP) continue;
-            if (nlcand == lcand_cap) {
-                lcand_cap = lcand_cap ? lcand_cap * 2 : 32;
-                lcand = sc_xrealloc(lcand, (size_t)lcand_cap * sizeof *lcand);
-            }
-            if (!line_name_ok(buf + at, lcand[nlcand].name)) continue;
-            lcand[nlcand].off = pos + at;
-            nlcand++;
-        }
-
-        /* Parameter registry entries: KEY NUL VALUE NUL inside a 256-byte
-           record.  Collected loosely and filtered by alignment afterwards,
-           because the same shape occurs inside ordinary strings. */
-        for (at = 0; at < proper; at++) {
-            int64_t k = 0, v;
-            uint8_t c0 = buf[at];
-
-            if (!((c0 >= 'A' && c0 <= 'Z') || c0 == '_')) continue;
-            if (at > 0 && buf[at - 1] != 0) continue;
-            while (at + k < want && k < 63) {
-                uint8_t c = buf[at + k];
-                if (c == 0) break;
-                if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-                      c == '_' || c == '.'))
-                    { k = -1; break; }
-                k++;
-            }
-            if (k < 2 || at + k >= want || buf[at + k] != 0) continue;
-            v = 0;
-            while (at + k + 1 + v < want && v < 299) {
-                uint8_t c = buf[at + k + 1 + v];
-                if (c == 0) break;
-                if (c < 0x20 || c > 0x7e) { v = -1; break; }
-                v++;
-            }
-            if (v < 1 || at + k + 1 + v >= want || buf[at + k + 1 + v] != 0)
-                continue;
-            if (nregs == regs_cap) {
-                regs_cap = regs_cap ? regs_cap * 2 : 32;
-                regs = sc_xrealloc(regs, (size_t)regs_cap * sizeof *regs);
-            }
-            regs[nregs].off = pos + at;
-            memcpy(regs[nregs].key, buf + at, (size_t)k);
-            regs[nregs].key[k] = 0;
-            memcpy(regs[nregs].val, buf + at + k + 1, (size_t)v);
-            regs[nregs].val[v] = 0;
-            nregs++;
-        }
-
-        pos += proper;
+        scan_pages(g, &w);
+        scan_chans(g, &w);
+        scan_lines(&w, &lines);
+        scan_regs(&w, &regs);
+        pos += w.proper;
     }
 
-    /* Keep the line candidates whose alignment matches the channel table's.
-       Across the corpus this rejects every false positive while keeping every
-       real line; without it, ordinary strings in the file become lines. */
-    if (g->nchans > 0) {
-        /* The line table shares the channel table's 128-byte alignment, and
-           that is what separates a real line record from the same shape
-           occurring by chance inside data: a raw scan finds both, the
-           alignment finds only the first. */
-        unsigned char used[DESC_SIZE];
-
-        memset(used, 0, sizeof used);
-        for (i = 0; i < g->nchans; i++)
-            used[g->chans[i].off % DESC_SIZE] = 1;
-        for (i = 0; i < nlcand; i++) {
-            gdb_line l;
-            if (!used[lcand[i].off % DESC_SIZE]) continue;
-            memset(&l, 0, sizeof l);
-            memcpy(l.name, lcand[i].name, sizeof l.name);
-            push_line(g, &l);
-        }
-    }
-
-    /* Registry entries likewise: keep the dominant 256-byte residue. */
-    if (nregs > 0) {
-        int      best = 0, bestn = 0, r;
-        int     *counts = sc_xcalloc(REG_RECORD_SIZE, sizeof *counts);
-        int      keep = 0;
-
-        for (i = 0; i < nregs; i++) counts[regs[i].off % REG_RECORD_SIZE]++;
-        for (r = 0; r < REG_RECORD_SIZE; r++)
-            if (counts[r] > bestn) { bestn = counts[r]; best = r; }
-        free(counts);
-        for (i = 0; i < nregs; i++)
-            if (regs[i].off % REG_RECORD_SIZE == best) regs[keep++] = regs[i];
-        nregs = keep;
-    }
+    keep_aligned_lines(g, &lines);
+    regs.n = keep_dominant_regs(regs.v, regs.n);
 
 done:
     free(buf);
-    free(lcand);
-    *regs_out = regs;
-    *nregs_out = nregs;
+    free(lines.v);
+    *regs_out = regs.v;
+    *nregs_out = regs.n;
     return rc;
 }
 
