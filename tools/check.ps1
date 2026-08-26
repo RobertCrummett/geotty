@@ -261,6 +261,44 @@ Step "every status message fits the window" {
     (LastLine $out) -match "^ok"
 }
 
+# The manual is read in the same window the status line is, and nothing
+# measured it.
+#
+# msgcheck covers the status messages.  The topics had no check at all, and
+# they are the part that grows: a table of symptoms and remedies indents
+# thirty columns before its second sentence starts, so a paragraph that reads
+# comfortably in a source file can arrive at the panel four columns too wide.
+# Nothing was over when this was written -- the widest topic was 78 exactly
+# and three of them were at 78 -- which is the argument for measuring it
+# rather than the argument against.
+#
+# What it costs when it is wrong: `:h` wraps, and a wrapped line in a table
+# of aligned columns stops looking like a table.
+Step "every help topic fits the window" {
+    $limit = 78
+    $topics = @("agent")            # hidden, so not in the index
+    foreach ($l in (& .\build\rv.exe --help)) {
+        if ($l -match '^\s{4}([a-z]+)\[') { $topics += $Matches[1] }
+    }
+    $worst = 0
+    $where = ""
+    foreach ($topic in $topics) {
+        foreach ($l in (& .\build\rv.exe --help $topic)) {
+            if ($l.Length -gt $worst) { $worst = $l.Length; $where = $topic }
+        }
+    }
+    if ($worst -gt $limit) {
+        # $where, not $topic: the loop variable is left holding whichever
+        # topic happened to be last, which named the wrong one when this
+        # first fired.
+        Write-Host ("   $where" + ": a line of $worst columns") `
+                   -ForegroundColor Red
+    }
+    Write-Host ("$($topics.Count) topics, the widest line $worst columns " +
+                "in $where (limit $limit)")
+    $worst -le $limit -and $topics.Count -gt 20
+}
+
 # A format the program reads and the manual has never heard of.
 #
 # The formats arrive one at a time and the prose does not follow on its own.
