@@ -46,7 +46,7 @@ static const char USAGE[] =
     "                  the frame, once, as the viewer does\n"
     "  --cache MB      tile cache budget (default 256)\n"
     "  --workers N     tile reader threads (default 0, synchronous)\n"
-    "  --gfx BACKEND   also time encoding the frame: kitty, sixel, iterm,\n"
+    "  --gfx BACKEND   also time encoding the frame: sixel, iterm,\n"
     "                  sextant, quadrant or ansi\n"
     "  --colors N      colour depth for the text backends: true, 256 or 16\n"
     "  --ppm FILE      write the last frame\n"
