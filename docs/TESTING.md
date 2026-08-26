@@ -493,6 +493,49 @@ It also checks the two clauses separately, because a rule with an "or" in it
 can be satisfied by the wrong half: a 20-pixel cell never divides by three,
 so an exact picture there is the second clause alone.
 
+### The grid measurements are now a tool, not a transcript
+
+Everything above was measured with scripts written for the occasion and
+thrown away. The numbers went into this file and into `rv --help terminal`,
+where a reader is asked to act on them — and nobody could retake them, which
+makes a measurement an assertion with a number in it. They are all
+measurements of one machine on one day, not properties of the protocols.
+
+`tools\gridcheck.ps1` retakes the lot:
+
+    tools\gridcheck.ps1                    # every text backend, four zooms
+    tools\gridcheck.ps1 -FontSize 12       # a different cell
+    tools\gridcheck.ps1 -Backends sextant
+
+It draws `mkraster --pattern stripes` at one sample per subpixel, photographs
+it through `shot.ps1`, and reduces each capture with `tools\runmeasure.py`,
+which counts run lengths down a column. At font size 10 — a 10×20 cell:
+
+| | 1:1 | 2:1 | 3:1 | 4:1 | 1.41:1 |
+|---|---|---|---|---|---|
+| **ansi** (rv says 1:1) | even, 10 | even, 20 | even, 30 | even, 40 | uneven |
+| **quadrant** (rv says 2:1) | flat | even, 10 | uneven | even, 20 | uneven |
+| **sextant** (rv says 4:1) | uneven | uneven | uneven | **even, 20** | uneven |
+
+**Every even row is a multiple of what `even_zoom` names, and every other row
+is uneven.** That is the whole claim of the last several commits, in one
+table, reproducible.
+
+It is not part of `check.ps1`: it needs a terminal it can open and
+photograph, and takes a couple of minutes.
+
+#### The tool caught itself on its first run
+
+Its first verdict called **sextant at 2:1 even**. It was counting run lengths
+per colour, and that picture's light runs were all 7 and its dark runs all 13
+— perfectly uniform within each colour, and samples of two different heights,
+which is precisely the defect being looked for.
+
+A sample is a run whatever colour it came out, so the count is over the union.
+Worth recording as the second time in this investigation that a measure was
+uniform along the axis it looked at and wrong along the one that mattered —
+the first being the readout probed at pixel centres.
+
 ### The mouse-anchored zoom, photographed at last
 
 The bug that started this investigation was that zooming did not keep the
