@@ -463,9 +463,42 @@ of equal thirds, so within each cell the picture is stretched and squeezed by
 up to a pixel, in a pattern with the period of the character grid. That is a
 subtly uneven grid, and it is the mechanism that survives.
 
-**And there is a remedy the user can apply today: a font size whose cell
-height is a multiple of three.** At 18, 24 and 39 the bands came out exactly
-equal. `:stats` says what the cell is.
+#### And the other axis, which is the half the report actually named
+
+"Shifted up **and over**". The bands above are the vertical half; the columns
+had not been measured at all. Same method, `U+258C` and `U+2590` inking one
+column each:
+
+| font_size | 9 | 10 | 11 | 12 | 14 |
+|---|---|---|---|---|---|
+| cell | 9×18 | 10×20 | 11×22 | 12×24 | 14×28 |
+| columns | **5/4** | 5/5 | **6/5** | 6/6 | 7/7 |
+| rows | 6/6/6 | **7/7/6** | **8/7/7** | 8/8/8 | **10/9/9** |
+
+At font_size 9 the right column is **a fifth narrower** than the left, in
+every cell — a horizontal error larger than any of the vertical ones, and
+invisible to every measurement taken before this one because they all looked
+at rows.
+
+**The remedy, now stated for both axes: a font size whose cell has an even
+width and a height that is a multiple of three.** In this WezTerm,
+`font_size 12` gives a 12×24 cell, which divides on both. `:stats` says what
+your own cell is.
+
+Note what the table shows about the two axes together: of five sizes, one is
+exact on both, two are wrong on one axis, one is wrong on the other, and one
+is wrong on both. Picking a size that fixes the rows can break the columns.
+
+#### Twelve numbers from outside rv
+
+Every other check of this arithmetic compares rv against rv. These twelve
+came off photographs, and all twelve match what `split_sizes` prints — order
+included. `test_split_matches_a_photographed_terminal` pins them.
+
+That the remainder goes to the *earliest* bands is WezTerm's choice, and
+another terminal may make the other one. The test says so, and says what to
+do if such a terminal turns up: stop naming an order, rather than change the
+order named. The multiset is arithmetic; the order is not.
 
 #### What rv says now
 

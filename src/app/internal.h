@@ -112,6 +112,13 @@ void log_stats(sc_app *a);
  * terminal to run.
  */
 
+/* app.c: "7/7/6" -- the sizes a run of `total` pixels comes out as when a
+   grid cuts it into `parts`, largest first.  What makes this worth a test of
+   its own is that the answer is checked against photographs of a real
+   terminal rather than against rv: see
+   test_split_matches_a_photographed_terminal. */
+void split_sizes(char *out, size_t n, int total, int parts);
+
 /* app.c: the backend the automatic choice lands on, given what the terminal
    said and what the environment claims.  The inputs are a device-attributes
    reply, an XTVERSION reply and two environment variables, and every

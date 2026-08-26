@@ -9820,6 +9820,77 @@ static int frame_same(const sc_image *x, const sc_image *y)
  * What is checked is that rv says it, says which axis, and says nothing when
  * the grid divides.
  */
+/* The sizes rv names are the sizes a real terminal drew.
+ *
+ * Every other check of this arithmetic compares rv against rv.  These twelve
+ * numbers came off photographs of WezTerm: one row of a glyph that inks
+ * exactly one band or one column, captured by tools\shot.ps1 and counted
+ * scanline by scanline, at seven font sizes for the rows and five for the
+ * columns.
+ *
+ *     rows     18 -> 6/6/6      20 -> 7/7/6      22 -> 8/7/7
+ *              24 -> 8/8/8      28 -> 10/9/9     39 -> 13/13/13
+ *              43 -> 15/14/14
+ *     columns   9 -> 5/4        10 -> 5/5        11 -> 6/5
+ *              12 -> 6/6        14 -> 7/7
+ *
+ * All twelve match what split_sizes predicts, in order.  That is the claim
+ * worth pinning: the remainder going to the earliest bands is WezTerm's
+ * choice and another terminal may make the other one, but until one is found
+ * that does, this is what the message is describing and it is right.
+ *
+ * If a terminal ever turns up that rounds the other way, this is the test
+ * that should fail, and the fix is to stop naming an order rather than to
+ * change the order named -- the multiset is arithmetic and the order is not.
+ *
+ * The photographs are not in the repository; the numbers are, which is the
+ * part that can be checked without a screen.  tools\glyphcheck.ps1 and the
+ * band and column scripts beside it retake them.
+ */
+static void test_split_matches_a_photographed_terminal(void)
+{
+    static const struct { int total, parts; const char *want; } SEEN[] = {
+        { 18, 3, "6/6/6"    }, { 20, 3, "7/7/6"    }, { 22, 3, "8/7/7"  },
+        { 24, 3, "8/8/8"    }, { 28, 3, "10/9/9"   }, { 39, 3, "13/13/13" },
+        { 43, 3, "15/14/14" },
+        {  9, 2, "5/4"      }, { 10, 2, "5/5"      }, { 11, 2, "6/5"    },
+        { 12, 2, "6/6"      }, { 14, 2, "7/7"      },
+    };
+    const int N = (int)(sizeof SEEN / sizeof SEEN[0]);
+    int i, uneven = 0;
+
+    sc_test_group("the split rv names is the split the terminal drew");
+
+    for (i = 0; i < N; i++) {
+        char got[32];
+
+        split_sizes(got, sizeof got, SEEN[i].total, SEEN[i].parts);
+        if (strcmp(got, SEEN[i].want) != 0)
+            printf("  %d into %d: rv says %s, the photograph says %s\n",
+                   SEEN[i].total, SEEN[i].parts, got, SEEN[i].want);
+        CHECK(strcmp(got, SEEN[i].want) == 0);
+        if (SEEN[i].total % SEEN[i].parts) uneven++;
+    }
+
+    /* And the set is worth having only if most of it is uneven: a table of
+       cells that all divide exactly would agree with any rounding rule at
+       all, including one that put the remainder nowhere. */
+    printf("  %d cells, %d of them uneven\n", N, uneven);
+    CHECK(uneven >= 6);
+
+    /* 12x24 is the one that divides on both axes, and it is the answer to
+       "which font size should I use": at that cell a sextant grid is exact
+       and none of this arises. */
+    {
+        char cols[32], rows[32];
+
+        split_sizes(cols, sizeof cols, 12, 2);
+        split_sizes(rows, sizeof rows, 24, 3);
+        CHECK(strcmp(cols, "6/6") == 0);
+        CHECK(strcmp(rows, "8/8/8") == 0);
+    }
+}
+
 static void test_cell_does_not_divide(void)
 {
     /* The sizes each grid comes out as, not the word "uneven".
@@ -10663,6 +10734,7 @@ void sc_tests_interaction(void)
     test_bands_are_named();
     test_command_history();
     test_undo();
+    test_split_matches_a_photographed_terminal();
     test_cell_does_not_divide();
     test_emitted_stream();
     test_late_capability();

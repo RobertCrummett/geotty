@@ -142,7 +142,7 @@ void probe_view(const sc_app *a, const sc_view *v,
    seven font sizes -- but a terminal that gave it to the last would draw the
    same three sizes in a different order, and it is the sizes that say how
    uneven the grid is. */
-static void split_sizes(char *out, size_t n, int total, int parts)
+void split_sizes(char *out, size_t n, int total, int parts)
 {
     int base = parts > 0 ? total / parts : total;
     int extra = parts > 0 ? total % parts : 0;
