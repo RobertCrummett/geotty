@@ -463,6 +463,36 @@ of equal thirds, so within each cell the picture is stretched and squeezed by
 up to a pixel, in a pattern with the period of the character grid. That is a
 subtly uneven grid, and it is the mechanism that survives.
 
+#### The remedy demonstrated in a real picture, not just in glyphs
+
+Everything above measures glyphs printed on their own. The claim that follows
+from it — that a cell height divisible by three makes rv's *picture* even —
+was still an inference.
+
+`mkraster --pattern stripes` writes a raster that alternates every row.
+Drawn at one sample per subpixel, each character cell gets three bands that
+differ from their neighbours, so a photograph of the terminal becomes a
+measurement of where that terminal put the band boundaries. Nothing else in
+the generator alternates fast enough; the checker's period is sixty-four
+rows.
+
+A column of the picture, run lengths of light and dark down the screen:
+
+| font_size | cell | light runs | dark runs |
+|---|---|---|---|
+| 10 | 10×20 | 6 (×7), 13 (×2) | 14 (×7), 7 (×2) |
+| 12 | 12×24 | **8 (×11)** | **16 (×10)** |
+
+At the divisible cell every run is 8 or 16, and 16 is exactly twice 8 — the
+band structure is uniform to the pixel, across the whole column. At the
+indivisible one the same picture comes out with four different run lengths,
+and 13 is not twice 7.
+
+That is the remedy working, measured through rv and a real terminal rather
+than argued from the glyph tables. It is also the first time in this
+investigation that the reported symptom — a picture whose grid is subtly
+irregular — has been produced and then removed on demand.
+
 #### And the other axis, which is the half the report actually named
 
 "Shifted up **and over**". The bands above are the vertical half; the columns

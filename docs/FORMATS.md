@@ -187,6 +187,7 @@ where the file does.
     build\mkraster.exe --size 4096x4096 --nodata -9999 data\survey.rvr
     build\mkraster.exe --size 65536x65536 --pixel 25 data\huge.rvr
     build\mkraster.exe --pattern xy --type f64 --tile 64 data\exact.rvr
+    build\mkraster.exe --pattern stripes --size 256x256 data\stripes.rvr
 
 `.\tools\mkdata.ps1` writes the standard set the rest of the documentation
 assumes. The `xy` pattern stores `x + y*width`, so every sample can be
