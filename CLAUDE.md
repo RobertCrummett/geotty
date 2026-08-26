@@ -193,6 +193,14 @@ none has been through a week of real use.
 6. **The selection and the a-key's percentiles are still not in a
    session.** A selection cannot be as things stand: `:region` takes no
    coordinates, so there is no command for the file to carry.
+7. **The caret sits on a double-width character rather than after it.**
+   `sc_term_columns` counts characters, and an ideograph is one character
+   and two cells. Bytes are no better; only a width table is right. The
+   status line is safe because it budgets in bytes, which can only
+   under-fill; the command line has no budget. Pinned by the assertion
+   that will fail when somebody fixes it, in `test_command_caret`. Not
+   fixed because no path in `data/` has an ideograph in it, and the
+   accented Latin the caret was built for is already right.
 
 **Not established.** How any of this looks on a terminal that is not one of
 the three; how the mosaic backends read to somebody with impaired colour
@@ -214,6 +222,18 @@ A fixture that trips an early check can never reach a later one, and the
 suite cannot tell you -- only a mutation on the later check can. When a
 fix changes geometry, tests that ask "is anything drawn here" can quietly
 start being satisfied by the new geometry.
+
+And a second shape of the same fault, found the same day. Two mutations
+were written for the command line's caret and reported as caught. They
+were not: re-running them said NOT CAUGHT for both, because the only test
+of the caret's measure asked `sc_term_columns` directly, and neither
+mutation touches that function -- they break `draw.c`'s *use* of it.
+
+Nothing in `check.ps1` re-runs a mutation. `mutcheck` holds each one to
+the source it names, which catches a mutation gone stale, and cannot
+catch a verdict that was never taken. So a mutation file is evidence of
+coverage only as far back as the last time somebody ran it, and a report
+that says "all caught" is not a measurement -- the run is. Run the file.
 
 ## Documentation standard
 

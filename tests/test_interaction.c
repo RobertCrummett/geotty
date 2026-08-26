@@ -2521,6 +2521,35 @@ static void test_command_caret(void)
     CHECK(strstr(buf.data, want) != NULL);
     CHECK(strstr(buf.data, wrong) == NULL);
 
+    /* A known limit, pinned here so that it is a decision rather than a
+       surprise.  A ":e " followed by two ideographs is four characters
+       and eight bytes, and fills *seven* columns, because an ideograph
+       is two cells wide.  sc_term_columns counts characters, so the
+       caret lands in column six while the text ends at column seven:
+       it sits on the last ideograph rather than after it.
+     *
+     * Neither measure available is right.  Bytes would put the caret in
+     * column ten, characters put it in six, and only a table of East
+     * Asian widths puts it in eight, which is where it belongs.  The
+     * status line sidesteps this by budgeting in bytes, which over-counts
+     * and so can only ever under-fill -- see the wide-name case in
+     * test_status_is_live -- but the command line has no budget to
+     * over-count with.
+     *
+     * Not fixed, because fixing it means carrying a width table for a
+     * character no dataset in data/ has in its name, and the accented
+     * Latin this was actually built for is already right.  If a survey
+     * ever arrives with an ideograph in its path, this is the assertion
+     * that will fail and this comment is what to do about it: give
+     * sc_term_columns and sc_term_put_clipped one shared width rule.
+     */
+    snprintf(a.cmdline, sizeof a.cmdline, "e \xe6\x97\xa5\xe6\x9c\xac");
+    sc_buf_clear(&buf);
+    draw_status(&a, &buf);
+    sc_buf_append(&buf, "", 1);
+    snprintf(want, sizeof want, "\x1b[%d;6H", a.term.rows);
+    CHECK(strstr(buf.data, want) != NULL);     /* the limit, not the ideal */
+
     /* Longer than the window, which is easy to type now that Tab completes
        a path.  The row is clipped with a marker and the caret belongs on
        the marker rather than in a column the terminal does not have. */
