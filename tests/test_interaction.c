@@ -3087,7 +3087,7 @@ static void test_readout_matches_the_picture(void)
         CHECK(sc_app_command(&a, cmd) == 0);
         draw_frame(&a);
 
-        vals = (float *)malloc((size_t)a.img.w * a.img.h * sizeof *vals);
+        vals = (float *)malloc((size_t)a.view.w * a.view.h * sizeof *vals);
         if (!vals) { CHECK(0); sc_app_close(&a); return; }
 
         for (z = 0; z <= 7; z++) {
@@ -3105,17 +3105,29 @@ static void test_readout_matches_the_picture(void)
                do anything with. */
             stride = (double)((int64_t)1 << sc_view_level(&a.view,
                                                           a.raster->nlevels));
-            sc_render_values(vals, NULL, a.img.w, a.img.h, a.cache,
+            /* At the view's size, not whatever draw_frame last left the
+               image at.  For a backend that scales to cells -- iterm --
+               draw_frame may render a half-size image while the view is
+               moving and put the fine view straight back, so img and view
+               disagree until the next full frame.  The readout answers for
+               the view, so the picture it is compared against has to be the
+               view's too, or this measures a coarse frame against a fine
+               readout and reports it as a disagreement.  That is what it did:
+               110 failures, intermittently, and reliably under the sanitiser
+               because everything there is slow enough to trigger a coarse
+               frame every time. */
+            sc_image_resize(&a.img, a.view.w, a.view.h);
+            sc_render_values(vals, NULL, a.view.w, a.view.h, a.cache,
                              a.raster, &a.view);
 
             /* A grid over the frame rather than every pixel: iterm is
                800x480, and the answer is the same shape everywhere. */
-            step_x = a.img.w / 17 + 1;
-            step_y = a.img.h / 11 + 1;
-            for (py = 0; py < a.img.h; py += step_y) {
-                for (px = 0; px < a.img.w; px += step_x) {
+            step_x = a.view.w / 17 + 1;
+            step_y = a.view.h / 11 + 1;
+            for (py = 0; py < a.view.h; py += step_y) {
+                for (px = 0; px < a.view.w; px += step_x) {
                     sc_readout ro;
-                    float      want = vals[(size_t)py * a.img.w + px];
+                    float      want = vals[(size_t)py * a.view.w + px];
                     double     off;
 
                     a.probe_from_mouse = 1;

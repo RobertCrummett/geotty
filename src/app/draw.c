@@ -731,7 +731,20 @@ void probe_readout(sc_app *a, int wait, sc_readout *r)
         double syp = a->probe_from_mouse ? a->probe_sy : a->view.h * 0.5;
         double ox, oy, step_x, step_y;
 
-        sc_render_pixel_origin(&pv, level, a->img.w, a->img.h,
+        /* The view's dimensions, not the image's.  They are the same for
+           every frame drawn at full resolution and differ for a coarse one,
+           where draw_frame renders into a half-size image and puts the fine
+           view straight back -- so between that render and the next, img is
+           half and view is whole.
+         *
+           The view is the right one: it is the view the user is told about,
+           and the readout has to agree with the bounds check a few lines
+           below, which asks about the point in view coordinates.  Reading
+           the image here made the two disagree at the edge of a coarse
+           frame, and the readout said "--" over pixels the picture had
+           drawn.  Intermittent, because whether a frame is coarse depends on
+           how long the last one took. */
+        sc_render_pixel_origin(&pv, level, pv.w, pv.h,
                                &ox, &oy, &step_x, &step_y);
         lx = (int64_t)floor(ox + floor(sxp) * step_x);
         ly = (int64_t)floor(oy + floor(syp) * step_y);
