@@ -98,7 +98,23 @@ static void print_help(const char *topic)
                 sc_help_ambiguity(line, (int)sizeof line, topic, amb, namb);
                 errf("rv: %s\n", line);
             } else {
-                errf("rv: no help for %s\n", topic);
+                /* The same guess a mistyped colormap gets.  Hidden topics
+                   are left out: a suggestion is an advertisement, and they
+                   answer only to their exact name on purpose. */
+                const char *names[48];
+                const char *near;
+                int i, nt, k = 0;
+                const sc_help_topic *all = sc_help_table(&nt);
+
+                for (i = 0; i < nt && k < (int)(sizeof names /
+                                                sizeof names[0]); i++)
+                    if (!all[i].hidden) names[k++] = all[i].name;
+                near = sc_nearest_name(topic, names, k);
+                if (near)
+                    errf("rv: no help for %s -- did you mean %s?\n",
+                         topic, near);
+                else
+                    errf("rv: no help for %s\n", topic);
                 fprintf(stderr, "    rv --help   lists every topic\n");
             }
             sc_buf_free(&out);
@@ -494,8 +510,8 @@ int main(int argc, char **argv)
 
         memset(&text, 0, sizeof text);
         if (sc_app_print(&app, cfg.prints[i], &text) != 0) {
-            errf("rv: --print %s: try value, position, level, "
-                 "status, info, stats or messages\n",
+            errf("rv: --print %s: try value, position, level, status, "
+                 "info, stats, messages or evenzoom\n",
          cfg.prints[i]);
             sc_buf_free(&text);
             sc_app_close(&app);

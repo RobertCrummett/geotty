@@ -832,7 +832,7 @@ static int parse_double(const char *s, double *out)
 static int open_help(sc_app *a, const char *topic)
 {
     const char *amb[12];
-    int         namb = 0, i;
+    int         namb = 0;
 
     a->help_top = 0;
     a->help_which = NULL;
@@ -861,7 +861,6 @@ static int open_help(sc_app *a, const char *topic)
         a->help_which = t;
         a->help_kind = SC_HELP_TOPIC;
     }
-    (void)i;
 
     render_help(a);
     a->panel = SC_PANEL_HELP;
@@ -1228,7 +1227,7 @@ static int cmd_grid(sc_app *a, const char *verb, const char *rest)
         else         status(a, "grid off");
         return 0;
     }
-    if (strcmp(rest, "labels") == 0 || strcmp(rest, "label") == 0) {
+    if (strcmp(rest, "labels") == 0) {
         a->grid_label = !a->grid_label;
         a->dirty = 1;
         /* Says so when there is no grid to label.  This is the only grid
@@ -1410,10 +1409,15 @@ static int cmd_hillshade(sc_app *a, const char *verb, const char *rest)
     if (strcmp(rest, "off") == 0)        a->shade = SC_SHADE_OFF;
     else if (strcmp(rest, "grey") == 0 ||
              strcmp(rest, "gray") == 0)  a->shade = SC_SHADE_GREY;
-    else if (strcmp(rest, "on") == 0 ||
-             strcmp(rest, "blend") == 0) a->shade = SC_SHADE_BLEND;
+    else if (strcmp(rest, "on") == 0)    a->shade = SC_SHADE_BLEND;
     else if (!*rest)
-        a->shade = a->shade ? SC_SHADE_OFF : SC_SHADE_BLEND;
+        /* The key spelled out: `s` cycles three states and the topic says
+           the bare command is the same three, so it is.  It used to toggle
+           off and lit colour only, which made the manual a liar about the
+           long form of exactly the key it points at. */
+        a->shade = a->shade == SC_SHADE_OFF   ? SC_SHADE_BLEND
+                 : a->shade == SC_SHADE_BLEND ? SC_SHADE_GREY
+                                              : SC_SHADE_OFF;
     else {
         status(a, "hillshade on | off | grey | az DEG | alt DEG | z N");
         return -1;
@@ -1536,7 +1540,11 @@ static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
         }
         if (strcmp(verb, "ds") == 0) {
             double v;
-            if (parse_double(rest, &v) != 0 || v < 1 || v > a->nds) {
+            /* Whole numbers only: `ds 2.7` used to show dataset 2, which
+               is a command doing most of what was typed -- worse than
+               refusing, because the typo goes unnoticed. */
+            if (parse_double(rest, &v) != 0 || v < 1 || v > a->nds ||
+                v != floor(v)) {
                 status(a, "dataset must be between 1 and %d", a->nds);
                 return -1;
             }
@@ -1690,6 +1698,14 @@ static int cmd_scale(sc_app *a, const char *verb, const char *rest)
     if (strcmp(verb, "cmap") == 0) {
         const sc_colormap *cm;
 
+        /* Bare, it answers like the other setting commands do.  It used to
+           fall through to "unknown colormap:" with nothing after the colon,
+           which is a complaint about a name nobody typed. */
+        if (!*rest) {
+            status(a, "cmap %s%s   (:h display)", a->cmap->name,
+                   a->invert ? ", inverted" : "");
+            return 0;
+        }
         if (strcmp(rest, "next") == 0) { handle_char(a, 'c', 0); return 0; }
         if (strcmp(rest, "prev") == 0) { handle_char(a, 'C', 0); return 0; }
 
@@ -1937,7 +1953,7 @@ static int cmd_move(sc_app *a, const char *verb, const char *rest)
         int steps, key = word_key(rest, NAMES, "hjkl", 1, &steps);
 
         if (!key) {
-            status(a, "usage: pan left|down|up|right [STEPS]");
+            status(a, "usage: pan left|down|up|right [STEPS]   (h j k l do too)");
             return -1;
         }
         /* A count, not a repeat: the motion keys take one, and a hundred
@@ -2165,10 +2181,12 @@ static int cmd_meta(sc_app *a, const char *verb, const char *rest)
         return 0;
     }
     if (strcmp(verb, "crs") == 0) {
-        int want_latlon = strcmp(rest, "latlon") == 0 ||
-                          strcmp(rest, "lonlat") == 0 ||
-                          strcmp(rest, "degrees") == 0 ||
-                          strcmp(rest, "wgs84") == 0;
+        /* Two words, the two the manual teaches.  There were four synonyms
+           for the first and a second word for the second, none documented,
+           each a spelling somebody would have to discover by guessing --
+           and a guess that works is worse than one that is corrected,
+           because it gets typed into scripts. */
+        int want_latlon = strcmp(rest, "latlon") == 0;
 
         if (!*rest) {
             status(a, "%s%s%s", a->raster->crs[0] ? a->raster->crs : "no CRS",
@@ -2176,8 +2194,7 @@ static int cmd_meta(sc_app *a, const char *verb, const char *rest)
                    a->proj.kind != SC_PROJ_NONE ? a->proj.name : "");
             return 0;
         }
-        if (!want_latlon && strcmp(rest, "file") != 0 &&
-            strcmp(rest, "native") != 0) {
+        if (!want_latlon && strcmp(rest, "file") != 0) {
             status(a, "crs latlon | file");
             return -1;
         }
@@ -2684,14 +2701,31 @@ int sc_app_command(sc_app *a, const char *line)
 
         if (!cd) {
             if (namb > 0) {
-                char list[160];
-                int  i, k = 0;
-                for (i = 0; i < namb && k < (int)sizeof list - 12; i++)
-                    k += snprintf(list + k, sizeof list - (size_t)k, "%s%s",
-                                  i ? ", " : "", amb[i]);
-                status(a, "%s is ambiguous: %s", verb, list);
+                /* The one place this sentence is composed; see
+                   sc_help_ambiguity for why one candidate reads
+                   differently from several. */
+                char line[160];
+                sc_help_ambiguity(line, (int)sizeof line, verb, amb, namb);
+                status(a, "%s", line);
             } else {
-                status(a, "unknown command: %s   (:h commands)", verb);
+                /* The same guess the colormap and backend names get: a
+                   mistyped command is the commonest way to arrive here,
+                   and the table is right there to compare against. */
+                const char *names[64];
+                const sc_cmd_doc *tbl;
+                const char *near;
+                int i, n;
+
+                tbl = sc_cmd_table(&n);
+                if (n > (int)(sizeof names / sizeof names[0]))
+                    n = (int)(sizeof names / sizeof names[0]);
+                for (i = 0; i < n; i++) names[i] = tbl[i].name;
+                near = sc_nearest_name(verb, names, n);
+                if (near)
+                    status(a, "unknown command: %s -- did you mean %s?",
+                           verb, near);
+                else
+                    status(a, "unknown command: %s   (:h commands)", verb);
             }
             return -1;
         }

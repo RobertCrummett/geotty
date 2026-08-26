@@ -125,7 +125,13 @@ def check(lines, tmp, seen):
 
         needs_terminal = not any(
             a in ("--print", "--render", "--help", "--version") for a in args)
-        want_fail = any("nosuch" in a for a in args)
+        # A typo behind --keys is not a failure -- the complaint goes to the
+        # message ring, which is the behaviour such an example demonstrates.
+        # The old rule expected any line with `nosuch` in it to exit nonzero,
+        # and the --keys example only satisfied it by accident: unquoted, its
+        # `nosuch` was read as a dataset that could not be opened.
+        want_fail = any("nosuch" in a and (k == 0 or args[k - 1] != "--keys")
+                        for k, a in enumerate(args))
 
         shown = " ".join(('"%s"' % a) if " " in a else a for a in args)
         r = subprocess.run([rv] + args, capture_output=True, text=True)
@@ -188,6 +194,95 @@ def check(lines, tmp, seen):
     return ran, skipped, bad, compared
 
 
+def command_examples():
+    """The per-command examples out of help.c's CMDS table.
+
+    Every command documents one `:example`, and until this ran them nobody
+    did: the `:syntax` entry carried `:mo magnetic` -- its example from
+    before the command was renamed -- which resolves to `:mode` and is
+    refused.  The rv-line runner above never sees them, because they are
+    commands rather than command lines.
+
+    Read out of the C rather than out of `rv --help commands`, because in
+    that output an example line and a command line are the same shape and
+    a parse that guesses which is which would go quietly blind.  The slice
+    is the same one check.ps1 uses for the dispatch comparison.
+    """
+    with io.open(os.path.join("src", "app", "help.c"), encoding="utf-8") as f:
+        text = f.read()
+    start = text.index("static const sc_cmd_doc CMDS[] = {")
+    table = text[start:text.index("\n};", start)]
+    table = re.sub(r"/\*.*?\*/", "", table, flags=re.S)
+    out = []
+    for entry in re.findall(r"\{(.*?)\}\s*,", table, flags=re.S):
+        lits = [l.encode().decode("unicode_escape")
+                for l in re.findall(r'"((?:[^"\\]|\\.)*)"', entry)]
+        if len(lits) >= 2:
+            out.append((lits[0], lits[-1]))
+    return out
+
+
+# What an example may assume.  A command that needs two datasets, a mark, or
+# something to undo is not wrong for saying so; each example passes if any
+# one of these arrangements accepts it.  The order is weakest first, so the
+# report names the least machinery the example actually needs.
+#
+# The change behind :undo is made with --keys, not --cmd, and that is a
+# fact about rv and not about this harness: a --cmd is setup, run outside
+# the event loop, and takes no undo step -- only what is done by key events
+# can be undone.  Discovered here, when a --cmd preamble left :undo with
+# nothing to undo in every context.
+def command_contexts():
+    survey = os.path.abspath("data/survey.rvr")
+    return [
+        ("one dataset",     [survey], []),
+        ("three datasets",  [survey, os.path.abspath("data/small.rvr"),
+                             os.path.abspath("data/xy.rvr")], []),
+        ("a mark set",      [survey], ["--cmd", "mark a"]),
+        ("a change made",   [survey], ["--keys", ":cmap magma\\r"]),
+        ("a change undone", [survey],
+                            ["--keys", ":cmap magma\\r", "--keys", "u"]),
+        ("two bands",       [os.path.abspath("data/flight.shp")], []),
+    ]
+
+
+def check_commands(tmp):
+    """Runs each :example.  Returns (ran, failed)."""
+    ran = bad = 0
+    contexts = command_contexts()
+
+    # `:open`'s example names a file; give it one.  The reader dispatches on
+    # content, so an .rvr behind a .tif name still demonstrates the command.
+    shutil.copyfile(os.path.abspath("data/survey.rvr"),
+                    os.path.join(tmp, "survey2.tif"))
+
+    for name, example in command_examples():
+        if not example.startswith(":"):
+            print("  FAIL  %-12s example %r is not a :command"
+                  % (name, example))
+            bad += 1
+            continue
+        ran += 1
+        passed = None
+        last = ""
+        for where, files, pre in contexts:
+            args = [rv] + pre
+            args += ["--cmd", example[1:], "--print", "status"] + files
+            r = subprocess.run(args, capture_output=True, text=True, cwd=tmp)
+            last = (r.stderr or r.stdout).strip()
+            if r.returncode == 0:
+                passed = where
+                break
+        if passed:
+            note = "" if passed == "one dataset" else "  (%s)" % passed
+            print("  ok    %-12s %s%s" % (name, example, note))
+        else:
+            bad += 1
+            print("  FAIL  %-12s %s" % (name, example))
+            print("        %s" % last[:160])
+    return ran, bad
+
+
 tmp = tempfile.mkdtemp(prefix="rvexample")
 total = skipped = bad = compared = 0
 seen = set()
@@ -209,6 +304,13 @@ try:
         skipped += b
         bad += c
         compared += d
+    print("  -- the command table")
+    a, c = check_commands(tmp)
+    if a == 0:
+        sys.exit("found no :examples in the command table -- the extraction "
+                 "is broken, not the examples")
+    total += a
+    bad += c
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
@@ -224,6 +326,6 @@ if bad:
 if compared == 0:
     sys.exit("no example both configures and draws, so nothing was compared "
              "-- the extraction is broken, not the examples")
-print("ok -- all %d examples in the manual and README run (%d skipped), and "
-      "the %d that set something up all changed the picture"
+print("ok -- all %d examples in the manual, README and command table run "
+      "(%d skipped), and the %d that set something up all changed the picture"
       % (total, skipped, compared))

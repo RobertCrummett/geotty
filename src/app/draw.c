@@ -1464,7 +1464,8 @@ static void draw_help(sc_app *a, sc_buf *out)
 
         if (a->help_top + rows < a->help_lines)
             snprintf(foot, sizeof foot,
-                     "  -- more --  j k scroll, Ctrl-F/B page, q closes  "
+                     "  -- more --  j k scroll, Ctrl-F/B page, g G ends, "
+                     "q closes  "
                      "(%d/%d)", a->help_top + rows, a->help_lines);
         else
             snprintf(foot, sizeof foot,

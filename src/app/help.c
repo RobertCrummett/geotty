@@ -18,7 +18,13 @@
    derived: deriving it would mean every new command silently changed what an
    old abbreviation meant.  tests/test_interaction.c asserts that each one
    still resolves, so adding a colliding command fails the build rather than
-   surprising somebody a month later. */
+   surprising somebody a month later.
+ *
+   Where several commands share a front, the shared letters belong to one of
+   them, chosen: the resolver only offers a command once the typed length
+   reaches its own least, so :b is bar because bar says 1 and band says 3 --
+   precedence by the more used command, not refusal.  Every single letter
+   that begins any command resolves to something. */
 static const sc_cmd_doc CMDS[] = {
 {"help",  1, "[TOPIC]",     "open the manual, at a topic if you name one",
                             ":h motion"},
@@ -48,21 +54,21 @@ static const sc_cmd_doc CMDS[] = {
 {"swipe", 1, "[on|off|F]",  "compare two datasets across a line",
                             ":swipe 0.5"},
 {"diff",  2, "[on|off]",    "show one dataset minus the next",        ":diff"},
-{"ternary", 3, "[on|off]",  "three datasets as one colour image",
+{"ternary", 1, "[on|off]",  "three datasets as one colour image",
                             ":ter on"},
 {"hillshade", 3, "[on|off|grey]",
                             "light the surface from a low sun -- s",
                             ":hil az 45"},
-{"goto",  2, "X Y",         "centre on a position, degrees or file units",
+{"goto",  1, "X Y",         "centre on a position, degrees or file units",
                             ":goto 27.3S 147.3E"},
 {"gfx",   2, "[BACKEND]",   "which backend draws; auto goes back to the\n                             chosen one",
                             ":gfx quadrant"},
 {"full",  2, "",            "colour range back to the dataset's own",
                             ":full"},
-{"fit",   2, "",            "frame the whole dataset",                ":fit"},
+{"fit",   1, "",            "frame the whole dataset",                ":fit"},
 {"colors", 3, "[true|256|16]", "how many colours to ask the terminal for",
                             ":col 256"},
-{"cmap",  2, "NAME",        "colormap by name -- c cycles  (:h display)",
+{"cmap",  1, "[NAME]",      "colormap by name -- c cycles  (:h display)",
                             ":cmap viridis"},
 {"crs",   2, "[latlon|file]", "the file's system, or the readout's",
                             ":crs latlon"},
@@ -78,19 +84,19 @@ static const sc_cmd_doc CMDS[] = {
                             ":frame origin 500000 7000000"},
 {"cell",  2, "[WxH]",       "pixels per cell, when the terminal is wrong",
                             ":cell 10x20"},
-{"bar",   3, "[on|off]",    "the colour scale down the side",         ":bar"},
+{"bar",   1, "[on|off]",    "the colour scale down the side",         ":bar"},
 {"hist",  2, "[on|off]",    "the distribution of what is on screen",  ":hist"},
 {"band",  3, "N|next|prev", "band of a multi-band file -- Ctrl-N, Ctrl-P",
                             ":ban next"},
 {"line",  2, "[on|off]",    "the selection line -- V   (:h region)",
                             ":li on"},
-{"log",   2, "[FILE]",      "where diagnostics go, or start writing them",
+{"log",   1, "[FILE]",      "where diagnostics go, or start writing them",
                             ":log rv.log"},
 {"mode",  2, "[NAME]",      "what the keys mean: move, look, region, line",
                             ":mode look"},
-{"syntax", 3, "[KIND]",    "survey kind: radiometric, magnetic, gravity",
-                            ":mo magnetic"},
-{"messages", 3, "",        "every status message so far, scrollable",
+{"syntax", 2, "[KIND]",    "survey kind: radiometric, magnetic, gravity",
+                            ":sy magnetic"},
+{"messages", 2, "",        "every status message so far, scrollable",
                             ":mes"},
 {"stats", 2, "",           "what the cache and the terminal are doing",
                             ":st"},
@@ -98,7 +104,7 @@ static const sc_cmd_doc CMDS[] = {
 /* The long forms.  Each is the key beside it, spelled out: same behaviour,
    two spellings, one implementation.  A script and a reader get the sentence;
    the hands get the letter. */
-{"normal", 3, "KEYS",      "run a key sequence as though it were typed",
+{"normal", 2, "KEYS",      "run a key sequence as though it were typed",
                             ":nor 10jv5l5ja"},
 {"pan",   2, "DIR [N]",    "left, down, up or right -- h j k l",
                             ":pa right 10"},
@@ -226,8 +232,9 @@ static const sc_help_topic TOPICS[] = {
 "\n"
 "@KEYS@\n"
 "Shift changes what a key does; it never means the same thing with a bigger\n"
-"number in it.  That is why there is no H, J, K or L: distance is a count,\n"
-"10j, and `.` repeats.  Where shift is bound it does something else --  c\n"
+"number in it.  That is why there is no H, J or K: distance is a count,\n"
+"10j, and `.` repeats -- and L is taken, but for look mode, not for a\n"
+"bigger l.  Where shift is bound it does something else --  c\n"
 "and C go opposite ways through the colormaps, a and A are two different\n"
 "ways to choose a contrast range, and shift-arrow moves by a page, which is\n"
 "a unit rather than a multiple.\n"
@@ -260,9 +267,9 @@ static const sc_help_topic TOPICS[] = {
 "steps in.  Zoom keeps the point under the mouse fixed if the mouse is over\n"
 "the image, and the centre of the view otherwise.\n"
 "\n"
-"gg frames the whole dataset.  G goes to 1:1, one raster sample per screen\n"
-"pixel, which is the scale at which you are seeing the real data rather\n"
-"than a resampling of it.\n"
+"gg frames the whole dataset; so does Home.  G goes to 1:1, one raster\n"
+"sample per screen pixel, which is the scale at which you are seeing the\n"
+"real data rather than a resampling of it.\n"
 "\n"
 "The status line names the scale the way everybody writes one: 4:1 is four\n"
 "screen pixels to a sample, 1:44.5 is forty-four samples to a pixel.  The\n"
@@ -596,6 +603,7 @@ static const sc_help_topic TOPICS[] = {
 "\n"
 "    :conto[ur]          on, then off\n"
 "    :contour 25         every 25, and on\n"
+"    :contour interval 25   the same, spelled out\n"
 "    :contour base 100   a level that is always a line\n"
 "    :contour index 5    every fifth line heavier\n"
 "    :contour auto       choose the interval from the view, and on\n"
@@ -804,7 +812,7 @@ static const sc_help_topic TOPICS[] = {
 "    L           into look mode\n"
 "    h  l        narrow, widen the range\n"
 "    j  k        shift it down, up\n"
-"    d           cycle linear, equal-area, logarithmic\n"
+"    D           cycle linear, equal-area, logarithmic\n"
 "    L           back to moving\n"
 "\n"
 "Only those five keys are taken.  c, C, i, a, A, s and : fall through and\n"
@@ -991,7 +999,9 @@ static const sc_help_topic TOPICS[] = {
 "zoom, the colour scale, the overlays, which dataset is showing.  What it\n"
 "does not cover is the datasets themselves -- :open, :close and :band are\n"
 "structural, each owning a reader and a cache, and putting one back is not\n"
-"a matter of remembering numbers.  Nothing undoes :q.\n"},
+"a matter of remembering numbers.  Session machinery -- :cell, :gfx,\n"
+":colors, :log -- is not the picture and is not covered either.  Nothing\n"
+"undoes :q.\n"},
 
 {"commands", 3, "The command line",
 "`:` opens it.  Enter runs, Escape abandons, Backspace on an empty line\n"
@@ -1015,9 +1025,10 @@ static const sc_help_topic TOPICS[] = {
 "have meant rather than guessing.\n"
 "\n"
 "@COMMANDS@\n"
-"The abbreviation is the first few characters shown in bold above; :ban is\n"
-"band and :bar is bar, because three characters are needed to tell them\n"
-"apart.\n"},
+"The brackets mark what may be left off: :ba[nd] means :ban is enough.\n"
+"Where two commands share a front the shared letters belong to one of\n"
+"them -- :b is bar, and :band spells its three -- chosen once, in the\n"
+"table, so an abbreviation never changes meaning when a command lands.\n"},
 
 {"options", 1, "Command-line options",
 "    rv [options] FILE...\n"
@@ -1057,7 +1068,8 @@ static const sc_help_topic TOPICS[] = {
 "    --render FILE.png   write one frame and exit; no terminal needed\n"
 "    --size WxH          pixel size for --render, default 1200x800; at\n"
 "                        least 8x8 and at most 268 megapixels\n"
-"    --help [TOPIC]      print this manual, or one topic of it, and exit\n"
+"    --help [TOPIC]      print this manual, or one topic of it, and exit;\n"
+"                        -h is the same\n"
 "    --version           what this is, on one line, and exit\n"
 "\n"
 "  From a script\n"
@@ -1185,7 +1197,8 @@ static const sc_help_topic TOPICS[] = {
 "Nothing in one is on a grid, so opening it grids it: readings are binned\n"
 "into cells at the survey's own along-line sample spacing, cells holding\n"
 "more than one reading are averaged, and cells holding none take the\n"
-"nearest reading within four cells.  Past that they stay empty, because\n"
+"mean of their neighbours within four cells, nearest ring first.  Past\n"
+"that they stay empty, because\n"
 "empty is what they are.  That is a quick look and a way to read values\n"
 "off the lines; it is not a gridding anybody should contour, and nothing\n"
 "here pretends otherwise.  `I` says what cell size was chosen.\n"
@@ -1685,6 +1698,10 @@ static const sc_help_topic TOPICS[] = {
 "        instead: --print WHAT writes an answer and --render FILE.png\n"
 "        writes a picture\n"
 "\n"
+"The wording names the stream it found -- redirect input as well and it\n"
+"says so of both -- but every variant names --print and --render, which\n"
+"is the part a program should match on if it must.\n"
+"\n"
 "  Exit status\n"
 "\n"
 "    0   it did what was asked\n"
@@ -1726,20 +1743,29 @@ static const sc_help_topic TOPICS[] = {
 "    info       size, tiling, nodata, CRS, extent\n"
 "    stats      cache, terminal, frames\n"
 "    messages   what the status line said and lost\n"
+"    evenzoom   the N of N:1 at which samples draw evenly  (:h options)\n"
 "\n"
 "    rv --zoom 1 --cmd \"goto 602400 6897600\" --print value survey.rvr\n"
-"    36.9316\n"
+"    36.9591\n"
 "\n"
 "    rv --zoom 1 --cmd \"goto 602400 6897600\" --print position survey.rvr\n"
-"    602400.00 6897600.00\n"
+"    602425.00 6897525.00\n"
+"\n"
+"    rv --zoom 1 --cmd \"goto 500025 6999975\" --print value survey.rvr\n"
+"    nodata\n"
 "\n"
 "    rv --zoom 1 --cmd \"goto 0 0\" --print value survey.rvr\n"
-"    nodata\n"
+"    --\n"
+"\n"
+"nodata is a reading the survey did not take; -- is outside the survey\n"
+"altogether.\n"
 "\n"
 "value, position and level are one answer with no sentence around them,\n"
 "which is what something parsing the output wants.  A place with no value\n"
 "reads as a word rather than a number, so an answer can never be mistaken\n"
-"for a reading.\n"
+"for a reading.  The position names the centre of the sample that\n"
+"answered, not the point that was asked about -- which is why the answer\n"
+"above does not echo the goto.\n"
 "\n"
 "  Drawing\n"
 "\n"
@@ -1750,6 +1776,10 @@ static const sc_help_topic TOPICS[] = {
 "two runs compared byte for byte to see whether anything changed.  The\n"
 "one exception says so on standard error: a tile cache too small to hold\n"
 "the view never settles, and a larger --cache is the remedy.\n"
+"\n"
+"When the picture is written, its path is echoed to standard output --\n"
+"after any --print answers -- so a script can pick up exactly the file\n"
+"it asked for.\n"
 "\n"
 "  Reading a value rather than an average\n"
 "\n"
@@ -1786,9 +1816,10 @@ static const sc_help_topic TOPICS[] = {
 "\n"
 "    rv --render c.png --cmd \"contour 10 | contour index 5\" survey.rvr\n"
 "\n"
-"A labelled grid in the file own units:\n"
+"A labelled grid in the file own units -- labels come on with the grid,\n"
+"and `grid labels` is the toggle that takes them off:\n"
 "\n"
-"    rv --render g.png --cmd \"grid 20000 | grid labels\" survey.rvr\n"
+"    rv --render g.png --cmd \"grid 20000\" survey.rvr\n"
 "\n"
 "The statistics of a rectangle, with no picture at all:\n"
 "\n"
@@ -1817,9 +1848,9 @@ static const sc_help_topic TOPICS[] = {
 "at.  A file caught mid-write is not shown -- the reload waits for the\n"
 "writing to stop, and refuses one shorter than its own header claims.\n"
 "\n"
-"A dataset with no coordinate system says so rather than inventing one,\n"
-"and a position outside the raster prints two dashes rather than a\n"
-"number.\n"
+"A dataset with no coordinate system says so rather than inventing one.\n"
+"Outside the raster, --print value answers `--` and --print position\n"
+"still answers coordinates -- a place with no reading is still a place.\n"
 "\n"
 "--print stats reports on the cache and the frames, and has nothing to\n"
 "report until something has been drawn.  Ask for a picture first, or\n"
@@ -1833,9 +1864,11 @@ static const sc_help_topic TOPICS[] = {
 "photograph of a terminal.\n"
 "\n"
 "Messages are kept even when the status line has moved on, so a run that\n"
-"did something surprising can be asked what it said:\n"
+"did something surprising can be asked what it said.  The \\r matters: a\n"
+"typed `:` line runs on Enter, and a sequence that ends before Enter is\n"
+"abandoned, exactly as it would be at the keyboard:\n"
 "\n"
-"    rv --keys :cmap nosuch --print messages survey.rvr\n"
+"    rv --keys \":cmap nosuch\\r\" --print messages survey.rvr\n"
 "\n"
 "  Every command\n"
 "\n"
@@ -1944,6 +1977,14 @@ void sc_help_ambiguity(char *out, int outsz, const char *typed,
     int i, k;
 
     if (outsz < 1) return;
+    /* One candidate is not an ambiguity, it is an abbreviation cut too
+       short: "t is ambiguous: ternary" told the user two things and both
+       were wrong.  Say what it is short of and how much is enough. */
+    if (namb == 1) {
+        snprintf(out, (size_t)outsz, "%s is short for %s -- more letters",
+                 typed, amb[0]);
+        return;
+    }
     k = snprintf(out, (size_t)outsz, "%s is ambiguous: ", typed);
     if (k < 0 || k >= outsz) { out[outsz - 1] = 0; return; }
     for (i = 0; i < namb && k < outsz - 1; i++)

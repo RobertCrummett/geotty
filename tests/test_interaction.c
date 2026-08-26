@@ -8336,24 +8336,59 @@ static void test_help(void)
             CHECK(strcmp(cmds[i].name, cmds[j].name) != 0);
     }
 
-    /* Ambiguity is reported rather than guessed. */
+    /* Every single letter that begins any command resolves to something,
+       and to the command the table chose: shared letters are precedence,
+       not refusal.  This sweep is what turns adding a colliding one-letter
+       claim into a build failure instead of a changed habit. */
+    {
+        static const struct { const char *typed, *means; } LETTERS[] = {
+            { "a", "auto" },  { "b", "bar" },   { "c", "cmap" },
+            { "d", "ds" },    { "f", "fit" },   { "g", "goto" },
+            { "h", "help" },  { "i", "info" },  { "j", "jump" },
+            { "l", "log" },   { "m", "mark" },  { "n", "next" },
+            { "o", "open" },  { "p", "prev" },  { "q", "quit" },
+            { "r", "range" }, { "s", "swipe" }, { "t", "ternary" },
+            { "u", "undo" },  { "w", "write" }, { "z", "zoom" },
+        };
+        int k, nl = (int)(sizeof LETTERS / sizeof LETTERS[0]);
+
+        for (k = 0; k < nl; k++) {
+            const sc_cmd_doc *got =
+                sc_cmd_resolve(LETTERS[k].typed, NULL, NULL, 0);
+
+            if (!got || strcmp(got->name, LETTERS[k].means) != 0)
+                printf("  %s resolves to %s, wanted %s\n", LETTERS[k].typed,
+                       got ? got->name : "nothing", LETTERS[k].means);
+            CHECK(got && strcmp(got->name, LETTERS[k].means) == 0);
+        }
+        /* And the sweep is complete: a letter not in the list above begins
+           no command at all, so a new command starting with e, k, v, x or
+           y has to claim its letter here or fail. */
+        for (i = 0; i < n; i++) {
+            char first[2] = { cmds[i].name[0], 0 };
+
+            for (k = 0; k < nl; k++)
+                if (strcmp(LETTERS[k].typed, first) == 0) break;
+            if (k == nl)
+                printf("  %s begins with a letter the sweep does not know\n",
+                       cmds[i].name);
+            CHECK(k < nl);
+        }
+    }
+
+    /* Ambiguity is still reported where it is real. */
     {
         const char *amb[8];
         int namb = 0;
-        /* Neither bar nor band allows one letter, but the user should be
-           told which two they were short of rather than "unknown". */
-        CHECK(sc_cmd_resolve("b", amb, &namb, 8) == NULL);
-        CHECK(namb == 2);
-        CHECK(sc_cmd_resolve("ba", amb, &namb, 8) == NULL);
-        CHECK(namb == 2);
+        /* co is genuinely three commands, none of which claims two
+           letters. */
+        CHECK(sc_cmd_resolve("co", amb, &namb, 8) == NULL);
+        CHECK(namb == 3);
         CHECK(sc_cmd_resolve("zz", amb, &namb, 8) == NULL);
         CHECK(namb == 0);          /* short of nothing at all */
-        CHECK(sc_cmd_resolve("bar", NULL, NULL, 0) != NULL);
+        CHECK(strcmp(sc_cmd_resolve("ba", NULL, NULL, 0)->name, "bar") == 0);
         CHECK(strcmp(sc_cmd_resolve("bar", NULL, NULL, 0)->name, "bar") == 0);
         CHECK(strcmp(sc_cmd_resolve("ban", NULL, NULL, 0)->name, "band") == 0);
-        CHECK(strcmp(sc_cmd_resolve("w", NULL, NULL, 0)->name, "write") == 0);
-        CHECK(strcmp(sc_cmd_resolve("q", NULL, NULL, 0)->name, "quit") == 0);
-        CHECK(strcmp(sc_cmd_resolve("h", NULL, NULL, 0)->name, "help") == 0);
         CHECK(sc_cmd_resolve("zz", NULL, NULL, 0) == NULL);
         CHECK(sc_cmd_resolve("", NULL, NULL, 0) == NULL);
     }
@@ -8502,12 +8537,14 @@ static void test_help(void)
     CHECK(strstr(a.status, "motion") != NULL);
     CHECK(strstr(a.status, "mouse") != NULL);
 
-    /* An ambiguous command lists what it could have meant. */
+    /* An ambiguous command lists what it could have meant.  ba is bar
+       now, so the genuinely shared prefix is co. */
     a.status[0] = 0;
-    keys(&a, ":ba\r");
+    keys(&a, ":co\r");
     CHECK(strstr(a.status, "ambiguous") != NULL);
-    CHECK(strstr(a.status, "bar") != NULL);
-    CHECK(strstr(a.status, "band") != NULL);
+    CHECK(strstr(a.status, "colors") != NULL);
+    CHECK(strstr(a.status, "contour") != NULL);
+    CHECK(strstr(a.status, "contrast") != NULL);
 
     /* Abbreviations really do run the command. */
     a.colorbar = 0;
@@ -10531,7 +10568,7 @@ static void test_hillshade(void)
        cannot be told from the ground around it -- which would leave this
        check passing while measuring nothing. */
     CHECK(sc_app_command(&a, "hillshade az 315") == 0);
-    CHECK(sc_app_command(&a, "hillshade blend") == 0);
+    CHECK(sc_app_command(&a, "hillshade on") == 0);
     sc_app_render(&a);
     n = frame_colours(&a, seen, 16);
     /* Counted, not looked up: a blended plane is a slice of the colour ramp
@@ -10555,7 +10592,7 @@ static void test_hillshade(void)
     CHECK(sc_app_command(&a, "hillshade grey") == 0);
     sc_app_render(&a);
     CHECK(frame_colours(&a, seen, 16) < 8);
-    CHECK(sc_app_command(&a, "hillshade blend | bar off") == 0);
+    CHECK(sc_app_command(&a, "hillshade on | bar off") == 0);
     sc_app_render(&a);
 
     /* And the status line says what it is doing, including the exaggeration
