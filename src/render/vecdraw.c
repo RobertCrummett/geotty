@@ -19,22 +19,6 @@
 #include "data/vector.h"
 #include "geo/geo.h"
 
-/* Value to colour, the same mapping the gridded renderer uses.  The NaN-safe
-   clamp is written `!(t >= 0)` for the same reason it is there: a NaN fails
-   every comparison, and `t < 0` would let it through to index the table. */
-static void vec_colour(uint8_t *px, const sc_colormap *cm, double value,
-                       double vmin, double norm, int invert)
-{
-    double t = (value - vmin) * norm;
-    int    idx = !(t >= 0) ? 0
-               : t > SC_CMAP_SIZE - 1 ? SC_CMAP_SIZE - 1 : (int)t;
-
-    if (invert) idx = SC_CMAP_SIZE - 1 - idx;
-    px[0] = cm->rgb[idx][0];
-    px[1] = cm->rgb[idx][1];
-    px[2] = cm->rgb[idx][2];
-}
-
 /* A filled square of side 2*rad+1, clipped.  A square rather than a disc:
    at the radii this ever uses -- nought to four pixels -- a rasterised disc
    is a square with the corners chewed, and it costs a multiply per pixel to
@@ -171,8 +155,8 @@ void sc_render_vector(sc_image *img, const sc_raster *r, const sc_view *v,
                "surveyed, nothing recorded". */
             value = sc_vector_value(vec, f, idx);
             if (isfinite(value))
-                vec_colour(rgb, o->cmap, (double)value, o->vmin, norm,
-                           o->invert);
+                sc_render_colour(rgb, o->cmap, (double)value, o->vmin, norm,
+                                 o->invert, o->tf);
             else
                 memcpy(rgb, o->nodata_rgb, 3);
 

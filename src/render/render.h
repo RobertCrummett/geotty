@@ -122,6 +122,15 @@ int  sc_render_tf_equal(uint8_t *tf, const float *vals, int n,
 void sc_render_tf_log(uint8_t *tf, double decades);
 void sc_render_tf_identity(uint8_t *tf);
 
+/* One sample, one colour: normalise into the table, clamp NaN-safely, spread,
+   invert.  The single copy both renderers colour through -- the tile walk in
+   render.c and the point walk in vecdraw.c -- so a value gets one colour
+   whichever of them drew it.  `norm` is (SC_CMAP_SIZE - 1) / (vmax - vmin),
+   precomputed by the caller because both loops are hot. */
+void sc_render_colour(uint8_t *px, const sc_colormap *cm, double value,
+                      double vmin, double norm, int invert,
+                      const uint8_t *tf);
+
 /* Draws the view into img, sampling the coarsest pyramid level that still
    has at least one sample per screen pixel.  Nearest neighbour: at the zoom
    levels a viewer actually uses, the pyramid has already done the averaging.

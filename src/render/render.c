@@ -330,10 +330,13 @@ int sc_render_visible_range(sc_tilecache *tc, sc_raster *r, const sc_view *v,
  * There were two copies of this, one in the tile renderer and one in the
  * renderer that colours a buffer of values, the second carrying a comment
  * saying to go and read the first.  Mutating them found it: every guard here
- * matched twice, so none of them could be tested one at a time. */
-static void put_colour(uint8_t *px, const sc_colormap *cm, double value,
-                       double vmin, double norm, int invert,
-                       const uint8_t *tf)
+ * matched twice, so none of them could be tested one at a time.  Then a
+ * third grew in vecdraw.c, without the spread table -- so :spread log on a
+ * line survey bent the colour bar and left the points alone, a legend
+ * disagreeing with its picture.  Exported so there is one copy to be wrong. */
+void sc_render_colour(uint8_t *px, const sc_colormap *cm, double value,
+                      double vmin, double norm, int invert,
+                      const uint8_t *tf)
 {
     double t = (value - vmin) * norm;
     int    idx = !(t >= 0) ? 0
@@ -469,7 +472,6 @@ static void render_core(uint8_t *rgb, uint8_t *have, float *vals,
                         const sc_render_opts *o)
 {
     const int level = sc_view_level(v, r->nlevels);
-    const double lscale = (double)((int64_t)1 << level);
     const int64_t lw = r->lw[level], lh = r->lh[level];
     const int tw = r->tile_w, th = r->tile_h;
 
@@ -598,7 +600,7 @@ static void render_core(uint8_t *rgb, uint8_t *have, float *vals,
                         px[2] = o->nodata_rgb[2];
                         continue;
                     }
-                    put_colour(px, cm, value, o->vmin, norm, o->invert,
+                    sc_render_colour(px, cm, value, o->vmin, norm, o->invert,
                                o->tf);
                     if (hout) hout[i] = 1;
                 }
@@ -651,7 +653,7 @@ void sc_render_from_values(sc_image *img, const float *vals,
             px[2] = o->nodata_rgb[2];
             continue;
         }
-        put_colour(px, o->cmap, vals[i], o->vmin, norm, o->invert, o->tf);
+        sc_render_colour(px, o->cmap, vals[i], o->vmin, norm, o->invert, o->tf);
         img->have[i] = 1;
     }
 }

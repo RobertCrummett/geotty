@@ -405,6 +405,73 @@ static void test_values_and_readout(void)
     sc_file_remove(VFILE);
 }
 
+/* A spread must bend the points, not just the legend.  Before this test
+   existed the spread table stopped at the raster path: on a line survey
+   :spread log re-drew the colour bar and left every point linear, so the
+   legend disagreed with the picture it was explaining.  The bar is turned
+   off so the only pixels compared are readings. */
+static void test_vector_spread(void)
+{
+    static char body[20000];
+    char        err[256] = {0};
+    sc_app_config cfg;
+    sc_app      a;
+    char       *p = body;
+    int         i, changed = 0;
+    uint8_t    *before;
+    size_t      n;
+
+    sc_test_group("a spread bends the points, not just the legend");
+
+    p += snprintf(p, sizeof body, "LINE,E,N,VAL\n");
+    for (i = 0; i < 200; i++) {
+        double e = 500000.0 + (i % 20) * 100.0;
+        double nn = 6500000.0 + (i / 20) * 100.0;
+
+        /* A ramp, so a bent spread recolours nearly every reading. */
+        p += snprintf(p, sizeof body - (size_t)(p - body),
+                      "%d,%.1f,%.1f,%d\n", 100 + i / 20, e, nn, i);
+    }
+    if (write_text(VFILE, body) != 0) { CHECK(0); return; }
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.path = VFILE;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+        printf("  would not open: %s\n", err);
+        CHECK(0);
+        sc_file_remove(VFILE);
+        return;
+    }
+
+    CHECK(sc_app_command(&a, "bar off") == 0);
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+    sc_app_render(&a);
+    n = (size_t)a.img.w * a.img.h;
+    before = (uint8_t *)malloc(n * 3);
+    if (!before) { CHECK(0); goto out; }
+    memcpy(before, a.img.rgb, n * 3);
+
+    CHECK(sc_app_command(&a, "spread log") == 0);
+    sc_app_render(&a);
+    for (i = 0; i < (int)n; i++)
+        if (a.img.have[i] &&
+            memcmp(before + (size_t)i * 3, a.img.rgb + (size_t)i * 3, 3))
+            changed++;
+    if (!changed) printf("  spread log changed no drawn pixel\n");
+    CHECK(changed > 0);
+    free(before);
+
+out:
+    sc_app_close(&a);
+    sc_file_remove(VFILE);
+}
+
 /* ----------------------------------------------------------- shapefiles */
 
 #define SHPFILE "scintilla_test.shp"
@@ -651,6 +718,7 @@ void sc_tests_vector(void)
 {
     test_column_guessing();
     test_values_and_readout();
+    test_vector_spread();
     test_shapefile();
     test_vector_refusals();
 }
