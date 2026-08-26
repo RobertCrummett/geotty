@@ -223,7 +223,24 @@ void sc_render_outline(sc_image *img, const uint8_t rgb[3]);
  * which is the only way round that works when the readings are not on a
  * grid.  Draws over whatever is already in `img` -- for a vector dataset
  * that is the background sc_render leaves behind, since its read_tile
- * answers NaN everywhere.  See vecdraw.c. */
+ * answers NaN everywhere.  See vecdraw.c.
+ *
+ * So the frame cost follows the number of readings and not the size of the
+ * window, which is the opposite of every other renderer here and was worth
+ * measuring rather than assuming.  Timed by rendering the same file at
+ * 400x300 and at 1600x1200: sixteen times the pixels adds 26 ms at twenty
+ * thousand readings and 33 ms at a million -- the same pixel cost either
+ * way -- while the readings add about 36 ms per million at either size.
+ * The parse is separate and much larger: 321 ms to open a million-reading
+ * file, once.
+ *
+ * What that costs a user: a million-station survey spends more than the
+ * 24 ms coarse threshold on the walk alone, so panning it draws at half
+ * resolution the whole time.  That is the mechanism working -- the picture
+ * stays responsive and softens -- but it means the threshold is reached by
+ * the data rather than by the window, and no smaller window will get it
+ * back.  A spatial index over the readings is the fix if one is ever
+ * wanted; nothing here needs it yet. */
 void sc_render_vector(sc_image *img, const sc_raster *r, const sc_view *v,
                       const sc_render_opts *o, int cx0, int cx1);
 

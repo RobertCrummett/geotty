@@ -190,8 +190,14 @@ are caught, and none has been through a week of real use.
    pixel that the old pixel-marching version paid too. Measured, not yet
    optimised.
 4. **`sc_render_vector` walks every reading each frame** by documented
-   design, and `sc_render_outline` probes up to fourteen neighbours per
-   empty pixel. Both would want the frame-split log before being touched.
+   design. Measured now, by rendering one file at 400x300 and at
+   1600x1200: about 36 ms per million readings, independent of the window,
+   where sixteen times the pixels costs the same 26 to 33 ms at either
+   reading count. So a million-station survey passes the 24 ms coarse
+   threshold on the walk alone and pans at half resolution however small
+   the window is made. A spatial index is the fix if one is ever wanted.
+   `sc_render_outline` probes up to fourteen neighbours per empty pixel
+   and is still unmeasured.
 5. **The selection and the a-key's percentiles are still not in a session.**
    A selection cannot be, as things stand: `:region` takes no coordinates,
    so there is no command for the file to carry.
