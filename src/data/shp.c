@@ -1,0 +1,441 @@
+/* shp.c -- ESRI shapefiles: the points and lines a survey is delivered with.
+ *
+ * A shapefile is three files with one stem.  The .shp holds the geometry, the
+ * .dbf holds a table of attributes with one row per shape, and the .prj holds
+ * the coordinate system as WKT.  Only the first is required; a .shp with no
+ * .dbf beside it still draws, it just has nothing to colour by.
+ *
+ * The attributes are per shape, not per point, which is exactly right for what
+ * these files carry: a flight-line shapefile has one record per line holding
+ * the line number and the survey it belongs to, and a station shapefile has
+ * one record per reading.  So a shape's numeric fields are given to every
+ * point in it, and the whole thing lands in the same model a text file does.
+ *
+ * The geometry is big-endian in the header and little-endian in the records,
+ * which is not a mistake in this reader.  It is in the specification.
+ */
+#include "data/shp.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "data/vector.h"
+#include "platform/platform.h"
+#include "util/util.h"
+
+#define SHP_MAGIC 9994
+
+/* Shape types.  The Z and M variants put extra arrays after the XY ones, and
+   since nothing here reads them the layout up to the XY array is all that
+   matters -- which is why they share their plain counterparts' code. */
+enum {
+    SHP_NULL = 0, SHP_POINT = 1, SHP_POLYLINE = 3, SHP_POLYGON = 5,
+    SHP_MULTIPOINT = 8,
+    SHP_POINTZ = 11, SHP_POLYLINEZ = 13, SHP_POLYGONZ = 15,
+    SHP_MULTIPOINTZ = 18,
+    SHP_POINTM = 21, SHP_POLYLINEM = 23, SHP_POLYGONM = 25,
+    SHP_MULTIPOINTM = 28
+};
+
+static int32_t be32(const uint8_t *p)
+{
+    return (int32_t)(((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+                     ((uint32_t)p[2] << 8) | p[3]);
+}
+
+static int32_t le32(const uint8_t *p)
+{
+    return (int32_t)((uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+                     ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24));
+}
+
+static int16_t le16(const uint8_t *p)
+{
+    return (int16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
+}
+
+static double led(const uint8_t *p)
+{
+    double   d;
+    uint64_t u = 0;
+    int      i;
+
+    for (i = 7; i >= 0; i--) u = (u << 8) | p[i];
+    memcpy(&d, &u, sizeof d);
+    return d;
+}
+
+static int is_point_type(int t)
+{
+    return t == SHP_POINT || t == SHP_POINTZ || t == SHP_POINTM;
+}
+
+static int is_multi_type(int t)
+{
+    return t == SHP_MULTIPOINT || t == SHP_MULTIPOINTZ || t == SHP_MULTIPOINTM;
+}
+
+static int is_path_type(int t)
+{
+    return t == SHP_POLYLINE || t == SHP_POLYLINEZ || t == SHP_POLYLINEM ||
+           t == SHP_POLYGON  || t == SHP_POLYGONZ  || t == SHP_POLYGONM;
+}
+
+int sc_shp_looks_like(const uint8_t *m, size_t n)
+{
+    return n >= 32 && be32(m) == SHP_MAGIC && le32(m + 28) == 1000;
+}
+
+/* Reads a whole companion file, or returns NULL.  The .dbf and .prj are
+   small next to the geometry -- a table of a few numbers per shape -- and
+   reading them whole is what makes the parsing straight-line. */
+static uint8_t *slurp_beside(const char *path, const char *ext, int64_t *len)
+{
+    char     name[1024];
+    sc_file *f;
+    uint8_t *buf;
+    int64_t  size;
+    size_t   i, dot = 0;
+
+    snprintf(name, sizeof name, "%s", path);
+    for (i = 0; name[i]; i++)
+        if (name[i] == '.') dot = i;
+        else if (name[i] == '/' || name[i] == '\\') dot = 0;
+    if (!dot || dot + 5 >= sizeof name) return NULL;
+    memcpy(name + dot, ext, 5);
+
+    f = sc_file_open_read(name);
+    if (!f) {
+        /* Shapefiles come off systems that do not agree about case, and a
+           .SHP is routinely delivered beside a .DBF. */
+        char up[1024];
+        snprintf(up, sizeof up, "%s", name);
+        for (i = dot; up[i]; i++)
+            up[i] = (char)(up[i] >= 'a' && up[i] <= 'z' ? up[i] - 32 : up[i]);
+        f = sc_file_open_read(up);
+        if (!f) return NULL;
+    }
+    size = sc_file_size(f);
+    if (size <= 0 || size > 256 * 1024 * 1024) { sc_file_close(f); return NULL; }
+    buf = sc_xmalloc((size_t)size + 1);
+    if (sc_file_pread(f, buf, (size_t)size, 0) != 0) {
+        free(buf);
+        sc_file_close(f);
+        return NULL;
+    }
+    buf[size] = 0;
+    sc_file_close(f);
+    *len = size;
+    return buf;
+}
+
+/* --------------------------------------------------------------- the dbf */
+
+typedef struct {
+    char   name[SC_VEC_NAMELEN];
+    int    off, len;
+    int    numeric;
+} dbf_field;
+
+typedef struct {
+    uint8_t   *raw;
+    int64_t    size;
+    int32_t    nrec;
+    int        hlen, rlen;
+    dbf_field  f[SC_VEC_MAXFIELDS];
+    int        nf;          /* numeric fields only */
+} dbf;
+
+static int dbf_load(const char *path, dbf *d)
+{
+    int off = 1, p;
+
+    memset(d, 0, sizeof *d);
+    d->raw = slurp_beside(path, ".dbf", &d->size);
+    if (!d->raw) return -1;
+    if (d->size < 33) { free(d->raw); d->raw = NULL; return -1; }
+
+    d->nrec = le32(d->raw + 4);
+    d->hlen = le16(d->raw + 8);
+    d->rlen = le16(d->raw + 10);
+    if (d->nrec < 0 || d->hlen < 33 || d->rlen < 1 ||
+        (int64_t)d->hlen > d->size) {
+        free(d->raw);
+        d->raw = NULL;
+        return -1;
+    }
+
+    for (p = 32; p + 32 <= d->hlen && d->raw[p] != 0x0d; p += 32) {
+        const uint8_t *fd = d->raw + p;
+        int   type = fd[11], len = fd[16], k;
+        char  nm[12];
+
+        memcpy(nm, fd, 11);
+        nm[11] = 0;
+        for (k = 10; k >= 0 && (nm[k] == ' ' || nm[k] == 0); k--) nm[k] = 0;
+
+        if ((type == 'N' || type == 'F') && d->nf < SC_VEC_MAXFIELDS) {
+            snprintf(d->f[d->nf].name, SC_VEC_NAMELEN, "%s", nm);
+            d->f[d->nf].off = off;
+            d->f[d->nf].len = len;
+            d->f[d->nf].numeric = 1;
+            d->nf++;
+        }
+        off += len;
+    }
+    if (off > d->rlen) d->rlen = off;
+    return 0;
+}
+
+static double dbf_value(const dbf *d, int32_t rec, int fi)
+{
+    char  buf[64];
+    char *endp;
+    const uint8_t *p;
+    int64_t at;
+    int     n;
+    double  v;
+
+    if (!d->raw || rec < 0 || rec >= d->nrec || fi < 0 || fi >= d->nf)
+        return NAN;
+    at = (int64_t)d->hlen + (int64_t)rec * d->rlen + d->f[fi].off;
+    n = d->f[fi].len;
+    if (n <= 0 || n >= (int)sizeof buf) return NAN;
+    if (at + n > d->size) return NAN;
+    p = d->raw + at;
+    memcpy(buf, p, (size_t)n);
+    buf[n] = 0;
+    v = strtod(buf, &endp);
+    while (*endp == ' ') endp++;
+    if (endp == buf || *endp) return NAN;
+    return v;
+}
+
+/* -------------------------------------------------------------- the prj */
+
+static void read_prj(const char *path, sc_vector *v)
+{
+    int64_t  len = 0;
+    uint8_t *wkt = slurp_beside(path, ".prj", &len);
+    char    *at;
+
+    if (!wkt) return;
+    /* The EPSG code if the WKT carries one -- it is the last AUTHORITY in the
+       string, and it is what the projection layer can actually look up.  If
+       it does not, the name is still worth having: the readout says which
+       system the numbers are in even when it cannot transform them. */
+    at = strstr((char *)wkt, "AUTHORITY[\"EPSG\",\"");
+    while (at) {
+        char *next = strstr(at + 1, "AUTHORITY[\"EPSG\",\"");
+        if (!next) break;
+        at = next;
+    }
+    if (at) {
+        int code = atoi(at + 18);
+        if (code > 0) snprintf(v->crs, sizeof v->crs, "EPSG:%d", code);
+    }
+    if (!v->crs[0]) {
+        char *q = strchr((char *)wkt, '"');
+        if (q) {
+            char *e = strchr(q + 1, '"');
+            if (e && e - q - 1 < (int)sizeof v->crs)
+                snprintf(v->crs, sizeof v->crs, "%.*s",
+                         (int)(e - q - 1), q + 1);
+        }
+    }
+    free(wkt);
+}
+
+/* ------------------------------------------------------------------ read */
+
+sc_raster *sc_shp_open(const char *path, char *err, int errsz)
+{
+    sc_file   *f = NULL;
+    uint8_t   *buf = NULL;
+    dbf        d;
+    sc_vector *v = NULL;
+    int64_t    size, at, npts = 0, nfeat = 0, pi = 0;
+    int        paths = 0, nf, i;
+    int32_t    rec = 0;
+
+    memset(&d, 0, sizeof d);
+
+    f = sc_file_open_read(path);
+    if (!f) {
+        char why[160];
+        sc_file_why(path, why, (int)sizeof why);
+        snprintf(err, (size_t)errsz, "cannot open %s: %s", path, why);
+        return NULL;
+    }
+    size = sc_file_size(f);
+    if (size < 100 || size > 1024LL * 1024 * 1024) {
+        snprintf(err, (size_t)errsz,
+                 "%s: %lld bytes is not a shapefile this reads",
+                 path, (long long)size);
+        sc_file_close(f);
+        return NULL;
+    }
+    buf = sc_xmalloc((size_t)size);
+    if (sc_file_pread(f, buf, (size_t)size, 0) != 0) {
+        snprintf(err, (size_t)errsz, "%s: could not be read", path);
+        goto fail;
+    }
+    sc_file_close(f);
+    f = NULL;
+
+    if (!sc_shp_looks_like(buf, (size_t)size)) {
+        snprintf(err, (size_t)errsz, "%s: not a shapefile", path);
+        goto fail;
+    }
+
+    /* First pass: how many points, and how many features they fall into.  A
+       shapefile has no count of either in its header -- only a file length --
+       so the records are walked twice.  They are already in memory. */
+    for (at = 100; at + 8 <= size; ) {
+        int32_t clen = be32(buf + at + 4);
+        int64_t body = at + 8;
+        int32_t type;
+
+        if (clen < 0 || body + 2 * (int64_t)clen > size) break;
+        if (2 * (int64_t)clen < 4) { at = body + 2 * (int64_t)clen; continue; }
+        type = le32(buf + body);
+
+        if (is_point_type(type)) {
+            npts++;
+            nfeat++;
+        } else if (is_multi_type(type) && 2 * (int64_t)clen >= 44) {
+            int32_t n = le32(buf + body + 36);
+            if (n > 0) { npts += n; nfeat++; }
+        } else if (is_path_type(type) && 2 * (int64_t)clen >= 44) {
+            int32_t nparts = le32(buf + body + 36);
+            int32_t n = le32(buf + body + 40);
+            if (n > 0 && nparts > 0) {
+                npts += n;
+                nfeat += nparts;
+                paths = 1;
+            }
+        }
+        at = body + 2 * (int64_t)clen;
+    }
+
+    if (npts < 1) {
+        snprintf(err, (size_t)errsz,
+                 "%s: a shapefile with no points, lines or polygons in it",
+                 path);
+        goto fail;
+    }
+
+    dbf_load(path, &d);
+    nf = d.nf > 0 ? d.nf : 1;
+
+    v = sc_vector_create(npts, nfeat, nf);
+    if (!v) {
+        snprintf(err, (size_t)errsz, "%s: could not be held in memory", path);
+        goto fail;
+    }
+    v->lines = paths;
+    for (i = 0; i < nf && i < d.nf; i++)
+        snprintf(v->name[i], SC_VEC_NAMELEN, "%s", d.f[i].name);
+    if (d.nf == 0) snprintf(v->name[0], SC_VEC_NAMELEN, "position");
+
+    /* Second pass: the geometry, and the shape's attributes copied down onto
+       each of its points.  `rec` counts shapes rather than trusting the
+       record number in the file, because a shapefile with a gap in its
+       numbering would otherwise read the wrong row of the table. */
+    nfeat = 0;
+    for (at = 100; at + 8 <= size; rec++) {
+        int32_t clen = be32(buf + at + 4);
+        int64_t body = at + 8;
+        int32_t type;
+        int64_t start = pi;
+
+        if (clen < 0 || body + 2 * (int64_t)clen > size) break;
+        if (2 * (int64_t)clen < 4) { at = body + 2 * (int64_t)clen; continue; }
+        type = le32(buf + body);
+
+        if (is_point_type(type) && 2 * (int64_t)clen >= 20) {
+            v->x[pi] = led(buf + body + 4);
+            v->y[pi] = led(buf + body + 12);
+            pi++;
+            v->feat[nfeat].first = start;
+            v->feat[nfeat].n = 1;
+            v->feat[nfeat].id = rec;
+            nfeat++;
+        } else if (is_multi_type(type) && 2 * (int64_t)clen >= 44) {
+            int32_t n = le32(buf + body + 36), k;
+            int64_t pts = body + 40;
+
+            if (n <= 0 || pts + 16 * (int64_t)n > size) goto next;
+            for (k = 0; k < n; k++) {
+                v->x[pi] = led(buf + pts + 16 * k);
+                v->y[pi] = led(buf + pts + 16 * k + 8);
+                pi++;
+            }
+            v->feat[nfeat].first = start;
+            v->feat[nfeat].n = n;
+            v->feat[nfeat].id = rec;
+            nfeat++;
+        } else if (is_path_type(type) && 2 * (int64_t)clen >= 44) {
+            int32_t nparts = le32(buf + body + 36);
+            int32_t n = le32(buf + body + 40), k, part;
+            int64_t plist = body + 44;
+            int64_t pts = plist + 4 * (int64_t)nparts;
+
+            if (n <= 0 || nparts <= 0 || pts + 16 * (int64_t)n > size)
+                goto next;
+            for (k = 0; k < n; k++) {
+                v->x[pi] = led(buf + pts + 16 * k);
+                v->y[pi] = led(buf + pts + 16 * k + 8);
+                pi++;
+            }
+            /* Parts are the rings or the segments of one shape, and they are
+               separate features here: joining the last point of one to the
+               first of the next would draw a line across the survey that is
+               not in the file. */
+            for (part = 0; part < nparts; part++) {
+                int32_t p0 = le32(buf + plist + 4 * part);
+                int32_t p1 = (part + 1 < nparts)
+                           ? le32(buf + plist + 4 * (part + 1)) : n;
+
+                if (p0 < 0 || p1 > n || p1 <= p0) continue;
+                v->feat[nfeat].first = start + p0;
+                v->feat[nfeat].n = p1 - p0;
+                v->feat[nfeat].id = rec;
+                nfeat++;
+            }
+        }
+    next:
+        /* The attributes of this shape, on every point it contributed. */
+        if (d.nf > 0 && pi > start) {
+            int64_t k;
+            for (i = 0; i < d.nf; i++) {
+                float val = (float)dbf_value(&d, rec, i);
+                for (k = start; k < pi; k++)
+                    v->val[(size_t)i * (size_t)npts + (size_t)k] = val;
+            }
+        }
+        at = body + 2 * (int64_t)clen;
+    }
+    if (nfeat > 0) v->nfeat = nfeat;
+
+    read_prj(path, v);
+    sc_vector_finish(v);
+    snprintf(v->detail, sizeof v->detail,
+             "shapefile, %lld point%s in %lld %s, %d field%s",
+             (long long)npts, npts == 1 ? "" : "s",
+             (long long)v->nfeat, paths ? "lines" : "shapes",
+             d.nf, d.nf == 1 ? "" : "s");
+
+    free(d.raw);
+    free(buf);
+    return sc_vector_as_raster(v, path, err, errsz);
+
+fail:
+    sc_vector_free(v);
+    free(d.raw);
+    free(buf);
+    if (f) sc_file_close(f);
+    return NULL;
+}

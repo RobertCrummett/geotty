@@ -91,4 +91,67 @@ foreach ($s in $sets) {
     if ($LASTEXITCODE -ne 0) { throw "mkraster failed for $($s.Name)" }
 }
 
+# The vector fixtures.  Not mkraster's job -- they are points and lines, not
+# a grid -- so they come from a Python writer that lays the shapefile out
+# from the specification rather than from our reader's idea of it.
+#
+# survey_lines.csv is the one the manual's examples use, and it is written
+# with the coordinates in the middle of the row and a header that does not
+# say which columns they are, because that is the case the reader has to get
+# right without being told.
+$py = Get-Command python -ErrorAction SilentlyContinue
+if ($py) {
+    $shp = Join-Path $dir "flight.shp"
+    if ($Force -or -not (Test-Path $shp)) {
+        Write-Host ("make  {0,-14} {1}" -f "flight.shp",
+                    "twelve flight lines, with a .dbf and a .prj") `
+                   -ForegroundColor Cyan
+        & python tools\mkshp.py lines $shp | Out-Null
+    } else {
+        Write-Host ("skip  {0,-14} {1}" -f "flight.shp",
+                    (Show-Size $shp)) -ForegroundColor DarkGray
+    }
+
+    $stn = Join-Path $dir "stations.shp"
+    if ($Force -or -not (Test-Path $stn)) {
+        Write-Host ("make  {0,-14} {1}" -f "stations.shp",
+                    "six hundred gravity stations") -ForegroundColor Cyan
+        & python tools\mkshp.py points $stn | Out-Null
+    } else {
+        Write-Host ("skip  {0,-14} {1}" -f "stations.shp",
+                    (Show-Size $stn)) -ForegroundColor DarkGray
+    }
+
+    $csv = Join-Path $dir "survey.csv"
+    if ($Force -or -not (Test-Path $csv)) {
+        Write-Host ("make  {0,-14} {1}" -f "survey.csv",
+                    "a line survey as text, coordinates not first") `
+                   -ForegroundColor Cyan
+        $rows = New-Object System.Text.StringBuilder
+        [void]$rows.AppendLine("MAG,TC,LINE,EAST,NORTH")
+        for ($li = 0; $li -lt 24; $li++) {
+            for ($s = 0; $s -lt 150; $s++) {
+                $e = 500000.0 + $li * 200.0
+                $n = 6500000.0 + $s * 25.0
+                $dx = ($e - 502400.0) / 1500.0
+                $dy = ($n - 6501900.0) / 1500.0
+                $mag = 52000.0 + 300.0 * [math]::Exp(-($dx*$dx + $dy*$dy)) `
+                       + 0.002 * ($n - 6500000.0)
+                $tc = 40.0 + 25.0 * [math]::Sin($s / 37.0)
+                [void]$rows.AppendLine(
+                    ("{0:F3},{1:F2},{2},{3:F1},{4:F1}" -f `
+                     $mag, $tc, (10010 + $li * 10), $e, $n))
+            }
+        }
+        [System.IO.File]::WriteAllText((Resolve-Path $dir).Path +
+                                       "\survey.csv", $rows.ToString())
+    } else {
+        Write-Host ("skip  {0,-14} {1}" -f "survey.csv",
+                    (Show-Size $csv)) -ForegroundColor DarkGray
+    }
+} else {
+    Write-Host "skip  the vector fixtures -- python is not on PATH" `
+               -ForegroundColor DarkYellow
+}
+
 Write-Host "ok -> $dir\" -ForegroundColor Green

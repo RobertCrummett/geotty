@@ -11,6 +11,7 @@
  */
 
 #include "app/internal.h"
+#include "data/vector.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -688,7 +689,31 @@ void probe_readout(sc_app *a, int wait, sc_readout *r)
 
     lx = (int64_t)floor(rx / (double)((int64_t)1 << level));
     ly = (int64_t)floor(ry / (double)((int64_t)1 << level));
-    if (rx < 0 || ry < 0 || rx >= probe->raster->width ||
+    /* A survey has readings, not a value everywhere.  So the readout answers
+       from the nearest one within a few screen pixels and says "--" beyond
+       that -- which is the honest answer between two flight lines, and is
+       what a nearest-neighbour search with no limit would never give: it
+       would report a station half the window away, confidently. */
+    if (sc_raster_vector(probe->raster)) {
+        double  psx = a->probe_from_mouse ? a->probe_sx : a->view.w * 0.5;
+        double  psy = a->probe_from_mouse ? a->probe_sy : a->view.h * 0.5;
+        int32_t line = -1;
+
+        if (sc_render_vector_at(probe->raster, &pv, psx, psy,
+                                SC_VEC_REACH, &value, &line)) {
+            if (!isfinite(value))
+                snprintf(r->valtxt, sizeof r->valtxt, "nodata");
+            else {
+                snprintf(r->valtxt, sizeof r->valtxt, "%.6g", (double)value);
+                r->have_value = 1;
+            }
+            r->line = line;
+        } else {
+            snprintf(r->valtxt, sizeof r->valtxt, "--");
+            r->line = -1;
+        }
+    }
+    else if (rx < 0 || ry < 0 || rx >= probe->raster->width ||
         ry >= probe->raster->height)
         snprintf(r->valtxt, sizeof r->valtxt, "--");
     else if (!readout_sample(probe->cache, probe->raster, level, lx, ly,
@@ -2002,6 +2027,15 @@ void sc_app_render(sc_app *a)
         save_dataset(a);
         render_band(a, &a->ds[a->cur], 0, split, &o);
         render_band(a, &a->ds[swipe_other(a)], split, a->img.w - split, &o);
+        /* Each side clipped to its own columns.  A renderer that walks the
+           data rather than the pixels cannot be held to a half of the window
+           by its loop bounds, so it is told which columns it owns. */
+        if (sc_raster_vector(a->ds[a->cur].raster))
+            sc_render_vector(&a->img, a->ds[a->cur].raster, &a->view, &o,
+                             0, split - 1);
+        if (sc_raster_vector(a->ds[swipe_other(a)].raster))
+            sc_render_vector(&a->img, a->ds[swipe_other(a)].raster, &a->view,
+                             &o, split, a->img.w - 1);
         /* A line, so the join is a comparison rather than a coincidence.
          *
          * Two tones, the same way a grid line and a selection are drawn:
@@ -2023,6 +2057,15 @@ void sc_app_render(sc_app *a)
            they belong to, and there is nowhere to say it. */
     } else {
         sc_render(&a->img, a->cache, a->raster, &a->view, &o);
+        /* Points and lines over the background sc_render just laid down -- a
+           vector dataset's read_tile answers NaN everywhere, so that
+           background is the whole of what it produced.  Drawn here rather
+           than instead of it because the outline, the marks, the grid and the
+           region all read a->img afterwards, and none of them has to know
+           which kind of dataset this is. */
+        if (sc_raster_vector(a->raster))
+            sc_render_vector(&a->img, a->raster, &a->view, &o,
+                             0, a->img.w - 1);
         /* One resampling pass, however many things want the values.  The
            hillshade wanted them first and paid for the buffer; contours are
            the second customer and would otherwise walk the same tiles a

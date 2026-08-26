@@ -2852,6 +2852,62 @@ static void handle_char(sc_app *a, int ch, int mods)
     }
 }
 
+/* The `:` history: what Up and Down walk through.
+ *
+ * Vim's rule, because it is the one that stops a long history being useless:
+ * Up finds the newest line that *starts with what has been typed*, so `:c`
+ * then Up walks the colormaps rather than everything.  With nothing typed
+ * every line matches and it is a plain walk back.
+ *
+ * `dir` is -1 for Up and +1 for Down.  Returns 1 if the line changed. */
+static int hist_walk(sc_app *a, int dir)
+{
+    size_t seed = strlen(a->hist_seed);
+    int    i = a->hist_at;
+
+    /* The first Up remembers what was being typed, so Down can give it back
+       and so there is something to filter on. */
+    if (a->hist_at == a->nhist)
+        snprintf(a->hist_seed, sizeof a->hist_seed, "%s", a->cmdline);
+
+    for (;;) {
+        i += dir;
+        if (i < 0) return 0;                    /* nothing older matches */
+        if (i >= a->nhist) {                    /* back to what was typed */
+            a->hist_at = a->nhist;
+            snprintf(a->cmdline, sizeof a->cmdline, "%s", a->hist_seed);
+            a->cmdlen = (int)strlen(a->cmdline);
+            return 1;
+        }
+        if (strncmp(a->hist[i], a->hist_seed, seed) == 0) {
+            a->hist_at = i;
+            snprintf(a->cmdline, sizeof a->cmdline, "%s", a->hist[i]);
+            a->cmdlen = (int)strlen(a->cmdline);
+            return 1;
+        }
+    }
+}
+
+/* Keeps the line that was just run.
+ *
+ * Not the empty line, and not a repeat of the one before it: pressing Enter
+ * twice on the same command is common and filling the history with it is how
+ * a history stops being worth walking. */
+static void hist_add(sc_app *a, const char *line)
+{
+    int i;
+
+    if (!*line) return;
+    if (a->nhist > 0 && strcmp(a->hist[a->nhist - 1], line) == 0) return;
+    if (a->nhist == SC_NHISTORY) {
+        for (i = 1; i < SC_NHISTORY; i++)
+            memcpy(a->hist[i - 1], a->hist[i], sizeof a->hist[0]);
+        a->nhist--;
+    }
+    snprintf(a->hist[a->nhist], sizeof a->hist[0], "%s", line);
+    a->nhist++;
+}
+
 static void handle_cmdline(sc_app *a, const sc_input_event *ev)
 {
     if (ev->kind == SC_EV_SPECIAL) {
@@ -2865,6 +2921,7 @@ static void handle_cmdline(sc_app *a, const sc_input_event *ev)
                 a->cmd_mode = 0;      /* backspace off an empty prompt */
                 return;
             }
+            a->hist_at = a->nhist;      /* the walk is over; see hist_walk */
             /* One character, not one byte: a continuation byte on its own is
                not something the user typed and not something they can see. */
             while (a->cmdlen > 0) {
@@ -2872,6 +2929,14 @@ static void handle_cmdline(sc_app *a, const sc_input_event *ev)
                 a->cmdline[a->cmdlen] = 0;
                 if ((c & 0xc0) != 0x80) break;
             }
+            return;
+        }
+        if (ev->ch == SC_K_UP || ev->ch == SC_K_DOWN) {
+            if (!hist_walk(a, ev->ch == SC_K_UP ? -1 : 1) &&
+                ev->ch == SC_K_UP)
+                status(a, a->nhist ? "no earlier command starts with %s"
+                                   : "nothing has been typed here yet",
+                       a->hist_seed);
             return;
         }
         if (ev->ch == SC_K_TAB) {
@@ -2899,6 +2964,7 @@ static void handle_cmdline(sc_app *a, const sc_input_event *ev)
         if (ev->ch == SC_K_ENTER) {
             a->cmd_mode = 0;
             a->status[0] = 0;
+            hist_add(a, a->cmdline);
             sc_app_command(a, a->cmdline);
             a->cmdlen = 0;
             a->cmdline[0] = 0;
@@ -2928,6 +2994,7 @@ static void handle_cmdline(sc_app *a, const sc_input_event *ev)
             enc[n++] = (char)(0x80 | ((cp >> 6) & 0x3f));
             enc[n++] = (char)(0x80 | (cp & 0x3f));
         }
+        a->hist_at = a->nhist;          /* editing ends the walk */
         if (a->cmdlen + n < (int)sizeof a->cmdline) {
             memcpy(a->cmdline + a->cmdlen, enc, (size_t)n);
             a->cmdlen += n;

@@ -1,0 +1,601 @@
+/* test_vector.c -- points and lines, and the column guessing behind them.
+ *
+ * Two halves.  The first builds fixtures whose right answer is known by
+ * construction -- a value that encodes where it is, so that a reader mixing up
+ * two columns is caught by any reading rather than by the one that happens to
+ * differ.  The second is the guessing, which is the part that can be subtly
+ * wrong: every case here is a file shape that turned up while writing it, and
+ * three of them were wrong at the time.
+ */
+#include "test.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "app/app.h"
+#include "app/internal.h"
+#include "data/raster.h"
+#include "data/vector.h"
+#include "platform/platform.h"
+#include "render/render.h"
+
+#define VFILE "scintilla_test_vec.csv"
+
+static int write_text(const char *path, const char *body)
+{
+    FILE *f = fopen(path, "wb");
+
+    if (!f) return -1;
+    fputs(body, f);
+    fclose(f);
+    return 0;
+}
+
+/* ------------------------------------------------- the columns it picks */
+
+/* Each case is one file, written from scratch, and the columns its numbers
+   ought to identify.  `x` and `y` are zero-based column indices; `lines` is
+   whether the file should come out as paths rather than loose readings. */
+static void one_guess(const char *what, const char *body,
+                      const char *want_x, const char *want_y, int want_lines,
+                      int64_t want_pts)
+{
+    char       err[256] = {0};
+    sc_raster *r;
+    sc_vector *v;
+
+    if (write_text(VFILE, body) != 0) { CHECK(0); return; }
+    r = sc_raster_open(VFILE, err, sizeof err);
+    if (!r) {
+        printf("  %s: %s\n", what, err);
+        CHECK(0);
+        sc_file_remove(VFILE);
+        return;
+    }
+    v = sc_raster_vector(r);
+    CHECK(v != NULL);
+    if (v) {
+        /* The detail string is where the choice is reported to the user, so
+           it is what is checked: a reader that picked the right columns and
+           told nobody is only half of what was wanted. */
+        if (!strstr(v->detail, want_x) || !strstr(v->detail, want_y))
+            printf("  %s: %s (wanted x=%s y=%s)\n",
+                   what, v->detail, want_x, want_y);
+        CHECK(strstr(v->detail, want_x) != NULL);
+        CHECK(strstr(v->detail, want_y) != NULL);
+        CHECK(v->lines == want_lines);
+        /* Every row, and no more than every row.  A comment read as data, a
+           header read as data, or a short line counted twice all show up
+           here and nowhere else -- the coordinates come out right either
+           way, because one bad row among six hundred moves nothing. */
+        if (v->npts != want_pts)
+            printf("  %s: %lld readings, wanted %lld\n", what,
+                   (long long)v->npts, (long long)want_pts);
+        CHECK(v->npts == want_pts);
+        /* And what it shows first is a measurement.  A station or record
+           number is a column of the file and may be selected, but colouring
+           a survey by its row index is a picture of nothing. */
+        {
+            int f = v->field;
+            double lo = v->fmin[f], hi = v->fmax[f];
+            CHECK(f >= 0 && f < v->nfields);
+            /* A counter spans exactly one unit per reading; nothing measured
+               does.  This is the property, not the name. */
+            if (v->npts > 8 && hi - lo > 0.0)
+                CHECK(fabs((hi - lo) - (double)(v->npts - 1)) > 1e-6);
+        }
+    }
+    sc_raster_close(r);
+    sc_file_remove(VFILE);
+}
+
+/* A north-south flight survey, written three ways.  The numbers are identical
+   every time; only the header and the column order move. */
+static void survey_body(char *out, size_t n, int with_header, int shuffled)
+{
+    size_t k = 0;
+    int    li, s;
+
+    if (with_header)
+        k += (size_t)snprintf(out + k, n - k,
+                              shuffled ? "MAG,TC,LINE,E,N\n"
+                                       : "LINE,E,N,MAG,TC\n");
+    for (li = 0; li < 12; li++) {
+        for (s = 0; s < 40; s++) {
+            double e = 500000.0 + li * 200.0;
+            double nn = 6500000.0 + s * 25.0;
+            double mag = 52000.0 + 3.0 * s + 7.0 * li;
+            double tc = 40.0 + (s % 11);
+            int    line = 10010 + li * 10;
+
+            if (k + 80 >= n) return;
+            if (shuffled)
+                k += (size_t)snprintf(out + k, n - k, "%.2f,%.2f,%d,%.1f,%.1f\n",
+                                      mag, tc, line, e, nn);
+            else
+                k += (size_t)snprintf(out + k, n - k, "%d,%.1f,%.1f,%.2f,%.2f\n",
+                                      line, e, nn, mag, tc);
+        }
+    }
+}
+
+static void test_column_guessing(void)
+{
+    static char body[200000];
+
+    sc_test_group("which columns hold the coordinates");
+
+    /* The same survey, named, unnamed and reordered.  If the guessing were
+       reading the header or counting from the left, exactly one of these
+       three would pass -- which is the point of writing all three. */
+    survey_body(body, sizeof body, 1, 0);
+    one_guess("named, in order", body, "x=E", "y=N", 1, 480);
+
+    survey_body(body, sizeof body, 1, 1);
+    one_guess("named, shuffled", body, "x=E", "y=N", 1, 480);
+
+    survey_body(body, sizeof body, 0, 1);
+    one_guess("unnamed, shuffled", body, "x=column 4", "y=column 5", 1, 480);
+
+    /* The easting is constant along a north-south line, and so is the line
+       number: they change equally rarely, so nothing about how often a column
+       changes can tell them apart.  What can is the shape of the block --
+       7,800 m of easting against 8,000 m of northing, where the line numbers
+       span 390 of nothing.  This was wrong at first and picked the line
+       number as x, which draws the survey twenty times too narrow. */
+    survey_body(body, sizeof body, 1, 0);
+    one_guess("a line number is not an easting", body, "x=E", "y=N", 1, 480);
+
+    /* Degrees, loose stations, and a station number that must not be taken
+       for a coordinate: it climbs by exactly one every row, which correlates
+       perfectly with position and is not a position. */
+    {
+        char  *p = body;
+        size_t n = sizeof body;
+        int    i;
+
+        p += snprintf(p, n, "STN,LON,LAT,BOUGUER\n");
+        for (i = 0; i < 900; i++)
+            p += snprintf(p, n - (size_t)(p - body),
+                          "%d,%.6f,%.6f,%.3f\n", i + 1,
+                          115.0 + (i % 30) * 0.01,
+                          -31.0 + (i / 30) * 0.01,
+                          -120.0 + 0.5 * (i % 17));
+        one_guess("degrees, and a counter that is not a coordinate",
+                  body, "x=LON", "y=LAT", 0, 900);
+    }
+
+    /* Latitude before longitude, which is how half the world writes a
+       coordinate.  The pair is the same either way round; which of the two
+       is x is a separate question, and the only thing that can answer it is
+       that a latitude fits inside ninety and a longitude here does not.
+       Written second so that neither ordering is the one the code happens to
+       fall into. */
+    {
+        char  *p = body;
+        int    i;
+
+        p += snprintf(p, sizeof body, "LAT,LON,GRAV\n");
+        for (i = 0; i < 900; i++)
+            p += snprintf(p, sizeof body - (size_t)(p - body),
+                          "%.6f,%.6f,%.3f\n",
+                          -31.0 + (i / 30) * 0.01,
+                          115.0 + (i % 30) * 0.01,
+                          -120.0 + 0.5 * (i % 17));
+        one_guess("latitude written first", body, "x=LON", "y=LAT", 0, 900);
+    }
+
+    /* Two channels that are both smooth functions of position fill very
+       little of the plane they span, and must never beat the coordinates.
+       Here the channels are the *first* two columns, so a reader falling
+       back on column order gets this wrong. */
+    {
+        char  *p = body;
+        int    i;
+
+        p += snprintf(p, sizeof body, "TC,RADAR,E,N\n");
+        for (i = 0; i < 800; i++)
+            p += snprintf(p, sizeof body - (size_t)(p - body),
+                          "%.3f,%.3f,%.1f,%.1f\n",
+                          40.0 + 25.0 * sin(i / 37.0),
+                          80.0 + 10.0 * cos(i / 51.0),
+                          500000.0 + (i % 40) * 200.0,
+                          6500000.0 + (i / 40) * 200.0);
+        one_guess("channels do not beat coordinates", body, "x=E", "y=N", 0, 800);
+    }
+
+    /* Tab-separated, no header, and a comment block on the front. */
+    {
+        char  *p = body;
+        int    i;
+
+        p += snprintf(p, sizeof body,
+                      "# survey 2019\n# processed 2020-01-01\n");
+        for (i = 0; i < 600; i++)
+            p += snprintf(p, sizeof body - (size_t)(p - body),
+                          "%.1f\t%.1f\t%.2f\n",
+                          400000.0 + (i % 25) * 100.0,
+                          7100000.0 + (i / 25) * 100.0,
+                          12.0 + (i % 9));
+        one_guess("tabs, comments, no header", body,
+                  "x=column 1", "y=column 2", 0, 600);
+    }
+}
+
+/* -------------------------------------------------- what it then reports */
+
+/* A value that says where it is, so that a reader which mixes two columns is
+   caught by every reading rather than by a lucky one. */
+static void test_values_and_readout(void)
+{
+    static char body[120000];
+    char        err[256] = {0};
+    sc_app_config cfg;
+    sc_app      a;
+    char       *p = body;
+    int         i;
+
+    sc_test_group("a survey reports the reading under the cursor");
+
+    p += snprintf(p, sizeof body, "LINE,E,N,VAL\n");
+    for (i = 0; i < 600; i++) {
+        double e = 500000.0 + (i % 20) * 100.0;
+        double nn = 6500000.0 + (i / 20) * 100.0;
+        /* east*1000 + north, both as offsets in units of 100 m */
+        double val = (i % 20) * 1000.0 + (i / 20);
+        p += snprintf(p, sizeof body - (size_t)(p - body),
+                      "%d,%.1f,%.1f,%.1f\n", 100 + i / 20, e, nn, val);
+    }
+    if (write_text(VFILE, body) != 0) { CHECK(0); return; }
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.path = VFILE;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+        printf("  would not open: %s\n", err);
+        CHECK(0);
+        sc_file_remove(VFILE);
+        return;
+    }
+
+    CHECK(sc_raster_vector(a.raster) != NULL);
+    /* Three channels would be four columns minus the two coordinates and the
+       line number: one, and it is the one that is not a counter. */
+    CHECK(a.raster->nbands == 1);
+
+    /* The range comes from the readings, not from a grid of NaN -- a vector
+       dataset's read_tile answers nothing at all, so a range taken from the
+       tiles would be empty and every reading would draw in one colour. */
+    CHECK(a.vmax > a.vmin);
+    CHECK(a.vmin <= 0.0 && a.vmax >= 19000.0);
+
+    /* It draws.  `have` is what the outline and the diff read, and a picture
+       with nothing marked in it is a picture of nothing. */
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+    sc_app_render(&a);
+    {
+        int    k, marked = 0;
+        size_t n = (size_t)a.img.w * a.img.h;
+        for (k = 0; k < (int)n; k++) if (a.img.have[k]) marked++;
+        if (marked < 20) printf("  only %d pixels drawn\n", marked);
+        CHECK(marked >= 20);
+    }
+
+    /* The readout answers from the nearest reading, and says "--" where there
+       is none.  Put the probe on a known station: at the fitted scale the
+       survey fills the window, so the corner reading is near the corner. */
+    {
+        sc_readout ro;
+        double     rx, ry, sx, sy;
+        sc_geotransform inv;
+
+        CHECK(sc_gt_invert(&a.raster->gt, &inv) == 0);
+        /* Station 0 is at the north-west corner: e offset 0, n offset 0,
+           which the file puts at the *bottom* of the extent, so its value is
+           0 and it is at (xmin, ymin). */
+        sc_gt_apply(&inv, 500000.0, 6500000.0, &rx, &ry);
+        sc_view_to_screen(&a.view, rx, ry, &sx, &sy);
+        a.probe_from_mouse = 1;
+        a.probe_sx = sx;
+        a.probe_sy = sy;
+        probe_readout(&a, 1, &ro);
+        if (!ro.have_value) printf("  corner station: %s\n", ro.valtxt);
+        CHECK(ro.have_value);
+        CHECK_NEAR(ro.value, 0.0, 1e-6);
+
+        /* And a station four columns east and three north. */
+        sc_gt_apply(&inv, 500400.0, 6500300.0, &rx, &ry);
+        sc_view_to_screen(&a.view, rx, ry, &sx, &sy);
+        a.probe_sx = sx;
+        a.probe_sy = sy;
+        probe_readout(&a, 1, &ro);
+        CHECK(ro.have_value);
+        CHECK_NEAR(ro.value, 4003.0, 1e-6);
+
+        /* Far outside the survey there is no reading, and the readout must
+           say so rather than name the nearest one a screen away.  Between
+           two lines is exactly where a grid would have invented a number. */
+        a.probe_sx = -500.0;
+        a.probe_sy = -500.0;
+        probe_readout(&a, 1, &ro);
+        CHECK(!ro.have_value);
+        CHECK(strcmp(ro.valtxt, "--") == 0);
+    }
+
+    /* `a` stretches to what is on screen.  On a vector dataset there are no
+       tiles to resample, so this went through a different path -- and before
+       it existed the key was silently a no-op, which is the worst way for a
+       key to be broken. */
+    {
+        double lo = a.vmin, hi = a.vmax;
+
+        CHECK(sc_app_command(&a, "goto 500900 6502400") == 0);
+        CHECK(sc_app_command(&a, "zoom 0.2") == 0);
+        sc_app_render(&a);
+        CHECK(sc_app_command(&a, "auto 0 100") == 0);
+        if (a.vmin == lo && a.vmax == hi)
+            printf("  auto changed nothing: %g..%g\n", a.vmin, a.vmax);
+        CHECK(a.vmin != lo || a.vmax != hi);
+        CHECK(a.vmax > a.vmin);
+    }
+
+    sc_app_close(&a);
+    sc_file_remove(VFILE);
+}
+
+/* ----------------------------------------------------------- shapefiles */
+
+#define SHPFILE "scintilla_test.shp"
+#define DBFFILE "scintilla_test.dbf"
+
+static void put_be32(uint8_t *p, int32_t v)
+{
+    p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16);
+    p[2] = (uint8_t)(v >> 8);  p[3] = (uint8_t)v;
+}
+
+static void put_le32(uint8_t *p, int32_t v)
+{
+    p[0] = (uint8_t)v;         p[1] = (uint8_t)(v >> 8);
+    p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);
+}
+
+static void put_led(uint8_t *p, double d)
+{
+    uint64_t u;
+    int      i;
+
+    memcpy(&u, &d, sizeof u);
+    for (i = 0; i < 8; i++) p[i] = (uint8_t)(u >> (8 * i));
+}
+
+/* Two polylines of three points each, and a .dbf with two numeric fields.
+ *
+ * Written by hand rather than by tools/mkshp.py, because a test that needs a
+ * generator to have been run is a test that quietly does not run.  Two fields
+ * on purpose: with one, every field offset in the record is zero and the
+ * arithmetic that finds the second is never exercised. */
+static int write_shapefile(void)
+{
+    uint8_t buf[512];
+    uint8_t dbf[512];
+    FILE   *f;
+    int     at, r, k, hlen, rlen;
+    static const double XS[2][3] = { { 100.0, 110.0, 120.0 },
+                                     { 100.0, 110.0, 120.0 } };
+    static const double YS[2][3] = { { 200.0, 210.0, 220.0 },
+                                     { 300.0, 310.0, 320.0 } };
+
+    memset(buf, 0, sizeof buf);
+    put_be32(buf, 9994);
+    put_le32(buf + 28, 1000);
+    put_le32(buf + 32, 3);                    /* PolyLine */
+    put_led(buf + 36, 100.0);                 /* xmin ymin xmax ymax */
+    put_led(buf + 44, 200.0);
+    put_led(buf + 52, 120.0);
+    put_led(buf + 60, 320.0);
+
+    at = 100;
+    for (r = 0; r < 2; r++) {
+        int body = at + 8;
+        int len  = 4 + 32 + 8 + 4 + 3 * 16;   /* type, box, counts, part, pts */
+
+        put_be32(buf + at, r + 1);
+        put_be32(buf + at + 4, len / 2);
+        put_le32(buf + body, 3);
+        put_led(buf + body + 4, XS[r][0]);
+        put_led(buf + body + 12, YS[r][0]);
+        put_led(buf + body + 20, XS[r][2]);
+        put_led(buf + body + 28, YS[r][2]);
+        put_le32(buf + body + 36, 1);         /* one part */
+        put_le32(buf + body + 40, 3);         /* three points */
+        put_le32(buf + body + 44, 0);         /* it starts at index 0 */
+        for (k = 0; k < 3; k++) {
+            put_led(buf + body + 48 + 16 * k, XS[r][k]);
+            put_led(buf + body + 56 + 16 * k, YS[r][k]);
+        }
+        at = body + len;
+    }
+    put_be32(buf + 24, at / 2);               /* file length in 16-bit words */
+
+    f = fopen(SHPFILE, "wb");
+    if (!f) return -1;
+    fwrite(buf, 1, (size_t)at, f);
+    fclose(f);
+
+    /* dBASE III: a 32-byte header, a 32-byte descriptor per field, 0x0d, then
+       the records, each led by a deletion flag. */
+    memset(dbf, ' ', sizeof dbf);
+    memset(dbf, 0, 32);
+    hlen = 32 + 2 * 32 + 1;
+    rlen = 1 + 2 * 10;
+    dbf[0] = 3;
+    put_le32(dbf + 4, 2);                     /* two records */
+    dbf[8] = (uint8_t)hlen; dbf[9] = (uint8_t)(hlen >> 8);
+    dbf[10] = (uint8_t)rlen; dbf[11] = (uint8_t)(rlen >> 8);
+    memset(dbf + 32, 0, 64);
+    memcpy(dbf + 32, "LINE", 4);
+    dbf[32 + 11] = 'N';
+    dbf[32 + 16] = 10;
+    memcpy(dbf + 64, "HEIGHT", 6);
+    dbf[64 + 11] = 'N';
+    dbf[64 + 16] = 10;
+    dbf[96] = 0x0d;
+    memcpy(dbf + hlen,            " ", 1);
+    memcpy(dbf + hlen + 1,        "     10010", 10);
+    memcpy(dbf + hlen + 11,       "        80", 10);
+    memcpy(dbf + hlen + rlen,     " ", 1);
+    memcpy(dbf + hlen + rlen + 1, "     10020", 10);
+    memcpy(dbf + hlen + rlen + 11, "        95", 10);
+
+    f = fopen(DBFFILE, "wb");
+    if (!f) return -1;
+    fwrite(dbf, 1, (size_t)(hlen + 2 * rlen), f);
+    fclose(f);
+    return 0;
+}
+
+static void test_shapefile(void)
+{
+    char       err[256] = {0};
+    sc_raster *r;
+    sc_vector *v;
+
+    sc_test_group("a shapefile of flight lines");
+
+    if (write_shapefile() != 0) { CHECK(0); return; }
+    r = sc_raster_open(SHPFILE, err, sizeof err);
+    if (!r) {
+        printf("  %s\n", err);
+        CHECK(0);
+        sc_file_remove(SHPFILE);
+        sc_file_remove(DBFFILE);
+        return;
+    }
+    v = sc_raster_vector(r);
+    CHECK(v != NULL);
+    if (!v) { sc_raster_close(r); return; }
+
+    CHECK(v->npts == 6);
+    CHECK(v->nfeat == 2);
+    CHECK(v->lines == 1);            /* polylines are paths, not dots */
+    CHECK(r->nbands == 2);           /* the .dbf's numeric fields are bands */
+    CHECK(strcmp(v->name[0], "LINE") == 0);
+    CHECK(strcmp(v->name[1], "HEIGHT") == 0);
+
+    /* The geometry, in the file's own order.  Checked point by point rather
+       than by the extent, because an extent is right whichever way round the
+       two coordinates of a point were read. */
+    CHECK_NEAR(v->x[0], 100.0, 1e-9);
+    CHECK_NEAR(v->y[0], 200.0, 1e-9);
+    CHECK_NEAR(v->x[2], 120.0, 1e-9);
+    CHECK_NEAR(v->y[2], 220.0, 1e-9);
+    CHECK_NEAR(v->x[3], 100.0, 1e-9);
+    CHECK_NEAR(v->y[3], 300.0, 1e-9);
+    CHECK_NEAR(v->extent.xmin, 100.0, 1e-9);
+    CHECK_NEAR(v->extent.ymax, 320.0, 1e-9);
+
+    /* A shape's attributes belong to every point of it -- that is what makes
+       a line-number field colour a whole line. */
+    CHECK_NEAR(sc_vector_value(v, 0, 0), 10010.0, 1e-6);
+    CHECK_NEAR(sc_vector_value(v, 0, 2), 10010.0, 1e-6);
+    CHECK_NEAR(sc_vector_value(v, 0, 3), 10020.0, 1e-6);
+    /* The second field, which is where a wrong record offset shows up: with
+       one field the offset is zero and any arithmetic passes. */
+    CHECK_NEAR(sc_vector_value(v, 1, 0), 80.0, 1e-6);
+    CHECK_NEAR(sc_vector_value(v, 1, 5), 95.0, 1e-6);
+
+    /* Selecting a field moves the range with it, the way a band change does
+       on a grid -- otherwise the second channel is drawn through the first
+       one's ramp and reads as flat. */
+    CHECK(sc_raster_select_band(r, 1) == 0);
+    CHECK_NEAR(r->vmin, 80.0, 1e-6);
+    CHECK_NEAR(r->vmax, 95.0, 1e-6);
+    CHECK(sc_raster_select_band(r, 2) != 0);
+
+    sc_raster_close(r);
+    sc_file_remove(SHPFILE);
+    sc_file_remove(DBFFILE);
+
+    /* Without the .dbf it still opens: the geometry is the required half. */
+    if (write_shapefile() == 0) {
+        sc_file_remove(DBFFILE);
+        err[0] = 0;
+        r = sc_raster_open(SHPFILE, err, sizeof err);
+        if (!r) printf("  no .dbf: %s\n", err);
+        CHECK(r != NULL);
+        if (r) {
+            CHECK(sc_raster_vector(r) != NULL);
+            CHECK(r->nbands == 1);
+            sc_raster_close(r);
+        }
+        sc_file_remove(SHPFILE);
+    }
+}
+
+/* --------------------------------------------------------- what it refuses */
+
+static void test_vector_refusals(void)
+{
+    char       err[256] = {0};
+    sc_raster *r;
+
+    sc_test_group("text that is not a survey");
+
+    /* Every reading at one place.  A viewer cannot frame a point -- the fit
+       divides by the extent -- so this is refused with a reason rather than
+       opened into a division by zero.
+     *
+       The reason given is that no two columns look like coordinates, not
+       that they are all in one place, and that is the right one: a column
+       with no range in it is not a coordinate, so the pair is never formed.
+       sc_vector_as_raster guards the same-place case too, and that guard
+       belongs to the shapefile path, where the geometry is not chosen by
+       looking at it. */
+    if (write_text(VFILE, "X,Y,V\n1,1,5\n1,1,6\n1,1,7\n1,1,8\n") == 0) {
+        err[0] = 0;
+        r = sc_raster_open(VFILE, err, sizeof err);
+        CHECK(r == NULL);
+        if (!strstr(err, "look like coordinates")) printf("  %s\n", err);
+        CHECK(strstr(err, "look like coordinates") != NULL);
+        sc_file_remove(VFILE);
+    } else CHECK(0);
+
+    /* One column is not a table. */
+    if (write_text(VFILE, "5\n6\n7\n8\n9\n10\n11\n12\n") == 0) {
+        err[0] = 0;
+        r = sc_raster_open(VFILE, err, sizeof err);
+        CHECK(r == NULL);
+        CHECK(err[0] != 0);
+        sc_file_remove(VFILE);
+    } else CHECK(0);
+
+    /* Prose is not a table either, and must not be read as one.  It has
+       digits in it, which is what the sniffer looks for. */
+    if (write_text(VFILE,
+                   "The survey was flown in 1998 over 240 line kilometres\n"
+                   "at a nominal terrain clearance of 80 m and a line\n"
+                   "spacing of 200 m, on 12 separate days in that year.\n")
+        == 0) {
+        err[0] = 0;
+        r = sc_raster_open(VFILE, err, sizeof err);
+        if (r) printf("  prose opened as a survey\n");
+        CHECK(r == NULL);
+        sc_file_remove(VFILE);
+    } else CHECK(0);
+}
+
+void sc_tests_vector(void)
+{
+    test_column_guessing();
+    test_values_and_readout();
+    test_shapefile();
+    test_vector_refusals();
+}

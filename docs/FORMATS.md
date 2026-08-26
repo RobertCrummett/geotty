@@ -1,10 +1,14 @@
 # What scintilla reads
 
-Five kinds of file open today: scintilla's own `.rvr` container; TIFF —
-classic or BigTIFF, plain or GeoTIFF; the ER Mapper `.ers` pair; and Geosoft's
-two, the `.gdb` databases and the `.grd` grids. Nothing was linked in to do
-any of them. Every reader is in this repository, and so are the LZW and
-Deflate decoders three of them use.
+Seven kinds of file open today. Five are grids: scintilla's own `.rvr`
+container; TIFF — classic or BigTIFF, plain or GeoTIFF; the ER Mapper `.ers`
+pair; and Geosoft's two, the `.gdb` databases and the `.grd` grids. Two are
+not grids at all: ESRI shapefiles and delimited text, which hold the readings
+a grid was made from — flight lines, gravity stations, soil samples — and are
+drawn where they were taken rather than interpolated onto a raster first.
+
+Nothing was linked in to do any of them. Every reader is in this repository,
+and so are the LZW and Deflate decoders three of them use.
 
 The two Geosoft formats have their own documents, because both were worked out
 by reading files rather than from a specification and what matters about them
@@ -34,6 +38,8 @@ the wrong extension should still open.
 | `!CBD`                                 | GDB (`src/data/gdb.c`)      |
 | a whole header that is possible        | GRD (`src/data/grd.c`)      |
 | `DatasetHeader` in the first kilobyte  | ERS (`src/data/ers.c`)      |
+| `00 00 27 0a` and version 1000         | shapefile (`src/data/shp.c`)|
+| printable text with enough digits in it | text (`src/data/xyz.c`)    |
 
 A Geosoft grid is the one that cannot be told by a signature: its first field
 is an element size, so a compressed grid of 4-byte samples begins `04 04 00
@@ -42,6 +48,13 @@ whether every field in it is possible together, and for a compressed grid it
 also requires the one real magic word the format has — at offset 512, where
 the first block starts. It is tried before ERS because ERS is recognised by
 text anywhere in the first kilobyte, which is the looser test of the two.
+
+Delimited text is tried last of all, and deliberately: it is recognised by
+looking like a table rather than by a signature, so every format that does
+announce itself gets first refusal. What it asks is that the first five
+hundred bytes are printable ASCII and that at least a fifth of them are
+digits — comfortably above English prose and comfortably below any table of
+numbers.
 
 A kilobyte is read from offset zero and the file is closed again before any
 reader opens it properly. A kilobyte rather than eight bytes because not
@@ -587,6 +600,167 @@ Sizes are printed in a unit somebody would use. The same sentence in fixed
 megabytes read `needs 0.0 MB and has 0.0 MB, so 0.0 MB never arrived`, which
 is three numbers that between them say nothing.
 
+## Points and lines
+
+Two of the seven readers produce no samples on a grid at all, and the model
+they share is in [`src/data/vector.h`](../src/data/vector.h): one array of
+points, one array of values per field, and a list of features that each name a
+run of consecutive points. A gravity survey is N features of one point; a
+flight-line survey is N features of a few thousand. Drawing does not have to
+know which — a one-point feature draws a mark, a many-point one draws a mark
+per point and joins them.
+
+### Why they are not gridded on the way in
+
+Because gridding is interpolation, and interpolation is the step somebody
+opening the raw readings is trying to see past. A grid has to answer "what is
+here" for every square of ground; a survey does not know. Between two flight
+lines there is no reading, and any grid invents one. Drawing the readings
+themselves shows where the aircraft went as well as what it measured, and the
+gaps stay gaps.
+
+### The raster face
+
+A vector dataset still wears an `sc_raster`. It genuinely has everything that
+struct carries except samples on a grid — an extent, a coordinate system, a
+name, and a channel per column — and its `read_tile` answers NaN everywhere,
+which is how the renderer already spells "no sample here". The picture comes
+entirely from `sc_render_vector`.
+
+That is not a conversion to a raster: nothing is resampled and no value is
+invented. It is the frame of reference that the view, the readout, the marks,
+the screenshot and the status line already know how to talk about, and reusing
+it is what let this be a reader and a renderer rather than a second program.
+One raster pixel is one reading apart on the ground — the median gap between
+consecutive readings along a feature — so a fitted view frames the survey and
+1:1 puts one reading in one screen pixel.
+
+**Fields are bands.** A survey's columns are exactly what `nbands` already
+means to the rest of the program, so `:band` selects a channel here too and
+`:info` names it. None of that had to be written twice, and that
+correspondence is the reason the raster face works at all.
+
+What does not carry over: there are no tiles, so the hillshade, the contours
+and the histogram have nothing to work from, and `a` goes through
+`sc_render_vector_percentiles` — the readings inside the window rather than a
+resampled view. Before that existed the key was silently a no-op, which is the
+worst way for a key to be broken.
+
+### Shapefiles
+
+The `.shp` is required; the `.dbf` and `.prj` beside it are not. Geometry is
+big-endian in the file header and little-endian in the records, which is in
+the specification and not a mistake in the reader.
+
+| Shape type | Read as |
+|---|---|
+| Point, PointZ, PointM (1, 11, 21) | one feature of one point |
+| MultiPoint and its Z/M forms (8, 18, 28) | one feature of N points |
+| PolyLine, Polygon and their Z/M forms (3, 5, 13, 15, 23, 25) | one feature per part |
+| Null (0) | skipped |
+
+Z and M values are not read. They sit after the XY array, so the layout up to
+the XY array is all that matters, which is why the Z and M variants share
+their plain counterparts' code.
+
+Parts are separate features rather than one: joining the last point of one to
+the first of the next would draw a line across the survey that is not in the
+file.
+
+Attributes are per shape, and each numeric (`N` or `F`) field of the `.dbf`
+becomes a band, copied down onto every point of its shape. That is what makes
+a line-number field colour a whole line. A `.prj` is read for the last
+`AUTHORITY["EPSG","nnnn"]` in it; failing that, the first quoted name, so the
+readout can at least say which system the numbers are in.
+
+Shapes are counted rather than trusted: a shapefile with a gap in its record
+numbering would otherwise read the wrong row of the table.
+
+### Delimited text
+
+Comma, tab, semicolon, bar or whitespace; header or no header. The delimiter
+is chosen by consistency rather than frequency — a file of decimal-comma
+numbers separated by semicolons has more commas than semicolons on every line,
+and only the semicolon count is the same on all of them.
+
+**Which columns are the coordinates is worked out from the numbers, not from
+their names and not from their order.** Neither can be relied on: the same
+survey arrives as `X,Y` or `EASTING,NORTHING` or `E,N` or nothing at all, in
+any order, and a reader that needs to be told needs a flag per file.
+
+The rule, and why it works:
+
+- **Occupancy.** Plot two channels of a survey against each other and you get
+  a curve — both are smooth functions of where the aircraft was, so the pair
+  leaves most of the plane empty. Plot the coordinates against each other and
+  you get the survey, which reaches nearly everywhere. So the pair is the one
+  that fills its own bounding box, measured on a 32×32 grid over a sample of
+  up to 8192 rows. Measured on the fixtures: easting against northing fills
+  100 per cent, total count against radar altitude 13, line number against
+  easting 3.
+
+- **Squareness, as the tie-break.** Two pairs can fill the grid equally: on a
+  north–south survey the easting is as constant along a line as the line
+  number is, and both fill perfectly against the northing. They describe
+  different shapes, though — 7,800 m of easting against 8,000 m of northing,
+  where the line numbers span 390 of nothing. So the pair whose two ranges are
+  closest in magnitude wins, which is a statement about units and needs no
+  names. A twentieth of the occupancy scale per decade: decisive between two
+  pairs that fill equally, far too small to promote a pair that does not.
+
+- **Counters are excluded.** A column climbing by the same step every row is a
+  fiducial or a record number. It correlates perfectly with position along a
+  line, which is what makes it dangerous rather than merely useless.
+
+- **Which of the pair is x** is a separate question. Latitude is the one that
+  fits inside ninety when only one does; a UTM easting is the one inside
+  100,000–900,000 when only one is. Otherwise the file's order stands — a
+  tie-break, not a rule.
+
+- **Lines are found the same way.** A column holding one value for a long run
+  of readings and then another is the line number, and runs of it become
+  features. The threshold is a sixteenth: a survey with more line changes than
+  that is not lines, it is a counter. Without one, the readings are loose
+  points.
+
+The line number is not offered as a band — it would put a step function in
+the colour ramp and spend a channel on it — and the first band shown is the
+first that is not a counter, because colouring a survey by its row index is a
+picture of nothing.
+
+EPSG:4326 is claimed only on a strict test: both bounds hold, the values carry
+fractions, and each axis spans less than ninety degrees. Getting that wrong is
+worse than not answering, since it puts a plausible latitude and longitude on
+the status line for a place the survey has never been.
+
+What it decided is in `:info`, and is worth a glance the first time a file is
+opened:
+
+    stored as text, 16000 readings on 40 lines, x=X y=Y (projected)
+
+The word in brackets is how it knew: `degrees`, `projected`, or `spread` where
+it fell back on which pair covers the most ground.
+
+### The readout
+
+There is no grid to sample, so the readout answers from the nearest reading
+within three screen pixels of the cursor and says `--` beyond that. Between
+two flight lines that is the honest answer, and it is what a
+nearest-neighbour search with no limit would never give: it would report a
+station half the window away, confidently.
+
+### Limits
+
+- A text file is read whole, and refused past 512 MB. A table that large
+  wants to be a grid.
+- The whole geometry is held in memory. There is no pyramid and no tile
+  cache, so an enormous shapefile is bounded by RAM in a way no raster here
+  is.
+- Every point is transformed every frame. A per-feature bounding box would
+  let most of them be skipped when zoomed in; whether that is worth having
+  has not been measured.
+- Z and M values are not read, and neither is any string field of a `.dbf`.
+
 ## What is not read
 
 Not a list of everything in the world — a list of what is deliberately absent
@@ -597,6 +771,7 @@ and what to do instead.
 | JPEG, ZSTD, LERC, PackBits, CCITT compression | `gdal_translate -co COMPRESS=DEFLATE` |
 | sub-byte and 24-bit samples | `gdal_translate -ot Float32` |
 | palette and YCbCr colour | this is a scalar viewer; convert or pick a band |
+| GeoPackage, GeoJSON, KML, MapInfo TAB | `ogr2ogr -f "ESRI Shapefile" out.shp in.gpkg` |
 | everything in the refusal table above | the message names the fix where there is one |
 
 GDAL and PROJ are companion programs here, not dependencies. Nothing needs

@@ -53,8 +53,14 @@ DATA = {
     "k.tif":      "data/survey.rvr",
     "th.tif":     "data/small.rvr",
     "u.tif":      "data/xy.rvr",
+    # Vector examples stand in for a real vector file, not for a raster: a
+    # shapefile substituted by a grid would run the command line and prove
+    # nothing about the reader the example is there to demonstrate.
+    "flight.shp": "data/flight.shp",
+    "survey.csv": "data/survey.csv",
 }
-for want in ("data/survey.rvr", "data/small.rvr", "data/xy.rvr"):
+for want in ("data/survey.rvr", "data/small.rvr", "data/xy.rvr",
+             "data/flight.shp", "data/survey.csv"):
     if not os.path.exists(want):
         sys.exit("%s not found -- run tools\\mkdata.ps1 first" % want)
 

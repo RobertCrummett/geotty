@@ -1,0 +1,656 @@
+/* xyz.c -- delimited text, read without being told what the columns are.
+ *
+ * Survey text arrives in every shape there is.  The header may name the
+ * columns, or abbreviate them, or be absent; the coordinates may be the first
+ * two columns or the last two; they may be called X and Y, or EASTING and
+ * NORTHING, or LON and LAT, or E and N, or nothing.  A reader that needs to be
+ * told which column is which is a reader that needs a flag per file, and the
+ * flag is the thing somebody has to look the file up to fill in.
+ *
+ * So the columns are identified from the numbers, and the header -- if there
+ * is one -- is used for labels and nothing else.  What makes that possible is
+ * that coordinates do not look like measurements:
+ *
+ *   Degrees are bounded and fractional.  A column that stays inside +-180
+ *   paired with one inside +-90, both with fractions and both spread over more
+ *   than a rounding error, is a longitude and a latitude.  Nothing else in a
+ *   survey file looks like that -- a magnetic field is tens of thousands, a
+ *   radiometric count is hundreds, an elevation is not fractional to five
+ *   places across the whole file.
+ *
+ *   Projected coordinates are large and paired.  A UTM easting and northing
+ *   are both metres, both in the hundreds of thousands or millions, and both
+ *   spread across the survey.  A channel measured against one of them is not:
+ *   50,000 nT against 600,000 m is a factor of twelve in magnitude, and total
+ *   count against easting is a factor of a thousand.  So the pair is the two
+ *   large columns of comparable magnitude that are each spread the furthest.
+ *
+ *   A line number is an integer that repeats.  Flight lines are recorded as a
+ *   column holding one value for a few thousand consecutive readings and then
+ *   another -- so a column whose value changes far less often than it is read
+ *   is what groups the file into lines.  That is what turns a text file into
+ *   flight paths rather than a cloud of dots, and it needs no header at all.
+ *
+ * Where the inference is wrong -- and it will sometimes be, because a file can
+ * be genuinely ambiguous -- what it decided is said on the status line and in
+ * :info, and `:xy COL ROW` overrides it.  A guess that announces itself is a
+ * different thing from a guess that does not.
+ */
+#include "data/xyz.h"
+
+#include <ctype.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "data/vector.h"
+#include "platform/platform.h"
+#include "util/util.h"
+
+/* A text file large enough to be worth streaming is a file that should have
+   been a grid.  Read whole, because the columns cannot be identified without
+   seeing the numbers and there is no second pass worth the complication. */
+#define XYZ_MAX_BYTES (512u * 1024u * 1024u)
+#define XYZ_MAXCOL    SC_VEC_MAXFIELDS
+
+typedef struct {
+    double  *v;         /* nrows */
+    double   min, max;
+    int64_t  finite;
+    int64_t  changes;   /* how often it differs from the row before */
+    int      integral;
+    /* Climbs (or falls) by the same step every row: a fiducial, a record
+       number, a time channel sampled at a fixed rate.  Perfectly correlated
+       with position along a line, which is what makes it worth excluding by
+       name-blind means rather than merely ignoring. */
+    int      counter;
+    double   step;
+    char     name[SC_VEC_NAMELEN];
+} column;
+
+/* ------------------------------------------------------------- scanning */
+
+static int is_comment(const char *p)
+{
+    return *p == '#' || *p == '/' || *p == '%' || *p == '!' || *p == ';';
+}
+
+/* A field is numeric if strtod consumes all of it.  Deliberately strict:
+   "12A" is a label in somebody's line-name column, not the number twelve. */
+static int as_number(const char *s, int n, double *out)
+{
+    char   buf[64];
+    char  *end;
+    double d;
+    int    i, k = 0;
+
+    while (n > 0 && (*s == ' ' || *s == '\t' || *s == '"')) { s++; n--; }
+    while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '"' ||
+                     s[n - 1] == '\r')) n--;
+    if (n <= 0 || n >= (int)sizeof buf) return 0;
+    for (i = 0; i < n; i++) buf[k++] = s[i];
+    buf[k] = 0;
+    d = strtod(buf, &end);
+    if (end == buf || *end) return 0;
+    *out = d;
+    return 1;
+}
+
+/* Which character separates the fields.
+ *
+ * Chosen by consistency rather than by frequency: a file of decimal comma
+ * numbers separated by semicolons has more commas than semicolons on every
+ * line, and only the semicolon count is the same on all of them. */
+static char pick_delim(const char *p, const char *end)
+{
+    static const char CAND[] = { ',', '\t', ';', '|' };
+    const char *line = p;
+    int   count[4][32];
+    int   nl = 0, i, j;
+
+    memset(count, 0, sizeof count);
+    while (line < end && nl < 32) {
+        const char *e = line;
+        while (e < end && *e != '\n') e++;
+        if (e > line && !is_comment(line)) {
+            const char *q;
+            for (q = line; q < e; q++)
+                for (i = 0; i < 4; i++)
+                    if (*q == CAND[i]) count[i][nl]++;
+            nl++;
+        }
+        line = e + 1;
+    }
+    if (nl < 2) return 0;
+    for (i = 0; i < 4; i++) {
+        int same = 1;
+        if (count[i][0] < 1) continue;
+        for (j = 1; j < nl; j++)
+            if (count[i][j] != count[i][0]) { same = 0; break; }
+        if (same) return CAND[i];
+    }
+    return 0;                            /* whitespace */
+}
+
+/* Splits one line.  Returns the field count; fills starts/lengths. */
+static int split(const char *p, const char *end, char delim,
+                 const char **fs, int *fl, int max)
+{
+    int n = 0;
+
+    if (delim) {
+        while (p <= end && n < max) {
+            const char *s = p;
+            while (p < end && *p != delim) p++;
+            fs[n] = s;
+            fl[n] = (int)(p - s);
+            n++;
+            if (p >= end) break;
+            p++;                          /* the delimiter */
+            if (p == end) {               /* a trailing one means an empty */
+                fs[n] = p; fl[n] = 0; n++;
+                break;
+            }
+        }
+    } else {
+        while (p < end && n < max) {
+            const char *s;
+            while (p < end && (*p == ' ' || *p == '\t' || *p == '\r')) p++;
+            if (p >= end) break;
+            s = p;
+            while (p < end && *p != ' ' && *p != '\t' && *p != '\r') p++;
+            fs[n] = s;
+            fl[n] = (int)(p - s);
+            n++;
+        }
+    }
+    return n;
+}
+
+/* --------------------------------------------------------- the guessing */
+
+static double magnitude(const column *c)
+{
+    double a = fabs(c->min), b = fabs(c->max);
+    return a > b ? a : b;
+}
+
+/* Does this column carry a position at all?
+ *
+ * Three ways it can fail, and each of them is a column that turns up in real
+ * survey text:
+ *
+ *   Mostly unparseable -- a name, a date, a flag.
+ *   Flat -- one value throughout, which is a place and not a survey.
+ *   A counter: a fiducial or a record number climbs by the same step every
+ *     row.  It is perfectly correlated with position along a line, which is
+ *     what makes it dangerous rather than merely useless.
+ *
+ * Not excluded: a column that changes rarely.  That was the first rule here
+ * and it was wrong.  A line number holds one value for a few thousand
+ * readings -- and so does the easting, when the lines are flown north-south.
+ * The two are indistinguishable by how often they change, because in that
+ * survey they are two names for the same thing.  What tells them apart is
+ * the shape of the block they make, which is pick_xy's job. */
+static int can_be_coordinate(const column *c, int64_t nrow)
+{
+    if (c->finite * 10 < nrow * 9) return 0;
+    if (!(c->max > c->min)) return 0;
+    if (c->counter) return 0;
+    return 1;
+}
+
+/* How much of a 32x32 grid over its own bounding box a pair of columns
+ * occupies.  This is what tells coordinates from measurements, and it does it
+ * without knowing a single column name.
+ *
+ * Plot any two channels of a survey against each other and you get a curve:
+ * they are both smooth functions of where the aircraft was, so the pair
+ * traces a path through a plane and leaves most of it empty.  Plot the
+ * coordinates against each other and you get the survey -- forty flight lines
+ * crossing the whole block, which reaches nearly every cell of the grid.
+ * Measured on the fixtures: easting against northing fills 100 per cent,
+ * total count against radar altitude 13, line number against easting 3.
+ *
+ * A sample rather than every row, because this runs for every pair of columns
+ * and the answer does not improve after a few thousand points. */
+#define OCC_N 32
+#define OCC_SAMPLE 8192
+
+static double occupancy(const column *a, const column *b, int64_t nrow)
+{
+    uint32_t bits[OCC_N * OCC_N / 32];
+    double   ax = a->min, aw = a->max - a->min;
+    double   bx = b->min, bw = b->max - b->min;
+    int64_t  step = nrow > OCC_SAMPLE ? nrow / OCC_SAMPLE : 1;
+    int64_t  k;
+    int      i, hit = 0;
+
+    if (!(aw > 0.0) || !(bw > 0.0)) return 0.0;
+    memset(bits, 0, sizeof bits);
+    for (k = 0; k < nrow; k += step) {
+        double u = a->v[k], w = b->v[k];
+        int    iu, iw, cell;
+
+        if (!isfinite(u) || !isfinite(w)) continue;
+        iu = (int)((u - ax) / aw * (OCC_N - 1) + 0.5);
+        iw = (int)((w - bx) / bw * (OCC_N - 1) + 0.5);
+        if (iu < 0) iu = 0; else if (iu >= OCC_N) iu = OCC_N - 1;
+        if (iw < 0) iw = 0; else if (iw >= OCC_N) iw = OCC_N - 1;
+        cell = iw * OCC_N + iu;
+        bits[cell >> 5] |= 1u << (cell & 31);
+    }
+    for (i = 0; i < OCC_N * OCC_N / 32; i++) {
+        uint32_t v = bits[i];
+        while (v) { hit++; v &= v - 1; }
+    }
+    return (double)hit / (OCC_N * OCC_N);
+}
+
+/* Degrees, strictly enough to be worth naming a coordinate system over.
+ *
+ * Getting this wrong is worse than not answering: EPSG:4326 on a pair that is
+ * not degrees puts a plausible latitude and longitude on the status line for
+ * a place the survey has never been.  So both bounds have to hold, the values
+ * have to carry fractions, and the survey has to be small enough to be a
+ * survey -- ninety degrees of northing is a hemisphere, not a block. */
+static int pair_is_degrees(const column *x, const column *y)
+{
+    return !x->integral && !y->integral &&
+           x->min >= -180.0 && x->max <= 180.0 &&
+           y->min >= -90.0  && y->max <= 90.0 &&
+           (x->max - x->min) < 90.0 && (y->max - y->min) < 90.0 &&
+           (x->max - x->min) > 1e-6 && (y->max - y->min) > 1e-6;
+}
+
+/* Picks the coordinate columns.  Returns 0 and sets *cx, *cy, or -1.
+ *
+ * The pair is chosen by occupancy alone; which of the two is x is a separate
+ * question, and one the numbers can usually answer.  Where they cannot, the
+ * file's own order stands -- that is a tie-break rather than a rule, and the
+ * choice is reported either way so it can be seen and overridden. */
+static int pick_xy(const column *col, int ncol, int64_t nrow,
+                   int *cx, int *cy, const char **why)
+{
+    int    i, j, bx = -1, by = -1;
+    double best = -1.0;
+
+    for (i = 0; i < ncol; i++) {
+        if (!can_be_coordinate(&col[i], nrow)) continue;
+        for (j = i + 1; j < ncol; j++) {
+            double occ, span;
+
+            if (!can_be_coordinate(&col[j], nrow)) continue;
+            occ = occupancy(&col[i], &col[j], nrow);
+            /* Squareness breaks the tie, and it is the tie that matters.
+             *
+               A survey flown north-south has an easting that is constant
+               along each line and a line number that is constant along each
+               line, and both fill the grid against the northing exactly as
+               well -- they are two labels for the same thing.  The block
+               they describe is not the same shape, though: the eastings span
+               7.8 km against 8.0 km of northing, and the line numbers span
+               390 of nothing.  So the pair whose two ranges are closest in
+               magnitude wins, which is a statement about units and needs no
+               names to make.
+             *
+               A twentieth of the occupancy scale per decade: decisive
+               between two pairs that fill the grid equally, and far too
+               small to promote a pair that does not. */
+            span = col[i].max - col[i].min;
+            occ -= 0.05 * fabs(log10(span / (col[j].max - col[j].min)));
+            if (occ > best) { best = occ; bx = i; by = j; }
+        }
+    }
+    if (bx < 0) return -1;
+
+    /* Which is which.  Latitude is the one that fits inside ninety when only
+       one does; a UTM easting is the one inside the six-digit band when only
+       one is.  Otherwise the file's order stands. */
+    {
+        const column *A = &col[bx], *B = &col[by];
+        int a_lat = A->min >= -90.0 && A->max <= 90.0;
+        int b_lat = B->min >= -90.0 && B->max <= 90.0;
+
+        if (a_lat && !b_lat) { int s = bx; bx = by; by = s; }
+        else if (!a_lat && !b_lat) {
+            int a_east = A->min >= 100000.0 && A->max <= 900000.0;
+            int b_east = B->min >= 100000.0 && B->max <= 900000.0;
+            if (b_east && !a_east) { int s = bx; bx = by; by = s; }
+        }
+    }
+
+    *cx = bx;
+    *cy = by;
+    *why = pair_is_degrees(&col[bx], &col[by]) ? "degrees"
+         : magnitude(&col[bx]) >= 1000.0       ? "projected"
+                                               : "spread";
+    return 0;
+}
+
+/* The column that groups the rows into lines, or -1.
+ *
+ * An integer that repeats: it holds one value for a run of readings and then
+ * another.  The threshold is a sixteenth -- a survey with more line changes
+ * than that is not lines, it is a counter. */
+static int pick_line_column(const column *col, int ncol, int64_t nrow,
+                            int cx, int cy)
+{
+    int i, best = -1;
+    int64_t fewest = nrow;
+
+    if (nrow < 32) return -1;
+    for (i = 0; i < ncol; i++) {
+        if (i == cx || i == cy) continue;
+        if (!col[i].integral || col[i].finite < nrow) continue;
+        if (col[i].changes < 1 || col[i].changes > nrow / 16) continue;
+        if (col[i].max <= col[i].min) continue;      /* one line is no lines */
+        if (col[i].changes < fewest) { fewest = col[i].changes; best = i; }
+    }
+    return best;
+}
+
+/* ------------------------------------------------------------------ read */
+
+int sc_xyz_looks_like(const uint8_t *m, size_t n)
+{
+    size_t i, printable = 0, digits = 0, seen = 0;
+
+    if (n < 16) return 0;
+    for (i = 0; i < n && seen < 512; i++, seen++) {
+        int c = m[i];
+        if (c == '\n' || c == '\r' || c == '\t') { printable++; continue; }
+        if (c < 0x20 || c > 0x7e) return 0;          /* not text at all */
+        printable++;
+        if (c >= '0' && c <= '9') digits++;
+    }
+    /* Text with enough digits in it to be numbers rather than prose.  A
+       fifth is comfortably above English and comfortably below any table. */
+    return printable > 0 && digits * 5 > seen;
+}
+
+sc_raster *sc_xyz_open(const char *path, char *err, int errsz)
+{
+    sc_file    *f = NULL;
+    char       *text = NULL;
+    column      col[XYZ_MAXCOL];
+    const char *fs[XYZ_MAXCOL];
+    int         fl[XYZ_MAXCOL];
+    const char *why = "spread";
+    const char *p, *end;
+    sc_vector  *v = NULL;
+    int64_t     size, nrow = 0, row;
+    int         ncol = 0, i, cx = 0, cy = 0, cl, nf;
+    char        delim;
+    int         header = 0;
+
+    memset(col, 0, sizeof col);
+
+    f = sc_file_open_read(path);
+    if (!f) {
+        char whybuf[160];
+        sc_file_why(path, whybuf, (int)sizeof whybuf);
+        snprintf(err, (size_t)errsz, "cannot open %s: %s", path, whybuf);
+        return NULL;
+    }
+    size = sc_file_size(f);
+    if (size <= 0 || (uint64_t)size > XYZ_MAX_BYTES) {
+        snprintf(err, (size_t)errsz,
+                 "%s: %lld bytes of text is past what this reads whole; "
+                 "a table that large wants to be a grid", path,
+                 (long long)size);
+        sc_file_close(f);
+        return NULL;
+    }
+    text = sc_xmalloc((size_t)size + 1);
+    if (sc_file_pread(f, text, (size_t)size, 0) != 0) {
+        snprintf(err, (size_t)errsz, "%s: could not be read", path);
+        goto fail;
+    }
+    text[size] = 0;
+    sc_file_close(f);
+    f = NULL;
+
+    end = text + size;
+    delim = pick_delim(text, end);
+
+    /* First pass: the shape.  The modal field count decides how many columns
+       there are, so a stray short line -- a footer, a blank with a space in
+       it -- does not shrink the table. */
+    {
+        int counts[XYZ_MAXCOL + 1];
+        int mode = 0;
+
+        memset(counts, 0, sizeof counts);
+        for (p = text; p < end; ) {
+            const char *e = p;
+            int         n;
+
+            while (e < end && *e != '\n') e++;
+            if (e > p && !is_comment(p)) {
+                n = split(p, e, delim, fs, fl, XYZ_MAXCOL);
+                if (n > 0 && n <= XYZ_MAXCOL) counts[n]++;
+            }
+            p = e + 1;
+        }
+        for (i = 2; i <= XYZ_MAXCOL; i++)
+            if (counts[i] > mode) { mode = counts[i]; ncol = i; }
+        nrow = mode;
+    }
+    if (ncol < 2 || nrow < 2) {
+        snprintf(err, (size_t)errsz,
+                 "%s: no table in it -- %d column%s of %lld row%s",
+                 path, ncol, ncol == 1 ? "" : "s",
+                 (long long)nrow, nrow == 1 ? "" : "s");
+        goto fail;
+    }
+
+    for (i = 0; i < ncol; i++) {
+        col[i].v = sc_xmalloc((size_t)nrow * sizeof *col[i].v);
+        col[i].integral = 1;
+        snprintf(col[i].name, sizeof col[i].name, "column %d", i + 1);
+    }
+
+    /* Second pass: the numbers, and the header if there is one.  A header is
+       the first line of the right width whose fields are mostly not numbers;
+       it names the columns and is otherwise ignored. */
+    row = 0;
+    for (p = text; p < end && row < nrow; ) {
+        const char *e = p;
+        int         n, numeric = 0;
+
+        while (e < end && *e != '\n') e++;
+        if (e <= p || is_comment(p)) { p = e + 1; continue; }
+        n = split(p, e, delim, fs, fl, XYZ_MAXCOL);
+        if (n != ncol) { p = e + 1; continue; }
+
+        for (i = 0; i < ncol; i++) {
+            double d;
+            if (as_number(fs[i], fl[i], &d)) numeric++;
+        }
+        if (!header && row == 0 && numeric * 2 < ncol) {
+            for (i = 0; i < ncol; i++) {
+                int k = fl[i], j;
+                while (k > 0 && (fs[i][k - 1] == ' ' || fs[i][k - 1] == '"' ||
+                                 fs[i][k - 1] == '\r')) k--;
+                j = 0;
+                while (j < k && (fs[i][j] == ' ' || fs[i][j] == '"')) j++;
+                if (k - j > 0) {
+                    int len = k - j;
+                    if (len > SC_VEC_NAMELEN - 1) len = SC_VEC_NAMELEN - 1;
+                    memcpy(col[i].name, fs[i] + j, (size_t)len);
+                    col[i].name[len] = 0;
+                }
+            }
+            header = 1;
+            p = e + 1;
+            continue;
+        }
+
+        for (i = 0; i < ncol; i++) {
+            double d;
+            if (!as_number(fs[i], fl[i], &d)) d = NAN;
+            col[i].v[row] = d;
+            if (isfinite(d)) {
+                if (col[i].finite == 0) { col[i].min = col[i].max = d; }
+                else if (d < col[i].min) col[i].min = d;
+                else if (d > col[i].max) col[i].max = d;
+                col[i].finite++;
+                if (d != floor(d)) col[i].integral = 0;
+            }
+            if (row > 0 && col[i].v[row] != col[i].v[row - 1])
+                col[i].changes++;
+        }
+        row++;
+        p = e + 1;
+    }
+    nrow = row;
+
+    /* Which columns are counters.  Done here rather than inside the parsing
+       loop because it is a property of the whole column, and a single pass
+       over each is nothing next to having parsed it. */
+    for (i = 0; i < ncol; i++) {
+        double first_step = 0.0;
+        int64_t k;
+        int     uniform = 1, started = 0;
+
+        for (k = 1; k < nrow && uniform; k++) {
+            double d;
+            if (!isfinite(col[i].v[k]) || !isfinite(col[i].v[k - 1])) continue;
+            d = col[i].v[k] - col[i].v[k - 1];
+            if (!started) { first_step = d; started = 1; continue; }
+            /* A relative tolerance, so a float column counting by 0.1 is
+               still a counter despite never landing on exactly 0.1. */
+            if (fabs(d - first_step) > fabs(first_step) * 1e-9 + 1e-12)
+                uniform = 0;
+        }
+        col[i].step = first_step;
+        col[i].counter = started && uniform && first_step != 0.0;
+    }
+
+    if (nrow < 2) {
+        snprintf(err, (size_t)errsz, "%s: no rows of numbers in it", path);
+        goto fail;
+    }
+
+    if (pick_xy(col, ncol, nrow, &cx, &cy, &why) != 0) {
+        snprintf(err, (size_t)errsz,
+                 "%s: no two of its %d columns look like coordinates",
+                 path, ncol);
+        goto fail;
+    }
+    cl = pick_line_column(col, ncol, nrow, cx, cy);
+
+    /* Every column that is not a coordinate or the line number is a channel.
+       Including the line number would put a step function in the colour ramp
+       and waste a band on it. */
+    nf = 0;
+    for (i = 0; i < ncol; i++)
+        if (i != cx && i != cy && i != cl) nf++;
+    if (nf < 1) nf = 1;                  /* position only: colour by nothing */
+
+    {
+        int64_t nfeat = 1, k;
+        int     fi;
+
+        if (cl >= 0) nfeat = col[cl].changes + 1;
+        else         nfeat = nrow;
+
+        v = sc_vector_create(nrow, nfeat, nf);
+        if (!v) {
+            snprintf(err, (size_t)errsz, "%s: could not be held in memory",
+                     path);
+            goto fail;
+        }
+        v->lines = cl >= 0;
+
+        for (k = 0; k < nrow; k++) {
+            v->x[k] = col[cx].v[k];
+            v->y[k] = col[cy].v[k];
+        }
+        fi = 0;
+        for (i = 0; i < ncol && fi < nf; i++) {
+            if (i == cx || i == cy || i == cl) continue;
+            snprintf(v->name[fi], SC_VEC_NAMELEN, "%s", col[i].name);
+            for (k = 0; k < nrow; k++)
+                v->val[(size_t)fi * (size_t)nrow + (size_t)k] =
+                    (float)col[i].v[k];
+            fi++;
+        }
+        /* Which channel to show first.  Not simply the first column left
+           over: a station or record number is a counter, and colouring a
+           survey by its row index is a picture of nothing.  It stays
+           available as a band -- it is in the file -- but it does not get to
+           be the first thing anybody sees. */
+        {
+            int fj = 0, ci;
+            for (ci = 0, fj = 0; ci < ncol; ci++) {
+                if (ci == cx || ci == cy || ci == cl) continue;
+                if (!col[ci].counter) { v->field = fj; break; }
+                fj++;
+            }
+        }
+
+        if (fi == 0) {
+            /* Nothing but position.  One channel of zeroes, so the ramp has
+               something to map and the marks are drawn in one colour. */
+            snprintf(v->name[0], SC_VEC_NAMELEN, "position");
+            for (k = 0; k < nrow; k++) v->val[k] = 0.0f;
+        }
+
+        /* Features: runs of equal line number, or one reading each. */
+        if (cl >= 0) {
+            int64_t nf2 = 0, start = 0;
+            for (k = 1; k <= nrow; k++) {
+                if (k == nrow || col[cl].v[k] != col[cl].v[start]) {
+                    if (nf2 < nfeat) {
+                        v->feat[nf2].first = start;
+                        v->feat[nf2].n = (int32_t)(k - start);
+                        v->feat[nf2].id = (int32_t)col[cl].v[start];
+                        nf2++;
+                    }
+                    start = k;
+                }
+            }
+            v->nfeat = nf2 > 0 ? nf2 : 1;
+            if (nf2 == 0) { v->feat[0].first = 0;
+                            v->feat[0].n = (int32_t)nrow;
+                            v->feat[0].id = -1; }
+        } else {
+            for (k = 0; k < nrow; k++) {
+                v->feat[k].first = k;
+                v->feat[k].n = 1;
+                v->feat[k].id = -1;
+            }
+        }
+
+        sc_vector_finish(v);
+        snprintf(v->detail, sizeof v->detail,
+                 "text, %lld readings%s%lld line%s, x=%s y=%s (%s)",
+                 (long long)nrow,
+                 cl >= 0 ? " on " : ", ",
+                 cl >= 0 ? (long long)v->nfeat : (long long)0,
+                 cl >= 0 && v->nfeat == 1 ? "" : "s",
+                 col[cx].name, col[cy].name, why);
+        if (cl < 0)
+            snprintf(v->detail, sizeof v->detail,
+                     "text, %lld readings, x=%s y=%s (%s)",
+                     (long long)nrow, col[cx].name, col[cy].name, why);
+        /* Degrees are the one case where the coordinate system is known from
+           the numbers rather than from a file beside them. */
+        if (strcmp(why, "degrees") == 0)
+            snprintf(v->crs, sizeof v->crs, "EPSG:4326");
+    }
+
+    for (i = 0; i < ncol; i++) free(col[i].v);
+    free(text);
+    return sc_vector_as_raster(v, path, err, errsz);
+
+fail:
+    for (i = 0; i < XYZ_MAXCOL; i++) free(col[i].v);
+    sc_vector_free(v);
+    free(text);
+    if (f) sc_file_close(f);
+    return NULL;
+}

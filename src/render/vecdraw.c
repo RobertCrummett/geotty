@@ -1,0 +1,300 @@
+/* vecdraw.c -- points and lines drawn where they are.
+ *
+ * The other renderer walks the framebuffer and asks the data what is at each
+ * pixel.  This one walks the data and puts each reading where it belongs,
+ * which is the only way round that works when the readings are not on a grid.
+ *
+ * That difference is the whole reason a vector dataset is not converted to a
+ * raster on the way in.  A grid has to answer "what is here" for every square
+ * of ground, and a survey does not know: between two flight lines there is no
+ * reading, and any grid has to invent one.  Drawing the readings themselves
+ * shows where the aircraft went as well as what it measured, and the gaps stay
+ * gaps.
+ */
+#include "render/render.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "data/vector.h"
+#include "geo/geo.h"
+
+/* Value to colour, the same mapping the gridded renderer uses.  The NaN-safe
+   clamp is written `!(t >= 0)` for the same reason it is there: a NaN fails
+   every comparison, and `t < 0` would let it through to index the table. */
+static void vec_colour(uint8_t *px, const sc_colormap *cm, double value,
+                       double vmin, double norm, int invert)
+{
+    double t = (value - vmin) * norm;
+    int    idx = !(t >= 0) ? 0
+               : t > SC_CMAP_SIZE - 1 ? SC_CMAP_SIZE - 1 : (int)t;
+
+    if (invert) idx = SC_CMAP_SIZE - 1 - idx;
+    px[0] = cm->rgb[idx][0];
+    px[1] = cm->rgb[idx][1];
+    px[2] = cm->rgb[idx][2];
+}
+
+/* A filled square of side 2*rad+1, clipped.  A square rather than a disc:
+   at the radii this ever uses -- nought to four pixels -- a rasterised disc
+   is a square with the corners chewed, and it costs a multiply per pixel to
+   arrive at the same picture. */
+static void mark(sc_image *img, int cx, int cy, int rad,
+                 const uint8_t rgb[3], int lo, int hi)
+{
+    int x0 = cx - rad, x1 = cx + rad;
+    int y0 = cy - rad, y1 = cy + rad;
+    int x, y;
+
+    if (x0 < lo) x0 = lo;
+    if (x1 > hi) x1 = hi;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 >= img->w) x1 = img->w - 1;
+    if (y1 >= img->h) y1 = img->h - 1;
+    for (y = y0; y <= y1; y++) {
+        uint8_t *row = img->rgb + (size_t)y * img->w * 3;
+        uint8_t *hav = img->have ? img->have + (size_t)y * img->w : NULL;
+        for (x = x0; x <= x1; x++) {
+            memcpy(row + (size_t)x * 3, rgb, 3);
+            if (hav) hav[x] = 1;
+        }
+    }
+}
+
+/* Bresenham, with both ends already in screen pixels.
+ *
+ * Not clipped against the window first.  A parametric clip would step only
+ * the visible part, and this steps the whole segment testing each pixel --
+ * so a line running far off both sides costs its full length.  The caller
+ * drops any point further than SLACK outside the window before a segment is
+ * ever formed, which bounds that; whether the remaining cost is worth forty
+ * lines of Cohen-Sutherland has not been measured, and this says so rather
+ * than implying it was. */
+static void segment(sc_image *img, int x0, int y0, int x1, int y1,
+                    const uint8_t rgb[3], int lo, int hi)
+{
+    int dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+    int dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+    int err = dx + dy;
+    long guard = (long)dx - (long)dy + 2;
+
+    for (;;) {
+        if (x0 >= lo && x0 <= hi && x0 >= 0 && x0 < img->w &&
+            y0 >= 0 && y0 < img->h) {
+            memcpy(img->rgb + ((size_t)y0 * img->w + x0) * 3, rgb, 3);
+            if (img->have) img->have[(size_t)y0 * img->w + x0] = 1;
+        }
+        if (x0 == x1 && y0 == y1) break;
+        if (--guard < 0) break;          /* cannot happen; not worth trusting */
+        {
+            int e2 = 2 * err;
+            if (e2 >= dy) { err += dy; x0 += sx; }
+            if (e2 <= dx) { err += dx; y0 += sy; }
+        }
+    }
+}
+
+/* How far apart two consecutive readings land on screen decides how big a
+   reading should be drawn.  One raster pixel is one reading apart by
+   construction (see sc_vector_as_raster), so the gap in screen pixels is
+   1/scale, and a mark grows only once the readings have separated enough for
+   single pixels to read as noise rather than as a line. */
+static int mark_radius(const sc_view *v)
+{
+    double gap = v->scale > 0.0 ? 1.0 / v->scale : 1.0;
+    int    r;
+
+    if (gap <= 2.0) return 0;
+    r = (int)((gap - 2.0) / 4.0);
+    return r > 4 ? 4 : r;
+}
+
+void sc_render_vector(sc_image *img, const sc_raster *r, const sc_view *v,
+                      const sc_render_opts *o, int cx0, int cx1)
+{
+    const sc_vector *vec = sc_raster_vector(r);
+    sc_geotransform  inv;
+    double  span, norm;
+    int     rad, f;
+    int64_t k;
+    /* Room to run off the edge before a segment is worth skipping: a line
+       crossing the window has both ends outside it. */
+    const int SLACK = 4096;
+
+    if (!vec || !img->rgb || img->w < 1 || img->h < 1) return;
+    /* The columns this call may write.  A swipe draws two datasets into one
+       framebuffer, and a renderer that walks the data rather than the pixels
+       cannot be stopped at the join by the loop bounds -- so it is told. */
+    if (cx1 >= img->w) cx1 = img->w - 1;
+    if (cx0 < 0) cx0 = 0;
+    if (cx1 < cx0) return;
+    if (sc_gt_invert(&r->gt, &inv) != 0) return;
+
+    span = o->vmax - o->vmin;
+    norm = span != 0.0 ? (SC_CMAP_SIZE - 1) / span : 0.0;
+    rad = mark_radius(v);
+    f = vec->field;
+    if (f < 0 || f >= vec->nfields) f = 0;
+
+    for (k = 0; k < vec->nfeat; k++) {
+        const sc_vfeature *ft = &vec->feat[k];
+        int      have_prev = 0, px = 0, py = 0;
+        int64_t  i;
+
+        for (i = 0; i < ft->n; i++) {
+            int64_t idx = ft->first + i;
+            double  rx, ry, sx, sy;
+            uint8_t rgb[3];
+            float   value;
+            int     cx, cy, on;
+
+            if (idx < 0 || idx >= vec->npts) break;
+            if (!isfinite(vec->x[idx]) || !isfinite(vec->y[idx])) {
+                have_prev = 0;
+                continue;
+            }
+            sc_gt_apply(&inv, vec->x[idx], vec->y[idx], &rx, &ry);
+            sc_view_to_screen(v, rx, ry, &sx, &sy);
+            if (!isfinite(sx) || !isfinite(sy) ||
+                sx < -SLACK || sx > img->w + SLACK ||
+                sy < -SLACK || sy > img->h + SLACK) {
+                have_prev = 0;
+                continue;
+            }
+            cx = (int)floor(sx);
+            cy = (int)floor(sy);
+
+            /* A reading with no value in this channel is still a place the
+               aircraft went, and saying so is the point of drawing the
+               geometry: it is the difference between "no survey here" and
+               "surveyed, nothing recorded". */
+            value = sc_vector_value(vec, f, idx);
+            if (isfinite(value))
+                vec_colour(rgb, o->cmap, (double)value, o->vmin, norm,
+                           o->invert);
+            else
+                memcpy(rgb, o->nodata_rgb, 3);
+
+            on = cx >= -rad && cx < img->w + rad &&
+                 cy >= -rad && cy < img->h + rad;
+            if (vec->lines && have_prev)
+                segment(img, px, py, cx, cy, rgb, cx0, cx1);
+            if (on) mark(img, cx, cy, rad, rgb, cx0, cx1);
+
+            px = cx;
+            py = cy;
+            have_prev = 1;
+        }
+    }
+}
+
+/* The range of what is actually on screen, for the `a` key.
+ *
+ * The gridded path answers this by resampling the view and taking
+ * percentiles of the result; there is nothing to resample here, so the
+ * readings inside the window are collected instead.  Same idea, same
+ * percentiles, and it is what makes `a` mean something on a survey whose
+ * one hot line would otherwise set the range for the whole flight.
+ *
+ * Returns 0 when there is nothing in view to measure, and leaves the range
+ * alone -- a window panned off the survey must not silently restretch to
+ * the two readings clipping its corner. */
+int sc_render_vector_percentiles(const sc_raster *r, const sc_view *v,
+                                 double plo, double phi,
+                                 double *lo, double *hi)
+{
+    enum { NBIN = 4096 };
+    static float    keep[NBIN];
+    const sc_vector *vec = sc_raster_vector(r);
+    sc_geotransform  inv;
+    double  x0, y0, x1, y1;
+    int64_t i, seen = 0;
+    int     n = 0, f, i0, i1, j, k;
+
+    if (!vec) return 0;
+    if (sc_gt_invert(&r->gt, &inv) != 0) return 0;
+    sc_view_bounds(v, &x0, &y0, &x1, &y1);
+
+    f = vec->field;
+    if (f < 0 || f >= vec->nfields) f = 0;
+
+    /* Reservoir-free: every reading is tested, and once the keep buffer is
+       full it takes every Nth.  A survey of two million readings is one pass
+       of arithmetic and no allocation, and the percentile of a regular
+       subsample of a survey is the percentile of the survey -- the readings
+       are in flight order, not in value order. */
+    for (i = 0; i < vec->npts; i++) {
+        double rx, ry;
+        float  s;
+
+        if (!isfinite(vec->x[i]) || !isfinite(vec->y[i])) continue;
+        sc_gt_apply(&inv, vec->x[i], vec->y[i], &rx, &ry);
+        if (rx < x0 || rx > x1 || ry < y0 || ry > y1) continue;
+        s = vec->val[(size_t)f * (size_t)vec->npts + (size_t)i];
+        if (!isfinite(s)) continue;
+        seen++;
+        if (n < NBIN) keep[n++] = s;
+        else if (seen % (seen / NBIN + 1) == 0) keep[seen % NBIN] = s;
+    }
+    if (n < 2) return 0;
+
+    for (j = 1; j < n; j++) {              /* insertion sort, n <= 4096 */
+        float key = keep[j];
+        for (k = j - 1; k >= 0 && keep[k] > key; k--) keep[k + 1] = keep[k];
+        keep[k + 1] = key;
+    }
+    i0 = (int)(plo / 100.0 * (n - 1) + 0.5);
+    i1 = (int)(phi / 100.0 * (n - 1) + 0.5);
+    if (i0 < 0) i0 = 0;
+    if (i1 > n - 1) i1 = n - 1;
+    if (i1 < i0) i1 = i0;
+    *lo = (double)keep[i0];
+    *hi = (double)keep[i1];
+    return 1;
+}
+
+/* The reading nearest a place, within `within` screen pixels of it.
+ *
+ * The readout cannot ask the grid what is under the cursor, because there is
+ * no grid.  It asks this instead, and gets "--" past the edge of the tolerance
+ * rather than the value of a station half the window away -- which is what a
+ * nearest-neighbour search with no limit would answer, confidently. */
+int sc_render_vector_at(const sc_raster *r, const sc_view *v,
+                        double sx, double sy, double within,
+                        float *value, int32_t *line)
+{
+    const sc_vector *vec = sc_raster_vector(r);
+    sc_geotransform  inv;
+    double  best = within * within, rx, ry;
+    int64_t i, hit = -1;
+    int     f, k;
+
+    if (!vec) return 0;
+    if (sc_gt_invert(&r->gt, &inv) != 0) return 0;
+
+    f = vec->field;
+    if (f < 0 || f >= vec->nfields) f = 0;
+
+    for (i = 0; i < vec->npts; i++) {
+        double px, py, ex, ey, d;
+
+        if (!isfinite(vec->x[i]) || !isfinite(vec->y[i])) continue;
+        sc_gt_apply(&inv, vec->x[i], vec->y[i], &rx, &ry);
+        sc_view_to_screen(v, rx, ry, &px, &py);
+        ex = px - sx;
+        ey = py - sy;
+        d = ex * ex + ey * ey;
+        if (d <= best) { best = d; hit = i; }
+    }
+    if (hit < 0) return 0;
+    *value = sc_vector_value(vec, f, hit);
+    *line = -1;
+    for (k = 0; k < (int)vec->nfeat; k++)
+        if (hit >= vec->feat[k].first &&
+            hit < vec->feat[k].first + vec->feat[k].n) {
+            *line = vec->feat[k].id;
+            break;
+        }
+    return 1;
+}

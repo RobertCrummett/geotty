@@ -159,7 +159,17 @@ typedef struct {
     int    differencing, have_b;
     double bvalue;
     char   btxt[24];
+    /* Which line the reading was on, for a vector dataset that has lines, or
+       -1.  A survey is navigated by line number as much as by position: "the
+       anomaly on line 10230" is how it gets written down. */
+    int32_t line;
 } sc_readout;
+
+/* How near the cursor a reading has to be to be the one reported, in screen
+   pixels.  Three: far enough that a single-pixel mark can be pointed at with
+   a mouse, near enough that the answer is the line under the cursor rather
+   than the next one over. */
+#define SC_VEC_REACH 3.0
 
 void probe_readout(sc_app *a, int wait, sc_readout *r);
 

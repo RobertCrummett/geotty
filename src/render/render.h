@@ -126,6 +126,30 @@ void sc_render_ternary(sc_image *img, const sc_ternary_channel ch[3],
  * the byte per pixel the renderer now writes to feed it. */
 void sc_render_outline(sc_image *img, const uint8_t rgb[3]);
 
+/* Points and lines, drawn where they are.
+ *
+ * The gridded renderer walks the framebuffer and asks the data what is at
+ * each pixel; this walks the data and puts each reading where it belongs,
+ * which is the only way round that works when the readings are not on a
+ * grid.  Draws over whatever is already in `img` -- for a vector dataset
+ * that is the background sc_render leaves behind, since its read_tile
+ * answers NaN everywhere.  See vecdraw.c. */
+void sc_render_vector(sc_image *img, const sc_raster *r, const sc_view *v,
+                      const sc_render_opts *o, int cx0, int cx1);
+
+/* The range of the readings inside the view, for the `a` key.  Returns 0
+   when there is nothing in view to measure, and then leaves lo/hi alone. */
+int sc_render_vector_percentiles(const sc_raster *r, const sc_view *v,
+                                 double plo, double phi,
+                                 double *lo, double *hi);
+
+/* The reading nearest (sx, sy) in screen pixels, within `within` of it, for
+   the readout.  Returns 0 when nothing is that close, which is what stops
+   the cursor reporting a station half the window away. */
+int sc_render_vector_at(const sc_raster *r, const sc_view *v,
+                        double sx, double sy, double within,
+                        float *value, int32_t *line);
+
 /* Draws the colour scale into a corner of the framebuffer: the ramp the
    values are being mapped through, so a picture can be read as data rather
    than as a picture.  It goes in here rather than in the terminal layer

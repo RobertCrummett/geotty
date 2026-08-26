@@ -1,0 +1,79 @@
+"""xyz.c -- which columns of a text file are the coordinates.
+
+The whole reader turns on a guess, and a guess that is quietly wrong draws a
+survey in the wrong shape rather than refusing.  Every rule the guess uses is
+removed here in turn.
+"""
+MUTATIONS = [
+    # The rule itself.  Without occupancy the first admissible pair wins,
+    # which for a survey with the channels written first is two channels.
+    ('the pair chosen without looking at what it fills',
+     'occ = occupancy(&col[i], &col[j], nrow);',
+     'occ = 1.0;'),
+    ('occupancy counted over the wrong axis',
+     'cell = iw * OCC_N + iu;',
+     'cell = iu;'),
+
+    # The tie-break.  An easting and a line number fill the grid equally
+    # against a northing, so without this the line number can win -- and a
+    # survey drawn against line numbers is twenty times too narrow.
+    ('no squareness tie-break between two pairs that fill equally',
+     '''            span = col[i].max - col[i].min;
+            occ -= 0.05 * fabs(log10(span / (col[j].max - col[j].min)));''',
+     ''''''),
+
+    # A fiducial or record number climbs by a fixed step and correlates
+    # perfectly with position along a line.  It is not a position.
+    # Expected to survive today, and kept because that may not last.  The
+    # occupancy rule already beats every counter in every fixture here: a
+    # column climbing by one per reading makes a staircase against any
+    # coordinate, and a staircase fills a thirty-second of the grid.  So this
+    # guard is belt and braces, and no test makes it bite.  It stays because
+    # the case it is for is real -- a time channel on a raster-scanned survey
+    # can fill the grid -- and because it costs one comparison.
+    ('a counter allowed to be a coordinate',
+     '    if (c->counter) return 0;',
+     '''''',
+     'occupancy already beats every counter in the fixtures; this is the '
+     'second line of defence and no fixture reaches it'),
+    ('a counter never recognised as one',
+     'col[i].counter = started && uniform && first_step != 0.0;',
+     'col[i].counter = 0;'),
+
+    # Which of the pair is x.  Getting this the wrong way round transposes
+    # the survey, which looks plausible and is not.
+    ('latitude and longitude the wrong way round',
+     '        if (a_lat && !b_lat) { int s = bx; bx = by; by = s; }',
+     '        if (a_lat && !b_lat) { }'),
+
+    # The grouping into flight lines.
+    ('no line column, so a survey is a cloud of dots',
+     'cl = pick_line_column(col, ncol, nrow, cx, cy);',
+     'cl = -1;'),
+    ('the line column taken to change on every row',
+     'if (col[i].changes < 1 || col[i].changes > nrow / 16) continue;',
+     'if (col[i].changes < 1) continue;'),
+
+    # Reading the file at all.
+    ('the header row taken as data',
+     'if (!header && row == 0 && numeric * 2 < ncol) {',
+     'if (0) {'),
+    ('the delimiter never detected, so every line is one field',
+     'delim = pick_delim(text, end);',
+     'delim = 0;'),
+    ('comments read as rows of numbers',
+     'if (e <= p || is_comment(p)) { p = e + 1; continue; }',
+     'if (e <= p) { p = e + 1; continue; }'),
+
+    # Expected to survive, and worth saying why so a later run does not
+    # report it as a gap for ever.  The digit ratio decides which *message* a
+    # page of prose gets, not whether it opens: sc_xyz_open goes on to look
+    # for a table of numbers and refuses when there is none.  What the ratio
+    # really guards is the dispatcher -- it is the last thing tried, and a
+    # looser test would have it claim files another reader should see.  No
+    # check can distinguish two refusals of the same file.
+    ('prose accepted as a table',
+     'return printable > 0 && digits * 5 > seen;',
+     'return printable > 0;',
+     'the reader refuses prose either way; only the wording changes'),
+]

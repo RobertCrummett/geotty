@@ -92,6 +92,16 @@ struct sc_raster {
 
     const sc_raster_ops *ops;
     void                *impl;
+
+    /* Points and lines, when that is what this dataset is.
+     *
+     * A vector dataset has everything above except samples on a grid: an
+     * extent, a coordinate system, a name, and a channel per column.  So it
+     * wears this struct, its read_tile answers NaN, and the picture is drawn
+     * from the geometry here instead.  Nothing is resampled -- see vector.h
+     * for why reusing the frame of reference is not the same as converting to
+     * a raster.  NULL for a real grid, which is what sc_raster_vector asks. */
+    struct sc_vector    *vec;
 };
 
 /* Fills lw/lh for `nlevels` levels by repeated halving (rounding up). */

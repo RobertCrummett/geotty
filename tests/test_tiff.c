@@ -1443,14 +1443,20 @@ static void test_open_failures(void)
                gdal reads and this one does not. */
             { "sniff_odd.bin",  "\x01\x02\x03\x04zzzz", 8, "starts 01 02 03 04",
               "gdal_translate" },
-            /* Vector data.  A shapefile begins with 9994 big-endian, which
-               reads as nothing at all, and every survey in this line of work
-               ships one beside its grids.  The advice is neither "convert"
-               nor "unpack": it is a different kind of data. */
+            /* Vector data.  rv draws points and lines now, so a sound
+               shapefile never reaches this table -- the dispatcher has
+               already opened it.  What reaches it is a file that begins like
+               a shapefile and does not continue like one, which is what a
+               truncated download looks like, and saying so is more use than
+               either "convert" or "unpack" would have been.
+             *
+               A GeoPackage is still refused, and its advice names the two
+               vector formats that do work rather than sending somebody to
+               grid their lines. */
             { "sniff_shp.bin",  "\x00\x00\x27\x0azzzz", 8, "shapefile",
-              "vector data" },
+              "arrived damaged" },
             { "sniff_gpkg.bin", "SQLite format 3\0", 16, "GeoPackage",
-              "vector data" },
+              "points and lines" },
         };
         size_t i;
 

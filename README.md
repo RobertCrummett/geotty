@@ -54,6 +54,49 @@ is possible at once; `docs/GRD.md` says what was checked against a real grid
 and what was not, and the forms that were not are refused by name rather than
 guessed at.
 
+Not every survey is a grid, and the grid is not the measurement. Flight lines,
+gravity stations and soil samples open as themselves: a mark per reading, at
+the position the file gives, through the same colour ramp the grids use.
+Nothing is interpolated -- between two flight lines there is no reading, and
+the gap stays a gap.
+
+ESRI shapefiles open by their `.shp`. The `.dbf` beside it supplies the
+attributes and the `.prj` the coordinate system; both are optional. Each
+numeric column of the table is a band, so `:band` picks the channel and `I`
+names it, exactly as for a multi-band grid.
+
+Delimited text opens too -- comma, tab, semicolon, bar or whitespace, header
+or none -- and which columns hold the coordinates is worked out from the
+numbers rather than from their names or their order, because in practice
+neither can be relied on. The same survey arrives as `X,Y` or
+`EASTING,NORTHING` or `E,N` or nothing at all, in any order.
+
+    $ rv survey.csv
+    survey.csv  b1/2  185x150 float32  L0 1:1.63  502312.50 6501850.00 =
+    52303.4  [5.2e+04,5.23e+04] viridis
+
+The rule is that coordinates do not look like measurements. Plot two channels
+of a survey against each other and you get a curve -- both are smooth
+functions of where the aircraft was, so the pair leaves most of the plane
+empty. Plot the coordinates against each other and you get the survey, which
+reaches nearly everywhere. Where two pairs fill the plane equally -- and they
+do, since the easting is as constant along a north-south line as the line
+number is -- the pair whose two ranges are closest in magnitude wins, which is
+a statement about units. A column that climbs by the same step every row is a
+fiducial, never a coordinate, however well it correlates with one; and a
+column that holds one value for a long run of readings is the line number, and
+is what groups the file into flight lines.
+
+What it decided is in `I`, because a guess that announces itself is a
+different thing from a guess that does not:
+
+    stored as text, 16000 readings on 40 lines, x=EAST y=NORTH (projected)
+
+`a` stretches the colour range to the readings on screen the way it does to
+the samples on screen for a grid, and the readout answers from the nearest
+reading within three screen pixels and says `--` beyond that. `docs/FORMATS.md`
+has the rest, including what is not read.
+
 A position can be read in degrees as well as in the file's own coordinates:
 `p` switches between them for UTM and MGA zones, Lambert conformal conic and
 Albers equal area grids, Web Mercator and geographic systems -- and for a file

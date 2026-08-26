@@ -40,6 +40,9 @@ add_library(scintilla_core STATIC
     src/geo/geo.c
     src/geo/proj.c
     src/data/raster.c
+    src/data/vector.c
+    src/data/shp.c
+    src/data/xyz.c
     src/data/ers.c
     src/data/gdb.c
     src/data/grd.c
@@ -52,6 +55,7 @@ add_library(scintilla_core STATIC
     src/render/hillshade.c
     src/render/overlay.c
     src/render/render.c
+    src/render/vecdraw.c
     src/ui/view.c
     src/terminal/term.c
     src/terminal/input.c
@@ -115,6 +119,7 @@ add_executable(tests
     tests/test_tiff.c
     tests/test_ers.c
     tests/test_grd.c
+    tests/test_vector.c
     tests/test_stress.c
 )
 

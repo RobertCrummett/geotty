@@ -10,6 +10,8 @@
 #include "data/grd.h"
 #include "data/geotiff.h"
 #include "data/rvr.h"
+#include "data/shp.h"
+#include "data/xyz.h"
 #include "platform/platform.h"
 #include "util/util.h"
 
@@ -180,7 +182,7 @@ int sc_raster_estimate_range(sc_raster *r, double *vmin, double *vmax)
  * The advice differs by as much as the diagnosis does.  An archive wants
  * unpacking, not converting, and telling somebody to run gdal_translate on
  * their .zip is worse than saying nothing: it is confident and wrong. */
-enum { ADV_GDAL, ADV_UNPACK, ADV_NONE, ADV_VECTOR };
+enum { ADV_GDAL, ADV_UNPACK, ADV_NONE, ADV_VECTOR, ADV_BADSHP };
 
 static const char *looks_like(const uint8_t *m, int *advice)
 {
@@ -217,13 +219,21 @@ static const char *looks_like(const uint8_t *m, int *advice)
                                                                ADV_NONE },
         { "MZ",                 2, "a Windows program",        ADV_NONE },
         { "\x7f" "ELF",         4, "an ELF binary",            ADV_NONE },
-        /* Vector data, which is not a bad raster -- it is a different kind
-           of thing, and the advice for it is different too.  A shapefile
-           begins with the number 9994 big-endian, which is why it looks like
-           nothing; the flight paths and gravity stations that come with every
-           survey in this line of work are shapefiles, and being told the
-           first four bytes of one helps nobody. */
-        { "\x00\x00\x27\x0a",   4, "an ESRI shapefile",      ADV_VECTOR },
+        /* Vector data rv does not read.  Shapefiles are not in this table
+           any more: they are opened, and the dispatcher reaches them long
+           before anything gets here.  A GeoPackage is a whole SQLite
+           database with a schema on top of it, which is a different size of
+           job from a file of points -- so until it is done the advice names
+           the two vector formats that do work, rather than sending somebody
+           to grid their lines.  Gridding is interpolation, and interpolation
+           is what somebody opening the raw readings is trying to see past. */
+        /* A shapefile reaching this table is one that failed the full check
+           in sc_shp_looks_like -- the dispatcher tries that first, and
+           anything sound is already open.  So the row is not "vector data,
+           sorry": it is the narrower and more useful fact that the file
+           starts like a shapefile and does not continue like one, which is
+           what a truncated download looks like. */
+        { "\x00\x00\x27\x0a",   4, "an ESRI shapefile",      ADV_BADSHP },
         { "SQLite format 3",   15, "a GeoPackage or SQLite database",
                                                                ADV_VECTOR },
     };
@@ -291,6 +301,13 @@ sc_raster *sc_raster_open(const char *path, char *err, int errsz)
         return sc_grd_open(path, err, errsz);
     if (sc_ers_looks_like(magic, n, &algorithm))
         return sc_ers_open(path, err, errsz);
+    /* Vector data, which is a different kind of thing and not a bad raster.
+       Both are read here rather than refused with advice: a survey directory
+       holds the grids and the flight lines side by side, and telling somebody
+       to grid their flight lines before looking at them is telling them to
+       interpolate away the thing they opened the file to see. */
+    if (sc_shp_looks_like(magic, n))
+        return sc_shp_open(path, err, errsz);
     if (algorithm) {
         /* The .ers extension carries two unrelated things, and this is the
            other one.  "Not a raster" would be true and useless: the file is
@@ -301,6 +318,12 @@ sc_raster *sc_raster_open(const char *path, char *err, int errsz)
                  path);
         return NULL;
     }
+
+    /* Delimited text, last of all: it is identified by looking like a table
+       of numbers rather than by a magic number, so every format that does
+       announce itself gets first refusal. */
+    if (sc_xyz_looks_like(magic, n))
+        return sc_xyz_open(path, err, errsz);
 
     /* The data half of an ERS pair has no extension and no magic number, so
        it arrives here looking like nothing at all -- when the whole dataset
@@ -343,14 +366,20 @@ sc_raster *sc_raster_open(const char *path, char *err, int errsz)
             snprintf(err, (size_t)errsz,
                      "%s: not a raster this program reads -- %s, so unpack "
                      "it first", path, head);
-        else if (advice == ADV_VECTOR)
-            /* Named as what it is rather than refused as what it is not.
-               Somebody with a survey directory has the grids and the flight
-               lines side by side, and "not a raster" about the second one is
-               true and unhelpful. */
+        else if (advice == ADV_BADSHP)
             snprintf(err, (size_t)errsz,
-                     "%s: %s -- vector data rather than a raster, and this "
-                     "views rasters", path, seems);
+                     "%s: %s that stops before its header ends, or is not "
+                     "version 1000 -- rv reads whole shapefiles, so this one "
+                     "arrived damaged", path, seems);
+        else if (advice == ADV_VECTOR)
+            /* rv draws points and lines now, so this is the narrower thing
+               it always should have said: not "we view rasters", which was
+               never the reason, but which container is not read -- with the
+               two that are named, so the next move is obvious. */
+            snprintf(err, (size_t)errsz,
+                     "%s: %s -- rv draws points and lines from shapefiles "
+                     "and from delimited text.  ogr2ogr -f \"ESRI Shapefile\" "
+                     "out.shp %s converts it", path, seems, path);
         else
             snprintf(err, (size_t)errsz,
                      "%s: not a raster this program reads -- %s",

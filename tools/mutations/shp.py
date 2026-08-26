@@ -1,0 +1,64 @@
+"""shp.c -- the shapefile and the .dbf table beside it.
+
+A binary format read by offset, which is the kind that fails quietly: a field
+taken from the wrong place is still a number, and a survey coloured by the
+wrong column still draws.  Every offset and every loop bound is moved here.
+"""
+MUTATIONS = [
+    # The geometry.
+    ('x and y read the wrong way round',
+     '''            for (k = 0; k < n; k++) {
+                v->x[pi] = led(buf + pts + 16 * k);
+                v->y[pi] = led(buf + pts + 16 * k + 8);
+                pi++;
+            }
+            /* Parts are the rings or the segments of one shape, and they are''',
+     '''            for (k = 0; k < n; k++) {
+                v->y[pi] = led(buf + pts + 16 * k);
+                v->x[pi] = led(buf + pts + 16 * k + 8);
+                pi++;
+            }
+            /* Parts are the rings or the segments of one shape, and they are'''),
+    ('the point array found before the part list rather than after it',
+     'int64_t pts = plist + 4 * (int64_t)nparts;',
+     'int64_t pts = plist;'),
+    ('the record header taken as four bytes rather than eight',
+     '        int64_t body = at + 8;\n        int32_t type;\n        int64_t start = pi;',
+     '        int64_t body = at + 4;\n        int32_t type;\n        int64_t start = pi;'),
+    ('the content length read little-endian, as the records are',
+     '''    for (at = 100; at + 8 <= size; rec++) {
+        int32_t clen = be32(buf + at + 4);''',
+     '''    for (at = 100; at + 8 <= size; rec++) {
+        int32_t clen = le32(buf + at + 4);'''),
+    ('polylines drawn as loose points',
+     '                paths = 1;',
+     ''''''),
+
+    # The table.
+    ('the dbf record length ignored, so every row is the first',
+     'at = (int64_t)d->hlen + (int64_t)rec * d->rlen + d->f[fi].off;',
+     'at = (int64_t)d->hlen + d->f[fi].off;'),
+    ('the dbf field offset ignored, so every field is the first',
+     'at = (int64_t)d->hlen + (int64_t)rec * d->rlen + d->f[fi].off;',
+     'at = (int64_t)d->hlen + (int64_t)rec * d->rlen;'),
+    ('the deletion flag byte not counted, so every field is off by one',
+     '    int off = 1, p;',
+     '    int off = 0, p;'),
+    # Not "start at zero": that reads the file header as a descriptor whose
+    # type byte is the high half of the record length, which is never 'N' in
+    # a real table, so it adds no field and shifts no offset.  A no-op is not
+    # a mutation.  Thirty-one strides is, and it misaligns every descriptor
+    # after the first.
+    ('the field descriptors a byte short of their stride',
+     'for (p = 32; p + 32 <= d->hlen && d->raw[p] != 0x0d; p += 32) {',
+     'for (p = 32; p + 32 <= d->hlen && d->raw[p] != 0x0d; p += 31) {'),
+    ('a shape attribute given only to its first point',
+     '''                for (k = start; k < pi; k++)
+                    v->val[(size_t)i * (size_t)npts + (size_t)k] = val;''',
+     '''                v->val[(size_t)i * (size_t)npts + (size_t)start] = val;'''),
+
+    # What it refuses.
+    ('the magic number not checked',
+     'return n >= 32 && be32(m) == SHP_MAGIC && le32(m + 28) == 1000;',
+     'return n >= 32;'),
+]
