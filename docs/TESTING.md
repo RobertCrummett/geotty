@@ -178,6 +178,27 @@ subpixel taking the other of two already-similar colours. That trades a
 possible half-cell shift for a definite one-sixth-cell notch, and is only worth
 it if the shift is real.
 
+**The pyramid level boundary is not it either.** This was the last mechanism
+tied to *particular* zoom values rather than merely visible at some: levels
+change at scale 1, 2, 4, 8, and a picture that jumped as the renderer switched
+between them would be zoom-specific in exactly the way the report describes.
+Swept finely across two boundaries, sextant, quantisation cost as the measure:
+
+| zoom | 1.90 | 1.95 | 1.99 | **2.00** | 2.01 | 2.05 | 3.95 | **4.00** | 4.05 |
+|---|---|---|---|---|---|---|---|---|---|
+| level | 0 | 0 | 0 | **1** | 1 | 1 | 1 | **2** | 2 |
+| cost | 0.640 | 0.640 | 0.650 | **0.650** | 0.650 | 0.660 | 0.990 | **0.980** | 0.990 |
+
+Nothing happens at the crossing. The level changes and the picture does not.
+
+**And zooming round-trips exactly.** Ten in-and-out pairs, three paths — the
+keys about the centre, a count on the keys, the wheel about a fixed cell — over
+four backends: the scale comes back with **zero** relative drift and the centre
+with it. The wheel was the one worth suspecting, since it recomputes the centre
+from the anchor at every step rather than scaling about a fixed point, and it
+is exact too. `1/sqrt(2)` and `sqrt(2)` are exact inverses in IEEE double at
+these magnitudes.
+
 **What the finer grid actually costs.** A mosaic cell carries two colours
 whatever its size, so more subpixels means more of them sharing a colour they
 do not have. `textshot.py` now measures that: the mean difference, in levels

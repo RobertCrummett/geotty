@@ -2779,6 +2779,105 @@ static void test_backend_change_keeps_the_fit(void)
     remove(TMPFILE);
 }
 
+/* Zoom in and back out, and be where you were.
+ *
+ * The plainest thing a user does with a zoom and the one nothing checked.
+ * Every other zoom test here asks whether one step is right; this asks
+ * whether the steps undo each other, which is a different question -- a
+ * factor applied and then inverted is exact in real arithmetic and drifts in
+ * floating point, and the drift accumulates.
+ *
+ * Not a tolerance plucked out of the air: the measured drift over ten
+ * in-and-out pairs is reported, so a regression that made it worse shows as
+ * a number rather than as a pass.  What is asserted is a part in a billion,
+ * which is a thousand times more than it needs and still far tighter than a
+ * pixel at any zoom this program reaches.
+ *
+ * Three ways of zooming, because they are three code paths: the keys about
+ * the centre, a count on the keys, and the wheel about a point.  The wheel
+ * is the one that could drift and not merely round -- it recomputes the
+ * centre from the anchor every time -- so it gets the same test.
+ */
+static void test_zoom_round_trip(void)
+{
+    static const char *const BACKENDS[] = { "ansi", "quadrant", "sextant",
+                                            "iterm" };
+    const int NB = (int)(sizeof BACKENDS / sizeof BACKENDS[0]);
+    int    b, i;
+    double worst = 0.0;
+
+    sc_test_group("zoom in and back out");
+
+    write_ramp(TMPFILE, 512, 512);
+
+    for (b = 0; b < NB; b++) {
+        sc_app a;
+        char   cmd[32];
+        double s0, cx0, cy0, d;
+
+        if (open_app(&a) != 0) return;
+        snprintf(cmd, sizeof cmd, "gfx %s", BACKENDS[b]);
+        CHECK(sc_app_command(&a, cmd) == 0);
+        draw_frame(&a);
+
+        /* Somewhere in the middle of the range, so neither end of the zoom
+           can clamp and turn a drift into a legitimate difference. */
+        keys(&a, "gg");
+        keys(&a, "x");
+        keys(&a, "====");
+        draw_frame(&a);
+        s0 = a.view.scale; cx0 = a.view.cx; cy0 = a.view.cy;
+
+        /* One key in, one key out, ten times. */
+        for (i = 0; i < 10; i++) keys(&a, "=-");
+        d = fabs(a.view.scale - s0) / s0;
+        if (d > 1e-9)
+            printf("  %s: ten in-and-out pairs left the scale %.3g out\n",
+                   BACKENDS[b], d);
+        CHECK(d <= 1e-9);
+        CHECK_NEAR(a.view.cx, cx0, 1e-6);
+        CHECK_NEAR(a.view.cy, cy0, 1e-6);
+        if (d > worst) worst = d;
+
+        /* A count is the same instruction and must land in the same place:
+           5= then 5- is the same as ten single presses. */
+        keys(&a, "5=");
+        keys(&a, "5-");
+        d = fabs(a.view.scale - s0) / s0;
+        if (d > 1e-9)
+            printf("  %s: a counted zoom left the scale %.3g out\n",
+                   BACKENDS[b], d);
+        CHECK(d <= 1e-9);
+        if (d > worst) worst = d;
+
+        /* And the wheel, about a fixed cell well inside the raster.  This
+           one recomputes the centre from the anchor at every step rather
+           than scaling about a fixed point, so it has somewhere to drift
+           to that the keys do not. */
+        {
+            char in[32], out[32];
+            int  c = 40, r = 12;
+
+            snprintf(in, sizeof in, "\x1b[<64;%d;%dM", c, r);
+            snprintf(out, sizeof out, "\x1b[<65;%d;%dM", c, r);
+            for (i = 0; i < 10; i++) { keys(&a, in); keys(&a, out); }
+            d = fabs(a.view.scale - s0) / s0;
+            if (d > 1e-9 || fabs(a.view.cx - cx0) > 1e-6)
+                printf("  %s: ten wheel pairs left scale %.3g out and the "
+                       "centre %.3g from where it was\n",
+                       BACKENDS[b], d, fabs(a.view.cx - cx0));
+            CHECK(d <= 1e-9);
+            CHECK_NEAR(a.view.cx, cx0, 1e-6);
+            CHECK_NEAR(a.view.cy, cy0, 1e-6);
+            if (d > worst) worst = d;
+        }
+        sc_app_close(&a);
+    }
+    printf("  worst drift over ten in-and-out pairs: %.3g of the scale\n",
+           worst);
+    remove(TMPFILE);
+}
+
 /* The cell the mouse is over, and the ground the picture drew there.
  *
  * Everything else about zooming is checked as arithmetic: that the scale comes
@@ -8929,6 +9028,7 @@ void sc_tests_interaction(void)
     test_narrow_live_panels();
     test_backend_change_keeps_the_fit();
     test_backend_change_keeps_the_ground();
+    test_zoom_round_trip();
     test_zoom_geometry();
     test_readout_matches_the_picture();
     test_cell_shape_keeps_samples_square();
