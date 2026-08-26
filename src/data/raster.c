@@ -290,6 +290,19 @@ sc_raster *sc_raster_open(const char *path, char *err, int errsz)
         return NULL;
     }
 
+    /* Before the readers, not in the what-is-this table below: a session
+       is plain text with numbers in it, and the delimited-text reader
+       would otherwise claim it and complain about its columns.  The magic
+       is spelled here as well as in app/session.c because data/ cannot
+       reach up the layers; the session round-trip test holds the two
+       spellings together. */
+    if (n >= 19 && memcmp(magic, "# scintilla session", 19) == 0) {
+        snprintf(err, (size_t)errsz,
+                 "%s: a scintilla session -- it opens from the command "
+                 "line, alone: rv %s   (:h session)", path, path);
+        return NULL;
+    }
+
     if (memcmp(magic, SC_RVR_MAGIC, 8) == 0)
         return sc_rvr_open(path, err, errsz);
     if ((magic[0] == 'I' && magic[1] == 'I') ||

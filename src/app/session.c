@@ -1,0 +1,289 @@
+/* session.c -- a session written as the commands that rebuild it.
+ *
+ * The file :w produces is not a format.  It is a list of : commands, one a
+ * line, behind a magic comment -- the same vocabulary a person types, run
+ * through the same dispatcher when the file is opened.  That is the whole
+ * design: there is nothing to parse that the program cannot already parse,
+ * nothing to document that the manual does not already document, and a
+ * session file can be read, edited, or written from scratch by anybody who
+ * has read :h commands.
+ *
+ * It records where the data is and how it is arranged -- paths, view,
+ * colours, overlays, marks -- and none of the data itself.  A viewer never
+ * writes spatial data; a session file is a picture of a session, like the
+ * PNG and the log, and CLAUDE.md's list of what may be written names it.
+ *
+ * The serialiser is also the change detector.  :q refuses while the text
+ * this would write differs from the text last written or loaded, so "have
+ * I lost anything" and "what would :w keep" are one question with one
+ * answer: what the file does not carry, quitting does not guard.  That is
+ * why transient state -- the selection, the probe, the terminal's own
+ * settings -- is deliberately absent on both sides of the bargain.
+ *
+ * Two things reload measured rather than byte-exact, and the topic says so:
+ * an equal-area spread is re-measured from the first frame drawn, and a
+ * view or mark lands within rounding of the affine transforms it travelled
+ * through -- under a pixel, which the readout cannot tell apart. */
+#include "app/app.h"
+#include "app/help.h"
+#include "app/internal.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "geo/geo.h"
+#include "platform/platform.h"
+#include "util/util.h"
+
+/* The first line of every session file, and how one is told from a raster:
+   by what is inside it, like everything else this opens. */
+static const char MAGIC[] = "# scintilla session";
+
+int sc_session_looks_like(const void *bytes, size_t n)
+{
+    return n >= sizeof MAGIC - 1 &&
+           memcmp(bytes, MAGIC, sizeof MAGIC - 1) == 0;
+}
+
+/* The command words for the enums.  Spelled here rather than shared with
+   the dispatcher because they are vocabulary, not implementation -- they
+   can no more change than :cmap can -- and the round-trip test holds them:
+   a word the dispatcher would not accept fails the replay. */
+static const char *const KIND_WORD[] = { "generic", "radiometric",
+                                         "magnetic", "gravity" };
+
+static void emit_view(sc_buf *out, const sc_app *a, double cx, double cy,
+                      double scale)
+{
+    double wx, wy;
+
+    sc_gt_apply(&a->raster->gt, cx, cy, &wx, &wy);
+    sc_buf_printf(out, "zoom %.17g\n", scale);
+    sc_buf_printf(out, "goto %.17g %.17g\n", wx, wy);
+}
+
+void sc_session_text(sc_app *a, sc_buf *out)
+{
+    int i, c;
+
+    /* The live working set is newer than the current dataset's slot until
+       something syncs them; serialising the slots without this would write
+       the state as of the last time anything else happened to. */
+    save_dataset(a);
+
+    sc_buf_printf(out, "%s\n", MAGIC);
+    sc_buf_printf(out, "# every line is a :command; rv FILE replays them\n");
+
+    for (i = 0; i < a->nds; i++)
+        sc_buf_printf(out, "open %s\n", a->ds[i].raster->path);
+
+    for (i = 0; i < a->nds; i++) {
+        const sc_dataset *d = &a->ds[i];
+
+        if (a->nds > 1) sc_buf_printf(out, "ds %d\n", i + 1);
+        if (d->kind != SC_KIND_GENERIC)
+            sc_buf_printf(out, "syntax %s\n", KIND_WORD[d->kind]);
+        if (d->raster->band > 0)
+            sc_buf_printf(out, "band %d\n", d->raster->band + 1);
+        sc_buf_printf(out, "cmap %s\n", d->cmap->name);
+        if (d->invert) sc_buf_printf(out, "invert on\n");
+        /* An equal-area still waiting for its first frame serialises as
+           the intent it is: without this, a session that loads `spread
+           equal` and is quit before a frame is drawn would read as having
+           changed, when nothing has. */
+        if (d->dist == SC_DIST_LOG)   sc_buf_printf(out, "spread log\n");
+        if (d->dist == SC_DIST_EQUAL ||
+            (i == a->cur && a->equal_pending))
+            sc_buf_printf(out, "spread equal\n");
+        sc_buf_printf(out, "range %.17g %.17g\n", d->vmin, d->vmax);
+        if (d->readout_latlon) sc_buf_printf(out, "crs latlon\n");
+    }
+    if (a->nds > 1) sc_buf_printf(out, "ds %d\n", a->cur + 1);
+
+    /* At most one of these is on; each clears the others.  The difference
+       borrows its colormap and symmetric range, so the range written after
+       it is the live borrowed one, which is what the screen showed. */
+    if (a->ternary)    sc_buf_printf(out, "ternary on\n");
+    else if (a->diff) {
+        sc_buf_printf(out, "diff on\n");
+        sc_buf_printf(out, "range %.17g %.17g\n", a->vmin, a->vmax);
+    } else if (a->swipe)
+        sc_buf_printf(out, "swipe %.17g\n", a->swipe_at);
+
+    if (a->contour) {
+        if (a->contour_interval > 0.0)
+            sc_buf_printf(out, "contour %.17g\n", a->contour_interval);
+        else
+            sc_buf_printf(out, "contour on\n");
+        if (a->contour_base != 0.0)
+            sc_buf_printf(out, "contour base %.17g\n", a->contour_base);
+        if (a->contour_index > 1)
+            sc_buf_printf(out, "contour index %d\n", a->contour_index);
+    }
+    if (a->grid) {
+        if (a->grid_dx > 0.0 && a->grid_dy > 0.0)
+            sc_buf_printf(out, "grid spacing %.17g %.17g\n",
+                          a->grid_dx, a->grid_dy);
+        else if (a->grid_dx > 0.0)
+            sc_buf_printf(out, "grid %.17g\n", a->grid_dx);
+        else
+            sc_buf_printf(out, "grid on\n");
+        if (a->grid_ox != 0.0 || a->grid_oy != 0.0)
+            sc_buf_printf(out, "grid origin %.17g %.17g\n",
+                          a->grid_ox, a->grid_oy);
+        /* Labels default on, so one toggle here means off. */
+        if (!a->grid_label) sc_buf_printf(out, "grid labels\n");
+    }
+    if (a->frame.on) {
+        sc_buf_printf(out, "frame origin %.17g %.17g\n",
+                      a->frame.x0, a->frame.y0);
+        if (a->frame.rot != 0.0)
+            sc_buf_printf(out, "frame rot %.17g\n", a->frame.rot);
+    }
+    if (a->shade) {
+        sc_buf_printf(out, "hillshade %s\n",
+                      a->shade == SC_SHADE_GREY ? "grey" : "on");
+        sc_buf_printf(out, "hillshade az %.17g\n", a->shade_az);
+        sc_buf_printf(out, "hillshade alt %.17g\n", a->shade_alt);
+        if (a->shade_z > 0.0)
+            sc_buf_printf(out, "hillshade z %.17g\n", a->shade_z);
+    }
+    if (!a->colorbar) sc_buf_printf(out, "bar off\n");
+    if (a->hist)      sc_buf_printf(out, "hist on\n");
+
+    /* A mark is a place and a zoom, and :mark takes neither -- it takes
+       "here".  So each mark is rebuilt by going there: zoom, goto, mark,
+       through the current dataset's own transform both ways, which is what
+       makes the raster coordinates round-trip whatever file they were set
+       over.  The '' jump-back mark is navigation residue and stays out. */
+    for (c = 33; c < 127 && c < SC_NMARKS; c++) {
+        const sc_mark *m = &a->marks[c];
+
+        if (!m->set || c == '\'') continue;
+        emit_view(out, a, m->cx, m->cy, m->scale);
+        sc_buf_printf(out, "mark %c\n", c);
+    }
+
+    emit_view(out, a, a->view.cx, a->view.cy, a->view.scale);
+}
+
+/* Serialise now and remember it as the state :q measures change against.
+   Called when a session is written or loaded, and once at startup so that
+   an untouched viewer still quits without ceremony. */
+void sc_session_baseline(sc_app *a)
+{
+    sc_buf_clear(&a->session_base);
+    sc_session_text(a, &a->session_base);
+}
+
+int sc_session_dirty(sc_app *a)
+{
+    sc_buf now;
+    int    differ;
+
+    /* No baseline yet: still inside startup, where a --cmd quit must not
+       be interrogated about changes that are themselves the setup. */
+    if (a->session_base.len == 0) return 0;
+
+    memset(&now, 0, sizeof now);
+    sc_session_text(a, &now);
+    differ = now.len != a->session_base.len ||
+             memcmp(now.data, a->session_base.data, now.len) != 0;
+    sc_buf_free(&now);
+    return differ;
+}
+
+int sc_session_write(sc_app *a, const char *path, char *err, int errsz)
+{
+    sc_buf   text;
+    sc_file *f;
+    int      rc;
+
+    memset(&text, 0, sizeof text);
+    sc_session_text(a, &text);
+
+    /* Through the platform layer for the same reason the log is: fopen on
+       Windows reads the code page, and a session called by an ideograph
+       must land in the file the user named. */
+    f = sc_file_create(path);
+    if (!f) {
+        snprintf(err, (size_t)errsz, "cannot create %s", path);
+        sc_buf_free(&text);
+        return -1;
+    }
+    rc = sc_file_pwrite(f, text.data, text.len, 0);
+    sc_file_close(f);
+    if (rc != 0) {
+        snprintf(err, (size_t)errsz, "cannot write %s", path);
+        sc_buf_free(&text);
+        return -1;
+    }
+
+    snprintf(a->session_path, sizeof a->session_path, "%s", path);
+    sc_buf_free(&a->session_base);
+    a->session_base = text;              /* written and baseline are one */
+    return 0;
+}
+
+/* Splits a session file into what sc_app_open needs: the `open` lines
+ * become the paths and everything else becomes commands, run in order after
+ * the datasets exist.  `text` is cut into lines in place and must outlive
+ * the cfg that points into it.
+ *
+ * Only the canonical spelling `open ` is lifted out -- a hand-edited `o `
+ * still works, as a command, provided at least one full `open` line remains
+ * to put a first dataset under it. */
+int sc_session_parse(char *text, sc_app_config *cfg, char *err, int errsz)
+{
+    char *p = text;
+    int   lineno = 0;
+
+    if (!sc_session_looks_like(text, strlen(text))) {
+        snprintf(err, (size_t)errsz,
+                 "not a session file -- the first line is not \"%s\"", MAGIC);
+        return -1;
+    }
+
+    while (*p) {
+        char *line = p, *end = p;
+
+        while (*end && *end != '\n' && *end != '\r') end++;
+        p = end;
+        while (*p == '\n' || *p == '\r') p++;
+        *end = 0;
+        lineno++;
+
+        while (*line == ' ' || *line == '\t') line++;
+        while (end > line && (end[-1] == ' ' || end[-1] == '\t'))
+            *--end = 0;
+        if (!*line || *line == '#') continue;
+
+        if (strncmp(line, "open ", 5) == 0) {
+            if (cfg->npaths >= SC_MAX_DATASETS) {
+                snprintf(err, (size_t)errsz,
+                         "session line %d: opens more than %d datasets",
+                         lineno, SC_MAX_DATASETS);
+                return -1;
+            }
+            cfg->paths[cfg->npaths++] = line + 5;
+        } else {
+            if (cfg->nsession_cmds >=
+                (int)(sizeof cfg->session_cmds /
+                      sizeof cfg->session_cmds[0])) {
+                snprintf(err, (size_t)errsz,
+                         "session line %d: more commands than a session "
+                         "holds", lineno);
+                return -1;
+            }
+            cfg->session_cmds[cfg->nsession_cmds++] = line;
+        }
+    }
+
+    if (cfg->npaths == 0) {
+        snprintf(err, (size_t)errsz,
+                 "the session opens no datasets -- no `open FILE` line");
+        return -1;
+    }
+    return 0;
+}

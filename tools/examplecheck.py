@@ -286,6 +286,16 @@ def check_commands(tmp):
 tmp = tempfile.mkdtemp(prefix="rvexample")
 total = skipped = bad = compared = 0
 seen = set()
+
+# The session examples need a session, and one is made the way a user makes
+# one -- by rv writing it -- so they exercise the loader against the writer
+# rather than against a fixture that could drift.
+_sess = os.path.join(tmp, "day2.rv")
+subprocess.run([rv, "--cmd", "wq " + _sess, "--print", "status",
+                os.path.abspath("data/survey.rvr")],
+               capture_output=True, text=True)
+DATA["day2.rv"] = _sess
+
 try:
     for where, lines in sources:
         print("  -- %s" % where)

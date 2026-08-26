@@ -27,10 +27,13 @@ reading and is left exactly as it was found.
 
 The only things it may write are:
 
-- a PNG of what is on screen (`--render`, `:w`)
+- a PNG of what is on screen (`--render`, `:w FILE.png`)
 - a diagnostic log (`:log`, or `SCINTILLA_LOG` in the environment)
+- a session file (`:w`, `:wq`) — where the data is and how it is arranged,
+  written as the `:` commands that rebuild it; paths and settings, never
+  a sample of anybody's data
 
-Both are pictures of a session, not data. Neither is a spatial file.
+All three are pictures of a session, not data. None is a spatial file.
 
 If a task seems to need writing spatial data, the answer is an external tool
 — `gdal_translate`, `gdalwarp`, `gdaldem`, `cs2cs` — and, at most, a message

@@ -28,10 +28,12 @@
 static const sc_cmd_doc CMDS[] = {
 {"help",  1, "[TOPIC]",     "open the manual, at a topic if you name one",
                             ":h motion"},
-{"quit",  1, "",            "leave; the terminal is put back as it was",
+{"quit",  1, "[!]",         "leave; ! discards an unwritten session",
                             ":q"},
-{"write", 1, "FILE.png",    "save what is on screen as a PNG",
-                            ":w figure.png"},
+{"write", 1, "[FILE]",      "the session; FILE.png, the picture",
+                            ":w day2.rv"},
+{"wq",    2, "[FILE]",      "write the session and leave  (:h session)",
+                            ":wq day2.rv"},
 {"info",  1, "",            "everything the file says about itself",
                             ":i"},
 {"next",  1, "",            "show the next open dataset",             ":n"},
@@ -240,10 +242,11 @@ static const sc_help_topic TOPICS[] = {
 "a unit rather than a multiple.\n"
 "\n"
 "q closes whatever is open -- a panel, a selection -- and does not\n"
-"leave.  :q does that, spelt out.  A viewer is something you arrange,\n"
-"and there is nothing in it to save: what a stray keystroke costs is\n"
-"the view itself, which no undo brings back.  Ctrl-C still works,\n"
-"being the terminal's way out rather than this program's.\n"
+"leave.  :q does that, spelt out -- and asks first if the arrangement\n"
+"has changed since it was written, because the arrangement is the one\n"
+"thing here worth keeping: :w writes it as a session, :q! leaves\n"
+"without it (:h session).  Ctrl-C still works, being the terminal's\n"
+"way out rather than this program's.\n"
 "\n"
 "See also  :h motion  :h count  :h display  :h inspect  :h region\n"},
 
@@ -1002,6 +1005,51 @@ static const sc_help_topic TOPICS[] = {
 "a matter of remembering numbers.  Session machinery -- :cell, :gfx,\n"
 ":colors, :log -- is not the picture and is not covered either.  Nothing\n"
 "undoes :q.\n"},
+
+{"session", 3, "Sessions: keeping where you were",
+"A session file holds where the data is and how it is arranged -- the\n"
+"paths, the view, the colours, the overlays, the marks -- and none of the\n"
+"data itself.  Writing one never touches a dataset.\n"
+"\n"
+"    :w day2.rv          write the session; the name sticks\n"
+"    :w                  write it again, to the same name\n"
+"    :wq                 write and leave\n"
+"    :q                  leave -- but asks first if the session has\n"
+"                        changed since it was written\n"
+"    :q!                 leave and discard the unwritten session\n"
+"    rv day2.rv          reopen it, exactly where you were\n"
+"\n"
+"The file is plain text, and every line of it is a command from this\n"
+"manual -- open, cmap, range, goto -- replayed in order when the file is\n"
+"opened.  So a session can be read, edited, or written from scratch by\n"
+"hand, and there is nothing in it this manual does not already document:\n"
+"\n"
+"    # scintilla session\n"
+"    open survey.rvr\n"
+"    cmap magma\n"
+"    range 12.5 88.25\n"
+"    zoom 2\n"
+"    goto 602400 6897600\n"
+"\n"
+"A session is recognised by that first line, not by its name, like\n"
+"everything else rv opens.  Paths are written as they were opened, so a\n"
+"session written over relative paths reopens from the same directory.\n"
+"It names its own files, so it is opened alone; its lines run before\n"
+"any --cmd, which is how to override one:\n"
+"\n"
+"    rv --render fig.png day2.rv\n"
+"    rv --cmd \"cmap viridis\" day2.rv\n"
+"\n"
+":q guards exactly what :w preserves.  What the file does not carry --\n"
+"the selection, the probe, the terminal's own settings (:gfx, :cell,\n"
+":colors, :log), the a-key's percentiles -- costs no ceremony on the way\n"
+"out, and is not restored on the way back in.\n"
+"\n"
+"Two things reload measured rather than copied: an equal-area spread is\n"
+"re-measured from the first frame drawn, and the view lands within\n"
+"rounding of the transforms it travelled through -- under a pixel.  A\n"
+"smaller window than the one the session was written in clamps the zoom\n"
+"the way it always does.\n"},
 
 {"commands", 3, "The command line",
 "`:` opens it.  Enter runs, Escape abandons, Backspace on an empty line\n"
@@ -1780,6 +1828,14 @@ static const sc_help_topic TOPICS[] = {
 "When the picture is written, its path is echoed to standard output --\n"
 "after any --print answers -- so a script can pick up exactly the file\n"
 "it asked for.\n"
+"\n"
+"A session file (:h session) is the other end of the same bargain: a\n"
+"person writes their arrangement with :w, and a program renders exactly\n"
+"what they were looking at.  Its lines run before any --cmd, so a --cmd\n"
+"overrides the file:\n"
+"\n"
+"    rv --render fig.png day2.rv\n"
+"    rv --render fig.png --cmd \"cmap gray | bar off\" day2.rv\n"
 "\n"
 "  Reading a value rather than an average\n"
 "\n"

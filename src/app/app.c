@@ -1846,6 +1846,11 @@ static int cmd_scale(sc_app *a, const char *verb, const char *rest)
         for (i = 0; i < 3; i++) if (strcmp(rest, NAMES[i]) == 0) break;
         if (i == 3) { status(a, "spread linear | equal | log"); return -1; }
 
+        /* An explicit choice supersedes an equal still waiting for its
+           first frame; the equal branch below re-arms it if that is what
+           was chosen again. */
+        a->equal_pending = 0;
+
         if (i == SC_DIST_LINEAR) {
             sc_render_tf_identity(a->tf);
         } else if (i == SC_DIST_LOG) {
@@ -1869,6 +1874,17 @@ static int cmd_scale(sc_app *a, const char *verb, const char *rest)
                 free(vals);
             }
             if (!ok) {
+                /* Asked before any frame exists -- a session loading, or a
+                   --cmd in an interactive start -- there is nothing to
+                   measure *yet*, which is different from nothing to
+                   measure: honour it at the first frame instead of
+                   quietly staying linear.  With a frame up and nothing
+                   visible, refusing is still the honest answer. */
+                if (a->img.w * a->img.h == 0) {
+                    a->equal_pending = 1;
+                    status(a, "spread equal -- measured at the first frame");
+                    return 0;
+                }
                 sc_render_tf_identity(a->tf);
                 status(a, "nothing on screen to spread; still %s",
                        NAMES[a->dist]);
@@ -2226,17 +2242,35 @@ static int cmd_picture(sc_app *a, const char *verb, const char *rest)
         return 0;
     }
     if (strcmp(verb, "write") == 0) {
-        char werr[256] = {0};
+        char        werr[256] = {0};
+        size_t      n = strlen(rest);
+        const char *to;
 
-        if (!*rest) {
-            status(a, "usage: write FILE.png");
+        /* Two things answer to :w and the name decides which: FILE.png is
+           the picture, as it always was, and anything else is the session
+           -- the paths and the arrangement, written as commands.  Bare :w
+           writes the session file already named, like vim's. */
+        if (n > 4 && (strcmp(rest + n - 4, ".png") == 0 ||
+                      strcmp(rest + n - 4, ".PNG") == 0)) {
+            if (sc_app_write_png(a, rest, werr, sizeof werr) != 0) {
+                status(a, "%s", werr);
+                return -1;
+            }
+            status(a, "wrote %s  (%dx%d)", rest, a->img.w, a->img.h);
+            return 0;
+        }
+        to = *rest ? rest : a->session_path;
+        if (!*to) {
+            status(a, "no session file yet -- :w FILE names one "
+                      "(FILE.png for the picture)");
             return -1;
         }
-        if (sc_app_write_png(a, rest, werr, sizeof werr) != 0) {
+        if (sc_session_write(a, to, werr, sizeof werr) != 0) {
             status(a, "%s", werr);
             return -1;
         }
-        status(a, "wrote %s  (%dx%d)", rest, a->img.w, a->img.h);
+        status(a, "wrote session %s -- rv reopens it by name  (:h session)",
+               to);
         return 0;
     }
     return 1;
@@ -2434,6 +2468,32 @@ static void use_backend(sc_app *a, sc_gfx *g)
 static int cmd_session(sc_app *a, const char *verb, const char *rest)
 {
     if (strcmp(verb, "quit") == 0) {
+        /* Quitting guards exactly what :w preserves: the serialised
+           session.  Changed since it was last written -- or since startup,
+           if it never was -- and :q asks for the ! that means "discard".
+           What the session file does not carry, this does not interrogate:
+           a selection, a probe, a panel cost no ceremony on the way out. */
+        if (!a->cmd_bang && sc_session_dirty(a)) {
+            status(a, a->session_path[0]
+                   ? "the session has changed -- :w writes it, :q! discards"
+                   : "an unwritten session -- :w FILE keeps it, :q! discards");
+            return -1;
+        }
+        a->quit = 1;
+        return 0;
+    }
+    if (strcmp(verb, "wq") == 0) {
+        char        werr[256] = {0};
+        const char *to = *rest ? rest : a->session_path;
+
+        if (!*to) {
+            status(a, "no session file yet -- :wq FILE names one");
+            return -1;
+        }
+        if (sc_session_write(a, to, werr, sizeof werr) != 0) {
+            status(a, "%s", werr);
+            return -1;
+        }
         a->quit = 1;
         return 0;
     }
@@ -2752,6 +2812,14 @@ int sc_app_command(sc_app *a, const char *line)
 
     if (!*verb) return 0;
 
+    /* vim's bang, for the one family that takes it: a trailing ! comes off
+       the verb before resolution, so :q! resolves as quit does.  Recorded
+       on the app rather than threaded through nine handler signatures;
+       only the quit family reads it, and it reads it before any nested
+       command could overwrite it. */
+    a->cmd_bang = n > 1 && verb[n - 1] == '!';
+    if (a->cmd_bang) verb[n - 1] = 0;
+
     /* This manual is written in British English -- "how many colours to ask
        the terminal for" -- and the command is spelled the American way,
        because the option it mirrors is --colors.  So the spelling a reader
@@ -2822,6 +2890,15 @@ int sc_app_command(sc_app *a, const char *line)
             return -1;
         }
         snprintf(verb, sizeof verb, "%s", cd->name);
+    }
+
+    /* Only the quit family takes a !: it means "discard the unwritten
+       session", and a ! on anything else is a habit from an editor where
+       more things need forcing.  Refused with words rather than silently
+       stripped, so :fit! teaches rather than surprises. */
+    if (a->cmd_bang && strcmp(verb, "quit") != 0 && strcmp(verb, "wq") != 0) {
+        status(a, "%s takes no !   (:q! and :wq! do)", verb);
+        return -1;
     }
 
     {
@@ -4130,6 +4207,18 @@ static int apply_options(sc_app *a, const sc_app_config *cfg,
     if (cfg->diff && a->nds > 1) sc_app_command(a, "diff on");
     if (cfg->ternary && a->nds > 2) sc_app_command(a, "ternary on");
 
+    /* A session's own lines run before any --cmd, so the command line gets
+       the last word over the file.  A line that fails stops the load and
+       names itself, exactly as a --cmd does: a session that half-applies
+       would look like the state it claims to be and not be it. */
+    for (c = 0; c < cfg->nsession_cmds; c++)
+        if (sc_app_command(a, cfg->session_cmds[c]) != 0) {
+            snprintf(err, (size_t)errsz, "session line \"%.60s\": %s",
+                     cfg->session_cmds[c],
+                     a->status[0] ? a->status : "not understood");
+            return -1;
+        }
+
     for (c = 0; c < cfg->ncmds; c++)
         if (sc_app_command(a, cfg->cmds[c]) != 0) {
             /* The command is echoed so it is clear which of several failed,
@@ -4306,6 +4395,15 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
        kept in the ring `--print messages` writes out, which is where an
        answer to `--cmd cell` is to be read. */
     a->status[0] = 0;
+
+    /* The state arrived at is the baseline :q measures change against --
+       options and session lines included, which is why this comes last: a
+       viewer opened, looked at and left alone quits without ceremony, and
+       what --cmd set up is arrival, not alteration. */
+    if (cfg->session_path)
+        snprintf(a->session_path, sizeof a->session_path, "%s",
+                 cfg->session_path);
+    sc_session_baseline(a);
 
     a->dirty = 1;
     return 0;
@@ -4627,6 +4725,7 @@ void sc_app_close(sc_app *a)
     free(a->redo);
     a->undo = a->redo = NULL;
     a->n_undo = a->n_redo = 0;
+    sc_buf_free(&a->session_base);
     if (a->gfx) {
         if (a->term_active) {
             sc_buf_clear(&a->out);
@@ -4693,6 +4792,13 @@ void sc_app_run(sc_app *a)
         if (a->dirty) {
             draw_frame(a);
             a->dirty = 0;
+            /* A spread equal asked before any frame existed is measured
+               now that one does.  After the draw rather than before it:
+               the first frame is what there is to measure. */
+            if (a->equal_pending) {
+                a->equal_pending = 0;
+                sc_app_command(a, "spread equal");
+            }
             /* A read that fails is filled with nodata so the frame can be
                drawn, and that substitution is invisible: a tile that could
                not be read looks exactly like a tile with nothing in it.  Say

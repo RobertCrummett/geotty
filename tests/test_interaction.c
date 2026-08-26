@@ -701,8 +701,13 @@ static void test_commands(void)
     CHECK(sc_app_command(&a, "gfx iterm2") == -1);
     CHECK(strcmp(a.gfx->name, "sixel") == 0);   /* unchanged after a refusal */
 
+    /* This test has been rearranging the session since it opened, so a
+       bare :q now asks for the ! that means "discard". */
     CHECK(a.quit == 0);
-    CHECK(sc_app_command(&a, "q") == 0);
+    CHECK(sc_app_command(&a, "q") == -1);
+    CHECK(a.quit == 0);
+    CHECK(strstr(a.status, ":q!") != NULL);
+    CHECK(sc_app_command(&a, "q!") == 0);
     CHECK(a.quit == 1);
 
     sc_app_close(&a);
@@ -9179,6 +9184,265 @@ static void test_borrowed_state_survives_events(void)
 #define TMPFILE3 "scintilla_test_interaction3.rvr"
 
 /* The flags and the stacks across :open and :close. */
+#define SESSFILE "scintilla_test_session.rv"
+
+/* The session round trip, held as a fixed point: serialise, write, load,
+ * serialise again, and the two texts must be identical bytes.  That one
+ * comparison is most of the contract -- every emitted command parsed, every
+ * setting landed, every number survived %.17g and strtod -- and it is also
+ * what keeps the serialiser's hardcoded command words honest: a word the
+ * dispatcher would not accept fails the replay, not a reader's memory. */
+static void test_session_round_trip(void)
+{
+    sc_app a, b;
+    sc_app_config cfg;
+    char   err[512] = {0};
+    sc_buf ta, tb;
+    static char text[64 * 1024];
+
+    sc_test_group("a session reloads as the state it wrote");
+
+    write_ramp(TMPFILE, 256, 256);
+    write_ramp(TMPFILE2, 256, 256);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[cfg.npaths++] = TMPFILE;
+    cfg.paths[cfg.npaths++] = TMPFILE2;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+
+    /* One of nearly everything a session carries. */
+    CHECK(sc_app_command(&a, "cmap magma") == 0);
+    CHECK(sc_app_command(&a, "invert on") == 0);
+    CHECK(sc_app_command(&a, "spread log") == 0);
+    CHECK(sc_app_command(&a, "range 3.25 91.5") == 0);
+    CHECK(sc_app_command(&a, "syntax radiometric") == 0);
+    CHECK(sc_app_command(&a, "contour 25") == 0);
+    CHECK(sc_app_command(&a, "contour base 5") == 0);
+    CHECK(sc_app_command(&a, "contour index 5") == 0);
+    CHECK(sc_app_command(&a, "grid spacing 32 16") == 0);
+    CHECK(sc_app_command(&a, "grid origin 8 4") == 0);
+    CHECK(sc_app_command(&a, "grid labels") == 0);     /* off */
+    CHECK(sc_app_command(&a, "frame origin 100 200") == 0);
+    CHECK(sc_app_command(&a, "frame rot 30") == 0);
+    CHECK(sc_app_command(&a, "hillshade grey") == 0);
+    CHECK(sc_app_command(&a, "hillshade az 60") == 0);
+    CHECK(sc_app_command(&a, "bar off") == 0);
+    CHECK(sc_app_command(&a, "hist on") == 0);
+    keys(&a, "3=5j2lma''");                 /* a mark, away from centre */
+    keys(&a, "4l2k");                       /* and a final view of its own */
+
+    memset(&ta, 0, sizeof ta);
+    sc_session_text(&a, &ta);
+    CHECK(sc_session_write(&a, SESSFILE, err, sizeof err) == 0);
+    /* Written is the baseline: nothing has changed since, so :q is free. */
+    CHECK(!sc_session_dirty(&a));
+    sc_app_close(&a);
+
+    /* Load it the way main.c does. */
+    {
+        FILE  *f = fopen(SESSFILE, "rb");
+        size_t n;
+
+        CHECK(f != NULL);
+        if (!f) { sc_buf_free(&ta); remove(SESSFILE); return; }
+        n = fread(text, 1, sizeof text - 1, f);
+        fclose(f);
+        text[n] = 0;
+    }
+    CHECK(sc_session_looks_like(text, strlen(text)));
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.gfx_name = "ansi";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    CHECK(sc_session_parse(text, &cfg, err, sizeof err) == 0);
+    CHECK(cfg.npaths == 2);
+    cfg.session_path = SESSFILE;
+    if (sc_app_open(&b, &cfg, err, sizeof err) != 0) {
+        printf("  reload failed: %s\n", err);
+        CHECK(0);
+        sc_buf_free(&ta);
+        remove(SESSFILE);
+        return;
+    }
+
+    memset(&tb, 0, sizeof tb);
+    sc_session_text(&b, &tb);
+    /* Line by line: identical bytes, except that a goto's world coordinate
+       has been through the geotransform and its inverse once more than the
+       one it was written from, and gt-inverse-gt is not the identity in
+       floats.  Those lines are equal to within ulps -- the topic's "within
+       rounding of the transforms" -- and everything else must not differ
+       by one byte. */
+    {
+        char  *pa = (char *)ta.data, *pb = (char *)tb.data;
+        int    bad = 0;
+
+        while (*pa && *pb) {
+            char *ea = strchr(pa, '\n'), *eb = strchr(pb, '\n');
+            size_t la, lb;
+
+            if (!ea || !eb) break;
+            la = (size_t)(ea - pa);
+            lb = (size_t)(eb - pb);
+            if (strncmp(pa, "goto ", 5) == 0 && strncmp(pb, "goto ", 5) == 0) {
+                double ax, ay, bx, by;
+                if (sscanf(pa + 5, "%lf %lf", &ax, &ay) != 2 ||
+                    sscanf(pb + 5, "%lf %lf", &bx, &by) != 2 ||
+                    fabs(ax - bx) > 1e-9 * (fabs(ax) + 1.0) ||
+                    fabs(ay - by) > 1e-9 * (fabs(ay) + 1.0))
+                    bad = 1;
+            } else if (la != lb || memcmp(pa, pb, la) != 0) {
+                bad = 1;
+            }
+            if (bad) break;
+            pa = ea + 1;
+            pb = eb + 1;
+        }
+        if (bad || *pa || *pb) {
+            printf("  wrote:\n%.*s\n  reloaded as:\n%.*s\n",
+                   (int)ta.len, (char *)ta.data, (int)tb.len, (char *)tb.data);
+            CHECK(0);
+        } else {
+            CHECK(1);
+        }
+    }
+
+    /* Freshly loaded is clean; the first change is not. */
+    CHECK(!sc_session_dirty(&b));
+    keys(&b, "j");
+    CHECK(sc_session_dirty(&b));
+
+    /* A line that fails stops the load and names itself.  A session that
+       half-applies would look like the state it claims to be and not be
+       it, which is worse than not opening. */
+    {
+        sc_app_config bad;
+        sc_app        c;
+        static char   badtext[256];
+
+        snprintf(badtext, sizeof badtext,
+                 "# scintilla session\nopen %s\nnosuchcommand 7\n", TMPFILE);
+        memset(&bad, 0, sizeof bad);
+        bad.gfx_name = "ansi";
+        bad.cache_bytes = 1u << 20;
+        bad.workers = -1;
+        CHECK(sc_session_parse(badtext, &bad, err, sizeof err) == 0);
+        err[0] = 0;
+        CHECK(sc_app_open(&c, &bad, err, sizeof err) != 0);
+        CHECK(strstr(err, "session line") != NULL);
+        CHECK(strstr(err, "nosuchcommand") != NULL);
+    }
+
+    /* The mark came through: jumping to it moves the view. */
+    {
+        double cx = b.view.cx;
+        keys(&b, "'a");
+        CHECK(b.view.cx != cx);
+    }
+
+    sc_buf_free(&ta);
+    sc_buf_free(&tb);
+    sc_app_close(&b);
+    remove(SESSFILE);
+    remove(TMPFILE2);
+}
+
+/* :q asks, :q! does not, :w and :wq settle it. */
+static void test_quit_guards_the_session(void)
+{
+    sc_app a;
+
+    sc_test_group("quit guards what write preserves");
+
+    write_ramp(TMPFILE, 64, 64);
+
+    /* Untouched: no ceremony. */
+    if (open_app(&a) != 0) return;
+    keys(&a, ":q\r");
+    CHECK(a.quit == 1);
+    sc_app_close(&a);
+
+    /* Changed: :q refuses and says what settles it; :q! goes. */
+    if (open_app(&a) != 0) return;
+    keys(&a, "j");
+    keys(&a, ":q\r");
+    CHECK(a.quit == 0);
+    CHECK(strstr(a.status, ":q!") != NULL);
+    CHECK(strstr(a.status, ":w") != NULL);
+    keys(&a, ":q!\r");
+    CHECK(a.quit == 1);
+    sc_app_close(&a);
+
+    /* Written: clean again, and bare :w reuses the name. */
+    if (open_app(&a) != 0) return;
+    keys(&a, "j");
+    keys(&a, ":w " SESSFILE "\r");
+    CHECK(strstr(a.status, "wrote session") != NULL);
+    keys(&a, ":q\r");
+    CHECK(a.quit == 1);
+    a.quit = 0;
+    keys(&a, "k");
+    keys(&a, ":w\r");
+    CHECK(strstr(a.status, "wrote session") != NULL);
+    keys(&a, ":q\r");
+    CHECK(a.quit == 1);
+    sc_app_close(&a);
+
+    /* :wq writes and leaves in one move. */
+    if (open_app(&a) != 0) return;
+    keys(&a, "j");
+    keys(&a, ":wq " SESSFILE "\r");
+    CHECK(a.quit == 1);
+    sc_app_close(&a);
+
+    /* A bang on anything else teaches rather than surprises. */
+    if (open_app(&a) != 0) return;
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "fit!") == -1);
+    CHECK(strstr(a.status, "takes no !") != NULL);
+    /* And bare :w with no session yet says how to name one. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "w") == -1);
+    CHECK(strstr(a.status, ":w FILE") != NULL);
+    sc_app_close(&a);
+    remove(SESSFILE);
+
+    /* spread equal before any frame exists is honoured, not dropped: the
+       intent is remembered, and it serialises as what was asked. */
+    {
+        sc_app_config cfg;
+        sc_app  c;
+        char    err[256] = {0};
+        sc_buf  t;
+
+        memset(&cfg, 0, sizeof cfg);
+        cfg.path = TMPFILE;
+        cfg.gfx_name = "ansi";
+        cfg.cache_bytes = 1u << 20;
+        cfg.workers = -1;
+        /* No cols/rows: nothing has sized a frame yet. */
+        if (sc_app_open(&c, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+        c.img.w = c.img.h = 0;              /* no frame, as at startup */
+        CHECK(sc_app_command(&c, "spread equal") == 0);
+        CHECK(c.equal_pending == 1);
+        memset(&t, 0, sizeof t);
+        sc_session_text(&c, &t);
+        CHECK(strstr((char *)t.data, "spread equal") != NULL);
+        sc_buf_free(&t);
+        sc_app_close(&c);
+    }
+}
+
 static void test_structure_changes_reset_what_names_positions(void)
 {
     sc_app a;
@@ -12305,6 +12569,8 @@ void sc_tests_interaction(void)
     test_diff();
     test_borrowed_state_survives_events();
     test_structure_changes_reset_what_names_positions();
+    test_session_round_trip();
+    test_quit_guards_the_session();
     test_ternary();
     test_open_close();
     test_language();

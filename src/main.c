@@ -473,6 +473,53 @@ int main(int argc, char **argv)
         return 2;
     }
 
+    /* A session file among the paths?  Told by content like everything
+       else this opens: the first line is its magic.  A session names its
+       own datasets with `open` lines, so it arrives alone, and its
+       commands run before any --cmd -- which is the documented way to
+       override what a session says. */
+    {
+        static char session_text[64 * 1024];
+        int i, s = -1;
+
+        for (i = 0; i < cfg.npaths; i++) {
+            sc_file *f = sc_file_open_read(cfg.paths[i]);
+            char     probe[24] = {0};
+
+            if (!f) continue;
+            (void)sc_file_pread(f, probe, sizeof probe, 0);
+            sc_file_close(f);
+            if (sc_session_looks_like(probe, sizeof probe)) { s = i; break; }
+        }
+        if (s >= 0) {
+            sc_file *f;
+            int64_t  size;
+
+            if (cfg.npaths > 1) {
+                errf("rv: %s is a session and names its own files -- "
+                     "open it alone\n", cfg.paths[s]);
+                return 2;
+            }
+            f = sc_file_open_read(cfg.paths[s]);
+            size = f ? sc_file_size(f) : -1;
+            if (!f || size <= 0 ||
+                size >= (int64_t)sizeof session_text ||
+                sc_file_pread(f, session_text, (size_t)size, 0) != 0) {
+                if (f) sc_file_close(f);
+                errf("rv: cannot read the session %s\n", cfg.paths[s]);
+                return 1;
+            }
+            sc_file_close(f);
+            session_text[size] = 0;
+            cfg.session_path = cfg.paths[s];
+            cfg.npaths = 0;
+            if (sc_session_parse(session_text, &cfg, err, sizeof err) != 0) {
+                errf("rv: %s: %s\n", cfg.session_path, err);
+                return 1;
+            }
+        }
+    }
+
     {
         /* -2 is "the command line named something that does not exist",
            which the manual calls 2; anything else that failed to open is

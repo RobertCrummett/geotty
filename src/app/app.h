@@ -83,6 +83,14 @@ typedef struct {
     int         nprints;
     int         cols, rows;       /* headless viewport size; 0 = 80x24 */
     int         workers;          /* 0 = default, negative = synchronous */
+    /* A session file's own command lines, filled by sc_session_parse and
+       run before cmds -- so a --cmd on the command line still gets the
+       last word over what the file says.  Sized for the worst honest
+       session: sixteen datasets' settings and a keyboard's worth of marks
+       at three lines each. */
+    const char *session_cmds[512];
+    int         nsession_cmds;
+    const char *session_path;     /* remembered so :w has a default */
 } sc_app_config;
 
 /* What belongs to a file rather than to the window.
@@ -456,6 +464,19 @@ typedef struct {
 
     sc_mark marks[SC_NMARKS];
 
+    /* The session on disk, if one has been written or loaded, and the text
+       that was written -- which is what :q measures change against.  One
+       serialiser answers both questions, so what the file does not carry,
+       quitting does not guard.  See session.c. */
+    char   session_path[1024];
+    sc_buf session_base;
+    /* :spread equal asked before any frame exists -- a session loading, a
+       --cmd in an interactive start -- is honoured at the first frame
+       instead of quietly staying linear. */
+    int    equal_pending;
+    /* The ! on the command being dispatched: :q! is quit with it set. */
+    int    cmd_bang;
+
     char status[256];    /* transient message, cleared on the next key */
 
     /* Inspection: the viewport centre unless the mouse is over the image. */
@@ -611,5 +632,15 @@ int  sc_app_print(sc_app *a, const char *what, sc_buf *out);
 
 /* Applies a : command, returns 0 if it was understood. */
 int  sc_app_command(sc_app *a, const char *line);
+
+/* The session: the paths and the arrangement, written as the : commands
+   that rebuild them.  See session.c for the design and its two honest
+   approximations. */
+void sc_session_text(sc_app *a, sc_buf *out);
+void sc_session_baseline(sc_app *a);
+int  sc_session_dirty(sc_app *a);
+int  sc_session_write(sc_app *a, const char *path, char *err, int errsz);
+int  sc_session_parse(char *text, sc_app_config *cfg, char *err, int errsz);
+int  sc_session_looks_like(const void *bytes, size_t n);
 
 #endif /* SC_APP_H */
