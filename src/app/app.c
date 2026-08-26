@@ -2230,7 +2230,23 @@ static int cmd_session(sc_app *a, const char *verb, const char *rest)
            when a capability reply turns up later. */
         a->gfx_explicit = 1;
         use_backend(a, g);
-        status(a, "gfx %s", g->name);
+        /* A sextant cell is three rows of pixels, and a cell height that is
+           not a multiple of three cannot hold three equal ones -- the
+           terminal has to round, so one band comes out shorter than the
+           other two in every cell.  At the common 20 it is 7/6/7, and the
+           middle band is fourteen per cent short.
+         *
+           Quadrants need only a division by two, which every even cell
+           height satisfies, so this is a thing sextants have and quadrants
+           do not.  Worth a line, because the symptom is a picture that looks
+           subtly wrong in a way nobody would think to blame on the font
+           size -- and the remedy, a font whose cell height is a multiple of
+           three, is not something anybody guesses. */
+        if (strcmp(g->name, "sextant") == 0 && a->term.cell_h % 3 != 0)
+            status(a, "gfx sextant -- a %dpx cell will not divide in three; "
+                      "its rows are uneven", a->term.cell_h);
+        else
+            status(a, "gfx %s", g->name);
         /* Said after the confirmation so it replaces it: which backend is in
            use is in the warning too, and why it may not draw is the part
            worth the line. */
@@ -4173,7 +4189,12 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
            has to be told about, because the picture looks different and the
            reason is not on screen. */
         if (!a->caps.sixel && !terminal_draws_osc_images(a)) {
-            const char *more = is_wt ? "" : " (:gfx sextant, 50% finer)";
+            /* Offered only where they would be an improvement: not on
+               Windows Terminal, which has no glyphs for them, and not on a
+               cell height that will not divide in three, where the finer
+               grid is bought with rows of unequal height. */
+            const char *more = (is_wt || a->term.cell_h % 3 != 0)
+                               ? "" : " (:gfx sextant, 50% finer)";
 
             if (a->caps.answered)
                 status(a, "no pixel graphics here; drawing with quadrants%s",

@@ -8012,6 +8012,79 @@ static int frame_same(const sc_image *x, const sc_image *y)
            memcmp(x->rgb, y->rgb, (size_t)x->w * x->h * 3) == 0;
 }
 
+/* A sextant cell is three rows, and most character cells will not divide.
+ *
+ * This is arithmetic about the font, not about rv, and it is the one thing
+ * sextants have that quadrants do not.  A sextant cell is three rows of
+ * pixels; a cell height that is not a multiple of three cannot hold three
+ * equal ones, so the terminal rounds and one band comes out shorter than the
+ * other two -- in every cell, at every zoom.  At the common 20 pixels the
+ * thirds are 7/6/7 and the middle band is fourteen per cent short.  At 16
+ * they are 5/6/5.
+ *
+ * Quadrants need only a division by two, which every even cell height
+ * satisfies, and even cell heights are the ordinary case.  So the picture
+ * that comes out of sextants is subtly uneven where the same font gives
+ * quadrants an exact grid -- which is worth telling somebody, because the
+ * symptom is a picture that looks wrong in a way nobody would think to blame
+ * on the font size, and the remedy is a font whose cell height is a multiple
+ * of three.
+ *
+ * What is checked here is that rv says so, and only when it is true.
+ */
+static void test_sextant_thirds(void)
+{
+    static const int HEIGHTS[] = { 14, 15, 16, 17, 18, 19, 20, 21, 22, 24 };
+    const int NH = (int)(sizeof HEIGHTS / sizeof HEIGHTS[0]);
+    int i, said = 0, quiet = 0;
+
+    sc_test_group("a cell that will not divide in three");
+
+    write_ramp(TMPFILE, 128, 128);
+
+    for (i = 0; i < NH; i++) {
+        sc_app_config cfg;
+        sc_app        a;
+        char          err[256] = {0};
+        int           even = HEIGHTS[i] % 3 == 0;
+
+        memset(&cfg, 0, sizeof cfg);
+        cfg.path = TMPFILE;
+        cfg.cmap_name = "gray";
+        cfg.cache_bytes = 1u << 20;
+        cfg.cols = 80;
+        cfg.rows = 25;
+        cfg.workers = -1;
+        cfg.cell_w = 10;
+        cfg.cell_h = HEIGHTS[i];
+        if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+        CHECK(a.term.cell_h == HEIGHTS[i]);
+
+        CHECK(sc_app_command(&a, "gfx sextant") == 0);
+        if ((strstr(a.status, "uneven") != NULL) != !even)
+            printf("  cell %dpx: sextant said \"%s\"\n",
+                   HEIGHTS[i], a.status);
+        CHECK((strstr(a.status, "uneven") != NULL) == !even);
+        if (even) quiet++; else said++;
+
+        /* Quadrants never say it: two divides every even height, and an odd
+           one is not something a terminal reports. */
+        CHECK(sc_app_command(&a, "gfx quadrant") == 0);
+        CHECK(strstr(a.status, "uneven") == NULL);
+        CHECK(sc_app_command(&a, "gfx ansi") == 0);
+        CHECK(strstr(a.status, "uneven") == NULL);
+
+        sc_app_close(&a);
+    }
+    /* Both branches were taken.  A list of heights that were all multiples
+       of three, or none of them, would satisfy every check above while
+       testing one half of the condition. */
+    printf("  %d heights warned, %d did not\n", said, quiet);
+    CHECK(said > 0);
+    CHECK(quiet > 0);
+    remove(TMPFILE);
+}
+
 /* What a text backend actually emits, counted.
  *
  * Everything else about the text backends has been checked one cell at a
@@ -8756,6 +8829,7 @@ void sc_tests_interaction(void)
     test_bands_are_named();
     test_command_history();
     test_undo();
+    test_sextant_thirds();
     test_emitted_stream();
     test_late_capability();
     test_modes();

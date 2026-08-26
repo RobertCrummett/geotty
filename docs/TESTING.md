@@ -178,6 +178,41 @@ subpixel taking the other of two already-similar colours. That trades a
 possible half-cell shift for a definite one-sixth-cell notch, and is only worth
 it if the shift is real.
 
+**And a second mechanism, which is arithmetic and needs no terminal to
+confirm.** A sextant cell is three rows of pixels. A character cell whose
+height is not a multiple of three cannot hold three equal ones, so the terminal
+must round, and one band comes out shorter than the other two — in every cell,
+at every zoom:
+
+| cell height | sextant thirds | quadrant halves |
+|---|---|---|
+| 14 | 5 / 4 / 5 | 7 / 7 |
+| 16 | **5 / 6 / 5** | 8 / 8 |
+| 17 | 6 / 5 / 6 | 8 / 9 |
+| 18 | 6 / 6 / 6 | 9 / 9 |
+| 20 | **7 / 6 / 7** | 10 / 10 |
+| 21 | 7 / 7 / 7 | 10 / 11 |
+| 22 | 7 / 8 / 7 | 11 / 11 |
+
+Quadrants need only a division by two, which every even cell height satisfies,
+and even cell heights are the ordinary case. So on the common 16- and
+20-pixel cells sextants are drawn on an uneven grid where quadrants are exact,
+and the middle band is up to fourteen per cent short of its neighbours.
+
+Exactly *how* a terminal rounds is its own business and not something rv can
+know — but that it must round is certain, and it is a difference between the
+two backends on the same font. It fits the report in a way the Unicode mixing
+does not quite: it is present at every zoom and *visible* only where the
+picture has fine horizontal structure, which is the middle of the zoom range.
+
+rv says so now, when a backend is asked for and the cell will not divide:
+
+    gfx sextant -- a 20px cell will not divide in three; its rows are uneven
+
+and it no longer offers sextants as "50% finer" on a cell height that cannot
+hold them evenly. The remedy is a font size whose cell height is a multiple of
+three, or `:gfx quadrant`.
+
 What is left, and is not yet established: the terminal itself. Windows
 Terminal has no sextant glyphs and draws a replacement character in every
 cell -- already recorded above, and `rv` suppresses the *suggestion* to try
