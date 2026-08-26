@@ -8,6 +8,14 @@ frame.
 """
 SOURCE = 'src/app/session.c'
 MUTATIONS = [
+    ('a fitted view written as its number',
+     '''        sc_buf_printf(out, "fit\\n");
+    else
+        emit_view(out, a, a->view.cx, a->view.cy, a->view.scale);''',
+     '''        emit_view(out, a, a->view.cx, a->view.cy, a->view.scale);
+    else
+        emit_view(out, a, a->view.cx, a->view.cy, a->view.scale);'''),
+
     ('the magic line dropped from the file',
      '    sc_buf_printf(out, "%s\\n", MAGIC);\n',
      ''),

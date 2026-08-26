@@ -169,7 +169,21 @@ void sc_session_text(sc_app *a, sc_buf *out)
         sc_buf_printf(out, "mark %c\n", c);
     }
 
-    emit_view(out, a, a->view.cx, a->view.cy, a->view.scale);
+    /* A fitted view is written as its intent, not its number.  The number
+       is samples per screen pixel, which depends on the window and the
+       terminal's cell -- so a session written at fit and reloaded in a
+       different window landed at the old window's scale instead of simply
+       fitting the new one.  `fit` refits wherever it lands, which is what
+       "I was looking at the whole survey" means everywhere.  A view that
+       is fit-scaled but panned off centre cannot happen (panning at fit is
+       clamped to nothing), but the centre is checked anyway: if it ever
+       can, the exact form below still reloads it. */
+    if (sc_view_is_fit_scale(&a->view, a->raster->width, a->raster->height) &&
+        a->view.cx == a->raster->width * 0.5 &&
+        a->view.cy == a->raster->height * 0.5)
+        sc_buf_printf(out, "fit\n");
+    else
+        emit_view(out, a, a->view.cx, a->view.cy, a->view.scale);
 }
 
 /* Serialise now and remember it as the state :q measures change against.

@@ -1124,8 +1124,10 @@ static const sc_help_topic TOPICS[] = {
 "Two things reload measured rather than copied: an equal-area spread is\n"
 "re-measured from the first frame drawn, and the view lands within\n"
 "rounding of the transforms it travelled through -- under a pixel.  A\n"
-"smaller window than the one the session was written in clamps the zoom\n"
-"the way it always does.\n"},
+"view that was framing the whole dataset is written as `fit` and frames\n"
+"it again wherever it lands; a chosen zoom is samples per screen pixel\n"
+"and reloads exactly, though a smaller window clamps it the way it\n"
+"always does.\n"},
 
 {"commands", 3, "The command line",
 "`:` opens it.  Enter runs, Escape abandons, Backspace on an empty line\n"

@@ -2114,6 +2114,7 @@ static int cmd_move(sc_app *a, const char *verb, const char *rest)
             }
             a->view.scale = B / A;
             after_move(a);
+            a->fb_cell_w = 0;           /* absolute; the note below */
             if (a->view.scale != B / A) {
                 status(a, "zoom %g:%g is out of range; using %g:1",
                        A, B, 1.0 / a->view.scale);
@@ -2143,6 +2144,14 @@ static int cmd_move(sc_app *a, const char *verb, const char *rest)
         }
         a->view.scale = z;
         after_move(a);
+        /* An explicit scale is absolute: samples per screen pixel of the
+           display it lands on.  Clearing fb_cell_w makes the next layout
+           adopt it as-is instead of applying the ground-per-cell
+           correction -- which is for a view somebody was already looking
+           at when the cell size moved, and which turned a session's or a
+           --zoom's stated scale into stated-times-cell-ratio whenever the
+           terminal's real cell arrived after startup. */
+        a->fb_cell_w = 0;
         /* after_move clamps: not below one sample per screen pixel divided by
            256, and not more than eight times zoomed out from the fit, because
            a dataset drawn as a speck is not a view of anything.  Both are
@@ -4612,6 +4621,7 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
     if (cfg->zoom > 0.0) {
         a->view.scale = cfg->zoom;
         sc_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
+        a->fb_cell_w = 0;               /* absolute; see :zoom */
         /* The same sentence :zoom says, for the same reason: a scale that was
            not honoured is a different picture from the one asked for. */
         if (a->view.scale != cfg->zoom)

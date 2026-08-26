@@ -10923,6 +10923,95 @@ static void test_first_layout(void)
     sc_app_close(&a);
 }
 
+/* A stated zoom is a statement, not a view somebody was watching.
+ *
+ * The ground-per-cell correction in relayout_view exists for a view the user
+ * had in front of them when the cell size moved -- :gfx, mid-session.  A
+ * scale that arrived as an instruction -- a session's `zoom` line, --zoom,
+ * :zoom -- is samples per screen pixel of wherever it lands, and correcting
+ * it turned a reloaded session's zoom into zoom-times-cell-ratio whenever
+ * the terminal's real cell arrived after the line had run.  Headless runs
+ * never see a second cell, which is why the report came from a terminal and
+ * every headless round trip was exact. */
+static void test_stated_zoom_survives_the_cell(void)
+{
+    sc_app a;
+    int    cw;
+
+    sc_test_group("a stated zoom survives the cell answer");
+
+    write_ramp(TMPFILE, 256, 256);
+
+    if (open_app(&a) != 0) return;
+
+    /* The provisional layout is the one open_app already did.  A session
+       line states a scale; the statement clears the cell it was laid out
+       against, which is what makes it absolute. */
+    CHECK(sc_app_command(&a, "zoom 2") == 0);
+    CHECK(a.view.scale == 2.0);
+    CHECK(a.fb_cell_w == 0);
+
+    /* The terminal answers with a cell twice as wide.  The correction must
+       adopt the stated scale rather than reinterpret it. */
+    cw = a.gfx->cell_w;
+    a.gfx->cell_w = cw * 2;
+    relayout_view(&a, 160, 48);
+    CHECK(a.view.scale == 2.0);
+
+    /* A scale arrived at by eye is still corrected: that is the :gfx case
+       the correction exists for, and the fix must not have cost it. */
+    keys(&a, "=");
+    {
+        double before = a.view.scale;
+        a.gfx->cell_w = cw * 4;
+        relayout_view(&a, 320, 48);
+        CHECK(fabs(a.view.scale - before * 0.5) <= 1e-12 * before);
+    }
+    a.gfx->cell_w = cw;
+    sc_app_close(&a);
+}
+
+/* A fitted view is written as its intent.
+ *
+ * The number is samples per screen pixel, which belongs to the window and
+ * the font it was written in; `fit` belongs to the dataset.  A session
+ * written while framing the whole survey should frame the whole survey
+ * wherever it is reloaded, and before this it landed at the old window's
+ * number instead. */
+static void test_session_writes_fit_as_fit(void)
+{
+    sc_app a;
+    sc_buf t;
+
+    sc_test_group("a fitted view is written as fit");
+
+    write_ramp(TMPFILE, 256, 256);
+
+    if (open_app(&a) != 0) return;
+    memset(&t, 0, sizeof t);
+
+    /* Fresh open is fitted: the file says so by name, not by number. */
+    sc_session_text(&a, &t);
+    CHECK(t.len >= 4 && memcmp((char *)t.data + t.len - 4, "fit\n", 4) == 0);
+    CHECK(strstr((char *)t.data, "zoom ") == NULL);
+
+    /* A chosen scale is a number, with its place beside it. */
+    CHECK(sc_app_command(&a, "zoom 2") == 0);
+    sc_buf_clear(&t);
+    sc_session_text(&a, &t);
+    CHECK(strstr((char *)t.data, "zoom 2\n") != NULL);
+    CHECK(strstr((char *)t.data, "goto ") != NULL);
+
+    /* And :fit is fit again. */
+    CHECK(sc_app_command(&a, "fit") == 0);
+    sc_buf_clear(&t);
+    sc_session_text(&a, &t);
+    CHECK(t.len >= 4 && memcmp((char *)t.data + t.len - 4, "fit\n", 4) == 0);
+
+    sc_buf_free(&t);
+    sc_app_close(&a);
+}
+
 /* A diagnostic that is a snapshot is not a diagnostic.
  *
  * The manual is fixed text: it is wrapped once when a topic is opened and
@@ -12867,6 +12956,8 @@ void sc_tests_interaction(void)
     test_distribution();
     test_datasets();
     test_first_layout();
+    test_stated_zoom_survives_the_cell();
+    test_session_writes_fit_as_fit();
     test_backend_choice();
     test_live_panels();
     test_stats_without_a_terminal();

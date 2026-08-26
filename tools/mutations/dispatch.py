@@ -19,6 +19,13 @@ def drop(group):
 
 
 MUTATIONS = [
+    ('a stated zoom corrected like a watched view',
+     '''           terminal's real cell arrived after startup. */
+        a->fb_cell_w = 0;
+        /* after_move clamps''',
+     '''           terminal's real cell arrived after startup. */
+        /* after_move clamps'''),
+
     drop('scale'), drop('move'), drop('dataset'), drop('picture'),
     drop('meta'), drop('select'), drop('diag'), drop('session'),
     drop('buffers'),
