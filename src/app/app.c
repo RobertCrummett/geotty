@@ -2377,25 +2377,47 @@ static int cmd_session(sc_app *a, const char *verb, const char *rest)
 
             /* And what to do about it, which is the part a reader can
                act on.  The sizes say what is wrong; a zoom says how to make
-               it not matter without changing the font. */
+               it not matter without changing the font.
+             *
+               Offered only when following it would leave a picture.  N:1
+               puts one sample every N subpixels, so a window this wide shows
+               (cols * grid) / N samples across, and on a 9x17 cell -- which
+               is what mintty gives here -- the smallest even zoom is 34:1
+               for a sextant grid and that is four samples across eighty
+               columns.  Arithmetically true and useless as advice, and
+               advice that cannot be followed is worse than none, because it
+               reads as the answer.  Sixteen samples is the floor: below that
+               there is nothing to look at and the font size is the only
+               lever left. */
             int even = even_zoom(a->term.cell_w, a->term.cell_h,
                                  g->cell_w, g->cell_h);
-            char fix[24];
+            int across = even ? a->term.cols * g->cell_w / even : 0;
+            char fix[64];
 
-            if (even) snprintf(fix, sizeof fix, "; :zoom %d:1 is even", even);
-            else      fix[0] = 0;
+            if (even && across >= 16)
+                snprintf(fix, sizeof fix, "; :zoom %d:1 is even", even);
+            else if (even)
+                snprintf(fix, sizeof fix, "; no even zoom in reach");
+            else
+                fix[0] = 0;
 
+            /* "not thirds" and "not halves" went when the advice arrived:
+               the sizes already say the grid does not divide, and the line
+               has to fit a narrow window.  Assembled, the longest of these
+               is 70 columns on a 9x21 cell, against the 78 msgcheck allows
+               -- and msgcheck cannot see it, because it measures the format
+               string with the specifiers left in place and says so.  This
+               ran to 94 before it was shortened. */
             if (uw && uh)
                 status(a, "%s: a %dx%d cell gives cols %s, rows %s%s",
                        g->name, a->term.cell_w, a->term.cell_h, cols, rows,
                        fix);
             else if (uw)
-                status(a, "%s: a %dx%d cell gives cols %s, not halves%s",
+                status(a, "%s: a %dx%d cell gives cols %s%s",
                        g->name, a->term.cell_w, a->term.cell_h, cols, fix);
             else if (uh)
-                status(a, "%s: a %dx%d cell gives rows %s, not %s%s",
-                       g->name, a->term.cell_w, a->term.cell_h, rows,
-                       g->cell_h == 3 ? "thirds" : "halves", fix);
+                status(a, "%s: a %dx%d cell gives rows %s%s",
+                       g->name, a->term.cell_w, a->term.cell_h, rows, fix);
             else
                 status(a, "gfx %s", g->name);
         }

@@ -10671,7 +10671,7 @@ static void test_cell_does_not_divide(void)
         {  9, 18, NULL,    "cols 5/4",  "cols 5/4"      },
     };
     const int NC = (int)(sizeof CASES / sizeof CASES[0]);
-    int i, said = 0, quiet = 0;
+    int i, said = 0, quiet = 0, usable = 0;
 
     sc_test_group("a cell the grid does not divide");
 
@@ -10722,24 +10722,47 @@ static void test_cell_does_not_divide(void)
                     CHECK(strstr(a.status, cell) != NULL);
                 }
                 /* And the way out, which is the half a reader can act on.
-                   The sizes say what is wrong; the zoom says what to do
-                   about it without changing the font.  Checked against the
-                   value computed for this cell and grid rather than against
-                   a fixed string, so a message naming some other zoom would
-                   fail here even though it looked like advice. */
+                 *
+                   The sizes say what is wrong; a zoom says how to make it
+                   not matter without changing the font -- but only where
+                   following it would leave a picture.  On a 9x21 cell the
+                   smallest even zoom for a sextant grid is 14:1, which is
+                   eleven samples across an eighty-column window, and advice
+                   that cannot be followed is worse than none because it
+                   reads as the answer.
+                 *
+                   So the check is the invariant rather than the branch: a
+                   named zoom must be the one computed for this cell and
+                   grid *and* leave enough of a picture to be worth going
+                   to, and the alternative must appear exactly where it
+                   would not.  Restating the condition would only prove the
+                   two copies matched. */
                 {
-                    int  even = even_zoom(CASES[i].w, CASES[i].h,
-                                          k == 0 ? 1 : 2, k == 2 ? 3 : 2);
+                    int  px = k == 0 ? 1 : 2, py = k == 2 ? 3 : 2;
+                    int  even = even_zoom(CASES[i].w, CASES[i].h, px, py);
+                    int  across = even ? 80 * px / even : 0;
                     char fix[24];
+                    const char *none = strstr(a.status, "no even zoom");
 
-                    if (even) {
-                        snprintf(fix, sizeof fix, ":zoom %d:1", even);
-                        if (!strstr(a.status, fix))
+                    snprintf(fix, sizeof fix, ":zoom %d:1", even);
+                    if (even && across >= 16) {
+                        if (!strstr(a.status, fix) || none)
                             printf("  %dx%d %s: said \"%s\", wanted "
                                    "\"%s\"\n", CASES[i].w, CASES[i].h,
                                    NAMES[k], a.status, fix);
                         CHECK(strstr(a.status, fix) != NULL);
+                        CHECK(none == NULL);
+                    } else if (even) {
+                        if (!none)
+                            printf("  %dx%d %s: said \"%s\", wanted no "
+                                   "usable zoom (%d:1 is %d across)\n",
+                                   CASES[i].w, CASES[i].h, NAMES[k],
+                                   a.status, even, across);
+                        CHECK(none != NULL);
+                        /* And it must not also name the unusable one. */
+                        CHECK(strstr(a.status, fix) == NULL);
                     }
+                    if (even) usable += across >= 16 ? 1 : 0;
                 }
                 said++;
             } else {
@@ -10755,9 +10778,14 @@ static void test_cell_does_not_divide(void)
         sc_app_close(&a);
     }
 
-    printf("  %d cells warned, %d silent\n", said, quiet);
+    printf("  %d cells warned, %d silent, %d offered a usable zoom\n",
+           said, quiet, usable);
     CHECK(said >= 10);
     CHECK(quiet >= 5);
+    /* Both sides of the gate have to occur, or one of the two branches is
+       never reached and the check above is about the other one only. */
+    CHECK(usable >= 3);
+    CHECK(said - usable >= 3);
     remove(TMPFILE);
 }
 
