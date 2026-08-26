@@ -242,14 +242,24 @@ sc_raster *sc_rvr_open(const char *path, char *err, int errsz)
             if (end > need) need = end;
         }
         if (size >= 0 && (uint64_t)size < need) {
-            double missing = (double)(need - (uint64_t)size);
+            /* In the unit somebody would say it in.  This counted in
+               megabytes whatever the number, so the two-kilobyte head of a
+               survey read as "the file has 0.0 MB" -- true to one decimal
+               place, and no help in telling an empty file from a nearly
+               complete one.  ERS had the better version of this and now
+               they share it. */
+            char wants[32], has[32], missing[32];
+
+            sc_human_bytes(wants, sizeof wants, (double)need);
+            sc_human_bytes(has, sizeof has, (double)size);
+            sc_human_bytes(missing, sizeof missing,
+                           (double)(need - (uint64_t)size));
             seterr(err, errsz,
                    "%s: truncated -- %lldx%lld %s in %d levels needs "
-                   "%.1f MB and the file has %.1f MB, so %.1f MB never "
-                   "arrived (an interrupted copy or download looks like this)",
+                   "%s and the file has %s, so %s never arrived "
+                   "(an interrupted copy or download looks like this)",
                    path, (long long)r->width, (long long)r->height, r->dtname,
-                   nlevels, (double)need / 1048576.0,
-                   (double)size / 1048576.0, missing / 1048576.0);
+                   nlevels, wants, has, missing);
             goto fail;
         }
     }

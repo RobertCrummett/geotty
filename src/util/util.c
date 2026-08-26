@@ -166,6 +166,18 @@ void sc_wrap_line(sc_buf *dst, const char *p, size_t len, int indent,
     }
 }
 
+void sc_human_bytes(char *out, size_t outsz, double n)
+{
+    if (n >= 1024.0 * 1024.0 * 1024.0)
+        snprintf(out, outsz, "%.1f GB", n / (1024.0 * 1024.0 * 1024.0));
+    else if (n >= 1024.0 * 1024.0)
+        snprintf(out, outsz, "%.1f MB", n / (1024.0 * 1024.0));
+    else if (n >= 1024.0)
+        snprintf(out, outsz, "%.1f kB", n / 1024.0);
+    else
+        snprintf(out, outsz, "%.0f bytes", n);
+}
+
 const char *sc_nearest_name(const char *want, const char *const *names, int n)
 {
     const char *best = NULL;

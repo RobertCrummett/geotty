@@ -81,18 +81,6 @@ static char *unquote(char *s)
  * the files those readers open.  An ERS grid is often small, and the same
  * sentence in megabytes came out as "needs 0.0 MB and has 0.0 MB, so 0.0 MB
  * never arrived" -- three numbers that between them say nothing at all. */
-static void human_bytes(char *out, size_t outsz, double n)
-{
-    if (n >= 1024.0 * 1024.0 * 1024.0)
-        snprintf(out, outsz, "%.1f GB", n / (1024.0 * 1024.0 * 1024.0));
-    else if (n >= 1024.0 * 1024.0)
-        snprintf(out, outsz, "%.1f MB", n / (1024.0 * 1024.0));
-    else if (n >= 1024.0)
-        snprintf(out, outsz, "%.1f kB", n / 1024.0);
-    else
-        snprintf(out, outsz, "%.0f bytes", n);
-}
-
 static int contains(const char *hay, size_t n, const char *needle)
 {
     size_t m = strlen(needle), i;
@@ -809,9 +797,9 @@ static sc_file *open_data(const char *path, const hdr *hd,
     if (dsize >= 0 && (uint64_t)dsize < s->need) {
         char wants[32], has[32], missing[32];
 
-        human_bytes(wants, sizeof wants, (double)s->need);
-        human_bytes(has, sizeof has, (double)dsize);
-        human_bytes(missing, sizeof missing,
+        sc_human_bytes(wants, sizeof wants, (double)s->need);
+        sc_human_bytes(has, sizeof has, (double)dsize);
+        sc_human_bytes(missing, sizeof missing,
                     (double)(s->need - (uint64_t)dsize));
         seterr(err, errsz,
                "%s: truncated -- %lldx%lld %s in %d band%s needs %s and "

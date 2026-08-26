@@ -38,6 +38,16 @@ void sc_fatal_set_cleanup(void (*fn)(void));
    than none. */
 const char *sc_nearest_name(const char *want, const char *const *names, int n);
 
+/* A byte count in the unit somebody would say it in: GB, MB, kB, or bytes.
+ *
+ * Here rather than in a reader because two of them tell the same story --
+ * "this file is shorter than it says it is" -- and one of them told it
+ * badly.  ers.c had this; rvr.c formatted in megabytes whatever the size,
+ * so a twenty-kilobyte fragment of a survey read as "the file has 0.0 MB",
+ * which is true to one decimal place and says nothing.  Two mechanisms for
+ * one job, and this is the better one. */
+void sc_human_bytes(char *out, size_t outsz, double n);
+
 /* Growable byte buffer, used for building escape-sequence output. */
 typedef struct {
     char  *data;
