@@ -758,6 +758,8 @@ static int open_help(sc_app *a, const char *topic)
 
 static void handle_char(sc_app *a, int ch, int mods);
 static void enter_cmdline(sc_app *a);
+static void do_undo(sc_app *a);
+static void do_redo(sc_app *a);
 static void handle_event(sc_app *a, const sc_input_event *ev);
 /* Defined beside the automatic backend choice, because it is the same
    evidence read the other way round. */
@@ -1629,6 +1631,16 @@ static int cmd_scale(sc_app *a, const char *verb, const char *rest)
         return 0;
     }
     if (strcmp(verb, "full") == 0)  { set_full_range(a); a->dirty = 1; return 0; }
+    if (strcmp(verb, "undo") == 0 || strcmp(verb, "redo") == 0) {
+        int i, n = *rest ? atoi(rest) : 1;
+
+        if (*rest && n < 1) { status(a, "usage: %s [N]", verb); return -1; }
+        for (i = 0; i < n; i++) handle_char(a, verb[0] == 'u' ? 'u' : 'r',
+                                            verb[0] == 'u' ? 0 : SC_MOD_CTRL);
+        /* Asking for more than there is is a failure a script has to see:
+           "undo 5" that undid two did not do what it was told. */
+        return strstr(a->status, "nothing to") ? -1 : 0;
+    }
     if (strcmp(verb, "invert") == 0) {
         int want = on_off(rest, a->invert);
 
@@ -2677,6 +2689,9 @@ static void handle_char(sc_app *a, int ch, int mods)
            else by the same name would be worse than two keystrokes. */
         case 'n': sc_app_command(a, "band next"); return;
         case 'p': sc_app_command(a, "band prev"); return;
+        /* Ctrl-R, as vim spells redo.  r alone is free and could have had
+           it, but somebody who knows one of these keys knows both. */
+        case 'r': do_redo(a); return;
         default:  return;
         }
     }
@@ -2690,7 +2705,8 @@ static void handle_char(sc_app *a, int ch, int mods)
        It used to quit outright.  One mistyped key ended a session that had
        taken a minute to arrange, from a program whose whole purpose is to be
        looked at; there is nothing to save, so what is lost is the view, and
-       no undo brings that back.  Saying nothing at all would be worse than
+       leaving is the one thing `u` cannot undo.  Saying nothing at all would
+       be worse than
        either: a key that silently does nothing looks exactly like a program
        that has stopped responding, which is what the next three presses of
        it would be trying to find out. */
@@ -2821,6 +2837,8 @@ static void handle_char(sc_app *a, int ch, int mods)
     case '\'': a->pending_op = '\''; break;
 
     case 'x': a->probe_from_mouse = 0; a->dirty = 1; break;
+
+    case 'u': do_undo(a); break;
 
     case 'v':
         region_enter(a, 0);
@@ -3063,7 +3081,166 @@ static void handle_mouse(sc_app *a, const sc_input_event *ev)
     a->dirty = 1;
 }
 
-static void handle_event(sc_app *a, const sc_input_event *ev)
+/* ------------------------------------------------------------------ undo */
+
+/* A snapshot of everything `u` can put back.  See sc_undo in app.h for what
+   is in it and what is deliberately not.
+ *
+   save_dataset first, because the fields the user changes most -- the
+   colormap, the range, the inversion -- live in the working set and belong to
+   a slot.  Copying the slots without that would snapshot the state as of the
+   last time something else happened to sync them. */
+static void undo_capture(sc_app *a, sc_undo *u)
+{
+    int i;
+
+    save_dataset(a);
+    memset(u, 0, sizeof *u);          /* padding too, so memcmp is meaningful */
+    u->view = a->view;
+    u->cur  = a->cur;
+    for (i = 0; i < a->nds; i++) {
+        u->ds[i].cmap           = a->ds[i].cmap;
+        u->ds[i].vmin           = a->ds[i].vmin;
+        u->ds[i].vmax           = a->ds[i].vmax;
+        u->ds[i].clip_lo        = a->ds[i].clip_lo;
+        u->ds[i].clip_hi        = a->ds[i].clip_hi;
+        u->ds[i].invert         = a->ds[i].invert;
+        u->ds[i].readout_latlon = a->ds[i].readout_latlon;
+        u->ds[i].kind           = (int)a->ds[i].kind;
+    }
+    u->contour          = a->contour;
+    u->contour_index    = a->contour_index;
+    u->contour_base     = a->contour_base;
+    u->contour_interval = a->contour_interval;
+    u->grid             = a->grid;
+    u->grid_label       = a->grid_label;
+    u->grid_dx          = a->grid_dx;
+    u->grid_dy          = a->grid_dy;
+    u->grid_ox          = a->grid_ox;
+    u->grid_oy          = a->grid_oy;
+    u->frame            = a->frame;
+    u->shade            = a->shade;
+    u->shade_az         = a->shade_az;
+    u->shade_alt        = a->shade_alt;
+    u->shade_z          = a->shade_z;
+    u->colorbar         = a->colorbar;
+    u->hist             = a->hist;
+    u->ternary          = a->ternary;
+    u->diff             = a->diff;
+    u->swipe            = a->swipe;
+    u->swipe_at         = a->swipe_at;
+}
+
+static void undo_apply(sc_app *a, const sc_undo *u)
+{
+    int i;
+
+    for (i = 0; i < a->nds; i++) {
+        a->ds[i].cmap           = u->ds[i].cmap;
+        a->ds[i].vmin           = u->ds[i].vmin;
+        a->ds[i].vmax           = u->ds[i].vmax;
+        a->ds[i].clip_lo        = u->ds[i].clip_lo;
+        a->ds[i].clip_hi        = u->ds[i].clip_hi;
+        a->ds[i].invert         = u->ds[i].invert;
+        a->ds[i].readout_latlon = u->ds[i].readout_latlon;
+        a->ds[i].kind           = (sc_kind)u->ds[i].kind;
+    }
+    /* Only if it still exists.  A dataset can be closed after the snapshot
+       was taken, and undoing must not select one that has gone. */
+    if (u->cur >= 0 && u->cur < a->nds) a->cur = u->cur;
+    load_dataset(a);
+
+    a->view             = u->view;
+    a->contour          = u->contour;
+    a->contour_index    = u->contour_index;
+    a->contour_base     = u->contour_base;
+    a->contour_interval = u->contour_interval;
+    a->grid             = u->grid;
+    a->grid_label       = u->grid_label;
+    a->grid_dx          = u->grid_dx;
+    a->grid_dy          = u->grid_dy;
+    a->grid_ox          = u->grid_ox;
+    a->grid_oy          = u->grid_oy;
+    a->frame            = u->frame;
+    a->shade            = u->shade;
+    a->shade_az         = u->shade_az;
+    a->shade_alt        = u->shade_alt;
+    a->shade_z          = u->shade_z;
+    a->shade_z_used     = 0.0;        /* measured again from the new view */
+    a->colorbar         = u->colorbar;
+    a->hist             = u->hist;
+    a->ternary          = u->ternary;
+    a->diff             = u->diff;
+    a->swipe            = u->swipe;
+    a->swipe_at         = u->swipe_at;
+    a->contour_said     = 0;
+    a->grid_said        = 0;
+    a->dirty            = 1;
+}
+
+/* Pushes onto a stack of SC_NUNDO, dropping the oldest when it is full.
+   Shared by both stacks because they are the same stack twice. */
+static void undo_push(sc_undo *stack, int *n, const sc_undo *u)
+{
+    if (*n == SC_NUNDO) {
+        memmove(stack, stack + 1, (SC_NUNDO - 1) * sizeof *stack);
+        (*n)--;
+    }
+    stack[(*n)++] = *u;
+}
+
+/* Called after every event with the state from before it.
+ *
+ * A drag is one undo.  The press saves where the view was, the moves are
+ * ignored, and the release compares against that -- so dragging across the
+ * window is one press of `u` to put back rather than forty.  A click that
+ * does not drag compares equal and pushes nothing. */
+static void undo_note(sc_app *a, const sc_undo *before)
+{
+    const sc_undo *from = before;
+    sc_undo        now;
+
+    if (a->undo_ran) { a->undo_ran = 0; return; }
+
+    if (a->drag_active) {
+        if (!a->drag_saved) { a->drag_from = *before; a->drag_saved = 1; }
+        return;
+    }
+    if (a->drag_saved) { from = &a->drag_from; a->drag_saved = 0; }
+
+    undo_capture(a, &now);
+    if (memcmp(from, &now, sizeof now) == 0) return;   /* nothing happened */
+    undo_push(a->undo, &a->n_undo, from);
+    a->n_redo = 0;              /* a new change forks away from any redo */
+}
+
+static void do_undo(sc_app *a)
+{
+    sc_undo now;
+
+    if (a->n_undo == 0) { status(a, "nothing to undo"); return; }
+    undo_capture(a, &now);
+    undo_push(a->redo, &a->n_redo, &now);
+    undo_apply(a, &a->undo[--a->n_undo]);
+    a->undo_ran = 1;
+    status(a, a->n_undo ? "undo -- %d more, ctrl-r redoes"
+                        : "undo -- the oldest%s", a->n_undo, "");
+}
+
+static void do_redo(sc_app *a)
+{
+    sc_undo now;
+
+    if (a->n_redo == 0) { status(a, "nothing to redo"); return; }
+    undo_capture(a, &now);
+    undo_push(a->undo, &a->n_undo, &now);
+    undo_apply(a, &a->redo[--a->n_redo]);
+    a->undo_ran = 1;
+    status(a, a->n_redo ? "redo -- %d more, u undoes"
+                        : "redo -- the newest%s", a->n_redo, "");
+}
+
+static void dispatch_event(sc_app *a, const sc_input_event *ev)
 {
     if (ev->kind == SC_EV_PIXELSIZE) {
         sc_log("event: pixel size %dx%d", ev->px_w, ev->px_h);
@@ -3128,6 +3305,27 @@ static void handle_event(sc_app *a, const sc_input_event *ev)
         break;
     }
     a->dirty = 1;
+}
+
+/* Every event, with the state from before it kept so `u` can go back.
+ *
+ * Here rather than in the keys, because there is no list of which keys change
+ * something and any such list would drift from the keys themselves.  A
+ * snapshot before and a comparison after is the whole rule: a key that
+ * changed nothing pushes nothing.  It costs a memcpy of a few hundred bytes
+ * per keystroke, against a frame that costs milliseconds.
+ *
+ * A pixel-size reply is not something the user did, so it goes straight
+ * through -- and so does everything that happens outside an event, which is
+ * how a file reloading underneath the viewer stays off the undo stack. */
+static void handle_event(sc_app *a, const sc_input_event *ev)
+{
+    sc_undo before;
+    int     watch = a->nds > 0 && ev->kind != SC_EV_PIXELSIZE;
+
+    if (watch) undo_capture(a, &before);
+    dispatch_event(a, ev);
+    if (watch) undo_note(a, &before);
 }
 
 /* Keys while the manual is up.  Only scrolling and leaving: a help screen

@@ -7944,6 +7944,158 @@ static void test_command_history(void)
     sc_app_close(&a);
 }
 
+/* `u` puts back whatever the last thing changed.
+ *
+ * The snapshot in app.h is a list of fields, and a list of fields is exactly
+ * the kind of thing that falls behind the code it mirrors: add something to
+ * sc_app that a key changes, forget to add it to sc_undo, and `u` is quietly
+ * incomplete in a way no compiler and no reading will catch.
+ *
+ * So this does not check fields.  It renders a frame, presses the key,
+ * renders again, and if the picture changed it presses `u` and requires the
+ * picture to come back *byte for byte*.  The framebuffer is an independent
+ * witness: it is what the user is actually looking at, it is produced by code
+ * that knows nothing about undo, and it cannot drift out of step with a list
+ * because it is not a list.
+ *
+ * Keys that change nothing are not skipped -- they are the other half of the
+ * property.  Such a key must leave `u` reaching *past* it to the last thing
+ * that did change something, and the way that is arranged is that it pushes
+ * no snapshot at all.
+ *
+ * Everything goes through keys() rather than sc_app_command, because the
+ * capture is around the *event*.  A command called directly is not something
+ * the user did, which is what keeps --cmd at startup off the undo stack. */
+static void frame_grab(sc_app *a, sc_image *dst)
+{
+    sc_app_render(a);
+    sc_image_resize(dst, a->img.w, a->img.h);
+    memcpy(dst->rgb, a->img.rgb, (size_t)a->img.w * a->img.h * 3);
+}
+
+static int frame_same(const sc_image *x, const sc_image *y)
+{
+    return x->w == y->w && x->h == y->h &&
+           memcmp(x->rgb, y->rgb, (size_t)x->w * x->h * 3) == 0;
+}
+
+static void test_undo(void)
+{
+    /* One per line, fed as typed.  The list is what a session looks like:
+       move, recolour, stretch, turn overlays on. */
+    static const char *const DOES[] = {
+        "l", "j", "5l", "=", "-", "G", "gg",
+        "c", "C", "i", "a", "A", "[", "]", "{", "}", "s",
+        ":cmap magma\r", ":range 10 90\r", ":auto 5 95\r", ":full\r",
+        ":contour on\r", ":contour 25\r", ":grid on\r", ":grid 500\r",
+        ":hillshade on\r", ":hillshade az 90\r", ":bar off\r",
+        ":hist on\r", ":invert on\r", ":frame origin 1000 2000\r",
+        ":mode magnetic\r", ":goto 551000 6948000\r", ":zoom 3\r",
+    };
+    /* And these must change nothing, so `u` reaches past them. */
+    static const char *const DOES_NOT[] = {
+        "x", ":cmap nosuch\r", ":zoom -1\r", ":marks\r",
+    };
+    const int ND = (int)(sizeof DOES / sizeof DOES[0]);
+    const int NN = (int)(sizeof DOES_NOT / sizeof DOES_NOT[0]);
+    sc_app   a;
+    sc_image was, now;
+    int      i, moved = 0;
+
+    sc_test_group("u puts back what the last thing changed");
+
+    write_ramp(TMPFILE, 256, 256);
+    if (open_app(&a) != 0) return;
+    memset(&was, 0, sizeof was);
+    memset(&now, 0, sizeof now);
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+
+    for (i = 0; i < ND; i++) {
+        frame_grab(&a, &was);
+        keys(&a, DOES[i]);
+        frame_grab(&a, &now);
+        if (frame_same(&was, &now)) continue;      /* nothing to put back */
+        moved++;
+        keys(&a, "u");
+        frame_grab(&a, &now);
+        if (!frame_same(&was, &now))
+            printf("  after %s, u did not put the picture back\n", DOES[i]);
+        CHECK(frame_same(&was, &now));
+        keys(&a, "\x12");                          /* ctrl-r, forward again */
+    }
+    /* Most of that list has to have done something, or this measured
+       nothing: a list of keys that all turned out to be no-ops would satisfy
+       every check above without exercising undo once. */
+    printf("  %d of %d keys changed the picture\n", moved, ND);
+    CHECK(moved > ND * 3 / 4);
+
+    /* A key that changes nothing takes no step, so u reaches past it. */
+    keys(&a, ":cmap viridis\r");
+    keys(&a, ":cmap magma\r");
+    for (i = 0; i < NN; i++) keys(&a, DOES_NOT[i]);
+    keys(&a, "u");
+    CHECK(strcmp(a.cmap->name, "viridis") == 0);
+
+    /* Nothing left to undo says so rather than doing something arbitrary. */
+    while (a.n_undo) keys(&a, "u");
+    a.status[0] = 0;
+    keys(&a, "u");
+    CHECK(strstr(a.status, "nothing to undo") != NULL);
+
+    /* A new change forks away from the redo: what was undone is no longer
+       ahead, and offering to redo it would put back a state the user has
+       since moved away from. */
+    keys(&a, ":cmap magma\r");
+    keys(&a, "u");
+    CHECK(a.n_redo > 0);
+    keys(&a, ":bar off\r");
+    CHECK(a.n_redo == 0);
+    a.status[0] = 0;
+    keys(&a, "\x12");
+    CHECK(strstr(a.status, "nothing to redo") != NULL);
+
+    /* One drag is one undo, not one per mouse report.  Five reports across
+       the window, and the whole of it comes back with a single u. */
+    {
+        double cx = a.view.cx, cy = a.view.cy;
+
+        keys(&a, "\x1b[<0;20;12M");                /* press  */
+        keys(&a, "\x1b[<32;30;12M");
+        keys(&a, "\x1b[<32;40;12M");
+        keys(&a, "\x1b[<32;50;14M");
+        keys(&a, "\x1b[<0;50;14m");                /* release */
+        CHECK(a.view.cx != cx || a.view.cy != cy);
+        keys(&a, "u");
+        CHECK_NEAR(a.view.cx, cx, 1e-9);
+        CHECK_NEAR(a.view.cy, cy, 1e-9);
+    }
+
+    /* A click that does not drag changes nothing and takes no step. */
+    {
+        int before = a.n_undo;
+
+        keys(&a, "\x1b[<0;30;10M");
+        keys(&a, "\x1b[<0;30;10m");
+        CHECK(a.n_undo == before);
+    }
+
+    /* The stack is bounded and drops the oldest rather than refusing to
+       record.  Forty changes leave thirty-two steps: the trade a fixed array
+       makes, asserted so that it is a decision and not a surprise. */
+    {
+        int k;
+
+        for (k = 0; k < 40; k++)
+            keys(&a, k % 2 ? ":bar on\r" : ":bar off\r");
+        CHECK(a.n_undo == SC_NUNDO);
+    }
+
+    sc_image_free(&was);
+    sc_image_free(&now);
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 void sc_tests_interaction(void)
 {
     write_ramp(TMPFILE, 256, 256);
@@ -7952,6 +8104,7 @@ void sc_tests_interaction(void)
     test_bare_switches_toggle();
     test_bands_are_named();
     test_command_history();
+    test_undo();
     test_datasets();
     test_first_layout();
     test_backend_choice();

@@ -34,6 +34,9 @@ static const sc_cmd_doc CMDS[] = {
 {"open",  1, "FILE",        "open another dataset and show it",
                             ":o survey2.tif"},
 {"close", 2, "",            "close the one being shown",              ":cl"},
+{"undo",  1, "[N]",         "put back what the last key or command changed",
+                            ":undo"},
+{"redo",  3, "[N]",         "do again what undo put back",            ":redo"},
 {"range", 1, "MIN MAX",     "set the colour range by value",
                             ":range 0 250"},
 {"auto",  1, "[LOW HIGH]",  "stretch to percentiles of what is visible",
@@ -126,6 +129,8 @@ static const sc_key_doc KEYS[] = {
 {"Ctrl-F/B",    "one page down or up; PgDn/PgUp and shift-arrow too"},
 {"Ctrl-N/P",    "next, previous band of a multi-band dataset"},
 {"''",          "back to where you were before the last jump"},
+{"u",           "undo the last thing that changed the picture"},
+{"Ctrl-R",      "redo it"},
 {"=  -",        "zoom in, zoom out"},
 {"gg",          "frame the whole dataset"},
 {"G",           "1:1, one raster sample per screen pixel"},
@@ -879,6 +884,27 @@ static const sc_help_topic TOPICS[] = {
 "\n"
 "Counts multiply and `.` repeats, everywhere, in both spellings: 10j and\n"
 ":pan down 10 are the same instruction.  See :h count.\n"},
+
+{"undo", 1, "Going back",
+"`u` puts back whatever the last key or command changed; Ctrl-R does it\n"
+"again.  :undo and :redo are the same, and both take a count:\n"
+"\n"
+"    :cmap magma\n"
+"    :auto 5 95\n"
+"    u              the contrast is back\n"
+"    :undo          and so is the colormap\n"
+"    :redo 2        forward again, both of them\n"
+"\n"
+"Thirty-two steps are kept, and a drag with the mouse is one step rather\n"
+"than one per report.  Anything that changed nothing -- a refused command,\n"
+"a key that does not apply here -- takes no step at all, so u always\n"
+"reaches the last thing that did change the picture.\n"
+"\n"
+"What it covers is the view and the way it is drawn: where you are, the\n"
+"zoom, the colour scale, the overlays, which dataset is showing.  What it\n"
+"does not cover is the datasets themselves -- :open, :close and :band are\n"
+"structural, each owning a reader and a cache, and putting one back is not\n"
+"a matter of remembering numbers.  Nothing undoes :q.\n"},
 
 {"commands", 3, "The command line",
 "`:` opens it.  Enter runs, Escape abandons, Backspace on an empty line\n"

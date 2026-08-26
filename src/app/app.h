@@ -19,6 +19,11 @@
 
 #define SC_NMARKS 128
 
+/* How far back `u` goes.  A viewer's undo is cheap -- a snapshot is a few
+   hundred bytes of numbers -- and thirty-two is past the point where anybody
+   would rather type the command again than press u thirty-three times. */
+#define SC_NUNDO 32
+
 /* Lines kept at the `:` prompt.  More than anybody scrolls back through by
    hand, and small enough that the array is not worth allocating. */
 #define SC_NHISTORY 64
@@ -112,6 +117,46 @@ typedef enum {
     SC_KIND_MAGNETIC,
     SC_KIND_GRAVITY
 } sc_kind;
+
+/* What `u` puts back.
+ *
+ * Everything here is a number or a pointer to something that outlives the
+ * session -- a colormap is a static table -- so taking a snapshot is a memcpy
+ * and comparing two is a memcmp.  That comparison is what decides whether
+ * anything happened: a key that changed nothing pushes nothing, so `u` after
+ * `:h`, or after a command that was refused, still undoes the last thing that
+ * did change the picture.  There is no list of which keys are undoable to
+ * keep in step with the keys.
+ *
+ * What is deliberately not here: the datasets themselves.  Opening a file,
+ * closing one, and which band of one is selected are structural -- each owns
+ * a reader and a cache -- and putting them back is not a memcpy.  `:h undo`
+ * says so rather than leaving somebody to discover it.
+ *
+ * Adding a field to sc_app that the user can change and forgetting to add it
+ * here makes `u` quietly incomplete.  test_undo walks the keys and asserts
+ * that every one of them either changes nothing or is undone, which is the
+ * check that keeps this list honest. */
+typedef struct {
+    sc_view view;
+    int     cur;
+    /* Every open dataset, not just the current one, so that undoing across a
+       Tab puts both sides back.  These are the fields save_dataset moves. */
+    struct {
+        const sc_colormap *cmap;
+        double vmin, vmax, clip_lo, clip_hi;
+        int    invert, readout_latlon, kind;
+    } ds[SC_MAX_DATASETS];
+
+    int      contour, contour_index, grid, grid_label;
+    double   contour_base, contour_interval;
+    double   grid_dx, grid_dy, grid_ox, grid_oy;
+    sc_frame frame;
+    int      shade;
+    double   shade_az, shade_alt, shade_z;
+    int      colorbar, hist, ternary, diff, swipe;
+    double   swipe_at;
+} sc_undo;
 
 typedef struct {
     sc_raster    *raster;
@@ -325,6 +370,23 @@ typedef struct {
      * now".  `hist_seed` is what had been typed when the walk started, so
      * that walking back down past the newest entry returns it rather than an
      * empty line, and so that Up filters on it the way vim does. */
+    /* Undo, and the redo that undoing fills.  Both are stacks and the redo
+       one is emptied by anything that is not an undo, which is what stops a
+       redo putting back a state the user has since moved away from.
+     *
+       `undo_ran` marks the event that was itself an undo, so that the
+       capture around every event does not record the undo as a change and
+       make `u` a toggle. */
+    sc_undo undo[SC_NUNDO];
+    int     n_undo;
+    sc_undo redo[SC_NUNDO];
+    int     n_redo;
+    int     undo_ran;
+    /* A drag is one undo, not one per mouse report: the state the drag
+       started from, kept until the button comes up. */
+    sc_undo drag_from;
+    int     drag_saved;
+
     char hist_line[SC_NHISTORY][128];
     int  hist_n;
     int  hist_at;
