@@ -7081,6 +7081,13 @@ static void test_bare_switches_toggle(void)
     TOGGLES("bar", a.colorbar);
     TOGGLES("hist", a.hist);
     TOGGLES("invert", a.invert);
+    /* These two read the bare form twice for a while -- a block of their
+       own, and then on_off below it that could never be reached with an
+       empty argument.  Nothing here noticed when the surviving reading was
+       made to turn the overlay on instead of flipping it, because nothing
+       here typed the bare form at all. */
+    TOGGLES("contour", a.contour);
+    TOGGLES("grid", a.grid);
 
     /* And from the other side: on, then bare, must be off. */
     CHECK(sc_app_command(&a, "bar on") == 0);

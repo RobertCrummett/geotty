@@ -959,315 +959,313 @@ static int on_off(const char *rest, int now)
 /* The overlays: contours, the grid, and the frame the grid is drawn on --
    lines drawn over the picture rather than instead of it.
  *
-   Three verbs rather than one, because they are three ideas: what the data
-   does, where the ground is, and what system the ground is measured in.  A
-   frame outlives the grid that made somebody set it -- it is what the
-   readout will report in as well -- and burying it inside :grid would have
-   made that the wrong shape later.
+   Four commands rather than one, because they are four ideas: what the data
+   does, where the ground is, what system the ground is measured in, and
+   where the light is.  A frame outlives the grid that made somebody set it
+   -- it is what the readout will report in as well -- and burying it inside
+   :grid would have made that the wrong shape later.
  *
-   Lifted out of sc_app_command, which had grown to 1,211 lines in
-   one chain.  Returns 0 or -1 as that function does, and 1 for a
-   verb that is none of these, which sends the caller on down the
-   chain.  The runs are contiguous and in their original order, so
-   this moved code rather than rearranging it. */
-static int cmd_overlay(sc_app *a, const char *verb, const char *rest)
+   And four functions, which they were not: one 308-line body meant :grid
+   began eighty lines into the middle of :contour.  They shared their subject
+   and nothing else.  Each answers to its own name and returns 1 to anything
+   else, the way every group in GROUPS does. */
+static int cmd_contour(sc_app *a, const char *verb, const char *rest)
 {
-    if (strcmp(verb, "contour") == 0) {
-        char        what[16] = {0};
-        const char *arg;
-        double      v;
+    char        what[16] = {0};
+    const char *arg;
+    double      v;
+    int         want;
 
-        if (!*rest) {
-            a->contour = !a->contour;
-            a->contour_said = 0;
-            a->dirty = 1;
-            if (a->contour)
-                status(a, "contour on, every %g   (:contour N sets it)",
-                       contour_interval(a));
-            else
-                status(a, "contour off");
-            return 0;
-        }
-        v = on_off(rest, a->contour);
-        if (v >= 0) {
-            a->contour = (int)v;
-            a->contour_said = 0;
-            a->dirty = 1;
-            status(a, "contour %s", rest);
-            return 0;
-        }
-        arg = subverb(rest, "interval base index auto", what, sizeof what);
-        /* A bare number is the interval, which is the setting anybody
-           reaches for first and the one worth spelling shortest.  It enters
-           the block below rather than sitting beside it: as its own block it
-           was a second copy of the check and of both of its messages. */
-        if (!arg && parse_double(rest, &v) == 0) {
-            memcpy(what, "interval", sizeof "interval");
-            arg = rest;
-        }
-        if (arg) {
-            if (strcmp(what, "auto") == 0) {
-                a->contour_interval = 0.0;      /* choose one per view */
-                /* On, like every other way of setting the interval.  This
-                   returned before the line at the end of this block that
-                   does it, so `contour auto` was the one setting that
-                   arranged the lines and did not show them -- while
-                   answering with a number, which reads as success. */
-                if (!a->contour) a->contour = 1;
-                a->contour_said = 0;
-                a->dirty = 1;
-                status(a, "contour interval auto -- %g here",
-                       contour_interval(a));
-                return 0;
-            }
-            if (parse_double(arg, &v) != 0) {
-                status(a, "usage: contour %s N", what);
-                return -1;
-            }
-            if (strcmp(what, "interval") == 0) {
-                if (!(v > 0.0)) {
-                    status(a, "a contour interval is a positive step "
-                              "between levels; contour auto chooses one");
-                    return -1;
-                }
-                a->contour_interval = v;
-                status(a, "contour every %g", v);
-            } else if (strcmp(what, "base") == 0) {
-                a->contour_base = v;
-                status(a, "contour base %g -- levels at %g, %g, %g", v, v,
-                       v + contour_interval(a), v + 2 * contour_interval(a));
-            } else {
-                if (v < 0.0) v = 0.0;
-                a->contour_index = (int)v;
-                if (a->contour_index > 1)
-                    status(a, "every %dth contour heavier",
-                           a->contour_index);
-                else
-                    status(a, "contours all the same weight");
-            }
+    if (strcmp(verb, "contour") != 0) return 1;
+
+    want = on_off(rest, a->contour);
+    if (want >= 0) {
+        a->contour = want;
+        a->contour_said = 0;
+        a->dirty = 1;
+        /* The interval as well, and not only for the bare `:contour` that a
+           block of its own used to read here.  "contour on" by itself leaves
+           somebody who then sees no lines with nothing to go on, and the
+           usual reason to see none is an interval wider than the range in
+           view. */
+        if (a->contour)
+            status(a, "contour on, every %g   (:contour N sets it)",
+                   contour_interval(a));
+        else
+            status(a, "contour off");
+        return 0;
+    }
+    arg = subverb(rest, "interval base index auto", what, sizeof what);
+    /* A bare number is the interval, which is the setting anybody
+       reaches for first and the one worth spelling shortest.  It enters
+       the block below rather than sitting beside it: as its own block it
+       was a second copy of the check and of both of its messages. */
+    if (!arg && parse_double(rest, &v) == 0) {
+        memcpy(what, "interval", sizeof "interval");
+        arg = rest;
+    }
+    if (arg) {
+        if (strcmp(what, "auto") == 0) {
+            a->contour_interval = 0.0;      /* choose one per view */
+            /* On, like every other way of setting the interval.  This
+               returned before the line at the end of this block that
+               does it, so `contour auto` was the one setting that
+               arranged the lines and did not show them -- while
+               answering with a number, which reads as success. */
             if (!a->contour) a->contour = 1;
             a->contour_said = 0;
             a->dirty = 1;
+            status(a, "contour interval auto -- %g here",
+                   contour_interval(a));
             return 0;
         }
-        status(a, "contour [on|off|N|auto], or contour "
-                  "interval/base/index N  (:h contour)");
-        return -1;
-    }
-
-    if (strcmp(verb, "grid") == 0) {
-        char        what[16] = {0};
-        const char *arg;
-        double      v, v2;
-        int         got;
-
-        if (!*rest) {
-            a->grid = !a->grid;
-            a->grid_said = 0;
-            if (a->grid && !(a->grid_dx > 0.0)) grid_default(a);
-            a->dirty = 1;
-            if (a->grid) status(a, "grid on, every %g", a->grid_dx);
-            else         status(a, "grid off");
-            return 0;
-        }
-        v = on_off(rest, a->grid);
-        if (v >= 0) {
-            a->grid = (int)v;
-            if (a->grid && !(a->grid_dx > 0.0)) grid_default(a);
-            a->grid_said = 0;
-            a->dirty = 1;
-            status(a, "grid %s", rest);
-            return 0;
-        }
-        if (strcmp(rest, "labels") == 0 || strcmp(rest, "label") == 0) {
-            a->grid_label = !a->grid_label;
-            a->dirty = 1;
-            /* Says so when there is no grid to label.  This is the only grid
-               setting that does not turn the grid on -- the others set where
-               the lines go, and wanting lines somewhere plainly means wanting
-               lines, while labels are a property of a grid rather than a
-               reason to have one.  But a confident "grid labels on" followed
-               by no change on screen is how somebody concludes the setting is
-               broken, so the answer names the reason instead. */
-            if (a->grid)
-                status(a, "grid labels %s", a->grid_label ? "on" : "off");
-            else
-                status(a, "grid labels %s -- and the grid is off  (:grid)",
-                       a->grid_label ? "on" : "off");
-            return 0;
-        }
-        arg = subverb(rest, "spacing origin", what, sizeof what);
-        if (!arg && parse_double(rest, &v) == 0) {     /* a bare N is spacing */
-            memcpy(what, "spacing", sizeof "spacing");
-            arg = rest;
-        }
-        if (arg) {
-            got = sscanf(arg, "%lf %lf", &v, &v2);
-            if (got < 1) {
-                status(a, "usage: grid %s X [Y]", what);
-                return -1;
-            }
-            if (strcmp(what, "spacing") == 0) {
-                /* `got`, not the `n` this used to name: that one is
-                   the length of the verb, so the second half was
-                   never reached and :grid spacing 100 -5 was taken.
-                   Found by trying to move this block into a function
-                   of its own, where it would not compile. */
-                if (!(v > 0.0) || (got == 2 && !(v2 > 0.0))) {
-                    status(a, "a grid spacing is a positive distance "
-                              "between lines");
-                    return -1;
-                }
-                a->grid_dx = v;
-                /* One number means a square grid, which is what a survey
-                   grid usually is; two mean lines and stations apart. */
-                a->grid_dy = (got == 2) ? v2 : 0.0;
-                /* Two calls rather than one printf with three conditional
-                   arguments.  That one ended in a `%.*g` given a precision
-                   of zero for the one-number form -- and a precision of zero
-                   for %g means one significant digit, not none, so
-                   `grid spacing 100` answered "grid every 1000". */
-                if (got == 2) status(a, "grid every %g by %g", v, v2);
-                else          status(a, "grid every %g", v);
-            } else {
-                a->grid_ox = v;
-                a->grid_oy = (got == 2) ? v2 : v;
-                status(a, "grid through %g %g", a->grid_ox, a->grid_oy);
-            }
-            a->grid = 1;
-            a->grid_said = 0;
-            a->dirty = 1;
-            return 0;
-        }
-        status(a, "grid [on|off|N|labels], or grid spacing/origin X [Y]"
-                  "   (:h grid)");
-        return -1;
-    }
-
-    if (strcmp(verb, "frame") == 0) {
-        char        what[16] = {0};
-        const char *arg;
-        double      v, v2;
-
-        if (!*rest) {
-            if (!a->frame.on) {
-                status(a, "no local frame -- coordinates are the file's own "
-                          "(:h grid)");
-            } else {
-                status(a, "frame origin %g %g, turned %g   (grid north %g)",
-                       a->frame.x0, a->frame.y0, a->frame.rot,
-                       -a->frame.rot);
-            }
-            return 0;
-        }
-        if (strcmp(rest, "off") == 0) {
-            sc_frame_none(&a->frame);
-            a->dirty = 1;
-            status(a, "frame off -- the file's own coordinates");
-            return 0;
-        }
-        arg = subverb(rest, "origin rot bearing", what, sizeof what);
-        if (arg) {
-            int got = sscanf(arg, "%lf %lf", &v, &v2);
-
-            if (got < 1) {
-                status(a, "usage: frame %s %s", what,
-                       strcmp(what, "origin") == 0 ? "X Y" : "DEGREES");
-                return -1;
-            }
-            if (strcmp(what, "origin") == 0) {
-                if (got < 2) {
-                    status(a, "frame origin wants both: frame origin X Y");
-                    return -1;
-                }
-                sc_frame_set(&a->frame, v, v2, a->frame.rot);
-                status(a, "frame origin %g %g", v, v2);
-            } else if (strcmp(what, "rot") == 0) {
-                sc_frame_set(&a->frame, a->frame.x0, a->frame.y0, v);
-                status(a, "frame turned %g   (grid north bearing %g)",
-                       a->frame.rot, -a->frame.rot);
-            } else {
-                sc_frame_set_bearing(&a->frame, a->frame.x0, a->frame.y0, v);
-                status(a, "grid north bearing %g   (frame turned %g)", v,
-                       a->frame.rot);
-            }
-            a->grid_said = 0;
-            a->dirty = 1;
-            return 0;
-        }
-        status(a, "frame [off], frame origin X Y, or frame rot/bearing "
-                  "DEGREES  (:h grid)");
-        return -1;
-    }
-
-    if (strcmp(verb, "hillshade") == 0) {
-        char        what[16] = {0};
-        const char *arg;
-        double      v;
-
-        /* One command with a handful of settings rather than four commands.
-           They are only ever used together -- turning the shading on and then
-           deciding the light -- and four verbs would spend four abbreviations
-           on one feature. */
-        arg = subverb(rest, "az alt z", what, sizeof what);
-        if (arg) {
-            if (strcmp(what, "z") == 0 && strcmp(arg, "auto") == 0) {
-                a->shade_z = 0.0;
-                a->shade_z_used = 0.0;      /* measure it again */
-                a->dirty = 1;
-                status(a, "hillshade z auto");
-                return 0;
-            }
-            if (parse_double(arg, &v) != 0) {
-                status(a, "usage: hillshade %s N%s", what,
-                       strcmp(what, "z") == 0 ? "   (or auto)" : "   (degrees)");
-                return -1;
-            }
-            if (strcmp(what, "az") == 0) {
-                /* Wrapped rather than refused: 360 and -45 are both things
-                   somebody means, and a compass has no ends. */
-                v = fmod(v, 360.0);
-                if (v < 0.0) v += 360.0;
-                a->shade_az = v;
-                status(a, "hillshade az %.0f   (%s)", v, compass_name(v));
-            } else if (strcmp(what, "alt") == 0) {
-                if (v < 0.0 || v > 90.0) {
-                    status(a, "hillshade alt is degrees above the horizon, "
-                              "0 to 90");
-                    return -1;
-                }
-                a->shade_alt = v;
-                status(a, "hillshade alt %.0f", v);
-            } else {
-                if (!(v > 0.0)) {
-                    status(a, "hillshade z must be positive; "
-                              "hillshade z auto measures one");
-                    return -1;
-                }
-                a->shade_z = v;
-                status(a, "hillshade z %g", v);
-            }
-            if (!a->shade) a->shade = SC_SHADE_BLEND;
-            a->dirty = 1;
-            return 0;
-        }
-
-        if (strcmp(rest, "off") == 0)        a->shade = SC_SHADE_OFF;
-        else if (strcmp(rest, "grey") == 0 ||
-                 strcmp(rest, "gray") == 0)  a->shade = SC_SHADE_GREY;
-        else if (strcmp(rest, "on") == 0 ||
-                 strcmp(rest, "blend") == 0) a->shade = SC_SHADE_BLEND;
-        else if (!*rest)
-            a->shade = a->shade ? SC_SHADE_OFF : SC_SHADE_BLEND;
-        else {
-            status(a, "hillshade on | off | grey | az DEG | alt DEG | z N");
+        if (parse_double(arg, &v) != 0) {
+            status(a, "usage: contour %s N", what);
             return -1;
         }
+        if (strcmp(what, "interval") == 0) {
+            if (!(v > 0.0)) {
+                status(a, "a contour interval is a positive step "
+                          "between levels; contour auto chooses one");
+                return -1;
+            }
+            a->contour_interval = v;
+            status(a, "contour every %g", v);
+        } else if (strcmp(what, "base") == 0) {
+            a->contour_base = v;
+            status(a, "contour base %g -- levels at %g, %g, %g", v, v,
+                   v + contour_interval(a), v + 2 * contour_interval(a));
+        } else {
+            if (v < 0.0) v = 0.0;
+            a->contour_index = (int)v;
+            if (a->contour_index > 1)
+                status(a, "every %dth contour heavier",
+                       a->contour_index);
+            else
+                status(a, "contours all the same weight");
+        }
+        if (!a->contour) a->contour = 1;
+        a->contour_said = 0;
         a->dirty = 1;
-        shade_status(a);
         return 0;
     }
-    return 1;
+    status(a, "contour [on|off|N|auto], or contour "
+              "interval/base/index N  (:h contour)");
+    return -1;
+}
+
+static int cmd_grid(sc_app *a, const char *verb, const char *rest)
+{
+    char        what[16] = {0};
+    const char *arg;
+    double      v, v2;
+    int         got, want;
+
+    if (strcmp(verb, "grid") != 0) return 1;
+
+    want = on_off(rest, a->grid);
+    if (want >= 0) {
+        a->grid = want;
+        if (a->grid && !(a->grid_dx > 0.0)) grid_default(a);
+        a->grid_said = 0;
+        a->dirty = 1;
+        if (a->grid) status(a, "grid on, every %g", a->grid_dx);
+        else         status(a, "grid off");
+        return 0;
+    }
+    if (strcmp(rest, "labels") == 0 || strcmp(rest, "label") == 0) {
+        a->grid_label = !a->grid_label;
+        a->dirty = 1;
+        /* Says so when there is no grid to label.  This is the only grid
+           setting that does not turn the grid on -- the others set where
+           the lines go, and wanting lines somewhere plainly means wanting
+           lines, while labels are a property of a grid rather than a
+           reason to have one.  But a confident "grid labels on" followed
+           by no change on screen is how somebody concludes the setting is
+           broken, so the answer names the reason instead. */
+        if (a->grid)
+            status(a, "grid labels %s", a->grid_label ? "on" : "off");
+        else
+            status(a, "grid labels %s -- and the grid is off  (:grid)",
+                   a->grid_label ? "on" : "off");
+        return 0;
+    }
+    arg = subverb(rest, "spacing origin", what, sizeof what);
+    if (!arg && parse_double(rest, &v) == 0) {     /* a bare N is spacing */
+        memcpy(what, "spacing", sizeof "spacing");
+        arg = rest;
+    }
+    if (arg) {
+        got = sscanf(arg, "%lf %lf", &v, &v2);
+        if (got < 1) {
+            status(a, "usage: grid %s X [Y]", what);
+            return -1;
+        }
+        if (strcmp(what, "spacing") == 0) {
+            /* `got`, not the `n` this used to name: that one is
+               the length of the verb, so the second half was
+               never reached and :grid spacing 100 -5 was taken.
+               Found by trying to move this block into a function
+               of its own, where it would not compile. */
+            if (!(v > 0.0) || (got == 2 && !(v2 > 0.0))) {
+                status(a, "a grid spacing is a positive distance "
+                          "between lines");
+                return -1;
+            }
+            a->grid_dx = v;
+            /* One number means a square grid, which is what a survey
+               grid usually is; two mean lines and stations apart. */
+            a->grid_dy = (got == 2) ? v2 : 0.0;
+            /* Two calls rather than one printf with three conditional
+               arguments.  That one ended in a `%.*g` given a precision
+               of zero for the one-number form -- and a precision of zero
+               for %g means one significant digit, not none, so
+               `grid spacing 100` answered "grid every 1000". */
+            if (got == 2) status(a, "grid every %g by %g", v, v2);
+            else          status(a, "grid every %g", v);
+        } else {
+            a->grid_ox = v;
+            a->grid_oy = (got == 2) ? v2 : v;
+            status(a, "grid through %g %g", a->grid_ox, a->grid_oy);
+        }
+        a->grid = 1;
+        a->grid_said = 0;
+        a->dirty = 1;
+        return 0;
+    }
+    status(a, "grid [on|off|N|labels], or grid spacing/origin X [Y]"
+              "   (:h grid)");
+    return -1;
+}
+
+static int cmd_frame(sc_app *a, const char *verb, const char *rest)
+{
+    char        what[16] = {0};
+    const char *arg;
+    double      v, v2;
+
+    if (strcmp(verb, "frame") != 0) return 1;
+
+    if (!*rest) {
+        if (!a->frame.on) {
+            status(a, "no local frame -- coordinates are the file's own "
+                      "(:h grid)");
+        } else {
+            status(a, "frame origin %g %g, turned %g   (grid north %g)",
+                   a->frame.x0, a->frame.y0, a->frame.rot,
+                   -a->frame.rot);
+        }
+        return 0;
+    }
+    if (strcmp(rest, "off") == 0) {
+        sc_frame_none(&a->frame);
+        a->dirty = 1;
+        status(a, "frame off -- the file's own coordinates");
+        return 0;
+    }
+    arg = subverb(rest, "origin rot bearing", what, sizeof what);
+    if (arg) {
+        int got = sscanf(arg, "%lf %lf", &v, &v2);
+
+        if (got < 1) {
+            status(a, "usage: frame %s %s", what,
+                   strcmp(what, "origin") == 0 ? "X Y" : "DEGREES");
+            return -1;
+        }
+        if (strcmp(what, "origin") == 0) {
+            if (got < 2) {
+                status(a, "frame origin wants both: frame origin X Y");
+                return -1;
+            }
+            sc_frame_set(&a->frame, v, v2, a->frame.rot);
+            status(a, "frame origin %g %g", v, v2);
+        } else if (strcmp(what, "rot") == 0) {
+            sc_frame_set(&a->frame, a->frame.x0, a->frame.y0, v);
+            status(a, "frame turned %g   (grid north bearing %g)",
+                   a->frame.rot, -a->frame.rot);
+        } else {
+            sc_frame_set_bearing(&a->frame, a->frame.x0, a->frame.y0, v);
+            status(a, "grid north bearing %g   (frame turned %g)", v,
+                   a->frame.rot);
+        }
+        a->grid_said = 0;
+        a->dirty = 1;
+        return 0;
+    }
+    status(a, "frame [off], frame origin X Y, or frame rot/bearing "
+              "DEGREES  (:h grid)");
+    return -1;
+}
+
+static int cmd_hillshade(sc_app *a, const char *verb, const char *rest)
+{
+    char        what[16] = {0};
+    const char *arg;
+    double      v;
+
+    if (strcmp(verb, "hillshade") != 0) return 1;
+
+    /* One command with a handful of settings rather than four commands.
+       They are only ever used together -- turning the shading on and then
+       deciding the light -- and four verbs would spend four abbreviations
+       on one feature. */
+    arg = subverb(rest, "az alt z", what, sizeof what);
+    if (arg) {
+        if (strcmp(what, "z") == 0 && strcmp(arg, "auto") == 0) {
+            a->shade_z = 0.0;
+            a->shade_z_used = 0.0;      /* measure it again */
+            a->dirty = 1;
+            status(a, "hillshade z auto");
+            return 0;
+        }
+        if (parse_double(arg, &v) != 0) {
+            status(a, "usage: hillshade %s N%s", what,
+                   strcmp(what, "z") == 0 ? "   (or auto)" : "   (degrees)");
+            return -1;
+        }
+        if (strcmp(what, "az") == 0) {
+            /* Wrapped rather than refused: 360 and -45 are both things
+               somebody means, and a compass has no ends. */
+            v = fmod(v, 360.0);
+            if (v < 0.0) v += 360.0;
+            a->shade_az = v;
+            status(a, "hillshade az %.0f   (%s)", v, compass_name(v));
+        } else if (strcmp(what, "alt") == 0) {
+            if (v < 0.0 || v > 90.0) {
+                status(a, "hillshade alt is degrees above the horizon, "
+                          "0 to 90");
+                return -1;
+            }
+            a->shade_alt = v;
+            status(a, "hillshade alt %.0f", v);
+        } else {
+            if (!(v > 0.0)) {
+                status(a, "hillshade z must be positive; "
+                          "hillshade z auto measures one");
+                return -1;
+            }
+            a->shade_z = v;
+            status(a, "hillshade z %g", v);
+        }
+        if (!a->shade) a->shade = SC_SHADE_BLEND;
+        a->dirty = 1;
+        return 0;
+    }
+
+    if (strcmp(rest, "off") == 0)        a->shade = SC_SHADE_OFF;
+    else if (strcmp(rest, "grey") == 0 ||
+             strcmp(rest, "gray") == 0)  a->shade = SC_SHADE_GREY;
+    else if (strcmp(rest, "on") == 0 ||
+             strcmp(rest, "blend") == 0) a->shade = SC_SHADE_BLEND;
+    else if (!*rest)
+        a->shade = a->shade ? SC_SHADE_OFF : SC_SHADE_BLEND;
+    else {
+        status(a, "hillshade on | off | grey | az DEG | alt DEG | z N");
+        return -1;
+    }
+    a->dirty = 1;
+    shade_status(a);
+    return 0;
 }
 
 /* The open datasets: which one is shown, how many, and how two of them
@@ -2137,10 +2135,15 @@ static int cmd_session(sc_app *a, const char *verb, const char *rest)
    another group, so that :grid was reached by way of cmd_picture and :swipe
    by way of :ternary.  Nothing depended on the order.  The verb has already
    been resolved against the table in help.c by the time any of these is
-   called, and no two groups claim the same one. */
+   called, and no two groups claim the same one.
+ *
+   A group is a group because its commands share state or a helper, not
+   because a table wants short rows.  The four overlays at the end share
+   neither, so they are four entries. */
 static int (*const GROUPS[])(sc_app *, const char *, const char *) = {
-    cmd_scale, cmd_move, cmd_overlay, cmd_dataset,
-    cmd_picture, cmd_meta, cmd_select, cmd_diag, cmd_session,
+    cmd_scale, cmd_move, cmd_dataset, cmd_picture, cmd_meta,
+    cmd_select, cmd_diag, cmd_session,
+    cmd_contour, cmd_grid, cmd_frame, cmd_hillshade,
 };
 
 int sc_app_command(sc_app *a, const char *line)

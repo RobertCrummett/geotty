@@ -18,9 +18,9 @@ def drop(group):
 
 
 MUTATIONS = [
-    drop('scale'), drop('move'), drop('overlay'), drop('dataset'),
-    drop('picture'), drop('meta'), drop('select'), drop('diag'),
-    drop('session'),
+    drop('scale'), drop('move'), drop('dataset'), drop('picture'),
+    drop('meta'), drop('select'), drop('diag'), drop('session'),
+    drop('contour'), drop('grid'), drop('frame'), drop('hillshade'),
     # The loop stops at the first group that owns the verb.  Running on --
     # letting a later group see a verb an earlier one has already handled --
     # is caught only if two groups can both claim something, and none can;
@@ -28,4 +28,11 @@ MUTATIONS = [
     ('a group that handled the verb does not stop the search',
      '            if (rc <= 0) return rc;\n        }\n    }',
      '            if (rc < 0) return rc;\n        }\n    }'),
+    # A switch with no argument flips.  :contour and :grid each read the
+    # bare form twice -- a block of their own and then on_off -- and the
+    # first hid the second, so only one of the two was ever run.
+    ('the bare :contour turns contours on rather than flipping them',
+     'want = on_off(rest, a->contour);', 'want = on_off(rest, 0);'),
+    ('the bare :grid turns the grid on rather than flipping it',
+     'want = on_off(rest, a->grid);', 'want = on_off(rest, 0);'),
 ]
