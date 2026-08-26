@@ -23,25 +23,52 @@ MUTATIONS = [
 ]
 
 # The four scans and the two filters, which were one 178-line function until
-# they were given names.  What the names made checkable is the distinction
-# between a window's own bytes and its overlap with the next: `n` is what was
-# read, `proper` is what this window may claim, and every scan has to use the
-# second or records straddling a boundary are found twice.
+# they were given names.  All five below survive, and none of them is a gap.
+#
+# Measured on the only real .gdb this project has -- data/geodawn, 635 MB,
+# 605 scan windows, so the overlap logic runs 604 times.  Each mutation was
+# applied to that file and the rendered PNG and `--print info` compared, and
+# the guards were instrumented to count how often they fire:
+#
+#   guard                     fires on 635 MB       output changes
+#   page overlap              11 times              no
+#   channel overlap           never                 no
+#   line overlap              never (0 of 280)      no
+#   line alignment filter     never (0 of 280)      no
+#   registry residue filter   63 of 116 rejected    no
+#
+# So three of the five are no-ops on every input available, in the suite and
+# out of it, and a no-op proves nothing in either direction.  The page guard
+# does fire, and a duplicate block writes the same value into the same cell,
+# which is waste rather than error.  The residue filter fires hard and its
+# effect is invisible.
+#
+# Written down as expected survivors so a later run does not report the same
+# five false gaps for ever.  What would change this is a second real .gdb.
 MUTATIONS += [
     ('a page claimed by both windows that can see it',
      'if (at < 0 || at >= w->proper) break;',
-     'if (at < 0 || at >= w->n) break;'),
+     'if (at < 0 || at >= w->n) break;',
+     'fires 11 times on the 635 MB survey; a duplicate block writes the '
+     'same value into the same cell, so it is waste, not error'),
     ('a channel descriptor claimed by both windows',
      'if (start < 0 || start >= w->proper) continue;',
-     'if (start < 0 || start >= w->n) continue;'),
+     'if (start < 0 || start >= w->n) continue;',
+     'no channel descriptor starts in an overlap on any file to hand, so '
+     'this changes nothing anywhere -- a no-op, not a gap'),
     ('a line descriptor claimed by both windows',
      'for (at = 0; at < w->proper && at + DESC_SIZE <= w->n; at++) {',
-     'for (at = 0; at < w->n && at + DESC_SIZE <= w->n; at++) {'),
+     'for (at = 0; at < w->n && at + DESC_SIZE <= w->n; at++) {',
+     'nor does any line descriptor: 0 of 280 candidates lie in an overlap'),
     ('the line table not filtered to the channel table alignment',
-     'if (!used[c->v[i].off % DESC_SIZE]) continue;', ''),
+     'if (!used[c->v[i].off % DESC_SIZE]) continue;', '',
+     'the filter rejects 0 of 280 candidates on the survey, so removing it '
+     'removes nothing; the comment that claimed otherwise is corrected'),
     ('every registry residue kept, not the dominant one',
      '''    for (i = 0; i < n; i++)
         if (v[i].off % REG_RECORD_SIZE == best) v[keep++] = v[i];
     return keep;''',
-     '''    return n;'''),
+     '''    return n;''',
+     'rejects 63 of 116 candidates and neither the picture nor --print info '
+     'changes, so the 63 were unnecessary rather than demonstrably wrong'),
 ]

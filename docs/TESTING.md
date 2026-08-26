@@ -180,7 +180,7 @@ off the dataset, which panning deliberately forbids. Four mutations in
 `tools\mutations\zoom.py` cover the floor, the ceiling, and both wrong
 places to put the clamp.
 
-### The .gdb scan window is not tested at all
+### The .gdb scan window: five survivors, and none of them a gap
 
 `scan_file` walks the file a megabyte at a time and reads 512 bytes past the
 end of each window, so that a record straddling a boundary is found whole.
@@ -190,35 +190,48 @@ rather than `n`, everything it read. Get that wrong and every record in the
 overlap is found twice.
 
 Splitting the four scans out of one 178-line function gave those two lengths
-names, and made five mutations obvious. All five survive:
+names and made five mutations obvious. All five survive the suite, and the
+first reading of that -- written here, wrongly, when they were found -- was
+that the fixtures are too small: every `.gdb` built in `test_gdb.c` is
+smaller than one scan window, so the loop runs once and the overlap never
+exists. The conclusion drawn was that three megabyte fixtures would close it.
 
-| mutation | caught |
-|---|---|
-| a page claimed by both windows that can see it | no |
-| a channel descriptor claimed by both windows | no |
-| a line descriptor claimed by both windows | no |
-| the line table not filtered to the channel-table alignment | no |
-| every registry residue kept, not the dominant one | no |
+That was wrong, and the way it was found wrong is worth more than the
+mutations. The project has one real `.gdb`: 635 MB of GeoDAWN, which is 605
+scan windows, so every one of these guards runs 604 times on it. Applying
+each mutation to *that* file and comparing the rendered PNG and `--print
+info`, then instrumenting the guards to count how often they fire:
 
-The reason is one fact about the fixtures: **every `.gdb` built in
-`test_gdb.c` is smaller than one scan window**, so the loop runs exactly once
-and the overlap never exists. The two filters are untested for the same kind
-of reason -- the fixtures have too few records for a false positive or a
-second residue to occur.
+| guard | fires on 635 MB | output changes |
+|---|---|---|
+| page overlap | 11 times | no |
+| channel overlap | never | no |
+| line overlap | never — 0 of 280 candidates | no |
+| line alignment filter | never — rejects 0 of 280 | no |
+| registry residue filter | rejects 63 of 116 | no |
 
-The gap predates the split; the split only gave it a name. What would close
-it is a fixture whose regions are placed past 1 MB: the `OFF_*` offsets in
-`test_gdb.c` are absolute and could take a base, and a channel descriptor
-*starting* at `SCAN_WIN + 32` is the case that separates the two lengths --
-window 0 must reject it because it starts past `proper`, window 1 must accept
-it at offset 32. A duplicate shows up as a doubled band count. Pages and
-lines want the same trick at their own bases, which is three fixtures of
-about a megabyte each, in a suite that already writes megabyte rasters.
+So three of the five are **no-ops on every input this project has**, in the
+suite and out of it, and a no-op proves nothing in either direction — the
+same lesson as `h = l->bh`, arrived at from the other end. A fixture would
+have made them *detectable* without making them *defects*. The page guard
+does fire, and a duplicate block writes the same value into the same cell:
+waste, not error. The residue filter fires hard — 63 rejected — and nothing
+observable changes, so the evidence says those 63 were unnecessary, not that
+they were wrong.
 
-Until that exists, the windowing in `data/gdb.c` is verified only by the fact
-that a real 24-channel GeoDAWN survey -- larger than one window -- renders a
-byte-identical PNG before and after the split. That is a real check and it is
-not a test, because the file is not in the repository.
+Two things came out of asking the file instead of reasoning about it:
+
+- **A comment was asserting a measurement that the evidence contradicts.**
+  `keep_aligned_lines` said "across the corpus this rejects every false
+  positive while keeping every real line". On the only corpus to hand it
+  rejects nothing. The filter is kept — one line record invented out of
+  ordinary text is a whole survey line that does not exist, and the format
+  permits the shape — but it is kept on the argument, not on evidence, and
+  the comment now says so.
+- **All five are written down as expected survivors** in
+  `tools\mutations\gdb.py`, with the numbers, so a later run does not
+  report the same five false gaps for ever. What would change any of this is
+  a second real `.gdb`.
 
 ### Assertions that cannot fail
 

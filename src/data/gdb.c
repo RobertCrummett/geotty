@@ -591,8 +591,16 @@ static void scan_regs(const win *w, reg_cands *out)
 /* The line table shares the channel table's 128-byte alignment, and that is
    what separates a real line record from the same shape occurring by chance
    inside data: a raw scan finds both, the alignment finds only the first.
-   Across the corpus this rejects every false positive while keeping every
-   real line; without it, ordinary strings in the file become lines. */
+ *
+   This used to claim, here, that across the corpus it rejects every false
+   positive.  Measured on the only real survey this project has -- 635 MB of
+   GeoDAWN, 605 scan windows -- it rejects nothing at all: 280 line
+   candidates, 280 kept.  So the claim is unsupported by the evidence to
+   hand, and what is actually known is that the filter has never had to do
+   anything.  It is kept because the shape it defends against is one the
+   format permits and one line record invented out of ordinary text is a
+   whole survey line that does not exist; it is not kept because it has been
+   seen to work.  docs/TESTING.md has the numbers. */
 static void keep_aligned_lines(gdb *g, const line_cands *c)
 {
     unsigned char used[DESC_SIZE];
@@ -613,7 +621,13 @@ static void keep_aligned_lines(gdb *g, const line_cands *c)
 }
 
 /* Registry entries likewise: keep the dominant 256-byte residue.  Returns
-   how many survived, compacted to the front. */
+   how many survived, compacted to the front.
+ *
+   Unlike the line filter above, this one does work: on the GeoDAWN survey it
+   throws away 63 of 116 candidates.  What is not known is what those 63 were
+   -- discarding them changes neither the picture nor anything `--print info`
+   reports, so the evidence says only that they were not needed, not that
+   they were wrong. */
 static int keep_dominant_regs(reg_entry *v, int n)
 {
     int  best = 0, bestn = 0, keep = 0, i, r;
