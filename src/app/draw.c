@@ -821,6 +821,12 @@ void probe_readout(sc_app *a, int wait, sc_readout *r)
     sc_view pv = a->view;
 
     memset(r, 0, sizeof *r);
+    /* Not a line, until something says which.  Zero is a line number a
+       survey can really have, and only the vector branch below ever set
+       this field -- so a raster readout carried a plausible "line 0"
+       that no reader would question.  Harmless while nothing displayed
+       it, which is exactly how long it went unnoticed. */
+    r->line = -1;
 
     if (a->swipe && a->nds > 1 && a->probe_from_mouse &&
         a->probe_sx >= swipe_column(a, pv.w)) {
@@ -1277,6 +1283,21 @@ void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
         field_add(&fs, 1, "contours need a closer view");
     if (a->grid_said)    field_add(&fs, 1, "grid spacing too fine");
     field_add(&fs, 0, "%s = %s", ro.coord, valtxt);
+
+    /* Which line the reading is on.
+     *
+     * probe_readout has always worked this out and nothing ever showed it:
+     * the field was set on every vector readout and read nowhere, which is
+     * a promise in a header comment and no more.  It is worth keeping the
+     * promise rather than deleting the field -- a survey is navigated by
+     * line number as much as by position, and "the anomaly on line 10230"
+     * is how it gets written down.
+     *
+     * Rank 3, so it goes before the colormap and the range on a narrow
+     * window but after the position and the value it belongs to.  Only
+     * when there is one: a dataset of scattered stations has no lines, and
+     * -1 is how that arrives. */
+    if (ro.line >= 0) field_add(&fs, 3, "line %ld", (long)ro.line);
     if (a->ternary && a->nds > 2)
         /* Which channel the contrast keys are working on: three ranges are
            in play and only one of them moves when `a` or `[` is pressed. */
@@ -1639,6 +1660,9 @@ static void draw_marks(sc_app *a, const float *vals)
             sc_view_to_raster(&a->view, 0.0, 0.0, &col, &row);
             sc_view_to_screen(&a->view, floor(col) + 0.5, floor(row) + 0.5,
                               &c.ox, &c.oy);
+            /* The moving frame is half size and drawn to the same cell
+               box, so one of its pixels is two on the screen. */
+            c.pixel_scale = a->frame_coarse ? 2.0 : 1.0;
         }
         /* Recorded rather than announced.  A message repeated every frame
            cannot be read and buries whatever else the status line had to
@@ -2081,7 +2105,9 @@ void draw_frame(sc_app *a)
     sc_image_resize(&a->img, rw, rh);
     fine = a->view;
     if (coarse) sc_view_resample(&a->view, rw, rh);
+    a->frame_coarse = coarse;
     sc_app_render(a);
+    a->frame_coarse = 0;
     a->view = fine;
     t_render = sc_time_ns();
 
@@ -2520,7 +2546,20 @@ void sc_app_render(sc_app *a)
             have_values = 1;
         }
     }
-    if (a->border) sc_render_outline(&a->img, EDGE_RGB);
+    /* Not around points and lines.
+     *
+     * The outline says where the survey stops, and for a raster that is one
+     * line round the data and its holes.  A vector dataset has no inside:
+     * every reading is its own edge, so the outline is drawn round every
+     * flight line and says nothing.  Photographed on a forty-line survey --
+     * each coloured line came out doubled in white, half the ink saying
+     * where the line was and the other half saying it again.
+     *
+     * The switch is left alone rather than turned off, so `:border?` still
+     * answers for the setting the user chose and a raster opened in the
+     * same buffer still gets its line. */
+    if (a->border && !sc_raster_vector(a->raster))
+        sc_render_outline(&a->img, EDGE_RGB);
     draw_marks(a, have_values ? a->vbuf : NULL);
     draw_overlays(a, &o);
     draw_histogram(a);

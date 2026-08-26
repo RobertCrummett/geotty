@@ -12,6 +12,16 @@ evidence that the replacement was worth making.
 SOURCE = 'src/app/draw.c'
 
 MUTATIONS = [
+    ('the line the reading is on, worked out and not shown',
+     '    if (ro.line >= 0) field_add(&fs, 3, "line %ld", (long)ro.line);',
+     ''),
+
+    ('a raster claiming to be on line zero',
+     '''       it, which is exactly how long it went unnoticed. */
+    r->line = -1;''',
+     '''       it, which is exactly how long it went unnoticed. */
+    r->line = 0;'''),
+
     # What it did before: the coordinate followed the cursor, sub-pixel, while
     # the value came from the sample the pixel drew.
     ('the coordinate follows the cursor instead of the sample',

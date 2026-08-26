@@ -33,8 +33,25 @@
  *
  * Where the inference is wrong -- and it will sometimes be, because a file can
  * be genuinely ambiguous -- what it decided is said on the status line and in
- * :info, and `:xy COL ROW` overrides it.  A guess that announces itself is a
- * different thing from a guess that does not.
+ * :info.  A guess that announces itself is a different thing from a guess that
+ * does not.
+ *
+ * There is no override, and this comment used to claim there was one: it
+ * offered `:xy COL ROW`, which appears nowhere else in the tree and has never
+ * existed.  That is worse than the gap it was papering over, because the one
+ * remedy a reader is given for a real failure is a command that does not
+ * answer.  Written down as it stands instead: an ambiguous file is read the
+ * way the numbers suggest, rv says which columns it took, and there is
+ * nothing to type that changes its mind.
+ *
+ * How ambiguous a file has to be, measured rather than guessed at: every
+ * dataset in data/ is read correctly, and so is any file with enough readings
+ * for a coordinate column to be visibly the widest-spread of its magnitude.
+ * What broke it was forty readings on two lines, where the line-number column
+ * has as many distinct values as the easting -- a file that small is a
+ * fixture, not a survey.  Which is the argument for leaving the override
+ * unwritten until a real file needs it, and the reason the limit is recorded
+ * rather than fixed.
  */
 #include "data/xyz.h"
 

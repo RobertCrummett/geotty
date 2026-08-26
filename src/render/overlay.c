@@ -110,9 +110,16 @@ int sc_draw_contours(sc_image *img, const float *vals,
     stepx = c->stepx;
     stepy = c->stepy;
     if (!(stepx > 0.0) || !(stepy > 0.0)) return -1;
-    /* Too far out to say anything: see SC_CONTOUR_MIN_PX. */
-    if (stepx < (double)SC_CONTOUR_MIN_PX || stepy < (double)SC_CONTOUR_MIN_PX)
-        return -2;
+    /* Too far out to say anything: see SC_CONTOUR_MIN_PX.  Judged on the
+       screen rather than on the framebuffer, which are the same thing
+       except while the view is moving; see pixel_scale. */
+    {
+        double px = c->pixel_scale > 0.0 ? c->pixel_scale : 1.0;
+
+        if (stepx * px < (double)SC_CONTOUR_MIN_PX ||
+            stepy * px < (double)SC_CONTOUR_MIN_PX)
+            return -2;
+    }
 
     /* What is on screen decides whether the interval is sensible.  Asking
        the whole file would refuse an interval that is perfectly reasonable

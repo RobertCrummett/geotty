@@ -424,6 +424,11 @@ typedef struct {
        Off is for a figure where the survey's shape is already obvious and
        the line is one more thing in the way. */
     int      border;
+    /* This frame is the half-size one drawn while the view moves.  Set
+       around the render and read by the overlays that care how big a
+       framebuffer pixel is on the screen -- see THE RULE in draw.c for
+       what else changes for the length of a coarse render. */
+    int      frame_coarse;
     int      contour_said, grid_said;
 
     sc_frame frame;

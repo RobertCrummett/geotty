@@ -15,9 +15,14 @@ MUTATIONS = [
      '    return 0.0;'),
 
     ('drawn however far out the view is',
-     '''    if (stepx < (double)SC_CONTOUR_MIN_PX || stepy < (double)SC_CONTOUR_MIN_PX)
-        return -2;''',
-     ''),
+     '''        if (stepx * px < (double)SC_CONTOUR_MIN_PX ||
+            stepy * px < (double)SC_CONTOUR_MIN_PX)
+            return -2;''',
+     '        (void)px;'),
+
+    ('the threshold measured on the framebuffer rather than the screen',
+     '        double px = c->pixel_scale > 0.0 ? c->pixel_scale : 1.0;',
+     '        double px = 1.0;'),
 
     ('a cell with a hole in it contoured anyway',
      '            if (a != a || b != b || d != d || e != e) continue;',

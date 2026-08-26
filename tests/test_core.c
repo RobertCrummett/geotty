@@ -460,6 +460,40 @@ static void test_contour_geometry(void)
         CHECK(drawn);
     }
 
+    /* --- the threshold is about the screen, not the framebuffer ---
+     *
+     * While the view moves the framebuffer is half size and drawn to the
+     * same cell box, so one of its pixels is two on the screen and lines
+     * two apart in it are four apart to the eye.  Measuring the image
+     * dropped exactly those lines: a view between three and six pixels
+     * per sample lost its contours for every frame it was panned in.
+     * Found in a log -- "half resolution while moving", then "2.5x2.5 px
+     * per sample" five milliseconds later -- which is what that logging
+     * was added for.
+     */
+    for (y = 0; y < H; y++)
+        for (x = 0; x < W; x++)
+            v[y * W + x] = (float)x;
+    c.base = 0.0;
+    c.interval = 10.0;
+    c.stepx = c.stepy = 2.0;               /* under the threshold alone */
+    c.pixel_scale = 0.0;                   /* zero means one */
+    memset(img.rgb, 128, (size_t)W * H * 3);
+    CHECK(sc_draw_contours(&img, v, &c) == -2);
+    c.pixel_scale = 2.0;                   /* the same frame, halved */
+    CHECK(sc_draw_contours(&img, v, &c) > 0);
+    /* And the geometry still uses the framebuffer, not the screen: the
+       cells are two pixels wide whatever a pixel is worth. */
+    {
+        int drawn = 0;
+
+        for (x = 0; x < W; x++)
+            if (img.rgb[((size_t)10 * W + x) * 3] != 128) drawn = 1;
+        CHECK(drawn);
+    }
+    c.pixel_scale = 0.0;
+    c.stepx = c.stepy = 4.0;
+
     /* --- a base too large to add one to does not hang ---
      *
      * The level index is (value - base) / interval, and at a base of 1e300

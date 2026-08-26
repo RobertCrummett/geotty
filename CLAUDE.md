@@ -167,6 +167,15 @@ are caught, and none has been through a week of real use.
 - A multi-band raster is now opened interactively, by a fixture lent from
   `test_tiff.c` rather than copied: the band commands' effect on the undo
   stacks is measured rather than reasoned about.
+- Contours dropped out for the frames a view was moving in, between three
+  and six pixels per sample. This entry recorded that as argued rather
+  than measured and it took a log to settle: "half resolution while
+  moving", then "2.5x2.5 px per sample, under the 3 a line needs to mean
+  anything" five milliseconds later. The threshold was measuring the
+  framebuffer, and the moving frame is half size drawn to the same cell
+  box -- so lines two and a half of its pixels apart are five apart to the
+  eye, and it was dropping lines a person could read. It measures the
+  screen now.
 
 **Known open, in the order they matter.**
 
@@ -180,16 +189,19 @@ are caught, and none has been through a week of real use.
    the same frame without them, and the floor is a min-max scan over every
    pixel that the old pixel-marching version paid too. Measured, not yet
    optimised.
-4. **Contours disappear for the frames a view is moving in** when it sits
-   between three and six pixels per sample, because the moving frame is
-   drawn at half resolution. Argued rather than measured: catching it needs
-   a photograph taken during a pan.
-5. **`sc_render_vector` walks every reading each frame** by documented
+4. **`sc_render_vector` walks every reading each frame** by documented
    design, and `sc_render_outline` probes up to fourteen neighbours per
    empty pixel. Both would want the frame-split log before being touched.
-6. **The selection and the a-key's percentiles are still not in a session.**
+5. **The selection and the a-key's percentiles are still not in a session.**
    A selection cannot be, as things stand: `:region` takes no coordinates,
    so there is no command for the file to carry.
+6. **A delimited-text file whose columns are genuinely ambiguous cannot be
+   corrected.** The reader infers the coordinate pair from the numbers and
+   says which it took, and there is nothing to type that changes its mind.
+   `xyz.c` used to claim `:xy COL ROW` did; no such command has ever
+   existed, and the claim is gone. Every file in `data/` is read correctly
+   and it took forty readings on two lines to break it, so the override is
+   left unwritten rather than added on the strength of a fixture.
 7. **One GDB fixture missing:** a block whose Speed or zlib payload will not
    decode has never been fed to the reader.
 

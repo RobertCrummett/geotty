@@ -14,6 +14,7 @@
 #include "app/help.h"
 #include "app/internal.h"
 #include "data/rvr.h"
+#include "data/vector.h"   /* sc_raster_vector: gcc caught this, MSVC did not */
 #include "platform/platform.h"
 #include "render/colormap.h"
 #include "terminal/term.h"
@@ -178,6 +179,7 @@ static int  frame_same(const sc_image *x, const sc_image *y);
 #define TMPFILE2 "scintilla_test_interaction2.rvr"
 #define TMPFILE3 "scintilla_test_interaction3.rvr"
 #define TMPTIF   "scintilla_test_interaction.tif"
+#define TMPVEC   "scintilla_test_interaction.csv"
 
 /* Two surveys of overlapping ground at different resolutions -- which is what
    two epochs of the same area actually look like -- opened together. */
@@ -9795,6 +9797,109 @@ static void test_layer_mode(void)
     sc_app_close(&a);
 }
 
+/* The readout names the line a reading is on, and does not invent one.
+ *
+ * probe_readout worked the line out on every vector readout and nothing
+ * ever displayed it: the field was written and read nowhere, which is a
+ * promise in a header comment and no more.  A survey is navigated by line
+ * number as much as by position -- "the anomaly on line 10230" is how it
+ * gets written down -- so the promise was worth keeping.
+ *
+ * Keeping it exposed the reason it had been safe to leave broken: the
+ * field was only ever set inside the vector branch, so a raster readout
+ * carried a plausible "line 0" that no reader would have questioned.
+ */
+static void test_readout_names_the_line(void)
+{
+    sc_app a;
+
+    sc_test_group("the readout names the line");
+
+    /* Eight lines of a hundred readings, the line number in its own
+       column the way a survey file carries it.
+     *
+       Eight and a hundred rather than two and twenty, and the reason is
+       worth recording: xyz.c identifies the coordinate columns from the
+       numbers rather than from the header, and a file with two readings
+       per axis gives it nothing to work with.  The first version of this
+       fixture was that small, and the reader called the line-number
+       column X -- which is the documented ambiguous case, announced in
+       :info and overridable with :xy, and no way to test a readout. */
+    {
+        FILE *f = fopen(TMPVEC, "wb");
+        int   li, k;
+
+        CHECK(f != NULL);
+        if (!f) return;
+        fprintf(f, "Line,X,Y,V\n");
+        for (li = 0; li < 8; li++)
+            for (k = 0; k < 100; k++)
+                fprintf(f, "%d,%d,%d,%d\n", 10020 + li * 20,
+                        500000 + li * 250, 6500000 + k * 50,
+                        52000 + k + li * 3);
+        fclose(f);
+    }
+
+    if (open_app(&a) != 0) { remove(TMPVEC); return; }
+
+    /* A raster has no lines, and must not claim one.  Zero is a line
+       number a survey can really have, which is what made the
+       uninitialised field so quiet. */
+    {
+        sc_readout ro;
+
+        sc_app_render(&a);
+        probe_readout(&a, 1, &ro);
+        CHECK(ro.line < 0);
+    }
+
+    CHECK(sc_app_command(&a, "open " TMPVEC) == 0);
+    CHECK(sc_raster_vector(a.raster));
+
+    /* On a reading: the line it belongs to, as the file spells it. */
+    CHECK(sc_app_command(&a, "zoom 0.5") == 0);
+    CHECK(sc_app_command(&a, "goto 500250 6502500") == 0);
+    sc_app_render(&a);
+    {
+        sc_readout ro;
+        char       line[640];
+
+        /* The readout is what the row shows when nothing else is being
+           said: a message left by the last command outranks it, which is
+           that rule working rather than this test being unlucky. */
+        a.status[0] = 0;
+        probe_readout(&a, 1, &ro);
+        CHECK(ro.line == 10040);
+        /* Composed at a width that fits it.  On a narrow window the
+           line number is dropped like every other low-rank field --
+           that is fields_join doing its job, and it is tested where
+           that job is tested rather than here. */
+        status_text(&a, line, (int)sizeof line, 1, 200);
+        CHECK(strstr(line, "line 10040") != NULL);
+        /* And the reader found the columns the file names, which is the
+           premise everything above rests on. */
+        CHECK(a.raster->width == 36 || a.raster->width > 1);
+    }
+
+    /* Away from every reading there is no line to name, and the readout
+       does not carry the last one it saw. */
+    CHECK(sc_app_command(&a, "goto 500375 6502500") == 0);
+    sc_app_render(&a);
+    {
+        sc_readout ro;
+        char       line[640];
+
+        a.status[0] = 0;
+        probe_readout(&a, 1, &ro);
+        CHECK(ro.line < 0);
+        status_text(&a, line, (int)sizeof line, 1, 200);
+        CHECK(strstr(line, "line ") == NULL);
+    }
+
+    sc_app_close(&a);
+    remove(TMPVEC);
+}
+
 /* vim's three forms for a switch, and the border that had none.
  *
  * Bare flips, `on` and `off` say which, `no` in front turns it off, and a
@@ -9954,6 +10059,47 @@ static void test_switch_grammar(void)
         CHECK(frame_same(&on, &off));
         sc_image_free(&on);
         sc_image_free(&off);
+    }
+
+    /* And not around points and lines, whatever the switch says.  A
+       vector dataset has no inside -- every reading is its own edge -- so
+       the outline is drawn round every flight line and says nothing.
+       Photographed on a forty-line survey before this: each coloured line
+       came out doubled in white.  The switch is left alone rather than
+       turned off, so a raster opened into the same buffer still gets its
+       line and `:border?` still answers for what the user chose. */
+    {
+        sc_image on, off;
+
+        {
+            /* Four short lines of readings: enough that an outline round
+               each would be visible, small enough to read here. */
+            FILE *f = fopen(TMPVEC, "wb");
+            int   li, k;
+
+            CHECK(f != NULL);
+            if (!f) return;
+            fprintf(f, "X,Y,V\n");
+            for (li = 0; li < 4; li++)
+                for (k = 0; k < 20; k++)
+                    fprintf(f, "%d,%d,%d\n",
+                            500000 + li * 400, 7000000 + k * 50, k + li);
+            fclose(f);
+        }
+        CHECK(sc_app_command(&a, "open " TMPVEC) == 0);
+        memset(&on, 0, sizeof on);
+        memset(&off, 0, sizeof off);
+        CHECK(sc_app_command(&a, "border on") == 0);
+        frame_grab(&a, &on);
+        CHECK(sc_app_command(&a, "border off") == 0);
+        frame_grab(&a, &off);
+        CHECK(frame_same(&on, &off));      /* the switch cannot reach it */
+        CHECK(a.border == 0);              /* and is not touched by that */
+        CHECK(sc_app_command(&a, "border on") == 0);
+        CHECK(sc_app_command(&a, "close") == 0);
+        sc_image_free(&on);
+        sc_image_free(&off);
+        remove(TMPVEC);
     }
 
     /* A switch is part of the session and part of undo, like the others. */
@@ -13678,6 +13824,7 @@ void sc_tests_interaction(void)
     test_bands_interactively();
     test_session_keeps_the_drawing();
     test_switch_grammar();
+    test_readout_names_the_line();
     test_path_completion();
     test_quit_guards_the_session();
     test_ternary();

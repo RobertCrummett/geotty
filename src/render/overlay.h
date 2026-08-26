@@ -35,6 +35,21 @@ typedef struct {
        view; this file must not. */
     double stepx, stepy;
     double ox, oy;
+    /* How many screen pixels one framebuffer pixel covers, or 0 for one.
+     *
+     * The threshold below is about what a person can see, and while the
+     * view is moving the framebuffer is half size and drawn to the same
+     * cell box -- so one of its pixels is two on the screen, and lines
+     * two and a half framebuffer pixels apart are five apart to the eye.
+     * Measuring the image rather than the screen dropped exactly those
+     * lines, which is a flicker where a view between three and six pixels
+     * per sample is panned.  Caught in a log, not by eye: the frame said
+     * "half resolution while moving" and the contour said "2.5x2.5 px per
+     * sample" five milliseconds later.
+     *
+     * The geometry does not use this.  A cell is still stepx framebuffer
+     * pixels wide, because that is where the samples are. */
+    double pixel_scale;
 } sc_contour_opts;
 
 /* Below this many pixels per sample nothing is drawn.
