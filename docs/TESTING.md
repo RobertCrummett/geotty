@@ -151,6 +151,17 @@ suite that had already caught one of them. It reads the failure count out of
 the summary line now. A tool that can produce a good verdict from nothing is
 worth less than no tool, and this one produced a bad one from a regex.
 
+And it lied a second time, in a quieter way: it restored the source and left
+`build\` holding the last mutant. A mutated binary looks exactly like a
+working one. The run after a sweep of `draw.c` spent twenty minutes on a bug
+in `:line` reporting every line as "0 samples" long -- which was the last
+mutation in the list, still linked, doing precisely what it was written to
+do. `mutate.py` rebuilds from the restored source now and says so, and says
+loudly if that rebuild is not clean.
+
+The general rule both of these are instances of: a tool that produces a
+verdict must not be able to leave a wrong answer where the right one goes.
+
 Two more things learned the same way:
 
 - **A no-op is not a mutation.** `h = l->bh` looked like "remove the

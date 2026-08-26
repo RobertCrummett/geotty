@@ -90,7 +90,18 @@ def main():
             sys.stdout.flush()
     finally:
         io.open(SRC, 'w', encoding='utf-8', newline='').write(orig)
-        print('restored')
+        # And rebuild, which is not fussiness.  Restoring the source leaves
+        # build/ holding the last mutant, and a mutant binary looks exactly
+        # like a working one: the run after this one spent twenty minutes on
+        # a bug in :line that was the last mutation in the list, still
+        # linked.  A tool that leaves a wrong answer lying about where the
+        # right one goes is worse than one that leaves nothing.
+        again, why = build_and_run()
+        if again == 0:
+            print('restored, and rebuilt from the restored source')
+        else:
+            print('restored, but the rebuild is NOT clean -- build/ may still '
+                  'hold a mutant: %s' % (why or again))
     print('%d mutation%s nothing noticed' % (gaps, '' if gaps == 1 else 's'))
 
 
