@@ -4696,6 +4696,121 @@ static void test_every_pixel_holds_the_sample_it_should(void)
     remove(TMPFILE);
 }
 
+/* How tall a sample really is on the screen, which is the two effects
+ * multiplied together.
+ *
+ * Two things have been measured separately.  A character cell whose height
+ * is not a multiple of three is drawn in bands of unequal height -- 7/7/6 on
+ * a twenty-pixel cell, photographed.  And nearest-neighbour magnification
+ * gives a sample floor(1/s) or ceil(1/s) framebuffer rows, which is even only
+ * at a whole number.  Neither says what a reader actually sees, because what
+ * a reader sees is a sample's height in *screen pixels*, and that is the
+ * band heights of whichever framebuffer rows the sample happened to cover.
+ *
+ * They compound.  A sample covering two rows is 7+7 = 14 pixels tall in one
+ * cell and 6+7 = 13 in the next; add the run alternation and the same
+ * picture also has samples covering one row, 6 or 7 pixels.  The spread of
+ * those numbers is the visible irregularity, and it is larger than either
+ * effect alone.
+ *
+ * This is where "at certain zoom levels" comes from, and the table it prints
+ * says which levels.  It is arithmetic over the measured band rule and the
+ * renderer's own row-to-sample mapping, so it needs no terminal.
+ *
+ * The claim being pinned is the one a user can act on: with a cell the grid
+ * divides *and* a whole number of rows per sample, every sample on the
+ * screen is exactly the same height.  Either condition alone is not enough,
+ * and the test requires that too -- otherwise "both" could be passing for a
+ * reason that only needs one.
+ */
+static int screen_height_spread(int cell_h, int parts, double scale,
+                                int *lo_out, int *hi_out)
+{
+    char  bands[32];
+    int   b[8], nb = 0, rows, r, kinds = 0;
+    int   lo = 0, hi = 0;
+    const char *p;
+
+    split_sizes(bands, sizeof bands, cell_h, parts);
+    for (p = bands; *p && nb < 8; ) {
+        b[nb++] = atoi(p);
+        while (*p && *p != '/') p++;
+        if (*p == '/') p++;
+    }
+    if (nb != parts) return -1;
+
+    /* Framebuffer rows, a whole number of cells' worth, and which sample
+       each one takes: floor(row * scale) is the renderer's own rule with the
+       origin dropped, which shifts the phase and not the spread. */
+    rows = parts * 24;
+    for (r = 0; r < rows; ) {
+        int64_t s = (int64_t)floor((double)r * scale);
+        int     px = 0, n = 0;
+
+        while (r + n < rows &&
+               (int64_t)floor((double)(r + n) * scale) == s) {
+            px += b[(r + n) % parts];
+            n++;
+        }
+        if (r > 0 && r + n < rows) {          /* whole samples only */
+            if (!lo || px < lo) lo = px;
+            if (px > hi) hi = px;
+            kinds++;
+        }
+        r += n ? n : 1;
+    }
+    *lo_out = lo;
+    *hi_out = hi;
+    return kinds;
+}
+
+static void test_a_sample_is_the_same_height_everywhere(void)
+{
+    /* Cell heights that divide by three and that do not, against ratios that
+       are whole numbers of rows per sample and that are not. */
+    static const int CELLS[] = { 24, 18, 20, 22 };
+    static const double SCALES[] = { 0.5, 0.25, 0.6667, 0.4 };
+    const int NC = (int)(sizeof CELLS / sizeof CELLS[0]);
+    const int NS = (int)(sizeof SCALES / sizeof SCALES[0]);
+    int c, s, both = 0, either = 0;
+
+    sc_test_group("a sample is the same height everywhere");
+
+    printf("  %-6s %-8s %-10s %s\n", "cell", "rows/px", "heights", "spread");
+    for (c = 0; c < NC; c++)
+    for (s = 0; s < NS; s++) {
+        double per = 1.0 / SCALES[s];
+        int    lo = 0, hi = 0, n;
+        int    cell_ok = CELLS[c] % 3 == 0;
+        int    zoom_ok = fabs(per - floor(per + 0.5)) < 1e-9;
+
+        n = screen_height_spread(CELLS[c], 3, SCALES[s], &lo, &hi);
+        CHECK(n > 4);
+        printf("  %-6d %-8.2f %2d..%-6d %s%s\n", CELLS[c], per, lo, hi,
+               lo == hi ? "even" : "uneven",
+               cell_ok && zoom_ok ? "   <- both conditions" : "");
+
+        if (cell_ok && zoom_ok) {
+            /* The whole point: both conditions and the picture is exact. */
+            if (lo != hi)
+                printf("    both conditions hold and heights still vary "
+                       "%d..%d\n", lo, hi);
+            CHECK(lo == hi);
+            both++;
+        } else {
+            /* And neither condition alone is enough.  Without this the
+               check above could be passing because the spread is zero
+               everywhere, which would make it measure nothing. */
+            CHECK(lo != hi);
+            either++;
+        }
+    }
+
+    printf("  %d exact, %d not\n", both, either);
+    CHECK(both >= 4);
+    CHECK(either >= 8);
+}
+
 /* The status line names the scale the way everybody writes one.
  *
  * Magnified is N:1 and minified is 1:N.  It used to be 1:N either way, so a
@@ -11080,6 +11195,7 @@ void sc_tests_interaction(void)
     test_a_subpixel_lands_where_it_was_lit();
     test_two_colours_are_the_best_two();
     test_every_pixel_holds_the_sample_it_should();
+    test_a_sample_is_the_same_height_everywhere();
     test_the_scale_reads_the_way_it_is_written();
     test_exact_ratios_draw_every_sample_alike();
     test_magnified_samples_are_drawn_evenly();

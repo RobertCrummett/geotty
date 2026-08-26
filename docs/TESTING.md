@@ -436,6 +436,42 @@ The line stays. It is what keeps that invariant local to `split_cell` instead
 of something the emitter has to know, and it costs one comparison. But it is
 a guard, not a case that happens, and it now says so.
 
+### The two multiplied together, which is what a reader actually sees
+
+Two mechanisms have been measured on their own. Neither is what reaches the
+eye, because what reaches the eye is a sample's height in **screen pixels**,
+and that is the band heights of whichever framebuffer rows the sample
+happened to cover. They compound.
+
+Sample height on screen, over cell heights that divide by three and that do
+not, against ratios that are a whole number of rows per sample and that are
+not:
+
+| cell | rows per sample | 2.00 | 4.00 | 1.50 | 2.50 |
+|---|---|---|---|---|---|
+| **24** (divides) | | **16** | **32** | 8–16 | 16–24 |
+| **18** (divides) | | **12** | **24** | 6–12 | 12–18 |
+| 20 | | 13–14 | 26–27 | **6–14** | 13–20 |
+| 22 | | 14–15 | 29–30 | 7–15 | 14–22 |
+
+Read the extremes. The bands alone, at a clean zoom, give 13–14 on a
+twenty-pixel cell: eight per cent, and easy to miss. The ratio alone, on a
+cell that divides, gives 8–16: a factor of two, and hard to miss. **Together
+on a twenty-pixel cell at 1.5 rows per sample they give 6–14** — neighbouring
+samples drawn at more than twice each other's height, in a pattern that
+repeats with the beat of the two grids.
+
+That is what "looks funny at certain zoom levels" is, quantitatively. It is
+also why the two remedies have to be applied together: **only the four cells
+in bold are exact**, and each needs a cell the grid divides *and* a whole
+number in the `N:1`.
+
+`test_a_sample_is_the_same_height_everywhere` pins it, and pins the converse
+too — every combination that is missing either condition is required to be
+uneven. Without that second half the test would pass just as well if the
+spread were zero everywhere, which is the failure mode this file keeps
+returning to: a check that is satisfied by measuring nothing.
+
 ### The part that really does depend on the zoom
 
 The uneven bands belong to the character cell and do not change with the
