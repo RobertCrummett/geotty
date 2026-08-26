@@ -2830,6 +2830,23 @@ static void test_diff_margin_is_not_nodata(void)
     CHECK(ndiff == nplain);
     CHECK(memcmp(plain, diff, (size_t)nplain * sizeof *plain) == 0);
 
+    /* And down a column, which is a different half of the same test: an
+       outline that only looked left and right would draw every edge this row
+       crosses and none of the ones above and below, and the row on its own
+       cannot tell.  Found by deleting the two vertical neighbour tests and
+       watching everything stay green. */
+    {
+        int mx = a.img.w / 2, ncol = 0;
+
+        for (y = 0; y < a.img.h; y++) {
+            const uint8_t *px = a.img.rgb + ((size_t)y * a.img.w + mx) * 3;
+            if (px[0] == 255 && px[1] == 255 && px[2] == 255) ncol++;
+        }
+        if (ncol < 2)
+            printf("  %d edges down the middle column, expected two\n", ncol);
+        CHECK(ncol >= 2);
+    }
+
     /* And every corner, which cannot be anything but empty space. */
     for (y = 0; y < 2; y++) {
         for (x = 0; x < 2; x++) {
