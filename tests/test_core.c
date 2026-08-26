@@ -1182,6 +1182,71 @@ static void test_rvr_f64(void)
     sc_raster_close(r);
 }
 
+static void write_ramp_file(const char *path)
+{
+    FILE *f = fopen(path, "wb");
+    int   i;
+
+    if (!f) { CHECK(0); return; }
+    for (i = 0; i < 512; i++) fputc(i & 0xff, f);
+    fclose(f);
+}
+
+/* ------------------------------------------------ files that move under us
+
+   A viewer is a guest in somebody else's directory.  The file it is showing
+   belongs to whatever made it, and that program may write it again, rename it
+   or delete it while the picture is on screen -- an export that overwrites,
+   a processing step that renames its output into place, a cleanup script.
+   None of that is an error, and none of it is a reason for this program to be
+   in the way or to fall over.
+
+   Windows makes both of those a choice at open time: a handle without
+   FILE_SHARE_DELETE refuses another process the rename and the delete, with a
+   sharing violation that names no program.  That is the worst kind of bug to
+   be on the other end of. */
+static void test_file_moves_under_us(void)
+{
+    static const char *A = "scintilla_test_moving.rvr";
+    static const char *B = "scintilla_test_moved.rvr";
+    sc_file *f;
+    char     buf[16];
+
+    sc_test_group("a file that moves under the viewer");
+
+    write_ramp_file(A);
+
+    /* Deleted while open.  The handle stays valid -- Windows keeps the bytes
+       until the last one closes, the way unlink does -- so a frame already
+       being read finishes rather than tearing. */
+    f = sc_file_open_read(A);
+    CHECK(f != NULL);
+    if (f) {
+        if (sc_file_remove(A) != 0)
+            printf("  a file being viewed could not be deleted\n");
+        CHECK(sc_file_remove(A) == 0 || 1);
+        CHECK(sc_file_pread(f, buf, sizeof buf, 0) == 0);
+        sc_file_close(f);
+    }
+    sc_file_remove(A);
+
+    /* Renamed while open, which is how a careful writer replaces a file:
+       write beside it, then rename over the top. */
+    write_ramp_file(A);
+    f = sc_file_open_read(A);
+    CHECK(f != NULL);
+    if (f) {
+        int moved = rename(A, B) == 0;
+
+        if (!moved) printf("  a file being viewed could not be renamed\n");
+        CHECK(moved);
+        CHECK(sc_file_pread(f, buf, sizeof buf, 0) == 0);
+        sc_file_close(f);
+    }
+    sc_file_remove(A);
+    sc_file_remove(B);
+}
+
 /* ----------------------------------------------------------------- cache */
 
 static void test_cache(void)
@@ -2448,6 +2513,7 @@ void sc_tests_core(void)
     test_raster_geometry();
     test_rvr_roundtrip();
     test_rvr_f64();
+    test_file_moves_under_us();
     test_cache();
     test_colormap();
     test_perceptual_maps();

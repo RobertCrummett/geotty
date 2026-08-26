@@ -127,8 +127,20 @@ sc_file *sc_file_open_read(const char *path)
     sc_file *f;
 
     if (!w) return NULL;
+    /* FILE_SHARE_DELETE as well as the other two, so that this program is
+       never in the way of whatever made the file.  Without it Windows refuses
+       another process the rename and the delete -- with a sharing violation
+       that names no program -- and a viewer that stops an export from
+       replacing its own output is a worse bug than anything it could draw.
+       Measured before it was added: neither succeeded while a raster was
+       open.
+
+       The handle stays valid after a delete: Windows keeps the bytes until
+       the last one closes, the way unlink does, so a frame already being read
+       finishes rather than tearing. */
     f = file_wrap(CreateFileW(w, GENERIC_READ,
-                              FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE |
+                              FILE_SHARE_DELETE, NULL,
                               OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL));
     free(w);
     return f;
@@ -148,8 +160,9 @@ void sc_file_why(const char *path, char *out, int outsz)
     /* Ask the same question the open asked, rather than a different one about
        the same path.  GetFileAttributes calls CON an ordinary file, so a
        check built on it says "permissions" about a console. */
-    h = CreateFileW(w, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
-                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    h = CreateFileW(w, GENERIC_READ,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                    NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (h != INVALID_HANDLE_VALUE) {
         DWORD type = GetFileType(h);
         CloseHandle(h);
