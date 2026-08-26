@@ -97,7 +97,7 @@ function Find-AsanRuntime {
 Step "tests (msvc)" {
     $out = & .\build\tests.exe 2>&1
     Write-Host (LastLine $out)
-    (LastLine $out) -match "0 failures"
+    (LastLine $out) -match "checks, 0 failures"
 }
 
 # A whole suite that is never called.
@@ -152,7 +152,7 @@ if (-not $Fast -and (Get-Command gcc -ErrorAction SilentlyContinue)) {
     Step "tests (gcc)" {
         $out = & .\build-gcc\tests.exe 2>&1
         Write-Host (LastLine $out)
-        (LastLine $out) -match "0 failures"
+        (LastLine $out) -match "checks, 0 failures"
     }
 }
 
@@ -337,7 +337,7 @@ if ($Asan) {
             Select-Object -First 5 |
             ForEach-Object { Write-Host "   $_" }
         Write-Host (LastLine $out)
-        (LastLine $out) -match "0 failures"
+        (LastLine $out) -match "checks, 0 failures"
     }
 }
 

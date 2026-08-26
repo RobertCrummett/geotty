@@ -5178,6 +5178,44 @@ static void test_gfx_output(void)
         CHECK(strstr(b.data, "\x1b[48;2;0;0;255m") != NULL);
         CHECK(strstr(b.data, "\xe2\x96\x80") != NULL);
     }
+
+    /* A cell whose halves are the same colour needs no glyph: a space on that
+       background draws the identical cell.  The mosaic backends have always
+       done this and this one did not, so a flat region cost a foreground
+       sequence and a three-byte U+2580 per cell to say what a space says.
+     *
+       Bytes are the smaller half of it.  U+2580 is East Asian Width
+       Ambiguous, and a terminal set to draw ambiguous characters wide
+       advances two columns for it -- so every cell of an ansi frame would be
+       twice the width of the grid it is written into and each row would run
+       off the end.  A flat cell no longer risks it.  Measured over a real
+       frame at 160x50 cells: 102.9 KB to 47.8 KB zoomed out, and the encode
+       from 0.42 ms to 0.23. */
+    sc_buf_clear(&b);
+    {
+        uint8_t px[2 * 2 * 3];
+
+        memset(px, 0x40, sizeof px);       /* every subpixel the same */
+        g->draw(g, &b, px, 2, 2);
+        CHECK(strstr(b.data, "\x1b[48;2;64;64;64m") != NULL);
+        CHECK(strstr(b.data, "\xe2\x96\x80") == NULL);   /* no U+2580 */
+        CHECK(strstr(b.data, "\x1b[38;2;") == NULL);      /* and no fg */
+    }
+
+    /* One flat cell beside one that is not: the flat one still takes a space
+       and the other still takes the glyph, so the saving cannot come at the
+       cost of drawing the wrong thing. */
+    sc_buf_clear(&b);
+    {
+        uint8_t px[2 * 2 * 3];
+
+        memset(px, 0x40, sizeof px);
+        px[3] = 200; px[4] = 30; px[5] = 40;      /* top-right differs */
+        g->draw(g, &b, px, 2, 2);
+        CHECK(strstr(b.data, "\xe2\x96\x80") != NULL);
+        CHECK(strstr(b.data, "\x1b[38;2;200;30;40m") != NULL);
+        CHECK(strchr(b.data, ' ') != NULL);
+    }
     g->destroy(g);
 
     sc_buf_free(&b);

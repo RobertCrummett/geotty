@@ -206,6 +206,27 @@ static void half_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb, int w, int h)
             const uint8_t *t = top + x * 3;
             const uint8_t *b = (2 * y + 1 < h) ? bot + x * 3 : t;
 
+            /* Both halves the same colour: a space on that background draws
+               the identical cell, and does it without a glyph.
+             *
+               The mosaic backends have always done this -- split_cell returns
+               a mask of zero and mosaic_draw emits a space -- and this one
+               never did, so a flat region cost a foreground sequence and a
+               three-byte U+2580 per cell to say what a space says.
+             *
+               Bytes are the smaller half of it.  U+2580 is East Asian Width
+               Ambiguous, and a terminal set to draw ambiguous characters wide
+               advances two columns for it: every cell of an ansi frame would
+               then be twice as wide as the grid it is being written into, and
+               each row would run off the end.  That configuration is common
+               among CJK users and is not something rv can detect.  It cannot
+               be avoided for a cell that really is two colours, but a flat
+               one is most of a survey's margin and all of its background. */
+            if (t[0] == b[0] && t[1] == b[1] && t[2] == b[2]) {
+                set_bg(out, &bg, b);
+                sc_buf_puts(out, " ");
+                continue;
+            }
             set_fg(out, &fg, t);
             set_bg(out, &bg, b);
             sc_buf_puts(out, UPPER_HALF);

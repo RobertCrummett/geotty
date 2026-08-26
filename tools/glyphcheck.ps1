@@ -54,10 +54,37 @@ Write-Host ""
 
 function Rep($name, $s, $n) { Write-Host ("{0,-12} {1}" -f $name, ($s * $n)) }
 
+# The same, with a bar at the end.  Where the bar lands is the measurement:
+# it is drawn after N glyphs, so it sits at whatever column the terminal has
+# advanced to, and a row that ends short or long has told you the advance
+# width without anybody having to count anything.
+function Rep2($name, $s, $n) {
+    Write-Host ("{0,-12} {1}|" -f $name, ($s * $n))
+}
+
 $SEXTANT_TL = [char]::ConvertFromUtf32(0x1FB00)  # top-left sixth
 $QUAD_TL    = [char]::ConvertFromUtf32(0x2598)   # top-left quarter
 $LEFT_HALF  = [char]::ConvertFromUtf32(0x258C)   # pattern 21, substituted
 $RIGHT_HALF = [char]::ConvertFromUtf32(0x2590)   # pattern 42, substituted
+
+Write-Host "0. advance width: every row below must end in the same column."
+Write-Host "   This is the one that matters, and it is not about the glyph"
+Write-Host "   being present or well drawn -- it is about how many columns the"
+Write-Host "   terminal moves after drawing it.  Block Elements are East Asian"
+Write-Host "   Width *Ambiguous*, and a terminal set to draw ambiguous"
+Write-Host "   characters wide advances two cells for them while the Legacy"
+Write-Host "   Computing sextants get one.  Mixed in a picture, that shifts"
+Write-Host "   the rest of every row containing one -- which is exactly what"
+Write-Host "   'some cells look shifted' looks like."
+Write-Host "   Forty of each, then a bar.  If the bars do not line up, this is"
+Write-Host "   the bug, and :gfx quadrant is the way out today."
+Rep2 "ascii" "#" 40
+Rep2 "sextant" $SEXTANT_TL 40
+Rep2 "quadrant" $QUAD_TL 40
+Rep2 "half-block" $LEFT_HALF 40
+Rep2 "full-block" ([char]::ConvertFromUtf32(0x2588)) 40
+Rep2 "upper-half" ([char]::ConvertFromUtf32(0x2580)) 40
+Write-Host ""
 
 Write-Host "1. left edges: every mark below must sit flush in its own column."
 Write-Host "   Legacy Computing and Block Elements alternate; a jog between"

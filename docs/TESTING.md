@@ -399,6 +399,47 @@ distinguish anything:
   first guard changed nothing. It looks for the whole phrase now.
 - `CHECK(err[0] != 0)` — some error happened — cannot tell which error.
 
+### The harness lied again, and this time about the suite
+
+`check.ps1` judged the test step with
+
+    (LastLine $out) -match "0 failures"
+
+which is a regex substring match against `274901 checks, N failures`. When N
+ends in a zero — 10, 20, 100, **110** — the line contains the text `0
+failures` and the step passes. A run with a hundred and ten failures was
+reported as green, under a final line reading `ok -- all 16 checks passed`.
+
+It is now matched against `checks, 0 failures`, which cannot be satisfied by
+any other count. Checked the way the rule here says to check: the old
+expression passes 110, 10 and 100; the new one fails all three and passes only
+0.
+
+Two harness bugs of the same shape now — the mutation runner's `FAIL (\S+):`
+that could not match a group name with a space in it, and this. Both produced
+a *good* verdict from bad input, which is the only kind of harness bug that
+matters, because a harness that reports a false failure gets fixed within the
+minute.
+
+### The suite cannot be run twice in one directory at once
+
+The 110 failures above were real and are not reproducible: twelve consecutive
+runs of the same binary were clean, and the failing one happened inside a long
+`check.ps1` while a second Claude session was working in the same tree.
+
+Every suite writes its fixtures into the current directory under fixed names —
+`scintilla_test_interaction.rvr` and a dozen more. Two `tests.exe` processes in
+one directory therefore overwrite each other's fixtures, and what that looks
+like is a large number of failures once, in tests that have nothing to do with
+each other, never again.
+
+This is written down rather than fixed. Making the names unique per process is
+about forty mechanical edits across nine files, and the only situation that
+needs it is two people — or two agents — sharing a working tree, which is a
+thing to stop doing rather than to build for. If it happens again and is not
+explained by a second process, this note is wrong and the fixtures are the
+place to look.
+
 ### The harness lied first
 
 It read its verdict from `FAIL (\S+):`, which does not match a group whose
