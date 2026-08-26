@@ -26,6 +26,12 @@ MUTATIONS = [
      '''       what is being typed now. */
 }'''),
 
+    ('a layer nowhere near the others reported as ordinary',
+     '''        if (e.xmax <= base.xmin || e.xmin >= base.xmax ||
+            e.ymax <= base.ymin || e.ymin >= base.ymax)
+            n++;''',
+     '''        (void)e; (void)base;'''),
+
     ('a path completed for every verb, file or not',
      '''    if (!cmd) return;
     for (i = 0; TAKES_FILE[i]; i++)

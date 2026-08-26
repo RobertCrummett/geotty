@@ -9793,6 +9793,58 @@ static void test_layer_mode(void)
     sc_app_close(&a);
 }
 
+/* A layer nowhere near the others says so.
+ *
+ * Two surveys a thousand kilometres apart stack into a picture of one of
+ * them, and the program used to say "layers stacked, 2 of them" about a
+ * frame that shows one.  That reads as the stack being broken.  Found by
+ * opening a raster with no CRS into a projected buffer, which the buffer
+ * rules admit on purpose -- this is what that decision costs when the
+ * grids turn out to be unrelated.
+ */
+static void test_layers_adrift(void)
+{
+    sc_app a;
+    sc_app_config cfg;
+    char err[256] = {0};
+
+    sc_test_group("a layer nowhere near the others");
+
+    /* Same size, same values; only the geotransform differs, so nothing
+       but the placement can account for the message. */
+    write_ramp_at(TMPFILE, 64, 64, 500000.0, 7000000.0, 50.0);
+    write_ramp_at(TMPFILE2, 64, 64, 500000.0, 7000000.0, 50.0);
+    write_ramp_at(TMPFILE3, 64, 64, 9000000.0, 2000000.0, 50.0);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[cfg.npaths++] = TMPFILE;
+    cfg.paths[cfg.npaths++] = TMPFILE2;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+
+    /* Two that sit on each other: nothing to warn about. */
+    CHECK(sc_app_command(&a, "layers on") == 0);
+    CHECK(strstr(a.status, "nowhere near") == NULL);
+    CHECK(strstr(a.status, "tab picks") != NULL);
+
+    /* A third, on the other side of the world.  The count is what is
+       claimed, so it is what is checked. */
+    CHECK(sc_app_command(&a, "layers off") == 0);
+    CHECK(sc_app_command(&a, "open " TMPFILE3) == 0);
+    CHECK(sc_app_command(&a, "layers on") == 0);
+    CHECK(strstr(a.status, "1 nowhere near the first") != NULL);
+
+    sc_app_close(&a);
+    remove(TMPFILE2);
+    remove(TMPFILE3);
+}
+
 /* Tab past the verb completes a path.
  *
  * Command completion has always worked; the argument is where the typing
@@ -13233,6 +13285,7 @@ void sc_tests_interaction(void)
     test_buffers();
     test_layers();
     test_layer_mode();
+    test_layers_adrift();
     test_path_completion();
     test_quit_guards_the_session();
     test_ternary();

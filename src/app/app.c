@@ -2283,6 +2283,41 @@ static int cmd_select(sc_app *a, const char *verb, const char *rest)
    Returns 0 or -1 as that function does, and 1 for a verb that is none of
    these, which sends the caller on down the chain.  The run is contiguous and
    in its original order, so this moved code rather than rearranging it. */
+/* How many layers sit nowhere near the first one.
+ *
+ * A stack of datasets that do not overlap draws exactly one of them and
+ * says nothing, which reads as the stack being broken rather than as the
+ * two surveys being a thousand kilometres apart.  Measured rather than
+ * guessed at: the extents either intersect or they do not, and a CRS
+ * that is absent or unrecognised cannot be consulted -- a raster with no
+ * CRS at all is admitted into any buffer by design (:h buffers), and this
+ * is what that decision costs when the grids turn out to be unrelated.
+ *
+ * Against the first layer rather than against every pair, because the
+ * message is one sentence and "which of these fifteen" is not a question
+ * a status line can answer; :layers lists them, and the extents are in
+ * :info. */
+static int layers_adrift(const sc_app *a)
+{
+    sc_extent base;
+    int i, n = 0;
+
+    if (a->nds < 2) return 0;
+    base = sc_gt_extent(&a->ds[0].raster->gt,
+                        (double)a->ds[0].raster->width,
+                        (double)a->ds[0].raster->height);
+    for (i = 1; i < a->nds; i++) {
+        const sc_raster *r = a->ds[i].raster;
+        sc_extent e = sc_gt_extent(&r->gt, (double)r->width,
+                                   (double)r->height);
+
+        if (e.xmax <= base.xmin || e.xmin >= base.xmax ||
+            e.ymax <= base.ymin || e.ymin >= base.ymax)
+            n++;
+    }
+    return n;
+}
+
 /* Move the active layer to position `to` in the draw order, clamped to the
    stack.  One body for :layers up|down|top|bottom and for layer mode's j
    and k, so the undo rule cannot come to hold for one and not the other. */
@@ -2373,8 +2408,17 @@ static int cmd_picture(sc_app *a, const char *verb, const char *rest)
             a->swipe = 0;
             a->ternary = 0;
             if (a->diff) { a->diff = 0; load_dataset(a); }
-            status(a, "layers stacked, %d of them -- tab picks the active "
-                      "one   (:h layers)", a->nds);
+            {
+                int adrift = layers_adrift(a);
+
+                if (adrift)
+                    status(a, "layers stacked, %d -- %d nowhere near the "
+                              "first, so not drawn   (:h layers)",
+                           a->nds, adrift);
+                else
+                    status(a, "layers stacked, %d of them -- tab picks the "
+                              "active one   (:h layers)", a->nds);
+            }
         } else {
             status(a, "layers off -- one dataset at a time again");
         }
