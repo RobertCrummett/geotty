@@ -1443,6 +1443,14 @@ static void test_open_failures(void)
                gdal reads and this one does not. */
             { "sniff_odd.bin",  "\x01\x02\x03\x04zzzz", 8, "starts 01 02 03 04",
               "gdal_translate" },
+            /* Vector data.  A shapefile begins with 9994 big-endian, which
+               reads as nothing at all, and every survey in this line of work
+               ships one beside its grids.  The advice is neither "convert"
+               nor "unpack": it is a different kind of data. */
+            { "sniff_shp.bin",  "\x00\x00\x27\x0azzzz", 8, "shapefile",
+              "vector data" },
+            { "sniff_gpkg.bin", "SQLite format 3\0", 16, "GeoPackage",
+              "vector data" },
         };
         size_t i;
 

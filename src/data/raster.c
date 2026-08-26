@@ -180,7 +180,7 @@ int sc_raster_estimate_range(sc_raster *r, double *vmin, double *vmax)
  * The advice differs by as much as the diagnosis does.  An archive wants
  * unpacking, not converting, and telling somebody to run gdal_translate on
  * their .zip is worse than saying nothing: it is confident and wrong. */
-enum { ADV_GDAL, ADV_UNPACK, ADV_NONE };
+enum { ADV_GDAL, ADV_UNPACK, ADV_NONE, ADV_VECTOR };
 
 static const char *looks_like(const uint8_t *m, int *advice)
 {
@@ -217,6 +217,15 @@ static const char *looks_like(const uint8_t *m, int *advice)
                                                                ADV_NONE },
         { "MZ",                 2, "a Windows program",        ADV_NONE },
         { "\x7f" "ELF",         4, "an ELF binary",            ADV_NONE },
+        /* Vector data, which is not a bad raster -- it is a different kind
+           of thing, and the advice for it is different too.  A shapefile
+           begins with the number 9994 big-endian, which is why it looks like
+           nothing; the flight paths and gravity stations that come with every
+           survey in this line of work are shapefiles, and being told the
+           first four bytes of one helps nobody. */
+        { "\x00\x00\x27\x0a",   4, "an ESRI shapefile",      ADV_VECTOR },
+        { "SQLite format 3",   15, "a GeoPackage or SQLite database",
+                                                               ADV_VECTOR },
     };
     size_t i;
 
@@ -334,6 +343,14 @@ sc_raster *sc_raster_open(const char *path, char *err, int errsz)
             snprintf(err, (size_t)errsz,
                      "%s: not a raster this program reads -- %s, so unpack "
                      "it first", path, head);
+        else if (advice == ADV_VECTOR)
+            /* Named as what it is rather than refused as what it is not.
+               Somebody with a survey directory has the grids and the flight
+               lines side by side, and "not a raster" about the second one is
+               true and unhelpful. */
+            snprintf(err, (size_t)errsz,
+                     "%s: %s -- vector data rather than a raster, and this "
+                     "views rasters", path, seems);
         else
             snprintf(err, (size_t)errsz,
                      "%s: not a raster this program reads -- %s",
