@@ -6,6 +6,10 @@
 # and looked at directly.  That closes the loop -- change, run, look -- without
 # a person in the middle of every iteration.
 #
+# -Command is run by `cmd.exe /c`, so paths in it want backslashes.  A
+# forward slash makes cmd fail before the program starts and the window closes
+# before it draws, which reads from here as the terminal never opening.
+#
 #   tools\shot.ps1 -Command "build\termcheck.exe" -Wait 3
 #   tools\shot.ps1 -Command "build\rv.exe survey.rvr" -Terminal mintty
 #   tools\shot.ps1 -Command "build\termcheck.exe" -Click "300,200"
@@ -405,7 +409,20 @@ while ((Get-Date) -lt $deadline) {
     Start-Sleep -Milliseconds 200
 }
 if ($hwnd -eq [IntPtr]::Zero) {
-    throw "no new $Terminal window matching class $winclass appeared"
+    # Name the cause that is nearly always the cause.  -Command is handed to
+    # `cmd.exe /c`, and cmd will not run a program whose path is written with
+    # forward slashes: it reads the first one as the start of a switch, fails
+    # immediately, and the terminal closes before it has drawn anything.  What
+    # that looks like from here is indistinguishable from a terminal that
+    # refused to start, and two attempts at a measurement were spent on the
+    # wrong half of it -- once on the theory that WezTerm was folding the
+    # window into a running instance, which it does not.
+    $hint = ""
+    if ($Command -match '(^|\s)[\w.]+/') {
+        $hint = "  The command has a forward slash in a path; cmd.exe needs " +
+                "backslashes and exits at once without one."
+    }
+    throw "no new $Terminal window matching class $winclass appeared.$hint"
 }
 
 # From here the window exists, so from here it has to be closed again however

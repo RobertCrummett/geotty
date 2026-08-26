@@ -436,6 +436,63 @@ The line stays. It is what keeps that invariant local to `split_cell` instead
 of something the emitter has to know, and it costs one comparison. But it is
 a guard, not a case that happens, and it now says so.
 
+### Photographed at last: WezTerm draws both glyph families to one grid
+
+The half-block mechanism above is the best explanation this investigation
+produced, and it has now been tested at the terminal rather than argued
+about. **It is not what is happening in WezTerm.**
+
+Forty copies of a glyph, then a `|`. The bar is drawn after forty advances,
+so where it lands *is* the advance width, measured rather than counted.
+Photographed in WezTerm at its default font and settings, `tools\shot.ps1`
+driving `glyphcheck.ps1`:
+
+| row | glyph | bar x |
+|---|---|---|
+| ascii | `#` | 1209 |
+| sextant | `U+1FB00` BLOCK SEXTANT-1 | 1209 |
+| sextant-6 | `U+1FB1E` BLOCK SEXTANT-6 | 1209 |
+| quadrant | `U+2598` | 1209 |
+| half-block | `U+258C` | 1209 |
+| right-half | `U+2590` | 1209 |
+| full-block | `U+2588` | 1209 |
+| upper-half | `U+2580` | 1209 |
+
+One column, all eight — 288 scanlines of ink at x=1209 and nothing else
+near it. Block Elements are East Asian Width **Ambiguous**, so a terminal
+configured to draw ambiguous characters wide would advance two cells for six
+of those rows and one for the others; that is the mechanism, and WezTerm does
+not do it. The other two checks in the same capture agree by eye: the
+alternating left-edge rows sit flush in one column, and the right-half /
+left-half pairs make even bars with even gaps.
+
+So the family mixing is real, the cells that take a half block are real, and
+in this terminal they are drawn to the same grid as everything else. It stays
+in `rv --help terminal` as **a thing to rule out**, with the measurement, not
+as the answer — a font supplying its own Legacy Computing glyphs, or
+`custom_block_glyphs = false`, is still how the two families could come
+apart, and `glyphcheck.ps1` shows it in whichever terminal is in front of
+you.
+
+#### The measurement tool was broken, in a way that looked like something else
+
+Two attempts at this photograph failed with *"no new wezterm window matching
+class scintilla-shot appeared"*, and the obvious reading — WezTerm folding
+the new window into the user's already-running instance, so the class label
+never applied — was wrong. Testing it settled it: `--always-new-process`
+made no difference, and the window appeared without it.
+
+The real cause was in the command: `-Command` is handed to `cmd.exe /c`, and
+cmd will not run a program whose path is written with forward slashes. It
+fails at once, the terminal closes before drawing, and from the script's side
+that is indistinguishable from a terminal that never started.
+
+`shot.ps1` now says so when the command contains one, and its header says it
+too. Worth the note because the wrong diagnosis was the plausible one, and
+because a measurement tool that fails obscurely is a measurement that does
+not get taken — this one went untaken for three sittings, while the question
+it answers was the one actually being asked.
+
 ### A defect in the sextant picture, found by asking for the best answer
 
 The framebuffer is exact (below). The step after it was not.
