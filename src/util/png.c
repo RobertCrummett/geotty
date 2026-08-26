@@ -12,6 +12,26 @@
  * terminal image is written once and read once, and the cost that matters is
  * the time to produce it.
  *
+ * That was an argument until it was measured, and the numbers are worth
+ * keeping because the argument looks wrong from one direction.  On a
+ * 1760x989 frame of a magnetic survey the two paths give:
+ *
+ *     stored      1,701 KB   encoded in 4 ms
+ *     compressed    174 KB   about ninety times that
+ *
+ * Ten times smaller, which is a great deal of pipe: the terminal writes the
+ * base64 of it, 2,269 KB against 232, and writing costs 19 ms of a 34 ms
+ * frame at that size -- so compression would save about 17 ms of write and
+ * spend about 90 ms earning it.  Six times worse, and worse still on the
+ * bigger windows where the write is worst.
+ *
+ * So the trade holds, and it holds for a reason that is not obvious: the
+ * write dominates a terminal frame, which is the argument *for* compressing
+ * until the cost of compressing is put beside it.  Anyone reaching for this
+ * again should reach for a faster compressor rather than for this one --
+ * the deflate here is a bounded-chain fixed-Huffman matcher written to be
+ * small (util/deflate.c), not to be quick.
+ *
  * Bytes still matter, though, because the terminal has to read them: see
  * sc_png_encode_paletted, which sends a byte a pixel and a table of colours
  * instead of three bytes a pixel, for a third of the payload at about the
