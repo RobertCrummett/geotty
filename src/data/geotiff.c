@@ -884,7 +884,11 @@ sc_raster *sc_geotiff_open(const char *path, char *err, int errsz)
             r->nodata = v;
         }
     }
+    /* The whole path as well as the basename: the name is for the status
+       line and the path is what opens the file a second time, which is what
+       reloading a rewritten file needs. */
     snprintf(r->name, sizeof r->name, "%s", sc_path_basename(path));
+    snprintf(r->path, sizeof r->path, "%s", path);
     snprintf(r->detail, sizeof r->detail, "%sTIFF, %s %lldx%lld, %s%s",
              sc_tiff_is_bigtiff(t) ? "Big" : "",
              im->lv[0].tiled ? "tiles" : "strips",

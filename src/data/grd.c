@@ -457,7 +457,11 @@ sc_raster *sc_grd_open(const char *path, char *err, int errsz)
        that look authoritative. */
     r->crs[0] = 0;
 
+    /* The whole path as well as the basename: the name is for the status
+       line and the path is what opens the file a second time, which is what
+       reloading a rewritten file needs. */
     snprintf(r->name, sizeof r->name, "%s", sc_path_basename(path));
+    snprintf(r->path, sizeof r->path, "%s", path);
     if (g.compressed)
         snprintf(r->detail, sizeof r->detail,
                  "Geosoft grid, %d blocks of %d rows, deflate",

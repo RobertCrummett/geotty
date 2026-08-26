@@ -1115,6 +1115,13 @@ static void test_rvr_roundtrip(void)
     CHECK(sc_raster_read_tile(r, 99, 0, 0, tile) == 0);
     CHECK(sc_raster_is_nodata(r, tile[0]));
 
+    /* A raster remembers where it came from, and not just its basename:
+       reloading a file that something else has rewritten means opening the
+       same path again, and the name on the status line cannot find it. */
+    CHECK(strcmp(r->path, TMP_RASTER) == 0);
+    CHECK(strcmp(r->name, TMP_RASTER) == 0 ||
+          strstr(TMP_RASTER, r->name) != NULL);
+
     free(tile);
     sc_raster_close(r);
 
@@ -1124,7 +1131,7 @@ static void test_rvr_roundtrip(void)
        changed no result in the suite until this existed.  The file is longer
        than the header, so "too short" is not what answers. */
     {
-        char    err[256] = { 0 };
+        char    jerr[256] = { 0 };
         uint8_t junk[512];
         FILE   *bad = fopen(TMP_RASTER, "wb");
         size_t  k;
@@ -1134,10 +1141,10 @@ static void test_rvr_roundtrip(void)
         if (bad) {
             fwrite(junk, 1, sizeof junk, bad);
             fclose(bad);
-            CHECK(sc_rvr_open(TMP_RASTER, err, sizeof err) == NULL);
-            if (!strstr(err, "not a scintilla raster"))
-                printf("  junk opened as a raster said: %s\n", err);
-            CHECK(strstr(err, "not a scintilla raster") != NULL);
+            CHECK(sc_rvr_open(TMP_RASTER, jerr, sizeof jerr) == NULL);
+            if (!strstr(jerr, "not a scintilla raster"))
+                printf("  junk opened as a raster said: %s\n", jerr);
+            CHECK(strstr(jerr, "not a scintilla raster") != NULL);
         }
         remove(TMP_RASTER);
     }
@@ -1245,6 +1252,31 @@ static void test_file_moves_under_us(void)
     }
     sc_file_remove(A);
     sc_file_remove(B);
+
+    /* And the same question asked from outside, which is how the viewer will
+       find out that the file it is drawing is not the file on disk any more.
+       Size and time together, because either alone has a case it misses. */
+    {
+        uint64_t s1 = 0, t1 = 0, s2 = 0, t2 = 0;
+        FILE    *w;
+
+        CHECK(sc_file_stamp("no_such_file_at_all.rvr", &s1, &t1) == -1);
+
+        write_ramp_file(A);
+        CHECK(sc_file_stamp(A, &s1, &t1) == 0);
+        CHECK(s1 == 512);
+        CHECK(t1 != 0);
+
+        /* Longer: the size alone says so. */
+        w = fopen(A, "ab");
+        if (w) { fputc(0, w); fclose(w); }
+        CHECK(sc_file_stamp(A, &s2, &t2) == 0);
+        CHECK(s2 == 513);
+
+        /* Gone: the answer is that it is gone, not zero. */
+        CHECK(sc_file_remove(A) == 0);
+        CHECK(sc_file_stamp(A, &s2, &t2) == -1);
+    }
 }
 
 /* ----------------------------------------------------------------- cache */

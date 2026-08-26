@@ -69,6 +69,11 @@ struct sc_raster {
     sc_proj         proj;
     int             has_proj;
     char            name[128];               /* for the status line         */
+    /* Where it came from, as the user gave it.  Kept so that a raster can be
+       opened again -- when the file it names has been written by something
+       else and the picture on screen is of the old bytes.  The name above is
+       the basename and cannot find the file a second time. */
+    char            path[1024];
     /* How the file stores what it stores, in the reader's own words: block
        geometry, compression, container.  Shown by :info, because the answer
        to "why is this slow" is usually in here. */

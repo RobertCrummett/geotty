@@ -70,6 +70,19 @@ sc_file *sc_file_create(const char *path);
 void     sc_file_close(sc_file *f);
 int64_t  sc_file_size(sc_file *f);
 
+/* What a path looks like from outside, without opening it: how big the file
+   is and when it was last written.  Returns 0 and fills both, or -1 when the
+   path names nothing -- which is the answer to "has it been deleted".
+ *
+   Both, not either.  A modification time alone misses a write that lands
+   inside the clock's resolution; a size alone misses an edit that replaces a
+   file with one of the same length, which is exactly what re-exporting a grid
+   does.  Together they miss only a same-length rewrite within the same
+   hundred-nanosecond tick.
+ *
+   Cheap enough to ask on every frame: one directory lookup, no handle. */
+int sc_file_stamp(const char *path, uint64_t *size, uint64_t *mtime);
+
 /* Read or write exactly n bytes at off.  Return 0 on success, -1 otherwise
    (a short read at end-of-file is an error). */
 int sc_file_pread(sc_file *f, void *buf, size_t n, uint64_t off);

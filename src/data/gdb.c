@@ -1500,7 +1500,11 @@ sc_raster *sc_gdb_open(const char *path, char *err, int errsz)
     if (g->csname[0]) snprintf(r->crs, sizeof r->crs, "%s", g->csname);
     if (g->has_proj) { r->proj = g->proj; r->has_proj = 1; }
 
+    /* The whole path as well as the basename: the name is for the status
+       line and the path is what opens the file a second time, which is what
+       reloading a rewritten file needs. */
     basename_into(r->name, (int)sizeof r->name, path);
+    snprintf(r->path, sizeof r->path, "%s", path);
     snprintf(r->dtname, sizeof r->dtname, "%s",
              GS_TYPE[g->chans[g->bands[0]].type_code].name);
 

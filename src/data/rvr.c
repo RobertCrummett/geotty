@@ -191,7 +191,11 @@ sc_raster *sc_rvr_open(const char *path, char *err, int errsz)
     tab           = get_u64(hdr + H_LEVELTAB);
     memcpy(r->crs, hdr + H_CRS, 63);
     r->crs[63] = 0;
+    /* The whole path as well as the basename: the name is for the status
+       line and the path is what opens the file a second time, which is what
+       reloading a rewritten file needs. */
     snprintf(r->name, sizeof r->name, "%s", sc_path_basename(path));
+    snprintf(r->path, sizeof r->path, "%s", path);
 
     if (r->width <= 0 || r->height <= 0 || r->tile_w <= 0 || r->tile_h <= 0 ||
         r->dt >= SC_DT_COUNT || nlevels < 1 || nlevels > SC_MAX_LEVELS) {

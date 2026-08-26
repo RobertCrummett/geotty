@@ -324,6 +324,25 @@ char *sc_getenv_utf8(const char *name)
     return out;
 }
 
+int sc_file_stamp(const char *path, uint64_t *size, uint64_t *mtime)
+{
+    WIN32_FILE_ATTRIBUTE_DATA d;
+    WCHAR *w = to_wide(path);
+    int    ok;
+
+    if (!w) return -1;
+    ok = GetFileAttributesExW(w, GetFileExInfoStandard, &d) ? 0 : -1;
+    free(w);
+    if (ok != 0) return -1;
+
+    if (size)
+        *size = ((uint64_t)d.nFileSizeHigh << 32) | d.nFileSizeLow;
+    if (mtime)
+        *mtime = ((uint64_t)d.ftLastWriteTime.dwHighDateTime << 32) |
+                 d.ftLastWriteTime.dwLowDateTime;
+    return 0;
+}
+
 int sc_file_remove(const char *path)
 {
     WCHAR *w = to_wide(path);
