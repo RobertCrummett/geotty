@@ -442,7 +442,17 @@ static void mosaic_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb,
             mask = split_cell(px, n, fc, bc);
             /* An all-background cell needs no foreground and an all-foreground
                cell needs no background; leaving the other one alone avoids an
-               SGR that would only break the run. */
+               SGR that would only break the run.
+             *
+               The second of those never fires, and it is worth knowing why
+               rather than deleting it.  split_cell cuts between 1 and n-1, so
+               both groups always hold something and a mask of all ones would
+               need an empty background group; a uniform cell takes the other
+               path and comes out as a space on its own colour, white
+               included.  So no full block is ever emitted -- checked, over
+               every cell of the sweep in test_two_colours_are_the_best_two --
+               and this line is a guard that keeps the invariant local to
+               split_cell rather than a case that happens. */
             if (mask != 0)    set_fg(out, &fg, fc);
             if (mask != full) set_bg(out, &bg, bc);
             sc_buf_puts(out, t->glyph[mask]);

@@ -342,6 +342,56 @@ An independent decoder is the strongest form a test of an encoder can take,
 and it is why a hundred and nine lines of bit-fiddling could be reduced to
 two shared helpers without anything to worry about.
 
+### Which corner of the framebuffer is which corner of the cell
+
+The one thing about a text backend rv does not get to decide, and the last
+step of the chain that had never been checked against anything outside rv.
+
+Get it wrong — transpose the axes, number the mask bits from the far end,
+fill `px[]` down the columns while the glyph table reads along the rows — and
+every cell is drawn with its contents rearranged *inside* it. The colours are
+right and they are in roughly the right places, so it still looks like data.
+It looks like data shifted up and over by part of a cell.
+
+`test_a_subpixel_lands_where_it_was_lit` creates a backend directly, hands it
+a framebuffer of exactly one cell with one subpixel lit, and reads back the
+glyph. The oracle is Unicode: BLOCK SEXTANT-1 is the top left and they number
+in reading order, so there is one right answer per position. All six sextant
+positions, all six complements, all four quadrant positions, both half-block
+substitutions, and both uniform cells: **all correct**.
+
+Five mutations, all caught — column-major gathering (79), mask bits numbered
+from the far end (89), the two half blocks exchanged (4), the sextant block
+started one codepoint late (72), two quadrant corners swapped (2).
+
+#### The test was wrong before the code was
+
+It opened with two failures, and both were mine. I had written `U+1FB1F` for
+a lit bottom-right subpixel and `U+1FB1C` for its complement, each one past
+the right answer, because the count of skipped half-block patterns below a
+mask is easy to get out by one.
+
+Unicode says `U+1FB1E` is BLOCK SEXTANT-6 and `U+1FB1D` is BLOCK
+SEXTANT-12345. The encoder emitted both.
+
+Worth writing down because the failure looked exactly like the defect being
+hunted — one position out of six, off by one glyph. An oracle taken from a
+standard is only an oracle if it is *read from the standard*;
+`python -c "import unicodedata"` is how these were settled, and
+`tools\mosaiccheck.py` checks the whole table the same way.
+
+#### A branch that is always true, and why it stays
+
+`mosaic_draw` skips emitting a background colour when the mask is all ones.
+It never is: `split_cell` cuts between 1 and n−1, so both groups always hold
+something, and a uniform cell takes the other path and comes out as a space
+on its own colour — white included. **No full block is ever emitted**, now
+counted over every cell of the sweep rather than argued.
+
+The line stays. It is what keeps that invariant local to `split_cell` instead
+of something the emitter has to know, and it costs one comparison. But it is
+a guard, not a case that happens, and it now says so.
+
 ### A defect in the sextant picture, found by asking for the best answer
 
 The framebuffer is exact (below). The step after it was not.

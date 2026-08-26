@@ -3947,6 +3947,169 @@ static void test_readout_matches_the_picture(void)
  * and --render, which is every run a script makes -- accepted the option,
  * documented it as overriding the terminal's answer, and ignored it.
  */
+/* A lit subpixel comes out in the place it was lit.
+ *
+ * Everything else about the text backends has been checked against something
+ * rv computes.  This checks the one thing rv does not get to decide: which
+ * corner of a character cell a given corner of the framebuffer lands in.
+ * Get that wrong -- transpose the two axes, number the bits up instead of
+ * down, fill px[] column-major while the glyph table reads row-major -- and
+ * every cell is drawn with its contents rearranged inside it, which is
+ * exactly what "shifted up and over by half a cell" looks like.
+ *
+ * The oracle is Unicode, not this program.  BLOCK SEXTANT-1 is the top left
+ * and they number in reading order, so a framebuffer with one white subpixel
+ * in the top left has one right answer and it is U+1FB00.  The codepoints
+ * below are read off the standard: the sextant block runs from U+1FB00 over
+ * the 60 patterns that are not empty, full, or one of the two half blocks,
+ * in order of the mask's binary value, and the quadrant glyphs are named
+ * individually in Block Elements.
+ *
+ * Nothing here goes through the app.  A backend is created directly and
+ * handed a framebuffer of exactly one cell, so what is under test is the
+ * encoder's geometry and nothing else.
+ *
+ * The first version of this had two of those twelve codepoints wrong --
+ * U+1FB1F and U+1FB1C, one past each of the right answers -- because the
+ * count of skipped half-block patterns below the mask is easy to get out by
+ * one.  Unicode says U+1FB1E is BLOCK SEXTANT-6 and U+1FB1D is BLOCK
+ * SEXTANT-12345, and the encoder emitted both.  So the two failures this
+ * test opened with were the test being wrong, which is worth writing down:
+ * an oracle taken from a standard is only an oracle if it is read from the
+ * standard, and `python -c "import unicodedata"` is how these were settled.
+ * tools\mosaiccheck.py checks the whole table the same way.
+ *
+ * Two things this found out rather than assumed.  A cell of one colour is
+ * drawn as a space on that colour whatever the colour is -- so all-white
+ * emits a space, not a full block, and U+2588 is unreachable from
+ * mosaic_draw, since the split always leaves both groups non-empty.  And the
+ * two half blocks really are substituted: a lit left column emits U+258C
+ * rather than a sextant glyph, which is the one place the table departs from
+ * the arithmetic.
+ */
+static unsigned first_glyph(const sc_buf *out)
+{
+    const unsigned char *s = (const unsigned char *)out->data;
+    const unsigned char *end = s + out->len;
+
+    while (s < end) {
+        if (*s == 0x1b) {                       /* skip a CSI */
+            s++;
+            if (s < end && *s == '[') {
+                s++;
+                while (s < end && !(*s >= 0x40 && *s <= 0x7e)) s++;
+                if (s < end) s++;
+            }
+            continue;
+        }
+        if (*s < 0x80) {
+            unsigned c = *s;
+            if (c == '\n' || c == '\r') { s++; continue; }
+            return c;
+        }
+        {
+            int k = (*s & 0xe0) == 0xc0 ? 2 : (*s & 0xf0) == 0xe0 ? 3 : 4;
+            unsigned c = *s & (0xffu >> (k + 1));
+            int i;
+            for (i = 1; i < k && s + i < end; i++)
+                c = (c << 6) | (s[i] & 0x3f);
+            return c;
+        }
+    }
+    return 0;
+}
+
+/* One cell, `lit` saying which subpixels are white, drawn by `g`. */
+static unsigned cell_glyph(sc_gfx *g, int sw, int sh, unsigned lit)
+{
+    uint8_t  rgb[2 * 3 * 3];
+    sc_buf   out;
+    unsigned cp;
+    int      sx, sy;
+
+    for (sy = 0; sy < sh; sy++)
+        for (sx = 0; sx < sw; sx++) {
+            int      k = sy * sw + sx;
+            uint8_t  v = (lit >> k) & 1 ? 255 : 0;
+            uint8_t *p = rgb + ((size_t)sy * sw + sx) * 3;
+            p[0] = p[1] = p[2] = v;
+        }
+
+    memset(&out, 0, sizeof out);
+    g->draw(g, &out, rgb, sw, sh);
+    cp = first_glyph(&out);
+    sc_buf_free(&out);
+    return cp;
+}
+
+static void test_a_subpixel_lands_where_it_was_lit(void)
+{
+    /* Unicode, in reading order: sextants 1..6 are top-left, top-right,
+       middle-left, middle-right, bottom-left, bottom-right.  A single
+       sextant's codepoint is U+1FB00 plus the position of its mask among
+       the 60 the block covers. */
+    static const unsigned SEXTANT_ONE[6] = {
+        0x1FB00, 0x1FB01, 0x1FB03, 0x1FB07, 0x1FB0F, 0x1FB1E
+    };
+    /* And all but that one, which is the same arithmetic from the other end:
+       mask 62 is the last of the sixty, U+1FB3B. */
+    static const unsigned SEXTANT_ALL_BUT[6] = {
+        0x1FB3B, 0x1FB3A, 0x1FB38, 0x1FB34, 0x1FB2C, 0x1FB1D
+    };
+    static const unsigned QUADRANT_ONE[4] = {
+        0x2598, 0x259D, 0x2596, 0x2597
+    };
+    sc_gfx  *sx6, *qd;
+    unsigned got;
+    int      k;
+
+    sc_test_group("a lit subpixel lands where it was lit");
+
+    sx6 = sc_gfx_sextant_create();
+    qd  = sc_gfx_quadrant_create();
+    if (!sx6 || !qd) { CHECK(0); return; }
+
+    for (k = 0; k < 6; k++) {
+        got = cell_glyph(sx6, 2, 3, 1u << k);
+        if (got != SEXTANT_ONE[k])
+            printf("  sextant subpixel %d (row %d, col %d) drew U+%04X, "
+                   "Unicode says U+%04X\n", k, k / 2, k % 2, got,
+                   SEXTANT_ONE[k]);
+        CHECK(got == SEXTANT_ONE[k]);
+
+        got = cell_glyph(sx6, 2, 3, 63u & ~(1u << k));
+        if (got != SEXTANT_ALL_BUT[k])
+            printf("  sextant all but %d drew U+%04X, Unicode says U+%04X\n",
+                   k, got, SEXTANT_ALL_BUT[k]);
+        CHECK(got == SEXTANT_ALL_BUT[k]);
+    }
+
+    for (k = 0; k < 4; k++) {
+        got = cell_glyph(qd, 2, 2, 1u << k);
+        if (got != QUADRANT_ONE[k])
+            printf("  quadrant subpixel %d (row %d, col %d) drew U+%04X, "
+                   "Unicode says U+%04X\n", k, k / 2, k % 2, got,
+                   QUADRANT_ONE[k]);
+        CHECK(got == QUADRANT_ONE[k]);
+    }
+
+    /* The two substitutions, which are the only places the sextant table
+       leaves the arithmetic: a whole column is a half block. */
+    CHECK(cell_glyph(sx6, 2, 3, 0x15) == 0x258C);      /* left column  */
+    CHECK(cell_glyph(sx6, 2, 3, 0x2A) == 0x2590);      /* right column */
+    CHECK(cell_glyph(qd,  2, 2, 0x5)  == 0x258C);
+    CHECK(cell_glyph(qd,  2, 2, 0xA)  == 0x2590);
+
+    /* And a cell of one colour is a space on that colour, either way up. */
+    CHECK(cell_glyph(sx6, 2, 3, 0)  == ' ');
+    CHECK(cell_glyph(sx6, 2, 3, 63) == ' ');
+    CHECK(cell_glyph(qd,  2, 2, 0)  == ' ');
+    CHECK(cell_glyph(qd,  2, 2, 15) == ' ');
+
+    sx6->destroy(sx6);
+    qd->destroy(qd);
+}
+
 /* A character cell has six subpixels and two colours, and the two it picks
  * are the best two available.
  *
@@ -4070,6 +4233,7 @@ static void test_two_colours_are_the_best_two(void)
     int b, z, c;
     long pair = 0, pworse = 0, pexcess = 0, pworst = 0;
     long solid = 0, sworse = 0, sexcess = 0, sworst = 0, spair = 0;
+    long fullblk = 0;
 
     sc_test_group("a cell's two colours are the best two");
 
@@ -4153,6 +4317,7 @@ static void test_two_colours_are_the_best_two(void)
 
                     only_bg = (cp == 0x20);         /* space: background only */
                     only_fg = (cp == 0x2588);       /* full block: foreground */
+                    if (only_fg) fullblk++;
 
                     for (sy = 0; sy < sh; sy++) {
                         int y = cy * sh + sy;
@@ -4242,6 +4407,16 @@ static void test_two_colours_are_the_best_two(void)
        distance in the cell is at most 12 squared, so six subpixels cannot
        lose more than 72 between them.  Measured: 44. */
     CHECK(sworst <= 72);
+    /* A full block is never emitted, and that is a fact about split_cell
+       rather than about this data: the cut runs from 1 to n-1, so both
+       groups always have something in them, and a mask of all ones would
+       need the background group to be empty.  A uniform cell takes the other
+       path and comes out as a space on its own colour, whatever that colour
+       is -- white included.  Which means mosaic_draw's `mask != full` test
+       is always true.  It is kept, because it is what makes that invariant
+       local to split_cell instead of something the emitter has to know, but
+       it should be read as a guard and not as a case that happens. */
+    CHECK(fullblk == 0);
     remove(TMPFILE);
 }
 
@@ -10525,6 +10700,7 @@ void sc_tests_interaction(void)
     test_zoom_round_trip();
     test_zoom_geometry();
     test_readout_matches_the_picture();
+    test_a_subpixel_lands_where_it_was_lit();
     test_two_colours_are_the_best_two();
     test_every_pixel_holds_the_sample_it_should();
     test_magnified_samples_are_drawn_evenly();
