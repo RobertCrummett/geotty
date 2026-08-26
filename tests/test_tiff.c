@@ -24,6 +24,8 @@
 #include "util/packbits.h"
 #include "platform/platform.h"
 
+#include "fixtures.h"
+
 #define TMP_TIFF "scintilla_test_tmp.tif"
 
 /* ------------------------------------------------------------- builder */
@@ -911,6 +913,34 @@ static int build_image(twriter *w, const img_opts *o)
     free(toff);
     free(tcnt);
     return 0;
+}
+
+/* The one fixture another suite needs; see fixtures.h for why.
+ *
+ * Everything it does is already here -- build_image writes two bands when
+ * asked -- so this is a name and a path, not a second builder.  Plain
+ * options deliberately: the interactive suite is testing what the band
+ * commands do, and a byte order or a compressor it did not ask for would
+ * make a failure there look like a reader failure. */
+int fixture_two_band_tiff(const char *path)
+{
+    twriter  w;
+    img_opts o;
+    sc_file *f;
+    int      ok;
+
+    memset(&w, 0, sizeof w);
+    memset(&o, 0, sizeof o);
+    o.spp = 2;
+    o.predictor = 1;            /* none; zero is not a value the format has */
+    if (build_image(&w, &o) != 0) { free(w.b); return -1; }
+
+    f = sc_file_create(path);
+    if (!f) { free(w.b); return -1; }
+    ok = sc_file_pwrite(f, w.b, w.len, 0);
+    sc_file_close(f);
+    free(w.b);
+    return ok;
 }
 
 static void test_geotiff_one(const img_opts *o)

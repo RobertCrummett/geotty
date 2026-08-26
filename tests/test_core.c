@@ -160,14 +160,28 @@ static void test_contours(void)
     memset(&c, 0, sizeof c);
     c.base = 0.0;
     c.interval = 10.0;
+    /* Four pixels per sample, first sample centre at the first pixel
+       centre: the lattice the overlay marches, handed over by the caller
+       that knows the view.  Four rather than three so the crossings land
+       clear of the sample centres and an interpolated position can be
+       told from a snapped one. */
+    c.stepx = c.stepy = 4.0;
+    c.ox = c.oy = 0.5;
 
     /* Flat grey, so that a changed pixel is a drawn pixel. */
     memset(img.rgb, 128, (size_t)W * H * 3);
     n = sc_draw_contours(&img, v, &c);
     CHECK(n == 7);
 
-    /* The lines are vertical because the surface is: every column that was
-       painted was painted the whole way down. */
+    /* The lines are vertical because the surface is: a painted column is
+       painted nearly the whole way down.
+     *
+       Nearly, not exactly, and the difference is a property of marching
+       samples rather than pixels: the cells run between sample centres,
+       so the strip below the last centre -- up to one sample -- has no
+       cell to draw in.  A contour stops half a sample short of the edge
+       of the data, which is where the data stops being able to say where
+       it goes next. */
     painted = 0;
     for (x = 0; x < W; x++) {
         int col = 0;
@@ -176,23 +190,49 @@ static void test_contours(void)
             if (img.rgb[((size_t)y * W + x) * 3] != 128) col++;
         if (col) {
             painted++;
-            CHECK(col == H - 1);
+            CHECK(col >= H - 1 - (int)c.stepy);
         }
     }
-    /* One boundary at each of 10, 20, 30, 40, 50 and 60. */
-    CHECK(painted == 6);
+    /* One line at each of 10, 20, 30, 40, 50 and 60, two pixels wide at
+       most where a segment straddles a boundary. */
+    CHECK(painted >= 6 && painted <= 12);
+
+    /* And they are where the values are, not where the samples are.
+     *
+     * This is the whole of the change: the lattice is four pixels, so a
+     * staircase would put every line on a multiple of four.  The level 10
+     * falls a quarter of the way between the samples at 9 and 13, which
+     * is x = 9.5 -- not a multiple of four, and not the sample centre
+     * either.  Checked to within a pixel, which is as much as a mark on a
+     * pixel grid can carry. */
+    {
+        int found = 0;
+
+        for (x = 8; x <= 11; x++)
+            if (img.rgb[((size_t)4 * W + x) * 3] != 128) found = 1;
+        CHECK(found);
+        /* And nothing at the sample centre two samples along, which is
+           where the old staircase drew it. */
+        CHECK(img.rgb[((size_t)4 * W + 4) * 3] == 128);
+    }
 
     /* The base moves them.  Offset by half an interval and they land
        between where they were, which is what a base is for. */
     memset(img.rgb, 128, (size_t)W * H * 3);
     c.base = 5.0;
     sc_draw_contours(&img, v, &c);
-    /* Base five, interval ten: the levels are at 5, 15, 25, so the marked
-       pixel of each pair is 4, 14, 24 -- and the ones marked with a base
-       of zero are not.  Written the other way round first, which is how
-       this test earned its keep before the feature had shipped. */
-    CHECK(img.rgb[(5 * (size_t)W + 14) * 3] != 128);
-    CHECK(img.rgb[(5 * (size_t)W + 9) * 3] == 128);
+    /* Base five, interval ten: the levels are at 5, 15, 25 rather than 10,
+       20, 30, so the lines land between where they were.  Level 15 falls
+       between the samples at 13 and 17, halfway, at x = 14.5.  Written the
+       other way round first, which is how this test earned its keep before
+       the feature had shipped. */
+    {
+        int found = 0;
+
+        for (x = 13; x <= 16; x++)
+            if (img.rgb[((size_t)5 * W + x) * 3] != 128) found = 1;
+        CHECK(found);
+    }
 
     /* An interval that would draw more line than picture is refused whole
        rather than drawn: that is not a contour map, it is a flood fill, and
@@ -220,14 +260,221 @@ static void test_contours(void)
     CHECK(sc_draw_contours(&img, v, &c) == 0);
     CHECK(img.rgb[0] == 128);
 
+    /* Too far out to say anything is its own answer, not an error and not
+       silence: the caller has a different sentence for it, because the
+       remedy is zooming in rather than a coarser interval. */
+    for (y = 0; y < H; y++)
+        for (x = 0; x < W; x++)
+            v[y * W + x] = (float)x;
+    memset(img.rgb, 128, (size_t)W * H * 3);
+    c.base = 0.0;
+    c.interval = 10.0;
+    c.stepx = c.stepy = (double)SC_CONTOUR_MIN_PX - 0.5;
+    CHECK(sc_draw_contours(&img, v, &c) == -2);
+    CHECK(img.rgb[0] == 128);                 /* and nothing drawn */
+    c.stepx = c.stepy = (double)SC_CONTOUR_MIN_PX;
+    CHECK(sc_draw_contours(&img, v, &c) > 0); /* exactly at it, drawn */
+    c.stepx = c.stepy = 4.0;
+
     /* A hole in the data does not grow a contour around itself. */
     for (y = 0; y < H; y++)
         for (x = 0; x < W; x++)
             v[y * W + x] = (float)x;
-    for (y = 0; y < H; y++) v[y * W + 32] = (float)NAN;
+    /* A whole sample wide, not one pixel: a nodata reading covers its
+       sample's footprint, and a hole narrower than the lattice is not a
+       hole in the data at all -- it is a hole between the samples, which
+       no reader can produce. */
+    for (y = 0; y < H; y++)
+        for (x = 31; x <= 34; x++)
+            v[y * W + x] = (float)NAN;
     memset(img.rgb, 128, (size_t)W * H * 3);
     sc_draw_contours(&img, v, &c);
-    CHECK(img.rgb[(5 * (size_t)W + 31) * 3] == 128);
+    /* The two cells either side of the hole are the ones that would have
+       to guess across it.  Nothing is drawn in them at all: a line there
+       would be a claim about a reading the survey did not take. */
+    {
+        int drawn = 0;
+
+        for (x = 29; x <= 35; x++)
+            if (img.rgb[((size_t)5 * W + x) * 3] != 128) drawn = 1;
+        CHECK(!drawn);
+    }
+
+    sc_image_free(&img);
+}
+
+/* The geometry of a contour, on a field small enough to reason about.
+ *
+ * The ramp above checks that lines appear where the values say and not
+ * where the samples are.  It does not discriminate finely enough: four
+ * mutations of the marching code survived it -- a crossing snapped to the
+ * corner, a hole guessed across, a shared edge drawn twice, a degenerate
+ * segment dropped -- because each produces a picture that still looks
+ * like contours.  Every check here is arranged so that exactly one of
+ * those changes it.
+ *
+ * The field is written per pixel and read at sample centres, so the
+ * lattice is stated rather than implied: step 8, first centre at 0.5, so
+ * samples are the pixels at 1, 9, 17, 25.
+ */
+static void test_contour_geometry(void)
+{
+    enum { W = 40, H = 40, S = 8 };
+    static float    v[W * H];
+    sc_image        img;
+    sc_contour_opts c;
+    int             x, y;
+
+    sc_test_group("contour geometry");
+
+    memset(&img, 0, sizeof img);
+    sc_image_resize(&img, W, H);
+    memset(&c, 0, sizeof c);
+    c.stepx = c.stepy = (double)S;
+    c.ox = c.oy = 0.5;
+    c.base = 0.0;
+
+    /* --- the crossing is interpolated, not snapped to a corner ---
+     *
+     * A ramp of one per pixel puts the sample values at 1, 9, 17, 25.  A
+     * level of 8 falls seven eighths of the way from the sample at 1 to
+     * the sample at 9, so the line belongs at x = 0.5 + 8 * 0.875 = 7.5.
+     * Snapped to the corner it would be at 0.5.  Seven pixels apart, so
+     * one check tells them apart and cannot do so by luck. */
+    for (y = 0; y < H; y++)
+        for (x = 0; x < W; x++)
+            v[y * W + x] = (float)x;
+    c.interval = 8.0;
+    memset(img.rgb, 128, (size_t)W * H * 3);
+    CHECK(sc_draw_contours(&img, v, &c) > 0);
+    {
+        int at_interpolated = 0, at_corner = 0;
+
+        for (x = 6; x <= 8; x++)
+            if (img.rgb[((size_t)12 * W + x) * 3] != 128) at_interpolated = 1;
+        for (x = 0; x <= 2; x++)
+            if (img.rgb[((size_t)12 * W + x) * 3] != 128) at_corner = 1;
+        CHECK(at_interpolated);
+        CHECK(!at_corner);
+    }
+
+    /* --- a hole is not guessed across ---
+     *
+     * One corner of one cell has no reading and the other three do, and
+     * the level crosses the two edges that do not touch it.  Nothing may
+     * be drawn in that cell: the segment could be drawn from the three
+     * good corners alone, which is exactly what makes this worth a check
+     * rather than an assumption. */
+    for (y = 0; y < H; y++)
+        for (x = 0; x < W; x++)
+            v[y * W + x] = 0.0f;
+    /* Samples: (1,1)=0, (9,1)=20, (9,9)=0, (1,9) = no reading.
+     *
+       Only the top-right corner is above the level, so the crossing runs
+       from the top edge to the right edge and is computed entirely from
+       the three corners that do have readings.  That is the case worth
+       checking: the segment *could* be drawn without ever touching the
+       missing one, and only the guard stops it.  An arrangement whose
+       segment touches the hole proves nothing, because the arithmetic
+       carries the NaN and the line disappears by itself. */
+    for (y = 0; y < 5; y++)
+        for (x = 5; x < 13; x++)
+            v[y * W + x] = 20.0f;          /* the sample at (9,1) */
+    for (y = 5; y < 13; y++)
+        for (x = 0; x < 5; x++)
+            v[y * W + x] = (float)NAN;     /* the sample at (1,9) */
+    c.interval = 10.0;
+    memset(img.rgb, 128, (size_t)W * H * 3);
+    sc_draw_contours(&img, v, &c);
+    {
+        int drawn = 0;
+
+        /* Inside this one cell only: the cell to its right has four good
+           corners and a crossing of its own, and counting that as a
+           failure here would be this check misreading its neighbour. */
+        for (y = 0; y <= 8; y++)
+            for (x = 0; x <= 8; x++)
+                if (img.rgb[((size_t)y * W + x) * 3] != 128) drawn = 1;
+        CHECK(!drawn);
+    }
+
+    /* --- a shared edge is drawn once, not twice ---
+     *
+     * A mark blends towards the opposite of what is under it, so a pixel
+     * marked twice is further from grey than one marked once.  With a
+     * level landing exactly on a sample value, both cells that meet at
+     * that sample can claim it; the half-open range is what stops them.
+     * The check is the pixel's own value, which only double-marking
+     * changes. */
+    for (y = 0; y < H; y++)
+        for (x = 0; x < W; x++)
+            v[y * W + x] = (float)x;
+    c.base = 1.0;                          /* levels at 1, 9, 17: the
+                                              sample values themselves */
+    c.interval = 8.0;
+    memset(img.rgb, 128, (size_t)W * H * 3);
+    CHECK(sc_draw_contours(&img, v, &c) > 0);
+    {
+        int once = -1, twice = 0;
+
+        /* Whatever the single-mark value is, every marked pixel on this
+           field must have it: the surface is one ramp, so no pixel is on
+           two different levels. */
+        for (x = 0; x < W; x++) {
+            int p = img.rgb[((size_t)20 * W + x) * 3];
+
+            if (p == 128) continue;
+            if (once < 0) once = p;
+            else if (p != once) twice = 1;
+        }
+        CHECK(once > 0);
+        CHECK(!twice);
+    }
+
+    /* --- a segment with nowhere to go is still a mark ---
+     *
+     * Four samples arranged so the level passes exactly through one
+     * corner: both crossings land on that corner and the segment has zero
+     * length.  It is still a crossing and still wants its pixel, and a
+     * loop that runs zero times for a zero-length segment leaves a gap in
+     * a line that is otherwise closed. */
+    for (y = 0; y < H; y++)
+        for (x = 0; x < W; x++)
+            v[y * W + x] = 5.0f;
+    for (y = 0; y < 5; y++)
+        for (x = 0; x < 5; x++)
+            v[y * W + x] = 10.0f;          /* sample (1,1) = 10 */
+    for (y = 5; y < 13; y++)
+        for (x = 5; x < 13; x++)
+            v[y * W + x] = 20.0f;          /* sample (9,9) = 20 */
+    c.base = 0.0;
+    c.interval = 10.0;                     /* a level exactly at 10 */
+    memset(img.rgb, 128, (size_t)W * H * 3);
+    sc_draw_contours(&img, v, &c);
+    {
+        int drawn = 0;
+
+        for (y = 0; y <= 2; y++)
+            for (x = 0; x <= 2; x++)
+                if (img.rgb[((size_t)y * W + x) * 3] != 128) drawn = 1;
+        CHECK(drawn);
+    }
+
+    /* --- a base too large to add one to does not hang ---
+     *
+     * The level index is (value - base) / interval, and at a base of 1e300
+     * that index is -1e300, where adding one changes nothing: a loop that
+     * walks the levels by adding one runs for ever.  A base that large is
+     * nonsense, and a viewer that hangs on nonsense is still a viewer that
+     * hangs.  Reaching the check below is the check. */
+    for (y = 0; y < H; y++)
+        for (x = 0; x < W; x++)
+            v[y * W + x] = (float)x;
+    c.base = 1e300;
+    c.interval = 1.0;
+    memset(img.rgb, 128, (size_t)W * H * 3);
+    CHECK(sc_draw_contours(&img, v, &c) != 0);
+    c.base = 0.0;
 
     sc_image_free(&img);
 }
@@ -2717,6 +2964,7 @@ void sc_tests_core(void)
     test_geo();
     test_frame();
     test_contours();
+    test_contour_geometry();
     test_grid();
     test_overlay_text_is_legible_either_way();
     test_no_glyph_has_a_pixel_on_its_own();

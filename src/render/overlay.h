@@ -28,7 +28,25 @@ typedef struct {
     double base;        /* a level that is always a contour               */
     double interval;    /* the step between them; must be positive        */
     int    index_every; /* every Nth line heavier; 0 for none             */
+    /* The sample lattice in framebuffer pixels: how far apart neighbouring
+       raster samples are drawn, and where the centre of the sample nearest
+       the top-left corner lands.  Separate axes because a character cell is
+       not square and the vertical scale carries that.  The caller knows the
+       view; this file must not. */
+    double stepx, stepy;
+    double ox, oy;
 } sc_contour_opts;
+
+/* Below this many pixels per sample nothing is drawn.
+ *
+ * A contour says where a surface crosses a value, and under a few pixels
+ * per sample there is no room to say it: the lines land on each other,
+ * cover the colours they annotate, and crawl about as the resampler
+ * reassigns samples to pixels while the view moves.  Three was chosen by
+ * looking at a magnetic survey -- at two the lines are a grey wash, at
+ * three they read as lines, at four there is no doubt.  rv says why
+ * rather than drawing nothing silently. */
+enum { SC_CONTOUR_MIN_PX = 3 };
 
 /* Beyond this the picture is more line than data and the lines stop meaning
    anything individually.  The caller is told rather than shown. */
@@ -37,14 +55,43 @@ enum { SC_CONTOUR_MAX = 400 };
 /* Draws the contours of `vals` -- img->w * img->h values, NaN where there is
  * none -- over the picture.
  *
- * Marching squares was not used, and the reason is worth recording: at one
- * value per framebuffer pixel the cell is the pixel, so the interpolated
- * crossing a marching-squares implementation computes lands inside the pixel
- * it would be drawn in.  It costs an order of magnitude more arithmetic to
- * produce the same pixels.  What is drawn instead is the boundary between
- * bands: a pixel whose band differs from the one right or below it is on a
- * contour.  That gives closed, one-pixel lines by construction, handles
- * saddles without a special case, and cannot produce a dangling end.
+ * Marching squares over the sample lattice, not over the pixels.
+ *
+ * The first version marched the pixels and this header argued for it: at
+ * one value per framebuffer pixel the cell is the pixel, so an interpolated
+ * crossing lands inside the pixel it would be drawn in, and the arithmetic
+ * buys nothing.  True at 1:1, truer zoomed out -- and it quietly assumed
+ * the view is never zoomed in.  It usually is.  At ten pixels per sample
+ * the value field is flat across each sample's footprint, so a band
+ * boundary is a sample boundary, and what came out was a staircase of
+ * ten-pixel steps along the cell edges: an outline of the grid rather than
+ * of the surface.  Photographed on a magnetic survey and reported from
+ * use.
+ *
+ * So the cells are samples, the crossings are interpolated along the cell
+ * edges, and the segments between them are drawn as lines.  A contour
+ * through the corner of four samples cuts the corner, which is what a
+ * contour does.  The two ambiguous cases -- opposite corners above the
+ * level, the other two below -- are resolved by the mean of the four,
+ * which is the standard choice and the only one that cannot produce
+ * segments that cross.
+ *
+ * Nothing is drawn below SC_CONTOUR_MIN_PX pixels per sample; see there.
+ * That threshold is read against the frame being drawn, which while the
+ * view is moving is half resolution and therefore half the pixels per
+ * sample.  A view between three and six pixels per sample loses its
+ * contours for the frames it is moving in and has them back when it
+ * stops.  Argued rather than measured -- catching it needs a photograph
+ * taken during a pan -- and left alone: the coarse frame genuinely cannot
+ * show those lines, so drawing them anyway would be the wrong answer to a
+ * flicker.
+ *
+ * Cost, on a 1600x1000 frame at ten pixels per sample over a magnetic
+ * survey: 27 ms with almost no lines to draw, 55 ms at an interval of a
+ * hundred, 70 ms at fifty, against 99 ms for the same frame with the
+ * contours off.  The floor is the min-max scan over every pixel, which
+ * the pixel-marching version paid too; the rest follows the number of
+ * levels, as it should.
  *
  * The lines are not a fixed colour.  A contour has to be visible over
  * whatever is underneath it, and no single tone is: black vanishes into the
@@ -53,9 +100,12 @@ enum { SC_CONTOUR_MAX = 400 };
  * when it is dark -- which is legible on every colormap here and needs no
  * setting.
  *
- * Returns the number of distinct levels drawn, or -1 without drawing
- * anything when the interval is not positive or would put more than
- * SC_CONTOUR_MAX levels across the values on screen. */
+ * Returns the number of distinct levels drawn; -1 without drawing anything
+ * when the interval is not positive or would put more than SC_CONTOUR_MAX
+ * levels across the values on screen; -2 when the view is too far out for
+ * a contour to mean anything.  The caller reports the two refusals
+ * differently: a coarser interval is the remedy for one and zooming in is
+ * the remedy for the other. */
 int sc_draw_contours(sc_image *img, const float *vals,
                      const sc_contour_opts *c);
 

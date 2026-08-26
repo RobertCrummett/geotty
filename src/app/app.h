@@ -439,7 +439,7 @@ typedef struct {
     float        *vbuf, *shbuf;   /* values and light, one per frame pixel */
     size_t        shcap;
     double        clip_lo, clip_hi;  /* percentiles `a` stretches to */
-    int           cfg_cell_w, cfg_cell_h;  /* from --cell, 0 if not given */
+    int           cfg_cell_w, cfg_cell_h;  /* from --cell or :cell, else 0 */
     /* The backend cell width the current scale was computed against, so
        that changing backend can hold the ground under a character cell.
        relayout_view is the only thing that reads or writes it. */

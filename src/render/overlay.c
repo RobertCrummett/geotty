@@ -35,11 +35,71 @@ static void mark(sc_image *img, int x, int y, int strong)
         p[i] = (uint8_t)((p[i] * (100 - mix) + towards * mix) / 100);
 }
 
+/* One value from the field, at a framebuffer position, or NaN off the
+   edge.  Nearest rather than interpolated on purpose: the caller hands us
+   sample centres, and at those the field is the sample. */
+static double at(const float *vals, int w, int h, double x, double y)
+{
+    /* A quiet NaN, written so the compiler cannot fold it: 0.0/0.0 with
+       both literals is a constant expression and MSVC refuses it. */
+    static const double ZERO = 0.0;
+    /* floor, not a cast.  A cast truncates towards zero, so x = -0.6
+       becomes 0 rather than -1: the sample just off the left edge would
+       read the value of the pixel just inside it, and the first cell of
+       every frame would be contoured from a reading invented for it.
+       The lattice starts left of and above the image by design -- the
+       origin is the centre of the sample the top-left pixel falls in --
+       so this is the ordinary case, not a corner of one. */
+    int ix = (int)floor(x + 0.5), iy = (int)floor(y + 0.5);
+
+    if (ix < 0 || iy < 0 || ix >= w || iy >= h) return ZERO / ZERO;
+    return vals[(size_t)iy * w + ix];
+}
+
+/* A straight line of marks between two framebuffer points.
+ *
+ * Bresenham on the longer axis.  No antialiasing: mark() already blends
+ * towards the opposite of what is underneath, and blending a blend by a
+ * coverage fraction produced lines that faded out against a mid-grey
+ * background -- the one place a contour is hardest to see already. */
+static void segment(sc_image *img, double x0, double y0, double x1,
+                    double y1, int strong)
+{
+    double dx = x1 - x0, dy = y1 - y0;
+    double n = fabs(dx) > fabs(dy) ? fabs(dx) : fabs(dy);
+    int    i, steps;
+
+    if (!(n == n)) return;
+    steps = (int)n;
+    /* A segment shorter than a pixel is still a crossing and still wants
+       its mark, so the loop runs at least once. */
+    if (steps < 1) steps = 1;
+    for (i = 0; i <= steps; i++) {
+        double t = (double)i / (double)steps;
+
+        mark(img, (int)(x0 + dx * t + 0.5), (int)(y0 + dy * t + 0.5), strong);
+    }
+}
+
+/* Where a level crosses the edge between two corner values, as a fraction
+   of the way from the first to the second.  The caller has already
+   established that the level lies between them. */
+static double cross(double a, double b, double level)
+{
+    double d = b - a;
+
+    /* Two equal corners with the level on them: the crossing is the whole
+       edge and the midpoint is as good an answer as any.  Without this the
+       division is zero over zero and the segment goes to NaN. */
+    if (d == 0.0) return 0.5;
+    return (level - a) / d;
+}
+
 int sc_draw_contours(sc_image *img, const float *vals,
                      const sc_contour_opts *c)
 {
-    int    w, h, x, y, any = 0;
-    double lo = 0.0, hi = 0.0;
+    int    w, h, i, j, ni, nj, any = 0;
+    double lo = 0.0, hi = 0.0, stepx, stepy;
 
     if (!img || !img->rgb || !vals || !c) return 0;
     if (!(c->interval > 0.0)) return -1;
@@ -47,59 +107,169 @@ int sc_draw_contours(sc_image *img, const float *vals,
     h = img->h;
     if (w < 2 || h < 2) return 0;
 
+    stepx = c->stepx;
+    stepy = c->stepy;
+    if (!(stepx > 0.0) || !(stepy > 0.0)) return -1;
+    /* Too far out to say anything: see SC_CONTOUR_MIN_PX. */
+    if (stepx < (double)SC_CONTOUR_MIN_PX || stepy < (double)SC_CONTOUR_MIN_PX)
+        return -2;
+
     /* What is on screen decides whether the interval is sensible.  Asking
        the whole file would refuse an interval that is perfectly reasonable
        for the part being looked at, which is the part being contoured. */
-    for (y = 0; y < h; y++) {
-        const float *row = vals + (size_t)y * w;
+    {
+        int x, y;
 
-        for (x = 0; x < w; x++) {
-            double v = row[x];
+        for (y = 0; y < h; y++) {
+            const float *row = vals + (size_t)y * w;
 
-            if (v != v) continue;                    /* NaN: no reading */
-            if (!any) { lo = hi = v; any = 1; }
-            else if (v < lo) lo = v;
-            else if (v > hi) hi = v;
+            for (x = 0; x < w; x++) {
+                double v = row[x];
+
+                if (v != v) continue;                /* NaN: no reading */
+                if (!any) { lo = hi = v; any = 1; }
+                else if (v < lo) lo = v;
+                else if (v > hi) hi = v;
+            }
         }
     }
     if (!any) return 0;
     if ((hi - lo) / c->interval > (double)SC_CONTOUR_MAX) return -1;
 
-    for (y = 0; y < h - 1; y++) {
-        const float *row  = vals + (size_t)y * w;
-        const float *next = row + w;
+    /* Enough cells to cover the framebuffer from the first sample centre,
+       plus one so the last partial cell is drawn.  The lattice may start
+       left of and above the image, which is what ox and oy carry. */
+    ni = (int)((w - c->ox) / stepx) + 2;
+    nj = (int)((h - c->oy) / stepy) + 2;
+    if (ni < 1 || nj < 1) return 0;
 
-        for (x = 0; x < w - 1; x++) {
-            double v = row[x], b, b2, level = 0.0;
-            int    crossed = 0, strong = 0;
+    for (j = 0; j < nj; j++) {
+        double y0 = c->oy + stepy * j, y1 = y0 + stepy;
 
-            if (v != v) continue;
-            b = band_of(v, c->base, c->interval);
+        if (y1 < 0.0 || y0 > (double)h) continue;
+        for (i = 0; i < ni; i++) {
+            double x0 = c->ox + stepx * i, x1 = x0 + stepx;
+            double a, b, d, e, cmin, cmax, mid;
+            double kmin, kmax, span;
+            int    nlev, li;
 
-            /* Right and below.  Two of the four neighbours is enough: every
-               boundary lies between some pair of adjacent pixels, and
-               looking at all four would draw each one twice. */
-            if (next[x] == next[x]) {
-                b2 = band_of(next[x], c->base, c->interval);
-                if (b2 != b) { crossed = 1; level = b > b2 ? b : b2; }
+            if (x1 < 0.0 || x0 > (double)w) continue;
+
+            /* The four corners, clockwise from the top left. */
+            a = at(vals, w, h, x0, y0);          /* top left     */
+            b = at(vals, w, h, x1, y0);          /* top right    */
+            e = at(vals, w, h, x1, y1);          /* bottom right */
+            d = at(vals, w, h, x0, y1);          /* bottom left  */
+            /* A cell with a hole in it is not contoured: guessing across
+               nodata would draw a line where the survey took no reading,
+               which is a claim the file does not make. */
+            if (a != a || b != b || d != d || e != e) continue;
+
+            cmin = a; cmax = a;
+            if (b < cmin) cmin = b; if (b > cmax) cmax = b;
+            if (d < cmin) cmin = d; if (d > cmax) cmax = d;
+            if (e < cmin) cmin = e; if (e > cmax) cmax = e;
+            if (cmin == cmax) continue;
+            mid = (a + b + d + e) * 0.25;
+
+            /* Half open: the level at floor() itself is at or below every
+               corner, so all four are above it and the case below skips
+               it as full.  The +1 therefore saves an iteration and does
+               not decide anything -- which is not what the first version
+               of this comment claimed, and the mutation that drops it
+               survived the suite for exactly that reason.  What stops a
+               shared edge being drawn twice is the code == 15 test, not
+               this. */
+            kmin = floor((cmin - c->base) / c->interval) + 1.0;
+            kmax = floor((cmax - c->base) / c->interval);
+
+            /* Counted, not walked.
+             *
+             * `for (k = kmin; k <= kmax; k += 1.0)` is the obvious loop and
+             * it does not terminate for every input this function accepts:
+             * :contour base 1e300 with an interval of one puts kmin and
+             * kmax at -1e300, where adding one changes nothing, so the
+             * condition holds for ever.  A base that large is nonsense and
+             * a viewer that hangs on nonsense is still a viewer that hangs.
+             * The count is an integer and the level is computed from it, so
+             * the loop ends whatever the arithmetic does to the values. */
+            span = kmax - kmin;
+            if (!(span >= 0.0)) continue;             /* NaN base or worse */
+            if (span > (double)SC_CONTOUR_MAX) continue;
+            nlev = (int)span;
+
+            for (li = 0; li <= nlev; li++) {
+                double k = kmin + (double)li;
+                double level = c->base + k * c->interval;
+                int    code = 0, strong = 0;
+                double tx0, tx1, ty0, ty1;
+
+                if (a >= level) code |= 1;
+                if (b >= level) code |= 2;
+                if (e >= level) code |= 4;
+                if (d >= level) code |= 8;
+                if (code == 0 || code == 15) continue;
+
+                if (c->index_every > 1) {
+                    /* fmod rather than the operator: the level index is a
+                       double because a raster of counts against a small
+                       interval overflows every integer type, and a
+                       negative index has to land on the same lines a
+                       positive one does. */
+                    double m = fmod(k, (double)c->index_every);
+
+                    if (m < 0.0) m += (double)c->index_every;
+                    strong = (m < 0.5);
+                }
+
+                /* Crossings on the four edges, as fractions along them. */
+                tx0 = cross(a, b, level);        /* top    */
+                ty1 = cross(b, e, level);        /* right  */
+                tx1 = cross(d, e, level);        /* bottom */
+                ty0 = cross(a, d, level);        /* left   */
+
+                #define P_TOP    x0 + stepx * tx0, y0
+                #define P_RIGHT  x1,               y0 + stepy * ty1
+                #define P_BOT    x0 + stepx * tx1, y1
+                #define P_LEFT   x0,               y0 + stepy * ty0
+
+                switch (code) {
+                case 1: case 14: segment(img, P_LEFT,  P_TOP,   strong); break;
+                case 2: case 13: segment(img, P_TOP,   P_RIGHT, strong); break;
+                case 3: case 12: segment(img, P_LEFT,  P_RIGHT, strong); break;
+                case 4: case 11: segment(img, P_RIGHT, P_BOT,   strong); break;
+                case 6: case  9: segment(img, P_TOP,   P_BOT,   strong); break;
+                case 7: case  8: segment(img, P_LEFT,  P_BOT,   strong); break;
+                /* The two ambiguous cases.  The centre decides which pair
+                   of corners is joined; the mean of the four is the
+                   standard estimate of it, and the one choice that cannot
+                   produce two segments that cross. */
+                case 5:
+                    if (mid >= level) {
+                        segment(img, P_LEFT, P_TOP,   strong);
+                        segment(img, P_RIGHT, P_BOT,  strong);
+                    } else {
+                        segment(img, P_LEFT, P_BOT,   strong);
+                        segment(img, P_TOP,  P_RIGHT, strong);
+                    }
+                    break;
+                case 10:
+                    if (mid >= level) {
+                        segment(img, P_LEFT, P_BOT,   strong);
+                        segment(img, P_TOP,  P_RIGHT, strong);
+                    } else {
+                        segment(img, P_LEFT, P_TOP,   strong);
+                        segment(img, P_RIGHT, P_BOT,  strong);
+                    }
+                    break;
+                default: break;
+                }
+
+                #undef P_TOP
+                #undef P_RIGHT
+                #undef P_BOT
+                #undef P_LEFT
             }
-            if (!crossed && row[x + 1] == row[x + 1]) {
-                b2 = band_of(row[x + 1], c->base, c->interval);
-                if (b2 != b) { crossed = 1; level = b > b2 ? b : b2; }
-            }
-            if (!crossed) continue;
-
-            if (c->index_every > 1) {
-                /* fmod rather than the operator, because the level is a
-                   double for the reason band_of gives, and because a
-                   negative level has to land on the same lines a positive
-                   one does. */
-                double m = fmod(level, (double)c->index_every);
-
-                if (m < 0.0) m += (double)c->index_every;
-                strong = (m < 0.5);
-            }
-            mark(img, x, y, strong);
         }
     }
 

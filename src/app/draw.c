@@ -1267,7 +1267,14 @@ void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
         field_add(&fs, 1, "-- LOOK --");
         field_add(&fs, 4, "hjkl range, D spread, L leaves");
     }
-    if (a->contour_said) field_add(&fs, 1, "contour interval too fine");
+    /* Two refusals, two remedies, so two sentences: a coarser interval
+       for one and a closer view for the other.  One word for both --
+       "contours off" -- was the first draft and left somebody
+       pressing = wondering what they had broken. */
+    if (a->contour_said == -1)
+        field_add(&fs, 1, "contour interval too fine");
+    else if (a->contour_said == -2)
+        field_add(&fs, 1, "contours need a closer view");
     if (a->grid_said)    field_add(&fs, 1, "grid spacing too fine");
     field_add(&fs, 0, "%s = %s", ro.coord, valtxt);
     if (a->ternary && a->nds > 2)
@@ -1617,14 +1624,41 @@ static void draw_marks(sc_app *a, const float *vals)
         c.base = a->contour_base;
         c.interval = contour_interval(a);
         c.index_every = a->contour_index;
+        /* The sample lattice, in framebuffer pixels.  The overlay marches
+           samples rather than pixels and cannot ask the view for them, so
+           the step and the first sample centre are handed over: the step
+           is pixels per sample on each axis, and the origin is the centre
+           of the sample the top-left pixel falls in -- which is usually
+           left of and above the image, and the overlay allows for it. */
+        {
+            double col, row;
+
+            c.stepx = a->view.scale > 0.0 ? 1.0 / a->view.scale : 0.0;
+            c.stepy = sc_view_scale_y(&a->view) > 0.0
+                    ? 1.0 / sc_view_scale_y(&a->view) : 0.0;
+            sc_view_to_raster(&a->view, 0.0, 0.0, &col, &row);
+            sc_view_to_screen(&a->view, floor(col) + 0.5, floor(row) + 0.5,
+                              &c.ox, &c.oy);
+        }
         /* Recorded rather than announced.  A message repeated every frame
            cannot be read and buries whatever else the status line had to
            say; a field that is present while the condition is and gone when
            it is not says the same thing and stops saying it by itself. */
-        a->contour_said = (sc_draw_contours(&a->img, vals, &c) < 0);
-        if (a->contour_said)
+        /* Recorded rather than announced.  A message repeated every frame
+           cannot be read and buries whatever else the status line had to
+           say; a field that is present while the condition is and gone
+           when it is not says the same thing and stops saying it by
+           itself.  Two conditions now, and they want different words: too
+           many levels is answered with a coarser interval, too far out is
+           answered by zooming in. */
+        a->contour_said = sc_draw_contours(&a->img, vals, &c);
+        if (a->contour_said == -1)
             sc_log("contour: interval %g refused over range %g..%g",
                    c.interval, a->vmin, a->vmax);
+        else if (a->contour_said == -2)
+            sc_log("contour: %.2gx%.2g px per sample, under the %d a line "
+                   "needs to mean anything", c.stepx, c.stepy,
+                   SC_CONTOUR_MIN_PX);
     }
 
     if (a->grid) {

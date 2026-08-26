@@ -33,6 +33,8 @@
 #include <string.h>
 
 #include "geo/geo.h"
+#include "terminal/term.h"
+#include "util/log.h"
 #include "platform/platform.h"
 #include "util/util.h"
 
@@ -167,6 +169,48 @@ void sc_session_text(sc_app *a, sc_buf *out)
         if (!m->set || c == '\'') continue;
         emit_view(out, a, m->cx, m->cy, m->scale);
         sc_buf_printf(out, "mark %c\n", c);
+    }
+
+    /* How it is being drawn, where the user said so.
+     *
+     * These were left out on the grounds that they belong to the terminal
+     * rather than to the arrangement, and for the automatic choices that
+     * is right: a session written under WezTerm, where iterm is chosen by
+     * measurement, would force iterm on Windows Terminal, where it draws
+     * nothing at all.  Reopening on the same terminal re-derives the same
+     * answer, so nothing is lost by leaving a measurement out.
+     *
+     * A setting the user typed is different.  :gfx sextant is a decision
+     * -- often taken because the automatic answer looked wrong -- and
+     * losing it on reload means making it again every morning.  So what
+     * was chosen is written and what was detected is detected again,
+     * which is the same picture on the same terminal and an honest
+     * request on any other.  A backend that cannot draw where the session
+     * lands still says so, the way :gfx always has.
+     *
+     * :log likewise: it names a file this program is allowed to write,
+     * and a session that turns diagnostics back on is a session that was
+     * being debugged. */
+    if (a->gfx_explicit && a->gfx && a->gfx->name)
+        sc_buf_printf(out, "gfx %s\n", a->gfx->name);
+    if (a->cfg_cell_w > 0 && a->cfg_cell_h > 0)
+        sc_buf_printf(out, "cell %dx%d\n", a->cfg_cell_w, a->cfg_cell_h);
+    if (sc_term_colors_forced()) {
+        static const char *const DEPTH[] = { "true", "256", "16" };
+        int d = sc_term_colors();
+
+        if (d >= 0 && d < 3) sc_buf_printf(out, "colors %s\n", DEPTH[d]);
+    }
+    if (sc_log_path()) sc_buf_printf(out, "log %s\n", sc_log_path());
+
+    /* Where the readout points, when it was aimed rather than left in the
+       middle.  A probe is somebody's question about one sample, and it
+       survives the view moving, so it survives the session too. */
+    if (a->probe_from_mouse) {
+        double col, row;
+
+        sc_view_to_raster(&a->view, a->probe_sx, a->probe_sy, &col, &row);
+        sc_buf_printf(out, "probe %.17g %.17g\n", col, row);
     }
 
     /* A fitted view is written as its intent, not its number.  The number

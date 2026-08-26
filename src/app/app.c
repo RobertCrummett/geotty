@@ -2497,6 +2497,12 @@ static int cmd_picture(sc_app *a, const char *verb, const char *rest)
             return -1;
         }
         sc_term_force_cell(&a->term, (int)cw, (int)ch);
+        /* Recorded as well as applied: --cell and :cell are the same
+           decision by two routes, and only one of them was being
+           remembered -- so a session written after :cell came back with
+           the terminal's own cell and a picture at a different scale. */
+        a->cfg_cell_w = (int)cw;
+        a->cfg_cell_h = (int)ch;
         sync_cell_size(a);
         a->dirty = 1;
         status(a, "cell %dx%d", (int)cw, (int)ch);

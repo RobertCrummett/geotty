@@ -8,6 +8,26 @@ frame.
 """
 SOURCE = 'src/app/session.c'
 MUTATIONS = [
+    ('the chosen backend left out of the session',
+     '''    if (a->gfx_explicit && a->gfx && a->gfx->name)
+        sc_buf_printf(out, "gfx %s\\n", a->gfx->name);
+''',
+     ''),
+
+    ('every backend written, including the ones merely measured',
+     'if (a->gfx_explicit && a->gfx && a->gfx->name)',
+     'if (a->gfx && a->gfx->name)'),
+
+    ('a depth that was only detected written as though it were asked for',
+     '    if (sc_term_colors_forced()) {',
+     '    if (1) {'),
+
+    ('the probe left behind',
+     '''        sc_view_to_raster(&a->view, a->probe_sx, a->probe_sy, &col, &row);
+        sc_buf_printf(out, "probe %.17g %.17g\\n", col, row);
+''',
+     '        (void)col; (void)row;'),
+
     ('a fitted view written as its number',
      '''        sc_buf_printf(out, "fit\\n");
     else

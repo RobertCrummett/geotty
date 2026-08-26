@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "app/app.h"
+#include "fixtures.h"
 #include "app/help.h"
 #include "app/internal.h"
 #include "data/rvr.h"
@@ -176,6 +177,7 @@ static int  frame_same(const sc_image *x, const sc_image *y);
 
 #define TMPFILE2 "scintilla_test_interaction2.rvr"
 #define TMPFILE3 "scintilla_test_interaction3.rvr"
+#define TMPTIF   "scintilla_test_interaction.tif"
 
 /* Two surveys of overlapping ground at different resolutions -- which is what
    two epochs of the same area actually look like -- opened together. */
@@ -9793,6 +9795,212 @@ static void test_layer_mode(void)
     sc_app_close(&a);
 }
 
+/* How it is being drawn is part of the session, where it was chosen.
+ *
+ * :gfx, :cell and :colors were left out on the grounds that they belong
+ * to the terminal.  For an automatic choice that is right -- forcing
+ * iterm into Windows Terminal draws nothing at all -- but a setting the
+ * user typed is a decision, and losing it meant taking it again every
+ * morning.  Reported from use.
+ *
+ * :cell had a second fault behind the first: it forced the cell on the
+ * terminal and never recorded that it had, so there was nothing for the
+ * session to write even once it started asking.
+ */
+static void test_session_keeps_the_drawing(void)
+{
+    sc_app a;
+    sc_buf t;
+
+    sc_test_group("a session keeps how it was drawn");
+
+    write_ramp(TMPFILE, 64, 64);
+    if (open_app(&a) != 0) return;
+    memset(&t, 0, sizeof t);
+
+    /* open_app names a backend, so this session has one to keep. */
+    sc_session_text(&a, &t);
+    CHECK(strstr((char *)t.data, "gfx ansi") != NULL);
+
+    /* A cell chosen by hand is remembered as one, which is what the
+       serialiser reads and what a resize applies. */
+    CHECK(a.cfg_cell_w == 0 && a.cfg_cell_h == 0);
+    CHECK(sc_app_command(&a, "cell 12x24") == 0);
+    CHECK(a.cfg_cell_w == 12 && a.cfg_cell_h == 24);
+    sc_buf_clear(&t);
+    sc_session_text(&a, &t);
+    CHECK(strstr((char *)t.data, "cell 12x24") != NULL);
+
+    /* A depth asked for is kept; one merely detected is not. */
+    CHECK(strstr((char *)t.data, "colors ") == NULL);
+    CHECK(sc_app_command(&a, "colors 16") == 0);
+    sc_buf_clear(&t);
+    sc_session_text(&a, &t);
+    CHECK(strstr((char *)t.data, "colors 16") != NULL);
+
+    /* An aimed probe is kept; one left in the middle is not. */
+    CHECK(sc_app_command(&a, "probe 12 34") == 0);
+    sc_buf_clear(&t);
+    sc_session_text(&a, &t);
+    CHECK(strstr((char *)t.data, "probe 12 34") != NULL);
+    CHECK(sc_app_command(&a, "probe centre") == 0);
+    sc_buf_clear(&t);
+    sc_session_text(&a, &t);
+    CHECK(strstr((char *)t.data, "probe ") == NULL);
+
+    /* And all of it is what :q measures: the serialiser is the dirty
+       test, so a setting that is written is a setting that is guarded. */
+    sc_session_baseline(&a);
+    CHECK(!sc_session_dirty(&a));
+    CHECK(sc_app_command(&a, "colors 256") == 0);
+    CHECK(sc_session_dirty(&a));
+
+    sc_buf_free(&t);
+    sc_app_close(&a);
+
+    /* And a backend nobody named stays out.  Without this the check above
+       passes whether the guard is there or not -- every app it opens has
+       an explicit backend, so writing all of them and writing only the
+       chosen ones look identical.  The distinction is the whole point:
+       an automatic choice is a measurement of this terminal, and forcing
+       it on the next one is how a session breaks somewhere else. */
+    {
+        sc_app b;
+        sc_app_config cfg;
+        char   err[256] = {0};
+        sc_buf u;
+
+        memset(&cfg, 0, sizeof cfg);
+        cfg.path = TMPFILE;
+        cfg.gfx_name = NULL;              /* let it choose */
+        cfg.cmap_name = "gray";
+        cfg.cache_bytes = 1u << 20;
+        cfg.cols = 80;
+        cfg.rows = 25;
+        cfg.workers = -1;
+        if (sc_app_open(&b, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+        CHECK(b.gfx_explicit == 0);
+        memset(&u, 0, sizeof u);
+        sc_session_text(&b, &u);
+        CHECK(strstr((char *)u.data, "gfx ") == NULL);
+
+        /* Named by hand, it appears -- same app, same terminal, so only
+           the naming can account for the difference. */
+        CHECK(sc_app_command(&b, "gfx ansi") == 0);
+        sc_buf_clear(&u);
+        sc_session_text(&b, &u);
+        CHECK(strstr((char *)u.data, "gfx ansi") != NULL);
+
+        sc_buf_free(&u);
+        sc_app_close(&b);
+    }
+}
+
+/* The band commands, on a dataset that actually has two.
+ *
+ * .rvr stores one band and always has, and the GeoTIFF builder is private
+ * to test_tiff.c, so until now nothing here opened a multi-band raster:
+ * what :band does to the undo stacks and to a difference rested on
+ * reading the code.  REVIEW.md recorded that as open.  fixtures.h lends
+ * the builder rather than copying it.
+ *
+ * The second band is -v - 1000 wherever the first has a reading, so a
+ * reader quietly answering band 0 for both is caught by the numbers
+ * rather than by a count that could be right for the wrong reason.
+ */
+static void test_bands_interactively(void)
+{
+    sc_app a;
+    sc_app_config cfg;
+    char   err[256] = {0};
+    double v1, v2;
+
+    sc_test_group("bands");
+
+    if (fixture_two_band_tiff(TMPTIF) != 0) {
+        printf("  could not write the fixture\n");
+        CHECK(0);
+        return;
+    }
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.path = TMPTIF;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+        printf("  open said: %s\n", err);
+        CHECK(0);
+        sc_file_remove(TMPTIF);
+        return;
+    }
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+
+    CHECK(a.raster->nbands == 2);
+    CHECK(a.raster->band == 0);
+
+    /* A value from each band, at one place, at one sample per pixel. */
+    CHECK(sc_app_command(&a, "zoom 1") == 0);
+    /* Clear of the fixture's nodata hole (x 40..55, y 8..23), so both
+       bands have a reading to compare. */
+    CHECK(sc_app_command(&a, "probe 10 30") == 0);
+    sc_app_render(&a);
+    { sc_readout ro; probe_readout(&a, 1, &ro); CHECK(ro.have_value); v1 = ro.value; }
+    CHECK(sc_app_command(&a, "band 2") == 0);
+    CHECK(a.raster->band == 1);
+    sc_app_render(&a);
+    { sc_readout ro; probe_readout(&a, 1, &ro); CHECK(ro.have_value); v2 = ro.value; }
+
+    /* Not merely different: the fixture says exactly what the second band
+       is, so the check can say it too. */
+    CHECK(v1 == v1 && v2 == v2);          /* neither is nodata here */
+    CHECK(fabs(v2 - (-v1 - 1000.0)) <= 1e-3 * (fabs(v1) + 1.0));
+
+    /* Ctrl-N and Ctrl-P walk them, and wrap at the ends -- four bands of
+       a radiometric survey are a ring, not a line, and app.c says so
+       where it does the arithmetic.  Asserted here because it was
+       asserted there and nothing had ever run it. */
+    CHECK(sc_app_command(&a, "band 1") == 0);
+    keys(&a, "\x0e");                      /* Ctrl-N */
+    CHECK(a.raster->band == 1);
+    keys(&a, "\x0e");
+    CHECK(a.raster->band == 0);           /* round again */
+    keys(&a, "\x10");                      /* Ctrl-P */
+    CHECK(a.raster->band == 1);
+    keys(&a, "\x10");
+    CHECK(a.raster->band == 0);
+
+    /* Out of range is refused and changes nothing. */
+    CHECK(sc_app_command(&a, "band 3") != 0);
+    CHECK(a.raster->band == 0);
+    CHECK(sc_app_command(&a, "band 0") != 0);
+    CHECK(a.raster->band == 0);
+
+    /* The undo stacks go, and stay gone: a snapshot pairs the old band's
+       range with data it no longer describes.  Documented in :h undo; it
+       had never been measured. */
+    keys(&a, "c");                        /* something undoable */
+    CHECK(a.n_undo > 0);
+    CHECK(sc_app_command(&a, "band 2") == 0);
+    CHECK(a.n_undo == 0);
+    CHECK(a.n_redo == 0);
+
+    /* And the range came from the band now showing, not from the one
+       before it -- the two bands do not share a range. */
+    {
+        double lo2 = a.vmin, hi2 = a.vmax;
+
+        CHECK(sc_app_command(&a, "band 1") == 0);
+        CHECK(a.vmin != lo2 || a.vmax != hi2);
+    }
+
+    sc_app_close(&a);
+    sc_file_remove(TMPTIF);
+}
+
 /* A layer nowhere near the others says so.
  *
  * Two surveys a thousand kilometres apart stack into a picture of one of
@@ -13286,6 +13494,8 @@ void sc_tests_interaction(void)
     test_layers();
     test_layer_mode();
     test_layers_adrift();
+    test_bands_interactively();
+    test_session_keeps_the_drawing();
     test_path_completion();
     test_quit_guards_the_session();
     test_ternary();
