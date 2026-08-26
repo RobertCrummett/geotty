@@ -436,6 +436,61 @@ The line stays. It is what keeps that invariant local to `split_cell` instead
 of something the emitter has to know, and it costs one comparison. But it is
 a guard, not a case that happens, and it now says so.
 
+### The bands are uneven, measured, and there is a font size that fixes it
+
+The oldest surviving explanation for the sextant complaint was that a 2×3
+subdivision of a character cell whose height is not a multiple of three has to
+be rounded, so one band is short in every cell at every zoom. It was argued
+from arithmetic and never measured, and the arithmetic was written down wrong.
+
+Now measured. One row of each single-band glyph — `U+1FB00` inks the top
+third, `U+1FB03` the middle, `U+1FB0F` the bottom — photographed in WezTerm
+and the ink counted scanline by scanline:
+
+| cell height | 18 | 20 | 22 | 24 | 28 | 39 | 43 |
+|---|---|---|---|---|---|---|---|
+| sextant bands | 6/6/6 | 7/7/6 | 8/7/7 | 8/8/8 | 10/9/9 | 13/13/13 | 15/14/14 |
+| even? | ✓ | | | ✓ | | ✓ | |
+
+Seven font sizes, all three remainders. **The remainder goes to the earliest
+bands** — but that order is the terminal's choice and another may round the
+other way. The *sizes* are not a choice: twenty pixels cannot be three equal
+bands whoever draws it.
+
+At a 20-pixel cell the short band is **a seventh under** its neighbours, and
+that error repeats in every cell down the screen. rv renders on the assumption
+of equal thirds, so within each cell the picture is stretched and squeezed by
+up to a pixel, in a pattern with the period of the character grid. That is a
+subtly uneven grid, and it is the mechanism that survives.
+
+**And there is a remedy the user can apply today: a font size whose cell
+height is a multiple of three.** At 18, 24 and 39 the bands came out exactly
+equal. `:stats` says what the cell is.
+
+#### What rv says now
+
+The warning used to be `a cell of 10x20 does not divide 2x3 -- uneven rows`.
+It now names the sizes, because the sizes are the part that is true in every
+terminal:
+
+    sextant: a 10x20 cell gives rows 7/7/6, not thirds
+    quadrant: a 9x21 cell gives cols 5/4, rows 11/10
+
+`test_cell_does_not_divide` checks the sizes rather than the word "uneven",
+over six cell shapes and three backends, and requires silence — no `/` in the
+message at all — where the grid divides exactly.
+
+#### A comment that was wrong for as long as it existed
+
+The code beside that message said a 10×20 cell gives sextants **7/6/7**, with
+the middle band short. It gives 7/7/6. Nobody had measured it; the number had
+been derived, badly, and then quoted in the help text and in this file.
+
+Worth recording because it is the third kind of wrong claim this
+investigation has turned up, after a comment that argued from a real
+measurement of a *different* thing (the readout's ulp) and a test whose oracle
+was miscounted (the sextant codepoints). All three looked like knowledge.
+
 ### Photographed at last: WezTerm draws both glyph families to one grid
 
 The half-block mechanism above is the best explanation this investigation

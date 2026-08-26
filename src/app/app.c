@@ -134,6 +134,26 @@ void probe_view(const sc_app *a, const sc_view *v,
     sc_view_to_raster(v, sx, sy, rx, ry);
 }
 
+/* "7/7/6": the sizes a run of `total` pixels comes out as when it is cut
+   into `parts`, largest first.
+ *
+   Largest first because the order is the terminal's business and the sizes
+   are not.  WezTerm gives the remainder to the earliest bands -- measured at
+   seven font sizes -- but a terminal that gave it to the last would draw the
+   same three sizes in a different order, and it is the sizes that say how
+   uneven the grid is. */
+static void split_sizes(char *out, size_t n, int total, int parts)
+{
+    int base = parts > 0 ? total / parts : total;
+    int extra = parts > 0 ? total % parts : 0;
+    size_t at = 0;
+    int i;
+
+    for (i = 0; i < parts && at < n; i++)
+        at += (size_t)snprintf(out + at, at < n ? n - at : 0, "%s%d",
+                               i ? "/" : "", base + (i < extra ? 1 : 0));
+}
+
 /* ------------------------------------------------------------------ modes */
 
 /* What each kind of survey wants by default.
@@ -2234,8 +2254,23 @@ static int cmd_session(sc_app *a, const char *verb, const char *rest)
            that the grid does not divide has to be rounded -- so one row or
            column of subpixels comes out a pixel short of its neighbours, in
            every cell, at every zoom.  On the common 10x20 a sextant's thirds
-           are 7/6/7 and the middle band is fourteen per cent short; on a 9x21
-           it is the columns, 5/4, which is twenty.
+           are 7/7/6 and the short band is fourteen per cent under its
+           neighbours; on a 9x21 it is the columns, 5/4, which is twenty.
+         *
+           Those sizes are measured, not derived.  Photographed in WezTerm at
+           seven font sizes -- one row of each single-band glyph, the ink
+           counted:
+
+               cell   18   20   22   24   28   39   43
+               bands  6/6/6 7/7/6 8/7/7 8/8/8 10/9/9 13/13/13 15/14/14
+
+           The remainder goes to the earliest bands there, but that order is
+           the terminal's business and another may round the other way.  The
+           *sizes* are not: a height of twenty cannot be three equal bands
+           whoever draws it.  So the message below names the sizes and not
+           which band gets which, which is the part that is true everywhere.
+           An earlier version of this comment said 7/6/7 for a 10x20 cell,
+           which was nobody's measurement.
          *
            Said for whichever backend is asked for, because it is not a
            property of any one of them: a 10x20 cell divides 2x2 exactly and
@@ -2251,13 +2286,21 @@ static int cmd_session(sc_app *a, const char *verb, const char *rest)
         {
             int uw = g->cell_w > 1 && a->term.cell_w % g->cell_w != 0;
             int uh = g->cell_h > 1 && a->term.cell_h % g->cell_h != 0;
+            char cols[32], rows[32];
 
-            if (uw || uh)
-                status(a, "%s: a cell of %dx%d does not divide %dx%d -- "
-                          "uneven %s", g->name, a->term.cell_w, a->term.cell_h,
-                       g->cell_w, g->cell_h,
-                       uw && uh ? "rows and columns" : uw ? "columns"
-                                                          : "rows");
+            split_sizes(cols, sizeof cols, a->term.cell_w, g->cell_w);
+            split_sizes(rows, sizeof rows, a->term.cell_h, g->cell_h);
+
+            if (uw && uh)
+                status(a, "%s: a %dx%d cell gives cols %s, rows %s",
+                       g->name, a->term.cell_w, a->term.cell_h, cols, rows);
+            else if (uw)
+                status(a, "%s: a %dx%d cell gives cols %s, not halves",
+                       g->name, a->term.cell_w, a->term.cell_h, cols);
+            else if (uh)
+                status(a, "%s: a %dx%d cell gives rows %s, not %s",
+                       g->name, a->term.cell_w, a->term.cell_h, rows,
+                       g->cell_h == 3 ? "thirds" : "halves");
             else
                 status(a, "gfx %s", g->name);
         }
