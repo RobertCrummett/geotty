@@ -19,6 +19,10 @@
 
 #define SC_NMARKS 128
 
+/* Lines kept at the `:` prompt.  More than anybody scrolls back through by
+   hand, and small enough that the array is not worth allocating. */
+#define SC_NHISTORY 64
+
 /* How many status messages are kept for :messages.  A screenful and a bit --
    enough to see what went past while you were looking at the picture, and
    small enough to be a fixed array. */
@@ -306,6 +310,25 @@ typedef struct {
     int  normal_depth;   /* :normal running keys, to stop a loop  */
     char cmdline[128];
     int  cmdlen;
+
+    /* What has been typed at the `:` prompt, newest last.
+     *
+     * In memory only, and gone when rv exits.  A history file would be the
+     * third thing this program writes, and the rule about what it may write
+     * is one of the few that has never bent: a picture of a session and a
+     * log of one, nothing else.  Somebody who wants a command to survive the
+     * session has a shell history already, because that is where --cmd is
+     * typed.
+     *
+     * `hist_at` is where the walk has got to, and equals `nhist` when no
+     * walk is in progress -- one past the end, meaning "what is being typed
+     * now".  `hist_seed` is what had been typed when the walk started, so
+     * that walking back down past the newest entry returns it rather than an
+     * empty line, and so that Up filters on it the way vim does. */
+    char hist_line[SC_NHISTORY][128];
+    int  hist_n;
+    int  hist_at;
+    char hist_seed[128];
 
     sc_mark marks[SC_NMARKS];
 

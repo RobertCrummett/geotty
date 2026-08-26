@@ -757,6 +757,7 @@ static int open_help(sc_app *a, const char *topic)
 }
 
 static void handle_char(sc_app *a, int ch, int mods);
+static void enter_cmdline(sc_app *a);
 static void handle_event(sc_app *a, const sc_input_event *ev);
 /* Defined beside the automatic backend choice, because it is the same
    evidence read the other way round. */
@@ -2843,13 +2844,26 @@ static void handle_char(sc_app *a, int ch, int mods)
         break;
 
     case ':':
-        a->cmd_mode = 1;
-        a->cmdlen = 0;
-        a->cmdline[0] = 0;
+        enter_cmdline(a);
         break;
 
     default: break;
     }
+}
+
+/* Opens the `:` prompt.  Two keys reach it -- `:` in normal mode and `:`
+   with a selection up -- and they were the same three assignments twice.
+ *
+   Clearing the history walk is the part that is not obvious: without it the
+   first Up of a session recalls the second-newest line rather than the
+   newest, because hist_at is left wherever the previous prompt stopped. */
+static void enter_cmdline(sc_app *a)
+{
+    a->cmd_mode = 1;
+    a->cmdlen = 0;
+    a->cmdline[0] = 0;
+    a->hist_at = a->hist_n;
+    a->hist_seed[0] = 0;
 }
 
 /* The `:` history: what Up and Down walk through.
@@ -2862,26 +2876,29 @@ static void handle_char(sc_app *a, int ch, int mods)
  * `dir` is -1 for Up and +1 for Down.  Returns 1 if the line changed. */
 static int hist_walk(sc_app *a, int dir)
 {
-    size_t seed = strlen(a->hist_seed);
     int    i = a->hist_at;
+    size_t seed;
 
     /* The first Up remembers what was being typed, so Down can give it back
-       and so there is something to filter on. */
-    if (a->hist_at == a->nhist)
+       and so there is something to filter on.  Before the length is taken,
+       not after: reading it first filtered on the *previous* walk's seed and
+       let every line through on the first Up of a prompt. */
+    if (a->hist_at == a->hist_n)
         snprintf(a->hist_seed, sizeof a->hist_seed, "%s", a->cmdline);
+    seed = strlen(a->hist_seed);
 
     for (;;) {
         i += dir;
         if (i < 0) return 0;                    /* nothing older matches */
-        if (i >= a->nhist) {                    /* back to what was typed */
-            a->hist_at = a->nhist;
+        if (i >= a->hist_n) {                    /* back to what was typed */
+            a->hist_at = a->hist_n;
             snprintf(a->cmdline, sizeof a->cmdline, "%s", a->hist_seed);
             a->cmdlen = (int)strlen(a->cmdline);
             return 1;
         }
-        if (strncmp(a->hist[i], a->hist_seed, seed) == 0) {
+        if (strncmp(a->hist_line[i], a->hist_seed, seed) == 0) {
             a->hist_at = i;
-            snprintf(a->cmdline, sizeof a->cmdline, "%s", a->hist[i]);
+            snprintf(a->cmdline, sizeof a->cmdline, "%s", a->hist_line[i]);
             a->cmdlen = (int)strlen(a->cmdline);
             return 1;
         }
@@ -2898,14 +2915,14 @@ static void hist_add(sc_app *a, const char *line)
     int i;
 
     if (!*line) return;
-    if (a->nhist > 0 && strcmp(a->hist[a->nhist - 1], line) == 0) return;
-    if (a->nhist == SC_NHISTORY) {
+    if (a->hist_n > 0 && strcmp(a->hist_line[a->hist_n - 1], line) == 0) return;
+    if (a->hist_n == SC_NHISTORY) {
         for (i = 1; i < SC_NHISTORY; i++)
-            memcpy(a->hist[i - 1], a->hist[i], sizeof a->hist[0]);
-        a->nhist--;
+            memcpy(a->hist_line[i - 1], a->hist_line[i], sizeof a->hist_line[0]);
+        a->hist_n--;
     }
-    snprintf(a->hist[a->nhist], sizeof a->hist[0], "%s", line);
-    a->nhist++;
+    snprintf(a->hist_line[a->hist_n], sizeof a->hist_line[0], "%s", line);
+    a->hist_n++;
 }
 
 static void handle_cmdline(sc_app *a, const sc_input_event *ev)
@@ -2921,7 +2938,7 @@ static void handle_cmdline(sc_app *a, const sc_input_event *ev)
                 a->cmd_mode = 0;      /* backspace off an empty prompt */
                 return;
             }
-            a->hist_at = a->nhist;      /* the walk is over; see hist_walk */
+            a->hist_at = a->hist_n;      /* the walk is over; see hist_walk */
             /* One character, not one byte: a continuation byte on its own is
                not something the user typed and not something they can see. */
             while (a->cmdlen > 0) {
@@ -2934,7 +2951,7 @@ static void handle_cmdline(sc_app *a, const sc_input_event *ev)
         if (ev->ch == SC_K_UP || ev->ch == SC_K_DOWN) {
             if (!hist_walk(a, ev->ch == SC_K_UP ? -1 : 1) &&
                 ev->ch == SC_K_UP)
-                status(a, a->nhist ? "no earlier command starts with %s"
+                status(a, a->hist_n ? "no earlier command starts with %s"
                                    : "nothing has been typed here yet",
                        a->hist_seed);
             return;
@@ -2994,7 +3011,7 @@ static void handle_cmdline(sc_app *a, const sc_input_event *ev)
             enc[n++] = (char)(0x80 | ((cp >> 6) & 0x3f));
             enc[n++] = (char)(0x80 | (cp & 0x3f));
         }
-        a->hist_at = a->nhist;          /* editing ends the walk */
+        a->hist_at = a->hist_n;          /* editing ends the walk */
         if (a->cmdlen + n < (int)sizeof a->cmdline) {
             memcpy(a->cmdline + a->cmdlen, enc, (size_t)n);
             a->cmdlen += n;
@@ -3148,7 +3165,7 @@ static void help_key(sc_app *a, int ch, int mods)
        third topic did the same dance again.  Vim keeps you in the help
        buffer for the same reason.  The command line is drawn over the
        manual's footer while it is being typed. */
-    case ':': a->cmd_mode = 1; a->cmdlen = 0; a->cmdline[0] = 0; break;
+    case ':': enter_cmdline(a); break;
     default:  break;
     }
     a->count = 0;

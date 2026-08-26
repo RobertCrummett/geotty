@@ -3028,7 +3028,7 @@ static void test_readout_matches_the_picture(void)
                     }
                     compared++;
                     off = fabs(ro.value - (double)want);
-                    if (off > 2.0 * stride + 1e-6)
+                    if (!(off <= 2.0 * stride + 1e-6))
                         printf("  %s step %d pixel %d,%d: picture %g, "
                                "readout %g -- %g samples apart\n",
                                BACKENDS[b], z, px, py, (double)want,
@@ -7809,6 +7809,141 @@ done:
     sc_file_remove(BANDBASE);
 }
 
+/* The `:` prompt remembers what has been typed at it.
+ *
+ * Vim's rule, because it is the one that stops a long history being useless:
+ * Up finds the newest line that *starts with what has been typed*, so `:c`
+ * then Up walks the colormaps rather than everything.  With nothing typed
+ * every line matches and it is a plain walk back.
+ *
+ * The history is in memory and dies with the session.  A history file would
+ * be the third thing this program writes and the rule about what it may
+ * write -- a picture of a session and a log of one -- is one of the few that
+ * has never bent.
+ *
+ * Two off-by-ones were found here by trying it rather than by reading it,
+ * and both are the kind that leave the feature looking as though it works:
+ * the seed's length was taken before the seed was set, so the first Up of a
+ * prompt filtered on the *previous* prompt's text and let everything
+ * through; and `:` did not reset the walk, so the first Up of a session
+ * recalled the second-newest line.
+ */
+/* Leaves the prompt without running the line.
+ *
+ * Escape does this for a person, and cannot do it here: a lone Escape is
+ * ambiguous until a pause resolves it, and a test feeding bytes has no pause
+ * to offer.  run_keys has the same problem and solves it by supplying the
+ * end of one; here the three fields are plainer than the machinery. */
+static void abandon_cmdline(sc_app *a)
+{
+    a->cmd_mode = 0;
+    a->cmdlen = 0;
+    a->cmdline[0] = 0;
+}
+
+static void test_command_history(void)
+{
+    sc_app a;
+
+    sc_test_group("the : prompt remembers");
+
+    if (open_app(&a) != 0) return;
+
+    /* Nothing typed yet: Up has nothing to give and says so rather than
+       leaving the prompt looking broken. */
+    keys(&a, ":");
+    CHECK(a.cmd_mode == 1);
+    keys(&a, "\x1b[A");
+    CHECK(a.cmdline[0] == 0);
+    CHECK(strstr(a.status, "nothing has been typed") != NULL);
+    abandon_cmdline(&a);
+
+    keys(&a, ":cmap magma\r");
+    keys(&a, ":cmap gray\r");
+    keys(&a, ":bar on\r");
+    CHECK(strcmp(a.cmap->name, "gray") == 0);
+
+    /* One Up is the newest, two is the one before it. */
+    keys(&a, ":");
+    keys(&a, "\x1b[A");
+    CHECK(strcmp(a.cmdline, "bar on") == 0);
+    keys(&a, "\x1b[A");
+    CHECK(strcmp(a.cmdline, "cmap gray") == 0);
+    keys(&a, "\x1b[A");
+    CHECK(strcmp(a.cmdline, "cmap magma") == 0);
+    /* And past the oldest it stays put rather than wrapping or emptying. */
+    keys(&a, "\x1b[A");
+    CHECK(strcmp(a.cmdline, "cmap magma") == 0);
+    /* Down walks back towards what was being typed. */
+    keys(&a, "\x1b[B");
+    CHECK(strcmp(a.cmdline, "cmap gray") == 0);
+    abandon_cmdline(&a);
+
+    /* A prefix filters, and the filter is the whole point: `:cmap` must not
+       offer `bar on`. */
+    keys(&a, ":cmap");
+    keys(&a, "\x1b[A");
+    CHECK(strcmp(a.cmdline, "cmap gray") == 0);
+    keys(&a, "\x1b[A");
+    CHECK(strcmp(a.cmdline, "cmap magma") == 0);
+    keys(&a, "\r");
+    CHECK(strcmp(a.cmap->name, "magma") == 0);
+
+    /* A prefix nothing starts with leaves the line alone and says why.
+       Silently emptying it, or offering an unrelated command, are the two
+       ways this goes wrong and both look like the history is broken. */
+    keys(&a, ":zzz");
+    a.status[0] = 0;
+    keys(&a, "\x1b[A");
+    CHECK(strcmp(a.cmdline, "zzz") == 0);
+    CHECK(strstr(a.status, "no earlier command starts with zzz") != NULL);
+    abandon_cmdline(&a);
+
+    /* Down past the newest match gives back what had been typed, rather
+       than an empty line -- otherwise a walk cannot be abandoned. */
+    keys(&a, ":cma");
+    keys(&a, "\x1b[A");
+    CHECK(strcmp(a.cmdline, "cmap magma") == 0);
+    keys(&a, "\x1b[B");
+    CHECK(strcmp(a.cmdline, "cma") == 0);
+    abandon_cmdline(&a);
+
+    /* Editing ends the walk: what is on the line is now what was typed, so
+       the next Up filters on that and not on the stale seed.  Here that is
+       the difference between walking the colormaps and walking everything --
+       `bar on` sits between the two `cmap` lines in the history. */
+    keys(&a, ":");
+    keys(&a, "\x1b[A");
+    CHECK(strcmp(a.cmdline, "cmap magma") == 0);
+    keys(&a, "\x7f\x7f\x7f\x7f\x7f");   /* backspace to "cmap " */
+    CHECK(strcmp(a.cmdline, "cmap ") == 0);
+    keys(&a, "\x1b[A");
+    CHECK(strcmp(a.cmdline, "cmap magma") == 0);
+    keys(&a, "\x1b[A");
+    CHECK(strcmp(a.cmdline, "cmap gray") == 0);   /* bar on was skipped */
+    abandon_cmdline(&a);
+
+    /* A line run twice in a row is kept once.  Filling the history with
+       repeats is how a history stops being worth walking. */
+    keys(&a, ":bar off\r");
+    keys(&a, ":bar off\r");
+    keys(&a, ":");
+    keys(&a, "\x1b[A");
+    CHECK(strcmp(a.cmdline, "bar off") == 0);
+    keys(&a, "\x1b[A");
+    CHECK(strcmp(a.cmdline, "cmap magma") == 0);   /* not bar off again */
+    abandon_cmdline(&a);
+
+    /* An empty line is not a command and is not remembered. */
+    keys(&a, ":\r");
+    keys(&a, ":");
+    keys(&a, "\x1b[A");
+    CHECK(strcmp(a.cmdline, "bar off") == 0);
+    abandon_cmdline(&a);
+
+    sc_app_close(&a);
+}
+
 void sc_tests_interaction(void)
 {
     write_ramp(TMPFILE, 256, 256);
@@ -7816,6 +7951,7 @@ void sc_tests_interaction(void)
     test_file_changes_under_the_viewer();
     test_bare_switches_toggle();
     test_bands_are_named();
+    test_command_history();
     test_datasets();
     test_first_layout();
     test_backend_choice();
