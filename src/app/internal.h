@@ -45,19 +45,9 @@ void save_dataset(sc_app *a);
    position in another's.  What makes two files line up. */
 void relink(sc_view *v, const sc_raster *from, const sc_raster *to);
 
-/* Grows the per-channel value buffers to `n` floats each.  Shared by the
-   difference and the ternary composite; see app.c. */
-void ensure_channels(sc_app *a, size_t n);
-
-/* Grows the value and shade buffers the hillshade draws from.  Separate from
-   the three above because the shading is not exclusive with the difference,
-   which is already using one of them for its result. */
-void ensure_shade(sc_app *a, size_t n);
-
-/* Which dataset is on the other side of the swipe, and the column the line
-   sits at. */
+/* Which dataset is on the other side of the swipe.  The column its line sits
+   at is drawing's own business and lives there. */
 int  swipe_other(const sc_app *a);
-int  swipe_column(const sc_app *a);
 
 /* Frames the whole dataset. */
 void fit_view(sc_app *a);

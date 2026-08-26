@@ -27,6 +27,60 @@
 #include "util/png.h"
 #include "util/util.h"
 
+/* ------------------------------------------------ buffers the drawing owns
+
+   These three were declared in internal.h and defined in app.c until it was
+   counted: app.c never called any of them.  A name in that header is meant to
+   be one half of this file calling the other, and a function only ever used
+   here is not that -- it is a function that was written on the wrong side.
+   Three names off the seam, which was eighteen. */
+
+/* One float per framebuffer pixel per channel, grown with the window.
+ *
+ * Shared by the difference and the ternary composite so that a window which
+ * grew while one of them was off still finds room when the other is turned
+ * on.  They are never both on, so three buffers is the most that is ever
+ * needed at once. */
+static void ensure_channels(sc_app *a, size_t n)
+{
+    if (n <= a->dcap && a->dbuf && a->dtmp && a->tbuf && a->dcov) return;
+    free(a->dbuf);
+    free(a->dtmp);
+    free(a->tbuf);
+    free(a->dcov);
+    a->dbuf = sc_xmalloc(n * sizeof *a->dbuf);
+    a->dtmp = sc_xmalloc(n * sizeof *a->dtmp);
+    a->tbuf = sc_xmalloc(n * sizeof *a->tbuf);
+    a->dcov = sc_xmalloc(n * sizeof *a->dcov);
+    a->dcap = n;
+}
+
+/* The same, for the shading: one value and one lit fraction per framebuffer
+ * pixel.
+ *
+ * Separate from the three above because the shading is not exclusive with
+ * them -- a difference can be shaded, and the difference is already using
+ * dbuf for its result -- and because it is only allocated by a session that
+ * asks for it. */
+static void ensure_shade(sc_app *a, size_t n)
+{
+    if (n <= a->shcap && a->vbuf && a->shbuf) return;
+    free(a->vbuf);
+    free(a->shbuf);
+    a->vbuf = sc_xmalloc(n * sizeof *a->vbuf);
+    a->shbuf = sc_xmalloc(n * sizeof *a->shbuf);
+    a->shcap = n;
+}
+
+static int swipe_column(const sc_app *a)
+{
+    int x = (int)(a->swipe_at * a->img.w + 0.5);
+
+    if (x < 1) x = 1;
+    if (x > a->img.w - 1) x = a->img.w - 1;
+    return x;
+}
+
 /* Folds `src` to `width` columns, breaking at spaces and keeping the
    indentation of the line being broken.
  *

@@ -218,43 +218,6 @@ static int cmp_float_asc(const void *x, const void *y)
    difference, that is the frame just composed rather than anything in a file.
    Symmetric about zero, because a signed quantity read through a diverging
    ramp must put zero in the middle or the colours lie about the sign. */
-/* One float per framebuffer pixel per channel, grown with the window.
- *
- * Shared by the difference and the ternary composite so that a window which
- * grew while one of them was off still finds room when the other is turned
- * on.  They are never both on, so three buffers is the most that is ever
- * needed at once. */
-void ensure_channels(sc_app *a, size_t n)
-{
-    if (n <= a->dcap && a->dbuf && a->dtmp && a->tbuf && a->dcov) return;
-    free(a->dbuf);
-    free(a->dtmp);
-    free(a->tbuf);
-    free(a->dcov);
-    a->dbuf = sc_xmalloc(n * sizeof *a->dbuf);
-    a->dtmp = sc_xmalloc(n * sizeof *a->dtmp);
-    a->tbuf = sc_xmalloc(n * sizeof *a->tbuf);
-    a->dcov = sc_xmalloc(n * sizeof *a->dcov);
-    a->dcap = n;
-}
-
-/* The same, for the shading: one value and one lit fraction per framebuffer
- * pixel.
- *
- * Separate from the three above because the shading is not exclusive with
- * them -- a difference can be shaded, and the difference is already using
- * dbuf for its result -- and because it is only allocated by a session that
- * asks for it. */
-void ensure_shade(sc_app *a, size_t n)
-{
-    if (n <= a->shcap && a->vbuf && a->shbuf) return;
-    free(a->vbuf);
-    free(a->shbuf);
-    a->vbuf = sc_xmalloc(n * sizeof *a->vbuf);
-    a->shbuf = sc_xmalloc(n * sizeof *a->shbuf);
-    a->shcap = n;
-}
-
 static int diff_range(sc_app *a, double plo, double phi)
 {
     enum { MAXS = 128 * 128 };
@@ -479,15 +442,6 @@ static int switch_dataset(sc_app *a, int to)
 int swipe_other(const sc_app *a)
 {
     return a->nds > 1 ? (a->cur + 1) % a->nds : a->cur;
-}
-
-int swipe_column(const sc_app *a)
-{
-    int x = (int)(a->swipe_at * a->img.w + 0.5);
-
-    if (x < 1) x = 1;
-    if (x > a->img.w - 1) x = a->img.w - 1;
-    return x;
 }
 
 /* --------------------------------------------------------------- geometry */
