@@ -311,10 +311,27 @@ int main(int argc, char **argv)
             cfg.cell_w = (int)cw;
             cfg.cell_h = (int)ch;
         } else if (strcmp(arg, "--zoom") == 0 && i + 1 < argc) {
-            cfg.zoom = atof(argv[++i]);
+            /* The same two forms :zoom takes, because an option and a
+               command that mean the same thing should read the same thing.
+               atof alone took "3:1" as three -- the wrong answer to the
+               request, silently, and three is a plausible enough scale that
+               nothing downstream would have complained. */
+            const char *v = argv[++i];
+
+            if (strchr(v, ':')) {
+                double A, B;
+
+                if (sscanf(v, "%lf : %lf", &A, &B) != 2 || A <= 0 || B <= 0) {
+                    errf("rv: --zoom wants N:1 or 1:N, both above zero\n");
+                    return 2;
+                }
+                cfg.zoom = B / A;
+            } else {
+                cfg.zoom = atof(v);
+            }
             if (!(cfg.zoom > 0.0)) {
                 errf("rv: --zoom wants raster pixels per screen "
-                     "pixel, above zero\n");
+                     "pixel, or N:1, above zero\n");
                 return 2;
             }
         } else if (strcmp(arg, "--render") == 0 && i + 1 < argc) {

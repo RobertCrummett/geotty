@@ -119,6 +119,12 @@ void log_stats(sc_app *a);
    test_split_matches_a_photographed_terminal. */
 void split_sizes(char *out, size_t n, int total, int parts);
 
+/* app.c: the smallest N, in the status line's N:1, at which every sample is
+   drawn the same height -- 0 if there is none within reach.  Depends on the
+   shape of a subpixel and not only on the subdivision, which is the part
+   that was got wrong before a photograph caught it. */
+int even_zoom(int cell_w, int cell_h, int parts_x, int parts_y);
+
 /* app.c: the backend the automatic choice lands on, given what the terminal
    said and what the environment claims.  The inputs are a device-attributes
    reply, an XTVERSION reply and two environment variables, and every

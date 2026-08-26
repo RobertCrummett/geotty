@@ -4764,6 +4764,103 @@ static int screen_height_spread(int cell_h, int parts, double scale,
     return kinds;
 }
 
+/* The zoom rv suggests is a zoom that is actually even, and it is not the
+ * one the arithmetic suggests until the cell shape is in it.
+ *
+ * The rule next door is about subpixel *rows* per sample.  The status line's
+ * N:1 counts subpixel *columns*.  Those are the same number only when a
+ * subpixel is square, and a sextant subpixel on the usual 10x20 cell is 5
+ * wide and 6.67 tall -- so N columns is 0.75N rows, and the zoom that draws
+ * every sample alike is 4:1 rather than the 3:1 that "a multiple of three"
+ * suggests.
+ *
+ * This was got wrong in the advice before it was got right here, and the
+ * thing that caught it was a photograph: rv drawing a stripe raster in
+ * sextant on a 10x20 cell came out with runs of 13, 14 and 20 screen pixels
+ * at 3:1, and with every run exactly 20 at 4:1.  8:1 gave 40.  The
+ * computation had been right about rows and the sentence about it had been
+ * wrong, which is a failure a test over the same arithmetic could not have
+ * caught -- it agreed with itself.
+ *
+ * So this checks even_zoom against the two cells that were photographed and
+ * against the shapes where the answer is forced, and the values it expects
+ * are worked from the cell rather than from even_zoom's own reasoning.
+ */
+static void test_the_suggested_zoom_is_even(void)
+{
+    static const struct {
+        int cw, ch, px, py, want;
+    } CASES[] = {
+        /* Photographed: 10x20 sextant is even at 4:1 and not at 3:1.
+           rows = N*10*3/(2*20) = 0.75N, so N must be a multiple of four,
+           and four gives three rows -- one whole cell. */
+        { 10, 20, 2, 3,  4 },
+        /* The same cell in ansi: rows = N*10*2/(1*20) = N, and twenty
+           divides by two, so the bands are equal and one row a sample is
+           already even.  1:1 needs no zooming at all. */
+        { 10, 20, 1, 2,  1 },
+        /* Quadrant there: rows = N/2, so N must be even, and two gives one
+           row against equal bands. */
+        { 10, 20, 2, 2,  2 },
+        /* A cell that divides by three: the first clause applies, but a
+           subpixel is 6x8 so it is still 0.75N rows and still 4:1. */
+        { 12, 24, 2, 3,  4 },
+        /* A square cell: rows = 1.5N for sextant, so N even. */
+        { 12, 12, 2, 3,  2 },
+        /* And rows = 2N for ansi, whole at once, against equal bands. */
+        { 12, 12, 1, 2,  1 },
+    };
+    const int NC = (int)(sizeof CASES / sizeof CASES[0]);
+    int i;
+
+    sc_test_group("the zoom rv suggests is even");
+
+    for (i = 0; i < NC; i++) {
+        int got = even_zoom(CASES[i].cw, CASES[i].ch, CASES[i].px,
+                            CASES[i].py);
+        double rows;
+
+        if (got != CASES[i].want)
+            printf("  %dx%d %dx%d: suggested %d:1, wanted %d:1\n",
+                   CASES[i].cw, CASES[i].ch, CASES[i].px, CASES[i].py,
+                   got, CASES[i].want);
+        CHECK(got == CASES[i].want);
+
+        /* And it is even for the reason claimed: a whole number of rows per
+           sample, and a whole number of cells' worth of them. */
+        rows = (double)got * CASES[i].cw * CASES[i].py /
+               ((double)CASES[i].px * CASES[i].ch);
+        CHECK(fabs(rows - floor(rows + 0.5)) < 1e-9);
+        CHECK((int)floor(rows + 0.5) % CASES[i].py == 0 ||
+              CASES[i].ch % CASES[i].py == 0);
+
+        /* The one below it is not, or it would have been suggested. */
+        if (got > 1) {
+            int n;
+            int found = 0;
+
+            for (n = 1; n < got; n++) {
+                double r = (double)n * CASES[i].cw * CASES[i].py /
+                           ((double)CASES[i].px * CASES[i].ch);
+                if (fabs(r - floor(r + 0.5)) < 1e-9 && r >= 1.0 &&
+                    ((int)floor(r + 0.5) % CASES[i].py == 0 ||
+                     CASES[i].ch % CASES[i].py == 0))
+                    found = 1;
+            }
+            CHECK(!found);
+        }
+    }
+
+    /* 3:1 on a 10x20 sextant cell is 2.25 rows per sample -- not whole, and
+       the value the wrong advice named.  Kept as a check because the whole
+       point of this function is that it does not say 3. */
+    {
+        double rows = 3.0 * 10.0 * 3.0 / (2.0 * 20.0);
+        CHECK(fabs(rows - 2.25) < 1e-12);
+        CHECK(even_zoom(10, 20, 2, 3) != 3);
+    }
+}
+
 static void test_a_sample_is_the_same_height_everywhere(void)
 {
     /* The rule, which is not the one this file started with.
@@ -10419,6 +10516,26 @@ static void test_cell_does_not_divide(void)
                              CASES[i].h);
                     CHECK(strstr(a.status, cell) != NULL);
                 }
+                /* And the way out, which is the half a reader can act on.
+                   The sizes say what is wrong; the zoom says what to do
+                   about it without changing the font.  Checked against the
+                   value computed for this cell and grid rather than against
+                   a fixed string, so a message naming some other zoom would
+                   fail here even though it looked like advice. */
+                {
+                    int  even = even_zoom(CASES[i].w, CASES[i].h,
+                                          k == 0 ? 1 : 2, k == 2 ? 3 : 2);
+                    char fix[24];
+
+                    if (even) {
+                        snprintf(fix, sizeof fix, ":zoom %d:1", even);
+                        if (!strstr(a.status, fix))
+                            printf("  %dx%d %s: said \"%s\", wanted "
+                                   "\"%s\"\n", CASES[i].w, CASES[i].h,
+                                   NAMES[k], a.status, fix);
+                        CHECK(strstr(a.status, fix) != NULL);
+                    }
+                }
                 said++;
             } else {
                 /* Divides exactly: it must say so by saying nothing about
@@ -11267,6 +11384,7 @@ void sc_tests_interaction(void)
     test_a_subpixel_lands_where_it_was_lit();
     test_two_colours_are_the_best_two();
     test_every_pixel_holds_the_sample_it_should();
+    test_the_suggested_zoom_is_even();
     test_a_sample_is_the_same_height_everywhere();
     test_the_scale_reads_the_way_it_is_written();
     test_exact_ratios_draw_every_sample_alike();

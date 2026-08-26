@@ -493,6 +493,51 @@ It also checks the two clauses separately, because a rule with an "or" in it
 can be satisfied by the wrong half: a 20-pixel cell never divides by three,
 so an exact picture there is the second clause alone.
 
+#### The advice was wrong, and a photograph caught it
+
+The rule above is about subpixel **rows** per sample. The status line's `N:1`
+counts subpixel **columns**. Those are the same number only when a subpixel is
+square, and a sextant subpixel on the usual 10×20 cell is 5 wide and 6.67
+tall — so N across is 0.75N down, and the zoom that draws every sample alike
+is **4:1**, not the 3:1 that "a multiple of three" suggests.
+
+The last commit told the user 3:1. Photographing it settled it — rv drawing
+the stripe raster in sextant on a 10×20 cell:
+
+| zoom | run lengths on screen |
+|---|---|
+| 2:1 | 7 and 13 |
+| 3:1 | 13, 14 and 20 |
+| **4:1** | **20, every one** |
+| **8:1** | **40, every one** |
+
+A test over the same arithmetic could never have caught this. The computation
+was right about rows and the sentence about it was wrong, and both agreed
+with each other. It took a camera.
+
+#### So rv computes it instead of explaining it
+
+    rows per sample = N * cell_w * parts_y / (parts_x * cell_h)
+
+`even_zoom` searches for the smallest N where that is a whole number and
+either a multiple of `parts_y` or the cell divides. It is named in the same
+message that reports the uneven sizes, because that is where somebody is
+already looking:
+
+    sextant: a 10x20 cell gives rows 7/7/6, not thirds; :zoom 4:1 is even
+
+The answer is not the same for every backend on one font, which is the other
+reason to compute it. On a 10×20 cell: sextant 4:1, quadrant 2:1, and **ansi
+1:1** — ansi is already even there, because its subpixel is 10×10 and twenty
+divides by two.
+
+`test_the_suggested_zoom_is_even` checks the suggestion against cells worked
+by hand, checks that it is even for the reason claimed, and checks that no
+smaller N would have done — a suggestion that is merely *a* correct answer
+rather than the nearest one is a worse suggestion. Three of its six expected
+values were wrong when first written, and recomputing them by hand is what
+found that the function was right.
+
 #### And `:zoom` now reads what the status line writes
 
 The zooms that are exact are whole numbers of pixels per sample, which is

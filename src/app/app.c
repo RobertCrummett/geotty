@@ -134,6 +134,48 @@ void probe_view(const sc_app *a, const sc_view *v,
     sc_view_to_raster(v, sx, sy, rx, ry);
 }
 
+/* The smallest N, in the status line's N:1, at which every sample is drawn
+ * the same height -- or 0 if there is none worth naming.
+ *
+ * N:1 counts framebuffer subpixels across a sample, and the rule is about
+ * subpixel *rows* down one, and those are not the same number unless a
+ * subpixel is square.  The renderer keeps a sample square on the screen, so
+ * a sample spans
+ *
+ *     rows = N * cell_w * parts_y / (parts_x * cell_h)
+ *
+ * and on the common 10x20 cell a sextant subpixel is 5 wide and 6.67 tall,
+ * which makes that 0.75N: three-quarters of a row for every column.  So the
+ * zoom that draws every sample alike there is 4:1 and not 3:1, and the
+ * difference is the whole reason this is computed rather than explained.
+ * Photographed both: at 3:1 the runs came out 13, 14 and 20 pixels, at 4:1
+ * every one of them was 20.
+ *
+ * Even then rows must be a whole number *and* either a multiple of parts_y
+ * -- a sample covering whole cells takes every band equally often, however
+ * uneven the bands are -- or the cell must divide, which makes the bands
+ * equal in the first place.  Searched rather than solved because the search
+ * is eight lines and the closed form is not.
+ */
+int even_zoom(int cell_w, int cell_h, int parts_x, int parts_y)
+{
+    int n;
+
+    if (cell_w <= 0 || cell_h <= 0 || parts_x <= 0 || parts_y <= 0) return 0;
+    for (n = 1; n <= 64; n++) {
+        long num = (long)n * cell_w * parts_y;
+        long den = (long)parts_x * cell_h;
+
+        if (num % den) continue;                 /* not a whole number of rows */
+        {
+            long rows = num / den;
+            if (rows < 1) continue;
+            if (rows % parts_y == 0 || cell_h % parts_y == 0) return n;
+        }
+    }
+    return 0;
+}
+
 /* "7/7/6": the sizes a run of `total` pixels comes out as when it is cut
    into `parts`, largest first.
  *
@@ -2315,16 +2357,27 @@ static int cmd_session(sc_app *a, const char *verb, const char *rest)
             split_sizes(cols, sizeof cols, a->term.cell_w, g->cell_w);
             split_sizes(rows, sizeof rows, a->term.cell_h, g->cell_h);
 
+            /* And what to do about it, which is the part a reader can
+               act on.  The sizes say what is wrong; a zoom says how to make
+               it not matter without changing the font. */
+            int even = even_zoom(a->term.cell_w, a->term.cell_h,
+                                 g->cell_w, g->cell_h);
+            char fix[24];
+
+            if (even) snprintf(fix, sizeof fix, "; :zoom %d:1 is even", even);
+            else      fix[0] = 0;
+
             if (uw && uh)
-                status(a, "%s: a %dx%d cell gives cols %s, rows %s",
-                       g->name, a->term.cell_w, a->term.cell_h, cols, rows);
+                status(a, "%s: a %dx%d cell gives cols %s, rows %s%s",
+                       g->name, a->term.cell_w, a->term.cell_h, cols, rows,
+                       fix);
             else if (uw)
-                status(a, "%s: a %dx%d cell gives cols %s, not halves",
-                       g->name, a->term.cell_w, a->term.cell_h, cols);
+                status(a, "%s: a %dx%d cell gives cols %s, not halves%s",
+                       g->name, a->term.cell_w, a->term.cell_h, cols, fix);
             else if (uh)
-                status(a, "%s: a %dx%d cell gives rows %s, not %s",
+                status(a, "%s: a %dx%d cell gives rows %s, not %s%s",
                        g->name, a->term.cell_w, a->term.cell_h, rows,
-                       g->cell_h == 3 ? "thirds" : "halves");
+                       g->cell_h == 3 ? "thirds" : "halves", fix);
             else
                 status(a, "gfx %s", g->name);
         }
