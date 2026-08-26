@@ -14,8 +14,8 @@ rather than guessing. That refusal is the point of writing this down.
 512 bytes, little-endian, no magic number. The first field is an element
 size, so a compressed grid of 4-byte samples begins `04 04 00 00` — 1028,
 which is 4 with the compression bit at 1024 set. It is a number, not a
-signature, which is why detection reads forty bytes and asks whether all of
-them are possible together.
+signature, which is why detection parses the 76 bytes of header fields and
+asks whether every one of them is possible together.
 
 | offset | type | field | value seen | relied on |
 |---|---|---|---|---|

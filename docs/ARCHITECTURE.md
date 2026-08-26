@@ -12,23 +12,27 @@ Dependencies point downward only. Nothing above `platform/` includes
       app.c       state and everything that changes it
       draw.c      everything that turns state into pixels and characters
       help.c      the command table, the key table and the manual
-      internal.h  the nine names the first two share
+      internal.h  the seam the first two share; it owns the count
     ui/         viewport mathematics
     render/     resampling, colour mapping, shading, framebuffer, overlays
-    data/       raster model, .rvr, TIFF/GeoTIFF, tile cache
+    data/       raster model, seven format readers, tile cache
     geo/        geotransform, extent, CRS, projections
     terminal/   raw-mode state, VT input decoding, graphics backends
     platform/   files, threads, timers, console      <- the only OS dependency
-    util/       buffers, allocation, base64, PNG, inflate, deflate, LZW, log
+    util/       buffers, allocation, base64, PNG, inflate, deflate, LZW,
+                PackBits, log
 
-`util/` is used by everything; `platform/` is used by `terminal/`, `data/`
-and `app/`.
+`util/` is used by everything; `platform/` is used by `terminal/`, `data/`,
+`app/` -- and by `util/log.c`, the one documented inversion: a log needs a
+timestamp and a file opened by the name the user gave, which `fopen` on
+Windows cannot do.
 
 `app/` is one module in four files rather than four modules. The split is
-along a one-way relationship: `draw.c` reads state and never changes it, and
-`internal.h` is the whole of what the two halves say to each other. Nine names
-crossed it when it was divided, and that count is the test of whether the seam
-is in the right place -- if it grows, the split is wrong rather than merely
+along ownership: `app.c` owns the state and everything commands and keys do
+to it; `draw.c` owns everything that turns that state into pixels and
+characters, including the view relayout a resize needs. `internal.h` is the
+whole of what the two halves say to each other, and it owns the count of
+names that cross -- if that list grows, the split is wrong rather than merely
 awkward. Commands and keys were both measured as alternative seams and
 rejected: they mutate state, so they belong with it.
 
@@ -157,20 +161,26 @@ to follow the *finer* of the two axes. Choosing it from the y scale alone
 would pick a level that is adequate vertically while quietly blurring the
 horizontal detail the view is showing.
 
-## The first frame is drawn before the terminal has answered
+## The first frame can still be laid out against a guess
 
-Nothing can be drawn until the cell size is known, and the cell size arrives
-tens of milliseconds after the program starts -- later still if the terminal is
-slow, and never if it does not implement the query. Waiting for it would trade
-a correct first frame for a blank window.
+Nothing can be drawn until the cell size is known, so the terminal is asked
+before the first frame: `sc_app_attach_terminal` probes with a 250 ms budget,
+and on the terminals supported here the answer is in within tens of
+milliseconds. But a terminal may answer after the probe gives up -- over ssh
+-- or never, if it does not implement the query, and then the first frame is
+laid out against a fallback cell and corrected when the answer arrives.
 
-So the first frame is drawn against a guess, and the guess is corrected when
-the answer arrives. What a size change should do depends on what the user is
-looking at, and the view can answer that itself: `sc_view_is_fit` asks whether
-the view is exactly what fitting this dataset would produce. If it is, the
-resized view is refitted -- a window framing the whole survey still frames it.
-If it is not, the scale and centre are left alone, so a window getting bigger
-shows more data rather than silently zooming.
+What a size change should do depends on what the user is looking at, and the
+view can answer that itself: `sc_view_is_fit_scale` asks whether the *scale*
+is the one fitting this dataset would choose, wherever the view has been
+panned to. If it is, the resized view is refitted -- a window framing the
+whole survey still frames it. If it is not, the scale and centre are left
+alone, so a window getting bigger shows more data rather than silently
+zooming. Asking the stricter question -- is this view exactly the fit --
+cost a real bug: a pan in the first fifty milliseconds meant the resize that
+replaces the provisional cell no longer refitted, and left the raster at two
+thirds of the window for the rest of the session. `src/ui/view.h` records
+the measurement.
 
 That test is derived, never remembered. A `fitted` flag would have to be
 cleared by every command that moves the view, and the one that forgets is a
@@ -237,9 +247,12 @@ Measured here: DA1 comes back in 0.1 ms and the pixel size in 20-38 ms, from
 the same terminal, in that order. ConPTY answers DA1 itself out of its own
 screen model, so the backstop can arrive long before the queries it was meant
 to bound -- and the Sixel bit inside it describes ConPTY, not the terminal.
-The probe therefore waits for the pixel size as well, with a 120 ms grace once
-DA1 is in, so a terminal that answers nothing else cannot cost the whole
-budget.
+The probe therefore waits for the pixel size as well, and DA1 shortens the
+wait only when it plausibly came from the terminal: a reply in under 5 ms is
+ConPTY answering for itself and says nothing, so the full budget stands, while
+a slower one starts a grace of three of its round trips or 120 ms, whichever
+is longer -- so a terminal that answers nothing else cannot cost the whole
+budget, and a slow link is not cut off by a grace tuned for a fast one.
 
 Getting that wrong was not cosmetic. Stopping at DA1 threw the cell size away,
 so every first frame was laid out against the 10x20 fallback, and the fit
@@ -270,12 +283,17 @@ the only one with a documented route through, which is why `gfx_iterm.c`
 exists despite being the least capable of the three on paper.
 
 It pays for that route twice over. The protocol carries an image *file* rather
-than pixels, so a frame has to be encoded as a PNG (`util/png.c`, about a
-hundred lines: a signature, three chunks, two checksums, and a deflate stream
-made entirely of stored blocks, which is legal and costs nothing to produce).
-And there is no chunking — the whole image is a single OSC string, so a
-terminal or pass-through layer with a maximum string length will discard a
-large frame outright. That risk is real and unmeasured.
+than pixels, so a frame has to be encoded as a PNG (`util/png.c`). Normally
+that is a *palette* PNG -- the frame comes off a 256-entry colormap plus a few
+overlay colours, so it nearly always fits, and a byte a pixel is a third of
+the payload -- with a truecolour PNG as the fallback when it does not. Either
+way the deflate stream is made entirely of stored blocks, which is legal and
+costs nothing to produce; `util/png.c` also carries a real deflate encoder,
+and compressing frames with it was measured as a net loss -- nine times
+smaller, fifteen times dearer, the numbers are in `gfx_iterm.c`. And there is
+no chunking — the whole image is a single OSC string, so a terminal or
+pass-through layer with a maximum string length will discard a large frame
+outright. That risk is real and unmeasured.
 
 Underneath all of it: on Windows, text output is not a consolation prize, it
 is frequently the only thing that arrives, and it has to be good.
@@ -287,9 +305,7 @@ has just denied supporting it, and a terminal that denies wrongly is exactly
 the case worth being able to look at.
 
 `termcheck` deliberately does not switch backends, since hiding the problem is
-the opposite of its purpose. It also stops suppressing the terminal's replies
-to ordinary draws — the viewer sends `q=2` because it does not want a reply
-per frame, but that also silences the reason an image was rejected.
+the opposite of its purpose.
 
 ## Encoding a frame
 
@@ -345,29 +361,10 @@ the loop bookkeeping. What is left would be slicing the CRC by sixteen instead
 of eight, worth perhaps a tenth of the encode for a doubled table, and fusing
 the base64 into the PNG assembly to lose one five-megabyte pass. Neither is
 worth its complexity while a frame plus its render fits a 16 ms budget with
-six milliseconds to spare.
-iTerm2 carries the same pixels wrapped in a PNG, and costs three times as
-much for it. Where that goes, measured by compiling the two checksums out one
-at a time on a 1760x989 frame:
+six milliseconds to spare. These figures are for the truecolour PNG; the
+palette PNG that is now the ordinary path sends a byte a pixel instead of
+three, and the shape of the argument is unchanged.
 
-| | |
-|---|---|
-| whole encode | 6.5 ms |
-| of which Adler-32 | 1.0 ms |
-| of which CRC-32 | 1.8 ms |
-| the rest -- copy, base64, buffers | 3.6 ms |
-
-The deflate stream is *stored*, so none of this is compression: it is two
-checksums and two passes over five megabytes. Both checksums are required by
-the format, and one obvious way to make each cheaper has been tried and does
-not work. Unrolling the Adler sixteen bytes at a time, which is what zlib
-does, measured 6.50-6.67 ms against 6.54 -- no change, because each `b`
-depends on the `a` before it and the dependency chain is the floor rather than
-the loop bookkeeping. What is left would be slicing the CRC by sixteen instead
-of eight, worth perhaps a tenth of the encode for a doubled table, and fusing
-the base64 into the PNG assembly to lose one five-megabyte pass. Neither is
-worth its complexity while a frame plus its render fits a 16 ms budget with
-six milliseconds to spare.
 Sixel costs real work: the frame must be reduced to a 256-colour palette and
 then emitted once per colour per six-row band. It repays that with an order of
 magnitude fewer bytes, which matters when the terminal has to parse them.
@@ -401,14 +398,15 @@ close enough to one colour to take that path -- which is also why the coarser
 mosaic is the cheaper of the two.
 
 What the mosaics cost is colour: the pixels in a cell share a foreground and a
-background. The partition is seeded with the two most distant colours in RGB
-and each pixel joins the nearer one. Splitting on luminance was simpler and
-wrong — two colours can differ sharply in hue and hardly at all in brightness,
-and a luminance split merges them into one muddy average. With a border pixel,
-a bright check and a dark check in one cell, the luminance split lost the
-colour four of the six pixels actually were; the distance split keeps it
-exact. Averaging within a group is optimal once the partition is fixed, which
-is why only the partition was worth improving. A cell holding three genuinely
+background, and both are colours the cell actually holds. Six subpixels give
+at most fifteen pairs of distinct colours, so `split_cell` tries every pair,
+each subpixel joins the nearer of the two, and the pair with the least total
+error wins -- ties going to the pair furthest apart, which is what keeps an
+overlay's ink and its halo from collapsing into the colour of the data between
+them. Averaged colours were tried and rejected: an average of a group is a
+colour no subpixel has, and at the corner where four samples meet it drew a
+small square matching none of its neighbours -- 16,304 cells of one sweep
+emitted a colour the cell did not contain. A cell holding three genuinely
 different colours still loses one of them: that is the format, not the
 algorithm.
 
@@ -478,8 +476,9 @@ on that buffer with a timeout, so it can also poll for a window resize
 without ever risking a blocking `ReadFile` on a console handle.
 
 The VT decoder (`terminal/input.c`) handles ordinary keys, the common CSI
-function keys, SGR mouse reports and the reply to the text-area pixel-size
-query. It ignores everything else rather than guessing. A bare ESC is
+function keys, SGR mouse reports, and the replies the capability layer
+depends on -- the text-area pixel size, DA1 and XTVERSION. It ignores
+everything else rather than guessing. A bare ESC is
 ambiguous until the terminal goes quiet, so it is resolved by `sc_app_idle`
 after an idle period rather than by a timer inside the parser.
 
@@ -552,10 +551,14 @@ line. What differs between them is only which text is generated. Three
 
 ## Reading somebody else's file
 
-A raster arrives as a `.rvr` we wrote or as a TIFF somebody's pipeline
-produced, and the two are told apart by their first two bytes rather than by
-the name -- a GeoTIFF may be called `.tif`, `.tiff`, `.gtiff` or nothing at
-all, and one with the wrong extension should still open.
+A raster arrives as whatever somebody's pipeline produced, and the dispatcher
+in `data/raster.c` tells seven formats apart by what is inside the file rather
+than by the name: `.rvr`, TIFF, Geosoft's `.gdb` and `.grd`, ERS, shapefiles
+and delimited text, in that order, with the signatureless ones tried last. A
+GeoTIFF may be called `.tif`, `.tiff`, `.gtiff` or nothing at all, and one
+with the wrong extension should still open. `docs/FORMATS.md` is the
+reference; what follows here is the TIFF path, which is the one with layers
+in it.
 
 The TIFF side is two layers. `data/tiff.c` is the container and knows nothing
 about images: header, directory chain, tags, and one conversion through which
@@ -757,8 +760,9 @@ of it: any `:` command, run before the first frame. That is what keeps
 
 ## Region mode
 
-The one mode beyond the command line. `v` anchors a box at the readout, `hjkl`
-size it, and what is pressed next acts on what is inside it.
+One of four modes -- move, look, region and line, in `app/app.h` -- and the
+one that shows why a mode has to earn its key. `v` anchors a box at the
+readout, `hjkl` size it, and what is pressed next acts on what is inside it.
 
 It earns its place on one key. `a` alone can only ever mean "stretch the
 contrast to what is on screen"; only a selection can mean "stretch to this
@@ -831,7 +835,8 @@ compensating for.
   level everywhere: 149 ms against 3.8 ms on one survey. `gdaladdo` is the
   fix and the status line says so.
 - **JPEG and ZSTD TIFF are refused**, with a message naming the
-  `gdal_translate` that would convert them. Deflate and LZW are read directly.
+  `gdal_translate` that would convert them. Deflate, LZW and PackBits are
+  read directly.
 - **Prefetching is one ring** of tiles around the viewport, and only when it
   is free: a guess never evicts a tile something actually asked for.
 - **Scale and offset tags are ignored.** No file here has used them.

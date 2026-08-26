@@ -8,7 +8,7 @@ a grid was made from — flight lines, gravity stations, soil samples — and ar
 drawn where they were taken rather than interpolated onto a raster first.
 
 Nothing was linked in to do any of them. Every reader is in this repository,
-and so are the LZW and Deflate decoders three of them use.
+and so are the LZW, Deflate and PackBits decoders three of them use.
 
 The two Geosoft formats have their own documents, because both were worked out
 by reading files rather than from a specification and what matters about them
@@ -43,11 +43,12 @@ the wrong extension should still open.
 
 A Geosoft grid is the one that cannot be told by a signature: its first field
 is an element size, so a compressed grid of 4-byte samples begins `04 04 00
-00`, which is a number. Detection reads forty bytes of header instead and asks
-whether every field in it is possible together, and for a compressed grid it
-also requires the one real magic word the format has — at offset 512, where
-the first block starts. It is tried before ERS because ERS is recognised by
-text anywhere in the first kilobyte, which is the looser test of the two.
+00`, which is a number. Detection needs 516 bytes: it parses the 76 bytes of
+header fields and asks whether every one of them is possible together, and
+for a compressed grid it also requires the one real magic word the format has
+— at offset 512, where the first block starts. It is tried before ERS because
+ERS is recognised by text anywhere in the first kilobyte, which is the looser
+test of the two.
 
 Delimited text is tried last of all, and deliberately: it is recognised by
 looking like a table rather than by a signature, so every format that does
@@ -67,9 +68,9 @@ held.
 ## When it is neither
 
 A refusal that says only "unsupported format" tells you nothing you did not
-already know, so the first eight bytes are matched against a table of
-signatures and the message says what the file appears to be. Twenty-five
-signatures, in `looks_like()` in `src/data/raster.c`:
+already know, so the first bytes are matched against a table of signatures
+and the message says what the file appears to be. Twenty-seven signatures,
+in `looks_like()` in `src/data/raster.c`:
 
 | Appears to be | Signature | Advice |
 |---|---|---|
@@ -95,6 +96,8 @@ signatures, in `looks_like()` in `src/data/raster.c`:
 | HTML — a failed download, perhaps | `<!DOC`, `<html` | none |
 | a Windows program | `MZ` | none |
 | an ELF binary | `7F ELF` | none |
+| a damaged shapefile | `00 00 27 0A` | it arrived damaged |
+| a GeoPackage or SQLite database | `SQLite format 3` | convert to a vector format rv reads |
 
 Anything unrecognised whose first eight bytes are printable ASCII is reported
 as `text`, which is most of the way to knowing what to do with it: most
@@ -102,7 +105,7 @@ remaining grid formats are somebody's own plain-text layout. Anything else is
 reported by its first four bytes in hex, because four bytes somebody can look
 up beat a refusal with no evidence in it.
 
-The three kinds of advice produce three messages. Where converting would
+The five kinds of advice produce five messages. Where converting would
 help, the command is spelled out with this file's name already in it — a
 suggestion you have to assemble is a suggestion you have to think about:
 
@@ -114,6 +117,12 @@ suggestion you have to assemble is a suggestion you have to think about:
 
     rv: survey.tif: not a raster this program reads -- it looks like HTML --
     a failed download, perhaps
+
+The two vector rows carry their own advice. A file that begins like a
+shapefile but stops before its header ends is reported as one that arrived
+damaged rather than as a format this program does not read, and a GeoPackage
+or SQLite database gets the `ogr2ogr` command that would convert it, with
+this file's name already in it.
 
 Unrecognised binary gets the same treatment with the evidence in hex:
 `it starts 01 02 03 04`. The opening clause is deliberately not a fixed
@@ -216,7 +225,9 @@ gigabytes, and the pixels belong to the tile cache.
 - **All fifteen field types** parse, including the BigTIFF-only `LONG8`,
   `SLONG8` and `IFD8`. Tags the program has no use for parse and are ignored
   rather than rejected.
-- **The full directory chain** is walked. `SubIFD` is recognised.
+- **The full directory chain** is walked. `SubIFD` (330) is named in the tag
+  table and nothing reads or follows it: overviews arrive through the
+  next-directory chain, which is where every writer seen here puts them.
 
 ### Tags that are read
 
@@ -237,7 +248,6 @@ gigabytes, and the pixels belong to the tile cache.
 | `TileOffsets` | 324 | block locations, and how tiled is told from stripped |
 | `TileByteCounts` | 325 | compressed block lengths |
 | `NewSubfileType` | 254 | is this directory an overview |
-| `SubIFD` | 330 | nested directories |
 | `SampleFormat` | 339 | unsigned, signed or floating point |
 | `ModelPixelScale` | 33550 | georeferencing |
 | `ModelTiepoint` | 33922 | georeferencing |
@@ -300,6 +310,7 @@ whether it has `TileOffsets`, not on what it is called.
 | 5 | LZW |
 | 8 | Deflate, as the TIFF supplement defines it |
 | 32946 | Deflate, under the older private tag; files in the wild use both |
+| 32773 | PackBits, which software that treats a grid as a picture writes — every GeoTIFF of the USGS GeoDAWN survey is one |
 
 Anything else is refused, and the message carries the command that would fix
 it rather than making you look it up:
@@ -307,7 +318,7 @@ it rather than making you look it up:
     compression 7 is not supported -- gdal_translate -co COMPRESS=DEFLATE
     will make a readable copy
 
-JPEG (7), ZSTD (50000), LERC, PackBits and the rest fall here today.
+JPEG (7), ZSTD (50000), LERC and the rest fall here today.
 
 Predictors 1 (none), 2 (horizontal differencing) and 3 (floating-point
 predictor) are all undone. The floating-point predictor is the awkward one:
@@ -716,8 +727,12 @@ The rule, and why it works:
 
 - **Which of the pair is x** is a separate question. Latitude is the one that
   fits inside ninety when only one does; a UTM easting is the one inside
-  100,000–900,000 when only one is. Otherwise the file's order stands — a
-  tie-break, not a rule.
+  100,000–900,000 when only one is. Where both fit inside ninety — the
+  ordinary case for a survey less than ninety degrees wide — a header
+  decides: a column named for northing or easting takes that axis. Only
+  then does the file's order stand — a tie-break, not a rule — which is why
+  a headerless survey whose two coordinate columns both fit inside ninety
+  can arrive transposed.
 
 - **Lines are found the same way.** A column holding one value for a long run
   of readings and then another is the line number, and runs of it become
@@ -770,7 +785,7 @@ and what to do instead.
 
 | Not read | Instead |
 |---|---|
-| JPEG, ZSTD, LERC, PackBits, CCITT compression | `gdal_translate -co COMPRESS=DEFLATE` |
+| JPEG, ZSTD, LERC, CCITT compression | `gdal_translate -co COMPRESS=DEFLATE` |
 | sub-byte and 24-bit samples | `gdal_translate -ot Float32` |
 | palette and YCbCr colour | this is a scalar viewer; convert or pick a band |
 | GeoPackage, GeoJSON, KML, MapInfo TAB | `ogr2ogr -f "ESRI Shapefile" out.shp in.gpkg` |
@@ -837,6 +852,3 @@ geotransform, CRS, and a windowed read. A reader adapts its source format to
 that and registers a magic-byte signature in `sc_raster_open`. Nothing above
 `src/data` knows which reader answered — which is the point, and is what
 keeps a format from deciding the architecture.
-
-A reader for Geosoft's GDB format is being written as this is committed; it
-will appear here when it lands.

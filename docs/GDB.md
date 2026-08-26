@@ -98,8 +98,13 @@ fixture corpus it rejects all of them.
 
 Line records lack the `1.0`, so they cannot be anchored the same way. They are
 found by their shape and then filtered to the 128-byte alignment the channel
-table turned out to use, which is the check that separates a real line record
-from the same shape occurring by chance.
+table turned out to use. That filter was described here as the check that
+separates a real line record from the same shape occurring by chance, and the
+measurement retracts it: on the only real survey to hand — 635 MB of GeoDAWN —
+it rejected none of the 280 candidates. It is kept because the format permits
+the shape it defends against and one line record invented out of ordinary
+text would be a whole survey line that does not exist — not because it has
+been seen to work. `docs/TESTING.md` has the numbers.
 
 ### Types
 
@@ -142,9 +147,9 @@ Multi-component data is stored as an array-per-cell channel instead.
 Plain zlib, starting at the payload offset. One wrinkle, and it cost a bug:
 the compressed size in the page header counts more than the stream, so the
 stream does **not** end where the block does and its Adler-32 is not the last
-four bytes of what the reader is handed. `sc_inflate_zlib_padded` exists for
-that: it finds where the stream ended and reads the checksum there, rather
-than skipping the check. A silently unverified channel is how wrong numbers
+four bytes of what the reader is handed. `sc_inflate_zlib` allows for that:
+it finds where the stream ended and reads the checksum there, rather than
+skipping the check. A silently unverified channel is how wrong numbers
 end up on screen looking exactly like right ones.
 
 ### Speed
@@ -220,11 +225,11 @@ choice rather than a fact about the format.
    is more true than the other.
 3. **Filling**: survey lines are dense along their length and far apart across
    it, so a binned survey with no fill is a comb of stripes. Empty cells take
-   the nearest value within four cells, one ring at a time so that what a cell
-   ends up with is the nearest value and not merely a near one. Past four
-   cells they stay empty.
+   the mean of the filled cells touching them, one ring at a time out to four
+   cells, so later rings smooth what earlier rings produced. Past four cells
+   they stay empty.
 
-Step 3 is the one to be suspicious of. It is a nearest-neighbour fill with a
+Step 3 is the one to be suspicious of. It is a neighbourhood-mean fill with a
 search radius, which is standard practice for a quick look and is *not* a
 gridding anybody should contour: no minimum curvature, no anisotropy along
 flight lines, no de-corrugation. The viewer says the cell size it chose in
@@ -268,7 +273,7 @@ Each check was run against a deliberately broken reader first:
 |---|---|
 | overlapping copies done backwards | the run in the Speed test, sixteen times |
 | the floating dummy not mapped to no-data | the grid origin became −1e32 |
-| the unpadded zlib entry point | the Size database would not decode at all |
+| a zlib decode that assumes the stream ends where the buffer does | the Size database would not decode at all |
 
 The first of those found a real weakness in the test rather than in the code:
 the worked example from the format notes uses offset 8 and length 8, so the
