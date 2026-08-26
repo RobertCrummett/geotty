@@ -2524,7 +2524,9 @@ static void zoom_centre(sc_app *a, double factor, int count)
     double sx = a->probe_from_mouse ? a->probe_sx : a->view.w * 0.5;
     double sy = a->probe_from_mouse ? a->probe_sy : a->view.h * 0.5;
 
-    for (int i = 0; i < n; i++) sc_view_zoom_at(&a->view, factor, sx, sy);
+    for (int i = 0; i < n; i++)
+        sc_view_zoom_at(&a->view, factor, sx, sy,
+                        a->raster->width, a->raster->height);
     after_move(a);
 }
 
@@ -2914,7 +2916,7 @@ static void handle_mouse(sc_app *a, const sc_input_event *ev)
     switch (ev->mouse_kind) {
     case SC_MOUSE_WHEEL:
         sc_view_zoom_at(&a->view, ev->wheel > 0 ? 1.0 / ZOOM_STEP : ZOOM_STEP,
-                        sx, sy);
+                        sx, sy, a->raster->width, a->raster->height);
         after_move(a);
         break;
     case SC_MOUSE_PRESS:

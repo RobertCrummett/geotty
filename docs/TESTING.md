@@ -91,6 +91,44 @@ because `sc_raster_open` dispatches on the magic before calling it. Same for
 `sc_rvr_open`. Both are public entry points, so both keep the check and both
 now have a test that calls them directly.
 
+### A property asserted for years, never once measured
+
+`test_stress.c` has always checked that zooming about a point leaves that
+point where it was: a random view, a random factor, a random point, a
+thousand times a run. It never failed, and it was never able to.
+
+The check zooms and asks in the same breath, and clamps the scale only
+afterwards. The bug lived in the gap between those two: `sc_view_zoom_at`
+multiplied the scale, computed the centre from the multiplied scale, and left
+the caller to clamp — so at either end of the zoom range the centre belonged
+to a scale the view did not keep, and the point under the cursor moved by the
+difference. Once per wheel click, in the same direction, for as long as the
+wheel turned. Nothing in the loop ever put a clamp between the zoom and the
+question, which is the only arrangement in which the property is false.
+
+Two things about it are worth keeping:
+
+- **The property was right and the test was not.** No amount of re-reading
+  the assertion would have found this; what was missing was a state the
+  fixture never reached. The new check drives the scale to the floor and to
+  the ceiling deliberately, and asserts the scale *is* being clamped as well
+  as that the anchor holds — because a version that never clamps at all
+  anchors perfectly and would otherwise pass.
+- **The backend decided whether anybody could see it.** The error is a
+  fraction of a screen pixel. On `iterm` a screen pixel is a tenth of a
+  character cell, so it is invisible; on `ansi` a screen pixel *is* a
+  character cell, so the ground under the cursor visibly walks. It was
+  reported from `ansi`, and reproduced headlessly by asking `--print
+  position` for the ground under one cell after each of six wheel clicks and
+  watching the answer change.
+
+What is still true after the fix: at the far zoom-out limit the point under
+the cursor moves once and then holds. That is `sc_view_clamp`, not
+`sc_view_clamp_scale` — holding the anchor there would need the view centre
+off the dataset, which panning deliberately forbids. Four mutations in
+`tools\mutations\zoom.py` cover the floor, the ceiling, and both wrong
+places to put the clamp.
+
 ### Assertions that cannot fail
 
 Three of the gaps were not missing tests but assertions too loose to

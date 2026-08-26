@@ -525,7 +525,7 @@ static void test_view_fuzz(void)
 
         /* Zooming about a point leaves that point where it was. */
         factor = pow(2.0, (rnd_unit() - 0.5) * 6.0);
-        sc_view_zoom_at(&v, factor, px, py);
+        sc_view_zoom_at(&v, factor, px, py, 10000, 10000);
         sc_view_to_screen(&v, rx, ry, &sx, &sy);
         CHECK(fabs(sx - px) <= 1e-5 * (1 + fabs(px)));
         CHECK(fabs(sy - py) <= 1e-5 * (1 + fabs(py)));
@@ -550,9 +550,9 @@ static void test_view_fuzz(void)
     v.cx = NAN; v.cy = NAN;
     sc_view_clamp(&v, 100, 100);
     CHECK(isfinite(v.cx) && isfinite(v.cy));
-    sc_view_zoom_at(&v, 0.0, 1, 1);       /* refused, not applied */
+    sc_view_zoom_at(&v, 0.0, 1, 1, 100, 100);   /* refused, not applied */
     CHECK(isfinite(v.scale) && v.scale > 0);
-    sc_view_zoom_at(&v, NAN, 1, 1);
+    sc_view_zoom_at(&v, NAN, 1, 1, 100, 100);
     CHECK(isfinite(v.scale) && v.scale > 0);
     sc_view_fit(&v, 0, 0);                /* an empty raster changes nothing */
     CHECK(isfinite(v.scale));

@@ -468,11 +468,65 @@ static void test_view(void)
     /* Zooming about a point keeps that point stationary. */
     v.cx = 1234; v.cy = 567; v.scale = 3.0;
     sc_view_to_raster(&v, 123, 456, &rx, &ry);
-    sc_view_zoom_at(&v, 0.5, 123, 456);
+    sc_view_zoom_at(&v, 0.5, 123, 456, 10000, 10000);
     sc_view_to_screen(&v, rx, ry, &sx, &sy);
     CHECK_NEAR(sx, 123, 1e-9);
     CHECK_NEAR(sy, 456, 1e-9);
     CHECK_NEAR(v.scale, 1.5, 1e-12);
+
+    /* And at the ends of the zoom range, which is where it did not.
+     *
+       The scale was multiplied, the centre computed from the multiplied
+       scale, and the caller clamped afterwards -- so at either limit the
+       centre belonged to a scale the view did not keep, and the point under
+       the cursor moved by the difference.  Every further click moved it
+       again, in the same direction: at the deepest zoom the ground under one
+       character cell walked steadily for as long as the wheel turned.
+     *
+       The random view stress in test_stress.c has asserted this property all
+       along and could not see it.  It zooms and asks in the same breath and
+       clamps only afterwards, so nothing ever came between the two -- which
+       is exactly the arrangement the bug needed.  The two scale checks below
+       are what make this one different: without them a version that never
+       clamps at all passes, because an unclamped zoom anchors perfectly. */
+    {
+        const double IN = 1.0 / 1.4142135623730951;
+        const double OUT = 1.4142135623730951;
+        /* 80x48 is what the ansi backend gives an 80x25 terminal, and a
+           character cell there is one screen pixel wide. */
+        const int64_t RW = 4096, RH = 4096;
+        double  smax = (double)RH / 48 * 8.0;
+        sc_view z;
+        double  bx, by, was;
+        int     k;
+
+        sc_view_init(&z, 80, 48);
+        z.cx = RW * 0.5; z.cy = RH * 0.5;
+
+        z.scale = 1.0 / 200.0;                 /* a click short of the floor */
+        for (k = 0; k < 8; k++) {
+            was = z.scale;
+            sc_view_to_raster(&z, 59.5, 9.0, &rx, &ry);
+            sc_view_zoom_at(&z, IN, 59.5, 9.0, RW, RH);
+            sc_view_to_screen(&z, rx, ry, &bx, &by);
+            CHECK_NEAR(bx, 59.5, 1e-9);
+            CHECK_NEAR(by, 9.0, 1e-9);
+            if (k) CHECK_NEAR(z.scale, was, 1e-15);   /* the floor holds */
+        }
+        CHECK_NEAR(z.scale, 1.0 / 256.0, 1e-15);
+
+        z.scale = 500.0;
+        for (k = 0; k < 8; k++) {
+            was = z.scale;
+            sc_view_to_raster(&z, 59.5, 9.0, &rx, &ry);
+            sc_view_zoom_at(&z, OUT, 59.5, 9.0, RW, RH);
+            sc_view_to_screen(&z, rx, ry, &bx, &by);
+            CHECK_NEAR(bx, 59.5, 1e-9);
+            CHECK_NEAR(by, 9.0, 1e-9);
+            if (k) CHECK_NEAR(z.scale, was, 1e-9);    /* and the ceiling */
+        }
+        CHECK_NEAR(z.scale, smax, 1e-9);
+    }
 
     /* Panning by a screen delta moves the centre by delta * scale. */
     v.cx = 0; v.cy = 0; v.scale = 4.0;
@@ -586,7 +640,7 @@ static void test_view(void)
 
     /* Anything the user does to the view stops it being a fit, without any
        bookkeeping. */
-    sc_view_zoom_at(&v, 0.5, 100, 100);
+    sc_view_zoom_at(&v, 0.5, 100, 100, 3000, 2400);
     CHECK(sc_view_is_fit(&v, 3000, 2400) == 0);
     sc_view_fit(&v, 3000, 2400);
     sc_view_pan_screen(&v, 40, 0);
@@ -597,7 +651,7 @@ static void test_view(void)
        scale; zoomed, it is not.  A resize asks this one, so that nudging a
        fitted view does not cost it the refit -- see relayout_view. */
     CHECK(sc_view_is_fit_scale(&v, 3000, 2400));
-    sc_view_zoom_at(&v, 0.5, 100, 100);
+    sc_view_zoom_at(&v, 0.5, 100, 100, 3000, 2400);
     CHECK(sc_view_is_fit_scale(&v, 3000, 2400) == 0);
     sc_view_fit(&v, 3000, 2400);
     CHECK(sc_view_is_fit_scale(&v, 3000, 2400));
@@ -663,7 +717,7 @@ static void test_view(void)
     }
 
     /* Zoom about a point keeps that point fixed with par != 1 too. */
-    sc_view_zoom_at(&v, 1.7, 123, 456);
+    sc_view_zoom_at(&v, 1.7, 123, 456, 10000, 10000);
     sc_view_to_raster(&v, 123, 456, &rx, &ry);
     {
         double bx, by;

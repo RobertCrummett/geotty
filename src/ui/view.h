@@ -107,8 +107,14 @@ int sc_view_is_fit(const sc_view *v, int64_t rw, int64_t rh);
 int sc_view_is_fit_scale(const sc_view *v, int64_t rw, int64_t rh);
 
 /* Multiplies `scale` by `factor` (>1 zooms out) keeping the raster point
-   currently under (sx, sy) fixed on screen. */
-void sc_view_zoom_at(sc_view *v, double factor, double sx, double sy);
+   currently under (sx, sy) fixed on screen.
+ *
+   Takes the raster size because it clamps the scale itself, and has to: a
+   caller that clamped afterwards got a centre computed for a scale the view
+   did not end up with, and the anchor slid by that difference every time.
+   See the note on the definition. */
+void sc_view_zoom_at(sc_view *v, double factor, double sx, double sy,
+                     int64_t rw, int64_t rh);
 
 /* Pans by a screen-pixel delta. */
 void sc_view_pan_screen(sc_view *v, double dx, double dy);

@@ -134,18 +134,6 @@ int sc_view_is_fit(const sc_view *v, int64_t rw, int64_t rh)
 }
 
 
-void sc_view_zoom_at(sc_view *v, double factor, double sx, double sy)
-{
-    double rx, ry;
-
-    if (!(factor > 0.0) || !isfinite(factor)) return;
-    sc_view_to_raster(v, sx, sy, &rx, &ry);
-    v->scale *= factor;
-    /* Move the centre so (rx, ry) stays under (sx, sy). */
-    v->cx = rx - (sx - v->w * 0.5) * v->scale;
-    v->cy = ry - (sy - v->h * 0.5) * sc_view_scale_y(v);
-}
-
 void sc_view_pan_screen(sc_view *v, double dx, double dy)
 {
     v->cx += dx * v->scale;
@@ -162,6 +150,36 @@ void sc_view_clamp_scale(sc_view *v, int64_t rw, int64_t rh)
 
     if (!isfinite(v->scale) || v->scale < SC_SCALE_MIN) v->scale = SC_SCALE_MIN;
     if (v->scale > smax) v->scale = smax;
+}
+
+/* Zooms about a point, keeping the raster point under (sx, sy) where it is.
+ *
+ * The clamp is here rather than in the caller, and that is the whole of what
+ * this function had wrong.  It multiplied the scale, computed a centre from
+ * the multiplied scale, and left the caller to clamp -- so at either end of
+ * the zoom range the centre belonged to a scale the view no longer had, and
+ * the point under the cursor moved by the difference.  Every further click
+ * at the limit moved it again: at the deepest zoom, one wheel click at a
+ * fixed cell walked the ground under it by about a pixel a click, steadily,
+ * for as long as the wheel was turned.
+ *
+ * It was invisible except on the text backends, which is why it lasted.  The
+ * error is a fraction of a screen pixel; on the ansi backend a screen pixel
+ * is a whole character cell, so the same fraction that iTerm2 hides in a
+ * tenth of a cell is plainly there.  Reported from ansi, found by asking for
+ * the ground under one cell after each of six wheel clicks and watching the
+ * answer change. */
+void sc_view_zoom_at(sc_view *v, double factor, double sx, double sy,
+                     int64_t rw, int64_t rh)
+{
+    double rx, ry;
+
+    if (!(factor > 0.0) || !isfinite(factor)) return;
+    sc_view_to_raster(v, sx, sy, &rx, &ry);
+    v->scale *= factor;
+    sc_view_clamp_scale(v, rw, rh);
+    v->cx = rx - (sx - v->w * 0.5) * v->scale;
+    v->cy = ry - (sy - v->h * 0.5) * sc_view_scale_y(v);
 }
 
 /* Keeps the centre of the screen over the dataset.
