@@ -1843,9 +1843,27 @@ static int cmd_move(sc_app *a, const char *verb, const char *rest)
             }
             a->view.scale = B / A;
             after_move(a);
-            if (a->view.scale != B / A)
+            if (a->view.scale != B / A) {
                 status(a, "zoom %g:%g is out of range; using %g:1",
                        A, B, 1.0 / a->view.scale);
+                return 0;
+            }
+            /* A whole number that is not one of the even ones is the trap
+               this leaves behind.  3:1 on a 10x20 cell in sextant looks
+               exactly as settled as 4:1 -- both are whole, both print
+               without a decimal point -- and only one of them draws every
+               sample the same height.  Said only when it was asked for by
+               ratio and only when there is a better answer to name, so it
+               cannot become a message that arrives on every zoom. */
+            if (a->gfx && a->gfx->fixed_cell && B == 1.0 &&
+                A == floor(A) && A >= 1.0) {
+                int even = even_zoom(a->term.cell_w, a->term.cell_h,
+                                     a->gfx->cell_w, a->gfx->cell_h);
+                if (even && (int)A % even != 0)
+                    status(a, "zoom %g:1; %d:1 is the even one on a %dx%d "
+                              "cell", A, even, a->term.cell_w,
+                           a->term.cell_h);
+            }
             return 0;
         }
         if (parse_double(rest, &z) != 0 || z <= 0) {

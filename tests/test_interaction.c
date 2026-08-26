@@ -4786,6 +4786,98 @@ static int screen_height_spread(int cell_h, int parts, double scale,
  * against the shapes where the answer is forced, and the values it expects
  * are worked from the cell rather than from even_zoom's own reasoning.
  */
+/* A whole ratio that is not an even one says so.
+ *
+ * This is the trap left behind by naming the even zoom once, when the
+ * backend is chosen.  3:1 on a 10x20 cell in sextant looks exactly as
+ * settled as 4:1 -- both are whole numbers, both print without a decimal
+ * point, and the status line shows them the same way -- and only one of them
+ * draws every sample the same height.  A reader who zoomed around and landed
+ * on 3:1 would have no way to tell.
+ *
+ * So a ratio asked for by name gets an answer when there is a better one.
+ * Only by name: the keys pass through hundreds of scales on the way and a
+ * message on each would be worse than the confusion it prevents.  And only
+ * when there is something to say, so an even zoom is silent.
+ */
+static void test_a_whole_zoom_that_is_not_even_says_so(void)
+{
+    static const char *const BACKENDS[3] = { "ansi", "quadrant", "sextant" };
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+    int           b;
+
+    sc_test_group("a whole zoom that is not even says so");
+
+    write_ramp(TMPFILE, 512, 512);
+    memset(&cfg, 0, sizeof cfg);
+    cfg.path = TMPFILE;
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    cfg.cell_w = 10;
+    cfg.cell_h = 20;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+
+    for (b = 0; b < 3; b++) {
+        char cmd[32];
+        int  even;
+
+        snprintf(cmd, sizeof cmd, "gfx %s", BACKENDS[b]);
+        CHECK(sc_app_command(&a, cmd) == 0);
+        even = even_zoom(a.term.cell_w, a.term.cell_h, a.gfx->cell_w,
+                         a.gfx->cell_h);
+        CHECK(even > 0);
+
+        /* The even one, and twice it, are silent about evenness.  The
+           status is cleared first: a command that says nothing leaves the
+           last message standing, and the last message here is the backend
+           warning, which names the even zoom itself.  Without this the
+           check reads that and passes for the wrong reason. */
+        snprintf(cmd, sizeof cmd, "zoom %d:1", even);
+        a.status[0] = 0;
+        CHECK(sc_app_command(&a, cmd) == 0);
+        if (strstr(a.status, "even"))
+            printf("  %s: %s said \"%s\"\n", BACKENDS[b], cmd, a.status);
+        CHECK(strstr(a.status, "even") == NULL);
+
+        snprintf(cmd, sizeof cmd, "zoom %d:1", even * 2);
+        a.status[0] = 0;
+        CHECK(sc_app_command(&a, cmd) == 0);
+        CHECK(strstr(a.status, "even") == NULL);
+
+        /* And one that is whole but not a multiple of it is not, when such
+           a number exists -- on this cell ansi is even at 1:1, so every
+           whole ratio is even and there is nothing to warn about. */
+        if (even > 1) {
+            snprintf(cmd, sizeof cmd, "zoom %d:1", even + 1);
+            a.status[0] = 0;
+            CHECK(sc_app_command(&a, cmd) == 0);
+            if (!strstr(a.status, "even"))
+                printf("  %s: %s said \"%s\", wanted a note\n",
+                       BACKENDS[b], cmd, a.status);
+            CHECK(strstr(a.status, "even") != NULL);
+            /* Naming the zoom that is, not merely complaining. */
+            {
+                char want[16];
+                snprintf(want, sizeof want, "%d:1", even);
+                CHECK(strstr(a.status, want) != NULL);
+            }
+        } else {
+            /* ansi here: every whole ratio is even, so nothing is said. */
+            a.status[0] = 0;
+            CHECK(sc_app_command(&a, "zoom 3:1") == 0);
+            CHECK(strstr(a.status, "even") == NULL);
+        }
+    }
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_the_suggested_zoom_is_even(void)
 {
     static const struct {
@@ -11385,6 +11477,7 @@ void sc_tests_interaction(void)
     test_two_colours_are_the_best_two();
     test_every_pixel_holds_the_sample_it_should();
     test_the_suggested_zoom_is_even();
+    test_a_whole_zoom_that_is_not_even_says_so();
     test_a_sample_is_the_same_height_everywhere();
     test_the_scale_reads_the_way_it_is_written();
     test_exact_ratios_draw_every_sample_alike();

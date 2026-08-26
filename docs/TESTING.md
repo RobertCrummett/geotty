@@ -493,6 +493,54 @@ It also checks the two clauses separately, because a rule with an "or" in it
 can be satisfied by the wrong half: a 20-pixel cell never divides by three,
 so an exact picture there is the second clause alone.
 
+### ansi, photographed across the zoom range
+
+The instruction that drove this investigation begins with ansi, and ansi had
+been the least photographed of the three. rv's own arithmetic says a 1×2 grid
+on a 10×20 cell is even at **every** whole ratio — the subpixel is 10×10,
+square, and twenty divides by two, so the bands are equal and any whole
+number of rows works. That is a prediction, so it was tested.
+
+rv drawing the stripe raster in ansi on a 10×20 cell, run lengths down a
+column of the photograph:
+
+| zoom | runs |
+|---|---|
+| 1:1 | **10, all nine of them** |
+| 2:1 | **20, all** |
+| 3:1 | **30, all** |
+| 1.41:1 | 10 and 20 |
+
+Exactly the prediction, including the failure: at 1.41:1 the runs alternate
+between one and two subpixels, which is the hundred per cent difference the
+ratio table gives for that zoom.
+
+**ansi zooming works well**, and now with evidence rather than by argument.
+
+#### The trap that leaves behind
+
+Naming the even zoom once, when the backend is chosen, is not quite enough. A
+reader who zooms around afterwards can land on 3:1 — which on a 10×20 cell in
+sextant is whole, prints without a decimal point, and looks exactly as
+settled as 4:1, and is not even.
+
+So a ratio asked for by name gets an answer when there is a better one:
+
+    zoom 3:1; 4:1 is the even one on a 10x20 cell
+
+Only by name — the keys pass through hundreds of scales and a message on each
+would be worse than the confusion it prevents — and only when there is
+something to say, so an even zoom is silent, and so is every whole ratio in
+ansi on that cell, where they are all even.
+
+`test_a_whole_zoom_that_is_not_even_says_so` covers all three text backends.
+It clears the status line before each command, which is not incidental: a
+command that says nothing leaves the previous message standing, and the
+previous message there is the backend warning, which names the even zoom
+itself. Without the clear, the check would have read that and passed for the
+wrong reason — the same shape of mistake as probing at pixel centres, and the
+fifth of its kind in this file.
+
 #### The advice was wrong, and a photograph caught it
 
 The rule above is about subpixel **rows** per sample. The status line's `N:1`
