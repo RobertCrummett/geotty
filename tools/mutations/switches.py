@@ -1,6 +1,7 @@
 """app.c -- vim's three forms for a switch, and the ways they go quiet.
 
-Bare flips, `on` and `off` say which, `no` in front turns it off, and a
+Bare turns it on, `on` and `off` say which, `no` in front turns it off,
+and a
 `?` on the end asks.  The failures worth catching are the ones that still
 look like a working command line: a question that sets, a `no` that reads
 a command it should have left alone, a switch that answers with the value

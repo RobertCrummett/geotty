@@ -95,7 +95,8 @@ static const sc_cmd_doc CMDS[] = {
                             ":frame origin 500000 7000000"},
 {"cell",  2, "[WxH]",       "pixels per cell, when the terminal is wrong",
                             ":cell 10x20"},
-{"bar",   1, "[on|off]",    "the colour scale down the side",         ":bar"},
+{"bar",   1, "[on|off]",    "the colour scale down the side",
+                            ":nobar"},
 {"border", 2, "[on|off]",  "the white line round the data and its holes",
                             ":bo off"},
 {"hist",  2, "[on|off]",    "the distribution of what is on screen",  ":hist"},
@@ -617,7 +618,7 @@ static const sc_help_topic TOPICS[] = {
 "of them.  Colour says roughly how much and a contour says exactly where\n"
 "a level is, which is why maps have carried both for two hundred years.\n"
 "\n"
-"    :conto[ur]          on, then off\n"
+"    :conto[ur]          contours on; :nocontour off\n"
 "    :contour 25         every 25, and on\n"
 "    :contour interval 25   the same, spelled out\n"
 "    :contour base 100   a level that is always a line\n"
@@ -671,7 +672,7 @@ static const sc_help_topic TOPICS[] = {
 "at the edge, so a position can be read off the map instead of off the\n"
 "status line one point at a time.\n"
 "\n"
-"    :gr[id]             on, then off\n"
+"    :gr[id]             the grid on; :nogrid off\n"
 "    :grid 1000          every 1000, and on\n"
 "    :grid spacing 500 200   lines 500 apart, stations 200\n"
 "    :grid origin 0 0    a line runs through here\n"
@@ -1198,13 +1199,20 @@ static const sc_help_topic TOPICS[] = {
 "The history is this session's only -- rv writes a picture and a log, and\n"
 "nothing else.\n"
 "\n"
-"A setting that is on or off takes vim's three forms.  Bare flips it,\n"
+"A setting that is on or off takes vim's forms.  Bare turns it on,\n"
 "`on` and `off` say which, `no` in front turns it off, and a `?` on the\n"
 "end asks instead of telling:\n"
 "\n"
-"    :bar                 flip the colour scale\n"
-"    :bar off  :nobar     turn it off; the same thing, twice spelled\n"
+"    :bar  :bar on        the colour scale on; the same thing twice\n"
+"    :bar off  :nobar     off; the same thing twice\n"
 "    :bar?                say which it is, and change nothing\n"
+"\n"
+"None of those means anything different the second time it is typed,\n"
+"which is the point: a command you can repeat is one you can put in a\n"
+"session or a --cmd without knowing what came before it, and one you\n"
+"can type again when you are not sure the first landed.  Flipping is\n"
+"what the keys are for -- b, i and d -- because a keystroke is undone\n"
+"by pressing it again.\n"
 "\n"
 "The `no` form only reads as one when the word is not a command in its\n"
 "own right, so `:normal` keeps its abbreviation and `:nozoom` is a\n"

@@ -1156,11 +1156,20 @@ static const char *subverb(const char *rest, const char *names,
    field twice on the way past. */
 /* What a switch should become.
  *
- * Bare flips it, `on` and `off` say it outright, and a `?` on the command
- * asks instead of telling -- vim's `:set number` / `:set nonumber` /
- * `:set number?`, which is the grammar this program borrows everywhere
- * else and had not borrowed here.  The `no` prefix arrives as "off" from
- * the dispatcher, so there is nothing to do for it.
+ * Bare turns it on, `on` and `off` say it outright, and a `?` on the
+ * command asks instead of telling -- vim's `:set number` / `:set
+ * nonumber` / `:set number?`.  The `no` prefix arrives as "off" from the
+ * dispatcher, so there is nothing to do for it.
+ *
+ * Bare used to flip, and that was the one part of the grammar borrowed
+ * wrongly.  `:set number` twice in vim leaves the number column on; it
+ * does not turn it off again.  A command that means something different
+ * the second time it is typed cannot be repeated safely, cannot be put in
+ * a session file or a --cmd without knowing what came before it, and
+ * cannot be recovered from by typing it again -- which is exactly what
+ * somebody does when they are not sure whether the first one landed.
+ * Toggling is what a key is for: b, i and d still flip, because a
+ * keystroke is cheap to undo by pressing it again.
  *
  * Takes the app because a question is answered from state the caller has
  * and the dispatcher does not: this records the value so the one message
@@ -1172,7 +1181,7 @@ static int on_off(sc_app *a, const char *rest, int now)
         a->cmd_query_value = now;
         return now;                        /* asked, so nothing changes */
     }
-    if (!*rest)                   return !now;
+    if (!*rest)                   return 1;
     if (strcmp(rest, "on") == 0)  return 1;
     if (strcmp(rest, "off") == 0) return 0;
     return -1;
@@ -4178,6 +4187,9 @@ static void handle_cmdline(sc_app *a, const sc_input_event *ev)
                 return;
             }
             a->hist_at = a->hist_n;      /* the walk is over; see hist_walk */
+            /* And whatever Tab last answered is about a line that no longer
+               exists.  See the note on the same line in the typing path. */
+            a->status[0] = 0;
             /* One character, not one byte: a continuation byte on its own is
                not something the user typed and not something they can see. */
             while (a->cmdlen > 0) {
@@ -4277,6 +4289,16 @@ static void handle_cmdline(sc_app *a, const sc_input_event *ev)
             enc[n++] = (char)(0x80 | (cp & 0x3f));
         }
         a->hist_at = a->hist_n;          /* editing ends the walk */
+        /* A completion's answer belongs to the line it was asked about.
+         *
+         * Tab writes the names a prefix could still become, and that list
+         * stayed on the row while the line went on changing underneath it
+         * -- so `:b` then Tab offered five commands, and typing `ar` left
+         * all five sitting beside `:bar`, three of which it could no
+         * longer be.  A stale answer is worse than none, because it reads
+         * as a current one.  The next Tab writes a fresh list; until then
+         * the row is the line and nothing else. */
+        a->status[0] = 0;
         if (a->cmdlen + n < (int)sizeof a->cmdline) {
             memcpy(a->cmdline + a->cmdlen, enc, (size_t)n);
             a->cmdlen += n;

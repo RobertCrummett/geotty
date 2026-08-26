@@ -89,11 +89,12 @@ MUTATIONS = [
     ('a group that handled the verb does not stop the search',
      '            if (rc > 0) continue;',
      '            if (rc >= 0) continue;'),
-    # A switch with no argument flips.  :contour and :grid each read the
-    # bare form twice -- a block of their own and then on_off -- and the
-    # first hid the second, so only one of the two was ever run.
-    ('the bare :contour turns contours on rather than flipping them',
-     'want = on_off(a, rest, a->contour);', 'want = on_off(a, rest, 0);'),
-    ('the bare :grid turns the grid on rather than flipping it',
-     'want = on_off(a, rest, a->grid);', 'want = on_off(a, rest, 0);'),
+    # The bare form turns a switch on, so `now` no longer decides anything
+    # for it -- these two used to mutate `now` and would now change only
+    # what `:contour?` and `:grid?` answer.  Rewritten to break that
+    # instead, which is the property `now` still carries.
+    ('the bare :contour asks about the wrong state',
+     'want = on_off(a, rest, a->contour);', 'want = on_off(a, rest, !a->contour);'),
+    ('the bare :grid asks about the wrong state',
+     'want = on_off(a, rest, a->grid);', 'want = on_off(a, rest, !a->grid);'),
 ]

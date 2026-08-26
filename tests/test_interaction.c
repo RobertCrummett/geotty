@@ -9927,8 +9927,8 @@ static void test_switch_grammar(void)
     CHECK(a.border == 0);
     CHECK(sc_app_command(&a, "border on") == 0);
     CHECK(a.border == 1);
-    CHECK(sc_app_command(&a, "border") == 0);      /* bare flips */
-    CHECK(a.border == 0);
+    CHECK(sc_app_command(&a, "border") == 0);      /* bare turns it on */
+    CHECK(a.border == 1);
 
     /* `no` in front is off, whatever it was. */
     CHECK(sc_app_command(&a, "border on") == 0);
@@ -12419,48 +12419,69 @@ static void test_file_changes_under_the_viewer(void)
     write_ramp(TMPFILE, 256, 256);       /* what the other tests expect */
 }
 
-/* A switch with no argument flips.
+/* A switch with no argument turns it on, and says so again if repeated.
  *
- * Nine commands share one reading of `on`, `off` and nothing at all, and
- * nothing checked the third: making the bare form turn a thing *on* rather
- * than flip it left every test green, because every one of them either said
- * "on" outright or looked at the state only after asking for it. */
-static void test_bare_switches_toggle(void)
+ * Nine commands share one reading of `on`, `off` and nothing at all.  The
+ * bare form used to flip, which is the one part of vim's grammar this
+ * borrowed wrongly: `:set number` twice leaves the number column on.  A
+ * command that means the opposite the second time it is typed cannot be
+ * repeated, cannot go into a session or a --cmd without knowing what came
+ * before it, and cannot be recovered from by typing it again -- which is
+ * what somebody does when they are not sure the first one landed.
+ *
+ * Each is asked twice from each starting state, because "turns it on" and
+ * "flips it" agree on the first press from off and disagree only on the
+ * second. */
+static void test_bare_switches_turn_on(void)
 {
     sc_app a;
 
-    sc_test_group("a switch with no argument flips");
+    sc_test_group("a switch with no argument turns it on");
 
     if (open_app(&a) != 0) return;
 
-#define TOGGLES(cmd, field) do {                                        \
-        int was_ = (field);                                             \
+#define IDEMPOTENT(cmd, field, off_cmd) do {                            \
+        CHECK(sc_app_command(&a, off_cmd) == 0);                        \
+        CHECK((field) == 0);                                            \
         CHECK(sc_app_command(&a, cmd) == 0);                            \
-        if ((field) == was_)                                            \
-            printf("  :%s did not change anything\n", cmd);             \
-        CHECK((field) == !was_);                                        \
+        if (!(field)) printf("  :%s did not turn it on\n", cmd);        \
+        CHECK((field) == 1);                                            \
+        /* The second one is the whole test. */                         \
         CHECK(sc_app_command(&a, cmd) == 0);                            \
-        CHECK((field) == was_);                                         \
+        CHECK((field) == 1);                                            \
+        CHECK(sc_app_command(&a, cmd) == 0);                            \
+        CHECK((field) == 1);                                            \
     } while (0)
 
-    TOGGLES("bar", a.colorbar);
-    TOGGLES("hist", a.hist);
-    TOGGLES("invert", a.invert);
+    IDEMPOTENT("bar", a.colorbar, "bar off");
+    IDEMPOTENT("hist", a.hist, "hist off");
+    IDEMPOTENT("invert", a.invert, "invert off");
     /* These two read the bare form twice for a while -- a block of their
        own, and then on_off below it that could never be reached with an
-       empty argument.  Nothing here noticed when the surviving reading was
-       made to turn the overlay on instead of flipping it, because nothing
-       here typed the bare form at all. */
-    TOGGLES("contour", a.contour);
-    TOGGLES("grid", a.grid);
+       empty argument.  Nothing here noticed when the surviving reading
+       changed, because nothing here typed the bare form at all. */
+    IDEMPOTENT("contour", a.contour, "contour off");
+    IDEMPOTENT("grid", a.grid, "grid off");
 
-    /* And from the other side: on, then bare, must be off. */
+    /* Off is what `no` and `off` are for, and they are idempotent too. */
     CHECK(sc_app_command(&a, "bar on") == 0);
     CHECK(a.colorbar == 1);
-    CHECK(sc_app_command(&a, "bar") == 0);
+    CHECK(sc_app_command(&a, "nobar") == 0);
+    CHECK(a.colorbar == 0);
+    CHECK(sc_app_command(&a, "nobar") == 0);
+    CHECK(a.colorbar == 0);
+    CHECK(sc_app_command(&a, "bar off") == 0);
     CHECK(a.colorbar == 0);
 
-#undef TOGGLES
+    /* The keys still flip, which is where flipping belongs: a keystroke
+       is undone by pressing it again. */
+    CHECK(sc_app_command(&a, "bar on") == 0);
+    keys(&a, "b");
+    CHECK(a.colorbar == 0);
+    keys(&a, "b");
+    CHECK(a.colorbar == 1);
+
+#undef IDEMPOTENT
     sc_app_close(&a);
 }
 
@@ -13771,7 +13792,7 @@ void sc_tests_interaction(void)
     write_ramp(TMPFILE, 256, 256);
 
     test_file_changes_under_the_viewer();
-    test_bare_switches_toggle();
+    test_bare_switches_turn_on();
     test_bands_are_named();
     test_command_history();
     test_undo();
