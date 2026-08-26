@@ -183,11 +183,18 @@ typedef struct {
     sc_view view;
     int     cur;
     /* Every open dataset, not just the current one, so that undoing across a
-       Tab puts both sides back.  These are the fields save_dataset moves. */
+       Tab puts both sides back.  These are the fields save_dataset moves.
+     *
+       The spread table rides along with the choice it carries out, because
+       the slot only holds one table: undoing away from equal-area used to
+       restore the *name* equal and leave the identity in the table, a
+       status line describing a picture that was not on screen.  256 bytes
+       a dataset a step is why the stacks live on the heap. */
     struct {
         const sc_colormap *cmap;
         double vmin, vmax, clip_lo, clip_hi;
         int    invert, readout_latlon, kind, dist;
+        uint8_t tf[SC_CMAP_SIZE];
     } ds[SC_MAX_DATASETS];
 
     int      contour, contour_index, grid, grid_label;
@@ -213,9 +220,12 @@ typedef struct {
     /* The distribution, and the table that carries it out.  The table is
        kept here rather than rebuilt on demand because equal-area is built
        from one frame and must not change as the view moves -- see
-       sc_render_tf_equal.  Undo remembers the choice and not the table:
-       switching back to a distribution reuses the table that was built for
-       it, which is the same picture the user last saw under that name. */
+       sc_render_tf_equal.  Undo snapshots the table along with the choice:
+       it used to remember only the name, on the theory that the table
+       built for a distribution was still around to reuse -- but this slot
+       is the only place a table lives, and the change being undone had
+       already overwritten it, so `u` restored the label and not the
+       picture. */
     sc_dist       dist;
     uint8_t       tf[SC_CMAP_SIZE];
 
@@ -423,11 +433,16 @@ typedef struct {
      *
        `undo_ran` marks the event that was itself an undo, so that the
        capture around every event does not record the undo as a change and
-       make `u` a toggle. */
-    sc_undo undo[SC_NUNDO];
-    int     n_undo;
-    sc_undo redo[SC_NUNDO];
-    int     n_redo;
+       make `u` a toggle.
+     *
+       On the heap, not in the struct: with the spread tables aboard a
+       snapshot is 16 x 256 bytes of table alone, and sixty-four of them
+       inline put an sc_app on the stack -- which is where every test puts
+       one -- within sight of the megabyte Windows gives a thread. */
+    sc_undo *undo;
+    int      n_undo;
+    sc_undo *redo;
+    int      n_redo;
     int     undo_ran;
     /* A drag is one undo, not one per mouse report: the state the drag
        started from, kept until the button comes up. */

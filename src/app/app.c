@@ -359,6 +359,27 @@ static int diff_range(sc_app *a, double plo, double phi)
     return 0;
 }
 
+/* Dresses the live working set for the difference: coolwarm about zero,
+   uninverted, stretched symmetrically to what is visible.  The dataset's
+   own presentation stays in its slot -- save_dataset skips these fields
+   while the difference is on -- and :diff off loads it back.  One
+   function because three places need the same dressing: :diff on, a
+   dataset switch under a difference, and an undo that lands in one. */
+static void borrow_diff(sc_app *a)
+{
+    const sc_colormap *cw = sc_colormap_by_name("coolwarm");
+
+    if (cw) a->cmap = cw;
+    a->invert = 0;
+    /* Compose one frame so there is something to measure, then stretch to
+       it.  Headless, before any frame has been sized, there is nothing
+       yet and the first real frame will do it. */
+    if (a->img.w > 0 && a->img.h > 0) {
+        sc_app_render(a);
+        diff_range(a, a->clip_lo, a->clip_hi);
+    }
+}
+
 /* A contrast window with no width, which happens whenever everything measured
    is the same number -- a flat region, a masked survey, a single-valued grid.
    Every sample lands on one colour whatever the ends are, so the picture is
@@ -455,15 +476,23 @@ void save_dataset(sc_app *a)
     d->raster = a->raster;
     d->cache = a->cache;
     d->proj = a->proj;
-    d->cmap = a->cmap;
-    d->vmin = a->vmin;
-    d->vmax = a->vmax;
-    d->invert = a->invert;
     d->readout_latlon = a->readout_latlon;
     d->clip_lo = a->clip_lo;
     d->clip_hi = a->clip_hi;
     d->dist = a->dist;
     memcpy(d->tf, a->tf, sizeof d->tf);
+    /* While the difference is on, the live colormap, range and inversion
+       are borrowed -- coolwarm about zero -- and the slot keeps the
+       dataset's own for :diff off to put back.  This is called from every
+       event and every frame, so without the guard the borrowed set was in
+       the slot within a frame of :diff on, and turning the difference off
+       "restored" coolwarm.  The command-driven tests never saw it because
+       they bypass the event loop; --keys showed it first. */
+    if (a->diff) return;
+    d->cmap = a->cmap;
+    d->vmin = a->vmin;
+    d->vmax = a->vmax;
+    d->invert = a->invert;
 }
 
 static void load_dataset(sc_app *a)
@@ -661,6 +690,21 @@ void sc_app_check_files(sc_app *a)
     }
 }
 
+static void borrow_diff(sc_app *a);
+
+/* The comparison and composite views -- swipe, difference, ternary -- each
+   name datasets by position, so none of them survives the set of datasets
+   changing underneath it.  One function for :open and :close both, because
+   the ternary flag was cleared by neither: it stayed set through a close,
+   :ternary off was refused for want of three datasets, and the next :open
+   silently recomposed a trio nobody had asked for. */
+static void leave_composites(sc_app *a)
+{
+    a->swipe = 0;
+    a->ternary = 0;
+    if (a->diff) { a->diff = 0; load_dataset(a); }
+}
+
 static int switch_dataset(sc_app *a, int to)
 {
     sc_raster *from;
@@ -670,6 +714,11 @@ static int switch_dataset(sc_app *a, int to)
     from = a->raster;
     a->cur = to;
     load_dataset(a);
+    /* The difference dresses whichever pair is current, so a switch while
+       it is on re-borrows for the new pair.  Without this, tab under a
+       difference recoloured the picture with the new dataset's own
+       colormap and kept the old pair's range. */
+    if (a->diff) borrow_diff(a);
     relink(&a->view, from, a->raster);
     sc_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
     sc_view_clamp(&a->view, a->raster->width, a->raster->height);
@@ -1489,11 +1538,13 @@ static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
         sc_log("open: %s at runtime, now %d datasets", d->raster->name,
                a->nds);
 
-        /* Both comparison views are statements about a specific pair, and
-           the pair has just changed.  Leaving either on would silently start
-           comparing two files nobody asked to compare. */
-        a->swipe = 0;
-        if (a->diff) { a->diff = 0; load_dataset(a); }
+        leave_composites(a);
+
+        /* The undo stacks hold per-dataset settings by position, and the
+           positions have just changed meaning.  Undoing across an open
+           applied one dataset's colormap to another; structural changes
+           were already documented as not undoable, so the stacks go. */
+        a->n_undo = a->n_redo = 0;
 
         /* Opening something is a request to look at it. */
         switch_dataset(a, a->nds - 1);
@@ -1510,10 +1561,9 @@ static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
         }
         gone = a->cur;
 
-        /* The comparison views name two datasets by position, so neither
-           survives one of them being removed from under it. */
-        a->swipe = 0;
-        if (a->diff) { a->diff = 0; load_dataset(a); }
+        leave_composites(a);
+        /* Same reason as :open: the stacks name slots by position. */
+        a->n_undo = a->n_redo = 0;
 
         sc_cache_destroy(a->ds[gone].cache);
         sc_raster_close(a->ds[gone].raster);
@@ -1573,21 +1623,11 @@ static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
             /* The file's own colormap and range go back to its slot, so
                turning the difference off restores them without this having
                to remember anything itself. */
-            const sc_colormap *cw = sc_colormap_by_name("coolwarm");
-
             save_dataset(a);
             a->diff = 1;
             a->swipe = 0;
             a->ternary = 0;
-            if (cw) a->cmap = cw;
-            a->invert = 0;
-            /* Compose one frame so there is something to measure, then
-               stretch to it.  Headless, before any frame has been sized,
-               there is nothing yet and the first real frame will do it. */
-            if (a->img.w > 0 && a->img.h > 0) {
-                sc_app_render(a);
-                diff_range(a, a->clip_lo, a->clip_hi);
-            }
+            borrow_diff(a);
             status(a, "difference: %s minus %s   (zero is the middle colour)",
                    a->ds[a->cur].raster->name,
                    a->ds[swipe_other(a)].raster->name);
@@ -2060,21 +2100,23 @@ static int cmd_select(sc_app *a, const char *verb, const char *rest)
 static int cmd_picture(sc_app *a, const char *verb, const char *rest)
 {
     if (strcmp(verb, "ternary") == 0) {
-        int want;
+        int want = on_off(rest, a->ternary);
 
-        /* Three, not two: this is not a comparison, it is a composite, and
-           the third channel is not optional.  Two counts drawn as though
-           they were three would be a picture of a survey nobody flew. */
-        if (a->nds < 3) {
+        if (want < 0) { status(a, "ternary on | off"); return -1; }
+        if (want == a->ternary) return 0;
+        /* Off is parsed before the dataset count is judged: refusing
+           "ternary off" for want of three datasets left the flag set with
+           no way to clear it.  Three, not two, for on: this is not a
+           comparison, it is a composite, and the third channel is not
+           optional -- two counts drawn as though they were three would be
+           a picture of a survey nobody flew. */
+        if (want && a->nds < 3) {
+            /* "%d open", not "%d are open": with two datasets the longer
+               spelling reached 79 columns against the window's 78. */
             status(a, "a ternary image needs three datasets open -- "
-                      "%d %s (rv k.rvr th.rvr u.rvr)",
-                   a->nds, a->nds == 1 ? "is open" : "are open");
+                      "%d open (rv k.rvr th.rvr u.rvr)", a->nds);
             return -1;
         }
-        want = on_off(rest, a->ternary);
-        if (want < 0) { status(a, "ternary on | off"); return -1; }
-
-        if (want == a->ternary) return 0;
         if (want) {
             /* Each channel keeps its own colour range: three counts of
                different minerals in different units share no scale, and
@@ -3571,6 +3613,7 @@ static void undo_capture(sc_app *a, sc_undo *u)
         u->ds[i].readout_latlon = a->ds[i].readout_latlon;
         u->ds[i].kind           = (int)a->ds[i].kind;
         u->ds[i].dist           = (int)a->ds[i].dist;
+        memcpy(u->ds[i].tf, a->ds[i].tf, sizeof u->ds[i].tf);
     }
     u->contour          = a->contour;
     u->contour_index    = a->contour_index;
@@ -3609,6 +3652,7 @@ static void undo_apply(sc_app *a, const sc_undo *u)
         a->ds[i].readout_latlon = u->ds[i].readout_latlon;
         a->ds[i].kind           = (sc_kind)u->ds[i].kind;
         a->ds[i].dist           = (sc_dist)u->ds[i].dist;
+        memcpy(a->ds[i].tf, u->ds[i].tf, sizeof a->ds[i].tf);
     }
     /* Only if it still exists.  A dataset can be closed after the snapshot
        was taken, and undoing must not select one that has gone. */
@@ -3638,6 +3682,10 @@ static void undo_apply(sc_app *a, const sc_undo *u)
     a->diff             = u->diff;
     a->swipe            = u->swipe;
     a->swipe_at         = u->swipe_at;
+    /* Landing in a difference: the live fields were just loaded from the
+       slot, which holds the dataset's own presentation on purpose, so the
+       difference's borrowed dressing has to be put on again. */
+    if (a->diff) borrow_diff(a);
     a->contour_said     = 0;
     a->grid_said        = 0;
     a->dirty            = 1;
@@ -3679,31 +3727,36 @@ static void undo_note(sc_app *a, const sc_undo *before)
     a->n_redo = 0;              /* a new change forks away from any redo */
 }
 
-static void do_undo(sc_app *a)
+/* Undo and redo are one move in two directions: pop one stack, push the
+   present onto the other, apply what was popped.  They were the same
+   twelve lines twice, and the zero-remaining status chose a format with a
+   %s and handed it an int -- "the oldest(null)" on this compiler, and
+   undefined anywhere. */
+static void undo_redo(sc_app *a, int redo)
 {
-    sc_undo now;
+    sc_undo  now;
+    sc_undo *from  = redo ? a->redo    : a->undo;
+    int     *nfrom = redo ? &a->n_redo : &a->n_undo;
+    sc_undo *to    = redo ? a->undo    : a->redo;
+    int     *nto   = redo ? &a->n_undo : &a->n_redo;
 
-    if (a->n_undo == 0) { status(a, "nothing to undo"); return; }
+    if (*nfrom == 0) {
+        status(a, "nothing to %s", redo ? "redo" : "undo");
+        return;
+    }
     undo_capture(a, &now);
-    undo_push(a->redo, &a->n_redo, &now);
-    undo_apply(a, &a->undo[--a->n_undo]);
+    undo_push(to, nto, &now);
+    undo_apply(a, &from[--*nfrom]);
     a->undo_ran = 1;
-    status(a, a->n_undo ? "undo -- %d more, ctrl-r redoes"
-                        : "undo -- the oldest%s", a->n_undo, "");
+    if (*nfrom)
+        status(a, "%s -- %d more, %s", redo ? "redo" : "undo", *nfrom,
+               redo ? "u undoes" : "ctrl-r redoes");
+    else
+        status(a, redo ? "redo -- the newest" : "undo -- the oldest");
 }
 
-static void do_redo(sc_app *a)
-{
-    sc_undo now;
-
-    if (a->n_redo == 0) { status(a, "nothing to redo"); return; }
-    undo_capture(a, &now);
-    undo_push(a->undo, &a->n_undo, &now);
-    undo_apply(a, &a->redo[--a->n_redo]);
-    a->undo_ran = 1;
-    status(a, a->n_redo ? "redo -- %d more, u undoes"
-                        : "redo -- the newest%s", a->n_redo, "");
-}
+static void do_undo(sc_app *a) { undo_redo(a, 0); }
+static void do_redo(sc_app *a) { undo_redo(a, 1); }
 
 /* A capability reply that arrived after the probe stopped waiting.
  *
@@ -4050,6 +4103,8 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
     int cols, rows, w, h, workers;
 
     memset(a, 0, sizeof *a);
+    a->undo = sc_xcalloc(SC_NUNDO, sizeof *a->undo);
+    a->redo = sc_xcalloc(SC_NUNDO, sizeof *a->redo);
     /* Labels on unless turned off.  A grid with numbers on it says where
        things are; one without says only how far apart they are, which is
        half of what somebody turns a grid on to find out.  Set here rather
@@ -4523,6 +4578,10 @@ void sc_app_close(sc_app *a)
     free(a->shbuf);
     a->vbuf = a->shbuf = NULL;
     a->shcap = 0;
+    free(a->undo);
+    free(a->redo);
+    a->undo = a->redo = NULL;
+    a->n_undo = a->n_redo = 0;
     if (a->gfx) {
         if (a->term_active) {
             sc_buf_clear(&a->out);

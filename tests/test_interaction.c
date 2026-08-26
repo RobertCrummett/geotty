@@ -9114,6 +9114,142 @@ static void test_diff(void)
     remove(TMPFILE2);
 }
 
+/* What the difference borrows it must give back -- through the event loop.
+ *
+ * test_diff above drives sc_app_command directly, and that is how the first
+ * version of the borrow survived review: the clobber came from the snapshot
+ * taken around every *event*, which called save_dataset while the borrowed
+ * coolwarm was live and wrote it into the slot that :diff off restores.
+ * So everything here goes through keys(), which is the path a person's
+ * hands take. */
+static void test_borrowed_state_survives_events(void)
+{
+    sc_app a;
+    sc_app_config cfg;
+    char err[256] = {0};
+
+    sc_test_group("the difference gives back what it borrowed");
+
+    write_ramp(TMPFILE, 256, 256);
+    write_ramp(TMPFILE2, 256, 256);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[cfg.npaths++] = TMPFILE;
+    cfg.paths[cfg.npaths++] = TMPFILE2;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+
+    /* The colormap chosen before, the events between, the restore after. */
+    keys(&a, ":cmap viridis\r");
+    keys(&a, ":diff on\r");
+    CHECK(strcmp(a.cmap->name, "coolwarm") == 0);
+    keys(&a, "jjkk");                      /* events, each one a snapshot */
+    keys(&a, ":diff off\r");
+    if (strcmp(a.cmap->name, "viridis") != 0)
+        printf("  diff off left %s\n", a.cmap->name);
+    CHECK(strcmp(a.cmap->name, "viridis") == 0);
+
+    /* Tab under a difference re-borrows for the new pair rather than
+       recolouring the difference with the new dataset's own colormap. */
+    keys(&a, ":diff on\r");
+    keys(&a, "\t");
+    CHECK(a.diff == 1);
+    CHECK(strcmp(a.cmap->name, "coolwarm") == 0);
+    keys(&a, ":diff off\r");
+    CHECK(strcmp(a.cmap->name, "gray") == 0);   /* the second file's own */
+
+    /* Undo across the difference lands dressed: step back to diff-on and
+       the picture is coolwarm again, not the slot's viridis. */
+    keys(&a, "\t");                             /* back to the first     */
+    keys(&a, ":diff on\r");
+    keys(&a, ":diff off\r");
+    keys(&a, "u");                              /* into the diff-on state */
+    CHECK(a.diff == 1);
+    CHECK(strcmp(a.cmap->name, "coolwarm") == 0);
+    keys(&a, ":diff off\r");
+
+    sc_app_close(&a);
+    remove(TMPFILE2);
+}
+
+#define TMPFILE3 "scintilla_test_interaction3.rvr"
+
+/* The flags and the stacks across :open and :close. */
+static void test_structure_changes_reset_what_names_positions(void)
+{
+    sc_app a;
+    sc_app_config cfg;
+    char err[256] = {0};
+    uint8_t want_tf[SC_CMAP_SIZE];
+
+    sc_test_group("open and close reset what names positions");
+
+    write_ramp(TMPFILE, 128, 128);
+    write_ramp(TMPFILE2, 128, 128);
+    write_ramp(TMPFILE3, 128, 128);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[cfg.npaths++] = TMPFILE;
+    cfg.paths[cfg.npaths++] = TMPFILE2;
+    cfg.paths[cfg.npaths++] = TMPFILE3;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+
+    /* Ternary does not survive a close: the trio it named is gone, and it
+       used to stay set with :ternary off refused for want of three
+       datasets -- unclearable, and silently recomposed by the next open. */
+    CHECK(sc_app_command(&a, "ternary on") == 0);
+    CHECK(a.ternary == 1);
+    CHECK(sc_app_command(&a, "close") == 0);
+    CHECK(a.ternary == 0);
+
+    /* And off is not refused for want of datasets: off names no trio. */
+    CHECK(sc_app_command(&a, "ternary off") == 0);
+    CHECK(sc_app_command(&a, "ternary on") == -1);   /* two open: refused */
+
+    /* The undo stacks name slots by position, and a close renumbers the
+       positions.  Undoing across one used to dress a surviving dataset in
+       a closed one's colormap; now there is nothing to undo. */
+    keys(&a, ":cmap magma\r");
+    CHECK(a.n_undo > 0);
+    CHECK(sc_app_command(&a, "close") == 0);
+    CHECK(a.n_undo == 0 && a.n_redo == 0);
+    a.status[0] = 0;
+    keys(&a, "u");
+    CHECK(strstr(a.status, "nothing to undo") != NULL);
+
+    /* Undo restores the spread's table, not only its name.  log's table
+       is deterministic, so the restored bytes can be demanded exactly. */
+    keys(&a, ":spread log\r");
+    CHECK((int)a.dist == (int)SC_DIST_LOG);
+    sc_render_tf_log(want_tf, 3.0);
+    CHECK(memcmp(a.tf, want_tf, sizeof want_tf) == 0);
+    keys(&a, ":spread linear\r");
+    keys(&a, "u");
+    CHECK((int)a.dist == (int)SC_DIST_LOG);
+    if (memcmp(a.tf, want_tf, sizeof want_tf) != 0)
+        printf("  undo restored the name and not the table\n");
+    CHECK(memcmp(a.tf, want_tf, sizeof want_tf) == 0);
+
+    /* The zero-remaining message is words, not a format accident. */
+    keys(&a, "u");
+    CHECK(strstr(a.status, "undo -- the oldest") != NULL ||
+          strstr(a.status, "nothing to undo") != NULL);
+    CHECK(strstr(a.status, "(null)") == NULL);
+
+    sc_app_close(&a);
+    remove(TMPFILE2);
+    remove(TMPFILE3);
+}
+
 
 /* Opening and closing datasets while running.
  *
@@ -9161,7 +9297,7 @@ static void test_ternary(void)
     CHECK(sc_app_command(&a, "ternary on") == -1);
     CHECK(a.ternary == 0);
     CHECK(strstr(a.status, "three") != NULL);
-    CHECK(strstr(a.status, "1 is open") != NULL);
+    CHECK(strstr(a.status, "1 open") != NULL);
     sc_app_close(&a);
 
     /* Three rasters on the same ground, each holding one constant, so every
@@ -12167,6 +12303,8 @@ void sc_tests_interaction(void)
     test_histogram();
     test_cmd_option();
     test_diff();
+    test_borrowed_state_survives_events();
+    test_structure_changes_reset_what_names_positions();
     test_ternary();
     test_open_close();
     test_language();
