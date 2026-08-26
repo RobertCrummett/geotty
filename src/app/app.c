@@ -2230,23 +2230,37 @@ static int cmd_session(sc_app *a, const char *verb, const char *rest)
            when a capability reply turns up later. */
         a->gfx_explicit = 1;
         use_backend(a, g);
-        /* A sextant cell is three rows of pixels, and a cell height that is
-           not a multiple of three cannot hold three equal ones -- the
-           terminal has to round, so one band comes out shorter than the
-           other two in every cell.  At the common 20 it is 7/6/7, and the
-           middle band is fourteen per cent short.
+        /* A text backend cuts the character cell into a grid, and a cell
+           that the grid does not divide has to be rounded -- so one row or
+           column of subpixels comes out a pixel short of its neighbours, in
+           every cell, at every zoom.  On the common 10x20 a sextant's thirds
+           are 7/6/7 and the middle band is fourteen per cent short; on a 9x21
+           it is the columns, 5/4, which is twenty.
          *
-           Quadrants need only a division by two, which every even cell
-           height satisfies, so this is a thing sextants have and quadrants
-           do not.  Worth a line, because the symptom is a picture that looks
-           subtly wrong in a way nobody would think to blame on the font
-           size -- and the remedy, a font whose cell height is a multiple of
-           three, is not something anybody guesses. */
-        if (strcmp(g->name, "sextant") == 0 && a->term.cell_h % 3 != 0)
-            status(a, "gfx sextant -- a %dpx cell will not divide in three; "
-                      "its rows are uneven", a->term.cell_h);
-        else
-            status(a, "gfx %s", g->name);
+           Said for whichever backend is asked for, because it is not a
+           property of any one of them: a 10x20 cell divides 2x2 exactly and
+           2x3 not at all, and a 9x21 is the other way round -- quadrants are
+           uneven in both axes there and sextants only in one.  Writing this
+           for sextants alone, which is how it started, would have warned
+           about the better of the two on that font.
+         *
+           Worth a line because the symptom is a picture that looks subtly
+           wrong in a way nobody would think to blame on the font size, and
+           the remedy -- a size whose cell the grid divides -- is not
+           something anybody guesses. */
+        {
+            int uw = g->cell_w > 1 && a->term.cell_w % g->cell_w != 0;
+            int uh = g->cell_h > 1 && a->term.cell_h % g->cell_h != 0;
+
+            if (uw || uh)
+                status(a, "%s: a cell of %dx%d does not divide %dx%d -- "
+                          "uneven %s", g->name, a->term.cell_w, a->term.cell_h,
+                       g->cell_w, g->cell_h,
+                       uw && uh ? "rows and columns" : uw ? "columns"
+                                                          : "rows");
+            else
+                status(a, "gfx %s", g->name);
+        }
         /* Said after the confirmation so it replaces it: which backend is in
            use is in the warning too, and why it may not draw is the part
            worth the line. */
@@ -4191,9 +4205,12 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
         if (!a->caps.sixel && !terminal_draws_osc_images(a)) {
             /* Offered only where they would be an improvement: not on
                Windows Terminal, which has no glyphs for them, and not on a
-               cell height that will not divide in three, where the finer
-               grid is bought with rows of unequal height. */
-            const char *more = (is_wt || a->term.cell_h % 3 != 0)
+               cell the 2x3 grid does not divide, where the finer grid is
+               bought with rows or columns of unequal size.  Conservative on
+               purpose -- somebody can still ask for them, and is told what
+               they are getting when they do. */
+            const char *more = (is_wt || a->term.cell_w % 2 != 0 ||
+                                a->term.cell_h % 3 != 0)
                                ? "" : " (:gfx sextant, 50% finer)";
 
             if (a->caps.answered)

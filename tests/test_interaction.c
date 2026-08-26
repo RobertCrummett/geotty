@@ -8012,41 +8012,61 @@ static int frame_same(const sc_image *x, const sc_image *y)
            memcmp(x->rgb, y->rgb, (size_t)x->w * x->h * 3) == 0;
 }
 
-/* A sextant cell is three rows, and most character cells will not divide.
+/* A text backend cuts the cell into a grid, and most cells do not divide.
  *
- * This is arithmetic about the font, not about rv, and it is the one thing
- * sextants have that quadrants do not.  A sextant cell is three rows of
- * pixels; a cell height that is not a multiple of three cannot hold three
- * equal ones, so the terminal rounds and one band comes out shorter than the
- * other two -- in every cell, at every zoom.  At the common 20 pixels the
- * thirds are 7/6/7 and the middle band is fourteen per cent short.  At 16
- * they are 5/6/5.
+ * This is arithmetic about the font, not about rv, and it is the plainest
+ * reason a text backend can look subtly wrong.  A sextant cell is three rows
+ * of pixels and two columns; a quadrant two of each; ansi one column and two
+ * rows.  A character cell the grid does not divide has to be rounded, so one
+ * row or column of subpixels comes out a pixel short of its neighbours -- in
+ * every cell, at every zoom.
  *
- * Quadrants need only a division by two, which every even cell height
- * satisfies, and even cell heights are the ordinary case.  So the picture
- * that comes out of sextants is subtly uneven where the same font gives
- * quadrants an exact grid -- which is worth telling somebody, because the
- * symptom is a picture that looks wrong in a way nobody would think to blame
- * on the font size, and the remedy is a font whose cell height is a multiple
- * of three.
+ *     cell    ansi 1x2   quadrant 2x2        sextant 2x3
+ *     10x20   even       even                uneven rows      7/6/7
+ *     8x16    even       even                uneven rows      5/6/5
+ *     9x21    uneven     uneven both ways    uneven columns   5/4
+ *     6x13    uneven     uneven rows         uneven rows
+ *     12x24   even       even                even
  *
- * What is checked here is that rv says so, and only when it is true.
+ * Written for whichever backend is asked for, and that matters: a 10x20 cell
+ * divides 2x2 exactly and 2x3 not at all, and a 9x21 is the other way round.
+ * The first version of this said it for sextants only, which on a 9x21 would
+ * have warned about the better of the two.
+ *
+ * What is checked is that rv says it, says which axis, and says nothing when
+ * the grid divides.
  */
-static void test_sextant_thirds(void)
+static void test_cell_does_not_divide(void)
 {
-    static const int HEIGHTS[] = { 14, 15, 16, 17, 18, 19, 20, 21, 22, 24 };
-    const int NH = (int)(sizeof HEIGHTS / sizeof HEIGHTS[0]);
+    static const struct {
+        int w, h;
+        const char *ansi, *quadrant, *sextant;   /* NULL: says nothing */
+    } CASES[] = {
+        { 10, 20, NULL, NULL,               "rows"             },
+        {  8, 16, NULL, NULL,               "rows"             },
+        {  9, 21, "rows", "rows and columns", "columns"        },
+        {  6, 13, "rows", "rows",           "rows"             },
+        { 12, 24, NULL, NULL,               NULL               },
+        {  9, 18, NULL, "columns",          "columns"          },
+    };
+    const int NC = (int)(sizeof CASES / sizeof CASES[0]);
     int i, said = 0, quiet = 0;
 
-    sc_test_group("a cell that will not divide in three");
+    sc_test_group("a cell the grid does not divide");
 
     write_ramp(TMPFILE, 128, 128);
 
-    for (i = 0; i < NH; i++) {
+    for (i = 0; i < NC; i++) {
         sc_app_config cfg;
         sc_app        a;
         char          err[256] = {0};
-        int           even = HEIGHTS[i] % 3 == 0;
+        int           k;
+        const char   *want[3];
+        static const char *const NAMES[3] = { "ansi", "quadrant", "sextant" };
+
+        want[0] = CASES[i].ansi;
+        want[1] = CASES[i].quadrant;
+        want[2] = CASES[i].sextant;
 
         memset(&cfg, 0, sizeof cfg);
         cfg.path = TMPFILE;
@@ -8055,33 +8075,42 @@ static void test_sextant_thirds(void)
         cfg.cols = 80;
         cfg.rows = 25;
         cfg.workers = -1;
-        cfg.cell_w = 10;
-        cfg.cell_h = HEIGHTS[i];
+        cfg.cell_w = CASES[i].w;
+        cfg.cell_h = CASES[i].h;
         if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
-        CHECK(a.term.cell_h == HEIGHTS[i]);
+        CHECK(a.term.cell_w == CASES[i].w);
+        CHECK(a.term.cell_h == CASES[i].h);
 
-        CHECK(sc_app_command(&a, "gfx sextant") == 0);
-        if ((strstr(a.status, "uneven") != NULL) != !even)
-            printf("  cell %dpx: sextant said \"%s\"\n",
-                   HEIGHTS[i], a.status);
-        CHECK((strstr(a.status, "uneven") != NULL) == !even);
-        if (even) quiet++; else said++;
+        for (k = 0; k < 3; k++) {
+            char cmd[32];
 
-        /* Quadrants never say it: two divides every even height, and an odd
-           one is not something a terminal reports. */
-        CHECK(sc_app_command(&a, "gfx quadrant") == 0);
-        CHECK(strstr(a.status, "uneven") == NULL);
-        CHECK(sc_app_command(&a, "gfx ansi") == 0);
-        CHECK(strstr(a.status, "uneven") == NULL);
-
+            snprintf(cmd, sizeof cmd, "gfx %s", NAMES[k]);
+            CHECK(sc_app_command(&a, cmd) == 0);
+            if (want[k]) {
+                if (!strstr(a.status, "uneven") ||
+                    !strstr(a.status, want[k]))
+                    printf("  %dx%d %s: said \"%s\", wanted uneven %s\n",
+                           CASES[i].w, CASES[i].h, NAMES[k], a.status,
+                           want[k]);
+                CHECK(strstr(a.status, "uneven") != NULL);
+                CHECK(strstr(a.status, want[k]) != NULL);
+                said++;
+            } else {
+                if (strstr(a.status, "uneven"))
+                    printf("  %dx%d %s: said \"%s\", wanted nothing\n",
+                           CASES[i].w, CASES[i].h, NAMES[k], a.status);
+                CHECK(strstr(a.status, "uneven") == NULL);
+                quiet++;
+            }
+        }
         sc_app_close(&a);
     }
-    /* Both branches were taken.  A list of heights that were all multiples
-       of three, or none of them, would satisfy every check above while
-       testing one half of the condition. */
-    printf("  %d heights warned, %d did not\n", said, quiet);
-    CHECK(said > 0);
-    CHECK(quiet > 0);
+    /* Both branches taken, and by a good margin: a table that was all one or
+       all the other would satisfy every check above while testing half the
+       condition. */
+    printf("  %d warned, %d stayed quiet\n", said, quiet);
+    CHECK(said > 4);
+    CHECK(quiet > 4);
     remove(TMPFILE);
 }
 
@@ -8829,7 +8858,7 @@ void sc_tests_interaction(void)
     test_bands_are_named();
     test_command_history();
     test_undo();
-    test_sextant_thirds();
+    test_cell_does_not_divide();
     test_emitted_stream();
     test_late_capability();
     test_modes();
