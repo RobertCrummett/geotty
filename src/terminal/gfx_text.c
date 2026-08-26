@@ -289,121 +289,89 @@ static int dist2(const uint8_t *a, const uint8_t *b)
  * colours that do not lie near a line, so the test checks it against an
  * exhaustive search rather than trusting the argument.
  */
+/* The two colours a character cell is drawn in, and which subpixels take
+ * which.
+ *
+ * A terminal draws a cell in one foreground and one background, so six
+ * subpixels have to become two colours and a shape.  Both colours are
+ * colours the cell actually holds, and they are the best such pair.
+ *
+ * Two colours the cell holds, because the alternative invents readings.  An
+ * average of a group is not a colour of any subpixel once the group holds
+ * more than one, and the place that always happens is a cell straddling the
+ * corner where four samples meet -- three or four colours in six subpixels,
+ * however they are divided.  Magnified, that drew a small square at every
+ * corner in a colour matching none of its four neighbours, which is what a
+ * survey looked like at 12:1.  Measured over a sweep before this: 35,959
+ * cells held three colours or more and 16,304 emitted one the cell did not
+ * contain.  ROADMAP puts truthfulness first and an invented colour is the
+ * plainest way to break it -- it says a reading was taken that was not.
+ *
+ * The best such pair, because with at most six subpixels there are at most
+ * six distinct colours and so at most fifteen pairs, and trying all of them
+ * is smaller than being clever about it.  This replaced a projection onto
+ * the axis through the two most distant colours, an insertion sort, a sweep
+ * of the n-1 cuts across that order, and a rule for picking a representative
+ * from each group -- about a hundred lines that computed an answer this
+ * finds exactly.  The earlier version is in the history with the measurement
+ * that justified it; it was optimal among partitions represented by their
+ * means, which is the wrong family.
+ *
+ * The cost of a pair is what the mask makes it: each subpixel takes whichever
+ * of the two is nearer, so the cell's error is the sum of those distances.
+ */
 static int split_cell(const uint8_t *px[6], int n,
                       uint8_t fg[3], uint8_t bg[3])
 {
-    int ia = 0, ib = 0, far = -1;
-    int ax[3], proj[6], order[6];
-    int cut = 1;
-    int i, j, k;
+    int uniq[6], nu = 0;
+    int i, j, k, ia = 0, ib = 0, far = -1;
+    int best = -1;
 
-    for (i = 0; i < n; i++)
-        for (j = i + 1; j < n; j++) {
-            int d = dist2(px[i], px[j]);
-            if (d > far) { far = d; ia = i; ib = j; }
+    /* The distinct colours, and the widest gap between any two of them. */
+    for (i = 0; i < n; i++) {
+        int seen = 0;
+        for (j = 0; j < nu; j++)
+            if (dist2(px[uniq[j]], px[i]) == 0) { seen = 1; break; }
+        if (!seen) uniq[nu++] = i;
+    }
+    for (i = 0; i < nu; i++)
+        for (j = i + 1; j < nu; j++) {
+            int d = dist2(px[uniq[i]], px[uniq[j]]);
+            if (d > far) far = d;
         }
 
     /* Within a couple of levels per channel there is nothing to partition:
        one background colour and a space says it in fewer bytes.  Measured:
-       19,662 cells of the same sweep take this path, and the most any of
-       them gives up against its own best single colour is 30. */
-    if (far <= 12) {
+       19,662 cells of one sweep take this path, and the most any of them
+       gives up against its own best single colour is 44. */
+    if (nu < 2 || far <= 12) {
         for (k = 0; k < 3; k++) bg[k] = px[0][k];
         fg[0] = fg[1] = fg[2] = 0;
         return 0;
     }
 
-    for (k = 0; k < 3; k++) ax[k] = (int)px[ib][k] - (int)px[ia][k];
-    for (i = 0; i < n; i++) {
-        proj[i] = 0;
-        for (k = 0; k < 3; k++) proj[i] += ax[k] * (int)px[i][k];
-        order[i] = i;
-    }
-    for (i = 1; i < n; i++) {          /* insertion sort; n is four or six */
-        int key = order[i];
-        for (j = i - 1; j >= 0 && proj[order[j]] > proj[key]; j--)
-            order[j + 1] = order[j];
-        order[j + 1] = key;
-    }
+    for (i = 0; i < nu; i++)
+        for (j = i + 1; j < nu; j++) {
+            int cost = 0;
 
-    /* Sweep the cut along the sorted order, keeping running sums, and score
-       each one in constant time.
-     *
-       Squared error within a group is sum|px|^2 - |S|^2/count for that
-       group's vector sum S, and the first term is the same for every cut, so
-       the cut that minimises the error is the one that maximises
-       |S0|^2/n0 + |S1|^2/n1.  Multiplied through by n0*n1 that is an
-       integer comparison with no division and no rounding, which is the
-       whole of the choice: sums are updated one subpixel at a time, so the
-       loop is O(n) and not the O(n^2) that recomputing each candidate from
-       scratch would be.  Measured on a 200x60 sextant frame, medians of
-       three: 2.44 ms per frame recomputing each candidate, 1.88 ms swept,
-       against 1.75 ms for the heuristic this replaces -- so the whole of
-       being provably right rather than usually right costs 0.13 ms on
-       twelve thousand cells.  Quadrant is 1.08 against 1.10, which is
-       nothing. */
-    {
-        int lo_sum[3] = {0, 0, 0}, hi_sum[3] = {0, 0, 0};
-        int64_t bestnum = 0, bestden = 0;
-
-        for (j = 0; j < n; j++)
-            for (k = 0; k < 3; k++) hi_sum[k] += px[order[j]][k];
-
-        for (i = 1; i < n; i++) {
-            int64_t a = 0, b = 0, num, den;
-
-            for (k = 0; k < 3; k++) {
-                lo_sum[k] += px[order[i - 1]][k];
-                hi_sum[k] -= px[order[i - 1]][k];
+            for (k = 0; k < n; k++) {
+                int da = dist2(px[k], px[uniq[i]]);
+                int db = dist2(px[k], px[uniq[j]]);
+                cost += da < db ? da : db;
             }
-            for (k = 0; k < 3; k++) {
-                a += (int64_t)lo_sum[k] * lo_sum[k];
-                b += (int64_t)hi_sum[k] * hi_sum[k];
-            }
-            /* The quantity to maximise is |S0|^2/i + |S1|^2/(n-i), which is
-               num/den below.  It is compared as a fraction rather than
-               scaled to an integer, because the scale factor i*(n-i) is
-               different for every candidate and multiplying each by its own
-               is not a comparison at all -- a first version did exactly
-               that, and chose a worse cut than the heuristic it replaced on
-               376 cells of the sweep instead of none. */
-            num = a * (n - i) + b * i;
-            den = (int64_t)i * (n - i);
-            if (bestden == 0 || num * bestden > bestnum * den) {
-                bestnum = num; bestden = den; cut = i;
-            }
+            if (best < 0 || cost < best) { best = cost; ia = uniq[i]; ib = uniq[j]; }
         }
-    }
+
+    /* The brighter of the two is the foreground, so that a given pair always
+       lands the same way round and the SGR runs stay long. */
+    if (lum_of(px[ia]) < lum_of(px[ib])) { int s = ia; ia = ib; ib = s; }
+    for (k = 0; k < 3; k++) { fg[k] = px[ia][k]; bg[k] = px[ib][k]; }
 
     {
-        int sum[2][3] = {{0,0,0},{0,0,0}}, cnt[2] = {0, 0};
-        int mean[2][3], g, hi, mask = 0;
-
-        for (j = 0; j < n; j++) {
-            g = j < cut ? 0 : 1;
-            for (k = 0; k < 3; k++) sum[g][k] += px[order[j]][k];
-            cnt[g]++;
-        }
-        for (g = 0; g < 2; g++)
-            for (k = 0; k < 3; k++)
-                mean[g][k] = (sum[g][k] + cnt[g] / 2) / cnt[g];
-
-        /* The brighter group is the foreground, so that a given pair of
-           colours always lands the same way round and the runs stay long. */
-        {
-            uint8_t m0[3], m1[3];
-            for (k = 0; k < 3; k++) {
-                m0[k] = (uint8_t)mean[0][k];
-                m1[k] = (uint8_t)mean[1][k];
-            }
-            hi = lum_of(m0) >= lum_of(m1) ? 0 : 1;
-        }
-        for (j = 0; j < n; j++)
-            if ((j < cut ? 0 : 1) == hi) mask |= 1 << order[j];
-        for (k = 0; k < 3; k++) {
-            fg[k] = (uint8_t)mean[hi][k];
-            bg[k] = (uint8_t)mean[1 - hi][k];
-        }
+        int mask = 0;
+        for (k = 0; k < n; k++)
+            if (dist2(px[k], px[ia]) <= dist2(px[k], px[ib]))
+                mask |= 1 << k;
         return mask;
     }
 }

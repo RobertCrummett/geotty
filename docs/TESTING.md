@@ -1113,6 +1113,65 @@ because a measurement tool that fails obscurely is a measurement that does
 not get taken — this one went untaken for three sittings, while the question
 it answers was the one actually being asked.
 
+### The corner squares: a colour that was in the picture and not in the data
+
+Reported from a real survey at 12:1 — *"little grid cells being drawn on the
+corners of larger grid cells"*, everything else fine. It is the plainest
+defect this investigation found and the plainest to state.
+
+A cell straddling the point where **four** samples meet holds three or four
+colours in its six subpixels. Two of them can be drawn. The encoder chose a
+partition and represented each group by its **mean** — and the mean of a group
+holding two colours is a colour no subpixel has. At a corner that is always
+the case, so every such corner got a cell in a colour matching none of its
+four neighbours: a small square, one character cell across.
+
+Measured over a sweep of a ramp in quadrant and sextant at seven zooms:
+
+| | cells |
+|---|---|
+| holding three colours or more | 35,959 |
+| **emitting a colour the cell does not hold** | **16,304** |
+
+ROADMAP's first principle is that the viewer "shows the data, not a plausible
+picture of the data". An averaged colour is exactly a plausible picture: it
+says a reading was taken that was not.
+
+#### The fix made the encoder smaller
+
+If both colours must be ones the cell holds, then with six subpixels there
+are at most six distinct colours and so **at most fifteen pairs** — and trying
+all of them is smaller than being clever about it. `split_cell` went from 118
+lines to 55: the projection onto the axis through the two most distant
+colours, the insertion sort, the sweep of the n−1 cuts and the rule for
+picking a representative all went, replaced by two nested loops.
+
+It is also exactly optimal in the family that matters. The previous version
+was optimal among partitions represented by their means, which is the wrong
+family — a lower bound the encoder should not want to reach.
+
+| | before | after |
+|---|---|---|
+| cells worse than the best available pair | — | **0 of 32,061** |
+| cells emitting a colour they do not hold | 16,304 | **0** |
+
+The oracle changed with it: `best_real_cost` searches every pair of the
+cell's own colours rather than every partition scored by group means.
+
+#### What it costs
+
+Quantisation error rises — a real colour is further from a group than that
+group's mean, by construction. On the same frame `textshot.py` reports a mean
+of 0.08 levels per subpixel against 0.03. That is the trade, and ROADMAP
+settles it: truthfulness first, and the error was never the thing anybody
+could see. The corner squares were.
+
+`tools/mutations/split.py` was rewritten with the encoder — its six previous
+mutations all matched code that no longer exists, and a mutation file that
+matches nothing reports "0 mutations nothing noticed", which is a verdict
+from nothing. Six new ones, all caught; the one that averages the pair back
+together is caught at 82 failures.
+
 ### A defect in the sextant picture, found by asking for the best answer
 
 The framebuffer is exact (below). The step after it was not.

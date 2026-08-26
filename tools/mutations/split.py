@@ -1,71 +1,61 @@
 """gfx_text.c -- the two colours a character cell gets drawn in.
 
-Six subpixels, two colours, one shape.  Which two and which shape is a
-partition problem, and the answer is checked against an exhaustive search
-over every partition, so there is a right answer rather than a plausible
-one.  These are the ways of getting it slightly wrong that still produce a
-picture -- the right kind of colours, in the right places, with a few cells
-drawing their boundary a subpixel from where the data puts it.
+Six subpixels, two colours, one shape.  Both colours are colours the cell
+holds, and they are the best such pair -- checked against an exhaustive
+search over every pair, so there is a right answer rather than a plausible
+one, and separately against the rule that neither may be a colour the cell
+does not contain.
+
+These are the ways of getting it slightly wrong that still produce a
+picture: the right kind of colours, in the right places, with a few cells
+drawn in something the data never held.  That last one is not cosmetic --
+it is what put a small square at every corner where four samples met.
+
+This file was rewritten when split_cell was.  The previous set targeted a
+projection, a sort and a cut sweep that no longer exist, and every one of
+its mutations reported SKIP -- a mutation file that matches nothing passes
+with "0 mutations nothing noticed", which is a verdict from nothing.
 """
 
 MUTATIONS = [
-    # The bug this actually had, briefly.  The quantity to maximise is a sum
-    # of two fractions, and each candidate's denominator is different, so
-    # comparing the numerators alone is not a comparison.  It chose a worse
-    # cut than the heuristic it replaced on 376 cells.
-    ('the cut compared without its denominator',
-     '            if (bestden == 0 || num * bestden > bestnum * den) {\n',
-     '            if (bestden == 0 || num > bestnum) {\n'),
+    # The whole point of the search: keep the first pair rather than the
+    # best.  Still two real colours, still a plausible picture, and wrong
+    # wherever the first pair is not the best one.
+    ('the first pair kept instead of the best',
+     '            if (best < 0 || cost < best) { best = cost; ia = uniq[i]; ib = uniq[j]; }\n',
+     '            if (best < 0) { best = cost; ia = uniq[i]; ib = uniq[j]; }\n'),
 
-    # Cutting an unsorted list is not cutting along the axis at all: the
-    # groups stop being contiguous and the search no longer covers the
-    # partitions that matter.
-    ('the subpixels not sorted along the axis',
-     '''    for (i = 1; i < n; i++) {          /* insertion sort; n is four or six */
-        int key = order[i];
-        for (j = i - 1; j >= 0 && proj[order[j]] > proj[key]; j--)
-            order[j + 1] = order[j];
-        order[j + 1] = key;
-    }
-''', ''),
+    # And the same search run backwards.
+    ('the worst pair kept instead of the best',
+     '            if (best < 0 || cost < best) { best = cost; ia = uniq[i]; ib = uniq[j]; }\n',
+     '            if (best < 0 || cost > best) { best = cost; ia = uniq[i]; ib = uniq[j]; }\n'),
 
-    # A fixed grey axis instead of the one through the two most distant
-    # colours.  Plausible -- it is what sorting "by brightness" means -- and
-    # wrong wherever a colormap turns a corner, which is where two hues are
-    # equally bright.
-    ('sorted by brightness rather than along the cell own axis',
-     '    for (k = 0; k < 3; k++) ax[k] = (int)px[ib][k] - (int)px[ia][k];\n',
-     '    for (k = 0; k < 3; k++) ax[k] = 1;\n'),
+    # Averaging the pair: the change this file exists to protect.  Both
+    # colours become one, and it is a colour the cell need not hold -- which
+    # is what drew the corner squares.
+    ('the two colours averaged into one',
+     '    for (k = 0; k < 3; k++) { fg[k] = px[ia][k]; bg[k] = px[ib][k]; }\n',
+     '    for (k = 0; k < 3; k++) { fg[k] = (px[ia][k] + px[ib][k]) / 2;\n'
+     '                              bg[k] = px[ib][k]; }\n'),
 
-    # Truncating instead of rounding each group's mean.  Half a level per
-    # channel, which is invisible on its own and is still a cell drawn worse
-    # than it could have been.
-    ('the group means truncated instead of rounded',
-     '''        for (g = 0; g < 2; g++)
-            for (k = 0; k < 3; k++)
-                mean[g][k] = (sum[g][k] + cnt[g] / 2) / cnt[g];
+    # A subpixel put with the further of the two.  Same two colours, wrong
+    # shape, and a picture that still looks like data.
+    ('each subpixel drawn in the further of the two colours',
+     '            if (dist2(px[k], px[ia]) <= dist2(px[k], px[ib]))\n',
+     '            if (dist2(px[k], px[ia]) > dist2(px[k], px[ib]))\n'),
 
-        /* The brighter group is the foreground''',
-     '''        for (g = 0; g < 2; g++)
-            for (k = 0; k < 3; k++)
-                mean[g][k] = sum[g][k] / cnt[g];
-
-        /* The brighter group is the foreground'''),
-
-    # The near-uniform shortcut widened until it swallows cells that have a
-    # real edge in them.  This is the one that would flatten detail rather
-    # than misplace it.
+    # The near-uniform shortcut widened until it swallows cells with a real
+    # edge in them.  This one flattens detail rather than misplacing it.
     ('the one-colour shortcut taken far too often',
-     '    if (far <= 12) {\n',
-     '    if (far <= 2000) {\n'),
+     '    if (nu < 2 || far <= 12) {\n',
+     '    if (nu < 2 || far <= 2000) {\n'),
 
     # Which group is called the foreground looks like a naming choice -- the
     # glyph inverts with it and the cell is the same two colours in the same
-    # places.  It was written down here as an expected survivor for exactly
-    # that reason and it is not one: the rule keeps a given pair of colours
-    # landing the same way round, so inverting it breaks the SGR runs, and
-    # what notices is the check on how many bytes a frame costs.
-    ('the foreground taken as the darker group',
-     '            hi = lum_of(m0) >= lum_of(m1) ? 0 : 1;\n',
-     '            hi = lum_of(m0) >= lum_of(m1) ? 1 : 0;\n'),
+    # places.  It is not: the rule keeps a given pair landing the same way
+    # round, so inverting it breaks the SGR runs, and the check on how many
+    # bytes a frame costs notices.
+    ('the foreground taken as the darker colour',
+     '    if (lum_of(px[ia]) < lum_of(px[ib])) { int s = ia; ia = ib; ib = s; }\n',
+     '    if (lum_of(px[ia]) >= lum_of(px[ib])) { int s = ia; ia = ib; ib = s; }\n'),
 ]

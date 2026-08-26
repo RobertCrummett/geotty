@@ -45,71 +45,17 @@ Three things learned by getting it wrong, all of which look like results:
     measure and that is correct, so this says so rather than reporting a
     number taken from noise.
 """
-import struct
 import sys
-import zlib
 from collections import Counter
 
-
-def load(path):
-    """Minimal PNG reader: enough for what shot.ps1 writes."""
-    d = open(path, 'rb').read()
-    i, idat, pal = 8, b'', None
-    w = h = ct = None
-    while i < len(d):
-        ln = struct.unpack('>I', d[i:i + 4])[0]
-        typ = d[i + 4:i + 8]
-        data = d[i + 8:i + 8 + ln]
-        if typ == b'IHDR':
-            w, h, _bd, ct = struct.unpack('>IIBB', data[:10])
-        elif typ == b'PLTE':
-            pal = data
-        elif typ == b'IDAT':
-            idat += data
-        i += 12 + ln
-    raw = zlib.decompress(idat)
-    nch = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[ct]
-    stride = w * nch
-    rows, prev, p = [], bytearray(stride), 0
-    for _ in range(h):
-        f = raw[p]
-        p += 1
-        line = bytearray(raw[p:p + stride])
-        p += stride
-        for x in range(stride):
-            a = line[x - nch] if x >= nch else 0
-            b = prev[x]
-            c = prev[x - nch] if x >= nch else 0
-            if f == 1:
-                line[x] = (line[x] + a) & 255
-            elif f == 2:
-                line[x] = (line[x] + b) & 255
-            elif f == 3:
-                line[x] = (line[x] + (a + b) // 2) & 255
-            elif f == 4:
-                pp = a + b - c
-                pa, pb, pc = abs(pp - a), abs(pp - b), abs(pp - c)
-                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
-                line[x] = (line[x] + pr) & 255
-        rows.append(bytes(line))
-        prev = line
-    return w, h, ct, nch, pal, rows
+from pngread import lum, read
 
 
 def main(argv):
     if len(argv) < 2:
         print(__doc__.strip().splitlines()[2].strip())
         return 2
-    w, h, ct, nch, pal, rows = load(argv[1])
-
-    def lum(y, x):
-        if ct == 3:
-            v = rows[y][x]
-            r, g, b = pal[v * 3], pal[v * 3 + 1], pal[v * 3 + 2]
-        else:
-            o = x * nch
-            r, g, b = rows[y][o], rows[y][o + 1], rows[y][o + 2]
-        return (r * 299 + g * 587 + b * 114) // 1000
+    w, h, rows = read(argv[1])
 
     across = '--across' in argv[2:]
     bottom = 90
@@ -134,7 +80,7 @@ def main(argv):
         # its width, which is several subpixels at any cell this can
         # photograph and a small part of the run count.
         line = int(rest[0]) if rest else h // 2
-        row = [lum(line, x) for x in range(0, w)]
+        row = [lum(rows[line][x]) for x in range(0, w)]
         on = [x for x, v in enumerate(row) if v > 20]
         if len(on) < 40:
             print('row %d has no picture on it' % line)
@@ -144,7 +90,7 @@ def main(argv):
         if hi_x - lo_x < 40:
             print('row %d is too narrow to measure' % line)
             return 1
-        vals = [lum(line, x) for x in range(lo_x, hi_x)]
+        vals = [lum(rows[line][x]) for x in range(lo_x, hi_x)]
     else:
         line = int(rest[0]) if rest else w // 3
         # A column runs the height of the window, so unlike a row it meets
@@ -168,7 +114,7 @@ def main(argv):
         if bot - top < 40:
             print('column %d is too short to measure' % line)
             return 1
-        vals = [lum(y, line) for y in range(top, bot)]
+        vals = [lum(rows[y][line]) for y in range(top, bot)]
     col = line
     lo, hi = min(vals), max(vals)
     if hi - lo < 40:

@@ -57,52 +57,7 @@ import struct
 import sys
 import zlib
 
-
-def read_png(path):
-    d = open(path, 'rb').read()
-    assert d[:8] == b'\x89PNG\r\n\x1a\n', 'not a PNG'
-    pos, idat, plte, hdr = 8, b'', None, None
-    while pos < len(d):
-        (ln,) = struct.unpack('>I', d[pos:pos + 4])
-        typ = d[pos + 4:pos + 8]
-        body = d[pos + 8:pos + 8 + ln]
-        if typ == b'IHDR':
-            hdr = struct.unpack('>IIBBBBB', body)
-        elif typ == b'PLTE':
-            plte = body
-        elif typ == b'IDAT':
-            idat += body
-        pos += 12 + ln
-    w, h, depth, colour, comp, filt, inter = hdr
-    assert depth == 8 and inter == 0, hdr
-    bpp = 3 if colour == 2 else 1
-    raw = zlib.decompress(idat)
-    out, prev, p = [], bytearray(w * bpp), 0
-    for _ in range(h):
-        f = raw[p]
-        p += 1
-        line = bytearray(raw[p:p + w * bpp])
-        p += w * bpp
-        for i in range(len(line)):
-            a = line[i - bpp] if i >= bpp else 0
-            b = prev[i]
-            c = prev[i - bpp] if i >= bpp else 0
-            if f == 1:
-                line[i] = (line[i] + a) & 255
-            elif f == 2:
-                line[i] = (line[i] + b) & 255
-            elif f == 3:
-                line[i] = (line[i] + (a + b) // 2) & 255
-            elif f == 4:
-                pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
-                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
-                line[i] = (line[i] + pr) & 255
-        prev = line
-        if colour == 3:
-            out.append([tuple(plte[v * 3:v * 3 + 3]) for v in line])
-        else:
-            out.append([tuple(line[i:i + 3]) for i in range(0, len(line), 3)])
-    return w, h, out
+from pngread import read as read_png
 
 
 def dist2(a, b):
@@ -129,51 +84,40 @@ def half_cell(px):
 def split_cell(px):
     """gfx_text.c split_cell: returns (mask, fg, bg).  mask 0 means solid.
 
-    Project onto the axis through the two most distant colours, sort, and
-    take the best of the n-1 cuts across that order.  This replaced a single
-    pass of k-means with farthest-pair seeding, which was optimal on all but
-    0.7% of cells and badly wrong on those -- see the C, which carries the
-    measurements.
+    Both colours are colours the cell holds, and they are the best such pair.
+    With at most six subpixels there are at most six distinct colours and so
+    at most fifteen pairs, and trying all of them is smaller than being
+    clever about it.
+
+    A mean would be a colour no subpixel has, and a cell straddling the
+    corner where four samples meet holds three or four colours however they
+    are divided -- so averaging drew a small square at every such corner in a
+    colour matching none of its neighbours.  See the C for the measurements.
     """
     n = len(px)
-    far, ia, ib = -1, 0, 0
-    for i in range(n):
-        for j in range(i + 1, n):
-            d = dist2(px[i], px[j])
-            if d > far:
-                far, ia, ib = d, i, j
-    if far <= 12:
+    uniq = []
+    for p in px:
+        if p not in uniq:
+            uniq.append(p)
+    far = max((dist2(a, b) for i, a in enumerate(uniq) for b in uniq[i + 1:]),
+              default=0)
+    if len(uniq) < 2 or far <= 12:
         return 0, (0, 0, 0), px[0]
 
-    ax = [px[ib][k] - px[ia][k] for k in range(3)]
-    proj = [sum(ax[k] * p[k] for k in range(3)) for p in px]
-    order = sorted(range(n), key=lambda i: proj[i])   # stable, as the C is
-
-    def sums(g):
-        return [sum(px[i][k] for i in g) for k in range(3)]
-
-    best, cut = None, 1
-    for c in range(1, n):
-        lo, hi = order[:c], order[c:]
-        a = sum(v * v for v in sums(lo))
-        b = sum(v * v for v in sums(hi))
-        # |S0|^2/n0 + |S1|^2/n1, compared as a fraction: the scale factor
-        # differs per candidate, so the numerators are not comparable alone.
-        num, den = a * (n - c) + b * c, c * (n - c)
-        if best is None or num * best[1] > best[0] * den:
-            best, cut = (num, den), c
-
-    lo, hi = order[:cut], order[cut:]
-    mean = lambda g: tuple((s + len(g) // 2) // len(g) for s in sums(g))
-    m0, m1 = mean(lo), mean(hi)
-    if lum(m0) >= lum(m1):
-        fgroup, fg, bg = lo, m0, m1
-    else:
-        fgroup, fg, bg = hi, m1, m0
+    best = None
+    for i, a in enumerate(uniq):
+        for b in uniq[i + 1:]:
+            cost = sum(min(dist2(p, a), dist2(p, b)) for p in px)
+            if best is None or cost < best[0]:
+                best = (cost, a, b)
+    _, a, b = best
+    if lum(a) < lum(b):
+        a, b = b, a
     mask = 0
-    for i in fgroup:
-        mask |= 1 << i
-    return mask, fg, bg
+    for i, p in enumerate(px):
+        if dist2(p, a) <= dist2(p, b):
+            mask |= 1 << i
+    return mask, a, b
 
 
 def write_png(path, w, h, rows):
@@ -278,4 +222,6 @@ def main():
         print('wrote %s' % out)
 
 
-main()
+
+if __name__ == '__main__':
+    main()

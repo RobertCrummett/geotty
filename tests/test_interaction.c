@@ -4165,67 +4165,48 @@ static int cell_cost(const uint8_t *px[], int n, const int *fg, const int *bg)
 /* The best a cell can be drawn in two colours: every way of dividing n
    subpixels into two groups, each group represented by its own mean, which
    is the value that minimises squared error within a group. */
-static int best_cost(const uint8_t *px[], int n)
+/* The best a cell can be drawn in two of its own colours: every pair of the
+   colours it holds, each subpixel taking whichever of the two is nearer.
+ *
+   This used to search every partition and represent each group by its mean,
+   which is a lower bound the encoder cannot reach and should not want to: a
+   mean is a colour no subpixel has, and a cell straddling the corner of four
+   samples is drawn in colours matching none of its neighbours.  The family
+   of answers is pairs of real colours, so that is what the oracle searches.
+ *
+   `fa` and `fb` are masks to skip, for asking what refusing a pattern would
+   cost; pass -1 twice to skip nothing. */
+static int best_real_cost(const uint8_t *px[], int n, int fa, int fb)
 {
-    int part, best = -1;
+    int uniq[6], nu = 0, i, j, k, best = -1;
 
-    for (part = 0; part < (1 << n); part++) {
-        int sum[2][3] = {{0,0,0},{0,0,0}}, cnt[2] = {0, 0};
-        int mean[2][3], i, k, total = 0;
-
-        for (i = 0; i < n; i++) {
-            int g = (part >> i) & 1;
-            sum[g][0] += px[i][0];
-            sum[g][1] += px[i][1];
-            sum[g][2] += px[i][2];
-            cnt[g]++;
-        }
-        for (k = 0; k < 2; k++)
-            for (i = 0; i < 3; i++)
-                mean[k][i] = cnt[k] ? (sum[k][i] + cnt[k] / 2) / cnt[k] : 0;
-        for (i = 0; i < n; i++) {
-            int g = (part >> i) & 1;
-            int dr = px[i][0] - mean[g][0];
-            int dg = px[i][1] - mean[g][1];
-            int db = px[i][2] - mean[g][2];
-            total += dr * dr + dg * dg + db * db;
-        }
-        if (best < 0 || total < best) best = total;
+    for (i = 0; i < n; i++) {
+        int seen = 0;
+        for (j = 0; j < nu; j++)
+            if (px[uniq[j]][0] == px[i][0] && px[uniq[j]][1] == px[i][1] &&
+                px[uniq[j]][2] == px[i][2]) { seen = 1; break; }
+        if (!seen) uniq[nu++] = i;
     }
-    return best;
-}
 
-/* The best partition that is not one of two named ones, which is how the
-   cost of refusing a pattern gets measured rather than guessed. */
-static int best_cost_avoiding(const uint8_t *px[], int n, int fa, int fb)
-{
-    int part, best = -1;
+    for (i = 0; i < nu; i++)
+        for (j = i + 1; j < nu; j++) {
+            int cost = 0, mask = 0, other;
 
-    for (part = 0; part < (1 << n); part++) {
-        int sum[2][3] = {{0,0,0},{0,0,0}}, cnt[2] = {0,0};
-        int mean[2][3], i, k, total = 0;
-        int other = ((1 << n) - 1) & ~part;
-
-        if (part == fa || part == fb || other == fa || other == fb) continue;
-        for (i = 0; i < n; i++) {
-            int g = (part >> i) & 1;
-            sum[g][0] += px[i][0];
-            sum[g][1] += px[i][1];
-            sum[g][2] += px[i][2];
-            cnt[g]++;
+            for (k = 0; k < n; k++) {
+                int da = (px[k][0] - px[uniq[i]][0]) * (px[k][0] - px[uniq[i]][0])
+                       + (px[k][1] - px[uniq[i]][1]) * (px[k][1] - px[uniq[i]][1])
+                       + (px[k][2] - px[uniq[i]][2]) * (px[k][2] - px[uniq[i]][2]);
+                int db = (px[k][0] - px[uniq[j]][0]) * (px[k][0] - px[uniq[j]][0])
+                       + (px[k][1] - px[uniq[j]][1]) * (px[k][1] - px[uniq[j]][1])
+                       + (px[k][2] - px[uniq[j]][2]) * (px[k][2] - px[uniq[j]][2]);
+                if (da <= db) mask |= 1 << k;
+                cost += da < db ? da : db;
+            }
+            other = ((1 << n) - 1) & ~mask;
+            if (mask == fa || mask == fb || other == fa || other == fb)
+                continue;
+            if (best < 0 || cost < best) best = cost;
         }
-        for (k = 0; k < 2; k++)
-            for (i = 0; i < 3; i++)
-                mean[k][i] = cnt[k] ? (sum[k][i] + cnt[k] / 2) / cnt[k] : 0;
-        for (i = 0; i < n; i++) {
-            int g = (part >> i) & 1;
-            int dr = px[i][0] - mean[g][0];
-            int dg = px[i][1] - mean[g][1];
-            int db = px[i][2] - mean[g][2];
-            total += dr * dr + dg * dg + db * db;
-        }
-        if (best < 0 || total < best) best = total;
-    }
     return best;
 }
 
@@ -4268,6 +4249,7 @@ static void test_two_colours_are_the_best_two(void)
     long pair = 0, pworse = 0, pexcess = 0, pworst = 0;
     long solid = 0, sworse = 0, sexcess = 0, sworst = 0, spair = 0;
     long fullblk = 0;
+    long invented = 0, distinct3 = 0;
     long halves[2] = {0, 0}, inked[2] = {0, 0};
     long hcost = 0, hworst = 0;
 
@@ -4383,6 +4365,37 @@ static void test_two_colours_are_the_best_two(void)
                         }
                         if (usef[0] < 0 && useb[0] < 0) continue;
                         got = cell_cost(px, n, usef, useb);
+
+                        /* Is either emitted colour a colour the cell
+                           actually holds?  A mean is not, once a group has
+                           two different members in it -- and that is what a
+                           cell straddling the corner of four samples always
+                           has. */
+                        {
+                            int q, seen_f = 0, seen_b = 0, kk;
+                            int uniq = 0;
+
+                            for (q = 0; q < n; q++) {
+                                int isnew = 1, q2;
+                                for (q2 = 0; q2 < q; q2++)
+                                    if (px[q2][0] == px[q][0] &&
+                                        px[q2][1] == px[q][1] &&
+                                        px[q2][2] == px[q][2]) isnew = 0;
+                                if (isnew) uniq++;
+                                if (usef[0] >= 0 &&
+                                    px[q][0] == usef[0] &&
+                                    px[q][1] == usef[1] &&
+                                    px[q][2] == usef[2]) seen_f = 1;
+                                if (useb[0] >= 0 &&
+                                    px[q][0] == useb[0] &&
+                                    px[q][1] == useb[1] &&
+                                    px[q][2] == useb[2]) seen_b = 1;
+                            }
+                            (void)kk;
+                            if (uniq >= 3) distinct3++;
+                            if ((usef[0] >= 0 && !seen_f) ||
+                                (useb[0] >= 0 && !seen_b)) invented++;
+                        }
                     }
 
                     /* Two questions, and running them together answers
@@ -4403,10 +4416,10 @@ static void test_two_colours_are_the_best_two(void)
                         }
                         /* And what the shortcut gave up by not splitting at
                            all, which is the size of the trade. */
-                        spair += got - best_cost(px, n);
+                        spair += got - best_real_cost(px, n, -1, -1);
                     } else {
                         pair++;
-                        opt = best_cost(px, n);
+                        opt = best_real_cost(px, n, -1, -1);
                         /* What it would cost to refuse the two half-block
                            patterns: the best partition that is not one of
                            them.  A whole column of a 2x3 cell is mask 21 or
@@ -4414,8 +4427,8 @@ static void test_two_colours_are_the_best_two(void)
                         {
                             int forbid_a = n == 6 ? 21 : 5;
                             int forbid_b = n == 6 ? 42 : 10;
-                            int alt = best_cost_avoiding(px, n, forbid_a,
-                                                         forbid_b);
+                            int alt = best_real_cost(px, n, forbid_a,
+                                                     forbid_b);
                             if (cp == 0x258C || cp == 0x2590) {
                                 hcost += alt - opt;
                                 if (alt - opt > hworst) hworst = alt - opt;
@@ -4443,6 +4456,19 @@ static void test_two_colours_are_the_best_two(void)
            "colour, %ld total excess, %ld worst\n", solid, sworse, sexcess,
            sworst);
     printf("  splitting those instead would have saved %ld\n", spair);
+    printf("  %ld cells hold three or more colours, %ld emit a colour the "
+           "cell does not hold\n", distinct3, invented);
+    /* None, and that is the property the corner squares were: a cell
+       straddling the meeting point of four samples holds three or four
+       colours in six subpixels, and a mean of any group holding two of them
+       is a colour no subpixel has.  Magnified, that drew a small square at
+       every such corner in a colour matching none of its neighbours.
+       Measured before the change: 16,304 of these cells emitted one. */
+    CHECK(invented == 0);
+    /* And the corner cells are really in the sweep.  Without three-colour
+       cells there is nothing for a mean to invent, and the check above
+       passes on a picture that never asks the question. */
+    CHECK(distinct3 > 1000);
     CHECK(pair > 2000);
     CHECK(solid > 2000);
     /* Every split cell drawn as well as two colours allow, to within a
@@ -7792,12 +7818,22 @@ static void test_sextant(void)
         CHECK(strstr(b.data, "\x1b[48;2;200;30;40m") != NULL);
     }
 
-    /* Three colours in a cell: two of them have to merge, but the partition
-       must be by colour and not by brightness.  Four white subpixels, one
-       orange and one dark: orange is brighter than the midpoint of the
-       luminance range, so a luminance split would sweep it in with the whites
-       and leave the foreground a muddy pink -- losing the colour that four of
-       the six pixels actually are.  Splitting on distance keeps white exact. */
+    /* Three colours in a cell: one of them cannot be drawn, and the two that
+       can are drawn exactly.
+     *
+       Four white subpixels, one orange and one dark.  A luminance split would
+       sweep the orange in with the whites -- it is brighter than the midpoint
+       of the range -- and leave the foreground a muddy pink, losing the
+       colour four of the six pixels actually are.  Splitting on distance
+       keeps white exact.
+     *
+       And the pair is white and orange, both emitted unchanged.  The dark
+       subpixel is drawn as orange, which is the honest failure: two colours
+       cannot show three, and the one that goes is shown as one of the two
+       that stayed rather than as an average of itself and its neighbour.
+       That average used to be (140,53,18) -- a colour no subpixel of this
+       cell has, and the kind of invention that drew a small square at every
+       corner where four samples met. */
     {
         static const uint8_t WHITE[3] = {200, 200, 200};
         static const uint8_t ORANGE[3] = {255, 80, 0};
@@ -7811,9 +7847,9 @@ static void test_sextant(void)
         sc_buf_clear(&b);
         g->draw(g, &b, px, 2, 3);
         CHECK(strstr(b.data, "\x1b[38;2;200;200;200m") != NULL);
-        /* And the orange is not silently dropped: it is averaged into the
-           background it was grouped with, not into the foreground. */
-        CHECK(strstr(b.data, "\x1b[48;2;140;53;18m") != NULL);
+        CHECK(strstr(b.data, "\x1b[48;2;255;80;0m") != NULL);
+        /* And nothing that is not one of the three. */
+        CHECK(strstr(b.data, "\x1b[48;2;140;53;18m") == NULL);
     }
 
     /* A whole grid, to prove the cursor is repositioned per row and that
