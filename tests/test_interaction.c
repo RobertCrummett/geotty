@@ -2779,6 +2779,135 @@ static void test_backend_change_keeps_the_fit(void)
     remove(TMPFILE);
 }
 
+/* The window changes shape and the picture keeps its meaning.
+ *
+ * relayout_view has two callers -- a backend change and a terminal resize --
+ * and only the first was ever tested.  They are the same function taking
+ * opposite decisions, which is exactly the pair worth checking together:
+ *
+ *   a backend change keeps the cell count and moves the size of a screen
+ *   pixel, so the scale must move with it or the ground on screen changes;
+ *
+ *   a resize keeps the size of a screen pixel and moves the cell count, so
+ *   the scale must *not* move -- a wider window shows more ground, which is
+ *   what a wider window should do.
+ *
+ * Every frame here is asked for at full resolution.  draw_frame softens a
+ * moving view on a backend that scales to cells -- iterm -- by rendering into
+ * a half-size image, and leaves img and view disagreeing until the next full
+ * frame.  Layout is a property of the full frame, so a test about layout has
+ * to ask for one; without it this reported an 800x480 image as 400x240 and
+ * was right to, which is the second time that path has caught a test looking
+ * at the wrong frame.
+ *
+ * One rule covers both: hold the ground under a character cell, which is
+ * cell_w * scale.  A resize leaves cell_w alone and therefore leaves scale
+ * alone; a backend change moves cell_w and scale follows.  This asserts the
+ * second half of that, and that a fitted view is still fitted afterwards --
+ * which is a different promise, and the one somebody notices, because a
+ * dataset that filled the window should still fill it.
+ */
+static void draw_fine(sc_app *a)
+{
+    a->want_fine = 1;
+    draw_frame(a);
+}
+
+static void test_resize_keeps_the_view(void)
+{
+    static const char *const BACKENDS[] = { "ansi", "quadrant", "sextant",
+                                            "iterm" };
+    static const int SIZES[][2] = { {80, 25}, {120, 40}, {40, 15},
+                                    {200, 60}, {80, 25} };
+    const int NB = (int)(sizeof BACKENDS / sizeof BACKENDS[0]);
+    const int NS = (int)(sizeof SIZES / sizeof SIZES[0]);
+    int b, s;
+
+    sc_test_group("the window changes shape");
+
+    write_ramp(TMPFILE, 512, 512);
+
+    for (b = 0; b < NB; b++) {
+        sc_app a;
+        char   cmd[32];
+        double ground;
+
+        if (open_app(&a) != 0) return;
+        snprintf(cmd, sizeof cmd, "gfx %s", BACKENDS[b]);
+        CHECK(sc_app_command(&a, cmd) == 0);
+        draw_fine(&a);
+
+        /* Fitted: it must still be fitted at every size. */
+        for (s = 0; s < NS; s++) {
+            keys(&a, "gg");
+            a.term.cols = SIZES[s][0];
+            a.term.rows = SIZES[s][1];
+            draw_fine(&a);
+
+            if (a.img.w != SIZES[s][0] * a.gfx->cell_w ||
+                a.img.h != (SIZES[s][1] - 1) * a.gfx->cell_h)
+                printf("  %s at %dx%d: image %dx%d, wanted %dx%d\n",
+                       BACKENDS[b], SIZES[s][0], SIZES[s][1], a.img.w, a.img.h,
+                       SIZES[s][0] * a.gfx->cell_w,
+                       (SIZES[s][1] - 1) * a.gfx->cell_h);
+            CHECK(a.img.w == SIZES[s][0] * a.gfx->cell_w);
+            CHECK(a.img.h == (SIZES[s][1] - 1) * a.gfx->cell_h);
+            CHECK(a.view.w == a.img.w);
+            CHECK(a.view.h == a.img.h);
+            CHECK(sc_view_is_fit_scale(&a.view, a.raster->width,
+                                       a.raster->height));
+        }
+
+        /* Zoomed: the scale must survive a resize untouched, so that a wider
+           window shows more ground rather than the same ground larger. */
+        a.term.cols = 80;
+        a.term.rows = 25;
+        draw_fine(&a);
+        keys(&a, "gg");
+        keys(&a, "x");
+        keys(&a, "===");
+        draw_fine(&a);
+        ground = a.view.scale * a.gfx->cell_w;
+
+        for (s = 0; s < NS; s++) {
+            double now;
+
+            a.term.cols = SIZES[s][0];
+            a.term.rows = SIZES[s][1];
+            draw_fine(&a);
+            now = a.view.scale * a.gfx->cell_w;
+            if (fabs(now - ground) > 1e-9 * ground)
+                printf("  %s resized to %dx%d: a cell covered %g, now %g\n",
+                       BACKENDS[b], SIZES[s][0], SIZES[s][1], ground, now);
+            CHECK(fabs(now - ground) <= 1e-9 * ground);
+            CHECK(!sc_view_is_fit_scale(&a.view, a.raster->width,
+                                        a.raster->height));
+        }
+
+        /* And the two decisions compose: resize, change backend, resize
+           back, change back.  The ground under a cell is what it was. */
+        {
+            double was = a.view.scale * a.gfx->cell_w;
+
+            a.term.cols = 133; a.term.rows = 37;
+            draw_fine(&a);
+            CHECK(sc_app_command(&a, "gfx quadrant") == 0);
+            draw_fine(&a);
+            a.term.cols = 80; a.term.rows = 25;
+            draw_fine(&a);
+            snprintf(cmd, sizeof cmd, "gfx %s", BACKENDS[b]);
+            CHECK(sc_app_command(&a, cmd) == 0);
+            draw_fine(&a);
+            if (fabs(a.view.scale * a.gfx->cell_w - was) > 1e-9 * was)
+                printf("  %s round trip: a cell covered %g, now %g\n",
+                       BACKENDS[b], was, a.view.scale * a.gfx->cell_w);
+            CHECK(fabs(a.view.scale * a.gfx->cell_w - was) <= 1e-9 * was);
+        }
+        sc_app_close(&a);
+    }
+    remove(TMPFILE);
+}
+
 /* Zoom in and back out, and be where you were.
  *
  * The plainest thing a user does with a zoom and the one nothing checked.
@@ -9093,6 +9222,7 @@ void sc_tests_interaction(void)
     test_narrow_live_panels();
     test_backend_change_keeps_the_fit();
     test_backend_change_keeps_the_ground();
+    test_resize_keeps_the_view();
     test_zoom_round_trip();
     test_zoom_geometry();
     test_readout_matches_the_picture();
