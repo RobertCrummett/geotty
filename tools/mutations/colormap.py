@@ -1,3 +1,4 @@
+SOURCE = 'src/render/colormap.c'
 MUTATIONS = [
     ('the colormap segment never advances',
      'while (seg < def->nstops - 2 && t > def->stops[seg + 1].t) seg++;',

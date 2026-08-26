@@ -1,3 +1,4 @@
+SOURCE = 'src/ui/view.c'
 MUTATIONS = [
     ('fit takes the smaller scale, so the dataset overflows the window',
      '''    sx = (double)rw / v->w;

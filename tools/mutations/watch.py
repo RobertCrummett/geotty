@@ -1,4 +1,5 @@
 """app.c -- noticing that a file on disk is not the file on screen."""
+SOURCE = 'src/app/app.c'
 MUTATIONS = [
     ('a changed file never reloaded',
      'if (sz == d->loaded_size && tm == d->loaded_time) continue;',

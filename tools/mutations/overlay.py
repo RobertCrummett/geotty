@@ -12,6 +12,7 @@ draw something that looks nearly right.
 
     python tools\\mutate.py src\\render\\render.c tools\\mutations\\overlay.py
 """
+SOURCE = 'src/render/render.c'
 MUTATIONS = [
     ('the halo one pixel deep, as it was',
      '''static const int HALO_OFF[14][2] = {

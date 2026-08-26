@@ -4,6 +4,7 @@ The whole reader turns on a guess, and a guess that is quietly wrong draws a
 survey in the wrong shape rather than refusing.  Every rule the guess uses is
 removed here in turn.
 """
+SOURCE = 'src/data/xyz.c'
 MUTATIONS = [
     # The rule itself.  Without occupancy the first admissible pair wins,
     # which for a survey with the channels written first is two channels.
@@ -43,8 +44,8 @@ MUTATIONS = [
     # Which of the pair is x.  Getting this the wrong way round transposes
     # the survey, which looks plausible and is not.
     ('latitude and longitude the wrong way round',
-     '        if (a_lat && !b_lat) { int s = bx; bx = by; by = s; }',
-     '        if (a_lat && !b_lat) { }'),
+     '        if (swap) { int s = bx; bx = by; by = s; }',
+     '        (void)swap;'),
 
     # The grouping into flight lines.
     ('no line column, so a survey is a cloud of dots',

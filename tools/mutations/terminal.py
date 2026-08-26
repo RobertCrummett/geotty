@@ -4,6 +4,7 @@ The probe waits a quarter of a second.  Everything here is about what happens
 to an answer that comes later: it used to be dropped, and a terminal that had
 said it draws Sixel went on drawing quadrants for the session.
 """
+SOURCE = 'src/app/app.c'
 MUTATIONS = [
     ('a late reply dropped again, as it was before',
      '''    if (ev->kind == SC_EV_NAME || ev->kind == SC_EV_DA) {

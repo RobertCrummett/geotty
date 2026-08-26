@@ -1,4 +1,5 @@
 """geo.c -- geotransform, extent, coordinate formatting."""
+SOURCE = 'src/geo/geo.c'
 MUTATIONS = [
     ('the transform applied without its rotation terms',
      '''    *x = gt->a[0] + col * gt->a[1] + row * gt->a[2];

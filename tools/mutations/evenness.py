@@ -22,25 +22,28 @@ odd pixel width puts a half into the row origin and that is what decides
 whether a tile boundary lands close enough to a pixel boundary for the
 rounding to matter.
 """
+SOURCE = 'src/render/render.c'
 
 MUTATIONS = [
     # The whole point of a separate step_y.  Right for a square subcell,
     # wrong for 2x3 on any cell that is not exactly 2/3 as wide as it is
     # tall -- which is every font anyone uses.
     ('rows stepped by the column step',
-     '        double   fy = y_origin + y * step_y;\n',
-     '        double   fy = y_origin + y * step;\n'),
+     '        int64_t  ly = sc_render_sample_at(y_origin, step_y, y);\n',
+     '        int64_t  ly = sc_render_sample_at(y_origin, step, y);\n'),
 
     # Hoisting the sample out of the run: the kind of change that looks like
     # an optimisation and draws a whole tile-run as one sample.
     ('the whole run drawn from the sample at its start',
      '''                for (int i = x; i < x_end; i++) {
-                    int64_t slx = (int64_t)floor(x_origin + i * step) >> shift;
+                    int64_t slx = sc_render_sample_at(x_origin, step, i)
+                                  >> shift;
                     float   value = row[slx % tw];
 
                     vout[i] = sc_raster_is_nodata(r, value) ? NOVALUE : value;''',
      '''                for (int i = x; i < x_end; i++) {
-                    int64_t slx = (int64_t)floor(x_origin + x * step) >> shift;
+                    int64_t slx = sc_render_sample_at(x_origin, step, x)
+                                  >> shift;
                     float   value = row[slx % tw];
 
                     vout[i] = sc_raster_is_nodata(r, value) ? NOVALUE : value;'''),
@@ -49,7 +52,10 @@ MUTATIONS = [
     # next tile and that pixel is read from this one at the same offset, a
     # whole tile's width away from where it belongs.
     ('the run boundary not walked back',
-     '    while (x > from && floor(x_origin + (x - 1) * step) >= target) x--;\n',
+     '''    while (x > from &&
+           (double)sc_render_sample_at(x_origin, step, x - 1) >= target)
+        x--;
+''',
      ''),
 
     # Undershoot is not.  The caller recomputes lx and resolves again for
@@ -59,7 +65,10 @@ MUTATIONS = [
     # as one so that a run of this file does not report the same gap for
     # ever.
     ('the run boundary not walked forward',
-     '    while (x < wmax && floor(x_origin + x * step) < target) x++;\n',
+     '''    while (x < wmax &&
+           (double)sc_render_sample_at(x_origin, step, x) < target)
+        x++;
+''',
      '',
      'ending a run early is corrected by the caller resolving again; it '
      'costs 0.8% more tile-run resolves and no wrong pixel'),

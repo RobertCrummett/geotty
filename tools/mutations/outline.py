@@ -1,3 +1,4 @@
+SOURCE = 'src/render/render.c'
 MUTATIONS = [
     ('the line drawn on the data side instead of the empty one',
      'if (hv[x]) continue;',

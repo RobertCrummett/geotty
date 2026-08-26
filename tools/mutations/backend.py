@@ -5,6 +5,7 @@ so the ground under one character cell has to survive a `:gfx`.  What makes
 that easy to get wrong is that `scale` is per *screen pixel*, and a screen
 pixel is a whole cell under ansi and a quarter of one under quadrant.
 """
+SOURCE = 'src/app/draw.c'
 MUTATIONS = [
     ('the scale left alone across a backend change',
      '''    if (a->fb_cell_w > 0 && a->gfx->cell_w > 0 &&

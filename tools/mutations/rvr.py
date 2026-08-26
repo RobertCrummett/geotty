@@ -1,3 +1,4 @@
+SOURCE = 'src/data/rvr.c'
 MUTATIONS = [
     ('the magic not checked',
      'if (memcmp(hdr + H_MAGIC, SC_RVR_MAGIC, 8) != 0) {',

@@ -9,6 +9,7 @@ data can tell.
 The first is the behaviour this replaced, so a run of this file is also the
 evidence that the replacement was worth making.
 """
+SOURCE = 'src/app/draw.c'
 
 MUTATIONS = [
     # What it did before: the coordinate followed the cursor, sub-pixel, while
@@ -38,14 +39,16 @@ MUTATIONS = [
      '        double n = (double)((int64_t)1 << level);\n',
      '        double n = 1.0;\n'),
 
-    # The renderer samples pixel centres; asking for the sample under the
-    # cursor's exact position instead puts the number beside a neighbour of
-    # the cell that was drawn.
-    ('the value comes from the point, not the pixel it is in',
-     '        lx = (int64_t)floor(ox + floor(sxp) * step_x);\n',
-     '        lx = (int64_t)floor(ox + sxp * step_x);\n'),
+    # The readout must resolve the sample exactly as the renderer does --
+    # through sc_render_sample_at, nudge and all.  Doing the arithmetic
+    # locally with a bare floor is the behaviour that made a file differ
+    # from itself on 45% of readings, and it is one refactor away from
+    # coming back.
+    ('the readout resolves the sample its own way',
+     '        lx = sc_render_sample_at(ox, step_x, (int)floor(sxp));\n',
+     '        lx = (int64_t)floor(ox + floor(sxp) * step_x);\n'),
 
-    ('the value comes from the point in y',
-     '        ly = (int64_t)floor(oy + floor(syp) * step_y);\n',
-     '        ly = (int64_t)floor(oy + syp * step_y);\n'),
+    ('the readout resolves the sample its own way in y',
+     '        ly = sc_render_sample_at(oy, step_y, (int)floor(syp));\n',
+     '        ly = (int64_t)floor(oy + floor(syp) * step_y);\n'),
 ]

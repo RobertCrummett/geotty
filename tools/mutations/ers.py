@@ -1,3 +1,4 @@
+SOURCE = 'src/data/ers.c'
 MUTATIONS = [
     ('truncation not checked',
      'if (dsize >= 0 && (uint64_t)dsize < s->need) {',

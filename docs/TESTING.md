@@ -50,13 +50,26 @@ mechanically: it applies one wrong version of the code at a time, rebuilds,
 runs the suite, and says whether anything noticed.
 
 ```
-python tools\mutate.py src\data\geotiff.c tools\mutations\geotiff.py
+python tools\mutate.py tools\mutations\geotiff.py
 ```
 
-A mutation file is plain Python assigning `MUTATIONS` to a list of
-`(name, old, new)` triples, or `(name, old, new, why_it_survives)` for one
-that is *expected* to survive. `old` must appear exactly once in the source.
-The run restores the source afterwards, including when it is interrupted.
+A mutation file is plain Python assigning `SOURCE` to the file it mutates
+and `MUTATIONS` to a list of `(name, old, new)` triples, or
+`(name, old, new, why_it_survives)` for one that is *expected* to survive.
+`old` must appear exactly once in the source. The run restores the source
+afterwards, including when it is interrupted.
+
+The pairing used to live only on the command line, and the `old` strings
+only in the mutation files -- so when the code under a mutation was renamed,
+nothing noticed. The file still ran, applied nothing, and printed
+"0 mutations nothing noticed": a verdict from nothing. That happened to
+`split.py` and `outline.py`, and the first run of `mutcheck.py` found nine
+more files the same way -- twelve mutations naming code that no longer
+existed, and one whose `old` had come to match five places. `mutcheck.py`
+now runs inside `check.ps1` and holds the precondition: every mutation's
+`old` appears exactly once in its named `SOURCE`. It does not re-run the
+mutations -- that is still `mutate.py`, by hand, and a repaired mutation is
+only evidence again once the suite has been seen to catch it.
 
 ### What the first sweep found
 

@@ -1,3 +1,4 @@
+SOURCE = 'src/data/tilecache.c'
 MUTATIONS = [
     ('the level left out of the key',
      '''        if (c->ents[s].level == level && c->ents[s].tx == tx &&

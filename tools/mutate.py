@@ -4,9 +4,12 @@ A test is unverified until it has failed.  Every mutation here is a plausible
 version of the code that is wrong in one way; the run reports whether the
 suite noticed.
 
-    python tools\\mutate.py src\\data\\geotiff.c tools\\mutations\\geotiff.py
+    python tools\\mutate.py tools\\mutations\\geotiff.py
 
-A mutation file is plain Python assigning MUTATIONS to a list of
+A mutation file is plain Python assigning SOURCE to the file it mutates --
+the pairing lives in the file so mutcheck.py can hold it to the source,
+which a pairing given on a command line never was -- and MUTATIONS to a
+list of
 
     (name, old, new)                 -- the suite is expected to catch this
     (name, old, new, why_it_survives) -- it is expected not to, and this says
@@ -31,10 +34,18 @@ import re
 import subprocess
 import sys
 
-SRC = sys.argv[1]
+# One argument, not two: the mutation file names its own source in SOURCE,
+# because a pairing that lives only in the command line is a pairing nobody
+# checks.  Two of these files sat stale against renamed code and reported
+# "0 mutations nothing noticed" -- a verdict from nothing -- before the
+# pairing was written down where mutcheck.py can hold it to the source.
+if len(sys.argv) != 2:
+    raise SystemExit('usage: python tools\\mutate.py tools\\mutations\\FILE.py'
+                     '\n(the mutation file names its own source in SOURCE)')
 ns = {}
-exec(io.open(sys.argv[2], encoding='utf-8').read(), ns)
+exec(io.open(sys.argv[1], encoding='utf-8').read(), ns)
 MUTATIONS = ns['MUTATIONS']
+SRC = os.path.normpath(ns['SOURCE'])
 
 TESTS = os.path.abspath(os.path.join('build', 'tests.exe'))
 

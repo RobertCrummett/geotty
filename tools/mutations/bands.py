@@ -1,4 +1,5 @@
 """app.c -- :band, and what it says it landed on."""
+SOURCE = 'src/app/app.c'
 MUTATIONS = [
     ('the band not named even when the file names it',
      '''            if (nm && *nm)

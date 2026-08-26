@@ -10,6 +10,7 @@ Dropping the last entry is not the same test as dropping the first: the loop
 runs to the end of the array either way, so what is really being checked is
 that the suite exercises at least one command from every group.
 """
+SOURCE = 'src/app/app.c'
 
 
 def drop(group):

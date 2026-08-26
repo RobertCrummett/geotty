@@ -9,6 +9,7 @@ leaving the picture the right colours in roughly the right places -- which is
 what "shifted up and over by half a cell" looks like, and is the reason this
 is checked against the standard rather than against another part of rv.
 """
+SOURCE = 'src/terminal/gfx_text.c'
 
 MUTATIONS = [
     # Row-major becomes column-major.  A 2x2 cell survives this as a
@@ -29,8 +30,8 @@ MUTATIONS = [
     # The mask numbered from the other end: the cell is drawn upside down and
     # back to front, which on smooth data still looks like data.
     ('the mask bits numbered from the far end',
-     '            if ((j < cut ? 0 : 1) == hi) mask |= 1 << order[j];\n',
-     '            if ((j < cut ? 0 : 1) == hi) mask |= 1 << (n - 1 - order[j]);\n'),
+     '                mask |= 1 << k;\n',
+     '                mask |= 1 << (n - 1 - k);\n'),
 
     # The two half blocks are the only place the sextant table leaves the
     # arithmetic, and they are the two easiest to put back to front.

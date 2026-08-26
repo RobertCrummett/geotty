@@ -7,6 +7,7 @@ section is there.  A diagnostic nobody checks is a diagnostic that can go
 quietly missing, which is worse than not having it -- the reader concludes
 the thing it would have reported is not happening.
 """
+SOURCE = 'src/app/draw.c'
 
 
 def drop(name):

@@ -1,3 +1,4 @@
+SOURCE = 'src/util/packbits.c'
 MUTATIONS = [
     ('the no-operation byte read as a run of 129',
      'if (n == -128) continue;',

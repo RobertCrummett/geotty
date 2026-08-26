@@ -10,6 +10,7 @@ adler32 is the part the comment calls easy to get wrong: it covers the
 uncompressed data -- the rows and their filter bytes -- and not the block
 headers interleaved with them.
 """
+SOURCE = 'src/util/png.c'
 MUTATIONS = [
     ('every stored block marked final, not only the last',
      'idat[ip++] = (uint8_t)(take == left ? 1 : 0);   /* BFINAL, stored */',

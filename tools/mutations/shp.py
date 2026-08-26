@@ -4,6 +4,7 @@ A binary format read by offset, which is the kind that fails quietly: a field
 taken from the wrong place is still a number, and a survey coloured by the
 wrong column still draws.  Every offset and every loop bound is moved here.
 """
+SOURCE = 'src/data/shp.c'
 MUTATIONS = [
     # The geometry.
     ('x and y read the wrong way round',

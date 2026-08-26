@@ -1,4 +1,5 @@
 """frame.c -- the local survey frame: an origin and a rotation."""
+SOURCE = 'src/geo/frame.c'
 MUTATIONS = [
     ('the rotation turned the wrong way going in',
      '''    *lx =  dx * f->cs + dy * f->sn;

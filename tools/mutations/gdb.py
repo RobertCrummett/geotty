@@ -1,3 +1,4 @@
+SOURCE = 'src/data/gdb.c'
 MUTATIONS = [
     ('the magic not checked',
      'if (memcmp(h, SC_GDB_MAGIC, 4) != 0) {',

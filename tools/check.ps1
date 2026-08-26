@@ -13,6 +13,9 @@
 #      mosaiccheck.py  -- every mosaic glyph fills the subpixels its pattern
 #                        asks for, read out of the C and checked against the
 #                        Unicode database
+#      mutcheck.py     -- every mutation in tools\mutations still matches
+#                        the source it names, so a hand run of mutate.py
+#                        cannot pass by testing nothing
 #   5. exitcheck.ps1   -- the exit statuses and every documented option
 #   5. pngcheck.py     -- read back by zlib, twice: the frame a terminal is
 #                        handed, and the PNG file the user asks for
@@ -372,6 +375,22 @@ Step "every mosaic glyph fills the right subpixels" {
     $out = & python tools\mosaiccheck.py 2>&1
     Write-Host (LastLine $out)
     foreach ($l in $out) { if ($l -match "which fills|not a character") { Write-Host "   $l" -ForegroundColor Red } }
+    (LastLine $out) -match "^ok"
+}
+
+# Every mutation still matches the code it means to break.
+#
+# mutate.py is run by hand, so nothing used to notice when the code under a
+# mutation was renamed: the file still ran, applied nothing, and said
+# "0 mutations nothing noticed" -- a verdict from nothing.  It happened to
+# split.py and outline.py, and the first run of this check found nine more
+# files the same way.  This does not run the mutations -- that is still by
+# hand, one file at a time -- it holds the precondition that makes a past
+# run's verdict still mean something.
+Step "every mutation matches its source" {
+    $out = & python tools\mutcheck.py 2>&1
+    Write-Host (LastLine $out)
+    foreach ($l in $out) { if ($l -match "matches nothing|matches \d+ places|names no|does not exist") { Write-Host "   $l" -ForegroundColor Red } }
     (LastLine $out) -match "^ok"
 }
 

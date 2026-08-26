@@ -1,4 +1,5 @@
 """input.c -- the VT input decoder: keys, modifiers, mouse, UTF-8."""
+SOURCE = 'src/terminal/input.c'
 MUTATIONS = [
     ('the modifier parameter not biased by one',
      'int m = 0, bits = param - 1;',

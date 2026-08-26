@@ -9,6 +9,7 @@ Since the two zlib entry points became one, finding the end of the stream is
 on the path every caller takes rather than only the Geosoft ones, so the
 byte-alignment and give-back mutations below are now live for GeoTIFF too.
 """
+SOURCE = 'src/util/inflate.c'
 MUTATIONS = [
     ('a stored block does not give back the buffered bytes',
      '''            b.acc >>= (b.nbits & 7);

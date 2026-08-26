@@ -7,6 +7,7 @@ quietly applied to another.
 
 Each mutation drops one field from one direction.
 """
+SOURCE = 'src/app/app.c'
 
 
 def drop_save(field, line):

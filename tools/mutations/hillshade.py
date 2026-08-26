@@ -1,3 +1,4 @@
+SOURCE = 'src/render/hillshade.c'
 MUTATIONS = [
     ('the azimuth measured anticlockwise from east, not clockwise from north',
      '''    *lx = sin(az) * cos(alt);

@@ -16,6 +16,7 @@ projection, a sort and a cut sweep that no longer exist, and every one of
 its mutations reported SKIP -- a mutation file that matches nothing passes
 with "0 mutations nothing noticed", which is a verdict from nothing.
 """
+SOURCE = 'src/terminal/gfx_text.c'
 
 MUTATIONS = [
     ('a tie broken by whichever pair came first',

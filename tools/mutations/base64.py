@@ -1,4 +1,5 @@
 """base64.c -- what every graphics protocol wraps its pixels in."""
+SOURCE = 'src/util/base64.c'
 MUTATIONS = [
     ('the last group of two padded as though it were one',
      "*o++ = rem == 2 ? TAB[(v >> 6) & 63] : '=';",

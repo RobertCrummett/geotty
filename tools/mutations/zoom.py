@@ -6,6 +6,7 @@ to clamp.  At either limit the centre then belonged to a scale the view did
 not keep.  Reported from the ansi backend, where a screen pixel is a whole
 character cell and the error is therefore visible.
 """
+SOURCE = 'src/ui/view.c'
 MUTATIONS = [
     ('the clamp back outside, where the caller used to do it',
      '''    v->scale *= factor;
