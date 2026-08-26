@@ -181,14 +181,42 @@ static void stats_terminal(sc_app *a, sc_buf *out)
                            "a measurement\n");
         sc_buf_printf(out, "    %s, %dx%d cells, cell %dx%d px\n",
                       a->gfx->name, a->term.cols, a->term.rows,
-                      a->gfx->cell_w, a->gfx->cell_h);
+                      a->term.cell_w, a->term.cell_h);
     } else {
         sc_buf_printf(out, "    %s, %dx%d cells, cell %dx%d px%s\n",
                       a->gfx->name, a->term.cols, a->term.rows,
-                      a->gfx->cell_w, a->gfx->cell_h,
+                      a->term.cell_w, a->term.cell_h,
                       sc_term_cell_forced(&a->term) ? "  (set by hand)"
                       : a->caps.px_local ? "  (from ConPTY, not the terminal)"
                                          : "  (from the terminal)");
+    }
+    /* The character cell, above, and the grid the backend cuts it into, here.
+     *
+     * These were one line and it printed the *backend's* grid under the
+     * heading "terminal", so a sextant session was told its terminal's cell
+     * was 2x3 pixels.  That is the one number a person consulting this panel
+     * about a text backend actually needs, and it was the one number the
+     * panel did not have.
+     *
+     * And whether the one divides by the other, which is the commonest reason
+     * a text picture looks subtly wrong: a cell the grid does not divide has
+     * to be rounded, so one row or column of subpixels is a pixel short in
+     * every cell.  Spelt out rather than left to arithmetic, because somebody
+     * reading a diagnostic should not have to do any. */
+    {
+        int gw = a->gfx->cell_w, gh = a->gfx->cell_h;
+        int uw = gw > 1 && a->term.cell_w % gw != 0;
+        int uh = gh > 1 && a->term.cell_h % gh != 0;
+
+        /* Only for a backend whose grid is its own.  A pixel backend's cell
+           *is* the terminal's, so "subdivided 10x20 -- divides exactly" is
+           true and says nothing. */
+        if (a->gfx->fixed_cell)
+            sc_buf_printf(out, "    subdivided %dx%d%s%s\n", gw, gh,
+                          (uw || uh) ? " -- uneven " : " -- divides exactly",
+                          !(uw || uh) ? ""
+                          : uw && uh ? "rows and columns"
+                          : uw ? "columns" : "rows");
     }
     sc_buf_printf(out, "    framebuffer %dx%d\n", a->img.w, a->img.h);
     if (a->term_active) {

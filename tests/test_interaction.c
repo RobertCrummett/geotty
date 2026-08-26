@@ -8210,6 +8210,59 @@ static void test_cell_does_not_divide(void)
     printf("  %d warned, %d stayed quiet\n", said, quiet);
     CHECK(said > 4);
     CHECK(quiet > 4);
+
+    /* And :stats says the same thing, standing still.
+     *
+       The status line says it when a backend is chosen and is gone by the
+       next keystroke; the panel is where somebody goes when a picture looks
+       wrong and they want to know why.  It reported the *backend's* grid
+       under the heading "terminal" -- so a sextant session was told its
+       terminal's cell was 2x3 pixels, which is the one number a person
+       consulting this panel about a text backend actually needs, and the one
+       number the panel did not have. */
+    {
+        sc_app_config cfg;
+        sc_app        a;
+        char          err[256] = {0};
+        sc_buf        out;
+
+        memset(&cfg, 0, sizeof cfg);
+        cfg.path = TMPFILE;
+        cfg.cmap_name = "gray";
+        cfg.cache_bytes = 1u << 20;
+        cfg.cols = 80;
+        cfg.rows = 25;
+        cfg.workers = -1;
+        cfg.cell_w = 10;
+        cfg.cell_h = 20;
+        cfg.gfx_name = "sextant";
+        if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+
+        memset(&out, 0, sizeof out);
+        CHECK(sc_app_print(&a, "stats", &out) == 0);
+        /* The character cell, not the subcell grid. */
+        CHECK(memmem_ascii(out.data, out.len, "cell 10x20 px"));
+        CHECK(memmem_ascii(out.data, out.len, "subdivided 2x3 -- uneven rows"));
+        sc_buf_clear(&out);
+
+        /* Quadrant divides the same cell exactly, and says so. */
+        CHECK(sc_app_command(&a, "gfx quadrant") == 0);
+        CHECK(sc_app_print(&a, "stats", &out) == 0);
+        CHECK(memmem_ascii(out.data, out.len, "cell 10x20 px"));
+        CHECK(memmem_ascii(out.data, out.len, "subdivided 2x2 -- divides"));
+        sc_buf_clear(&out);
+
+        /* A pixel backend has no grid of its own, so it says nothing: its
+           cell *is* the terminal's, and "divides exactly" would be true and
+           empty. */
+        CHECK(sc_app_command(&a, "gfx iterm") == 0);
+        CHECK(sc_app_print(&a, "stats", &out) == 0);
+        CHECK(memmem_ascii(out.data, out.len, "cell 10x20 px"));
+        CHECK(!memmem_ascii(out.data, out.len, "subdivided"));
+
+        sc_buf_free(&out);
+        sc_app_close(&a);
+    }
     remove(TMPFILE);
 }
 

@@ -52,6 +52,16 @@
 # the compiler for itself.  It is opt-in because it is slow, not because it is
 # unavailable.
 #
+# Its output goes to the console through Write-Host, which is the information
+# stream and not the pipeline -- so `check.ps1 > log.txt` captures an empty
+# file.  To keep a copy, redirect stream six:
+#
+#   tools\check.ps1 6>&1 | Tee-Object check.log
+#
+# Worth knowing before a failure rather than after: the suite is clean when run
+# by hand often enough that a run which fails inside here is the one you want a
+# transcript of.
+#
 #   tools\check.ps1            everything headless
 #   tools\check.ps1 -Fast      skip gcc and the GDAL suite
 #   tools\check.ps1 -Visual    and photograph every terminal
@@ -97,9 +107,39 @@ function Find-AsanRuntime {
     return $null
 }
 
+# The failing checks, not just the count.
+#
+# A step that reports "275125 checks, 110 failures" and nothing else leaves
+# whoever ran it to reproduce the failure before they can even see it -- and
+# the suite is clean when run by hand often enough that reproducing it is the
+# hard part.  The lines are in $out already; printing them costs nothing and
+# they are the whole of what a reader needs.
+#
+# Grouped, because 110 failures is usually one test asserting eleven things in
+# a loop of ten, and a wall of a hundred identical lines hides that.
+function ShowFails($out) {
+    $names = @{}
+    foreach ($l in $out) {
+        if ($l -match '^\s*FAIL ([^:]+):') {
+            $n = $Matches[1]
+            if ($names.ContainsKey($n)) { $names[$n]++ } else { $names[$n] = 1 }
+        }
+    }
+    foreach ($n in ($names.Keys | Sort-Object { -$names[$_] })) {
+        Write-Host ("   {0,4} in {1}" -f $names[$n], $n) -ForegroundColor Red
+    }
+    foreach ($l in $out) {
+        if ($l -match '^\s*FAIL ' -or $l -match '^\s{2}[a-z].*: ') {
+            Write-Host "   $l" -ForegroundColor DarkYellow
+            break
+        }
+    }
+}
+
 Step "tests (msvc)" {
     $out = & .\build\tests.exe 2>&1
     Write-Host (LastLine $out)
+    if (-not ((LastLine $out) -match "checks, 0 failures")) { ShowFails $out }
     (LastLine $out) -match "checks, 0 failures"
 }
 
@@ -155,6 +195,7 @@ if (-not $Fast -and (Get-Command gcc -ErrorAction SilentlyContinue)) {
     Step "tests (gcc)" {
         $out = & .\build-gcc\tests.exe 2>&1
         Write-Host (LastLine $out)
+        if (-not ((LastLine $out) -match "checks, 0 failures")) { ShowFails $out }
         (LastLine $out) -match "checks, 0 failures"
     }
 }
