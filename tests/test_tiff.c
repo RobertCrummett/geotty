@@ -21,6 +21,7 @@
 #include "geo/proj.h"
 #include "data/tiff.h"
 #include "util/inflate.h"
+#include "util/packbits.h"
 #include "platform/platform.h"
 
 #define TMP_TIFF "scintilla_test_tmp.tif"
@@ -552,6 +553,11 @@ typedef struct {
        nothing here noticed until the clipping was deliberately removed and
        every check stayed green. */
     int strips;
+    /* Run-length encode each block instead (TIFF 32773).  Last, because the
+       cases above are positional and inserting a field in the middle of the
+       struct quietly moves every one of them along -- which is what happened,
+       and showed up as a case claiming zero samples per pixel. */
+    int packbits;
 } img_opts;
 
 /* The projection the GeoKey case describes: an Albers with parameters that
@@ -612,6 +618,42 @@ static size_t zlib_store(uint8_t *dst, const uint8_t *src, size_t n)
     dst[pos++] = (uint8_t)(ad >> 16);
     dst[pos++] = (uint8_t)(ad >> 8);
     dst[pos++] = (uint8_t)ad;
+    return pos;
+}
+
+/* PackBits, applied forwards: runs of three or more identical bytes become
+   a repeat, everything else becomes literals in chunks of 128.  That is what
+   an encoder does and it is enough to exercise both halves of the decoder --
+   which is the point, since a fixture made only of literals would leave the
+   repeat path untested and the repeat path is the one that fills memory. */
+static size_t packbits_encode(uint8_t *dst, const uint8_t *src, size_t n)
+{
+    size_t i = 0, pos = 0;
+
+    while (i < n) {
+        size_t run = 1;
+
+        while (i + run < n && run < 128 && src[i + run] == src[i]) run++;
+        if (run >= 3) {
+            dst[pos++] = (uint8_t)(int8_t)(1 - (int)run);
+            dst[pos++] = src[i];
+            i += run;
+        } else {
+            size_t lit = 0;
+            while (i + lit < n && lit < 128) {
+                /* Stop a literal run where a repeat worth encoding starts. */
+                if (lit + 2 < n - i && src[i + lit] == src[i + lit + 1] &&
+                    src[i + lit] == src[i + lit + 2])
+                    break;
+                lit++;
+            }
+            if (lit == 0) lit = 1;
+            dst[pos++] = (uint8_t)(lit - 1);
+            memcpy(dst + pos, src + i, lit);
+            pos += lit;
+            i += lit;
+        }
+    }
     return pos;
 }
 
@@ -699,7 +741,8 @@ static int build_image(twriter *w, const img_opts *o)
     LONG_TAG(SC_TIFF_ImageWidth, IMG_W);
     LONG_TAG(SC_TIFF_ImageLength, IMG_H);
     SHORT2_TAG(SC_TIFF_BitsPerSample, 32);
-    SHORT_TAG(SC_TIFF_Compression, o->deflate ? 8 : 1);
+    SHORT_TAG(SC_TIFF_Compression,
+              o->deflate ? 8 : o->packbits ? 32773 : 1);
     SHORT_TAG(SC_TIFF_Predictor, o->predictor);
     SHORT_TAG(SC_TIFF_SamplesPerPixel, spp);
     SHORT_TAG(SC_TIFF_PlanarConfiguration, 1);
@@ -823,7 +866,10 @@ static int build_image(twriter *w, const img_opts *o)
                              bw * spp, 4, o->msb);
         }
 
-        if (o->deflate) {
+        if (o->packbits) {
+            nbytes = packbits_encode(packed, raw, used);
+            tw_bytes(w, packed, nbytes);
+        } else if (o->deflate) {
             nbytes = zlib_store(packed, raw, used);
             tw_bytes(w, packed, nbytes);
         } else {
@@ -1011,22 +1057,28 @@ static void test_geotiff_one(const img_opts *o)
 static void test_geotiff_raster(void)
 {
     static const img_opts CASES[] = {
-        { 0, 0, 1, 1, 0, 0 },   /* little-endian, uncompressed           */
-        { 1, 0, 1, 1, 0, 0 },   /* big-endian: samples must be swapped   */
-        { 0, 1, 1, 1, 0, 0 },   /* deflated                              */
-        { 0, 1, 3, 1, 0, 0 },   /* deflated, floating point predictor    */
-        { 1, 1, 3, 1, 0, 0 },   /* and all three at once                 */
-        { 0, 0, 1, 2, 0, 0 },   /* two bands, pixel-interleaved          */
-        { 0, 1, 3, 2, 0, 0 },   /* two bands, compressed and predicted   */
-        { 0, 0, 1, 1, 1, 0 },   /* a projection with no EPSG code     */
-        { 1, 1, 3, 1, 1, 0 },   /* the same, big-endian and compressed */
+        { 0, 0, 1, 1, 0, 0 , 0 },   /* little-endian, uncompressed           */
+        { 1, 0, 1, 1, 0, 0 , 0 },   /* big-endian: samples must be swapped   */
+        { 0, 1, 1, 1, 0, 0 , 0 },   /* deflated                              */
+        { 0, 1, 3, 1, 0, 0 , 0 },   /* deflated, floating point predictor    */
+        { 1, 1, 3, 1, 0, 0 , 0 },   /* and all three at once                 */
+        { 0, 0, 1, 2, 0, 0 , 0 },   /* two bands, pixel-interleaved          */
+        { 0, 1, 3, 2, 0, 0 , 0 },   /* two bands, compressed and predicted   */
+        { 0, 0, 1, 1, 1, 0 , 0 },   /* a projection with no EPSG code     */
+        { 1, 1, 3, 1, 1, 0 , 0 },   /* the same, big-endian and compressed */
         /* Strips.  16 into 60 leaves a last strip of 12 rows, which is the
            case a reader that assumes whole blocks reads past the end of. */
-        { 0, 0, 1, 1, 0, 16 },
-        { 1, 0, 1, 1, 0, 16 },  /* big-endian                          */
-        { 0, 1, 3, 1, 0, 16 },  /* compressed and predicted            */
-        { 0, 0, 1, 2, 0, 16 },  /* two bands                           */
-        { 0, 0, 1, 1, 0, 60 }   /* one strip for the whole image       */
+        { 0, 0, 1, 1, 0, 16 , 0 },
+        { 1, 0, 1, 1, 0, 16 , 0 },  /* big-endian                          */
+        { 0, 1, 3, 1, 0, 16 , 0 },  /* compressed and predicted            */
+        { 0, 0, 1, 2, 0, 16 , 0 },  /* two bands                           */
+        { 0, 0, 1, 1, 0, 60 , 0 },  /* one strip for the whole image       */
+        /* PackBits, which is what every GeoTIFF of the USGS GeoDAWN
+           airborne survey is written as.  Once tiled and once in strips of
+           one row, which is how that survey stores it. */
+        { 0, 0, 1, 1, 0, 0, 1 },
+        { 0, 0, 1, 1, 0, 1, 1 },
+        { 1, 0, 3, 2, 0, 8, 1 }  /* big-endian, predicted, two bands     */
     };
     int i;
 
@@ -1267,6 +1319,59 @@ static void test_geotiff_refusals(void)
     }
 }
 
+/* The decoder on its own, at the edges a whole file does not reach.
+ *
+   Real data is what put this here: thirteen GeoTIFFs of the GeoDAWN survey,
+   every one of them PackBits, refused while the Geosoft grids of the same
+   survey read.  Both now draw the same picture to the byte. */
+static void test_packbits(void)
+{
+    uint8_t out[64];
+
+    sc_test_group("PackBits");
+
+    /* Literals: a control byte of n-1, then n bytes. */
+    {
+        static const uint8_t s[] = { 3, 'a', 'b', 'c', 'd' };
+        CHECK(sc_packbits_decode(s, sizeof s, out, 4) == 4);
+        CHECK(memcmp(out, "abcd", 4) == 0);
+    }
+
+    /* A repeat: 1-n as a signed byte, then the byte. */
+    {
+        static const uint8_t s[] = { 0xfa, 'z' };   /* -6 -> seven of them */
+        CHECK(sc_packbits_decode(s, sizeof s, out, 7) == 7);
+        CHECK(memcmp(out, "zzzzzzz", 7) == 0);
+    }
+
+    /* -128 does nothing.  Encoders do not write it and the specification
+       reserves it; a decoder that read it as a run of 129 would turn a
+       damaged stream into a plausible one. */
+    {
+        static const uint8_t s[] = { 0x80, 1, 'p', 'q' };
+        CHECK(sc_packbits_decode(s, sizeof s, out, 2) == 2);
+        CHECK(memcmp(out, "pq", 2) == 0);
+    }
+
+    /* Input that runs out with output still owed is a damaged stream. */
+    {
+        static const uint8_t s[] = { 3, 'a', 'b' };
+        CHECK(sc_packbits_decode(s, sizeof s, out, 4) == -1);
+        CHECK(sc_packbits_decode(s, 0, out, 1) == -1);
+    }
+
+    /* A run that overshoots what is left is clipped, not refused: encoders
+       that treat each row as its own stream pad the last one. */
+    {
+        static const uint8_t s[] = { 0xf0, 'x' };   /* seventeen of them */
+        CHECK(sc_packbits_decode(s, sizeof s, out, 4) == 4);
+        CHECK(memcmp(out, "xxxx", 4) == 0);
+    }
+
+    /* Nothing owed, nothing read. */
+    CHECK(sc_packbits_decode(NULL, 0, out, 0) == 0);
+}
+
 static void test_open_failures(void)
 {
     char err[256];
@@ -1376,6 +1481,7 @@ void sc_tests_tiff(void)
     test_tiff_chain();
     test_tiff_refuses_nonsense();
     test_geotiff_raster();
+    test_packbits();
     test_geotiff_refusals();
     test_geotiff_damaged();
 }

@@ -12,6 +12,7 @@
 #include "platform/platform.h"
 #include "util/inflate.h"
 #include "util/lzw.h"
+#include "util/packbits.h"
 #include "util/util.h"
 
 /* The tile the raster model presents, whatever the file uses internally.  A
@@ -139,8 +140,11 @@ static int read_sample_format(sc_tiff *t, const sc_tiff_dir *d, int dir,
     if (sc_tiff_uint(t, d, SC_TIFF_Compression, &comp) != 0) comp = 1;
     /* 8 is Deflate as the TIFF supplement defines it; 32946 is the older
        private tag for the same thing, and files in the wild use both.  5 is
-       LZW, which is what an archive from before Deflate arrived contains. */
-    if (comp != 1 && comp != 5 && comp != 8 && comp != 32946) {
+       LZW, which is what an archive from before Deflate arrived contains.
+       32773 is PackBits, which is what software that treats a grid as a
+       picture writes -- every GeoTIFF of the USGS GeoDAWN survey is one. */
+    if (comp != 1 && comp != 5 && comp != 8 && comp != 32946 &&
+        comp != 32773) {
         seterr(err, errsz,
                "compression %llu is not supported -- "
                "gdal_translate -co COMPRESS=DEFLATE will make a readable copy",
@@ -440,6 +444,8 @@ static int load_block(sc_tiff *t, const level *l, int64_t idx,
         }
         got = l->comp == 5
                   ? sc_lzw_decode(packed, (size_t)n, out, (size_t)want)
+                  : l->comp == 32773
+                  ? sc_packbits_decode(packed, (size_t)n, out, (size_t)want)
                   : sc_inflate_zlib(packed, (size_t)n, out, (size_t)want);
         free(packed);
         if (got < 0) return -1;
@@ -884,7 +890,8 @@ sc_raster *sc_geotiff_open(const char *path, char *err, int errsz)
              im->lv[0].tiled ? "tiles" : "strips",
              (long long)im->lv[0].bw, (long long)im->lv[0].bh,
              im->lv[0].comp == 1 ? "uncompressed"
-                 : im->lv[0].comp == 5 ? "LZW" : "deflate",
+                 : im->lv[0].comp == 5 ? "LZW"
+                 : im->lv[0].comp == 32773 ? "PackBits" : "deflate",
              im->lv[0].predictor == 2 ? ", differenced"
                  : im->lv[0].predictor == 3 ? ", float predictor" : "");
     return r;

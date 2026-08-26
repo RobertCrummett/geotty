@@ -23,8 +23,8 @@ finished.
 
 GeoTIFF and BigTIFF open too: tiled or stripped, either byte order,
 8/16/32/64-bit integer or floating point, uncompressed or compressed with
-Deflate or LZW and either predictor, and the overviews GDAL writes used as the
-pyramid. The format is
+Deflate, LZW or PackBits and either predictor, and the overviews GDAL writes
+used as the pyramid. The format is
 chosen by what is in the file rather than by what it is called. Nothing was
 linked in to do it -- the inflate is ours, about three hundred lines.
 
