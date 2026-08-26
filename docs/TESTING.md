@@ -493,6 +493,52 @@ It also checks the two clauses separately, because a rule with an "or" in it
 can be satisfied by the wrong half: a 20-pixel cell never divides by three,
 so an exact picture there is the second clause alone.
 
+### The other axis, in a picture at last
+
+"Shifted up **and over**." Every photograph so far measured runs down a
+column. The across direction had been measured on rows of isolated glyphs and
+never in a picture rv drew.
+
+`mkraster --pattern vstripes` is `stripes` turned ninety degrees, and
+`runmeasure.py --across` walks a row instead of a column.
+`gridcheck.ps1 -Across` runs the pair. The condition is simpler than the one
+for rows, because `N:1` **is** the columns per sample: every whole N is even
+where the cell width divides by the grid, and only the multiples of the grid
+are even where it does not.
+
+Sextant, two cell widths:
+
+| cell width | 1:1 | 2:1 | 3:1 | 4:1 | 1.41:1 |
+|---|---|---|---|---|---|
+| 10 (even) | even, 5 | even, 10 | even, 15 | even, 20 | uneven |
+| 9 (odd) | **uneven, 4 and 5** | even, 9 | **uneven, 13 and 14** | even, 18 | uneven |
+
+Exactly the rule, and the top-left cell of that table is the artefact itself:
+at a 9-pixel cell and 1:1 the runs are **4 and 5 pixels**, which is the 5/4
+column split measured on glyphs long ago, now showing in a picture as
+neighbouring samples a fifth different in width.
+
+Note also that a 9-wide cell is *even* at 2:1 and 4:1. The uneven columns
+cancel whenever a sample covers a whole cell — 4+5 is 9 wherever the four and
+the five fall — which is the same mechanism that makes 3:1 work down the
+screen on a cell of any height.
+
+#### The data outline is a sample-shaped lie
+
+The first across readings said "runs of 5, 15" on a cell whose columns are
+provably even.
+
+Where the data stops, rv draws a white line one subpixel wide. Down a column
+that line is the first and last run and gets dropped with them. Across a row
+it sits *inside* the scan, and one subpixel among samples of three is exactly
+what a badly drawn cell would look like.
+
+`runmeasure.py --across` now finds where the picture stops being background
+and comes in a twentieth of its width before measuring. Worth recording
+because this is the same trap as the edge-walk that returned x=129 earlier in
+this file, met again from the other direction, and because it produced a
+plausible defect in a case that had none.
+
 ### The grid measurements are now a tool, not a transcript
 
 Everything above was measured with scripts written for the occasion and

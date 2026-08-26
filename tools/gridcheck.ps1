@@ -3,6 +3,7 @@
 #   tools\gridcheck.ps1                       # every text backend, five zooms
 #   tools\gridcheck.ps1 -FontSize 12          # a different cell
 #   tools\gridcheck.ps1 -Backends sextant
+#   tools\gridcheck.ps1 -Across            # the other axis
 #
 # rv --help terminal makes two claims a reader is asked to act on: that a
 # sample is drawn the same height everywhere only at certain zooms, and that
@@ -29,6 +30,14 @@
 # caught: it named 3:1 for a 10x20 cell where the picture wanted 4:1, because
 # N:1 counts columns and the rule is about rows.
 #
+# -Across measures the other axis, with `--pattern vstripes` and a row rather
+# than a column.  It is the axis the complaint named first -- "shifted up and
+# over" -- and the simpler of the two, because N:1 *is* the columns per
+# sample: every whole N is even where the cell width divides by the grid, and
+# only the multiples of it are even where the width is odd.  A cell nine
+# pixels wide splits 5/4 for a sextant, a fifth, larger than any of the
+# errors down the screen, so it is worth having measured rather than argued.
+#
 # Needs a terminal it can open and photograph, so it is not part of
 # check.ps1; the numbers it produces are in docs/TESTING.md with the cell
 # they were taken on.
@@ -36,7 +45,8 @@ param(
     [int]$FontSize = 10,
     [string[]]$Backends = @("ansi", "quadrant", "sextant"),
     [string[]]$Zooms = @("1:1", "2:1", "3:1", "4:1", "0.7071"),
-    [string]$Terminal = "wezterm"
+    [string]$Terminal = "wezterm",
+    [switch]$Across
 )
 
 $ErrorActionPreference = "Stop"
@@ -57,6 +67,7 @@ New-Item -ItemType Directory -Path $tmp | Out-Null
 $bad = 0
 $seen = 0
 try {
+    $pattern = if ($Across) { "vstripes" } else { "stripes" }
     $rvr = Join-Path $tmp "stripes.rvr"
     $shot = Join-Path $tmp "shot.png"
     # mkraster says what it wrote on stderr, and a native command writing
@@ -66,20 +77,38 @@ try {
     # what actually works, and the exit status is checked instead.
     $keep = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
-    & .\build\mkraster.exe --size 256x256 --pattern stripes `
+    & .\build\mkraster.exe --size 256x256 --pattern $pattern `
         --pixel 1 --origin 0,256 $rvr 2>$null | Out-Null
     $ErrorActionPreference = $keep
     if ($LASTEXITCODE -ne 0) { throw "mkraster failed" }
 
     Write-Host ""
-    Write-Host ("font size {0}, {1}" -f $FontSize, $Terminal)
+    Write-Host ("font size {0}, {1}, {2}" -f $FontSize, $Terminal,
+                $(if ($Across) { "across" } else { "down" }))
 
     foreach ($b in $Backends) {
         $even = [int](& .\build\rv.exe --gfx $b --print evenzoom $rvr |
                       Select-Object -First 1)
+        # Across, the condition is about columns and N:1 is the columns per
+        # sample, so it is read off the cell rather than from even_zoom:
+        # every whole N where the width divides by the grid, the multiples
+        # of the grid where it does not.
+        $cw = 0
+        $px = 1
+        $stats = & .\build\rv.exe --gfx $b --cell "${FontSize}x$(2*$FontSize)" `
+                     --print stats $rvr 2>$null
+        foreach ($ln in $stats) {
+            if ($ln -match 'cell (\d+)x(\d+) px') { $cw = [int]$Matches[1] }
+            if ($ln -match 'subdivided (\d+)x(\d+)') { $px = [int]$Matches[1] }
+        }
         Write-Host ""
-        Write-Host ("  {0}: rv says {1}" -f $b,
-                    $(if ($even) { "${even}:1" } else { "no cell grid" }))
+        if ($Across) {
+            Write-Host ("  {0}: cell {1} wide, {2} columns a cell" -f $b,
+                        $cw, $px)
+        } else {
+            Write-Host ("  {0}: rv says {1}" -f $b,
+                        $(if ($even) { "${even}:1" } else { "no cell grid" }))
+        }
 
         foreach ($z in $Zooms) {
             & powershell -NoProfile -File tools\shot.ps1 `
@@ -91,7 +120,11 @@ try {
                 $bad++
                 continue
             }
-            $out = & python tools\runmeasure.py $shot 2>&1
+            $out = if ($Across) {
+                       & python tools\runmeasure.py $shot --across 2>&1
+                   } else {
+                       & python tools\runmeasure.py $shot 2>&1
+                   }
             Remove-Item $shot -ErrorAction SilentlyContinue
 
             $said = (($out |
@@ -108,8 +141,14 @@ try {
 
             $n = ZoomN $z
             $whole = [Math]::Abs($n - [Math]::Round($n)) -lt 1e-9
-            $want = ($even -gt 0) -and $whole -and
-                    (([int][Math]::Round($n)) % $even -eq 0)
+            if ($Across) {
+                $want = ($cw -gt 0) -and $whole -and
+                        (($cw % $px -eq 0) -or
+                         (([int][Math]::Round($n)) % $px -eq 0))
+            } else {
+                $want = ($even -gt 0) -and $whole -and
+                        (([int][Math]::Round($n)) % $even -eq 0)
+            }
             $got = $said -match '^even --'
             $seen++
             if ($got -eq $want) {

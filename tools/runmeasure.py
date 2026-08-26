@@ -1,13 +1,19 @@
 """Run lengths down a column of a photographed frame.
 
-    python tools\\runmeasure.py SHOT.png [COLUMN]
+    python tools\\runmeasure.py SHOT.png [LINE] [--across]
 
 Reduces a photograph of a terminal to the one number the grid arguments turn
-on: how tall each sample is drawn, in screen pixels.  Fed a picture of
+on: how big each sample is drawn, in screen pixels.  Fed a picture of
 `mkraster --pattern stripes` -- one raster row on, one off -- every band of a
 character cell differs from its neighbours, so a run of one colour down the
 screen is a sample, and the run lengths are the sample heights the terminal
 actually used.
+
+With --across it walks a row instead of a column, for a picture of
+`--pattern vstripes`.  That is the axis the complaint named first -- "shifted
+up and over" -- and the one nothing had measured in a picture: a cell nine
+pixels wide splits 5/4 for a sextant, a fifth, larger than any of the errors
+down the screen.
 
     all runs one length      the grid is even at this zoom
     two lengths, one apart   nearest-neighbour alternation
@@ -105,15 +111,47 @@ def main(argv):
             r, g, b = rows[y][o], rows[y][o + 1], rows[y][o + 2]
         return (r * 299 + g * 587 + b * 114) // 1000
 
-    col = int(argv[2]) if len(argv) > 2 else w // 3
-    # Below the title bar, above the status line: both are text, and text is
-    # not what is being measured.
-    top, bot = 60, h - 90
-    vals = [lum(y, col) for y in range(top, bot)]
+    across = '--across' in argv[2:]
+    rest = [a for a in argv[2:] if not a.startswith('--')]
+    if across:
+        # A row through the middle of the picture, clear of the title bar and
+        # the status line -- and clear of rv's own edge.
+        #
+        # Where the data stops is drawn as a white line one subpixel wide.
+        # Down a column that line is the first and last run and gets dropped
+        # with them; across a row it sits inside the scan and reads as a
+        # sample a fifth the size of its neighbours, which is exactly the
+        # defect being looked for.  It produced runs of "5, 15" on a cell
+        # whose columns are in fact even.
+        #
+        # So the scan is trimmed into the interior: find where the picture
+        # stops being the terminal's background and come in a twentieth of
+        # its width, which is several subpixels at any cell this can
+        # photograph and a small part of the run count.
+        line = int(rest[0]) if rest else h // 2
+        row = [lum(line, x) for x in range(0, w)]
+        on = [x for x, v in enumerate(row) if v > 20]
+        if len(on) < 40:
+            print('row %d has no picture on it' % line)
+            return 1
+        margin = max(4, (on[-1] - on[0]) // 20)
+        lo_x, hi_x = on[0] + margin, on[-1] - margin
+        if hi_x - lo_x < 40:
+            print('row %d is too narrow to measure' % line)
+            return 1
+        vals = [lum(line, x) for x in range(lo_x, hi_x)]
+    else:
+        line = int(rest[0]) if rest else w // 3
+        # Below the title bar, above the status line: both are text, and text
+        # is not what is being measured.
+        top, bot = 60, h - 90
+        vals = [lum(y, line) for y in range(top, bot)]
+    col = line
     lo, hi = min(vals), max(vals)
     if hi - lo < 40:
-        print('column %d is flat (%d..%d) -- nothing to measure, which at '
-              'half a row per sample is the right answer' % (col, lo, hi))
+        print('%s %d is flat (%d..%d) -- nothing to measure, which at '
+              'half a subpixel per sample is the right answer'
+              % ('row' if across else 'column', col, lo, hi))
         return 1
 
     mid = (lo + hi) // 2
@@ -132,10 +170,12 @@ def main(argv):
     light = Counter(n for b, n in runs if b)
     dark = Counter(n for b, n in runs if not b)
     if not light or not dark:
-        print('column %d has runs of one colour only' % col)
+        print('%s %d has runs of one colour only'
+              % ('row' if across else 'column', col))
         return 1
 
-    print('column %d, %d runs' % (col, len(runs)))
+    print('%s %d, %d runs' % ('row' if across else 'column', col,
+                              len(runs)))
     print('  light %s' % sorted(light.items()))
     print('  dark  %s' % sorted(dark.items()))
     # Every run, not every run of each colour.  Counting the two colours

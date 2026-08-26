@@ -22,7 +22,7 @@ static const char USAGE[] =
     "  --tile N          tile size (default 256)\n"
     "  --type f32|f64    sample type (default f32)\n"
     "  --pattern NAME    survey, relief, radial, gradient, checker, xy,\n"
-    "                    stripes\n"
+    "                    stripes, vstripes\n"
     "                    (default survey)\n"
     "  --nodata VALUE    declare a nodata value and punch holes with it\n"
     "  --crs NAME        CRS identifier string (default EPSG:32755)\n"
@@ -31,7 +31,7 @@ static const char USAGE[] =
     "  --levels N        overview levels (default: until it fits one tile)\n";
 
 enum { P_SURVEY, P_RELIEF, P_RADIAL, P_GRADIENT, P_CHECKER, P_XY,
-       P_STRIPES };
+       P_STRIPES, P_VSTRIPES };
 
 /* A cheap deterministic hash, used for the noise term.  Not a good PRNG, but
    it is reproducible and needs no state. */
@@ -118,6 +118,12 @@ static double sample(int pattern, int64_t x, int64_t y, int64_t w, int64_t h)
            boundaries.  Nothing else here alternates fast enough: the
            checker's period is sixty-four rows. */
         return (y & 1) ? 1.0 : 0.0;
+    case P_VSTRIPES:
+        /* The same, turned ninety degrees, for the other axis.  A cell nine
+           pixels wide splits 5/4 for a sextant -- a fifth, larger than any
+           of the errors down the screen -- and nothing had ever measured
+           that in a picture rather than in a row of glyphs. */
+        return (x & 1) ? 1.0 : 0.0;
     case P_XY:
         /* Exactly recoverable: used by the tests to check indexing. */
         return (double)(x + y * w);
@@ -219,10 +225,11 @@ int main(int argc, char **argv)
             else if (strcmp(p, "checker") == 0) pattern = P_CHECKER;
             else if (strcmp(p, "xy") == 0) pattern = P_XY;
             else if (strcmp(p, "stripes") == 0) pattern = P_STRIPES;
+            else if (strcmp(p, "vstripes") == 0) pattern = P_VSTRIPES;
             else {
                 fprintf(stderr, "mkraster: unknown pattern %s -- try survey, "
-                                "relief, radial, gradient, checker, xy or "
-                                "stripes\n", p);
+                                "relief, radial, gradient, checker, xy, "
+                                "stripes or vstripes\n", p);
                 return 2;
             }
         } else if (strcmp(arg, "--nodata") == 0 && i + 1 < argc) {
