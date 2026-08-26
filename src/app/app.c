@@ -956,8 +956,14 @@ static int on_off(const char *rest, int now)
     return -1;
 }
 
-/* The overlays: lines and marks drawn over the picture rather than
-   instead of it.
+/* The overlays: contours, the grid, and the frame the grid is drawn on --
+   lines drawn over the picture rather than instead of it.
+ *
+   Three verbs rather than one, because they are three ideas: what the data
+   does, where the ground is, and what system the ground is measured in.  A
+   frame outlives the grid that made somebody set it -- it is what the
+   readout will report in as well -- and burying it inside :grid would have
+   made that the wrong shape later.
  *
    Lifted out of sc_app_command, which had grown to 1,211 lines in
    one chain.  Returns 0 or -1 as that function does, and 1 for a
@@ -1391,6 +1397,47 @@ static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
         status(a, "%d/%d  %s", a->cur + 1, a->nds, a->raster->name);
         return 0;
     }
+    if (strcmp(verb, "diff") == 0) {
+        int want;
+
+        if (a->nds < 2) {
+            status(a, "a difference needs two datasets open");
+            return -1;
+        }
+        want = on_off(rest, a->diff);
+        if (want < 0) { status(a, "diff on | off"); return -1; }
+
+        if (want == a->diff) return 0;
+        if (want) {
+            /* The file's own colormap and range go back to its slot, so
+               turning the difference off restores them without this having
+               to remember anything itself. */
+            const sc_colormap *cw = sc_colormap_by_name("coolwarm");
+
+            save_dataset(a);
+            a->diff = 1;
+            a->swipe = 0;
+            a->ternary = 0;
+            if (cw) a->cmap = cw;
+            a->invert = 0;
+            /* Compose one frame so there is something to measure, then
+               stretch to it.  Headless, before any frame has been sized,
+               there is nothing yet and the first real frame will do it. */
+            if (a->img.w > 0 && a->img.h > 0) {
+                sc_app_render(a);
+                diff_range(a, a->clip_lo, a->clip_hi);
+            }
+            status(a, "difference: %s minus %s   (zero is the middle colour)",
+                   a->ds[a->cur].raster->name,
+                   a->ds[swipe_other(a)].raster->name);
+        } else {
+            a->diff = 0;
+            load_dataset(a);
+            status(a, "difference off");
+        }
+        a->dirty = 1;
+        return 0;
+    }
     return 1;
 }
 
@@ -1445,6 +1492,36 @@ static int cmd_diag(sc_app *a, const char *verb, const char *rest)
         return 0;
     }
     return 1;
+}
+
+/* `NAME [N]` -- one of a few words, and how many times.  Returns the key
+   that does it, or 0 when the word is not one of `names`; `names` is
+   NULL-terminated and `keys` runs parallel to it.  `steps` comes back as 1
+   when no count was given or the count was not positive.
+ *
+   :pan and :contrast are the same command with different words, and were the
+   same twenty lines each.  Both called sscanf twice -- once to see whether
+   anything parsed and once to see whether the count did -- which is not
+   needed: sscanf leaves an argument it did not reach alone, so setting the
+   default first is enough. */
+static int word_key(const char *rest, const char *const *names,
+                    const char *keys, int letters, int *steps)
+{
+    char word[16] = {0};
+    int  i;
+
+    *steps = 1;
+    if (sscanf(rest, "%15s %d", word, steps) < 1) return 0;
+    if (*steps < 1) *steps = 1;
+    for (i = 0; names[i]; i++)
+        if (strcmp(word, names[i]) == 0) return keys[i];
+    /* :pan takes the key itself as well as the word -- `pan l` is `pan
+       right` -- and :contrast does not, because [ and ] are not words
+       anybody would type after a command name. */
+    if (letters && word[0] && !word[1])
+        for (i = 0; names[i]; i++)
+            if (word[0] == keys[i]) return keys[i];
+    return 0;
 }
 
 /* The colour scale: which ramp, and what range of values it spans.
@@ -1520,6 +1597,72 @@ static int cmd_scale(sc_app *a, const char *verb, const char *rest)
         return 0;
     }
     if (strcmp(verb, "full") == 0)  { set_full_range(a); a->dirty = 1; return 0; }
+    if (strcmp(verb, "invert") == 0) {
+        int want = on_off(rest, a->invert);
+
+        if (want < 0) { status(a, "invert on | off"); return -1; }
+        if (want != a->invert) handle_char(a, 'i', 0);
+        return 0;
+    }
+    if (strcmp(verb, "contrast") == 0) {
+        static const char *const NAMES[] = { "narrow", "widen", "down",
+                                             "up", 0 };
+        int i, steps, key = word_key(rest, NAMES, "[]{}", 0, &steps);
+
+        if (!key) {
+            status(a, "usage: contrast narrow|widen|down|up [STEPS]");
+            return -1;
+        }
+        /* Repeats, not a count: these keys have no count prefix, and each
+           press moves the range by a fraction of what is left. */
+        for (i = 0; i < steps; i++) handle_char(a, key, 0);
+        a->dirty = 1;
+        return 0;
+    }
+    if (strcmp(verb, "mode") == 0) {
+        int nkinds = (int)(sizeof KINDS / sizeof KINDS[0]), i;
+        sc_dataset *d = &a->ds[a->cur];
+
+        if (!*rest) {
+            status(a, "mode %s -- %s   (:mode generic|radiometric|magnetic"
+                      "|gravity)",
+                   KINDS[d->kind].name, KINDS[d->kind].what);
+            return 0;
+        }
+        for (i = 0; i < nkinds; i++)
+            if (strcmp(rest, KINDS[i].name) == 0) break;
+        if (i == nkinds) {
+            status(a, "mode generic | radiometric | magnetic | gravity");
+            return -1;
+        }
+
+        d->kind = (sc_kind)i;
+        /* The defaults are applied on the way in, not held as a rule: once
+           set, the colormap and the range are the user's again, and changing
+           them does not silently put the mode back. */
+        if (KINDS[i].cmap) {
+            const sc_colormap *cm = sc_colormap_by_name(KINDS[i].cmap);
+            if (cm) a->cmap = cm;
+        }
+        if (KINDS[i].signed_field) {
+            double lo, hi, m;
+
+            if (sc_render_visible_percentiles(a->cache, a->raster, &a->view,
+                                              a->clip_lo, a->clip_hi,
+                                              &lo, &hi)) {
+                /* Zero in the middle, or a diverging ramp lies about which
+                   side of nothing a value is on. */
+                m = SC_MAX(fabs(lo), fabs(hi));
+                if (!(m > 0.0)) m = 1.0;
+                a->vmin = -m;
+                a->vmax = m;
+            }
+        }
+        save_dataset(a);
+        a->dirty = 1;
+        status(a, "mode %s -- %s", KINDS[i].name, KINDS[i].what);
+        return 0;
+    }
     return 1;
 }
 
@@ -1591,6 +1734,46 @@ static int cmd_move(sc_app *a, const char *verb, const char *rest)
             status(a, "zoom %g is out of range; using %g", z, a->view.scale);
         return 0;
     }
+    if (strcmp(verb, "pan") == 0) {
+        static const char *const NAMES[] = { "left", "down", "up", "right", 0 };
+        int steps, key = word_key(rest, NAMES, "hjkl", 1, &steps);
+
+        if (!key) {
+            status(a, "usage: pan left|down|up|right [STEPS]");
+            return -1;
+        }
+        /* A count, not a repeat: the motion keys take one, and a hundred
+           columns of pan is one jump rather than a hundred frames. */
+        a->count = steps;
+        handle_char(a, key, 0);
+        return 0;
+    }
+    if (strcmp(verb, "mark") == 0 || strcmp(verb, "jump") == 0) {
+        int jump = verb[0] == 'j';
+
+        if (!rest[0] || rest[1]) {
+            status(a, "usage: %s KEY   (one character)", verb);
+            return -1;
+        }
+        a->pending_op = jump ? '\'' : 'm';
+        handle_char(a, (unsigned char)rest[0], 0);
+        /* Jumping to a mark nobody set is a failure a script has to see;
+           setting one cannot fail. */
+        return jump && a->status[0] && strstr(a->status, "not set") ? -1 : 0;
+    }
+    if (strcmp(verb, "marks") == 0) {
+        char list[240];
+        int  i, k = 0;
+
+        for (i = 0; i < SC_NMARKS && k < (int)sizeof list - 24; i++) {
+            if (!a->marks[i].set || i <= ' ' || i > '~') continue;
+            k += snprintf(list + k, sizeof list - (size_t)k, "%s%c",
+                          k ? " " : "", (char)i);
+        }
+        status(a, k ? "marks set: %s   ('KEY jumps)" : "no marks set%s",
+               k ? list : "   (mKEY sets one)");
+        return 0;
+    }
     return 1;
 }
 
@@ -1655,36 +1838,6 @@ static int cmd_select(sc_app *a, const char *verb, const char *rest)
     return 1;
 }
 
-/* `NAME [N]` -- one of a few words, and how many times.  Returns the key
-   that does it, or 0 when the word is not one of `names`; `names` is
-   NULL-terminated and `keys` runs parallel to it.  `steps` comes back as 1
-   when no count was given or the count was not positive.
- *
-   :pan and :contrast are the same command with different words, and were the
-   same twenty lines each.  Both called sscanf twice -- once to see whether
-   anything parsed and once to see whether the count did -- which is not
-   needed: sscanf leaves an argument it did not reach alone, so setting the
-   default first is enough. */
-static int word_key(const char *rest, const char *const *names,
-                    const char *keys, int letters, int *steps)
-{
-    char word[16] = {0};
-    int  i;
-
-    *steps = 1;
-    if (sscanf(rest, "%15s %d", word, steps) < 1) return 0;
-    if (*steps < 1) *steps = 1;
-    for (i = 0; names[i]; i++)
-        if (strcmp(word, names[i]) == 0) return keys[i];
-    /* :pan takes the key itself as well as the word -- `pan l` is `pan
-       right` -- and :contrast does not, because [ and ] are not words
-       anybody would type after a command name. */
-    if (letters && word[0] && !word[1])
-        for (i = 0; names[i]; i++)
-            if (word[0] == keys[i]) return keys[i];
-    return 0;
-}
-
 /* How the picture is composed, and what is drawn beside it.
  *
    Lifted out of sc_app_command, which had grown to 1,211 lines in one chain.
@@ -1731,19 +1884,6 @@ static int cmd_picture(sc_app *a, const char *verb, const char *rest)
         a->dirty = 1;
         return 0;
     }
-    /* Contours, the grid, and the frame the grid is drawn on.
-     *
-     * Three verbs rather than one, because they are three ideas: what the
-     * data does, where the ground is, and what system the ground is measured
-     * in.  A frame outlives the grid that made somebody set it -- it is what
-     * the readout will report in as well -- and burying it inside :grid
-     * would have made that the wrong shape later. */
-    { int rc = cmd_overlay(a, verb, rest);
-      if (rc <= 0) return rc; }
-
-    { int rc = cmd_dataset(a, verb, rest);
-      if (rc <= 0) return rc; }
-
     if (strcmp(verb, "cell") == 0) {
         double cw, ch;
         char  *sp2;
@@ -1794,6 +1934,20 @@ static int cmd_picture(sc_app *a, const char *verb, const char *rest)
         if (want < 0) { status(a, "hist on | off"); return -1; }
         a->hist = want;
         a->dirty = 1;
+        return 0;
+    }
+    if (strcmp(verb, "write") == 0) {
+        char werr[256] = {0};
+
+        if (!*rest) {
+            status(a, "usage: write FILE.png");
+            return -1;
+        }
+        if (sc_app_write_png(a, rest, werr, sizeof werr) != 0) {
+            status(a, "%s", werr);
+            return -1;
+        }
+        status(a, "wrote %s  (%dx%d)", rest, a->img.w, a->img.h);
         return 0;
     }
     return 1;
@@ -1895,6 +2049,99 @@ static int cmd_meta(sc_app *a, const char *verb, const char *rest)
     }
     return 1;
 }
+
+/* The session: leaving it, driving it by the keys it would otherwise be
+   given, and the terminal it is drawn on.
+ *
+   :normal is the general case of a rule the whole command table follows --
+   every key has a long form, and every long form presses the key.  One
+   behaviour with two spellings, a short one for the hands and a
+   self-describing one for a script or a reader, rather than two
+   implementations that drift. */
+static int cmd_session(sc_app *a, const char *verb, const char *rest)
+{
+    if (strcmp(verb, "quit") == 0) {
+        a->quit = 1;
+        return 0;
+    }
+    if (strcmp(verb, "normal") == 0) {
+        if (!*rest) { status(a, "usage: normal KEYS"); return -1; }
+        run_keys(a, rest);
+        return 0;
+    }
+    if (strcmp(verb, "gfx") == 0) {
+        sc_gfx *g = sc_gfx_create(rest);
+        if (!g) {
+            char hint[160], shown[40];
+            int nn;
+            const char *const *names = sc_gfx_names(&nn);
+            elide(shown, sizeof shown, rest, 32);
+            status(a, "unknown backend: %s%s", shown,
+                   suggest(hint, sizeof hint, rest, names, nn,
+                           78 - (int)sizeof "unknown backend: "
+                              - (int)strlen(shown), "(:h terminal)"));
+            return -1;
+        }
+        if (a->term_active) {
+            a->gfx->clear(a->gfx, &a->out);
+            sc_term_flush(&a->out);
+        }
+        a->gfx->destroy(a->gfx);
+        a->gfx = g;
+        sync_cell_size(a);
+        a->dirty = 1;
+        status(a, "gfx %s", g->name);
+        /* Said after the confirmation so it replaces it: which backend is in
+           use is in the warning too, and why it may not draw is the part
+           worth the line. */
+        warn_if_backend_is_blind(a);
+        return 0;
+    }
+    if (strcmp(verb, "colors") == 0) {
+        static const char *NAMES[] = { "true", "256", "16" };
+        int i;
+
+        if (!*rest) {
+            status(a, "colors %s   (:colors true | 256 | 16)",
+                   NAMES[sc_term_colors()]);
+            return 0;
+        }
+        for (i = 0; i < 3; i++)
+            if (strcmp(rest, NAMES[i]) == 0) break;
+        if (i == 3) {
+            status(a, "colors true | 256 | 16");
+            return -1;
+        }
+        sc_term_set_colors(i);
+        a->dirty = 1;
+        /* Sixteen colours cannot hold a hue ramp: viridis collapses onto
+           four unrelated hues and the structure goes with it, while a grey
+           ramp lands on the four greys the terminal has and still reads.
+           Measured by photograph, not assumed -- see docs/TESTING.md. */
+        if (i == SC_COLOR_16 && strcmp(a->cmap->name, "gray") != 0)
+            status(a, "colors 16 -- :cmap gray reads better than a hue ramp "
+                      "at this depth");
+        else
+            status(a, "colors %s", NAMES[i]);
+        return 0;
+    }
+    return 1;
+}
+
+/* Every command belongs to exactly one group, so this is a lookup and not a
+   chain: each returns 0 or -1 for a verb it owns and 1 for one it does not,
+   and the order they are tried in cannot matter.
+ *
+   It read as a chain for a while -- eight of these calls threaded through
+   nine hundred lines of inline command bodies, one of them nested inside
+   another group, so that :grid was reached by way of cmd_picture and :swipe
+   by way of :ternary.  Nothing depended on the order.  The verb has already
+   been resolved against the table in help.c by the time any of these is
+   called, and no two groups claim the same one. */
+static int (*const GROUPS[])(sc_app *, const char *, const char *) = {
+    cmd_scale, cmd_move, cmd_overlay, cmd_dataset,
+    cmd_picture, cmd_meta, cmd_select, cmd_diag, cmd_session,
+};
 
 int sc_app_command(sc_app *a, const char *line)
 {
@@ -2032,251 +2279,14 @@ int sc_app_command(sc_app *a, const char *line)
         snprintf(verb, sizeof verb, "%s", cd->name);
     }
 
-    if (strcmp(verb, "quit") == 0) {
-        a->quit = 1;
-        return 0;
+    {
+        size_t g;
+
+        for (g = 0; g < sizeof GROUPS / sizeof *GROUPS; g++) {
+            int rc = GROUPS[g](a, verb, rest);
+            if (rc <= 0) return rc;
+        }
     }
-    { int rc = cmd_scale(a, verb, rest);
-      if (rc <= 0) return rc; }
-
-    { int rc = cmd_move(a, verb, rest);
-      if (rc <= 0) return rc; }
-
-    if (strcmp(verb, "gfx") == 0) {
-        sc_gfx *g = sc_gfx_create(rest);
-        if (!g) {
-            char hint[160], shown[40];
-            int nn;
-            const char *const *names = sc_gfx_names(&nn);
-            elide(shown, sizeof shown, rest, 32);
-            status(a, "unknown backend: %s%s", shown,
-                   suggest(hint, sizeof hint, rest, names, nn,
-                           78 - (int)sizeof "unknown backend: "
-                              - (int)strlen(shown), "(:h terminal)"));
-            return -1;
-        }
-        if (a->term_active) {
-            a->gfx->clear(a->gfx, &a->out);
-            sc_term_flush(&a->out);
-        }
-        a->gfx->destroy(a->gfx);
-        a->gfx = g;
-        sync_cell_size(a);
-        a->dirty = 1;
-        status(a, "gfx %s", g->name);
-        /* Said after the confirmation so it replaces it: which backend is in
-           use is in the warning too, and why it may not draw is the part
-           worth the line. */
-        warn_if_backend_is_blind(a);
-        return 0;
-    }
-    if (strcmp(verb, "write") == 0) {
-        char werr[256] = {0};
-
-        if (!*rest) {
-            status(a, "usage: write FILE.png");
-            return -1;
-        }
-        if (sc_app_write_png(a, rest, werr, sizeof werr) != 0) {
-            status(a, "%s", werr);
-            return -1;
-        }
-        status(a, "wrote %s  (%dx%d)", rest, a->img.w, a->img.h);
-        return 0;
-    }
-    if (strcmp(verb, "diff") == 0) {
-        int want;
-
-        if (a->nds < 2) {
-            status(a, "a difference needs two datasets open");
-            return -1;
-        }
-        want = on_off(rest, a->diff);
-        if (want < 0) { status(a, "diff on | off"); return -1; }
-
-        if (want == a->diff) return 0;
-        if (want) {
-            /* The file's own colormap and range go back to its slot, so
-               turning the difference off restores them without this having
-               to remember anything itself. */
-            const sc_colormap *cw = sc_colormap_by_name("coolwarm");
-
-            save_dataset(a);
-            a->diff = 1;
-            a->swipe = 0;
-            a->ternary = 0;
-            if (cw) a->cmap = cw;
-            a->invert = 0;
-            /* Compose one frame so there is something to measure, then
-               stretch to it.  Headless, before any frame has been sized,
-               there is nothing yet and the first real frame will do it. */
-            if (a->img.w > 0 && a->img.h > 0) {
-                sc_app_render(a);
-                diff_range(a, a->clip_lo, a->clip_hi);
-            }
-            status(a, "difference: %s minus %s   (zero is the middle colour)",
-                   a->ds[a->cur].raster->name,
-                   a->ds[swipe_other(a)].raster->name);
-        } else {
-            a->diff = 0;
-            load_dataset(a);
-            status(a, "difference off");
-        }
-        a->dirty = 1;
-        return 0;
-    }
-    { int rc = cmd_picture(a, verb, rest);
-      if (rc <= 0) return rc; }
-    { int rc = cmd_meta(a, verb, rest);
-      if (rc <= 0) return rc; }
-    /* Every key has a long form, and every long form is implemented by
-       pressing the key.  One behaviour with two spellings -- a short one for
-       the hands and a self-describing one for a script or a reader -- rather
-       than two implementations that drift. */
-    if (strcmp(verb, "normal") == 0) {
-        if (!*rest) { status(a, "usage: normal KEYS"); return -1; }
-        run_keys(a, rest);
-        return 0;
-    }
-    if (strcmp(verb, "pan") == 0) {
-        static const char *const NAMES[] = { "left", "down", "up", "right", 0 };
-        int steps, key = word_key(rest, NAMES, "hjkl", 1, &steps);
-
-        if (!key) {
-            status(a, "usage: pan left|down|up|right [STEPS]");
-            return -1;
-        }
-        /* A count, not a repeat: the motion keys take one, and a hundred
-           columns of pan is one jump rather than a hundred frames. */
-        a->count = steps;
-        handle_char(a, key, 0);
-        return 0;
-    }
-    if (strcmp(verb, "invert") == 0) {
-        int want = on_off(rest, a->invert);
-
-        if (want < 0) { status(a, "invert on | off"); return -1; }
-        if (want != a->invert) handle_char(a, 'i', 0);
-        return 0;
-    }
-    if (strcmp(verb, "contrast") == 0) {
-        static const char *const NAMES[] = { "narrow", "widen", "down",
-                                             "up", 0 };
-        int i, steps, key = word_key(rest, NAMES, "[]{}", 0, &steps);
-
-        if (!key) {
-            status(a, "usage: contrast narrow|widen|down|up [STEPS]");
-            return -1;
-        }
-        /* Repeats, not a count: these keys have no count prefix, and each
-           press moves the range by a fraction of what is left. */
-        for (i = 0; i < steps; i++) handle_char(a, key, 0);
-        a->dirty = 1;
-        return 0;
-    }
-    if (strcmp(verb, "mark") == 0 || strcmp(verb, "jump") == 0) {
-        int jump = verb[0] == 'j';
-
-        if (!rest[0] || rest[1]) {
-            status(a, "usage: %s KEY   (one character)", verb);
-            return -1;
-        }
-        a->pending_op = jump ? '\'' : 'm';
-        handle_char(a, (unsigned char)rest[0], 0);
-        /* Jumping to a mark nobody set is a failure a script has to see;
-           setting one cannot fail. */
-        return jump && a->status[0] && strstr(a->status, "not set") ? -1 : 0;
-    }
-    if (strcmp(verb, "marks") == 0) {
-        char list[240];
-        int  i, k = 0;
-
-        for (i = 0; i < SC_NMARKS && k < (int)sizeof list - 24; i++) {
-            if (!a->marks[i].set || i <= ' ' || i > '~') continue;
-            k += snprintf(list + k, sizeof list - (size_t)k, "%s%c",
-                          k ? " " : "", (char)i);
-        }
-        status(a, k ? "marks set: %s   ('KEY jumps)" : "no marks set%s",
-               k ? list : "   (mKEY sets one)");
-        return 0;
-    }
-    if (strcmp(verb, "colors") == 0) {
-        static const char *NAMES[] = { "true", "256", "16" };
-        int i;
-
-        if (!*rest) {
-            status(a, "colors %s   (:colors true | 256 | 16)",
-                   NAMES[sc_term_colors()]);
-            return 0;
-        }
-        for (i = 0; i < 3; i++)
-            if (strcmp(rest, NAMES[i]) == 0) break;
-        if (i == 3) {
-            status(a, "colors true | 256 | 16");
-            return -1;
-        }
-        sc_term_set_colors(i);
-        a->dirty = 1;
-        /* Sixteen colours cannot hold a hue ramp: viridis collapses onto
-           four unrelated hues and the structure goes with it, while a grey
-           ramp lands on the four greys the terminal has and still reads.
-           Measured by photograph, not assumed -- see docs/TESTING.md. */
-        if (i == SC_COLOR_16 && strcmp(a->cmap->name, "gray") != 0)
-            status(a, "colors 16 -- :cmap gray reads better than a hue ramp "
-                      "at this depth");
-        else
-            status(a, "colors %s", NAMES[i]);
-        return 0;
-    }
-    if (strcmp(verb, "mode") == 0) {
-        int nkinds = (int)(sizeof KINDS / sizeof KINDS[0]), i;
-        sc_dataset *d = &a->ds[a->cur];
-
-        if (!*rest) {
-            status(a, "mode %s -- %s   (:mode generic|radiometric|magnetic"
-                      "|gravity)",
-                   KINDS[d->kind].name, KINDS[d->kind].what);
-            return 0;
-        }
-        for (i = 0; i < nkinds; i++)
-            if (strcmp(rest, KINDS[i].name) == 0) break;
-        if (i == nkinds) {
-            status(a, "mode generic | radiometric | magnetic | gravity");
-            return -1;
-        }
-
-        d->kind = (sc_kind)i;
-        /* The defaults are applied on the way in, not held as a rule: once
-           set, the colormap and the range are the user's again, and changing
-           them does not silently put the mode back. */
-        if (KINDS[i].cmap) {
-            const sc_colormap *cm = sc_colormap_by_name(KINDS[i].cmap);
-            if (cm) a->cmap = cm;
-        }
-        if (KINDS[i].signed_field) {
-            double lo, hi, m;
-
-            if (sc_render_visible_percentiles(a->cache, a->raster, &a->view,
-                                              a->clip_lo, a->clip_hi,
-                                              &lo, &hi)) {
-                /* Zero in the middle, or a diverging ramp lies about which
-                   side of nothing a value is on. */
-                m = SC_MAX(fabs(lo), fabs(hi));
-                if (!(m > 0.0)) m = 1.0;
-                a->vmin = -m;
-                a->vmax = m;
-            }
-        }
-        save_dataset(a);
-        a->dirty = 1;
-        status(a, "mode %s -- %s", KINDS[i].name, KINDS[i].what);
-        return 0;
-    }
-    { int rc = cmd_select(a, verb, rest);
-      if (rc <= 0) return rc; }
-
-    { int rc = cmd_diag(a, verb, rest);
-      if (rc <= 0) return rc; }
 
     /* Unreachable: sc_cmd_resolve above rejects anything not in the table.
        Kept so that adding a command to help.c and forgetting to implement it
