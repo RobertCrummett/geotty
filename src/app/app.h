@@ -97,6 +97,35 @@ typedef struct {
  * compared by flipping between them, and that only works if the second one
  * arrives showing the same place -- so the view is shared, and translated
  * through the two geotransforms on the way. */
+/* Which state the keyboard is in.
+ *
+ * Vim's sense of the word, and the only sense this program uses it in: a mode
+ * changes what the keys mean.  hjkl move you in one, size a box in another
+ * and tune the colours in a third, which is the whole reason to have modes
+ * at all -- four letters under the fingers, doing the thing that is wanted
+ * now.
+ *
+ * What is deliberately not a mode: the kind of survey being looked at, which
+ * is a property of the file and is called :syntax; and the `:` line, which is
+ * not a state you navigate from -- it takes every key until Enter or Escape
+ * and then hands them all back.
+ *
+ * One field rather than the two flags this replaces.  `visual` and
+ * `line_mode` could be set to combinations that mean nothing -- a line that
+ * is not a selection -- and every reader of them had to know which
+ * combinations were real. */
+typedef enum {
+    SC_MODE_MOVE = 0,   /* hjkl pan, = and - zoom: where you are      */
+    SC_MODE_LOOK,       /* hjkl work the colour scale: how it looks   */
+    SC_MODE_REGION,     /* hjkl size a box                            */
+    SC_MODE_LINE        /* hjkl move the far end of a line            */
+} sc_mode;
+
+/* A box or a line is up.  Both are selections and most callers want to know
+   only that; the ones that care which ask for the mode directly. */
+#define SC_SELECTING(a) ((a)->mode == SC_MODE_REGION || \
+                         (a)->mode == SC_MODE_LINE)
+
 /* How the range is spread over the colour ramp.
  *
  * Not a change to the data and not a change to the range: the same values
@@ -359,12 +388,7 @@ typedef struct {
        key can say "stretch the contrast to what is on screen"; only a
        selection can say "to what is inside this anomaly", and once a region
        exists, zooming to it and reporting statistics over it are free. */
-    int    visual;               /* a selection is up */
-    /* Which kind.  A box and a line are alternative answers to "which part
-       of this?", so they share the anchor and the cursor and differ only in
-       what is done with them -- v is the box, V is the line, the way vim
-       spells its two visual modes. */
-    int    line_mode;
+    sc_mode mode;                /* what the keys mean; see sc_mode */
     double anchor_x, anchor_y;   /* where it was entered */
     double cur_x, cur_y;         /* where the cursor is now */
     sc_stats vstats;             /* over the box, recomputed as it changes */

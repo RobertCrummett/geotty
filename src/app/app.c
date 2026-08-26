@@ -1720,6 +1720,30 @@ static int cmd_scale(sc_app *a, const char *verb, const char *rest)
         a->dirty = 1;
         return 0;
     }
+    if (strcmp(verb, "mode") == 0) {
+        static const char *const NAMES[] = { "move", "look", "region",
+                                             "line" };
+        static const char KEY[] = { 0, 'L', 'v', 'V' };
+        int i;
+
+        if (!*rest) {
+            status(a, "mode %s   (:mode move | look | region | line)",
+                   NAMES[a->mode]);
+            return 0;
+        }
+        for (i = 0; i < 4; i++) if (strcmp(rest, NAMES[i]) == 0) break;
+        if (i == 4) { status(a, "mode move | look | region | line"); return -1; }
+
+        /* Through the key, like every other long form here, so that entering
+           a mode by name and by keystroke cannot come to mean two different
+           things.  `move` is the absence of the others rather than a key of
+           its own, which is why it is the one with no letter. */
+        if (a->mode == (sc_mode)i) { status(a, "mode %s", NAMES[i]); return 0; }
+        a->mode = SC_MODE_MOVE;
+        if (KEY[i]) handle_char(a, KEY[i], 0);
+        else        status(a, "mode move");
+        return 0;
+    }
     if (strcmp(verb, "syntax") == 0) {
         int nkinds = (int)(sizeof KINDS / sizeof KINDS[0]), i;
         sc_dataset *d = &a->ds[a->cur];
@@ -1888,16 +1912,15 @@ static int cmd_select(sc_app *a, const char *verb, const char *rest)
 {
     if (strcmp(verb, "region") == 0 || strcmp(verb, "line") == 0) {
         int as_line = verb[0] == 'l';
-        int want = on_off(rest, a->visual && a->line_mode == as_line);
+        sc_mode want_mode = as_line ? SC_MODE_LINE : SC_MODE_REGION;
+        int     want = on_off(rest, a->mode == want_mode);
 
         if (want < 0) { status(a, "%s on | off", verb); return -1; }
 
         if (want) {
-            if (!a->visual) handle_char(a, as_line ? 'V' : 'v', 0);
-            else if (a->line_mode != as_line)
-                handle_char(a, as_line ? 'V' : 'v', 0);
-        } else if (a->visual && a->line_mode == as_line) {
-            a->visual = 0;
+            if (a->mode != want_mode) handle_char(a, as_line ? 'V' : 'v', 0);
+        } else if (a->mode == want_mode) {
+            a->mode = SC_MODE_MOVE;
             a->dirty = 1;
         }
         return 0;
@@ -2433,7 +2456,7 @@ static void region_measure(sc_app *a)
 {
     double x0, y0, x1, y1;
 
-    if (a->line_mode) {
+    if (a->mode == SC_MODE_LINE) {
         static float s[SC_PROFILE_MAX];
         int n = line_samples(a, s, SC_PROFILE_MAX), i, got = 0;
         double sum = 0.0;
@@ -2480,8 +2503,7 @@ static void region_enter(sc_app *a, int as_line)
     probe_view(a, &a->view, &rx, &ry);
     a->anchor_x = a->cur_x = rx;
     a->anchor_y = a->cur_y = ry;
-    a->visual = 1;
-    a->line_mode = as_line;
+    a->mode = as_line ? SC_MODE_LINE : SC_MODE_REGION;
     region_measure(a);
     a->dirty = 1;
 }
@@ -2520,6 +2542,53 @@ static void region_move(sc_app *a, double fx, double fy, int count)
  * Deliberately few.  The value of the mode is select-then-operate, and every
  * key that does something unrelated to the selection is a key that makes
  * leaving the mode feel necessary before doing anything else. */
+/* Look mode: the same four keys, working the colour scale.
+ *
+ * hjkl are the best keys on the board and in the plain mode they pan, which
+ * is right -- moving is what you do most.  But tuning a picture is what you
+ * do next most, and it was reaching for [ ] { }, which are four keys nobody
+ * has under their fingers and which say nothing about what they do.  So:
+ * press L, and hjkl work the range instead.  Left and right narrow and widen
+ * it, down and up shift it, which is where those directions already point.
+ *
+ * Only those five.  c, C, i, a, A, s, `:` and everything else fall through
+ * and do what they always do, because a mode that captures keys it has no
+ * meaning for is a mode you have to leave in order to work.  vim's visual
+ * mode is the same shape: it changes what the motions mean and leaves the
+ * rest alone.
+ *
+ * Returns 1 if it took the key. */
+static int look_key(sc_app *a, int ch, int mods, int count)
+{
+    int i, n = count > 0 ? count : 1;
+
+    if (mods & SC_MOD_CTRL) return 0;
+
+    switch (ch) {
+    case 'h': for (i = 0; i < n; i++) scale_range(a, 1.0 / 1.25); break;
+    case 'l': for (i = 0; i < n; i++) scale_range(a, 1.25);       break;
+    case 'j': for (i = 0; i < n; i++) shift_range(a, -0.1);       break;
+    case 'k': for (i = 0; i < n; i++) shift_range(a,  0.1);       break;
+    /* The distribution is the other thing this mode is for, and :dist is a
+       long way to type while looking at a picture. */
+    case 'd': {
+        static const char *const NEXT[] = { "dist equal", "dist log",
+                                            "dist linear" };
+        sc_app_command(a, NEXT[a->dist]);
+        return 1;
+    }
+    case 'L':
+        a->mode = SC_MODE_MOVE;
+        status(a, "move");
+        a->dirty = 1;
+        return 1;
+    default:
+        return 0;
+    }
+    a->dirty = 1;
+    return 1;
+}
+
 static int region_key(sc_app *a, int ch, int mods, int count)
 {
     double x0, y0, x1, y1;
@@ -2536,16 +2605,19 @@ static int region_key(sc_app *a, int ch, int mods, int count)
         /* v while a line is up, or V while a box is, switches kind rather
            than clearing: it is the same question asked a different way, and
            having to clear and re-draw would be a small insult. */
-        if ((ch == 'v' && a->line_mode) || (ch == 'V' && !a->line_mode)) {
-            a->line_mode = !a->line_mode;
+        if ((ch == 'v' && a->mode == SC_MODE_LINE) ||
+            (ch == 'V' && a->mode == SC_MODE_REGION)) {
+            a->mode = a->mode == SC_MODE_LINE ? SC_MODE_REGION
+                                              : SC_MODE_LINE;
             region_measure(a);
             a->dirty = 1;
-            status(a, a->line_mode ? "line" : "region");
+            status(a, a->mode == SC_MODE_LINE ? "line" : "region");
             return 1;
         }
-        a->visual = 0;
+        status(a, a->mode == SC_MODE_LINE ? "line cleared"
+                                          : "region cleared");
+        a->mode = SC_MODE_MOVE;
         a->dirty = 1;
-        status(a, a->line_mode ? "line cleared" : "region cleared");
         return 1;
 
     case 'o':
@@ -2590,7 +2662,7 @@ static int region_key(sc_app *a, int ch, int mods, int count)
         /* A line has no area, so zooming to it frames what it crosses --
            its bounding box, widened so a purely horizontal or vertical one
            is not a zero-height rectangle. */
-        if (a->line_mode) {
+        if (a->mode == SC_MODE_LINE) {
             double pad = SC_MAX(x1 - x0, y1 - y0) * 0.05 + 1.0;
             x0 -= pad; x1 += pad;
             y0 -= pad; y1 += pad;
@@ -2602,7 +2674,7 @@ static int region_key(sc_app *a, int ch, int mods, int count)
         set_jump(a);
         sc_view_frame(&a->view, x0, y0, x1, y1);
         sc_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
-        a->visual = 0;
+        a->mode = SC_MODE_MOVE;
         after_move(a);
         status(a, "zoomed to the region");
         return 1;
@@ -2733,7 +2805,8 @@ static void handle_char(sc_app *a, int ch, int mods)
 
     /* The region takes the keys it defines and leaves the rest alone, so
        zoom, colormap and : all still work while a box is up. */
-    if (a->visual && region_key(a, ch, mods, count)) return;
+    if (SC_SELECTING(a) && region_key(a, ch, mods, count)) return;
+    if (a->mode == SC_MODE_LOOK && look_key(a, ch, mods, count)) return;
 
     if (mods & SC_MOD_CTRL) {
         switch (ch) {
@@ -2894,6 +2967,13 @@ static void handle_char(sc_app *a, int ch, int mods)
     case '\'': a->pending_op = '\''; break;
 
     case 'x': a->probe_from_mouse = 0; a->dirty = 1; break;
+
+    case 'L':
+        a->mode = SC_MODE_LOOK;
+        a->dirty = 1;
+        status(a, "look: hjkl work the range, d cycles the distribution, "
+                  "L or Escape leaves");
+        break;
 
     case 'u': do_undo(a); break;
 
@@ -3348,11 +3428,14 @@ static void dispatch_event(sc_app *a, const sc_input_event *ev)
         case SC_K_HOME:  set_jump(a); fit_view(a); after_move(a); break;
         case SC_K_ESC:
             if (a->panel) { a->panel = SC_PANEL_NONE; break; }
-            if (a->visual) { a->visual = 0; break; }
+            /* Out of whatever mode this is, into the plain one.  One key
+               for all of them, which is what makes a mode safe to be in:
+               there is always the same way out. */
+            if (a->mode != SC_MODE_MOVE) { a->mode = SC_MODE_MOVE; break; }
             a->count = 0; a->pending_op = 0; a->status[0] = 0;
             break;
         case SC_K_ENTER:
-            if (a->visual) handle_char(a, '\r', 0);
+            if (SC_SELECTING(a)) handle_char(a, '\r', 0);
             break;
         default: break;
         }

@@ -394,9 +394,15 @@ static void test_pan_zoom(void)
     CHECK_NEAR(cx - a.view.cx, 12 * d1, 1e-9);
 
     /* There is no shifted pan key at all -- that is the point of the rule.
-       A capital L must not move the view. */
+       A capital L must not move the view.  It does something now, which is
+       to enter look mode, so the view has to be left where it was and the
+       mode left behind before the next key is pressed. */
     cx = a.view.cx;
     keys(&a, "L");
+    CHECK_NEAR(a.view.cx, cx, 1e-12);
+    CHECK(a.mode == SC_MODE_LOOK);
+    keys(&a, "L");
+    CHECK(a.mode == SC_MODE_MOVE);
     CHECK_NEAR(a.view.cx, cx, 1e-12);
 
     /* `.` repeats the last action, which is what replaces the fast keys. */
@@ -769,9 +775,9 @@ static void test_quit(void)
 
     /* And over a selection, where q has always meant clear. */
     keys(&a, "v5j5l");
-    CHECK(a.visual);
+    CHECK(SC_SELECTING(&a));
     keys(&a, "q");
-    CHECK(!a.visual);
+    CHECK(!SC_SELECTING(&a));
     CHECK(a.quit == 0);
     sc_app_close(&a);
 }
@@ -1618,7 +1624,7 @@ static unsigned app_fingerprint(const sc_app *a)
     MIX(a->colorbar); MIX(a->hist); MIX(a->swipe); MIX(a->swipe_at);
     MIX(a->diff); MIX(a->cur); MIX(a->quit);
     MIX(a->shade); MIX(a->shade_az); MIX(a->shade_alt); MIX(a->shade_z);
-    MIX(a->visual); MIX(a->line_mode);
+    MIX(a->mode);
     MIX(a->anchor_x); MIX(a->anchor_y); MIX(a->cur_x); MIX(a->cur_y);
     MIX(a->count); MIX(a->pending_op); MIX(a->cmd_mode); MIX(a->cmdlen);
     MIX(a->readout_latlon); MIX(a->nmsg);
@@ -5496,9 +5502,9 @@ static void test_region(void)
     vmax_all = a.vmax;
 
     /* v starts a region where the readout is, with no area yet. */
-    CHECK(a.visual == 0);
+    CHECK(!SC_SELECTING(&a));
     keys(&a, "v");
-    CHECK(a.visual == 1);
+    CHECK(SC_SELECTING(&a));
     CHECK_NEAR(a.anchor_x, a.cur_x, 1e-9);
     CHECK_NEAR(a.anchor_y, a.cur_y, 1e-9);
 
@@ -5571,7 +5577,7 @@ static void test_region(void)
         const sc_colormap *before = a.cmap;
         keys(&a, "c");
         CHECK(a.cmap != before);
-        CHECK(a.visual == 1);
+        CHECK(SC_SELECTING(&a));
     }
 
     /* z zooms to the box and leaves the mode. */
@@ -5581,29 +5587,29 @@ static void test_region(void)
     y1 = a.anchor_y < a.cur_y ? a.cur_y : a.anchor_y;
     scale = a.view.scale;
     keys(&a, "z");
-    CHECK(a.visual == 0);
+    CHECK(!SC_SELECTING(&a));
     CHECK(a.view.scale < scale);              /* a corner box is smaller */
     CHECK_NEAR(a.view.cx, (x0 + x1) * 0.5, 1e-6);
     CHECK_NEAR(a.view.cy, (y0 + y1) * 0.5, 1e-6);
 
     /* v then Escape clears without acting. */
     keys(&a, "v");
-    CHECK(a.visual == 1);
+    CHECK(SC_SELECTING(&a));
     keys(&a, "\x1b");
     sc_app_idle(&a);
-    CHECK(a.visual == 0);
+    CHECK(!SC_SELECTING(&a));
 
     /* v then v clears too. */
     keys(&a, "v");
     keys(&a, "v");
-    CHECK(a.visual == 0);
+    CHECK(!SC_SELECTING(&a));
 
     /* A box with no area cannot be zoomed to, and says so. */
     keys(&a, "v");
     a.status[0] = 0;
     keys(&a, "z");
     CHECK(strstr(a.status, "no area") != NULL);
-    CHECK(a.visual == 1);
+    CHECK(SC_SELECTING(&a));
     keys(&a, "v");
 
     /* The cursor cannot be driven off the raster. */
@@ -5651,7 +5657,7 @@ static void test_region_drawn(void)
 
     /* A box a quarter of the way across, well inside the raster. */
     keys(&a, "v");
-    CHECK(a.visual == 1);
+    CHECK(SC_SELECTING(&a));
     keys(&a, "4l4j");
     CHECK(a.cur_x > a.anchor_x);
     CHECK(a.cur_y > a.anchor_y);
@@ -5677,7 +5683,7 @@ static void test_region_drawn(void)
 
     /* Clearing it puts the frame back exactly as it was. */
     keys(&a, "v");
-    CHECK(a.visual == 0);
+    CHECK(!SC_SELECTING(&a));
     sc_app_render(&a);
     CHECK(memcmp(a.img.rgb, without, n) == 0);
 
@@ -6373,11 +6379,11 @@ static void test_language(void)
     CHECK(strchr(a.status, 'q') != NULL);
 
     /* :region is v. */
-    CHECK(a.visual == 0);
+    CHECK(!SC_SELECTING(&a));
     CHECK(sc_app_command(&a, "region on") == 0);
-    CHECK(a.visual == 1);
+    CHECK(SC_SELECTING(&a));
     CHECK(sc_app_command(&a, "re off") == 0);
-    CHECK(a.visual == 0);
+    CHECK(!SC_SELECTING(&a));
 
     /* :probe centre is x; :probe COL ROW puts the readout somewhere. */
     a.probe_from_mouse = 1;
@@ -6404,9 +6410,9 @@ static void test_language(void)
 
     /* Escapes reach the parser: \x1b leaves region mode. */
     CHECK(sc_app_command(&a, "region on") == 0);
-    CHECK(a.visual == 1);
+    CHECK(SC_SELECTING(&a));
     CHECK(sc_app_command(&a, "normal \\e") == 0);
-    CHECK(a.visual == 0);
+    CHECK(!SC_SELECTING(&a));
 
     /* \x06 is Ctrl-F, one page down. */
     keys(&a, "G");
@@ -6571,10 +6577,10 @@ static void test_line(void)
     keys(&a, "x");
 
     /* V selects a line where v selects a box, and they share the ends. */
-    CHECK(a.visual == 0);
+    CHECK(!SC_SELECTING(&a));
     keys(&a, "V");
-    CHECK(a.visual == 1);
-    CHECK(a.line_mode == 1);
+    CHECK(SC_SELECTING(&a));
+    CHECK(a.mode == SC_MODE_LINE);
     CHECK_NEAR(a.anchor_x, a.cur_x, 1e-9);
 
     keys(&a, "6l4j");
@@ -6585,12 +6591,12 @@ static void test_line(void)
     {
         double ax = a.anchor_x, cx = a.cur_x;
         keys(&a, "v");
-        CHECK(a.visual == 1);
-        CHECK(a.line_mode == 0);
+        CHECK(SC_SELECTING(&a));
+        CHECK(a.mode != SC_MODE_LINE);
         CHECK_NEAR(a.anchor_x, ax, 1e-9);
         CHECK_NEAR(a.cur_x, cx, 1e-9);
         keys(&a, "V");
-        CHECK(a.line_mode == 1);
+        CHECK(a.mode == SC_MODE_LINE);
         CHECK_NEAR(a.cur_x, cx, 1e-9);
     }
 
@@ -6625,7 +6631,7 @@ static void test_line(void)
     {
         double before = a.view.scale;
         keys(&a, "z");
-        CHECK(a.visual == 0);
+        CHECK(!SC_SELECTING(&a));
         CHECK(a.view.scale < before);
     }
 
@@ -6637,28 +6643,28 @@ static void test_line(void)
     CHECK_NEAR(a.cur_y, a.anchor_y, 1e-9);
     a.status[0] = 0;
     keys(&a, "z");
-    CHECK(a.visual == 0);
+    CHECK(!SC_SELECTING(&a));
     CHECK(strstr(a.status, "no area") == NULL);
 
     /* V then V clears, and Escape clears. */
     keys(&a, "V");
-    CHECK(a.visual == 1);
+    CHECK(SC_SELECTING(&a));
     keys(&a, "V");
-    CHECK(a.visual == 0);
+    CHECK(!SC_SELECTING(&a));
     keys(&a, "V");
     keys(&a, "\x1b");
     sc_app_idle(&a);
-    CHECK(a.visual == 0);
+    CHECK(!SC_SELECTING(&a));
 
     /* :line is the long form, and :region switches kind. */
     CHECK(sc_app_command(&a, "line on") == 0);
-    CHECK(a.visual == 1 && a.line_mode == 1);
+    CHECK(a.mode == SC_MODE_LINE);
     CHECK(sc_app_command(&a, "region on") == 0);
-    CHECK(a.visual == 1 && a.line_mode == 0);
+    CHECK(a.mode == SC_MODE_REGION);
     CHECK(sc_app_command(&a, "li on") == 0);
-    CHECK(a.line_mode == 1);
+    CHECK(a.mode == SC_MODE_LINE);
     CHECK(sc_app_command(&a, "line off") == 0);
-    CHECK(a.visual == 0);
+    CHECK(!SC_SELECTING(&a));
     CHECK(sc_app_command(&a, "line sideways") == -1);
 
     sc_app_close(&a);
@@ -6702,12 +6708,12 @@ static void test_profile_drawn(void)
     /* With a line up the distribution gives way to it. */
     a.hist = 1;
     sc_app_render(&a);
-    CHECK(a.visual == 1 && a.line_mode == 1);
+    CHECK(a.mode == SC_MODE_LINE);
 
     /* Clearing puts the frame back exactly. */
     a.hist = 0;
     keys(&a, "V");
-    CHECK(a.visual == 0);
+    CHECK(!SC_SELECTING(&a));
     sc_app_render(&a);
     CHECK(memcmp(a.img.rgb, without, n) == 0);
 
@@ -6767,7 +6773,7 @@ static void test_jump_back(void)
     a.view.cx = 120; a.view.cy = 120;
     cx = a.view.cx;
     keys(&a, "xv6l6jz");
-    CHECK(a.visual == 0);
+    CHECK(!SC_SELECTING(&a));
     keys(&a, "''");
     CHECK_NEAR(a.view.cx, cx, 1e-6);
 
@@ -7964,6 +7970,134 @@ static int frame_same(const sc_image *x, const sc_image *y)
            memcmp(x->rgb, y->rgb, (size_t)x->w * x->h * 3) == 0;
 }
 
+/* Four modes, one state, and one way out of each.
+ *
+ * A mode is a state the keys are in.  There used to be two flags for the two
+ * that existed -- `visual` and `line_mode` -- which could be set to
+ * combinations that mean nothing (a line that is not a selection) and which
+ * every reader of them had to know how to interpret.  One field cannot be
+ * in a state that means nothing.
+ *
+ * What is checked here is the part a user feels: that hjkl means something
+ * different in each mode, that Escape always leaves, and that entering by
+ * name and entering by keystroke land in the same place.  The last of those
+ * is why :mode is implemented by pressing the key rather than by setting the
+ * field -- two ways in would be two things to keep in step. */
+static void test_modes(void)
+{
+    sc_app a;
+    double cx, vmin, vmax;
+
+    sc_test_group("what the keys mean");
+
+    write_ramp(TMPFILE, 256, 256);
+    if (open_app(&a) != 0) return;
+    keys(&a, "gg");
+
+    /* Plain unless asked, and it says which. */
+    CHECK(a.mode == SC_MODE_MOVE);
+    CHECK(sc_app_command(&a, "mode") == 0);
+    CHECK(strstr(a.status, "move") != NULL);
+
+    /* In move mode l pans and leaves the range alone. */
+    cx = a.view.cx; vmin = a.vmin; vmax = a.vmax;
+    keys(&a, "l");
+    CHECK(a.view.cx > cx);
+    CHECK(a.vmin == vmin && a.vmax == vmax);
+
+    /* In look mode the same key widens the range and leaves the view alone.
+       That is the whole claim modes make. */
+    keys(&a, "L");
+    CHECK(a.mode == SC_MODE_LOOK);
+    cx = a.view.cx;
+    keys(&a, "l");
+    CHECK_NEAR(a.view.cx, cx, 1e-12);
+    CHECK(a.vmax - a.vmin > vmax - vmin);
+    keys(&a, "h");
+    CHECK_NEAR(a.vmax - a.vmin, vmax - vmin, 1e-9);   /* and h undoes it */
+
+    /* j and k shift it without changing its width. */
+    {
+        double span = a.vmax - a.vmin, lo = a.vmin;
+
+        keys(&a, "k");
+        CHECK(a.vmin > lo);
+        CHECK_NEAR(a.vmax - a.vmin, span, 1e-9);
+        keys(&a, "j");
+        CHECK_NEAR(a.vmin, lo, 1e-9);
+    }
+
+    /* d cycles the distribution, which is the other thing this mode is for. */
+    CHECK(a.dist == SC_DIST_LINEAR);
+    keys(&a, "d");
+    CHECK(a.dist == SC_DIST_EQUAL);
+    keys(&a, "d");
+    CHECK(a.dist == SC_DIST_LOG);
+    keys(&a, "d");
+    CHECK(a.dist == SC_DIST_LINEAR);
+
+    /* Keys the mode has no meaning for fall through and do what they always
+       do.  A mode that swallowed them would have to be left in order to
+       work, which is the commonest way a mode becomes a nuisance. */
+    {
+        const sc_colormap *was = a.cmap;
+
+        keys(&a, "c");
+        CHECK(a.cmap != was);
+        CHECK(a.mode == SC_MODE_LOOK);        /* and it is still look mode */
+        keys(&a, "C");
+        CHECK(a.cmap == was);
+    }
+
+    /* The key that entered it leaves it, and so does Escape. */
+    keys(&a, "L");
+    CHECK(a.mode == SC_MODE_MOVE);
+    keys(&a, "L");
+    CHECK(a.mode == SC_MODE_LOOK);
+    keys(&a, "\x1b\x1b");                    /* Escape, then the timeout */
+    CHECK(a.mode == SC_MODE_MOVE);
+
+    /* By name lands where the key lands.  Two ways in, one destination. */
+    CHECK(sc_app_command(&a, "mode look") == 0);
+    CHECK(a.mode == SC_MODE_LOOK);
+    CHECK(sc_app_command(&a, "mode region") == 0);
+    CHECK(a.mode == SC_MODE_REGION);
+    CHECK(SC_SELECTING(&a));
+    CHECK(sc_app_command(&a, "mode line") == 0);
+    CHECK(a.mode == SC_MODE_LINE);
+    CHECK(SC_SELECTING(&a));
+    CHECK(sc_app_command(&a, "mode move") == 0);
+    CHECK(a.mode == SC_MODE_MOVE);
+    CHECK(!SC_SELECTING(&a));
+
+    /* Asking for the one you are in is not an error and does not toggle. */
+    CHECK(sc_app_command(&a, "mode move") == 0);
+    CHECK(a.mode == SC_MODE_MOVE);
+    CHECK(sc_app_command(&a, "mode look") == 0);
+    CHECK(sc_app_command(&a, "mode look") == 0);
+    CHECK(a.mode == SC_MODE_LOOK);
+
+    /* An unknown name is refused and leaves the mode alone. */
+    CHECK(sc_app_command(&a, "mode nosuch") == -1);
+    CHECK(a.mode == SC_MODE_LOOK);
+
+    /* And the status line says which mode, when it is not the plain one. */
+    {
+        char line[640];
+
+        a.status[0] = 0;
+        status_text(&a, line, (int)sizeof line, 1, 0);
+        CHECK(strstr(line, "-- LOOK --") != NULL);
+        CHECK(sc_app_command(&a, "mode move") == 0);
+        a.status[0] = 0;
+        status_text(&a, line, (int)sizeof line, 1, 0);
+        CHECK(strstr(line, "-- LOOK --") == NULL);
+    }
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 /* Spreading the range over the colours.
  *
  * `a` decides where the colours end; :dist decides how they are spread
@@ -8282,6 +8416,7 @@ void sc_tests_interaction(void)
     test_bands_are_named();
     test_command_history();
     test_undo();
+    test_modes();
     test_distribution();
     test_datasets();
     test_first_layout();

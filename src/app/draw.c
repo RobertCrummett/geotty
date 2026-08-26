@@ -914,8 +914,8 @@ void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
         snprintf(out, (size_t)outsz, "%s", a->status);
         return;
     }
-    if (a->visual) {
-        if (a->line_mode) line_status(a, out, outsz, cols);
+    if (SC_SELECTING(a)) {
+        if (a->mode == SC_MODE_LINE) line_status(a, out, outsz, cols);
         else              region_status(a, out, outsz, cols);
         return;
     }
@@ -1009,6 +1009,13 @@ void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
      * with the picture matters more than what the picture is called.  It is
      * gone the moment the view or the setting makes the overlay drawable, so
      * nothing has to remember to clear it. */
+    /* Which mode, when it is not the plain one.  A selection says so in a
+       line of its own above; look mode keeps the readout, because the whole
+       point of it is watching the numbers while the colours move. */
+    if (a->mode == SC_MODE_LOOK) {
+        field_add(&fs, 1, "-- LOOK --");
+        field_add(&fs, 4, "hjkl range, d dist, L leaves");
+    }
     if (a->contour_said) field_add(&fs, 1, "contour interval too fine");
     if (a->grid_said)    field_add(&fs, 1, "grid spacing too fine");
     field_add(&fs, 0, "%s = %s", ro.coord, valtxt);
@@ -1434,7 +1441,7 @@ static void draw_histogram(sc_app *a)
     /* Both want the top of the frame, and a profile is the more specific
        answer: it is about the line just drawn, and the distribution is about
        the whole view whether or not one was asked for. */
-    if (!a->hist || (a->visual && a->line_mode)) return;
+    if (!a->hist || a->mode == SC_MODE_LINE) return;
 
     /* A difference is not in any file, so it is sampled from the frame that
        was just composed rather than from the raster. */
@@ -1447,7 +1454,7 @@ static void draw_histogram(sc_app *a)
             if (a->dbuf[k] == a->dbuf[k]) s[n++] = a->dbuf[k];
         if (n < 2) return;
     } else {
-        if (a->visual) region_box(a, &x0, &y0, &x1, &y1);
+        if (SC_SELECTING(a)) region_box(a, &x0, &y0, &x1, &y1);
         else           sc_view_bounds(&a->view, &x0, &y0, &x1, &y1);
 
         n = sc_render_sample_region(a->cache, a->raster,
@@ -1481,9 +1488,9 @@ static void draw_region(sc_app *a)
 {
     double rx0, ry0, rx1, ry1, sx0, sy0, sx1, sy1;
 
-    if (!a->visual) return;
+    if (!SC_SELECTING(a)) return;
 
-    if (a->line_mode) {
+    if (a->mode == SC_MODE_LINE) {
         sc_view_to_screen(&a->view, a->anchor_x, a->anchor_y, &sx0, &sy0);
         sc_view_to_screen(&a->view, a->cur_x, a->cur_y, &sx1, &sy1);
         sc_render_line(&a->img, (int)(sx0 + 0.5), (int)(sy0 + 0.5),
@@ -1505,7 +1512,7 @@ static void draw_profile(sc_app *a)
     sc_render_opts o;
     int n, want = a->img.w;
 
-    if (!a->visual || !a->line_mode) return;
+    if (a->mode != SC_MODE_LINE) return;
     if (want > SC_PROFILE_MAX) want = SC_PROFILE_MAX;
     if (want < 2) return;
 

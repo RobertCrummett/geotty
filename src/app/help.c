@@ -86,6 +86,8 @@ static const sc_cmd_doc CMDS[] = {
                             ":li on"},
 {"log",   2, "[FILE]",      "where diagnostics go, or start writing them",
                             ":log rv.log"},
+{"mode",  2, "[NAME]",      "what the keys mean: move, look, region, line",
+                            ":mode look"},
 {"syntax", 3, "[KIND]",    "survey kind: radiometric, magnetic, gravity",
                             ":mo magnetic"},
 {"messages", 3, "",        "every status message so far, scrollable",
@@ -131,6 +133,7 @@ static const sc_key_doc KEYS[] = {
 {"Ctrl-F/B",    "one page down or up; PgDn/PgUp and shift-arrow too"},
 {"Ctrl-N/P",    "next, previous band of a multi-band dataset"},
 {"''",          "back to where you were before the last jump"},
+{"L",           "look mode: hjkl work the colour range"},
 {"u",           "undo the last thing that changed the picture"},
 {"Ctrl-R",      "redo it"},
 {"=  -",        "zoom in, zoom out"},
@@ -760,6 +763,47 @@ static const sc_help_topic TOPICS[] = {
 "pointer is already over the image.  x takes the readout back to the\n"
 "centre when you are done pointing at things.\n"},
 
+{"modes", 3, "Modes: what the keys mean",
+"A mode changes what the keys do.  There are four, and hjkl is the reason\n"
+"for all of them -- they are the best keys on the board, and what you want\n"
+"them for depends on what you are doing.\n"
+"\n"
+"    move      hjkl pan, = and - zoom          the plain one\n"
+"    look      hjkl work the colour range      L enters\n"
+"    region    hjkl size a box                 v enters\n"
+"    line      hjkl move the far end of a line V enters\n"
+"\n"
+"    :mode                 say which one you are in\n"
+"    :mode look            enter one by name\n"
+"\n"
+"Escape leaves any of them.  So does the key that entered it.\n"
+"\n"
+"Look mode is the newest and the one to try: tuning a picture used to mean\n"
+"reaching for [ ] { }, four keys nobody has under their fingers.\n"
+"\n"
+"    L           into look mode\n"
+"    h  l        narrow, widen the range\n"
+"    j  k        shift it down, up\n"
+"    d           cycle linear, equal-area, logarithmic\n"
+"    L           back to moving\n"
+"\n"
+"Only those five keys are taken.  c, C, i, a, A, s and : fall through and\n"
+"do what they always do, because a mode that captures keys it has no\n"
+"meaning for is a mode you have to leave in order to work.  vim's visual\n"
+"mode is the same shape.\n"
+"\n"
+"The readout stays visible in look mode, deliberately: the point of it is\n"
+"watching the numbers while the colours move.  A selection replaces the\n"
+"readout instead, because what is wanted then is the statistics over what\n"
+"is selected.\n"
+"\n"
+"What is *not* a mode: the kind of survey being looked at.  That is a\n"
+"property of the file, not of your fingers -- see :h syntax.  Nor is the\n"
+"`:` line, which is not a state you navigate from: it takes every key\n"
+"until Enter or Escape and then hands them all back.\n"
+"\n"
+"See also  :h region  :h display  :h syntax\n"},
+
 {"syntax", 3, "Syntax: what kind of survey this is",
 "Not a mode.  A mode is a state your fingers are in and this is a property\n"
 "of the file -- vim would call it a filetype, and it does the same job: it\n"
@@ -775,7 +819,7 @@ static const sc_help_topic TOPICS[] = {
 "\n"
 "It was :mode until it was pointed out that it is not one, and the topic\n"
 "said so itself in its first line for as long as it was called that.  :mode\n"
-"is free for what the word means everywhere else.\n"
+"now means what it means everywhere else -- see :h modes.\n"
 "\n"
 "Today it chooses how values become colours, and that is worth having on its\n"
 "own.  A magnetic residual and a gravity anomaly are signed, read against\n"
