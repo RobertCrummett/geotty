@@ -3143,6 +3143,60 @@ static int open_datasets(sc_app *a, const sc_app_config *cfg,
     return 0;
 }
 
+/* The options that are commands.
+ *
+   --colors, --mode, --hillshade, --diff, --ternary and --cmd are all
+   spellings of something the `:` line can already do, so each is run through
+   the same parser rather than reimplemented beside it: there is no second
+   vocabulary to keep in step.  The order is the whole content of this
+   function -- --cmd is last so that a command line can override anything the
+   flags above it chose, and --diff has to be after the framebuffer has been
+   sized, because turning the difference on composes a frame in order to have
+   something to stretch the contrast to.
+ *
+   Returns 0, -1, or -2 for a command line that named something that does not
+   exist; the caller turns those into the exit status, and the note at the
+   foot of sc_app_open says why the two are told apart. */
+static int apply_options(sc_app *a, const sc_app_config *cfg,
+                         char *err, int errsz)
+{
+    int c;
+
+    if (cfg->colors_name) {
+        char line[48];
+        snprintf(line, sizeof line, "colors %s", cfg->colors_name);
+        if (sc_app_command(a, line) != 0) {
+            snprintf(err, (size_t)errsz, "--colors %s: try true, 256 or 16",
+                     cfg->colors_name);
+            return -2;
+        }
+    }
+    if (cfg->mode_name) {
+        char line[64];
+        snprintf(line, sizeof line, "mode %s", cfg->mode_name);
+        if (sc_app_command(a, line) != 0) {
+            snprintf(err, (size_t)errsz, "--mode %s: %s", cfg->mode_name,
+                     a->status);
+            return -2;
+        }
+    }
+    if (cfg->hillshade) sc_app_command(a, "hillshade on");
+    if (cfg->diff && a->nds > 1) sc_app_command(a, "diff on");
+    if (cfg->ternary && a->nds > 2) sc_app_command(a, "ternary on");
+
+    for (c = 0; c < cfg->ncmds; c++)
+        if (sc_app_command(a, cfg->cmds[c]) != 0) {
+            /* The command is echoed so it is clear which of several failed,
+               and clipped so that a long one does not bury the reason it
+               failed under itself. */
+            snprintf(err, (size_t)errsz, "--cmd %.60s%s: %s", cfg->cmds[c],
+                     strlen(cfg->cmds[c]) > 60 ? ">" : "",
+                     a->status[0] ? a->status : "not understood");
+            return -1;
+        }
+    return 0;
+}
+
 int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
 {
     int cols, rows, w, h, workers;
@@ -3276,11 +3330,8 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
         relayout_view(a, rw, rh);
     }
 
-    /* After the framebuffer has been sized, because turning the difference on
-       composes a frame in order to have something to stretch the contrast to
-       -- and before --cmd, so a command line can override what it chose. */
-    /* Before anything is drawn, and before the mode below picks a
-       colormap, so the first frame is already in the right depth. */
+    /* Before anything is drawn, and before --mode below picks a colormap,
+       so the first frame is already in the right depth. */
     sc_term_detect_colors();
     if (sc_term_colors() == SC_COLOR_16)
         sc_log("colors: sixteen, from TERM=%s COLORTERM=%s TERM_PROGRAM=%s "
@@ -3288,44 +3339,9 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
                getenv("TERM") ? getenv("TERM") : "(unset)",
                getenv("COLORTERM") ? getenv("COLORTERM") : "(unset)",
                getenv("TERM_PROGRAM") ? getenv("TERM_PROGRAM") : "(unset)");
-    if (cfg->colors_name) {
-        char line[48];
-        snprintf(line, sizeof line, "colors %s", cfg->colors_name);
-        if (sc_app_command(a, line) != 0) {
-            snprintf(err, (size_t)errsz, "--colors %s: try true, 256 or 16",
-                     cfg->colors_name);
-            goto badvalue;
-        }
-    }
-    if (cfg->mode_name) {
-        char line[64];
-        snprintf(line, sizeof line, "mode %s", cfg->mode_name);
-        if (sc_app_command(a, line) != 0) {
-            snprintf(err, (size_t)errsz, "--mode %s: %s", cfg->mode_name,
-                     a->status);
-            goto badvalue;
-        }
-    }
-    if (cfg->hillshade) sc_app_command(a, "hillshade on");
-    if (cfg->diff && a->nds > 1) sc_app_command(a, "diff on");
-    if (cfg->ternary && a->nds > 2) sc_app_command(a, "ternary on");
-
-    /* Last, so a command sees the view the other options built and can
-       override any of it.  Run through the same parser the `:` line uses --
-       there is no second vocabulary to keep in step. */
     {
-        int c;
-        for (c = 0; c < cfg->ncmds; c++) {
-            if (sc_app_command(a, cfg->cmds[c]) != 0) {
-                /* The command is echoed so it is clear which of several
-                   failed, and clipped so that a long one does not bury the
-                   reason it failed under itself. */
-                snprintf(err, (size_t)errsz, "--cmd %.60s%s: %s", cfg->cmds[c],
-                         strlen(cfg->cmds[c]) > 60 ? ">" : "",
-                         a->status[0] ? a->status : "not understood");
-                goto fail;
-            }
-        }
+        int rc = apply_options(a, cfg, err, errsz);
+        if (rc != 0) { sc_app_close(a); return rc; }
     }
     /* The status line starts clean: a startup option is not a message, and
        nothing said while the options were being applied is news by the time
