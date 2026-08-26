@@ -155,11 +155,11 @@ width, which is the reported symptom.
 
 | zoom | 0.5 | 1 | 1.5 | 2 | 3 | 4 | 6 | 8 | 11 | 16 | 24 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| vertical halves | 0.0% | 0.7% | 10.2% | 7.8% | **20.1%** | 14.2% | **19.4%** | 12.5% | 14.5% | 9.2% | 7.3% |
-| Legacy Computing | 0.0% | 22.0% | 41.5% | 52.9% | 66.6% | 77.0% | 79.2% | 87.2% | 84.5% | 70.1% | 47.4% |
+| vertical halves | 0.0% | 0.7% | 10.1% | 8.1% | **18.6%** | 13.6% | **17.8%** | 11.3% | 13.6% | 8.8% | 7.0% |
+| Legacy Computing | 0.0% | 22.0% | 41.7% | 52.6% | 68.0% | 77.6% | 80.8% | 88.3% | 85.4% | 70.5% | 47.8% |
 
-At zoom 3 and 6 **one cell in five** comes from the other family. At 0.5 and 1
-almost none do. A cell renders as an exact left or right column when a near
+At zoom 3 and 6 **close to one cell in five** comes from the other family. At
+0.5 and 1 almost none do. A cell renders as an exact left or right column when a near
 vertical edge crosses its midline, which is commonest when features are a few
 cells across -- so the share peaks in the middle of the zoom range and falls
 away at both ends, where the picture is either flat or smooth.
@@ -170,13 +170,51 @@ the oddity should be absent at zoom 0.5 to 1 and worst around 3 to 6.
 
 There is no exact remedy inside the encoding. Unicode has no Legacy Computing
 sextant for a vertical half, which is the whole reason the substitution exists.
-What could be done, and has not been because the cause is not yet confirmed at
-the terminal, is to refuse to *produce* those two patterns -- moving one
-subpixel of the six into the other group, whichever is closest in colour to the
-other seed, which lands the cell inside the Legacy run at the cost of one
-subpixel taking the other of two already-similar colours. That trades a
-possible half-cell shift for a definite one-sixth-cell notch, and is only worth
-it if the shift is real.
+
+**The remedy this file used to propose has now been measured, and it is not
+one.** The idea was to refuse to *produce* those two patterns — move one
+subpixel of the six into the other group, landing the cell inside the Legacy
+run at the cost of one subpixel taking the other of two already-similar
+colours — on the theory that it trades a possible half-cell shift for a
+definite one-sixth-cell notch.
+
+The colours are not already-similar. A cell takes a half block **because it
+holds a vertical edge**, and a column is the only good way to draw one:
+
+| | squared error |
+|---|---|
+| best partition that is not a column, summed over the sweep | 97,165,145 |
+| …mean, per cell that would have to change | 78,613 |
+| …worst, on one cell | 146,307 |
+| for comparison: worst mis-split the old heuristic ever made | 17,641 |
+
+The worst case is exactly a black-and-white vertical edge — four subpixels in
+one group averaging to 64 and two in the other, which is `3·3·64² + 3·191²` =
+146,307 to the level. So the remedy costs several times the worst defect this
+encoder has ever actually had, on every cell it touches, to avoid a shift that
+is still unconfirmed. `test_two_colours_are_the_best_two` pins the number, so
+a future attempt to "just avoid the half blocks" meets it before it meets a
+terminal.
+
+**What is specific to sextants is the family, not the frequency.** Both mosaic
+backends substitute, and quadrant does it more often — over a ramp under
+gray, turbo and coolwarm at seven zooms:
+
+| | inked cells | drawn from Block Elements |
+|---|---|---|
+| quadrant | 13,992 | 702 (5.0%) |
+| sextant | 18,011 | 534 (3.0%) |
+
+But every quadrant glyph is Block Elements — `U+2596`–`U+259F` and the halves
+alike — so quadrant never mixes two families and cannot show this at all.
+Sextant takes sixty glyphs from Legacy Computing and two from Block Elements,
+and is the only backend that does. That asymmetry, not the share, is why the
+report names sextant. `ansi` is immune for the same reason from the other
+direction: one glyph, `U+2580`, everywhere.
+
+This is now in `rv --help terminal`, under "When the picture looks wrong",
+because it is the one thing a user can act on: `:gfx quadrant` cannot show
+it.
 
 **The pyramid level boundary is not it either.** This was the last mechanism
 tied to *particular* zoom values rather than merely visible at some: levels
@@ -208,8 +246,14 @@ terminal will show. Over `relief.rvr` at 80×25 cells, grey:
 | zoom | 0.5 | 1 | 2 | 4 | 8 | 16 | 24 |
 |---|---|---|---|---|---|---|---|
 | ansi 1×2 | **0.00** | **0.00** | **0.00** | **0.00** | **0.00** | **0.00** | **0.00** |
-| quadrant 2×2 | 0.36 | 0.51 | 0.57 | 0.66 | 1.05 | 1.46 | 1.39 |
-| sextant 2×3 | 0.38 | 0.56 | 0.65 | 0.98 | 1.64 | 2.29 | 2.12 |
+| quadrant 2×2 | 0.36 | 0.51 | 0.56 | 0.64 | 0.99 | 1.40 | 1.33 |
+| sextant 2×3 | 0.38 | 0.53 | 0.61 | 0.91 | 1.54 | 2.17 | 2.01 |
+
+Both tables above were re-measured after `split_cell` was rewritten to take
+the best cut along the cell's own colour axis. The cost fell everywhere it
+was not already zero — sextant at zoom 16 from 2.29 to 2.17, at zoom 8 from
+1.64 to 1.54 — which is the improvement showing up in a measure taken for a
+different reason.
 
 Three things worth having from that.
 

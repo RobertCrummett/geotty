@@ -4195,6 +4195,40 @@ static int best_cost(const uint8_t *px[], int n)
     return best;
 }
 
+/* The best partition that is not one of two named ones, which is how the
+   cost of refusing a pattern gets measured rather than guessed. */
+static int best_cost_avoiding(const uint8_t *px[], int n, int fa, int fb)
+{
+    int part, best = -1;
+
+    for (part = 0; part < (1 << n); part++) {
+        int sum[2][3] = {{0,0,0},{0,0,0}}, cnt[2] = {0,0};
+        int mean[2][3], i, k, total = 0;
+        int other = ((1 << n) - 1) & ~part;
+
+        if (part == fa || part == fb || other == fa || other == fb) continue;
+        for (i = 0; i < n; i++) {
+            int g = (part >> i) & 1;
+            sum[g][0] += px[i][0];
+            sum[g][1] += px[i][1];
+            sum[g][2] += px[i][2];
+            cnt[g]++;
+        }
+        for (k = 0; k < 2; k++)
+            for (i = 0; i < 3; i++)
+                mean[k][i] = cnt[k] ? (sum[k][i] + cnt[k] / 2) / cnt[k] : 0;
+        for (i = 0; i < n; i++) {
+            int g = (part >> i) & 1;
+            int dr = px[i][0] - mean[g][0];
+            int dg = px[i][1] - mean[g][1];
+            int db = px[i][2] - mean[g][2];
+            total += dr * dr + dg * dg + db * db;
+        }
+        if (best < 0 || total < best) best = total;
+    }
+    return best;
+}
+
 /* And the best a cell can be drawn in one colour, which is its mean: the
    fair question to ask of a cell that was deliberately not split. */
 static int best_one_cost(const uint8_t *px[], int n)
@@ -4234,6 +4268,8 @@ static void test_two_colours_are_the_best_two(void)
     long pair = 0, pworse = 0, pexcess = 0, pworst = 0;
     long solid = 0, sworse = 0, sexcess = 0, sworst = 0, spair = 0;
     long fullblk = 0;
+    long halves[2] = {0, 0}, inked[2] = {0, 0};
+    long hcost = 0, hworst = 0;
 
     sc_test_group("a cell's two colours are the best two");
 
@@ -4318,6 +4354,14 @@ static void test_two_colours_are_the_best_two(void)
                     only_bg = (cp == 0x20);         /* space: background only */
                     only_fg = (cp == 0x2588);       /* full block: foreground */
                     if (only_fg) fullblk++;
+                    /* The two glyphs that come from Block Elements instead of
+                       Legacy Computing.  A terminal draws those two families
+                       by different means, and a half block's ink edge sits
+                       exactly on the half-cell line, so a cell that takes one
+                       is the cell that would look shifted by half a cell
+                       against its neighbours. */
+                    if (!only_bg) inked[b]++;
+                    if (cp == 0x258C || cp == 0x2590) halves[b]++;
 
                     for (sy = 0; sy < sh; sy++) {
                         int y = cy * sh + sy;
@@ -4363,6 +4407,20 @@ static void test_two_colours_are_the_best_two(void)
                     } else {
                         pair++;
                         opt = best_cost(px, n);
+                        /* What it would cost to refuse the two half-block
+                           patterns: the best partition that is not one of
+                           them.  A whole column of a 2x3 cell is mask 21 or
+                           42; of a 2x2 cell, 5 or 10. */
+                        {
+                            int forbid_a = n == 6 ? 21 : 5;
+                            int forbid_b = n == 6 ? 42 : 10;
+                            int alt = best_cost_avoiding(px, n, forbid_a,
+                                                         forbid_b);
+                            if (cp == 0x258C || cp == 0x2590) {
+                                hcost += alt - opt;
+                                if (alt - opt > hworst) hworst = alt - opt;
+                            }
+                        }
                         if (got > opt) {
                             if (got - opt > 8 && pworse < 4)
                                 printf("  a cell drawn at %d where %d was "
@@ -4417,6 +4475,23 @@ static void test_two_colours_are_the_best_two(void)
        local to split_cell instead of something the emitter has to know, but
        it should be read as a guard and not as a case that happens. */
     CHECK(fullblk == 0);
+    for (b = 0; b < NB; b++)
+        printf("  %-9s %ld inked, %ld from Block Elements (%.1f%%)\n",
+               BACKENDS[b].name, inked[b], halves[b],
+               inked[b] ? 100.0 * (double)halves[b] / (double)inked[b] : 0.0);
+    printf("  refusing them would cost %ld in all, %ld on one cell\n",
+           hcost, hworst);
+    /* Both mosaic backends have to substitute, so both must show some.  A
+       zero here would mean the sweep never drew a vertical edge, and the
+       measurement above would be about nothing. */
+    CHECK(halves[0] > 0);
+    CHECK(halves[1] > 0);
+    /* And refusing them is not a remedy.  A cell takes a half block because
+       it holds a vertical edge, and a column is the only good way to draw
+       one: the alternative costs more per cell than the worst mis-split this
+       encoder ever made.  Pinned so that a future attempt to "just avoid the
+       half blocks" meets the number before it meets the terminal. */
+    CHECK(hworst > 20000);
     remove(TMPFILE);
 }
 
