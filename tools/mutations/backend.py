@@ -8,10 +8,8 @@ pixel is a whole cell under ansi and a quarter of one under quadrant.
 SOURCE = 'src/app/draw.c'
 MUTATIONS = [
     ('the scale left alone across a backend change',
-     '''    if (a->fb_cell_w > 0 && a->gfx->cell_w > 0 &&
-        a->gfx->cell_w != a->fb_cell_w)
-        a->view.scale *= (double)a->fb_cell_w / (double)a->gfx->cell_w;''',
-     ''''''),
+     '        a->view.scale *= (double)a->fb_cell_w / (double)a->gfx->cell_w;\n',
+     ''),
     ('the ratio the wrong way up',
      'a->view.scale *= (double)a->fb_cell_w / (double)a->gfx->cell_w;',
      'a->view.scale *= (double)a->gfx->cell_w / (double)a->fb_cell_w;'),
@@ -23,9 +21,10 @@ MUTATIONS = [
      'a->view.scale *= (double)a->fb_cell_w / (double)a->gfx->cell_w;',
      'a->view.scale *= (double)a->fb_cell_w / (double)a->gfx->cell_h;'),
     ('the remembered cell width never updated, so it compounds',
-     '''        a->view.scale *= (double)a->fb_cell_w / (double)a->gfx->cell_w;
-    a->fb_cell_w = a->gfx->cell_w;''',
-     '''        a->view.scale *= (double)a->fb_cell_w / (double)a->gfx->cell_w;'''),
+     '''    a->fb_cell_w = a->gfx->cell_w;
+
+    if (was_fit) {''',
+     '''    if (was_fit) {'''),
     # Expected to survive, and worth keeping so a later run does not report
     # it as a gap for ever.  The guard is there for cost, not correctness:
     # without it every frame resizes an image to the size it already is,

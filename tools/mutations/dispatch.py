@@ -19,6 +19,27 @@ def drop(group):
 
 
 MUTATIONS = [
+    ('the last command\'s message left standing over the new line',
+     '''       what is being typed now. */
+    a->status[0] = 0;
+}''',
+     '''       what is being typed now. */
+}'''),
+
+    ('a path completed for every verb, file or not',
+     '''    if (!cmd) return;
+    for (i = 0; TAKES_FILE[i]; i++)
+        if (strcmp(cmd->name, TAKES_FILE[i]) == 0) { ok = 1; break; }
+    if (!ok) return;''',
+     '''    if (!cmd) return;
+    ok = 1;'''),
+
+    ('the completion stops at the first candidate rather than where they agree',
+     '''    common = strlen(names[0]);
+    for (i = 1; i < n; i++) {''',
+     '''    common = strlen(names[0]);
+    for (i = 1; i < 1; i++) {'''),
+
     ('j and k the same way through the stack',
      "    case 'j': layers_place(a, a->cur - n); return 1;",
      "    case 'j': layers_place(a, a->cur + n); return 1;"),

@@ -298,6 +298,104 @@ char **sc_argv_utf8(int argc, char **argv, int *out_argc)
     return out;
 }
 
+/* One UTF-16 string as UTF-8, freed by the caller.  Two callers wanted it
+   and had a copy each. */
+static char *to_utf8(const WCHAR *w)
+{
+    int   n = WideCharToMultiByte(CP_UTF8, 0, w, -1, NULL, 0, NULL, NULL);
+    char *out;
+
+    if (n <= 0) return NULL;
+    out = sc_xmalloc((size_t)n);
+    WideCharToMultiByte(CP_UTF8, 0, w, -1, out, n, NULL, NULL);
+    return out;
+}
+
+/* ASCII case folding only.  A filesystem folds far more than that, and
+   getting Turkish dotless i right is not what a completion needs: the
+   names in a survey directory are ASCII, and a prefix that is not simply
+   does not match, which shows nothing rather than something wrong. */
+static int ci_prefix(const char *name, const char *prefix, size_t n)
+{
+    size_t i;
+
+    for (i = 0; i < n; i++) {
+        int a = (unsigned char)name[i], b = (unsigned char)prefix[i];
+
+        if (a >= 'A' && a <= 'Z') a += 32;
+        if (b >= 'A' && b <= 'Z') b += 32;
+        if (a != b) return 0;
+    }
+    return 1;
+}
+
+int sc_dir_list(const char *dir, const char *prefix, char **out, int max)
+{
+    WIN32_FIND_DATAW fd;
+    HANDLE  h;
+    WCHAR  *pat;
+    char    glob[1024];
+    size_t  plen = prefix ? strlen(prefix) : 0;
+    int     n = 0;
+
+    if (max <= 0) return 0;
+    /* FindFirstFileW matches case-insensitively and ignores what follows a
+       `*`, so the prefix goes into the pattern and is checked again below.
+       Asking Windows to do the matching alone would accept "Survey.tif"
+       for "sur" -- which is right on this filesystem -- and also accept
+       names the prefix does not start, which is not. */
+    snprintf(glob, sizeof glob, "%s%s*",
+             dir && *dir ? dir : ".\\", prefix ? prefix : "");
+    pat = to_wide(glob);
+    if (!pat) return -1;
+    h = FindFirstFileW(pat, &fd);
+    free(pat);
+    if (h == INVALID_HANDLE_VALUE) {
+        /* A pattern nothing matches fails exactly as an unreadable
+           directory does, and the two want different sentences: "nothing
+           starts with sur" is the user's own doing, "cannot read data\\"
+           is the machine's.  The error code is the only thing that tells
+           them apart. */
+        DWORD e = GetLastError();
+
+        return (e == ERROR_FILE_NOT_FOUND ||
+                e == ERROR_NO_MORE_FILES) ? 0 : -1;
+    }
+
+    do {
+        char *name;
+        int   isdir = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        size_t len;
+
+        /* `.` and `..` complete to nothing anybody typed toward. */
+        if (fd.cFileName[0] == L'.' &&
+            (fd.cFileName[1] == 0 ||
+             (fd.cFileName[1] == L'.' && fd.cFileName[2] == 0)))
+            continue;
+        name = to_utf8(fd.cFileName);
+        if (!name) continue;
+        /* Checked again because FindFirstFileW matches a file's short
+           8.3 name as well as its long one, so `pro*` can return a name
+           that does not begin with "pro" at all.
+         *
+           Case-insensitively, because that is what this filesystem is:
+           a survey typed as `abi` should find Abitibi, and completing it
+           to the name as stored -- capital and all -- is what every
+           shell on this system does. */
+        if (plen && !ci_prefix(name, prefix, plen)) { free(name); continue; }
+        len = strlen(name);
+        if (isdir) {
+            name = sc_xrealloc(name, len + 2);
+            name[len] = '\\';       /* walk into it without a second Tab */
+            name[len + 1] = 0;
+        }
+        out[n++] = name;
+    } while (n < max && FindNextFileW(h, &fd));
+
+    FindClose(h);
+    return n;
+}
+
 char *sc_getenv_utf8(const char *name)
 {
     WCHAR *wname = to_wide(name);

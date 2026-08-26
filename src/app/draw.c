@@ -1132,7 +1132,16 @@ void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
     memset(&fs, 0, sizeof fs);
 
     if (a->cmd_mode) {
-        snprintf(out, (size_t)outsz, ":%s", a->cmdline);
+        /* The message beside the line, not instead of it.  Tab's answer --
+           the names a prefix could still become -- is written while the
+           line is open, and this row was showing only the line, so the
+           list nobody could see was the half of completion worth having.
+           Two spaces of gap, and clipped by the caller like everything
+           else here. */
+        if (a->status[0])
+            snprintf(out, (size_t)outsz, ":%s  %s", a->cmdline, a->status);
+        else
+            snprintf(out, (size_t)outsz, ":%s", a->cmdline);
         return;
     }
     if (a->status[0]) {
@@ -1838,7 +1847,7 @@ static const uint8_t EDGE_RGB[3] = { 255, 255, 255 };
  * drawn at two thirds of the window for the rest of the session. */
 void relayout_view(sc_app *a, int w, int h)
 {
-    int    was_fit;
+    int    was_fit, first;
     double cx, cy;
 
     /* The guard is here rather than in the caller because there are two
@@ -1848,6 +1857,10 @@ void relayout_view(sc_app *a, int w, int h)
        so that `:gfx` leaves a view somebody can immediately ask questions
        about rather than one that is right from the next frame onwards. */
     if (w == a->fb_w && h == a->fb_h) return;
+    /* Asked before the assignment below: a framebuffer that has never had
+       a size is the first layout of the session, which is the one case
+       where fb_cell_w is zero for a reason nobody stated. */
+    first = a->fb_w == 0 && a->fb_h == 0;
     sc_log("frame: %dx%d cells, cell %dx%d, image %dx%d",
            a->term.cols, a->term.rows, a->gfx->cell_w, a->gfx->cell_h, w, h);
     a->fb_w = w;
@@ -1882,14 +1895,30 @@ void relayout_view(sc_app *a, int w, int h)
        times, because a screen pixel had gone from a tenth of a cell to a
        whole one and nothing adjusted for it. */
     if (a->fb_cell_w > 0 && a->gfx->cell_w > 0 &&
-        a->gfx->cell_w != a->fb_cell_w)
+        a->gfx->cell_w != a->fb_cell_w) {
+        double was = a->view.scale;
+
         a->view.scale *= (double)a->fb_cell_w / (double)a->gfx->cell_w;
+        /* What this line does to the scale is the one thing the log did
+           not say, and it cost a session's debugging: a reloaded zoom
+           came back divided by eleven and nothing recorded which of the
+           three rules below had touched it.  Now the log answers it. */
+        sc_log("layout: cell %d -> %d, scale %g -> %g (ground per cell kept)",
+               a->fb_cell_w, a->gfx->cell_w, was, a->view.scale);
+    } else if (a->fb_cell_w == 0 && !first) {
+        /* Not the first layout, and yet no cell is remembered: something
+           stated this scale -- a session's zoom line, --zoom, :zoom --
+           and it is samples per screen pixel of wherever it lands. */
+        sc_log("layout: scale %g taken as stated", a->view.scale);
+    }
     a->fb_cell_w = a->gfx->cell_w;
 
     if (was_fit) {
         fit_view(a);
         a->view.cx = cx;
         a->view.cy = cy;
+        sc_log("layout: refitted to %g -- the whole dataset was framed",
+               a->view.scale);
     }
     sc_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
     sc_view_clamp(&a->view, a->raster->width, a->raster->height);

@@ -6,6 +6,13 @@ selected, and only then what is under the cursor.
 """
 SOURCE = 'src/app/draw.c'
 MUTATIONS = [
+    ('the message hidden behind the line it answers',
+     '''        if (a->status[0])
+            snprintf(out, (size_t)outsz, ":%s  %s", a->cmdline, a->status);
+        else
+            snprintf(out, (size_t)outsz, ":%s", a->cmdline);''',
+     '''        snprintf(out, (size_t)outsz, ":%s", a->cmdline);'''),
+
     ('a line reported as a region',
      '''        if (a->mode == SC_MODE_LINE) line_status(a, out, outsz, cols);
         else              region_status(a, out, outsz, cols);''',
@@ -27,14 +34,8 @@ MUTATIONS = [
     }
     if (0) {'''),
     ('a selection outranks the command being typed',
-     '''    if (a->cmd_mode) {
-        snprintf(out, (size_t)outsz, ":%s", a->cmdline);
-        return;
-    }''',
-     '''    if (a->cmd_mode && !SC_SELECTING(a)) {
-        snprintf(out, (size_t)outsz, ":%s", a->cmdline);
-        return;
-    }'''),
+     '''    if (a->cmd_mode) {''',
+     '''    if (a->cmd_mode && !SC_SELECTING(a)) {'''),
     ('the region loses its statistics rather than its ground extent',
      '''    field_add(&fs, 1, "-- REGION --");
     field_add(&fs, 2, "%s", dims);''',

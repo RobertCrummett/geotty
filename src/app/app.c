@@ -3832,6 +3832,12 @@ static void enter_cmdline(sc_app *a)
     a->cmdline[0] = 0;
     a->hist_at = a->hist_n;
     a->hist_seed[0] = 0;
+    /* Cleared on the way in, because the row now shows the line and the
+       message together: anything standing there is then something this
+       editing session said -- Tab's list of candidates -- rather than
+       whatever the last command left behind, which is not an answer to
+       what is being typed now. */
+    a->status[0] = 0;
 }
 
 /* The `:` history: what Up and Down walk through.
@@ -3842,6 +3848,104 @@ static void enter_cmdline(sc_app *a)
  * every line matches and it is a plain walk back.
  *
  * `dir` is -1 for Up and +1 for Down.  Returns 1 if the line changed. */
+/* Tab past the verb: complete the path being typed.
+ *
+ * Only for the verbs whose argument is a file.  :zoom 2<Tab> must not go
+ * looking on disk for a file called 2, and a completion that fires where
+ * it cannot help is worse than none -- it makes Tab something to be
+ * careful of.
+ *
+ * The rule is the same as the command completer's one directory down:
+ * extend to the longest common prefix of what matches, and when several
+ * do, say so on the status line rather than choosing.  A directory
+ * completes with its separator, so Tab walks in without a second key. */
+static void complete_path(sc_app *a)
+{
+    static const char *const TAKES_FILE[] =
+        { "edit", "open", "write", "wq", "log", NULL };
+    const sc_cmd_doc *cmd;
+    char  *arg, *base, dir[128], *names[16];
+    size_t dlen, common;
+    int    i, n, ok = 0;
+
+    arg = strchr(a->cmdline, ' ');
+    if (!arg) return;
+    /* Through the resolver, not a prefix test of my own: :e and :ed and
+       :edit are the same command, and a second rule for deciding that
+       would drift from the one the command line already uses. */
+    *arg = 0;
+    cmd = sc_cmd_resolve(a->cmdline, NULL, NULL, 0);
+    *arg = ' ';
+    if (!cmd) return;
+    for (i = 0; TAKES_FILE[i]; i++)
+        if (strcmp(cmd->name, TAKES_FILE[i]) == 0) { ok = 1; break; }
+    if (!ok) return;
+    arg++;
+    /* The rest of the line is the path, spaces and all: every command
+       that gets here takes exactly one argument, and half the paths on
+       this system have a space in them -- refusing those would have been
+       a completion that gave up on Program Files. */
+
+    /* Split what has been typed into the directory to read and the part
+       of a name to match.  Both separators, because a path typed at this
+       prompt comes as often from a shell as from Explorer. */
+    base = arg;
+    for (i = 0; arg[i]; i++)
+        if (arg[i] == '\\' || arg[i] == '/') base = arg + i + 1;
+    dlen = (size_t)(base - arg);
+    if (dlen >= sizeof dir) return;
+    memcpy(dir, arg, dlen);
+    dir[dlen] = 0;
+
+    n = sc_dir_list(dir, base, names, 16);
+    if (n == 0) {
+        status(a, *base ? "nothing here starts with %s" : "nothing here",
+               base);
+        return;
+    }
+    if (n < 0) {
+        status(a, "cannot read %s", dir[0] ? dir : "this directory");
+        return;
+    }
+
+    /* As far as they agree, which is what a second Tab has to work with. */
+    common = strlen(names[0]);
+    for (i = 1; i < n; i++) {
+        size_t k = 0;
+        while (k < common && names[i][k] == names[0][k]) k++;
+        common = k;
+    }
+    if (common > strlen(base) &&
+        (int)(base - a->cmdline) + (int)common < (int)sizeof a->cmdline - 1) {
+        memcpy(base, names[0], common);
+        base[common] = 0;
+        a->cmdlen = (int)strlen(a->cmdline);
+    }
+    if (n > 1) {
+        /* Names are long where commands are short -- three files in one
+           survey directory are 106 columns between them, and the status
+           line is 78.  What is dropped is counted rather than cut off in
+           the middle, so a list that does not fit still says how much of
+           it is missing. */
+        char list[96];
+        int  k = 0, shown = 0;
+
+        for (i = 0; i < n; i++) {
+            int want = (int)strlen(names[i]) + (i ? 1 : 0);
+
+            if (k + want > 60) break;
+            k += snprintf(list + k, sizeof list - (size_t)k, "%s%s",
+                          i ? " " : "", names[i]);
+            shown++;
+        }
+        if (shown < n)
+            status(a, "%s%s+%d more", list, shown ? " " : "", n - shown);
+        else
+            status(a, "%s", list);
+    }
+    for (i = 0; i < n; i++) free(names[i]);
+}
+
 static int hist_walk(sc_app *a, int dir)
 {
     int    i = a->hist_at;
@@ -3925,13 +4029,14 @@ static void handle_cmdline(sc_app *a, const sc_input_event *ev)
             return;
         }
         if (ev->ch == SC_K_TAB) {
-            /* Completes the verb only.  Completing a filename would be a
-               second, larger job -- the shell already does that for the
-               command line, and :write is the only place it would help. */
             const char *amb[12];
             int n;
 
-            if (strchr(a->cmdline, ' ')) return;   /* past the verb */
+            /* Past the verb, Tab completes a path -- for the verbs whose
+               argument is one.  :e, :open, :w and :log are every command
+               that names a file, and a survey lives four directories down
+               under a name nobody types twice. */
+            if (strchr(a->cmdline, ' ')) { complete_path(a); return; }
             n = sc_cmd_complete(a->cmdline, (int)sizeof a->cmdline, amb, 12);
             a->cmdlen = (int)strlen(a->cmdline);
             if (n == 0) {

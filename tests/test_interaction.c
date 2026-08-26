@@ -4,6 +4,7 @@
  * commands can be pushed through the real input parser and the real handlers
  * without a console.  This is where the keybindings are actually verified. */
 
+#include <direct.h>          /* _mkdir, _rmdir: test_main.c's own idiom */
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -9792,6 +9793,139 @@ static void test_layer_mode(void)
     sc_app_close(&a);
 }
 
+/* Tab past the verb completes a path.
+ *
+ * Command completion has always worked; the argument is where the typing
+ * actually is -- a survey lives four directories down under a name nobody
+ * types twice.  Driven through the keys rather than through a helper, so
+ * what is tested is what a person at the prompt gets.
+ *
+ * The files are made here rather than reused: a completion test that
+ * matched whatever the working directory happened to hold would pass for
+ * reasons unrelated to the code, which is the failure this project keeps
+ * finding in its own green checks. */
+static void test_path_completion(void)
+{
+    sc_app a;
+    char   dir[64], f1[128], f2[128], f3[128];
+
+    sc_test_group("tab completes a path");
+
+    /* Three names sharing a front, in a directory of their own. */
+    snprintf(dir, sizeof dir, "scintilla_tc_dir");
+    _mkdir(dir);
+    snprintf(f1, sizeof f1, "%s/ramp_alpha.rvr", dir);
+    snprintf(f2, sizeof f2, "%s/ramp_beta.rvr", dir);
+    snprintf(f3, sizeof f3, "%s/other.rvr", dir);
+    write_ramp(f1, 16, 16);
+    write_ramp(f2, 16, 16);
+    write_ramp(f3, 16, 16);
+
+    if (open_app(&a) != 0) return;
+
+    /* The directory itself completes, with its separator, so the next
+       keystroke is the name rather than a second Tab. */
+    keys(&a, ":e scintilla_tc_d\t");
+    CHECK(strcmp(a.cmdline, "e scintilla_tc_dir\\") == 0);
+    CHECK(a.cmdlen == (int)strlen(a.cmdline));
+
+    /* Inside it, two names share "ramp_" and stop there; the status line
+       names what it could have been. */
+    keys(&a, "ra\t");
+    CHECK(strcmp(a.cmdline, "e scintilla_tc_dir\\ramp_") == 0);
+    CHECK(strstr(a.status, "ramp_alpha.rvr") != NULL);
+    CHECK(strstr(a.status, "ramp_beta.rvr") != NULL);
+
+    /* And it is on the screen, not merely in the field.  The bottom row
+       showed the command line instead of the status while typing, so the
+       list Tab writes was invisible -- photographed in WezTerm, which is
+       the only place it could be seen.  Both, now, on one row. */
+    {
+        char line[640];
+
+        status_text(&a, line, (int)sizeof line, 0, a.term.cols);
+        CHECK(strncmp(line, ":e scintilla_tc_dir", 19) == 0);
+        CHECK(strstr(line, "ramp_alpha.rvr") != NULL);
+        CHECK(strstr(line, "ramp_beta.rvr") != NULL);
+    }
+
+    /* Nothing said, nothing shown: the row is the line alone, which is
+       what it has always been. */
+    {
+        char line[640];
+
+        a.status[0] = 0;
+        status_text(&a, line, (int)sizeof line, 0, a.term.cols);
+        CHECK(strcmp(line, ":e scintilla_tc_dir\\ramp_") == 0);
+    }
+
+    /* One more character settles it, and the whole name arrives. */
+    keys(&a, "a\t");
+    CHECK(strcmp(a.cmdline, "e scintilla_tc_dir\\ramp_alpha.rvr") == 0);
+
+    /* Nothing to complete says so rather than changing the line. */
+    keys(&a, "\x1b");
+    sc_app_idle(&a);
+    keys(&a, ":e scintilla_tc_dir/zz\t");
+    CHECK(strcmp(a.cmdline, "e scintilla_tc_dir/zz") == 0);
+    CHECK(strstr(a.status, "nothing here starts with zz") != NULL);
+
+    /* A forward slash divides a path as well as a backslash: one of these
+       comes from a shell and the other from Explorer, and a person types
+       whichever they last copied. */
+    keys(&a, "\x1b");
+    sc_app_idle(&a);
+    keys(&a, ":e scintilla_tc_dir/oth\t");
+    CHECK(strcmp(a.cmdline, "e scintilla_tc_dir/other.rvr") == 0);
+
+    /* Typed in the wrong case, the name still arrives -- and arrives as
+       it is stored.  This filesystem folds case and a completion that
+       did not would refuse to find Abitibi for somebody who typed abi. */
+    keys(&a, "\x1b");
+    sc_app_idle(&a);
+    keys(&a, ":e SCINTILLA_TC_DIR/OTH\t");
+    CHECK(strcmp(a.cmdline, "e SCINTILLA_TC_DIR/other.rvr") == 0);
+
+    /* A path with a space in it completes: half the paths on this system
+       have one, and every command that gets here takes exactly one
+       argument, so the space cannot be a second word. */
+    keys(&a, "\x1b");
+    sc_app_idle(&a);
+    {
+        char spaced[128];
+
+        snprintf(spaced, sizeof spaced, "%s/two words.rvr", dir);
+        write_ramp(spaced, 16, 16);
+        keys(&a, ":e scintilla_tc_dir/two w\t");
+        CHECK(strcmp(a.cmdline, "e scintilla_tc_dir/two words.rvr") == 0);
+        remove(spaced);
+    }
+
+    /* A verb whose argument is not a file leaves the line alone.  :zoom
+       2<Tab> must not go looking on disk for a file called 2 -- a
+       completion that fires where it cannot help makes Tab something to
+       be careful of. */
+    keys(&a, "\x1b");
+    sc_app_idle(&a);
+    keys(&a, ":zoom scintilla_tc_d\t");
+    CHECK(strcmp(a.cmdline, "zoom scintilla_tc_d") == 0);
+
+    /* And the verb itself still completes, which the path branch sits in
+       front of. */
+    keys(&a, "\x1b");
+    sc_app_idle(&a);
+    keys(&a, ":ban\t");
+    CHECK(strcmp(a.cmdline, "band") == 0);
+    keys(&a, "\x1b");
+    sc_app_idle(&a);
+
+    sc_app_close(&a);
+    remove(f1);
+    remove(f2);
+    remove(f3);
+    _rmdir(dir);
+}
+
 /* :q asks, :q! does not, :w and :wq settle it. */
 static void test_quit_guards_the_session(void)
 {
@@ -13099,6 +13233,7 @@ void sc_tests_interaction(void)
     test_buffers();
     test_layers();
     test_layer_mode();
+    test_path_completion();
     test_quit_guards_the_session();
     test_ternary();
     test_open_close();

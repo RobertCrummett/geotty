@@ -107,6 +107,22 @@ char **sc_argv_utf8(int argc, char **argv, int *out_argc);
    the caller and must be freed. */
 char *sc_getenv_utf8(const char *name);
 
+/* Names in a directory that begin with `prefix`, for the command line's Tab.
+ *
+ * `dir` is a directory path ("" or "." for the working directory) and
+ * `prefix` is what has been typed of a name.  Up to `max` matches are
+ * written to `out` as UTF-8 strings the caller frees; a directory's name
+ * comes back with a trailing separator, which is what lets Tab walk into
+ * one without a second keystroke.  Returns how many were written, or -1
+ * when the directory cannot be read.
+ *
+ * Here rather than in app/ because it is the one thing completion needs
+ * that the C library cannot do portably, and on Windows cannot do at all
+ * for a path with a character the process code page lacks -- the same
+ * reason every other path function in this header exists. */
+int sc_dir_list(const char *dir, const char *prefix,
+                char **out, int max);
+
 /* ---------------------------------------------------------------- threads */
 
 typedef struct sc_thread sc_thread;
