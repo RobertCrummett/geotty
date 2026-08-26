@@ -50,9 +50,11 @@ One pass, no incremental state:
   the only reason a dataset larger than RAM stays usable. It holds a fixed
   number of decoded tiles, evicts the least recently used one, and serves
   misses on worker threads so a frame never waits on the disk.
-- The **gfx backend** turns the framebuffer into escape sequences: Kitty
-  graphics, Sixel, or coloured character cells in either a 1x2 or a 2x3
-  subpixel grid.
+- The **gfx backend** turns the framebuffer into escape sequences: an iTerm2
+  image, Sixel, or coloured character cells on a 1x2, 2x2 or 2x3 subpixel
+  grid — `ansi`, `quadrant` and `sextant`. There was a Kitty backend and
+  there is not one now; the rest of this file explains why, because the
+  reason is the whole shape of the terminal layer.
 
 A frame is built entirely into one `sc_buf` and written with a single call,
 so a frame never tears.
@@ -141,7 +143,7 @@ not: ignoring it would stretch the raster vertically by 39%.
 
 So the view carries `par`, the physical height of a screen pixel over its
 width, and the y scale is `scale * par`. The app derives it from the cell size
-and the backend's grid, which yields exactly 1.0 for Kitty and Sixel, so the
+and the backend's grid, which yields exactly 1.0 for iTerm2 and Sixel, so the
 pixel backends are unaffected.
 
 The invariant worth remembering, because it is easy to get backwards: taller
@@ -222,10 +224,11 @@ measurement and a report disagree, suspect the instrument first.
 The measurements this rests on — which sequence classes survive ConPTY, and
 how to tell a terminal's reply from ConPTY's own — are in `docs/TERMINALS.md`.
 
-The terminal is asked what it supports before the first frame: the Kitty
-graphics support query, the text-area pixel size, and DA1 as a backstop.
-Replies arrive in order, so a DA1 reply is proof that the graphics query was
-seen and declined rather than merely slow. Without that backstop there is no
+The terminal is asked what it supports before the first frame: XTVERSION so
+it names itself, the text-area pixel size, and DA1 as a backstop. It used to
+ask the Kitty graphics support question first, and the ordering was the
+point — replies arrive in order, so a DA1 reply is proof that the graphics
+query was seen and declined rather than merely slow. Without that backstop there is no
 way to distinguish a terminal that has no pixel graphics from one that simply
 has not answered yet, and the difference decides which backend to use.
 
@@ -279,8 +282,9 @@ is frequently the only thing that arrives, and it has to be good.
 
 A backend that was not named on the command line is chosen from the answer. An
 explicit `--gfx` is an instruction, not a preference, and is never overridden:
-someone debugging the Kitty path needs to be able to select it on a terminal
-that has just denied supporting it.
+someone debugging a backend needs to be able to select it on a terminal that
+has just denied supporting it, and a terminal that denies wrongly is exactly
+the case worth being able to look at.
 
 `termcheck` deliberately does not switch backends, since hiding the problem is
 the opposite of its purpose. It also stops suppressing the terminal's replies
@@ -296,14 +300,18 @@ cells -- a text backend never sees 1896x1075, because that would be 1896 by
 
 | Backend    | Encode  | Bytes per frame | Pixels drawn          |
 |------------|---------|-----------------|-----------------------|
-| kitty      |  2.7 ms | 8.0 MB          | 1896x1075             |
+| kitty †    |  2.7 ms | 8.0 MB          | 1896x1075             |
 | iterm      |  7.7 ms | 8.0 MB          | 1896x1075             |
 | sixel      | 13.2 ms | 0.9 MB          | 1896x1075, 101 levels |
 | sextant    |  0.8 ms | 0.11 MB         | 316x129               |
 | quadrant   |  0.5 ms | 0.07 MB         | 316x86                |
 | half-block |  0.7 ms | 0.15 MB         | 158x86                |
 
-Kitty is trivial to produce because it is just base64 of the framebuffer.
+† Removed. Kept in the table because it is the cheapest thing here and
+cannot be reached, which is the measurement the next person needs before
+proposing to write it again.
+
+Kitty was trivial to produce because it is just base64 of the framebuffer.
 iTerm2 carries the same pixels wrapped in a PNG, and costs three times as
 much for it. Where that goes, measured by compiling the two checksums out one
 at a time on a 1760x989 frame:
@@ -601,8 +609,8 @@ counts per second as a solid yellow rectangle.
 
 A picture of numbers with no scale beside it is a picture, so the ramp is
 drawn in a corner of every frame. It goes in the renderer rather than the
-terminal layer because the framebuffer is what every backend draws, from Kitty
-graphics down to half-blocks: one implementation covers all of them, and the
+terminal layer because the framebuffer is what every backend draws, from an
+iTerm2 image down to half-blocks: one implementation covers all of them, and the
 alternative -- drawing it as coloured text cells -- would need doing again for
 each.
 

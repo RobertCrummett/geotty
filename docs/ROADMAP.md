@@ -95,11 +95,19 @@ without a picture of a real terminal. `tools/shot.ps1` is infrastructure and
 gets maintained like infrastructure.
 
 **2. ConPTY decides what the terminal receives.** It forwards unrecognised OSC
-and drops unrecognised APC and DCS, so Kitty and Sixel never arrive on Windows
+and drops unrecognised APC and DCS, so Kitty never arrives on Windows
 regardless of what the terminal implements. *Change:* the iTerm2 OSC protocol
 is the primary pixel path on Windows, not the fallback; and capability
 detection must keep meaning "what got through", never "what the terminal
 supports".
+
+This said "Kitty and Sixel" until Sixel was measured properly and turned out
+to draw in Windows Terminal: the system ConPTY implements Sixel itself and
+says so in the device attributes, so the DCS never has to reach the terminal
+at all. WezTerm bundles an older `conpty.dll` that does not, which is why the
+same backend draws in one terminal and not the other. The lesson above is
+unchanged and the example was half wrong -- "what got through" is decided by
+the ConPTY in the middle, and it is not always the same ConPTY.
 
 **3. Text output is not a consolation prize.** On a large fraction of real
 Windows setups — and on any ssh session through something unhelpful — coloured

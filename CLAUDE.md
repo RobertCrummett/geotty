@@ -163,11 +163,16 @@ One inversion is deliberate and documented: `util/log.c` calls `sc_time_ns`
 and the `sc_file_*` family, because a log needs a timestamp and needs to open
 a file by the name the user gave, which `fopen` on Windows cannot do.
 
-`app/` is now the largest directory, and the seam between `app.c` and
-`draw.c` — the list in `app/internal.h` — has grown from nine names to
-twenty-six. That file says of its own list that growth means the split is
-wrong rather than inconvenient. Narrowing that seam is squarely within the
-current phase; `REVIEW.md` records how the names divide.
+`app/` is the largest directory, and the seam between `app.c` and `draw.c`
+is `app/internal.h`. That file holds two lists and they are not the same
+measure: the seam proper — names one half calls in the other, nine when the
+file was split — and a second list of names used only inside the file that
+defines them, declared so a test can call them without a terminal. Reading
+the two as one is how the seam came to look twice as wide as it is, so the
+count is not repeated here: `app/internal.h` owns it, and says of the first
+list that growth means the split is wrong rather than inconvenient.
+Narrowing it is squarely within the current phase; `REVIEW.md` records how
+the names divide.
 
 ## Language
 
@@ -205,7 +210,7 @@ below.
 |---|---|---|---|---|
 | iterm | OSC 1337 | **draws** | no | no |
 | sixel | DCS | no | **draws** | no |
-| kitty | APC | no | no | no |
+| kitty *(removed)* | APC | no | no | no |
 | sextant / quadrant / ansi | text | draws | draws | draws |
 | automatic choice | | iterm | sixel | quadrant |
 
@@ -213,13 +218,15 @@ Sixel reaches Windows Terminal because the system ConPTY implements it and
 says so in the device attributes; WezTerm bundles an older `conpty.dll` that
 does not.
 
-**The Kitty backend draws in none of the three targets and should be
-removed.** It is APC, and ConPTY never lets it out. Keeping it means a
-protocol in every backend list, every warning, every topic and every capability
-probe that has never once put a pixel on a supported terminal. Removing it is
-the first job of the current phase. If a platform ever arrives where APC
-survives, it is roughly a hundred and fifteen lines to write again, and the
-measurements that justified the removal are in `TESTING.md`.
+**The Kitty backend drew in none of the three targets and is gone.** It was
+APC, and ConPTY never let it out; keeping it meant a protocol in every
+backend list, every warning, every topic and every capability probe that had
+never once put a pixel on a supported terminal. Removed in `c45e206`, which
+was the first job of this phase. The row stays in the table above because
+the measurement is the reason there is no such backend, and a reader who
+does not know that will propose writing one. If a platform ever arrives
+where APC survives it is roughly a hundred and fifteen lines to write again,
+and `docs/TESTING.md` has the measurements.
 
 Do not depend on WezTerm-specific behaviour beyond the capability layer. Do
 not assume any terminal has pixel graphics; the text backends are the
