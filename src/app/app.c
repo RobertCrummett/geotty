@@ -1680,8 +1680,11 @@ static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
         /* The undo stacks hold per-dataset settings by position, and the
            positions have just changed meaning.  Undoing across an open
            applied one dataset's colormap to another; structural changes
-           were already documented as not undoable, so the stacks go. */
+           were already documented as not undoable, so the stacks go --
+           and the event wrapper must not note the stale before-state
+           straight back in. */
         a->n_undo = a->n_redo = 0;
+        a->undo_skip = 1;
 
         /* Opening something is a request to look at it. */
         switch_dataset(a, a->nds - 1);
@@ -1701,6 +1704,7 @@ static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
         leave_composites(a);
         /* Same reason as :open: the stacks name slots by position. */
         a->n_undo = a->n_redo = 0;
+        a->undo_skip = 1;
 
         sc_cache_destroy(a->ds[gone].cache);
         sc_raster_close(a->ds[gone].raster);
@@ -2279,6 +2283,45 @@ static int cmd_select(sc_app *a, const char *verb, const char *rest)
    Returns 0 or -1 as that function does, and 1 for a verb that is none of
    these, which sends the caller on down the chain.  The run is contiguous and
    in its original order, so this moved code rather than rearranging it. */
+/* Move the active layer to position `to` in the draw order, clamped to the
+   stack.  One body for :layers up|down|top|bottom and for layer mode's j
+   and k, so the undo rule cannot come to hold for one and not the other. */
+static void layers_place(sc_app *a, int to)
+{
+    int from = a->cur;
+
+    if (to < 0) to = 0;
+    if (to >= a->nds) to = a->nds - 1;
+    if (to == from) {
+        status(a, "layer %d is already at the %s", from + 1,
+               from == 0 ? "bottom" : "top");
+        return;
+    }
+    save_dataset(a);
+    {
+        sc_dataset moved = a->ds[from];
+
+        if (to > from)
+            memmove(&a->ds[from], &a->ds[from + 1],
+                    (size_t)(to - from) * sizeof a->ds[0]);
+        else
+            memmove(&a->ds[to + 1], &a->ds[to],
+                    (size_t)(from - to) * sizeof a->ds[0]);
+        a->ds[to] = moved;
+        a->cur = to;
+    }
+    /* The undo stacks pair settings with positions and the positions just
+       changed meaning -- the :open and :close rule again.  A difference
+       pairs by position too, so it re-dresses for whatever is next now. */
+    a->n_undo = a->n_redo = 0;
+    a->undo_skip = 1;
+    if (a->diff) borrow_diff(a);
+    a->dirty = 1;
+    status(a, "layer %d of %d%s", a->cur + 1, a->nds,
+           a->cur == a->nds - 1 ? "  (top)"
+         : a->cur == 0          ? "  (bottom)" : "");
+}
+
 static int cmd_picture(sc_app *a, const char *verb, const char *rest)
 {
     if (strcmp(verb, "layers") == 0) {
@@ -2307,40 +2350,9 @@ static int cmd_picture(sc_app *a, const char *verb, const char *rest)
         }
         if (strcmp(rest, "up") == 0 || strcmp(rest, "down") == 0 ||
             strcmp(rest, "top") == 0 || strcmp(rest, "bottom") == 0) {
-            int from = a->cur, to;
-
-            if (rest[0] == 'u')      to = from + 1 < a->nds ? from + 1 : from;
-            else if (rest[0] == 'd') to = from > 0 ? from - 1 : from;
-            else if (rest[0] == 't') to = a->nds - 1;
-            else                     to = 0;
-            if (to == from) {
-                status(a, "layer %d is already at the %s", from + 1,
-                       from == 0 ? "bottom" : "top");
-                return 0;
-            }
-            save_dataset(a);
-            {
-                sc_dataset moved = a->ds[from];
-
-                if (to > from)
-                    memmove(&a->ds[from], &a->ds[from + 1],
-                            (size_t)(to - from) * sizeof a->ds[0]);
-                else
-                    memmove(&a->ds[to + 1], &a->ds[to],
-                            (size_t)(from - to) * sizeof a->ds[0]);
-                a->ds[to] = moved;
-                a->cur = to;
-            }
-            /* The undo stacks pair settings with positions and the
-               positions just changed meaning -- the :open and :close rule
-               again.  A difference pairs by position too, so it re-dresses
-               for whatever is next now. */
-            a->n_undo = a->n_redo = 0;
-            if (a->diff) borrow_diff(a);
-            a->dirty = 1;
-            status(a, "layer %d of %d%s", a->cur + 1, a->nds,
-                   a->cur == a->nds - 1 ? "  (top)"
-                 : a->cur == 0          ? "  (bottom)" : "");
+            layers_place(a, rest[0] == 'u' ? a->cur + 1
+                          : rest[0] == 'd' ? a->cur - 1
+                          : rest[0] == 't' ? a->nds - 1 : 0);
             return 0;
         }
         if (a->nds < 2 && strcmp(rest, "off") != 0) {
@@ -2590,6 +2602,7 @@ static int cmd_meta(sc_app *a, const char *verb, const char *rest)
            the old band's range with data it no longer describes.  :h undo
            already names :band among what is not covered. */
         a->n_undo = a->n_redo = 0;
+        a->undo_skip = 1;
         a->dirty = 1;
         /* Named where the file names it.  A radiometric survey has four
            bands and "band 3 of 4" is not the question anybody has about
@@ -2899,17 +2912,20 @@ static int cmd_session(sc_app *a, const char *verb, const char *rest)
     }
     if (strcmp(verb, "mode") == 0) {
         static const char *const NAMES[] = { "move", "look", "region",
-                                             "line" };
-        static const char KEY[] = { 0, 'L', 'v', 'V' };
+                                             "line", "layers" };
+        static const char KEY[] = { 0, 'L', 'v', 'V', 'r' };
         int i;
 
         if (!*rest) {
-            status(a, "mode %s   (:mode move | look | region | line)",
+            status(a, "mode %s   (:mode move | look | region | line | layers)",
                    NAMES[a->mode]);
             return 0;
         }
-        for (i = 0; i < 4; i++) if (strcmp(rest, NAMES[i]) == 0) break;
-        if (i == 4) { status(a, "mode move | look | region | line"); return -1; }
+        for (i = 0; i < 5; i++) if (strcmp(rest, NAMES[i]) == 0) break;
+        if (i == 5) {
+            status(a, "mode move | look | region | line | layers");
+            return -1;
+        }
 
         /* Through the key, like every other long form here, so that entering
            a mode by name and by keystroke cannot come to mean two different
@@ -3314,6 +3330,40 @@ static int look_key(sc_app *a, int ch, int mods, int count)
     return 1;
 }
 
+/* Leaving takes the panel down with the mode: r put both up as one thing,
+   and a way out that left the list standing would need a second key to
+   finish what one began. */
+static void layer_mode_leave(sc_app *a)
+{
+    a->mode = SC_MODE_MOVE;
+    if (a->panel == SC_PANEL_HELP && a->help_kind == SC_HELP_LAYERS)
+        a->panel = SC_PANEL_NONE;
+    a->dirty = 1;
+    status(a, "move");
+}
+
+/* Layer mode: the stack is the thing the motions move.  j lowers the
+   active layer, k raises it, a count travels further -- 2k raises it two
+   -- and everything else keeps its meaning: tab still picks the layer,
+   and the keys this mode does not define fall through.  Returns 1 if it
+   took the key. */
+static int layer_key(sc_app *a, int ch, int mods, int count)
+{
+    int n = count > 0 ? count : 1;
+
+    if (mods & SC_MOD_CTRL) return 0;
+
+    switch (ch) {
+    case 'j': layers_place(a, a->cur - n); return 1;
+    case 'k': layers_place(a, a->cur + n); return 1;
+    case 'r': case 'q':
+        layer_mode_leave(a);
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 static int region_key(sc_app *a, int ch, int mods, int count)
 {
     double x0, y0, x1, y1;
@@ -3495,6 +3545,15 @@ static void handle_pending(sc_app *a, int ch)
 static void handle_char(sc_app *a, int ch, int mods)
 {
     int count = a->count;
+
+    /* Layer mode outranks the panel it opened: the layers panel is up so
+       the stack can be watched moving, and j, k and their counts must
+       reach the stack rather than scroll a list. */
+    if (a->mode == SC_MODE_LAYER && !(mods & SC_MOD_CTRL)) {
+        if (ch >= '1' && ch <= '9') { a->count = a->count * 10 + (ch - '0'); return; }
+        if (ch == '0' && a->count)  { a->count *= 10; return; }
+        if (layer_key(a, ch, mods, count)) { a->count = 0; return; }
+    }
 
     /* The metadata panel is a held key away from anything else, so it takes
        the next keystroke whatever it is, and dismissing it is all that
@@ -3709,6 +3768,24 @@ static void handle_char(sc_app *a, int ch, int mods)
         a->dirty = 1;
         status(a, "look: hjkl work the range, D spreads it, "
                   "L or Escape leaves");
+        break;
+
+    /* r, for reorder.  It asks for a second dataset the way w does, but
+       not for :layers on -- the draw order is also tab's order, diff's
+       pairing and ternary's channels, so moving it is meaningful with the
+       stack off.  The layers panel comes up with the mode: the panel is
+       live, so each move is watched happening. */
+    case 'r':
+        if (a->nds < 2) { status(a, "one dataset is the whole stack"); break; }
+        a->mode = SC_MODE_LAYER;
+        a->help_which = NULL;
+        a->help_kind = SC_HELP_LAYERS;
+        a->help_top = 0;
+        render_help(a);
+        a->panel = SC_PANEL_HELP;
+        a->dirty = 1;
+        status(a, "layers: j lowers, k raises, a count travels, "
+                  "r or Escape leaves");
         break;
 
     case 'u': do_undo(a); break;
@@ -4085,7 +4162,7 @@ static void undo_note(sc_app *a, const sc_undo *before)
     const sc_undo *from = before;
     sc_undo        now;
 
-    if (a->undo_ran) { a->undo_ran = 0; return; }
+    if (a->undo_skip) { a->undo_skip = 0; return; }
 
     if (a->drag_active) {
         if (!a->drag_saved) { a->drag_from = *before; a->drag_saved = 1; }
@@ -4119,7 +4196,7 @@ static void undo_redo(sc_app *a, int redo)
     undo_capture(a, &now);
     undo_push(to, nto, &now);
     undo_apply(a, &from[--*nfrom]);
-    a->undo_ran = 1;
+    a->undo_skip = 1;
     if (*nfrom)
         status(a, "%s -- %d more, %s", redo ? "redo" : "undo", *nfrom,
                redo ? "u undoes" : "ctrl-r redoes");
@@ -4241,6 +4318,11 @@ static void dispatch_event(sc_app *a, const sc_input_event *ev)
             break;
         case SC_K_HOME:  set_jump(a); fit_view(a); after_move(a); break;
         case SC_K_ESC:
+            /* Before the panel: layer mode and its panel went up as one
+               thing, and Escape takes both down the same way.  Closing
+               only the list would leave j and k still moving layers with
+               nothing showing the order they move in. */
+            if (a->mode == SC_MODE_LAYER) { layer_mode_leave(a); break; }
             if (a->panel) { a->panel = SC_PANEL_NONE; break; }
             /* Out of whatever mode this is, into the plain one.  One key
                for all of them, which is what makes a mode safe to be in:
@@ -4279,6 +4361,9 @@ static void handle_event(sc_app *a, const sc_input_event *ev)
     sc_undo before;
     int     watch = a->nds > 0 && ev->kind != SC_EV_PIXELSIZE;
 
+    /* A skip left set by an unwrapped caller -- sc_app_command from a test
+       or a session line -- must not swallow this event's own note. */
+    a->undo_skip = 0;
     if (watch) undo_capture(a, &before);
     dispatch_event(a, ev);
     if (watch) undo_note(a, &before);

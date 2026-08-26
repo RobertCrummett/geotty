@@ -571,7 +571,11 @@ void render_help(sc_app *a)
             int         dirt = live ? sc_session_dirty(a) : b->dirty;
 
             if (!b->used) continue;
-            sc_buf_printf(&raw, "  %d %c%c %-32s %-12s %d dataset%s\n",
+            /* Four spaces of lead, not two: wrap_into reads a two-space
+               line as prose and joins it into the next -- a session path
+               long enough to wrap turned two rows into one reflowed
+               paragraph.  Four says "laid out by hand", which this is. */
+            sc_buf_printf(&raw, "    %d %c%c %-32s %-12s %d dataset%s\n",
                           i + 1,
                           live ? '%' : (i == a->altbuf ? '#' : ' '),
                           dirt ? '+' : ' ',
@@ -593,7 +597,11 @@ void render_help(sc_app *a)
         for (i = a->nds - 1; i >= 0; i--) {
             const sc_dataset *d = &a->ds[i];
 
-            sc_buf_printf(&raw, "  %2d %c %-28s %-10s %.6g .. %.6g%s\n",
+            /* Four spaces of lead for the same reason as the buffer rows:
+               a real survey's name is longer than the column, and a
+               two-space row is prose to wrap_into -- photographed as two
+               rows reflowed into one scrambled paragraph. */
+            sc_buf_printf(&raw, "    %2d %c %-28s %-10s %.6g .. %.6g%s\n",
                           i + 1,
                           i == a->cur ? '%' : ' ',
                           d->raster->name,

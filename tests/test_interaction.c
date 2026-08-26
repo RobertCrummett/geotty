@@ -9686,6 +9686,112 @@ static void test_layers(void)
     remove(TMPFILE3);
 }
 
+/* Layer movement speaks vim.  r enters a mode in which j and k carry the
+ * active layer through the draw order and a count travels further -- 2k
+ * raises it two -- with the layers panel up so the move is watched.  The
+ * :layers up|down forms are the spelled-out long way to the same body, so
+ * the undo rule is exercised through the key here and through the command
+ * in test_layers, and cannot hold for one without the other. */
+static void test_layer_mode(void)
+{
+    sc_app a;
+    sc_app_config cfg;
+    char err[256] = {0};
+
+    sc_test_group("layer mode");
+
+    write_ramp(TMPFILE, 64, 64);
+    write_ramp(TMPFILE2, 64, 64);
+    write_ramp(TMPFILE3, 64, 64);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[cfg.npaths++] = TMPFILE;
+    cfg.paths[cfg.npaths++] = TMPFILE2;
+    cfg.paths[cfg.npaths++] = TMPFILE3;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+
+    CHECK(sc_app_command(&a, "layers on") == 0);
+
+    /* r enters; the layers panel comes up so the move can be watched. */
+    keys(&a, "r");
+    CHECK(a.mode == SC_MODE_LAYER);
+    CHECK(a.panel == SC_PANEL_HELP);
+    CHECK(a.help_kind == SC_HELP_LAYERS);
+
+    /* Each row on its own line.  The rows are laid out by hand and must
+       reach the screen that way: two-space leads read as prose to
+       wrap_into, which joined every row into one paragraph and refilled
+       it -- photographed in WezTerm as columns scrambled across lines. */
+    CHECK(memmem_ascii(a.help.data, a.help.len, "\n     3   ") == 1);
+    CHECK(memmem_ascii(a.help.data, a.help.len, "\n     1 % ") == 1);
+
+    /* k raises the bottom layer one; j lowers it again.  The dataset
+       actually travels: the slot it lands in holds its raster. */
+    CHECK(a.cur == 0);
+    keys(&a, "k");
+    CHECK(a.cur == 1);
+    CHECK(strcmp(a.ds[1].raster->path, TMPFILE) == 0);
+    keys(&a, "j");
+    CHECK(a.cur == 0);
+    CHECK(strcmp(a.ds[0].raster->path, TMPFILE) == 0);
+
+    /* A count composes, and the ends clamp with an answer. */
+    keys(&a, "2k");
+    CHECK(a.cur == 2);
+    keys(&a, "2j");
+    CHECK(a.cur == 0);
+    keys(&a, "9k");
+    CHECK(a.cur == 2);
+    keys(&a, "k");
+    CHECK(a.cur == 2);
+    CHECK(strstr(a.status, "already") != NULL);
+
+    /* r leaves: mode and panel together. */
+    keys(&a, "r");
+    CHECK(a.mode == SC_MODE_MOVE);
+    CHECK(a.panel == SC_PANEL_NONE);
+
+    /* Escape leaves the same way, in one press. */
+    keys(&a, "r");
+    CHECK(a.mode == SC_MODE_LAYER);
+    keys(&a, "\x1b");
+    sc_app_idle(&a);            /* a bare ESC lands once the input is quiet */
+    CHECK(a.mode == SC_MODE_MOVE);
+    CHECK(a.panel == SC_PANEL_NONE);
+
+    /* :mode layers is the long form, through the key. */
+    CHECK(sc_app_command(&a, "mode layers") == 0);
+    CHECK(a.mode == SC_MODE_LAYER);
+    CHECK(a.panel == SC_PANEL_HELP);
+    keys(&a, "r");
+
+    /* A reorder by key clears the undo stacks like a reorder by command. */
+    keys(&a, "c");
+    CHECK(a.n_undo > 0);
+    keys(&a, "rj");             /* j, because the layer sits at the top */
+    CHECK(a.n_undo == 0);
+    CHECK(a.n_redo == 0);
+    keys(&a, "r");
+
+    sc_app_close(&a);
+    remove(TMPFILE2);
+    remove(TMPFILE3);
+
+    /* One dataset is the whole stack: r says so and stays put. */
+    if (open_app(&a) != 0) return;
+    keys(&a, "r");
+    CHECK(a.mode == SC_MODE_MOVE);
+    CHECK(strstr(a.status, "whole stack") != NULL);
+    sc_app_close(&a);
+}
+
 /* :q asks, :q! does not, :w and :wq settle it. */
 static void test_quit_guards_the_session(void)
 {
@@ -12992,6 +13098,7 @@ void sc_tests_interaction(void)
     test_session_round_trip();
     test_buffers();
     test_layers();
+    test_layer_mode();
     test_quit_guards_the_session();
     test_ternary();
     test_open_close();

@@ -19,6 +19,31 @@ def drop(group):
 
 
 MUTATIONS = [
+    ('j and k the same way through the stack',
+     "    case 'j': layers_place(a, a->cur - n); return 1;",
+     "    case 'j': layers_place(a, a->cur + n); return 1;"),
+
+    ('a count ignored in layer mode',
+     '''static int layer_key(sc_app *a, int ch, int mods, int count)
+{
+    int n = count > 0 ? count : 1;''',
+     '''static int layer_key(sc_app *a, int ch, int mods, int count)
+{
+    int n = 1; (void)count;'''),
+
+    ('the panel left standing when the mode is left',
+     '''    a->mode = SC_MODE_MOVE;
+    if (a->panel == SC_PANEL_HELP && a->help_kind == SC_HELP_LAYERS)
+        a->panel = SC_PANEL_NONE;''',
+     '''    a->mode = SC_MODE_MOVE;'''),
+
+    ('the stale snapshot noted back after a reorder',
+     '''    a->n_undo = a->n_redo = 0;
+    a->undo_skip = 1;
+    if (a->diff) borrow_diff(a);''',
+     '''    a->n_undo = a->n_redo = 0;
+    if (a->diff) borrow_diff(a);'''),
+
     ('a stated zoom corrected like a watched view',
      '''           terminal's real cell arrived after startup. */
         a->fb_cell_w = 0;

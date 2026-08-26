@@ -153,7 +153,12 @@ static void reset_transients(sc_app *a)
     a->mode = SC_MODE_MOVE;
     a->pending_op = 0;
     a->count = 0;
-    a->undo_ran = 0;
+    /* Skip, not clear: arriving in a workspace is not a change to it.
+       A switch runs inside a key event, and the wrapper's note would
+       otherwise push the buffer left behind onto the stack of the one
+       arrived in -- `u` would then dress these datasets in that one's
+       colours. */
+    a->undo_skip = 1;
     a->drag_saved = 0;
     a->probe_from_mouse = 0;
     a->contour_said = a->grid_said = 0;

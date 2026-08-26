@@ -103,7 +103,7 @@ static const sc_cmd_doc CMDS[] = {
                             ":li on"},
 {"log",   1, "[FILE]",      "where diagnostics go, or start writing them",
                             ":log rv.log"},
-{"mode",  2, "[NAME]",      "what the keys mean: move, look, region, line",
+{"mode",  2, "[NAME]",      "what the keys mean; r, L, v and V enter them",
                             ":mode look"},
 {"syntax", 2, "[KIND]",    "survey kind: radiometric, magnetic, gravity",
                             ":sy magnetic"},
@@ -174,6 +174,7 @@ static const sc_key_doc KEYS[] = {
 {"v",           "select a box to act on         (:h region)"},
 {"V",           "select a line, and profile along it"},
 {"tab",         "next dataset; shift-tab for the previous"},
+{"r",           "reorder: j and k carry the layer through the stack"},
 {"B",           "the alternate buffer; 2B is buffer 2  (:h buffers)"},
 {"w",           "swipe: two datasets split by a line"},
 {"<  >",        "move the swipe line"},
@@ -805,7 +806,7 @@ static const sc_help_topic TOPICS[] = {
 "centre when you are done pointing at things.\n"},
 
 {"modes", 3, "Modes: what the keys mean",
-"A mode changes what the keys do.  There are four, and hjkl is the reason\n"
+"A mode changes what the keys do.  There are five, and hjkl is the reason\n"
 "for all of them -- they are the best keys on the board, and what you want\n"
 "them for depends on what you are doing.\n"
 "\n"
@@ -813,6 +814,7 @@ static const sc_help_topic TOPICS[] = {
 "    look      hjkl work the range, D spreads it   L enters\n"
 "    region    hjkl size a box                 v enters\n"
 "    line      hjkl move the far end of a line V enters\n"
+"    layers    j and k carry a layer up and down  r enters\n"
 "\n"
 "    :mode                 say which one you are in\n"
 "    :mode look            enter one by name\n"
@@ -833,6 +835,18 @@ static const sc_help_topic TOPICS[] = {
 "meaning for is a mode you have to leave in order to work.  vim's visual\n"
 "mode is the same shape.\n"
 "\n"
+"Layer mode is the same shape one level up: the motions move the active\n"
+"layer through the draw order instead of moving you through the ground,\n"
+"and counts compose as they do everywhere else.\n"
+"\n"
+"    r           into layer mode; the layer list comes up with it\n"
+"    j  k        the active layer down, up one place\n"
+"    2k          up two -- 5j, 3k, any count\n"
+"    r           back to moving, and the list goes with it\n"
+"\n"
+"The list is live, so each move is watched happening.  Reordering is\n"
+"structural and empties the undo stacks  (:h undo).\n"
+"\n"
 "The readout stays visible in look mode, deliberately: the point of it is\n"
 "watching the numbers while the colours move.  A selection replaces the\n"
 "readout instead, because what is wanted then is the statistics over what\n"
@@ -843,7 +857,7 @@ static const sc_help_topic TOPICS[] = {
 "`:` line, which is not a state you navigate from: it takes every key\n"
 "until Enter or Escape and then hands them all back.\n"
 "\n"
-"See also  :h region  :h display  :h syntax\n"},
+"See also  :h region  :h display  :h syntax  :h layers\n"},
 
 {"syntax", 3, "Syntax: what kind of survey this is",
 "Not a mode.  A mode is a state your fingers are in and this is a property\n"
@@ -1012,8 +1026,9 @@ static const sc_help_topic TOPICS[] = {
 "zoom, the colour scale, the overlays, which dataset is showing.  What it\n"
 "does not cover is the datasets themselves -- :open, :close and :band are\n"
 "structural, each owning a reader and a cache, and putting one back is not\n"
-"a matter of remembering numbers, and :layers up and friends renumber\n"
-"them, which empties the stacks the same way.  Session machinery --\n"
+"a matter of remembering numbers, and :layers up and friends -- r's j and\n"
+"k with them -- renumber them, which empties the stacks the same way.\n"
+"Session machinery --\n"
 ":cell, :gfx, :colors, :log -- is not the picture and is not covered\n"
 "either.  Nothing undoes :q.\n"},
 
@@ -1028,6 +1043,8 @@ static const sc_help_topic TOPICS[] = {
 "    tab                 pick the active layer, exactly as always\n"
 "    :la up  :la down    move the active layer through the draw order\n"
 "    :la top :la bottom  send it to either end\n"
+"    r                   layer mode: j lowers the layer, k raises it,\n"
+"                        2k raises it two; r or Escape leaves\n"
 "    :la hide  :la show  keep a layer without drawing it\n"
 "    :layers             the list: order, colours, %% marks the active\n"
 "\n"

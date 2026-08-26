@@ -132,7 +132,8 @@ typedef enum {
     SC_MODE_MOVE = 0,   /* hjkl pan, = and - zoom: where you are      */
     SC_MODE_LOOK,       /* hjkl work the colour scale: how it looks   */
     SC_MODE_REGION,     /* hjkl size a box                            */
-    SC_MODE_LINE        /* hjkl move the far end of a line            */
+    SC_MODE_LINE,       /* hjkl move the far end of a line            */
+    SC_MODE_LAYER       /* j and k carry the layer through the stack  */
 } sc_mode;
 
 /* A box or a line is up.  Both are selections and most callers want to know
@@ -503,9 +504,14 @@ typedef struct {
        one is emptied by anything that is not an undo, which is what stops a
        redo putting back a state the user has since moved away from.
      *
-       `undo_ran` marks the event that was itself an undo, so that the
-       capture around every event does not record the undo as a change and
-       make `u` a toggle.
+       `undo_skip` marks an event whose change must not be noted: an undo
+       itself, so the capture around every event does not record it and
+       make `u` a toggle -- and a structural change (:open, :close, :band,
+       a layer reorder), whose before-state pairs settings with positions
+       that no longer mean the same, and which empties the stacks for
+       exactly that reason.  The wrapper used to note those anyway, pushing
+       the stale snapshot straight back onto the stack it had just seen
+       emptied.
      *
        On the heap, not in the struct: with the spread tables aboard a
        snapshot is 16 x 256 bytes of table alone, and sixty-four of them
@@ -515,7 +521,7 @@ typedef struct {
     int      n_undo;
     sc_undo *redo;
     int      n_redo;
-    int     undo_ran;
+    int     undo_skip;
     /* A drag is one undo, not one per mouse report: the state the drag
        started from, kept until the button comes up. */
     sc_undo drag_from;

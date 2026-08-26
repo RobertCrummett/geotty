@@ -31,9 +31,10 @@ MUTATIONS = [
      '''        leave_composites(a);'''),
 
     ('the stacks kept across a layer reorder',
-     '''            a->n_undo = a->n_redo = 0;
-            if (a->diff) borrow_diff(a);''',
-     '''            if (a->diff) borrow_diff(a);'''),
+     '''    a->n_undo = a->n_redo = 0;
+    a->undo_skip = 1;
+    if (a->diff) borrow_diff(a);''',
+     '''    if (a->diff) borrow_diff(a);'''),
 
     ('undo lands in a difference undressed',
      '''    /* Landing in a difference: the live fields were just loaded from the

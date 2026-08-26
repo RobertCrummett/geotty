@@ -6,6 +6,10 @@ through its own colours.  One mutation per sentence.
 """
 SOURCE = 'src/app/draw.c'
 MUTATIONS = [
+    ('the rows handed back to the prose filler',
+     'sc_buf_printf(&raw, "    %2d %c %-28s %-10s %.6g .. %.6g%s',
+     'sc_buf_printf(&raw, "  %2d %c %-28s %-10s %.6g .. %.6g%s'),
+
     ('a hidden layer drawn anyway',
      '        if (!d->shown) continue;\n        relink(&v, a->raster, d->raster);',
      '        relink(&v, a->raster, d->raster);'),
