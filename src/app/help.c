@@ -43,8 +43,8 @@ static const sc_cmd_doc CMDS[] = {
                             ":range 0 250"},
 {"auto",  1, "[LOW HIGH]",  "stretch to percentiles of what is visible",
                             ":auto 2 98"},
-{"zoom",  1, "SCALE",       "raster samples per screen pixel",
-                            ":zoom 1"},
+{"zoom",  1, "SCALE|N:1",   "raster samples per screen pixel",
+                            ":zoom 3:1"},
 {"swipe", 1, "[on|off|F]",  "compare two datasets across a line",
                             ":swipe 0.5"},
 {"diff",  2, "[on|off]",    "show one dataset minus the next",        ":diff"},
@@ -270,7 +270,9 @@ static const sc_help_topic TOPICS[] = {
 "4:1 -- draws every sample exactly the same size; anything else cannot,\n"
 "and gives some samples a pixel more than their neighbours in proportion\n"
 "to the fraction.  1.41:1 is the worst there is and 2:1 is perfect, and\n"
-"they are one press of = apart.  :zoom 0.5 lands on 2:1 exactly.\n"
+"they are one press of = apart.  :zoom takes that form too, so :zoom 2:1\n"
+"lands on it exactly and :zoom 3:1 is a third, which is not a number\n"
+"anybody types accurately.\n"
 "\n"
 "The view is bounded: pan as far as you like and the dataset stays at least\n"
 "partly on screen.  Zooming out stops once the dataset is an eighth of the\n"
@@ -279,6 +281,7 @@ static const sc_help_topic TOPICS[] = {
 "    :goto 27.3S 147.3E     centre on a position in degrees\n"
 "    :goto 512300 7233100   or in the file's own coordinates\n"
 "    :zoom 1                the same scale G gives\n"
+"    :zoom 3:1              three screen pixels to a sample\n"
 "    :fit                   the same framing gg gives\n"
 "\n"
 "See also  :h count  :h marks  :h mouse\n"},
@@ -1452,11 +1455,18 @@ static const sc_help_topic TOPICS[] = {
 "                            and the pair is worse than either: on a\n"
 "                            20-pixel cell at 1.5 rows per sample,\n"
 "                            neighbouring samples come out 6 and 14\n"
-"                            screen pixels tall.  Both have to be\n"
-"                            right -- a cell the grid divides *and* a\n"
-"                            whole number in the N:1 -- and then every\n"
-"                            sample on the screen is exactly the same\n"
-"                            size.  Either one alone is not enough\n"
+"                            screen pixels tall.  Every sample is the\n"
+"                            same size when the N in N:1 is a whole\n"
+"                            number and *either* the cell divides by\n"
+"                            the backend's grid *or* N is a multiple\n"
+"                            of it -- 3, 6 or 9 for sextant, 2, 4 or\n"
+"                            6 for quadrant and ansi.  The second\n"
+"                            needs no change of font at all: a sample\n"
+"                            covering a whole cell takes every band\n"
+"                            exactly once, however uneven they are, so\n"
+"                            :zoom 3:1 is even on a cell of any\n"
+"                            height.  That is the one to reach for\n"
+"                            first, because it is one command\n"
 "    nothing at all          :gfx quadrant, which draws everywhere\n"
 "    three or four colours   sixteen-colour terminal; see Colours below\n"
 "    softer than the screen  see Cell size below\n"

@@ -461,16 +461,47 @@ on a twenty-pixel cell at 1.5 rows per sample they give 6–14** — neighbourin
 samples drawn at more than twice each other's height, in a pattern that
 repeats with the beat of the two grids.
 
-That is what "looks funny at certain zoom levels" is, quantitatively. It is
-also why the two remedies have to be applied together: **only the four cells
-in bold are exact**, and each needs a cell the grid divides *and* a whole
-number in the `N:1`.
+That is what "looks funny at certain zoom levels" is, quantitatively.
 
-`test_a_sample_is_the_same_height_everywhere` pins it, and pins the converse
-too — every combination that is missing either condition is required to be
-uneven. Without that second half the test would pass just as well if the
-spread were zero everywhere, which is the failure mode this file keeps
-returning to: a check that is satisfied by measuring nothing.
+#### The rule, corrected by a failing check
+
+The obvious reading of the table above — "both remedies have to be applied
+together" — is wrong, and the test that was written to assert it found so.
+It required that anything without a dividing cell must be uneven, and a 1×2
+split of a **21-pixel cell at two rows per sample came out exactly even** and
+failed.
+
+The assertion was wrong, not the program. Two rows of a 1×2 grid is one whole
+character cell, so the sample takes the 11 and the 10 both, every time: 21
+pixels however the eleven and the ten fall. The real rule is
+
+> every sample is the same height when the rows per sample is a whole number,
+> and **either** the cell divides by the subdivision **or** the rows per
+> sample is a multiple of it.
+
+The second clause is the useful one, and it had been missed. It says the
+unevenness cancels at 3, 6, 9 rows per sample in sextant and at 2, 4, 6 in
+ansi and quadrant **whatever the font is doing** — which turns a remedy that
+needed the font changed into one reachable with a single command. On the
+20-pixel cell that has run through this whole investigation, three rows per
+sample gives every sample exactly 20 pixels.
+
+`test_a_sample_is_the_same_height_everywhere` now checks the rule as a
+prediction over 72 combinations — two subdivisions, six cell heights, six
+ratios — and requires it to be right in both directions, 40 exact and 32 not.
+It also checks the two clauses separately, because a rule with an "or" in it
+can be satisfied by the wrong half: a 20-pixel cell never divides by three,
+so an exact picture there is the second clause alone.
+
+#### And `:zoom` now reads what the status line writes
+
+The zooms that are exact are whole numbers of pixels per sample, which is
+what `N:1` says and what `1/N` does not — and 3:1 is a third, which nobody
+types accurately. `:zoom 3:1` works, as do `1:4` and the plain number.
+
+A colon commits to the ratio reading. Falling back to the plain parser when
+it failed took `zoom 3:0` as a scale of three, which is a silent answer to a
+question nobody asked.
 
 ### The part that really does depend on the zoom
 

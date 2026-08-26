@@ -1782,8 +1782,32 @@ static int cmd_move(sc_app *a, const char *verb, const char *rest)
             handle_char(a, what[1] == 'n' ? '=' : '-', 0);
             return 0;
         }
+        /* "3:1" as well as "0.3333", because the status line prints the
+           first and a command line that cannot read back what the display
+           writes is two languages where the project claims one.  It matters
+           more than tidiness here: the zooms that draw every sample the same
+           height are whole numbers of pixels per sample, which is exactly
+           what N:1 says and what 1/N does not -- and 3:1 is a third, which
+           nobody types accurately. */
+        if (strchr(rest, ':')) {
+            double A, B;
+
+            /* A colon commits to the ratio reading.  Falling back to the
+               plain number when it does not parse took "3:0" as a scale of
+               three, which is a silent answer to a question nobody asked. */
+            if (sscanf(rest, "%lf : %lf", &A, &B) != 2 || A <= 0 || B <= 0) {
+                status(a, "usage: zoom N:1 or 1:N, with both above zero");
+                return -1;
+            }
+            a->view.scale = B / A;
+            after_move(a);
+            if (a->view.scale != B / A)
+                status(a, "zoom %g:%g is out of range; using %g:1",
+                       A, B, 1.0 / a->view.scale);
+            return 0;
+        }
         if (parse_double(rest, &z) != 0 || z <= 0) {
-            status(a, "usage: zoom SCALE, or zoom in|out [STEPS]");
+            status(a, "usage: zoom SCALE or N:1, or zoom in|out [STEPS]");
             return -1;
         }
         a->view.scale = z;

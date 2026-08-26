@@ -4766,49 +4766,81 @@ static int screen_height_spread(int cell_h, int parts, double scale,
 
 static void test_a_sample_is_the_same_height_everywhere(void)
 {
-    /* Cell heights that divide by three and that do not, against ratios that
-       are whole numbers of rows per sample and that are not. */
-    static const int CELLS[] = { 24, 18, 20, 22 };
-    static const double SCALES[] = { 0.5, 0.25, 0.6667, 0.4 };
+    /* The rule, which is not the one this file started with.
+     *
+     * A sample's height on screen is the sum of the bands of the framebuffer
+     * rows it covers, and the bands repeat with the period of the character
+     * cell.  So every sample is the same height exactly when
+     *
+     *     the rows per sample is a whole number, and either
+     *         the cell divides by the subdivision -- all bands equal -- or
+     *         the rows per sample is a multiple of the subdivision, so each
+     *         sample covers a whole number of cells and takes every band
+     *         exactly as often as its neighbours does.
+     *
+     * The second clause was missed at first and it is the useful one.  It
+     * says the unevenness cancels at 3, 6, 9 rows per sample in sextant and
+     * at 2, 4, 6 in ansi *whatever the font is doing* -- 21 pixels of an odd
+     * cell split 11/10 is 21 pixels however the eleven and the ten fall.
+     * That turns a remedy that needed the font changed into one reachable
+     * with :zoom, which is the difference between advice a user can take and
+     * advice they cannot.
+     *
+     * It was found by a failing check.  This test asserted that anything
+     * without a dividing cell must be uneven, and 1x2 with a 21-pixel cell
+     * at two rows per sample came out exactly even and failed it.  The
+     * assertion was wrong, not the program.
+     */
+    static const int PARTS[] = { 2, 3 };
+    static const int CELLS[] = { 24, 18, 20, 21, 22, 43 };
+    static const double SCALES[] = {
+        0.5, 0.25, 1.0 / 3.0, 1.0 / 6.0, 0.6667, 0.4
+    };
+    const int NP = (int)(sizeof PARTS / sizeof PARTS[0]);
     const int NC = (int)(sizeof CELLS / sizeof CELLS[0]);
     const int NS = (int)(sizeof SCALES / sizeof SCALES[0]);
-    int c, s, both = 0, either = 0;
+    int p, c, s, even = 0, uneven = 0;
 
     sc_test_group("a sample is the same height everywhere");
 
-    printf("  %-6s %-8s %-10s %s\n", "cell", "rows/px", "heights", "spread");
+    for (p = 0; p < NP; p++)
     for (c = 0; c < NC; c++)
     for (s = 0; s < NS; s++) {
         double per = 1.0 / SCALES[s];
+        int    k = (int)floor(per + 0.5);
         int    lo = 0, hi = 0, n;
-        int    cell_ok = CELLS[c] % 3 == 0;
-        int    zoom_ok = fabs(per - floor(per + 0.5)) < 1e-9;
+        int    whole = fabs(per - (double)k) < 1e-9;
+        int    want_even = whole && (CELLS[c] % PARTS[p] == 0 ||
+                                     k % PARTS[p] == 0);
 
-        n = screen_height_spread(CELLS[c], 3, SCALES[s], &lo, &hi);
-        CHECK(n > 4);
-        printf("  %-6d %-8.2f %2d..%-6d %s%s\n", CELLS[c], per, lo, hi,
-               lo == hi ? "even" : "uneven",
-               cell_ok && zoom_ok ? "   <- both conditions" : "");
-
-        if (cell_ok && zoom_ok) {
-            /* The whole point: both conditions and the picture is exact. */
-            if (lo != hi)
-                printf("    both conditions hold and heights still vary "
-                       "%d..%d\n", lo, hi);
-            CHECK(lo == hi);
-            both++;
-        } else {
-            /* And neither condition alone is enough.  Without this the
-               check above could be passing because the spread is zero
-               everywhere, which would make it measure nothing. */
-            CHECK(lo != hi);
-            either++;
-        }
+        n = screen_height_spread(CELLS[c], PARTS[p], SCALES[s], &lo, &hi);
+        CHECK(n > 3);
+        if ((lo == hi) != want_even)
+            printf("  1x%d cell %d at %.2f rows: %d..%d, wanted %s\n",
+                   PARTS[p], CELLS[c], per, lo, hi,
+                   want_even ? "even" : "uneven");
+        CHECK((lo == hi) == want_even);
+        if (want_even) even++; else uneven++;
     }
 
-    printf("  %d exact, %d not\n", both, either);
-    CHECK(both >= 4);
-    CHECK(either >= 8);
+    printf("  %d combinations exact, %d not, by the rule\n", even, uneven);
+    /* Both halves of the rule have to be exercised, and by enough cases that
+       a rule which happened to be right for one reason could not pass. */
+    CHECK(even >= 20);
+    CHECK(uneven >= 20);
+
+    /* And the two clauses separately, because a rule with an "or" in it can
+       be satisfied by the wrong half.  A twenty-pixel cell never divides by
+       three, so an exact picture there is the second clause alone. */
+    {
+        int lo = 0, hi = 0;
+
+        CHECK(screen_height_spread(20, 3, 1.0 / 3.0, &lo, &hi) > 3);
+        CHECK(lo == hi);        /* three rows a sample: a whole cell each */
+        CHECK(lo == 20);
+        CHECK(screen_height_spread(20, 3, 0.5, &lo, &hi) > 3);
+        CHECK(lo != hi);        /* two rows a sample: 13 and 14 */
+    }
 }
 
 /* The status line names the scale the way everybody writes one.
@@ -4866,6 +4898,46 @@ static void test_the_scale_reads_the_way_it_is_written(void)
            a line reading 1:0.5 would contain neither an error nor the
            answer. */
         CHECK(strstr(line, "1:0.") == NULL);
+    }
+
+    /* And the command reads back what the line writes.
+     *
+       The zooms that draw every sample the same height are whole numbers of
+       pixels per sample, which is what N:1 says; 3:1 is a third and nobody
+       types a third accurately.  So the form the status prints is a form
+       :zoom accepts, and this checks the round trip rather than the parser:
+       set it by ratio, read it off the line. */
+    {
+        static const struct { const char *cmd, *shows; double scale; } R[] = {
+            { "zoom 3:1",    "3:1",    1.0 / 3.0 },
+            { "zoom 6:1",    "6:1",    1.0 / 6.0 },
+            { "zoom 2:1",    "2:1",    0.5       },
+            { "zoom 1:4",    "1:4",    4.0       },
+        };
+        const int NR = (int)(sizeof R / sizeof R[0]);
+        int k;
+
+        for (k = 0; k < NR; k++) {
+            CHECK(sc_app_command(&a, R[k].cmd) == 0);
+            if (fabs(a.view.scale - R[k].scale) > R[k].scale * 1e-12)
+                printf("  %s gave scale %.17g, wanted %.17g\n", R[k].cmd,
+                       a.view.scale, R[k].scale);
+            CHECK(fabs(a.view.scale - R[k].scale) <= R[k].scale * 1e-12);
+            draw_frame(&a);
+            status_text(&a, line, (int)sizeof line, 1, 200);
+            if (!strstr(line, R[k].shows))
+                printf("  %s then the line says \"%s\", wanted \"%s\"\n",
+                       R[k].cmd, line, R[k].shows);
+            CHECK(strstr(line, R[k].shows) != NULL);
+        }
+
+        /* Nonsense is refused rather than taken as a number: "3:0" is not a
+           scale and neither is "3:" -- and a bare number still works, which
+           is the half a new form is most likely to break. */
+        CHECK(sc_app_command(&a, "zoom 3:0") != 0);
+        CHECK(sc_app_command(&a, "zoom 0:3") != 0);
+        CHECK(sc_app_command(&a, "zoom 0.5") == 0);
+        CHECK(a.view.scale == 0.5);
     }
 
     sc_app_close(&a);
