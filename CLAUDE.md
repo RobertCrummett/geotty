@@ -145,10 +145,11 @@ the format readers, the text-mosaic encoder, and the documentation-checking
 tools. These have been through several rounds of being wrong and have the
 measurements written down beside them.
 
-**Recently changed and therefore least proven.** Sessions and buffers —
-`:w`/`:wq`/`:q!`, the session file as replayed commands, whole workspaces
-parked and swapped with one coordinate system each — are the newest thing
-in the program, hours old at this writing; each is held by a round-trip
+**Recently changed and therefore least proven.** Sessions, buffers and
+stacked layers — `:w`/`:wq`/`:q!`, the session file as replayed commands,
+whole workspaces parked and swapped with one coordinate system each, and
+`:layers` drawing every dataset at once through its own colours — are the
+newest thing in the program, hours old at this writing; each is held by a round-trip
 fixed point, key-driven tests and a mutation file whose every mutation is
 caught, but none has been through a week of real use.  Behind them, the
 state machinery around the difference — what it borrows, what the slots

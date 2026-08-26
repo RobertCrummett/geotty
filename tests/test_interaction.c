@@ -9536,6 +9536,156 @@ static void test_buffers(void)
     remove(TMPFILE3);
 }
 
+/* Layers: every dataset drawn at once, stacked, each through its own
+ * colours.  The assertions are differential -- order changes the overlap
+ * and only the overlap; hiding the top restores exactly the picture the
+ * bottom draws alone -- because the exact colour of a resampled pixel is
+ * the renderer's business, and what the stack promises is who wins where. */
+static void test_layers(void)
+{
+    sc_app a;
+    sc_app_config cfg;
+    char   err[512] = {0};
+    size_t at_both, at_bottom;
+    uint8_t before[3], after[3], solo[3];
+
+    sc_test_group("layers");
+
+    /* The bottom covers twice the ground; the top overlaps its east half.
+       Same 50 m grid, same system, by construction. */
+    write_ramp_at(TMPFILE, 128, 128, 100000.0, 200000.0, 50.0);
+    write_ramp_at(TMPFILE2, 64, 64, 103200.0, 200000.0, 50.0);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[cfg.npaths++] = TMPFILE;
+    cfg.paths[cfg.npaths++] = TMPFILE2;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+    CHECK(sc_app_command(&a, "ds 1") == 0);
+    keys(&a, "gg");
+
+    /* Screen pixels for one place both layers cover and one only the
+       bottom does, through the active (bottom) dataset's transform. */
+    {
+        sc_geotransform inv;
+        double rx, ry, sx, sy;
+
+        CHECK(sc_gt_invert(&a.raster->gt, &inv) == 0);
+        sc_gt_apply(&inv, 104000.0, 199000.0, &rx, &ry);   /* in both   */
+        sc_view_to_screen(&a.view, rx, ry, &sx, &sy);
+        at_both = (size_t)((int)sy * a.img.w + (int)sx);
+        sc_gt_apply(&inv, 101000.0, 199000.0, &rx, &ry);   /* bottom only */
+        sc_view_to_screen(&a.view, rx, ry, &sx, &sy);
+        at_bottom = (size_t)((int)sy * a.img.w + (int)sx);
+    }
+
+    /* Give the top its own colours, stack, and read the two pixels. */
+    CHECK(sc_app_command(&a, "ds 2") == 0);
+    CHECK(sc_app_command(&a, "cmap magma") == 0);
+    CHECK(sc_app_command(&a, "ds 1") == 0);
+    CHECK(sc_app_command(&a, "layers on") == 0);
+    CHECK(a.stack == 1);
+    sc_app_render(&a);
+    memcpy(before, a.img.rgb + at_both * 3, 3);
+    memcpy(solo,   a.img.rgb + at_bottom * 3, 3);
+    CHECK(a.img.have[at_both] && a.img.have[at_bottom]);
+
+    /* Restyling the top layer changes the overlap and only the overlap:
+       per-layer colours, applied to the layer that owns the pixel. */
+    CHECK(sc_app_command(&a, "ds 2") == 0);
+    CHECK(sc_app_command(&a, "cmap turbo") == 0);
+    CHECK(sc_app_command(&a, "ds 1") == 0);
+    sc_app_render(&a);
+    CHECK(memcmp(a.img.rgb + at_both * 3, before, 3) != 0);
+    CHECK(memcmp(a.img.rgb + at_bottom * 3, solo, 3) == 0);
+    memcpy(before, a.img.rgb + at_both * 3, 3);
+
+    /* Order decides who wins where they overlap: the bottom sent to the
+       top takes the pixel; where only it reaches, nothing moves. */
+    CHECK(sc_app_command(&a, "layers top") == 0);
+    CHECK(a.cur == 1);                 /* the active layer moved with it */
+    sc_app_render(&a);
+    CHECK(memcmp(a.img.rgb + at_both * 3, before, 3) != 0);
+    CHECK(memcmp(a.img.rgb + at_bottom * 3, solo, 3) == 0);
+    memcpy(after, a.img.rgb + at_both * 3, 3);
+    CHECK(sc_app_command(&a, "layers bottom") == 0);
+    CHECK(a.cur == 0);
+    sc_app_render(&a);
+    CHECK(memcmp(a.img.rgb + at_both * 3, before, 3) == 0);
+
+    /* A hidden top shows the bottom through, exactly: the stacked picture
+       with one shown layer is the single-dataset picture. */
+    CHECK(sc_app_command(&a, "ds 2") == 0);
+    CHECK(sc_app_command(&a, "layers hide") == 0);
+    CHECK(sc_app_command(&a, "ds 1") == 0);
+    sc_app_render(&a);
+    CHECK(memcmp(a.img.rgb + at_both * 3, a.img.rgb + at_both * 3, 3) == 0);
+    {
+        static uint8_t stacked[1 << 20];
+        size_t n = (size_t)a.img.w * a.img.h * 3;
+
+        CHECK(n <= sizeof stacked);
+        memcpy(stacked, a.img.rgb, n);
+        CHECK(sc_app_command(&a, "layers off") == 0);
+        sc_app_render(&a);
+        CHECK(memcmp(stacked, a.img.rgb, n) == 0);
+    }
+    CHECK(sc_app_command(&a, "ds 2") == 0);
+    CHECK(sc_app_command(&a, "layers show") == 0);
+    CHECK(sc_app_command(&a, "ds 1") == 0);
+
+    /* Reordering renumbers what the undo stacks pair settings with, so
+       they empty -- the :open and :close rule. */
+    CHECK(sc_app_command(&a, "layers on") == 0);
+    keys(&a, ":cmap viridis\r");
+    CHECK(a.n_undo > 0);
+    CHECK(sc_app_command(&a, "layers top") == 0);
+    CHECK(a.n_undo == 0 && a.n_redo == 0);
+    CHECK(sc_app_command(&a, "layers bottom") == 0);
+
+    /* Exclusive with the pairwise composites, both ways round. */
+    CHECK(sc_app_command(&a, "swipe on") == 0);
+    CHECK(a.stack == 0 && a.swipe == 1);
+    CHECK(sc_app_command(&a, "layers on") == 0);
+    CHECK(a.stack == 1 && a.swipe == 0);
+
+    /* The stack survives a buffer round trip. */
+    write_ramp(TMPFILE3, 32, 32);
+    CHECK(sc_app_command(&a, "edit " TMPFILE3) == 0);
+    CHECK(a.stack == 0);               /* the new buffer starts plain */
+    keys(&a, "B");
+    CHECK(a.stack == 1);
+    keys(&a, "B");                     /* over to the scratch buffer... */
+    CHECK(sc_app_command(&a, "bdelete!") == 0);
+    CHECK(a.stack == 1);               /* ...which dies, landing us home */
+
+    /* The list is a panel and the flags serialise. */
+    CHECK(sc_app_command(&a, "layers") == 0);
+    CHECK(a.panel == SC_PANEL_HELP && a.help_kind == SC_HELP_LAYERS);
+    keys(&a, "q");
+    {
+        sc_buf t;
+
+        CHECK(sc_app_command(&a, "ds 2") == 0);
+        CHECK(sc_app_command(&a, "layers hide") == 0);
+        memset(&t, 0, sizeof t);
+        sc_session_text(&a, &t);
+        CHECK(strstr((char *)t.data, "layers on") != NULL);
+        CHECK(strstr((char *)t.data, "layers hide") != NULL);
+        sc_buf_free(&t);
+    }
+
+    sc_app_close(&a);
+    remove(TMPFILE2);
+    remove(TMPFILE3);
+}
+
 /* :q asks, :q! does not, :w and :wq settle it. */
 static void test_quit_guards_the_session(void)
 {
@@ -12750,6 +12900,7 @@ void sc_tests_interaction(void)
     test_structure_changes_reset_what_names_positions();
     test_session_round_trip();
     test_buffers();
+    test_layers();
     test_quit_guards_the_session();
     test_ternary();
     test_open_close();

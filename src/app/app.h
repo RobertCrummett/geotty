@@ -207,7 +207,7 @@ typedef struct {
     struct {
         const sc_colormap *cmap;
         double vmin, vmax, clip_lo, clip_hi;
-        int    invert, readout_latlon, kind, dist;
+        int    invert, readout_latlon, kind, dist, shown;
         uint8_t tf[SC_CMAP_SIZE];
     } ds[SC_MAX_DATASETS];
 
@@ -217,7 +217,7 @@ typedef struct {
     sc_frame frame;
     int      shade;
     double   shade_az, shade_alt, shade_z;
-    int      colorbar, hist, ternary, diff, swipe;
+    int      colorbar, hist, ternary, diff, swipe, stack;
     double   swipe_at;
 } sc_undo;
 
@@ -265,6 +265,11 @@ typedef struct {
     uint64_t      loaded_size, loaded_time;
     uint64_t      seen_size, seen_time;
     int           gone_said;
+
+    /* Drawn when the layers are stacked.  Nothing else reads it: alone,
+       swiped, differenced or in a ternary, a dataset takes part by
+       position, not by this. */
+    int           shown;
 } sc_dataset;
 
 /* A buffer, in vim's sense: one whole workspace, parked.  A session file is
@@ -292,7 +297,7 @@ typedef struct {
     sc_dataset ds[SC_MAX_DATASETS];
     int        nds, cur;
     sc_view    view;
-    int        colorbar, hist, swipe, diff, ternary;
+    int        colorbar, hist, swipe, diff, ternary, stack;
     double     swipe_at;
     int        contour, contour_index;
     double     contour_base, contour_interval;
@@ -338,7 +343,7 @@ typedef struct {
     /* What the panel is showing, which decides how to redraw it after a
        resize -- the text has to be generated again at the new width. */
     enum { SC_HELP_INDEX = 0, SC_HELP_TOPIC, SC_HELP_MESSAGES,
-           SC_HELP_STATS, SC_HELP_BUFFERS } help_kind;
+           SC_HELP_STATS, SC_HELP_BUFFERS, SC_HELP_LAYERS } help_kind;
 
     /* Every status message, kept.  The status line shows one at a time and
        loses it on the next keystroke; a message you did not read is the one
@@ -378,6 +383,12 @@ typedef struct {
      * them. */
     int           ternary;
     float        *tbuf;
+    /* Stacked layers: every shown dataset drawn bottom to top, each
+       through its own colours, each contributing only where it has a
+       reading.  Exclusive with swipe, diff and ternary, like they are
+       with each other; the draw order is the ds[] order, which :layers
+       up and friends permute. */
+    int           stack;
     /* Contours, a coordinate grid, and the frame the grid is drawn on.
      *
      * The frame is here rather than inside the grid because it is not the

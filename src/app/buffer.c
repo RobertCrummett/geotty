@@ -55,6 +55,7 @@ static void park(sc_app *a)
     b->swipe_at = a->swipe_at;
     b->diff = a->diff;
     b->ternary = a->ternary;
+    b->stack = a->stack;
     b->contour = a->contour;
     b->contour_index = a->contour_index;
     b->contour_base = a->contour_base;
@@ -112,6 +113,7 @@ static void reset_workspace(sc_app *a)
     a->swipe_at = 0.0;
     a->diff = 0;
     a->ternary = 0;
+    a->stack = 0;
     a->contour = 0;
     a->contour_index = 0;
     a->contour_base = 0.0;
@@ -173,6 +175,7 @@ static void unpark(sc_app *a, int to)
     a->swipe_at = b->swipe_at;
     a->diff = b->diff;
     a->ternary = b->ternary;
+    a->stack = b->stack;
     a->contour = b->contour;
     a->contour_index = b->contour_index;
     a->contour_base = b->contour_base;

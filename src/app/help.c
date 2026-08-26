@@ -65,6 +65,8 @@ static const sc_cmd_doc CMDS[] = {
 {"diff",  2, "[on|off]",    "show one dataset minus the next",        ":diff"},
 {"ternary", 1, "[on|off]",  "three datasets as one colour image",
                             ":ter on"},
+{"layers", 2, "[SETTING]",  "every dataset drawn, stacked  (:h layers)",
+                            ":la on"},
 {"hillshade", 3, "[on|off|grey]",
                             "light the surface from a low sun -- s",
                             ":hil az 45"},
@@ -643,10 +645,10 @@ static const sc_help_topic TOPICS[] = {
 "as a solid block, and the status line says so while it is refused.  Zoom\n"
 "in, or name a wider interval; :contour auto always names one that works.\n"
 "\n"
-"Contours follow one surface, so they are not drawn on a ternary image or\n"
-"either side of a swipe: three channels at once and two datasets at once\n"
-"are more than one surface, and a line over them would belong to none of\n"
-"them in particular.  A difference is one surface and is contoured.\n"
+"Contours follow one surface, so they are not drawn on a ternary image,\n"
+"either side of a swipe, or stacked layers: more than one surface at\n"
+"once, and a line over them would belong to none in particular.  A\n"
+"difference is one surface and is contoured.\n"
 "\n"
 "    rv --render fig.png --cmd \"contour 25\" survey.rvr\n"
 "    rv --render fig.png --cmd \"contour base 0 | contour index 5\" survey.rvr\n"
@@ -1010,9 +1012,39 @@ static const sc_help_topic TOPICS[] = {
 "zoom, the colour scale, the overlays, which dataset is showing.  What it\n"
 "does not cover is the datasets themselves -- :open, :close and :band are\n"
 "structural, each owning a reader and a cache, and putting one back is not\n"
-"a matter of remembering numbers.  Session machinery -- :cell, :gfx,\n"
-":colors, :log -- is not the picture and is not covered either.  Nothing\n"
-"undoes :q.\n"},
+"a matter of remembering numbers, and :layers up and friends renumber\n"
+"them, which empties the stacks the same way.  Session machinery --\n"
+":cell, :gfx, :colors, :log -- is not the picture and is not covered\n"
+"either.  Nothing undoes :q.\n"},
+
+{"layers", 3, "Layers: datasets stacked in one picture",
+"Datasets in a buffer usually take turns -- tab flips, swipe and diff\n"
+"compare two.  :layers draws them all at once instead, stacked bottom\n"
+"to top, each through its own colormap, range, spread and inversion,\n"
+"each contributing only where it has a reading -- outside a survey and\n"
+"in its nodata holes, the layers beneath show through.\n"
+"\n"
+"    :la on              stack every dataset; :la off, one at a time\n"
+"    tab                 pick the active layer, exactly as always\n"
+"    :la up  :la down    move the active layer through the draw order\n"
+"    :la top :la bottom  send it to either end\n"
+"    :la hide  :la show  keep a layer without drawing it\n"
+"    :layers             the list: order, colours, %% marks the active\n"
+"\n"
+"The active layer is the current dataset -- one idea, not two.  The\n"
+"status line names it, the readout answers from it, the colour bar and\n"
+"histogram describe it, and every colour command works on it, which is\n"
+"how one layer is restyled inside the stack.  The draw order is the\n"
+"dataset order, so :ds numbers, the list, and the stack always agree,\n"
+"and a session file carries the order in its open lines.\n"
+"\n"
+"Everything stacked shares the buffer's one coordinate system, which is\n"
+"what makes a pixel the same ground in every layer  (:h buffers).\n"
+"Contours and hillshade stay off while stacked -- n layers are n\n"
+"surfaces, the same rule as ternary -- and reordering clears the undo\n"
+"stacks, since their snapshots pair settings with positions.\n"
+"\n"
+"    rv --render fig.png --cmd \"layers on\" k.rvr th.rvr u.rvr\n"},
 
 {"buffers", 1, "Buffers: several sessions at once",
 "A buffer is a session alive: one arrangement of datasets, view,\n"

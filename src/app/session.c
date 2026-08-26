@@ -98,13 +98,17 @@ void sc_session_text(sc_app *a, sc_buf *out)
             sc_buf_printf(out, "spread equal\n");
         sc_buf_printf(out, "range %.17g %.17g\n", d->vmin, d->vmax);
         if (d->readout_latlon) sc_buf_printf(out, "crs latlon\n");
+        if (!d->shown) sc_buf_printf(out, "layers hide\n");
     }
     if (a->nds > 1) sc_buf_printf(out, "ds %d\n", a->cur + 1);
 
     /* At most one of these is on; each clears the others.  The difference
        borrows its colormap and symmetric range, so the range written after
-       it is the live borrowed one, which is what the screen showed. */
-    if (a->ternary)    sc_buf_printf(out, "ternary on\n");
+       it is the live borrowed one, which is what the screen showed.  The
+       draw order needs no line of its own: the open lines are the ds[]
+       order, which is the stack. */
+    if (a->stack)      sc_buf_printf(out, "layers on\n");
+    else if (a->ternary) sc_buf_printf(out, "ternary on\n");
     else if (a->diff) {
         sc_buf_printf(out, "diff on\n");
         sc_buf_printf(out, "range %.17g %.17g\n", a->vmin, a->vmax);

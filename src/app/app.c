@@ -558,6 +558,7 @@ void init_slot(sc_app *a, int i)
     a->cur = i;
     a->raster = a->ds[i].raster;
     a->cache = a->ds[i].cache;
+    a->ds[i].shown = 1;              /* a fresh layer is a drawn layer */
     a->invert = 0;
     a->readout_latlon = 0;
     a->clip_lo = 2.0;
@@ -1079,7 +1080,9 @@ static void shade_status(sc_app *a)
        key that did nothing. */
     if (!shade_applies(a)) {
         status(a, "hillshade is on but not drawn %s -- it needs one dataset",
-               a->ternary ? "under a ternary image" : "across a swipe");
+               a->ternary ? "under a ternary image"
+             : a->stack   ? "under stacked layers"
+                          : "across a swipe");
         return;
     }
     /* Short because it has to fit the window it is read in.  This said
@@ -1617,6 +1620,7 @@ static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
         }
         if (a->diff) sc_app_command(a, "diff off");
         if (a->ternary) sc_app_command(a, "ternary off");
+        a->stack = 0;
         want = on_off(rest, a->swipe);
         if (want >= 0) a->swipe = want;
         else {
@@ -1760,6 +1764,7 @@ static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
             a->diff = 1;
             a->swipe = 0;
             a->ternary = 0;
+            a->stack = 0;
             borrow_diff(a);
             status(a, "difference: %s minus %s   (zero is the middle colour)",
                    a->ds[a->cur].raster->name,
@@ -2267,6 +2272,94 @@ static int cmd_select(sc_app *a, const char *verb, const char *rest)
    in its original order, so this moved code rather than rearranging it. */
 static int cmd_picture(sc_app *a, const char *verb, const char *rest)
 {
+    if (strcmp(verb, "layers") == 0) {
+        int want;
+
+        /* Bare, the list: which layers, in what order, drawn how -- the
+           question the other composites answer on the status line, but a
+           stack of sixteen does not fit one. */
+        if (!*rest) {
+            a->help_which = NULL;
+            a->help_kind = SC_HELP_LAYERS;
+            a->help_top = 0;
+            render_help(a);
+            a->panel = SC_PANEL_HELP;
+            a->dirty = 1;
+            return 0;
+        }
+        if (strcmp(rest, "hide") == 0 || strcmp(rest, "show") == 0) {
+            a->ds[a->cur].shown = rest[0] == 's';
+            a->dirty = 1;
+            status(a, a->ds[a->cur].shown
+                   ? "layer %d shown"
+                   : "layer %d hidden -- still active; tab moves on",
+                   a->cur + 1);
+            return 0;
+        }
+        if (strcmp(rest, "up") == 0 || strcmp(rest, "down") == 0 ||
+            strcmp(rest, "top") == 0 || strcmp(rest, "bottom") == 0) {
+            int from = a->cur, to;
+
+            if (rest[0] == 'u')      to = from + 1 < a->nds ? from + 1 : from;
+            else if (rest[0] == 'd') to = from > 0 ? from - 1 : from;
+            else if (rest[0] == 't') to = a->nds - 1;
+            else                     to = 0;
+            if (to == from) {
+                status(a, "layer %d is already at the %s", from + 1,
+                       from == 0 ? "bottom" : "top");
+                return 0;
+            }
+            save_dataset(a);
+            {
+                sc_dataset moved = a->ds[from];
+
+                if (to > from)
+                    memmove(&a->ds[from], &a->ds[from + 1],
+                            (size_t)(to - from) * sizeof a->ds[0]);
+                else
+                    memmove(&a->ds[to + 1], &a->ds[to],
+                            (size_t)(from - to) * sizeof a->ds[0]);
+                a->ds[to] = moved;
+                a->cur = to;
+            }
+            /* The undo stacks pair settings with positions and the
+               positions just changed meaning -- the :open and :close rule
+               again.  A difference pairs by position too, so it re-dresses
+               for whatever is next now. */
+            a->n_undo = a->n_redo = 0;
+            if (a->diff) borrow_diff(a);
+            a->dirty = 1;
+            status(a, "layer %d of %d%s", a->cur + 1, a->nds,
+                   a->cur == a->nds - 1 ? "  (top)"
+                 : a->cur == 0          ? "  (bottom)" : "");
+            return 0;
+        }
+        if (a->nds < 2 && strcmp(rest, "off") != 0) {
+            status(a, "stacked layers need two datasets open");
+            return -1;
+        }
+        want = on_off(rest, a->stack);
+        if (want < 0) {
+            status(a, "layers [on|off|up|down|top|bottom|hide|show]");
+            return -1;
+        }
+        if (want == a->stack) return 0;
+        a->stack = want;
+        if (want) {
+            /* Exclusive with the pairwise composites, as they are with
+               each other: a stack is every dataset at once, and a swipe
+               or a difference is a statement about exactly two. */
+            a->swipe = 0;
+            a->ternary = 0;
+            if (a->diff) { a->diff = 0; load_dataset(a); }
+            status(a, "layers stacked, %d of them -- tab picks the active "
+                      "one   (:h layers)", a->nds);
+        } else {
+            status(a, "layers off -- one dataset at a time again");
+        }
+        a->dirty = 1;
+        return 0;
+    }
     if (strcmp(verb, "ternary") == 0) {
         int want = on_off(rest, a->ternary);
 
@@ -2295,6 +2388,7 @@ static int cmd_picture(sc_app *a, const char *verb, const char *rest)
             a->ternary = 1;
             a->diff = 0;
             a->swipe = 0;
+            a->stack = 0;
             status(a, "ternary: %s red, %s green, %s blue   "
                       "(tab picks a channel, a stretches it)",
                    a->ds[0].raster->name, a->ds[1].raster->name,
@@ -3878,6 +3972,7 @@ static void undo_capture(sc_app *a, sc_undo *u)
         u->ds[i].readout_latlon = a->ds[i].readout_latlon;
         u->ds[i].kind           = (int)a->ds[i].kind;
         u->ds[i].dist           = (int)a->ds[i].dist;
+        u->ds[i].shown          = a->ds[i].shown;
         memcpy(u->ds[i].tf, a->ds[i].tf, sizeof u->ds[i].tf);
     }
     u->contour          = a->contour;
@@ -3898,6 +3993,7 @@ static void undo_capture(sc_app *a, sc_undo *u)
     u->colorbar         = a->colorbar;
     u->hist             = a->hist;
     u->ternary          = a->ternary;
+    u->stack            = a->stack;
     u->diff             = a->diff;
     u->swipe            = a->swipe;
     u->swipe_at         = a->swipe_at;
@@ -3917,6 +4013,7 @@ static void undo_apply(sc_app *a, const sc_undo *u)
         a->ds[i].readout_latlon = u->ds[i].readout_latlon;
         a->ds[i].kind           = (sc_kind)u->ds[i].kind;
         a->ds[i].dist           = (sc_dist)u->ds[i].dist;
+        a->ds[i].shown          = u->ds[i].shown;
         memcpy(a->ds[i].tf, u->ds[i].tf, sizeof a->ds[i].tf);
     }
     /* Only if it still exists.  A dataset can be closed after the snapshot
@@ -3944,6 +4041,7 @@ static void undo_apply(sc_app *a, const sc_undo *u)
     a->colorbar         = u->colorbar;
     a->hist             = u->hist;
     a->ternary          = u->ternary;
+    a->stack            = u->stack;
     a->diff             = u->diff;
     a->swipe            = u->swipe;
     a->swipe_at         = u->swipe_at;

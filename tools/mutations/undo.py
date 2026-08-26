@@ -30,6 +30,11 @@ MUTATIONS = [
         a->n_undo = a->n_redo = 0;''',
      '''        leave_composites(a);'''),
 
+    ('the stacks kept across a layer reorder',
+     '''            a->n_undo = a->n_redo = 0;
+            if (a->diff) borrow_diff(a);''',
+     '''            if (a->diff) borrow_diff(a);'''),
+
     ('undo lands in a difference undressed',
      '''    /* Landing in a difference: the live fields were just loaded from the
        slot, which holds the dataset's own presentation on purpose, so the

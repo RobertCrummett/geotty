@@ -11,6 +11,10 @@ MUTATIONS = [
      '    b->contour = a->contour;\n',
      ''),
 
+    ('the stack left behind on park',
+     '    b->stack = a->stack;\n',
+     ''),
+
     ('the marks left behind on park',
      '    memcpy(b->marks, a->marks, sizeof b->marks);\n',
      ''),

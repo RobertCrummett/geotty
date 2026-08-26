@@ -539,7 +539,8 @@ int help_is_live(const sc_app *a)
 {
     return a->help_kind == SC_HELP_STATS ||
            a->help_kind == SC_HELP_MESSAGES ||
-           a->help_kind == SC_HELP_BUFFERS;
+           a->help_kind == SC_HELP_BUFFERS ||
+           a->help_kind == SC_HELP_LAYERS;
 }
 
 void render_help(sc_app *a)
@@ -579,6 +580,30 @@ void render_help(sc_app *a)
         }
         sc_buf_printf(&raw, "\n  :bu N switches, B flips, :e FILE opens, "
                             ":bd closes   (:h buffers)\n");
+    } else if (a->help_kind == SC_HELP_LAYERS) {
+        /* Top of the stack first, because that is what covers what: the
+           list reads the way the picture is layered.  % is the active
+           layer -- the one the readout, the colour bar and the commands
+           answer for -- vim's own mark for "this one". */
+        int i;
+
+        save_dataset(a);
+        sc_buf_printf(&raw, "  Layers   (top of the stack first; %% is "
+                            "active)\n\n");
+        for (i = a->nds - 1; i >= 0; i--) {
+            const sc_dataset *d = &a->ds[i];
+
+            sc_buf_printf(&raw, "  %2d %c %-28s %-10s %.6g .. %.6g%s\n",
+                          i + 1,
+                          i == a->cur ? '%' : ' ',
+                          d->raster->name,
+                          d->cmap->name, d->vmin, d->vmax,
+                          d->shown ? "" : "   hidden");
+        }
+        sc_buf_printf(&raw, "\n  %s   (:h layers)\n",
+                      a->stack ? "stacked -- drawn bottom to top"
+                               : "not stacked -- :layers on draws them "
+                                 "together");
     } else if (a->help_kind == SC_HELP_MESSAGES) {
         int first = a->nmsg > SC_NMSG ? a->nmsg - SC_NMSG : 0;
 
@@ -2136,6 +2161,75 @@ static void render_ternary(sc_app *a, const sc_render_opts *base)
     sc_render_ternary(&a->img, ch, base);
 }
 
+/* Every shown dataset, bottom to top, each through its own colours, each
+ * contributing only where it has a reading.  ternary's per-channel walk,
+ * generalised: the same view relinked into each file's own pixels, so one
+ * framebuffer pixel is one place on the ground in every layer.
+ *
+ * Transparency is the NaN discipline doing a second job: outside a layer,
+ * nodata within it, and tiles still loading are all NaN from
+ * sc_render_values, and a pixel this layer has nothing to say about is
+ * left saying whatever the layers below said.  Nodata-as-transparent is a
+ * choice, and the right one here -- overlapping surveys are stacked to see
+ * data wherever any of them has some, and an opaque hole in the top survey
+ * would punch out exactly the readings the stack exists to show.
+ *
+ * One value buffer, reused per layer, so the cost is one resample and one
+ * colour pass per shown layer and no memory that scales with the count. */
+static void render_stack(sc_app *a, const sc_render_opts *base)
+{
+    size_t n = (size_t)a->img.w * a->img.h, k;
+    int    i;
+
+    ensure_channels(a, n);
+    save_dataset(a);
+
+    for (k = 0; k < n; k++) {
+        a->img.rgb[k * 3 + 0] = base->bg[0];
+        a->img.rgb[k * 3 + 1] = base->bg[1];
+        a->img.rgb[k * 3 + 2] = base->bg[2];
+        a->img.have[k] = 0;
+    }
+
+    for (i = 0; i < a->nds; i++) {
+        const sc_dataset *d = &a->ds[i];
+        sc_view v = a->view;
+
+        if (!d->shown) continue;
+        relink(&v, a->raster, d->raster);
+
+        if (sc_raster_vector(d->raster)) {
+            sc_render_opts o = *base;
+
+            o.cmap = d->cmap;
+            o.vmin = d->vmin;
+            o.vmax = d->vmax;
+            o.invert = d->invert;
+            o.tf = d->dist == SC_DIST_LINEAR ? NULL : d->tf;
+            sc_render_vector(&a->img, d->raster, &v, &o, 0, a->img.w - 1);
+            continue;
+        }
+
+        memset(a->dcov, 0, n);
+        sc_render_values(a->dbuf, a->dcov, a->img.w, a->img.h,
+                         d->cache, d->raster, &v);
+        {
+            double span = d->vmax - d->vmin;
+            double norm = span != 0.0 ? (SC_CMAP_SIZE - 1) / span : 0.0;
+            const uint8_t *tf = d->dist == SC_DIST_LINEAR ? NULL : d->tf;
+
+            for (k = 0; k < n; k++) {
+                float val = a->dbuf[k];
+
+                if (!(val == val)) continue;         /* nothing to say here */
+                sc_render_colour(a->img.rgb + k * 3, d->cmap, (double)val,
+                                 d->vmin, norm, d->invert, tf);
+                a->img.have[k] = 1;
+            }
+        }
+    }
+}
+
 /* The light this frame is lit by: the user's bearing and altitude, and the
    ground geometry worked out from the raster and the view.  The geometry is
    in hillshade.c, with the units reasoning beside it, because it is the same
@@ -2160,6 +2254,7 @@ int shade_applies(const sc_app *a)
     if (!a->shade) return 0;
     if (a->ternary && a->nds > 2) return 0;
     if (a->swipe && a->nds > 1) return 0;
+    if (a->stack && a->nds > 1) return 0;
     return 1;
 }
 
@@ -2255,6 +2350,22 @@ void sc_app_render(sc_app *a)
         draw_marks(a, NULL);
         draw_overlays(a, &o);
         draw_region(a);
+        sc_render_prefetch(a->cache, a->raster, &a->view);
+        a->pending = sc_cache_pending(a->cache);
+        return;
+    }
+    if (a->stack && a->nds > 1) {
+        render_stack(a, &o);
+        /* The outline marks where data of any layer stops; the histogram,
+           the profile, the colour bar and the readout all answer for the
+           active layer, which is what the status line names.  Contours are
+           passed nothing: n layers are n surfaces, ternary's rule again. */
+        sc_render_outline(&a->img, EDGE_RGB);
+        draw_marks(a, NULL);
+        draw_overlays(a, &o);
+        draw_histogram(a);
+        draw_region(a);
+        draw_profile(a);
         sc_render_prefetch(a->cache, a->raster, &a->view);
         a->pending = sc_cache_pending(a->cache);
         return;
