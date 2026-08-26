@@ -14,6 +14,12 @@
 
 typedef struct {
     uint8_t *rgb;      /* w * h * 3, row-major, top-left origin */
+    /* One byte per pixel, non-zero where that pixel is a real sample.  Every
+       renderer here fills it, and it is what sc_render_outline draws from:
+       the boundary of a survey is ragged, so it cannot be got from the
+       dataset's rectangle, and it cannot be got from the colours either --
+       the first entry of the greys colormap is the background colour. */
+    uint8_t *have;     /* w * h                                 */
     int      w, h;
     size_t   cap;
 } sc_image;
@@ -24,8 +30,13 @@ void sc_image_free(sc_image *img);
 typedef struct {
     const sc_colormap *cmap;
     double  vmin, vmax;
-    uint8_t bg[3];          /* outside the dataset                        */
-    uint8_t nodata_rgb[3];  /* inside it, but no value                    */
+    /* Outside the dataset, and inside it with no reading.  The same colour
+       by default, and deliberately: the difference between "no survey here"
+       and "survey here, nothing recorded" is not something a shade of grey
+       can say, and two greys that nearly match read as a mistake.  Where the
+       data stops is said by the outline instead, which draws a line. */
+    uint8_t bg[3];
+    uint8_t nodata_rgb[3];
     uint8_t loading_rgb[3]; /* nothing available at any level yet         */
     int     invert;
 } sc_render_opts;
@@ -95,6 +106,25 @@ typedef struct {
  * same reason a difference against nothing is not zero. */
 void sc_render_ternary(sc_image *img, const sc_ternary_channel ch[3],
                        const sc_render_opts *o);
+
+/* Draws a line of `rgb` around every boundary between sample and no sample,
+   from img->have, which the renderer above has just filled.
+ *
+ * On the empty side, so no reading is covered up by it -- and so the line is
+ * outside the survey rather than eating into its edge.  One pixel wide: the
+ * text backends fit a whole frame into a few hundred pixels, and two would be
+ * a border rather than an edge.
+ *
+ * It draws round interior holes as well as round the outside, because both
+ * are the same statement -- the survey stops here -- and a hole with no line
+ * round it looks like ground that was measured as nothing.  A hole one pixel
+ * across therefore comes out entirely as line, which is the right way round:
+ * the alternative is a hole nobody can see.
+ *
+ * Costs 0.6 ms of a 2640x1419 frame -- 14.3 ms against 13.7, over sixty
+ * frames three times each with the pass in and out.  That is this walk plus
+ * the byte per pixel the renderer now writes to feed it. */
+void sc_render_outline(sc_image *img, const uint8_t rgb[3]);
 
 /* Draws the colour scale into a corner of the framebuffer: the ramp the
    values are being mapped through, so a picture can be read as data rather

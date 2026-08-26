@@ -369,9 +369,14 @@ static const sc_help_topic TOPICS[] = {
 "background: on a linear axis it draws one spike and sixty empty bins, and\n"
 "the tail -- the part being looked at -- is invisible.\n"
 "\n"
-"Nodata is never coloured as if it were a value.  It draws in a flat grey\n"
-"that is deliberately outside every colormap, and it is never averaged into\n"
-"a neighbouring sample when the view is resampled.\n"},
+"Nodata is never coloured as if it were a value.  It draws in black, the\n"
+"same black as ground no survey covers, and it is never averaged into a\n"
+"neighbouring sample when the view is resampled.\n"
+"\n"
+"Where the data stops is drawn as a line instead: white, one pixel wide,\n"
+"round the outside of a survey and round every hole in it.  The two used\n"
+"to be two dark greys six values apart, which the eye reports as a smudge\n"
+"rather than as an edge.  A line can be seen.\n"},
 
 {"inspect", 3, "Reading values and positions",
 "The status line always says what is under the probe: the value there, the\n"

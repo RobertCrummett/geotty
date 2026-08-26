@@ -1205,8 +1205,17 @@ static void render_opts(const sc_app *a, sc_render_opts *o)
     o->vmin = a->vmin;
     o->vmax = a->vmax;
     o->invert = a->invert;
-    o->bg[0] = 16;  o->bg[1] = 16;  o->bg[2] = 20;
-    o->nodata_rgb[0] = 40; o->nodata_rgb[1] = 40; o->nodata_rgb[2] = 46;
+    /* Black, and the same black for a place with no survey and a place in
+       the survey with no reading.  They were two greys six values apart,
+       which is a distinction the eye reports as a smudge rather than as
+       information; where the data stops is drawn as a line instead, which
+       can be seen.  Black rather than dark grey because a colormap has to
+       read against it and every one of them starts dark. */
+    o->bg[0] = 0;  o->bg[1] = 0;  o->bg[2] = 0;
+    o->nodata_rgb[0] = 0; o->nodata_rgb[1] = 0; o->nodata_rgb[2] = 0;
+    /* Not black: this one means "the tiles have not arrived", which is a
+       statement about the program rather than about the ground, and it is
+       worth being able to tell from an empty view. */
     o->loading_rgb[0] = 28; o->loading_rgb[1] = 28; o->loading_rgb[2] = 34;
 }
 
@@ -1456,10 +1465,19 @@ static void render_band(sc_app *a, const sc_dataset *d, int x0, int w,
     sc_image_resize(&a->scratch, w, a->img.h);
     sc_render(&a->scratch, d->cache, d->raster, &v, &o);
 
-    for (y = 0; y < a->img.h; y++)
+    for (y = 0; y < a->img.h; y++) {
         memcpy(a->img.rgb + ((size_t)y * a->img.w + x0) * 3,
                a->scratch.rgb + (size_t)y * w * 3, (size_t)w * 3);
+        /* The mask travels with the pixels, or the outline would be drawn
+           from whichever dataset was rendered into the scratch last. */
+        memcpy(a->img.have + (size_t)y * a->img.w + x0,
+               a->scratch.have + (size_t)y * w, (size_t)w);
+    }
 }
+
+/* White, against every colormap: they are built to read against a dark
+   background and none of them ends here. */
+static const uint8_t EDGE_RGB[3] = { 255, 255, 255 };
 
 /* ---------------------------------------------------------------- drawing */
 
@@ -1862,6 +1880,7 @@ void sc_app_render(sc_app *a)
            contour of one of them drawn over a picture of all three would be
            a line nobody could attribute.  The grid is geometry and applies
            to any picture at all. */
+        sc_render_outline(&a->img, EDGE_RGB);
         draw_marks(a, NULL);
         draw_overlays(a, &o);
         draw_region(a);
@@ -1875,6 +1894,7 @@ void sc_app_render(sc_app *a)
         /* The difference is already a value per framebuffer pixel, so
            shading it costs nothing beyond the light itself. */
         if (shade_applies(a)) apply_shade(a, a->dbuf);
+        sc_render_outline(&a->img, EDGE_RGB);
         draw_marks(a, a->dbuf);
         draw_overlays(a, &o);
         draw_histogram(a);
@@ -1929,6 +1949,7 @@ void sc_app_render(sc_app *a)
             have_values = 1;
         }
     }
+    sc_render_outline(&a->img, EDGE_RGB);
     draw_marks(a, have_values ? a->vbuf : NULL);
     draw_overlays(a, &o);
     draw_histogram(a);

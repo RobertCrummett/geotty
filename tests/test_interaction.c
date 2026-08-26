@@ -2738,29 +2738,58 @@ static void test_terminal_modes_are_balanced(void)
 /* Defined further down, beside the hillshade tests that also want it. */
 static void write_plane_hole(const char *path, int64_t w, int64_t h);
 
+/* Whether a colour is among the ones a frame holds. */
+static int has_colour(const unsigned *seen, int n, unsigned c)
+{
+    int i;
+
+    for (i = 0; i < n; i++) if (seen[i] == c) return 1;
+    return 0;
+}
+
+/* How much of the frame is one colour.  Used where the interesting fact is
+   an area rather than a palette: a shaded plane is one shade everywhere, and
+   at the angles below that shade is an end of the ramp, so what the light
+   changes is how much of the frame is black -- not which colours are in it. */
+static unsigned count_colour(const sc_app *a, unsigned want)
+{
+    size_t   i, n = (size_t)a->img.w * a->img.h;
+    unsigned k = 0;
+
+    for (i = 0; i < n; i++) {
+        unsigned c = ((unsigned)a->img.rgb[i * 3] << 16) |
+                     ((unsigned)a->img.rgb[i * 3 + 1] << 8) |
+                      (unsigned)a->img.rgb[i * 3 + 2];
+        if (c == want) k++;
+    }
+    return k;
+}
+
 /* A difference has to tell empty space from a missing reading.
  *
  * They are the same NaN in a value buffer -- deliberately, because a caller
  * subtracting two rasters wants "outside", "nodata" and "not loaded" treated
- * alike in the arithmetic.  They are not alike in the picture: a place no
- * survey covers is background, and a place a survey covers with nothing
- * recorded there is nodata.  Drawn the same, the margin around a difference
- * reads as two surveys that reached that far and were empty.
+ * alike in the arithmetic.  They are the same colour on screen too, now that
+ * both are black; what tells them apart is the white line drawn where the
+ * data stops, and that line comes from the coverage mask rather than from
+ * the values.
  *
- * Measured before the fix on a real pair: the margin came out (40,40,46),
- * which is the nodata colour, where the ordinary renderer puts (16,16,20).
+ * So this is what it always was -- does the difference renderer still know
+ * which pixels a survey covers -- asked of the thing that now shows it.  A
+ * difference that treated its whole margin as covered would draw the line
+ * round the frame, or not at all, instead of round the survey.
  *
- * Stated against the ordinary renderer rather than against those two numbers.
- * The colours are chosen in one static function this cannot reach, and a test
- * carrying its own copy of them would fail the day somebody retunes the
- * palette -- which is not this bug and would look exactly like it. */
+ * Measured before the original fix on a real pair: the margin came out
+ * (40,40,46), which was then the nodata colour, where the ordinary renderer
+ * put (16,16,20). */
 static void test_diff_margin_is_not_nodata(void)
 {
     sc_app  a;
-    uint8_t bg[3], hole[3];
-    int     x, y, mid, found_bg = 0, found_hole = 0;
+    uint8_t bg[3];
+    int     x, y, mid;
+    int     plain[64], diff[64], nplain = 0, ndiff = 0;
 
-    sc_test_group("empty space and a missing reading are different colours");
+    sc_test_group("a difference outlines the survey, not the frame");
 
     /* Two surveys of the same ground, each with a hole in the middle, so one
        frame holds both kinds of absence at once. */
@@ -2773,30 +2802,33 @@ static void test_diff_margin_is_not_nodata(void)
     sc_image_resize(&a.img, a.view.w, a.view.h);
     mid = a.img.h / 2;
 
-    /* What the ordinary renderer calls empty space, and what it calls a
-       missing reading.  The frame is wider than the square raster, so the
-       left edge is outside it and the centre is the hole. */
+    /* Where the ordinary renderer puts the line, along the middle row.  The
+       frame is wider than the square raster, so that row crosses the empty
+       space, the survey, the hole and out again: four edges. */
     sc_app_render(&a);
     memcpy(bg, a.img.rgb + ((size_t)mid * a.img.w + 0) * 3, 3);
-    memcpy(hole, a.img.rgb + ((size_t)mid * a.img.w + a.img.w / 2) * 3, 3);
-    if (memcmp(bg, hole, 3) == 0)
-        printf("  the fixture gives the same colour for both: %d,%d,%d\n",
-               bg[0], bg[1], bg[2]);
-    CHECK(memcmp(bg, hole, 3) != 0);      /* or this proves nothing */
+    for (x = 0; x < a.img.w && nplain < 64; x++) {
+        const uint8_t *px = a.img.rgb + ((size_t)mid * a.img.w + x) * 3;
+        if (px[0] == 255 && px[1] == 255 && px[2] == 255) plain[nplain++] = x;
+    }
+    if (nplain < 4)
+        printf("  %d edges on the middle row, expected at least four\n",
+               nplain);
+    CHECK(nplain >= 4);                   /* or this proves nothing */
 
-    /* Now the difference, over exactly the same ground. */
+    /* Now the difference, over exactly the same ground: the same coverage,
+       so the same edges in the same columns. */
     CHECK(sc_app_command(&a, "diff on") == 0);
     sc_app_render(&a);
-
-    for (x = 0; x < a.img.w; x++) {
+    for (x = 0; x < a.img.w && ndiff < 64; x++) {
         const uint8_t *px = a.img.rgb + ((size_t)mid * a.img.w + x) * 3;
-        if (memcmp(px, bg, 3) == 0) found_bg = 1;
-        if (memcmp(px, hole, 3) == 0) found_hole = 1;
+        if (px[0] == 255 && px[1] == 255 && px[2] == 255) diff[ndiff++] = x;
     }
-    if (!found_bg)   printf("  no empty space on the middle row\n");
-    if (!found_hole) printf("  no missing reading on the middle row\n");
-    CHECK(found_bg);
-    CHECK(found_hole);
+    if (ndiff != nplain)
+        printf("  %d edges in the difference against %d in the picture\n",
+               ndiff, nplain);
+    CHECK(ndiff == nplain);
+    CHECK(memcmp(plain, diff, (size_t)nplain * sizeof *plain) == 0);
 
     /* And every corner, which cannot be anything but empty space. */
     for (y = 0; y < 2; y++) {
@@ -2808,6 +2840,8 @@ static void test_diff_margin_is_not_nodata(void)
                 printf("  corner %d,%d is %d,%d,%d, not the %d,%d,%d the "
                        "ordinary renderer uses\n", x, y,
                        px[0], px[1], px[2], bg[0], bg[1], bg[2]);
+            /* A corner is as far from the survey as the frame goes, so it is
+               empty space and cannot be on an edge. */
             CHECK(memcmp(px, bg, 3) == 0);
         }
     }
@@ -6736,34 +6770,78 @@ static void test_hillshade(void)
     CHECK(sc_app_command(&a, "hillshade az 315 | hillshade grey") == 0);
     sc_app_render(&a);
 
-    /* Two colours and no more: the plane, lit once, and the hole.  Every
-       boundary in the frame is in this assertion -- the rim of the hole and
-       the edge of the raster both have to come out the same grey as the
-       middle, because on a plane a one-sided difference is the same number
+    /* Two colours and no more, and which two is the whole story of this
+       change.
+     *
+       The plane rises to the south-east, so lit from the north-west it faces
+       away and comes out black -- and black is now also the colour of a
+       reading that is missing and of ground no survey covers.  Those three
+       used to be three greys six values apart, which the eye reports as a
+       smudge; the white line where the data stops is what tells them apart
+       now, and it is why this frame holds two colours rather than one.
+
+       Every boundary in the frame is still in this assertion: the rim of the
+       hole is the only edge, and the plane has to be one flat colour right
+       up to it, because on a plane a one-sided difference is the same number
        as a central one. */
     n = frame_colours(&a, seen, 16);
-    if (n != 2)
-        printf("  %d colours in a frame that should hold two\n", n);
+    if (n != 2) {
+        int q;
+        printf("  %d colours in a frame that should hold two:", n);
+        for (q = 0; q < n && q < 8; q++) printf(" %06x", seen[q]);
+        printf("\n");
+    }
     CHECK(n == 2);
-    CHECK(seen[0] == 0x28282e || seen[1] == 0x28282e);   /* the nodata grey */
-    lit_at_0 = seen[0] == 0x28282e ? seen[1] : seen[0];
+    CHECK(has_colour(seen, n, 0x000000));
+    CHECK(has_colour(seen, n, 0xffffff));
+    /* Almost none of the frame: lit from the north-west this plane faces
+       the light and comes out white, the same white as the line, so the only
+       black left is the inside of the hole. */
+    lit_at_0 = count_colour(&a, 0x000000);
+    CHECK(lit_at_0 < (unsigned)(a.img.w * a.img.h) / 4);
+    CHECK(lit_at_0 > 0);
 
-    /* Turning the light changes the picture.  If it did not, nothing above
-       would be measuring the lighting at all. */
+    /* Turned round, the same plane faces the light.
+     *
+       A plane is one shade everywhere, and at these angles that shade is an
+       end of the ramp: into the light it is 255 and away from it 0, which
+       are the same two values as the line at the edge of the data and the
+       empty ground inside the hole.  So what the light changes is not which
+       colours are in the frame -- there are two either way -- but how much
+       of it each covers: 249 pixels of black become 3784 out of 3840.
+       Counted rather than compared, and far enough apart that no rounding
+       decides it. */
     CHECK(sc_app_command(&a, "hillshade az 135") == 0);
     sc_app_render(&a);
     n = frame_colours(&a, seen, 16);
     CHECK(n == 2);
-    lit_at_180 = seen[0] == 0x28282e ? seen[1] : seen[0];
-    CHECK(lit_at_0 != lit_at_180);
+    CHECK(has_colour(seen, n, 0x000000));
+    CHECK(has_colour(seen, n, 0xffffff));
+    lit_at_180 = count_colour(&a, 0x000000);
+    if (!(lit_at_180 > lit_at_0 * 4))
+        printf("  %u black pixels lit from 315, %u from 135\n",
+               lit_at_0, lit_at_180);
+    CHECK(lit_at_180 > lit_at_0 * 4);
 
     /* Blended, the hole still keeps its own colour rather than being lit as
-       though it were level ground. */
+       though it were level ground.
+     *
+       The light goes back to the side the plane faces first.  Blended with a
+       light it is turned away from, the whole picture is black and the hole
+       cannot be told from the ground around it -- which would leave this
+       check passing while measuring nothing. */
+    CHECK(sc_app_command(&a, "hillshade az 315") == 0);
     CHECK(sc_app_command(&a, "hillshade blend") == 0);
     sc_app_render(&a);
     n = frame_colours(&a, seen, 16);
-    CHECK(n == 2);
-    CHECK(seen[0] == 0x28282e || seen[1] == 0x28282e);
+    /* Counted, not looked up: a blended plane is a slice of the colour ramp
+       and holds more colours than the palette this collects, so the hole and
+       its line are not among the first sixteen it happens to meet. */
+    CHECK(count_colour(&a, 0x000000) > 0);     /* the hole           */
+    CHECK(count_colour(&a, 0xffffff) > 0);     /* the line round it  */
+    CHECK(n >= 3);                             /* and the ramp       */
+    /* Back where the rest of this test expects the light to be. */
+    CHECK(sc_app_command(&a, "hillshade az 135") == 0);
 
     /* With the scales back on, the colour ramp is drawn beside a blended
        picture and not beside a grey one.  Grey has thrown the values away,

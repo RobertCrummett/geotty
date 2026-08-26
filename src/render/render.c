@@ -15,6 +15,7 @@ void sc_image_resize(sc_image *img, int w, int h)
     need = (size_t)w * (size_t)h * 3;
     if (need > img->cap) {
         img->rgb = sc_xrealloc(img->rgb, need);
+        img->have = sc_xrealloc(img->have, need / 3);
         img->cap = need;
     }
     img->w = w;
@@ -24,7 +25,9 @@ void sc_image_resize(sc_image *img, int w, int h)
 void sc_image_free(sc_image *img)
 {
     free(img->rgb);
+    free(img->have);
     img->rgb = NULL;
+    img->have = NULL;
     img->w = img->h = 0;
     img->cap = 0;
 }
@@ -327,9 +330,10 @@ static void put_colour(uint8_t *px, const sc_colormap *cm, double value,
  * nodata, or nothing loaded yet.  A caller differencing two rasters wants all
  * three treated the same way, and NaN is already how the raster model spells
  * "no value". */
-static void render_core(uint8_t *rgb, float *vals, uint8_t *cov,
-                        int iw, int ih, sc_tilecache *tc, sc_raster *r,
-                        const sc_view *v, const sc_render_opts *o)
+static void render_core(uint8_t *rgb, uint8_t *have, float *vals,
+                        uint8_t *cov, int iw, int ih, sc_tilecache *tc,
+                        sc_raster *r, const sc_view *v,
+                        const sc_render_opts *o)
 {
     const int level = sc_view_level(v, r->nlevels);
     const double lscale = (double)((int64_t)1 << level);
@@ -353,9 +357,13 @@ static void render_core(uint8_t *rgb, float *vals, uint8_t *cov,
     lookup lk;
 
     lookup_init(&lk);
+    /* Cleared once rather than written per pixel in the four places that
+       produce no sample.  The one place that does produce one sets it. */
+    if (have) memset(have, 0, (size_t)iw * (size_t)ih);
 
     for (int y = 0; y < ih; y++) {
         uint8_t *out = rgb ? rgb + (size_t)y * iw * 3 : NULL;
+        uint8_t *hout = have ? have + (size_t)y * iw : NULL;
         float   *vout = vals ? vals + (size_t)y * iw : NULL;
         uint8_t *cout = cov ? cov + (size_t)y * iw : NULL;
         double   fy = y_origin + y * step_y;
@@ -459,6 +467,7 @@ static void render_core(uint8_t *rgb, float *vals, uint8_t *cov,
                         continue;
                     }
                     put_colour(px, cm, value, o->vmin, norm, o->invert);
+                    if (hout) hout[i] = 1;
                 }
             }
             x = x_end;
@@ -469,13 +478,13 @@ static void render_core(uint8_t *rgb, float *vals, uint8_t *cov,
 void sc_render(sc_image *img, sc_tilecache *tc, sc_raster *r,
                const sc_view *v, const sc_render_opts *o)
 {
-    render_core(img->rgb, NULL, NULL, img->w, img->h, tc, r, v, o);
+    render_core(img->rgb, img->have, NULL, NULL, img->w, img->h, tc, r, v, o);
 }
 
 void sc_render_values(float *dst, uint8_t *cov, int w, int h,
                       sc_tilecache *tc, sc_raster *r, const sc_view *v)
 {
-    render_core(NULL, dst, cov, w, h, tc, r, v, NULL);
+    render_core(NULL, NULL, dst, cov, w, h, tc, r, v, NULL);
 }
 
 void sc_render_from_values(sc_image *img, const float *vals,
@@ -496,6 +505,7 @@ void sc_render_from_values(sc_image *img, const float *vals,
            of two surveys drew its whole margin as though the surveys were
            there and empty -- measured at (40,40,46) where the ordinary
            renderer puts (16,16,20). */
+        img->have[i] = 0;
         if (cov && !cov[i]) {
             px[0] = o->bg[0];
             px[1] = o->bg[1];
@@ -509,6 +519,7 @@ void sc_render_from_values(sc_image *img, const float *vals,
             continue;
         }
         put_colour(px, o->cmap, vals[i], o->vmin, norm, o->invert);
+        img->have[i] = 1;
     }
 }
 
@@ -540,6 +551,7 @@ void sc_render_ternary(sc_image *img, const sc_ternary_channel ch[3],
             k = (int)(f * (SC_CMAP_SIZE - 1) + 0.5);
             for (j = 0; j < 3; j++) sum[j] += basis[c]->rgb[k][j];
         }
+        img->have[i] = !missing;
         if (missing) {
             px[0] = o->nodata_rgb[0];
             px[1] = o->nodata_rgb[1];
@@ -555,6 +567,32 @@ void sc_render_ternary(sc_image *img, const sc_ternary_channel ch[3],
            meant. */
         for (j0 = 0; j0 < 3; j0++)
             px[j0] = (uint8_t)(sum[j0] > 255 ? 255 : sum[j0]);
+    }
+}
+
+void sc_render_outline(sc_image *img, const uint8_t rgb[3])
+{
+    const int w = img->w, h = img->h;
+    int x, y;
+
+    for (y = 0; y < h; y++) {
+        const uint8_t *hv = img->have + (size_t)y * w;
+        uint8_t       *px = img->rgb + (size_t)y * w * 3;
+
+        for (x = 0; x < w; x++) {
+            if (hv[x]) continue;
+            /* Only `have` is read and only empty pixels are written, so the
+               line cannot grow into itself: a pixel painted here is never an
+               input to a later one. */
+            if (!(x > 0     && hv[x - 1]) &&
+                !(x + 1 < w && hv[x + 1]) &&
+                !(y > 0     && hv[x - w]) &&
+                !(y + 1 < h && hv[x + w]))
+                continue;
+            px[x * 3 + 0] = rgb[0];
+            px[x * 3 + 1] = rgb[1];
+            px[x * 3 + 2] = rgb[2];
+        }
     }
 }
 
