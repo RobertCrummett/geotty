@@ -3,19 +3,11 @@ MUTATIONS = [
      'if (hv[x]) continue;',
      'if (!hv[x]) continue;'),
     ('a boundary along one axis only',
-     '''            if (!(x > 0     && hv[x - 1]) &&
-                !(x + 1 < w && hv[x + 1]) &&
-                !(y > 0     && hv[x - w]) &&
-                !(y + 1 < h && hv[x + w]))''',
-     '''            if (!(x > 0     && hv[x - 1]) &&
-                !(x + 1 < w && hv[x + 1]))'''),
+     'int nx = x + HALO_OFF[k][0], ny = y + HALO_OFF[k][1];',
+     'int nx = x + HALO_OFF[k][0], ny = y;'),
     ('every empty pixel painted, not just the edge',
-     '''            if (!(x > 0     && hv[x - 1]) &&
-                !(x + 1 < w && hv[x + 1]) &&
-                !(y > 0     && hv[x - w]) &&
-                !(y + 1 < h && hv[x + w]))
-                continue;''',
-     '            (void)0;'),
+     'if (!near) continue;',
+     '(void)near;'),
     ('the mask never set, so nothing is ever an edge',
      'if (hout) hout[i] = 1;',
      '(void)0;'),

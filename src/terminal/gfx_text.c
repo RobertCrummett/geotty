@@ -319,13 +319,24 @@ static int dist2(const uint8_t *a, const uint8_t *b)
  *
  * The cost of a pair is what the mask makes it: each subpixel takes whichever
  * of the two is nearer, so the cell's error is the sum of those distances.
+ *
+ * Ties go to the pair furthest apart, and that is not a detail.  A cell of an
+ * overlay -- the scale bar, the colour ramp, a label -- holds white ink, a
+ * dark halo and whatever data is behind it, and the data sits between the
+ * two overlay tones.  Keeping ink and halo costs exactly what keeping ink and
+ * data costs, because either way the odd tone is drawn as the one it is
+ * nearer.  Taking whichever pair came first then drew the halo in the colour
+ * of the data: the box around "5 km" broke open, the survey showed through
+ * it, and inside a glyph the two tones alternated cell by cell into a
+ * checkerboard.  Choosing the wider pair keeps both tones an overlay is made
+ * of, for no cost at all in the error it was tied on.
  */
 static int split_cell(const uint8_t *px[6], int n,
                       uint8_t fg[3], uint8_t bg[3])
 {
     int uniq[6], nu = 0;
     int i, j, k, ia = 0, ib = 0, far = -1;
-    int best = -1;
+    int best = -1, wide = -1;
 
     /* The distinct colours, and the widest gap between any two of them. */
     for (i = 0; i < n; i++) {
@@ -352,14 +363,20 @@ static int split_cell(const uint8_t *px[6], int n,
 
     for (i = 0; i < nu; i++)
         for (j = i + 1; j < nu; j++) {
-            int cost = 0;
+            int cost = 0, apart = dist2(px[uniq[i]], px[uniq[j]]);
 
             for (k = 0; k < n; k++) {
                 int da = dist2(px[k], px[uniq[i]]);
                 int db = dist2(px[k], px[uniq[j]]);
                 cost += da < db ? da : db;
             }
-            if (best < 0 || cost < best) { best = cost; ia = uniq[i]; ib = uniq[j]; }
+            if (best < 0 || cost < best ||
+                (cost == best && apart > wide)) {
+                best = cost;
+                wide = apart;
+                ia = uniq[i];
+                ib = uniq[j];
+            }
         }
 
     /* The brighter of the two is the foreground, so that a given pair always

@@ -4229,6 +4229,241 @@ static int best_one_cost(const uint8_t *px[], int n)
     return total;
 }
 
+static void write_plane_hole(const char *path, int64_t w, int64_t h);
+
+/* An overlay has to survive being split in two.
+ *
+ * The test above asks whether the two colours a cell emits are the best two.
+ * They can be the best two and still be the wrong two, because "best" is a
+ * sum over six subpixels and sums tie.  A cell of the scale bar holds white
+ * ink, a dark halo put there so the ink reads over any colour, and whatever
+ * data is behind them -- and data almost always lies between the two overlay
+ * tones.  Keeping ink and data then costs exactly what keeping ink and halo
+ * costs, since either way the third tone is drawn as the one it is nearer.
+ * Taking whichever pair the search met first drew the halo in the colour of
+ * the survey: the box around "5 km" broke open, the data showed through it,
+ * and inside a glyph the two tones alternated cell by cell into a
+ * checkerboard.  The same tie broke the white line that says where a survey
+ * stops, which is one framebuffer pixel wide and so shares its cell with
+ * whatever it borders.
+ *
+ * So this asks a different question: for every cell that holds an overlay
+ * tone, how far is that tone from the nearer of the two colours the cell
+ * emitted?  Zero when the tone survived.  Small when it did not but what
+ * replaced it looks the same -- pure white dropped in favour of a nearly
+ * white sample is not a defect and should not be reported as one.  Large is
+ * the defect, and large by a lot: a halo drawn in viridis purple is over six
+ * thousand away.
+ *
+ * Two fixtures, and both are needed.  The plane with a nodata disc has a
+ * boundary that is a circle, so it meets the subpixel grid at every angle
+ * where a rectangle would only ever ask the two easy ones -- but its corner
+ * is empty, and an overlay over the background is two colours in a cell and
+ * cannot go wrong.  The ramp fills the frame, so the scale bar and the ramp's
+ * own numbers sit on data, which is the case that can.  Measured: with the
+ * disc alone, a mutation that removed the plate from under the label was not
+ * noticed at all.
+ *
+ * Two colormaps, because the hard case for the white line is data that is
+ * nearly white, which only gray has, and the hard case for the halo is data
+ * far from both overlay tones, which only a colour ramp has. */
+static void test_an_overlay_survives_the_split(void)
+{
+    static const struct { const char *name; int sw, sh; } BACKENDS[] = {
+        { "quadrant", 2, 2 }, { "sextant", 2, 3 },
+    };
+    static const char *const CMAPS[] = { "gray", "viridis" };
+    static const uint8_t TONE[3][3] = {
+        { 255, 255, 255 },   /* the line where the survey stops */
+        { 235, 235, 238 },   /* overlay ink                     */
+        {  20,  20,  24 },   /* the halo behind it              */
+    };
+    static const char *const TONE_NAME[3] = { "outline", "ink", "halo" };
+    const int NC = (int)(sizeof CMAPS / sizeof CMAPS[0]);
+    const int NB = (int)(sizeof BACKENDS / sizeof BACKENDS[0]);
+    long held[3] = {0,0,0}, worst[3] = {0,0,0}, far[3] = {0,0,0};
+    int b, c, z, t, f;
+
+    sc_test_group("an overlay survives the split");
+
+    for (f = 0; f < 2; f++) {
+    if (f) write_ramp(TMPFILE, 512, 512);
+    else   write_plane_hole(TMPFILE, 512, 512);
+
+    for (c = 0; c < NC; c++)
+    for (b = 0; b < NB; b++) {
+        sc_app a;
+        char   cmd[32];
+
+        if (open_app(&a) != 0) return;
+        snprintf(cmd, sizeof cmd, "gfx %s", BACKENDS[b].name);
+        CHECK(sc_app_command(&a, cmd) == 0);
+        snprintf(cmd, sizeof cmd, "cmap %s", CMAPS[c]);
+        CHECK(sc_app_command(&a, cmd) == 0);
+
+        for (z = 0; z <= 6; z++) {
+            sc_buf out;
+            const char *s;
+            int    sw = BACKENDS[b].sw, sh = BACKENDS[b].sh;
+            int    cols, cx = 0, cy = -1, i;
+            int    fg[3] = {-1,-1,-1}, bg[3] = {-1,-1,-1};
+
+            keys(&a, "gg");
+            keys(&a, "x");
+            for (i = 0; i < z; i++) keys(&a, "=");
+            a.want_fine = 1;
+            draw_frame(&a);
+            sc_app_render(&a);
+
+            memset(&out, 0, sizeof out);
+            a.gfx->draw(a.gfx, &out, a.img.rgb, a.img.w, a.img.h);
+            sc_buf_append(&out, "", 1);
+            cols = a.img.w / sw;
+
+            for (s = (const char *)out.data; *s; ) {
+                if (*s == 0x1b) {
+                    int p[8], np = 0, v = 0, seen = 0;
+                    const char *q = s + 1;
+
+                    if (*q != '[') { s++; continue; }
+                    for (q++; *q && !(*q >= 0x40 && *q <= 0x7e); q++) {
+                        if (*q >= '0' && *q <= '9') {
+                            v = v * 10 + (*q - '0');
+                            seen = 1;
+                        } else if (*q == ';') {
+                            if (np < 8) p[np++] = seen ? v : 0;
+                            v = 0; seen = 0;
+                        }
+                    }
+                    if (np < 8 && seen) p[np++] = v;
+                    if (*q == 'H') {
+                        cy++; cx = 0;
+                        fg[0] = bg[0] = -1;
+                    } else if (*q == 'm' && np >= 5 && p[1] == 2) {
+                        int *cc = p[0] == 38 ? fg : p[0] == 48 ? bg : NULL;
+                        if (cc) { cc[0] = p[2]; cc[1] = p[3]; cc[2] = p[4]; }
+                    }
+                    s = *q ? q + 1 : q;
+                    continue;
+                }
+                {
+                    const uint8_t *px[6];
+                    int   n = 0, sx, sy, k, glyph_bytes;
+                    int   only_bg, only_fg;
+                    int   usef[3], useb[3];
+                    unsigned cp = 0;
+
+                    if ((*s & 0x80) == 0) {
+                        cp = (unsigned char)*s;
+                        glyph_bytes = 1;
+                    } else {
+                        glyph_bytes = (*s & 0xe0) == 0xc0 ? 2 :
+                                      (*s & 0xf0) == 0xe0 ? 3 : 4;
+                        cp = (unsigned char)*s & (0xff >> (glyph_bytes + 1));
+                        for (k = 1; k < glyph_bytes && s[k]; k++)
+                            cp = (cp << 6) | ((unsigned char)s[k] & 0x3f);
+                    }
+                    s += glyph_bytes;
+                    if (cy < 0 || cx >= cols) { cx++; continue; }
+
+                    only_bg = (cp == 0x20);
+                    only_fg = (cp == 0x2588);
+
+                    for (sy = 0; sy < sh; sy++) {
+                        int y = cy * sh + sy;
+                        for (sx = 0; sx < sw; sx++) {
+                            int x = cx * sw + sx;
+                            px[n++] = a.img.rgb +
+                                ((size_t)(y < a.img.h ? y : a.img.h - 1) *
+                                 a.img.w + (x < a.img.w ? x : a.img.w - 1)) * 3;
+                        }
+                    }
+                    cx++;
+
+                    for (k = 0; k < 3; k++) {
+                        usef[k] = only_bg ? -1 : fg[k];
+                        useb[k] = only_fg ? -1 : bg[k];
+                    }
+                    if (usef[0] < 0 && useb[0] < 0) continue;
+
+                    for (t = 0; t < 3; t++) {
+                        const uint8_t *T = TONE[t];
+                        int q, there = 0, d = -1;
+
+                        for (q = 0; q < n; q++)
+                            if (px[q][0] == T[0] && px[q][1] == T[1] &&
+                                px[q][2] == T[2]) { there = 1; break; }
+                        if (!there) continue;
+
+                        for (q = 0; q < 2; q++) {
+                            const int *e = q ? useb : usef;
+                            int dd;
+
+                            if (e[0] < 0) continue;
+                            dd = (e[0] - T[0]) * (e[0] - T[0])
+                               + (e[1] - T[1]) * (e[1] - T[1])
+                               + (e[2] - T[2]) * (e[2] - T[2]);
+                            if (d < 0 || dd < d) d = dd;
+                        }
+                        held[t]++;
+                        if (d > worst[t]) worst[t] = d;
+                        if (d > 1500) far[t]++;
+                    }
+                }
+            }
+            sc_buf_free(&out);
+        }
+        sc_app_close(&a);
+    }
+    }
+
+    for (t = 0; t < 3; t++)
+        printf("  %-7s in %ld cells: %ld drawn more than 1500 away, "
+               "worst %ld\n", TONE_NAME[t], held[t], far[t], worst[t]);
+
+    /* The sweep has to meet all three, or the limits below are limits on
+       nothing. */
+    CHECK(held[0] > 500);
+    CHECK(held[1] > 500);
+    CHECK(held[2] > 500);
+
+    /* The ink and the halo are exact, and that is a property rather than a
+       measurement: the halo reaches far enough that a cell holding ink holds
+       nothing but ink and halo, so there is no third colour to choose
+       between.  Before the halo was widened, 153 ink cells and 70 halo cells
+       were drawn more than 1500 away, the worst of them 58,123 -- which is
+       the ink of a glyph drawn in the colour of the survey behind it. */
+    CHECK(far[1] == 0);
+    CHECK(far[2] == 0);
+    CHECK(worst[1] == 0);
+    /* The halo is exact except against the background, where the plate's own
+       edge shares a cell with pixels that are (0,0,0) and the split keeps the
+       background.  1376 is the whole distance from (20,20,24) to black, so
+       the substitution is one no eye can find; it is bounded here rather than
+       excused, because anything larger is a real colour standing in for the
+       halo. */
+    CHECK(worst[2] <= 1376);
+
+    /* The line where the survey stops has the same reach and nearly the same
+       result: 4 cells of 1,374 without it and 2 with, and the worst error
+       46,128 against 13,068.  What is left is a real three-into-two and not a
+       defect in the split.  Both are the cell where the edge of the data
+       passes directly above the colour ramp, so the six subpixels hold the
+       line, the background beyond it and two colours of the ramp -- four
+       tones in a cell that holds two, and no choice of two is right.  Moving
+       the ramp, or giving it a plate of its own, would answer it; neither is
+       worth doing for two cells in fourteen hundred, and it is written down
+       here rather than left for somebody to find in a photograph.
+     *
+       Bounded rather than allowed: the bound is what the reach achieves, so
+       losing the reach fails this. */
+    if (far[0] > 2)
+        printf("  the outline lost %ld cells, worst %ld\n", far[0], worst[0]);
+    CHECK(far[0] <= 2);
+
+    remove(TMPFILE);
+}
+
 static void test_two_colours_are_the_best_two(void)
 {
     static const struct { const char *name; int sw, sh; } BACKENDS[] = {
@@ -7827,13 +8062,22 @@ static void test_sextant(void)
        colour four of the six pixels actually are.  Splitting on distance
        keeps white exact.
      *
-       And the pair is white and orange, both emitted unchanged.  The dark
-       subpixel is drawn as orange, which is the honest failure: two colours
-       cannot show three, and the one that goes is shown as one of the two
-       that stayed rather than as an average of itself and its neighbour.
-       That average used to be (140,53,18) -- a colour no subpixel of this
-       cell has, and the kind of invention that drew a small square at every
-       corner where four samples met. */
+       Two colours cannot show three, so the third is drawn as whichever of
+       the two it is nearer -- never as an average of itself and a
+       neighbour.  That average used to be (140,53,18), a colour no subpixel
+       of this cell has, and the kind of invention that drew a small square
+       at every corner where four samples met.
+     *
+       Which two stay is a tie here, and the tie goes to the pair furthest
+       apart: white and dark are 88,475 apart against 57,425 for white and
+       orange, and both cost 57,150 because either way the odd one is drawn
+       as whichever it is nearer.  That rule is why an overlay survives.  A
+       cell of the scale bar holds white ink, a dark halo and the data
+       behind it; the data lies between the two overlay tones, so keeping
+       ink-and-data costs exactly what keeping ink-and-halo costs.  Taking
+       whichever came first drew the halo in the colour of the survey: the
+       box broke open, and the middle of a glyph alternated cell by cell
+       into a checkerboard. */
     {
         static const uint8_t WHITE[3] = {200, 200, 200};
         static const uint8_t ORANGE[3] = {255, 80, 0};
@@ -7847,7 +8091,7 @@ static void test_sextant(void)
         sc_buf_clear(&b);
         g->draw(g, &b, px, 2, 3);
         CHECK(strstr(b.data, "\x1b[38;2;200;200;200m") != NULL);
-        CHECK(strstr(b.data, "\x1b[48;2;255;80;0m") != NULL);
+        CHECK(strstr(b.data, "\x1b[48;2;25;25;35m") != NULL);
         /* And nothing that is not one of the three. */
         CHECK(strstr(b.data, "\x1b[48;2;140;53;18m") == NULL);
     }
@@ -11924,6 +12168,7 @@ void sc_tests_interaction(void)
     test_readout_matches_the_picture();
     test_a_subpixel_lands_where_it_was_lit();
     test_two_colours_are_the_best_two();
+    test_an_overlay_survives_the_split();
     test_every_pixel_holds_the_sample_it_should();
     test_the_suggested_zoom_is_even();
     test_a_whole_zoom_that_is_not_even_says_so();

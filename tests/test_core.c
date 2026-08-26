@@ -427,6 +427,133 @@ static void test_overlay_text_is_legible_either_way(void)
     sc_image_free(&img);
 }
 
+/* No glyph is allowed a pixel standing on its own.
+ *
+ * The font is three pixels wide, so most letters are made of pixels that
+ * touch only at a corner somewhere -- the 7 is two diagonal strokes and has
+ * to be.  A pixel with no orthogonal neighbour at all is different: it is not
+ * part of a stroke, it is a speck.  The k had one, at the top of its arm, and
+ * at the text scale the mosaic backends use it came out as a lone square
+ * floating beside the letter, which reads as a fault in the picture rather
+ * than as part of a word.
+ *
+ * The full stop is the exception and is a speck on purpose, so it is the one
+ * character left out rather than the rule being softened to admit it. */
+/* The scale bar's ink never touches the picture.
+ *
+ * The bar and its number sit on a dark plate, and the plate has to be big
+ * enough that no ink pixel is within a character cell of the survey behind
+ * it.  A cell on the mosaic backends is two framebuffer pixels wide and three
+ * tall, so an ink pixel can share its cell with anything up to one pixel
+ * sideways and two up or down -- and a cell holding ink, plate and data is
+ * three colours where two fit, which is a box that breaks open and a glyph
+ * that alternates into a checkerboard.
+ *
+ * Stated as a property of the picture rather than of the split, because the
+ * split is not what goes wrong: ink drawn straight onto the data with no
+ * plate at all is two colours in a cell and comes out exactly.  It is simply
+ * unreadable.  Measured -- a mutation that shortened the plate to the height
+ * of the bar, leaving the number sitting on the survey, was not noticed by
+ * any of the checks that look at what the cells emit. */
+static void test_the_scale_bar_never_touches_the_picture(void)
+{
+    static const uint8_t INK[3]  = { 235, 235, 238 };
+    static const uint8_t PLATE[3] = { 20, 20, 24 };
+    static const uint8_t GROUND[3] = { 120, 40, 200 };
+    sc_image img;
+    int      x, y, i, ink = 0, exposed = 0;
+
+    sc_test_group("the scale bar never touches the picture");
+
+    memset(&img, 0, sizeof img);
+    sc_image_resize(&img, 200, 80);
+    for (i = 0; i < img.w * img.h; i++)
+        memcpy(img.rgb + (size_t)i * 3, GROUND, 3);
+
+    sc_render_scalebar(&img, 10.0, 1);
+
+    for (y = 0; y < img.h; y++)
+        for (x = 0; x < img.w; x++) {
+            int dx, dy;
+
+            if (memcmp(img.rgb + ((size_t)y * img.w + x) * 3, INK, 3) != 0)
+                continue;
+            ink++;
+            for (dy = -2; dy <= 2; dy++)
+                for (dx = -1; dx <= 1; dx++) {
+                    const uint8_t *p;
+                    int nx = x + dx, ny = y + dy;
+
+                    if (nx < 0 || nx >= img.w || ny < 0 || ny >= img.h)
+                        continue;
+                    p = img.rgb + ((size_t)ny * img.w + nx) * 3;
+                    if (memcmp(p, INK, 3) == 0 || memcmp(p, PLATE, 3) == 0)
+                        continue;
+                    if (!exposed)
+                        printf("  ink at %d,%d has %d,%d,%d beside it\n",
+                               x, y, p[0], p[1], p[2]);
+                    exposed++;
+                }
+        }
+
+    /* The bar was drawn.  Without this the loop above is empty and passes. */
+    CHECK(ink > 50);
+    CHECK(exposed == 0);
+
+    sc_image_free(&img);
+}
+
+static void test_no_glyph_has_a_pixel_on_its_own(void)
+{
+    static const uint8_t INK[3] = { 235, 235, 238 };
+    static const char ALPHABET[] = "0123456789-+ekmdgna";
+    sc_image img;
+    size_t   ci;
+    int      lit = 0;
+
+    sc_test_group("no glyph has a pixel on its own");
+
+    memset(&img, 0, sizeof img);
+    sc_image_resize(&img, 8, 8);
+
+    for (ci = 0; ci + 1 < sizeof ALPHABET; ci++) {
+        char one[2];
+        int  x, y;
+
+        one[0] = ALPHABET[ci];
+        one[1] = 0;
+        memset(img.rgb, 0, (size_t)img.w * img.h * 3);
+        sc_render_text(&img, 1, 1, 1, one, INK);
+
+        for (y = 0; y < img.h; y++)
+            for (x = 0; x < img.w; x++) {
+                static const int OFF[4][2] = {{1,0},{-1,0},{0,1},{0,-1}};
+                int k, touching = 0;
+
+                if (img.rgb[((size_t)y * img.w + x) * 3] != INK[0]) continue;
+                lit++;
+                for (k = 0; k < 4; k++) {
+                    int nx = x + OFF[k][0], ny = y + OFF[k][1];
+
+                    if (nx < 0 || nx >= img.w || ny < 0 || ny >= img.h)
+                        continue;
+                    if (img.rgb[((size_t)ny * img.w + nx) * 3] == INK[0])
+                        touching = 1;
+                }
+                if (!touching)
+                    printf("  '%c' has a pixel on its own at %d,%d\n",
+                           one[0], x - 1, y - 1);
+                CHECK(touching);
+            }
+    }
+
+    /* And the glyphs really were drawn.  A font that rendered nothing would
+       pass the loop above without ever entering it. */
+    CHECK(lit > 100);
+
+    sc_image_free(&img);
+}
+
 static void test_view(void)
 {
     sc_view v;
@@ -2593,6 +2720,8 @@ void sc_tests_core(void)
     test_contours();
     test_grid();
     test_overlay_text_is_legible_either_way();
+    test_no_glyph_has_a_pixel_on_its_own();
+    test_the_scale_bar_never_touches_the_picture();
     test_view();
     test_unicode_paths();
     test_png();

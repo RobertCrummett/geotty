@@ -1172,6 +1172,110 @@ matches nothing reports "0 mutations nothing noticed", which is a verdict
 from nothing. Six new ones, all caught; the one that averages the pair back
 together is caught at 82 failures.
 
+### The overlay that shared a cell with the data
+
+Reported from the same survey, after the corner squares were gone: *"Borders
+do not always work, around data or around text. The pixel in the middle
+problem still occurs."* Three separate causes, and only the first is in the
+encoder.
+
+#### One: a tie, broken by whichever pair came first
+
+An overlay is two tones — near-white ink at (235,235,238) and a dark halo at
+(20,20,24) — so that it reads over data of any colour. Data behind it almost
+always lies **between** the two. Keeping ink and data then costs exactly what
+keeping ink and halo costs, because either way the third tone is drawn as
+whichever of the two it is nearer.
+
+Measured on the cell that started it: white ink, three halo subpixels, two of
+the survey. Keeping ink and halo, and keeping ink and data, both cost 19,992.
+The search kept whichever it met first, so the halo was drawn in the colour of
+the survey: the box around "5 km" broke open with data showing through it, and
+inside a glyph the tones alternated cell by cell into a checkerboard.
+
+Ties now go to the pair furthest apart, which costs nothing on the measure
+they were tied on. Over a sweep of two fixtures, two colormaps, two backends
+and seven zooms:
+
+| tone drawn more than 1500 from itself | before | after the tie-break |
+|---|---|---|
+| ink | 185 | 153 |
+| halo | 123 | 70 |
+
+Real, and nowhere near enough.
+
+#### Minimax was tried and is measurably not the answer
+
+If least squares discards a lone outlying subpixel, minimising the **largest**
+subpixel error instead should keep it. Measured over 43,453 cells:
+
+| | total error | worst subpixel |
+|---|---|---|
+| least squares | 26,662,217 | 58,123 |
+| minimax | 30,427,303 | 49,163 |
+
+It pays 14% more error everywhere to move the worst case by a sixth, and the
+worst case does not go away — because three colours far apart in one cell
+cannot be drawn in two, whatever is minimised. Rejected, and written down
+because it is the obvious next idea.
+
+#### Two: the fix is geometric, not arithmetic
+
+A character cell is two framebuffer pixels wide and three tall, so an ink
+pixel can share its cell with anything up to one pixel sideways and two up or
+down. A halo one pixel deep does not cover that box, so a cell holding ink can
+also hold data — three colours where two fit, and the arithmetic that chooses
+which to keep does not know that two of them are an overlay.
+
+Cover the three-by-five box and the case cannot arise. `HALO_OFF` has fourteen
+offsets, the same reach is given to the line that says where a survey stops,
+and the scale bar's dark surround — which was the union of a halo around the
+bar and a halo around each glyph, and so not a rectangle — became one plate.
+The plate is one `fill_rect` against forty-two, occludes about a third more of
+the survey, and closes the gap that let a column of data run straight through
+the middle of what reads as a box.
+
+| tone drawn more than 1500 from itself | before | after |
+|---|---|---|
+| ink | 153 | **0** |
+| halo | 70 | **0** |
+| the line where the survey stops | 4 of 1,374 | **2 of 1,374** |
+
+The two that are left are one cell, and it is a real three-into-two: the edge
+of the data passes directly above the colour ramp, so six subpixels hold the
+line, the background beyond it and two colours of the ramp. Four tones, and no
+choice of two is right. Giving the ramp a plate of its own would answer it and
+is not worth doing for two cells in fourteen hundred.
+
+#### Three: the pixel in the middle was in the font
+
+The mangled `k` in "5 km" is not the mosaic at all. Rendering the identical
+framebuffer straight to a PNG — no character cells involved — shows the same
+shape. `'k'` was `{ 4, 5, 6, 5, 5 }`, whose second row is `x . x`, and that
+right-hand pixel touches nothing orthogonally. At the text scale the mosaic
+backends use it is a lone two-by-two island beside the letter.
+
+It is the only glyph in the table with such a pixel; the full stop is the
+other and is one on purpose. `'k'` is now `{ 4, 5, 7, 5, 5 }` — the arm meets
+the stem through the crossbar — and a test renders every glyph and fails on
+any pixel with no orthogonal neighbour.
+
+#### The check had to be fixed before it could catch anything
+
+The first version of the sweep used only the plane-with-a-hole fixture, whose
+corner is background rather than data. An overlay over the background is two
+colours in a cell and cannot go wrong, so the plate was never exercised: a
+mutation that shortened it to the height of the bar, leaving the number
+sitting on the survey, was **not noticed at all**. The sweep now runs a second
+fixture that fills the frame.
+
+The second gap was subtler. Ink drawn straight onto data with no plate is two
+colours in a cell and comes out **exactly** — it is simply unreadable. No
+check that looks at what the cells emit can see that, so the property is
+stated where it belongs, on the picture: no ink pixel of the scale bar has a
+non-overlay pixel within one across or two up and down of it.
+`tools/mutations/overlay.py` has seven mutations and all seven are caught.
+
 ### A defect in the sextant picture, found by asking for the best answer
 
 The framebuffer is exact (below). The step after it was not.
@@ -1704,6 +1808,16 @@ had to obey that rule.
 - the capability replies: a Kitty `OK`, a refusal and its reason, DA1, and
   that other private sequences and other APCs are still skipped rather than
   misread as keystrokes
+- that text over the picture reads over any picture: ink over a light field
+  leaves dark pixels and ink over a dark field leaves light ones, and that the
+  plain un-haloed form still leaves nothing over white, which is what the
+  haloed one exists to fix
+- that no glyph in the font has a pixel with no orthogonal neighbour, the full
+  stop excepted, because at the text scale a mosaic backend uses such a pixel
+  is a lone island that reads as a fault in the picture
+- that no ink pixel of the scale bar has a non-overlay pixel within one across
+  or two up and down of it -- the reach of a character cell -- so an overlay
+  cell never holds ink, plate and data at once
 
 `tests\test_interaction.c` — the application, driven the way a user drives it.
 
@@ -1732,6 +1846,14 @@ through the real parser into the real handlers:
   the one step of 100 levels the format can represent; plus an image with more
   distinct colours than the palette holds, which must fall back to a coarser
   grid rather than fail or truncate
+- that a cell's two colours are the best two: over three colormaps, two
+  mosaic backends and seven zooms, every split checked against an exhaustive
+  search of the cell's own colours, and that neither emitted colour is one the
+  cell does not hold
+- that an overlay survives the split: over two fixtures, two colormaps, two
+  mosaic backends and seven zooms, how far each overlay tone is drawn from
+  itself.  Zero for the ink and the halo; bounded, with the reason, for the
+  line that says where a survey stops
 - that switching backend sizes the new one, and that the half-block backend
   keeps its own 1x2 cell rather than being given the font's
 - the name suggester behind "did you mean viridis?": a dropped letter, a

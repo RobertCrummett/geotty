@@ -703,6 +703,38 @@ void sc_render_ternary(sc_image *img, const sc_ternary_channel ch[3],
     }
 }
 
+/* How far a halo reaches, and why it is not the one pixel it used to be.
+ *
+ * A character cell in the mosaic backends is two framebuffer pixels wide and
+ * three tall, so a glyph with a one-pixel halo still shares its cell with the
+ * data behind it: three colours in a cell that can hold two.  Which one goes
+ * is then whatever the arithmetic finds cheapest, and the arithmetic does not
+ * know that two of the three are an overlay put there to be read.  Measured
+ * over a sweep of seven zooms, two colormaps and two backends, the ink was
+ * drawn in the colour of the data in 153 cells and the halo in 70 -- which on
+ * screen is a box around "5 km" that breaks open with the survey showing
+ * through it, and a glyph whose middle alternates cell by cell into a
+ * checkerboard.
+ *
+ * A cell holding an ink pixel reaches at most one pixel sideways and two up
+ * or down from it, so a halo covering that three-by-five box guarantees the
+ * cell holds ink and halo and nothing else.  Two colours, and the split has
+ * nothing left to choose.  That is a property rather than an improvement:
+ * the same sweep now reports none.
+ *
+ * The shape is the shape of a character cell, which is why it is taller than
+ * it is wide.  On the pixel backends it is simply a slightly heavier halo,
+ * and at the text scales those framebuffers use -- two and three -- it is
+ * thinner than the strokes it backs. */
+static const int HALO_OFF[14][2] = {
+    {-1,-2}, {0,-2}, {1,-2},
+    {-1,-1}, {0,-1}, {1,-1},
+    {-1, 0},         {1, 0},
+    {-1, 1}, {0, 1}, {1, 1},
+    {-1, 2}, {0, 2}, {1, 2},
+};
+static const uint8_t HALO_RGB[3] = { 20, 20, 24 };
+
 void sc_render_outline(sc_image *img, const uint8_t rgb[3])
 {
     const int w = img->w, h = img->h;
@@ -713,15 +745,32 @@ void sc_render_outline(sc_image *img, const uint8_t rgb[3])
         uint8_t       *px = img->rgb + (size_t)y * w * 3;
 
         for (x = 0; x < w; x++) {
+            int k, near = 0;
+
             if (hv[x]) continue;
             /* Only `have` is read and only empty pixels are written, so the
                line cannot grow into itself: a pixel painted here is never an
-               input to a later one. */
-            if (!(x > 0     && hv[x - 1]) &&
-                !(x + 1 < w && hv[x + 1]) &&
-                !(y > 0     && hv[x - w]) &&
-                !(y + 1 < h && hv[x + w]))
-                continue;
+               input to a later one.
+             *
+               The same reach as a halo, and for the same reason.  This line
+               says where the survey stops, and one pixel of it shared a
+               character cell with both the data inside and the background
+               outside -- three colours where two fit, and the line is the one
+               with fewest pixels to defend itself.  Measured: on a gray ramp,
+               where the data next to the line is nearly the colour of the
+               line, it was drawn as the data in 2 cells of a sweep of 836,
+               the worse of them 46,128 away.  Two pixels covers the box any
+               cell holding a sample can reach, so the line and the background
+               never meet in one cell: 1 cell of 994, at 13,068.  What is left
+               is not this line's to fix and is described where it is
+               measured, in tests/test_interaction.c. */
+            for (k = 0; k < 14 && !near; k++) {
+                int nx = x + HALO_OFF[k][0], ny = y + HALO_OFF[k][1];
+
+                if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+                near = img->have[(size_t)ny * w + nx] != 0;
+            }
+            if (!near) continue;
             px[x * 3 + 0] = rgb[0];
             px[x * 3 + 1] = rgb[1];
             px[x * 3 + 2] = rgb[2];
@@ -770,7 +819,15 @@ static const struct { char c; uint8_t row[5]; } GLYPHS[] = {
     { '-', { 0, 0, 7, 0, 0 } },
     { '+', { 0, 2, 7, 2, 0 } },
     { 'e', { 0, 7, 5, 6, 3 } },
-    { 'k', { 4, 5, 6, 5, 5 } },
+    /* The arm meets the stem through the crossbar, not across a corner.  It
+       used to be { 4, 5, 6, 5, 5 }, whose second row is `x . x` -- and that
+       right-hand pixel touches nothing orthogonally, so at a text scale of
+       two on the sextant grid it is a lone two-by-two island floating beside
+       the letter.  Photographed over the Abitibi magnetics it read as a
+       checkerboard in the middle of "km", and it is the only glyph in the
+       table with such a pixel; the full stop is the other and is one on
+       purpose. */
+    { 'k', { 4, 5, 7, 5, 5 } },
     { 'm', { 0, 0, 7, 7, 5 } },
     { 'd', { 1, 1, 3, 5, 7 } },
     { 'g', { 7, 5, 7, 1, 7 } },
@@ -874,41 +931,46 @@ void sc_render_scalebar(sc_image *img, double world_per_px, int metres)
     y0 = img->h - pad - GLYPH_H * tscale - 2 * tscale - bh;
     if (x0 < 0 || y0 < 0) return;
 
-    /* The bar, with a tick at each end so its extent is unambiguous.
+    /* The bar, with a tick at each end so its extent is unambiguous, on a
+     * dark plate.
      *
-     * Drawn twice: once in dark, spread one pixel in each direction, and
-     * then in light on top.  A single tone cannot be read over a picture
-     * whose colours are the data -- near-white ink over a gray colormap on
-     * bright ground is invisible, and it was: over a checkerboard the bar
-     * and half of "5 km" simply were not there, while the same bar over
-     * dark ground read perfectly.  Two tones with an edge between them read
-     * over anything, which is what every paper map does and for the same
-     * reason.
+     * Two tones, because one cannot be read over a picture whose colours are
+     * the data: near-white ink over a gray colormap on bright ground is
+     * invisible, and it was -- over a checkerboard the bar and half of "5 km"
+     * simply were not there, while the same bar over dark ground read
+     * perfectly.  Two tones with an edge between them read over anything,
+     * which is what every paper map does and for the same reason.
      *
-     * A halo rather than pushing the pixels away from what they are, which
-     * is what the contour lines do: a contour is a line and reads as one
-     * whatever it is made of, while a glyph has to keep its shape. */
+     * A plate rather than a halo, and that is a change from what this did.
+     * A halo is the right answer for a label that floats over the picture --
+     * a grid number, a contour value -- because it costs only the pixels the
+     * glyph itself covers, and there are many of them scattered anywhere.
+     * This is one small widget in one corner, and the halo was doing it no
+     * favours: the dark it drew was the union of a halo around the bar and a
+     * halo around each glyph, which is not a rectangle.  The space in "5 km"
+     * is wider than the halo is deep, so a column of the survey ran straight
+     * through the middle of what reads as a box, and the box's own edge came
+     * out ragged where the glyphs ended.  Photographed at 3.57:1 over the
+     * Abitibi magnetics: a purple stripe between the "5" and the "k", and
+     * two more notched out of the right-hand end.
+     *
+     * The plate is one rectangle instead of forty-two, it occludes about a
+     * third more of the survey than the halo did -- 30x14 pixels against 22x11
+     * of union at a text scale of two -- and every character cell it touches
+     * now holds either plate and ink or plate and data.  Never three, which
+     * is what a cell cannot draw. */
     {
-        static const uint8_t EDGE[3] = { 20, 20, 24 };
-        static const int OFF[8][2] = {
-            {-1,-1}, {0,-1}, {1,-1}, {-1,0}, {1,0}, {-1,1}, {0,1}, {1,1}
-        };
-        int k;
+        int wide = px > tw ? px : tw;
+        int lo_y = y0 - bh - 2;
+        int hi_y = y0 + bh + 2 * tscale + GLYPH_H * tscale + 2;
 
-        for (k = 0; k < 8; k++) {
-            int dx = OFF[k][0], dy = OFF[k][1];
-
-            fill_rect(img, x0 + dx, y0 + dy, px, bh, EDGE[0], EDGE[1], EDGE[2]);
-            fill_rect(img, x0 + dx, y0 - bh + dy, bh, bh * 3,
-                      EDGE[0], EDGE[1], EDGE[2]);
-            fill_rect(img, x0 + px - bh + dx, y0 - bh + dy, bh, bh * 3,
-                      EDGE[0], EDGE[1], EDGE[2]);
-        }
+        fill_rect(img, x0 - 1, lo_y, wide + 2, hi_y - lo_y,
+                  HALO_RGB[0], HALO_RGB[1], HALO_RGB[2]);
     }
     fill_rect(img, x0, y0, px, bh, INK[0], INK[1], INK[2]);
     fill_rect(img, x0, y0 - bh, bh, bh * 3, INK[0], INK[1], INK[2]);
     fill_rect(img, x0 + px - bh, y0 - bh, bh, bh * 3, INK[0], INK[1], INK[2]);
-    sc_render_text_halo(img, x0, y0 + 2 * tscale + bh, tscale, label, INK);
+    sc_render_text(img, x0, y0 + 2 * tscale + bh, tscale, label, INK);
 }
 
 /* The same text, outlined, so it reads over a picture whose colours are the
@@ -921,19 +983,17 @@ void sc_render_scalebar(sc_image *img, double world_per_px, int metres)
  * simply missing wherever the ground was white.
  *
  * Two tones with an edge between them read over anything, which is what
- * every paper map does and for the same reason.  Eight offsets rather than
- * four, or the diagonals of a glyph sit on the picture unbacked. */
+ * every paper map does and for the same reason.  The diagonals are in the
+ * halo too, or the diagonal of a glyph sits on the picture unbacked; how far
+ * it reaches, and why that is two pixels and not one, is at HALO_OFF. */
 void sc_render_text_halo(sc_image *img, int x, int y, int scale,
                          const char *s, const uint8_t rgb[3])
 {
-    static const uint8_t EDGE[3] = { 20, 20, 24 };
-    static const int OFF[8][2] = {
-        {-1,-1}, {0,-1}, {1,-1}, {-1,0}, {1,0}, {-1,1}, {0,1}, {1,1}
-    };
     int k;
 
-    for (k = 0; k < 8; k++)
-        sc_render_text(img, x + OFF[k][0], y + OFF[k][1], scale, s, EDGE);
+    for (k = 0; k < 14; k++)
+        sc_render_text(img, x + HALO_OFF[k][0], y + HALO_OFF[k][1], scale, s,
+                       HALO_RGB);
     sc_render_text(img, x, y, scale, s, rgb);
 }
 

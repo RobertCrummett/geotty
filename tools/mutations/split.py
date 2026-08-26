@@ -18,17 +18,27 @@ with "0 mutations nothing noticed", which is a verdict from nothing.
 """
 
 MUTATIONS = [
+    ('a tie broken by whichever pair came first',
+     """            if (best < 0 || cost < best ||
+                (cost == best && apart > wide)) {""",
+     """            if (best < 0 || cost < best) {"""),
+
+    ('a tie broken towards the pair closest together',
+     'apart > wide', 'apart < wide'),
+
     # The whole point of the search: keep the first pair rather than the
     # best.  Still two real colours, still a plausible picture, and wrong
     # wherever the first pair is not the best one.
     ('the first pair kept instead of the best',
-     '            if (best < 0 || cost < best) { best = cost; ia = uniq[i]; ib = uniq[j]; }\n',
-     '            if (best < 0) { best = cost; ia = uniq[i]; ib = uniq[j]; }\n'),
+     '''            if (best < 0 || cost < best ||
+                (cost == best && apart > wide)) {''',
+     '            if (best < 0) {'),
 
     # And the same search run backwards.
     ('the worst pair kept instead of the best',
-     '            if (best < 0 || cost < best) { best = cost; ia = uniq[i]; ib = uniq[j]; }\n',
-     '            if (best < 0 || cost > best) { best = cost; ia = uniq[i]; ib = uniq[j]; }\n'),
+     '''            if (best < 0 || cost < best ||
+                (cost == best && apart > wide)) {''',
+     '            if (best < 0 || cost > best) {'),
 
     # Averaging the pair: the change this file exists to protect.  Both
     # colours become one, and it is a colour the cell need not hold -- which
