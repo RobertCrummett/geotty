@@ -157,37 +157,48 @@ static void adler_update(uint32_t *pa, uint32_t *pb, const uint8_t *p, size_t n)
     *pb = b;
 }
 
-void sc_png_encode(sc_buf *out, const uint8_t *rgb, int w, int h)
+/* Signature and header chunk.  `colour` is 2 for truecolour and 3 for a
+   palette; nothing else about the files this writes ever varies.
+ *
+   Three copies of these fourteen lines used to sit at the top of the three
+   encoders, differing in that one byte. */
+static void png_open(sc_buf *out, int w, int h, int colour)
 {
     static const uint8_t SIG[8] = { 137, 80, 78, 71, 13, 10, 26, 10 };
-    static const uint8_t FILTER_NONE = 0;
-    const size_t row = (size_t)w * 3;
-    const size_t raw = (row + 1) * (size_t)h;     /* a filter byte per row */
     uint8_t ihdr[13];
-    uint8_t *idat;
-    size_t   ip = 0, left = raw, col = 0;
-    int      y = 0, need_filter = 1;
-    uint32_t a = 1, b = 0;
-
-    if (w <= 0 || h <= 0) return;
 
     sc_buf_append(out, SIG, sizeof SIG);
-
     ihdr[0] = (uint8_t)(w >> 24); ihdr[1] = (uint8_t)(w >> 16);
     ihdr[2] = (uint8_t)(w >> 8);  ihdr[3] = (uint8_t)w;
     ihdr[4] = (uint8_t)(h >> 24); ihdr[5] = (uint8_t)(h >> 16);
     ihdr[6] = (uint8_t)(h >> 8);  ihdr[7] = (uint8_t)h;
-    ihdr[8]  = 8;    /* bits per channel                  */
-    ihdr[9]  = 2;    /* colour type 2: truecolour RGB     */
-    ihdr[10] = 0;    /* compression: deflate              */
-    ihdr[11] = 0;    /* filter method 0                   */
-    ihdr[12] = 0;    /* not interlaced                    */
+    ihdr[8]  = 8;                /* bits per channel, or per index    */
+    ihdr[9]  = (uint8_t)colour;
+    ihdr[10] = 0;                /* compression: deflate              */
+    ihdr[11] = 0;                /* filter method 0                   */
+    ihdr[12] = 0;                /* not interlaced                    */
     put_chunk(out, "IHDR", ihdr, sizeof ihdr);
+}
 
-    /* zlib header, then the filtered scanlines as stored deflate blocks, then
-       the adler32 of the *uncompressed* data -- which is the scanlines, not
-       the block headers interleaved with them. */
-    idat = sc_xmalloc(2 + raw + (raw / STORED_MAX + 1) * 5 + 4);
+/* The scanlines as a zlib stream of stored deflate blocks, one filter byte
+   in front of each row, and the IDAT chunk holding it.
+ *
+   Nothing is compressed: a stored block is a five-byte header and then the
+   bytes, and the adler32 at the end is over the *uncompressed* data -- the
+   rows and their filter bytes, not the block headers interleaved with them.
+   That last distinction is the one thing here that is easy to get wrong and
+   is why this is one function rather than the two near-identical copies it
+   replaces; they differed only in how wide a row is, three bytes a pixel for
+   truecolour against one for an index. */
+static void put_stored_idat(sc_buf *out, const uint8_t *src, size_t row, int h)
+{
+    static const uint8_t FILTER_NONE = 0;
+    const size_t raw = (row + 1) * (size_t)h;     /* a filter byte per row */
+    uint8_t *idat = sc_xmalloc(2 + raw + (raw / STORED_MAX + 1) * 5 + 4);
+    size_t   ip = 0, left = raw, col = 0;
+    int      y = 0, need_filter = 1;
+    uint32_t a = 1, b = 0;
+
     idat[ip++] = 0x78;      /* deflate, 32K window            */
     idat[ip++] = 0x01;      /* chosen so the pair divides 31  */
 
@@ -202,7 +213,8 @@ void sc_png_encode(sc_buf *out, const uint8_t *rgb, int w, int h)
         idat[ip++] = (uint8_t)((~take >> 8) & 0xff);
 
         while (rem > 0) {
-            size_t chunk;
+            const uint8_t *from;
+            size_t         chunk;
 
             if (need_filter) {
                 idat[ip++] = FILTER_NONE;
@@ -214,8 +226,9 @@ void sc_png_encode(sc_buf *out, const uint8_t *rgb, int w, int h)
             }
             chunk = row - col;
             if (chunk > rem) chunk = rem;
-            memcpy(idat + ip, rgb + (size_t)y * row + col, chunk);
-            adler_update(&a, &b, rgb + (size_t)y * row + col, chunk);
+            from = src + (size_t)y * row + col;
+            memcpy(idat + ip, from, chunk);
+            adler_update(&a, &b, from, chunk);
             ip += chunk;
             col += chunk;
             rem -= chunk;
@@ -231,32 +244,25 @@ void sc_png_encode(sc_buf *out, const uint8_t *rgb, int w, int h)
 
     put_chunk(out, "IDAT", idat, ip);
     free(idat);
+}
 
+void sc_png_encode(sc_buf *out, const uint8_t *rgb, int w, int h)
+{
+    if (w <= 0 || h <= 0) return;
+    png_open(out, w, h, 2);
+    put_stored_idat(out, rgb, (size_t)w * 3, h);
     put_chunk(out, "IEND", NULL, 0);
 }
 
 void sc_png_encode_compressed(sc_buf *out, const uint8_t *rgb, int w, int h)
 {
-    static const uint8_t SIG[8] = { 137, 80, 78, 71, 13, 10, 26, 10 };
     const size_t row = (size_t)w * 3;
-    uint8_t  ihdr[13];
     uint8_t *filtered;
     sc_buf   z;
     int      y;
 
     if (w <= 0 || h <= 0) return;
-
-    sc_buf_append(out, SIG, sizeof SIG);
-    ihdr[0] = (uint8_t)(w >> 24); ihdr[1] = (uint8_t)(w >> 16);
-    ihdr[2] = (uint8_t)(w >> 8);  ihdr[3] = (uint8_t)w;
-    ihdr[4] = (uint8_t)(h >> 24); ihdr[5] = (uint8_t)(h >> 16);
-    ihdr[6] = (uint8_t)(h >> 8);  ihdr[7] = (uint8_t)h;
-    ihdr[8]  = 8;
-    ihdr[9]  = 2;
-    ihdr[10] = 0;
-    ihdr[11] = 0;
-    ihdr[12] = 0;
-    put_chunk(out, "IHDR", ihdr, sizeof ihdr);
+    png_open(out, w, h, 2);
 
     /* Filter type 1, "Sub": each byte less the one three back, which is the
        same channel of the pixel to its left.  It costs one pass and turns a
@@ -297,18 +303,13 @@ void sc_png_encode_compressed(sc_buf *out, const uint8_t *rgb, int w, int h)
 
 int sc_png_encode_paletted(sc_buf *out, const uint8_t *rgb, int w, int h)
 {
-    static const uint8_t SIG[8] = { 137, 80, 78, 71, 13, 10, 26, 10 };
-    static const uint8_t FILTER_NONE = 0;
     const size_t npx = (size_t)w * (size_t)h;
-    const size_t raw = ((size_t)w + 1) * (size_t)h;   /* a filter byte a row */
     uint32_t hash[PAL_HASH];
     uint8_t  hval[PAL_HASH];
     uint8_t  pal[256][3];
-    uint8_t  ihdr[13];
-    uint8_t *idx, *idat;
-    size_t   i, ip = 0, left, col = 0;
-    int      npal = 0, y = 0, need_filter = 1;
-    uint32_t a = 1, b = 0;
+    uint8_t *idx;
+    size_t   i;
+    int      npal = 0;
 
     if (w <= 0 || h <= 0) return -1;
 
@@ -337,70 +338,11 @@ int sc_png_encode_paletted(sc_buf *out, const uint8_t *rgb, int w, int h)
         idx[i] = hval[probe];
     }
 
-    sc_buf_append(out, SIG, sizeof SIG);
-
-    ihdr[0] = (uint8_t)(w >> 24); ihdr[1] = (uint8_t)(w >> 16);
-    ihdr[2] = (uint8_t)(w >> 8);  ihdr[3] = (uint8_t)w;
-    ihdr[4] = (uint8_t)(h >> 24); ihdr[5] = (uint8_t)(h >> 16);
-    ihdr[6] = (uint8_t)(h >> 8);  ihdr[7] = (uint8_t)h;
-    ihdr[8]  = 8;    /* bits per index                    */
-    ihdr[9]  = 3;    /* colour type 3: palette            */
-    ihdr[10] = 0;
-    ihdr[11] = 0;
-    ihdr[12] = 0;
-    put_chunk(out, "IHDR", ihdr, sizeof ihdr);
+    png_open(out, w, h, 3);
     put_chunk(out, "PLTE", pal[0], (size_t)npal * 3);
-
-    /* The same stored-deflate framing as the truecolour encoder, over one
-       byte a pixel rather than three. */
-    left = raw;
-    idat = sc_xmalloc(2 + raw + (raw / STORED_MAX + 1) * 5 + 4);
-    idat[ip++] = 0x78;
-    idat[ip++] = 0x01;
-
-    while (left > 0) {
-        size_t take = left < STORED_MAX ? left : STORED_MAX;
-        size_t rem = take;
-
-        idat[ip++] = (uint8_t)(take == left ? 1 : 0);
-        idat[ip++] = (uint8_t)(take & 0xff);
-        idat[ip++] = (uint8_t)(take >> 8);
-        idat[ip++] = (uint8_t)(~take & 0xff);
-        idat[ip++] = (uint8_t)((~take >> 8) & 0xff);
-
-        while (rem > 0) {
-            size_t chunk;
-
-            if (need_filter) {
-                idat[ip++] = FILTER_NONE;
-                adler_update(&a, &b, &FILTER_NONE, 1);
-                need_filter = 0;
-                col = 0;
-                rem--;
-                continue;
-            }
-            chunk = (size_t)w - col;
-            if (chunk > rem) chunk = rem;
-            memcpy(idat + ip, idx + (size_t)y * w + col, chunk);
-            adler_update(&a, &b, idx + (size_t)y * w + col, chunk);
-            ip += chunk;
-            col += chunk;
-            rem -= chunk;
-            if (col == (size_t)w) { need_filter = 1; y++; }
-        }
-        left -= take;
-    }
-
-    idat[ip++] = (uint8_t)(b >> 8);
-    idat[ip++] = (uint8_t)b;
-    idat[ip++] = (uint8_t)(a >> 8);
-    idat[ip++] = (uint8_t)a;
-
-    put_chunk(out, "IDAT", idat, ip);
-    free(idat);
-    free(idx);
-
+    put_stored_idat(out, idx, (size_t)w, h);
     put_chunk(out, "IEND", NULL, 0);
+    free(idx);
     return 0;
 }
 

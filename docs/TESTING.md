@@ -71,6 +71,7 @@ caught the first time each file was mutated:
 | `data/rvr.c` | 5 | 4 | 5 |
 | `data/grd.c` | 8 | 8 | 8 |
 | `data/tilecache.c` | 5 | 3 | 3, and 2 that should survive |
+| `util/png.c` | 9 | 9 | 9 |
 
 The GeoTIFF reader was the worst of them and for two reasons that are worth
 naming, because they are the two ways a suite ends up not testing something:
@@ -141,6 +142,25 @@ sextants there without refusing the backend if it is asked for. And contours
 at a fine interval turn a text backend into noise, because a one-subpixel
 line cannot be drawn on a 2x3 grid; that is zoom-dependent, which fits the
 report, and it is not specific to sextants.
+
+### The one file that was already covered
+
+`util/png.c` is the first file swept where nothing was found: nine
+mutations, nine caught, first time. The framing bit on a stored deflate
+block, the length complement, the filter byte's contribution to the adler32,
+the two halves of the adler32 the wrong way round, a row written past its
+end, the palette written as truecolour, the CRC's final complement, the
+slice-by-eight tables indexed backwards, and the adler32 allowed to wrap --
+all nine, between 4 and 28 failing checks each.
+
+It is worth saying why, because it is not luck. The PNG tests do not check
+that the encoder does what the encoder does; they **decode**, with a reader
+written from the specification rather than from the encoder beside it, and
+`tools\pngcheck.py` then does the same job again with somebody else's zlib
+-- every chunk CRC, and the Adler-32 that zlib will reject if it is wrong.
+An independent decoder is the strongest form a test of an encoder can take,
+and it is why a hundred and nine lines of bit-fiddling could be reduced to
+two shared helpers without anything to worry about.
 
 ### A property asserted for years, never once measured
 
