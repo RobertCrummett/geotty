@@ -7970,6 +7970,125 @@ static int frame_same(const sc_image *x, const sc_image *y)
            memcmp(x->rgb, y->rgb, (size_t)x->w * x->h * 3) == 0;
 }
 
+/* A terminal that answers after the probe has given up.
+ *
+ * rv asks the terminal three questions at startup and waits a quarter of a
+ * second.  Over ssh, or on a terminal slow to answer, the reply lands after
+ * that -- in the loop, where it used to fall through the event switch and be
+ * dropped.  So a terminal that had said, in so many words, that it draws
+ * Sixel went on drawing quadrants for the rest of the session with "terminal
+ * did not answer" on the status line, and nothing short of restarting rv
+ * recovered it.  Restarting is what people do instead of reporting a bug.
+ *
+ * The replies are fed here exactly as a terminal sends them: a device
+ * attributes reply with attribute 4, which is Sixel, and an XTVERSION reply
+ * naming the terminal.  Nothing about this test knows what the parser does
+ * with the bytes, which is the point -- it is the same path a real reply
+ * takes.
+ *
+ * `--gfx` is not overridden by any of it.  An override is an instruction and
+ * an instruction does not expire because a reply turned up. */
+static void test_late_capability(void)
+{
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+
+    sc_test_group("a terminal that answers late");
+
+    write_ramp(TMPFILE, 128, 128);
+
+    /* Nothing named, nothing answered: the fallback that draws everywhere. */
+    memset(&cfg, 0, sizeof cfg);
+    cfg.path = TMPFILE;
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    CHECK(a.gfx_explicit == 0);
+    CHECK(a.caps.sixel == 0);
+
+    /* The device attributes arrive, saying Sixel.  The backend follows, and
+       says so -- the picture is about to change under somebody who pressed
+       nothing, and a picture that changes by itself is alarming unless it
+       says why. */
+    keys(&a, "\x1b[?62;4c");
+    CHECK(a.caps.sixel == 1);
+    CHECK(a.caps.answered == 1);
+    CHECK(strcmp(a.gfx->name, "sixel") == 0);
+    CHECK(strstr(a.status, "answered late") != NULL);
+
+    /* A second reply that changes nothing says nothing. */
+    a.status[0] = 0;
+    keys(&a, "\x1b[?62;4c");
+    CHECK(strcmp(a.gfx->name, "sixel") == 0);
+    CHECK(a.status[0] == 0);
+
+    /* And the terminal naming itself is kept -- it is the only evidence that
+       crosses ssh, and what tells mintty from a terminal that really is
+       sixteen colours. */
+    keys(&a, "\x1bP>|WezTerm 20240203\x1b\\");
+    CHECK(strncmp(a.caps.name, "WezTerm", 7) == 0);
+    sc_app_close(&a);
+
+    /* Named on the command line: the same reply must not move it. */
+    cfg.gfx_name = "ansi";
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    CHECK(a.gfx_explicit == 1);
+    a.status[0] = 0;
+    keys(&a, "\x1b[?62;4c");
+    CHECK(a.caps.sixel == 1);                    /* the fact is still kept */
+    CHECK(strcmp(a.gfx->name, "ansi") == 0);     /* the instruction stands */
+    CHECK(a.status[0] == 0);
+    sc_app_close(&a);
+
+    /* :gfx with no argument reports.  It used to hand "" to the factory,
+       which returns quadrants, so asking which backend was drawing silently
+       changed it to the fallback -- the one command whose bare form did
+       something instead of answering. */
+    if (open_app(&a) != 0) return;
+    CHECK(sc_app_command(&a, "gfx sextant") == 0);
+    CHECK(strcmp(a.gfx->name, "sextant") == 0);
+    CHECK(sc_app_command(&a, "gfx") == 0);
+    CHECK(strcmp(a.gfx->name, "sextant") == 0);
+    CHECK(strstr(a.status, "sextant") != NULL);
+
+    /* And :gfx auto goes back to the one rv would have chosen, which was
+       unreachable once anything had been named: somebody who tried sextant
+       and did not like it had no way back but to remember what they started
+       with. */
+    CHECK(sc_app_command(&a, "gfx auto") == 0);
+    CHECK(strcmp(a.gfx->name, "sextant") != 0);
+    CHECK(a.gfx_explicit == 0);
+    CHECK(strstr(a.status, "automatically") != NULL);
+    sc_app_close(&a);
+
+    /* A backend named with :gfx is as much an instruction as one named with
+       --gfx, so a late reply must not override it either -- otherwise
+       somebody who has just chosen sextant watches it change back a moment
+       later, for a reason nothing on screen explains.
+     *
+       This needs a session that named no backend at startup, or gfx_explicit
+       is already set and the check passes whatever :gfx does with it.  It
+       was written against open_app first, which does name one, and the
+       mutation that removes the assignment went unnoticed twice. */
+    cfg.gfx_name = NULL;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    CHECK(a.gfx_explicit == 0);
+    CHECK(sc_app_command(&a, "gfx sextant") == 0);
+    CHECK(a.gfx_explicit == 1);
+    a.status[0] = 0;
+    keys(&a, "\x1b[?62;4c");
+    CHECK(a.caps.sixel == 1);                    /* the fact is kept */
+    CHECK(strcmp(a.gfx->name, "sextant") == 0);  /* the instruction stands */
+    CHECK(a.status[0] == 0);
+    sc_app_close(&a);
+
+    remove(TMPFILE);
+}
+
 /* Four modes, one state, and one way out of each.
  *
  * A mode is a state the keys are in.  There used to be two flags for the two
@@ -8416,6 +8535,7 @@ void sc_tests_interaction(void)
     test_bands_are_named();
     test_command_history();
     test_undo();
+    test_late_capability();
     test_modes();
     test_distribution();
     test_datasets();

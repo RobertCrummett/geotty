@@ -2174,6 +2174,25 @@ static int cmd_meta(sc_app *a, const char *verb, const char *rest)
     return 1;
 }
 
+/* Puts a backend in and takes the old one out.
+ *
+ * Two callers now -- :gfx, and a capability reply that arrives after the
+ * probe gave up -- and they must not disagree about what swapping a backend
+ * involves.  Clearing first matters: an image protocol leaves its picture on
+ * the terminal until told otherwise, and the backend that drew it is the only
+ * one that knows how to remove it. */
+static void use_backend(sc_app *a, sc_gfx *g)
+{
+    if (a->term_active) {
+        a->gfx->clear(a->gfx, &a->out);
+        sc_term_flush(&a->out);
+    }
+    a->gfx->destroy(a->gfx);
+    a->gfx = g;
+    sync_cell_size(a);
+    a->dirty = 1;
+}
+
 /* The session: leaving it, driving it by the keys it would otherwise be
    given, and the terminal it is drawn on.
  *
@@ -2194,7 +2213,39 @@ static int cmd_session(sc_app *a, const char *verb, const char *rest)
         return 0;
     }
     if (strcmp(verb, "gfx") == 0) {
-        sc_gfx *g = sc_gfx_create(rest);
+        sc_gfx *g;
+
+        /* With no argument, say which one is drawing and why -- "why is this
+           terminal drawing blocks" is the commonest question there is about
+           this program, and it should be answerable by typing the name of
+           the thing that is doing it.  It used to hand "" to the factory,
+           which returns quadrants, so :gfx silently *changed* the backend to
+           the fallback.  Every other command with no argument reports. */
+        if (!*rest) {
+            const char *auto_name = auto_backend(a);
+
+            if (strcmp(a->gfx->name, auto_name) == 0)
+                status(a, "gfx %s -- chosen: sixel=%d name=%s   (:gfx NAME)",
+                       a->gfx->name, a->caps.sixel,
+                       a->caps.name[0] ? a->caps.name : "no reply");
+            else
+                status(a, "gfx %s -- asked for; %s is what it would choose "
+                          "(:gfx auto)", a->gfx->name, auto_name);
+            return 0;
+        }
+        /* And back to the automatic choice, which was unreachable once
+           anything had been named: somebody who tries :gfx sextant and does
+           not like it had no way back but to remember what they started
+           with. */
+        if (strcmp(rest, "auto") == 0) {
+            g = sc_gfx_create(auto_backend(a));
+            if (!g) return -1;
+            a->gfx_explicit = 0;
+            use_backend(a, g);
+            status(a, "gfx %s, chosen automatically", g->name);
+            return 0;
+        }
+        g = sc_gfx_create(rest);
         if (!g) {
             char hint[160], shown[40];
             int nn;
@@ -2206,14 +2257,10 @@ static int cmd_session(sc_app *a, const char *verb, const char *rest)
                               - (int)strlen(shown), "(:h terminal)"));
             return -1;
         }
-        if (a->term_active) {
-            a->gfx->clear(a->gfx, &a->out);
-            sc_term_flush(&a->out);
-        }
-        a->gfx->destroy(a->gfx);
-        a->gfx = g;
-        sync_cell_size(a);
-        a->dirty = 1;
+        /* Named, so the automatic choice stops overriding it -- including
+           when a capability reply turns up later. */
+        a->gfx_explicit = 1;
+        use_backend(a, g);
         status(a, "gfx %s", g->name);
         /* Said after the confirmation so it replaces it: which backend is in
            use is in the warning too, and why it may not draw is the part
@@ -3379,6 +3426,61 @@ static void do_redo(sc_app *a)
                         : "redo -- the newest%s", a->n_redo, "");
 }
 
+/* A capability reply that arrived after the probe stopped waiting.
+ *
+ * The probe asks three questions and waits 250 ms.  Over ssh, or on a
+ * terminal that is slow to answer, the replies land a moment later -- in the
+ * loop, where until now they fell through `default:` and were dropped.  The
+ * effect was a viewer that had been told, in so many words, that the terminal
+ * draws Sixel, and went on drawing quadrants for the rest of the session with
+ * "terminal did not answer" on the status line.  Nothing the user could do
+ * recovered it short of restarting rv, and restarting rv is what people do
+ * instead of reporting a bug.
+ *
+ * Only when the backend was not named on the command line: --gfx is an
+ * instruction, and an instruction does not expire because a reply turned up.
+ * And only when the choice would actually change, so a terminal that answers
+ * late and agrees says nothing.
+ *
+ * The colour depth is asked again for the same reason: the terminal naming
+ * itself is the only evidence that crosses ssh, and it is the evidence that
+ * tells mintty from an xterm that really is sixteen colours. */
+static void late_capability(sc_app *a, const sc_input_event *ev)
+{
+    const char *before = a->gfx->name, *want;
+    sc_gfx     *g;
+
+    if (ev->kind == SC_EV_NAME) {
+        snprintf(a->caps.name, sizeof a->caps.name, "%s", ev->text);
+        a->caps.answered = 1;
+        sc_log("event: terminal names itself %s, after the probe gave up",
+               a->caps.name);
+        if (sc_term_colors_from_name(a->caps.name)) {
+            a->dirty = 1;
+            sc_log("colors: truecolour, because the terminal says it is %s",
+                   a->caps.name);
+        }
+    } else {
+        a->caps.answered = 1;
+        a->caps.sixel = ev->ok;
+        sc_log("event: device attributes after the probe gave up, sixel=%d",
+               ev->ok);
+    }
+
+    if (a->gfx_explicit) return;
+    want = auto_backend(a);
+    if (strcmp(want, before) == 0) return;
+
+    g = sc_gfx_create(want);
+    if (!g) return;
+    use_backend(a, g);
+    /* Said, because the picture is about to change under somebody who did
+       not press anything, and a picture that changes by itself is alarming
+       unless it says why. */
+    status(a, "%s answered late; drawing with %s now",
+           a->caps.name[0] ? a->caps.name : "the terminal", g->name);
+}
+
 static void dispatch_event(sc_app *a, const sc_input_event *ev)
 {
     if (ev->kind == SC_EV_PIXELSIZE) {
@@ -3387,6 +3489,14 @@ static void dispatch_event(sc_app *a, const sc_input_event *ev)
         sync_cell_size(a);
         return;
     }
+    /* Before the command line takes over: these are answers to questions
+       rv asked, not keys, and they arrive whenever the terminal gets round
+       to them -- including in the middle of somebody typing a command. */
+    if (ev->kind == SC_EV_NAME || ev->kind == SC_EV_DA) {
+        late_capability(a, ev);
+        return;
+    }
+
     if (a->cmd_mode) { handle_cmdline(a, ev); a->dirty = 1; return; }
 
     switch (ev->kind) {

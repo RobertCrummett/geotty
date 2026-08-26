@@ -55,7 +55,7 @@ static const sc_cmd_doc CMDS[] = {
                             ":hil az 45"},
 {"goto",  2, "X Y",         "centre on a position, degrees or file units",
                             ":goto 27.3S 147.3E"},
-{"gfx",   2, "BACKEND",     "choose the graphics backend by hand",
+{"gfx",   2, "[BACKEND]",   "which backend draws; auto goes back to the\n                             chosen one",
                             ":gfx quadrant"},
 {"full",  2, "",            "colour range back to the dataset's own",
                             ":full"},
@@ -1324,8 +1324,9 @@ static const sc_help_topic TOPICS[] = {
 "              the glyphs, so it is never chosen automatically\n"
 "    ansi      half blocks, 1x2 per cell, with exact colour\n"
 "\n"
+"    :gfx                        which one is drawing, and why\n"
 "    :gfx sextant                try it\n"
-"    :gfx quadrant               go back\n"
+"    :gfx auto                   back to the one rv would choose\n"
 "    rv --gfx ansi survey.tif    from the command line\n"
 "\n"
 "An override is obeyed and never second guessed.  If what the terminal\n"
@@ -1337,6 +1338,23 @@ static const sc_help_topic TOPICS[] = {
 "That is a warning rather than a refusal, because the evidence can be\n"
 "wrong -- but a blank window with a working status line looks exactly\n"
 "like a broken program, so it is worth a line.\n"
+"\n"
+"  A terminal that answers late\n"
+"\n"
+"The questions above are asked once at startup and waited on for a\n"
+"quarter of a second.  Over ssh, or on a terminal that is slow to\n"
+"answer, the reply lands after that -- and rv now takes it when it\n"
+"arrives, changes the backend if the answer changes the choice, and says\n"
+"so:\n"
+"\n"
+"    WezTerm answered late; drawing with iterm now\n"
+"\n"
+"Until it did, a terminal that answered a moment too slowly drew blocks\n"
+"for the rest of the session with \"terminal did not answer\" on the\n"
+"status line, and nothing but restarting rv recovered it.  A backend you\n"
+"named yourself is never replaced this way: --gfx and :gfx are\n"
+"instructions, and an instruction does not expire because a reply turned\n"
+"up.\n"
 "\n"
 "  When the picture looks wrong\n"
 "\n"
