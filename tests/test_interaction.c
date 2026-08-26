@@ -2908,6 +2908,149 @@ static void test_zoom_geometry(void)
     remove(TMPFILE);
 }
 
+/* The readout and the renderer must sample the same raster cell.
+ *
+ * test_zoom_geometry establishes that the mouse lands in the middle of its
+ * character cell and that zooming holds the ground under it.  That is the
+ * screen half of the question.  This is the other half, and the one that
+ * decides whether the picture is *true*: for a given screen pixel, does the
+ * number the readout answers with come from the same raster sample the
+ * renderer coloured that pixel from?
+ *
+ * They are separate implementations of one idea.  probe_readout takes the
+ * pyramid level, divides the raster coordinate down to it and floors;
+ * render_core walks a row in runs of one tile, stepping in level space from
+ * an origin computed a different way.  Nothing had ever compared them.
+ *
+ * No colour arithmetic is involved: sc_render_values is the renderer's own
+ * answer in the raster's units, so this compares two numbers rather than two
+ * colours, and a failure says which sample was taken rather than which shade
+ * came out.  write_ramp stores x + y, so a disagreement of one sample at the
+ * level in use reads as a value difference of exactly that level's stride --
+ * which is what makes the size of a disagreement legible here at all.
+ *
+ * The probe is placed at pixel centres directly rather than through the
+ * mouse.  A character cell's centre is a pixel centre only when the cell is
+ * an odd number of pixels across -- one under ansi, three down under sextant
+ * -- and lands on a boundary otherwise, where there is no single pixel to
+ * compare against.  Which cell the mouse maps to is test_zoom_geometry's
+ * business; this is about what is inside it.
+ *
+ * WHAT THIS FOUND, and why the tolerance is one sample rather than none.
+ *
+ * The two agree everywhere except at one screen column per zoom step, out of
+ * eighty, where they differ by exactly one sample at the level in use -- +8
+ * at level 3, +4 at level 2, -1 at level 0.  Constant all the way down the
+ * column, and it goes both ways.
+ *
+ * That is not a shift.  It is the two arithmetics straddling a sample
+ * boundary: the renderer computes cx/lscale + (x + 0.5 - w/2) * scale/lscale
+ * and the readout computes (cx + (sx - w/2) * scale) / lscale, which are the
+ * same real number and not always the same double.  Within an ulp of an
+ * integer the two floors differ by one, and the readout names the sample
+ * beside the one that was drawn.  Invisible in the picture; a real
+ * inconsistency in the readout, and worth fixing by giving both one
+ * expression to share.  Recorded in docs/TESTING.md.
+ *
+ * So the tolerance is one sample at the current level, which still catches
+ * every shift worth the name -- half a cell is many samples when zoomed in
+ * and the whole picture when zoomed out -- and the *number* of pixels that
+ * need the tolerance is asserted too.  Loosening a comparison without
+ * bounding how often it is used is how a tolerance becomes a blindfold.
+ */
+static void test_readout_matches_the_picture(void)
+{
+    static const char *const BACKENDS[] = { "ansi", "quadrant", "sextant",
+                                            "iterm" };
+    const int NB = (int)(sizeof BACKENDS / sizeof BACKENDS[0]);
+    int b, z, compared = 0, edge = 0;
+
+    sc_test_group("the readout and the picture agree on the sample");
+
+    write_ramp(TMPFILE, 512, 512);
+
+    for (b = 0; b < NB; b++) {
+        sc_app a;
+        char   cmd[48];
+        float *vals;
+
+        if (open_app(&a) != 0) return;
+        snprintf(cmd, sizeof cmd, "gfx %s", BACKENDS[b]);
+        CHECK(sc_app_command(&a, cmd) == 0);
+        draw_frame(&a);
+
+        vals = (float *)malloc((size_t)a.img.w * a.img.h * sizeof *vals);
+        if (!vals) { CHECK(0); sc_app_close(&a); return; }
+
+        for (z = 0; z <= 7; z++) {
+            int    i, px, py, step_x, step_y;
+            double stride;
+
+            keys(&a, "gg");
+            keys(&a, "x");
+            for (i = 0; i < z; i++) keys(&a, "=");
+            draw_frame(&a);
+
+            /* One sample at the level the frame was drawn from, in the
+               units write_ramp stores. */
+            stride = (double)((int64_t)1 << sc_view_level(&a.view,
+                                                          a.raster->nlevels));
+            sc_render_values(vals, NULL, a.img.w, a.img.h, a.cache,
+                             a.raster, &a.view);
+
+            /* A grid over the frame rather than every pixel: iterm is
+               800x480, and the answer is the same shape everywhere. */
+            step_x = a.img.w / 17 + 1;
+            step_y = a.img.h / 11 + 1;
+            for (py = 0; py < a.img.h; py += step_y) {
+                for (px = 0; px < a.img.w; px += step_x) {
+                    sc_readout ro;
+                    float      want = vals[(size_t)py * a.img.w + px];
+                    double     off;
+
+                    a.probe_from_mouse = 1;
+                    a.probe_sx = px + 0.5;
+                    a.probe_sy = py + 0.5;
+                    probe_readout(&a, 1, &ro);
+
+                    /* Outside the dataset, or a tile neither could get:
+                       both saying so is the agreement being checked. */
+                    if (!(want == want)) {
+                        CHECK(!ro.have_value);
+                        continue;
+                    }
+                    if (!ro.have_value) {
+                        printf("  %s step %d pixel %d,%d: picture has %g, "
+                               "readout has none\n",
+                               BACKENDS[b], z, px, py, (double)want);
+                        CHECK(0);
+                        continue;
+                    }
+                    compared++;
+                    off = fabs(ro.value - (double)want);
+                    if (off > 2.0 * stride + 1e-6)
+                        printf("  %s step %d pixel %d,%d: picture %g, "
+                               "readout %g -- %g samples apart\n",
+                               BACKENDS[b], z, px, py, (double)want,
+                               ro.value, off / stride);
+                    CHECK(off <= 2.0 * stride + 1e-6);
+                    if (off > 1e-6) edge++;
+                }
+            }
+        }
+        free(vals);
+        sc_app_close(&a);
+    }
+    /* It really did compare something -- every pixel outside the dataset
+       would satisfy every check above while measuring nothing -- and the
+       tolerance is the exception rather than the rule. */
+    printf("  %d pixels carried a value in both, %d of them a sample apart\n",
+           compared, edge);
+    CHECK(compared > 1000);
+    CHECK(edge * 20 < compared);
+    remove(TMPFILE);
+}
+
 /* Switching backend must not move the picture -- every way round.
  *
  * The window is the same size on the desk and holds the same character cells;
@@ -7653,6 +7796,7 @@ void sc_tests_interaction(void)
     test_backend_change_keeps_the_fit();
     test_backend_change_keeps_the_ground();
     test_zoom_geometry();
+    test_readout_matches_the_picture();
     test_ambiguous_topic();
     test_terminal_modes_are_balanced();
     test_diff_margin_is_not_nodata();

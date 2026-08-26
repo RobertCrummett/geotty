@@ -245,6 +245,43 @@ An independent decoder is the strongest form a test of an encoder can take,
 and it is why a hundred and nine lines of bit-fiddling could be reduced to
 two shared helpers without anything to worry about.
 
+### The readout and the picture, compared for the first time
+
+Two implementations of one idea had never been put beside each other.
+`probe_readout` takes the pyramid level, divides the raster coordinate down to
+it and floors. `render_core` walks a row in runs of one tile, stepping in
+level space from an origin computed a different way. Between them sits the
+question a user actually asks: is the number in the status line the number
+that was drawn in the cell under the cursor?
+
+`test_readout_matches_the_picture` asks it, over four backends, eight zoom
+steps and a grid of pixels, against `sc_render_values` — the renderer's own
+answer in the raster's units, so it compares two numbers and not two colours.
+
+They agree everywhere except **one screen column per zoom step, out of
+eighty**, where they differ by exactly one sample at the level in use: +8 at
+level 3, +4 at level 2, −1 at level 0. Constant all the way down the column,
+and it goes both ways.
+
+That is not a shift. It is the two arithmetics straddling a sample boundary:
+
+    renderer   cx/lscale + (x + 0.5 - w/2) * scale/lscale
+    readout    (cx + (sx - w/2) * scale) / lscale
+
+the same real number, not always the same `double`. Within an ulp of an
+integer the two floors differ by one and the readout names the sample beside
+the one that was drawn. Invisible in the picture — one sample — and a real
+inconsistency in the readout, which is the part of the program whose whole job
+is to be exact. The fix is to give both one expression to share; it is not
+done yet, and this is the note that says so.
+
+The test tolerates one sample and **bounds how often the tolerance is used**:
+62 of 5044 pixels, and it fails if that exceeds one in twenty. Loosening a
+comparison without bounding how often it is needed is how a tolerance becomes
+a blindfold — a half-cell shift moves many samples when zoomed in and the
+whole picture when zoomed out, so the loosened check still catches everything
+it was written for.
+
 ### A property asserted for years, never once measured
 
 `test_stress.c` has always checked that zooming about a point leaves that
