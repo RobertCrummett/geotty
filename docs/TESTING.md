@@ -493,6 +493,55 @@ It also checks the two clauses separately, because a rule with an "or" in it
 can be satisfied by the wrong half: a 20-pixel cell never divides by three,
 so an exact picture there is the second clause alone.
 
+### All three backends, photographed against rv's own suggestion
+
+`even_zoom` computes the smallest zoom at which every sample is drawn the
+same height. On a 10×20 cell it answers 1 for ansi, 2 for quadrant and 4 for
+sextant — three different answers on one font, which is why it is computed
+rather than explained. All three are now photographed:
+
+| backend | rv says | photographed |
+|---|---|---|
+| ansi | 1:1 | 1:1 → every run 10, 2:1 → 20, 3:1 → 30 |
+| quadrant | 2:1 | 2:1 → every run 10, 4:1 → 20 |
+| sextant | 4:1 | 4:1 → every run 20, 8:1 → 40 |
+
+And the failures where predicted: ansi at 1.41:1 alternates 10 and 20, and
+sextant at 3:1 gives 13, 14 and 20.
+
+#### Quadrant at 1:1 measures nothing, correctly
+
+The one reading that came back empty. At 1:1 in quadrant the vertical step is
+`N/2` = half a row per sample, so the view is *minified* down the screen even
+though 1:1 sounds like neither. The stripe raster alternates every sample, and
+sampling every second one of those returns the same parity every time — the
+pattern aliases to a flat colour and there is nothing to measure.
+
+That is nearest neighbour behaving exactly as it must at the Nyquist limit,
+not a defect, and the measuring script says "flat, nothing to measure" rather
+than reporting a number from it. Worth recording because a picture that has
+lost a period-2 feature entirely looks like a broken renderer, and it is the
+correct answer to what was asked.
+
+#### The axis `even_zoom` never mentions
+
+It reasons about rows. Columns have the same problem — a cell nine pixels
+wide splits 5/4 for a sextant, a fifth, larger than any of the vertical
+errors — and `N:1` *is* the columns per sample, so the condition there is
+that N be a multiple of `parts_x` or that the width divide.
+
+`even_zoom` checks neither, and does not have to: with a two-column grid and
+an odd width, making the rows come out whole already forces N even, because
+the 2 in the denominator has to come from somewhere and an odd width cannot
+supply it.
+
+That is an argument, and arguments have not had a good record here, so it is
+swept instead: every cell shape from 4×6 to 20×40 against all three grids.
+**1,729 shapes have an even zoom, 504 of them with a width the grid does not
+divide, and in every one the answer is even across as well as down.** The
+sweep also requires that the awkward half be a real part of it — without odd
+widths the column check is satisfied trivially and proves nothing.
+
 ### ansi, photographed across the zoom range
 
 The instruction that drove this investigation begins with ansi, and ansi had

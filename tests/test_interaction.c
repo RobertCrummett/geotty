@@ -4951,6 +4951,59 @@ static void test_the_suggested_zoom_is_even(void)
         CHECK(fabs(rows - 2.25) < 1e-12);
         CHECK(even_zoom(10, 20, 2, 3) != 3);
     }
+
+    /* And the axis even_zoom never mentions.
+     *
+       It reasons about rows.  Columns have the same problem -- a cell nine
+       pixels wide splits 5/4 for a sextant, which is a fifth, larger than
+       any of the vertical errors -- and N:1 *is* the columns per sample, so
+       the condition there is that N be a multiple of parts_x, or that the
+       width divide.
+     *
+       even_zoom does not check that, and it does not have to: with a
+       two-column grid and an odd width, making the rows come out whole
+       already forces N even, because the 2 in the denominator has to come
+       from somewhere and an odd width cannot supply it.  That is an argument
+       though, and arguments in this investigation have not had a good
+       record, so it is swept: every cell shape a font is likely to give,
+       against all three text grids. */
+    {
+        int cw, ch, g, checked = 0, odd_width = 0;
+        static const int GRID[3][2] = { {1,2}, {2,2}, {2,3} };
+
+        for (cw = 4; cw <= 20; cw++)
+        for (ch = 6; ch <= 40; ch++)
+        for (g = 0; g < 3; g++) {
+            int px = GRID[g][0], py = GRID[g][1];
+            int n = even_zoom(cw, ch, px, py);
+            long num, den;
+
+            if (!n) continue;
+            checked++;
+            if (cw % px) odd_width++;
+
+            /* Rows, which is what it set out to do. */
+            num = (long)n * cw * py;
+            den = (long)px * ch;
+            CHECK(num % den == 0);
+            CHECK(num / den >= 1);
+            CHECK((num / den) % py == 0 || ch % py == 0);
+
+            /* Columns, which is what it never mentions. */
+            if (!(n % px == 0 || cw % px == 0))
+                printf("  %dx%d on %dx%d: %d:1 is even down and not "
+                       "across\n", cw, ch, px, py, n);
+            CHECK(n % px == 0 || cw % px == 0);
+        }
+
+        printf("  %d cell shapes have an even zoom, %d of them with a width "
+               "the grid does not divide\n", checked, odd_width);
+        CHECK(checked > 400);
+        /* And the awkward half is a real part of the sweep.  Without odd
+           widths the column check above is satisfied by cw % px == 0 every
+           time and proves nothing. */
+        CHECK(odd_width > 100);
+    }
 }
 
 static void test_a_sample_is_the_same_height_everywhere(void)
