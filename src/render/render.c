@@ -690,47 +690,103 @@ static const int HALO_OFF[14][2] = {
 };
 static const uint8_t HALO_RGB[3] = { 20, 20, 24 };
 
+/* The 3x5 box of HALO_OFF, one row at a time: is there a sample within one
+   pixel to either side of this one, on this row? */
+static void outline_row(uint8_t *dst, const uint8_t *have, int w)
+{
+    int x;
+
+    for (x = 0; x < w; x++) {
+        uint8_t v = have[x];
+
+        if (x > 0)     v |= have[x - 1];
+        if (x + 1 < w) v |= have[x + 1];
+        dst[x] = v;
+    }
+}
+
 void sc_render_outline(sc_image *img, const uint8_t rgb[3])
 {
     const int w = img->w, h = img->h;
-    int x, y;
+    /* Five rows of the horizontal pass, indexed by row modulo five: the box
+       is five tall, so five is every row that can still be wanted. */
+    uint8_t *ring[5];
+    uint8_t *mem;
+    int      x, y, k;
+
+    if (w <= 0 || h <= 0) return;
+
+    /* The same answer as asking each empty pixel about its fourteen
+       neighbours, arrived at the other way round, because that walk was
+       three quarters of an ordinary frame -- 39.8 ms of a 2640x1419 one,
+       where this header used to claim 0.6.  The box is separable: a pixel
+       is next to data if some row within two of it has data within one
+       column, so the columns are ORed once per pixel and the rows are ORed
+       five at a time over that.  Two passes of one operation each instead
+       of fourteen probes, and the fourteen were paid in full by every empty
+       pixel with nothing near it, which on a zoomed-out survey is nearly
+       all of them.
+     *
+       Only `have` is read and only empty pixels are written, so the line
+       cannot grow into itself: a pixel painted here is never an input to a
+       later one.  That was true of the old walk and has to stay true of
+       this one, which is why the horizontal pass reads `have` and not the
+       picture.
+     *
+       The reach is a halo's, and for the same reason.  This line says where
+       the survey stops, and one pixel of it shared a character cell with
+       both the data inside and the background outside -- three colours
+       where two fit, and the line is the one with fewest pixels to defend
+       itself.  Measured: on a gray ramp, where the data next to the line is
+       nearly the colour of the line, it was drawn as the data in 2 cells of
+       a sweep of 836, the worse of them 46,128 away.  Two pixels covers the
+       box any cell holding a sample can reach, so the line and the
+       background never meet in one cell: 1 cell of 994, at 13,068.  What is
+       left is not this line's to fix and is described where it is measured,
+       in tests/test_interaction.c. */
+    mem = sc_xmalloc((size_t)w * 5);
+    for (k = 0; k < 5; k++) ring[k] = mem + (size_t)k * w;
+
+    /* Rows -2 and -1 do not exist; rows 0 and 1 are wanted before the loop
+       reaches them.  Priming what exists and leaving the rest zero is the
+       whole of the edge handling. */
+    memset(mem, 0, (size_t)w * 5);
+    for (k = 0; k < 2 && k < h; k++)
+        outline_row(ring[k % 5], img->have + (size_t)k * w, w);
 
     for (y = 0; y < h; y++) {
         const uint8_t *hv = img->have + (size_t)y * w;
         uint8_t       *px = img->rgb + (size_t)y * w * 3;
+        const uint8_t *r0, *r1, *r2, *r3, *r4;
+
+        /* The row two below, which this one is the last to want. */
+        if (y + 2 < h)
+            outline_row(ring[(y + 2) % 5], img->have + (size_t)(y + 2) * w, w);
+        else
+            memset(ring[(y + 2) % 5], 0, (size_t)w);
+
+        r0 = y >= 2     ? ring[(y - 2) % 5] : NULL;
+        r1 = y >= 1     ? ring[(y - 1) % 5] : NULL;
+        r2 = ring[y % 5];
+        r3 = y + 1 < h  ? ring[(y + 1) % 5] : NULL;
+        r4 = y + 2 < h  ? ring[(y + 2) % 5] : NULL;
 
         for (x = 0; x < w; x++) {
-            int k, near = 0;
+            uint8_t near;
 
             if (hv[x]) continue;
-            /* Only `have` is read and only empty pixels are written, so the
-               line cannot grow into itself: a pixel painted here is never an
-               input to a later one.
-             *
-               The same reach as a halo, and for the same reason.  This line
-               says where the survey stops, and one pixel of it shared a
-               character cell with both the data inside and the background
-               outside -- three colours where two fit, and the line is the one
-               with fewest pixels to defend itself.  Measured: on a gray ramp,
-               where the data next to the line is nearly the colour of the
-               line, it was drawn as the data in 2 cells of a sweep of 836,
-               the worse of them 46,128 away.  Two pixels covers the box any
-               cell holding a sample can reach, so the line and the background
-               never meet in one cell: 1 cell of 994, at 13,068.  What is left
-               is not this line's to fix and is described where it is
-               measured, in tests/test_interaction.c. */
-            for (k = 0; k < 14 && !near; k++) {
-                int nx = x + HALO_OFF[k][0], ny = y + HALO_OFF[k][1];
-
-                if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
-                near = img->have[(size_t)ny * w + nx] != 0;
-            }
+            near = r2[x];
+            if (r1) near |= r1[x];
+            if (r3) near |= r3[x];
+            if (r0) near |= r0[x];
+            if (r4) near |= r4[x];
             if (!near) continue;
             px[x * 3 + 0] = rgb[0];
             px[x * 3 + 1] = rgb[1];
             px[x * 3 + 2] = rgb[2];
         }
     }
+    free(mem);
 }
 
 /* A dark surround so the ramp reads against data of any colour, and a light

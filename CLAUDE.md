@@ -196,15 +196,15 @@ are caught, and none has been through a week of real use.
    reading count. So a million-station survey passes the 24 ms coarse
    threshold on the walk alone and pans at half resolution however small
    the window is made. A spatial index is the fix if one is ever wanted.
-   `sc_render_outline` is measured too, and it is the surprise: 39.8 ms of
-   a 2640x1419 frame, three quarters of the whole thing, where the header
-   claimed 0.6 ms. Two methods agree to a tenth of a per cent and neither
-   agrees with the note that stood there. The cost follows how much of the
-   frame is empty rather than how big it is -- 4.65 ms with data filling a
-   1600x1200 frame, 26.44 ms with the same raster zoomed into a corner of
-   it. `:noborder` is the remedy a user has; walking the data and marking
-   its empty neighbours, instead of walking the empty pixels and asking,
-   is the untried fix.
+   `sc_render_outline` was measured too and was the surprise of the day:
+   39.8 ms of a 2640x1419 frame, three quarters of the whole thing, where
+   the header claimed 0.6 ms. It is 4.0 ms now. The fourteen offsets are a
+   3x5 box, which is a separable dilation -- two operations a pixel
+   instead of fourteen probes, output byte-identical across four views,
+   and the frame around it from 51.99 ms to 17.10. That is the one place
+   this phase has made something both smaller to think about and four
+   times faster, and it came from measuring a claim rather than from
+   reading the code.
 5. **The selection and the a-key's percentiles are still not in a session.**
    A selection cannot be, as things stand: `:region` takes no coordinates,
    so there is no command for the file to carry.

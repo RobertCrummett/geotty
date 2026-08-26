@@ -211,7 +211,8 @@ void sc_render_ternary(sc_image *img, const sc_ternary_channel ch[3],
  * across therefore comes out entirely as line, which is the right way round:
  * the alternative is a hole nobody can see.
  *
- * Costs 39.8 ms of a 2640x1419 frame, which is three quarters of it.
+ * Costs 4.0 ms of a 2640x1419 frame.  It cost 39.8 -- three quarters of
+ * the whole thing -- until the walk was turned inside out.
  *
  * That number replaces "0.6 ms of a 2640x1419 frame -- 14.3 against 13.7",
  * which stood here and does not reproduce.  Two methods agree on the new
@@ -229,11 +230,41 @@ void sc_render_ternary(sc_image *img, const sc_ternary_channel ch[3],
  * pays in the middle -- 17.7 ms for the Abitibi grid at fit, against a
  * frame that costs 8.9 without the pass.
  *
- * So the line round the data is the most expensive thing in an ordinary
- * frame, and it was documented as free.  `:noborder` turns it off  (:h
- * commands); an algorithm that walked the data and marked its empty
- * neighbours, rather than walking the empty pixels and asking, would cost
- * what the data costs instead of what the background costs -- untried. */
+ * What fixed it was neither of those readings but the shape of the box.
+ * Fourteen offsets in a 3x5 rectangle is a separable dilation: a pixel is
+ * next to data if some row within two of it has data within one column, so
+ * the columns can be ORed once per pixel and the rows five at a time over
+ * that.  Two operations a pixel instead of fourteen probes -- and the
+ * fourteen were paid in full by every empty pixel with nothing near it,
+ * which on a zoomed-out survey is nearly all of them.
+ *
+ * Measured after, the same two ways: 17.55 ms to 2.16 at 1600x1200, 39.77
+ * to 4.05 at 2640x1419, 26.44 to 2.20 with the raster zoomed into a corner
+ * -- and the frame around it from 51.99 ms to 17.10, which is the
+ * difference between nineteen frames a second and fifty-eight.  The cost
+ * no longer follows how empty the frame is, because nothing asks any more:
+ * 2.16 against 2.20 for a full frame and an almost empty one.
+ *
+ * The output is the same output.  Four views -- fit, zoomed in, zoomed
+ * out, and a raster with no holes -- render byte-identical PNGs before and
+ * after, which is the only claim worth making about a rewrite of something
+ * that draws.
+ *
+ * Measured again where it is felt, which is not where it was measured.
+ * On WezTerm at 1760x989 the warm render went from 16.1 ms to 11.8, 12.1
+ * and 15.9 over three runs -- a real gain, and a smaller one than the
+ * headless figures suggest, because a terminal frame is not its render.
+ * The same frame spends 19 ms writing 2,269 KB down the pipe and 4 ms
+ * encoding it, so the whole frame moved from about 35 ms to about 34.
+ * The write is the largest part and the one nobody suspects, which is
+ * what this project keeps saying and what this optimisation has just
+ * demonstrated against itself.
+ *
+ * Where the gain is whole is the headless path -- `--render`, sessions
+ * rendered by a script, rvbench -- and on the text backends, whose frames
+ * are a few hundred pixels and whose writes are correspondingly small.
+ *
+ * `:noborder` turns it off, which mattered more before this. */
 void sc_render_outline(sc_image *img, const uint8_t rgb[3]);
 
 /* Points and lines, drawn where they are.

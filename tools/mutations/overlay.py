@@ -48,14 +48,12 @@ MUTATIONS = [
                   HALO_RGB[0], HALO_RGB[1], HALO_RGB[2]);'''),
 
     ('the line where the survey stops back to four neighbours',
-     '''            for (k = 0; k < 14 && !near; k++) {
-                int nx = x + HALO_OFF[k][0], ny = y + HALO_OFF[k][1];
-
-                if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
-                near = img->have[(size_t)ny * w + nx] != 0;
-            }''',
-     '''            (void)k;
-            near = (x > 0     && hv[x - 1]) || (x + 1 < w && hv[x + 1]) ||
+     '''            near = r2[x];
+            if (r1) near |= r1[x];
+            if (r3) near |= r3[x];
+            if (r0) near |= r0[x];
+            if (r4) near |= r4[x];''',
+     '''            near = (x > 0     && hv[x - 1]) || (x + 1 < w && hv[x + 1]) ||
                    (y > 0     && hv[x - w]) || (y + 1 < h && hv[x + w]);''',
      'the outline is bounded at one lost cell rather than none, because the '
      'one that is left is a real three-into-two where the data passes above '
