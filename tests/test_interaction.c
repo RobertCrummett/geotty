@@ -4943,6 +4943,57 @@ static void test_the_suggested_zoom_is_even(void)
         }
     }
 
+    /* And the same answer through --print, which is how a program asks.
+     *
+       The number is announced once, in the status line, when a text backend
+       is chosen -- and a script that named the backend on the command line
+       never saw that message.  tools\gridcheck.ps1 reads it this way to
+       compare what rv predicts against what a photograph shows, so the two
+       have to be the same number by construction rather than by having been
+       written out twice. */
+    {
+        sc_app_config cfg;
+        sc_app        a;
+        char          err[256] = {0};
+        static const struct { const char *gfx; const char *want; } P[] = {
+            { "ansi", "1" }, { "quadrant", "2" }, { "sextant", "4" },
+            { "iterm", "0" },          /* no character cell to divide */
+        };
+        int i;
+
+        write_ramp(TMPFILE, 128, 128);
+        for (i = 0; i < 4; i++) {
+            sc_buf out;
+
+            memset(&cfg, 0, sizeof cfg);
+            cfg.path = TMPFILE;
+            cfg.gfx_name = P[i].gfx;
+            cfg.cmap_name = "gray";
+            cfg.cache_bytes = 1u << 20;
+            cfg.cols = 80;
+            cfg.rows = 25;
+            cfg.workers = -1;
+            cfg.cell_w = 10;
+            cfg.cell_h = 20;
+            if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+                CHECK(0);
+                continue;
+            }
+            memset(&out, 0, sizeof out);
+            CHECK(sc_app_print(&a, "evenzoom", &out) == 0);
+            sc_buf_append(&out, "", 1);
+            if (strncmp((const char *)out.data, P[i].want,
+                        strlen(P[i].want)) != 0)
+                printf("  %s: evenzoom printed \"%s\", wanted %s\n",
+                       P[i].gfx, (const char *)out.data, P[i].want);
+            CHECK(strncmp((const char *)out.data, P[i].want,
+                          strlen(P[i].want)) == 0);
+            sc_buf_free(&out);
+            sc_app_close(&a);
+        }
+        remove(TMPFILE);
+    }
+
     /* 3:1 on a 10x20 sextant cell is 2.25 rows per sample -- not whole, and
        the value the wrong advice named.  Kept as a check because the whole
        point of this function is that it does not say 3. */

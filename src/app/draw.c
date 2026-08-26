@@ -455,6 +455,23 @@ int sc_app_print(sc_app *a, const char *what, sc_buf *out)
         sc_buf_printf(out, "%s\n", r.coord);
         return 0;
     }
+    /* The zoom at which every sample is drawn the same height, as the N of
+       N:1, or 0 where the backend has no cell to divide.
+     *
+       Here because a program driving rv has the same question a person does
+       and no status line to read it from: the answer is announced once, when
+       the backend is chosen, and a script that set the backend on the
+       command line never saw it.  It also lets tools\gridcheck.ps1 compare
+       what rv predicts against what a photograph shows, instead of printing
+       both and leaving the comparison to whoever is reading. */
+    if (strcmp(what, "evenzoom") == 0) {
+        int n = a->gfx && a->gfx->fixed_cell
+                ? even_zoom(a->term.cell_w, a->term.cell_h,
+                            a->gfx->cell_w, a->gfx->cell_h)
+                : 0;
+        sc_buf_printf(out, "%d\n", n);
+        return 0;
+    }
     if (strcmp(what, "level") == 0) {
         sc_readout r;
 
