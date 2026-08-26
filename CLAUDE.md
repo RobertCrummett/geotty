@@ -85,44 +85,40 @@ what went, in the commit, with the measurement that justified it.
 
 ## Where things stand
 
-Written 26 August 2026, at `abb5b04`, after a full-tree review — robustness,
-documentation truth, the command surface, the tests' own honesty — so that
-somebody arriving cold can tell what is finished from what is merely
-present. Re-measure rather than trust it; every number here came from a
-command that can be run again.
+Written 26 August 2026, at `c5632b8`, after a day of building on top of the
+full-tree review recorded in the previous entry. Re-measure rather than
+trust it; every number here came from a command that can be run again.
 
 ### Size
 
-    src        28,900 lines in 75 files      tests     23,800
-    docs        7,610                        tools      8,300
+    src        31,556 lines in 77 files      tests     25,452
+    docs        8,978                        tools      6,819
 
-    app/       10,500   data/     8,050   render/   3,590
-    terminal/   2,300   util/     1,770   platform/   933
+    app/       12,621   data/     8,139   render/   3,810
+    terminal/   2,297   util/     1,771   platform/ 1,047
     geo/          889   ui/         360
 
 The five largest files, which is where to look first for the current phase:
 
-    tests/test_interaction.c  12,400      src/app/app.c    4,750
-    tests/test_core.c          2,740      src/app/draw.c   2,450
-    src/app/help.c             2,280
+    tests/test_interaction.c  13,757      src/app/app.c    5,569
+    tests/test_core.c          2,988      src/app/draw.c   2,656
+    src/app/help.c             2,481
 
-`app/` is a third of the source and the largest directory, and after this
-review it is slightly *larger*, not smaller — the review's bug fixes and
-their reasons cost more lines than its deletions saved there.  render/ and
-ui/ shrank; the net across src is roughly flat.  Shrinking `app/` remains
-the phase's own target and remains not done.
+`app/` grew again -- twelve and a half thousand lines against ten and a
+half at the last entry -- and every line of it was asked for: sessions,
+buffers, layers, layer mode, path completion, the switch grammar. That is
+a phase objective missed, not a phase objective met, and it should be said
+plainly rather than averaged away. Shrinking `app/` is still not done.
 
 ### What passes
 
-    build\tests.exe                316,825 checks, 0 failures
+    build\tests.exe                317,859 checks, 0 failures
     tools\check.ps1 -Asan          all 20 checks pass
 
-338 commits. The tree is clean at the time of writing.  The checks grew
-one member since the last entry: mutcheck.py, which holds every mutation
-in tools\mutations to the source it names — the first run of it found
-nine stale files whose "0 mutations nothing noticed" was a verdict from
-nothing.  All 256 mutations across 37 files have since been re-run by
-hand through mutate.py and every one that should be caught is caught.
+350 commits. 310 mutations in 46 files, every one matching its source and
+every one either caught or recorded as an expected survivor with the
+reason. Three files were added this day: `contour.py`, `switches.py` and
+`border.py`, plus `gicrs.py` for the Geosoft companion.
 
 ### What it reads, and on what
 
@@ -131,8 +127,11 @@ platform layer and there is no second one. WezTerm, Windows Terminal and
 mintty are the three terminals anything is claimed about.
 
 `.rvr`, TIFF/BigTIFF/GeoTIFF, ERS, Geosoft `.gdb` and `.grd`, delimited text
-(CSV/XYZ), and ESRI shapefiles — every one told apart by what is inside the
-file rather than by its name, and nothing linked in to do any of it.
+(CSV/XYZ), and ESRI shapefiles -- every one told apart by what is inside the
+file rather than by its name, and nothing linked in to do any of it. A
+Geosoft grid's coordinate system is read from the `.gi` beside it, by
+scanning for Geosoft's own tag rather than by parsing the compound
+document: it can lose a name, it cannot invent one.
 
 Backends: `sixel`, `iterm`, `sextant`, `quadrant`, `ansi`. Kitty was measured
 to draw in none of the three terminals and removed; the table further up is
@@ -142,60 +141,66 @@ the reason there is no such backend.
 
 **Settled.** The layering, the raster/tile/cache path, the geospatial core,
 the format readers, the text-mosaic encoder, and the documentation-checking
-tools. These have been through several rounds of being wrong and have the
-measurements written down beside them.
+tools.
 
-**Recently changed and therefore least proven.** Sessions, buffers and
-stacked layers — `:w`/`:wq`/`:q!`, the session file as replayed commands,
-whole workspaces parked and swapped with one coordinate system each, and
-`:layers` drawing every dataset at once through its own colours — are the
-newest thing in the program, hours old at this writing; each is held by a round-trip
-fixed point, key-driven tests and a mutation file whose every mutation is
-caught, but none has been through a week of real use.  Behind them, the
-state machinery around the difference — what it borrows, what the slots
-keep, what undo restores — was found wrong five ways by this review and
-rewritten; and the overlay geometry from `fadca50`, the reader guards
-against hostile headers, and the resolver's single-letter precedence are
-days old.
+**Days old and therefore least proven.** Sessions, buffers, stacked layers,
+layer mode (`r`, then `j` and `k` with counts), path completion on the
+command line, the switch grammar (`:nobar`, `:bar?`), the border switch,
+and contours as interpolated curves. Each is held by tests whose mutations
+are caught, and none has been through a week of real use.
 
-**Closed by this review**, so nobody re-opens them: every letter that
-begins a command resolves to one (`:b` bar, `:c` cmap, `:f` fit, `:g`
-goto, `:l` log, `:t` ternary), with a test sweeping all of them; a
-mistyped command or topic gets a did-you-mean; mutcheck holds the mutation
-files to their sources from inside check.ps1; the unused `lscale` is gone,
-along with a dead `contain()` that had been warning unnoticed.
+**Closed since the last entry.**
+
+- A session's zoom came back divided by the ratio of two character cells,
+  because the layout's ground-per-cell correction -- right for a view
+  somebody was watching when `:gfx` ran -- was applied to a scale that had
+  just been stated. A stated scale is absolute now; a fitted view is
+  written as `fit` rather than as a number belonging to the old window.
+- Contours marched framebuffer pixels, which is right at 1:1 and draws a
+  staircase of the sample grid at any closer view. They march samples now,
+  and stay out of the way below three pixels per sample.
+- Every structural change (`:open`, `:close`, `:band`, a layer reorder, a
+  buffer switch) was pushing its stale snapshot back onto the undo stack it
+  had just emptied.
+- `:cell` forced a cell size on the terminal and never recorded that it
+  had, so nothing could serialise it.
+- A multi-band raster is now opened interactively, by a fixture lent from
+  `test_tiff.c` rather than copied: the band commands' effect on the undo
+  stacks is measured rather than reasoned about.
 
 **Known open, in the order they matter.**
 
 1. **A survey whose two coordinate columns both fit inside ninety degrees
    and which has no header stays transposed.** Nothing can tell the two
-   apart then. Written down as a limit in `tests/test_vector.c`, with the
-   case that proves it.
+   apart then. Written down as a limit in `tests/test_vector.c`.
 2. **Two character cells in 1,374 lose the line that says where a survey
    stops**, where the edge of the data passes directly above the colour
-   ramp. A real three-into-two, bounded with the reason beside the number.
-3. **Two frame-cost observations, flagged and deliberately unmeasured.**
-   `sc_render_vector` walks every reading each frame by documented design,
-   and `sc_render_outline` probes up to fourteen neighbours per empty
-   pixel; both would want the frame-split log before being touched.  The
-   readout's walk was measured and fixed (3.68 ms to 0.59 ms a probe on a
-   million stations); these two were not, so they were left.
-4. **Two missing fixtures.** The GDB reader's logical refusals are tested,
-   but a block whose Speed or zlib payload will not decode has never been
-   fed to it.  And no test opens a multi-band raster interactively --
-   `.rvr` is single-band and the GeoTIFF builder is private to
-   test_tiff.c -- so the band commands' interactions with the difference
-   and the undo stacks rest on reasoning rather than on a fixture.
-5. **`--cmd` takes no undo step, by design, and only the harness records
-   it.**  A --cmd is setup and only key events are undoable — discovered
-   when the command-table example check needed --keys to give `:undo`
-   something to undo.  If that rule ever changes, examplecheck's contexts
-   say where to look.
+   ramp.
+3. **Contours cost 27 to 70 ms of a 1600x1000 frame**, against 99 ms for
+   the same frame without them, and the floor is a min-max scan over every
+   pixel that the old pixel-marching version paid too. Measured, not yet
+   optimised.
+4. **Contours disappear for the frames a view is moving in** when it sits
+   between three and six pixels per sample, because the moving frame is
+   drawn at half resolution. Argued rather than measured: catching it needs
+   a photograph taken during a pan.
+5. **`sc_render_vector` walks every reading each frame** by documented
+   design, and `sc_render_outline` probes up to fourteen neighbours per
+   empty pixel. Both would want the frame-split log before being touched.
+6. **The selection and the a-key's percentiles are still not in a session.**
+   A selection cannot be, as things stand: `:region` takes no coordinates,
+   so there is no command for the file to carry.
+7. **One GDB fixture missing:** a block whose Speed or zlib payload will not
+   decode has never been fed to the reader.
 
 **Not established.** How any of this looks or behaves on a terminal that is
 not one of the three; how the mosaic backends read to somebody with impaired
 colour vision; whether the plate's extra occlusion is the right trade for a
-user rather than for a measurement.
+user rather than for a measurement. Whether the mouse reaches the program
+through `tools\shot.ps1` -- the click needs the window focused and raising
+it has failed here, so mouse behaviour is verified by feeding SGR reports
+through the input parser instead, which tests the handling and not the
+terminal's reporting.
 
 ## Documentation standard
 
