@@ -1484,6 +1484,20 @@ static int cmd_hillshade(sc_app *a, const char *verb, const char *rest)
    verb that is none of these, which sends the caller on down the
    chain.  The runs are contiguous and in their original order, so
    this moved code rather than rearranging it. */
+/* Said by the key and by the command, so the two cannot drift.  The
+   command used to say nothing at all when it turned the swipe on, and
+   what the user saw last was whatever the :diff it displaced had just
+   said on its way out. */
+static void swipe_status(sc_app *a)
+{
+    if (a->swipe)
+        status(a, "swipe: %s | %s   < > moves the line",
+               a->ds[a->cur].raster->name,
+               a->ds[swipe_other(a)].raster->name);
+    else
+        status(a, "swipe off");
+}
+
 static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
 {
     if (strcmp(verb, "swipe") == 0) {
@@ -1507,6 +1521,7 @@ static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
             a->swipe_at = at;
         }
         a->dirty = 1;
+        swipe_status(a);
         return 0;
     }
     if (strcmp(verb, "open") == 0) {
@@ -2062,9 +2077,14 @@ static int cmd_select(sc_app *a, const char *verb, const char *rest)
 
         if (want) {
             if (a->mode != want_mode) handle_char(a, as_line ? 'V' : 'v', 0);
-        } else if (a->mode == want_mode) {
-            a->mode = SC_MODE_MOVE;
+        } else {
+            /* Off is answered even when it was already off -- ":region off"
+               with a line up used to succeed in silence, which reads as a
+               command that did something.  It did do what was asked; now it
+               also says so. */
+            if (a->mode == want_mode) a->mode = SC_MODE_MOVE;
             a->dirty = 1;
+            status(a, "%s off", verb);
         }
         return 0;
     }
@@ -2590,12 +2610,18 @@ static int cmd_session(sc_app *a, const char *verb, const char *rest)
 
         /* Through the key, like every other long form here, so that entering
            a mode by name and by keystroke cannot come to mean two different
-           things.  `move` is the absence of the others rather than a key of
-           its own, which is why it is the one with no letter. */
+           things -- including v's switch that keeps the selection's ends
+           when the other kind is up, which forcing move mode first used to
+           throw away.  `move` is the absence of the others rather than a
+           key of its own, which is why it is the one with no letter. */
         if (a->mode == (sc_mode)i) { status(a, "mode %s", NAMES[i]); return 0; }
-        a->mode = SC_MODE_MOVE;
-        if (KEY[i]) handle_char(a, KEY[i], 0);
-        else        status(a, "mode move");
+        if (!KEY[i]) {
+            a->mode = SC_MODE_MOVE;
+            a->dirty = 1;
+            status(a, "mode move");
+            return 0;
+        }
+        handle_char(a, KEY[i], 0);
         return 0;
     }
     if (strcmp(verb, "undo") == 0 || strcmp(verb, "redo") == 0) {
@@ -3288,12 +3314,7 @@ static void handle_char(sc_app *a, int ch, int mods)
         }
         a->swipe = !a->swipe;
         a->dirty = 1;
-        if (a->swipe)
-            status(a, "swipe: %s | %s   < > moves the line",
-                   a->ds[a->cur].raster->name,
-                   a->ds[swipe_other(a)].raster->name);
-        else
-            status(a, "swipe off");
+        swipe_status(a);
         break;
     case '<':
         if (a->swipe) {
