@@ -158,18 +158,16 @@ static void wrap_into(sc_buf *dst, const char *src, size_t len, int width)
  * All of it already existed -- in the cache, in the terminal capabilities, in
  * the view -- and none of it was reachable from inside the program.  A number
  * that only a debugger can see is not a diagnostic. */
-static void render_stats(sc_app *a, sc_buf *out)
+/* `:stats`, one function per heading.
+ *
+   It was one function of a hundred and eighty-seven lines, and the values it
+   needed were all declared at the top of it: the cache statistics twenty
+   lines from the only section that reads them, the frame history a hundred
+   lines from the only loop that walks it.  The headings were already the
+   structure; these are the same headings. */
+static void stats_terminal(sc_app *a, sc_buf *out)
 {
-    sc_cache_stats cs;
     const char *prog = getenv("TERM_PROGRAM");
-    int    nf = (int)(sizeof a->frame_hist / sizeof a->frame_hist[0]);
-    int    have = a->frame_n < nf ? a->frame_n : nf;
-    double lo = 0.0, hi = 0.0, sum = 0.0;
-    int    i;
-
-    sc_cache_get_stats(a->cache, &cs);
-
-    sc_buf_printf(out, "  Diagnostics\n\n");
 
     sc_buf_printf(out, "  terminal\n");
     /* There may not be one.  `rv --print stats` runs without attaching to a
@@ -252,7 +250,10 @@ static void render_stats(sc_app *a, sc_buf *out)
                   prog && strlen(prog) > 32 ? ">" : "",
                   getenv("WT_SESSION") ? "set" : "(unset)");
     sc_buf_printf(out, "\n");
+}
 
+static void stats_view(sc_app *a, sc_buf *out)
+{
     sc_buf_printf(out, "  view\n");
     sc_buf_printf(out, "    scale %.4g  (level %d of %d)\n",
                   a->view.scale,
@@ -262,7 +263,13 @@ static void render_stats(sc_app *a, sc_buf *out)
                   a->view.cx, a->view.cy,
                   (long long)a->raster->width, (long long)a->raster->height);
     sc_buf_printf(out, "\n");
+}
 
+static void stats_tiles(sc_app *a, sc_buf *out)
+{
+    sc_cache_stats cs;
+
+    sc_cache_get_stats(a->cache, &cs);
     sc_buf_printf(out, "  tiles\n");
     sc_buf_printf(out, "    resident %d of %d   %.1f MB of %.0f MB\n",
                   cs.resident, cs.capacity, cs.bytes / 1048576.0,
@@ -289,6 +296,14 @@ static void render_stats(sc_app *a, sc_buf *out)
     else
         sc_buf_printf(out, "    reading on the main thread (--workers 0)\n");
     sc_buf_printf(out, "\n");
+}
+
+static void stats_frames(sc_app *a, sc_buf *out)
+{
+    int    nf = (int)(sizeof a->frame_hist / sizeof a->frame_hist[0]);
+    int    have = a->frame_n < nf ? a->frame_n : nf;
+    double lo = 0.0, hi = 0.0, sum = 0.0;
+    int    i;
 
     sc_buf_printf(out, "  frames\n");
     if (have > 0) {
@@ -322,6 +337,11 @@ static void render_stats(sc_app *a, sc_buf *out)
                            "   (rvbench times a headless render)\n");
     }
     sc_buf_printf(out, "\n");
+}
+
+static void stats_datasets(sc_app *a, sc_buf *out)
+{
+    int i;
 
     sc_buf_printf(out, "  datasets\n");
     for (i = 0; i < a->nds; i++)
@@ -330,11 +350,25 @@ static void render_stats(sc_app *a, sc_buf *out)
     if (a->diff)  sc_buf_printf(out, "    showing the difference\n");
     if (a->swipe) sc_buf_printf(out, "    swiping at %.2f\n", a->swipe_at);
     sc_buf_printf(out, "\n");
+}
 
+static void stats_log(sc_buf *out)
+{
     sc_buf_printf(out, "  log\n");
     if (sc_log_path()) sc_buf_printf(out, "    writing to %s\n",
                                      sc_log_path());
     else sc_buf_printf(out, "    off   (:log FILE, or set SCINTILLA_LOG)\n");
+}
+
+static void render_stats(sc_app *a, sc_buf *out)
+{
+    sc_buf_printf(out, "  Diagnostics\n\n");
+    stats_terminal(a, out);
+    stats_view(a, out);
+    stats_tiles(a, out);
+    stats_frames(a, out);
+    stats_datasets(a, out);
+    stats_log(out);
 }
 
 /* Anything the viewer would show as words, as words.
@@ -1520,12 +1554,54 @@ static const uint8_t EDGE_RGB[3] = { 255, 255, 255 };
  * drawn at two thirds of the window for the rest of the session. */
 void relayout_view(sc_app *a, int w, int h)
 {
-    int was_fit = sc_view_is_fit_scale(&a->view, a->raster->width,
-                                       a->raster->height);
-    double cx = a->view.cx, cy = a->view.cy;
+    int    was_fit;
+    double cx, cy;
+
+    /* The guard is here rather than in the caller because there are two
+       callers now and they must not disagree about when a layout has
+       happened.  draw_frame asks every frame and this is what makes that
+       cheap; sync_cell_size asks the moment the display geometry changes,
+       so that `:gfx` leaves a view somebody can immediately ask questions
+       about rather than one that is right from the next frame onwards. */
+    if (w == a->fb_w && h == a->fb_h) return;
+    sc_log("frame: %dx%d cells, cell %dx%d, image %dx%d",
+           a->term.cols, a->term.rows, a->gfx->cell_w, a->gfx->cell_h, w, h);
+    a->fb_w = w;
+    a->fb_h = h;
+
+    was_fit = sc_view_is_fit_scale(&a->view, a->raster->width,
+                                   a->raster->height);
+    cx = a->view.cx;
+    cy = a->view.cy;
 
     sc_image_resize(&a->img, w, h);
     sc_view_resize(&a->view, a->img.w, a->img.h);
+
+    /* What must not change when the framebuffer does is the ground under one
+       character cell.  The window is the same size on the desk and holds the
+       same number of cells; all that changed is how finely each cell is
+       painted.
+     *
+       One cell is gfx->cell_w screen pixels across, so that ground is
+       cell_w * scale, and holding it means scaling by the ratio of the two
+       cell widths.  One multiplication covers both axes: the ground a cell
+       covers vertically is scale * cell_w * term.cell_h / term.cell_w, so
+       its ratio to the horizontal is a property of the font and not of the
+       backend.
+     *
+       A terminal resize leaves cell_w alone, so the scale is untouched and a
+       wider window shows more ground, which is what a wider window should
+       do.  A backend change leaves the cell count alone and moves cell_w,
+       and that is the case this is really for.  Measured before it existed,
+       at --zoom 4 on an 80x25 window: one cell covered 2000 m under iterm
+       and 200 m the instant :gfx ansi ran -- the same view, magnified ten
+       times, because a screen pixel had gone from a tenth of a cell to a
+       whole one and nothing adjusted for it. */
+    if (a->fb_cell_w > 0 && a->gfx->cell_w > 0 &&
+        a->gfx->cell_w != a->fb_cell_w)
+        a->view.scale *= (double)a->fb_cell_w / (double)a->gfx->cell_w;
+    a->fb_cell_w = a->gfx->cell_w;
+
     if (was_fit) {
         fit_view(a);
         a->view.cx = cx;
@@ -1602,14 +1678,7 @@ void draw_frame(sc_app *a)
 
     if (img_rows < 1) img_rows = 1;
     a->gfx->viewport(a->gfx, a->term.cols, img_rows, &w, &h);
-    if (w != a->fb_w || h != a->fb_h) {
-        sc_log("frame: %dx%d cells, cell %dx%d, image %dx%d",
-               a->term.cols, a->term.rows, a->gfx->cell_w, a->gfx->cell_h,
-               w, h);
-        a->fb_w = w;
-        a->fb_h = h;
-        relayout_view(a, w, h);
-    }
+    relayout_view(a, w, h);
 
     /* Half resolution while the view is moving -- see the comment on fine_ms
        in app.h for what this buys and what it costs.  A panel is text and

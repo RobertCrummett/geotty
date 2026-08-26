@@ -258,6 +258,10 @@ typedef struct {
     size_t        shcap;
     double        clip_lo, clip_hi;  /* percentiles `a` stretches to */
     int           cfg_cell_w, cfg_cell_h;  /* from --cell, 0 if not given */
+    /* The backend cell width the current scale was computed against, so
+       that changing backend can hold the ground under a character cell.
+       relayout_view is the only thing that reads or writes it. */
+    int           fb_cell_w;
 
     sc_tilecache *cache;
     size_t        cache_bytes;   /* remembered, so a band change can remake it */

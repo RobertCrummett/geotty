@@ -34,21 +34,26 @@ static void contain(sc_view *v, double world_w, double world_h)
     if (v->scale < SC_SCALE_MIN) v->scale = SC_SCALE_MIN;
 }
 
-/* Changing the pixel shape changes how much world a row of pixels covers, so
-   the scale has to follow or the view silently stops framing what it framed.
-   That is not hypothetical: the app learns the real pixel shape after the
-   first fit, and on the sextant grid, where a pixel is 1.3 times taller than
-   it is wide, leaving the scale alone drew the dataset at 77% of the size it
-   was fitted to -- centred, with a wide black margin, looking for all the
-   world like a viewer that could not fill its window. */
+/* Records the shape of a screen pixel.  It does not move the view.
+ *
+ * It used to: it rescaled to contain what was on screen before, because the
+ * app learns the real pixel shape after the first fit and leaving the scale
+ * alone drew the dataset at 77% of the window on the sextant grid.  But
+ * "contain" is a max, and a max is not a preservation -- it can only ever
+ * grow the region, so the round trip between two pixel shapes did not come
+ * back.  Worse, the caller changes the framebuffer size in the same breath
+ * and this could not see that coming, so both halves adjusted the scale for
+ * a geometry the other had not applied yet.  Switching from the iterm
+ * backend to ansi magnified the picture ten times.
+ *
+ * The two callers know what should be preserved and this does not.  Both
+ * refit a fitted view, which is the case the rescaling was written for, and
+ * relayout_view holds the ground under a character cell for a view that was
+ * zoomed. */
 void sc_view_set_par(sc_view *v, double par)
 {
-    double world_h;
-
     if (!(par > 0.0) || !isfinite(par)) return;
-    world_h = v->h * sc_view_scale_y(v);
     v->par = par;
-    contain(v, v->w * v->scale, world_h);
 }
 
 void sc_view_to_raster(const sc_view *v, double sx, double sy,

@@ -605,6 +605,27 @@ static void sync_cell_size(sc_app *a)
        the question after the answer has already changed.  A view the user
        had zoomed is left where it was: only what was whole stays whole. */
     if (was_fit) fit_view(a);
+
+    /* And the framebuffer follows now rather than at the next frame.  A
+       backend change moves the size of a screen pixel, and until the view
+       has been laid out against the new one the scale means something else:
+       `rv --gfx iterm --cmd "gfx ansi" --print position` answered for a
+       picture ten times more magnified than the one it would have drawn,
+       because nothing had drawn anything yet.  relayout_view returns at once
+       if the size has not changed, so calling it here costs a comparison. */
+    if (a->raster) {
+        int w, h;
+
+        /* `rows - 1` with no floor under it, which is what sc_app_open uses
+           and therefore what a->view.h was first established from.  draw_frame
+           keeps a floor of one picture row so that it never renders into a
+           zero-height image; here that floor would give a one-row window a
+           two-pixel picture it has no room for, and the window whose whole
+           height is the status line is the one case where the two conventions
+           disagree. */
+        a->gfx->viewport(a->gfx, a->term.cols, a->term.rows - 1, &w, &h);
+        relayout_view(a, w, h);
+    }
 }
 
 void fit_view(sc_app *a)

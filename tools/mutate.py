@@ -52,7 +52,12 @@ def build_and_run():
         # No summary means the run died before the end.  A crash is a catch,
         # and a loud one, but it is not the same thing as a failed check.
         return 'crash (exit %d)' % t.returncode, None
-    return int(m.group(2)), None
+    # The failing lines as well as the count.  Only the baseline reads them,
+    # and only when it is about to refuse to run -- but "1 failures before
+    # any mutation" with nothing else said is a dead end, and a suite of a
+    # quarter of a million checks is not something to bisect by hand.
+    return int(m.group(2)), '\n'.join(
+        l for l in (t.stdout or '').splitlines() if 'FAIL' in l)[:600]
 
 
 def main():
@@ -61,7 +66,7 @@ def main():
     if base is None:
         raise SystemExit('the tree does not build clean: %s' % why)
     if base != 0:
-        raise SystemExit('%s failures before any mutation' % base)
+        raise SystemExit('%s failures before any mutation:\n%s' % (base, why))
     print('baseline: 0 failures')
     gaps = 0
     try:

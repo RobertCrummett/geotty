@@ -1809,6 +1809,8 @@ static void test_no_spurious_drop_report(void)
  * "answered no", as though both had happened.  That is the diagnostic
  * asserting the very thing it exists to find out, and it is the shape of
  * answer an agent is most likely to believe. */
+#define STATSLOG "scintilla_test_stats.log"
+
 static void test_stats_without_a_terminal(void)
 {
     sc_app a;
@@ -1832,6 +1834,47 @@ static void test_stats_without_a_terminal(void)
     CHECK(memmem_ascii(out.data, out.len, "colours"));
     CHECK(memmem_ascii(out.data, out.len, "tiles"));
     CHECK(memmem_ascii(out.data, out.len, "datasets"));
+
+    /* Every section, and each one live rather than merely present.  The
+       report is one function per heading and a list of six calls; dropping a
+       call from that list is silent at the compiler, and `view` and `log`
+       could both go with nothing here noticing.  A heading that quietly
+       stops appearing is worse than one that was never there, because the
+       reader concludes the thing it would have reported is not happening. */
+    CHECK(memmem_ascii(out.data, out.len, "frames"));
+    CHECK(memmem_ascii(out.data, out.len, "scale"));      /* the view */
+    CHECK(memmem_ascii(out.data, out.len, "centre"));
+    {
+        /* Live: the same panel after a zoom does not say the same thing.
+           Comparing against a.view.scale here would only restate the
+           printf. */
+        sc_buf before;
+        int    same;
+
+        memset(&before, 0, sizeof before);
+        sc_buf_append(&before, out.data, out.len);
+        keys(&a, "=");
+        sc_buf_clear(&out);
+        CHECK(sc_app_print(&a, "stats", &out) == 0);
+        same = before.len == out.len &&
+               memcmp(before.data, out.data, out.len) == 0;
+        CHECK(!same);
+        sc_buf_free(&before);
+    }
+
+    /* And the log line follows the log, which is the only part of this
+       panel that says where something is being written. */
+    sc_buf_clear(&out);
+    CHECK(sc_app_print(&a, "stats", &out) == 0);
+    CHECK(memmem_ascii(out.data, out.len, "SCINTILLA_LOG"));   /* off */
+    CHECK(!memmem_ascii(out.data, out.len, "writing to"));
+    CHECK(sc_app_command(&a, "log " STATSLOG) == 0);
+    sc_buf_clear(&out);
+    CHECK(sc_app_print(&a, "stats", &out) == 0);
+    CHECK(memmem_ascii(out.data, out.len, "writing to"));
+    CHECK(memmem_ascii(out.data, out.len, STATSLOG));
+    sc_log_close();
+    sc_file_remove(STATSLOG);
 
     sc_buf_free(&out);
     sc_app_close(&a);
@@ -2704,7 +2747,15 @@ static void test_backend_change_keeps_the_fit(void)
     CHECK(sc_view_is_fit_scale(&a.view, a.raster->width, a.raster->height));
 
     /* The other half of the rule: a view somebody has zoomed is left where
-       they put it.  Only what was whole stays whole. */
+       they put it.  Only what was whole stays whole.
+     *
+       "Where they put it" is the picture, not the number.  This used to
+       assert that a.view.scale came through a backend change untouched, and
+       that assertion was itself the bug: scale is raster samples per *screen
+       pixel*, and a screen pixel is a whole character cell under ansi and a
+       quarter of one under quadrant.  Holding the number therefore doubled
+       the ground on screen.  What has to hold is the ground under a
+       character cell, which is cell_w * scale. */
     /* Three steps, not two.  Two is a factor of exactly two, which is also
        what the framebuffer width changes by between these two backends -- so
        the zoomed scale would land on the new fit scale and the last check
@@ -2712,13 +2763,85 @@ static void test_backend_change_keeps_the_fit(void)
     keys(&a, "===");                    /* = zooms in; + is not a key */
     draw_frame(&a);
     CHECK(!sc_view_is_fit_scale(&a.view, a.raster->width, a.raster->height));
-    zoomed = a.view.scale;
+    zoomed = a.view.scale * a.gfx->cell_w;
     CHECK(sc_app_command(&a, "gfx quadrant") == 0);
     draw_frame(&a);
-    CHECK(a.view.scale == zoomed);
+    CHECK_NEAR(a.view.scale * a.gfx->cell_w, zoomed, 1e-9);
     CHECK(!sc_view_is_fit_scale(&a.view, a.raster->width, a.raster->height));
 
     sc_app_close(&a);
+    remove(TMPFILE);
+}
+
+/* Switching backend must not move the picture -- every way round.
+ *
+ * The window is the same size on the desk and holds the same character cells;
+ * all that changes is how finely rv paints each one.  So the ground under one
+ * cell, and the ground at the centre, have to come through untouched.
+ *
+ * Reported from ansi: "when I switch graphics mode at a certain zoom level,
+ * the same view does not always stay centered".  Measured at --zoom 4 in an
+ * 80x25 window before the fix, the ground one cell covered was
+ *
+ *     from \ to    ansi   quadrant   sextant     iterm
+ *     ansi          200        400       400      2000
+ *     quadrant      400        400       600      4000
+ *     sextant   266.667        400       400  2666.667
+ *     iterm         200        400       400      2000
+ *
+ * where every row should read one number all the way across.  The diagonal is
+ * right, which is part of why this lasted: switching to the backend already in
+ * use changes nothing.  So is quadrant to ansi, which is the one pair somebody
+ * on a text terminal tries by hand.  It is the pairs nobody thinks to try that
+ * were wrong, and a loop over all of them is the only honest way to ask. */
+static void test_backend_change_keeps_the_ground(void)
+{
+    static const char *const BACKENDS[] = { "ansi", "quadrant", "sextant",
+                                            "iterm", "sixel" };
+    const int N = (int)(sizeof BACKENDS / sizeof BACKENDS[0]);
+    int i, j;
+
+    sc_test_group("changing backend keeps the ground on screen");
+
+    write_ramp(TMPFILE, 512, 512);
+
+    for (i = 0; i < N; i++) {
+        for (j = 0; j < N; j++) {
+            sc_app a;
+            char   cmd[32];
+            double ground, cx, cy, now;
+
+            if (open_app(&a) != 0) return;
+            snprintf(cmd, sizeof cmd, "gfx %s", BACKENDS[i]);
+            CHECK(sc_app_command(&a, cmd) == 0);
+            draw_frame(&a);
+
+            /* Zoomed, not fitted.  A fitted view is refitted to the new
+               window and would come out right however the scale was
+               handled, so the fitted case cannot see this at all. */
+            keys(&a, "===");
+            draw_frame(&a);
+            CHECK(!sc_view_is_fit_scale(&a.view, a.raster->width,
+                                        a.raster->height));
+
+            ground = a.view.scale * a.gfx->cell_w;
+            cx = a.view.cx;
+            cy = a.view.cy;
+
+            snprintf(cmd, sizeof cmd, "gfx %s", BACKENDS[j]);
+            CHECK(sc_app_command(&a, cmd) == 0);
+            draw_frame(&a);
+
+            now = a.view.scale * a.gfx->cell_w;
+            if (fabs(now - ground) > 1e-9 * ground)
+                printf("  %s -> %s: one cell covered %g, now %g\n",
+                       BACKENDS[i], BACKENDS[j], ground, now);
+            CHECK(fabs(now - ground) <= 1e-9 * ground);
+            CHECK_NEAR(a.view.cx, cx, 1e-9);
+            CHECK_NEAR(a.view.cy, cy, 1e-9);
+            sc_app_close(&a);
+        }
+    }
     remove(TMPFILE);
 }
 
@@ -7393,6 +7516,7 @@ void sc_tests_interaction(void)
     test_narrow_info();
     test_narrow_live_panels();
     test_backend_change_keeps_the_fit();
+    test_backend_change_keeps_the_ground();
     test_ambiguous_topic();
     test_terminal_modes_are_balanced();
     test_diff_margin_is_not_nodata();
