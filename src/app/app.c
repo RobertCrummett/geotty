@@ -2321,6 +2321,20 @@ static int cmd_meta(sc_app *a, const char *verb, const char *rest)
         a->cache = sc_cache_create(a->raster, a->cache_bytes, a->workers);
         set_full_range(a);
         save_dataset(a);      /* the slot holds the new cache and range */
+        /* save_dataset leaves the range alone while a difference is on --
+           the live one is borrowed -- but the range just measured is the
+           new band's own, and it is what :diff off must restore; and the
+           difference itself is re-dressed, since its symmetric range was
+           measured on the band that just left. */
+        if (a->diff) {
+            a->ds[a->cur].vmin = a->vmin;
+            a->ds[a->cur].vmax = a->vmax;
+            borrow_diff(a);
+        }
+        /* Structural, like :open and :close: the stacks' snapshots pair
+           the old band's range with data it no longer describes.  :h undo
+           already names :band among what is not covered. */
+        a->n_undo = a->n_redo = 0;
         a->dirty = 1;
         /* Named where the file names it.  A radiometric survey has four
            bands and "band 3 of 4" is not the question anybody has about
