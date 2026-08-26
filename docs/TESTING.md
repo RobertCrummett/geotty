@@ -263,24 +263,36 @@ eighty**, where they differ by exactly one sample at the level in use: +8 at
 level 3, +4 at level 2, −1 at level 0. Constant all the way down the column,
 and it goes both ways.
 
-That is not a shift. It is the two arithmetics straddling a sample boundary:
+That was not a shift. It was the two arithmetics straddling a sample
+boundary:
 
     renderer   cx/lscale + (x + 0.5 - w/2) * scale/lscale
     readout    (cx + (sx - w/2) * scale) / lscale
 
 the same real number, not always the same `double`. Within an ulp of an
-integer the two floors differ by one and the readout names the sample beside
+integer the two floors differ by one and the readout named the sample beside
 the one that was drawn. Invisible in the picture — one sample — and a real
 inconsistency in the readout, which is the part of the program whose whole job
-is to be exact. The fix is to give both one expression to share; it is not
-done yet, and this is the note that says so.
+is to be exact.
 
-The test tolerates one sample and **bounds how often the tolerance is used**:
-62 of 5044 pixels, and it fails if that exceeds one in twenty. Loosening a
-comparison without bounding how often it is needed is how a tolerance becomes
-a blindfold — a half-cell shift moves many samples when zoomed in and the
-whole picture when zoomed out, so the loosened check still catches everything
-it was written for.
+**Fixed by giving both one expression to share.** `sc_render_pixel_origin`
+answers where screen pixel (0, 0) lands in a level's samples and how far one
+pixel steps; the renderer walks its rows from it and the readout asks it for
+the one pixel under the cursor. They now compute the number the same *way*
+and not merely to the same value.
+
+The readout also asks a better question than it did. It used to ask which
+sample the *point* falls in; it now asks which sample the *pixel* took. What
+somebody points at is a cell of the picture, and what they want to know is
+what was drawn in it.
+
+**62 of 5044 pixels, then 0.** The test demanded agreement to within one
+sample while the disagreement existed, and bounded how often the tolerance was
+needed — loosening a comparison without bounding its use is how a tolerance
+becomes a blindfold. The reason for it is gone, so the tolerance is gone: the
+comparison is exact now. A tolerance kept after its cause is fixed is worse
+than one never added, because the next person reads it as a limit of the
+method rather than as a bug somebody meant to come back to.
 
 ### A property asserted for years, never once measured
 

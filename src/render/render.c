@@ -324,6 +324,21 @@ static void put_colour(uint8_t *px, const sc_colormap *cm, double value,
     px[2] = cm->rgb[idx][2];
 }
 
+/* See render.h.  The image dimensions define the centre, not the view's, so
+   an image that has not yet been resized to match is still centred rather
+   than skewed. */
+void sc_render_pixel_origin(const sc_view *v, int level, int iw, int ih,
+                            double *ox, double *oy,
+                            double *step_x, double *step_y)
+{
+    const double lscale = (double)((int64_t)1 << level);
+
+    *step_x = v->scale / lscale;
+    *step_y = sc_view_scale_y(v) / lscale;
+    *ox = (v->cx / lscale) + (0.5 - iw * 0.5) * *step_x;
+    *oy = (v->cy / lscale) + (0.5 - ih * 0.5) * *step_y;
+}
+
 /* ------------------------------------------------ spreading the range */
 
 void sc_render_tf_identity(uint8_t *tf)
@@ -433,13 +448,9 @@ static void render_core(uint8_t *rgb, uint8_t *have, float *vals,
     const int tw = r->tile_w, th = r->tile_h;
 
     /* Level-space step per screen pixel, and the level-space coordinate of
-       the centre of screen pixel (0, 0).  The image dimensions define the
-       centre, not the view's, so an image that has not yet been resized to
-       match is still centred rather than skewed. */
-    const double step = v->scale / lscale;
-    const double step_y = sc_view_scale_y(v) / lscale;
-    const double x_origin = (v->cx / lscale) + (0.5 - iw * 0.5) * step;
-    const double y_origin = (v->cy / lscale) + (0.5 - ih * 0.5) * step_y;
+       the centre of screen pixel (0, 0).  Shared with the readout, so that
+       the number in the status line comes from the sample this drew. */
+    double step, step_y, x_origin, y_origin;
 
     const double span = rgb ? o->vmax - o->vmin : 0.0;
     const double norm = span != 0.0 ? (SC_CMAP_SIZE - 1) / span : 0.0;
@@ -448,6 +459,8 @@ static void render_core(uint8_t *rgb, uint8_t *have, float *vals,
 
     lookup lk;
 
+    sc_render_pixel_origin(v, level, iw, ih, &x_origin, &y_origin,
+                           &step, &step_y);
     lookup_init(&lk);
     /* Cleared once rather than written per pixel in the four places that
        produce no sample.  The one place that does produce one sets it. */

@@ -687,8 +687,27 @@ void probe_readout(sc_app *a, int wait, sc_readout *r)
         sc_format_coord(r->coord, sizeof r->coord, probe->raster->crs, wx, wy);
     }
 
-    lx = (int64_t)floor(rx / (double)((int64_t)1 << level));
-    ly = (int64_t)floor(ry / (double)((int64_t)1 << level));
+    /* Which sample the *pixel under the cursor* took, computed the way the
+       renderer computed it, rather than which sample the point falls in.
+       They are the same answer except within an ulp of a sample boundary,
+       where dividing the raster coordinate down and walking a row from an
+       origin round differently and the two floors differ by one -- and then
+       the status line names the sample beside the one on screen.  Measured
+       at one screen column per zoom step, out of eighty.
+     *
+       The pixel is also the better question.  What somebody points at is a
+       cell of the picture, and what they want to know is what was drawn in
+       it. */
+    {
+        double sxp = a->probe_from_mouse ? a->probe_sx : a->view.w * 0.5;
+        double syp = a->probe_from_mouse ? a->probe_sy : a->view.h * 0.5;
+        double ox, oy, step_x, step_y;
+
+        sc_render_pixel_origin(&pv, level, a->img.w, a->img.h,
+                               &ox, &oy, &step_x, &step_y);
+        lx = (int64_t)floor(ox + floor(sxp) * step_x);
+        ly = (int64_t)floor(oy + floor(syp) * step_y);
+    }
     /* A survey has readings, not a value everywhere.  So the readout answers
        from the nearest one within a few screen pixels and says "--" beyond
        that -- which is the honest answer between two flight lines, and is

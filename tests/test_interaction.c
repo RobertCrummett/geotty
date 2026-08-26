@@ -2942,27 +2942,30 @@ static void test_zoom_geometry(void)
  * compare against.  Which cell the mouse maps to is test_zoom_geometry's
  * business; this is about what is inside it.
  *
- * WHAT THIS FOUND, and why the tolerance is one sample rather than none.
+ * WHAT THIS FOUND, and why it now demands exact agreement.
  *
- * The two agree everywhere except at one screen column per zoom step, out of
- * eighty, where they differ by exactly one sample at the level in use -- +8
- * at level 3, +4 at level 2, -1 at level 0.  Constant all the way down the
- * column, and it goes both ways.
+ * They used to agree everywhere except at one screen column per zoom step,
+ * out of eighty, where they differed by exactly one sample at the level in
+ * use -- +8 at level 3, +4 at level 2, -1 at level 0.  Constant all the way
+ * down the column, and it went both ways.
  *
- * That is not a shift.  It is the two arithmetics straddling a sample
- * boundary: the renderer computes cx/lscale + (x + 0.5 - w/2) * scale/lscale
- * and the readout computes (cx + (sx - w/2) * scale) / lscale, which are the
- * same real number and not always the same double.  Within an ulp of an
- * integer the two floors differ by one, and the readout names the sample
- * beside the one that was drawn.  Invisible in the picture; a real
- * inconsistency in the readout, and worth fixing by giving both one
- * expression to share.  Recorded in docs/TESTING.md.
+ * Not a shift: the two arithmetics straddling a sample boundary.  The
+ * renderer computed cx/lscale + (x + 0.5 - w/2) * scale/lscale and the
+ * readout computed (cx + (sx - w/2) * scale) / lscale, which are the same
+ * real number and not always the same double.  Within an ulp of an integer
+ * the two floors differ by one, and the readout named the sample beside the
+ * one that was drawn.
  *
- * So the tolerance is one sample at the current level, which still catches
- * every shift worth the name -- half a cell is many samples when zoomed in
- * and the whole picture when zoomed out -- and the *number* of pixels that
- * need the tolerance is asserted too.  Loosening a comparison without
- * bounding how often it is used is how a tolerance becomes a blindfold.
+ * Both now go through sc_render_pixel_origin, so they compute it the same
+ * way and not merely to the same value -- and the readout asks which sample
+ * the *pixel* took rather than which sample the point falls in, which is
+ * also the better question: what somebody points at is a cell of the
+ * picture, and what they want to know is what was drawn in it.
+ *
+ * So the comparison is exact.  It was one sample, with a bound on how often
+ * the tolerance was needed, because a loosened comparison with no bound on
+ * its use is how a tolerance becomes a blindfold.  The reason for it is
+ * gone, so it is gone: 5044 pixels, 0 a sample apart.
  */
 static void test_readout_matches_the_picture(void)
 {
@@ -2998,7 +3001,9 @@ static void test_readout_matches_the_picture(void)
             draw_frame(&a);
 
             /* One sample at the level the frame was drawn from, in the
-               units write_ramp stores. */
+               units write_ramp stores.  Only used to report a failure in
+               samples rather than in values, which is the unit a reader can
+               do anything with. */
             stride = (double)((int64_t)1 << sc_view_level(&a.view,
                                                           a.raster->nlevels));
             sc_render_values(vals, NULL, a.img.w, a.img.h, a.cache,
@@ -3034,12 +3039,12 @@ static void test_readout_matches_the_picture(void)
                     }
                     compared++;
                     off = fabs(ro.value - (double)want);
-                    if (!(off <= 2.0 * stride + 1e-6))
+                    if (!(off <= 1e-6))
                         printf("  %s step %d pixel %d,%d: picture %g, "
                                "readout %g -- %g samples apart\n",
                                BACKENDS[b], z, px, py, (double)want,
                                ro.value, off / stride);
-                    CHECK(off <= 2.0 * stride + 1e-6);
+                    CHECK(off <= 1e-6);
                     if (off > 1e-6) edge++;
                 }
             }
@@ -3047,13 +3052,12 @@ static void test_readout_matches_the_picture(void)
         free(vals);
         sc_app_close(&a);
     }
-    /* It really did compare something -- every pixel outside the dataset
-       would satisfy every check above while measuring nothing -- and the
-       tolerance is the exception rather than the rule. */
+    /* It really did compare something: every pixel outside the dataset
+       would satisfy every check above while measuring nothing. */
     printf("  %d pixels carried a value in both, %d of them a sample apart\n",
            compared, edge);
     CHECK(compared > 1000);
-    CHECK(edge * 20 < compared);
+    CHECK(edge == 0);
     remove(TMPFILE);
 }
 

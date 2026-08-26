@@ -52,6 +52,27 @@ typedef struct {
     const uint8_t *tf;
 } sc_render_opts;
 
+/* Where screen pixel (0, 0) lands in the samples of a pyramid level, and how
+ * far one pixel steps.  Level-space coordinates: divide the raster coordinate
+ * by 2^level.
+ *
+ * This exists so that the renderer and anything else that wants to know which
+ * sample a pixel took compute the same number *the same way*.  They are the
+ * same number in real arithmetic and not always the same double: the renderer
+ * walks a row as origin + x*step, and the obvious way to answer for a point
+ * -- take the raster coordinate and divide it down -- associates the
+ * multiplications differently.  Within an ulp of a sample boundary the two
+ * floors then differ by one, and the readout names the sample beside the one
+ * that was drawn.  Measured before this existed: one screen column per zoom
+ * step, out of eighty, constant all the way down the column and in both
+ * directions.
+ *
+ * `iw` and `ih` are the image's dimensions, not the view's, because the image
+ * is what the picture is centred on -- see render_core. */
+void sc_render_pixel_origin(const sc_view *v, int level, int iw, int ih,
+                            double *ox, double *oy,
+                            double *step_x, double *step_y);
+
 /* Builds one of those tables.
  *
  * `equal` needs the values it is to equalise: a cumulative histogram of the
