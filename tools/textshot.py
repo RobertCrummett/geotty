@@ -161,6 +161,29 @@ def main():
              100.0 * flipped / n,
              len({c[0] for r in grid for c in r}), 1 << (sw * sh)))
 
+    # How much of the picture is drawn from a different Unicode block.
+    #
+    # The sextant backend is the one place rv mixes two: sixty of its
+    # sixty-four patterns are Legacy Computing (U+1FB00.., Unicode 13) and
+    # four -- empty, full, left column, right column -- are Block Elements
+    # (Unicode 1.0), because Unicode left those out of the run precisely
+    # because characters for them already existed.  A terminal that draws one
+    # family itself and takes the other from the font disagrees with itself
+    # about where a cell's edges are, and the cells drawn from the smaller
+    # family are the ones that look shifted.
+    #
+    # Empty and full cannot show it -- a space has no ink and a full block
+    # fills the cell whatever its metrics -- so the number that matters is the
+    # share of cells that are exactly a left or right column.
+    if (sw, sh) == (2, 3):
+        LEFT, RIGHT = 21, 42
+        edge = sum(1 for r in grid for c in r if c[0] in (LEFT, RIGHT))
+        blk = sum(1 for r in grid for c in r if c[0] in (0, 63, LEFT, RIGHT))
+        print('  of those, Block Elements %5.1f%% (empty/full %5.1f%%, '
+              'vertical halves %5.1f%%), Legacy Computing %5.1f%%'
+              % (100.0 * blk / n, 100.0 * (blk - edge) / n,
+                 100.0 * edge / n, 100.0 * (n - blk) / n))
+
     if out:
         pic = [[(0, 0, 0)] * (cols * sw) for _ in range(rows * sh)]
         for cy in range(rows):

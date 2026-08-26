@@ -135,6 +135,48 @@ because each looked like the answer.
 - **The overlays are not it.** Grid lines, their labels, the colour bar and
   the scale bar all survive the 2x3 quantisation legibly, checked by looking.
 
+**What it is, measured.** The sextant backend is the one place rv mixes two
+Unicode blocks in a single grid. Sixty of its sixty-four patterns are Legacy
+Computing (`U+1FB00..`, Unicode 13, 2020). The other four -- empty, full, left
+column, right column -- are Block Elements (`U+2588`, `U+258C`, `U+2590`,
+Unicode 1.0), because Unicode left exactly those out of the sextant run on the
+grounds that characters for them already existed.
+
+So a cell is drawn from one family or the other *depending on what is in it*,
+and a terminal that draws one family itself and takes the other from the font
+disagrees with itself about where a cell's edges are. Empty and full cannot
+show that -- a space has no ink and a full block fills the cell whatever its
+metrics -- which leaves the two vertical halves, whose ink edge sits exactly on
+the half-cell line. Those are the cells that would look shifted by half a cell
+width, which is the reported symptom.
+
+`textshot.py` counts them. Over `relief.rvr` in an 80x25 window:
+
+| zoom | 0.5 | 1 | 1.5 | 2 | 3 | 4 | 6 | 8 | 11 | 16 | 24 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| vertical halves | 0.0% | 0.7% | 10.2% | 7.8% | **20.1%** | 14.2% | **19.4%** | 12.5% | 14.5% | 9.2% | 7.3% |
+| Legacy Computing | 0.0% | 22.0% | 41.5% | 52.9% | 66.6% | 77.0% | 79.2% | 87.2% | 84.5% | 70.1% | 47.4% |
+
+At zoom 3 and 6 **one cell in five** comes from the other family. At 0.5 and 1
+almost none do. A cell renders as an exact left or right column when a near
+vertical edge crosses its midline, which is commonest when features are a few
+cells across -- so the share peaks in the middle of the zoom range and falls
+away at both ends, where the picture is either flat or smooth.
+
+That is "at certain zoom levels", and it is the first thing found that both
+depends on zoom and is specific to sextants. It predicts something falsifiable:
+the oddity should be absent at zoom 0.5 to 1 and worst around 3 to 6.
+
+There is no exact remedy inside the encoding. Unicode has no Legacy Computing
+sextant for a vertical half, which is the whole reason the substitution exists.
+What could be done, and has not been because the cause is not yet confirmed at
+the terminal, is to refuse to *produce* those two patterns -- moving one
+subpixel of the six into the other group, whichever is closest in colour to the
+other seed, which lands the cell inside the Legacy run at the cost of one
+subpixel taking the other of two already-similar colours. That trades a
+possible half-cell shift for a definite one-sixth-cell notch, and is only worth
+it if the shift is real.
+
 What is left, and is not yet established: the terminal itself. Windows
 Terminal has no sextant glyphs and draws a replacement character in every
 cell -- already recorded above, and `rv` suppresses the *suggestion* to try
