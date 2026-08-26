@@ -22,18 +22,6 @@ double sc_view_scale_y(const sc_view *v)
     return v->scale * (v->par > 0.0 ? v->par : 1.0);
 }
 
-/* Chooses the scale that just contains a world region of world_w x world_h in
-   the current viewport -- the same rule sc_view_fit applies to a dataset. */
-static void contain(sc_view *v, double world_w, double world_h)
-{
-    double par = v->par > 0.0 ? v->par : 1.0;
-    double sx = world_w / v->w;
-    double sy = world_h / (v->h * par);
-
-    v->scale = SC_MAX(sx, sy);
-    if (v->scale < SC_SCALE_MIN) v->scale = SC_SCALE_MIN;
-}
-
 /* Records the shape of a screen pixel.  It does not move the view.
  *
  * It used to: it rescaled to contain what was on screen before, because the

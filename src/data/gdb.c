@@ -1090,15 +1090,6 @@ static const gdb_block *block_in_run(const gdb *g, int run, int chan)
     return NULL;
 }
 
-/* What that run's line is called, when the line table says. */
-static const char *run_line_name(const gdb *g, int run)
-{
-    int line = g->blocks[g->run_at[run]].line;
-
-    if (line >= 0 && line < g->nlines) return g->lines[line].name;
-    return NULL;
-}
-
 static int cmp_double(const void *a, const void *b)
 {
     double x = *(const double *)a, y = *(const double *)b;
