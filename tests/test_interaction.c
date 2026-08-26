@@ -4696,6 +4696,67 @@ static void test_every_pixel_holds_the_sample_it_should(void)
     remove(TMPFILE);
 }
 
+/* The status line names the scale the way everybody writes one.
+ *
+ * Magnified is N:1 and minified is 1:N.  It used to be 1:N either way, so a
+ * view at half a raster unit per pixel said "1:0.5" and the number a reader
+ * wants -- how many screen pixels a sample gets -- had to be worked out by
+ * inverting it.
+ *
+ * That number earns its place on the screen.  Nearest-neighbour
+ * magnification draws every sample the same size only at a whole number of
+ * pixels per sample, and otherwise gives some of them one pixel more than
+ * their neighbours, in proportion to the fraction: at 1.41:1 every other row
+ * is twice the thickness of its neighbour, which is the worst there is, and
+ * at 2:1 there is no difference at all.  Those two are one press of = apart.
+ * Written N:1 a reader can see which they are in; written 1:0.5 they could
+ * not.
+ *
+ * Checked here rather than left to the eye because it is the only field of
+ * the status line whose *form* carries information, and because the help
+ * now tells people to look at it.
+ */
+static void test_the_scale_reads_the_way_it_is_written(void)
+{
+    static const struct { double scale; const char *want; } CASES[] = {
+        { 0.25,   "4:1"    },
+        { 0.5,    "2:1"    },
+        { 0.4,    "2.5:1"  },
+        { 1.0,    "1:1"    },
+        { 2.0,    "1:2"    },
+        { 10.0,   "1:10"   },
+    };
+    const int NC = (int)(sizeof CASES / sizeof CASES[0]);
+    sc_app a;
+    char   line[512];
+    int    i;
+
+    sc_test_group("the scale reads the way it is written");
+
+    write_ramp(TMPFILE, 512, 512);
+    if (open_app(&a) != 0) return;
+
+    for (i = 0; i < NC; i++) {
+        char cmd[32];
+
+        snprintf(cmd, sizeof cmd, "zoom %g", CASES[i].scale);
+        CHECK(sc_app_command(&a, cmd) == 0);
+        draw_frame(&a);
+        status_text(&a, line, (int)sizeof line, 1, 200);
+        if (!strstr(line, CASES[i].want))
+            printf("  at scale %g the line says \"%s\", wanted \"%s\"\n",
+                   CASES[i].scale, line, CASES[i].want);
+        CHECK(strstr(line, CASES[i].want) != NULL);
+        /* And not the old form, which is the thing being replaced: at 2:1
+           a line reading 1:0.5 would contain neither an error nor the
+           answer. */
+        CHECK(strstr(line, "1:0.") == NULL);
+    }
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 /* At an exact ratio every sample is the same size; between ratios they
  * alternate, and how badly is a number.
  *
@@ -11019,6 +11080,7 @@ void sc_tests_interaction(void)
     test_a_subpixel_lands_where_it_was_lit();
     test_two_colours_are_the_best_two();
     test_every_pixel_holds_the_sample_it_should();
+    test_the_scale_reads_the_way_it_is_written();
     test_exact_ratios_draw_every_sample_alike();
     test_magnified_samples_are_drawn_evenly();
     test_cell_shape_keeps_samples_square();

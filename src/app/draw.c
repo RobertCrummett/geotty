@@ -1113,7 +1113,24 @@ void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
               (long long)probe->raster->height,
               probe->raster->dtname[0] ? probe->raster->dtname
                                        : sc_dt_name(probe->raster->dt));
-    field_add(&fs, 2, "L%d 1:%.3g", ro.level, a->view.scale);
+    /* Magnified reads N:1, minified 1:N, which is how everybody writes a
+       scale and is not how this used to.  A view at half a raster unit per
+       pixel said "1:0.5", and the number a reader wants there is how many
+       screen pixels a sample gets -- two -- which they had to invert in
+       their head to find.
+     *
+       It matters more than tidiness.  Nearest-neighbour magnification is
+       even only at a whole number of pixels per sample, and uneven in
+       proportion to the fraction otherwise: at 1.5 every other row is twice
+       the thickness of its neighbour, at 3.33 a third thicker.  Written
+       N:1 that number is on the screen -- "2:1" is clean, "1.41:1" is the
+       worst there is -- so the remedy, :zoom 0.5 and the like, is something
+       a reader can see the need for instead of being told about.  Written
+       1:0.5 it was not visible at all. */
+    if (a->view.scale > 1.0)
+        field_add(&fs, 2, "L%d 1:%.3g", ro.level, a->view.scale);
+    else
+        field_add(&fs, 2, "L%d %.3g:1", ro.level, 1.0 / a->view.scale);
 
     /* An overlay that was asked for and is not on screen.
      *
