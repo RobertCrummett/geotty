@@ -26,6 +26,7 @@
 #include "util/util.h"
 
 #define GRDF "scintilla_test.grd"
+#define GRDGI GRDF ".gi"
 
 #define NE   5      /* columns                                    */
 #define NV   7      /* rows -- not a multiple of RPB, so the last */
@@ -252,6 +253,151 @@ static void test_grd_compressed(void)
     sc_file_remove(GRDF);
 }
 
+/* The coordinate system, out of the .gi beside the grid.
+ *
+ * A Geosoft grid leaves the projection space in its header empty and keeps
+ * the system in a companion .gi, so rv reported "no coordinate system
+ * recorded" about a file pair that says plainly what the system is.
+ * Reported from use, with the answer open in the accompanying XML.
+ *
+ * The fixture is not a real .gi -- that is an OLE compound document -- and
+ * it does not need to be: what is read is Geosoft's own tag for the
+ * projection object, "IPJ " stored back to front, a count, and the name.
+ * The bytes here are those bytes, taken from a real grid's .gi, with the
+ * surrounding document left out.
+ */
+static void write_gi(const char *name, int before_pad)
+{
+    sc_file *f = sc_file_create(GRDGI);
+    uint8_t  b[512];
+    size_t   n = 0, len = strlen(name);
+    int      i;
+
+    if (!f) { CHECK(0); return; }
+    /* Something in front, so the tag is found rather than assumed to be
+       first: in a real file it is twenty-four thousand bytes in. */
+    for (i = 0; i < before_pad && n < sizeof b; i++) b[n++] = (uint8_t)(i * 7);
+    b[n++] = ' '; b[n++] = 'J'; b[n++] = 'P'; b[n++] = 'I';
+    b[n++] = 1; b[n++] = 0; b[n++] = 0; b[n++] = 0;      /* the count */
+    if (n + len + 1 < sizeof b) {
+        memcpy(b + n, name, len);
+        n += len;
+        b[n++] = 0;
+    }
+    /* And something after, the way the datum and ellipsoid follow. */
+    while (n < sizeof b) b[n++] = 0;
+    CHECK(sc_file_pwrite(f, b, n, 0) == 0);
+    sc_file_close(f);
+}
+
+static void test_grd_crs_from_gi(void)
+{
+    head_spec  h = plain(1);
+    sc_raster *r;
+    char       err[256] = { 0 };
+
+    sc_test_group("grd: the system in the .gi beside it");
+
+    write_compressed(&h, 0);
+
+    /* Without the companion, unreferenced -- which is what the header on
+       its own can honestly say. */
+    sc_file_remove(GRDGI);
+    r = sc_raster_open(GRDF, err, (int)sizeof err);
+    if (!r) { printf("  %s\n", err); CHECK(0); return; }
+    CHECK(r->crs[0] == 0);
+    sc_raster_close(r);
+
+    /* With it, the name the companion carries.  Not a code: nothing here
+       turns this into EPSG, and printing what the file said is more use
+       than printing nothing -- the ERS reader takes the same line for the
+       same reason. */
+    write_gi("NAD83 / *Lambert Conic Conformal (2SP)", 96);
+    r = sc_raster_open(GRDF, err, (int)sizeof err);
+    if (!r) { printf("  %s\n", err); CHECK(0); return; }
+    CHECK(strcmp(r->crs, "NAD83 / *Lambert Conic Conformal (2SP)") == 0);
+    sc_raster_close(r);
+
+    /* A companion that is not one leaves the grid unreferenced rather than
+       naming something it found by accident.  This one has the tag and
+       then bytes no name is made of.
+     *
+       Padded past the reader's size floor on purpose.  The first version
+       of this fixture was twelve bytes, which the reader refuses before
+       it looks at anything -- so it passed while measuring the floor
+       rather than the bytes, and the mutation that accepts control
+       characters went unnoticed.  Found by running it. */
+    {
+        sc_file *f = sc_file_create(GRDGI);
+        uint8_t  b[64];
+        size_t   n = 0;
+
+        if (f) {
+            b[n++] = ' '; b[n++] = 'J'; b[n++] = 'P'; b[n++] = 'I';
+            b[n++] = 1; b[n++] = 0; b[n++] = 0; b[n++] = 0;
+            b[n++] = 0x01; b[n++] = 0x02; b[n++] = 0x03; b[n++] = 0;
+            while (n < 48) b[n++] = 0;
+            CHECK(sc_file_pwrite(f, b, n, 0) == 0);
+            sc_file_close(f);
+        }
+        r = sc_raster_open(GRDF, err, (int)sizeof err);
+        if (!r) { printf("  %s\n", err); CHECK(0); return; }
+        CHECK(r->crs[0] == 0);
+        sc_raster_close(r);
+    }
+
+    /* A tag with nothing after it is not a name, and does not stop the
+       search.
+     *
+       Two tags, the first empty and the second real, because with one tag
+       an empty name cannot be told from no name at all: both leave the
+       field empty and the check would pass either way.  It was written
+       with one tag first and the mutation that accepts an empty name went
+       unnoticed, which is what a second tag is for -- an empty hit that
+       ends the scan loses the name that follows it. */
+    {
+        sc_file    *f = sc_file_create(GRDGI);
+        const char *real = "WGS 84 / UTM zone 55S";
+        uint8_t     b[128];
+        size_t      n = 0, len = strlen(real);
+
+        if (f) {
+            b[n++] = ' '; b[n++] = 'J'; b[n++] = 'P'; b[n++] = 'I';
+            b[n++] = 1; b[n++] = 0; b[n++] = 0; b[n++] = 0;
+            while (n < 24) b[n++] = 0;           /* the first name, empty */
+            b[n++] = ' '; b[n++] = 'J'; b[n++] = 'P'; b[n++] = 'I';
+            b[n++] = 1; b[n++] = 0; b[n++] = 0; b[n++] = 0;
+            memcpy(b + n, real, len);
+            n += len;
+            b[n++] = 0;
+            while (n < sizeof b) b[n++] = 0;
+            CHECK(sc_file_pwrite(f, b, n, 0) == 0);
+            sc_file_close(f);
+        }
+        r = sc_raster_open(GRDF, err, (int)sizeof err);
+        if (!r) { printf("  %s\n", err); CHECK(0); return; }
+        CHECK(strcmp(r->crs, real) == 0);
+        sc_raster_close(r);
+    }
+
+    /* And a name longer than the field is dropped rather than cut: half a
+       projection name is not a projection name. */
+    {
+        char big[128];
+
+        memset(big, 'X', sizeof big - 1);
+        big[sizeof big - 1] = 0;
+        write_gi(big, 8);
+        r = sc_raster_open(GRDF, err, (int)sizeof err);
+        if (!r) { printf("  %s\n", err); CHECK(0); return; }
+        CHECK(r->crs[0] == 0);
+        sc_raster_close(r);
+    }
+
+    sc_file_remove(GRDGI);
+    sc_file_remove(GRDF);
+}
+
 static void test_grd_flat(void)
 {
     head_spec  h = plain(0);
@@ -464,6 +610,7 @@ void sc_tests_grd(void)
 {
     test_grd_detection();
     test_grd_compressed();
+    test_grd_crs_from_gi();
     test_grd_flat();
     test_grd_refusals();
     test_grd_bad_block();

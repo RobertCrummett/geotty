@@ -99,6 +99,82 @@ typedef struct {
     double  de, dv, x0, y0, rot, zbase, zmult;
 } grd_head;
 
+/* The coordinate system, out of the .gi beside the grid.
+ *
+ * A Geosoft grid does not carry its projection: the header has room for one
+ * and every published grid leaves it empty, because Oasis montaj keeps the
+ * projection in a companion .gi.  Saying nothing was the old behaviour and
+ * it was wrong in the way that matters -- the file pair says plainly what
+ * the system is, ":I" said "no coordinate system recorded", and the two
+ * disagreed in front of somebody who had the answer open in another window.
+ *
+ * The .gi is an OLE compound document, and this does not parse one.  What
+ * it does is find Geosoft's own tag for the projection object and read the
+ * name after it: a four-byte type marker stored back to front -- "IPJ "
+ * written as " JPI" -- then a count, then a NUL-terminated name.  It occurs
+ * once in a grid's .gi.
+ *
+ * Scanning rather than walking the directory is a deliberate trade and its
+ * failure mode is the reason it is acceptable: a stream long enough to be
+ * split across sectors could divide the tag or the name, and then the scan
+ * finds nothing or finds something that does not validate.  Either way it
+ * gives up and the grid is unreferenced, which is exactly where this
+ * started.  It can lose a name; it cannot invent one.
+ *
+ * Fills `out` and returns 1, or returns 0 having touched nothing. */
+static int gi_crs(const char *path, char *out, size_t outsz)
+{
+    /* The whole file, and small: a grid's .gi is tens of kilobytes.  The cap
+       is what stops a file that is not one from being read into memory
+       because it happened to be named like it. */
+    enum { GI_MAX = 1 << 20 };
+    static const char TAG[4] = { ' ', 'J', 'P', 'I' };
+
+    char     gipath[1024];
+    sc_file *f;
+    int64_t  size;
+    uint8_t *buf;
+    size_t   i, n;
+    int      ok = 0;
+
+    if (snprintf(gipath, sizeof gipath, "%s.gi", path) >= (int)sizeof gipath)
+        return 0;
+    f = sc_file_open_read(gipath);
+    if (!f) return 0;
+    size = sc_file_size(f);
+    if (size < 16 || size > GI_MAX) { sc_file_close(f); return 0; }
+    n = (size_t)size;
+    buf = sc_xmalloc(n);
+    if (sc_file_pread(f, buf, n, 0) != 0) {
+        sc_file_close(f);
+        free(buf);
+        return 0;
+    }
+    sc_file_close(f);
+
+    /* The name follows the tag and a four-byte count. */
+    for (i = 0; i + 8 < n && !ok; i++) {
+        size_t j, len;
+
+        if (memcmp(buf + i, TAG, sizeof TAG) != 0) continue;
+        for (j = i + 8; j < n && buf[j]; j++) {
+            /* Printable ASCII only.  A name that is not is a name this did
+               not find -- the tag matched something else, or the stream is
+               fragmented and the bytes belong to two different places. */
+            if (buf[j] < 0x20 || buf[j] > 0x7e) break;
+            if (j - (i + 8) >= outsz - 1) break;
+        }
+        if (j >= n || buf[j]) continue;          /* ran on, or not printable */
+        len = j - (i + 8);
+        if (len == 0) continue;
+        memcpy(out, buf + i + 8, len);
+        out[len] = 0;
+        ok = 1;
+    }
+    free(buf);
+    return ok;
+}
+
 static int finite_num(double v) { return v == v && v > -HUGE_VAL && v < HUGE_VAL; }
 
 /* Reads the header and says whether every field in it is possible.  This is
@@ -450,12 +526,13 @@ sc_raster *sc_grd_open(const char *path, char *err, int errsz)
     r->gt.a[4] = 0.0;
     r->gt.a[5] = -g.dv;
 
-    /* The header has room for a projection and every published grid leaves it
-       empty; the coordinate system travels in the .gi or .xml beside the file
-       instead.  Saying nothing is right: an unreferenced grid still pans,
-       zooms and reads values, and a guessed system would print coordinates
-       that look authoritative. */
+    /* The header has room for a projection and every published grid leaves
+       it empty; the coordinate system travels in the .gi beside the file
+       instead, which is where this looks.  Nothing is guessed: either the
+       companion names a system or the grid is unreferenced, and an
+       unreferenced grid still pans, zooms and reads values. */
     r->crs[0] = 0;
+    gi_crs(path, r->crs, sizeof r->crs);
 
     /* The whole path as well as the basename: the name is for the status
        line and the path is what opens the file a second time, which is what
