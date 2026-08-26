@@ -436,6 +436,62 @@ The line stays. It is what keeps that invariant local to `split_cell` instead
 of something the emitter has to know, and it costs one comparison. But it is
 a guard, not a case that happens, and it now says so.
 
+### The part that really does depend on the zoom
+
+The uneven bands belong to the character cell and do not change with the
+zoom, so they cannot be the whole of "looks funny at *certain zoom levels*".
+This is the part that is purely about the zoom, and it had not been measured
+either.
+
+Nearest-neighbour magnification gives each sample `floor(1/s)` or `ceil(1/s)`
+pixels. That is checked elsewhere and it is correct. What nothing said is how
+*visible* the alternation is, and it varies enormously — swept over a ramp in
+sextant, run lengths along one row:
+
+| pixels per sample | 2.00 | 4.00 | 5.00 | 8.00 | 1.25 | 1.50 | 2.22 | 2.50 | 2.86 | 3.33 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| run lengths | 2 | 4 | 5 | 8 | 1–2 | 1–2 | 2–3 | 2–3 | 2–3 | 3–4 |
+| took the shorter | 0 | 0 | 0 | 0 | 94/126 | 54/106 | 54/70 | 31/62 | 8/54 | 30/46 |
+
+**At a whole number of pixels per sample there is no alternation at all** —
+every run exactly equal, at 2, 4, 5 and 8. Between whole numbers there are
+two run lengths, always one apart, and the *relative* difference is what the
+eye sees: at 1.5 pixels per sample every other row is twice the thickness of
+its neighbour; at 3.33 it is a third thicker; at 8 it would be an eighth.
+
+So it is worst just magnified from 1:1 and fades as the zoom grows. That is
+"at certain zoom levels", it is specific to no backend, and unlike the band
+problem it has nothing to do with the font.
+
+It is not a defect. ROADMAP puts truthfulness first and nearest-neighbour is
+what that means here; smoothing it away would draw values the data does not
+have. But the remedy is free: **zoom to a whole number of pixels per sample**
+— `:zoom 0.5`, `:zoom 0.25`, `:zoom 0.125` — and it is not there.
+
+#### `:zoom 0.5` is exact and two presses of `=` are not
+
+The obvious next sentence — "from `:zoom 1`, every second press of `=` lands
+on one of those" — is false, and the test that was written to confirm it
+found so:
+
+    after 2 presses scale is 0.49999999999999989, wanted 0.5
+    after 4 presses scale is 0.24999999999999992, wanted 0.25
+
+`sqrt(0.5)` is not representable, so squaring the key's step does not give a
+half. No multiplier would: the exact value is not reachable in two steps from
+1 whatever the step is.
+
+The test now checks what the reader actually cares about — that the scale is
+within a rounding of the exact ratio, that it is *not* exactly it, and that
+the runs it draws are all one length. The error is one part in 10¹⁶, so the
+first sample to take an extra pixel would be about that many pixels along.
+The help says `:zoom 0.5` is the exact way and that the keys get there.
+
+That makes three documented claims this investigation has caught being
+wrong — a comment quoting a measurement of something else, a test whose
+oracle was miscounted, and now a help line that was true of the arithmetic
+and false of the floating point.
+
 ### The bands are uneven, measured, and there is a font size that fixes it
 
 The oldest surviving explanation for the sextant complaint was that a 2×3

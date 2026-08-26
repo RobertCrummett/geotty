@@ -4696,6 +4696,207 @@ static void test_every_pixel_holds_the_sample_it_should(void)
     remove(TMPFILE);
 }
 
+/* At an exact ratio every sample is the same size; between ratios they
+ * alternate, and how badly is a number.
+ *
+ * The uneven bands are a property of the character cell and do not change
+ * with the zoom, so they cannot be the whole of "looks funny at certain zoom
+ * levels".  This is the part that is purely about the zoom.
+ *
+ * Nearest-neighbour magnification gives each sample floor(1/s) or ceil(1/s)
+ * pixels -- that is checked next door, and it is correct.  What it does not
+ * say is how *visible* the alternation is, and that varies enormously.  At
+ * 1/s = 2 every sample gets two pixels and the picture is a clean doubling.
+ * At 1/s = 1.5 half the samples get one pixel and half get two, which is a
+ * hundred per cent difference between neighbours: the eye reads it as some
+ * rows being thicker than others, in a slowly drifting pattern, and that is
+ * a fair description of the complaint.  At 1/s = 10.5 the same alternation
+ * is ten per cent and nobody would look twice.
+ *
+ * So the measure is the ratio of the two run lengths and how often the
+ * minority one occurs, swept across the zoom range.  It is not a defect --
+ * this is what nearest neighbour is, and ROADMAP puts truthfulness first,
+ * so the alternative of smoothing the data away is not on offer -- but it
+ * is worth knowing where it is worst, because the remedy is to zoom to an
+ * exact ratio and rv can say so.
+ *
+ * The check is the exact ratios: at a scale of exactly 1/k every run must be
+ * exactly k, with no alternation at all.  If that ever fails the arithmetic
+ * has drifted, and the advice "zoom to 1:2 and it goes away" stops being
+ * true.
+ */
+static void test_exact_ratios_draw_every_sample_alike(void)
+{
+    static const double SCALES[] = {
+        1.0, 0.5, 0.25, 0.2, 0.125,              /* exact: 1, 2, 4, 5, 8 */
+        0.8, 0.6667, 0.4, 0.3, 0.6, 0.45, 0.35   /* between */
+    };
+    const int NS = (int)(sizeof SCALES / sizeof SCALES[0]);
+    int s;
+
+    sc_test_group("an exact ratio draws every sample alike");
+
+    write_ramp(TMPFILE, 512, 512);
+
+    for (s = 0; s < NS; s++) {
+        sc_app_config cfg;
+        sc_app        a;
+        char          err[256] = {0}, cmd[48];
+        float        *vals;
+        double        ox, oy, step_x, step_y, want;
+        int           level, x, y, lo = 0, hi = 0, minority = 0, runs = 0;
+
+        memset(&cfg, 0, sizeof cfg);
+        cfg.path = TMPFILE;
+        cfg.gfx_name = "sextant";
+        cfg.cmap_name = "gray";
+        cfg.cache_bytes = 1u << 20;
+        cfg.cols = 80;
+        cfg.rows = 25;
+        cfg.workers = -1;
+        cfg.cell_w = 12;
+        cfg.cell_h = 24;
+        if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+
+        snprintf(cmd, sizeof cmd, "zoom %g", SCALES[s]);
+        CHECK(sc_app_command(&a, cmd) == 0);
+        a.want_fine = 1;
+        draw_frame(&a);
+
+        level = sc_view_level(&a.view, a.raster->nlevels);
+        sc_render_pixel_origin(&a.view, level, a.view.w, a.view.h,
+                               &ox, &oy, &step_x, &step_y);
+        if (step_x >= 1.0) { sc_app_close(&a); continue; }
+
+        vals = sc_xmalloc((size_t)a.view.w * (size_t)a.view.h * sizeof *vals);
+        sc_render_values(vals, NULL, a.view.w, a.view.h,
+                         a.ds[a.cur].cache, a.raster, &a.view);
+
+        /* Run lengths along the middle row, which is representative and
+           avoids the edges where a run is cut off by the window. */
+        {
+            const float *row = vals + (size_t)(a.view.h / 2) * a.view.w;
+            int run = 1;
+
+            for (x = 1; x < a.view.w; x++) {
+                if (!(row[x] == row[x]) || !(row[x - 1] == row[x - 1])) {
+                    run = 1;
+                    continue;
+                }
+                if (row[x] == row[x - 1]) { run++; continue; }
+                if (x - run > 0) {                 /* not the cut-off first */
+                    if (!lo || run < lo) lo = run;
+                    if (run > hi) hi = run;
+                    runs++;
+                }
+                run = 1;
+            }
+            /* Count how many took the shorter of the two. */
+            run = 1;
+            for (x = 1; x < a.view.w; x++) {
+                if (!(row[x] == row[x]) || !(row[x - 1] == row[x - 1])) {
+                    run = 1;
+                    continue;
+                }
+                if (row[x] == row[x - 1]) { run++; continue; }
+                if (x - run > 0 && run == lo && lo != hi) minority++;
+                run = 1;
+            }
+        }
+
+        want = 1.0 / step_x;
+        printf("  scale %-7g %5.2f px per sample: runs %d..%d, %d of %d "
+               "short\n", SCALES[s], want, lo, hi, minority, runs);
+
+        /* The property: an exact ratio has one run length. */
+        if (fabs(want - floor(want + 0.5)) < 1e-6) {
+            if (lo != hi)
+                printf("    exact ratio but runs vary %d..%d\n", lo, hi);
+            CHECK(lo == hi);
+            CHECK(lo == (int)floor(want + 0.5));
+        } else {
+            /* And an inexact one has exactly two, one apart. */
+            CHECK(hi - lo == 1);
+        }
+        CHECK(runs > 5);
+
+        free(vals);
+        sc_app_close(&a);
+    }
+
+    /* And the advice in rv --help terminal: from 1:1, every second press of
+       = gets to a whole number of pixels per sample.
+     *
+       Not exactly, and the difference is worth writing down rather than
+       rounding away.  The key multiplies by 1/sqrt(2), and squaring that in
+       IEEE double gives 0.49999999999999989 -- sqrt(0.5) is not
+       representable, so no multiplier reaches an exact half in two steps.
+       A first version of this asserted equality and failed, which is why the
+       help says :zoom 0.5 is the exact way and the keys "get there".
+     *
+       What matters to a reader is not the bit pattern but the picture, so
+       that is what is checked: the scale is within a rounding of the exact
+       ratio, and the runs it draws are all one length, which is the property
+       the advice is about.  The error is one part in 10^16, so the first
+       sample to take an extra pixel would be about that many pixels along. */
+    {
+        sc_app a;
+        int    i;
+
+        if (open_app(&a) != 0) return;
+        CHECK(sc_app_command(&a, "zoom 1") == 0);
+        for (i = 0; i < 6; i++) {
+            keys(&a, "=");
+            if ((i & 1) == 1) {
+                double  want = 1.0;
+                float  *v;
+                double  ox, oy, sx, sy;
+                int     k, lv, x, run = 1, lo = 0, hi = 0;
+                const float *row;
+
+                for (k = 0; k <= i / 2; k++) want *= 0.5;
+                if (fabs(a.view.scale - want) > want * 1e-12)
+                    printf("  after %d presses scale is %.17g, "
+                           "wanted %.17g\n", i + 1, a.view.scale, want);
+                CHECK(fabs(a.view.scale - want) <= want * 1e-12);
+                /* And not exactly, which is the point of the comment. */
+                CHECK(a.view.scale != want);
+
+                a.want_fine = 1;
+                draw_frame(&a);
+                lv = sc_view_level(&a.view, a.raster->nlevels);
+                sc_render_pixel_origin(&a.view, lv, a.view.w, a.view.h,
+                                       &ox, &oy, &sx, &sy);
+                v = sc_xmalloc((size_t)a.view.w * (size_t)a.view.h *
+                               sizeof *v);
+                sc_render_values(v, NULL, a.view.w, a.view.h,
+                                 a.ds[a.cur].cache, a.raster, &a.view);
+                row = v + (size_t)(a.view.h / 2) * a.view.w;
+                for (x = 1; x < a.view.w; x++) {
+                    if (!(row[x] == row[x]) || !(row[x - 1] == row[x - 1])) {
+                        run = 1;
+                        continue;
+                    }
+                    if (row[x] == row[x - 1]) { run++; continue; }
+                    if (x - run > 0) {
+                        if (!lo || run < lo) lo = run;
+                        if (run > hi) hi = run;
+                    }
+                    run = 1;
+                }
+                if (lo != hi)
+                    printf("  after %d presses runs vary %d..%d\n",
+                           i + 1, lo, hi);
+                CHECK(lo == hi);
+                CHECK(lo > 0);
+                free(v);
+            }
+        }
+        sc_app_close(&a);
+    }
+    remove(TMPFILE);
+}
+
 /* Magnified, every sample is drawn as a block of the same size but one.
  *
  * This is the shape of the complaint that started the investigation: at some
@@ -10818,6 +11019,7 @@ void sc_tests_interaction(void)
     test_a_subpixel_lands_where_it_was_lit();
     test_two_colours_are_the_best_two();
     test_every_pixel_holds_the_sample_it_should();
+    test_exact_ratios_draw_every_sample_alike();
     test_magnified_samples_are_drawn_evenly();
     test_cell_shape_keeps_samples_square();
     test_ambiguous_topic();
