@@ -292,6 +292,146 @@ static float cell(sc_raster *r, int64_t x, int64_t y)
  * That is the property the format's own test suite is built around, and it
  * is the one that catches a decompressor that is subtly wrong: a Speed bug
  * that shifted every value by a byte would still produce numbers. */
+/* A block whose compressed payload will not decode.
+ *
+ * The reader's logical refusals -- a bad magic, a channel that is not
+ * there, a page that points past the file -- have always been tested.  A
+ * payload that is structurally fine and simply will not decompress had
+ * never been fed to it, and REVIEW.md recorded that as a gap.  It is the
+ * case a damaged file actually presents, and the one where the reader has
+ * something interesting to say: it counts the blocks that failed and
+ * blames itself or the file rather than blaming the survey for holding no
+ * positions.
+ *
+ * Built by writing a good file and then breaking the payload bytes in
+ * place, so that everything the reader checks before decompressing --
+ * page headers, lengths, channel numbers -- is exactly what a real file
+ * would have.  Corrupting the header instead would be caught earlier and
+ * would test the earlier check twice.
+ */
+static void test_a_block_that_will_not_decode(void)
+{
+    static const char *MODE[] = { "", "Size (zlib)", "Speed (chunked)" };
+    int mode;
+
+    sc_test_group("a block that will not decode");
+
+    /* Modes 1 and 2 only: an uncompressed block has nothing to fail at. */
+    for (mode = 1; mode < 3; mode++) {
+        blob       b;
+        sc_raster *r;
+        char       err[256] = {0};
+        size_t     at;
+        int        i;
+
+        build(&b, mode, 0);
+
+        /* The X channel of the first line, which is page 0.  Its payload
+           begins at the block prelude's end; the bytes there are the
+           compressed stream, and turning them into something that is not
+           one is the whole of the fixture. */
+        at = OFF_DATA + 72;
+        for (i = 0; i < 32; i++) b.d[at + i] = (uint8_t)(0xA5 + i);
+
+        save(&b, TMPGDB);
+        free(b.d);
+
+        r = sc_raster_open(TMPGDB, err, (int)sizeof err);
+        /* Opened, not refused: one line of two still decodes, and a
+           viewer that refuses a file it can mostly read is worse than one
+           that draws what it has.  I expected a refusal when I wrote this
+           and was wrong; what the reader does is better. */
+        CHECK(r != NULL);
+        if (!r) {
+            printf("  %s said: %s\n", MODE[mode], err);
+            sc_file_remove(TMPGDB);
+            continue;
+        }
+        /* Half the survey: one line's positions are gone, so the grid is
+           one row rather than two. */
+        CHECK(r->height == 1);
+        sc_raster_close(r);
+        sc_file_remove(TMPGDB);
+    }
+
+    /* And when nothing decodes, it refuses -- with the sentence that
+       blames the file or the reader rather than the survey.  Every X and
+       Y block broken this time, which is what a truncated or wrongly
+       written file looks like. */
+    for (mode = 1; mode < 3; mode++) {
+        blob       b;
+        sc_raster *r;
+        char       err[256] = {0};
+        int        page, i;
+
+        build(&b, mode, 0);
+        /* Pages 0 and 1 of each line are X and Y; three channels a line,
+           two lines. */
+        for (page = 0; page < 6; page++) {
+            if (page % 3 == 2) continue;          /* leave `mag` alone */
+            for (i = 0; i < 32; i++)
+                b.d[OFF_DATA + (size_t)page * PAGE + 72 + i] =
+                    (uint8_t)(0xA5 + i);
+        }
+        save(&b, TMPGDB);
+        free(b.d);
+
+        r = sc_raster_open(TMPGDB, err, (int)sizeof err);
+        CHECK(r == NULL);
+        if (r) { sc_raster_close(r); sc_file_remove(TMPGDB); continue; }
+        if (strstr(err, "would not decode") == NULL)
+            printf("  %s said: %s\n", MODE[mode], err);
+        /* The sentence for a damaged file, not the one for an intact and
+           empty survey -- which would send somebody to look at their data
+           instead of at their disk. */
+        CHECK(strstr(err, "would not decode") != NULL);
+        CHECK(strstr(err, "no positions at all") == NULL);
+        CHECK(strstr(err, " of the ") != NULL);
+        sc_file_remove(TMPGDB);
+    }
+
+    /* A Speed chunk that is discovered and then will not decode.
+     *
+     * The two cases above break the chunk header, which scan_page rejects
+     * before read_block is ever called -- so they never reach the guard
+     * that refuses a chain which stops short, and the mutation that
+     * removes it came back uncaught.  This one leaves the magic alone, so
+     * the block is found, and shortens the chunk's own length so the
+     * walker breaks with nothing produced.  Discovery says yes and the
+     * decode says no, which is the shape a truncated file has. */
+    {
+        blob       b;
+        sc_raster *r;
+        char       err[256] = {0};
+        size_t     hdr;
+        int        page;
+
+        build(&b, 2, 0);
+        for (page = 0; page < 6; page++) {
+            if (page % 3 == 2) continue;          /* leave `mag` alone */
+            hdr = OFF_DATA + (size_t)page * PAGE + 72;
+            /* cs, the chunk's total size including its twelve-byte
+               header.  Thirteen is past the reader's `cs <= 12` floor and
+               far short of the eighty bytes the chunk claims to hold. */
+            b.d[hdr + 4] = 13;
+            b.d[hdr + 5] = b.d[hdr + 6] = b.d[hdr + 7] = 0;
+        }
+        save(&b, TMPGDB);
+        free(b.d);
+
+        r = sc_raster_open(TMPGDB, err, (int)sizeof err);
+        CHECK(r == NULL);
+        if (r) { sc_raster_close(r); sc_file_remove(TMPGDB); }
+        else {
+            if (strstr(err, "would not decode") == NULL)
+                printf("  short chunk said: %s\n", err);
+            CHECK(strstr(err, "would not decode") != NULL);
+            CHECK(strstr(err, "no positions at all") == NULL);
+            sc_file_remove(TMPGDB);
+        }
+    }
+}
+
 static void test_three_ways(void)
 {
     static const char *MODE[] = { "uncompressed", "Size (zlib)",
@@ -809,6 +949,7 @@ void sc_tests_gdb(void)
 {
     test_speed();
     test_three_ways();
+    test_a_block_that_will_not_decode();
     test_coordinate_system();
     test_bands();
     test_dummies();

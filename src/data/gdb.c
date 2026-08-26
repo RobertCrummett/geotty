@@ -404,15 +404,34 @@ static void scan_page(gdb *g, const uint8_t *buf, int64_t buflen,
             int32_t sub  = rd_i32(buf + after + 20);
             int64_t data = after + 24;   /* == at + 72 */
 
-            if (rows <= 0 || rows > MAX_ROWS) return;
-            if (!channel_type_ok(type)) return;
+            /* Past the sentinel this page is a channel block and nothing
+               else: a nonzero compressed size, the 1.0 at its fixed place,
+               and eight bytes of sentinel behind the row count is not a
+               coincidence any other page produces.  So a rejection from
+               here on is a block that will not be read rather than a page
+               that was never one, and it is counted.
+             *
+               Without the count the block is simply never registered, the
+               line looks as though it never carried that channel, and the
+               refusal written when nothing decodes says "every row of both
+               is Geosoft's no-data value" -- which blames the survey for
+               the reader's problem, and is the exact thing the comment on
+               `unreadable` says it exists to prevent.  It prevented it for
+               a payload that would not decompress and not for a header
+               that would not parse.  Found by breaking a Speed chunk's
+               magic: zlib said "would not decode" and Speed said the
+               survey was empty. */
+            if (rows <= 0 || rows > MAX_ROWS) { g->unreadable++; return; }
+            if (!channel_type_ok(type))       { g->unreadable++; return; }
             if (sub != 1) {
                 /* Speed: a chain of self-describing chunks starts here, and
                    the first one's magic is what confirms it. */
-                if (data + 12 > buflen) return;
+                if (data + 12 > buflen) { g->unreadable++; return; }
                 if (memcmp(buf + data + 8, SPEED_MAGIC, 4) != 0 &&
-                    memcmp(buf + data + 8, SPEED_STORED, 4) != 0)
+                    memcmp(buf + data + 8, SPEED_STORED, 4) != 0) {
+                    g->unreadable++;
                     return;
+                }
                 b.scheme = SCHEME_SPEED;
             } else {
                 b.scheme = SCHEME_ZLIB;
@@ -1588,6 +1607,25 @@ sc_raster *sc_gdb_open(const char *path, char *err, int errsz)
            r->name, compression_name(g->comp_type), g->nchans, g->nlines,
            (long long)e.points, e.xmax - e.xmin, e.ymax - e.ymin,
            e.spacing, cell);
+
+    /* Blocks that would not decode, when enough survived to draw.
+     *
+     * The count was already kept, and was read in one place: the refusal
+     * written when *nothing* decoded.  A file where some of it decoded
+     * opened without a word, short by however many lines were lost -- and
+     * a survey with lines missing looks exactly like a survey that was
+     * never flown there.  That is the thing the comment on this counter
+     * warns about, handled for the total case and not for the partial one,
+     * which is the case a damaged file actually presents.
+     *
+     * A log line rather than a refusal: what decoded is worth looking at,
+     * and a viewer that refuses a file it can mostly read is worse than
+     * one that says what it could not. */
+    if (g->unreadable)
+        sc_log("gdb: %d of %d line blocks would not decode -- the survey is "
+               "drawn without them, so gaps here are this reader's and not "
+               "the flight's",
+               g->unreadable, g->nruns);
 
     free(regs);
     return r;

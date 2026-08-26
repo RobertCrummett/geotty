@@ -1,5 +1,20 @@
 SOURCE = 'src/data/gdb.c'
 MUTATIONS = [
+    ('a block whose header will not parse counted as absent',
+     '''                if (memcmp(buf + data + 8, SPEED_MAGIC, 4) != 0 &&
+                    memcmp(buf + data + 8, SPEED_STORED, 4) != 0) {
+                    g->unreadable++;
+                    return;
+                }''',
+     '''                if (memcmp(buf + data + 8, SPEED_MAGIC, 4) != 0 &&
+                    memcmp(buf + data + 8, SPEED_STORED, 4) != 0) {
+                    return;
+                }'''),
+
+    ('a payload that will not decompress read as data anyway',
+     '            if (made < need) { free(comp); free(raw); return NULL; }',
+     '            if (0) { free(comp); free(raw); return NULL; }'),
+
     ('the magic not checked',
      'if (memcmp(h, SC_GDB_MAGIC, 4) != 0) {',
      'if (0) {'),
