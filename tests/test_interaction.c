@@ -6958,32 +6958,39 @@ static void test_command_from_the_manual(void)
     CHECK(a.panel == SC_PANEL_HELP);
     CHECK(memmem_ascii(a.help.data, a.help.len, "Moving around") == 1);
 
+    /* And the colon takes the last command's message away with it.  The
+       row shows the line and the message together, so anything standing
+       there reads as an answer to what is being typed -- when it is an
+       answer to whatever was typed before.  Tab's list of candidates is
+       the only thing that belongs there now.
+
+       Asked with the manual up, and that is the whole difficulty.  The
+       normal-mode key handler clears the status itself before it
+       dispatches any key at all, so `:` from a plain view proves nothing
+       about enter_cmdline -- a first version of this checked exactly
+       that and passed with enter_cmdline's own line deleted.  help_key
+       never touches the status, so this path is the only one where the
+       clear on the way in is the thing doing the work.  It is also where
+       it matters most: while the manual is up that row belongs to a
+       message and to the command being typed, and to nothing else. */
+    CHECK(a.panel == SC_PANEL_HELP);
+    CHECK(a.cmd_mode == 0);                    /* the premise */
+    CHECK(sc_app_command(&a, "cmap nosuch") != 0);
+    CHECK(a.status[0] != 0);                   /* or this proves nothing */
+    keys(&a, ":");
+    CHECK(a.cmd_mode == 1);
+    CHECK(a.status[0] == 0);
+    /* And idle after it: a lone escape byte is the start of a sequence
+       until the parser is told that no more is coming. */
+    keys(&a, "\x1b");                          /* out; the panel stays */
+    sc_app_idle(&a);
+    CHECK(a.cmd_mode == 0);
+    CHECK(a.panel == SC_PANEL_HELP);
+
     /* The colon does not take the screen away. */
     keys(&a, ":");
     CHECK(a.panel == SC_PANEL_HELP);
     CHECK(a.cmd_mode == 1);
-
-    /* And the colon takes the last command's message away with it.  The
-       row shows the line and the message together, so anything left
-       standing there reads as an answer to what is being typed -- when it
-       is an answer to whatever was typed before.  Tab's list of
-       candidates is the only thing that belongs there now.
-
-       Asserted through the key rather than by calling enter_cmdline,
-       because the key is what a person presses and there are two of them
-       -- `:` in normal mode and `:` with a selection up. */
-    {
-        sc_app b;
-
-        if (open_app(&b) == 0) {
-            CHECK(sc_app_command(&b, "cmap nosuch") != 0);
-            CHECK(b.status[0] != 0);           /* or this proves nothing */
-            keys(&b, ":");
-            CHECK(b.cmd_mode == 1);
-            CHECK(b.status[0] == 0);
-            sc_app_close(&b);
-        }
-    }
 
     /* And what is being typed is visible, on the row the manual's footer
        had.  A prompt nobody can see is a program that has stopped
@@ -9388,7 +9395,8 @@ static void test_session_round_trip(void)
     CHECK(sc_app_command(&a, "contour index 5") == 0);
     CHECK(sc_app_command(&a, "grid spacing 32 16") == 0);
     CHECK(sc_app_command(&a, "grid origin 8 4") == 0);
-    CHECK(sc_app_command(&a, "grid labels") == 0);     /* off */
+    CHECK(sc_app_command(&a, "grid labels off") == 0);
+    CHECK(a.grid_label == 0);          /* or the session writes no line */
     CHECK(sc_app_command(&a, "frame origin 100 200") == 0);
     CHECK(sc_app_command(&a, "frame rot 30") == 0);
     CHECK(sc_app_command(&a, "hillshade grey") == 0);
@@ -10251,6 +10259,31 @@ static void test_switch_grammar(void)
     CHECK(sc_app_command(&a, "contour?") == 0);
     CHECK(a.contour == 0);
     CHECK(strcmp(a.status, "contour off") == 0);
+
+    /* The rule reaches a sub-setting too.  `grid labels` was the last
+       command in the program that flipped rather than set: on_off was
+       wired to top-level verbs and this one sits under :grid, so it went
+       on toggling after every other switch had stopped.  Typed twice it
+       ended where it started.
+
+       It is also why the session file used to say `grid labels` and mean
+       labels off -- a toggle has no way to spell a state, and the manual
+       invites people to edit that file by hand. */
+    CHECK(sc_app_command(&a, "grid on") == 0);
+    CHECK(sc_app_command(&a, "grid labels off") == 0);
+    CHECK(a.grid_label == 0);
+    CHECK(sc_app_command(&a, "grid labels off") == 0);
+    CHECK(a.grid_label == 0);                  /* twice is once */
+    CHECK(sc_app_command(&a, "grid labels") == 0);
+    CHECK(a.grid_label == 1);
+    CHECK(sc_app_command(&a, "grid labels") == 0);
+    CHECK(a.grid_label == 1);                  /* and bare is on, not flip */
+    CHECK(sc_app_command(&a, "grid labels on") == 0);
+    CHECK(a.grid_label == 1);
+    /* A word that is neither is a mistake, not a third state. */
+    CHECK(sc_app_command(&a, "grid labels sideways") != 0);
+    CHECK(a.grid_label == 1);
+    CHECK(sc_app_command(&a, "nogrid") == 0);
 
     /* :layers? asks whether the stack is on.  Its bare form opens the
        list, and for a while the question opened it too and then answered

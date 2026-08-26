@@ -69,4 +69,11 @@ MUTATIONS = [
             sc_buf_printf(out, "auto %.17g %.17g\\n",
                           d->clip_lo, d->clip_hi);''',
      ''),
+
+    # The other half of the same fault.  A toggle has no way to spell a
+    # state, so "labels off" could only be written as the bare word --
+    # in a file the manual invites people to edit by hand.
+    ('the session writing the bare word for labels off',
+     '            sc_buf_printf(out, "grid labels off\\n");',
+     '            sc_buf_printf(out, "grid labels\\n");'),
 ]

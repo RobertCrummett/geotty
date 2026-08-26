@@ -190,9 +190,10 @@ none has been through a week of real use.
    corrected.** `xyz.c` used to claim `:xy COL ROW` did; no such command
    has ever existed. Every file in `data/` is read correctly and it took
    forty readings on two lines to break it.
-6. **The selection and the a-key's percentiles are still not in a
-   session.** A selection cannot be as things stand: `:region` takes no
-   coordinates, so there is no command for the file to carry.
+6. **The selection is still not in a session.** It cannot be as things
+   stand: `:region` takes no coordinates, so there is no command for the
+   file to carry. The a-key's percentiles were the other half of this
+   and are now written, as the `:auto` line that set them.
 7. **The caret sits on a double-width character rather than after it.**
    `sc_term_columns` counts characters, and an ideograph is one character
    and two cells. Bytes are no better; only a width table is right. The

@@ -150,8 +150,12 @@ void sc_session_text(sc_app *a, sc_buf *out)
         if (a->grid_ox != 0.0 || a->grid_oy != 0.0)
             sc_buf_printf(out, "grid origin %.17g %.17g\n",
                           a->grid_ox, a->grid_oy);
-        /* Labels default on, so one toggle here means off. */
-        if (!a->grid_label) sc_buf_printf(out, "grid labels\n");
+        /* Spelled out.  This line used to be the bare `grid labels`,
+           which turned them off only because the command flipped --
+           so the file said one thing and meant its opposite, in a
+           format the manual invites people to edit by hand. */
+        if (!a->grid_label)
+            sc_buf_printf(out, "grid labels off\n");
     }
     if (a->frame.on) {
         sc_buf_printf(out, "frame origin %.17g %.17g\n",

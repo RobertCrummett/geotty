@@ -1147,14 +1147,13 @@ static const char *subverb(const char *rest, const char *names,
     return rest;
 }
 
-/* `on`, `off`, or nothing at all, which flips what is there.  Returns what
-   was asked for, or -1 for anything else -- which three of the nine callers
-   read as "not that form, try the next one" rather than as an error: :swipe
-   goes on to read a fraction, :contour and :grid a spacing.
- *
-   Nine copies of the same four-line ladder before this, each naming its own
-   field twice on the way past. */
 /* What a switch should become.
+ *
+ * Returns what was asked for, or -1 for anything else -- which three of
+ * the callers read as "not that form, try the next one" rather than as an
+ * error: :swipe goes on to read a fraction, :contour and :grid a spacing.
+ * Nine copies of the same four-line ladder stood here before it, each
+ * naming its own field twice on the way past.
  *
  * Bare turns it on, `on` and `off` say it outright, and a `?` on the
  * command asks instead of telling -- vim's `:set number` / `:set
@@ -1304,22 +1303,46 @@ static int cmd_grid(sc_app *a, const char *verb, const char *rest)
         else         status(a, "grid off");
         return 0;
     }
-    if (strcmp(rest, "labels") == 0) {
-        a->grid_label = !a->grid_label;
-        a->dirty = 1;
-        /* Says so when there is no grid to label.  This is the only grid
-           setting that does not turn the grid on -- the others set where
-           the lines go, and wanting lines somewhere plainly means wanting
-           lines, while labels are a property of a grid rather than a
-           reason to have one.  But a confident "grid labels on" followed
-           by no change on screen is how somebody concludes the setting is
-           broken, so the answer names the reason instead. */
-        if (a->grid)
-            status(a, "grid labels %s", a->grid_label ? "on" : "off");
-        else
-            status(a, "grid labels %s -- and the grid is off  (:grid)",
-                   a->grid_label ? "on" : "off");
-        return 0;
+    {
+        /* The one sub-setting the switch grammar did not reach.  `on_off`
+           was written for top-level verbs, so this went on flipping after
+           every other switch had stopped -- and the session file had to
+           write the bare word to mean "off", which is the only way a
+           toggle can express a state.  A file the manual invites people
+           to edit by hand said `grid labels` and turned them off.
+
+           `?` is deliberately not offered.  The parser takes a trailing
+           `?` off the verb, so `:grid?` is a question and `:grid labels?`
+           leaves the mark inside the argument; asking about a sub-setting
+           is a separate grammar and nothing has asked for it. */
+        const char *larg = subverb(rest, "labels", what, sizeof what);
+
+        if (larg) {
+            int lwant = on_off(a, larg, a->grid_label);
+
+            if (lwant < 0) {
+                status(a, "usage: grid labels [on|off]");
+                return -1;
+            }
+            a->grid_label = lwant;
+            a->dirty = 1;
+
+            /* Says so when there is no grid to label.  This is the only
+               grid setting that does not turn the grid on -- the others
+               set where the lines go, and wanting lines somewhere plainly
+               means wanting lines, while labels are a property of a grid
+               rather than a reason to have one.  But a confident "grid
+               labels on" followed by no change on screen is how somebody
+               concludes the setting is broken, so the answer names the
+               reason instead. */
+            if (a->grid)
+                status(a, "grid labels %s",
+                       a->grid_label ? "on" : "off");
+            else
+                status(a, "grid labels %s -- and the grid is off  (:grid)",
+                       a->grid_label ? "on" : "off");
+            return 0;
+        }
     }
     arg = subverb(rest, "spacing origin", what, sizeof what);
     if (!arg && parse_double(rest, &v) == 0) {     /* a bare N is spacing */
@@ -1364,8 +1387,8 @@ static int cmd_grid(sc_app *a, const char *verb, const char *rest)
         a->dirty = 1;
         return 0;
     }
-    status(a, "grid [on|off|N|labels], or grid spacing/origin X [Y]"
-              "   (:h grid)");
+    status(a, "grid [on|off|N|labels [on|off]], or grid "
+              "spacing/origin X [Y]   (:h grid)");
     return -1;
 }
 

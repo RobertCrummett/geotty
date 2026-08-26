@@ -106,4 +106,12 @@ MUTATIONS = [
     ('the candidate list left uninitialised, so a long name prints stack',
      'char list[96] = "";',
      'char list[96];'),
+
+    # The last command in the program that flipped rather than set.
+    # on_off was wired to top-level verbs and this one sits under :grid,
+    # so it went on toggling after every other switch had stopped.  Typed
+    # twice it ended where it started.
+    ('grid labels back to a toggle',
+     '            a->grid_label = lwant;',
+     '            a->grid_label = !a->grid_label;'),
 ]
