@@ -38,6 +38,16 @@
 # pixels wide splits 5/4 for a sextant, a fifth, larger than any of the
 # errors down the screen, so it is worth having measured rather than argued.
 #
+# The cell is measured, not assumed.  rv run without a terminal -- which is
+# how --print answers a question -- falls back to a default cell and answers
+# for that one, so asking it what zoom is even gave an answer for a 10x20
+# cell however the picture had been photographed.  That agreed anyway for a
+# long time, because every font size tried gave a cell exactly twice as tall
+# as it was wide (9x18, 10x20, 11x22, 12x24, 14x28) and the answer is the
+# same for all of them.  Font size 20 gives 20x39 on the same font, where it
+# is not.  So a frame of full blocks is photographed first and measured, and
+# the cell that comes out is handed to rv with --cell.
+#
 # Needs a terminal it can open and photograph, so it is not part of
 # check.ps1; the numbers it produces are in docs/TESTING.md with the cell
 # they were taken on.
@@ -70,6 +80,7 @@ try {
     $pattern = if ($Across) { "vstripes" } else { "stripes" }
     $rvr = Join-Path $tmp "stripes.rvr"
     $shot = Join-Path $tmp "shot.png"
+    $blocks = Join-Path $tmp "blocks.ps1"
     # mkraster says what it wrote on stderr, and a native command writing
     # there is a terminating error while ErrorActionPreference is Stop --
     # whatever the redirection.  2>$null, 2>&1 and *> $null were all tried
@@ -82,29 +93,51 @@ try {
     $ErrorActionPreference = $keep
     if ($LASTEXITCODE -ne 0) { throw "mkraster failed" }
 
+    # What cell this font size actually gives, measured from a frame of
+    # glyphs that ink the whole cell.
+    @'
+$OutputEncoding = [System.Text.Encoding]::UTF8
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$FULL = [char]::ConvertFromUtf32(0x2588)
+Write-Host ""
+for ($i = 0; $i -lt 6; $i++) { Write-Host ([string]$FULL * 20) }
+Write-Host ""
+Start-Sleep -Seconds 25
+'@ | Set-Content -Path $blocks -Encoding UTF8
+    & powershell -NoProfile -File tools\shot.ps1 `
+        -Command "powershell -NoProfile -File $blocks" `
+        -Cols 30 -Rows 12 -Wait 3 -Terminal $Terminal `
+        -TermConfig "font_size=$FontSize" -Out $shot *> $null
+    $cell = (& python tools\cellmeasure.py $shot 20 6 |
+             Select-Object -First 1)
+    Remove-Item $shot -ErrorAction SilentlyContinue
+    if ($cell -notmatch '^(\d+)x(\d+)$') {
+        throw "could not measure the cell: $cell"
+    }
+    $cw = [int]$Matches[1]
+    $chh = [int]$Matches[2]
+
     Write-Host ""
-    Write-Host ("font size {0}, {1}, {2}" -f $FontSize, $Terminal,
+    Write-Host ("font size {0} -- cell {1}x{2} -- {3}, {4}" -f $FontSize,
+                $cw, $chh, $Terminal,
                 $(if ($Across) { "across" } else { "down" }))
 
     foreach ($b in $Backends) {
-        $even = [int](& .\build\rv.exe --gfx $b --print evenzoom $rvr |
-                      Select-Object -First 1)
+        $even = [int](& .\build\rv.exe --gfx $b --cell "${cw}x${chh}" `
+                          --print evenzoom $rvr | Select-Object -First 1)
         # Across, the condition is about columns and N:1 is the columns per
         # sample, so it is read off the cell rather than from even_zoom:
         # every whole N where the width divides by the grid, the multiples
         # of the grid where it does not.
-        $cw = 0
         $px = 1
-        $stats = & .\build\rv.exe --gfx $b --cell "${FontSize}x$(2*$FontSize)" `
+        $stats = & .\build\rv.exe --gfx $b --cell "${cw}x${chh}" `
                      --print stats $rvr 2>$null
         foreach ($ln in $stats) {
-            if ($ln -match 'cell (\d+)x(\d+) px') { $cw = [int]$Matches[1] }
             if ($ln -match 'subdivided (\d+)x(\d+)') { $px = [int]$Matches[1] }
         }
         Write-Host ""
         if ($Across) {
-            Write-Host ("  {0}: cell {1} wide, {2} columns a cell" -f $b,
-                        $cw, $px)
+            Write-Host ("  {0}: {1} columns a cell" -f $b, $px)
         } else {
             Write-Host ("  {0}: rv says {1}" -f $b,
                         $(if ($even) { "${even}:1" } else { "no cell grid" }))

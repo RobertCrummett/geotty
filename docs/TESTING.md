@@ -493,6 +493,51 @@ It also checks the two clauses separately, because a rule with an "or" in it
 can be satisfied by the wrong half: a 20-pixel cell never divides by three,
 so an exact picture there is the second clause alone.
 
+### The check was comparing a prediction for the wrong cell
+
+`gridcheck` asks rv what zoom it expects to be even. rv run without a
+terminal — which is how `--print` answers anything — falls back to a default
+cell and answers **for that one**, whatever font size the photograph was
+taken at.
+
+It agreed anyway, for eleven commits, because every font size tried gave a
+cell exactly twice as tall as it was wide:
+
+| font size | 9 | 10 | 11 | 12 | 14 | **20** |
+|---|---|---|---|---|---|---|
+| cell | 9×18 | 10×20 | 11×22 | 12×24 | 14×28 | **20×39** |
+
+The sextant answer is 4:1 for every 2:1 cell, so a prediction made for 10×20
+was right for all of them by accident. **Font size 20 gives 20×39**, which is
+not that shape, and there it would have stopped being an accident.
+
+So the cell is measured now, not assumed: `tools\cellmeasure.py` reads it off
+a photograph of `U+2588`, which inks the whole cell, and the result is handed
+to rv with `--cell`.
+
+#### And the awkward cell is where the arithmetic earns its keep
+
+At 20×39, rv answers **13:1** — a number nobody would guess, and the reason
+is worth following. 39 divides by three, so the bands are equal (13/13/13);
+what is left is the requirement that a sample cover a whole number of rows,
+and `rows = N·20·3/(2·39)` = `10N/13`, which is whole only when N is a
+multiple of 13. Then it is ten rows, or 130 screen pixels.
+
+Photographed:
+
+| zoom | runs |
+|---|---|
+| 1:1 | 13, 26 |
+| 2:1 | 13, 26 |
+| 3:1 | 26, 39 |
+| 4:1 | 39, 52 |
+| **13:1** | **130, every one** |
+
+Every sample 130 pixels, exactly as computed. This is the case that makes the
+argument for computing the answer rather than documenting a rule of thumb:
+"a multiple of three" and "an even width and a height divisible by three"
+both give the wrong answer here, and the right one is 13.
+
 ### The other axis, in a picture at last
 
 "Shifted up **and over**." Every photograph so far measured runs down a
