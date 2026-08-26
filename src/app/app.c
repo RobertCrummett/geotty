@@ -941,6 +941,21 @@ static const char *subverb(const char *rest, const char *names,
     return rest;
 }
 
+/* `on`, `off`, or nothing at all, which flips what is there.  Returns what
+   was asked for, or -1 for anything else -- which three of the nine callers
+   read as "not that form, try the next one" rather than as an error: :swipe
+   goes on to read a fraction, :contour and :grid a spacing.
+ *
+   Nine copies of the same four-line ladder before this, each naming its own
+   field twice on the way past. */
+static int on_off(const char *rest, int now)
+{
+    if (!*rest)                   return !now;
+    if (strcmp(rest, "on") == 0)  return 1;
+    if (strcmp(rest, "off") == 0) return 0;
+    return -1;
+}
+
 /* The overlays: lines and marks drawn over the picture rather than
    instead of it.
  *
@@ -967,8 +982,9 @@ static int cmd_overlay(sc_app *a, const char *verb, const char *rest)
                 status(a, "contour off");
             return 0;
         }
-        if (strcmp(rest, "on") == 0 || strcmp(rest, "off") == 0) {
-            a->contour = (strcmp(rest, "on") == 0);
+        v = on_off(rest, a->contour);
+        if (v >= 0) {
+            a->contour = (int)v;
             a->contour_said = 0;
             a->dirty = 1;
             status(a, "contour %s", rest);
@@ -1048,8 +1064,9 @@ static int cmd_overlay(sc_app *a, const char *verb, const char *rest)
             else         status(a, "grid off");
             return 0;
         }
-        if (strcmp(rest, "on") == 0 || strcmp(rest, "off") == 0) {
-            a->grid = (strcmp(rest, "on") == 0);
+        v = on_off(rest, a->grid);
+        if (v >= 0) {
+            a->grid = (int)v;
             if (a->grid && !(a->grid_dx > 0.0)) grid_default(a);
             a->grid_said = 0;
             a->dirty = 1;
@@ -1258,15 +1275,16 @@ static int cmd_overlay(sc_app *a, const char *verb, const char *rest)
 static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
 {
     if (strcmp(verb, "swipe") == 0) {
+        int want;
+
         if (a->nds < 2) {
             status(a, "swipe needs two datasets open");
             return -1;
         }
         if (a->diff) sc_app_command(a, "diff off");
         if (a->ternary) sc_app_command(a, "ternary off");
-        if (strcmp(rest, "off") == 0)      a->swipe = 0;
-        else if (strcmp(rest, "on") == 0)  a->swipe = 1;
-        else if (!*rest)                   a->swipe = !a->swipe;
+        want = on_off(rest, a->swipe);
+        if (want >= 0) a->swipe = want;
         else {
             double at;
             if (parse_double(rest, &at) != 0 || at < 0.0 || at > 1.0) {
@@ -1586,12 +1604,9 @@ static int cmd_select(sc_app *a, const char *verb, const char *rest)
 {
     if (strcmp(verb, "region") == 0 || strcmp(verb, "line") == 0) {
         int as_line = verb[0] == 'l';
-        int want = a->visual && a->line_mode == as_line;
+        int want = on_off(rest, a->visual && a->line_mode == as_line);
 
-        if (strcmp(rest, "on") == 0)       want = 1;
-        else if (strcmp(rest, "off") == 0) want = 0;
-        else if (!*rest)                   want = !want;
-        else { status(a, "%s on | off", verb); return -1; }
+        if (want < 0) { status(a, "%s on | off", verb); return -1; }
 
         if (want) {
             if (!a->visual) handle_char(a, as_line ? 'V' : 'v', 0);
@@ -1690,10 +1705,8 @@ static int cmd_picture(sc_app *a, const char *verb, const char *rest)
                    a->nds, a->nds == 1 ? "is open" : "are open");
             return -1;
         }
-        if (strcmp(rest, "off") == 0)      want = 0;
-        else if (strcmp(rest, "on") == 0)  want = 1;
-        else if (!*rest)                   want = !a->ternary;
-        else { status(a, "ternary on | off"); return -1; }
+        want = on_off(rest, a->ternary);
+        if (want < 0) { status(a, "ternary on | off"); return -1; }
 
         if (want == a->ternary) return 0;
         if (want) {
@@ -1768,18 +1781,18 @@ static int cmd_picture(sc_app *a, const char *verb, const char *rest)
         return 0;
     }
     if (strcmp(verb, "bar") == 0) {
-        if (strcmp(rest, "on") == 0)       a->colorbar = 1;
-        else if (strcmp(rest, "off") == 0) a->colorbar = 0;
-        else if (!*rest)                   a->colorbar = !a->colorbar;
-        else { status(a, "bar on | off"); return -1; }
+        int want = on_off(rest, a->colorbar);
+
+        if (want < 0) { status(a, "bar on | off"); return -1; }
+        a->colorbar = want;
         a->dirty = 1;
         return 0;
     }
     if (strcmp(verb, "hist") == 0) {
-        if (strcmp(rest, "on") == 0)       a->hist = 1;
-        else if (strcmp(rest, "off") == 0) a->hist = 0;
-        else if (!*rest)                   a->hist = !a->hist;
-        else { status(a, "hist on | off"); return -1; }
+        int want = on_off(rest, a->hist);
+
+        if (want < 0) { status(a, "hist on | off"); return -1; }
+        a->hist = want;
         a->dirty = 1;
         return 0;
     }
@@ -2066,10 +2079,8 @@ int sc_app_command(sc_app *a, const char *line)
             status(a, "a difference needs two datasets open");
             return -1;
         }
-        if (strcmp(rest, "off") == 0)      want = 0;
-        else if (strcmp(rest, "on") == 0)  want = 1;
-        else if (!*rest)                   want = !a->diff;
-        else { status(a, "diff on | off"); return -1; }
+        want = on_off(rest, a->diff);
+        if (want < 0) { status(a, "diff on | off"); return -1; }
 
         if (want == a->diff) return 0;
         if (want) {
@@ -2130,11 +2141,9 @@ int sc_app_command(sc_app *a, const char *line)
         return 0;
     }
     if (strcmp(verb, "invert") == 0) {
-        int want = a->invert;
-        if (strcmp(rest, "on") == 0)       want = 1;
-        else if (strcmp(rest, "off") == 0) want = 0;
-        else if (!*rest)                   want = !a->invert;
-        else { status(a, "invert on | off"); return -1; }
+        int want = on_off(rest, a->invert);
+
+        if (want < 0) { status(a, "invert on | off"); return -1; }
         if (want != a->invert) handle_char(a, 'i', 0);
         return 0;
     }

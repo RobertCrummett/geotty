@@ -7054,11 +7054,50 @@ static void test_file_changes_under_the_viewer(void)
     write_ramp(TMPFILE, 256, 256);       /* what the other tests expect */
 }
 
+/* A switch with no argument flips.
+ *
+ * Nine commands share one reading of `on`, `off` and nothing at all, and
+ * nothing checked the third: making the bare form turn a thing *on* rather
+ * than flip it left every test green, because every one of them either said
+ * "on" outright or looked at the state only after asking for it. */
+static void test_bare_switches_toggle(void)
+{
+    sc_app a;
+
+    sc_test_group("a switch with no argument flips");
+
+    if (open_app(&a) != 0) return;
+
+#define TOGGLES(cmd, field) do {                                        \
+        int was_ = (field);                                             \
+        CHECK(sc_app_command(&a, cmd) == 0);                            \
+        if ((field) == was_)                                            \
+            printf("  :%s did not change anything\n", cmd);             \
+        CHECK((field) == !was_);                                        \
+        CHECK(sc_app_command(&a, cmd) == 0);                            \
+        CHECK((field) == was_);                                         \
+    } while (0)
+
+    TOGGLES("bar", a.colorbar);
+    TOGGLES("hist", a.hist);
+    TOGGLES("invert", a.invert);
+
+    /* And from the other side: on, then bare, must be off. */
+    CHECK(sc_app_command(&a, "bar on") == 0);
+    CHECK(a.colorbar == 1);
+    CHECK(sc_app_command(&a, "bar") == 0);
+    CHECK(a.colorbar == 0);
+
+#undef TOGGLES
+    sc_app_close(&a);
+}
+
 void sc_tests_interaction(void)
 {
     write_ramp(TMPFILE, 256, 256);
 
     test_file_changes_under_the_viewer();
+    test_bare_switches_toggle();
     test_datasets();
     test_first_layout();
     test_backend_choice();
