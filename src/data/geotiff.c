@@ -131,7 +131,15 @@ static int read_sample_format(sc_tiff *t, const sc_tiff_dir *d, int dir,
         return -1;
     }
     l->h = (int64_t)u;
-    if (l->w <= 0 || l->h <= 0) {
+    /* An upper bound as well as a lower one.  A BigTIFF can declare a side
+       near INT64_MAX, and `w + bw - 1` in the block count then overflows
+       signed arithmetic -- undefined, and on this hardware a wrapped count
+       that a later guard turns into a giant allocation.  2^40 samples a
+       side is a petapixel row, three orders past the largest survey this
+       has ever been pointed at, and it keeps every downstream product --
+       count, offset, byte total -- inside int64 by construction. */
+    if (l->w <= 0 || l->h <= 0 ||
+        l->w > ((int64_t)1 << 40) || l->h > ((int64_t)1 << 40)) {
         seterr(err, errsz, "directory %d is %lldx%lld",
                dir, (long long)l->w, (long long)l->h);
         return -1;
@@ -263,10 +271,25 @@ static int read_block_table(sc_tiff *t, const sc_tiff_dir *d, int dir,
 {
     int otag = l->tiled ? SC_TIFF_TileOffsets : SC_TIFF_StripOffsets;
     int ctag = l->tiled ? SC_TIFF_TileByteCounts : SC_TIFF_StripByteCounts;
-    int64_t  n = l->nbx * l->nby * (l->planar == 2 ? l->spp : 1);
+    int64_t  per = l->planar == 2 ? l->spp : 1;
+    int64_t  n;
     int64_t  size = sc_tiff_size(t), i, got;
     uint64_t worst = 0;
     int64_t  worst_i = -1;
+
+    /* The multiply is guarded, not just the result: a hostile header can
+       declare block counts whose product overflows int64 before any check
+       sees it.  The bound itself gives nothing away -- tiff.c caps every
+       tag's value list at 2^20 entries (MAX_VALUES), so a level needing
+       more blocks than that could never read its offset table anyway. */
+    if (per < 1 || l->nby > ((int64_t)1 << 20) / per ||
+        l->nbx > ((int64_t)1 << 20) / (l->nby * per)) {
+        seterr(err, errsz, "directory %d needs %lldx%lld blocks, "
+               "more than a block table can hold",
+               dir, (long long)l->nbx, (long long)l->nby);
+        return -1;
+    }
+    n = l->nbx * l->nby * per;
 
     if ((int64_t)sc_tiff_count(d, otag) < n) {
         seterr(err, errsz, "directory %d lists %llu blocks, needs %lld",

@@ -105,7 +105,13 @@ static int parse_csi(sc_input *in, sc_input_event *ev, int *produced)
         c = in->buf[i];
         if (c >= '0' && c <= '9') {
             if (params[np] < 0) params[np] = 0;
-            params[np] = params[np] * 10 + (c - '0');
+            /* Saturated, not accumulated: ten digits of parameter is a
+               corrupt or hostile sequence, and multiplying on regardless
+               is the parser's one piece of unchecked arithmetic on bytes
+               the terminal fed it.  No real parameter -- a row, a column,
+               a modifier -- comes within three orders of the cap. */
+            if (params[np] < 1000000)
+                params[np] = params[np] * 10 + (c - '0');
             i++;
         } else if (c == ';' || c == ':') {
             if (np < 7) np++;

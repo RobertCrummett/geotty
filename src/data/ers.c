@@ -410,6 +410,11 @@ static void read_geo(const hdr *h, sc_raster *r)
 
     xdim = hdr_num(h, "RasterInfo.CellInfo.Xdimension", 1.0);
     ydim = hdr_num(h, "RasterInfo.CellInfo.Ydimension", 1.0);
+    /* A zero or negative cell is not a georeference, it is a division
+       waiting in the inverse transform: the readout would print inf for
+       every position.  Same answer as no registration at all -- the data
+       still opens, unreferenced, and says so. */
+    if (!(xdim > 0.0) || !(ydim > 0.0)) return;
     cx   = hdr_num(h, "RasterInfo.RegistrationCellX", 0.0);
     cy   = hdr_num(h, "RasterInfo.RegistrationCellY", 0.0);
 

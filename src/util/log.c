@@ -18,11 +18,33 @@
  *
  * Positional writes also flush harder than fflush did.  Each line reaches the
  * operating system as it is written, so it survives the process dying, which
- * is most of what this file is for. */
+ * is most of what this file is for.
+ *
+ * And a lock, because not every line comes from the UI thread: the GeoTIFF
+ * reader logs a damaged block from wherever the tile cache's worker happens
+ * to decode it, at the same moment the UI thread may be logging a frame or
+ * `:log` may be swapping the file out from under both.  That last one is
+ * the band-change shape -- a handle closed while another thread is inside a
+ * write on it -- and it is the same fix: nothing touches g_f without the
+ * lock.  Uncontended, an SRW lock is a compare-and-swap, which is nothing
+ * against the positional write beside it. */
 static sc_file *g_f;
 static uint64_t g_off;
 static uint64_t g_t0;
 static char     g_path[512];
+static sc_mutex g_lock;
+static int      g_lock_ready;
+
+/* Called before workers exist: main() opens the environment's log and the
+   `:log` command runs on the UI thread, so first use is single-threaded by
+   construction and the flag needs no atomics. */
+static void lock_ready(void)
+{
+    if (!g_lock_ready) {
+        sc_mutex_init(&g_lock);
+        g_lock_ready = 1;
+    }
+}
 
 static void put(const char *s, size_t n)
 {
@@ -43,22 +65,34 @@ static void put(const char *s, size_t n)
 void sc_log_open(const char *path)
 {
     static const char HDR[] = "--- scintilla log ---\n";
+    sc_file *f;
 
     if (!path || !*path) return;
+    lock_ready();
+    f = sc_file_create(path);
+    sc_mutex_lock(&g_lock);
     if (g_f) sc_file_close(g_f);
     g_off = 0;
-    g_f = sc_file_create(path);
-    if (!g_f) { g_path[0] = 0; return; }
+    g_f = f;
+    if (!g_f) {
+        g_path[0] = 0;
+        sc_mutex_unlock(&g_lock);
+        return;
+    }
     snprintf(g_path, sizeof g_path, "%s", path);
     g_t0 = sc_time_ns();
     put(HDR, sizeof HDR - 1);
+    sc_mutex_unlock(&g_lock);
 }
 
 void sc_log_close(void)
 {
+    lock_ready();
+    sc_mutex_lock(&g_lock);
     if (g_f) sc_file_close(g_f);
     g_f = NULL;
     g_path[0] = 0;
+    sc_mutex_unlock(&g_lock);
 }
 
 const char *sc_log_path(void) { return g_f ? g_path : NULL; }
@@ -72,7 +106,9 @@ void sc_log(const char *fmt, ...)
     double  ms;
     int     head, n;
 
-    if (!g_f) return;
+    /* The unlocked early-out is fine either way it races: a line lost while
+       the log is being closed is a line the close was asked to stop. */
+    if (!g_f || !g_lock_ready) return;
     ms = (double)(sc_time_ns() - g_t0) / 1e6;
     head = snprintf(buf, sizeof buf, "%8.2f  ", ms);
     if (head < 0 || head >= (int)sizeof buf) return;
@@ -90,5 +126,7 @@ void sc_log(const char *fmt, ...)
         memcpy(buf + head + n - (int)(sizeof CUT - 1), CUT, sizeof CUT - 1);
     }
     buf[head + n] = '\n';
+    sc_mutex_lock(&g_lock);
     put(buf, (size_t)(head + n + 1));
+    sc_mutex_unlock(&g_lock);
 }

@@ -1266,7 +1266,11 @@ void sc_render_histogram(sc_image *img, const sc_render_opts *o,
            -- so the histogram says which colours are in use, not merely how
            many samples there are. */
         double v = dmin + (b + 0.5) / nbin * span;
-        double t = (v - o->vmin) / (o->vmax - o->vmin);
+        /* Guarded like the identical expression in sc_render_profile: every
+           range producer enforces vmax > vmin today, and this divide should
+           not be the thing that notices when one stops. */
+        double t = o->vmax > o->vmin ? (v - o->vmin) / (o->vmax - o->vmin)
+                                     : 0.0;
         const uint8_t *c;
         uint8_t grey[3] = { 90, 90, 96 };
 

@@ -1,5 +1,8 @@
 SOURCE = 'src/data/ers.c'
 MUTATIONS = [
+    ('a zero cell size taken as a georeference',
+     '    if (!(xdim > 0.0) || !(ydim > 0.0)) return;\n',
+     ''),
     ('truncation not checked',
      'if (dsize >= 0 && (uint64_t)dsize < s->need) {',
      'if (0) {'),

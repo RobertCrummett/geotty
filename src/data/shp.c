@@ -302,16 +302,27 @@ sc_raster *sc_shp_open(const char *path, char *err, int errsz)
         if (2 * (int64_t)clen < 4) { at = body + 2 * (int64_t)clen; continue; }
         type = le32(buf + body);
 
+        /* The same fit tests the second pass applies, applied here first.
+           This pass only sizes the allocation, and it used to count every
+           point a record *declared* -- so a few hundred bytes declaring
+           numPoints near INT32_MAX asked for gigabytes and died in the
+           allocator.  A record the second pass will skip must add nothing
+           here; counting is believing, and belief needs the points to be
+           in the file. */
         if (is_point_type(type)) {
             npts++;
             nfeat++;
         } else if (is_multi_type(type) && 2 * (int64_t)clen >= 44) {
             int32_t n = le32(buf + body + 36);
-            if (n > 0) { npts += n; nfeat++; }
+            if (n > 0 && body + 40 + 16 * (int64_t)n <= size) {
+                npts += n;
+                nfeat++;
+            }
         } else if (is_path_type(type) && 2 * (int64_t)clen >= 44) {
             int32_t nparts = le32(buf + body + 36);
             int32_t n = le32(buf + body + 40);
-            if (n > 0 && nparts > 0) {
+            if (n > 0 && nparts > 0 &&
+                body + 44 + 4 * (int64_t)nparts + 16 * (int64_t)n <= size) {
                 npts += n;
                 nfeat += nparts;
                 paths = 1;

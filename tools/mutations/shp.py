@@ -6,6 +6,14 @@ wrong column still draws.  Every offset and every loop bound is moved here.
 """
 SOURCE = 'src/data/shp.c'
 MUTATIONS = [
+    # The allocation pass believes only points that are in the file.  A
+    # record declaring two billion in a two-hundred-byte file used to be
+    # counted at face value and died asking the allocator for gigabytes.
+    ('declared points counted unseen',
+     '''            if (n > 0 && nparts > 0 &&
+                body + 44 + 4 * (int64_t)nparts + 16 * (int64_t)n <= size) {''',
+     '''            if (n > 0 && nparts > 0) {'''),
+
     # The geometry.
     ('x and y read the wrong way round',
      '''            for (k = 0; k < n; k++) {

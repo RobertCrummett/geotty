@@ -1252,6 +1252,83 @@ static void test_geotiff_damaged(void)
 #define NTY    ((IMG_H + IMG_TH - 1) / IMG_TH)
 #define NTILES (NTX * NTY)
 
+/* A header can say anything; the arithmetic must survive it saying too
+   much.  Two shapes: a BigTIFF whose side is past any survey, where the
+   naive block count `(w + bw - 1) / bw` overflows int64 before a guard
+   can read it, and a classic file whose modest tiles would need more
+   block entries than a tag can carry, where nbx * nby is the product
+   that overflows.  Both must refuse, not wrap. */
+static void test_tiff_hostile_dimensions(void)
+{
+    sc_test_group("dimensions no survey has");
+
+    /* BigTIFF, one directory, a side of 2^62. */
+    {
+        twriter    w;
+        tag_spec   tags[3];
+        sc_raster *r;
+        char       err[256] = {0};
+
+        memset(&w, 0, sizeof w);
+        w.big = 1;
+        memset(tags, 0, sizeof tags);
+        tags[0].tag = SC_TIFF_ImageWidth;
+        tags[0].type = SC_TIFF_LONG8;
+        tags[0].count = 1;
+        tags[0].u[0] = (uint64_t)1 << 62;
+        tags[1].tag = SC_TIFF_ImageLength;
+        tags[1].type = SC_TIFF_LONG8;
+        tags[1].count = 1;
+        tags[1].u[0] = 512;
+        tags[2].tag = SC_TIFF_BitsPerSample;
+        tags[2].type = SC_TIFF_SHORT;
+        tags[2].count = 1;
+        tags[2].u[0] = 32;
+        build(&w, tags, 3, 0);
+        CHECK(write_file(&w) == 0);
+        free(w.b);
+
+        r = sc_geotiff_open(TMP_TIFF, err, sizeof err);
+        if (r) { printf("  a 2^62 side opened\n"); sc_raster_close(r); }
+        CHECK(r == NULL);
+        /* Refused *for its dimensions*, not incidentally further down.
+           Without the bound the same file still fails -- over a missing
+           block table, after the arithmetic has already overflowed --
+           and a test that accepted any refusal would call that caught. */
+        if (!strstr(err, "4611686018427387904"))
+            printf("  it said: %s\n", err);
+        CHECK(strstr(err, "4611686018427387904") != NULL);
+    }
+
+    /* Classic, real 32x32 tiles, four billion columns of them. */
+    {
+        twriter    w;
+        img_opts   o;
+        sc_raster *r;
+        char       err[256] = {0};
+
+        memset(&o, 0, sizeof o);
+        o.predictor = 1;
+        o.spp = 1;
+        memset(&w, 0, sizeof w);
+        if (build_image(&w, &o) != 0) { CHECK(0); free(w.b); return; }
+        CHECK(tw_patch_long(&w, SC_TIFF_ImageWidth, 4000000000ul) == 0);
+        CHECK(write_file(&w) == 0);
+        free(w.b);
+
+        r = sc_geotiff_open(TMP_TIFF, err, sizeof err);
+        if (r) {
+            printf("  four billion columns opened\n");
+            sc_raster_close(r);
+        }
+        CHECK(r == NULL);
+        if (!strstr(err, "block table"))
+            printf("  it said: %s\n", err);
+        CHECK(strstr(err, "block table") != NULL);
+    }
+    remove(TMP_TIFF);
+}
+
 static void test_geotiff_refusals(void)
 {
     static const struct {
@@ -1497,5 +1574,6 @@ void sc_tests_tiff(void)
     test_geotiff_raster();
     test_packbits();
     test_geotiff_refusals();
+    test_tiff_hostile_dimensions();
     test_geotiff_damaged();
 }

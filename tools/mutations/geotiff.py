@@ -1,5 +1,13 @@
 SOURCE = 'src/data/geotiff.c'
 MUTATIONS = [
+    ('a petapixel side accepted',
+     '''    if (l->w <= 0 || l->h <= 0 ||
+        l->w > ((int64_t)1 << 40) || l->h > ((int64_t)1 << 40)) {''',
+     '''    if (l->w <= 0 || l->h <= 0) {'''),
+    ('a block grid past any table accepted',
+     '''    if (per < 1 || l->nby > ((int64_t)1 << 20) / per ||
+        l->nbx > ((int64_t)1 << 20) / (l->nby * per)) {''',
+     '''    if (0) {'''),
     ('strips not clipped at the bottom',
      '''    if (!l->tiled) {                    /* strips are clipped, tiles padded */
         if ((by + 1) * l->bh > l->h) h = l->h - by * l->bh;

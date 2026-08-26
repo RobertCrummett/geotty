@@ -426,6 +426,32 @@ static void test_ers_geo(void)
     CHECK(sc_gt_is_identity(&r->gt));
     sc_raster_close(r);
     clean();
+
+    /* A zero cell size is not a georeference either: it is a division by
+       zero waiting in the inverse transform, and the readout would print
+       inf for every position.  Same answer as no registration -- the data
+       opens, unreferenced. */
+    put_header(HDRF,
+               "\tCoordinateSpace Begin\n"
+               "\t\tDatum\t\t= \"WGS84\"\n"
+               "\t\tProjection\t= \"NUTM55\"\n"
+               "\t\tCoordinateType\t= EN\n"
+               "\tCoordinateSpace End\n",
+               "IEEE4ByteReal", 10, 8, 1, "LSBFirst",
+               "\t\tCellInfo Begin\n"
+               "\t\t\tXdimension\t= 0\n"
+               "\t\t\tYdimension\t= 50\n"
+               "\t\tCellInfo End\n"
+               "\t\tRegistrationCoord Begin\n"
+               "\t\t\tEastings\t= 500000\n"
+               "\t\t\tNorthings\t= 6900000\n"
+               "\t\tRegistrationCoord End\n");
+    put_data(BASE, "IEEE4ByteReal", 0, 10, 8, 1, 0);
+    r = sc_raster_open(HDRF, err, sizeof err);
+    if (!r) { printf("  %s\n", err); CHECK(0); clean(); return; }
+    CHECK(sc_gt_is_identity(&r->gt));
+    sc_raster_close(r);
+    clean();
 }
 
 /* The projection and datum are names in this format rather than codes, and

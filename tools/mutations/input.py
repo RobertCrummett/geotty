@@ -1,6 +1,10 @@
 """input.c -- the VT input decoder: keys, modifiers, mouse, UTF-8."""
 SOURCE = 'src/terminal/input.c'
 MUTATIONS = [
+    ('parameter digits multiplied without a cap',
+     '''            if (params[np] < 1000000)
+                params[np] = params[np] * 10 + (c - '0');''',
+     '''            params[np] = params[np] * 10 + (c - '0');'''),
     ('the modifier parameter not biased by one',
      'int m = 0, bits = param - 1;',
      'int m = 0, bits = param;'),

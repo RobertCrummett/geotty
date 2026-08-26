@@ -1917,6 +1917,15 @@ static void test_input(void)
           ev.wheel == -1);
     CHECK(next_of("\x1b[<32;7;8M", 10, &ev) && ev.mouse_kind == SC_MOUSE_MOVE);
 
+    /* A parameter of twenty digits.  No terminal sends one; a corrupt pipe
+       can, and multiplying it up was the parser's only unchecked
+       arithmetic on bytes the terminal feeds it -- signed overflow, which
+       the sanitiser build turns into a crash.  It must saturate and still
+       parse as a sequence: the event arrives, the number is merely large. */
+    CHECK(next_of("\x1b[<0;99999999999999999999;5M", 28, &ev) &&
+          ev.kind == SC_EV_MOUSE &&
+          ev.col >= 1000000 && ev.col <= 9999999 && ev.row == 5);
+
     /* UTF-8. */
     CHECK(next_of("\xc3\xa9", 2, &ev) && ev.kind == SC_EV_KEY && ev.ch == 0xe9);
 

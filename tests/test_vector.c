@@ -816,6 +816,54 @@ static void test_shapefile(void)
 
 /* --------------------------------------------------------- what it refuses */
 
+/* A record may declare two billion points in a file of two hundred bytes.
+   The first pass used to count the declaration, ask the allocator for
+   gigabytes, and die -- a crash any hostile file could produce.  Points
+   that are not in the file are not counted, so this opens as what it is:
+   a shapefile with nothing in it, refused with words. */
+static void test_shapefile_hostile_counts(void)
+{
+    uint8_t    buf[256];
+    FILE      *f;
+    int        at, body, len;
+    sc_raster *r;
+    char       err[256] = {0};
+
+    sc_test_group("a shapefile that lies about its size");
+
+    memset(buf, 0, sizeof buf);
+    put_be32(buf, 9994);
+    put_le32(buf + 28, 1000);
+    put_le32(buf + 32, 3);                    /* PolyLine */
+    put_led(buf + 36, 0.0);  put_led(buf + 44, 0.0);
+    put_led(buf + 52, 1.0);  put_led(buf + 60, 1.0);
+
+    at = 100;
+    body = at + 8;
+    len = 4 + 32 + 4 + 4 + 4;         /* type, box, counts, one part index */
+    put_be32(buf + at, 1);
+    put_be32(buf + at + 4, len / 2);
+    put_le32(buf + body, 3);
+    put_le32(buf + body + 36, 1);             /* one part            */
+    put_le32(buf + body + 40, 2000000000);    /* two billion points  */
+    put_le32(buf + body + 44, 0);
+    at = body + len;
+    put_be32(buf + 24, at / 2);
+
+    f = fopen(SHPFILE, "wb");
+    if (!f) { CHECK(0); return; }
+    fwrite(buf, 1, (size_t)at, f);
+    fclose(f);
+
+    r = sc_raster_open(SHPFILE, err, sizeof err);
+    if (r) { printf("  it opened\n"); sc_raster_close(r); }
+    CHECK(r == NULL);
+    if (!strstr(err, "no points"))
+        printf("  it said: %s\n", err);
+    CHECK(strstr(err, "no points") != NULL);
+    sc_file_remove(SHPFILE);
+}
+
 static void test_vector_refusals(void)
 {
     char       err[256] = {0};
@@ -874,5 +922,6 @@ void sc_tests_vector(void)
     test_vector_nodata_reading();
     test_comment_is_not_a_row();
     test_shapefile();
+    test_shapefile_hostile_counts();
     test_vector_refusals();
 }
