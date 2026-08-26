@@ -8012,6 +8012,175 @@ static int frame_same(const sc_image *x, const sc_image *y)
            memcmp(x->rgb, y->rgb, (size_t)x->w * x->h * 3) == 0;
 }
 
+/* What a text backend actually emits, counted.
+ *
+ * Everything else about the text backends has been checked one cell at a
+ * time, or by running their two-colour split over a framebuffer in Python.
+ * Nobody had ever parsed the *stream* -- the bytes that go to the terminal --
+ * and the stream is what the terminal obeys.
+ *
+ * One property matters above the others: **each row must emit exactly as many
+ * glyphs as the grid is wide.** A row that emits one too few leaves the last
+ * cell holding whatever was there before; one too many wraps, and every row
+ * after it is displaced. Displaced rows are what "cells look shifted" means,
+ * so this is the shape of bug the report is about, checked from rv's side of
+ * the wire.
+ *
+ * It also counts which Unicode block each glyph comes from, over a real
+ * frame rather than a simulation of one. That number matters because the
+ * blocks are drawn by different machinery in a terminal: the sextants are
+ * Legacy Computing (Unicode 13, 2020) and everything else rv emits is Block
+ * Elements (Unicode 1.0) or ASCII.
+ *
+ * A deduction worth recording here rather than in a commit, because it
+ * constrains what the reported oddity can be: `quadrant` is *entirely* Block
+ * Elements, and `ansi` is Block Elements in every cell that is not flat. Both
+ * of those are East Asian Width Ambiguous, so a terminal drawing ambiguous
+ * characters wide would break quadrant and ansi completely -- every cell twice
+ * the width of the grid. The report is about sextant. So the width of the
+ * Block Elements is not what is wrong, and what is left is specific to the
+ * Legacy Computing run.
+ */
+static int stream_glyphs(const char *s, int *rows, int *legacy, int *block,
+                         int *ascii, int *worst_row, int *worst_n)
+{
+    int n = 0, row = 0, cols = -1, bad = 0;
+
+    *rows = *legacy = *block = *ascii = 0;
+    *worst_row = *worst_n = -1;
+
+    while (*s) {
+        if (*s == 0x1b) {                     /* an escape: skip to its end */
+            s++;
+            if (*s == '[') {
+                s++;
+                while (*s && !(*s >= 0x40 && *s <= 0x7e)) s++;
+                if (*s == 'H') {              /* a cursor move ends a row */
+                    if (row > 0) {
+                        if (cols < 0) cols = n;
+                        else if (n != cols && bad == 0) {
+                            bad = 1;
+                            *worst_row = row;
+                            *worst_n = n;
+                        }
+                    }
+                    row++;
+                    *rows = row;
+                    n = 0;
+                }
+                if (*s) s++;
+            }
+            continue;
+        }
+        /* One UTF-8 sequence is one glyph is one cell. */
+        if ((*s & 0x80) == 0) {
+            (*ascii)++;
+            s++;
+        } else {
+            unsigned cp = 0;
+            int k = (*s & 0xe0) == 0xc0 ? 2 : (*s & 0xf0) == 0xe0 ? 3 : 4;
+            int i;
+
+            cp = (unsigned char)*s & (0xff >> (k + 1));
+            for (i = 1; i < k && s[i]; i++)
+                cp = (cp << 6) | ((unsigned char)s[i] & 0x3f);
+            if (cp >= 0x1FB00 && cp <= 0x1FBFF) (*legacy)++;
+            else                                (*block)++;
+            s += k;
+        }
+        n++;
+    }
+    /* the last row, which no cursor move follows */
+    if (row > 0 && cols >= 0 && n != cols && bad == 0) {
+        *worst_row = row;
+        *worst_n = n;
+    }
+    return cols;
+}
+
+static void test_emitted_stream(void)
+{
+    static const struct { const char *name; int sw, sh; } BACKENDS[] = {
+        { "ansi", 1, 2 }, { "quadrant", 2, 2 }, { "sextant", 2, 3 },
+    };
+    const int NB = (int)(sizeof BACKENDS / sizeof BACKENDS[0]);
+    int b, z;
+
+    sc_test_group("what a text backend emits");
+
+    write_ramp(TMPFILE, 512, 512);
+
+    for (b = 0; b < NB; b++) {
+        sc_app a;
+        char   cmd[32];
+
+        if (open_app(&a) != 0) return;
+        snprintf(cmd, sizeof cmd, "gfx %s", BACKENDS[b].name);
+        CHECK(sc_app_command(&a, cmd) == 0);
+        draw_frame(&a);
+
+        for (z = 0; z <= 6; z++) {
+            sc_buf out;
+            int    rows, legacy, block, ascii, wrow, wn, cols, i;
+            int    want_cols = a.img.w / BACKENDS[b].sw;
+            int    want_rows = a.img.h / BACKENDS[b].sh;
+
+            keys(&a, "gg");
+            keys(&a, "x");
+            for (i = 0; i < z; i++) keys(&a, "=");
+            draw_frame(&a);
+            sc_app_render(&a);
+
+            memset(&out, 0, sizeof out);
+            a.gfx->draw(a.gfx, &out, a.img.rgb, a.img.w, a.img.h);
+            sc_buf_append(&out, "", 1);          /* terminate for the walk */
+
+            cols = stream_glyphs(out.data, &rows, &legacy, &block, &ascii,
+                                 &wrow, &wn);
+
+            if (rows != want_rows || cols != want_cols || wrow >= 0)
+                printf("  %s step %d: %d rows of %d (want %d of %d)%s\n",
+                       BACKENDS[b].name, z, rows, cols, want_rows, want_cols,
+                       wrow >= 0 ? " -- and one row disagreed" : "");
+            CHECK(rows == want_rows);
+            CHECK(cols == want_cols);
+            /* Every row the same width as every other.  A row one glyph
+               short leaves the last cell holding whatever was there; one
+               too many wraps, and every row after it is displaced. */
+            if (wrow >= 0)
+                printf("  %s step %d: row %d emitted %d glyphs, not %d\n",
+                       BACKENDS[b].name, z, wrow, wn, cols);
+            CHECK(wrow < 0);
+            /* Every glyph accounted for: rows * cols of them, no more. */
+            CHECK(legacy + block + ascii == rows * cols);
+            /* Only sextant reaches outside Block Elements, and it is the
+               only backend that mixes two Unicode blocks in one grid.  The
+               share is printed for it because that share is the one measured
+               thing still on the list of possible causes for the reported
+               oddity.
+             *
+               Do not read the printed number as the answer.  This fixture is
+               a smooth ramp, which has almost no vertical edges, and a cell
+               becomes a Block Element only where an edge crosses its middle
+               -- so it reports two per cent where real relief at the same
+               zoom reports twenty.  The number that matters is in
+               docs/TESTING.md, measured over relief.rvr.  What this one is
+               for is the shape: it is never zero on sextant and always zero
+               on the other two. */
+            if (b < 2) CHECK(legacy == 0);
+            else printf("    sextant step %d: %d%% Legacy Computing, "
+                        "%d%% Block Elements, %d%% ASCII\n", z,
+                        100 * legacy / (rows * cols),
+                        100 * block / (rows * cols),
+                        100 * ascii / (rows * cols));
+
+            sc_buf_free(&out);
+        }
+        sc_app_close(&a);
+    }
+    remove(TMPFILE);
+}
+
 /* A terminal that answers after the probe has given up.
  *
  * rv asks the terminal three questions at startup and waits a quarter of a
@@ -8587,6 +8756,7 @@ void sc_tests_interaction(void)
     test_bands_are_named();
     test_command_history();
     test_undo();
+    test_emitted_stream();
     test_late_capability();
     test_modes();
     test_distribution();
