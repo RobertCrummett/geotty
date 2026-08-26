@@ -82,36 +82,44 @@ what went, in the commit, with the measurement that justified it.
 
 ## Where things stand
 
-Written 26 August 2026, at `fadca50`, so that somebody arriving cold — a
-reviewer, or me after a gap — can tell what is finished from what is merely
+Written 26 August 2026, at `abb5b04`, after a full-tree review — robustness,
+documentation truth, the command surface, the tests' own honesty — so that
+somebody arriving cold can tell what is finished from what is merely
 present. Re-measure rather than trust it; every number here came from a
 command that can be run again.
 
 ### Size
 
-    src        28,721 lines in 75 files      tests     23,067
-    docs        8,814                        tools      6,604
+    src        28,900 lines in 75 files      tests     23,800
+    docs        7,610                        tools      8,300
 
-    app/       10,311   data/     8,018   render/   3,640
-    terminal/   2,291   util/     1,733   platform/   933
-    geo/          889   ui/         372
+    app/       10,500   data/     8,050   render/   3,590
+    terminal/   2,300   util/     1,770   platform/   933
+    geo/          889   ui/         360
 
 The five largest files, which is where to look first for the current phase:
 
-    tests/test_interaction.c  12,199      src/app/app.c    4,650
-    tests/test_core.c          2,741      src/app/draw.c   2,458
-    src/app/help.c             2,235
+    tests/test_interaction.c  12,400      src/app/app.c    4,750
+    tests/test_core.c          2,740      src/app/draw.c   2,450
+    src/app/help.c             2,280
 
-`app/` is a third of the source and the largest directory. `REVIEW.md`
-predicted that and it arrived from features rather than from a second pane.
-Shrinking it is the phase's own target and it has not been done.
+`app/` is a third of the source and the largest directory, and after this
+review it is slightly *larger*, not smaller — the review's bug fixes and
+their reasons cost more lines than its deletions saved there.  render/ and
+ui/ shrank; the net across src is roughly flat.  Shrinking `app/` remains
+the phase's own target and remains not done.
 
 ### What passes
 
-    build\tests.exe                301,141 checks, 0 failures
-    tools\check.ps1 -Asan          all 19 checks pass
+    build\tests.exe                316,825 checks, 0 failures
+    tools\check.ps1 -Asan          all 20 checks pass
 
-326 commits. The tree is clean at the time of writing.
+338 commits. The tree is clean at the time of writing.  The checks grew
+one member since the last entry: mutcheck.py, which holds every mutation
+in tools\mutations to the source it names — the first run of it found
+nine stale files whose "0 mutations nothing noticed" was a verdict from
+nothing.  All 256 mutations across 37 files have since been re-run by
+hand through mutate.py and every one that should be caught is caught.
 
 ### What it reads, and on what
 
@@ -134,33 +142,46 @@ the format readers, the text-mosaic encoder, and the documentation-checking
 tools. These have been through several rounds of being wrong and have the
 measurements written down beside them.
 
-**Recently changed and therefore least proven.** The overlay geometry — the
-halo's reach, the scale bar's plate, the outline's reach — all landed in
-`fadca50`. They are covered by a mutation suite in which every mutation is
-caught, and by photographs at three zooms across three backends, but they are
-days old rather than months.
+**Recently changed and therefore least proven.** The state machinery around
+the difference — what it borrows, what the slots keep, what undo restores —
+was found wrong five ways by this review and rewritten; it is covered by
+key-driven tests and six mutations, all caught, but it is days old.  The
+same for the overlay geometry from `fadca50`, the reader guards against
+hostile headers, and the resolver's single-letter precedence.
+
+**Closed by this review**, so nobody re-opens them: every letter that
+begins a command resolves to one (`:b` bar, `:c` cmap, `:f` fit, `:g`
+goto, `:l` log, `:t` ternary), with a test sweeping all of them; a
+mistyped command or topic gets a did-you-mean; mutcheck holds the mutation
+files to their sources from inside check.ps1; the unused `lscale` is gone,
+along with a dead `contain()` that had been warning unnoticed.
 
 **Known open, in the order they matter.**
 
-1. **Every command should have a short form.** Requested and not started.
-   Today `:i` reports a conflict instead of resolving it; the rule wanted is
-   that overlapping short forms resolve by precedence — the more useful
-   command wins — rather than by refusing. The fuzzy suggestion for a
-   mistyped command is liked and should stay.
-2. **`tools\mutate.py` is not part of `check.ps1`.** It is run by hand, so a
-   mutation can go stale against code that no longer exists and report
-   "0 mutations nothing noticed", which is a verdict from nothing. That has
-   now happened twice — `split.py` and `outline.py`, both repaired in
-   `fadca50`. 35 mutation files; there is no check that they still match.
-3. **A survey whose two coordinate columns both fit inside ninety degrees and
-   which has no header stays transposed.** Nothing can tell the two apart
-   then. Written down as a limit in `tests/test_vector.c`, with the case that
-   proves it.
-4. **Two character cells in 1,374 lose the line that says where a survey
-   stops**, where the edge of the data passes directly above the colour ramp.
-   A real three-into-two, bounded with the reason beside the number.
-5. A pre-existing unused `lscale` in `render_core`, which the compiler warns
-   about on every build of `render.c`.
+1. **A survey whose two coordinate columns both fit inside ninety degrees
+   and which has no header stays transposed.** Nothing can tell the two
+   apart then. Written down as a limit in `tests/test_vector.c`, with the
+   case that proves it.
+2. **Two character cells in 1,374 lose the line that says where a survey
+   stops**, where the edge of the data passes directly above the colour
+   ramp. A real three-into-two, bounded with the reason beside the number.
+3. **Two frame-cost observations, flagged and deliberately unmeasured.**
+   `sc_render_vector` walks every reading each frame by documented design,
+   and `sc_render_outline` probes up to fourteen neighbours per empty
+   pixel; both would want the frame-split log before being touched.  The
+   readout's walk was measured and fixed (3.68 ms to 0.59 ms a probe on a
+   million stations); these two were not, so they were left.
+4. **Two missing fixtures.** The GDB reader's logical refusals are tested,
+   but a block whose Speed or zlib payload will not decode has never been
+   fed to it.  And no test opens a multi-band raster interactively --
+   `.rvr` is single-band and the GeoTIFF builder is private to
+   test_tiff.c -- so the band commands' interactions with the difference
+   and the undo stacks rest on reasoning rather than on a fixture.
+5. **`--cmd` takes no undo step, by design, and only the harness records
+   it.**  A --cmd is setup and only key events are undoable — discovered
+   when the command-table example check needed --keys to give `:undo`
+   something to undo.  If that rule ever changes, examplecheck's contexts
+   say where to look.
 
 **Not established.** How any of this looks or behaves on a terminal that is
 not one of the three; how the mosaic backends read to somebody with impaired
