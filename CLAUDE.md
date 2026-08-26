@@ -80,6 +80,93 @@ Every simplification must leave the checks green and the documentation true.
 A removal that quietly drops behaviour is a bug, not a simplification: say
 what went, in the commit, with the measurement that justified it.
 
+## Where things stand
+
+Written 26 August 2026, at `fadca50`, so that somebody arriving cold — a
+reviewer, or me after a gap — can tell what is finished from what is merely
+present. Re-measure rather than trust it; every number here came from a
+command that can be run again.
+
+### Size
+
+    src        28,721 lines in 75 files      tests     23,067
+    docs        8,814                        tools      6,604
+
+    app/       10,311   data/     8,018   render/   3,640
+    terminal/   2,291   util/     1,733   platform/   933
+    geo/          889   ui/         372
+
+The five largest files, which is where to look first for the current phase:
+
+    tests/test_interaction.c  12,199      src/app/app.c    4,650
+    tests/test_core.c          2,741      src/app/draw.c   2,458
+    src/app/help.c             2,235
+
+`app/` is a third of the source and the largest directory. `REVIEW.md`
+predicted that and it arrived from features rather than from a second pane.
+Shrinking it is the phase's own target and it has not been done.
+
+### What passes
+
+    build\tests.exe                301,141 checks, 0 failures
+    tools\check.ps1 -Asan          all 19 checks pass
+
+326 commits. The tree is clean at the time of writing.
+
+### What it reads, and on what
+
+Windows only, and deliberately: `platform/windows/` is the whole of the
+platform layer and there is no second one. WezTerm, Windows Terminal and
+mintty are the three terminals anything is claimed about.
+
+`.rvr`, TIFF/BigTIFF/GeoTIFF, ERS, Geosoft `.gdb` and `.grd`, delimited text
+(CSV/XYZ), and ESRI shapefiles — every one told apart by what is inside the
+file rather than by its name, and nothing linked in to do any of it.
+
+Backends: `sixel`, `iterm`, `sextant`, `quadrant`, `ansi`. Kitty was measured
+to draw in none of the three terminals and removed; the table further up is
+the reason there is no such backend.
+
+### Maturity, honestly
+
+**Settled.** The layering, the raster/tile/cache path, the geospatial core,
+the format readers, the text-mosaic encoder, and the documentation-checking
+tools. These have been through several rounds of being wrong and have the
+measurements written down beside them.
+
+**Recently changed and therefore least proven.** The overlay geometry — the
+halo's reach, the scale bar's plate, the outline's reach — all landed in
+`fadca50`. They are covered by a mutation suite in which every mutation is
+caught, and by photographs at three zooms across three backends, but they are
+days old rather than months.
+
+**Known open, in the order they matter.**
+
+1. **Every command should have a short form.** Requested and not started.
+   Today `:i` reports a conflict instead of resolving it; the rule wanted is
+   that overlapping short forms resolve by precedence — the more useful
+   command wins — rather than by refusing. The fuzzy suggestion for a
+   mistyped command is liked and should stay.
+2. **`tools\mutate.py` is not part of `check.ps1`.** It is run by hand, so a
+   mutation can go stale against code that no longer exists and report
+   "0 mutations nothing noticed", which is a verdict from nothing. That has
+   now happened twice — `split.py` and `outline.py`, both repaired in
+   `fadca50`. 35 mutation files; there is no check that they still match.
+3. **A survey whose two coordinate columns both fit inside ninety degrees and
+   which has no header stays transposed.** Nothing can tell the two apart
+   then. Written down as a limit in `tests/test_vector.c`, with the case that
+   proves it.
+4. **Two character cells in 1,374 lose the line that says where a survey
+   stops**, where the edge of the data passes directly above the colour ramp.
+   A real three-into-two, bounded with the reason beside the number.
+5. A pre-existing unused `lscale` in `render_core`, which the compiler warns
+   about on every build of `render.c`.
+
+**Not established.** How any of this looks or behaves on a terminal that is
+not one of the three; how the mosaic backends read to somebody with impaired
+colour vision; whether the plate's extra occlusion is the right trade for a
+user rather than for a measurement.
+
 ## Documentation standard
 
 Documentation is not a chore attached to this project. It is most of what

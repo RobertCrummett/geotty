@@ -240,3 +240,15 @@ than a general one would have been, and the readout translating a position
 covers the scenario the goal is written around. If that stops being true, it
 will be because somebody wants two rasters in different systems on the screen
 at once — which is Phase D, and is the point at which to ask again.
+
+## Reading this later
+
+This file is the evaluation taken at the first objective, and the numbers in
+it are the numbers of that day with one block of updates marked **Since:**.
+It is kept as it was written rather than rewritten in place, because a review
+that is edited to stay true stops being evidence of anything.
+
+For what is true now -- size, what passes, what is settled, what is days old,
+what is open, and what has not been established at all -- read **Where things
+stand** in `CLAUDE.md`. That section carries a date and a commit and is meant
+to be re-measured rather than believed.
