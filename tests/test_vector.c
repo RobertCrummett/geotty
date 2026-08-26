@@ -736,6 +736,127 @@ static int write_shapefile(void)
     return 0;
 }
 
+/* A shapefile shorter than its header says.
+ *
+ * The header carries the file's length in sixteen-bit words and nothing
+ * compared it with the file, so a transfer that stopped early opened as a
+ * smaller survey: fewer lines, no word about why, and the shapes past the
+ * cut simply absent.  That looks exactly like a survey that stopped
+ * early, which is the reader's failure wearing the data's clothes -- the
+ * same fault the Geosoft reader had for a block that would not decode.
+ *
+ * Said rather than refused: the shapes before the cut are real and worth
+ * looking at, and what is wrong is the silence rather than the drawing.
+ */
+static void test_a_shapefile_cut_short(void)
+{
+    sc_raster *r;
+    char       err[256] = {0};
+    long       whole;
+
+    sc_test_group("a shapefile cut short says so");
+
+    if (write_shapefile() != 0) { CHECK(0); return; }
+
+    /* Intact first: a note that is always there says nothing, so its
+       absence is as much of a check as its presence. */
+    r = sc_raster_open(SHPFILE, err, sizeof err);
+    CHECK(r != NULL);
+    if (!r) { sc_file_remove(SHPFILE); sc_file_remove(DBFFILE); return; }
+    CHECK(strstr(r->detail, "truncated") == NULL);
+    sc_raster_close(r);
+
+    /* Then the same file with its tail cut off.  The header is left
+       alone, so it still declares the whole length -- which is what a
+       stopped copy leaves behind, and the only thing that makes the loss
+       detectable at all. */
+    {
+        FILE   *f = fopen(SHPFILE, "rb");
+        uint8_t buf[4096];
+        size_t  n;
+
+        CHECK(f != NULL);
+        if (!f) return;
+        n = fread(buf, 1, sizeof buf, f);
+        whole = (long)n;
+        fclose(f);
+        CHECK(whole > 120);
+        f = fopen(SHPFILE, "wb");
+        CHECK(f != NULL);
+        if (!f) return;
+        /* Sixty bytes off the end: enough to lose the last shape and
+           not so much that nothing is left, which would be a different
+           refusal and would test that instead. */
+        fwrite(buf, 1, (size_t)(whole - 60), f);
+        fclose(f);
+    }
+
+    r = sc_raster_open(SHPFILE, err, sizeof err);
+    /* Opened, not refused: half a survey is still a survey. */
+    CHECK(r != NULL);
+    if (r) {
+        CHECK(strstr(r->detail, "truncated") != NULL);
+        /* Both numbers, so a reader can see how much is gone rather than
+           only that something is. */
+        CHECK(strstr(r->detail, " of ") != NULL);
+        sc_raster_close(r);
+    }
+
+    sc_file_remove(SHPFILE);
+    sc_file_remove(DBFFILE);
+}
+
+/* And the table beside it, cut short on its own.
+ *
+ * Worse than a short .shp, because nothing in :info differed at all: the
+ * geometry is whole, so the counts are right, and every attribute past
+ * the cut reads as no value.  What moves is the colour range -- measured
+ * on a twelve-line flight, [10010, 10120] became [10010, 10050] -- and a
+ * range is the last thing a reader would think to distrust.
+ */
+static void test_a_dbf_cut_short(void)
+{
+    sc_raster *r;
+    char       err[256] = {0};
+
+    sc_test_group("a table cut short says so");
+
+    if (write_shapefile() != 0) { CHECK(0); return; }
+    r = sc_raster_open(SHPFILE, err, sizeof err);
+    CHECK(r != NULL);
+    if (!r) { sc_file_remove(SHPFILE); sc_file_remove(DBFFILE); return; }
+    CHECK(strstr(r->detail, "table is short") == NULL);
+    sc_raster_close(r);
+
+    /* The geometry untouched, the table cut: its header still counts the
+       records it had, which is what makes the loss visible. */
+    {
+        FILE   *f = fopen(DBFFILE, "rb");
+        uint8_t buf[4096];
+        size_t  n;
+
+        CHECK(f != NULL);
+        if (!f) return;
+        n = fread(buf, 1, sizeof buf, f);
+        fclose(f);
+        CHECK(n > 40);
+        f = fopen(DBFFILE, "wb");
+        CHECK(f != NULL);
+        if (!f) return;
+        fwrite(buf, 1, n - 20, f);
+        fclose(f);
+    }
+
+    r = sc_raster_open(SHPFILE, err, sizeof err);
+    CHECK(r != NULL);
+    if (r) {
+        CHECK(strstr(r->detail, "table is short") != NULL);
+        sc_raster_close(r);
+    }
+    sc_file_remove(SHPFILE);
+    sc_file_remove(DBFFILE);
+}
+
 static void test_shapefile(void)
 {
     char       err[256] = {0};
@@ -922,6 +1043,8 @@ void sc_tests_vector(void)
     test_vector_nodata_reading();
     test_comment_is_not_a_row();
     test_shapefile();
+    test_a_shapefile_cut_short();
+    test_a_dbf_cut_short();
     test_shapefile_hostile_counts();
     test_vector_refusals();
 }

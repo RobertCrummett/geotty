@@ -146,6 +146,14 @@ typedef struct {
     int        hlen, rlen;
     dbf_field  f[SC_VEC_MAXFIELDS];
     int        nf;          /* numeric fields only */
+    /* The table is shorter than its own header says.  Every field of every
+       record past the cut reads as no value, which is right -- the value is
+       not there -- and says nothing at all, which is not: the survey draws
+       over a narrower range because half its line numbers went missing, and
+       the range is the last thing a reader would distrust.  Measured on a
+       twelve-line flight: the table cut in half left :info word for word
+       identical and moved the range from [10010, 10120] to [10010, 10050]. */
+    int        truncated;
 } dbf;
 
 static int dbf_load(const char *path, dbf *d)
@@ -166,6 +174,12 @@ static int dbf_load(const char *path, dbf *d)
         d->raw = NULL;
         return -1;
     }
+
+    /* What the header says the table weighs: its own length, plus a record
+       for each one it counts.  Some writers append a 0x1a end marker and
+       some do not, so a byte either way is not short. */
+    if ((int64_t)d->hlen + (int64_t)d->nrec * d->rlen > d->size + 1)
+        d->truncated = 1;
 
     for (p = 32; p + 32 <= d->hlen && d->raw[p] != 0x0d; p += 32) {
         const uint8_t *fd = d->raw + p;
@@ -433,11 +447,44 @@ sc_raster *sc_shp_open(const char *path, char *err, int errsz)
 
     read_prj(path, v);
     sc_vector_finish(v);
-    snprintf(v->detail, sizeof v->detail,
-             "shapefile, %lld point%s in %lld %s, %d field%s",
-             (long long)npts, npts == 1 ? "" : "s",
-             (long long)v->nfeat, paths ? "lines" : "shapes",
-             d.nf, d.nf == 1 ? "" : "s");
+    {
+        /* The header's own length, in sixteen-bit words as the format
+           counts them.  A file shorter than it says is a file that did not
+           finish arriving, and the shapes past the cut are simply not
+           there -- which looks exactly like a survey that stopped early.
+         *
+           Said in `detail`, which is what :info shows, rather than refused:
+           the shapes before the cut are real and worth looking at, and a
+           viewer that refuses a file it can mostly read is worse than one
+           that says what is missing.  The same choice the Geosoft reader
+           makes for a block that will not decode, for the same reason.
+         *
+           Only when it is short.  A file longer than its header claims is
+           somebody's archive padding and has cost nobody anything. */
+        int64_t said = (int64_t)be32(buf + 24) * 2;
+
+        if (said > size)
+            snprintf(v->detail, sizeof v->detail,
+                     "shapefile, %lld point%s in %lld %s, %d field%s "
+                     "-- truncated, %lld of %lld bytes",
+                     (long long)npts, npts == 1 ? "" : "s",
+                     (long long)v->nfeat, paths ? "lines" : "shapes",
+                     d.nf, d.nf == 1 ? "" : "s",
+                     (long long)size, (long long)said);
+        else if (d.truncated)
+            snprintf(v->detail, sizeof v->detail,
+                     "shapefile, %lld point%s in %lld %s, %d field%s "
+                     "-- the .dbf table is short",
+                     (long long)npts, npts == 1 ? "" : "s",
+                     (long long)v->nfeat, paths ? "lines" : "shapes",
+                     d.nf, d.nf == 1 ? "" : "s");
+        else
+            snprintf(v->detail, sizeof v->detail,
+                     "shapefile, %lld point%s in %lld %s, %d field%s",
+                     (long long)npts, npts == 1 ? "" : "s",
+                     (long long)v->nfeat, paths ? "lines" : "shapes",
+                     d.nf, d.nf == 1 ? "" : "s");
+    }
 
     free(d.raw);
     free(buf);

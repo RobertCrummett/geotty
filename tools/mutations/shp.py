@@ -6,6 +6,22 @@ wrong column still draws.  Every offset and every loop bound is moved here.
 """
 SOURCE = 'src/data/shp.c'
 MUTATIONS = [
+    # The header carries the file's length, and a file shorter than it says
+    # is one that stopped arriving.  Without the comparison the shapes past
+    # the cut are simply absent and nothing says so, which reads as a survey
+    # that stopped early rather than a transfer that did.
+    # The table's own length against the file's.  Without it the geometry
+    # is whole, the counts are right, :info is word for word the same, and
+    # only the colour range moves -- which is the last thing a reader would
+    # distrust.
+    ('a table shorter than its header says read without a word',
+     '    if ((int64_t)d->hlen + (int64_t)d->nrec * d->rlen > d->size + 1)',
+     '    if (0)'),
+
+    ('a file shorter than its header says read without a word',
+     '        if (said > size)',
+     '        if (0)'),
+
     # The allocation pass believes only points that are in the file.  A
     # record declaring two billion in a two-hundred-byte file used to be
     # counted at face value and died asking the allocator for gigabytes.
