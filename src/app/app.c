@@ -1641,16 +1641,6 @@ static int cmd_scale(sc_app *a, const char *verb, const char *rest)
         return 0;
     }
     if (strcmp(verb, "full") == 0)  { set_full_range(a); a->dirty = 1; return 0; }
-    if (strcmp(verb, "undo") == 0 || strcmp(verb, "redo") == 0) {
-        int i, n = *rest ? atoi(rest) : 1;
-
-        if (*rest && n < 1) { status(a, "usage: %s [N]", verb); return -1; }
-        for (i = 0; i < n; i++) handle_char(a, verb[0] == 'u' ? 'u' : 'r',
-                                            verb[0] == 'u' ? 0 : SC_MOD_CTRL);
-        /* Asking for more than there is is a failure a script has to see:
-           "undo 5" that undid two did not do what it was told. */
-        return strstr(a->status, "nothing to") ? -1 : 0;
-    }
     if (strcmp(verb, "spread") == 0) {
         static const char *const NAMES[] = { "linear", "equal", "log" };
         int i;
@@ -1718,74 +1708,6 @@ static int cmd_scale(sc_app *a, const char *verb, const char *rest)
            press moves the range by a fraction of what is left. */
         for (i = 0; i < steps; i++) handle_char(a, key, 0);
         a->dirty = 1;
-        return 0;
-    }
-    if (strcmp(verb, "mode") == 0) {
-        static const char *const NAMES[] = { "move", "look", "region",
-                                             "line" };
-        static const char KEY[] = { 0, 'L', 'v', 'V' };
-        int i;
-
-        if (!*rest) {
-            status(a, "mode %s   (:mode move | look | region | line)",
-                   NAMES[a->mode]);
-            return 0;
-        }
-        for (i = 0; i < 4; i++) if (strcmp(rest, NAMES[i]) == 0) break;
-        if (i == 4) { status(a, "mode move | look | region | line"); return -1; }
-
-        /* Through the key, like every other long form here, so that entering
-           a mode by name and by keystroke cannot come to mean two different
-           things.  `move` is the absence of the others rather than a key of
-           its own, which is why it is the one with no letter. */
-        if (a->mode == (sc_mode)i) { status(a, "mode %s", NAMES[i]); return 0; }
-        a->mode = SC_MODE_MOVE;
-        if (KEY[i]) handle_char(a, KEY[i], 0);
-        else        status(a, "mode move");
-        return 0;
-    }
-    if (strcmp(verb, "syntax") == 0) {
-        int nkinds = (int)(sizeof KINDS / sizeof KINDS[0]), i;
-        sc_dataset *d = &a->ds[a->cur];
-
-        if (!*rest) {
-            status(a, "syntax %s -- %s   (:syntax generic|radiometric"
-                      "|magnetic|gravity)",
-                   KINDS[d->kind].name, KINDS[d->kind].what);
-            return 0;
-        }
-        for (i = 0; i < nkinds; i++)
-            if (strcmp(rest, KINDS[i].name) == 0) break;
-        if (i == nkinds) {
-            status(a, "syntax generic | radiometric | magnetic | gravity");
-            return -1;
-        }
-
-        d->kind = (sc_kind)i;
-        /* The defaults are applied on the way in, not held as a rule: once
-           set, the colormap and the range are the user's again, and changing
-           them does not silently put the mode back. */
-        if (KINDS[i].cmap) {
-            const sc_colormap *cm = sc_colormap_by_name(KINDS[i].cmap);
-            if (cm) a->cmap = cm;
-        }
-        if (KINDS[i].signed_field) {
-            double lo, hi, m;
-
-            if (sc_render_visible_percentiles(a->cache, a->raster, &a->view,
-                                              a->clip_lo, a->clip_hi,
-                                              &lo, &hi)) {
-                /* Zero in the middle, or a diverging ramp lies about which
-                   side of nothing a value is on. */
-                m = SC_MAX(fabs(lo), fabs(hi));
-                if (!(m > 0.0)) m = 1.0;
-                a->vmin = -m;
-                a->vmax = m;
-            }
-        }
-        save_dataset(a);
-        a->dirty = 1;
-        status(a, "syntax %s -- %s", KINDS[i].name, KINDS[i].what);
         return 0;
     }
     return 1;
@@ -2171,6 +2093,50 @@ static int cmd_meta(sc_app *a, const char *verb, const char *rest)
         }
         return 0;
     }
+    if (strcmp(verb, "syntax") == 0) {
+        int nkinds = (int)(sizeof KINDS / sizeof KINDS[0]), i;
+        sc_dataset *d = &a->ds[a->cur];
+
+        if (!*rest) {
+            status(a, "syntax %s -- %s   (:syntax generic|radiometric"
+                      "|magnetic|gravity)",
+                   KINDS[d->kind].name, KINDS[d->kind].what);
+            return 0;
+        }
+        for (i = 0; i < nkinds; i++)
+            if (strcmp(rest, KINDS[i].name) == 0) break;
+        if (i == nkinds) {
+            status(a, "syntax generic | radiometric | magnetic | gravity");
+            return -1;
+        }
+
+        d->kind = (sc_kind)i;
+        /* The defaults are applied on the way in, not held as a rule: once
+           set, the colormap and the range are the user's again, and changing
+           them does not silently put the mode back. */
+        if (KINDS[i].cmap) {
+            const sc_colormap *cm = sc_colormap_by_name(KINDS[i].cmap);
+            if (cm) a->cmap = cm;
+        }
+        if (KINDS[i].signed_field) {
+            double lo, hi, m;
+
+            if (sc_render_visible_percentiles(a->cache, a->raster, &a->view,
+                                              a->clip_lo, a->clip_hi,
+                                              &lo, &hi)) {
+                /* Zero in the middle, or a diverging ramp lies about which
+                   side of nothing a value is on. */
+                m = SC_MAX(fabs(lo), fabs(hi));
+                if (!(m > 0.0)) m = 1.0;
+                a->vmin = -m;
+                a->vmax = m;
+            }
+        }
+        save_dataset(a);
+        a->dirty = 1;
+        status(a, "syntax %s -- %s", KINDS[i].name, KINDS[i].what);
+        return 0;
+    }
     return 1;
 }
 
@@ -2194,7 +2160,10 @@ static void use_backend(sc_app *a, sc_gfx *g)
 }
 
 /* The session: leaving it, driving it by the keys it would otherwise be
-   given, and the terminal it is drawn on.
+   given, the terminal it is drawn on, which mode the keys are in, and going
+   back.  All of it is about the editor rather than about the data -- none of
+   these commands would mean anything different if a different file were
+   open.
  *
    :normal is the general case of a rule the whole command table follows --
    every key has a long form, and every long form presses the key.  One
@@ -2295,6 +2264,40 @@ static int cmd_session(sc_app *a, const char *verb, const char *rest)
         else
             status(a, "colors %s", NAMES[i]);
         return 0;
+    }
+    if (strcmp(verb, "mode") == 0) {
+        static const char *const NAMES[] = { "move", "look", "region",
+                                             "line" };
+        static const char KEY[] = { 0, 'L', 'v', 'V' };
+        int i;
+
+        if (!*rest) {
+            status(a, "mode %s   (:mode move | look | region | line)",
+                   NAMES[a->mode]);
+            return 0;
+        }
+        for (i = 0; i < 4; i++) if (strcmp(rest, NAMES[i]) == 0) break;
+        if (i == 4) { status(a, "mode move | look | region | line"); return -1; }
+
+        /* Through the key, like every other long form here, so that entering
+           a mode by name and by keystroke cannot come to mean two different
+           things.  `move` is the absence of the others rather than a key of
+           its own, which is why it is the one with no letter. */
+        if (a->mode == (sc_mode)i) { status(a, "mode %s", NAMES[i]); return 0; }
+        a->mode = SC_MODE_MOVE;
+        if (KEY[i]) handle_char(a, KEY[i], 0);
+        else        status(a, "mode move");
+        return 0;
+    }
+    if (strcmp(verb, "undo") == 0 || strcmp(verb, "redo") == 0) {
+        int i, n = *rest ? atoi(rest) : 1;
+
+        if (*rest && n < 1) { status(a, "usage: %s [N]", verb); return -1; }
+        for (i = 0; i < n; i++) handle_char(a, verb[0] == 'u' ? 'u' : 'r',
+                                            verb[0] == 'u' ? 0 : SC_MOD_CTRL);
+        /* Asking for more than there is is a failure a script has to see:
+           "undo 5" that undid two did not do what it was told. */
+        return strstr(a->status, "nothing to") ? -1 : 0;
     }
     return 1;
 }
