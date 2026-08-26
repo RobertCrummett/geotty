@@ -211,9 +211,29 @@ void sc_render_ternary(sc_image *img, const sc_ternary_channel ch[3],
  * across therefore comes out entirely as line, which is the right way round:
  * the alternative is a hole nobody can see.
  *
- * Costs 0.6 ms of a 2640x1419 frame -- 14.3 ms against 13.7, over sixty
- * frames three times each with the pass in and out.  That is this walk plus
- * the byte per pixel the renderer now writes to feed it. */
+ * Costs 39.8 ms of a 2640x1419 frame, which is three quarters of it.
+ *
+ * That number replaces "0.6 ms of a 2640x1419 frame -- 14.3 against 13.7",
+ * which stood here and does not reproduce.  Two methods agree on the new
+ * one to within a tenth of a per cent: rvbench --border times the call
+ * itself inside the frame, and running rvbench with and without the pass
+ * differences it out the way the old note said it had.  39.77 timed,
+ * 39.84 differenced, thirty frames each.  What changed between then and
+ * now is not recorded anywhere; the fourteen-neighbour reach this walk has
+ * today is the obvious suspect, and it is a suspect rather than an answer.
+ *
+ * What the cost follows is how much of the frame is empty, not how big the
+ * frame is, because an empty pixel is the one that has to look around it.
+ * At 1600x1200: 4.65 ms with the data filling the frame, 26.44 ms with the
+ * same raster zoomed out to a corner of it.  A survey with holes in it
+ * pays in the middle -- 17.7 ms for the Abitibi grid at fit, against a
+ * frame that costs 8.9 without the pass.
+ *
+ * So the line round the data is the most expensive thing in an ordinary
+ * frame, and it was documented as free.  `:noborder` turns it off  (:h
+ * commands); an algorithm that walked the data and marked its empty
+ * neighbours, rather than walking the empty pixels and asking, would cost
+ * what the data costs instead of what the background costs -- untried. */
 void sc_render_outline(sc_image *img, const uint8_t rgb[3]);
 
 /* Points and lines, drawn where they are.

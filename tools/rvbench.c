@@ -42,6 +42,10 @@ static const char USAGE[] =
     "                  the tiles and a gradient per pixel -- off by default\n"
     "                  and the reason this option exists is that it is not\n"
     "                  free\n"
+    "  --border        draw the line round the data and its holes, timed\n"
+    "                  separately -- it probes up to fourteen neighbours\n"
+    "                  per empty pixel, so what it costs follows how much\n"
+    "                  of the frame is empty rather than how big it is\n"
     "  --shade-z N     vertical exaggeration; the default is measured from\n"
     "                  the frame, once, as the viewer does\n"
     "  --cache MB      tile cache budget (default 256)\n"
@@ -106,6 +110,11 @@ int main(int argc, char **argv)
     char  unit[96] = "";
     int   shade_step = 1;
     uint64_t shade_total = 0;
+    int      border = 0;         /* the line round the data; see --border */
+    uint64_t border_total = 0;
+    /* Not a colour anywhere else either: every colormap here is built to
+       read against a dark background and none of them ends white. */
+    static const uint8_t WHITE[3] = { 255, 255, 255 };
     /* A terminal, rather than a framebuffer.  Zero means none was asked for. */
     int cells_c = 0, cells_r = 0, cell_w = 9, cell_h = 17;
     double zoom = 0.0, cx = -1, cy = -1;
@@ -135,6 +144,7 @@ int main(int argc, char **argv)
             }
         }
         else if (strcmp(a, "--pan") == 0) pan = 1;
+        else if (strcmp(a, "--border") == 0) border = 1;
         else if (strcmp(a, "--auto") == 0) autorange = 1;
         else if (strcmp(a, "--hillshade") == 0) {
             shade = 1;
@@ -294,6 +304,17 @@ int main(int argc, char **argv)
         /* Timed inside the frame, and separately, because the whole point
            of measuring it is to know what the shading costs rather than
            what a shaded frame costs. */
+        if (border) {
+            /* Timed inside the frame and separately, for the same reason
+               the shading is: what a bordered frame costs is not what the
+               border costs.  Measuring the two together is how a claim of
+               "0.6 ms" can sit in a header without anybody being able to
+               reproduce it. */
+            uint64_t b0 = sc_time_ns();
+
+            sc_render_outline(&img, WHITE);
+            border_total += sc_time_ns() - b0;
+        }
         if (shade) {
             uint64_t s0 = sc_time_ns();
 
@@ -315,6 +336,9 @@ int main(int argc, char **argv)
     if (shade)
         printf("  of which shading: %.2f ms a frame\n",
                (double)shade_total / frames / 1e6);
+    if (border)
+        printf("  of which the border: %.2f ms a frame\n",
+               (double)border_total / frames / 1e6);
     printf("cold first frame: %.2f ms to something on screen, "
            "%.2f ms to fully resolved  (%d workers)\n",
            (double)first_nowait / 1e6, (double)first / 1e6, workers);
