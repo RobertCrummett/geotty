@@ -495,7 +495,7 @@ void save_dataset(sc_app *a)
     d->invert = a->invert;
 }
 
-static void load_dataset(sc_app *a)
+void load_dataset(sc_app *a)
 {
     const sc_dataset *d = &a->ds[a->cur];
 
@@ -551,7 +551,7 @@ void relink(sc_view *v, const sc_raster *from, const sc_raster *to)
  * back.  Ugly for one line and right for the rest: every other path already
  * goes through save_dataset/load_dataset, and a second way of filling a slot
  * is a second thing to keep in step. */
-static void init_slot(sc_app *a, int i)
+void init_slot(sc_app *a, int i)
 {
     int keep = a->cur;
 
@@ -581,7 +581,7 @@ static void init_slot(sc_app *a, int i)
    has moved.  A path that has just been opened cannot be missing, so a stamp
    that fails here leaves both at zero -- which reads as "changed" next poll
    and costs one reload attempt, not a wrong picture. */
-static void stamp_slot(sc_app *a, int i)
+void stamp_slot(sc_app *a, int i)
 {
     sc_dataset *d = &a->ds[i];
 
@@ -1484,6 +1484,114 @@ static int cmd_hillshade(sc_app *a, const char *verb, const char *rest)
    verb that is none of these, which sends the caller on down the
    chain.  The runs are contiguous and in their original order, so
    this moved code rather than rearranging it. */
+/* One line naming where you are among the buffers, said by every command
+   and key that moves between them. */
+static void buffer_status(sc_app *a)
+{
+    status(a, "buffer %d/%d  %s%s%s", a->curbuf + 1, a->nbufs,
+           a->session_path[0] ? a->session_path : a->raster->name,
+           a->crs[0] ? "  " : "", a->crs[0] ? a->crs : "");
+}
+
+/* Buffers: whole workspaces, vim's model held to this program's rules --
+   a buffer is a session alive, so opening, switching, listing and closing
+   are all statements about sessions.  The machinery is buffer.c's; the
+   words are said here.
+ *
+   Returns 0 or -1 as sc_app_command does, and 1 for a verb that is none
+   of these. */
+static int cmd_buffers(sc_app *a, const char *verb, const char *rest)
+{
+    int is_edit = strcmp(verb, "edit") == 0;
+    int is_buf  = strcmp(verb, "buffer") == 0;
+    int is_ls   = strcmp(verb, "ls") == 0;
+    int is_bd   = strcmp(verb, "bdelete") == 0;
+
+    if (!is_edit && !is_buf && !is_ls && !is_bd) return 1;
+
+    /* Mid-replay, the buffer being built is the one these would tear up;
+       and before startup finishes there is nothing to switch between. */
+    if (!is_ls && (a->buf_busy || !a->bufs)) {
+        status(a, "a session line cannot open or switch buffers");
+        return -1;
+    }
+
+    if (is_edit) {
+        char werr[512] = {0};
+
+        if (!*rest) {
+            status(a, "usage: edit FILE -- a dataset or a session as a "
+                      "new buffer  (:h buffers)");
+            return -1;
+        }
+        if (sc_buffer_open(a, rest, werr, sizeof werr) != 0) {
+            status(a, "%s", werr);
+            return -1;
+        }
+        buffer_status(a);
+        return 0;
+    }
+    if (is_buf) {
+        int to;
+
+        if (!*rest) {
+            buffer_status(a);
+            return 0;
+        }
+        if (strcmp(rest, "next") == 0 || strcmp(rest, "prev") == 0) {
+            int step = rest[0] == 'n' ? 1 : SC_MAX_BUFFERS - 1, i;
+
+            to = a->curbuf;
+            for (i = 0; i < SC_MAX_BUFFERS; i++) {
+                to = (to + step) % SC_MAX_BUFFERS;
+                if (to < a->nbufs && a->bufs[to].used) break;
+            }
+            if (to == a->curbuf) {
+                status(a, "only one buffer   (:e FILE opens another)");
+                return -1;
+            }
+        } else {
+            double v;
+
+            if (parse_double(rest, &v) != 0 || v != floor(v) || v < 1 ||
+                v > a->nbufs || !a->bufs[(int)v - 1].used) {
+                status(a, "no buffer %s   (:ls lists them)", rest);
+                return -1;
+            }
+            to = (int)v - 1;
+        }
+        if (to == a->curbuf) {
+            status(a, "buffer %d is this one", to + 1);
+            return 0;
+        }
+        sc_buffer_switch(a, to);
+        buffer_status(a);
+        return 0;
+    }
+    if (is_bd) {
+        if (!a->cmd_bang && sc_session_dirty(a)) {
+            status(a, "this buffer has an unwritten session -- "
+                      ":w keeps it, :bd! closes");
+            return -1;
+        }
+        if (sc_buffer_close(a) != 0) {
+            status(a, "the last buffer -- :q leaves");
+            return -1;
+        }
+        buffer_status(a);
+        return 0;
+    }
+
+    /* :ls -- the list, in the panel the other lists use. */
+    a->help_which = NULL;
+    a->help_kind = SC_HELP_BUFFERS;
+    a->help_top = 0;
+    render_help(a);
+    a->panel = SC_PANEL_HELP;
+    a->dirty = 1;
+    return 0;
+}
+
 /* Said by the key and by the command, so the two cannot drift.  The
    command used to say nothing at all when it turned the swipe on, and
    what the user saw last was whatever the :diff it displaced had just
@@ -1543,6 +1651,16 @@ static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
         d->raster = sc_raster_open(rest, oerr, sizeof oerr);
         if (!d->raster) {
             status(a, "%s", oerr[0] ? oerr : "cannot open it");
+            return -1;
+        }
+        /* One system per buffer; see open_datasets, which says why.  No
+           names in the message -- the user just typed the path, and with
+           it the line ran to 123 columns against the window's 78. */
+        if (sc_buffer_admit_crs(a, d->raster->crs) != 0) {
+            status(a, "%.14s against this buffer's %.14s -- "
+                      ":e opens it in its own", d->raster->crs, a->crs);
+            sc_raster_close(d->raster);
+            d->raster = NULL;
             return -1;
         }
         /* Before the cache exists, nothing else can be reading this raster. */
@@ -2469,11 +2587,19 @@ static int cmd_session(sc_app *a, const char *verb, const char *rest)
 {
     if (strcmp(verb, "quit") == 0) {
         /* Quitting guards exactly what :w preserves: the serialised
-           session.  Changed since it was last written -- or since startup,
-           if it never was -- and :q asks for the ! that means "discard".
-           What the session file does not carry, this does not interrogate:
-           a selection, a probe, a panel cost no ceremony on the way out. */
-        if (!a->cmd_bang && sc_session_dirty(a)) {
+           session, in every buffer.  Changed since it was last written --
+           or since startup, if it never was -- and :q asks for the ! that
+           means "discard".  What the session file does not carry, this
+           does not interrogate: a selection, a probe, a panel cost no
+           ceremony on the way out. */
+        int d = a->cmd_bang ? -1 : sc_buffer_dirty_any(a);
+
+        if (d >= 0 && d != a->curbuf) {
+            status(a, "buffer %d has an unwritten session -- "
+                      ":bu %d and :w, or :q! discards all", d + 1, d + 1);
+            return -1;
+        }
+        if (d >= 0) {
             status(a, a->session_path[0]
                    ? "the session has changed -- :w writes it, :q! discards"
                    : "an unwritten session -- :w FILE keeps it, :q! discards");
@@ -2727,7 +2853,7 @@ static int cmd_session(sc_app *a, const char *verb, const char *rest)
    neither, so they are four entries. */
 static int (*const GROUPS[])(sc_app *, const char *, const char *) = {
     cmd_scale, cmd_move, cmd_dataset, cmd_picture, cmd_meta,
-    cmd_select, cmd_diag, cmd_session,
+    cmd_select, cmd_diag, cmd_session, cmd_buffers,
     cmd_contour, cmd_grid, cmd_frame, cmd_hillshade,
 };
 
@@ -2896,8 +3022,9 @@ int sc_app_command(sc_app *a, const char *line)
        session", and a ! on anything else is a habit from an editor where
        more things need forcing.  Refused with words rather than silently
        stripped, so :fit! teaches rather than surprises. */
-    if (a->cmd_bang && strcmp(verb, "quit") != 0 && strcmp(verb, "wq") != 0) {
-        status(a, "%s takes no !   (:q! and :wq! do)", verb);
+    if (a->cmd_bang && strcmp(verb, "quit") != 0 &&
+        strcmp(verb, "wq") != 0 && strcmp(verb, "bdelete") != 0) {
+        status(a, "%s takes no !   (:q! :wq! and :bd! do)", verb);
         return -1;
     }
 
@@ -3391,6 +3518,22 @@ static void handle_char(sc_app *a, int ch, int mods)
         a->colorbar = !a->colorbar;
         a->dirty = 1;
         status(a, a->colorbar ? "colour scale on" : "colour scale off");
+        break;
+    case 'B':
+        /* The alternate buffer, vim's ctrl-^ by a reachable key: B flips
+           to where you last were, 2B goes to buffer 2.  Not "more b" --
+           the rule that shift means something else, again. */
+        if (count > 0) {
+            char cmd[24];
+            snprintf(cmd, sizeof cmd, "buffer %d", count);
+            sc_app_command(a, cmd);
+        } else if (a->bufs && a->altbuf != a->curbuf &&
+                   a->bufs[a->altbuf].used) {
+            sc_buffer_switch(a, a->altbuf);
+            buffer_status(a);
+        } else {
+            status(a, "no alternate buffer   (:e FILE opens one; :h buffers)");
+        }
         break;
     case 'd':
         a->hist = !a->hist;
@@ -4089,8 +4232,8 @@ static void help_key(sc_app *a, int ch, int mods)
  * Returns -1 for anything that went wrong, having said why in `err` or on
  * the status line; the caller unwinds, because it is the one that knows what
  * has been taken so far. */
-static int open_datasets(sc_app *a, const sc_app_config *cfg,
-                         char *err, int errsz)
+int open_datasets(sc_app *a, const sc_app_config *cfg,
+                  char *err, int errsz)
 {
     const char *paths[SC_MAX_DATASETS];
     int n = 0, i;
@@ -4123,6 +4266,21 @@ static int open_datasets(sc_app *a, const sc_app_config *cfg,
                      "%s has %d band%s, so band %d is not there",
                      d->raster->name, d->raster->nbands,
                      d->raster->nbands == 1 ? "" : "s", cfg->band + 1);
+            return -1;
+        }
+        /* One coordinate system per buffer.  Every view translation and
+           every comparison -- swipe, difference, ternary -- assumes one
+           shared ground, so a dataset in another system is refused with
+           directions rather than compared into quiet nonsense.  A dataset
+           with no system has nothing to disagree with and is admitted;
+           see sc_buffer_admit_crs. */
+        if (sc_buffer_admit_crs(a, d->raster->crs) != 0) {
+            snprintf(err, (size_t)errsz,
+                     "%s is %s and this buffer is %s -- one system per "
+                     "buffer; :e %s opens it in its own",
+                     d->raster->name, d->raster->crs, a->crs, paths[i]);
+            sc_raster_close(d->raster);
+            d->raster = NULL;
             return -1;
         }
         d->cache = sc_cache_create(d->raster, a->cache_bytes, a->workers);
@@ -4210,14 +4368,19 @@ static int apply_options(sc_app *a, const sc_app_config *cfg,
     /* A session's own lines run before any --cmd, so the command line gets
        the last word over the file.  A line that fails stops the load and
        names itself, exactly as a --cmd does: a session that half-applies
-       would look like the state it claims to be and not be it. */
+       would look like the state it claims to be and not be it.  buf_busy
+       holds the buffer commands off: a session line that opened another
+       buffer would clobber the very replay running it. */
+    a->buf_busy = 1;
     for (c = 0; c < cfg->nsession_cmds; c++)
         if (sc_app_command(a, cfg->session_cmds[c]) != 0) {
             snprintf(err, (size_t)errsz, "session line \"%.60s\": %s",
                      cfg->session_cmds[c],
                      a->status[0] ? a->status : "not understood");
+            a->buf_busy = 0;
             return -1;
         }
+    a->buf_busy = 0;
 
     for (c = 0; c < cfg->ncmds; c++)
         if (sc_app_command(a, cfg->cmds[c]) != 0) {
@@ -4239,6 +4402,14 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
     memset(a, 0, sizeof *a);
     a->undo = sc_xcalloc(SC_NUNDO, sizeof *a->undo);
     a->redo = sc_xcalloc(SC_NUNDO, sizeof *a->redo);
+    /* Buffer 0 is this workspace; the others arrive by :e -- which may be
+       a --cmd, so the array exists before the options run.  A buffer
+       parked before the startup baseline is taken gets one at its first
+       unpark instead; see buffer.c. */
+    a->bufs = sc_xcalloc(SC_MAX_BUFFERS, sizeof *a->bufs);
+    a->bufs[0].used = 1;
+    a->nbufs = 1;
+    a->curbuf = a->altbuf = 0;
     /* Labels on unless turned off.  A grid with numbers on it says where
        things are; one without says only how far apart they are, which is
        half of what somebody turns a grid on to find out.  Set here rather
@@ -4385,6 +4556,11 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
                getenv("TERM") ? getenv("TERM") : "(unset)",
                getenv("COLORTERM") ? getenv("COLORTERM") : "(unset)",
                getenv("TERM_PROGRAM") ? getenv("TERM_PROGRAM") : "(unset)");
+    /* The loaded session's name, set before the options run so that a
+       --cmd opening another buffer parks this one under it. */
+    if (cfg->session_path)
+        snprintf(a->session_path, sizeof a->session_path, "%s",
+                 cfg->session_path);
     {
         int rc = apply_options(a, cfg, err, errsz);
         if (rc != 0) { sc_app_close(a); return rc; }
@@ -4399,10 +4575,10 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
     /* The state arrived at is the baseline :q measures change against --
        options and session lines included, which is why this comes last: a
        viewer opened, looked at and left alone quits without ceremony, and
-       what --cmd set up is arrival, not alteration. */
-    if (cfg->session_path)
-        snprintf(a->session_path, sizeof a->session_path, "%s",
-                 cfg->session_path);
+       what --cmd set up is arrival, not alteration.  The session's name
+       was taken before the options ran -- a --cmd may have moved to
+       another buffer, and the name belongs to the workspace the file
+       loaded into, not to whichever one the options left current. */
     sc_session_baseline(a);
 
     a->dirty = 1;
@@ -4726,6 +4902,12 @@ void sc_app_close(sc_app *a)
     a->undo = a->redo = NULL;
     a->n_undo = a->n_redo = 0;
     sc_buf_free(&a->session_base);
+    /* The parked buffers' rasters and stacks; the live buffer's are the
+       fields this function was already tearing down. */
+    sc_buffer_free_parked(a);
+    free(a->bufs);
+    a->bufs = NULL;
+    a->nbufs = 0;
     if (a->gfx) {
         if (a->term_active) {
             sc_buf_clear(&a->out);

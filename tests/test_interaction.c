@@ -8348,12 +8348,13 @@ static void test_help(void)
     {
         static const struct { const char *typed, *means; } LETTERS[] = {
             { "a", "auto" },  { "b", "bar" },   { "c", "cmap" },
-            { "d", "ds" },    { "f", "fit" },   { "g", "goto" },
-            { "h", "help" },  { "i", "info" },  { "j", "jump" },
-            { "l", "log" },   { "m", "mark" },  { "n", "next" },
-            { "o", "open" },  { "p", "prev" },  { "q", "quit" },
-            { "r", "range" }, { "s", "swipe" }, { "t", "ternary" },
-            { "u", "undo" },  { "w", "write" }, { "z", "zoom" },
+            { "d", "ds" },    { "e", "edit" },  { "f", "fit" },
+            { "g", "goto" },  { "h", "help" },  { "i", "info" },
+            { "j", "jump" },  { "l", "log" },   { "m", "mark" },
+            { "n", "next" },  { "o", "open" },  { "p", "prev" },
+            { "q", "quit" },  { "r", "range" }, { "s", "swipe" },
+            { "t", "ternary" }, { "u", "undo" }, { "w", "write" },
+            { "z", "zoom" },
         };
         int k, nl = (int)(sizeof LETTERS / sizeof LETTERS[0]);
 
@@ -9181,8 +9182,6 @@ static void test_borrowed_state_survives_events(void)
     remove(TMPFILE2);
 }
 
-#define TMPFILE3 "scintilla_test_interaction3.rvr"
-
 /* The flags and the stacks across :open and :close. */
 #define SESSFILE "scintilla_test_session.rv"
 
@@ -9355,6 +9354,186 @@ static void test_session_round_trip(void)
     sc_app_close(&b);
     remove(SESSFILE);
     remove(TMPFILE2);
+}
+
+/* A ramp in a chosen coordinate system, for the one-system-per-buffer
+   rule: everything else here shares EPSG:32755 by construction. */
+static void write_ramp_crs(const char *path, int64_t w, int64_t h,
+                           const char *crs)
+{
+    sc_rvr_spec spec;
+    sc_rvr_writer *wr;
+    char err[256] = {0};
+    double *row = sc_xmalloc((size_t)w * sizeof *row);
+
+    memset(&spec, 0, sizeof spec);
+    spec.width = w;
+    spec.height = h;
+    spec.dt = SC_DT_F32;
+    spec.tile_w = spec.tile_h = 32;
+    spec.crs = crs;
+    spec.gt.a[0] = 100000; spec.gt.a[1] = 50;  spec.gt.a[2] = 0;
+    spec.gt.a[3] = 200000; spec.gt.a[4] = 0;   spec.gt.a[5] = -50;
+
+    wr = sc_rvr_create(path, &spec, err, sizeof err);
+    if (!wr) { printf("  setup failed: %s\n", err); free(row); return; }
+    for (int64_t y = 0; y < h; y++) {
+        for (int64_t x = 0; x < w; x++) row[x] = (double)(x + y);
+        sc_rvr_write_row(wr, row);
+    }
+    sc_rvr_finish(wr, err, sizeof err);
+    free(row);
+}
+
+/* Buffers: whole workspaces, parked and swapped.  The isolation invariant
+ * is held by the serialiser: a buffer's session text before being parked
+ * and after coming back must be identical bytes -- no transforms are
+ * re-crossed on a park, so unlike a file round trip this one has no ulp
+ * allowance -- and nothing done in one buffer may appear in another's. */
+static void test_buffers(void)
+{
+    sc_app a;
+    sc_app_config cfg;
+    char   err[512] = {0};
+    sc_buf f1, f2, now;
+
+    sc_test_group("buffers");
+
+    write_ramp(TMPFILE, 128, 128);
+    write_ramp(TMPFILE2, 96, 96);
+    write_ramp_crs(TMPFILE3, 64, 64, "EPSG:32750");
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.path = TMPFILE;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+
+    /* One buffer: report, refuse, and say what would open another. */
+    CHECK(a.nbufs == 1 && a.curbuf == 0);
+    CHECK(sc_app_command(&a, "buffer") == 0);
+    CHECK(strstr(a.status, "buffer 1/1") != NULL);
+    CHECK(sc_app_command(&a, "buffer 2") == -1);
+    CHECK(sc_app_command(&a, "buffer next") == -1);
+    a.status[0] = 0;
+    keys(&a, "B");
+    CHECK(strstr(a.status, "no alternate") != NULL);
+
+    /* Arrange buffer 1 distinctively and fingerprint it. */
+    CHECK(sc_app_command(&a, "contour 7") == 0);
+    CHECK(sc_app_command(&a, "cmap magma") == 0);
+    keys(&a, "ma");
+    memset(&f1, 0, sizeof f1);
+    sc_session_text(&a, &f1);
+
+    /* A second buffer arrives clean -- rv's own defaults, not buffer 1's
+       magma and not the --cmap the program started under. */
+    CHECK(sc_app_command(&a, "edit " TMPFILE2) == 0);
+    CHECK(a.nbufs == 2 && a.curbuf == 1);
+    CHECK(a.contour == 0);
+    CHECK(strcmp(a.cmap->name, "viridis") == 0);
+    a.status[0] = 0;
+    keys(&a, "'a");
+    CHECK(strstr(a.status, "not set") != NULL);
+
+    /* Arrange it differently, fingerprint, and flip on B. */
+    CHECK(sc_app_command(&a, "grid 640") == 0);
+    CHECK(sc_app_command(&a, "invert on") == 0);
+    memset(&f2, 0, sizeof f2);
+    sc_session_text(&a, &f2);
+    keys(&a, "B");
+    CHECK(a.curbuf == 0);
+
+    /* Buffer 1 came back byte-identical, mark and all. */
+    memset(&now, 0, sizeof now);
+    sc_session_text(&a, &now);
+    CHECK(now.len == f1.len && memcmp(now.data, f1.data, now.len) == 0);
+    sc_buf_free(&now);
+    a.status[0] = 0;
+    keys(&a, "'a");
+    CHECK(strstr(a.status, "not set") == NULL);
+
+    /* And so did buffer 2, through :bu N. */
+    CHECK(sc_app_command(&a, "buffer 2") == 0);
+    memset(&now, 0, sizeof now);
+    sc_session_text(&a, &now);
+    CHECK(now.len == f2.len && memcmp(now.data, f2.data, now.len) == 0);
+    sc_buf_free(&now);
+
+    /* One system per buffer: a different CRS is refused into this one and
+       welcomed into its own, whose system it then fixes. */
+    CHECK(sc_app_command(&a, "open " TMPFILE3) == -1);
+    CHECK(strstr(a.status, "one system") != NULL ||
+          strstr(a.status, ":e") != NULL);
+    CHECK(a.nds == 1);
+    CHECK(sc_app_command(&a, "edit " TMPFILE3) == 0);
+    CHECK(a.nbufs == 3 && strcmp(a.crs, "EPSG:32750") == 0);
+    /* The rule survives a round trip: park, return, and the buffer still
+       knows its system well enough to refuse. */
+    CHECK(sc_app_command(&a, "buffer 1") == 0);
+    CHECK(sc_app_command(&a, "buffer 3") == 0);
+    CHECK(sc_app_command(&a, "open " TMPFILE) == -1);
+
+    /* The list is a panel, and says which is which. */
+    CHECK(sc_app_command(&a, "ls") == 0);
+    CHECK(a.panel == SC_PANEL_HELP);
+    CHECK(a.help_kind == SC_HELP_BUFFERS);
+    keys(&a, "q");                        /* close the panel, stay put */
+
+    /* :e of a session already open in a buffer switches, not duplicates. */
+    CHECK(sc_app_command(&a, "buffer 1") == 0);
+    CHECK(sc_app_command(&a, "w " SESSFILE) == 0);
+    CHECK(sc_app_command(&a, "buffer 2") == 0);
+    CHECK(sc_app_command(&a, "edit " SESSFILE) == 0);
+    CHECK(a.nbufs == 3);
+    CHECK(a.curbuf == 0);
+
+    /* :q interrogates every buffer.  Buffer 2 is unwritten and changed;
+       quitting from buffer 1 names it, and ! discards it. */
+    a.status[0] = 0;
+    keys(&a, ":q\r");
+    CHECK(a.quit == 0);
+    CHECK(strstr(a.status, "buffer 2") != NULL);
+    keys(&a, ":q!\r");
+    CHECK(a.quit == 1);
+    a.quit = 0;
+
+    /* :bd guards its own session the same way, and the last buffer is the
+       program's to close, not this command's. */
+    CHECK(sc_app_command(&a, "buffer 2") == 0);
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "bdelete") == -1);
+    CHECK(strstr(a.status, ":bd!") != NULL);
+    CHECK(sc_app_command(&a, "bd!") == 0);
+    CHECK(a.nbufs <= 3);
+    CHECK(sc_app_command(&a, "bdelete!") == 0);
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "bdelete!") == -1);
+    CHECK(strstr(a.status, ":q") != NULL);
+
+    /* A session line cannot open buffers: the replay it would clobber is
+       the one running it. */
+    {
+        FILE *f = fopen(SESSFILE, "ab");
+        char  werr[512] = {0};
+
+        CHECK(f != NULL);
+        if (f) { fputs("edit nowhere.rv\n", f); fclose(f); }
+        CHECK(sc_buffer_open(&a, SESSFILE, werr, sizeof werr) != 0);
+        CHECK(strstr(werr, "session line") != NULL);
+    }
+
+    sc_buf_free(&f1);
+    sc_buf_free(&f2);
+    sc_app_close(&a);
+    remove(SESSFILE);
+    remove(TMPFILE2);
+    remove(TMPFILE3);
 }
 
 /* :q asks, :q! does not, :w and :wq settle it. */
@@ -12570,6 +12749,7 @@ void sc_tests_interaction(void)
     test_borrowed_state_survives_events();
     test_structure_changes_reset_what_names_positions();
     test_session_round_trip();
+    test_buffers();
     test_quit_guards_the_session();
     test_ternary();
     test_open_close();

@@ -67,6 +67,7 @@ add_library(scintilla_core STATIC
     src/app/help.c
     src/app/draw.c
     src/app/session.c
+    src/app/buffer.c
     src/platform/windows/plat_win.c
 )
 

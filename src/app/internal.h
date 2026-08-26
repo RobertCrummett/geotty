@@ -241,4 +241,24 @@ void info_text(sc_app *a, sc_buf *out, int cols);
    is ordinary and would end refinement early. */
 #define SC_CHURN_MAX 8
 
+/* ================================================== the buffer seam
+ *
+ * A third list, and a third measure: names app.c shares with buffer.c,
+ * which parks and unparks whole workspaces and has to build a fresh one
+ * the way startup does.  Not part of the app/draw seam above -- buffer.c
+ * is on app.c's side of that line -- and counted separately for the same
+ * reason the test-only list is. */
+
+/* Loads the current dataset's slot into the live working fields. */
+void load_dataset(sc_app *a);
+
+/* Opens every dataset the config names, in order, into a fresh workspace.
+   Startup's own first step, reused by a buffer opening. */
+int  open_datasets(sc_app *a, const sc_app_config *cfg, char *err, int errsz);
+
+/* Gives slot i the settings a freshly opened dataset should have, and
+   remembers the file's size and time for the reload watcher. */
+void init_slot(sc_app *a, int i);
+void stamp_slot(sc_app *a, int i);
+
 #endif /* SC_APP_INTERNAL_H */

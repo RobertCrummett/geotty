@@ -537,7 +537,9 @@ void log_stats(sc_app *a)
  * the panel opens or the window changes width. */
 int help_is_live(const sc_app *a)
 {
-    return a->help_kind == SC_HELP_STATS || a->help_kind == SC_HELP_MESSAGES;
+    return a->help_kind == SC_HELP_STATS ||
+           a->help_kind == SC_HELP_MESSAGES ||
+           a->help_kind == SC_HELP_BUFFERS;
 }
 
 void render_help(sc_app *a)
@@ -550,6 +552,33 @@ void render_help(sc_app *a)
     memset(&raw, 0, sizeof raw);
     if (a->help_kind == SC_HELP_STATS) {
         render_stats(a, &raw);
+    } else if (a->help_kind == SC_HELP_BUFFERS) {
+        /* vim's :ls, with vim's marks: % is this buffer, # the one B flips
+           to, + an unwritten session.  The current buffer's row reads the
+           live fields -- its parked slot is stale by design. */
+        int i;
+
+        sc_buf_printf(&raw, "  Buffers\n\n");
+        for (i = 0; i < a->nbufs; i++) {
+            const sc_buffer *b = &a->bufs[i];
+            int         live = i == a->curbuf;
+            const char *name = live
+                ? (a->session_path[0] ? a->session_path : "[no session]")
+                : (b->session_path[0] ? b->session_path : "[no session]");
+            const char *crs  = live ? a->crs : b->crs;
+            int         nds  = live ? a->nds : b->nds;
+            int         dirt = live ? sc_session_dirty(a) : b->dirty;
+
+            if (!b->used) continue;
+            sc_buf_printf(&raw, "  %d %c%c %-32s %-12s %d dataset%s\n",
+                          i + 1,
+                          live ? '%' : (i == a->altbuf ? '#' : ' '),
+                          dirt ? '+' : ' ',
+                          name, crs[0] ? crs : "-",
+                          nds, nds == 1 ? "" : "s");
+        }
+        sc_buf_printf(&raw, "\n  :bu N switches, B flips, :e FILE opens, "
+                            ":bd closes   (:h buffers)\n");
     } else if (a->help_kind == SC_HELP_MESSAGES) {
         int first = a->nmsg > SC_NMSG ? a->nmsg - SC_NMSG : 0;
 

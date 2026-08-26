@@ -42,6 +42,12 @@
    not worth allocating. */
 #define SC_MAX_DATASETS 16
 
+/* Buffers, in vim's sense: whole workspaces, each the live form of one
+   session.  Eight is more surveys-of-interest than a screen of :ls holds
+   comfortably, and each parked buffer keeps its rasters open, so the cap is
+   also a memory statement. */
+#define SC_MAX_BUFFERS 8
+
 /* More --cmd options than any command line has ever wanted. */
 #define SC_MAX_CMDS 16
 
@@ -261,6 +267,53 @@ typedef struct {
     int           gone_said;
 } sc_dataset;
 
+/* A buffer, in vim's sense: one whole workspace, parked.  A session file is
+ * a buffer written down; a buffer is a session alive.
+ *
+ * These are the fields of sc_app that belong to an arrangement rather than
+ * to the machine -- the datasets, the view, the overlays, the marks, the
+ * undo stacks, the session name -- copied out on a switch and copied back
+ * in.  Parked buffers keep their rasters open, which is what makes a switch
+ * instant even for a database that took seconds to grid, but their tile
+ * caches are destroyed and remade: one cache budget is live at a time, so
+ * the memory bound the cache promises survives however many buffers exist.
+ * The cost is a coarse first frame on the way back, sharpening the way a
+ * fresh open does.
+ *
+ * `crs` is the buffer's coordinate system, fixed by the first dataset that
+ * declares one.  Every view translation and every comparison here -- swipe,
+ * difference, ternary -- assumes one shared ground, so a dataset in another
+ * system is refused with directions to a new buffer rather than compared
+ * into quiet nonsense.  A dataset with no system at all is admitted
+ * anywhere: it has nothing to disagree with, and two unreferenced grids of
+ * one shape still compare by their samples, as they always have. */
+typedef struct {
+    int        used;
+    sc_dataset ds[SC_MAX_DATASETS];
+    int        nds, cur;
+    sc_view    view;
+    int        colorbar, hist, swipe, diff, ternary;
+    double     swipe_at;
+    int        contour, contour_index;
+    double     contour_base, contour_interval;
+    int        grid, grid_label;
+    double     grid_dx, grid_dy, grid_ox, grid_oy;
+    sc_frame   frame;
+    int        shade;
+    double     shade_az, shade_alt, shade_z;
+    double     clip_lo, clip_hi;
+    sc_mark    marks[SC_NMARKS];
+    sc_undo   *undo, *redo;
+    int        n_undo, n_redo;
+    char       session_path[1024];
+    sc_buf     session_base;
+    int        equal_pending;
+    char       crs[64];
+    /* Frozen at park time: a parked buffer cannot change, so whether it
+       differs from its written session is decided on the way out. */
+    int        dirty;
+} sc_buffer;
+
 typedef struct {
     sc_dataset    ds[SC_MAX_DATASETS];
     int           nds;            /* how many were opened */
@@ -285,7 +338,7 @@ typedef struct {
     /* What the panel is showing, which decides how to redraw it after a
        resize -- the text has to be generated again at the new width. */
     enum { SC_HELP_INDEX = 0, SC_HELP_TOPIC, SC_HELP_MESSAGES,
-           SC_HELP_STATS } help_kind;
+           SC_HELP_STATS, SC_HELP_BUFFERS } help_kind;
 
     /* Every status message, kept.  The status line shows one at a time and
        loses it on the next keystroke; a message you did not read is the one
@@ -464,6 +517,20 @@ typedef struct {
 
     sc_mark marks[SC_NMARKS];
 
+    /* The buffers, on the heap for the same stack-size reason the undo
+       stacks are.  The current buffer's slot is stale while it is live --
+       the working fields above are the truth -- and the others hold
+       everything a switch puts back.  `altbuf` is the one B flips to,
+       vim's alternate. */
+    sc_buffer *bufs;
+    int        nbufs, curbuf, altbuf;
+    /* The live buffer's coordinate system; see sc_buffer.crs. */
+    char       crs[64];
+    /* Set while a session's lines are replaying -- startup or a buffer
+       opening.  The buffer commands refuse under it: a session line that
+       opened another buffer would clobber the very replay running it. */
+    int        buf_busy;
+
     /* The session on disk, if one has been written or loaded, and the text
        that was written -- which is what :q measures change against.  One
        serialiser answers both questions, so what the file does not carry,
@@ -632,6 +699,23 @@ int  sc_app_print(sc_app *a, const char *what, sc_buf *out);
 
 /* Applies a : command, returns 0 if it was understood. */
 int  sc_app_command(sc_app *a, const char *line);
+
+/* Buffers: whole workspaces, switched between; see sc_buffer and buffer.c.
+   Switching parks the live state and unparks the target; opening makes a
+   new buffer from a dataset or a session file.  Both return 0, or -1 with
+   the reason on the status line (switch) or in err (open). */
+int  sc_buffer_switch(sc_app *a, int to);
+int  sc_buffer_open(sc_app *a, const char *path, char *err, int errsz);
+int  sc_buffer_close(sc_app *a);
+/* Whether any buffer, live or parked, differs from its written session --
+   what :q interrogates.  Returns the first dirty buffer's index, or -1. */
+int  sc_buffer_dirty_any(sc_app *a);
+/* Frees every parked buffer's datasets and stacks; the live one is the
+   caller's, torn down by sc_app_close as it always was. */
+void sc_buffer_free_parked(sc_app *a);
+/* Admit `crs` into the live buffer, adopting it if the buffer has none.
+   Returns 0, or -1 when it disagrees with the buffer's own. */
+int  sc_buffer_admit_crs(sc_app *a, const char *crs);
 
 /* The session: the paths and the arrangement, written as the : commands
    that rebuild them.  See session.c for the design and its two honest

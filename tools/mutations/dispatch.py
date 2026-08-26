@@ -21,6 +21,7 @@ def drop(group):
 MUTATIONS = [
     drop('scale'), drop('move'), drop('dataset'), drop('picture'),
     drop('meta'), drop('select'), drop('diag'), drop('session'),
+    drop('buffers'),
     drop('contour'), drop('grid'), drop('frame'), drop('hillshade'),
     # The loop stops at the first group that owns the verb.  Running on --
     # letting a later group see a verb an earlier one has already handled --

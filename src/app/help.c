@@ -42,6 +42,13 @@ static const sc_cmd_doc CMDS[] = {
 {"open",  1, "FILE",        "open another dataset and show it",
                             ":o survey2.tif"},
 {"close", 2, "",            "close the one being shown",              ":cl"},
+{"edit",  1, "FILE",        "a new buffer from a file -- vim's :e",
+                            ":e day2.rv"},
+{"buffer", 2, "N|next|prev", "switch buffer -- B flips  (:h buffers)",
+                            ":bu 2"},
+{"ls",    2, "",            "the buffer list",                        ":ls"},
+{"bdelete", 2, "[!]",       "close this buffer; ! discards its session",
+                            ":bd"},
 {"spread", 2, "[NAME]",     "how the range is spread over the colours",
                             ":spread equal"},
 {"undo",  1, "[N]",         "put back what the last key or command changed",
@@ -165,6 +172,7 @@ static const sc_key_doc KEYS[] = {
 {"v",           "select a box to act on         (:h region)"},
 {"V",           "select a line, and profile along it"},
 {"tab",         "next dataset; shift-tab for the previous"},
+{"B",           "the alternate buffer; 2B is buffer 2  (:h buffers)"},
 {"w",           "swipe: two datasets split by a line"},
 {"<  >",        "move the swipe line"},
 {"?",           "says where the manual is; :h opens it"},
@@ -1006,6 +1014,40 @@ static const sc_help_topic TOPICS[] = {
 ":colors, :log -- is not the picture and is not covered either.  Nothing\n"
 "undoes :q.\n"},
 
+{"buffers", 1, "Buffers: several sessions at once",
+"A buffer is a session alive: one arrangement of datasets, view,\n"
+"colours, overlays and marks, with its own name to :w to.  Several are\n"
+"open at once and one is shown -- vim's model, spelt the same way:\n"
+"\n"
+"    :e FILE         a new buffer from a dataset or a session file\n"
+"    B               back to the buffer you were in; 2B is buffer 2\n"
+"    :bu 2           switch by number; :bu next and :bu prev walk\n"
+"    :ls             the list: % is this one, # the alternate, + has\n"
+"                    an unwritten session\n"
+"    :bd             close this buffer; :bd! discards its session\n"
+"    rv a.rv b.rv    several sessions from the command line\n"
+"\n"
+"Datasets and buffers answer different questions.  Datasets share one\n"
+"buffer when they share one ground -- tab flips between surveys of the\n"
+"same place, and swipe, difference and ternary compare them.  Buffers\n"
+"are for different grounds: another project, another area, another\n"
+"coordinate system.\n"
+"\n"
+"That last one is a rule, not a habit: a buffer's coordinate system is\n"
+"fixed by the first dataset that declares one, and a dataset in a\n"
+"different system is refused with directions to :e -- every comparison\n"
+"in a buffer assumes one shared ground, and comparing across systems\n"
+"would quietly compare nothing.  A dataset with no system at all is\n"
+"admitted anywhere; it has nothing to disagree with.  :ls shows each\n"
+"buffer's system.\n"
+"\n"
+"Switching is built to be quick without hoarding memory: a parked\n"
+"buffer keeps its files open -- a database that took seconds to grid is\n"
+"not gridded again -- but only the shown buffer holds a tile cache, so\n"
+"the first frame after a switch arrives coarse and sharpens, exactly as\n"
+"a fresh open does.  :q asks about every buffer's unwritten session,\n"
+"not just this one's  (:h session).\n"},
+
 {"session", 3, "Sessions: keeping where you were",
 "A session file holds where the data is and how it is arranged -- the\n"
 "paths, the view, the colours, the overlays, the marks -- and none of the\n"
@@ -1040,10 +1082,12 @@ static const sc_help_topic TOPICS[] = {
 "    rv --render fig.png day2.rv\n"
 "    rv --cmd \"cmap viridis\" day2.rv\n"
 "\n"
-":q guards exactly what :w preserves.  What the file does not carry --\n"
-"the selection, the probe, the terminal's own settings (:gfx, :cell,\n"
-":colors, :log), the a-key's percentiles -- costs no ceremony on the way\n"
-"out, and is not restored on the way back in.\n"
+":q guards exactly what :w preserves, in every buffer -- several\n"
+"sessions can be alive at once, and :e opens another  (:h buffers).\n"
+"What the file does not carry -- the selection, the probe, the\n"
+"terminal's own settings (:gfx, :cell, :colors, :log), the a-key's\n"
+"percentiles -- costs no ceremony on the way out, and is not restored\n"
+"on the way back in.\n"
 "\n"
 "Two things reload measured rather than copied: an equal-area spread is\n"
 "re-measured from the first frame drawn, and the view lands within\n"

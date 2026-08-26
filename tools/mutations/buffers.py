@@ -1,0 +1,36 @@
+"""buffer.c -- what a park must carry and what a buffer must refuse.
+
+The isolation invariant is the serialiser: a buffer's session text before
+being parked and after coming back must be identical bytes, and nothing
+done in one buffer may appear in another's.  Each mutation here leaves one
+thing behind on the way out, or lets one rule slip.
+"""
+SOURCE = 'src/app/buffer.c'
+MUTATIONS = [
+    ('the contour left behind on park',
+     '    b->contour = a->contour;\n',
+     ''),
+
+    ('the marks left behind on park',
+     '    memcpy(b->marks, a->marks, sizeof b->marks);\n',
+     ''),
+
+    ('the coordinate system forgotten across a round trip',
+     '    memcpy(b->crs, a->crs, sizeof b->crs);\n',
+     ''),
+
+    ('a foreign system admitted without agreement',
+     "    return strcmp(a->crs, crs) == 0 ? 0 : -1;",
+     "    return 0;"),
+
+    ('a parked buffer never dirty',
+     '''    /* Frozen while parked, so the answer :q wants is taken now, while the
+       serialiser can still see the live state. */
+    b->dirty = sc_session_dirty(a);''',
+     '''    b->dirty = 0;'''),
+
+    ('a new buffer inherits the old colormap',
+     '''    a->cmap = sc_colormap_by_name("viridis");
+    a->invert = 0;''',
+     '''    a->invert = 0;'''),
+]

@@ -243,6 +243,8 @@ def command_contexts():
         ("a change undone", [survey],
                             ["--keys", ":cmap magma\\r", "--keys", "u"]),
         ("two bands",       [os.path.abspath("data/flight.shp")], []),
+        ("two buffers",     [survey],
+                            ["--cmd", "e " + os.path.abspath("data/small.rvr")]),
     ]
 
 
@@ -287,14 +289,18 @@ tmp = tempfile.mkdtemp(prefix="rvexample")
 total = skipped = bad = compared = 0
 seen = set()
 
-# The session examples need a session, and one is made the way a user makes
-# one -- by rv writing it -- so they exercise the loader against the writer
-# rather than against a fixture that could drift.
-_sess = os.path.join(tmp, "day2.rv")
-subprocess.run([rv, "--cmd", "wq " + _sess, "--print", "status",
-                os.path.abspath("data/survey.rvr")],
-               capture_output=True, text=True)
-DATA["day2.rv"] = _sess
+# The session examples need sessions, and they are made the way a user
+# makes one -- by rv writing them -- so they exercise the loader against
+# the writer rather than against fixtures that could drift.  Two extra for
+# the buffers topic's `rv a.rv b.rv`.
+for _name, _from in (("day2.rv", "data/survey.rvr"),
+                     ("a.rv", "data/survey.rvr"),
+                     ("b.rv", "data/small.rvr")):
+    _sess = os.path.join(tmp, _name)
+    subprocess.run([rv, "--cmd", "wq " + _sess, "--print", "status",
+                    os.path.abspath(_from)],
+                   capture_output=True, text=True)
+    DATA[_name] = _sess
 
 try:
     for where, lines in sources:

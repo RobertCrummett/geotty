@@ -227,6 +227,10 @@ int main(int argc, char **argv)
     char err[512] = {0};
     int i;
     int render_failed = 0;
+    /* Session files beyond the first on the command line; each becomes a
+       buffer once the first is up. */
+    const char *more_sessions[SC_MAX_BUFFERS];
+    int nmore = 0;
 
     memset(&cfg, 0, sizeof cfg);
 
@@ -473,14 +477,16 @@ int main(int argc, char **argv)
         return 2;
     }
 
-    /* A session file among the paths?  Told by content like everything
-       else this opens: the first line is its magic.  A session names its
-       own datasets with `open` lines, so it arrives alone, and its
-       commands run before any --cmd -- which is the documented way to
+    /* Session files among the paths?  Told by content like everything
+       else this opens: the first line is its magic.  Each session names
+       its own datasets, so sessions and loose datasets do not mix on one
+       command line -- but several sessions do, one buffer each, the way
+       several files open in vim.  The first one is the buffer shown; its
+       commands run before any --cmd, which is the documented way to
        override what a session says. */
     {
         static char session_text[64 * 1024];
-        int i, s = -1;
+        int i, nsess = 0;
 
         for (i = 0; i < cfg.npaths; i++) {
             sc_file *f = sc_file_open_read(cfg.paths[i]);
@@ -489,29 +495,37 @@ int main(int argc, char **argv)
             if (!f) continue;
             (void)sc_file_pread(f, probe, sizeof probe, 0);
             sc_file_close(f);
-            if (sc_session_looks_like(probe, sizeof probe)) { s = i; break; }
+            if (sc_session_looks_like(probe, sizeof probe)) nsess++;
         }
-        if (s >= 0) {
+        if (nsess > 0) {
             sc_file *f;
             int64_t  size;
 
-            if (cfg.npaths > 1) {
-                errf("rv: %s is a session and names its own files -- "
-                     "open it alone\n", cfg.paths[s]);
+            if (nsess != cfg.npaths) {
+                errf("rv: a session names its own files -- open sessions "
+                     "and loose datasets separately\n");
                 return 2;
             }
-            f = sc_file_open_read(cfg.paths[s]);
+            if (cfg.npaths > SC_MAX_BUFFERS) {
+                errf("rv: at most %d sessions at once\n", SC_MAX_BUFFERS);
+                return 2;
+            }
+            /* The rest become buffers once the first is up. */
+            for (i = 1; i < cfg.npaths; i++)
+                more_sessions[nmore++] = cfg.paths[i];
+
+            f = sc_file_open_read(cfg.paths[0]);
             size = f ? sc_file_size(f) : -1;
             if (!f || size <= 0 ||
                 size >= (int64_t)sizeof session_text ||
                 sc_file_pread(f, session_text, (size_t)size, 0) != 0) {
                 if (f) sc_file_close(f);
-                errf("rv: cannot read the session %s\n", cfg.paths[s]);
+                errf("rv: cannot read the session %s\n", cfg.paths[0]);
                 return 1;
             }
             sc_file_close(f);
             session_text[size] = 0;
-            cfg.session_path = cfg.paths[s];
+            cfg.session_path = cfg.paths[0];
             cfg.npaths = 0;
             if (sc_session_parse(session_text, &cfg, err, sizeof err) != 0) {
                 errf("rv: %s: %s\n", cfg.session_path, err);
@@ -531,6 +545,17 @@ int main(int argc, char **argv)
             return rc == -2 ? 2 : 1;
         }
     }
+    /* The other sessions from the command line, one buffer each, then back
+       to the first -- the buffer shown is the first thing named, the way
+       vim shows its first file. */
+    for (i = 0; i < nmore; i++) {
+        if (sc_buffer_open(&app, more_sessions[i], err, sizeof err) != 0) {
+            errf("rv: %s: %s\n", more_sessions[i], err);
+            sc_app_close(&app);
+            return 1;
+        }
+    }
+    if (nmore > 0) sc_buffer_switch(&app, 0);
     /* Drawn before the questions are answered, so that a run doing both
        reports what it drew rather than what it had not yet drawn.  The
        comment here used to claim that and the order used to defeat it:

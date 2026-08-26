@@ -1,0 +1,404 @@
+/* buffer.c -- whole workspaces, parked and swapped, vim's buffers.
+ *
+ * A session file is a buffer written down; a buffer is a session alive.
+ * Everything here moves the workspace half of sc_app -- datasets, view,
+ * overlays, marks, undo, session name -- between the live fields and a
+ * parked sc_buffer, which is the same working-set pattern the datasets
+ * already use one level down: the live fields are the truth for the
+ * current one, the slots hold the rest.
+ *
+ * Parked buffers keep their rasters open -- reopening a database that took
+ * seconds to grid would make switching cost what it costs to start -- but
+ * their tile caches are destroyed on the way out and remade on the way
+ * back, workers joined first, band-change style.  One cache budget is live
+ * at a time, whatever nbufs says, so the bounded-memory promise survives;
+ * the price is a coarse first frame after a switch, sharpening exactly as
+ * a fresh open does.
+ *
+ * Failure discipline: a switch tears the live state down, so anything that
+ * can refuse -- opening the new buffer's files, replaying its session --
+ * happens against a fully parked old buffer, and failure unparks it again.
+ * The one unrecoverable moment would be the old buffer's own files
+ * vanishing between park and rollback, and then nothing was recoverable
+ * anyway. */
+#include "app/app.h"
+#include "app/internal.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "platform/platform.h"
+#include "render/colormap.h"
+#include "render/render.h"
+#include "util/util.h"
+
+/* The workspace half of sc_app, moved field by field.  Adding a field to
+   the workspace means adding it here twice and to sc_buffer once; the
+   buffer-isolation test catches a field left behind, because it leaks
+   between two buffers whose serialisations must differ. */
+static void park(sc_app *a)
+{
+    sc_buffer *b = &a->bufs[a->curbuf];
+    int i;
+
+    save_dataset(a);
+    /* Frozen while parked, so the answer :q wants is taken now, while the
+       serialiser can still see the live state. */
+    b->dirty = sc_session_dirty(a);
+    memcpy(b->ds, a->ds, sizeof b->ds);
+    b->nds = a->nds;
+    b->cur = a->cur;
+    b->view = a->view;
+    b->colorbar = a->colorbar;
+    b->hist = a->hist;
+    b->swipe = a->swipe;
+    b->swipe_at = a->swipe_at;
+    b->diff = a->diff;
+    b->ternary = a->ternary;
+    b->contour = a->contour;
+    b->contour_index = a->contour_index;
+    b->contour_base = a->contour_base;
+    b->contour_interval = a->contour_interval;
+    b->grid = a->grid;
+    b->grid_label = a->grid_label;
+    b->grid_dx = a->grid_dx;
+    b->grid_dy = a->grid_dy;
+    b->grid_ox = a->grid_ox;
+    b->grid_oy = a->grid_oy;
+    b->frame = a->frame;
+    b->shade = a->shade;
+    b->shade_az = a->shade_az;
+    b->shade_alt = a->shade_alt;
+    b->shade_z = a->shade_z;
+    b->clip_lo = a->clip_lo;
+    b->clip_hi = a->clip_hi;
+    memcpy(b->marks, a->marks, sizeof b->marks);
+    b->undo = a->undo;
+    b->redo = a->redo;
+    b->n_undo = a->n_undo;
+    b->n_redo = a->n_redo;
+    memcpy(b->session_path, a->session_path, sizeof b->session_path);
+    sc_buf_free(&b->session_base);
+    b->session_base = a->session_base;
+    memset(&a->session_base, 0, sizeof a->session_base);
+    b->equal_pending = a->equal_pending;
+    memcpy(b->crs, a->crs, sizeof b->crs);
+
+    /* Caches last: destroying joins the workers, after which nothing else
+       is touching these rasters, and the slots keep only what a switch
+       back can rebuild. */
+    for (i = 0; i < b->nds; i++) {
+        sc_cache_destroy(b->ds[i].cache);
+        b->ds[i].cache = NULL;
+    }
+    a->cache = NULL;
+}
+
+/* The live workspace, back to what a fresh sc_app_open gives it, with the
+   same defaults set in the same meanings.  Machinery -- terminal, image,
+   scratch, config knobs, the message ring, the command history -- is
+   deliberately untouched: those belong to the program, not to a buffer. */
+static void reset_workspace(sc_app *a)
+{
+    memset(a->ds, 0, sizeof a->ds);
+    a->nds = 0;
+    a->cur = 0;
+    a->raster = NULL;
+    a->cache = NULL;
+    memset(&a->view, 0, sizeof a->view);
+    a->colorbar = 1;
+    a->hist = 0;
+    a->swipe = 0;
+    a->swipe_at = 0.0;
+    a->diff = 0;
+    a->ternary = 0;
+    a->contour = 0;
+    a->contour_index = 0;
+    a->contour_base = 0.0;
+    a->contour_interval = 0.0;
+    a->grid = 0;
+    a->grid_label = 1;
+    a->grid_dx = a->grid_dy = a->grid_ox = a->grid_oy = 0.0;
+    sc_frame_none(&a->frame);
+    a->shade = 0;
+    a->shade_az = 315.0;
+    a->shade_alt = 45.0;
+    a->shade_z = 0.0;
+    a->clip_lo = 2.0;
+    a->clip_hi = 98.0;
+    memset(a->marks, 0, sizeof a->marks);
+    a->undo = NULL;
+    a->redo = NULL;
+    a->n_undo = a->n_redo = 0;
+    a->session_path[0] = 0;
+    sc_buf_free(&a->session_base);
+    a->equal_pending = 0;
+    a->crs[0] = 0;
+    /* A new buffer starts as rv starts.  Without this the live colormap
+       alias carried the previous buffer's choice into init_slot, which
+       takes "the colormap in force" on purpose for datasets joining an
+       arrangement -- a new arrangement has no force yet. */
+    a->cmap = sc_colormap_by_name("viridis");
+    a->invert = 0;
+    a->dist = SC_DIST_LINEAR;
+    sc_render_tf_identity(a->tf);
+}
+
+/* What a switch must not carry across: half-typed input, a selection whose
+   anchors are in another buffer's samples, memoised measurements. */
+static void reset_transients(sc_app *a)
+{
+    a->mode = SC_MODE_MOVE;
+    a->pending_op = 0;
+    a->count = 0;
+    a->undo_ran = 0;
+    a->drag_saved = 0;
+    a->probe_from_mouse = 0;
+    a->contour_said = a->grid_said = 0;
+    a->shade_z_used = 0.0;
+}
+
+static void unpark(sc_app *a, int to)
+{
+    sc_buffer *b = &a->bufs[to];
+    int i;
+
+    memcpy(a->ds, b->ds, sizeof a->ds);
+    a->nds = b->nds;
+    a->cur = b->cur;
+    a->view = b->view;
+    a->colorbar = b->colorbar;
+    a->hist = b->hist;
+    a->swipe = b->swipe;
+    a->swipe_at = b->swipe_at;
+    a->diff = b->diff;
+    a->ternary = b->ternary;
+    a->contour = b->contour;
+    a->contour_index = b->contour_index;
+    a->contour_base = b->contour_base;
+    a->contour_interval = b->contour_interval;
+    a->grid = b->grid;
+    a->grid_label = b->grid_label;
+    a->grid_dx = b->grid_dx;
+    a->grid_dy = b->grid_dy;
+    a->grid_ox = b->grid_ox;
+    a->grid_oy = b->grid_oy;
+    a->frame = b->frame;
+    a->shade = b->shade;
+    a->shade_az = b->shade_az;
+    a->shade_alt = b->shade_alt;
+    a->shade_z = b->shade_z;
+    a->clip_lo = b->clip_lo;
+    a->clip_hi = b->clip_hi;
+    memcpy(a->marks, b->marks, sizeof a->marks);
+    a->undo = b->undo;
+    a->redo = b->redo;
+    a->n_undo = b->n_undo;
+    a->n_redo = b->n_redo;
+    memcpy(a->session_path, b->session_path, sizeof a->session_path);
+    sc_buf_free(&a->session_base);
+    a->session_base = b->session_base;
+    memset(&b->session_base, 0, sizeof b->session_base);
+    a->equal_pending = b->equal_pending;
+    memcpy(a->crs, b->crs, sizeof a->crs);
+
+    for (i = 0; i < a->nds; i++)
+        a->ds[i].cache = sc_cache_create(a->ds[i].raster, a->cache_bytes,
+                                         a->workers);
+    load_dataset(a);
+    reset_transients(a);
+    a->curbuf = to;
+    /* Parked before startup finished taking baselines -- a --cmd opened a
+       second buffer over this one -- so its arrival state is fixed now, at
+       first unpark, and :q measures change against it from here on. */
+    if (a->session_base.len == 0) sc_session_baseline(a);
+    a->dirty = 1;
+}
+
+int sc_buffer_switch(sc_app *a, int to)
+{
+    if (to < 0 || to >= a->nbufs || !a->bufs[to].used) return -1;
+    if (to == a->curbuf) return 0;
+    park(a);
+    a->altbuf = a->curbuf;
+    unpark(a, to);
+    return 0;
+}
+
+int sc_buffer_admit_crs(sc_app *a, const char *crs)
+{
+    if (!crs || !crs[0]) return 0;        /* nothing to disagree with */
+    if (!a->crs[0]) {
+        snprintf(a->crs, sizeof a->crs, "%s", crs);
+        return 0;
+    }
+    return strcmp(a->crs, crs) == 0 ? 0 : -1;
+}
+
+/* Tears down a half-built live workspace: the failure path of an open,
+   where some datasets may exist and no baseline does. */
+static void discard_live(sc_app *a)
+{
+    int i;
+
+    for (i = 0; i < a->nds; i++) {
+        sc_cache_destroy(a->ds[i].cache);
+        sc_raster_close(a->ds[i].raster);
+    }
+    free(a->undo);
+    free(a->redo);
+    reset_workspace(a);
+}
+
+int sc_buffer_open(sc_app *a, const char *path, char *err, int errsz)
+{
+    static char   text[64 * 1024];
+    sc_app_config cfg;
+    sc_file      *f;
+    char          probe[24] = {0};
+    int           is_session, slot, i, from = a->curbuf;
+    int64_t       size = 0;
+
+    if (a->nbufs >= SC_MAX_BUFFERS) {
+        snprintf(err, (size_t)errsz, "%d buffers are open, which is the "
+                 "limit  (:ls lists, :bd closes one)", a->nbufs);
+        return -1;
+    }
+
+    f = sc_file_open_read(path);
+    if (!f) {
+        char why[160];
+        sc_file_why(path, why, (int)sizeof why);
+        snprintf(err, (size_t)errsz, "cannot open %s: %s", path, why);
+        return -1;
+    }
+    (void)sc_file_pread(f, probe, sizeof probe, 0);
+    is_session = sc_session_looks_like(probe, sizeof probe);
+    if (is_session) {
+        size = sc_file_size(f);
+        if (size <= 0 || size >= (int64_t)sizeof text ||
+            sc_file_pread(f, text, (size_t)size, 0) != 0) {
+            sc_file_close(f);
+            snprintf(err, (size_t)errsz, "cannot read the session %s", path);
+            return -1;
+        }
+        text[size] = 0;
+    }
+    sc_file_close(f);
+
+    memset(&cfg, 0, sizeof cfg);
+    if (is_session) {
+        /* Already open in some buffer?  Then this is a switch, the way
+           vim's :e of a visible file is, and nothing is loaded twice. */
+        for (i = 0; i < a->nbufs; i++) {
+            const char *have = i == a->curbuf ? a->session_path
+                                              : a->bufs[i].session_path;
+            if (a->bufs[i].used && strcmp(have, path) == 0)
+                return sc_buffer_switch(a, i);
+        }
+        if (sc_session_parse(text, &cfg, err, errsz) != 0) return -1;
+        cfg.session_path = path;
+    } else {
+        cfg.paths[cfg.npaths++] = path;
+    }
+
+    for (slot = 0; slot < SC_MAX_BUFFERS && a->bufs[slot].used; slot++) {}
+
+    park(a);
+    reset_workspace(a);
+    a->undo = sc_xcalloc(SC_NUNDO, sizeof *a->undo);
+    a->redo = sc_xcalloc(SC_NUNDO, sizeof *a->redo);
+
+    /* open_datasets admits each dataset's CRS into the fresh buffer, so a
+       session whose files disagree with each other fails here with the
+       same words the command line uses. */
+    if (open_datasets(a, &cfg, err, errsz) != 0) goto fail;
+    for (i = 0; i < a->nds; i++) {
+        init_slot(a, i);
+        stamp_slot(a, i);
+    }
+    a->buf_busy = 1;
+    for (i = 0; i < cfg.nsession_cmds; i++)
+        if (sc_app_command(a, cfg.session_cmds[i]) != 0) {
+            snprintf(err, (size_t)errsz, "session line \"%.60s\": %s",
+                     cfg.session_cmds[i],
+                     a->status[0] ? a->status : "not understood");
+            a->buf_busy = 0;
+            goto fail;
+        }
+    a->buf_busy = 0;
+    if (cfg.session_path)
+        snprintf(a->session_path, sizeof a->session_path, "%s",
+                 cfg.session_path);
+    sc_session_baseline(a);
+
+    a->bufs[slot].used = 1;
+    if (slot >= a->nbufs) a->nbufs = slot + 1;
+    a->altbuf = from;
+    a->curbuf = slot;
+    reset_transients(a);
+    a->dirty = 1;
+    return 0;
+
+fail:
+    discard_live(a);
+    unpark(a, from);
+    return -1;
+}
+
+int sc_buffer_close(sc_app *a)
+{
+    int i, to = -1;
+
+    /* The last buffer is the program: :q leaves, this does not. */
+    for (i = 0; i < a->nbufs; i++)
+        if (a->bufs[i].used && i != a->curbuf) { to = i; break; }
+    if (to < 0) return -1;
+    if (a->altbuf != a->curbuf && a->bufs[a->altbuf].used) to = a->altbuf;
+
+    /* The live workspace dies with its buffer; nothing to park. */
+    for (i = 0; i < a->nds; i++) {
+        sc_cache_destroy(a->ds[i].cache);
+        sc_raster_close(a->ds[i].raster);
+    }
+    free(a->undo);
+    free(a->redo);
+    a->bufs[a->curbuf].used = 0;
+    reset_workspace(a);
+
+    unpark(a, to);
+    a->altbuf = a->curbuf;
+    while (a->nbufs > 1 && !a->bufs[a->nbufs - 1].used) a->nbufs--;
+    return 0;
+}
+
+int sc_buffer_dirty_any(sc_app *a)
+{
+    int i;
+
+    if (sc_session_dirty(a)) return a->curbuf;
+    for (i = 0; i < a->nbufs; i++)
+        if (a->bufs[i].used && i != a->curbuf && a->bufs[i].dirty)
+            return i;
+    return -1;
+}
+
+void sc_buffer_free_parked(sc_app *a)
+{
+    int i, k;
+
+    if (!a->bufs) return;
+    for (i = 0; i < a->nbufs; i++) {
+        sc_buffer *b = &a->bufs[i];
+
+        if (!b->used || i == a->curbuf) continue;
+        for (k = 0; k < b->nds; k++) {
+            sc_cache_destroy(b->ds[k].cache);   /* NULL when parked */
+            sc_raster_close(b->ds[k].raster);
+        }
+        free(b->undo);
+        free(b->redo);
+        sc_buf_free(&b->session_base);
+        b->used = 0;
+    }
+}
