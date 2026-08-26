@@ -2451,6 +2451,95 @@ static void test_status_precedence(void)
     sc_app_close(&a);
 }
 
+/* The caret is drawn, not composed, and so has to be read off the frame.
+ *
+ * status_text says what the row reads; nothing in it says where the cursor
+ * was left, and every test of the command line asked only the first.  Two
+ * mutations walked straight through 317,998 checks: one deleted the move so
+ * the caret sat wherever the frame's last escape happened to end, the other
+ * measured the column in bytes, which is right until a path has an accent in
+ * it -- and completing accented paths is the reason the caret was added.
+ *
+ * So the column is written here as a number a person counted, not as a call
+ * to the function under test.  Asking sc_term_columns what column to expect
+ * would agree with strlen exactly when both are wrong.
+ */
+static void test_command_caret(void)
+{
+    sc_app a;
+    sc_buf buf;
+    char   want[32], wrong[32];
+    const char *text, *caret;
+
+    sc_test_group("the caret on the command line");
+
+    write_ramp(TMPFILE, 512, 512);
+    if (open_app(&a) != 0) return;
+    a.status[0] = 0;
+    memset(&buf, 0, sizeof buf);
+
+    /* Nothing being typed, so no caret: a block blinking somewhere in a
+       picture is worse than no cursor at all, which is why it is hidden for
+       the whole session and shown only here. */
+    a.cmd_mode = 0;
+    a.cmdline[0] = 0;
+    draw_status(&a, &buf);
+    sc_buf_append(&buf, "", 1);
+    CHECK(strstr(buf.data, "\x1b[?25l") != NULL);
+    CHECK(strstr(buf.data, "\x1b[?25h") == NULL);
+
+    /* Seven characters after the colon, so the next one lands in column
+       nine: one for the colon, seven for the text, one more to be past
+       them.  ASCII, where bytes and columns agree and neither mutation
+       shows. */
+    a.cmd_mode = 1;
+    snprintf(a.cmdline, sizeof a.cmdline, "cmap ma");
+    sc_buf_clear(&buf);
+    draw_status(&a, &buf);
+    sc_buf_append(&buf, "", 1);
+    snprintf(want, sizeof want, "\x1b[%d;9H", a.term.rows);
+    text  = strstr(buf.data, "cmap ma");
+    caret = strstr(buf.data, want);
+    CHECK(text != NULL);
+    CHECK(caret != NULL);
+    CHECK(strstr(buf.data, "\x1b[?25h") != NULL);
+
+    /* And put there *after* the text, which is the whole reason it is the
+       last thing a frame writes.  A caret emitted before the row is drawn
+       is a caret left wherever the drawing ended. */
+    if (text && caret) CHECK(caret > text);
+
+    /* The same line with an accent in it.  ":e suré.rvr" is ten characters
+       after the colon and eleven bytes, so the caret belongs in column
+       twelve and never in thirteen. */
+    snprintf(a.cmdline, sizeof a.cmdline, "e sur\xc3\xa9.rvr");
+    sc_buf_clear(&buf);
+    draw_status(&a, &buf);
+    sc_buf_append(&buf, "", 1);
+    snprintf(want,  sizeof want,  "\x1b[%d;12H", a.term.rows);
+    snprintf(wrong, sizeof wrong, "\x1b[%d;13H", a.term.rows);
+    CHECK(strstr(buf.data, want) != NULL);
+    CHECK(strstr(buf.data, wrong) == NULL);
+
+    /* Longer than the window, which is easy to type now that Tab completes
+       a path.  The row is clipped with a marker and the caret belongs on
+       the marker rather than in a column the terminal does not have. */
+    memset(a.cmdline, 'x', sizeof a.cmdline - 1);
+    a.cmdline[sizeof a.cmdline - 1] = 0;
+    sc_buf_clear(&buf);
+    draw_status(&a, &buf);
+    sc_buf_append(&buf, "", 1);
+    snprintf(want, sizeof want, "\x1b[%d;%dH", a.term.rows, a.term.cols);
+    CHECK(a.term.cols < (int)sizeof a.cmdline - 1);   /* or it proves
+                                                        nothing */
+    CHECK(strstr(buf.data, want) != NULL);
+
+    a.cmd_mode = 0;
+    a.cmdline[0] = 0;
+    sc_buf_free(&buf);
+    sc_app_close(&a);
+}
+
 static void test_narrow_status(void)
 {
     sc_app      a;
@@ -13933,6 +14022,7 @@ void sc_tests_interaction(void)
     test_goto_outside();
     test_status_is_live();
     test_status_precedence();
+    test_command_caret();
     test_narrow_status();
     test_narrow_info();
     test_narrow_live_panels();

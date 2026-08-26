@@ -1317,7 +1317,7 @@ void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
 }
 
 /* The same line, on the terminal. */
-static void draw_status(sc_app *a, sc_buf *out)
+void draw_status(sc_app *a, sc_buf *out)
 {
     char line[640];
 

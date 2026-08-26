@@ -158,6 +158,22 @@ int sc_want_coarse(double fine_ms, int scales_to_cells, int panel,
  * version of this test did. */
 int sc_status_wanted(int panel, int cmd_mode, int have_status);
 
+/* draw.c: that same line written out, escapes and all, into a buffer the
+   caller owns rather than the terminal's.
+ *
+ * Here for the caret, and only for the caret.  status_text composes the
+ * text, and a test that asks it alone passes whether or not the cursor was
+ * ever put where the typing is -- the same trap sc_status_wanted above was
+ * declared for, sprung a second time on the same row.  Two mutations proved
+ * it: dropping the sc_term_move so the caret stays wherever the frame
+ * happened to end, and measuring the column with strlen so an accented path
+ * puts it one place right of the character it belongs after.  Both left
+ * three hundred thousand checks green.
+ *
+ * What the buffer must be asked is where the cursor was *put*, not merely
+ * that it was shown, because showing it is the half that already worked. */
+void draw_status(sc_app *a, sc_buf *out);
+
 /* draw.c: whether the panel now open describes something that is still
    moving, and so has to be rebuilt for every frame rather than wrapped once
    when it was opened.  The manual is fixed text; the diagnostics and the
