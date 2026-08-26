@@ -779,8 +779,8 @@ void probe_readout(sc_app *a, int wait, sc_readout *r)
            took. */
         sc_render_pixel_origin(&pv, level, pv.w, pv.h,
                                &ox, &oy, &step_x, &step_y);
-        lx = (int64_t)floor(ox + floor(sxp) * step_x);
-        ly = (int64_t)floor(oy + floor(syp) * step_y);
+        lx = sc_render_sample_at(ox, step_x, (int)floor(sxp));
+        ly = sc_render_sample_at(oy, step_y, (int)floor(syp));
     }
 
     /* The coordinate names the sample that answered, not where the mouse

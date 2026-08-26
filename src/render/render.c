@@ -167,8 +167,12 @@ static int x_reaching(double target, double x_origin, double step,
        is an optimisation and should be read as one, and it is the reason
        ceil above could be floor without any test noticing.  If this file
        ever needs to be smaller, this is a line that earns almost nothing. */
-    while (x > from && floor(x_origin + (x - 1) * step) >= target) x--;
-    while (x < wmax && floor(x_origin + x * step) < target) x++;
+    while (x > from &&
+           (double)sc_render_sample_at(x_origin, step, x - 1) >= target)
+        x--;
+    while (x < wmax &&
+           (double)sc_render_sample_at(x_origin, step, x) < target)
+        x++;
     return x;
 }
 
@@ -493,8 +497,7 @@ static void render_core(uint8_t *rgb, uint8_t *have, float *vals,
         uint8_t *hout = have ? have + (size_t)y * iw : NULL;
         float   *vout = vals ? vals + (size_t)y * iw : NULL;
         uint8_t *cout = cov ? cov + (size_t)y * iw : NULL;
-        double   fy = y_origin + y * step_y;
-        int64_t  ly = (int64_t)floor(fy);
+        int64_t  ly = sc_render_sample_at(y_origin, step_y, y);
         int      x = 0;
 
         if (ly < 0 || ly >= lh) {
@@ -512,7 +515,7 @@ static void render_core(uint8_t *rgb, uint8_t *have, float *vals,
            run is most of a tile wide and the per-pixel work reduces to a
            lookup and a colour. */
         while (x < iw) {
-            int64_t lx = (int64_t)floor(x_origin + x * step);
+            int64_t lx = sc_render_sample_at(x_origin, step, x);
             const float *tile;
             const float *row;
             int shift, x_end;
@@ -569,7 +572,8 @@ static void render_core(uint8_t *rgb, uint8_t *have, float *vals,
                to read each version on its own. */
             if (vout) {
                 for (int i = x; i < x_end; i++) {
-                    int64_t slx = (int64_t)floor(x_origin + i * step) >> shift;
+                    int64_t slx = sc_render_sample_at(x_origin, step, i)
+                                  >> shift;
                     float   value = row[slx % tw];
 
                     vout[i] = sc_raster_is_nodata(r, value) ? NOVALUE : value;
@@ -580,7 +584,8 @@ static void render_core(uint8_t *rgb, uint8_t *have, float *vals,
                 }
             } else {
                 for (int i = x; i < x_end; i++) {
-                    int64_t slx = (int64_t)floor(x_origin + i * step) >> shift;
+                    int64_t slx = sc_render_sample_at(x_origin, step, i)
+                                  >> shift;
                     /* The base tile nests inside the resolved tile, so the
                        column within the resolved tile is just slx modulo the
                        width. */

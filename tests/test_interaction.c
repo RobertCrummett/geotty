@@ -4630,8 +4630,14 @@ static void test_every_pixel_holds_the_sample_it_should(void)
         for (x = 0; x < a.view.w; x++) {
             size_t  at = (size_t)y * (size_t)a.view.w + (size_t)x;
             float   got = vals[at];
-            int64_t lx = (int64_t)floor(ox + x * step_x);
-            int64_t ly = (int64_t)floor(oy + y * step_y);
+            /* The renderer's own expression, shared rather than repeated:
+               one place decides which sample a pixel takes, and this asks
+               that place.  What it checks is that the walk through the tile
+               cache delivers that sample -- not that the expression is the
+               right one, which is what test_runs_are_whole_where_they_should
+               is for. */
+            int64_t lx = sc_render_sample_at(ox, step_x, x);
+            int64_t ly = sc_render_sample_at(oy, step_y, y);
             int     inside = lx >= 0 && ly >= 0 &&
                              lx < a.raster->lw[level] &&
                              ly < a.raster->lh[level];
@@ -5444,6 +5450,130 @@ static void test_exact_ratios_draw_every_sample_alike(void)
         }
         sc_app_close(&a);
     }
+    remove(TMPFILE);
+}
+
+/* Where a sample is a whole number of subpixel rows, every run is that
+ * number -- not floor or ceil of it.
+ *
+ * This is the property the evenness test next door cannot state.  It allows
+ * every run to be floor(1/step) or ceil(1/step), which is right when the
+ * ratio is genuinely fractional and far too generous when it is not: three
+ * rows to a sample is 120/40 exactly, but 1/step comes out
+ * 2.9999999999999996 in doubles, so floor is 2 and a run of 2 sits inside
+ * the allowance.
+ *
+ * It was there.  Photographed at a 10x20 cell in sextant at 4:1, one sample
+ * in thirteen was drawn two bands tall where the rest were three, and
+ * everything below it moved up by a band -- a picture mostly right with an
+ * occasional line out of place, which is the complaint this investigation
+ * began with.  Walking the mapping directly: 27 runs of 3 rows and a run of
+ * 2 at row 39.
+ *
+ * The renderer nudges the value by a few ulps before flooring it, which puts
+ * a boundary meant to land on an integer back onto it.  This is the check
+ * that says so: pick the zooms where the arithmetic is exact, and require
+ * every run to be exactly the whole number, with no allowance at all.
+ *
+ * The zooms are not hand-picked to pass.  even_zoom computes which ones make
+ * a sample a whole number of rows for a given cell, and its answers are what
+ * is swept -- so a cell whose arithmetic changed would change what is tested
+ * along with it.
+ */
+static void test_runs_are_whole_where_they_should(void)
+{
+    static const struct { const char *gfx; int cw, ch; } CASES[] = {
+        { "sextant",  10, 20 }, { "sextant",  12, 24 },
+        { "sextant",  11, 22 }, { "quadrant", 10, 20 },
+        { "quadrant",  9, 18 }, { "ansi",     10, 20 },
+        { "ansi",      9, 21 },
+    };
+    /* Window shapes as well as cells.  Which boundary lands on an integer
+       depends on the origin, and the origin depends on how tall the picture
+       is -- so the defect this catches was present at 40x30 cells and absent
+       at 60x40, and a test fixed at one shape would have been a test of the
+       shape.  The first version of this swept 60x40 only and passed with the
+       fix taken out. */
+    static const int WINDOW[][2] = { {40, 30}, {60, 40}, {80, 25}, {50, 33} };
+    const int NW = (int)(sizeof WINDOW / sizeof WINDOW[0]);
+    const int NC = (int)(sizeof CASES / sizeof CASES[0]);
+    int c, m, wi, swept = 0;
+
+    sc_test_group("a whole number of rows is a whole number of rows");
+
+    write_ramp(TMPFILE, 256, 256);
+
+    for (c = 0; c < NC; c++)
+    for (wi = 0; wi < NW; wi++)
+    for (m = 1; m <= 3; m++) {
+        sc_app_config cfg;
+        sc_app        a;
+        char          err[256] = {0}, cmd[48];
+        float        *vals;
+        double        ox, oy, step_x, step_y;
+        int           even, n, level, x, y, want;
+
+        memset(&cfg, 0, sizeof cfg);
+        cfg.path = TMPFILE;
+        cfg.gfx_name = CASES[c].gfx;
+        cfg.cmap_name = "gray";
+        cfg.cache_bytes = 1u << 20;
+        cfg.cols = WINDOW[wi][0];
+        cfg.rows = WINDOW[wi][1];
+        cfg.workers = -1;
+        cfg.cell_w = CASES[c].cw;
+        cfg.cell_h = CASES[c].ch;
+        if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+
+        even = even_zoom(CASES[c].cw, CASES[c].ch, a.gfx->cell_w,
+                         a.gfx->cell_h);
+        if (!even) { sc_app_close(&a); continue; }
+        n = even * m;
+        snprintf(cmd, sizeof cmd, "zoom %d:1", n);
+        CHECK(sc_app_command(&a, cmd) == 0);
+        a.want_fine = 1;
+        draw_frame(&a);
+
+        level = sc_view_level(&a.view, a.raster->nlevels);
+        sc_render_pixel_origin(&a.view, level, a.view.w, a.view.h,
+                               &ox, &oy, &step_x, &step_y);
+        /* How many rows a sample covers here, as a whole number: this is
+           the value the run lengths have to be. */
+        want = (int)floor(1.0 / step_y + 0.5);
+        if (fabs(1.0 / step_y - want) > 1e-6) { sc_app_close(&a); continue; }
+
+        vals = sc_xmalloc((size_t)a.view.w * (size_t)a.view.h * sizeof *vals);
+        sc_render_values(vals, NULL, a.view.w, a.view.h,
+                         a.ds[a.cur].cache, a.raster, &a.view);
+        swept++;
+
+        for (x = 0; x < a.view.w; x += 7) {
+            int run = 1;
+
+            for (y = 1; y < a.view.h; y++) {
+                float here = vals[(size_t)y * a.view.w + x];
+                float up = vals[(size_t)(y - 1) * a.view.w + x];
+
+                if (!(here == here) || !(up == up)) { run = 1; continue; }
+                if (here == up) { run++; continue; }
+                /* Not the first run, which starts against the top of the
+                   window and is a partial view of a sample. */
+                if (y - run > 0 && run != want) {
+                    printf("  %s %dx%d at %d:1: a sample of %d rows where "
+                           "every one should be %d\n", CASES[c].gfx,
+                           CASES[c].cw, CASES[c].ch, n, run, want);
+                    CHECK(0);
+                }
+                run = 1;
+            }
+        }
+
+        free(vals);
+        sc_app_close(&a);
+    }
+
+    printf("  %d exact zooms swept\n", swept);
+    CHECK(swept >= 48);
     remove(TMPFILE);
 }
 
@@ -11662,6 +11792,7 @@ void sc_tests_interaction(void)
     test_a_sample_is_the_same_height_everywhere();
     test_the_scale_reads_the_way_it_is_written();
     test_exact_ratios_draw_every_sample_alike();
+    test_runs_are_whole_where_they_should();
     test_magnified_samples_are_drawn_evenly();
     test_cell_shape_keeps_samples_square();
     test_ambiguous_topic();

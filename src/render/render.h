@@ -6,6 +6,8 @@
 #ifndef SC_RENDER_H
 #define SC_RENDER_H
 
+#include <float.h>
+#include <math.h>
 #include <stdint.h>
 
 #include "data/tilecache.h"
@@ -72,6 +74,37 @@ typedef struct {
 void sc_render_pixel_origin(const sc_view *v, int level, int iw, int ih,
                             double *ox, double *oy,
                             double *step_x, double *step_y);
+
+/* Which sample a pixel takes, from the origin and step sc_render_pixel_origin
+ * gives.  One expression, in one place, because the renderer and the readout
+ * have to agree about it -- which is the same reason the origin is shared.
+ *
+ * The nudge is the whole of it.  `origin + i * step` is a multiply and an
+ * add, so its error is about one ulp of the result -- it does not grow with
+ * i -- but one ulp is enough when a boundary lands on an integer, and the
+ * intended arithmetic puts boundaries on integers all the time.  Three
+ * subpixel rows to a sample is 120/40 exactly, and in doubles it is
+ * 2.9999999999999996, so a boundary that should be at 39 arrives at
+ * 38.99999999999999 and floor gives the sample before it.  That draws one
+ * sample two bands tall where every other is three, and everything below it
+ * moves up by a band: measured at a 10x20 cell, sextant, zoom 4:1, twice in
+ * an 87-row picture, and visible.
+ *
+ * Nudging by a few ulps of the value moves a boundary only where it is
+ * already within a few ulps, which is exactly the case that is wrong, and by
+ * less than any distance the inputs can express.  It is not an epsilon
+ * chosen to make a test pass: eight ulps of a level coordinate is under a
+ * billionth of a sample at any raster this can open, and the alternative --
+ * exact rational arithmetic for a step that comes from a double scale -- is
+ * a great deal of machinery for the same answer.
+ */
+static inline int64_t sc_render_sample_at(double origin, double step,
+                                             int i)
+{
+    double v = origin + (double)i * step;
+    return (int64_t)floor(v + fabs(v) * 8.0 * DBL_EPSILON);
+}
+
 
 /* Builds one of those tables.
  *
