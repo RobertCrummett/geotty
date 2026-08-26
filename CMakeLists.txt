@@ -79,8 +79,21 @@ option(SCINTILLA_ASAN "Build with the address sanitiser" OFF)
 if(MSVC)
     # /W4 with the two warnings that only fire on deliberate choices: unused
     # parameters (interface uniformity) and the CRT deprecation notices.
+    #
+    # /we4013 turns "undefined; assuming extern returning int" into an error,
+    # which is what gcc has always called it.  Twice in one day a test used a
+    # function without including its header, MSVC took the implicit
+    # declaration, three hundred thousand checks passed, the address
+    # sanitiser was clean -- and the gcc build in check.ps1 was the only
+    # thing that said no.  A pointer-returning function called through an
+    # int-returning declaration is one calling convention away from
+    # returning half an address, so this is worth failing on rather than
+    # discovering at the end of the gate.
+    #
+    # It belongs on the first build rather than the second because the first
+    # is the one anybody runs while working.
     target_compile_options(scintilla_core PUBLIC
-        /W4 /wd4100 /wd4996 /utf-8 /permissive-)
+        /W4 /wd4100 /wd4996 /we4013 /utf-8 /permissive-)
     target_compile_definitions(scintilla_core PUBLIC _CRT_SECURE_NO_WARNINGS)
     # shell32 is for CommandLineToArgvW, which recovers the real (UTF-16)
     # command line the C runtime has already mangled into the code page.

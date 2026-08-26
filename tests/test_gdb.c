@@ -20,6 +20,7 @@
 
 #include "data/gdb.h"
 #include "data/raster.h"
+#include "platform/platform.h"   /* sc_file_remove: gcc caught this, MSVC did not */
 #include "test.h"
 #include "util/deflate.h"
 #include "util/util.h"

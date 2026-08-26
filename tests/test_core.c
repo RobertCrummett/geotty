@@ -140,6 +140,62 @@ static void test_frame(void)
  *
  * A ramp is that surface: values 0 to 63 at an interval of ten are seven
  * levels and six boundaries, wherever they happen to fall on the screen. */
+/* Bytes, in the unit somebody would say them in.
+ *
+ * It formats a sentence two readers show when a file is shorter than it
+ * says it is, and the sentence is the whole of what a person has to go on
+ * -- "needs 1.1 MB and the file has 19.5 kB" tells them the download
+ * stopped early, and "has 0.0 MB" tells them nothing, which is what one
+ * of those readers used to say.  The boundaries are where that goes
+ * wrong: a thousand and twenty-four bytes is one kilobyte and not "1024
+ * bytes", and one byte less is not "0.0 kB".
+ */
+static void test_human_bytes(void)
+{
+    char b[32];
+
+    sc_test_group("bytes in the unit somebody would use");
+
+    sc_human_bytes(b, sizeof b, 0.0);
+    CHECK(strcmp(b, "0 bytes") == 0);
+    sc_human_bytes(b, sizeof b, 999.0);
+    CHECK(strcmp(b, "999 bytes") == 0);
+
+    /* The three boundaries, each from below and at. */
+    sc_human_bytes(b, sizeof b, 1023.0);
+    CHECK(strcmp(b, "1023 bytes") == 0);
+    sc_human_bytes(b, sizeof b, 1024.0);
+    CHECK(strcmp(b, "1.0 kB") == 0);
+
+    sc_human_bytes(b, sizeof b, 1024.0 * 1024.0 - 1.0);
+    CHECK(strstr(b, "kB") != NULL);
+    sc_human_bytes(b, sizeof b, 1024.0 * 1024.0);
+    CHECK(strcmp(b, "1.0 MB") == 0);
+
+    sc_human_bytes(b, sizeof b, 1024.0 * 1024.0 * 1024.0 - 1.0);
+    CHECK(strstr(b, "MB") != NULL);
+    sc_human_bytes(b, sizeof b, 1024.0 * 1024.0 * 1024.0);
+    CHECK(strcmp(b, "1.0 GB") == 0);
+
+    /* The sizes the readers actually print, which is why this exists. */
+    sc_human_bytes(b, sizeof b, 20000.0);
+    CHECK(strcmp(b, "19.5 kB") == 0);
+    sc_human_bytes(b, sizeof b, 1150976.0);
+    CHECK(strcmp(b, "1.1 MB") == 0);
+
+    /* A buffer too small truncates rather than running over, which is
+       snprintf's promise and worth holding it to: this is called with a
+       thirty-two byte array in two readers and nothing checks the return. */
+    {
+        char small[4];
+
+        memset(small, 'x', sizeof small);
+        sc_human_bytes(small, sizeof small, 1024.0 * 1024.0);
+        CHECK(small[3] == 0);
+        CHECK(strlen(small) < sizeof small);
+    }
+}
+
 static void test_contours(void)
 {
     enum { W = 64, H = 32 };
@@ -3064,6 +3120,7 @@ void sc_tests_core(void)
     test_color_depth();
     test_geo();
     test_frame();
+    test_human_bytes();
     test_contours();
     test_contour_geometry();
     test_grid();
