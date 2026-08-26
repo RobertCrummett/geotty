@@ -165,6 +165,11 @@ static void keys(sc_app *a, const char *s)
     sc_app_handle_input(a, s, (int)strlen(s));
 }
 
+/* Defined further down, beside the first test that needed them, and used by
+   several above it: render a frame into an image, and compare two. */
+static void frame_grab(sc_app *a, sc_image *dst);
+static int  frame_same(const sc_image *x, const sc_image *y);
+
 
 /* --------------------------------------------------------------- datasets */
 
@@ -2777,6 +2782,182 @@ static void test_backend_change_keeps_the_fit(void)
 
     sc_app_close(&a);
     remove(TMPFILE);
+}
+
+/* Each dataset keeps its own look, across every way of leaving it.
+ *
+ * The live fields -- cmap, vmin, vmax, invert, the spread, the survey kind --
+ * are a working set, and the slot they belong to is written back by
+ * save_dataset.  There are fourteen calls to it.  Fourteen places that have
+ * to remember is fourteen places one can be missed, and what a miss looks
+ * like is a colour scale that silently reverts, or worse, one file's contrast
+ * quietly applied to another.
+ *
+ * So this does not check that save_dataset is called.  It checks the thing a
+ * user would notice: give three files three different looks, leave and come
+ * back by every route there is, and find each of them as it was left.
+ *
+ * The routes are not the same code.  :next and :prev step; :ds jumps; tab is
+ * the key that runs :next.  A test using only one of them would cover a third
+ * of the switching.
+ */
+static void test_each_dataset_keeps_its_look(void)
+{
+    static const char *const CMAPS[3] = { "magma", "gray", "turbo" };
+    static const sc_dist SPREAD[3] = { SC_DIST_LINEAR, SC_DIST_EQUAL,
+                                       SC_DIST_LOG };
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+    sc_image      seen[3];
+    int           i, round;
+    double        vmin[3], vmax[3];
+
+    sc_test_group("each dataset keeps its own look");
+
+    /* The same ground under all three, deliberately.  The view is shared
+       between datasets and translated through their geotransforms on the way,
+       and that round trip is not exact when the pixel sizes differ -- so
+       three differently georeferenced files would have this comparing
+       pictures of slightly different places and calling it a lost setting.
+       What is under test is the *look* each dataset keeps, so the geometry is
+       held still. */
+    write_ramp(TMPFILE, 256, 256);
+    write_ramp(TMPFILE2, 256, 256);
+    write_ramp(TMPFILE3, 256, 256);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE;
+    cfg.paths[1] = TMPFILE2;
+    cfg.paths[2] = TMPFILE3;
+    cfg.npaths = 3;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "viridis";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    CHECK(a.nds == 3);
+    memset(seen, 0, sizeof seen);
+
+    /* Three files, three looks: a colormap, a range, an inversion on one,
+       and a spread on another. */
+    for (i = 0; i < 3; i++) {
+        char cmd[64];
+
+        snprintf(cmd, sizeof cmd, "ds %d", i + 1);
+        CHECK(sc_app_command(&a, cmd) == 0);
+        CHECK(a.cur == i);
+        snprintf(cmd, sizeof cmd, "cmap %s", CMAPS[i]);
+        CHECK(sc_app_command(&a, cmd) == 0);
+        snprintf(cmd, sizeof cmd, "range %d %d", 10 * (i + 1), 90 * (i + 1));
+        CHECK(sc_app_command(&a, cmd) == 0);
+        if (i == 1) CHECK(sc_app_command(&a, "invert on") == 0);
+        vmin[i] = a.vmin;
+        vmax[i] = a.vmax;
+        draw_frame(&a);
+        /* Two different spreads, not one.  The choice is a name and the
+           table that carries it out is 256 bytes beside it, and with only
+           one dataset spread at all the table never has to be swapped --
+           whatever was last built stays in the working set and is right by
+           accident.  equal and log are different tables for the same range,
+           so a switch that copies the name and forgets the table draws the
+           wrong picture and this notices. */
+        if (i == 1) CHECK(sc_app_command(&a, "spread equal") == 0);
+        if (i == 2) CHECK(sc_app_command(&a, "spread log") == 0);
+        draw_frame(&a);
+        /* Captured here, before any switching, which is the whole point.
+           The first version captured on the first lap and could not see a
+           switch that got the same thing wrong every time: the picture was
+           compared against itself, and a consistent error is invariant under
+           that.  Dropping the copy of the spread table out of load_dataset
+           was exactly such an error and passed. */
+        frame_grab(&a, &seen[i]);
+    }
+
+    /* Two laps by :next, then two by :prev, then straight there by :ds, then
+       by the key.  Everything must be where it was left, every time. */
+    for (round = 0; round < 4; round++) {
+        for (i = 0; i < 3; i++) {
+            int want = (a.cur + 1) % 3;
+            char cmd[32];
+
+            switch (round) {
+            case 0: case 1:
+                CHECK(sc_app_command(&a, "next") == 0);
+                break;
+            case 2:
+                want = (a.cur + 2) % 3;
+                CHECK(sc_app_command(&a, "prev") == 0);
+                break;
+            default:
+                want = (a.cur + 1) % 3;
+                snprintf(cmd, sizeof cmd, "ds %d", want + 1);
+                CHECK(sc_app_command(&a, cmd) == 0);
+                break;
+            }
+            CHECK(a.cur == want);
+
+            /* The live working set is this dataset's, not the last one's. */
+            if (strcmp(a.cmap->name, CMAPS[a.cur]) != 0)
+                printf("  round %d: dataset %d came back as %s, left as %s\n",
+                       round, a.cur + 1, a.cmap->name, CMAPS[a.cur]);
+            CHECK(strcmp(a.cmap->name, CMAPS[a.cur]) == 0);
+            CHECK_NEAR(a.vmin, vmin[a.cur], 1e-9);
+            CHECK_NEAR(a.vmax, vmax[a.cur], 1e-9);
+            CHECK(a.invert == (a.cur == 1));
+            CHECK(a.dist == SPREAD[a.cur]);
+            /* And the raster the readout will use is this dataset's too. */
+            CHECK(a.raster == a.ds[a.cur].raster);
+            CHECK(a.cache == a.ds[a.cur].cache);
+
+            draw_frame(&a);
+            /* The picture itself, which is the only witness that cannot be
+               satisfied by copying the name of a setting without the thing
+               it stands for.  Captured on the first lap and required back on
+               every later one, byte for byte. */
+            {
+                sc_image now;
+
+                memset(&now, 0, sizeof now);
+                frame_grab(&a, &now);
+                if (!frame_same(&seen[a.cur], &now))
+                    printf("  round %d: dataset %d does not look as it "
+                           "did\n", round, a.cur + 1);
+                CHECK(frame_same(&seen[a.cur], &now));
+                sc_image_free(&now);
+            }
+            /* And the table itself, not only the name of it.  A setting whose
+               value is 256 bytes beside it is a setting that can be half
+               copied. */
+            CHECK(memcmp(a.tf, a.ds[a.cur].tf, sizeof a.tf) == 0);
+            /* After a frame the slot holds what the working set holds: that
+               is what makes leaving safe from any of the fourteen places
+               that write it back. */
+            CHECK(a.ds[a.cur].cmap == a.cmap);
+            CHECK_NEAR(a.ds[a.cur].vmin, a.vmin, 1e-12);
+            CHECK_NEAR(a.ds[a.cur].vmax, a.vmax, 1e-12);
+            CHECK(a.ds[a.cur].invert == a.invert);
+            CHECK(a.ds[a.cur].dist == a.dist);
+        }
+    }
+
+    /* The key does what the command does. */
+    {
+        int before = a.cur;
+
+        keys(&a, "\t");
+        CHECK(a.cur == (before + 1) % 3);
+        CHECK(strcmp(a.cmap->name, CMAPS[a.cur]) == 0);
+        CHECK_NEAR(a.vmax, vmax[a.cur], 1e-9);
+    }
+
+    for (i = 0; i < 3; i++) sc_image_free(&seen[i]);
+    sc_app_close(&a);
+    remove(TMPFILE);
+    remove(TMPFILE2);
+    remove(TMPFILE3);
 }
 
 /* The swipe readout answers for the side the cursor is really on.
@@ -9367,6 +9548,7 @@ void sc_tests_interaction(void)
     test_narrow_live_panels();
     test_backend_change_keeps_the_fit();
     test_backend_change_keeps_the_ground();
+    test_each_dataset_keeps_its_look();
     test_swipe_readout_picks_the_side();
     test_write_png_after_a_coarse_frame();
     test_resize_keeps_the_view();
