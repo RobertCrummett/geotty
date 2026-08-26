@@ -2295,6 +2295,98 @@ static void test_status_is_live(void)
  * `602400.00 6897600.00` came out as `602400.00 6897600.` -- a coordinate
  * that is not the coordinate, and reads exactly like one that is.  So the
  * invariant checked here is not "it fits" but "whatever is shown is whole". */
+/* Which of the four status lines wins, and what the selection lines say.
+ *
+   status_text answers one of four things -- what is being typed, what was
+   last said, what is selected, what is under the cursor -- and the order it
+   tries them in is most of its behaviour.  None of that order was checked.
+   Promoting the selection above the message, and above the `:` line being
+   typed, both left the suite green, and both are states somebody is in while
+   reading the line.
+ *
+   The line's length was not checked either: measuring it from the cursor to
+   itself, so that every line is "0 samples" long, changed nothing. */
+static void test_status_precedence(void)
+{
+    sc_app a;
+    char   line[640], dims[32] = "";
+    double len1 = 0, len4 = 0;
+    int    cols, full;
+
+    sc_test_group("which status line wins");
+
+    write_ramp(TMPFILE, 512, 512);
+    if (open_app(&a) != 0) return;
+    a.status[0] = 0;
+
+    /* A line has a length, and it is the length of the line.  Read back out
+       of the text rather than recomputed from the same two fields the code
+       uses, and checked for growing with the motion rather than for one
+       number: four presses move four times as far as one. */
+    keys(&a, "V");
+    a.status[0] = 0;
+    status_text(&a, line, (int)sizeof line, 1, 0);
+    CHECK(strstr(line, "-- LINE --") != NULL);
+    CHECK(strstr(line, "0 samples") != NULL);      /* not drawn anywhere yet */
+
+    keys(&a, "l");
+    a.status[0] = 0;
+    status_text(&a, line, (int)sizeof line, 1, 0);
+    CHECK(sscanf(strstr(line, "--  ") + 4, "%lf samples", &len1) == 1);
+    keys(&a, "lll");
+    a.status[0] = 0;
+    status_text(&a, line, (int)sizeof line, 1, 0);
+    CHECK(sscanf(strstr(line, "--  ") + 4, "%lf samples", &len4) == 1);
+    if (!(len1 > 0.0) || fabs(len4 - 4.0 * len1) > 1.0)
+        printf("  one press %g samples, four %g\n", len1, len4);
+    CHECK(len1 > 0.0);
+    CHECK(fabs(len4 - 4.0 * len1) <= 1.0);
+
+    /* A message outranks the selection.  `a` inside a region answers with
+       what it stretched to, and that sentence is the news; replacing it with
+       the region line loses the only report the key makes. */
+    snprintf(a.status, sizeof a.status, "a message worth reading");
+    status_text(&a, line, (int)sizeof line, 1, 0);
+    CHECK(strcmp(line, "a message worth reading") == 0);
+    a.status[0] = 0;
+
+    /* And what is being typed outranks both, because that is where the
+       cursor is: a `:` line the user cannot see themselves type is worse
+       than any of the three things it hides. */
+    a.cmd_mode = 1;
+    snprintf(a.cmdline, sizeof a.cmdline, "cmap ma");
+    status_text(&a, line, (int)sizeof line, 1, 0);
+    CHECK(strcmp(line, ":cmap ma") == 0);
+    a.cmd_mode = 0;
+    a.cmdline[0] = 0;
+
+    /* A region keeps its dimensions longer than its size on the ground.
+       "356x205" is what the box is; the kilometres are a convenience, and
+       the two are separate fields so that a narrow window sheds the right
+       one.  The dimensions are read out of the widest line rather than
+       recomputed here, and " x " appears only in the ground extent. */
+    keys(&a, "v");                          /* the line becomes a box */
+    keys(&a, "jjjj");
+    a.status[0] = 0;
+    status_text(&a, line, (int)sizeof line, 1, 0);
+    CHECK(strstr(line, "-- REGION --") != NULL);
+    CHECK(sscanf(line, "-- REGION -- %31s", dims) == 1);
+    CHECK(strstr(line, " x ") != NULL);     /* both are there to begin with */
+    full = (int)strlen(line);
+    for (cols = full; cols >= 30; cols--) {
+        status_text(&a, line, (int)sizeof line, 1, cols);
+        if (strstr(line, " x ") && !strstr(line, dims)) {
+            printf("  %d columns: the ground extent outlived \"%s\" in "
+                   "\"%s\"\n", cols, dims, line);
+            CHECK(0);
+            break;
+        }
+    }
+    if (cols < 30) CHECK(1);
+
+    sc_app_close(&a);
+}
+
 static void test_narrow_status(void)
 {
     sc_app      a;
@@ -7296,6 +7388,7 @@ void sc_tests_interaction(void)
     test_zoom_out_of_range();
     test_goto_outside();
     test_status_is_live();
+    test_status_precedence();
     test_narrow_status();
     test_narrow_info();
     test_narrow_live_panels();

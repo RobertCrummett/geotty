@@ -751,6 +751,92 @@ static void ternary_readout(sc_app *a, int wait, char *out, int outsz)
 
 static void shade_text(const sc_app *a, char *out, int outsz);
 
+/* A selection on screen replaces the readout with what the selection is.
+   The value under one cursor is the wrong thing to report when the user has
+   just drawn a box around several million of them.
+ *
+   Two functions rather than one, because a box has a size and a line has a
+   length, and the fields are ranked differently: the statistics are why the
+   selection was made either way, but a line can lose its distance on the
+   ground before a region can lose its dimensions. */
+static void line_status(sc_app *a, char *out, int outsz, int cols)
+{
+    sc_fields fs;
+    char   dims[64], ground[48] = "";
+    /* How far it is, not how big -- a line has a length. */
+    double dx = a->cur_x - a->anchor_x;
+    double dy = a->cur_y - a->anchor_y;
+    double len = sqrt(dx * dx + dy * dy);
+
+    memset(&fs, 0, sizeof fs);
+    snprintf(dims, sizeof dims, "%.0f samples", len);
+    if (!sc_gt_is_identity(&a->raster->gt)) {
+        double gx = dx * sc_gt_pixel_width(&a->raster->gt);
+        double gy = dy * sc_gt_pixel_height(&a->raster->gt);
+        double g  = sqrt(gx * gx + gy * gy);
+
+        if (sc_crs_is_geographic(a->raster->crs))
+            snprintf(ground, sizeof ground, "%.4g deg", g);
+        else if (g >= 10000.0)
+            snprintf(ground, sizeof ground, "%.4g km", g / 1000.0);
+        else
+            snprintf(ground, sizeof ground, "%.4g m", g);
+    }
+    /* The mode and the statistics are why the line was drawn; the length on
+       the ground and the reminder of the keys are what a narrow window can
+       do without. */
+    field_add(&fs, 1, "-- LINE --");
+    field_add(&fs, 3, "%s%s%s", dims, ground[0] ? ", " : "", ground);
+    if (a->vstats.n < 1)
+        field_add(&fs, 0, "nothing along it");
+    else
+        field_add(&fs, 0, "min %.5g  mean %.5g  max %.5g  n=%d",
+                  a->vstats.min, a->vstats.mean, a->vstats.max, a->vstats.n);
+    field_add(&fs, 4, " a z o V");
+    fields_join(&fs, out, outsz, cols);
+}
+
+static void region_status(sc_app *a, char *out, int outsz, int cols)
+{
+    sc_fields fs;
+    double x0, y0, x1, y1;
+    char   dims[64], ground[48] = "";
+
+    memset(&fs, 0, sizeof fs);
+    region_box(a, &x0, &y0, &x1, &y1);
+    snprintf(dims, sizeof dims, "%.0fx%.0f", x1 - x0, y1 - y0);
+    if (!sc_gt_is_identity(&a->raster->gt))
+        format_extent(ground, sizeof ground, a->raster,
+                      (x1 - x0) * sc_gt_pixel_width(&a->raster->gt),
+                      (y1 - y0) * sc_gt_pixel_height(&a->raster->gt));
+
+    /* Ordered by what is worth keeping when the window is narrow: the
+       numbers first, the size next, the reminder of the keys last.  The
+       first version put the ground extent first and an eighty-column
+       terminal cut the statistics off entirely -- which are the reason
+       anybody drew the box. */
+    field_add(&fs, 1, "-- REGION --");
+    field_add(&fs, 2, "%s", dims);
+    if (a->vstats.n < 1)
+        field_add(&fs, 0, "nothing inside");
+    else
+        field_add(&fs, 0, "min %.5g  mean %.5g  max %.5g  n=%d",
+                  a->vstats.min, a->vstats.mean, a->vstats.max, a->vstats.n);
+    field_add(&fs, 3, "%s", ground);
+    field_add(&fs, 4, " a z o v");
+    fields_join(&fs, out, outsz, cols);
+}
+
+/* The status line, which is four lines wearing one name: what is being
+   typed, what was last said, what is selected, and -- when none of those --
+   what is under the cursor.
+ *
+   The first three are answered before the readout is composed rather than
+   after, which is not only shorter.  The readout is the expensive thing in
+   this file: two coordinate transforms, a projection, and a cache lookup
+   that with `wait` set will block until the tile arrives -- twice over while
+   differencing.  All of it used to run on every frame in which a `:` line
+   was being typed or a region was selected, and be thrown away unread. */
 void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
 {
     sc_fields fs;
@@ -760,6 +846,20 @@ void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
     sc_readout ro;
 
     memset(&fs, 0, sizeof fs);
+
+    if (a->cmd_mode) {
+        snprintf(out, (size_t)outsz, ":%s", a->cmdline);
+        return;
+    }
+    if (a->status[0]) {
+        snprintf(out, (size_t)outsz, "%s", a->status);
+        return;
+    }
+    if (a->visual) {
+        if (a->line_mode) line_status(a, out, outsz, cols);
+        else              region_status(a, out, outsz, cols);
+        return;
+    }
 
     /* The readout answers per dataset rather than from the live working set,
        because while swiping it has to answer for the side the cursor is on.
@@ -788,84 +888,6 @@ void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
 
         snprintf(valtxt, sizeof valtxt, "%s - %s = %s", ro.valtxt, ro.btxt,
                  dtxt);
-    }
-
-    if (a->cmd_mode) {
-        snprintf(out, (size_t)outsz, ":%s", a->cmdline);
-        return;
-    }
-    if (a->status[0]) {
-        snprintf(out, (size_t)outsz, "%s", a->status);
-        return;
-    }
-
-    /* A region on screen replaces the readout with what the region is: how
-       big it is on the ground, and what is inside it.  The value under one
-       cursor is the wrong thing to report when the user has just drawn a box
-       around several million of them. */
-    if (a->visual) {
-        double x0, y0, x1, y1;
-        char   dims[64], ground[48] = "";
-
-        if (a->line_mode) {
-            /* How far it is, not how big -- a line has a length. */
-            double dx = a->cur_x - a->anchor_x;
-            double dy = a->cur_y - a->anchor_y;
-            double px = sc_gt_pixel_width(&a->raster->gt);
-            double py = sc_gt_pixel_height(&a->raster->gt);
-            double len = sqrt(dx * dx + dy * dy);
-
-            snprintf(dims, sizeof dims, "%.0f samples", len);
-            if (!sc_gt_is_identity(&a->raster->gt)) {
-                double gx = dx * px, gy = dy * py;
-                double g = sqrt(gx * gx + gy * gy);
-                if (sc_crs_is_geographic(a->raster->crs))
-                    snprintf(ground, sizeof ground, "%.4g deg", g);
-                else if (g >= 10000.0)
-                    snprintf(ground, sizeof ground, "%.4g km", g / 1000.0);
-                else
-                    snprintf(ground, sizeof ground, "%.4g m", g);
-            }
-            /* The mode and the statistics are why the line was drawn; the
-               length on the ground and the reminder of the keys are what a
-               narrow window can do without. */
-            field_add(&fs, 1, "-- LINE --");
-            field_add(&fs, 3, "%s%s%s", dims, ground[0] ? ", " : "", ground);
-            if (a->vstats.n < 1)
-                field_add(&fs, 0, "nothing along it");
-            else
-                field_add(&fs, 0, "min %.5g  mean %.5g  max %.5g  n=%d",
-                          a->vstats.min, a->vstats.mean, a->vstats.max,
-                          a->vstats.n);
-            field_add(&fs, 4, " a z o V");
-            fields_join(&fs, out, outsz, cols);
-            return;
-        }
-
-        region_box(a, &x0, &y0, &x1, &y1);
-        snprintf(dims, sizeof dims, "%.0fx%.0f", x1 - x0, y1 - y0);
-        if (!sc_gt_is_identity(&a->raster->gt))
-            format_extent(ground, sizeof ground, a->raster,
-                          (x1 - x0) * sc_gt_pixel_width(&a->raster->gt),
-                          (y1 - y0) * sc_gt_pixel_height(&a->raster->gt));
-
-        /* Ordered by what is worth keeping when the window is narrow: the
-           numbers first, the size next, the reminder of the keys last.  The
-           first version put the ground extent first and an eighty-column
-           terminal cut the statistics off entirely -- which are the reason
-           anybody drew the box. */
-        field_add(&fs, 1, "-- REGION --");
-        field_add(&fs, 2, "%s", dims);
-        if (a->vstats.n < 1)
-            field_add(&fs, 0, "nothing inside");
-        else
-            field_add(&fs, 0, "min %.5g  mean %.5g  max %.5g  n=%d",
-                      a->vstats.min, a->vstats.mean, a->vstats.max,
-                      a->vstats.n);
-        field_add(&fs, 3, "%s", ground);
-        field_add(&fs, 4, " a z o v");
-        fields_join(&fs, out, outsz, cols);
-        return;
     }
 
     /* Shown only when there is a choice, so the usual case -- one file, one
