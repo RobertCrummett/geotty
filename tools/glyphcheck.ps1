@@ -35,4 +35,51 @@ Row "sextant"  0x1FB00 0x1FB0F   # `sextant`: Legacy Computing, Unicode 13
 Row "octant"   0x1CD00 0x1CD0F   # Unicode 16; no backend uses these yet
 Write-Host ""
 
+# --------------------------------------------------------------- alignment
+#
+# Having the glyphs is not the same as having them in the right place, and the
+# sextant backend is the one place rv mixes two Unicode blocks in one grid.
+# Sixty of its sixty-four patterns are Legacy Computing (Unicode 13, 2020);
+# the other four -- empty, full, left column, right column -- are Block
+# Elements (Unicode 1.0), because Unicode omitted them from the run precisely
+# because characters for them already existed.
+#
+# So a cell can be drawn from either block depending on what is in it, and if
+# a terminal draws one family itself and takes the other from the font, the
+# two disagree about where a cell's edges are.  The symptom is not a missing
+# glyph -- it is a picture that is mostly right with occasional cells looking
+# shifted by half a cell, which is what was reported from WezTerm.
+#
+# Two things to look at.  Neither needs measuring; both are wrong at a glance.
+
+function Rep($name, $s, $n) { Write-Host ("{0,-12} {1}" -f $name, ($s * $n)) }
+
+$SEXTANT_TL = [char]::ConvertFromUtf32(0x1FB00)  # top-left sixth
+$QUAD_TL    = [char]::ConvertFromUtf32(0x2598)   # top-left quarter
+$LEFT_HALF  = [char]::ConvertFromUtf32(0x258C)   # pattern 21, substituted
+$RIGHT_HALF = [char]::ConvertFromUtf32(0x2590)   # pattern 42, substituted
+
+Write-Host "1. left edges: every mark below must sit flush in its own column."
+Write-Host "   Legacy Computing and Block Elements alternate; a jog between"
+Write-Host "   the rows means the two families are not drawn to one grid."
+Rep "sextant-1" $SEXTANT_TL 24
+Rep "quadrant-tl" $QUAD_TL 24
+Rep "sextant-1" $SEXTANT_TL 24
+Rep "quadrant-tl" $QUAD_TL 24
+Write-Host ""
+
+Write-Host "2. the two substituted halves: right-half then left-half should"
+Write-Host "   make one solid bar exactly one cell wide, straddling the cell"
+Write-Host "   boundary, with a one-cell gap after it.  A bar that is not one"
+Write-Host "   cell wide, or not centred on the boundary, is the bug."
+Rep "halves" ($RIGHT_HALF + $LEFT_HALF) 12
+Rep "halves" ($RIGHT_HALF + $LEFT_HALF) 12
+Write-Host ""
+Write-Host "If either is wrong, it is the terminal or the font, not rv:"
+Write-Host "  WezTerm draws these itself when custom_block_glyphs = true (the"
+Write-Host "  default).  A font supplying its own Legacy Computing glyphs, or"
+Write-Host "  that setting turned off, is how the two families come apart."
+Write-Host "  :gfx quadrant uses Block Elements only and cannot show this."
+Write-Host ""
+
 Start-Sleep -Seconds $Hold
