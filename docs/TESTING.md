@@ -91,6 +91,57 @@ because `sc_raster_open` dispatches on the magic before calling it. Same for
 `sc_rvr_open`. Both are public entry points, so both keep the check and both
 now have a test that calls them directly.
 
+### Looking at a text backend without a terminal
+
+`shot.ps1` photographs a real terminal and `shotmeasure.py` reduces the
+photograph to a number, because that is the only way to check a pixel
+backend. A text backend needs neither, and it took far too long to notice:
+its framebuffer *is* the cell grid, and everything that reaches the screen is
+decided by the two-colour split in `gfx_text.c`. So the same answer can be had
+by running that split over the framebuffer `rvbench --png` already writes.
+
+`tools	extshot.py` does that, and with `-o` writes back the picture as the
+terminal would show it. It is how the questions below were answered without
+photographing anything.
+
+**What was asked**: sextant graphics were reported to "look funny at certain
+zoom levels". Four things were ruled out, and they are worth writing down
+because each looked like the answer.
+
+- **The pyramid level is not it.** Swept across zoom 0.5 to 32, every backend
+  chooses the same level at every zoom. The anisotropy that made this
+  plausible -- a sextant screen pixel is 4/3 as tall as it is wide -- does not
+  reach the level choice, which takes the finer axis.
+- **The framebuffer is not it.** Rendered at the sextant cell grid and looked
+  at, it is smooth at every zoom tried.
+- **The two-colour split is not it, and this is the surprise.** The share of
+  cells whose solid-or-split decision differs from the cell beside them --
+  the speckle that would make a smooth gradient look wrong -- peaks at nearly
+  half of them, at a different zoom for each backend:
+
+  | zoom | 0.5 | 1 | 2 | 4 | 8 | 16 |
+  |---|---|---|---|---|---|---|
+  | sextant | 0.0% | 21.4% | **47.7%** | 21.7% | 1.1% | 3.3% |
+  | quadrant | 0.0% | 5.3% | 36.4% | **44.7%** | 13.7% | 4.5% |
+  | ansi | 0.0% | 0.0% | 10.2% | 47.3% | **59.9%** | 47.4% |
+
+  And it is invisible. The threshold is `far <= 12`, a squared distance
+  summed over three channels, so a cell flips at about two levels per
+  channel; the picture either side of the flip is the same picture. Rendered
+  back out through `-o`, the gradient is smooth. The peak moves with the
+  backend because a cell's footprint does: ansi's is one framebuffer pixel
+  wide and needs more zoom before neighbouring subpixels differ at all.
+- **The overlays are not it.** Grid lines, their labels, the colour bar and
+  the scale bar all survive the 2x3 quantisation legibly, checked by looking.
+
+What is left, and is not yet established: the terminal itself. Windows
+Terminal has no sextant glyphs and draws a replacement character in every
+cell -- already recorded above, and `rv` suppresses the *suggestion* to try
+sextants there without refusing the backend if it is asked for. And contours
+at a fine interval turn a text backend into noise, because a one-subpixel
+line cannot be drawn on a 2x3 grid; that is zoom-dependent, which fits the
+report, and it is not specific to sextants.
+
 ### A property asserted for years, never once measured
 
 `test_stress.c` has always checked that zooming about a point leaves that

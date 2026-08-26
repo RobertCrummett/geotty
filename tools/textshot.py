@@ -1,0 +1,176 @@
+"""What a text backend actually draws, without a terminal or a camera.
+
+    python tools\\textshot.py FRAME.png SUBW SUBH [-o OUT.png]
+
+`shot.ps1` photographs a real terminal and `shotmeasure.py` reduces the
+photograph to a number, which is the only way to check the pixel backends.
+The text backends need neither: their framebuffer *is* the cell grid, and what
+reaches the screen is decided entirely by gfx_text.c's two-colour split.  So
+the same answer can be had by running that split here, over the framebuffer
+`rvbench --gfx sextant --cells 80x25 --png` writes.
+
+What it prints, per run:
+
+  cells          how many character cells the frame is
+  solid          the share of them the split refuses to partition, because
+                 the six subpixels are within a couple of levels of each
+                 other -- these draw as one background colour and a space
+  split          the share that carry a glyph
+  flipped        the share whose decision differs from the cell to its left
+                 or above.  This is the number that matters.  A smooth
+                 picture should be smoothly solid or smoothly split; cells
+                 alternating between the two are the speckle that makes a
+                 gradient look wrong, and they cluster wherever the gradient
+                 across one cell sits near the threshold.
+  glyphs         distinct patterns used, out of the 2^(SUBW*SUBH) possible
+
+With -o it also writes the picture as the terminal would show it, each cell
+expanded back to its subpixels in the two colours the split chose, so the
+speckle can be looked at as well as counted.
+
+The split is transcribed from split_cell() in src/terminal/gfx_text.c and has
+to stay in step with it; test_sextant covers the C side, and the anchor values
+this prints for the shipped frames are recorded in docs/TESTING.md.
+"""
+import struct
+import sys
+import zlib
+
+
+def read_png(path):
+    d = open(path, 'rb').read()
+    assert d[:8] == b'\x89PNG\r\n\x1a\n', 'not a PNG'
+    pos, idat, plte, hdr = 8, b'', None, None
+    while pos < len(d):
+        (ln,) = struct.unpack('>I', d[pos:pos + 4])
+        typ = d[pos + 4:pos + 8]
+        body = d[pos + 8:pos + 8 + ln]
+        if typ == b'IHDR':
+            hdr = struct.unpack('>IIBBBBB', body)
+        elif typ == b'PLTE':
+            plte = body
+        elif typ == b'IDAT':
+            idat += body
+        pos += 12 + ln
+    w, h, depth, colour, comp, filt, inter = hdr
+    assert depth == 8 and inter == 0, hdr
+    bpp = 3 if colour == 2 else 1
+    raw = zlib.decompress(idat)
+    out, prev, p = [], bytearray(w * bpp), 0
+    for _ in range(h):
+        f = raw[p]
+        p += 1
+        line = bytearray(raw[p:p + w * bpp])
+        p += w * bpp
+        for i in range(len(line)):
+            a = line[i - bpp] if i >= bpp else 0
+            b = prev[i]
+            c = prev[i - bpp] if i >= bpp else 0
+            if f == 1:
+                line[i] = (line[i] + a) & 255
+            elif f == 2:
+                line[i] = (line[i] + b) & 255
+            elif f == 3:
+                line[i] = (line[i] + (a + b) // 2) & 255
+            elif f == 4:
+                pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                line[i] = (line[i] + pr) & 255
+        prev = line
+        if colour == 3:
+            out.append([tuple(plte[v * 3:v * 3 + 3]) for v in line])
+        else:
+            out.append([tuple(line[i:i + 3]) for i in range(0, len(line), 3)])
+    return w, h, out
+
+
+def dist2(a, b):
+    return sum((a[k] - b[k]) ** 2 for k in range(3))
+
+
+def lum(p):
+    return 2126 * p[0] + 7152 * p[1] + 722 * p[2]
+
+
+def split_cell(px):
+    """gfx_text.c split_cell: returns (mask, fg, bg).  mask 0 means solid."""
+    far, ia, ib = -1, 0, 0
+    for i in range(len(px)):
+        for j in range(i + 1, len(px)):
+            d = dist2(px[i], px[j])
+            if d > far:
+                far, ia, ib = d, i, j
+    if far <= 12:
+        return 0, (0, 0, 0), px[0]
+    fseed, bseed = (px[ia], px[ib]) if lum(px[ia]) >= lum(px[ib]) \
+        else (px[ib], px[ia])
+    mask, f, b = 0, [], []
+    for i, p in enumerate(px):
+        if dist2(p, fseed) <= dist2(p, bseed):
+            mask |= 1 << i
+            f.append(p)
+        else:
+            b.append(p)
+    avg = lambda g: tuple(sum(p[k] for p in g) // len(g) for k in range(3))
+    return mask, (avg(f) if f else (0, 0, 0)), (avg(b) if b else (0, 0, 0))
+
+
+def write_png(path, w, h, rows):
+    raw = b''.join(b'\0' + bytes(v for p in r for v in p) for r in rows)
+    def chunk(t, b):
+        return struct.pack('>I', len(b)) + t + b + \
+            struct.pack('>I', zlib.crc32(t + b) & 0xffffffff)
+    open(path, 'wb').write(
+        b'\x89PNG\r\n\x1a\n'
+        + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
+        + chunk(b'IDAT', zlib.compress(raw, 6)) + chunk(b'IEND', b''))
+
+
+def main():
+    args = [a for a in sys.argv[1:] if a != '-o']
+    out = None
+    if '-o' in sys.argv:
+        out = sys.argv[sys.argv.index('-o') + 1]
+        args = args[:-1]
+    path, sw, sh = args[0], int(args[1]), int(args[2])
+
+    w, h, img = read_png(path)
+    cols, rows = w // sw, h // sh
+    grid = []
+    for cy in range(rows):
+        line = []
+        for cx in range(cols):
+            px = [img[cy * sh + sy][cx * sw + sx]
+                  for sy in range(sh) for sx in range(sw)]
+            line.append(split_cell(px))
+        grid.append(line)
+
+    solid = sum(1 for r in grid for c in r if c[0] == 0)
+    flipped = 0
+    for y in range(rows):
+        for x in range(cols):
+            me = grid[y][x][0] == 0
+            if x and (grid[y][x - 1][0] == 0) != me:
+                flipped += 1
+            elif y and (grid[y - 1][x][0] == 0) != me:
+                flipped += 1
+    n = cols * rows
+    print('%dx%d cells  solid %5.1f%%  split %5.1f%%  flipped %5.1f%%  '
+          'glyphs %d/%d'
+          % (cols, rows, 100.0 * solid / n, 100.0 * (n - solid) / n,
+             100.0 * flipped / n,
+             len({c[0] for r in grid for c in r}), 1 << (sw * sh)))
+
+    if out:
+        pic = [[(0, 0, 0)] * (cols * sw) for _ in range(rows * sh)]
+        for cy in range(rows):
+            for cx in range(cols):
+                mask, fg, bg = grid[cy][cx]
+                for i in range(sw * sh):
+                    pic[cy * sh + i // sw][cx * sw + i % sw] = \
+                        fg if (mask >> i) & 1 else bg
+        write_png(out, cols * sw, rows * sh, pic)
+        print('wrote %s' % out)
+
+
+main()
