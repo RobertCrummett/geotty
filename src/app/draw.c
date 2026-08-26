@@ -2214,6 +2214,20 @@ int sc_app_write_png(sc_app *a, const char *path, char *err, int errsz)
         size_t   n;
         int      spin;
 
+        /* At the view's size, whatever the last frame left the image at.
+         *
+           draw_frame softens a moving view by rendering into a half-size
+           image and putting the fine view straight back, so between that
+           frame and the next, img is half and view is whole.  Rendering a
+           whole view into a half-size image does not make a smaller picture
+           of the same ground: the renderer centres on the image's own
+           dimensions and steps at the view's scale, so it draws half the
+           ground at full magnification.  Panning and then writing before the
+           view settled gave a file half the expected size and a crop of what
+           was asked for -- and a file has no next frame to put it right,
+           which is the same reason the drain and the second render below are
+           here. */
+        sc_image_resize(&a->img, a->view.w, a->view.h);
         sc_cache_drain(a->cache);
         sc_app_render(a);
 

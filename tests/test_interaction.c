@@ -2779,6 +2779,62 @@ static void test_backend_change_keeps_the_fit(void)
     remove(TMPFILE);
 }
 
+/* A file written straight after a moving frame is still the whole picture.
+ *
+ * draw_frame softens a moving view by rendering into a half-size image and
+ * putting the fine view straight back, so between that frame and the next,
+ * a->img is half and a->view is whole.  sc_app_write_png renders again --
+ * for good reasons of its own, about tiles still arriving -- but it rendered
+ * into whatever size the image happened to be.
+ *
+ * Rendering a whole view into a half-size image does not make a smaller
+ * picture of the same ground: the renderer centres on the image's own
+ * dimensions and steps at the view's scale, so it draws *half the ground* at
+ * full magnification.  The file would be half the expected size and a
+ * zoomed-in crop of what was asked for -- and a file has no next frame to
+ * put it right, which is the reason this function already drains the cache
+ * and renders twice.
+ *
+ * Reachable by panning and writing before the view settles.  Rare, silent,
+ * and permanent, which is the worst of the three combinations.
+ */
+static void test_write_png_after_a_coarse_frame(void)
+{
+    sc_app a;
+    char   err[256] = {0};
+    int    fw, fh;
+
+    sc_test_group("a file written while the view is moving");
+
+    write_ramp(TMPFILE, 256, 256);
+    if (open_app(&a) != 0) return;
+    CHECK(sc_app_command(&a, "gfx iterm") == 0);
+    a.want_fine = 1;
+    draw_frame(&a);
+    fw = a.view.w;
+    fh = a.view.h;
+    CHECK(a.img.w == fw && a.img.h == fh);
+
+    /* The state draw_frame leaves behind after softening one frame: a
+       half-size image beside a whole view.  Set directly rather than waited
+       for, because whether a frame is coarse depends on how long the last
+       one took and a test cannot ask for a slow one. */
+    sc_image_resize(&a.img, fw / 2, fh / 2);
+    CHECK(a.img.w != a.view.w);
+
+    CHECK(sc_app_write_png(&a, "scintilla_test_coarse.png", err, sizeof err) == 0);
+    /* The picture written is the one the view describes, at the size the
+       view describes it. */
+    if (a.img.w != fw || a.img.h != fh)
+        printf("  wrote %dx%d for a %dx%d view\n", a.img.w, a.img.h, fw, fh);
+    CHECK(a.img.w == fw);
+    CHECK(a.img.h == fh);
+    sc_file_remove("scintilla_test_coarse.png");
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 /* The window changes shape and the picture keeps its meaning.
  *
  * relayout_view has two callers -- a backend change and a terminal resize --
@@ -9222,6 +9278,7 @@ void sc_tests_interaction(void)
     test_narrow_live_panels();
     test_backend_change_keeps_the_fit();
     test_backend_change_keeps_the_ground();
+    test_write_png_after_a_coarse_frame();
     test_resize_keeps_the_view();
     test_zoom_round_trip();
     test_zoom_geometry();
