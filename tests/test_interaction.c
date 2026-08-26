@@ -2773,6 +2773,141 @@ static void test_backend_change_keeps_the_fit(void)
     remove(TMPFILE);
 }
 
+/* The cell the mouse is over, and the ground the picture drew there.
+ *
+ * Everything else about zooming is checked as arithmetic: that the scale comes
+ * out right, that the anchor holds, that the ground per cell survives a
+ * backend change.  None of it asks the question a user asks, which is whether
+ * the thing under the cursor is the thing the viewer says is under it.
+ * Between those two answers sit two conversions -- character cell to screen
+ * pixel in handle_mouse, screen pixel to raster sample in the renderer -- and
+ * they are written in different files against different constants.
+ *
+ * Three properties, over every backend, eight zoom steps and a grid of cells.
+ *
+ *   1. The framebuffer is exactly the cell grid: cols * cell_w by
+ *      (rows - 1) * cell_h, the last row belonging to the status line, and
+ *      the view the same size as the image it renders into.  If those part
+ *      company the renderer centres the picture on the image's middle while
+ *      the readout measures from the view's, and everything is off by half
+ *      the difference.
+ *
+ *   2. The mouse lands in the middle of the cell's own footprint.  Cell
+ *      (c, r) covers framebuffer pixels [(c-1)*cell_w, c*cell_w) across and
+ *      [(r-1)*cell_h, r*cell_h) down, so the point the readout answers for is
+ *      the centre of that box.  Under ansi a cell is one pixel wide, so half
+ *      a pixel of error here is half a character cell on screen -- the size
+ *      of mistake somebody notices and cannot name.
+ *
+ *   3. The wheel keeps the ground under that point -- where the view is
+ *      entirely inside the dataset.  Zoomed out far enough that the screen
+ *      shows ground the file does not cover, a cell over that margin anchors
+ *      on a point outside the raster, and holding it would take the view
+ *      centre off the dataset, which sc_view_clamp forbids on purpose.  Those
+ *      are counted and skipped rather than asserted -- and the count of what
+ *      *was* asserted is checked too, because a precondition that quietly
+ *      excluded everything would leave this measuring nothing.
+ *
+ * The view is fitted and zoomed a fixed number of steps rather than set to an
+ * absolute :zoom, because a screen pixel is a different size on every backend:
+ * `zoom 4` puts the whole 512x512 raster on screen under ansi and a tenth of
+ * it under iterm, so one number would be testing five different situations.
+ * `x` before the zooming, because = zooms about the mouse once the mouse has
+ * been used, and the first draft zoomed about whichever cell the previous
+ * iteration had hovered -- which walked the view into the corner, pinned it
+ * on the clamp, and skipped all 280 cases while reporting success.
+ */
+static void test_zoom_geometry(void)
+{
+    static const char *const BACKENDS[] = { "ansi", "quadrant", "sextant",
+                                            "iterm", "sixel" };
+    static const int CELLS[][2] = { {1, 1}, {2, 3}, {13, 7}, {40, 12},
+                                    {60, 5}, {79, 23}, {80, 24} };
+    const int NB = (int)(sizeof BACKENDS / sizeof BACKENDS[0]);
+    const int NC = (int)(sizeof CELLS / sizeof CELLS[0]);
+    int b, z, k, i, tested = 0, margin = 0;
+
+    sc_test_group("the cell the mouse is over");
+
+    write_ramp(TMPFILE, 512, 512);
+
+    for (b = 0; b < NB; b++) {
+        sc_app a;
+        char   cmd[48];
+
+        if (open_app(&a) != 0) return;
+        snprintf(cmd, sizeof cmd, "gfx %s", BACKENDS[b]);
+        CHECK(sc_app_command(&a, cmd) == 0);
+        draw_frame(&a);
+
+        if (a.img.w != a.term.cols * a.gfx->cell_w ||
+            a.img.h != (a.term.rows - 1) * a.gfx->cell_h)
+            printf("  %s: %d cells of %dx%d is %dx%d, image is %dx%d\n",
+                   BACKENDS[b], a.term.cols, a.gfx->cell_w, a.gfx->cell_h,
+                   a.term.cols * a.gfx->cell_w,
+                   (a.term.rows - 1) * a.gfx->cell_h, a.img.w, a.img.h);
+        CHECK(a.img.w == a.term.cols * a.gfx->cell_w);
+        CHECK(a.img.h == (a.term.rows - 1) * a.gfx->cell_h);
+        CHECK(a.view.w == a.img.w);
+        CHECK(a.view.h == a.img.h);
+
+        for (z = 1; z <= 8; z++) {
+            double x0, y0, x1, y1;
+            int    inside;
+
+            keys(&a, "gg");
+            keys(&a, "x");                  /* about the centre, not the mouse */
+            for (i = 0; i < z; i++) keys(&a, "=");
+            draw_frame(&a);
+            sc_view_bounds(&a.view, &x0, &y0, &x1, &y1);
+            inside = x0 >= 0.0 && y0 >= 0.0 &&
+                     x1 <= (double)a.raster->width &&
+                     y1 <= (double)a.raster->height;
+
+            for (k = 0; k < NC; k++) {
+                int     c = CELLS[k][0], r = CELLS[k][1];
+                double  wantx = (c - 1) * (double)a.gfx->cell_w
+                                    + a.gfx->cell_w * 0.5;
+                double  wanty = (r - 1) * (double)a.gfx->cell_h
+                                    + a.gfx->cell_h * 0.5;
+                double  rx, ry, sx, sy;
+                sc_view saved;
+                char    ev[32];
+
+                snprintf(ev, sizeof ev, "\x1b[<32;%d;%dM", c, r);
+                keys(&a, ev);
+                if (a.probe_sx != wantx || a.probe_sy != wanty)
+                    printf("  %s cell %d,%d: probe %g,%g want %g,%g\n",
+                           BACKENDS[b], c, r, a.probe_sx, a.probe_sy,
+                           wantx, wanty);
+                CHECK(a.probe_sx == wantx);
+                CHECK(a.probe_sy == wanty);
+
+                if (!inside) { margin++; continue; }
+
+                sc_view_to_raster(&a.view, a.probe_sx, a.probe_sy, &rx, &ry);
+                saved = a.view;
+                snprintf(ev, sizeof ev, "\x1b[<64;%d;%dM", c, r);
+                keys(&a, ev);
+                sc_view_to_screen(&a.view, rx, ry, &sx, &sy);
+                if (!(fabs(sx - wantx) <= 1e-6 && fabs(sy - wanty) <= 1e-6))
+                    printf("  %s step %d cell %d,%d: the ground moved to "
+                           "%g,%g from %g,%g\n", BACKENDS[b], z, c, r,
+                           sx, sy, wantx, wanty);
+                CHECK(fabs(sx - wantx) <= 1e-6);
+                CHECK(fabs(sy - wanty) <= 1e-6);
+                tested++;
+                a.view = saved;             /* each cell asks the same view */
+            }
+        }
+        sc_app_close(&a);
+    }
+    printf("  anchored %d cells, %d skipped over the empty margin\n",
+           tested, margin);
+    CHECK(tested > NB * NC * 3);
+    remove(TMPFILE);
+}
+
 /* Switching backend must not move the picture -- every way round.
  *
  * The window is the same size on the desk and holds the same character cells;
@@ -7517,6 +7652,7 @@ void sc_tests_interaction(void)
     test_narrow_live_panels();
     test_backend_change_keeps_the_fit();
     test_backend_change_keeps_the_ground();
+    test_zoom_geometry();
     test_ambiguous_topic();
     test_terminal_modes_are_balanced();
     test_diff_margin_is_not_nodata();
