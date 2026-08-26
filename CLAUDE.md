@@ -85,40 +85,37 @@ what went, in the commit, with the measurement that justified it.
 
 ## Where things stand
 
-Written 26 August 2026, at `c5632b8`, after a day of building on top of the
-full-tree review recorded in the previous entry. Re-measure rather than
-trust it; every number here came from a command that can be run again.
+Written 26 August 2026, at `5bff22d`, at the end of a long day's work on
+top of the full-tree review two entries ago. Re-measure rather than trust
+it; every number came from a command that can be run again, and the
+previous entry went stale inside the same afternoon.
 
 ### Size
 
-    src        31,556 lines in 77 files      tests     25,452
-    docs        8,978                        tools      6,819
+    src        32,018 lines in 77 files      tests     26,098
+    docs        8,978                        tools      6,843
 
-    app/       12,621   data/     8,139   render/   3,810
-    terminal/   2,297   util/     1,771   platform/ 1,047
+    app/       12,741   data/     8,239   render/   3,977
+    terminal/   2,330   util/     1,813   platform/ 1,047
     geo/          889   ui/         360
 
-The five largest files, which is where to look first for the current phase:
-
-    tests/test_interaction.c  13,757      src/app/app.c    5,569
-    tests/test_core.c          2,988      src/app/draw.c   2,656
-    src/app/help.c             2,481
-
-`app/` grew again -- twelve and a half thousand lines against ten and a
-half at the last entry -- and every line of it was asked for: sessions,
-buffers, layers, layer mode, path completion, the switch grammar. That is
-a phase objective missed, not a phase objective met, and it should be said
-plainly rather than averaged away. Shrinking `app/` is still not done.
+`app/` is still growing and still the phase's own target. Everything added
+to it was asked for -- sessions, buffers, layers, layer mode, path
+completion, the switch grammar, a caret on the command line -- which is an
+explanation and not an excuse. Shrinking it is not done.
 
 ### What passes
 
-    build\tests.exe                317,859 checks, 0 failures
+    build\tests.exe                317,998 checks, 0 failures
     tools\check.ps1 -Asan          all 20 checks pass
 
-350 commits. 310 mutations in 46 files, every one matching its source and
-every one either caught or recorded as an expected survivor with the
-reason. Three files were added this day: `contour.py`, `switches.py` and
-`border.py`, plus `gicrs.py` for the Geosoft companion.
+364 commits. 326 mutations in 48 files, every one matching its source and
+every one either caught or recorded as an expected survivor with its
+reason.
+
+MSVC now fails on C4013 (`/we4013`), the implicit declaration gcc has
+always called an error. Twice in one day a test called a function without
+its header and only the second build noticed; the first build notices now.
 
 ### What it reads, and on what
 
@@ -128,14 +125,23 @@ mintty are the three terminals anything is claimed about.
 
 `.rvr`, TIFF/BigTIFF/GeoTIFF, ERS, Geosoft `.gdb` and `.grd`, delimited text
 (CSV/XYZ), and ESRI shapefiles -- every one told apart by what is inside the
-file rather than by its name, and nothing linked in to do any of it. A
-Geosoft grid's coordinate system is read from the `.gi` beside it, by
-scanning for Geosoft's own tag rather than by parsing the compound
-document: it can lose a name, it cannot invent one.
+file rather than by its name, which was checked by renaming three files to
+each other's extensions and watching each be identified by its contents. A
+Geosoft grid's coordinate system is read from the `.gi` beside it.
+
+Paths, session files, PNGs and logs all work through non-ASCII names --
+opened, written, completed with Tab and reloaded under `Müller_Survey_Ø/
+aéroporté_données.rvr`, which is what `platform/windows/` does its UTF-16
+conversion for.
+
+A file shorter than it says it is now says so in every format that can
+tell: `.rvr` and ERS refuse and name the shortfall, `.gdb` refuses or
+reports the blocks it lost, `.shp` and its `.dbf` note it in `:info`. A
+short `.csv` opens quietly, because text is line-oriented and nothing in
+it declares a row count.
 
 Backends: `sixel`, `iterm`, `sextant`, `quadrant`, `ansi`. Kitty was measured
-to draw in none of the three terminals and removed; the table further up is
-the reason there is no such backend.
+to draw in none of the three terminals and removed.
 
 ### Maturity, honestly
 
@@ -143,39 +149,27 @@ the reason there is no such backend.
 the format readers, the text-mosaic encoder, and the documentation-checking
 tools.
 
-**Days old and therefore least proven.** Sessions, buffers, stacked layers,
-layer mode (`r`, then `j` and `k` with counts), path completion on the
-command line, the switch grammar (`:nobar`, `:bar?`), the border switch,
-and contours as interpolated curves. Each is held by tests whose mutations
-are caught, and none has been through a week of real use.
+**A day old and therefore least proven.** Sessions, buffers, stacked
+layers, layer mode, path completion, the switch grammar (`:nobar`,
+`:bar?`), the border switch, the command-line caret, and contours as
+interpolated curves. Each is held by tests whose mutations are caught, and
+none has been through a week of real use.
 
 **Closed since the last entry.**
 
-- A session's zoom came back divided by the ratio of two character cells,
-  because the layout's ground-per-cell correction -- right for a view
-  somebody was watching when `:gfx` ran -- was applied to a scale that had
-  just been stated. A stated scale is absolute now; a fitted view is
-  written as `fit` rather than as a number belonging to the old window.
-- Contours marched framebuffer pixels, which is right at 1:1 and draws a
-  staircase of the sample grid at any closer view. They march samples now,
-  and stay out of the way below three pixels per sample.
-- Every structural change (`:open`, `:close`, `:band`, a layer reorder, a
-  buffer switch) was pushing its stale snapshot back onto the undo stack it
-  had just emptied.
-- `:cell` forced a cell size on the terminal and never recorded that it
-  had, so nothing could serialise it.
-- A multi-band raster is now opened interactively, by a fixture lent from
-  `test_tiff.c` rather than copied: the band commands' effect on the undo
-  stacks is measured rather than reasoned about.
-- Contours dropped out for the frames a view was moving in, between three
-  and six pixels per sample. This entry recorded that as argued rather
-  than measured and it took a log to settle: "half resolution while
-  moving", then "2.5x2.5 px per sample, under the 3 a line needs to mean
-  anything" five milliseconds later. The threshold was measuring the
-  framebuffer, and the moving frame is half size drawn to the same cell
-  box -- so lines two and a half of its pixels apart are five apart to the
-  eye, and it was dropping lines a person could read. It measures the
-  screen now.
+- Contours stopped half a sample short of every edge -- and this file had
+  recorded that as a property of marching samples rather than as a fault,
+  with a test asserting it. It was neither. Reported with a photograph at
+  sixty-two to one.
+- The border walk cost 39.8 ms of a 2640x1419 frame where the header
+  claimed 0.6. The fourteen offsets are a 3x5 box, which is a separable
+  dilation: 4.0 ms now, output byte-identical across four views.
+- A Geosoft block that would not decode told the user their survey was
+  empty. A shapefile and its table opened short in silence.
+- `rvr.c` said "0.0 MB" of a twenty-kilobyte fragment; ERS had the better
+  formatter and now they share it.
+- The readout names the survey line a reading is on, which
+  `probe_readout` had always worked out and nothing displayed.
 
 **Known open, in the order they matter.**
 
@@ -185,47 +179,41 @@ are caught, and none has been through a week of real use.
 2. **Two character cells in 1,374 lose the line that says where a survey
    stops**, where the edge of the data passes directly above the colour
    ramp.
-3. **Contours cost 27 to 70 ms of a 1600x1000 frame**, against 99 ms for
-   the same frame without them, and the floor is a min-max scan over every
-   pixel that the old pixel-marching version paid too. Measured, not yet
-   optimised.
-4. **`sc_render_vector` walks every reading each frame** by documented
-   design. Measured now, by rendering one file at 400x300 and at
-   1600x1200: about 36 ms per million readings, independent of the window,
-   where sixteen times the pixels costs the same 26 to 33 ms at either
-   reading count. So a million-station survey passes the 24 ms coarse
-   threshold on the walk alone and pans at half resolution however small
-   the window is made. A spatial index is the fix if one is ever wanted.
-   `sc_render_outline` was measured too and was the surprise of the day:
-   39.8 ms of a 2640x1419 frame, three quarters of the whole thing, where
-   the header claimed 0.6 ms. It is 4.0 ms now. The fourteen offsets are a
-   3x5 box, which is a separable dilation -- two operations a pixel
-   instead of fourteen probes, output byte-identical across four views,
-   and the frame around it from 51.99 ms to 17.10. That is the one place
-   this phase has made something both smaller to think about and four
-   times faster, and it came from measuring a claim rather than from
-   reading the code.
-5. **The selection and the a-key's percentiles are still not in a session.**
-   A selection cannot be, as things stand: `:region` takes no coordinates,
-   so there is no command for the file to carry.
-6. **A delimited-text file whose columns are genuinely ambiguous cannot be
-   corrected.** The reader infers the coordinate pair from the numbers and
-   says which it took, and there is nothing to type that changes its mind.
-   `xyz.c` used to claim `:xy COL ROW` did; no such command has ever
-   existed, and the claim is gone. Every file in `data/` is read correctly
-   and it took forty readings on two lines to break it, so the override is
-   left unwritten rather than added on the strength of a fixture.
-7. **One GDB fixture missing:** a block whose Speed or zlib payload will not
-   decode has never been fed to the reader.
+3. **`sc_render_vector` walks every reading each frame**, about 36 ms per
+   million readings and independent of the window, measured at 400x300
+   against 1600x1200. A million-station survey therefore passes the 24 ms
+   coarse threshold on the walk alone and pans at half resolution however
+   small the window. A spatial index is the fix if one is ever wanted.
+4. **Contours cost 27 to 70 ms of a 1600x1000 frame** depending on the
+   interval, against 99 ms for the same frame without them.
+5. **A delimited-text file whose columns are genuinely ambiguous cannot be
+   corrected.** `xyz.c` used to claim `:xy COL ROW` did; no such command
+   has ever existed. Every file in `data/` is read correctly and it took
+   forty readings on two lines to break it.
+6. **The selection and the a-key's percentiles are still not in a
+   session.** A selection cannot be as things stand: `:region` takes no
+   coordinates, so there is no command for the file to carry.
 
-**Not established.** How any of this looks or behaves on a terminal that is
-not one of the three; how the mosaic backends read to somebody with impaired
-colour vision; whether the plate's extra occlusion is the right trade for a
-user rather than for a measurement. Whether the mouse reaches the program
-through `tools\shot.ps1` -- the click needs the window focused and raising
-it has failed here, so mouse behaviour is verified by feeding SGR reports
-through the input parser instead, which tests the handling and not the
-terminal's reporting.
+**Not established.** How any of this looks on a terminal that is not one of
+the three; how the mosaic backends read to somebody with impaired colour
+vision. Whether a mouse click reaches the program through `tools\shot.ps1`
+-- it moves the real cursor, which needs the window focused, and raising it
+has failed here, so mouse behaviour is verified by feeding SGR reports
+through the input parser, which tests the handling and not the terminal's
+reporting.
+
+### A pattern worth carrying
+
+Six mutations in one day reported a verdict while measuring nothing: two
+vacuous by construction, one that never compiled, one disarmed by an
+unrelated fix, and two whose fixtures exercised an earlier check than the
+one they named. Every one of them sat inside a suite reporting "0
+mutations nothing noticed".
+
+A fixture that trips an early check can never reach a later one, and the
+suite cannot tell you -- only a mutation on the later check can. When a
+fix changes geometry, tests that ask "is anything drawn here" can quietly
+start being satisfied by the new geometry.
 
 ## Documentation standard
 
