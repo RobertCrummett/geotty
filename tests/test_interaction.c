@@ -5584,12 +5584,21 @@ static void test_runs_are_whole_where_they_should(void)
     static const int WINDOW[][2] = { {40, 30}, {60, 40}, {80, 25}, {50, 33} };
     const int NW = (int)(sizeof WINDOW / sizeof WINDOW[0]);
     const int NC = (int)(sizeof CASES / sizeof CASES[0]);
-    int c, m, wi, swept = 0;
+    int c, m, wi, wide, swept = 0, wideswept = 0;
 
     sc_test_group("a whole number of rows is a whole number of rows");
 
+    /* Wide as well as small.  The nudge is eight ulps *of the value*, and
+       every case here until now had level coordinates in the hundreds,
+       where an ulp is about 1e-14.  A raster eight thousand samples across
+       puts them in the thousands, where an ulp is ten times bigger and the
+       error in an origin built from several roundings has more room -- so
+       if eight ulps were too few anywhere, it would be here.  Cheap to add:
+       8192 by 64 is two megabytes. */
     write_ramp(TMPFILE, 256, 256);
+    write_ramp(TMPFILE2, 8192, 64);
 
+    for (wide = 0; wide < 2; wide++)
     for (c = 0; c < NC; c++)
     for (wi = 0; wi < NW; wi++)
     for (m = 1; m <= 3; m++) {
@@ -5601,7 +5610,7 @@ static void test_runs_are_whole_where_they_should(void)
         int           even, n, level, x, y, want;
 
         memset(&cfg, 0, sizeof cfg);
-        cfg.path = TMPFILE;
+        cfg.path = wide ? TMPFILE2 : TMPFILE;
         cfg.gfx_name = CASES[c].gfx;
         cfg.cmap_name = "gray";
         cfg.cache_bytes = 1u << 20;
@@ -5633,6 +5642,7 @@ static void test_runs_are_whole_where_they_should(void)
         sc_render_values(vals, NULL, a.view.w, a.view.h,
                          a.ds[a.cur].cache, a.raster, &a.view);
         swept++;
+        if (wide) wideswept++;
 
         for (x = 0; x < a.view.w; x += 7) {
             int run = 1;
@@ -5659,9 +5669,14 @@ static void test_runs_are_whole_where_they_should(void)
         sc_app_close(&a);
     }
 
-    printf("  %d exact zooms swept\n", swept);
+    printf("  %d exact zooms swept, %d of them on a wide raster\n",
+           swept, wideswept);
     CHECK(swept >= 48);
+    /* And the wide half really ran: a sweep that skipped it would be a
+       sweep of small coordinates calling itself a sweep of both. */
+    CHECK(wideswept >= 20);
     remove(TMPFILE);
+    remove(TMPFILE2);
 }
 
 /* Magnified, every sample is drawn as a block of the same size but one.
