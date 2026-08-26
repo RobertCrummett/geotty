@@ -724,6 +724,28 @@ static int readout_sample(sc_tilecache *tc, sc_raster *r, int level,
  * Composed here rather than inside the status line because the same question
  * is asked by a script that wants one number and no sentence around it.
  * `wait` is passed through to the sample: see readout_sample. */
+/* Which sample the probe's pixel took, in `v` at `level`, through the
+   renderer's own arithmetic -- sc_render_pixel_origin and
+   sc_render_sample_at, nudge and all.  One function because three readouts
+   ask this -- the main reading, the difference's other side, and each
+   ternary channel -- and all three must ask it the same *way*: computing
+   the same real number by different routes put readings on different
+   samples within an ulp of a boundary, once per zoom step out of eighty,
+   and dividing the coordinate down instead answered for the point rather
+   than the pixel on a fifth of magnified readings.  The history and the
+   measurements are at the first call site and in docs/TESTING.md. */
+static void probe_sample(const sc_app *a, const sc_view *v, int level,
+                         int64_t *lx, int64_t *ly)
+{
+    double ox, oy, sx, sy;
+    double px = a->probe_from_mouse ? a->probe_sx : a->view.w * 0.5;
+    double py = a->probe_from_mouse ? a->probe_sy : a->view.h * 0.5;
+
+    sc_render_pixel_origin(v, level, v->w, v->h, &ox, &oy, &sx, &sy);
+    *lx = sc_render_sample_at(ox, sx, (int)floor(px));
+    *ly = sc_render_sample_at(oy, sy, (int)floor(py));
+}
+
 void probe_readout(sc_app *a, int wait, sc_readout *r)
 {
     double rx, ry, wx, wy;
@@ -758,30 +780,20 @@ void probe_readout(sc_app *a, int wait, sc_readout *r)
      *
        The pixel is the right question.  What somebody points at is a cell of
        the picture, and what they want to know is what was drawn in it, not
-       the value of a neighbour they cannot see. */
-    {
-        double sxp = a->probe_from_mouse ? a->probe_sx : a->view.w * 0.5;
-        double syp = a->probe_from_mouse ? a->probe_sy : a->view.h * 0.5;
-        double ox, oy, step_x, step_y;
-
-        /* The view's dimensions, not the image's.  They are the same for
-           every frame drawn at full resolution and differ for a coarse one,
-           where draw_frame renders into a half-size image and puts the fine
-           view straight back -- so between that render and the next, img is
-           half and view is whole.
-         *
-           The view is the right one: it is the view the user is told about,
-           and the readout has to agree with the bounds check below, which
-           asks about the point in view coordinates.  Reading the image here
-           made the two disagree at the edge of a coarse frame, and the
-           readout said "--" over pixels the picture had drawn.  Intermittent,
-           because whether a frame is coarse depends on how long the last one
-           took. */
-        sc_render_pixel_origin(&pv, level, pv.w, pv.h,
-                               &ox, &oy, &step_x, &step_y);
-        lx = sc_render_sample_at(ox, step_x, (int)floor(sxp));
-        ly = sc_render_sample_at(oy, step_y, (int)floor(syp));
-    }
+       the value of a neighbour they cannot see.
+     *
+       probe_sample reads the view's dimensions, not the image's.  They are
+       the same for every frame drawn at full resolution and differ for a
+       coarse one, where draw_frame renders into a half-size image and puts
+       the fine view straight back -- so between that render and the next,
+       img is half and view is whole.  The view is the right one: it is the
+       view the user is told about, and the readout has to agree with the
+       bounds check below, which asks about the point in view coordinates.
+       Reading the image here made the two disagree at the edge of a coarse
+       frame, and the readout said "--" over pixels the picture had drawn.
+       Intermittent, because whether a frame is coarse depends on how long
+       the last one took. */
+    probe_sample(a, &pv, level, &lx, &ly);
 
     /* The coordinate names the sample that answered, not where the mouse
        happens to be inside it.
@@ -892,27 +904,12 @@ void probe_readout(sc_app *a, int wait, sc_readout *r)
         relink(&vb, a->raster, B->raster);
         blevel = sc_view_level(&vb, B->raster->nlevels);
         probe_view(a, &vb, &bx, &by);
-        /* Which sample the pixel took, not which one the point falls in --
-           the same question the reading above asks, and for the same reason.
-           These two lines divided the raster coordinate down instead, which
-           is the arithmetic the main reading stopped using when it turned
-           out to name a different sample from the one on screen 22% of the
-           time magnified and 68% zoomed out.
-         *
-           It matters more here than there.  A difference is A minus B, and
-           if A comes from the pixel and B from the point then the number
-           shown is the difference between two places -- which is the one
-           thing a comparison must not be. */
-        {
-            double box, boy, bsx, bsy;
-            double px = a->probe_from_mouse ? a->probe_sx : a->view.w * 0.5;
-            double py = a->probe_from_mouse ? a->probe_sy : a->view.h * 0.5;
-
-            sc_render_pixel_origin(&vb, blevel, vb.w, vb.h,
-                                   &box, &boy, &bsx, &bsy);
-            blx = sc_render_sample_at(box, bsx, (int)floor(px));
-            bly = sc_render_sample_at(boy, bsy, (int)floor(py));
-        }
+        /* The same question as the reading above, asked the same way.  It
+           matters more here than there: a difference is A minus B, and if
+           A comes from the pixel while B comes from the point then the
+           number shown is the difference between two places -- which is
+           the one thing a comparison must not be. */
+        probe_sample(a, &vb, blevel, &blx, &bly);
 
         if (bx < 0 || by < 0 || bx >= B->raster->width ||
             by >= B->raster->height)
@@ -954,20 +951,9 @@ static void ternary_readout(sc_app *a, int wait, char *out, int outsz)
         relink(&v, a->raster, d->raster);
         level = sc_view_level(&v, d->raster->nlevels);
         probe_view(a, &v, &rx, &ry);
-        /* The pixel's sample, as everywhere else.  Three channels read at
-           one place have to be read at the *same* place, and dividing the
-           coordinate down put them on different samples from each other
-           near a boundary as well as from the picture. */
-        {
-            double ox2, oy2, sx2, sy2;
-            double px = a->probe_from_mouse ? a->probe_sx : a->view.w * 0.5;
-            double py = a->probe_from_mouse ? a->probe_sy : a->view.h * 0.5;
-
-            sc_render_pixel_origin(&v, level, v.w, v.h,
-                                   &ox2, &oy2, &sx2, &sy2);
-            lx = sc_render_sample_at(ox2, sx2, (int)floor(px));
-            ly = sc_render_sample_at(oy2, sy2, (int)floor(py));
-        }
+        /* The pixel's sample, as everywhere else: three channels read at
+           one place have to be read at the *same* place. */
+        probe_sample(a, &v, level, &lx, &ly);
 
         if (rx < 0 || ry < 0 || rx >= d->raster->width ||
             ry >= d->raster->height)

@@ -2094,19 +2094,20 @@ static void test_render(void)
     CHECK(isnan(sc_render_sample(c, r, 0, -1, 0)));
     CHECK(isnan(sc_render_sample(c, r, 0, 64, 0)));
 
-    /* The visible range covers the whole ramp when the whole raster is in
-       view, and narrows when it is not.  The nodata sample is excluded. */
+    /* The visible range -- percentiles 0 and 100 -- covers the whole ramp
+       when the whole raster is in view, and narrows when it is not.  The
+       nodata sample is excluded. */
     {
         double lo, hi;
         v.cx = 32; v.cy = 32; v.scale = 1.0;
-        CHECK(sc_render_visible_range(c, r, &v, &lo, &hi) == 1);
+        CHECK(sc_render_visible_percentiles(c, r, &v, 0, 100, &lo, &hi) == 1);
         CHECK_NEAR(lo, 0.0, 1e-6);
         CHECK_NEAR(hi, 1.0, 1e-6);
         CHECK(lo > -0.5);          /* not the nodata value of -1 */
 
         /* A window over the right-hand half starts well above zero. */
         v.cx = 56; v.scale = 0.25;
-        CHECK(sc_render_visible_range(c, r, &v, &lo, &hi) == 1);
+        CHECK(sc_render_visible_percentiles(c, r, &v, 0, 100, &lo, &hi) == 1);
         CHECK(lo > 0.5);
         CHECK(hi <= 1.0 + 1e-6);
 
@@ -2114,27 +2115,16 @@ static void test_render(void)
            alone rather than filled with something meaningless. */
         v.cx = -100000; v.cy = -100000; v.scale = 1.0;
         lo = hi = 12345.0;
-        CHECK(sc_render_visible_range(c, r, &v, &lo, &hi) == 0);
+        CHECK(sc_render_visible_percentiles(c, r, &v, 0, 100, &lo, &hi) == 0);
         CHECK(lo == 12345.0 && hi == 12345.0);
 
-        /* Percentiles.  The raster here is a clean ramp from 0 to 1, so the
-           2nd and 98th percentiles land near 0.02 and 0.98 -- which is the
+        /* Percentiles that clip.  The raster here is a clean ramp from 0 to
+           1, so the 2nd and 98th land near 0.02 and 0.98 -- which is the
            check that the clip is a clip and not a coincidence. */
         v.cx = 32; v.cy = 32; v.scale = 1.0;
         CHECK(sc_render_visible_percentiles(c, r, &v, 2, 98, &lo, &hi) == 1);
         CHECK(lo > 0.005 && lo < 0.06);
         CHECK(hi > 0.94 && hi < 0.995);
-
-        /* Asking for the whole range gives back the whole range, so the two
-           functions agree where they overlap. */
-        {
-            double flo, fhi, plo, phi;
-            CHECK(sc_render_visible_range(c, r, &v, &flo, &fhi) == 1);
-            CHECK(sc_render_visible_percentiles(c, r, &v, 0, 100, &plo, &phi)
-                  == 1);
-            CHECK_NEAR(plo, flo, 1e-6);
-            CHECK_NEAR(phi, fhi, 1e-6);
-        }
 
         /* Degenerate requests are clamped rather than indexing off the end. */
         CHECK(sc_render_visible_percentiles(c, r, &v, -10, 200, &lo, &hi) == 1);

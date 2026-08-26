@@ -228,7 +228,8 @@ int main(int argc, char **argv)
     o.bg[0] = 16; o.bg[1] = 16; o.bg[2] = 20;
     o.nodata_rgb[0] = 40; o.nodata_rgb[1] = 40; o.nodata_rgb[2] = 46;
 
-    if (autorange && !sc_render_visible_range(c, r, &v, &o.vmin, &o.vmax))
+    if (autorange &&
+        !sc_render_visible_percentiles(c, r, &v, 0, 100, &o.vmin, &o.vmax))
         fprintf(stderr, "rvbench: nothing visible to auto-scale\n");
 
     printf("%s  %lldx%lld %s  %d levels  tile %dx%d\n", r->name,

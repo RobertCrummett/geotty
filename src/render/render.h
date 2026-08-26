@@ -298,20 +298,18 @@ float sc_render_sample(sc_tilecache *tc, sc_raster *r, int level,
 int sc_render_sample_try(sc_tilecache *tc, sc_raster *r, int level,
                          int64_t lx, int64_t ly, float *out);
 
-/* Minimum and maximum of the samples the view covers, found on a coarse grid
-   rather than exhaustively: cheap enough for a keypress at any zoom.  Returns
-   1 if anything valid was visible, 0 otherwise (lo/hi untouched). */
-int sc_render_visible_range(sc_tilecache *tc, sc_raster *r, const sc_view *v,
-                            double *lo, double *hi);
-
-/* The same scan, but returning the values below which `plo` and `phi` percent
-   of what is visible falls.
+/* The values below which `plo` and `phi` percent of the samples the view
+   covers fall, found on a coarse grid rather than exhaustively: cheap
+   enough for a keypress at any zoom.  Returns 1 if anything valid was
+   visible, 0 otherwise (lo/hi untouched).
  *
  * Minimum and maximum are the wrong contrast for most real data: one hot
  * pixel, one unflagged spike, one edge artefact, and everything of interest
  * is squeezed into the middle two colours of the ramp.  Clipping a couple of
  * per cent off each end is what every GIS does by default and what makes a
- * radiometric survey legible.  Pass 0 and 100 to get the extremes back. */
+ * radiometric survey legible.  Pass 0 and 100 to get the extremes back --
+ * there used to be a second function for exactly that, duplicating most of
+ * this one, with rvbench as its only caller outside the tests. */
 int sc_render_visible_percentiles(sc_tilecache *tc, sc_raster *r,
                                   const sc_view *v, double plo, double phi,
                                   double *lo, double *hi);

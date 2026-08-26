@@ -272,53 +272,6 @@ int sc_render_visible_percentiles(sc_tilecache *tc, sc_raster *r,
     return 1;
 }
 
-int sc_render_visible_range(sc_tilecache *tc, sc_raster *r, const sc_view *v,
-                            double *lo, double *hi)
-{
-    const int level = sc_view_level(v, r->nlevels);
-    const double lscale = (double)((int64_t)1 << level);
-    const int N = 128;
-    double x0, y0, x1, y1, mn = 0, mx = 0;
-    int seen = 0;
-    lookup lk;
-
-    lookup_init(&lk);
-    sc_view_bounds(v, &x0, &y0, &x1, &y1);
-    x0 /= lscale; y0 /= lscale;
-    x1 /= lscale; y1 /= lscale;
-
-    for (int j = 0; j < N; j++) {
-        for (int i = 0; i < N; i++) {
-            double fx = x0 + (x1 - x0) * (i + 0.5) / N;
-            double fy = y0 + (y1 - y0) * (j + 0.5) / N;
-            int64_t lx = (int64_t)floor(fx), ly = (int64_t)floor(fy);
-            float value;
-
-            if (lx < 0 || ly < 0 || lx >= r->lw[level] || ly >= r->lh[level])
-                continue;
-            /* Same progressive lookup the renderer uses, so the range is
-               taken from the pixels actually on screen and the answer never
-               waits on disk. */
-            {
-                int shift;
-                const float *tile = resolve(&lk, tc, r, level, lx, ly, &shift);
-                if (!tile) continue;
-                value = tile[((ly >> shift) % r->tile_h) * r->tile_w +
-                             ((lx >> shift) % r->tile_w)];
-            }
-            if (sc_raster_is_nodata(r, value)) continue;
-            if (!seen)           { mn = mx = value; seen = 1; }
-            else if (value < mn) { mn = value; }
-            else if (value > mx) { mx = value; }
-        }
-    }
-    if (!seen) return 0;
-    if (mx <= mn) mx = mn + 1e-9;
-    *lo = mn;
-    *hi = mx;
-    return 1;
-}
-
 /* One sample, one colour: normalise into the table, clamp, invert.
  *
  * `!(t >= 0)` rather than `t < 0`, because NaN answers false to both of the

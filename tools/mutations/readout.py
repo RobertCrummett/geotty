@@ -45,10 +45,10 @@ MUTATIONS = [
     # from itself on 45% of readings, and it is one refactor away from
     # coming back.
     ('the readout resolves the sample its own way',
-     '        lx = sc_render_sample_at(ox, step_x, (int)floor(sxp));\n',
-     '        lx = (int64_t)floor(ox + floor(sxp) * step_x);\n'),
+     '    *lx = sc_render_sample_at(ox, sx, (int)floor(px));\n',
+     '    *lx = (int64_t)floor(ox + floor(px) * sx);\n'),
 
     ('the readout resolves the sample its own way in y',
-     '        ly = sc_render_sample_at(oy, step_y, (int)floor(syp));\n',
-     '        ly = (int64_t)floor(oy + floor(syp) * step_y);\n'),
+     '    *ly = sc_render_sample_at(oy, sy, (int)floor(py));\n',
+     '    *ly = (int64_t)floor(oy + floor(py) * sy);\n'),
 ]

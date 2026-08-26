@@ -1725,6 +1725,24 @@ static int word_key(const char *rest, const char *const *names,
     return 0;
 }
 
+/* "unknown colormap: virdis -- did you mean viridis?", and the backend
+   twin.  One function because the two blocks had drifted a word apart
+   already, and because the budget arithmetic -- what fits beside the
+   echoed name in a status line -- is exactly the kind of expression that
+   goes subtly wrong in a second copy. */
+static int unknown_name(sc_app *a, const char *kind, const char *typed,
+                        const char *const *names, int n, const char *more)
+{
+    char hint[160], shown[40];
+
+    elide(shown, sizeof shown, typed, 32);
+    status(a, "unknown %s: %s%s", kind, shown,
+           suggest(hint, sizeof hint, typed, names, n,
+                   78 - (int)sizeof "unknown : " - (int)strlen(kind)
+                      - (int)strlen(shown), more));
+    return -1;
+}
+
 /* The colour scale: which ramp, and what range of values it spans.
    Not every colour command -- :invert flips a ramp and :colors is
    about the terminal rather than the data -- so this is the four that
@@ -1751,16 +1769,11 @@ static int cmd_scale(sc_app *a, const char *verb, const char *rest)
 
         cm = sc_colormap_by_name(rest);
         if (!cm) {
-            char hint[160], shown[40];
             int nn;
             const char *const *names = cmap_names(&nn);
 
-            elide(shown, sizeof shown, rest, 32);
-            status(a, "unknown colormap: %s%s", shown,
-                   suggest(hint, sizeof hint, rest, names, nn,
-                           78 - (int)sizeof "unknown colormap: "
-                              - (int)strlen(shown), "(:h display)"));
-            return -1;
+            return unknown_name(a, "colormap", rest, names, nn,
+                                "(:h display)");
         }
         a->cmap = cm;
         a->dirty = 1;
@@ -1919,10 +1932,11 @@ static int cmd_move(sc_app *a, const char *verb, const char *rest)
         int    steps = 1;
 
         /* "zoom 4" is a scale; "zoom in 4" is four steps.  Both are the
-           obvious reading of what was typed, so both work. */
+           obvious reading of what was typed, so both work.  One sscanf:
+           it leaves `steps` alone when only the word matched, and steps
+           starts at 1, which is word_key's trick. */
         if (sscanf(rest, "%15s %d", what, &steps) >= 1 &&
             (strcmp(what, "in") == 0 || strcmp(what, "out") == 0)) {
-            if (sscanf(rest, "%15s %d", what, &steps) < 2) steps = 1;
             a->count = steps > 0 ? steps : 1;
             handle_char(a, what[1] == 'n' ? '=' : '-', 0);
             return 0;
@@ -2429,15 +2443,11 @@ static int cmd_session(sc_app *a, const char *verb, const char *rest)
         }
         g = sc_gfx_create(rest);
         if (!g) {
-            char hint[160], shown[40];
             int nn;
             const char *const *names = sc_gfx_names(&nn);
-            elide(shown, sizeof shown, rest, 32);
-            status(a, "unknown backend: %s%s", shown,
-                   suggest(hint, sizeof hint, rest, names, nn,
-                           78 - (int)sizeof "unknown backend: "
-                              - (int)strlen(shown), "(:h terminal)"));
-            return -1;
+
+            return unknown_name(a, "backend", rest, names, nn,
+                                "(:h terminal)");
         }
         /* Named, so the automatic choice stops overriding it -- including
            when a capability reply turns up later. */
