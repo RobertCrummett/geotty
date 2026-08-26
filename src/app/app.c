@@ -1878,7 +1878,19 @@ static int cmd_meta(sc_app *a, const char *verb, const char *rest)
         set_full_range(a);
         save_dataset(a);      /* the slot holds the new cache and range */
         a->dirty = 1;
-        status(a, "band %d of %d", want, a->raster->nbands);
+        /* Named where the file names it.  A radiometric survey has four
+           bands and "band 3 of 4" is not the question anybody has about
+           them; :info has always said `thorium` here and this said a
+           number, which is the wrong way round -- this is the command
+           somebody types to go and look. */
+        {
+            const char *nm = sc_raster_band_name(a->raster, want - 1);
+
+            if (nm && *nm)
+                status(a, "band %d of %d, %s", want, a->raster->nbands, nm);
+            else
+                status(a, "band %d of %d", want, a->raster->nbands);
+        }
         return 0;
     }
     return 1;

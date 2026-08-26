@@ -7092,12 +7092,143 @@ static void test_bare_switches_toggle(void)
     sc_app_close(&a);
 }
 
+/* Bands, named the way the file names them.
+ *
+ * The app suite had no dataset with more than one band, so every band path in
+ * it -- next, previous, the message, the per-band range -- ran against a
+ * raster that refuses the command outright.  An ERS pair is the cheapest
+ * multi-band fixture there is: a text header beside a flat binary file, and
+ * the header carries the channel names, which is the whole point here.
+ *
+ * "band 3 of 4" is not the question anybody has about a radiometric survey.
+ * :info has always answered `thorium`; :band answered a number, and it is
+ * the command somebody types in order to go and look. */
+#define BANDBASE "scintilla_test_bands"
+#define BANDHDR  BANDBASE ".ers"
+#define BANDW 8
+#define BANDH 6
+#define BANDN 4
+
+static void write_band_fixture(void)
+{
+    static const char *NAMES[BANDN] = { "potassium", "uranium",
+                                        "thorium", "total count" };
+    FILE *f = fopen(BANDHDR, "wb");
+    int   b, y, x;
+
+    if (!f) { CHECK(0); return; }
+    fprintf(f, "DatasetHeader Begin\n\tVersion\t\t= \"5.5\"\n"
+               "\tDataSetType\t= ERStorage\n\tDataType\t= Raster\n"
+               "\tByteOrder\t= LSBFirst\n\tRasterInfo Begin\n"
+               "\t\tCellType\t= IEEE4ByteReal\n"
+               "\t\tNrOfLines\t= %d\n\t\tNrOfCellsPerLine = %d\n"
+               "\t\tNrOfBands\t= %d\n", BANDH, BANDW, BANDN);
+    for (b = 0; b < BANDN; b++)
+        fprintf(f, "\t\tBandId Begin\n\t\t\tValue\t= \"%s\"\n"
+                   "\t\tBandId End\n", NAMES[b]);
+    fprintf(f, "\tRasterInfo End\nDatasetHeader End\n");
+    fclose(f);
+
+    /* Band interleaved by line, and a value that says which band it came
+       from as well as where: a reader that returns band 0 for all four
+       would otherwise pass. */
+    f = fopen(BANDBASE, "wb");
+    if (!f) { CHECK(0); return; }
+    for (y = 0; y < BANDH; y++)
+        for (b = 0; b < BANDN; b++)
+            for (x = 0; x < BANDW; x++) {
+                float v = (float)(b * 1000 + y * 10 + x);
+                fwrite(&v, sizeof v, 1, f);
+            }
+    fclose(f);
+}
+
+static void test_bands_are_named(void)
+{
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = { 0 };
+
+    sc_test_group("bands, named the way the file names them");
+
+    write_band_fixture();
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.path = BANDHDR;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+        printf("  the band fixture would not open: %s\n", err);
+        CHECK(0);
+        goto done;
+    }
+    CHECK(a.raster->nbands == BANDN);
+
+    CHECK(sc_app_command(&a, "band 3") == 0);
+    if (!strstr(a.status, "thorium"))
+        printf("  :band 3 said \"%s\"\n", a.status);
+    CHECK(strstr(a.status, "thorium") != NULL);
+    CHECK(strstr(a.status, "3 of 4") != NULL);
+
+    /* next and previous wrap, and each says where it landed. */
+    CHECK(sc_app_command(&a, "band next") == 0);
+    CHECK(strstr(a.status, "total count") != NULL);
+    CHECK(sc_app_command(&a, "band next") == 0);
+    CHECK(strstr(a.status, "potassium") != NULL);      /* wrapped */
+    CHECK(sc_app_command(&a, "band prev") == 0);
+    CHECK(strstr(a.status, "total count") != NULL);
+
+    /* And the samples follow the band, not just the message.  The fixture
+       stores band*1000 + row*10 + column, so the first sample of band 2 is
+       1000 and of band 1 is nothing -- a reader that served band 0 for all
+       four would answer 0 twice. */
+    {
+        float *tile = sc_xmalloc((size_t)a.raster->tile_w *
+                                 a.raster->tile_h * sizeof *tile);
+
+        const float *cached;
+
+        CHECK(sc_app_command(&a, "band 1") == 0);
+        CHECK(strstr(a.status, "potassium") != NULL);
+        CHECK(sc_raster_read_tile(a.raster, 0, 0, 0, tile) == 0);
+        CHECK(tile[0] == 0.0f);
+        /* Through the cache as well, and before the change rather than
+           after: a frame is drawn from the cache, and a cache kept across a
+           band change is full of the band that was there before.  Reading it
+           here is what makes that observable at all. */
+        cached = sc_cache_get(a.cache, 0, 0, 0);
+        CHECK(cached != NULL && cached[0] == 0.0f);
+
+        CHECK(sc_app_command(&a, "band 2") == 0);
+        CHECK(strstr(a.status, "uranium") != NULL);
+        CHECK(sc_raster_read_tile(a.raster, 0, 0, 0, tile) == 0);
+        CHECK(tile[0] == 1000.0f);
+        CHECK(tile[1] == 1001.0f);           /* and the column follows too */
+        cached = sc_cache_get(a.cache, 0, 0, 0);
+        if (cached && cached[0] != 1000.0f)
+            printf("  the cache still held band %d\n",
+                   (int)(cached[0] / 1000) + 1);
+        CHECK(cached != NULL && cached[0] == 1000.0f);
+        free(tile);
+    }
+
+    sc_app_close(&a);
+done:
+    sc_file_remove(BANDHDR);
+    sc_file_remove(BANDBASE);
+}
+
 void sc_tests_interaction(void)
 {
     write_ramp(TMPFILE, 256, 256);
 
     test_file_changes_under_the_viewer();
     test_bare_switches_toggle();
+    test_bands_are_named();
     test_datasets();
     test_first_layout();
     test_backend_choice();
