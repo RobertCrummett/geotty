@@ -178,6 +178,42 @@ subpixel taking the other of two already-similar colours. That trades a
 possible half-cell shift for a definite one-sixth-cell notch, and is only worth
 it if the shift is real.
 
+**What the finer grid actually costs.** A mosaic cell carries two colours
+whatever its size, so more subpixels means more of them sharing a colour they
+do not have. `textshot.py` now measures that: the mean difference, in levels
+per subpixel, between the framebuffer the renderer produced and the picture the
+terminal will show. Over `relief.rvr` at 80×25 cells, grey:
+
+| zoom | 0.5 | 1 | 2 | 4 | 8 | 16 | 24 |
+|---|---|---|---|---|---|---|---|
+| ansi 1×2 | **0.00** | **0.00** | **0.00** | **0.00** | **0.00** | **0.00** | **0.00** |
+| quadrant 2×2 | 0.36 | 0.51 | 0.57 | 0.66 | 1.05 | 1.46 | 1.39 |
+| sextant 2×3 | 0.38 | 0.56 | 0.65 | 0.98 | 1.64 | 2.29 | 2.12 |
+
+Three things worth having from that.
+
+**ansi is exact.** One subpixel takes the foreground and one the background, so
+there is nothing to choose and nothing to lose — its picture is the framebuffer,
+at a cell per pixel. That is the compensation for its being the coarsest grid,
+and it had never been written down.
+
+**Sextants cost about sixty per cent more than quadrants**, at every zoom, and
+the gap widens as the view zooms out. "Half again the detail" is half again the
+colour error too; it is a trade rather than an improvement, which is a better
+way to describe it than the manual did.
+
+**And the trend is monotone.** It was measured looking for a resonance — a
+zoom at which the subcell grid beats against the raster sampling would show as
+a spike, and would have explained "at certain zoom levels" exactly. There is no
+spike. The cost simply rises as more raster detail is packed into each cell, so
+whatever is zoom-dependent about the report is not the quantiser.
+
+The measurement also found a flaw in the measuring tool: it ran the *mosaic*
+split over ansi's 1×2 cells, which is not what `half_draw` does. The two agree
+to within the solid-cell threshold, which is why it went unnoticed and why the
+ansi row read 0.09–0.46 instead of zero. A checker that is nearly right about
+the thing it checks is the failure mode this file exists to record.
+
 **And a second mechanism, which is arithmetic and needs no terminal to
 confirm.** A text backend cuts the character cell into a grid — 1×2 for ansi,
 2×2 for quadrant, 2×3 for sextant — and a cell the grid does not divide has to

@@ -28,9 +28,17 @@ With -o it also writes the picture as the terminal would show it, each cell
 expanded back to its subpixels in the two colours the split chose, so the
 speckle can be looked at as well as counted.
 
-The split is transcribed from split_cell() in src/terminal/gfx_text.c and has
-to stay in step with it; test_sextant covers the C side, and the anchor values
-this prints for the shipped frames are recorded in docs/TESTING.md.
+Two backends, two rules, and this has to use the right one for the grid it is
+given.  The mosaic backends -- quadrant at 2x2 and sextant at 2x3 -- partition
+a cell into two colour groups with split_cell().  The half-block backend does
+not: at 1x2 there is one subpixel for the foreground and one for the
+background, so both are exact and there is nothing to choose.  Running the
+mosaic split over a 1x2 cell gives nearly the same answer, which is why it went
+unnoticed, and "nearly" is not what a checker is for.
+
+The rules are transcribed from src/terminal/gfx_text.c and have to stay in step
+with it; test_sextant and the backend tests cover the C side, and the anchor
+values this prints for the shipped frames are recorded in docs/TESTING.md.
 """
 import struct
 import sys
@@ -92,6 +100,19 @@ def lum(p):
     return 2126 * p[0] + 7152 * p[1] + 722 * p[2]
 
 
+def half_cell(px):
+    """gfx_text.c half_draw, which is not a split at all.
+
+    Two subpixels, one glyph: the top takes the foreground and the bottom the
+    background, both exactly.  Equal halves need no glyph and draw as a space
+    on that background, which is why mask 0 means solid here too.
+    """
+    top, bot = px[0], px[1]
+    if top == bot:
+        return 0, (0, 0, 0), bot
+    return 1, top, bot
+
+
 def split_cell(px):
     """gfx_text.c split_cell: returns (mask, fg, bg).  mask 0 means solid."""
     far, ia, ib = -1, 0, 0
@@ -142,7 +163,8 @@ def main():
         for cx in range(cols):
             px = [img[cy * sh + sy][cx * sw + sx]
                   for sy in range(sh) for sx in range(sw)]
-            line.append(split_cell(px))
+            line.append(half_cell(px) if (sw, sh) == (1, 2)
+                        else split_cell(px))
         grid.append(line)
 
     solid = sum(1 for r in grid for c in r if c[0] == 0)
@@ -154,12 +176,32 @@ def main():
                 flipped += 1
             elif y and (grid[y - 1][x][0] == 0) != me:
                 flipped += 1
+    # How much the two colours per cell cost.  The framebuffer is what the
+    # renderer produced; the grid above is what the terminal will show.  The
+    # mean absolute difference between them is the price of the quantisation,
+    # and it is the number that should move with zoom if the subcell grid is
+    # beating against the raster sampling.
+    err = emax = 0
+    for cy in range(rows):
+        for cx in range(cols):
+            mask, fg, bg = grid[cy][cx]
+            for i in range(sw * sh):
+                want = img[cy * sh + i // sw][cx * sw + i % sw]
+                got = fg if (mask >> i) & 1 else bg
+                d = max(abs(want[k] - got[k]) for k in range(3))
+                err += d
+                if d > emax:
+                    emax = d
+    npx = cols * rows * sw * sh
+
     n = cols * rows
     print('%dx%d cells  solid %5.1f%%  split %5.1f%%  flipped %5.1f%%  '
           'glyphs %d/%d'
           % (cols, rows, 100.0 * solid / n, 100.0 * (n - solid) / n,
              100.0 * flipped / n,
              len({c[0] for r in grid for c in r}), 1 << (sw * sh)))
+    print('  quantisation cost: mean %.2f levels per subpixel, worst %d'
+          % (err / npx, emax))
 
     # How much of the picture is drawn from a different Unicode block.
     #
