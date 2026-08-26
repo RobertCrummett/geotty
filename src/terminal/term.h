@@ -177,6 +177,18 @@ int  sc_term_color_index(const uint8_t rgb[3]);
  * what the marker is for. */
 void sc_term_put_clipped(sc_buf *b, const char *s, int cols);
 
+/* How many columns that would take, by the same rule: one character, one
+   column.  Here rather than counted again at the caller, because a caller
+   that measures a string differently from the way it is written puts the
+   cursor somewhere the text is not. */
+int sc_term_columns(const char *s);
+
+/* The cursor, which is hidden for the whole session except where somebody
+   is typing.  A caret is not decoration there: the command line can have a
+   completion's answer written after it, and without a cursor there is
+   nothing to say where what you typed ends and what rv suggested begins. */
+void sc_term_cursor(sc_buf *b, int show);
+
 /* What that entry actually looks like.  The inverse of the map above, so a
    test can ask the question that matters -- how far from what was asked for
    is what will be shown -- rather than which entry happened to be chosen. */

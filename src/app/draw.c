@@ -1326,6 +1326,31 @@ static void draw_status(sc_app *a, sc_buf *out)
     sc_term_reset_style(out);
     sc_term_clear_line(out);
     sc_term_put_clipped(out, line, a->term.cols);
+
+    /* A caret where the next character will land, and only while there is
+       one to land.
+     *
+     * The cursor is hidden for the whole session, which is right for a
+     * picture and wrong for a prompt: the row can carry a completion's
+     * answer written after the line, and with nothing marking the end of
+     * the typed text the two read as one string.  Shown here rather than
+     * on entering the mode because this is the last thing written in a
+     * frame, so the cursor is left where it is put instead of wherever
+     * the next escape happens to end.
+     *
+     * One past the colon and the text, measured the way the text was
+     * written, and clamped to the window: a line longer than the screen
+     * is clipped with a marker and the caret belongs on the marker rather
+     * than off the edge. */
+    if (a->cmd_mode) {
+        int col = 2 + sc_term_columns(a->cmdline);
+
+        if (col > a->term.cols) col = a->term.cols;
+        sc_term_move(out, a->term.rows, col);
+        sc_term_cursor(out, 1);
+    } else {
+        sc_term_cursor(out, 0);
+    }
 }
 
 /* ------------------------------------------------------------ metadata */

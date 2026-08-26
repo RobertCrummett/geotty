@@ -498,6 +498,27 @@ int sc_term_color_index(const uint8_t rgb[3])
     return g_depth == SC_COLOR_16 ? nearest_16(rgb) : nearest_256(rgb);
 }
 
+int sc_term_columns(const char *s)
+{
+    const unsigned char *p = (const unsigned char *)s;
+    int n = 0;
+
+    if (!s) return 0;
+    /* Lead bytes only, which is put_clipped's rule stated once: a
+       continuation byte is part of the character before it and is not a
+       column of its own. */
+    while (*p) {
+        if ((*p & 0xc0) != 0x80) n++;
+        p++;
+    }
+    return n;
+}
+
+void sc_term_cursor(sc_buf *b, int show)
+{
+    sc_buf_append(b, show ? "\x1b[?25h" : "\x1b[?25l", 6);
+}
+
 void sc_term_put_clipped(sc_buf *b, const char *s, int cols)
 {
     const unsigned char *p = (const unsigned char *)s;

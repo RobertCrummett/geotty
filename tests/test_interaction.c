@@ -7797,6 +7797,16 @@ static void test_clipping(void)
     sc_term_put_clipped(&b, "hello", 0);
     CHECK(b.len == 0);
 
+    /* And the same rule read the other way round.  The caret on the
+       command line has to land where the text was written, so what
+       measures the text and what writes it have to agree that one
+       character is one column -- which is not one byte. */
+    CHECK(sc_term_columns("hello") == 5);
+    CHECK(sc_term_columns("") == 0);
+    CHECK(sc_term_columns(NULL) == 0);
+    CHECK(strlen("sur\xc3\xa9.rvr") == 9);
+    CHECK(sc_term_columns("sur\xc3\xa9.rvr") == 8);
+
     /* The reason this exists.  "sur\xc3\xa9.rvr" is nine bytes and eight
        characters; clipping to eight columns must keep all eight, and clipping
        to four must not leave half of the two-byte one behind. */
@@ -9794,6 +9804,50 @@ static void test_layer_mode(void)
     keys(&a, "r");
     CHECK(a.mode == SC_MODE_MOVE);
     CHECK(strstr(a.status, "whole stack") != NULL);
+    sc_app_close(&a);
+}
+
+/* Tab's answer belongs to the line it was asked about.
+ *
+ * The list of names a prefix could still become was written to the status
+ * and left there while the line went on changing underneath it: `:b` and
+ * Tab offered five commands, and typing `ar` left all five sitting beside
+ * `:bar`, three of which it could no longer be.  A stale answer is worse
+ * than none, because it reads as a current one.
+ */
+static void test_completion_answer_is_not_stale(void)
+{
+    sc_app a;
+
+    sc_test_group("a completion's answer goes stale");
+
+    write_ramp(TMPFILE, 64, 64);
+    if (open_app(&a) != 0) return;
+
+    /* An ambiguous prefix: the answer names what it could be. */
+    keys(&a, ":b\t");
+    CHECK(strcmp(a.cmdline, "b") == 0);
+    CHECK(strstr(a.status, "bar") != NULL);
+    CHECK(strstr(a.status, "band") != NULL);
+
+    /* One more character and the answer is about a line that has gone. */
+    keys(&a, "a");
+    CHECK(strcmp(a.cmdline, "ba") == 0);
+    CHECK(a.status[0] == 0);
+
+    /* Backspace is an edit too, and leaves no answer behind either. */
+    keys(&a, "\t");
+    CHECK(strstr(a.status, "bar") != NULL);
+    keys(&a, "\x7f");
+    CHECK(a.status[0] == 0);
+
+    /* And the next Tab writes a fresh one, so nothing has been lost --
+       only the claim that an old one still applies. */
+    keys(&a, "\t");
+    CHECK(a.status[0] != 0);
+
+    keys(&a, "\x1b");
+    sc_app_idle(&a);
     sc_app_close(&a);
 }
 
@@ -13846,6 +13900,7 @@ void sc_tests_interaction(void)
     test_session_keeps_the_drawing();
     test_switch_grammar();
     test_readout_names_the_line();
+    test_completion_answer_is_not_stale();
     test_path_completion();
     test_quit_guards_the_session();
     test_ternary();

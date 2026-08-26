@@ -6,6 +6,15 @@ selected, and only then what is under the cursor.
 """
 SOURCE = 'src/app/draw.c'
 MUTATIONS = [
+    ('the caret left wherever the frame ended',
+     '''        sc_term_move(out, a->term.rows, col);
+        sc_term_cursor(out, 1);''',
+     '        sc_term_cursor(out, 1);'),
+
+    ('the caret measured in bytes, so an accent moves it',
+     'int col = 2 + sc_term_columns(a->cmdline);',
+     'int col = 2 + (int)strlen(a->cmdline);'),
+
     ('the message hidden behind the line it answers',
      '''        if (a->status[0])
             snprintf(out, (size_t)outsz, ":%s  %s", a->cmdline, a->status);
@@ -33,9 +42,14 @@ MUTATIONS = [
         return;
     }
     if (0) {'''),
+    # Quoted with the comment under it: draw_status grew an "if
+    # (a->cmd_mode)" of its own when the caret arrived, and a mutation has
+    # to name exactly one place.
     ('a selection outranks the command being typed',
-     '''    if (a->cmd_mode) {''',
-     '''    if (a->cmd_mode && !SC_SELECTING(a)) {'''),
+     '''    if (a->cmd_mode) {
+        /* The message beside the line''',
+     '''    if (a->cmd_mode && !SC_SELECTING(a)) {
+        /* The message beside the line'''),
     ('the region loses its statistics rather than its ground extent',
      '''    field_add(&fs, 1, "-- REGION --");
     field_add(&fs, 2, "%s", dims);''',
