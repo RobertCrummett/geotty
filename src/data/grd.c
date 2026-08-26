@@ -185,7 +185,7 @@ static int load_block(const grd_impl *im, int b, uint8_t *comp, uint8_t *out,
     if (len < 16) return -1;
     if (sc_file_pread(im->f, comp, len, at) != 0) return -1;
     if (memcmp(comp, SENTINEL, sizeof SENTINEL) != 0) return -1;
-    return sc_inflate_zlib_padded(comp + 16, len - 16, out, want) ==
+    return sc_inflate_zlib(comp + 16, len - 16, out, want) ==
            (int64_t)want ? 0 : -1;
 }
 

@@ -20,7 +20,7 @@
         int64_t  n = zlib_wrapped                                             \
                          ? sc_inflate_zlib(name##_IN, sizeof name##_IN,       \
                                            buf, cap)                          \
-                         : sc_inflate(name##_IN, sizeof name##_IN, buf, cap); \
+                         : sc_inflate(name##_IN, sizeof name##_IN, buf, cap, NULL); \
         CHECK(n == (int64_t)cap);                                             \
         if (n == (int64_t)cap)                                                \
             CHECK(memcmp(buf, name##_OUT, cap) == 0);                         \
@@ -92,15 +92,154 @@ static void test_inflate_refuses_nonsense(void)
 
     /* Empty and near-empty input. */
     CHECK(sc_inflate_zlib(Z_TEXT_IN, 0, buf, sizeof buf) < 0);
-    CHECK(sc_inflate(Z_TEXT_IN, 0, buf, sizeof buf) < 0);
+    CHECK(sc_inflate(Z_TEXT_IN, 0, buf, sizeof buf, NULL) < 0);
     CHECK(sc_inflate_zlib(Z_TEXT_IN, 5, buf, sizeof buf) < 0);
 
     /* A reserved block type, in an otherwise valid first byte: final block,
        type 3. */
     {
         static const uint8_t bad[] = { 0x07, 0x00, 0x00, 0x00 };
-        CHECK(sc_inflate(bad, sizeof bad, buf, sizeof buf) < 0);
+        CHECK(sc_inflate(bad, sizeof bad, buf, sizeof buf, NULL) < 0);
     }
+}
+
+/* Building a stream by hand, which the checked-in fixtures cannot do: every
+   one of them is well-formed, and refusing the ones that are not is half of
+   what a decoder is for.
+ *
+   Two header bytes that agree.  The check bits are the whole point of this
+   helper: flipping a bit in byte 0 or byte 1 of a real stream also breaks
+   that sum, so a test that does so cannot say which guard refused the
+   result -- which is how the compression-method and preset-dictionary checks
+   came to look tested while measuring nothing.  Deleting either of them left
+   the suite green. */
+static void zlib_header(uint8_t *p, int cmf, int fdict)
+{
+    int flg;
+
+    for (flg = 0; flg < 256; flg++) {
+        if (!!(flg & 0x20) != !!fdict) continue;
+        if ((((unsigned)cmf << 8) | (unsigned)flg) % 31u == 0) break;
+    }
+    CHECK(flg < 256);
+    p[0] = (uint8_t)cmf;
+    p[1] = (uint8_t)flg;
+}
+
+/* `n` bytes as stored deflate blocks of at most `blk` each, wrapped in zlib
+   with a correct Adler-32.  Returns the length written. */
+static size_t stored_zlib(uint8_t *out, const uint8_t *data, size_t n,
+                          size_t blk)
+{
+    size_t   at = 2, done = 0;
+    uint32_t ad;
+
+    zlib_header(out, 0x78, 0);
+    do {
+        size_t take = n - done < blk ? n - done : blk;
+
+        out[at++] = (uint8_t)(done + take == n ? 1 : 0);   /* BFINAL, stored */
+        out[at++] = (uint8_t)(take & 0xff);
+        out[at++] = (uint8_t)(take >> 8);
+        out[at++] = (uint8_t)(~take & 0xff);
+        out[at++] = (uint8_t)((~take >> 8) & 0xff);
+        memcpy(out + at, data + done, take);
+        at += take;
+        done += take;
+    } while (done < n);
+
+    ad = sc_adler32(data, n);
+    out[at++] = (uint8_t)(ad >> 24);
+    out[at++] = (uint8_t)(ad >> 16);
+    out[at++] = (uint8_t)(ad >> 8);
+    out[at++] = (uint8_t)ad;
+    return at;
+}
+
+/* The stored form, and the header, which the fixtures reach only by accident.
+ *
+ * Seven guards in inflate.c could be deleted with the suite still green: the
+ * stored length complement, the two stored bounds checks, the multi-block
+ * loop, the compression method, the preset-dictionary bit, and the check that
+ * the Adler-32 lies inside the buffer.  Four of those are memory safety.
+ * They were not missing tests so much as missing a fixture that is wrong on
+ * purpose, in one respect at a time. */
+static void test_inflate_refuses_bad_stored_blocks(void)
+{
+    enum { DATA = 300, BLK = 128 };
+    uint8_t data[DATA], z[512], out[512];
+    size_t  n, i;
+
+    for (i = 0; i < DATA; i++) data[i] = (uint8_t)(i * 7 + 3);
+
+    /* The good case first, or none of the refusals below means anything --
+       and deliberately more than one block, so that a decoder stopping at
+       the first returns a third of the data.  Every stored fixture checked
+       in is one block long, which is why nothing noticed. */
+    CHECK(DATA > BLK * 2);
+    n = stored_zlib(z, data, DATA, BLK);
+    CHECK(sc_inflate_zlib(z, n, out, sizeof out) == (int64_t)DATA);
+    CHECK(memcmp(out, data, DATA) == 0);
+
+    /* The length and its complement must agree.  It is the only integrity a
+       stored block has. */
+    n = stored_zlib(z, data, DATA, BLK);
+    z[5] ^= 0xff;                                    /* NLEN, low byte */
+    CHECK(sc_inflate_zlib(z, n, out, sizeof out) < 0);
+
+    /* A length that runs off the end of the input -- and only the input.
+       Getting this one to measure anything took three tries and both of the
+       failures are worth keeping.  65535 was the obvious number and it also
+       overruns the *destination*, so that check refuses it first and the
+       input check could be deleted with the test still passing.  400 fits in
+       `out` and not in the stream -- and still measured nothing, because a
+       stack array of 512 bytes has room for the read: going past `b.len` is
+       not going past the allocation, so neither the result nor the address
+       sanitiser could tell.  The buffer has to be exactly the size of the
+       stream before the overrun is an overrun. */
+    {
+        uint8_t *tight;
+
+        n = stored_zlib(z, data, DATA, BLK);
+        tight = malloc(n);
+        memcpy(tight, z, n);
+        tight[3] = 0x90; tight[4] = 0x01;            /* LEN  = 400     */
+        tight[5] = 0x6f; tight[6] = 0xfe;            /* NLEN agrees    */
+        CHECK(400 < (int)sizeof out && 400 > (int)n);
+        CHECK(sc_inflate_zlib(tight, n, out, sizeof out) < 0);
+        free(tight);
+    }
+
+    /* And one that would run off the end of the destination. */
+    n = stored_zlib(z, data, DATA, BLK);
+    CHECK(sc_inflate_zlib(z, n, out, 10) < 0);
+
+    /* The checksum has to be inside the buffer.  Two bytes short of it is a
+       truncated stream, not four bytes to be read from past the end. */
+    n = stored_zlib(z, data, DATA, BLK);
+    CHECK(sc_inflate_zlib(z, n - 2, out, sizeof out) < 0);
+
+    /* A compression method that is not deflate, with header bytes that still
+       agree, so this is the only reason to refuse it. */
+    n = stored_zlib(z, data, DATA, BLK);
+    zlib_header(z, 0x77, 0);
+    CHECK(sc_inflate_zlib(z, n, out, sizeof out) < 0);
+
+    /* A window larger than 32K, likewise. */
+    n = stored_zlib(z, data, DATA, BLK);
+    zlib_header(z, 0x88, 0);
+    CHECK(sc_inflate_zlib(z, n, out, sizeof out) < 0);
+
+    /* And a preset dictionary, which we do not have and cannot get. */
+    n = stored_zlib(z, data, DATA, BLK);
+    zlib_header(z, 0x78, 1);
+    CHECK(sc_inflate_zlib(z, n, out, sizeof out) < 0);
+
+    /* The header the helper builds really is acceptable, or every check
+       above passes because the header was wrong rather than the thing it
+       names. */
+    n = stored_zlib(z, data, DATA, BLK);
+    CHECK(sc_inflate_zlib(z, n, out, sizeof out) == (int64_t)DATA);
 }
 
 static void test_adler32(void)
@@ -118,5 +257,6 @@ void sc_tests_inflate(void)
     sc_test_group("inflate");
     test_inflate_streams();
     test_inflate_refuses_nonsense();
+    test_inflate_refuses_bad_stored_blocks();
     test_adler32();
 }

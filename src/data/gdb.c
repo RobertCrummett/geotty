@@ -736,7 +736,7 @@ static double *read_block(gdb *g, const gdb_block *b, int64_t *n_out)
         if (b->scheme == SCHEME_ZLIB) {
             /* The padded form: the block is longer than the stream in it,
                so the checksum is not at the end of the buffer. */
-            if (sc_inflate_zlib_padded(comp, (size_t)b->payload_len, raw,
+            if (sc_inflate_zlib(comp, (size_t)b->payload_len, raw,
                                        (size_t)unc) < need) {
                 free(comp); free(raw);
                 return NULL;

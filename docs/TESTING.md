@@ -72,6 +72,7 @@ caught the first time each file was mutated:
 | `data/grd.c` | 8 | 8 | 8 |
 | `data/tilecache.c` | 5 | 3 | 3, and 2 that should survive |
 | `util/png.c` | 9 | 9 | 9 |
+| `util/inflate.c` | 13 | 5 | 12, and 1 the sanitiser catches |
 
 The GeoTIFF reader was the worst of them and for two reasons that are worth
 naming, because they are the two ways a suite ends up not testing something:
@@ -184,6 +185,46 @@ sextants there without refusing the backend if it is asked for. And contours
 at a fine interval turn a text backend into noise, because a one-subpixel
 line cannot be drawn on a 2x3 grid; that is zoom-dependent, which fits the
 report, and it is not specific to sextants.
+
+### Three tries to write one overrun
+
+`util/inflate.c` is the decoder every compressed raster arrives through -- a
+GeoTIFF strip, a Geosoft channel and a Geosoft grid are all zlib -- and eight
+of its thirteen guards could be deleted with the suite green. Not because
+nothing tested them, but because every fixture was well-formed: the streams
+are compressed by zlib and checked in, and refusing a malformed one is half
+of what a decoder is for. `test_inflate_refuses_bad_stored_blocks` builds
+streams by hand instead, wrong in one respect at a time.
+
+Two of the eight were **assertions that could not fail**, of the kind this
+file already catalogues. The suite did check that a bad compression method
+and a claimed preset dictionary are refused -- by flipping bits in bytes 0
+and 1 of a good stream. But those two bytes carry a check value that must be
+a multiple of 31, so flipping a bit in either breaks *that* as well, and the
+header check refuses the stream before the guard under test is reached.
+Deleting the compression-method check changed nothing. The helper now
+computes header bytes that agree, so each guard is the only reason the stream
+is refused.
+
+The last one took three attempts, and both failures are worth more than the
+test:
+
+1. `LEN = 65535`, to run off the end of the input. It also runs off the end
+   of the **destination**, and that check comes first, so the input check
+   could still be deleted.
+2. `LEN = 400`, which fits the destination and not the stream. Still nothing
+   -- from either the result or the address sanitiser. The stream lived in a
+   512-byte stack array, so reading past `b.len` was not reading past the
+   allocation. A logical bound is invisible to a tool that watches
+   allocations.
+3. The same stream copied into a `malloc(n)` of exactly its length. Now
+   removing the guard is a heap-buffer-overflow and the sanitiser says so.
+
+Even then it survives a plain run, and is written down as an expected
+survivor for that reason: reading past the stream produces garbage, the
+Adler-32 rejects the garbage, and the answer is -1 either way. Only the
+allocation boundary knows the difference. `tools\check.ps1 -Asan` is where
+that guard is tested; nothing else can see it.
 
 ### The one file that was already covered
 

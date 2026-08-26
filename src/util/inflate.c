@@ -273,8 +273,8 @@ static int dynamic_tables(bitreader *b, huff *lit, huff *dist)
     return 0;
 }
 
-int64_t sc_inflate_used(const void *src, size_t srclen, void *dst,
-                        size_t dstcap, size_t *used)
+int64_t sc_inflate(const void *src, size_t srclen, void *dst,
+                   size_t dstcap, size_t *used)
 {
     bitreader b;
     outbuf    o;
@@ -335,11 +335,6 @@ int64_t sc_inflate_used(const void *src, size_t srclen, void *dst,
     return (int64_t)o.len;
 }
 
-int64_t sc_inflate(const void *src, size_t srclen, void *dst, size_t dstcap)
-{
-    return sc_inflate_used(src, srclen, dst, dstcap, NULL);
-}
-
 uint32_t sc_adler32(const void *data, size_t n)
 {
     const uint8_t *p = data;
@@ -355,12 +350,27 @@ uint32_t sc_adler32(const void *data, size_t n)
     return (b << 16) | a;
 }
 
+/* A zlib stream: two header bytes, the deflate data, and an Adler-32.
+ *
+ * The end of the stream is found rather than assumed to be four bytes short
+ * of the end of the buffer.  It is the same place whenever the caller has
+ * handed over exactly the stream -- a GeoTIFF strip does -- and it is the
+ * only workable answer when the caller has not: a Geosoft database hands
+ * over a whole padded block, with the compressed data stopping somewhere
+ * inside it.  This was two functions until the second turned out to answer
+ * the first's question as well.
+ *
+ * The checksum is worth finding rather than skipping.  Silently accepting a
+ * corrupt channel is how wrong numbers end up on screen looking exactly like
+ * right ones. */
 int64_t sc_inflate_zlib(const void *src, size_t srclen, void *dst,
                         size_t dstcap)
 {
     const uint8_t *p = src;
     int64_t        n;
     uint32_t       want;
+
+    size_t used = 0;
 
     if (srclen < 6) return -1;
     /* CM must be 8 (deflate), the window must be no larger than 32K, the two
@@ -371,39 +381,7 @@ int64_t sc_inflate_zlib(const void *src, size_t srclen, void *dst,
     if (((uint32_t)p[0] << 8 | p[1]) % 31u != 0) return -1;
     if (p[1] & 0x20) return -1;
 
-    n = sc_inflate(p + 2, srclen - 2 - 4, dst, dstcap);
-    if (n < 0) return -1;
-
-    want = ((uint32_t)p[srclen - 4] << 24) | ((uint32_t)p[srclen - 3] << 16) |
-           ((uint32_t)p[srclen - 2] << 8) | (uint32_t)p[srclen - 1];
-    if (sc_adler32(dst, (size_t)n) != want) return -1;
-    return n;
-}
-
-/* The same, for a stream that does not end where the buffer does.
- *
- * A GeoTIFF hands over exactly the bytes of its stream, so sc_inflate_zlib
- * can read the checksum off the end of the buffer.  A Geosoft database hands
- * over the whole block, which is padded, so the checksum is four bytes after
- * wherever the compressed data happens to stop.  Finding that point is the
- * only difference, and it is worth finding rather than skipping the check:
- * silently ignoring a corrupt channel is how wrong numbers end up on screen
- * looking exactly like right ones. */
-int64_t sc_inflate_zlib_padded(const void *src, size_t srclen, void *dst,
-                               size_t dstcap)
-{
-    const uint8_t *p = src;
-    size_t         used = 0;
-    int64_t        n;
-    uint32_t       want;
-
-    if (srclen < 6) return -1;
-    if ((p[0] & 0x0f) != 8) return -1;
-    if ((p[0] >> 4) > 7) return -1;
-    if (((uint32_t)p[0] << 8 | p[1]) % 31u != 0) return -1;
-    if (p[1] & 0x20) return -1;
-
-    n = sc_inflate_used(p + 2, srclen - 2, dst, dstcap, &used);
+    n = sc_inflate(p + 2, srclen - 2, dst, dstcap, &used);
     if (n < 0) return -1;
     if (2 + used + 4 > srclen) return -1;
 
