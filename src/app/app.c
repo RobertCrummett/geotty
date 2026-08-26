@@ -8,6 +8,7 @@
 
 #include "app/help.h"
 #include "app/internal.h"
+#include "data/vector.h"
 #include "platform/platform.h"
 #include "util/log.h"
 #include "util/util.h"
@@ -282,8 +283,19 @@ static void auto_range(sc_app *a, double plo, double phi)
         return;
     }
 
-    if (!sc_render_visible_percentiles(a->cache, a->raster, &a->view,
-                                       plo, phi, &lo, &hi)) {
+    /* A vector dataset has no tiles to resample, so the readings inside the
+       window are measured instead.  Same percentiles, same key: without this
+       `a` was silently a no-op on a survey, which is the one dataset where
+       stretching to what is on screen matters most -- one hot line otherwise
+       sets the range for the whole flight. */
+    if (sc_raster_vector(a->raster)) {
+        if (!sc_render_vector_percentiles(a->raster, &a->view, plo, phi,
+                                          &lo, &hi)) {
+            status(a, "auto: no readings on screen to measure");
+            return;
+        }
+    } else if (!sc_render_visible_percentiles(a->cache, a->raster, &a->view,
+                                              plo, phi, &lo, &hi)) {
         status(a, a->pending ? "auto: still loading" : "auto: nothing visible");
         return;
     }
@@ -3280,6 +3292,15 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
     }
 
     sc_term_defaults(&a->term);
+    /* --cell here as well as in sc_app_attach_terminal, because a headless
+       run never attaches one.  It was applied only there, so `--cell 9x21`
+       was accepted, documented as overriding the terminal's answer, and
+       silently ignored by every --print and --render -- which are the runs a
+       script makes, and the ones where there is no terminal to have asked.
+       Both calls are needed: sc_term_init resets the cell, so the answer has
+       to be given again after it. */
+    if (cfg->cell_w > 0 && cfg->cell_h > 0)
+        sc_term_force_cell(&a->term, cfg->cell_w, cfg->cell_h);
     cols = cfg->cols > 0 ? cfg->cols : a->term.cols;
     rows = cfg->rows > 0 ? cfg->rows : a->term.rows;
     a->term.cols = cols;

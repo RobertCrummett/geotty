@@ -3051,6 +3051,93 @@ static void test_readout_matches_the_picture(void)
     remove(TMPFILE);
 }
 
+/* A raster sample stays square whatever shape the character cell is.
+ *
+ * Every text backend subdivides a character cell on a different grid -- 1x2,
+ * 2x2, 2x3 -- so a screen pixel is a different shape on each, and the view
+ * has to stretch y to compensate or the picture comes out squashed.  That
+ * compensation is `par`, and it is computed from the terminal's own cell
+ * size, which the terminal is asked for and may answer anything.
+ *
+ * The invariant does not mention par, deliberately.  Whatever the backend and
+ * whatever the font, the ground one character cell covers vertically divided
+ * by the ground it covers horizontally must equal the cell's own height over
+ * its own width -- because that ratio is a fact about the glass and not about
+ * how rv chose to divide it up.  Get par wrong and a square survey draws as
+ * an ellipse, which is exactly the kind of "looks funny" that is hard to name
+ * and easy to blame on the terminal.
+ *
+ * Six cell shapes, four of them not 2:1, because 2:1 is the fallback and a
+ * test that only used it would be testing the default rather than the
+ * arithmetic.  6x13 and 9x21 are real console fonts.
+ *
+ * That the shapes reach the view at all is the other half of this: --cell was
+ * applied only in sc_app_attach_terminal, so a headless run -- every --print
+ * and --render, which is every run a script makes -- accepted the option,
+ * documented it as overriding the terminal's answer, and ignored it.
+ */
+static void test_cell_shape_keeps_samples_square(void)
+{
+    static const char *const BACKENDS[] = { "ansi", "quadrant", "sextant",
+                                            "iterm", "sixel" };
+    static const int SHAPES[][2] = { {10, 20}, {9, 21}, {8, 16},
+                                     {7, 15}, {12, 18}, {6, 13} };
+    const int NB = (int)(sizeof BACKENDS / sizeof BACKENDS[0]);
+    const int NS = (int)(sizeof SHAPES / sizeof SHAPES[0]);
+    int b, s;
+
+    sc_test_group("a sample stays square whatever the character cell is");
+
+    write_ramp(TMPFILE, 512, 512);
+
+    for (s = 0; s < NS; s++) {
+        for (b = 0; b < NB; b++) {
+            sc_app_config cfg;
+            sc_app        a;
+            char          err[256] = {0}, cmd[48];
+            double        want, got, gx, gy;
+
+            memset(&cfg, 0, sizeof cfg);
+            cfg.path = TMPFILE;
+            cfg.gfx_name = BACKENDS[b];
+            cfg.cmap_name = "gray";
+            cfg.cache_bytes = 1u << 20;
+            cfg.cols = 80;
+            cfg.rows = 25;
+            cfg.workers = -1;
+            cfg.cell_w = SHAPES[s][0];
+            cfg.cell_h = SHAPES[s][1];
+
+            if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+                printf("  %s %dx%d: %s\n", BACKENDS[b], SHAPES[s][0],
+                       SHAPES[s][1], err);
+                CHECK(0);
+                continue;
+            }
+            /* The option reached the terminal model.  Without this the
+               checks below all pass on the fallback cell and say nothing. */
+            CHECK(a.term.cell_w == SHAPES[s][0]);
+            CHECK(a.term.cell_h == SHAPES[s][1]);
+
+            snprintf(cmd, sizeof cmd, "zoom 4");
+            CHECK(sc_app_command(&a, cmd) == 0);
+            draw_frame(&a);
+
+            gx = a.view.scale * a.gfx->cell_w;
+            gy = sc_view_scale_y(&a.view) * a.gfx->cell_h;
+            want = (double)SHAPES[s][1] / SHAPES[s][0];
+            got = gy / gx;
+            if (fabs(got - want) > 1e-9 * want)
+                printf("  %s cell %dx%d: a cell covers %g by %g, ratio %g, "
+                       "want %g\n", BACKENDS[b], SHAPES[s][0], SHAPES[s][1],
+                       gx, gy, got, want);
+            CHECK(fabs(got - want) <= 1e-9 * want);
+            sc_app_close(&a);
+        }
+    }
+    remove(TMPFILE);
+}
+
 /* Switching backend must not move the picture -- every way round.
  *
  * The window is the same size on the desk and holds the same character cells;
@@ -7797,6 +7884,7 @@ void sc_tests_interaction(void)
     test_backend_change_keeps_the_ground();
     test_zoom_geometry();
     test_readout_matches_the_picture();
+    test_cell_shape_keeps_samples_square();
     test_ambiguous_topic();
     test_terminal_modes_are_balanced();
     test_diff_margin_is_not_nodata();
