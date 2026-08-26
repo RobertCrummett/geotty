@@ -6913,10 +6913,152 @@ static void test_hillshade(void)
     remove(TMPFILE);
 }
 
+/* A file that changes under the viewer.
+ *
+ * The three things that happen to a file somebody else owns: it is written
+ * again, it is deleted, and it is caught halfway through being written.  None
+ * of them is an error and none is a reason to fall over or to show something
+ * that is no longer true.
+ *
+ * sc_app_check_files is driven directly here rather than through the loop,
+ * because the loop wants a terminal and a wall clock, and neither is part of
+ * what is being tested.  It takes two calls to reload: the first sees a stamp
+ * that differs from what is loaded and records it, the second sees the same
+ * stamp again and concludes the writing has stopped.  That is the whole
+ * defence against reading a half-written file, and it is why the test calls
+ * it twice everywhere. */
+static void test_file_changes_under_the_viewer(void)
+{
+    sc_app  a;
+    int64_t first;
+
+    sc_test_group("a file rewritten, deleted, or caught mid-write");
+
+    write_ramp(TMPFILE, 256, 256);
+    if (open_app(&a) != 0) return;
+
+    CHECK(a.raster != NULL);
+    CHECK(a.raster->path[0] != 0);
+    CHECK(a.raster->width == 256);
+    first = a.raster->height;
+
+    /* Nothing has happened: no reload, and nothing said. */
+    a.status[0] = 0;
+    sc_app_check_files(&a);
+    sc_app_check_files(&a);
+    CHECK(a.status[0] == 0);
+    CHECK(a.raster->height == first);
+
+    /* A file still being written is left alone.  Every poll here sees a
+       different stamp, and a reload on each would open a header without its
+       data -- twice a second, for as long as the export takes.  Nothing is
+       said and nothing is loaded until the writing stops, which is what the
+       second stamp in the dataset is for. */
+    {
+        int k;
+
+        /* Heights chosen so every write is a different *length*: tiles
+           are 32 rows, so 260, 292 and 324 are nine, ten and eleven tile
+           rows.  260/268/276 are all nine, which made three writes of the
+           same size -- and two of those inside one timestamp granule are
+           indistinguishable from a file nobody is touching.  The test failed
+           about one run in three, and only when something else was keeping
+           the machine busy. */
+        a.status[0] = 0;
+        for (k = 0; k < 3; k++) {
+            write_ramp(TMPFILE, 256, 260 + k * 32);
+            sc_app_check_files(&a);
+        }
+        if (a.status[0])
+            printf("  a file mid-write said: \"%s\"\n", a.status);
+        CHECK(a.status[0] == 0);
+        CHECK(a.raster->height == first);      /* nothing loaded yet */
+    }
+
+    /* Something read from the file that is about to be replaced, so that the
+       cache has tiles in it and a cache that survived the reload can be told
+       from one that did not. */
+    CHECK(sc_cache_get(a.cache, 0, 0, 0) != NULL);
+    {
+        sc_cache_stats cs;
+        sc_cache_get_stats(a.cache, &cs);
+        CHECK(cs.resident > 0);
+    }
+
+    /* Written again, at a different size -- an export that changed the
+       region.  The reload has to be visible in the raster, not just in the
+       message. */
+    write_ramp(TMPFILE, 256, 356);
+    sc_app_check_files(&a);          /* sees it move  */
+    sc_app_check_files(&a);          /* sees it stop, reloads */
+    if (a.raster->height != 356)
+        printf("  a rewritten file was not picked up: %lld rows, said \"%s\"\n",
+               (long long)a.raster->height, a.status);
+    CHECK(a.raster->height == 356);
+    CHECK(strstr(a.status, "reloaded") != NULL);
+    /* And the cache went with it.  A cache that survived is a cache still
+       holding tiles read out of a raster that has been closed -- the next
+       frame would draw the old file's samples, out of freed memory. */
+    CHECK(a.cache != NULL);
+    {
+        sc_cache_stats cs;
+        sc_cache_get_stats(a.cache, &cs);
+        CHECK(cs.resident == 0);
+    }
+    CHECK(sc_cache_get(a.cache, 0, 0, 0) != NULL);
+    /* The new geometry, not the old: 356 rows in tiles of 32 is twelve. */
+    CHECK(sc_raster_tiles_y(a.raster, 0) == 12);
+
+    /* Caught halfway: a header and nothing behind it.  The old picture is
+       kept, because it was read successfully once, which is more than can be
+       said for what is on disk. */
+    {
+        FILE *f = fopen(TMPFILE, "wb");
+
+        if (f) { fwrite("SCINTRVR", 1, 8, f); fclose(f); }
+        a.status[0] = 0;
+        sc_app_check_files(&a);
+        sc_app_check_files(&a);
+        CHECK(a.raster != NULL);
+        CHECK(a.raster->height == 356);        /* still the good one */
+        if (!strstr(a.status, "will not open"))
+            printf("  a half-written file said: \"%s\"\n", a.status);
+        CHECK(strstr(a.status, "will not open") != NULL);
+
+        /* And it is not retried on every poll: one attempt per version of
+           the file, or a broken file would flood the status line. */
+        a.status[0] = 0;
+        sc_app_check_files(&a);
+        sc_app_check_files(&a);
+        CHECK(a.status[0] == 0);
+    }
+
+    /* Deleted.  The handle outlives the directory entry, so the picture is
+       still there and still readable; what must not happen is a crash or an
+       empty screen. */
+    sc_file_remove(TMPFILE);
+    a.status[0] = 0;
+    sc_app_check_files(&a);
+    CHECK(a.raster != NULL);
+    CHECK(a.raster->height == 356);
+    CHECK(strstr(a.status, "gone from disk") != NULL);
+    CHECK(sc_cache_get(a.cache, 0, 0, 0) != NULL);
+
+    /* Said once, not twice a second for as long as the file is missing. */
+    a.status[0] = 0;
+    sc_app_check_files(&a);
+    sc_app_check_files(&a);
+    CHECK(a.status[0] == 0);
+
+    sc_app_close(&a);
+    write_ramp(TMPFILE, 256, 256);       /* what the other tests expect */
+}
+
 void sc_tests_interaction(void)
 {
     write_ramp(TMPFILE, 256, 256);
 
+    test_file_changes_under_the_viewer();
     test_datasets();
     test_first_layout();
     test_backend_choice();

@@ -119,6 +119,29 @@ typedef struct {
     int           invert;
     int           readout_latlon;
     double        clip_lo, clip_hi;
+
+    /* The file as it was when this was read, and as the last poll saw it.
+     *
+     * Two stamps, not one, because a file being written is a file that keeps
+     * changing: reloading the moment it differs would read a header without
+     * its data, and again a frame later.  A reload happens when a poll sees
+     * the same thing the poll before it saw and that thing is not what is
+     * loaded -- which is to say, when the writing has stopped.  Half a second
+     * of quiet, which is immediate to a person and an age to a writer.
+     *
+     * The limit of that: two writes of the same length inside one timestamp
+     * granule are indistinguishable from quiet, and a reload starts a poll
+     * early.  Nothing is lost when it does -- every reader checks that the
+     * file is as long as its own header says, so a half-written one is
+     * refused, the picture already on screen is kept, and the next change to
+     * the file tries again.  The settle is there to stop that happening twice
+     * a second during a long export, not to make it impossible.
+     *
+     * A stamp that could not be read at all means the file is gone; the
+     * picture stays, because the handle outlives the directory entry. */
+    uint64_t      loaded_size, loaded_time;
+    uint64_t      seen_size, seen_time;
+    int           gone_said;
 } sc_dataset;
 
 typedef struct {
@@ -334,6 +357,8 @@ typedef struct {
        refined.  Which is the alternation this was written to stop, arriving
        by another road. */
     uint64_t last_activity_ns;
+    /* When the files on screen were last compared with the files on disk. */
+    uint64_t watch_ns;
     double fine_ms;      /* the last full-resolution frame          */
     int    coarse_frame; /* the last frame was coarse: one is owed  */
     int    want_fine;    /* draw this one full, whatever fine_ms is */
@@ -412,6 +437,11 @@ int  sc_app_attach_terminal(sc_app *a, char *err, int errsz);
 
 /* The interactive loop.  Requires an attached terminal. */
 void sc_app_run(sc_app *a);
+
+/* Compares every open dataset with the file it was read from, and reloads one
+   that has changed and stopped changing.  Called from the loop twice a second;
+   exposed so a test can drive it without one. */
+void sc_app_check_files(sc_app *a);
 
 void sc_app_close(sc_app *a);
 

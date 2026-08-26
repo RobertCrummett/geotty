@@ -422,6 +422,119 @@ static void init_slot(sc_app *a, int i)
     load_dataset(a);
 }
 
+/* Remembers the file as it is now, so that a later poll can tell whether it
+   has moved.  A path that has just been opened cannot be missing, so a stamp
+   that fails here leaves both at zero -- which reads as "changed" next poll
+   and costs one reload attempt, not a wrong picture. */
+static void stamp_slot(sc_app *a, int i)
+{
+    sc_dataset *d = &a->ds[i];
+
+    d->loaded_size = d->loaded_time = 0;
+    sc_file_stamp(d->raster->path, &d->loaded_size, &d->loaded_time);
+    d->seen_size = d->loaded_size;
+    d->seen_time = d->loaded_time;
+    d->gone_said = 0;
+}
+
+/* Opens the same path again and puts the result where the old one was.
+ *
+ * Everything the user chose about the dataset stays: the colormap, the range,
+ * the inversion, whether coordinates read in degrees.  It is the same file,
+ * written again, and a viewer that threw those away on every export would be
+ * unusable next to a program that writes one.
+ *
+ * The view is relinked through the old geotransform before the old raster is
+ * closed, so a grid that was re-exported at a different size or origin still
+ * shows the same ground rather than the same pixel indices. */
+static int reload_slot(sc_app *a, int i)
+{
+    sc_dataset *d = &a->ds[i];
+    sc_raster  *old = d->raster, *fresh;
+    char        err[256] = { 0 };
+    int         band = old->band;
+
+    fresh = sc_raster_open(old->path, err, sizeof err);
+    if (!fresh) {
+        /* Kept, not replaced.  The bytes on screen were read successfully
+           once, which is more than can be said for whatever is on disk. */
+        status(a, "%s changed and will not open -- %s", old->name,
+               err[0] ? err : "showing what was read before");
+        sc_log("reload: %s: %s", old->path, err);
+        return -1;
+    }
+    if (band > 0 && band < fresh->nbands) sc_raster_select_band(fresh, band);
+
+    sc_cache_destroy(d->cache);
+    d->cache  = sc_cache_create(fresh, a->cache_bytes, a->workers);
+    d->raster = fresh;
+    if (i == a->cur) {
+        a->raster = fresh;
+        a->cache  = d->cache;
+        relink(&a->view, old, fresh);
+        sc_view_clamp_scale(&a->view, fresh->width, fresh->height);
+        sc_view_clamp(&a->view, fresh->width, fresh->height);
+    }
+    sc_raster_close(old);
+    a->dirty = 1;
+    return 0;
+}
+
+/* Whether the files on screen are still the files on disk.
+ *
+ * Polled rather than watched.  Watching costs a thread and a directory handle
+ * per open file and answers a question this program only needs answered
+ * between frames; a stamp is one directory lookup, and asking twice a second
+ * for at most eight datasets is not measurable next to drawing.
+ *
+ * `:log` records every reload, because a picture that changed by itself is a
+ * thing somebody will want to account for afterwards. */
+void sc_app_check_files(sc_app *a)
+{
+    int i;
+
+    for (i = 0; i < a->nds; i++) {
+        sc_dataset *d = &a->ds[i];
+        uint64_t    sz = 0, tm = 0;
+
+        if (!d->raster || !d->raster->path[0]) continue;
+
+        if (sc_file_stamp(d->raster->path, &sz, &tm) != 0) {
+            if (!d->gone_said) {
+                d->gone_said = 1;
+                status(a, "%s is gone from disk -- still showing what was "
+                          "read", d->raster->name);
+                sc_log("watch: %s no longer exists", d->raster->path);
+            }
+            continue;
+        }
+        d->gone_said = 0;
+
+        if (sz == d->loaded_size && tm == d->loaded_time) continue;
+        if (sz != d->seen_size || tm != d->seen_time) {
+            d->seen_size = sz;                 /* still moving; let it stop */
+            d->seen_time = tm;
+            continue;
+        }
+
+        /* Settled, and not what is loaded.  Either way the stamp is recorded
+           as the one that was acted on, so a file that will not open is tried
+           once per version of itself rather than twice a second. */
+        d->loaded_size = sz;
+        d->loaded_time = tm;
+        if (reload_slot(a, i) == 0) {
+            sc_log("reload: %s (%llu bytes)", d->raster->path,
+                   (unsigned long long)sz);
+            if (i == a->cur)
+                status(a, "%s changed on disk -- reloaded",
+                       d->raster->name);
+            else
+                status(a, "%s changed on disk -- reloaded (dataset %d)",
+                       d->raster->name, i + 1);
+        }
+    }
+}
+
 static int switch_dataset(sc_app *a, int to)
 {
     sc_raster *from;
@@ -1191,6 +1304,7 @@ static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
         d->cache = sc_cache_create(d->raster, a->cache_bytes, a->workers);
         a->nds++;
         init_slot(a, a->nds - 1);
+        stamp_slot(a, a->nds - 1);
         sc_log("open: %s at runtime, now %d datasets", d->raster->name,
                a->nds);
 
@@ -3051,7 +3165,7 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
        something a keystroke should do twice for the same file. */
     {
         int i;
-        for (i = 0; i < a->nds; i++) init_slot(a, i);
+        for (i = 0; i < a->nds; i++) { init_slot(a, i); stamp_slot(a, i); }
     }
 
     sc_term_defaults(&a->term);
@@ -3631,6 +3745,14 @@ void sc_app_run(sc_app *a)
             sc_app_handle_input(a, bytes, n);
         } else {
             sc_app_idle(a);
+        }
+
+        /* Twice a second, whether anything happened or not: a file rewritten
+           while nobody is touching the keyboard is exactly the case this is
+           for. */
+        if (sc_time_ns() - a->watch_ns >= 500000000ull) {
+            a->watch_ns = sc_time_ns();
+            sc_app_check_files(a);
         }
 
         /* Whatever made the last frame coarse has stopped for long enough
