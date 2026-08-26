@@ -715,6 +715,81 @@ void probe_readout(sc_app *a, int wait, sc_readout *r)
     level = sc_view_level(&pv, probe->raster->nlevels);
 
     probe_view(a, &pv, &rx, &ry);
+
+    /* Which sample the *pixel under the cursor* took, asked through the
+       expression the renderer walks its rows with rather than worked out
+       again here.  Computing the same real number two ways is not enough:
+       the two used to straddle a sample boundary within an ulp and the
+       readout named the sample beside the one on screen, down a whole
+       screen column, once per zoom step out of eighty.  Sharing
+       sc_render_pixel_origin is what makes them the same *way* and not
+       merely the same value -- docs/TESTING.md has the arithmetic.
+     *
+       The pixel is the right question.  What somebody points at is a cell of
+       the picture, and what they want to know is what was drawn in it, not
+       the value of a neighbour they cannot see. */
+    {
+        double sxp = a->probe_from_mouse ? a->probe_sx : a->view.w * 0.5;
+        double syp = a->probe_from_mouse ? a->probe_sy : a->view.h * 0.5;
+        double ox, oy, step_x, step_y;
+
+        /* The view's dimensions, not the image's.  They are the same for
+           every frame drawn at full resolution and differ for a coarse one,
+           where draw_frame renders into a half-size image and puts the fine
+           view straight back -- so between that render and the next, img is
+           half and view is whole.
+         *
+           The view is the right one: it is the view the user is told about,
+           and the readout has to agree with the bounds check below, which
+           asks about the point in view coordinates.  Reading the image here
+           made the two disagree at the edge of a coarse frame, and the
+           readout said "--" over pixels the picture had drawn.  Intermittent,
+           because whether a frame is coarse depends on how long the last one
+           took. */
+        sc_render_pixel_origin(&pv, level, pv.w, pv.h,
+                               &ox, &oy, &step_x, &step_y);
+        lx = (int64_t)floor(ox + floor(sxp) * step_x);
+        ly = (int64_t)floor(oy + floor(syp) * step_y);
+    }
+
+    /* The coordinate names the sample that answered, not where the mouse
+       happens to be inside it.
+     *
+       A different comparison from the one above, and a much larger one.
+       That was two arithmetics for the same pixel, agreeing to within an
+       ulp; this is the pixel against the point inside it, which is half a
+       pixel of ground and no rounding error at all.
+     *
+       These are not the same place, and the difference is not small.  The
+       renderer samples pixel centres, so the cursor sits up to half a pixel
+       of ground from the sample its pixel drew, and a sample boundary falls
+       in between often enough to matter: 22% of points at 0.47 raster units
+       per pixel, 68% at 3.77 -- half the pixel's width measured in samples,
+       which grows with the zoom rather than staying negligible.  Reporting
+       the cursor's own position put a place and a value on one status line
+       that described different cells that often, and "512340E 7043210N,
+       580 nT" is exactly the sentence somebody writes down.
+     *
+       ROADMAP's first principle asks for the value exact and the coordinate
+       correct; two numbers naming different cells fails that however
+       precisely each is computed on its own.  So the pixel decides both.
+     *
+       The cost is that the coordinate now steps by a sample instead of
+       gliding with the mouse, and magnified it holds still across a cell.
+       That is the truthful picture: inside one cell there is one answer, and
+       a coordinate that keeps moving implies a resolution the data does not
+       have.
+     *
+       A vector dataset has no cells, so it keeps the cursor's position --
+       there the reading is the nearest station within a few pixels, and
+       sc_render_vector_at does not hand back where that station was.  Naming
+       the station's own position instead is the better answer and is not
+       written yet. */
+    if (!sc_raster_vector(probe->raster)) {
+        double n = (double)((int64_t)1 << level);
+        rx = ((double)lx + 0.5) * n;
+        ry = ((double)ly + 0.5) * n;
+    }
     sc_gt_apply(&probe->raster->gt, rx, ry, &wx, &wy);
     /* Either the file's own coordinates or the same place in degrees; which
        one is showing is named, because two pairs of numbers that both look
@@ -729,40 +804,6 @@ void probe_readout(sc_app *a, int wait, sc_readout *r)
         sc_format_coord(r->coord, sizeof r->coord, probe->raster->crs, wx, wy);
     }
 
-    /* Which sample the *pixel under the cursor* took, computed the way the
-       renderer computed it, rather than which sample the point falls in.
-       They are the same answer except within an ulp of a sample boundary,
-       where dividing the raster coordinate down and walking a row from an
-       origin round differently and the two floors differ by one -- and then
-       the status line names the sample beside the one on screen.  Measured
-       at one screen column per zoom step, out of eighty.
-     *
-       The pixel is also the better question.  What somebody points at is a
-       cell of the picture, and what they want to know is what was drawn in
-       it. */
-    {
-        double sxp = a->probe_from_mouse ? a->probe_sx : a->view.w * 0.5;
-        double syp = a->probe_from_mouse ? a->probe_sy : a->view.h * 0.5;
-        double ox, oy, step_x, step_y;
-
-        /* The view's dimensions, not the image's.  They are the same for
-           every frame drawn at full resolution and differ for a coarse one,
-           where draw_frame renders into a half-size image and puts the fine
-           view straight back -- so between that render and the next, img is
-           half and view is whole.
-         *
-           The view is the right one: it is the view the user is told about,
-           and the readout has to agree with the bounds check a few lines
-           below, which asks about the point in view coordinates.  Reading
-           the image here made the two disagree at the edge of a coarse
-           frame, and the readout said "--" over pixels the picture had
-           drawn.  Intermittent, because whether a frame is coarse depends on
-           how long the last one took. */
-        sc_render_pixel_origin(&pv, level, pv.w, pv.h,
-                               &ox, &oy, &step_x, &step_y);
-        lx = (int64_t)floor(ox + floor(sxp) * step_x);
-        ly = (int64_t)floor(oy + floor(syp) * step_y);
-    }
     /* A survey has readings, not a value everywhere.  So the readout answers
        from the nearest one within a few screen pixels and says "--" beyond
        that -- which is the honest answer between two flight lines, and is

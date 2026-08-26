@@ -149,7 +149,11 @@ int help_is_live(const sc_app *a);
    in a sentence; a script asking for one number wants it undressed. */
 typedef struct {
     const sc_dataset *ds;     /* which dataset answered -- the swipe has two */
-    double rx, ry;            /* raster coordinates within it */
+    double rx, ry;            /* the centre of the sample that answered,
+                                 in its raster coordinates -- not where the
+                                 cursor was inside that sample: see
+                                 probe_readout for why the difference is
+                                 large enough to matter */
     int    level;             /* the pyramid level it was read from */
     int    have_value;
     double value;

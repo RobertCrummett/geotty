@@ -2784,6 +2784,301 @@ static void test_backend_change_keeps_the_fit(void)
     remove(TMPFILE);
 }
 
+/* The ramp says exactly which sample answered, so nothing here needs a
+ * tolerance.
+ *
+ * write_ramp stores x + y, and a pyramid level is the mean of its block, so
+ * a level-L sample at (lx, ly) is worth exactly 2^L*(lx+ly) + (2^L - 1).  A
+ * value read back names the sample it came from.  That turns "is the readout
+ * right" from a comparison against another approximate answer into an equals.
+ *
+ * Two things are asked, and they are different questions on purpose.
+ *
+ * The readout answers for the *pixel* under the cursor -- which sample the
+ * renderer drew there -- and draw.c computes that by walking a row from an
+ * origin (sc_render_pixel_origin).  Mapping the pixel's corner straight back
+ * through sc_view_to_raster is the other way to the same place, and the two
+ * must agree, because the first is what gets drawn and the second is what
+ * the coordinate beside it is derived from.  A disagreement is a status line
+ * naming one place and reporting the value of another.
+ *
+ * The profile answers for the *point*: sc_render_sample_line divides the
+ * raster coordinate down to the level and takes the sample it lands in.
+ *
+ * So the two disagree wherever a sample boundary falls between the pixel's
+ * corner and the point inside it, and that is not a defect -- it is what
+ * makes each of them right about its own question.  How often is worth
+ * knowing rather than guessing, and it is not rare: measured here at 68% of
+ * points zoomed out to 3.77 raster units per pixel, and around a quarter
+ * when magnified past one sample per pixel.  Both are checked below and the
+ * difference is required to be a whole number of samples, because a whole
+ * number is what "which sample got drawn" can produce and a fraction is what
+ * an arithmetic error produces.
+ */
+static double ramp_sample(int level, int64_t lx, int64_t ly)
+{
+    double n = (double)((int64_t)1 << level);
+    return n * (double)(lx + ly) + (n - 1.0);
+}
+
+static void test_readout_names_the_sample_it_drew(void)
+{
+    sc_app  a;
+    int     px, py, level, checked = 0, boundary = 0, named = 0;
+    double  lscale;
+
+    sc_test_group("the readout names the sample it drew");
+
+    write_ramp(TMPFILE, 512, 512);
+    if (open_app(&a) != 0) return;
+    keys(&a, "gg");
+    keys(&a, "x");
+    keys(&a, "===");
+    a.want_fine = 1;
+    draw_frame(&a);
+
+    level  = sc_view_level(&a.view, a.raster->nlevels);
+    lscale = (double)((int64_t)1 << level);
+
+    /* Every pixel of the window, not a sample of them.  The claim being
+       checked is about where two roundings differ, and the places they
+       differ are exactly the ones a sparse sweep steps over. */
+    for (py = 0; py < a.view.h; py++) {
+        for (px = 0; px < a.view.w; px++) {
+            double     prx, pry, fx, fy;
+            int64_t    lx, ly;
+            sc_readout ro;
+
+            /* The pixel's corner, mapped back the direct way.  The renderer
+               reaches the same sample by walking a row from an origin; if
+               these two ever part company, the picture and the coordinate
+               printed beside it are describing different cells. */
+            sc_view_to_raster(&a.view, (double)px + 0.5, (double)py + 0.5, &prx, &pry);
+            fx = prx / lscale;
+            fy = pry / lscale;
+            lx = (int64_t)floor(fx);
+            ly = (int64_t)floor(fy);
+            if (lx < 0 || ly < 0 ||
+                lx >= (a.raster->width + (int64_t)lscale - 1) / (int64_t)lscale ||
+                ly >= (a.raster->height + (int64_t)lscale - 1) / (int64_t)lscale)
+                continue;
+
+            /* Deliberately not the middle of the pixel.  The first
+               version of this probed at px+0.5, py+0.5 -- and there the
+               cursor's own position *is* the centre of the sample the pixel
+               drew, so reporting one instead of the other is invisible.  It
+               passed, and the mutation that put the old behaviour back also
+               passed, which is the whole failure mode this suite exists to
+               avoid: a check whose input makes the two answers coincide.
+             *
+               Spread through the pixel instead, by a rule that has no
+               relation to the sample grid, and never landing on 0.5. */
+            a.probe_from_mouse = 1;
+            a.probe_sx = (double)px + 0.05 + 0.09 * (double)((px * 7 + py * 3) % 10);
+            a.probe_sy = (double)py + 0.05 + 0.09 * (double)((px * 3 + py * 7) % 10);
+            probe_readout(&a, 1, &ro);
+            if (!ro.have_value) continue;
+            checked++;
+
+            if (fabs(fx - floor(fx + 0.5)) < 1e-9 ||
+                fabs(fy - floor(fy + 0.5)) < 1e-9)
+                boundary++;   /* counted, not excused: see below */
+            if (ro.value != ramp_sample(level, lx, ly))
+                printf("  pixel %d,%d: drew %g, its centre is sample "
+                       "%lld,%lld which is %g\n", px, py, ro.value,
+                       (long long)lx, (long long)ly,
+                       ramp_sample(level, lx, ly));
+            CHECK(ro.value == ramp_sample(level, lx, ly));
+
+            /* And the position it reports has to be a position where that
+               value is.  This is the whole of what a readout is for: the
+               coordinate gets written down beside the number, and taken to
+               another tool, and looked up again.  If the two describe
+               different cells the sentence is wrong however exactly each
+               half was computed.
+             *
+               Reporting the cursor's own sub-pixel position failed this on
+               22% to 68% of points depending on zoom, and no test noticed,
+               because every other check asked about one half or the other. */
+            {
+                int64_t cx = (int64_t)floor(ro.rx / lscale);
+                int64_t cy = (int64_t)floor(ro.ry / lscale);
+
+                if (ramp_sample(level, cx, cy) != ro.value) {
+                    printf("  pixel %d,%d reports %g at %.3f,%.3f -- where "
+                           "the value is %g\n", px, py, ro.value, ro.rx,
+                           ro.ry, ramp_sample(level, cx, cy));
+                    named++;
+                }
+                CHECK(ramp_sample(level, cx, cy) == ro.value);
+
+                /* The centre of that cell, not a corner of it.  Both look up
+                   to the same number, so the check above cannot tell them
+                   apart, and half a cell is a real distance on a page: a
+                   geotransform puts a cell's position at its centre, and a
+                   reading offered at its corner disagrees with every other
+                   tool that reads the same file. */
+                CHECK(fabs((ro.rx / lscale - (double)cx) - 0.5) < 1e-9);
+                CHECK(fabs((ro.ry / lscale - (double)cy) - 0.5) < 1e-9);
+            }
+        }
+    }
+
+    printf("  %d pixels exact, %d of them on a sample boundary, "
+           "%d misplaced\n", checked, boundary, named);
+    CHECK(checked > 2000);
+    CHECK(named == 0);
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
+/* The profile answers for the point, exactly, and differs from the readout
+ * by whole samples.
+ *
+ * The second half is the part worth having: it is the reading somebody acts
+ * on.  A transect is drawn across an anomaly to find where it peaks and how
+ * high, and the plot and the status line are two ways of asking the same
+ * question.  They are allowed to differ -- one is the data at a point, the
+ * other is the sample that got drawn in a pixel -- but only by whole
+ * samples.  Anything in between is arithmetic going wrong somewhere, and
+ * without the ramp there would be no way to tell that from resampling.
+ */
+static void test_profile_names_the_sample_at_the_point(void)
+{
+    enum { N = 129 };
+    sc_app a;
+    float  prof[N];
+    double x0, y0, x1, y1;
+    int    i, got, level, compared = 0, moved = 0;
+    double lscale;
+
+    sc_test_group("the profile names the sample at the point");
+
+    write_ramp(TMPFILE, 512, 512);
+    if (open_app(&a) != 0) return;
+    keys(&a, "gg");
+    keys(&a, "x");
+    keys(&a, "===");
+    a.want_fine = 1;
+    draw_frame(&a);
+
+    level  = sc_view_level(&a.view, a.raster->nlevels);
+    lscale = (double)((int64_t)1 << level);
+
+    /* At an angle, so the line crosses sample boundaries in both axes
+       rather than running along one of them. */
+    sc_view_to_raster(&a.view, a.view.w * 0.2, a.view.h * 0.25, &x0, &y0);
+    sc_view_to_raster(&a.view, a.view.w * 0.8, a.view.h * 0.75, &x1, &y1);
+    keys(&a, "V");
+    a.anchor_x = x0; a.anchor_y = y0;
+    a.cur_x = x1; a.cur_y = y1;
+    CHECK(a.mode == SC_MODE_LINE);
+
+    got = line_samples(&a, prof, N);
+    CHECK(got == N);
+
+    for (i = 0; i < N; i++) {
+        double     tt = (double)i / (N - 1);
+        double     rx = a.anchor_x + (a.cur_x - a.anchor_x) * tt;
+        double     ry = a.anchor_y + (a.cur_y - a.anchor_y) * tt;
+        double     sx, sy, want, d;
+        sc_readout ro;
+
+        if (!(prof[i] == prof[i])) continue;      /* no reading there */
+
+        want = ramp_sample(level, (int64_t)floor(rx / lscale),
+                                  (int64_t)floor(ry / lscale));
+        if ((double)prof[i] != want)
+            printf("  point %g along: profile %g, the sample there is %g\n",
+                   tt, (double)prof[i], want);
+        CHECK((double)prof[i] == want);
+
+        sc_view_to_screen(&a.view, rx, ry, &sx, &sy);
+        if (sx < 0 || sy < 0 || sx >= a.view.w || sy >= a.view.h) continue;
+        a.probe_from_mouse = 1;
+        a.probe_sx = sx;
+        a.probe_sy = sy;
+        probe_readout(&a, 1, &ro);
+        if (!ro.have_value) continue;
+        compared++;
+
+        /* Whole samples apart, never a fraction of one. */
+        d = fabs(ro.value - (double)prof[i]) / lscale;
+        if (fabs(d - floor(d + 0.5)) > 1e-9 || d > 3.0)
+            printf("  point %g along: profile %g, readout %g, %g samples\n",
+                   tt, (double)prof[i], ro.value, d);
+        CHECK(fabs(d - floor(d + 0.5)) <= 1e-9);
+        CHECK(d <= 3.0);
+        if (d > 0.5) moved++;
+    }
+
+    printf("  %d points at %.2f units per pixel, %d drew another sample\n",
+           compared, a.view.scale, moved);
+    CHECK(compared > 100);
+
+    /* Again magnified past one sample per pixel, which is the regime the
+       comment in probe_readout describes.  Half a pixel of ground is now
+       less than half a sample, so the point and the pixel it sits in mostly
+       agree, and the rate is the number that belongs in that comment. */
+    {
+        int guard;
+
+        for (guard = 0; guard < 30 && a.view.scale > 0.5; guard++)
+            keys(&a, "=");
+        CHECK(a.view.scale <= 0.5);
+        a.want_fine = 1;
+        draw_frame(&a);
+        level  = sc_view_level(&a.view, a.raster->nlevels);
+        lscale = (double)((int64_t)1 << level);
+        CHECK(level == 0);
+
+        sc_view_to_raster(&a.view, a.view.w * 0.2, a.view.h * 0.25, &x0, &y0);
+        sc_view_to_raster(&a.view, a.view.w * 0.8, a.view.h * 0.75, &x1, &y1);
+        a.anchor_x = x0; a.anchor_y = y0;
+        a.cur_x = x1; a.cur_y = y1;
+        CHECK(line_samples(&a, prof, N) == N);
+        compared = moved = 0;
+
+        for (i = 0; i < N; i++) {
+            double     tt = (double)i / (N - 1);
+            double     rx = a.anchor_x + (a.cur_x - a.anchor_x) * tt;
+            double     ry = a.anchor_y + (a.cur_y - a.anchor_y) * tt;
+            double     sx, sy, want, d;
+            sc_readout ro;
+
+            if (!(prof[i] == prof[i])) continue;
+
+            want = ramp_sample(level, (int64_t)floor(rx / lscale),
+                                      (int64_t)floor(ry / lscale));
+            CHECK((double)prof[i] == want);
+
+            sc_view_to_screen(&a.view, rx, ry, &sx, &sy);
+            if (sx < 0 || sy < 0 || sx >= a.view.w || sy >= a.view.h) continue;
+            a.probe_from_mouse = 1;
+            a.probe_sx = sx;
+            a.probe_sy = sy;
+            probe_readout(&a, 1, &ro);
+            if (!ro.have_value) continue;
+            compared++;
+            d = fabs(ro.value - (double)prof[i]) / lscale;
+            CHECK(fabs(d - floor(d + 0.5)) <= 1e-9);
+            CHECK(d <= 2.0);
+            if (d > 0.5) moved++;
+        }
+        printf("  %d points at %.2f units per pixel, %d drew another "
+               "sample\n", compared, a.view.scale, moved);
+        CHECK(compared > 100);
+        /* Magnified, disagreement is the exception.  This is the half of the
+           claim in probe_readout that is true, and it is pinned so that a
+           change making it false cannot pass quietly. */
+        CHECK(moved * 2 < compared);
+    }
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 /* Each dataset keeps its own look, across every way of leaving it.
  *
  * The live fields -- cmap, vmin, vmax, invert, the spread, the survey kind --
@@ -9548,6 +9843,8 @@ void sc_tests_interaction(void)
     test_narrow_live_panels();
     test_backend_change_keeps_the_fit();
     test_backend_change_keeps_the_ground();
+    test_readout_names_the_sample_it_drew();
+    test_profile_names_the_sample_at_the_point();
     test_each_dataset_keeps_its_look();
     test_swipe_readout_picks_the_side();
     test_write_png_after_a_coarse_frame();

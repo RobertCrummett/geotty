@@ -342,6 +342,91 @@ An independent decoder is the strongest form a test of an encoder can take,
 and it is why a hundred and nine lines of bit-fiddling could be reduced to
 two shared helpers without anything to worry about.
 
+### The other half of the status line, which nothing had ever checked
+
+The section below compares the readout's *value* against the picture. Nobody
+had compared its *position* against its own value.
+
+They disagreed. The value came from the sample the pixel drew; the position
+was wherever the mouse happened to be inside that pixel. Those are different
+places, and not by a rounding error: the renderer samples pixel centres, so
+the cursor sits up to half a pixel of ground away, and a sample boundary
+falls in between whenever the mouse is on the far side of one.
+
+How often is half the pixel's width measured in samples, so it grows with
+the zoom instead of staying negligible:
+
+| view | level | points compared | naming a different cell |
+|---|---|---|---|
+| 0.47 raster units per pixel | 0 | 129 | 28 (22%) |
+| 3.77 raster units per pixel | 1 | 129 | 88 (68%) |
+
+A viewer whose job is inspection was printing `512340E 7043210N, 580 nT`
+where the 580 belonged to the cell next door, two times in three at a
+comfortable zoom. ROADMAP's first principle asks for "the value readout
+exact, the coordinate correct"; each half was exact on its own and the
+sentence they made together was wrong.
+
+**Fixed by letting the pixel decide both.** The position reported is now the
+centre of the sample whose value is shown. The cost is that it steps a cell
+at a time rather than gliding with the mouse, which is the truthful picture:
+inside one cell there is one answer, and a position that keeps moving implies
+a resolution the data does not have.
+
+#### The ramp is what made this checkable
+
+`write_ramp` stores `x + y`, and a pyramid level is the mean of its block, so
+a level-L sample at `(lx, ly)` is worth exactly `2^L*(lx+ly) + (2^L - 1)`. A
+value read back *names the sample it came from*. That turns every question
+here from a comparison against another approximate answer into an equals, and
+it is why `test_readout_names_the_sample_it_drew` needs no tolerance at all:
+3840 pixels of an 80x48 window, every one exact.
+
+It also settled a thing that had only ever been assumed. Mapping a pixel's
+**centre** back through `sc_view_to_raster` reproduces the renderer's choice
+of sample for all 3840, with nothing near enough to a boundary to need an
+excuse; mapping its **corner** is wrong for every pixel, by a half-pixel that
+looks exactly like a one-sample shift when zoomed out. The first version of
+the test mapped the corner and reported 3840 failures, which is how the
+convention got established rather than guessed.
+
+#### The negative result: the probe point made the test blind
+
+The first version probed at `px + 0.5, py + 0.5`. It passed — and so did the
+mutation that put the old behaviour back, at nought failures out of nine
+thousand.
+
+At the centre of a pixel the cursor's own position **is** the centre of the
+sample that pixel drew. The two definitions coincide exactly there, so a test
+that only ever probes there cannot see which one the code uses, no matter how
+many pixels it sweeps. Probing away from the centre — spread through the
+pixel by a rule with no relation to the sample grid, never landing on 0.5 —
+catches it at 9292.
+
+This is the same failure as the four found in a single day and recorded
+above: a check that passes while measuring nothing, because the input was
+chosen where the property holds for an unrelated reason. Coverage did not
+help; 3840 pixels were swept either way.
+
+`tools\mutations\readout.py` keeps it honest. Six mutations, all caught: the
+old behaviour, the corner instead of the centre in each axis, the level
+forgotten, and the value taken from the point rather than the pixel in each
+axis.
+
+#### What the profile does, and why it is allowed to differ
+
+`sc_render_sample_line` answers for the *point*, not the pixel: it divides the
+raster coordinate down to the level and takes the sample it lands in. So the
+plot under a transect and the status line can differ, and at 3.77 units per
+pixel they differ at 88 points of 129.
+
+That is not a defect — it is what makes each right about its own question. The
+profile reports the data along the line; the readout reports what was drawn
+under the cursor. `test_profile_names_the_sample_at_the_point` pins both
+exactly against the ramp and requires their difference to be a **whole number
+of samples**, which is what "which sample got drawn" can produce and an
+arithmetic error cannot.
+
 ### The readout and the picture, compared for the first time
 
 Two implementations of one idea had never been put beside each other.
