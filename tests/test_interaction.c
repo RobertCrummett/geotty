@@ -5453,6 +5453,93 @@ static void test_exact_ratios_draw_every_sample_alike(void)
     remove(TMPFILE);
 }
 
+/* Two identical datasets differ by nothing, everywhere.
+ *
+ * The sharpest thing that can be said about a difference: open the same
+ * numbers twice and every pixel must read zero.  It needs no oracle and no
+ * tolerance -- if the two sides ever read different samples, the ramp makes
+ * the answer non-zero, and the size of it says how far apart they were.
+ *
+ * The reading under the cursor answers for the sample the *pixel* took.  The
+ * second reading, the one a difference subtracts, divided the raster
+ * coordinate down instead and answered for the sample the *point* falls in.
+ * Those are different questions and they were measured differing on 22% of
+ * points magnified and 68% zoomed out, which is why the first one stopped
+ * asking the second.
+ *
+ * Nothing had put the two side by side.  A difference of two identical
+ * rasters was one sample apart wherever a pixel and the point inside it fell
+ * on opposite sides of a boundary -- reading, in a viewer whose whole job at
+ * that moment is comparing two surveys, that the two differ by a sample's
+ * worth of ramp where they are the same file twice.
+ *
+ * Both sides now ask the pixel.  Same question, same answer, zero.
+ */
+static void test_a_difference_of_the_same_thing_is_zero(void)
+{
+    static const char *const AT[] = { "gg", "x", "=", "==", "===", "-" };
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+    int           k, x, y, checked = 0, nonzero = 0;
+
+    sc_test_group("a difference of the same thing is zero");
+
+    /* The same numbers, twice, on the same ground: anything that reads a
+       different sample on the two sides shows up as a difference where
+       there is none. */
+    write_ramp(TMPFILE, 512, 512);
+    write_ramp(TMPFILE2, 512, 512);
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE;
+    cfg.paths[1] = TMPFILE2;
+    cfg.npaths = 2;
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 21;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    cfg.cell_w = 10;
+    cfg.cell_h = 20;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    CHECK(a.nds == 2);
+    CHECK(sc_app_command(&a, "diff on") == 0);
+
+    for (k = 0; k < (int)(sizeof AT / sizeof AT[0]); k++) {
+        keys(&a, AT[k]);
+        a.want_fine = 1;
+        draw_frame(&a);
+
+        for (y = 1; y < a.view.h; y += 3)
+        for (x = 1; x < a.view.w; x += 3) {
+            sc_readout r;
+
+            a.probe_from_mouse = 1;
+            a.probe_sx = (double)x + 0.37;   /* not the centre: there the
+                                                pixel and the point agree */
+            a.probe_sy = (double)y + 0.71;
+            probe_readout(&a, 1, &r);
+            if (!r.have_value || !r.have_b) continue;
+            checked++;
+            if (r.value != r.bvalue) {
+                if (nonzero++ < 4)
+                    printf("  at %s, pixel %d,%d: %g against %g, %g apart\n",
+                           AT[k], x, y, r.value, r.bvalue,
+                           r.value - r.bvalue);
+            }
+        }
+    }
+
+    printf("  %d readings of one file against itself, %d not zero\n",
+           checked, nonzero);
+    CHECK(checked > 2000);
+    CHECK(nonzero == 0);
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+    remove(TMPFILE2);
+}
+
 /* Where a sample is a whole number of subpixel rows, every run is that
  * number -- not floor or ceil of it.
  *
@@ -11792,6 +11879,7 @@ void sc_tests_interaction(void)
     test_a_sample_is_the_same_height_everywhere();
     test_the_scale_reads_the_way_it_is_written();
     test_exact_ratios_draw_every_sample_alike();
+    test_a_difference_of_the_same_thing_is_zero();
     test_runs_are_whole_where_they_should();
     test_magnified_samples_are_drawn_evenly();
     test_cell_shape_keeps_samples_square();

@@ -892,8 +892,27 @@ void probe_readout(sc_app *a, int wait, sc_readout *r)
         relink(&vb, a->raster, B->raster);
         blevel = sc_view_level(&vb, B->raster->nlevels);
         probe_view(a, &vb, &bx, &by);
-        blx = (int64_t)floor(bx / (double)((int64_t)1 << blevel));
-        bly = (int64_t)floor(by / (double)((int64_t)1 << blevel));
+        /* Which sample the pixel took, not which one the point falls in --
+           the same question the reading above asks, and for the same reason.
+           These two lines divided the raster coordinate down instead, which
+           is the arithmetic the main reading stopped using when it turned
+           out to name a different sample from the one on screen 22% of the
+           time magnified and 68% zoomed out.
+         *
+           It matters more here than there.  A difference is A minus B, and
+           if A comes from the pixel and B from the point then the number
+           shown is the difference between two places -- which is the one
+           thing a comparison must not be. */
+        {
+            double box, boy, bsx, bsy;
+            double px = a->probe_from_mouse ? a->probe_sx : a->view.w * 0.5;
+            double py = a->probe_from_mouse ? a->probe_sy : a->view.h * 0.5;
+
+            sc_render_pixel_origin(&vb, blevel, vb.w, vb.h,
+                                   &box, &boy, &bsx, &bsy);
+            blx = sc_render_sample_at(box, bsx, (int)floor(px));
+            bly = sc_render_sample_at(boy, bsy, (int)floor(py));
+        }
 
         if (bx < 0 || by < 0 || bx >= B->raster->width ||
             by >= B->raster->height)
@@ -935,8 +954,20 @@ static void ternary_readout(sc_app *a, int wait, char *out, int outsz)
         relink(&v, a->raster, d->raster);
         level = sc_view_level(&v, d->raster->nlevels);
         probe_view(a, &v, &rx, &ry);
-        lx = (int64_t)floor(rx / (double)((int64_t)1 << level));
-        ly = (int64_t)floor(ry / (double)((int64_t)1 << level));
+        /* The pixel's sample, as everywhere else.  Three channels read at
+           one place have to be read at the *same* place, and dividing the
+           coordinate down put them on different samples from each other
+           near a boundary as well as from the picture. */
+        {
+            double ox2, oy2, sx2, sy2;
+            double px = a->probe_from_mouse ? a->probe_sx : a->view.w * 0.5;
+            double py = a->probe_from_mouse ? a->probe_sy : a->view.h * 0.5;
+
+            sc_render_pixel_origin(&v, level, v.w, v.h,
+                                   &ox2, &oy2, &sx2, &sy2);
+            lx = sc_render_sample_at(ox2, sx2, (int)floor(px));
+            ly = sc_render_sample_at(oy2, sy2, (int)floor(py));
+        }
 
         if (rx < 0 || ry < 0 || rx >= d->raster->width ||
             ry >= d->raster->height)
