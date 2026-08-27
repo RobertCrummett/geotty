@@ -8776,17 +8776,50 @@ static void test_ambiguous_topic(void)
     CHECK(a.help_kind == SC_HELP_SEARCH);
     CHECK(memmem_ascii(a.help.data, a.help.len, "display"));
     /* Ordered, not merely present: display is the colour topic and must
-       come before a topic that says the word once.  Asserted as a byte
+       come before a topic that merely mentions it.  Asserted as a byte
        offset because "first" is the whole of what makes this useful. */
     {
         long d = memmem_at(a.help.data, a.help.len, "display");
-        long l = memmem_at(a.help.data, a.help.len, "logging");
+        /* `options` rather than `logging`: the list is cut at eight rows
+           now and logging fell past the cut, so it stopped being a witness
+           to anything.  A witness has to be on the page. */
+        long l = memmem_at(a.help.data, a.help.len, "options");
         long h = memmem_at(a.help.data, a.help.len, "hillshade");
         long y = memmem_at(a.help.data, a.help.len, "ternary");
 
         CHECK(d >= 0);
         CHECK(l >= 0);
         if (d >= 0 && l >= 0) CHECK(d < l);
+
+        /* A topic left out of the index does not head a search either.
+         *
+           `agent` is hidden: it answers to its name, is written for a
+           program rather than a person, and sc_help_render_index leaves it
+           out.  It mentioned "zoom" ten times and stood second of eighteen,
+           above `motion`, which is the topic about moving around.  Asserted
+           as "not before motion" rather than "absent", because whether the
+           cut reaches it depends on how many topics match. */
+        {
+            sc_app b;
+            long   mo, ag;
+
+            if (open_app(&b) == 0) {
+                CHECK(sc_app_command(&b, "h zoom") == 0);
+                mo = memmem_at(b.help.data, b.help.len, "motion");
+                ag = memmem_at(b.help.data, b.help.len, "agent");
+                CHECK(mo >= 0);
+                if (ag >= 0 && ag < mo)
+                    printf("  agent came before motion for \"zoom\"\n");
+                CHECK(ag < 0 || ag > mo);
+
+                /* And the list is cut, saying how many it did not show.
+                   Eighteen rows of topics is the manual with numbers beside
+                   it, and the command underneath was below all of them. */
+                CHECK(memmem_ascii(b.help.data, b.help.len, "... and "));
+                CHECK(memmem_ascii(b.help.data, b.help.len, ":z[oom]"));
+                sc_app_close(&b);
+            }
+        }
 
         /* hillshade before ternary, and that pair is chosen rather than
            any other: the topic table lists ternary first, so this holds

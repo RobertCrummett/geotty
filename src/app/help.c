@@ -3111,6 +3111,11 @@ static const char *find_ci(const char *hay, const char *needle)
  * "gridding" and "vertex" are making data rather than looking at it;
  * "basemap", "dose", "tieline" and "query" name nothing in here.  Same
  * rule as the paragraph above, applied to a longer list. */
+/* How many topic rows a word search prints before it says how many more.
+   Eight leaves the commands and the keys visible under it on a
+   twenty-four row terminal, and those are the precise answers. */
+enum { SC_HELP_TOPIC_ROWS = 8 };
+
 static const struct { const char *typed, *means; } SYNONYM[] = {
     /* A sample with no reading.  "dummy" is Geosoft's, and .gdb and .grd
        are read here, so it arrives with the file. */
@@ -3534,13 +3539,44 @@ int sc_help_search(sc_buf *out, const char *word)
 
     /* Sorted by printing the busiest first and walking down, which needs no
        array to sort and no stable-sort question answered: the table is
-       twenty-seven rows. */
+       twenty-seven rows.
+     *
+       A hidden topic goes after every visible one, whatever its count.  It
+       is left out of the index on purpose -- it answers to its name and is
+       written for a program rather than a person -- and a topic nobody is
+       meant to browse to should not head a search.  `:h zoom` put `agent`
+       second of eighteen on ten mentions, above `motion`, which is the
+       topic about moving around.
+
+       And the list is cut.  Eighteen of thirty topics is not a search
+       result, it is the manual with a column of numbers beside it -- and
+       the answer a reader wants, the command below it, was under eighteen
+       rows of prose that mention the word in passing.  What was dropped is
+       said rather than silently left off: a list that stops without saying
+       so reads as a list that ended. */
     for (order = 0; matched > 0; order++) {
         int best = -1;
 
-        for (i = 0; i < n; i++)
-            if (hits[i] > 0 && (best < 0 || hits[i] > hits[best])) best = i;
+        for (i = 0; i < n; i++) {
+            if (hits[i] <= 0) continue;
+            if (best < 0) { best = i; continue; }
+            /* Visible beats hidden; then the busier of the two. */
+            if (!t[i].hidden != !t[best].hidden) {
+                if (!t[i].hidden) best = i;
+            } else if (hits[i] > hits[best]) best = i;
+        }
         if (best < 0) break;
+        if (order >= SC_HELP_TOPIC_ROWS) {
+            /* "and 10 more" and nothing about them.  The first draft
+               said "each mentioning it less often", which is false as
+               soon as a tie or a hidden topic is among them: agent
+               mentions zoom ten times, exactly as often as terminal,
+               and is cut for being hidden rather than for being
+               quieter.  A count is true; a reason has to be true of
+               every one of them. */
+            sc_buf_printf(out, "    ... and %d more\n", matched);
+            break;
+        }
         sc_buf_printf(out, "    %-10s %-42s %d\n",
                       t[best].name, t[best].title, hits[best]);
         hits[best] = 0;
