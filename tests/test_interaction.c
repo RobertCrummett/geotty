@@ -363,6 +363,38 @@ static void test_datasets(void)
     CHECK(sc_app_command(&a, "ds 2") == 0);
     CHECK(a.cur == 1);
 
+    /* A dataset that does not cover where you were says so.
+     *
+       The topic says tab flips between surveys of the same place, and when
+       they are not of the same place the flip moves you -- silently, until
+       now.  On real data: survey.rvr fitted whole sits at 603600E, and
+       switching to a survey that stops at 516000E lands 87 km away in a
+       corner, under the message "2/2  small.rvr".  The next number read
+       off that screen is from ground nobody asked about.
+
+       :goto has said this since --goto 60N,10E landed in the corner of an
+       Australian survey.  The two datasets here overlap in part, so both
+       cases are reachable: inside the overlap it must stay quiet, and the
+       quiet half is what keeps the message from being one that fires on
+       every switch. */
+    CHECK(sc_app_command(&a, "ds 1") == 0);
+    CHECK(sc_app_command(&a, "goto 101500 198000") == 0);   /* in both */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "ds 2") == 0);
+    if (strstr(a.status, "does not cover") != NULL)
+        printf("  a switch inside the overlap complained: %s\n",
+               a.status);
+    CHECK(strstr(a.status, "does not cover") == NULL);
+
+    CHECK(sc_app_command(&a, "ds 1") == 0);
+    CHECK(sc_app_command(&a, "goto 100200 199900") == 0);   /* only in one */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "ds 2") == 0);
+    if (strstr(a.status, "does not cover") == NULL)
+        printf("  a switch that moved the view said only: %s\n",
+               a.status);
+    CHECK(strstr(a.status, "does not cover") != NULL);
+
     sc_app_close(&a);
     CHECK(a.nds == 0);
     remove(TMPFILE2);

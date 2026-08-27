@@ -19,6 +19,20 @@ def drop_load(field, line):
 
 
 MUTATIONS = [
+    # A switch that moves the view, back to doing it silently.  The
+    # datasets topic says tab flips between surveys of the same place;
+    # when they are not, the flip moves you.  survey.rvr fitted whole is
+    # centred at 603600E and a survey that stops at 516000E lands 87 km
+    # away in a corner, under the message "2/2  small.rvr".
+    ('a dataset switch that moves the view and does not say so',
+     '        if (a->view.cx != cx || a->view.cy != cy)',
+     '        if (0)'),
+
+    # And said on every switch, which is the same as never saying it.
+    ('every dataset switch said to have moved the view',
+     '        if (a->view.cx != cx || a->view.cy != cy)',
+     '        if (1)'),
+
     drop_save('the colormap', '    d->cmap = a->cmap;\n'),
     drop_save('the range', '    d->vmin = a->vmin;\n'),
     drop_save('the inversion', '    d->invert = a->invert;\n'),

@@ -721,8 +721,36 @@ static int switch_dataset(sc_app *a, int to)
        colormap and kept the old pair's range. */
     if (a->diff) borrow_diff(a);
     relink(&a->view, from, a->raster);
-    sc_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
-    sc_view_clamp(&a->view, a->raster->width, a->raster->height);
+    {
+        /* A dataset that does not cover where you were takes you somewhere
+           else, and used to do it silently.
+         *
+           The datasets topic says tab flips between surveys of the same
+           place, and when they are not of the same place the flip moves
+           you: survey.rvr fitted whole is centred at 603600E 6895600N, and
+           switching to a survey that stops at 516000E lands 87 km away in
+           a corner.  The message said "2/2  small.rvr" and nothing else,
+           so the next thing read off the screen is a value from somewhere
+           the user did not ask about.
+
+           This is the sentence :goto has had since --goto 60N,10E landed
+           in the corner of an Australian survey: "does not cover that
+           position; stopped at the nearest edge".  The same situation,
+           announced there and quiet here.
+
+           Said from in here rather than at the two call sites, which both
+           wrote the same line and neither knew whether the view had
+           moved. */
+        double cx = a->view.cx, cy = a->view.cy;
+
+        sc_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
+        sc_view_clamp(&a->view, a->raster->width, a->raster->height);
+        if (a->view.cx != cx || a->view.cy != cy)
+            status(a, "%d/%d  %s -- it does not cover where you were",
+                   a->cur + 1, a->nds, a->raster->name);
+        else
+            status(a, "%d/%d  %s", a->cur + 1, a->nds, a->raster->name);
+    }
     a->dirty = 1;
     return 0;
 }
@@ -1871,7 +1899,6 @@ static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
 
         /* Opening something is a request to look at it. */
         switch_dataset(a, a->nds - 1);
-        status(a, "%d/%d  %s", a->cur + 1, a->nds, a->raster->name);
         return 0;
     }
     if (strcmp(verb, "close") == 0) {
@@ -1943,7 +1970,6 @@ static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
         }
         if (to == a->cur) return 0;
         switch_dataset(a, to);
-        status(a, "%d/%d  %s", a->cur + 1, a->nds, a->raster->name);
         return 0;
     }
     if (strcmp(verb, "diff") == 0) {
