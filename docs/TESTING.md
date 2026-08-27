@@ -1794,6 +1794,59 @@ out of line instead, the block offset read back as the address of the block
 offset and all 6000 samples were wrong. Eight-block tiled images had never
 had to obey that rule.
 
+## Sweeps that found nothing, and are worth saying so
+
+Four checks run on 27 August 2026 against real data. None found a defect,
+which is the reason they are here: an area nobody has looked at and an area
+somebody looked at and found clean read the same way in silence.
+
+**Every switch, against the rule it follows without stating it.** `:bar`,
+`:border`, `:hist` and `:crs` say nothing when they succeed. `:grid`,
+`:contour`, `:hillshade`, `:ternary`, `:swipe`, `:diff`, `:layers`, `:line`,
+`:region`, `:spread` and `:syntax` all answer. The rule that separates them
+is that a switch speaks when it has something to say that the picture does
+not: `grid on, every 200` names a spacing the user did not type,
+`hillshade` names the light and the exaggeration it measured, `ternary`
+says which file got which colour. The four silent ones add nothing a glance
+would not give. It is not written in the manual and it holds in every case
+tried, which is the most that can be said for it today.
+
+**The three spreads on a signed field.** `data/examples/eagle/grids_ermapper/
+eagle_residualmag.ers`, magnetic residual from -703 to 1072 nT, stretched
+2-98 and drawn through `linear`, `equal` and `log`. All three differ from
+each other, all three are legible, and each colour bar is drawn through its
+own transfer function — the equal-area bar is not the ramp, which is the
+promise `sc_render_colorbar` makes in a comment and the one that is easiest
+to break by accident. `log` on a field that crosses zero is a presentation
+choice rather than an error and is left as one.
+
+**The hillshade on the difference path.** `:diff on` composes two datasets
+into one value field, so it is the one composite that is shaded. Shade edges
+that are not on the sample lattice, over forty rows at 5.56 pixels to a
+sample: zero. The lattice fix reaches it because `render_diff` resamples
+through the current raster's view, which is the view `shade_lattice` asks
+about.
+
+**Contours at twelve pixels to a sample.** Drawn as interpolated curves that
+cut across cells, not as steps around them. Worth recording because at four
+pixels to a sample the same lines *look* stepped — a marching-squares segment
+is at most four pixels long there — and reading that as a defect cost a
+detour. The documented floor is three pixels per sample; three is where a
+curve becomes possible, not where it becomes obvious.
+
+### A harness that produced a verdict from nothing
+
+The switch sweep first reported `:crs nonsense` exiting 1 in silence, which
+would have been a real defect: a refusal with no word. It was the harness.
+The loop piped each run through `Select-Object -SkipLast 1` to drop the
+`no overviews` note, and a run whose entire output *is* one line has that
+line dropped instead — so a correct refusal read as silence.
+
+The same shape as the `run()` function that wrote its PNGs nowhere, and the
+same lesson in a different place: a filter written for the common output
+length is a filter that lies about the uncommon one. Match what you mean to
+drop, do not count lines.
+
 ## What is covered
 
 `tests\test_core.c` — the mathematics and the file format.
@@ -2590,7 +2643,8 @@ own list here, so nothing has to be maintained beside it. The count of
 comparisons is printed, and zero is a failure rather than a pass: a check
 that silently ran no times reads exactly like one that ran and found nothing.
 
-Resizing is checked the same way, by `toolsesizecheck.ps1`. It has a sharp
+Resizing is checked the same way, by `tools
+esizecheck.ps1`. It has a sharp
 assertion to lean on: a square raster must be drawn square. The view fits the
 dataset to the window with a margin, so the picture's aspect is the
 framebuffer size, the cell size and the pixel aspect all agreeing -- and a
@@ -2598,8 +2652,10 @@ resize is exactly where those three are recomputed. Get one wrong and a
 square survey comes out a rectangle, which is the shape this bug took the
 last time it happened.
 
-    toolsesizecheck.ps1
-    toolsesizecheck.ps1 -Terminal mintty -Keep
+    tools
+esizecheck.ps1
+    tools
+esizecheck.ps1 -Terminal mintty -Keep
 
 Four window shapes, deliberately awkward: much wider than tall, much taller
 than wide, near-square, and narrow. A fit that is subtly wrong looks fine at
