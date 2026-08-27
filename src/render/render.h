@@ -323,6 +323,10 @@ int sc_render_vector_at(const sc_raster *r, const sc_view *v,
  * and 160x69 for the sextant grid; a fixed size would be invisible on one and
  * cover a quarter of the other.  The numbers at its ends live in the status
  * line, since a framebuffer has no font. */
+/* The rows at the foot of the picture a colour bar would take, or 0 if it
+   would not be drawn.  See sc_render_colorbar. */
+int sc_render_colorbar_rows(const sc_image *img, int labelled);
+
 void sc_render_colorbar(sc_image *img, const sc_render_opts *o,
                         const char *lo, const char *hi);
 

@@ -532,7 +532,9 @@ int sc_draw_grid(sc_image *img, const sc_view *v, const sc_geotransform *gt,
         if (label) {
             double at;
 
-            if (cross_at(sx0, sy0, sx1, sy1, 3.0, &at))
+            if (cross_at(sx0, sy0, sx1, sy1, 3.0, &at) &&
+                (g->reserve_bottom <= 0 ||
+                 at + 8.0 < img->h - g->reserve_bottom))
                 grid_label(img, 3.0, at + 2.0, ly);
         }
         drawn++;

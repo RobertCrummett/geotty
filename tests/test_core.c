@@ -841,6 +841,153 @@ static void test_grid(void)
     sc_image_free(&img);
 }
 
+/* A grid label is not written where the colour bar is about to be drawn.
+ *
+   The bar is drawn after the grid and over it, and its own numbers sit in a
+   text row under the ramp.  A northing label goes where its line crosses the
+   left edge, which for a line low enough is that same row -- so the two were
+   written side by side and the label came out as its first two digits with
+   the bar's number over the rest.  A fragment of a coordinate, which reads
+   as a different coordinate: worse than showing it or leaving it out.
+
+   Found by eye on a full figure: eagle_residualmag.ers at 900x650 with a
+   5 km grid and the bar on, where "7155000" showed as "71" against "-155.3".
+
+   The grid gives way, as the distribution overlay already gives way to the
+   profile.  The bar is the picture's one legend and a label is one of
+   several, and the line itself is still drawn either way -- the spacing of
+   the others says what the missing one would have.
+
+   Three draws, because two would not tell the fix from deleting the
+   feature: lines alone, lines and labels, and lines and labels with rows
+   reserved.  The reserved draw has to equal the first low down (the label
+   went) and the second higher up (only that one went). */
+static void test_a_grid_label_yields_to_the_bar(void)
+{
+    sc_image        img;
+    sc_view         v;
+    sc_geotransform gt;
+    sc_frame        f;
+    sc_grid_opts    g;
+    uint8_t        *lines = NULL, *labelled = NULL;
+    int             n, i, x, y, low = 0, high = 0;
+    const int       W = 200, H = 100;
+    int             R;
+    size_t          bytes = (size_t)W * (size_t)H * 3u;
+
+    sc_test_group("a grid label yields to the colour bar");
+
+    memset(&img, 0, sizeof img);
+    sc_image_resize(&img, W, H);
+
+    sc_gt_identity(&gt);
+    gt.a[0] = 500000; gt.a[1] = 1; gt.a[2] = 0;
+    gt.a[3] = 7000000; gt.a[4] = 0; gt.a[5] = -1;
+
+    sc_view_init(&v, W, H);
+    v.scale = 1.0;
+    v.cx = W / 2; v.cy = H / 2;
+
+    sc_frame_none(&f);
+    memset(&g, 0, sizeof g);
+    g.dx = 50.0;
+    g.dy = 10.0;     /* a northing every ten rows, so one lands low down */
+
+    R = sc_render_colorbar_rows(&img, 1);   /* what a bar here would take */
+    CHECK(R > 0 && R < H / 2);
+
+    lines = (uint8_t *)malloc(bytes);
+    labelled = (uint8_t *)malloc(bytes);
+    if (!lines || !labelled) { CHECK(0); goto done; }
+
+    memset(img.rgb, 128, bytes);
+    g.label = 0;
+    n = sc_draw_grid(&img, &v, &gt, &f, &g);
+    CHECK(n > 0);
+    memcpy(lines, img.rgb, bytes);
+
+    memset(img.rgb, 128, bytes);
+    g.label = 1;
+    CHECK(sc_draw_grid(&img, &v, &gt, &f, &g) == n);
+    memcpy(labelled, img.rgb, bytes);
+
+    memset(img.rgb, 128, bytes);
+    g.reserve_bottom = R;
+    CHECK(sc_draw_grid(&img, &v, &gt, &f, &g) == n);
+
+    /* Two regions and a count in each.  The reserved rows themselves, where
+       nothing of a label may remain; and the top three fifths, well clear of
+       a label that straddles the boundary, where every label must survive.
+       A whole glyph is kept or dropped -- half a number reads as another
+       number -- so the rows just above the reservation are neither. */
+    for (y = 0; y < H; y++)
+        for (x = 0; x < 40; x++) {
+            size_t at = ((size_t)y * (size_t)W + (size_t)x) * 3;
+
+            if (y >= H - R)     { if (img.rgb[at] != lines[at])    low++;  }
+            else if (y < 60)    { if (img.rgb[at] != labelled[at]) high++; }
+        }
+    CHECK(low == 0);
+    CHECK(high == 0);
+
+    /* And there was something to lose in each region, or both counts are
+       zero for a grid that never wrote a label at all. */
+    for (i = 0, y = H - R; y < H; y++)
+        for (x = 0; x < 40; x++) {
+            size_t at = ((size_t)y * (size_t)W + (size_t)x) * 3;
+
+            if (labelled[at] != lines[at]) i++;
+        }
+    CHECK(i > 0);
+    for (i = 0, y = 0; y < 60; y++)
+        for (x = 0; x < 40; x++) {
+            size_t at = ((size_t)y * (size_t)W + (size_t)x) * 3;
+
+            if (labelled[at] != lines[at]) i++;
+        }
+    CHECK(i > 0);
+
+    /* And the row count names the bar's own top edge.
+     *
+       The reservation and the bar are two functions and they have to agree
+       about one number.  If sc_render_colorbar_rows undercounts -- forgets
+       the text row, say -- then draw.c reserves too little, the label comes
+       back into the bar's numbers, and a test that took its comparison
+       window from the same function would move the window along with the
+       fault and see nothing.  So the answer is checked against the picture
+       the bar actually draws: the first row it touches. */
+    {
+        sc_render_opts o;
+        int            top = H;
+
+        memset(&o, 0, sizeof o);
+        o.cmap = sc_colormap_by_name("gray");
+        CHECK(o.cmap != NULL);
+        memset(img.rgb, 128, bytes);
+        sc_render_colorbar(&img, &o, "-155.3", "296.7");
+        for (y = 0; y < H && top == H; y++)
+            for (x = 0; x < W; x++)
+                if (img.rgb[((size_t)y * (size_t)W + (size_t)x) * 3] != 128) {
+                    top = y;
+                    break;
+                }
+        CHECK(top < H);
+        /* Everything the bar draws is inside the reserved band, and the
+           band is not much larger than the bar -- a reservation of half the
+           frame would satisfy the first on its own.  Not an equality: the
+           bar draws a one-pixel frame around itself only where there is
+           height to spare, so its top edge is one row above its ramp or is
+           the ramp, and the count carries a row of margin either way. */
+        CHECK(top >= H - R);
+        CHECK(top <= H - R + 2);
+    }
+
+done:
+    free(lines);
+    free(labelled);
+    sc_image_free(&img);
+}
+
 static void test_geo(void)
 {
     sc_geotransform gt, inv;
@@ -3343,6 +3490,7 @@ static void test_hillshade_units(void)
 void sc_tests_core(void)
 {
     test_color_depth();
+    test_a_grid_label_yields_to_the_bar();
     test_geo();
     test_frame();
     test_utf8_copy();

@@ -16317,6 +16317,100 @@ static int frame_same(const sc_image *x, const sc_image *y)
  * part that can be checked without a screen.  tools\glyphcheck.ps1 and the
  * band and column scripts beside it retake them.
  */
+/* The caller reserves the bar's rows, and only while the bar is there.
+ *
+   sc_draw_grid takes the reservation and test_core checks it keeps to it.
+   What is checked here is the wiring: draw.c has to work out how many rows
+   the bar will take and pass them, and has to pass none when there is no
+   bar.  Deleting that line leaves the render-level test green and puts the
+   fragment back on the screen.
+
+   Labels on against labels off, over the rows the bar occupies.  Nothing
+   else in the frame moves between those two draws, so the difference is
+   exactly the labels that landed there -- no strip, no threshold, and no
+   dependence on what colour the data happens to be underneath.
+
+   The spacing is searched for rather than chosen, because whether a
+   northing lands low in the frame is a fact about the fixture's extent and
+   the window's shape, and a number written here would be a number that
+   stops meaning anything the first time either changes.  The search is what
+   makes the test non-vacuous: it fails outright if no spacing puts a label
+   in those rows. */
+static void test_the_bar_reserves_its_rows(void)
+{
+    static const int SPACING[] = { 2000, 1000, 500, 250, 200, 100 };
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+    sc_image      lab, nolab;
+    int           i, rows, found = -1;
+
+    sc_test_group("the bar reserves its rows from the grid");
+
+    write_ramp_at(TMPFILE, 512, 512, 500000.0, 7200000.0, 25.0);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE;
+    cfg.npaths = 1;
+    cfg.gfx_name = "iterm";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 90;
+    cfg.rows = 30;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+
+    memset(&lab, 0, sizeof lab);
+    memset(&nolab, 0, sizeof nolab);
+    sc_app_render(&a);
+    rows = sc_render_colorbar_rows(&a.img, 1);
+    CHECK(rows > 0);
+
+    for (i = 0; i < (int)(sizeof SPACING / sizeof SPACING[0]); i++) {
+        char cmd[32];
+
+        snprintf(cmd, sizeof cmd, "grid %d", SPACING[i]);
+        CHECK(sc_app_command(&a, cmd) == 0);
+        CHECK(sc_app_command(&a, "bar off") == 0);
+        CHECK(sc_app_command(&a, "grid labels on") == 0);
+        frame_grab(&a, &lab);
+        CHECK(sc_app_command(&a, "grid labels off") == 0);
+        frame_grab(&a, &nolab);
+        CHECK(lab.w == nolab.w && lab.h == nolab.h && lab.h > rows);
+        if (memcmp(lab.rgb + (size_t)(lab.h - rows) * lab.w * 3,
+                   nolab.rgb + (size_t)(lab.h - rows) * lab.w * 3,
+                   (size_t)rows * lab.w * 3) != 0) {
+            found = SPACING[i];
+            break;
+        }
+    }
+    /* A spacing that puts a label where the bar goes, or there is nothing
+       for the reservation to prevent and everything below passes for the
+       wrong reason. */
+    CHECK(found > 0);
+
+    if (found > 0) {
+        CHECK(sc_app_command(&a, "bar on") == 0);
+        CHECK(sc_app_command(&a, "grid labels on") == 0);
+        frame_grab(&a, &lab);
+        CHECK(sc_app_command(&a, "grid labels off") == 0);
+        frame_grab(&a, &nolab);
+        CHECK(lab.w == nolab.w && lab.h == nolab.h);
+        CHECK(memcmp(lab.rgb + (size_t)(lab.h - rows) * lab.w * 3,
+                     nolab.rgb + (size_t)(lab.h - rows) * lab.w * 3,
+                     (size_t)rows * lab.w * 3) == 0);
+        /* And the rest of the picture still has its labels, so the bar has
+           not been wired up to turn the whole feature off. */
+        CHECK(memcmp(lab.rgb, nolab.rgb,
+                     (size_t)(lab.h - rows) * lab.w * 3) != 0);
+    }
+
+    sc_image_free(&lab);
+    sc_image_free(&nolab);
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_split_matches_a_photographed_terminal(void)
 {
     static const struct { int total, parts; const char *want; } SEEN[] = {
@@ -17294,6 +17388,7 @@ void sc_tests_interaction(void)
     test_bands_are_named();
     test_command_history();
     test_undo();
+    test_the_bar_reserves_its_rows();
     test_split_matches_a_photographed_terminal();
     test_cell_does_not_divide();
     test_emitted_stream();

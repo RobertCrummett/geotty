@@ -1054,6 +1054,34 @@ int sc_render_label_scale(const char *lo, const char *hi, int bw,
     return ls;
 }
 
+/* How many rows at the foot of the picture the bar will take, or 0 if it
+   would not be drawn at all.
+ *
+ * The geometry is worked out twice from one place rather than guessed at by
+ * the caller: the grid asks this so it does not write a northing label into
+ * rows the bar is about to cover, and a caller that guessed would be wrong
+ * on the sextant grid, where the bar drops its labels and takes a third of
+ * the height it takes here. */
+int sc_render_colorbar_rows(const sc_image *img, int labelled)
+{
+    int bh, pad, tscale, labels;
+
+    if (!img || !img->rgb) return 0;
+
+    bh = img->h / 28;
+    if (bh < 2) bh = 2;
+    if (bh > 14) bh = 14;
+    pad = img->w / 80;
+    if (pad < 1) pad = 1;
+    tscale = img->w >= 900 ? 3 : img->w >= 400 ? 2 : 1;
+    labels = labelled &&
+             img->h >= 5 * (bh + 2 * tscale + GLYPH_H * tscale + pad);
+    if (img->w / 4 < 16 || img->w < 48 || img->h < 4 * bh + 2 * pad) return 0;
+
+    return labels ? pad + GLYPH_H * tscale + 2 * tscale + bh + 1
+                  : pad + bh + 1;
+}
+
 void sc_render_colorbar(sc_image *img, const sc_render_opts *o,
                         const char *lo, const char *hi)
 {

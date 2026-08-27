@@ -151,6 +151,13 @@ typedef struct {
     double x0, y0;      /* a line runs through here, in frame coordinates */
     double dx, dy;      /* spacing; dy <= 0 means the same as dx          */
     int    label;       /* write the coordinate at the edge               */
+    /* Rows at the foot of the picture already spoken for, so a label is
+       not written into them.  The colour bar sits there and is drawn
+       afterwards, so a northing label whose line crosses the left edge low
+       enough came out as the first two digits of a number with the bar's
+       own text over the rest -- a fragment, which is worse than either
+       showing it or leaving it out.  Zero when nothing is reserved. */
+    int    reserve_bottom;
 } sc_grid_opts;
 
 enum { SC_GRID_MAX = 400 };

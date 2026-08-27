@@ -2033,6 +2033,16 @@ static void draw_marks(sc_app *a, const float *vals)
         g.dx = a->grid_dx;
         g.dy = a->grid_dy;
         g.label = a->grid_label;
+        /* The rows the colour bar is about to take.  It is drawn after the
+           grid and covers what is under it, which left a northing label
+           whose line crossed the left edge low enough showing as its first
+           two digits with the bar's own text over the rest.  Asked of the
+           bar rather than guessed, because the bar drops its labels on a
+           small framebuffer and then takes a third of the height. */
+        g.reserve_bottom = a->colorbar && !a->ternary &&
+                           a->shade != SC_SHADE_GREY &&
+                           !(a->stack && !a->ds[a->cur].shown)
+                             ? sc_render_colorbar_rows(&a->img, 1) : 0;
         a->grid_said =
             (sc_draw_grid(&a->img, &a->view, &a->raster->gt, &a->frame, &g) < 0);
         if (a->grid_said)
