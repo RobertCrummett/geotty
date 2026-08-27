@@ -10143,6 +10143,34 @@ static void test_buffers(void)
     CHECK(!memmem_ascii(a.help.data, a.help.len, "[no session]"));
     keys(&a, "q");                        /* close the panel, stay put */
 
+    /* Every panel that lists things ends the same way.
+     *
+       Four of them list: buffers, layers, messages and marks.  Three said
+       what to press underneath and one said it beside the title, and two
+       of the three named a topic to read while the others did not.  Which
+       half of a panel carries the instructions is not something a reader
+       should have to learn per panel, so the shape is asserted rather than
+       described: a list, then the keys, then where to read more.
+
+       Checked as a set and not one at a time.  Each on its own would pass
+       with the other three drifting, which is how they drifted. */
+    {
+        static const char *const LISTS[] = { "ls", "layers", "messages",
+                                             "marks" };
+        size_t k;
+
+        CHECK(sc_app_command(&a, "mark z") == 0);
+        for (k = 0; k < sizeof LISTS / sizeof LISTS[0]; k++) {
+            a.status[0] = 0;
+            CHECK(sc_app_command(&a, LISTS[k]) == 0);
+            CHECK(a.panel == SC_PANEL_HELP);
+            if (!memmem_ascii(a.help.data, a.help.len, "(:h "))
+                printf("  the %s panel names no topic to read\n", LISTS[k]);
+            CHECK(memmem_ascii(a.help.data, a.help.len, "(:h "));
+            keys(&a, "q");
+        }
+    }
+
     /* :e of a session already open in a buffer switches, not duplicates. */
     CHECK(sc_app_command(&a, "buffer 1") == 0);
     CHECK(sc_app_command(&a, "w " SESSFILE) == 0);

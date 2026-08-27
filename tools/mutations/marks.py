@@ -10,6 +10,17 @@ photograph until you ask what you were going to do with the answer.
 """
 SOURCE = 'src/app/draw.c'
 MUTATIONS = [
+    # A list panel that says what to press but not where to read more.
+    # Three of the four named a topic and one did not, which is how the
+    # shapes drifted apart in the first place.
+    ('the marks panel naming no topic to read',
+     "  'KEY jumps, mKEY sets one   (:h marks)",
+     "  'KEY jumps, mKEY sets one"),
+
+    ('the messages panel naming no topic to read',
+     '  :log FILE writes these to a file too   (:h logging)',
+     '  :log FILE writes these to a file too'),
+
     # The buffer list back to naming nothing.  Every unwritten buffer
     # reads the same, which is the state this replaced.
     ('a buffer list that does not say what is in the buffer',

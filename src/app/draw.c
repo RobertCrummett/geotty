@@ -719,11 +719,11 @@ void render_help(sc_app *a)
             sc_buf_printf(&raw, "\n  also being written to %s\n",
                           sc_log_path());
         else
-            sc_buf_printf(&raw, "\n  :log FILE writes these to a file too\n");
+            sc_buf_printf(&raw, "\n  :log FILE writes these to a file too   (:h logging)\n");
     } else if (a->help_kind == SC_HELP_MARKS) {
         int m;
 
-        sc_buf_printf(&raw, "  Marks   ('KEY jumps, mKEY sets one)\n\n");
+        sc_buf_printf(&raw, "  Marks\n\n");
         for (m = 0; m < SC_NMARKS; m++) {
             const sc_mark *k = &a->marks[m];
             char  where[64], zoom[24];
@@ -746,6 +746,15 @@ void render_help(sc_app *a)
                 snprintf(zoom, sizeof zoom, "%.3g:1", 1.0 / k->scale);
             sc_buf_printf(&raw, "    %c   %-28s %s\n", (char)m, where, zoom);
         }
+        /* The keys under the list, not beside the title.
+         *
+           Four panels list things and this one said what to press in
+           its own heading while the other three said it underneath.
+           Which half of a panel carries the instructions is not a
+           thing a reader should have to notice, so all four carry
+           them in the same place and all four end with where to read
+           more. */
+        sc_buf_printf(&raw, "\n  'KEY jumps, mKEY sets one   (:h marks)\n");
     } else if (a->help_kind == SC_HELP_SEARCH) {
         sc_help_search(&raw, a->help_find);
     } else if (a->help_which) {
