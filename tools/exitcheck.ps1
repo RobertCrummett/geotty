@@ -85,6 +85,13 @@ Check 1 "a picture that cannot be written" @("--render", "\nowhere\x.png", $Data
 Check 1 "a band the file does not have"    @("--band", "9", "--print", "value", $Data)
 Check 1 "a --cmd is an instruction, and a refused one stops the run" `
         @("--cmd", "cmap nosuch", $Data)
+# So is an option, and these three used to be skipped in silence: guarded by
+# the dataset count, they drew an ordinary picture and exited 0, which told a
+# script asking for a ternary image that it had got one.
+Check 1 "--ternary with one dataset is a request that cannot be met" `
+        @("--ternary", "--print", "value", $Data)
+Check 1 "--diff with one dataset likewise"   @("--diff", "--print", "value", $Data)
+Check 1 "--swipe with one dataset likewise"  @("--swipe", "--print", "value", $Data)
 
 # Every option the manual names has to be one the parser knows.  The manual's
 # own table is what the parser reads, so a name that appears in the topic and

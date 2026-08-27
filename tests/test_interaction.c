@@ -1585,6 +1585,103 @@ static void test_flat_raster_range(void)
    ternary readout the manual promises -- "= 1.174 / 5.2903 / 6.6624", all
    three channels at the probe -- had been there the whole time behind the
    advice. */
+/* An option that cannot apply says so, and fails.
+ *
+   --swipe, --diff and --ternary were guarded by the dataset count -- `if
+   (cfg->diff && a->nds > 1)` -- so an option that could not apply was
+   skipped without a word.  `rv one.tif --ternary` drew an ordinary picture,
+   said nothing and exited 0: a script asked for a ternary image, was handed
+   a PNG that is not one, and had no way to tell.  The same request through
+   --cmd had always refused and exited 1, and the commands say how far short
+   the situation falls -- "a ternary image needs three datasets open -- 1
+   open".  The guard was the only thing stopping them being asked.
+
+   Found running a ternary workflow on the Eagle airborne radiometric
+   survey, where three grids are wanted and it is easy to name two. */
+static void test_a_composite_option_that_cannot_apply_says_so(void)
+{
+    static const char *const OPT[3] = { "--swipe", "--diff", "--ternary" };
+    int i;
+
+    sc_test_group("a composite option that cannot apply is refused");
+
+    write_ramp(TMPFILE, 64, 64);
+
+    for (i = 0; i < 3; i++) {
+        sc_app_config cfg;
+        sc_app        a;
+        char          err[256] = {0};
+        int           rc;
+
+        memset(&cfg, 0, sizeof cfg);
+        cfg.paths[0] = TMPFILE;
+        cfg.npaths = 1;
+        cfg.gfx_name = "ansi";
+        cfg.cache_bytes = 1u << 20;
+        cfg.cols = 80;
+        cfg.rows = 25;
+        cfg.workers = -1;
+        if (i == 0) cfg.swipe = 1;
+        if (i == 1) cfg.diff = 1;
+        if (i == 2) cfg.ternary = 1;
+
+        rc = sc_app_open(&a, &cfg, err, sizeof err);
+        /* Refused, and not as a misspelling: -2 is "the command line was
+           wrong" and becomes exit 2.  These lines are spelled correctly and
+           cannot be honoured, which is exit 1 -- the status the same
+           refusal already had through --cmd. */
+        CHECK(rc != 0);
+        CHECK(rc != -2);
+        CHECK(memmem_ascii(err, strlen(err), OPT[i]));
+        CHECK(memmem_ascii(err, strlen(err), "datasets open"));
+        if (rc == 0) sc_app_close(&a);
+    }
+
+    /* And with enough datasets they apply.  Without this the test passes on
+       a build that refuses every option, which is the opposite fault and
+       just as silent. */
+    {
+        sc_app_config cfg;
+        sc_app        a;
+        char          err[256] = {0};
+
+        write_ramp_at(TMPFILE2, 64, 64, 100000.0, 200000.0, 10.0);
+        memset(&cfg, 0, sizeof cfg);
+        cfg.paths[0] = TMPFILE;
+        cfg.paths[1] = TMPFILE2;
+        cfg.npaths = 2;
+        cfg.gfx_name = "ansi";
+        cfg.cache_bytes = 1u << 20;
+        cfg.cols = 80;
+        cfg.rows = 25;
+        cfg.workers = -1;
+        cfg.diff = 1;
+        CHECK(sc_app_open(&a, &cfg, err, sizeof err) == 0);
+        CHECK(a.diff == 1);
+        sc_app_close(&a);
+
+        memset(&cfg, 0, sizeof cfg);
+        cfg.paths[0] = TMPFILE;
+        cfg.paths[1] = TMPFILE2;
+        cfg.npaths = 2;
+        cfg.gfx_name = "ansi";
+        cfg.cache_bytes = 1u << 20;
+        cfg.cols = 80;
+        cfg.rows = 25;
+        cfg.workers = -1;
+        cfg.swipe = 1;
+        CHECK(sc_app_open(&a, &cfg, err, sizeof err) == 0);
+        CHECK(a.swipe == 1);
+        /* Where it always sat: :swipe on does not move the line, and this
+           went through the command rather than setting the flag. */
+        CHECK_NEAR(a.swipe_at, 0.5, 1e-12);
+        sc_app_close(&a);
+        remove(TMPFILE2);
+    }
+
+    remove(TMPFILE);
+}
+
 static void test_print_status_is_the_readout(void)
 {
     sc_app_config cfg;
@@ -15919,6 +16016,7 @@ void sc_tests_interaction(void)
     test_colorbar_label_fit();
     test_degenerate_geotransform();
     test_flat_raster_range();
+    test_a_composite_option_that_cannot_apply_says_so();
     test_print_status_is_the_readout();
     test_all_nodata();
     test_hillshade();

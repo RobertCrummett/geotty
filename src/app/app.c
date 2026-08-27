@@ -5314,6 +5314,20 @@ int open_datasets(sc_app *a, const sc_app_config *cfg,
    Returns 0, -1, or -2 for a command line that named something that does not
    exist; the caller turns those into the exit status, and the note at the
    foot of sc_app_open says why the two are told apart. */
+/* A composite asked for as an option, refused the way its command is.
+ *
+   Returns non-zero when the option could not be honoured, with err set --
+   which sc_app_open turns into exit 1, the status the same refusal already
+   had through --cmd.  "the line was fine and the work failed" is what that
+   code means, and asking for a ternary image of one file is exactly that. */
+static int composite_option(sc_app *a, const char *cmd, const char *opt,
+                            char *err, int errsz)
+{
+    if (sc_app_command(a, cmd) == 0) return 0;
+    snprintf(err, (size_t)errsz, "%s: %s", opt, a->status);
+    return -1;
+}
+
 static int apply_options(sc_app *a, const sc_app_config *cfg,
                          char *err, int errsz)
 {
@@ -5338,8 +5352,25 @@ static int apply_options(sc_app *a, const sc_app_config *cfg,
         }
     }
     if (cfg->hillshade) sc_app_command(a, "hillshade on");
-    if (cfg->diff && a->nds > 1) sc_app_command(a, "diff on");
-    if (cfg->ternary && a->nds > 2) sc_app_command(a, "ternary on");
+
+    /* The composites, in the order they used to settle in: each of these
+       clears the others, so the last one asked for wins, and that was
+       ternary over diff over swipe.
+
+       They were guarded -- `if (cfg->diff && a->nds > 1)` -- so an option
+       that could not apply was skipped without a word.  `rv one.tif
+       --ternary` drew an ordinary picture, said nothing and exited 0, and a
+       script was handed a PNG that is not the picture it asked for with no
+       way to tell.  The commands refuse well already, and say how far short
+       the situation falls -- "a ternary image needs three datasets open --
+       1 open" -- so the guard was the only thing stopping them being asked.
+       --swipe did not even go through its command; it set the flag. */
+    if (cfg->swipe   && composite_option(a, "swipe on",   "--swipe",
+                                         err, errsz)) return -1;
+    if (cfg->diff    && composite_option(a, "diff on",    "--diff",
+                                         err, errsz)) return -1;
+    if (cfg->ternary && composite_option(a, "ternary on", "--ternary",
+                                         err, errsz)) return -1;
 
     /* A session's own lines run before any --cmd, so the command line gets
        the last word over the file.  A line that fails stops the load and
@@ -5470,7 +5501,7 @@ int sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz)
     a->shade_az = 315.0;
     a->shade_alt = 45.0;
     a->shade_z = 0.0;                     /* from the data */
-    a->swipe = cfg->swipe && a->nds > 1;
+    a->swipe = 0;                         /* --swipe: apply_options */
     a->clip_lo = a->ds[0].clip_lo;
     a->clip_hi = a->ds[0].clip_hi;
     a->cfg_cell_w = cfg->cell_w;
