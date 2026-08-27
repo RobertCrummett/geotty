@@ -12,6 +12,20 @@ evidence that the replacement was worth making.
 SOURCE = 'src/app/draw.c'
 
 MUTATIONS = [
+    # The status line's rounding handed to a script.  This is the
+    # behaviour that was there until it was measured against real survey
+    # data: a magnetic reading of 48439.6641 came out of --print value as
+    # 48439.7, and nothing said so because both are valid numbers.
+    ('a script given the number the status line drew',
+     '            sc_buf_printf(out, "%.9g\\n", r.value);',
+     '            sc_buf_printf(out, "%.6g\\n", r.value);'),
+
+    # And the words, which have to stay words: a place with no reading
+    # must not come back as a number a script would use as one.
+    ('nothing there reported as a number',
+     '        } else if (r.have_value) {',
+     '        } else if (1) {'),
+
     ('the line the reading is on, worked out and not shown',
      '    if (ro.line >= 0) field_add(&fs, 3, "line %ld", (long)ro.line);',
      ''),

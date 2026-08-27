@@ -101,9 +101,9 @@ def without_settings(args):
 
 def check(lines, tmp, seen):
     """Runs the examples in `lines`.  Returns (ran, skipped, failed)."""
-    ran = skipped = bad = compared = 0
+    ran = skipped = bad = compared = answered = 0
 
-    for line in lines:
+    for idx, line in enumerate(lines):
         s = line.strip()
         if not s.startswith("rv ") and s != "rv":
             continue
@@ -138,6 +138,19 @@ def check(lines, tmp, seen):
         said = (r.stderr or r.stdout).strip()
         ran += 1
 
+        # What the manual prints under the line, if anything.  Read here
+        # because two checks below want it: one compares it against what
+        # the program printed, and one asks whether this example is a
+        # demonstration that the picture came out missing something.
+        ind = len(line) - len(line.lstrip())
+        want = []
+        for nxt in lines[idx + 1:]:
+            if not nxt.strip():                             break
+            if len(nxt) - len(nxt.lstrip()) != ind:         break
+            if nxt.strip().startswith("rv "):               break
+            want.append(nxt.strip())
+        wants_less = "has no " in " ".join(want)
+
         if want_fail:
             # Refused before anything else, including before wanting a
             # terminal, so this case has to be asked about first.
@@ -162,7 +175,15 @@ def check(lines, tmp, seen):
         # example that only draws.  Only examples that render: there is
         # nothing to compare for one that asks a question or wants a
         # terminal.
-        if ok and "--render" in args:
+        # An example whose answer says the picture came out missing
+        # something is the one case where changing nothing is the point:
+        # "rv: fig.png has no contours" is what it is there to show, and
+        # the same line without its --cmd draws the same picture because
+        # the --cmd drew nothing.  Exempt by what the manual says the
+        # answer is, not by the arguments, so the exemption cannot quietly
+        # cover an example that meant to draw and does not -- and the
+        # answer comparison below still holds this one to its message.
+        if ok and "--render" in args and not wants_less:
             bare = without_settings(args)
             if len(bare) != len(args):
                 compared += 1
@@ -185,13 +206,49 @@ def check(lines, tmp, seen):
                     said = ("what it sets up changes nothing: the same line "
                             "without its --cmd/--keys draws the same picture")
 
+        # The answer the manual prints under the line is the answer the
+        # program prints.
+        #
+        # Nothing ever compared them, and three had gone stale: `--print
+        # value` was documented as 47.4344 where the program said 47.5837,
+        # and the worked `--print status` quoted a region's min, mean and
+        # max that no longer matched any of the three.  This is the agent
+        # topic -- the text somebody writes a parser against -- so a number
+        # in it that the program does not produce is worse than no number.
+        #
+        # An answer containing "..." is an elision rather than a
+        # transcript, which is the same rule the command lines above use.
+        # Whitespace is normalised on both sides: the manual wraps a long
+        # answer to fit eighty columns and the program does not wrap at
+        # all, and where the line breaks is not what is being checked.
+        if ok and ("--print" in args or wants_less):
+            if want and "..." not in " ".join(want):
+                answered += 1
+                # An answer about what is missing from a picture is a
+                # complaint and goes to standard error; every other answer
+                # here is a reply and goes to standard output.
+                got = " ".join((r.stderr if wants_less else r.stdout).split())
+                exp = " ".join(" ".join(want).split())
+                # A file name written here is a temporary directory and in
+                # the manual is fig.png, so neither side keeps it.  The
+                # sentence around it is what is being checked.
+                if "--render" in args:
+                    got = " ".join(w for w in got.split()
+                                   if not w.endswith(".png"))
+                    exp = " ".join(w for w in exp.split()
+                                   if not w.endswith(".png"))
+                if got != exp:
+                    ok = False
+                    said = ("the manual says %r and it prints %r"
+                            % (exp[:70], got[:70]))
+
         if ok:
             print("  ok    rv %s%s" % (shown, note))
         else:
             bad += 1
             print("  FAIL  rv %s" % shown)
             print("        exit %d: %s" % (r.returncode, said[:160]))
-    return ran, skipped, bad, compared
+    return ran, skipped, bad, compared, answered
 
 
 def command_examples():
@@ -286,7 +343,7 @@ def check_commands(tmp):
 
 
 tmp = tempfile.mkdtemp(prefix="rvexample")
-total = skipped = bad = compared = 0
+total = skipped = bad = compared = answered = 0
 seen = set()
 
 # The session examples need sessions, and they are made the way a user
@@ -305,7 +362,7 @@ for _name, _from in (("day2.rv", "data/survey.rvr"),
 try:
     for where, lines in sources:
         print("  -- %s" % where)
-        a, b, c, d = check(lines, tmp, seen)
+        a, b, c, d, e = check(lines, tmp, seen)
         # Nothing found is not everything passing.  The examples are pulled
         # out of `rv --help all` and out of markdown by pattern, and either
         # pattern could stop matching -- at which point this printed "ok --
@@ -320,6 +377,7 @@ try:
         skipped += b
         bad += c
         compared += d
+        answered += e
     print("  -- the command table")
     a, c = check_commands(tmp)
     if a == 0:
@@ -342,6 +400,10 @@ if bad:
 if compared == 0:
     sys.exit("no example both configures and draws, so nothing was compared "
              "-- the extraction is broken, not the examples")
+if answered == 0:
+    sys.exit("no example prints an answer the manual also prints, so no "
+             "answer was checked -- the extraction is broken, not the manual")
 print("ok -- all %d examples in the manual, README and command table run "
-      "(%d skipped), and the %d that set something up all changed the picture"
-      % (total, skipped, compared))
+      "(%d skipped); the %d that set something up all changed the picture, "
+      "and the %d that print an answer all print the documented one"
+      % (total, skipped, compared, answered))

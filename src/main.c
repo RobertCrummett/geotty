@@ -578,6 +578,34 @@ int main(int argc, char **argv)
              "at once; --cache MB with a larger number settles it\n",
              cfg.render_to);
 
+    /* An overlay that was asked for and is not in the file.
+     *
+     * The status line says "contours need a closer view" the moment it
+     * happens, and a person acts on it.  A program driving --render was
+     * told nothing at all: it asked for contours, got a picture without
+     * any, and had no way to tell that from a viewer whose contours do
+     * not work.  draw.c already argues the point about the status line --
+     * "a refusal that says nothing is indistinguishable from a feature
+     * that does not work" -- and the argument is the same out here.
+     *
+     * Said only for a picture that was written, and only for what was
+     * actually asked for: contour_said and grid_said are set during the
+     * render and are zero unless the overlay is on. */
+    if (cfg.render_to && !render_failed) {
+        if (app.contour_said == -1)
+            errf("rv: %s has no contours: the interval is too fine for the "
+                 "range on screen -- :contour N with a larger number\n",
+                 cfg.render_to);
+        else if (app.contour_said == -2)
+            errf("rv: %s has no contours: the view is too far out to place "
+                 "them -- zoom in, or --zoom with a closer ratio\n",
+                 cfg.render_to);
+        if (app.grid_said)
+            errf("rv: %s has no grid: the spacing is too fine for the "
+                 "extent on screen -- :grid N with a larger number\n",
+                 cfg.render_to);
+    }
+
     for (i = 0; i < cfg.nprints; i++) {
         sc_buf text;
 

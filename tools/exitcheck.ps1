@@ -114,9 +114,47 @@ foreach ($o in $opts) {
     }
 }
 
+# A picture that is not the picture that was asked for.
+#
+# A person watching the status line is told "contours need a closer view" the
+# moment it happens.  A program driving --render was told nothing at all: it
+# asked for contours, got a picture with none, and had no way to tell that
+# from a viewer whose contours do not work.  The silent case is checked as
+# hard as the two loud ones -- a version that always complained would satisfy
+# them both and be worse than saying nothing.
+Write-Host ""
+Write-Host "an overlay that could not be drawn says so"
+$png = Join-Path $env:TEMP "exitcheck-overlay.png"
+
+function Says($want, $why, [string[]]$rvArgs) {
+    $script:ran++
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $said = & $Rv @rvArgs 2>&1 | Out-String
+    $ErrorActionPreference = $prev
+    $got = if ($want -eq "") { $said -notmatch "has no " } else { $said -match $want }
+    if (-not $got) {
+        Write-Host ("  FAIL  {0}" -f $why) -ForegroundColor Red
+        Write-Host ("        wanted {0}, said: {1}" -f $want, $said.Trim())
+        $script:fails++
+    } else {
+        Write-Host ("  ok    {0}" -f $why)
+    }
+}
+
+Says "has no contours" "too far out to place contours" `
+     @("--zoom", "100", "--cmd", "contour on", "--render", $png, $Data)
+Says "has no grid"     "a grid spacing finer than the screen" `
+     @("--cmd", "grid 1", "--render", $png, $Data)
+Says ""                "and nothing at all when the overlay drew" `
+     @("--zoom", "0.25", "--cmd", "contour on", "--render", $png, $Data)
+Says ""                "nor when no overlay was asked for" `
+     @("--render", $png, $Data)
+if (Test-Path $png) { Remove-Item $png -Force }
+
 Write-Host ""
 if ($fails -gt 0) {
     Write-Host ("$fails of $ran checks wrong") -ForegroundColor Red
     exit 1
 }
-Write-Host ("ok -- $ran checks: every exit status and every documented option") -ForegroundColor Green
+Write-Host ("ok -- $ran checks: exit statuses, documented options, overlay reports") -ForegroundColor Green

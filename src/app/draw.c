@@ -461,11 +461,35 @@ int sc_app_print(sc_app *a, const char *what, sc_buf *out)
         sc_readout r;
 
         probe_readout(a, 1, &r);
+        /* The number, not the number the status line drew.
+         *
+         * valtxt is %.6g because it goes in a narrow line a person
+         * skims, and this handed a script the same rounding: band 22
+         * of the geodawn survey reads 48439.7 where the file holds
+         * more, so figures of real data left the agent path to make a
+         * status line fit.  The header for sc_readout states the rule
+         * -- "the status line dresses this up in a sentence; a script
+         * asking for one number wants it undressed" -- and the
+         * difference branch below had always followed it while this
+         * branch did not.
+         *
+         * Nine figures, matching that branch: it round-trips a float32
+         * sample exactly, and the seventeen a float64 would need
+         * prints 48439.699999999997 for the far commoner case, which
+         * is worse for every use a script has.  A float64 raster is
+         * not round-tripped here, and that is the trade rather than an
+         * oversight.
+         *
+         * The words stay the words the screen uses: "there is nothing
+         * there" has to stay distinguishable from a number, and
+         * have_value is set exactly where a number was produced. */
         if (r.differencing) {
             if (r.have_value && r.have_b)
                 sc_buf_printf(out, "%.9g\n", r.value - r.bvalue);
             else
                 sc_buf_printf(out, "--\n");
+        } else if (r.have_value) {
+            sc_buf_printf(out, "%.9g\n", r.value);
         } else {
             sc_buf_printf(out, "%s\n", r.valtxt);
         }

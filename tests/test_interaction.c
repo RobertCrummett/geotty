@@ -12167,6 +12167,48 @@ static void test_language(void)
         CHECK(atof(buf) > 149.0 && atof(buf) < 151.0);   /* 100 + 50 */
         sc_buf_free(&t);
 
+        /* The number, not the number the status line drew.
+         *
+           valtxt is %.6g because it goes in a narrow line a person skims,
+           and --print value handed a script the same rounding: a reading
+           of 48439.6641 came out 48439.7, so two figures the file holds
+           left the agent path to make a status line fit.  The value below
+           is exact in float32, so nine figures is what a faithful answer
+           looks like and six is what a rounded one looks like -- and the
+           two are told apart by the string, not by atof, which would
+           accept either. */
+        {
+            sc_app        b;
+            sc_app_config cfg;
+            char          e2[256] = {0};
+
+            write_flat(TMPFILE2, 64, 64, 48439.6640625);
+            memset(&cfg, 0, sizeof cfg);
+            cfg.path = TMPFILE2;
+            cfg.gfx_name = "ansi";
+            cfg.cmap_name = "gray";
+            cfg.cache_bytes = 1u << 20;
+            cfg.cols = 80;
+            cfg.rows = 25;
+            cfg.workers = -1;
+            if (sc_app_open(&b, &cfg, e2, sizeof e2) != 0) {
+                printf("  setup failed: %s\n", e2);
+                CHECK(0);
+            } else {
+                char got[64];
+
+                CHECK(sc_app_command(&b, "zoom 1") == 0);
+                CHECK(sc_app_command(&b, "probe 32 32") == 0);
+                memset(&t, 0, sizeof t);
+                CHECK(sc_app_print(&b, "value", &t) == 0);
+                snprintf(got, sizeof got, "%.*s", (int)t.len, (char *)t.data);
+                CHECK(strstr(got, "48439.6641") != NULL);
+                CHECK(strstr(got, "48439.7") == NULL);
+                sc_buf_free(&t);
+                sc_app_close(&b);
+            }
+        }
+
         /* A position outside the raster is "--", not the nearest value that
            happens to be on screen.  Clamping the probe into the view was
            the first version of this and answered about the wrong place. */
