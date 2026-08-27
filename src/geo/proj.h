@@ -100,6 +100,26 @@ int sc_proj_set_oblique(sc_proj *p, sc_proj_kind kind, double a, double f,
 int sc_proj_from_epsg(sc_proj *p, int epsg);
 int sc_proj_from_crs(sc_proj *p, const char *crs);
 
+/* Whether two systems are the same ground, compared by what they compute
+ * rather than by what they are called.
+ *
+ * The label is not the system.  data/vector/area1_flight_path.prj says
+ * PROJCS["WGS_1984_UTM_Zone_11N", ... AUTHORITY["EPSG",32611]] and the
+ * Geosoft grid of the same survey says "WGS 84 / UTM zone 11N"; both parse
+ * to UTM 11N on WGS 84 and neither string is a prefix of the other.  A
+ * buffer that compared the strings refused to put the flight lines over
+ * their own magnetics.
+ *
+ * Two systems neither of which was recognised cannot be compared this way
+ * and are not the caller's to guess about -- the answer is 0, and the
+ * caller falls back to the labels, which is the only evidence left.
+ *
+ * The tolerances are there because these numbers arrive as decimal text
+ * from four kinds of file.  A central meridian written -117.0 and one
+ * written -116.99999999 are the same meridian; 1e-9 degrees is 0.1 mm of
+ * ground and no file means anything by a difference that small. */
+int sc_proj_same(const sc_proj *p, const sc_proj *q);
+
 /* Builds a projection from a description rather than a code.  A code names
    a system; a description spells it out, and the second is the difference
    between knowing a few hundred systems and knowing any system a file can

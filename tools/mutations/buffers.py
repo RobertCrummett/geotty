@@ -4,6 +4,13 @@ The isolation invariant is the serialiser: a buffer's session text before
 being parked and after coming back must be identical bytes, and nothing
 done in one buffer may appear in another's.  Each mutation here leaves one
 thing behind on the way out, or lets one rule slip.
+
+The one-system rules own mutation is no longer here.  It anchored on a
+string comparison that admit_by_system.py replaced with a comparison of
+projections, and that file carries the same intent -- "everything
+admitted, so one buffer holds two grounds" -- against the line that now
+decides it.  Re-anchoring a copy here would have been two mutations for
+one property, in two files, with only one of them near the reasoning.
 """
 SOURCE = 'src/app/buffer.c'
 MUTATIONS = [
@@ -22,10 +29,6 @@ MUTATIONS = [
     ('the coordinate system forgotten across a round trip',
      '    memcpy(b->crs, a->crs, sizeof b->crs);\n',
      ''),
-
-    ('a foreign system admitted without agreement',
-     "    return strcmp(a->crs, crs) == 0 ? 0 : -1;",
-     "    return 0;"),
 
     ('a parked buffer never dirty',
      '''    /* Frozen while parked, so the answer :q wants is taken now, while the

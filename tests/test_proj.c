@@ -455,8 +455,105 @@ static void test_proj_format(void)
     CHECK(sc_proj_parse_lonlat("95.0N 10.0E", &lon, &lat) == -1);  /* no such */
 }
 
+/* The same ground spelled two ways is one system.
+ *
+   A label is not a system.  data/vector/area1_flight_path.prj says
+   PROJCS["WGS_1984_UTM_Zone_11N", ... AUTHORITY["EPSG",32611]] and the
+   Geosoft grid of the same survey says "WGS 84 / UTM zone 11N".  Both are
+   UTM 11N on WGS 84 and neither string contains the other, so a buffer
+   that compared labels refused to draw a survey's flight lines over its
+   own magnetics.
+
+   Neither of those two strings can be parsed into a projection, which is
+   the point and was the first attempt's mistake: the parameters live in
+   the file -- GeoTIFF keys, the .prj's WKT, the binary doubles of a .gi --
+   and the reader has already turned them into an sc_proj.  So this
+   compares projections built the way the readers build them, and asserts
+   the strings are *not* parseable, since that is what makes asking them
+   the wrong question. */
+static void test_two_spellings_one_system(void)
+{
+    sc_proj a, b;
+    int     i;
+
+    sc_test_group("two spellings of one system");
+
+    /* Neither name is a description; only the file's parameters are. */
+    CHECK(sc_proj_from_crs(&a, "WGS 84 / UTM zone 11N") != 0);
+    CHECK(sc_proj_from_crs(&b, "WGS_1984_UTM_Zone_11N") != 0);
+
+    /* UTM 11N on WGS 84, twice, under two names. */
+    CHECK(sc_proj_set(&a, SC_PROJ_TM, 6378137.0, 1.0 / 298.257223563,
+                      -117.0, 0.0, 0.0, 0.0, 0.9996, 500000.0, 0.0,
+                      "WGS 84 / UTM zone 11N") == 0);
+    CHECK(sc_proj_set(&b, SC_PROJ_TM, 6378137.0, 1.0 / 298.257223563,
+                      -117.0, 0.0, 0.0, 0.0, 0.9996, 500000.0, 0.0,
+                      "WGS_1984_UTM_Zone_11N") == 0);
+    CHECK(sc_proj_same(&a, &b) == 1);
+    CHECK(strcmp(a.name, b.name) != 0);   /* and they really are two names */
+
+    /* Written to the millimetre in one file and the metre in another is
+       the same meridian: these numbers arrive as decimal text from four
+       kinds of file. */
+    b.lon0 = -117.0 + 1e-11;
+    CHECK(sc_proj_same(&a, &b) == 1);
+    b.lon0 = -117.0;
+
+    /* Every parameter, one at a time, by an amount a file could mean.  A
+       comparison that ignored any one of them would let two systems that
+       put a reading in different places pass for one. */
+    {
+        struct { const char *what; double *p; double by; } vary[] = {
+            { "semi-major axis", &b.a,     1.0     },
+            { "flattening",      &b.f,     1e-6    },
+            { "central meridian",&b.lon0,  0.5     },
+            { "origin latitude", &b.lat0,  0.5     },
+            { "first parallel",  &b.lat1,  0.5     },
+            { "second parallel", &b.lat2,  0.5     },
+            { "scale factor",    &b.k0,    1e-4    },
+            { "false easting",   &b.x0,    1.0     },
+            { "false northing",  &b.y0,    1.0     },
+        };
+
+        for (i = 0; i < (int)(sizeof vary / sizeof vary[0]); i++) {
+            double keep = *vary[i].p;
+
+            *vary[i].p = keep + vary[i].by;
+            if (sc_proj_same(&a, &b))
+                printf("  %s ignored\n", vary[i].what);
+            CHECK(sc_proj_same(&a, &b) == 0);
+            *vary[i].p = keep;
+        }
+        CHECK(sc_proj_same(&a, &b) == 1);   /* all put back */
+    }
+
+    /* Units and axis direction are part of the system, not decoration: a
+       grid in US survey feet and the same grid in metres put a reading in
+       two different places, and a south-orientated Lo belt counts the
+       other way.  Zero unit reads as one metre. */
+    a.unit = 0.0; b.unit = 1.0;
+    CHECK(sc_proj_same(&a, &b) == 1);
+    b.unit = 1200.0 / 3937.0;
+    CHECK(sc_proj_same(&a, &b) == 0);
+    b.unit = 1.0;
+    b.south_orientated = 1;
+    CHECK(sc_proj_same(&a, &b) == 0);
+    b.south_orientated = 0;
+    CHECK(sc_proj_same(&a, &b) == 1);
+
+    /* A different method is a different system however well the numbers
+       line up, and a system nobody recognised is not the same as another
+       nobody recognised -- "unknown" is not a system two files can share. */
+    b.kind = SC_PROJ_LCC;
+    CHECK(sc_proj_same(&a, &b) == 0);
+    a.kind = b.kind = SC_PROJ_NONE;
+    CHECK(sc_proj_same(&a, &b) == 0);
+    CHECK(sc_proj_same(&a, NULL) == 0);
+}
+
 void sc_tests_proj(void)
 {
+    test_two_spellings_one_system();
     sc_test_group("projections");
     test_proj_recognition();
     test_proj_against_proj();

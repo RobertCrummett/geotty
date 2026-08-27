@@ -750,6 +750,50 @@ int sc_proj_from_wkt(sc_proj *p, const char *wkt)
     return 0;
 }
 
+static int near_enough(double x, double y, double tol)
+{
+    double d = x - y;
+
+    if (d != d) return 0;                 /* NaN is not near anything */
+    return (d < 0 ? -d : d) <= tol;
+}
+
+int sc_proj_same(const sc_proj *p, const sc_proj *q)
+{
+    if (!p || !q) return 0;
+    if (p->kind == SC_PROJ_NONE || q->kind == SC_PROJ_NONE) return 0;
+    if (p->kind != q->kind) return 0;
+
+    /* The ellipsoid, in metres and in a flattening.  A semi-major axis is
+       six million metres and files write it to the millimetre at most, so a
+       millimetre is the tolerance that matters; the flattening is a ratio
+       near 1/298 and 1e-12 is far below what any file states. */
+    if (!near_enough(p->a, q->a, 1e-3)) return 0;
+    if (!near_enough(p->f, q->f, 1e-12)) return 0;
+
+    /* Angles in degrees, offsets in metres, the scale factor a ratio. */
+    if (!near_enough(p->lon0, q->lon0, 1e-9)) return 0;
+    if (!near_enough(p->lat0, q->lat0, 1e-9)) return 0;
+    if (!near_enough(p->lat1, q->lat1, 1e-9)) return 0;
+    if (!near_enough(p->lat2, q->lat2, 1e-9)) return 0;
+    if (!near_enough(p->alpha, q->alpha, 1e-9)) return 0;
+    if (!near_enough(p->gamma, q->gamma, 1e-9)) return 0;
+    if (!near_enough(p->k0, q->k0, 1e-12)) return 0;
+    if (!near_enough(p->x0, q->x0, 1e-3)) return 0;
+    if (!near_enough(p->y0, q->y0, 1e-3)) return 0;
+
+    /* Units and axis direction are part of the system and not decoration:
+       a grid in US survey feet and the same grid in metres put a reading
+       in two different places, and a south-orientated Lo belt counts the
+       other way.  Zero reads as one metre, which is what a caller that did
+       not know leaves behind. */
+    if (!near_enough(p->unit > 0.0 ? p->unit : 1.0,
+                     q->unit > 0.0 ? q->unit : 1.0, 1e-12)) return 0;
+    if (!p->south_orientated != !q->south_orientated) return 0;
+    if (!p->centre_offset != !q->centre_offset) return 0;
+    return 1;
+}
+
 int sc_proj_from_crs(sc_proj *p, const char *crs)
 {
     int code = 0;

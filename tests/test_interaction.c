@@ -16725,6 +16725,100 @@ static int frame_same(const sc_image *x, const sc_image *y)
    stops meaning anything the first time either changes.  The search is what
    makes the test non-vacuous: it fails outright if no spacing puts a label
    in those rows. */
+/* One system per buffer, decided by the system and not by the spelling.
+ *
+   A buffer holds one coordinate system because every view translation and
+   every comparison assumes one shared ground.  It decided by comparing the
+   labels, and a label is not a system: data/vector/area1_flight_path.prj
+   says PROJCS["WGS_1984_UTM_Zone_11N", ... AUTHORITY["EPSG",32611]] while
+   the Geosoft grid of the same survey says "WGS 84 / UTM zone 11N".  Both
+   are UTM 11N on WGS 84, and rv refused to draw a survey's own flight
+   lines over its own magnetics, saying "one system per buffer" about one
+   system.
+
+   Here the two spellings are a case difference, which is what a .rvr can
+   carry and is just as real -- readers produce EPSG codes in either case.
+   It also exercises the half the shapefile does not: a file that names a
+   system and parses no parameters, where the code has to be resolved from
+   the string.  The shapefile is the other half and has none to resolve.
+
+   And the refusal has to survive, or the fix is just the rule deleted. */
+static void test_one_system_however_it_is_spelt(void)
+{
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+
+    sc_test_group("one system, however it is spelt");
+
+    write_ramp_crs(TMPFILE,  128, 128, "EPSG:32611");
+    write_ramp_crs(TMPFILE2, 128, 128, "epsg:32611");
+    write_ramp_crs(TMPFILE3, 128, 128, "EPSG:32607");
+
+    /* Same zone, two spellings: one buffer. */
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE;
+    cfg.paths[1] = TMPFILE2;
+    cfg.npaths = 2;
+    cfg.gfx_name = "ansi";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+        printf("  refused: %s\n", err);
+        CHECK(0);
+    } else {
+        CHECK(a.nds == 2);
+        /* And they compose, which is what sharing a system is for. */
+        CHECK(sc_app_command(&a, "layers on") == 0);
+        CHECK(sc_app_command(&a, "swipe on") == 0);
+        CHECK(sc_app_command(&a, "diff on") == 0);
+        sc_app_render(&a);
+        sc_app_close(&a);
+    }
+
+    /* A different zone is a different ground and is still refused, by name
+       and with somewhere to put it. */
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE;
+    cfg.paths[1] = TMPFILE3;
+    cfg.npaths = 2;
+    cfg.gfx_name = "ansi";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    err[0] = 0;
+    CHECK(sc_app_open(&a, &cfg, err, sizeof err) != 0);
+    CHECK(memmem_ascii(err, strlen(err), "one system per buffer"));
+    CHECK(memmem_ascii(err, strlen(err), "32607"));
+
+    /* A file that says nothing has nothing to disagree with. */
+    write_ramp_crs(TMPFILE3, 128, 128, "");
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE;
+    cfg.paths[1] = TMPFILE3;
+    cfg.npaths = 2;
+    cfg.gfx_name = "ansi";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    err[0] = 0;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+        printf("  refused: %s\n", err);
+        CHECK(0);
+    } else {
+        CHECK(a.nds == 2);
+        sc_app_close(&a);
+    }
+
+    remove(TMPFILE);
+    remove(TMPFILE2);
+    remove(TMPFILE3);
+}
+
 /* The buffer list, without a terminal to draw it in.
  *
    :ls opens a panel, and a panel is the one answer a program cannot read.
@@ -17878,6 +17972,7 @@ void sc_tests_interaction(void)
     test_bands_are_named();
     test_command_history();
     test_undo();
+    test_one_system_however_it_is_spelt();
     test_the_buffer_list_without_a_terminal();
     test_the_bar_reserves_its_rows();
     test_split_matches_a_photographed_terminal();

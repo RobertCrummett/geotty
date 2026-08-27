@@ -2215,7 +2215,7 @@ static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
         /* One system per buffer; see open_datasets, which says why.  No
            names in the message -- the user just typed the path, and with
            it the line ran to 123 columns against the window's 78. */
-        if (sc_buffer_admit_crs(a, d->raster->crs) != 0) {
+        if (sc_buffer_admit_crs(a, d->raster) != 0) {
             status(a, "%.14s against this buffer's %.14s -- "
                       ":e opens it in its own", d->raster->crs, a->crs);
             sc_raster_close(d->raster);
@@ -5652,7 +5652,7 @@ int open_datasets(sc_app *a, const sc_app_config *cfg,
            directions rather than compared into quiet nonsense.  A dataset
            with no system has nothing to disagree with and is admitted;
            see sc_buffer_admit_crs. */
-        if (sc_buffer_admit_crs(a, d->raster->crs) != 0) {
+        if (sc_buffer_admit_crs(a, d->raster) != 0) {
             snprintf(err, (size_t)errsz,
                      "%s is %s and this buffer is %s -- one system per "
                      "buffer; :e %s opens it in its own",

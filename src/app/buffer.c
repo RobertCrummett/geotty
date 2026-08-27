@@ -235,14 +235,71 @@ int sc_buffer_switch(sc_app *a, int to)
     return 0;
 }
 
-int sc_buffer_admit_crs(sc_app *a, const char *crs)
+/* The projection a dataset is in, however its file said so.
+ *
+ * Two ways, because files say it two ways.  A reader that parsed real
+ * parameters -- GeoTIFF keys, a .prj's WKT, the binary doubles in a Geosoft
+ * .gi -- leaves them in the raster; a file that only names a system leaves
+ * a string, and a string that names an EPSG code can still be resolved.
+ * Neither is enough alone: the first misses .rvr, which names its system
+ * and parses nothing, and the second misses the shapefile this was written
+ * for, whose ESRI name sc_proj_from_crs cannot make a projection of. */
+static int crs_proj(const sc_raster *r, sc_proj *out)
 {
+    if (r->has_proj) { *out = r->proj; return 1; }
+    return sc_proj_from_crs(out, r->crs) == 0 && out->kind != SC_PROJ_NONE;
+}
+
+int sc_buffer_admit_crs(sc_app *a, const sc_raster *r)
+{
+    const char *crs = r ? r->crs : NULL;
+    sc_proj     mine, theirs;
+    int         i;
+
     if (!crs || !crs[0]) return 0;        /* nothing to disagree with */
     if (!a->crs[0]) {
         snprintf(a->crs, sizeof a->crs, "%s", crs);
         return 0;
     }
-    return strcmp(a->crs, crs) == 0 ? 0 : -1;
+    if (strcmp(a->crs, crs) == 0) return 0;
+
+    /* The same ground spelled two ways is one system.
+     *
+       data/vector/area1_flight_path.prj says WGS_1984_UTM_Zone_11N -- ESRI
+       WKT, underscores for spaces -- and the Geosoft grid of the same
+       survey says "WGS 84 / UTM zone 11N".  Both parse to UTM 11N on WGS
+       84, and comparing the labels refused to put a survey's flight lines
+       over its own magnetics.  The .prj even carries AUTHORITY["EPSG",
+       32611]; the string was simply never asked what it meant.
+
+       Compared by what they compute, so this cannot admit two systems that
+       merely look alike: a Lo belt and a UTM zone with the same central
+       meridian differ in axis direction and are still refused.
+
+       Two systems neither of which is recognised fall back to the strings,
+       which is the only evidence left -- and are refused unless they match
+       exactly, because "not recognised" is not a reason to assume they
+       agree. */
+    /* What the readers parsed, not the label they parsed it from.  A plain
+       name like "WGS 84 / UTM zone 11N" is not a description and
+       sc_proj_from_crs cannot make a projection of it -- the parameters are
+       in the file, in GeoTIFF keys or a .prj's WKT or the binary doubles of
+       a Geosoft .gi, and each reader has already turned them into an
+       sc_proj.  Asking the string again asks the one thing that does not
+       know, which is how the first attempt at this fix refused the same two
+       files it was written for.
+
+       Against the dataset that set the label rather than against ds[0]: a
+       file with no system at all is admitted without setting one, so the
+       first dataset open is not always the one this buffer is named for. */
+    if (!crs_proj(r, &theirs)) return -1;
+    for (i = 0; i < a->nds; i++) {
+        const sc_raster *o = a->ds[i].raster;
+
+        if (o && strcmp(o->crs, a->crs) == 0 && crs_proj(o, &mine))
+            return sc_proj_same(&mine, &theirs) ? 0 : -1;
+    }
+    return -1;
 }
 
 /* Tears down a half-built live workspace: the failure path of an open,

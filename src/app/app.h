@@ -764,7 +764,7 @@ int  sc_buffer_dirty_any(sc_app *a);
 void sc_buffer_free_parked(sc_app *a);
 /* Admit `crs` into the live buffer, adopting it if the buffer has none.
    Returns 0, or -1 when it disagrees with the buffer's own. */
-int  sc_buffer_admit_crs(sc_app *a, const char *crs);
+int  sc_buffer_admit_crs(sc_app *a, const sc_raster *r);
 
 /* The session: the paths and the arrangement, written as the : commands
    that rebuild them.  See session.c for the design and its two honest
