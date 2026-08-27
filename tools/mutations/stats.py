@@ -20,4 +20,21 @@ MUTATIONS = [
     drop('frames'), drop('datasets'),
     ('the log section left out of the report',
      '    stats_log(out);\n', ''),
+
+    # Two of the four composites were missing from this report for as long
+    # as it has existed.  Which one is on decides what every pixel means,
+    # and a script was told about a difference and a swipe and left to
+    # guess at a ternary or a stack.
+    ('a ternary and a stack left out of the datasets section',
+     '''    if (a->ternary) sc_buf_printf(out, "    ternary -- 1 red, 2 green, "
+                                       "3 blue\\n");
+    if (a->stack)   sc_buf_printf(out, "    stacked -- drawn bottom to "
+                                       "top\\n");''',
+     ''),
+
+    # `layers hide` takes a dataset out of the picture and leaves it open,
+    # so a list of names alone says it is being drawn when it is not.
+    ('a hidden layer listed as though it were drawn',
+     '''                      a->ds[i].shown ? "" : "  (hidden)");''',
+     '''                      "");'''),
 ]

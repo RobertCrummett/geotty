@@ -10143,6 +10143,151 @@ static void test_readout_names_the_line(void)
  * this arrives in practice, which is why every one of these is checked
  * through the command line rather than the keys.
  */
+/* The four composites are exclusive, and getting there must not cost
+ * anything when the command is refused.
+ *
+ * :ternary, :stack, :diff and :swipe each replace the picture wholesale --
+ * draw_frame picks between them by precedence and returns -- so at most one
+ * may be on.  Three of the four established that by clearing the others
+ * inside their own `if (want)`, after the argument had been read.  :swipe
+ * cleared them above the parse, which cost twice:
+ *
+ *   :swipe sideways   threw the difference away, then said "swipe on |
+ *                     off | FRACTION" and returned -1.  A command that
+ *                     failed and changed the picture anyway.
+ *   :swipe off        threw it away for nothing.  A difference on screen
+ *                     means the swipe is already off, so turning it off
+ *                     again is a no-op -- and under a grammar whose whole
+ *                     point is that a command can be repeated safely, a
+ *                     session line or --cmd carrying `swipe off` for
+ *                     tidiness would have destroyed a difference set up
+ *                     two lines earlier.
+ */
+static void test_composites_are_exclusive(void)
+{
+    sc_app        a;
+    sc_app_config cfg;
+    char          err[256] = {0};
+
+    sc_test_group("one composite at a time, and no cost to a refusal");
+
+    write_ramp(TMPFILE, 128, 128);
+    write_ramp(TMPFILE2, 128, 128);
+    write_ramp(TMPFILE3, 128, 128);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[cfg.npaths++] = TMPFILE;
+    cfg.paths[cfg.npaths++] = TMPFILE2;
+    cfg.paths[cfg.npaths++] = TMPFILE3;   /* three: a ternary needs them */
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+        printf("  open failed: %s\n", err);
+        CHECK(0);
+        return;
+    }
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+
+    /* Turning one on turns the other off, in both directions. */
+    CHECK(sc_app_command(&a, "diff on") == 0);
+    CHECK(a.diff == 1 && a.swipe == 0);
+    CHECK(sc_app_command(&a, "swipe on") == 0);
+    CHECK(a.swipe == 1 && a.diff == 0 && a.stack == 0);
+    CHECK(sc_app_command(&a, "diff on") == 0);
+    CHECK(a.diff == 1 && a.swipe == 0);
+
+    /* A refused swipe leaves the difference exactly where it was.  Both
+       spellings of wrong: a word that is not a number, and a number
+       outside the fraction it has to be. */
+    CHECK(sc_app_command(&a, "swipe sideways") != 0);
+    CHECK(a.diff == 1);
+    CHECK(a.swipe == 0);
+    CHECK(sc_app_command(&a, "swipe 5") != 0);
+    CHECK(a.diff == 1);
+    CHECK(sc_app_command(&a, "swipe -0.5") != 0);
+    CHECK(a.diff == 1);
+
+    /* And turning off a swipe that is not on costs nothing either. */
+    CHECK(sc_app_command(&a, "swipe off") == 0);
+    CHECK(a.diff == 1);
+    CHECK(a.swipe == 0);
+
+    /* The fraction form still arrives, and still takes the others with
+       it, which is the half a careless fix would drop. */
+    CHECK(sc_app_command(&a, "swipe 0.25") == 0);
+    CHECK(a.swipe == 1);
+    CHECK(a.swipe_at == 0.25);
+    CHECK(a.diff == 0);
+
+    /* A second fraction while it is already on moves the divider and
+       leaves everything else alone. */
+    CHECK(sc_app_command(&a, "swipe 0.75") == 0);
+    CHECK(a.swipe == 1 && a.swipe_at == 0.75);
+
+    /* And --print stats says which of the four it is.
+     *
+       It named a difference and a swipe and said nothing at all about a
+       ternary or a stack, so a script asking what it was looking at got
+       two dataset names and was left to assume the first one.  With
+       `layers hide` the one it would have assumed is the hidden one.
+       stats.py puts it best about its own sections: a diagnostic that
+       quietly stops appearing is worse than one that was never there,
+       because the reader concludes the thing it would have reported is
+       not happening. */
+    {
+        sc_buf out;
+
+        memset(&out, 0, sizeof out);
+
+        CHECK(sc_app_command(&a, "layers on") == 0);
+        CHECK(a.stack == 1 && a.swipe == 0);
+        CHECK(sc_app_print(&a, "stats", &out) == 0);
+        CHECK(memmem_ascii(out.data, out.len, "stacked"));
+
+        /* A layer taken out of the picture and left open. */
+        sc_buf_clear(&out);
+        CHECK(sc_app_command(&a, "layers hide") == 0);
+        CHECK(sc_app_print(&a, "stats", &out) == 0);
+        CHECK(memmem_ascii(out.data, out.len, "(hidden)"));
+        CHECK(sc_app_command(&a, "layers show") == 0);
+        sc_buf_clear(&out);
+        CHECK(sc_app_print(&a, "stats", &out) == 0);
+        CHECK(!memmem_ascii(out.data, out.len, "(hidden)"));
+
+        sc_buf_clear(&out);
+        CHECK(sc_app_command(&a, "ternary on") == 0);
+        CHECK(a.ternary == 1 && a.stack == 0);
+        CHECK(sc_app_print(&a, "stats", &out) == 0);
+        CHECK(memmem_ascii(out.data, out.len, "ternary"));
+        CHECK(!memmem_ascii(out.data, out.len, "stacked"));
+
+        /* And the two that were already reported still are, which is the
+           half that a rewrite of this section could drop. */
+        sc_buf_clear(&out);
+        CHECK(sc_app_command(&a, "swipe 0.5") == 0);
+        CHECK(a.swipe == 1 && a.ternary == 0);
+        CHECK(sc_app_print(&a, "stats", &out) == 0);
+        CHECK(memmem_ascii(out.data, out.len, "swiping"));
+        CHECK(!memmem_ascii(out.data, out.len, "ternary"));
+
+        sc_buf_clear(&out);
+        CHECK(sc_app_command(&a, "diff on") == 0);
+        CHECK(sc_app_print(&a, "stats", &out) == 0);
+        CHECK(memmem_ascii(out.data, out.len, "difference"));
+        CHECK(!memmem_ascii(out.data, out.len, "swiping"));
+
+        sc_buf_free(&out);
+    }
+
+    sc_app_close(&a);
+    remove(TMPFILE2);
+    remove(TMPFILE3);
+}
+
 static void test_numbers_that_are_not_numbers(void)
 {
     static const char *const REFUSED[] = {
@@ -14217,6 +14362,7 @@ void sc_tests_interaction(void)
     test_layers_adrift();
     test_bands_interactively();
     test_session_keeps_the_drawing();
+    test_composites_are_exclusive();
     test_numbers_that_are_not_numbers();
     test_switch_grammar();
     test_readout_names_the_line();

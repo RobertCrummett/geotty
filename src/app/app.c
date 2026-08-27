@@ -1712,20 +1712,37 @@ static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
             status(a, "swipe needs two datasets open");
             return -1;
         }
-        if (a->diff) sc_app_command(a, "diff off");
-        if (a->ternary) sc_app_command(a, "ternary off");
-        a->stack = 0;
         want = on_off(a, rest, a->swipe);
-        if (want >= 0) a->swipe = want;
-        else {
+        if (want < 0) {
             double at;
+
             if (parse_double(rest, &at) != 0 || at < 0.0 || at > 1.0) {
                 status(a, "swipe on | off | FRACTION");
                 return -1;
             }
-            a->swipe = 1;
+            want = 1;
             a->swipe_at = at;
         }
+
+        /* Exclusive with the other composites -- a swipe and a difference
+           are each a statement about exactly two datasets, and a stack is
+           all of them -- and cleared only once this knows it is turning
+           the swipe on.
+         *
+           These three lines used to stand above the parse, where they ran
+           whatever the argument turned out to be.  `:swipe sideways` threw
+           the difference away and then refused, which is a command that
+           failed and changed the picture anyway; `:swipe off` threw it
+           away for nothing at all, since a difference on screen means the
+           swipe was already off and turning it off again is a no-op.  The
+           other three composites clear the rest inside their own
+           `if (want)` for exactly this reason; this one was the odd one. */
+        if (want) {
+            if (a->diff)    sc_app_command(a, "diff off");
+            if (a->ternary) sc_app_command(a, "ternary off");
+            a->stack = 0;
+        }
+        a->swipe = want;
         a->dirty = 1;
         swipe_status(a);
         return 0;

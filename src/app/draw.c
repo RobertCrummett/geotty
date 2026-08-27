@@ -388,8 +388,25 @@ static void stats_datasets(sc_app *a, sc_buf *out)
 
     sc_buf_printf(out, "  datasets\n");
     for (i = 0; i < a->nds; i++)
-        sc_buf_printf(out, "    %c %d  %s\n", i == a->cur ? '>' : ' ', i + 1,
-                      a->ds[i].raster->name);
+        /* Hidden is worth a word.  `layers hide` takes a dataset out of
+           the picture and leaves it open, so a list that showed only the
+           names would tell a script the layer is being drawn when it is
+           not -- and a stack is the one arrangement where that cannot be
+           seen by counting. */
+        sc_buf_printf(out, "    %c %d  %s%s\n", i == a->cur ? '>' : ' ',
+                      i + 1, a->ds[i].raster->name,
+                      a->ds[i].shown ? "" : "  (hidden)");
+
+    /* All four composites, not the two that happened to be written first.
+       draw_frame picks between them by precedence and returns, so exactly
+       one of these can be true, and which one it is decides what every
+       pixel on the screen means.  A script asking --print stats what it is
+       looking at was told about a difference and a swipe and left to guess
+       at a ternary or a stack. */
+    if (a->ternary) sc_buf_printf(out, "    ternary -- 1 red, 2 green, "
+                                       "3 blue\n");
+    if (a->stack)   sc_buf_printf(out, "    stacked -- drawn bottom to "
+                                       "top\n");
     if (a->diff)  sc_buf_printf(out, "    showing the difference\n");
     if (a->swipe) sc_buf_printf(out, "    swiping at %.2f\n", a->swipe_at);
     sc_buf_printf(out, "\n");

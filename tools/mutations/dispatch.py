@@ -136,4 +136,14 @@ MUTATIONS = [
      '''            if (sscanf(rest, "%lf : %lf", &A, &B) != 2 ||
                 !isfinite(A) || !isfinite(B) || A <= 0 || B <= 0) {''',
      '            if (sscanf(rest, "%lf : %lf", &A, &B) != 2 || A <= 0 || B <= 0) {'),
+
+    # The four composites are exclusive, and :swipe used to establish that
+    # above the parse -- so `:swipe off` turned a difference off for
+    # nothing, and `:swipe sideways` turned it off and then refused.  The
+    # parse now happens first; this puts back the unconditional clear.
+    ('a swipe that clears the others even when it is being turned off',
+     '''        if (want) {
+            if (a->diff)    sc_app_command(a, "diff off");''',
+     '''        if (1) {
+            if (a->diff)    sc_app_command(a, "diff off");'''),
 ]
