@@ -9990,10 +9990,19 @@ static void test_buffers(void)
     CHECK(sc_app_command(&a, "buffer 3") == 0);
     CHECK(sc_app_command(&a, "open " TMPFILE) == -1);
 
-    /* The list is a panel, and says which is which. */
+    /* The list is a panel, and says which is which -- which is the whole
+       reason to open it, and was the one thing it did not do.  Every
+       unwritten buffer read "[no session]", so three of them differed
+       only by an EPSG code and a reader had to know which survey was in
+       which system to tell a magnetic grid from a shapefile.  The comment
+       here claimed "says which is which" while the check below it asked
+       only whether a panel had opened. */
     CHECK(sc_app_command(&a, "ls") == 0);
     CHECK(a.panel == SC_PANEL_HELP);
     CHECK(a.help_kind == SC_HELP_BUFFERS);
+    CHECK(memmem_ascii(a.help.data, a.help.len, TMPFILE3));
+    CHECK(memmem_ascii(a.help.data, a.help.len, TMPFILE2));
+    CHECK(!memmem_ascii(a.help.data, a.help.len, "[no session]"));
     keys(&a, "q");                        /* close the panel, stay put */
 
     /* :e of a session already open in a buffer switches, not duplicates. */
@@ -10003,6 +10012,12 @@ static void test_buffers(void)
     CHECK(sc_app_command(&a, "edit " SESSFILE) == 0);
     CHECK(a.nbufs == 3);
     CHECK(a.curbuf == 0);
+
+    /* And a written session wins over the dataset name: that is the name
+       the user chose and the name :w goes back to. */
+    CHECK(sc_app_command(&a, "ls") == 0);
+    CHECK(memmem_ascii(a.help.data, a.help.len, SESSFILE));
+    keys(&a, "q");
 
     /* :q interrogates every buffer.  Buffer 2 is unwritten and changed;
        quitting from buffer 1 names it, and ! discards it. */

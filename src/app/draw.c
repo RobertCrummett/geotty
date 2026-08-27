@@ -608,21 +608,53 @@ void render_help(sc_app *a)
 
         sc_buf_printf(&raw, "  Buffers\n\n");
         for (i = 0; i < a->nbufs; i++) {
-            const sc_buffer *b = &a->bufs[i];
-            int         live = i == a->curbuf;
-            const char *name = live
-                ? (a->session_path[0] ? a->session_path : "[no session]")
-                : (b->session_path[0] ? b->session_path : "[no session]");
+            const sc_buffer  *b    = &a->bufs[i];
+            int               live = i == a->curbuf;
+            const sc_dataset *ds   = live ? a->ds : b->ds;
+            const char *path = live ? a->session_path : b->session_path;
             const char *crs  = live ? a->crs : b->crs;
             int         nds  = live ? a->nds : b->nds;
             int         dirt = live ? sc_session_dirty(a) : b->dirty;
+            char        name[40];
 
             if (!b->used) continue;
+            /* What the buffer holds, when it has no session name yet.
+             *
+               "[no session]" is true and it is not the question.  The
+               topic's own framing is that buffers are for different
+               grounds -- another project, another area -- so two of them
+               reading "1 [no session]" and "2 [no session]" leave the
+               reader to tell a magnetic survey from a shapefile by its
+               EPSG code.  vim shows [No Name] only for a buffer with no
+               file in it; one holding a file shows the file.
+
+               The first dataset's name, and how many more, because a
+               stacked buffer has no single name and the count is already
+               in the row after this one.  A written session still wins:
+               that is the name the user chose and the name :w goes to. */
+            if (path[0])
+                snprintf(name, sizeof name, "%s", path);
+            else if (nds > 1)
+                snprintf(name, sizeof name, "%s +%d",
+                         ds[0].raster->name, nds - 1);
+            else if (nds == 1)
+                snprintf(name, sizeof name, "%s", ds[0].raster->name);
+            else
+                snprintf(name, sizeof name, "[empty]");
             /* Four spaces of lead, not two: wrap_into reads a two-space
                line as prose and joins it into the next -- a session path
                long enough to wrap turned two rows into one reflowed
                paragraph.  Four says "laid out by hand", which this is. */
-            sc_buf_printf(&raw, "    %d %c%c %-32s %-12s %d dataset%s\n",
+            /* Twenty-six and twenty-two.  The name column was thirty-two
+               when it held a session path and almost always held "[no
+               session]" instead; now it holds a dataset name, which is
+               shorter.  The system column was twelve, which fits an EPSG
+               code and not "WGS 84 / UTM zone 11N" -- so a buffer holding
+               a Geosoft grid pushed the count out of line with every
+               other row.  Both are the widest real case and neither
+               truncates: something longer costs the alignment of one row,
+               which is what it cost before for every one of them. */
+            sc_buf_printf(&raw, "    %d %c%c %-26s %-22s %d dataset%s\n",
                           i + 1,
                           live ? '%' : (i == a->altbuf ? '#' : ' '),
                           dirt ? '+' : ' ',
