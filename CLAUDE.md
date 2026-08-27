@@ -85,231 +85,178 @@ what went, in the commit, with the measurement that justified it.
 
 ## Where things stand
 
-Written 26 August 2026, at `6857855`, after a day spent almost entirely on
-verifying what the day before had built rather than on building anything
-new. Nine defects closed, no features. Re-measure rather than trust it;
-every number came from a command that can be run again, and two entries
-ago this one went stale inside the same afternoon.
+Written 27 August 2026, at `58f58c2`, after a day of seventy-eight commits
+driven by two loops: a cron asking for workflow tests on real data, and a
+self-paced one asking for a better interface and a better manual. Almost
+every commit is a defect closed. Re-measure rather than trust this — the
+entry before it went stale within a day, and two of its eight open items
+had quietly closed by the time anybody looked.
 
 ### Size
 
-Counted with `cat $(git ls-files DIR) | wc -l`. That is not the method the
-entry two back used -- its `docs` figure is not comparable with this one.
+Counted with `cat $(git ls-files DIR) | wc -l`, the same method as the
+entry before, so these are comparable with it.
 
-    src        32,223 lines in 77 files      tests     26,632
-    docs        7,607                        tools      8,977
+    src        35,150 lines in 78 files     tests     29,503
+    docs        6,867 lines in 11 files     tools     11,358
 
-    app/       12,946   data/     8,239   render/   3,977
-    terminal/   2,330   util/     1,813   platform/ 1,047
-    geo/          889   ui/         360
+    app/       14,743   data/     7,633   render/   3,769
+    geo/        3,475   terminal/ 2,067   util/     1,639
+    platform/     904   ui/         309
 
-`app/` grew by about three hundred lines today, and it is still the
-phase's own target. All of that is guards and answers -- a refusal that
-does not throw the picture away first, a bare command that says what it
-is -- which is an explanation and not an excuse. Shrinking it has not been
-started, and a day spent on correctness moved it the wrong way.
-
-The seam is sixteen names, eight each way, against nine when `draw.c` was
-split off. `app/internal.h` says of its own list that growth means the
-split is in the wrong place, so by this project's own rule that is a
-finding. `docs/REVIEW.md` works out where the next division goes.
+`src` grew by about three thousand lines and `geo/` by two and a half
+thousand of them, which is the coordinate-system work: `docs/CRS.md` and
+two manual topics arrived with the projections to back them. `app/` grew by
+eighteen hundred and remains the phase's own target. It has not been
+shrunk, and this is the third entry running that has had to say so.
 
 ### What passes
 
-    build\tests.exe                318,265 checks, 0 failures
-    tools\check.ps1                all 19 checks pass
+    build\tests.exe                491,342 checks, 0 failures
+    tools\check.ps1                all 20 checks pass
+    tools\mutcheck.py              566 mutations in 92 files
 
-373 commits. 340 mutations in 48 files, every one matching its source, and
-every file touched today was *run* rather than read. That distinction is
-the first of the two patterns below, and it cost six false verdicts to
-learn.
+473 commits. The mutation corpus grew by about eighty today and every new
+one was *run* rather than read — the rule the entry before this one paid
+six false verdicts to learn, and it held.
 
 ### What it reads, and on what
 
-Windows only, and deliberately: `platform/windows/` is the whole of the
-platform layer and there is no second one. WezTerm, Windows Terminal and
-mintty are the three terminals anything is claimed about.
+Unchanged in kind: Windows only, `platform/windows/` the whole platform
+layer, WezTerm and Windows Terminal and mintty the three terminals anything
+is claimed about. `.rvr`, TIFF/BigTIFF/GeoTIFF, ERS, Geosoft `.gdb` and
+`.grd`, delimited text, ESRI shapefiles — each told apart by what is inside
+the file.
 
-`.rvr`, TIFF/BigTIFF/GeoTIFF, ERS, Geosoft `.gdb` and `.grd`, delimited text
-(CSV/XYZ), and ESRI shapefiles -- every one told apart by what is inside the
-file rather than by its name, which was checked by renaming three files to
-each other's extensions and watching each be identified by its contents. A
-Geosoft grid's coordinate system is read from the `.gi` beside it.
+Two readers were corrected today and both had been lying quietly.
 
-Paths, session files, PNGs and logs all work through non-ASCII names --
-opened, written, completed with Tab and reloaded under `Müller_Survey_Ø/
-aéroporté_données.rvr`, which is what `platform/windows/` does its UTF-16
-conversion for.
+A GeoTIFF whose nodata is written as ASCII — which is how GDAL writes it —
+had its sentinel compared as a double against a float sample. The USGS
+Sierra Bouguer grid opened as one flat blob over a range starting at
+-3.4e38. Compared as a float, which is what the sample is, it opens as a
+gravity map.
 
-A file shorter than it says it is now says so in every format that can
-tell: `.rvr` and ERS refuse and name the shortfall, `.gdb` refuses or
-reports the blocks it lost, `.shp` and its `.dbf` note it in `:info`. A
-short `.csv` opens quietly, because text is line-oriented and nothing in
-it declares a row count.
-
-Backends: `sixel`, `iterm`, `sextant`, `quadrant`, `ansi`. Kitty was measured
-to draw in none of the three terminals and removed.
+A USGS gdcnv grid, whose "no reading" marker is 1e38, was read as delimited
+text and gridded on its markers: 1001x1001, a pixel 1e35 metres across, a
+picture, and exit 0. Refused by name now, with the column and the value in
+the sentence.
 
 ### Maturity, honestly
 
-**Settled.** The layering, the raster/tile/cache path, the geospatial core,
-the format readers, the text-mosaic encoder, and the documentation-checking
-tools.
+**Settled.** The layering, the raster/tile/cache path, the format readers,
+the text-mosaic encoder, the documentation-checking tools, and now the
+geospatial core — rv's UTM and Lambert conformal conic were checked against
+a Snyder inverse written for the purpose, on five files, two ellipsoids and
+two projection families, and agree to every digit the extent prints.
 
-**Two days old and therefore least proven.** Sessions, buffers, stacked
-layers, layer mode, path completion, the switch grammar, the border
-switch, the command-line caret, and contours as interpolated curves. Every
-one of them was the source of at least one defect closed below, which is
-what a day of looking at them was for; none has been through a week of
-real use.
+**Three days old and least proven.** Sessions, buffers, stacked layers, the
+switch grammar, contours as curves, and everything the coordinate-system
+work added. Each has now had a day of being poked at; none has had a week
+of use.
 
-**Closed since the last entry**, in the order they were found.
+**Closed since the last entry**, nineteen of them, and the shape is the
+same in almost all: a principle this project had already written down,
+applied in one place and not the others.
 
-- Two mutations for the command-line caret were reported caught and were
-  not. The only test of the caret's measure asked `sc_term_columns`
-  directly, and neither mutation touches that function -- they break
-  `draw.c`'s *use* of it. `draw_status` now writes into a buffer a test
-  owns, and the escapes are read back.
-- `complete_path` read uninitialised stack. A first candidate longer than
-  the sixty-column budget breaks the loop before writing anything, and the
-  `+N more` that follows printed whatever was there -- into the status
-  line, the `--print messages` ring and the log alike. The sanitiser
-  cannot see an uninitialised read of stack; 318,000 checks passed over
-  it.
-- `:auto LO HI` remembers its percentiles on purpose and a reload handed
-  back 2 and 98. The round trip could not have caught it: a line dropped
-  from the writer is dropped identically on both sides and the two texts
-  agree perfectly.
-- `grid labels` was the last command in the program that flipped rather
-  than set -- and because a toggle cannot spell a state, the session file
-  said `grid labels` and meant labels off, in a format the manual invites
-  people to edit by hand.
-- `strtod` and `sscanf` read "nan" and "inf", and every guard after them
-  is a comparison, which is false against a NaN whichever way it is asked.
-  `:range nan nan` drew a flat slab, exited 0, and was written into the
-  session to be taken again on the way back in.
-- `:swipe` cleared the other three composites above its parse, so
-  `:swipe sideways` threw the difference away and then refused, and
-  `:swipe off` threw it away for nothing.
-- `--print stats` named two of the four composites. A script was told two
-  dataset names and left to assume the first -- which, with `layers hide`,
-  is the hidden one.
-- `:layers hide` said "layer 1 hidden" over a picture that was
-  byte-identical to the one before it, because `shown` is read in exactly
-  one place and the plain path never asks.
-- `:ds` and `:band` quoted the bounds of a value nobody had typed, where
-  the manual says a command that is not a switch answers.
+- A northing label beside the colour bar's number came out as `71` against
+  `-155.3` — half a coordinate, which reads as a different coordinate.
+- `ternary on | auto 2 98` stretched one channel of three and drew the
+  Eagle radiometrics blue and pink. `:auto` and `:full` do all three now
+  and remember the percentiles per channel; a box over a ternary does too.
+- The hillshade stepped on a lattice of whole pixels while the data steps
+  on the sample lattice, so the two beat and laid a dark mesh over every
+  shaded frame ever rendered. `docs/ARCHITECTURE.md` had recorded that
+  artefact as inherent and not worth correcting; the paragraph is quoted
+  there now under a heading saying it was wrong.
+- Correcting it cost four times the frame it corrected until the taps
+  became a table: 94 ms against a 23 ms baseline, back to 23.4 ms.
+- A composite took the relief and the contours off the picture and said
+  only "layers stacked, 3 of them".
+- `rv 22103_tmi_a1.grd area1_flight_path.shp` — one survey's grid and its
+  own flight lines — was refused with "one system per buffer", because the
+  two files spell UTM 11N differently.
+- A difference of nothing reported "auto range -1 .. 1", which reads as a
+  disagreement of one unit rather than as agreement.
+- `--print buffers` and `--print layers`: two lists a program could not
+  read at all, and which layer is hidden was the part nothing could ask.
+- One `u` put back two things, because a `--cmd` was not an undo step.
+- A line with no length yet said "0 samples ... n=2" — the first status
+  line anybody sees after pressing V.
+- Help search: eighteen of thirty topics with `agent` second and the
+  command underneath them; five processing words a geophysicist types that
+  found nothing at all; "and 1 command" printed after "in no topic".
 
-**Known open, in the order they matter.**
+**Known open**, and the note says which were re-measured.
 
 1. **A survey whose two coordinate columns both fit inside ninety degrees
-   and which has no header stays transposed.** Nothing can tell the two
-   apart then. Written down as a limit in `tests/test_vector.c`.
+   and which has no header stays transposed.** Not re-measured today.
 2. **Two character cells in 1,374 lose the line that says where a survey
-   stops**, where the edge of the data passes directly above the colour
-   ramp.
+   stops**, where the data's edge passes above the colour ramp. Not
+   re-measured. The grid *label* in that position was fixed today and the
+   outline was not; `sc_render_colorbar_rows` is the tool if somebody wants
+   it.
 3. **`sc_render_vector` walks every reading each frame**, about 36 ms per
-   million readings and independent of the window. A million-station
-   survey pans at half resolution however small the window. A spatial
-   index is the fix if one is ever wanted.
-4. **Contours cost 6.8 to 6.9 ms of a 1600x1000 frame**, against 8.8 ms
-   for the same frame without them, on `data/survey.rvr` at ten pixels per
-   sample. Almost all of it is the min-max scan over every pixel, so the
-   interval barely matters. `rvbench --contour N` measures it; the figures
-   that stood here before -- 27 to 70 ms against 99 -- named a survey that
-   is not in the tree and could not be re-run.
+   million. Not re-measured.
+4. **Contours cost 6.8 to 6.9 ms of a 1600x1000 frame.** Not re-measured.
 5. **A delimited-text file whose columns are genuinely ambiguous cannot be
-   corrected.** Every file in `data/` is read correctly and it took forty
-   readings on two lines to break it.
-6. **The selection is still not in a session.** It cannot be as things
-   stand: `:region` takes no coordinates, so there is no command for the
-   file to carry.
-7. **An overlay's settings are written only while the overlay is on.**
-   Set a grid spacing, turn the grid off, and the spacing survives in the
-   session you are sitting in but not in the file it writes. The picture
-   reloads identically either way -- only the next `:grid` differs. Same
-   for the contour interval and the frame.
-8. **The caret sits on a double-width character rather than after it.**
-   `sc_term_columns` counts characters, and an ideograph is one character
-   and two cells. Pinned by the assertion that will fail when somebody
-   fixes it, in `test_command_caret`.
+   corrected.** Still true. A file whose columns are *markers* is refused
+   by name now, which is a different and narrower thing.
+6. **The caret sits on a double-width character rather than after it.** Not
+   re-measured; still pinned by the assertion that will fail when somebody
+   fixes it.
+7. **`--cmd` is one undo step per option, not per command.** `--cmd "a|b|c"`
+   undoes as one. Defensible — a pipeline is one line — and not written in
+   the manual.
 
-**A question rather than a defect.** `:range` and `:auto` asked with no
-argument answer with a usage line rather than the value they hold. That is
-not the fault `:ds` and `:band` had -- naming the form is not the same as
-quoting bounds at somebody who typed nothing -- but the rule in the switch
-topic is written generally enough to cover them, and how far it reaches is
-a decision about the grammar. Settling it is also what a check for the
-rule would need first; the command table already separates `N` from `[N]`,
-so the check is easy once the answer is known.
+**Closed from that list, both re-measured today.** A selection is in a
+session: `region X0 Y0 X1 Y1` is written and replayed. And an overlay's
+settings are written whether or not the overlay is on — `grid 5000` then
+`grid off` writes both lines.
 
 **Not established.** How any of this looks on a terminal that is not one of
 the three; how the mosaic backends read to somebody with impaired colour
-vision. Whether a mouse click reaches the program through `tools\shot.ps1`
--- it moves the real cursor, which needs the window focused, and raising it
-has failed here, so mouse behaviour is verified by feeding SGR reports
-through the input parser, which tests the handling and not the terminal's
-reporting.
+vision; whether a mouse click reaches the program through a real terminal —
+mouse behaviour is verified by feeding SGR through the input parser, which
+tests the handling and not the terminal's reporting. Of the coordinate
+systems, only UTM and the conic have been checked against outside
+arithmetic; the oblique Mercators, Krovak, the polar aspects and every
+datum shift have not.
 
 ### A pattern worth carrying
 
-Two of them, and the second is the more useful.
+The one from the entry before — *a verdict is only as old as the last time
+somebody took it* — held all day and needs no restating. Two more earned
+their place.
 
-**A verdict is only as old as the last time somebody took it.** Six
-mutations in one day reported a verdict while measuring nothing: two
-vacuous by construction, one that never compiled, one disarmed by an
-unrelated fix, and two whose fixtures exercised an earlier check than the
-one they named. A fixture that trips an early check can never reach a
-later one, and the suite cannot tell you -- only a mutation on the later
-check can.
+**Grep for the principle, not the symptom.** This was written down last
+time as an observation; this time it was the method. Eleven of today's
+nineteen defects were found by taking a sentence this project had already
+written and asking where else it applies. "A confident message over an
+unchanged picture" found the composites. "An infinity is not a measurement"
+found the nodata comparison. The keys block's own `matched ? "and " : ""`
+found the commands block's missing guard. The comments in this tree are
+searchable specifications, and searching them is more productive than
+reading the code.
 
-Then six more, found by re-running mutation files rather than reading
-them. Four files written by subagents reported "all caught"; running them
-said NOT CAUGHT for six mutations across four of them. `mutcheck` holds
-each mutation to the source it names, which catches one gone stale, and
-nothing in `check.ps1` ever re-runs one -- so it cannot catch a verdict
-that was never taken. A mutation file is evidence only as far back as the
-last run. Run the file.
+**The harness lies more often than the program does.** Six times today a
+measurement said "defect" and was wrong, and each cost more than the defect
+would have:
 
-The same trap catches a careful author twice in a row. A test written for
-`enter_cmdline`'s status clear passed with that line deleted, because the
-normal-mode key handler clears the status itself before dispatching any
-key. Moved, it passed again for a second reason: `cmd_mode` was already
-on at the new site, so the `:` was a character typed into the line and the
-clear came from the typing path. Only the third placement -- with the
-manual up, where `help_key` never touches the status -- measured the thing
-it named. Both wrong versions looked right and were green.
+- `Select-Object -SkipLast 1` turned a correct one-line refusal into
+  silence, and `:crs nonsense` looked like it exited 1 without a word;
+- `crs latlon` before `goto` made every position clamp to an edge, and five
+  projections looked 500 m to 7 km out;
+- comparing readout positions across a drag, when the probe stays where the
+  drag released it, made a working undo look broken;
+- comparing a whole `--cmd "a|b|c"` pipeline against a per-command undo;
+- a `git stash` that stashed nothing, so an A/B measured one build twice;
+- a baseline taken from a half-reverted edit rather than from a commit,
+  which understated a 4x regression as a 2x one.
 
-**The comments in this tree are specifications, and a principle is
-usually applied in one place and not the others.** Five of the nine
-defects above were found by reading something this project had already
-written down and then checking whether the code agreed with it
-everywhere:
-
-- `raster.c` skips a non-finite sample because "an infinity is not a
-  measurement, and one of them ruins the range for every real value
-  beside it". The command path had never been told.
-- `:cmap` records fixing "a complaint about a name nobody typed". `:ds`
-  and `:band` were still making one.
-- `:grid labels` records that "a confident 'grid labels on' followed by no
-  change on screen is how somebody concludes the setting is broken".
-  `:layers hide` was doing exactly that.
-- The switch topic states that a bare non-switch command answers. Two did
-  not.
-- The switch topic states that no form means anything different the second
-  time it is typed. `grid labels` still flipped.
-
-So grep for the principle, not for the symptom. The wording of a comment
-that explains a past fix is the best available search term for the next
-instance of it, and this codebase writes those comments well enough to be
-used that way.
-
-A cheap mechanical sweep is worth one pass too, though it is much less
-productive: looking at every `return -1` in `app.c` and asking whether
-anything on the same path had already assigned state turned up eight
-candidates and one real defect. Six were sibling `else if` branches and
-one was a re-entrancy guard being released. One in eight is a poor rate
-next to reading the comments, but it found something the reading had not.
+One rule catches all six: **before believing a disagreement, ask whether
+its size is the size of the error you are hypothesising.** Seven kilometres
+is not a projection being slightly wrong. Silence is not a refusal. And a
+baseline has to be a commit, not an edit.
 
 ## Documentation standard
 
