@@ -2395,25 +2395,68 @@ static const char *find_ci(const char *hay, const char *needle)
  * argument the colour distribution is named for: the people who need a
  * thing already have a word for it, and theirs is the one to answer to.
  *
- * Short on purpose, and it should stay short.  Every row is a word
- * somebody would plausibly type at a viewer for this kind of data --
- * measured by writing out forty-one of them and seeing which the manual
- * had no answer for.  A thesaurus would be a different thing and a worse
- * one: a wrong link sends a reader somewhere confidently wrong, which is
- * worse than "no help for that".
+ * Every row was measured, not guessed: a hundred and eleven words somebody
+ * would plausibly type at a viewer for this kind of data were run through
+ * `rv --help` and the ones with no answer are what is here.  Add a row the
+ * same way.  Guessing produces rows for words nobody types, which cost
+ * nothing to carry and teach the next reader that guessing is how this is
+ * done.
  *
- * Deliberately absent: "levelling", "reduction to pole", "derivative" and
- * the rest of processing.  rv does not do them and pointing at a topic
- * that merely mentions the data would be an answer to a question nobody
- * asked. */
+ * It may grow, and tools\synonymcheck.py is what makes that safe.  A row
+ * goes wrong in two ways and both are silent.  The target can stop being
+ * in the manual, and then the row points at nothing.  Or the typed word
+ * can *start* being in it -- a new topic, a new command, a paragraph that
+ * happens to use it -- and then the row is at best redundant and at worst
+ * a redirection away from the very thing the reader wanted.  The check
+ * catches the second by asking the program: if `rv --help mask` ever stops
+ * saying "not a word this manual uses", the manual now uses it and this
+ * row has to go.
+ *
+ * Deliberately absent, and the reason is the same for all of them:
+ * "levelling", "reduction to pole" and the rest of processing, which rv
+ * does not do; "opacity" and "transparency", which layers do not have;
+ * "northarrow" and "median", which are not drawn or computed.  A link
+ * would be a confident answer to a question this program cannot answer,
+ * and that is worse than "no help for that". */
 static const struct { const char *typed, *means; } SYNONYM[] = {
+    /* A sample with no reading.  "dummy" is Geosoft's, and .gdb and .grd
+       are read here, so it arrives with the file. */
     { "dummy",     "nodata"  },
     { "mask",      "nodata"  },
+    { "null",      "nodata"  },
+    { "novalue",   "nodata"  },
+
+    /* The system the numbers are in.  A geodesist says datum or spheroid
+       where this says coordinate system. */
     { "datum",     "crs"     },
+    { "spheroid",  "crs"     },
+    { "geodetic",  "crs"     },
+
+    /* Colour. */
     { "greyscale", "grey"    },
     { "grayscale", "grey"    },
+    { "colourmap", "cmap"    },
+    { "brightness", "contrast" },
+
+    /* The rectangle the data covers. */
+    { "bounds",    "extent"  },
+    { "bbox",      "extent"  },
+    { "envelope",  "extent"  },
+
+    /* Doing things. */
     { "export",    "write"   },
+    { "save",      "write"   },
+    { "import",    "open"    },
+    { "locate",    "goto"    },
+    { "rotate",    "frame"   },
+
+    /* Survey shapes. */
     { "section",   "profile" },
+    { "traverse",  "line"    },
+
+    /* The other spelling. */
+    { "center",    "centre"  },
+    { "scalebar",  "scale"   },
 };
 
 static const char *synonym_of(const char *word)

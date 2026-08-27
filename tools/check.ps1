@@ -358,6 +358,22 @@ Step "every cross-reference in the manual resolves" {
     (LastLine $out) -match "^ok"
 }
 
+# The table of words a reader arrives with that this manual does not use.
+#
+# It is allowed to grow, and this is what makes growing it safe.  The row
+# that goes wrong quietly is the one whose word the manual *starts* using:
+# a new command or topic takes the word, the search finds the real content
+# first, and the row is never consulted again -- so it sits there being a
+# redirection away from the right answer until the content moves.
+Step "every word a reader arrives with still needs its row" {
+    $out = & python tools\synonymcheck.py 2>&1
+    foreach ($l in $out) {
+        if ($l -match "^   ") { Write-Host $l -ForegroundColor Red }
+    }
+    Write-Host (LastLine $out)
+    (LastLine $out) -match ", 0 wrong$"
+}
+
 # Every mosaic glyph fills the subpixels its pattern asks for.
 #
 # The text backends turn a bit pattern into a character and there is no way to
