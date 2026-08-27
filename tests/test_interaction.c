@@ -3603,6 +3603,31 @@ static void test_swipe_readout_picks_the_side(void)
     probe_readout(&a, 1, &ro);
     CHECK(ro.ds == &a.ds[1]);
 
+    /* And the readout nobody aimed, which is the one on screen until
+       somebody touches the mouse.
+     *
+       Every case above sets probe_from_mouse, and so did the guard: a
+       cursor dragged over the right-hand image answered for the
+       right-hand file and the readout sitting in the middle of the screen
+       did not.  With the divider at a tenth the middle is on the
+       right-hand image, and the status line quoted the left-hand file at
+       it -- which is the sentence at the top of this test, happening to
+       the readout that is there when the mouse has not moved.
+
+       Both ways round, because a guard that always took the other side
+       would satisfy the first half and break every case above. */
+    sc_image_resize(&a.img, fw, a.view.h);
+    a.probe_from_mouse = 0;
+    CHECK(sc_app_command(&a, "swipe 0.9") == 0);
+    probe_readout(&a, 1, &ro);
+    CHECK(ro.ds == &a.ds[0]);
+    CHECK(sc_app_command(&a, "swipe 0.1") == 0);
+    probe_readout(&a, 1, &ro);
+    if (ro.ds != &a.ds[1])
+        printf("  the centre readout answered for the left-hand file with "
+               "the divider at a tenth\n");
+    CHECK(ro.ds == &a.ds[1]);
+
     sc_app_close(&a);
     remove(TMPFILE);
     remove(TMPFILE2);

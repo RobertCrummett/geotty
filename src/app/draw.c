@@ -960,10 +960,25 @@ void probe_readout(sc_app *a, int wait, sc_readout *r)
        it, which is exactly how long it went unnoticed. */
     r->line = -1;
 
-    if (a->swipe && a->nds > 1 && a->probe_from_mouse &&
-        a->probe_sx >= swipe_column(a, pv.w)) {
-        probe = &a->ds[swipe_other(a)];
-        relink(&pv, a->raster, probe->raster);
+    /* Wherever the readout is pointing, not only where a mouse put it.
+     *
+       The guard used to want probe_from_mouse, so a cursor dragged over
+       the right-hand image answered for the right-hand file and the
+       readout sitting in the middle of the screen did not: with the
+       divider at a tenth, the centre is on the right-hand image and the
+       status line quoted the left-hand file at it.  That is the sentence
+       above, about the one thing a comparison must not do, happening to
+       the readout that is on screen when nobody has touched the mouse.
+
+       The middle of the view is where the readout is when it is not
+       aimed, which is spelled this way in two other places already. */
+    {
+        double sx = a->probe_from_mouse ? a->probe_sx : pv.w * 0.5;
+
+        if (a->swipe && a->nds > 1 && sx >= swipe_column(a, pv.w)) {
+            probe = &a->ds[swipe_other(a)];
+            relink(&pv, a->raster, probe->raster);
+        }
     }
     level = sc_view_level(&pv, probe->raster->nlevels);
 

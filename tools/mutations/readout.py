@@ -12,6 +12,22 @@ evidence that the replacement was worth making.
 SOURCE = 'src/app/draw.c'
 
 MUTATIONS = [
+    # The readout nobody aimed, back to answering for the wrong file.
+    # The guard wanted probe_from_mouse, so a cursor dragged over the
+    # right-hand image answered for the right-hand file and the readout
+    # in the middle of the screen did not: with the divider at a tenth
+    # the middle is on the right-hand image and the left-hand file's
+    # number was quoted at it.
+    ('the un-aimed readout answering for the wrong side of a swipe',
+     '        double sx = a->probe_from_mouse ? a->probe_sx : pv.w * 0.5;',
+     '        double sx = a->probe_from_mouse ? a->probe_sx : 0.0;'),
+
+    # And a guard that always takes the other side, which would satisfy
+    # the centre case and break every aimed one above it.
+    ('every readout answering for the far side',
+     '        if (a->swipe && a->nds > 1 && sx >= swipe_column(a, pv.w)) {',
+     '        if (a->swipe && a->nds > 1) {'),
+
     # The status line's rounding handed to a script.  This is the
     # behaviour that was there until it was measured against real survey
     # data: a magnetic reading of 48439.6641 came out of --print value as
