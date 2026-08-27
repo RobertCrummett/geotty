@@ -4573,6 +4573,66 @@ static void test_status_precedence(void)
         CHECK(n == want);
     }
 
+    /* And a line with no length yet is one reading, not two.
+     *
+       A line begins with its far end on its near one -- pressing V is
+       exactly that -- so "0 samples, 0 m ... n=2" was the first status line
+       anybody saw after pressing the key: a length of nothing beside a
+       count of two, because the sampler was asked for two points and read
+       the same one twice.  The region has answered "0x0 ... n=1" for the
+       same gesture since it was written, so this is the rule applied in one
+       place and not the other.
+
+       Both are checked here, and against each other: the two selections
+       over one point must report the same count and the same number, or
+       whichever is wrong is wrong quietly. */
+    {
+        int    ln = -1, rn = -1;
+        double lv = 0.0, rv = 0.0;
+        const char *q;
+
+        /* V twice: the block above left line mode on, and V is what
+           leaves it -- the status line says so, "a z o V".  The second
+           V enters again with the far end back on the near one, which
+           is the state this is about.  Escape then V was the first
+           attempt and left the mode off: Escape does not exit line
+           mode, and the single V did. */
+        keys(&a, "VV");
+        sc_app_render(&a);
+        a.status[0] = 0;
+        status_text(&a, line, (int)sizeof line, 1, 0);
+        CHECK(strstr(line, "0 samples") != NULL);
+        /* Not "nothing along it": there is a reading under the cursor, and
+           saying there is none is the opposite of true. */
+        CHECK(strstr(line, "nothing along it") == NULL);
+        q = strstr(line, "n=");
+        CHECK(q != NULL);
+        if (q) CHECK(sscanf(q, "n=%d", &ln) == 1);
+        q = strstr(line, "min ");
+        CHECK(q != NULL);
+        if (q) CHECK(sscanf(q, "min %lf", &lv) == 1);
+
+        keys(&a, "Vv");                 /* the same point as a region */
+        sc_app_render(&a);
+        a.status[0] = 0;
+        status_text(&a, line, (int)sizeof line, 1, 0);
+        CHECK(strstr(line, "0x0") != NULL);
+        q = strstr(line, "n=");
+        CHECK(q != NULL);
+        if (q) CHECK(sscanf(q, "n=%d", &rn) == 1);
+        q = strstr(line, "min ");
+        CHECK(q != NULL);
+        if (q) CHECK(sscanf(q, "min %lf", &rv) == 1);
+
+        if (ln != rn || lv != rv)
+            printf("  a point is n=%d/%.6g as a line and n=%d/%.6g as a "
+                   "region\n", ln, lv, rn, rv);
+        CHECK(ln == 1);
+        CHECK(rn == 1);
+        CHECK(lv == rv);
+        keys(&a, "v");
+    }
+
     /* And a render does not measure a selection that is not there, which is
        the other half of that guard: a box nobody drew is up to sixteen
        thousand tile lookups on every frame of an ordinary pan, and nothing

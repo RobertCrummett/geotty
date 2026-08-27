@@ -4153,7 +4153,19 @@ void region_measure(sc_app *a)
         int n, i, got = 0;
         double sum = 0.0;
 
-        if (want < 2) want = 2;
+        /* No floor.  A line begins with its far end on its near one --
+           that is what pressing V gives you -- and this used to raise the
+           one point that asks for to two, so the sampler read the same
+           point twice: "0 samples, 0 m ... n=2", a length of nothing beside
+           a count of two, in the first status line anybody sees after
+           pressing the key.  The region has said "0x0 ... n=1" for the same
+           gesture since it was written.
+
+           A floor of one was the first correction and it is unreachable:
+           want is (int)(len + 1.5) and len is a distance, so it is one
+           already.  Deleted rather than kept for symmetry -- the guard that
+           does the work is in sc_render_sample_line, where the division by
+           n - 1 is. */
         if (want > SC_PROFILE_MAX) want = SC_PROFILE_MAX;
         n = line_samples(a, s, want);
 

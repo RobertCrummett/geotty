@@ -1360,11 +1360,17 @@ int sc_render_sample_line(sc_tilecache *tc, sc_raster *r, int level,
     lookup lk;
     int    i;
 
-    if (n < 2) return 0;
+    /* One is a length too.  A line begins with its far end on its near one
+       -- pressing V is exactly that -- and refusing to sample it left the
+       caller with no readings for a point that has one, which reached the
+       status line as "nothing along it" over a reading of -93.9.  The
+       region has always answered n=1 for the same gesture.  The guard was
+       here for the division below and not for anything else. */
+    if (n < 1) return 0;
     lookup_init(&lk);
 
     for (i = 0; i < n; i++) {
-        double  t = (double)i / (n - 1);
+        double  t = n > 1 ? (double)i / (n - 1) : 0.0;
         double  fx = (x0 + (x1 - x0) * t) / lscale;
         double  fy = (y0 + (y1 - y0) * t) / lscale;
         int64_t lx = (int64_t)floor(fx), ly = (int64_t)floor(fy);
