@@ -280,16 +280,45 @@ Step "every status message fits the window" {
 Step "every help topic fits the window" {
     $limit = 78
     $topics = @("agent")            # hidden, so not in the index
+    # The whole name, not the abbreviation.  The index prints `u[ndo]`, and
+    # capturing only what precedes the bracket named the topic "u" in every
+    # message this step writes -- true, since rv answers to it, and no help
+    # at all to somebody looking for where it is written.
     foreach ($l in (& .\build\rv.exe --help)) {
-        if ($l -match '^\s{4}([a-z]+)\[') { $topics += $Matches[1] }
+        if ($l -match '^\s{4}([a-z]+)\[([a-z]*)\]') {
+            $topics += ($Matches[1] + $Matches[2])
+        }
     }
     $worst = 0
     $where = ""
+    # And the other end of the same measure.  A paragraph is hard-wrapped in
+    # the source, so an edit that shortens one line leaves it ragged: the
+    # undo topic carried "Session machinery --" alone on twenty-two columns,
+    # mid-sentence, with the paragraph continuing underneath.  The panel
+    # reflows prose and hid it; `rv --help TOPIC` prints the lines as written
+    # and did not.  Two outputs of one text and only one of them looked
+    # wrong, which is why this measures the shell's.
+    #
+    # A prose line is indented exactly two by the renderer; deeper is an
+    # example or a table, laid out by hand.  A short line is ragged only if
+    # the paragraph goes on -- one at the end is where the sentence stopped.
+    $ragged = @()
     foreach ($topic in $topics) {
-        foreach ($l in (& .\build\rv.exe --help $topic)) {
+        $ls = @(& .\build\rv.exe --help $topic)
+        for ($i = 0; $i -lt $ls.Count; $i++) {
+            $l = $ls[$i]
             if ($l.Length -gt $worst) { $worst = $l.Length; $where = $topic }
+            if ($i + 1 -ge $ls.Count) { continue }
+            if ($l -notmatch '^  \S' -or $ls[$i + 1] -notmatch '^  \S') {
+                continue
+            }
+            if ($l.TrimEnd().Length -lt 58) {
+                $ragged += ($topic + ": " + $l.TrimEnd().Length +
+                            " columns -- " + $l.Trim())
+            }
         }
     }
+    foreach ($r in $ragged) { Write-Host "   $r" -ForegroundColor Red }
     if ($worst -gt $limit) {
         # $where, not $topic: the loop variable is left holding whichever
         # topic happened to be last, which named the wrong one when this
@@ -298,8 +327,8 @@ Step "every help topic fits the window" {
                    -ForegroundColor Red
     }
     Write-Host ("$($topics.Count) topics, the widest line $worst columns " +
-                "in $where (limit $limit)")
-    $worst -le $limit -and $topics.Count -gt 20
+                "in $where (limit $limit), $($ragged.Count) ragged")
+    $worst -le $limit -and $topics.Count -gt 20 -and $ragged.Count -eq 0
 }
 
 # A format the program reads and the manual has never heard of.
