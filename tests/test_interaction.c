@@ -2865,6 +2865,127 @@ static void test_a_panel_is_not_in_the_picture(void)
     remove(TMPFILE);
 }
 
+/* `a` in a ternary stretches all three channels, because the picture is
+   all three.
+
+   The topic's rule is that each channel keeps its own colour range -- three
+   counts of different minerals in different units share no scale -- and the
+   rule was being enforced by only ever measuring one of them.  On the Eagle
+   radiometrics, `ternary on | auto 2 98` drew a survey that was blue and
+   pink from corner to corner: potassium stretched to its percentiles while
+   thorium and uranium still spanned their full extent.  Getting the picture
+   a radiometric map is supposed to be took
+
+       auto 2 98 | ds 2 | auto 2 98 | ds 3 | auto 2 98 | ds 1
+
+   and the rendered PNG of that sequence is byte-identical to what one `a`
+   now produces.
+
+   Measuring three things separately is not stretching them together, so
+   this is what the rule was for rather than a departure from it.  :range,
+   which names literal values, still applies to the current channel alone.
+
+   Three fixtures of the same ground at three resolutions, so the three
+   value ranges are far apart and a single measurement copied into three
+   slots could not pass.  Each channel's answer is then checked against what
+   that dataset alone measures, which is the property in one line: `a` in a
+   ternary is `a` on each of them. */
+static void test_ternary_stretches_every_channel(void)
+{
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+    double        tlo[3], thi[3];
+    int           c;
+
+    sc_test_group("a ternary stretches all three channels");
+
+    /* Same corner, same ground, three cell sizes: 0..126, 0..254, 0..62. */
+    write_ramp_at(TMPFILE,  64,  64, 100000.0, 200000.0, 10.0);
+    write_ramp_at(TMPFILE2, 128, 128, 100000.0, 200000.0, 5.0);
+    write_ramp_at(TMPFILE3, 32,  32, 100000.0, 200000.0, 20.0);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE;
+    cfg.paths[1] = TMPFILE2;
+    cfg.paths[2] = TMPFILE3;
+    cfg.npaths = 3;
+    cfg.gfx_name = "ansi";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    sc_app_render(&a);
+
+    CHECK(sc_app_command(&a, "ternary on") == 0);
+    CHECK(a.ternary == 1);
+    sc_app_render(&a);
+    CHECK(sc_app_command(&a, "auto 2 98") == 0);
+    for (c = 0; c < 3; c++) { tlo[c] = a.ds[c].vmin; thi[c] = a.ds[c].vmax; }
+
+    /* The live working copy has to agree with its own slot, and the frame
+       after has to keep all three.
+     *
+       render_ternary saves the live copy into the current slot before it
+       composes, so a channel measured into the slot while the live copy
+       still holds the old numbers is overwritten by them one frame later.
+       Reading the slots straight after the command saw the right answer and
+       the screen never showed it -- the mutation that drops the write-back
+       was NOT CAUGHT until these five lines were here. */
+    CHECK(a.vmin == a.ds[a.cur].vmin && a.vmax == a.ds[a.cur].vmax);
+    sc_app_render(&a);
+    for (c = 0; c < 3; c++)
+        CHECK(a.ds[c].vmin == tlo[c] && a.ds[c].vmax == thi[c]);
+
+    /* The three answers are three measurements, not one written out three
+       times -- which is what a fix that stretched them together would be. */
+    CHECK(tlo[0] != tlo[1] && tlo[1] != tlo[2] && tlo[0] != tlo[2]);
+    CHECK(thi[0] != thi[1] && thi[1] != thi[2] && thi[0] != thi[2]);
+    CHECK(strstr(a.status, "three channels") != NULL);
+
+    /* And each is what that dataset alone measures.  The comparison is
+       exact: the same percentiles over the same cache through the same
+       view, so anything but equality means the channel was measured as
+       something other than itself. */
+    CHECK(sc_app_command(&a, "ternary off") == 0);
+    for (c = 0; c < 3; c++) {
+        char cmd[16];
+
+        snprintf(cmd, sizeof cmd, "ds %d", c + 1);
+        CHECK(sc_app_command(&a, cmd) == 0);
+        sc_app_render(&a);
+        CHECK(sc_app_command(&a, "auto 2 98") == 0);
+        CHECK(a.vmin == tlo[c]);
+        CHECK(a.vmax == thi[c]);
+    }
+
+    /* With the ternary off it is one dataset again, or the check above
+       would hold for a build that stretched everything always. */
+    CHECK(sc_app_command(&a, "ds 1") == 0);
+    sc_app_render(&a);
+    CHECK(sc_app_command(&a, "full") == 0);
+    CHECK(sc_app_command(&a, "ds 2") == 0);
+    CHECK(sc_app_command(&a, "full") == 0);
+    CHECK(sc_app_command(&a, "ds 1") == 0);
+    CHECK(sc_app_command(&a, "auto 2 98") == 0);
+    CHECK(a.ds[1].vmin == 0.0);          /* untouched, still its full range */
+
+    /* :full does all three for the same reason, and puts back exactly what
+       each file says about itself. */
+    CHECK(sc_app_command(&a, "ternary on") == 0);
+    CHECK(sc_app_command(&a, "full") == 0);
+    CHECK(a.ds[0].vmin == 0.0 && a.ds[0].vmax == 126.0);
+    CHECK(a.ds[1].vmin == 0.0 && a.ds[1].vmax == 254.0);
+    CHECK(a.ds[2].vmin == 0.0 && a.ds[2].vmax == 62.0);
+    CHECK(strstr(a.status, "three channels") != NULL);
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+    remove(TMPFILE2);
+    remove(TMPFILE3);
+}
+
 static void test_a_composite_option_that_cannot_apply_says_so(void)
 {
     static const char *const OPT[3] = { "--swipe", "--diff", "--ternary" };
@@ -17477,6 +17598,7 @@ void sc_tests_interaction(void)
     test_what_a_selection_counts();
     test_a_hidden_layer_says_it_is_hidden();
     test_a_panel_is_not_in_the_picture();
+    test_ternary_stretches_every_channel();
     test_a_composite_option_that_cannot_apply_says_so();
     test_print_status_is_the_readout();
     test_all_nodata();

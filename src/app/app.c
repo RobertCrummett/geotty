@@ -422,6 +422,79 @@ static int visible_percentiles(sc_app *a, double plo, double phi,
                                          plo, phi, lo, hi);
 }
 
+/* Every channel of a ternary stretched to what is on screen.
+ *
+ * `a` means "stretch to the picture in front of me", and in this mode the
+ * picture is three datasets.  Stretching the current one alone changed a
+ * third of the colour and left the answer wrong in a way that reads as
+ * data: on the Eagle radiometrics, `ternary on | auto 2 98` draws a survey
+ * that is blue and pink everywhere, because thorium and uranium are still
+ * spread over their whole extent while potassium is not.  Every channel
+ * stretched, the same picture is the ordinary greens, oranges and blues of
+ * a radiometric map.  It took `auto 2 98 | ds 2 | auto 2 98 | ds 3 | auto
+ * 2 98 | ds 1` to get there.
+ *
+ * This does not contradict the rule that each channel keeps its own range.
+ * It is what makes the rule usable: three percentiles are three separate
+ * measurements in three units, and none of them is imposed on another.
+ * :range, which names literal values, still applies to the current channel
+ * alone -- three counts of different minerals share no scale, so one pair
+ * of numbers cannot mean anything for all three.
+ *
+ * Each channel is measured through its own view, relinked the way
+ * render_ternary relinks it, so a channel on a coarser grid is measured
+ * over the ground that is on screen and not over its own pixel window. */
+static void ternary_auto(sc_app *a, double plo, double phi)
+{
+    int c, done = 0;
+
+    /* The live range belongs to a slot before the slots are read, exactly
+       as render_ternary saves before composing. */
+    save_dataset(a);
+    for (c = 0; c < 3; c++) {
+        sc_dataset *d = &a->ds[c];
+        sc_view     v = a->view;
+        double      lo, hi;
+
+        relink(&v, a->raster, d->raster);
+        if (!sc_render_visible_percentiles(d->cache, d->raster, &v,
+                                           plo, phi, &lo, &hi))
+            continue;
+        widen_flat(&lo, &hi);
+        d->vmin = lo;
+        d->vmax = hi;
+        done++;
+    }
+    load_dataset(a);
+    if (done == 0) {
+        status(a, a->pending ? "auto: still loading" : "auto: nothing visible");
+        return;
+    }
+    if (done < 3)
+        status(a, "auto %g-%g%% on %d of the three channels", plo, phi, done);
+    else
+        status(a, "auto %g-%g%% on all three channels", plo, phi);
+}
+
+/* The same for :full, for the same reason.  Whole-file ranges are per
+   channel and set_full_range reads a->raster, so each is asked in turn. */
+static void ternary_full(sc_app *a)
+{
+    sc_raster *keep = a->raster;
+    int        c;
+
+    save_dataset(a);
+    for (c = 0; c < 3; c++) {
+        a->raster = a->ds[c].raster;
+        set_full_range(a);
+        a->ds[c].vmin = a->vmin;
+        a->ds[c].vmax = a->vmax;
+    }
+    a->raster = keep;
+    load_dataset(a);
+    status(a, "the full range of each of the three channels");
+}
+
 static void auto_range(sc_app *a, double plo, double phi)
 {
     double lo, hi;
@@ -435,6 +508,10 @@ static void auto_range(sc_app *a, double plo, double phi)
                a->vmin, a->vmax, plo, phi);
         return;
     }
+    /* Here rather than at the two callers, so the `a` key and :auto cannot
+       come to mean different things -- the difference above is placed the
+       same way and for the same reason. */
+    if (a->ternary && a->nds > 2) { ternary_auto(a, plo, phi); return; }
 
     /* A vector dataset has no tiles to resample, so the readings inside the
        window are measured instead.  Same percentiles, same key: without this
@@ -2496,7 +2573,12 @@ static int cmd_scale(sc_app *a, const char *verb, const char *rest)
         a->dirty = 1;
         return 0;
     }
-    if (strcmp(verb, "full") == 0)  { set_full_range(a); a->dirty = 1; return 0; }
+    if (strcmp(verb, "full") == 0) {
+        if (a->ternary && a->nds > 2) ternary_full(a);
+        else                          set_full_range(a);
+        a->dirty = 1;
+        return 0;
+    }
     if (strcmp(verb, "spread") == 0) {
         static const char *const NAMES[] = { "linear", "equal", "log" };
         int i;
@@ -3109,7 +3191,7 @@ static int cmd_picture(sc_app *a, const char *verb, const char *rest)
             a->swipe = 0;
             a->stack = 0;
             status(a, "ternary: %s red, %s green, %s blue   "
-                      "(tab picks a channel, a stretches it)",
+                      "(a stretches all three, tab picks one)",
                    a->ds[0].raster->name, a->ds[1].raster->name,
                    a->ds[2].raster->name);
         } else {
