@@ -1378,6 +1378,50 @@ static int on_off(sc_app *a, const char *rest, int now)
     return -1;
 }
 
+static const char *drawn_not_sampled(const sc_app *a, const int *ix, int n)
+{
+    int i;
+
+    for (i = 0; i < n; i++)
+        if (a->ds[ix[i]].raster && sc_raster_vector(a->ds[ix[i]].raster))
+            return a->ds[ix[i]].raster->name;
+    return NULL;
+}
+
+/* An overlay that samples a grid, asked of a survey drawn from readings.
+ *
+ * :diff and :ternary already refuse this and say why -- "a difference
+ * samples a grid; %s is readings -- try :swipe" -- because a dataset drawn
+ * from its readings has no tiles to sample.  Contours trace a sampled grid
+ * and shading differentiates one, so both have that same requirement, and
+ * neither said so: they confirmed the setting and drew nothing.
+ *
+ * Worse for contours, which have a render-time report and gave the wrong
+ * reason with it -- "the view is too far out to place them -- zoom in".
+ * Measured on 22103_spec_a1.csv, 291,433 readings: at 1:44 that sentence
+ * appears, and at 8:1 it stops appearing and there are still no contours.
+ * Advice that removes the complaint and changes nothing is worse than
+ * silence, because it looks like progress.
+ *
+ * No in-program alternative to name, unlike :diff and :ternary, so the
+ * message names the tool that would make a grid.  CLAUDE.md: rv's part is
+ * to name the command, not to run it.
+ *
+ * `what` is the whole subject and verb -- "contours sample", "shading
+ * samples" -- because the two do not agree in number and a shared "%s
+ * sample a grid" reads wrong for one of them whichever way it is written.
+ *
+ * Returns non-zero when the command should refuse, with the reason said. */
+static int needs_a_grid(sc_app *a, const char *what)
+{
+    const char *v = drawn_not_sampled(a, &a->cur, 1);
+
+    if (!v) return 0;
+    status(a, "%s a grid; %s is readings -- gdal_grid makes one",
+           what, v);
+    return 1;
+}
+
 /* The overlays: contours, the grid, and the frame the grid is drawn on --
    lines drawn over the picture rather than instead of it.
  *
@@ -1399,6 +1443,14 @@ static int cmd_contour(sc_app *a, const char *verb, const char *rest)
     int         want;
 
     if (strcmp(verb, "contour") != 0) return 1;
+
+    /* `off` and the `?` query are safe on any dataset -- one stops drawing
+       and the other only reports -- so a session or a --cmd can turn an
+       overlay off without knowing what is open.  Every other form would
+       leave contours on. */
+    if (!a->cmd_query && strcmp(rest, "off") != 0 &&
+        needs_a_grid(a, "contours sample"))
+        return -1;
 
     want = on_off(a, rest, a->contour);
     if (want >= 0) {
@@ -1651,6 +1703,11 @@ static int cmd_hillshade(sc_app *a, const char *verb, const char *rest)
 
     if (strcmp(verb, "hillshade") != 0) return 1;
 
+    /* Same rule and the same two exemptions as :contour above. */
+    if (!a->cmd_query && strcmp(rest, "off") != 0 &&
+        needs_a_grid(a, "shading samples"))
+        return -1;
+
     /* One command with a handful of settings rather than four commands.
        They are only ever used together -- turning the shading on and then
        deciding the light -- and four verbs would spend four abbreviations
@@ -1864,15 +1921,6 @@ static void swipe_status(sc_app *a)
  * against.  Measured on the geodawn spectrometer survey at 1100x900: one
  * channel drawn alone lights 220,286 pixels, the ternary of three of its
  * channels lights 4,557, and those are the scale bar. */
-static const char *drawn_not_sampled(const sc_app *a, const int *ix, int n)
-{
-    int i;
-
-    for (i = 0; i < n; i++)
-        if (a->ds[ix[i]].raster && sc_raster_vector(a->ds[ix[i]].raster))
-            return a->ds[ix[i]].raster->name;
-    return NULL;
-}
 
 static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
 {

@@ -11422,6 +11422,57 @@ static void test_readout_names_the_line(void)
     CHECK(sc_app_command(&a, "ternary on") == -1);
     CHECK(strstr(a.status, "samples a grid") != NULL);
     CHECK(a.ternary == 0);
+
+    /* An overlay that samples is the same case, and had not been told.
+     *
+       Contours trace a sampled grid and shading differentiates one, so
+       both want what :diff and :ternary want.  Both used to confirm the
+       setting and draw nothing -- and contours have a render-time report,
+       which gave the wrong reason with it: "the view is too far out to
+       place them -- zoom in".  Measured on 22103_spec_a1.csv, 291,433
+       readings: that sentence appears at 1:44 and has gone by 8:1, with
+       no contours drawn either way.  Advice that stops the complaint and
+       changes nothing is worse than silence, because it reads as
+       progress.
+
+       `off` and the `?` query stay allowed on any dataset, so a session
+       or a --cmd can turn an overlay off without knowing what is open --
+       and they are asserted here beside the refusals for the same reason
+       the two working composites are above: a guard that refused every
+       form would satisfy the first half of this and take them with it. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "contour 5") == -1);
+    CHECK(strstr(a.status, "a grid") != NULL);
+    CHECK(a.contour == 0);
+    CHECK(sc_app_command(&a, "contour on") == -1);
+    CHECK(sc_app_command(&a, "contour auto") == -1);
+    CHECK(a.contour == 0);
+
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "hillshade on") == -1);
+    CHECK(strstr(a.status, "a grid") != NULL);
+    CHECK(a.shade == 0);
+    CHECK(sc_app_command(&a, "hillshade az 45") == -1);
+
+    CHECK(sc_app_command(&a, "contour off") == 0);
+    CHECK(sc_app_command(&a, "nocontour") == 0);
+    CHECK(sc_app_command(&a, "hillshade off") == 0);
+
+    /* And the raster this started on still takes both, which is what stops
+       the guard from being a refusal of the overlays themselves.  Asked of
+       ds 1 and switched back, because the readout test below wants the
+       survey current and closing one of the two vectors leaves the other. */
+    CHECK(sc_app_command(&a, "ds 1") == 0);
+    CHECK(!sc_raster_vector(a.raster));
+    CHECK(sc_app_command(&a, "contour 5") == 0);
+    CHECK(a.contour == 1);
+    CHECK(sc_app_command(&a, "hillshade on") == 0);
+    CHECK(a.shade != 0);
+    CHECK(sc_app_command(&a, "contour off") == 0);
+    CHECK(sc_app_command(&a, "hillshade off") == 0);
+    CHECK(sc_app_command(&a, "ds 3") == 0);
+    CHECK(sc_raster_vector(a.raster));
+
     CHECK(sc_app_command(&a, "close") == 0);
 
     /* On a reading: the line it belongs to, as the file spells it. */

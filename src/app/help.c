@@ -720,6 +720,12 @@ static const sc_help_topic TOPICS[] = {
 "once, and a line over them would belong to none in particular.  A\n"
 "difference is one surface and is contoured.\n"
 "\n"
+"And the surface has to be a grid.  Contours are traced through sampled\n"
+"values, and a survey read as readings has none to trace, so :contour\n"
+"is refused by name on one -- the same answer :ternary and :diff give\n"
+"to the same question.  gdal_grid is what makes a grid from readings\n"
+"(:h limits).\n"
+"\n"
 "    rv --render fig.png --zoom 0.2 --cmd \"contour 10\" survey.rvr\n"
 "    rv --render fig.png --zoom 0.2 --cmd \"contour index 5\" survey.rvr\n"
 "\n"},
@@ -860,6 +866,11 @@ static const sc_help_topic TOPICS[] = {
 "It is not drawn across a swipe or under a ternary image, which compose\n"
 "their pixels from two and three datasets.  :diff is one surface and can\n"
 "be shaded, and the relief is then the relief of the difference.\n"
+"\n"
+"And the surface has to be a grid.  Shading is the slope between one\n"
+"sample and the next, and a survey read as readings has no next\n"
+"sample, so :hillshade is refused by name on one  (:h contour, for the\n"
+"other overlay with this requirement).\n"
 "\n"
 "See also  :h display  :h syntax  :h inspect\n"},
 
