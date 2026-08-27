@@ -1269,7 +1269,7 @@ static const sc_help_topic TOPICS[] = {
 "    :sy[ntax]               say which one is in force\n"
 "    :syntax generic         no assumptions -- the default\n"
 "    :syntax radiometric     counts: potassium, thorium, uranium\n"
-"    :syntax magnetic        a signed residual field\n"
+"    :syntax magnetic        a signed residual field -- TMI, RTP\n"
 "    :syntax gravity         a signed anomaly\n"
 "\n"
 "    rv --syntax magnetic rtp.tif\n"
@@ -2507,10 +2507,12 @@ static const sc_help_topic TOPICS[] = {
 "of them is moved onto another.\n"
 "\n"
 "Processing is not here either, and is not planned: levelling and\n"
-"micro-levelling, tie-line adjustment, IGRF and diurnal correction, upward\n"
-"and downward continuation, derivatives and analytic signal, filtering,\n"
-"gridding and decimation.  A survey arrives already processed and this\n"
-"looks at it; Geosoft, Oasis montaj and GDAL are where that work is done.\n"
+"micro-levelling, tie-line adjustment, despike and decorrugation filters,\n"
+"IGRF and diurnal correction, upward and downward continuation, reduction\n"
+"to the pole and pseudogravity, derivatives and analytic signal, Euler\n"
+"deconvolution, filtering, gridding and decimation.  A survey arrives\n"
+"already processed and this looks at it; Geosoft, Oasis montaj and GDAL\n"
+"are where that work is done.\n"
 "\n"
 "Nor is it a GIS, a layer manager or a text editor.  Vim and Neovim remain\n"
 "the tools for text and this is the visualisation counterpart; the two\n"
@@ -3109,9 +3111,14 @@ static const struct { const char *typed, *means; } SYNONYM[] = {
        search now lands on the topic that says it.  A row is worth having
        only while the manual is silent. */
 
-    /* Spellings of a system that the manual writes another way.  "WGS 84"
-       carries a space and "PROJ string" does not carry the 4, so neither
-       of the two forms a user actually types is a word in here. */
+    /* Spellings the manual writes another way.  "WGS 84" carries a space
+       and "PROJ string" does not carry the 4, so neither of the two forms
+       a user actually types is a word in here.  Micro-levelling is
+       hyphenated here and at least as often written solid in the
+       literature, and a hyphen is a word boundary to the search, so the
+       solid spelling matches neither half. */
+    { "microlevelling", "levelling" },
+    { "microlevel",     "levelling" },
     { "wgs84",     "crs"     },
     { "proj4",     "crs"     },
 

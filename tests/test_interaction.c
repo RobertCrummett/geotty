@@ -8524,6 +8524,73 @@ static void test_backend_change_keeps_the_ground(void)
  * Two situations, two next moves: an ambiguous prefix wants another letter,
  * an unknown one wants the index.  One message for both told the reader the
  * wrong thing about the commoner of the two. */
+/* The words a geophysicist arrives with, and where each lands.
+ *
+   Not every word: the ones somebody types when they have opened a survey
+   and want to know whether this program does the thing they are used to
+   doing.  Half of them are answered by :h limits saying no -- which is the
+   useful answer, and is only useful if the search reaches it.
+
+   Each was typed at rv before it was written down here, and five of them
+   found nothing: decorrugation, despike, reduction to the pole,
+   pseudogravity and Euler deconvolution were absent from a topic that
+   already listed levelling, IGRF, continuation and gridding.  A reader who
+   typed one of the five got "no help", which reads as "this program has
+   not heard of that" rather than "this program does not do that".
+
+   The two spellings of micro-levelling are here because the manual
+   hyphenates and the literature does not, and a hyphen is a word boundary
+   to the search: the solid spelling matches neither half, so it is a
+   synonym row rather than prose.
+
+   This is a list somebody has to maintain, and that is the point.  It is
+   the contract for what a reader may arrive with; a topic reworded so that
+   one of these stops landing should fail rather than go quiet. */
+static void test_the_words_a_reader_arrives_with(void)
+{
+    static const char *const WORDS[] = {
+        /* processing rv does not do, all of which :h limits answers */
+        "levelling", "microlevelling", "microlevel", "decorrugation",
+        "despike", "IGRF", "continuation", "upward", "reduction", "pole",
+        "pseudogravity", "euler", "deconvolution", "gridding", "filtering",
+        /* what the data is called */
+        "tmi", "rtp", "anomaly", "radiometric", "gravity", "magnetic",
+        /* what a viewer is asked for by people who use other viewers */
+        "colormap", "colourmap", "stretch", "percentile", "clip", "nodata",
+        "dummy", "null", "shading", "contour", "profile", "datum",
+        "projection", "utm", "wgs84", "ellipsoid", "spheroid"
+    };
+    sc_app a;
+    size_t i;
+
+    sc_test_group("the words a reader arrives with");
+
+    write_ramp(TMPFILE, 32, 32);
+    if (open_app(&a) != 0) return;
+
+    for (i = 0; i < sizeof WORDS / sizeof WORDS[0]; i++) {
+        char cmd[64];
+
+        a.status[0] = 0;
+        snprintf(cmd, sizeof cmd, "h %s", WORDS[i]);
+        if (sc_app_command(&a, cmd) != 0)
+            printf("  nothing for \"%s\": %s\n", WORDS[i], a.status);
+        CHECK(sc_app_command(&a, cmd) == 0);
+        /* Landing somewhere is the point, so a refusal dressed as success
+           does not count either. */
+        CHECK(strstr(a.status, "no help for") == NULL);
+        a.panel = SC_PANEL_NONE;
+    }
+
+    /* And a word nobody would arrive with still finds nothing, or the
+       check above is satisfied by a search that answers everything. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h qwertyuiop") != 0);
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_ambiguous_topic(void)
 {
     sc_app a;
@@ -18111,6 +18178,7 @@ void sc_tests_interaction(void)
     test_magnified_samples_are_drawn_evenly();
     test_cell_shape_keeps_samples_square();
     test_ambiguous_topic();
+    test_the_words_a_reader_arrives_with();
     test_terminal_modes_are_balanced();
     test_diff_margin_is_not_nodata();
     test_cell_override();
