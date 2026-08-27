@@ -570,6 +570,91 @@ static void test_vector_nodata_reading(void)
    middle of it, shaped exactly like a row, which only the row loop's own
    is_comment guard rejects -- mutating that guard away was caught by
    nothing until the twin files below existed. */
+/* A table Excel wrote, and a column name in French.
+ *
+ * The detector rejected any byte above 0x7e as "not text at all".  Two
+ * ordinary files fall foul of that.  The first is anything saved from
+ * Excel as "CSV UTF-8", which begins ef bb bf -- three high bytes at the
+ * very front, so the file was refused at byte zero with "not a raster this
+ * program reads" and an offer of gdal_translate for a table that is
+ * perfectly good.  The second is any column called Élévation, or a units
+ * row with a degree sign in it: this program opens a file called
+ * aéroporté_données.rvr and would not read the same letters inside one.
+ *
+ * The replacement is not "let high bytes through".  A byte above ASCII is
+ * accepted only as part of a well-formed UTF-8 sequence, which makes the
+ * test against binary stronger than it was -- invalid UTF-8 is now a
+ * refusal where before it was merely a high byte that happened to pass
+ * the digit ratio.
+ */
+static void test_text_above_ascii(void)
+{
+    static char body[20000];
+    char        err[256] = {0};
+    sc_raster  *r;
+    char       *p;
+    int         i;
+
+    sc_test_group("a byte-order mark and an accented column");
+
+    /* The rows, shared by all three files below. */
+    {
+        static char rows[19000];
+        char *q = rows;
+
+        for (i = 0; i < 120; i++)
+            q += snprintf(q, sizeof rows - (size_t)(q - rows),
+                          "%.1f,%.1f,%d\n",
+                          500000.0 + (i % 20) * 100.0,
+                          6500000.0 + (i / 20) * 100.0, i);
+
+        /* Excel's "CSV UTF-8": ef bb bf, then the header. */
+        p = body;
+        p += snprintf(p, sizeof body, "\xef\xbb\xbf" "E,N,VAL\n%s", rows);
+        if (write_text(VFILE, body) != 0) { CHECK(0); return; }
+        r = sc_raster_open(VFILE, err, sizeof err);
+        if (!r) printf("  with a BOM: %s\n", err);
+        CHECK(r != NULL);
+        if (r) {
+            CHECK(sc_raster_vector(r)->npts == 120);
+            /* And the mark is not part of the first column's name.  It
+               would be if it were dropped from the sniff and not from the
+               parse, and :info would show x= followed by three bytes
+               nobody typed. */
+            CHECK(strstr(sc_raster_vector(r)->detail,
+                         "\xef\xbb\xbf") == NULL);
+            CHECK(strstr(sc_raster_vector(r)->detail, "x=E ") != NULL);
+            sc_raster_close(r);
+        }
+
+        /* A column name with an accent in it, and no mark. */
+        p = body;
+        p += snprintf(p, sizeof body, "E,N,\xc3\x89l\xc3\xa9vation\n%s", rows);
+        if (write_text(VFILE, body) != 0) { CHECK(0); return; }
+        r = sc_raster_open(VFILE, err, sizeof err);
+        if (!r) printf("  with an accent: %s\n", err);
+        CHECK(r != NULL);
+        if (r) {
+            CHECK(sc_raster_vector(r)->npts == 120);
+            sc_raster_close(r);
+        }
+
+        /* And what must still be refused: bytes that are above ASCII and
+           are not UTF-8 at all.  ff is not a lead byte in any sequence. */
+        p = body;
+        p += snprintf(p, sizeof body, "E,N,\xff\xfeVAL\n%s", rows);
+        if (write_text(VFILE, body) != 0) { CHECK(0); return; }
+        r = sc_raster_open(VFILE, err, sizeof err);
+        if (r) {
+            printf("  invalid UTF-8 was accepted as a table\n");
+            sc_raster_close(r);
+        }
+        CHECK(r == NULL);
+    }
+
+    sc_file_remove(VFILE);
+}
+
 static void test_comment_is_not_a_row(void)
 {
     static char body[20000];
@@ -1041,6 +1126,7 @@ void sc_tests_vector(void)
     test_values_and_readout();
     test_vector_spread();
     test_vector_nodata_reading();
+    test_text_above_ascii();
     test_comment_is_not_a_row();
     test_shapefile();
     test_a_shapefile_cut_short();

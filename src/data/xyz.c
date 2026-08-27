@@ -427,15 +427,57 @@ static int pick_line_column(const column *col, int ncol, int64_t nrow,
 
 /* ------------------------------------------------------------------ read */
 
+/* How many bytes of UTF-8 begin at `m`, or 0 if what is there is not a
+   well-formed sequence.  Used only to tell text from binary. */
+static size_t utf8_len(const uint8_t *m, size_t n)
+{
+    size_t k, need;
+
+    if (m[0] < 0x80) return 1;
+    if (m[0] >= 0xc2 && m[0] <= 0xdf)      need = 2;
+    else if (m[0] >= 0xe0 && m[0] <= 0xef) need = 3;
+    else if (m[0] >= 0xf0 && m[0] <= 0xf4) need = 4;
+    else return 0;                  /* 0xc0, 0xc1 and 0xf5+ never occur */
+    if (n < need) return 0;
+    for (k = 1; k < need; k++)
+        if ((m[k] & 0xc0) != 0x80) return 0;
+    return need;
+}
+
 int sc_xyz_looks_like(const uint8_t *m, size_t n)
 {
     size_t i, printable = 0, digits = 0, seen = 0;
 
     if (n < 16) return 0;
+    /* A byte-order mark is what Excel puts in front of a file saved as
+       "CSV UTF-8", which is most of the CSVs a survey arrives in.  Three
+       bytes above 0x7e at the very front used to make the whole file "not
+       text at all", and the refusal offered gdal_translate for a file that
+       is a perfectly good table. */
+    if (n >= 3 && m[0] == 0xef && m[1] == 0xbb && m[2] == 0xbf) {
+        m += 3;
+        n -= 3;
+    }
     for (i = 0; i < n && seen < 512; i++, seen++) {
-        int c = m[i];
+        int    c = m[i];
+        size_t len;
+
         if (c == '\n' || c == '\r' || c == '\t') { printable++; continue; }
-        if (c < 0x20 || c > 0x7e) return 0;          /* not text at all */
+        if (c < 0x20 || c == 0x7f) return 0;         /* not text at all */
+        /* Above ASCII, accept a well-formed UTF-8 sequence and nothing
+           else.  A column called Élévation is text; so is a degree sign in
+           a units row.  Rejecting every high byte meant this program read
+           a path called aéroporté_données.rvr and refused to read the same
+           letters inside a file.  Checking the sequence rather than waving
+           the byte through keeps the test against binary -- invalid UTF-8
+           is now a refusal where before it was merely a high byte. */
+        if (c > 0x7e) {
+            len = utf8_len(m + i, n - i);
+            if (len == 0) return 0;
+            i += len - 1;
+            printable++;
+            continue;
+        }
         printable++;
         if (c >= '0' && c <= '9') digits++;
     }
@@ -485,6 +527,18 @@ sc_raster *sc_xyz_open(const char *path, char *err, int errsz)
     text[size] = 0;
     sc_file_close(f);
     f = NULL;
+
+    /* Drop a byte-order mark, if there is one.  Without this the first
+       column is called "\xef\xbb\xbfx" -- a name nobody chose, which never
+       matches the x it was meant to be.
+     *
+       Moved down over the mark rather than by advancing `text`, because
+       `text` is what gets freed. */
+    if (size >= 3 && (uint8_t)text[0] == 0xef &&
+        (uint8_t)text[1] == 0xbb && (uint8_t)text[2] == 0xbf) {
+        memmove(text, text + 3, (size_t)(size - 3) + 1);
+        size -= 3;
+    }
 
     end = text + size;
     delim = pick_delim(text, end);
