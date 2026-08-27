@@ -9456,6 +9456,25 @@ static void test_session_round_trip(void)
             printf("  with a mark: %s\n", berr);
         CHECK(sc_session_parse(marked, &bcfg, berr, sizeof berr) == 0);
         CHECK(bcfg.npaths == 2);
+
+        /* Opened, not merely parsed -- and that distinction is the whole
+           test.  sc_session_parse collects the lines and runs none of
+           them, so a first line still wearing the mark is stored happily
+           as a command and only fails later, when apply_options hands it
+           to the dispatcher and gets "unknown command" back.  A first
+           version of this checked the parse alone and passed with the
+           second half of the fix deleted. */
+        {
+            sc_app marked_app;
+
+            if (sc_app_open(&marked_app, &bcfg, berr, sizeof berr) != 0) {
+                printf("  opening a marked session: %s\n", berr);
+                CHECK(0);
+            } else {
+                CHECK(marked_app.nds == 2);
+                sc_app_close(&marked_app);
+            }
+        }
     }
 
     memset(&cfg, 0, sizeof cfg);

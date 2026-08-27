@@ -182,7 +182,8 @@ int sc_raster_estimate_range(sc_raster *r, double *vmin, double *vmax)
  * The advice differs by as much as the diagnosis does.  An archive wants
  * unpacking, not converting, and telling somebody to run gdal_translate on
  * their .zip is worse than saying nothing: it is confident and wrong. */
-enum { ADV_GDAL, ADV_UNPACK, ADV_NONE, ADV_VECTOR, ADV_BADSHP };
+enum { ADV_GDAL, ADV_UNPACK, ADV_NONE, ADV_VECTOR, ADV_BADSHP,
+       ADV_UTF16 };
 
 static const char *looks_like(const uint8_t *m, int *advice)
 {
@@ -236,6 +237,16 @@ static const char *looks_like(const uint8_t *m, int *advice)
         { "\x00\x00\x27\x0a",   4, "an ESRI shapefile",      ADV_BADSHP },
         { "SQLite format 3",   15, "a GeoPackage or SQLite database",
                                                                ADV_VECTOR },
+        /* Not a format at all -- an encoding, and one this program does not
+           read.  It earns two rows because of where it comes from: `>` in
+           Windows PowerShell writes UTF-16LE, and Excel's "Unicode Text
+           (*.txt)" writes UTF-16 tab-separated.  Both are ordinary ways to
+           get a survey out of a spreadsheet, and both used to arrive here
+           as "it starts ff fe" with an offer of gdal_translate, which is
+           the wrong tool for a file that is already a table.  The remedy
+           is to save it again. */
+        { "\xff\xfe",             2, "text in UTF-16",          ADV_UTF16 },
+        { "\xfe\xff",             2, "text in UTF-16",          ADV_UTF16 },
     };
     size_t i;
 
@@ -384,6 +395,10 @@ sc_raster *sc_raster_open(const char *path, char *err, int errsz)
                      "%s: %s that stops before its header ends, or is not "
                      "version 1000 -- rv reads whole shapefiles, so this one "
                      "arrived damaged", path, seems);
+        else if (advice == ADV_UTF16)
+            snprintf(err, (size_t)errsz,
+                     "%s: %s, which this does not read -- save it as UTF-8 "
+                     "and it reads as a table", path, seems);
         else if (advice == ADV_VECTOR)
             /* rv draws points and lines now, so this is the narrower thing
                it always should have said: not "we view rasters", which was

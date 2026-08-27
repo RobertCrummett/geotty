@@ -1564,6 +1564,18 @@ static void test_open_failures(void)
               "arrived damaged" },
             { "sniff_gpkg.bin", "SQLite format 3\0", 16, "GeoPackage",
               "points and lines" },
+            /* Not a format: an encoding.  `>` in Windows PowerShell writes
+               UTF-16LE and Excel's "Unicode Text (*.txt)" writes UTF-16
+               tab-separated, so this is how a survey arrives from a
+               spreadsheet by two ordinary routes -- and it used to be told
+               "it starts ff fe" and offered a converter, which is the wrong
+               tool for a file that is already a table.  The advice is only
+               true because a UTF-8 table with a mark on the front now
+               reads; before that it would have sent somebody in a circle. */
+            { "sniff_u16le.bin", "\xff\xfex\0,\0y\0", 8, "UTF-16",
+              "save it as UTF-8" },
+            { "sniff_u16be.bin", "\xfe\xff\0x\0,\0y", 8, "UTF-16",
+              "save it as UTF-8" },
         };
         size_t i;
 
