@@ -269,6 +269,10 @@ int sc_buffer_open(sc_app *a, const char *path, char *err, int errsz)
     char          probe[24] = {0};
     int           is_session, slot, i, from = a->curbuf;
     int64_t       size = 0;
+    /* The window the old buffer was looking through.  reset_workspace
+       memsets the view, and nothing else here puts one back -- see below. */
+    int           vw = a->view.w, vh = a->view.h;
+    double        par = a->view.par;
 
     if (a->nbufs >= SC_MAX_BUFFERS) {
         snprintf(err, (size_t)errsz, "%d buffers are open, which is the "
@@ -328,6 +332,33 @@ int sc_buffer_open(sc_app *a, const char *path, char *err, int errsz)
         init_slot(a, i);
         stamp_slot(a, i);
     }
+
+    /* A window to look through, and a view fitted to it.
+     *
+       reset_workspace memsets the view and sc_app_open is the only other
+       place that ever built one, so a buffer opened here had scale 0 and a
+       centre of 0,0 until something drew a frame.  Interactively something
+       does, one frame later, and the buffer looks right -- which is why
+       this survived: draw_frame sizes the framebuffer from the terminal
+       and sc_view_resize follows it.
+
+       The one-shot paths never get that frame.  `rv A --cmd "edit B"
+       --render fig.png --size 900x650` wrote a one-pixel PNG, because the
+       framebuffer is sized from the view and the view was nothing; and
+       `--cmd "edit B|auto 2 98"` answered "auto: nothing visible", because
+       the window it measures had no area.  Both exited 0.
+
+       The size comes from the buffer being left rather than from the
+       terminal, so it is right in a --render, where there is no terminal to
+       ask, and unchanged in a session, where every buffer shares one
+       window.  The aspect goes with it: fit depends on the shape of a
+       screen pixel, and a text backend's is nothing like square. */
+    if (vw > 0 && vh > 0) {
+        sc_view_init(&a->view, vw, vh);
+        if (par > 0.0) sc_view_set_par(&a->view, par);
+        fit_view(a);
+    }
+
     a->buf_busy = 1;
     for (i = 0; i < cfg.nsession_cmds; i++)
         if (sc_app_command(a, cfg.session_cmds[i]) != 0) {

@@ -1712,6 +1712,99 @@ static void test_flat_raster_range(void)
    stripped every minus would pass the first half of this and make rot and
    bearing indistinguishable -- which is the one thing the two commands
    exist to keep apart. */
+/* A buffer opened by :edit has a window to look through.
+ *
+   reset_workspace memsets the view, and sc_app_open was the only place
+   that ever built one, so a buffer opened by :edit or :e had scale 0 and a
+   centre of 0,0 until something drew a frame.  Interactively something
+   does, one frame later, and the buffer looks right -- which is why this
+   survived: draw_frame sizes the framebuffer from the terminal and
+   sc_view_resize follows it.
+
+   The one-shot paths never get that frame.  On the Eagle survey,
+   `rv mag.ers --cmd "edit k.ers" --render fig.png --size 900x650` wrote a
+   PNG one pixel across, because the framebuffer is sized from the view and
+   the view was nothing; and `--cmd "edit k.ers|auto 2 98"` answered "auto:
+   nothing visible", because the window it measures had no area.  Both
+   exited 0.
+
+   Checked against the same file opened directly, which is the answer the
+   two should agree on and the only one worth comparing with. */
+static void test_a_new_buffer_has_a_view(void)
+{
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+    double        want_scale, want_cx, want_cy;
+
+    sc_test_group("a buffer opened by :edit has a window to look through");
+
+    write_ramp(TMPFILE, 256, 256);
+    write_ramp_at(TMPFILE2, 200, 200, 101000.0, 199000.0, 25.0);
+
+    /* What the second file looks like opened on its own. */
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE2;
+    cfg.npaths = 1;
+    /* sextant on a ten-by-twenty cell, so a screen pixel is not square and
+       the pixel aspect is part of the fit -- otherwise a fit that forgot it
+       would land on the same scale as one that kept it, and the check would
+       be blind to half of what it is for. */
+    cfg.gfx_name = "sextant";
+    cfg.cell_w = 10;
+    cfg.cell_h = 20;
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    want_scale = a.view.scale;
+    want_cx = a.view.cx;
+    want_cy = a.view.cy;
+    CHECK(want_scale > 0.0);
+    sc_app_close(&a);
+
+    /* And reached through :edit from the first, which must agree. */
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE;
+    cfg.npaths = 1;
+    /* sextant on a ten-by-twenty cell, so a screen pixel is not square and
+       the pixel aspect is part of the fit -- otherwise a fit that forgot it
+       would land on the same scale as one that kept it, and the check would
+       be blind to half of what it is for. */
+    cfg.gfx_name = "sextant";
+    cfg.cell_w = 10;
+    cfg.cell_h = 20;
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    draw_frame(&a);
+    CHECK(sc_app_command(&a, "edit " TMPFILE2) == 0);
+    CHECK(a.nbufs == 2);
+
+    CHECK(a.view.w > 0 && a.view.h > 0);
+    CHECK(a.view.scale > 0.0);
+    CHECK_NEAR(a.view.scale, want_scale, 1e-12);
+    CHECK_NEAR(a.view.cx, want_cx, 1e-9);
+    CHECK_NEAR(a.view.cy, want_cy, 1e-9);
+
+    /* And what measures the window can measure it, before any frame is
+       drawn in the new buffer -- which is the thing that was broken and
+       the thing a --cmd or a session does. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "auto 2 98") == 0);
+    CHECK(strstr(a.status, "nothing visible") == NULL);
+    CHECK(a.vmax > a.vmin);
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+    remove(TMPFILE2);
+}
+
 static void test_a_coordinate_reads_like_a_coordinate(void)
 {
     sc_app_config cfg;
@@ -16666,6 +16759,7 @@ void sc_tests_interaction(void)
     test_colorbar_label_fit();
     test_degenerate_geotransform();
     test_flat_raster_range();
+    test_a_new_buffer_has_a_view();
     test_a_coordinate_reads_like_a_coordinate();
     test_a_survey_has_a_distribution();
     test_a_guessed_order_is_said_at_open();
