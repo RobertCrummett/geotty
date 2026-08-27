@@ -1254,7 +1254,18 @@ static const sc_help_topic TOPICS[] = {
 "not gridded again -- but only the shown buffer holds a tile cache, so\n"
 "the first frame after a switch arrives coarse and sharpens, exactly as\n"
 "a fresh open does.  :q asks about every buffer's unwritten session,\n"
-"not just this one's  (:h session).\n"},
+"not just this one's  (:h session).\n"
+"\n"
+"A new buffer starts as rv starts, not as the buffer you left.  The\n"
+"colormap, the spread, the stretch, the overlays, the marks and the\n"
+"frame are all back to their defaults, and so is anything --cmap,\n"
+"--syntax or --zoom asked for: a fresh arrangement has no colours in\n"
+"force yet, and a zoom or a syntax chosen for one survey is a claim\n"
+"about that survey.\n"
+"\n"
+"What describes the screen does carry, because it is not the buffer's:\n"
+"--gfx, --cell and --colors belong to the terminal, and the window\n"
+"stays the size it was.\n"},
 
 {"session", 3, "Sessions: keeping where you were",
 "A session file holds where the data is and how it is arranged -- the\n"

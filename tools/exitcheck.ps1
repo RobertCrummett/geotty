@@ -347,6 +347,34 @@ if (Test-Path $gdb) {
 Says "EPSG:32755  --  UTM 55S" "a code and what it resolves to, both" `
      @("--print", "info", "data\survey.rvr")
 
+# What a new buffer starts with, which the buffers topic states: the
+# colormap, the stretch and anything --cmap, --syntax or --zoom asked for go
+# back to their defaults, and what describes the screen carries.  Both halves
+# are checked, because a rule that resets everything and a rule that keeps
+# everything each satisfy one of them.
+Write-Host ""
+Write-Host "a new buffer starts as rv starts"
+$two = @($Data, "data\xy.rvr")
+if ((Test-Path $two[0]) -and (Test-Path $two[1])) {
+    $ed = "edit " + $two[1]
+    Says "viridis" "--cmap does not cross into a new buffer" `
+         @("--cmap", "magma", "--size", "700x550",
+           "--cmd", $ed, "--print", "status", $two[0])
+    Says "!magma" "and magma is not what it draws with" `
+         @("--cmap", "magma", "--size", "700x550",
+           "--cmd", $ed, "--print", "status", $two[0])
+    # And the second buffer is really the second file, or the two checks
+    # above would pass on a run that never left the first.
+    Says "xy.rvr" "and the buffer it landed in is the file :edit named" `
+         @("--cmap", "magma", "--size", "700x550",
+           "--cmd", $ed, "--print", "status", $two[0])
+    # ...and the first buffer really did have magma, or the check above
+    # passes on a build where --cmap never worked at all.
+    Says "magma" "though the buffer it came from had it" `
+         @("--cmap", "magma", "--size", "700x550", "--print", "status",
+           $two[0])
+}
+
 Write-Host ""
 if ($fails -gt 0) {
     Write-Host ("$fails of $ran checks wrong") -ForegroundColor Red
