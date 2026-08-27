@@ -26,7 +26,7 @@
    precedence by the more used command, not refusal.  Every single letter
    that begins any command resolves to something. */
 static const sc_cmd_doc CMDS[] = {
-{"help",  1, "[TOPIC]",     "open the manual, at a topic if you name one",
+{"help",  1, "[TOPIC]",     "the manual: a topic, or what mentions a word",
                             ":h motion"},
 {"quit",  1, "[!]",         "leave; ! discards an unwritten session",
                             ":q"},
@@ -2364,6 +2364,70 @@ void sc_help_render_commands(sc_buf *out)
     }
 }
 
+/* Case-blind substring, ASCII.  The manual is written in English and the
+   topic names are lowercase Latin; a reader typing "Colour" means the same
+   thing as one typing "colour".  Folded here rather than with tolower()
+   because that one reads the locale, and which letters are the same letter
+   is not a thing this should ask the environment about. */
+static int ascii_lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
+
+static const char *find_ci(const char *hay, const char *needle)
+{
+    size_t n = strlen(needle);
+
+    if (!n) return NULL;
+    for (; *hay; hay++) {
+        size_t k = 0;
+        while (k < n && hay[k] &&
+               ascii_lower((unsigned char)hay[k]) ==
+               ascii_lower((unsigned char)needle[k])) k++;
+        if (k == n) return hay;
+    }
+    return NULL;
+}
+
+int sc_help_search(sc_buf *out, const char *word)
+{
+    int i, n, matched = 0, order;
+    const sc_help_topic *t = sc_help_table(&n);
+    int hits[64];
+
+    if (!word || !*word || n > (int)(sizeof hits / sizeof hits[0])) return 0;
+
+    /* How often, not merely whether.  A word that appears once in passing
+       and a word a whole topic is about should not be offered as equals,
+       and the count is the cheapest thing that tells them apart. */
+    for (i = 0; i < n; i++) {
+        const char *p = t[i].body;
+
+        hits[i] = find_ci(t[i].name, word) || find_ci(t[i].title, word)
+                ? 1 : 0;
+        while (p && (p = find_ci(p, word)) != NULL) { hits[i]++; p++; }
+        if (hits[i]) matched++;
+    }
+    if (!matched) return 0;
+
+    sc_buf_printf(out, "  \"%s\" is in %d topic%s\n\n", word, matched,
+                  matched == 1 ? "" : "s");
+
+    /* Sorted by printing the busiest first and walking down, which needs no
+       array to sort and no stable-sort question answered: the table is
+       twenty-seven rows. */
+    for (order = 0; matched > 0; order++) {
+        int best = -1;
+
+        for (i = 0; i < n; i++)
+            if (hits[i] > 0 && (best < 0 || hits[i] > hits[best])) best = i;
+        if (best < 0) break;
+        sc_buf_printf(out, "    %-10s %-42s %d\n",
+                      t[best].name, t[best].title, hits[best]);
+        hits[best] = 0;
+        matched--;
+    }
+    sc_buf_printf(out, "\n  :h NAME opens one of these\n");
+    return order;
+}
+
 void sc_help_render_index(sc_buf *out, int for_panel)
 {
     int i, n;
@@ -2372,7 +2436,10 @@ void sc_help_render_index(sc_buf *out, int for_panel)
     sc_buf_printf(out, "  scintilla -- a terminal raster viewer\n\n");
     if (for_panel) {
         sc_buf_printf(out, "  :h TOPIC   opens one of these; the letters "
-                           "before\n             the bracket are enough\n\n");
+                           "before\n             the bracket are enough\n");
+        sc_buf_printf(out, "  :h WORD    any other word: the topics that "
+                           "mention it,\n             the ones that say most "
+                           "about it first\n\n");
     } else {
         /* Printed into a shell rather than drawn in a panel, so it says how
            to run the program and how to read a topic from out here.  It used
@@ -2380,7 +2447,10 @@ void sc_help_render_index(sc_buf *out, int for_panel)
         sc_buf_printf(out, "      rv [options] FILE...\n\n");
         sc_buf_printf(out, "  rv --help TOPIC   prints one of these; the "
                            "letters before\n                    the bracket "
-                           "are enough\n\n");
+                           "are enough\n");
+        sc_buf_printf(out, "  rv --help WORD    any other word: the topics "
+                           "that mention it,\n                    the ones "
+                           "that say most about it first\n\n");
     }
     for (i = 0; i < n; i++) {
         char spelled[40];

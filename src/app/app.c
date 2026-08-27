@@ -925,6 +925,35 @@ static int parse_pair(const char *s, double *x, double *y)
     return got;
 }
 
+/* Shows every topic that mentions the word, or says that none do.
+ *
+   Reached two ways: `:h! WORD` asks for it outright, and `:h WORD` falls
+   through to it when WORD is not the name of a topic.  That second path is
+   the one that matters -- the reader has a word for what they want to do
+   and not the name this program filed it under, so "no help for colour"
+   was a dead end in front of a topic called `display` that is about
+   nothing else. */
+static int help_search(sc_app *a, const char *word)
+{
+    sc_buf probe;
+    int    found;
+
+    memset(&probe, 0, sizeof probe);
+    found = sc_help_search(&probe, word);
+    sc_buf_free(&probe);
+    if (found <= 0) return -1;
+
+    snprintf(a->help_find, sizeof a->help_find, "%s", word);
+    a->help_kind = SC_HELP_SEARCH;
+    a->help_which = NULL;
+    a->help_top = 0;
+    render_help(a);
+    a->panel = SC_PANEL_HELP;
+    a->dirty = 1;
+    a->status[0] = 0;
+    return 0;
+}
+
 static int open_help(sc_app *a, const char *topic)
 {
     const char *amb[12];
@@ -950,7 +979,29 @@ static int open_help(sc_app *a, const char *topic)
                 sc_help_ambiguity(line, (int)sizeof line, topic, amb, namb);
                 status(a, "%s", line);
             } else {
-                status(a, "no help for %s   (:h for the index)", topic);
+                /* Not the name of a topic, so try it as a word before
+                   giving up.  A reader who typed something this manual
+                   does not file under that name has still said what they
+                   are after, and until this fell through, `:h colour` was
+                   a dead end in front of a topic about nothing else.
+                 *
+                   Only the near miss is named.  Listing every topic ran
+                   the line past the width it is read in, and the index is
+                   one keystroke away and better laid out than a sentence
+                   can be. */
+                int  nn, k;
+                const sc_help_topic *tt = sc_help_table(&nn);
+                const char *names[40];
+                const char *near;
+
+                if (help_search(a, topic) == 0) return 0;
+                for (k = 0; k < nn && k < 40; k++) names[k] = tt[k].name;
+                near = sc_nearest_name(topic, names, k);
+                if (near)
+                    status(a, "no help for %s -- did you mean %s?",
+                           topic, near);
+                else
+                    status(a, "no help for %s   (:h for the index)", topic);
             }
             return -1;
         }

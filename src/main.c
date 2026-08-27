@@ -97,6 +97,16 @@ static void print_help(const char *topic)
                 char line[160];
                 sc_help_ambiguity(line, (int)sizeof line, topic, amb, namb);
                 errf("rv: %s\n", line);
+            } else if (sc_help_search(&out, topic) > 0) {
+                /* Not the name of a topic, so it is read as a word and the
+                   topics that mention it are listed -- the same answer the
+                   panel gives, because a shell and a panel disagreeing
+                   about what the manual contains would be worse than
+                   either answer alone. */
+                sc_buf_append(&out, "", 1);
+                fputs((const char *)out.data, stdout);
+                sc_buf_free(&out);
+                return;
             } else {
                 /* The same guess a mistyped colormap gets.  Hidden topics
                    are left out: a suggestion is an advertisement, and they

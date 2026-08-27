@@ -664,6 +664,8 @@ void render_help(sc_app *a)
                           sc_log_path());
         else
             sc_buf_printf(&raw, "\n  :log FILE writes these to a file too\n");
+    } else if (a->help_kind == SC_HELP_SEARCH) {
+        sc_help_search(&raw, a->help_find);
     } else if (a->help_which) {
         sc_help_render((const sc_help_topic *)a->help_which, &raw);
     } else {

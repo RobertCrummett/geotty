@@ -180,4 +180,11 @@ MUTATIONS = [
      '''            else
                 return -1;
             return 0;'''),
+
+    # :h WORD used to dead-end at "no help for colour" in front of a topic
+    # called display that is about nothing else.  The reader has a word for
+    # what they want to do, not the name this manual filed it under.
+    ('a word that names no topic dead-ending again',
+     '                if (help_search(a, topic) == 0) return 0;',
+     ''),
 ]

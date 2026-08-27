@@ -344,7 +344,9 @@ typedef struct {
     /* What the panel is showing, which decides how to redraw it after a
        resize -- the text has to be generated again at the new width. */
     enum { SC_HELP_INDEX = 0, SC_HELP_TOPIC, SC_HELP_MESSAGES,
-           SC_HELP_STATS, SC_HELP_BUFFERS, SC_HELP_LAYERS } help_kind;
+           SC_HELP_STATS, SC_HELP_BUFFERS, SC_HELP_LAYERS,
+           SC_HELP_SEARCH } help_kind;
+    char help_find[32];        /* the word SC_HELP_SEARCH is showing      */
 
     /* Every status message, kept.  The status line shows one at a time and
        loses it on the next keystroke; a message you did not read is the one

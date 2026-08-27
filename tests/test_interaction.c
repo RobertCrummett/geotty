@@ -142,6 +142,19 @@ static int memmem_ascii(const void *hay, size_t n, const char *needle)
     return 0;
 }
 
+/* Where it appears, or -1.  The ordering of a search result is most of what
+   makes it useful, so a test of one needs a position and not a yes. */
+static long memmem_at(const void *hay, size_t n, const char *needle)
+{
+    const char *h = (const char *)hay;
+    size_t      m = strlen(needle), i;
+
+    if (m == 0 || n < m) return -1;
+    for (i = 0; i + m <= n; i++)
+        if (memcmp(h + i, needle, m) == 0) return (long)i;
+    return -1;
+}
+
 static int open_app(sc_app *a)
 {
     sc_app_config cfg;
@@ -6403,6 +6416,43 @@ static void test_ambiguous_topic(void)
     CHECK(strstr(a.status, "ternary") != NULL);
     CHECK(strstr(a.status, "terminal") != NULL);
     CHECK(strstr(a.status, "no help for") == NULL);
+
+    /* A word that is not a topic name is read as a word.
+     *
+       This is the path that used to be a dead end: `:h colour` answered
+       "no help for colour" while the topic called `display` is about
+       nothing else, and the reader had no way from the word they had to
+       the name this manual filed it under.  Now it lists what mentions
+       it, and the topic that says most about it is first. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h colour") == 0);
+    CHECK(a.panel == SC_PANEL_HELP);
+    CHECK(a.help_kind == SC_HELP_SEARCH);
+    CHECK(memmem_ascii(a.help.data, a.help.len, "display"));
+    /* Ordered, not merely present: display is the colour topic and must
+       come before a topic that says the word once.  Asserted as a byte
+       offset because "first" is the whole of what makes this useful. */
+    {
+        long d = memmem_at(a.help.data, a.help.len, "display");
+        long l = memmem_at(a.help.data, a.help.len, "logging");
+
+        CHECK(d >= 0);
+        CHECK(l >= 0);
+        if (d >= 0 && l >= 0) CHECK(d < l);
+    }
+    a.panel = SC_PANEL_NONE;
+
+    /* A topic name still opens the topic rather than searching for it. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h display") == 0);
+    CHECK(a.help_kind == SC_HELP_TOPIC);
+    a.panel = SC_PANEL_NONE;
+
+    /* A near miss is named.  This costs nothing when the search finds
+       something and is the only help there is when it does not. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h dsplay") != 0);
+    CHECK(strstr(a.status, "did you mean display") != NULL);
 
     /* Unknown is still unknown, and still points at the index. */
     a.status[0] = 0;

@@ -86,6 +86,26 @@ void sc_help_render(const sc_help_topic *t, sc_buf *out);
    and how to read a topic without starting it. */
 void sc_help_render_index(sc_buf *out, int for_panel);
 
+/* Every topic that mentions `word`, most mentions first, written into
+   `out`.  Returns how many topics matched.
+ *
+   The manual is a set of topics with names, and until this existed the
+   only way in was to know the name: `:h colour` answered "no help for
+   colour" while the topic called `display` is about nothing else.  A word
+   is the thing a reader has -- they know what they want to do and not what
+   this program decided to call it -- so the word is what to look up.
+   Hidden topics are searched too: `agent` is not in the index because it
+   is written for programs, but a program's author is entitled to find it.
+
+   There is deliberately no way to ask for this when the word *is* a topic
+   name -- `:h grid` opens the grid topic and there is no spelling that
+   says "the other places grid comes up".  `:h!` was written and taken out
+   again: ! means "discard the unwritten session" here, and giving one
+   piece of punctuation a second meaning costs more than the case is
+   worth.  The case that matters is the word that names no topic, and that
+   one needs no new spelling at all. */
+int sc_help_search(sc_buf *out, const char *word);
+
 /* Every command, formatted as the `commands` topic shows them. */
 void sc_help_render_commands(sc_buf *out);
 
