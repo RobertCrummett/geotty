@@ -1509,6 +1509,24 @@ void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
            in play and only one of them moves when `a` or `[` is pressed. */
         field_add(&fs, 5, "ternary  [%.4g,%.4g] on %s", probe->vmin,
                   probe->vmax, probe->raster->name);
+    else if (a->diff && a->nds > 1)
+        /* A difference is drawn with a borrowed range and a borrowed
+           colormap -- symmetric about zero, diverging -- and the file's own
+           two are put back in its slot so that turning the difference off
+           restores them.  Which is right, and made this field describe the
+           file while the picture was drawn from something else: a
+           blue-white-red difference of two radiometric channels reported
+           "[3.847,23.89] viridis", where the bar under it read -5.211 to
+           5.211 and `:range` answered -4.99562 .. 4.99562.
+         *
+           The name field beside it has known about a difference since it
+           was written -- it says "th.ers - u.ers" rather than naming one --
+           and this one had not been told.  Swipe and ternary keep reading
+           the slot, and for them that is the answer: a swipe draws each
+           side through its own colours, and ternary has three ranges in
+           play with only one of them moving when `a` is pressed. */
+        field_add(&fs, 5, "[%.4g,%.4g] %s%s", a->vmin, a->vmax,
+                  a->cmap->name, a->invert ? "!" : "");
     else
         field_add(&fs, 5, "[%.4g,%.4g] %s%s", probe->vmin, probe->vmax,
                   probe->cmap->name, probe->invert ? "!" : "");

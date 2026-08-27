@@ -1730,6 +1730,121 @@ static void test_flat_raster_range(void)
 
    Checked against the same file opened directly, which is the answer the
    two should agree on and the only one worth comparing with. */
+/* A difference's line describes the difference.
+ *
+   A difference is drawn with a borrowed range and a borrowed colormap --
+   symmetric about zero, diverging -- and the file's own two go into its
+   slot so that turning the difference off puts them back.  That is right,
+   and it made the status line's range-and-colormap field describe the file
+   while the picture came from something else.
+
+   Measured on eagle_rad_equiv_th minus eagle_rad_equiv_u, both in ppm:
+   the line read "[3.847,23.89] viridis" over a blue-white-red picture
+   whose bar read -5.211 to 5.211, and `:range` answered -4.99562 ..
+   4.99562.  Three numbers for one picture, two of them the file's.
+
+   The name field beside it has known about a difference since it was
+   written -- "th.ers - u.ers" rather than one name -- and this one had not
+   been told.  Swipe keeps reading the slot and must: it draws each side
+   through its own colours, and the readout answers for the side the cursor
+   is on.  Both are checked here, because a fix that read the live set
+   everywhere would take the swipe with it. */
+static void test_a_difference_names_its_own_range(void)
+{
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+    sc_buf        out;
+
+    sc_test_group("a difference's line describes the difference");
+
+    write_ramp(TMPFILE, 256, 256);
+    write_ramp_at(TMPFILE2, 256, 256, 100000.0, 200000.0, 10.0);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE;
+    cfg.paths[1] = TMPFILE2;
+    cfg.npaths = 2;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "magma";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    draw_frame(&a);
+    memset(&out, 0, sizeof out);
+
+    CHECK(sc_app_command(&a, "diff on") == 0);
+    CHECK(a.diff == 1);
+    draw_frame(&a);
+
+    /* Whatever the line says the range is, :range must say the same, and
+       both must be the range the picture is drawn from. */
+    {
+        char want[64];
+
+        snprintf(want, sizeof want, "[%.4g,%.4g]", a.vmin, a.vmax);
+        CHECK(sc_app_print(&a, "status", &out) == 0);
+        CHECK(memmem_ascii(out.data, out.len, want));
+        CHECK(memmem_ascii(out.data, out.len, a.cmap->name));
+        /* Symmetric, which is what says it is the difference's own range
+           and not a file's: neither ramp here is symmetric about zero. */
+        CHECK_NEAR(a.vmin, -a.vmax, 1e-9);
+        CHECK(a.vmax > 0.0);
+        /* And not the slot's, which still holds the file's own so that
+           :diff off can put it back. */
+        CHECK(a.ds[a.cur].vmin != a.vmin || a.ds[a.cur].vmax != a.vmax);
+    }
+
+    /* Off again, and the file's own come back -- which is what the slot
+       was keeping them for. */
+    CHECK(sc_app_command(&a, "diff off") == 0);
+    draw_frame(&a);
+    {
+        char want[64];
+
+        snprintf(want, sizeof want, "[%.4g,%.4g]", a.vmin, a.vmax);
+        sc_buf_clear(&out);
+        CHECK(sc_app_print(&a, "status", &out) == 0);
+        CHECK(memmem_ascii(out.data, out.len, want));
+        CHECK(memmem_ascii(out.data, out.len, "magma"));
+    }
+
+    /* A swipe goes on reading the slot, and must: each side has its own
+       colours and the line answers for the side the cursor is on.  Moving
+       the line moves the answer, which is the property -- and which a fix
+       that read the live set everywhere would break while passing
+       everything above.
+     *
+       The current dataset is the left side, so with ds 2 current the
+       cursor at the middle is on ds 2 while the line is right of it and on
+       ds 1 while the line is left.  A first version of this asserted turbo
+       at 0.2 and got magma, which is the rule working rather than the
+       test being unlucky. */
+    CHECK(sc_app_command(&a, "ds 2") == 0);
+    CHECK(sc_app_command(&a, "cmap turbo") == 0);
+
+    CHECK(sc_app_command(&a, "swipe 0.8") == 0);
+    draw_frame(&a);
+    sc_buf_clear(&out);
+    CHECK(sc_app_print(&a, "status", &out) == 0);
+    CHECK(memmem_ascii(out.data, out.len, "turbo"));
+    CHECK(!memmem_ascii(out.data, out.len, "magma"));
+
+    CHECK(sc_app_command(&a, "swipe 0.2") == 0);
+    draw_frame(&a);
+    sc_buf_clear(&out);
+    CHECK(sc_app_print(&a, "status", &out) == 0);
+    CHECK(memmem_ascii(out.data, out.len, "magma"));
+    CHECK(!memmem_ascii(out.data, out.len, "turbo"));
+
+    sc_buf_free(&out);
+    sc_app_close(&a);
+    remove(TMPFILE);
+    remove(TMPFILE2);
+}
+
 static void test_a_new_buffer_has_a_view(void)
 {
     sc_app_config cfg;
@@ -16807,6 +16922,7 @@ void sc_tests_interaction(void)
     test_colorbar_label_fit();
     test_degenerate_geotransform();
     test_flat_raster_range();
+    test_a_difference_names_its_own_range();
     test_a_new_buffer_has_a_view();
     test_a_coordinate_reads_like_a_coordinate();
     test_a_survey_has_a_distribution();
