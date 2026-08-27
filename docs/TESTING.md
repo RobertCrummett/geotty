@@ -1834,6 +1834,44 @@ is at most four pixels long there — and reading that as a defect cost a
 detour. The documented floor is three pixels per sample; three is where a
 curve becomes possible, not where it becomes obvious.
 
+### The projections, against arithmetic this program did not do
+
+Run 27 August 2026, after `docs/CRS.md` made claims about what rv computes.
+A Snyder inverse written out in Python for the occasion, given the
+parameters read from each file rather than from rv, against what rv puts on
+its status line.
+
+    file                          system                 apart      cell
+    eagle_residualmag.ers         UTM 7N,  WGS84         112.7 m     80 m
+    22103_mag_a1.gdb              UTM 11N, WGS84          50.7 m   32.6 m
+    AZ_SE_ternary.tif             UTM 12N, WGS84          50.7 m     30 m
+    cba.tif                       UTM 11N, NAD27         500.9 m    500 m
+    Abitibi ... mag_res_mask.GRD  LCC 2SP, GRS80         797.5 m    800 m
+
+Every one is inside one to two cells, which is what the readout promises:
+`:h inspect` says the position given is the centre of the cell whose value
+is shown. The Eagle case reproduces `cs2cs` exactly -- 64.59103, -142.22154
+-- which is the same figure `docs/CRS.md` checked independently.
+
+The extent is the sharper test, because an extent is computed from the
+geotransform and snapped to nothing. On the Abitibi grid the corners agree
+to every digit rv prints:
+
+    rv       47.32236N 83.29850W  ..  50.31524N 73.33008W
+    here     47.32236  -83.29850  ..  50.31524  -73.33008
+
+Its parameters are not in the `.gi` as text. They are binary doubles in the
+OLE stream -- 6378137 and 0.081819191 at one offset, then 50, 70, 40, -96 --
+so standard parallels 50 and 70, origin 40N, central meridian 96W, on GRS80.
+Reading them out of the file is what makes this a check on rv rather than a
+check that rv agrees with itself.
+
+Two ellipsoids and two projection families, then: Clarke 1866 as well as
+GRS80/WGS84, and the conic as well as the transverse cylinder. Nothing was
+found wrong. What is *not* established: the oblique Mercators, Krovak, the
+polar aspects, and every datum shift -- rv recognises far more systems than
+this compared, and five files is not a survey of them.
+
 ### A harness that produced a verdict from nothing
 
 The switch sweep first reported `:crs nonsense` exiting 1 in silence, which
@@ -1846,6 +1884,16 @@ The same shape as the `run()` function that wrote its PNGs nowhere, and the
 same lesson in a different place: a filter written for the common output
 length is a filter that lies about the uncommon one. Match what you mean to
 drop, do not count lines.
+
+It happened again in the projection check above and was caught by the
+numbers being absurd. The first run asked `--cmd "crs latlon|goto X Y"`,
+which sets the readout to degrees and *then* hands `goto` a pair of metres
+to read as degrees; every position was clamped to the nearest edge and the
+five files came out 500 m to 7 km from where the arithmetic said. The
+projection was never in question. Order the commands the way a person would
+type them, and check that a disagreement is the size of a real error before
+believing it: 7 km is not a projection being slightly wrong, it is a
+different question being answered.
 
 ## What is covered
 
