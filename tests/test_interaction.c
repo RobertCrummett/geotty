@@ -8981,6 +8981,32 @@ static void test_ambiguous_topic(void)
         CHECK(l >= 0);
         if (d >= 0 && l >= 0) CHECK(d < l);
 
+        /* And "and" only when something came before it.
+         *
+           `:h quit` is the case the command block was written for -- the
+           command for leaving appears in no topic -- and it answered "quit
+           is in no topic" and then "and 1 command", continuing a list that
+           was empty.  The keys block a few lines above has guarded this
+           since it was written.  One rule, told to one of the two. */
+        {
+            sc_app c;
+
+            if (open_app(&c) == 0) {
+                CHECK(sc_app_command(&c, "h quit") == 0);
+                sc_buf_append(&c.help, "", 1);
+                CHECK(memmem_ascii(c.help.data, c.help.len, "1 command"));
+                CHECK(!memmem_ascii(c.help.data, c.help.len, "and 1 command"));
+                CHECK(memmem_ascii(c.help.data, c.help.len, ":q[uit]"));
+                /* And a word with topics still says "and", or the fix is
+                   the word deleted rather than placed. */
+                c.panel = SC_PANEL_NONE;
+                CHECK(sc_app_command(&c, "h zoom") == 0);
+                sc_buf_append(&c.help, "", 1);
+                CHECK(memmem_ascii(c.help.data, c.help.len, "and 1 command"));
+                sc_app_close(&c);
+            }
+        }
+
         /* A topic left out of the index does not head a search either.
          *
            `agent` is hidden: it answers to its name, is written for a

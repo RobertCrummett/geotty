@@ -3622,7 +3622,14 @@ int sc_help_search(sc_buf *out, const char *word)
         const char *w = also ? also : word;
 
         if (ncmd) {
-            sc_buf_printf(out, "\n  and %d command%s\n\n", ncmd,
+            /* "and" only if something came before it.  `:h quit` finds
+               no topic and no key -- it is the case this block was
+               written for -- and answered "quit is in no topic" and
+               then "and 1 command", which continues a list that was
+               empty.  The keys block above has guarded this since it
+               was written; this one had not been told. */
+            sc_buf_printf(out, "\n  %s%d command%s\n\n",
+                          (matched || nkey) ? "and " : "", ncmd,
                           ncmd == 1 ? "" : "s");
             for (i = 0; i < nc; i++) {
                 char spelled[48];

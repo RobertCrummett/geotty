@@ -1872,6 +1872,32 @@ found wrong. What is *not* established: the oblique Mercators, Krovak, the
 polar aspects, and every datum shift -- rv recognises far more systems than
 this compared, and five files is not a survey of them.
 
+### The mouse, swept and found sound
+
+27 August 2026, SGR reports fed through the input parser -- the only way to
+drive it here, since `tools\shot.ps1` moves the real cursor and raising the
+window has failed on this machine. Every promise in `:h mouse` holds on
+`eagle_residualmag.ers`:
+
+- the readout follows the pointer, and `x` puts it back on the centre --
+  byte-identical status to a run with no mouse at all;
+- the wheel zooms about the pointer and `=` about the centre, which is the
+  one difference the topic calls out. After a wheel at cell (20, 10) the
+  ground under that cell moved by less than a pixel; after `=` the centre
+  held instead;
+- a drag pans, is **one** undo step however many reports it spans, and `u`
+  restores the frame byte-identically.
+
+The suite already had the sharper half of this: `test_zoom_geometry` checks
+the wheel's fixed point across five backends and seven cell positions, and
+counts what it skipped at the margins so a precondition cannot quietly
+exclude everything. Nothing was added, and that is the result.
+
+The one trap worth writing down is a harness one. Comparing readout
+*positions* across a drag says nothing, because the probe stays where the
+drag released it: pre-drag 441520 7163440, post-undo 445920 7133760, and the
+view had in fact returned. Press `x` first, or compare frames.
+
 ### A harness that produced a verdict from nothing
 
 The switch sweep first reported `:crs nonsense` exiting 1 in silence, which

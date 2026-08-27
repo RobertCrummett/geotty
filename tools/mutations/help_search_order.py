@@ -23,6 +23,13 @@ the screen has not answered.
 A hidden topic sorts after every visible one whatever its count, and the
 list stops at eight rows.
 
+A third fault in the same output, found afterwards by asking what a
+command-only word answers.  `:h quit` -- the command for leaving appears in
+no topic, which is the case the command block was written for -- said "quit
+is in no topic" and then "and 1 command", continuing a list that was empty.
+The keys block a few lines above has guarded exactly this since it was
+written: one rule, told to one of the two places that needed it.
+
 The last mutation is not a mutation of the ordering but of the sentence
 about it.  The first draft of the cut line read "... and 10 more, each
 mentioning it less often", which is false the moment a tie or a hidden
@@ -50,6 +57,14 @@ MUTATIONS = [
     ('the list uncut, so the command is under eighteen rows again',
      '        if (order >= SC_HELP_TOPIC_ROWS) {',
      '        if (0) {'),
+
+    ('"and" said when nothing came before it',
+     '                          (matched || nkey) ? "and " : "", ncmd,',
+     '                          "and ", ncmd,'),
+
+    ('"and" never said, so a list of three parts reads as three answers',
+     '                          (matched || nkey) ? "and " : "", ncmd,',
+     '                          "", ncmd,'),
 
     ('the cut made silent, so a list that stopped looks like one that ended',
      '            sc_buf_printf(out, "    ... and %d more\\n", matched);',
