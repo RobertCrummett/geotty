@@ -8597,12 +8597,19 @@ static void test_ambiguous_topic(void)
        because "om" is inside from, some, compute and comment.  What that
        list ranked by was how much ordinary English each topic contains.
 
+       "om" was the witness and has stopped being one: :h projections
+       names +proj=omerc, so a word does start with it now and the search
+       is right to say so.  "gh" replaces it -- inside through, right and
+       eight, at the start of nothing -- and would light up the same way
+       under an unanchored search.  The rule is unchanged; only the word
+       that can witness it has moved.
+
        Only the start is anchored.  The percentile check further down is
        the other half of this and has to keep passing: the manual says
        "percentiles", so a word that had to match at both ends would
        throw away every plural the stem fall-back was added to catch. */
     a.status[0] = 0;
-    CHECK(sc_app_command(&a, "h om") != 0);
+    CHECK(sc_app_command(&a, "h gh") != 0);
 
     /* The plural of the manual's own subject.
      *
