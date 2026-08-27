@@ -191,7 +191,10 @@ static int dbf_load(const char *path, dbf *d)
         for (k = 10; k >= 0 && (nm[k] == ' ' || nm[k] == 0); k--) nm[k] = 0;
 
         if ((type == 'N' || type == 'F') && d->nf < SC_VEC_MAXFIELDS) {
-            snprintf(d->f[d->nf].name, SC_VEC_NAMELEN, "%s", nm);
+            /* A .dbf field name is eleven bytes and the spec says
+               ASCII, but nothing enforces that and this is where a name
+               from a file becomes a name on the screen. */
+            sc_utf8_copy(d->f[d->nf].name, SC_VEC_NAMELEN, nm, strlen(nm));
             d->f[d->nf].off = off;
             d->f[d->nf].len = len;
             d->f[d->nf].numeric = 1;

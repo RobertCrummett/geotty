@@ -166,6 +166,23 @@ void sc_wrap_line(sc_buf *dst, const char *p, size_t len, int indent,
     }
 }
 
+void sc_utf8_copy(char *out, size_t outsz, const char *s, size_t n)
+{
+    if (!out || outsz == 0) return;
+    if (!s) { out[0] = 0; return; }
+    if (n > outsz - 1) {
+        n = outsz - 1;
+        /* If the byte that would be dropped first is a continuation --
+           10xxxxxx -- the cut is inside a character, so walk back to that
+           character's lead byte.  The lead is then at index n and copying
+           n bytes leaves it out, which drops the whole character rather
+           than half of it.  At most three steps: a sequence is four bytes. */
+        while (n > 0 && ((unsigned char)s[n] & 0xc0) == 0x80) n--;
+    }
+    memcpy(out, s, n);
+    out[n] = 0;
+}
+
 void sc_human_bytes(char *out, size_t outsz, double n)
 {
     if (n >= 1024.0 * 1024.0 * 1024.0)

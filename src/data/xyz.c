@@ -603,12 +603,14 @@ sc_raster *sc_xyz_open(const char *path, char *err, int errsz)
                                  fs[i][k - 1] == '\r')) k--;
                 j = 0;
                 while (j < k && (fs[i][j] == ' ' || fs[i][j] == '"')) j++;
-                if (k - j > 0) {
-                    int len = k - j;
-                    if (len > SC_VEC_NAMELEN - 1) len = SC_VEC_NAMELEN - 1;
-                    memcpy(col[i].name, fs[i] + j, (size_t)len);
-                    col[i].name[len] = 0;
-                }
+                if (k - j > 0)
+                    /* Not a byte count: a column called Élévation is
+                       longer in bytes than in characters, and cutting it
+                       to fit by bytes can leave a lead byte with nothing
+                       after it.  Reachable only since this reader started
+                       accepting text above ASCII. */
+                    sc_utf8_copy(col[i].name, SC_VEC_NAMELEN,
+                                 fs[i] + j, (size_t)(k - j));
             }
             header = 1;
             p = e + 1;

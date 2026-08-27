@@ -29,4 +29,16 @@ MUTATIONS = [
     ('kilobytes divided as though they were megabytes',
      '        snprintf(out, outsz, "%.1f kB", n / 1024.0);',
      '        snprintf(out, outsz, "%.1f kB", n / (1024.0 * 1024.0));'),
+
+    # A name cut to fit its buffer, cut by bytes.  The failure is silent
+    # and downstream: :info printed a lone lead byte, and nothing after
+    # this can repair a string that no longer has characters in it.
+    ('a name cut without regard for where a character ends',
+     '        while (n > 0 && ((unsigned char)s[n] & 0xc0) == 0x80) n--;',
+     ''),
+
+    # And the guard that keeps a one-byte buffer from being written to.
+    ('a buffer with room for nothing written to anyway',
+     '    if (!out || outsz == 0) return;',
+     '    if (!out) return;'),
 ]

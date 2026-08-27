@@ -150,6 +150,99 @@ static void test_frame(void)
  * wrong: a thousand and twenty-four bytes is one kilobyte and not "1024
  * bytes", and one byte less is not "0.0 kB".
  */
+/* Cutting a name to fit without leaving half a character behind.
+ *
+ * A column name too long for its buffer was cut by byte count, and a cut
+ * that lands inside a UTF-8 sequence puts a byte on the terminal that is
+ * not a character.  Measured before the fix, from the actual bytes rv
+ * wrote to a pipe rather than from what a console rendered:
+ *
+ *     b'  2 bands, showing 1, abcdefghijklmnopqrstuvwxyz1234\xc3'
+ *
+ * A lone lead byte with nothing after it.  Nothing downstream can repair
+ * that -- sc_term_put_clipped knows where characters end, but only in a
+ * string that still has them.
+ *
+ * Only reachable since the text reader started accepting bytes above
+ * ASCII, which is the same afternoon: widening what is read is what made
+ * a multi-byte name possible in the first place.
+ */
+static void test_utf8_copy(void)
+{
+    char b[8];
+
+    sc_test_group("a name cut to fit, at a character boundary");
+
+    /* Short enough: copied whole. */
+    sc_utf8_copy(b, sizeof b, "abc", 3);
+    CHECK(strcmp(b, "abc") == 0);
+
+    /* Exactly the room there is -- seven bytes and the terminator. */
+    sc_utf8_copy(b, sizeof b, "abcdefg", 7);
+    CHECK(strcmp(b, "abcdefg") == 0);
+
+    /* One too many, all ASCII: the last byte goes and nothing else. */
+    sc_utf8_copy(b, sizeof b, "abcdefgh", 8);
+    CHECK(strcmp(b, "abcdefg") == 0);
+
+    /* The case this exists for.  "abcdeé" is five ASCII bytes and a
+       two-byte character: seven bytes, which fits.  Add one more ASCII
+       byte in front and the é straddles the cut -- the whole character
+       goes, not its first half. */
+    sc_utf8_copy(b, sizeof b, "abcde\xc3\xa9", 7);
+    CHECK(strcmp(b, "abcde\xc3\xa9") == 0);          /* fits, kept whole */
+
+    sc_utf8_copy(b, sizeof b, "abcdef\xc3\xa9", 8);
+    CHECK(strcmp(b, "abcdef") == 0);                 /* cut, dropped whole */
+    CHECK(strlen(b) == 6);                           /* not seven with half */
+
+    /* Three-byte and four-byte sequences back off by as much as they need
+       to.  A cut one byte into a three-byte character walks back two. */
+    sc_utf8_copy(b, sizeof b, "abcde\xe6\x97\xa5", 8);
+    CHECK(strcmp(b, "abcde") == 0);
+    sc_utf8_copy(b, sizeof b, "abcd\xf0\x9f\x8c\x8d", 8);
+    CHECK(strcmp(b, "abcd") == 0);
+
+    /* A buffer with room for nothing but the terminator, and a null
+       source: neither writes past the end. */
+    {
+        char one[1];
+
+        sc_utf8_copy(one, sizeof one, "abc", 3);
+        CHECK(one[0] == 0);
+        sc_utf8_copy(b, sizeof b, NULL, 3);
+        CHECK(b[0] == 0);
+    }
+
+    /* Whatever comes out is valid UTF-8, which is the property the rest of
+       this is about.  Checked at every length a cut can land on. */
+    {
+        static const char NAME[] = "aa\xc3\xa9" "bb\xe6\x97\xa5" "cc\xf0\x9f\x8c\x8d";
+        char  out[24];
+        size_t sz;
+
+        for (sz = 1; sz <= sizeof out; sz++) {
+            const unsigned char *q;
+            int                  need = 0;
+
+            sc_utf8_copy(out, sz, NAME, sizeof NAME - 1);
+            for (q = (const unsigned char *)out; *q; q++) {
+                if (need) {
+                    if ((*q & 0xc0) != 0x80) break;
+                    need--;
+                } else if (*q < 0x80)              need = 0;
+                else if (*q >= 0xc2 && *q <= 0xdf) need = 1;
+                else if (*q >= 0xe0 && *q <= 0xef) need = 2;
+                else if (*q >= 0xf0 && *q <= 0xf4) need = 3;
+                else break;
+            }
+            if (*q || need) printf("  at %d bytes: \"%s\" is not whole\n",
+                                   (int)sz, out);
+            CHECK(*q == 0 && need == 0);
+        }
+    }
+}
+
 static void test_human_bytes(void)
 {
     char b[32];
@@ -3120,6 +3213,7 @@ void sc_tests_core(void)
     test_color_depth();
     test_geo();
     test_frame();
+    test_utf8_copy();
     test_human_bytes();
     test_contours();
     test_contour_geometry();

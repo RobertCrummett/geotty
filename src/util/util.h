@@ -48,6 +48,20 @@ const char *sc_nearest_name(const char *want, const char *const *names, int n);
  * one job, and this is the better one. */
 void sc_human_bytes(char *out, size_t outsz, double n);
 
+/* Copies `n` bytes of `s` into `out`, cutting to fit `outsz` without
+   leaving half a character behind.
+ *
+   A name too long for its buffer used to be cut by byte count, and a cut
+   that lands inside a UTF-8 sequence puts a byte on the terminal that is
+   not a character: :info showed a column called
+   "abcdefghijklmnopqrstuvwxyz1234\xc3", a lone lead byte with nothing
+   after it.  Nothing downstream can repair that -- sc_term_put_clipped
+   knows where characters end, but only in a string that has them.
+
+   The cut moves back to a character boundary rather than forward, so what
+   comes out is always shorter than the limit and never longer. */
+void sc_utf8_copy(char *out, size_t outsz, const char *s, size_t n);
+
 /* Growable byte buffer, used for building escape-sequence output. */
 typedef struct {
     char  *data;
