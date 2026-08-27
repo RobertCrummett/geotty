@@ -1693,6 +1693,83 @@ static void test_flat_raster_range(void)
    Three things, because the first alone would pass on a build that drew a
    histogram of nothing in particular: it draws, a region changes it, and
    the raster path still works. */
+/* A coordinate reads like a coordinate, and zero has no sign.
+ *
+   Two things a message got wrong about numbers.
+ *
+   %.6g and %g both render a seven-digit northing in scientific notation,
+   and a northing has seven digits, so every projected survey read
+   "region from 550000 6.85e+06 to 650000 6.95e+06" for a place a person
+   would write as 6850000.  Ten figures instead, which also hides the ulp
+   of drift a world-to-raster round trip leaves: a corner typed as 442000
+   reads back as 442000 rather than 441999.99999999994.
+
+   And negating an angle that is zero gives negative zero, which %g prints
+   as "-0": `:frame rot 0` answered "grid north bearing -0".  -0.0 == 0.0
+   is true, which is the test, and adding 0.0 does not clear the sign.
+
+   The sign of a real angle is checked beside it, because a fix that
+   stripped every minus would pass the first half of this and make rot and
+   bearing indistinguishable -- which is the one thing the two commands
+   exist to keep apart. */
+static void test_a_coordinate_reads_like_a_coordinate(void)
+{
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+
+    sc_test_group("a coordinate reads like a coordinate");
+
+    /* A seven-digit northing, which is what every projected survey has. */
+    write_ramp_at(TMPFILE, 256, 256, 500000.0, 7000000.0, 10.0);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE;
+    cfg.npaths = 1;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    draw_frame(&a);
+
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "region 500500 6997500 501500 6996500") == 0);
+    CHECK(strstr(a.status, "6997500") != NULL);
+    CHECK(strstr(a.status, "e+") == NULL);
+    keys(&a, "\x1b");
+
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "frame origin 500500 6997500") == 0);
+    CHECK(strstr(a.status, "6997500") != NULL);
+    CHECK(strstr(a.status, "e+") == NULL);
+
+    /* Zero has no sign, either way round. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "frame rot 0") == 0);
+    CHECK(strstr(a.status, "-0") == NULL);
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "frame bearing 0") == 0);
+    CHECK(strstr(a.status, "-0") == NULL);
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "frame") == 0);
+    CHECK(strstr(a.status, "-0") == NULL);
+
+    /* And a real angle keeps its sign, in both directions: rot 30 is
+       bearing -30, and they are one frame said from opposite ends. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "frame rot 30") == 0);
+    CHECK(strstr(a.status, "-30") != NULL);
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "frame bearing 30") == 0);
+    CHECK(strstr(a.status, "-30") != NULL);
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_a_survey_has_a_distribution(void)
 {
     sc_app_config cfg;
@@ -16589,6 +16666,7 @@ void sc_tests_interaction(void)
     test_colorbar_label_fit();
     test_degenerate_geotransform();
     test_flat_raster_range();
+    test_a_coordinate_reads_like_a_coordinate();
     test_a_survey_has_a_distribution();
     test_a_guessed_order_is_said_at_open();
     test_the_system_is_not_said_twice();

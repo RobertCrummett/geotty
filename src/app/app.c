@@ -1636,6 +1636,17 @@ static int cmd_grid(sc_app *a, const char *verb, const char *rest)
     return -1;
 }
 
+/* Negative zero is not a bearing.
+ *
+ * -0.0 == 0.0 is true, which is what makes this the test; adding 0.0 to it
+ * does not clear the sign, and %g prints it as "-0".  `:frame rot 0`
+ * answered "grid north bearing -0" and `:frame bearing 0` answered "frame
+ * turned -0", both from negating an angle that was zero. */
+static double no_minus_zero(double x)
+{
+    return x == 0.0 ? 0.0 : x;
+}
+
 static int cmd_frame(sc_app *a, const char *verb, const char *rest)
 {
     char        what[16] = {0};
@@ -1649,9 +1660,10 @@ static int cmd_frame(sc_app *a, const char *verb, const char *rest)
             status(a, "no local frame -- coordinates are the file's own "
                       "(:h grid)");
         } else {
-            status(a, "frame origin %g %g, turned %g   (grid north %g)",
-                   a->frame.x0, a->frame.y0, a->frame.rot,
-                   -a->frame.rot);
+            status(a, "frame origin %.10g %.10g, turned %g   "
+                      "(grid north %g)",
+                   a->frame.x0, a->frame.y0, no_minus_zero(a->frame.rot),
+                   no_minus_zero(-a->frame.rot));
         }
         return 0;
     }
@@ -1676,15 +1688,16 @@ static int cmd_frame(sc_app *a, const char *verb, const char *rest)
                 return -1;
             }
             sc_frame_set(&a->frame, v, v2, a->frame.rot);
-            status(a, "frame origin %g %g", v, v2);
+            status(a, "frame origin %.10g %.10g", v, v2);
         } else if (strcmp(what, "rot") == 0) {
             sc_frame_set(&a->frame, a->frame.x0, a->frame.y0, v);
             status(a, "frame turned %g   (grid north bearing %g)",
-                   a->frame.rot, -a->frame.rot);
+                   no_minus_zero(a->frame.rot),
+                   no_minus_zero(-a->frame.rot));
         } else {
             sc_frame_set_bearing(&a->frame, a->frame.x0, a->frame.y0, v);
-            status(a, "grid north bearing %g   (frame turned %g)", v,
-                   a->frame.rot);
+            status(a, "grid north bearing %g   (frame turned %g)",
+                   no_minus_zero(v), no_minus_zero(a->frame.rot));
         }
         a->grid_said = 0;
         a->dirty = 1;
@@ -2648,7 +2661,14 @@ static int cmd_select(sc_app *a, const char *verb, const char *rest)
                 a->mode = want_mode;
                 region_measure(a);
                 a->dirty = 1;
-                status(a, "%s from %.6g %.6g to %.6g %.6g",
+                /* Ten figures, not six: a northing has seven digits, so
+                   %.6g put every projected survey into scientific
+                   notation -- "region from 550000 6.85e+06 to 650000
+                   6.95e+06" for a place a person would write as
+                   6850000.  Ten also hides the ulp of drift a world-to-
+                   raster round trip leaves, so a corner typed as 442000
+                   reads back as 442000 rather than 441999.99999999994. */
+                status(a, "%s from %.10g %.10g to %.10g %.10g",
                        verb, x0, y0, x1, y1);
                 return 0;
             }
