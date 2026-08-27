@@ -91,4 +91,14 @@ MUTATIONS = [
      '''            len = utf8_len(m + i, n - i);
             if (len == 0) return 0;''',
      '            len = 1;'),
+
+    # Occupancy alone is a statement about units and needs no names, which
+    # is what makes it work on a file that has none.  It is not enough when
+    # the file does have them: on a real spectrometer log flown east-west,
+    # `Lon` against `radon` filled the grid better than `Lon` against
+    # `Lat`, because latitude takes one value per line and a gas count is
+    # continuous.  The file opened twenty degrees tall, in EPSG:4326.
+    ('a column that says what it is beaten by one that fills better',
+     '    if (nx >= 0) { bx = nx; by = ny; }',
+     ''),
 ]

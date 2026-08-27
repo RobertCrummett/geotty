@@ -336,13 +336,14 @@ static int pair_is_degrees(const column *x, const column *y)
 static int pick_xy(const column *col, int ncol, int64_t nrow,
                    int *cx, int *cy, const char **why)
 {
-    int    i, j, bx = -1, by = -1;
-    double best = -1.0;
+    int    i, j, bx = -1, by = -1, nx = -1, ny = -1;
+    double best = -1.0, best_named = -1.0;
 
     for (i = 0; i < ncol; i++) {
         if (!can_be_coordinate(&col[i], nrow)) continue;
         for (j = i + 1; j < ncol; j++) {
             double occ, span;
+            int    named;
 
             if (!can_be_coordinate(&col[j], nrow)) continue;
             occ = occupancy(&col[i], &col[j], nrow);
@@ -364,8 +365,35 @@ static int pick_xy(const column *col, int ncol, int64_t nrow,
             span = col[i].max - col[i].min;
             occ -= 0.05 * fabs(log10(span / (col[j].max - col[j].min)));
             if (occ > best) { best = occ; bx = i; by = j; }
+
+            /* A pair that says what it is, kept aside.
+             *
+               Occupancy alone is a statement about units and needs no
+               names, which is what makes it work on a file that has none.
+               It is not enough when the file does have them.  On a real
+               spectrometer log -- 34 columns, 291,433 readings, flown in
+               east-west lines -- the winner was `Lon` against `radon`.
+               Latitude loses there for the reason the survey exists:
+               flying east-west, it takes one value per line and 259
+               distinct values in all, while a radon count is continuous
+               and fills the grid better.  So the pair that filled best
+               was a longitude against a gas measurement, and the file
+               opened twenty degrees tall with EPSG:4326 stamped on it. */
+            named = (name_is_easting(col[i].name) &&
+                     name_is_northing(col[j].name)) ||
+                    (name_is_northing(col[i].name) &&
+                     name_is_easting(col[j].name));
+            if (named && occ > best_named) {
+                best_named = occ; nx = i; ny = j;
+            }
         }
     }
+    /* A named pair wins outright, and the best-filling named pair wins
+       among those -- so a file carrying both Lat/Lon and Northing/Easting
+       still gets the one that behaves like coordinates.  Names decide only
+       between candidates that already passed can_be_coordinate; a column
+       called `north_ref` that is a counter is still not one. */
+    if (nx >= 0) { bx = nx; by = ny; }
     if (bx < 0) return -1;
 
     /* Which is which.  Latitude is the one that fits inside ninety when only

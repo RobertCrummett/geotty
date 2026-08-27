@@ -121,6 +121,73 @@ static void survey_body(char *out, size_t n, int with_header, int shuffled)
     }
 }
 
+/* A column that says what it is beats one that merely behaves like it.
+ *
+ * The pair is chosen by occupancy -- how well two columns fill a grid --
+ * which is a statement about units and needs no names, and that is what
+ * makes it work on a file that has none.  It is not enough when the file
+ * does have them.
+ *
+ * Measured on a real spectrometer log: 34 columns, 291,433 readings,
+ * flown east-west.  The winner was `Lon` against `radon`.  Latitude loses
+ * there for the reason the survey exists -- flying east-west it takes one
+ * value per line, 259 in all, while a radon count is continuous and fills
+ * the grid better -- so the file opened twenty degrees tall with EPSG:4326
+ * stamped on it and a gas measurement for a northing.
+ *
+ * The fixture is that survey in miniature: latitude constant along each
+ * line, longitude running, and a measurement that varies freely.
+ */
+static void test_named_columns_win(void)
+{
+    static char body[40000];
+    char        err[256] = {0};
+    sc_raster  *r;
+    char       *p = body;
+    int         line, i;
+
+    sc_test_group("a named coordinate pair beats a better-filling one");
+
+    p += snprintf(p, sizeof body, "Lon,Lat,radon,fid\n");
+    for (line = 0; line < 12; line++)
+        for (i = 0; i < 60; i++)
+            p += snprintf(p, sizeof body - (size_t)(p - body),
+                          "%.6f,%.6f,%.4f,%d\n",
+                          -118.0 + i * 0.01,          /* runs along a line */
+                          37.90 + line * 0.002,       /* one value per line */
+                          /* free-running, so it fills the grid better than
+                             a latitude that takes twelve values */
+                          (double)((i * 37 + line * 11) % 200) * 0.1,
+                          line * 60 + i);
+
+    if (write_text(VFILE, body) != 0) { CHECK(0); return; }
+    r = sc_raster_open(VFILE, err, sizeof err);
+    if (!r) printf("  refused: %s\n", err);
+    CHECK(r != NULL);
+    if (r) {
+        const sc_vector *v = sc_raster_vector(r);
+
+        if (!strstr(v->detail, "x=Lon y=Lat"))
+            printf("  chose %s\n", v->detail);
+        CHECK(strstr(v->detail, "x=Lon y=Lat") != NULL);
+        CHECK(strstr(v->detail, "radon") == NULL);
+        /* And what landed in y is a latitude, not a gas: twelve lines two
+           thousandths apart is 0.022 degrees tall, not twenty. */
+        {
+            double  ymin = v->y[0], ymax = v->y[0];
+            int64_t k;
+
+            for (k = 1; k < v->npts; k++) {
+                if (v->y[k] < ymin) ymin = v->y[k];
+                if (v->y[k] > ymax) ymax = v->y[k];
+            }
+            CHECK(ymin >= 37.89 && ymax <= 37.93);
+        }
+        sc_raster_close(r);
+    }
+    sc_file_remove(VFILE);
+}
+
 static void test_column_guessing(void)
 {
     static char body[200000];
@@ -1122,6 +1189,7 @@ static void test_vector_refusals(void)
 
 void sc_tests_vector(void)
 {
+    test_named_columns_win();
     test_column_guessing();
     test_values_and_readout();
     test_vector_spread();
