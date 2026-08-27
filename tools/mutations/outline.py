@@ -1,5 +1,21 @@
 SOURCE = 'src/render/render.c'
 MUTATIONS = [
+    # The selection rectangle, drawn somewhere other than the selection.
+    # The statistics and the box are two answers to one question: a
+    # rectangle a few pixels out leaves every number right and the picture
+    # lying about which ground they came from.  Measured on real data --
+    # :region 430000 4170000 450000 4185000 on 22103_mag_a1.gdb at 900x700
+    # puts its four edges within 0.3 pixels of where the coordinates say.
+    ('the selection box drawn a few pixels off',
+     '    outline(img, x0,     y0,     x1,     y1,     LIGHT);',
+     '    outline(img, x0 + 3, y0,     x1 + 3, y1,     LIGHT);'),
+
+    # And the pair reduced to one tone, which is invisible against half
+    # the colormaps -- white vanishes on the top of viridis.
+    ('one outline instead of the contrasting pair',
+     '    outline(img, x0 - 1, y0 - 1, x1 + 1, y1 + 1, DARK);',
+     '    ;'),
+
     ('the line drawn on the data side instead of the empty one',
      'if (hv[x]) continue;',
      'if (!hv[x]) continue;'),

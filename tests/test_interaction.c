@@ -11239,6 +11239,112 @@ static void test_a_turned_frame_turns_the_grid(void)
     remove(TMPFILE);
 }
 
+/* The box drawn is the box selected.
+ *
+ * The statistics and the rectangle are two answers to one question, and
+ * nothing held them to each other: a rectangle a few pixels out would leave
+ * every number right and the picture lying about which ground they came
+ * from.  That is the pairing this codebase already worries about for the
+ * readout and the renderer, applied to the selection.
+ *
+ * Measured on real data first, to know what right looks like: :region
+ * 430000 4170000 450000 4185000 on 22103_mag_a1.gdb at 900x700, fitted,
+ * put its four edges within 0.3 pixels of where the coordinates say.
+ *
+ * viridis, because grey reaches white and the search would find data; the
+ * border off, because the outline round the raster is drawn in the same
+ * tone; and the box in the upper half, away from the bars along the bottom.
+ */
+static void test_the_box_drawn_is_the_box_selected(void)
+{
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+    double        bx0, by0, bx1, by1, vx0, vy0, vx1, vy1;
+    int           x, y, lo_x = 1 << 20, hi_x = -1, lo_y = 1 << 20, hi_y = -1;
+
+    sc_test_group("the box drawn is the box selected");
+
+    write_ramp(TMPFILE, 256, 256);          /* 10 m pixels at 100000,200000 */
+    memset(&cfg, 0, sizeof cfg);
+    cfg.path = TMPFILE;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "viridis";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 200;
+    cfg.rows = 100;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+        printf("  setup failed: %s\n", err);
+        CHECK(0);
+        return;
+    }
+
+    CHECK(sc_app_command(&a, "border off") == 0);
+    CHECK(sc_app_command(&a, "fit") == 0);
+    CHECK(sc_app_command(&a, "region 100600 199400 101400 198800") == 0);
+    sc_app_render(&a);
+
+    region_box(&a, &bx0, &by0, &bx1, &by1);
+    sc_view_bounds(&a.view, &vx0, &vy0, &vx1, &vy1);
+
+    /* The upper half only, so the colour bar and the distance scale along
+       the bottom cannot be mistaken for a side of the box. */
+    for (y = 0; y < a.img.h / 2; y++)
+        for (x = 0; x < a.img.w; x++)
+            if (grid_lit(&a.img, x, y)) {
+                if (x < lo_x) lo_x = x;
+                if (x > hi_x) hi_x = x;
+                if (y < lo_y) lo_y = y;
+                if (y > hi_y) hi_y = y;
+            }
+
+    if (hi_x < 0) printf("  nothing bright: the box was not drawn\n");
+    CHECK(hi_x >= 0);
+    if (hi_x >= 0) {
+        double sx0 = (bx0 - vx0) / (vx1 - vx0) * a.img.w;
+        double sx1 = (bx1 - vx0) / (vx1 - vx0) * a.img.w;
+        double sy0 = (by0 - vy0) / (vy1 - vy0) * a.img.h;
+
+        if (fabs(sx0 - lo_x) > 2.0 || fabs(sx1 - hi_x) > 2.0 ||
+            fabs(sy0 - lo_y) > 2.0)
+            printf("  the box was drawn at x %d..%d y %d.. and the "
+                   "selection says x %.1f..%.1f y %.1f..\n",
+                   lo_x, hi_x, lo_y, sx0, sx1, sy0);
+        CHECK(fabs(sx0 - lo_x) <= 2.0);
+        CHECK(fabs(sx1 - hi_x) <= 2.0);
+        CHECK(fabs(sy0 - lo_y) <= 2.0);
+
+        /* And drawn as the contrasting pair, light inside dark.
+         *
+           sc_render_rect says why: "One colour cannot be seen against every
+           colormap -- white vanishes on the top of viridis, black on the
+           bottom of gray -- and a pair always has one half that shows."
+           Looking only for the light half passes with the dark one deleted,
+           and the box then disappears wherever the data is pale.  The dark
+           side is one pixel outside the light one, which is where the two
+           outlines are drawn. */
+        {
+            int mid = (lo_y + hi_y) / 2, dark = 0, k;
+
+            for (k = mid - 2; k <= mid + 2; k++) {
+                const uint8_t *p;
+
+                if (lo_x < 1 || k < 0 || k >= a.img.h) continue;
+                p = a.img.rgb + ((size_t)k * a.img.w + (lo_x - 1)) * 3;
+                if (p[0] < 60 && p[1] < 60 && p[2] < 60) dark = 1;
+            }
+            if (!dark)
+                printf("  the box has no dark side, so it vanishes on pale "
+                       "data\n");
+            CHECK(dark);
+        }
+    }
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_switch_grammar(void)
 {
     sc_app a;
@@ -15465,6 +15571,7 @@ void sc_tests_interaction(void)
     test_each_dataset_keeps_its_look();
     test_swipe_readout_picks_the_side();
     test_a_turned_frame_turns_the_grid();
+    test_the_box_drawn_is_the_box_selected();
     test_write_png_after_a_coarse_frame();
     test_resize_keeps_the_view();
     test_zoom_round_trip();
