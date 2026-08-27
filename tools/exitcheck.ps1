@@ -137,7 +137,31 @@ function Says($want, $why, [string[]]$rvArgs) {
     $script:ran++
     $prev = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
-    $said = & $Rv @rvArgs 2>&1 | Out-String
+    # Read as the message rv wrote, not as the paragraph a console made of it.
+    #
+    # Two layers of wrapping sit between the two.  rv folds its own messages
+    # at 78 columns and indents the continuation four spaces.  On top of that,
+    # stderr from a native program arrives as an ErrorRecord, and letting
+    # PowerShell *format* one prefixes it with "rv.exe : " and re-wraps the
+    # result to the console width -- so nine more columns, and a wrap position
+    # that depends on how wide the window happens to be.
+    #
+    # Between them they split "has no contours" across a line break, and this
+    # check looked for that phrase and did not find it while the message was
+    # perfectly correct.  It cost a full gate to attribute, because it had
+    # passed an hour earlier in a wider window and the edits in between were
+    # the obvious suspects.  Nothing about the message had changed.
+    #
+    # ToString on the record gives the line rv actually wrote, with no prefix
+    # and no reflowing; joining rv's own continuations undoes the other layer.
+    # Only line breaks are touched, because some of these checks assert the
+    # column alignment inside a line -- "EPSG:32755  --  UTM 55S" is two
+    # spaces either side and means to be.
+    $said = (& $Rv @rvArgs 2>&1 | ForEach-Object {
+        if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.ToString() }
+        else { $_ }
+    }) -join "`n"
+    $said = $said -replace "`n {4}", " "
     $ErrorActionPreference = $prev
     # A want of "!pattern" means it must NOT say that, so a check can assert
     # silence as tightly as it asserts a sentence.  "" keeps the older

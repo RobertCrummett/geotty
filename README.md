@@ -110,11 +110,18 @@ reprojected -- it stays in the grid it was written in.
 Requires Visual Studio 2022 or later with the C++ build tools (for `cl.exe`),
 and CMake. `build.ps1` locates the toolchain itself.
 
+`-Standalone` links the C runtime into the image, so the result depends on
+`KERNEL32.dll` and `SHELL32.dll` and nothing else -- copy it anywhere, put
+it on a PATH, and it runs without the Visual C++ redistributable.  The
+ordinary build links the runtime as a DLL, which is right while working,
+and is the build the checks measure.
+
     .\build.ps1                 configure and build (Release)
     .\build.ps1 -Test           build, then run the unit tests
     .\build.ps1 -Config Debug   debug build
     .\build.ps1 -Asan -Test     build with the address sanitiser and test
     .\build.ps1 -Gcc            cross-check the build with MinGW gcc
+    .\build.ps1 -Standalone     build-standalone\rv.exe, for a PATH
     tools\check.ps1            build, test and every other checker
     tools\check.ps1 -Visual    and photograph every backend in both terminals
     .\build.ps1 -Clean          start from scratch

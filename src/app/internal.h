@@ -11,24 +11,30 @@
  * the file was split.  If it grows, the split is in the wrong place rather
  * than merely inconvenient.
  *
- * It is sixteen, counted on 26 August 2026 -- eight each way.  CLAUDE.md
- * delegates the number to this file and this file recorded only what it
- * used to be, so anybody wanting to know had to count.  Sixteen is not a
- * shrug: by the rule written directly above, the split is in the wrong
- * place, and docs/REVIEW.md works out where the next one goes -- drawing
- * that app.c asks for is the narrow direction, because drawing does not
- * mutate.  Recount when this changes; a number that is only true on the
- * day it was written is worse than none.
+ * Counted on 27 August 2026: seventeen under "the seam" and four more under
+ * "the buffer seam", which is the same kind of crossing between app.c and
+ * buffer.c.  Twenty-one names cross something.  By the rule written directly
+ * above, the split is in the wrong place -- nine became twenty-one -- and
+ * docs/REVIEW.md works out where the next one goes: drawing that app.c asks
+ * for is the narrow direction, because drawing does not mutate.
  *
- * The second is not a seam at all, and is fourteen.  Those functions are used
- * only inside the file that defines them, and are declared here so a test can
- * call them without a terminal to have them in.  They cost nothing at the seam and
- * should not be counted against it -- but each one is a promise that what the
- * test measures is what the program runs, so nothing belongs there that the
- * tests do not actually call.
+ * The count is every semicolon-terminated declaration between one banner and
+ * the next, comments removed.  Said out loud because the note before this one
+ * recorded "sixteen, eight each way" and "fourteen", and those do not
+ * decompose into today's seventeen, twelve and four.  Two names were added
+ * since -- buffers_text and layers_text, both in the second list -- so the
+ * rest of the difference is a counting rule and not a change of that size.
+ * Whoever recounts next should say how, or the number is worth no more than
+ * the one it replaced.
  *
- * Reading the two as one list is how this file came to look twice as wide as
- * it is: seven of twenty-six names had never crossed anything.
+ * The second list is not a seam at all, and is twelve.  Those functions are
+ * used only inside the file that defines them, and are declared here so a
+ * test can call them without a terminal to have them in.  They cost nothing
+ * at the seam and should not be counted against it -- but each one is a
+ * promise that what the test measures is what the program runs, so nothing
+ * belongs there that the tests do not actually call.
+ *
+ * Reading the two as one list is how this file came to look wider than it is.
  */
 #ifndef SC_APP_INTERNAL_H
 #define SC_APP_INTERNAL_H

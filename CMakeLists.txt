@@ -21,6 +21,22 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 endif()
 
+# A binary that can be copied somewhere and run.
+#
+# The default links the C runtime as a DLL, which is right while working: the
+# build is smaller, it shares the runtime with everything else on the machine,
+# and the machine is this one.  An executable put on a PATH and forgotten
+# about is the other case -- it meets machines without the Visual C++
+# redistributable, and a missing VCRUNTIME140.dll is a dialog box rather than
+# a message from rv.  /MT copies what it needs into the image instead.
+#
+# Off by default so the build everybody runs while working is the build the
+# checks measure.  `build.ps1 -Standalone` turns it on.
+option(SCINTILLA_STATIC_CRT "Link the C runtime statically (MSVC /MT)" OFF)
+if(SCINTILLA_STATIC_CRT)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 # Executables land directly in the build directory for every generator, so the
 # same paths work whether Ninja or Visual Studio produced them.
 foreach(cfg "" _DEBUG _RELEASE _RELWITHDEBINFO _MINSIZEREL)

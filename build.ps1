@@ -10,6 +10,7 @@
 #   .\build.ps1 -Test           build, then run the unit tests
 #   .\build.ps1 -Clean          delete the build directory first
 #   .\build.ps1 -Gcc            build with MinGW gcc instead of cl.exe
+#   .\build.ps1 -Standalone     build-standalone\rv.exe, no runtime DLLs
 
 [CmdletBinding()]
 param(
@@ -18,13 +19,17 @@ param(
     [switch]$Test,
     [switch]$Clean,
     [switch]$Gcc,
-    [switch]$Asan
+    [switch]$Asan,
+    [switch]$Standalone
 )
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
-$buildDir = if ($Asan) { "build-asan" } elseif ($Gcc) { "build-gcc" } else { "build" }
+$buildDir = if ($Asan) { "build-asan" }
+           elseif ($Gcc) { "build-gcc" }
+           elseif ($Standalone) { "build-standalone" }
+           else { "build" }
 
 function Import-MsvcEnvironment {
     $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
@@ -58,6 +63,9 @@ if ($Clean -and (Test-Path $buildDir)) {
 
 $cmakeArgs = @("-S", ".", "-B", $buildDir, "-DCMAKE_BUILD_TYPE=$Config")
 if ($Asan) { $cmakeArgs += "-DSCINTILLA_ASAN=ON" }
+# Its own directory, so the working build keeps its object files and the
+# checks keep measuring the runtime everybody actually runs.
+if ($Standalone) { $cmakeArgs += "-DSCINTILLA_STATIC_CRT=ON" }
 
 if ($Gcc) {
     # Note: PowerShell variable names are case-insensitive, so this must not
