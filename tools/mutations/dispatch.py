@@ -146,4 +146,18 @@ MUTATIONS = [
             if (a->diff)    sc_app_command(a, "diff off");''',
      '''        if (1) {
             if (a->diff)    sc_app_command(a, "diff off");'''),
+
+    # `shown` is read in one place, render_stack.  With the stack off the
+    # plain path draws the current dataset without asking, so this said
+    # "layer 1 hidden" over a picture that was byte-identical to the one
+    # before it -- measured, two renders with the same file hash.
+    ('a layer hidden where nothing reads the flag, said as though it were',
+     '            if (!a->stack)',
+     '            if (0)'),
+
+    # And the other silence: a stack whose last visible layer has gone
+    # renders the background and the colour bar and nothing else.
+    ('the last layer in a stack hidden without saying the picture is empty',
+     '            else if (!vis)',
+     '            else if (0)'),
 ]

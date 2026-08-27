@@ -10168,6 +10168,7 @@ static void test_composites_are_exclusive(void)
     sc_app        a;
     sc_app_config cfg;
     char          err[256] = {0};
+    int           i;
 
     sc_test_group("one composite at a time, and no cost to a refusal");
 
@@ -10251,6 +10252,7 @@ static void test_composites_are_exclusive(void)
         /* A layer taken out of the picture and left open. */
         sc_buf_clear(&out);
         CHECK(sc_app_command(&a, "layers hide") == 0);
+        CHECK(strstr(a.status, "still active") != NULL);
         CHECK(sc_app_print(&a, "stats", &out) == 0);
         CHECK(memmem_ascii(out.data, out.len, "(hidden)"));
         CHECK(sc_app_command(&a, "layers show") == 0);
@@ -10282,6 +10284,44 @@ static void test_composites_are_exclusive(void)
 
         sc_buf_free(&out);
     }
+
+    /* Hiding a layer that nothing was going to draw anyway.
+     *
+       `shown` is read in one place, render_stack.  With the stack off the
+       plain path renders the current dataset without asking, so `:layers
+       hide` changed the state, said "layer 1 hidden -- still active", and
+       left the picture exactly as it was.  A confident message over an
+       unchanged screen is how somebody decides the setting is broken --
+       which is the reasoning :grid labels already carries, for the same
+       shape of fault.
+
+       Not refused: hiding a layer before stacking them is a reasonable
+       order to work in, and the layer list shows the state either way. */
+    CHECK(sc_app_command(&a, "diff off") == 0);
+    CHECK(sc_app_command(&a, "layers off") == 0);
+    CHECK(a.stack == 0);
+    CHECK(sc_app_command(&a, "layers hide") == 0);   /* still allowed */
+    CHECK(a.ds[a.cur].shown == 0);                   /* and it still lands */
+    CHECK(strstr(a.status, "not stacked") != NULL);
+    CHECK(sc_app_command(&a, "layers show") == 0);
+    CHECK(strstr(a.status, "not stacked") != NULL);  /* both ways round */
+
+    /* And the other silence: a stack whose last visible layer has gone.
+       "still active; tab moves on" is true and is not the news. */
+    CHECK(sc_app_command(&a, "layers on") == 0);
+    {
+        int i;
+
+        for (i = 0; i < a.nds; i++) {
+            char cmd[32];
+
+            snprintf(cmd, sizeof cmd, "ds %d", i + 1);
+            CHECK(sc_app_command(&a, cmd) == 0);
+            CHECK(sc_app_command(&a, "layers hide") == 0);
+        }
+    }
+    for (i = 0; i < a.nds; i++) CHECK(a.ds[i].shown == 0);
+    CHECK(strstr(a.status, "nothing is drawn now") != NULL);
 
     sc_app_close(&a);
     remove(TMPFILE2);

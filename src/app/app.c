@@ -2493,12 +2493,39 @@ static int cmd_picture(sc_app *a, const char *verb, const char *rest)
             return 0;
         }
         if (strcmp(rest, "hide") == 0 || strcmp(rest, "show") == 0) {
-            a->ds[a->cur].shown = rest[0] == 's';
+            int shown = rest[0] == 's', vis = 0, i;
+
+            a->ds[a->cur].shown = shown;
             a->dirty = 1;
-            status(a, a->ds[a->cur].shown
-                   ? "layer %d shown"
-                   : "layer %d hidden -- still active; tab moves on",
-                   a->cur + 1);
+            for (i = 0; i < a->nds; i++)
+                if (a->ds[i].shown) vis++;
+
+            /* Naming the reason rather than refusing, the way :grid labels
+               does a few hundred lines down: hiding a layer before
+               stacking them is a reasonable order to work in, and the
+               layer list shows the state either way.  What is not
+               reasonable is a confident "layer 1 hidden" over a picture
+               that did not change -- and that is what this said, because
+               `shown` is read in exactly one place, render_stack, while
+               the plain path renders a->raster without ever asking.  This
+               branch also sits above the two-dataset refusal below, so it
+               answered with one file open and no stack possible.
+             *
+               Two silences, not one: the other is a stack whose last
+               visible layer has just gone, which leaves the background
+               and nothing on it. */
+            if (!a->stack)
+                status(a, "layer %d %s -- the layers are not stacked "
+                          "(:layers)", a->cur + 1,
+                       shown ? "shown" : "hidden");
+            else if (!vis)
+                status(a, "layer %d hidden -- nothing is drawn now",
+                       a->cur + 1);
+            else
+                status(a, shown
+                       ? "layer %d shown"
+                       : "layer %d hidden -- still active; tab moves on",
+                       a->cur + 1);
             return 0;
         }
         if (strcmp(rest, "up") == 0 || strcmp(rest, "down") == 0 ||
