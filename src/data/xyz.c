@@ -404,7 +404,7 @@ static int pick_xy(const column *col, int ncol, int64_t nrow,
         const column *A = &col[bx], *B = &col[by];
         int a_lat = A->min >= -90.0 && A->max <= 90.0;
         int b_lat = B->min >= -90.0 && B->max <= 90.0;
-        int swap = 0;
+        int swap = 0, guessed = 0;
 
         if (a_lat && !b_lat) swap = 1;
         else if (!a_lat && !b_lat) {
@@ -419,15 +419,27 @@ static int pick_xy(const column *col, int ncol, int64_t nrow,
                 swap = 1;
             else if (name_is_easting(B->name) && !name_is_easting(A->name))
                 swap = 1;
+            /* Nothing decided it, so the file's order stood -- and that is
+               a guess, not a reading.  data\south_africafrica.ast is
+               fourteen thousand gravity stations over 12E..33E and
+               35S..17S with no header at all: both columns fit inside
+               ninety, no name says which is which, and the country comes
+               out on its side in the Atlantic off Morocco.  The sibling
+               with a header, africa.xyz, is read correctly, so the file
+               that is wrong looks exactly as confident as the one that is
+               right.  Saying which of the two this was is the whole of
+               what can be done here -- nothing in the file can settle it,
+               which is why this is a limit and not a bug. */
+            else guessed = 1;
         }
         if (swap) { int s = bx; bx = by; by = s; }
+        *cx = bx;
+        *cy = by;
+        *why = !pair_is_degrees(&col[bx], &col[by])
+                 ? (magnitude(&col[bx]) >= 1000.0 ? "projected" : "spread")
+             : guessed ? "degrees, order guessed"
+                       : "degrees";
     }
-
-    *cx = bx;
-    *cy = by;
-    *why = pair_is_degrees(&col[bx], &col[by]) ? "degrees"
-         : magnitude(&col[bx]) >= 1000.0       ? "projected"
-                                               : "spread";
     return 0;
 }
 
@@ -796,7 +808,7 @@ sc_raster *sc_xyz_open(const char *path, char *err, int errsz)
                      (long long)nrow, col[cx].name, col[cy].name, why);
         /* Degrees are the one case where the coordinate system is known from
            the numbers rather than from a file beside them. */
-        if (strcmp(why, "degrees") == 0)
+        if (strncmp(why, "degrees", 7) == 0)
             snprintf(v->crs, sizeof v->crs, "EPSG:4326");
     }
 

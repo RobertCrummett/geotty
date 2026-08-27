@@ -285,6 +285,11 @@ static void test_column_guessing(void)
                           978131.0 + (i % 97) * 16.0);
         one_guess("both inside ninety, and named", body,
                   "x=longitude", "y=latitude", 0, 900);
+        /* Named, so nothing was guessed, and the note must not appear.
+           Without this the note could be unconditional and every check
+           above would still pass. */
+        one_guess("a named pair says nothing about guessing", body,
+                  "(degrees)", "x=longitude", 0, 900);
     }
 
     /* The same numbers with the names taken away, which is what the same
@@ -307,6 +312,17 @@ static void test_column_guessing(void)
                           978131.0 + (i % 97) * 16.0);
         one_guess("both inside ninety, unnamed: the order stands", body,
                   "x=column 1", "y=column 2", 0, 900);
+        /* And it says so.  The transposed picture is as confident-looking
+           as a correct one, and its own extent -- a Southern Africa
+           gravity survey placed in the Atlantic off Morocco -- is the only
+           thing that gives it away, to somebody who already knows where
+           the survey is.  Nothing in the file can settle the order, so
+           naming the doubt is the whole of what can be done, and it is
+           checked here as tightly as the columns are: the named case two
+           blocks up must stay silent, or this says "guessed" about every
+           file and means nothing. */
+        one_guess("and the guess is named as a guess", body,
+                  "degrees, order guessed", "x=column 1", 0, 900);
     }
 
     /* Two channels that are both smooth functions of position fill very

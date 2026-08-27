@@ -6,6 +6,21 @@ removed here in turn.
 """
 SOURCE = 'src/data/xyz.c'
 MUTATIONS = [
+    # The doubt, unsaid.  When both coordinate columns fit inside ninety
+    # degrees and no name says which is which, the file's order stands and
+    # that is a guess -- africa.ast is fourteen thousand South African
+    # gravity stations drawn in the Atlantic off Morocco, looking exactly
+    # as confident as the sibling with a header that is right.
+    ('a guessed order reported as a reading',
+     '            else guessed = 1;',
+     '            else guessed = 0;'),
+
+    # And said always, which is the other way to say nothing: a note on
+    # every file is a note about no file.
+    ('every order called a guess',
+     '        int swap = 0, guessed = 0;',
+     '        int swap = 0, guessed = 1;'),
+
     # The rule itself.  Without occupancy the first admissible pair wins,
     # which for a survey with the channels written first is two channels.
     ('the pair chosen without looking at what it fills',
