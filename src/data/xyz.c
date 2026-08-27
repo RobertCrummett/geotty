@@ -449,15 +449,14 @@ int sc_xyz_looks_like(const uint8_t *m, size_t n)
     size_t i, printable = 0, digits = 0, seen = 0;
 
     if (n < 16) return 0;
-    /* A byte-order mark is what Excel puts in front of a file saved as
-       "CSV UTF-8", which is most of the CSVs a survey arrives in.  Three
-       bytes above 0x7e at the very front used to make the whole file "not
-       text at all", and the refusal offered gdal_translate for a file that
-       is a perfectly good table. */
-    if (n >= 3 && m[0] == 0xef && m[1] == 0xbb && m[2] == 0xbf) {
-        m += 3;
-        n -= 3;
-    }
+    /* A byte-order mark needs no case of its own here.  ef bb bf is U+FEFF
+       and therefore well-formed UTF-8, so the sequence check below takes
+       it like any other character above ASCII -- which is what makes a
+       file saved from Excel as "CSV UTF-8" readable.  A skip was written
+       first and a mutation removing it was NOT CAUGHT, because there was
+       nothing left for it to break.  The reader still has to drop the mark
+       so it is not glued to the first column's name; that is a different
+       job and is done in sc_xyz_open. */
     for (i = 0; i < n && seen < 512; i++, seen++) {
         int    c = m[i];
         size_t len;

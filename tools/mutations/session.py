@@ -76,4 +76,18 @@ MUTATIONS = [
     ('the session writing the bare word for labels off',
      '            sc_buf_printf(out, "grid labels off\\n");',
      '            sc_buf_printf(out, "grid labels\\n");'),
+
+    # A session file is text the manual invites people to edit by hand, and
+    # an editor that saves UTF-8 with a mark returns it beginning ef bb bf.
+    # The magic was compared at offset zero, so the file stopped being a
+    # session and was refused as "not a raster this program reads".
+    ('the magic compared without allowing for a byte-order mark',
+     '    size_t k = bom(bytes, n);',
+     '    size_t k = 0;'),
+
+    # And fixing only that is a trap: the file is then recognised and fails
+    # on its own first line, dispatched as a command nobody typed.
+    ('the mark left on the first line of a session that was recognised',
+     '    p += bom(p, strlen(p));',
+     ''),
 ]

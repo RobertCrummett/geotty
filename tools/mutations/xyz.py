@@ -78,16 +78,6 @@ MUTATIONS = [
      'return printable > 0;',
      'the reader refuses prose either way; only the wording changes'),
 
-    # A table Excel wrote.  "CSV UTF-8" begins ef bb bf, three bytes above
-    # ASCII at the very front, and the detector refused the file at byte
-    # zero -- offering gdal_translate for a perfectly good table.
-    ('a byte-order mark taken for binary',
-     '''    if (n >= 3 && m[0] == 0xef && m[1] == 0xbb && m[2] == 0xbf) {
-        m += 3;
-        n -= 3;
-    }''',
-     ''),
-
     # And the same three bytes glued to the first column's name.
     ('the mark left on the front of the first column name',
      '''        memmove(text, text + 3, (size_t)(size - 3) + 1);

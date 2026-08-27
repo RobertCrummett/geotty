@@ -9426,6 +9426,38 @@ static void test_session_round_trip(void)
     }
     CHECK(sc_session_looks_like(text, strlen(text)));
 
+    /* The same file with the three bytes an editor may put in front of it.
+     *
+       The manual says twice that this format is meant to be edited by
+       hand, and an editor that saves UTF-8 with a mark -- Notepad, or
+       Windows PowerShell's Set-Content -- returns it beginning ef bb bf.
+       The magic was compared at offset zero, so the file stopped being a
+       session and was refused as "not a raster this program reads", which
+       is a long way from "your editor added a byte-order mark".
+
+       Both halves are asserted, because fixing only the first is a trap:
+       the file would then be recognised and fail on its own first line,
+       dispatched as a command called "\xef\xbb\xbf# scintilla session". */
+    {
+        static char marked[64 * 1024];
+        sc_app_config bcfg;
+        char          berr[512] = {0};
+
+        snprintf(marked, sizeof marked, "\xef\xbb\xbf" "%s", text);
+        CHECK(sc_session_looks_like(marked, strlen(marked)));
+
+        memset(&bcfg, 0, sizeof bcfg);
+        bcfg.gfx_name = "ansi";
+        bcfg.cache_bytes = 1u << 20;
+        bcfg.cols = 80;
+        bcfg.rows = 25;
+        bcfg.workers = -1;
+        if (sc_session_parse(marked, &bcfg, berr, sizeof berr) != 0)
+            printf("  with a mark: %s\n", berr);
+        CHECK(sc_session_parse(marked, &bcfg, berr, sizeof berr) == 0);
+        CHECK(bcfg.npaths == 2);
+    }
+
     memset(&cfg, 0, sizeof cfg);
     cfg.gfx_name = "ansi";
     cfg.cache_bytes = 1u << 20;

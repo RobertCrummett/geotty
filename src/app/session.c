@@ -42,10 +42,30 @@
    by what is inside it, like everything else this opens. */
 static const char MAGIC[] = "# scintilla session";
 
+/* Three bytes an editor may put in front of the first line.
+ *
+ * A session is text, and the manual says so twice -- "every line of it is
+ * a command from this manual", "read, edited, or written from scratch by
+ * hand".  Take that up in an editor that saves UTF-8 with a mark, which
+ * Notepad does and Windows PowerShell's Set-Content does, and the file
+ * comes back beginning ef bb bf.  Without this the magic no longer matches
+ * at offset zero, the file stops being a session, and the refusal is "not
+ * a raster this program reads" -- a long way from "your editor added a
+ * byte-order mark".  The same three bytes are dropped in xyz.c for the
+ * same reason: what a table saved from Excel begins with. */
+static size_t bom(const void *bytes, size_t n)
+{
+    const unsigned char *b = bytes;
+
+    return (n >= 3 && b[0] == 0xef && b[1] == 0xbb && b[2] == 0xbf) ? 3 : 0;
+}
+
 int sc_session_looks_like(const void *bytes, size_t n)
 {
-    return n >= sizeof MAGIC - 1 &&
-           memcmp(bytes, MAGIC, sizeof MAGIC - 1) == 0;
+    size_t k = bom(bytes, n);
+
+    return n - k >= sizeof MAGIC - 1 &&
+           memcmp((const char *)bytes + k, MAGIC, sizeof MAGIC - 1) == 0;
 }
 
 /* The command words for the enums.  Spelled here rather than shared with
@@ -323,6 +343,10 @@ int sc_session_parse(char *text, sc_app_config *cfg, char *err, int errsz)
                  "not a session file -- the first line is not \"%s\"", MAGIC);
         return -1;
     }
+    /* And past the mark, or the first line is dispatched as a command
+       called "\xef\xbb\xbf# scintilla session" and the file that has just
+       been recognised fails on its own first line. */
+    p += bom(p, strlen(p));
 
     while (*p) {
         char *line = p, *end = p;
