@@ -2893,7 +2893,7 @@ static void write_scaled_ramp(const char *path, int64_t w, int64_t h,
     spec.gt.a[3] = oy; spec.gt.a[4] = 0;  spec.gt.a[5] = -px;
 
     wr = sc_rvr_create(path, &spec, err, sizeof err);
-    if (!wr) { printf("  setup failed: %s@N@"); free(row); return; }
+    if (!wr) { printf("  setup failed: %s\n", err); free(row); return; }
     for (y = 0; y < h; y++) {
         for (x = 0; x < w; x++) row[x] = k * (double)(x + y);
         sc_rvr_write_row(wr, row);
