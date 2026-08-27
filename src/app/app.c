@@ -989,14 +989,10 @@ static int open_help(sc_app *a, const char *topic)
                    the line past the width it is read in, and the index is
                    one keystroke away and better laid out than a sentence
                    can be. */
-                int  nn, k;
-                const sc_help_topic *tt = sc_help_table(&nn);
-                const char *names[40];
                 const char *near;
 
                 if (help_search(a, topic) == 0) return 0;
-                for (k = 0; k < nn && k < 40; k++) names[k] = tt[k].name;
-                near = sc_nearest_name(topic, names, k);
+                near = sc_help_nearest(topic);
                 if (near)
                     status(a, "no help for %s -- did you mean %s?",
                            topic, near);

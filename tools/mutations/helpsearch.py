@@ -24,7 +24,7 @@ MUTATIONS = [
     # ternary for exactly this: the table lists ternary first, so the pair
     # only holds when the count did the ordering.
     ('every topic weighted the same, so the order is the table\'s',
-     '        while (p && (p = find_ci(p, word)) != NULL) { hits[i]++; p++; }',
+     '        while (p && (p = scan_ci(body, p, word)) != NULL) { hits[i]++; p++; }',
      ''),
 
     # The busiest topic found by scanning for the largest, so `>` is the
@@ -52,6 +52,35 @@ MUTATIONS = [
     # end in a viewer written for radiometric data.  Both halves mutate --
     # the fall-back itself, and the four-letter floor that keeps a short
     # name from being cut to two letters that match half the manual.
+    # Unanchored again, which is where this started: "om" in 27 topics,
+    # ranked by how much ordinary English each one contains.
+    ('a word matched anywhere rather than at the start of a word',
+     """        if (p > hay) {
+            int c = ascii_lower((unsigned char)p[-1]);
+            if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) continue;
+        }""",
+     ''),
+
+    # Anchored at both ends, which is the obvious over-correction: it
+    # reads as stricter and it throws away every plural, so "percentile"
+    # stops finding the sentence that says "percentiles".
+    ('a word required to end where it ends',
+     '        if (k == n) return p;',
+     '        if (k == n && !(p[k] >= 97 && p[k] <= 122)) return p;'),
+
+    # The near miss, which the shell and the panel both print and which
+    # had drifted between them until it was composed in one place.  A
+    # command name left out is `contrst` as a dead end; a hidden topic
+    # left in is the agent reference advertised to anybody who mistypes a
+    # five-letter word.
+    ('a mistyped command left without its suggestion',
+     '    for (i = 0; i < nc && k < cap; i++) names[k++] = c[i].name;',
+     '    (void)c; (void)nc;'),
+
+    ('a hidden topic offered as a suggestion',
+     '        if (!t[i].hidden) names[k++] = t[i].name;',
+     '        names[k++] = t[i].name;'),
+
     # The plural of a word the thesaurus translates.  "nulls" cut to
     # "null" is still not a word this manual uses, so the stem goes
     # through the table too or the fall-back stops one step short.

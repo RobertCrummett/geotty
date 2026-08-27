@@ -2313,6 +2313,26 @@ void sc_help_ambiguity(char *out, int outsz, const char *typed,
                       i ? ", " : "", amb[i]);
 }
 
+const char *sc_help_nearest(const char *word)
+{
+    const char *names[192];
+    const sc_help_topic *t;
+    const sc_cmd_doc    *c;
+    int i, nt, nc, k = 0;
+    const int cap = (int)(sizeof names / sizeof names[0]);
+
+    t = sc_help_table(&nt);
+    c = sc_cmd_table(&nc);
+    /* Hidden topics left out.  A suggestion is an advertisement, and they
+       answer only to their exact name on purpose -- so the panel, which
+       built this list itself and did not know that, was offering `agent`
+       to anybody who mistyped a five-letter word. */
+    for (i = 0; i < nt && k < cap; i++)
+        if (!t[i].hidden) names[k++] = t[i].name;
+    for (i = 0; i < nc && k < cap; i++) names[k++] = c[i].name;
+    return sc_nearest_name(word, names, k);
+}
+
 const sc_help_topic *sc_help_resolve(const char *name, const char **amb,
                                      int *namb, int maxamb)
 {
@@ -2397,19 +2417,46 @@ void sc_help_render_commands(sc_buf *out)
    is not a thing this should ask the environment about. */
 static int ascii_lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 
-static const char *find_ci(const char *hay, const char *needle)
+/* Anchored to the start of a word, searching `hay` from `from` onward.
+ *
+ * An unanchored substring is not a search, it is a coincidence.  `:h om`
+ * answered "in 27 topics" and ranked agent first with thirty-nine hits,
+ * terminal second with thirty-five -- because "om" is inside from, some,
+ * compute and comment, and what that list ordered by was how much
+ * ordinary English each topic contains.  Every word of two or three
+ * letters did the same.
+ *
+ * Only the start is anchored, not the end.  A reader who types "line"
+ * means "lines" and "linear" too, and demanding both ends would throw
+ * away the plurals the stem fall-back was added to catch.  The start of
+ * `hay` counts as a word start; `from` on its own does not, or a second
+ * pass over a body would take every position it happened to resume at
+ * for a boundary. */
+static const char *scan_ci(const char *hay, const char *from,
+                           const char *needle)
 {
     size_t n = strlen(needle);
+    const char *p;
 
     if (!n) return NULL;
-    for (; *hay; hay++) {
+    for (p = from; *p; p++) {
         size_t k = 0;
-        while (k < n && hay[k] &&
-               ascii_lower((unsigned char)hay[k]) ==
+
+        if (p > hay) {
+            int c = ascii_lower((unsigned char)p[-1]);
+            if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) continue;
+        }
+        while (k < n && p[k] &&
+               ascii_lower((unsigned char)p[k]) ==
                ascii_lower((unsigned char)needle[k])) k++;
-        if (k == n) return hay;
+        if (k == n) return p;
     }
     return NULL;
+}
+
+static const char *find_ci(const char *hay, const char *needle)
+{
+    return scan_ci(hay, hay, needle);
 }
 
 /* Words a reader arrives with that this manual does not use.
@@ -2532,11 +2579,11 @@ static int count_hits(const sc_help_topic *t, int n, const char *word,
        and a word a whole topic is about should not be offered as equals,
        and the count is the cheapest thing that tells them apart. */
     for (i = 0; i < n; i++) {
-        const char *p = t[i].body;
+        const char *body = t[i].body, *p = body;
 
         hits[i] = find_ci(t[i].name, word) || find_ci(t[i].title, word)
                 ? 1 : 0;
-        while (p && (p = find_ci(p, word)) != NULL) { hits[i]++; p++; }
+        while (p && (p = scan_ci(body, p, word)) != NULL) { hits[i]++; p++; }
         if (hits[i]) matched++;
     }
     return matched;

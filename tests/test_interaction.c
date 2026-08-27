@@ -6509,6 +6509,20 @@ static void test_ambiguous_topic(void)
     CHECK(memmem_ascii(a.help.data, a.help.len, "dummy"));
     a.panel = SC_PANEL_NONE;
 
+    /* A word is looked for at the start of a word, not anywhere.
+     *
+       An unanchored substring is not a search, it is a coincidence: "om"
+       answered "in 27 topics" and put agent first with thirty-nine hits,
+       because "om" is inside from, some, compute and comment.  What that
+       list ranked by was how much ordinary English each topic contains.
+
+       Only the start is anchored.  The percentile check further down is
+       the other half of this and has to keep passing: the manual says
+       "percentiles", so a word that had to match at both ends would
+       throw away every plural the stem fall-back was added to catch. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h om") != 0);
+
     /* The plural of the manual's own subject.
      *
        Substring search runs one way: a typed word longer than the word in
@@ -6538,11 +6552,14 @@ static void test_ambiguous_topic(void)
     CHECK(memmem_ascii(a.help.data, a.help.len, "\"nodata\" is"));
     a.panel = SC_PANEL_NONE;
 
-    /* A reader's word is matched whole, not inside a longer one.  Without
-       that, "unmasked" contains "mask" and would be answered confidently
-       with topics about nodata -- the opposite of what was asked. */
+    /* A reader's word is matched whole, not merely begun.  Without that,
+       "masking" starts with "mask" and would be answered confidently with
+       topics about nodata -- the opposite of what was asked.  It has to
+       be a word the table's key begins, not one it sits inside:
+       "unmasked" stopped being a witness the day the search anchored to
+       word starts, and a witness that cannot fail proves nothing. */
     a.status[0] = 0;
-    CHECK(sc_app_command(&a, "h unmasked") != 0);
+    CHECK(sc_app_command(&a, "h masking") != 0);
 
     /* And a short word is left alone, so a three-letter name is never cut
        to two letters that match half the manual. */
@@ -6596,6 +6613,27 @@ static void test_ambiguous_topic(void)
     a.status[0] = 0;
     CHECK(sc_app_command(&a, "h dsplay") != 0);
     CHECK(strstr(a.status, "did you mean display") != NULL);
+
+    /* A mistyped command gets the same help as a mistyped topic.  The
+       two lists were built separately, one here and one in main.c, and
+       had drifted: only topic names were offered, so `hilshade` was told
+       about hillshade while `contrst` -- a typo of a command that :h
+       searches and finds -- was a dead end. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h contrst") != 0);
+    CHECK(strstr(a.status, "did you mean contrast") != NULL);
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h cmpa") != 0);
+    CHECK(strstr(a.status, "did you mean cmap") != NULL);
+
+    /* And a hidden topic is never suggested.  A suggestion is an
+       advertisement, and the agent topic answers only to its exact name
+       on purpose -- the shell knew that and the panel did not, which is
+       what putting the list in one place fixed.  agemt is one edit from
+       agent, so this is the case that told them apart. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h agemt") != 0);
+    CHECK(strstr(a.status, "agent") == NULL);
 
     /* Unknown is still unknown, and still points at the index. */
     a.status[0] = 0;

@@ -108,18 +108,9 @@ static void print_help(const char *topic)
                 sc_buf_free(&out);
                 return;
             } else {
-                /* The same guess a mistyped colormap gets.  Hidden topics
-                   are left out: a suggestion is an advertisement, and they
-                   answer only to their exact name on purpose. */
-                const char *names[48];
-                const char *near;
-                int i, nt, k = 0;
-                const sc_help_topic *all = sc_help_table(&nt);
-
-                for (i = 0; i < nt && k < (int)(sizeof names /
-                                                sizeof names[0]); i++)
-                    if (!all[i].hidden) names[k++] = all[i].name;
-                near = sc_nearest_name(topic, names, k);
+                /* The same guess a mistyped colormap gets, and composed
+                   in help.c because the panel says this sentence too. */
+                const char *near = sc_help_nearest(topic);
                 if (near)
                     errf("rv: no help for %s -- did you mean %s?\n",
                          topic, near);

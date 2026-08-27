@@ -69,6 +69,19 @@ const sc_help_topic *sc_help_resolve(const char *name, const char **amb,
 void sc_help_ambiguity(char *out, int outsz, const char *typed,
                        const char **amb, int namb);
 
+/* The near miss for a word that names nothing: "cmpa" -> "cmap", or NULL
+   when nothing is close enough to be worth guessing at.
+ *
+ * Here for the same reason as the sentence above, and the drift was the same
+ * shape.  The shell and the panel each built their own list of names, and the
+ * two disagreed twice over: the panel offered hidden topics, which answer
+ * only to their exact name on purpose because a suggestion is an
+ * advertisement, and neither offered a command name -- so `hilshade` was told
+ * about hillshade while `contrst` and `cmpa`, typos of commands that :h
+ * searches and finds, were dead ends.  Topics before commands, so a tie goes
+ * to the longer piece of writing. */
+const char *sc_help_nearest(const char *word);
+
 /* Completes a partially typed command line in place: extends `buf` to the
    longest common prefix of everything it could become.  Returns the number of
    candidates -- 1 when it completed to a single command, 0 when nothing
