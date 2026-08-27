@@ -7553,6 +7553,59 @@ static void test_swipe_line_is_two_tones(void)
  * fail in, since it is reached by someone already trying to explain a
  * problem.  The platform layer converts properly; the check is that the log
  * goes through it. */
+/* Asking for the log that is already open.
+ *
+ * sc_log_open creates the new handle before releasing the old one, so
+ * naming the file it is already writing means taking the handle from
+ * itself -- which Windows refuses.  That is not an exotic path: a session
+ * written while logging carries a `log FILE` line, so reopening that
+ * session with SCINTILLA_LOG still pointing at the same file failed on
+ * that line and lost the whole session, blaming a previous holder for a
+ * handle this process was sitting on.
+ *
+ * Neither a test of logging nor a test of sessions could see it; it needs
+ * both switched on at once, which is what an integration test is for. */
+static void test_log_reopened_on_itself(void)
+{
+    static const char NAME[] = "scintilla_test_reopen.log";
+
+    sc_test_group("the log asked for the file it already has");
+
+    sc_file_remove(NAME);
+    sc_log_open(NAME);
+    CHECK(sc_log_enabled());
+    CHECK(sc_log_path() != NULL && strcmp(sc_log_path(), NAME) == 0);
+    sc_log("before");
+
+    /* Again, on the same name.  Nothing is being asked for that is not
+       already true, so nothing may break -- and in particular the log must
+       still be open afterwards, which is what failed. */
+    sc_log_open(NAME);
+    CHECK(sc_log_enabled());
+    CHECK(sc_log_path() != NULL && strcmp(sc_log_path(), NAME) == 0);
+    sc_log("after");
+
+    /* And both lines are in it: reopening must not have truncated the file
+       out from under the first one either. */
+    sc_log_close();
+    {
+        sc_file *f = sc_file_open_read(NAME);
+        char     buf[512] = {0};
+
+        CHECK(f != NULL);
+        if (f) {
+            int64_t n = sc_file_size(f);
+
+            if (n > (int64_t)sizeof buf - 1) n = (int64_t)sizeof buf - 1;
+            CHECK(sc_file_pread(f, buf, (size_t)n, 0) == 0);
+            sc_file_close(f);
+            CHECK(strstr(buf, "before") != NULL);
+            CHECK(strstr(buf, "after") != NULL);
+        }
+    }
+    sc_file_remove(NAME);
+}
+
 static void test_log_name_is_utf8(void)
 {
     static const char NAME[] = "scintilla_test_\xe5\x9c\xb0\xe8\xb3\xaa.log";
@@ -14572,6 +14625,7 @@ void sc_tests_interaction(void)
     test_wsl_path_is_named_as_one();
     test_write_failure_says_why();
     test_command_from_the_manual();
+    test_log_reopened_on_itself();
     test_log_name_is_utf8();
     test_coarse_frame_policy();
     test_every_contour_setting_shows_them();

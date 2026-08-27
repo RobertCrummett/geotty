@@ -69,6 +69,30 @@ void sc_log_open(const char *path)
 
     if (!path || !*path) return;
     lock_ready();
+
+    /* Already logging to this file, so there is nothing to do.
+     *
+     * Reopening would mean taking the handle from ourselves -- the create
+     * below happens while the old one is still held, which Windows refuses
+     * -- and the failure was neither rare nor obvious.  A session written
+     * while logging carries a `log FILE` line, so reopening that session
+     * with SCINTILLA_LOG still pointing at the same file failed on that
+     * line and took the whole session down with it:
+     *
+     *     rv: session line "log ...": cannot write ...: it opens now, so
+     *     whatever held it has let go
+     *
+     * which blames a previous holder for a handle this process is sitting
+     * on.  Found by writing a session and reopening it, which is what a
+     * session is for; no test of logging alone or of sessions alone could
+     * have seen it. */
+    sc_mutex_lock(&g_lock);
+    if (g_f && strcmp(g_path, path) == 0) {
+        sc_mutex_unlock(&g_lock);
+        return;
+    }
+    sc_mutex_unlock(&g_lock);
+
     f = sc_file_create(path);
     sc_mutex_lock(&g_lock);
     if (g_f) sc_file_close(g_f);
