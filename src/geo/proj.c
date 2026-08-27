@@ -1,4 +1,5 @@
 #include "geo/proj.h"
+#include "geo/epsg.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -66,9 +67,9 @@ int sc_proj_set(sc_proj *p, sc_proj_kind kind, double a, double f,
                 double k0, double x0, double y0, const char *name)
 {
     if (!p) return -1;
-    if (kind != SC_PROJ_TM && kind != SC_PROJ_LCC && kind != SC_PROJ_AEA &&
-        kind != SC_PROJ_WEBMERC && kind != SC_PROJ_LATLON)
-        return -1;
+    if (kind == SC_PROJ_NONE || kind == SC_PROJ_OMERC ||
+        kind == SC_PROJ_SOMERC)
+        return -1;         /* the oblique pair has its own setter */
     if (!(a > 0.0) || f < 0.0 || f >= 1.0) return -1;
 
     memset(p, 0, sizeof *p);
@@ -82,7 +83,35 @@ int sc_proj_set(sc_proj *p, sc_proj_kind kind, double a, double f,
     p->k0 = k0 > 0.0 ? k0 : 1.0;
     p->x0 = x0;
     p->y0 = y0;
+    p->unit = 1.0;
     snprintf(p->name, sizeof p->name, "%s", name && *name ? name : "projected");
+    return 0;
+}
+
+int sc_proj_set_oblique(sc_proj *p, sc_proj_kind kind, double a, double f,
+                        double lonc, double latc, double alpha, double gamma,
+                        double k0, double x0, double y0, const char *name)
+{
+    if (!p) return -1;
+    if (kind != SC_PROJ_OMERC && kind != SC_PROJ_SOMERC) return -1;
+    if (!(a > 0.0) || f < 0.0 || f >= 1.0) return -1;
+
+    memset(p, 0, sizeof *p);
+    p->kind = kind;
+    p->a = a;
+    p->f = f;
+    p->lon0 = lonc;
+    p->lat0 = latc;
+    p->alpha = alpha;
+    /* A file that names only an azimuth means the grid is rectified from
+       it, which is the commonest case by far and the one PROJ fills in the
+       same way. */
+    p->gamma = gamma != 0.0 ? gamma : alpha;
+    p->k0 = k0 > 0.0 ? k0 : 1.0;
+    p->x0 = x0;
+    p->y0 = y0;
+    p->unit = 1.0;
+    snprintf(p->name, sizeof p->name, "%s", name && *name ? name : "oblique");
     return 0;
 }
 
@@ -155,8 +184,570 @@ int sc_proj_from_epsg(sc_proj *p, int epsg)
         return 0;
     }
 
+    /* And the table, which is the long tail: every national grid, every
+       historic zone family, and every polar and oblique system this can
+       transform.  Searched after the arithmetic above rather than instead of
+       it, so the systems most data arrives in cost no search at all and the
+       names the status line has always shown for those do not change.
+
+       Linearly, which costs nothing: it happens once when a dataset is
+       opened, not once per pixel.  Each row is PROJ's own description of the
+       system, read by the same parser a file that spells its projection out
+       goes through -- so a code and a description cannot disagree. */
+    {
+        int i;
+
+        for (i = 0; i < SC_EPSG_N; i++) {
+            if (SC_EPSG[i].epsg != epsg) continue;
+            if (sc_proj_from_proj4(p, SC_EPSG[i].p4, SC_EPSG[i].name) != 0)
+                break;
+            p->epsg = epsg;
+            return 0;
+        }
+    }
+
+    memset(p, 0, sizeof *p);
+    p->epsg = epsg;
     p->kind = SC_PROJ_NONE;
     return -1;
+}
+
+/* ------------------------------------------- reading a system's description */
+
+/* A code names a system; a description spells it out.  Both arrive, and the
+ * second is what makes the difference between a viewer that knows a few
+ * hundred systems and one that knows any system a file can describe.
+ *
+ * Historic survey data is the reason.  A grid flown in 1968 and reprocessed
+ * in 1994 arrives with a projection nobody assigned a code to, or with a
+ * code from a register that no longer exists, and a sidecar that spells the
+ * parameters out in full.  Refusing those would refuse most of what is
+ * worth looking at.
+ *
+ * Two spellings are read: the PROJ string, which is what GDAL and Geosoft
+ * write into sidecars, and WKT, which is what an ESRI .prj and a GeoTIFF's
+ * citation carry.  They name the same things differently and are parsed
+ * into the same struct.
+ */
+
+/* The ellipsoids these files name.  Read out of PROJ's own table rather
+   than remembered -- `proj -le` prints it -- because a digit wrong in a
+   flattening is a tenth of a millimetre nobody will ever see and a digit
+   wrong in an axis is a kilometre everybody will. */
+static const struct {
+    const char *name;
+    double      a, rf;          /* rf 0 means a sphere */
+} ELLIPSOIDS[] = {
+    { "WGS84",      6378137.0,    298.257223563 },
+    { "GRS80",      6378137.0,    298.257222101 },
+    { "GRS67",      6378160.0,    298.247167427 },
+    { "intl",       6378388.0,    297.0 },
+    { "clrk66",     6378206.4,    294.9786982138 },
+    { "clrk80",     6378249.145,  293.4663 },
+    { "clrk80ign",  6378249.2,    293.4660212936269 },
+    { "bessel",     6377397.155,  299.1528128 },
+    { "bess_nam",   6377483.865,  299.1528128 },
+    { "airy",       6377563.396,  299.3249646 },
+    { "mod_airy",   6377340.189,  299.3249646 },
+    { "krass",      6378245.0,    298.3 },
+    { "aust_SA",    6378160.0,    298.25 },
+    { "WGS72",      6378135.0,    298.26 },
+    { "WGS66",      6378145.0,    298.25 },
+    { "helmert",    6378200.0,    298.3 },
+    { "evrst30",    6377276.345,  300.8017 },
+    { "evrst48",    6377304.063,  300.8017 },
+    { "evrst56",    6377301.243,  300.8017 },
+    { "evrst69",    6377295.664,  300.8017 },
+    { "evrstSS",    6377298.556,  300.8017 },
+    { "fschr60",    6378166.0,    298.3 },
+    { "fschr68",    6378150.0,    298.3 },
+    { "engelis",    6378136.05,   298.2566 },
+    { "SGS85",      6378136.0,    298.257 },
+    { "IAU76",      6378140.0,    298.257 },
+    { "plessis",    6376523.0,    308.641 },
+    { "sphere",     6370997.0,    0.0 }
+};
+
+/* A datum names an ellipsoid, and a file is as likely to give one as the
+   other.  Only the ellipsoid is taken: the shift between datums is PROJ's
+   business and is stated as a limit rather than applied  (:h limits). */
+static const struct { const char *name, *ellps; } DATUMS[] = {
+    { "WGS84",      "WGS84" },
+    { "GGRS87",     "GRS80" },
+    { "NAD83",      "GRS80" },
+    { "NAD27",      "clrk66" },
+    { "potsdam",    "bessel" },
+    { "carthage",   "clrk80ign" },
+    { "hermannskogel", "bessel" },
+    { "ire65",      "mod_airy" },
+    { "nzgd49",     "intl" },
+    { "OSGB36",     "airy" }
+};
+
+static int str_eq_ci(const char *a, const char *b)
+{
+    while (*a && *b) {
+        int ca = *a >= 'A' && *a <= 'Z' ? *a + 32 : *a;
+        int cb = *b >= 'A' && *b <= 'Z' ? *b + 32 : *b;
+
+        if (ca != cb) return 0;
+        a++; b++;
+    }
+    return *a == 0 && *b == 0;
+}
+
+static int ellipsoid_by_name(const char *name, double *a, double *f)
+{
+    size_t i;
+
+    for (i = 0; i < sizeof ELLIPSOIDS / sizeof ELLIPSOIDS[0]; i++) {
+        if (!str_eq_ci(name, ELLIPSOIDS[i].name)) continue;
+        *a = ELLIPSOIDS[i].a;
+        *f = ELLIPSOIDS[i].rf > 0.0 ? 1.0 / ELLIPSOIDS[i].rf : 0.0;
+        return 0;
+    }
+    for (i = 0; i < sizeof DATUMS / sizeof DATUMS[0]; i++)
+        if (str_eq_ci(name, DATUMS[i].name))
+            return ellipsoid_by_name(DATUMS[i].ellps, a, f);
+    return -1;
+}
+
+/* The methods, by the name PROJ gives them.  A name not on this list is not
+   guessed at: the caller is told the system is unknown, which is the whole
+   point of having a list at all. */
+static const struct { const char *proj; sc_proj_kind kind; } METHODS[] = {
+    { "longlat",  SC_PROJ_LATLON  },
+    { "latlong",  SC_PROJ_LATLON  },
+    { "utm",      SC_PROJ_TM      },
+    { "tmerc",    SC_PROJ_TM      },
+    { "etmerc",   SC_PROJ_TM      },
+    { "lcc",      SC_PROJ_LCC     },
+    { "aea",      SC_PROJ_AEA     },
+    { "merc",     SC_PROJ_MERC    },
+    { "webmerc",  SC_PROJ_WEBMERC },
+    { "stere",    SC_PROJ_STEREO  },
+    { "sterea",   SC_PROJ_STEREA  },
+    { "laea",     SC_PROJ_LAEA    },
+    { "cass",     SC_PROJ_CASS    },
+    { "eqc",      SC_PROJ_EQC     },
+    { "sinu",     SC_PROJ_SINU    },
+    { "cea",      SC_PROJ_CEA     },
+    { "omerc",    SC_PROJ_OMERC   },
+    { "somerc",   SC_PROJ_SOMERC  }
+};
+
+/* The value of `+key=`, copied out.  Returns 0 when the key is absent, so a
+   caller can tell "not given" from "given as zero" -- which matters:
+   +lat_ts=0 is the equator and means something different from no +lat_ts at
+   all. */
+static int p4_get(const char *s, const char *key, char *out, int outsz)
+{
+    size_t klen = strlen(key);
+    const char *q = s;
+
+    while ((q = strchr(q, '+')) != NULL) {
+        q++;
+        if (strncmp(q, key, klen) != 0) { continue; }
+        if (q[klen] != '=') {
+            /* A bare +key, such as +south or +no_uoff. */
+            if (q[klen] == 0 || q[klen] == ' ') {
+                if (outsz > 0) out[0] = 0;
+                return 1;
+            }
+            continue;
+        }
+        q += klen + 1;
+        {
+            int n = 0;
+            while (*q && *q != ' ' && n < outsz - 1) out[n++] = *q++;
+            out[n] = 0;
+        }
+        return 1;
+    }
+    return 0;
+}
+
+static int p4_num(const char *s, const char *key, double *v)
+{
+    char buf[64];
+
+    if (!p4_get(s, key, buf, (int)sizeof buf) || !buf[0]) return 0;
+    *v = strtod(buf, NULL);
+    return 1;
+}
+
+/* Metres per coordinate unit, by the name PROJ gives it. */
+static double unit_by_name(const char *u)
+{
+    if (str_eq_ci(u, "m") || str_eq_ci(u, "metre") || str_eq_ci(u, "meter"))
+        return 1.0;
+    if (str_eq_ci(u, "us-ft")) return 1200.0 / 3937.0;
+    if (str_eq_ci(u, "ft"))    return 0.3048;
+    if (str_eq_ci(u, "link"))  return 0.201168;
+    if (str_eq_ci(u, "yd"))    return 0.9144;
+    if (str_eq_ci(u, "us-yd")) return 3600.0 / 3937.0;
+    if (str_eq_ci(u, "km"))    return 1000.0;
+    if (str_eq_ci(u, "ind-ft")) return 0.30479841;
+    if (str_eq_ci(u, "ind-yd")) return 0.91439523;
+    if (str_eq_ci(u, "kmi"))   return 1852.0;
+    return 0.0;                              /* not one this knows */
+}
+
+int sc_proj_from_proj4(sc_proj *p, const char *s, const char *name)
+{
+    char   buf[128];
+    double a = WGS84_A, f = WGS84_F, v;
+    size_t i;
+    sc_proj_kind kind = SC_PROJ_NONE;
+
+    if (!p || !s) return -1;
+    memset(p, 0, sizeof *p);
+
+    if (!p4_get(s, "proj", buf, (int)sizeof buf) || !buf[0]) return -1;
+    for (i = 0; i < sizeof METHODS / sizeof METHODS[0]; i++)
+        if (str_eq_ci(buf, METHODS[i].proj)) { kind = METHODS[i].kind; break; }
+    if (kind == SC_PROJ_NONE) return -1;
+
+    /* The ellipsoid, in the order a file states it: an explicit axis pair
+       beats a name, and a name beats the default.  +R is a sphere, which
+       several gridded products really are defined on -- the MODIS tiles
+       among them -- and a sphere is not the same picture as an ellipsoid. */
+    if (p4_get(s, "ellps", buf, (int)sizeof buf) && buf[0])
+        (void)ellipsoid_by_name(buf, &a, &f);
+    else if (p4_get(s, "datum", buf, (int)sizeof buf) && buf[0])
+        (void)ellipsoid_by_name(buf, &a, &f);
+    if (p4_num(s, "R", &v) && v > 0.0) { a = v; f = 0.0; }
+    if (p4_num(s, "a", &v) && v > 0.0) {
+        a = v;
+        if (p4_num(s, "rf", &v) && v > 0.0)      f = 1.0 / v;
+        else if (p4_num(s, "f", &v))             f = v;
+        else if (p4_num(s, "b", &v) && v > 0.0)  f = (a - v) / a;
+        else if (p4_get(s, "es", buf, (int)sizeof buf)) {
+            double es = strtod(buf, NULL);
+            f = 1.0 - sqrt(1.0 - es);
+        }
+    }
+    if (!(a > 0.0) || f < 0.0 || f >= 1.0) return -1;
+
+    p->kind = kind;
+    p->a = a;
+    p->f = f;
+    p->k0 = 1.0;
+    p->unit = 1.0;
+
+    if (kind == SC_PROJ_LATLON) {
+        snprintf(p->name, sizeof p->name, "%s", name && *name ? name
+                                                              : "geographic");
+        return 0;
+    }
+
+    /* A UTM zone is the one method stated as a number rather than as a
+       central meridian, and is much the commonest thing in these strings. */
+    if (p4_get(s, "proj", buf, (int)sizeof buf) && str_eq_ci(buf, "utm")) {
+        double zone = 0;
+
+        if (!p4_num(s, "zone", &zone) || zone < 1.0 || zone > 60.0) return -1;
+        p->lon0 = -183.0 + 6.0 * zone;
+        p->k0 = 0.9996;
+        p->x0 = 500000.0;
+        p->y0 = p4_get(s, "south", buf, (int)sizeof buf) ? 10000000.0 : 0.0;
+    } else {
+        if (p4_num(s, "lon_0", &v))  p->lon0 = v;
+        if (p4_num(s, "lonc", &v))   p->lon0 = v;   /* the oblique spelling */
+        if (p4_num(s, "lat_0", &v))  p->lat0 = v;
+        if (p4_num(s, "lat_1", &v))  p->lat1 = v;
+        if (p4_num(s, "lat_2", &v))  p->lat2 = v;
+        if (p4_num(s, "lat_ts", &v)) p->lat1 = v;   /* where scale is true */
+        if (p4_num(s, "alpha", &v))  p->alpha = v;
+        if (p4_num(s, "gamma", &v))  p->gamma = v;
+        if (p4_num(s, "k_0", &v) && v > 0.0) p->k0 = v;
+        else if (p4_num(s, "k", &v) && v > 0.0) p->k0 = v;
+        if (p4_num(s, "x_0", &v))    p->x0 = v;
+        if (p4_num(s, "y_0", &v))    p->y0 = v;
+    }
+    if (p->kind == SC_PROJ_OMERC && p->gamma == 0.0) p->gamma = p->alpha;
+    /* +no_uoff and +no_off both say the same thing: measure u from the
+       aposphere's equator rather than from the projection centre. */
+    p->centre_offset = !(p4_get(s, "no_uoff", buf, (int)sizeof buf) ||
+                         p4_get(s, "no_off", buf, (int)sizeof buf));
+
+    if (p4_get(s, "units", buf, (int)sizeof buf) && buf[0]) {
+        double u = unit_by_name(buf);
+
+        if (u <= 0.0) return -1;             /* a unit this cannot honour */
+        p->unit = u;
+    }
+    if (p4_num(s, "to_meter", &v) && v > 0.0) p->unit = v;
+    if (p4_get(s, "axis", buf, (int)sizeof buf) && str_eq_ci(buf, "wsu"))
+        p->south_orientated = 1;
+
+    snprintf(p->name, sizeof p->name, "%s", name && *name ? name : "projected");
+    return 0;
+}
+
+/* ------------------------------------------------------------------- WKT */
+
+/* The other spelling of the same thing.  An ESRI .prj is one line of this, a
+ * GeoTIFF may carry it as a citation, and an ERS header quotes it -- so a
+ * reader that understands PROJ strings and not WKT still turns away a good
+ * deal of ordinary data.
+ *
+ * Parsed by looking for the keywords rather than by building a tree: WKT
+ * nests, but nothing wanted here is ambiguous about which nesting it is in,
+ * and a parser that walks the structure would be several times the size for
+ * no reading it gets right that this one gets wrong.  Where that stops being
+ * true -- a compound CRS with two PROJCS in it -- the answer is to refuse,
+ * which is what an unrecognised method already does.
+ */
+
+/* Just past `KW[`, or NULL. */
+static const char *wkt_find(const char *s, const char *kw)
+{
+    size_t n = strlen(kw);
+    const char *q = s;
+
+    while ((q = strstr(q, kw)) != NULL) {
+        const char *r = q + n;
+
+        while (*r == ' ') r++;
+        if (*r == '[' || *r == '(') return r + 1;
+        q += n;
+    }
+    return NULL;
+}
+
+/* The nth comma-separated argument of a bracketed list, quotes stripped.
+   Depth is counted so a nested list is one argument rather than several. */
+static int wkt_arg(const char *p, int want, char *out, int outsz)
+{
+    int depth = 0, n = 0, arg = 0, quoted = 0;
+
+    if (!p) return -1;
+    out[0] = 0;
+    for (; *p; p++) {
+        if (*p == '"') { quoted = !quoted; continue; }
+        if (!quoted) {
+            if (*p == '[' || *p == '(') { depth++; continue; }
+            if (*p == ']' || *p == ')') {
+                if (depth == 0) break;
+                depth--;
+                continue;
+            }
+            if (*p == ',' && depth == 0) {
+                if (arg == want) { out[n] = 0; return 0; }
+                arg++;
+                n = 0;
+                continue;
+            }
+            if (*p == ' ' && n == 0) continue;
+        }
+        if (arg == want && n < outsz - 1) out[n++] = *p;
+    }
+    if (arg == want) { out[n] = 0; return 0; }
+    return -1;
+}
+
+/* Every PARAMETER["name",value] is scanned for one named thus.  ESRI and
+   OGC disagree about capitalisation and nothing else, so the comparison is
+   case-insensitive and the two spellings need no separate table. */
+static int wkt_param(const char *s, const char *name, double *v)
+{
+    const char *q = s;
+    char        got[96], val[64];
+
+    while ((q = wkt_find(q, "PARAMETER")) != NULL) {
+        if (wkt_arg(q, 0, got, (int)sizeof got) == 0 &&
+            str_eq_ci(got, name) &&
+            wkt_arg(q, 1, val, (int)sizeof val) == 0 && val[0]) {
+            *v = strtod(val, NULL);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* The projection methods as WKT spells them.  Where a name says which
+   variant it is -- the two Hotine spellings differ in exactly that -- the
+   name is what decides, since the parameters are identical either way. */
+static const struct {
+    const char  *wkt;
+    sc_proj_kind kind;
+    int          flags;      /* 1 south-orientated, 2 measured from centre */
+} WKT_METHODS[] = {
+    { "Transverse_Mercator_South_Orientated",       SC_PROJ_TM,     1 },
+    { "Transverse_Mercator",                        SC_PROJ_TM,     0 },
+    { "Gauss_Kruger",                               SC_PROJ_TM,     0 },
+    { "Lambert_Conformal_Conic_2SP",                SC_PROJ_LCC,    0 },
+    { "Lambert_Conformal_Conic_1SP",                SC_PROJ_LCC,    0 },
+    { "Lambert_Conformal_Conic",                    SC_PROJ_LCC,    0 },
+    { "Albers_Conic_Equal_Area",                    SC_PROJ_AEA,    0 },
+    { "Albers",                                     SC_PROJ_AEA,    0 },
+    { "Mercator_1SP",                               SC_PROJ_MERC,   0 },
+    { "Mercator_2SP",                               SC_PROJ_MERC,   0 },
+    { "Mercator_Auxiliary_Sphere",                  SC_PROJ_WEBMERC,0 },
+    { "Mercator",                                   SC_PROJ_MERC,   0 },
+    { "Polar_Stereographic",                        SC_PROJ_STEREO, 0 },
+    { "Oblique_Stereographic",                      SC_PROJ_STEREA, 0 },
+    { "Double_Stereographic",                       SC_PROJ_STEREA, 0 },
+    { "Stereographic_North_Pole",                   SC_PROJ_STEREO, 0 },
+    { "Stereographic_South_Pole",                   SC_PROJ_STEREO, 0 },
+    { "Stereographic",                              SC_PROJ_STEREO, 0 },
+    { "Lambert_Azimuthal_Equal_Area",               SC_PROJ_LAEA,   0 },
+    { "Cassini_Soldner",                            SC_PROJ_CASS,   0 },
+    { "Cassini",                                    SC_PROJ_CASS,   0 },
+    { "Equidistant_Cylindrical",                    SC_PROJ_EQC,    0 },
+    { "Equirectangular",                            SC_PROJ_EQC,    0 },
+    { "Plate_Carree",                               SC_PROJ_EQC,    0 },
+    { "Sinusoidal",                                 SC_PROJ_SINU,   0 },
+    { "Cylindrical_Equal_Area",                     SC_PROJ_CEA,    0 },
+    { "Behrmann",                                   SC_PROJ_CEA,    0 },
+    { "Swiss_Oblique_Cylindrical",                  SC_PROJ_SOMERC, 0 },
+    { "Hotine_Oblique_Mercator_Azimuth_Natural_Origin", SC_PROJ_OMERC, 0 },
+    { "Hotine_Oblique_Mercator_Two_Point_Natural_Origin", SC_PROJ_NONE, 0 },
+    { "Hotine_Oblique_Mercator_Azimuth_Center",     SC_PROJ_OMERC,  2 },
+    { "Rectified_Skew_Orthomorphic_Natural_Origin", SC_PROJ_OMERC,  0 },
+    { "Rectified_Skew_Orthomorphic_Center",         SC_PROJ_OMERC,  2 },
+    { "Hotine_Oblique_Mercator",                    SC_PROJ_OMERC,  2 },
+    { "Oblique_Mercator",                           SC_PROJ_OMERC,  2 }
+};
+
+int sc_proj_from_wkt(sc_proj *p, const char *wkt)
+{
+    char        buf[128], val[64];
+    const char *q;
+    double      a = WGS84_A, f = WGS84_F, v, unit = 1.0;
+    size_t      i;
+    int         flags = 0;
+    sc_proj_kind kind = SC_PROJ_NONE;
+
+    if (!p || !wkt || !*wkt) return -1;
+
+    /* A code, if the text carries one and it is one we know, is the better
+       answer: it names the system as well as describing it, and a file that
+       carries both and disagrees with itself is trusting its code -- which
+       is the reading every other reader here takes. */
+    {
+        int last = 0;
+
+        /* The last AUTHORITY, and only the last.  WKT hangs one off nearly
+           every part -- the spheroid, the datum, the prime meridian, each
+           unit -- and any of those numbers could collide with a projected
+           system's code and be believed.  The outermost is the one that
+           names the whole thing, and in WKT1 the outermost is the last. */
+        q = wkt;
+        while ((q = wkt_find(q, "AUTHORITY")) != NULL) {
+            char who[32];
+
+            if (wkt_arg(q, 0, who, (int)sizeof who) == 0 &&
+                str_eq_ci(who, "EPSG") &&
+                wkt_arg(q, 1, val, (int)sizeof val) == 0 && val[0])
+                last = (int)strtol(val, NULL, 10);
+        }
+        if (last > 0 && sc_proj_from_epsg(p, last) == 0) return 0;
+    }
+
+    memset(p, 0, sizeof *p);
+
+    /* Geographic, with no projection at all, is a system too. */
+    if (!wkt_find(wkt, "PROJCS") && wkt_find(wkt, "GEOGCS")) {
+        q = wkt_find(wkt, "SPHEROID");
+        if (q && wkt_arg(q, 1, val, (int)sizeof val) == 0 && val[0]) {
+            a = strtod(val, NULL);
+            if (wkt_arg(q, 2, val, (int)sizeof val) == 0 && val[0]) {
+                double rf = strtod(val, NULL);
+                f = rf > 0.0 ? 1.0 / rf : 0.0;
+            }
+        }
+        p->kind = SC_PROJ_LATLON;
+        p->a = a;
+        p->f = f;
+        p->k0 = 1.0;
+        p->unit = 1.0;
+        q = wkt_find(wkt, "GEOGCS");
+        if (q && wkt_arg(q, 0, buf, (int)sizeof buf) == 0 && buf[0])
+            snprintf(p->name, sizeof p->name, "%s", buf);
+        else
+            snprintf(p->name, sizeof p->name, "geographic");
+        return 0;
+    }
+
+    q = wkt_find(wkt, "PROJECTION");
+    if (!q || wkt_arg(q, 0, buf, (int)sizeof buf) != 0 || !buf[0]) return -1;
+
+    /* A projected system with no PARAMETER at all is a name and a method
+       and nothing to compute with.  ESRI writes .prj files like that and
+       leans on the AUTHORITY code for the rest -- flight.prj in this tree
+       is one -- and taking the method alone would build a transverse
+       Mercator on the Greenwich meridian with no false easting and report
+       it as the survey's own system.  Every parameter defaulting to zero
+       produces coordinates that are entirely well-formed and are somewhere
+       else, which is the one failure this whole layer exists to refuse.
+       Where the code above resolved it, we never reach here. */
+    if (!wkt_find(wkt, "PARAMETER")) return -1;
+    for (i = 0; i < sizeof WKT_METHODS / sizeof WKT_METHODS[0]; i++)
+        if (str_eq_ci(buf, WKT_METHODS[i].wkt)) {
+            kind = WKT_METHODS[i].kind;
+            flags = WKT_METHODS[i].flags;
+            break;
+        }
+    if (kind == SC_PROJ_NONE) return -1;
+
+    q = wkt_find(wkt, "SPHEROID");
+    if (q && wkt_arg(q, 1, val, (int)sizeof val) == 0 && val[0]) {
+        a = strtod(val, NULL);
+        if (wkt_arg(q, 2, val, (int)sizeof val) == 0 && val[0]) {
+            double rf = strtod(val, NULL);
+            f = rf > 0.0 ? 1.0 / rf : 0.0;
+        }
+    }
+    if (!(a > 0.0) || f < 0.0 || f >= 1.0) return -1;
+
+    /* The linear unit is the last UNIT in the text: WKT puts the angular
+       one inside GEOGCS, which comes first.  Guarded by size rather than by
+       position as well, since a degree is 0.0175 of a radian and no linear
+       unit any file uses is anywhere near that small. */
+    q = wkt;
+    while ((q = wkt_find(q, "UNIT")) != NULL)
+        if (wkt_arg(q, 1, val, (int)sizeof val) == 0 && val[0]) {
+            double u = strtod(val, NULL);
+
+            if (u > 0.001) unit = u;
+        }
+
+    p->kind = kind;
+    p->a = a;
+    p->f = f;
+    p->k0 = 1.0;
+    p->unit = unit;
+    p->south_orientated = (flags & 1) != 0;
+    p->centre_offset = (flags & 2) != 0;
+
+    if (wkt_param(wkt, "latitude_of_origin", &v))    p->lat0 = v;
+    if (wkt_param(wkt, "latitude_of_center", &v))    p->lat0 = v;
+    if (wkt_param(wkt, "Latitude_Of_Center", &v))    p->lat0 = v;
+    if (wkt_param(wkt, "central_meridian", &v))      p->lon0 = v;
+    if (wkt_param(wkt, "longitude_of_center", &v))   p->lon0 = v;
+    if (wkt_param(wkt, "standard_parallel_1", &v))   p->lat1 = v;
+    if (wkt_param(wkt, "standard_parallel_2", &v))   p->lat2 = v;
+    if (wkt_param(wkt, "scale_factor", &v) && v > 0.0) p->k0 = v;
+    if (wkt_param(wkt, "azimuth", &v))               p->alpha = v;
+    if (wkt_param(wkt, "rectified_grid_angle", &v))  p->gamma = v;
+    if (p->kind == SC_PROJ_OMERC && p->gamma == 0.0) p->gamma = p->alpha;
+
+    /* False easting and northing are in the file's own linear unit here,
+       which is where WKT and a PROJ string differ: +x_0 is always metres.
+       A US State Plane zone in feet is out by a factor of three without
+       this, and out by exactly the sort of amount that still looks like a
+       coordinate. */
+    if (wkt_param(wkt, "false_easting", &v))  p->x0 = v * unit;
+    if (wkt_param(wkt, "false_northing", &v)) p->y0 = v * unit;
+
+    q = wkt_find(wkt, "PROJCS");
+    if (q && wkt_arg(q, 0, buf, (int)sizeof buf) == 0 && buf[0])
+        snprintf(p->name, sizeof p->name, "%s", buf);
+    else
+        snprintf(p->name, sizeof p->name, "projected");
+    return 0;
 }
 
 int sc_proj_from_crs(sc_proj *p, const char *crs)
@@ -211,7 +802,12 @@ static int tm_forward(const sc_proj *p, double lon, double lat,
     T = tp * tp;
     C = ep2 * cp * cp;
     A = dlon * DEG2RAD * cp;
-    M = meridian_arc(phi, p->a, e2);
+    /* Measured from the latitude of origin, not from the equator.  Every
+       system in the table this began with has lat0 = 0 -- UTM and its
+       national cousins all do -- so the missing term was exactly zero
+       everywhere it was ever tested.  The British National Grid has
+       lat0 = 49, and was out by the arc to 49 degrees: 5,427,096 m. */
+    M = meridian_arc(phi, p->a, e2) - meridian_arc(p->lat0 * DEG2RAD, p->a, e2);
     A2 = A * A;
 
     *x = p->x0 + p->k0 * N *
@@ -227,25 +823,32 @@ static int tm_forward(const sc_proj *p, double lon, double lat,
     return 0;
 }
 
-static int tm_inverse(const sc_proj *p, double x, double y,
-                      double *lon, double *lat)
+/* The latitude whose meridian arc is M -- Snyder 3-26, the series in e1.
+   Wanted by every method that measures northing along a meridian: transverse
+   Mercator, Cassini-Soldner and the equidistant cylindrical. */
+static double footpoint_lat(double M, double a, double e2)
 {
-    double e2 = 2.0 * p->f - p->f * p->f;
-    double ep2 = e2 / (1.0 - e2);
     double e1 = (1.0 - sqrt(1.0 - e2)) / (1.0 + sqrt(1.0 - e2));
-    double M, mu, phi1, sp, cp, tp, C1, T1, N1, R1, D, D2;
+    double mu = M / (a * (1.0 - e2 / 4.0 - 3.0 * e2 * e2 / 64.0 -
+                          5.0 * e2 * e2 * e2 / 256.0));
 
-    M = (y - p->y0) / p->k0;
-    mu = M / (p->a * (1.0 - e2 / 4.0 - 3.0 * e2 * e2 / 64.0 -
-                      5.0 * e2 * e2 * e2 / 256.0));
-
-    /* Footpoint latitude: the latitude whose meridian arc is M. */
-    phi1 = mu +
+    return mu +
            (3.0 * e1 / 2.0 - 27.0 * e1 * e1 * e1 / 32.0) * sin(2.0 * mu) +
            (21.0 * e1 * e1 / 16.0 - 55.0 * e1 * e1 * e1 * e1 / 32.0) *
                sin(4.0 * mu) +
            (151.0 * e1 * e1 * e1 / 96.0) * sin(6.0 * mu) +
            (1097.0 * e1 * e1 * e1 * e1 / 512.0) * sin(8.0 * mu);
+}
+
+static int tm_inverse(const sc_proj *p, double x, double y,
+                      double *lon, double *lat)
+{
+    double e2 = 2.0 * p->f - p->f * p->f;
+    double ep2 = e2 / (1.0 - e2);
+    double M, phi1, sp, cp, tp, C1, T1, N1, R1, D, D2;
+
+    M = meridian_arc(p->lat0 * DEG2RAD, p->a, e2) + (y - p->y0) / p->k0;
+    phi1 = footpoint_lat(M, p->a, e2);
 
     sp = sin(phi1);
     cp = cos(phi1);
@@ -328,19 +931,34 @@ static int conic_setup(const sc_proj *p, conic *k)
     double m1 = conic_m(phi1, e2), m2 = conic_m(phi2, e2);
 
     memset(k, 0, sizeof *k);
-    if (fabs(p->lat1 + p->lat2) < 1e-12) return -1;   /* mirrored: no cone */
+    /* Two parallels mirrored about the equator give a cylinder, not a cone,
+       and n comes out zero.  A 1SP with lat2 absent is not that case, so it
+       is asked about lat1 alone. */
+    if (p->lat2 == 0.0 ? fabs(p->lat1) < 1e-12
+                       : fabs(p->lat1 + p->lat2) < 1e-12)
+        return -1;
 
     if (p->kind == SC_PROJ_LCC) {
-        double t1 = conic_t(phi1, e), t2 = conic_t(phi2, e);
+        double t1 = conic_t(phi1, e);
         double t0 = conic_t(phi0, e);
 
-        if (t1 <= 0.0 || t2 <= 0.0) return -1;
-        k->n = fabs(p->lat1 - p->lat2) < 1e-9
-                   ? sin(phi1)
-                   : log(m1 / m2) / log(t1 / t2);
+        if (t1 <= 0.0) return -1;
+        /* One standard parallel or two.  The 1SP form -- a single parallel
+           and a scale factor on it -- is not a curiosity: the Indian zones
+           and a number of other national grids are stated that way, and
+           reading lat2 as a second parallel when the file gives none put
+           the cone through the equator. */
+        if (p->lat2 == 0.0 || fabs(p->lat1 - p->lat2) < 1e-9) {
+            k->n = sin(phi1);
+        } else {
+            double t2 = conic_t(phi2, e);
+
+            if (t2 <= 0.0) return -1;
+            k->n = log(m1 / m2) / log(t1 / t2);
+        }
         if (fabs(k->n) < 1e-12) return -1;
         k->big_f = m1 / (k->n * pow(t1, k->n));
-        k->rho0 = p->a * k->big_f * pow(t0, k->n);
+        k->rho0 = p->a * p->k0 * k->big_f * pow(t0, k->n);
     } else {
         double q1 = conic_q(phi1, e), q2 = conic_q(phi2, e);
         double q0 = conic_q(phi0, e);
@@ -354,6 +972,52 @@ static int conic_setup(const sc_proj *p, conic *k)
         k->rho0 = p->a * sqrt(k->c - k->n * q0) / k->n;
     }
     return 0;
+}
+
+/* Snyder 3-4, iterated: the geodetic latitude whose conic_t is t.  It
+   converges geometrically at the rate of the eccentricity squared, so a
+   handful of rounds is exact to double precision anywhere a raster can be.
+   Shared by the Lambert conic, Mercator and the polar stereographic, which
+   are the three conformal methods built on the same quantity. */
+static double phi_from_t(double t, double e)
+{
+    double phi = PI / 2.0 - 2.0 * atan(t);
+    int    it;
+
+    for (it = 0; it < 12; it++) {
+        double s = sin(phi);
+        double next = PI / 2.0 -
+                      2.0 * atan(t * pow((1.0 - e * s) / (1.0 + e * s),
+                                         e / 2.0));
+        if (fabs(next - phi) < 1e-13) return next;
+        phi = next;
+    }
+    return phi;
+}
+
+/* Snyder 3-16, iterated by Newton: the geodetic latitude whose conic_q is q.
+   Shared by Albers and the Lambert azimuthal, the two equal-area methods. */
+static double phi_from_q(double q, double e)
+{
+    double e2 = e * e;
+    double phi = asin(q / 2.0 > 1.0 ? 1.0 : q / 2.0 < -1.0 ? -1.0 : q / 2.0);
+    int    it;
+
+    for (it = 0; it < 24; it++) {
+        double s = sin(phi), c = cos(phi);
+        double d = 1.0 - e2 * s * s;
+        double corr;
+
+        if (fabs(c) < 1e-12) break;          /* at a pole, already there */
+        corr = (d * d / (2.0 * c)) *
+               (q / (1.0 - e2) - s / d +
+                (e > 1e-12
+                     ? (1.0 / (2.0 * e)) * log((1.0 - e * s) / (1.0 + e * s))
+                     : 0.0));
+        phi += corr;
+        if (fabs(corr) < 1e-13) break;
+    }
+    return phi;
 }
 
 static int conic_forward(const sc_proj *p, double lon, double lat,
@@ -373,7 +1037,7 @@ static int conic_forward(const sc_proj *p, double lon, double lat,
     if (p->kind == SC_PROJ_LCC) {
         double t = conic_t(phi, e);
         if (t < 0.0) return -1;
-        rho = p->a * k.big_f * pow(t, k.n);
+        rho = p->a * p->k0 * k.big_f * pow(t, k.n);
     } else {
         double q = conic_q(phi, e);
         double under = k.c - k.n * q;
@@ -394,7 +1058,6 @@ static int conic_inverse(const sc_proj *p, double x, double y,
     double e = sqrt(e2);
     conic  k;
     double dx, dy, rho, theta, sgn;
-    int    it;
 
     if (conic_setup(p, &k) != 0) return -1;
     sgn = k.n < 0.0 ? -1.0 : 1.0;
@@ -405,57 +1068,710 @@ static int conic_inverse(const sc_proj *p, double x, double y,
                 ? 0.0 : atan2(sgn * dx, sgn * dy);
 
     if (p->kind == SC_PROJ_LCC) {
-        double t, phi;
+        double t;
 
         if (fabs(rho) < 1e-12) {             /* the pole the cone meets */
             *lat = k.n > 0.0 ? 90.0 : -90.0;
             *lon = p->lon0;
             return 0;
         }
-        t = pow(rho / (p->a * k.big_f), 1.0 / k.n);
-        phi = PI / 2.0 - 2.0 * atan(t);
-        /* Snyder 3-4, iterated.  It converges geometrically at the rate of
-           the eccentricity squared, so a handful of rounds is exact to
-           double precision anywhere a raster can be. */
-        for (it = 0; it < 12; it++) {
-            double s = sin(phi);
-            double next = PI / 2.0 -
-                          2.0 * atan(t * pow((1.0 - e * s) / (1.0 + e * s),
-                                             e / 2.0));
-            if (fabs(next - phi) < 1e-13) { phi = next; break; }
-            phi = next;
-        }
-        *lat = phi * RAD2DEG;
+        t = pow(rho / (p->a * p->k0 * k.big_f), 1.0 / k.n);
+        *lat = phi_from_t(t, e) * RAD2DEG;
     } else {
         double q = (k.c - (rho * k.n / p->a) * (rho * k.n / p->a)) / k.n;
-        double phi;
 
         if (fabs(q) > 2.0 * (1.0 - (1.0 - e2) / (2.0 * (e > 1e-12 ? e : 1.0)) *
                                        log((1.0 - e) / (1.0 + e))) + 1e-9)
             return -1;
-        phi = asin(q / 2.0 > 1.0 ? 1.0 : q / 2.0 < -1.0 ? -1.0 : q / 2.0);
-        /* Snyder 3-16, iterated: the authalic latitude back to the geodetic
-           one.  Newton on the same q, so it converges quadratically. */
-        for (it = 0; it < 24; it++) {
-            double s = sin(phi), c = cos(phi);
-            double d = 1.0 - e2 * s * s;
-            double corr;
-
-            if (fabs(c) < 1e-12) break;      /* at a pole, already there */
-            corr = (d * d / (2.0 * c)) *
-                   (q / (1.0 - e2) - s / d +
-                    (e > 1e-12
-                         ? (1.0 / (2.0 * e)) * log((1.0 - e * s) / (1.0 + e * s))
-                         : 0.0));
-            phi += corr;
-            if (fabs(corr) < 1e-13) break;
-        }
-        *lat = phi * RAD2DEG;
+        *lat = phi_from_q(q, e) * RAD2DEG;
     }
 
     *lon = p->lon0 + theta / k.n * RAD2DEG;
     while (*lon > 180.0) *lon -= 360.0;
     while (*lon < -180.0) *lon += 360.0;
+    return 0;
+}
+
+/* ------------------------------------------------------------- Mercator */
+
+/* The scale on the equator.  A Mercator is given either as 1SP with a scale
+   factor or as 2SP with the parallel where the scale is true; carrying both
+   and resolving here means a caller sets whichever its file states. */
+static double merc_k(const sc_proj *p)
+{
+    double e2 = 2.0 * p->f - p->f * p->f;
+
+    return p->lat1 != 0.0 ? conic_m(p->lat1 * DEG2RAD, e2) : p->k0;
+}
+
+static int merc_forward(const sc_proj *p, double lon, double lat,
+                        double *x, double *y)
+{
+    double e = sqrt(2.0 * p->f - p->f * p->f);
+    double k = merc_k(p), dlon = lon - p->lon0;
+    double t;
+
+    if (lat > 89.9999 || lat < -89.9999) return -1;
+    while (dlon > 180.0) dlon -= 360.0;
+    while (dlon < -180.0) dlon += 360.0;
+    /* conic_t is the same quantity Lambert is built on, and the Mercator
+       northing is minus its logarithm: the cylinder is the cone opened
+       flat, so the two share the one function rather than two spellings of
+       the same series. */
+    t = conic_t(lat * DEG2RAD, e);
+    if (t <= 0.0) return -1;
+    *x = p->x0 + p->a * k * dlon * DEG2RAD;
+    *y = p->y0 - p->a * k * log(t);
+    return 0;
+}
+
+static int merc_inverse(const sc_proj *p, double x, double y,
+                        double *lon, double *lat)
+{
+    double e = sqrt(2.0 * p->f - p->f * p->f);
+    double k = merc_k(p);
+
+    *lat = phi_from_t(exp(-(y - p->y0) / (p->a * k)), e) * RAD2DEG;
+    *lon = p->lon0 + (x - p->x0) / (p->a * k) * RAD2DEG;
+    return 0;
+}
+
+/* -------------------------------------------------- polar stereographic */
+
+/* Snyder pp. 160-161.  The south polar aspect is the north one with the
+ * signs of x, y, phi, lon and lon0 all reversed -- which is how Snyder
+ * states it, and is a great deal less error-prone than a second set of
+ * formulas differing from the first in five places.  `s` is that reversal.
+ *
+ * Antarctic and Arctic aeromagnetic surveys are why this is here: EPSG:3031
+ * and EPSG:3413 are what that data is delivered in, and neither is
+ * expressible as any conic at all.
+ */
+static int stereo_scale(const sc_proj *p, double s, double e, double e2,
+                        double *num, double *den)
+{
+    if (p->lat1 != 0.0) {                    /* true at a standard parallel */
+        double phic = s * p->lat1 * DEG2RAD;
+        double tc = conic_t(phic, e);
+
+        if (tc <= 0.0) return -1;
+        *num = p->a * conic_m(phic, e2);
+        *den = tc;
+    } else {                                 /* scale given at the pole */
+        *num = 2.0 * p->a * p->k0;
+        *den = sqrt(pow(1.0 + e, 1.0 + e) * pow(1.0 - e, 1.0 - e));
+    }
+    return 0;
+}
+
+static int stereo_forward(const sc_proj *p, double lon, double lat,
+                          double *x, double *y)
+{
+    double e2 = 2.0 * p->f - p->f * p->f, e = sqrt(e2);
+    double s = p->lat0 >= 0.0 ? 1.0 : -1.0;
+    double dlon = s * (lon - p->lon0);
+    double num, den, rho;
+
+    while (dlon > 180.0) dlon -= 360.0;
+    while (dlon < -180.0) dlon += 360.0;
+    if (s * lat < -89.9999) return -1;        /* the pole it cannot reach */
+    if (stereo_scale(p, s, e, e2, &num, &den) != 0) return -1;
+    rho = num * conic_t(s * lat * DEG2RAD, e) / den;
+
+    *x = p->x0 + s * rho * sin(dlon * DEG2RAD);
+    *y = p->y0 - s * rho * cos(dlon * DEG2RAD);
+    return 0;
+}
+
+static int stereo_inverse(const sc_proj *p, double x, double y,
+                          double *lon, double *lat)
+{
+    double e2 = 2.0 * p->f - p->f * p->f, e = sqrt(e2);
+    double s = p->lat0 >= 0.0 ? 1.0 : -1.0;
+    double dx = s * (x - p->x0), dy = s * (y - p->y0);
+    double rho = sqrt(dx * dx + dy * dy);
+    double num, den;
+
+    if (stereo_scale(p, s, e, e2, &num, &den) != 0) return -1;
+    if (rho < 1e-9) {                         /* the pole: longitude is free */
+        *lat = s * 90.0;
+        *lon = p->lon0;
+        return 0;
+    }
+    *lat = s * phi_from_t(rho * den / num, e) * RAD2DEG;
+    *lon = p->lon0 + s * atan2(dx, -dy) * RAD2DEG;
+    while (*lon > 180.0) *lon -= 360.0;
+    while (*lon < -180.0) *lon += 360.0;
+    return 0;
+}
+
+/* ------------------------------------------ Lambert azimuthal equal area */
+
+/* Snyder pp. 187-190: the oblique ellipsoidal case, with the polar aspect
+ * split out because its formulas degenerate rather than simplify.  Built on
+ * the same authalic quantity as Albers, which is why conic_q and phi_from_q
+ * are shared with it.
+ *
+ * Not an exotic method: EPSG:3035 is the standard grid for European
+ * continental data and 6931 and 6933 are the EASE-Grids, so a good deal of
+ * continent-sized gridded data arrives in it.
+ */
+static double clamp1(double v)
+{
+    return v > 1.0 ? 1.0 : v < -1.0 ? -1.0 : v;
+}
+
+static int laea_forward(const sc_proj *p, double lon, double lat,
+                        double *x, double *y)
+{
+    double e2 = 2.0 * p->f - p->f * p->f, e = sqrt(e2);
+    double qp = conic_q(PI / 2.0, e);
+    double rq = p->a * sqrt(qp / 2.0);
+    double phi1 = p->lat0 * DEG2RAD;
+    double dlon = lon - p->lon0;
+    double q = conic_q(lat * DEG2RAD, e);
+
+    while (dlon > 180.0) dlon -= 360.0;
+    while (dlon < -180.0) dlon += 360.0;
+    dlon *= DEG2RAD;
+
+    if (fabs(fabs(p->lat0) - 90.0) < 1e-9) {
+        double north = p->lat0 > 0.0 ? 1.0 : -1.0;
+        double under = qp - north * q;
+        double rho;
+
+        if (under < 0.0) under = 0.0;
+        rho = p->a * sqrt(under);
+        *x = p->x0 + rho * sin(dlon);
+        *y = p->y0 - north * rho * cos(dlon);
+        return 0;
+    }
+    {
+        double beta  = asin(clamp1(q / qp));
+        double beta1 = asin(clamp1(conic_q(phi1, e) / qp));
+        double sb1 = sin(beta1), cb1 = cos(beta1);
+        double dd, bb, denom;
+
+        if (fabs(cb1) < 1e-12) return -1;
+        dd = p->a * conic_m(phi1, e2) / (rq * cb1);
+        denom = 1.0 + sb1 * sin(beta) + cb1 * cos(beta) * cos(dlon);
+        if (denom < 1e-12) return -1;         /* the antipode has no image */
+        bb = rq * sqrt(2.0 / denom);
+        *x = p->x0 + bb * dd * cos(beta) * sin(dlon);
+        *y = p->y0 + (bb / dd) *
+                         (cb1 * sin(beta) - sb1 * cos(beta) * cos(dlon));
+    }
+    return 0;
+}
+
+static int laea_inverse(const sc_proj *p, double x, double y,
+                        double *lon, double *lat)
+{
+    double e2 = 2.0 * p->f - p->f * p->f, e = sqrt(e2);
+    double qp = conic_q(PI / 2.0, e);
+    double rq = p->a * sqrt(qp / 2.0);
+    double phi1 = p->lat0 * DEG2RAD;
+    double X = x - p->x0, Y = y - p->y0;
+
+    if (fabs(fabs(p->lat0) - 90.0) < 1e-9) {
+        double north = p->lat0 > 0.0 ? 1.0 : -1.0;
+        double rho = sqrt(X * X + Y * Y);
+        double q;
+
+        if (rho < 1e-9) { *lat = p->lat0; *lon = p->lon0; return 0; }
+        q = north * (qp - (rho / p->a) * (rho / p->a));
+        *lat = phi_from_q(q, e) * RAD2DEG;
+        *lon = p->lon0 + atan2(X, -north * Y) * RAD2DEG;
+    } else {
+        double beta1 = asin(clamp1(conic_q(phi1, e) / qp));
+        double sb1 = sin(beta1), cb1 = cos(beta1);
+        double dd, rho, ce, q;
+
+        if (fabs(cb1) < 1e-12) return -1;
+        dd = p->a * conic_m(phi1, e2) / (rq * cb1);
+        rho = sqrt((X / dd) * (X / dd) + (dd * Y) * (dd * Y));
+        if (rho < 1e-12) { *lat = p->lat0; *lon = p->lon0; return 0; }
+        ce = 2.0 * asin(clamp1(rho / (2.0 * rq)));
+        q = qp * (cos(ce) * sb1 + (dd * Y * sin(ce) * cb1) / rho);
+        *lat = phi_from_q(q, e) * RAD2DEG;
+        *lon = p->lon0 +
+               atan2(X * sin(ce),
+                     dd * rho * cb1 * cos(ce) - dd * dd * Y * sb1 * sin(ce)) *
+                   RAD2DEG;
+    }
+    while (*lon > 180.0) *lon -= 360.0;
+    while (*lon < -180.0) *lon += 360.0;
+    return 0;
+}
+
+/* ------------------------------------------------------ Cassini-Soldner */
+
+/* Snyder pp. 94-95.  A transverse cylinder touching a meridian with
+ * distances true along it -- the grid a great many colonial and pre-war
+ * national surveys were computed on, which is exactly the historic data
+ * this breadth is for.  Accurate within a few degrees of the central
+ * meridian and no further, which is what it was always used within.
+ */
+static int cass_forward(const sc_proj *p, double lon, double lat,
+                        double *x, double *y)
+{
+    double e2 = 2.0 * p->f - p->f * p->f;
+    double ep2 = e2 / (1.0 - e2);
+    double phi = lat * DEG2RAD, dlon = lon - p->lon0;
+    double sp, cp, tp, N, T, C, A, A2, M0;
+
+    if (lat > 89.9999 || lat < -89.9999) return -1;
+    while (dlon > 180.0) dlon -= 360.0;
+    while (dlon < -180.0) dlon += 360.0;
+
+    sp = sin(phi); cp = cos(phi); tp = tan(phi);
+    N = p->a / sqrt(1.0 - e2 * sp * sp);
+    T = tp * tp;
+    C = ep2 * cp * cp;
+    A = dlon * DEG2RAD * cp;
+    A2 = A * A;
+    M0 = meridian_arc(p->lat0 * DEG2RAD, p->a, e2);
+
+    *x = p->x0 + N * (A - T * A * A2 / 6.0 -
+                      (8.0 - T + 8.0 * C) * T * A * A2 * A2 / 120.0);
+    *y = p->y0 + meridian_arc(phi, p->a, e2) - M0 +
+         N * tp * (A2 / 2.0 + (5.0 - T + 6.0 * C) * A2 * A2 / 24.0);
+    return 0;
+}
+
+static int cass_inverse(const sc_proj *p, double x, double y,
+                        double *lon, double *lat)
+{
+    double e2 = 2.0 * p->f - p->f * p->f;
+    double ep2 = e2 / (1.0 - e2);
+    double M0 = meridian_arc(p->lat0 * DEG2RAD, p->a, e2);
+    double phi1 = footpoint_lat(M0 + (y - p->y0), p->a, e2);
+    double sp = sin(phi1), cp = cos(phi1), tp = tan(phi1);
+    double T1, N1, R1, D, D2;
+
+    (void)ep2;
+    if (fabs(cp) < 1e-12) {                  /* at the pole, on the meridian */
+        *lat = phi1 * RAD2DEG;
+        *lon = p->lon0;
+        return 0;
+    }
+    T1 = tp * tp;
+    N1 = p->a / sqrt(1.0 - e2 * sp * sp);
+    R1 = p->a * (1.0 - e2) / pow(1.0 - e2 * sp * sp, 1.5);
+    D = (x - p->x0) / N1;
+    D2 = D * D;
+
+    *lat = (phi1 - (N1 * tp / R1) *
+                       (D2 / 2.0 - (1.0 + 3.0 * T1) * D2 * D2 / 24.0)) *
+           RAD2DEG;
+    *lon = p->lon0 +
+           ((D - T1 * D * D2 / 3.0 +
+             (1.0 + 3.0 * T1) * T1 * D * D2 * D2 / 15.0) / cp) * RAD2DEG;
+    return 0;
+}
+
+/* ------------------------------------------- equidistant cylindrical */
+
+/* Plate Carree and its scaled relatives.  PROJ treats this one as spherical
+   even when an ellipsoid is named, using the semi-major axis as the radius,
+   and the checked references follow PROJ -- so this does too.  Saying which
+   convention is in force matters more than which one is chosen: a viewer
+   that disagreed with the tool everybody reproject with would be wrong in
+   the only way that counts. */
+static int eqc_forward(const sc_proj *p, double lon, double lat,
+                       double *x, double *y)
+{
+    double dlon = lon - p->lon0;
+
+    while (dlon > 180.0) dlon -= 360.0;
+    while (dlon < -180.0) dlon += 360.0;
+    *x = p->x0 + p->a * dlon * DEG2RAD * cos(p->lat1 * DEG2RAD);
+    *y = p->y0 + p->a * lat * DEG2RAD;
+    return 0;
+}
+
+static int eqc_inverse(const sc_proj *p, double x, double y,
+                       double *lon, double *lat)
+{
+    double c = cos(p->lat1 * DEG2RAD);
+
+    if (fabs(c) < 1e-12) return -1;
+    *lon = p->lon0 + (x - p->x0) / (p->a * c) * RAD2DEG;
+    *lat = (y - p->y0) / p->a * RAD2DEG;
+    return 0;
+}
+
+/* ----------------------------------------------------------- sinusoidal */
+
+/* Equal area, and the grid the MODIS land products are tiled on -- which is
+   how a good deal of satellite-derived data arrives beside a survey. */
+static int sinu_forward(const sc_proj *p, double lon, double lat,
+                        double *x, double *y)
+{
+    double e2 = 2.0 * p->f - p->f * p->f;
+    double phi = lat * DEG2RAD, dlon = lon - p->lon0;
+
+    while (dlon > 180.0) dlon -= 360.0;
+    while (dlon < -180.0) dlon += 360.0;
+    *x = p->x0 + p->a * dlon * DEG2RAD * conic_m(phi, e2);
+    *y = p->y0 + meridian_arc(phi, p->a, e2);
+    return 0;
+}
+
+static int sinu_inverse(const sc_proj *p, double x, double y,
+                        double *lon, double *lat)
+{
+    double e2 = 2.0 * p->f - p->f * p->f;
+    double phi = footpoint_lat(y - p->y0, p->a, e2);
+    double m = conic_m(phi, e2);
+
+    if (fabs(m) < 1e-12) {                   /* a pole: one point, no width */
+        *lat = phi * RAD2DEG;
+        *lon = p->lon0;
+        return 0;
+    }
+    *lat = phi * RAD2DEG;
+    *lon = p->lon0 + (x - p->x0) / (p->a * m) * RAD2DEG;
+    return 0;
+}
+
+/* ------------------------------------------- oblique stereographic (double) */
+
+/* EPSG Guidance Note 7-2, method 9809: the ellipsoid is carried to a
+ * conformal sphere first and the sphere is then projected -- Schreiber's
+ * double projection, which is not the same thing as the ellipsoidal
+ * stereographic above and gives different coordinates for the same place.
+ * PROJ spells the two apart as `sterea` and `stere`, and so does this.
+ *
+ * Dutch RD (EPSG:28992) is the reason: a national grid a great deal of
+ * European data is delivered in, and one that is silently a hundred metres
+ * out if the wrong stereographic is used.
+ */
+typedef struct { double r, n, c, chi0, sinchi0, coschi0; } sterea_c;
+
+static void sterea_setup(const sc_proj *p, sterea_c *k)
+{
+    double e2 = 2.0 * p->f - p->f * p->f, e = sqrt(e2);
+    double phi0 = p->lat0 * DEG2RAD, s0 = sin(phi0);
+    double d = 1.0 - e2 * s0 * s0;
+    double rho0 = p->a * (1.0 - e2) / (d * sqrt(d));
+    double nu0 = p->a / sqrt(d);
+    double s1, s2, w1, sinchi0, w2;
+
+    k->r = sqrt(rho0 * nu0);
+    k->n = sqrt(1.0 + (e2 * pow(cos(phi0), 4.0)) / (1.0 - e2));
+    s1 = (1.0 + s0) / (1.0 - s0);
+    s2 = (1.0 - e * s0) / (1.0 + e * s0);
+    w1 = pow(s1 * pow(s2, e), k->n);
+    sinchi0 = (w1 - 1.0) / (w1 + 1.0);
+    k->c = (k->n + s0) * (1.0 - sinchi0) / ((k->n - s0) * (1.0 + sinchi0));
+    w2 = k->c * w1;
+    k->chi0 = asin(clamp1((w2 - 1.0) / (w2 + 1.0)));
+    k->sinchi0 = sin(k->chi0);
+    k->coschi0 = cos(k->chi0);
+}
+
+static int sterea_forward(const sc_proj *p, double lon, double lat,
+                          double *x, double *y)
+{
+    double e = sqrt(2.0 * p->f - p->f * p->f);
+    double phi = lat * DEG2RAD, sp = sin(phi);
+    sterea_c k;
+    double sa, sb, w, chi, dlam, b;
+
+    if (lat > 89.9999 || lat < -89.9999) return -1;
+    sterea_setup(p, &k);
+    sa = (1.0 + sp) / (1.0 - sp);
+    sb = (1.0 - e * sp) / (1.0 + e * sp);
+    w = k.c * pow(sa * pow(sb, e), k.n);
+    chi = asin(clamp1((w - 1.0) / (w + 1.0)));
+    dlam = lon - p->lon0;
+    while (dlam > 180.0) dlam -= 360.0;
+    while (dlam < -180.0) dlam += 360.0;
+    dlam = k.n * dlam * DEG2RAD;
+
+    b = 1.0 + sin(chi) * k.sinchi0 + cos(chi) * k.coschi0 * cos(dlam);
+    if (fabs(b) < 1e-12) return -1;
+    *x = p->x0 + 2.0 * k.r * p->k0 * cos(chi) * sin(dlam) / b;
+    *y = p->y0 + 2.0 * k.r * p->k0 *
+                     (sin(chi) * k.coschi0 - cos(chi) * k.sinchi0 * cos(dlam)) /
+                     b;
+    return 0;
+}
+
+static int sterea_inverse(const sc_proj *p, double x, double y,
+                          double *lon, double *lat)
+{
+    double e = sqrt(2.0 * p->f - p->f * p->f);
+    sterea_c k;
+    double g, h, X, Y, i, j, chi, lam, psi, phi;
+    int    it;
+
+    sterea_setup(p, &k);
+    X = x - p->x0;
+    Y = y - p->y0;
+    g = 2.0 * k.r * p->k0 * tan(PI / 4.0 - k.chi0 / 2.0);
+    h = 4.0 * k.r * p->k0 * tan(k.chi0) + g;
+    i = atan2(X, h + Y);
+    j = atan2(X, g - Y) - i;
+    chi = k.chi0 + 2.0 * atan((Y - X * tan(j / 2.0)) / (2.0 * k.r * p->k0));
+    lam = j + 2.0 * i;
+
+    /* The isometric latitude on the conformal sphere, carried back to the
+       ellipsoid by the same iteration every conformal method here uses. */
+    psi = 0.5 * log((1.0 + sin(chi)) / (k.c * (1.0 - sin(chi)))) / k.n;
+    phi = 2.0 * atan(exp(psi)) - PI / 2.0;
+    for (it = 0; it < 12; it++) {
+        double sp = sin(phi);
+        double next = 2.0 * atan(exp(psi) *
+                                 pow((1.0 + e * sp) / (1.0 - e * sp), e / 2.0)) -
+                      PI / 2.0;
+        if (fabs(next - phi) < 1e-13) { phi = next; break; }
+        phi = next;
+    }
+    *lat = phi * RAD2DEG;
+    *lon = p->lon0 + lam / k.n * RAD2DEG;
+    while (*lon > 180.0) *lon -= 360.0;
+    while (*lon < -180.0) *lon += 360.0;
+    return 0;
+}
+
+/* --------------------------------------------- Hotine oblique Mercator */
+
+/* Snyder pp. 72-74, the azimuth form.  A Mercator whose cylinder touches
+ * along a great circle at an angle rather than along the equator or a
+ * meridian -- which is the right shape for a country, a province or a
+ * survey laid out on a diagonal.
+ *
+ * The reason this is here and not deferred: Alaska zone 1 is one of these
+ * (EPSG:26731 and 26931), and so are the Malaysian RSO grids and Michigan.
+ * A survey flown over southeast Alaska has nowhere else to be.
+ *
+ * Two variants differ only in where u is measured from -- the equator of
+ * the aposphere, or the projection centre -- which is a constant offset,
+ * and which of the two a file means is not guessable from the parameters.
+ * PROJ spells it `+no_uoff`; it is carried rather than assumed.
+ */
+typedef struct {
+    double b, aa, e_big, g, gamma0, lam0, uc;
+} hotine;
+
+static int hotine_setup(const sc_proj *p, hotine *k)
+{
+    double e2 = 2.0 * p->f - p->f * p->f, e = sqrt(e2);
+    double phic = p->lat0 * DEG2RAD;
+    double sc = sin(phic), cc = cos(phic);
+    double d, d2, f_big, t0, sgn;
+
+    if (fabs(cc) < 1e-12) return -1;         /* a pole has no initial line */
+    k->b = sqrt(1.0 + (e2 * pow(cc, 4.0)) / (1.0 - e2));
+    k->aa = p->a * k->b * p->k0 * sqrt(1.0 - e2) / (1.0 - e2 * sc * sc);
+    t0 = conic_t(phic, e);
+    if (t0 <= 0.0) return -1;
+    d = k->b * sqrt(1.0 - e2) / (cc * sqrt(1.0 - e2 * sc * sc));
+    d2 = d * d < 1.0 ? 1.0 : d * d;          /* Snyder: D squared is >= 1 */
+    sgn = phic < 0.0 ? -1.0 : 1.0;
+    f_big = d + sqrt(d2 - 1.0) * sgn;
+    k->e_big = f_big * pow(t0, k->b);
+    k->g = (f_big - 1.0 / f_big) / 2.0;
+    k->gamma0 = asin(clamp1(sin(p->alpha * DEG2RAD) / d));
+    k->lam0 = p->lon0 * DEG2RAD -
+              asin(clamp1(k->g * tan(k->gamma0))) / k->b;
+    /* Where the projection centre falls along the initial line, which is
+       the offset the second variant measures u from. */
+    if (fabs(cos(p->alpha * DEG2RAD)) < 1e-12)
+        k->uc = k->aa * (p->lon0 * DEG2RAD - k->lam0);
+    else
+        k->uc = (k->aa / k->b) *
+                atan(sqrt(d2 - 1.0) / cos(p->alpha * DEG2RAD)) * sgn;
+    return 0;
+}
+
+static int omerc_forward(const sc_proj *p, double lon, double lat,
+                         double *x, double *y)
+{
+    double e = sqrt(2.0 * p->f - p->f * p->f);
+    hotine k;
+    double t, q, s, tt, v, u, uu, dlam, gam = p->gamma * DEG2RAD;
+
+    if (hotine_setup(p, &k) != 0) return -1;
+    /* The poles are a single point on the initial line and no raster has
+       one; refused rather than given the limiting form nobody would read. */
+    if (fabs(fabs(lat) - 90.0) < 1e-9) return -1;
+    t = conic_t(lat * DEG2RAD, e);
+    if (t <= 0.0) return -1;
+    q = k.e_big / pow(t, k.b);
+    s = (q - 1.0 / q) / 2.0;
+    tt = (q + 1.0 / q) / 2.0;
+    dlam = lon * DEG2RAD - k.lam0;
+    while (dlam > PI) dlam -= 2.0 * PI;
+    while (dlam < -PI) dlam += 2.0 * PI;
+    v = sin(k.b * dlam);
+    uu = (-v * cos(k.gamma0) + s * sin(k.gamma0)) / tt;
+    if (fabs(fabs(uu) - 1.0) < 1e-12) return -1;
+    {
+        double vv = k.aa * log((1.0 - uu) / (1.0 + uu)) / (2.0 * k.b);
+        double num = s * cos(k.gamma0) + v * sin(k.gamma0);
+        double den = cos(k.b * dlam);
+
+        /* Variant A measures u from the aposphere's equator; variant B
+           from the projection centre, which is that constant further on. */
+        u = (k.aa / k.b) * atan2(num, den);
+        if (p->centre_offset) u -= (p->lat0 < 0.0 ? -k.uc : k.uc);
+        *x = p->x0 + vv * cos(gam) + u * sin(gam);
+        *y = p->y0 + u * cos(gam) - vv * sin(gam);
+    }
+    return 0;
+}
+
+static int omerc_inverse(const sc_proj *p, double x, double y,
+                         double *lon, double *lat)
+{
+    double e = sqrt(2.0 * p->f - p->f * p->f);
+    hotine k;
+    double gam = p->gamma * DEG2RAD;
+    double X, Y, v, u, q, s, t_big, vv, uu, t;
+
+    if (hotine_setup(p, &k) != 0) return -1;
+    X = x - p->x0;
+    Y = y - p->y0;
+    v = X * cos(gam) - Y * sin(gam);
+    u = Y * cos(gam) + X * sin(gam);
+    if (p->centre_offset) u += (p->lat0 < 0.0 ? -k.uc : k.uc);
+
+    q = exp(-k.b * v / k.aa);
+    s = (q - 1.0 / q) / 2.0;
+    t_big = (q + 1.0 / q) / 2.0;
+    vv = sin(k.b * u / k.aa);
+    uu = (vv * cos(k.gamma0) + s * sin(k.gamma0)) / t_big;
+    if (fabs(fabs(uu) - 1.0) < 1e-12) return -1;
+    t = pow(k.e_big / sqrt((1.0 + uu) / (1.0 - uu)), 1.0 / k.b);
+    *lat = phi_from_t(t, e) * RAD2DEG;
+    *lon = (k.lam0 -
+            atan2(s * cos(k.gamma0) - vv * sin(k.gamma0),
+                  cos(k.b * u / k.aa)) / k.b) * RAD2DEG;
+    while (*lon > 180.0) *lon -= 360.0;
+    while (*lon < -180.0) *lon += 360.0;
+    return 0;
+}
+
+/* ------------------------------------------------ Swiss oblique Mercator */
+
+/* Rosenmund's double projection, which is not Hotine's: the ellipsoid goes
+ * to a conformal sphere and the sphere is rotated so the oblique equator
+ * passes through the origin.  EPSG method 9814.  Switzerland (EPSG:21781
+ * and 2056) and a few neighbours are defined this way, and PROJ spells it
+ * `somerc` rather than `omerc` for exactly that reason.
+ */
+typedef struct { double r, alpha, b0, kk; } somerc_c;
+
+static void somerc_setup(const sc_proj *p, somerc_c *k)
+{
+    double e2 = 2.0 * p->f - p->f * p->f, e = sqrt(e2);
+    double phi0 = p->lat0 * DEG2RAD, s0 = sin(phi0);
+    double d = 1.0 - e2 * s0 * s0;
+
+    k->r = p->a * sqrt(1.0 - e2) / d;
+    k->alpha = sqrt(1.0 + (e2 * pow(cos(phi0), 4.0)) / (1.0 - e2));
+    k->b0 = asin(clamp1(s0 / k->alpha));
+    k->kk = log(tan(PI / 4.0 + k->b0 / 2.0)) -
+            k->alpha * log(tan(PI / 4.0 + phi0 / 2.0)) +
+            k->alpha * e / 2.0 * log((1.0 + e * s0) / (1.0 - e * s0));
+}
+
+static int somerc_forward(const sc_proj *p, double lon, double lat,
+                          double *x, double *y)
+{
+    double e = sqrt(2.0 * p->f - p->f * p->f);
+    somerc_c k;
+    double phi = lat * DEG2RAD, sp = sin(phi);
+    double ss, b, l, sb, cb, lb, bb, dlon;
+
+    if (lat > 89.9999 || lat < -89.9999) return -1;
+    somerc_setup(p, &k);
+    ss = k.alpha * log(tan(PI / 4.0 + phi / 2.0)) -
+         k.alpha * e / 2.0 * log((1.0 + e * sp) / (1.0 - e * sp)) + k.kk;
+    b = 2.0 * (atan(exp(ss)) - PI / 4.0);
+    dlon = lon - p->lon0;
+    while (dlon > 180.0) dlon -= 360.0;
+    while (dlon < -180.0) dlon += 360.0;
+    l = k.alpha * dlon * DEG2RAD;
+
+    sb = sin(b);
+    cb = cos(b);
+    bb = asin(clamp1(cos(k.b0) * sb - sin(k.b0) * cb * cos(l)));
+    lb = atan2(sin(l) * cb, cos(k.b0) * cb * cos(l) + sin(k.b0) * sb);
+
+    *x = p->x0 + k.r * lb;
+    *y = p->y0 + k.r * 0.5 * log((1.0 + sin(bb)) / (1.0 - sin(bb)));
+    return 0;
+}
+
+static int somerc_inverse(const sc_proj *p, double x, double y,
+                          double *lon, double *lat)
+{
+    double e = sqrt(2.0 * p->f - p->f * p->f);
+    somerc_c k;
+    double lb, bb, sb2, b, l, ss, phi;
+    int    it;
+
+    somerc_setup(p, &k);
+    lb = (x - p->x0) / k.r;
+    bb = 2.0 * (atan(exp((y - p->y0) / k.r)) - PI / 4.0);
+
+    sb2 = sin(bb);
+    b = asin(clamp1(cos(k.b0) * sb2 + sin(k.b0) * cos(bb) * cos(lb)));
+    l = atan2(sin(lb) * cos(bb),
+              cos(k.b0) * cos(bb) * cos(lb) - sin(k.b0) * sb2);
+
+    ss = log(tan(PI / 4.0 + b / 2.0));
+    phi = 2.0 * atan(exp((ss - k.kk) / k.alpha)) - PI / 2.0;
+    for (it = 0; it < 12; it++) {
+        double sp = sin(phi);
+        double next = 2.0 * atan(exp((ss - k.kk) / k.alpha +
+                                     e * log(tan(PI / 4.0 + asin(e * sp) / 2.0)))) -
+                      PI / 2.0;
+        if (fabs(next - phi) < 1e-13) { phi = next; break; }
+        phi = next;
+    }
+    *lat = phi * RAD2DEG;
+    *lon = p->lon0 + l / k.alpha * RAD2DEG;
+    while (*lon > 180.0) *lon -= 360.0;
+    while (*lon < -180.0) *lon += 360.0;
+    return 0;
+}
+
+/* --------------------------------------------- cylindrical equal area */
+
+/* Snyder pp. 76-85.  Lambert's cylindrical equal area with a standard
+   parallel, which is what the global EASE-Grid (EPSG:6933) is on -- the
+   grid a great deal of gridded global geophysical and cryospheric data is
+   published on.  The same authalic quantity as Albers and the Lambert
+   azimuthal, so it costs two short functions and no new mathematics. */
+static int cea_forward(const sc_proj *p, double lon, double lat,
+                       double *x, double *y)
+{
+    double e2 = 2.0 * p->f - p->f * p->f, e = sqrt(e2);
+    double k = conic_m(p->lat1 * DEG2RAD, e2);
+    double dlon = lon - p->lon0;
+
+    if (fabs(k) < 1e-12) return -1;
+    while (dlon > 180.0) dlon -= 360.0;
+    while (dlon < -180.0) dlon += 360.0;
+    *x = p->x0 + p->a * k * dlon * DEG2RAD;
+    *y = p->y0 + p->a * conic_q(lat * DEG2RAD, e) / (2.0 * k);
+    return 0;
+}
+
+static int cea_inverse(const sc_proj *p, double x, double y,
+                       double *lon, double *lat)
+{
+    double e2 = 2.0 * p->f - p->f * p->f, e = sqrt(e2);
+    double k = conic_m(p->lat1 * DEG2RAD, e2);
+
+    if (fabs(k) < 1e-12) return -1;
+    *lat = phi_from_q(2.0 * (y - p->y0) * k / p->a, e) * RAD2DEG;
+    *lon = p->lon0 + (x - p->x0) / (p->a * k) * RAD2DEG;
     return 0;
 }
 
@@ -480,15 +1796,52 @@ static int wm_inverse(const sc_proj *p, double x, double y,
 
 /* ------------------------------------------------------------------ api */
 
+/* The file's own coordinates to metres on the projection plane.
+ *
+   Two things stand between them and are easy to forget because most data
+   needs neither.  A good deal of American survey data is gridded in US
+   survey feet, and the geotransform is in the file's units, so a readout
+   without the scale is out by a factor of three.  And the South African Lo
+   belts and a few other national grids run their axes west and south, so a
+   reading without the reversal is in the right place mirrored twice. */
+static void to_plane(const sc_proj *p, double *x, double *y)
+{
+    double u = p->unit > 0.0 ? p->unit : 1.0;
+
+    *x *= u;
+    *y *= u;
+    if (p->south_orientated) { *x = -*x; *y = -*y; }
+}
+
+static void from_plane(const sc_proj *p, double *x, double *y)
+{
+    double u = p->unit > 0.0 ? p->unit : 1.0;
+
+    if (p->south_orientated) { *x = -*x; *y = -*y; }
+    *x /= u;
+    *y /= u;
+}
+
 int sc_proj_to_lonlat(const sc_proj *p, double x, double y,
                       double *lon, double *lat)
 {
+    if (p->kind == SC_PROJ_LATLON) { *lon = x; *lat = y; return 0; }
+    to_plane(p, &x, &y);
     switch (p->kind) {
-    case SC_PROJ_LATLON:  *lon = x; *lat = y; return 0;
     case SC_PROJ_TM:      return tm_inverse(p, x, y, lon, lat);
     case SC_PROJ_LCC:
     case SC_PROJ_AEA:     return conic_inverse(p, x, y, lon, lat);
     case SC_PROJ_WEBMERC: return wm_inverse(p, x, y, lon, lat);
+    case SC_PROJ_MERC:    return merc_inverse(p, x, y, lon, lat);
+    case SC_PROJ_STEREO:  return stereo_inverse(p, x, y, lon, lat);
+    case SC_PROJ_STEREA:  return sterea_inverse(p, x, y, lon, lat);
+    case SC_PROJ_LAEA:    return laea_inverse(p, x, y, lon, lat);
+    case SC_PROJ_CASS:    return cass_inverse(p, x, y, lon, lat);
+    case SC_PROJ_EQC:     return eqc_inverse(p, x, y, lon, lat);
+    case SC_PROJ_SINU:    return sinu_inverse(p, x, y, lon, lat);
+    case SC_PROJ_CEA:     return cea_inverse(p, x, y, lon, lat);
+    case SC_PROJ_OMERC:   return omerc_inverse(p, x, y, lon, lat);
+    case SC_PROJ_SOMERC:  return somerc_inverse(p, x, y, lon, lat);
     default:              return -1;
     }
 }
@@ -496,14 +1849,28 @@ int sc_proj_to_lonlat(const sc_proj *p, double x, double y,
 int sc_proj_from_lonlat(const sc_proj *p, double lon, double lat,
                         double *x, double *y)
 {
+    int rc;
+
+    if (p->kind == SC_PROJ_LATLON) { *x = lon; *y = lat; return 0; }
     switch (p->kind) {
-    case SC_PROJ_LATLON:  *x = lon; *y = lat; return 0;
-    case SC_PROJ_TM:      return tm_forward(p, lon, lat, x, y);
+    case SC_PROJ_TM:      rc = tm_forward(p, lon, lat, x, y); break;
     case SC_PROJ_LCC:
-    case SC_PROJ_AEA:     return conic_forward(p, lon, lat, x, y);
-    case SC_PROJ_WEBMERC: return wm_forward(p, lon, lat, x, y);
+    case SC_PROJ_AEA:     rc = conic_forward(p, lon, lat, x, y); break;
+    case SC_PROJ_WEBMERC: rc = wm_forward(p, lon, lat, x, y); break;
+    case SC_PROJ_MERC:    rc = merc_forward(p, lon, lat, x, y); break;
+    case SC_PROJ_STEREO:  rc = stereo_forward(p, lon, lat, x, y); break;
+    case SC_PROJ_STEREA:  rc = sterea_forward(p, lon, lat, x, y); break;
+    case SC_PROJ_LAEA:    rc = laea_forward(p, lon, lat, x, y); break;
+    case SC_PROJ_CASS:    rc = cass_forward(p, lon, lat, x, y); break;
+    case SC_PROJ_EQC:     rc = eqc_forward(p, lon, lat, x, y); break;
+    case SC_PROJ_SINU:    rc = sinu_forward(p, lon, lat, x, y); break;
+    case SC_PROJ_CEA:     rc = cea_forward(p, lon, lat, x, y); break;
+    case SC_PROJ_OMERC:   rc = omerc_forward(p, lon, lat, x, y); break;
+    case SC_PROJ_SOMERC:  rc = somerc_forward(p, lon, lat, x, y); break;
     default:              return -1;
     }
+    if (rc == 0) from_plane(p, x, y);
+    return rc;
 }
 
 int sc_proj_parse_lonlat(const char *s, double *lon, double *lat)

@@ -1,27 +1,51 @@
 /* proj.h -- the projections a raster viewer actually needs.
  *
- * Deliberately not PROJ.  This covers the coordinate systems gridded
- * geophysical data is delivered in -- geographic degrees, a transverse
- * Mercator zone, and Web Mercator -- and says plainly when it does not
- * recognise one.  The point is not to transform data; the raster stays in the
- * grid it was written in.  The point is to be able to read a position off the
- * screen in a system somebody else can use.
+ * Deliberately not PROJ.  The point is not to transform data: the raster
+ * stays in the grid it was written in, and nothing here ever writes one.
+ * The point is to read a position off the screen in a system somebody else
+ * can use, and to say plainly when that cannot be done rather than to
+ * invent a coordinate.
  *
- * The mathematics is Snyder's series, which holds to a few millimetres inside
- * a UTM zone.  That is far below the pixel size of any survey and far below
- * the accuracy of the data itself; a viewer that needed better than that would
- * be the wrong place to notice.
+ * Breadth is the goal all the same, because a survey flown in 1974 is as
+ * worth looking at as one flown last year and arrives in whatever grid its
+ * country used then.  So the list below is long, and every method on it
+ * earns its place by being one that gridded geophysical data actually
+ * arrives in.  What is deliberately absent is everything PROJ is for:
+ * datum shifts, grid-based transformations, vertical systems, and any
+ * notion that two systems can be converted into one another to survey
+ * accuracy.  Positions here are read to the metre through the ellipsoid
+ * the file names, and a datum shift of a hundred metres is not applied and
+ * not pretended away -- :h limits says so where a user can read it.
+ *
+ * The mathematics is Snyder (USGS Professional Paper 1395) throughout, with
+ * the EPSG Guidance Note 7-2 formulation where Snyder has no ellipsoidal
+ * form.  It holds to a few millimetres inside a zone, which is far below
+ * the pixel size of any survey and far below the accuracy of the data
+ * itself; a viewer that needed better than that would be the wrong place to
+ * notice.  Every method is checked against PROJ at points spread across its
+ * useful area, because projection code is the kind that runs, produces
+ * numbers, and is wrong in a way nobody sees.
  */
 #ifndef SC_PROJ_H
 #define SC_PROJ_H
 
 typedef enum {
-    SC_PROJ_NONE = 0,   /* not recognised: say so rather than guess */
-    SC_PROJ_LATLON,     /* geographic, degrees                      */
-    SC_PROJ_TM,         /* transverse Mercator; UTM is one setting  */
-    SC_PROJ_WEBMERC,    /* spherical Mercator, as the web uses it   */
-    SC_PROJ_LCC,        /* Lambert conformal conic, two parallels   */
-    SC_PROJ_AEA         /* Albers equal area, two parallels         */
+    SC_PROJ_NONE = 0,   /* not recognised: say so rather than guess  */
+    SC_PROJ_LATLON,     /* geographic, degrees                       */
+    SC_PROJ_TM,         /* transverse Mercator; UTM is one setting   */
+    SC_PROJ_WEBMERC,    /* spherical Mercator, as the web uses it    */
+    SC_PROJ_LCC,        /* Lambert conformal conic, one or two SPs   */
+    SC_PROJ_AEA,        /* Albers equal area, two parallels          */
+    SC_PROJ_MERC,       /* Mercator on the ellipsoid, 1SP or 2SP     */
+    SC_PROJ_STEREO,     /* stereographic: polar, oblique, equatorial */
+    SC_PROJ_STEREA,     /* oblique stereographic (Schreiber double)  */
+    SC_PROJ_LAEA,       /* Lambert azimuthal equal area              */
+    SC_PROJ_CASS,       /* Cassini-Soldner                           */
+    SC_PROJ_EQC,        /* equidistant cylindrical; Plate Carree     */
+    SC_PROJ_SINU,       /* sinusoidal                                */
+    SC_PROJ_CEA,        /* cylindrical equal area; EASE-Grid global  */
+    SC_PROJ_OMERC,      /* Hotine oblique Mercator                   */
+    SC_PROJ_SOMERC      /* Swiss oblique Mercator                    */
 } sc_proj_kind;
 
 typedef struct {
@@ -32,8 +56,24 @@ typedef struct {
     double lat1, lat2;  /* standard parallels, for the conics        */
     double k0;          /* scale factor on the central meridian      */
     double x0, y0;      /* false easting and northing                */
+    double alpha;       /* azimuth of the centre line, oblique only  */
+    double gamma;       /* angle from which the grid is rectified    */
+    /* Metres per coordinate unit.  A good deal of American survey data is
+       gridded in US survey feet, and the geotransform is in the file's own
+       units, so the readout is wrong by a factor of three without this.
+       Zero reads as one, so a caller that does not know may leave it. */
+    double unit;
+    /* The axes run west and south, which is how the South African Lo belts
+       and a few other national grids are defined.  Not a curiosity: it is
+       what a Witwatersrand or Bushveld survey arrives in. */
+    int    south_orientated;
+    /* Which of the two oblique Mercator variants: u measured from the
+       projection centre rather than from the aposphere's equator.  A
+       constant offset, and not guessable from the other parameters, so it
+       is carried rather than assumed.  PROJ spells it `+no_uoff`. */
+    int    centre_offset;
     int    epsg;
-    char   name[40];    /* "UTM 56S", "WGS 84", for the status line  */
+    char   name[48];    /* "UTM 56S", "WGS 84", for the status line  */
 } sc_proj;
 
 /* Builds a projection from parameters rather than from a code, which is what
@@ -45,12 +85,36 @@ int sc_proj_set(sc_proj *p, sc_proj_kind kind, double a, double f,
                 double lon0, double lat0, double lat1, double lat2,
                 double k0, double x0, double y0, const char *name);
 
+/* The oblique Mercators need two angles the others have no use for, and
+   threading them through the call above would put two more zeroes at every
+   one of its sites.  Both are degrees; gamma defaults to alpha when it is
+   given as zero, which is what a file that names only an azimuth means. */
+int sc_proj_set_oblique(sc_proj *p, sc_proj_kind kind, double a, double f,
+                        double lonc, double latc, double alpha, double gamma,
+                        double k0, double x0, double y0, const char *name);
+
 /* Recognises an EPSG code, or a "EPSG:nnnn" string.  Returns 0 on success and
    -1 when the code is not one of the ones handled, in which case p->kind is
    SC_PROJ_NONE and the caller should say the system is unknown rather than
    pretend a coordinate means something. */
 int sc_proj_from_epsg(sc_proj *p, int epsg);
 int sc_proj_from_crs(sc_proj *p, const char *crs);
+
+/* Builds a projection from a description rather than a code.  A code names
+   a system; a description spells it out, and the second is the difference
+   between knowing a few hundred systems and knowing any system a file can
+   describe -- which is what historic survey data needs, since a grid flown
+   in 1968 arrives with parameters and no code at all.
+
+   `sc_proj_from_proj4` reads the PROJ string GDAL and Geosoft write into
+   sidecars; `sc_proj_from_wkt` reads the WKT an ESRI .prj and a GeoTIFF
+   citation carry.  `name` is what to call it on the status line, and may be
+   NULL -- the WKT reader takes the name out of the text.  Both return 0 on
+   success and -1 when the method is not one this transforms, leaving
+   p->kind as SC_PROJ_NONE so the caller says so rather than inventing a
+   coordinate. */
+int sc_proj_from_proj4(sc_proj *p, const char *s, const char *name);
+int sc_proj_from_wkt(sc_proj *p, const char *wkt);
 
 /* Projected coordinates to geographic degrees, and back.  Return 0 on
    success.  Both are exact inverses of one another to the accuracy of the

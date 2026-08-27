@@ -16,6 +16,8 @@
  */
 #include "data/shp.h"
 
+#include "geo/proj.h"
+
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -262,6 +264,14 @@ static void read_prj(const char *path, sc_vector *v)
                          (int)(e - q - 1), q + 1);
         }
     }
+    /* And the parameters, which are what actually place a reading.  A .prj
+       written by ESRI routinely carries no AUTHORITY at all -- the name and
+       the numbers and nothing to look up -- so taking only the code meant a
+       survey whose system was fully described sat there described and
+       unplaceable.  The reader prefers the code itself when there is one,
+       so this is not a second answer competing with the first. */
+    if (sc_proj_from_wkt(&v->proj, (const char *)wkt) == 0)
+        v->has_proj = 1;
     free(wkt);
 }
 

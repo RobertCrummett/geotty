@@ -507,20 +507,38 @@ static const sc_help_topic TOPICS[] = {
 "answered, for a script that needs to know.\n"
 "\n"
 "p switches the position between degrees and the file's own coordinates.\n"
-"It works when the file's coordinate system is one this program knows --\n"
-"UTM and MGA zones, Lambert conformal conic, Albers equal area, Web\n"
-"Mercator and plain longitude/latitude -- and says so plainly when it is\n"
-"not.  The raster is never reprojected: it stays in the grid it was written\n"
-"in, and only the number in the status line is translated.\n"
+"The raster is never reprojected: it stays in the grid it was written in,\n"
+"and only the number in the status line is translated.\n"
 "\n"
-"Knowing the projection is not enough on its own: the file has to say\n"
-"which one in a form that carries its numbers, which means an EPSG code\n"
-"or a GeoTIFF's own projection keys.  A name by itself does not.  A\n"
-"Geosoft .gi carries only a name, so a grid labelled \"NAD83 / *Lambert\n"
-"Conic Conformal (2SP)\" is reported as exactly that by :crs and still\n"
-"cannot be placed in degrees -- the name does not carry the standard\n"
-"parallels the projection is made of.  gdal_translate -a_srs EPSG:NNNN\n"
-"stamps a code on a copy, if you know which one it should be.\n"
+"A survey flown in 1974 is as worth looking at as one flown last year and\n"
+"arrives in whatever grid its country used then, so the list is long.\n"
+"Transverse Mercator -- UTM, MGA, Gauss-Kruger and every national grid\n"
+"built on it -- Lambert conformal conic with one standard parallel or\n"
+"two, Albers, Mercator, the polar and oblique stereographics, Lambert\n"
+"azimuthal and cylindrical equal area, Cassini-Soldner, equidistant\n"
+"cylindrical, sinusoidal, and the Hotine and Swiss oblique Mercators.\n"
+"Six hundred and fifty systems are known by their EPSG code, whole zone\n"
+"families included: every UTM zone on NAD27, ED50, WGS 72, AGD66 and\n"
+"AGD84, every Gauss-Kruger belt, every Japanese and Malaysian zone.\n"
+"\n"
+"A code is not the only way in.  A file that spells its projection out\n"
+"is read from that instead -- GeoTIFF keys, the WKT in an ESRI .prj or\n"
+"in the .xml Geosoft writes beside a grid, or a PROJ string -- which is\n"
+"what data older than the register it would have been listed in needs.\n"
+"Grids in feet, in chains and with their axes running west and south are\n"
+"all read in the units and the direction the file states.\n"
+"\n"
+"What is refused is refused by name.  A projection this does not compute\n"
+"-- Krovak, the New Zealand Map Grid, the polyconics -- opens and draws\n"
+"and says it cannot be placed, and so does a file naming a system without\n"
+"the numbers that make it.  Guessing would produce a coordinate that\n"
+"looks exactly like a right one.  gdal_translate -a_srs EPSG:NNNN stamps\n"
+"a code on a copy, if you know which one it should be.\n"
+"\n"
+"Datums are a separate thing and are not applied  (:h limits).  A\n"
+"position in a 1966 Australian grid is computed on the 1966 ellipsoid and\n"
+"reported there, some two hundred metres from where WGS 84 would put it.\n"
+"cs2cs is what moves between datums.\n"
 "\n"
 "    :crs            what system the file says it is in\n"
 "    :crs latlon     read positions in degrees\n"
@@ -798,7 +816,8 @@ static const sc_help_topic TOPICS[] = {
 "    45s             a count on s sets the bearing instead: from the NE\n"
 "    :hillshade      the same three states; :hil will do\n"
 "    :hil grey       the light alone\n"
-"    :hil az 45      where the light comes from, degrees clockwise from N\n"
+"    :hil az 45      the sun's azimuth: where the light comes from,\n"
+"                    in degrees clockwise from north\n"
 "    :hil alt 30     how high it is above the horizon\n"
 "    :hil z 2        vertical exaggeration; :hil z auto measures one\n"
 "    rv --hillshade survey.rvr\n"
@@ -1674,8 +1693,17 @@ static const sc_help_topic TOPICS[] = {
 "  record number, never a coordinate, however well it correlates with one.\n"
 "\n"
 "  A column that holds one value for a long run of readings and then\n"
-"  another is the line number, and it is what groups the file into flight\n"
-"  lines.  Without one the readings are drawn as loose points.\n"
+"  another is a candidate for the line number, which is what groups the\n"
+"  file into flight lines.  Without one the readings are drawn as loose\n"
+"  points.\n"
+"\n"
+"  It has to group them into something line-shaped, though, or it is a\n"
+"  survey year, a batch or a job number -- all of which repeat the same\n"
+"  way and none of which is a line.  So each run is measured across its\n"
+"  own long axis: a flight line is thin whichever way it was flown, and\n"
+"  a year of gravity stations covers the survey.  A published survey of\n"
+"  168 stations whose Year held three values was drawn as three flight\n"
+"  lines before this, joining stations hundreds of kilometres apart.\n"
 "\n"
 "Every remaining numeric column is a band.  What it decided is in :info and\n"
 "is worth a glance the first time a file is opened:\n"
@@ -2115,6 +2143,17 @@ static const sc_help_topic TOPICS[] = {
 "    gdaldem           slope, aspect, terrain products\n"
 "    cs2cs             transform coordinates\n"
 "    ogr2ogr           vector formats, GeoPackage\n"
+"\n"
+"Datums are the sharpest edge of that.  A position is computed on the\n"
+"ellipsoid the file names and reported there, and no shift between one\n"
+"datum and another is applied -- so a grid on AGD66 reads some two\n"
+"hundred metres from where the same ground reads on WGS 84, and a\n"
+"NAD27 grid about thirty.  That is a real disagreement and it is not\n"
+"rounding.  Doing better needs the shift parameters, the grid files\n"
+"that refine them, and a policy for which of several to use, all of\n"
+"which is what PROJ is; cs2cs is the tool.  Six hundred and fifty\n"
+"systems can be placed on their own ellipsoid  (:h inspect), and none\n"
+"of them is moved onto another.\n"
 "\n"
 "Processing is not here either, and is not planned: levelling and\n"
 "micro-levelling, tie-line adjustment, IGRF and diurnal correction, upward\n"
@@ -2702,9 +2741,11 @@ static const struct { const char *typed, *means; } SYNONYM[] = {
     { "null",      "nodata"  },
     { "novalue",   "nodata"  },
 
-    /* The system the numbers are in.  A geodesist says datum or spheroid
-       where this says coordinate system. */
-    { "datum",     "crs"     },
+    /* The system the numbers are in.  A geodesist says spheroid where this
+       says coordinate system.  "datum" was here too and has been taken out:
+       the manual uses the word itself now, in :h inspect and :h limits,
+       because a datum is a thing this deliberately does not shift and
+       saying so needs the word. */
     { "spheroid",  "crs"     },
     { "geodetic",  "crs"     },
 
@@ -2747,7 +2788,10 @@ static const struct { const char *typed, *means; } SYNONYM[] = {
     /* The overlays, by their cartographic names. */
     { "graticule",    "grid"       },
     { "isoline",      "contour"    },
-    { "azimuth",      "hillshade"  },
+    /* "azimuth" was here and is gone: the hillshade topic spells the word
+       out now rather than only abbreviating it to az, so the search finds
+       the thing itself.  It also finds the azimuthal projections, which is
+       a fair second answer to the same word. */
     { "illumination", "hillshade"  },
 
     /* Where you were, and how two pictures are compared.  A bookmark is

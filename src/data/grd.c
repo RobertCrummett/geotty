@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "geo/proj.h"
 #include "platform/platform.h"
 #include "util/inflate.h"
 #include "util/util.h"
@@ -170,6 +171,73 @@ static int gi_crs(const char *path, char *out, size_t outsz)
         memcpy(out, buf + i + 8, len);
         out[len] = 0;
         ok = 1;
+    }
+    free(buf);
+    return ok;
+}
+
+/* And the parameters, out of the .xml beside the grid.
+ *
+ * The .gi gives a name and no numbers -- it is an OLE compound document and
+ * what is read out of it above is a string, not a projection.  So a grid
+ * said "NAD83 / *Lambert Conic Conformal (2SP)" and could not place a
+ * single coordinate, which is the worst of both: a system named confidently
+ * on the status line and a readout that would not answer in degrees.
+ *
+ * Geosoft writes an ISO 19139 metadata sidecar beside the grid as well, and
+ * that one carries the whole thing as WKT:
+ *
+ *     <gco:CharacterString>PROJCS["Lambert_Conic_Conformal_2SP",
+ *     GEOGCS["GCS_North_American_1983",DATUM[...
+ *
+ * Found by looking for PROJCS and reading to its matching bracket rather
+ * than by parsing XML, for the same reason the .gi is scanned rather than
+ * walked: the thing wanted is unambiguous, and a parser for the container
+ * would be many times the size of what it is used for.  If the text is not
+ * there, or does not name a projection this transforms, nothing is set and
+ * the grid keeps the name the .gi gave it -- which is where this started.
+ *
+ * Fills `p` and returns 1, or returns 0 having touched nothing.
+ */
+static int xml_proj(const char *path, sc_proj *p)
+{
+    enum { XML_MAX = 4 << 20 };
+
+    char     xpath[1024];
+    sc_file *f;
+    int64_t  size;
+    char    *buf;
+    char    *start;
+    size_t   n, i;
+    int      depth = 0, ok = 0;
+
+    if (snprintf(xpath, sizeof xpath, "%s.xml", path) >= (int)sizeof xpath)
+        return 0;
+    f = sc_file_open_read(xpath);
+    if (!f) return 0;
+    size = sc_file_size(f);
+    if (size < 16 || size > XML_MAX) { sc_file_close(f); return 0; }
+    n = (size_t)size;
+    buf = sc_xmalloc(n + 1);
+    if (sc_file_pread(f, buf, n, 0) != 0) {
+        sc_file_close(f);
+        free(buf);
+        return 0;
+    }
+    sc_file_close(f);
+    buf[n] = 0;
+
+    start = strstr(buf, "PROJCS[");
+    if (!start) start = strstr(buf, "GEOGCS[");
+    if (start) {
+        for (i = (size_t)(start - buf); i < n; i++) {
+            if (buf[i] == '[') depth++;
+            else if (buf[i] == ']' && --depth == 0) {
+                buf[i + 1] = 0;
+                ok = sc_proj_from_wkt(p, start) == 0;
+                break;
+            }
+        }
     }
     free(buf);
     return ok;
@@ -533,6 +601,14 @@ sc_raster *sc_grd_open(const char *path, char *err, int errsz)
        unreferenced grid still pans, zooms and reads values. */
     r->crs[0] = 0;
     gi_crs(path, r->crs, sizeof r->crs);
+    /* The .gi names the system; the .xml beside it spells the system out.
+       With both, a Geosoft grid places a coordinate instead of only saying
+       what it would have been placed in. */
+    if (xml_proj(path, &r->proj)) {
+        r->has_proj = 1;
+        if (!r->crs[0])
+            snprintf(r->crs, sizeof r->crs, "%s", r->proj.name);
+    }
 
     /* The whole path as well as the basename: the name is for the status
        line and the path is what opens the file a second time, which is what

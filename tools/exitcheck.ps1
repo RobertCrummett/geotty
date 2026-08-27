@@ -228,32 +228,42 @@ if (Test-Path $src) {
 # checked: the name is reported, and degrees are refused rather than
 # invented.  A file with an EPSG code is the control.
 Write-Host ""
-Write-Host "a projection named but not carried"
+Write-Host "a projection named, and carried by the sidecar beside it"
 $grd = "data\abitibi\Abitibi_QC_ON_50m_mag_res_mask.GRD"
 if (Test-Path $grd) {
     Says "Lambert Conic Conformal" "the .gi's name is reported" `
          @("--cmd", "crs", "--print", "messages", $grd)
-    Says "not a system this knows" "and degrees are refused, not invented" `
+    # This asserted the opposite until the .xml was read.  The .gi carries a
+    # name and no numbers, so the grid was named confidently and could not
+    # place a coordinate; the .xml beside it holds the whole projection as
+    # WKT, and now it can.
+    Says "!not a system this knows" "and degrees are given, not refused" `
          @("--cmd", "crs latlon", "--print", "messages", $grd)
+    Says "47.32236N 83.29850W" "at the corner PROJ puts there" `
+         @("--print", "info", $grd)
 }
 Says "!not a system this knows" "a file with a code can be placed" `
      @("--cmd", "crs latlon", "--print", "messages", $Data)
 
-# And the .gi is the one read, not the .xml beside it.
-#
-# The topic said the system "travels in the .gi or .xml", which reads as
-# either -- and the .xml is not read at all, while on this compilation it
-# holds the whole projection spelled out.  Copied out of data\ so the
-# sidecars can be put there one at a time.
+# Which sidecar does what.  The .gi names the system and the .xml spells it
+# out, and neither is the other's fallback -- so each is put there alone.
+# Copied out of data\ for that, since a real grid has both.
 if (Test-Path $grd) {
     $tmp = Join-Path $env:TEMP "exitcheck-gi.GRD"
     Copy-Item $grd $tmp -Force
     try {
-        if (Test-Path "$grd.xml") { Copy-Item "$grd.xml" "$tmp.xml" -Force }
-        Says "no coordinate system recorded" "the .xml alone gives nothing" `
-             @("--print", "info", $tmp)
         Copy-Item "$grd.gi" "$tmp.gi" -Force
-        Says "Lambert Conic Conformal" "and the .gi is what carries the name" `
+        # A name and nothing to compute with, which is the case this whole
+        # section was written for and the one that still refuses.
+        Says "Lambert Conic Conformal" "the .gi alone carries the name" `
+             @("--print", "info", $tmp)
+        Says "not a system this knows" "and alone it cannot place a degree" `
+             @("--cmd", "crs latlon", "--print", "messages", $tmp)
+        Remove-Item "$tmp.gi" -Force
+        if (Test-Path "$grd.xml") { Copy-Item "$grd.xml" "$tmp.xml" -Force }
+        Says "!not a system this knows" "the .xml alone can place one" `
+             @("--cmd", "crs latlon", "--print", "messages", $tmp)
+        Says "Lambert_Conic_Conformal_2SP" "and names it out of the WKT" `
              @("--print", "info", $tmp)
     } finally {
         Remove-Item "$tmp.gi", "$tmp.xml", $tmp -Force `

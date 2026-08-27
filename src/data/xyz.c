@@ -443,6 +443,83 @@ static int pick_xy(const column *col, int ncol, int64_t nrow,
     return 0;
 }
 
+/* Does the column that groups the rows actually group them into lines?
+ *
+ * pick_line_column looks only at the column: an integer that holds one value
+ * for a run of readings and then another.  That is what a line number does.
+ * It is also what a survey year does, or a batch, or a job number -- and
+ * those group readings scattered over the whole survey rather than strung
+ * out along it.
+ *
+ * A flight line is thin, and that is measurable without knowing which way it
+ * was flown: the spread of a run about its own long axis, against the spread
+ * along it.  Orientation-free, so a diagonal line reads the same as a
+ * north-south one, and it works for a file holding one line as well as three
+ * hundred -- both of which a bounding box gets wrong.
+ *
+ * Measured: on 22103_spec_a1.csv, 291,433 readings on 280 real flight lines,
+ * the *widest* line has a minor-to-major spread of 0.0029.  On
+ * stillwater_gravity_stations.csv, 168 gravity stations whose Year column
+ * holds 2013, 2014 and 2020, the *thinnest* group is 0.2086.  Seventy-two
+ * times apart, so a tenth sits in the middle of an empty gap and the
+ * threshold is not delicate.
+ *
+ * What it cost to leave out: those stations drew as a spider-web of segments
+ * joining every station surveyed in the same year, right across the map, and
+ * the readout called the year a line number.
+ *
+ * A majority rather than all of them, and no storage: a survey can hold a
+ * tie line or a re-flight that is not thin without stopping being a survey
+ * flown in lines.  Runs of fewer than four readings are not counted either
+ * way -- two points are perfectly thin whatever they are -- and if there are
+ * not two countable runs this does not second-guess the column at all. */
+static int runs_are_lines(const column *col, int64_t nrow,
+                          int cx, int cy, int cl)
+{
+    int64_t i, start = 0, thin = 0, counted = 0;
+
+    for (i = 1; i <= nrow; i++) {
+        int64_t n;
+
+        if (i < nrow && col[cl].v[i] == col[cl].v[start]) continue;
+
+        n = i - start;
+        if (n >= 4) {
+            double mx = 0.0, my = 0.0, sxx = 0.0, syy = 0.0, sxy = 0.0;
+            double tr, det, d, l1, l2;
+            int64_t k;
+
+            for (k = start; k < i; k++) { mx += col[cx].v[k];
+                                          my += col[cy].v[k]; }
+            mx /= (double)n;
+            my /= (double)n;
+            for (k = start; k < i; k++) {
+                double dx = col[cx].v[k] - mx, dy = col[cy].v[k] - my;
+                sxx += dx * dx; syy += dy * dy; sxy += dx * dy;
+            }
+            sxx /= (double)n; syy /= (double)n; sxy /= (double)n;
+
+            /* The two eigenvalues of a symmetric 2x2, which are the squared
+               spreads along and across the run's own axis. */
+            tr = sxx + syy;
+            det = sxx * syy - sxy * sxy;
+            d = tr * tr / 4.0 - det;
+            if (d < 0.0) d = 0.0;
+            d = sqrt(d);
+            l1 = tr / 2.0 + d;
+            l2 = tr / 2.0 - d;
+            if (l2 < 0.0) l2 = 0.0;
+            if (l1 > 0.0) {
+                counted++;
+                if (sqrt(l2 / l1) < 0.1) thin++;
+            }
+        }
+        start = i;
+    }
+    if (counted < 2) return 1;              /* nothing to go on; leave it */
+    return thin * 2 >= counted;
+}
+
 /* The column that groups the rows into lines, or -1.
  *
  * An integer that repeats: it holds one value for a run of readings and then
@@ -730,6 +807,9 @@ sc_raster *sc_xyz_open(const char *path, char *err, int errsz)
         goto fail;
     }
     cl = pick_line_column(col, ncol, nrow, cx, cy);
+    /* And what it grouped has to look like lines, or it is a year,
+       a batch or a job number.  See runs_are_lines. */
+    if (cl >= 0 && !runs_are_lines(col, nrow, cx, cy, cl)) cl = -1;
 
     /* Every column that is not a coordinate or the line number is a channel.
        Including the line number would put a step function in the colour ramp

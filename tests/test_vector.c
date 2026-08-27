@@ -284,6 +284,82 @@ static void test_column_guessing(void)
                   body, "x=LON", "y=LAT", 0, 900);
     }
 
+    /* A column that repeats is not a line number unless what it groups is
+       shaped like a line.
+     *
+       pick_line_column looks only at the column: an integer holding one
+       value for a run of readings and then another.  A survey year does
+       that, and so does a batch or a job number -- and each groups readings
+       scattered over the whole survey rather than strung out along it.
+
+       Found on stillwater_gravity_stations.csv, 168 published gravity
+       stations whose Year column holds 2013, 2014 and 2020.  rv called them
+       three flight lines, the readout said "line 2020", and the picture was
+       a spider-web of segments joining every station surveyed in the same
+       year right across the map: 22,475 lit pixels at 800x500, of which
+       16,241 were those segments.
+
+       A flight line is thin, measured about its own long axis so the answer
+       does not depend on which way it was flown.  On 22103_spec_a1.csv,
+       291,433 readings on 280 real lines, the widest line is 0.0029; those
+       year-groups are 0.2086 at their thinnest.  Both shapes are here, so
+       the check cannot pass by refusing every grouping or by accepting
+       every one. */
+    {
+        char  *p = body;
+        int    i;
+
+        /* Scattered stations, three years, each year everywhere. */
+        p += snprintf(p, sizeof body, "STN,YEAR,LON,LAT,CBA\n");
+        for (i = 0; i < 300; i++)
+            p += snprintf(p, sizeof body - (size_t)(p - body),
+                          "%d,%d,%.6f,%.6f,%.3f\n", i + 1,
+                          2013 + i / 100,
+                          115.0 + ((i * 37) % 100) * 0.02,
+                          -31.0 + ((i * 53) % 100) * 0.02,
+                          -120.0 + 0.5 * (i % 17));
+        one_guess("a year that groups the whole survey is not a line",
+                  body, "x=LON", "y=LAT", 0, 300);
+    }
+    {
+        char  *p = body;
+        int    i;
+
+        /* The same size and the same number of groups, flown in lines:
+           twenty stations along each of fifteen north-south traverses. */
+        p += snprintf(p, sizeof body, "LINE,LON,LAT,MAG\n");
+        for (i = 0; i < 300; i++)
+            p += snprintf(p, sizeof body - (size_t)(p - body),
+                          "%d,%.6f,%.6f,%.3f\n",
+                          1000 + (i / 20) * 10,
+                          115.0 + (i / 20) * 0.1,
+                          -31.0 + (i % 20) * 0.01,
+                          52000.0 + (i % 13));
+        one_guess("and a thin one is", body, "x=LON", "y=LAT", 1, 300);
+    }
+
+    {
+        char  *p = body;
+        int    i;
+
+        /* And one in between, which is where the threshold has to sit.  A
+           batch elongated three to one has a minor-to-major spread near a
+           third -- above the tenth this asks for, below the half that would
+           let it pass -- and the real case is exactly here: the stillwater
+           year-groups are 0.2086 at their thinnest.  Without this the
+           threshold could be anything from a tenth to a whole and the two
+           fixtures above would not notice. */
+        p += snprintf(p, sizeof body, "BATCH,LON,LAT,CBA\n");
+        for (i = 0; i < 300; i++)
+            p += snprintf(p, sizeof body - (size_t)(p - body),
+                          "%d,%.6f,%.6f,%.3f\n", 7 + i / 100,
+                          115.0 + ((i * 37) % 100) * 0.03,
+                          -31.0 + ((i * 53) % 100) * 0.01,
+                          -120.0 + 0.5 * (i % 17));
+        one_guess("nor a batch three times as long as it is wide",
+                  body, "x=LON", "y=LAT", 0, 300);
+    }
+
     /* Latitude before longitude, which is how half the world writes a
        coordinate.  The pair is the same either way round; which of the two
        is x is a separate question, and the only thing that can answer it is
