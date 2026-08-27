@@ -6596,11 +6596,26 @@ static void test_ambiguous_topic(void)
     CHECK(memmem_ascii(a.help.data, a.help.len, "discards an unwritten"));
     a.panel = SC_PANEL_NONE;
 
-    /* And a word for something rv does not do is still refused.  Pointing
-       levelling at a topic that merely mentions survey data would be a
-       confident answer to a question nobody asked. */
+    /* A word for something rv does not do finds the topic that says so.
+     *
+       This used to be refused, and refusing was right while the only
+       possible answer was a topic that merely mentions survey data --
+       that would be a confident answer to a question nobody asked.  The
+       limits topic is a different thing: it says rv does not level and
+       names what does.  No new machinery routes a word to it; the search
+       finds it because the topic contains the word, which is the whole
+       argument for having written it down. */
     a.status[0] = 0;
-    CHECK(sc_app_command(&a, "h levelling") != 0);
+    CHECK(sc_app_command(&a, "h levelling") == 0);
+    CHECK(memmem_ascii(a.help.data, a.help.len, "limits"));
+    a.panel = SC_PANEL_NONE;
+
+    /* And the original concern still holds, on a word the manual has no
+       reason to contain: nothing rv does not do gets pointed at a topic
+       that happens to be nearby. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h susceptibility") != 0);
+    CHECK(sc_app_command(&a, "h basemap") != 0);
 
     /* A topic name still opens the topic rather than searching for it. */
     a.status[0] = 0;
