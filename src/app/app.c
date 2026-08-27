@@ -463,6 +463,14 @@ static void ternary_auto(sc_app *a, double plo, double phi)
         widen_flat(&lo, &hi);
         d->vmin = lo;
         d->vmax = hi;
+        /* And each channel remembers the percentiles it was stretched at,
+           the way a band does.  Without this, `auto 5 95` composed the
+           picture at five and ninety-five and a bare `a` on any channel
+           afterwards restretched that channel at two and ninety-eight --
+           the same request twice giving two pictures, which is the fault
+           :auto LO HI was fixed of once already. */
+        d->clip_lo = plo;
+        d->clip_hi = phi;
         done++;
     }
     load_dataset(a);

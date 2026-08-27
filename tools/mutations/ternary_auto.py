@@ -17,11 +17,12 @@ this is the rule being applied rather than dropped.  :range still takes the
 current channel alone -- it names literal values, and a pair of numbers in
 percent potassium means nothing in parts per million of thorium.
 
-The mutations are the four ways this could quietly stop being three
+The mutations are the ways this could quietly stop being three
 measurements: not reaching the branch, measuring one dataset three times,
-measuring each through the wrong window, and writing the answers where
-nothing reads them.  The third is the one that would survive any test
-asking merely whether all three ranges changed.
+measuring each through the wrong window, writing the answers where nothing
+reads them, and forgetting what percentiles they were taken at.  The third
+would survive any test asking merely whether all three ranges changed; the
+fourth survived this one until it rendered a frame and looked again.
 """
 SOURCE = 'src/app/app.c'
 MUTATIONS = [
@@ -44,6 +45,11 @@ MUTATIONS = [
      '    load_dataset(a);\n'
      '    if (done == 0) {',
      '    if (done == 0) {'),
+
+    ('the percentiles not remembered, so a bare a is 2 and 98 again',
+     '        d->clip_lo = plo;\n'
+     '        d->clip_hi = phi;',
+     '        (void)0;'),
 
     (':full back to one channel, so two of three stay where they were',
      '        if (a->ternary && a->nds > 2) ternary_full(a);\n'

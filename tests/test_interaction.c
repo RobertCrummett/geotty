@@ -2944,6 +2944,24 @@ static void test_ternary_stretches_every_channel(void)
     CHECK(thi[0] != thi[1] && thi[1] != thi[2] && thi[0] != thi[2]);
     CHECK(strstr(a.status, "three channels") != NULL);
 
+    /* Every channel remembers the percentiles it was stretched at, so a
+       bare `a` on any of them later composes the same picture again.  A
+       band already works this way; a ternary channel did not, and `auto 5
+       95 | ds 2 | auto` answered "auto 2-98%" over a picture built at five
+       and ninety-five. */
+    CHECK(sc_app_command(&a, "auto 5 95") == 0);
+    for (c = 0; c < 3; c++)
+        CHECK(a.ds[c].clip_lo == 5.0 && a.ds[c].clip_hi == 95.0);
+    for (c = 0; c < 3; c++) { tlo[c] = a.ds[c].vmin; thi[c] = a.ds[c].vmax; }
+    CHECK(sc_app_command(&a, "ds 2") == 0);
+    CHECK(sc_app_command(&a, "auto") == 0);
+    CHECK(strstr(a.status, "5-95%") != NULL);
+    for (c = 0; c < 3; c++)
+        CHECK(a.ds[c].vmin == tlo[c] && a.ds[c].vmax == thi[c]);
+    CHECK(sc_app_command(&a, "ds 1") == 0);
+    CHECK(sc_app_command(&a, "auto 2 98") == 0);
+    for (c = 0; c < 3; c++) { tlo[c] = a.ds[c].vmin; thi[c] = a.ds[c].vmax; }
+
     /* And each is what that dataset alone measures.  The comparison is
        exact: the same percentiles over the same cache through the same
        view, so anything but equality means the channel was measured as
