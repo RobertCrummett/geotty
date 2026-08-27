@@ -2551,6 +2551,45 @@ static void test_status_precedence(void)
         CHECK(n == cw * ch);            /* one per sample, capped at 128 */
     }
 
+    /* The selection is measured against the frame that was drawn.
+     *
+       It used to be measured only when the cursor moved, from whatever
+       resolution had landed at that instant, and never again.  sample_rect
+       draws on a coarser tile when the one it wants is not resident --
+       exactly as the renderer does, and just as silently -- so the same box
+       over the same data reported different statistics under --workers 4
+       than under --workers 0 while the picture stayed byte-identical.  The
+       settle loop in sc_app_write_png already says why that can happen, for
+       the pixels: "a frame can be complete, report nothing pending, and
+       still be built partly out of substitutes."
+
+       Asserted by putting a wrong answer in and requiring the render to
+       replace it.  A fixed-point check was the first version and measured
+       nothing: without the fix a render never touches vstats at all, so
+       "measure, render, and the numbers have not moved" is true precisely
+       because nothing happened.  The tests run synchronously, where tiles
+       are always resident, so the change the fix makes is not visible in
+       the numbers themselves -- only in whether the render takes them. */
+    {
+        double min0;
+        int    n0;
+
+        sc_app_render(&a);
+        n0 = a.vstats.n;
+        min0 = a.vstats.min;
+        CHECK(n0 > 0);
+
+        a.vstats.n = 987654;
+        a.vstats.min = -12345.0;
+        sc_app_render(&a);
+        if (a.vstats.n != n0 || a.vstats.min != min0)
+            printf("  a render left the selection's own numbers alone: "
+                   "n=%d min=%g\n", a.vstats.n, a.vstats.min);
+        CHECK(a.vstats.n == n0);
+        CHECK(a.vstats.min == min0);
+
+    }
+
     /* And a line counts the same way: one reading per sample it crosses at
        the level it is read from, which is one more than its length because
        N panels of fence need N+1 posts.
@@ -2582,6 +2621,20 @@ static void test_status_precedence(void)
                    len, lev, want, n);
         CHECK(len > 0 && n > 0);
         CHECK(n == want);
+    }
+
+    /* And a render does not measure a selection that is not there, which is
+       the other half of that guard: a box nobody drew is up to sixteen
+       thousand tile lookups on every frame of an ordinary pan, and nothing
+       on screen would show it happening. */
+    {
+        keys(&a, "q");
+        CHECK(!SC_SELECTING(&a));
+        a.vstats.n = 987654;
+        sc_app_render(&a);
+        if (a.vstats.n != 987654)
+            printf("  a render measured a selection that is not there\n");
+        CHECK(a.vstats.n == 987654);
     }
 
     sc_app_close(&a);

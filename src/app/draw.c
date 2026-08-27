@@ -2749,6 +2749,10 @@ void sc_app_render(sc_app *a)
     draw_profile(a);
     sc_render_prefetch(a->cache, a->raster, &a->view);
     a->pending = sc_cache_pending(a->cache);
+    /* And what the selection measures, from the tiles this frame just used.
+       See region_measure in app/internal.h for what it was measuring
+       before. */
+    if (SC_SELECTING(a)) region_measure(a);
 }
 
 /* --------------------------------------------------------------- export */

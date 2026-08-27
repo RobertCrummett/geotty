@@ -77,6 +77,24 @@ const char *sc_kind_name(int kind);
 /* -------------------------------------------------- draw.c, called by app.c */
 
 /* Composes and emits one frame. */
+/* app.c: measure the selection against the data the frame was drawn from.
+ *
+ * Called from sc_app_render, which is the whole point of it being here.  It
+ * used to run only when the cursor moved, so the numbers were taken from
+ * whatever resolution had landed at that instant and never taken again:
+ * sample_rect draws on a coarser tile when the one it wants is not resident,
+ * exactly as the renderer does, and nothing said so.  The same box over the
+ * same data then reported different statistics under --workers 4 than under
+ * --workers 0, while the picture stayed byte-identical -- and the comment in
+ * the settle loop below already says why that can happen, for the pixels:
+ * "a frame can be complete, report nothing pending, and still be built partly
+ * out of substitutes."
+ *
+ * The seam grows by one name for it, which app/internal.h says is a finding
+ * rather than a convenience.  It is the honest place: the statistics describe
+ * the frame, so they are taken when the frame is. */
+void region_measure(sc_app *a);
+
 void draw_frame(sc_app *a);
 
 /* Resizes the framebuffer and settles what the view should show at the new

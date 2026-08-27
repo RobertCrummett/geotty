@@ -3619,7 +3619,7 @@ int line_samples(sc_app *a, float *out, int n)
                                  out, n);
 }
 
-static void region_measure(sc_app *a)
+void region_measure(sc_app *a)
 {
     double x0, y0, x1, y1;
 

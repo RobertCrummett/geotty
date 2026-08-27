@@ -12,6 +12,22 @@ evidence that the replacement was worth making.
 SOURCE = 'src/app/draw.c'
 
 MUTATIONS = [
+    # The selection measured only when the cursor moves, which is where it
+    # was.  sample_rect draws on a coarser tile when the one it wants is
+    # not resident, exactly as the renderer does and just as silently, so
+    # the same box over the same data reported different statistics under
+    # --workers 4 than under --workers 0 while the picture stayed
+    # byte-identical: -184.02 against -183.93 on the geodawn survey.
+    ('the selection never re-measured against the frame',
+     '    if (SC_SELECTING(a)) region_measure(a);',
+     '    ;'),
+
+    # And measured whether or not anything is selected, which walks a box
+    # nobody drew on every frame of an ordinary pan.
+    ('the selection measured when there is no selection',
+     '    if (SC_SELECTING(a)) region_measure(a);',
+     '    region_measure(a);'),
+
     # The readout nobody aimed, back to answering for the wrong file.
     # The guard wanted probe_from_mouse, so a cursor dragged over the
     # right-hand image answered for the right-hand file and the readout
