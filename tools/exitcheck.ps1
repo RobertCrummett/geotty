@@ -205,6 +205,25 @@ if (Test-Path $src) {
     }
 }
 
+# A projection named but not carried.
+#
+# The manual lists Lambert conformal conic among what p can place, and the
+# Abitibi grid is in one -- and cannot be placed, because a Geosoft .gi
+# carries the projection's name and not its numbers.  Both halves are
+# checked: the name is reported, and degrees are refused rather than
+# invented.  A file with an EPSG code is the control.
+Write-Host ""
+Write-Host "a projection named but not carried"
+$grd = "data\abitibi\Abitibi_QC_ON_50m_mag_res_mask.GRD"
+if (Test-Path $grd) {
+    Says "Lambert Conic Conformal" "the .gi's name is reported" `
+         @("--cmd", "crs", "--print", "messages", $grd)
+    Says "not a system this knows" "and degrees are refused, not invented" `
+         @("--cmd", "crs latlon", "--print", "messages", $grd)
+}
+Says "!not a system this knows" "a file with a code can be placed" `
+     @("--cmd", "crs latlon", "--print", "messages", $Data)
+
 Write-Host ""
 if ($fails -gt 0) {
     Write-Host ("$fails of $ran checks wrong") -ForegroundColor Red
