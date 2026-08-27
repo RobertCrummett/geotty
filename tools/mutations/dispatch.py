@@ -19,6 +19,32 @@ def drop(group):
 
 
 MUTATIONS = [
+    # A composite that samples, let loose on a dataset that is drawn.
+    # :swipe and :layers hand each dataset to its own renderer, so a
+    # survey of readings appears; :ternary and :diff combine samples per
+    # pixel and there is nothing to combine.  Both used to compose a black
+    # screen and write "ternary" on the status line: 4,557 lit pixels of
+    # 990,000, against 220,286 for one of the same channels alone.
+    ('a ternary composed from readings there are none of',
+     '            const char *v = drawn_not_sampled(a, THREE, 3);',
+     '            const char *v = NULL;'),
+
+    ('a difference composed from readings there are none of',
+     '            v = drawn_not_sampled(a, ix, 2);',
+     '            v = NULL;'),
+
+    # And the guard put where it does not belong.  :swipe and :layers
+    # draw each dataset through its own renderer, so a survey of
+    # readings appears in both; a guard copied to them would refuse
+    # the two composites that work.  Written this way round because
+    # the obvious form -- refuse every dataset -- came back
+    # caught-by-crash, which proves the property is measured without
+    # saying by what.  This one fails cleanly, on the check that
+    # swipe still turns on over a vector.
+    ('the guard copied to a composite that draws',
+     '        if (a->nds < 2) {\n            status(a, \"swipe needs two datasets open\");\n            return -1;',
+     '        if (a->nds < 2 || sc_raster_vector(a->raster)) {\n            status(a, \"swipe needs two datasets open\");\n            return -1;'),
+
     ('the last command\'s message left standing over the new line',
      '''       what is being typed now. */
     a->status[0] = 0;

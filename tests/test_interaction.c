@@ -10445,7 +10445,12 @@ static void test_readout_names_the_line(void)
        per axis gives it nothing to work with.  The first version of this
        fixture was that small, and the reader called the line-number
        column X -- which is the documented ambiguous case, announced in
-       :info and overridable with :xy, and no way to test a readout. */
+       :info, and no way to test a readout.  This used to say the case was
+       "overridable with :xy".  There is no such command and there never
+       was; xyz.c records why the same claim was struck from its own
+       header -- the one remedy a reader is given for a real failure must
+       not be a command that does not answer -- and the sentence survived
+       here, which is how a principle usually travels. */
     {
         FILE *f = fopen(TMPVEC, "wb");
         int   li, k;
@@ -10476,6 +10481,35 @@ static void test_readout_names_the_line(void)
 
     CHECK(sc_app_command(&a, "open " TMPVEC) == 0);
     CHECK(sc_raster_vector(a.raster));
+
+    /* A composite that samples refuses a dataset that is drawn.
+     *
+       Two of the four combine samples per pixel and two hand each dataset
+       to its own renderer, and that decides which of them readings can be
+       part of.  :swipe and :layers draw, so the flight lines appear.
+       :ternary and :diff sample, and a vector dataset has nothing to
+       sample -- both used to compose a black screen and write "ternary"
+       on the status line.  Measured on the geodawn spectrometer survey at
+       1100x900: one channel alone lights 220,286 pixels and the ternary
+       of three of its channels lights 4,557, which are the scale bar.
+
+       The two that work are asserted beside the two that do not, because
+       a guard that refused all four would satisfy the first half of this
+       and take two working composites with it. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "diff on") == -1);
+    CHECK(strstr(a.status, "samples a grid") != NULL);
+    CHECK(a.diff == 0);
+    CHECK(sc_app_command(&a, "swipe on") == 0);
+    CHECK(sc_app_command(&a, "swipe off") == 0);
+    CHECK(sc_app_command(&a, "layers on") == 0);
+    CHECK(sc_app_command(&a, "layers off") == 0);
+    CHECK(sc_app_command(&a, "open " TMPVEC) == 0);
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "ternary on") == -1);
+    CHECK(strstr(a.status, "samples a grid") != NULL);
+    CHECK(a.ternary == 0);
+    CHECK(sc_app_command(&a, "close") == 0);
 
     /* On a reading: the line it belongs to, as the file spells it. */
     CHECK(sc_app_command(&a, "zoom 0.5") == 0);

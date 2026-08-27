@@ -1750,6 +1750,31 @@ static void swipe_status(sc_app *a)
         status(a, "swipe off");
 }
 
+/* Which of these datasets is drawn rather than sampled, or NULL.
+ *
+ * Two of the four composites combine samples per pixel and two hand each
+ * dataset to its own renderer, and that decides which of them a survey of
+ * readings can be part of.  :swipe and :layers draw, so the vector path
+ * runs and the flight lines appear.  :ternary and :diff sample, and a
+ * vector dataset has nothing to sample -- "no tiles to resample" is
+ * already written down a thousand lines above this, for `a`, which
+ * measures the readings instead.
+ *
+ * Asked for anyway, both composed a black screen and wrote "ternary" on
+ * the status line, which is the refusal that says nothing draw.c argues
+ * against.  Measured on the geodawn spectrometer survey at 1100x900: one
+ * channel drawn alone lights 220,286 pixels, the ternary of three of its
+ * channels lights 4,557, and those are the scale bar. */
+static const char *drawn_not_sampled(const sc_app *a, const int *ix, int n)
+{
+    int i;
+
+    for (i = 0; i < n; i++)
+        if (a->ds[ix[i]].raster && sc_raster_vector(a->ds[ix[i]].raster))
+            return a->ds[ix[i]].raster->name;
+    return NULL;
+}
+
 static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
 {
     if (strcmp(verb, "swipe") == 0) {
@@ -1932,6 +1957,19 @@ static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
         if (want < 0) { status(a, "diff on | off"); return -1; }
 
         if (want == a->diff) return 0;
+        if (want) {
+            int ix[2];
+            const char *v;
+
+            ix[0] = a->cur;
+            ix[1] = swipe_other(a);
+            v = drawn_not_sampled(a, ix, 2);
+            if (v) {
+                status(a, "a difference samples a grid; %s is readings "
+                          "-- try :swipe", v);
+                return -1;
+            }
+        }
         if (want) {
             /* The file's own colormap and range go back to its slot, so
                turning the difference off restores them without this having
@@ -2666,6 +2704,16 @@ static int cmd_picture(sc_app *a, const char *verb, const char *rest)
             return -1;
         }
         if (want) {
+            static const int THREE[3] = { 0, 1, 2 };
+            const char *v = drawn_not_sampled(a, THREE, 3);
+
+            if (v) {
+                status(a, "ternary samples a grid; %s is readings "
+                          "-- try :layers or :swipe", v);
+                return -1;
+            }
+        }
+        if (want) {
             /* Each channel keeps its own colour range: three counts of
                different minerals in different units share no scale, and
                stretching them together would say potassium is scarce
@@ -3270,6 +3318,7 @@ static int (*const GROUPS[])(sc_app *, const char *, const char *) = {
     cmd_select, cmd_diag, cmd_session, cmd_buffers,
     cmd_contour, cmd_grid, cmd_frame, cmd_hillshade,
 };
+
 
 int sc_app_command(sc_app *a, const char *line)
 {
