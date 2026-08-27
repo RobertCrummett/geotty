@@ -1766,6 +1766,90 @@ static void test_flat_raster_range(void)
    The three cases are checked together because the guard has to tell them
    apart: a swipe says the pair, a plain switch says one name, and a
    difference is left alone. */
+/* What follows a band and what does not.
+ *
+   The datasets topic promises that colormap, contrast, band and readout
+   mode stay with their own dataset, and they do -- a stretch set on one
+   dataset survives tabbing away and back exactly.  A band inside one
+   dataset is a different question and the topic had not answered it.
+
+   Measured on 22103_mag_a1.gdb, 24 channels of an airborne magnetic
+   survey.  auto 2 98 on final_mag gives -255.235 .. 144.607; stepping to
+   the Line channel and back gives -603.446 .. 721.869, which is final_mag
+   at its own full range.  The colormap survives the same round trip.
+
+   Which is a defensible split -- a contrast measured on a corrected field
+   says nothing about a raw count, and a colormap is a choice rather than
+   a measurement -- and it is the remembered percentiles that make it
+   workable: one :auto 5 95 makes every channel after it a five-to-ninety-
+   five stretch of itself. */
+static void test_what_follows_a_band(void)
+{
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+    double        full_lo, full_hi, stretched_lo, stretched_hi;
+
+    sc_test_group("what follows a band and what does not");
+
+    /* The two-band TIFF the band commands are already tested against,
+       rather than a second builder for the same thing. */
+    if (fixture_two_band_tiff(TMPTIF) != 0) { CHECK(0); return; }
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPTIF;
+    cfg.npaths = 1;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    draw_frame(&a);
+    CHECK(a.raster->nbands == 2);
+
+    full_lo = a.vmin;
+    full_hi = a.vmax;
+    CHECK(full_hi > full_lo);
+
+    /* Stretched, and it took. */
+    CHECK(sc_app_command(&a, "auto 5 95") == 0);
+    draw_frame(&a);
+    stretched_lo = a.vmin;
+    stretched_hi = a.vmax;
+    CHECK(stretched_lo != full_lo || stretched_hi != full_hi);
+
+    /* A colormap, which is a choice. */
+    CHECK(sc_app_command(&a, "cmap turbo") == 0);
+
+    /* Away to the other band and back. */
+    CHECK(sc_app_command(&a, "band 2") == 0);
+    draw_frame(&a);
+    CHECK(sc_app_command(&a, "band 1") == 0);
+    draw_frame(&a);
+
+    /* The stretch did not follow: band 1 is at its own full range again. */
+    CHECK_NEAR(a.vmin, full_lo, 1e-9);
+    CHECK_NEAR(a.vmax, full_hi, 1e-9);
+    CHECK(a.vmin != stretched_lo || a.vmax != stretched_hi);
+
+    /* The colormap did. */
+    CHECK(strcmp(a.cmap->name, "turbo") == 0);
+
+    /* And the percentiles are remembered, which is what makes stepping
+       through channels workable: a bare auto uses the 5 and 95 given
+       once, and lands back on the stretch rather than the full range. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "auto") == 0);
+    draw_frame(&a);
+    CHECK_NEAR(a.vmin, stretched_lo, 1e-9);
+    CHECK_NEAR(a.vmax, stretched_hi, 1e-9);
+
+    sc_app_close(&a);
+    sc_file_remove(TMPTIF);
+}
+
 static void test_a_switch_under_a_swipe_names_the_pair(void)
 {
     sc_app_config cfg;
@@ -17001,6 +17085,7 @@ void sc_tests_interaction(void)
     test_colorbar_label_fit();
     test_degenerate_geotransform();
     test_flat_raster_range();
+    test_what_follows_a_band();
     test_a_switch_under_a_swipe_names_the_pair();
     test_a_difference_names_its_own_range();
     test_a_new_buffer_has_a_view();
