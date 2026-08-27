@@ -719,7 +719,7 @@ int  sc_app_write_png(sc_app *a, const char *path, char *err, int errsz);
    sentence: the Arizona ternary is 4629x4658 in one-row strips with no
    pyramid, and a fit view of it reads all 361 tiles, 90.2 MB resident in
    0.69 s, with nothing said. */
-void warn_if_slow_to_look_at(sc_app *a);
+void warn_about_the_dataset(sc_app *a);
 
 int  sc_app_attach_terminal(sc_app *a, char *err, int errsz);
 

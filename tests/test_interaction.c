@@ -1659,6 +1659,86 @@ static void test_flat_raster_range(void)
    and only one of them looks like a bug: dropping the second field
    altogether tidies that line and quietly takes "UTM 55S" off every file
    that had a code. */
+/* A guessed coordinate order is said when the file opens.
+ *
+   A delimited file with no header, whose two coordinate columns both fit
+   inside ninety degrees, cannot be told apart by anything in it: pick_xy
+   says so at length and takes the file's own order.  That is a guess, and
+   it was said only in :info -- the one place somebody who does not already
+   suspect a problem will not look.
+
+   Measured on data/south_africa: africa.xyz has a header and draws southern
+   Africa; africa.ast is the same 14,559 gravity stations without one, and
+   draws the country on its side in the Atlantic.  The two looked equally
+   confident.  The wrong one still is wrong -- nothing in the file can
+   settle it -- but it now says which it is.
+
+   Both halves are checked, because a note that appears on every survey
+   says nothing at all: the named file must stay silent. */
+static void test_a_guessed_order_is_said_at_open(void)
+{
+    static char body[80000];
+    int         i;
+
+    sc_test_group("a guessed coordinate order is said when the file opens");
+
+    for (i = 0; i < 2; i++) {
+        sc_app_config cfg;
+        sc_app        a;
+        char          err[256] = {0};
+        FILE         *f;
+        int           want = (i == 1);
+
+        /* The real survey's numbers, latitude first as it arrives: 12E to
+           33E and 35S to 17S, both inside ninety however they are labelled.
+           A lattice rather than a line, because the pair that is the
+           coordinates is the one filling its own bounding box and two
+           perfectly correlated columns fill none of it. */
+        {
+            char  *q = body;
+            int    k;
+
+            if (i == 0) q += snprintf(q, sizeof body, "lat,lon,grav\n");
+            for (k = 0; k < 900; k++)
+                q += snprintf(q, sizeof body - (size_t)(q - body),
+                              i == 0 ? "%.5f,%.5f,%.2f\n" : "%.5f %.5f %.2f\n",
+                              -34.996 + (k / 30) * 0.58,
+                              11.9083 + (k % 30) * 0.69,
+                              978131.0 + (k % 97) * 16.0);
+        }
+        f = fopen(TMPVEC, "wb");
+        CHECK(f != NULL);
+        if (!f) return;
+        fputs(body, f);
+        fclose(f);
+
+        memset(&cfg, 0, sizeof cfg);
+        cfg.paths[0] = TMPVEC;
+        cfg.npaths = 1;
+        cfg.gfx_name = "ansi";
+        cfg.cache_bytes = 1u << 20;
+        cfg.cols = 80;
+        cfg.rows = 25;
+        cfg.workers = -1;
+        if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+            printf("  open failed: %s\n", err);
+            CHECK(0);
+            remove(TMPVEC);
+            return;
+        }
+        CHECK(sc_raster_vector(a.raster) != NULL);
+        CHECK(sc_raster_vector(a.raster)->order_guessed == want);
+
+        a.status[0] = 0;
+        warn_about_the_dataset(&a);
+        if (want) CHECK(strstr(a.status, "guessed") != NULL);
+        else      CHECK(strstr(a.status, "guessed") == NULL);
+
+        sc_app_close(&a);
+        remove(TMPVEC);
+    }
+}
+
 static void test_the_system_is_not_said_twice(void)
 {
     sc_app a;
@@ -16395,6 +16475,7 @@ void sc_tests_interaction(void)
     test_colorbar_label_fit();
     test_degenerate_geotransform();
     test_flat_raster_range();
+    test_a_guessed_order_is_said_at_open();
     test_the_system_is_not_said_twice();
     test_what_a_selection_counts();
     test_a_hidden_layer_says_it_is_hidden();

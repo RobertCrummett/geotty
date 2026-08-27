@@ -334,6 +334,7 @@ static int pair_is_degrees(const column *x, const column *y)
  * file's own order stands -- that is a tie-break rather than a rule, and the
  * choice is reported either way so it can be seen and overridden. */
 static int pick_xy(const column *col, int ncol, int64_t nrow,
+                   int *order_guessed,
                    int *cx, int *cy, const char **why)
 {
     int    i, j, bx = -1, by = -1, nx = -1, ny = -1;
@@ -435,6 +436,7 @@ static int pick_xy(const column *col, int ncol, int64_t nrow,
         if (swap) { int s = bx; bx = by; by = s; }
         *cx = bx;
         *cy = by;
+        *order_guessed = guessed;
         *why = !pair_is_degrees(&col[bx], &col[by])
                  ? (magnitude(&col[bx]) >= 1000.0 ? "projected" : "spread")
              : guessed ? "degrees, order guessed"
@@ -614,7 +616,7 @@ sc_raster *sc_xyz_open(const char *path, char *err, int errsz)
     const char *p, *end;
     sc_vector  *v = NULL;
     int64_t     size, nrow = 0, row;
-    int         ncol = 0, i, cx = 0, cy = 0, cl, nf;
+    int         ncol = 0, i, cx = 0, cy = 0, cl, nf, guessed_order = 0;
     char        delim;
     int         header = 0;
 
@@ -800,7 +802,7 @@ sc_raster *sc_xyz_open(const char *path, char *err, int errsz)
         goto fail;
     }
 
-    if (pick_xy(col, ncol, nrow, &cx, &cy, &why) != 0) {
+    if (pick_xy(col, ncol, nrow, &guessed_order, &cx, &cy, &why) != 0) {
         snprintf(err, (size_t)errsz,
                  "%s: no two of its %d columns look like coordinates",
                  path, ncol);
@@ -833,6 +835,7 @@ sc_raster *sc_xyz_open(const char *path, char *err, int errsz)
             goto fail;
         }
         v->lines = cl >= 0;
+        v->order_guessed = guessed_order;
 
         for (k = 0; k < nrow; k++) {
             v->x[k] = col[cx].v[k];

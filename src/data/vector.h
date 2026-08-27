@@ -75,6 +75,13 @@ typedef struct sc_vector {
     /* Where the geometry came from, for :info.  "12,481 readings on 214
        lines" answers more questions than the file size does. */
     char         detail[96];
+
+    /* Set when nothing in the file said which coordinate column is which
+       and its own order was taken.  Both columns inside ninety degrees and
+       no name to settle it: the survey may be on its side, and it looks
+       exactly as confident either way.  Worth a word when the file opens,
+       which is the only remedy there is -- see pick_xy in xyz.c. */
+    int          order_guessed;
 } sc_vector;
 
 sc_vector *sc_vector_create(int64_t npts, int64_t nfeat, int nfields);

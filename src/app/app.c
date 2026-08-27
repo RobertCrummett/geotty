@@ -5812,7 +5812,7 @@ static void warn_if_backend_is_blind(sc_app *a)
  * said.  The comment below already argues the point: which backend was
  * chosen is a detail and this is not.
  */
-void warn_if_slow_to_look_at(sc_app *a)
+void warn_about_the_dataset(sc_app *a)
 {
     /* Said last so it is what the user sees: which backend was chosen is a
        detail, while a dataset that will be slow to look at is not.  The
@@ -5867,6 +5867,30 @@ void warn_if_slow_to_look_at(sc_app *a)
         }
     }
 
+    /* Said after the pyramid advice, so that where a file earns both this
+       is the one on screen.  A pyramid changes how long a frame takes; this
+       changes whether the picture is the survey.
+     *
+       A delimited file with no header, whose two coordinate columns both
+       fit inside ninety degrees, cannot be told apart by anything in it --
+       pick_xy says so at length and takes the file's own order.  That is a
+       guess, and until now it was said only in :info, which is the one
+       place somebody who does not already suspect a problem will not look.
+
+       Measured on data\south_africa: africa.xyz has a header and draws
+       southern Africa; africa.ast is the same fourteen thousand gravity
+       stations without one, and draws the country on its side.  The two
+       looked equally confident, and the wrong one still does -- but it now
+       says which it is.  There is no remedy to name: no command reorders
+       the columns, and inventing one to put in this message would be worse
+       than the silence it replaces. */
+    {
+        const sc_vector *v = sc_raster_vector(a->raster);
+
+        if (v && v->order_guessed)
+            status(a, "x and y were guessed; if the survey is on its side, "
+                      "they are swapped");
+    }
 }
 
 int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
@@ -5965,7 +5989,7 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
     } else {
         warn_if_backend_is_blind(a);
     }
-    warn_if_slow_to_look_at(a);
+    warn_about_the_dataset(a);
     sync_cell_size(a);
     if (!a->caps.px_w) sc_term_query_pixel_size();
 
