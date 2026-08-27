@@ -224,6 +224,28 @@ if (Test-Path $grd) {
 Says "!not a system this knows" "a file with a code can be placed" `
      @("--cmd", "crs latlon", "--print", "messages", $Data)
 
+# And the .gi is the one read, not the .xml beside it.
+#
+# The topic said the system "travels in the .gi or .xml", which reads as
+# either -- and the .xml is not read at all, while on this compilation it
+# holds the whole projection spelled out.  Copied out of data\ so the
+# sidecars can be put there one at a time.
+if (Test-Path $grd) {
+    $tmp = Join-Path $env:TEMP "exitcheck-gi.GRD"
+    Copy-Item $grd $tmp -Force
+    try {
+        if (Test-Path "$grd.xml") { Copy-Item "$grd.xml" "$tmp.xml" -Force }
+        Says "no coordinate system recorded" "the .xml alone gives nothing" `
+             @("--print", "info", $tmp)
+        Copy-Item "$grd.gi" "$tmp.gi" -Force
+        Says "Lambert Conic Conformal" "and the .gi is what carries the name" `
+             @("--print", "info", $tmp)
+    } finally {
+        Remove-Item "$tmp.gi", "$tmp.xml", $tmp -Force `
+                    -ErrorAction SilentlyContinue
+    }
+}
+
 Write-Host ""
 if ($fails -gt 0) {
     Write-Host ("$fails of $ran checks wrong") -ForegroundColor Red
