@@ -13267,6 +13267,64 @@ static void test_mode(void)
     CHECK(sc_app_command(&a, "auto") == 0);
     CHECK(a.vmin > 0.0);          /* the test ramp is all positive */
 
+    /* And the same on a survey of readings, where it was silently doing
+       nothing at all.
+     *
+       :syntax called the raster half of the percentile lookup directly, so
+       a magnetic survey delivered as flight lines -- the commonest form
+       there is -- took the diverging colormap over whatever range it
+       already had.  Measured on the geodawn spectrometer: [1.264, 7.262]
+       with coolwarm over it, zero nowhere near the middle, under the words
+       "a signed residual field".  The comment beside that code says what
+       is wrong with it: "zero in the middle, or a diverging ramp lies
+       about which side of nothing a value is on."  `a` had learnt this
+       already -- "without this `a` was silently a no-op on a survey" --
+       and :syntax had not.
+
+       The fixture carries outliers on purpose, so that stretching to
+       percentiles is visibly narrower than the whole of it. */
+    {
+        FILE  *f = fopen(TMPVEC, "wb");
+        double wide;
+        int    li, k;
+
+        CHECK(f != NULL);
+        if (f) {
+            fprintf(f, "Line,X,Y,V\n");
+            for (li = 0; li < 8; li++)
+                for (k = 0; k < 100; k++)
+                    fprintf(f, "%d,%d,%d,%d\n", 10020 + li * 20,
+                            500000 + li * 250, 6500000 + k * 50,
+                            (k % 50 == 0) ? 4000 : 40 + k + li);
+            fclose(f);
+
+            CHECK(sc_app_command(&a, "open " TMPVEC) == 0);
+            CHECK(sc_raster_vector(a.raster));
+            wide = a.vmax - a.vmin;             /* the whole of it, on open */
+            CHECK(wide > 0.0);
+
+            CHECK(sc_app_command(&a, "syntax magnetic") == 0);
+            if (!(a.vmin < 0.0 && a.vmax > 0.0))
+                printf("  a magnetic survey of readings kept [%g,%g]\n",
+                       a.vmin, a.vmax);
+            CHECK(a.vmin < 0.0 && a.vmax > 0.0);
+            CHECK_NEAR(a.vmin, -a.vmax, 1e-9);
+
+            /* Counts are stretched to what is on screen rather than left
+               spanning the outliers, which is what the topic says is right
+               for them and what nothing was doing. */
+            CHECK(sc_app_command(&a, "syntax radiometric") == 0);
+            if (!(a.vmax - a.vmin < wide))
+                printf("  radiometric left the whole range: %g\n",
+                       a.vmax - a.vmin);
+            CHECK(a.vmax - a.vmin < wide);
+            CHECK(strcmp(a.cmap->name, "viridis") == 0);
+
+            CHECK(sc_app_command(&a, "close") == 0);
+        }
+        sc_file_remove(TMPVEC);
+    }
+
     /* The defaults are applied on the way in, not held as a rule: what the
        user chooses afterwards stands. */
     CHECK(sc_app_command(&a, "syntax magnetic") == 0);

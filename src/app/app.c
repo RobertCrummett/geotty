@@ -251,13 +251,14 @@ void split_sizes(char *out, size_t n, int total, int parts)
 static const struct {
     const char *name;
     const char *what;
-    int         signed_field;
+    int         signed_field;   /* zero belongs in the middle of the ramp  */
+    int         stretch;        /* to the percentiles of what is on screen */
     const char *cmap;
 } KINDS[] = {
-    { "generic",     "no assumptions about the values",   0, NULL       },
-    { "radiometric", "counts: potassium, thorium, uranium", 0, "viridis"  },
-    { "magnetic",    "a signed residual field",           1, "coolwarm" },
-    { "gravity",     "a signed anomaly",                  1, "coolwarm" },
+    { "generic",     "no assumptions about the values",     0, 0, NULL       },
+    { "radiometric", "counts: potassium, thorium, uranium", 0, 1, "viridis"  },
+    { "magnetic",    "a signed residual field",             1, 1, "coolwarm" },
+    { "gravity",     "a signed anomaly",                    1, 1, "coolwarm" },
 };
 
 const char *sc_kind_name(int kind)
@@ -394,6 +395,33 @@ static int widen_flat(double *lo, double *hi)
     return 1;
 }
 
+/* The percentiles of what is on screen, whatever kind of dataset it is.
+ *
+ * A vector dataset has no tiles to resample, so the readings inside the
+ * window are measured instead.  `a` learned that -- the comment below says
+ * "without this `a` was silently a no-op on a survey, which is the one
+ * dataset where stretching to what is on screen matters most" -- and
+ * :syntax did not, because it called the raster half directly.
+ *
+ * So a magnetic survey delivered as flight lines, which is the commonest
+ * form there is, took the diverging colormap over whatever range it already
+ * had: [1.264, 7.262] with coolwarm over it, zero nowhere near the middle,
+ * under the words "a signed residual field".  The comment beside that code
+ * says what is wrong with it -- "zero in the middle, or a diverging ramp
+ * lies about which side of nothing a value is on".
+ *
+ * One lookup, so the next thing that wants percentiles cannot get this
+ * half right. */
+static int visible_percentiles(sc_app *a, double plo, double phi,
+                               double *lo, double *hi)
+{
+    if (sc_raster_vector(a->raster))
+        return sc_render_vector_percentiles(a->raster, &a->view, plo, phi,
+                                            lo, hi);
+    return sc_render_visible_percentiles(a->cache, a->raster, &a->view,
+                                         plo, phi, lo, hi);
+}
+
 static void auto_range(sc_app *a, double plo, double phi)
 {
     double lo, hi;
@@ -413,15 +441,11 @@ static void auto_range(sc_app *a, double plo, double phi)
        `a` was silently a no-op on a survey, which is the one dataset where
        stretching to what is on screen matters most -- one hot line otherwise
        sets the range for the whole flight. */
-    if (sc_raster_vector(a->raster)) {
-        if (!sc_render_vector_percentiles(a->raster, &a->view, plo, phi,
-                                          &lo, &hi)) {
-            status(a, "auto: no readings on screen to measure");
-            return;
-        }
-    } else if (!sc_render_visible_percentiles(a->cache, a->raster, &a->view,
-                                              plo, phi, &lo, &hi)) {
-        status(a, a->pending ? "auto: still loading" : "auto: nothing visible");
+    if (!visible_percentiles(a, plo, phi, &lo, &hi)) {
+        status(a, sc_raster_vector(a->raster)
+                  ? "auto: no readings on screen to measure"
+                  : a->pending ? "auto: still loading"
+                               : "auto: nothing visible");
         return;
     }
     if (widen_flat(&lo, &hi)) {
@@ -3098,18 +3122,30 @@ static int cmd_meta(sc_app *a, const char *verb, const char *rest)
             const sc_colormap *cm = sc_colormap_by_name(KINDS[i].cmap);
             if (cm) a->cmap = cm;
         }
-        if (KINDS[i].signed_field) {
+        if (KINDS[i].stretch) {
             double lo, hi, m;
 
-            if (sc_render_visible_percentiles(a->cache, a->raster, &a->view,
-                                              a->clip_lo, a->clip_hi,
-                                              &lo, &hi)) {
-                /* Zero in the middle, or a diverging ramp lies about which
-                   side of nothing a value is on. */
-                m = SC_MAX(fabs(lo), fabs(hi));
-                if (!(m > 0.0)) m = 1.0;
-                a->vmin = -m;
-                a->vmax = m;
+            /* Through the one lookup that knows about both kinds of
+               dataset, or this is right for a grid and silent for a
+               survey -- which is what it was. */
+            if (visible_percentiles(a, a->clip_lo, a->clip_hi, &lo, &hi)) {
+                if (KINDS[i].signed_field) {
+                    /* Zero in the middle, or a diverging ramp lies about
+                       which side of nothing a value is on. */
+                    m = SC_MAX(fabs(lo), fabs(hi));
+                    if (!(m > 0.0)) m = 1.0;
+                    a->vmin = -m;
+                    a->vmax = m;
+                } else {
+                    /* Counts are mostly background: opened whole, the
+                       part being looked at gets a fifth of the ramp and
+                       the rest goes on outliers.  Measured on the geodawn
+                       spectrometer's corrected potassium -- the file
+                       spans 1.264 to 7.262 and what is on screen spans
+                       1.677 to 4.16. */
+                    a->vmin = lo;
+                    a->vmax = hi;
+                }
             }
         }
         save_dataset(a);
