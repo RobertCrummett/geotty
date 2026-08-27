@@ -3112,6 +3112,91 @@ static void test_a_composite_says_what_it_took_away(void)
    Bands 1, 2, 1 rather than 1, 2, 3, because the fixture has two.  That is
    enough: the third channel repeating the first is what a shared raster
    would produce for the *second*, so the two cases stay distinguishable. */
+/* A difference of nothing says so, rather than quoting a band around zero.
+ *
+   :diff exists to answer "are these two the same" -- two epochs of a
+   survey, a grid against its own export, a channel before and after a
+   correction.  When the answer is yes, `a` said
+
+       auto range -1 .. 1  (symmetric, 2-98%)
+
+   which reads as a real disagreement of one unit either way.  It is the
+   widen that diff_range does when there is nothing to stretch, and the
+   plain path has said "every sample on screen is X" for that case since
+   widen_flat was written.  One rule, told to one path.
+
+   Found comparing data/geodawn's six channels as Geosoft grids against the
+   GeoTIFFs of the same channels: two independent readers, identically
+   agreeing, and the status line describing a band of noise that is not
+   there.
+
+   Both halves are checked, because "agree everywhere" printed always would
+   be the same fault facing the other way. */
+static void test_a_difference_of_nothing_says_so(void)
+{
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+
+    sc_test_group("a difference of nothing says so");
+
+    /* The same ramp twice, and a third that is not the same. */
+    write_ramp_at(TMPFILE,  128, 128, 100000.0, 200000.0, 10.0);
+    write_ramp_at(TMPFILE2, 128, 128, 100000.0, 200000.0, 10.0);
+    write_scaled_ramp(TMPFILE3, 128, 128, 100000.0, 200000.0, 10.0, 3.0);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE;
+    cfg.paths[1] = TMPFILE2;
+    cfg.npaths = 2;
+    cfg.gfx_name = "ansi";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    sc_app_render(&a);
+
+    CHECK(sc_app_command(&a, "diff on") == 0);
+    sc_app_render(&a);
+    CHECK(sc_app_command(&a, "auto") == 0);
+    if (!strstr(a.status, "agree everywhere"))
+        printf("  identical files said: %s\n", a.status);
+    CHECK(strstr(a.status, "agree everywhere") != NULL);
+    /* And it does not also quote percentiles of nothing. */
+    CHECK(strstr(a.status, "2-98%") == NULL);
+    /* The scale is still usable: a range of no width paints one colour. */
+    CHECK(a.vmin < a.vmax);
+    sc_app_close(&a);
+
+    /* A real difference still reports its range, or the sentence above is
+       printed whatever the data does. */
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE;
+    cfg.paths[1] = TMPFILE3;
+    cfg.npaths = 2;
+    cfg.gfx_name = "ansi";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    sc_app_render(&a);
+    CHECK(sc_app_command(&a, "diff on") == 0);
+    sc_app_render(&a);
+    CHECK(sc_app_command(&a, "auto") == 0);
+    if (strstr(a.status, "agree everywhere"))
+        printf("  differing files said: %s\n", a.status);
+    CHECK(strstr(a.status, "agree everywhere") == NULL);
+    CHECK(strstr(a.status, "auto range") != NULL);
+    CHECK(a.vmin < 0.0 && a.vmax > 1.0);
+    sc_app_close(&a);
+
+    remove(TMPFILE);
+    remove(TMPFILE2);
+    remove(TMPFILE3);
+}
+
 static void test_one_file_three_times_is_three_channels(void)
 {
     sc_app_config cfg;
@@ -18429,6 +18514,7 @@ void sc_tests_interaction(void)
     test_a_hidden_layer_says_it_is_hidden();
     test_a_panel_is_not_in_the_picture();
     test_a_composite_says_what_it_took_away();
+    test_a_difference_of_nothing_says_so();
     test_one_file_three_times_is_three_channels();
     test_ternary_stretches_every_channel();
     test_a_composite_option_that_cannot_apply_says_so();

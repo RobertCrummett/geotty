@@ -354,7 +354,19 @@ static int diff_range(sc_app *a, double plo, double phi)
     hi = s[i1];
 
     m = SC_MAX(fabs(lo), fabs(hi));
-    if (!(m > 0.0)) m = 1.0;
+    /* Returns 1 when there was nothing to stretch, so the caller can say
+       so.  A difference of nothing is the most useful answer this command
+       ever gives -- it is what somebody comparing two epochs, or a grid
+       against its own export, is asking -- and it arrived as "auto range
+       -1 .. 1 (symmetric, 2-98%)", a plausible band around zero that reads
+       as a real disagreement of one unit.  The plain path has said "every
+       sample on screen is X" since widen_flat was written; this one had
+       not been told. */
+    if (!(m > 0.0)) {
+        a->vmin = -1.0;
+        a->vmax = 1.0;
+        return 1;
+    }
     a->vmin = -m;
     a->vmax = m;
     return 0;
@@ -508,12 +520,18 @@ static void auto_range(sc_app *a, double plo, double phi)
     double lo, hi;
 
     if (a->diff && a->nds > 1) {
-        if (diff_range(a, plo, phi) != 0) {
+        int flat = diff_range(a, plo, phi);
+
+        if (flat < 0) {
             status(a, "auto: no difference to measure yet");
             return;
         }
-        status(a, "auto range %.6g .. %.6g  (symmetric, %g-%g%%)",
-               a->vmin, a->vmax, plo, phi);
+        if (flat)
+            status(a, "the two agree everywhere on screen; the scale "
+                      "spans -1 to 1");
+        else
+            status(a, "auto range %.6g .. %.6g  (symmetric, %g-%g%%)",
+                   a->vmin, a->vmax, plo, phi);
         return;
     }
     /* Here rather than at the two callers, so the `a` key and :auto cannot
