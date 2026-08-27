@@ -266,6 +266,18 @@ sc_tilecache *sc_cache_create(sc_raster *r, size_t budget_bytes, int workers)
         for (int L = 0; L < r->nlevels; L++) total += sc_raster_tile_count(r, L);
         if (total < c->capacity) c->capacity = (int)total;
     }
+    /* Never fewer than eight slots, and this is a correctness floor rather
+       than a performance one.  reserve_slot's comment says what it holds
+       off: a slot refilled while the renderer is reading from it is "the
+       one cache fault that shows as wrong samples rather than a slow
+       frame", and it needs more outstanding reads than there are slots to
+       happen at all.  Eight against two reader threads keeps that out of
+       reach, and is why no test can reach the term that guards it.
+
+       So a budget smaller than eight tiles is rounded up rather than
+       honoured: --cache 1 on a 256x256 float32 tile asks for 1 MB and gets
+       2, which :info's tile line reports as "2.0 MB of 1 MB" and the
+       options topic says to expect. */
     if (c->capacity < 8) c->capacity = 8;
 
     /* Keep the table at most half full so linear probing stays short. */

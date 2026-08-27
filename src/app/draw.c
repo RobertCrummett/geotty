@@ -320,9 +320,26 @@ static void stats_tiles(sc_app *a, sc_buf *out)
 
     sc_cache_get_stats(a->cache, &cs);
     sc_buf_printf(out, "  tiles\n");
-    sc_buf_printf(out, "    resident %d of %d   %.1f MB of %.0f MB\n",
-                  cs.resident, cs.capacity, cs.bytes / 1048576.0,
-                  a->cache_bytes / 1048576.0);
+    /* "2.0 MB of 1 MB" is not a mistake and is the one line here somebody
+       would read as one: the cache is floored at eight tiles for the reason
+       sc_cache_create gives, so a budget under that is rounded up.  Said
+       where it is seen, and said as what it costs -- the floor is a
+       capacity, so it shows before any of it is used, and the number worth
+       having is the ceiling it really has rather than the one asked for. */
+    {
+        double hold = (double)cs.capacity * (double)a->raster->tile_w *
+                      (double)a->raster->tile_h * (double)sizeof(float);
+
+        if (hold > (double)a->cache_bytes)
+            sc_buf_printf(out, "    resident %d of %d   %.1f MB of %.0f MB"
+                               "  (eight tiles is the floor: up to %.1f MB)\n",
+                          cs.resident, cs.capacity, cs.bytes / 1048576.0,
+                          a->cache_bytes / 1048576.0, hold / 1048576.0);
+        else
+            sc_buf_printf(out, "    resident %d of %d   %.1f MB of %.0f MB\n",
+                          cs.resident, cs.capacity, cs.bytes / 1048576.0,
+                          a->cache_bytes / 1048576.0);
+    }
     if (cs.failed)
         sc_buf_printf(out, "    %lld tiles could not be read and were drawn "
                            "as nodata\n", (long long)cs.failed);

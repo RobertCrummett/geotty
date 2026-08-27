@@ -375,6 +375,21 @@ if ((Test-Path $two[0]) -and (Test-Path $two[1])) {
            $two[0])
 }
 
+# The tile cache is floored at eight tiles, for the reason sc_cache_create
+# gives -- a slot refilled while the renderer reads it needs more outstanding
+# reads than slots, and eight against two workers keeps that out of reach.
+# So a budget under that is rounded up, the options topic says so, and the
+# line that reports it says which of the two numbers is the floor.  Both
+# halves: the note appears when the floor bites and not when it does not.
+Write-Host ""
+Write-Host "a cache budget under the eight-tile floor"
+Says "eight tiles is the floor" "a 1 MB budget is rounded up, and says so" `
+     @("--cache", "1", "--size", "400x300", "--print", "value",
+       "--print", "stats", $Data)
+Says "!eight tiles is the floor" "and a budget it fits inside says nothing" `
+     @("--cache", "256", "--size", "400x300", "--print", "value",
+       "--print", "stats", $Data)
+
 Write-Host ""
 if ($fails -gt 0) {
     Write-Host ("$fails of $ran checks wrong") -ForegroundColor Red
