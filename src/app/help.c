@@ -2669,7 +2669,16 @@ static const char *find_ci(const char *hay, const char *needle)
  * does not do; "opacity" and "transparency", which layers do not have;
  * "northarrow" and "median", which are not drawn or computed.  A link
  * would be a confident answer to a question this program cannot answer,
- * and that is worse than "no help for that". */
+ * and that is worse than "no help for that".
+ *
+ * Measured a second time with sixty-two more words, drawn from what the
+ * GIS and image-processing tools beside this one call the same things.
+ * Thirty-one had no answer; the twenty below name something rv does and
+ * are here.  The other eleven do not and are not: "gamma", "normalise"
+ * and "classify" are stretches rv has no form of; "interpolation",
+ * "gridding" and "vertex" are making data rather than looking at it;
+ * "basemap", "dose", "tieline" and "query" name nothing in here.  Same
+ * rule as the paragraph above, applied to a longer list. */
 static const struct { const char *typed, *means; } SYNONYM[] = {
     /* A sample with no reading.  "dummy" is Geosoft's, and .gdb and .grd
        are read here, so it arrives with the file. */
@@ -2709,6 +2718,42 @@ static const struct { const char *typed, *means; } SYNONYM[] = {
     /* The other spelling. */
     { "center",    "centre"  },
     { "scalebar",  "scale"   },
+
+    /* What image processing and GIS call the three things :cmap, :auto
+       and :spread do.  Equal-area spreading is histogram equalisation
+       under its own name, and a range set at percentiles is a clip. */
+    { "equalisation", "spread"     },
+    { "equalization", "spread"     },
+    { "clip",         "percentile" },
+    { "clipping",     "percentile" },
+    { "symbology",    "cmap"       },
+    { "lut",          "cmap"       },
+
+    /* The overlays, by their cartographic names. */
+    { "graticule",    "grid"       },
+    { "isoline",      "contour"    },
+    { "azimuth",      "hillshade"  },
+    { "illumination", "hillshade"  },
+
+    /* Where you were, and how two pictures are compared.  A bookmark is
+       a mark, a workspace is a session, and several viewers call a swipe
+       a curtain. */
+    { "bookmark",     "mark"       },
+    { "workspace",    "session"    },
+    { "curtain",      "swipe"      },
+
+    /* Reading one sample.  Identify is the tool that does it elsewhere. */
+    { "identify",     "probe"      },
+    { "crosshair",    "readout"    },
+
+    /* What is in the file.  DEM, DTM and DSM all land on shaded relief,
+       which is what a viewer does with elevation. */
+    { "multiband",    "band"       },
+    { "spectrometer", "radiometric"},
+    { "dem",          "elevation"  },
+    { "dtm",          "elevation"  },
+    { "dsm",          "elevation"  },
+    { "downsample",   "resample"   },
 };
 
 static const char *synonym_of(const char *word)
