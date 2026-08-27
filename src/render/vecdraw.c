@@ -184,30 +184,36 @@ void sc_render_vector(sc_image *img, const sc_raster *r, const sc_view *v,
  * Returns 0 when there is nothing in view to measure, and leaves the range
  * alone -- a window panned off the survey must not silently restretch to
  * the two readings clipping its corner. */
-int sc_render_vector_percentiles(const sc_raster *r, const sc_view *v,
-                                 double plo, double phi,
-                                 double *lo, double *hi)
+/* The readings inside a rectangle, into a caller's buffer.
+ *
+ * Reservoir-free: every reading is tested, and once the buffer is full it
+ * takes every Nth.  A survey of two million readings is one pass of
+ * arithmetic and no allocation, and a regular subsample of a survey stands
+ * for the survey -- the readings are in flight order, not in value order.
+ *
+ * The rectangle is in raster coordinates, which is what sc_view_bounds and
+ * a region both give, so the same call serves a whole view and a selection
+ * inside one.
+ *
+ * Lifted out of sc_render_vector_percentiles when the histogram turned out
+ * to want the same readings: the gridded path samples tiles for both and
+ * there was nothing here for the second caller to use.
+ *
+ * Returns how many were taken. */
+int sc_render_vector_sample(const sc_raster *r, double x0, double y0,
+                            double x1, double y1, float *out, int max)
 {
-    enum { NBIN = 4096 };
-    static float    keep[NBIN];
     const sc_vector *vec = sc_raster_vector(r);
     sc_geotransform  inv;
-    double  x0, y0, x1, y1;
     int64_t i, seen = 0;
-    int     n = 0, f, i0, i1, j, k;
+    int     n = 0, f;
 
-    if (!vec) return 0;
+    if (!vec || !out || max < 1) return 0;
     if (sc_gt_invert(&r->gt, &inv) != 0) return 0;
-    sc_view_bounds(v, &x0, &y0, &x1, &y1);
 
     f = vec->field;
     if (f < 0 || f >= vec->nfields) f = 0;
 
-    /* Reservoir-free: every reading is tested, and once the keep buffer is
-       full it takes every Nth.  A survey of two million readings is one pass
-       of arithmetic and no allocation, and the percentile of a regular
-       subsample of a survey is the percentile of the survey -- the readings
-       are in flight order, not in value order. */
     for (i = 0; i < vec->npts; i++) {
         double rx, ry;
         float  s;
@@ -218,9 +224,23 @@ int sc_render_vector_percentiles(const sc_raster *r, const sc_view *v,
         s = vec->val[(size_t)f * (size_t)vec->npts + (size_t)i];
         if (!isfinite(s)) continue;
         seen++;
-        if (n < NBIN) keep[n++] = s;
-        else if (seen % (seen / NBIN + 1) == 0) keep[seen % NBIN] = s;
+        if (n < max) out[n++] = s;
+        else if (seen % (seen / max + 1) == 0) out[seen % max] = s;
     }
+    return n;
+}
+
+int sc_render_vector_percentiles(const sc_raster *r, const sc_view *v,
+                                 double plo, double phi,
+                                 double *lo, double *hi)
+{
+    enum { NBIN = 4096 };
+    static float keep[NBIN];
+    double x0, y0, x1, y1;
+    int    n, i0, i1, j, k;
+
+    sc_view_bounds(v, &x0, &y0, &x1, &y1);
+    n = sc_render_vector_sample(r, x0, y0, x1, y1, keep, NBIN);
     if (n < 2) return 0;
 
     for (j = 1; j < n; j++) {              /* insertion sort, n <= 4096 */

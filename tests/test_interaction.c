@@ -1675,6 +1675,120 @@ static void test_flat_raster_range(void)
 
    Both halves are checked, because a note that appears on every survey
    says nothing at all: the named file must stay silent. */
+/* The distribution of a survey is of its readings.
+ *
+   :hist is "the distribution of what is on screen", and on a survey drawn
+   from its readings it drew nothing and said nothing: draw_histogram asked
+   sc_render_sample_region, which samples tiles, and a vector dataset has
+   none.  Refusing it by name was the alternative and would have been a
+   false reason -- the readings are right there, and the percentiles `a`
+   uses already walk them.  So they are walked for this too, and the
+   collection loop is now one function serving both.
+
+   It matters most here.  auto_range's own comment says why: "the one
+   dataset where stretching to what is on screen matters most -- one hot
+   line otherwise sets the range for the whole flight."  The histogram is
+   how somebody sees that hot line.
+
+   Three things, because the first alone would pass on a build that drew a
+   histogram of nothing in particular: it draws, a region changes it, and
+   the raster path still works. */
+static void test_a_survey_has_a_distribution(void)
+{
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+    sc_image      off, on, boxed;
+
+    sc_test_group("the distribution of a survey is of its readings");
+
+    {
+        FILE *f = fopen(TMPVEC, "wb");
+        int   li, k;
+
+        CHECK(f != NULL);
+        if (!f) return;
+        fprintf(f, "Line,X,Y,V\n");
+        for (li = 0; li < 8; li++)
+            for (k = 0; k < 100; k++)
+                fprintf(f, "%d,%d,%d,%d\n", 10020 + li * 20,
+                        500000 + li * 250, 6500000 + k * 50,
+                        52000 + k + li * 3);
+        fclose(f);
+    }
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPVEC;
+    cfg.npaths = 1;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+        printf("  open failed: %s\n", err);
+        CHECK(0);
+        remove(TMPVEC);
+        return;
+    }
+    CHECK(sc_raster_vector(a.raster) != NULL);
+
+    memset(&off, 0, sizeof off);
+    memset(&on, 0, sizeof on);
+    memset(&boxed, 0, sizeof boxed);
+
+    CHECK(sc_app_command(&a, "auto 2 98") == 0);
+    frame_grab(&a, &off);
+    CHECK(sc_app_command(&a, "hist on") == 0);
+    frame_grab(&a, &on);
+    CHECK(!frame_same(&off, &on));
+
+    /* A box over part of the survey is a different distribution, which is
+       what says the readings are being counted rather than a picture of
+       the whole file drawn wherever a histogram goes.
+     *
+       Compared over the top rows only, and that is the whole point of the
+       comparison.  A selection draws its own outline, so whole frames
+       differ whatever the histogram does -- the first version asserted on
+       the whole frame, and a mutation that ignored the box entirely,
+       counting the survey and calling it the selection, was NOT CAUGHT.
+       The box is put in the lower half so the rows the histogram occupies
+       carry nothing else. */
+    CHECK(sc_app_command(&a, "region 500100 6500200 500900 6501200") == 0);
+    frame_grab(&a, &boxed);
+    {
+        int    rows = on.h / 4;
+        size_t span = (size_t)rows * (size_t)on.w * 3;
+
+        CHECK(rows > 2);
+        CHECK(on.w == boxed.w && on.h == boxed.h);
+        CHECK(memcmp(on.rgb, boxed.rgb, span) != 0);
+    }
+    keys(&a, "\x1b");
+
+    sc_image_free(&off);
+    sc_image_free(&on);
+    sc_image_free(&boxed);
+    sc_app_close(&a);
+    remove(TMPVEC);
+
+    /* And a grid still gets one the old way, which is what stops this
+       being a fix that moved the histogram off the gridded path. */
+    write_ramp(TMPFILE, 256, 256);
+    if (open_app(&a) != 0) return;
+    memset(&off, 0, sizeof off);
+    memset(&on, 0, sizeof on);
+    frame_grab(&a, &off);
+    CHECK(sc_app_command(&a, "hist on") == 0);
+    frame_grab(&a, &on);
+    CHECK(!frame_same(&off, &on));
+    sc_image_free(&off);
+    sc_image_free(&on);
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_a_guessed_order_is_said_at_open(void)
 {
     static char body[80000];
@@ -16475,6 +16589,7 @@ void sc_tests_interaction(void)
     test_colorbar_label_fit();
     test_degenerate_geotransform();
     test_flat_raster_range();
+    test_a_survey_has_a_distribution();
     test_a_guessed_order_is_said_at_open();
     test_the_system_is_not_said_twice();
     test_what_a_selection_counts();

@@ -297,6 +297,11 @@ void sc_render_vector(sc_image *img, const sc_raster *r, const sc_view *v,
 
 /* The range of the readings inside the view, for the `a` key.  Returns 0
    when there is nothing in view to measure, and then leaves lo/hi alone. */
+/* The readings inside a rectangle of raster coordinates, subsampled to fit
+   the buffer.  Returns how many were taken. */
+int sc_render_vector_sample(const sc_raster *r, double x0, double y0,
+                            double x1, double y1, float *out, int max);
+
 int sc_render_vector_percentiles(const sc_raster *r, const sc_view *v,
                                  double plo, double phi,
                                  double *lo, double *hi);

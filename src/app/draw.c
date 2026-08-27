@@ -2022,10 +2022,22 @@ static void draw_histogram(sc_app *a)
         if (SC_SELECTING(a)) region_box(a, &x0, &y0, &x1, &y1);
         else           sc_view_bounds(&a->view, &x0, &y0, &x1, &y1);
 
-        n = sc_render_sample_region(a->cache, a->raster,
-                                    sc_view_level(&a->view,
-                                                  a->raster->nlevels),
-                                    x0, y0, x1, y1, s, MAXS);
+        /* A survey drawn from its readings has no tiles to resample, so the
+           readings inside the rectangle are the distribution.  The same
+           idea as `a`, whose comment in auto_range says why it matters:
+           "the one dataset where stretching to what is on screen matters
+           most -- one hot line otherwise sets the range for the whole
+           flight."  The histogram is how you see that hot line, and it drew
+           nothing at all on a survey and said nothing either.  Refusing was
+           the alternative and it would have been a false reason: the
+           readings are right there, and percentiles already walk them. */
+        if (sc_raster_vector(a->raster))
+            n = sc_render_vector_sample(a->raster, x0, y0, x1, y1, s, MAXS);
+        else
+            n = sc_render_sample_region(a->cache, a->raster,
+                                        sc_view_level(&a->view,
+                                                      a->raster->nlevels),
+                                        x0, y0, x1, y1, s, MAXS);
         if (n < 2) return;
     }
 
