@@ -146,6 +146,24 @@ static const sc_cmd_doc CMDS[] = {
  *
  * Control and Shift arrive everywhere, as do the arrows, the function keys
  * and the navigation block.  Those are what a binding may rely on. */
+/* No check keeps this table honest, and that is a decision rather than an
+ * oversight.
+ *
+ * check.ps1 compares the CMDS table against every strcmp(verb, "...") in
+ * app.c, which works because a command is a lowercase name in both places.
+ * A key is not: this table documents groups -- "h j k l", "Ctrl-F/B",
+ * "m{key}", "[  ]" -- and app.c dispatches single characters across several
+ * switches, only one of which holds keys a user is told about.  A checker
+ * would have to parse the prose in the left column and know which switch is
+ * which, and the comment on the command check says what that is worth: "a
+ * checker whose inputs are wrong is worse than none, because it fails loudly
+ * at something that is not a fault."
+ *
+ * So it is checked by hand instead, and last was on 26 August 2026: all
+ * thirty-eight cases in handle_char map to an entry here, with f and n
+ * arriving as Ctrl-F and Ctrl-N and g as gg.  If a key is added, add its
+ * row; nothing else will notice.
+ */
 static const sc_key_doc KEYS[] = {
 {"h j k l",     "pan one step; the arrow keys do the same"},
 {"5j  12l",     "a count repeats a motion"},
