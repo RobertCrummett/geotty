@@ -1569,6 +1569,72 @@ static void test_flat_raster_range(void)
     remove(TMPFILE);
 }
 
+/* --print status is the readout; --print messages is the message.
+ *
+   status_text hands back a pending message instead of the readout, which is
+   exactly what a status line is for on screen and wrong for a script.  The
+   agent topic names the two separately -- `status` is "the whole readout
+   line" and `messages` is "what the status line said and lost" -- and one
+   function served both callers, so the two answers collapsed into one.  Any
+   file without pyramids answered --print status with the gdaladdo advice,
+   and asking for both printed that sentence twice and the readout not at
+   all, which is the one shape a script cannot recover from: the answers
+   come in the order asked, so two prints have to be two answers.
+
+   Found on the Eagle radiometric grids, none of which carry pyramids: the
+   ternary readout the manual promises -- "= 1.174 / 5.2903 / 6.6624", all
+   three channels at the probe -- had been there the whole time behind the
+   advice. */
+static void test_print_status_is_the_readout(void)
+{
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+    sc_buf        out;
+
+    sc_test_group("--print status answers the readout, not the message");
+
+    write_ramp(TMPFILE, 256, 256);
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE;
+    cfg.npaths = 1;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    draw_frame(&a);
+    memset(&out, 0, sizeof out);
+
+    /* Nothing pending: the readout names the file it is reading. */
+    CHECK(sc_app_print(&a, "status", &out) == 0);
+    CHECK(memmem_ascii(out.data, out.len, TMPFILE));
+
+    /* A refusal leaves a message on the status line. */
+    CHECK(sc_app_command(&a, "cmap nosuch") == -1);
+    CHECK(a.status[0] != 0);
+
+    /* It still answers the readout, and does not answer the message. */
+    sc_buf_clear(&out);
+    CHECK(sc_app_print(&a, "status", &out) == 0);
+    CHECK(memmem_ascii(out.data, out.len, TMPFILE));
+    CHECK(!memmem_ascii(out.data, out.len, "nosuch"));
+
+    /* The message is not consumed by having been left out: the screen a
+       later --render draws still carries it, and the ring is a different
+       store, so asking for both gets two different answers. */
+    CHECK(a.status[0] != 0);
+    sc_buf_clear(&out);
+    CHECK(sc_app_print(&a, "messages", &out) == 0);
+    CHECK(memmem_ascii(out.data, out.len, "nosuch"));
+
+    sc_buf_free(&out);
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_all_nodata(void)
 {
     sc_app a;
@@ -2347,17 +2413,22 @@ static void test_status_is_live(void)
     if (open_app(&a) != 0) return;
     memset(&out, 0, sizeof out);
 
-/* The readout, with any transient message got out of the way first. */
-#define READOUT(s) (a.status[0] = 0, sc_buf_clear(&out),        \
+/* The readout.  This used to clear a.status itself, because a pending
+   message won and every key below leaves one; sc_app_print gets it out of
+   the way now, so each of these is also a check that it still does. */
+#define READOUT(s) (sc_buf_clear(&out),                         \
                     sc_app_print(&a, "status", &out) == 0 &&    \
                     memmem_ascii(out.data, out.len, (s)))
 
     CHECK(READOUT("gray"));              /* the fixture opens with gray */
 
     keys(&a, "c");
-    /* First: the message really does win, which is why the macro clears it. */
+    /* First: the message is not this answer, and is still that one. */
     sc_buf_clear(&out);
     CHECK(sc_app_print(&a, "status", &out) == 0);
+    CHECK(!memmem_ascii(out.data, out.len, "cmap "));
+    sc_buf_clear(&out);
+    CHECK(sc_app_print(&a, "messages", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len, "cmap "));
     /* Then: the readout underneath names the colormap now in force. */
     CHECK(READOUT(a.cmap->name));
@@ -13016,13 +13087,22 @@ static void test_language(void)
             sc_buf_free(&t);
         }
 
-        /* A pending message is what the status line says, so that is what
-           gets printed; the readout is underneath it.  sc_app_open clears
-           the line after --cmd for exactly this reason. */
+        /* A pending message is not what this answer is for: the agent topic
+           names `status` "the whole readout line" and `messages` "what the
+           status line said and lost".  sc_app_open clears the line after
+           --cmd so that this answer would be the readout, which covered the
+           messages a --cmd leaves and not the ones opening a file leaves --
+           "no overviews" reached every answer on a file without pyramids,
+           and asking for status and messages printed it twice.
+
+           And the message survives being left out of this one answer, for
+           the screen a later --render draws. */
         snprintf(a.status, sizeof a.status, "something happened");
         memset(&t, 0, sizeof t);
         CHECK(sc_app_print(&a, "status", &t) == 0);
-        CHECK(memmem_ascii(t.data, t.len, "something happened") == 1);
+        CHECK(memmem_ascii(t.data, t.len, "something happened") == 0);
+        CHECK(memmem_ascii(t.data, t.len, a.raster->name) == 1);
+        CHECK(strcmp(a.status, "something happened") == 0);
         sc_buf_free(&t);
 
         /* With nothing pending it names the file, the scale and the level it
@@ -15839,6 +15919,7 @@ void sc_tests_interaction(void)
     test_colorbar_label_fit();
     test_degenerate_geotransform();
     test_flat_raster_range();
+    test_print_status_is_the_readout();
     test_all_nodata();
     test_hillshade();
     test_manual_fits_eighty();

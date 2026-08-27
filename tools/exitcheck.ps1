@@ -169,6 +169,14 @@ Write-Host "a dataset that will be slow to look at says so"
 if (Test-Path "data\arizona\AZ_SE_ternary.tif") {
     Says "no overviews" "4629x4658 with no pyramid" `
          @("--print", "messages", "data\arizona\AZ_SE_ternary.tif")
+    # And into that answer only.  `status` is the readout and `messages` is
+    # the message; one function composed both, so every file without a
+    # pyramid answered its readout with the gdaladdo advice, and asking for
+    # the two printed it twice and the readout not at all.
+    Says "!no overviews" "and not into --print status, which is the readout" `
+         @("--print", "status", "data\arizona\AZ_SE_ternary.tif")
+    Says "AZ_SE_ternary[.]tif.+4629x4658" "which names the file and its size" `
+         @("--print", "status", "data\arizona\AZ_SE_ternary.tif")
 }
 if (Test-Path "data\abitibi\Abitibi_QC_ON_50m_mag_res_mask.GRD") {
     Says "!no overviews" "774x645 with no pyramid is not worth saying" `

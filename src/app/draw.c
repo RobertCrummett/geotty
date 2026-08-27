@@ -449,7 +449,29 @@ int sc_app_print(sc_app *a, const char *what, sc_buf *out)
 {
     if (strcmp(what, "status") == 0) {
         char line[640];
+        char held[sizeof a->status];
+
+        /* The readout, not whatever the screen would be showing instead.
+         *
+           A message displaces the readout on screen, which is what a status
+           line is for; status_text does that for both callers and the agent
+           path inherited it.  But the agent topic gives the two their own
+           names -- `status` is "the whole readout line" and `messages` is
+           "what the status line said and lost" -- and sharing one buffer
+           collapsed them.  Any file without pyramids answered --print
+           status with the gdaladdo advice, and asking for both printed that
+           sentence twice and the readout not at all, which is the one shape
+           a script cannot recover from: the answers come in the order asked,
+           so two prints must be two answers.
+
+           Put back afterwards rather than cleared: a --render later on the
+           same command line still draws the message, and the ring that
+           --print messages reads is a different store, so nothing is lost
+           by taking it out of this one answer. */
+        memcpy(held, a->status, sizeof held);
+        a->status[0] = 0;
         status_text(a, line, (int)sizeof line, 1, 0);
+        memcpy(a->status, held, sizeof held);
         sc_buf_printf(out, "%s\n", line);
         return 0;
     }
