@@ -1783,6 +1783,114 @@ static void test_flat_raster_range(void)
    a measurement -- and it is the remembered percentiles that make it
    workable: one :auto 5 95 makes every channel after it a five-to-ninety-
    five stretch of itself. */
+/* A band by its name, and every name listed where they can be found.
+ *
+   :cmap, :syntax, :gfx and :mode all take a name; :band took a number
+   alone, for the command where names are most worth having.
+   22103_mag_a1.gdb is 24 channels of an airborne magnetic survey whose
+   first five are Line, flight, heading, fid and time, and whose
+   measurement is final_mag, the twenty-fourth.  So it opens on a picture
+   of the line number, and reaching the data meant knowing the number or
+   pressing Ctrl-N twenty-three times; typing the name it is called by
+   answered "band must be between 1 and 24".
+
+   Exact first and then an unambiguous prefix, which is how a command, a
+   colormap and a topic are all matched here.  Exact has to win outright or
+   a channel whose name begins another's could not be reached at all.
+
+   The fixture is a delimited file because that is what names its bands
+   from its own header: the two-band TIFF this was written against first
+   has no channel names, so every assertion below was skipped and three
+   mutations came back NOT CAUGHT.  base and filtered_base are the pair
+   that says exact wins; micro_a and micro_b are the pair that has to be
+   reported rather than resolved. */
+static void test_a_band_by_name(void)
+{
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+    sc_buf        out;
+
+    {
+        FILE *f = fopen(TMPVEC, "wb");
+        int   i;
+
+        CHECK(f != NULL);
+        if (!f) return;
+        fprintf(f, "X,Y,base,filtered_base,micro_a,micro_b\n");
+        for (i = 0; i < 400; i++)
+            fprintf(f, "%d,%d,%d,%d,%d,%d\n",
+                    500000 + (i % 20) * 50, 6500000 + (i / 20) * 50,
+                    10 + i, 20 + i, 30 + i, 40 + i);
+        fclose(f);
+    }
+
+    sc_test_group("a band by its name");
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPVEC;
+    cfg.npaths = 1;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+        printf("  open said: %s\n", err);
+        CHECK(0);
+        remove(TMPVEC);
+        return;
+    }
+    draw_frame(&a);
+    CHECK(a.raster->nbands == 4);
+
+    /* Numbers still work. */
+    CHECK(sc_app_command(&a, "band 2") == 0);
+    CHECK(a.raster->band == 1);
+
+    /* An exact name wins over the longer one it begins. */
+    CHECK(sc_app_command(&a, "band base") == 0);
+    CHECK(strcmp(sc_raster_band_name(a.raster, a.raster->band), "base") == 0);
+
+    /* And the longer one is still reachable by its own name. */
+    CHECK(sc_app_command(&a, "band filtered_base") == 0);
+    CHECK(strcmp(sc_raster_band_name(a.raster, a.raster->band),
+                 "filtered_base") == 0);
+
+    /* A prefix that names one reaches it; case folds, as for a colormap. */
+    CHECK(sc_app_command(&a, "band filt") == 0);
+    CHECK(strcmp(sc_raster_band_name(a.raster, a.raster->band),
+                 "filtered_base") == 0);
+    CHECK(sc_app_command(&a, "band BASE") == 0);
+    CHECK(strcmp(sc_raster_band_name(a.raster, a.raster->band), "base") == 0);
+
+    /* A prefix that names several is said, not chosen between. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "band micro") == -1);
+    CHECK(strstr(a.status, "micro") != NULL);
+    CHECK(strstr(a.status, "2") != NULL);
+    CHECK(strcmp(sc_raster_band_name(a.raster, a.raster->band), "base") == 0);
+
+    /* A name that is no channel's is refused by name rather than by a
+       range nobody asked about, and says where the names are. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "band nosuchchannel") == -1);
+    CHECK(strstr(a.status, "nosuchchannel") != NULL);
+    CHECK(strstr(a.status, "between 1 and") == NULL);
+    CHECK(strstr(a.status, ":i") != NULL);
+
+    /* And :info lists them, which is what makes a name findable. */
+    memset(&out, 0, sizeof out);
+    CHECK(sc_app_print(&a, "info", &out) == 0);
+    CHECK(memmem_ascii(out.data, out.len, "filtered_base"));
+    CHECK(memmem_ascii(out.data, out.len, "micro_b"));
+    sc_buf_free(&out);
+
+    sc_app_close(&a);
+    remove(TMPVEC);
+}
+
 static void test_what_follows_a_band(void)
 {
     sc_app_config cfg;
@@ -17120,6 +17228,7 @@ void sc_tests_interaction(void)
     test_colorbar_label_fit();
     test_degenerate_geotransform();
     test_flat_raster_range();
+    test_a_band_by_name();
     test_what_follows_a_band();
     test_a_switch_under_a_swipe_names_the_pair();
     test_a_difference_names_its_own_range();

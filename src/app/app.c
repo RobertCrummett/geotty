@@ -1954,6 +1954,54 @@ static void swipe_status(sc_app *a)
  * channel drawn alone lights 220,286 pixels, the ternary of three of its
  * channels lights 4,557, and those are the scale bar. */
 
+static int ascii_lower_c(char c)
+{
+    return c >= 'A' && c <= 'Z' ? c + 32 : c;
+}
+
+/* The channel called this, counting from one, or 0.
+ *
+ * Every other name in this program is matched exactly first and then as an
+ * unambiguous prefix -- a command, a colormap, a help topic -- and a channel
+ * is a name like any of them.  Exact wins outright so a channel whose name
+ * begins another's can still be reached: mag and magcorr are both real
+ * names, and `:band mag` has to mean mag.
+ *
+ * Ambiguity is reported rather than resolved.  `*ambig` is how many matched
+ * when more than one did, so the caller can say so instead of picking.
+ *
+ * Why a name at all: 22103_mag_a1.gdb is 24 channels of an airborne
+ * magnetic survey whose first five are Line, flight, heading, fid and time,
+ * and whose measurement is final_mag, the twenty-fourth.  Reaching it by
+ * number meant knowing the number, and reaching it by Ctrl-N meant
+ * twenty-three of them. */
+static int band_by_name(const sc_raster *r, const char *name, int *ambig)
+{
+    int i, hit = 0, n = 0;
+
+    *ambig = 0;
+    if (!name || !*name) return 0;
+
+    for (i = 0; i < r->nbands; i++) {
+        const char *b = sc_raster_band_name(r, i);
+        const char *p = b, *q = name;
+
+        if (!b) continue;
+        while (*p && *q && ascii_lower_c(*p) == ascii_lower_c(*q)) { p++; q++; }
+        if (!*p && !*q) return i + 1;
+    }
+    for (i = 0; i < r->nbands; i++) {
+        const char *b = sc_raster_band_name(r, i);
+        const char *p = b, *q = name;
+
+        if (!b) continue;
+        while (*p && *q && ascii_lower_c(*p) == ascii_lower_c(*q)) { p++; q++; }
+        if (!*q) { hit = i + 1; n++; }
+    }
+    if (n > 1) { *ambig = n; return 0; }
+    return hit;
+}
+
 static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
 {
     if (strcmp(verb, "swipe") == 0) {
@@ -3136,7 +3184,7 @@ static int cmd_meta(sc_app *a, const char *verb, const char *rest)
             if (a->raster->nbands <= 1)
                 status(a, "%s has one band", a->raster->name);
             else
-                status(a, "band %d of %d   (:band N, Ctrl-N, Ctrl-P)",
+                status(a, "band %d of %d   (:band N or NAME, Ctrl-N/P)",
                        a->raster->band + 1, a->raster->nbands);
             return 0;
         }
@@ -3152,6 +3200,22 @@ static int cmd_meta(sc_app *a, const char *verb, const char *rest)
         else if (strcmp(rest, "prev") == 0)
             want = (a->raster->band + a->raster->nbands - 1)
                        % a->raster->nbands + 1;
+        else if (rest[0] < '0' || rest[0] > '9') {
+            /* Not a number, so a name: `:cmap`, `:syntax`, `:gfx` and
+               `:mode` all take one and this was the odd one out, for the
+               command where names are most worth having. */
+            int amb = 0;
+
+            want = band_by_name(a->raster, rest, &amb);
+            if (!want) {
+                if (amb)
+                    status(a, "\"%s\" names %d of the bands -- :i lists them",
+                           rest, amb);
+                else
+                    status(a, "no band called \"%s\"  (:i lists them)", rest);
+                return -1;
+            }
+        }
         else
             want = atoi(rest);
 

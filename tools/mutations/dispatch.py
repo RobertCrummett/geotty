@@ -230,7 +230,7 @@ MUTATIONS = [
 
     ('a bare :band quoting bounds instead of naming the band',
      '''            else
-                status(a, "band %d of %d   (:band N, Ctrl-N, Ctrl-P)",
+                status(a, "band %d of %d   (:band N or NAME, Ctrl-N/P)",
                        a->raster->band + 1, a->raster->nbands);
             return 0;''',
      '''            else

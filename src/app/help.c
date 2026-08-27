@@ -100,7 +100,8 @@ static const sc_cmd_doc CMDS[] = {
 {"border", 2, "[on|off]",  "the white line round the data and its holes",
                             ":bo off"},
 {"hist",  2, "[on|off]",    "the distribution of what is on screen",  ":hist"},
-{"band",  3, "N|next|prev", "band of a multi-band file -- Ctrl-N, Ctrl-P",
+{"band",  3, "N|NAME|next|prev",
+                            "band of a multi-band file -- Ctrl-N/P",
                             ":ban next"},
 {"line",  2, "[on|off|X0 Y0 X1 Y1]", "the selection line -- V  (:h region)",
                             ":li on"},
@@ -1614,8 +1615,17 @@ static const sc_help_topic TOPICS[] = {
 "them, and from their names where it does not: x, easting, longitude and\n"
 "the matching northings and latitudes.  Every other numeric channel\n"
 "becomes a band, named, so `I` says the band is mag rather than that it\n"
-"is the second.  Array channels -- a 256-window spectrum in one column --\n"
-"are left out, because there is no single value in one to grid.\n"
+"is the second, and `:band mag` picks it without counting.  Array\n"
+"channels -- a 256-window spectrum in one column -- are left out,\n"
+"because there is no single value in one to grid.\n"
+"\n"
+"`I` lists every channel, which is the answer to a database with two\n"
+"dozen of them: 22103_mag_a1.gdb opens on Line, its first five channels\n"
+"are navigation, and what anybody wants is final_mag, the twenty-\n"
+"fourth.  A name is matched exactly first and then as an unambiguous\n"
+"prefix, so `:band fin` reaches it, `:band base` means base and not\n"
+"filtered_base, and `:band micro` says how many it named rather than\n"
+"choosing one of them.\n"
 "\n"
 "A database that cannot be drawn says which kind it is:\n"
 "\n"

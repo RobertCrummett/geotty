@@ -1608,6 +1608,15 @@ void draw_status(sc_app *a, sc_buf *out)
  * three places: on the screen, in a log, and on standard output for a
  * script that has no terminal to draw on.  Composing them once and
  * positioning them separately is what makes that possible. */
+/* The last column of a row is padded to its width like the others, and
+   nothing follows it, so the padding is trailing whitespace on the line. */
+static void trim_right(char *s)
+{
+    size_t n = strlen(s);
+
+    while (n && s[n - 1] == ' ') s[--n] = 0;
+}
+
 static void info_compose(sc_app *a, sc_buf *out)
 {
     const sc_raster *r = a->raster;
@@ -1633,6 +1642,54 @@ static void info_compose(sc_app *a, sc_buf *out)
            index means thorium. */
         if (bn) INFO("  %d bands, showing %d, %s", r->nbands, r->band + 1, bn);
         else    INFO("  %d bands, showing %d", r->nbands, r->band + 1);
+
+        /* And all of them, where the file names them.
+         *
+           Naming the one on screen is what a reader needs while looking at
+           it; finding another one is a different question and had no answer
+           at all.  22103_mag_a1.gdb is 24 channels whose first five are
+           Line, flight, heading, fid and time and whose measurement is the
+           twenty-fourth, so the only way to reach final_mag was to press
+           Ctrl-N until it appeared.  :band takes a name now, and this is
+           where the names are.
+
+           Several to a row rather than one to a line: 24 channels is a
+           list somebody scrolls past.  How many fit is measured rather
+           than chosen, because the names decide it -- a radiometric grid
+           has K, Th and U and a levelled magnetic survey has
+           micro_leveled_correction, and a column wide enough for the
+           second wastes most of a row on the first.  Written with three
+           fixed columns first, and the two longest names in this very
+           survey ran the row past the panel. */
+        if (bn) {
+            char row[256];
+            int  i, col = 0, wide = 0, per;
+
+            for (i = 0; i < r->nbands; i++) {
+                const char *nm = sc_raster_band_name(r, i);
+                int         w = nm ? (int)strlen(nm) : 0;
+
+                if (w > wide) wide = w;
+            }
+            per = 70 / (wide + 5);
+            if (per < 1) per = 1;
+
+            row[0] = 0;
+            for (i = 0; i < r->nbands; i++) {
+                const char *nm = sc_raster_band_name(r, i);
+                size_t      at = strlen(row);
+
+                snprintf(row + at, sizeof row - at, "  %2d %-*s", i + 1,
+                         wide, nm ? nm : "");
+                if (++col == per) {
+                    trim_right(row);
+                    INFO("  %s", row);
+                    row[0] = 0;
+                    col = 0;
+                }
+            }
+            if (col) { trim_right(row); INFO("  %s", row); }
+        }
     }
     INFO("  stored as %s", r->detail[0] ? r->detail : "(unrecorded)");
     INFO("  read in %dx%d tiles, %d pyramid level%s", r->tile_w, r->tile_h,
