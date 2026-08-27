@@ -1391,6 +1391,29 @@ void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
     else
         snprintf(name, sizeof name, "%s", probe->raster->name);
 
+    /* A layer that is not drawn still owns this line.  The readout, the
+       range, the colormap, the colour bar and the histogram all describe
+       the active layer -- "one idea, not two", which is what makes a single
+       layer restylable inside a stack -- and hiding one does not stop it
+       being active, because tuning a layer before showing it is most of
+       what hiding is for.
+
+       But then the line describes a picture that is not on screen, which is
+       the exact fault the ternary topic gives as its reason for having no
+       colour bar: "a bar showing whichever map happened to be current would
+       be a legend for a picture that is not on screen."  Ternary answers it
+       by drawing no bar; here the bar is wanted, so the line says which it
+       is instead.  Spelled as the layers list spells it.
+
+       Measured on the Eagle survey: residualmag under rad_pct_k, stack on,
+       K hidden.  The picture is the magnetic and the line read "= 1.17395
+       [0.9516,1.981] cet-l4" -- a potassium value and a potassium ramp over
+       a magnetic map, with nothing to say so. */
+    if (a->stack && !probe->shown) {
+        size_t n = strlen(name);
+        snprintf(name + n, sizeof name - n, " (hidden)");
+    }
+
     /* Ranked by what a narrow window can lose.  The frame time is a
        measurement nobody navigates by; the colour range and the shape of the
        file are one keystroke away in `:info`; which file and which band goes
@@ -1920,8 +1943,23 @@ static void draw_overlays(sc_app *a, const sc_render_opts *o)
      *
        Grey shading is the same case: the values are not on the screen at all,
        only the shape.  The distance scale still applies to both and is still
-       drawn for both. */
-    if (!a->ternary && a->shade != SC_SHADE_GREY) {
+       drawn for both.
+
+       An active layer that is hidden is the third instance of it, and was
+       missed because the rule had only ever been applied where it was first
+       written.  The bar, the readout and the histogram all describe the
+       active layer -- that is what makes one layer restylable inside a
+       stack -- and :la hide does not stop a layer being active, since
+       setting one up before showing it is most of what hiding is for.  So
+       the bar was drawing that layer's ramp over a picture drawn from
+       another one: measured on the Eagle survey, eagle_residualmag under
+       eagle_rad_pct_k with K hidden gave a blue-white-red magnetic map
+       under a black-red-yellow bar reading 0.9509 to 1.981, which is
+       potassium.  The status line says "(hidden)" now, but a PNG has no
+       status line, so a figure carried the false legend and nothing else.
+       No bar is worse than no legend only when the legend is true. */
+    if (!a->ternary && a->shade != SC_SHADE_GREY &&
+        !(a->stack && !a->ds[a->cur].shown)) {
         snprintf(lo, sizeof lo, "%.4g", a->vmin);
         snprintf(hi, sizeof hi, "%.4g", a->vmax);
         sc_render_colorbar(&a->img, o, lo, hi);

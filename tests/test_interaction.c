@@ -1598,6 +1598,215 @@ static void test_flat_raster_range(void)
 
    Found running a ternary workflow on the Eagle airborne radiometric
    survey, where three grids are wanted and it is easy to name two. */
+/* A panel is on screen and not in the picture.
+ *
+   --render and :w FILE.png write the framebuffer, which the data and its
+   overlays are drawn into; the status line and the panels go to the
+   terminal instead.  The options topic said --render "draws the same frame
+   the screen would show", which is loose in exactly the place somebody
+   would test it -- open the manual over a survey, write a PNG, and the
+   panel is not in it.  A figure wants neither, so this is the behaviour
+   rather than a fault; the claim is what had to be made true, and this is
+   what keeps it that way.
+
+   Checked with a panel that fills much of a small window and with the
+   layers list, which is the one a stack invites you to leave up. */
+/* A hidden layer still owns the line, and the line says so.
+ *
+   The readout, the range, the colormap, the colour bar and the histogram
+   all describe the active layer -- "one idea, not two" -- and hiding one
+   does not stop it being active, because tuning a layer before showing it
+   is most of what hiding is for.  But the line then describes a picture
+   that is not on screen, which is the exact fault the ternary topic gives
+   as its reason for having no colour bar: "a bar showing whichever map
+   happened to be current would be a legend for a picture that is not on
+   screen."  Ternary answers it by drawing no bar; here the bar is wanted,
+   so the line says which it is instead.
+
+   Measured on the Eagle survey -- residualmag under rad_pct_k, stack on,
+   K hidden.  The picture was the magnetic and the line read "= 1.17395
+   [0.9516,1.981] cet-l4": a potassium value and a potassium ramp over a
+   magnetic map, with nothing to say so. */
+static void test_a_hidden_layer_says_it_is_hidden(void)
+{
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+    sc_buf        out;
+
+    sc_test_group("the line says when the layer it describes is hidden");
+
+    write_ramp(TMPFILE, 256, 256);
+    write_ramp_at(TMPFILE2, 200, 200, 101000.0, 199000.0, 25.0);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE;
+    cfg.paths[1] = TMPFILE2;
+    cfg.npaths = 2;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    draw_frame(&a);
+    memset(&out, 0, sizeof out);
+
+    CHECK(sc_app_command(&a, "layers on") == 0);
+    CHECK(a.stack == 1);
+
+    /* Stacked and shown: nothing to say. */
+    CHECK(sc_app_print(&a, "status", &out) == 0);
+    CHECK(!memmem_ascii(out.data, out.len, "(hidden)"));
+
+    /* The active layer hidden: said. */
+    CHECK(sc_app_command(&a, "layers hide") == 0);
+    sc_buf_clear(&out);
+    CHECK(sc_app_print(&a, "status", &out) == 0);
+    CHECK(memmem_ascii(out.data, out.len, "(hidden)"));
+    /* And it is still the layer the line describes -- the marker is a
+       note on the answer, not a different answer. */
+    CHECK(memmem_ascii(out.data, out.len, a.raster->name));
+
+    /* The colour bar goes with it.  A legend for a picture that is not on
+       screen is what ternary and grey shading already refuse to draw, and a
+       hidden active layer is the third instance -- it mattered most in a
+       PNG, which has no status line to carry the marker above.
+
+       Measured by the one thing that separates a drawn bar from an undrawn
+       one: where the bar is suppressed, :bar on and :bar off make the same
+       picture, and where it is drawn they do not. */
+    {
+        sc_image withbar, without;
+
+        memset(&withbar, 0, sizeof withbar);
+        memset(&without, 0, sizeof without);
+
+        CHECK(sc_app_command(&a, "layers show") == 0);
+        CHECK(sc_app_command(&a, "bar on") == 0);
+        frame_grab(&a, &withbar);
+        CHECK(sc_app_command(&a, "bar off") == 0);
+        frame_grab(&a, &without);
+        CHECK(!frame_same(&withbar, &without));
+
+        CHECK(sc_app_command(&a, "layers hide") == 0);
+        CHECK(sc_app_command(&a, "bar on") == 0);
+        frame_grab(&a, &withbar);
+        CHECK(sc_app_command(&a, "bar off") == 0);
+        frame_grab(&a, &without);
+        CHECK(frame_same(&withbar, &without));
+
+        /* And with the other layer active, which is what separates "this
+           layer is hidden" from "some layer is hidden": the first layer
+           stays shown throughout, so a guard keyed on ds[0] draws the bar
+           here and this catches it. */
+        CHECK(sc_app_command(&a, "layers show") == 0);
+        CHECK(sc_app_command(&a, "ds 2") == 0);
+        CHECK(sc_app_command(&a, "layers hide") == 0);
+        CHECK(a.ds[0].shown == 1);
+        CHECK(sc_app_command(&a, "bar on") == 0);
+        frame_grab(&a, &withbar);
+        CHECK(sc_app_command(&a, "bar off") == 0);
+        frame_grab(&a, &without);
+        CHECK(frame_same(&withbar, &without));
+
+        /* Back to where the rest of this test expects to be: the first
+           layer active and hidden. */
+        CHECK(sc_app_command(&a, "layers show") == 0);
+        CHECK(sc_app_command(&a, "ds 1") == 0);
+        CHECK(sc_app_command(&a, "layers hide") == 0);
+        CHECK(sc_app_command(&a, "bar on") == 0);
+        sc_image_free(&withbar);
+        sc_image_free(&without);
+    }
+
+    CHECK(sc_app_command(&a, "layers show") == 0);
+    sc_buf_clear(&out);
+    CHECK(sc_app_print(&a, "status", &out) == 0);
+    CHECK(!memmem_ascii(out.data, out.len, "(hidden)"));
+
+    /* A hidden layer that is not the active one says nothing: the line
+       describes the active layer, and that one is drawn.  Hide the other
+       one -- a first version hid this one and switched to it, which is the
+       same layer and rightly kept the marker. */
+    CHECK(sc_app_command(&a, "ds 2") == 0);
+    CHECK(sc_app_command(&a, "layers hide") == 0);
+    CHECK(sc_app_command(&a, "ds 1") == 0);
+    sc_buf_clear(&out);
+    CHECK(sc_app_print(&a, "status", &out) == 0);
+    CHECK(!memmem_ascii(out.data, out.len, "(hidden)"));
+
+    /* And the mirror, which is what catches a guard that asks whether any
+       layer is hidden rather than this one: the layer beneath hidden, the
+       one above active and drawn.  Without this case a marker keyed on
+       ds[0] passes every assertion above. */
+    CHECK(sc_app_command(&a, "ds 2") == 0);
+    CHECK(sc_app_command(&a, "layers show") == 0);
+    CHECK(sc_app_command(&a, "ds 1") == 0);
+    CHECK(sc_app_command(&a, "layers hide") == 0);
+    CHECK(sc_app_command(&a, "ds 2") == 0);
+    sc_buf_clear(&out);
+    CHECK(sc_app_print(&a, "status", &out) == 0);
+    CHECK(!memmem_ascii(out.data, out.len, "(hidden)"));
+    CHECK(sc_app_command(&a, "ds 1") == 0);
+    CHECK(sc_app_command(&a, "layers show") == 0);
+
+    /* Nor outside a stack, where hiding means nothing and the marker
+       would be a note about a state that is not in force. */
+    CHECK(sc_app_command(&a, "ds 2") == 0);
+    CHECK(sc_app_command(&a, "layers hide") == 0);
+    CHECK(sc_app_command(&a, "layers off") == 0);
+    CHECK(sc_app_command(&a, "ds 2") == 0);
+    sc_buf_clear(&out);
+    CHECK(sc_app_print(&a, "status", &out) == 0);
+    CHECK(!memmem_ascii(out.data, out.len, "(hidden)"));
+
+    sc_buf_free(&out);
+    sc_app_close(&a);
+    remove(TMPFILE);
+    remove(TMPFILE2);
+}
+
+static void test_a_panel_is_not_in_the_picture(void)
+{
+    sc_app   a;
+    sc_image plain, panelled;
+    int      i;
+    static const char *const PANEL[] = { "h layers", "h intro", "marks" };
+
+    sc_test_group("a panel is on screen and not in the picture");
+
+    write_ramp(TMPFILE, 256, 256);
+    if (open_app(&a) != 0) return;
+
+    memset(&plain, 0, sizeof plain);
+    memset(&panelled, 0, sizeof panelled);
+    frame_grab(&a, &plain);
+    CHECK(plain.w > 8 && plain.h > 8);
+
+    for (i = 0; i < 3; i++) {
+        CHECK(sc_app_command(&a, PANEL[i]) == 0);
+        frame_grab(&a, &panelled);
+        CHECK(frame_same(&plain, &panelled));
+        /* q closes a panel and does not quit, which is what the
+           interaction section of CLAUDE.md settles. */
+        keys(&a, "q");
+    }
+
+    /* And an overlay, which is drawn into the picture, is not confused
+       with a panel: without this the test passes on a build that draws
+       nothing over the data at all. */
+    CHECK(sc_app_command(&a, "hist on") == 0);
+    frame_grab(&a, &panelled);
+    CHECK(!frame_same(&plain, &panelled));
+
+    sc_image_free(&plain);
+    sc_image_free(&panelled);
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_a_composite_option_that_cannot_apply_says_so(void)
 {
     static const char *const OPT[3] = { "--swipe", "--diff", "--ternary" };
@@ -16016,6 +16225,8 @@ void sc_tests_interaction(void)
     test_colorbar_label_fit();
     test_degenerate_geotransform();
     test_flat_raster_range();
+    test_a_hidden_layer_says_it_is_hidden();
+    test_a_panel_is_not_in_the_picture();
     test_a_composite_option_that_cannot_apply_says_so();
     test_print_status_is_the_readout();
     test_all_nodata();
