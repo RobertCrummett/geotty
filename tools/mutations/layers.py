@@ -7,8 +7,8 @@ through its own colours.  One mutation per sentence.
 SOURCE = 'src/app/draw.c'
 MUTATIONS = [
     ('the rows handed back to the prose filler',
-     'sc_buf_printf(&raw, "    %2d %c %-28s %-10s %.6g .. %.6g%s',
-     'sc_buf_printf(&raw, "  %2d %c %-28s %-10s %.6g .. %.6g%s'),
+     'sc_buf_printf(out, "    %2d %c %-28s %-10s %.6g .. %.6g%s',
+     'sc_buf_printf(out, "  %2d %c %-28s %-10s %.6g .. %.6g%s'),
 
     ('a hidden layer drawn anyway',
      '        if (!d->shown) continue;\n        relink(&v, a->raster, d->raster);',
@@ -32,9 +32,9 @@ MUTATIONS = [
      ''),
 
     ('and the panel not saying which of the two it is',
-     '''        if (a->mode == SC_MODE_LAYER)
-            sc_buf_printf(&raw, "\\n  LAYER mode -- j and k carry this layer "
-                                "through the stack; r leaves\\n");''',
+     '''    if (a->mode == SC_MODE_LAYER)
+        sc_buf_printf(out, "\\n  LAYER mode -- j and k carry this layer "
+                            "through the stack; r leaves\\n");''',
      ''),
 
     # Present is not readable.  wrap_into joins a line indented two to the
@@ -44,6 +44,6 @@ MUTATIONS = [
     # in the buffer, wrong on the screen, and the suite green either way.
     # Found with a photograph; held now by an assertion.
     ('the mode line reflowed into the footer above it',
-     '            sc_buf_printf(&raw, "\\n  LAYER mode -- j and k carry this layer "',
-     '            sc_buf_printf(&raw, "  LAYER mode -- j and k carry this layer "'),
+     '        sc_buf_printf(out, "\\n  LAYER mode -- j and k carry this layer "',
+     '        sc_buf_printf(out, "  LAYER mode -- j and k carry this layer "'),
 ]

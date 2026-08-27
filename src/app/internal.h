@@ -255,6 +255,11 @@ void info_text(sc_app *a, sc_buf *out, int cols);
    by --print buffers, so the two cannot say different things. */
 void buffers_text(sc_app *a, sc_buf *out);
 
+/* draw.c: the layer list, likewise.  Which layers are hidden is the part a
+   program had no way to ask for -- the status line names the active dataset
+   and no other. */
+void layers_text(sc_app *a, sc_buf *out);
+
 /* ================================================== tuning constants */
 
 /* Above this, a frame is slow enough that half the detail is the better

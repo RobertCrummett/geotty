@@ -582,6 +582,7 @@ int sc_app_print(sc_app *a, const char *what, sc_buf *out)
     if (strcmp(what, "info") == 0)  { info_text(a, out, 0); return 0; }
     if (strcmp(what, "stats") == 0) { render_stats(a, out); return 0; }
     if (strcmp(what, "buffers") == 0) { buffers_text(a, out); return 0; }
+    if (strcmp(what, "layers") == 0)  { layers_text(a, out);  return 0; }
     if (strcmp(what, "messages") == 0) {
         int first = a->nmsg > SC_NMSG ? a->nmsg - SC_NMSG : 0, i;
         for (i = first; i < a->nmsg; i++)
@@ -702,6 +703,60 @@ void buffers_text(sc_app *a, sc_buf *out)
                         ":bd closes   (:h buffers)\n");
 }
 
+/* The layer list, into a buffer the caller owns.
+ *
+ * A function for the same reason buffers_text is one: the panel and
+ * --print layers must be one text.  Which layers are hidden is the part
+ * a program could not ask for at all -- the status line names the active
+ * dataset and nothing else, so a session reloaded with a layer hidden
+ * looked exactly like one with none hidden. */
+void layers_text(sc_app *a, sc_buf *out)
+{
+    /* Top of the stack first, because that is what covers what: the
+       list reads the way the picture is layered.  % is the active
+       layer -- the one the readout, the colour bar and the commands
+       answer for -- vim's own mark for "this one". */
+    int i;
+
+    save_dataset(a);
+    sc_buf_printf(out, "  Layers   (top of the stack first; %% is "
+                        "active)\n\n");
+    for (i = a->nds - 1; i >= 0; i--) {
+        const sc_dataset *d = &a->ds[i];
+
+        /* Four spaces of lead for the same reason as the buffer rows:
+           a real survey's name is longer than the column, and a
+           two-space row is prose to wrap_into -- photographed as two
+           rows reflowed into one scrambled paragraph. */
+        sc_buf_printf(out, "    %2d %c %-28s %-10s %.6g .. %.6g%s\n",
+                      i + 1,
+                      i == a->cur ? '%' : ' ',
+                      d->raster->name,
+                      d->cmap->name, d->vmin, d->vmax,
+                      d->shown ? "" : "   hidden");
+    }
+    sc_buf_printf(out, "\n  %s   (:h layers)\n",
+                  a->stack ? "stacked -- drawn bottom to top"
+                           : "not stacked -- :layers on draws them "
+                             "together");
+    /* The same list is opened two ways and only one of them makes j
+       and k move a layer.  Said here as well as in the status line
+       because this panel is what somebody is looking at while they
+       arrange the stack.
+     *
+       The leading newline is not spacing.  wrap_into treats a line
+       indented two as prose and joins it to the prose around it, and
+       without a blank line between them this arrived reflowed into the
+       footer above -- "stacked -- drawn bottom to top   (:h layers)
+       LAYER mode: j lowers, k raises," across two ragged lines.
+       Photographed in WezTerm, which is the only place it could be
+       seen: the text is right in the buffer and wrong on the screen.
+       The warning was already there ten lines up, about the rows. */
+    if (a->mode == SC_MODE_LAYER)
+        sc_buf_printf(out, "\n  LAYER mode -- j and k carry this layer "
+                            "through the stack; r leaves\n");
+}
+
 void render_help(sc_app *a)
 {
     sc_buf raw;
@@ -715,49 +770,7 @@ void render_help(sc_app *a)
     } else if (a->help_kind == SC_HELP_BUFFERS) {
         buffers_text(a, &raw);
     } else if (a->help_kind == SC_HELP_LAYERS) {
-        /* Top of the stack first, because that is what covers what: the
-           list reads the way the picture is layered.  % is the active
-           layer -- the one the readout, the colour bar and the commands
-           answer for -- vim's own mark for "this one". */
-        int i;
-
-        save_dataset(a);
-        sc_buf_printf(&raw, "  Layers   (top of the stack first; %% is "
-                            "active)\n\n");
-        for (i = a->nds - 1; i >= 0; i--) {
-            const sc_dataset *d = &a->ds[i];
-
-            /* Four spaces of lead for the same reason as the buffer rows:
-               a real survey's name is longer than the column, and a
-               two-space row is prose to wrap_into -- photographed as two
-               rows reflowed into one scrambled paragraph. */
-            sc_buf_printf(&raw, "    %2d %c %-28s %-10s %.6g .. %.6g%s\n",
-                          i + 1,
-                          i == a->cur ? '%' : ' ',
-                          d->raster->name,
-                          d->cmap->name, d->vmin, d->vmax,
-                          d->shown ? "" : "   hidden");
-        }
-        sc_buf_printf(&raw, "\n  %s   (:h layers)\n",
-                      a->stack ? "stacked -- drawn bottom to top"
-                               : "not stacked -- :layers on draws them "
-                                 "together");
-        /* The same list is opened two ways and only one of them makes j
-           and k move a layer.  Said here as well as in the status line
-           because this panel is what somebody is looking at while they
-           arrange the stack.
-         *
-           The leading newline is not spacing.  wrap_into treats a line
-           indented two as prose and joins it to the prose around it, and
-           without a blank line between them this arrived reflowed into the
-           footer above -- "stacked -- drawn bottom to top   (:h layers)
-           LAYER mode: j lowers, k raises," across two ragged lines.
-           Photographed in WezTerm, which is the only place it could be
-           seen: the text is right in the buffer and wrong on the screen.
-           The warning was already there ten lines up, about the rows. */
-        if (a->mode == SC_MODE_LAYER)
-            sc_buf_printf(&raw, "\n  LAYER mode -- j and k carry this layer "
-                                "through the stack; r leaves\n");
+        layers_text(a, &raw);
     } else if (a->help_kind == SC_HELP_MESSAGES) {
         int first = a->nmsg > SC_NMSG ? a->nmsg - SC_NMSG : 0;
 

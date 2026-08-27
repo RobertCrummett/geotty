@@ -16983,6 +16983,113 @@ static void test_one_system_however_it_is_spelt(void)
     remove(TMPFILE3);
 }
 
+/* The layer list, without a terminal to draw it in.
+ *
+   :layers opens a panel, and which layers are hidden is the part a program
+   could not ask for at all: the status line names the active dataset and no
+   other, so a session reloaded with a layer hidden reads exactly like one
+   with none hidden.  A script that stacks three surveys and hides one has
+   no way to check that it took.
+
+   Same shape as the buffer list, and checked the same way -- the printed
+   text against the panel's, line by line, because they are one text and
+   the check is that they are.  What is asserted beyond that is the one
+   fact the status line cannot carry: the word "hidden", against the layer
+   that is. */
+static void test_the_layer_list_without_a_terminal(void)
+{
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+    sc_buf        printed;
+
+    sc_test_group("the layer list without a terminal");
+
+    write_ramp_at(TMPFILE,  128, 128, 100000.0, 200000.0, 10.0);
+    write_ramp_at(TMPFILE2, 128, 128, 100000.0, 200000.0, 10.0);
+    write_ramp_at(TMPFILE3, 128, 128, 100000.0, 200000.0, 10.0);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE;
+    cfg.paths[1] = TMPFILE2;
+    cfg.paths[2] = TMPFILE3;
+    cfg.npaths = 3;
+    cfg.gfx_name = "ansi";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 100;
+    cfg.rows = 30;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+
+    memset(&printed, 0, sizeof printed);
+    CHECK(sc_app_command(&a, "layers on") == 0);
+    CHECK(sc_app_command(&a, "ds 2") == 0);
+    CHECK(sc_app_command(&a, "layers hide") == 0);
+    CHECK(sc_app_command(&a, "ds 1") == 0);
+
+    CHECK(sc_app_print(&a, "layers", &printed) == 0);
+    sc_buf_append(&printed, "", 1);
+
+    CHECK(memmem_ascii(printed.data, printed.len, "Layers"));
+    CHECK(memmem_ascii(printed.data, printed.len, TMPFILE));
+    CHECK(memmem_ascii(printed.data, printed.len, TMPFILE2));
+    CHECK(memmem_ascii(printed.data, printed.len, TMPFILE3));
+    CHECK(memmem_ascii(printed.data, printed.len, "hidden"));
+    CHECK(memmem_ascii(printed.data, printed.len, "%"));
+
+    /* The word belongs to the layer that is hidden and to no other, which
+       is the whole reason a script asks. */
+    {
+        long h = memmem_at(printed.data, printed.len, "hidden");
+        long two = memmem_at(printed.data, printed.len, TMPFILE2);
+        long three = memmem_at(printed.data, printed.len, TMPFILE3);
+
+        CHECK(h > two);          /* on layer 2's row */
+        CHECK(two > three);      /* top of the stack first, so 3 precedes 2 */
+    }
+
+    /* And the panel says the same thing. */
+    a.help_which = NULL;
+    a.help_kind = SC_HELP_LAYERS;
+    a.help_top = 0;
+    render_help(&a);
+    sc_buf_append(&a.help, "", 1);
+    {
+        const char *p = printed.data;
+        char        row[256];
+
+        while (*p) {
+            const char *nl = strchr(p, '\n');
+            size_t      n = nl ? (size_t)(nl - p) : strlen(p);
+
+            while (n > 0 && p[n - 1] == ' ') n--;
+            if (n > 0 && n < sizeof row) {
+                memcpy(row, p, n);
+                row[n] = 0;
+                if (memmem_at(a.help.data, a.help.len, row) < 0)
+                    printf("  panel is missing: %s\n", row);
+                CHECK(memmem_at(a.help.data, a.help.len, row) >= 0);
+            }
+            if (!nl) break;
+            p = nl + 1;
+        }
+    }
+
+    /* Nothing hidden says nothing about hiding. */
+    CHECK(sc_app_command(&a, "ds 2") == 0);
+    CHECK(sc_app_command(&a, "layers show") == 0);
+    sc_buf_clear(&printed);
+    CHECK(sc_app_print(&a, "layers", &printed) == 0);
+    sc_buf_append(&printed, "", 1);
+    CHECK(!memmem_ascii(printed.data, printed.len, "hidden"));
+
+    sc_buf_free(&printed);
+    sc_app_close(&a);
+    remove(TMPFILE);
+    remove(TMPFILE2);
+    remove(TMPFILE3);
+}
+
 /* The buffer list, without a terminal to draw it in.
  *
    :ls opens a panel, and a panel is the one answer a program cannot read.
@@ -18137,6 +18244,7 @@ void sc_tests_interaction(void)
     test_command_history();
     test_undo();
     test_one_system_however_it_is_spelt();
+    test_the_layer_list_without_a_terminal();
     test_the_buffer_list_without_a_terminal();
     test_the_bar_reserves_its_rows();
     test_split_matches_a_photographed_terminal();
