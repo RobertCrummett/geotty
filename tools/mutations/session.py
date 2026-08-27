@@ -8,6 +8,21 @@ frame.
 """
 SOURCE = 'src/app/session.c'
 MUTATIONS = [
+    # The selection dropped from the session again.  It could not be in one
+    # until :region took coordinates -- CLAUDE.md's reason was that there
+    # was no command for the file to carry -- and the round-trip fixture
+    # calls itself "one of nearly everything a session carries", so a
+    # selection missing from it is a gap that reads as covered.
+    ('the selection dropped from the session',
+     '    if (a->mode == SC_MODE_REGION || a->mode == SC_MODE_LINE) {',
+     '    if (0) {'),
+
+    # And a box written where a line was drawn, which reloads as the wrong
+    # kind of selection over the right ground.
+    ('a line written back as a box',
+     '                      a->mode == SC_MODE_LINE ? "line" : "region",',
+     '                      "region",'),
+
     # A setting lost the moment its overlay is turned off.  `grid off`
     # keeps the spacing -- :grid after one still says "every 5000" -- so
     # the number was in the session you were sitting in and not in the

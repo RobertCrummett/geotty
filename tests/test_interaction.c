@@ -9980,6 +9980,10 @@ static void test_session_round_trip(void)
     CHECK(sc_app_command(&a, "hist on") == 0);
     keys(&a, "3=5j2lma''");                 /* a mark, away from centre */
     keys(&a, "4l2k");                       /* and a final view of its own */
+    /* And a selection, which this list could not carry until :region took
+       coordinates -- the reason CLAUDE.md gave for the selection not being
+       in a session was that there was no command for the file to write. */
+    CHECK(sc_app_command(&a, "region 100600 199400 101400 198800") == 0);
 
     memset(&ta, 0, sizeof ta);
     sc_session_text(&a, &ta);
