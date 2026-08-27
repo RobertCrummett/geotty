@@ -1736,8 +1736,12 @@ static void test_a_new_buffer_has_a_view(void)
     sc_app        a;
     char          err[256] = {0};
     double        want_scale, want_cx, want_cy;
+    sc_image      alone, viaedit;
 
     sc_test_group("a buffer opened by :edit has a window to look through");
+
+    memset(&alone, 0, sizeof alone);
+    memset(&viaedit, 0, sizeof viaedit);
 
     write_ramp(TMPFILE, 256, 256);
     write_ramp_at(TMPFILE2, 200, 200, 101000.0, 199000.0, 25.0);
@@ -1753,7 +1757,11 @@ static void test_a_new_buffer_has_a_view(void)
     cfg.gfx_name = "sextant";
     cfg.cell_w = 10;
     cfg.cell_h = 20;
-    cfg.cmap_name = "gray";
+    /* No colormap named, in any of the three configs here.  A new buffer
+       resets to viridis on purpose -- reset_workspace: "a new buffer
+       starts as rv starts" -- so a reference opened with --cmap gray
+       differs from one reached through :edit for that reason and not for
+       the one under test.  Which cost a bisection to find. */
     cfg.cache_bytes = 1u << 20;
     cfg.cols = 80;
     cfg.rows = 25;
@@ -1763,6 +1771,8 @@ static void test_a_new_buffer_has_a_view(void)
     want_cx = a.view.cx;
     want_cy = a.view.cy;
     CHECK(want_scale > 0.0);
+    frame_grab(&a, &alone);
+    CHECK(alone.w > 8 && alone.h > 8);
     sc_app_close(&a);
 
     /* And reached through :edit from the first, which must agree. */
@@ -1776,7 +1786,6 @@ static void test_a_new_buffer_has_a_view(void)
     cfg.gfx_name = "sextant";
     cfg.cell_w = 10;
     cfg.cell_h = 20;
-    cfg.cmap_name = "gray";
     cfg.cache_bytes = 1u << 20;
     cfg.cols = 80;
     cfg.rows = 25;
@@ -1800,6 +1809,45 @@ static void test_a_new_buffer_has_a_view(void)
     CHECK(strstr(a.status, "nothing visible") == NULL);
     CHECK(a.vmax > a.vmin);
 
+    sc_app_close(&a);
+
+    /* And the whole of it, in one comparison: a new buffer draws what the
+       file draws opened on its own, to the byte, however the buffer it was
+       reached from was set up.
+     *
+       reset_workspace already put back the colormap, the spread, the
+       inversion, the clip percentiles, the shading angles, the marks and
+       the frame -- "a new buffer starts as rv starts" -- and the view was
+       the one thing it cleared that nothing built again.  This is what
+       says so, and what would say it again about the next omission: state
+       is piled into the first buffer and none of it may cross. */
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE;
+    cfg.npaths = 1;
+    cfg.gfx_name = "sextant";
+    cfg.cell_w = 10;
+    cfg.cell_h = 20;
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    draw_frame(&a);
+    CHECK(sc_app_command(&a, "cmap turbo") == 0);
+    CHECK(sc_app_command(&a, "auto 5 95") == 0);
+    CHECK(sc_app_command(&a, "invert on") == 0);
+    CHECK(sc_app_command(&a, "spread log") == 0);
+    CHECK(sc_app_command(&a, "contour 25") == 0);
+    CHECK(sc_app_command(&a, "grid 500") == 0);
+    CHECK(sc_app_command(&a, "hillshade on") == 0);
+    CHECK(sc_app_command(&a, "mark q") == 0);
+    CHECK(sc_app_command(&a, "frame origin 100500 199500") == 0);
+    CHECK(sc_app_command(&a, "edit " TMPFILE2) == 0);
+    frame_grab(&a, &viaedit);
+    CHECK(frame_same(&alone, &viaedit));
+
+    sc_image_free(&alone);
+    sc_image_free(&viaedit);
     sc_app_close(&a);
     remove(TMPFILE);
     remove(TMPFILE2);
