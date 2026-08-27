@@ -2676,8 +2676,60 @@ static int count_hits(const sc_help_topic *t, int n, const char *word,
 /* A command is manual too: its name, what it takes and what it does. */
 static int cmd_matches(const sc_cmd_doc *c, const char *word)
 {
+    /* One character is a key first, and its name is the only part of a
+       command worth matching it against.  Against the summaries as well,
+       `:h V` answered "and 7 commands" -- seven whose one-line description
+       happens to contain a word beginning with v, which is not seven
+       commands about V.  The name still matches, so `:h g` still finds
+       goto, grid and gfx. */
+    if (!word[1]) return find_ci(c->name, word) ? 1 : 0;
     return find_ci(c->name, word) || find_ci(c->summary, word) ||
            (c->args && find_ci(c->args, word)) ? 1 : 0;
+}
+
+/* A key is manual too, and its case is its identity.
+ *
+ * Everything else in this file folds case, because a reader who types
+ * "Colour" means what one who types "colour" means.  A key does not work
+ * that way: v draws a box and V draws a line, and answering both with
+ * both would be worse than answering neither.
+ *
+ * Matched as a whole key of the `keys` field, which holds a row's worth
+ * -- "h j k l", "=  -", "Ctrl-F/B" -- so `j` finds the pan row and `g`
+ * does not find `gg`, which is a different key.
+ *
+ * A key ends at a space, at the `{` of a placeholder or at the `/` between
+ * two spellings of one row, because those are the three separators this
+ * table uses: `m` is the mark key and the row spells it `m{key}`, and
+ * `Ctrl-F` is a key that the row spells `Ctrl-F/B`.  Without them a reader
+ * typing the key they actually press finds nothing.
+ *
+ * Only the keys, not the summary beside them: the words of a summary are
+ * prose and the topic search already answers for those.
+ */
+static int key_matches(const sc_key_doc *k, const char *word)
+{
+    const char *p = k->keys;
+    size_t n = strlen(word);
+
+    while (*p) {
+        while (*p == ' ') p++;
+        if (!*p) break;
+        if (strncmp(p, word, n) == 0 &&
+            (p[n] == 0 || p[n] == ' ' || p[n] == '{' || p[n] == '/'))
+            return 1;
+        while (*p && *p != ' ') p++;
+    }
+    return 0;
+}
+
+static int count_keys(const char *word)
+{
+    int i, n, found = 0;
+    const sc_key_doc *k = sc_key_table(&n);
+
+    for (i = 0; i < n; i++) found += key_matches(&k[i], word);
+    return found;
 }
 
 static int count_cmds(const char *word)
@@ -2691,7 +2743,7 @@ static int count_cmds(const char *word)
 
 int sc_help_search(sc_buf *out, const char *word)
 {
-    int i, n, matched, ncmd, order;
+    int i, n, matched, ncmd, nkey, order, one;
     const sc_help_topic *t = sc_help_table(&n);
     const char *also = NULL;
     char stem[64];
@@ -2699,9 +2751,27 @@ int sc_help_search(sc_buf *out, const char *word)
 
     if (!word || !*word || n > (int)(sizeof hits / sizeof hits[0])) return 0;
 
-    matched = count_hits(t, n, word, hits);
+    /* One character is a key, not a word.
+     *
+     * This is a keyboard-first program and the keys were the one thing in
+     * it that could not be looked up: `:h V` answered "in 25 topics",
+     * because V begins Value and View and Vector and twenty-two other
+     * words, and the row that says what V actually does was in no list at
+     * all.  Nobody types a single letter at a manual hoping for prose.
+     *
+     * So a single character asks the key table and the command table and
+     * skips the prose entirely, and anything longer behaves as before --
+     * `:h gg` is two characters and gets both, which is right, because gg
+     * is a key that the motion topic also explains. */
+    one  = word[1] == 0;
+    nkey = count_keys(word);
+    matched = one ? 0 : count_hits(t, n, word, hits);
     ncmd = count_cmds(word);
-    if (!matched && !ncmd) {
+    if (one) {
+        for (i = 0; i < n; i++) hits[i] = 0;
+        if (!nkey && !ncmd) return 0;
+    }
+    if (!matched && !ncmd && !nkey) {
         /* Nothing under that word.  Before giving up, the word this manual
            uses for the same idea -- and said out loud, because a reader who
            typed "dummy" and was shown topics about "nodata" without being
@@ -2723,7 +2793,7 @@ int sc_help_search(sc_buf *out, const char *word)
             ncmd = count_cmds(also);
         }
     }
-    if (!matched && !ncmd) return 0;
+    if (!matched && !ncmd && !nkey) return 0;
 
     /* Four headers, because two things vary: whether the word had to be
        translated, and whether any topic said it at all.  `:h quit` is the
@@ -2739,6 +2809,8 @@ int sc_help_search(sc_buf *out, const char *word)
     else if (matched)
         sc_buf_printf(out, "  \"%s\" is in %d topic%s\n\n", word, matched,
                       matched == 1 ? "" : "s");
+    else if (one)
+        sc_buf_printf(out, "  \"%s\" as a key\n", word);
     else
         sc_buf_printf(out, "  \"%s\" is in no topic\n", word);
 
@@ -2771,6 +2843,26 @@ int sc_help_search(sc_buf *out, const char *word)
      * seventy-one were findable only because prose happens to mention
      * them, which is not a property to rely on: the next command added
      * would land in the same hole those two are in. */
+    /* And the keys, first of the three, because a single character is a
+       key before it is anything else and this is where the answer to `:h
+       V` lives.  Not translated through the thesaurus: a key is a
+       keystroke, not a word somebody might spell another way. */
+    if (nkey) {
+        int nk;
+        const sc_key_doc *k = sc_key_table(&nk);
+
+        /* The count line, unless the header just gave it: a single
+           character says "as a key" up there, and "1 key" under it
+           is the same sentence twice. */
+        if (one) sc_buf_printf(out, "\n");
+        else sc_buf_printf(out, "\n  %s%d key%s\n\n",
+                           matched ? "and " : "",
+                           nkey, nkey == 1 ? "" : "s");
+        for (i = 0; i < nk; i++)
+            if (key_matches(&k[i], word))
+                sc_buf_printf(out, "    %-14s %s\n",
+                              k[i].keys, k[i].summary);
+    }
     {
         int nc;
         const sc_cmd_doc *c = sc_cmd_table(&nc);
@@ -2796,13 +2888,18 @@ int sc_help_search(sc_buf *out, const char *word)
         }
     }
 
-    sc_buf_printf(out, "\n  :h NAME opens one of these\n");
+    /* A key has no name to open, so an answer made only of keys
+       points at the list of them instead. */
+    if (nkey && !order && !ncmd)
+        sc_buf_printf(out, "\n  :h keys lists every key\n");
+    else
+        sc_buf_printf(out, "\n  :h NAME opens one of these\n");
     /* Everything listed, not everything listed that was a topic.  Callers
        read this as "was there an answer", and returning the topic count
        alone made a commands-only answer look like no answer -- which is
        exactly the case this section was added for: `:h quit` found the
        command, printed it, and was then thrown away. */
-    return order + ncmd;
+    return order + ncmd + nkey;
 }
 
 void sc_help_render_index(sc_buf *out, int for_panel)
@@ -2814,6 +2911,8 @@ void sc_help_render_index(sc_buf *out, int for_panel)
     if (for_panel) {
         sc_buf_printf(out, "  :h TOPIC   opens one of these; the letters "
                            "before\n             the bracket are enough\n");
+        sc_buf_printf(out, "  :h KEY     one character: what that key does."
+                           "  Its case\n             is part of it -- :h v is the box, :h V the line\n");
         sc_buf_printf(out, "  :h WORD    any other word: the topics and the "
                            "commands that\n             mention it, the ones "
                            "that say most about it first.\n             Plurals, "
@@ -2827,6 +2926,7 @@ void sc_help_render_index(sc_buf *out, int for_panel)
         sc_buf_printf(out, "  rv --help TOPIC   prints one of these; the "
                            "letters before\n                    the bracket "
                            "are enough\n");
+        sc_buf_printf(out, "  rv --help KEY     one character: what that key does;\n                    its case is part of it\n");
         sc_buf_printf(out, "  rv --help WORD    any other word: the topics "
                            "that mention it,\n                    the ones "
                            "that say most about it first\n\n");

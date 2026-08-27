@@ -6645,6 +6645,47 @@ static void test_ambiguous_topic(void)
     CHECK(memmem_ascii(a.help.data, a.help.len, "discards an unwritten"));
     a.panel = SC_PANEL_NONE;
 
+    /* A single character is a key, not a word.
+     *
+       This is a keyboard-first program and the keys were the one thing in
+       it that could not be looked up.  `:h V` answered "in 25 topics",
+       because V begins Value and View and Vector and twenty-two other
+       words, and the row saying what V does was in no list at all.
+
+       The case is the identity, which is true of nothing else here: v
+       draws a box and V draws a line, and a search that folded them would
+       answer both with both.  So the two are asserted against each other
+       rather than each on its own -- either alone would pass with the case
+       folded. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h V") == 0);
+    CHECK(a.help_kind == SC_HELP_SEARCH);
+    CHECK(memmem_ascii(a.help.data, a.help.len, "profile along it"));
+    CHECK(!memmem_ascii(a.help.data, a.help.len, "select a box"));
+    a.panel = SC_PANEL_NONE;
+
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h v") == 0);
+    CHECK(memmem_ascii(a.help.data, a.help.len, "select a box"));
+    CHECK(!memmem_ascii(a.help.data, a.help.len, "profile along it"));
+    a.panel = SC_PANEL_NONE;
+
+    /* And the prose is left out of a one-character answer, or the key is
+       buried under every topic that has a word beginning with it. */
+    CHECK(!memmem_ascii(a.help.data, a.help.len, "is in "));
+
+    /* A key ends where the table says it does.  The rows spell a
+       placeholder as m{key} and a pair as Ctrl-F/B, so { and / end a key
+       as a space does -- without that, the key somebody actually presses
+       finds nothing.  With too little of it, ' would find '' as well,
+       which is a different key: the quote jumps to a mark and the pair
+       goes back to where you were. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h '") == 0);
+    CHECK(memmem_ascii(a.help.data, a.help.len, "jump back to that mark"));
+    CHECK(!memmem_ascii(a.help.data, a.help.len, "before the last jump"));
+    a.panel = SC_PANEL_NONE;
+
     /* A word for something rv does not do finds the topic that says so.
      *
        This used to be refused, and refusing was right while the only

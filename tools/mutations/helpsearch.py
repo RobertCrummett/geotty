@@ -19,39 +19,25 @@ manual genuinely not covering it.
 NL = chr(10)
 SOURCE = 'src/app/help.c'
 MUTATIONS = [
-    # Counted once per topic instead of once per mention, so the list is
-    # right and the order is the table's.  The test picks hillshade against
-    # ternary for exactly this: the table lists ternary first, so the pair
-    # only holds when the count did the ordering.
-    ('every topic weighted the same, so the order is the table\'s',
-     '        while (p && (p = scan_ci(body, p, word)) != NULL) { hits[i]++; p++; }',
-     ''),
+    # The keys, unsearchable again.  This is a keyboard-first program and
+    # they were the one thing in it that could not be looked up: `:h V`
+    # answered "in 25 topics", because V begins Value and View and Vector.
+    ('the keys left out of the search',
+     '    nkey = count_keys(word);',
+     '    nkey = 0;'),
 
-    # The busiest topic found by scanning for the largest, so `>` is the
-    # whole of the sort.  Reversed, the least useful topic leads.
-    ('the least said about it first',
-     '            if (hits[i] > 0 && (best < 0 || hits[i] > hits[best])) best = i;',
-     '            if (hits[i] > 0 && (best < 0 || hits[i] < hits[best])) best = i;'),
+    # A key's case is its identity, which is true of nothing else here:
+    # v draws a box and V draws a line.  Folded, both answer with both.
+    ('a key matched with its case folded',
+     "        if (strncmp(p, word, n) == 0 &&",
+     "        if (find_ci(p, word) == p &&"),
 
-    # A reader's word for the thing, dropped.
-    ('the words a reader arrives with, forgotten',
-     '        also = synonym_of(word);',
-     '        also = NULL;'),
+    # And matched anywhere in the row rather than as a whole key, so a
+    # single j would find every row with a j inside a word of it.
+    ('a key matched inside another key',
+     "            (p[n] == 0 || p[n] == ' ' || p[n] == '{' || p[n] == '/'))",
+     "            (1))"),
 
-    # A command is manual too.  Of seventy-three command names, `quit` and
-    # `bdelete` appear in no topic's prose, so without this `:h quit` said
-    # nothing whatever about the command for leaving -- and a reader asking
-    # "how do I stretch to percentiles" got the topics that mention the
-    # word rather than :auto, whose whole summary is that sentence.
-    ('the commands left out of the search',
-     '    ncmd = count_cmds(word);',
-     '    ncmd = 0;'),
-
-    # The plural, left where it was: a typed word longer than the manual's
-    # word can never match it as a substring, so "radiometrics" was a dead
-    # end in a viewer written for radiometric data.  Both halves mutate --
-    # the fall-back itself, and the four-letter floor that keeps a short
-    # name from being cut to two letters that match half the manual.
     # Unanchored again, which is where this started: "om" in 27 topics,
     # ranked by how much ordinary English each one contains.
     ('a word matched anywhere rather than at the start of a word',
@@ -100,7 +86,7 @@ MUTATIONS = [
     # looks to every caller like no answer at all and is thrown away after
     # being composed.
     ('an answer of commands alone reported as no answer',
-     '    return order + ncmd;',
+     '    return order + ncmd + nkey;',
      '    return order;'),
 
     # Matched as a substring rather than whole, so "unmasked" would be
