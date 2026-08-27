@@ -5821,8 +5821,47 @@ static int apply_options(sc_app *a, const sc_app_config *cfg,
         }
     a->buf_busy = 0;
 
-    for (c = 0; c < cfg->ncmds; c++)
-        if (sc_app_command(a, cfg->cmds[c]) != 0) {
+    /* Each one a step, as typing it would be.
+     *
+       Undo follows events, and --keys is sugar for :normal, which feeds the
+       event path -- so a key pressed on the command line pushed a step and a
+       command given beside it did not.  Interactively nothing showed,
+       because every command arrives as the keys that typed it.  Through the
+       options it did:
+
+           rv --keys j --cmd "cmap turbo" --keys u
+
+       undid the pan *and* the colormap, because the snapshot taken before
+       `j` still held viridis and nothing had recorded the change since.  One
+       u, two things put back, and the undo topic promises "whatever the last
+       key or command changed".
+
+       The session's lines above are deliberately not wrapped: arriving in a
+       saved arrangement is not a change to it, which is the rule
+       sc_buffer_switch already follows.  The command line is the other case
+       -- it is what this run asked for over the top of that -- and `u` after
+       `rv --hillshade survey.rvr` should take the light off. */
+    for (c = 0; c < cfg->ncmds; c++) {
+        sc_undo before;
+        int     watch = a->nds > 0;
+        int     nu = a->n_undo, nr = a->n_redo;
+
+        if (watch) undo_capture(a, &before);
+        if (sc_app_command(a, cfg->cmds[c]) == 0) {
+            /* Unless it kept its own books.  --keys is sugar for :normal,
+               which feeds the event path, and every event there captures
+               and notes for itself.  Noting it again out here pushed a
+               second step for the same keystroke -- and undo_note clears
+               the redo stack, so `--keys uu --keys ":redo 2"` undid twice
+               and then had nothing to redo.  Detected by the counters
+               moving rather than by the command's name: any command that
+               reaches the event loop is in the same position, and a list
+               of which ones do would drift from the ones that do. */
+            if (watch && a->n_undo == nu && a->n_redo == nr)
+                undo_note(a, &before);
+            continue;
+        }
+        {
             /* The command is echoed so it is clear which of several failed,
                and clipped so that a long one does not bury the reason it
                failed under itself. */
@@ -5831,6 +5870,7 @@ static int apply_options(sc_app *a, const sc_app_config *cfg,
                      a->status[0] ? a->status : "not understood");
             return -1;
         }
+    }
     return 0;
 }
 

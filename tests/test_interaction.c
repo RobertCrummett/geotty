@@ -3132,6 +3132,111 @@ static void test_a_composite_says_what_it_took_away(void)
 
    Both halves are checked, because "agree everywhere" printed always would
    be the same fault facing the other way. */
+/* A command on the command line is a step, as typing it would be.
+ *
+   Undo follows events.  --keys is sugar for :normal, which feeds the event
+   path, so a key given on the command line pushed a step and a command
+   given beside it did not.  Interactively nothing showed, because every
+   command arrives as the keys that typed it -- the Enter that runs it is an
+   event.  Through the options it showed plainly:
+
+       rv --keys j --cmd "cmap turbo" --keys u
+
+   undid the pan *and* the colormap.  The snapshot taken before `j` still
+   held viridis, nothing had recorded the change since, and one u put back
+   two things where the topic promises "whatever the last key or command
+   changed".
+
+   Compared as whole frames rather than by reading fields.  What undo
+   restores is every field at once, so checking three of them would pass on
+   a build that restored three -- and the frame is what the user is looking
+   at, which is the thing the promise is about. */
+static void test_a_command_line_command_is_a_step(void)
+{
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+    sc_image      after, undone, before;
+
+    sc_test_group("a command on the command line is a step");
+
+    write_ramp(TMPFILE, 128, 128);
+    memset(&after, 0, sizeof after);
+    memset(&undone, 0, sizeof undone);
+    memset(&before, 0, sizeof before);
+
+#define SETUP()                                      memset(&cfg, 0, sizeof cfg);                     cfg.paths[0] = TMPFILE;                          cfg.npaths = 1;                                  cfg.gfx_name = "ansi";                           cfg.cache_bytes = 1u << 20;                      cfg.cols = 80;                                   cfg.rows = 25;                                   cfg.workers = -1
+
+    /* A key, then a command, then the undo -- the order that failed. */
+    SETUP();
+    cfg.cmds[cfg.ncmds++] = "normal j";
+    cfg.cmds[cfg.ncmds++] = "cmap turbo";
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    frame_grab(&a, &after);
+    keys(&a, "u");
+    frame_grab(&a, &undone);
+    sc_app_close(&a);
+
+    /* The state the undo should land on: the same run without the last
+       command.  Not "somewhere with viridis in it" -- exactly this. */
+    SETUP();
+    cfg.cmds[cfg.ncmds++] = "normal j";
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    frame_grab(&a, &before);
+    sc_app_close(&a);
+
+    if (!frame_same(&undone, &before))
+        printf("  undo did not land on the frame before the command\n");
+    CHECK(frame_same(&undone, &before));
+    /* And the two frames really differ, or the check above holds for a
+       build that never applied the command at all. */
+    CHECK(!frame_same(&after, &before));
+
+    /* And redo goes forward again.
+     *
+       Driven through the options, not through keys(), because that is the
+       path the fault was on: --keys is itself a command, and noting it out
+       here pushed a second step for the same keystroke -- undo_note clears
+       the redo stack as it goes, so `--keys uu --keys ":redo 2"` undid
+       twice and then had nothing to redo.  Pressing the keys directly with
+       keys() never reaches the wrapper, and a version of this that did so
+       let that mutation through. */
+    SETUP();
+    cfg.cmds[cfg.ncmds++] = "cmap turbo";
+    cfg.cmds[cfg.ncmds++] = "grid 5000";
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    frame_grab(&a, &after);
+    sc_app_close(&a);
+
+    SETUP();
+    cfg.cmds[cfg.ncmds++] = "cmap turbo";
+    cfg.cmds[cfg.ncmds++] = "grid 5000";
+    cfg.cmds[cfg.ncmds++] = "normal uu";
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (a.n_redo != 2)
+        printf("  two undos through --keys left %d to redo\n", a.n_redo);
+    CHECK(a.n_redo == 2);
+    sc_app_close(&a);
+
+    SETUP();
+    cfg.cmds[cfg.ncmds++] = "cmap turbo";
+    cfg.cmds[cfg.ncmds++] = "grid 5000";
+    cfg.cmds[cfg.ncmds++] = "normal uu";
+    cfg.cmds[cfg.ncmds++] = "redo 2";
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    frame_grab(&a, &undone);
+    if (!frame_same(&undone, &after))
+        printf("  redo did not return to where undo started\n");
+    CHECK(frame_same(&undone, &after));
+    sc_app_close(&a);
+#undef SETUP
+
+    sc_image_free(&after);
+    sc_image_free(&undone);
+    sc_image_free(&before);
+    remove(TMPFILE);
+}
+
 static void test_a_difference_of_nothing_says_so(void)
 {
     sc_app_config cfg;
@@ -18514,6 +18619,7 @@ void sc_tests_interaction(void)
     test_a_hidden_layer_says_it_is_hidden();
     test_a_panel_is_not_in_the_picture();
     test_a_composite_says_what_it_took_away();
+    test_a_command_line_command_is_a_step();
     test_a_difference_of_nothing_says_so();
     test_one_file_three_times_is_three_channels();
     test_ternary_stretches_every_channel();
