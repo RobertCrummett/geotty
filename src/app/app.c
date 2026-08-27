@@ -5598,10 +5598,36 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
            substitute; what could not be reconstructed is the flags and the
            levels, and those are what is kept.  The exact line, with the name
            filled in, goes to the log where there is room for it. */
-        sc_log("overviews: %s has none, so a zoomed-out view must read the "
-               "full-resolution data.  gdaladdo -r average %s 2 4 8 16",
-               a->raster->name, a->raster->name);
-        status(a, "no overviews -- gdaladdo -r average FILE 2 4 8 16");
+        /* Unless they are there and merely out of reach.
+         *
+           gdaladdo writes the pyramid inside the file, and gdaladdo -ro
+           writes it beside the file as FILE.ovr -- which is a second TIFF
+           this does not open.  A delivery commonly arrives with those,
+           and then the advice above is worse than nothing: gdaladdo on a
+           file that already has a .ovr updates the .ovr, so following it
+           changes the sidecar, changes nothing here, and leaves somebody
+           running the same command a second time.  Found on a real
+           delivery -- a 1 MB .ovr beside a DEM, and rv saying "no
+           overviews". */
+        char     side[1024];
+        sc_file *f;
+
+        snprintf(side, sizeof side, "%s.ovr", a->raster->path);
+        f = sc_file_open_read(side);
+        if (f) {
+            sc_file_close(f);
+            sc_log("overviews: %s has them in %s, which is a separate TIFF "
+                   "this does not open.  gdal_translate -co "
+                   "COPY_SRC_OVERVIEWS=YES -co TILED=YES %s out.tif puts "
+                   "them inside", a->raster->name, side, a->raster->name);
+            status(a, "overviews are in a .ovr this does not read  "
+                      "(:h formats)");
+        } else {
+            sc_log("overviews: %s has none, so a zoomed-out view must read "
+                   "the full-resolution data.  gdaladdo -r average %s "
+                   "2 4 8 16", a->raster->name, a->raster->name);
+            status(a, "no overviews -- gdaladdo -r average FILE 2 4 8 16");
+        }
     }
 
     sync_cell_size(a);
