@@ -9895,11 +9895,42 @@ static void test_layer_mode(void)
 
     CHECK(sc_app_command(&a, "layers on") == 0);
 
+    /* The list on its own first, which is what `:layers` opens without
+       entering anything.  It has to be told apart from the mode, and for
+       a while it could not be: the same panel, the same ordinary status
+       line, and `k` meaning two different things -- scroll this list, or
+       lift a layer through the stack.  That ambiguity is the whole reason
+       the mode exists, so the marker is asserted against the state that
+       looks identical rather than against nothing. */
+    {
+        char line[640];
+
+        CHECK(sc_app_command(&a, "layers") == 0);
+        CHECK(a.panel == SC_PANEL_HELP);
+        CHECK(a.help_kind == SC_HELP_LAYERS);
+        CHECK(a.mode != SC_MODE_LAYER);
+        a.status[0] = 0;
+        status_text(&a, line, (int)sizeof line, 1, 0);
+        CHECK(strstr(line, "-- LAYER --") == NULL);
+        CHECK(!memmem_ascii(a.help.data, a.help.len, "LAYER mode"));
+        a.panel = SC_PANEL_NONE;
+    }
+
     /* r enters; the layers panel comes up so the move can be watched. */
     keys(&a, "r");
     CHECK(a.mode == SC_MODE_LAYER);
     CHECK(a.panel == SC_PANEL_HELP);
     CHECK(a.help_kind == SC_HELP_LAYERS);
+
+    /* And now the two are distinguishable, on the line and in the panel. */
+    {
+        char line[640];
+
+        a.status[0] = 0;
+        status_text(&a, line, (int)sizeof line, 1, 0);
+        CHECK(strstr(line, "-- LAYER --") != NULL);
+        CHECK(memmem_ascii(a.help.data, a.help.len, "LAYER mode") == 1);
+    }
 
     /* Each row on its own line.  The rows are laid out by hand and must
        reach the screen that way: two-space leads read as prose to

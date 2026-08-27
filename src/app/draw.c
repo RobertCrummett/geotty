@@ -635,6 +635,13 @@ void render_help(sc_app *a)
                       a->stack ? "stacked -- drawn bottom to top"
                                : "not stacked -- :layers on draws them "
                                  "together");
+        /* The same list is opened two ways and only one of them makes j
+           and k move a layer.  Said here as well as in the status line
+           because this panel is what somebody is looking at while they
+           arrange the stack. */
+        if (a->mode == SC_MODE_LAYER)
+            sc_buf_printf(&raw, "  LAYER mode: j lowers, k raises, a count "
+                                "travels, r or Escape leaves\n");
     } else if (a->help_kind == SC_HELP_MESSAGES) {
         int first = a->nmsg > SC_NMSG ? a->nmsg - SC_NMSG : 0;
 
@@ -1255,6 +1262,20 @@ void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
        exists.  The dataset and band counters travel with the name rather
        than with the dimensions, so that what identifies the picture is not
        split across two fields that vanish at different widths. */
+    /* Which mode the keys are in, when it is one the rest of the line
+       cannot be told apart in.
+     *
+       -- LINE -- and -- REGION -- announce themselves because a selection
+       replaces this whole line.  Layer mode does not: it leaves an
+       ordinary readout, and the layer list it opens is the same list
+       `:layers` opens without entering the mode.  So the screen was
+       identical either way while `k` meant two different things -- scroll
+       the list, or lift the layer through the stack -- which is the
+       ambiguity the mode was added to remove.
+
+       Rank 1, the same as the other two markers, so it sheds before the
+       readout and after everything that merely describes the file. */
+    if (a->mode == SC_MODE_LAYER) field_add(&fs, 1, "-- LAYER --");
     field_add(&fs, 3, "%s%s", name, band);
     field_add(&fs, 4, "%lldx%lld %s",
               (long long)probe->raster->width,

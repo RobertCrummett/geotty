@@ -23,4 +23,17 @@ MUTATIONS = [
                                  d->vmin, norm, d->invert, tf);''',
      '''                sc_render_colour(a->img.rgb + k * 3, a->cmap, (double)val,
                                  d->vmin, norm, d->invert, tf);'''),
+
+    # The mode that had no marker.  :layers opens the same panel without
+    # entering it, and layer mode leaves an ordinary status line, so the
+    # screen was identical either way while k meant two different things.
+    ('layer mode left indistinguishable from the list it opens',
+     '    if (a->mode == SC_MODE_LAYER) field_add(&fs, 1, "-- LAYER --");',
+     ''),
+
+    ('and the panel not saying which of the two it is',
+     '''        if (a->mode == SC_MODE_LAYER)
+            sc_buf_printf(&raw, "  LAYER mode: j lowers, k raises, a count "
+                                "travels, r or Escape leaves\\n");''',
+     ''),
 ]
