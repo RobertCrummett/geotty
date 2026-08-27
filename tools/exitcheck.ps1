@@ -322,6 +322,31 @@ if (Test-Path $az) {
     }
 }
 
+# The coordinate-system line is two halves: what the file said, and what rv
+# made of it.  They earn two fields when a file names a code and rv resolves
+# it -- "EPSG:32755  --  UTM 55S".  A file that spells its system out gives a
+# name that resolves to itself, and the line said it twice.
+$gdb = "data\geodawn\22103_mag_a1.gdb"
+if (Test-Path $gdb) {
+    Write-Host ""
+    Write-Host "a system that spells itself out is not said twice"
+    $line = ((& $Rv "--print" "info" $gdb 2>$null | Out-String) -split "\n" |
+             Where-Object { $_ -match "UTM zone 11N" } | Select-Object -First 1)
+    $script:ran++
+    $halves = $line -split "  --  "
+    if ($halves.Count -eq 1 -and $line -match "UTM zone 11N") {
+        Write-Host ("  ok    said once: " + $line.Trim())
+    } else {
+        Write-Host ("  FAIL  said twice or not at all") -f Red
+        Write-Host ("        the line was: " + $line.Trim())
+        $script:fails++
+    }
+}
+# And the halves still both appear where they differ, or the fix above would
+# be a fix by deletion.
+Says "EPSG:32755  --  UTM 55S" "a code and what it resolves to, both" `
+     @("--print", "info", "data\survey.rvr")
+
 Write-Host ""
 if ($fails -gt 0) {
     Write-Host ("$fails of $ran checks wrong") -ForegroundColor Red

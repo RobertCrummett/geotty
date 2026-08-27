@@ -1645,6 +1645,55 @@ static void test_flat_raster_range(void)
    what it seems to.
 
    So: full at 1:1 and zoomed in, fewer zoomed out, and never nothing. */
+/* The coordinate system, said once when once is all there is.
+ *
+   The :info line is two halves -- what the file said, and what this made of
+   it -- and they earn two fields when a file names a code and rv resolves
+   it: "EPSG:32755  --  UTM 55S".  A file that spells its system out gives a
+   name that resolves to itself, and the line said one thing twice.  On
+   22103_mag_a1.gdb, whose Geosoft parameter registry spells it out:
+
+       WGS 84 / UTM zone 11N  --  WGS 84 / UTM zone 11N
+
+   Both halves of this are needed, because the fix has two ways to be wrong
+   and only one of them looks like a bug: dropping the second field
+   altogether tidies that line and quietly takes "UTM 55S" off every file
+   that had a code. */
+static void test_the_system_is_not_said_twice(void)
+{
+    sc_app a;
+    sc_buf out;
+    char   want[256];
+
+    sc_test_group("the coordinate system is not said twice");
+
+    write_ramp(TMPFILE, 64, 64);
+    if (open_app(&a) != 0) return;
+    memset(&out, 0, sizeof out);
+
+    /* A code and what it resolves to are two different things, and the
+       fixture is one of them: EPSG:32755 resolving to UTM 55S. */
+    CHECK(a.proj.kind != SC_PROJ_NONE);
+    CHECK(strcmp(a.raster->crs, a.proj.name) != 0);
+    CHECK(sc_app_print(&a, "info", &out) == 0);
+    snprintf(want, sizeof want, "%s  --  %s", a.raster->crs, a.proj.name);
+    CHECK(memmem_ascii(out.data, out.len, want));
+
+    /* Now make the file say what this program made of it, which is what a
+       registry or a WKT description does. */
+    snprintf(a.raster->crs, sizeof a.raster->crs, "%s", a.proj.name);
+    sc_buf_clear(&out);
+    CHECK(sc_app_print(&a, "info", &out) == 0);
+    snprintf(want, sizeof want, "%s  --  %s", a.proj.name, a.proj.name);
+    CHECK(!memmem_ascii(out.data, out.len, want));
+    /* Said, though -- once. */
+    CHECK(memmem_ascii(out.data, out.len, a.proj.name));
+
+    sc_buf_free(&out);
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_what_a_selection_counts(void)
 {
     sc_app a;
@@ -16346,6 +16395,7 @@ void sc_tests_interaction(void)
     test_colorbar_label_fit();
     test_degenerate_geotransform();
     test_flat_raster_range();
+    test_the_system_is_not_said_twice();
     test_what_a_selection_counts();
     test_a_hidden_layer_says_it_is_hidden();
     test_a_panel_is_not_in_the_picture();

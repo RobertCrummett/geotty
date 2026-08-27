@@ -1606,10 +1606,23 @@ static void info_compose(sc_app *a, sc_buf *out)
     else               INFO("  no nodata value");
     sc_buf_printf(out, "\n");
 
-    INFO("  %s%s%s",
-         r->crs[0] ? r->crs : "no coordinate system recorded",
-         a->proj.kind != SC_PROJ_NONE ? "  --  " : "",
-         a->proj.kind != SC_PROJ_NONE ? a->proj.name : "");
+    /* Two halves: what the file said, and what this program made of it.
+       They earn two fields when the file names a code and this resolved it
+       -- "EPSG:32755  --  UTM 55S" -- which is most files.
+
+       A file that spells its system out instead gives a name that resolves
+       to itself, and then the line said one thing twice: a Geosoft
+       parameter registry produced "WGS 84 / UTM zone 11N  --  WGS 84 / UTM
+       zone 11N", and a WKT description does the same.  Nothing was wrong
+       behind it; the second field simply had nothing to add. */
+    {
+        const char *said = r->crs[0] ? r->crs
+                                     : "no coordinate system recorded";
+        const char *made = a->proj.kind != SC_PROJ_NONE ? a->proj.name : NULL;
+
+        if (made && strcmp(said, made) != 0) INFO("  %s  --  %s", said, made);
+        else                                 INFO("  %s", said);
+    }
     INFO("  origin %.4f %.4f", r->gt.a[0], r->gt.a[3]);
     INFO("  pixel  %.6g x %.6g", sc_gt_pixel_width(&r->gt),
          sc_gt_pixel_height(&r->gt));
