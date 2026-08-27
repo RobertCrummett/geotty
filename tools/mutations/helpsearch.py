@@ -71,16 +71,41 @@ MUTATIONS = [
     # "null" is still not a word this manual uses, so the stem goes
     # through the table too or the fall-back stops one step short.
     ('the stem left out of the thesaurus',
-     '            const char *syn = cut ? synonym_of(cut) : NULL;',
-     '            const char *syn = NULL;'),
+     '                    const char *syn = synonym_of(cut);',
+     '                    const char *syn = NULL;'),
 
     ('a plural left as a dead end',
-     '            const char *cut = stem_of(word, stem, sizeof stem);',
-     '            const char *cut = NULL;'),
+     '                cut = stem_of(word, k, stem, sizeof stem);',
+     '                cut = NULL;'),
+
+    # And the gerunds, which arrived later and by the same argument: a
+    # geophysicist types "stretching" and "contouring" before either
+    # bare word, and both found nothing at all.
+    ('the gerunds left out, so stretching finds nothing',
+     '    for (k = 0; !also && k < SC_NSTEMS; k++) {',
+     '    for (k = 0; !also && k < 1; k++) {'),
+
+    # The stem quoted back without being a word.  cmd_matches takes a
+    # prefix, which search wants and this does not: "swip" is a prefix of
+    # the swipe command, so the sentence read "swiping is not a word this
+    # manual uses -- swip is".
+    ('a stem quoted back that is only the start of a command',
+     '                if (is_command_name(cut) || manual_uses_word(t, n, cut))',
+     '                if (count_cmds(cut) || manual_uses_word(t, n, cut))'),
+
+    # The same, through the prose rather than the command table: without
+    # the far end closed, "hillshad" matches inside "hillshade".
+    ('a stem quoted back that is only the start of a word',
+     "            if (!(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') &&",
+     "            if (1 || !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') &&"),
+
+    ('a gerund translated as well as cut',
+     '                if (k == 0) {',
+     '                if (k >= 0) {'),
 
     ('a three-letter name cut down until something matched',
-     '    if (n < 4 || n >= sz ||',
-     '    if (n < 2 || n >= sz ||'),
+     '    if (n < 4 || n + 1 >= sz) return NULL;',
+     '    if (n < 2 || n + 1 >= sz) return NULL;'),
 
     # Counting only the topics, so an answer made entirely of commands
     # looks to every caller like no answer at all and is thrown away after

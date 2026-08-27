@@ -8012,9 +8012,44 @@ static void test_ambiguous_topic(void)
     CHECK(sc_app_command(&a, "h masking") != 0);
 
     /* And a short word is left alone, so a three-letter name is never cut
-       to two letters that match half the manual. */
+       to two letters that match half the manual.
+     *
+       "gas" was the witness and has stopped being one: a two-letter cut of
+       it is "ga", which is a word of nothing, and the whole-word rule below
+       now refuses it for that reason instead.  "ons" cuts to "on", which
+       the manual says all over -- :bar on -- so it is the witness that
+       still fails when the length guard goes. */
     a.status[0] = 0;
     CHECK(sc_app_command(&a, "h gas") != 0);
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h ons") != 0);
+
+    /* A gerund is cut too, and lands on a word the manual really says.
+     *
+       "stretching" and "contouring" are two of the words a geophysicist
+       reaches for first and neither found anything at all.  Cutting -ing
+       finds them -- but a bare cut leaves a stem that is only the start of
+       a real word, and the sentence quoting it back read "swiping is not a
+       word this manual uses -- swip is", which is true of no manual.  So
+       the stem has to be a word: a command's whole name, or something the
+       prose says with both ends closed.  "swipe" and "hillshade" are what
+       putting the dropped `e` back finds. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h stretching") == 0);
+    CHECK(memmem_ascii(a.help.data, a.help.len, "\"stretch\" is"));
+    a.panel = SC_PANEL_NONE;
+
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h swiping") == 0);
+    CHECK(memmem_ascii(a.help.data, a.help.len, "\"swipe\" is"));
+    CHECK(!memmem_ascii(a.help.data, a.help.len, "\"swip\" is"));
+    a.panel = SC_PANEL_NONE;
+
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h hillshading") == 0);
+    CHECK(memmem_ascii(a.help.data, a.help.len, "\"hillshade\" is"));
+    CHECK(!memmem_ascii(a.help.data, a.help.len, "\"hillshad\" is"));
+    a.panel = SC_PANEL_NONE;
 
     /* A command is manual too, and a word can find one.
      *

@@ -2887,15 +2887,83 @@ static const char *synonym_of(const char *word)
  * least, so "crs" and "gis" are left alone.  Tried after the thesaurus,
  * so a curated row like "bounds" keeps its own answer.
  */
-static const char *stem_of(const char *word, char *buf, size_t sz)
+/* The `which`th ending this word might be wearing, or NULL past the last.
+ *
+ * A last resort, reached only once the word itself has found nothing, so a
+ * stem that is not a word costs nothing: the search fails either way.  That
+ * is why the doubled-consonant gerunds are not here -- "gridding" would want
+ * "grid" and gets "gridd" -- and why it does not matter, since the manual
+ * says "gridding" and the word is found before this is asked.
+ *
+ * The three that earn their place, measured by typing at it: plurals were
+ * already here; "stretching" and "contouring" found nothing at all, which
+ * are two of the half-dozen words a geophysicist is likeliest to reach for.
+ * The third candidate puts back the `e` an -ing drops -- "shading" wants
+ * "shade" and not "shad" -- and is tried after the plain cut rather than
+ * instead of it. */
+#define SC_NSTEMS 3
+
+static const char *stem_of(const char *word, int which, char *buf, size_t sz)
 {
     size_t n = word ? strlen(word) : 0;
+    int    ing;
 
-    if (n < 4 || n >= sz || (word[n - 1] != 's' && word[n - 1] != 'S'))
+    if (n < 4 || n + 1 >= sz) return NULL;
+    ing = n >= 6 && (word[n - 3] | 32) == 'i' && (word[n - 2] | 32) == 'n' &&
+          (word[n - 1] | 32) == 'g';
+
+    switch (which) {
+    case 0:
+        if (word[n - 1] != 's' && word[n - 1] != 'S') return NULL;
+        memcpy(buf, word, n - 1);
+        buf[n - 1] = 0;
+        return buf;
+    case 1:
+        if (!ing) return NULL;
+        memcpy(buf, word, n - 3);
+        buf[n - 3] = 0;
+        return buf;
+    case 2:
+        if (!ing) return NULL;
+        memcpy(buf, word, n - 3);
+        buf[n - 3] = 'e';
+        buf[n - 2] = 0;
+        return buf;
+    default:
         return NULL;
-    memcpy(buf, word, n - 1);
-    buf[n - 1] = 0;
-    return buf;
+    }
+}
+
+/* Does the manual use this word, whole?
+ *
+ * scan_ci anchors the start of a match at a word boundary and leaves the end
+ * open, which is what a search wants: "contour" should find "contours".  It
+ * is not what quoting a word back at somebody wants.  A stem is a guess, and
+ * an -ing cut leaves guesses that are prefixes of real words -- "swip" of
+ * "swipe", "hillshad" of "hillshade" -- so the search found the right topics
+ * and the sentence above them read "swiping is not a word this manual uses
+ * -- swip is".  Which is true of no manual.
+ *
+ * So a stem has to earn the sentence by being a word, and this is that test:
+ * the same scan with the far end closed as well. */
+static int manual_uses_word(const sc_help_topic *t, int n, const char *word)
+{
+    size_t len = strlen(word);
+    int    i;
+
+    for (i = 0; i < n; i++) {
+        const char *p = t[i].body;
+
+        while (p && (p = scan_ci(t[i].body, p, word)) != NULL) {
+            int c = (unsigned char)p[len];
+
+            if (!(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') &&
+                !(c >= '0' && c <= '9'))
+                return 1;
+            p++;
+        }
+    }
+    return 0;
 }
 
 /* Fills `hits` and returns how many topics mentioned `word`. */
@@ -2977,6 +3045,29 @@ static int count_keys(const char *word)
     return found;
 }
 
+/* Is this word a command's whole name?
+ *
+ * cmd_matches takes a prefix, which is what search wants -- `:h g` finding
+ * goto, grid and gfx is the point of it.  Quoting a word back does not want
+ * a prefix: an -ing stem lands on one often, and "swip" is a prefix of the
+ * swipe command as surely as "swipe" is, so the stem path called it a word
+ * of this manual and printed "swiping is not a word this manual uses --
+ * swip is".  A whole name earns the sentence; a prefix does not. */
+static int is_command_name(const char *word)
+{
+    int i, n;
+    const sc_cmd_doc *c = sc_cmd_table(&n);
+
+    for (i = 0; i < n; i++) {
+        const char *a = c[i].name, *b = word;
+
+        while (*a && *b && ascii_lower((unsigned char)*a) ==
+                           ascii_lower((unsigned char)*b)) { a++; b++; }
+        if (!*a && !*b) return 1;
+    }
+    return 0;
+}
+
 static int count_cmds(const char *word)
 {
     int i, n, found = 0;
@@ -3028,10 +3119,48 @@ int sc_help_search(sc_buf *out, const char *word)
                stopping at "null" left it a dead end for want of one more
                line; the header names the word actually searched, so the
                reader is told the ending it arrives at either way. */
-            const char *cut = stem_of(word, stem, sizeof stem);
-            const char *syn = cut ? synonym_of(cut) : NULL;
+            const char *cut;
+            int         k;
 
-            also = syn ? syn : cut;
+            /* Each ending in turn, and the first that leads anywhere wins.
+               Stopping at the first cut would offer "shad" for "shading"
+               and call the search finished.
+
+               Every ending is asked even when an earlier one does not
+               apply: a word wears at most one of them, so the plural cut
+               returns nothing for "stretching" and the loop must go on
+               rather than end.  Written the other way first, with the NULL
+               as the loop's condition, and every -ing in the manual stayed
+               unfound. */
+            for (k = 0; !also && k < SC_NSTEMS; k++) {
+                cut = stem_of(word, k, stem, sizeof stem);
+                if (!cut) continue;
+
+                /* A plural may go on into the thesaurus: "nulls" is the
+                   plural of a word this manual does not use either, and
+                   stopping at "null" left it a dead end.
+                 *
+                   A gerund may not, and the difference is not arbitrary.
+                   A thesaurus row is a word the manual deliberately does
+                   not use, so translating a cut word into one is two
+                   guesses stacked, and the case that says so is already
+                   written down: "h masking" must not be answered with
+                   topics about nodata, because "mask" is a row and
+                   "masking" is not obviously the same question.  Cutting
+                   -ing and then translating would answer it confidently.
+                   Cutting -ing and requiring a word the manual really
+                   says finds stretch, contour, swipe, hillshade and layer
+                   and leaves masking alone. */
+                if (k == 0) {
+                    const char *syn = synonym_of(cut);
+                    if (syn) { also = syn; break; }
+                }
+                /* A command name is a word of this manual whether or not
+                   any topic's prose says it, which is what :h quit turns
+                   on; prose has to say it whole. */
+                if (is_command_name(cut) || manual_uses_word(t, n, cut))
+                    also = cut;
+            }
         }
         if (also) {
             matched = count_hits(t, n, also, hits);
