@@ -638,10 +638,19 @@ void render_help(sc_app *a)
         /* The same list is opened two ways and only one of them makes j
            and k move a layer.  Said here as well as in the status line
            because this panel is what somebody is looking at while they
-           arrange the stack. */
+           arrange the stack.
+         *
+           The leading newline is not spacing.  wrap_into treats a line
+           indented two as prose and joins it to the prose around it, and
+           without a blank line between them this arrived reflowed into the
+           footer above -- "stacked -- drawn bottom to top   (:h layers)
+           LAYER mode: j lowers, k raises," across two ragged lines.
+           Photographed in WezTerm, which is the only place it could be
+           seen: the text is right in the buffer and wrong on the screen.
+           The warning was already there ten lines up, about the rows. */
         if (a->mode == SC_MODE_LAYER)
-            sc_buf_printf(&raw, "  LAYER mode: j lowers, k raises, a count "
-                                "travels, r or Escape leaves\n");
+            sc_buf_printf(&raw, "\n  LAYER mode -- j and k carry this layer "
+                                "through the stack; r leaves\n");
     } else if (a->help_kind == SC_HELP_MESSAGES) {
         int first = a->nmsg > SC_NMSG ? a->nmsg - SC_NMSG : 0;
 

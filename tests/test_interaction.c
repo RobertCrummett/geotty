@@ -9981,6 +9981,16 @@ static void test_layer_mode(void)
         status_text(&a, line, (int)sizeof line, 1, 0);
         CHECK(strstr(line, "-- LAYER --") != NULL);
         CHECK(memmem_ascii(a.help.data, a.help.len, "LAYER mode") == 1);
+
+        /* And on a line of its own.  Present is not the same as readable:
+           wrap_into joins a line indented two to the prose around it, so
+           the first version of this arrived reflowed into the footer --
+           "stacked -- drawn bottom to top   (:h layers) LAYER mode: j
+           lowers, k raises," across two ragged lines.  The text was right
+           in the buffer and wrong on the screen, the suite was green, and
+           a photograph is what found it.  This is the assertion that
+           would have. */
+        CHECK(!memmem_ascii(a.help.data, a.help.len, "layers) LAYER"));
     }
 
     /* Each row on its own line.  The rows are laid out by hand and must

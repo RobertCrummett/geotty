@@ -33,7 +33,17 @@ MUTATIONS = [
 
     ('and the panel not saying which of the two it is',
      '''        if (a->mode == SC_MODE_LAYER)
-            sc_buf_printf(&raw, "  LAYER mode: j lowers, k raises, a count "
-                                "travels, r or Escape leaves\\n");''',
+            sc_buf_printf(&raw, "\\n  LAYER mode -- j and k carry this layer "
+                                "through the stack; r leaves\\n");''',
      ''),
+
+    # Present is not readable.  wrap_into joins a line indented two to the
+    # prose around it, so without the blank line in front this arrives
+    # reflowed into the footer -- "stacked -- drawn bottom to top   (:h
+    # layers) LAYER mode -- j and k carry" across two ragged lines.  Right
+    # in the buffer, wrong on the screen, and the suite green either way.
+    # Found with a photograph; held now by an assertion.
+    ('the mode line reflowed into the footer above it',
+     '            sc_buf_printf(&raw, "\\n  LAYER mode -- j and k carry this layer "',
+     '            sc_buf_printf(&raw, "  LAYER mode -- j and k carry this layer "'),
 ]
