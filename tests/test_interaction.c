@@ -9569,6 +9569,49 @@ static void test_histogram(void)
     }
     CHECK(coloured > 0);
 
+    /* With a region up it is the region's distribution, not the view's.
+     *
+       The topic says so and nothing held it to that: the branch that reads
+       the box could be deleted and every check above still passed, because
+       all of them look at a distribution with no selection.
+
+       The box is drawn away from the corner the overlay lives in -- down
+       and left of the centre -- so the only thing that can change the
+       top-right eighth of the frame is the distribution itself.  Comparing
+       whole frames would pass on the selection outline alone. */
+    {
+        uint8_t *corner;
+        int      x, y, x0, y0, differ = 0;
+        size_t   k = 0;
+
+        CHECK(sc_app_command(&a, "hist on") == 0);
+        keys(&a, "");                  /* no selection */
+        sc_app_render(&a);
+        x0 = a.img.w - a.img.w / 4;
+        y0 = 0;
+        corner = sc_xmalloc((size_t)(a.img.w / 4) * (a.img.h / 4) * 3);
+        for (y = y0; y < a.img.h / 4; y++)
+            for (x = x0; x < a.img.w; x++, k += 3)
+                memcpy(corner + k, a.img.rgb + ((size_t)y * a.img.w + x) * 3, 3);
+
+        keys(&a, "v");
+        keys(&a, "5h5j");                  /* a box below and left of centre */
+        CHECK(SC_SELECTING(&a));
+        sc_app_render(&a);
+        k = 0;
+        for (y = y0; y < a.img.h / 4; y++)
+            for (x = x0; x < a.img.w; x++, k += 3)
+                if (memcmp(corner + k,
+                           a.img.rgb + ((size_t)y * a.img.w + x) * 3, 3) != 0)
+                    differ++;
+        if (!differ)
+            printf("  the distribution did not change when a region was "
+                   "drawn\n");
+        CHECK(differ > 0);
+        free(corner);
+        keys(&a, "");
+    }
+
     /* A degenerate range must not draw anything or divide by zero. */
     a.vmin = a.vmax = 1.0;
     sc_app_render(&a);
