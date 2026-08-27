@@ -1,6 +1,20 @@
 """frame.c -- the local survey frame: an origin and a rotation."""
 SOURCE = 'src/geo/frame.c'
 MUTATIONS = [
+    # The angle kept and never applied, which is the fault a state-only
+    # test cannot see: :frame rot 30 answers "frame turned 30", the
+    # field reads 30, and the grid on screen is as square as it was.
+    # This project has been caught by that shape before -- a confident
+    # answer over an unchanged picture is how somebody concludes a
+    # setting is broken.
+    ('the angle remembered and never turned',
+     '    f->cs  = cos(r * DEG);',
+     '    f->cs  = 1.0;'),
+
+    ('the same, from the other half of the rotation',
+     '    f->sn  = sin(r * DEG);',
+     '    f->sn  = 0.0;'),
+
     ('the rotation turned the wrong way going in',
      '''    *lx =  dx * f->cs + dy * f->sn;
     *ly = -dx * f->sn + dy * f->cs;''',

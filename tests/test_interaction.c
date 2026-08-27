@@ -11012,6 +11012,105 @@ static void test_numbers_that_are_not_numbers(void)
     sc_app_close(&a);
 }
 
+/* A grid line, as the framebuffer shows it: bright in all three channels.
+   viridis reaches (253,231,37) at the top, whose blue is 37, so nothing in
+   the data passes this and only the overlay does. */
+static int grid_lit(const sc_image *img, int x, int y)
+{
+    const uint8_t *p;
+
+    if (x < 0 || y < 0 || x >= img->w || y >= img->h) return 0;
+    p = img->rgb + ((size_t)y * img->w + x) * 3;
+    return p[0] > 170 && p[1] > 170 && p[2] > 170;
+}
+
+/* How much of the tallest column of grid pixels is lit, as a fraction.
+ *
+ * Occupancy and not the longest unbroken run, because the grid is drawn
+ * dashed: an axis-aligned line fills 91 per cent of its column in short
+ * dashes whose longest run is a tenth of the height.  Measuring the run
+ * found a tenth either way and said nothing. */
+static double best_grid_column(const sc_image *img)
+{
+    int x, y, best = 0;
+
+    for (x = 4; x < img->w - 4; x++) {
+        int n = 0;
+
+        for (y = 4; y < img->h - 4; y++) n += grid_lit(img, x, y);
+        if (n > best) best = n;
+    }
+    return img->h > 8 ? (double)best / (img->h - 8) : 0.0;
+}
+
+/* A turned frame turns the grid that is drawn, not only the number kept.
+ *
+ * The frame is an origin and a rotation, and what it is for is putting the
+ * grid on the lines a survey was flown on rather than on lines of easting.
+ * Everything asserted about it until now was the state -- a.frame.rot == 30
+ * -- which is the shape of fault this project has been caught by before: a
+ * confident answer followed by no change on screen is how somebody concludes
+ * a setting is broken.
+ *
+ * Measured as the tallest unbroken column of grid pixels, which needs no
+ * tolerance and cannot alias.  The first version of this followed one line
+ * down the image and matched the nearest lit pixel on the next row; with
+ * lines twenty pixels apart and a thirty-degree tilt that picks the wrong
+ * line, and it measured five degrees for thirty before failing to follow
+ * anything at all.  A property that is true or false beat a measurement
+ * that needed to be right.
+ *
+ * viridis rather than the default grey, because grey reaches white at the
+ * top of its ramp and the test would be finding data rather than grid.
+ */
+static void test_a_turned_frame_turns_the_grid(void)
+{
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+    double        straight, turned;
+
+    sc_test_group("a turned frame turns the grid");
+
+    write_ramp(TMPFILE, 256, 256);
+    memset(&cfg, 0, sizeof cfg);
+    cfg.path = TMPFILE;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "viridis";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 200;
+    cfg.rows = 100;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+        printf("  setup failed: %s\n", err);
+        CHECK(0);
+        return;
+    }
+
+    CHECK(sc_app_command(&a, "zoom 1") == 0);
+    CHECK(sc_app_command(&a, "grid 200") == 0);   /* 10 m pixels: 20 px apart */
+    sc_app_render(&a);
+    straight = best_grid_column(&a.img);
+
+    CHECK(sc_app_command(&a, "frame rot 30") == 0);
+    CHECK(a.frame.rot == 30.0);
+    sc_app_render(&a);
+    turned = best_grid_column(&a.img);
+
+    /* Measured at 0.91 against 0.12 on a grid twenty pixels apart, so the
+       thresholds are nowhere near either number.  Both an absolute floor
+       and a ratio: a straight grid has a column it follows down, and a
+       turned one has to be markedly worse rather than merely different. */
+    if (straight < 0.5 || turned > straight * 0.5)
+        printf("  the busiest grid column holds %.2f of its rows straight "
+               "and %.2f turned\n", straight, turned);
+    CHECK(straight > 0.5);
+    CHECK(turned < straight * 0.5);
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_switch_grammar(void)
 {
     sc_app a;
@@ -15143,6 +15242,7 @@ void sc_tests_interaction(void)
     test_profile_names_the_sample_at_the_point();
     test_each_dataset_keeps_its_look();
     test_swipe_readout_picks_the_side();
+    test_a_turned_frame_turns_the_grid();
     test_write_png_after_a_coarse_frame();
     test_resize_keeps_the_view();
     test_zoom_round_trip();
