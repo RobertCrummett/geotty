@@ -19,6 +19,27 @@ def drop(group):
 
 
 MUTATIONS = [
+    # A line measured at level-0 spacing whatever level the values come
+    # from.  Zoomed out to level 2 a line of 1600 samples was read as
+    # 1601 points, four to every distinct reading there is -- the fault
+    # region_measure's own comment says it fixed, still there at every
+    # level but the first, and a box and a line meaning different things
+    # by the same `n` on the same status line.
+    ('a line measured at a finer spacing than it is read at',
+     '        double dx = (a->cur_x - a->anchor_x) / (double)((int64_t)1 << lev);',
+     '        double dx = (a->cur_x - a->anchor_x);'),
+
+    ('the same in the other direction',
+     '        double dy = (a->cur_y - a->anchor_y) / (double)((int64_t)1 << lev);',
+     '        double dy = (a->cur_y - a->anchor_y);'),
+
+    # And the post at the far end of the fence, dropped: N panels need
+    # N+1 posts, and a line that stops one reading short of its own end
+    # is a profile missing its last sample.
+    ('the reading at the end of the line, dropped',
+     '        int want = (int)(sqrt(dx * dx + dy * dy) + 1.5);',
+     '        int want = (int)(sqrt(dx * dx + dy * dy) + 0.5);'),
+
     # A composite that samples, let loose on a dataset that is drawn.
     # :swipe and :layers hand each dataset to its own renderer, so a
     # survey of readings appears; :ternary and :diff combine samples per

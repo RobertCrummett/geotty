@@ -3638,8 +3638,21 @@ static void region_measure(sc_app *a)
            The plot is unaffected -- draw_profile asks for one point per
            screen column, which is what a plot wants and is a different
            question from what the statistics are averaging. */
-        double dx = a->cur_x - a->anchor_x;
-        double dy = a->cur_y - a->anchor_y;
+        /* One point per sample at the level the frame is drawn from, not
+           at level 0.
+         *
+           The comment above records making `n` readings rather than points
+           on a fixed ruler, and it did so in level-0 samples -- which is
+           the length the status line prints beside it, so the two agreed.
+           They agree with each other and not with the data: zoomed out to
+           level 2 a line of 1600 samples was read as 1601 points, four to
+           every distinct reading there is, and the topic says two
+           paragraphs earlier that the statistics "are read at the pyramid
+           level the screen is drawn from".  A box has counted that way
+           since sample_rect learned to; this is the same count. */
+        int    lev = sc_view_level(&a->view, a->raster->nlevels);
+        double dx = (a->cur_x - a->anchor_x) / (double)((int64_t)1 << lev);
+        double dy = (a->cur_y - a->anchor_y) / (double)((int64_t)1 << lev);
         int want = (int)(sqrt(dx * dx + dy * dy) + 1.5);
         int n, i, got = 0;
         double sum = 0.0;

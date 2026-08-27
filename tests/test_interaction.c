@@ -2551,6 +2551,39 @@ static void test_status_precedence(void)
         CHECK(n == cw * ch);            /* one per sample, capped at 128 */
     }
 
+    /* And a line counts the same way: one reading per sample it crosses at
+       the level it is read from, which is one more than its length because
+       N panels of fence need N+1 posts.
+     *
+       It used to divide by nothing at all, so the points were spaced at
+       level-0 samples whatever level the values came from: zoomed out to
+       level 2 a line of 1600 samples was read as 1601 points, four of them
+       to every distinct reading there is.  That is the fault the comment
+       in region_measure says it fixed, still there at every level but the
+       first, and it left a box and a line meaning different things by the
+       same `n` on the same status line. */
+    {
+        int len = 0, n = -1, lev, want;
+
+        keys(&a, "V");                  /* the box becomes a line */
+        keys(&a, "20l");
+        sc_app_render(&a);
+        status_text(&a, line, (int)sizeof line, 1, 0);
+        CHECK(sscanf(line, "-- LINE -- %d samples", &len) == 1);
+        {
+            const char *q = strstr(line, "n=");
+            CHECK(q != NULL);
+            if (q) CHECK(sscanf(q, "n=%d", &n) == 1);
+        }
+        lev  = sc_view_level(&a.view, a.raster->nlevels);
+        want = (len >> lev) + 1;
+        if (n != want)
+            printf("  a %d-sample line at level %d wanted n=%d, got %d\n",
+                   len, lev, want, n);
+        CHECK(len > 0 && n > 0);
+        CHECK(n == want);
+    }
+
     sc_app_close(&a);
 }
 
