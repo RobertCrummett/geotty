@@ -4,6 +4,12 @@
 /build-*/
 /data/
 
+# The standalone rv.exe, copied out of build-standalone so there is one
+# directory holding the viewer and nothing else.  build-standalone has six
+# other executables in it -- passthru, interrupt, mkraster -- and none of
+# them wants to be on anybody's PATH.
+/dist/
+
 *.exe
 *.obj
 *.o

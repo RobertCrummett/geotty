@@ -111,10 +111,14 @@ Requires Visual Studio 2022 or later with the C++ build tools (for `cl.exe`),
 and CMake. `build.ps1` locates the toolchain itself.
 
 `-Standalone` links the C runtime into the image, so the result depends on
-`KERNEL32.dll` and `SHELL32.dll` and nothing else -- copy it anywhere, put
-it on a PATH, and it runs without the Visual C++ redistributable.  The
-ordinary build links the runtime as a DLL, which is right while working,
-and is the build the checks measure.
+`KERNEL32.dll` and `SHELL32.dll` and nothing else: it runs on a machine
+without the Visual C++ redistributable.  The ordinary build links the
+runtime as a DLL, which is right while working, and is the build the
+checks measure.
+
+Copy `build-standalone\rv.exe` where you want it rather than putting that
+directory on a PATH -- it holds six other executables, and `passthru` and
+`interrupt` are not names to make global.
 
     .\build.ps1                 configure and build (Release)
     .\build.ps1 -Test           build, then run the unit tests
