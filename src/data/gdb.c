@@ -1369,8 +1369,14 @@ static int build_grid(gdb *g, sc_raster *r, int band, char *err, int errsz)
     }
 
     g->gridded_band = band;
+    /* Counting from one, because that is what the reader of this log typed
+       and what every line they saw said back.  app.c gives the rule where
+       :band applies it -- "bands are numbered from one on the command line
+       and in this command, because that is what every other tool does" --
+       and the log had the raster's own index instead: a survey whose status
+       line read "band 24 of 24, final_mag" was logged as band 23. */
     sc_log("gdb: gridded band %d (%s) into %lldx%lld, %lld cells carry data",
-           band, g->chans[chan].name, (long long)w, (long long)h,
+           band + 1, g->chans[chan].name, (long long)w, (long long)h,
            (long long)used);
     return 0;
 }
@@ -1401,7 +1407,7 @@ static int gdb_select_band(sc_raster *r, int band)
 
     if (band < 0 || band >= g->nbands) return -1;
     if (build_grid(g, r, band, err, (int)sizeof err) != 0) {
-        sc_log("gdb: cannot grid band %d: %s", band, err);
+        sc_log("gdb: cannot grid band %d: %s", band + 1, err);
         return -1;
     }
     snprintf(r->dtname, sizeof r->dtname, "%s",

@@ -23,6 +23,7 @@
 #include "platform/platform.h"   /* sc_file_remove: gcc caught this, MSVC did not */
 #include "test.h"
 #include "util/deflate.h"
+#include "util/log.h"
 #include "util/util.h"
 
 #define TMPGDB "scintilla_test.gdb"
@@ -552,6 +553,79 @@ static void test_coordinate_system(void)
 }
 
 /* Which columns hold position, and which are readings. */
+/* The log counts bands the way the reader of it does.
+ *
+   Everything a user types and reads numbers bands from one -- app.c says
+   so where :band applies the rule, "because that is what every other tool
+   does" -- and the log had the raster's own index.  A survey whose status
+   line said "band 24 of 24, final_mag" was logged as "gridded band 23
+   (final_mag)", so the one line naming what had just been read disagreed
+   with every other line about which band it was.
+
+   Both are checked: gridding on open is band one and the switch below is
+   band two, so an off-by-one either way shows. */
+static void test_the_log_counts_bands_from_one(void)
+{
+    static const char LOGNAME[] = "scintilla_test_gdblog.log";
+    blob       b;
+    sc_raster *r;
+    char       err[256] = {0};
+
+    sc_test_group("the log counts bands from one");
+
+    build(&b, 0, 0);
+    write_channel(&b, 3, "radar_alt", 5);
+    {
+        double alt[NPTS];
+        int i;
+        for (i = 0; i < NPTS; i++) alt[i] = 100.0 + i;
+        write_block(&b, 6, 0, 3, alt, NPTS, 0);
+        write_block(&b, 7, 1, 3, alt, NPTS, 0);
+    }
+    save(&b, TMPGDB);
+    free(b.d);
+
+    sc_file_remove(LOGNAME);
+    sc_log_open(LOGNAME);
+
+    r = sc_raster_open(TMPGDB, err, (int)sizeof err);
+    if (!r) {
+        printf("  %s\n", err);
+        CHECK(0);
+        sc_log_close();
+        sc_file_remove(LOGNAME);
+        remove(TMPGDB);
+        return;
+    }
+    CHECK(sc_raster_select_band(r, 1) == 0);
+    sc_raster_close(r);
+    free(r);
+    sc_log_close();
+
+    {
+        sc_file *f = sc_file_open_read(LOGNAME);
+        static char buf[8192];
+        int64_t     n;
+
+        CHECK(f != NULL);
+        if (f) {
+            n = sc_file_size(f);
+            if (n > (int64_t)sizeof buf - 1) n = (int64_t)sizeof buf - 1;
+            CHECK(sc_file_pread(f, buf, (size_t)n, 0) == 0);
+            buf[n] = 0;
+            sc_file_close(f);
+
+            CHECK(strstr(buf, "gridded band 1 (mag)") != NULL);
+            CHECK(strstr(buf, "gridded band 2 (radar_alt)") != NULL);
+            /* And never the index it used to print. */
+            CHECK(strstr(buf, "gridded band 0") == NULL);
+        }
+    }
+
+    sc_file_remove(LOGNAME);
+    remove(TMPGDB);
+}
+
 static void test_bands(void)
 {
     blob       b;
@@ -953,6 +1027,7 @@ void sc_tests_gdb(void)
     test_a_block_that_will_not_decode();
     test_coordinate_system();
     test_bands();
+    test_the_log_counts_bands_from_one();
     test_dummies();
     test_refusals();
     remove(TMPGDB);
