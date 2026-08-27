@@ -1836,6 +1836,20 @@ static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
         strcmp(verb, "ds") == 0) {
         int to;
 
+        /* Bare, it answers -- which is what the manual says a command that
+           is not a switch does when asked with no argument, and what
+           :cmap, :crs, :cell and :mode all do.  This fell through to the
+           bounds check and complained about a number nobody typed:
+           "dataset must be between 1 and 2".
+         *
+           Above the one-dataset refusal, because the question is worth
+           answering when there is nothing to switch to; it is setting
+           that needs two.  Same wording as :close, which already reports
+           where it landed. */
+        if (!*rest && strcmp(verb, "ds") == 0) {
+            status(a, "%d/%d  %s", a->cur + 1, a->nds, a->raster->name);
+            return 0;
+        }
         if (a->nds < 2) {
             status(a, "only one dataset is open");
             return -1;
@@ -2757,6 +2771,21 @@ static int cmd_meta(sc_app *a, const char *verb, const char *rest)
     if (strcmp(verb, "band") == 0) {
         int want;
 
+        /* Asking always succeeds, whichever it is.  A one-band file
+           answering "has one band" with a failure status made `--cmd
+           band` exit 1 for a question, and a multi-band file fell to the
+           bounds check below -- atoi("") is 0 -- and said "band must be
+           between 1 and 3" to somebody who had named no band at all.  For
+           a radiometric file whose three are potassium, thorium and
+           uranium, which one is showing is the obvious thing to ask. */
+        if (!*rest) {
+            if (a->raster->nbands <= 1)
+                status(a, "%s has one band", a->raster->name);
+            else
+                status(a, "band %d of %d   (:band N, Ctrl-N, Ctrl-P)",
+                       a->raster->band + 1, a->raster->nbands);
+            return 0;
+        }
         if (a->raster->nbands <= 1) {
             status(a, "%s has one band", a->raster->name);
             return -1;

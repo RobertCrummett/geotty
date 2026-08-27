@@ -10193,6 +10193,15 @@ static void test_composites_are_exclusive(void)
     }
     sc_image_resize(&a.img, a.view.w, a.view.h);
 
+    /* Asked with no argument, :ds says which dataset is showing rather
+       than quoting the bounds of a number nobody typed.  Same rule, same
+       fault, same wording as :close already uses when it lands. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "ds") == 0);
+    CHECK(strstr(a.status, "1/3") != NULL);
+    CHECK(strstr(a.status, "must be") == NULL);
+    CHECK(a.cur == 0);                       /* asking is not switching */
+
     /* Turning one on turns the other off, in both directions. */
     CHECK(sc_app_command(&a, "diff on") == 0);
     CHECK(a.diff == 1 && a.swipe == 0);
@@ -10789,6 +10798,21 @@ static void test_bands_interactively(void)
     CHECK(a.raster->nbands == 2);
     CHECK(a.raster->band == 0);
 
+    /* Asked with no argument, it says which band is showing.
+     *
+       The manual states this as a rule and not a list -- "a command that
+       is not a switch says what it is when asked with no argument at
+       all" -- and this one did not.  atoi("") is 0, so it fell to the
+       bounds check and answered "band must be between 1 and 2" to
+       somebody who had named no band.  Which of potassium, thorium and
+       uranium is on screen is the obvious question to ask a radiometric
+       file, and it was the one form that could not be asked. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "band") == 0);
+    CHECK(strstr(a.status, "band 1 of 2") != NULL);
+    CHECK(strstr(a.status, "must be") == NULL);
+    CHECK(a.raster->band == 0);          /* asking is not setting */
+
     /* A value from each band, at one place, at one sample per pixel. */
     CHECK(sc_app_command(&a, "zoom 1") == 0);
     /* Clear of the fixture's nodata hole (x 40..55, y 8..23), so both
@@ -10798,6 +10822,9 @@ static void test_bands_interactively(void)
     { sc_readout ro; probe_readout(&a, 1, &ro); CHECK(ro.have_value); v1 = ro.value; }
     CHECK(sc_app_command(&a, "band 2") == 0);
     CHECK(a.raster->band == 1);
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "band") == 0);
+    CHECK(strstr(a.status, "band 2 of 2") != NULL);
     sc_app_render(&a);
     { sc_readout ro; probe_readout(&a, 1, &ro); CHECK(ro.have_value); v2 = ro.value; }
 

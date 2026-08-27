@@ -160,4 +160,24 @@ MUTATIONS = [
     ('the last layer in a stack hidden without saying the picture is empty',
      '            else if (!vis)',
      '            else if (0)'),
+
+    # "A command that is not a switch says what it is when asked with no
+    # argument at all" -- the manual states that as a rule, and these two
+    # did not follow it.  Both fell through to a bounds check and quoted
+    # the range of a value nobody had typed.
+    ('a bare :ds quoting bounds instead of saying where it is',
+     '''        if (!*rest && strcmp(verb, "ds") == 0) {
+            status(a, "%d/%d  %s", a->cur + 1, a->nds, a->raster->name);
+            return 0;
+        }''',
+     ''),
+
+    ('a bare :band quoting bounds instead of naming the band',
+     '''            else
+                status(a, "band %d of %d   (:band N, Ctrl-N, Ctrl-P)",
+                       a->raster->band + 1, a->raster->nbands);
+            return 0;''',
+     '''            else
+                return -1;
+            return 0;'''),
 ]
