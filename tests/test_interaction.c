@@ -6509,6 +6509,46 @@ static void test_ambiguous_topic(void)
     CHECK(memmem_ascii(a.help.data, a.help.len, "dummy"));
     a.panel = SC_PANEL_NONE;
 
+    /* The plural of the manual's own subject.
+     *
+       Substring search runs one way: a typed word longer than the word in
+       the manual can never match it.  So "radiometric" found seven topics
+       and "radiometrics" found nothing at all -- in a viewer written for
+       radiometric data.  The stem is tried after the thesaurus, and the
+       substitution is said out loud for the same reason "dummy" is. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h radiometrics") == 0);
+    CHECK(a.help_kind == SC_HELP_SEARCH);
+    CHECK(memmem_ascii(a.help.data, a.help.len, "\"radiometric\" is, in"));
+    a.panel = SC_PANEL_NONE;
+
+    /* A curated row beats the stem, which is why the thesaurus is asked
+       first: cut down, "bounds" is "bound", which this manual does not
+       use either -- the answer the reader wants is "extent". */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h bounds") == 0);
+    CHECK(memmem_ascii(a.help.data, a.help.len, "\"extent\" is"));
+    a.panel = SC_PANEL_NONE;
+
+    /* The plural of a word the thesaurus translates, which needs both
+       fall-backs in turn: "nulls" cut to "null" is still not a word this
+       manual uses, and stopping there left it a dead end. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h nulls") == 0);
+    CHECK(memmem_ascii(a.help.data, a.help.len, "\"nodata\" is"));
+    a.panel = SC_PANEL_NONE;
+
+    /* A reader's word is matched whole, not inside a longer one.  Without
+       that, "unmasked" contains "mask" and would be answered confidently
+       with topics about nodata -- the opposite of what was asked. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h unmasked") != 0);
+
+    /* And a short word is left alone, so a three-letter name is never cut
+       to two letters that match half the manual. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h gas") != 0);
+
     /* A command is manual too, and a word can find one.
      *
        A reader searching a word is usually asking "how do I do this", and

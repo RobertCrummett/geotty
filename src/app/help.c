@@ -2496,6 +2496,32 @@ static const char *synonym_of(const char *word)
     return NULL;
 }
 
+/* A plural the manual does not spell, cut back to the word it does.
+ *
+ * Substring search is directional, which is easy to miss until it bites:
+ * a typed word longer than the manual's word can never match it.  So
+ * "radiometric" found seven topics and "radiometrics" found nothing at
+ * all -- in a viewer written for radiometric data, whose own subject
+ * pluralised was a dead end.  "magnetics" was the same, and so is every
+ * plural of every term in the manual.
+ *
+ * Only the trailing s.  "boxes" cut to "boxe" finds nothing, which is
+ * what it found before, so the English is not worth writing: the whole
+ * value is in the one rule that covers nearly every case.  Four letters
+ * least, so "crs" and "gis" are left alone.  Tried after the thesaurus,
+ * so a curated row like "bounds" keeps its own answer.
+ */
+static const char *stem_of(const char *word, char *buf, size_t sz)
+{
+    size_t n = word ? strlen(word) : 0;
+
+    if (n < 4 || n >= sz || (word[n - 1] != 's' && word[n - 1] != 'S'))
+        return NULL;
+    memcpy(buf, word, n - 1);
+    buf[n - 1] = 0;
+    return buf;
+}
+
 /* Fills `hits` and returns how many topics mentioned `word`. */
 static int count_hits(const sc_help_topic *t, int n, const char *word,
                       int *hits)
@@ -2537,6 +2563,7 @@ int sc_help_search(sc_buf *out, const char *word)
     int i, n, matched, ncmd, order;
     const sc_help_topic *t = sc_help_table(&n);
     const char *also = NULL;
+    char stem[64];
     int hits[64];
 
     if (!word || !*word || n > (int)(sizeof hits / sizeof hits[0])) return 0;
@@ -2549,6 +2576,17 @@ int sc_help_search(sc_buf *out, const char *word)
            typed "dummy" and was shown topics about "nodata" without being
            told would learn nothing about what to type next time. */
         also = synonym_of(word);
+        if (!also) {
+            /* The stem, and then the stem in the thesaurus.  "nulls" is
+               the plural of a word this manual does not use either, and
+               stopping at "null" left it a dead end for want of one more
+               line; the header names the word actually searched, so the
+               reader is told the ending it arrives at either way. */
+            const char *cut = stem_of(word, stem, sizeof stem);
+            const char *syn = cut ? synonym_of(cut) : NULL;
+
+            also = syn ? syn : cut;
+        }
         if (also) {
             matched = count_hits(t, n, also, hits);
             ncmd = count_cmds(also);
@@ -2647,10 +2685,9 @@ void sc_help_render_index(sc_buf *out, int for_panel)
                            "before\n             the bracket are enough\n");
         sc_buf_printf(out, "  :h WORD    any other word: the topics and the "
                            "commands that\n             mention it, the ones "
-                           "that say most about it first.\n             A few "
-                           "words this manual does not use are\n"
-                           "             understood -- :h dummy finds "
-                           "nodata\n\n");
+                           "that say most about it first.\n             Plurals, "
+                           "and a few words this manual does not use,\n"
+                           "             are understood -- :h dummy finds nodata\n\n");
     } else {
         /* Printed into a shell rather than drawn in a panel, so it says how
            to run the program and how to read a topic from out here.  It used

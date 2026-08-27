@@ -16,6 +16,7 @@ program reads Geosoft grids, so a reader arrives with that word.  Lose the
 table and `:h dummy` says "no help", which is indistinguishable from the
 manual genuinely not covering it.
 """
+NL = chr(10)
 SOURCE = 'src/app/help.c'
 MUTATIONS = [
     # Counted once per topic instead of once per mention, so the list is
@@ -34,12 +35,8 @@ MUTATIONS = [
 
     # A reader's word for the thing, dropped.
     ('the words a reader arrives with, forgotten',
-     '''        also = synonym_of(word);
-        if (also) {
-            matched = count_hits(t, n, also, hits);
-            ncmd = count_cmds(also);
-        }''',
-     ''),
+     '        also = synonym_of(word);',
+     '        also = NULL;'),
 
     # A command is manual too.  Of seventy-three command names, `quit` and
     # `bdelete` appear in no topic's prose, so without this `:h quit` said
@@ -49,6 +46,26 @@ MUTATIONS = [
     ('the commands left out of the search',
      '    ncmd = count_cmds(word);',
      '    ncmd = 0;'),
+
+    # The plural, left where it was: a typed word longer than the manual's
+    # word can never match it as a substring, so "radiometrics" was a dead
+    # end in a viewer written for radiometric data.  Both halves mutate --
+    # the fall-back itself, and the four-letter floor that keeps a short
+    # name from being cut to two letters that match half the manual.
+    # The plural of a word the thesaurus translates.  "nulls" cut to
+    # "null" is still not a word this manual uses, so the stem goes
+    # through the table too or the fall-back stops one step short.
+    ('the stem left out of the thesaurus',
+     '            const char *syn = cut ? synonym_of(cut) : NULL;',
+     '            const char *syn = NULL;'),
+
+    ('a plural left as a dead end',
+     '            const char *cut = stem_of(word, stem, sizeof stem);',
+     '            const char *cut = NULL;'),
+
+    ('a three-letter name cut down until something matched',
+     '    if (n < 4 || n >= sz ||',
+     '    if (n < 2 || n >= sz ||'),
 
     # Counting only the topics, so an answer made entirely of commands
     # looks to every caller like no answer at all and is thrown away after
