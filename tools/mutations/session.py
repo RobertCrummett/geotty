@@ -8,6 +8,26 @@ frame.
 """
 SOURCE = 'src/app/session.c'
 MUTATIONS = [
+    # A setting lost the moment its overlay is turned off.  `grid off`
+    # keeps the spacing -- :grid after one still says "every 5000" -- so
+    # the number was in the session you were sitting in and not in the
+    # file it wrote, and the next :grid in the reloaded session came back
+    # at the default.  The picture is identical either way, which is why
+    # it went unnoticed.
+    ('a turned-off grid losing its spacing',
+     '    if (a->grid || a->grid_dx > 0.0 || a->grid_ox != 0.0 ||',
+     '    if (a->grid || (a->grid_dx > 0.0 && a->grid) || a->grid_ox != 0.0 ||'),
+
+    ('a turned-off contour losing its interval',
+     '    if (a->contour || a->contour_interval > 0.0 ||',
+     '    if (a->contour || (a->contour_interval > 0.0 && a->contour) ||'),
+
+    # And the off written but not the setting, which reloads to a grid
+    # that is off and has forgotten why.
+    ('the off written without the setting that preceded it',
+     '        if (!a->grid) sc_buf_printf(out, "grid off\\n");',
+     '        ;'),
+
     ('the chosen backend left out of the session',
      '''    if (a->gfx_explicit && a->gfx && a->gfx->name)
         sc_buf_printf(out, "gfx %s\\n", a->gfx->name);

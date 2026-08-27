@@ -11358,6 +11358,48 @@ static void test_switch_grammar(void)
         sc_buf_clear(&t);
         sc_session_text(&a, &t);
         CHECK(strstr((char *)t.data, "border off") == NULL);
+
+        /* A setting outlives its overlay being turned off.
+         *
+           `grid off` keeps the spacing -- ask :grid after one and it still
+           says "every 5000" -- and the session used to write nothing at
+           all, so the number was in the session you were sitting in and
+           not in the file it wrote.  The picture reloads identically
+           either way, which is exactly why nobody noticed: only the next
+           :grid differs, and it comes back at the default.
+
+           Written as the two commands that rebuild the state, so the
+           order is asserted too: a spacing after the off would turn the
+           grid back on. */
+        CHECK(sc_app_command(&a, "grid 5000") == 0);
+        CHECK(sc_app_command(&a, "grid off") == 0);
+        CHECK(sc_app_command(&a, "contour 25") == 0);
+        CHECK(sc_app_command(&a, "contour off") == 0);
+        sc_buf_clear(&t);
+        sc_session_text(&a, &t);
+        {
+            const char *g = strstr((char *)t.data, "grid 5000");
+            const char *o = strstr((char *)t.data, "grid off");
+            const char *c = strstr((char *)t.data, "contour 25");
+            const char *d = strstr((char *)t.data, "contour off");
+
+            if (!g || !o || !c || !d)
+                printf("  a turned-off overlay lost its setting:\n%s",
+                       (char *)t.data);
+            CHECK(g != NULL && o != NULL && g < o);
+            CHECK(c != NULL && d != NULL && c < d);
+        }
+
+        /* And the other way round, or the fix is a line written always:
+           with the overlays on, no `off` is written and the file says what
+           it always said. */
+        CHECK(sc_app_command(&a, "grid on") == 0);
+        CHECK(sc_app_command(&a, "contour on") == 0);
+        sc_buf_clear(&t);
+        sc_session_text(&a, &t);
+        CHECK(strstr((char *)t.data, "grid 5000") != NULL);
+        CHECK(strstr((char *)t.data, "grid off") == NULL);
+        CHECK(strstr((char *)t.data, "contour off") == NULL);
         sc_buf_free(&t);
     }
     keys(&a, "\x1b");

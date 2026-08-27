@@ -149,23 +149,38 @@ void sc_session_text(sc_app *a, sc_buf *out)
     } else if (a->swipe)
         sc_buf_printf(out, "swipe %.17g\n", a->swipe_at);
 
-    if (a->contour) {
+    /* A setting somebody chose outlives the overlay being turned off.
+     *
+       `grid off` and `contour off` keep their spacing -- ask `:grid` after
+       one and it still says "every 5000" -- so a session written with the
+       overlay off used to lose the number, and the next `:grid` in the
+       reloaded session came back at the default instead.  The picture is
+       identical either way, which is exactly why it went unnoticed.
+       Written as the two commands that rebuild the state, because that is
+       what every other line of this file is.
+
+       The frame is not in this: `:frame off` is sc_frame_none, which
+       memsets the struct, so there is no setting left to carry. */
+    if (a->contour || a->contour_interval > 0.0 ||
+        a->contour_base != 0.0 || a->contour_index > 1) {
         if (a->contour_interval > 0.0)
             sc_buf_printf(out, "contour %.17g\n", a->contour_interval);
-        else
+        else if (a->contour)
             sc_buf_printf(out, "contour on\n");
         if (a->contour_base != 0.0)
             sc_buf_printf(out, "contour base %.17g\n", a->contour_base);
         if (a->contour_index > 1)
             sc_buf_printf(out, "contour index %d\n", a->contour_index);
+        if (!a->contour) sc_buf_printf(out, "contour off\n");
     }
-    if (a->grid) {
+    if (a->grid || a->grid_dx > 0.0 || a->grid_ox != 0.0 ||
+        a->grid_oy != 0.0 || !a->grid_label) {
         if (a->grid_dx > 0.0 && a->grid_dy > 0.0)
             sc_buf_printf(out, "grid spacing %.17g %.17g\n",
                           a->grid_dx, a->grid_dy);
         else if (a->grid_dx > 0.0)
             sc_buf_printf(out, "grid %.17g\n", a->grid_dx);
-        else
+        else if (a->grid)
             sc_buf_printf(out, "grid on\n");
         if (a->grid_ox != 0.0 || a->grid_oy != 0.0)
             sc_buf_printf(out, "grid origin %.17g %.17g\n",
@@ -176,6 +191,7 @@ void sc_session_text(sc_app *a, sc_buf *out)
            format the manual invites people to edit by hand. */
         if (!a->grid_label)
             sc_buf_printf(out, "grid labels off\n");
+        if (!a->grid) sc_buf_printf(out, "grid off\n");
     }
     if (a->frame.on) {
         sc_buf_printf(out, "frame origin %.17g %.17g\n",
