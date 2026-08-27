@@ -87,17 +87,53 @@ on screen either. `G` — one sample per pixel — is where the shading is of th
 data itself, and it sharpens as tiles land for the same reason the picture
 does.
 
-Magnified past 1:1 the difference is taken over a whole sample rather than a
-pixel. Over a pixel it would be a waffle iron: flat inside each
-nearest-neighbour block and a cliff at its edge.
+Magnified past 1:1 the difference is taken between neighbouring samples
+rather than over a fixed number of pixels. Over one pixel it would be a
+waffle iron: flat inside each nearest-neighbour block and a cliff at its
+edge.
 
-At a magnification that is not a whole number of samples — 6.7 screen pixels
-to a sample, say — a faint grid remains. A nearest-neighbour picture has a
-sample grid in it, and a gradient finds edges. It is the same grid the
-unshaded picture shows as a staircase, and it goes away at a whole number: 2,
-4, 8 screen pixels to a sample. Not worth correcting: the fix is to snap the
-zoom, and snapping the zoom is a worse thing to do to somebody than a faint
-grid at 6.7.
+**The paragraph that stood here was wrong, and is worth keeping as an
+example.** It read:
+
+> At a magnification that is not a whole number of samples — 6.7 screen
+> pixels to a sample, say — a faint grid remains. A nearest-neighbour
+> picture has a sample grid in it, and a gradient finds edges. It is the
+> same grid the unshaded picture shows as a staircase, and it goes away at a
+> whole number: 2, 4, 8 screen pixels to a sample. Not worth correcting: the
+> fix is to snap the zoom, and snapping the zoom is a worse thing to do to
+> somebody than a faint grid at 6.7.
+
+The observation was right and the diagnosis was not. The mesh was not the
+sample grid showing through a gradient; it was the shading stepping on a
+*different* grid from the picture. The difference was taken over a whole
+number of pixels, ceiled from the zoom, so at 5.56 pixels to the sample the
+shade stepped every 6 against the colours' 5.56 and the two lattices beat —
+a rim of the neighbour's shade beside every sample edge. Counting shade
+edges that are not on the sample lattice, on `eagle_residualmag.ers` at
+400x300 over forty rows:
+
+    px/sample   before   after
+    8.00        11/59    0/1789
+    5.56        72/127   0/2548
+    3.70        87/159   0/3801
+    2.50       194/301   0/5331
+
+Nor did it go away at a whole number, which the eight-pixel row shows: at the
+edge of the frame the one-sided difference divided by a distance that shrank
+pixel by pixel, so the shading fanned out inside the last sample.
+
+The fix snapped no zoom and cost no frame time. The taps are the pixels
+carrying the samples either side, the base is the pixel carrying this sample,
+and the distance between them is measured rather than assumed — so the
+gradient is a function of which sample a pixel is in and of nothing else.
+The contours had been given the sample lattice from the start and never had
+the fault; the shading had been given a pixel count.
+
+Two things to carry from it. A negative result is only as good as its
+diagnosis, and this one named a cause that sounded inevitable — "a gradient
+finds edges" — which is exactly the kind of explanation that stops anybody
+looking again. And it was reported by somebody using the program, in one
+sentence, after being written down here as settled.
 
 ## Vertical exaggeration has no natural value, so it is measured
 

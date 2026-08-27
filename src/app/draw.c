@@ -1504,6 +1504,8 @@ void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
         field_add(&fs, 1, "contour interval too fine");
     else if (a->contour_said == -2)
         field_add(&fs, 1, "contours need a closer view");
+    else if (a->contour_said == -3)
+        field_add(&fs, 1, "contours need one surface");
     if (a->grid_said)    field_add(&fs, 1, "grid spacing too fine");
     field_add(&fs, 0, "%s = %s", ro.coord, valtxt);
 
@@ -1551,6 +1553,14 @@ void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
         char sh[128];
         shade_text(a, sh, sizeof sh);
         field_add(&fs, 5, "%s", sh);
+    } else if (a->shade) {
+        /* On and not drawn.  :hillshade asked for under a stack already
+           says so, and the other order said nothing at all: a picture with
+           relief on it lost the relief when :layers arrived and the only
+           word on screen was "layers stacked, 3 of them".  The same
+           sentence the contour refusal above uses, because it is the same
+           reason -- several surfaces where the overlay needs one. */
+        field_add(&fs, 1, "shading needs one surface");
     }
     if (a->pending > 0) field_add(&fs, 1, "loading %d", a->pending);
     field_add(&fs, 6, "%.1fms", a->frame_ms);
@@ -1981,6 +1991,26 @@ double contour_interval(const sc_app *a)
  * furniture and belong on top of everything. */
 static void draw_marks(sc_app *a, const float *vals)
 {
+    /* Both refusals belong to the frame, so both are worked out here and
+       nowhere else.
+     *
+       They used to be remembered: five places -- three in the contour
+       command, one in a buffer switch and one in undo -- set them back to
+       zero, because a field that outlived its own setting would describe
+       something that was no longer on.  Cleared at the top of the frame
+       that recomputes them, none of those five is needed, and the field
+       cannot outlive anything.
+
+       Nothing to contour is a third refusal.  A ternary, a stack and a
+       swipe compose their pixels out of several datasets and hand no value
+       field over, so `contour 25 | ternary on` answered about the interval
+       and then drew a picture with no lines on it.  The message the other
+       order gives -- ternary refusing a contour dataset by name -- was
+       never reached, because nothing was refusing anything: the contours
+       were simply not asked for. */
+    a->contour_said = a->contour && !vals ? -3 : 0;
+    a->grid_said = 0;
+
     if (a->contour && vals) {
         sc_contour_opts c;
 

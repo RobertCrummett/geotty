@@ -163,7 +163,6 @@ static void reset_transients(sc_app *a)
     a->undo_skip = 1;
     a->drag_saved = 0;
     a->probe_from_mouse = 0;
-    a->contour_said = a->grid_said = 0;
     a->shade_z_used = 0.0;
 }
 

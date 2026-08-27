@@ -2927,6 +2927,168 @@ static void write_scaled_ramp(const char *path, int64_t w, int64_t h,
    slots could not pass.  Each channel's answer is then checked against what
    that dataset alone measures, which is the property in one line: `a` in a
    ternary is `a` on each of them. */
+/* A composite takes the hillshade and the contours away, and says so.
+ *
+   Both are drawn from one surface.  A ternary composes three datasets, a
+   stack any number, a swipe two, so all three hand the overlay pass no
+   value field and neither overlay is drawn.  Asking for the hillshade while
+   one of them is on has always answered "hillshade is on but not drawn
+   under stacked layers".  The other order said nothing at all: a picture
+   with relief on it lost the relief when :layers arrived, and the only word
+   on screen was "layers stacked, 3 of them".  The contours had no message
+   in either direction -- ternary refuses a contour *dataset* by name, but a
+   contour that is simply never asked for refuses nothing.
+
+   Recorded in the status line rather than announced by the command, the way
+   the two contour refusals already are: a field present while the condition
+   is, gone when it is not, and true whichever order the commands arrive in.
+   Announcing it would need the sentence in three commands and would still
+   miss the third case -- a composite already on when the file is opened
+   from a session.
+
+   Both orders are checked for both overlays, and against a single dataset
+   where neither field may appear. */
+static void test_a_composite_says_what_it_took_away(void)
+{
+    static const char *const ON[3] = { "ternary on", "layers on", "swipe on" };
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+    char          line[512];
+    int           i;
+
+    sc_test_group("a composite says what it took away");
+
+    write_ramp_at(TMPFILE,  128, 128, 100000.0, 200000.0, 10.0);
+    write_ramp_at(TMPFILE2, 128, 128, 100000.0, 200000.0, 10.0);
+    write_ramp_at(TMPFILE3, 128, 128, 100000.0, 200000.0, 10.0);
+
+    for (i = 0; i < 3; i++) {
+        int order;
+
+        for (order = 0; order < 2; order++) {
+            memset(&cfg, 0, sizeof cfg);
+            cfg.paths[0] = TMPFILE;
+            cfg.paths[1] = TMPFILE2;
+            cfg.paths[2] = TMPFILE3;
+            cfg.npaths = 3;
+            cfg.gfx_name = "ansi";
+            cfg.cache_bytes = 1u << 20;
+            cfg.cols = 100;
+            cfg.rows = 30;
+            cfg.workers = -1;
+            if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+            sc_app_render(&a);
+
+            /* Contours close enough together to be drawn, so what stops
+               them is the composite and not the interval or the zoom. */
+            CHECK(sc_app_command(&a, "zoom 1:1") == 0);
+            if (order == 0) {
+                CHECK(sc_app_command(&a, "hillshade on") == 0);
+                CHECK(sc_app_command(&a, "contour 5") == 0);
+                CHECK(sc_app_command(&a, ON[i]) == 0);
+            } else {
+                CHECK(sc_app_command(&a, ON[i]) == 0);
+                CHECK(sc_app_command(&a, "hillshade on") == 0);
+                CHECK(sc_app_command(&a, "contour 5") == 0);
+            }
+            sc_app_render(&a);
+            /* The row shows a pending message instead of the fields when
+               there is one, which is what --print status clears before it
+               asks.  Cleared here for the same reason. */
+            a.status[0] = 0;
+            status_text(&a, line, (int)sizeof line, 1, 0);
+            CHECK(strstr(line, "shading needs one surface") != NULL);
+            CHECK(strstr(line, "contours need one surface") != NULL);
+            /* And it does not also claim to be shading, which is the
+               contradiction this replaces. */
+            CHECK(strstr(line, "shade 315/45") == NULL);
+            sc_app_close(&a);
+        }
+    }
+
+    /* One dataset: both are drawn, so neither field appears and the shade
+       reports itself.  Without this the checks above pass on a build that
+       prints both sentences always. */
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE;
+    cfg.npaths = 1;
+    cfg.gfx_name = "ansi";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 100;
+    cfg.rows = 30;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    CHECK(sc_app_command(&a, "zoom 1:1") == 0);
+    CHECK(sc_app_command(&a, "hillshade on") == 0);
+    CHECK(sc_app_command(&a, "contour 5") == 0);
+    sc_app_render(&a);
+    a.status[0] = 0;
+    status_text(&a, line, (int)sizeof line, 1, 0);
+    CHECK(strstr(line, "needs one surface") == NULL);
+    CHECK(strstr(line, "shade 315/45") != NULL);
+
+    sc_app_close(&a);
+
+    /* And each field goes when its own setting does, rather than staying
+       behind to describe something that is off.  Two datasets and a stack,
+       so the composite is still there for them to describe. */
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE;
+    cfg.paths[1] = TMPFILE2;
+    cfg.npaths = 2;
+    cfg.gfx_name = "ansi";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 100;
+    cfg.rows = 30;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    CHECK(sc_app_command(&a, "layers on") == 0);
+    CHECK(sc_app_command(&a, "hillshade on") == 0);
+    /* On first, so the field is really there to be taken away.  Without
+       this the check below holds because nothing ever set it, and a build
+       that never cleared the field passed. */
+    CHECK(sc_app_command(&a, "contour 5") == 0);
+    sc_app_render(&a);
+    a.status[0] = 0;
+    status_text(&a, line, (int)sizeof line, 1, 0);
+    CHECK(strstr(line, "contours need one surface") != NULL);
+    CHECK(sc_app_command(&a, "contour off") == 0);
+    sc_app_render(&a);
+    a.status[0] = 0;
+    status_text(&a, line, (int)sizeof line, 1, 0);
+    CHECK(strstr(line, "contours need one surface") == NULL);
+    CHECK(strstr(line, "shading needs one surface") != NULL);
+    CHECK(sc_app_command(&a, "hillshade off") == 0);
+    CHECK(sc_app_command(&a, "contour 5") == 0);
+    sc_app_render(&a);
+    a.status[0] = 0;
+    status_text(&a, line, (int)sizeof line, 1, 0);
+    CHECK(strstr(line, "shading needs one surface") == NULL);
+    CHECK(strstr(line, "contours need one surface") != NULL);
+
+    /* The grid's refusal is the same kind of field and used to be
+       remembered by the same kind of assignment, in three more places.  A
+       spacing that would put more lines on the screen than SC_GRID_MAX is
+       refused by the frame; turning the grid off has to take the words
+       with it. */
+    CHECK(sc_app_command(&a, "grid 1") == 0);
+    sc_app_render(&a);
+    a.status[0] = 0;
+    status_text(&a, line, (int)sizeof line, 1, 0);
+    CHECK(strstr(line, "grid spacing too fine") != NULL);
+    CHECK(sc_app_command(&a, "grid off") == 0);
+    sc_app_render(&a);
+    a.status[0] = 0;
+    status_text(&a, line, (int)sizeof line, 1, 0);
+    CHECK(strstr(line, "grid spacing too fine") == NULL);
+    sc_app_close(&a);
+
+    remove(TMPFILE);
+    remove(TMPFILE2);
+    remove(TMPFILE3);
+}
+
 static void test_ternary_stretches_every_channel(void)
 {
     sc_app_config cfg;
@@ -17697,6 +17859,7 @@ void sc_tests_interaction(void)
     test_what_a_selection_counts();
     test_a_hidden_layer_says_it_is_hidden();
     test_a_panel_is_not_in_the_picture();
+    test_a_composite_says_what_it_took_away();
     test_ternary_stretches_every_channel();
     test_a_composite_option_that_cannot_apply_says_so();
     test_print_status_is_the_readout();

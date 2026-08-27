@@ -1559,7 +1559,6 @@ static int cmd_contour(sc_app *a, const char *verb, const char *rest)
     want = on_off(a, rest, a->contour);
     if (want >= 0) {
         a->contour = want;
-        a->contour_said = 0;
         a->dirty = 1;
         /* The interval as well, and not only for the bare `:contour` that a
            block of its own used to read here.  "contour on" by itself leaves
@@ -1591,8 +1590,7 @@ static int cmd_contour(sc_app *a, const char *verb, const char *rest)
                arranged the lines and did not show them -- while
                answering with a number, which reads as success. */
             if (!a->contour) a->contour = 1;
-            a->contour_said = 0;
-            a->dirty = 1;
+                a->dirty = 1;
             status(a, "contour interval auto -- %g here",
                    contour_interval(a));
             return 0;
@@ -1623,7 +1621,6 @@ static int cmd_contour(sc_app *a, const char *verb, const char *rest)
                 status(a, "contours all the same weight");
         }
         if (!a->contour) a->contour = 1;
-        a->contour_said = 0;
         a->dirty = 1;
         return 0;
     }
@@ -1645,7 +1642,6 @@ static int cmd_grid(sc_app *a, const char *verb, const char *rest)
     if (want >= 0) {
         a->grid = want;
         if (a->grid && !(a->grid_dx > 0.0)) grid_default(a);
-        a->grid_said = 0;
         a->dirty = 1;
         if (a->grid) status(a, "grid on, every %g", a->grid_dx);
         else         status(a, "grid off");
@@ -1731,7 +1727,6 @@ static int cmd_grid(sc_app *a, const char *verb, const char *rest)
             status(a, "grid through %g %g", a->grid_ox, a->grid_oy);
         }
         a->grid = 1;
-        a->grid_said = 0;
         a->dirty = 1;
         return 0;
     }
@@ -1803,7 +1798,6 @@ static int cmd_frame(sc_app *a, const char *verb, const char *rest)
             status(a, "grid north bearing %g   (frame turned %g)",
                    no_minus_zero(v), no_minus_zero(a->frame.rot));
         }
-        a->grid_said = 0;
         a->dirty = 1;
         return 0;
     }
@@ -5329,8 +5323,6 @@ static void undo_apply(sc_app *a, const sc_undo *u)
        slot, which holds the dataset's own presentation on purpose, so the
        difference's borrowed dressing has to be put on again. */
     if (a->diff) borrow_diff(a);
-    a->contour_said     = 0;
-    a->grid_said        = 0;
     a->dirty            = 1;
 }
 
