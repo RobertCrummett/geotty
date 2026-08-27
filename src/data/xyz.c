@@ -808,6 +808,46 @@ sc_raster *sc_xyz_open(const char *path, char *err, int errsz)
                  path, ncol);
         goto fail;
     }
+    /* And what was picked has to be a position rather than a marker.
+     *
+     * data/ak97_grd/ak_10km.grd is a USGS gdcnv grid: a line of title, then
+     * Fortran-formatted numbers with .99999968E+38 where there is no
+     * reading.  Every column of it parses, two of them were taken for x and
+     * y, and rv opened it -- 1001x1001, "x=column 1 y=column 2
+     * (projected)", a pixel 1e+35 metres across and an extent running to
+     * 1e+38.  A picture, a status line, exit 0, and every number in it
+     * nonsense.  That is the worst answer this program can give; refusing
+     * is the second worst and much better.
+     *
+     * The bound is not a guess about the data.  A metre coordinate on this
+     * planet does not exceed 1e7 in any projection anybody uses, a
+     * geocentric one reaches 6.4e6, and a degree reaches 180.  1e12 is five
+     * orders clear of the largest of those and twenty-six clear of the
+     * sentinel, so nothing real is anywhere near it and no threshold has to
+     * be tuned.  A column that reaches it is a column of markers.
+     *
+     * Named rather than clamped: the file is readable by something, and
+     * saying which column and what it holds is what lets somebody convert
+     * it. */
+    {
+        const double FAR = 1e12;
+        int          bad = fabs(col[cx].min) > FAR || fabs(col[cx].max) > FAR
+                           ? cx
+                         : fabs(col[cy].min) > FAR || fabs(col[cy].max) > FAR
+                           ? cy : -1;
+
+        if (bad >= 0) {
+            snprintf(err, (size_t)errsz,
+                     "%s: column %d reaches %.3g, which is a marker for "
+                     "\"no reading\" rather than a position -- these are "
+                     "not coordinates",
+                     path, bad + 1,
+                     fabs(col[bad].max) > fabs(col[bad].min)
+                         ? col[bad].max : col[bad].min);
+            goto fail;
+        }
+    }
+
     cl = pick_line_column(col, ncol, nrow, cx, cy);
     /* And what it grouped has to look like lines, or it is a year,
        a batch or a job number.  See runs_are_lines. */

@@ -47,6 +47,127 @@ static int write_text(const char *path, const char *body)
    Both halves are here: a real one-column file must say one column and its
    real length, and an empty one must still say nothing, or the fix would
    be a constant that happens to read well in one case. */
+/* A column of "no reading" markers is not a column of coordinates.
+ *
+   data/ak97_grd/ak_10km.grd is a USGS gdcnv grid: a line of title, then
+   Fortran-formatted numbers with .99999968E+38 wherever there is no
+   reading.  Every column of it parses as a number, two were taken for x
+   and y, and rv opened it -- 1001x1001, ":info" saying "x=column 1
+   y=column 2 (projected)", a pixel 1e+35 metres across and an extent
+   running to 1e+38.  A picture, a status line and exit 0, with every
+   number in it nonsense.  Refusing is worse than reading it and much
+   better than that.
+
+   The bound is not tuned.  A metre coordinate on this planet does not pass
+   1e7 in any projection anybody uses, a geocentric one reaches 6.4e6, and
+   a degree reaches 180; 1e12 is five orders clear of the largest and
+   twenty-six clear of the sentinel.
+
+   Three cases, and the third is the one that keeps the rule narrow: a
+   *channel* full of markers is ordinary -- a survey with gaps in one
+   instrument is still a survey -- so only the two columns picked as
+   position are held to this. */
+static void test_markers_are_not_coordinates(void)
+{
+    char       err[256] = {0};
+    sc_raster *r;
+    char      *body = sc_xmalloc(64 * 1024);
+    char      *p;
+    int        i;
+
+    /* Forty stations along each of ten lines, the lines a hundred metres
+       apart and the stations twenty-five.  Not an arithmetic progression:
+       a column that climbs by one fixed step every row is a fiducial, and
+       pick_xy excludes those by name-blind means -- the first version of
+       this fixture was three such columns and was refused, correctly, for
+       having no coordinates in it at all. */
+#define XX(i) (500000.0 + ((i) % 40) * 25.3 + ((i) / 40) * 3.1)
+#define YY(i) (6000000.0 + ((i) / 40) * 120.7 + ((i) % 40) * 0.9)
+
+    char northing[32];
+#define NORTHING(i) (snprintf(northing, sizeof northing, "%.3f", YY(i)),                      northing)
+
+    sc_test_group("a marker column is not a coordinate column");
+
+    /* Positions with the gdcnv sentinel in every seventh row. */
+    p = body;
+    for (i = 0; i < 400; i++) {
+        if (i % 7 == 0)
+            p += snprintf(p, 64 * 1024 - (size_t)(p - body),
+                          "0.99999968E+38 0.99999968E+38 %.3f\n", i * 0.1);
+        else
+            p += snprintf(p, 64 * 1024 - (size_t)(p - body),
+                          "%.3f %.3f %.3f\n",
+                          XX(i), YY(i), i * 0.1);
+    }
+    if (write_text(VFILE, body) != 0) { CHECK(0); free(body); return; }
+    r = sc_raster_open(VFILE, err, sizeof err);
+    CHECK(r == NULL);
+    if (r) sc_raster_close(r);
+    else {
+        if (!strstr(err, "not coordinates")) printf("  said: %s\n", err);
+        CHECK(strstr(err, "not coordinates") != NULL);
+        /* Which column and what is in it, because the file is readable by
+           something and that is what lets somebody convert it. */
+        CHECK(strstr(err, "1e+38") != NULL);
+        CHECK(strstr(err, "column") != NULL);
+    }
+
+    /* The same table without the markers opens, so the refusal is about
+       them and not about the shape of the file. */
+    p = body;
+    for (i = 0; i < 400; i++)
+        p += snprintf(p, 64 * 1024 - (size_t)(p - body), "%.3f %.3f %.3f\n",
+                      XX(i), YY(i), i * 0.1);
+    if (write_text(VFILE, body) == 0) {
+        err[0] = 0;
+        r = sc_raster_open(VFILE, err, sizeof err);
+        CHECK(r != NULL);
+        if (r) sc_raster_close(r);
+        else printf("  said: %s\n", err);
+    }
+
+    /* Markers in the northing alone.  Refused too, but by pick_xy rather
+       than by the bound: a column that is mostly one enormous value stops
+       looking like a coordinate before anything asks how large it is.  So
+       what is asserted here is the refusal and not its wording -- and the
+       bound's own northing half is unreachable through this door, which
+       markers_not_coordinates.py records rather than pretends otherwise. */
+    p = body;
+    for (i = 0; i < 400; i++)
+        p += snprintf(p, 64 * 1024 - (size_t)(p - body), "%.3f %s %.3f\n",
+                      XX(i),
+                      i % 7 == 0 ? "0.99999968E+38" : NORTHING(i),
+                      i * 0.1);
+    if (write_text(VFILE, body) == 0) {
+        err[0] = 0;
+        r = sc_raster_open(VFILE, err, sizeof err);
+        CHECK(r == NULL);
+        if (r) sc_raster_close(r);
+    }
+
+    /* And a channel full of markers is ordinary: an instrument with gaps
+       in it is still a survey, and only the two columns picked as position
+       are held to the bound. */
+    p = body;
+    for (i = 0; i < 400; i++)
+        p += snprintf(p, 64 * 1024 - (size_t)(p - body), "%.3f %.3f %s\n",
+                      XX(i), YY(i),
+                      i % 7 == 0 ? "0.99999968E+38" : "12.5");
+    if (write_text(VFILE, body) == 0) {
+        err[0] = 0;
+        r = sc_raster_open(VFILE, err, sizeof err);
+        CHECK(r != NULL);
+        if (r) sc_raster_close(r);
+        else printf("  said: %s\n", err);
+    }
+
+    free(body);
+    remove(VFILE);
+#undef XX
+#undef YY
+}
+
 static void test_not_a_table(void)
 {
     char       err[256] = {0};
@@ -1343,5 +1464,6 @@ void sc_tests_vector(void)
     test_a_dbf_cut_short();
     test_shapefile_hostile_counts();
     test_vector_refusals();
+    test_markers_are_not_coordinates();
     test_not_a_table();
 }
