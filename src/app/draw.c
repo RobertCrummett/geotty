@@ -664,6 +664,32 @@ void render_help(sc_app *a)
                           sc_log_path());
         else
             sc_buf_printf(&raw, "\n  :log FILE writes these to a file too\n");
+    } else if (a->help_kind == SC_HELP_MARKS) {
+        int m;
+
+        sc_buf_printf(&raw, "  Marks   ('KEY jumps, mKEY sets one)\n\n");
+        for (m = 0; m < SC_NMARKS; m++) {
+            const sc_mark *k = &a->marks[m];
+            char  where[64], zoom[24];
+            double wx, wy;
+
+            if (!k->set || m <= ' ' || m > '~') continue;
+            /* Where it is, in the coordinates the readout uses, and how
+               far in it was left.  A mark carries the zoom as well as the
+               place -- that is what makes ' put you back rather than near
+               -- so the list says both. */
+            if (sc_gt_is_identity(&a->raster->gt)) {
+                snprintf(where, sizeof where, "%.0f %.0f", k->cx, k->cy);
+            } else {
+                sc_gt_apply(&a->raster->gt, k->cx, k->cy, &wx, &wy);
+                snprintf(where, sizeof where, "%.2f %.2f", wx, wy);
+            }
+            if (k->scale > 1.0)
+                snprintf(zoom, sizeof zoom, "1:%.3g", k->scale);
+            else
+                snprintf(zoom, sizeof zoom, "%.3g:1", 1.0 / k->scale);
+            sc_buf_printf(&raw, "    %c   %-28s %s\n", (char)m, where, zoom);
+        }
     } else if (a->help_kind == SC_HELP_SEARCH) {
         sc_help_search(&raw, a->help_find);
     } else if (a->help_which) {

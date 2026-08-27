@@ -2374,16 +2374,29 @@ static int cmd_move(sc_app *a, const char *verb, const char *rest)
         return jump && a->status[0] && strstr(a->status, "not set") ? -1 : 0;
     }
     if (strcmp(verb, "marks") == 0) {
-        char list[240];
-        int  i, k = 0;
+        int i, n = 0;
 
-        for (i = 0; i < SC_NMARKS && k < (int)sizeof list - 24; i++) {
-            if (!a->marks[i].set || i <= ' ' || i > '~') continue;
-            k += snprintf(list + k, sizeof list - (size_t)k, "%s%c",
-                          k ? " " : "", (char)i);
+        for (i = 0; i < SC_NMARKS; i++)
+            if (a->marks[i].set && i > ' ' && i <= '~') n++;
+        if (!n) {
+            status(a, "no marks set   (mKEY sets one)");
+            return 0;
         }
-        status(a, k ? "marks set: %s   ('KEY jumps)" : "no marks set%s",
-               k ? list : "   (mKEY sets one)");
+        /* A panel, like the other three lists.
+         *
+           :ls, :layers and :messages all open one and this said its piece
+           on the status line, which made it the odd one of four -- and it
+           could only fit the letters.  A letter is not what a reader wants
+           back: they set three marks on three anomalies an hour ago and
+           the question is which is which, so the answer has to be where
+           each one is.  Vim's :marks is a table for the same reason. */
+        a->help_kind = SC_HELP_MARKS;
+        a->help_which = NULL;
+        a->help_top = 0;
+        render_help(a);
+        a->panel = SC_PANEL_HELP;
+        a->dirty = 1;
+        a->status[0] = 0;
         return 0;
     }
     return 1;

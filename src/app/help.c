@@ -127,7 +127,7 @@ static const sc_cmd_doc CMDS[] = {
                             ":con narrow 3"},
 {"mark",  1, "KEY",        "set a mark here -- m{key}",      ":m a"},
 {"jump",  1, "KEY",        "go to a mark -- '{key}",         ":j a"},
-{"marks", 5, "",           "which marks are set",            ":marks"},
+{"marks", 5, "",           "where the marks are",            ":marks"},
 {"region", 2, "[on|off]",  "the selection box -- v",         ":re on"},
 {"probe", 3, "centre|COL ROW", "where the value readout points -- x",
                             ":pro 2048 1024"},
@@ -363,6 +363,10 @@ static const sc_help_topic TOPICS[] = {
 "\n"
 "Any printable key can name a mark, which is more than anyone uses.  A mark\n"
 "that has not been set says so rather than jumping somewhere arbitrary.\n"
+"\n"
+":marks lists them, with where each one is and how far in it was left.\n"
+"That is the question an hour later: three marks were set on three\n"
+"anomalies and the letters alone do not say which was which.\n"
 "\n"
 "The mark named by a quote is written for you, by anything that moves the\n"
 "view somewhere else in one step -- gg, G, :goto, jumping to another mark,\n"

@@ -11946,10 +11946,16 @@ static void test_language(void)
     CHECK(sc_app_command(&a, "mark") == -1);        /* needs a key */
     CHECK(sc_app_command(&a, "mark ab") == -1);     /* exactly one */
 
-    /* :marks says which are set, which nothing else can tell you. */
+    /* :marks is a panel, and what it lists is where each mark is.  The
+       letters were all it used to say, and a letter cannot tell three
+       anomalies apart -- so the position is the assertion, not the key. */
     a.status[0] = 0;
     CHECK(sc_app_command(&a, "marks") == 0);
-    CHECK(strchr(a.status, 'q') != NULL);
+    CHECK(a.panel == SC_PANEL_HELP && a.help_kind == SC_HELP_MARKS);
+    CHECK(memmem_ascii(a.help.data, a.help.len, "q   100600.00 199300.00"));
+    CHECK(memmem_ascii(a.help.data, a.help.len, "1:2"));   /* and the zoom */
+    keys(&a, "q");
+    CHECK(a.panel == SC_PANEL_NONE);
 
     /* :region is v. */
     CHECK(!SC_SELECTING(&a));
@@ -14566,9 +14572,11 @@ static void test_undo(void)
         ":hist on\r", ":invert on\r", ":frame origin 1000 2000\r",
         ":syntax magnetic\r", ":goto 551000 6948000\r", ":zoom 3\r",
     };
-    /* And these must change nothing, so `u` reaches past them. */
+    /* And these must change nothing, so `u` reaches past them.  The last
+       pair is one thing: :marks opens a panel and q closes it, and
+       opening a panel is not a change to put back. */
     static const char *const DOES_NOT[] = {
-        "x", ":cmap nosuch\r", ":zoom -1\r", ":marks\r",
+        "x", ":cmap nosuch\r", ":zoom -1\r", ":marks\r", "q",
     };
     const int ND = (int)(sizeof DOES / sizeof DOES[0]);
     const int NN = (int)(sizeof DOES_NOT / sizeof DOES_NOT[0]);
