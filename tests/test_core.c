@@ -988,6 +988,67 @@ done:
     sc_image_free(&img);
 }
 
+/* A nodata value is compared as a float, because the sample is one.
+ *
+   Every reader hands samples over as float32, a float64 raster included,
+   so the question is always "is this float the nodata float".  Asked in
+   double it is a question about a number that is not in the file.
+
+   It matters because nodata usually arrives as text.  GDAL writes the
+   GeoTIFF tag as ASCII, and data/examples/sierra/geotiffs/cba.tif -- the
+   USGS Sierra Bouguer gravity grid -- carries
+
+       GDAL_NODATA = "-3.40282299999999995e+38"
+
+   which strtod turns into -3.402823e+38, while the samples hold that value
+   *rounded to float*, -3.4028230607370965e+38.  The two differ in the
+   seventh figure and the equality never fired: the grid opened as one flat
+   yellow blob on a purple ground, every real value crushed against the top
+   of a range whose bottom was -3.4e38, and `:info` reported the nodata
+   correctly the whole time -- which is what made it look like a colour
+   problem rather than a reading one.
+
+   The numbers below are the file's, taken from its bytes rather than
+   worked out here: the sample is not -FLT_MAX, which is what guessing
+   would have written and would have made this test pass for a reason the
+   data does not share. */
+static void test_nodata_is_compared_as_a_float(void)
+{
+    sc_raster r;
+
+    sc_test_group("nodata compared as a float");
+
+    memset(&r, 0, sizeof r);
+    r.has_nodata = 1;
+
+    /* The Sierra grids, exactly. */
+    r.nodata = -3.40282299999999995e+38;
+    CHECK(sc_raster_is_nodata(&r, (float)-3.40282299999999995e+38) == 1);
+    /* And the double the tag parses to is genuinely not that float, or the
+       check above holds for the arithmetic this replaced. */
+    CHECK((double)(float)-3.40282299999999995e+38 != -3.40282299999999995e+38);
+    /* A reading from the same grid is still a reading. */
+    CHECK(sc_raster_is_nodata(&r, -276.8f) == 0);
+    CHECK(sc_raster_is_nodata(&r, -133.088303f) == 0);
+
+    /* A value that is exactly a float still matches only itself -- the
+       common case, and the one the double comparison did get right. */
+    r.nodata = -9999.0;
+    CHECK(sc_raster_is_nodata(&r, -9999.0f) == 1);
+    CHECK(sc_raster_is_nodata(&r, -9998.0f) == 0);
+    CHECK(sc_raster_is_nodata(&r, 0.0f) == 0);
+
+    /* A file that declares none has none, whatever the value looks like. */
+    r.has_nodata = 0;
+    CHECK(sc_raster_is_nodata(&r, -9999.0f) == 0);
+
+    /* And nothing that is not a number is ever a reading, declared or
+       not: a failed tile read arrives as NaN and must draw as a hole. */
+    CHECK(sc_raster_is_nodata(&r, (float)NAN) == 1);
+    r.has_nodata = 1;
+    CHECK(sc_raster_is_nodata(&r, (float)NAN) == 1);
+}
+
 static void test_geo(void)
 {
     sc_geotransform gt, inv;
@@ -3643,6 +3704,7 @@ void sc_tests_core(void)
 {
     test_color_depth();
     test_a_grid_label_yields_to_the_bar();
+    test_nodata_is_compared_as_a_float();
     test_geo();
     test_frame();
     test_utf8_copy();

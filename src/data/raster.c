@@ -96,10 +96,31 @@ void sc_raster_close(sc_raster *r)
     if (r->ops && r->ops->close) r->ops->close(r);
 }
 
+/* Compared as a float, because the sample is one.
+ *
+ * Every reader hands samples over as float32 -- a float64 raster included,
+ * since that is what the cache and the framebuffer hold -- so the question
+ * is always "is this float the nodata float", and asking it in double was
+ * asking a question about a number that is not in the file.
+ *
+ * It matters because a nodata value usually arrives as text.  GDAL writes
+ * the GeoTIFF tag as ASCII, and the USGS Sierra gravity grids carry
+ * "-3.40282299999999995e+38" -- which strtod turns into -3.402823e+38,
+ * while the samples hold the float32 lowest, -3.4028234663852886e+38.  The
+ * two differ in the seventh figure, the equality never fired, and
+ * data/examples/sierra/geotiffs/cba.tif opened as one flat yellow blob on
+ * a purple ground with every real value crushed against the top of a range
+ * whose bottom was -3.4e38.  :info reported the nodata correctly the whole
+ * time, which is what made it look like a colour problem.
+ *
+ * Rounding the stored value to float instead is what GDAL itself does, and
+ * it cannot lose a match the double comparison would have made: if a float
+ * sample equals the nodata exactly as a double, then the nodata is exactly
+ * a float and rounding it changes nothing. */
 int sc_raster_is_nodata(const sc_raster *r, float v)
 {
     if (isnan(v)) return 1;
-    return r->has_nodata && (double)v == r->nodata;
+    return r->has_nodata && v == (float)r->nodata;
 }
 
 int sc_raster_select_band(sc_raster *r, int band)
