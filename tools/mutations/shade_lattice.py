@@ -26,6 +26,13 @@ The taps are the pixels carrying the samples either side, and the base is
 the pixel carrying this sample -- so the gradient is a function of which
 sample the pixel is in and of nothing else.
 
+They are a table, one entry per column and one question per row, because
+they depend on the pixel's coordinate along one axis and on nothing else.
+Asked per pixel they cost 94 ms of a 1600x1000 frame against 23 for the
+arithmetic they replaced -- each answer carries a divide, and there are six
+per pixel.  From the table it is 23.4 to 23.9 against a measured 23.1 to
+23.3 baseline, so correcting the lattice is free to within two per cent.
+
 The first mutation is the old arithmetic, put back.  It is the one that
 matters: everything else here is a way of arriving at the same picture by a
 different mistake.
@@ -48,18 +55,22 @@ MUTATIONS = [
      '    (void)centre;\n'
      '    n = i + away * (int)(step > 0.0 ? ceil(1.0 / step) : 1.0);'),
 
-    ('the sample\'s edge taken for its middle, so a tap lands on a boundary',
+    ("the sample's edge taken for its middle, so a tap lands on a boundary",
      '    centre = (double)(sc_render_sample_at(origin, step, i) + away) + 0.5;',
      '    centre = (double)(sc_render_sample_at(origin, step, i) + away);'),
 
     ('the gradient asked of the pixel rather than of its sample',
-     '    x = clampi(neighbour_pixel(lat->ox, lat->step_x, x, 0), 0, w - 1);\n'
-     '    y = clampi(neighbour_pixel(lat->oy, lat->step_y, y, 0), 0, h - 1);',
-     '    (void)clampi;'),
+     '    x = tx->c;\n'
+     '    y = ty->c;',
+     '    ;'),
 
     ('the distance assumed rather than measured, so a wide sample is a cliff',
-     '    if (n0 && n1)      dcol = ((double)b - (double)a) / (double)(hi - lo);',
-     '    if (n0 && n1)      dcol = ((double)b - (double)a) / 2.0;'),
+     '    if (n0 && n1)  dcol = ((double)b - (double)a) / (double)(tx->hi - tx->lo);',
+     '    if (n0 && n1)  dcol = ((double)b - (double)a) / 2.0;'),
+
+    ('one column of taps used for the whole frame',
+     '            if (!grad_at(v, w, h, x, y, &tx[x], &ty, L, &ge, &gn))',
+     '            if (!grad_at(v, w, h, x, y, &tx[0], &ty, L, &ge, &gn))'),
 
     ('a tap allowed to land back on the pixel it came from',
      '    if (away > 0 && n < i + 1) n = i + 1;',

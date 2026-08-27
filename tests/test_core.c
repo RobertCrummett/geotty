@@ -3469,7 +3469,7 @@ static void test_the_shade_steps_where_the_data_steps(void)
 
     for (i = 0; i < sizeof PPS / sizeof PPS[0]; i++) {
         sc_lattice lat;
-        int        edges = 0, inside = 0;
+        int        ex = 0, ey = 0, inside = 0;
 
         /* A phase that is not a whole pixel, because a lattice that starts
            on a pixel boundary is the case the old arithmetic got right. */
@@ -3502,7 +3502,7 @@ static void test_the_shade_steps_where_the_data_steps(void)
                     if (sc_render_sample_at(lat.ox, lat.step_x, x - 1) == sx) {
                         inside++;
                         CHECK(me == left);
-                    } else if (me != left) edges++;
+                    } else if (me != left) ex++;
                 }
                 if (y > 0) {
                     float up = sh[(size_t)(y - 1) * W + x];
@@ -3510,14 +3510,17 @@ static void test_the_shade_steps_where_the_data_steps(void)
                     if (sc_render_sample_at(lat.oy, lat.step_y, y - 1) == sy) {
                         inside++;
                         CHECK(me == up);
-                    } else if (me != up) edges++;
+                    } else if (me != up) ey++;
                 }
             }
 
-        /* There were edges to get wrong, and pixels inside a sample to get
-           them wrong in.  Without both, a shading that never varied would
-           pass this test at every spacing. */
-        CHECK(edges > 20);
+        /* There were edges to get wrong on each axis, and pixels inside a
+           sample to get them wrong in.  Counted per axis, because a total
+           hides a whole axis going flat: a mutation that gave every column
+           the first column's taps left the rows varying, the totals healthy
+           and every block-constancy check true, and was NOT CAUGHT. */
+        CHECK(ex > 20);
+        CHECK(ey > 20);
         if (PPS[i] > 1.0) CHECK(inside > 100);
     }
 

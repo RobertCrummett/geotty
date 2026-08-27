@@ -122,12 +122,28 @@ Nor did it go away at a whole number, which the eight-pixel row shows: at the
 edge of the frame the one-sided difference divided by a distance that shrank
 pixel by pixel, so the shading fanned out inside the last sample.
 
-The fix snapped no zoom and cost no frame time. The taps are the pixels
-carrying the samples either side, the base is the pixel carrying this sample,
-and the distance between them is measured rather than assumed — so the
-gradient is a function of which sample a pixel is in and of nothing else.
-The contours had been given the sample lattice from the start and never had
-the fault; the shading had been given a pixel count.
+The fix snapped no zoom. The taps are the pixels carrying the samples either
+side, the base is the pixel carrying this sample, and the distance between
+them is measured rather than assumed — so the gradient is a function of which
+sample a pixel is in and of nothing else. The contours had been given the
+sample lattice from the start and never had the fault; the shading had been
+given a pixel count.
+
+It is not free by construction, only by arrangement. The taps depend on a
+pixel's coordinate along one axis and on nothing else, so a frame asks the
+same question `w + h` times — but asked per pixel it is `6wh` questions and
+each answer carries a divide. On a 1600x1000 frame of `data/survey.rvr` at
+5.56 pixels to a sample, shading alone:
+
+    baseline, fixed pixel step        23.1 – 23.3 ms
+    sample lattice, asked per pixel   94   – 118  ms
+    sample lattice, from a table      23.4 – 23.9 ms
+
+So the first version of the fix cost four times the frame it corrected, and
+a table of `w` entries built once gives it back. Worth stating because the
+first measurement of it was wrong in the useful direction: comparing against
+a half-reverted build said 47 ms and made the regression look like a doubling
+rather than a quadrupling. A baseline has to be a commit, not an edit.
 
 Two things to carry from it. A negative result is only as good as its
 diagnosis, and this one named a cause that sounded inevitable — "a gradient
