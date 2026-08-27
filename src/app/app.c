@@ -4188,6 +4188,64 @@ void region_measure(sc_app *a)
         a->vstats.n = 0;
 }
 
+/* The box, stretched on every channel of a ternary.
+ *
+ * `a` outside the mode already means all three (see ternary_auto); inside
+ * it the mode's own prompt says "a stretches to it", and "it" is the
+ * picture in the box, which is three datasets.  Stretching one of them
+ * left the other two spanning whatever they last spanned, which is the
+ * blue-and-pink survey again with a rectangle drawn on it.
+ *
+ * The box is in the current raster's samples, and the other two channels
+ * are their own grids at their own cell sizes -- the Eagle radiometrics
+ * happen to share one, but nothing says three channels must, and :layers
+ * exists because they often do not.  So the corners go out to the ground
+ * and back into each channel's pixels, and each is read at the level its
+ * own view is drawn from.
+ *
+ * Returns how many channels were measured; 0 means say so rather than
+ * changing anything. */
+static int ternary_region_range(sc_app *a, int full)
+{
+    double x0, y0, x1, y1, gx0, gy0, gx1, gy1;
+    int    c, done = 0;
+
+    region_box(a, &x0, &y0, &x1, &y1);
+    sc_gt_apply(&a->raster->gt, x0, y0, &gx0, &gy0);
+    sc_gt_apply(&a->raster->gt, x1, y1, &gx1, &gy1);
+
+    save_dataset(a);
+    for (c = 0; c < 3; c++) {
+        sc_dataset     *d = &a->ds[c];
+        sc_geotransform inv;
+        sc_view         v = a->view;
+        sc_stats        st;
+        double          ax, ay, bx, by, t;
+
+        if (sc_gt_invert(&d->raster->gt, &inv) != 0) continue;
+        sc_gt_apply(&inv, gx0, gy0, &ax, &ay);
+        sc_gt_apply(&inv, gx1, gy1, &bx, &by);
+        /* North-up grids put north at row zero, so the corner that was the
+           top of the box is the smaller row in one file and could be the
+           larger in another.  Ordered again on this side rather than
+           assumed. */
+        if (ax > bx) { t = ax; ax = bx; bx = t; }
+        if (ay > by) { t = ay; ay = by; by = t; }
+        relink(&v, a->raster, d->raster);
+        if (!sc_render_stats(d->cache, d->raster,
+                             sc_view_level(&v, d->raster->nlevels),
+                             ax, ay, bx, by, d->clip_lo, d->clip_hi, &st))
+            continue;
+        if (st.n < 2) continue;
+        d->vmin = full ? st.min : st.lo;
+        d->vmax = full ? st.max : st.hi;
+        widen_flat(&d->vmin, &d->vmax);
+        done++;
+    }
+    load_dataset(a);
+    return done;
+}
+
 /* `<` and `>` belong to the swipe and did nothing at all without one, which
    is the same silence `w` was given a message for: a key that cannot act says
    why, or the user is left deciding whether they pressed the wrong thing or
@@ -4367,8 +4425,39 @@ static int region_key(sc_app *a, int ch, int mods, int count)
         return 1;
 
     case 'a':
+    case 'A':
         /* The reason the mode exists: stretch to what is inside the box.
-           `a` alone can only ever mean "what is on screen". */
+           `a` alone can only ever mean "what is on screen".  A is the
+           box's full range where a is its percentiles.
+         *
+           The ternary branch is here, above the statistics, because
+           a->vstats describes the current channel and the answer for
+           three channels is three sets of statistics. */
+        if (a->ternary && a->nds > 2) {
+            int n = ternary_region_range(a, ch == 'A');
+
+            if (n == 0) {
+                status(a, "nothing measurable in the region");
+                return 1;
+            }
+            a->dirty = 1;
+            if (n < 3)
+                status(a, "the region on %d of the three channels", n);
+            else
+                status(a, "the region's %s on all three channels",
+                       ch == 'A' ? "full range" : "contrast");
+            return 1;
+        }
+        if (ch == 'A') {
+            if (a->vstats.n < 2) { status(a, "nothing measurable in the region"); return 1; }
+            a->vmin = a->vstats.min;
+            a->vmax = a->vstats.max;
+            save_dataset(a);
+            a->dirty = 1;
+            status(a, "contrast %.6g .. %.6g, the region's full range",
+                   a->vmin, a->vmax);
+            return 1;
+        }
         if (a->vstats.n < 2) { status(a, "nothing measurable in the region"); return 1; }
         a->vmin = a->vstats.lo;
         a->vmax = a->vstats.hi;
@@ -4383,16 +4472,6 @@ static int region_key(sc_app *a, int ch, int mods, int count)
         a->dirty = 1;
         status(a, "contrast %.6g .. %.6g from %d samples in the region",
                a->vmin, a->vmax, a->vstats.n);
-        return 1;
-
-    case 'A':
-        if (a->vstats.n < 2) { status(a, "nothing measurable in the region"); return 1; }
-        a->vmin = a->vstats.min;
-        a->vmax = a->vstats.max;
-        save_dataset(a);
-        a->dirty = 1;
-        status(a, "contrast %.6g .. %.6g, the region's full range",
-               a->vmin, a->vmax);
         return 1;
 
     case 'z': case '\r': case '\n':

@@ -2865,6 +2865,43 @@ static void test_a_panel_is_not_in_the_picture(void)
     remove(TMPFILE);
 }
 
+/* A ramp with a scale on it, for the ternary fixtures.
+ *
+ * write_ramp_at makes every file the same function of its own column and
+ * row, which meant three files of the same ground read identically once the
+ * box had been converted into each one's pixels -- so a mutation that read
+ * the *current* channel at each other channel's coordinates gave exactly
+ * the right numbers and was NOT CAUGHT.  A fixture that cannot tell one
+ * file from another cannot witness anything about which file was read.
+ * Each channel gets its own multiplier here for that reason alone. */
+static void write_scaled_ramp(const char *path, int64_t w, int64_t h,
+                              double ox, double oy, double px, double k)
+{
+    sc_rvr_spec    spec;
+    sc_rvr_writer *wr;
+    char           err[256] = {0};
+    double        *row = sc_xmalloc((size_t)w * sizeof *row);
+    int64_t        x, y;
+
+    memset(&spec, 0, sizeof spec);
+    spec.width = w;
+    spec.height = h;
+    spec.dt = SC_DT_F32;
+    spec.tile_w = spec.tile_h = 32;
+    spec.crs = "EPSG:32755";
+    spec.gt.a[0] = ox; spec.gt.a[1] = px; spec.gt.a[2] = 0;
+    spec.gt.a[3] = oy; spec.gt.a[4] = 0;  spec.gt.a[5] = -px;
+
+    wr = sc_rvr_create(path, &spec, err, sizeof err);
+    if (!wr) { printf("  setup failed: %s@N@"); free(row); return; }
+    for (y = 0; y < h; y++) {
+        for (x = 0; x < w; x++) row[x] = k * (double)(x + y);
+        sc_rvr_write_row(wr, row);
+    }
+    sc_rvr_finish(wr, err, sizeof err);
+    free(row);
+}
+
 /* `a` in a ternary stretches all three channels, because the picture is
    all three.
 
@@ -2900,10 +2937,13 @@ static void test_ternary_stretches_every_channel(void)
 
     sc_test_group("a ternary stretches all three channels");
 
-    /* Same corner, same ground, three cell sizes: 0..126, 0..254, 0..62. */
-    write_ramp_at(TMPFILE,  64,  64, 100000.0, 200000.0, 10.0);
-    write_ramp_at(TMPFILE2, 128, 128, 100000.0, 200000.0, 5.0);
-    write_ramp_at(TMPFILE3, 32,  32, 100000.0, 200000.0, 20.0);
+    /* Same corner, same ground, three cell sizes and three scales, so the
+       files run to 126, 762 and 310 and no two are the same function of
+       anything.  The scales are what let a check say which file was read
+       and not merely which window. */
+    write_scaled_ramp(TMPFILE,  64,  64, 100000.0, 200000.0, 10.0, 1.0);
+    write_scaled_ramp(TMPFILE2, 128, 128, 100000.0, 200000.0, 5.0, 3.0);
+    write_scaled_ramp(TMPFILE3, 32,  32, 100000.0, 200000.0, 20.0, 5.0);
 
     memset(&cfg, 0, sizeof cfg);
     cfg.paths[0] = TMPFILE;
@@ -2994,9 +3034,50 @@ static void test_ternary_stretches_every_channel(void)
     CHECK(sc_app_command(&a, "ternary on") == 0);
     CHECK(sc_app_command(&a, "full") == 0);
     CHECK(a.ds[0].vmin == 0.0 && a.ds[0].vmax == 126.0);
-    CHECK(a.ds[1].vmin == 0.0 && a.ds[1].vmax == 254.0);
-    CHECK(a.ds[2].vmin == 0.0 && a.ds[2].vmax == 62.0);
+    CHECK(a.ds[1].vmin == 0.0 && a.ds[1].vmax == 762.0);
+    CHECK(a.ds[2].vmin == 0.0 && a.ds[2].vmax == 310.0);
     CHECK(strstr(a.status, "three channels") != NULL);
+
+    /* And a box does the same three, because the mode's own prompt says
+       "a stretches to it" and "it" is the picture in the box.
+     *
+       The box is said in ground coordinates and the three files are the
+       same ground at three cell sizes, so what each channel should measure
+       is arithmetic: the same square of ground is 20x20 samples in the
+       first file, 40x40 in the second and 10x10 in the third, and the
+       three files scale their ramps by 1, 3 and 5.  So the top of the box
+       comes out at 60, 360 and 150 -- the ratio 1 : 6 : 2.5, and no other
+       reading gives it.  One channel measured three times gives 1 : 2 :
+       0.5, the right window in the wrong file; three channels measured
+       through the current channel's window give 1 : 3 : 5, the right file
+       through the wrong window.  Both are mutations, and the first was NOT
+       CAUGHT until the fixtures stopped being one ramp written out three
+       times.
+
+       Loose bounds rather than equalities: each channel is read at the
+       pyramid level its own view is drawn from, and averaging 2x2 pulls a
+       minimum up and a maximum down by a sample or two. */
+    CHECK(sc_app_command(&a, "ternary on") == 0);
+    CHECK(sc_app_command(&a, "full") == 0);
+    CHECK(sc_app_command(&a, "region 100100 199900 100300 199700") == 0);
+    keys(&a, "A");
+    for (c = 0; c < 3; c++) { tlo[c] = a.ds[c].vmin; thi[c] = a.ds[c].vmax; }
+    CHECK(strstr(a.status, "three channels") != NULL);
+    CHECK(thi[0] > 0.0);
+    CHECK(thi[1] / thi[0] > 5.4 && thi[1] / thi[0] < 6.6);
+    CHECK(thi[2] / thi[0] > 2.25 && thi[2] / thi[0] < 2.75);
+    /* And it is the box, not the screen: the whole of the first file runs
+       to 126 and this square of it stops well short. */
+    CHECK(thi[0] < 100.0);
+
+    /* a is the box's percentiles where A is its full range, so the two are
+       different answers about the same box -- and both are three. */
+    keys(&a, "a");
+    CHECK(strstr(a.status, "three channels") != NULL);
+    for (c = 0; c < 3; c++)
+        CHECK(a.ds[c].vmin >= tlo[c] && a.ds[c].vmax <= thi[c]);
+    CHECK(a.ds[0].vmin > tlo[0] || a.ds[0].vmax < thi[0]);
+    keys(&a, "");
 
     sc_app_close(&a);
     remove(TMPFILE);

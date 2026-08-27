@@ -677,6 +677,7 @@ static const sc_help_topic TOPICS[] = {
 "\n"
 "    a, :auto 2 98       stretch every channel to its own percentiles\n"
 "    :full               every channel to its own full range\n"
+"    v, a box, then a    every channel to the box; A for its full range\n"
 "    tab, then [ ] { }   widen or shift that channel alone\n"
 "    :range LO HI        that channel alone; the numbers are in its\n"
 "                        own units and mean nothing in the other two\n"
