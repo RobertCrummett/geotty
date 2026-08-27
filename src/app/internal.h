@@ -11,9 +11,18 @@
  * the file was split.  If it grows, the split is in the wrong place rather
  * than merely inconvenient.
  *
- * The second is not a seam at all.  Those functions are used only inside the
- * file that defines them, and are declared here so a test can call them
- * without a terminal to have them in.  They cost nothing at the seam and
+ * It is sixteen, counted on 26 August 2026 -- eight each way.  CLAUDE.md
+ * delegates the number to this file and this file recorded only what it
+ * used to be, so anybody wanting to know had to count.  Sixteen is not a
+ * shrug: by the rule written directly above, the split is in the wrong
+ * place, and docs/REVIEW.md works out where the next one goes -- drawing
+ * that app.c asks for is the narrow direction, because drawing does not
+ * mutate.  Recount when this changes; a number that is only true on the
+ * day it was written is worse than none.
+ *
+ * The second is not a seam at all, and is fourteen.  Those functions are used
+ * only inside the file that defines them, and are declared here so a test can
+ * call them without a terminal to have them in.  They cost nothing at the seam and
  * should not be counted against it -- but each one is a promise that what the
  * test measures is what the program runs, so nothing belongs there that the
  * tests do not actually call.

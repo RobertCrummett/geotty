@@ -103,10 +103,16 @@ entry two back used -- its `docs` figure is not comparable with this one.
     terminal/   2,330   util/     1,813   platform/ 1,047
     geo/          889   ui/         360
 
-`app/` grew by about two hundred lines today, and it is still the phase's
-own target. All of that is guards and answers -- a refusal that does not
-throw the picture away first, a bare command that says what it is -- which
-is an explanation and not an excuse. Shrinking it has not been started.
+`app/` grew by about three hundred lines today, and it is still the
+phase's own target. All of that is guards and answers -- a refusal that
+does not throw the picture away first, a bare command that says what it
+is -- which is an explanation and not an excuse. Shrinking it has not been
+started, and a day spent on correctness moved it the wrong way.
+
+The seam is sixteen names, eight each way, against nine when `draw.c` was
+split off. `app/internal.h` says of its own list that growth means the
+split is in the wrong place, so by this project's own rule that is a
+finding. `docs/REVIEW.md` works out where the next division goes.
 
 ### What passes
 
