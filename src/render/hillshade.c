@@ -39,18 +39,13 @@ static double shade_with(double lx, double ly, double lz, double z,
     return s > 1.0 ? 1.0 : s;
 }
 
-int sc_hillshade_geometry(sc_light *L, const sc_geotransform *gt,
-                          const char *crs, const sc_view *v, int level,
-                          char *unit, int unitsz)
+void sc_hillshade_geometry(sc_light *L, const sc_geotransform *gt,
+                           const char *crs, const sc_view *v, int level,
+                           char *unit, int unitsz)
 {
-    const double lscale = (double)((int64_t)1 << level);
-    const double step_x = v->scale / lscale;
-    const double step_y = sc_view_scale_y(v) / lscale;
     double px = sc_gt_pixel_width(gt), py = sc_gt_pixel_height(gt);
     double sx = gt->a[1] < 0 ? -1.0 : 1.0;
     double sy = gt->a[5] < 0 ? -1.0 : 1.0;
-    double smallest;
-    int    d;
 
     if (sc_gt_is_identity(gt)) {
         px = py = 1.0;
@@ -75,17 +70,40 @@ int sc_hillshade_geometry(sc_light *L, const sc_geotransform *gt,
 
     L->east_per_col  = sx * px * v->scale;
     L->north_per_row = sy * py * sc_view_scale_y(v);
+}
 
-    /* One sample of the level being drawn, measured in framebuffer pixels.
-       Zoomed in past 1:1 a framebuffer pixel is smaller than a sample, so
-       neighbouring pixels are usually the same number: the gradient would be
-       zero inside each block and enormous at its edges -- a waffle iron drawn
-       from the resampling rather than from the data. */
-    smallest = step_x < step_y ? step_x : step_y;
-    d = smallest > 0.0 ? (int)ceil(1.0 / smallest) : 1;
-    if (d < 1) d = 1;
-    if (d > 64) d = 64;
-    return d;
+/* The pixel carrying the sample `away` samples along from the one pixel `i`
+ * carries, on the lattice (origin, step).
+ *
+ * The pixels of sample s are those whose level coordinate origin + i*step
+ * falls in [s, s+1), so the middle of that run is where s + 0.5 lands.
+ * Taking the middle rather than an end is what makes the answer insensitive
+ * to a rounding error at a sample boundary, which is the only place the
+ * arithmetic is close to a decision.
+ *
+ * Forward, at least one pixel.  Zoomed out a sample is smaller than a pixel
+ * and the sample ahead lands back inside the pixel we started from, which
+ * turns the central difference into a backward one -- half a pixel of shift
+ * between the shading and the picture, which is this function's whole
+ * subject.  There is no matching guard backwards: the sample behind is at
+ * i - (f + 0.5)/step for a fractional position f in [0, 1), which is below i
+ * for every positive step, so it can never land on i.  Written out because
+ * the symmetrical-looking guard was there and never once fired. */
+static int clampi(int v, int lo, int hi)
+{
+    return v < lo ? lo : v > hi ? hi : v;
+}
+
+static int neighbour_pixel(double origin, double step, int i, int away)
+{
+    double centre;
+    int    n;
+
+    if (!(step > 0.0)) return i + away;
+    centre = (double)(sc_render_sample_at(origin, step, i) + away) + 0.5;
+    n = (int)floor((centre - origin) / step);
+    if (away > 0 && n < i + 1) n = i + 1;
+    return n;
 }
 
 double sc_hillshade(const sc_light *L, double dz_deast, double dz_dnorth)
@@ -96,36 +114,55 @@ double sc_hillshade(const sc_light *L, double dz_deast, double dz_dnorth)
     return shade_with(lx, ly, lz, L->z, dz_deast, dz_dnorth);
 }
 
-int sc_hillshade_grad(const float *v, int w, int h, int x, int y, int step,
-                      const sc_light *L, double *dz_deast, double *dz_dnorth)
+int sc_hillshade_grad(const float *v, int w, int h, int x, int y,
+                      const sc_lattice *lat, const sc_light *L,
+                      double *dz_deast, double *dz_dnorth)
 {
     double c, dcol, drow;
-    int    n0, n1;
+    int    lo, hi, n0, n1;
     float  a, b;
 
-    if (step < 1) step = 1;
     if (x < 0 || y < 0 || x >= w || y >= h) return 0;
+    if (!(v[(size_t)y * w + x] == v[(size_t)y * w + x]))
+        return 0;                                  /* no value here */
+
+    /* Everything below is asked of the sample's own middle pixel rather than
+       of this one, so the answer depends on which sample the pixel is in and
+       on nothing else.  Without it the one-sided difference at the edge of
+       the frame -- or of a hole -- divides by a distance that shrinks pixel
+       by pixel, and the shading fans out inside the last sample instead of
+       stopping with it. */
+    x = clampi(neighbour_pixel(lat->ox, lat->step_x, x, 0), 0, w - 1);
+    y = clampi(neighbour_pixel(lat->oy, lat->step_y, y, 0), 0, h - 1);
     c = v[(size_t)y * w + x];
-    if (!(c == c)) return 0;                       /* no value here */
+    if (!(c == c)) return 0;
 
     /* One axis at a time.  Two neighbours give a central difference, one
-       gives a one-sided difference over half the distance, none gives level
-       ground -- a dark rim around every hole would read as a scarp that the
-       survey never flew. */
-    a = x - step >= 0 ? v[(size_t)y * w + (x - step)] : (float)NAN;
-    b = x + step < w  ? v[(size_t)y * w + (x + step)] : (float)NAN;
+       gives a one-sided difference over the distance actually spanned, none
+       gives level ground -- a dark rim around every hole would read as a
+       scarp that the survey never flew.
+
+       The distance is measured rather than assumed: the two taps are the
+       pixels carrying the samples either side, and how many pixels apart
+       those are depends on where in its own sample this pixel sits. */
+    lo = neighbour_pixel(lat->ox, lat->step_x, x, -1);
+    hi = neighbour_pixel(lat->ox, lat->step_x, x, +1);
+    a = lo >= 0 ? v[(size_t)y * w + lo] : (float)NAN;
+    b = hi < w  ? v[(size_t)y * w + hi] : (float)NAN;
     n0 = a == a; n1 = b == b;
-    if (n0 && n1)      dcol = ((double)b - (double)a) / (2.0 * step);
-    else if (n1)       dcol = ((double)b - c) / step;
-    else if (n0)       dcol = (c - (double)a) / step;
+    if (n0 && n1)      dcol = ((double)b - (double)a) / (double)(hi - lo);
+    else if (n1)       dcol = ((double)b - c) / (double)(hi - x);
+    else if (n0)       dcol = (c - (double)a) / (double)(x - lo);
     else               dcol = 0.0;
 
-    a = y - step >= 0 ? v[(size_t)(y - step) * w + x] : (float)NAN;
-    b = y + step < h  ? v[(size_t)(y + step) * w + x] : (float)NAN;
+    lo = neighbour_pixel(lat->oy, lat->step_y, y, -1);
+    hi = neighbour_pixel(lat->oy, lat->step_y, y, +1);
+    a = lo >= 0 ? v[(size_t)lo * w + x] : (float)NAN;
+    b = hi < h  ? v[(size_t)hi * w + x] : (float)NAN;
     n0 = a == a; n1 = b == b;
-    if (n0 && n1)      drow = ((double)b - (double)a) / (2.0 * step);
-    else if (n1)       drow = ((double)b - c) / step;
-    else if (n0)       drow = (c - (double)a) / step;
+    if (n0 && n1)      drow = ((double)b - (double)a) / (double)(hi - lo);
+    else if (n1)       drow = ((double)b - c) / (double)(hi - y);
+    else if (n0)       drow = (c - (double)a) / (double)(y - lo);
     else               drow = 0.0;
 
     /* Samples into ground units.  Both spacings are signed, so a raster
@@ -136,8 +173,8 @@ int sc_hillshade_grad(const float *v, int w, int h, int x, int y, int step,
     return 1;
 }
 
-void sc_hillshade_buffer(float *out, const float *v, int w, int h, int step,
-                         const sc_light *L)
+void sc_hillshade_buffer(float *out, const float *v, int w, int h,
+                         const sc_lattice *lat, const sc_light *L)
 {
     double lx, ly, lz;
     int    x, y;
@@ -148,7 +185,7 @@ void sc_hillshade_buffer(float *out, const float *v, int w, int h, int step,
             double ge, gn;
             size_t i = (size_t)y * w + x;
 
-            if (!sc_hillshade_grad(v, w, h, x, y, step, L, &ge, &gn))
+            if (!sc_hillshade_grad(v, w, h, x, y, lat, L, &ge, &gn))
                 out[i] = (float)NAN;
             else
                 out[i] = (float)shade_with(lx, ly, lz, L->z, ge, gn);
@@ -162,8 +199,9 @@ static int cmp_double(const void *a, const void *b)
     return x < y ? -1 : x > y ? 1 : 0;
 }
 
-double sc_hillshade_auto_z(const float *v, int w, int h, int step,
-                           const sc_light *L, double pct)
+double sc_hillshade_auto_z(const float *v, int w, int h,
+                           const sc_lattice *lat, const sc_light *L,
+                           double pct)
 {
     enum { N = 128 };
     static double g[N * N];       /* one thread draws; a frame's worth */
@@ -179,7 +217,7 @@ double sc_hillshade_auto_z(const float *v, int w, int h, int step,
             int x = (int)((i + 0.5) * w / N);
             double ge, gn;
 
-            if (!sc_hillshade_grad(v, w, h, x, y, step, L, &ge, &gn)) continue;
+            if (!sc_hillshade_grad(v, w, h, x, y, lat, L, &ge, &gn)) continue;
             g[n++] = sqrt(ge * ge + gn * gn);
         }
     }

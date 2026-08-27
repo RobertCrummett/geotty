@@ -3168,7 +3168,8 @@ static void test_hillshade(void)
 {
     enum { W = 17, H = 13 };
     static float v[W * H], sh[W * H];
-    sc_light L;
+    sc_light   L;
+    sc_lattice one, four, wide;
     double   ge, gn;
     int      x, y;
 
@@ -3183,11 +3184,21 @@ static void test_hillshade(void)
     L.east_per_col = 1.0;
     L.north_per_row = -1.0;
 
+    /* One sample to the pixel, and four pixels to the sample.  A lattice
+       rather than a count, because a sample is not a whole number of pixels
+       wide in general and taking it to be one is the defect this pair of
+       cases exists to hold shut: the shade must step where the data steps
+       and nowhere else. */
+    one.ox = one.oy = 0.0;
+    one.step_x = one.step_y = 1.0;
+    four.ox = four.oy = 0.0;
+    four.step_x = four.step_y = 0.25;
+
     /* --- a plane with a known gradient ------------------------------- */
 
     /* Rising 3 per column: three per metre east, nothing north. */
     fill_plane(v, W, H, 100.0, 3.0, 0.0);
-    CHECK(sc_hillshade_grad(v, W, H, 8, 6, 1, &L, &ge, &gn) == 1);
+    CHECK(sc_hillshade_grad(v, W, H, 8, 6, &one, &L, &ge, &gn) == 1);
     CHECK_NEAR(ge, 3.0, 1e-9);
     CHECK_NEAR(gn, 0.0, 1e-9);
 
@@ -3195,7 +3206,7 @@ static void test_hillshade(void)
        north.  Reading this as +2 would light the picture from the wrong
        side. */
     fill_plane(v, W, H, 100.0, 0.0, 2.0);
-    CHECK(sc_hillshade_grad(v, W, H, 8, 6, 1, &L, &ge, &gn) == 1);
+    CHECK(sc_hillshade_grad(v, W, H, 8, 6, &one, &L, &ge, &gn) == 1);
     CHECK_NEAR(ge, 0.0, 1e-9);
     CHECK_NEAR(gn, -2.0, 1e-9);
 
@@ -3204,7 +3215,7 @@ static void test_hillshade(void)
     L.east_per_col = 50.0;
     L.north_per_row = -50.0;
     fill_plane(v, W, H, 0.0, 5.0, -5.0);
-    CHECK(sc_hillshade_grad(v, W, H, 8, 6, 1, &L, &ge, &gn) == 1);
+    CHECK(sc_hillshade_grad(v, W, H, 8, 6, &one, &L, &ge, &gn) == 1);
     CHECK_NEAR(ge, 0.1, 1e-12);
     CHECK_NEAR(gn, 0.1, 1e-12);
 
@@ -3214,7 +3225,7 @@ static void test_hillshade(void)
     L.east_per_col = 1.0;
     L.north_per_row = -1.0;
     fill_plane(v, W, H, 0.0, 3.0, 0.0);
-    CHECK(sc_hillshade_grad(v, W, H, 8, 6, 4, &L, &ge, &gn) == 1);
+    CHECK(sc_hillshade_grad(v, W, H, 8, 6, &four, &L, &ge, &gn) == 1);
     CHECK_NEAR(ge, 3.0, 1e-9);
 
     /* --- the lighting, at angles with known answers ------------------- */
@@ -3283,16 +3294,16 @@ static void test_hillshade(void)
 
     /* A hole is not shaded at all. */
     v[(size_t)6 * W + 8] = (float)NAN;
-    CHECK(sc_hillshade_grad(v, W, H, 8, 6, 1, &L, &ge, &gn) == 0);
+    CHECK(sc_hillshade_grad(v, W, H, 8, 6, &one, &L, &ge, &gn) == 0);
 
     /* And its neighbour is differenced against what is really there.  On a
        plane the one-sided answer is the same number, so a wrong answer here
        is a wrong answer of any kind: a zero, a half, or the NaN leaking
        through. */
-    CHECK(sc_hillshade_grad(v, W, H, 9, 6, 1, &L, &ge, &gn) == 1);
+    CHECK(sc_hillshade_grad(v, W, H, 9, 6, &one, &L, &ge, &gn) == 1);
     CHECK_NEAR(ge, 3.0, 1e-9);
     CHECK_NEAR(gn, 0.0, 1e-9);
-    CHECK(sc_hillshade_grad(v, W, H, 7, 6, 1, &L, &ge, &gn) == 1);
+    CHECK(sc_hillshade_grad(v, W, H, 7, 6, &one, &L, &ge, &gn) == 1);
     CHECK_NEAR(ge, 3.0, 1e-9);
 
     /* Nothing on either side along an axis reads as level along that axis.
@@ -3302,7 +3313,7 @@ static void test_hillshade(void)
         v[(size_t)y * W + 7] = (float)NAN;
         v[(size_t)y * W + 9] = (float)NAN;
     }
-    CHECK(sc_hillshade_grad(v, W, H, 8, 6, 1, &L, &ge, &gn) == 1);
+    CHECK(sc_hillshade_grad(v, W, H, 8, 6, &one, &L, &ge, &gn) == 1);
     CHECK_NEAR(ge, 0.0, 1e-12);
     CHECK_NEAR(gn, 0.0, 1e-12);
     CHECK_NEAR(sc_hillshade(&L, ge, gn), 0.70710678, 1e-7);   /* level */
@@ -3310,32 +3321,34 @@ static void test_hillshade(void)
     /* --- the edge of the raster is the edge of a hole ----------------- */
 
     fill_plane(v, W, H, 0.0, 3.0, -2.0);
-    CHECK(sc_hillshade_grad(v, W, H, 0, 6, 1, &L, &ge, &gn) == 1);
+    CHECK(sc_hillshade_grad(v, W, H, 0, 6, &one, &L, &ge, &gn) == 1);
     CHECK_NEAR(ge, 3.0, 1e-9);
-    CHECK(sc_hillshade_grad(v, W, H, W - 1, 6, 1, &L, &ge, &gn) == 1);
+    CHECK(sc_hillshade_grad(v, W, H, W - 1, 6, &one, &L, &ge, &gn) == 1);
     CHECK_NEAR(ge, 3.0, 1e-9);
     /* Both corners, where neither axis has two neighbours. */
-    CHECK(sc_hillshade_grad(v, W, H, 0, 0, 1, &L, &ge, &gn) == 1);
+    CHECK(sc_hillshade_grad(v, W, H, 0, 0, &one, &L, &ge, &gn) == 1);
     CHECK_NEAR(ge, 3.0, 1e-9);
     CHECK_NEAR(gn, 2.0, 1e-9);
-    CHECK(sc_hillshade_grad(v, W, H, W - 1, H - 1, 1, &L, &ge, &gn) == 1);
+    CHECK(sc_hillshade_grad(v, W, H, W - 1, H - 1, &one, &L, &ge, &gn) == 1);
     CHECK_NEAR(ge, 3.0, 1e-9);
     CHECK_NEAR(gn, 2.0, 1e-9);
     /* A plane is lit identically everywhere, edge included, so the whole
        buffer is one number.  This is the check that an edge draws no rim. */
-    sc_hillshade_buffer(sh, v, W, H, 1, &L);
+    sc_hillshade_buffer(sh, v, W, H, &one, &L);
     for (y = 0; y < H; y++)
         for (x = 0; x < W; x++)
             CHECK_NEAR(sh[(size_t)y * W + x], sh[0], 1e-6);
-    /* And a differencing distance wider than the raster still has one
-       neighbour to work with on each axis, so it still says "plane". */
-    sc_hillshade_buffer(sh, v, W, H, 40, &L);
+    /* And a sample wider than the whole raster still has one neighbour to
+       work with on each axis, so it still says "plane". */
+    wide.ox = wide.oy = 0.0;
+    wide.step_x = wide.step_y = 1.0 / 40.0;
+    sc_hillshade_buffer(sh, v, W, H, &wide, &L);
     CHECK_NEAR(sh[(size_t)6 * W + 8], sh[0], 1e-6);
 
     /* --- an unshadeable pixel stays unshaded ------------------------- */
 
     v[(size_t)6 * W + 8] = (float)NAN;
-    sc_hillshade_buffer(sh, v, W, H, 1, &L);
+    sc_hillshade_buffer(sh, v, W, H, &one, &L);
     CHECK(!(sh[(size_t)6 * W + 8] == sh[(size_t)6 * W + 8]));
     CHECK(sh[(size_t)6 * W + 7] == sh[(size_t)6 * W + 7]);
 
@@ -3346,13 +3359,13 @@ static void test_hillshade(void)
        shading calls 45 degrees. */
     fill_plane(v, W, H, 0.0, 0.25, 0.0);
     L.east_per_col = 1.0;
-    CHECK_NEAR(sc_hillshade_auto_z(v, W, H, 1, &L, 90.0), 4.0, 1e-6);
+    CHECK_NEAR(sc_hillshade_auto_z(v, W, H, &one, &L, 90.0), 4.0, 1e-6);
     fill_plane(v, W, H, 0.0, 0.0, 0.0);
-    CHECK_NEAR(sc_hillshade_auto_z(v, W, H, 1, &L, 90.0), 0.0, 1e-12);
+    CHECK_NEAR(sc_hillshade_auto_z(v, W, H, &one, &L, 90.0), 0.0, 1e-12);
     /* Nothing to measure is not an exaggeration of infinity. */
     for (y = 0; y < H; y++)
         for (x = 0; x < W; x++) v[(size_t)y * W + x] = (float)NAN;
-    CHECK_NEAR(sc_hillshade_auto_z(v, W, H, 1, &L, 90.0), 0.0, 1e-12);
+    CHECK_NEAR(sc_hillshade_auto_z(v, W, H, &one, &L, 90.0), 0.0, 1e-12);
 
     /* --- how it reaches the picture ---------------------------------- */
 
@@ -3402,13 +3415,149 @@ static void test_hillshade(void)
  * over-driving it.  That produces a picture that looks exactly like a
  * hillshade and is not one, which is why it is checked here against numbers
  * rather than left to look right. */
+/* The shading steps where the data steps, and nowhere else.
+ *
+   A sample is not a whole number of framebuffer pixels wide.  The gradient
+   used to be differenced over a fixed integer number of pixels, rounded up
+   from the zoom, and at 5.56 pixels to the sample that put the shade on a
+   lattice of 6 against the colours' 5.56: the two beat, and every sample
+   edge came out with a one-pixel rim of its neighbour's shade beside it.
+   Over a whole frame that reads as a dark mesh laid on the picture --
+   reported as "the hillshade does not overlap precisely with the underlying
+   grid", which is exactly what it was.
+
+   Measured on eagle_residualmag.ers at 400x300, counting shade edges along
+   forty rows and asking how many are not on the sample lattice:
+
+       px/sample   before   after
+       8.00        11/59    0/1789
+       5.56        72/127   0/2548
+       3.70        87/159   0/3801
+       2.50       194/301   0/5331
+
+   The property is stated here rather than measured through a renderer,
+   because it is arithmetic about a lattice and nothing else: give the
+   shading a lattice and a field that is constant on it, and the shade must
+   be constant on it too.  Six spacings, four of them fractional, and a
+   phase that is not zero -- a lattice starting on a pixel boundary is the
+   one case the old code got right.
+
+   The frame edge is included on purpose.  A one-sided difference there used
+   to divide by a distance that shrank pixel by pixel, so the shading fanned
+   out inside the last sample rather than stopping with it; the gradient is
+   asked of the sample's middle pixel now, which makes it a function of the
+   sample and of nothing else. */
+static void test_the_shade_steps_where_the_data_steps(void)
+{
+    static const double PPS[] = { 1.0, 2.0, 2.5, 3.7, 5.5555, 8.0, 0.5 };
+    const int  W = 200, H = 120;
+    float     *v, *sh;
+    sc_light   L;
+    size_t     i;
+    int        x, y;
+
+    sc_test_group("the shade steps where the data steps");
+
+    v  = (float *)sc_xmalloc((size_t)W * H * sizeof *v);
+    sh = (float *)sc_xmalloc((size_t)W * H * sizeof *sh);
+
+    L.azimuth = 315.0;
+    L.altitude = 45.0;
+    L.z = 1.0;
+    L.east_per_col = 1.0;
+    L.north_per_row = -1.0;
+
+    for (i = 0; i < sizeof PPS / sizeof PPS[0]; i++) {
+        sc_lattice lat;
+        int        edges = 0, inside = 0;
+
+        /* A phase that is not a whole pixel, because a lattice that starts
+           on a pixel boundary is the case the old arithmetic got right. */
+        lat.ox = 0.3;
+        lat.oy = 0.7;
+        lat.step_x = lat.step_y = 1.0 / PPS[i];
+
+        /* Constant on each sample, and varied enough across samples that
+           the gradient really changes -- a plane would make every shade
+           equal and every check below true for the wrong reason. */
+        for (y = 0; y < H; y++)
+            for (x = 0; x < W; x++) {
+                int64_t sx = sc_render_sample_at(lat.ox, lat.step_x, x);
+                int64_t sy = sc_render_sample_at(lat.oy, lat.step_y, y);
+
+                v[(size_t)y * W + x] = (float)((sx * 7 % 23) + (sy * 5 % 19));
+            }
+
+        sc_hillshade_buffer(sh, v, W, H, &lat, &L);
+
+        for (y = 0; y < H; y++)
+            for (x = 0; x < W; x++) {
+                int64_t sx  = sc_render_sample_at(lat.ox, lat.step_x, x);
+                int64_t sy  = sc_render_sample_at(lat.oy, lat.step_y, y);
+                float   me  = sh[(size_t)y * W + x];
+
+                if (x > 0) {
+                    float left = sh[(size_t)y * W + (x - 1)];
+
+                    if (sc_render_sample_at(lat.ox, lat.step_x, x - 1) == sx) {
+                        inside++;
+                        CHECK(me == left);
+                    } else if (me != left) edges++;
+                }
+                if (y > 0) {
+                    float up = sh[(size_t)(y - 1) * W + x];
+
+                    if (sc_render_sample_at(lat.oy, lat.step_y, y - 1) == sy) {
+                        inside++;
+                        CHECK(me == up);
+                    } else if (me != up) edges++;
+                }
+            }
+
+        /* There were edges to get wrong, and pixels inside a sample to get
+           them wrong in.  Without both, a shading that never varied would
+           pass this test at every spacing. */
+        CHECK(edges > 20);
+        if (PPS[i] > 1.0) CHECK(inside > 100);
+    }
+
+    /* And zoomed out, where a sample is smaller than a pixel and there is
+       no block to be constant on, the difference still has to be centred.
+     *
+       A field symmetric about a column has no east gradient on that column.
+       A backward difference says it has one, and half a pixel of shift is
+       what this whole function is about -- so the case that cannot be
+       caught by the lattice is caught by the symmetry instead. */
+    {
+        sc_lattice lat;
+        double     ge, gn;
+        int        mid = W / 2;
+
+        lat.ox = 0.3; lat.oy = 0.7;
+        lat.step_x = lat.step_y = 2.0;      /* two samples to the pixel */
+        for (y = 0; y < H; y++)
+            for (x = 0; x < W; x++)
+                v[(size_t)y * W + x] = (float)(-(double)(x - mid) *
+                                                (double)(x - mid));
+        CHECK(sc_hillshade_grad(v, W, H, mid, H / 2, &lat, &L, &ge, &gn) == 1);
+        CHECK_NEAR(ge, 0.0, 1e-9);
+        /* One column over it is not zero, or the check above holds for a
+           gradient that is zero everywhere. */
+        CHECK(sc_hillshade_grad(v, W, H, mid + 3, H / 2, &lat, &L,
+                                &ge, &gn) == 1);
+        CHECK(fabs(ge) > 1.0);
+    }
+
+    free(v);
+    free(sh);
+}
+
 static void test_hillshade_units(void)
 {
     sc_geotransform gt;
     sc_view  v;
     sc_light L;
     char     unit[96];
-    int      d;
 
     sc_test_group("hillshade ground units");
 
@@ -3420,8 +3569,7 @@ static void test_hillshade_units(void)
     /* A projected grid: fifty-metre pixels, north-up. */
     gt.a[0] = 500000; gt.a[1] = 50; gt.a[2] = 0;
     gt.a[3] = 7000000; gt.a[4] = 0; gt.a[5] = -50;
-    d = sc_hillshade_geometry(&L, &gt, "EPSG:32755", &v, 0, unit, sizeof unit);
-    CHECK(d == 1);
+    sc_hillshade_geometry(&L, &gt, "EPSG:32755", &v, 0, unit, sizeof unit);
     CHECK_NEAR(L.east_per_col, 50.0, 1e-9);
     /* Negative: a row down is fifty metres *south*.  The sign is the whole
        difference between a light from the northwest and one from the
@@ -3436,11 +3584,12 @@ static void test_hillshade_units(void)
     CHECK_NEAR(L.east_per_col, 200.0, 1e-9);
     CHECK_NEAR(L.north_per_row, -200.0, 1e-9);
 
-    /* Magnified past 1:1 the difference is taken over a whole sample, which
-       is more than one framebuffer pixel. */
+    /* Magnified past 1:1 a framebuffer pixel covers a quarter of a sample,
+       and the spacing follows.  How far apart the two taps go is the
+       lattice's business now and not this function's -- it used to return
+       a whole number of pixels, which is where the beat came from. */
     v.scale = 0.25;
-    d = sc_hillshade_geometry(&L, &gt, "EPSG:32755", &v, 0, unit, sizeof unit);
-    CHECK(d == 4);
+    sc_hillshade_geometry(&L, &gt, "EPSG:32755", &v, 0, unit, sizeof unit);
     CHECK_NEAR(L.east_per_col, 12.5, 1e-9);
 
     /* A geographic grid, at 30 degrees south.  One hundredth of a degree is
@@ -3449,7 +3598,7 @@ static void test_hillshade_units(void)
     gt.a[0] = 147.0;  gt.a[1] = 0.01; gt.a[2] = 0;
     gt.a[3] = -30.0;  gt.a[4] = 0;    gt.a[5] = -0.01;
     v.cx = 0; v.cy = 0;                        /* the top-left corner */
-    d = sc_hillshade_geometry(&L, &gt, "EPSG:4326", &v, 0, unit, sizeof unit);
+    sc_hillshade_geometry(&L, &gt, "EPSG:4326", &v, 0, unit, sizeof unit);
     CHECK_NEAR(L.north_per_row, -1111.949, 1e-3);
     CHECK_NEAR(L.east_per_col, 1111.949 * cos(30.0 * 3.14159265358979 / 180.0),
                1e-3);
@@ -3515,6 +3664,7 @@ void sc_tests_core(void)
     test_input();
     test_render();
     test_hillshade();
+    test_the_shade_steps_where_the_data_steps();
     test_hillshade_units();
 }
 

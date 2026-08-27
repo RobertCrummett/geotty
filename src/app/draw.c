@@ -2708,14 +2708,25 @@ static void render_stack(sc_app *a, const sc_render_opts *base)
    in hillshade.c, with the units reasoning beside it, because it is the same
    question for anything that shades a raster and it wanted a test of its
    own. */
-static int shade_light(const sc_app *a, sc_light *L, char *unit, int unitsz)
+static void shade_light(const sc_app *a, sc_light *L, char *unit, int unitsz)
 {
     L->azimuth = a->shade_az;
     L->altitude = a->shade_alt;
     L->z = 1.0;
-    return sc_hillshade_geometry(L, &a->raster->gt, a->raster->crs, &a->view,
-                                 sc_view_level(&a->view, a->raster->nlevels),
-                                 unit, unitsz);
+    sc_hillshade_geometry(L, &a->raster->gt, a->raster->crs, &a->view,
+                          sc_view_level(&a->view, a->raster->nlevels),
+                          unit, unitsz);
+}
+
+/* Where the samples are in the frame that has just been drawn.  The same
+   call render_core makes for the same image and view, so the shade is
+   differenced across exactly the blocks the colours were painted in. */
+static void shade_lattice(const sc_app *a, sc_lattice *lat)
+{
+    sc_render_pixel_origin(&a->view,
+                           sc_view_level(&a->view, a->raster->nlevels),
+                           a->img.w, a->img.h,
+                           &lat->ox, &lat->oy, &lat->step_x, &lat->step_y);
 }
 
 /* Whether the shading is actually drawn.  A swipe and a ternary image
@@ -2775,14 +2786,16 @@ static void shade_text(const sc_app *a, char *out, int outsz)
  * the shade for those pixels is NaN and neither pass touches them. */
 static void apply_shade(sc_app *a, const float *vals)
 {
-    size_t n = (size_t)a->img.w * a->img.h;
-    sc_light L;
-    char     unit[96];
-    int      d, level;
+    size_t     n = (size_t)a->img.w * a->img.h;
+    sc_light   L;
+    sc_lattice lat;
+    char       unit[96];
+    int        level;
 
     if (n < 1) return;
     ensure_shade(a, n);
-    d = shade_light(a, &L, unit, sizeof unit);
+    shade_light(a, &L, unit, sizeof unit);
+    shade_lattice(a, &lat);
     level = sc_view_level(&a->view, a->raster->nlevels);
 
     if (a->shade_z > 0.0) {
@@ -2796,13 +2809,13 @@ static void apply_shade(sc_app *a, const float *vals)
            way out, because a coarser surface really is gentler. */
         if (!(a->shade_z_used > 0.0) || a->shade_z_level != level) {
             a->shade_z_used = sc_hillshade_auto_z(vals, a->img.w, a->img.h,
-                                                  d, &L, 90.0);
+                                                  &lat, &L, 90.0);
             a->shade_z_level = level;
         }
         L.z = a->shade_z_used;
     }
 
-    sc_hillshade_buffer(a->shbuf, vals, a->img.w, a->img.h, d, &L);
+    sc_hillshade_buffer(a->shbuf, vals, a->img.w, a->img.h, &lat, &L);
     if (a->shade == SC_SHADE_GREY) sc_hillshade_grey(&a->img, a->shbuf);
     else                           sc_hillshade_blend(&a->img, a->shbuf);
 }

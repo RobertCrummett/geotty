@@ -28,6 +28,27 @@
 
 #include "render/render.h"
 
+/* Where the samples are, in framebuffer pixels: exactly what
+ * sc_render_pixel_origin produces for the frame that was drawn.
+ *
+ * The gradient has to be differenced between neighbouring *samples*, and a
+ * sample is not a whole number of pixels wide.  The first version took the
+ * difference over a fixed integer number of pixels, rounded up from the
+ * zoom, and that is right only when the zoom happens to be a whole number:
+ * at 5.56 pixels to the sample the shade stepped on a lattice of 6 and the
+ * colours stepped on a lattice of 5.56, so the two beat against each other
+ * and every sample edge came out with a one-pixel rim of the neighbour's
+ * shade beside it.  Reported as "the hillshade does not overlap precisely
+ * with the underlying grid", which is exactly what it was.
+ *
+ * Given the lattice, the two taps are the pixels carrying the samples
+ * either side, so every pixel of a sample gets the same gradient and the
+ * shading changes where and only where the data does. */
+typedef struct {
+    double ox, oy;          /* level coordinate of the centre of pixel 0  */
+    double step_x, step_y;  /* samples per framebuffer pixel, per axis    */
+} sc_lattice;
+
 typedef struct {
     double azimuth;        /* degrees clockwise from north, where the light
                               comes FROM; 315 is the usual northwest      */
@@ -37,11 +58,11 @@ typedef struct {
     double north_per_row;  /* ground north per framebuffer row, signed    */
 } sc_light;
 
-/* The ground spacing of a framebuffer pixel for a view of a raster, and the
- * distance in framebuffer pixels the gradient should be differenced over.
+/* The ground spacing of a framebuffer pixel for a view of a raster.
  *
- * Fills `east_per_col` and `north_per_row` and returns that distance; the
- * light and the exaggeration belong to the caller and are not touched.
+ * Fills `east_per_col` and `north_per_row`; the light and the exaggeration
+ * belong to the caller and are not touched.  Where the samples are is the
+ * caller's to say, in an sc_lattice.
  * `unit` gets a phrase naming what a ground unit turned out to be, which is
  * the part the program has to say out loud rather than leave assumed.
  *
@@ -69,9 +90,9 @@ typedef struct {
  * has a negative `north_per_row`, and taking its magnitude would light the
  * picture from the opposite side without changing anything visible enough to
  * notice. */
-int sc_hillshade_geometry(sc_light *L, const sc_geotransform *gt,
-                          const char *crs, const sc_view *v, int level,
-                          char *unit, int unitsz);
+void sc_hillshade_geometry(sc_light *L, const sc_geotransform *gt,
+                           const char *crs, const sc_view *v, int level,
+                           char *unit, int unitsz);
 
 /* The lit fraction for a surface with these ground gradients, in [0, 1].
  *
@@ -80,9 +101,9 @@ int sc_hillshade_geometry(sc_light *L, const sc_geotransform *gt,
  * a negative amount of light. */
 double sc_hillshade(const sc_light *L, double dz_deast, double dz_dnorth);
 
-/* Ground gradients at (x, y) of a w*h buffer of values, differencing samples
- * `step` apart.  Returns 0 -- and touches nothing -- when the sample itself
- * has no value.
+/* Ground gradients at (x, y) of a w*h buffer of values, differencing against
+ * the neighbouring samples on `lat`.  Returns 0 -- and touches nothing --
+ * when the sample itself has no value.
  *
  * Central differences over four neighbours rather than Horn's eight.  Two
  * reasons, and the second is the one that decided it: it is exact on a plane,
@@ -93,12 +114,13 @@ double sc_hillshade(const sc_light *L, double dz_deast, double dz_dnorth);
  * A sample with no neighbour at all along an axis reads as level along that
  * axis rather than as a cliff.  Nodata does not contaminate a gradient, and
  * the edge of the raster is the same case as the edge of a hole. */
-int sc_hillshade_grad(const float *v, int w, int h, int x, int y, int step,
-                      const sc_light *L, double *dz_deast, double *dz_dnorth);
+int sc_hillshade_grad(const float *v, int w, int h, int x, int y,
+                      const sc_lattice *lat, const sc_light *L,
+                      double *dz_deast, double *dz_dnorth);
 
 /* The lit fraction for every sample, or NaN where there is no value. */
-void sc_hillshade_buffer(float *out, const float *v, int w, int h, int step,
-                         const sc_light *L);
+void sc_hillshade_buffer(float *out, const float *v, int w, int h,
+                         const sc_lattice *lat, const sc_light *L);
 
 /* A vertical exaggeration chosen from the data: the one that puts the
  * `pct`-th percentile of the gradient magnitude at a 45-degree slope.
@@ -108,8 +130,9 @@ void sc_hillshade_buffer(float *out, const float *v, int w, int h, int step,
  * exists.  It is a rendering decision and the number it lands on has to be
  * reported, which is why it is returned rather than applied.  Returns 0 when
  * the frame has no gradient to measure: nothing valid, or perfectly flat. */
-double sc_hillshade_auto_z(const float *v, int w, int h, int step,
-                           const sc_light *L, double pct);
+double sc_hillshade_auto_z(const float *v, int w, int h,
+                           const sc_lattice *lat, const sc_light *L,
+                           double pct);
 
 /* Multiplies the picture by the light.  Where the shade is NaN the pixel is
  * left as it was, which is what keeps the background, the nodata colour and

@@ -111,9 +111,9 @@ int main(int argc, char **argv)
     int shade = 0;               /* 0 off, 1 blended, 2 grey */
     double shade_z = 0.0;        /* 0: measure one, as the viewer does */
     float *vals = NULL, *shbuf = NULL;
-    sc_light light;
+    sc_light   light;
+    sc_lattice shade_lat = {0.0, 0.0, 1.0, 1.0};
     char  unit[96] = "";
-    int   shade_step = 1;
     uint64_t shade_total = 0;
     int      border = 0;         /* the line round the data; see --border */
     uint64_t border_total = 0;
@@ -270,18 +270,21 @@ int main(int argc, char **argv)
         light.azimuth = 315.0;
         light.altitude = 45.0;
         light.z = shade_z;
-        shade_step = sc_hillshade_geometry(&light, &r->gt, r->crs, &v,
-                                           sc_view_level(&v, r->nlevels),
-                                           unit, sizeof unit);
+        sc_hillshade_geometry(&light, &r->gt, r->crs, &v,
+                              sc_view_level(&v, r->nlevels), unit, sizeof unit);
+        sc_render_pixel_origin(&v, sc_view_level(&v, r->nlevels), w, h,
+                               &shade_lat.ox, &shade_lat.oy,
+                               &shade_lat.step_x, &shade_lat.step_y);
         if (!(light.z > 0.0)) {
             /* Measured once, off the first frame, exactly as the viewer
                measures it -- and not counted in the per-frame time, because
                the viewer does not pay it per frame either. */
             sc_render_values(vals, NULL, w, h, c, r, &v);
-            light.z = sc_hillshade_auto_z(vals, w, h, shade_step, &light, 90.0);
+            light.z = sc_hillshade_auto_z(vals, w, h, &shade_lat, &light, 90.0);
         }
-        printf("hillshade %s  light 315/45  z %.4g  step %d  %s\n",
-               shade == 2 ? "grey" : "blended", light.z, shade_step, unit);
+        printf("hillshade %s  light 315/45  z %.4g  %.3g px/sample  %s\n",
+               shade == 2 ? "grey" : "blended", light.z,
+               shade_lat.step_x > 0.0 ? 1.0 / shade_lat.step_x : 0.0, unit);
     }
 
     for (int f = 0; f < frames; f++) {
@@ -363,7 +366,7 @@ int main(int argc, char **argv)
             uint64_t s0 = sc_time_ns();
 
             sc_render_values(vals, NULL, w, h, c, r, &v);
-            sc_hillshade_buffer(shbuf, vals, w, h, shade_step, &light);
+            sc_hillshade_buffer(shbuf, vals, w, h, &shade_lat, &light);
             if (shade == 2) sc_hillshade_grey(&img, shbuf);
             else            sc_hillshade_blend(&img, shbuf);
             shade_total += sc_time_ns() - s0;
