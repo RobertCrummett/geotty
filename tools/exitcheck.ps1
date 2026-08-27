@@ -132,7 +132,12 @@ function Says($want, $why, [string[]]$rvArgs) {
     $ErrorActionPreference = "Continue"
     $said = & $Rv @rvArgs 2>&1 | Out-String
     $ErrorActionPreference = $prev
-    $got = if ($want -eq "") { $said -notmatch "has no " } else { $said -match $want }
+    # A want of "!pattern" means it must NOT say that, so a check can assert
+    # silence as tightly as it asserts a sentence.  "" keeps the older
+    # meaning: no overlay complaint of any kind.
+    $got = if ($want -eq "")            { $said -notmatch "has no " }
+           elseif ($want.StartsWith("!")) { $said -notmatch $want.Substring(1) }
+           else                         { $said -match $want }
     if (-not $got) {
         Write-Host ("  FAIL  {0}" -f $why) -ForegroundColor Red
         Write-Host ("        wanted {0}, said: {1}" -f $want, $said.Trim())
@@ -151,6 +156,54 @@ Says ""                "and nothing at all when the overlay drew" `
 Says ""                "nor when no overlay was asked for" `
      @("--render", $png, $Data)
 if (Test-Path $png) { Remove-Item $png -Force }
+
+# A dataset that will be slow to look at says so to a program too.
+#
+# The sentence lives in sc_app_attach_terminal, which a --render or --print
+# run never reaches, so a person was told and a program was not: the Arizona
+# ternary is 4629x4658 in one-row strips with no pyramid, and a fit view of
+# it reads all 361 tiles.  The threshold is checked from both sides, or the
+# message is one that fires for every file and means nothing.
+Write-Host ""
+Write-Host "a dataset that will be slow to look at says so"
+if (Test-Path "data\arizona\AZ_SE_ternary.tif") {
+    Says "no overviews" "4629x4658 with no pyramid" `
+         @("--print", "messages", "data\arizona\AZ_SE_ternary.tif")
+}
+if (Test-Path "data\abitibi\Abitibi_QC_ON_50m_mag_res_mask.GRD") {
+    Says "!no overviews" "774x645 with no pyramid is not worth saying" `
+         @("--print", "messages",
+           "data\abitibi\Abitibi_QC_ON_50m_mag_res_mask.GRD")
+}
+Says "!no overviews" "nor is a file that has them" `
+     @("--print", "messages", $Data)
+
+# And the other advice, for a pyramid that is there and out of reach.
+#
+# gdaladdo writes the pyramid inside the file; gdaladdo -ro writes it beside
+# the file as FILE.ovr, which is a second TIFF this does not open.  Telling
+# somebody to run gdaladdo then is worse than saying nothing: it updates the
+# sidecar, changes nothing here, and they run it again.  Found on a real
+# delivery, so it is worth a check.  Copied out of data\ rather than tested
+# in place, because the sidecar has to be created and a killed run must not
+# leave one behind in the repository.
+$src = "data\arizona\AZ_SE_ternary.tif"
+if (Test-Path $src) {
+    $tmp = Join-Path $env:TEMP "exitcheck-ovr.tif"
+    Copy-Item $src $tmp -Force
+    try {
+        Says "!\.ovr" "no sidecar, so the advice is gdaladdo" `
+             @("--print", "messages", $tmp)
+        Set-Content -Path "$tmp.ovr" -Value "x" -NoNewline
+        Says "\.ovr" "a sidecar, so the advice is not gdaladdo" `
+             @("--print", "messages", $tmp)
+        Says "!gdaladdo" "and does not say the word that would make it worse" `
+             @("--print", "messages", $tmp)
+    } finally {
+        Remove-Item "$tmp.ovr" -Force -ErrorAction SilentlyContinue
+        Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+    }
+}
 
 Write-Host ""
 if ($fails -gt 0) {

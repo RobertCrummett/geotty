@@ -5552,6 +5552,73 @@ static void warn_if_backend_is_blind(sc_app *a)
     status(a, "%s may not draw: %s -- :gfx %s", name, why, alt);
 }
 
+/* A dataset that will be slow to look at, said once when it is opened.
+ *
+ * Out of sc_app_attach_terminal, where it used to live and where only a
+ * person could ever hear it.  A run with --render attaches no terminal,
+ * so a program got the slowness and none of the sentence: the Arizona
+ * ternary is 4629x4658 in one-row strips with no pyramid, and a fit view
+ * of it reads all 361 tiles -- 90.2 MB resident, 0.69 s -- with nothing
+ * said.  The comment below already argues the point: which backend was
+ * chosen is a detail and this is not.
+ */
+void warn_if_slow_to_look_at(sc_app *a)
+{
+    /* Said last so it is what the user sees: which backend was chosen is a
+       detail, while a dataset that will be slow to look at is not.  The
+       threshold is where it starts to matter -- below it the whole raster is
+       a handful of tiles and the pyramid would save nothing. */
+    if (a->raster->nlevels == 1 &&
+        a->raster->width * a->raster->height >
+            (int64_t)16 * a->raster->tile_w * a->raster->tile_h)
+    {
+        /* The remedy is the whole of this message, so it is what has to
+           survive the clip -- and what threatens it is not the wording but
+           the file name.  Written with the name in it twice this ran to 106
+           columns before either was substituted, and 158 with a real one:
+           GSQ_Cloncurry_2019_radiometrics_K_percent_filtered.rvr is 54
+           characters and that is an ordinary name for a survey.  At eighty
+           columns the whole gdaladdo line went.
+         *
+           So the name is not in it.  The status line already carries the
+           file name in its own field, and FILE is a word anybody can
+           substitute; what could not be reconstructed is the flags and the
+           levels, and those are what is kept.  The exact line, with the name
+           filled in, goes to the log where there is room for it. */
+        /* Unless they are there and merely out of reach.
+         *
+           gdaladdo writes the pyramid inside the file, and gdaladdo -ro
+           writes it beside the file as FILE.ovr -- which is a second TIFF
+           this does not open.  A delivery commonly arrives with those,
+           and then the advice above is worse than nothing: gdaladdo on a
+           file that already has a .ovr updates the .ovr, so following it
+           changes the sidecar, changes nothing here, and leaves somebody
+           running the same command a second time.  Found on a real
+           delivery -- a 1 MB .ovr beside a DEM, and rv saying "no
+           overviews". */
+        char     side[1024];
+        sc_file *f;
+
+        snprintf(side, sizeof side, "%s.ovr", a->raster->path);
+        f = sc_file_open_read(side);
+        if (f) {
+            sc_file_close(f);
+            sc_log("overviews: %s has them in %s, which is a separate TIFF "
+                   "this does not open.  gdal_translate -co "
+                   "COPY_SRC_OVERVIEWS=YES -co TILED=YES %s out.tif puts "
+                   "them inside", a->raster->name, side, a->raster->name);
+            status(a, "overviews are in a .ovr this does not read  "
+                      "(:h formats)");
+        } else {
+            sc_log("overviews: %s has none, so a zoomed-out view must read "
+                   "the full-resolution data.  gdaladdo -r average %s "
+                   "2 4 8 16", a->raster->name, a->raster->name);
+            status(a, "no overviews -- gdaladdo -r average FILE 2 4 8 16");
+        }
+    }
+
+}
+
 int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
 {
     if (sc_term_init(&a->term) != 0) {
@@ -5648,59 +5715,7 @@ int sc_app_attach_terminal(sc_app *a, char *err, int errsz)
     } else {
         warn_if_backend_is_blind(a);
     }
-    /* Said last so it is what the user sees: which backend was chosen is a
-       detail, while a dataset that will be slow to look at is not.  The
-       threshold is where it starts to matter -- below it the whole raster is
-       a handful of tiles and the pyramid would save nothing. */
-    if (a->raster->nlevels == 1 &&
-        a->raster->width * a->raster->height >
-            (int64_t)16 * a->raster->tile_w * a->raster->tile_h)
-    {
-        /* The remedy is the whole of this message, so it is what has to
-           survive the clip -- and what threatens it is not the wording but
-           the file name.  Written with the name in it twice this ran to 106
-           columns before either was substituted, and 158 with a real one:
-           GSQ_Cloncurry_2019_radiometrics_K_percent_filtered.rvr is 54
-           characters and that is an ordinary name for a survey.  At eighty
-           columns the whole gdaladdo line went.
-         *
-           So the name is not in it.  The status line already carries the
-           file name in its own field, and FILE is a word anybody can
-           substitute; what could not be reconstructed is the flags and the
-           levels, and those are what is kept.  The exact line, with the name
-           filled in, goes to the log where there is room for it. */
-        /* Unless they are there and merely out of reach.
-         *
-           gdaladdo writes the pyramid inside the file, and gdaladdo -ro
-           writes it beside the file as FILE.ovr -- which is a second TIFF
-           this does not open.  A delivery commonly arrives with those,
-           and then the advice above is worse than nothing: gdaladdo on a
-           file that already has a .ovr updates the .ovr, so following it
-           changes the sidecar, changes nothing here, and leaves somebody
-           running the same command a second time.  Found on a real
-           delivery -- a 1 MB .ovr beside a DEM, and rv saying "no
-           overviews". */
-        char     side[1024];
-        sc_file *f;
-
-        snprintf(side, sizeof side, "%s.ovr", a->raster->path);
-        f = sc_file_open_read(side);
-        if (f) {
-            sc_file_close(f);
-            sc_log("overviews: %s has them in %s, which is a separate TIFF "
-                   "this does not open.  gdal_translate -co "
-                   "COPY_SRC_OVERVIEWS=YES -co TILED=YES %s out.tif puts "
-                   "them inside", a->raster->name, side, a->raster->name);
-            status(a, "overviews are in a .ovr this does not read  "
-                      "(:h formats)");
-        } else {
-            sc_log("overviews: %s has none, so a zoomed-out view must read "
-                   "the full-resolution data.  gdaladdo -r average %s "
-                   "2 4 8 16", a->raster->name, a->raster->name);
-            status(a, "no overviews -- gdaladdo -r average FILE 2 4 8 16");
-        }
-    }
-
+    warn_if_slow_to_look_at(a);
     sync_cell_size(a);
     if (!a->caps.px_w) sc_term_query_pixel_size();
 

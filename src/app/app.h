@@ -709,6 +709,18 @@ void sc_app_render(sc_app *a);
 int  sc_app_write_png(sc_app *a, const char *path, char *err, int errsz);
 
 /* Puts the terminal into raw mode and sizes the view to the window. */
+/* Says once, when a dataset is opened, that it will be slow to look at: no
+   pyramid and big enough for that to cost, or a pyramid in a .ovr sidecar
+   this does not read.  Both name the command that fixes it.
+
+   Called from sc_app_attach_terminal, where it used to live outright, and
+   from main.c for a run that attaches no terminal -- which is every
+   --render and every --print.  A program got the slowness and none of the
+   sentence: the Arizona ternary is 4629x4658 in one-row strips with no
+   pyramid, and a fit view of it reads all 361 tiles, 90.2 MB resident in
+   0.69 s, with nothing said. */
+void warn_if_slow_to_look_at(sc_app *a);
+
 int  sc_app_attach_terminal(sc_app *a, char *err, int errsz);
 
 /* The interactive loop.  Requires an attached terminal. */

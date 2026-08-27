@@ -557,6 +557,13 @@ int main(int argc, char **argv)
         }
     }
     if (nmore > 0) sc_buffer_switch(&app, 0);
+    /* A dataset that will be slow to look at says so here too.
+     *
+     * It is said in sc_app_attach_terminal, which a --render or --print run
+     * never reaches, so a program got the slowness and none of the sentence.
+     * Before the picture rather than after it: the advice is about the read
+     * that is coming. */
+    if (cfg.render_to || cfg.nprints > 0) warn_if_slow_to_look_at(&app);
     /* Drawn before the questions are answered, so that a run doing both
        reports what it drew rather than what it had not yet drawn.  The
        comment here used to claim that and the order used to defeat it:
