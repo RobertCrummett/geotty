@@ -532,6 +532,7 @@ sc_raster *sc_xyz_open(const char *path, char *err, int errsz)
     column      col[XYZ_MAXCOL];
     const char *fs[XYZ_MAXCOL];
     int         fl[XYZ_MAXCOL];
+    int         counts[XYZ_MAXCOL + 1];
     const char *why = "spread";
     const char *p, *end;
     sc_vector  *v = NULL;
@@ -581,12 +582,15 @@ sc_raster *sc_xyz_open(const char *path, char *err, int errsz)
 
     end = text + size;
     delim = pick_delim(text, end);
+    /* Out here rather than inside the pass below, because the refusal
+       further down describes the file and the pass below describes only
+       the tables in it. */
+    memset(counts, 0, sizeof counts);
 
     /* First pass: the shape.  The modal field count decides how many columns
        there are, so a stray short line -- a footer, a blank with a space in
        it -- does not shrink the table. */
     {
-        int counts[XYZ_MAXCOL + 1];
         int mode = 0;
 
         memset(counts, 0, sizeof counts);
@@ -606,10 +610,26 @@ sc_raster *sc_xyz_open(const char *path, char *err, int errsz)
         nrow = mode;
     }
     if (ncol < 2 || nrow < 2) {
+        /* The shape of the file, not the shape of the search for a table.
+         *
+           The pass above starts at two columns on purpose -- a file whose
+           commonest line has one field is not a one-column table, it is a
+           three-column table with a header block -- so when it finds
+           nothing both counters are still zero.  Reported as they stood,
+           ak_10km.ast of the Alaska compilation, which is half a million
+           readings one to a line, was refused as "0 columns of 0 rows".
+           Refusing it is right: one column cannot say where a reading is.
+           Saying the file is empty is not, and sends somebody looking for
+           a corrupt download. */
+        int     wide = 0;
+        int64_t deep = 0;
+
+        for (i = 1; i <= XYZ_MAXCOL; i++)
+            if (counts[i] > deep) { deep = counts[i]; wide = i; }
         snprintf(err, (size_t)errsz,
                  "%s: no table in it -- %d column%s of %lld row%s",
-                 path, ncol, ncol == 1 ? "" : "s",
-                 (long long)nrow, nrow == 1 ? "" : "s");
+                 path, wide, wide == 1 ? "" : "s",
+                 (long long)deep, deep == 1 ? "" : "s");
         goto fail;
     }
 

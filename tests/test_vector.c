@@ -33,6 +33,56 @@ static int write_text(const char *path, const char *body)
     return 0;
 }
 
+/* A file that is not a table is refused, and the refusal says what the file
+   is rather than what the search for a table came back with.
+ *
+   The pass that finds the shape starts at two columns on purpose: a file
+   whose commonest line has one field is not a one-column table, it is a
+   wider table with a header block.  So when it finds nothing, both
+   counters are still zero -- and reporting them as they stood described
+   ak_10km.ast of the Alaska compilation, half a million readings one to a
+   line, as "0 columns of 0 rows".  Refusing it is right, because one
+   column cannot say where a reading is.  Calling it empty is not.
+
+   Both halves are here: a real one-column file must say one column and its
+   real length, and an empty one must still say nothing, or the fix would
+   be a constant that happens to read well in one case. */
+static void test_not_a_table(void)
+{
+    char       err[256] = {0};
+    sc_raster *r;
+    char      *body = sc_xmalloc(64 * 1024);
+    char      *p = body;
+    int        i;
+
+    sc_test_group("a file that is not a table");
+
+    for (i = 0; i < 400; i++)
+        p += snprintf(p, 64 * 1024 - (size_t)(p - body), "%.2f\n", 9999.0);
+    if (write_text(VFILE, body) != 0) { CHECK(0); free(body); return; }
+    r = sc_raster_open(VFILE, err, sizeof err);
+    CHECK(r == NULL);
+    if (r) { sc_raster_close(r); }
+    else {
+        if (!strstr(err, "1 column of 400 rows"))
+            printf("  said: %s\n", err);
+        CHECK(strstr(err, "1 column of 400 rows") != NULL);
+    }
+
+    /* Nothing in it at all still counts nothing, so the numbers above are
+       the file's and not a constant. */
+    if (write_text(VFILE, "# only a comment\n") == 0) {
+        err[0] = 0;
+        r = sc_raster_open(VFILE, err, sizeof err);
+        CHECK(r == NULL);
+        if (r) sc_raster_close(r);
+        else if (strstr(err, "no table in it"))
+            CHECK(strstr(err, "0 columns of 0 rows") != NULL);
+    }
+    sc_file_remove(VFILE);
+    free(body);
+}
+
 /* ------------------------------------------------- the columns it picks */
 
 /* Each case is one file, written from scratch, and the columns its numbers
@@ -1217,4 +1267,5 @@ void sc_tests_vector(void)
     test_a_dbf_cut_short();
     test_shapefile_hostile_counts();
     test_vector_refusals();
+    test_not_a_table();
 }

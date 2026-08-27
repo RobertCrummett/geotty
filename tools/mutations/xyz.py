@@ -6,6 +6,21 @@ removed here in turn.
 """
 SOURCE = 'src/data/xyz.c'
 MUTATIONS = [
+    # The refusal describing the search for a table rather than the file.
+    # The pass that finds the shape starts at two columns on purpose, so
+    # when it finds nothing both counters are still zero -- and reporting
+    # them as they stood called ak_10km.ast of the Alaska compilation,
+    # half a million readings one to a line, "0 columns of 0 rows".
+    ('a file with readings in it reported as empty',
+     '        for (i = 1; i <= XYZ_MAXCOL; i++)',
+     '        for (i = 1; i < 1; i++)'),
+
+    # And the other way: a constant that reads well on one file and is
+    # wrong about every other, including one that really is empty.
+    ('every refused file called one column',
+     '            if (counts[i] > deep) { deep = counts[i]; wide = i; }',
+     '            { deep = 1; wide = 1; }'),
+
     # The doubt, unsaid.  When both coordinate columns fit inside ninety
     # degrees and no name says which is which, the file's order stands and
     # that is a guess -- africa.ast is fourteen thousand South African
