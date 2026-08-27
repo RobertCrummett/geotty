@@ -874,9 +874,55 @@ static int parse_double(const char *s, double *out)
 {
     char *end;
     double v = strtod(s, &end);
+
     if (end == s) return -1;
+    /* strtod reads "nan" and "inf" as happily as it reads a number, and
+       every guard downstream is a comparison -- `hi <= lo` for :range,
+       `phi <= plo` for :auto -- which is false for a NaN whichever way it
+       is asked.  So `:range nan nan` was taken, set the colour scale to a
+       pair of NaNs, and was written into the session file to be taken
+       again on the way back in.  `:range 0 inf` was taken the same way and
+       mapped every sample to one end of the ramp.
+     *
+       Refused here rather than at each of the callers.  There are a dozen
+       of them and only :grid guarded against it, by writing `!(v > 0.0)`
+       rather than `v <= 0.0` -- a distinction the next command added would
+       have to know about to get right.  Trailing text is still allowed:
+       `:grid 500 200` reads its first number through here and its second
+       with sscanf afterwards.
+     *
+       The same rule the file path settled long ago and this one never
+       caught up with: sc_raster_estimate_range skips a non-finite sample
+       with "an infinity is not a measurement, and one of them ruins the
+       range for every real value beside it".  A number typed at the
+       prompt is no more a measurement than one read off a disk.
+     *
+       An agent computing a range from statistics that came back empty is
+       the way this arrives in practice, and a blank picture with nothing
+       said is the worst possible answer to it -- the more so because
+       --cmd promises to stop the run and exit 1 when a command fails,
+       and this one was not failing. */
+    if (!isfinite(v)) return -1;
     *out = v;
     return 0;
+}
+
+/* One or two numbers from a command's argument, neither of them a NaN
+   nor an infinity.  Returns how many were read, or -1 if either is not a
+   real number -- which every caller already treats as "say the usage and
+   stop", because that is what it does with a count of zero.
+
+   sscanf reads "nan" and "inf" exactly as strtod does, so these three
+   sites went round parse_double and its refusal.  `:frame rot nan` turned
+   the local grid through an angle that is not one, and every coordinate
+   read off it afterwards was a NaN. */
+static int parse_pair(const char *s, double *x, double *y)
+{
+    int got = sscanf(s, "%lf %lf", x, y);
+
+    if ((got >= 1 && !isfinite(*x)) || (got >= 2 && !isfinite(*y)))
+        return -1;
+    return got;
 }
 
 static int open_help(sc_app *a, const char *topic)
@@ -1350,7 +1396,7 @@ static int cmd_grid(sc_app *a, const char *verb, const char *rest)
         arg = rest;
     }
     if (arg) {
-        got = sscanf(arg, "%lf %lf", &v, &v2);
+        got = parse_pair(arg, &v, &v2);
         if (got < 1) {
             status(a, "usage: grid %s X [Y]", what);
             return -1;
@@ -1419,7 +1465,7 @@ static int cmd_frame(sc_app *a, const char *verb, const char *rest)
     }
     arg = subverb(rest, "origin rot bearing", what, sizeof what);
     if (arg) {
-        int got = sscanf(arg, "%lf %lf", &v, &v2);
+        int got = parse_pair(arg, &v, &v2);
 
         if (got < 1) {
             status(a, "usage: frame %s %s", what,
@@ -2160,7 +2206,8 @@ static int cmd_move(sc_app *a, const char *verb, const char *rest)
             /* A colon commits to the ratio reading.  Falling back to the
                plain number when it does not parse took "3:0" as a scale of
                three, which is a silent answer to a question nobody asked. */
-            if (sscanf(rest, "%lf : %lf", &A, &B) != 2 || A <= 0 || B <= 0) {
+            if (sscanf(rest, "%lf : %lf", &A, &B) != 2 ||
+                !isfinite(A) || !isfinite(B) || A <= 0 || B <= 0) {
                 status(a, "usage: zoom N:1 or 1:N, with both above zero");
                 return -1;
             }

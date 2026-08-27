@@ -10127,6 +10127,81 @@ static void test_readout_names_the_line(void)
  * something off.  It runs only after the verb has failed to resolve on its
  * own, and this checks that it still does.
  */
+/* A number that is not a number.
+ *
+ * strtod reads "nan" and "inf" as readily as it reads a digit, and so does
+ * sscanf.  Every guard downstream of them is a comparison -- `hi <= lo`,
+ * `phi <= plo`, `A <= 0` -- and every comparison against a NaN is false,
+ * whichever way round it is asked.  So the guard let it through and said
+ * nothing, and the picture went blank with no reason given.
+ *
+ * The session file is what makes it worse than a bad frame: `range nan
+ * nan` was written out as `range nan nan`, taken again on the way back in,
+ * and the state could not be recovered by reopening the file.
+ *
+ * An agent computing a range from statistics that came back empty is how
+ * this arrives in practice, which is why every one of these is checked
+ * through the command line rather than the keys.
+ */
+static void test_numbers_that_are_not_numbers(void)
+{
+    static const char *const REFUSED[] = {
+        "range nan nan", "range 0 inf", "range -inf inf",
+        "zoom nan", "zoom inf", "zoom nan:1", "zoom 1:nan",
+        "auto nan nan", "auto 0 nan",
+        "grid nan", "grid spacing nan", "grid origin nan nan",
+        "grid origin 0 nan",
+        "frame origin nan nan", "frame origin 1 inf", "frame rot nan",
+        "hillshade az nan", "hillshade alt inf",
+    };
+    sc_app  a;
+    double  vmin, vmax, scale;
+    int     i;
+
+    sc_test_group("a number that is not a number");
+
+    write_ramp(TMPFILE, 128, 128);
+    if (open_app(&a) != 0) return;
+
+    CHECK(sc_app_command(&a, "range 10 90") == 0);
+    vmin  = a.vmin;
+    vmax  = a.vmax;
+    scale = a.view.scale;
+
+    for (i = 0; i < (int)(sizeof REFUSED / sizeof REFUSED[0]); i++) {
+        a.status[0] = 0;
+        if (sc_app_command(&a, REFUSED[i]) == 0) {
+            printf("  :%s was taken, and said \"%s\"\n",
+                   REFUSED[i], a.status);
+            CHECK(0);
+        }
+        /* Refused is not enough: refused and unchanged.  A guard that
+           rejects after assigning has already lost the picture. */
+        CHECK(a.vmin == vmin);
+        CHECK(a.vmax == vmax);
+        CHECK(a.view.scale == scale);
+        CHECK(isfinite(a.frame.rot));
+        CHECK(isfinite(a.grid_ox) && isfinite(a.grid_oy));
+        CHECK(isfinite(a.shade_az) && isfinite(a.shade_alt));
+        CHECK(isfinite(a.clip_lo) && isfinite(a.clip_hi));
+    }
+
+    /* And the ordinary forms still work, which is the half a blanket
+       refusal would break.  Trailing text especially: :grid reads its
+       first number through parse_double and its second with sscanf
+       afterwards, so a rule that demanded the whole string be a number
+       would have taken the grid away. */
+    CHECK(sc_app_command(&a, "grid 500 200") == 0);
+    CHECK(a.grid_dx == 500.0 && a.grid_dy == 200.0);
+    CHECK(sc_app_command(&a, "zoom 2:1") == 0);
+    CHECK(sc_app_command(&a, "range -5 5") == 0);
+    CHECK(a.vmin == -5.0 && a.vmax == 5.0);
+    CHECK(sc_app_command(&a, "frame rot 30") == 0);
+    CHECK(a.frame.rot == 30.0);
+
+    sc_app_close(&a);
+}
+
 static void test_switch_grammar(void)
 {
     sc_app a;
@@ -14142,6 +14217,7 @@ void sc_tests_interaction(void)
     test_layers_adrift();
     test_bands_interactively();
     test_session_keeps_the_drawing();
+    test_numbers_that_are_not_numbers();
     test_switch_grammar();
     test_readout_names_the_line();
     test_completion_answer_is_not_stale();

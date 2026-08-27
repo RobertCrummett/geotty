@@ -114,4 +114,26 @@ MUTATIONS = [
     ('grid labels back to a toggle',
      '            a->grid_label = lwant;',
      '            a->grid_label = !a->grid_label;'),
+
+    # A number that is not a number.  Each of these puts back one of the
+    # three ways "nan" and "inf" used to get in, and each is silent: the
+    # command is taken, the picture goes flat, and --cmd exits 0 having
+    # promised to exit 1 when a command fails.  Measured at the time:
+    # `--cmd "range nan nan" --render` wrote a 25 kB PNG of a flat purple
+    # slab whose colour bar read "nan" at both ends.
+    ('nan and inf accepted wherever a number is read',
+     '    if (!isfinite(v)) return -1;',
+     ''),
+
+    ('nan and inf accepted in the two-number forms',
+     '''    if ((got >= 1 && !isfinite(*x)) || (got >= 2 && !isfinite(*y)))
+        return -1;''',
+     ''),
+
+    # :zoom N:M has its own format and so its own guard.  A <= 0 is false
+    # for a NaN, whichever way round it is asked.
+    ('a zoom ratio that is not a ratio',
+     '''            if (sscanf(rest, "%lf : %lf", &A, &B) != 2 ||
+                !isfinite(A) || !isfinite(B) || A <= 0 || B <= 0) {''',
+     '            if (sscanf(rest, "%lf : %lf", &A, &B) != 2 || A <= 0 || B <= 0) {'),
 ]
