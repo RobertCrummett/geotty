@@ -581,6 +581,7 @@ int sc_app_print(sc_app *a, const char *what, sc_buf *out)
     }
     if (strcmp(what, "info") == 0)  { info_text(a, out, 0); return 0; }
     if (strcmp(what, "stats") == 0) { render_stats(a, out); return 0; }
+    if (strcmp(what, "buffers") == 0) { buffers_text(a, out); return 0; }
     if (strcmp(what, "messages") == 0) {
         int first = a->nmsg > SC_NMSG ? a->nmsg - SC_NMSG : 0, i;
         for (i = first; i < a->nmsg; i++)
@@ -629,6 +630,78 @@ int help_is_live(const sc_app *a)
            a->help_kind == SC_HELP_LAYERS;
 }
 
+/* vim's :ls, into a buffer the caller owns.
+ *
+ * A function rather than a block inside render_help, so that the panel
+ * and --print buffers cannot come to say different things -- which is
+ * how info_text and render_stats are already arranged, and :ls was the
+ * one list of the four with no way to ask it from a script. */
+void buffers_text(sc_app *a, sc_buf *out)
+{
+    /* vim's :ls, with vim's marks: % is this buffer, # the one B flips
+       to, + an unwritten session.  The current buffer's row reads the
+       live fields -- its parked slot is stale by design. */
+    int i;
+
+    sc_buf_printf(out, "  Buffers\n\n");
+    for (i = 0; i < a->nbufs; i++) {
+        const sc_buffer  *b    = &a->bufs[i];
+        int               live = i == a->curbuf;
+        const sc_dataset *ds   = live ? a->ds : b->ds;
+        const char *path = live ? a->session_path : b->session_path;
+        const char *crs  = live ? a->crs : b->crs;
+        int         nds  = live ? a->nds : b->nds;
+        int         dirt = live ? sc_session_dirty(a) : b->dirty;
+        char        name[40];
+
+        if (!b->used) continue;
+        /* What the buffer holds, when it has no session name yet.
+         *
+           "[no session]" is true and it is not the question.  The
+           topic's own framing is that buffers are for different
+           grounds -- another project, another area -- so two of them
+           reading "1 [no session]" and "2 [no session]" leave the
+           reader to tell a magnetic survey from a shapefile by its
+           EPSG code.  vim shows [No Name] only for a buffer with no
+           file in it; one holding a file shows the file.
+
+           The first dataset's name, and how many more, because a
+           stacked buffer has no single name and the count is already
+           in the row after this one.  A written session still wins:
+           that is the name the user chose and the name :w goes to. */
+        if (path[0])
+            snprintf(name, sizeof name, "%s", path);
+        else if (nds > 1)
+            snprintf(name, sizeof name, "%s +%d",
+                     ds[0].raster->name, nds - 1);
+        else if (nds == 1)
+            snprintf(name, sizeof name, "%s", ds[0].raster->name);
+        else
+            snprintf(name, sizeof name, "[empty]");
+        /* Four spaces of lead, not two: wrap_into reads a two-space
+           line as prose and joins it into the next -- a session path
+           long enough to wrap turned two rows into one reflowed
+           paragraph.  Four says "laid out by hand", which this is. */
+        /* Twenty-six and twenty-two.  The name column was thirty-two
+           when it held a session path and almost always held "[no
+           session]" instead; now it holds a dataset name, which is
+           shorter.  The system column was twelve, which fits an EPSG
+           code and not "WGS 84 / UTM zone 11N" -- so a buffer holding
+           a Geosoft grid pushed the count out of line with every
+           other row.  Both are the widest real case and neither
+           truncates: something longer costs the alignment of one row,
+           which is what it cost before for every one of them. */
+        sc_buf_printf(out, "    %d %c%c %-26s %-22s %d dataset%s\n",
+                      i + 1,
+                      live ? '%' : (i == a->altbuf ? '#' : ' '),
+                      dirt ? '+' : ' ',
+                      name, crs[0] ? crs : "-",
+                      nds, nds == 1 ? "" : "s");
+    }
+    sc_buf_printf(out, "\n  :bu N switches, B flips, :e FILE opens, "
+                        ":bd closes   (:h buffers)\n");
+}
+
 void render_help(sc_app *a)
 {
     sc_buf raw;
@@ -640,68 +713,7 @@ void render_help(sc_app *a)
     if (a->help_kind == SC_HELP_STATS) {
         render_stats(a, &raw);
     } else if (a->help_kind == SC_HELP_BUFFERS) {
-        /* vim's :ls, with vim's marks: % is this buffer, # the one B flips
-           to, + an unwritten session.  The current buffer's row reads the
-           live fields -- its parked slot is stale by design. */
-        int i;
-
-        sc_buf_printf(&raw, "  Buffers\n\n");
-        for (i = 0; i < a->nbufs; i++) {
-            const sc_buffer  *b    = &a->bufs[i];
-            int               live = i == a->curbuf;
-            const sc_dataset *ds   = live ? a->ds : b->ds;
-            const char *path = live ? a->session_path : b->session_path;
-            const char *crs  = live ? a->crs : b->crs;
-            int         nds  = live ? a->nds : b->nds;
-            int         dirt = live ? sc_session_dirty(a) : b->dirty;
-            char        name[40];
-
-            if (!b->used) continue;
-            /* What the buffer holds, when it has no session name yet.
-             *
-               "[no session]" is true and it is not the question.  The
-               topic's own framing is that buffers are for different
-               grounds -- another project, another area -- so two of them
-               reading "1 [no session]" and "2 [no session]" leave the
-               reader to tell a magnetic survey from a shapefile by its
-               EPSG code.  vim shows [No Name] only for a buffer with no
-               file in it; one holding a file shows the file.
-
-               The first dataset's name, and how many more, because a
-               stacked buffer has no single name and the count is already
-               in the row after this one.  A written session still wins:
-               that is the name the user chose and the name :w goes to. */
-            if (path[0])
-                snprintf(name, sizeof name, "%s", path);
-            else if (nds > 1)
-                snprintf(name, sizeof name, "%s +%d",
-                         ds[0].raster->name, nds - 1);
-            else if (nds == 1)
-                snprintf(name, sizeof name, "%s", ds[0].raster->name);
-            else
-                snprintf(name, sizeof name, "[empty]");
-            /* Four spaces of lead, not two: wrap_into reads a two-space
-               line as prose and joins it into the next -- a session path
-               long enough to wrap turned two rows into one reflowed
-               paragraph.  Four says "laid out by hand", which this is. */
-            /* Twenty-six and twenty-two.  The name column was thirty-two
-               when it held a session path and almost always held "[no
-               session]" instead; now it holds a dataset name, which is
-               shorter.  The system column was twelve, which fits an EPSG
-               code and not "WGS 84 / UTM zone 11N" -- so a buffer holding
-               a Geosoft grid pushed the count out of line with every
-               other row.  Both are the widest real case and neither
-               truncates: something longer costs the alignment of one row,
-               which is what it cost before for every one of them. */
-            sc_buf_printf(&raw, "    %d %c%c %-26s %-22s %d dataset%s\n",
-                          i + 1,
-                          live ? '%' : (i == a->altbuf ? '#' : ' '),
-                          dirt ? '+' : ' ',
-                          name, crs[0] ? crs : "-",
-                          nds, nds == 1 ? "" : "s");
-        }
-        sc_buf_printf(&raw, "\n  :bu N switches, B flips, :e FILE opens, "
-                            ":bd closes   (:h buffers)\n");
+        buffers_text(a, &raw);
     } else if (a->help_kind == SC_HELP_LAYERS) {
         /* Top of the stack first, because that is what covers what: the
            list reads the way the picture is layered.  % is the active

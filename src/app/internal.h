@@ -251,6 +251,10 @@ void status_text(sc_app *a, char *out, int outsz, int wait, int cols);
    to fit is folded, never cut through a number. */
 void info_text(sc_app *a, sc_buf *out, int cols);
 
+/* draw.c: vim's :ls, into a buffer the caller owns.  Shared by the panel and
+   by --print buffers, so the two cannot say different things. */
+void buffers_text(sc_app *a, sc_buf *out);
+
 /* ================================================== tuning constants */
 
 /* Above this, a frame is slow enough that half the detail is the better

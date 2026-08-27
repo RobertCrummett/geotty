@@ -16725,6 +16725,107 @@ static int frame_same(const sc_image *x, const sc_image *y)
    stops meaning anything the first time either changes.  The search is what
    makes the test non-vacuous: it fails outright if no spacing puts a label
    in those rows. */
+/* The buffer list, without a terminal to draw it in.
+ *
+   :ls opens a panel, and a panel is the one answer a program cannot read.
+   :info and :messages both have a --print form; :ls was the fourth list
+   and had none, so `--cmd ls` set a panel nothing would ever draw and
+   exited 0 with no output -- a script asking which buffer it was in got
+   success and silence.
+
+   The rows come from one function now, so the panel and the print cannot
+   drift: what is checked here is that they are the same text, not that
+   each looks right separately.  Two of them looking right separately is
+   how they came to differ in the first place, everywhere it has happened
+   in this program.  */
+static void test_the_buffer_list_without_a_terminal(void)
+{
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+    sc_buf        printed, panel;
+
+    sc_test_group("the buffer list without a terminal");
+
+    write_ramp_at(TMPFILE,  128, 128, 100000.0, 200000.0, 10.0);
+    write_ramp_at(TMPFILE2, 128, 128, 100000.0, 200000.0, 10.0);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE;
+    cfg.npaths = 1;
+    cfg.gfx_name = "ansi";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 100;
+    cfg.rows = 30;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+
+    memset(&printed, 0, sizeof printed);
+    memset(&panel, 0, sizeof panel);
+
+    {
+        char cmd[512];
+
+        snprintf(cmd, sizeof cmd, "edit %s", TMPFILE2);
+        CHECK(sc_app_command(&a, cmd) == 0);
+    }
+    CHECK(sc_app_print(&a, "buffers", &printed) == 0);
+    sc_buf_append(&printed, "", 1);
+
+    /* Both files, and vim's marks: % on the one being shown, # on the one
+       B flips back to. */
+    CHECK(memmem_ascii(printed.data, printed.len, TMPFILE));
+    CHECK(memmem_ascii(printed.data, printed.len, TMPFILE2));
+    CHECK(memmem_ascii(printed.data, printed.len, "%"));
+    CHECK(memmem_ascii(printed.data, printed.len, "#"));
+    CHECK(memmem_ascii(printed.data, printed.len, "Buffers"));
+
+    /* And the panel says the same thing.  render_help wraps to the window
+       and the print does not, so the comparison is of the rows inside:
+       every line of the printed text has to appear in the panel. */
+    a.help_which = NULL;
+    a.help_kind = SC_HELP_BUFFERS;
+    a.help_top = 0;
+    render_help(&a);
+    sc_buf_append(&a.help, "", 1);
+    {
+        const char *p = printed.data;
+        char        row[256];
+
+        while (*p) {
+            const char *nl = strchr(p, '\n');
+            size_t      n = nl ? (size_t)(nl - p) : strlen(p);
+
+            /* Blank lines carry nothing to compare. */
+            while (n > 0 && p[n - 1] == ' ') n--;
+            if (n > 0 && n < sizeof row) {
+                memcpy(row, p, n);
+                row[n] = 0;
+                if (memmem_at(a.help.data, a.help.len, row) < 0)
+                    printf("  panel is missing: %s\n", row);
+                CHECK(memmem_at(a.help.data, a.help.len, row) >= 0);
+            }
+            if (!nl) break;
+            p = nl + 1;
+        }
+    }
+
+    /* A word nobody prints is not an answer. */
+    {
+        sc_buf junk;
+
+        memset(&junk, 0, sizeof junk);
+        CHECK(sc_app_print(&a, "bufers", &junk) != 0);
+        sc_buf_free(&junk);
+    }
+
+    sc_buf_free(&printed);
+    sc_buf_free(&panel);
+    sc_app_close(&a);
+    remove(TMPFILE);
+    remove(TMPFILE2);
+}
+
 static void test_the_bar_reserves_its_rows(void)
 {
     static const int SPACING[] = { 2000, 1000, 500, 250, 200, 100 };
@@ -17777,6 +17878,7 @@ void sc_tests_interaction(void)
     test_bands_are_named();
     test_command_history();
     test_undo();
+    test_the_buffer_list_without_a_terminal();
     test_the_bar_reserves_its_rows();
     test_split_matches_a_photographed_terminal();
     test_cell_does_not_divide();

@@ -24,14 +24,14 @@ MUTATIONS = [
     # The buffer list back to naming nothing.  Every unwritten buffer
     # reads the same, which is the state this replaced.
     ('a buffer list that does not say what is in the buffer',
-     '            else if (nds == 1)',
-     '            else if (0)'),
+     '        else if (nds == 1)',
+     '        else if (0)'),
 
     # And the other way: the dataset name shown over a session the user
     # named and writes back to.
     ('the name the user chose lost to the file underneath it',
-     '            if (path[0])',
-     '            if (0)'),
+     '        if (path[0])',
+     '        if (0)'),
 
     ("the mark's position read through the geotransform sideways",
      'sc_gt_apply(&a->raster->gt, k->cx, k->cy, &wx, &wy);\n'
