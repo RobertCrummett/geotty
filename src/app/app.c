@@ -1832,6 +1832,100 @@ static void buffer_status(sc_app *a)
  *
    Returns 0 or -1 as sc_app_command does, and 1 for a verb that is none
    of these. */
+static int ascii_lower_c(char c)
+{
+    return c >= 'A' && c <= 'Z' ? c + 32 : c;
+}
+
+/* Which of `n` names this word picks, counting from one, or 0.
+ *
+ * Exact first, then a unique substring.  That is vim's rule for :b and the
+ * useful one wherever the names are filenames: what tells two surveys apart
+ * is usually in the middle rather than at the front, so eagle_rad_equiv_u
+ * and eagle_rad_equiv_th are told apart by "u" and "th" and by nothing a
+ * prefix can reach.  Exact wins outright, or a name that another contains
+ * could not be picked at all -- base against filtered_base.
+ *
+ * Ambiguity is reported rather than resolved: `*ambig` is how many matched
+ * when more than one did, so the caller can say so instead of choosing.
+ *
+ * One rule for the three commands that pick one of several -- :band, :ds and
+ * :buffer -- because they are one idea, and because two rules would be two
+ * things to learn.  :band was written with a prefix rule first and every
+ * example in its topic survives the change; what the substring adds is
+ * `:band mag` naming the five channels of a magnetic survey that have mag
+ * in them, where a prefix found none of them. */
+typedef const char *(*name_at)(const void *of, int i);
+
+static int pick_by_name(name_at name_of, const void *of, int n,
+                        const char *word, int *ambig)
+{
+    int i, hit = 0, found = 0;
+
+    *ambig = 0;
+    if (!word || !*word) return 0;
+
+    for (i = 0; i < n; i++) {
+        const char *p = name_of(of, i), *q = word;
+
+        if (!p) continue;
+        while (*p && *q && ascii_lower_c(*p) == ascii_lower_c(*q)) { p++; q++; }
+        if (!*p && !*q) return i + 1;
+    }
+    for (i = 0; i < n; i++) {
+        const char *nm = name_of(of, i);
+        size_t      k, wl = strlen(word), nl;
+
+        if (!nm) continue;
+        nl = strlen(nm);
+        if (wl > nl) continue;
+        for (k = 0; k + wl <= nl; k++) {
+            size_t j = 0;
+            while (j < wl && ascii_lower_c(nm[k + j]) ==
+                             ascii_lower_c(word[j])) j++;
+            if (j == wl) { hit = i + 1; found++; break; }
+        }
+    }
+    if (found > 1) { *ambig = found; return 0; }
+    return hit;
+}
+
+/* Asked for rather than copied into an array: a raster's bands have no
+   fixed count -- this survey has 24 and a spectrometer file 31 -- and a
+   cap chosen here to size one would be a limit nobody had measured. */
+static const char *band_name_at(const void *of, int i)
+{
+    return sc_raster_band_name((const sc_raster *)of, i);
+}
+
+/* What :ls calls a buffer: the session it was written to, or the first
+   dataset in it.  Matched against the same string the list shows, because a
+   name somebody can see is the only one they can type. */
+static const char *buffer_name_at(const void *of, int i)
+{
+    const sc_app *a = (const sc_app *)of;
+
+    if (i < 0 || i >= SC_MAX_BUFFERS || !a->bufs[i].used) return NULL;
+    if (i == a->curbuf)
+        return a->session_path[0] ? a->session_path
+             : a->raster           ? a->raster->name : NULL;
+    if (a->bufs[i].session_path[0]) return a->bufs[i].session_path;
+    return a->bufs[i].nds > 0 && a->bufs[i].ds[0].raster
+             ? a->bufs[i].ds[0].raster->name : NULL;
+}
+
+static const char *dataset_name_at(const void *of, int i)
+{
+    const sc_app *a = (const sc_app *)of;
+    return a->ds[i].raster ? a->ds[i].raster->name : NULL;
+}
+
+/* The channel called this, counting from one, or 0.  See pick_by_name. */
+static int band_by_name(const sc_raster *r, const char *name, int *ambig)
+{
+    return pick_by_name(band_name_at, r, r->nbands, name, ambig);
+}
+
 static int cmd_buffers(sc_app *a, const char *verb, const char *rest)
 {
     int is_edit = strcmp(verb, "edit") == 0;
@@ -1885,12 +1979,32 @@ static int cmd_buffers(sc_app *a, const char *verb, const char *rest)
         } else {
             double v;
 
-            if (parse_double(rest, &v) != 0 || v != floor(v) || v < 1 ||
-                v > a->nbufs || !a->bufs[(int)v - 1].used) {
+            /* A name, the way vim's :b takes one, and matched against
+               what :ls shows -- the session it was written to, or the
+               first dataset in it.  The refusal already spoke of names
+               and the command took none, which is a sentence promising
+               something the command could not do. */
+            if (rest[0] < '0' || rest[0] > '9') {
+                int amb = 0, pick = pick_by_name(buffer_name_at, a,
+                                                 SC_MAX_BUFFERS, rest, &amb);
+
+                if (!pick) {
+                    if (amb)
+                        status(a, "\"%s\" is in %d of them -- :bu N, or "
+                                  "more of it   (:ls lists them)", rest, amb);
+                    else
+                        status(a, "no buffer called \"%s\"   (:ls lists "
+                                  "them)", rest);
+                    return -1;
+                }
+                to = pick - 1;
+            }
+            else if (parse_double(rest, &v) != 0 || v != floor(v) || v < 1 ||
+                     v > a->nbufs || !a->bufs[(int)v - 1].used) {
                 status(a, "no buffer %s   (:ls lists them)", rest);
                 return -1;
             }
-            to = (int)v - 1;
+            else to = (int)v - 1;
         }
         if (to == a->curbuf) {
             status(a, "buffer %d is this one", to + 1);
@@ -1953,54 +2067,6 @@ static void swipe_status(sc_app *a)
  * against.  Measured on the geodawn spectrometer survey at 1100x900: one
  * channel drawn alone lights 220,286 pixels, the ternary of three of its
  * channels lights 4,557, and those are the scale bar. */
-
-static int ascii_lower_c(char c)
-{
-    return c >= 'A' && c <= 'Z' ? c + 32 : c;
-}
-
-/* The channel called this, counting from one, or 0.
- *
- * Every other name in this program is matched exactly first and then as an
- * unambiguous prefix -- a command, a colormap, a help topic -- and a channel
- * is a name like any of them.  Exact wins outright so a channel whose name
- * begins another's can still be reached: mag and magcorr are both real
- * names, and `:band mag` has to mean mag.
- *
- * Ambiguity is reported rather than resolved.  `*ambig` is how many matched
- * when more than one did, so the caller can say so instead of picking.
- *
- * Why a name at all: 22103_mag_a1.gdb is 24 channels of an airborne
- * magnetic survey whose first five are Line, flight, heading, fid and time,
- * and whose measurement is final_mag, the twenty-fourth.  Reaching it by
- * number meant knowing the number, and reaching it by Ctrl-N meant
- * twenty-three of them. */
-static int band_by_name(const sc_raster *r, const char *name, int *ambig)
-{
-    int i, hit = 0, n = 0;
-
-    *ambig = 0;
-    if (!name || !*name) return 0;
-
-    for (i = 0; i < r->nbands; i++) {
-        const char *b = sc_raster_band_name(r, i);
-        const char *p = b, *q = name;
-
-        if (!b) continue;
-        while (*p && *q && ascii_lower_c(*p) == ascii_lower_c(*q)) { p++; q++; }
-        if (!*p && !*q) return i + 1;
-    }
-    for (i = 0; i < r->nbands; i++) {
-        const char *b = sc_raster_band_name(r, i);
-        const char *p = b, *q = name;
-
-        if (!b) continue;
-        while (*p && *q && ascii_lower_c(*p) == ascii_lower_c(*q)) { p++; q++; }
-        if (!*q) { hit = i + 1; n++; }
-    }
-    if (n > 1) { *ambig = n; return 0; }
-    return hit;
-}
 
 static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
 {
@@ -2154,6 +2220,29 @@ static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
         }
         if (strcmp(verb, "ds") == 0) {
             double v;
+
+            /* A name, like :band and :buffer, and for the same reason: a
+               survey is known by what it is called.  Tried before the
+               number, because a filename can begin with a digit and a
+               number cannot be a filename -- and only when the argument is
+               not one, so `ds 2` is still dataset two and not a search for
+               "2" in the names. */
+            if (rest[0] < '0' || rest[0] > '9') {
+                int amb = 0, pick = pick_by_name(dataset_name_at, a, a->nds,
+                                                 rest, &amb);
+
+                if (!pick) {
+                    if (amb)
+                        status(a, "\"%s\" is in %d of the names -- :ds N, "
+                                  "or more of it", rest, amb);
+                    else
+                        status(a, "no dataset called \"%s\"  (:i names "
+                                  "this one, tab walks them)", rest);
+                    return -1;
+                }
+                to = pick - 1;
+                goto chosen;
+            }
             /* Whole numbers only: `ds 2.7` used to show dataset 2, which
                is a command doing most of what was typed -- worse than
                refusing, because the typo goes unnoticed. */
@@ -2167,6 +2256,7 @@ static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
             int step = strcmp(verb, "next") == 0 ? 1 : a->nds - 1;
             to = (a->cur + step) % a->nds;
         }
+    chosen:
         if (to == a->cur) return 0;
         switch_dataset(a, to);
         return 0;

@@ -1880,6 +1880,13 @@ static void test_a_band_by_name(void)
     CHECK(strstr(a.status, "between 1 and") == NULL);
     CHECK(strstr(a.status, ":i") != NULL);
 
+    /* A part of a name, not only its beginning.  What tells two channels
+       apart is usually in the middle -- raw_mag against comp_mag -- so
+       "_a" reaches micro_a and a prefix rule would reach nothing. */
+    CHECK(sc_app_command(&a, "band _a") == 0);
+    CHECK(strcmp(sc_raster_band_name(a.raster, a.raster->band),
+                 "micro_a") == 0);
+
     /* And :info lists them, which is what makes a name findable. */
     memset(&out, 0, sizeof out);
     CHECK(sc_app_print(&a, "info", &out) == 0);
@@ -1889,6 +1896,88 @@ static void test_a_band_by_name(void)
 
     sc_app_close(&a);
     remove(TMPVEC);
+}
+
+/* :ds and :buffer take a name the same way :band does.
+ *
+   Three commands pick one of several and all three have names to pick by.
+   :band was taught first; :ds answered a name with "dataset must be
+   between 1 and 2", which is the fault it was fixed of once already, and
+   :buffer answered "no buffer small (:ls lists them)" -- a sentence about
+   names from a command that took none.
+
+   One rule for all three, and it is vim's :b rule: exact, then any
+   unambiguous part.  A part rather than a beginning because these names
+   are filenames, and what tells two apart is rarely at the front:
+   eagle_rad_equiv_u against eagle_rad_equiv_th. */
+static void test_a_dataset_and_a_buffer_by_name(void)
+{
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+
+    sc_test_group("a dataset and a buffer by name");
+
+    write_ramp(TMPFILE, 128, 128);
+    write_ramp_at(TMPFILE2, 100, 100, 100000.0, 200000.0, 12.0);
+    write_ramp_at(TMPFILE3, 90, 90, 100000.0, 200000.0, 14.0);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE;
+    cfg.paths[1] = TMPFILE2;
+    cfg.npaths = 2;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    draw_frame(&a);
+    CHECK(a.nds == 2);
+
+    /* Numbers still mean numbers, and a name that is a digit string is
+       never searched for: the two fixtures differ by a "2" in the middle
+       of the second, so `ds 2` must be dataset two either way. */
+    CHECK(sc_app_command(&a, "ds 2") == 0);
+    CHECK(a.cur == 1);
+    CHECK(sc_app_command(&a, "ds 1") == 0);
+    CHECK(a.cur == 0);
+
+    /* By a part of the name.  TMPFILE2 ends in "2.rvr" and TMPFILE does
+       not, which is the only thing telling them apart. */
+    CHECK(sc_app_command(&a, "ds interaction2") == 0);
+    CHECK(a.cur == 1);
+
+    /* A part both share is refused with the count rather than resolved. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "ds scintilla") == -1);
+    CHECK(strstr(a.status, "2") != NULL);
+    CHECK(a.cur == 1);
+
+    /* And a name that is nobody's is refused by name, not by a range. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "ds nosuchfile") == -1);
+    CHECK(strstr(a.status, "nosuchfile") != NULL);
+    CHECK(strstr(a.status, "between 1 and") == NULL);
+
+    /* Buffers, the same way, matched against what :ls shows. */
+    CHECK(sc_app_command(&a, "edit " TMPFILE3) == 0);
+    CHECK(a.nbufs == 2);
+    CHECK(sc_app_command(&a, "buffer 1") == 0);
+    CHECK(a.curbuf == 0);
+    CHECK(sc_app_command(&a, "buffer interaction3") == 0);
+    CHECK(a.curbuf == 1);
+
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "buffer nosuchbuffer") == -1);
+    CHECK(strstr(a.status, "nosuchbuffer") != NULL);
+    CHECK(a.curbuf == 1);
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+    remove(TMPFILE2);
+    remove(TMPFILE3);
 }
 
 static void test_what_follows_a_band(void)
@@ -17229,6 +17318,7 @@ void sc_tests_interaction(void)
     test_degenerate_geotransform();
     test_flat_raster_range();
     test_a_band_by_name();
+    test_a_dataset_and_a_buffer_by_name();
     test_what_follows_a_band();
     test_a_switch_under_a_swipe_names_the_pair();
     test_a_difference_names_its_own_range();

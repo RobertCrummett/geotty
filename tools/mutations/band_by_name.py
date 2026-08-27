@@ -20,24 +20,17 @@ means base and not filtered_base.  Ambiguity is said rather than resolved --
 And :info lists them, because a name is no use to somebody who cannot see
 it.  Naming the band on screen is what a reader wants while looking at it;
 finding a different one had no answer at all.
+
+The two that were here about exact-beating-prefix and about ambiguity have
+moved to pick_by_name.py, along with the matching itself: :ds and :buffer
+take a name the same way now, so the rule is one function and its mutations
+belong beside it rather than in three copies.
 """
 SOURCE = 'src/app/app.c'
 MUTATIONS = [
     ('a name refused again, with a range nobody asked about',
      "        else if (rest[0] < '0' || rest[0] > '9') {",
      "        else if (0) {"),
-
-    ('the prefix taken before the exact name, so base means filtered_base',
-     '        if (!*p && !*q) return i + 1;\n'
-     '    }\n'
-     '    for (i = 0; i < r->nbands; i++) {',
-     '        if (!*q) return i + 1;\n'
-     '    }\n'
-     '    for (i = 0; i < r->nbands; i++) {'),
-
-    ('an ambiguous prefix resolved to one of them instead of said',
-     '    if (n > 1) { *ambig = n; return 0; }',
-     '    if (n > 1) { *ambig = 0; return hit; }'),
 
     ('the refusal made silent about where the names are',
      '                    status(a, "no band called \\"%s\\"  (:i lists them)", rest);',

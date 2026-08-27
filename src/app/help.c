@@ -38,13 +38,14 @@ static const sc_cmd_doc CMDS[] = {
                             ":i"},
 {"next",  1, "",            "show the next open dataset",             ":n"},
 {"prev",  1, "",            "show the previous open dataset",         ":p"},
-{"ds",    1, "N",           "show dataset N, counting from one",      ":ds 2"},
+{"ds",    1, "N|NAME",      "show dataset N, or the one called NAME",
+                            ":ds 2"},
 {"open",  1, "FILE",        "open another dataset and show it",
                             ":o survey2.tif"},
 {"close", 2, "",            "close the one being shown",              ":cl"},
 {"edit",  1, "FILE",        "a new buffer from a file -- vim's :e",
                             ":e day2.rv"},
-{"buffer", 2, "N|next|prev", "switch buffer -- B flips  (:h buffers)",
+{"buffer", 2, "N|NAME|next|prev", "switch buffer -- B flips  (:h buffers)",
                             ":bu 2"},
 {"ls",    2, "",            "the buffer list",                        ":ls"},
 {"bdelete", 2, "[!]",       "close this buffer; ! discards its session",
@@ -572,8 +573,12 @@ static const sc_help_topic TOPICS[] = {
 "data, rather than inheriting the range of whatever was open before.  The\n"
 "last one cannot be closed -- :q is what leaves.\n"
 "\n"
-"tab moves to the next, shift-tab to the previous, and :ds N goes to one by\n"
-"number.  The view is shared and translated through each file's own\n"
+"tab moves to the next, shift-tab to the previous, and :ds goes to one by\n"
+"number or by name -- `:ds equiv_u` where two channels of a survey are\n"
+"eagle_rad_equiv_u and eagle_rad_equiv_th, since what tells two files\n"
+"apart is rarely at the front of the name.  Exactly first, then any\n"
+"unambiguous part of one, which is how :band and :buffer take a name\n"
+"too.  The view is shared and translated through each file's own\n"
 "geotransform on the way, so the next dataset arrives showing the same\n"
 "ground at the same scale -- which is what makes flipping between them a\n"
 "comparison rather than two separate pictures.\n"
@@ -1240,7 +1245,10 @@ static const sc_help_topic TOPICS[] = {
 "\n"
 "    :e FILE         a new buffer from a dataset or a session file\n"
 "    B               back to the buffer you were in; 2B is buffer 2\n"
-"    :bu 2           switch by number; :bu next and :bu prev walk\n"
+"    :bu 2           switch by number\n"
+"    :bu day2        or by name -- what :ls shows, which is the session\n"
+"                    it was written to, or the file in it\n"
+"    :bu next        :bu prev walks the other way\n"
 "    :ls             the list: what each buffer holds, its system,\n"
 "                    how many datasets.  % is this one, # the\n"
 "                    alternate, + has an unwritten session\n"
@@ -1622,10 +1630,12 @@ static const sc_help_topic TOPICS[] = {
 "`I` lists every channel, which is the answer to a database with two\n"
 "dozen of them: 22103_mag_a1.gdb opens on Line, its first five channels\n"
 "are navigation, and what anybody wants is final_mag, the twenty-\n"
-"fourth.  A name is matched exactly first and then as an unambiguous\n"
-"prefix, so `:band fin` reaches it, `:band base` means base and not\n"
-"filtered_base, and `:band micro` says how many it named rather than\n"
-"choosing one of them.\n"
+"fourth.  A name is matched exactly first and then as any unambiguous\n"
+"part of one, so `:band fin` reaches it, `:band base` means base and\n"
+"not filtered_base, and `:band mag` says it named six rather than\n"
+"choosing one of them.  Part rather than beginning because what tells\n"
+"two channels apart is usually in the middle: raw_mag against\n"
+"comp_mag.  :ds and :buffer take a name the same way.\n"
 "\n"
 "A database that cannot be drawn says which kind it is:\n"
 "\n"
