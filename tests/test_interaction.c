@@ -2419,6 +2419,47 @@ static void test_status_precedence(void)
     CHECK(len1 > 0.0);
     CHECK(fabs(len4 - 4.0 * len1) <= 1.0);
 
+    /* The count behind the statistics is a count of the line's own
+       samples, not of a ruler laid over it.
+     *
+       The statistics used to be taken at SC_PROFILE_MAX points whatever
+       the line was, so `n` counted points on a fixed two-thousand-point
+       ruler: a 387-sample line on a masked survey reported "387 samples
+       ... n=746".  Two counts of one line, disagreeing, the smaller one
+       first.  Neither was wrong alone and together they could not be
+       read.
+     *
+       The property is that n never exceeds the samples the line crosses,
+       plus the far end.  It may be fewer -- nodata is left out, and a
+       line running off the data keeps its length and stops gaining
+       readings, which is the useful half of saying both numbers. */
+    {
+        double  len = 0.0;
+        char    l2[640];
+        char   *at;
+
+        /* V clears a line that is already up rather than starting a
+           second one, so this asks for the mode instead of assuming the
+           key put it there -- the first version toggled the existing line
+           off, panned the view with 20l, and read a status with no
+           "-- LINE --" in it at all. */
+        if (a.mode != SC_MODE_LINE) keys(&a, "V");
+        CHECK(a.mode == SC_MODE_LINE);
+        keys(&a, "20l");
+        a.status[0] = 0;
+        status_text(&a, l2, (int)sizeof l2, 1, 0);
+        at = strstr(l2, "-- LINE --");
+        CHECK(at != NULL);
+        if (at) {
+            CHECK(sscanf(at + 10, "%lf samples", &len) == 1);
+            CHECK(len > 0.0);
+            if (a.vstats.n > (int)len + 1)
+                printf("  a %g-sample line reported n=%d\n",
+                       len, a.vstats.n);
+            CHECK(a.vstats.n <= (int)len + 1);
+        }
+    }
+
     /* A message outranks the selection.  `a` inside a region answers with
        what it stretched to, and that sentence is the news; replacing it with
        the region line loses the only report the key makes. */

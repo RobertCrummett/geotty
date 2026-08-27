@@ -3567,8 +3567,28 @@ static void region_measure(sc_app *a)
 
     if (a->mode == SC_MODE_LINE) {
         static float s[SC_PROFILE_MAX];
-        int n = line_samples(a, s, SC_PROFILE_MAX), i, got = 0;
+        /* One point per sample the line crosses, which is the number the
+           status line already says it is.
+         *
+           It used to ask for SC_PROFILE_MAX of them whatever the line was,
+           so `n` counted points on a fixed two-thousand-point ruler and
+           not readings.  On a masked survey that read
+           "387 samples ... n=746": two counts of one line, disagreeing,
+           with the smaller one first.  Neither was wrong on its own and
+           together they were unreadable.
+         *
+           The plot is unaffected -- draw_profile asks for one point per
+           screen column, which is what a plot wants and is a different
+           question from what the statistics are averaging. */
+        double dx = a->cur_x - a->anchor_x;
+        double dy = a->cur_y - a->anchor_y;
+        int want = (int)(sqrt(dx * dx + dy * dy) + 1.5);
+        int n, i, got = 0;
         double sum = 0.0;
+
+        if (want < 2) want = 2;
+        if (want > SC_PROFILE_MAX) want = SC_PROFILE_MAX;
+        n = line_samples(a, s, want);
 
         memset(&a->vstats, 0, sizeof a->vstats);
         for (i = 0; i < n; i++) {

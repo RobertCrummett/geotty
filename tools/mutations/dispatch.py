@@ -161,6 +161,15 @@ MUTATIONS = [
      '            else if (!vis)',
      '            else if (0)'),
 
+    # The count behind a line's statistics.  Taking SC_PROFILE_MAX points
+    # whatever the line is makes n a count of points on a fixed ruler
+    # rather than of readings -- "387 samples ... n=746", two counts of one
+    # line, disagreeing, the smaller one first.  It also made the mean
+    # depend on the zoom, because the oversampling did.
+    ('a line measured on a fixed ruler rather than on its own samples',
+     '        int want = (int)(sqrt(dx * dx + dy * dy) + 1.5);',
+     '        int want = SC_PROFILE_MAX;'),
+
     # "A command that is not a switch says what it is when asked with no
     # argument at all" -- the manual states that as a rule, and these two
     # did not follow it.  Both fell through to a bounds check and quoted
