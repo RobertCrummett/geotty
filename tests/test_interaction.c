@@ -1749,6 +1749,85 @@ static void test_flat_raster_range(void)
    through its own colours, and the readout answers for the side the cursor
    is on.  Both are checked here, because a fix that read the live set
    everywhere would take the swipe with it. */
+/* A switch under a swipe says which two it is now comparing.
+ *
+   With three or more datasets the swipe's pair is the current one and the
+   next, so tab changes it.  The line said only where you had moved to --
+   "2/3 eagle_rad_equiv_u.ers" -- while the picture had stopped being th
+   against u and become u against k.
+
+   Nothing else on screen carries it.  The swipe's status line names the
+   side the cursor is on, because that is where the value came from, so one
+   name is all it has room to mean; a difference needs none of this,
+   because its own line reads "u.ers - k.ers" and re-pairs with the switch.
+   :swipe, :swipe on and :swipe? all answer with the pair, so it could be
+   asked for -- it was only never volunteered.
+
+   The three cases are checked together because the guard has to tell them
+   apart: a swipe says the pair, a plain switch says one name, and a
+   difference is left alone. */
+static void test_a_switch_under_a_swipe_names_the_pair(void)
+{
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+
+    sc_test_group("a switch under a swipe names the pair");
+
+    write_ramp(TMPFILE, 256, 256);
+    write_ramp_at(TMPFILE2, 200, 200, 100000.0, 200000.0, 12.0);
+    write_ramp_at(TMPFILE3, 180, 180, 100000.0, 200000.0, 14.0);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE;
+    cfg.paths[1] = TMPFILE2;
+    cfg.paths[2] = TMPFILE3;
+    cfg.npaths = 3;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    draw_frame(&a);
+    CHECK(a.nds == 3);
+
+    /* A plain switch names one dataset and no pair. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "ds 2") == 0);
+    CHECK(strstr(a.status, TMPFILE2) != NULL);
+    CHECK(strstr(a.status, "|") == NULL);
+
+    /* Under a swipe it names both, and the second is the one the swipe
+       actually pairs with -- the next, wrapping. */
+    CHECK(sc_app_command(&a, "swipe on") == 0);
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "ds 1") == 0);
+    CHECK(strstr(a.status, TMPFILE) != NULL);
+    CHECK(strstr(a.status, TMPFILE2) != NULL);
+    CHECK(strstr(a.status, "|") != NULL);
+
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "ds 3") == 0);
+    CHECK(strstr(a.status, TMPFILE3) != NULL);
+    CHECK(strstr(a.status, TMPFILE) != NULL);   /* wraps to the first */
+    CHECK(strstr(a.status, TMPFILE2) == NULL);
+
+    /* A difference is left alone: its own line carries the pair. */
+    CHECK(sc_app_command(&a, "swipe off") == 0);
+    CHECK(sc_app_command(&a, "diff on") == 0);
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "ds 2") == 0);
+    CHECK(strstr(a.status, TMPFILE2) != NULL);
+    CHECK(strstr(a.status, "|") == NULL);
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+    remove(TMPFILE2);
+    remove(TMPFILE3);
+}
+
 static void test_a_difference_names_its_own_range(void)
 {
     sc_app_config cfg;
@@ -16922,6 +17001,7 @@ void sc_tests_interaction(void)
     test_colorbar_label_fit();
     test_degenerate_geotransform();
     test_flat_raster_range();
+    test_a_switch_under_a_swipe_names_the_pair();
     test_a_difference_names_its_own_range();
     test_a_new_buffer_has_a_view();
     test_a_coordinate_reads_like_a_coordinate();

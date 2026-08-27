@@ -772,6 +772,25 @@ static int switch_dataset(sc_app *a, int to)
         if (a->view.cx != cx || a->view.cy != cy)
             status(a, "%d/%d  %s -- it does not cover where you were",
                    a->cur + 1, a->nds, a->raster->name);
+        /* A switch under a swipe changes which two are being compared, and
+           saying only where you moved to leaves that unsaid.
+         *
+           With three or more open the pair is the current dataset and the
+           next: tab from 1 swipes 2 against 3, and the line said "2/3
+           eagle_rad_equiv_u.ers" while the picture had stopped being
+           th against u and become u against k.  Nothing else on screen
+           carries it -- the swipe's status line names the side the cursor
+           is on, because that is where the value came from, so one name is
+           all it has room to mean.  :swipe, :swipe on and :swipe? all
+           answer with the pair, so it could be asked for; it was only
+           never volunteered.
+
+           A difference needs none of this: its own line reads "u.ers -
+           k.ers" and re-pairs with the switch, so the pair is on screen
+           for as long as it lasts. */
+        else if (a->swipe && a->nds > 1)
+            status(a, "%d/%d  %s | %s", a->cur + 1, a->nds,
+                   a->raster->name, a->ds[swipe_other(a)].raster->name);
         else
             status(a, "%d/%d  %s", a->cur + 1, a->nds, a->raster->name);
     }
