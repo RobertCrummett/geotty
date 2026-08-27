@@ -11487,6 +11487,30 @@ static void test_switch_grammar(void)
         sc_session_text(&a, &t);
         CHECK(strstr((char *)t.data, "border off") == NULL);
 
+        /* And the selection is in the session now, which it could not be
+           until :region took coordinates.  Written as the command that
+           rebuilds it, so the round trip is the text agreeing with itself
+           as well as the box coming back. */
+        CHECK(sc_app_command(&a, "region 101000 199000 103000 197500") == 0);
+        sc_buf_clear(&t);
+        sc_session_text(&a, &t);
+        if (!strstr((char *)t.data, "region 101000"))
+            printf("  the session lost the selection:\n%s",
+                   (char *)t.data);
+        CHECK(strstr((char *)t.data, "region 101000") != NULL);
+        CHECK(sc_app_command(&a, "line 101000 199000 103000 197500") == 0);
+        sc_buf_clear(&t);
+        sc_session_text(&a, &t);
+        CHECK(strstr((char *)t.data, "line 101000") != NULL);
+        CHECK(strstr((char *)t.data, "region 101000") == NULL);
+        /* And nothing at all when nothing is selected, or every session
+           gains a box nobody drew. */
+        CHECK(sc_app_command(&a, "line off") == 0);
+        sc_buf_clear(&t);
+        sc_session_text(&a, &t);
+        CHECK(strstr((char *)t.data, "region 1") == NULL);
+        CHECK(strstr((char *)t.data, "line 1") == NULL);
+
         /* A setting outlives its overlay being turned off.
          *
            `grid off` keeps the spacing -- ask :grid after one and it still
@@ -12543,6 +12567,34 @@ static void test_language(void)
     CHECK(memmem_ascii(a.help.data, a.help.len, "1:2"));   /* and the zoom */
     keys(&a, "q");
     CHECK(a.panel == SC_PANEL_NONE);
+
+    /* Two corners, so a selection can be said as well as drawn -- which is
+       what lets a session carry one.
+     *
+       CLAUDE.md recorded the reason it could not: ":region takes no
+       coordinates, so there is no command for the file to carry."  The
+       geometry is checked rather than the mode alone: a box 200 by 150
+       samples of 10 m is 2 x 1.5 km, and the line across it is 2.5 km,
+       which is the 3-4-5 triangle and not a number that could come out
+       right by accident. */
+    CHECK(sc_app_command(&a, "region 101000 199000 103000 197500") == 0);
+    CHECK(a.mode == SC_MODE_REGION);
+    {
+        double x0, y0, x1, y1;
+
+        region_box(&a, &x0, &y0, &x1, &y1);
+        CHECK_NEAR(x1 - x0, 200.0, 1e-6);      /* 2000 m of 10 m samples */
+        CHECK_NEAR(y1 - y0, 150.0, 1e-6);
+    }
+    CHECK(sc_app_command(&a, "line 101000 199000 103000 197500") == 0);
+    CHECK(a.mode == SC_MODE_LINE);
+    CHECK(sc_app_command(&a, "line off") == 0);
+    CHECK(!SC_SELECTING(&a));
+    /* And the older spellings still mean what they meant. */
+    CHECK(sc_app_command(&a, "region off") == 0);
+    CHECK(sc_app_command(&a, "region sideways") == -1);
+    CHECK(sc_app_command(&a, "region 1 2 3") == -1);   /* three is not two
+                                                          corners */
 
     /* :region is v. */
     CHECK(!SC_SELECTING(&a));

@@ -102,7 +102,7 @@ static const sc_cmd_doc CMDS[] = {
 {"hist",  2, "[on|off]",    "the distribution of what is on screen",  ":hist"},
 {"band",  3, "N|next|prev", "band of a multi-band file -- Ctrl-N, Ctrl-P",
                             ":ban next"},
-{"line",  2, "[on|off]",    "the selection line -- V   (:h region)",
+{"line",  2, "[on|off|X0 Y0 X1 Y1]", "the selection line -- V  (:h region)",
                             ":li on"},
 {"log",   1, "[FILE]",      "where diagnostics go, or start writing them",
                             ":log rv.log"},
@@ -128,7 +128,8 @@ static const sc_cmd_doc CMDS[] = {
 {"mark",  1, "KEY",        "set a mark here -- m{key}",      ":m a"},
 {"jump",  1, "KEY",        "go to a mark -- '{key}",         ":j a"},
 {"marks", 5, "",           "where the marks are",            ":marks"},
-{"region", 2, "[on|off]",  "the selection box -- v",         ":re on"},
+{"region", 2, "[on|off|X0 Y0 X1 Y1]", "the selection box -- v",
+                            ":re 500000 7000000 520000 6980000"},
 {"probe", 3, "centre|COL ROW", "where the value readout points -- x",
                             ":pro 2048 1024"},
 };
@@ -1021,6 +1022,17 @@ static const sc_help_topic TOPICS[] = {
 "samples with n=141 is a line two thirds of which is off the survey.\n"
 "\n"
 "Nodata is left out of every number.\n"
+"\n"
+"A selection can be said as well as drawn, which is what lets a session\n"
+"carry one:\n"
+"\n"
+"    :region 500000 7000000 520000 6980000    two corners\n"
+"    :region 27.3S 147.3E 27.1S 147.6E        or two positions\n"
+"    :line   500000 7000000 520000 6980000    the same for a line\n"
+"\n"
+"The same two spellings :goto takes, so a position read off one screen\n"
+"pastes into another.  :w writes whichever is up, and reopening the\n"
+"session brings the box back with its statistics.\n"
 "\n"
 "Both readouts are the status line, so a program can have them without\n"
 "a terminal: set the selection up with --keys and ask for it.\n"

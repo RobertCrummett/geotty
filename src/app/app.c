@@ -935,6 +935,53 @@ static int parse_double(const char *s, double *out)
     return 0;
 }
 
+/* Four numbers, or two positions in degrees, as :goto spells one.
+ *
+ * Returns 0 when `rest` is a pair of corners and -1 when it is anything else
+ * -- including "on" and "off", which the caller goes on to handle.  Degrees
+ * are recognised the way :goto recognises them, by their hemisphere letters,
+ * so what the readout prints can be pasted back in. */
+static int corners_of(sc_app *a, const char *rest,
+                      double *x0, double *y0, double *x1, double *y1)
+{
+    char        buf[256];
+    const char *tok[8];
+    int         n = 0;
+    char       *p;
+
+    if (!rest || !*rest) return -1;
+    snprintf(buf, sizeof buf, "%s", rest);
+    for (p = buf; *p; ) {
+        while (*p == ' ' || *p == ',' || *p == '	') *p++ = 0;
+        if (!*p) break;
+        if (n < 8) tok[n++] = p;
+        while (*p && *p != ' ' && *p != ',' && *p != '	') p++;
+    }
+    if (n != 4) return -1;
+
+    /* Two positions in degrees: "27.3S 147.3E 27.1S 147.6E". */
+    {
+        char one[128], two[128];
+        double lon, lat;
+
+        snprintf(one, sizeof one, "%s %s", tok[0], tok[1]);
+        snprintf(two, sizeof two, "%s %s", tok[2], tok[3]);
+        if (sc_proj_parse_lonlat(one, &lon, &lat) == 0) {
+            if (sc_proj_from_lonlat(&a->proj, lon, lat, x0, y0) != 0)
+                return -1;
+            if (sc_proj_parse_lonlat(two, &lon, &lat) != 0 ||
+                sc_proj_from_lonlat(&a->proj, lon, lat, x1, y1) != 0)
+                return -1;
+            return 0;
+        }
+    }
+    if (parse_double(tok[0], x0) != 0 || parse_double(tok[1], y0) != 0 ||
+        parse_double(tok[2], x1) != 0 || parse_double(tok[3], y1) != 0)
+        return -1;
+    return 0;
+}
+
+
 /* One or two numbers from a command's argument, neither of them a NaN
    nor an infinity.  Returns how many were read, or -1 if either is not a
    real number -- which every caller already treats as "say the usage and
@@ -2473,7 +2520,42 @@ static int cmd_select(sc_app *a, const char *verb, const char *rest)
     if (strcmp(verb, "region") == 0 || strcmp(verb, "line") == 0) {
         int as_line = verb[0] == 'l';
         sc_mode want_mode = as_line ? SC_MODE_LINE : SC_MODE_REGION;
-        int     want = on_off(a, rest, a->mode == want_mode);
+        int     want;
+
+        /* Two corners, so a selection can be said as well as drawn.
+         *
+           Until this there was no form of the command that carried
+           coordinates, and that is the whole reason a selection could not
+           be written to a session: every other line of a session file is a
+           command, and there was no command to write.  You could box an
+           anomaly, write the session, come back, and the box was gone.
+
+           The same two spellings :goto takes, for the same reason -- a
+           position read off one screen pastes into another. */
+        {
+            double x0, y0, x1, y1, rx0, ry0, rx1, ry1;
+
+            if (corners_of(a, rest, &x0, &y0, &x1, &y1) == 0) {
+                sc_geotransform inv;
+
+                if (sc_gt_invert(&a->raster->gt, &inv) != 0) {
+                    status(a, "geotransform is not invertible");
+                    return -1;
+                }
+                sc_gt_apply(&inv, x0, y0, &rx0, &ry0);
+                sc_gt_apply(&inv, x1, y1, &rx1, &ry1);
+                a->anchor_x = rx0; a->anchor_y = ry0;
+                a->cur_x    = rx1; a->cur_y    = ry1;
+                a->mode = want_mode;
+                region_measure(a);
+                a->dirty = 1;
+                status(a, "%s from %.6g %.6g to %.6g %.6g",
+                       verb, x0, y0, x1, y1);
+                return 0;
+            }
+        }
+
+        want = on_off(a, rest, a->mode == want_mode);
 
         if (want < 0) { status(a, "%s on | off", verb); return -1; }
 

@@ -266,6 +266,26 @@ void sc_session_text(sc_app *a, sc_buf *out)
         sc_buf_printf(out, "probe %.17g %.17g\n", col, row);
     }
 
+    /* The selection, as the two corners that rebuild it.
+     *
+       This could not be written until :region and :line took coordinates,
+       which is exactly what CLAUDE.md recorded as the reason: "it cannot be
+       as things stand: :region takes no coordinates, so there is no command
+       for the file to carry."  Now there is one, so a box drawn round an
+       anomaly survives being written and reopened, with its statistics.
+
+       In the file's own units through its own transform, like goto, so the
+       line reads the same way as every other position in here. */
+    if (a->mode == SC_MODE_REGION || a->mode == SC_MODE_LINE) {
+        double ax, ay, cx, cy;
+
+        sc_gt_apply(&a->raster->gt, a->anchor_x, a->anchor_y, &ax, &ay);
+        sc_gt_apply(&a->raster->gt, a->cur_x, a->cur_y, &cx, &cy);
+        sc_buf_printf(out, "%s %.17g %.17g %.17g %.17g\n",
+                      a->mode == SC_MODE_LINE ? "line" : "region",
+                      ax, ay, cx, cy);
+    }
+
     /* A fitted view is written as its intent, not its number.  The number
        is samples per screen pixel, which depends on the window and the
        terminal's cell -- so a session written at fit and reloaded in a
