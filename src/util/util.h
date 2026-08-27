@@ -62,6 +62,11 @@ void sc_human_bytes(char *out, size_t outsz, double n);
    comes out is always shorter than the limit and never longer. */
 void sc_utf8_copy(char *out, size_t outsz, const char *s, size_t n);
 
+/* The same, for a string that ends where it says it does.  Five readers
+   copy a basename into a fixed field this way and a survey's name is the
+   one piece of text in this program that a user chose. */
+void sc_utf8_copy_str(char *out, size_t outsz, const char *s);
+
 /* Growable byte buffer, used for building escape-sequence output. */
 typedef struct {
     char  *data;

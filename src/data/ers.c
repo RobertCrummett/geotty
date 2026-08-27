@@ -882,7 +882,7 @@ static void fill_raster(sc_raster *r, ers_impl *im, const hdr *hd,
     /* The whole path as well as the basename: the name is for the status
        line and the path is what opens the file a second time, which is what
        reloading a rewritten file needs. */
-    snprintf(r->name, sizeof r->name, "%s", sc_path_basename(path));
+    sc_utf8_copy_str(r->name, sizeof r->name, sc_path_basename(path));
     snprintf(r->path, sizeof r->path, "%s", path);
 
     /* The channel names travel with the raster rather than with the header,

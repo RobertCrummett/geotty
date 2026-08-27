@@ -194,7 +194,7 @@ sc_raster *sc_rvr_open(const char *path, char *err, int errsz)
     /* The whole path as well as the basename: the name is for the status
        line and the path is what opens the file a second time, which is what
        reloading a rewritten file needs. */
-    snprintf(r->name, sizeof r->name, "%s", sc_path_basename(path));
+    sc_utf8_copy_str(r->name, sizeof r->name, sc_path_basename(path));
     snprintf(r->path, sizeof r->path, "%s", path);
 
     if (r->width <= 0 || r->height <= 0 || r->tile_w <= 0 || r->tile_h <= 0 ||

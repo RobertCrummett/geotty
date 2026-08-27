@@ -214,6 +214,44 @@ static void test_utf8_copy(void)
         CHECK(b[0] == 0);
     }
 
+    /* And a buffer with room for nothing at all, which is a different
+       thing and was not checked here until a mutation said so.  outsz is
+       unsigned, so `outsz - 1` on zero is SIZE_MAX, `n > SIZE_MAX` is
+       false, and without the guard nothing clamps -- the copy writes the
+       whole source into a buffer that has no bytes.  The sentinel is four
+       long so that the mutation overruns into room the test owns rather
+       than into somebody else's. */
+    {
+        char guard[4];
+
+        memcpy(guard, "ZZZ", 4);
+        sc_utf8_copy(guard, 0, "abc", 3);
+        CHECK(strcmp(guard, "ZZZ") == 0);
+    }
+
+    /* The other end of it: a name copied from a path.  Five readers do
+       this and a survey's name is the one piece of text in the program
+       that a user chose.  Measured before the fix, from the bytes rv wrote
+       to a pipe: a 135-byte basename with an accent straddling byte 127
+       reached the status line as "...aaaa\xc3", a lead byte with nothing
+       after it. */
+    {
+        char nm[16];
+
+        /* Sixteen bytes into fifteen, with the accent straddling the
+           cut: fourteen ASCII, then two bytes of one character.  The
+           whole character goes.  A first version put the accent one byte
+           earlier, where it fits and is rightly kept -- which the suite
+           said so plainly that the arithmetic was easier to read off the
+           failure than off the source. */
+        sc_utf8_copy_str(nm, sizeof nm, "abcdefghijklmn\xc3\xa9x");
+        CHECK(strcmp(nm, "abcdefghijklmn") == 0);
+        sc_utf8_copy_str(nm, sizeof nm, "short");
+        CHECK(strcmp(nm, "short") == 0);
+        sc_utf8_copy_str(nm, sizeof nm, NULL);
+        CHECK(nm[0] == 0);
+    }
+
     /* Whatever comes out is valid UTF-8, which is the property the rest of
        this is about.  Checked at every length a cut can land on. */
     {

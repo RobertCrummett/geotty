@@ -250,7 +250,7 @@ sc_raster *sc_vector_as_raster(sc_vector *v, const char *path,
     r->has_range = 1;
     r->vmin = v->fmin[v->field];
     r->vmax = v->fmax[v->field];
-    snprintf(r->name, sizeof r->name, "%s", sc_path_basename(path));
+    sc_utf8_copy_str(r->name, sizeof r->name, sc_path_basename(path));
     snprintf(r->path, sizeof r->path, "%s", path);
     snprintf(r->detail, sizeof r->detail, "%s", v->detail);
     r->ops = &VECTOR_OPS;

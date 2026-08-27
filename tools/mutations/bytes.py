@@ -41,4 +41,13 @@ MUTATIONS = [
     ('a buffer with room for nothing written to anyway',
      '    if (!out || outsz == 0) return;',
      '    if (!out) return;'),
+
+    # The five readers that put a survey's name into a fixed field.  A
+    # long name with an accent straddling the edge reached the status line
+    # as a lead byte with nothing after it -- and unlike the column names,
+    # this one has always been reachable: accented paths are a thing this
+    # program went to trouble to support.
+    ('a dataset name cut by bytes again',
+     '    sc_utf8_copy(out, outsz, s, s ? strlen(s) : 0);',
+     '    snprintf(out, outsz, "%s", s ? s : "");'),
 ]

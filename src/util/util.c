@@ -183,6 +183,11 @@ void sc_utf8_copy(char *out, size_t outsz, const char *s, size_t n)
     out[n] = 0;
 }
 
+void sc_utf8_copy_str(char *out, size_t outsz, const char *s)
+{
+    sc_utf8_copy(out, outsz, s, s ? strlen(s) : 0);
+}
+
 void sc_human_bytes(char *out, size_t outsz, double n)
 {
     if (n >= 1024.0 * 1024.0 * 1024.0)
