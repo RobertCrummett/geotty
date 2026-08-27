@@ -1735,10 +1735,6 @@ static void draw_marks(sc_app *a, const float *vals)
         }
         /* Recorded rather than announced.  A message repeated every frame
            cannot be read and buries whatever else the status line had to
-           say; a field that is present while the condition is and gone when
-           it is not says the same thing and stops saying it by itself. */
-        /* Recorded rather than announced.  A message repeated every frame
-           cannot be read and buries whatever else the status line had to
            say; a field that is present while the condition is and gone
            when it is not says the same thing and stops saying it by
            itself.  Two conditions now, and they want different words: too

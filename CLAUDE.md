@@ -206,8 +206,12 @@ real use.
    million readings and independent of the window. A million-station
    survey pans at half resolution however small the window. A spatial
    index is the fix if one is ever wanted.
-4. **Contours cost 27 to 70 ms of a 1600x1000 frame** depending on the
-   interval, against 99 ms for the same frame without them.
+4. **Contours cost 6.8 to 6.9 ms of a 1600x1000 frame**, against 8.8 ms
+   for the same frame without them, on `data/survey.rvr` at ten pixels per
+   sample. Almost all of it is the min-max scan over every pixel, so the
+   interval barely matters. `rvbench --contour N` measures it; the figures
+   that stood here before -- 27 to 70 ms against 99 -- named a survey that
+   is not in the tree and could not be re-run.
 5. **A delimited-text file whose columns are genuinely ambiguous cannot be
    corrected.** Every file in `data/` is read correctly and it took forty
    readings on two lines to break it.

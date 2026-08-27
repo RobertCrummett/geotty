@@ -6,6 +6,7 @@
  * something else.
  */
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,6 +15,7 @@
 #include "data/tilecache.h"
 #include "platform/platform.h"
 #include "render/hillshade.h"
+#include "render/overlay.h"
 #include "render/render.h"
 #include "terminal/gfx.h"
 #include "terminal/term.h"
@@ -42,6 +44,9 @@ static const char USAGE[] =
     "                  the tiles and a gradient per pixel -- off by default\n"
     "                  and the reason this option exists is that it is not\n"
     "                  free\n"
+    "  --contour N     contours every N, timed separately.  The cost in\n"
+    "                  overlay.h could not be re-measured with anything\n"
+    "                  in the tree, which is what this is for\n"
     "  --border        draw the line round the data and its holes, timed\n"
     "                  separately -- it probes up to fourteen neighbours\n"
     "                  per empty pixel, so what it costs follows how much\n"
@@ -112,6 +117,9 @@ int main(int argc, char **argv)
     uint64_t shade_total = 0;
     int      border = 0;         /* the line round the data; see --border */
     uint64_t border_total = 0;
+    double   contour = 0.0;      /* interval between lines; 0 is off       */
+    uint64_t contour_total = 0;
+    int      contour_levels = 0;
     /* Not a colour anywhere else either: every colormap here is built to
        read against a dark background and none of them ends white. */
     static const uint8_t WHITE[3] = { 255, 255, 255 };
@@ -145,6 +153,8 @@ int main(int argc, char **argv)
         }
         else if (strcmp(a, "--pan") == 0) pan = 1;
         else if (strcmp(a, "--border") == 0) border = 1;
+        else if (strcmp(a, "--contour") == 0 && i + 1 < argc)
+            contour = atof(argv[++i]);
         else if (strcmp(a, "--auto") == 0) autorange = 1;
         else if (strcmp(a, "--hillshade") == 0) {
             shade = 1;
@@ -250,6 +260,10 @@ int main(int argc, char **argv)
 
     /* The shading needs a value per framebuffer pixel and a lit fraction per
        framebuffer pixel, which is what the viewer allocates too. */
+    /* The contours want the same value-per-pixel field the shading does,
+       and only one of the two need allocate it. */
+    if (contour > 0.0 && !shade)
+        vals = sc_xmalloc((size_t)w * h * sizeof *vals);
     if (shade) {
         vals = sc_xmalloc((size_t)w * h * sizeof *vals);
         shbuf = sc_xmalloc((size_t)w * h * sizeof *shbuf);
@@ -315,6 +329,36 @@ int main(int argc, char **argv)
             sc_render_outline(&img, WHITE);
             border_total += sc_time_ns() - b0;
         }
+        /* Timed inside the frame and separately, for the same reason the
+           border and the shading are.  The min-max scan over every pixel is
+           part of what the lines cost and is counted; reading the values is
+           counted only when the shading has not already paid for them, so
+           the number answers "what do the contours add to this picture".
+
+           The lattice is filled the way draw_marks fills it -- the overlay
+           marches samples and cannot ask a view for them, so the step and
+           the first sample centre are handed over.  pixel_scale is 1: this
+           is not a coarse frame. */
+        if (contour > 0.0) {
+            sc_contour_opts co;
+            uint64_t        c0;
+            double          col, row;
+
+            memset(&co, 0, sizeof co);
+            co.interval = contour;
+            co.stepx = v.scale > 0.0 ? 1.0 / v.scale : 0.0;
+            co.stepy = sc_view_scale_y(&v) > 0.0
+                     ? 1.0 / sc_view_scale_y(&v) : 0.0;
+            sc_view_to_raster(&v, 0.0, 0.0, &col, &row);
+            sc_view_to_screen(&v, floor(col) + 0.5, floor(row) + 0.5,
+                              &co.ox, &co.oy);
+            co.pixel_scale = 1.0;
+
+            c0 = sc_time_ns();
+            if (!shade) sc_render_values(vals, NULL, w, h, c, r, &v);
+            contour_levels = sc_draw_contours(&img, vals, &co);
+            contour_total += sc_time_ns() - c0;
+        }
         if (shade) {
             uint64_t s0 = sc_time_ns();
 
@@ -339,6 +383,12 @@ int main(int argc, char **argv)
     if (border)
         printf("  of which the border: %.2f ms a frame\n",
                (double)border_total / frames / 1e6);
+    if (contour > 0.0)
+        printf("  of which contours every %g: %.2f ms a frame, %s\n",
+               contour, (double)contour_total / frames / 1e6,
+               contour_levels == -1 ? "refused, interval too fine"
+               : contour_levels == -2 ? "refused, too far out to draw"
+               : "drawn");
     printf("cold first frame: %.2f ms to something on screen, "
            "%.2f ms to fully resolved  (%d workers)\n",
            (double)first_nowait / 1e6, (double)first / 1e6, workers);

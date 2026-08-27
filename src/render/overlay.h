@@ -109,12 +109,25 @@ enum { SC_CONTOUR_MAX = 400 };
  * show those lines, so drawing them anyway would be the wrong answer to a
  * flicker.
  *
- * Cost, on a 1600x1000 frame at ten pixels per sample over a magnetic
- * survey: 27 ms with almost no lines to draw, 55 ms at an interval of a
- * hundred, 70 ms at fifty, against 99 ms for the same frame with the
- * contours off.  The floor is the min-max scan over every pixel, which
- * the pixel-marching version paid too; the rest follows the number of
- * levels, as it should.
+ * Cost, and the command that produces it -- rvbench grew --contour so that
+ * this paragraph could be re-run rather than believed:
+ *
+ *     build\rvbench.exe --size 1600x1000 --zoom 0.1 --frames 20 \
+ *                       --contour 50 data\survey.rvr
+ *
+ * On data/survey.rvr at ten pixels per sample: the frame is 8.8 ms with
+ * the contours off, and the lines add 6.8 ms at an interval of a hundred,
+ * 6.9 ms at fifty, 6.9 ms at ten.  The floor is the min-max scan over
+ * every pixel, which the pixel-marching version paid too, and it is most
+ * of the cost -- tightening the interval from a hundred to ten adds a
+ * tenth of a millisecond, because the levels are cheap next to the scan.
+ *
+ * The figures here before this said 27, 55 and 70 ms against a 99 ms
+ * frame, measured "over a magnetic survey".  There is no such file in the
+ * tree, and the baseline alone is eleven times what the same frame size
+ * and zoom measure here, so the difference is the dataset or the machine
+ * rather than these lines.  They are not reproducible from what was
+ * written down, which is the whole reason the command is above.
  *
  * The lines are not a fixed colour.  A contour has to be visible over
  * whatever is underneath it, and no single tone is: black vanishes into the
