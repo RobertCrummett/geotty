@@ -1627,6 +1627,76 @@ static void test_flat_raster_range(void)
    K hidden.  The picture was the magnetic and the line read "= 1.17395
    [0.9516,1.981] cet-l4": a potassium value and a potassium ramp over a
    magnetic map, with nothing to say so. */
+/* What a selection's count means, and when it can be trusted.
+ *
+   The region topic says it: "one for each sample the selection covers at
+   the level it is read from.  The size beside it is in level-0 samples,
+   so a much smaller count is a zoomed-out view rather than missing data."
+   True, and it had no check.
+
+   This nearly went the other way.  Measured on eagle_residualmag.ers, a
+   2211-sample transect read n=1651 at 1:4, 1:1 and 4:1 alike, and a 50x50
+   box read 2500 at all three -- which looks exactly like a count that does
+   not move with the view, and the sentence above looks stale beside it.
+   It is not: those grids have no overviews, so there is one level to read
+   from and nothing for the zoom to change.  The fixture here has levels
+   and the count does move.  A file with no pyramids is the one kind where
+   the rule cannot bite, and measuring on it alone proves the opposite of
+   what it seems to.
+
+   So: full at 1:1 and zoomed in, fewer zoomed out, and never nothing. */
+static void test_what_a_selection_counts(void)
+{
+    sc_app a;
+    int    at11, atin, atout;
+
+    sc_test_group("what a selection's count means at each zoom");
+
+    write_ramp(TMPFILE, 256, 256);
+    if (open_app(&a) != 0) return;
+
+    /* 10 m cells at (100000, 200000): 50 by 50 samples, well inside. */
+    CHECK(sc_app_command(&a, "zoom 1") == 0);
+    CHECK(sc_app_command(&a, "region 100100 199900 100600 199400") == 0);
+    sc_app_render(&a);
+    at11 = a.vstats.n;
+    CHECK(at11 == 50 * 50);                 /* the area, exactly */
+
+    CHECK(sc_app_command(&a, "zoom 0.25") == 0);   /* four pixels a sample */
+    sc_app_render(&a);
+    atin = a.vstats.n;
+    CHECK(atin == at11);                    /* zooming in cannot add data */
+
+    CHECK(sc_app_command(&a, "zoom 4") == 0);      /* four samples a pixel */
+    sc_app_render(&a);
+    atout = a.vstats.n;
+    CHECK(atout < at11);                    /* a coarser level, fewer read */
+    CHECK(atout > 0);                       /* but a count, not nothing */
+    keys(&a, "\x1b");
+
+    /* And the same for a line, which counts along one dimension: 50
+       samples long touches 51 of them, the way N fence panels need N+1
+       posts -- which is the topic's own sentence and its own analogy. */
+    CHECK(sc_app_command(&a, "zoom 1") == 0);
+    CHECK(sc_app_command(&a, "line 100100 199900 100600 199900") == 0);
+    sc_app_render(&a);
+    at11 = a.vstats.n;
+    CHECK(at11 == 51);
+
+    CHECK(sc_app_command(&a, "zoom 0.25") == 0);
+    sc_app_render(&a);
+    CHECK(a.vstats.n == at11);
+
+    CHECK(sc_app_command(&a, "zoom 4") == 0);
+    sc_app_render(&a);
+    CHECK(a.vstats.n < at11);
+    CHECK(a.vstats.n > 0);
+    keys(&a, "\x1b");
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_a_hidden_layer_says_it_is_hidden(void)
 {
     sc_app_config cfg;
@@ -16276,6 +16346,7 @@ void sc_tests_interaction(void)
     test_colorbar_label_fit();
     test_degenerate_geotransform();
     test_flat_raster_range();
+    test_what_a_selection_counts();
     test_a_hidden_layer_says_it_is_hidden();
     test_a_panel_is_not_in_the_picture();
     test_a_composite_option_that_cannot_apply_says_so();

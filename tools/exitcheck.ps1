@@ -285,6 +285,33 @@ if ($topic -match "(?s)spelled the older way:(.*?)\.\s") {
     $fails++; $ran++
 }
 
+# A selection's count is read at the level the view is on, so it drops as
+# you zoom out -- which the region topic says, and which makes a short count
+# ambiguous.  Unless the file has no overviews: then there is one level to
+# read from, nothing for the zoom to change, and a short count is missing
+# data.  That distinction was nearly written the other way round, from a
+# measurement taken only on files without overviews.
+$az = "data\arizona\AZ_SE_ternary.tif"
+if (Test-Path $az) {
+    Write-Host ""
+    Write-Host "a count that cannot drop, because there is no coarser level"
+    $sel = "region 500000 3600000 505000 3595000"
+    $a = (& $Rv $az "--size" "700x550" "--cmd" "zoom 1|$sel" `
+              "--print" "status" 2>$null | Out-String)
+    $b = (& $Rv $az "--size" "700x550" "--cmd" "zoom 8|$sel" `
+              "--print" "status" 2>$null | Out-String)
+    $na = if ($a -match "n=(\d+)") { $matches[1] } else { "" }
+    $nb = if ($b -match "n=(\d+)") { $matches[1] } else { "" }
+    $script:ran++
+    if ($na -ne "" -and $na -eq $nb) {
+        Write-Host ("  ok    the same count at 1:1 and zoomed out (n=$na)")
+    } else {
+        Write-Host ("  FAIL  the same count at 1:1 and zoomed out") -f Red
+        Write-Host ("        1:1 said n=$na, zoomed out said n=$nb")
+        $script:fails++
+    }
+}
+
 Write-Host ""
 if ($fails -gt 0) {
     Write-Host ("$fails of $ran checks wrong") -ForegroundColor Red
