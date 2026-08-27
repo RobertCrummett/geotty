@@ -41,7 +41,13 @@
  * Shared by the difference and the ternary composite so that a window which
  * grew while one of them was off still finds room when the other is turned
  * on.  They are never both on, so three buffers is the most that is ever
- * needed at once. */
+ * needed at once.
+ *
+ * That last sentence is an assumption about app.c holding here in draw.c,
+ * and for a long time nothing checked it -- the swipe, difference and
+ * ternary tests each drove one mode alone.  It is checked now, by
+ * test_composites_are_exclusive, which is the test to look at if this
+ * ever needs a fourth buffer. */
 static void ensure_channels(sc_app *a, size_t n)
 {
     if (n <= a->dcap && a->dbuf && a->dtmp && a->tbuf && a->dcov) return;

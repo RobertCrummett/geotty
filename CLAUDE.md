@@ -85,37 +85,38 @@ what went, in the commit, with the measurement that justified it.
 
 ## Where things stand
 
-Written 26 August 2026, at `5bff22d`, at the end of a long day's work on
-top of the full-tree review two entries ago. Re-measure rather than trust
-it; every number came from a command that can be run again, and the
-previous entry went stale inside the same afternoon.
+Written 26 August 2026, at `6857855`, after a day spent almost entirely on
+verifying what the day before had built rather than on building anything
+new. Nine defects closed, no features. Re-measure rather than trust it;
+every number came from a command that can be run again, and two entries
+ago this one went stale inside the same afternoon.
 
 ### Size
 
-    src        32,018 lines in 77 files      tests     26,098
-    docs        8,978                        tools      6,843
+Counted with `cat $(git ls-files DIR) | wc -l`. That is not the method the
+entry two back used -- its `docs` figure is not comparable with this one.
 
-    app/       12,741   data/     8,239   render/   3,977
+    src        32,223 lines in 77 files      tests     26,632
+    docs        7,607                        tools      8,977
+
+    app/       12,946   data/     8,239   render/   3,977
     terminal/   2,330   util/     1,813   platform/ 1,047
     geo/          889   ui/         360
 
-`app/` is still growing and still the phase's own target. Everything added
-to it was asked for -- sessions, buffers, layers, layer mode, path
-completion, the switch grammar, a caret on the command line -- which is an
-explanation and not an excuse. Shrinking it is not done.
+`app/` grew by about two hundred lines today, and it is still the phase's
+own target. All of that is guards and answers -- a refusal that does not
+throw the picture away first, a bare command that says what it is -- which
+is an explanation and not an excuse. Shrinking it has not been started.
 
 ### What passes
 
-    build\tests.exe                317,998 checks, 0 failures
-    tools\check.ps1 -Asan          all 20 checks pass
+    build\tests.exe                318,265 checks, 0 failures
+    tools\check.ps1                all 19 checks pass
 
-364 commits. 326 mutations in 48 files, every one matching its source and
-every one either caught or recorded as an expected survivor with its
-reason.
-
-MSVC now fails on C4013 (`/we4013`), the implicit declaration gcc has
-always called an error. Twice in one day a test called a function without
-its header and only the second build noticed; the first build notices now.
+373 commits. 340 mutations in 48 files, every one matching its source, and
+every file touched today was *run* rather than read. That distinction is
+the first of the two patterns below, and it cost six false verdicts to
+learn.
 
 ### What it reads, and on what
 
@@ -149,27 +150,49 @@ to draw in none of the three terminals and removed.
 the format readers, the text-mosaic encoder, and the documentation-checking
 tools.
 
-**A day old and therefore least proven.** Sessions, buffers, stacked
-layers, layer mode, path completion, the switch grammar (`:nobar`,
-`:bar?`), the border switch, the command-line caret, and contours as
-interpolated curves. Each is held by tests whose mutations are caught, and
-none has been through a week of real use.
+**Two days old and therefore least proven.** Sessions, buffers, stacked
+layers, layer mode, path completion, the switch grammar, the border
+switch, the command-line caret, and contours as interpolated curves. Every
+one of them was the source of at least one defect closed below, which is
+what a day of looking at them was for; none has been through a week of
+real use.
 
-**Closed since the last entry.**
+**Closed since the last entry**, in the order they were found.
 
-- Contours stopped half a sample short of every edge -- and this file had
-  recorded that as a property of marching samples rather than as a fault,
-  with a test asserting it. It was neither. Reported with a photograph at
-  sixty-two to one.
-- The border walk cost 39.8 ms of a 2640x1419 frame where the header
-  claimed 0.6. The fourteen offsets are a 3x5 box, which is a separable
-  dilation: 4.0 ms now, output byte-identical across four views.
-- A Geosoft block that would not decode told the user their survey was
-  empty. A shapefile and its table opened short in silence.
-- `rvr.c` said "0.0 MB" of a twenty-kilobyte fragment; ERS had the better
-  formatter and now they share it.
-- The readout names the survey line a reading is on, which
-  `probe_readout` had always worked out and nothing displayed.
+- Two mutations for the command-line caret were reported caught and were
+  not. The only test of the caret's measure asked `sc_term_columns`
+  directly, and neither mutation touches that function -- they break
+  `draw.c`'s *use* of it. `draw_status` now writes into a buffer a test
+  owns, and the escapes are read back.
+- `complete_path` read uninitialised stack. A first candidate longer than
+  the sixty-column budget breaks the loop before writing anything, and the
+  `+N more` that follows printed whatever was there -- into the status
+  line, the `--print messages` ring and the log alike. The sanitiser
+  cannot see an uninitialised read of stack; 318,000 checks passed over
+  it.
+- `:auto LO HI` remembers its percentiles on purpose and a reload handed
+  back 2 and 98. The round trip could not have caught it: a line dropped
+  from the writer is dropped identically on both sides and the two texts
+  agree perfectly.
+- `grid labels` was the last command in the program that flipped rather
+  than set -- and because a toggle cannot spell a state, the session file
+  said `grid labels` and meant labels off, in a format the manual invites
+  people to edit by hand.
+- `strtod` and `sscanf` read "nan" and "inf", and every guard after them
+  is a comparison, which is false against a NaN whichever way it is asked.
+  `:range nan nan` drew a flat slab, exited 0, and was written into the
+  session to be taken again on the way back in.
+- `:swipe` cleared the other three composites above its parse, so
+  `:swipe sideways` threw the difference away and then refused, and
+  `:swipe off` threw it away for nothing.
+- `--print stats` named two of the four composites. A script was told two
+  dataset names and left to assume the first -- which, with `layers hide`,
+  is the hidden one.
+- `:layers hide` said "layer 1 hidden" over a picture that was
+  byte-identical to the one before it, because `shown` is read in exactly
+  one place and the plain path never asks.
+- `:ds` and `:band` quoted the bounds of a value nobody had typed, where
+  the manual says a command that is not a switch answers.
 
 **Known open, in the order they matter.**
 
@@ -180,28 +203,35 @@ none has been through a week of real use.
    stops**, where the edge of the data passes directly above the colour
    ramp.
 3. **`sc_render_vector` walks every reading each frame**, about 36 ms per
-   million readings and independent of the window, measured at 400x300
-   against 1600x1200. A million-station survey therefore passes the 24 ms
-   coarse threshold on the walk alone and pans at half resolution however
-   small the window. A spatial index is the fix if one is ever wanted.
+   million readings and independent of the window. A million-station
+   survey pans at half resolution however small the window. A spatial
+   index is the fix if one is ever wanted.
 4. **Contours cost 27 to 70 ms of a 1600x1000 frame** depending on the
    interval, against 99 ms for the same frame without them.
 5. **A delimited-text file whose columns are genuinely ambiguous cannot be
-   corrected.** `xyz.c` used to claim `:xy COL ROW` did; no such command
-   has ever existed. Every file in `data/` is read correctly and it took
-   forty readings on two lines to break it.
+   corrected.** Every file in `data/` is read correctly and it took forty
+   readings on two lines to break it.
 6. **The selection is still not in a session.** It cannot be as things
    stand: `:region` takes no coordinates, so there is no command for the
-   file to carry. The a-key's percentiles were the other half of this
-   and are now written, as the `:auto` line that set them.
-7. **The caret sits on a double-width character rather than after it.**
+   file to carry.
+7. **An overlay's settings are written only while the overlay is on.**
+   Set a grid spacing, turn the grid off, and the spacing survives in the
+   session you are sitting in but not in the file it writes. The picture
+   reloads identically either way -- only the next `:grid` differs. Same
+   for the contour interval and the frame.
+8. **The caret sits on a double-width character rather than after it.**
    `sc_term_columns` counts characters, and an ideograph is one character
-   and two cells. Bytes are no better; only a width table is right. The
-   status line is safe because it budgets in bytes, which can only
-   under-fill; the command line has no budget. Pinned by the assertion
-   that will fail when somebody fixes it, in `test_command_caret`. Not
-   fixed because no path in `data/` has an ideograph in it, and the
-   accented Latin the caret was built for is already right.
+   and two cells. Pinned by the assertion that will fail when somebody
+   fixes it, in `test_command_caret`.
+
+**A question rather than a defect.** `:range` and `:auto` asked with no
+argument answer with a usage line rather than the value they hold. That is
+not the fault `:ds` and `:band` had -- naming the form is not the same as
+quoting bounds at somebody who typed nothing -- but the rule in the switch
+topic is written generally enough to cover them, and how far it reaches is
+a decision about the grammar. Settling it is also what a check for the
+rule would need first; the command table already separates `N` from `[N]`,
+so the check is easy once the answer is known.
 
 **Not established.** How any of this looks on a terminal that is not one of
 the three; how the mosaic backends read to somebody with impaired colour
@@ -213,28 +243,63 @@ reporting.
 
 ### A pattern worth carrying
 
-Six mutations in one day reported a verdict while measuring nothing: two
+Two of them, and the second is the more useful.
+
+**A verdict is only as old as the last time somebody took it.** Six
+mutations in one day reported a verdict while measuring nothing: two
 vacuous by construction, one that never compiled, one disarmed by an
 unrelated fix, and two whose fixtures exercised an earlier check than the
-one they named. Every one of them sat inside a suite reporting "0
-mutations nothing noticed".
+one they named. A fixture that trips an early check can never reach a
+later one, and the suite cannot tell you -- only a mutation on the later
+check can.
 
-A fixture that trips an early check can never reach a later one, and the
-suite cannot tell you -- only a mutation on the later check can. When a
-fix changes geometry, tests that ask "is anything drawn here" can quietly
-start being satisfied by the new geometry.
+Then six more, found by re-running mutation files rather than reading
+them. Four files written by subagents reported "all caught"; running them
+said NOT CAUGHT for six mutations across four of them. `mutcheck` holds
+each mutation to the source it names, which catches one gone stale, and
+nothing in `check.ps1` ever re-runs one -- so it cannot catch a verdict
+that was never taken. A mutation file is evidence only as far back as the
+last run. Run the file.
 
-And a second shape of the same fault, found the same day. Two mutations
-were written for the command line's caret and reported as caught. They
-were not: re-running them said NOT CAUGHT for both, because the only test
-of the caret's measure asked `sc_term_columns` directly, and neither
-mutation touches that function -- they break `draw.c`'s *use* of it.
+The same trap catches a careful author twice in a row. A test written for
+`enter_cmdline`'s status clear passed with that line deleted, because the
+normal-mode key handler clears the status itself before dispatching any
+key. Moved, it passed again for a second reason: `cmd_mode` was already
+on at the new site, so the `:` was a character typed into the line and the
+clear came from the typing path. Only the third placement -- with the
+manual up, where `help_key` never touches the status -- measured the thing
+it named. Both wrong versions looked right and were green.
 
-Nothing in `check.ps1` re-runs a mutation. `mutcheck` holds each one to
-the source it names, which catches a mutation gone stale, and cannot
-catch a verdict that was never taken. So a mutation file is evidence of
-coverage only as far back as the last time somebody ran it, and a report
-that says "all caught" is not a measurement -- the run is. Run the file.
+**The comments in this tree are specifications, and a principle is
+usually applied in one place and not the others.** Five of the nine
+defects above were found by reading something this project had already
+written down and then checking whether the code agreed with it
+everywhere:
+
+- `raster.c` skips a non-finite sample because "an infinity is not a
+  measurement, and one of them ruins the range for every real value
+  beside it". The command path had never been told.
+- `:cmap` records fixing "a complaint about a name nobody typed". `:ds`
+  and `:band` were still making one.
+- `:grid labels` records that "a confident 'grid labels on' followed by no
+  change on screen is how somebody concludes the setting is broken".
+  `:layers hide` was doing exactly that.
+- The switch topic states that a bare non-switch command answers. Two did
+  not.
+- The switch topic states that no form means anything different the second
+  time it is typed. `grid labels` still flipped.
+
+So grep for the principle, not for the symptom. The wording of a comment
+that explains a past fix is the best available search term for the next
+instance of it, and this codebase writes those comments well enough to be
+used that way.
+
+A cheap mechanical sweep is worth one pass too, though it is much less
+productive: looking at every `return -1` in `app.c` and asking whether
+anything on the same path had already assigned state turned up eight
+candidates and one real defect. Six were sibling `else if` branches and
+one was a re-entrancy guard being released. One in eight is a poor rate
+next to reading the comments, but it found something the reading had not.
 
 ## Documentation standard
 
