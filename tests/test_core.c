@@ -2208,6 +2208,37 @@ static void test_colormap(void)
     CHECK(v->rgb[0][0] == 68 && v->rgb[0][2] == 84);
     CHECK(v->rgb[255][0] == 253 && v->rgb[255][1] == 231);
 
+    /* How far the bottom of each map is from the background it is drawn
+       on, which matters only for a survey of readings.
+     *
+       A grid fills the plane, so its darkest pixel sits among neighbours
+       and reads as data whatever colour it is.  Points and lines do not:
+       the background between them is "no reading here", and a reading the
+       same colour as it cannot be seen.  Measured on datalight.shp at
+       900x900, twelve lines of twelve heights: under gray the coldest
+       line is drawn in exactly the background colour -- 391 background
+       pixels on a row against 388 for every other map, the difference
+       being the three pixels of that line -- and under magma it is
+       (0,0,4), four units of blue away.
+
+       Pinned rather than fixed, the way the caret's width is: the colour
+       is the value and nudging it would be a worse answer than the
+       problem.  The manual says which maps do it and what to do instead.
+       These assertions fail when somebody changes a ramp's bottom, which
+       is when the sentence in the manual needs rewriting. */
+    {
+        const sc_colormap *m = sc_colormap_by_name("magma");
+
+        CHECK(g->rgb[0][0] == 0 && g->rgb[0][1] == 0 && g->rgb[0][2] == 0);
+        CHECK(m != NULL);
+        if (m) {
+            CHECK(m->rgb[0][0] + m->rgb[0][1] + m->rgb[0][2] < 24);
+            /* And the two that do not: viridis and turbo start well clear
+               of it, or the note would be about every map there is. */
+            CHECK(v->rgb[0][0] + v->rgb[0][1] + v->rgb[0][2] > 100);
+        }
+    }
+
     CHECK(sc_colormap_by_name("no-such-map") == NULL);
     CHECK(sc_colormap_at(sc_colormap_index(v)) == v);
     /* Cycling wraps in both directions. */
