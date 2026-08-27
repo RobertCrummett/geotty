@@ -2073,6 +2073,69 @@ static void test_cache(void)
     sc_cache_destroy(c);
     sc_raster_close(r);
     remove(TMP_RASTER);
+
+    /* What a box measures, and how much of it it reads.
+     *
+       sc_render_stats had no test of its own, and the count it reports is
+       the number the status line prints as `n`.  It walked a fixed
+       128x128 grid whatever the rectangle was, so a box smaller than that
+       read every cell many times over -- 240 samples counted as 16384 --
+       and the region topic says the count "is never more than the size
+       beside it".  region_measure records fixing the identical fault for
+       a line, where a fixed two-thousand-point ruler was counted instead
+       of readings; this path kept it.
+
+       A raster wider than the cap, so both halves of the contract are
+       measurable: one point per sample below 128, and no more than 128
+       each way above it.  Reading every sample of a selection that can
+       cover a whole survey would be done again on every frame of a drag,
+       which is what the cap is for and why it is not simply removed. */
+    {
+        sc_stats  st2;
+        double    row2[300];
+        int       y2, x2;
+
+        memset(&spec, 0, sizeof spec);
+        spec.width = 300; spec.height = 200;
+        spec.dt = SC_DT_F32;
+        spec.tile_w = spec.tile_h = 64;
+        sc_gt_identity(&spec.gt);
+
+        w = sc_rvr_create(TMP_RASTER, &spec, err, sizeof err);
+        CHECK(w != NULL);
+        if (w) {
+            for (y2 = 0; y2 < 200; y2++) {
+                for (x2 = 0; x2 < 300; x2++) row2[x2] = x2 + y2;
+                sc_rvr_write_row(w, row2);
+            }
+            CHECK(sc_rvr_finish(w, err, sizeof err) == 0);
+            r = sc_rvr_open(TMP_RASTER, err, sizeof err);
+            CHECK(r != NULL);
+        }
+        if (r) {
+            c = sc_cache_create(r, 4u << 20, 0);
+
+            /* Under the cap: one reading per sample, and the extremes are
+               the true ones -- 10..49 and 20..59 of x+y. */
+            CHECK(sc_render_stats(c, r, 0, 10, 20, 50, 60, 2, 98, &st2));
+            CHECK(st2.n == 40 * 40);
+            CHECK_NEAR(st2.min, 10 + 20, 1e-6);
+            CHECK_NEAR(st2.max, 49 + 59, 1e-6);
+
+            /* Over the cap in one direction only, so the other is not
+               quietly capped too: 300 wide reads 128, 100 tall reads 100. */
+            CHECK(sc_render_stats(c, r, 0, 0, 0, 300, 100, 2, 98, &st2));
+            CHECK(st2.n == 128 * 100);
+
+            /* And over it in both. */
+            CHECK(sc_render_stats(c, r, 0, 0, 0, 300, 200, 2, 98, &st2));
+            CHECK(st2.n == 128 * 128);
+
+            sc_cache_destroy(c);
+            sc_raster_close(r);
+        }
+        remove(TMP_RASTER);
+    }
 }
 
 /* A path a Windows program cannot open unless it converts to UTF-16: the

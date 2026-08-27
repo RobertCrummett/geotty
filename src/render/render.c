@@ -193,18 +193,43 @@ static int sample_rect(sc_tilecache *tc, sc_raster *r, int level,
                        float *out, int max)
 {
     const double lscale = (double)((int64_t)1 << level);
-    const int N = 128;
-    int n = 0;
+    int nx, ny, n = 0;
     lookup lk;
 
     lookup_init(&lk);
     x0 /= lscale; y0 /= lscale;
     x1 /= lscale; y1 /= lscale;
 
-    for (int j = 0; j < N && n < max; j++) {
-        for (int i = 0; i < N && n < max; i++) {
-            double fx = x0 + (x1 - x0) * (i + 0.5) / N;
-            double fy = y0 + (y1 - y0) * (j + 0.5) / N;
+    /* One point per sample the rectangle covers, up to 128 each way.
+     *
+     * It used to walk 128x128 whatever the rectangle was, so a box smaller
+     * than that read every cell many times over and `n` counted points on
+     * a fixed grid rather than readings: a 20x12 selection of 240 samples
+     * reported n=16384, sixty-eight visits to each cell.  The region topic
+     * says the count "is never more than the size beside it", which it was
+     * by a factor of sixty-eight on every small box.
+     *
+     * This is the same fault region_measure records fixing for a line --
+     * "it used to ask for SC_PROFILE_MAX of them whatever the line was, so
+     * `n` counted points on a fixed two-thousand-point ruler and not
+     * readings" -- applied to the line path and not to this one.
+     *
+     * The cap stays, and stays undocumented no longer: a box wider than
+     * 128 samples is read on a grid of 128, so its min and max are the
+     * extremes of what was sampled and are biased inwards.  Reading every
+     * sample of a selection that can cover a whole survey would be done
+     * again on every frame of a drag. */
+    nx = (int)ceil(x1 - x0);
+    ny = (int)ceil(y1 - y0);
+    if (nx < 1)   nx = 1;
+    if (ny < 1)   ny = 1;
+    if (nx > 128) nx = 128;
+    if (ny > 128) ny = 128;
+
+    for (int j = 0; j < ny && n < max; j++) {
+        for (int i = 0; i < nx && n < max; i++) {
+            double fx = x0 + (x1 - x0) * (i + 0.5) / nx;
+            double fy = y0 + (y1 - y0) * (j + 0.5) / ny;
             int64_t lx = (int64_t)floor(fx), ly = (int64_t)floor(fy);
             float value;
             int shift;

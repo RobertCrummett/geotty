@@ -2502,6 +2502,55 @@ static void test_status_precedence(void)
     }
     if (cols < 30) CHECK(1);
 
+    /* The count is readings, one per sample the box covers.
+     *
+       "The count is of readings, one for each sample the selection
+       covers, so it is never more than the size beside it and is usually
+       less" is what the region topic says, and the box path walked a
+       fixed 128x128 grid whatever the box was: a selection of 240 samples
+       reported n=16384, sixty-eight visits to each cell.  region_measure
+       records fixing exactly this for a line -- a fixed two-thousand-point
+       ruler counted instead of readings -- and the box path kept it.
+
+       Asserted against the dimensions the same line prints, so the two
+       numbers are held to each other rather than to a constant: that is
+       the disagreement a reader would see. */
+    {
+        int w = 0, h = 0, n = -1, lev, cw, ch;
+
+        /* The count is readings, one per sample the box covers, and the
+           size beside it is level-0 samples -- so the two are in different
+           units whenever the screen is not at 1:1, which the topic says
+           two paragraphs before the sentence about the count.  Both halves
+           are asserted: no more than the size, and exactly one per sample
+           at the level actually drawn, capped at 128 each way.
+
+           The box path walked a fixed 128x128 grid whatever the box was,
+           so a selection of 240 samples reported n=16384 -- sixty-eight
+           visits to each cell, and sixty-eight times the size beside it.
+           region_measure records fixing exactly this for a line, where a
+           fixed two-thousand-point ruler was counted instead of readings;
+           the box path kept it. */
+        sc_app_render(&a);
+        status_text(&a, line, (int)sizeof line, 1, 0);
+        CHECK(sscanf(line, "-- REGION -- %dx%d", &w, &h) == 2);
+        {
+            const char *q = strstr(line, "n=");
+            CHECK(q != NULL);
+            if (q) CHECK(sscanf(q, "n=%d", &n) == 1);
+        }
+        lev = sc_view_level(&a.view, a.raster->nlevels);
+        cw  = (w + (1 << lev) - 1) >> lev;
+        ch  = (h + (1 << lev) - 1) >> lev;
+        if (cw > 128) cw = 128;
+        if (ch > 128) ch = 128;
+        if (n != cw * ch || n > w * h)
+            printf("  a %dx%d box at level %d wanted n=%d, got %d\n",
+                   w, h, lev, cw * ch, n);
+        CHECK(n <= w * h);              /* the sentence in the topic */
+        CHECK(n == cw * ch);            /* one per sample, capped at 128 */
+    }
+
     sc_app_close(&a);
 }
 
