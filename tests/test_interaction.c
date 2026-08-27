@@ -3089,6 +3089,103 @@ static void test_a_composite_says_what_it_took_away(void)
     remove(TMPFILE3);
 }
 
+/* One file, three times, a band each: the ternary a multi-band survey
+   arrives as.
+ *
+   Most radiometric grids ship potassium, thorium and uranium as three
+   bands of one file, and a ready-made ternary image arrives the same way
+   -- data/arizona/AZ_SE_ternary.tif is 4629x4658 in three uint8 bands.
+   :ternary composes three *datasets*, so the way to see one of those is to
+   open the file three times and turn each copy to its own band.  It works,
+   and the ternary topic did not say so.
+
+   What is actually at risk is sharing.  Three datasets naming one path
+   could reasonably have been one raster behind three slots, and then
+   setting a band on the second would set it on all three: a ternary of one
+   channel drawn three times, which looks like a grey picture rather than
+   like a bug.  Checked on the real file first -- bands 1, 2 and 3 at one
+   point read 160, 112 and 88 alone, and the ternary readout there says
+   208 / 176 / 152 at its own point, three different numbers -- and pinned
+   here on a fixture whose second band is derived from the first, so a
+   shared raster would show the same number twice.
+
+   Bands 1, 2, 1 rather than 1, 2, 3, because the fixture has two.  That is
+   enough: the third channel repeating the first is what a shared raster
+   would produce for the *second*, so the two cases stay distinguishable. */
+static void test_one_file_three_times_is_three_channels(void)
+{
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+    char          line[512];
+
+    sc_test_group("one file three times is three channels");
+
+    if (fixture_two_band_tiff(TMPTIF) != 0) { CHECK(0); return; }
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPTIF;
+    cfg.paths[1] = TMPTIF;
+    cfg.paths[2] = TMPTIF;
+    cfg.npaths = 3;
+    cfg.gfx_name = "ansi";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 90;
+    cfg.rows = 30;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+        printf("  open failed: %s\n", err);
+        CHECK(0);
+        remove(TMPTIF);
+        return;
+    }
+    CHECK(a.nds == 3);
+
+    /* Three slots, three rasters: one file opened three times is opened
+       three times.  A shared raster is the whole risk here and it is
+       cheaper to say so than to infer it from the readout. */
+    CHECK(a.ds[0].raster != a.ds[1].raster);
+    CHECK(a.ds[1].raster != a.ds[2].raster);
+    CHECK(a.ds[0].raster != a.ds[2].raster);
+
+    CHECK(sc_app_command(&a, "ds 2") == 0);
+    CHECK(sc_app_command(&a, "band 2") == 0);
+    CHECK(sc_app_command(&a, "ds 1") == 0);
+    /* And the first is still on band 1 after the second moved. */
+    CHECK(a.ds[0].raster->band == 0);
+    CHECK(a.ds[1].raster->band == 1);
+    CHECK(a.ds[2].raster->band == 0);
+
+    CHECK(sc_app_command(&a, "ternary on") == 0);
+    CHECK(sc_app_command(&a, "full") == 0);
+    sc_app_render(&a);
+
+    /* The readout names all three, and the middle one differs: the
+       fixture's second band is -v - 1000, so a shared raster would print
+       the same number three times. */
+    a.status[0] = 0;
+    status_text(&a, line, (int)sizeof line, 1, 0);
+    {
+        const char *slash = strchr(line, '/');
+        double      v1 = 0, v2 = 0, v3 = 0;
+        const char *eq = strstr(line, "= ");
+
+        CHECK(slash != NULL);
+        CHECK(eq != NULL);
+        if (eq && sscanf(eq + 2, "%lf / %lf / %lf", &v1, &v2, &v3) == 3) {
+            CHECK(v1 == v3);          /* both on band 1 */
+            CHECK(v1 != v2);          /* the middle one moved */
+            CHECK(v2 < v1);           /* and moved the way the fixture does */
+        } else {
+            printf("  readout did not name three: %s\n", line);
+            CHECK(0);
+        }
+    }
+
+    sc_app_close(&a);
+    remove(TMPTIF);
+}
+
 static void test_ternary_stretches_every_channel(void)
 {
     sc_app_config cfg;
@@ -18131,6 +18228,7 @@ void sc_tests_interaction(void)
     test_a_hidden_layer_says_it_is_hidden();
     test_a_panel_is_not_in_the_picture();
     test_a_composite_says_what_it_took_away();
+    test_one_file_three_times_is_three_channels();
     test_ternary_stretches_every_channel();
     test_a_composite_option_that_cannot_apply_says_so();
     test_print_status_is_the_readout();

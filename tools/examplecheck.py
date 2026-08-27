@@ -53,6 +53,13 @@ DATA = {
     "k.tif":      "data/survey.rvr",
     "th.tif":     "data/small.rvr",
     "u.tif":      "data/xy.rvr",
+    # The ternary topic's "one file, three times" example.  A one-band
+    # stand-in runs the command line it shows -- opening one raster three
+    # times -- and cannot show the part that follows in prose, which is
+    # each copy being turned to its own band.  Said here rather than left
+    # to look covered: what this proves is that three of one file open,
+    # not that three bands compose.
+    "ternary.tif": "data/survey.rvr",
     # Vector examples stand in for a real vector file, not for a raster: a
     # shapefile substituted by a grid would run the command line and prove
     # nothing about the reader the example is there to demonstrate.
