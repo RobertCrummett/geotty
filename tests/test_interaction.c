@@ -10000,6 +10000,155 @@ static void test_borrowed_state_survives_events(void)
  * setting landed, every number survived %.17g and strtod -- and it is also
  * what keeps the serialiser's hardcoded command words honest: a word the
  * dispatcher would not accept fails the replay, not a reader's memory. */
+/* Two session lines that name the same command and carry `n` world
+   coordinates: do they agree to within what the geotransform and its
+   inverse cost?  Returns -1 when the lines are not that command, so a
+   caller can try the next one and fall back to comparing bytes. */
+static int coords_agree(const char *pa, const char *pb, const char *verb,
+                        int n)
+{
+    size_t k = strlen(verb);
+    double x[4], y[4];
+    int    i;
+
+    if (strncmp(pa, verb, k) != 0 || strncmp(pb, verb, k) != 0) return -1;
+    if (sscanf(pa + k, "%lf %lf %lf %lf", &x[0], &x[1], &x[2], &x[3]) != n ||
+        sscanf(pb + k, "%lf %lf %lf %lf", &y[0], &y[1], &y[2], &y[3]) != n)
+        return 1;
+    for (i = 0; i < n; i++)
+        if (fabs(x[i] - y[i]) > 1e-9 * (fabs(x[i]) + 1.0)) return 1;
+    return 0;
+}
+
+/* A session with an equal-area spread reloads with the table, not the word.
+ *
+   :spread equal is measured rather than declared -- it builds its ramp
+   from the values on screen and the range in force, and then stays, which
+   is what keeps the colours still while you pan.  The serialiser wrote it
+   with the other per-dataset settings, which put it before `auto`, before
+   `range` and before the view, so a reload built the table from a range
+   and a place the file was not describing.
+
+   Measured on 22103_mag_a1.gdb band 24, coolwarm, at 4:1 over 440000
+   4178000 in a 900x650 render: the saved picture had structure across the
+   whole ramp and the reload was flat blue.  Nothing said so -- :spread
+   answered "equal" throughout, because the setting round-tripped and only
+   its table had not.
+
+   The table itself is the measurement here: a reload must agree entry for
+   entry with asking for equal-area last, and must not be the identity,
+   which is what the word alone leaves behind.  The view is set by exact
+   multiples of the cell size so that the file's world coordinates
+   round-trip to the same samples -- otherwise the two tables could differ
+   by an entry for a reason that is not the one under test. */
+static void test_session_keeps_the_equal_area_table(void)
+{
+    sc_app_config cfg;
+    sc_app        a, b, c;
+    char          err[256] = {0};
+    static char   text[8192];
+    int           i, ident = 1;
+
+    sc_test_group("a session reloads an equal-area table, not just the word");
+
+    write_ramp(TMPFILE, 256, 256);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE;
+    cfg.npaths = 1;
+    cfg.gfx_name = "ansi";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    draw_frame(&a);
+
+    /* The order somebody types: stretch, spread, then move and re-range.
+       That leaves a's own table measured against a range it no longer has,
+       which is allowed -- equal-area stays until asked again -- and is
+       exactly the state the file has to describe. */
+    CHECK(sc_app_command(&a, "auto 5 95") == 0);
+    CHECK(sc_app_command(&a, "spread equal") == 0);
+    CHECK(sc_app_command(&a, "zoom 2") == 0);
+    CHECK(sc_app_command(&a, "goto 101000 199000") == 0);
+    CHECK(sc_app_command(&a, "range 12 240") == 0);
+    draw_frame(&a);
+    CHECK(sc_session_write(&a, SESSFILE, err, sizeof err) == 0);
+    sc_app_close(&a);
+
+    {
+        FILE  *f = fopen(SESSFILE, "rb");
+        size_t n;
+
+        CHECK(f != NULL);
+        if (!f) { remove(SESSFILE); remove(TMPFILE); return; }
+        n = fread(text, 1, sizeof text - 1, f);
+        fclose(f);
+        text[n] = 0;
+    }
+
+    /* The order in the file is the fix: written after the range and the
+       view it is to be measured against. */
+    {
+        long se = memmem_at(text, strlen(text), "spread equal");
+        long rg = memmem_at(text, strlen(text), "range ");
+        long zm = memmem_at(text, strlen(text), "zoom ");
+
+        CHECK(se > 0 && rg > 0 && zm > 0);
+        CHECK(se > rg);
+        CHECK(se > zm);
+    }
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.gfx_name = "ansi";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    CHECK(sc_session_parse(text, &cfg, err, sizeof err) == 0);
+    cfg.session_path = SESSFILE;
+    if (sc_app_open(&b, &cfg, err, sizeof err) != 0) {
+        printf("  reload failed: %s\n", err);
+        CHECK(0);
+        remove(SESSFILE); remove(TMPFILE);
+        return;
+    }
+    draw_frame(&b);
+
+    /* The reference: the same declared state with equal-area asked last by
+       hand, which is what the reload is meant to reproduce. */
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE;
+    cfg.npaths = 1;
+    cfg.gfx_name = "ansi";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&c, &cfg, err, sizeof err) != 0) {
+        CHECK(0); sc_app_close(&b); remove(SESSFILE); remove(TMPFILE); return;
+    }
+    draw_frame(&c);
+    CHECK(sc_app_command(&c, "auto 5 95") == 0);
+    CHECK(sc_app_command(&c, "zoom 2") == 0);
+    CHECK(sc_app_command(&c, "goto 101000 199000") == 0);
+    CHECK(sc_app_command(&c, "range 12 240") == 0);
+    draw_frame(&c);
+    CHECK(sc_app_command(&c, "spread equal") == 0);
+
+    CHECK(memcmp(b.tf, c.tf, SC_CMAP_SIZE) == 0);
+
+    for (i = 0; i < SC_CMAP_SIZE; i++)
+        if (b.tf[i] != (uint8_t)i) { ident = 0; break; }
+    CHECK(!ident);
+
+    sc_app_close(&b);
+    sc_app_close(&c);
+    remove(SESSFILE);
+    remove(TMPFILE);
+}
+
 static void test_session_round_trip(void)
 {
     sc_app a, b;
@@ -10055,7 +10204,7 @@ static void test_session_round_trip(void)
     /* And a selection, which this list could not carry until :region took
        coordinates -- the reason CLAUDE.md gave for the selection not being
        in a session was that there was no command for the file to write. */
-    CHECK(sc_app_command(&a, "region 100600 199400 101400 198800") == 0);
+    CHECK(sc_app_command(&a, "region 100603.7 199396.3 101397.1 198803.9") == 0);
 
     memset(&ta, 0, sizeof ta);
     sc_session_text(&a, &ta);
@@ -10154,12 +10303,20 @@ static void test_session_round_trip(void)
 
     memset(&tb, 0, sizeof tb);
     sc_session_text(&b, &tb);
-    /* Line by line: identical bytes, except that a goto's world coordinate
-       has been through the geotransform and its inverse once more than the
-       one it was written from, and gt-inverse-gt is not the identity in
-       floats.  Those lines are equal to within ulps -- the topic's "within
-       rounding of the transforms" -- and everything else must not differ
-       by one byte. */
+    /* Line by line: identical bytes, except for the lines that carry world
+       coordinates.  Those have been through the geotransform and its
+       inverse once more than the ones they were written from, and
+       gt-inverse-gt is not the identity in floats, so they are equal to
+       within ulps -- the topic's "within rounding of the transforms" --
+       and everything else must not differ by one byte.
+
+       The exemption named goto alone until the region above was moved off
+       the cell grid.  Its old corners were exact multiples of the cell
+       size from the origin, so they round-tripped perfectly and the line
+       was compared as bytes and passed -- for a reason that had nothing to
+       do with the serialiser.  On a real survey they do not: a region on
+       22103_mag_a1.gdb, whose cell is 32.6258 m, writes 441999.99999999988
+       and reads back 441999.99999999983. */
     {
         char  *pa = (char *)ta.data, *pb = (char *)tb.data;
         int    bad = 0;
@@ -10167,17 +10324,16 @@ static void test_session_round_trip(void)
         while (*pa && *pb) {
             char *ea = strchr(pa, '\n'), *eb = strchr(pb, '\n');
             size_t la, lb;
+            int    c;
 
             if (!ea || !eb) break;
             la = (size_t)(ea - pa);
             lb = (size_t)(eb - pb);
-            if (strncmp(pa, "goto ", 5) == 0 && strncmp(pb, "goto ", 5) == 0) {
-                double ax, ay, bx, by;
-                if (sscanf(pa + 5, "%lf %lf", &ax, &ay) != 2 ||
-                    sscanf(pb + 5, "%lf %lf", &bx, &by) != 2 ||
-                    fabs(ax - bx) > 1e-9 * (fabs(ax) + 1.0) ||
-                    fabs(ay - by) > 1e-9 * (fabs(ay) + 1.0))
-                    bad = 1;
+            c = coords_agree(pa, pb, "goto ", 2);
+            if (c < 0) c = coords_agree(pa, pb, "region ", 4);
+            if (c < 0) c = coords_agree(pa, pb, "line ", 4);
+            if (c >= 0) {
+                if (c) bad = 1;
             } else if (la != lb || memcmp(pa, pb, la) != 0) {
                 bad = 1;
             }
@@ -15651,6 +15807,7 @@ void sc_tests_interaction(void)
     test_borrowed_state_survives_events();
     test_structure_changes_reset_what_names_positions();
     test_session_round_trip();
+    test_session_keeps_the_equal_area_table();
     test_buffers();
     test_layers();
     test_layer_mode();

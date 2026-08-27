@@ -85,6 +85,27 @@ static void emit_view(sc_buf *out, const sc_app *a, double cx, double cy,
     sc_buf_printf(out, "goto %.17g %.17g\n", wx, wy);
 }
 
+/* Where the view is, written as its intent where there is one.
+ *
+   A fitted view is written as `fit` rather than as its number: the number
+   is samples per screen pixel, which depends on the window and the
+   terminal's cell -- so a session written at fit and reloaded in a
+   different window landed at the old window's scale instead of simply
+   fitting the new one.  `fit` refits wherever it lands, which is what "I
+   was looking at the whole survey" means everywhere.  A view that is
+   fit-scaled but panned off centre cannot happen (panning at fit is
+   clamped to nothing), but the centre is checked anyway: if it ever can,
+   the exact form below still reloads it. */
+static void emit_where(sc_buf *out, const sc_app *a)
+{
+    if (sc_view_is_fit_scale(&a->view, a->raster->width, a->raster->height) &&
+        a->view.cx == a->raster->width * 0.5 &&
+        a->view.cy == a->raster->height * 0.5)
+        sc_buf_printf(out, "fit\n");
+    else
+        emit_view(out, a, a->view.cx, a->view.cy, a->view.scale);
+}
+
 void sc_session_text(sc_app *a, sc_buf *out)
 {
     int i, c;
@@ -110,14 +131,12 @@ void sc_session_text(sc_app *a, sc_buf *out)
             sc_buf_printf(out, "band %d\n", d->raster->band + 1);
         sc_buf_printf(out, "cmap %s\n", d->cmap->name);
         if (d->invert) sc_buf_printf(out, "invert on\n");
-        /* An equal-area still waiting for its first frame serialises as
-           the intent it is: without this, a session that loads `spread
-           equal` and is quit before a frame is drawn would read as having
-           changed, when nothing has. */
+        /* Log belongs here and equal-area does not; the reason is at the
+           bottom of this function, where equal-area is written instead.
+           sc_render_tf_log is a function of the decade count alone, with
+           no range and no data in it, so it round-trips wherever it is
+           written. */
         if (d->dist == SC_DIST_LOG)   sc_buf_printf(out, "spread log\n");
-        if (d->dist == SC_DIST_EQUAL ||
-            (i == a->cur && a->equal_pending))
-            sc_buf_printf(out, "spread equal\n");
         /* `:auto LO HI` remembers its percentiles on purpose -- somebody
            who wants 0 and 100 once usually wants them again -- and a
            reload used to hand back 2 and 98.  Before the range and not
@@ -286,21 +305,49 @@ void sc_session_text(sc_app *a, sc_buf *out)
                       ax, ay, cx, cy);
     }
 
-    /* A fitted view is written as its intent, not its number.  The number
-       is samples per screen pixel, which depends on the window and the
-       terminal's cell -- so a session written at fit and reloaded in a
-       different window landed at the old window's scale instead of simply
-       fitting the new one.  `fit` refits wherever it lands, which is what
-       "I was looking at the whole survey" means everywhere.  A view that
-       is fit-scaled but panned off centre cannot happen (panning at fit is
-       clamped to nothing), but the centre is checked anyway: if it ever
-       can, the exact form below still reloads it. */
-    if (sc_view_is_fit_scale(&a->view, a->raster->width, a->raster->height) &&
-        a->view.cx == a->raster->width * 0.5 &&
-        a->view.cy == a->raster->height * 0.5)
-        sc_buf_printf(out, "fit\n");
-    else
-        emit_view(out, a, a->view.cx, a->view.cy, a->view.scale);
+    emit_where(out, a);
+
+    /* Equal-area last, and after the view, because it is the one setting
+       in this file that is measured rather than declared.
+     *
+       :spread equal builds its table from the values on screen and the
+       range in force at the moment it is asked, and then stays -- which
+       the display topic states, and which is what keeps the colours still
+       while you pan.  Written up with the other per-dataset settings it
+       was asked before `auto`, before `range` and before the view, so its
+       table came from a range and a place the session was not describing.
+
+       Measured on 22103_mag_a1.gdb band 24, coolwarm, at 4:1 over 440000
+       4178000 in a 900x650 render: the picture saved with structure across
+       the full ramp reloaded as flat blue, and nothing said so -- :spread
+       answered "equal" throughout, because the setting had round-tripped
+       and only its table had not.  Reloading is a fixed point now, which
+       it was not: the table is rebuilt from the range and the view the
+       file names, so a second save agrees with the first.
+
+       An equal-area still waiting for its first frame is written too, as
+       the intent it is: without that, a session that loads `spread equal`
+       and is quit before a frame is drawn reads as having changed when
+       nothing has. */
+    {
+        int cur = a->cur, moved = 0, j;
+
+        for (j = 0; j < a->nds; j++) {
+            if (j == cur || a->ds[j].dist != SC_DIST_EQUAL) continue;
+            sc_buf_printf(out, "ds %d\n", j + 1);
+            sc_buf_printf(out, "spread equal\n");
+            moved = 1;
+        }
+        if (moved) {
+            /* Back where we were, and the view said again: :ds relinks the
+               view through both geotransforms, which is the right thing
+               for a place and need not be the same numbers. */
+            sc_buf_printf(out, "ds %d\n", cur + 1);
+            emit_where(out, a);
+        }
+        if (a->ds[cur].dist == SC_DIST_EQUAL || a->equal_pending)
+            sc_buf_printf(out, "spread equal\n");
+    }
 }
 
 /* Serialise now and remember it as the state :q measures change against.
