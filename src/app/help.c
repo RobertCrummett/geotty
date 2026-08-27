@@ -2490,9 +2490,25 @@ static int count_hits(const sc_help_topic *t, int n, const char *word,
     return matched;
 }
 
+/* A command is manual too: its name, what it takes and what it does. */
+static int cmd_matches(const sc_cmd_doc *c, const char *word)
+{
+    return find_ci(c->name, word) || find_ci(c->summary, word) ||
+           (c->args && find_ci(c->args, word)) ? 1 : 0;
+}
+
+static int count_cmds(const char *word)
+{
+    int i, n, found = 0;
+    const sc_cmd_doc *c = sc_cmd_table(&n);
+
+    for (i = 0; i < n; i++) found += cmd_matches(&c[i], word);
+    return found;
+}
+
 int sc_help_search(sc_buf *out, const char *word)
 {
-    int i, n, matched, order;
+    int i, n, matched, ncmd, order;
     const sc_help_topic *t = sc_help_table(&n);
     const char *also = NULL;
     int hits[64];
@@ -2500,23 +2516,36 @@ int sc_help_search(sc_buf *out, const char *word)
     if (!word || !*word || n > (int)(sizeof hits / sizeof hits[0])) return 0;
 
     matched = count_hits(t, n, word, hits);
-    if (!matched) {
+    ncmd = count_cmds(word);
+    if (!matched && !ncmd) {
         /* Nothing under that word.  Before giving up, the word this manual
            uses for the same idea -- and said out loud, because a reader who
            typed "dummy" and was shown topics about "nodata" without being
            told would learn nothing about what to type next time. */
         also = synonym_of(word);
-        if (also) matched = count_hits(t, n, also, hits);
+        if (also) {
+            matched = count_hits(t, n, also, hits);
+            ncmd = count_cmds(also);
+        }
     }
-    if (!matched) return 0;
+    if (!matched && !ncmd) return 0;
 
-    if (also)
+    /* Four headers, because two things vary: whether the word had to be
+       translated, and whether any topic said it at all.  `:h quit` is the
+       second case -- `quit` is the name of the command for leaving and
+       appears in no topic's prose anywhere. */
+    if (also && matched)
         sc_buf_printf(out, "  \"%s\" is not a word this manual uses -- "
                            "\"%s\" is, in %d topic%s\n\n",
                       word, also, matched, matched == 1 ? "" : "s");
-    else
+    else if (also)
+        sc_buf_printf(out, "  \"%s\" is not a word this manual uses -- "
+                           "\"%s\" is\n", word, also);
+    else if (matched)
         sc_buf_printf(out, "  \"%s\" is in %d topic%s\n\n", word, matched,
                       matched == 1 ? "" : "s");
+    else
+        sc_buf_printf(out, "  \"%s\" is in no topic\n", word);
 
     /* Sorted by printing the busiest first and walking down, which needs no
        array to sort and no stable-sort question answered: the table is
@@ -2532,8 +2561,53 @@ int sc_help_search(sc_buf *out, const char *word)
         hits[best] = 0;
         matched--;
     }
+    /* And the commands, which are manual too.
+     *
+     * A reader searching for a word is usually asking "how do I do this",
+     * and the answer is often a command rather than a paragraph: `:h
+     * percentile` should say `:auto`, whose whole summary is "stretch to
+     * percentiles of what is visible".  Listing the topics that mention
+     * the word and not the command that performs it answers a question
+     * next to the one asked.
+     *
+     * Measured before it was written: of seventy-three command names, two
+     * -- `quit` and `bdelete` -- appeared nowhere in any topic, so `:h
+     * quit` said nothing at all about the command for leaving.  The other
+     * seventy-one were findable only because prose happens to mention
+     * them, which is not a property to rely on: the next command added
+     * would land in the same hole those two are in. */
+    {
+        int nc;
+        const sc_cmd_doc *c = sc_cmd_table(&nc);
+        const char *w = also ? also : word;
+
+        if (ncmd) {
+            sc_buf_printf(out, "\n  and %d command%s\n\n", ncmd,
+                          ncmd == 1 ? "" : "s");
+            for (i = 0; i < nc; i++) {
+                char spelled[48];
+                int  len;
+
+                if (!cmd_matches(&c[i], w)) continue;
+                len = (int)strlen(c[i].name);
+                if (c[i].least >= len)
+                    snprintf(spelled, sizeof spelled, ":%s", c[i].name);
+                else
+                    snprintf(spelled, sizeof spelled, ":%.*s[%s]",
+                             c[i].least, c[i].name, c[i].name + c[i].least);
+                sc_buf_printf(out, "    %-14s %-13s %s\n", spelled,
+                              c[i].args, c[i].summary);
+            }
+        }
+    }
+
     sc_buf_printf(out, "\n  :h NAME opens one of these\n");
-    return order;
+    /* Everything listed, not everything listed that was a topic.  Callers
+       read this as "was there an answer", and returning the topic count
+       alone made a commands-only answer look like no answer -- which is
+       exactly the case this section was added for: `:h quit` found the
+       command, printed it, and was then thrown away. */
+    return order + ncmd;
 }
 
 void sc_help_render_index(sc_buf *out, int for_panel)
@@ -2545,11 +2619,12 @@ void sc_help_render_index(sc_buf *out, int for_panel)
     if (for_panel) {
         sc_buf_printf(out, "  :h TOPIC   opens one of these; the letters "
                            "before\n             the bracket are enough\n");
-        sc_buf_printf(out, "  :h WORD    any other word: the topics that "
-                           "mention it,\n             the ones that say most "
-                           "about it first.  A few\n             words this "
-                           "manual does not use are understood --\n"
-                           "             :h dummy finds nodata\n\n");
+        sc_buf_printf(out, "  :h WORD    any other word: the topics and the "
+                           "commands that\n             mention it, the ones "
+                           "that say most about it first.\n             A few "
+                           "words this manual does not use are\n"
+                           "             understood -- :h dummy finds "
+                           "nodata\n\n");
     } else {
         /* Printed into a shell rather than drawn in a panel, so it says how
            to run the program and how to read a topic from out here.  It used

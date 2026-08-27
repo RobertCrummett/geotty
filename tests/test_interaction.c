@@ -6468,6 +6468,36 @@ static void test_ambiguous_topic(void)
     CHECK(memmem_ascii(a.help.data, a.help.len, "dummy"));
     a.panel = SC_PANEL_NONE;
 
+    /* A command is manual too, and a word can find one.
+     *
+       A reader searching a word is usually asking "how do I do this", and
+       the answer is often a command rather than a paragraph: percentile
+       should produce :auto, whose whole summary is "stretch to percentiles
+       of what is visible".  Listing the topics that mention the word and
+       not the command that performs it answers the question next to the
+       one asked. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h percentile") == 0);
+    CHECK(a.help_kind == SC_HELP_SEARCH);
+    /* The summary, not the name: a command is spelled the way vim spells
+       an abbreviation, ":a[uto]", so the letters of "auto" are not
+       adjacent anywhere in the output. */
+    CHECK(memmem_ascii(a.help.data, a.help.len, ":a[uto]"));
+    CHECK(memmem_ascii(a.help.data, a.help.len,
+                       "stretch to percentiles"));
+    a.panel = SC_PANEL_NONE;
+
+    /* And the case that needs the commands to be searched at all rather
+       than to be found by luck.  Of seventy-three command names, quit and
+       bdelete appear in no topic's prose -- so before this, `:h quit` said
+       nothing whatever about the command for leaving. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h quit") == 0);
+    CHECK(a.help_kind == SC_HELP_SEARCH);
+    CHECK(memmem_ascii(a.help.data, a.help.len, "is in no topic"));
+    CHECK(memmem_ascii(a.help.data, a.help.len, "discards an unwritten"));
+    a.panel = SC_PANEL_NONE;
+
     /* And a word for something rv does not do is still refused.  Pointing
        levelling at a topic that merely mentions survey data would be a
        confident answer to a question nobody asked. */

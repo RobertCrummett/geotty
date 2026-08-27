@@ -34,8 +34,28 @@ MUTATIONS = [
 
     # A reader's word for the thing, dropped.
     ('the words a reader arrives with, forgotten',
-     '        also = synonym_of(word);\n        if (also) matched = count_hits(t, n, also, hits);',
+     '''        also = synonym_of(word);
+        if (also) {
+            matched = count_hits(t, n, also, hits);
+            ncmd = count_cmds(also);
+        }''',
      ''),
+
+    # A command is manual too.  Of seventy-three command names, `quit` and
+    # `bdelete` appear in no topic's prose, so without this `:h quit` said
+    # nothing whatever about the command for leaving -- and a reader asking
+    # "how do I stretch to percentiles" got the topics that mention the
+    # word rather than :auto, whose whole summary is that sentence.
+    ('the commands left out of the search',
+     '    ncmd = count_cmds(word);',
+     '    ncmd = 0;'),
+
+    # Counting only the topics, so an answer made entirely of commands
+    # looks to every caller like no answer at all and is thrown away after
+    # being composed.
+    ('an answer of commands alone reported as no answer',
+     '    return order + ncmd;',
+     '    return order;'),
 
     # Matched as a substring rather than whole, so "unmasked" would be
     # answered as though somebody had typed "mask".
@@ -46,10 +66,10 @@ MUTATIONS = [
     # Said silently: the reader is shown topics about nodata having typed
     # dummy, and learns nothing about what to type next time.
     ('the substitution made without saying so',
-     '''    if (also)
+     '''    if (also && matched)
         sc_buf_printf(out, "  \\"%s\\" is not a word this manual uses -- "
                            "\\"%s\\" is, in %d topic%s\\n\\n",
                       word, also, matched, matched == 1 ? "" : "s");
-    else''',
-     '    if (0)\n        ;\n    else'),
+    else if (also)''',
+     '    if (0)\n        ;\n    else if (0)'),
 ]
