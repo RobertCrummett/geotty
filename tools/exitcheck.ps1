@@ -246,6 +246,30 @@ if (Test-Path $grd) {
     }
 }
 
+# A command that is not a switch answers when asked with no argument, and
+# the commands topic names which ones.  The list is read out of the manual
+# rather than repeated here, so the check follows the sentence if somebody
+# adds a sixth or drops one -- :zoom was in the sentence and refused, which
+# is the defect this exists to keep from coming back.
+$topic = (& $Rv --help commands 2>&1 | Out-String) -replace "`r", ""
+if ($topic -match "(?s)spelled the older way:(.*?)\.\s") {
+    $named = [regex]::Matches($matches[1], ":([a-z]+)") |
+             ForEach-Object { $_.Groups[1].Value }
+    if ($named.Count -lt 2) {
+        Write-Host "  FAIL  the commands topic no longer names any" -f Red
+        $fails++; $ran++
+    }
+    foreach ($n in $named) {
+        # It must name itself and its value; a usage line begins "rv:" and
+        # silence matches nothing, so one pattern rules out both.
+        Says ("(?m)^" + $n + " ") ("bare :$n answers, as the topic says") `
+             @("--size", "80x24", "--cmd", $n, "--print", "messages", $Data)
+    }
+} else {
+    Write-Host "  FAIL  cannot find the sentence naming them" -f Red
+    $fails++; $ran++
+}
+
 Write-Host ""
 if ($fails -gt 0) {
     Write-Host ("$fails of $ran checks wrong") -ForegroundColor Red

@@ -709,7 +709,11 @@ static void test_commands(void)
     CHECK(sc_app_command(&a, "zoom 4") == 0);
     CHECK_NEAR(a.view.scale, 4.0, 1e-12);
     CHECK(sc_app_command(&a, "zoom -1") == -1);
-    CHECK(sc_app_command(&a, "zoom") == -1);
+    /* Bare it answers rather than refusing -- the commands topic names
+       :zoom among the five commands that say what they are when asked
+       with nothing -- and leaves the scale where it found it. */
+    CHECK(sc_app_command(&a, "zoom") == 0);
+    CHECK_NEAR(a.view.scale, 4.0, 1e-12);
 
     CHECK(sc_app_command(&a, "full") == 0);
     CHECK_NEAR(a.vmax, 510.0, 1e-3);
@@ -3922,6 +3926,74 @@ static void test_resize_keeps_the_view(void)
  * is the one that could drift and not merely round -- it recomputes the
  * centre from the anchor every time -- so it gets the same test.
  */
+/* The commands topic says "A command that is not a switch says what it is
+   when asked with no argument at all", and names five.  :zoom was the one
+   of the five that quoted its own form instead, and :range had the same
+   fault.  exitcheck reads that sentence out of the manual and checks each
+   named command answers; what it cannot see is whether the answer tracks
+   the state or is a constant that happens to read correctly on a fresh
+   view, so that is what is measured here -- each one asked twice, from two
+   different states. */
+static void test_a_bare_command_answers_with_what_it_holds(void)
+{
+    sc_app_config cfg;
+    sc_app        a;
+    char          err[256] = {0};
+
+    sc_test_group("a bare command answers with what it holds");
+
+    write_ramp(TMPFILE, 256, 256);
+    memset(&cfg, 0, sizeof cfg);
+    cfg.paths[0] = TMPFILE;
+    cfg.npaths = 1;
+    cfg.gfx_name = "quadrant";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    draw_frame(&a);
+
+    CHECK(sc_app_command(&a, "range 0 250") == 0);
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "range") == 0);
+    CHECK(strstr(a.status, "0 .. 250") != NULL);
+    CHECK(strstr(a.status, "usage") == NULL);
+
+    CHECK(sc_app_command(&a, "range -12.5 37.25") == 0);
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "range") == 0);
+    CHECK(strstr(a.status, "-12.5 .. 37.25") != NULL);
+
+    /* Both spellings of the ratio, because the answer chooses between them
+       on which side of 1 the scale falls, and one direction cannot see the
+       other. */
+    CHECK(sc_app_command(&a, "zoom 3:1") == 0);
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "zoom") == 0);
+    CHECK(strstr(a.status, "3:1") != NULL);
+    CHECK(strstr(a.status, "usage") == NULL);
+
+    CHECK(sc_app_command(&a, "zoom 1:8") == 0);
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "zoom") == 0);
+    CHECK(strstr(a.status, "1:8") != NULL);
+
+    /* Asking changed nothing.  A question that moves the view is worse than
+       one that refuses, and both of these write the state they report. */
+    {
+        double sc = a.view.scale, lo = a.vmin, hi = a.vmax;
+        CHECK(sc_app_command(&a, "zoom") == 0);
+        CHECK(sc_app_command(&a, "range") == 0);
+        CHECK(a.view.scale == sc);
+        CHECK(a.vmin == lo && a.vmax == hi);
+    }
+
+    sc_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_zoom_round_trip(void)
 {
     static const char *const BACKENDS[] = { "ansi", "quadrant", "sextant",
@@ -15636,6 +15708,7 @@ void sc_tests_interaction(void)
     test_the_box_drawn_is_the_box_selected();
     test_write_png_after_a_coarse_frame();
     test_resize_keeps_the_view();
+    test_a_bare_command_answers_with_what_it_holds();
     test_zoom_round_trip();
     test_zoom_geometry();
     test_readout_matches_the_picture();

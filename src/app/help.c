@@ -54,11 +54,11 @@ static const sc_cmd_doc CMDS[] = {
 {"undo",  1, "[N]",         "put back what the last key or command changed",
                             ":undo"},
 {"redo",  3, "[N]",         "do again what undo put back",            ":redo"},
-{"range", 1, "MIN MAX",     "set the colour range by value",
+{"range", 1, "[MIN MAX]",   "set the colour range by value",
                             ":range 0 250"},
 {"auto",  1, "[LOW HIGH]",  "stretch to percentiles of what is visible",
                             ":auto 2 98"},
-{"zoom",  1, "SCALE|N:1",   "raster samples per screen pixel",
+{"zoom",  1, "[SCALE|N:1]", "raster samples per screen pixel",
                             ":zoom 3:1"},
 {"swipe", 1, "[on|off|F]",  "compare two datasets across a line",
                             ":swipe 0.5"},
@@ -1327,7 +1327,7 @@ static const sc_help_topic TOPICS[] = {
 "misspelling of `:zoom` rather than an instruction.  A command that\n"
 "is not a switch says what it is when asked with no argument at all,\n"
 "which is the same question spelled the older way: `:cmap`, `:zoom`,\n"
-"`:cell`, `:gfx`, `:mode`.\n"
+"`:cell`, `:gfx`, `:mode`, `:range`.\n"
 "\n"
 "Commands abbreviate the way vim's do: every command declares how few\n"
 "characters may stand for it, so :w is always write and never something\n"

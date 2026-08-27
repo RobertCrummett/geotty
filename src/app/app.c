@@ -2231,7 +2231,18 @@ static int cmd_scale(sc_app *a, const char *verb, const char *rest)
     }
     if (strcmp(verb, "range") == 0) {
         double lo, hi;
-        char *sp = strchr((char *)rest, ' ');
+        char *sp;
+
+        /* Same rule, same fault: quoting the form at somebody who typed
+           nothing is the refusal :ds and :band were fixed of.  The range
+           is the one number on screen a script and a person both want
+           back, and :auto already reports it in these words. */
+        if (!*rest) {
+            status(a, "range %.6g .. %.6g   (:range MIN MAX)",
+                   a->vmin, a->vmax);
+            return 0;
+        }
+        sp = strchr((char *)rest, ' ');
         if (!sp || parse_double(rest, &lo) != 0 || parse_double(sp + 1, &hi) != 0) {
             status(a, "usage: range MIN MAX");
             return -1;
@@ -2395,6 +2406,22 @@ static int cmd_move(sc_app *a, const char *verb, const char *rest)
         double z;
         char   what[16] = {0};
         int    steps = 1;
+
+        /* The switch topic names :zoom among the five commands that say
+           what they are when asked with no argument, and it was the one
+           of the five that did not -- it quoted its own form instead.
+           Spelled the way the status line and the marks panel spell it,
+           because a command line that cannot read back what the display
+           writes is two languages where the project claims one. */
+        if (!*rest) {
+            if (a->view.scale > 1.0)
+                status(a, "zoom 1:%.3g   (:zoom N:1 | SCALE | in|out [N])",
+                       a->view.scale);
+            else
+                status(a, "zoom %.3g:1   (:zoom N:1 | SCALE | in|out [N])",
+                       1.0 / a->view.scale);
+            return 0;
+        }
 
         /* "zoom 4" is a scale; "zoom in 4" is four steps.  Both are the
            obvious reading of what was typed, so both work.  One sscanf:
