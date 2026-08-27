@@ -1663,7 +1663,7 @@ static void info_compose(sc_app *a, sc_buf *out)
            survey ran the row past the panel. */
         if (bn) {
             char row[256];
-            int  i, col = 0, wide = 0, per;
+            int  i, col = 0, wide = 0, per, room;
 
             for (i = 0; i < r->nbands; i++) {
                 const char *nm = sc_raster_band_name(r, i);
@@ -1671,7 +1671,14 @@ static void info_compose(sc_app *a, sc_buf *out)
 
                 if (w > wide) wide = w;
             }
-            per = 70 / (wide + 5);
+            /* What the window has room for, not a number chosen here.
+               The panel clips to the terminal like every other line, and a
+               clipped row of this list loses a name -- which is the one
+               thing the list exists to show.  Six for the indent this line
+               carries and the margin sc_term_put_clipped leaves. */
+            room = a->term.cols - 6;
+            if (room < 16) room = 16;
+            per = room / (wide + 5);
             if (per < 1) per = 1;
 
             row[0] = 0;

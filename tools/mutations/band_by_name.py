@@ -34,5 +34,5 @@ MUTATIONS = [
 
     ('the refusal made silent about where the names are',
      '                    status(a, "no band called \\"%s\\"  (:i lists them)", rest);',
-     '                    status(a, "no band called \\"%s\\"", rest);'),
+     '                    status(a, "no band called \\"%s\\"", rest);')
 ]

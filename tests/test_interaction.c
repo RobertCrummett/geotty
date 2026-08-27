@@ -1892,6 +1892,58 @@ static void test_a_band_by_name(void)
     CHECK(sc_app_print(&a, "info", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len, "filtered_base"));
     CHECK(memmem_ascii(out.data, out.len, "micro_b"));
+
+    /* However narrow the window.  The panel clips to the terminal like
+       every other line, and a clipped row of this list loses a name --
+       which is the one thing it exists to show.  So how many go on a row
+       is the window's answer and not a number chosen when it was written.
+
+       Measured as how many names share the row that holds the first of
+       them: one at forty columns, more than one at a hundred and twenty.
+       Not as the length of every line here, which a first version tried
+       and which fails for a reason that is not this: "stored as text, 400
+       readings, x=X y=Y (projected)" is longer than forty columns however
+       the bands are laid out, and the panel clips it as it always has. */
+    {
+        static const int WIDE[] = { 40, 120 };
+        int k, together[2] = { 0, 0 };
+
+        for (k = 0; k < 2; k++) {
+            const char *d;
+            size_t      i, from, to;
+
+            a.term.cols = WIDE[k];
+            sc_buf_clear(&out);
+            CHECK(sc_app_print(&a, "info", &out) == 0);
+            CHECK(memmem_ascii(out.data, out.len, "filtered_base"));
+            CHECK(memmem_ascii(out.data, out.len, "micro_a"));
+            CHECK(memmem_ascii(out.data, out.len, "micro_b"));
+
+            /* The row holding "base", and how many numbered entries are
+               on it.  sc_buf is not NUL terminated, so it is walked by
+               hand. */
+            d = (const char *)out.data;
+            from = 0;
+            for (i = 0; i <= out.len; i++) {
+                if (i != out.len && d[i] != '\n') continue;
+                to = i;
+                if (memmem_ascii(d + from, to - from, "filtered_base")) {
+                    size_t j;
+                    for (j = from; j + 1 < to; j++)
+                        if (d[j] == ' ' && d[j + 1] >= '0' && d[j + 1] <= '9')
+                            together[k]++;
+                    break;
+                }
+                from = i + 1;
+            }
+        }
+        a.term.cols = 80;
+        /* One name to a row where there is room for one, and more where
+           there is room for more.  Both halves, because a layout that
+           always used one column would satisfy the first. */
+        CHECK(together[0] == 1);
+        CHECK(together[1] > 1);
+    }
     sc_buf_free(&out);
 
     sc_app_close(&a);
