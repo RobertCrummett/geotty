@@ -2386,13 +2386,52 @@ static const char *find_ci(const char *hay, const char *needle)
     return NULL;
 }
 
-int sc_help_search(sc_buf *out, const char *word)
-{
-    int i, n, matched = 0, order;
-    const sc_help_topic *t = sc_help_table(&n);
-    int hits[64];
+/* Words a reader arrives with that this manual does not use.
+ *
+ * Not typos -- sc_nearest_name answers those -- and not fuzzy matches.
+ * "dummy" is not a misspelling of "nodata"; it is what Geosoft calls the
+ * same thing, and this program reads Geosoft grids, so somebody opening
+ * one already has that word and no reason to guess ours.  It is the
+ * argument the colour distribution is named for: the people who need a
+ * thing already have a word for it, and theirs is the one to answer to.
+ *
+ * Short on purpose, and it should stay short.  Every row is a word
+ * somebody would plausibly type at a viewer for this kind of data --
+ * measured by writing out forty-one of them and seeing which the manual
+ * had no answer for.  A thesaurus would be a different thing and a worse
+ * one: a wrong link sends a reader somewhere confidently wrong, which is
+ * worse than "no help for that".
+ *
+ * Deliberately absent: "levelling", "reduction to pole", "derivative" and
+ * the rest of processing.  rv does not do them and pointing at a topic
+ * that merely mentions the data would be an answer to a question nobody
+ * asked. */
+static const struct { const char *typed, *means; } SYNONYM[] = {
+    { "dummy",     "nodata"  },
+    { "mask",      "nodata"  },
+    { "datum",     "crs"     },
+    { "greyscale", "grey"    },
+    { "grayscale", "grey"    },
+    { "export",    "write"   },
+    { "section",   "profile" },
+};
 
-    if (!word || !*word || n > (int)(sizeof hits / sizeof hits[0])) return 0;
+static const char *synonym_of(const char *word)
+{
+    size_t i;
+
+    for (i = 0; i < sizeof SYNONYM / sizeof SYNONYM[0]; i++)
+        if (find_ci(word, SYNONYM[i].typed) &&
+            strlen(word) == strlen(SYNONYM[i].typed))
+            return SYNONYM[i].means;
+    return NULL;
+}
+
+/* Fills `hits` and returns how many topics mentioned `word`. */
+static int count_hits(const sc_help_topic *t, int n, const char *word,
+                      int *hits)
+{
+    int i, matched = 0;
 
     /* How often, not merely whether.  A word that appears once in passing
        and a word a whole topic is about should not be offered as equals,
@@ -2405,10 +2444,36 @@ int sc_help_search(sc_buf *out, const char *word)
         while (p && (p = find_ci(p, word)) != NULL) { hits[i]++; p++; }
         if (hits[i]) matched++;
     }
+    return matched;
+}
+
+int sc_help_search(sc_buf *out, const char *word)
+{
+    int i, n, matched, order;
+    const sc_help_topic *t = sc_help_table(&n);
+    const char *also = NULL;
+    int hits[64];
+
+    if (!word || !*word || n > (int)(sizeof hits / sizeof hits[0])) return 0;
+
+    matched = count_hits(t, n, word, hits);
+    if (!matched) {
+        /* Nothing under that word.  Before giving up, the word this manual
+           uses for the same idea -- and said out loud, because a reader who
+           typed "dummy" and was shown topics about "nodata" without being
+           told would learn nothing about what to type next time. */
+        also = synonym_of(word);
+        if (also) matched = count_hits(t, n, also, hits);
+    }
     if (!matched) return 0;
 
-    sc_buf_printf(out, "  \"%s\" is in %d topic%s\n\n", word, matched,
-                  matched == 1 ? "" : "s");
+    if (also)
+        sc_buf_printf(out, "  \"%s\" is not a word this manual uses -- "
+                           "\"%s\" is, in %d topic%s\n\n",
+                      word, also, matched, matched == 1 ? "" : "s");
+    else
+        sc_buf_printf(out, "  \"%s\" is in %d topic%s\n\n", word, matched,
+                      matched == 1 ? "" : "s");
 
     /* Sorted by printing the busiest first and walking down, which needs no
        array to sort and no stable-sort question answered: the table is
@@ -2439,7 +2504,9 @@ void sc_help_render_index(sc_buf *out, int for_panel)
                            "before\n             the bracket are enough\n");
         sc_buf_printf(out, "  :h WORD    any other word: the topics that "
                            "mention it,\n             the ones that say most "
-                           "about it first\n\n");
+                           "about it first.  A few\n             words this "
+                           "manual does not use are understood --\n"
+                           "             :h dummy finds nodata\n\n");
     } else {
         /* Printed into a shell rather than drawn in a panel, so it says how
            to run the program and how to read a topic from out here.  It used

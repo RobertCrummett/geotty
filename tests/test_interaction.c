@@ -6435,12 +6435,44 @@ static void test_ambiguous_topic(void)
     {
         long d = memmem_at(a.help.data, a.help.len, "display");
         long l = memmem_at(a.help.data, a.help.len, "logging");
+        long h = memmem_at(a.help.data, a.help.len, "hillshade");
+        long y = memmem_at(a.help.data, a.help.len, "ternary");
 
         CHECK(d >= 0);
         CHECK(l >= 0);
         if (d >= 0 && l >= 0) CHECK(d < l);
+
+        /* hillshade before ternary, and that pair is chosen rather than
+           any other: the topic table lists ternary first, so this holds
+           only if the count did the ordering.  Asserting display before
+           logging alone would pass with the ranking gone, because the
+           table happens to agree there. */
+        CHECK(h >= 0);
+        CHECK(y >= 0);
+        if (h >= 0 && y >= 0) CHECK(h < y);
     }
     a.panel = SC_PANEL_NONE;
+
+    /* A word this manual does not use, for a thing it does have.
+     *
+       "dummy" is what Geosoft calls a null sample, and this program reads
+       Geosoft grids -- so somebody who opens one arrives with that word
+       and no reason to guess ours.  Not a typo and not a fuzzy match:
+       no amount of string distance connects "dummy" to "nodata".  The
+       substitution is said out loud, or the reader learns nothing about
+       what to type next time. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h dummy") == 0);
+    CHECK(a.help_kind == SC_HELP_SEARCH);
+    CHECK(memmem_ascii(a.help.data, a.help.len, "nodata"));
+    CHECK(memmem_ascii(a.help.data, a.help.len, "dummy"));
+    a.panel = SC_PANEL_NONE;
+
+    /* And a word for something rv does not do is still refused.  Pointing
+       levelling at a topic that merely mentions survey data would be a
+       confident answer to a question nobody asked. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "h levelling") != 0);
 
     /* A topic name still opens the topic rather than searching for it. */
     a.status[0] = 0;
