@@ -183,6 +183,30 @@ uint64_t sc_console_write_dropped(void);
    (0 = poll, -1 = forever).  Returns bytes read, or 0 on timeout. */
 int sc_console_read(void *buf, size_t n, int timeout_ms);
 
+/* ------------------------------------------------------------- clipboard */
+
+/* Puts UTF-8 text on the system clipboard.  Returns 0, or -1 with a reason in
+ * `err` -- another program can hold the clipboard open, and a copy that
+ * silently did not happen is worse than one that says so, because the next
+ * paste lands whatever was there before.
+ *
+ * Here rather than through OSC 52, which is the other way a terminal program
+ * can do this.  OSC 52 travels over ssh and depends on the terminal agreeing
+ * to it; every terminal in the support table is on this machine, where the
+ * Win32 clipboard is the thing the rest of the desktop actually reads, and it
+ * cannot be silently dropped by a ConPTY that does not recognise it.  If rv
+ * ever runs at the far end of a connection, OSC 52 is the second
+ * implementation to add, not the first.
+ *
+ * Line endings become CRLF on the way, because that is what everything
+ * pasting on Windows expects -- Notepad and Excel among them, and a column of
+ * numbers pasted into a spreadsheet as one cell is the failure this avoids.
+ *
+ * This does not make rv a program that writes data.  The rule in CLAUDE.md is
+ * about spatial files, and the clipboard is a picture of a session: the text
+ * that is already on the screen, which the user is looking at and asked for. */
+int sc_clipboard_set(const char *utf8, char *err, int errsz);
+
 /* Basename of a path, for display. */
 const char *sc_path_basename(const char *path);
 

@@ -112,6 +112,9 @@ void sc_term_move(sc_buf *b, int row, int col);
 void sc_term_clear(sc_buf *b);
 void sc_term_clear_line(sc_buf *b);
 void sc_term_reset_style(sc_buf *b);
+/* Swaps foreground and background, and back: the panel's cursor and its
+   selection.  See the definition for why it is not a colour. */
+void sc_term_reverse(sc_buf *b, int on);
 void sc_term_fg(sc_buf *b, int r, int g, int bl);
 
 /* How many colours the stream may ask for.

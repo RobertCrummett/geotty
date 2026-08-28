@@ -623,12 +623,19 @@ void log_stats(sc_app *a)
  * The text is generated rather than stored so that the help and the command
  * table cannot disagree; the cost is a few kilobytes of formatting, paid when
  * the panel opens or the window changes width. */
+/* Defined with the rest of the metadata screen, below.  Declared here
+   because the panel that shows it is generated above it, and moving either
+   would separate info_compose from info_text, which are one text in two
+   shapes. */
+static void info_compose(sc_app *a, sc_buf *out);
+
 int help_is_live(const sc_app *a)
 {
     return a->help_kind == SC_HELP_STATS ||
            a->help_kind == SC_HELP_MESSAGES ||
            a->help_kind == SC_HELP_BUFFERS ||
-           a->help_kind == SC_HELP_LAYERS;
+           a->help_kind == SC_HELP_LAYERS ||
+           a->help_kind == SC_HELP_INFO;
 }
 
 /* vim's :ls, into a buffer the caller owns.
@@ -819,6 +826,12 @@ void render_help(sc_app *a)
            them in the same place and all four end with where to read
            more. */
         sc_buf_printf(&raw, "\n  'KEY jumps, mKEY sets one   (:h marks)\n");
+    } else if (a->help_kind == SC_HELP_INFO) {
+        /* Composed unwrapped and folded by wrap_into with everything else,
+           so the panel's own lines are the lines a yank takes.  info_text
+           does its own folding for --print and the log, where there is no
+           panel to fold to. */
+        info_compose(a, &raw);
     } else if (a->help_kind == SC_HELP_SEARCH) {
         sc_help_search(&raw, a->help_find);
     } else if (a->help_which) {
@@ -1847,45 +1860,6 @@ void info_text(sc_app *a, sc_buf *out, int cols)
     sc_buf_free(&raw);
 }
 
-/* The panel: the same words, positioned.  From row two and column three, and
-   never onto the status row -- a window too short for the panel loses its last
-   lines rather than the line that says where you are.
- *
- * The folding is info_text's, so what a test reads at a width and what a
- * terminal is handed at that width are the same lines.  Clipping is kept
- * underneath for the one case folding cannot help: a single token wider
- * than the whole window. */
-static void draw_info(sc_app *a, sc_buf *out)
-{
-    sc_buf      wrapped;
-    const char *p, *end;
-    int         row = 2;
-    int         max = a->term.cols - 4;
-
-    if (max < 8) max = 8;
-    memset(&wrapped, 0, sizeof wrapped);
-    info_text(a, &wrapped, max);
-
-    sc_term_clear(out);
-    p = (const char *)wrapped.data;
-    end = p + wrapped.len;
-    while (p < end && row < a->term.rows) {
-        const char *nl = memchr(p, '\n', (size_t)(end - p));
-        size_t      len = nl ? (size_t)(nl - p) : (size_t)(end - p);
-
-        sc_term_move(out, row++, 3);
-        {
-            char one[1024];
-            size_t take = len < sizeof one - 1 ? len : sizeof one - 1;
-            memcpy(one, p, take);
-            one[take] = 0;
-            sc_term_put_clipped(out, one, max);
-        }
-        if (!nl) break;
-        p = nl + 1;
-    }
-    sc_buf_free(&wrapped);
-}
 
 
 /* The manual, scrolled.
@@ -1895,6 +1869,82 @@ static void draw_info(sc_app *a, sc_buf *out)
  * than wrapped: help.c wraps its bodies to 72 columns, so truncation only
  * bites in a window narrower than that, and a hard cut is easier to recognise
  * as "your window is too narrow" than a ragged rewrap would be. */
+/* The cursor and the selection, painted over a row that is already drawn.
+ *
+ * `line` is the index into the panel's text, `p`/`len` the bytes of it.  What
+ * is highlighted is a byte range, turned into a screen column by measuring
+ * the prefix the way sc_term_put_clipped measures it -- one character, one
+ * column -- so the block lands on the character it names.
+ *
+ * A cursor with no selection is a one-character block, which is what a
+ * terminal editor looks like and, unlike the terminal's own cursor, is
+ * something a test can find in the output buffer. */
+static void help_mark_row(const sc_app *a, sc_buf *out, int row, int line,
+                          const char *p, int len)
+{
+    int from = -1, to = -1;
+    int lo = a->help_sel, hi = a->help_cur;
+    int lo_col = a->help_sel_col, hi_col = a->help_col;
+    int col, i;
+    char one[1024];
+
+    if (a->help_sel < 0) {
+        if (line != a->help_cur) return;
+        /* col_on's clamping, done here rather than reached across the seam:
+           draw.c does not own the cursor and must not move it. */
+        from = hi_col >= len ? (len ? len - 1 : 0) : hi_col;
+        while (from > 0 && (p[from] & 0xc0) == 0x80) from--;
+        to = from + 1;
+        while (to < len && (p[to] & 0xc0) == 0x80) to++;
+        if (len == 0) { from = 0; to = 0; }
+    } else {
+        if (hi_col >= len) hi_col = len ? len - 1 : 0;
+        while (hi_col > 0 && (p[hi_col] & 0xc0) == 0x80) hi_col--;
+        if (lo > hi || (lo == hi && lo_col > hi_col)) {
+            int t = lo; lo = hi; hi = t;
+            t = lo_col; lo_col = hi_col; hi_col = t;
+        }
+        if (line < lo || line > hi) return;
+        if (a->help_linewise) { from = 0; to = len; }
+        else {
+            from = line == lo ? lo_col : 0;
+            to   = line == hi ? hi_col : len;
+            if (line == hi) {
+                to++;
+                while (to < len && (p[to] & 0xc0) == 0x80) to++;
+            }
+        }
+        if (from > len) from = len;
+        if (to > len) to = len;
+    }
+    if (to < from) return;
+
+    /* Where that byte sits on the screen, measured the way the row was
+       written: the panel starts at column 1. */
+    for (i = 0, col = 0; i < from && i < (int)sizeof one - 1; i++)
+        if ((p[i] & 0xc0) != 0x80) col++;
+    sc_term_move(out, row, col + 1);
+    sc_term_reverse(out, 1);
+    if (to > from) {
+        int n = to - from;
+        if (n > (int)sizeof one - 1) n = (int)sizeof one - 1;
+        memcpy(one, p + from, (size_t)n);
+        one[n] = 0;
+        sc_term_put_clipped(out, one, a->term.cols - col);
+    } else {
+        /* A blank line inside a selection, or a cursor resting on one.  A
+           space rather than the line's own bytes, because it has none: the
+           byte at `p` is the newline that ended the line before, and writing
+           that moves the terminal's cursor down a row -- which on the last
+           row of the panel scrolls the screen out from under the footer.
+           Found by photographing a linewise selection whose second line was
+           blank, which is every second line of the metadata panel. */
+        sc_buf_puts(out, " ");
+    }
+    sc_term_reverse(out, 0);
+    sc_term_reset_style(out);
+}
+
 static void draw_help(sc_app *a, sc_buf *out)
 {
     int         rows = a->term.rows - 1;   /* the status line keeps one */
@@ -1924,11 +1974,24 @@ static void draw_help(sc_app *a, sc_buf *out)
         size_t      len = nl ? (size_t)(nl - p) : (size_t)(end - p);
 
         if (line >= a->help_top) {
-            sc_term_move(out, row++, 1);
+            sc_term_move(out, row, 1);
             /* The title is the first line of whatever was generated, and it
                is the one line that is a heading rather than a sentence. */
             sc_help_write_line(out, p, len, line == 0, 1);
             sc_term_reset_style(out);
+            /* And then the cursor and the selection over the top of it, as a
+               second pass on the same row.
+             *
+               Over rather than through, because sc_help_write_line colours a
+               line by reading what its parts are -- a key, a command, prose
+               -- and splitting it into three pieces to highlight the middle
+               one would colour each piece as though it were a whole line.
+               Writing the span again in reverse video costs one more escape
+               and leaves that reading intact.  It also loses the syntax
+               colour under the selection, which is what a selection should
+               look like. */
+            help_mark_row(a, out, row, line, p, (int)len);
+            row++;
         }
         line++;
         if (!nl) break;
@@ -1943,14 +2006,25 @@ static void draw_help(sc_app *a, sc_buf *out)
         char foot[160];
         int  max = a->term.cols - 2;
 
-        if (a->help_top + rows < a->help_lines)
+        /* What to press, and where you are.  Two footers rather than one
+           because a panel that fits needs no scrolling advice and every
+           panel needs to say how to copy out of it -- which is the whole
+           reason the cursor exists, and is not guessable. */
+        if (a->help_sel >= 0)
             snprintf(foot, sizeof foot,
-                     "  -- more --  j k scroll, Ctrl-F/B page, g G ends, "
-                     "q closes  "
-                     "(%d/%d)", a->help_top + rows, a->help_lines);
+                     "  -- %s --  move to extend, y copies, q clears  "
+                     "(%d/%d)",
+                     a->help_linewise ? "SELECT LINES" : "SELECT",
+                     a->help_cur + 1, a->help_lines);
+        else if (a->help_top + rows < a->help_lines)
+            snprintf(foot, sizeof foot,
+                     "  -- more --  hjkl moves, v selects, y copies, "
+                     "q closes  (%d/%d)",
+                     a->help_cur + 1, a->help_lines);
         else
             snprintf(foot, sizeof foot,
-                     "  q closes   :h for the index");
+                     "  hjkl moves, v selects, y copies, q closes  (%d/%d)",
+                     a->help_cur + 1, a->help_lines);
         if (max < 0) max = 0;
         sc_term_move(out, a->term.rows, 1);
         sc_term_put_clipped(out, foot, max);
@@ -2566,8 +2640,7 @@ void draw_frame(sc_app *a)
         /* The image is not drawn at all while the panel is up, so whatever
            the backend left on screen has to go first. */
         a->gfx->clear(a->gfx, &a->out);
-        if (a->panel == SC_PANEL_HELP) draw_help(a, &a->out);
-        else                           draw_info(a, &a->out);
+        draw_help(a, &a->out);
     } else {
         a->gfx->draw(a->gfx, &a->out, a->img.rgb, a->img.w, a->img.h);
     }

@@ -1180,6 +1180,7 @@ static int help_search(sc_app *a, const char *word)
     a->help_which = NULL;
     a->help_top = 0;
     render_help(a);
+    panel_home(a);
     a->panel = SC_PANEL_HELP;
     a->dirty = 1;
     a->status[0] = 0;
@@ -1238,6 +1239,7 @@ static int open_help(sc_app *a, const char *topic)
     }
 
     render_help(a);
+    panel_home(a);
     a->panel = SC_PANEL_HELP;
     a->dirty = 1;
     a->status[0] = 0;
@@ -2152,6 +2154,7 @@ static int cmd_buffers(sc_app *a, const char *verb, const char *rest)
     a->help_kind = SC_HELP_BUFFERS;
     a->help_top = 0;
     render_help(a);
+    panel_home(a);
     a->panel = SC_PANEL_HELP;
     a->dirty = 1;
     return 0;
@@ -2459,6 +2462,7 @@ static int cmd_diag(sc_app *a, const char *verb, const char *rest)
         a->help_kind = SC_HELP_STATS;
         a->help_top = 0;
         render_help(a);
+        panel_home(a);
         a->panel = SC_PANEL_HELP;
         a->dirty = 1;
         return 0;
@@ -2472,6 +2476,7 @@ static int cmd_diag(sc_app *a, const char *verb, const char *rest)
            what somebody asking to see them is looking for. */
         a->help_top = a->help_lines - (a->term.rows - 1);
         if (a->help_top < 0) a->help_top = 0;
+        panel_home(a);
         a->panel = SC_PANEL_HELP;
         a->dirty = 1;
         return 0;
@@ -2909,6 +2914,7 @@ static int cmd_move(sc_app *a, const char *verb, const char *rest)
         a->help_which = NULL;
         a->help_top = 0;
         render_help(a);
+        panel_home(a);
         a->panel = SC_PANEL_HELP;
         a->dirty = 1;
         a->status[0] = 0;
@@ -3123,6 +3129,7 @@ static int cmd_picture(sc_app *a, const char *verb, const char *rest)
             a->help_kind = SC_HELP_LAYERS;
             a->help_top = 0;
             render_help(a);
+            panel_home(a);
             a->panel = SC_PANEL_HELP;
             a->dirty = 1;
             return 0;
@@ -3369,9 +3376,14 @@ static int cmd_picture(sc_app *a, const char *verb, const char *rest)
 static int cmd_meta(sc_app *a, const char *verb, const char *rest)
 {
     if (strcmp(verb, "info") == 0) {
-        a->panel = SC_PANEL_INFO;
+        a->help_which = NULL;
+        a->help_kind = SC_HELP_INFO;
+        a->help_top = 0;
+        render_help(a);
+        panel_home(a);
+        panel_home(a);
+        a->panel = SC_PANEL_HELP;
         a->dirty = 1;
-        status(a, "any key returns");
         return 0;
     }
     if (strcmp(verb, "crs") == 0) {
@@ -4674,15 +4686,11 @@ static void handle_char(sc_app *a, int ch, int mods)
         if (layer_key(a, ch, mods, count)) { a->count = 0; return; }
     }
 
-    /* The metadata panel is a held key away from anything else, so it takes
-       the next keystroke whatever it is, and dismissing it is all that
-       keystroke does.  The manual is different: it scrolls. */
-    if (a->panel == SC_PANEL_HELP) { help_key(a, ch, mods); return; }
-    if (a->panel) {
-        a->panel = SC_PANEL_NONE;
-        a->dirty = 1;
-        return;
-    }
+    /* There is one panel and it takes every key while it is up.  There used
+       to be two, and the metadata one swallowed the next keystroke whatever
+       it was; one pager means one set of keys to learn and one place they
+       are implemented. */
+    if (a->panel) { help_key(a, ch, mods); return; }
 
     if (a->pending_op) { handle_pending(a, ch); a->count = 0; return; }
 
@@ -4846,9 +4854,7 @@ static void handle_char(sc_app *a, int ch, int mods)
         } else no_swipe_line(a);
         break;
     case 'I':
-        a->panel = SC_PANEL_INFO;
-        a->dirty = 1;
-        status(a, "any key returns");
+        sc_app_command(a, "info");
         break;
     case 'p':
         if (set_readout(a, !a->readout_latlon) != 0)
@@ -4901,6 +4907,7 @@ static void handle_char(sc_app *a, int ch, int mods)
         a->help_kind = SC_HELP_LAYERS;
         a->help_top = 0;
         render_help(a);
+        panel_home(a);
         a->panel = SC_PANEL_HELP;
         a->dirty = 1;
         status(a, "layers: j lowers, k raises, a count travels, "
@@ -5677,35 +5684,291 @@ static void handle_event(sc_app *a, const sc_input_event *ev)
     if (watch) undo_note(a, &before);
 }
 
-/* Keys while the manual is up.  Only scrolling and leaving: a help screen
-   that quietly changed the colormap because you pressed c to scroll would be
-   a poor way to learn what c does. */
+/* ------------------------------------------------- the panel's own cursor */
+
+/* One line of the panel's wrapped text, and how long it is.
+ *
+ * The text is a flat buffer of newline-separated lines, so this walks it.
+ * That is linear in the line number and is asked a handful of times per
+ * keystroke, against a panel of a few thousand lines -- measured below the
+ * resolution of the frame it is drawn in, and the alternative is an index to
+ * rebuild every time the text is regenerated, which is every frame for the
+ * live panels. */
+const char *help_line(const sc_app *a, int i, int *len)
+{
+    const char *p = (const char *)a->help.data;
+    const char *end = p + a->help.len;
+    int         n = 0;
+
+    *len = 0;
+    if (i < 0) return NULL;
+    while (p < end) {
+        const char *nl = memchr(p, '\n', (size_t)(end - p));
+        int         l  = nl ? (int)(nl - p) : (int)(end - p);
+
+        if (n == i) { *len = l; return p; }
+        n++;
+        if (!nl) break;
+        p = nl + 1;
+    }
+    return NULL;
+}
+
+/* A column is a byte offset and moves by whole characters.
+ *
+ * Bytes because that is what the yank copies and what the renderer measures
+ * a prefix of; characters because half a character is not a position.  The
+ * manual is ASCII, but a panel showing a file's own metadata is not: a survey
+ * under a path with an accent in it puts one on this line. */
+static int col_prev(const char *s, int i)
+{
+    if (i <= 0) return 0;
+    i--;
+    while (i > 0 && (s[i] & 0xc0) == 0x80) i--;
+    return i;
+}
+
+static int col_next(const char *s, int len, int i)
+{
+    if (i >= len) return len;
+    i++;
+    while (i < len && (s[i] & 0xc0) == 0x80) i++;
+    return i;
+}
+
+/* The cursor's column, clamped onto whatever line it is now on.
+ *
+ * Vim's rule, because it is the one that makes j and k usable in a table:
+ * the column is remembered as far as the line allows and comes back when a
+ * longer line arrives.  Here the memory is help_col itself and this only
+ * reports where it lands, so nothing has to be written back on every motion. */
+static int col_on(const sc_app *a, int line)
+{
+    const char *p;
+    int         len, c;
+
+    p = help_line(a, line, &len);
+    if (!p || len == 0) return 0;
+    if (a->help_col >= len) return col_prev(p, len);
+    /* Onto a character boundary: a remembered column can land inside a
+       multi-byte character on a line that did not have one there. */
+    c = a->help_col;
+    while (c > 0 && (p[c] & 0xc0) == 0x80) c--;
+    return c;
+}
+
+void panel_home(sc_app *a)
+{
+    a->help_cur = a->help_top;
+    a->help_col = 0;
+    a->help_sel = -1;
+    a->help_sel_col = 0;
+    a->help_linewise = 0;
+}
+
+/* What y takes: the selection, or the cursor's line when there is none.
+ *
+ * Lines are the wrapped ones, which is to say the ones on the screen.  A
+ * yank of what was read has to be what was read -- re-joining the paragraph
+ * would hand back text nobody saw, and the wrap is where the reader's eye
+ * broke it too. */
+void help_yank_text(const sc_app *a, sc_buf *out)
+{
+    int lo = a->help_cur, hi = a->help_cur;
+    int lo_col = 0, hi_col = 0;
+    int i;
+
+    if (a->help_sel >= 0) {
+        lo = a->help_sel;
+        hi = a->help_cur;
+        lo_col = a->help_sel_col;
+        hi_col = col_on(a, a->help_cur);
+        if (lo > hi || (lo == hi && lo_col > hi_col)) {
+            int t = lo; lo = hi; hi = t;
+            t = lo_col; lo_col = hi_col; hi_col = t;
+        }
+    }
+    if (a->help_sel < 0 || a->help_linewise) {
+        for (i = lo; i <= hi; i++) {
+            int         len;
+            const char *p = help_line(a, i, &len);
+
+            if (!p) break;
+            sc_buf_append(out, p, (size_t)len);
+            sc_buf_append(out, "\n", 1);
+        }
+        return;
+    }
+    for (i = lo; i <= hi; i++) {
+        int         len;
+        const char *p = help_line(a, i, &len);
+        int         from = i == lo ? lo_col : 0;
+        int         to   = i == hi ? hi_col : len;
+
+        if (!p) break;
+        /* Inclusive of the character under the cursor, which is what the
+           block on screen covers -- vim's charwise visual, not a range that
+           stops one short of the highlight. */
+        if (i == hi) to = col_next(p, len, to);
+        if (from > len) from = len;
+        if (to > len) to = len;
+        if (to > from) sc_buf_append(out, p + from, (size_t)(to - from));
+        if (i != hi) sc_buf_append(out, "\n", 1);
+    }
+}
+
+/* Puts it on the clipboard and says how much went.
+ *
+ * Said, because a copy is invisible: the picture does not change, and the
+ * next paste is where a silent failure would surface -- as whatever was on
+ * the clipboard before, which reads as the copy having worked. */
+static void help_yank(sc_app *a)
+{
+    sc_buf txt;
+    char   err[128];
+    int    lines = 1;
+    size_t i;
+
+    memset(&txt, 0, sizeof txt);
+    help_yank_text(a, &txt);
+    sc_buf_append(&txt, "", 1);            /* the terminator, not content */
+    for (i = 0; i + 1 < txt.len; i++)
+        if (txt.data[i] == '\n' && i + 2 < txt.len) lines++;
+    if (sc_clipboard_set((const char *)txt.data, err, sizeof err) != 0) {
+        status(a, "cannot copy -- %s", err);
+    } else {
+        status(a, "yanked %d line%s, %zu characters", lines,
+               lines == 1 ? "" : "s", txt.len - 1);
+    }
+    sc_buf_free(&txt);
+    a->help_sel = -1;
+    a->help_linewise = 0;
+}
+
+/* Keys while a panel is up.
+ *
+ * Reading, moving and copying, and nothing else: a help screen that quietly
+ * changed the colormap because you pressed c to scroll would be a poor way
+ * to learn what c does.  The motions are vim's plain ones -- no operators,
+ * no counts beyond a repeat, no search -- because what this is for is
+ * reaching a line and taking it away, and every key that does more is a key
+ * that can do something unexpected to the dataset behind the panel. */
 static void help_key(sc_app *a, int ch, int mods)
 {
+    int rows = a->term.rows - 1;
     int page = a->term.rows - 2;
-    int last = a->help_lines - (a->term.rows - 1);
+    int last_line = a->help_lines - 1;
+    int last_top = a->help_lines - rows;
     int n = a->count > 0 ? a->count : 1;
+    int len = 0;
+    const char *cur;
 
+    if (rows < 1) rows = 1;
     if (page < 1) page = 1;
-    if (last < 0) last = 0;
+    if (last_line < 0) last_line = 0;
+    if (last_top < 0) last_top = 0;
 
     if (mods & SC_MOD_CTRL) {
-        if (ch == 'f') a->help_top += page * n;
-        else if (ch == 'b') a->help_top -= page * n;
+        if      (ch == 'f') a->help_cur += page * n;
+        else if (ch == 'b') a->help_cur -= page * n;
+        else if (ch == 'd') a->help_cur += page * n / 2;
+        else if (ch == 'u') a->help_cur -= page * n / 2;
+        else { a->count = 0; return; }
         a->count = 0;
-        a->help_top = SC_CLAMP(a->help_top, 0, last);
-        a->dirty = 1;
-        return;
+        goto moved;
     }
     if (ch >= '1' && ch <= '9') { a->count = a->count * 10 + (ch - '0'); return; }
     if (ch == '0' && a->count)  { a->count *= 10; return; }
 
     switch (ch) {
-    case 'q': case SC_K_ESC: a->panel = SC_PANEL_NONE; break;
-    case 'j': a->help_top += n; break;
-    case 'k': a->help_top -= n; break;
-    case 'G': a->help_top = last; break;
-    case 'g': a->help_top = 0; break;
+    /* q closes what is open, and a selection is open before the panel is --
+       the rule the region already follows, and the reason a bare q has never
+       quit: leaving by accident is worse than one more keystroke. */
+    case 'q': case SC_K_ESC:
+        if (a->help_sel >= 0) {
+            a->help_sel = -1;
+            a->help_linewise = 0;
+            status(a, "selection cleared");
+        } else {
+            a->panel = SC_PANEL_NONE;
+        }
+        break;
+
+    case 'j': a->help_cur += n; break;
+    case 'k': a->help_cur -= n; break;
+    case 'h': a->help_col = col_prev(help_line(a, a->help_cur, &len),
+                                     col_on(a, a->help_cur));
+              break;
+    case 'l': cur = help_line(a, a->help_cur, &len);
+              if (cur) a->help_col = col_next(cur, len ? len - 1 : 0,
+                                              col_on(a, a->help_cur));
+              break;
+    case '0': a->help_col = 0; break;
+    case '^': cur = help_line(a, a->help_cur, &len);
+              if (cur) {
+                  int i = 0;
+                  while (i < len && cur[i] == ' ') i++;
+                  a->help_col = i < len ? i : 0;
+              }
+              break;
+    case '$': a->help_col = SC_HELP_EOL; break;
+    /* g and G take the column with them, as vim's do.  Leaving it where it
+       was makes them Ctrl-Home rather than gg: "go to the top" that lands in
+       the middle of the first line is not a place anybody asked for, and it
+       makes the two keys the one pair whose result depends on what you were
+       doing before them. */
+    case 'G': a->help_cur = a->count > 0 ? a->count - 1 : last_line;
+              a->help_col = 0;
+              break;
+    case 'g': a->help_cur = 0; a->help_col = 0; break;
+    case 'H': a->help_cur = a->help_top; break;
+    case 'M': a->help_cur = a->help_top + rows / 2; break;
+    case 'L': a->help_cur = a->help_top + rows - 1; break;
+    case 'w': cur = help_line(a, a->help_cur, &len);
+              if (cur) {
+                  int i = col_on(a, a->help_cur);
+                  while (i < len && cur[i] != ' ') i++;
+                  while (i < len && cur[i] == ' ') i++;
+                  a->help_col = i < len ? i : (len ? len - 1 : 0);
+              }
+              break;
+    case 'b': cur = help_line(a, a->help_cur, &len);
+              if (cur) {
+                  int i = col_on(a, a->help_cur);
+                  while (i > 0 && cur[i - 1] == ' ') i--;
+                  while (i > 0 && cur[i - 1] != ' ') i--;
+                  a->help_col = i;
+              }
+              break;
+
+    /* v and V, and pressing either again puts the selection down -- the same
+       key ending what it started, which is how the region behaves and how
+       vim does. */
+    case 'v':
+    case 'V':
+        if (a->help_sel >= 0 && a->help_linewise == (ch == 'V')) {
+            a->help_sel = -1;
+            a->help_linewise = 0;
+            status(a, "selection cleared");
+        } else {
+            if (a->help_sel < 0) {
+                a->help_sel = a->help_cur;
+                a->help_sel_col = col_on(a, a->help_cur);
+            }
+            a->help_linewise = ch == 'V';
+            status(a, a->help_linewise
+                        ? "selecting lines -- move, y copies"
+                        : "selecting -- move, y copies, V for whole lines");
+        }
+        break;
+
+    case 'y': help_yank(a); break;
+    /* Y is yy, as vim spells it: the whole line whatever the column. */
+    case 'Y': a->help_sel = a->help_cur;
+              a->help_linewise = 1;
+              help_yank(a);
+              break;
+
     /* The manual stays up.  Reading it is exactly when the next thing you
        want to type is :h something-else, and closing it to take the command
        meant the screen vanished, the topic arrived, and anyone who wanted a
@@ -5719,7 +5982,15 @@ static void help_key(sc_app *a, int ch, int mods)
     default:  break;
     }
     a->count = 0;
-    a->help_top = SC_CLAMP(a->help_top, 0, last);
+
+moved:
+    a->help_cur = SC_CLAMP(a->help_cur, 0, last_line);
+    /* The view follows the cursor rather than the other way round, so a
+       motion off the bottom scrolls by exactly what it overshot. */
+    if (a->help_cur < a->help_top) a->help_top = a->help_cur;
+    if (a->help_cur > a->help_top + rows - 1)
+        a->help_top = a->help_cur - rows + 1;
+    a->help_top = SC_CLAMP(a->help_top, 0, last_top);
     a->dirty = 1;
 }
 

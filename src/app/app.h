@@ -39,6 +39,13 @@
  * it. */
 #define SC_CMDLEN 512
 
+/* `$` in a panel: past the end of any line there could be.  The column is
+   remembered as a number and reported through col_on, which clamps it to
+   whatever line the cursor is on -- so one sentinel gives vim's behaviour,
+   where $ stays at the end through j and k rather than at the column the
+   end happened to be at. */
+#define SC_HELP_EOL 1000000
+
 /* How many status messages are kept for :messages.  A screenful and a bit --
    enough to see what went past while you were looking at the picture, and
    small enough to be a fixed array. */
@@ -352,10 +359,16 @@ typedef struct {
        reprojected. */
     sc_proj       proj;
     int           readout_latlon;
-    /* A full-screen panel, drawn instead of the image.  Any key dismisses
-       it, which is why one field says which rather than one flag each. */
-    enum { SC_PANEL_NONE = 0, SC_PANEL_INFO, SC_PANEL_HELP } panel;
-    /* The help panel holds rendered text rather than a topic pointer: it is
+    /* A full-screen panel, drawn instead of the image.
+     *
+       One panel, not two.  The metadata screen used to be its own kind,
+       dismissed by any key and unable to scroll at all: draw_info stopped
+       at the last row and dropped the rest with nothing said, so on a short
+       window the extent and the coordinate system simply were not there.
+       It is a kind of pager now, like every other list, which fixes that and
+       leaves one set of keys to learn. */
+    enum { SC_PANEL_NONE = 0, SC_PANEL_HELP } panel;
+    /* The panel holds rendered text rather than a topic pointer: it is
        scrollable, and what scrolls is lines, not table rows. */
     sc_buf        help;
     int           help_top;      /* first visible line */
@@ -366,8 +379,26 @@ typedef struct {
        resize -- the text has to be generated again at the new width. */
     enum { SC_HELP_INDEX = 0, SC_HELP_TOPIC, SC_HELP_MESSAGES,
            SC_HELP_STATS, SC_HELP_BUFFERS, SC_HELP_LAYERS,
-           SC_HELP_SEARCH, SC_HELP_MARKS } help_kind;
+           SC_HELP_SEARCH, SC_HELP_MARKS, SC_HELP_INFO } help_kind;
     char help_find[32];        /* the word SC_HELP_SEARCH is showing      */
+
+    /* The cursor in the panel, and the selection it drags behind it.
+     *
+       Reported from use: "the help docs ought to be navigatable with the
+       cursor, so the user can copy and paste text ... The Inspect command,
+       likewise."  A panel is the one place in rv holding text somebody wants
+       to take away -- an extent, a projection, a command they are about to
+       type -- and mouse reporting is on, so the terminal's own drag-select
+       needs a modifier and cannot reach what has scrolled past.
+     *
+       Line and column are indices into the wrapped text, which is what is on
+       the screen; a yank therefore takes what was read, wrapped where it
+       looked wrapped.  `help_sel` is the anchor's line, or -1 when nothing
+       is selected -- one field rather than a flag beside a position, so the
+       two cannot disagree. */
+    int  help_cur, help_col;
+    int  help_sel, help_sel_col;
+    int  help_linewise;        /* V rather than v: whole lines            */
 
     /* Every status message, kept.  The status line shows one at a time and
        loses it on the next keystroke; a message you did not read is the one

@@ -261,6 +261,18 @@ void sc_term_clear(sc_buf *b)      { sc_buf_puts(b, "\x1b[2J"); }
 void sc_term_clear_line(sc_buf *b) { sc_buf_puts(b, "\x1b[K"); }
 void sc_term_reset_style(sc_buf *b){ sc_buf_puts(b, "\x1b[0m"); }
 
+/* Reverse video, which is how the panel draws its cursor and its selection.
+ *
+ * SGR 7 and 27, not a colour pair: the panel is drawn over whatever the
+ * terminal's own foreground and background are, and a highlight painted in
+ * chosen colours would be invisible on some themes and unreadable on others.
+ * Swapping whatever is already there is the one thing that reads on all of
+ * them, and is what every terminal editor uses for the same reason. */
+void sc_term_reverse(sc_buf *b, int on)
+{
+    sc_buf_puts(b, on ? "\x1b[7m" : "\x1b[27m");
+}
+
 void sc_term_move(sc_buf *b, int row, int col)
 {
     sc_buf_printf(b, "\x1b[%d;%dH", row, col);

@@ -849,6 +849,83 @@ int sc_console_read(void *buf, size_t n, int timeout_ms)
     return (int)got;
 }
 
+/* ------------------------------------------------------------- clipboard */
+
+/* CRLF on the way out, counted before anything is allocated.
+ *
+ * Everything that pastes on Windows expects it, and the case that matters
+ * here is a column of numbers out of the inspect panel going into a
+ * spreadsheet: with bare newlines it arrives as one cell. */
+static size_t crlf_len(const char *s)
+{
+    size_t n = 0;
+
+    for (; *s; s++) n += *s == '\n' ? 2u : 1u;
+    return n;
+}
+
+int sc_clipboard_set(const char *utf8, char *err, int errsz)
+{
+    HGLOBAL  mem;
+    WCHAR   *dst;
+    char    *crlf;
+    size_t   n, i;
+    int      wide;
+
+    if (!utf8) utf8 = "";
+
+    /* Widened from the CRLF form rather than fixing up the wide string,
+       so the conversion sees the exact bytes that will be pasted. */
+    n = crlf_len(utf8);
+    crlf = sc_xmalloc(n + 1);
+    for (i = 0; *utf8; utf8++) {
+        if (*utf8 == '\n') crlf[i++] = '\r';
+        crlf[i++] = *utf8;
+    }
+    crlf[i] = 0;
+
+    wide = MultiByteToWideChar(CP_UTF8, 0, crlf, -1, NULL, 0);
+    if (wide <= 0) {
+        free(crlf);
+        snprintf(err, (size_t)errsz, "that text is not valid UTF-8");
+        return -1;
+    }
+    /* GMEM_MOVEABLE because SetClipboardData takes ownership of a moveable
+       block and frees it itself -- a fixed one leaks or faults depending on
+       the version, and both are invisible until they are not. */
+    mem = GlobalAlloc(GMEM_MOVEABLE, (size_t)wide * sizeof(WCHAR));
+    if (!mem) {
+        free(crlf);
+        snprintf(err, (size_t)errsz, "out of memory for %zu characters", n);
+        return -1;
+    }
+    dst = GlobalLock(mem);
+    MultiByteToWideChar(CP_UTF8, 0, crlf, -1, dst, wide);
+    GlobalUnlock(mem);
+    free(crlf);
+
+    /* NULL, not a window: a console program has no window of its own, and
+       the clipboard does not need one.  It can still be held open by
+       something else for a moment, which is the ordinary failure here and
+       the reason this reports one rather than returning void. */
+    if (!OpenClipboard(NULL)) {
+        GlobalFree(mem);
+        snprintf(err, (size_t)errsz,
+                 "another program is holding the clipboard");
+        return -1;
+    }
+    EmptyClipboard();
+    if (!SetClipboardData(CF_UNICODETEXT, mem)) {
+        CloseClipboard();
+        GlobalFree(mem);
+        snprintf(err, (size_t)errsz, "the clipboard refused the text");
+        return -1;
+    }
+    /* Owned by the clipboard now; freeing it here would free it twice. */
+    CloseClipboard();
+    return 0;
+}
+
 const char *sc_path_basename(const char *path)
 {
     const char *b = path;

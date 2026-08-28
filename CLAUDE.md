@@ -32,8 +32,18 @@ The only things it may write are:
 - a session file (`:w`, `:wq`) — where the data is and how it is arranged,
   written as the `:` commands that rebuild it; paths and settings, never
   a sample of anybody's data
+- text on the system clipboard (`y` in a panel) — the characters already on
+  the screen, selected by the person looking at them
 
-All three are pictures of a session, not data. None is a spatial file.
+All four are pictures of a session, not data. None is a spatial file.
+
+The clipboard was the fourth and was added deliberately rather than let in.
+The test it had to pass is the one above: it copies what is *already drawn*,
+at the user's keystroke, and it cannot reach a sample the panel does not
+show. A panel holds an extent, a projection, a command — the things somebody
+needs in a report or in the next shell line. Handing those over is showing,
+not writing. A yank that could reach into the raster and serialise values
+would be a different thing and is not what this is.
 
 If a task seems to need writing spatial data, the answer is an external tool
 — `gdal_translate`, `gdalwarp`, `gdaldem`, `cs2cs` — and, at most, a message
@@ -130,6 +140,29 @@ Also unbuilt from the same report: argument completion, above. The two
 belong together — one completer with a table of who supplies the words
 would serve `:cmap`, `:h`, `:spread`, `:gfx`, `:mode`, `:syntax`, `:ds` and
 `:buffer` at once, and `complete_path` becomes one branch of it.
+
+**Reported later the same day, diagnosed and not built.**
+
+> "The highlighting in the docs could be improved for consistency. Names
+> with several parts, like WGS 84, are not completely highlighted
+> sometimes."
+
+True, and the cause is one clause in `sc_help_write_line`: a token is given
+the placeholder colour when it starts with a capital, is longer than one
+character, and is `all_upper`. So of `WGS 84 / UTM zone 11N` it colours
+`WGS` and `UTM` and leaves `84`, `zone` and `11N` plain — the name comes
+apart in the middle. The same clause is why `EPSG:32611` colours and
+`NAD27 / UTM zone 11N` half does.
+
+What makes this more than a one-line change is that the clause is generic:
+it also produces the usage-line placeholders (`FILE.png`, `COL ROW`), so any
+widening recolours every topic, not just the metadata panel. The measurement
+to take first is *which lines change* — render all 30 topics before and
+after and diff — because the failure mode is a manual where ordinary prose
+has gone pink. A rule worth trying: extend a run from an all-upper token
+through following tokens that contain a digit or are themselves all-upper,
+joined by single spaces, so `WGS 84` and `UTM zone 11N` join and a
+capitalised sentence does not.
 
 ### The entry before, for comparison
 

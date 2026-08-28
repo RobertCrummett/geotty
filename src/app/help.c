@@ -512,6 +512,29 @@ static const sc_help_topic TOPICS[] = {
 "The raster is never reprojected: it stays in the grid it was written in,\n"
 "and only the number in the status line is translated.\n"
 "\n"
+"  Taking the text away\n"
+"\n"
+"I, and :i, open everything the file says about itself.  It is a pager\n"
+"with a cursor, and so is every other panel -- the manual, :ls, :layers,\n"
+"the marks, :messages, :stats -- because what is on them is often wanted\n"
+"somewhere else: an extent to paste into :goto, a projection to put in a\n"
+"report, a command you are about to type.\n"
+"\n"
+"    h j k l         move; w b by word, 0 ^ $ along the line\n"
+"    g G  H M L      the ends of the text, and of the window\n"
+"    Ctrl-F Ctrl-B   a page; Ctrl-D Ctrl-U half of one\n"
+"    v               start selecting; V selects whole lines\n"
+"    y               copy the selection, or this line if there is none\n"
+"    Y               copy this whole line whatever the column\n"
+"    q               clear the selection, then close the panel\n"
+"\n"
+"The copy goes to the system clipboard, and rv says how much went.  Lines\n"
+"are the ones on the screen: text that wrapped is copied wrapped, because\n"
+"a copy of what you read should be what you read.\n"
+"\n"
+"The panels are read-only.  Nothing here edits, and none of these keys\n"
+"reaches the dataset behind the panel.\n"
+"\n"
 "A survey flown in 1974 is as worth looking at as one flown last year\n"
 "and arrives in whatever grid its country used then, so the list is\n"
 "long: 651 systems by EPSG code, and any system a file spells out in\n"
@@ -3201,7 +3224,11 @@ static const struct { const char *typed, *means; } SYNONYM[] = {
        under its own name, and a range set at percentiles is a clip. */
     { "equalisation", "spread"     },
     { "equalization", "spread"     },
-    { "clip",         "percentile" },
+    /* `clip` is not here any more, and the synonym check is what noticed.
+       The word arrived in a topic the day the panels learned to copy --
+       "the system clipboard" -- so a row sending it to :percentile now
+       redirects a reader away from the thing they actually typed it for.
+       `clipping` still means only the contrast sense and still redirects. */
     { "clipping",     "percentile" },
     { "symbology",    "cmap"       },
     { "lut",          "cmap"       },

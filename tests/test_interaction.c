@@ -10064,7 +10064,10 @@ static void test_command_from_the_manual(void)
        reason the status line was held off it. */
     CHECK(sc_status_wanted(SC_PANEL_HELP, 0, 0) == 0);
     CHECK(sc_status_wanted(SC_PANEL_NONE, 0, 0) == 1);
-    CHECK(sc_status_wanted(SC_PANEL_INFO, 0, 0) == 1);
+    /* There is no second panel to ask about any more.  The metadata screen
+       was one, dismissed by any key and unable to scroll; it is a kind of
+       this pager now, so it keeps the footer for the same reason. */
+    CHECK(sc_status_wanted(SC_PANEL_HELP, 1, 0) == 1);
 
     /* Escape off the prompt leaves the manual where it was -- and while the
        prompt is up the keys that scroll the manual are just characters,
@@ -11755,15 +11758,192 @@ static void test_help(void)
     CHECK(memmem_ascii(a.help.data, a.help.len, "Moving around") == 1);
     CHECK(a.help_lines > a.term.rows);
 
-    keys(&a, "j");                       /* scrolls rather than dismissing */
+    /* j moves the cursor, not the page.  The view follows it, and only when
+       it has to -- vim's rule, and the one that makes a cursor worth having:
+       a reader lining up the line they are about to copy does not want the
+       text moving under them until the cursor reaches the edge. */
+    keys(&a, "j");                       /* moves rather than dismissing */
     CHECK(a.panel == SC_PANEL_HELP);
-    CHECK(a.help_top == 1);
+    CHECK(a.help_cur == 1);
+    CHECK(a.help_top == 0);              /* still at the top */
     keys(&a, "5j");
-    CHECK(a.help_top == 6);
-    keys(&a, "k");
-    CHECK(a.help_top == 5);
-    keys(&a, "gg");
+    CHECK(a.help_cur == 6);
     CHECK(a.help_top == 0);
+    keys(&a, "k");
+    CHECK(a.help_cur == 5);
+    keys(&a, "gg");
+    CHECK(a.help_cur == 0);
+    CHECK(a.help_top == 0);
+
+    /* And then it does have to.  One line past the last row scrolls by
+       exactly one, so the cursor sits on the bottom row rather than the
+       page jumping under it. */
+    {
+        int rows = a.term.rows - 1;
+        char to_end[8];
+
+        snprintf(to_end, sizeof to_end, "%dj", rows - 1);
+        keys(&a, to_end);
+        CHECK(a.help_cur == rows - 1);
+        CHECK(a.help_top == 0);
+        keys(&a, "j");
+        CHECK(a.help_cur == rows);
+        CHECK(a.help_top == 1);
+        keys(&a, "gg");
+        CHECK(a.help_top == 0);
+    }
+
+    /* What a yank would take, without asking the clipboard for it.
+     *
+       Reported from use: "the help docs ought to be navigatable with the
+       cursor, so the user can copy and paste text ... The Inspect command,
+       likewise."  help_yank_text is the half worth asserting here -- the
+       clipboard itself is the platform's and can be held open by another
+       program, so a test that went through it would fail for a reason that
+       is not about rv.
+     *
+       Lines are the wrapped ones, which is to say the ones on the screen: a
+       yank of what was read has to be what was read. */
+    {
+        sc_buf      y;
+        const char *l0, *l1;
+        int         n0, n1;
+
+        keys(&a, "gg");
+        l0 = help_line(&a, 0, &n0);
+        l1 = help_line(&a, 1, &n1);
+        CHECK(l0 != NULL && l1 != NULL);
+
+        /* Nothing selected: the cursor's line, whole, with its newline. */
+        memset(&y, 0, sizeof y);
+        help_yank_text(&a, &y);
+        CHECK(y.len == (size_t)n0 + 1);
+        CHECK(memcmp(y.data, l0, (size_t)n0) == 0);
+        CHECK(y.data[n0] == '\n');
+        sc_buf_free(&y);
+
+        /* V then j: two whole lines, whatever the columns are. */
+        keys(&a, "Vj");
+        CHECK(a.help_sel == 0 && a.help_cur == 1 && a.help_linewise == 1);
+        memset(&y, 0, sizeof y);
+        help_yank_text(&a, &y);
+        CHECK(y.len == (size_t)n0 + (size_t)n1 + 2);
+        CHECK(memcmp(y.data, l0, (size_t)n0) == 0);
+        CHECK(memcmp((char *)y.data + n0 + 1, l1, (size_t)n1) == 0);
+        sc_buf_free(&y);
+
+        /* v is charwise, and takes the character under the cursor too --
+           what the highlight covers, not one short of it. */
+        keys(&a, "q");                   /* the selection, not the panel */
+        CHECK(a.panel == SC_PANEL_HELP);
+        CHECK(a.help_sel < 0);
+        keys(&a, "gg");
+        if (n0 >= 3) {
+            keys(&a, "vll");
+            CHECK(a.help_sel == 0 && a.help_cur == 0);
+            memset(&y, 0, sizeof y);
+            help_yank_text(&a, &y);
+            CHECK(y.len == 3);
+            CHECK(memcmp(y.data, l0, 3) == 0);
+            sc_buf_free(&y);
+        }
+        /* Backwards selects the same span: the anchor is an end, not a
+           start, which is what makes hjkl usable in either direction. */
+        keys(&a, "q");
+        keys(&a, "gg");
+        if (n0 >= 3) {
+            keys(&a, "llv");
+            keys(&a, "hh");
+            CHECK(a.help_sel == 0);
+            memset(&y, 0, sizeof y);
+            help_yank_text(&a, &y);
+            CHECK(y.len == 3);
+            CHECK(memcmp(y.data, l0, 3) == 0);
+            sc_buf_free(&y);
+        }
+        keys(&a, "q");
+        keys(&a, "gg");
+
+        /* The cursor stops at the ends.  G lands on the last line and j
+           there goes nowhere: a cursor past the end indexes text that is
+           not there, and help_line would hand back NULL to everything that
+           reads it. */
+        keys(&a, "G");
+        CHECK(a.help_cur == a.help_lines - 1);
+        keys(&a, "j");
+        CHECK(a.help_cur == a.help_lines - 1);
+        keys(&a, "gg");
+        CHECK(a.help_cur == 0);
+        keys(&a, "k");
+        CHECK(a.help_cur == 0);
+
+        /* Y is yy: the whole line whatever the column.  Asserted through
+           the count rv reports, because that is the number a reader checks
+           against what they meant to copy.  Conditional on the clipboard
+           having accepted it -- another program can hold it open, and that
+           is not a fact about rv. */
+        keys(&a, "gg");
+        keys(&a, "lll");
+        a.status[0] = 0;
+        keys(&a, "Y");
+        if (strncmp(a.status, "yanked", 6) == 0) {
+            char want[64];
+            snprintf(want, sizeof want, "yanked 1 line, %d characters",
+                     n0 + 1);
+            CHECK(strcmp(a.status, want) == 0);
+        } else {
+            printf("  clipboard unavailable, Y not checked: %s\n", a.status);
+        }
+
+        /* A remembered column is clamped onto whatever line the cursor
+           reaches, and comes back on a longer one -- vim's rule, and the
+           one that makes j and k usable down a table.  Without it, $ on a
+           long line then j onto a short one leaves the column past the end
+           of the text, and a selection started there covers nothing. */
+        {
+            int i, la = 0, lb = 0, found = -1;
+
+            for (i = 0; i + 1 < a.help_lines; i++) {
+                help_line(&a, i, &la);
+                help_line(&a, i + 1, &lb);
+                if (la >= 8 && lb >= 1 && lb < la - 2) { found = i; break; }
+            }
+            CHECK(found >= 0);
+            if (found >= 0) {
+                const char *shorter;
+                sc_buf      y;
+                char        go[16];
+
+                keys(&a, "gg");
+                snprintf(go, sizeof go, "%dj", found);
+                if (found > 0) keys(&a, go);
+                keys(&a, "$j");
+                CHECK(a.help_cur == found + 1);
+                shorter = help_line(&a, found + 1, &lb);
+                keys(&a, "v");
+                memset(&y, 0, sizeof y);
+                help_yank_text(&a, &y);
+                /* The last character of the shorter line, and only it. */
+                CHECK(y.len == 1);
+                CHECK(y.len == 1 && y.data[0] == (uint8_t)shorter[lb - 1]);
+                sc_buf_free(&y);
+                keys(&a, "q");
+            }
+        }
+        keys(&a, "gg");
+    }
+
+    /* A panel opens with its cursor at the top, not where the last one was
+       left.  Otherwise :h keys after scrolling through :h motion starts
+       part-way down a different text, at a line chosen by the topic before
+       it. */
+    keys(&a, "5j");
+    CHECK(a.help_cur == 5);
+    keys(&a, ":h keys\r");
+    CHECK(a.panel == SC_PANEL_HELP);
+    CHECK(a.help_cur == 0);
+    CHECK(a.help_top == 0);
+    keys(&a, ":h motion\r");
 
     /* Escape closes it too -- after the pause that tells a bare Escape from
        the start of a sequence. */
