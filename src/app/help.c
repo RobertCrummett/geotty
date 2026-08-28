@@ -3861,6 +3861,49 @@ static size_t token_end(const char *line, size_t len, size_t i)
     return i;
 }
 
+/* A name made of several words is one name.
+ *
+ * The rule below is per token, so `WGS 84` came out with WGS coloured and 84
+ * plain: a name lit at one end.  Reported as exactly that -- "Names with
+ * several parts, like WGS 84, are not completely highlighted sometimes."  A
+ * run continues through the next token when that token is made of the same
+ * characters the first one is -- capitals, digits, and the few marks a
+ * placeholder uses -- separated by exactly one space.
+ *
+ * Deliberately not through a lower-case word, and this is the measurement
+ * rather than the opinion.  `UTM zone 11N` would read better joined, so the
+ * rule was written that lets one lower-case word in when a name part follows
+ * it -- and it was rendered over all thirty topics and compared token by
+ * token with tools\inkcheck.py:
+ *
+ *     this rule            10 words gained a colour, 0 lost one
+ *     joining through one  26 gained, including `and` five times, `or`,
+ *     lower-case word      `on` twice and `to`
+ *     letting a name start 55 gained, including the coordinates in
+ *     with a digit         `:region 27.3S 147.3E ...` and the `0.75N` in
+ *                          a sentence about cell shape
+ *
+ * "COLORTERM and TERM", "GDA94 and GDA2020", "a JPEG or ZSTD GeoTIFF" -- the
+ * conjunction goes pink in every one of those.  Colouring a conjunction, or
+ * a number in a sentence, is the worse fault: it makes the page look random,
+ * where a name in two pieces only makes it look sparse.
+ *
+ * So `zone` stays plain, and the consequence is worth stating rather than
+ * being found again: in `WGS 84 / UTM zone 11N` the `11N` is plain, while in
+ * `UTM 11N` it is coloured, because the run reaches it in one and not the
+ * other.  That is the rule being consistent about runs rather than about
+ * words, and the two alternatives above are what it buys. */
+static size_t name_run(const char *line, size_t len, size_t j)
+{
+    while (j + 1 < len && line[j] == ' ') {
+        size_t a = j + 1, b = token_end(line, len, a);
+
+        if (b == a || !all_upper(line + a, b - a)) break;
+        j = b;
+    }
+    return j;
+}
+
 void sc_help_write_line(sc_buf *out, const char *line, size_t len,
                         int title, int colour)
 {
@@ -3937,7 +3980,10 @@ void sc_help_write_line(sc_buf *out, const char *line, size_t len,
             ink(out, C_KEY, colour);
         } else if (j > i && line[i] >= 'A' && line[i] <= 'Z' &&
                    j - i > 1 && all_upper(line + i, j - i)) {
-            /* FILE.png, WHAT, COL ROW: the placeholders in a usage line. */
+            /* FILE.png, WHAT, COL ROW: the placeholders in a usage line --
+               and the proper names that share their shape, which is why the
+               run is taken whole.  See name_run. */
+            j = name_run(line, len, j);
             ink(out, C_ARG, colour);
         } else {
             ink_off(out, colour);

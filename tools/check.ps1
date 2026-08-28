@@ -331,6 +331,20 @@ Step "every help topic fits the window" {
         Write-Host "   $r -- %% reaches the reader as two characters" `
                    -ForegroundColor Red
     }
+
+    # The colouring itself is NOT checked here, and the reason is worth
+    # writing down so the next person does not spend the afternoon I did.
+    # sc_help_write_line copies each line out in pieces and a run-joining rule
+    # decides where the pieces end, so an off-by-one drops a character -- the
+    # invariant being that the coloured render, escapes stripped, is the plain
+    # render.  PowerShell removes ANSI from a native program's captured
+    # output, so a check written here compares two escape-free strings and
+    # passes without measuring anything: a verdict from nothing, which is
+    # worth less than no check at all.  tools\inkcheck.py holds the
+    # comparison and is run from a shell that does not strip:
+    #
+    #   CLICOLOR_FORCE=1 rv --help $t > col.txt ; rv --help $t > plain.txt
+    #   python tools/inkcheck.py same col.txt plain.txt
     if ($worst -gt $limit) {
         # $where, not $topic: the loop variable is left holding whichever
         # topic happened to be last, which named the wrong one when this
