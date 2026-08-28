@@ -85,6 +85,54 @@ what went, in the commit, with the measurement that justified it.
 
 ## Where things stand
 
+### 28 August 2026, at `6ebc549` — the first day of use
+
+The owner started using rv on real work and sent four reports. Two of them
+named things that already existed, which is the more useful half of the day:
+the answer was documentation, not code.
+
+**Already there, and not findable.**
+
+- *"A command to set the colorscheme directly ... selection by name"* —
+  `:cmap NAME` has always done this, and `:c cet-r2` is the short form,
+  because `cmap` declares `least` 1. What is genuinely missing is Tab
+  completion of the *argument*: `complete_path` fires only for the five
+  verbs whose argument is a file, and `:cmap ce<Tab>` does nothing at all,
+  silently. **Not built.**
+- *"I cannot figure out how to see all the data sets available in one
+  buffer"* — `:layers` is that list, and `--print layers` is the same list
+  for a script. `:h datasets` never mentioned it. It does now.
+
+**Real, and fixed.** Typing in the command line cost a full frame per
+keystroke — measured at 53 to 101 ms and 2,269 KB re-transmitted, with the
+coarse-while-moving rule firing so the picture softened while you typed. A
+paste over 256 bytes silently lost its head. `:ds2`, `:ds#` and `:bu#` did
+not parse. Three `%%` in the manual reached the reader as two characters.
+
+**Asked for and not built.** The larger of the four, untouched:
+
+> "the help docs ought to be navigatable with the cursor, so the user can
+> copy and paste text. Navigate like in vim, but only support simple text
+> based movement ... The Inspect command, likewise, should allow for copy
+> and pasting."
+
+Nothing in `src/` mentions a clipboard. Both panels are read-only text:
+`SC_PANEL_HELP` scrolls by line through `help_key`, and `SC_PANEL_INFO` is
+dismissed by any key and *cannot scroll at all* — `draw_info` stops at
+`row < a->term.rows` and drops the rest with nothing said, which is a defect
+in its own right on a short window. The obvious shape is to merge the two
+into one pager (which fixes that), give it a cursor and a selection, and
+yank to the Win32 clipboard through `platform/`. Note that `CLAUDE.md`'s
+list of what rv may write would need a fourth entry, and the reasoning for
+it: a clipboard write is a picture of a session, never a dataset.
+
+Also unbuilt from the same report: argument completion, above. The two
+belong together — one completer with a table of who supplies the words
+would serve `:cmap`, `:h`, `:spread`, `:gfx`, `:mode`, `:syntax`, `:ds` and
+`:buffer` at once, and `complete_path` becomes one branch of it.
+
+### The entry before, for comparison
+
 Written 27 August 2026, at `58f58c2`, after a day of seventy-eight commits
 driven by two loops: a cron asking for workflow tests on real data, and a
 self-paced one asking for a better interface and a better manual. Almost
