@@ -1629,6 +1629,24 @@ void draw_status(sc_app *a, sc_buf *out)
     }
 }
 
+/* The bottom row on its own, with nothing above it touched.
+ *
+ * Everything above the status line is already on the terminal and is still
+ * correct, so this emits that one row and stops: no render, no image, no
+ * clear.  What that is worth is measured on `status_dirty` in app.h.
+ *
+ * The frame counters are deliberately not touched.  They describe what a
+ * frame costs, and the coarse-resolution rule is decided from them -- a
+ * keystroke that drew one row is not evidence about the cost of drawing the
+ * picture, and letting it set fine_ms would tell that rule the frame had
+ * become fast and leave it drawing at half resolution for the wrong reason. */
+void draw_status_frame(sc_app *a)
+{
+    sc_buf_clear(&a->out);
+    draw_status(a, &a->out);
+    sc_term_flush(&a->out);
+}
+
 /* ------------------------------------------------------------ metadata */
 
 /* Everything the file says about itself, on one screen.

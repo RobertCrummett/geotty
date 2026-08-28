@@ -3693,6 +3693,79 @@ Worth writing down for anyone building something similar, because the failure
 is quiet: the query is answered, promptly, in the right format, with the wrong
 answer.
 
+## What typing a command costs, and what pasting one loses
+
+Reported from use, and the report was right twice over: "responsiveness to
+typing ':' is too slow, and the typing in the command line is noticably
+laggy. Not major lag, just barely too slow." And separately, "support for
+pasting content into the command line should be supported."
+
+Measured before believing either, in WezTerm on a 1760x989 viewport of
+`22103_k_a1.grd`, with `SCINTILLA_FRAME_LOG_MS=0` so that every frame is
+logged, and characters posted to the window one at a time 220 ms apart:
+
+    tools\shot.ps1 -Command "set SCINTILLA_LOG=type.log&& set
+      SCINTILLA_FRAME_LOG_MS=0&& build\rv.exe 22103_k_a1.grd"
+      -Wait 3.0 -Post ":cmap turbo" -PostGapMs 220
+
+Eleven characters drew six full frames and five coarse ones:
+
+    53.5 ms (render 12.5, encode 18.3, write 22.7 of 2269 KB)
+    82.4 ms (render 27.4, encode 31.7, write 23.3 of 2269 KB)
+    101.5 ms (render 29.4, encode 39.8, write 32.3 of 2269 KB)
+
+-- the raster re-rendered and 2.2 MB re-transmitted per keystroke, to change
+one character on the bottom row. The second half of that is the part the
+report calls lag and a profiler would not: the coarse-while-moving rule reads
+exactly these frames, so it fired, and the picture dropped to half resolution
+while a command was being typed and re-sharpened at every pause.
+
+Afterwards, thirty-four characters drew **one** frame, and that one is the
+window activation rather than a keystroke -- posting eleven and posting
+thirty-four both produce it, once.
+
+**The harness lied here too, and it lied in the direction of the program.**
+The photograph after the change read `:cma ce2 and moe tng hee` for a posted
+`:cmap cet-r2 and more typing here`, which reads exactly like a program
+dropping input. It is `-Post`: the baseline photograph, taken before any
+change, reads `:cma bo` for a posted `:cmap turbo` -- four of eleven lost
+against ten of thirty-four. `shot.ps1`'s own header says posted keys can
+miss. Count what the *log* says, and use the photograph only to see that
+the picture and the line are both there.
+
+### The paste, end to end
+
+`-Post` cannot test a paste at all: it delivers one `WM_CHAR` per character,
+where a paste is one write of the whole string to the pty. `shot.ps1` runs
+its terminal under its own `--class`, which is a separate WezTerm instance
+that `wezterm cli` cannot reach, so the route is a pane of one's own:
+
+    $pane = wezterm cli spawn --new-window -- build\rv.exe FILE
+    wezterm cli send-text --pane-id $pane --no-paste ":e <295 characters>"
+    wezterm cli send-text --pane-id $pane --no-paste "`r"
+    wezterm cli get-text  --pane-id $pane
+    wezterm cli kill-pane --pane-id $pane
+
+Two things this establishes that a unit test cannot. WezTerm delivers a
+paste as ordinary bytes -- rv asks for no bracketed-paste mode, and does not
+need one. And the whole string arrives: the path repeated a 31-character
+segment nine times, and the log's `command:` line, which is written before
+anything else can shorten it, has all nine. The status line shows only 80
+columns of it and ends in `>`, which is why the log is where to look.
+
+It did not arrive before. `sc_input_feed` holds 256 bytes and, given more in
+one call, keeps the tail and discards the head -- right for a keyboard, where
+a burst that size is a stuck key, and exactly wrong for a paste, which is
+where the beginning of the path lives. 295 characters arrived as the last
+256. The prompt itself then held 128 bytes against `sc_app_command`'s 512,
+so a command that could be run from `--cmd` could not be typed.
+
+**Not established.** Whether Windows Terminal and mintty deliver a paste the
+same way. There is no reason to think they differ -- none of the three is
+sent a bracketed-paste request, so all three have only ordinary characters to
+send -- but it was measured in WezTerm and nowhere else. `wezterm cli` is
+what made the measurement possible, and the other two have no equivalent.
+
 ## Asking the terminal instead of looking at it
 
 `termcheck` shows a picture and leaves a human to judge it. `passthru` does

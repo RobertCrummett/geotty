@@ -206,6 +206,7 @@ int sc_status_wanted(int panel, int cmd_mode, int have_status);
  * What the buffer must be asked is where the cursor was *put*, not merely
  * that it was shown, because showing it is the half that already worked. */
 void draw_status(sc_app *a, sc_buf *out);
+void draw_status_frame(sc_app *a);
 
 /* draw.c: whether the panel now open describes something that is still
    moving, and so has to be rebuilt for every frame rather than wrapped once

@@ -28,6 +28,17 @@
    hand, and small enough that the array is not worth allocating. */
 #define SC_NHISTORY 64
 
+/* How long a `:` command may be, in bytes, counting the terminator.
+ *
+ * One number for the prompt, the history and sc_app_command's own working
+ * copy, because they were three and they disagreed: the prompt held 128 and
+ * the parser 512, so a command between those lengths could be run from
+ * --cmd or a session file and could not be typed.  Reported as a paste that
+ * came up short -- a path pasted at :e is exactly the case that reaches the
+ * end of a 128-byte line, and a Windows survey path is routinely half of
+ * it. */
+#define SC_CMDLEN 512
+
 /* How many status messages are kept for :messages.  A screenful and a bit --
    enough to see what went past while you were looking at the picture, and
    small enough to be a fixed array. */
@@ -476,6 +487,19 @@ typedef struct {
 
     int quit;
     int dirty;
+    /* Only the bottom row changed, and the picture above it is still the
+       picture.  Typing a `:` command is the whole reason this exists: every
+       keystroke used to mark the frame dirty, which re-rendered the raster
+       and re-transmitted it to the terminal to change one character.
+     *
+       Measured in WezTerm on a 1760x989 viewport of 22103_k_a1.grd, one
+       full frame per keystroke -- 53 to 101 ms and 2,269 KB written -- and
+       the coarse-while-moving rule fired as well, so the picture softened
+       and re-sharpened while a command was being typed.
+     *
+       `dirty` wins where both are set: a command that changed the picture
+       needs the picture.  See draw_status_frame. */
+    int status_dirty;
 
     /* Region mode: an anchor and a cursor, both in raster samples of the
        current dataset, and the box between them.
@@ -496,7 +520,7 @@ typedef struct {
     int  pending_op;     /* 'g', 'm' or '\'' awaiting a second key */
     int  cmd_mode;       /* typing a : command                    */
     int  normal_depth;   /* :normal running keys, to stop a loop  */
-    char cmdline[128];
+    char cmdline[SC_CMDLEN];
     int  cmdlen;
 
     /* What has been typed at the `:` prompt, newest last.
@@ -540,10 +564,10 @@ typedef struct {
     sc_undo drag_from;
     int     drag_saved;
 
-    char hist_line[SC_NHISTORY][128];
+    char hist_line[SC_NHISTORY][SC_CMDLEN];
     int  hist_n;
     int  hist_at;
-    char hist_seed[128];
+    char hist_seed[SC_CMDLEN];
 
     sc_mark marks[SC_NMARKS];
 

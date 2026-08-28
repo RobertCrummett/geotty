@@ -3840,7 +3840,7 @@ int sc_app_command(sc_app *a, const char *line)
     /* On the stack, not static: this function calls itself to run the far
        side of a bar, and some commands call it to turn another one off, so a
        shared buffer would let an inner call rewrite the outer one's line. */
-    char buf[512];
+    char buf[SC_CMDLEN];
     const char *rest;
     size_t n = 0;
 
@@ -3851,7 +3851,7 @@ int sc_app_command(sc_app *a, const char *line)
     {
         const char *bar = bar_split(line);
         if (bar) {
-            char head[512];
+            char head[SC_CMDLEN];
             int  len = (int)(bar - line);
             int  rc;
 
@@ -4898,6 +4898,10 @@ static void enter_cmdline(sc_app *a)
     a->cmdline[0] = 0;
     a->hist_at = a->hist_n;
     a->hist_seed[0] = 0;
+    /* The prompt is on the status row and nothing above it moved.  Here
+       rather than at the three keys that open it, so a fourth cannot be
+       added without it. */
+    a->status_dirty = 1;
     /* Cleared on the way in, because the row now shows the line and the
        message together: anything standing there is then something this
        editing session said -- Tab's list of candidates -- rather than
@@ -5200,6 +5204,14 @@ static void handle_cmdline(sc_app *a, const sc_input_event *ev)
             memcpy(a->cmdline + a->cmdlen, enc, (size_t)n);
             a->cmdlen += n;
             a->cmdline[a->cmdlen] = 0;
+        } else {
+            /* Said, rather than dropped where nobody can see it.  This is
+               the rule sc_app_command already states about a command longer
+               than its buffer -- half a command is not a smaller command,
+               it is a different one -- applied at the end that a person
+               reaches, which is the end a paste reaches. */
+            status(a, "the command line is full at %d characters",
+                   (int)sizeof a->cmdline - 1);
         }
     }
 }
@@ -5494,7 +5506,25 @@ static void dispatch_event(sc_app *a, const sc_input_event *ev)
         return;
     }
 
-    if (a->cmd_mode) { handle_cmdline(a, ev); a->dirty = 1; return; }
+    if (a->cmd_mode) {
+        handle_cmdline(a, ev);
+        /* The row alone, where the status line is what belongs on it.
+         *
+           Claimed unconditionally rather than only when nothing else
+           changed: `dirty` wins in the run loop, so a command that redrew
+           the picture is unaffected by the claim, and a comparison to
+           detect that case was measured to change no behaviour at all.
+         *
+           Where the row is not the status line's, the whole frame is: the
+           manual writes its own footer there, and leaving the prompt with
+           the panel up has to put the footer back rather than write a
+           readout over it. */
+        if (sc_status_wanted(a->panel, a->cmd_mode, a->status[0] != 0))
+            a->status_dirty = 1;
+        else
+            a->dirty = 1;
+        return;
+    }
 
     switch (ev->kind) {
     case SC_EV_KEY:
@@ -5558,7 +5588,16 @@ static void dispatch_event(sc_app *a, const sc_input_event *ev)
     default:
         break;
     }
-    a->dirty = 1;
+    /* Every key redraws.  There is no list of which keys change the picture
+       and any such list would drift from the keys themselves -- the same
+       argument the undo snapshot in handle_event is built on.
+     *
+       Unless the event asked for the bottom row alone, which opening the `:`
+       prompt does: the prompt is on the status row and the picture above it
+       has not moved.  enter_cmdline is the only thing outside the command
+       line itself that claims that, and the run loop clears the claim as
+       soon as it has drawn, so it cannot be left standing for a later key. */
+    if (!a->status_dirty) a->dirty = 1;
 }
 
 /* Every event, with the state from before it kept so `u` can go back.
@@ -5620,7 +5659,10 @@ static void help_key(sc_app *a, int ch, int mods)
        third topic did the same dance again.  Vim keeps you in the help
        buffer for the same reason.  The command line is drawn over the
        manual's footer while it is being typed. */
-    case ':': enter_cmdline(a); break;
+    /* Out here rather than through the redraw below: the manual has not
+       scrolled and the picture behind it has not moved, so the prompt costs
+       the bottom row and nothing else.  See status_dirty in app.h. */
+    case ':': enter_cmdline(a); a->count = 0; return;
     default:  break;
     }
     a->count = 0;
@@ -6486,12 +6528,39 @@ void sc_app_close(sc_app *a)
     a->raster = NULL;
 }
 
+/* Fed in pieces, and drained between them.
+ *
+ * The parser's buffer is 256 bytes and, handed more than that at once, keeps
+ * the tail and throws the head away -- which is the right answer for a
+ * keyboard, where a burst that large is a stuck key or line noise and the
+ * newest bytes are the ones that mean anything.
+ *
+ * It is exactly the wrong answer for a paste.  A terminal writes pasted text
+ * to the pty as ordinary characters, the loop reads up to 4 KB in one call,
+ * and a path pasted at :e then arrived with its beginning missing: 400
+ * characters in, the first 144 gone, no message, and a plausible-looking
+ * fragment of a path on the prompt.
+ *
+ * So the bytes go in at half a buffer at a time and the events come out
+ * after each piece, which bounds what can be waiting: at most one unfinished
+ * escape sequence, which is tens of bytes.  Nothing is dropped at any length,
+ * and the overflow rule above still stands for the case it was written for --
+ * a single feed larger than the buffer can now only come from a caller that
+ * has one, and there is none. */
 void sc_app_handle_input(sc_app *a, const void *bytes, int n)
 {
+    const char    *p = bytes;
     sc_input_event ev;
+    int            off = 0;
 
-    sc_input_feed(&a->input, bytes, n);
-    while (sc_input_next(&a->input, &ev)) handle_event(a, &ev);
+    while (off < n) {
+        int take = n - off;
+
+        if (take > SC_INPUT_BUF / 2) take = SC_INPUT_BUF / 2;
+        sc_input_feed(&a->input, p + off, take);
+        off += take;
+        while (sc_input_next(&a->input, &ev)) handle_event(a, &ev);
+    }
 }
 
 void sc_app_idle(sc_app *a)
@@ -6520,6 +6589,7 @@ void sc_app_run(sc_app *a)
         if (a->dirty) {
             draw_frame(a);
             a->dirty = 0;
+            a->status_dirty = 0;
             /* A spread equal asked before any frame existed is measured
                now that one does.  After the draw rather than before it:
                the first frame is what there is to measure. */
@@ -6555,6 +6625,9 @@ void sc_app_run(sc_app *a)
                            (unsigned long long)dropped);
                 }
             }
+        } else if (a->status_dirty) {
+            draw_status_frame(a);
+            a->status_dirty = 0;
         }
 
         /* A tile landing makes the last frame out of date.  While reads are

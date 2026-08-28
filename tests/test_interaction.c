@@ -664,6 +664,86 @@ static void test_commands(void)
     CHECK(a.cmd_mode == 0);
     CHECK(strcmp(a.cmap->name, "magma") == 0);
 
+    /* Typing costs the bottom row and not the picture.
+     *
+       Every keystroke used to mark the whole frame dirty, which re-rendered
+       the raster and re-transmitted it to change one character: measured in
+       WezTerm on a 1760x989 viewport of 22103_k_a1.grd, 53 to 101 ms and
+       2,269 KB per keystroke, and the coarse-while-moving rule fired as
+       well, so the picture softened and re-sharpened as a command was
+       typed.  Afterwards, thirty-four posted characters drew one frame.
+     *
+       Checked as "dirty stayed off and status_dirty came on", not as a
+       frame count, because this is the state the run loop reads to decide
+       which of the two redraws to do. */
+    a.dirty = a.status_dirty = 0;
+    keys(&a, ":");
+    CHECK(a.cmd_mode == 1);
+    CHECK(a.status_dirty == 1);
+    CHECK(a.dirty == 0);
+    a.status_dirty = 0;
+    keys(&a, "cmap tur");
+    CHECK(a.status_dirty == 1);
+    CHECK(a.dirty == 0);
+    /* And Enter, where the command does change the picture, asks for the
+       picture -- otherwise the new colormap would sit unread until the
+       next thing that happened to redraw. */
+    a.status_dirty = 0;
+    keys(&a, "bo\r");
+    CHECK(strcmp(a.cmap->name, "turbo") == 0);
+    CHECK(a.dirty == 1);
+    keys(&a, ":cmap magma\r");
+
+    /* The one row the status line does not own.  The manual writes its own
+       footer there -- how far through it you are, and how to leave -- so
+       leaving the prompt with the panel up redraws the panel.  A row written
+       on its own would put a readout where the footer was and leave it
+       there: nothing redraws a still picture afterwards. */
+    keys(&a, ":h motion\r");
+    CHECK(a.panel == SC_PANEL_HELP);
+    a.dirty = a.status_dirty = 0;
+    keys(&a, ":");
+    CHECK(a.status_dirty == 1);     /* the prompt is the status line's */
+    CHECK(a.dirty == 0);
+    a.dirty = a.status_dirty = 0;
+    keys(&a, "\x1b");
+    sc_app_idle(&a);
+    CHECK(a.cmd_mode == 0);
+    CHECK(a.dirty == 1);            /* the footer is the manual's */
+    CHECK(a.status_dirty == 0);
+    keys(&a, "q");
+    CHECK(a.panel == SC_PANEL_NONE);
+
+    /* A line that will not take another character says so.
+     *
+       Pasting is what reaches this: a survey path pasted at :e is routinely
+       half of what the prompt used to hold, and the prompt held 128 bytes
+       while sc_app_command's own copy held 512 -- so a command in between
+       could be run from --cmd or a session file and could not be typed.
+       One limit now, and the end of it is announced rather than swallowed;
+       silently dropping characters is the fault sc_app_command already
+       refuses to commit, one buffer further along. */
+    {
+        char big[SC_CMDLEN + 40];
+        int  i;
+
+        keys(&a, "\x1b");
+        sc_app_idle(&a);
+        big[0] = ':';
+        for (i = 1; i < (int)sizeof big - 1; i++) big[i] = 'z';
+        big[sizeof big - 1] = 0;
+        a.status[0] = 0;
+        keys(&a, big);
+        CHECK(a.cmdlen == SC_CMDLEN - 1);
+        CHECK(strstr(a.status, "full") != NULL);
+        /* And what did fit is a whole line, not a cut one: the parser's
+           copy is the same size, so anything the prompt accepted it takes. */
+        CHECK((int)strlen(a.cmdline) == a.cmdlen);
+        keys(&a, "\x1b");
+        sc_app_idle(&a);
+        CHECK(a.cmd_mode == 0);
+    }
+
     /* Escape abandons the command.  A bare ESC only becomes a keypress once
        the terminal has gone quiet, which is what sc_app_idle decides. */
     keys(&a, ":range 1 2");
