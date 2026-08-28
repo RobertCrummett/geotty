@@ -261,6 +261,15 @@ static const struct {
     { "gravity",     "a signed anomaly",                    1, 1, "coolwarm" },
 };
 
+/* The words :spread and :mode take, at file scope so that Tab can offer them
+   and the command can check them from one list.  They were inside their own
+   handlers, where a completer cannot reach -- and a second copy for Tab to
+   read is a second list to forget to update.  KINDS above is here already,
+   for the same reason. */
+static const char *const SPREAD_NAMES[] = { "linear", "equal", "log", NULL };
+static const char *const MODE_NAMES[] = { "move", "look", "region",
+                                          "line", "layers", NULL };
+
 const char *sc_kind_name(int kind)
 {
     if (kind < 0 || kind >= (int)(sizeof KINDS / sizeof KINDS[0]))
@@ -2642,7 +2651,7 @@ static int cmd_scale(sc_app *a, const char *verb, const char *rest)
         return 0;
     }
     if (strcmp(verb, "spread") == 0) {
-        static const char *const NAMES[] = { "linear", "equal", "log" };
+        const char *const *NAMES = SPREAD_NAMES;
         int i;
 
         if (!*rest) {
@@ -3817,8 +3826,7 @@ static int cmd_session(sc_app *a, const char *verb, const char *rest)
         return 0;
     }
     if (strcmp(verb, "mode") == 0) {
-        static const char *const NAMES[] = { "move", "look", "region",
-                                             "line", "layers" };
+        const char *const *NAMES = MODE_NAMES;
         static const char KEY[] = { 0, 'L', 'v', 'V', 'r' };
         int i;
 
@@ -4978,43 +4986,232 @@ static void enter_cmdline(sc_app *a)
  * every line matches and it is a plain walk back.
  *
  * `dir` is -1 for Up and +1 for Down.  Returns 1 if the line changed. */
-/* Tab past the verb: complete the path being typed.
+/* The half of completion that is the same wherever the words came from:
+ * extend the line as far as the candidates agree, and where several do, say
+ * which rather than choosing one.
  *
- * Only for the verbs whose argument is a file.  :zoom 2<Tab> must not go
- * looking on disk for a file called 2, and a completion that fires where
- * it cannot help is worse than none -- it makes Tab something to be
- * careful of.
- *
- * The rule is the same as the command completer's one directory down:
- * extend to the longest common prefix of what matches, and when several
- * do, say so on the status line rather than choosing.  A directory
- * completes with its separator, so Tab walks in without a second key. */
-static void complete_path(sc_app *a)
+ * Shared by the path completer and the word completer because they were the
+ * same twenty lines, with the same two traps waiting in them -- the count of
+ * what did not fit, and the list that must be initialised because the loop
+ * can break on its first pass.  A second copy is a second place for those to
+ * come back. */
+static void complete_offer(sc_app *a, char *at, const char *const *names,
+                           int n)
 {
-    static const char *const TAKES_FILE[] =
-        { "edit", "open", "write", "wq", "log", NULL };
-    const sc_cmd_doc *cmd;
-    char  *arg, *base, dir[128], *names[16];
-    size_t dlen, common;
-    int    i, n, ok = 0;
+    size_t common;
+    int    i;
 
-    arg = strchr(a->cmdline, ' ');
-    if (!arg) return;
-    /* Through the resolver, not a prefix test of my own: :e and :ed and
-       :edit are the same command, and a second rule for deciding that
-       would drift from the one the command line already uses. */
-    *arg = 0;
-    cmd = sc_cmd_resolve(a->cmdline, NULL, NULL, 0);
-    *arg = ' ';
-    if (!cmd) return;
-    for (i = 0; TAKES_FILE[i]; i++)
-        if (strcmp(cmd->name, TAKES_FILE[i]) == 0) { ok = 1; break; }
-    if (!ok) return;
-    arg++;
-    /* The rest of the line is the path, spaces and all: every command
-       that gets here takes exactly one argument, and half the paths on
-       this system have a space in them -- refusing those would have been
-       a completion that gave up on Program Files. */
+    if (n <= 0) return;
+    common = strlen(names[0]);
+    for (i = 1; i < n; i++) {
+        size_t k = 0;
+        while (k < common && names[i][k] == names[0][k]) k++;
+        common = k;
+    }
+    if (common > strlen(at) &&
+        (int)(at - a->cmdline) + (int)common < (int)sizeof a->cmdline - 1) {
+        memcpy(at, names[0], common);
+        at[common] = 0;
+        a->cmdlen = (int)strlen(a->cmdline);
+    }
+    if (n > 1) {
+        /* Names are long where commands are short -- three files in one
+           survey directory are 106 columns between them, and the status line
+           is 78.  What is dropped is counted rather than cut off in the
+           middle, so a list that does not fit still says how much is
+           missing.
+         *
+           Initialised because the loop can break on its first pass: one name
+           too long for the room leaves nothing written, and the "+N more"
+           after it would print whatever was on the stack -- into the status
+           line, the --print messages ring and the log alike.  Two matches
+           and one long survey name is all it takes, and the sanitiser cannot
+           see it: an uninitialised read of stack is not out of bounds. */
+        char list[96] = "";
+        int  k = 0, shown = 0;
+
+        for (i = 0; i < n; i++) {
+            int want = (int)strlen(names[i]) + (i ? 1 : 0);
+
+            if (k + want > 60) break;
+            k += snprintf(list + k, sizeof list - (size_t)k, "%s%s",
+                          i ? " " : "", names[i]);
+            shown++;
+        }
+        if (shown < n)
+            status(a, "%s%s+%d more", list, shown ? " " : "", n - shown);
+        else
+            status(a, "%s", list);
+    }
+}
+
+/* ------------------------------------------------- what Tab can offer */
+
+/* Where the words come from, for the verbs whose argument is a name rather
+ * than a file.  Each fills `out` and returns how many it wrote.
+ *
+ * Reported from use: "We need a command to set the colorscheme directly.
+ * This should be selection by name, with tab complete."  The command was
+ * already there -- :cmap NAME, and :c NAME, since cmap allows one letter --
+ * and Tab was not: complete_path fired for the five verbs whose argument is
+ * a file and every other verb got silence, which reads as a broken key
+ * rather than a key that does not apply.
+ *
+ * A table rather than a branch per verb, because the list is the thing worth
+ * seeing at a glance: what a reader can Tab through is exactly what is
+ * written here, and a verb missing from it is visible. */
+typedef int (*arg_words)(sc_app *a, const char **out, int max);
+
+static int copy_names(const char *const *from, int n,
+                      const char **out, int max)
+{
+    int i, k = 0;
+
+    for (i = 0; i < n && k < max; i++)
+        if (from[i]) out[k++] = from[i];
+    return k;
+}
+
+static int nul_terminated(const char *const *from, const char **out, int max)
+{
+    int k = 0;
+
+    while (from[k] && k < max) { out[k] = from[k]; k++; }
+    return k;
+}
+
+static int words_cmap(sc_app *a, const char **out, int max)
+{
+    int n;
+    const char *const *names = cmap_names(&n);
+    (void)a;
+    return copy_names(names, n, out, max);
+}
+
+static int words_gfx(sc_app *a, const char **out, int max)
+{
+    int n;
+    const char *const *names = sc_gfx_names(&n);
+    (void)a;
+    return copy_names(names, n, out, max);
+}
+
+static int words_spread(sc_app *a, const char **out, int max)
+{
+    (void)a;
+    return nul_terminated(SPREAD_NAMES, out, max);
+}
+
+static int words_mode(sc_app *a, const char **out, int max)
+{
+    (void)a;
+    return nul_terminated(MODE_NAMES, out, max);
+}
+
+static int words_syntax(sc_app *a, const char **out, int max)
+{
+    int i, n = (int)(sizeof KINDS / sizeof KINDS[0]), k = 0;
+    (void)a;
+
+    for (i = 0; i < n && k < max; i++) out[k++] = KINDS[i].name;
+    return k;
+}
+
+static int words_crs(sc_app *a, const char **out, int max)
+{
+    static const char *const NAMES[] = { "latlon", "file", NULL };
+    (void)a;
+    return nul_terminated(NAMES, out, max);
+}
+
+/* Topics, and not the hidden ones.  They answer to their exact name on
+   purpose -- `agent` is written for a program rather than a person -- and an
+   offer is an advertisement, which is the same reason sc_help_nearest leaves
+   them out of its suggestions. */
+static int words_topic(sc_app *a, const char **out, int max)
+{
+    int n, i, k = 0;
+    const sc_help_topic *t = sc_help_table(&n);
+    (void)a;
+
+    for (i = 0; i < n && k < max; i++)
+        if (!t[i].hidden) out[k++] = t[i].name;
+    return k;
+}
+
+static int words_ds(sc_app *a, const char **out, int max)
+{
+    int i, k = 0;
+
+    for (i = 0; i < a->nds && k < max; i++) {
+        const char *nm = dataset_name_at(a, i);
+        if (nm) out[k++] = nm;
+    }
+    return k;
+}
+
+static int words_buffer(sc_app *a, const char **out, int max)
+{
+    int i, k = 0;
+
+    if (!a->bufs) return 0;
+    for (i = 0; i < SC_MAX_BUFFERS && k < max; i++) {
+        const char *nm = buffer_name_at(a, i);
+        if (nm) out[k++] = nm;
+    }
+    return k;
+}
+
+static int words_band(sc_app *a, const char **out, int max)
+{
+    int i, k = 0;
+
+    if (!a->raster) return 0;
+    for (i = 0; i < a->raster->nbands && k < max; i++) {
+        const char *nm = band_name_at(a->raster, i);
+        if (nm) out[k++] = nm;
+    }
+    return k;
+}
+
+/* The verbs whose argument is a file.  Kept as its own list rather than a
+   row in the table below, because the path completer reads a directory and
+   splits on separators, which no word source does. */
+static const char *const TAKES_FILE[] =
+    { "edit", "open", "write", "wq", "log", NULL };
+
+static const struct {
+    const char *verb;
+    const char *kind;      /* for "no colormap starts with ce" */
+    arg_words   words;
+} ARG_WORDS[] = {
+    { "cmap",   "colormap",         words_cmap   },
+    { "help",   "topic",            words_topic  },
+    { "spread", "spread",           words_spread },
+    { "gfx",    "backend",          words_gfx    },
+    { "mode",   "mode",             words_mode   },
+    { "syntax", "survey kind",      words_syntax },
+    { "crs",    "coordinate word",  words_crs    },
+    { "ds",     "dataset",          words_ds     },
+    { "buffer", "buffer",           words_buffer },
+    { "band",   "band",             words_band   },
+};
+
+/* Tab past the verb, where the argument is a file.
+ *
+ * `arg` is the path as typed; complete_arg has already decided that this
+ * verb takes one.  The rest of the line is the path, spaces and all: every
+ * command that gets here takes exactly one argument, and half the paths on
+ * this system have a space in them -- refusing those would have been a
+ * completion that gave up on Program Files.
+ *
+ * A directory completes with its separator, so Tab walks in without a
+ * second key. */
+static void complete_path(sc_app *a, char *arg)
+{
+    char  *base, dir[128], *names[16];
+    size_t dlen;
+    int    i, n;
 
     /* Split what has been typed into the directory to read and the part
        of a name to match.  Both separators, because a path typed at this
@@ -5038,49 +5235,59 @@ static void complete_path(sc_app *a)
         return;
     }
 
-    /* As far as they agree, which is what a second Tab has to work with. */
-    common = strlen(names[0]);
-    for (i = 1; i < n; i++) {
-        size_t k = 0;
-        while (k < common && names[i][k] == names[0][k]) k++;
-        common = k;
-    }
-    if (common > strlen(base) &&
-        (int)(base - a->cmdline) + (int)common < (int)sizeof a->cmdline - 1) {
-        memcpy(base, names[0], common);
-        base[common] = 0;
-        a->cmdlen = (int)strlen(a->cmdline);
-    }
-    if (n > 1) {
-        /* Names are long where commands are short -- three files in one
-           survey directory are 106 columns between them, and the status
-           line is 78.  What is dropped is counted rather than cut off in
-           the middle, so a list that does not fit still says how much of
-           it is missing. */
-        /* Initialised because the loop below can break on its first
-           pass: one name too long for the room leaves nothing written,
-           and the "+N more" that follows would print whatever was on
-           the stack -- into the status line, the --print messages ring
-           and the log alike.  Two matches and one long survey name is
-           all it takes.  The sanitiser cannot see this: an
-           uninitialised read of stack is not an out-of-bounds one. */
-        char list[96] = "";
-        int  k = 0, shown = 0;
-
-        for (i = 0; i < n; i++) {
-            int want = (int)strlen(names[i]) + (i ? 1 : 0);
-
-            if (k + want > 60) break;
-            k += snprintf(list + k, sizeof list - (size_t)k, "%s%s",
-                          i ? " " : "", names[i]);
-            shown++;
-        }
-        if (shown < n)
-            status(a, "%s%s+%d more", list, shown ? " " : "", n - shown);
-        else
-            status(a, "%s", list);
-    }
+    complete_offer(a, base, (const char *const *)names, n);
     for (i = 0; i < n; i++) free(names[i]);
+}
+
+/* Tab past the verb: the one place that decides what the argument is.
+ *
+ * A completion that fires where it cannot help is worse than none -- it
+ * makes Tab something to be careful of -- so `:zoom 2<Tab>` must not go
+ * looking on disk for a file called 2.  The verb decides, through the
+ * resolver rather than a prefix test of my own: :e and :ed and :edit are one
+ * command, and a second rule for deciding that would drift from the one the
+ * command line already uses.
+ *
+ * A verb in neither list says so.  Silence is what this used to do for
+ * every verb but five, and silence from a key reads as the key being
+ * broken rather than as the key not applying. */
+static void complete_arg(sc_app *a)
+{
+    const sc_cmd_doc *cmd;
+    char  *arg;
+    size_t i;
+
+    arg = strchr(a->cmdline, ' ');
+    if (!arg) return;
+    *arg = 0;
+    cmd = sc_cmd_resolve(a->cmdline, NULL, NULL, 0);
+    *arg = ' ';
+    if (!cmd) return;
+    arg++;
+
+    for (i = 0; TAKES_FILE[i]; i++)
+        if (strcmp(cmd->name, TAKES_FILE[i]) == 0) {
+            complete_path(a, arg);
+            return;
+        }
+
+    for (i = 0; i < sizeof ARG_WORDS / sizeof *ARG_WORDS; i++) {
+        const char *all[128], *hit[128];
+        int         n, k, nh = 0;
+        size_t      plen = strlen(arg);
+
+        if (strcmp(cmd->name, ARG_WORDS[i].verb) != 0) continue;
+        n = ARG_WORDS[i].words(a, all, 128);
+        for (k = 0; k < n; k++)
+            if (strncmp(all[k], arg, plen) == 0) hit[nh++] = all[k];
+        if (nh == 0) {
+            status(a, "no %s starts with %s", ARG_WORDS[i].kind, arg);
+            return;
+        }
+        complete_offer(a, arg, hit, nh);
+        return;
+    }
+    status(a, "Tab has no names for :%s", cmd->name);
 }
 
 static int hist_walk(sc_app *a, int dir)
@@ -5172,11 +5379,10 @@ static void handle_cmdline(sc_app *a, const sc_input_event *ev)
             const char *amb[12];
             int n;
 
-            /* Past the verb, Tab completes a path -- for the verbs whose
-               argument is one.  :e, :open, :w and :log are every command
-               that names a file, and a survey lives four directories down
-               under a name nobody types twice. */
-            if (strchr(a->cmdline, ' ')) { complete_path(a); return; }
+            /* Past the verb, Tab completes the argument -- a path for the
+               commands that name a file, and a name for the commands whose
+               argument comes from a list this program can enumerate. */
+            if (strchr(a->cmdline, ' ')) { complete_arg(a); return; }
 
             /* A trailing ? or ! is grammar, not part of the name: `:ba?`
                completes to `:bar?` and keeps the question.  Taken off,

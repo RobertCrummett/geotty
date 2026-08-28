@@ -79,13 +79,17 @@ MUTATIONS = [
             n++;''',
      '''        (void)e; (void)base;'''),
 
+    # Re-anchored when Tab learned to complete words as well as paths: the
+    # decision moved out of complete_path and into complete_arg, which is
+    # now the one place that says what an argument is.
     ('a path completed for every verb, file or not',
-     '''    if (!cmd) return;
-    for (i = 0; TAKES_FILE[i]; i++)
-        if (strcmp(cmd->name, TAKES_FILE[i]) == 0) { ok = 1; break; }
-    if (!ok) return;''',
-     '''    if (!cmd) return;
-    ok = 1;'''),
+     '''    for (i = 0; TAKES_FILE[i]; i++)
+        if (strcmp(cmd->name, TAKES_FILE[i]) == 0) {
+            complete_path(a, arg);
+            return;
+        }''',
+     '''    complete_path(a, arg);
+    return;'''),
 
     ('the completion stops at the first candidate rather than where they agree',
      '''    common = strlen(names[0]);

@@ -11992,6 +11992,72 @@ static void test_help(void)
     keys(&a, "\x1b");
     sc_app_idle(&a);
 
+    /* And past the verb, the argument -- for every command whose argument
+       comes from a list this program can enumerate, not only the five that
+       name a file.
+     *
+       Reported from use: "We need a command to set the colorscheme
+       directly.  This should be selection by name, with tab complete."  The
+       command was already there, and is `:c cet-r2` in its short form; Tab
+       was not, and it failed by doing nothing at all, which reads as a
+       broken key rather than a key that does not apply here. */
+    keys(&a, ":cmap ce\t");
+    CHECK(strcmp(a.cmdline, "cmap cet-") == 0);   /* as far as they agree */
+    keys(&a, "r2\r");
+    CHECK(strcmp(a.cmap->name, "cet-r2") == 0);
+
+    /* Through the abbreviation too, because the resolver decides which
+       command it is and Tab must not have a second opinion. */
+    CHECK(sc_app_command(&a, "cmap gray") == 0);
+    keys(&a, ":c cet-r\t\r");
+    CHECK(strcmp(a.cmap->name, "cet-r2") == 0);
+
+    /* Several candidates are listed rather than chosen between. */
+    a.status[0] = 0;
+    keys(&a, ":cmap c\t");
+    CHECK(strstr(a.status, "coolwarm") != NULL);
+    CHECK(strstr(a.status, "cet-r2") != NULL);
+    keys(&a, "\x1b");
+    sc_app_idle(&a);
+
+    /* Nothing matching says so, naming what kind of thing was wanted. */
+    a.status[0] = 0;
+    keys(&a, ":cmap zz\t");
+    CHECK(strstr(a.status, "no colormap starts with zz") != NULL);
+    keys(&a, "\x1b");
+    sc_app_idle(&a);
+
+    /* A verb whose argument is a number is not a verb Tab can help with,
+       and says that instead of going quiet -- and certainly instead of
+       going to the disk to look for a file called 2. */
+    a.status[0] = 0;
+    keys(&a, ":zoom 2\t");
+    CHECK(strstr(a.status, "no names for") != NULL);
+    CHECK(strcmp(a.cmdline, "zoom 2") == 0);      /* and changed nothing */
+    keys(&a, "\x1b");
+    sc_app_idle(&a);
+
+    /* Topics, which is the other list a reader hunts through by prefix.
+       Hidden topics are left out: they answer to their exact name on
+       purpose, and an offer is an advertisement. */
+    keys(&a, ":h mot\t");
+    CHECK(strcmp(a.cmdline, "h motion") == 0);
+    keys(&a, "\r");
+    CHECK(a.panel == SC_PANEL_HELP);
+    keys(&a, "q");
+    a.status[0] = 0;
+    keys(&a, ":h age\t");
+    CHECK(strstr(a.status, "no topic starts with age") != NULL);
+    keys(&a, "\x1b");
+    sc_app_idle(&a);
+
+    /* And a settings word, to show the table is a table rather than a
+       branch for the colormaps. */
+    keys(&a, ":spread eq\t");
+    CHECK(strcmp(a.cmdline, "spread equal") == 0);
+    keys(&a, "\x1b");
+    sc_app_idle(&a);
+
     /* A single-band file says it has one band, not none.  This was zero
        until the log printed it out loud, and three call sites were quietly
        writing `nbands > 0 ? nbands : 1` to work around it. */
