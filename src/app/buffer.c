@@ -48,6 +48,7 @@ static void park(sc_app *a)
     memcpy(b->ds, a->ds, sizeof b->ds);
     b->nds = a->nds;
     b->cur = a->cur;
+    b->altds = a->altds;
     b->view = a->view;
     b->colorbar = a->colorbar;
     b->border = a->border;
@@ -174,6 +175,7 @@ static void unpark(sc_app *a, int to)
     memcpy(a->ds, b->ds, sizeof a->ds);
     a->nds = b->nds;
     a->cur = b->cur;
+    a->altds = b->altds;
     a->view = b->view;
     a->colorbar = b->colorbar;
     a->border = b->border;

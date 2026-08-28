@@ -38,15 +38,15 @@ static const sc_cmd_doc CMDS[] = {
                             ":i"},
 {"next",  1, "",            "show the next open dataset",             ":n"},
 {"prev",  1, "",            "show the previous open dataset",         ":p"},
-{"ds",    1, "N|NAME",      "show dataset N, or the one called NAME",
-                            ":ds 2"},
+{"ds",    1, "N|NAME|#",    "show dataset N, the one called NAME, or #",
+                            ":ds2"},
 {"open",  1, "FILE",        "open another dataset and show it",
                             ":o survey2.tif"},
 {"close", 2, "",            "close the one being shown",              ":cl"},
 {"edit",  1, "FILE",        "a new buffer from a file -- vim's :e",
                             ":e day2.rv"},
-{"buffer", 2, "N|NAME|next|prev", "switch buffer -- B flips  (:h buffers)",
-                            ":bu 2"},
+{"buffer", 2, "N|NAME|next|prev|#", "switch buffer -- B flips  (:h buffers)",
+                            ":bu2"},
 {"ls",    2, "",            "the buffer list",                        ":ls"},
 {"bdelete", 2, "[!]",       "close this buffer; ! discards its session",
                             ":bd"},
@@ -835,6 +835,16 @@ static const sc_help_topic TOPICS[] = {
 "data, rather than inheriting the range of whatever was open before.  The\n"
 "last one cannot be closed -- :q is what leaves.\n"
 "\n"
+":lay[ers] lists what is open in this buffer -- the number :ds wants, the\n"
+"name, the colours, the range, and % against the one being shown.  It is\n"
+"the same list :ls gives for buffers, one level down, and it is called\n"
+"layers because the same list decides what covers what when they are\n"
+"stacked:\n"
+"\n"
+"    :layers\n"
+"       2   22103_rtp_a1.grd   viridis  -681.217 .. 918.307\n"
+"       1 % 22103_k_a1.grd     viridis  1.57837 .. 3.83489\n"
+"\n"
 "tab moves to the next, shift-tab to the previous, and :ds goes to one by\n"
 "number or by name -- `:ds equiv_u` where two channels of a survey are\n"
 "eagle_rad_equiv_u and eagle_rad_equiv_th, since what tells two files\n"
@@ -844,6 +854,17 @@ static const sc_help_topic TOPICS[] = {
 "geotransform on the way, so the next dataset arrives showing the same\n"
 "ground at the same scale -- which is what makes flipping between them a\n"
 "comparison rather than two separate pictures.\n"
+"\n"
+"An argument needs no space in front of it when it cannot be part of a\n"
+"command's name, which is vim's rule: `:ds2` is dataset two.  And `:ds#`\n"
+"is the one you were on before, whichever way you left it, which is the\n"
+"flip a comparison is actually made of -- tab walks all of them and stops\n"
+"being a flip as soon as three are open:\n"
+"\n"
+"    :ds2   :ds#   :ds2   :ds#\n"
+"\n"
+":bu# is the same thing one level up, and the # against a row of :ls is\n"
+"what it goes to.\n"
 "\n"
 "Where it can.  A dataset that does not reach the ground you were\n"
 "looking at cannot show it, so the view stops at the nearest edge of\n"
@@ -1496,7 +1517,7 @@ static const sc_help_topic TOPICS[] = {
 "    r                   layer mode: j lowers the layer, k raises it,\n"
 "                        2k raises it two; r or Escape leaves\n"
 "    :la hide  :la show  keep a layer without drawing it\n"
-"    :layers             the list: order, colours, %% marks the active\n"
+"    :layers             the list: order, colours, % marks the active\n"
 "\n"
 "The active layer is the current dataset -- one idea, not two.  The\n"
 "status line names it, the readout answers from it, the colour bar and\n"
@@ -1568,7 +1589,7 @@ static const sc_help_topic TOPICS[] = {
 "    1    survey.rvr +1        EPSG:32755              2 datasets\n"
 "    2    flight.shp           EPSG:32750              1 dataset\n"
 "    3 #  22103_mag_a1.gdb     WGS 84 / UTM zone 11N   1 dataset\n"
-"    4 %%+ africa.xyz          EPSG:4326               1 dataset\n"
+"    4 %+ africa.xyz           EPSG:4326               1 dataset\n"
 "\n"
 "Switching is built to be quick without hoarding memory: a parked\n"
 "buffer keeps its files open -- a database that took seconds to grid is\n"
@@ -2617,7 +2638,7 @@ static const sc_help_topic TOPICS[] = {
 "\n"
 "buffers is :ls without a terminal to draw it in -- the same rows from\n"
 "the same code, so a program can see which buffer it is in and what the\n"
-"others hold.  One row a buffer, %% on the one being shown, # on the one\n"
+"others hold.  One row a buffer, % on the one being shown, # on the one\n"
 "B flips back to, + on one whose session is unwritten:\n"
 "\n"
 "    rv --print buffers a.rv b.rv\n"

@@ -307,7 +307,7 @@ typedef struct {
 typedef struct {
     int        used;
     sc_dataset ds[SC_MAX_DATASETS];
-    int        nds, cur;
+    int        nds, cur, altds;
     sc_view    view;
     int        colorbar, hist, swipe, diff, ternary, stack, border;
     double     swipe_at;
@@ -335,6 +335,16 @@ typedef struct {
     sc_dataset    ds[SC_MAX_DATASETS];
     int           nds;            /* how many were opened */
     int           cur;            /* which one is live below */
+    /* The dataset shown before this one, which `:ds#` goes back to -- vim's
+       alternate, one level down.  Buffers have had it since they existed and
+       `:ls` prints a `#` for it; datasets had the same two-way flip to make
+       and nothing to make it with, so comparing two channels of a survey
+       meant naming one of them every time.
+     *
+       Equal to `cur` when there is no alternate: at startup, and after a
+       close or an open renumbers the set, since a position is not a dataset
+       once the positions have moved. */
+    int           altds;
 
     sc_raster    *raster;
     /* The dataset's coordinate system, if it is one we know.  Used only to

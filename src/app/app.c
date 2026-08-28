@@ -840,6 +840,17 @@ static int switch_dataset(sc_app *a, int to)
     if (to < 0 || to >= a->nds || to == a->cur) return -1;
     save_dataset(a);
     from = a->raster;
+    /* Where `:ds#` goes back to.  Set here rather than at the callers, so
+       that tab, :next, :prev, :ds N and :ds NAME all leave one behind --
+       which is what makes the flip work whichever way you arrived.
+     *
+       :open goes through here too and wants exactly this: a new dataset
+       is appended, so every existing position still means what it meant,
+       and going back to what you were looking at is the useful answer.
+       :close and a layer reorder are the two that move positions, and
+       both clear it where they do -- the rule the undo stacks are
+       emptied by. */
+    a->altds = a->cur;
     a->cur = to;
     load_dataset(a);
     /* The difference dresses whichever pair is current, so a switch while
@@ -2061,7 +2072,18 @@ static int cmd_buffers(sc_app *a, const char *verb, const char *rest)
             buffer_status(a);
             return 0;
         }
-        if (strcmp(rest, "next") == 0 || strcmp(rest, "prev") == 0) {
+        /* vim's alternate, and the mark :ls has always printed for it.
+           The list said `#` against a buffer and nothing accepted `#`,
+           so the one row that names a shortcut named one you could not
+           type; B did it and only B did.  Two spellings of one idea is
+           what vim has here, and the list is what teaches the second. */
+        if (strcmp(rest, "#") == 0) {
+            if (a->altbuf == a->curbuf || !a->bufs[a->altbuf].used) {
+                status(a, "no alternate buffer yet   (:ls lists them)");
+                return -1;
+            }
+            to = a->altbuf;
+        } else if (strcmp(rest, "next") == 0 || strcmp(rest, "prev") == 0) {
             int step = rest[0] == 'n' ? 1 : SC_MAX_BUFFERS - 1, i;
 
             to = a->curbuf;
@@ -2285,7 +2307,7 @@ static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
         a->nds--;
 
         /* Whatever took its place, or the last one if it was the last. */
-        a->cur = gone < a->nds ? gone : a->nds - 1;
+        a->cur = a->altds = gone < a->nds ? gone : a->nds - 1;
         load_dataset(a);
         sc_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
         sc_view_clamp(&a->view, a->raster->width, a->raster->height);
@@ -2317,6 +2339,21 @@ static int cmd_dataset(sc_app *a, const char *verb, const char *rest)
         }
         if (strcmp(verb, "ds") == 0) {
             double v;
+
+            /* vim's alternate, one level down from :bu#.  Two channels of
+               one survey are compared by flipping between them, and until
+               this existed the flip had a name to type every time -- or
+               tab, which walks all of them and is not a flip once three
+               are open. */
+            if (strcmp(rest, "#") == 0) {
+                if (a->altds == a->cur) {
+                    status(a, "no alternate dataset yet   (:layers lists "
+                              "them)");
+                    return -1;
+                }
+                to = a->altds;
+                goto chosen;
+            }
 
             /* A name, like :band and :buffer, and for the same reason: a
                survey is known by what it is called.  Tried before the
@@ -3053,7 +3090,7 @@ static void layers_place(sc_app *a, int to)
             memmove(&a->ds[to + 1], &a->ds[to],
                     (size_t)(from - to) * sizeof a->ds[0]);
         a->ds[to] = moved;
-        a->cur = to;
+        a->cur = a->altds = to;
     }
     /* The undo stacks pair settings with positions and the positions just
        changed meaning -- the :open and :close rule again.  A difference
@@ -3905,7 +3942,23 @@ int sc_app_command(sc_app *a, const char *line)
        keystroke sequence in one place. */
     sc_log("command: %s", line);
 
+    /* The name ends where the argument begins, and an argument that cannot
+       be part of a name needs no space in front of it.  vim's rule, and the
+       one this program was missing: `:ds2` is dataset two, `:ds#` is the one
+       before it, `:b2` is a buffer -- exactly as `:q!` is a quit and `:bar?`
+       is a question, which the two blocks below take off the same way.
+     *
+       Reported from use: ":ds# (previous data set) does not work, :ds1 and
+       :ds2 do not work.  I have to use more rigid syntax that does not feel
+       so vim like, :ds 1 etc."
+     *
+       A digit and a # only.  No command in help.c's table contains either,
+       so this can never cut a name in half, and the resolver below still
+       sees a whole word.  `n > 0` so that a line beginning with one is left
+       alone rather than becoming an empty verb. */
     while (line[n] && line[n] != ' ' && n < sizeof verb - 1) {
+        if (n > 0 && (isdigit((unsigned char)line[n]) || line[n] == '#'))
+            break;
         verb[n] = line[n];
         n++;
     }
@@ -5768,7 +5821,7 @@ int open_datasets(sc_app *a, const sc_app_config *cfg,
             }
         }
     }
-    a->cur = 0;
+    a->cur = a->altds = 0;
     a->raster = a->ds[0].raster;
     a->cache = a->ds[0].cache;
     return 0;

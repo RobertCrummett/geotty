@@ -226,6 +226,14 @@ static void test_datasets(void)
 
     CHECK(a.nds == 2);
     CHECK(a.cur == 0);
+    /* Nothing has been shown before the first thing, so there is nothing to
+       flip back to.  An alternate pointing at a dataset the user has never
+       seen would send the very first :ds# somewhere they did not ask for. */
+    CHECK(a.altds == 0);
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "ds#") == -1);
+    CHECK(strstr(a.status, "alternate") != NULL);
+    CHECK(a.cur == 0);
     CHECK(a.ds[0].raster != a.ds[1].raster);
     CHECK(a.ds[0].cache != a.ds[1].cache);
     /* Each found its own contrast from its own data: the second raster is
@@ -394,6 +402,69 @@ static void test_datasets(void)
         printf("  a switch that moved the view said only: %s\n",
                a.status);
     CHECK(strstr(a.status, "does not cover") != NULL);
+
+    /* An argument abutting the name, which is vim's rule and was missing.
+     *
+       Reported from use: ":ds# (previous data set) does not work, :ds1 and
+       :ds2 do not work.  I have to use more rigid syntax that does not feel
+       so vim like, :ds 1 etc."  The verb now ends at a digit or a #, neither
+       of which any command name contains, so one rule gives :ds2, :bu2,
+       :band2 and :zoom3 without any of them knowing about it. */
+    CHECK(sc_app_command(&a, "ds1") == 0);
+    CHECK(a.cur == 0);
+    CHECK(sc_app_command(&a, "ds2") == 0);
+    CHECK(a.cur == 1);
+    CHECK(sc_app_command(&a, "ds0") == -1);      /* still bounded */
+
+    /* The verb has to have started before a digit can end it.  Without that,
+       a line beginning with one splits into an empty verb and an argument,
+       and an empty verb is how sc_app_command spells "nothing was typed" --
+       so `:2` would be accepted in silence rather than refused.  vim has a
+       meaning for a bare number and rv has none, which makes saying so the
+       whole of the right behaviour. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "2") == -1);
+    CHECK(strstr(a.status, "2") != NULL);
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "#") == -1);
+
+    /* And the alternate, which had no way to be asked for.  Two channels of
+       one survey are compared by flipping between them; tab walks all of
+       them and stops being a flip the moment a third is open. */
+    CHECK(sc_app_command(&a, "ds#") == 0);
+    CHECK(a.cur == 0);
+    CHECK(sc_app_command(&a, "ds#") == 0);
+    CHECK(a.cur == 1);
+    /* Whichever way you left it: a number and a name leave the same trail,
+       because switch_dataset is the one place that records it. */
+    CHECK(sc_app_command(&a, "ds 1") == 0);
+    CHECK(sc_app_command(&a, "ds#") == 0);
+    CHECK(a.cur == 1);
+
+    /* A close renumbers what is left, and a position is not a dataset once
+       the positions have moved -- the rule the undo stacks are emptied by.
+       An open does not: a new one is appended, every existing position
+       still means what it meant, and going back to what you were looking
+       at is the useful answer. */
+    {
+        char open2[512];
+
+        snprintf(open2, sizeof open2, "open %s", TMPFILE2);
+        CHECK(sc_app_command(&a, "ds 1") == 0);
+        CHECK(sc_app_command(&a, open2) == 0);
+        CHECK(a.nds == 3);
+        CHECK(a.cur == 2);
+        CHECK(a.altds == 0);                     /* what you were shown */
+        CHECK(sc_app_command(&a, "ds#") == 0);
+        CHECK(a.cur == 0);
+        CHECK(sc_app_command(&a, "ds 3") == 0);
+        CHECK(sc_app_command(&a, "close") == 0);
+        CHECK(a.nds == 2);
+        CHECK(a.altds == a.cur);                 /* nothing to go back to */
+        a.status[0] = 0;
+        CHECK(sc_app_command(&a, "ds#") == -1);
+        CHECK(strstr(a.status, "alternate") != NULL);
+    }
 
     sc_app_close(&a);
     CHECK(a.nds == 0);
@@ -12895,6 +12966,42 @@ static void test_buffers(void)
     keys(&a, "B");
     CHECK(a.curbuf == 0);
 
+    /* :bu# is B spelled out, and until it existed the `#` that :ls prints
+       against the alternate named a shortcut nobody could type -- a mark in
+       a list, documented, pointing at nothing.  Both spellings, because the
+       topic teaches the list and the list teaches the mark. */
+    CHECK(sc_app_command(&a, "bu#") == 0);
+    CHECK(a.curbuf == 1);
+    CHECK(sc_app_command(&a, "buffer #") == 0);
+    CHECK(a.curbuf == 0);
+
+    /* The alternate dataset belongs to the buffer it is in.
+     *
+       Which dataset was shown before this one is a fact about one
+       workspace: two buffers hold two sets, and a position in one means
+       nothing in the other.  Left out of park, a buffer's alternate would
+       be lost on the way out and whatever the other buffer left behind
+       would answer :ds# on the way back in -- a flip into a survey the
+       user may not have open. */
+    {
+        int here;
+
+        CHECK(sc_app_command(&a, "open " TMPFILE2) == 0);
+        CHECK(a.nds == 2 && a.cur == 1);
+        CHECK(sc_app_command(&a, "ds 1") == 0);
+        CHECK(a.altds == 1);
+        here = a.cur;
+        CHECK(sc_app_command(&a, "buffer 2") == 0);
+        CHECK(a.altds == a.cur);          /* buffer 2 has one dataset */
+        CHECK(sc_app_command(&a, "buffer 1") == 0);
+        CHECK(a.cur == here);
+        CHECK(a.altds == 1);              /* and it came back with it */
+        CHECK(sc_app_command(&a, "ds#") == 0);
+        CHECK(a.cur == 1);
+        CHECK(sc_app_command(&a, "close") == 0);
+    }
+
+
     /* Buffer 1 came back byte-identical, mark and all. */
     memset(&now, 0, sizeof now);
     sc_session_text(&a, &now);
@@ -13309,6 +13416,22 @@ static void test_layer_mode(void)
     CHECK(a.n_undo == 0);
     CHECK(a.n_redo == 0);
     keys(&a, "r");
+
+    /* A reorder moves positions, and the alternate dataset is a position.
+     *
+       The same rule the undo stacks are emptied by, one field further
+       along: `:ds#` after a move would go to whatever now sits at the
+       number that used to mean something else.  Three datasets makes the
+       difference visible -- with two, every wrong answer is also the
+       right one. */
+    CHECK(sc_app_command(&a, "ds 3") == 0);
+    CHECK(sc_app_command(&a, "ds 1") == 0);
+    CHECK(a.altds == 2);
+    CHECK(sc_app_command(&a, "layers up") == 0);
+    CHECK(a.altds == a.cur);
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "ds#") == -1);
+    CHECK(strstr(a.status, "alternate") != NULL);
 
     sc_app_close(&a);
     remove(TMPFILE2);

@@ -302,11 +302,19 @@ Step "every help topic fits the window" {
     # A prose line is indented exactly two by the renderer; deeper is an
     # example or a table, laid out by hand.  A short line is ragged only if
     # the paragraph goes on -- one at the end is where the sentence stopped.
+    # And a third thing the same walk can see for nothing.  A topic body is a
+    # *value*, not a format: sc_help_render prints it with "%.*s".  So a
+    # doubled percent written out of printf habit reaches the reader as two
+    # characters.  Three had, and one of them was a table transcribing what
+    # :ls prints -- the program showing `%` against the current buffer and
+    # the manual showing `%%` against it, which reads as a different mark.
     $ragged = @()
+    $percent = @()
     foreach ($topic in $topics) {
         $ls = @(& .\build\rv.exe --help $topic)
         for ($i = 0; $i -lt $ls.Count; $i++) {
             $l = $ls[$i]
+            if ($l -match '%%') { $percent += ($topic + ": " + $l.Trim()) }
             if ($l.Length -gt $worst) { $worst = $l.Length; $where = $topic }
             if ($i + 1 -ge $ls.Count) { continue }
             if ($l -notmatch '^  \S' -or $ls[$i + 1] -notmatch '^  \S') {
@@ -319,6 +327,10 @@ Step "every help topic fits the window" {
         }
     }
     foreach ($r in $ragged) { Write-Host "   $r" -ForegroundColor Red }
+    foreach ($r in $percent) {
+        Write-Host "   $r -- %% reaches the reader as two characters" `
+                   -ForegroundColor Red
+    }
     if ($worst -gt $limit) {
         # $where, not $topic: the loop variable is left holding whichever
         # topic happened to be last, which named the wrong one when this
@@ -327,8 +339,10 @@ Step "every help topic fits the window" {
                    -ForegroundColor Red
     }
     Write-Host ("$($topics.Count) topics, the widest line $worst columns " +
-                "in $where (limit $limit), $($ragged.Count) ragged")
-    $worst -le $limit -and $topics.Count -gt 20 -and $ragged.Count -eq 0
+                "in $where (limit $limit), $($ragged.Count) ragged, " +
+                "$($percent.Count) doubled percent")
+    $worst -le $limit -and $topics.Count -gt 20 -and $ragged.Count -eq 0 `
+        -and $percent.Count -eq 0
 }
 
 # A format the program reads and the manual has never heard of.
