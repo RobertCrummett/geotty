@@ -169,6 +169,17 @@ Three more documents were wrong in ways nothing could have caught:
   the directory last, so a killed run leaves whatever it was holding —
   measured at 352 KB, and 1.4 MB when the stress suite was the one
   interrupted. Five had accumulated.
+- **`--print` had its list of values written out four times and no two
+  agreed.** `draw.c` dispatches ten names; `main.c`'s refusal named ten in
+  another order; the manual's `--print` line named eight; the README's
+  seven; and `app.h`'s comment four, as though that were the set. So
+  `--print buffers` and `--print layers` worked and the only place saying so
+  was a refusal you had to provoke — while the entry recording them as
+  closed said "two lists a program could not read at all", which was still
+  true of anybody reading the documentation. Found by mistyping `--print
+  info,status` and reading the answer. Fixed in one direction: `draw.c` is
+  the list, `check.ps1` holds the other three to it, and `app.h` stops
+  keeping a copy.
 
 **And it is now something to put on a PATH.** `dist\` existed and was
 described in `.gitignore` as the directory holding the viewer and nothing
@@ -229,14 +240,23 @@ to say so.
 ### What passes
 
     build\tests.exe                491,533 checks, 0 failures
-    tools\check.ps1                all 21 checks pass
+    tools\check.ps1                all 22 checks pass
     tools\mutcheck.py              604 mutations in 97 files
 
-482 commits. The twenty-first check is `readmecheck.py`, and it is the first
-one in this tree pointed at the README rather than at the manual or the
-code. The mutation corpus grew by thirty-eight today and every new one was
-*run* rather than read — the rule the entry before this one paid six false
-verdicts to learn, and it held.
+487 commits. Two of the twenty-two are new and both point where nothing
+pointed before. `readmecheck.py` is the first check in this tree aimed at
+the README rather than at the manual or the code. The other holds
+`--print`'s ten values to draw.c's dispatch, after that enumeration was
+found written out four times — ten, ten, eight and seven, plus a comment in
+`app.h` naming four — so `--print buffers` and `--print layers` worked and
+the only place that said so was a refusal you had to provoke.
+
+The mutation corpus grew by thirty-eight today and every new one was *run*
+rather than read — the rule the entry before this one paid six false
+verdicts to learn, and it held. It was paid once more: a check that had
+just caught a missing word in the README looked green on the same defect in
+the manual, and the check was right. The `sed` meant to delete the word had
+not matched, so the file was unchanged.
 
 ### What it reads, and on what
 
