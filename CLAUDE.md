@@ -95,74 +95,102 @@ what went, in the commit, with the measurement that justified it.
 
 ## Where things stand
 
-### 28 August 2026, at `6ebc549` — the first day of use
+### 28 August 2026 — the first day of use, and the documents it caught out
 
-The owner started using rv on real work and sent four reports. Two of them
-named things that already existed, which is the more useful half of the day:
-the answer was documentation, not code.
+The owner started using rv on real work and sent five reports. Two of them
+named things that already existed, which was the more useful half of the day:
+the answer was documentation, not code. All five are now built or answered.
 
-**Already there, and not findable.**
+**Already there, and not findable.** `:cmap NAME` has always set a colormap
+by name and `:c cet-r2` is the short form, because `cmap` declares `least` 1.
+`:layers` has always been the list of datasets in a buffer, and `--print
+layers` the same list for a script. Neither was in `:h datasets`, and the
+first had no Tab completion of its argument, which is what made it feel
+absent. Both are documented now and Tab reaches both.
 
-- *"A command to set the colorscheme directly ... selection by name"* —
-  `:cmap NAME` has always done this, and `:c cet-r2` is the short form,
-  because `cmap` declares `least` 1. What is genuinely missing is Tab
-  completion of the *argument*: `complete_path` fires only for the five
-  verbs whose argument is a file, and `:cmap ce<Tab>` does nothing at all,
-  silently. **Not built.**
-- *"I cannot figure out how to see all the data sets available in one
-  buffer"* — `:layers` is that list, and `--print layers` is the same list
-  for a script. `:h datasets` never mentioned it. It does now.
+**Built, in six commits.**
 
-**Real, and fixed.** Typing in the command line cost a full frame per
-keystroke — measured at 53 to 101 ms and 2,269 KB re-transmitted, with the
-coarse-while-moving rule firing so the picture softened while you typed. A
-paste over 256 bytes silently lost its head. `:ds2`, `:ds#` and `:bu#` did
-not parse. Three `%%` in the manual reached the reader as two characters.
+- Typing in the command line cost a full frame per keystroke — 53 to 101 ms
+  and 2,269 KB re-transmitted, with the coarse-while-moving rule firing so
+  the picture *softened while you typed*. It draws one row now.
+- A paste over 256 bytes silently lost its head. Fed in chunks now.
+- `:ds2`, `:ds#`, `:bu#` did not parse. A number or a `#` may abut its verb.
+- Both panels became one pager with a cursor, a selection and `y` to the
+  Windows clipboard. That merge deleted `draw_info` and fixed, as a side
+  effect, a panel that *could not scroll at all* — it stopped at
+  `row < a->term.rows` and dropped the rest saying nothing, so on a short
+  window the coordinate system was simply not there.
+- Tab completes the argument as well as the verb, through one table of who
+  supplies the words; `complete_path` became one branch of it.
+- A name of several words is lit all the way: `WGS 84 / UTM zone 11N` was
+  colouring `WGS` and `UTM` and leaving `84`, `zone` and `11N` plain. Two
+  wider rules were implemented, rendered and rejected with the numbers kept
+  beside the code — 26 words recoloured including `and`, `or`, `on`, `to`;
+  and 55 including whole coordinates. The rule that landed gained 10 words,
+  lost 0, and left the text byte-identical.
 
-**Asked for and not built.** The larger of the four, untouched:
+**Then the documents were checked, and were the least true part of the tree.**
 
-> "the help docs ought to be navigatable with the cursor, so the user can
-> copy and paste text. Navigate like in vim, but only support simple text
-> based movement ... The Inspect command, likewise, should allow for copy
-> and pasting."
+`tools\check.ps1` had twenty checks and every one of them pointed at the
+manual or the code. The README had exactly one: `examplecheck.py` runs the
+command lines it prints. Everything else in it — the command table, the
+option list, the backends — was prose nothing read, and it had drifted
+**nineteen ways**:
 
-Nothing in `src/` mentions a clipboard. Both panels are read-only text:
-`SC_PANEL_HELP` scrolls by line through `help_key`, and `SC_PANEL_INFO` is
-dismissed by any key and *cannot scroll at all* — `draw_info` stops at
-`row < a->term.rows` and drops the rest with nothing said, which is a defect
-in its own right on a short window. The obvious shape is to merge the two
-into one pager (which fixes that), give it a cursor and a selection, and
-yank to the Win32 clipboard through `platform/`. Note that `CLAUDE.md`'s
-list of what rv may write would need a fourth entry, and the reasoning for
-it: a clipboard write is a picture of a session, never a dataset.
+- `kitty` still offered as a backend, in two places, four hundred commits
+  after that backend was measured drawing in none of the three supported
+  terminals and deleted;
+- six abbreviations longer than the program had since made them — `:cm[ap]`,
+  `:go[to]`, `:tern[ary]`, `:fi[t]`, `:nor[mal]`, `:mes[sages]`, all since
+  shortened;
+- ten of the fifty-five commands named nowhere at all, among them every
+  buffer command, `:layers`, `:ls`, `:wq`, `:contour`, `:grid`; and
+  `--version` with them.
 
-Also unbuilt from the same report: argument completion, above. The two
-belong together — one completer with a table of who supplies the words
-would serve `:cmap`, `:h`, `:spread`, `:gfx`, `:mode`, `:syntax`, `:ds` and
-`:buffer` at once, and `complete_path` becomes one branch of it.
+`tools\readmecheck.py` is the check that keeps it true, and it reads the
+names out of `rv --help commands` and `rv --help options` rather than
+keeping a list — a list beside the README would go stale exactly the way the
+README did. Each of its five rules was shown to fail by breaking the thing
+it names, and it refuses to give a verdict at all when it parses fewer than
+forty commands, which is what pointing it at `mkraster.exe` does.
 
-**Reported later the same day, diagnosed and not built.**
+Three more documents were wrong in ways nothing could have caught:
 
-> "The highlighting in the docs could be improved for consistency. Names
-> with several parts, like WGS 84, are not completely highlighted
-> sometimes."
+- **The README claimed the standalone build depends on two DLLs.** It is
+  three. `USER32.dll` arrived this session for four calls —
+  `OpenClipboard`, `EmptyClipboard`, `SetClipboardData`, `CloseClipboard` —
+  which is `y`. The claim that *matters* survives: all three ship with
+  Windows, so it still runs with no Visual C++ redistributable.
+- **`:h inspect` still said "Any key closes it"** of the metadata panel,
+  contradicting the section directly above it in the same topic. Written by
+  the panel merge and not noticed by it.
+- **`.gitignore` said a leftover `scintilla-tests-NNNN/` "is empty and
+  harmless".** It is neither: the suite removes its fixtures as it goes and
+  the directory last, so a killed run leaves whatever it was holding —
+  measured at 352 KB, and 1.4 MB when the stress suite was the one
+  interrupted. Five had accumulated.
 
-True, and the cause is one clause in `sc_help_write_line`: a token is given
-the placeholder colour when it starts with a capital, is longer than one
-character, and is `all_upper`. So of `WGS 84 / UTM zone 11N` it colours
-`WGS` and `UTM` and leaves `84`, `zone` and `11N` plain — the name comes
-apart in the middle. The same clause is why `EPSG:32611` colours and
-`NAD27 / UTM zone 11N` half does.
+**And it is now something to put on a PATH.** `dist\` existed and was
+described in `.gitignore` as the directory holding the viewer and nothing
+else, but nothing put anything in it — it was refreshed by hand, which is a
+directory that ships last week's program and says nothing about it.
+`build.ps1 -Standalone` copies the viewer there now and prints the line to
+add.
 
-What makes this more than a one-line change is that the clause is generic:
-it also produces the usage-line placeholders (`FILE.png`, `COL ROW`), so any
-widening recolours every topic, not just the metadata panel. The measurement
-to take first is *which lines change* — render all 30 topics before and
-after and diff — because the failure mode is a manual where ordinary prose
-has gone pink. A rule worth trying: extend a run from an all-upper token
-through following tokens that contain a digit or are themselves all-upper,
-joined by single spaces, so `WGS 84` and `UTM zone 11N` join and a
-capitalised sentence does not.
+Two things measured while checking that, both worth knowing:
+
+- **PowerShell has `rv` already.** It is a read-only built-in alias for
+  `Remove-Variable`, and an alias resolves before PATH, so `rv survey.tif`
+  in a fresh PowerShell reports no variable called `survey.tif`. Nothing is
+  wrong with the install; the name is taken. `rv.exe` works, and
+  `Remove-Item Alias:rv -Force` in `$PROFILE` fixes it for good. `cmd` and
+  Git Bash need none of this. This is in the README under *Putting it on a
+  PATH* because it is the first thing that will happen to anybody.
+- **There was already a stale `C:\tools\rv.exe` on this machine's
+  PATH**, dated 27 August and 844,800 bytes against today's 856,064 —
+  yesterday's program, answering `rv` from an earlier hand-copy. `rv
+  --version` is the question to ask after moving one, and `where rv` lists
+  every copy.
 
 ### The entry before, for comparison
 
@@ -175,31 +203,40 @@ had quietly closed by the time anybody looked.
 
 ### Size
 
-Counted with `cat $(git ls-files DIR) | wc -l`, the same method as the
-entry before, so these are comparable with it.
+Counted with `cat $(git ls-files DIR) | wc -l` in bash, at `HEAD`.
 
-    src        35,150 lines in 78 files     tests     29,503
-    docs        6,867 lines in 11 files     tools     11,358
+    src        39,723 lines in 78 files     tests     33,563
+    docs        8,637 lines in 11 files     tools     13,423
 
-    app/       14,743   data/     7,633   render/   3,769
-    geo/        3,475   terminal/ 2,067   util/     1,639
-    platform/     904   ui/         309
+    app/       16,771   data/     8,627   render/   4,198
+    geo/        3,745   terminal/ 2,345   util/     1,878
+    platform/   1,148   ui/         360
 
-`src` grew by about three thousand lines and `geo/` by two and a half
-thousand of them, which is the coordinate-system work: `docs/CRS.md` and
-two manual topics arrived with the projections to back them. `app/` grew by
-eighteen hundred and remains the phase's own target. It has not been
-shrunk, and this is the third entry running that has had to say so.
+**The entry before this one reported `src` at 35,150 and it was not that.**
+Counted the same way at the same commit it is 38,931, and at `58f58c2` — the
+commit the entry *before that* named — 38,717. Neither the `.c` files alone
+(33,438) nor any other slicing tried reproduces 35,150, so the number was
+wrong by about 3,800 and its method is not recoverable. Two entries running
+have now drawn conclusions from it about how fast `app/` is growing. Take
+the numbers above and re-measure rather than differencing against anything
+older; that is the whole of what this section is for.
+
+Measured honestly, `src` grew 792 lines today across nine files, all of it
+`app/`, `terminal/` and `platform/`, against 171 deleted. `app/` remains the
+phase's own target and has still not been shrunk — the fourth entry running
+to say so.
 
 ### What passes
 
-    build\tests.exe                491,342 checks, 0 failures
-    tools\check.ps1                all 20 checks pass
-    tools\mutcheck.py              566 mutations in 92 files
+    build\tests.exe                491,533 checks, 0 failures
+    tools\check.ps1                all 21 checks pass
+    tools\mutcheck.py              604 mutations in 97 files
 
-473 commits. The mutation corpus grew by about eighty today and every new
-one was *run* rather than read — the rule the entry before this one paid
-six false verdicts to learn, and it held.
+482 commits. The twenty-first check is `readmecheck.py`, and it is the first
+one in this tree pointed at the README rather than at the manual or the
+code. The mutation corpus grew by thirty-eight today and every new one was
+*run* rather than read — the rule the entry before this one paid six false
+verdicts to learn, and it held.
 
 ### What it reads, and on what
 
@@ -234,6 +271,15 @@ two projection families, and agree to every digit the extent prints.
 switch grammar, contours as curves, and everything the coordinate-system
 work added. Each has now had a day of being poked at; none has had a week
 of use.
+
+**One day old, and proven only by its own tests.** The panel cursor and the
+clipboard, argument completion, the one-row status redraw, and the abutting
+argument. The clipboard is the one to watch: it is the only thing in the
+program that writes anywhere a user did not name a file, its rule is *what
+is copied is what is drawn*, and the tests assert the text a yank takes
+without a terminal to look at. Whether the right characters arrive in the
+right application was checked once, by hand, through a real terminal — that
+is one observation, not a body of evidence.
 
 **Closed since the last entry**, nineteen of them, and the shape is the
 same in almost all: a principle this project had already written down,
@@ -338,6 +384,30 @@ One rule catches all six: **before believing a disagreement, ask whether
 its size is the size of the error you are hypothesising.** Seven kilometres
 is not a projection being slightly wrong. Silence is not a refusal. And a
 baseline has to be a commit, not an edit.
+
+**A document nothing reads is a document that is wrong.** Not "may go
+stale" — wrong, now, and by more than anybody would guess. This project
+holds that documentation is checked rather than asserted and had built six
+checkers to hold the manual to it. The README had one, and drifted nineteen
+ways under it. The `.gitignore` had none, and asserted that a directory was
+empty while five of them held 2.8 MB. `internal.h` says of its own count
+that growth means the split is wrong, and had not been recounted since the
+names were added. `docs/REVIEW.md` said 266,000 checks against today's
+491,533.
+
+Every one of those is a claim a person wrote in good faith and no machine
+ever read again. The measure of the standard is not how carefully the prose
+was written; it is how many sentences in the tree could be false right now
+without anything turning red. Where a claim is mechanical — a name, a
+count, a list — write the checker with it or do not make the claim.
+
+The counterpart, and the reason `readmecheck.py` checks no prose: **do not
+write a checker that has to guess.** Four spaces and a colon is the shape
+of a README command-table row and also of every example line in the file,
+so the rule that would have caught `:swipe` written without its bracket
+would have reported six correct lines as wrong. That trade was refused, and
+the refusal is written in the tool beside the rules that were kept, because
+the next person will have the same idea.
 
 ## Documentation standard
 
