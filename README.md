@@ -110,27 +110,75 @@ reprojected -- it stays in the grid it was written in.
 Requires Visual Studio 2022 or later with the C++ build tools (for `cl.exe`),
 and CMake. `build.ps1` locates the toolchain itself.
 
-`-Standalone` links the C runtime into the image, so the result depends on
-`KERNEL32.dll` and `SHELL32.dll` and nothing else: it runs on a machine
-without the Visual C++ redistributable.  The ordinary build links the
-runtime as a DLL, which is right while working, and is the build the
-checks measure.
-
-Copy `build-standalone\rv.exe` where you want it rather than putting that
-directory on a PATH -- it holds six other executables, and `passthru` and
-`interrupt` are not names to make global.
+`-Standalone` links the C runtime into the image, so the result asks the
+system for three DLLs and nothing else: `KERNEL32.dll`, `SHELL32.dll` and
+`USER32.dll` -- the last for four calls, `OpenClipboard`, `EmptyClipboard`,
+`SetClipboardData` and `CloseClipboard`, which is `y`. All three ship with
+Windows, so it runs on a machine with no Visual C++ redistributable on it.
+The ordinary build links the runtime as a DLL, which is right while working,
+and is the build the checks measure.
 
     .\build.ps1                 configure and build (Release)
     .\build.ps1 -Test           build, then run the unit tests
     .\build.ps1 -Config Debug   debug build
     .\build.ps1 -Asan -Test     build with the address sanitiser and test
     .\build.ps1 -Gcc            cross-check the build with MinGW gcc
-    .\build.ps1 -Standalone     build-standalone\rv.exe, for a PATH
+    .\build.ps1 -Standalone     no runtime DLLs; copies the viewer to dist\
     tools\check.ps1            build, test and every other checker
     tools\check.ps1 -Visual    and photograph every backend in both terminals
     .\build.ps1 -Clean          start from scratch
     .\tools\gdalcheck.ps1       read GeoTIFFs that GDAL wrote (needs GDAL)
     .\tools\matrix.ps1          photograph every backend in a real terminal
+
+## Putting it on a PATH
+
+`build-standalone\` holds seven executables and six of them have no business
+being global -- `passthru`, `interrupt` and `termcheck` are names a shell
+would hand to whoever typed them. So the standalone build copies the viewer,
+alone, into `dist\`, and that is the directory to add:
+
+    .\build.ps1 -Standalone
+
+    # this shell only
+    $env:PATH = "$PWD\dist;$env:PATH"
+
+    # for good, for this account -- no administrator, takes effect in the
+    # next shell
+    [Environment]::SetEnvironmentVariable(
+        "PATH",
+        "$PWD\dist;" + [Environment]::GetEnvironmentVariable("PATH", "User"),
+        "User")
+
+Then `rv survey.tif` from anywhere -- in `cmd`, in Git Bash, and in
+PowerShell once one thing is out of the way.
+
+**PowerShell has `rv` already.** It is a read-only built-in alias for
+`Remove-Variable`, and an alias is resolved before PATH is looked at, so
+`rv survey.tif` in a fresh PowerShell reports that there is no variable
+called `survey.tif`. Nothing is wrong with the install; the name is taken.
+Three ways out, in the order they are worth trying:
+
+    rv.exe survey.tif                   the extension is not aliased
+
+    Remove-Item Alias:rv -Force         this session; -Force because the
+                                        alias is read-only
+
+    # every session: append to $PROFILE, which `notepad $PROFILE` opens
+    Remove-Item Alias:rv -Force -ErrorAction SilentlyContinue
+
+`-ErrorAction SilentlyContinue` because a profile that throws on a shell
+where the alias has already gone is worse than the alias.
+
+`cmd` and Git Bash have no such alias and need none of this.
+
+`rv --version` says which build answered, which is the question worth asking
+after moving one -- and the one to ask if a second copy is on the PATH from
+an earlier install. `where rv` in `cmd`, or `Get-Command rv -All` in
+PowerShell, lists every copy it can see, nearest first.
+
+Rebuild with `-Standalone` and `dist\rv.exe` is replaced; a copy that is
+running keeps going, and the next `rv` is the new one. Nothing else is ever
+put in that directory, which is the whole reason it exists.
 
 `CMakeLists.txt` is the single source of truth for sources and flags, so any
 CMake-aware IDE works too.
@@ -200,6 +248,8 @@ viewer has to sample the full-resolution data to draw a zoomed-out view.
 | `Ctrl-N` `Ctrl-P` | next / previous band of a multi-band dataset |
 | `'{key}`       | jump to a mark                                  |
 | `tab`          | next dataset (shift-tab for the previous)       |
+| `r`            | reorder: `j` and `k` carry the layer through the stack |
+| `B`            | the alternate buffer; `2B` is buffer 2          |
 | `w`            | swipe: two datasets split by a line             |
 | `<` `>`        | move the swipe line                             |
 | `s`            | hillshade: off, into the colours, alone in grey |
@@ -212,6 +262,7 @@ viewer has to sample the full-resolution data to draw a zoomed-out view.
 | `v` `V`        | select a box, or a line with a profile along it  |
 | `L`            | look mode: `hjkl` work the colour range         |
 | `Ctrl-L`       | redraw                                          |
+| `?`            | says where the manual is; `:h` opens it         |
 | `:`            | command line                                    |
 | `q`            | close what is open; `:q` quits                  |
 
@@ -409,6 +460,30 @@ Paragraphs are filled to the window rather than to the width they were written
 at, so the manual reads the same in an eighty-column terminal and a wide one.
 Tables and examples are left exactly as laid out.
 
+### Taking the text away
+
+Every panel is a pager with a cursor -- the manual, `I`, `:ls`, `:layers`,
+`:marks`, `:messages`, `:stats` -- because what is on one is usually wanted
+somewhere else: an extent to paste into `:goto`, a projection to put in a
+report, a command about to be typed into a shell.
+
+    h j k l         move; w b by word, 0 ^ $ along the line
+    g G  H M L      the ends of the text, and of the window
+    Ctrl-F Ctrl-B   a page; Ctrl-D Ctrl-U half of one
+    v               start selecting; V selects whole lines
+    y               copy the selection, or this line if there is none
+    Y               copy this whole line whatever the column
+    q               clear the selection, then close the panel
+
+`y` puts the text on the Windows clipboard and says how much went. The lines
+copied are the lines on the screen, so text that wrapped is copied wrapped --
+a copy of what you read should be what you read.
+
+The panels are read-only. Nothing there edits, and none of those keys reaches
+the dataset behind the panel: **what is copied is what is drawn.** That is the
+whole of the rule, and it is why a clipboard is in a program that does not
+write data. `:h inspect` has it in full.
+
 The same text prints to standard output, so it is available to a script -- or
 to an agent -- with no terminal involved:
 
@@ -449,8 +524,28 @@ handed to whoever ran it.
 ## Commands
 
 Commands abbreviate the way vim's do: each declares how few characters may
-stand for it, so `:w` is always `write`. Tab completes, and a prefix that is
-too short lists what it could have meant rather than guessing.
+stand for it, so `:w` is always `write`. A prefix that is too short lists what
+it could have meant rather than guessing.
+
+Tab completes the command before the first space and the argument after it,
+wherever the argument's words are a list rv can name -- the colormaps, the
+help topics, the spreads, the backends, the modes, the survey kinds, the open
+datasets, buffers and bands, and a path for the five verbs that take a file.
+Both extend as far as the candidates agree and then list what you might have
+meant. Where Tab has nothing to offer it says so rather than going quiet.
+
+    :ban<Tab>          gives :band
+    :c cet-r<Tab>      gives :cmap cet-r2, through the abbreviation
+    :h mot<Tab>        gives :h motion
+    :zoom 2<Tab>       Tab has no names for :zoom
+
+A number may abut its command, as in vim: `:ds2`, `:bu3`, `:band2`. `#` is
+the one before this one -- `:ds#` flips between two datasets, `:bu#` between
+two buffers, and `B` is the key for the second of those.
+
+Pasting works: a terminal sends pasted text as though it were typed, so
+whichever key it pastes with -- shift-insert in most -- reaches the prompt.
+The line holds 511 characters and says so when it is full.
 
 Several commands go on one line, separated by `|`, as in vim. A failure stops
 the line rather than running the rest:
@@ -461,40 +556,72 @@ the line rather than running the rest:
 `:normal` is the exception and takes the rest of the line whatever is in it --
 its argument is keys, and a bar could be one. A literal bar elsewhere is `\|`.
 
-    :h[elp] [TOPIC]           the manual
-    :q[uit]                   quit
-    :w[rite] FILE.png         save what is on screen
-    :i[nfo]                   everything the file says about itself
-    :n[ext]  :p[rev]  :ds N   move between open datasets
+The whole list, grouped by what it is for. `:h commands` is the same list
+with an example on every row, and it is the authoritative one -- it prints
+from the table the viewer resolves against, so the brackets there cannot be
+wrong. `tools\readmecheck.py` holds this list to that one.
+
+    :h[elp] [TOPIC]           the manual, or what mentions a word
+    :q[uit] [!]               leave; ! discards an unwritten session
+    :w[rite] [FILE]           the session; FILE.png, the picture
+    :wq [FILE]                write the session and leave
+
+    :n[ext]  :p[rev]          move between the datasets in this buffer
+    :d[s] N|NAME|#            dataset N, the one called NAME, or the last
     :o[pen] FILE              open another dataset and show it
     :cl[ose]                  close the one being shown
-    :nor[mal] KEYS            press keys, as though typed
-    :pa[n] DIR [N]            :zoom in|out [N]     :cmap next|prev
-    :inv[ert]                 :con[trast] WHAT [N] :re[gion]  :li[ne]
-    :m[ark] K  :j[ump] K      :marks               :pro[be] centre|COL ROW
-    :swipe [on|off|0..1]      compare two of them across a line
+    :la[yers] [SETTING]       every dataset listed -- and drawn stacked
+    :i[nfo]                   everything the file says about itself
+
+    :e[dit] FILE              a new buffer from a file -- vim's :e
+    :bu[ffer] N|NAME|next|prev|#   switch buffer; B flips to the last
+    :ls                       the buffer list
+    :bd[elete] [!]            close this buffer
+
+    :pa[n] DIR [N]            left, down, up or right -- h j k l
+    :z[oom] [SCALE|N:1]       raster samples per screen pixel
+    :f[it]                    frame the whole dataset
+    :g[oto] X Y               centre there; 27.3S 147.3E works too
+    :m[ark] K  :j[ump] K      set a mark, go to one; :marks lists them
+    :u[ndo] [N]  :red[o] [N]  back and forward through what changed
+    :no[rmal] KEYS            press keys, as though typed
+
+    :c[map] [NAME]            gray, viridis, magma, turbo, coolwarm,
+                              cet-l1, cet-l4, cet-r2, cet-d1a
+    :inv[ert] [on|off]        invert the colormap
+    :r[ange] [MIN MAX]        set the colour range by value
+    :a[uto] [LOW HIGH]        stretch to percentiles (default 2 98)
+    :fu[ll]                   the dataset's own range
+    :con[trast] WHAT [N]      narrow, widen, down or up
+    :sp[read] [NAME]          linear, equal or log
+    :col[ors] [true|256|16]   how many colours to ask the terminal for
+
+    :s[wipe] [on|off|F]       compare two datasets across a line
     :di[ff] [on|off]          one dataset minus the next
-    :tern[ary] [on|off]       three datasets as one radiometric image
+    :t[ernary] [on|off]       three datasets as one radiometric image
     :hil[lshade] [on|off|grey]  light the surface from a low sun
     :hil az D  :hil alt D     where the light is; :hil z N|auto
-    :r[ange] MIN MAX          set the colour range explicitly
-    :a[uto] [LOW HIGH]        auto contrast by percentile (default 2 98)
-    :z[oom] SCALE             raster pixels per screen pixel
-    :go[to] X Y               centre on the file's own coordinates
-    :go[to] 27.3S 147.3E      centre on a position in degrees
-    :gf[x] BACKEND            kitty, sixel, iterm, sextant, quadrant, ansi
-    :fu[ll]                   the dataset's full range
-    :fi[t]                    fit the dataset
-    :cm[ap] NAME              gray, viridis, magma, turbo, coolwarm,
-                              cet-l1, cet-l4, cet-r2, cet-d1a
-    :cr[s] [latlon|file]      the file's system, or which one the readout uses
-    :ce[ll] [WxH]             pixels per cell, when the terminal reports wrong
-    :bar [on|off]             the colour scale
+
+    :b[ar] [on|off]           the colour scale down the side
     :hi[st] [on|off]          the distribution of what is on screen
-    :band N                   band of a multi-band dataset, from 1
-    :log [FILE]               where diagnostics go
-    :mes[sages]               every status message so far, scrollable
-    :st[ats]                  what the cache, terminal and frames are doing
+    :bo[rder] [on|off]        the white line round the data and its holes
+    :conto[ur] [on|off|N]     contour lines N apart
+    :gr[id] [on|off|N]        a coordinate grid, N apart
+    :fr[ame] [SETTING]        a local grid, turned and shifted
+
+    :re[gion] [on|off|X0 Y0 X1 Y1]   the selection box -- v
+    :li[ne] [on|off|X0 Y0 X1 Y1]     the selection line -- V
+    :pro[be] centre|COL ROW   where the value readout points
+    :cr[s] [latlon|file]      the file's system, or the readout's
+    :ban[d] N|NAME|next|prev  band of a multi-band file
+
+    :mo[de] [NAME]            what the keys mean
+    :sy[ntax] [KIND]          radiometric, magnetic, gravity or generic
+    :gf[x] [BACKEND]          sixel, iterm, sextant, quadrant or ansi
+    :ce[ll] [WxH]             pixels per cell, when the terminal is wrong
+    :l[og] [FILE]             where diagnostics go
+    :me[ssages]               every status message so far, scrollable
+    :st[ats]                  what the cache and the terminal are doing
 
 ## Command line
 
@@ -507,7 +634,7 @@ its argument is keys, and a bar could be one. A literal bar elsewhere is `\|`.
     --hillshade       light the surface from a low sun
     --render FILE.png write one frame and exit; no terminal needed
     --size WxH        pixels for --render (default 1200x800)
-    --gfx BACKEND     kitty, sixel, iterm, sextant, quadrant or ansi
+    --gfx BACKEND     sixel, iterm, sextant, quadrant or ansi
     --cell WxH        pixels per cell, when the terminal reports it wrongly
     --zoom SCALE      raster pixels per screen pixel (default: fit)
     --cmap NAME       initial colormap
@@ -521,6 +648,7 @@ its argument is keys, and a bar could be one. A literal bar elsewhere is `\|`.
     --print WHAT      value, position, level, status, info, stats or
                       messages, as text; repeatable
     --help [TOPIC]    print the manual, or one topic of it
+    --version         the version, and nothing else
 
 `rv --help options` is the authoritative list -- it is printed from the same
 table the viewer resolves commands through, so it cannot drift from what the
@@ -838,7 +966,7 @@ the whole product, which is why the mosaic backends exist.
 ## When something looks wrong
 
     :st[ats]                  the first screen to open: cache, terminal, frames
-    :mes[sages]               what the status line showed and lost
+    :me[ssages]               what the status line showed and lost
     :log rv.log               write diagnostics to a file from here on
     set SCINTILLA_LOG=rv.log  or from the start, before launching
 

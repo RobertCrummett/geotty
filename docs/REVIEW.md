@@ -151,6 +151,26 @@ need designing in advance.
 > `info_text` and `shade_text` are named there as drawing app.c asks for, and
 > app.c asks for none of them. The asymmetry it describes survives -- drawing
 > does not mutate, state does -- but the numbers to act on are ten and eight.
+>
+> **Since, a fourth time,** 28 August 2026, after `buffer.c` arrived and the
+> panels were made one pager with a cursor. `internal.h` owns the count and
+> now states the rule with it -- every function declaration between one
+> banner and the next, comments removed, the two externs and the readout
+> struct's fields left out. By that rule: **seventeen** at the seam,
+> **sixteen** on the test-only list, and **four** more between `app.c` and
+> `buffer.c`, which is a third crossing of the same kind.
+>
+> The eighteen above and today's seventeen do not decompose into each other
+> and neither entry recorded its rule, which is why one is stated now.
+>
+> The number worth having is not any of those three: it is that the panel
+> work added four names and **all four landed on the list that is not a
+> seam** -- `help_line`, `help_yank_text`, `panel_home`, `draw_status_frame`,
+> each used only inside the file that defines it and declared so a test can
+> reach it without a terminal. Twelve became sixteen; seventeen stayed
+> seventeen. Separating the two lists was done on the argument that they
+> measure different things, and this is the first change that could have
+> shown the argument to be decoration. It did not.
 
 **Nothing in the app is per-pane yet.** View, colormap, contrast, marks,
 readout mode, the raster and the cache are all fields of `sc_app`. A second
@@ -165,8 +185,8 @@ anything else ever needs to invalidate.
 
 ## What the tests cover, and what they do not
 
-A hundred and twenty-five groups, 266,000 checks, run under three compilers
-and the address sanitiser. Covered directly: view mathematics, geotransforms,
+Two hundred and forty-six groups, 491,531 checks, run under two compilers and
+the address sanitiser. Covered directly: view mathematics, geotransforms,
 projections against PROJ, the raster model, `.rvr` round trips, the tile cache under
 eviction and with workers, colour mapping, the renderer, the input parser, the
 TIFF container, GeoTIFF end to end, inflate, deflate, LZW, damaged files of

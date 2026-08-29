@@ -18,7 +18,8 @@ Dependencies point downward only. Nothing above `platform/` includes
     data/       raster model, seven format readers, tile cache
     geo/        geotransform, extent, CRS, projections
     terminal/   raw-mode state, VT input decoding, graphics backends
-    platform/   files, threads, timers, console      <- the only OS dependency
+    platform/   files, threads, timers, console, clipboard
+                                                     <- the only OS dependency
     util/       buffers, allocation, base64, PNG, inflate, deflate, LZW,
                 PackBits, log
 
@@ -596,10 +597,29 @@ the renderer beyond two functions -- one that walks the frame and one that
 colours values. A single-pane viewer does not need them, and adding them
 before a second pane exists would be guessing at the requirements.
 
-The panels are the case worth naming. The manual, `:messages` and `:stats` are
-one mechanism: text generated into a buffer, wrapped to the window, scrolled by
-line. What differs between them is only which text is generated. Three
-"screens" and no screen abstraction.
+The panels are the case worth naming. The manual, `I`, `:ls`, `:layers`,
+`:marks`, `:messages` and `:stats` are one mechanism: text generated into a
+buffer, wrapped to the window, moved through by a cursor. What differs between
+them is only which text is generated. Seven "screens" and no screen
+abstraction.
+
+It was six screens and one exception, and the exception is the argument. `I`
+had a panel of its own -- `SC_PANEL_INFO`, dismissed by any key, with its own
+drawing function that stopped at `row < a->term.rows` and dropped the rest
+saying nothing. On a short window the coordinate system was simply not there.
+Nobody had written a second mechanism on purpose; one panel had been added
+without being made a panel, and the defect was the difference. Merging it in
+deleted `draw_info` and fixed the scrolling as a side effect, which is what a
+mechanism with one member fewer is worth.
+
+The cursor came with the merge rather than after it. A panel holds an extent
+to paste into `:goto`, a projection to put in a report, the command about to
+be typed into a shell -- so the keys move a cursor, `v` and `V` select, and
+`y` puts the selection on the clipboard through `platform/`. That is the only
+place in the program that writes anything a user did not name a file for, and
+the rule that lets it exist is in CLAUDE.md: **what is copied is what is
+drawn.** A yank that could reach into the raster and serialise values would be
+a different program.
 
 ## Reading somebody else's file
 

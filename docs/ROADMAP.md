@@ -192,6 +192,18 @@ implement the iTerm2 protocol. The script asserts only that the automatic
 choice draws, because a check that fails on the truth is one people learn to
 ignore.
 
+**The kitty row is why there is no longer a kitty backend.** Blank in all
+three supported terminals, in every window size, is not a portability margin
+-- it is a protocol in every backend list, every warning, every manual topic
+and every capability probe that had never once put a pixel on a machine
+anybody runs this on. Removed in `c45e206`, the first job of the consolidate
+phase. The row stays in this table because the measurement is the reason
+there is no such backend, and a reader who does not know that will propose
+writing one. Roughly a hundred and fifteen lines to write again if a platform
+ever arrives where APC survives; `docs/TESTING.md` has the measurements.
+Everything below that names `kitty` is a measurement taken while it existed
+and is kept for the same reason.
+
 The sextant row is the honest limit of measuring instead of looking. Windows
 Terminal has no glyphs for those blocks and draws a replacement character in
 every cell, in the foreground and background colours that cell asked for -- so
@@ -899,6 +911,11 @@ this file is version-controlled.
   that never reaches `sc_fatal`. Windows gives no opportunity to write to the
   terminal in either case. Photographed after a normal quit: the shell comes
   back with its cursor, its colours and no image.
+
+  **Closed outright since, by deletion:** there is no kitty backend, so there
+  are no placements to outlive anything. See the table above for why. Left
+  here because the reasoning about what a program owes a terminal it is
+  leaving applies to the two protocols that remain.
 - ~~**No sextant capability probe**, so three times the detail sits behind a
   manual switch.~~ Closed, though not the way it was written. There is no
   probe to be had -- the cursor-position trick measures width accounting

@@ -8,6 +8,8 @@
 #   1. the build, under MSVC and gcc if gcc is there
 #   2. the test suite, under each build
 #   3. examplecheck.py -- every command line the manual and README print
+#      readmecheck.py  -- every command, option and backend the README names
+#                        is one the program has, spelt the way it spells it
 #   4. refcheck.py     -- every `:h TOPIC` the manual points at is a topic
 #      msgcheck.py     -- every status message fits an eighty-column window
 #      mosaiccheck.py  -- every mosaic glyph fills the subpixels its pattern
@@ -205,6 +207,20 @@ if (-not $Fast -and (Get-Command gcc -ErrorAction SilentlyContinue)) {
 
 Step "the manual's examples" {
     $out = & python tools\examplecheck.py 2>&1
+    Write-Host (LastLine $out)
+    $LASTEXITCODE -eq 0
+}
+
+# The README is the first thing anybody reads and was the least checked thing
+# in the tree: examplecheck ran the command lines it prints and nothing looked
+# at anything else.  It had drifted nineteen ways -- `kitty` still offered as
+# a backend long after that backend was measured drawing nowhere and deleted,
+# six abbreviations longer than the program had since made them, ten commands
+# and one option named nowhere at all.  Every one of those is a reader typing
+# something the program will not take.
+Step "the README names what the program has" {
+    $out = & python tools\readmecheck.py 2>&1
+    foreach ($l in $out) { if ($l -notmatch "^(ok|FAILED)") { Write-Host "  $l" -ForegroundColor Red } }
     Write-Host (LastLine $out)
     $LASTEXITCODE -eq 0
 }

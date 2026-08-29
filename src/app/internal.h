@@ -18,21 +18,26 @@
  * docs/REVIEW.md works out where the next one goes: drawing that app.c asks
  * for is the narrow direction, because drawing does not mutate.
  *
- * The count is every semicolon-terminated declaration between one banner and
- * the next, comments removed.  Said out loud because the note before this one
- * recorded "sixteen, eight each way" and "fourteen", and those do not
- * decompose into today's seventeen, twelve and four.  Two names were added
- * since -- buffers_text and layers_text, both in the second list -- so the
- * rest of the difference is a counting rule and not a change of that size.
+ * The count is every function declaration between one banner and the next,
+ * comments removed and the two externs and the struct's fields left out.
+ * Said out loud because the note before this one recorded "sixteen, eight
+ * each way" and "fourteen", and those do not decompose into today's numbers.
  * Whoever recounts next should say how, or the number is worth no more than
  * the one it replaced.
  *
- * The second list is not a seam at all, and is twelve.  Those functions are
- * used only inside the file that defines them, and are declared here so a
- * test can call them without a terminal to have them in.  They cost nothing
- * at the seam and should not be counted against it -- but each one is a
- * promise that what the test measures is what the program runs, so nothing
- * belongs there that the tests do not actually call.
+ * The second list is not a seam at all.  Those functions are used only inside
+ * the file that defines them, and are declared here so a test can call them
+ * without a terminal to have them in.  They cost nothing at the seam and
+ * should not be counted against it -- but each one is a promise that what the
+ * test measures is what the program runs, so nothing belongs there that the
+ * tests do not actually call.
+ *
+ * Recounted on 28 August 2026, by the rule above, after the panels were made
+ * one pager with a cursor: seventeen, sixteen and four.  The seam did not
+ * move.  All four names that arrived -- help_line, help_yank_text,
+ * panel_home, draw_status_frame -- are in the second list, so twelve became
+ * sixteen and twenty-one stayed twenty-one.  That is the distinction the two
+ * lists were separated to make, and this is the first change to test it.
  *
  * Reading the two as one list is how this file came to look wider than it is.
  */

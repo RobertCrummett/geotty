@@ -3353,6 +3353,45 @@ the way and fixed -- the example count, the exit-status count, and a
 `pngcheck` line written before the palette encoder added a colour-type field
 to it.
 
+**Since, 28 August 2026: the conclusion above is right and was read too
+broadly.** "A sentence cannot be checked" was allowed to stand in for "the
+README cannot be checked", and the README then drifted nineteen ways under
+that cover -- `kitty` still offered as a backend long after that backend was
+deleted, six abbreviations longer than the program had since made them, ten
+commands and one option named nowhere at all.
+
+None of those nineteen is a stale *sentence*. Every one is a **name, a count
+or a list**, and all three are mechanical. `tools\readmecheck.py` reads the
+names out of `rv --help commands` and `rv --help options` -- the program's own
+text, not a list kept beside the README -- and compares. It found all
+nineteen, and each of its five rules was afterwards shown to fail by breaking
+the thing it names, which is this project's rule for a new check.
+
+So the line is not between documents that can be checked and documents that
+cannot. It is inside each document:
+
+- **Mechanical, and must be checked**: every name a reader can type, every
+  count, every enumeration that claims to be complete, every path or file
+  referred to. If it is written down twice it can disagree with itself.
+- **Not mechanical, and must not be faked**: whether an example is still the
+  right example, whether a paragraph still describes the program, whether an
+  explanation still explains. `readmecheck.py` says in its own docstring that
+  it does not look at prose, because a checker that is green about something
+  it never examined is the expensive kind.
+
+The three-way analysis above stands as the record of *why* the second half
+cannot be automated. What it does not license is leaving the first half
+unchecked, which is what happened for four hundred commits.
+
+A second thing that attempt got right and this one confirms: the false
+positives are the whole design problem. `readmecheck.py` deliberately does
+not catch a command written in the README's table without its bracket --
+`:swipe` where the program says `:s[wipe]` -- because the shape that would
+find it, four spaces then a colon then a name, is also the shape of every
+example line in the file, `:syntax magnetic` and `:spread equal` among them.
+Six false reports to catch one omission is the same trade this section
+refused, and it was refused again for the same reason.
+
 ### A fixture that cannot be lit, and one that can
 
 `data/survey.rvr` is built from *value* noise -- a random height at each
