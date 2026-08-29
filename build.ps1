@@ -10,7 +10,7 @@
 #   .\build.ps1 -Test           build, then run the unit tests
 #   .\build.ps1 -Clean          delete the build directory first
 #   .\build.ps1 -Gcc            build with MinGW gcc instead of cl.exe
-#   .\build.ps1 -Standalone     build-standalone\rv.exe, no runtime DLLs
+#   .\build.ps1 -Standalone     no runtime DLLs; copies the viewer to dist\
 
 [CmdletBinding()]
 param(
@@ -129,6 +129,39 @@ Get-ChildItem -Path $buildDir -Filter "*.inuse-*" -ErrorAction SilentlyContinue 
 if ($LASTEXITCODE -ne 0) { throw "build failed" }
 
 Write-Host "ok -> $buildDir/" -ForegroundColor Green
+
+# The one directory that is safe to put on a PATH.
+#
+# build-standalone holds seven executables and six of them have no business
+# being global: `passthru`, `interrupt` and `termcheck` are names a shell
+# would hand to whoever typed them.  So the standalone build ends by copying
+# the viewer, alone, into dist\ -- and the instruction "add dist to PATH" is
+# then true without a caveat attached to it.
+#
+# It was done by hand for a while, which is why the copy is here: a directory
+# somebody has to remember to refresh is a directory that ships last week's
+# program, and the failure is silent because an old rv still runs.
+if ($Standalone) {
+    $null = New-Item -ItemType Directory -Force dist
+    $out = "dist\rv.exe"
+    # Same reason as above: a running rv holds its image open.  Renaming the
+    # old one frees the name and leaves the running copy alone.
+    if (Test-Path $out) {
+        try {
+            $fs = [IO.File]::Open((Resolve-Path $out), "Open", "ReadWrite", "None")
+            $fs.Close()
+        } catch {
+            Move-Item -LiteralPath $out -Destination "$out.inuse-$(Get-Random -Maximum 100000)" `
+                      -ErrorAction SilentlyContinue
+        }
+    }
+    Get-ChildItem -Path dist -Filter "*.inuse-*" -ErrorAction SilentlyContinue |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -ErrorAction SilentlyContinue }
+    Copy-Item "$buildDir\rv.exe" $out -Force
+    Write-Host "ok -> $out, the only thing in that directory" -ForegroundColor Green
+    Write-Host ('  on PATH for this shell:  $env:PATH = "{0};$env:PATH"' -f (Resolve-Path dist)) -ForegroundColor DarkGray
+    Write-Host '  and for good:             see "Putting it on a PATH" in README.md' -ForegroundColor DarkGray
+}
 
 if ($Test) {
     & "./$buildDir/tests.exe"
