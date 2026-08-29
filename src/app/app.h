@@ -805,10 +805,16 @@ void sc_app_handle_input(sc_app *a, const void *bytes, int n);
 /* Called when no input has arrived for a moment; resolves a bare ESC. */
 void sc_app_idle(sc_app *a);
 
-/* Anything the viewer would show as words -- "status", "info", "stats" or
-   "messages" -- appended to `out` as plain text.  This is what lets a program
-   driving this one read as well as write.  Returns 0 if `what` named
-   something. */
+/* Anything the viewer would show as words, appended to `out` as plain text.
+   This is what lets a program driving this one read as well as write.
+   Returns 0 if `what` named something.
+
+   The names are not listed here.  They were, as four of the ten, and that
+   partial list was one of four copies of this enumeration -- with main.c's
+   refusal, the manual's --print line and the README's -- which between them
+   named seven, eight and ten.  `--print buffers` and `--print layers` worked
+   and no document said so.  The dispatch in draw.c is the list; check.ps1
+   holds the other three to it. */
 int  sc_app_print(sc_app *a, const char *what, sc_buf *out);
 
 /* Applies a : command, returns 0 if it was understood. */

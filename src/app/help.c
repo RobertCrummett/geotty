@@ -1826,7 +1826,7 @@ static const sc_help_topic TOPICS[] = {
 "                        as --cmd \"normal KEYS\", and repeatable too\n"
 "    --print WHAT        write an answer to standard output and exit;\n"
 "                        value, position, level, evenzoom, status, info,\n"
-"                        stats or messages, and repeatable\n"
+"                        stats, buffers, layers or messages, repeatable\n"
 "    --render FILE.png   write one frame and exit; no terminal needed\n"
 "    --size WxH          pixel size for --render, default 1200x800; at\n"
 "                        least 8x8 and at most 268 megapixels\n"

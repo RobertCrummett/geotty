@@ -645,8 +645,8 @@ wrong. `tools\readmecheck.py` holds this list to that one.
     --goto X,Y        open centred there; 27.3S,147.3E works too
     --cmd COMMAND     run a : command before the first frame; repeatable
     --keys KEYS       press keys before the first frame; repeatable
-    --print WHAT      value, position, level, status, info, stats or
-                      messages, as text; repeatable
+    --print WHAT      value, position, level, evenzoom, status, info,
+                      stats, buffers, layers or messages; repeatable
     --help [TOPIC]    print the manual, or one topic of it
     --version         the version, and nothing else
 

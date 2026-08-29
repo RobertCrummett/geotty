@@ -273,6 +273,61 @@ Step "the manual and the command table agree" {
     ($table.Count -gt 10) -and ($missing.Count -eq 0) -and ($extra.Count -eq 0)
 }
 
+# The same defect as the one above, one level down: not which commands exist
+# but which *values* one of them takes.
+#
+# `--print` had four copies of its list.  draw.c dispatches ten names; main.c's
+# refusal named ten in a different order; the manual's --print line named
+# eight; the README's named seven; and app.h's comment named four.  So
+# `--print buffers` and `--print layers` worked and no document said so, which
+# is the same as their not existing for anybody who did not read draw.c.
+#
+# Found by mistyping `--print info,status` and reading the refusal, which is
+# the only one of the four that was right -- and it is right by having been
+# edited at the same time as the code, not by anything holding it there.
+#
+# So hold it there.  draw.c is the list; the other three are checked against
+# it.  Same shape as the command-table check above: greps and a set
+# comparison, no pattern to go stale, an answer that is a name.
+Step "every --print value is in all three lists" {
+    $draw = Get-Content -Raw src\app\draw.c
+    $have = @([regex]::Matches($draw, 'strcmp\(what, "([a-z]+)"\)') |
+              ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+    if ($have.Count -lt 8) {
+        Write-Host "   read $($have.Count) values out of draw.c -- a broken grep" -ForegroundColor Red
+        return $false
+    }
+
+    # Each of the three, sliced to the run of words that follows --print, so
+    # a word elsewhere in the file cannot stand in for one that is missing.
+    $texts = @{
+        "main.c's refusal" = ([regex]::Match((Get-Content -Raw src\main.c),
+            '--print %s: try([^"]|"\s*\n\s*")*')).Value
+        "the manual"       = ([regex]::Match((Get-Content -Raw src\app\help.c),
+            '--print WHAT(.|\n)*?repeatable')).Value
+        "the README"       = ([regex]::Match((Get-Content -Raw README.md),
+            '--print WHAT(.|\n)*?repeatable')).Value
+    }
+
+    $bad = 0
+    foreach ($where in $texts.Keys) {
+        if (-not $texts[$where]) {
+            Write-Host "   cannot find the --print list in $where" -ForegroundColor Red
+            $bad++
+            continue
+        }
+        foreach ($v in $have) {
+            if ($texts[$where] -notmatch "\b$v\b") {
+                Write-Host "   --print $v works and $where does not name it" -ForegroundColor Red
+                $bad++
+            }
+        }
+    }
+    if ($bad -eq 0) { Write-Host "$($have.Count) values, named in all three lists" }
+    else { Write-Host "$($have.Count) values, $bad namings missing" }
+    $bad -eq 0
+}
+
 Step "every status message fits the window" {
     $out = & python tools\msgcheck.py 2>&1
     foreach ($l in $out) { if ($l -match "is \d+ columns$|^      ") { Write-Host "   $l" -ForegroundColor Red } }

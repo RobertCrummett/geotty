@@ -618,8 +618,8 @@ int main(int argc, char **argv)
 
         memset(&text, 0, sizeof text);
         if (sc_app_print(&app, cfg.prints[i], &text) != 0) {
-            errf("rv: --print %s: try value, position, level, status, "
-                 "info, stats, buffers, layers, messages or evenzoom\n",
+            errf("rv: --print %s: try value, position, level, evenzoom, "
+                 "status, info, stats, buffers, layers or messages\n",
          cfg.prints[i]);
             sc_buf_free(&text);
             sc_app_close(&app);
