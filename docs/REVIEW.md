@@ -208,6 +208,35 @@ two formats, and the key bindings driven through the real parser.
 > vector drawing could not be measured with anything in the tree. Both are
 > in the commit "Six things that were wrong, and the two benchmarks that
 > could not see them".
+>
+> **Since, again,** later the same day: 253 groups and 492,091 checks. The
+> group count is taken the way the note above says it must be — a run prints
+> one line per group, and 253 lines agree with 254 `rv_test_group`
+> occurrences less the definition in `test_main.c`, which is the arithmetic
+> that was got wrong when this said 246.
+>
+> Eight groups arrived and what they cover is the interesting part: three of
+> them name code that already existed and had never been asked anything.
+> `gfx_sixel.c`, `gfx_iterm.c` and `gfx.c` are 573 lines and are how every
+> pixel reaches a screen, and between them they had no mutations at all — so
+> the list above, which names "the TIFF container" and "GeoTIFF end to end"
+> among what is covered directly, was true about the readers and quietly
+> silent about the writers.
+>
+> Three of those backend tests turned out to be measuring nothing, and the
+> code was right in every case: a group that never named itself, so fifty
+> checks were counted under another group's name; a palette-overflow case
+> whose image had exactly 256 distinct colours against a limit of exactly
+> 256, so the reduction never ran and the result was compared with nothing;
+> and a decoder that skipped the one field a terminal sizes the picture by.
+> `docs/TESTING.md` has all three with their numbers.
+>
+> One thing this section could not have said before and can now: **`main.c`
+> is not in these 492,091 checks at all.** It is compiled into `rv.exe`, and
+> `tests.exe` links `rv_core` and the test files. What covers it is
+> `tools\exitcheck.ps1`, 83 checks driving the binary from outside, and
+> `mutate.py` now refuses a mutation file naming a source the suite cannot
+> reach rather than reporting it uncaught.
 
 Not covered by automated tests, and unlikely to be:
 

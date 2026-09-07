@@ -101,6 +101,118 @@ what went, in the commit, with the measurement that justified it.
 
 ## Where things stand
 
+### 7 September 2026, later — four commits, and three of them about instruments
+
+The day continued after the rename. Four commits, and the shape of all four
+is the same: **the thing that was wrong was the thing doing the measuring.**
+
+**Fifty-two warnings nothing read.** `check.ps1` built with MSVC and gcc and
+judged each with `$LASTEXITCODE -eq 0`, so a build that succeeded was a build
+with nothing to say. From clean, gcc had 52 things to say and MSVC 8, and the
+step printed `ok` over every one. Twenty-nine were one deliberate choice
+repeated — `rv_help_topic` ends in `hidden` and `help.h` says every ordinary
+topic omits it — which is the shape `-Wno-unused-parameter` is already off
+for, and is off beside it now. The cost was never the noise; it was that
+nobody could read past it to the twenty-three that meant something. Three
+were defects: a `static` function with no callers anywhere in the tree, a
+null test on an array member that could not fail, and an `else` without
+braces whose comment said it covered the line indented under it — that last
+put a sentence written for programs into every `:h` index a person opens.
+Both compilers are at zero now and the check reads the warnings, from a clean
+build: measured, with the dead function put back, `-Clean` reports it and an
+incremental build reports nothing.
+
+**`:swapxy`,** which closes known-open item 1 and is written up above.
+
+**Seventeen mutations for the code that draws every pixel.** `gfx_sixel.c`,
+`gfx_iterm.c` and `gfx.c` are 573 lines and had no mutations between them.
+Three of their tests turned out to be wrong and none of the code was: a group
+that never called `rv_test_group`, so fifty checks were counted under the ansi
+backend's name; a palette-overflow case whose image had exactly 256 distinct
+colours against a `MAXCOL` of exactly 256, so the reduction it existed to
+exercise never ran — and would not have mattered if it had, since the case
+decoded the result and compared it with nothing; and a decoder that skipped
+Sixel's raster attributes, so emitting them height-before-width round-tripped
+perfectly and survived the whole suite.
+
+**The file the mutation runner could not see.** Five faults in `main.c` all
+came back NOT CAUGHT, which reads as a finding about the tests. `main.c` is
+compiled into `rv.exe` alone — `tests.exe` links `rv_core` and the test files
+— so `mutate.py` had not executed a line of the file it was reporting on.
+It takes a `VERIFY` naming a second checker now, and refuses outright for a
+source it knows the suite cannot reach. Two of the five were then caught at
+once and three were real gaps in `exitcheck.ps1`.
+
+**The pattern, stated once because it recurred four times in a day.** Every
+one of these instruments was green, had been green for a long time, and was
+green because it was not looking. A test suite whose verdict came from
+`TERM`; a benchmark that drew the wrong renderer; a build step that read an
+exit status; a mutation runner pointed at a file it does not link; a decoder
+that skipped the field a mutation changed; a fixture that could not reach the
+branch it named. *Check what the instrument is measuring before you believe
+what it says about the program* was written down this morning for two cases
+and paid for itself four more times before the day was out.
+
+**And a rebuild that did not happen, which cost more than any defect here.**
+Restoring `main.c` from a copy taken beforehand restored the backup's
+timestamp with it — 14:25:23 against an `rv.exe` of 14:26:30 — so ninja
+correctly concluded there was nothing to do, `build.ps1` printed `ok`, and
+four runs tested a binary that disagreed with the source on screen.
+`exitcheck` failed, passed, then failed three times running. The tell was
+read too late: **a check that fails, passes and fails again with no edit
+between is not a flaky check, it is two different binaries.**
+
+#### Size, at the end of that day
+
+Counted with `cat $(git ls-files DIR) | wc -l` in bash, at `HEAD`.
+
+    src        40,075 lines in 78 files     tests     34,497
+    docs        9,123 lines in 11 files     tools     14,511
+
+    app/       16,977   data/     8,719   render/   4,245
+    geo/        3,745   terminal/ 2,345   util/     1,878
+    platform/   1,148   ui/         360
+
+Against the rename commit: `src` +195, `tests` +638, `tools` +615, `docs`
++353. Almost none of it is program — 276 lines added to `src` against 81
+deleted, across ten files, and `:swapxy` is most of that. The rest is the
+checks and the write-ups the four findings came with, which is the right
+ratio for a day spent on instruments.
+
+`app/` is up 122 and remains the phase's own target, unshrunk — the sixth
+entry running to say so, and the first to say why the obvious lever is the
+wrong one. **A `command.c` split was measured rather than assumed: the block
+is lines 1067–4237 of `app.c`, 3,171 lines and 43% of the file, and it would
+need 44 names across the seam — 35 in, 9 out.** `REVIEW.md` records fourteen
+from when commands were 230 lines; the original judgement holds and the
+number is three times worse than the note says. Two blocks *are* narrow — the
+panel cursor at 4 names, completion at 10 — but neither makes `app/` smaller;
+they move lines and add names. **"app/ meaningfully smaller" has to be earned
+by deletion, not splitting**, and a clone detector over the file finds one
+six-line duplicate, so there is no mechanical win either. The next honest
+move is reading the 3,171-line command block for options that earn nothing.
+One is already named: `rv_proj_set_oblique` in `geo/proj.c` has no callers
+anywhere — the OMERC and SOMERC paths set the fields directly, from PROJ
+strings and WKT.
+
+#### What passed, at the end of that day
+
+    build\tests.exe                492,091 checks, 0 failures
+    tools\check.ps1                all 23 checks pass
+    tools\mutcheck.py              646 mutations in 108 files
+    both compilers                 0 warnings
+
+493 commits. The suite is 210 checks larger and the mutation corpus 38
+larger, in four new files: the Sixel encoder, the iterm wrapper, the backend
+factory, the TIFF container, and `main.c` — which is the one that needed the
+runner taught to see it. `exitcheck.ps1` is 83 checks against 79.
+
+Every new mutation was run rather than read. Four survived their first run
+and each named something real: a session line written for every survey rather
+than a swapped one, a raster-attribute field the decoder skipped, a base64
+length nothing asserted, and a cursor bracket — the thing that decides whether
+an image appears at all — that no test had ever looked for.
+
 ### 7 September 2026 — a review of the whole tree, and the name going
 
 Two commits. The first is six defects found by reading the code and running
@@ -489,6 +601,19 @@ watch of those: it is arithmetic that cannot fail loudly, only by a
 constant offset, and what stands behind it is one test asserting the drawn
 pixel against the two-step form and two mutations that break it.
 
+**Hours old.** `:swapxy`, and the session line that records it. What stands
+behind it is stronger than its age suggests — the swapped survey and its
+header-bearing sibling render byte-identical PNGs, which is a comparison the
+command cannot fake — but it has been used on exactly one file, the africa
+pair being the only thing in reach with the ambiguity it is for.
+
+**Better proven than it was, and worth saying which.** The two pixel
+backends are unchanged code with seventeen mutations behind them where they
+had none, and the same for the TIFF container with seven. That is not new
+confidence in new code; it is the first evidence that the old code's tests
+measure anything. Three of those tests turned out not to, and the code was
+right all along in every case.
+
 **Closed on 7 September**, six, and five of the six share a shape the
 entry before this one also found: a rule stated in one place and not
 applied in the next.
@@ -700,8 +825,8 @@ checkers to hold the manual to it. The README had one, and drifted nineteen
 ways under it. The `.gitignore` had none, and asserted that a directory was
 empty while five of them held 2.8 MB. `internal.h` says of its own count
 that growth means the split is wrong, and had not been recounted since the
-names were added. `docs/REVIEW.md` said 266,000 checks against today's
-491,533.
+names were added. `docs/REVIEW.md` said 266,000 checks against the
+491,533 of that day.
 
 Every one of those is a claim a person wrote in good faith and no machine
 ever read again. The measure of the standard is not how carefully the prose
