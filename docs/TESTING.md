@@ -1730,6 +1730,68 @@ a *good* verdict from bad input, which is the only kind of harness bug that
 matters, because a harness that reports a false failure gets fixed within the
 minute.
 
+### Testing a command whose whole job is a judgement call
+
+`:swapxy` reads a survey's two coordinate columns the other way round. It
+exists because a delimited file with no header, whose coordinate columns both
+fit inside ninety degrees, cannot be told apart by anything in it — so there
+is no rule to test against, and the obvious assertions are all worthless:
+
+- **"the picture changed"** — passed by any mutation that moves the points.
+- **"the extent is transposed"** — passed by transposing the extent while
+  leaving the arrays alone, which draws the survey in the wrong place inside
+  a correctly-shaped frame.
+- **"swapping twice is the identity"** — passed by a swap that does nothing
+  at all.
+
+What makes it testable is that the same survey exists both ways. The suite
+already wrote the real numbers twice, with a header and without, for the
+group that checks the guess is announced; the headed one is read correctly by
+rules `:swapxy` has no part in. So the assertion is that **the headerless
+file, swapped, agrees with the headed file** — same origin, same ground per
+pixel, same width and height — on the geotransform every later coordinate
+comes out of.
+
+On the files that stands in for: `data/south_africa/africa.ast` opens at
+origin -34.9960 32.7467, `africa.xyz` at 11.9083 -17.3333, and after
+`:swapxy` the `.ast` prints the second to every digit either prints.
+
+**And the pictures are the same file, byte for byte.** Rendered at 500x400:
+
+    rv --render headed.png  africa.xyz                 2FB840B3...
+    rv --render swapped.png --cmd swapxy africa.ast    2FB840B3...
+    rv --render raw.png     africa.ast                 13F21A06...
+
+The first two SHA-256s are equal. That is a stronger statement than the
+origin comparison and was worth taking: the geotransform agreeing leaves open
+that the readings inside it are placed differently, and an identical PNG does
+not. Looked at as well as hashed -- the swapped one is the South African
+coastline with the Cape at the lower left, and the raw one is the same
+outline lying on its side.
+
+Four mutations, all caught, and the list is the argument for the shape of the
+test: arrays swapped with the raster face left describing the old extent;
+extent transposed with the points left alone; the swap not recorded; the
+derived quantities not recomputed. Three of those four change the picture.
+
+**One mutation survived and the gap was real.** `session.c` writes the line
+only for a survey that is swapped; written for *every* survey it would swap
+an unswapped one on the way back in — the session turning into exactly the
+fault it exists to prevent. The round-trip test covered only the swapped
+case, where the two are indistinguishable. It now runs both ways round, and
+the mutation is caught. Recorded because the one-way version looked complete:
+it wrote a session, reloaded it, and compared the geotransform to the digit,
+and it could not see a bug that changes what every unswapped survey does.
+
+**What is not established.** The byte-identical render above is a rendered
+PNG, not a photograph of a terminal, so it says the framebuffer is right and
+nothing about how a swapped survey draws through a mosaic backend -- though
+there is no reason it would differ, the geometry being settled before the
+encoder sees it. The command is one day old, which is the same standing as
+everything else in the maturity list that has only its own tests behind it.
+And the swap has been exercised on one survey: the africa pair is the only
+file in reach with the ambiguity it is for.
+
 ### And a third time, about the build
 
 `check.ps1` built with both toolchains and judged each step with

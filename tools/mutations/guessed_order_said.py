@@ -13,14 +13,20 @@ fixed-width text with no header, and draws the country on its side in the
 Atlantic off Morocco.  Both looked equally confident; the extent is the
 only tell, and only to somebody who already knows where the survey is.
 
-The wrong one is still wrong -- nothing in the file can settle the order,
-and there is no command that reorders columns, so inventing a remedy to
-name would be worse than the silence it replaces.  What changed is that it
-says which of the two it is.
+Nothing in the file can settle the order, so the wrong one is still wrong
+until somebody says otherwise -- and now they can.  This message used to
+end at the symptom because there was no remedy to name; it names :swapxy,
+and the third mutation below is that offer going missing.  A warning whose
+only advice is to go and use another program is a warning people stop
+reading.
 
 Exactly one file in the tree says it: africa.ast.  The other nine
 delimited surveys and the shapefile stay silent, which is the second
 mutation below -- a note on every survey means nothing at all.
+
+And it stops once the offer has been taken.  Repeating it to somebody who
+has just used :swapxy reads as though the command did not work, which is
+the fourth.
 
 Said after the pyramid advice so that a file earning both shows this one:
 a pyramid changes how long a frame takes, this changes whether the picture
@@ -29,18 +35,28 @@ is the survey.
 SOURCE = 'src/app/app.c'
 MUTATIONS = [
     ('the guess never said, which is where this started',
-     '        if (v && v->order_guessed)\n'
-     '            status(a, "x and y were guessed; if the survey is on its side, "\n'
-     '                      "they are swapped");',
-     '        if (0 && v && v->order_guessed)\n'
-     '            status(a, "x and y were guessed; if the survey is on its side, "\n'
-     '                      "they are swapped");'),
+     '        if (v && v->order_guessed && !v->swapped)\n'
+     '            status(a, "x and y were guessed; :swapxy if the survey is on "\n'
+     '                      "its side");',
+     '        if (0 && v && v->order_guessed && !v->swapped)\n'
+     '            status(a, "x and y were guessed; :swapxy if the survey is on "\n'
+     '                      "its side");'),
 
     ('said about every survey, which says nothing about any of them',
-     '        if (v && v->order_guessed)\n'
-     '            status(a, "x and y were guessed; if the survey is on its side, "\n'
-     '                      "they are swapped");',
+     '        if (v && v->order_guessed && !v->swapped)\n'
+     '            status(a, "x and y were guessed; :swapxy if the survey is on "\n'
+     '                      "its side");',
      '        if (v)\n'
-     '            status(a, "x and y were guessed; if the survey is on its side, "\n'
-     '                      "they are swapped");'),
+     '            status(a, "x and y were guessed; :swapxy if the survey is on "\n'
+     '                      "its side");'),
+
+    ('the symptom named and the remedy not, which is where this was',
+     '            status(a, "x and y were guessed; :swapxy if the survey is on "\n'
+     '                      "its side");',
+     '            status(a, "x and y were guessed; if the survey is on its "\n'
+     '                      "side, they are swapped");'),
+
+    ('the offer repeated to somebody who has already taken it',
+     '        if (v && v->order_guessed && !v->swapped)',
+     '        if (v && v->order_guessed)'),
 ]

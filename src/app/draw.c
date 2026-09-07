@@ -1765,6 +1765,16 @@ static void info_compose(rv_app *a, rv_buf *out)
         }
     }
     INFO("  stored as %s", r->detail[0] ? r->detail : "(unrecorded)");
+    /* Said under the line it corrects.  That line names the columns as the
+       file has them -- "x=column 1 y=column 2" -- and after :swapxy the pair
+       is being read the other way round, so leaving it alone would print a
+       true sentence that reads as a false one. */
+    {
+        const rv_vector *vv = rv_raster_vector(r);
+
+        if (vv && vv->swapped)
+            INFO("  those two the other way round -- :swapxy is on");
+    }
     INFO("  read in %dx%d tiles, %d pyramid level%s", r->tile_w, r->tile_h,
          r->nlevels, r->nlevels == 1 ? " (no overviews)" : "s");
     if (r->has_nodata) INFO("  nodata %g", r->nodata);

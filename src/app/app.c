@@ -3473,6 +3473,63 @@ static int cmd_meta(rv_app *a, const char *verb, const char *rest)
         }
         return 0;
     }
+    if (strcmp(verb, "swapxy") == 0) {
+        rv_vector *v = rv_raster_vector(a->raster);
+        int        had_marks = 0, k;
+
+        /* Only a survey read from columns.  A grid's axes are written in its
+           geotransform and are not a guess, so there is nothing here to
+           correct -- and silently transposing one would be the viewer
+           inventing a georeference, which is the one thing it must never
+           do. */
+        if (!v) {
+            status(a, "swapxy is for a survey read from columns; %s is a "
+                      "grid", a->raster->name);
+            return -1;
+        }
+
+        /* The cache first, and for the reason :band gives above: a reader
+           thread may be inside read_tile, and this is about to change the
+           raster's width, height and pyramid under it. */
+        rv_cache_destroy(a->cache);
+        a->cache = NULL;
+        rv_vector_swap_xy(a->raster);
+        a->cache = rv_cache_create(a->raster, a->cache_bytes, a->workers);
+
+        /* Marks and a selection are raster positions, and every one of them
+           now names a place that holds a different reading.  Dropped rather
+           than carried or transposed: a mark that quietly moves is the kind
+           of confident wrong answer this program exists not to give, and
+           transposing them would be arithmetic nobody asked for on the
+           strength of a guess about what a mark meant. */
+        for (k = 0; k < RV_NMARKS; k++)
+            if (a->marks[k].set && k > ' ' && k <= '~') had_marks++;
+        memset(a->marks, 0, sizeof a->marks);
+        if (RV_SELECTING(a)) a->mode = RV_MODE_MOVE;
+
+        fit_view(a);
+        set_full_range(a);
+        save_dataset(a);
+        /* Structural, like :band: an undo snapshot pairs a view with a
+           geometry that no longer exists. */
+        a->n_undo = a->n_redo = 0;
+        a->undo_skip = 1;
+        a->dirty = 1;
+
+        /* Which of the two readings is showing, not that something
+           happened.  "swapped" alone leaves somebody who typed it twice
+           with no idea which way round they are. */
+        if (had_marks)
+            status(a, "x and y %s; %d mark%s dropped",
+                   v->swapped ? "swapped" : "back as the file has them",
+                   had_marks, had_marks == 1 ? "" : "s");
+        else
+            status(a, "x and y %s",
+                   v->swapped ? "swapped -- the survey reads the other way "
+                                "round now"
+                              : "back as the file has them");
+        return 0;
+    }
     if (strcmp(verb, "band") == 0) {
         int want;
 
@@ -6930,15 +6987,26 @@ void warn_about_the_dataset(rv_app *a)
        southern Africa; africa.ast is the same fourteen thousand gravity
        stations without one, and draws the country on its side.  The two
        looked equally confident, and the wrong one still does -- but it now
-       says which it is.  There is no remedy to name: no command reorders
-       the columns, and inventing one to put in this message would be worse
-       than the silence it replaces. */
+       says which it is.
+     *
+       It now also says what to do, which it could not before.  This message
+       used to end at the symptom because there was nothing to name: no
+       command reordered the columns, and a warning whose only advice is to
+       go and use another program is a warning somebody stops reading.
+       :swapxy is that command, and naming it is the whole difference
+       between a limit and a remedy -- the numbers cannot settle which
+       column is which, so the person looking at the picture is the only
+       thing that can, and they need to be told they are allowed to.
+     *
+       Not said once the swap is on: it is the same guess either way round,
+       and repeating the offer to somebody who has just taken it reads as
+       though it did not work. */
     {
         const rv_vector *v = rv_raster_vector(a->raster);
 
-        if (v && v->order_guessed)
-            status(a, "x and y were guessed; if the survey is on its side, "
-                      "they are swapped");
+        if (v && v->order_guessed && !v->swapped)
+            status(a, "x and y were guessed; :swapxy if the survey is on "
+                      "its side");
     }
 }
 

@@ -184,12 +184,92 @@ rv_vector *rv_raster_vector(const rv_raster *r)
     return (r && r->ops == &VECTOR_OPS) ? r->vec : NULL;
 }
 
+/* The grid a survey's extent and spacing imply, stamped onto the raster face.
+ *
+ * Two callers: opening a survey, and :swapxy, which exchanges the coordinate
+ * columns and so changes the extent under an already-open one.  Written once
+ * because two copies of it is exactly how a swapped view would come to
+ * disagree with a freshly opened one about where the same readings are --
+ * and that disagreement would be silent, both pictures being plausible.
+ *
+ * Everything else the face carries -- the name, the CRS, the channels and
+ * their ranges -- is unaffected by which column is which, so it is not
+ * here. */
+static void shape_raster(rv_raster *r, const rv_vector *v)
+{
+    double  w = v->extent.xmax - v->extent.xmin;
+    double  h = v->extent.ymax - v->extent.ymin;
+    double  cell = v->spacing;
+    int64_t gw, gh;
+
+    /* One raster pixel is one reading apart on the ground, so that a fitted
+       view frames the survey and 1:1 puts one reading in one screen pixel.
+       Bounded because a survey a thousand kilometres across sampled every
+       tenth of a metre would otherwise ask for a grid with more pixels than
+       an int64 has, and the pyramid is built from these numbers. */
+    for (;;) {
+        gw = (int64_t)((w > 0.0 ? w : cell) / cell) + 1;
+        gh = (int64_t)((h > 0.0 ? h : cell) / cell) + 1;
+        if (gw <= 1000000 && gh <= 1000000) break;
+        cell *= 2.0;
+    }
+    if (gw < 2) gw = 2;
+    if (gh < 2) gh = 2;
+
+    r->width  = gw;
+    r->height = gh;
+    r->tile_w = r->tile_h = 256;
+    rv_raster_derive_levels(r,
+        rv_raster_auto_levels(gw, gh, r->tile_w, r->tile_h));
+
+    /* North up, origin at the top-left corner of the top-left pixel. */
+    rv_gt_identity(&r->gt);
+    r->gt.a[0] = v->extent.xmin;
+    r->gt.a[1] = cell;
+    r->gt.a[3] = v->extent.ymax;
+    r->gt.a[5] = -cell;
+}
+
+/* Exchange the two coordinate columns of an open survey.
+ *
+ * The remedy for the one ambiguity a delimited file cannot settle: two
+ * coordinate columns both inside ninety degrees, no header to say which is
+ * which, and no rule that can be read off the data -- pick_xy in xyz.c says
+ * so at length and takes the file's own order.  Until this existed the
+ * viewer could say the survey might be on its side and offer nothing to do
+ * about it, which is a warning with no end to it.
+ *
+ * This reads the file differently.  It does not write one: the arrays are
+ * the ones already in memory, the swap is two pointers, and the file on disk
+ * is not opened again.  A viewer reinterpreting what it holds is the whole
+ * of what a viewer does.
+ *
+ * rv_vector_finish is called rather than the extent being transposed by
+ * hand, because it is what the readers end with and it recomputes every
+ * derived quantity from the points -- extent, per-field ranges, and the
+ * nominal spacing.  Spacing is invariant under the swap, being
+ * sqrt(dx*dx + dy*dy), and the ranges are values rather than positions; the
+ * extent is the one that changes.  Recomputing all three costs one pass and
+ * removes the question of which of them needed it. */
+void rv_vector_swap_xy(rv_raster *r)
+{
+    rv_vector *v = rv_raster_vector(r);
+    double    *t;
+
+    if (!v) return;
+    t = v->x; v->x = v->y; v->y = t;
+    v->swapped = !v->swapped;
+    rv_vector_finish(v);
+    shape_raster(r, v);
+    r->vmin = v->fmin[v->field];
+    r->vmax = v->fmax[v->field];
+}
+
 rv_raster *rv_vector_as_raster(rv_vector *v, const char *path,
                                char *err, int errsz)
 {
     rv_raster *r;
-    double     w, h, cell;
-    int64_t    gw, gh;
+    double     w, h;
 
     if (!v) return NULL;
     if (v->npts < 1 || v->nfeat < 1) {
@@ -210,37 +290,11 @@ rv_raster *rv_vector_as_raster(rv_vector *v, const char *path,
         return NULL;
     }
 
-    /* One raster pixel is one reading apart on the ground, so that a fitted
-       view frames the survey and 1:1 puts one reading in one screen pixel.
-       Bounded because a survey a thousand kilometres across sampled every
-       tenth of a metre would otherwise ask for a grid with more pixels than
-       an int64 has, and the pyramid is built from these numbers. */
-    cell = v->spacing;
-    for (;;) {
-        gw = (int64_t)((w > 0.0 ? w : cell) / cell) + 1;
-        gh = (int64_t)((h > 0.0 ? h : cell) / cell) + 1;
-        if (gw <= 1000000 && gh <= 1000000) break;
-        cell *= 2.0;
-    }
-    if (gw < 2) gw = 2;
-    if (gh < 2) gh = 2;
-
     r = rv_xcalloc(1, sizeof *r);
-    r->width = gw;
-    r->height = gh;
-    r->tile_w = r->tile_h = 256;
-    rv_raster_derive_levels(r,
-        rv_raster_auto_levels(gw, gh, r->tile_w, r->tile_h));
     r->dt = RV_DT_F32;
     snprintf(r->dtname, sizeof r->dtname, "float32");
     r->has_nodata = 0;
-
-    /* North up, origin at the top-left corner of the top-left pixel. */
-    rv_gt_identity(&r->gt);
-    r->gt.a[0] = v->extent.xmin;
-    r->gt.a[1] = cell;
-    r->gt.a[3] = v->extent.ymax;
-    r->gt.a[5] = -cell;
+    shape_raster(r, v);
 
     snprintf(r->crs, sizeof r->crs, "%s", v->crs);
     r->proj = v->proj;

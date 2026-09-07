@@ -79,9 +79,17 @@ typedef struct rv_vector {
     /* Set when nothing in the file said which coordinate column is which
        and its own order was taken.  Both columns inside ninety degrees and
        no name to settle it: the survey may be on its side, and it looks
-       exactly as confident either way.  Worth a word when the file opens,
-       which is the only remedy there is -- see pick_xy in xyz.c. */
+       exactly as confident either way.  Worth a word when the file opens --
+       see pick_xy in xyz.c, which explains why no rule can settle it. */
     int          order_guessed;
+
+    /* Whether :swapxy has been used, and so whether the columns are being
+       read the other way round from the way the file has them.  Kept because
+       it is what a session has to write down to bring the survey back the
+       way it was left, and because :info should say when what is on screen
+       is not the file's own order.  A second swap clears it: the state is
+       which of the two readings is showing, not how many times it changed. */
+    int          swapped;
 } rv_vector;
 
 rv_vector *rv_vector_create(int64_t npts, int64_t nfeat, int nfields);
@@ -112,5 +120,12 @@ struct rv_raster *rv_vector_as_raster(rv_vector *v, const char *path,
 
 /* The geometry behind a dataset, or NULL if it is a real grid. */
 struct rv_vector *rv_raster_vector(const struct rv_raster *r);
+
+/* Exchange the two coordinate columns of an open survey, and re-derive the
+   raster face from the extent that results.  The remedy for a headerless
+   file whose columns cannot be told apart by anything in it; a no-op on a
+   real grid, whose columns are not a guess.  Reads what is already in
+   memory differently and writes nothing. */
+void rv_vector_swap_xy(struct rv_raster *r);
 
 #endif /* RV_VECTOR_H */

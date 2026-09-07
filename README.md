@@ -92,6 +92,28 @@ different thing from a guess that does not:
 
     stored as text, 16000 readings on 40 lines, x=EAST y=NORTH (projected)
 
+One question the numbers cannot answer is which of the pair is east and which
+is north, when both fit inside ninety degrees and no header says. Past ninety
+settles itself -- nothing that large is a latitude -- and a name settles it
+where there is one; with neither, the file's own order stands, and that is a
+guess rather than a reading. `:swapxy` is the answer, and it has to be: no
+rule read off the file can settle it, so the person looking at the picture is
+the only thing that can.
+
+    rv survey.csv                 the columns as the file has them
+    rv --cmd swapxy survey.csv    the other way round
+
+It exchanges the columns of the survey already open and re-frames it; typing
+it again puts the file back the way it has them. Nothing is written -- these
+are the readings already in memory, read the other way round -- and a session
+records it, so a survey put right stays right.
+
+The case it is for, measured: a published set of fourteen thousand gravity
+stations over southern Africa ships twice, once with a header and once
+without. The one with a header draws the country. The one without draws it on
+its side, in the Atlantic off Morocco, and looks exactly as confident. After
+`:swapxy` the two agree on their origin to every digit either prints.
+
 `a` stretches the colour range to the readings on screen the way it does to
 the samples on screen for a grid, and the readout answers from the nearest
 reading within three screen pixels and says `--` beyond that. `docs/FORMATS.md`

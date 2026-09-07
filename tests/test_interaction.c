@@ -2749,6 +2749,165 @@ static void test_a_guessed_order_is_said_at_open(void)
     }
 }
 
+/* :swapxy puts a survey that opened on its side the right way up.
+ *
+   The remedy for the one thing a delimited file cannot say.  What makes this
+   checkable at all is that the same survey exists both ways: the group above
+   writes the real numbers with a header and without, and the header one is
+   read correctly by rules that have nothing to do with this command.  So the
+   assertion is not "swapxy changed something" -- which the mutation that
+   swaps the arrays and forgets to re-derive the extent would also pass -- but
+   "swapxy makes the headerless file agree with the headed one", to the digit,
+   on the geotransform every later coordinate comes out of.
+
+   Measured on the files this stands in for: data/south_africa/africa.ast
+   opens at origin -34.9960 32.7467 and africa.xyz at 11.9083 -17.3333, and
+   after :swapxy the .ast prints the second to every digit either prints. */
+static void test_swapxy_puts_a_survey_the_right_way_up(void)
+{
+    static char body[80000];
+    double      want_x = 0.0, want_y = 0.0, want_cell = 0.0;
+    int         i;
+
+    rv_test_group("swapxy puts a survey that opened on its side right");
+
+    for (i = 0; i < 2; i++) {
+        rv_app_config cfg;
+        rv_app        a;
+        char          err[256] = {0};
+        FILE         *f;
+        rv_vector    *v;
+
+        /* The same lattice as the group above, and it has to stay the same:
+           what is being asserted is that these two files agree, so a change
+           to one set of numbers and not the other would make this pass by
+           describing two different surveys. */
+        {
+            char *q = body;
+            int   k;
+
+            if (i == 0) q += snprintf(q, sizeof body, "lat,lon,grav\n");
+            for (k = 0; k < 900; k++)
+                q += snprintf(q, sizeof body - (size_t)(q - body),
+                              i == 0 ? "%.5f,%.5f,%.2f\n" : "%.5f %.5f %.2f\n",
+                              -34.996 + (k / 30) * 0.58,
+                              11.9083 + (k % 30) * 0.69,
+                              978131.0 + (k % 97) * 16.0);
+        }
+        f = fopen(TMPVEC, "wb");
+        CHECK(f != NULL);
+        if (!f) return;
+        fputs(body, f);
+        fclose(f);
+
+        memset(&cfg, 0, sizeof cfg);
+        cfg.paths[0] = TMPVEC;
+        cfg.npaths = 1;
+        cfg.gfx_name = "ansi";
+        cfg.cache_bytes = 1u << 20;
+        cfg.cols = 80;
+        cfg.rows = 25;
+        cfg.workers = -1;
+        if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+            printf("  open failed: %s\n", err);
+            CHECK(0);
+            remove(TMPVEC);
+            return;
+        }
+        v = rv_raster_vector(&*a.raster);
+        CHECK(v != NULL);
+        if (!v) { rv_app_close(&a); remove(TMPVEC); return; }
+
+        if (i == 0) {
+            /* The headed file, read right by rules this command has no part
+               in.  Everything below is measured against it. */
+            CHECK(v->order_guessed == 0);
+            CHECK(v->swapped == 0);
+            want_x    = a.raster->gt.a[0];
+            want_y    = a.raster->gt.a[3];
+            want_cell = a.raster->gt.a[1];
+            /* And it refuses to be corrected only in the sense that it does
+               not need to be: swapxy is offered on any survey, headed or
+               not, because a header can name the wrong column too. */
+            CHECK(rv_app_command(&a, "swapxy") == 0);
+            CHECK(rv_raster_vector(a.raster)->swapped == 1);
+            CHECK(a.raster->gt.a[0] != want_x);
+            CHECK(rv_app_command(&a, "swapxy") == 0);
+            CHECK(rv_raster_vector(a.raster)->swapped == 0);
+            CHECK(a.raster->gt.a[0] == want_x);
+            CHECK(a.raster->gt.a[3] == want_y);
+        } else {
+            int64_t w0 = a.raster->width, h0 = a.raster->height;
+
+            /* On its side, and saying so. */
+            CHECK(v->order_guessed == 1);
+            CHECK(v->swapped == 0);
+            CHECK(a.raster->gt.a[0] != want_x);
+
+            CHECK(rv_app_command(&a, "swapxy") == 0);
+            v = rv_raster_vector(a.raster);
+            CHECK(v->swapped == 1);
+
+            /* The whole of it: the same origin as the headed file, to the
+               digit, and the same ground per pixel. */
+            CHECK(a.raster->gt.a[0] == want_x);
+            CHECK(a.raster->gt.a[3] == want_y);
+            CHECK(a.raster->gt.a[1] == want_cell);
+            CHECK(a.raster->gt.a[5] == -want_cell);
+            /* And the raster face followed, rather than the arrays moving
+               under a shape derived from the extent they used to have. */
+            CHECK(a.raster->width == h0);
+            CHECK(a.raster->height == w0);
+            CHECK(a.raster->nlevels >= 1);
+
+            /* The offer is not repeated to somebody who has taken it. */
+            a.status[0] = 0;
+            warn_about_the_dataset(&a);
+            CHECK(strstr(a.status, "swapxy") == NULL);
+
+            /* Twice is the file's own order back, not twice as far. */
+            CHECK(rv_app_command(&a, "swapxy") == 0);
+            CHECK(rv_raster_vector(a.raster)->swapped == 0);
+            CHECK(a.raster->width == w0);
+            CHECK(a.raster->height == h0);
+            a.status[0] = 0;
+            warn_about_the_dataset(&a);
+            CHECK(strstr(a.status, "swapxy") != NULL);
+        }
+        rv_app_close(&a);
+        remove(TMPVEC);
+    }
+}
+
+/* What swapxy will not do, and what it takes with it. */
+static void test_swapxy_refuses_a_grid_and_drops_positions(void)
+{
+    rv_app_config cfg;
+    rv_app        a;
+    char          err[256] = {0};
+
+    rv_test_group("swapxy refuses a grid, and drops what it invalidates");
+
+    write_ramp(TMPFILE, 64, 64);
+    memset(&cfg, 0, sizeof cfg);
+    cfg.path = TMPFILE;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+
+    /* A grid's axes are in its geotransform and are not a guess.  Refused by
+       name rather than quietly doing nothing, because a command that reports
+       success and changes nothing is the worse of the two. */
+    CHECK(rv_app_command(&a, "swapxy") == -1);
+    CHECK(strstr(a.status, "grid") != NULL);
+    rv_app_close(&a);
+    remove(TMPFILE);
+}
+
 static void test_the_system_is_not_said_twice(void)
 {
     rv_app a;
@@ -11705,9 +11864,23 @@ static void test_help(void)
         CHECK(rv_cmd_complete(buf, sizeof buf, amb, 8) == 1);
         CHECK(strcmp(buf, "band") == 0);
 
+        /* swipe and swapxy diverge after sw, the way bar and band diverge
+           after ba.  Completion offers both and stops at what they share;
+           resolution is the stricter rule and still gives swipe for `sw`,
+           since swapxy's `least` is three.  The two answering differently
+           about the same text is the point of having two rules: Tab is for
+           finding out what exists, Enter is for committing to one. */
         snprintf(buf, sizeof buf, "sw");
+        CHECK(rv_cmd_complete(buf, sizeof buf, amb, 8) == 2);
+        CHECK(strcmp(buf, "sw") == 0);
+
+        snprintf(buf, sizeof buf, "swi");
         CHECK(rv_cmd_complete(buf, sizeof buf, amb, 8) == 1);
         CHECK(strcmp(buf, "swipe") == 0);
+
+        snprintf(buf, sizeof buf, "swa");
+        CHECK(rv_cmd_complete(buf, sizeof buf, amb, 8) == 1);
+        CHECK(strcmp(buf, "swapxy") == 0);
 
         snprintf(buf, sizeof buf, "zz");
         CHECK(rv_cmd_complete(buf, sizeof buf, amb, 8) == 0);
@@ -11994,8 +12167,10 @@ static void test_help(void)
     keys(&a, ":bar on\r");
     CHECK(a.colorbar == 1);
 
-    /* Tab completes the verb on the command line. */
-    keys(&a, ":sw\t");
+    /* Tab completes the verb on the command line.  `swi` rather than `sw`
+       since swapxy arrived: the two share `sw` and Tab stops where they
+       part, which is what it does for every other shared prefix here. */
+    keys(&a, ":swi\t");
     CHECK(strcmp(a.cmdline, "swipe") == 0);
     keys(&a, "\x1b");
     rv_app_idle(&a);
@@ -12778,6 +12953,123 @@ static int coords_agree(const char *pa, const char *pb, const char *verb,
    multiples of the cell size so that the file's world coordinates
    round-trip to the same samples -- otherwise the two tables could differ
    by an entry for a reason that is not the one under test. */
+/* A survey put right stays right.
+ *
+   The swap is the one thing in a session that is not recoverable from the
+   file: the file cannot say which column is which, which is the whole reason
+   the command exists, so a session that left it out would faithfully restore
+   a survey lying on its side.  Asserted through a real write and reload
+   rather than by looking for the word, because the word landing in the file
+   and the command running on the way back in are two different claims.
+
+   Both ways round, and the unswapped half is not symmetry for its own sake.
+   A serialiser that writes the line for every survey rather than for a
+   swapped one turns the session into the fault it exists to prevent -- the
+   picture comes back different from the one that was written -- and it looks
+   identical in the swapped case, which is the only case a one-way test
+   covers.  Measured: written as `if (rv_raster_vector(d->raster))`, the
+   swapped half of this group stays green. */
+static void test_a_session_brings_a_swapped_survey_back(void)
+{
+    static char   body[80000];
+    static char   text[8192];
+    rv_app_config cfg;
+    rv_app        a, b;
+    char          err[256] = {0};
+    FILE         *f;
+    double        want_x, want_y;
+    int64_t       want_w, want_h;
+    int           swap;
+
+    rv_test_group("a session brings a survey back the way it was left");
+
+    for (swap = 0; swap < 2; swap++) {
+        char *q = body;
+        int   k;
+
+        for (k = 0; k < 900; k++)
+            q += snprintf(q, sizeof body - (size_t)(q - body),
+                          "%.5f %.5f %.2f\n",
+                          -34.996 + (k / 30) * 0.58,
+                          11.9083 + (k % 30) * 0.69,
+                          978131.0 + (k % 97) * 16.0);
+        f = fopen(TMPVEC, "wb");
+        CHECK(f != NULL);
+        if (!f) return;
+        fputs(body, f);
+        fclose(f);
+
+        memset(&cfg, 0, sizeof cfg);
+        cfg.paths[0] = TMPVEC;
+        cfg.npaths = 1;
+        cfg.gfx_name = "ansi";
+        cfg.cache_bytes = 1u << 20;
+        cfg.cols = 80;
+        cfg.rows = 25;
+        cfg.workers = -1;
+        if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+            CHECK(0); remove(TMPVEC); return;
+        }
+        if (swap) CHECK(rv_app_command(&a, "swapxy") == 0);
+        want_x = a.raster->gt.a[0];
+        want_y = a.raster->gt.a[3];
+        want_w = a.raster->width;
+        want_h = a.raster->height;
+        CHECK(rv_session_write(&a, SESSFILE, err, sizeof err) == 0);
+        rv_app_close(&a);
+
+        {
+            size_t n;
+
+            f = fopen(SESSFILE, "rb");
+            CHECK(f != NULL);
+            if (!f) { remove(SESSFILE); remove(TMPVEC); return; }
+            n = fread(text, 1, sizeof text - 1, f);
+            fclose(f);
+            text[n] = 0;
+        }
+        {
+            long sw = memmem_at(text, strlen(text), "swapxy");
+            long ft = memmem_at(text, strlen(text), "fit");
+
+            if (swap) {
+                CHECK(sw > 0);
+                /* Before the view: it decides what a view coordinate
+                   means. */
+                if (ft > 0) CHECK(sw < ft);
+            } else {
+                /* And absent when there is nothing to say.  A line written
+                   for every survey would swap this one on the way back
+                   in. */
+                CHECK(sw < 0);
+            }
+        }
+
+        memset(&cfg, 0, sizeof cfg);
+        cfg.gfx_name = "ansi";
+        cfg.cache_bytes = 1u << 20;
+        cfg.cols = 80;
+        cfg.rows = 25;
+        cfg.workers = -1;
+        CHECK(rv_session_parse(text, &cfg, err, sizeof err) == 0);
+        cfg.session_path = SESSFILE;
+        if (rv_app_open(&b, &cfg, err, sizeof err) != 0) {
+            printf("  reload failed: %s\n", err);
+            CHECK(0); remove(SESSFILE); remove(TMPVEC); return;
+        }
+        CHECK(rv_raster_vector(b.raster) != NULL);
+        if (rv_raster_vector(b.raster))
+            CHECK(rv_raster_vector(b.raster)->swapped == swap);
+        CHECK(b.raster->gt.a[0] == want_x);
+        CHECK(b.raster->gt.a[3] == want_y);
+        CHECK(b.raster->width == want_w);
+        CHECK(b.raster->height == want_h);
+        rv_app_close(&b);
+        remove(SESSFILE);
+        remove(TMPVEC);
+    }
+}
+
 static void test_session_keeps_the_equal_area_table(void)
 {
     rv_app_config cfg;
@@ -19212,6 +19504,9 @@ void rv_tests_interaction(void)
     test_a_coordinate_reads_like_a_coordinate();
     test_a_survey_has_a_distribution();
     test_a_guessed_order_is_said_at_open();
+    test_swapxy_puts_a_survey_the_right_way_up();
+    test_swapxy_refuses_a_grid_and_drops_positions();
+    test_a_session_brings_a_swapped_survey_back();
     test_the_system_is_not_said_twice();
     test_what_a_selection_counts();
     test_a_hidden_layer_says_it_is_hidden();

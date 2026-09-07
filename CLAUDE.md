@@ -542,15 +542,28 @@ applied in one place and not the others.
 
 **Known open**, and the note says which were re-measured.
 
-1. **A survey whose two coordinate columns both fit inside ninety degrees
-   and which has no header stays transposed.** Re-measured 7 September and
-   it reproduces exactly: ten thousand readings written latitude first,
-   longitude second, over 20E and 30S, open with x running -30..-28 and the
-   position reading `19.99847N 30.00000W` — the Atlantic instead of South
-   Africa. `--print info` says `(degrees, order guessed)`, which is honest
-   and is all the warning there is. No data-driven rule can settle it: both
-   columns are inside ±90, so both are possible latitudes. The answer is
-   item 5, and item 5 is a feature this phase has not earned yet.
+1. ~~**A survey whose two coordinate columns both fit inside ninety degrees
+   and which has no header stays transposed.**~~ **Closed 7 September, by
+   `:swapxy`** — and closed the only way it could be. No data-driven rule
+   can settle it, which is still true and is why the fix is not a rule: both
+   columns are inside ±90, so both are possible latitudes, and the person
+   looking at the picture is the only thing that can decide. What was
+   missing was not a rule but a way to say so.
+
+   `:swapxy` exchanges the two columns of the survey already open, re-derives
+   the extent and the raster face from them, and re-frames. It writes
+   nothing — the arrays are the ones already in memory, read the other way
+   round. Measured on `data/south_africa`: `africa.ast` opens at origin
+   -34.9960 32.7467 and its headed sibling `africa.xyz` at 11.9083 -17.3333,
+   and after `:swapxy` the two agree to every digit either prints — and
+   render byte-identical PNGs, which is the stronger claim and the one worth
+   having: a geotransform can agree while the readings inside it are placed
+   differently. That comparison is the test, because "swapxy changed
+   something" is passed by three of the four mutations written against it.
+
+   The warning that named no remedy now names one, and stops once it has
+   been taken. A session records it. On a grid it refuses: a grid's axes are
+   in its geotransform and are not a guess.
 2. **Two character cells in 1,374 lose the line that says where a survey
    stops**, where the data's edge passes above the colour ramp. Not
    re-measured since 28 August. The grid *label* in that position was fixed
@@ -567,10 +580,15 @@ applied in one place and not the others.
    got the same third off for the same reason.
 4. **Contours cost 6.8 to 6.9 ms of a 1600x1000 frame.** Not re-measured
    since 28 August.
-5. **A delimited-text file whose columns are genuinely ambiguous cannot be
-   corrected.** Still true, and item 1 is what it costs. A file whose
-   columns are *markers* is refused by name, which is a different and
-   narrower thing.
+5. **A delimited-text file's columns cannot be chosen by hand.** Narrowed
+   rather than closed, and worth restating because item 1 used to point
+   here. The *ambiguity* item 1 named is settled: `:swapxy` covers the one
+   case no rule can — two coordinate columns, neither identifiable, which of
+   the pair is east. What is still absent is naming a column outright:
+   picking the third of five as the value, or telling it a column it read as
+   a fiducial is a coordinate. No file here has needed that, and one bit
+   turned out to be the whole of what item 1 cost. A file whose columns are
+   *markers* is refused by name, which is a different and narrower thing.
 6. **The caret sits on a double-width character rather than after it.** Not
    re-measured; still pinned by the assertion that will fail when somebody
    fixes it.

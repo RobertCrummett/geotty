@@ -32,6 +32,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "data/vector.h"
 #include "geo/geo.h"
 #include "terminal/term.h"
 #include "util/log.h"
@@ -129,6 +130,17 @@ void rv_session_text(rv_app *a, rv_buf *out)
             rv_buf_printf(out, "syntax %s\n", KIND_WORD[d->kind]);
         if (d->raster->band > 0)
             rv_buf_printf(out, "band %d\n", d->raster->band + 1);
+        /* Before the view, because it changes what a view coordinate means:
+           :swapxy re-derives the raster's width, height and geotransform from
+           the transposed extent, so a centre written for the swapped survey
+           has to be replayed against the swapped survey.  Written at all
+           because it is the one thing here that is not in the file -- the
+           file cannot say which column is which, which is the whole reason
+           the command exists, so a session that left it out would bring the
+           survey back on its side. */
+        if (rv_raster_vector(d->raster) &&
+            rv_raster_vector(d->raster)->swapped)
+            rv_buf_printf(out, "swapxy\n");
         rv_buf_printf(out, "cmap %s\n", d->cmap->name);
         if (d->invert) rv_buf_printf(out, "invert on\n");
         /* Log belongs here and equal-area does not; the reason is at the

@@ -84,6 +84,12 @@ static const rv_cmd_doc CMDS[] = {
                             ":cmap viridis"},
 {"crs",   2, "[latlon|file]", "the file's system, or the readout's",
                             ":crs latlon"},
+/* Three, not two: swipe got here first and owns s and sw.  Same rule the
+   contour/contrast pair below follows -- the resolver offers a command only
+   once the typed length reaches that command's own minimum, so :swa takes
+   this and leaves :s and :sw meaning swipe. */
+{"swapxy", 3, "",           "x and y the other way round  (:h formats)",
+                            ":swapxy"},
 /* Five, not three: contrast got here first and owns con, cont and every
    shorter form of both.  The resolver only offers a command once the
    typed length reaches that command's own minimum, so this takes conto
@@ -2150,13 +2156,28 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "And it says so when the file opens, rather than waiting to be asked:\n"
 "`:info` is the one place somebody who does not already suspect a\n"
-"problem will not look.  No remedy is named in that line because there\n"
-"is none to name -- no command reorders the columns.\n"
+"problem will not look.\n"
 "\n"
-"    x and y were guessed; if the survey is on its side, they are\n"
-"    swapped\n"
+"    x and y were guessed; :swapxy if the survey is on its side\n"
 "\n"
-"A header is the remedy, and it need only name one of the two.\n"
+"`:swapxy` is the remedy, and it is the only thing that can be: no rule\n"
+"read off the file settles which column is which, so the answer has to\n"
+"come from the person looking at the picture.  It exchanges the two\n"
+"columns of the survey already open, re-frames it, and says which way\n"
+"round it now is; typing it again puts the file back the way it has\n"
+"them.  Nothing is written -- the readings are the ones already in\n"
+"memory, read the other way round.\n"
+"\n"
+"    rv survey.csv                 the columns as the file has them\n"
+"    rv --cmd swapxy survey.csv    the other way round\n"
+"\n"
+"Marks and any selection are dropped, because both are positions and\n"
+"every one of them would now name a different reading.  A session\n"
+"records it, so a survey put right stays right.  On a grid it refuses:\n"
+"a grid's axes are in its geotransform and are not a guess.\n"
+"\n"
+"A header in the file is the better remedy, and it need only name one\n"
+"of the two.\n"
 "\n"
 "    rv survey.csv                 the readings, coloured by the first\n"
 "                                  channel that is not a counter\n"
@@ -3231,6 +3252,12 @@ static const struct { const char *typed, *means; } SYNONYM[] = {
     { "bounds",    "extent"  },
     { "bbox",      "extent"  },
     { "envelope",  "extent"  },
+
+    /* rv's own word for what :swapxy did, which the manual writes as "the
+       other way round".  A reader arrives with this one having just been
+       handed it by the status line -- "x and y swapped" -- and typing back
+       the word the program used is the first thing anybody tries. */
+    { "swapped",   "swapxy"  },
 
     /* Doing things. */
     { "export",    "write"   },
