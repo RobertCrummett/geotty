@@ -1730,6 +1730,106 @@ a *good* verdict from bad input, which is the only kind of harness bug that
 matters, because a harness that reports a false failure gets fixed within the
 minute.
 
+### The two backends that draw the pixels, and had no mutations
+
+`gfx_sixel.c`, `gfx_iterm.c` and `gfx.c` are 573 lines between them and are
+how every pixel this program draws reaches a screen: sixel is what the
+automatic choice lands on under Windows Terminal, iterm under WezTerm. None
+of the three had a single mutation. They had tests — a Sixel decoder written
+in the suite against the format rather than against our encoder, which is
+exactly the right shape — and nobody had ever broken the encoder to watch the
+decoder notice.
+
+Seventeen mutations later, three of the tests were wrong and none of the code
+was.
+
+**A group that named no group.** `test_sixel_roundtrip` never called
+`rv_test_group`, so its fifty-odd checks were counted under whichever group
+ran before it — `test_gfx_output`'s "graphics backends", which exercises the
+ansi backend and nothing else. A Sixel encoder fault would have reported a
+name that sends the reader to the wrong function.
+
+**A palette-overflow case that never overflowed the palette.** The image was
+`i*7`, `i*13`, `i*29` truncated to bytes. Every one of those has period 256
+in `i`, so pixels `i` and `i+256` are the same colour: 1,536 pixels, exactly
+**256** distinct, against a `MAXCOL` of exactly 256. It fitted. The reduction
+the case existed to exercise never ran once — and it would not have mattered
+if it had, because the case decoded the result and never compared it with
+anything. An encoder that quantised every pixel to one colour passed.
+
+Both halves are fixed. The image now puts the high byte of `i` in the green
+channel, so all 1,536 pixels differ and the fallback has to happen; the
+result is checked three ways, because a tolerance alone passes a flat frame
+and a colour count alone passes noise. The worst channel error went from
+**1** (the reduction not running) to **25** (the reduction running), against
+a bound of 32.
+
+**A field the decoder skipped.** Sixel's raster attributes — `Pan;Pad;Ph;Pv`
+— carry the width and height a terminal sizes the picture by. The decoder
+walked past them to the first colour, so emitting them as height-then-width
+round-tripped perfectly: everything after that point is positional, and the
+decoder had been told the size by its caller. That mutation survived the
+whole suite. The decoder reads them now and checks them against what the
+caller expects rather than believing them, which is the distinction that
+makes it a check at all.
+
+**And the wrapper nothing tested.** The PNG inside an iterm frame was checked
+twice over — by a reference implementation in the suite and by zlib through
+`pngcheck.py` — but never through `iterm_draw`: `rvbench --png` calls
+`rv_png_encode_paletted` directly. So the framing, the base64, and the `size=`
+field a terminal reads to know where the payload ends had no test at all.
+`test_iterm_frame` takes the sequence apart against the protocol and decodes
+the payload with a base64 decoder written against RFC 4648, then requires the
+bytes to be the PNG of those same pixels.
+
+One mutation there survived the first pass and is worth keeping: **dropping
+the last base64 character changed nothing.** When the payload length is not a
+multiple of three that character is `=` padding, and a decoder stops at
+padding, so the bytes returned are identical. The sequence is still malformed
+— base64 is defined in quanta of four — and the only thing that sees it is
+the character count, which is now asserted against `rv_base64_len`.
+
+**The bracket that cannot be tested and is asserted anyway.** `gfx.h` records
+that an image emitted with the cursor hidden is *silently discarded*: the
+identical bytes draw with it shown. So a frame missing its
+`ESC[?25h` … `ESC[?25l` bracket is correct in every pixel and does not appear.
+Nothing checked that either backend still emitted it. No test here has a
+terminal to be discarded by, so what is asserted is the bracket and not the
+drawing — and that is the reason it is worth asserting, because the failure
+it guards can otherwise only be found by a person looking at a screen.
+
+Seventeen mutations, all caught after the three test faults were fixed:
+seven on the Sixel encoder, six on the iterm wrapper, four on the factory.
+
+One of the seven had to be rewritten rather than kept. `bands = (h + 4) / 5`
+fails, but by walking `s->idx` past its end, so the suite reported an access
+violation instead of a wrong picture. `bands = h / 6` drops the last partial
+band, which is the fault the mutation names. **A mutation should make the
+suite say no for the reason it claims to be testing**; one that crashes has
+proved the sanitiser works and nothing about the check.
+
+### The suite writes 126 MB to stdout, and always has
+
+Noticed while measuring something else, and recorded because the *reason* it
+went unnoticed is the interesting half. `draw_frame` ends in `rv_term_flush`,
+which writes to fd 1 — correctly, since the tests drive the real path
+including the write — so every frame any test draws is emitted for real.
+
+    build\tests.exe > out.txt        126,057,323 bytes
+    (Get-Content out.txt).Count             302 lines
+
+A frame is escape sequences and cursor positioning with no newlines in it, so
+126 MB arrives as about three hundred lines and every line-oriented look at
+the file — which is every look anyone had taken — reports a small tidy
+output. `check.ps1` captures it and reads the last line, so nothing was ever
+wrong. Run `build\tests.exe` in a real terminal, though, and it paints
+garbage over the screen for as long as it takes to write 126 MB.
+
+Not fixed here: suppressing the write would stop the tests exercising the
+path they are there to exercise, and the honest fix is a flush the tests can
+redirect, which is a change to `term.c` for a cosmetic problem. Written down
+because the next person to run the suite directly will think something broke.
+
 ### Testing a command whose whole job is a judgement call
 
 `:swapxy` reads a survey's two coordinate columns the other way round. It

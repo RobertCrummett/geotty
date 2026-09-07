@@ -20,6 +20,8 @@
 #include "terminal/term.h"
 #include "test.h"
 #include "util/log.h"
+#include "util/base64.h" /* rv_base64_len: test_iterm_frame */
+#include "util/png.h"   /* the iterm frame is a PNG: test_iterm_frame */
 #include "util/util.h"
 
 /* One raster, shared by most of the groups below, and 256x256 unless a group
@@ -1233,8 +1235,33 @@ static int sixel_decode(const char *s, uint8_t *rgb, int w, int h)
     while (*s && *s != 'q') s++;
     if (*s != 'q') return -1;
     s++;
-    if (*s == '"') {                       /* raster attributes */
-        while (*s && *s != '#' && *s != '-' && *s != '$' && *s != 0x1b) s++;
+    /* The raster attributes, read rather than skipped.
+     *
+       Pan;Pad;Ph;Pv -- the aspect numerator and denominator, then the width
+       and the height in pixels.  This used to walk past them to the first
+       colour, which meant the one field telling a terminal how big the
+       picture is was the one field nothing checked: emitting them as
+       height-then-width round-tripped perfectly, because everything after
+       this point is positional and the decoder was told the size by its
+       caller.  A mutation that swapped them survived the whole suite.
+
+       Ph and Pv are what the terminal sizes the image by, so they are
+       checked against what the caller expects rather than used: a decoder
+       that believed them would agree with an encoder that got them wrong. */
+    if (*s == '"') {
+        int pan = 0, pad = 0, ph = 0, pv = 0;
+
+        s++;
+        while (*s >= '0' && *s <= '9') pan = pan * 10 + (*s++ - '0');
+        if (*s++ != ';') return -1;
+        while (*s >= '0' && *s <= '9') pad = pad * 10 + (*s++ - '0');
+        if (*s++ != ';') return -1;
+        while (*s >= '0' && *s <= '9') ph = ph * 10 + (*s++ - '0');
+        if (*s++ != ';') return -1;
+        while (*s >= '0' && *s <= '9') pv = pv * 10 + (*s++ - '0');
+        if (pan != pad) return -1;         /* square pixels, or the picture
+                                              is stretched by the terminal */
+        if (ph != w || pv != h) return -1;
     }
 
     while (*s && *s != 0x1b) {
@@ -11556,6 +11583,260 @@ static void test_sextant(void)
    half a step of 100 levels.  Anything worse than that is our fault. */
 #define SIXEL_TOL 2
 
+/* How many distinct colours are in an image.  Linear in the number seen,
+   which is fine for the couple of thousand pixels these cases use and is
+   why it is here rather than a hash. */
+static int count_colours(const uint8_t *rgb, size_t n, int *seen, int cap)
+{
+    int used = 0;
+    size_t i;
+
+    for (i = 0; i < n; i++) {
+        int k, key = (rgb[i * 3] << 16) | (rgb[i * 3 + 1] << 8) |
+                     rgb[i * 3 + 2];
+        for (k = 0; k < used; k++) if (seen[k] == key) break;
+        if (k == used && used < cap) seen[used++] = key;
+    }
+    return used;
+}
+
+/* Base64 back to bytes, written against the alphabet in RFC 4648 rather than
+   against rv_base64_encode, so that a round trip through it says something.
+   Returns the byte count, or -1. */
+static long b64_decode(const char *s, size_t n, uint8_t *out, size_t cap)
+{
+    static const char A[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                            "abcdefghijklmnopqrstuvwxyz0123456789+/";
+    unsigned acc = 0;
+    int      bits = 0;
+    size_t   i, used = 0;
+
+    for (i = 0; i < n; i++) {
+        const char *q;
+
+        if (s[i] == '=') break;
+        q = strchr(A, s[i]);
+        if (!q || !s[i]) return -1;
+        acc = (acc << 6) | (unsigned)(q - A);
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            if (used >= cap) return -1;
+            out[used++] = (uint8_t)((acc >> bits) & 0xff);
+        }
+    }
+    return (long)used;
+}
+
+/* What the iterm backend actually hands a terminal.
+ *
+ * The PNG encoder is checked elsewhere, twice -- by a reference implementation
+ * beside it and by zlib through tools\pngcheck.py -- but never through
+ * iterm_draw.  What is unchecked is the wrapper: the OSC 1337 framing, the
+ * base64, and the `size=` field, which is the one number in the sequence a
+ * terminal uses to know where the payload ends.  A frame whose size= disagrees
+ * with its payload is a frame a terminal truncates or refuses, and every
+ * assertion this suite had about this backend would still pass.
+ *
+ * So: drive iterm_draw, take the escape sequence apart against the protocol,
+ * decode the payload, and require it to be the PNG the encoder makes of the
+ * same pixels.  Byte for byte -- there is no tolerance to spend here, the
+ * payload being an exact copy rather than a re-encoding. */
+/* The two things gfx.c decides for everybody, neither of which had a test.
+ *
+ * The cursor bracket is the one that matters and it is invisible in every
+ * byte a test would normally compare.  gfx.h records the measurement: the
+ * identical image bytes draw with the cursor shown and are *silently
+ * discarded* with it hidden, so a frame missing the bracket is a frame that
+ * is correct in every pixel and does not appear.  Both pixel backends bracket
+ * their output for that reason and nothing asked whether they still did.
+ *
+ * What this can assert is the bracket, not the drawing -- no test here has a
+ * terminal to be discarded by.  That is the honest limit and it is the reason
+ * the assertion is worth having anyway: the failure it guards cannot be seen
+ * except by a person looking at a terminal, which is the most expensive
+ * possible way to find it.
+ *
+ * The order of the backend list is the other.  It is ranked deliberately --
+ * the pixel protocols, then the text grids by how much detail each carries --
+ * and every list the program prints takes that order from here. */
+static void test_gfx_shared(void)
+{
+    static const char *const WANT[] = { "sixel", "iterm", "sextant",
+                                        "quadrant", "ansi" };
+    static const char *const PIXEL[] = { "sixel", "iterm" };
+    const char *const *got;
+    rv_buf b;
+    uint8_t rgb[8 * 8 * 3];
+    int n = 0, i, k;
+
+    rv_test_group("what every backend shares");
+
+    /* Ranked, and the count with it: a list that grew or shrank without this
+       being reconsidered is the thing to catch. */
+    got = rv_gfx_names(&n);
+    CHECK(n == (int)(sizeof WANT / sizeof WANT[0]));
+    for (i = 0; i < n && i < (int)(sizeof WANT / sizeof WANT[0]); i++)
+        CHECK(strcmp(got[i], WANT[i]) == 0);
+
+    /* An unknown name is refused rather than defaulted, and no name at all
+       gets a text backend -- the terminal has not been probed this early, so
+       anything else is a gamble on the first frame. */
+    CHECK(rv_gfx_create("nosuch") == NULL);
+    {
+        rv_gfx *g = rv_gfx_create(NULL);
+
+        CHECK(g != NULL);
+        if (g) {
+            CHECK(strcmp(g->name, "quadrant") == 0);
+            g->destroy(g);
+        }
+    }
+
+    /* And the bracket, on every backend that emits an image. */
+    memset(&b, 0, sizeof b);
+    for (k = 0; k < (int)(sizeof PIXEL / sizeof PIXEL[0]); k++) {
+        rv_gfx *g = rv_gfx_create(PIXEL[k]);
+        int     vw, vh;
+        size_t  len;
+
+        CHECK(g != NULL);
+        if (!g) continue;
+        g->viewport(g, 8, 4, &vw, &vh);
+        for (i = 0; i < (int)sizeof rgb; i++) rgb[i] = (uint8_t)(i * 7);
+
+        rv_buf_clear(&b);
+        g->draw(g, &b, rgb, 8, 8);
+        len = b.len;
+        CHECK(len > 12);
+
+        /* Shown before the image and hidden after it, in that order and at
+           those ends -- not merely present somewhere in the stream. */
+        if (len > 12) {
+            if (memcmp(b.data, "\x1b[?25h", 6) != 0)
+                printf("  %s does not open with the cursor shown\n", PIXEL[k]);
+            CHECK(memcmp(b.data, "\x1b[?25h", 6) == 0);
+            CHECK(memcmp((const char *)b.data + len - 6, "\x1b[?25l", 6) == 0);
+        }
+        g->destroy(g);
+    }
+    rv_buf_free(&b);
+}
+
+static void test_iterm_frame(void)
+{
+    static const int SIZES[][2] = { {1, 1}, {17, 13}, {64, 37} };
+    rv_gfx  *g = rv_gfx_iterm_create();
+    rv_buf   b, want;
+    size_t   si;
+
+    rv_test_group("what the iterm backend hands a terminal");
+
+    memset(&b, 0, sizeof b);
+    memset(&want, 0, sizeof want);
+
+    for (si = 0; si < sizeof SIZES / sizeof SIZES[0]; si++) {
+        int      w = SIZES[si][0], h = SIZES[si][1];
+        uint8_t *src = rv_xmalloc((size_t)w * h * 3);
+        uint8_t *got = rv_xmalloc((size_t)w * h * 3 + 4096);
+        const char *s, *colon, *payload;
+        size_t   declared = 0, plen;
+        long     n;
+        int      vw, vh, x, y;
+
+        for (y = 0; y < h; y++)
+            for (x = 0; x < w; x++) {
+                const rv_colormap *cm = rv_colormap_by_name("viridis");
+                int      t = (x * 255) / (w > 1 ? w - 1 : 1);
+                uint8_t *q = src + ((size_t)y * w + x) * 3;
+
+                q[0] = cm->rgb[t][0];
+                q[1] = cm->rgb[t][1];
+                q[2] = cm->rgb[t][2];
+            }
+
+        /* The viewport is what tells it the cell box, and the sequence
+           reports that box rather than the pixel size -- so it has to be
+           asked before the frame is drawn, as the app does. */
+        g->viewport(g, 40, 12, &vw, &vh);
+
+        rv_buf_clear(&b);
+        g->draw(g, &b, src, w, h);
+        rv_buf_append(&b, "", 1);
+
+        /* OSC 1337, and the fields the protocol needs.  Found rather than
+           assumed at offset zero: the image is bracketed by cursor
+           visibility, since a terminal will not draw one emitted with the
+           cursor hidden. */
+        s = strstr((const char *)b.data, "\x1b]1337;File=");
+        CHECK(s != NULL);
+        if (!s) { free(src); free(got); continue; }
+        CHECK(strstr(s, "inline=1") != NULL);
+        CHECK(strstr(s, "preserveAspectRatio=0") != NULL);
+        /* In cells, which is the grid the status line is positioned in --
+           see the comment on the printf in gfx_iterm.c. */
+        CHECK(strstr(s, "width=40;height=12") != NULL);
+
+        colon = strchr(s, ':');
+        CHECK(colon != NULL);
+        if (!colon) { free(src); free(got); continue; }
+        {
+            const char *sz = strstr(s, "size=");
+            CHECK(sz != NULL && sz < colon);
+            if (sz) sscanf(sz + 5, "%zu", &declared);
+        }
+
+        payload = colon + 1;
+        {
+            const char *bel = strchr(payload, '\x07');
+            CHECK(bel != NULL);
+            if (!bel) { free(src); free(got); continue; }
+            plen = (size_t)(bel - payload);
+        }
+
+        /* The character count, before the bytes.
+         *
+           Dropping the final base64 character survived everything below:
+           when the payload length is not a multiple of three the last
+           character is `=` padding, and a decoder stops at padding, so the
+           bytes that come back are identical.  The sequence is still
+           malformed -- base64 is defined in quanta of four characters and a
+           strict reader is entitled to reject it -- and the only thing that
+           sees it is the length itself. */
+        if (plen != rv_base64_len(declared))
+            printf("  %dx%d: %zu base64 chars, %zu bytes needs %zu\n",
+                   w, h, plen, declared, rv_base64_len(declared));
+        CHECK(plen == rv_base64_len(declared));
+        CHECK(plen % 4 == 0);
+
+        n = b64_decode(payload, plen, got, (size_t)w * h * 3 + 4096);
+        CHECK(n > 0);
+
+        /* The number the terminal reads to know where the image ends. */
+        if ((size_t)n != declared)
+            printf("  %dx%d: size=%zu, payload decodes to %ld\n",
+                   w, h, declared, n);
+        CHECK((size_t)n == declared);
+
+        /* And it is the PNG of these pixels, not merely a PNG. */
+        rv_buf_clear(&want);
+        if (rv_png_encode_paletted(&want, src, w, h) != 0) {
+            rv_buf_clear(&want);
+            rv_png_encode(&want, src, w, h);
+        }
+        CHECK((size_t)n == want.len);
+        CHECK((size_t)n == want.len && memcmp(got, want.data, want.len) == 0);
+        CHECK(n >= 8 && memcmp(got, "\x89PNG\r\n\x1a\n", 8) == 0);
+
+        free(src);
+        free(got);
+    }
+
+    g->destroy(g);
+    rv_buf_free(&b);
+    rv_buf_free(&want);
+}
+
 static void test_sixel_roundtrip(void)
 {
     static const int SIZES[][2] = {
@@ -11563,6 +11844,12 @@ static void test_sixel_roundtrip(void)
     };
     rv_gfx *g = rv_gfx_sixel_create();
     rv_buf b;
+
+    /* Named, which it was not.  Fifty checks were landing under whatever
+       group ran before this one -- test_gfx_output's "graphics backends",
+       which exercises the ansi backend and nothing else -- so a Sixel encoder
+       fault reported a name that sends the reader to the wrong function. */
+    rv_test_group("a sixel frame decodes back to the pixels it was given");
 
     memset(&b, 0, sizeof b);
 
@@ -11602,19 +11889,65 @@ static void test_sixel_roundtrip(void)
     }
 
     /* More distinct colours than the palette can hold: the encoder must fall
-       back to a coarser grid rather than fail or truncate. */
+       back to a coarser grid rather than fail or truncate.
+     *
+       Two things were wrong with this and the second hid the first.
+     *
+       The decode was the whole of it: it checked that something came back
+       and never looked at it, so an encoder that quantised every pixel to
+       one colour passed.  And the image did not have more colours than the
+       palette holds.  It was `i*7`, `i*13`, `i*29` truncated to bytes, and
+       every one of those has period 256 in i, so pixels i and i+256 are the
+       same colour: 1,536 pixels, exactly **256** distinct, against a MAXCOL
+       of exactly 256.  It fitted, the fallback never ran, and the case that
+       was supposed to exercise it asserted nothing about what came back.
+     *
+       The high byte of i is now in the green channel, so every one of the
+       1,536 pixels is a different colour and the reduction has to happen.
+       Asserted three ways, because a tolerance alone would pass a flat
+       frame and a colour count alone would pass noise. */
     {
         int w = 64, h = 24;
         uint8_t *src = rv_xmalloc((size_t)w * h * 3);
         uint8_t *got = rv_xmalloc((size_t)w * h * 3);
+        int worst = 0, nsrc = 0, ngot = 0;
+        static int seen_src[64 * 24], seen_got[64 * 24];
+
         for (size_t i = 0; i < (size_t)w * h; i++) {
-            src[i * 3 + 0] = (uint8_t)(i * 7);
-            src[i * 3 + 1] = (uint8_t)(i * 13);
-            src[i * 3 + 2] = (uint8_t)(i * 29);
+            src[i * 3 + 0] = (uint8_t)(i & 255);
+            src[i * 3 + 1] = (uint8_t)((i >> 8) * 40);
+            src[i * 3 + 2] = (uint8_t)(i * 37);
         }
+        nsrc = count_colours(src, (size_t)w * h, seen_src,
+                             (int)(sizeof seen_src / sizeof seen_src[0]));
+        /* The precondition, asserted rather than assumed -- it is the half
+           that was silently false before. */
+        if (nsrc <= 256) printf("  only %d distinct colours, palette is 256\n",
+                                nsrc);
+        CHECK(nsrc > 256);
+
         rv_buf_clear(&b);
         g->draw(g, &b, src, w, h);
         CHECK(sixel_decode(b.data, got, w, h) == 0);
+
+        for (size_t i = 0; i < (size_t)w * h * 3; i++) {
+            int d = (int)src[i] - (int)got[i];
+            if (d < 0) d = -d;
+            if (d > worst) worst = d;
+        }
+        /* Measured at 25 with the fallback actually running, against 1 for
+           the version of this case that never reached it.  The bound is a
+           step of the coarsest grid in LEVELS; past it the reduction chose
+           worse than the grid it claims to be using. */
+        if (worst > 32) printf("  palette fallback worst %d\n", worst);
+        CHECK(worst <= 32);
+
+        /* Still a picture: reduced to no more than the palette holds, and to
+           a good deal more than one colour. */
+        ngot = count_colours(got, (size_t)w * h, seen_got,
+                             (int)(sizeof seen_got / sizeof seen_got[0]));
+        CHECK(ngot <= 256);
+        CHECK(ngot > 64);
         free(src);
         free(got);
     }
@@ -19489,6 +19822,8 @@ void rv_tests_interaction(void)
     test_progressive_refinement();
     test_gfx_output();
     test_sixel_roundtrip();
+    test_iterm_frame();
+    test_gfx_shared();
     test_nearest_name();
     test_sextant_chart();
     test_sextant();
