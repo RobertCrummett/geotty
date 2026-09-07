@@ -4319,6 +4319,13 @@ static void test_manual_fits_eighty(void)
     CHECK(memmem_ascii(out.data, out.len, "Escape closes this"));
     CHECK(memmem_ascii(out.data, out.len, ":h TOPIC"));
     CHECK(!memmem_ascii(out.data, out.len, "rv [options]"));
+    /* And not the pointer at the agent topic.  Its own comment says it is
+       "said out here and not in the panel", and it was said in both: the
+       line sat under an `else` it was indented into but not part of, so
+       every :h index carried a sentence about running --help from a shell
+       to somebody who is already inside the program.  gcc had been calling
+       it -Wmisleading-indentation the whole time and nothing read that. */
+    CHECK(!memmem_ascii(out.data, out.len, "rv --help agent"));
 
     rv_buf_clear(&out);
     rv_help_render_index(&out, 0);
@@ -4326,6 +4333,7 @@ static void test_manual_fits_eighty(void)
     CHECK(memmem_ascii(out.data, out.len, "rv [options] FILE"));
     CHECK(memmem_ascii(out.data, out.len, "rv --help TOPIC"));
     CHECK(memmem_ascii(out.data, out.len, "rv --help all"));
+    CHECK(memmem_ascii(out.data, out.len, "rv --help agent"));
 
     /* Both forms list every topic a person would read, whatever else
        differs -- and neither lists a hidden one.  A hidden topic is written
@@ -7311,8 +7319,8 @@ static void test_two_colours_are_the_best_two(void)
                         cy++; cx = 0;
                         fg[0] = bg[0] = -1;   /* the row starts uncoloured */
                     } else if (*q == 'm' && np >= 5 && p[1] == 2) {
-                        int *c = p[0] == 38 ? fg : p[0] == 48 ? bg : NULL;
-                        if (c) { c[0] = p[2]; c[1] = p[3]; c[2] = p[4]; }
+                        int *dst = p[0] == 38 ? fg : p[0] == 48 ? bg : NULL;
+                        if (dst) { dst[0] = p[2]; dst[1] = p[3]; dst[2] = p[4]; }
                     }
                     s = *q ? q + 1 : q;
                     continue;
@@ -8004,15 +8012,15 @@ static void test_the_suggested_zoom_is_even(void)
             { "iterm", "1" },
             { "sixel", "1" },
         };
-        int i;
+        int bi;
 
         write_ramp(TMPFILE, 128, 128);
-        for (i = 0; i < (int)(sizeof P / sizeof P[0]); i++) {
+        for (bi = 0; bi < (int)(sizeof P / sizeof P[0]); bi++) {
             rv_buf out;
 
             memset(&cfg, 0, sizeof cfg);
             cfg.path = TMPFILE;
-            cfg.gfx_name = P[i].gfx;
+            cfg.gfx_name = P[bi].gfx;
             cfg.cmap_name = "gray";
             cfg.cache_bytes = 1u << 20;
             cfg.cols = 80;
@@ -8027,12 +8035,12 @@ static void test_the_suggested_zoom_is_even(void)
             memset(&out, 0, sizeof out);
             CHECK(rv_app_print(&a, "evenzoom", &out) == 0);
             rv_buf_append(&out, "", 1);
-            if (strncmp((const char *)out.data, P[i].want,
-                        strlen(P[i].want)) != 0)
+            if (strncmp((const char *)out.data, P[bi].want,
+                        strlen(P[bi].want)) != 0)
                 printf("  %s: evenzoom printed \"%s\", wanted %s\n",
-                       P[i].gfx, (const char *)out.data, P[i].want);
-            CHECK(strncmp((const char *)out.data, P[i].want,
-                          strlen(P[i].want)) == 0);
+                       P[bi].gfx, (const char *)out.data, P[bi].want);
+            CHECK(strncmp((const char *)out.data, P[bi].want,
+                          strlen(P[bi].want)) == 0);
             rv_buf_free(&out);
             rv_app_close(&a);
         }
@@ -8330,7 +8338,7 @@ static void test_exact_ratios_draw_every_sample_alike(void)
         char          err[256] = {0}, cmd[48];
         float        *vals;
         double        ox, oy, step_x, step_y, want;
-        int           level, x, y, lo = 0, hi = 0, minority = 0, runs = 0;
+        int           level, x, lo = 0, hi = 0, minority = 0, runs = 0;
 
         memset(&cfg, 0, sizeof cfg);
         cfg.path = TMPFILE;
@@ -11901,17 +11909,17 @@ static void test_help(void)
            long line then j onto a short one leaves the column past the end
            of the text, and a selection started there covers nothing. */
         {
-            int i, la = 0, lb = 0, found = -1;
+            int li, la = 0, lb = 0, found = -1;
 
-            for (i = 0; i + 1 < a.help_lines; i++) {
-                help_line(&a, i, &la);
-                help_line(&a, i + 1, &lb);
-                if (la >= 8 && lb >= 1 && lb < la - 2) { found = i; break; }
+            for (li = 0; li + 1 < a.help_lines; li++) {
+                help_line(&a, li, &la);
+                help_line(&a, li + 1, &lb);
+                if (la >= 8 && lb >= 1 && lb < la - 2) { found = li; break; }
             }
             CHECK(found >= 0);
             if (found >= 0) {
                 const char *shorter;
-                rv_buf      y;
+                rv_buf      yank;
                 char        go[16];
 
                 keys(&a, "gg");
@@ -11921,12 +11929,12 @@ static void test_help(void)
                 CHECK(a.help_cur == found + 1);
                 shorter = help_line(&a, found + 1, &lb);
                 keys(&a, "v");
-                memset(&y, 0, sizeof y);
-                help_yank_text(&a, &y);
+                memset(&yank, 0, sizeof yank);
+                help_yank_text(&a, &yank);
                 /* The last character of the shorter line, and only it. */
-                CHECK(y.len == 1);
-                CHECK(y.len == 1 && y.data[0] == (uint8_t)shorter[lb - 1]);
-                rv_buf_free(&y);
+                CHECK(yank.len == 1);
+                CHECK(yank.len == 1 && yank.data[0] == (uint8_t)shorter[lb - 1]);
+                rv_buf_free(&yank);
                 keys(&a, "q");
             }
         }
@@ -14197,12 +14205,12 @@ static void test_composites_are_exclusive(void)
        "still active; tab moves on" is true and is not the news. */
     CHECK(rv_app_command(&a, "layers on") == 0);
     {
-        int i;
+        int di;
 
-        for (i = 0; i < a.nds; i++) {
+        for (di = 0; di < a.nds; di++) {
             char cmd[32];
 
-            snprintf(cmd, sizeof cmd, "ds %d", i + 1);
+            snprintf(cmd, sizeof cmd, "ds %d", di + 1);
             CHECK(rv_app_command(&a, cmd) == 0);
             CHECK(rv_app_command(&a, "layers hide") == 0);
         }

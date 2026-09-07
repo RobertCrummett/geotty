@@ -698,7 +698,14 @@ static int read_shape(const hdr *hd, const char *path, ers_shape *s,
     const char *v;
     int         i;
 
-    s->cell = -1;
+    /* All three come out of one row of CELLS and are read only after the
+       `cell < 0` guard below has let the file through -- but nothing in the
+       types says so, so both gcc and a reader have to take it on trust.  Set
+       together here instead, which costs a line and makes the coupling
+       something you can see rather than reconstruct. */
+    s->cell   = -1;
+    s->csize  = 0;
+    s->dtname = "";
     v = hdr_find(hd, "RasterInfo.CellType");
     if (!v) {
         seterr(err, errsz,

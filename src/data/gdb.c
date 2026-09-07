@@ -821,17 +821,23 @@ static double *read_block(gdb *g, const gdb_block *b, int64_t *n_out)
 
         switch (b->type_code) {
         case GS_BYTE:    v = (double)(int8_t)p[0];
-                         if ((int8_t)p[0] == -127) v = NAN; break;
+                         if ((int8_t)p[0] == -127) v = NAN;
+                         break;
         case GS_UBYTE:   v = (double)p[0];
-                         if (p[0] == 255) v = NAN; break;
+                         if (p[0] == 255) v = NAN;
+                         break;
         case GS_SHORT:   v = (double)rd_i16(p);
-                         if (rd_i16(p) == -32767) v = NAN; break;
+                         if (rd_i16(p) == -32767) v = NAN;
+                         break;
         case GS_USHORT:  v = (double)rd_u16(p);
-                         if (rd_u16(p) == 65535) v = NAN; break;
+                         if (rd_u16(p) == 65535) v = NAN;
+                         break;
         case GS_LONG:    v = (double)rd_i32(p);
-                         if (rd_i32(p) == -2147483647) v = NAN; break;
+                         if (rd_i32(p) == -2147483647) v = NAN;
+                         break;
         case GS_ULONG:   v = (double)rd_u32(p);
-                         if (rd_u32(p) == 0xffffffffu) v = NAN; break;
+                         if (rd_u32(p) == 0xffffffffu) v = NAN;
+                         break;
         case GS_LONG64:  v = (double)(int64_t)rd_u64(p);
                          if (rd_u64(p) == 0x8000000000000000ull) v = NAN;
                          break;

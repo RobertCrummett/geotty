@@ -1,19 +1,12 @@
 #include "render/overlay.h"
 
+#include "util/util.h"
+
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 /* ------------------------------------------------------------ contours */
-
-/* Which band a value falls in.  Returned as a double rather than an integer
-   because a raster of counts against an interval of a thousandth overflows
-   every integer type there is, and the caller has to be able to see that it
-   did before the answer becomes a subscript. */
-static double band_of(double v, double base, double interval)
-{
-    return floor((v - base) / interval);
-}
 
 /* Pushes a pixel away from whatever it already is.  See the header for why
    this is not a colour. */
@@ -185,10 +178,8 @@ int rv_draw_contours(rv_image *img, const float *vals,
                which is a claim the file does not make. */
             if (a != a || b != b || d != d || e != e) continue;
 
-            cmin = a; cmax = a;
-            if (b < cmin) cmin = b; if (b > cmax) cmax = b;
-            if (d < cmin) cmin = d; if (d > cmax) cmax = d;
-            if (e < cmin) cmin = e; if (e > cmax) cmax = e;
+            cmin = RV_MIN(RV_MIN(a, b), RV_MIN(d, e));
+            cmax = RV_MAX(RV_MAX(a, b), RV_MAX(d, e));
             if (cmin == cmax) continue;
             mid = (a + b + d + e) * 0.25;
 

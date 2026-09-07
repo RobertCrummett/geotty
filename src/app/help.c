@@ -3785,19 +3785,25 @@ void rv_help_render_index(rv_buf *out, int for_panel)
                      t[i].name, t[i].name + t[i].least);
         rv_buf_printf(out, "    %-14s %s\n", spelled, t[i].title);
     }
-    if (for_panel)
+    if (for_panel) {
         rv_buf_printf(out, "\n  q or Escape closes this.  j k scroll, "
                            "Ctrl-F Ctrl-B page.\n");
-    else
+    } else {
         rv_buf_printf(out, "\n  rv --help all prints every topic at once.  "
                            "Inside the viewer, :h\n  opens this list and "
                            ":h TOPIC opens one.\n");
         /* Said out here and not in the panel.  Somebody reading the manual
            at a keyboard is looking for how to move around a raster; a
            program running --help from a shell is looking for how to be
-           driven, and this is the one line that tells it where that is. */
+           driven, and this is the one line that tells it where that is.
+         *
+           It was not: written without braces, indented as though it were
+           part of the `else` and compiled as though it were not, so every
+           :h index carried it too.  The braces are the fix rather than a
+           re-indent, because this is the shape the mistake cannot recur in. */
         rv_buf_printf(out, "\n  rv --help agent   a reference for programs "
                            "driving rv, with examples\n");
+    }
 }
 
 /* Bodies carry @KEYS@ and @COMMANDS@ where a generated table belongs, so the

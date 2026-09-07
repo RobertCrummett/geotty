@@ -1730,6 +1730,123 @@ a *good* verdict from bad input, which is the only kind of harness bug that
 matters, because a harness that reports a false failure gets fixed within the
 minute.
 
+### And a third time, about the build
+
+`check.ps1` built with both toolchains and judged each step with
+
+    $LASTEXITCODE -eq 0
+
+so a build that succeeded was a build with nothing to say. gcc had 52 things
+to say and MSVC 8, and the step printed `ok` over every one of them.
+
+Counted 7 September 2026, from a clean build of each:
+
+| | gcc | MSVC |
+|---|---|---|
+| missing initializer for `hidden` | 29 | — |
+| misleading indentation | 10 | — |
+| shadowed declaration | 8 | 7 |
+| unused function | 1 | — |
+| may be used uninitialized | 2 | — |
+| comparison always true | 1 | — |
+| unused variable | 1 | 1 |
+| **total** | **52** | **8** |
+
+Twenty-nine of the fifty-two were one deliberate choice repeated. `rv_help_topic`
+ends in `hidden`, and `help.h` says of it that it is "omitted from every
+ordinary topic, which C zero-fills, so adding one costs nothing anywhere
+else" — so every ordinary topic omits it and every one warns. That is the
+same shape as `-Wno-unused-parameter`, which this project already turns off
+for the same reason, and it is now off beside it with the reason written in
+`CMakeLists.txt`. **The cost of leaving it on was not the noise; it was that
+nobody could read past the noise to the twenty-three that meant something.**
+
+Three of those twenty-three were defects rather than style:
+
+- **`band_of` in `render/overlay.c` had no callers** — none in `src`, none in
+  `tests`, none in `tools`. The reasoning its comment carried, about staying a
+  `double` because an integer would overflow, is already carried better at the
+  live site that inlines the same arithmetic. Deleted.
+- **`app.c` tested an array member against NULL.** `a->ds[i].raster->name` is
+  `char[128]`; the test could not fail. Harmless, and it reads as a guard.
+- **An `else` in `help.c` did not cover the line indented under it.** This one
+  was user-visible and is written up below.
+
+Two more were false positives worth a line each. `ers.c` sets `cell`, `csize`
+and `dtname` from one row of `CELLS` and reads them only after a guard on
+`cell < 0`, which gcc cannot see and neither can a reader — they are set
+together at the top now. And the ten misleading-indentation reports were all
+`if (...) x; if (...) y;` on one line, correct as written and reading as
+though the second were guarded; `overlay.c`'s three became two `RV_MIN`/`RV_MAX`
+lines and `gdb.c`'s six now put `break;` on its own line, which is what the
+two cases beside them already did.
+
+`RV_MIN` re-evaluates its arguments and the contour cell loop is hot, so that
+one was measured rather than argued. 1600x1000, `--zoom 0.2 --contour 2` over
+`relief.rvr`, three runs of sixty frames each, against `HEAD`'s own
+`overlay.c` rather than against a half-reverted edit:
+
+    before   7.34  7.56  7.36 ms a frame
+    after    7.36  7.37  7.34 ms a frame
+
+The same, which is what four local doubles with no side effects should cost
+whether they are read once or twice. Worth recording because the first
+attempt to measure it was measuring nothing: `--contour 5` at the default
+zoom returns -2 from `rv_draw_contours` before the loop is reached, and
+rvbench still prints a time for the pass -- 3.16 ms of value sampling and no
+contouring at all, under the word `refused` that is easy to read past.
+
+**The check that keeps it true builds from clean, and that is the whole of
+it.** An incremental build recompiles nothing and prints no warnings, so a
+check reading the second run's output reports a clean build from no evidence
+— the failure this file keeps finding. Measured rather than argued: with the
+dead `band_of` put back,
+
+    build.ps1 -Gcc -Clean      exit 0, 1 warning
+    build.ps1 -Gcc             exit 0, 0 warnings
+
+with the function still in the file both times. The first is what the step
+runs; the second is what it would have reported if `-Clean` were left off.
+
+Three harness bugs of this shape now — the mutation runner's `FAIL (\S+):`
+that could not match a group name with a space in it, `check.ps1`'s `0
+failures` that matched `110 failures`, and this. All three produced a *good*
+verdict from input that did not support one.
+
+### The else that put a line for programs into a panel for people
+
+`rv --help` ends by naming the topic written for programs. Its comment says it
+is "said out here and not in the panel", and the documentation standard says
+why: two audiences, and one text serving both serves neither.
+
+It was said in both. The `else` had no braces:
+
+    if (for_panel)
+        rv_buf_printf(out, "\n  q or Escape closes this. ...");
+    else
+        rv_buf_printf(out, "\n  rv --help all prints every topic ...");
+        /* Said out here and not in the panel. ... */
+        rv_buf_printf(out, "\n  rv --help agent   a reference for programs "
+                           "driving rv, with examples\n");
+
+so every `:h` index a person opened carried a sentence about running `--help`
+from a shell.
+
+Two things had to miss it and both are worth keeping. The test beside it
+checks that the two forms differ — the panel has no `rv [options]`, the
+printed form no `Escape closes this` — and it never asked about this line, so
+the assertion that would have failed is the one nobody wrote. And gcc had been
+calling it `-Wmisleading-indentation` since the day it was written.
+
+Both directions are asserted now, and the suite's count is unchanged at
+491,881 rather than up by the two checks added — which is a subtraction worth
+saying out loud. The group above them walks every line of both index forms and
+requires each to fit 78 columns; the panel form lost exactly two lines, the
+blank and the agent line. Plus two, minus two.
+
+`tools\mutations\an_else_without_braces.py` is the code as it was. Run, not
+read: baseline 0 failures, mutation caught with 1.
+
 ### The suite cannot be run twice in one directory at once
 
 The 110 failures above were real and are not reproducible: twelve consecutive

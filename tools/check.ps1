@@ -5,7 +5,8 @@
 # all.  The count is deliberately not written down: it was wrong twice.
 # This is the door.  It runs, in order:
 #
-#   1. the build, under MSVC and gcc if gcc is there
+#   1. the build, under MSVC and gcc if gcc is there -- from clean, and
+#      with what the compiler said, which is a verdict in its own right
 #   2. the test suite, under each build
 #   3. the fixtures under data\, which five of the checks below open and
 #      none of them generates -- named once, ahead of all five, because in
@@ -96,10 +97,31 @@ function Step($name, [scriptblock]$body) {
 
 function LastLine($lines) { if ($lines) { ($lines | Select-Object -Last 1) } else { "" } }
 
+# What the compiler said, which until now nothing read.
+#
+# Both build steps below took the exit status as the whole verdict, so gcc
+# printed fifty-two warnings and check.ps1 said "ok" fifty-two times.  Among
+# them: a static function with no callers, a null test on an array member
+# that could never fail, and an `else` with no braces whose comment said it
+# covered the line indented under it when it did not -- that last one put a
+# sentence addressed to a program into every :h panel a person opens.
+#
+# -Clean is not optional here and is the whole reason this is worth having.
+# An incremental build recompiles nothing and prints no warnings, so a check
+# that took the second run's output would report a clean build from no
+# evidence -- the failure this file's own header already names about data\.
+function Warnings($lines) {
+    @($lines | Where-Object { $_ -match "warning( C\d|:)" })
+}
+
 Step "build (msvc)" {
-    $out = & powershell -NoProfile -File build.ps1 2>&1
+    $out = & powershell -NoProfile -File build.ps1 -Clean 2>&1
+    $ok = $LASTEXITCODE -eq 0
+    $w = Warnings $out
     Write-Host (LastLine $out)
-    $LASTEXITCODE -eq 0
+    Write-Host "$($w.Count) warnings"
+    foreach ($l in $w) { Write-Host "   $l" -ForegroundColor Yellow }
+    $ok -and $w.Count -eq 0
 }
 
 # Beside the compiler, not on PATH: a sanitised binary that cannot find it
@@ -198,9 +220,13 @@ Step "every error message goes through the wrapper" {
 
 if (-not $Fast -and (Get-Command gcc -ErrorAction SilentlyContinue)) {
     Step "build (gcc)" {
-        $out = & powershell -NoProfile -File build.ps1 -Gcc 2>&1
+        $out = & powershell -NoProfile -File build.ps1 -Gcc -Clean 2>&1
+        $ok = $LASTEXITCODE -eq 0
+        $w = Warnings $out
         Write-Host (LastLine $out)
-        $LASTEXITCODE -eq 0
+        Write-Host "$($w.Count) warnings"
+        foreach ($l in $w) { Write-Host "   $l" -ForegroundColor Yellow }
+        $ok -and $w.Count -eq 0
     }
     Step "tests (gcc)" {
         $out = & .\build-gcc\tests.exe 2>&1

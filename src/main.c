@@ -487,10 +487,10 @@ int main(int argc, char **argv)
        override what a session says. */
     {
         static char session_text[64 * 1024];
-        int i, nsess = 0;
+        int pi, nsess = 0;
 
-        for (i = 0; i < cfg.npaths; i++) {
-            rv_file *f = rv_file_open_read(cfg.paths[i]);
+        for (pi = 0; pi < cfg.npaths; pi++) {
+            rv_file *f = rv_file_open_read(cfg.paths[pi]);
             char     probe[24] = {0};
 
             if (!f) continue;
@@ -512,8 +512,8 @@ int main(int argc, char **argv)
                 return 2;
             }
             /* The rest become buffers once the first is up. */
-            for (i = 1; i < cfg.npaths; i++)
-                more_sessions[nmore++] = cfg.paths[i];
+            for (pi = 1; pi < cfg.npaths; pi++)
+                more_sessions[nmore++] = cfg.paths[pi];
 
             f = rv_file_open_read(cfg.paths[0]);
             size = f ? rv_file_size(f) : -1;

@@ -119,8 +119,19 @@ if(MSVC)
         target_link_options(rv_core PUBLIC /INCREMENTAL:NO)
     endif()
 else()
+    # -Wno-missing-field-initializers for the same reason as
+    # -Wno-unused-parameter above it: it fires only on a deliberate choice.
+    # rv_help_topic ends in `hidden`, and help.h says of it that it is
+    # "omitted from every ordinary topic, which C zero-fills, so adding one
+    # costs nothing anywhere else".  Twenty-nine of the thirty topics take
+    # that offer, so the warning fired twenty-nine times and buried the
+    # twenty-three that meant something -- including a dead function, a
+    # guard that could not fail, and an `else` that did not cover the line
+    # indented under it.  A warning nobody can read past is a warning
+    # nobody reads.
     target_compile_options(rv_core PUBLIC
-        -Wall -Wextra -Wshadow -Wvla -Wno-unused-parameter)
+        -Wall -Wextra -Wshadow -Wvla
+        -Wno-unused-parameter -Wno-missing-field-initializers)
     target_link_libraries(rv_core PUBLIC m)
     if(RV_ASAN)
         target_compile_options(rv_core PUBLIC -fsanitize=address,undefined)

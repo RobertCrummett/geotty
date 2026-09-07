@@ -147,8 +147,7 @@ static void status(rv_app *a, const char *fmt, ...)
         int i, named = 0;
 
         for (i = 0; i < a->nds && !named; i++)
-            if (a->ds[i].raster && a->ds[i].raster->name &&
-                a->ds[i].raster->name[0] &&
+            if (a->ds[i].raster && a->ds[i].raster->name[0] &&
                 strstr(a->status, a->ds[i].raster->name))
                 named = 1;
         if (!named && (int)strlen(a->status) > rv_status_longest_len) {
@@ -4155,9 +4154,9 @@ int rv_app_command(rv_app *a, const char *line)
                 /* The one place this sentence is composed; see
                    rv_help_ambiguity for why one candidate reads
                    differently from several. */
-                char line[160];
-                rv_help_ambiguity(line, (int)sizeof line, verb, amb, namb);
-                status(a, "%s", line);
+                char say[160];
+                rv_help_ambiguity(say, (int)sizeof say, verb, amb, namb);
+                status(a, "%s", say);
             } else {
                 /* The same guess the colormap and backend names get: a
                    mistyped command is the commonest way to arrive here,
@@ -4165,13 +4164,13 @@ int rv_app_command(rv_app *a, const char *line)
                 const char *names[64];
                 const rv_cmd_doc *tbl;
                 const char *near;
-                int i, n;
+                int i, ncmd;
 
-                tbl = rv_cmd_table(&n);
-                if (n > (int)(sizeof names / sizeof names[0]))
-                    n = (int)(sizeof names / sizeof names[0]);
-                for (i = 0; i < n; i++) names[i] = tbl[i].name;
-                near = rv_nearest_name(verb, names, n);
+                tbl = rv_cmd_table(&ncmd);
+                if (ncmd > (int)(sizeof names / sizeof names[0]))
+                    ncmd = (int)(sizeof names / sizeof names[0]);
+                for (i = 0; i < ncmd; i++) names[i] = tbl[i].name;
+                near = rv_nearest_name(verb, names, ncmd);
                 if (near)
                     status(a, "unknown command: %s -- did you mean %s?",
                            verb, near);
