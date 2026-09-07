@@ -1730,6 +1730,83 @@ a *good* verdict from bad input, which is the only kind of harness bug that
 matters, because a harness that reports a false failure gets fixed within the
 minute.
 
+### A deletion sweep, and what it did not find
+
+The phase's first two priorities are deleting what no supported configuration
+exercises and deleting what earns nothing. Both were swept for deliberately
+rather than opportunistically. The result is mostly negative, which is worth
+writing down: it says the priorities are largely answered, and it stops the
+next person repeating the search.
+
+**What was found.** One genuinely dead function. `rv_proj_set_oblique` —
+twenty-six lines, a declaration in `proj.h` with a paragraph explaining when
+to reach for it, and no caller anywhere in the tree. The oblique Mercators
+are built from a PROJ string and from WKT, which set the fields directly and
+never go through it. Deleting it left `rv_proj_set`'s refusal of `OMERC` and
+`SOMERC` pointing at a setter that no longer exists, so the reason was
+rewritten to the real one: the call has nowhere to put an azimuth and a
+rectified grid angle, and building one here would leave both at zero, which
+computes and is not the projection the file names.
+
+EPSG 26931, 3375 and 2056 — two Hotine variants and the Swiss — round-trip
+through `rv_proj_from_epsg` and still pass, which is the evidence that
+deleting the setter removed no capability.
+
+And one surface reduction: `rv_help_render_keys` was exported and used only
+inside `help.c`, tests included. Now `static`, on the rule `shade_text` was
+made static under.
+
+**What was looked for and is not there.** Each of these was measured, and
+each answers a question this phase would otherwise keep asking:
+
+| swept for | found |
+|---|---|
+| exported functions with no caller | 1, now 0 of 317 |
+| struct fields never read (six main structs) | none |
+| `#if 0`, non-Windows branches | none |
+| `TODO`, `FIXME`, `XXX`, `HACK` | none |
+| tools nothing references | none — the three that looked unreferenced are a module imported four times and two generators of checked-in fixtures |
+| commands nothing exercises | none of 56 |
+
+**Two candidates that were rejected, with the numbers.**
+
+`--keys` is documented as "the same thing as `--cmd "normal KEYS"`", which by
+the phase's rule about two mechanisms for one job makes it a deletion
+candidate. Counted: **61 uses of `--keys` across the tree against 1 of the
+long form.** It is the form everyone actually writes, and removing it would
+lengthen sixty-one sites to shorten one file by a dozen lines. Kept, and the
+rule read the other way round than it first appears.
+
+`:bar`, `:border` and `:hist` are three consecutive blocks in `cmd_picture`
+that differ only in a field name and a word — the shape rule 3 names as
+wanting one shared form. Written as a table it comes to **20 lines against
+21**, because `offsetof` and a loop cost what the repetition costs. Rejected:
+"prefer a rewrite that removes lines to a patch that adds them" is not
+satisfied by one line, and a table is cleverer than three explicit blocks,
+which design rule 2 charges for at every reading.
+
+**The half of dead code no compiler can see, and the check for it.** gcc
+covers `static` functions — `defined but not used`, and the build is held at
+zero warnings — so static dead code cannot survive a commit. A non-static one
+can survive for ever: the linker keeps it because it is exported and nothing
+objects. That is how `rv_proj_set_oblique` lived, and it was found by
+reading, which does not scale.
+
+`tools\deadcheck.py` is the check, and it is in `check.ps1` as the
+twenty-fourth. Two things about it are deliberate. It refuses to give a
+verdict when it parses fewer than 150 exported functions, because a broken
+pattern and a tidy tree produce the same tidy output. And it strips comments
+and ignores prose: `rv_proj_set_oblique` is named in `CLAUDE.md`, and **the
+first version of this check counted that mention as a caller and reported the
+tree clean** — a name surviving only in a sentence about it is dead code with
+an obituary, not a caller.
+
+Shown to fail, as everything here must be: an exported `rv_proj_deadcheck_probe`
+added to `proj.c` and declared in `proj.h` is reported by name and exits 1.
+The first version also reported `rv_event_init` and `rv_event_wait`, which are
+defined once and called once in the same file — the test is that a name occurs
+in its own file exactly once, as its definition, and never again.
+
 ### The file the mutation runner could not see
 
 `src/main.c` is 658 lines and is the whole of what a script sees: which

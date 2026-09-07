@@ -84,14 +84,10 @@ typedef struct {
 int rv_proj_set(rv_proj *p, rv_proj_kind kind, double a, double f,
                 double lon0, double lat0, double lat1, double lat2,
                 double k0, double x0, double y0, const char *name);
-
-/* The oblique Mercators need two angles the others have no use for, and
-   threading them through the call above would put two more zeroes at every
-   one of its sites.  Both are degrees; gamma defaults to alpha when it is
-   given as zero, which is what a file that names only an azimuth means. */
-int rv_proj_set_oblique(rv_proj *p, rv_proj_kind kind, double a, double f,
-                        double lonc, double latc, double alpha, double gamma,
-                        double k0, double x0, double y0, const char *name);
+/* Not the oblique Mercators: they need an azimuth and a rectified grid angle
+   and there is nowhere here to put them, so they are refused rather than
+   built with both at zero.  Those two are reached from a PROJ string or from
+   WKT, which carry the angles. */
 
 /* Recognises an EPSG code, or a "EPSG:nnnn" string.  Returns 0 on success and
    -1 when the code is not one of the ones handled, in which case p->kind is

@@ -122,9 +122,6 @@ int rv_help_search(rv_buf *out, const char *word);
 /* Every command, formatted as the `commands` topic shows them. */
 void rv_help_render_commands(rv_buf *out);
 
-/* Every key. */
-void rv_help_render_keys(rv_buf *out);
-
 const rv_key_doc *rv_key_table(int *n);
 
 /* Every command-line option, and whether a value follows it.

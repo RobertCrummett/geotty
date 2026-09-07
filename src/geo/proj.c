@@ -67,9 +67,16 @@ int rv_proj_set(rv_proj *p, rv_proj_kind kind, double a, double f,
                 double k0, double x0, double y0, const char *name)
 {
     if (!p) return -1;
+    /* The oblique Mercators are refused because this call has nowhere to put
+       them: they need an azimuth and a rectified grid angle, and the
+       parameters here are the two standard parallels every other projected
+       kind uses.  Building one through this would leave both angles at zero,
+       which is a projection that computes and is not the one the file names.
+       They are reached from a PROJ string or from WKT, which set the fields
+       directly and have somewhere to put an angle. */
     if (kind == RV_PROJ_NONE || kind == RV_PROJ_OMERC ||
         kind == RV_PROJ_SOMERC)
-        return -1;         /* the oblique pair has its own setter */
+        return -1;
     if (!(a > 0.0) || f < 0.0 || f >= 1.0) return -1;
 
     memset(p, 0, sizeof *p);
@@ -85,33 +92,6 @@ int rv_proj_set(rv_proj *p, rv_proj_kind kind, double a, double f,
     p->y0 = y0;
     p->unit = 1.0;
     snprintf(p->name, sizeof p->name, "%s", name && *name ? name : "projected");
-    return 0;
-}
-
-int rv_proj_set_oblique(rv_proj *p, rv_proj_kind kind, double a, double f,
-                        double lonc, double latc, double alpha, double gamma,
-                        double k0, double x0, double y0, const char *name)
-{
-    if (!p) return -1;
-    if (kind != RV_PROJ_OMERC && kind != RV_PROJ_SOMERC) return -1;
-    if (!(a > 0.0) || f < 0.0 || f >= 1.0) return -1;
-
-    memset(p, 0, sizeof *p);
-    p->kind = kind;
-    p->a = a;
-    p->f = f;
-    p->lon0 = lonc;
-    p->lat0 = latc;
-    p->alpha = alpha;
-    /* A file that names only an azimuth means the grid is rectified from
-       it, which is the commonest case by far and the one PROJ fills in the
-       same way. */
-    p->gamma = gamma != 0.0 ? gamma : alpha;
-    p->k0 = k0 > 0.0 ? k0 : 1.0;
-    p->x0 = x0;
-    p->y0 = y0;
-    p->unit = 1.0;
-    snprintf(p->name, sizeof p->name, "%s", name && *name ? name : "oblique");
     return 0;
 }
 

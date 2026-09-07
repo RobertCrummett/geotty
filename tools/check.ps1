@@ -24,6 +24,8 @@
 #      mutcheck.py     -- every mutation in tools\mutations still matches
 #                        the source it names, so a hand run of mutate.py
 #                        cannot pass by testing nothing
+#      deadcheck.py    -- every exported function in src\ has a caller, which
+#                        is the half of dead code no compiler can see
 #   5. exitcheck.ps1   -- the exit statuses and every documented option
 #   5. pngcheck.py     -- read back by zlib, twice: the frame a terminal is
 #                        handed, and the PNG file the user asks for
@@ -589,6 +591,24 @@ Step "every mosaic glyph fills the right subpixels" {
 # files the same way.  This does not run the mutations -- that is still by
 # hand, one file at a time -- it holds the precondition that makes a past
 # run's verdict still mean something.
+# Every exported function has a caller.
+#
+# gcc covers the static half -- `defined but not used`, and the build is held
+# at zero warnings -- and no compiler covers the other half at all: a
+# non-static function is kept by the linker because it is exported, and
+# nothing objects however long it goes uncalled.
+#
+# rv_proj_set_oblique went that way.  Twenty-six lines and a paragraph in
+# proj.h explaining when to reach for it, with no caller anywhere: the
+# oblique Mercators are built from a PROJ string and from WKT, which set the
+# fields directly.  It was found by reading, which does not scale.
+Step "every exported function has a caller" {
+    $out = & python tools\deadcheck.py 2>&1
+    foreach ($l in $out) { if ($l -match "^   ") { Write-Host $l -ForegroundColor Red } }
+    Write-Host (LastLine $out)
+    $LASTEXITCODE -eq 0
+}
+
 Step "every mutation matches its source" {
     $out = & python tools\mutcheck.py 2>&1
     Write-Host (LastLine $out)

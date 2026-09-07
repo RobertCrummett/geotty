@@ -3086,7 +3086,13 @@ int rv_cmd_complete(char *buf, int bufsz, const char **amb, int maxamb)
 
 /* ------------------------------------------------------------- rendering */
 
-void rv_help_render_keys(rv_buf *out)
+/* Static: the @KEYS@ substitution below is the only caller, here or in the
+   tests.  Its sibling rv_help_render_commands is not, because a test asks it
+   whether every command reaches the manual -- a key has no abbreviation to
+   get wrong, so the same question about keys is the table read back to
+   itself.  Same rule shade_text was made static under: nothing belongs in a
+   header because it looks symmetric with something that is used. */
+static void rv_help_render_keys(rv_buf *out)
 {
     int i, n;
     const rv_key_doc *k = rv_key_table(&n);
