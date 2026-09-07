@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "data/raster.h"
+#include "data/vector.h"
 #include "data/tilecache.h"
 #include "platform/platform.h"
 #include "render/hillshade.h"
@@ -24,7 +25,7 @@
 #include "util/util.h"
 
 static const char USAGE[] =
-    "usage: rvbench [options] FILE   (.rvr or .tif)\n"
+    "usage: rvbench [options] FILE   (any raster or survey rv reads)\n"
     "\n"
     "  --size WxH      framebuffer size (default 1200x800)\n"
     "  --cells CxR     terminal size instead, in characters -- the\n"
@@ -120,6 +121,7 @@ int main(int argc, char **argv)
     double   contour = 0.0;      /* interval between lines; 0 is off       */
     uint64_t contour_total = 0;
     int      contour_levels = 0;
+    uint64_t vector_total = 0;   /* the readings, when the file is a survey */
     /* Not a colour anywhere else either: every colormap here is built to
        read against a dark background and none of them ends white. */
     static const uint8_t WHITE[3] = { 255, 255, 255 };
@@ -371,6 +373,31 @@ int main(int argc, char **argv)
             else            sc_hillshade_blend(&img, shbuf);
             shade_total += sc_time_ns() - s0;
         }
+        /* The readings themselves, for a survey.
+         *
+           sc_render walks the framebuffer and asks the data what is at each
+           pixel, which for a vector-backed raster draws the grid
+           sc_vector_as_raster synthesises to give the view something to
+           frame.  That is not what the viewer puts on screen: draw.c
+           follows it with sc_render_vector, which walks the readings.
+
+           So handed a survey this measured the wrong renderer and said
+           nothing -- 1.39 ms a frame for a million readings, a thousand
+           times too fast to be the pass that transforms every one of them.
+           The comment on --pan above already says that "a benchmark that
+           quietly starts measuring nothing is worse than one that refuses".
+           Same fault, one screen down.
+
+           Timed separately for the reason the contours and the border are:
+           what a survey frame costs is not what drawing the readings costs,
+           and the open item this exists to settle -- sc_render_vector walks
+           every reading each frame -- is the second number. */
+        if (sc_raster_vector(r)) {
+            uint64_t v0 = sc_time_ns();
+
+            sc_render_vector(&img, r, &v, &o, 0, img.w - 1);
+            vector_total += sc_time_ns() - v0;
+        }
         dt = sc_time_ns() - t0;
         total += dt;
         if (f == 0) first = dt;
@@ -386,6 +413,10 @@ int main(int argc, char **argv)
     if (border)
         printf("  of which the border: %.2f ms a frame\n",
                (double)border_total / frames / 1e6);
+    if (sc_raster_vector(r))
+        printf("  of which the %lld readings: %.2f ms a frame\n",
+               (long long)sc_raster_vector(r)->npts,
+               (double)vector_total / frames / 1e6);
     if (contour > 0.0)
         printf("  of which contours every %g: %.2f ms a frame, %s\n",
                contour, (double)contour_total / frames / 1e6,

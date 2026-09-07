@@ -13378,6 +13378,76 @@ static void test_buffers(void)
     remove(TMPFILE3);
 }
 
+/* The limit is how many buffers are open, not the highest slot ever used.
+ *
+ * nbufs is a high-water mark: :bd trims it only when the buffer closed was
+ * the last one, so closing the third of eight left seven open, a hole at
+ * slot 3, and nbufs still 8.  :e then refused with "8 buffers are open,
+ * which is the limit  (:ls lists, :bd closes one)" -- a count that was wrong
+ * by one, and an instruction the user had already followed.
+ *
+ * The hole is the whole test.  Filling all eight and refusing the ninth was
+ * already right; it is closing one in the middle that told the two measures
+ * apart, and nothing did that. */
+static void test_buffer_limit(void)
+{
+    sc_app a;
+    sc_app_config cfg;
+    char   err[512] = {0};
+    char   name[SC_MAX_BUFFERS][32];
+    int    i;
+
+    sc_test_group("a hole in the buffer list is a free slot");
+
+    for (i = 0; i < SC_MAX_BUFFERS + 1; i++) {
+        if (i < SC_MAX_BUFFERS) snprintf(name[i], sizeof name[i],
+                                         "sc_bl%d.rvr", i);
+        write_ramp(i < SC_MAX_BUFFERS ? name[i] : "sc_bl_extra.rvr", 32, 32);
+    }
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.path = name[0];
+    cfg.gfx_name = "ansi";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+
+    for (i = 1; i < SC_MAX_BUFFERS; i++) {
+        char cmd[64];
+        snprintf(cmd, sizeof cmd, "edit %s", name[i]);
+        CHECK(sc_app_command(&a, cmd) == 0);
+    }
+    CHECK(a.nbufs == SC_MAX_BUFFERS);
+
+    /* Full: refused, and the count in the message is the real one. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "edit sc_bl_extra.rvr") == -1);
+    CHECK(strstr(a.status, "8 buffers are open") != NULL);
+
+    /* Close one in the middle.  nbufs does not move -- only a trailing run
+       of unused slots trims it -- so this is where the two measures part. */
+    CHECK(sc_app_command(&a, "buffer 3") == 0);
+    CHECK(sc_app_command(&a, "bd!") == 0);
+    CHECK(a.nbufs == SC_MAX_BUFFERS);       /* the high-water mark stands */
+
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "edit sc_bl_extra.rvr") == 0);
+    CHECK(a.bufs[2].used);                  /* and it took the hole */
+    CHECK(a.curbuf == 2);
+
+    /* Full again, and now the message counts eight because eight are. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "edit " TMPFILE) == -1);
+    CHECK(strstr(a.status, "8 buffers are open") != NULL);
+
+    sc_app_close(&a);
+    for (i = 0; i < SC_MAX_BUFFERS; i++) remove(name[i]);
+    remove("sc_bl_extra.rvr");
+}
+
 /* Layers: every dataset drawn at once, stacked, each through its own
  * colours.  The assertions are differential -- order changes the overlap
  * and only the overlap; hiding the top restores exactly the picture the
@@ -14660,19 +14730,27 @@ static void test_switch_grammar(void)
         /* And the selection is in the session now, which it could not be
            until :region took coordinates.  Written as the command that
            rebuilds it, so the round trip is the text agreeing with itself
-           as well as the box coming back. */
-        CHECK(sc_app_command(&a, "region 101000 199000 103000 197500") == 0);
+           as well as the box coming back.
+
+           On this group's own raster.  This used to say 101000 199000
+           103000 197500, copied from the group above, where the raster is
+           256 samples of 10 m; here it is 64, so the box sat four raster
+           widths past the right-hand edge and could not contain a reading.
+           It round-tripped, which is what these checks ask -- but a box
+           that selects nothing is a poor thing to prove a selection
+           survives a session with, and :region refuses one now. */
+        CHECK(sc_app_command(&a, "region 100100 199900 100300 199700") == 0);
         sc_buf_clear(&t);
         sc_session_text(&a, &t);
-        if (!strstr((char *)t.data, "region 101000"))
+        if (!strstr((char *)t.data, "region 100100"))
             printf("  the session lost the selection:\n%s",
                    (char *)t.data);
-        CHECK(strstr((char *)t.data, "region 101000") != NULL);
-        CHECK(sc_app_command(&a, "line 101000 199000 103000 197500") == 0);
+        CHECK(strstr((char *)t.data, "region 100100") != NULL);
+        CHECK(sc_app_command(&a, "line 100100 199900 100300 199700") == 0);
         sc_buf_clear(&t);
         sc_session_text(&a, &t);
-        CHECK(strstr((char *)t.data, "line 101000") != NULL);
-        CHECK(strstr((char *)t.data, "region 101000") == NULL);
+        CHECK(strstr((char *)t.data, "line 100100") != NULL);
+        CHECK(strstr((char *)t.data, "region 100100") == NULL);
         /* And nothing at all when nothing is selected, or every session
            gains a box nobody drew. */
         CHECK(sc_app_command(&a, "line off") == 0);
@@ -15765,6 +15843,33 @@ static void test_language(void)
     CHECK(sc_app_command(&a, "region sideways") == -1);
     CHECK(sc_app_command(&a, "region 1 2 3") == -1);   /* three is not two
                                                           corners */
+
+    /* Corners far outside the raster are refused, with the extent.
+     *
+       Four finite doubles can still describe a box that is not finite.
+       `:region 1e308 1e308 -1e308 -1e308` parses -- parse_double is right
+       to take them, they are numbers -- and the box is 2e308 samples wide,
+       which overflows: the status line came out "-- REGION -- 4000000000
+       000000068864...  nothing inside  inf x inf km", a sixty-three digit
+       number and a size of infinity, 117 columns of it in a window that
+       shows 78.  The same sentence this file already keeps for values read
+       off a disk: an infinity is not a measurement.
+
+       A raster of margin, not none: the group above draws a box 44 samples
+       past this raster's right-hand edge on purpose, and boxing a feature
+       at the edge is a thing people do.  A whole raster past it is not. */
+    a.status[0] = 0;
+    CHECK(sc_app_command(&a, "region 1e308 1e308 -1e308 -1e308") == -1);
+    CHECK(strstr(a.status, "is off") != NULL);
+    CHECK(strstr(a.status, "100000") != NULL);      /* the extent, to fix it */
+    CHECK(!SC_SELECTING(&a));
+    CHECK(sc_app_command(&a, "line 1e308 1e308 -1e308 -1e308") == -1);
+    CHECK(sc_app_command(&a, "region 1e9 1e9 2e9 2e9") == -1);
+    /* And a real one is not caught by it: 256 samples of 10 m from
+       100000,200000, so this is the middle of the raster. */
+    CHECK(sc_app_command(&a, "region 100500 199500 101500 198500") == 0);
+    CHECK(SC_SELECTING(&a));
+    CHECK(sc_app_command(&a, "region off") == 0);
 
     /* :region is v. */
     CHECK(!SC_SELECTING(&a));
@@ -19050,6 +19155,7 @@ void sc_tests_interaction(void)
     test_session_round_trip();
     test_session_keeps_the_equal_area_table();
     test_buffers();
+    test_buffer_limit();
     test_layers();
     test_layer_mode();
     test_layers_adrift();

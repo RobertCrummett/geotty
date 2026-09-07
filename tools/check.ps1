@@ -205,6 +205,33 @@ if (-not $Fast -and (Get-Command gcc -ErrorAction SilentlyContinue)) {
     }
 }
 
+# The fixtures the rest of this depends on.
+#
+# Five checks open something under data\, which is generated and never
+# committed, so in a fresh clone none of it is there.  Each of the five said
+# so in its own way or not at all: examplecheck named mkdata.ps1, exitcheck
+# threw, the two PNG checks printed a bare FAILED, and the colormap check
+# reported "0 colormaps, 0 in the manual" -- the right verdict from no
+# evidence, pointing at the manual, which is not where the problem is.
+#
+# One line, before any of them, saying the one thing to do.  A Step rather
+# than a throw, because the sixteen checks that need no data are worth
+# running anyway, and because a run that stops at its second step tells you
+# less than one that reaches the end and names what it could not do.
+Step "the test data the checks open" {
+    $want = @("data\survey.rvr", "data\small.rvr", "data\relief.rvr",
+              "data\xy.rvr", "data\survey.csv", "data\flight.shp")
+    $missing = @($want | Where-Object { -not (Test-Path $_) })
+    if ($missing.Count -gt 0) {
+        Write-Host ("   " + $missing.Count + " of " + $want.Count +
+                    " missing, the first " + $missing[0] +
+                    " -- run tools\mkdata.ps1") -ForegroundColor Red
+    }
+    Write-Host ("{0} of {1} fixtures present" -f
+                ($want.Count - $missing.Count), $want.Count)
+    $missing.Count -eq 0
+}
+
 Step "the manual's examples" {
     $out = & python tools\examplecheck.py 2>&1
     Write-Host (LastLine $out)

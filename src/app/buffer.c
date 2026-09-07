@@ -332,12 +332,6 @@ int sc_buffer_open(sc_app *a, const char *path, char *err, int errsz)
     int           vw = a->view.w, vh = a->view.h;
     double        par = a->view.par;
 
-    if (a->nbufs >= SC_MAX_BUFFERS) {
-        snprintf(err, (size_t)errsz, "%d buffers are open, which is the "
-                 "limit  (:ls lists, :bd closes one)", a->nbufs);
-        return -1;
-    }
-
     f = sc_file_open_read(path);
     if (!f) {
         char why[160];
@@ -375,7 +369,27 @@ int sc_buffer_open(sc_app *a, const char *path, char *err, int errsz)
         cfg.paths[cfg.npaths++] = path;
     }
 
+    /* A free slot, not a high-water mark.
+     *
+       nbufs is the highest slot ever used plus one, and :bd only trims it
+       when the buffer closed was the last one -- so closing the third of
+       eight left seven open, a hole at slot 3, and nbufs still 8.  Asking
+       nbufs refused the next :e with "8 buffers are open, which is the
+       limit" when seven were, and the slot the message told you to make by
+       closing one was already there.  Counting what is used answers both
+       halves: whether there is room, and how many are really open.
+
+       Asked here rather than on the way in, so the two answers that cost
+       no slot come first: a path that does not open says so, and a session
+       already in a buffer switches to it.  Neither needs room. */
     for (slot = 0; slot < SC_MAX_BUFFERS && a->bufs[slot].used; slot++) {}
+    if (slot >= SC_MAX_BUFFERS) {
+        int open = 0;
+        for (i = 0; i < SC_MAX_BUFFERS; i++) if (a->bufs[i].used) open++;
+        snprintf(err, (size_t)errsz, "%d buffers are open, which is the "
+                 "limit  (:ls lists, :bd closes one)", open);
+        return -1;
+    }
 
     park(a);
     reset_workspace(a);

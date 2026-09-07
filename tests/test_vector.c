@@ -19,7 +19,9 @@
 #include "data/raster.h"
 #include "data/vector.h"
 #include "platform/platform.h"
+#include "geo/geo.h"
 #include "render/render.h"
+#include "ui/view.h"
 
 #define VFILE "scintilla_test_vec.csv"
 
@@ -1450,12 +1452,128 @@ static void test_vector_refusals(void)
     } else CHECK(0);
 }
 
+/* Every reading is drawn where the two transforms say it is.
+ *
+ * sc_render_vector puts a reading on the screen through one affine map built
+ * once a frame, because the two it composes -- the raster's inverse
+ * geotransform, then the view -- are both affine, and doing them separately
+ * costs a pair of divisions per reading.  On a million-reading survey that
+ * was 15.2 ms a frame against 9.7 (rvbench, 1600x1000).
+ *
+ * The risk in that is not speed, it is algebra: a composition written down
+ * wrong moves every reading by the same small amount, which looks like a
+ * survey slightly out of place rather than like a bug, and nothing else here
+ * would notice.  So this asserts the composed answer against the two-step
+ * one, reading by reading, at three zooms -- and against the drawn pixel, so
+ * it is the renderer's own arithmetic being checked and not a copy of it.
+ *
+ * Three zooms because the two forms differ by the divisions, and a scale of
+ * exactly 1 hides a factor that is wrong by a scale.  Two of them frame the
+ * whole survey and the third magnifies past it, so most readings are checked
+ * at two scales and a handful at a third; the count at the end is what stops
+ * a window that framed nothing from passing by skipping everything.
+ */
+static void test_vector_positions(void)
+{
+    static char body[16000];
+    char        err[256] = {0};
+    sc_app_config cfg;
+    sc_app      a;
+    char       *p = body;
+    int         i, z, drawn = 0;
+    static const char *ZOOM[] = { "zoom 6", "zoom 12", "zoom 0.5", "zoom 6" };
+    /* The last pass is the same zoom under a screen pixel that is not
+       square, which is what every text backend gives.  Without it the x and
+       y scales are equal and a composition that divides the y row by the x
+       scale draws the same picture -- a mutation of exactly that survived
+       until this line existed.  1.7 rather than 2, so a factor that is out
+       by a whole scale cannot land back on a pixel by luck. */
+    static const double PAR[] = { 1.0, 1.0, 1.0, 1.7 };
+
+    sc_test_group("a reading is drawn where the transforms put it");
+
+    /* Widely spaced, so no two readings land in one pixel at any of the
+       zooms below and a reading found at the wrong place cannot be excused
+       as its neighbour. */
+    p += snprintf(p, sizeof body, "LINE,E,N,VAL\n");
+    for (i = 0; i < 100; i++)
+        p += snprintf(p, sizeof body - (size_t)(p - body),
+                      "%d,%.1f,%.1f,%d\n", 100 + i / 10,
+                      500000.0 + (i % 10) * 400.0,
+                      6500000.0 + (i / 10) * 400.0, i);
+
+    if (write_text(VFILE, body) != 0) { CHECK(0); return; }
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.path = VFILE;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "viridis";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 200;
+    cfg.rows = 100;
+    cfg.workers = -1;
+    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+        printf("  would not open: %s\n", err);
+        CHECK(0);
+        sc_file_remove(VFILE);
+        return;
+    }
+    CHECK(sc_app_command(&a, "bar off") == 0);
+    sc_image_resize(&a.img, a.view.w, a.view.h);
+
+    for (z = 0; z < (int)(sizeof ZOOM / sizeof ZOOM[0]); z++) {
+        const sc_vector *vec = sc_raster_vector(a.raster);
+        sc_geotransform  inv;
+        int64_t          k;
+
+        CHECK(sc_app_command(&a, ZOOM[z]) == 0);
+        sc_view_set_par(&a.view, PAR[z]);
+        CHECK(sc_app_command(&a, ZOOM[z]) == 0);   /* par moves the scale */
+        sc_app_render(&a);
+        if (!vec) { CHECK(0); break; }
+        CHECK(sc_gt_invert(&a.raster->gt, &inv) == 0);
+
+        for (k = 0; k < vec->npts; k++) {
+            double rx, ry, sx, sy;
+            int    cx, cy;
+
+            /* The two-step form, written out here rather than called, so
+               this is a second statement of the mapping and not the same
+               one twice. */
+            rx = inv.a[0] + vec->x[k] * inv.a[1] + vec->y[k] * inv.a[2];
+            ry = inv.a[3] + vec->x[k] * inv.a[4] + vec->y[k] * inv.a[5];
+            sx = (rx - a.view.cx) / a.view.scale + a.view.w * 0.5;
+            sy = (ry - a.view.cy) / sc_view_scale_y(&a.view) + a.view.h * 0.5;
+            cx = (int)floor(sx);
+            cy = (int)floor(sy);
+            if (cx < 0 || cx >= a.img.w || cy < 0 || cy >= a.img.h) continue;
+
+            /* Drawn, and drawn there.  `have` is set only where something
+               was put, so an unset pixel at the predicted place means the
+               reading went somewhere else. */
+            drawn++;
+            if (!a.img.have[(size_t)cy * a.img.w + cx])
+                printf("  reading %lld (%.1f, %.1f) is not at %d,%d "
+                       "under %s\n", (long long)k, vec->x[k], vec->y[k],
+                       cx, cy, ZOOM[z]);
+            CHECK(a.img.have[(size_t)cy * a.img.w + cx]);
+        }
+    }
+    /* And the group measured something: a window that framed no reading
+       would pass every check above by skipping all of them. */
+    CHECK(drawn > 100);
+
+    sc_app_close(&a);
+    sc_file_remove(VFILE);
+}
+
 void sc_tests_vector(void)
 {
     test_named_columns_win();
     test_column_guessing();
     test_values_and_readout();
     test_vector_spread();
+    test_vector_positions();
     test_vector_nodata_reading();
     test_text_above_ascii();
     test_comment_is_not_a_row();

@@ -61,6 +61,37 @@ if ($Clean -and (Test-Path $buildDir)) {
     Remove-Item -Recurse -Force $buildDir
 }
 
+# A build directory that was configured somewhere else.
+#
+# CMake writes the absolute source and build paths into CMakeCache.txt, so
+# moving or renaming the checkout makes every later configure fail with
+#
+#   CMake Error: The current CMakeCache.txt directory .../rv/build/CMakeCache.txt
+#   is different than the directory .../scintilla/build where CMakeCache.txt was
+#   created.
+#
+# which is four lines about a cache file in answer to `.\build.ps1`, and says
+# nothing about what to do.  Renaming this project's own directory is how it
+# was met, and it is met the same way by a copy, a move, or a drive letter
+# that changed -- none of which is a mistake, and all of which have one
+# answer: the cache is stale, throw it away.  Done here rather than left to
+# -Clean, because a stale cache is not a thing anybody can be expected to
+# diagnose from CMake's wording.
+$cache = Join-Path $buildDir "CMakeCache.txt"
+if (Test-Path $cache) {
+    $home_ = (Select-String -Path $cache -Pattern '^CMAKE_HOME_DIRECTORY:INTERNAL=(.*)$' |
+              Select-Object -First 1)
+    if ($home_) {
+        $was = $home_.Matches[0].Groups[1].Value
+        if ((Resolve-Path $PSScriptRoot).Path.TrimEnd('\') -ne
+            ($was -replace '/', '\').TrimEnd('\')) {
+            Write-Host "$buildDir was configured for $was -- reconfiguring" `
+                       -ForegroundColor Yellow
+            Remove-Item -Recurse -Force $buildDir
+        }
+    }
+}
+
 $cmakeArgs = @("-S", ".", "-B", $buildDir, "-DCMAKE_BUILD_TYPE=$Config")
 if ($Asan) { $cmakeArgs += "-DSCINTILLA_ASAN=ON" }
 # Its own directory, so the working build keeps its object files and the

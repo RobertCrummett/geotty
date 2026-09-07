@@ -1,5 +1,7 @@
 #include "test.h"
 
+#include "terminal/term.h"
+
 #include <errno.h>
 #include <direct.h>
 #include <process.h>
@@ -97,8 +99,41 @@ static void leave_scratch(void)
                g_dir);
 }
 
+/* The colour depth the suite asserts against, rather than the one the shell
+ * it was started from happens to imply.
+ *
+ * The text backends write the escape a depth calls for, and a hundred and
+ * thirty of these checks name that escape byte for byte.  Nothing set the
+ * depth, so it came from COLORTERM and TERM -- and TERM is empty in
+ * PowerShell, which reads as truecolour, and "xterm-256color" in Git Bash and
+ * in mintty, which reads as 256.  So `build.ps1 -Test` said 0 failures and
+ * `./build/tests.exe` from a Git Bash prompt in the same tree said 133, in
+ * groups with nothing wrong in them, on one of the three terminals this
+ * project supports.
+ *
+ * That is a verdict taken from the environment rather than from the code,
+ * which is the fault this project cares about most: the suite has to measure
+ * the same thing wherever it is run.  test_truecolour_by_name already ends by
+ * putting these three back "so the rest of the suite is not run at sixteen
+ * colours" -- this is the same sentence said at the start, where it also
+ * covers every group that runs before that one.
+ *
+ * The groups that are about the depth set it themselves and put it back; they
+ * are unaffected. */
+static void fix_colour_depth(void)
+{
+    (void)_putenv("COLORTERM=");
+    (void)_putenv("TERM=");
+    (void)_putenv("TERM_PROGRAM=");
+    sc_term_detect_colors();
+    if (sc_term_colors() != SC_COLOR_TRUE)
+        printf("  the colour depth would not normalise -- the backend "
+               "groups measure the escapes of whatever depth is in force\n");
+}
+
 int main(void)
 {
+    fix_colour_depth();
     enter_scratch();
 
     sc_tests_core();

@@ -2967,6 +2967,60 @@ static int cmd_select(sc_app *a, const char *verb, const char *rest)
                 }
                 sc_gt_apply(&inv, x0, y0, &rx0, &ry0);
                 sc_gt_apply(&inv, x1, y1, &rx1, &ry1);
+
+                /* Near the raster, or refused by name.
+                 *
+                   region_move clamps the cursor it drives with hjkl;
+                   corners typed rather than driven were the one way into
+                   these fields that checked nothing, and numbers past the
+                   edge are not merely useless -- they overflow.
+
+                   `:region 1e308 1e308 -1e308 -1e308` is four finite
+                   doubles, so parse_double is right to take them, and the
+                   box they describe is 2e308 wide, which is not a double at
+                   all.  The status line read "-- REGION -- 4000000000000
+                   000068864...  nothing inside  inf x inf km": sixty-three
+                   digits of a number nobody asked for and a size of
+                   infinity, in a line 117 columns wide that the terminal
+                   then cut.  The rule the rest of this file already keeps
+                   -- an infinity is not a measurement -- had no site here.
+
+                   Not "on the raster", which was tried first and is too
+                   strict: a box drawn round a feature at the edge runs past
+                   it, and this file's own test draws one 44 samples over
+                   the right-hand side and checks the 200 it asked for.  A
+                   whole raster of margin is past anything anybody means by
+                   overshooting an edge, and it bounds every number the
+                   status line then prints to three raster widths.
+
+                   Not clamped, either.  Clamping is right for a box, which
+                   selects the same samples once it is cut to the data, and
+                   wrong for a line, whose endpoints are the transect: moved
+                   one at a time they give a different bearing and a
+                   different profile, reported as though it were the one
+                   typed.  Refusing is one rule for both, and the message
+                   carries the extent so the correction is on the screen
+                   that refused it. */
+                {
+                    double mw = (double)a->raster->width;
+                    double mh = (double)a->raster->height;
+
+                    if (rx0 < -mw || rx0 > 2.0 * mw ||
+                        rx1 < -mw || rx1 > 2.0 * mw ||
+                        ry0 < -mh || ry0 > 2.0 * mh ||
+                        ry1 < -mh || ry1 > 2.0 * mh) {
+                        double ex0, ey0, ex1, ey1;
+
+                        sc_gt_apply(&a->raster->gt, 0.0, 0.0, &ex0, &ey0);
+                        sc_gt_apply(&a->raster->gt, mw, mh, &ex1, &ey1);
+                        status(a, "%s is off %s, which covers %.10g..%.10g, "
+                               "%.10g..%.10g", verb, a->raster->name,
+                               SC_MIN(ex0, ex1), SC_MAX(ex0, ex1),
+                               SC_MIN(ey0, ey1), SC_MAX(ey0, ey1));
+                        return -1;
+                    }
+                }
+
                 a->anchor_x = rx0; a->anchor_y = ry0;
                 a->cur_x    = rx1; a->cur_y    = ry1;
                 a->mode = want_mode;

@@ -94,11 +94,69 @@ static int mark_radius(const sc_view *v)
     return r > 4 ? 4 : r;
 }
 
+/* World coordinates straight to screen pixels, in one affine map.
+ *
+ * Every reading goes through the same two transforms: the raster's inverse
+ * geotransform to get a sample position, then the view to get a screen
+ * pixel.  Both are affine, so their composition is one affine map, and doing
+ * it as two costs a pair of divisions per reading that the composed form
+ * does once for the frame.
+ *
+ * Measured on a million-reading survey at 1600x1000, with the pass timed on
+ * its own by rvbench: 15.2 ms a frame as two transforms, 9.8 as one.  The
+ * whole frame goes 16.6 to 11.2.  The picture does not change -- the two
+ * forms are the same arithmetic reassociated -- and the four PNGs of the
+ * four survey fixtures came back byte-identical across the change.
+ *
+ * The risk here is the algebra, not the speed: a composition written down
+ * wrong moves every reading by the same amount, which reads as a survey
+ * slightly out of place rather than as a bug, and every check in the vector
+ * suite before this compared one frame against another drawn the same way.
+ * So test_vector_positions asserts the drawn pixel against the two-step
+ * mapping written out separately, at three zooms and under a screen pixel
+ * that is not square; both ways of getting it nearly right are in
+ * tools/mutations/one_map_from_world_to_screen.py and both are caught.
+ *
+ * Kept as a struct rather than six locals because two functions here want
+ * it, and the second, sc_render_vector_at, is asked once per status line
+ * rather than once per frame. */
+typedef struct {
+    double ax, bx, cx_;      /* sx = ax + bx*wx + cx_*wy */
+    double ay, by, cy_;      /* sy = ay + by*wx + cy_*wy */
+} world_to_screen;
+
+static int w2s_build(world_to_screen *m, const sc_raster *r, const sc_view *v)
+{
+    sc_geotransform inv;
+    double          sx, sy;
+
+    if (sc_gt_invert(&r->gt, &inv) != 0) return -1;
+    sx = v->scale;
+    sy = sc_view_scale_y(v);
+    if (!(sx > 0.0) || !(sy > 0.0)) return -1;
+
+    /* rx = inv[0] + wx*inv[1] + wy*inv[2],  sx = (rx - v->cx)/sx + w/2 */
+    m->ax  = (inv.a[0] - v->cx) / sx + v->w * 0.5;
+    m->bx  = inv.a[1] / sx;
+    m->cx_ = inv.a[2] / sx;
+    m->ay  = (inv.a[3] - v->cy) / sy + v->h * 0.5;
+    m->by  = inv.a[4] / sy;
+    m->cy_ = inv.a[5] / sy;
+    return 0;
+}
+
+static void w2s(const world_to_screen *m, double wx, double wy,
+                double *sx, double *sy)
+{
+    *sx = m->ax + wx * m->bx + wy * m->cx_;
+    *sy = m->ay + wx * m->by + wy * m->cy_;
+}
+
 void sc_render_vector(sc_image *img, const sc_raster *r, const sc_view *v,
                       const sc_render_opts *o, int cx0, int cx1)
 {
     const sc_vector *vec = sc_raster_vector(r);
-    sc_geotransform  inv;
+    world_to_screen  m;
     double  span, norm;
     int     rad, f;
     int64_t k;
@@ -113,7 +171,7 @@ void sc_render_vector(sc_image *img, const sc_raster *r, const sc_view *v,
     if (cx1 >= img->w) cx1 = img->w - 1;
     if (cx0 < 0) cx0 = 0;
     if (cx1 < cx0) return;
-    if (sc_gt_invert(&r->gt, &inv) != 0) return;
+    if (w2s_build(&m, r, v) != 0) return;
 
     span = o->vmax - o->vmin;
     norm = span != 0.0 ? (SC_CMAP_SIZE - 1) / span : 0.0;
@@ -128,7 +186,7 @@ void sc_render_vector(sc_image *img, const sc_raster *r, const sc_view *v,
 
         for (i = 0; i < ft->n; i++) {
             int64_t idx = ft->first + i;
-            double  rx, ry, sx, sy;
+            double  sx, sy;
             uint8_t rgb[3];
             float   value;
             int     cx, cy, on;
@@ -138,8 +196,7 @@ void sc_render_vector(sc_image *img, const sc_raster *r, const sc_view *v,
                 have_prev = 0;
                 continue;
             }
-            sc_gt_apply(&inv, vec->x[idx], vec->y[idx], &rx, &ry);
-            sc_view_to_screen(v, rx, ry, &sx, &sy);
+            w2s(&m, vec->x[idx], vec->y[idx], &sx, &sy);
             if (!isfinite(sx) || !isfinite(sy) ||
                 sx < -SLACK || sx > img->w + SLACK ||
                 sy < -SLACK || sy > img->h + SLACK) {
@@ -269,13 +326,13 @@ int sc_render_vector_at(const sc_raster *r, const sc_view *v,
                         float *value, int32_t *line)
 {
     const sc_vector *vec = sc_raster_vector(r);
-    sc_geotransform  inv;
-    double  best = within * within, rx, ry;
+    world_to_screen  m;
+    double  best = within * within;
     int64_t i, hit = -1;
     int     f, k;
 
     if (!vec) return 0;
-    if (sc_gt_invert(&r->gt, &inv) != 0) return 0;
+    if (w2s_build(&m, r, v) != 0) return 0;
 
     f = vec->field;
     if (f < 0 || f >= vec->nfields) f = 0;
@@ -284,8 +341,7 @@ int sc_render_vector_at(const sc_raster *r, const sc_view *v,
         double px, py, ex, ey, d;
 
         if (!isfinite(vec->x[i]) || !isfinite(vec->y[i])) continue;
-        sc_gt_apply(&inv, vec->x[i], vec->y[i], &rx, &ry);
-        sc_view_to_screen(v, rx, ry, &px, &py);
+        w2s(&m, vec->x[i], vec->y[i], &px, &py);
         ex = px - sx;
         ey = py - sy;
         d = ex * ex + ey * ey;
