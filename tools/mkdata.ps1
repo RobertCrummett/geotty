@@ -1,4 +1,4 @@
-# scintilla test data.
+# rv test data.
 #
 # Generates the standard set of synthetic rasters into data\.  They are never
 # committed -- one of them is 21 GB -- so this script is the definition of

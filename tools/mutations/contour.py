@@ -15,8 +15,8 @@ MUTATIONS = [
      '    return 0.0;'),
 
     ('drawn however far out the view is',
-     '''        if (stepx * px < (double)SC_CONTOUR_MIN_PX ||
-            stepy * px < (double)SC_CONTOUR_MIN_PX)
+     '''        if (stepx * px < (double)RV_CONTOUR_MIN_PX ||
+            stepy * px < (double)RV_CONTOUR_MIN_PX)
             return -2;''',
      '        (void)px;'),
 

@@ -15,7 +15,7 @@ MUTATIONS = [
     # with coolwarm over it on the geodawn spectrometer, zero nowhere near
     # the middle, under the words "a signed residual field".
     ('the percentiles read only from the raster half',
-     '    if (sc_raster_vector(a->raster))',
+     '    if (rv_raster_vector(a->raster))',
      '    if (0)'),
 
     # And counts left spanning their outliers.  The geodawn spectrometer's

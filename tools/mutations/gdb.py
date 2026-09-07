@@ -16,7 +16,7 @@ MUTATIONS = [
      '            if (0) { free(comp); free(raw); return NULL; }'),
 
     ('the magic not checked',
-     'if (memcmp(h, SC_GDB_MAGIC, 4) != 0) {',
+     'if (memcmp(h, RV_GDB_MAGIC, 4) != 0) {',
      'if (0) {'),
     ('a file too short for a header accepted',
      'if (g->size < 124) {',

@@ -102,8 +102,8 @@ naming, because they are the two ways a suite ends up not testing something:
 The GDB reader had the same second problem in a smaller way: three of its
 refusals — no channel capacity, positions that are all no-data, every reading
 at one place — had no fixture at all, and its magic check was unreachable
-because `sc_raster_open` dispatches on the magic before calling it. Same for
-`sc_rvr_open`. Both are public entry points, so both keep the check and both
+because `rv_raster_open` dispatches on the magic before calling it. Same for
+`rv_rvr_open`. Both are public entry points, so both keep the check and both
 now have a test that calls them directly.
 
 ### Looking at a text backend without a terminal
@@ -1110,7 +1110,7 @@ you.
 #### The measurement tool was broken, in a way that looked like something else
 
 Two attempts at this photograph failed with *"no new wezterm window matching
-class scintilla-shot appeared"*, and the obvious reading — WezTerm folding
+class rv-shot appeared"*, and the obvious reading — WezTerm folding
 the new window into the user's already-running instance, so the class label
 never applied — was wrong. Testing it settled it: `--always-new-process`
 made no difference, and the window appeared without it.
@@ -1396,7 +1396,7 @@ and comes out 7, 7, 6. That is real, visible, and not measurable from here —
 Three mutations of `x_reaching` survived the first version of both tests,
 against 585,147 pixels. Two reasons, and each was a hole worth closing.
 
-**The coverage mask was thrown away.** `sc_render_values` writes NaN for two
+**The coverage mask was thrown away.** `rv_render_values` writes NaN for two
 unrelated things: a pixel the raster does not reach, and a pixel it does
 reach whose tile has not arrived. The test skipped every NaN — which is
 exactly the failure it existed to find, since a run boundary one pixel too
@@ -1475,7 +1475,7 @@ it is why `test_readout_names_the_sample_it_drew` needs no tolerance at all:
 3840 pixels of an 80x48 window, every one exact.
 
 It also settled a thing that had only ever been assumed. Mapping a pixel's
-**centre** back through `sc_view_to_raster` reproduces the renderer's choice
+**centre** back through `rv_view_to_raster` reproduces the renderer's choice
 of sample for all 3840, with nothing near enough to a boundary to need an
 excuse; mapping its **corner** is wrong for every pixel, by a half-pixel that
 looks exactly like a one-sample shift when zoomed out. The first version of
@@ -1507,7 +1507,7 @@ axis.
 
 #### What the profile does, and why it is allowed to differ
 
-`sc_render_sample_line` answers for the *point*, not the pixel: it divides the
+`rv_render_sample_line` answers for the *point*, not the pixel: it divides the
 raster coordinate down to the level and takes the sample it lands in. So the
 plot under a transect and the status line can differ, and at 3.77 units per
 pixel they differ at 88 points of 129.
@@ -1529,7 +1529,7 @@ question a user actually asks: is the number in the status line the number
 that was drawn in the cell under the cursor?
 
 `test_readout_matches_the_picture` asks it, over four backends, eight zoom
-steps and a grid of pixels, against `sc_render_values` — the renderer's own
+steps and a grid of pixels, against `rv_render_values` — the renderer's own
 answer in the raster's units, so it compares two numbers and not two colours.
 
 They agree everywhere except **one screen column per zoom step, out of
@@ -1549,7 +1549,7 @@ the one that was drawn. Invisible in the picture — one sample — and a real
 inconsistency in the readout, which is the part of the program whose whole job
 is to be exact.
 
-**Fixed by giving both one expression to share.** `sc_render_pixel_origin`
+**Fixed by giving both one expression to share.** `rv_render_pixel_origin`
 answers where screen pixel (0, 0) lands in a level's samples and how far one
 pixel steps; the renderer walks its rows from it and the readout asks it for
 the one pixel under the cursor. They now compute the number the same *way*
@@ -1575,7 +1575,7 @@ point where it was: a random view, a random factor, a random point, a
 thousand times a run. It never failed, and it was never able to.
 
 The check zooms and asks in the same breath, and clamps the scale only
-afterwards. The bug lived in the gap between those two: `sc_view_zoom_at`
+afterwards. The bug lived in the gap between those two: `rv_view_zoom_at`
 multiplied the scale, computed the centre from the multiplied scale, and left
 the caller to clamp — so at either end of the zoom range the centre belonged
 to a scale the view did not keep, and the point under the cursor moved by the
@@ -1600,8 +1600,8 @@ Two things about it are worth keeping:
   watching the answer change.
 
 What is still true after the fix: at the far zoom-out limit the point under
-the cursor moves once and then holds. That is `sc_view_clamp`, not
-`sc_view_clamp_scale` — holding the anchor there would need the view centre
+the cursor moves once and then holds. That is `rv_view_clamp`, not
+`rv_view_clamp_scale` — holding the anchor there would need the view centre
 off the dataset, which panning deliberately forbids. Four mutations in
 `tools\mutations\zoom.py` cover the floor, the ceiling, and both wrong
 places to put the clamp.
@@ -1664,7 +1664,7 @@ Two things came out of asking the file instead of reasoning about it:
 Three of the gaps were not missing tests but assertions too loose to
 distinguish anything:
 
-- A four-byte `.gdb` was refused by `sc_raster_open`'s own "too short to be a
+- A four-byte `.gdb` was refused by `rv_raster_open`'s own "too short to be a
   raster" before it ever reached the GDB reader, so a check for `too short`
   passed whether or not the reader had a length check. The fixture is 104
   bytes now — past the dispatcher, short of the header.
@@ -1737,7 +1737,7 @@ runs of the same binary were clean, and the failing one happened inside a long
 `check.ps1` while a second Claude session was working in the same tree.
 
 Every suite writes its fixtures into the current directory under fixed names —
-`scintilla_test_interaction.rvr` and a dozen more. Two `tests.exe` processes in
+`rv_test_interaction.rvr` and a dozen more. Two `tests.exe` processes in
 one directory therefore overwrite each other's fixtures, and what that looks
 like is a large number of failures once, in tests that have nothing to do with
 each other, never again.
@@ -1816,7 +1816,7 @@ eagle_residualmag.ers`, magnetic residual from -703 to 1072 nT, stretched
 2-98 and drawn through `linear`, `equal` and `log`. All three differ from
 each other, all three are legible, and each colour bar is drawn through its
 own transfer function — the equal-area bar is not the ramp, which is the
-promise `sc_render_colorbar` makes in a comment and the one that is easiest
+promise `rv_render_colorbar` makes in a comment and the one that is easiest
 to break by accident. `log` on a field that crosses zero is a presentation
 choice rather than an error and is left as one.
 
@@ -1961,7 +1961,7 @@ different question being answered.
 
 `tests\test_interaction.c` — the application, driven the way a user drives it.
 
-`sc_app_open` builds everything except the terminal, so real keystrokes go
+`rv_app_open` builds everything except the terminal, so real keystrokes go
 through the real parser into the real handlers:
 
 - every keybinding, count prefixes, and that fast motions are exactly five
@@ -2423,7 +2423,7 @@ that is refused stops the run and exits 1.
 
 ### Checking the PNG against zlib
 
-Our own suite parses what `sc_png_encode` produces and checks both checksums
+Our own suite parses what `rv_png_encode` produces and checks both checksums
 against a reference implementation written beside it. That proves the encoder
 agrees with our understanding of PNG. `tools/pngcheck.py` closes the other
 half:
@@ -2445,7 +2445,7 @@ two agree and not that either is right -- two halves written together can
 share a misunderstanding and be perfectly consistent about it. What settles it
 is asking zlib:
 
-    defbench raw.bin out.z          # compresses with sc_deflate_zlib
+    defbench raw.bin out.z          # compresses with rv_deflate_zlib
     python -c "import zlib; ..."    # decompresses, compares with raw.bin
 
 Last run: 4 MB of frame-shaped data compressed to 36,666 bytes at 436 MB/s,
@@ -2554,6 +2554,56 @@ anything: magnified far enough, the local values span a tiny fraction of the
 dataset's range and everything else maps to one flat colour. It is the same
 computation the viewer's `a` key performs.
 
+### Handed a survey, rvbench measured the wrong renderer
+
+Until 7 September 2026 it drew only `rv_render`, which walks the framebuffer
+and asks the data what is at each pixel. For a vector-backed raster that is
+the grid `rv_vector_as_raster` synthesises so the view has something to
+frame; it is not what the viewer puts on the screen, because `draw.c`
+follows it with `rv_render_vector`, which walks the readings. So a survey of
+a million readings benchmarked at **1.39 ms a frame** -- a thousand times
+too fast to be the pass that transforms every one of them -- and nothing
+said so. The `--pan` note four sections up already warns that a benchmark
+which quietly starts measuring nothing is worse than one that refuses; this
+was the same fault one screen down in the same file.
+
+It draws the readings now when the file has them, timed on its own line the
+way `--contour` and `--border` are, because what a survey frame costs is not
+what drawing the readings costs. That made the open item about
+`rv_render_vector` measurable for the first time, and then fixable:
+
+    buildvbench.exe --frames 30 --size 1600x1000 survey.csv
+
+    30 frames: mean 11.22 ms, worst 11.83 ms
+      of which the 1000000 readings: 9.78 ms a frame
+
+One run of several; they land between 11.1 and 11.3 ms with the second line
+between 9.7 and 9.8.
+
+Before the transforms were composed it was 15.2 ms of a 16.6 ms frame. Each
+reading went through the raster's inverse geotransform and then the view;
+both are affine, so the pair is one affine map built once a frame, and the
+two divisions per reading go with it. The four survey fixtures render
+byte-identical PNGs across that change.
+
+A survey to measure is not in `mkdata.ps1` -- `mkraster` writes grids -- so
+write one:
+
+    python - > big_survey.csv <<END
+    import math
+    print("LINE,EAST,NORTH,MAG")
+    for L in range(500):
+        e = 500000.0 + L * 50.0
+        for i in range(2000):
+            n = 6500000.0 + i * 25.0
+            print("%d,%.1f,%.1f,%.3f" % (10010 + L, e, n,
+                  52000 + 300 * math.sin(e / 9000.0) * math.cos(n / 12000.0)))
+    END
+
+Half a million to a million readings is where the pass starts to show
+against a frame budget; six hundred stations cost 0.01 ms and prove
+nothing.
+
 Measured on this machine (Release, 1600x900 framebuffer):
 
 Steady state, warm page cache, synchronous:
@@ -2585,12 +2635,17 @@ Encoding the frame is separate from rendering it, and `--gfx` times that too:
 
 | Backend    | Encode  | Bytes per frame | Pixels drawn          |
 |------------|---------|-----------------|-----------------------|
-| kitty      |  2.7 ms | 8.0 MB          | 1896x1075             |
+| kitty *    |  2.7 ms | 8.0 MB          | 1896x1075             |
 | iterm      |  9.7 ms | 2.7 MB          | 1896x1075, palette    |
 | sixel      | 13.2 ms | 0.9 MB          | 1896x1075, 101 levels |
 | sextant    |  0.8 ms | 0.11 MB         | 316x129               |
 | quadrant   |  0.5 ms | 0.07 MB         | 316x86                |
 | half-block |  0.7 ms | 0.15 MB         | 158x86                |
+
+\* There is no `kitty` backend any more -- it drew in none of the three
+supported terminals and was removed. The row stays because it is the
+cheapest thing in the table and unreachable, which is the measurement
+somebody needs before proposing to write it again. `--gfx kitty` exits 2.
 
 The text backends are cheap because they draw thousands of pixels where the
 others draw two million. Sixel costs the most to produce and the least to
@@ -2776,7 +2831,7 @@ not the file. A raster half again the size of memory costs the same per frame
 as one a fiftieth of it, and 82 MB to look at.
 
 What the three targets actually cost, measured through the log with
-`SCINTILLA_FRAME_LOG_MS=0` so that every frame is recorded rather than only
+`RV_FRAME_LOG_MS=0` so that every frame is recorded rather than only
 the slow ones. Each is the backend the viewer chose for itself, panning a
 65536x65536 float32 raster with nothing left to read from disk:
 
@@ -2868,7 +2923,7 @@ false conclusions got made here in an afternoon.
 
 ## Seeing what the program did
 
-    $env:SCINTILLA_LOG = "rv.log"
+    $env:RV_LOG = "rv.log"
     build
 v.exe survey.rvr
 
@@ -2889,7 +2944,7 @@ v.exe survey.tif"
 The harness can drive Windows Terminal as well as WezTerm. Identifying its
 window is the awkward part: there is no equivalent of WezTerm's `--class`, so
 every one of its windows carries `CASCADIA_HOSTING_WINDOW_CLASS`, including
-the user's. `--window -1 new-tab --title scintilla-shot` gives ours a name
+the user's. `--window -1 new-tab --title rv-shot` gives ours a name
 nothing else has, and the match is class *and* title, against a snapshot of
 what already existed.
 
@@ -2935,6 +2990,10 @@ cells) and after resizing to 900x700 pixels:
 | ansi    | correct     | correct      | |
 | kitty   | nothing     | nothing      | APC never reaches the terminal through ConPTY |
 | sixel   | nothing     | nothing      | DCS likewise -- on WezTerm; see above |
+
+The `kitty` row is why there is no such backend: this photograph, and the
+two like it in the other terminals, are the measurement it was deleted on.
+It cannot be reproduced now without writing it again.
 
 Re-photographed in August 2026 after a week of changes to the frame path, this
 time with a box selection up so the overlays are in the picture: `iterm`,
@@ -3163,7 +3222,7 @@ the same file under a name this side of the boundary cannot spell. It now says
 so, and hands back a path that can be pasted:
 
     rv: cannot open /mnt/c/.../survey.rvr: that is a WSL path and this is a
-    Windows program -- try C:/Users/you/Documents/scintilla/data/survey.rvr
+    Windows program -- try C:/Users/you/Documents/rv/data/survey.rvr
 
 Forward slashes and all, because Windows opens those perfectly well -- checked
 before writing the message, since telling the reader to convert them would
@@ -3286,12 +3345,12 @@ a warning -- a test that did not run is not a test that passed:
 No group in the suite currently does. That was worth knowing on its own.
 
 A whole suite that is never *called* is the same fault one level up: add
-`tests/test_foo.c`, declare `sc_tests_foo` in `test.h`, forget the line in
+`tests/test_foo.c`, declare `rv_tests_foo` in `test.h`, forget the line in
 `test_main.c`, and it silently never runs. The gate compares the two files --
 two greps and a set difference, exact rather than heuristic, and the answer is
 a name:
 
-    sc_tests_forgotten is declared in test.h and never called
+    rv_tests_forgotten is declared in test.h and never called
     11 suites declared, 10 called
 
 The ones that already had it, for the record: `shotmeasure.py` fails a window
@@ -3424,7 +3483,7 @@ instrument, because it produces confident wrong answers.
 
 ### Two copies of the suite at once
 
-The suite writes its fixtures under fixed names -- `scintilla_test_*.rvr` and
+The suite writes its fixtures under fixed names -- `rv_test_*.rvr` and
 friends -- in whatever directory it was started from. Fine once, wrong twice.
 Two copies of `tests.exe` running together write and remove each other's
 files, and what comes out is a scatter of failures in whichever run lost the
@@ -3439,7 +3498,7 @@ you.
 The fixture names are not the thing to fix. There are over a hundred of them
 and several are compile-time concatenations -- `"open " TMPFILE2`, `BASE
 ".dat"` -- so making them run-time values would touch every suite to solve a
-problem none of them has. `tests.exe` now creates `scintilla-tests-<pid>`,
+problem none of them has. `tests.exe` now creates `rv-tests-<pid>`,
 enters it before the first test and removes it after the last. Not one fixture
 name changed.
 
@@ -3452,7 +3511,7 @@ together, with the change:
 and with `enter_scratch()` disabled:
 
     264716 checks, 35 failures
-      FAIL tiff container:889  sc_raster_estimate_range(r, ...
+      FAIL tiff container:889  rv_raster_estimate_range(r, ...
 
 -- and three fixtures left in the repository afterwards, which the change also
 stops. The directory is only removed when it is empty, so a test that forgets
@@ -3524,8 +3583,8 @@ Two harness faults surfaced while writing it, both worth keeping fixed:
   found the next fault in one run
 - which was that a quoted path inside `-Command` comes out of `cmd /c` with
   its quotes nested, so the program never started. The report path goes
-  through `SCINTILLA_TERMCHECK_REPORT` instead, the same way `matrix.ps1`
-  already hands `SCINTILLA_LOG` down
+  through `RV_TERMCHECK_REPORT` instead, the same way `matrix.ps1`
+  already hands `RV_LOG` down
 - and sending `q` to a program whose job is to quit used to be an error,
   because the capture came afterwards and the window had gone. That is the run
   doing what it was asked; it now says "no capture taken" and exits 0
@@ -3740,11 +3799,11 @@ laggy. Not major lag, just barely too slow." And separately, "support for
 pasting content into the command line should be supported."
 
 Measured before believing either, in WezTerm on a 1760x989 viewport of
-`22103_k_a1.grd`, with `SCINTILLA_FRAME_LOG_MS=0` so that every frame is
+`22103_k_a1.grd`, with `RV_FRAME_LOG_MS=0` so that every frame is
 logged, and characters posted to the window one at a time 220 ms apart:
 
-    tools\shot.ps1 -Command "set SCINTILLA_LOG=type.log&& set
-      SCINTILLA_FRAME_LOG_MS=0&& build\rv.exe 22103_k_a1.grd"
+    tools\shot.ps1 -Command "set RV_LOG=type.log&& set
+      RV_FRAME_LOG_MS=0&& build\rv.exe 22103_k_a1.grd"
       -Wait 3.0 -Post ":cmap turbo" -PostGapMs 220
 
 Eleven characters drew six full frames and five coarse ones:
@@ -3792,11 +3851,11 @@ segment nine times, and the log's `command:` line, which is written before
 anything else can shorten it, has all nine. The status line shows only 80
 columns of it and ends in `>`, which is why the log is where to look.
 
-It did not arrive before. `sc_input_feed` holds 256 bytes and, given more in
+It did not arrive before. `rv_input_feed` holds 256 bytes and, given more in
 one call, keeps the tail and discards the head -- right for a keyboard, where
 a burst that size is a stuck key, and exactly wrong for a paste, which is
 where the beginning of the path lives. 295 characters arrived as the last
-256. The prompt itself then held 128 bytes against `sc_app_command`'s 512,
+256. The prompt itself then held 128 bytes against `rv_app_command`'s 512,
 so a command that could be run from `--cmd` could not be typed.
 
 **Not established.** Whether Windows Terminal and mintty deliver a paste the

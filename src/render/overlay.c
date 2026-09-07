@@ -17,7 +17,7 @@ static double band_of(double v, double base, double interval)
 
 /* Pushes a pixel away from whatever it already is.  See the header for why
    this is not a colour. */
-static void mark(sc_image *img, int x, int y, int strong)
+static void mark(rv_image *img, int x, int y, int strong)
 {
     uint8_t *p;
     int      luma, i, towards, mix;
@@ -72,7 +72,7 @@ static double at(const float *vals, int w, int h, double x, double y)
  * towards the opposite of what is underneath, and blending a blend by a
  * coverage fraction produced lines that faded out against a mid-grey
  * background -- the one place a contour is hardest to see already. */
-static void segment(sc_image *img, double x0, double y0, double x1,
+static void segment(rv_image *img, double x0, double y0, double x1,
                     double y1, int strong)
 {
     double dx = x1 - x0, dy = y1 - y0;
@@ -105,8 +105,8 @@ static double cross(double a, double b, double level)
     return (level - a) / d;
 }
 
-int sc_draw_contours(sc_image *img, const float *vals,
-                     const sc_contour_opts *c)
+int rv_draw_contours(rv_image *img, const float *vals,
+                     const rv_contour_opts *c)
 {
     int    w, h, i, j, ni, nj, any = 0;
     double lo = 0.0, hi = 0.0, stepx, stepy;
@@ -120,14 +120,14 @@ int sc_draw_contours(sc_image *img, const float *vals,
     stepx = c->stepx;
     stepy = c->stepy;
     if (!(stepx > 0.0) || !(stepy > 0.0)) return -1;
-    /* Too far out to say anything: see SC_CONTOUR_MIN_PX.  Judged on the
+    /* Too far out to say anything: see RV_CONTOUR_MIN_PX.  Judged on the
        screen rather than on the framebuffer, which are the same thing
        except while the view is moving; see pixel_scale. */
     {
         double px = c->pixel_scale > 0.0 ? c->pixel_scale : 1.0;
 
-        if (stepx * px < (double)SC_CONTOUR_MIN_PX ||
-            stepy * px < (double)SC_CONTOUR_MIN_PX)
+        if (stepx * px < (double)RV_CONTOUR_MIN_PX ||
+            stepy * px < (double)RV_CONTOUR_MIN_PX)
             return -2;
     }
 
@@ -151,7 +151,7 @@ int sc_draw_contours(sc_image *img, const float *vals,
         }
     }
     if (!any) return 0;
-    if ((hi - lo) / c->interval > (double)SC_CONTOUR_MAX) return -1;
+    if ((hi - lo) / c->interval > (double)RV_CONTOUR_MAX) return -1;
 
     /* Enough cells to cover the framebuffer from the first sample centre,
        plus one at each end.  The lattice may start left of and above the
@@ -215,7 +215,7 @@ int sc_draw_contours(sc_image *img, const float *vals,
              * the loop ends whatever the arithmetic does to the values. */
             span = kmax - kmin;
             if (!(span >= 0.0)) continue;             /* NaN base or worse */
-            if (span > (double)SC_CONTOUR_MAX) continue;
+            if (span > (double)RV_CONTOUR_MAX) continue;
             nlev = (int)span;
 
             for (li = 0; li <= nlev; li++) {
@@ -300,7 +300,7 @@ int sc_draw_contours(sc_image *img, const float *vals,
 
 /* ---------------------------------------------------------------- grid */
 
-static void put(sc_image *img, int x, int y, const uint8_t rgb[3])
+static void put(rv_image *img, int x, int y, const uint8_t rgb[3])
 {
     uint8_t *p;
 
@@ -342,9 +342,9 @@ static int clip(double *x0, double *y0, double *x1, double *y1,
     return 1;
 }
 
-/* The two tones sc_render_line uses, so that a grid line and a selection
+/* The two tones rv_render_line uses, so that a grid line and a selection
    read as the same kind of mark rather than as two conventions. */
-static void grid_line(sc_image *img, double fx0, double fy0,
+static void grid_line(rv_image *img, double fx0, double fy0,
                       double fx1, double fy1)
 {
     static const uint8_t DARK[3]  = {  0,   0,   0};
@@ -376,26 +376,26 @@ static void grid_line(sc_image *img, double fx0, double fy0,
 
 /* Frame coordinates to framebuffer pixels: the whole chain, which is affine
    end to end and so keeps a straight line straight. */
-static void frame_to_screen(const sc_view *v, const sc_geotransform *inv,
-                            const sc_frame *f, double lx, double ly,
+static void frame_to_screen(const rv_view *v, const rv_geotransform *inv,
+                            const rv_frame *f, double lx, double ly,
                             double *sx, double *sy)
 {
     double wx, wy, col, row;
 
-    sc_frame_to_file(f, lx, ly, &wx, &wy);
-    sc_gt_apply(inv, wx, wy, &col, &row);
-    sc_view_to_screen(v, col, row, sx, sy);
+    rv_frame_to_file(f, lx, ly, &wx, &wy);
+    rv_gt_apply(inv, wx, wy, &col, &row);
+    rv_view_to_screen(v, col, row, sx, sy);
 }
 
-static void screen_to_frame(const sc_view *v, const sc_geotransform *gt,
-                            const sc_frame *f, double sx, double sy,
+static void screen_to_frame(const rv_view *v, const rv_geotransform *gt,
+                            const rv_frame *f, double sx, double sy,
                             double *lx, double *ly)
 {
     double col, row, wx, wy;
 
-    sc_view_to_raster(v, sx, sy, &col, &row);
-    sc_gt_apply(gt, col, row, &wx, &wy);
-    sc_frame_to_local(f, wx, wy, lx, ly);
+    rv_view_to_raster(v, sx, sy, &col, &row);
+    rv_gt_apply(gt, col, row, &wx, &wy);
+    rv_frame_to_local(f, wx, wy, lx, ly);
 }
 
 /* The number a grid line stands for, written where the line meets the edge.
@@ -407,7 +407,7 @@ static void screen_to_frame(const sc_view *v, const sc_geotransform *gt,
  *
  * Drawn twice, dark then light, for the reason the lines are: no single tone
  * is legible over every colormap. */
-static void grid_label(sc_image *img, double x, double y, double value)
+static void grid_label(rv_image *img, double x, double y, double value)
 {
     static const uint8_t LIGHT[3] = {235, 235, 238};
     char txt[32];
@@ -422,7 +422,7 @@ static void grid_label(sc_image *img, double x, double y, double value)
         snprintf(txt, sizeof txt, "%.0f", value);
     else
         snprintf(txt, sizeof txt, "%.6g", value);
-    wpx = sc_render_text_width(txt, 1);
+    wpx = rv_render_text_width(txt, 1);
     ix = (int)(x + 0.5);
     iy = (int)(y + 0.5);
     /* Kept whole rather than clipped: half a number is worse than none,
@@ -440,7 +440,7 @@ static void grid_label(sc_image *img, double x, double y, double value)
      *
      * So: lines are two-toned, text is outlined, and every piece of text
      * drawn over the data goes through the same call. */
-    sc_render_text_halo(img, ix, iy, 1, txt, LIGHT);
+    rv_render_text_halo(img, ix, iy, 1, txt, LIGHT);
 }
 
 /* Where a segment crosses a horizontal or vertical line, if it does. */
@@ -456,10 +456,10 @@ static int cross_at(double a0, double b0, double a1, double b1, double at,
     return 1;
 }
 
-int sc_draw_grid(sc_image *img, const sc_view *v, const sc_geotransform *gt,
-                 const sc_frame *f, const sc_grid_opts *g)
+int rv_draw_grid(rv_image *img, const rv_view *v, const rv_geotransform *gt,
+                 const rv_frame *f, const rv_grid_opts *g)
 {
-    sc_geotransform inv;
+    rv_geotransform inv;
     double lxmin = 0.0, lxmax = 0.0, lymin = 0.0, lymax = 0.0, dy;
     double cx[4], cy[4];
     int    i, k, kmin, kmax, drawn = 0, label;
@@ -468,7 +468,7 @@ int sc_draw_grid(sc_image *img, const sc_view *v, const sc_geotransform *gt,
     if (!img || !img->rgb || !v || !gt || !f || !g) return 0;
     if (!(g->dx > 0.0)) return -1;
     if (img->w < 2 || img->h < 2) return 0;
-    if (sc_gt_invert(gt, &inv) != 0) return 0;
+    if (rv_gt_invert(gt, &inv) != 0) return 0;
     dy = g->dy > 0.0 ? g->dy : g->dx;
 
     /* All four corners, because a turned frame does not put the extremes of
@@ -497,7 +497,7 @@ int sc_draw_grid(sc_image *img, const sc_view *v, const sc_geotransform *gt,
        because the count is what overflows first when the spacing is small
        and the extent is large. */
     want = (lxmax - lxmin) / g->dx + (lymax - lymin) / dy + 2.0;
-    if (!(want >= 0.0) || want > (double)SC_GRID_MAX) return -1;
+    if (!(want >= 0.0) || want > (double)RV_GRID_MAX) return -1;
 
     /* Labels only while they can be read.  Past about this many lines they
        are closer together than the digits are wide, and a row of numbers

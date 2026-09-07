@@ -44,7 +44,7 @@ When two of these conflict, the earlier one wins.
 Not a GIS. Not an editor. Not a plotting library. No vector layers, no styling
 language, no plugins, no embedded scripting, no web tiles, no 3D, no
 collaborative anything. Analysis belongs in the tools that already do it well;
-scintilla is how you *look* at the result.
+rv is how you *look* at the result.
 
 ## Where the project actually stands
 
@@ -346,7 +346,7 @@ discipline matters most.*
   it. What is left of this item is a difference view -- A minus B -- which
   needs the renderer to sample two rasters at once and is a bigger change than
   either of these was.
-- ~~Export what is on screen and a headless render mode, so scintilla is
+- ~~Export what is on screen and a headless render mode, so rv is
   usable from a script.~~ Done: `:write FILE.png`, and `rv --render out.png
   --size WxH --zoom S --goto ...` which needs no terminal at all. It needed a
   compressor -- `util/deflate.c` -- since a stored-block PNG of a 1200x800
@@ -462,7 +462,7 @@ next, resampled through one view and translated into each file's own pixels,
 with a diverging ramp and a range symmetric about zero.
 
 It needed the renderer to sample two rasters at once, which turned out not to
-need a wider interface: `sc_render` was split into a walk that produces values
+need a wider interface: `rv_render` was split into a walk that produces values
 and a pass that colours them, so the difference is *resample, subtract,
 colour*. The walk is the part with the subtle rules in it -- the coarse-level
 fallback, and ending a run on the base-level tile boundary -- and it is now
@@ -499,7 +499,7 @@ A file with no geotransform has no ground and no north: the gradient is per
 sample, up the screen stands in for north, and the line says "per sample". A
 north-up geotransform has a *negative* north-per-row, and taking its magnitude
 would light the picture from the opposite side with nothing on screen to say
-so; `sc_hillshade_geometry` is a separate function with a test for exactly
+so; `rv_hillshade_geometry` is a separate function with a test for exactly
 that reason.
 
 And the exaggeration itself is a choice whenever the values are not a height.
@@ -533,7 +533,7 @@ where the view becomes per-pane. `CLAUDE.md` requires writing down what breaks
 before building it, and that is now
 [`docs/SPLITS.md`](SPLITS.md). Its conclusion is **not yet**: the cost is
 concentrated in unwinding the working set that keeps the current dataset's
-fields directly in `sc_app`, and the benefit is one use case -- an overview
+fields directly in `rv_app`, and the benefit is one use case -- an overview
 beside a detail -- that nothing has asked for. `tab`, the swipe and `:diff`
 cover comparing two surveys, and `:diff` arrived after that document was
 outlined and covers more of the real need than a split would.
@@ -554,6 +554,13 @@ The short version: the layers held while three file formats, two compressors,
 five graphics backends and a projection library were added underneath them.
 `app/app.c` at 1,300 lines is where a second pane will hurt, and its seams are
 already visible; splitting it before that feature exists would be guessing.
+
+That sentence is quoted from the evaluation and its number is of that day.
+`app.c` is 7,300 lines now and `draw.c`, split off along the drawing seam,
+is another 3,200; `REVIEW.md` carries four successive recounts of how wide
+the seam between them is, and `app/internal.h` owns the current figure and
+states the rule it is counted by. `app/` remains this phase's stated target
+and has not yet been made smaller.
 
 ## Standing rules
 
@@ -901,14 +908,14 @@ this file is version-controlled.
 
 - ~~**Kitty placements can outlive a crash.**~~ Mostly closed. The sequence
   the terminal is left with now begins by deleting every placement, and it is
-  emitted from three places: a normal quit, `sc_fatal`, and a console control
+  emitted from three places: a normal quit, `rv_fatal`, and a console control
   handler for the ways the console is taken away rather than left -- the
   window closed, Ctrl-Break, a logoff, a shutdown. A terminal that does not
   implement the protocol ignores the unrecognised APC, so it costs nothing
   elsewhere.
 
   What is still not covered, and cannot easily be: a hard kill, or a crash
-  that never reaches `sc_fatal`. Windows gives no opportunity to write to the
+  that never reaches `rv_fatal`. Windows gives no opportunity to write to the
   terminal in either case. Photographed after a normal quit: the shell comes
   back with its cursor, its colours and no image.
 
@@ -1062,7 +1069,7 @@ this file is version-controlled.
   press of `j` and the dataset stayed at the provisional scale for the rest of
   the session. A resize now asks whether the *scale* is the fit scale and
   keeps the pan, which is also the better answer for a window resized after a
-  nudge: `sc_view_is_fit_scale`, and `relayout_view` in `app/draw.c`, which is
+  nudge: `rv_view_is_fit_scale`, and `relayout_view` in `app/draw.c`, which is
   now one function rather than the same block written twice. And **Windows Terminal does not implement the iTerm2 inline image
   protocol** -- driven with `--gfx iterm` it draws a black screen while the
   status line renders normally, which is what a terminal that ignores OSC 1337

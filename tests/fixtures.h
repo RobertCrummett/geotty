@@ -12,8 +12,8 @@
  * fixture, which REVIEW.md recorded as open.  One function closes it
  * without moving the builder or copying it.
  */
-#ifndef SC_TESTS_FIXTURES_H
-#define SC_TESTS_FIXTURES_H
+#ifndef RV_TESTS_FIXTURES_H
+#define RV_TESTS_FIXTURES_H
 
 /* Writes a two-band GeoTIFF at `path`: 100x60, float samples, tiled, with
    a geotransform and nodata holes.  The second band is not merely

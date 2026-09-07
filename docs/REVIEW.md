@@ -40,11 +40,11 @@ was found rather than only what was changed.
 
 The dependency direction holds with no exceptions: nothing above `platform/`
 includes `windows.h`, `geo/` depends on nothing but itself, `ui/` on nothing
-but `util/`. The one inversion is `util/log.c` calling `sc_time_ns`, which is
+but `util/`. The one inversion is `util/log.c` calling `rv_time_ns`, which is
 deliberate and documented — a timestamp is the whole point of the file.
 
-> **Since:** that inversion is wider. `util/log.c` now calls `sc_file_create`,
-> `sc_file_pwrite` and `sc_file_close` as well, because `fopen` on Windows
+> **Since:** that inversion is wider. `util/log.c` now calls `rv_file_create`,
+> `rv_file_pwrite` and `rv_file_close` as well, because `fopen` on Windows
 > reads the process code page rather than UTF-8, so `:log 地質.txt` wrote a
 > mojibake file and reported success. Going through the platform layer is the
 > only way to open a file by the name the user gave. The direction is the same
@@ -71,12 +71,12 @@ the same reason. Nothing observable was broken — an `int` write does not tear
 on any machine this runs on — but it is the kind of thing that stops being
 harmless the moment somebody adds a second field.
 
-**The render options were built twice.** `draw_frame` and `sc_app_write_png`
-each assembled their own `sc_render_opts`, which is a slow way of arranging
+**The render options were built twice.** `draw_frame` and `rv_app_write_png`
+each assembled their own `rv_render_opts`, which is a slow way of arranging
 for an exported image to stop matching what the user was looking at. One
 function now, used by both.
 
-**Failure paths in `sc_app_open` leaked.** An unknown colormap returned -1
+**Failure paths in `rv_app_open` leaked.** An unknown colormap returned -1
 with the raster and the cache still allocated. The process is usually about to
 exit, so nothing was ever observed, but a test that opens a hundred bad files
 should not grow by a hundred rasters.
@@ -114,7 +114,7 @@ need designing in advance.
 > project set itself, that is a finding rather than a shrug.
 >
 > Three of the twenty-six are not coupling and should be read separately.
-> `sc_want_coarse`, `sc_want_refine` and `sc_status_wanted` are pure
+> `rv_want_coarse`, `rv_want_refine` and `rv_status_wanted` are pure
 > predicates over a few scalars, with the four constants that go with them;
 > they are shared the way `util/` is shared, and they live here only because
 > there was nowhere else to put them. Lifting them into a unit of their own
@@ -136,7 +136,7 @@ need designing in advance.
 > the direction that flatters nobody -- it was counting the file rather than
 > the seam. Seven of the twenty-six are never called across it. They are
 > declared in `internal.h` so a test can reach them without a terminal:
-> `auto_backend`, `sc_want_coarse`, `sc_status_wanted`, `help_is_live`,
+> `auto_backend`, `rv_want_coarse`, `rv_status_wanted`, `help_is_live`,
 > `probe_readout`, `status_text` and `info_text`, each used only inside the
 > file that defines it. An eighth, `shade_text`, was not even that: nothing
 > outside `draw.c` had ever called it, tests included, and it is now `static`.
@@ -173,7 +173,7 @@ need designing in advance.
 > shown the argument to be decoration. It did not.
 
 **Nothing in the app is per-pane yet.** View, colormap, contrast, marks,
-readout mode, the raster and the cache are all fields of `sc_app`. A second
+readout mode, the raster and the cache are all fields of `rv_app`. A second
 pane wants the first six per pane and the last two shared or not depending on
 whether the panes show the same file. That is the real content of the "splits"
 work, and it is a data-layout question rather than a widget question — which
@@ -191,6 +191,23 @@ projections against PROJ, the raster model, `.rvr` round trips, the tile cache u
 eviction and with workers, colour mapping, the renderer, the input parser, the
 TIFF container, GeoTIFF end to end, inflate, deflate, LZW, damaged files of
 two formats, and the key bindings driven through the real parser.
+
+> **Since,** 7 September 2026: 245 groups and 491,870 checks. The two
+> numbers above are left as they were written, which is what the last
+> section of this file promises; the correction is that the group count was
+> never 246. `grep -c rv_test_group tests/*.c` counts the definition in
+> `test_main.c` along with the calls, and that is how it was taken. A run
+> prints 245 names.
+>
+> Two things the checks could not see at all have since been fixed and are
+> worth knowing here rather than in a commit: the suite's own verdict
+> depended on the shell it was started in -- 133 of these checks name a
+> colour escape byte for byte, and the depth came from `TERM` -- and
+> `rvbench` measured the gridded wrapper rather than `rv_render_vector`
+> when it was handed a survey, so the one open performance item about
+> vector drawing could not be measured with anything in the tree. Both are
+> in the commit "Six things that were wrong, and the two benchmarks that
+> could not see them".
 
 Not covered by automated tests, and unlikely to be:
 
@@ -249,7 +266,7 @@ the viewer stays responsive; it is the price of the format.
 The architecture has not needed rescuing. The layers held while three file
 formats, two compressors, five graphics backends and a projection library were
 added underneath them, and none of that reached the parts above. The two
-decisions that paid best were the narrowest ones: `sc_raster` exposing nothing
+decisions that paid best were the narrowest ones: `rv_raster` exposing nothing
 but `read_tile`, so GeoTIFF arrived without the renderer noticing, and the
 framebuffer being the only thing a graphics backend sees, so the colour scale,
 the distance scale and the labels were written once for all five.

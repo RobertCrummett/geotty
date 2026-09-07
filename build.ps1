@@ -1,4 +1,4 @@
-# scintilla build script.
+# rv build script.
 #
 # Finds the MSVC toolchain, imports its environment, then configures and
 # builds with CMake + Ninja.  CMakeLists.txt is the single source of truth for
@@ -67,7 +67,7 @@ if ($Clean -and (Test-Path $buildDir)) {
 # moving or renaming the checkout makes every later configure fail with
 #
 #   CMake Error: The current CMakeCache.txt directory .../rv/build/CMakeCache.txt
-#   is different than the directory .../scintilla/build where CMakeCache.txt was
+#   is different than the directory .../its-old-path/build where CMakeCache.txt was
 #   created.
 #
 # which is four lines about a cache file in answer to `.\build.ps1`, and says
@@ -93,10 +93,10 @@ if (Test-Path $cache) {
 }
 
 $cmakeArgs = @("-S", ".", "-B", $buildDir, "-DCMAKE_BUILD_TYPE=$Config")
-if ($Asan) { $cmakeArgs += "-DSCINTILLA_ASAN=ON" }
+if ($Asan) { $cmakeArgs += "-DRV_ASAN=ON" }
 # Its own directory, so the working build keeps its object files and the
 # checks keep measuring the runtime everybody actually runs.
-if ($Standalone) { $cmakeArgs += "-DSCINTILLA_STATIC_CRT=ON" }
+if ($Standalone) { $cmakeArgs += "-DRV_STATIC_CRT=ON" }
 
 if ($Gcc) {
     # Note: PowerShell variable names are case-insensitive, so this must not

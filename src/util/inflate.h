@@ -16,8 +16,8 @@
  * caller provides the destination and a stream that would overrun it is an
  * error rather than a reallocation.
  */
-#ifndef SC_INFLATE_H
-#define SC_INFLATE_H
+#ifndef RV_INFLATE_H
+#define RV_INFLATE_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -28,7 +28,7 @@
    `used`, if given, comes back as where the stream ended -- which is not
    always where the buffer does, because a container may hand over a padded
    block with the compressed data somewhere inside it. */
-int64_t sc_inflate(const void *src, size_t srclen, void *dst, size_t dstcap,
+int64_t rv_inflate(const void *src, size_t srclen, void *dst, size_t dstcap,
                    size_t *used);
 
 /* A zlib stream: two header bytes, the deflate data, and an Adler-32 of the
@@ -45,10 +45,10 @@ int64_t sc_inflate(const void *src, size_t srclen, void *dst, size_t dstcap,
  * be refused and is now read.  That was never a property of the data, only
  * of how the caller had sliced its buffer, and the checksum still says
  * whether the pixels arrived. */
-int64_t sc_inflate_zlib(const void *src, size_t srclen, void *dst,
+int64_t rv_inflate_zlib(const void *src, size_t srclen, void *dst,
                         size_t dstcap);
 
 /* Exposed for the checksum test; also used by the zlib wrapper. */
-uint32_t sc_adler32(const void *data, size_t n);
+uint32_t rv_adler32(const void *data, size_t n);
 
-#endif /* SC_INFLATE_H */
+#endif /* RV_INFLATE_H */

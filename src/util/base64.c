@@ -5,9 +5,9 @@
 static const char TAB[] =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-size_t sc_base64_len(size_t n) { return ((n + 2) / 3) * 4; }
+size_t rv_base64_len(size_t n) { return ((n + 2) / 3) * 4; }
 
-size_t sc_base64_encode(const void *src, size_t n, char *dst)
+size_t rv_base64_encode(const void *src, size_t n, char *dst)
 {
     const uint8_t *s = (const uint8_t *)src;
     char *o = dst;

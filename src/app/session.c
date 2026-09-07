@@ -40,7 +40,7 @@
 
 /* The first line of every session file, and how one is told from a raster:
    by what is inside it, like everything else this opens. */
-static const char MAGIC[] = "# scintilla session";
+static const char MAGIC[] = "# rv session";
 
 /* Three bytes an editor may put in front of the first line.
  *
@@ -60,7 +60,7 @@ static size_t bom(const void *bytes, size_t n)
     return (n >= 3 && b[0] == 0xef && b[1] == 0xbb && b[2] == 0xbf) ? 3 : 0;
 }
 
-int sc_session_looks_like(const void *bytes, size_t n)
+int rv_session_looks_like(const void *bytes, size_t n)
 {
     size_t k = bom(bytes, n);
 
@@ -75,14 +75,14 @@ int sc_session_looks_like(const void *bytes, size_t n)
 static const char *const KIND_WORD[] = { "generic", "radiometric",
                                          "magnetic", "gravity" };
 
-static void emit_view(sc_buf *out, const sc_app *a, double cx, double cy,
+static void emit_view(rv_buf *out, const rv_app *a, double cx, double cy,
                       double scale)
 {
     double wx, wy;
 
-    sc_gt_apply(&a->raster->gt, cx, cy, &wx, &wy);
-    sc_buf_printf(out, "zoom %.17g\n", scale);
-    sc_buf_printf(out, "goto %.17g %.17g\n", wx, wy);
+    rv_gt_apply(&a->raster->gt, cx, cy, &wx, &wy);
+    rv_buf_printf(out, "zoom %.17g\n", scale);
+    rv_buf_printf(out, "goto %.17g %.17g\n", wx, wy);
 }
 
 /* Where the view is, written as its intent where there is one.
@@ -96,17 +96,17 @@ static void emit_view(sc_buf *out, const sc_app *a, double cx, double cy,
    fit-scaled but panned off centre cannot happen (panning at fit is
    clamped to nothing), but the centre is checked anyway: if it ever can,
    the exact form below still reloads it. */
-static void emit_where(sc_buf *out, const sc_app *a)
+static void emit_where(rv_buf *out, const rv_app *a)
 {
-    if (sc_view_is_fit_scale(&a->view, a->raster->width, a->raster->height) &&
+    if (rv_view_is_fit_scale(&a->view, a->raster->width, a->raster->height) &&
         a->view.cx == a->raster->width * 0.5 &&
         a->view.cy == a->raster->height * 0.5)
-        sc_buf_printf(out, "fit\n");
+        rv_buf_printf(out, "fit\n");
     else
         emit_view(out, a, a->view.cx, a->view.cy, a->view.scale);
 }
 
-void sc_session_text(sc_app *a, sc_buf *out)
+void rv_session_text(rv_app *a, rv_buf *out)
 {
     int i, c;
 
@@ -115,28 +115,28 @@ void sc_session_text(sc_app *a, sc_buf *out)
        the state as of the last time anything else happened to. */
     save_dataset(a);
 
-    sc_buf_printf(out, "%s\n", MAGIC);
-    sc_buf_printf(out, "# every line is a :command; rv FILE replays them\n");
+    rv_buf_printf(out, "%s\n", MAGIC);
+    rv_buf_printf(out, "# every line is a :command; rv FILE replays them\n");
 
     for (i = 0; i < a->nds; i++)
-        sc_buf_printf(out, "open %s\n", a->ds[i].raster->path);
+        rv_buf_printf(out, "open %s\n", a->ds[i].raster->path);
 
     for (i = 0; i < a->nds; i++) {
-        const sc_dataset *d = &a->ds[i];
+        const rv_dataset *d = &a->ds[i];
 
-        if (a->nds > 1) sc_buf_printf(out, "ds %d\n", i + 1);
-        if (d->kind != SC_KIND_GENERIC)
-            sc_buf_printf(out, "syntax %s\n", KIND_WORD[d->kind]);
+        if (a->nds > 1) rv_buf_printf(out, "ds %d\n", i + 1);
+        if (d->kind != RV_KIND_GENERIC)
+            rv_buf_printf(out, "syntax %s\n", KIND_WORD[d->kind]);
         if (d->raster->band > 0)
-            sc_buf_printf(out, "band %d\n", d->raster->band + 1);
-        sc_buf_printf(out, "cmap %s\n", d->cmap->name);
-        if (d->invert) sc_buf_printf(out, "invert on\n");
+            rv_buf_printf(out, "band %d\n", d->raster->band + 1);
+        rv_buf_printf(out, "cmap %s\n", d->cmap->name);
+        if (d->invert) rv_buf_printf(out, "invert on\n");
         /* Log belongs here and equal-area does not; the reason is at the
            bottom of this function, where equal-area is written instead.
-           sc_render_tf_log is a function of the decade count alone, with
+           rv_render_tf_log is a function of the decade count alone, with
            no range and no data in it, so it round-trips wherever it is
            written. */
-        if (d->dist == SC_DIST_LOG)   sc_buf_printf(out, "spread log\n");
+        if (d->dist == RV_DIST_LOG)   rv_buf_printf(out, "spread log\n");
         /* `:auto LO HI` remembers its percentiles on purpose -- somebody
            who wants 0 and 100 once usually wants them again -- and a
            reload used to hand back 2 and 98.  Before the range and not
@@ -147,26 +147,26 @@ void sc_session_text(sc_app *a, sc_buf *out)
            not what is in the file -- and the message it leaves behind
            is cleared with the rest once the options have run. */
         if (d->clip_lo != 2.0 || d->clip_hi != 98.0)
-            sc_buf_printf(out, "auto %.17g %.17g\n",
+            rv_buf_printf(out, "auto %.17g %.17g\n",
                           d->clip_lo, d->clip_hi);
-        sc_buf_printf(out, "range %.17g %.17g\n", d->vmin, d->vmax);
-        if (d->readout_latlon) sc_buf_printf(out, "crs latlon\n");
-        if (!d->shown) sc_buf_printf(out, "layers hide\n");
+        rv_buf_printf(out, "range %.17g %.17g\n", d->vmin, d->vmax);
+        if (d->readout_latlon) rv_buf_printf(out, "crs latlon\n");
+        if (!d->shown) rv_buf_printf(out, "layers hide\n");
     }
-    if (a->nds > 1) sc_buf_printf(out, "ds %d\n", a->cur + 1);
+    if (a->nds > 1) rv_buf_printf(out, "ds %d\n", a->cur + 1);
 
     /* At most one of these is on; each clears the others.  The difference
        borrows its colormap and symmetric range, so the range written after
        it is the live borrowed one, which is what the screen showed.  The
        draw order needs no line of its own: the open lines are the ds[]
        order, which is the stack. */
-    if (a->stack)      sc_buf_printf(out, "layers on\n");
-    else if (a->ternary) sc_buf_printf(out, "ternary on\n");
+    if (a->stack)      rv_buf_printf(out, "layers on\n");
+    else if (a->ternary) rv_buf_printf(out, "ternary on\n");
     else if (a->diff) {
-        sc_buf_printf(out, "diff on\n");
-        sc_buf_printf(out, "range %.17g %.17g\n", a->vmin, a->vmax);
+        rv_buf_printf(out, "diff on\n");
+        rv_buf_printf(out, "range %.17g %.17g\n", a->vmin, a->vmax);
     } else if (a->swipe)
-        sc_buf_printf(out, "swipe %.17g\n", a->swipe_at);
+        rv_buf_printf(out, "swipe %.17g\n", a->swipe_at);
 
     /* A setting somebody chose outlives the overlay being turned off.
      *
@@ -178,69 +178,69 @@ void sc_session_text(sc_app *a, sc_buf *out)
        Written as the two commands that rebuild the state, because that is
        what every other line of this file is.
 
-       The frame is not in this: `:frame off` is sc_frame_none, which
+       The frame is not in this: `:frame off` is rv_frame_none, which
        memsets the struct, so there is no setting left to carry. */
     if (a->contour || a->contour_interval > 0.0 ||
         a->contour_base != 0.0 || a->contour_index > 1) {
         if (a->contour_interval > 0.0)
-            sc_buf_printf(out, "contour %.17g\n", a->contour_interval);
+            rv_buf_printf(out, "contour %.17g\n", a->contour_interval);
         else if (a->contour)
-            sc_buf_printf(out, "contour on\n");
+            rv_buf_printf(out, "contour on\n");
         if (a->contour_base != 0.0)
-            sc_buf_printf(out, "contour base %.17g\n", a->contour_base);
+            rv_buf_printf(out, "contour base %.17g\n", a->contour_base);
         if (a->contour_index > 1)
-            sc_buf_printf(out, "contour index %d\n", a->contour_index);
-        if (!a->contour) sc_buf_printf(out, "contour off\n");
+            rv_buf_printf(out, "contour index %d\n", a->contour_index);
+        if (!a->contour) rv_buf_printf(out, "contour off\n");
     }
     if (a->grid || a->grid_dx > 0.0 || a->grid_ox != 0.0 ||
         a->grid_oy != 0.0 || !a->grid_label) {
         if (a->grid_dx > 0.0 && a->grid_dy > 0.0)
-            sc_buf_printf(out, "grid spacing %.17g %.17g\n",
+            rv_buf_printf(out, "grid spacing %.17g %.17g\n",
                           a->grid_dx, a->grid_dy);
         else if (a->grid_dx > 0.0)
-            sc_buf_printf(out, "grid %.17g\n", a->grid_dx);
+            rv_buf_printf(out, "grid %.17g\n", a->grid_dx);
         else if (a->grid)
-            sc_buf_printf(out, "grid on\n");
+            rv_buf_printf(out, "grid on\n");
         if (a->grid_ox != 0.0 || a->grid_oy != 0.0)
-            sc_buf_printf(out, "grid origin %.17g %.17g\n",
+            rv_buf_printf(out, "grid origin %.17g %.17g\n",
                           a->grid_ox, a->grid_oy);
         /* Spelled out.  This line used to be the bare `grid labels`,
            which turned them off only because the command flipped --
            so the file said one thing and meant its opposite, in a
            format the manual invites people to edit by hand. */
         if (!a->grid_label)
-            sc_buf_printf(out, "grid labels off\n");
-        if (!a->grid) sc_buf_printf(out, "grid off\n");
+            rv_buf_printf(out, "grid labels off\n");
+        if (!a->grid) rv_buf_printf(out, "grid off\n");
     }
     if (a->frame.on) {
-        sc_buf_printf(out, "frame origin %.17g %.17g\n",
+        rv_buf_printf(out, "frame origin %.17g %.17g\n",
                       a->frame.x0, a->frame.y0);
         if (a->frame.rot != 0.0)
-            sc_buf_printf(out, "frame rot %.17g\n", a->frame.rot);
+            rv_buf_printf(out, "frame rot %.17g\n", a->frame.rot);
     }
     if (a->shade) {
-        sc_buf_printf(out, "hillshade %s\n",
-                      a->shade == SC_SHADE_GREY ? "grey" : "on");
-        sc_buf_printf(out, "hillshade az %.17g\n", a->shade_az);
-        sc_buf_printf(out, "hillshade alt %.17g\n", a->shade_alt);
+        rv_buf_printf(out, "hillshade %s\n",
+                      a->shade == RV_SHADE_GREY ? "grey" : "on");
+        rv_buf_printf(out, "hillshade az %.17g\n", a->shade_az);
+        rv_buf_printf(out, "hillshade alt %.17g\n", a->shade_alt);
         if (a->shade_z > 0.0)
-            sc_buf_printf(out, "hillshade z %.17g\n", a->shade_z);
+            rv_buf_printf(out, "hillshade z %.17g\n", a->shade_z);
     }
-    if (!a->colorbar) sc_buf_printf(out, "bar off\n");
-    if (!a->border)   sc_buf_printf(out, "border off\n");
-    if (a->hist)      sc_buf_printf(out, "hist on\n");
+    if (!a->colorbar) rv_buf_printf(out, "bar off\n");
+    if (!a->border)   rv_buf_printf(out, "border off\n");
+    if (a->hist)      rv_buf_printf(out, "hist on\n");
 
     /* A mark is a place and a zoom, and :mark takes neither -- it takes
        "here".  So each mark is rebuilt by going there: zoom, goto, mark,
        through the current dataset's own transform both ways, which is what
        makes the raster coordinates round-trip whatever file they were set
        over.  The '' jump-back mark is navigation residue and stays out. */
-    for (c = 33; c < 127 && c < SC_NMARKS; c++) {
-        const sc_mark *m = &a->marks[c];
+    for (c = 33; c < 127 && c < RV_NMARKS; c++) {
+        const rv_mark *m = &a->marks[c];
 
         if (!m->set || c == '\'') continue;
         emit_view(out, a, m->cx, m->cy, m->scale);
-        sc_buf_printf(out, "mark %c\n", c);
+        rv_buf_printf(out, "mark %c\n", c);
     }
 
     /* How it is being drawn, where the user said so.
@@ -264,16 +264,16 @@ void sc_session_text(sc_app *a, sc_buf *out)
      * and a session that turns diagnostics back on is a session that was
      * being debugged. */
     if (a->gfx_explicit && a->gfx && a->gfx->name)
-        sc_buf_printf(out, "gfx %s\n", a->gfx->name);
+        rv_buf_printf(out, "gfx %s\n", a->gfx->name);
     if (a->cfg_cell_w > 0 && a->cfg_cell_h > 0)
-        sc_buf_printf(out, "cell %dx%d\n", a->cfg_cell_w, a->cfg_cell_h);
-    if (sc_term_colors_forced()) {
+        rv_buf_printf(out, "cell %dx%d\n", a->cfg_cell_w, a->cfg_cell_h);
+    if (rv_term_colors_forced()) {
         static const char *const DEPTH[] = { "true", "256", "16" };
-        int d = sc_term_colors();
+        int d = rv_term_colors();
 
-        if (d >= 0 && d < 3) sc_buf_printf(out, "colors %s\n", DEPTH[d]);
+        if (d >= 0 && d < 3) rv_buf_printf(out, "colors %s\n", DEPTH[d]);
     }
-    if (sc_log_path()) sc_buf_printf(out, "log %s\n", sc_log_path());
+    if (rv_log_path()) rv_buf_printf(out, "log %s\n", rv_log_path());
 
     /* Where the readout points, when it was aimed rather than left in the
        middle.  A probe is somebody's question about one sample, and it
@@ -281,8 +281,8 @@ void sc_session_text(sc_app *a, sc_buf *out)
     if (a->probe_from_mouse) {
         double col, row;
 
-        sc_view_to_raster(&a->view, a->probe_sx, a->probe_sy, &col, &row);
-        sc_buf_printf(out, "probe %.17g %.17g\n", col, row);
+        rv_view_to_raster(&a->view, a->probe_sx, a->probe_sy, &col, &row);
+        rv_buf_printf(out, "probe %.17g %.17g\n", col, row);
     }
 
     /* The selection, as the two corners that rebuild it.
@@ -295,13 +295,13 @@ void sc_session_text(sc_app *a, sc_buf *out)
 
        In the file's own units through its own transform, like goto, so the
        line reads the same way as every other position in here. */
-    if (a->mode == SC_MODE_REGION || a->mode == SC_MODE_LINE) {
+    if (a->mode == RV_MODE_REGION || a->mode == RV_MODE_LINE) {
         double ax, ay, cx, cy;
 
-        sc_gt_apply(&a->raster->gt, a->anchor_x, a->anchor_y, &ax, &ay);
-        sc_gt_apply(&a->raster->gt, a->cur_x, a->cur_y, &cx, &cy);
-        sc_buf_printf(out, "%s %.17g %.17g %.17g %.17g\n",
-                      a->mode == SC_MODE_LINE ? "line" : "region",
+        rv_gt_apply(&a->raster->gt, a->anchor_x, a->anchor_y, &ax, &ay);
+        rv_gt_apply(&a->raster->gt, a->cur_x, a->cur_y, &cx, &cy);
+        rv_buf_printf(out, "%s %.17g %.17g %.17g %.17g\n",
+                      a->mode == RV_MODE_LINE ? "line" : "region",
                       ax, ay, cx, cy);
     }
 
@@ -333,35 +333,35 @@ void sc_session_text(sc_app *a, sc_buf *out)
         int cur = a->cur, moved = 0, j;
 
         for (j = 0; j < a->nds; j++) {
-            if (j == cur || a->ds[j].dist != SC_DIST_EQUAL) continue;
-            sc_buf_printf(out, "ds %d\n", j + 1);
-            sc_buf_printf(out, "spread equal\n");
+            if (j == cur || a->ds[j].dist != RV_DIST_EQUAL) continue;
+            rv_buf_printf(out, "ds %d\n", j + 1);
+            rv_buf_printf(out, "spread equal\n");
             moved = 1;
         }
         if (moved) {
             /* Back where we were, and the view said again: :ds relinks the
                view through both geotransforms, which is the right thing
                for a place and need not be the same numbers. */
-            sc_buf_printf(out, "ds %d\n", cur + 1);
+            rv_buf_printf(out, "ds %d\n", cur + 1);
             emit_where(out, a);
         }
-        if (a->ds[cur].dist == SC_DIST_EQUAL || a->equal_pending)
-            sc_buf_printf(out, "spread equal\n");
+        if (a->ds[cur].dist == RV_DIST_EQUAL || a->equal_pending)
+            rv_buf_printf(out, "spread equal\n");
     }
 }
 
 /* Serialise now and remember it as the state :q measures change against.
    Called when a session is written or loaded, and once at startup so that
    an untouched viewer still quits without ceremony. */
-void sc_session_baseline(sc_app *a)
+void rv_session_baseline(rv_app *a)
 {
-    sc_buf_clear(&a->session_base);
-    sc_session_text(a, &a->session_base);
+    rv_buf_clear(&a->session_base);
+    rv_session_text(a, &a->session_base);
 }
 
-int sc_session_dirty(sc_app *a)
+int rv_session_dirty(rv_app *a)
 {
-    sc_buf now;
+    rv_buf now;
     int    differ;
 
     /* No baseline yet: still inside startup, where a --cmd quit must not
@@ -369,46 +369,46 @@ int sc_session_dirty(sc_app *a)
     if (a->session_base.len == 0) return 0;
 
     memset(&now, 0, sizeof now);
-    sc_session_text(a, &now);
+    rv_session_text(a, &now);
     differ = now.len != a->session_base.len ||
              memcmp(now.data, a->session_base.data, now.len) != 0;
-    sc_buf_free(&now);
+    rv_buf_free(&now);
     return differ;
 }
 
-int sc_session_write(sc_app *a, const char *path, char *err, int errsz)
+int rv_session_write(rv_app *a, const char *path, char *err, int errsz)
 {
-    sc_buf   text;
-    sc_file *f;
+    rv_buf   text;
+    rv_file *f;
     int      rc;
 
     memset(&text, 0, sizeof text);
-    sc_session_text(a, &text);
+    rv_session_text(a, &text);
 
     /* Through the platform layer for the same reason the log is: fopen on
        Windows reads the code page, and a session called by an ideograph
        must land in the file the user named. */
-    f = sc_file_create(path);
+    f = rv_file_create(path);
     if (!f) {
         snprintf(err, (size_t)errsz, "cannot create %s", path);
-        sc_buf_free(&text);
+        rv_buf_free(&text);
         return -1;
     }
-    rc = sc_file_pwrite(f, text.data, text.len, 0);
-    sc_file_close(f);
+    rc = rv_file_pwrite(f, text.data, text.len, 0);
+    rv_file_close(f);
     if (rc != 0) {
         snprintf(err, (size_t)errsz, "cannot write %s", path);
-        sc_buf_free(&text);
+        rv_buf_free(&text);
         return -1;
     }
 
     snprintf(a->session_path, sizeof a->session_path, "%s", path);
-    sc_buf_free(&a->session_base);
+    rv_buf_free(&a->session_base);
     a->session_base = text;              /* written and baseline are one */
     return 0;
 }
 
-/* Splits a session file into what sc_app_open needs: the `open` lines
+/* Splits a session file into what rv_app_open needs: the `open` lines
  * become the paths and everything else becomes commands, run in order after
  * the datasets exist.  `text` is cut into lines in place and must outlive
  * the cfg that points into it.
@@ -416,18 +416,18 @@ int sc_session_write(sc_app *a, const char *path, char *err, int errsz)
  * Only the canonical spelling `open ` is lifted out -- a hand-edited `o `
  * still works, as a command, provided at least one full `open` line remains
  * to put a first dataset under it. */
-int sc_session_parse(char *text, sc_app_config *cfg, char *err, int errsz)
+int rv_session_parse(char *text, rv_app_config *cfg, char *err, int errsz)
 {
     char *p = text;
     int   lineno = 0;
 
-    if (!sc_session_looks_like(text, strlen(text))) {
+    if (!rv_session_looks_like(text, strlen(text))) {
         snprintf(err, (size_t)errsz,
                  "not a session file -- the first line is not \"%s\"", MAGIC);
         return -1;
     }
     /* And past the mark, or the first line is dispatched as a command
-       called "\xef\xbb\xbf# scintilla session" and the file that has just
+       called "\xef\xbb\xbf# rv session" and the file that has just
        been recognised fails on its own first line. */
     p += bom(p, strlen(p));
 
@@ -446,10 +446,10 @@ int sc_session_parse(char *text, sc_app_config *cfg, char *err, int errsz)
         if (!*line || *line == '#') continue;
 
         if (strncmp(line, "open ", 5) == 0) {
-            if (cfg->npaths >= SC_MAX_DATASETS) {
+            if (cfg->npaths >= RV_MAX_DATASETS) {
                 snprintf(err, (size_t)errsz,
                          "session line %d: opens more than %d datasets",
-                         lineno, SC_MAX_DATASETS);
+                         lineno, RV_MAX_DATASETS);
                 return -1;
             }
             cfg->paths[cfg->npaths++] = line + 5;

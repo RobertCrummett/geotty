@@ -26,7 +26,7 @@ import os
 import subprocess
 import sys
 
-HARNESS = os.environ.get("SC_PCHECK", "pcheck.exe")
+HARNESS = os.environ.get("RV_PCHECK", "pcheck.exe")
 
 # The systems to hold to PROJ.  Grouped by why each is here, because a bare
 # list of codes is unreviewable and this one is meant to be argued with.
@@ -212,7 +212,7 @@ def cmd_check(argv):
         sys.exit("harness %s not found -- build it with:\n"
                  "  cl /nologo /I src /Fe:pcheck.exe tools/pcheck.c "
                  "src/geo/proj.c\n"
-                 "or point SC_PCHECK at it" % HARNESS)
+                 "or point RV_PCHECK at it" % HARNESS)
     only = [int(a) for a in argv if a.isdigit()]
     verbose = "-v" in argv
     codes = only or CODES
@@ -291,8 +291,8 @@ HEADER = '''/* proj_fixtures.h -- reference coordinates computed by PROJ.
  *
  * Do not edit by hand.  Re-run:  python tools/projref.py fixtures
  */
-#ifndef SC_PROJ_FIXTURES_H
-#define SC_PROJ_FIXTURES_H
+#ifndef RV_PROJ_FIXTURES_H
+#define RV_PROJ_FIXTURES_H
 
 typedef struct {
     int         epsg;
@@ -300,16 +300,16 @@ typedef struct {
     const char *proj4;      /* the same system, spelled out */
     double      lon, lat;   /* degrees */
     double      x, y;       /* what PROJ says those are in that system */
-} sc_proj_ref;
+} rv_proj_ref;
 
-static const sc_proj_ref PROJ_REFS[] = {
+static const rv_proj_ref PROJ_REFS[] = {
 '''
 
 FOOTER = '''};
 
 #define PROJ_NREFS ((int)(sizeof PROJ_REFS / sizeof PROJ_REFS[0]))
 
-#endif /* SC_PROJ_FIXTURES_H */
+#endif /* RV_PROJ_FIXTURES_H */
 '''
 
 

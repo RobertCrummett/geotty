@@ -4,8 +4,8 @@
  * CRS identifier string.  Projection mathematics arrives later (M9); nothing
  * here should need to change when it does.
  */
-#ifndef SC_GEO_H
-#define SC_GEO_H
+#ifndef RV_GEO_H
+#define RV_GEO_H
 
 /* Affine transform in GDAL order:
  *     x = a[0] + col*a[1] + row*a[2]
@@ -14,41 +14,41 @@
  * corner of the top-left pixel (so a pixel centre is at col+0.5, row+0.5). */
 typedef struct {
     double a[6];
-} sc_geotransform;
+} rv_geotransform;
 
 typedef struct {
     double xmin, ymin, xmax, ymax;
-} sc_extent;
+} rv_extent;
 
-void sc_gt_identity(sc_geotransform *gt);
+void rv_gt_identity(rv_geotransform *gt);
 
 /* True when the transform is axis-aligned (no rotation/shear). */
-int sc_gt_is_north_up(const sc_geotransform *gt);
+int rv_gt_is_north_up(const rv_geotransform *gt);
 
 /* True when the transform is the identity -- which is what a file that said
    nothing about where it is ends up with.  Worth asking before treating a
    pixel coordinate as a position on the ground. */
-int sc_gt_is_identity(const sc_geotransform *gt);
+int rv_gt_is_identity(const rv_geotransform *gt);
 
-void sc_gt_apply(const sc_geotransform *gt, double col, double row,
+void rv_gt_apply(const rv_geotransform *gt, double col, double row,
                  double *x, double *y);
 
 /* Fills `inv` with the inverse transform.  Returns 0 on success, -1 if the
    transform is singular. */
-int sc_gt_invert(const sc_geotransform *gt, sc_geotransform *inv);
+int rv_gt_invert(const rv_geotransform *gt, rv_geotransform *inv);
 
 /* Pixel size along each raster axis (always positive). */
-double sc_gt_pixel_width(const sc_geotransform *gt);
-double sc_gt_pixel_height(const sc_geotransform *gt);
+double rv_gt_pixel_width(const rv_geotransform *gt);
+double rv_gt_pixel_height(const rv_geotransform *gt);
 
 /* World-space bounding box of a width x height raster. */
-sc_extent sc_gt_extent(const sc_geotransform *gt, double width, double height);
+rv_extent rv_gt_extent(const rv_geotransform *gt, double width, double height);
 
 /* Formats a coordinate pair for the status line.  `crs` may be NULL/empty.
    Degrees are printed with more precision than metres. */
-void sc_format_coord(char *out, int outsz, const char *crs, double x, double y);
+void rv_format_coord(char *out, int outsz, const char *crs, double x, double y);
 
 /* Heuristic: does this CRS identifier denote geographic (degree) units? */
-int sc_crs_is_geographic(const char *crs);
+int rv_crs_is_geographic(const char *crs);
 
-#endif /* SC_GEO_H */
+#endif /* RV_GEO_H */

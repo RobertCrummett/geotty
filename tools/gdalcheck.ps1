@@ -32,7 +32,7 @@ if (-not (Get-Command gdal_translate -ErrorAction SilentlyContinue)) {
     exit 0
 }
 
-$work = Join-Path ([System.IO.Path]::GetTempPath()) "scintilla-gdalcheck"
+$work = Join-Path ([System.IO.Path]::GetTempPath()) "rv-gdalcheck"
 if (Test-Path $work) { Remove-Item -Recurse -Force $work }
 New-Item -ItemType Directory $work | Out-Null
 

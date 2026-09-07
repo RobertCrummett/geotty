@@ -48,17 +48,17 @@
  * ternary tests each drove one mode alone.  It is checked now, by
  * test_composites_are_exclusive, which is the test to look at if this
  * ever needs a fourth buffer. */
-static void ensure_channels(sc_app *a, size_t n)
+static void ensure_channels(rv_app *a, size_t n)
 {
     if (n <= a->dcap && a->dbuf && a->dtmp && a->tbuf && a->dcov) return;
     free(a->dbuf);
     free(a->dtmp);
     free(a->tbuf);
     free(a->dcov);
-    a->dbuf = sc_xmalloc(n * sizeof *a->dbuf);
-    a->dtmp = sc_xmalloc(n * sizeof *a->dtmp);
-    a->tbuf = sc_xmalloc(n * sizeof *a->tbuf);
-    a->dcov = sc_xmalloc(n * sizeof *a->dcov);
+    a->dbuf = rv_xmalloc(n * sizeof *a->dbuf);
+    a->dtmp = rv_xmalloc(n * sizeof *a->dtmp);
+    a->tbuf = rv_xmalloc(n * sizeof *a->tbuf);
+    a->dcov = rv_xmalloc(n * sizeof *a->dcov);
     a->dcap = n;
 }
 
@@ -69,13 +69,13 @@ static void ensure_channels(sc_app *a, size_t n)
  * them -- a difference can be shaded, and the difference is already using
  * dbuf for its result -- and because it is only allocated by a session that
  * asks for it. */
-static void ensure_shade(sc_app *a, size_t n)
+static void ensure_shade(rv_app *a, size_t n)
 {
     if (n <= a->shcap && a->vbuf && a->shbuf) return;
     free(a->vbuf);
     free(a->shbuf);
-    a->vbuf = sc_xmalloc(n * sizeof *a->vbuf);
-    a->shbuf = sc_xmalloc(n * sizeof *a->shbuf);
+    a->vbuf = rv_xmalloc(n * sizeof *a->vbuf);
+    a->shbuf = rv_xmalloc(n * sizeof *a->shbuf);
     a->shcap = n;
 }
 
@@ -93,7 +93,7 @@ static void ensure_shade(sc_app *a, size_t n)
  * quarter of the way across reported the right-hand file, including half of
  * the left-hand picture.  Naming one survey's number under the other's is the
  * single thing a comparison must not do. */
-static int swipe_column(const sc_app *a, int w)
+static int swipe_column(const rv_app *a, int w)
 {
     int x = (int)(a->swipe_at * w + 0.5);
 
@@ -110,17 +110,17 @@ static int swipe_column(const sc_app *a, int w)
  * somebody is most likely to be reading the help on a machine they do not
  * control. */
 /* Fills the gathered paragraph to the window and empties it. */
-static void flush_para(sc_buf *dst, sc_buf *para, int width, int indent)
+static void flush_para(rv_buf *dst, rv_buf *para, int width, int indent)
 {
     if (!para->len) return;
-    sc_wrap_line(dst, (const char *)para->data, para->len, indent, width);
+    rv_wrap_line(dst, (const char *)para->data, para->len, indent, width);
     para->len = 0;
 }
 
-static void wrap_into(sc_buf *dst, const char *src, size_t len, int width)
+static void wrap_into(rv_buf *dst, const char *src, size_t len, int width)
 {
     const char *p = src, *end = src + len;
-    sc_buf      para;          /* a paragraph, joined back into one string */
+    rv_buf      para;          /* a paragraph, joined back into one string */
     int         para_indent = 0;
 
     if (width < 8) width = 8;
@@ -152,18 +152,18 @@ static void wrap_into(sc_buf *dst, const char *src, size_t len, int width)
                sentence, so it is taken off here and put back once, when the
                filled paragraph is emitted. */
             if (para.len) {
-                sc_buf_append(&para, " ", 1);
-                sc_buf_append(&para, p + indent, llen - (size_t)indent);
+                rv_buf_append(&para, " ", 1);
+                rv_buf_append(&para, p + indent, llen - (size_t)indent);
             } else {
                 para_indent = indent;
-                sc_buf_append(&para, p, llen);
+                rv_buf_append(&para, p, llen);
             }
         } else {
             flush_para(dst, &para, width, para_indent);
             if (blank) {
-                sc_buf_append(dst, "\n", 1);
+                rv_buf_append(dst, "\n", 1);
             } else {
-                sc_wrap_line(dst, p, llen, indent, width);
+                rv_wrap_line(dst, p, llen, indent, width);
             }
         }
 
@@ -171,7 +171,7 @@ static void wrap_into(sc_buf *dst, const char *src, size_t len, int width)
         p = nl + 1;
     }
     flush_para(dst, &para, width, para_indent);
-    sc_buf_free(&para);
+    rv_buf_free(&para);
 }
 
 /* Everything that answers "why is it slow" or "why does it look like that".
@@ -186,27 +186,27 @@ static void wrap_into(sc_buf *dst, const char *src, size_t len, int width)
    lines from the only section that reads them, the frame history a hundred
    lines from the only loop that walks it.  The headings were already the
    structure; these are the same headings. */
-static void stats_terminal(sc_app *a, sc_buf *out)
+static void stats_terminal(rv_app *a, rv_buf *out)
 {
     const char *prog = getenv("TERM_PROGRAM");
 
-    sc_buf_printf(out, "  terminal\n");
+    rv_buf_printf(out, "  terminal\n");
     /* There may not be one.  `rv --print stats` runs without attaching to a
        terminal at all, and this used to report a cell size "(from the
        terminal)" and a query "answered no" as though both had happened --
        which is the diagnostic asserting the thing it is there to find out.
        Nothing was asked, so say that instead of answering for it. */
     if (!a->term_active) {
-        sc_buf_printf(out, "    none attached -- these are the defaults, not "
+        rv_buf_printf(out, "    none attached -- these are the defaults, not "
                            "a measurement\n");
-        sc_buf_printf(out, "    %s, %dx%d cells, cell %dx%d px\n",
+        rv_buf_printf(out, "    %s, %dx%d cells, cell %dx%d px\n",
                       a->gfx->name, a->term.cols, a->term.rows,
                       a->term.cell_w, a->term.cell_h);
     } else {
-        sc_buf_printf(out, "    %s, %dx%d cells, cell %dx%d px%s\n",
+        rv_buf_printf(out, "    %s, %dx%d cells, cell %dx%d px%s\n",
                       a->gfx->name, a->term.cols, a->term.rows,
                       a->term.cell_w, a->term.cell_h,
-                      sc_term_cell_forced(&a->term) ? "  (set by hand)"
+                      rv_term_cell_forced(&a->term) ? "  (set by hand)"
                       : a->caps.px_local ? "  (from ConPTY, not the terminal)"
                                          : "  (from the terminal)");
     }
@@ -232,15 +232,15 @@ static void stats_terminal(sc_app *a, sc_buf *out)
            *is* the terminal's, so "subdivided 10x20 -- divides exactly" is
            true and says nothing. */
         if (a->gfx->fixed_cell)
-            sc_buf_printf(out, "    subdivided %dx%d%s%s\n", gw, gh,
+            rv_buf_printf(out, "    subdivided %dx%d%s%s\n", gw, gh,
                           (uw || uh) ? " -- uneven " : " -- divides exactly",
                           !(uw || uh) ? ""
                           : uw && uh ? "rows and columns"
                           : uw ? "columns" : "rows");
     }
-    sc_buf_printf(out, "    framebuffer %dx%d\n", a->img.w, a->img.h);
+    rv_buf_printf(out, "    framebuffer %dx%d\n", a->img.w, a->img.h);
     if (a->term_active) {
-        sc_buf_printf(out, "    query answered %s, sixel %s\n",
+        rv_buf_printf(out, "    query answered %s, sixel %s\n",
                       a->caps.answered ? "yes" : "no",
                       a->caps.sixel ? "yes" : "no");
         /* Who answered, which is not the same question and is usually the
@@ -250,17 +250,17 @@ static void stats_terminal(sc_app *a, sc_buf *out)
            than whether the terminal can draw it.  That is the right thing
            to switch on, and the wrong thing to report as the terminal's. */
         if (a->caps.da_local)
-            sc_buf_printf(out, "      attributes came from ConPTY, not the "
+            rv_buf_printf(out, "      attributes came from ConPTY, not the "
                                "terminal\n");
     }
     else
-        sc_buf_printf(out, "    nothing was asked\n");
+        rv_buf_printf(out, "    nothing was asked\n");
     /* How many colours the stream is allowed to ask for, and where that
        came from.  There is no query for it, so it is read from two
        environment variables -- and "why are the colours wrong" is answered by
        those two names far more often than by anything else here. */
     {
-        int d = sc_term_colors();
+        int d = rv_term_colors();
         const char *ct = getenv("COLORTERM"), *tm = getenv("TERM");
         /* Two lines, and each value clipped.  These come from the
            environment, so their length is somebody else's decision -- and a
@@ -268,61 +268,61 @@ static void stats_terminal(sc_app *a, sc_buf *out)
            hiding the thing it was opened to show.  Both variables are ASCII
            by their own specifications, so counting bytes is counting
            columns here. */
-        sc_buf_printf(out, "    colours %s  %s\n",
-                      d == SC_COLOR_TRUE ? "24-bit"
-                          : d == SC_COLOR_256 ? "256" : "16",
-                      sc_term_colors_forced() ? "(set by hand)"
+        rv_buf_printf(out, "    colours %s  %s\n",
+                      d == RV_COLOR_TRUE ? "24-bit"
+                          : d == RV_COLOR_256 ? "256" : "16",
+                      rv_term_colors_forced() ? "(set by hand)"
                                               : "(from the environment)");
-        sc_buf_printf(out, "      COLORTERM=%.25s%s  TERM=%.25s%s\n",
+        rv_buf_printf(out, "      COLORTERM=%.25s%s  TERM=%.25s%s\n",
                       ct && *ct ? ct : "(unset)",
                       ct && strlen(ct) > 25 ? ">" : "",
                       tm && *tm ? tm : "(unset)",
                       tm && strlen(tm) > 25 ? ">" : "");
     }
-    if (sc_console_write_dropped())
-        sc_buf_printf(out, "    %llu bytes of frames never left this "
+    if (rv_console_write_dropped())
+        rv_buf_printf(out, "    %llu bytes of frames never left this "
                            "process\n",
-                      (unsigned long long)sc_console_write_dropped());
+                      (unsigned long long)rv_console_write_dropped());
     /* What the terminal called itself when asked, which is a different and
        better thing than what the environment claims -- it comes from the
        terminal on the other end of the wire, and it crosses an ssh
        connection.  Listed first for that reason: when both are here and they
        disagree, this is the one to believe. */
     if (a->term_active)
-        sc_buf_printf(out, "    says it is %.40s%s\n",
+        rv_buf_printf(out, "    says it is %.40s%s\n",
                       a->caps.name[0] ? a->caps.name : "(did not answer)",
                       strlen(a->caps.name) > 40 ? ">" : "");
     /* Clipped for the same reason as the two above: the value is somebody
        else's to choose and the window is eighty columns wide. */
-    sc_buf_printf(out, "    TERM_PROGRAM=%.32s%s  WT_SESSION=%s\n",
+    rv_buf_printf(out, "    TERM_PROGRAM=%.32s%s  WT_SESSION=%s\n",
                   prog && *prog ? prog : "(unset)",
                   prog && strlen(prog) > 32 ? ">" : "",
                   getenv("WT_SESSION") ? "set" : "(unset)");
-    sc_buf_printf(out, "\n");
+    rv_buf_printf(out, "\n");
 }
 
-static void stats_view(sc_app *a, sc_buf *out)
+static void stats_view(rv_app *a, rv_buf *out)
 {
-    sc_buf_printf(out, "  view\n");
-    sc_buf_printf(out, "    scale %.4g  (level %d of %d)\n",
+    rv_buf_printf(out, "  view\n");
+    rv_buf_printf(out, "    scale %.4g  (level %d of %d)\n",
                   a->view.scale,
-                  sc_view_level(&a->view, a->raster->nlevels),
+                  rv_view_level(&a->view, a->raster->nlevels),
                   a->raster->nlevels);
-    sc_buf_printf(out, "    centre %.1f, %.1f  of %lldx%lld\n",
+    rv_buf_printf(out, "    centre %.1f, %.1f  of %lldx%lld\n",
                   a->view.cx, a->view.cy,
                   (long long)a->raster->width, (long long)a->raster->height);
-    sc_buf_printf(out, "\n");
+    rv_buf_printf(out, "\n");
 }
 
-static void stats_tiles(sc_app *a, sc_buf *out)
+static void stats_tiles(rv_app *a, rv_buf *out)
 {
-    sc_cache_stats cs;
+    rv_cache_stats cs;
 
-    sc_cache_get_stats(a->cache, &cs);
-    sc_buf_printf(out, "  tiles\n");
+    rv_cache_get_stats(a->cache, &cs);
+    rv_buf_printf(out, "  tiles\n");
     /* "2.0 MB of 1 MB" is not a mistake and is the one line here somebody
        would read as one: the cache is floored at eight tiles for the reason
-       sc_cache_create gives, so a budget under that is rounded up.  Said
+       rv_cache_create gives, so a budget under that is rounded up.  Said
        where it is seen, and said as what it costs -- the floor is a
        capacity, so it shows before any of it is used, and the number worth
        having is the ceiling it really has rather than the one asked for. */
@@ -331,20 +331,20 @@ static void stats_tiles(sc_app *a, sc_buf *out)
                       (double)a->raster->tile_h * (double)sizeof(float);
 
         if (hold > (double)a->cache_bytes)
-            sc_buf_printf(out, "    resident %d of %d   %.1f MB of %.0f MB"
+            rv_buf_printf(out, "    resident %d of %d   %.1f MB of %.0f MB"
                                "  (eight tiles is the floor: up to %.1f MB)\n",
                           cs.resident, cs.capacity, cs.bytes / 1048576.0,
                           a->cache_bytes / 1048576.0, hold / 1048576.0);
         else
-            sc_buf_printf(out, "    resident %d of %d   %.1f MB of %.0f MB\n",
+            rv_buf_printf(out, "    resident %d of %d   %.1f MB of %.0f MB\n",
                           cs.resident, cs.capacity, cs.bytes / 1048576.0,
                           a->cache_bytes / 1048576.0);
     }
     if (cs.failed)
-        sc_buf_printf(out, "    %lld tiles could not be read and were drawn "
+        rv_buf_printf(out, "    %lld tiles could not be read and were drawn "
                            "as nodata\n", (long long)cs.failed);
     if (cs.hits + cs.misses > 0)
-        sc_buf_printf(out, "    hits %lld  misses %lld  evictions %lld"
+        rv_buf_printf(out, "    hits %lld  misses %lld  evictions %lld"
                            "   (%.2f%% hit)\n",
                       (long long)cs.hits, (long long)cs.misses,
                       (long long)cs.evictions,
@@ -353,25 +353,25 @@ static void stats_tiles(sc_app *a, sc_buf *out)
         /* Empty is a true answer and a useless one.  Say what would make it
            measure something rather than leaving somebody to guess that this
            tool has to be given work before it can report on it. */
-        sc_buf_printf(out, "    nothing read yet -- put a --render or a"
+        rv_buf_printf(out, "    nothing read yet -- put a --render or a"
                            " --print value ahead of this one\n");
-    sc_buf_printf(out, "    %d loading, %d pending\n", cs.loading, a->pending);
+    rv_buf_printf(out, "    %d loading, %d pending\n", cs.loading, a->pending);
     if (a->workers > 0)
-        sc_buf_printf(out, "    %d reader thread%s\n", a->workers,
+        rv_buf_printf(out, "    %d reader thread%s\n", a->workers,
                       a->workers == 1 ? "" : "s");
     else
-        sc_buf_printf(out, "    reading on the main thread (--workers 0)\n");
-    sc_buf_printf(out, "\n");
+        rv_buf_printf(out, "    reading on the main thread (--workers 0)\n");
+    rv_buf_printf(out, "\n");
 }
 
-static void stats_frames(sc_app *a, sc_buf *out)
+static void stats_frames(rv_app *a, rv_buf *out)
 {
     int    nf = (int)(sizeof a->frame_hist / sizeof a->frame_hist[0]);
     int    have = a->frame_n < nf ? a->frame_n : nf;
     double lo = 0.0, hi = 0.0, sum = 0.0;
     int    i;
 
-    sc_buf_printf(out, "  frames\n");
+    rv_buf_printf(out, "  frames\n");
     if (have > 0) {
         lo = hi = a->frame_hist[0];
         for (i = 0; i < have; i++) {
@@ -380,14 +380,14 @@ static void stats_frames(sc_app *a, sc_buf *out)
             if (v > hi) hi = v;
             sum += v;
         }
-        sc_buf_printf(out, "    last %.1f ms   over the last %d: "
+        rv_buf_printf(out, "    last %.1f ms   over the last %d: "
                            "%.1f min, %.1f mean, %.1f max\n",
                       a->frame_ms, have, lo, sum / have, hi);
         /* Which third of it, because the answer decides what to do next
            and is not guessable from the total.  The write is the one
            nobody thinks of: it does not show up in a profiler, and at a
            large cell size it is most of the frame. */
-        sc_buf_printf(out, "    render %.1f  encode %.1f  write %.1f"
+        rv_buf_printf(out, "    render %.1f  encode %.1f  write %.1f"
                            "   (%.0f KB to the terminal)\n",
                       a->frame_render_ms, a->frame_encode_ms,
                       a->frame_write_ms, (double)a->frame_bytes / 1024.0);
@@ -395,28 +395,28 @@ static void stats_frames(sc_app *a, sc_buf *out)
            is soft by accident, so the diagnostics have to be the
            difference. */
         if (a->img.w != a->fb_w || a->img.h != a->fb_h)
-            sc_buf_printf(out, "    drawn %dx%d into %dx%d -- half detail"
+            rv_buf_printf(out, "    drawn %dx%d into %dx%d -- half detail"
                                " while moving, sharp when the keys stop\n",
                           a->img.w, a->img.h, a->fb_w, a->fb_h);
     } else {
-        sc_buf_printf(out, "    none drawn to a terminal yet"
+        rv_buf_printf(out, "    none drawn to a terminal yet"
                            "   (rvbench times a headless render)\n");
     }
-    sc_buf_printf(out, "\n");
+    rv_buf_printf(out, "\n");
 }
 
-static void stats_datasets(sc_app *a, sc_buf *out)
+static void stats_datasets(rv_app *a, rv_buf *out)
 {
     int i;
 
-    sc_buf_printf(out, "  datasets\n");
+    rv_buf_printf(out, "  datasets\n");
     for (i = 0; i < a->nds; i++)
         /* Hidden is worth a word.  `layers hide` takes a dataset out of
            the picture and leaves it open, so a list that showed only the
            names would tell a script the layer is being drawn when it is
            not -- and a stack is the one arrangement where that cannot be
            seen by counting. */
-        sc_buf_printf(out, "    %c %d  %s%s\n", i == a->cur ? '>' : ' ',
+        rv_buf_printf(out, "    %c %d  %s%s\n", i == a->cur ? '>' : ' ',
                       i + 1, a->ds[i].raster->name,
                       a->ds[i].shown ? "" : "  (hidden)");
 
@@ -426,26 +426,26 @@ static void stats_datasets(sc_app *a, sc_buf *out)
        pixel on the screen means.  A script asking --print stats what it is
        looking at was told about a difference and a swipe and left to guess
        at a ternary or a stack. */
-    if (a->ternary) sc_buf_printf(out, "    ternary -- 1 red, 2 green, "
+    if (a->ternary) rv_buf_printf(out, "    ternary -- 1 red, 2 green, "
                                        "3 blue\n");
-    if (a->stack)   sc_buf_printf(out, "    stacked -- drawn bottom to "
+    if (a->stack)   rv_buf_printf(out, "    stacked -- drawn bottom to "
                                        "top\n");
-    if (a->diff)  sc_buf_printf(out, "    showing the difference\n");
-    if (a->swipe) sc_buf_printf(out, "    swiping at %.2f\n", a->swipe_at);
-    sc_buf_printf(out, "\n");
+    if (a->diff)  rv_buf_printf(out, "    showing the difference\n");
+    if (a->swipe) rv_buf_printf(out, "    swiping at %.2f\n", a->swipe_at);
+    rv_buf_printf(out, "\n");
 }
 
-static void stats_log(sc_buf *out)
+static void stats_log(rv_buf *out)
 {
-    sc_buf_printf(out, "  log\n");
-    if (sc_log_path()) sc_buf_printf(out, "    writing to %s\n",
-                                     sc_log_path());
-    else sc_buf_printf(out, "    off   (:log FILE, or set SCINTILLA_LOG)\n");
+    rv_buf_printf(out, "  log\n");
+    if (rv_log_path()) rv_buf_printf(out, "    writing to %s\n",
+                                     rv_log_path());
+    else rv_buf_printf(out, "    off   (:log FILE, or set RV_LOG)\n");
 }
 
-static void render_stats(sc_app *a, sc_buf *out)
+static void render_stats(rv_app *a, rv_buf *out)
 {
-    sc_buf_printf(out, "  Diagnostics\n\n");
+    rv_buf_printf(out, "  Diagnostics\n\n");
     stats_terminal(a, out);
     stats_view(a, out);
     stats_tiles(a, out);
@@ -462,7 +462,7 @@ static void render_stats(sc_app *a, sc_buf *out)
  * could be told everything and asked nothing.
  *
  * Returns 0 if `what` named something. */
-int sc_app_print(sc_app *a, const char *what, sc_buf *out)
+int rv_app_print(rv_app *a, const char *what, rv_buf *out)
 {
     if (strcmp(what, "status") == 0) {
         char line[640];
@@ -489,7 +489,7 @@ int sc_app_print(sc_app *a, const char *what, sc_buf *out)
         a->status[0] = 0;
         status_text(a, line, (int)sizeof line, 1, 0);
         memcpy(a->status, held, sizeof held);
-        sc_buf_printf(out, "%s\n", line);
+        rv_buf_printf(out, "%s\n", line);
         return 0;
     }
     /* One answer, no sentence around it.  A program asking what is at a
@@ -497,7 +497,7 @@ int sc_app_print(sc_app *a, const char *what, sc_buf *out)
        words for "there is nothing there" have to be distinguishable from a
        number, which is why they are the same words the screen uses. */
     if (strcmp(what, "value") == 0) {
-        sc_readout r;
+        rv_readout r;
 
         probe_readout(a, 1, &r);
         /* The number, not the number the status line drew.
@@ -506,7 +506,7 @@ int sc_app_print(sc_app *a, const char *what, sc_buf *out)
          * skims, and this handed a script the same rounding: band 22
          * of the geodawn survey reads 48439.7 where the file holds
          * more, so figures of real data left the agent path to make a
-         * status line fit.  The header for sc_readout states the rule
+         * status line fit.  The header for rv_readout states the rule
          * -- "the status line dresses this up in a sentence; a script
          * asking for one number wants it undressed" -- and the
          * difference branch below had always followed it while this
@@ -524,21 +524,21 @@ int sc_app_print(sc_app *a, const char *what, sc_buf *out)
          * have_value is set exactly where a number was produced. */
         if (r.differencing) {
             if (r.have_value && r.have_b)
-                sc_buf_printf(out, "%.9g\n", r.value - r.bvalue);
+                rv_buf_printf(out, "%.9g\n", r.value - r.bvalue);
             else
-                sc_buf_printf(out, "--\n");
+                rv_buf_printf(out, "--\n");
         } else if (r.have_value) {
-            sc_buf_printf(out, "%.9g\n", r.value);
+            rv_buf_printf(out, "%.9g\n", r.value);
         } else {
-            sc_buf_printf(out, "%s\n", r.valtxt);
+            rv_buf_printf(out, "%s\n", r.valtxt);
         }
         return 0;
     }
     if (strcmp(what, "position") == 0) {
-        sc_readout r;
+        rv_readout r;
 
         probe_readout(a, 0, &r);
-        sc_buf_printf(out, "%s\n", r.coord);
+        rv_buf_printf(out, "%s\n", r.coord);
         return 0;
     }
     /* The zoom at which every sample is drawn the same height, as the N of
@@ -569,14 +569,14 @@ int sc_app_print(sc_app *a, const char *what, sc_buf *out)
               : !a->gfx->fixed_cell    ? 1
               : even_zoom(a->term.cell_w, a->term.cell_h,
                           a->gfx->cell_w, a->gfx->cell_h);
-        sc_buf_printf(out, "%d\n", n);
+        rv_buf_printf(out, "%d\n", n);
         return 0;
     }
     if (strcmp(what, "level") == 0) {
-        sc_readout r;
+        rv_readout r;
 
         probe_readout(a, 0, &r);
-        sc_buf_printf(out, "%d\n", r.level);
+        rv_buf_printf(out, "%d\n", r.level);
         return 0;
     }
     if (strcmp(what, "info") == 0)  { info_text(a, out, 0); return 0; }
@@ -584,20 +584,20 @@ int sc_app_print(sc_app *a, const char *what, sc_buf *out)
     if (strcmp(what, "buffers") == 0) { buffers_text(a, out); return 0; }
     if (strcmp(what, "layers") == 0)  { layers_text(a, out);  return 0; }
     if (strcmp(what, "messages") == 0) {
-        int first = a->nmsg > SC_NMSG ? a->nmsg - SC_NMSG : 0, i;
+        int first = a->nmsg > RV_NMSG ? a->nmsg - RV_NMSG : 0, i;
         for (i = first; i < a->nmsg; i++)
-            sc_buf_printf(out, "%s\n", a->msg[i % SC_NMSG]);
+            rv_buf_printf(out, "%s\n", a->msg[i % RV_NMSG]);
         return 0;
     }
     return -1;
 }
 
-void log_stats(sc_app *a)
+void log_stats(rv_app *a)
 {
-    sc_buf      b;
+    rv_buf      b;
     const char *p, *end;
 
-    if (!sc_log_path() || !a->cache || !a->raster) return;
+    if (!rv_log_path() || !a->cache || !a->raster) return;
 
     memset(&b, 0, sizeof b);
     render_stats(a, &b);
@@ -610,11 +610,11 @@ void log_stats(sc_app *a)
         const char *nl = memchr(p, '\n', (size_t)(end - p));
         size_t      len = nl ? (size_t)(nl - p) : (size_t)(end - p);
 
-        if (len) sc_log("%.*s", (int)len, p);
+        if (len) rv_log("%.*s", (int)len, p);
         if (!nl) break;
         p = nl + 1;
     }
-    sc_buf_free(&b);
+    rv_buf_free(&b);
 }
 
 /* Renders the open topic into the panel buffer, wrapped to the window, and
@@ -627,15 +627,15 @@ void log_stats(sc_app *a)
    because the panel that shows it is generated above it, and moving either
    would separate info_compose from info_text, which are one text in two
    shapes. */
-static void info_compose(sc_app *a, sc_buf *out);
+static void info_compose(rv_app *a, rv_buf *out);
 
-int help_is_live(const sc_app *a)
+int help_is_live(const rv_app *a)
 {
-    return a->help_kind == SC_HELP_STATS ||
-           a->help_kind == SC_HELP_MESSAGES ||
-           a->help_kind == SC_HELP_BUFFERS ||
-           a->help_kind == SC_HELP_LAYERS ||
-           a->help_kind == SC_HELP_INFO;
+    return a->help_kind == RV_HELP_STATS ||
+           a->help_kind == RV_HELP_MESSAGES ||
+           a->help_kind == RV_HELP_BUFFERS ||
+           a->help_kind == RV_HELP_LAYERS ||
+           a->help_kind == RV_HELP_INFO;
 }
 
 /* vim's :ls, into a buffer the caller owns.
@@ -644,22 +644,22 @@ int help_is_live(const sc_app *a)
  * and --print buffers cannot come to say different things -- which is
  * how info_text and render_stats are already arranged, and :ls was the
  * one list of the four with no way to ask it from a script. */
-void buffers_text(sc_app *a, sc_buf *out)
+void buffers_text(rv_app *a, rv_buf *out)
 {
     /* vim's :ls, with vim's marks: % is this buffer, # the one B flips
        to, + an unwritten session.  The current buffer's row reads the
        live fields -- its parked slot is stale by design. */
     int i;
 
-    sc_buf_printf(out, "  Buffers\n\n");
+    rv_buf_printf(out, "  Buffers\n\n");
     for (i = 0; i < a->nbufs; i++) {
-        const sc_buffer  *b    = &a->bufs[i];
+        const rv_buffer  *b    = &a->bufs[i];
         int               live = i == a->curbuf;
-        const sc_dataset *ds   = live ? a->ds : b->ds;
+        const rv_dataset *ds   = live ? a->ds : b->ds;
         const char *path = live ? a->session_path : b->session_path;
         const char *crs  = live ? a->crs : b->crs;
         int         nds  = live ? a->nds : b->nds;
-        int         dirt = live ? sc_session_dirty(a) : b->dirty;
+        int         dirt = live ? rv_session_dirty(a) : b->dirty;
         char        name[40];
 
         if (!b->used) continue;
@@ -699,14 +699,14 @@ void buffers_text(sc_app *a, sc_buf *out)
            other row.  Both are the widest real case and neither
            truncates: something longer costs the alignment of one row,
            which is what it cost before for every one of them. */
-        sc_buf_printf(out, "    %d %c%c %-26s %-22s %d dataset%s\n",
+        rv_buf_printf(out, "    %d %c%c %-26s %-22s %d dataset%s\n",
                       i + 1,
                       live ? '%' : (i == a->altbuf ? '#' : ' '),
                       dirt ? '+' : ' ',
                       name, crs[0] ? crs : "-",
                       nds, nds == 1 ? "" : "s");
     }
-    sc_buf_printf(out, "\n  :bu N switches, B flips, :e FILE opens, "
+    rv_buf_printf(out, "\n  :bu N switches, B flips, :e FILE opens, "
                         ":bd closes   (:h buffers)\n");
 }
 
@@ -717,7 +717,7 @@ void buffers_text(sc_app *a, sc_buf *out)
  * a program could not ask for at all -- the status line names the active
  * dataset and nothing else, so a session reloaded with a layer hidden
  * looked exactly like one with none hidden. */
-void layers_text(sc_app *a, sc_buf *out)
+void layers_text(rv_app *a, rv_buf *out)
 {
     /* Top of the stack first, because that is what covers what: the
        list reads the way the picture is layered.  % is the active
@@ -726,23 +726,23 @@ void layers_text(sc_app *a, sc_buf *out)
     int i;
 
     save_dataset(a);
-    sc_buf_printf(out, "  Layers   (top of the stack first; %% is "
+    rv_buf_printf(out, "  Layers   (top of the stack first; %% is "
                         "active)\n\n");
     for (i = a->nds - 1; i >= 0; i--) {
-        const sc_dataset *d = &a->ds[i];
+        const rv_dataset *d = &a->ds[i];
 
         /* Four spaces of lead for the same reason as the buffer rows:
            a real survey's name is longer than the column, and a
            two-space row is prose to wrap_into -- photographed as two
            rows reflowed into one scrambled paragraph. */
-        sc_buf_printf(out, "    %2d %c %-28s %-10s %.6g .. %.6g%s\n",
+        rv_buf_printf(out, "    %2d %c %-28s %-10s %.6g .. %.6g%s\n",
                       i + 1,
                       i == a->cur ? '%' : ' ',
                       d->raster->name,
                       d->cmap->name, d->vmin, d->vmax,
                       d->shown ? "" : "   hidden");
     }
-    sc_buf_printf(out, "\n  %s   (:h layers)\n",
+    rv_buf_printf(out, "\n  %s   (:h layers)\n",
                   a->stack ? "stacked -- drawn bottom to top"
                            : "not stacked -- :layers on draws them "
                              "together");
@@ -759,44 +759,44 @@ void layers_text(sc_app *a, sc_buf *out)
        Photographed in WezTerm, which is the only place it could be
        seen: the text is right in the buffer and wrong on the screen.
        The warning was already there ten lines up, about the rows. */
-    if (a->mode == SC_MODE_LAYER)
-        sc_buf_printf(out, "\n  LAYER mode -- j and k carry this layer "
+    if (a->mode == RV_MODE_LAYER)
+        rv_buf_printf(out, "\n  LAYER mode -- j and k carry this layer "
                             "through the stack; r leaves\n");
 }
 
-void render_help(sc_app *a)
+void render_help(rv_app *a)
 {
-    sc_buf raw;
+    rv_buf raw;
     int    width = a->term.cols - 2, i;
 
     if (width < 20) width = 20;
 
     memset(&raw, 0, sizeof raw);
-    if (a->help_kind == SC_HELP_STATS) {
+    if (a->help_kind == RV_HELP_STATS) {
         render_stats(a, &raw);
-    } else if (a->help_kind == SC_HELP_BUFFERS) {
+    } else if (a->help_kind == RV_HELP_BUFFERS) {
         buffers_text(a, &raw);
-    } else if (a->help_kind == SC_HELP_LAYERS) {
+    } else if (a->help_kind == RV_HELP_LAYERS) {
         layers_text(a, &raw);
-    } else if (a->help_kind == SC_HELP_MESSAGES) {
-        int first = a->nmsg > SC_NMSG ? a->nmsg - SC_NMSG : 0;
+    } else if (a->help_kind == RV_HELP_MESSAGES) {
+        int first = a->nmsg > RV_NMSG ? a->nmsg - RV_NMSG : 0;
 
-        sc_buf_printf(&raw, "  Messages\n\n");
+        rv_buf_printf(&raw, "  Messages\n\n");
         if (a->nmsg == 0)
-            sc_buf_printf(&raw, "  nothing yet\n");
+            rv_buf_printf(&raw, "  nothing yet\n");
         for (i = first; i < a->nmsg; i++)
-            sc_buf_printf(&raw, "  %s\n", a->msg[i % SC_NMSG]);
-        if (sc_log_path())
-            sc_buf_printf(&raw, "\n  also being written to %s\n",
-                          sc_log_path());
+            rv_buf_printf(&raw, "  %s\n", a->msg[i % RV_NMSG]);
+        if (rv_log_path())
+            rv_buf_printf(&raw, "\n  also being written to %s\n",
+                          rv_log_path());
         else
-            sc_buf_printf(&raw, "\n  :log FILE writes these to a file too   (:h logging)\n");
-    } else if (a->help_kind == SC_HELP_MARKS) {
+            rv_buf_printf(&raw, "\n  :log FILE writes these to a file too   (:h logging)\n");
+    } else if (a->help_kind == RV_HELP_MARKS) {
         int m;
 
-        sc_buf_printf(&raw, "  Marks\n\n");
-        for (m = 0; m < SC_NMARKS; m++) {
-            const sc_mark *k = &a->marks[m];
+        rv_buf_printf(&raw, "  Marks\n\n");
+        for (m = 0; m < RV_NMARKS; m++) {
+            const rv_mark *k = &a->marks[m];
             char  where[64], zoom[24];
             double wx, wy;
 
@@ -805,17 +805,17 @@ void render_help(sc_app *a)
                far in it was left.  A mark carries the zoom as well as the
                place -- that is what makes ' put you back rather than near
                -- so the list says both. */
-            if (sc_gt_is_identity(&a->raster->gt)) {
+            if (rv_gt_is_identity(&a->raster->gt)) {
                 snprintf(where, sizeof where, "%.0f %.0f", k->cx, k->cy);
             } else {
-                sc_gt_apply(&a->raster->gt, k->cx, k->cy, &wx, &wy);
+                rv_gt_apply(&a->raster->gt, k->cx, k->cy, &wx, &wy);
                 snprintf(where, sizeof where, "%.2f %.2f", wx, wy);
             }
             if (k->scale > 1.0)
                 snprintf(zoom, sizeof zoom, "1:%.3g", k->scale);
             else
                 snprintf(zoom, sizeof zoom, "%.3g:1", 1.0 / k->scale);
-            sc_buf_printf(&raw, "    %c   %-28s %s\n", (char)m, where, zoom);
+            rv_buf_printf(&raw, "    %c   %-28s %s\n", (char)m, where, zoom);
         }
         /* The keys under the list, not beside the title.
          *
@@ -825,24 +825,24 @@ void render_help(sc_app *a)
            thing a reader should have to notice, so all four carry
            them in the same place and all four end with where to read
            more. */
-        sc_buf_printf(&raw, "\n  'KEY jumps, mKEY sets one   (:h marks)\n");
-    } else if (a->help_kind == SC_HELP_INFO) {
+        rv_buf_printf(&raw, "\n  'KEY jumps, mKEY sets one   (:h marks)\n");
+    } else if (a->help_kind == RV_HELP_INFO) {
         /* Composed unwrapped and folded by wrap_into with everything else,
            so the panel's own lines are the lines a yank takes.  info_text
            does its own folding for --print and the log, where there is no
            panel to fold to. */
         info_compose(a, &raw);
-    } else if (a->help_kind == SC_HELP_SEARCH) {
-        sc_help_search(&raw, a->help_find);
+    } else if (a->help_kind == RV_HELP_SEARCH) {
+        rv_help_search(&raw, a->help_find);
     } else if (a->help_which) {
-        sc_help_render((const sc_help_topic *)a->help_which, &raw);
+        rv_help_render((const rv_help_topic *)a->help_which, &raw);
     } else {
-        sc_help_render_index(&raw, 1);
+        rv_help_render_index(&raw, 1);
     }
 
     a->help.len = 0;
     wrap_into(&a->help, (const char *)raw.data, raw.len, width);
-    sc_buf_free(&raw);
+    rv_buf_free(&raw);
 
     a->help_width = width;
     a->help_lines = 0;
@@ -868,25 +868,25 @@ void render_help(sc_app *a)
  * So fields carry a rank, the least useful are dropped whole until the line
  * fits, and the line ends in `>` when any were.  Clipping is still the last
  * resort, for a window too narrow to hold even the readout. */
-enum { SC_NFIELD = 10 };
+enum { RV_NFIELD = 10 };
 
 typedef struct {
     char text[192];
     int  rank;        /* 0 never drops; higher ranks drop sooner */
-} sc_field;
+} rv_field;
 
 typedef struct {
-    sc_field f[SC_NFIELD];
+    rv_field f[RV_NFIELD];
     int      n;
-} sc_fields;
+} rv_fields;
 
 /* An empty field is not added, so a caller can compose a conditional field
    without an `if` around it. */
-static void field_add(sc_fields *fs, int rank, const char *fmt, ...)
+static void field_add(rv_fields *fs, int rank, const char *fmt, ...)
 {
     va_list ap;
 
-    if (fs->n >= SC_NFIELD) return;
+    if (fs->n >= RV_NFIELD) return;
     fs->f[fs->n].rank = rank;
     va_start(ap, fmt);
     vsnprintf(fs->f[fs->n].text, sizeof fs->f[fs->n].text, fmt, ap);
@@ -913,9 +913,9 @@ static void field_add(sc_fields *fs, int rank, const char *fmt, ...)
  * and eight columns, and a status line built to that measure runs off the
  * end of the window.  Photographed with a CJK dataset name at 72 columns to
  * be sure of it. */
-static void fields_join(const sc_fields *fs, char *out, int outsz, int cols)
+static void fields_join(const rv_fields *fs, char *out, int outsz, int cols)
 {
-    int keep[SC_NFIELD];
+    int keep[RV_NFIELD];
     int i, width = 0, dropped = 0, k = 0;
 
     for (i = 0; i < fs->n; i++) {
@@ -959,12 +959,12 @@ static void fields_join(const sc_fields *fs, char *out, int outsz, int cols)
 /* How far across something is, on the ground, in a unit a person would use.
    Metres up to ten kilometres and kilometres past it; degrees stay degrees,
    because a fraction of a degree is what a geographic grid is measured in. */
-static void format_extent(char *out, int outsz, const sc_raster *r,
+static void format_extent(char *out, int outsz, const rv_raster *r,
                           double w, double h)
 {
-    if (sc_crs_is_geographic(r->crs))
+    if (rv_crs_is_geographic(r->crs))
         snprintf(out, (size_t)outsz, "%.4g x %.4g deg", w, h);
-    else if (SC_MAX(w, h) >= 10000.0)
+    else if (RV_MAX(w, h) >= 10000.0)
         snprintf(out, (size_t)outsz, "%.4g x %.4g km", w / 1000.0, h / 1000.0);
     else
         snprintf(out, (size_t)outsz, "%.4g x %.4g m", w, h);
@@ -976,11 +976,11 @@ static void format_extent(char *out, int outsz, const sc_raster *r,
  * thing this program does not do.  Printed for a script there is no frame to
  * hold up, and "..." would be a useless answer to a question somebody asked
  * in a pipeline -- so that caller waits. */
-static int readout_sample(sc_tilecache *tc, sc_raster *r, int level,
+static int readout_sample(rv_tilecache *tc, rv_raster *r, int level,
                           int64_t lx, int64_t ly, int wait, float *out)
 {
-    if (!wait) return sc_render_sample_try(tc, r, level, lx, ly, out);
-    *out = sc_render_sample(tc, r, level, lx, ly);
+    if (!wait) return rv_render_sample_try(tc, r, level, lx, ly, out);
+    *out = rv_render_sample(tc, r, level, lx, ly);
     return 1;
 }
 
@@ -996,8 +996,8 @@ static int readout_sample(sc_tilecache *tc, sc_raster *r, int level,
  * is asked by a script that wants one number and no sentence around it.
  * `wait` is passed through to the sample: see readout_sample. */
 /* Which sample the probe's pixel took, in `v` at `level`, through the
-   renderer's own arithmetic -- sc_render_pixel_origin and
-   sc_render_sample_at, nudge and all.  One function because three readouts
+   renderer's own arithmetic -- rv_render_pixel_origin and
+   rv_render_sample_at, nudge and all.  One function because three readouts
    ask this -- the main reading, the difference's other side, and each
    ternary channel -- and all three must ask it the same *way*: computing
    the same real number by different routes put readings on different
@@ -1005,19 +1005,19 @@ static int readout_sample(sc_tilecache *tc, sc_raster *r, int level,
    and dividing the coordinate down instead answered for the point rather
    than the pixel on a fifth of magnified readings.  The history and the
    measurements are at the first call site and in docs/TESTING.md. */
-static void probe_sample(const sc_app *a, const sc_view *v, int level,
+static void probe_sample(const rv_app *a, const rv_view *v, int level,
                          int64_t *lx, int64_t *ly)
 {
     double ox, oy, sx, sy;
     double px = a->probe_from_mouse ? a->probe_sx : a->view.w * 0.5;
     double py = a->probe_from_mouse ? a->probe_sy : a->view.h * 0.5;
 
-    sc_render_pixel_origin(v, level, v->w, v->h, &ox, &oy, &sx, &sy);
-    *lx = sc_render_sample_at(ox, sx, (int)floor(px));
-    *ly = sc_render_sample_at(oy, sy, (int)floor(py));
+    rv_render_pixel_origin(v, level, v->w, v->h, &ox, &oy, &sx, &sy);
+    *lx = rv_render_sample_at(ox, sx, (int)floor(px));
+    *ly = rv_render_sample_at(oy, sy, (int)floor(py));
 }
 
-void probe_readout(sc_app *a, int wait, sc_readout *r)
+void probe_readout(rv_app *a, int wait, rv_readout *r)
 {
     double rx, ry, wx, wy;
     float  value = 0.0f;   /* only read when have_value says it is real */
@@ -1026,8 +1026,8 @@ void probe_readout(sc_app *a, int wait, sc_readout *r)
     /* While swiping, the readout answers for the side the cursor is on --
        otherwise hovering over the right-hand image reports the left-hand
        file's value, which is the one thing a comparison must not do. */
-    const sc_dataset *probe = &a->ds[a->cur];
-    sc_view pv = a->view;
+    const rv_dataset *probe = &a->ds[a->cur];
+    rv_view pv = a->view;
 
     memset(r, 0, sizeof *r);
     /* Not a line, until something says which.  Zero is a line number a
@@ -1057,7 +1057,7 @@ void probe_readout(sc_app *a, int wait, sc_readout *r)
             relink(&pv, a->raster, probe->raster);
         }
     }
-    level = sc_view_level(&pv, probe->raster->nlevels);
+    level = rv_view_level(&pv, probe->raster->nlevels);
 
     probe_view(a, &pv, &rx, &ry);
 
@@ -1067,7 +1067,7 @@ void probe_readout(sc_app *a, int wait, sc_readout *r)
        the two used to straddle a sample boundary within an ulp and the
        readout named the sample beside the one on screen, down a whole
        screen column, once per zoom step out of eighty.  Sharing
-       sc_render_pixel_origin is what makes them the same *way* and not
+       rv_render_pixel_origin is what makes them the same *way* and not
        merely the same value -- docs/TESTING.md has the arithmetic.
      *
        The pixel is the right question.  What somebody points at is a cell of
@@ -1117,26 +1117,26 @@ void probe_readout(sc_app *a, int wait, sc_readout *r)
      *
        A vector dataset has no cells, so it keeps the cursor's position --
        there the reading is the nearest station within a few pixels, and
-       sc_render_vector_at does not hand back where that station was.  Naming
+       rv_render_vector_at does not hand back where that station was.  Naming
        the station's own position instead is the better answer and is not
        written yet. */
-    if (!sc_raster_vector(probe->raster)) {
+    if (!rv_raster_vector(probe->raster)) {
         double n = (double)((int64_t)1 << level);
         rx = ((double)lx + 0.5) * n;
         ry = ((double)ly + 0.5) * n;
     }
-    sc_gt_apply(&probe->raster->gt, rx, ry, &wx, &wy);
+    rv_gt_apply(&probe->raster->gt, rx, ry, &wx, &wy);
     /* Either the file's own coordinates or the same place in degrees; which
        one is showing is named, because two pairs of numbers that both look
        plausible are worse than one. */
     if (a->readout_latlon) {
         double lon, lat;
-        if (sc_proj_to_lonlat(&probe->proj, wx, wy, &lon, &lat) == 0)
-            sc_proj_format_lonlat(r->coord, sizeof r->coord, lon, lat);
+        if (rv_proj_to_lonlat(&probe->proj, wx, wy, &lon, &lat) == 0)
+            rv_proj_format_lonlat(r->coord, sizeof r->coord, lon, lat);
         else
             snprintf(r->coord, sizeof r->coord, "?");
     } else {
-        sc_format_coord(r->coord, sizeof r->coord, probe->raster->crs, wx, wy);
+        rv_format_coord(r->coord, sizeof r->coord, probe->raster->crs, wx, wy);
     }
 
     /* A survey has readings, not a value everywhere.  So the readout answers
@@ -1144,13 +1144,13 @@ void probe_readout(sc_app *a, int wait, sc_readout *r)
        that -- which is the honest answer between two flight lines, and is
        what a nearest-neighbour search with no limit would never give: it
        would report a station half the window away, confidently. */
-    if (sc_raster_vector(probe->raster)) {
+    if (rv_raster_vector(probe->raster)) {
         double  psx = a->probe_from_mouse ? a->probe_sx : a->view.w * 0.5;
         double  psy = a->probe_from_mouse ? a->probe_sy : a->view.h * 0.5;
         int32_t line = -1;
 
-        if (sc_render_vector_at(probe->raster, &pv, psx, psy,
-                                SC_VEC_REACH, &value, &line)) {
+        if (rv_render_vector_at(probe->raster, &pv, psx, psy,
+                                RV_VEC_REACH, &value, &line)) {
             if (!isfinite(value))
                 snprintf(r->valtxt, sizeof r->valtxt, "nodata");
             else {
@@ -1169,7 +1169,7 @@ void probe_readout(sc_app *a, int wait, sc_readout *r)
     else if (!readout_sample(probe->cache, probe->raster, level, lx, ly,
                              wait, &value))
         snprintf(r->valtxt, sizeof r->valtxt, "...");
-    else if (sc_raster_is_nodata(probe->raster, value))
+    else if (rv_raster_is_nodata(probe->raster, value))
         snprintf(r->valtxt, sizeof r->valtxt, "nodata");
     else {
         snprintf(r->valtxt, sizeof r->valtxt, "%.6g", (double)value);
@@ -1186,15 +1186,15 @@ void probe_readout(sc_app *a, int wait, sc_readout *r)
        interesting of the three.  Both sides and the difference between them
        is what somebody pointing at a change wants to read. */
     if (a->diff && a->nds > 1) {
-        const sc_dataset *B = &a->ds[swipe_other(a)];
-        sc_view  vb = a->view;
+        const rv_dataset *B = &a->ds[swipe_other(a)];
+        rv_view  vb = a->view;
         double   bx, by;
         float    bvalue = 0.0f;
         int      blevel;
         int64_t  blx, bly;
 
         relink(&vb, a->raster, B->raster);
-        blevel = sc_view_level(&vb, B->raster->nlevels);
+        blevel = rv_view_level(&vb, B->raster->nlevels);
         probe_view(a, &vb, &bx, &by);
         /* The same question as the reading above, asked the same way.  It
            matters more here than there: a difference is A minus B, and if
@@ -1209,7 +1209,7 @@ void probe_readout(sc_app *a, int wait, sc_readout *r)
         else if (!readout_sample(B->cache, B->raster, blevel, blx, bly,
                                  wait, &bvalue))
             snprintf(r->btxt, sizeof r->btxt, "...");
-        else if (sc_raster_is_nodata(B->raster, bvalue))
+        else if (rv_raster_is_nodata(B->raster, bvalue))
             snprintf(r->btxt, sizeof r->btxt, "nodata");
         else {
             snprintf(r->btxt, sizeof r->btxt, "%.6g", (double)bvalue);
@@ -1227,13 +1227,13 @@ void probe_readout(sc_app *a, int wait, sc_readout *r)
  * happens to be current -- which reads as "the value here" and is a third of
  * it.  Composed in the same words the single readout uses, so "nodata" and
  * "--" mean the same thing in both. */
-static void ternary_readout(sc_app *a, int wait, char *out, int outsz)
+static void ternary_readout(rv_app *a, int wait, char *out, int outsz)
 {
     int c, k = 0;
 
     for (c = 0; c < 3 && k < outsz; c++) {
-        const sc_dataset *d = &a->ds[c];
-        sc_view  v = a->view;
+        const rv_dataset *d = &a->ds[c];
+        rv_view  v = a->view;
         double   rx, ry;
         float    value = 0.0f;
         int      level;
@@ -1241,7 +1241,7 @@ static void ternary_readout(sc_app *a, int wait, char *out, int outsz)
         char     one[32];
 
         relink(&v, a->raster, d->raster);
-        level = sc_view_level(&v, d->raster->nlevels);
+        level = rv_view_level(&v, d->raster->nlevels);
         probe_view(a, &v, &rx, &ry);
         /* The pixel's sample, as everywhere else: three channels read at
            one place have to be read at the *same* place. */
@@ -1253,7 +1253,7 @@ static void ternary_readout(sc_app *a, int wait, char *out, int outsz)
         else if (!readout_sample(d->cache, d->raster, level, lx, ly, wait,
                                  &value))
             snprintf(one, sizeof one, "...");
-        else if (sc_raster_is_nodata(d->raster, value))
+        else if (rv_raster_is_nodata(d->raster, value))
             snprintf(one, sizeof one, "nodata");
         else
             snprintf(one, sizeof one, "%.5g", (double)value);
@@ -1263,7 +1263,7 @@ static void ternary_readout(sc_app *a, int wait, char *out, int outsz)
     }
 }
 
-static void shade_text(const sc_app *a, char *out, int outsz);
+static void shade_text(const rv_app *a, char *out, int outsz);
 
 /* A selection on screen replaces the readout with what the selection is.
    The value under one cursor is the wrong thing to report when the user has
@@ -1273,9 +1273,9 @@ static void shade_text(const sc_app *a, char *out, int outsz);
    length, and the fields are ranked differently: the statistics are why the
    selection was made either way, but a line can lose its distance on the
    ground before a region can lose its dimensions. */
-static void line_status(sc_app *a, char *out, int outsz, int cols)
+static void line_status(rv_app *a, char *out, int outsz, int cols)
 {
-    sc_fields fs;
+    rv_fields fs;
     char   dims[64], ground[48] = "";
     /* How far it is, not how big -- a line has a length. */
     double dx = a->cur_x - a->anchor_x;
@@ -1284,12 +1284,12 @@ static void line_status(sc_app *a, char *out, int outsz, int cols)
 
     memset(&fs, 0, sizeof fs);
     snprintf(dims, sizeof dims, "%.0f samples", len);
-    if (!sc_gt_is_identity(&a->raster->gt)) {
-        double gx = dx * sc_gt_pixel_width(&a->raster->gt);
-        double gy = dy * sc_gt_pixel_height(&a->raster->gt);
+    if (!rv_gt_is_identity(&a->raster->gt)) {
+        double gx = dx * rv_gt_pixel_width(&a->raster->gt);
+        double gy = dy * rv_gt_pixel_height(&a->raster->gt);
         double g  = sqrt(gx * gx + gy * gy);
 
-        if (sc_crs_is_geographic(a->raster->crs))
+        if (rv_crs_is_geographic(a->raster->crs))
             snprintf(ground, sizeof ground, "%.4g deg", g);
         else if (g >= 10000.0)
             snprintf(ground, sizeof ground, "%.4g km", g / 1000.0);
@@ -1310,19 +1310,19 @@ static void line_status(sc_app *a, char *out, int outsz, int cols)
     fields_join(&fs, out, outsz, cols);
 }
 
-static void region_status(sc_app *a, char *out, int outsz, int cols)
+static void region_status(rv_app *a, char *out, int outsz, int cols)
 {
-    sc_fields fs;
+    rv_fields fs;
     double x0, y0, x1, y1;
     char   dims[64], ground[48] = "";
 
     memset(&fs, 0, sizeof fs);
     region_box(a, &x0, &y0, &x1, &y1);
     snprintf(dims, sizeof dims, "%.0fx%.0f", x1 - x0, y1 - y0);
-    if (!sc_gt_is_identity(&a->raster->gt))
+    if (!rv_gt_is_identity(&a->raster->gt))
         format_extent(ground, sizeof ground, a->raster,
-                      (x1 - x0) * sc_gt_pixel_width(&a->raster->gt),
-                      (y1 - y0) * sc_gt_pixel_height(&a->raster->gt));
+                      (x1 - x0) * rv_gt_pixel_width(&a->raster->gt),
+                      (y1 - y0) * rv_gt_pixel_height(&a->raster->gt));
 
     /* Ordered by what is worth keeping when the window is narrow: the
        numbers first, the size next, the reminder of the keys last.  The
@@ -1351,13 +1351,13 @@ static void region_status(sc_app *a, char *out, int outsz, int cols)
    that with `wait` set will block until the tile arrives -- twice over while
    differencing.  All of it used to run on every frame in which a `:` line
    was being typed or a region was selected, and be thrown away unread. */
-void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
+void status_text(rv_app *a, char *out, int outsz, int wait, int cols)
 {
-    sc_fields fs;
+    rv_fields fs;
     char valtxt[80];
     char name[160];
-    const sc_dataset *probe;
-    sc_readout ro;
+    const rv_dataset *probe;
+    rv_readout ro;
 
     memset(&fs, 0, sizeof fs);
 
@@ -1378,8 +1378,8 @@ void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
         snprintf(out, (size_t)outsz, "%s", a->status);
         return;
     }
-    if (SC_SELECTING(a)) {
-        if (a->mode == SC_MODE_LINE) line_status(a, out, outsz, cols);
+    if (RV_SELECTING(a)) {
+        if (a->mode == RV_MODE_LINE) line_status(a, out, outsz, cols);
         else              region_status(a, out, outsz, cols);
         return;
     }
@@ -1438,11 +1438,11 @@ void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
     else if (a->diff && a->nds > 1)
         snprintf(name, sizeof name, "%s - %s", a->raster->name,
                  a->ds[swipe_other(a)].raster->name);
-    else if (probe->kind != SC_KIND_GENERIC)
+    else if (probe->kind != RV_KIND_GENERIC)
         /* Named only when it is not the default, so an ordinary raster does
            not carry a permanent "[generic]" saying nothing. */
         snprintf(name, sizeof name, "%s [%s]", probe->raster->name,
-                 sc_kind_name(probe->kind));
+                 rv_kind_name(probe->kind));
     else
         snprintf(name, sizeof name, "%s", probe->raster->name);
 
@@ -1492,13 +1492,13 @@ void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
 
        Rank 1, the same as the other two markers, so it sheds before the
        readout and after everything that merely describes the file. */
-    if (a->mode == SC_MODE_LAYER) field_add(&fs, 1, "-- LAYER --");
+    if (a->mode == RV_MODE_LAYER) field_add(&fs, 1, "-- LAYER --");
     field_add(&fs, 3, "%s%s", name, band);
     field_add(&fs, 4, "%lldx%lld %s",
               (long long)probe->raster->width,
               (long long)probe->raster->height,
               probe->raster->dtname[0] ? probe->raster->dtname
-                                       : sc_dt_name(probe->raster->dt));
+                                       : rv_dt_name(probe->raster->dt));
     /* Magnified reads N:1, minified 1:N, which is how everybody writes a
        scale and is not how this used to.  A view at half a raster unit per
        pixel said "1:0.5", and the number a reader wants there is how many
@@ -1530,7 +1530,7 @@ void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
     /* Which mode, when it is not the plain one.  A selection says so in a
        line of its own above; look mode keeps the readout, because the whole
        point of it is watching the numbers while the colours move. */
-    if (a->mode == SC_MODE_LOOK) {
+    if (a->mode == RV_MODE_LOOK) {
         field_add(&fs, 1, "-- LOOK --");
         field_add(&fs, 4, "hjkl range, D spread, L leaves");
     }
@@ -1606,15 +1606,15 @@ void status_text(sc_app *a, char *out, int outsz, int wait, int cols)
 }
 
 /* The same line, on the terminal. */
-void draw_status(sc_app *a, sc_buf *out)
+void draw_status(rv_app *a, rv_buf *out)
 {
     char line[640];
 
     status_text(a, line, (int)sizeof line, 0, a->term.cols);
-    sc_term_move(out, a->term.rows, 1);
-    sc_term_reset_style(out);
-    sc_term_clear_line(out);
-    sc_term_put_clipped(out, line, a->term.cols);
+    rv_term_move(out, a->term.rows, 1);
+    rv_term_reset_style(out);
+    rv_term_clear_line(out);
+    rv_term_put_clipped(out, line, a->term.cols);
 
     /* A caret where the next character will land, and only while there is
        one to land.
@@ -1632,13 +1632,13 @@ void draw_status(sc_app *a, sc_buf *out)
      * is clipped with a marker and the caret belongs on the marker rather
      * than off the edge. */
     if (a->cmd_mode) {
-        int col = 2 + sc_term_columns(a->cmdline);
+        int col = 2 + rv_term_columns(a->cmdline);
 
         if (col > a->term.cols) col = a->term.cols;
-        sc_term_move(out, a->term.rows, col);
-        sc_term_cursor(out, 1);
+        rv_term_move(out, a->term.rows, col);
+        rv_term_cursor(out, 1);
     } else {
-        sc_term_cursor(out, 0);
+        rv_term_cursor(out, 0);
     }
 }
 
@@ -1653,11 +1653,11 @@ void draw_status(sc_app *a, sc_buf *out)
  * keystroke that drew one row is not evidence about the cost of drawing the
  * picture, and letting it set fine_ms would tell that rule the frame had
  * become fast and leave it drawing at half resolution for the wrong reason. */
-void draw_status_frame(sc_app *a)
+void draw_status_frame(rv_app *a)
 {
-    sc_buf_clear(&a->out);
+    rv_buf_clear(&a->out);
     draw_status(a, &a->out);
-    sc_term_flush(&a->out);
+    rv_term_flush(&a->out);
 }
 
 /* ------------------------------------------------------------ metadata */
@@ -1683,25 +1683,25 @@ static void trim_right(char *s)
     while (n && s[n - 1] == ' ') s[--n] = 0;
 }
 
-static void info_compose(sc_app *a, sc_buf *out)
+static void info_compose(rv_app *a, rv_buf *out)
 {
-    const sc_raster *r = a->raster;
-    sc_extent e = sc_gt_extent(&r->gt, (double)r->width, (double)r->height);
+    const rv_raster *r = a->raster;
+    rv_extent e = rv_gt_extent(&r->gt, (double)r->width, (double)r->height);
     char line[512];
 
 
     #define INFO(...) do {                                         \
         snprintf(line, sizeof line, __VA_ARGS__);                  \
-        sc_buf_printf(out, "%s\n", line);                          \
+        rv_buf_printf(out, "%s\n", line);                          \
     } while (0)
 
     if (a->nds > 1) INFO("%s   (%d of %d open)", r->name, a->cur + 1, a->nds);
     else            INFO("%s", r->name);
-    sc_buf_printf(out, "\n");
+    rv_buf_printf(out, "\n");
     INFO("  %lld x %lld  %s", (long long)r->width, (long long)r->height,
-         r->dtname[0] ? r->dtname : sc_dt_name(r->dt));
+         r->dtname[0] ? r->dtname : rv_dt_name(r->dt));
     if (r->nbands > 1) {
-        const char *bn = sc_raster_band_name(r, r->band);
+        const char *bn = rv_raster_band_name(r, r->band);
 
         /* Named where the file names it: "showing 3" is an index, and what
            somebody looking at a radiometric survey needs to know is that the
@@ -1732,7 +1732,7 @@ static void info_compose(sc_app *a, sc_buf *out)
             int  i, col = 0, wide = 0, per, room;
 
             for (i = 0; i < r->nbands; i++) {
-                const char *nm = sc_raster_band_name(r, i);
+                const char *nm = rv_raster_band_name(r, i);
                 int         w = nm ? (int)strlen(nm) : 0;
 
                 if (w > wide) wide = w;
@@ -1741,7 +1741,7 @@ static void info_compose(sc_app *a, sc_buf *out)
                The panel clips to the terminal like every other line, and a
                clipped row of this list loses a name -- which is the one
                thing the list exists to show.  Six for the indent this line
-               carries and the margin sc_term_put_clipped leaves. */
+               carries and the margin rv_term_put_clipped leaves. */
             room = a->term.cols - 6;
             if (room < 16) room = 16;
             per = room / (wide + 5);
@@ -1749,7 +1749,7 @@ static void info_compose(sc_app *a, sc_buf *out)
 
             row[0] = 0;
             for (i = 0; i < r->nbands; i++) {
-                const char *nm = sc_raster_band_name(r, i);
+                const char *nm = rv_raster_band_name(r, i);
                 size_t      at = strlen(row);
 
                 snprintf(row + at, sizeof row - at, "  %2d %-*s", i + 1,
@@ -1769,7 +1769,7 @@ static void info_compose(sc_app *a, sc_buf *out)
          r->nlevels, r->nlevels == 1 ? " (no overviews)" : "s");
     if (r->has_nodata) INFO("  nodata %g", r->nodata);
     else               INFO("  no nodata value");
-    sc_buf_printf(out, "\n");
+    rv_buf_printf(out, "\n");
 
     /* Two halves: what the file said, and what this program made of it.
        They earn two fields when the file names a code and this resolved it
@@ -1783,34 +1783,34 @@ static void info_compose(sc_app *a, sc_buf *out)
     {
         const char *said = r->crs[0] ? r->crs
                                      : "no coordinate system recorded";
-        const char *made = a->proj.kind != SC_PROJ_NONE ? a->proj.name : NULL;
+        const char *made = a->proj.kind != RV_PROJ_NONE ? a->proj.name : NULL;
 
         if (made && strcmp(said, made) != 0) INFO("  %s  --  %s", said, made);
         else                                 INFO("  %s", said);
     }
     INFO("  origin %.4f %.4f", r->gt.a[0], r->gt.a[3]);
-    INFO("  pixel  %.6g x %.6g", sc_gt_pixel_width(&r->gt),
-         sc_gt_pixel_height(&r->gt));
-    if (!sc_gt_is_north_up(&r->gt))
+    INFO("  pixel  %.6g x %.6g", rv_gt_pixel_width(&r->gt),
+         rv_gt_pixel_height(&r->gt));
+    if (!rv_gt_is_north_up(&r->gt))
         INFO("  rotated: [%g %g %g %g]", r->gt.a[1], r->gt.a[2],
              r->gt.a[4], r->gt.a[5]);
     INFO("  extent %.4f .. %.4f, %.4f .. %.4f",
          e.xmin, e.xmax, e.ymin, e.ymax);
-    if (a->proj.kind != SC_PROJ_NONE) {
+    if (a->proj.kind != RV_PROJ_NONE) {
         double lo1, la1, lo2, la2;
         char   c1[64], c2[64];
 
-        if (sc_proj_to_lonlat(&a->proj, e.xmin, e.ymin, &lo1, &la1) == 0 &&
-            sc_proj_to_lonlat(&a->proj, e.xmax, e.ymax, &lo2, &la2) == 0) {
-            sc_proj_format_lonlat(c1, sizeof c1, lo1, la1);
-            sc_proj_format_lonlat(c2, sizeof c2, lo2, la2);
+        if (rv_proj_to_lonlat(&a->proj, e.xmin, e.ymin, &lo1, &la1) == 0 &&
+            rv_proj_to_lonlat(&a->proj, e.xmax, e.ymax, &lo2, &la2) == 0) {
+            rv_proj_format_lonlat(c1, sizeof c1, lo1, la1);
+            rv_proj_format_lonlat(c2, sizeof c2, lo2, la2);
             INFO("         %s  ..  %s", c1, c2);
         }
     }
-    sc_buf_printf(out, "\n");
+    rv_buf_printf(out, "\n");
     INFO("  showing [%.6g, %.6g] through %s%s", a->vmin, a->vmax,
          a->cmap->name, a->invert ? " inverted" : "");
-    INFO("  mode %s", sc_kind_name(a->ds[a->cur].kind));
+    INFO("  mode %s", rv_kind_name(a->ds[a->cur].kind));
     #undef INFO
 }
 
@@ -1819,14 +1819,14 @@ static void info_compose(sc_app *a, sc_buf *out)
  * Not wrap_into: that one refills paragraphs, and every line here is a table
  * row whose two-space margin it would treat as prose and join to the row
  * above. */
-static void wrap_line_into(sc_buf *dst, const char *p, size_t len, int width)
+static void wrap_line_into(rv_buf *dst, const char *p, size_t len, int width)
 {
     int lead = 0;
 
-    if (len == 0) { sc_buf_append(dst, "\n", 1); return; }
+    if (len == 0) { rv_buf_append(dst, "\n", 1); return; }
     while ((size_t)lead < len && p[lead] == ' ') lead++;
     /* Four past the line's own margin, so a continuation is visibly one. */
-    sc_wrap_line(dst, p, len, lead + 4, width);
+    rv_wrap_line(dst, p, len, lead + 4, width);
 }
 
 /* The same words, folded to a window.
@@ -1838,9 +1838,9 @@ static void wrap_line_into(sc_buf *dst, const char *p, size_t len, int width)
  * clip landed inside one of them.  `6795200.0000 .. 7000000.0000` came out
  * as `6795200.0000 .. 700>`, which reads like a coordinate that was never
  * there. */
-void info_text(sc_app *a, sc_buf *out, int cols)
+void info_text(rv_app *a, rv_buf *out, int cols)
 {
-    sc_buf      raw;
+    rv_buf      raw;
     const char *p, *end;
 
     if (cols <= 0) { info_compose(a, out); return; }
@@ -1857,7 +1857,7 @@ void info_text(sc_app *a, sc_buf *out, int cols)
         if (!nl) break;
         p = nl + 1;
     }
-    sc_buf_free(&raw);
+    rv_buf_free(&raw);
 }
 
 
@@ -1873,13 +1873,13 @@ void info_text(sc_app *a, sc_buf *out, int cols)
  *
  * `line` is the index into the panel's text, `p`/`len` the bytes of it.  What
  * is highlighted is a byte range, turned into a screen column by measuring
- * the prefix the way sc_term_put_clipped measures it -- one character, one
+ * the prefix the way rv_term_put_clipped measures it -- one character, one
  * column -- so the block lands on the character it names.
  *
  * A cursor with no selection is a one-character block, which is what a
  * terminal editor looks like and, unlike the terminal's own cursor, is
  * something a test can find in the output buffer. */
-static void help_mark_row(const sc_app *a, sc_buf *out, int row, int line,
+static void help_mark_row(const rv_app *a, rv_buf *out, int row, int line,
                           const char *p, int len)
 {
     int from = -1, to = -1;
@@ -1923,14 +1923,14 @@ static void help_mark_row(const sc_app *a, sc_buf *out, int row, int line,
        written: the panel starts at column 1. */
     for (i = 0, col = 0; i < from && i < (int)sizeof one - 1; i++)
         if ((p[i] & 0xc0) != 0x80) col++;
-    sc_term_move(out, row, col + 1);
-    sc_term_reverse(out, 1);
+    rv_term_move(out, row, col + 1);
+    rv_term_reverse(out, 1);
     if (to > from) {
         int n = to - from;
         if (n > (int)sizeof one - 1) n = (int)sizeof one - 1;
         memcpy(one, p + from, (size_t)n);
         one[n] = 0;
-        sc_term_put_clipped(out, one, a->term.cols - col);
+        rv_term_put_clipped(out, one, a->term.cols - col);
     } else {
         /* A blank line inside a selection, or a cursor resting on one.  A
            space rather than the line's own bytes, because it has none: the
@@ -1939,13 +1939,13 @@ static void help_mark_row(const sc_app *a, sc_buf *out, int row, int line,
            row of the panel scrolls the screen out from under the footer.
            Found by photographing a linewise selection whose second line was
            blank, which is every second line of the metadata panel. */
-        sc_buf_puts(out, " ");
+        rv_buf_puts(out, " ");
     }
-    sc_term_reverse(out, 0);
-    sc_term_reset_style(out);
+    rv_term_reverse(out, 0);
+    rv_term_reset_style(out);
 }
 
-static void draw_help(sc_app *a, sc_buf *out)
+static void draw_help(rv_app *a, rv_buf *out)
 {
     int         rows = a->term.rows - 1;   /* the status line keeps one */
     int         row = 1, line = 0;
@@ -1953,7 +1953,7 @@ static void draw_help(sc_app *a, sc_buf *out)
     const char *end = p + a->help.len;
 
     if (rows < 1) rows = 1;
-    sc_term_clear(out);
+    rv_term_clear(out);
 
     /* The text was wrapped to this width when the topic was opened; a resize
        since then means doing it again.
@@ -1974,15 +1974,15 @@ static void draw_help(sc_app *a, sc_buf *out)
         size_t      len = nl ? (size_t)(nl - p) : (size_t)(end - p);
 
         if (line >= a->help_top) {
-            sc_term_move(out, row, 1);
+            rv_term_move(out, row, 1);
             /* The title is the first line of whatever was generated, and it
                is the one line that is a heading rather than a sentence. */
-            sc_help_write_line(out, p, len, line == 0, 1);
-            sc_term_reset_style(out);
+            rv_help_write_line(out, p, len, line == 0, 1);
+            rv_term_reset_style(out);
             /* And then the cursor and the selection over the top of it, as a
                second pass on the same row.
              *
-               Over rather than through, because sc_help_write_line colours a
+               Over rather than through, because rv_help_write_line colours a
                line by reading what its parts are -- a key, a command, prose
                -- and splitting it into three pieces to highlight the middle
                one would colour each piece as though it were a whole line.
@@ -2026,8 +2026,8 @@ static void draw_help(sc_app *a, sc_buf *out)
                      "  hjkl moves, v selects, y copies, q closes  (%d/%d)",
                      a->help_cur + 1, a->help_lines);
         if (max < 0) max = 0;
-        sc_term_move(out, a->term.rows, 1);
-        sc_term_put_clipped(out, foot, max);
+        rv_term_move(out, a->term.rows, 1);
+        rv_term_put_clipped(out, foot, max);
     }
 }
 
@@ -2036,7 +2036,7 @@ static void draw_help(sc_app *a, sc_buf *out)
  * Two callers need it -- the frame on screen and the frame written to a file
  * -- and they were building it separately, which is a slow way of arranging
  * for an exported image to stop matching what the user was looking at. */
-static void render_opts(const sc_app *a, sc_render_opts *o)
+static void render_opts(const rv_app *a, rv_render_opts *o)
 {
     memset(o, 0, sizeof *o);
     o->cmap = a->cmap;
@@ -2046,7 +2046,7 @@ static void render_opts(const sc_app *a, sc_render_opts *o)
     /* NULL when linear, which is the identity and one array read per pixel
        cheaper.  The table lives in the working set, so it follows a dataset
        change the way the colormap does. */
-    o->tf = a->dist == SC_DIST_LINEAR ? NULL : a->tf;
+    o->tf = a->dist == RV_DIST_LINEAR ? NULL : a->tf;
     /* Black, and the same black for a place with no survey and a place in
        the survey with no reading.  They were two greys six values apart,
        which is a distinction the eye reports as a smudge rather than as
@@ -2077,7 +2077,7 @@ static void render_opts(const sc_app *a, sc_render_opts *o)
  *
  * About fifteen lines across the range: enough to show shape, few enough to
  * see the picture underneath. */
-double sc_nice_step(double span, int want)
+double rv_nice_step(double span, int want)
 {
     double raw, mag, norm;
 
@@ -2094,10 +2094,10 @@ double sc_nice_step(double span, int want)
 /* The interval in force: the one that was asked for, or one chosen from what
    is on screen.  Not stored back, so that a range the user changes gets a
    fresh suggestion while a chosen interval is never quietly replaced. */
-double contour_interval(const sc_app *a)
+double contour_interval(const rv_app *a)
 {
     if (a->contour_interval > 0.0) return a->contour_interval;
-    return sc_nice_step(a->vmax - a->vmin, 15);
+    return rv_nice_step(a->vmax - a->vmin, 15);
 }
 
 /* Contours and the grid, over a picture that is otherwise finished.
@@ -2106,7 +2106,7 @@ double contour_interval(const sc_app *a)
  * property of the surface and shading it would make it fade wherever the
  * slope faced away.  Before the colour bar and the scale bar, which are
  * furniture and belong on top of everything. */
-static void draw_marks(sc_app *a, const float *vals)
+static void draw_marks(rv_app *a, const float *vals)
 {
     /* Both refusals belong to the frame, so both are worked out here and
        nowhere else.
@@ -2129,7 +2129,7 @@ static void draw_marks(sc_app *a, const float *vals)
     a->grid_said = 0;
 
     if (a->contour && vals) {
-        sc_contour_opts c;
+        rv_contour_opts c;
 
         memset(&c, 0, sizeof c);
         c.base = a->contour_base;
@@ -2145,10 +2145,10 @@ static void draw_marks(sc_app *a, const float *vals)
             double col, row;
 
             c.stepx = a->view.scale > 0.0 ? 1.0 / a->view.scale : 0.0;
-            c.stepy = sc_view_scale_y(&a->view) > 0.0
-                    ? 1.0 / sc_view_scale_y(&a->view) : 0.0;
-            sc_view_to_raster(&a->view, 0.0, 0.0, &col, &row);
-            sc_view_to_screen(&a->view, floor(col) + 0.5, floor(row) + 0.5,
+            c.stepy = rv_view_scale_y(&a->view) > 0.0
+                    ? 1.0 / rv_view_scale_y(&a->view) : 0.0;
+            rv_view_to_raster(&a->view, 0.0, 0.0, &col, &row);
+            rv_view_to_screen(&a->view, floor(col) + 0.5, floor(row) + 0.5,
                               &c.ox, &c.oy);
             /* The moving frame is half size and drawn to the same cell
                box, so one of its pixels is two on the screen. */
@@ -2161,18 +2161,18 @@ static void draw_marks(sc_app *a, const float *vals)
            itself.  Two conditions now, and they want different words: too
            many levels is answered with a coarser interval, too far out is
            answered by zooming in. */
-        a->contour_said = sc_draw_contours(&a->img, vals, &c);
+        a->contour_said = rv_draw_contours(&a->img, vals, &c);
         if (a->contour_said == -1)
-            sc_log("contour: interval %g refused over range %g..%g",
+            rv_log("contour: interval %g refused over range %g..%g",
                    c.interval, a->vmin, a->vmax);
         else if (a->contour_said == -2)
-            sc_log("contour: %.2gx%.2g px per sample, under the %d a line "
+            rv_log("contour: %.2gx%.2g px per sample, under the %d a line "
                    "needs to mean anything", c.stepx, c.stepy,
-                   SC_CONTOUR_MIN_PX);
+                   RV_CONTOUR_MIN_PX);
     }
 
     if (a->grid) {
-        sc_grid_opts g;
+        rv_grid_opts g;
 
         memset(&g, 0, sizeof g);
         g.x0 = a->grid_ox;
@@ -2187,17 +2187,17 @@ static void draw_marks(sc_app *a, const float *vals)
            bar rather than guessed, because the bar drops its labels on a
            small framebuffer and then takes a third of the height. */
         g.reserve_bottom = a->colorbar && !a->ternary &&
-                           a->shade != SC_SHADE_GREY &&
+                           a->shade != RV_SHADE_GREY &&
                            !(a->stack && !a->ds[a->cur].shown)
-                             ? sc_render_colorbar_rows(&a->img, 1) : 0;
+                             ? rv_render_colorbar_rows(&a->img, 1) : 0;
         a->grid_said =
-            (sc_draw_grid(&a->img, &a->view, &a->raster->gt, &a->frame, &g) < 0);
+            (rv_draw_grid(&a->img, &a->view, &a->raster->gt, &a->frame, &g) < 0);
         if (a->grid_said)
-            sc_log("grid: spacing %g refused at scale %g", g.dx, a->view.scale);
+            rv_log("grid: spacing %g refused at scale %g", g.dx, a->view.scale);
     }
 }
 
-static void draw_overlays(sc_app *a, const sc_render_opts *o)
+static void draw_overlays(rv_app *a, const rv_render_opts *o)
 {
     char lo[24], hi[24];
     double px;
@@ -2227,20 +2227,20 @@ static void draw_overlays(sc_app *a, const sc_render_opts *o)
        potassium.  The status line says "(hidden)" now, but a PNG has no
        status line, so a figure carried the false legend and nothing else.
        No bar is worse than no legend only when the legend is true. */
-    if (!a->ternary && a->shade != SC_SHADE_GREY &&
+    if (!a->ternary && a->shade != RV_SHADE_GREY &&
         !(a->stack && !a->ds[a->cur].shown)) {
         snprintf(lo, sizeof lo, "%.4g", a->vmin);
         snprintf(hi, sizeof hi, "%.4g", a->vmax);
-        sc_render_colorbar(&a->img, o, lo, hi);
+        rv_render_colorbar(&a->img, o, lo, hi);
     }
 
     /* One framebuffer pixel covers `scale` raster pixels, each of which is
        the geotransform's pixel size across.  A raster with no geotransform
        gets no distance scale rather than a meaningless one. */
-    px = sc_gt_pixel_width(&a->raster->gt) * a->view.scale;
+    px = rv_gt_pixel_width(&a->raster->gt) * a->view.scale;
     if (px > 0.0 && a->raster->gt.a[1] != 1.0)
-        sc_render_scalebar(&a->img, px,
-                           !sc_crs_is_geographic(a->raster->crs));
+        rv_render_scalebar(&a->img, px,
+                           !rv_crs_is_geographic(a->raster->crs));
 }
 
 /* The distribution of what is on screen -- or of what is inside the region,
@@ -2251,18 +2251,18 @@ static void draw_overlays(sc_app *a, const sc_render_opts *o)
  * this.  Four thousand samples: enough for sixty-four bins, and a quarter of
  * what the stretch uses, because a shape does not need the precision a
  * percentile does. */
-static void draw_histogram(sc_app *a)
+static void draw_histogram(rv_app *a)
 {
     enum { MAXS = 64 * 64 };
     static float s[MAXS];
     double x0, y0, x1, y1, dmin, dmax;
     int    n, i;
-    sc_render_opts o;
+    rv_render_opts o;
 
     /* Both want the top of the frame, and a profile is the more specific
        answer: it is about the line just drawn, and the distribution is about
        the whole view whether or not one was asked for. */
-    if (!a->hist || a->mode == SC_MODE_LINE) return;
+    if (!a->hist || a->mode == RV_MODE_LINE) return;
 
     /* A difference is not in any file, so it is sampled from the frame that
        was just composed rather than from the raster. */
@@ -2275,8 +2275,8 @@ static void draw_histogram(sc_app *a)
             if (a->dbuf[k] == a->dbuf[k]) s[n++] = a->dbuf[k];
         if (n < 2) return;
     } else {
-        if (SC_SELECTING(a)) region_box(a, &x0, &y0, &x1, &y1);
-        else           sc_view_bounds(&a->view, &x0, &y0, &x1, &y1);
+        if (RV_SELECTING(a)) region_box(a, &x0, &y0, &x1, &y1);
+        else           rv_view_bounds(&a->view, &x0, &y0, &x1, &y1);
 
         /* A survey drawn from its readings has no tiles to resample, so the
            readings inside the rectangle are the distribution.  The same
@@ -2287,11 +2287,11 @@ static void draw_histogram(sc_app *a)
            nothing at all on a survey and said nothing either.  Refusing was
            the alternative and it would have been a false reason: the
            readings are right there, and percentiles already walk them. */
-        if (sc_raster_vector(a->raster))
-            n = sc_render_vector_sample(a->raster, x0, y0, x1, y1, s, MAXS);
+        if (rv_raster_vector(a->raster))
+            n = rv_render_vector_sample(a->raster, x0, y0, x1, y1, s, MAXS);
         else
-            n = sc_render_sample_region(a->cache, a->raster,
-                                        sc_view_level(&a->view,
+            n = rv_render_sample_region(a->cache, a->raster,
+                                        rv_view_level(&a->view,
                                                       a->raster->nlevels),
                                         x0, y0, x1, y1, s, MAXS);
         if (n < 2) return;
@@ -2310,50 +2310,50 @@ static void draw_histogram(sc_app *a)
     if (dmax < a->vmax) dmax = a->vmax;
 
     render_opts(a, &o);
-    sc_render_histogram(&a->img, &o, s, n, dmin, dmax);
+    rv_render_histogram(&a->img, &o, s, n, dmin, dmax);
 }
 
 /* The selection box, in framebuffer pixels.
  *
  * Drawn after everything else and outside the colorbar's business, so it sits
  * on top of the picture rather than being resampled with it. */
-static void draw_region(sc_app *a)
+static void draw_region(rv_app *a)
 {
     double rx0, ry0, rx1, ry1, sx0, sy0, sx1, sy1;
 
-    if (!SC_SELECTING(a)) return;
+    if (!RV_SELECTING(a)) return;
 
-    if (a->mode == SC_MODE_LINE) {
-        sc_view_to_screen(&a->view, a->anchor_x, a->anchor_y, &sx0, &sy0);
-        sc_view_to_screen(&a->view, a->cur_x, a->cur_y, &sx1, &sy1);
-        sc_render_line(&a->img, (int)(sx0 + 0.5), (int)(sy0 + 0.5),
+    if (a->mode == RV_MODE_LINE) {
+        rv_view_to_screen(&a->view, a->anchor_x, a->anchor_y, &sx0, &sy0);
+        rv_view_to_screen(&a->view, a->cur_x, a->cur_y, &sx1, &sy1);
+        rv_render_line(&a->img, (int)(sx0 + 0.5), (int)(sy0 + 0.5),
                        (int)(sx1 + 0.5), (int)(sy1 + 0.5));
         return;
     }
 
     region_box(a, &rx0, &ry0, &rx1, &ry1);
-    sc_view_to_screen(&a->view, rx0, ry0, &sx0, &sy0);
-    sc_view_to_screen(&a->view, rx1, ry1, &sx1, &sy1);
-    sc_render_rect(&a->img, (int)(sx0 + 0.5), (int)(sy0 + 0.5),
+    rv_view_to_screen(&a->view, rx0, ry0, &sx0, &sy0);
+    rv_view_to_screen(&a->view, rx1, ry1, &sx1, &sy1);
+    rv_render_rect(&a->img, (int)(sx0 + 0.5), (int)(sy0 + 0.5),
                    (int)(sx1 + 0.5), (int)(sy1 + 0.5));
 }
 
 /* The values along the line, across the top of the frame. */
-static void draw_profile(sc_app *a)
+static void draw_profile(rv_app *a)
 {
-    static float s[SC_PROFILE_MAX];
-    sc_render_opts o;
+    static float s[RV_PROFILE_MAX];
+    rv_render_opts o;
     int n, want = a->img.w;
 
-    if (a->mode != SC_MODE_LINE) return;
-    if (want > SC_PROFILE_MAX) want = SC_PROFILE_MAX;
+    if (a->mode != RV_MODE_LINE) return;
+    if (want > RV_PROFILE_MAX) want = RV_PROFILE_MAX;
     if (want < 2) return;
 
     n = line_samples(a, s, want);
     if (n < 2) return;
 
     render_opts(a, &o);
-    sc_render_profile(&a->img, &o, s, n);
+    rv_render_profile(&a->img, &o, s, n);
 }
 
 /* Renders one dataset into a vertical band of the framebuffer.
@@ -2366,11 +2366,11 @@ static void draw_profile(sc_app *a)
  * Rendering into a scratch image and copying is a row memcpy per row.  The
  * alternative, teaching the renderer about destination rectangles, would
  * widen the one interface this program keeps deliberately narrow. */
-static void render_band(sc_app *a, const sc_dataset *d, int x0, int w,
-                        const sc_render_opts *base)
+static void render_band(rv_app *a, const rv_dataset *d, int x0, int w,
+                        const rv_render_opts *base)
 {
-    sc_render_opts o = *base;
-    sc_view v = a->view;
+    rv_render_opts o = *base;
+    rv_view v = a->view;
     int y;
 
     if (w < 1 || x0 < 0 || x0 + w > a->img.w) return;
@@ -2390,10 +2390,10 @@ static void render_band(sc_app *a, const sc_dataset *d, int x0, int w,
        own colormap and range: the two halves are two pictures of the same
        ground and the comparison is only honest if each is drawn its own
        way. */
-    o.tf = d->dist == SC_DIST_LINEAR ? NULL : d->tf;
+    o.tf = d->dist == RV_DIST_LINEAR ? NULL : d->tf;
 
-    sc_image_resize(&a->scratch, w, a->img.h);
-    sc_render(&a->scratch, d->cache, d->raster, &v, &o);
+    rv_image_resize(&a->scratch, w, a->img.h);
+    rv_render(&a->scratch, d->cache, d->raster, &v, &o);
 
     for (y = 0; y < a->img.h; y++) {
         memcpy(a->img.rgb + ((size_t)y * a->img.w + x0) * 3,
@@ -2426,7 +2426,7 @@ static const uint8_t EDGE_RGB[3] = { 255, 255, 255 };
  * refitted and the pan is kept.  Asking the stricter question cost a real
  * bug -- pressing a pan key in the first fifty milliseconds left the raster
  * drawn at two thirds of the window for the rest of the session. */
-void relayout_view(sc_app *a, int w, int h)
+void relayout_view(rv_app *a, int w, int h)
 {
     int    was_fit, first;
     double cx, cy;
@@ -2442,18 +2442,18 @@ void relayout_view(sc_app *a, int w, int h)
        a size is the first layout of the session, which is the one case
        where fb_cell_w is zero for a reason nobody stated. */
     first = a->fb_w == 0 && a->fb_h == 0;
-    sc_log("frame: %dx%d cells, cell %dx%d, image %dx%d",
+    rv_log("frame: %dx%d cells, cell %dx%d, image %dx%d",
            a->term.cols, a->term.rows, a->gfx->cell_w, a->gfx->cell_h, w, h);
     a->fb_w = w;
     a->fb_h = h;
 
-    was_fit = sc_view_is_fit_scale(&a->view, a->raster->width,
+    was_fit = rv_view_is_fit_scale(&a->view, a->raster->width,
                                    a->raster->height);
     cx = a->view.cx;
     cy = a->view.cy;
 
-    sc_image_resize(&a->img, w, h);
-    sc_view_resize(&a->view, a->img.w, a->img.h);
+    rv_image_resize(&a->img, w, h);
+    rv_view_resize(&a->view, a->img.w, a->img.h);
 
     /* What must not change when the framebuffer does is the ground under one
        character cell.  The window is the same size on the desk and holds the
@@ -2484,13 +2484,13 @@ void relayout_view(sc_app *a, int w, int h)
            not say, and it cost a session's debugging: a reloaded zoom
            came back divided by eleven and nothing recorded which of the
            three rules below had touched it.  Now the log answers it. */
-        sc_log("layout: cell %d -> %d, scale %g -> %g (ground per cell kept)",
+        rv_log("layout: cell %d -> %d, scale %g -> %g (ground per cell kept)",
                a->fb_cell_w, a->gfx->cell_w, was, a->view.scale);
     } else if (a->fb_cell_w == 0 && !first) {
         /* Not the first layout, and yet no cell is remembered: something
            stated this scale -- a session's zoom line, --zoom, :zoom --
            and it is samples per screen pixel of wherever it lands. */
-        sc_log("layout: scale %g taken as stated", a->view.scale);
+        rv_log("layout: scale %g taken as stated", a->view.scale);
     }
     a->fb_cell_w = a->gfx->cell_w;
 
@@ -2498,14 +2498,14 @@ void relayout_view(sc_app *a, int w, int h)
         fit_view(a);
         a->view.cx = cx;
         a->view.cy = cy;
-        sc_log("layout: refitted to %g -- the whole dataset was framed",
+        rv_log("layout: refitted to %g -- the whole dataset was framed",
                a->view.scale);
     }
-    sc_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
-    sc_view_clamp(&a->view, a->raster->width, a->raster->height);
+    rv_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
+    rv_view_clamp(&a->view, a->raster->width, a->raster->height);
 }
 
-int sc_want_coarse(double fine_ms, int scales_to_cells, int panel,
+int rv_want_coarse(double fine_ms, int scales_to_cells, int panel,
                    int want_fine, uint64_t now, uint64_t last_frame_ns)
 {
     /* The pass that owes the sharp picture is never the one to soften it. */
@@ -2519,16 +2519,16 @@ int sc_want_coarse(double fine_ms, int scales_to_cells, int panel,
        up.  Read from the last *full* frame, never the last frame, or a
        coarse frame's own quickness argues against drawing another one and
        the two alternate for ever. */
-    if (fine_ms <= SC_COARSE_MS) return 0;
+    if (fine_ms <= RV_COARSE_MS) return 0;
     /* And only while the view is moving.  No frame yet, or a long gap since
        the last one, means this is the first of a movement rather than the
        middle of one -- and a movement of one frame is over before a soft
        picture could earn anything. */
     if (last_frame_ns == 0) return 0;
-    return now - last_frame_ns < SC_BURST_NS;
+    return now - last_frame_ns < RV_BURST_NS;
 }
 
-int sc_want_refine(int coarse_frame, int dirty, uint64_t now,
+int rv_want_refine(int coarse_frame, int dirty, uint64_t now,
                    uint64_t last_activity_ns)
 {
     if (!coarse_frame) return 0;   /* the picture is already sharp */
@@ -2536,12 +2536,12 @@ int sc_want_refine(int coarse_frame, int dirty, uint64_t now,
     /* Nothing has happened since the program started, which is not the same
        as nothing having happened for a fifth of a second. */
     if (last_activity_ns == 0) return 0;
-    return now - last_activity_ns > SC_SETTLE_NS;
+    return now - last_activity_ns > RV_SETTLE_NS;
 }
 
-int sc_status_wanted(int panel, int cmd_mode, int have_status)
+int rv_status_wanted(int panel, int cmd_mode, int have_status)
 {
-    if (panel != SC_PANEL_HELP) return 1;
+    if (panel != RV_PANEL_HELP) return 1;
     return cmd_mode || have_status;
 }
 
@@ -2551,7 +2551,7 @@ static double frame_log_ms(void)
     static double ms = -1.0;
 
     if (ms < 0.0) {
-        const char *v = getenv("SCINTILLA_FRAME_LOG_MS");
+        const char *v = getenv("RV_FRAME_LOG_MS");
         char       *end;
 
         ms = 33.0;
@@ -2563,11 +2563,11 @@ static double frame_log_ms(void)
     return ms;
 }
 
-void draw_frame(sc_app *a)
+void draw_frame(rv_app *a)
 {
-    uint64_t t0 = sc_time_ns(), t_render, t_encode, t1;
+    uint64_t t0 = rv_time_ns(), t_render, t_encode, t1;
     int w, h, rw, rh, coarse;
-    sc_view fine;
+    rv_view fine;
     int img_rows = a->term.rows - 1;
 
     if (img_rows < 1) img_rows = 1;
@@ -2578,16 +2578,16 @@ void draw_frame(sc_app *a)
        in app.h for what this buys and what it costs.  A panel is text and
        has no picture to coarsen; a backend that does not scale to a cell box
        would draw a smaller picture rather than a softer one. */
-    coarse = sc_want_coarse(a->fine_ms, a->gfx->scales_to_cells, a->panel,
+    coarse = rv_want_coarse(a->fine_ms, a->gfx->scales_to_cells, a->panel,
                             a->want_fine, t0, a->last_frame_ns);
     rw = coarse ? w / 2 : w;
     rh = coarse ? h / 2 : h;
     if (rw < 1) rw = 1;
     if (rh < 1) rh = 1;
     if (coarse != a->said_coarse) {
-        sc_log("frame: %s (last full frame %.1f ms, threshold %.0f)",
+        rv_log("frame: %s (last full frame %.1f ms, threshold %.0f)",
                coarse ? "half resolution while moving" : "full resolution",
-               a->fine_ms, SC_COARSE_MS);
+               a->fine_ms, RV_COARSE_MS);
         a->said_coarse = coarse;
     }
 
@@ -2605,7 +2605,7 @@ void draw_frame(sc_app *a)
      *
      * So anything reading both has to know which it means:
      *
-     *   inside sc_app_render      both, and they match.  Every overlay --
+     *   inside rv_app_render      both, and they match.  Every overlay --
      *                             the outline, the marks, the grid, the
      *                             contours, the region, the profile -- is
      *                             called from in there for this reason.
@@ -2625,17 +2625,17 @@ void draw_frame(sc_app *a)
      * the machine is fast enough, and certain under the address sanitiser,
      * which softens every frame by being slow.  If something here looks
      * right and fails once a week, run the suite with -Asan first. */
-    sc_image_resize(&a->img, rw, rh);
+    rv_image_resize(&a->img, rw, rh);
     fine = a->view;
-    if (coarse) sc_view_resample(&a->view, rw, rh);
+    if (coarse) rv_view_resample(&a->view, rw, rh);
     a->frame_coarse = coarse;
-    sc_app_render(a);
+    rv_app_render(a);
     a->frame_coarse = 0;
     a->view = fine;
-    t_render = sc_time_ns();
+    t_render = rv_time_ns();
 
-    sc_buf_clear(&a->out);
-    sc_term_home(&a->out);
+    rv_buf_clear(&a->out);
+    rv_term_home(&a->out);
     if (a->panel) {
         /* The image is not drawn at all while the panel is up, so whatever
            the backend left on screen has to go first. */
@@ -2655,15 +2655,15 @@ void draw_frame(sc_app *a)
        reader cannot see is worse than a footer they cannot see -- typing
        :cmap nosuch and getting silence reads as the command line being
        broken. */
-    if (sc_status_wanted(a->panel, a->cmd_mode, a->status[0] != 0))
+    if (rv_status_wanted(a->panel, a->cmd_mode, a->status[0] != 0))
         draw_status(a, &a->out);
 
     /* Measured before the flush empties it. */
     a->frame_bytes = a->out.len;
-    t_encode = sc_time_ns();
-    sc_term_flush(&a->out);
+    t_encode = rv_time_ns();
+    rv_term_flush(&a->out);
 
-    t1 = sc_time_ns();
+    t1 = rv_time_ns();
     a->frame_render_ms = (double)(t_render - t0) / 1e6;
     a->frame_encode_ms = (double)(t_encode - t_render) / 1e6;
     a->frame_write_ms  = (double)(t1 - t_encode) / 1e6;
@@ -2686,18 +2686,18 @@ void draw_frame(sc_app *a)
        the logging itself measurable; a frame over two frame times is the one
        worth explaining, and it says what it was drawing at the time.
      *
-       SCINTILLA_FRAME_LOG_MS moves that line, and 0 puts every frame in the
+       RV_FRAME_LOG_MS moves that line, and 0 puts every frame in the
        log.  Wanted the first time a frame got faster: the frames worth
        studying were then the quick ones, and they were precisely the ones
        the threshold was hiding.  A diagnostic that shows only what is slow
        cannot be used to find out whether something got fast. */
     if (a->frame_ms > frame_log_ms())
-        sc_log("frame: %.1f ms (render %.1f, encode %.1f, write %.1f of "
+        rv_log("frame: %.1f ms (render %.1f, encode %.1f, write %.1f of "
                "%.0f KB), %dx%d, scale %.3f, level %d, %d tiles pending",
                a->frame_ms, a->frame_render_ms, a->frame_encode_ms,
                a->frame_write_ms, (double)a->frame_bytes / 1024.0,
                a->img.w, a->img.h, a->view.scale,
-               sc_view_level(&a->view, a->raster->nlevels), a->pending);
+               rv_view_level(&a->view, a->raster->nlevels), a->pending);
 }
 
 /* Draws the current view into the framebuffer and emits nothing.
@@ -2712,12 +2712,12 @@ void draw_frame(sc_app *a)
  * pixels on the way -- so a pixel of the result is one place on the ground in
  * both surveys, whatever grids they were flown on.  Where either side has no
  * value the difference has none: a difference against nothing is not zero. */
-static void render_diff(sc_app *a)
+static void render_diff(rv_app *a)
 {
     size_t n = (size_t)a->img.w * a->img.h;
     size_t i;
-    sc_view va = a->view, vb = a->view;
-    const sc_dataset *B = &a->ds[swipe_other(a)];
+    rv_view va = a->view, vb = a->view;
+    const rv_dataset *B = &a->ds[swipe_other(a)];
 
     ensure_channels(a, n);
 
@@ -2731,9 +2731,9 @@ static void render_diff(sc_app *a)
        there is no difference to show, but there is something there -- that
        is nodata, not empty space. */
     memset(a->dcov, 0, n);
-    sc_render_values(a->dbuf, a->dcov, a->img.w, a->img.h,
+    rv_render_values(a->dbuf, a->dcov, a->img.w, a->img.h,
                      a->cache, a->raster, &va);
-    sc_render_values(a->dtmp, a->dcov, a->img.w, a->img.h,
+    rv_render_values(a->dtmp, a->dcov, a->img.w, a->img.h,
                      B->cache, B->raster, &vb);
 
     for (i = 0; i < n; i++) a->dbuf[i] -= a->dtmp[i];
@@ -2751,10 +2751,10 @@ static void render_diff(sc_app *a)
  * Each channel is resampled through its own copy of the view, translated
  * into that file's own pixels on the way, so one framebuffer pixel is one
  * place on the ground in all three -- the surveys need not share a grid. */
-static void render_ternary(sc_app *a, const sc_render_opts *base)
+static void render_ternary(rv_app *a, const rv_render_opts *base)
 {
     size_t n = (size_t)a->img.w * a->img.h;
-    sc_ternary_channel ch[3];
+    rv_ternary_channel ch[3];
     float *buf[3];
     int    c;
 
@@ -2767,17 +2767,17 @@ static void render_ternary(sc_app *a, const sc_render_opts *base)
     save_dataset(a);
 
     for (c = 0; c < 3; c++) {
-        const sc_dataset *d = &a->ds[c];
-        sc_view v = a->view;
+        const rv_dataset *d = &a->ds[c];
+        rv_view v = a->view;
 
         relink(&v, a->raster, d->raster);
-        sc_render_values(buf[c], NULL, a->img.w, a->img.h,
+        rv_render_values(buf[c], NULL, a->img.w, a->img.h,
                          d->cache, d->raster, &v);
         ch[c].v = buf[c];
         ch[c].vmin = d->vmin;
         ch[c].vmax = d->vmax;
     }
-    sc_render_ternary(&a->img, ch, base);
+    rv_render_ternary(&a->img, ch, base);
 }
 
 /* Every shown dataset, bottom to top, each through its own colours, each
@@ -2787,7 +2787,7 @@ static void render_ternary(sc_app *a, const sc_render_opts *base)
  *
  * Transparency is the NaN discipline doing a second job: outside a layer,
  * nodata within it, and tiles still loading are all NaN from
- * sc_render_values, and a pixel this layer has nothing to say about is
+ * rv_render_values, and a pixel this layer has nothing to say about is
  * left saying whatever the layers below said.  Nodata-as-transparent is a
  * choice, and the right one here -- overlapping surveys are stacked to see
  * data wherever any of them has some, and an opaque hole in the top survey
@@ -2795,7 +2795,7 @@ static void render_ternary(sc_app *a, const sc_render_opts *base)
  *
  * One value buffer, reused per layer, so the cost is one resample and one
  * colour pass per shown layer and no memory that scales with the count. */
-static void render_stack(sc_app *a, const sc_render_opts *base)
+static void render_stack(rv_app *a, const rv_render_opts *base)
 {
     size_t n = (size_t)a->img.w * a->img.h, k;
     int    i;
@@ -2811,37 +2811,37 @@ static void render_stack(sc_app *a, const sc_render_opts *base)
     }
 
     for (i = 0; i < a->nds; i++) {
-        const sc_dataset *d = &a->ds[i];
-        sc_view v = a->view;
+        const rv_dataset *d = &a->ds[i];
+        rv_view v = a->view;
 
         if (!d->shown) continue;
         relink(&v, a->raster, d->raster);
 
-        if (sc_raster_vector(d->raster)) {
-            sc_render_opts o = *base;
+        if (rv_raster_vector(d->raster)) {
+            rv_render_opts o = *base;
 
             o.cmap = d->cmap;
             o.vmin = d->vmin;
             o.vmax = d->vmax;
             o.invert = d->invert;
-            o.tf = d->dist == SC_DIST_LINEAR ? NULL : d->tf;
-            sc_render_vector(&a->img, d->raster, &v, &o, 0, a->img.w - 1);
+            o.tf = d->dist == RV_DIST_LINEAR ? NULL : d->tf;
+            rv_render_vector(&a->img, d->raster, &v, &o, 0, a->img.w - 1);
             continue;
         }
 
         memset(a->dcov, 0, n);
-        sc_render_values(a->dbuf, a->dcov, a->img.w, a->img.h,
+        rv_render_values(a->dbuf, a->dcov, a->img.w, a->img.h,
                          d->cache, d->raster, &v);
         {
             double span = d->vmax - d->vmin;
-            double norm = span != 0.0 ? (SC_CMAP_SIZE - 1) / span : 0.0;
-            const uint8_t *tf = d->dist == SC_DIST_LINEAR ? NULL : d->tf;
+            double norm = span != 0.0 ? (RV_CMAP_SIZE - 1) / span : 0.0;
+            const uint8_t *tf = d->dist == RV_DIST_LINEAR ? NULL : d->tf;
 
             for (k = 0; k < n; k++) {
                 float val = a->dbuf[k];
 
                 if (!(val == val)) continue;         /* nothing to say here */
-                sc_render_colour(a->img.rgb + k * 3, d->cmap, (double)val,
+                rv_render_colour(a->img.rgb + k * 3, d->cmap, (double)val,
                                  d->vmin, norm, d->invert, tf);
                 a->img.have[k] = 1;
             }
@@ -2854,23 +2854,23 @@ static void render_stack(sc_app *a, const sc_render_opts *base)
    in hillshade.c, with the units reasoning beside it, because it is the same
    question for anything that shades a raster and it wanted a test of its
    own. */
-static void shade_light(const sc_app *a, sc_light *L, char *unit, int unitsz)
+static void shade_light(const rv_app *a, rv_light *L, char *unit, int unitsz)
 {
     L->azimuth = a->shade_az;
     L->altitude = a->shade_alt;
     L->z = 1.0;
-    sc_hillshade_geometry(L, &a->raster->gt, a->raster->crs, &a->view,
-                          sc_view_level(&a->view, a->raster->nlevels),
+    rv_hillshade_geometry(L, &a->raster->gt, a->raster->crs, &a->view,
+                          rv_view_level(&a->view, a->raster->nlevels),
                           unit, unitsz);
 }
 
 /* Where the samples are in the frame that has just been drawn.  The same
    call render_core makes for the same image and view, so the shade is
    differenced across exactly the blocks the colours were painted in. */
-static void shade_lattice(const sc_app *a, sc_lattice *lat)
+static void shade_lattice(const rv_app *a, rv_lattice *lat)
 {
-    sc_render_pixel_origin(&a->view,
-                           sc_view_level(&a->view, a->raster->nlevels),
+    rv_render_pixel_origin(&a->view,
+                           rv_view_level(&a->view, a->raster->nlevels),
                            a->img.w, a->img.h,
                            &lat->ox, &lat->oy, &lat->step_x, &lat->step_y);
 }
@@ -2879,7 +2879,7 @@ static void shade_lattice(const sc_app *a, sc_lattice *lat)
    compose their pixels out of two and three datasets and there is no single
    surface to light, so both leave the shading off -- and nothing may claim
    otherwise. */
-int shade_applies(const sc_app *a)
+int shade_applies(const rv_app *a)
 {
     if (!a->shade) return 0;
     if (a->ternary && a->nds > 2) return 0;
@@ -2891,9 +2891,9 @@ int shade_applies(const sc_app *a)
 /* What the status line says the shading is doing.  Here because shade_light
    is what knows, and because the exaggeration in use is a number the program
    chose and therefore a number it has to show. */
-static void shade_text(const sc_app *a, char *out, int outsz)
+static void shade_text(const rv_app *a, char *out, int outsz)
 {
-    sc_light L;
+    rv_light L;
     char     unit[96];
 
     if (!shade_applies(a)) { out[0] = 0; return; }
@@ -2930,11 +2930,11 @@ static void shade_text(const sc_app *a, char *out, int outsz)
  * a value -- outside the raster, nodata, still loading -- keeps the colour it
  * was given.  A hole in the data is not a plain and must not be lit as one;
  * the shade for those pixels is NaN and neither pass touches them. */
-static void apply_shade(sc_app *a, const float *vals)
+static void apply_shade(rv_app *a, const float *vals)
 {
     size_t     n = (size_t)a->img.w * a->img.h;
-    sc_light   L;
-    sc_lattice lat;
+    rv_light   L;
+    rv_lattice lat;
     char       unit[96];
     int        level;
 
@@ -2942,7 +2942,7 @@ static void apply_shade(sc_app *a, const float *vals)
     ensure_shade(a, n);
     shade_light(a, &L, unit, sizeof unit);
     shade_lattice(a, &lat);
-    level = sc_view_level(&a->view, a->raster->nlevels);
+    level = rv_view_level(&a->view, a->raster->nlevels);
 
     if (a->shade_z > 0.0) {
         L.z = a->shade_z;
@@ -2954,21 +2954,21 @@ static void apply_shade(sc_app *a, const float *vals)
            data does not; never recomputing would flatten it to nothing on the
            way out, because a coarser surface really is gentler. */
         if (!(a->shade_z_used > 0.0) || a->shade_z_level != level) {
-            a->shade_z_used = sc_hillshade_auto_z(vals, a->img.w, a->img.h,
+            a->shade_z_used = rv_hillshade_auto_z(vals, a->img.w, a->img.h,
                                                   &lat, &L, 90.0);
             a->shade_z_level = level;
         }
         L.z = a->shade_z_used;
     }
 
-    sc_hillshade_buffer(a->shbuf, vals, a->img.w, a->img.h, &lat, &L);
-    if (a->shade == SC_SHADE_GREY) sc_hillshade_grey(&a->img, a->shbuf);
-    else                           sc_hillshade_blend(&a->img, a->shbuf);
+    rv_hillshade_buffer(a->shbuf, vals, a->img.w, a->img.h, &lat, &L);
+    if (a->shade == RV_SHADE_GREY) rv_hillshade_grey(&a->img, a->shbuf);
+    else                           rv_hillshade_blend(&a->img, a->shbuf);
 }
 
-void sc_app_render(sc_app *a)
+void rv_app_render(rv_app *a)
 {
-    sc_render_opts o;
+    rv_render_opts o;
     int have_values = 0;
 
     render_opts(a, &o);
@@ -2978,12 +2978,12 @@ void sc_app_render(sc_app *a)
            contour of one of them drawn over a picture of all three would be
            a line nobody could attribute.  The grid is geometry and applies
            to any picture at all. */
-        if (a->border) sc_render_outline(&a->img, EDGE_RGB);
+        if (a->border) rv_render_outline(&a->img, EDGE_RGB);
         draw_marks(a, NULL);
         draw_overlays(a, &o);
         draw_region(a);
-        sc_render_prefetch(a->cache, a->raster, &a->view);
-        a->pending = sc_cache_pending(a->cache);
+        rv_render_prefetch(a->cache, a->raster, &a->view);
+        a->pending = rv_cache_pending(a->cache);
         return;
     }
     if (a->stack && a->nds > 1) {
@@ -2992,30 +2992,30 @@ void sc_app_render(sc_app *a)
            the profile, the colour bar and the readout all answer for the
            active layer, which is what the status line names.  Contours are
            passed nothing: n layers are n surfaces, ternary's rule again. */
-        if (a->border) sc_render_outline(&a->img, EDGE_RGB);
+        if (a->border) rv_render_outline(&a->img, EDGE_RGB);
         draw_marks(a, NULL);
         draw_overlays(a, &o);
         draw_histogram(a);
         draw_region(a);
         draw_profile(a);
-        sc_render_prefetch(a->cache, a->raster, &a->view);
-        a->pending = sc_cache_pending(a->cache);
+        rv_render_prefetch(a->cache, a->raster, &a->view);
+        a->pending = rv_cache_pending(a->cache);
         return;
     }
     if (a->diff && a->nds > 1) {
         render_diff(a);
-        sc_render_from_values(&a->img, a->dbuf, a->dcov, &o);
+        rv_render_from_values(&a->img, a->dbuf, a->dcov, &o);
         /* The difference is already a value per framebuffer pixel, so
            shading it costs nothing beyond the light itself. */
         if (shade_applies(a)) apply_shade(a, a->dbuf);
-        if (a->border) sc_render_outline(&a->img, EDGE_RGB);
+        if (a->border) rv_render_outline(&a->img, EDGE_RGB);
         draw_marks(a, a->dbuf);
         draw_overlays(a, &o);
         draw_histogram(a);
         draw_region(a);
         draw_profile(a);
-        sc_render_prefetch(a->cache, a->raster, &a->view);
-        a->pending = sc_cache_pending(a->cache);
+        rv_render_prefetch(a->cache, a->raster, &a->view);
+        a->pending = rv_cache_pending(a->cache);
         return;
     }
     if (a->swipe && a->nds > 1) {
@@ -3028,11 +3028,11 @@ void sc_app_render(sc_app *a)
         /* Each side clipped to its own columns.  A renderer that walks the
            data rather than the pixels cannot be held to a half of the window
            by its loop bounds, so it is told which columns it owns. */
-        if (sc_raster_vector(a->ds[a->cur].raster))
-            sc_render_vector(&a->img, a->ds[a->cur].raster, &a->view, &o,
+        if (rv_raster_vector(a->ds[a->cur].raster))
+            rv_render_vector(&a->img, a->ds[a->cur].raster, &a->view, &o,
                              0, split - 1);
-        if (sc_raster_vector(a->ds[swipe_other(a)].raster))
-            sc_render_vector(&a->img, a->ds[swipe_other(a)].raster, &a->view,
+        if (rv_raster_vector(a->ds[swipe_other(a)].raster))
+            rv_render_vector(&a->img, a->ds[swipe_other(a)].raster, &a->view,
                              &o, split, a->img.w - 1);
         /* A line, so the join is a comparison rather than a coincidence.
          *
@@ -3054,15 +3054,15 @@ void sc_app_render(sc_app *a)
            The grid still applies; contours would need saying which side
            they belong to, and there is nowhere to say it. */
     } else {
-        sc_render(&a->img, a->cache, a->raster, &a->view, &o);
-        /* Points and lines over the background sc_render just laid down -- a
+        rv_render(&a->img, a->cache, a->raster, &a->view, &o);
+        /* Points and lines over the background rv_render just laid down -- a
            vector dataset's read_tile answers NaN everywhere, so that
            background is the whole of what it produced.  Drawn here rather
            than instead of it because the outline, the marks, the grid and the
            region all read a->img afterwards, and none of them has to know
            which kind of dataset this is. */
-        if (sc_raster_vector(a->raster))
-            sc_render_vector(&a->img, a->raster, &a->view, &o,
+        if (rv_raster_vector(a->raster))
+            rv_render_vector(&a->img, a->raster, &a->view, &o,
                              0, a->img.w - 1);
         /* One resampling pass, however many things want the values.  The
            hillshade wanted them first and paid for the buffer; contours are
@@ -3075,7 +3075,7 @@ void sc_app_render(sc_app *a)
                measured, and inside the frame budget -- where the alternative
                was a third copy of the innermost loop in the program. */
             ensure_shade(a, (size_t)a->img.w * a->img.h);
-            sc_render_values(a->vbuf, NULL, a->img.w, a->img.h, a->cache,
+            rv_render_values(a->vbuf, NULL, a->img.w, a->img.h, a->cache,
                              a->raster, &a->view);
             if (shade_applies(a)) apply_shade(a, a->vbuf);
             have_values = 1;
@@ -3093,27 +3093,27 @@ void sc_app_render(sc_app *a)
      * The switch is left alone rather than turned off, so `:border?` still
      * answers for the setting the user chose and a raster opened in the
      * same buffer still gets its line. */
-    if (a->border && !sc_raster_vector(a->raster))
-        sc_render_outline(&a->img, EDGE_RGB);
+    if (a->border && !rv_raster_vector(a->raster))
+        rv_render_outline(&a->img, EDGE_RGB);
     draw_marks(a, have_values ? a->vbuf : NULL);
     draw_overlays(a, &o);
     draw_histogram(a);
     draw_region(a);
     draw_profile(a);
-    sc_render_prefetch(a->cache, a->raster, &a->view);
-    a->pending = sc_cache_pending(a->cache);
+    rv_render_prefetch(a->cache, a->raster, &a->view);
+    a->pending = rv_cache_pending(a->cache);
     /* And what the selection measures, from the tiles this frame just used.
        See region_measure in app/internal.h for what it was measuring
        before. */
-    if (SC_SELECTING(a)) region_measure(a);
+    if (RV_SELECTING(a)) region_measure(a);
 }
 
 /* --------------------------------------------------------------- export */
 
-int sc_app_write_png(sc_app *a, const char *path, char *err, int errsz)
+int rv_app_write_png(rv_app *a, const char *path, char *err, int errsz)
 {
-    sc_buf   png;
-    sc_file *f;
+    rv_buf   png;
+    rv_file *f;
     int      ok;
 
     if (!path || !*path) {
@@ -3166,9 +3166,9 @@ int sc_app_write_png(sc_app *a, const char *path, char *err, int errsz)
            was asked for -- and a file has no next frame to put it right,
            which is the same reason the drain and the second render below are
            here. */
-        sc_image_resize(&a->img, a->view.w, a->view.h);
-        sc_cache_drain(a->cache);
-        sc_app_render(a);
+        rv_image_resize(&a->img, a->view.w, a->view.h);
+        rv_cache_drain(a->cache);
+        rv_app_render(a);
 
         /* Until two renders running agree, rather than until nothing is
            outstanding.  "Nothing outstanding" was tried first and did not
@@ -3182,8 +3182,8 @@ int sc_app_write_png(sc_app *a, const char *path, char *err, int errsz)
         if (prev) {
             for (spin = 0; spin < 8; spin++) {
                 memcpy(prev, a->img.rgb, n);
-                sc_cache_drain(a->cache);
-                sc_app_render(a);
+                rv_cache_drain(a->cache);
+                rv_app_render(a);
                 if (memcmp(prev, a->img.rgb, n) == 0) break;
             }
             /* Ran out of tries.  Two renders never agreed, which means the
@@ -3194,7 +3194,7 @@ int sc_app_write_png(sc_app *a, const char *path, char *err, int errsz)
                and is identical every run. */
             if (spin >= 8) {
                 a->render_unsettled = 1;
-                sc_log("render: still changing after %d passes -- the cache "
+                rv_log("render: still changing after %d passes -- the cache "
                        "cannot hold this view", spin);
             }
             free(prev);
@@ -3202,9 +3202,9 @@ int sc_app_write_png(sc_app *a, const char *path, char *err, int errsz)
     }
 
     memset(&png, 0, sizeof png);
-    sc_png_encode_compressed(&png, a->img.rgb, a->img.w, a->img.h);
+    rv_png_encode_compressed(&png, a->img.rgb, a->img.w, a->img.h);
 
-    f = sc_file_create(path);
+    f = rv_file_create(path);
     if (!f) {
         /* With the reason, the way opening one has said it for a long time.
            "cannot write X" on its own leaves the reader to guess between a
@@ -3213,20 +3213,20 @@ int sc_app_write_png(sc_app *a, const char *path, char *err, int errsz)
            well -- a path from the wrong side of the boundary. */
         char why[200];
 
-        sc_file_why(path, why, (int)sizeof why);
+        rv_file_why(path, why, (int)sizeof why);
         snprintf(err, (size_t)errsz, "cannot write %s: %s", path, why);
-        sc_buf_free(&png);
+        rv_buf_free(&png);
         return -1;
     }
-    ok = sc_file_pwrite(f, png.data, png.len, 0);
-    sc_file_close(f);
-    sc_buf_free(&png);
+    ok = rv_file_pwrite(f, png.data, png.len, 0);
+    rv_file_close(f);
+    rv_buf_free(&png);
     if (ok != 0) {
         /* The file was created and the bytes would not go into it, which is
            a different story: a full disk, a disconnected share, a quota. */
         char why[200];
 
-        sc_file_why(path, why, (int)sizeof why);
+        rv_file_why(path, why, (int)sizeof why);
         snprintf(err, (size_t)errsz, "wrote nothing to %s: %s", path, why);
         return -1;
     }

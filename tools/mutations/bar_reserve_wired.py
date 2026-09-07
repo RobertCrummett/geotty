@@ -1,6 +1,6 @@
 """draw.c -- the reservation is decided here, and only while the bar is there.
 
-sc_draw_grid takes a number of reserved rows and keeps out of them; this file
+rv_draw_grid takes a number of reserved rows and keeps out of them; this file
 is what works out the number.  Both halves are the fix.  Passing nothing puts
 the fragment back with the render layer still correct, and passing the rows
 whether or not a bar is coming throws away every low label on a picture that
@@ -17,7 +17,7 @@ sites need it, and the test will say so.
 SOURCE = 'src/app/draw.c'
 MUTATIONS = [
     ('nothing reserved, so the label lands in the bar again',
-     '                             ? sc_render_colorbar_rows(&a->img, 1) : 0;',
+     '                             ? rv_render_colorbar_rows(&a->img, 1) : 0;',
      '                             ? 0 : 0;'),
 
     ('reserved whether or not a bar is coming',

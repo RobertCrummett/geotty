@@ -92,7 +92,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$CLASS = "scintilla-shot"
+$CLASS = "rv-shot"
 $minttyBat = $null
 
 # Settle where the picture goes before anything else happens.  Getting this
@@ -283,13 +283,13 @@ if ($Terminal -eq "wezterm") {
     # instead of concatenating them -- so every mintty capture began with
     #
     #     The filename, directory name, or volume label syntax is incorrect.
-    #     'C:\Users\...\scintilla' is not recognized as an internal or ...
+    #     'C:\Users\...\rv' is not recognized as an internal or ...
     #
     # and nobody noticed for a dozen photographs, because the program being
     # photographed drew over the top of it.  The cd was failing harmlessly
     # only because mintty inherits this script's working directory anyway,
     # which is exactly the kind of luck that stops being luck later.
-    $minttyBat = Join-Path $env:TEMP "scintilla-shot-$PID.bat"
+    $minttyBat = Join-Path $env:TEMP "rv-shot-$PID.bat"
     $cwd = (Get-Location).Path
     $bat = @()
     $bat += "@echo off"

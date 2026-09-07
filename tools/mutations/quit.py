@@ -8,12 +8,12 @@ the file and is not it.
 SOURCE = 'src/app/app.c'
 MUTATIONS = [
     ('quit stops asking',
-     '        if (!a->cmd_bang && sc_session_dirty(a)) {',
+     '        if (!a->cmd_bang && rv_session_dirty(a)) {',
      '        if (0) {'),
 
     ('a failing session line shrugged past',
      '''    for (c = 0; c < cfg->nsession_cmds; c++)
-        if (sc_app_command(a, cfg->session_cmds[c]) != 0) {''',
+        if (rv_app_command(a, cfg->session_cmds[c]) != 0) {''',
      '''    for (c = 0; c < cfg->nsession_cmds; c++)
-        if (sc_app_command(a, cfg->session_cmds[c]) < -1) {'''),
+        if (rv_app_command(a, cfg->session_cmds[c]) < -1) {'''),
 ]

@@ -72,15 +72,15 @@
 #include "util/png.h"
 
 typedef struct {
-    sc_gfx base;
-    sc_buf png;         /* the encoded frame, reused between frames */
+    rv_gfx base;
+    rv_buf png;         /* the encoded frame, reused between frames */
     char  *b64;
     size_t b64_cap;
     int    cols, rows;  /* the cell box the last viewport asked for */
     int    paletted;    /* what the last frame used: -1 nothing yet */
 } iterm;
 
-static void iterm_viewport(sc_gfx *g, int cols, int rows, int *w, int *h)
+static void iterm_viewport(rv_gfx *g, int cols, int rows, int *w, int *h)
 {
     iterm *t = (iterm *)g;
 
@@ -90,7 +90,7 @@ static void iterm_viewport(sc_gfx *g, int cols, int rows, int *w, int *h)
     *h = rows * (g->cell_h > 0 ? g->cell_h : 1);
 }
 
-static void iterm_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb, int w, int h)
+static void iterm_draw(rv_gfx *g, rv_buf *out, const uint8_t *rgb, int w, int h)
 {
     iterm *t = (iterm *)g;
     size_t enc;
@@ -99,31 +99,31 @@ static void iterm_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb, int w, int h)
        colours, so it nearly always fits one, and then it is a byte a pixel
        instead of three.  Falls back to truecolour when it does not fit --
        which costs one pass over the frame and no correctness. */
-    sc_buf_clear(&t->png);
-    sc_buf_reserve(&t->png, sc_png_paletted_size(w, h));
-    if (sc_png_encode_paletted(&t->png, rgb, w, h) == 0) {
-        if (t->paletted != 1) sc_log("iterm: palette png, %dx%d", w, h);
+    rv_buf_clear(&t->png);
+    rv_buf_reserve(&t->png, rv_png_paletted_size(w, h));
+    if (rv_png_encode_paletted(&t->png, rgb, w, h) == 0) {
+        if (t->paletted != 1) rv_log("iterm: palette png, %dx%d", w, h);
         t->paletted = 1;
     } else {
         /* Worth saying once, and only when it changes: a frame that stops
            fitting a palette costs three times the bytes and about twice the
            milliseconds, and that is otherwise an unexplained slowdown. */
         if (t->paletted != 0)
-            sc_log("iterm: over 256 colours, truecolour png, %dx%d", w, h);
+            rv_log("iterm: over 256 colours, truecolour png, %dx%d", w, h);
         t->paletted = 0;
-        sc_buf_clear(&t->png);
-        sc_buf_reserve(&t->png, sc_png_size(w, h));
-        sc_png_encode(&t->png, rgb, w, h);
+        rv_buf_clear(&t->png);
+        rv_buf_reserve(&t->png, rv_png_size(w, h));
+        rv_png_encode(&t->png, rgb, w, h);
     }
 
-    if (sc_base64_len(t->png.len) > t->b64_cap) {
-        t->b64_cap = sc_base64_len(t->png.len);
-        t->b64 = sc_xrealloc(t->b64, t->b64_cap);
+    if (rv_base64_len(t->png.len) > t->b64_cap) {
+        t->b64_cap = rv_base64_len(t->png.len);
+        t->b64 = rv_xrealloc(t->b64, t->b64_cap);
     }
-    enc = sc_base64_encode((const uint8_t *)t->png.data, t->png.len, t->b64);
+    enc = rv_base64_encode((const uint8_t *)t->png.data, t->png.len, t->b64);
 
-    sc_buf_reserve(out, enc + 128);
-    sc_gfx_show_cursor(out);
+    rv_buf_reserve(out, enc + 128);
+    rv_gfx_show_cursor(out);
     /* The size is given in cells.  A bare number is cells in this protocol and
        Npx is pixels; both were measured against a ruler of known length in the
        same frame, and they land identically, so this is a choice between two
@@ -134,32 +134,32 @@ static void iterm_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb, int w, int h)
        short of the cells it is meant to cover.  The frame's own dimensions
        still decide the detail, and preserveAspectRatio=0 makes the two meet
        exactly. */
-    sc_buf_printf(out, "\x1b]1337;File=inline=1;width=%d;height=%d;"
+    rv_buf_printf(out, "\x1b]1337;File=inline=1;width=%d;height=%d;"
                        "preserveAspectRatio=0;doNotMoveCursor=1;size=%zu:",
                   t->cols > 0 ? t->cols : 1, t->rows > 0 ? t->rows : 1,
                   t->png.len);
-    sc_buf_append(out, t->b64, enc);
-    sc_buf_append(out, "\x07", 1);      /* BEL: the form iTerm2 documents */
-    sc_gfx_hide_cursor(out);
+    rv_buf_append(out, t->b64, enc);
+    rv_buf_append(out, "\x07", 1);      /* BEL: the form iTerm2 documents */
+    rv_gfx_hide_cursor(out);
 }
 
-static void iterm_clear(sc_gfx *g, sc_buf *out)
+static void iterm_clear(rv_gfx *g, rv_buf *out)
 {
-    SC_UNUSED(g);
-    sc_buf_puts(out, "\x1b[0m\x1b[2J");
+    RV_UNUSED(g);
+    rv_buf_puts(out, "\x1b[0m\x1b[2J");
 }
 
-static void iterm_destroy(sc_gfx *g)
+static void iterm_destroy(rv_gfx *g)
 {
     iterm *t = (iterm *)g;
-    sc_buf_free(&t->png);
+    rv_buf_free(&t->png);
     free(t->b64);
     free(t);
 }
 
-sc_gfx *sc_gfx_iterm_create(void)
+rv_gfx *rv_gfx_iterm_create(void)
 {
-    iterm *t = sc_xcalloc(1, sizeof *t);
+    iterm *t = rv_xcalloc(1, sizeof *t);
 
     t->base.name = "iterm";
     /* width and height are given in cells below, so the terminal fits

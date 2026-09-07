@@ -33,14 +33,14 @@ static const char LEAVE_SEQ[] =
     "\x1b[0m"
     "\x1b[?1049l";
 
-const char *sc_term_enter_sequence(void) { return ENTER_SEQ; }
-const char *sc_term_leave_sequence(void) { return LEAVE_SEQ; }
+const char *rv_term_enter_sequence(void) { return ENTER_SEQ; }
+const char *rv_term_leave_sequence(void) { return LEAVE_SEQ; }
 
-static void raw_write(const char *s, size_t n) { sc_console_write(s, n); }
+static void raw_write(const char *s, size_t n) { rv_console_write(s, n); }
 
-static void cleanup_hook(void) { raw_write(LEAVE_SEQ, sizeof LEAVE_SEQ - 1); sc_console_restore(); }
+static void cleanup_hook(void) { raw_write(LEAVE_SEQ, sizeof LEAVE_SEQ - 1); rv_console_restore(); }
 
-void sc_term_defaults(sc_term *t)
+void rv_term_defaults(rv_term *t)
 {
     t->cols = 80;
     t->rows = 24;
@@ -49,80 +49,80 @@ void sc_term_defaults(sc_term *t)
     t->cell_h = FALLBACK_CELL_H;
 }
 
-int sc_term_init(sc_term *t)
+int rv_term_init(rv_term *t)
 {
-    if (sc_console_init() != 0) return -1;
-    sc_term_defaults(t);
-    sc_console_size(&t->cols, &t->rows);
+    if (rv_console_init() != 0) return -1;
+    rv_term_defaults(t);
+    rv_console_size(&t->cols, &t->rows);
     raw_write(ENTER_SEQ, sizeof ENTER_SEQ - 1);
-    sc_fatal_set_cleanup(cleanup_hook);
+    rv_fatal_set_cleanup(cleanup_hook);
     /* The same cleanup for the ways the console is taken away rather than
        left: closing the window, Ctrl-Break, a logoff.  Without it the shell
        that comes back is in raw mode with the cursor hidden. */
-    sc_console_on_interrupt(cleanup_hook);
+    rv_console_on_interrupt(cleanup_hook);
     return 0;
 }
 
-void sc_term_shutdown(sc_term *t)
+void rv_term_shutdown(rv_term *t)
 {
-    SC_UNUSED(t);
-    sc_fatal_set_cleanup(NULL);
-    sc_console_on_interrupt(NULL);
+    RV_UNUSED(t);
+    rv_fatal_set_cleanup(NULL);
+    rv_console_on_interrupt(NULL);
     raw_write(LEAVE_SEQ, sizeof LEAVE_SEQ - 1);
-    sc_console_restore();
+    rv_console_restore();
 }
 
-int sc_term_poll_size(sc_term *t)
+int rv_term_poll_size(rv_term *t)
 {
     int cols, rows;
 
-    sc_console_size(&cols, &rows);
+    rv_console_size(&cols, &rows);
     if (cols == t->cols && rows == t->rows) return 0;
     t->cols = cols;
     t->rows = rows;
     /* The pixel size is stale now; ask again and keep the old cell size in
        the meantime so the next frame is still roughly right. */
-    sc_term_query_pixel_size();
+    rv_term_query_pixel_size();
     return 1;
 }
 
-void sc_term_query_pixel_size(void)
+void rv_term_query_pixel_size(void)
 {
     static const char q[] = "\x1b[14t";
-    sc_log("asking for the text area in pixels");
+    rv_log("asking for the text area in pixels");
     raw_write(q, sizeof q - 1);
 }
 
-void sc_term_force_cell(sc_term *t, int cell_w, int cell_h)
+void rv_term_force_cell(rv_term *t, int cell_w, int cell_h)
 {
     if (cell_w < 2 || cell_h < 2) return;
     t->cell_w = cell_w;
     t->cell_h = cell_h;
     t->cell_forced = 1;
-    sc_log("cell size forced to %dx%d", cell_w, cell_h);
+    rv_log("cell size forced to %dx%d", cell_w, cell_h);
 }
 
-int sc_term_cell_forced(const sc_term *t) { return t->cell_forced; }
+int rv_term_cell_forced(const rv_term *t) { return t->cell_forced; }
 
-int sc_term_set_pixel_size(sc_term *t, int px_w, int px_h)
+int rv_term_set_pixel_size(rv_term *t, int px_w, int px_h)
 {
     int cw, ch;
 
     if (t->cell_forced) return 0;    /* the caller knows better */
 
     if (px_w <= 0 || px_h <= 0 || t->cols <= 0 || t->rows <= 0) {
-        sc_log("pixelsize rejected: %dx%d px over %dx%d cells",
+        rv_log("pixelsize rejected: %dx%d px over %dx%d cells",
                px_w, px_h, t->cols, t->rows);
         return 0;
     }
     cw = px_w / t->cols;
     ch = px_h / t->rows;
     if (cw < 2 || ch < 2) {
-        sc_log("pixelsize rejected: %dx%d px over %dx%d cells is cell %dx%d",
+        rv_log("pixelsize rejected: %dx%d px over %dx%d cells is cell %dx%d",
                px_w, px_h, t->cols, t->rows, cw, ch);
         return 0;
     }
-    sc_log("pixelsize accepted: %dx%d px over %dx%d cells -> cell %dx%d",
+    rv_log("pixelsize accepted: %dx%d px over %dx%d cells -> cell %dx%d",
            px_w, px_h, t->cols, t->rows, cw, ch);
     t->px_w = px_w;
     t->px_h = px_h;
@@ -132,63 +132,63 @@ int sc_term_set_pixel_size(sc_term *t, int px_w, int px_h)
     return 1;
 }
 
-void sc_term_probe(sc_term *t, sc_term_caps *caps, int timeout_ms)
+void rv_term_probe(rv_term *t, rv_term_caps *caps, int timeout_ms)
 {
-    sc_buf    q;
-    sc_input  in;
+    rv_buf    q;
+    rv_input  in;
     uint64_t  deadline, sent;
     int       done = 0;
 
     memset(caps, 0, sizeof *caps);
     memset(&q, 0, sizeof q);
-    sc_input_init(&in);
+    rv_input_init(&in);
 
     /* XTVERSION, before the pixel query: both are answered by the terminal
        rather than by ConPTY, so this reply arrives in the same breath as the
        pixel size and is in hand before the probe stops on "both answers in".
        A terminal that does not implement it ignores it silently -- measured
        in Windows Terminal, which answers the fence and not this. */
-    sc_buf_puts(&q, "\x1b[>0q");        /* XTVERSION: name yourself */
-    sc_buf_puts(&q, "\x1b[14t");        /* text area in pixels */
-    sc_buf_puts(&q, "\x1b[c");          /* DA1: the backstop   */
-    sc_log("probe: asking, %dx%d cells, timeout %d ms",
+    rv_buf_puts(&q, "\x1b[>0q");        /* XTVERSION: name yourself */
+    rv_buf_puts(&q, "\x1b[14t");        /* text area in pixels */
+    rv_buf_puts(&q, "\x1b[c");          /* DA1: the backstop   */
+    rv_log("probe: asking, %dx%d cells, timeout %d ms",
            t->cols, t->rows, timeout_ms);
-    sc_term_flush(&q);
-    sc_buf_free(&q);
+    rv_term_flush(&q);
+    rv_buf_free(&q);
 
-    sent = sc_time_ns();
+    sent = rv_time_ns();
     deadline = sent + (uint64_t)timeout_ms * 1000000ull;
     while (!done) {
         char bytes[256];
-        sc_input_event ev;
-        uint64_t now = sc_time_ns();
+        rv_input_event ev;
+        uint64_t now = rv_time_ns();
         int n;
 
         if (now >= deadline) {
-            sc_log("probe: no more replies, gave up after %d ms", timeout_ms);
+            rv_log("probe: no more replies, gave up after %d ms", timeout_ms);
             break;
         }
-        n = sc_console_read(bytes, sizeof bytes,
+        n = rv_console_read(bytes, sizeof bytes,
                             (int)((deadline - now) / 1000000ull) + 1);
         if (n <= 0) continue;
-        sc_input_feed(&in, bytes, n);
-        while (sc_input_next(&in, &ev)) {
-            if (ev.kind == SC_EV_NAME) {
-                sc_log("probe: name after %.1f ms",
-                       (double)(sc_time_ns() - sent) / 1e6);
+        rv_input_feed(&in, bytes, n);
+        while (rv_input_next(&in, &ev)) {
+            if (ev.kind == RV_EV_NAME) {
+                rv_log("probe: name after %.1f ms",
+                       (double)(rv_time_ns() - sent) / 1e6);
                 snprintf(caps->name, sizeof caps->name, "%s", ev.text);
                 caps->answered = 1;
-                sc_log("probe: terminal names itself %s", caps->name);
-            } else if (ev.kind == SC_EV_PIXELSIZE) {
-                sc_log("probe: pixel size after %.1f ms",
-                       (double)(sc_time_ns() - sent) / 1e6);
-                if (sc_time_ns() - sent < 5000000ull) caps->px_local = 1;
+                rv_log("probe: terminal names itself %s", caps->name);
+            } else if (ev.kind == RV_EV_PIXELSIZE) {
+                rv_log("probe: pixel size after %.1f ms",
+                       (double)(rv_time_ns() - sent) / 1e6);
+                if (rv_time_ns() - sent < 5000000ull) caps->px_local = 1;
                 caps->px_w = ev.px_w;
                 caps->px_h = ev.px_h;
-                sc_term_set_pixel_size(t, ev.px_w, ev.px_h);
-            } else if (ev.kind == SC_EV_DA) {
-                sc_log("probe: DA1 after %.1f ms, sixel=%d",
-                       (double)(sc_time_ns() - sent) / 1e6, ev.ok);
+                rv_term_set_pixel_size(t, ev.px_w, ev.px_h);
+            } else if (ev.kind == RV_EV_DA) {
+                rv_log("probe: DA1 after %.1f ms, sixel=%d",
+                       (double)(rv_time_ns() - sent) / 1e6, ev.ok);
                 caps->answered = 1;
                 caps->sixel = ev.ok;
                 /* A terminal that answers DA1 and nothing else must not cost
@@ -215,20 +215,20 @@ void sc_term_probe(sc_term *t, sc_term_caps *caps, int timeout_ms)
                  * Where the DA1 did travel, its round trip is a measurement
                  * of the link, and three times it is a fair allowance for
                  * replies that were sent before it. */
-                if (sc_time_ns() - sent < 5000000ull) caps->da_local = 1;
+                if (rv_time_ns() - sent < 5000000ull) caps->da_local = 1;
                 if (!caps->px_w) {
-                    uint64_t rtt = sc_time_ns() - sent;
+                    uint64_t rtt = rv_time_ns() - sent;
                     uint64_t grace;
 
                     if (rtt < 5000000ull) {         /* under 5 ms: not real */
-                        sc_log("probe: DA1 came back in %.1f ms, so it was "
+                        rv_log("probe: DA1 came back in %.1f ms, so it was "
                                "answered locally -- keeping the full budget "
                                "for the terminal's own replies",
                                (double)rtt / 1e6);
                     } else {
-                        grace = sc_time_ns() + 3 * rtt;
-                        if (grace < sc_time_ns() + 120000000ull)
-                            grace = sc_time_ns() + 120000000ull;
+                        grace = rv_time_ns() + 3 * rtt;
+                        if (grace < rv_time_ns() + 120000000ull)
+                            grace = rv_time_ns() + 120000000ull;
                         if (grace < deadline) deadline = grace;
                     }
                 }
@@ -242,7 +242,7 @@ void sc_term_probe(sc_term *t, sc_term_caps *caps, int timeout_ms)
                DA1 therefore threw away the cell size, and every first frame
                was drawn against the fallback guess. */
             if (caps->answered && caps->px_w) {
-                sc_log("probe: both answers in");
+                rv_log("probe: both answers in");
                 done = 1;
                 break;
             }
@@ -250,16 +250,16 @@ void sc_term_probe(sc_term *t, sc_term_caps *caps, int timeout_ms)
     }
 }
 
-void sc_term_flush(sc_buf *b)
+void rv_term_flush(rv_buf *b)
 {
     if (b->len) raw_write(b->data, b->len);
-    sc_buf_clear(b);
+    rv_buf_clear(b);
 }
 
-void sc_term_home(sc_buf *b)       { sc_buf_puts(b, "\x1b[H"); }
-void sc_term_clear(sc_buf *b)      { sc_buf_puts(b, "\x1b[2J"); }
-void sc_term_clear_line(sc_buf *b) { sc_buf_puts(b, "\x1b[K"); }
-void sc_term_reset_style(sc_buf *b){ sc_buf_puts(b, "\x1b[0m"); }
+void rv_term_home(rv_buf *b)       { rv_buf_puts(b, "\x1b[H"); }
+void rv_term_clear(rv_buf *b)      { rv_buf_puts(b, "\x1b[2J"); }
+void rv_term_clear_line(rv_buf *b) { rv_buf_puts(b, "\x1b[K"); }
+void rv_term_reset_style(rv_buf *b){ rv_buf_puts(b, "\x1b[0m"); }
 
 /* Reverse video, which is how the panel draws its cursor and its selection.
  *
@@ -268,21 +268,21 @@ void sc_term_reset_style(sc_buf *b){ sc_buf_puts(b, "\x1b[0m"); }
  * chosen colours would be invisible on some themes and unreadable on others.
  * Swapping whatever is already there is the one thing that reads on all of
  * them, and is what every terminal editor uses for the same reason. */
-void sc_term_reverse(sc_buf *b, int on)
+void rv_term_reverse(rv_buf *b, int on)
 {
-    sc_buf_puts(b, on ? "\x1b[7m" : "\x1b[27m");
+    rv_buf_puts(b, on ? "\x1b[7m" : "\x1b[27m");
 }
 
-void sc_term_move(sc_buf *b, int row, int col)
+void rv_term_move(rv_buf *b, int row, int col)
 {
-    sc_buf_printf(b, "\x1b[%d;%dH", row, col);
+    rv_buf_printf(b, "\x1b[%d;%dH", row, col);
 }
 
-void sc_term_fg(sc_buf *b, int r, int g, int bl)
+void rv_term_fg(rv_buf *b, int r, int g, int bl)
 {
     uint8_t c[3];
     c[0] = (uint8_t)r; c[1] = (uint8_t)g; c[2] = (uint8_t)bl;
-    sc_term_put_fg(b, c);
+    rv_term_put_fg(b, c);
 }
 
 /* --------------------------------------------------------- colour depth */
@@ -295,7 +295,7 @@ void sc_term_fg(sc_buf *b, int r, int g, int bl)
  * session will show the wrong thing rather than nothing.  Every one of those
  * looks like a broken program rather than a missing capability, which is why
  * it is worth detecting and worth being able to say by hand. */
-static int g_depth = SC_COLOR_TRUE;
+static int g_depth = RV_COLOR_TRUE;
 /* Whether the depth was chosen by hand.  The same distinction the cell size
    makes, for the same reason: "why are the colours wrong" is a different
    question depending on whether the answer came from an environment variable
@@ -303,17 +303,17 @@ static int g_depth = SC_COLOR_TRUE;
    sends somebody to check the wrong one. */
 static int g_depth_forced;
 
-void sc_term_set_colors(int depth)
+void rv_term_set_colors(int depth)
 {
-    if (depth == SC_COLOR_TRUE || depth == SC_COLOR_256 ||
-        depth == SC_COLOR_16) {
+    if (depth == RV_COLOR_TRUE || depth == RV_COLOR_256 ||
+        depth == RV_COLOR_16) {
         g_depth = depth;
         g_depth_forced = 1;
     }
 }
 
-int sc_term_colors(void) { return g_depth; }
-int sc_term_colors_forced(void) { return g_depth_forced; }
+int rv_term_colors(void) { return g_depth; }
+int rv_term_colors_forced(void) { return g_depth_forced; }
 
 /* Terminals that have done 24-bit colour for years and do not say so.
  *
@@ -351,7 +351,7 @@ static int is_truecolor_name(const char *s)
     return 0;
 }
 
-void sc_term_detect_colors(void)
+void rv_term_detect_colors(void)
 {
     const char *ct = getenv("COLORTERM");
     const char *term = getenv("TERM");
@@ -366,31 +366,31 @@ void sc_term_detect_colors(void)
     /* COLORTERM is the convention, and saying so is the only positive
        evidence there is -- no terminal answers a query about this. */
     if (ct && (strstr(ct, "truecolor") || strstr(ct, "24bit"))) {
-        g_depth = SC_COLOR_TRUE;
+        g_depth = RV_COLOR_TRUE;
         return;
     }
     if (term && strstr(term, "256color")) {
-        g_depth = SC_COLOR_256;
+        g_depth = RV_COLOR_256;
         return;
     }
     /* No TERM at all is the ordinary Windows console, which has done
        truecolour since virtual terminal processing existed -- and virtual
        terminal processing is what this program needs anyway. */
     if (!term || !*term) {
-        g_depth = SC_COLOR_TRUE;
+        g_depth = RV_COLOR_TRUE;
         return;
     }
     /* Before believing a TERM that mentions no colour, ask who the terminal
        says it is.  Several set TERM_PROGRAM and leave TERM at "xterm". */
     if (is_truecolor_name(getenv("TERM_PROGRAM"))) {
-        g_depth = SC_COLOR_TRUE;
+        g_depth = RV_COLOR_TRUE;
         return;
     }
     /* A TERM that names something and does not mention colour: assume the
        sixteen every terminal has had since the 1980s.  Being dull is
        recoverable; being unreadable is not. */
-    if (strstr(term, "color")) g_depth = SC_COLOR_256;
-    else                       g_depth = SC_COLOR_16;
+    if (strstr(term, "color")) g_depth = RV_COLOR_256;
+    else                       g_depth = RV_COLOR_16;
 }
 
 /* The same question asked of better evidence: the terminal's own answer to
@@ -401,7 +401,7 @@ void sc_term_detect_colors(void)
  * hand: a guess that turns out to have been pessimistic is worth correcting,
  * a choice the user made is not.  Returns 1 if it changed anything, so the
  * caller can say so in the log rather than the depth moving silently. */
-int sc_term_want_color(void)
+int rv_term_want_color(void)
 {
     const char *v;
 
@@ -413,14 +413,14 @@ int sc_term_want_color(void)
     v = getenv("CLICOLOR_FORCE");
     if (v && *v && strcmp(v, "0") != 0) return 1;
 
-    return sc_stdout_is_terminal();
+    return rv_stdout_is_terminal();
 }
 
-int sc_term_colors_from_name(const char *name)
+int rv_term_colors_from_name(const char *name)
 {
-    if (g_depth_forced || g_depth == SC_COLOR_TRUE) return 0;
+    if (g_depth_forced || g_depth == RV_COLOR_TRUE) return 0;
     if (!is_truecolor_name(name)) return 0;
-    g_depth = SC_COLOR_TRUE;
+    g_depth = RV_COLOR_TRUE;
     return 1;
 }
 
@@ -469,7 +469,7 @@ static int nearest_256(const uint8_t c[3])
     gl = (c[0] + c[1] + c[2]) / 3;
     grey = (gl - 8 + 5) / 10;
     if (gl < 8) grey = 0;
-    grey = SC_CLAMP(grey, 0, 23);
+    grey = RV_CLAMP(grey, 0, 23);
     {
         int gv = 8 + grey * 10;
         grey_err = 0;
@@ -505,12 +505,12 @@ static int nearest_16(const uint8_t c[3])
     return best;
 }
 
-int sc_term_color_index(const uint8_t rgb[3])
+int rv_term_color_index(const uint8_t rgb[3])
 {
-    return g_depth == SC_COLOR_16 ? nearest_16(rgb) : nearest_256(rgb);
+    return g_depth == RV_COLOR_16 ? nearest_16(rgb) : nearest_256(rgb);
 }
 
-int sc_term_columns(const char *s)
+int rv_term_columns(const char *s)
 {
     const unsigned char *p = (const unsigned char *)s;
     int n = 0;
@@ -526,12 +526,12 @@ int sc_term_columns(const char *s)
     return n;
 }
 
-void sc_term_cursor(sc_buf *b, int show)
+void rv_term_cursor(rv_buf *b, int show)
 {
-    sc_buf_append(b, show ? "\x1b[?25h" : "\x1b[?25l", 6);
+    rv_buf_append(b, show ? "\x1b[?25h" : "\x1b[?25l", 6);
 }
 
-void sc_term_put_clipped(sc_buf *b, const char *s, int cols)
+void rv_term_put_clipped(rv_buf *b, const char *s, int cols)
 {
     const unsigned char *p = (const unsigned char *)s;
     size_t fits = 0;        /* bytes that fit in `cols`            */
@@ -559,31 +559,31 @@ void sc_term_put_clipped(sc_buf *b, const char *s, int cols)
     }
 
     if (!*p) {                       /* the whole string fitted */
-        sc_buf_append(b, s, fits);
+        rv_buf_append(b, s, fits);
         return;
     }
-    if (cols == 1) { sc_buf_append(b, ">", 1); return; }
-    sc_buf_append(b, s, upto);
-    sc_buf_append(b, ">", 1);
+    if (cols == 1) { rv_buf_append(b, ">", 1); return; }
+    rv_buf_append(b, s, upto);
+    rv_buf_append(b, ">", 1);
 }
 
-void sc_term_put_fg(sc_buf *b, const uint8_t rgb[3])
+void rv_term_put_fg(rv_buf *b, const uint8_t rgb[3])
 {
-    if (g_depth == SC_COLOR_TRUE)
-        sc_buf_printf(b, "\x1b[38;2;%d;%d;%dm", rgb[0], rgb[1], rgb[2]);
+    if (g_depth == RV_COLOR_TRUE)
+        rv_buf_printf(b, "\x1b[38;2;%d;%d;%dm", rgb[0], rgb[1], rgb[2]);
     else
-        sc_buf_printf(b, "\x1b[38;5;%dm", sc_term_color_index(rgb));
+        rv_buf_printf(b, "\x1b[38;5;%dm", rv_term_color_index(rgb));
 }
 
-void sc_term_put_bg(sc_buf *b, const uint8_t rgb[3])
+void rv_term_put_bg(rv_buf *b, const uint8_t rgb[3])
 {
-    if (g_depth == SC_COLOR_TRUE)
-        sc_buf_printf(b, "\x1b[48;2;%d;%d;%dm", rgb[0], rgb[1], rgb[2]);
+    if (g_depth == RV_COLOR_TRUE)
+        rv_buf_printf(b, "\x1b[48;2;%d;%d;%dm", rgb[0], rgb[1], rgb[2]);
     else
-        sc_buf_printf(b, "\x1b[48;5;%dm", sc_term_color_index(rgb));
+        rv_buf_printf(b, "\x1b[48;5;%dm", rv_term_color_index(rgb));
 }
 
-void sc_term_color_rgb(int index, uint8_t out[3])
+void rv_term_color_rgb(int index, uint8_t out[3])
 {
     static const int L[6] = { 0, 95, 135, 175, 215, 255 };
     static const uint8_t P[16][3] = {

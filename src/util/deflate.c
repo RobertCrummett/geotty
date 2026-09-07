@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-#include "util/inflate.h"       /* for sc_adler32 */
+#include "util/inflate.h"       /* for rv_adler32 */
 
 /* Fixed Huffman codes only.  A dynamic block would compress a few per cent
  * better and costs a code-length optimiser to produce; on the images this
@@ -21,7 +21,7 @@
 #define MAX_CHAIN 32
 
 typedef struct {
-    sc_buf  *out;
+    rv_buf  *out;
     uint32_t acc;               /* bits waiting to be written, LSB first */
     int      nbits;
 } bitwriter;
@@ -32,7 +32,7 @@ static void bw_bits(bitwriter *w, unsigned code, int n)
     w->nbits += n;
     while (w->nbits >= 8) {
         char b = (char)(w->acc & 0xff);
-        sc_buf_append(w->out, &b, 1);
+        rv_buf_append(w->out, &b, 1);
         w->acc >>= 8;
         w->nbits -= 8;
     }
@@ -54,7 +54,7 @@ static void bw_flush(bitwriter *w)
 {
     if (w->nbits > 0) {
         char b = (char)(w->acc & 0xff);
-        sc_buf_append(w->out, &b, 1);
+        rv_buf_append(w->out, &b, 1);
         w->acc = 0;
         w->nbits = 0;
     }
@@ -100,13 +100,13 @@ static void put_match(bitwriter *w, int len, int dist)
     bw_bits(w, (unsigned)(dist - DIST_BASE[i]), DIST_EXTRA[i]);
 }
 
-size_t sc_deflate_bound(size_t n)
+size_t rv_deflate_bound(size_t n)
 {
     /* Worst case is every byte a nine-bit literal, plus headers. */
     return n + n / 8 + 128;
 }
 
-void sc_deflate_zlib(sc_buf *out, const void *src, size_t n)
+void rv_deflate_zlib(rv_buf *out, const void *src, size_t n)
 {
     const uint8_t *s = src;
     bitwriter      w;
@@ -117,15 +117,15 @@ void sc_deflate_zlib(sc_buf *out, const void *src, size_t n)
 
     hdr[0] = 0x78;              /* deflate, 32K window */
     hdr[1] = 0x01;              /* check bits: 0x7801 is divisible by 31 */
-    sc_buf_append(out, hdr, 2);
+    rv_buf_append(out, hdr, 2);
 
     memset(&w, 0, sizeof w);
     w.out = out;
     bw_bits(&w, 1, 1);          /* final block */
     bw_bits(&w, 1, 2);          /* fixed Huffman */
 
-    head = sc_xmalloc(HASH_SIZE * sizeof *head);
-    prev = sc_xmalloc(WINDOW * sizeof *prev);
+    head = rv_xmalloc(HASH_SIZE * sizeof *head);
+    prev = rv_xmalloc(WINDOW * sizeof *prev);
     for (i = 0; i < HASH_SIZE; i++) head[i] = -1;
 
     i = 0;
@@ -186,11 +186,11 @@ void sc_deflate_zlib(sc_buf *out, const void *src, size_t n)
     free(head);
     free(prev);
 
-    ad = sc_adler32(src, n);
+    ad = rv_adler32(src, n);
     {
         char t[4];
         t[0] = (char)(ad >> 24); t[1] = (char)(ad >> 16);
         t[2] = (char)(ad >> 8);  t[3] = (char)ad;
-        sc_buf_append(out, t, 4);
+        rv_buf_append(out, t, 4);
     }
 }

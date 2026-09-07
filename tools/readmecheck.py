@@ -132,11 +132,24 @@ def check_options(readme, opts, bad):
 def check_backends(readme, backends, bad):
     """Every backend the README offers is one the program has.
 
-    Only lines that name the option and then its placeholder, because that is
-    the shape that promises a list: `--gfx BACKEND  sixel, iterm ... or ansi`
-    in the options block and `:gf[x] BACKEND ...` in the command table.  Both
-    spellings are looked for -- the command table writes the short form, and
-    a rule that only knew `gfx` read one of the two lines `kitty` was on."""
+    Two shapes promise a list, and both are read.
+
+    The first names the option and then its placeholder: `--gfx BACKEND
+    sixel, iterm ... or ansi` in the options block, and `:gf[x] BACKEND ...`
+    in the command table.  Both spellings are looked for -- the command
+    table writes the short form, and a rule that only knew `gfx` read one of
+    the two lines `kitty` was on.
+
+    The second has no placeholder at all: `--gfx a|b|c`, the option followed
+    straight by its alternatives.  That is where `kitty` was a third time,
+    and this rule was written for the first shape only, so the audit that
+    took it out of two places left it in the prose eight lines further down
+    and reported no disagreements.  A reader who found that line asked for a
+    backend that exits 2.
+
+    Neither shape guesses.  A pipe-separated run of lowercase words directly
+    after `--gfx` is a list of backends and cannot be anything else, which is
+    the test this file applies before adding a rule."""
     for line in readme.splitlines():
         if "BACKEND" not in line:
             continue
@@ -152,6 +165,13 @@ def check_backends(readme, backends, bad):
             if word not in backends:
                 bad.append("  %s is offered as a backend and is not one: %s"
                            % (word, line.strip()))
+
+    for line in readme.splitlines():
+        for run in re.findall(r"--gfx ([a-z]+(?:\|[a-z]+)+)", line):
+            for word in run.split("|"):
+                if word not in backends:
+                    bad.append("  %s is offered as a backend and is not one: "
+                               "%s" % (word, line.strip()))
 
 
 def main(argv):

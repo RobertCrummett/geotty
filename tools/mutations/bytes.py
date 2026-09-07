@@ -48,6 +48,6 @@ MUTATIONS = [
     # this one has always been reachable: accented paths are a thing this
     # program went to trouble to support.
     ('a dataset name cut by bytes again',
-     '    sc_utf8_copy(out, outsz, s, s ? strlen(s) : 0);',
+     '    rv_utf8_copy(out, outsz, s, s ? strlen(s) : 0);',
      '    snprintf(out, outsz, "%s", s ? s : "");'),
 ]

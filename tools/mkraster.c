@@ -184,8 +184,8 @@ static int parse_pair(const char *s, double *x, double *y)
 
 int main(int argc, char **argv)
 {
-    sc_rvr_spec spec;
-    sc_rvr_writer *w;
+    rv_rvr_spec spec;
+    rv_rvr_writer *w;
     const char *out = NULL;
     const char *crs = "EPSG:32755";
     int pattern = P_SURVEY;
@@ -195,10 +195,10 @@ int main(int argc, char **argv)
     char err[256] = {0};
     int64_t y;
 
-    argv = sc_argv_utf8(argc, argv, &argc);
+    argv = rv_argv_utf8(argc, argv, &argc);
 
     memset(&spec, 0, sizeof spec);
-    spec.dt = SC_DT_F32;
+    spec.dt = RV_DT_F32;
     spec.tile_w = spec.tile_h = 256;
 
     for (int i = 1; i < argc; i++) {
@@ -213,8 +213,8 @@ int main(int argc, char **argv)
             spec.tile_w = spec.tile_h = atoi(argv[++i]);
         } else if (strcmp(arg, "--type") == 0 && i + 1 < argc) {
             const char *t = argv[++i];
-            if (strcmp(t, "f32") == 0) spec.dt = SC_DT_F32;
-            else if (strcmp(t, "f64") == 0) spec.dt = SC_DT_F64;
+            if (strcmp(t, "f32") == 0) spec.dt = RV_DT_F32;
+            else if (strcmp(t, "f64") == 0) spec.dt = RV_DT_F64;
             else { fprintf(stderr, "mkraster: --type wants f32 or f64\n"); return 2; }
         } else if (strcmp(arg, "--pattern") == 0 && i + 1 < argc) {
             const char *p = argv[++i];
@@ -266,13 +266,13 @@ int main(int argc, char **argv)
     spec.gt.a[0] = ox;    spec.gt.a[1] = pixel; spec.gt.a[2] = 0.0;
     spec.gt.a[3] = oy;    spec.gt.a[4] = 0.0;   spec.gt.a[5] = -pixel;
 
-    w = sc_rvr_create(out, &spec, err, sizeof err);
+    w = rv_rvr_create(out, &spec, err, sizeof err);
     if (!w) {
         fprintf(stderr, "mkraster: %s\n", err);
         return 1;
     }
 
-    row = sc_xmalloc((size_t)width * sizeof *row);
+    row = rv_xmalloc((size_t)width * sizeof *row);
     for (y = 0; y < height; y++) {
         for (int64_t x = 0; x < width; x++) {
             double v = sample(pattern, x, y, width, height);
@@ -285,10 +285,10 @@ int main(int argc, char **argv)
             }
             row[x] = v;
         }
-        if (sc_rvr_write_row(w, row) != 0) {
+        if (rv_rvr_write_row(w, row) != 0) {
             fprintf(stderr, "mkraster: write failed at row %lld\n", (long long)y);
             free(row);
-            sc_rvr_finish(w, err, sizeof err);
+            rv_rvr_finish(w, err, sizeof err);
             return 1;
         }
         if (height >= 4096 && (y % 4096) == 0)
@@ -297,13 +297,13 @@ int main(int argc, char **argv)
     }
     free(row);
 
-    if (sc_rvr_finish(w, err, sizeof err) != 0) {
+    if (rv_rvr_finish(w, err, sizeof err) != 0) {
         fprintf(stderr, "\nmkraster: %s\n", err);
         return 1;
     }
     if (height >= 4096) fputc('\n', stderr);
     fprintf(stderr, "mkraster: wrote %s (%lldx%lld %s)\n", out,
             (long long)width, (long long)height,
-            spec.dt == SC_DT_F32 ? "float32" : "float64");
+            spec.dt == RV_DT_F32 ? "float32" : "float64");
     return 0;
 }

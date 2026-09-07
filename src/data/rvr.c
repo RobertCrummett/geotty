@@ -12,7 +12,7 @@
 
 /* ------------------------------------------------- little-endian accessors */
 
-/* The format is little-endian by definition; on the platforms scintilla
+/* The format is little-endian by definition; on the platforms rv
    targets these compile away, but writing them out keeps the format readable
    from a hex dump and portable if that ever stops being true. */
 
@@ -90,27 +90,27 @@ static void seterr(char *err, int errsz, const char *fmt, ...)
 /* ------------------------------------------------------------------ reader */
 
 typedef struct {
-    sc_file *f;
-    uint64_t level_off[SC_MAX_LEVELS];
+    rv_file *f;
+    uint64_t level_off[RV_MAX_LEVELS];
     int      dtsize;
 } rvr_impl;
 
-static int rvr_read_tile(sc_raster *r, int level, int64_t tx, int64_t ty, float *dst)
+static int rvr_read_tile(rv_raster *r, int level, int64_t tx, int64_t ty, float *dst)
 {
     rvr_impl *im = r->impl;
     int64_t   n = (int64_t)r->tile_w * r->tile_h;
-    int64_t   tiles_x = sc_raster_tiles_x(r, level);
+    int64_t   tiles_x = rv_raster_tiles_x(r, level);
     uint64_t  off = im->level_off[level] +
                     (uint64_t)((ty * tiles_x + tx) * n * im->dtsize);
 
-    if (r->dt == SC_DT_F32)
-        return sc_file_pread(im->f, dst, (size_t)n * 4, off);
+    if (r->dt == RV_DT_F32)
+        return rv_file_pread(im->f, dst, (size_t)n * 4, off);
 
     /* float64 needs a scratch buffer.  Allocating per call keeps read_tile
        free of shared state, which matters once worker threads read tiles. */
     double *tmp = malloc((size_t)n * sizeof *tmp);
     if (!tmp) return -1;
-    if (sc_file_pread(im->f, tmp, (size_t)n * 8, off) != 0) {
+    if (rv_file_pread(im->f, tmp, (size_t)n * 8, off) != 0) {
         free(tmp);
         return -1;
     }
@@ -119,64 +119,64 @@ static int rvr_read_tile(sc_raster *r, int level, int64_t tx, int64_t ty, float 
     return 0;
 }
 
-static void rvr_close(sc_raster *r)
+static void rvr_close(rv_raster *r)
 {
     rvr_impl *im = r->impl;
     if (im) {
-        sc_file_close(im->f);
+        rv_file_close(im->f);
         free(im);
     }
     free(r);
 }
 
-static const sc_raster_ops RVR_OPS = { rvr_read_tile, rvr_close, NULL,
+static const rv_raster_ops RVR_OPS = { rvr_read_tile, rvr_close, NULL,
                                       NULL };
 
-sc_raster *sc_rvr_open(const char *path, char *err, int errsz)
+rv_raster *rv_rvr_open(const char *path, char *err, int errsz)
 {
-    uint8_t   hdr[SC_RVR_HEADER_SIZE];
+    uint8_t   hdr[RV_RVR_HEADER_SIZE];
     uint8_t   rec[LEVEL_REC];
-    sc_file  *f;
-    sc_raster *r;
+    rv_file  *f;
+    rv_raster *r;
     rvr_impl *im;
     uint64_t  tab;
     int       i, nlevels;
 
-    f = sc_file_open_read(path);
+    f = rv_file_open_read(path);
     if (!f) {
         {
             char why[160];
-            sc_file_why(path, why, (int)sizeof why);
+            rv_file_why(path, why, (int)sizeof why);
             seterr(err, errsz, "cannot open %s: %s", path, why);
         }
         return NULL;
     }
-    if (sc_file_pread(f, hdr, sizeof hdr, 0) != 0) {
+    if (rv_file_pread(f, hdr, sizeof hdr, 0) != 0) {
         seterr(err, errsz, "%s: too short to be a raster", path);
-        sc_file_close(f);
+        rv_file_close(f);
         return NULL;
     }
-    if (memcmp(hdr + H_MAGIC, SC_RVR_MAGIC, 8) != 0) {
-        seterr(err, errsz, "%s: not a scintilla raster", path);
-        sc_file_close(f);
+    if (memcmp(hdr + H_MAGIC, RV_RVR_MAGIC, 8) != 0) {
+        seterr(err, errsz, "%s: not an rv raster", path);
+        rv_file_close(f);
         return NULL;
     }
-    if (get_u32(hdr + H_VERSION) != SC_RVR_VERSION) {
+    if (get_u32(hdr + H_VERSION) != RV_RVR_VERSION) {
         seterr(err, errsz, "%s: unsupported version %u", path,
                get_u32(hdr + H_VERSION));
-        sc_file_close(f);
+        rv_file_close(f);
         return NULL;
     }
 
-    r  = sc_xcalloc(1, sizeof *r);
-    im = sc_xcalloc(1, sizeof *im);
+    r  = rv_xcalloc(1, sizeof *r);
+    im = rv_xcalloc(1, sizeof *im);
     im->f = f;
 
     r->width  = (int64_t)get_u64(hdr + H_WIDTH);
     r->height = (int64_t)get_u64(hdr + H_HEIGHT);
     r->tile_w = (int)get_u32(hdr + H_TILE_W);
     r->tile_h = (int)get_u32(hdr + H_TILE_H);
-    r->dt     = (sc_datatype)get_u32(hdr + H_DATATYPE);
+    r->dt     = (rv_datatype)get_u32(hdr + H_DATATYPE);
     /* The format stores one band and always has.  Saying so is not
        bookkeeping: nbands left at zero meant three call sites had to write
        `nbands > 0 ? nbands : 1` to compensate, and the log said "0 bands". */
@@ -194,22 +194,22 @@ sc_raster *sc_rvr_open(const char *path, char *err, int errsz)
     /* The whole path as well as the basename: the name is for the status
        line and the path is what opens the file a second time, which is what
        reloading a rewritten file needs. */
-    sc_utf8_copy_str(r->name, sizeof r->name, sc_path_basename(path));
+    rv_utf8_copy_str(r->name, sizeof r->name, rv_path_basename(path));
     snprintf(r->path, sizeof r->path, "%s", path);
 
     if (r->width <= 0 || r->height <= 0 || r->tile_w <= 0 || r->tile_h <= 0 ||
-        r->dt >= SC_DT_COUNT || nlevels < 1 || nlevels > SC_MAX_LEVELS) {
+        r->dt >= RV_DT_COUNT || nlevels < 1 || nlevels > RV_MAX_LEVELS) {
         seterr(err, errsz, "%s: header is inconsistent", path);
         goto fail;
     }
-    im->dtsize = sc_dt_size(r->dt);
-    snprintf(r->dtname, sizeof r->dtname, "%s", sc_dt_name(r->dt));
-    snprintf(r->detail, sizeof r->detail, "scintilla raster v%d, tiles %dx%d",
-             SC_RVR_VERSION, r->tile_w, r->tile_h);
+    im->dtsize = rv_dt_size(r->dt);
+    snprintf(r->dtname, sizeof r->dtname, "%s", rv_dt_name(r->dt));
+    snprintf(r->detail, sizeof r->detail, "rv raster v%d, tiles %dx%d",
+             RV_RVR_VERSION, r->tile_w, r->tile_h);
 
-    sc_raster_derive_levels(r, nlevels);
+    rv_raster_derive_levels(r, nlevels);
     for (i = 0; i < nlevels; i++) {
-        if (sc_file_pread(f, rec, sizeof rec, tab + (uint64_t)i * LEVEL_REC) != 0) {
+        if (rv_file_pread(f, rec, sizeof rec, tab + (uint64_t)i * LEVEL_REC) != 0) {
             seterr(err, errsz, "%s: truncated level table", path);
             goto fail;
         }
@@ -231,12 +231,12 @@ sc_raster *sc_rvr_open(const char *path, char *err, int errsz)
        arrived" is a statement about the file, and a viewer that cannot tell
        them apart is worse than one that refuses. */
     {
-        int64_t  size = sc_file_size(f);
+        int64_t  size = rv_file_size(f);
         uint64_t need = 0;
 
         for (i = 0; i < nlevels; i++) {
             uint64_t end = im->level_off[i] +
-                           (uint64_t)sc_raster_tile_count(r, i) *
+                           (uint64_t)rv_raster_tile_count(r, i) *
                            (uint64_t)r->tile_w * (uint64_t)r->tile_h *
                            (uint64_t)im->dtsize;
             if (end > need) need = end;
@@ -250,9 +250,9 @@ sc_raster *sc_rvr_open(const char *path, char *err, int errsz)
                they share it. */
             char wants[32], has[32], missing[32];
 
-            sc_human_bytes(wants, sizeof wants, (double)need);
-            sc_human_bytes(has, sizeof has, (double)size);
-            sc_human_bytes(missing, sizeof missing,
+            rv_human_bytes(wants, sizeof wants, (double)need);
+            rv_human_bytes(has, sizeof has, (double)size);
+            rv_human_bytes(missing, sizeof missing,
                            (double)(need - (uint64_t)size));
             seterr(err, errsz,
                    "%s: truncated -- %lldx%lld %s in %d levels needs "
@@ -269,7 +269,7 @@ sc_raster *sc_rvr_open(const char *path, char *err, int errsz)
     return r;
 
 fail:
-    sc_file_close(f);
+    rv_file_close(f);
     free(im);
     free(r);
     return NULL;
@@ -277,13 +277,13 @@ fail:
 
 /* ------------------------------------------------------------------ writer */
 
-struct sc_rvr_writer {
-    sc_file    *f;
+struct rv_rvr_writer {
+    rv_file    *f;
     char        path[512];
-    sc_rvr_spec spec;
+    rv_rvr_spec spec;
     int         nlevels;
-    int64_t     lw[SC_MAX_LEVELS], lh[SC_MAX_LEVELS];
-    uint64_t    level_off[SC_MAX_LEVELS];
+    int64_t     lw[RV_MAX_LEVELS], lh[RV_MAX_LEVELS];
+    uint64_t    level_off[RV_MAX_LEVELS];
     int         dtsize;
 
     int64_t tiles_x0;       /* tiles across at level 0                   */
@@ -297,10 +297,10 @@ struct sc_rvr_writer {
     int    failed;
 };
 
-static void writer_free(sc_rvr_writer *w)
+static void writer_free(rv_rvr_writer *w)
 {
     if (!w) return;
-    sc_file_close(w->f);
+    rv_file_close(w->f);
     free(w->rowbuf);
     free(w);
 }
@@ -311,24 +311,24 @@ static void fill_span(float *p, int64_t n, float v)
 }
 
 /* Converts a run of floats to the on-disk type and writes it. */
-static int write_samples(sc_rvr_writer *w, const float *src, int64_t n, uint64_t off)
+static int write_samples(rv_rvr_writer *w, const float *src, int64_t n, uint64_t off)
 {
-    if (w->spec.dt == SC_DT_F32)
-        return sc_file_pwrite(w->f, src, (size_t)n * 4, off);
+    if (w->spec.dt == RV_DT_F32)
+        return rv_file_pwrite(w->f, src, (size_t)n * 4, off);
 
     double *tmp = malloc((size_t)n * sizeof *tmp);
     int rc;
     if (!tmp) return -1;
     for (int64_t i = 0; i < n; i++) tmp[i] = src[i];
-    rc = sc_file_pwrite(w->f, tmp, (size_t)n * 8, off);
+    rc = rv_file_pwrite(w->f, tmp, (size_t)n * 8, off);
     free(tmp);
     return rc;
 }
 
-sc_rvr_writer *sc_rvr_create(const char *path, const sc_rvr_spec *spec,
+rv_rvr_writer *rv_rvr_create(const char *path, const rv_rvr_spec *spec,
                              char *err, int errsz)
 {
-    sc_rvr_writer *w;
+    rv_rvr_writer *w;
     uint64_t cur;
     int i;
 
@@ -336,23 +336,23 @@ sc_rvr_writer *sc_rvr_create(const char *path, const sc_rvr_spec *spec,
         seterr(err, errsz, "raster dimensions must be positive");
         return NULL;
     }
-    if (spec->dt >= SC_DT_COUNT) {
+    if (spec->dt >= RV_DT_COUNT) {
         seterr(err, errsz, "unsupported datatype");
         return NULL;
     }
 
-    w = sc_xcalloc(1, sizeof *w);
+    w = rv_xcalloc(1, sizeof *w);
     w->spec = *spec;
     if (w->spec.tile_w <= 0) w->spec.tile_w = DEFAULT_TILE;
     if (w->spec.tile_h <= 0) w->spec.tile_h = DEFAULT_TILE;
-    w->dtsize = sc_dt_size(w->spec.dt);
+    w->dtsize = rv_dt_size(w->spec.dt);
     snprintf(w->path, sizeof w->path, "%s", path);
 
     w->nlevels = spec->nlevels > 0
                      ? spec->nlevels
-                     : sc_raster_auto_levels(spec->width, spec->height,
+                     : rv_raster_auto_levels(spec->width, spec->height,
                                              w->spec.tile_w, w->spec.tile_h);
-    if (w->nlevels > SC_MAX_LEVELS) w->nlevels = SC_MAX_LEVELS;
+    if (w->nlevels > RV_MAX_LEVELS) w->nlevels = RV_MAX_LEVELS;
 
     w->lw[0] = spec->width;
     w->lh[0] = spec->height;
@@ -364,8 +364,8 @@ sc_rvr_writer *sc_rvr_create(const char *path, const sc_rvr_spec *spec,
     }
 
     /* Every level has a known size, so the whole layout is fixed up front. */
-    cur = align_up(SC_RVR_HEADER_SIZE + (uint64_t)w->nlevels * LEVEL_REC,
-                   SC_RVR_DATA_ALIGN);
+    cur = align_up(RV_RVR_HEADER_SIZE + (uint64_t)w->nlevels * LEVEL_REC,
+                   RV_RVR_DATA_ALIGN);
     for (i = 0; i < w->nlevels; i++) {
         int64_t tx = (w->lw[i] + w->spec.tile_w - 1) / w->spec.tile_w;
         int64_t ty = (w->lh[i] + w->spec.tile_h - 1) / w->spec.tile_h;
@@ -388,7 +388,7 @@ sc_rvr_writer *sc_rvr_create(const char *path, const sc_rvr_spec *spec,
               (float)w->fill);
     w->vmin = w->vmax = 0.0;
 
-    w->f = sc_file_create(path);
+    w->f = rv_file_create(path);
     if (!w->f) {
         seterr(err, errsz, "cannot create %s", path);
         free(w->rowbuf);
@@ -398,7 +398,7 @@ sc_rvr_writer *sc_rvr_create(const char *path, const sc_rvr_spec *spec,
     return w;
 }
 
-static int flush_tile_row(sc_rvr_writer *w)
+static int flush_tile_row(rv_rvr_writer *w)
 {
     int64_t per_tile = (int64_t)w->spec.tile_w * w->spec.tile_h;
     int64_t n = w->tiles_x0 * per_tile;
@@ -411,7 +411,7 @@ static int flush_tile_row(sc_rvr_writer *w)
     return 0;
 }
 
-int sc_rvr_write_row(sc_rvr_writer *w, const double *row)
+int rv_rvr_write_row(rv_rvr_writer *w, const double *row)
 {
     int64_t ly, x;
     int64_t per_tile;
@@ -450,7 +450,7 @@ int sc_rvr_write_row(sc_rvr_writer *w, const double *row)
 }
 
 /* Reads one stored tile from an already-written level. */
-static int read_back(sc_rvr_writer *w, int level, int64_t tx, int64_t ty, float *dst)
+static int read_back(rv_rvr_writer *w, int level, int64_t tx, int64_t ty, float *dst)
 {
     int64_t per_tile = (int64_t)w->spec.tile_w * w->spec.tile_h;
     int64_t tiles_x = (w->lw[level] + w->spec.tile_w - 1) / w->spec.tile_w;
@@ -463,12 +463,12 @@ static int read_back(sc_rvr_writer *w, int level, int64_t tx, int64_t ty, float 
     }
     off = w->level_off[level] + (uint64_t)((ty * tiles_x + tx) * per_tile * w->dtsize);
 
-    if (w->spec.dt == SC_DT_F32)
-        return sc_file_pread(w->f, dst, (size_t)per_tile * 4, off);
+    if (w->spec.dt == RV_DT_F32)
+        return rv_file_pread(w->f, dst, (size_t)per_tile * 4, off);
 
     double *tmp = malloc((size_t)per_tile * sizeof *tmp);
     if (!tmp) return -1;
-    if (sc_file_pread(w->f, tmp, (size_t)per_tile * 8, off) != 0) {
+    if (rv_file_pread(w->f, tmp, (size_t)per_tile * 8, off) != 0) {
         free(tmp);
         return -1;
     }
@@ -480,7 +480,7 @@ static int read_back(sc_rvr_writer *w, int level, int64_t tx, int64_t ty, float 
 /* Builds level L from level L-1.  Because tiles are the same size at every
    level and decimation is exactly two, output tile (tx, ty) is fed by source
    tiles (2tx + dx, 2ty + dy) and nothing else. */
-static int build_level(sc_rvr_writer *w, int level, float *src[4], float *dst)
+static int build_level(rv_rvr_writer *w, int level, float *src[4], float *dst)
 {
     int tw = w->spec.tile_w, th = w->spec.tile_h;
     int64_t per_tile = (int64_t)tw * th;
@@ -528,15 +528,15 @@ static int build_level(sc_rvr_writer *w, int level, float *src[4], float *dst)
     return 0;
 }
 
-static int write_header(sc_rvr_writer *w)
+static int write_header(rv_rvr_writer *w)
 {
-    uint8_t hdr[SC_RVR_HEADER_SIZE];
+    uint8_t hdr[RV_RVR_HEADER_SIZE];
     uint8_t rec[LEVEL_REC];
     int i;
 
     memset(hdr, 0, sizeof hdr);
-    memcpy(hdr + H_MAGIC, SC_RVR_MAGIC, 8);
-    put_u32(hdr + H_VERSION, SC_RVR_VERSION);
+    memcpy(hdr + H_MAGIC, RV_RVR_MAGIC, 8);
+    put_u32(hdr + H_VERSION, RV_RVR_VERSION);
     put_u32(hdr + H_DATATYPE, (uint32_t)w->spec.dt);
     put_u64(hdr + H_WIDTH, (uint64_t)w->lw[0]);
     put_u64(hdr + H_HEIGHT, (uint64_t)w->lh[0]);
@@ -549,27 +549,27 @@ static int write_header(sc_rvr_writer *w)
     put_u32(hdr + H_NLEVELS, (uint32_t)w->nlevels);
     put_f64(hdr + H_VMIN, w->vmin);
     put_f64(hdr + H_VMAX, w->vmax);
-    put_u64(hdr + H_LEVELTAB, SC_RVR_HEADER_SIZE);
+    put_u64(hdr + H_LEVELTAB, RV_RVR_HEADER_SIZE);
     if (w->spec.crs) {
         size_t n = strlen(w->spec.crs);
         if (n > 63) n = 63;
         memcpy(hdr + H_CRS, w->spec.crs, n);
     }
-    if (sc_file_pwrite(w->f, hdr, sizeof hdr, 0) != 0) return -1;
+    if (rv_file_pwrite(w->f, hdr, sizeof hdr, 0) != 0) return -1;
 
     for (i = 0; i < w->nlevels; i++) {
         memset(rec, 0, sizeof rec);
         put_u64(rec, (uint64_t)w->lw[i]);
         put_u64(rec + 8, (uint64_t)w->lh[i]);
         put_u64(rec + 16, w->level_off[i]);
-        if (sc_file_pwrite(w->f, rec, sizeof rec,
-                           SC_RVR_HEADER_SIZE + (uint64_t)i * LEVEL_REC) != 0)
+        if (rv_file_pwrite(w->f, rec, sizeof rec,
+                           RV_RVR_HEADER_SIZE + (uint64_t)i * LEVEL_REC) != 0)
             return -1;
     }
     return 0;
 }
 
-int sc_rvr_finish(sc_rvr_writer *w, char *err, int errsz)
+int rv_rvr_finish(rv_rvr_writer *w, char *err, int errsz)
 {
     int64_t per_tile;
     float *pool = NULL, *src[4], *dst;

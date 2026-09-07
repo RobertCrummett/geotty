@@ -12,8 +12,8 @@
  * than the algorithm suggests.  Both images are 128x128 bytes, one smooth
  * enough to reach the wider codes and one built from blocks that repeat.
  */
-#ifndef SC_LZW_FIXTURES_H
-#define SC_LZW_FIXTURES_H
+#ifndef RV_LZW_FIXTURES_H
+#define RV_LZW_FIXTURES_H
 
 #include <stdint.h>
 
@@ -889,4 +889,4 @@ static const uint8_t LZW_RUNS_IN[] = {
     0x31, 0x6d, 0x95, 0xf1, 0x6d, 0xd6, 0x3d, 0x6e, 0x16, 0x08, 0x20, 0x20,
 };
 
-#endif /* SC_LZW_FIXTURES_H */
+#endif /* RV_LZW_FIXTURES_H */

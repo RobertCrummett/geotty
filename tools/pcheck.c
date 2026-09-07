@@ -7,24 +7,24 @@
 
 int main(int argc, char **argv)
 {
-    sc_proj p;
+    rv_proj p;
     double  lon, lat, x, y, blon, blat;
 
     if (argc < 4) {
         fprintf(stderr, "usage: pcheck \"+proj=...\" LON LAT\n");
         return 2;
     }
-    if (sc_proj_from_proj4(&p, argv[1], NULL) != 0) {
+    if (rv_proj_from_proj4(&p, argv[1], NULL) != 0) {
         printf("UNSUPPORTED\n");
         return 1;
     }
     lon = atof(argv[2]);
     lat = atof(argv[3]);
-    if (sc_proj_from_lonlat(&p, lon, lat, &x, &y) != 0) {
+    if (rv_proj_from_lonlat(&p, lon, lat, &x, &y) != 0) {
         printf("FORWARD-FAILED\n");
         return 1;
     }
-    if (sc_proj_to_lonlat(&p, x, y, &blon, &blat) != 0) {
+    if (rv_proj_to_lonlat(&p, x, y, &blon, &blat) != 0) {
         printf("%.6f %.6f INVERSE-FAILED\n", x, y);
         return 1;
     }

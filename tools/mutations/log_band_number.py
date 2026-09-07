@@ -26,8 +26,8 @@ MUTATIONS = [
      '           band, g->chans[chan].name, (long long)w, (long long)h,'),
 
     ('and on the failure path, where the number is all there is',
-     '        sc_log("gdb: cannot grid band %d: %s", band + 1, err);',
-     '        sc_log("gdb: cannot grid band %d: %s", band, err);',
+     '        rv_log("gdb: cannot grid band %d: %s", band + 1, err);',
+     '        rv_log("gdb: cannot grid band %d: %s", band, err);',
      'Nothing reaches it.  build_grid fails in two places and both are out '
      'of memory -- "not enough memory for a %lldx%lld grid" and "not enough '
      'memory for the overviews" -- so a test would have to make an '

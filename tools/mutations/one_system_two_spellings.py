@@ -19,10 +19,10 @@ is the survey it was flown for.
 Compared by what they compute now.  Two things about that are worth
 keeping straight, and the first attempt got both wrong:
 
-  - The strings are not parseable.  sc_proj_from_crs makes nothing of
+  - The strings are not parseable.  rv_proj_from_crs makes nothing of
     either name; the parameters are in the file -- GeoTIFF keys, the .prj's
     WKT, the binary doubles of a Geosoft .gi -- and the reader has already
-    turned them into an sc_proj.  Asking the string again asks the one
+    turned them into an rv_proj.  Asking the string again asks the one
     thing that does not know, which is why the fix refused the same two
     files it was written for until it asked the raster instead.
 
@@ -43,7 +43,7 @@ mutated.
 SOURCE = 'src/geo/proj.c'
 MUTATIONS = [
     ('an unrecognised system counted as matching any other',
-     '    if (p->kind == SC_PROJ_NONE || q->kind == SC_PROJ_NONE) return 0;',
+     '    if (p->kind == RV_PROJ_NONE || q->kind == RV_PROJ_NONE) return 0;',
      '    ;'),
 
     ('the method ignored, so a conic matches a cylinder',

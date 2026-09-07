@@ -3,7 +3,7 @@
 A reference for somebody who has opened a survey and does not recognise the
 numbers in the status line.
 
-scintilla is a viewer. It reads a coordinate system in order to tell you
+rv is a viewer. It reads a coordinate system in order to tell you
 where the cursor is; it never reprojects, never shifts a datum and never
 writes a spatial file. So this document has two jobs: to say exactly what
 the program computes, and to say enough about the systems themselves that a

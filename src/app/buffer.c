@@ -1,9 +1,9 @@
 /* buffer.c -- whole workspaces, parked and swapped, vim's buffers.
  *
  * A session file is a buffer written down; a buffer is a session alive.
- * Everything here moves the workspace half of sc_app -- datasets, view,
+ * Everything here moves the workspace half of rv_app -- datasets, view,
  * overlays, marks, undo, session name -- between the live fields and a
- * parked sc_buffer, which is the same working-set pattern the datasets
+ * parked rv_buffer, which is the same working-set pattern the datasets
  * already use one level down: the live fields are the truth for the
  * current one, the slots hold the rest.
  *
@@ -32,19 +32,19 @@
 #include "render/render.h"
 #include "util/util.h"
 
-/* The workspace half of sc_app, moved field by field.  Adding a field to
-   the workspace means adding it here twice and to sc_buffer once; the
+/* The workspace half of rv_app, moved field by field.  Adding a field to
+   the workspace means adding it here twice and to rv_buffer once; the
    buffer-isolation test catches a field left behind, because it leaks
    between two buffers whose serialisations must differ. */
-static void park(sc_app *a)
+static void park(rv_app *a)
 {
-    sc_buffer *b = &a->bufs[a->curbuf];
+    rv_buffer *b = &a->bufs[a->curbuf];
     int i;
 
     save_dataset(a);
     /* Frozen while parked, so the answer :q wants is taken now, while the
        serialiser can still see the live state. */
-    b->dirty = sc_session_dirty(a);
+    b->dirty = rv_session_dirty(a);
     memcpy(b->ds, a->ds, sizeof b->ds);
     b->nds = a->nds;
     b->cur = a->cur;
@@ -81,7 +81,7 @@ static void park(sc_app *a)
     b->n_undo = a->n_undo;
     b->n_redo = a->n_redo;
     memcpy(b->session_path, a->session_path, sizeof b->session_path);
-    sc_buf_free(&b->session_base);
+    rv_buf_free(&b->session_base);
     b->session_base = a->session_base;
     memset(&a->session_base, 0, sizeof a->session_base);
     b->equal_pending = a->equal_pending;
@@ -91,17 +91,17 @@ static void park(sc_app *a)
        is touching these rasters, and the slots keep only what a switch
        back can rebuild. */
     for (i = 0; i < b->nds; i++) {
-        sc_cache_destroy(b->ds[i].cache);
+        rv_cache_destroy(b->ds[i].cache);
         b->ds[i].cache = NULL;
     }
     a->cache = NULL;
 }
 
-/* The live workspace, back to what a fresh sc_app_open gives it, with the
+/* The live workspace, back to what a fresh rv_app_open gives it, with the
    same defaults set in the same meanings.  Machinery -- terminal, image,
    scratch, config knobs, the message ring, the command history -- is
    deliberately untouched: those belong to the program, not to a buffer. */
-static void reset_workspace(sc_app *a)
+static void reset_workspace(rv_app *a)
 {
     memset(a->ds, 0, sizeof a->ds);
     a->nds = 0;
@@ -124,7 +124,7 @@ static void reset_workspace(sc_app *a)
     a->grid = 0;
     a->grid_label = 1;
     a->grid_dx = a->grid_dy = a->grid_ox = a->grid_oy = 0.0;
-    sc_frame_none(&a->frame);
+    rv_frame_none(&a->frame);
     a->shade = 0;
     a->shade_az = 315.0;
     a->shade_alt = 45.0;
@@ -136,24 +136,24 @@ static void reset_workspace(sc_app *a)
     a->redo = NULL;
     a->n_undo = a->n_redo = 0;
     a->session_path[0] = 0;
-    sc_buf_free(&a->session_base);
+    rv_buf_free(&a->session_base);
     a->equal_pending = 0;
     a->crs[0] = 0;
     /* A new buffer starts as rv starts.  Without this the live colormap
        alias carried the previous buffer's choice into init_slot, which
        takes "the colormap in force" on purpose for datasets joining an
        arrangement -- a new arrangement has no force yet. */
-    a->cmap = sc_colormap_by_name("viridis");
+    a->cmap = rv_colormap_by_name("viridis");
     a->invert = 0;
-    a->dist = SC_DIST_LINEAR;
-    sc_render_tf_identity(a->tf);
+    a->dist = RV_DIST_LINEAR;
+    rv_render_tf_identity(a->tf);
 }
 
 /* What a switch must not carry across: half-typed input, a selection whose
    anchors are in another buffer's samples, memoised measurements. */
-static void reset_transients(sc_app *a)
+static void reset_transients(rv_app *a)
 {
-    a->mode = SC_MODE_MOVE;
+    a->mode = RV_MODE_MOVE;
     a->pending_op = 0;
     a->count = 0;
     /* Skip, not clear: arriving in a workspace is not a change to it.
@@ -167,9 +167,9 @@ static void reset_transients(sc_app *a)
     a->shade_z_used = 0.0;
 }
 
-static void unpark(sc_app *a, int to)
+static void unpark(rv_app *a, int to)
 {
-    sc_buffer *b = &a->bufs[to];
+    rv_buffer *b = &a->bufs[to];
     int i;
 
     memcpy(a->ds, b->ds, sizeof a->ds);
@@ -208,14 +208,14 @@ static void unpark(sc_app *a, int to)
     a->n_undo = b->n_undo;
     a->n_redo = b->n_redo;
     memcpy(a->session_path, b->session_path, sizeof a->session_path);
-    sc_buf_free(&a->session_base);
+    rv_buf_free(&a->session_base);
     a->session_base = b->session_base;
     memset(&b->session_base, 0, sizeof b->session_base);
     a->equal_pending = b->equal_pending;
     memcpy(a->crs, b->crs, sizeof a->crs);
 
     for (i = 0; i < a->nds; i++)
-        a->ds[i].cache = sc_cache_create(a->ds[i].raster, a->cache_bytes,
+        a->ds[i].cache = rv_cache_create(a->ds[i].raster, a->cache_bytes,
                                          a->workers);
     load_dataset(a);
     reset_transients(a);
@@ -223,11 +223,11 @@ static void unpark(sc_app *a, int to)
     /* Parked before startup finished taking baselines -- a --cmd opened a
        second buffer over this one -- so its arrival state is fixed now, at
        first unpark, and :q measures change against it from here on. */
-    if (a->session_base.len == 0) sc_session_baseline(a);
+    if (a->session_base.len == 0) rv_session_baseline(a);
     a->dirty = 1;
 }
 
-int sc_buffer_switch(sc_app *a, int to)
+int rv_buffer_switch(rv_app *a, int to)
 {
     if (to < 0 || to >= a->nbufs || !a->bufs[to].used) return -1;
     if (to == a->curbuf) return 0;
@@ -245,17 +245,17 @@ int sc_buffer_switch(sc_app *a, int to)
  * a string, and a string that names an EPSG code can still be resolved.
  * Neither is enough alone: the first misses .rvr, which names its system
  * and parses nothing, and the second misses the shapefile this was written
- * for, whose ESRI name sc_proj_from_crs cannot make a projection of. */
-static int crs_proj(const sc_raster *r, sc_proj *out)
+ * for, whose ESRI name rv_proj_from_crs cannot make a projection of. */
+static int crs_proj(const rv_raster *r, rv_proj *out)
 {
     if (r->has_proj) { *out = r->proj; return 1; }
-    return sc_proj_from_crs(out, r->crs) == 0 && out->kind != SC_PROJ_NONE;
+    return rv_proj_from_crs(out, r->crs) == 0 && out->kind != RV_PROJ_NONE;
 }
 
-int sc_buffer_admit_crs(sc_app *a, const sc_raster *r)
+int rv_buffer_admit_crs(rv_app *a, const rv_raster *r)
 {
     const char *crs = r ? r->crs : NULL;
-    sc_proj     mine, theirs;
+    rv_proj     mine, theirs;
     int         i;
 
     if (!crs || !crs[0]) return 0;        /* nothing to disagree with */
@@ -284,10 +284,10 @@ int sc_buffer_admit_crs(sc_app *a, const sc_raster *r)
        agree. */
     /* What the readers parsed, not the label they parsed it from.  A plain
        name like "WGS 84 / UTM zone 11N" is not a description and
-       sc_proj_from_crs cannot make a projection of it -- the parameters are
+       rv_proj_from_crs cannot make a projection of it -- the parameters are
        in the file, in GeoTIFF keys or a .prj's WKT or the binary doubles of
        a Geosoft .gi, and each reader has already turned them into an
-       sc_proj.  Asking the string again asks the one thing that does not
+       rv_proj.  Asking the string again asks the one thing that does not
        know, which is how the first attempt at this fix refused the same two
        files it was written for.
 
@@ -296,34 +296,34 @@ int sc_buffer_admit_crs(sc_app *a, const sc_raster *r)
        first dataset open is not always the one this buffer is named for. */
     if (!crs_proj(r, &theirs)) return -1;
     for (i = 0; i < a->nds; i++) {
-        const sc_raster *o = a->ds[i].raster;
+        const rv_raster *o = a->ds[i].raster;
 
         if (o && strcmp(o->crs, a->crs) == 0 && crs_proj(o, &mine))
-            return sc_proj_same(&mine, &theirs) ? 0 : -1;
+            return rv_proj_same(&mine, &theirs) ? 0 : -1;
     }
     return -1;
 }
 
 /* Tears down a half-built live workspace: the failure path of an open,
    where some datasets may exist and no baseline does. */
-static void discard_live(sc_app *a)
+static void discard_live(rv_app *a)
 {
     int i;
 
     for (i = 0; i < a->nds; i++) {
-        sc_cache_destroy(a->ds[i].cache);
-        sc_raster_close(a->ds[i].raster);
+        rv_cache_destroy(a->ds[i].cache);
+        rv_raster_close(a->ds[i].raster);
     }
     free(a->undo);
     free(a->redo);
     reset_workspace(a);
 }
 
-int sc_buffer_open(sc_app *a, const char *path, char *err, int errsz)
+int rv_buffer_open(rv_app *a, const char *path, char *err, int errsz)
 {
     static char   text[64 * 1024];
-    sc_app_config cfg;
-    sc_file      *f;
+    rv_app_config cfg;
+    rv_file      *f;
     char          probe[24] = {0};
     int           is_session, slot, i, from = a->curbuf;
     int64_t       size = 0;
@@ -332,26 +332,26 @@ int sc_buffer_open(sc_app *a, const char *path, char *err, int errsz)
     int           vw = a->view.w, vh = a->view.h;
     double        par = a->view.par;
 
-    f = sc_file_open_read(path);
+    f = rv_file_open_read(path);
     if (!f) {
         char why[160];
-        sc_file_why(path, why, (int)sizeof why);
+        rv_file_why(path, why, (int)sizeof why);
         snprintf(err, (size_t)errsz, "cannot open %s: %s", path, why);
         return -1;
     }
-    (void)sc_file_pread(f, probe, sizeof probe, 0);
-    is_session = sc_session_looks_like(probe, sizeof probe);
+    (void)rv_file_pread(f, probe, sizeof probe, 0);
+    is_session = rv_session_looks_like(probe, sizeof probe);
     if (is_session) {
-        size = sc_file_size(f);
+        size = rv_file_size(f);
         if (size <= 0 || size >= (int64_t)sizeof text ||
-            sc_file_pread(f, text, (size_t)size, 0) != 0) {
-            sc_file_close(f);
+            rv_file_pread(f, text, (size_t)size, 0) != 0) {
+            rv_file_close(f);
             snprintf(err, (size_t)errsz, "cannot read the session %s", path);
             return -1;
         }
         text[size] = 0;
     }
-    sc_file_close(f);
+    rv_file_close(f);
 
     memset(&cfg, 0, sizeof cfg);
     if (is_session) {
@@ -361,9 +361,9 @@ int sc_buffer_open(sc_app *a, const char *path, char *err, int errsz)
             const char *have = i == a->curbuf ? a->session_path
                                               : a->bufs[i].session_path;
             if (a->bufs[i].used && strcmp(have, path) == 0)
-                return sc_buffer_switch(a, i);
+                return rv_buffer_switch(a, i);
         }
-        if (sc_session_parse(text, &cfg, err, errsz) != 0) return -1;
+        if (rv_session_parse(text, &cfg, err, errsz) != 0) return -1;
         cfg.session_path = path;
     } else {
         cfg.paths[cfg.npaths++] = path;
@@ -382,10 +382,10 @@ int sc_buffer_open(sc_app *a, const char *path, char *err, int errsz)
        Asked here rather than on the way in, so the two answers that cost
        no slot come first: a path that does not open says so, and a session
        already in a buffer switches to it.  Neither needs room. */
-    for (slot = 0; slot < SC_MAX_BUFFERS && a->bufs[slot].used; slot++) {}
-    if (slot >= SC_MAX_BUFFERS) {
+    for (slot = 0; slot < RV_MAX_BUFFERS && a->bufs[slot].used; slot++) {}
+    if (slot >= RV_MAX_BUFFERS) {
         int open = 0;
-        for (i = 0; i < SC_MAX_BUFFERS; i++) if (a->bufs[i].used) open++;
+        for (i = 0; i < RV_MAX_BUFFERS; i++) if (a->bufs[i].used) open++;
         snprintf(err, (size_t)errsz, "%d buffers are open, which is the "
                  "limit  (:ls lists, :bd closes one)", open);
         return -1;
@@ -393,8 +393,8 @@ int sc_buffer_open(sc_app *a, const char *path, char *err, int errsz)
 
     park(a);
     reset_workspace(a);
-    a->undo = sc_xcalloc(SC_NUNDO, sizeof *a->undo);
-    a->redo = sc_xcalloc(SC_NUNDO, sizeof *a->redo);
+    a->undo = rv_xcalloc(RV_NUNDO, sizeof *a->undo);
+    a->redo = rv_xcalloc(RV_NUNDO, sizeof *a->redo);
 
     /* open_datasets admits each dataset's CRS into the fresh buffer, so a
        session whose files disagree with each other fails here with the
@@ -407,12 +407,12 @@ int sc_buffer_open(sc_app *a, const char *path, char *err, int errsz)
 
     /* A window to look through, and a view fitted to it.
      *
-       reset_workspace memsets the view and sc_app_open is the only other
+       reset_workspace memsets the view and rv_app_open is the only other
        place that ever built one, so a buffer opened here had scale 0 and a
        centre of 0,0 until something drew a frame.  Interactively something
        does, one frame later, and the buffer looks right -- which is why
        this survived: draw_frame sizes the framebuffer from the terminal
-       and sc_view_resize follows it.
+       and rv_view_resize follows it.
 
        The one-shot paths never get that frame.  `rv A --cmd "edit B"
        --render fig.png --size 900x650` wrote a one-pixel PNG, because the
@@ -426,14 +426,14 @@ int sc_buffer_open(sc_app *a, const char *path, char *err, int errsz)
        window.  The aspect goes with it: fit depends on the shape of a
        screen pixel, and a text backend's is nothing like square. */
     if (vw > 0 && vh > 0) {
-        sc_view_init(&a->view, vw, vh);
-        if (par > 0.0) sc_view_set_par(&a->view, par);
+        rv_view_init(&a->view, vw, vh);
+        if (par > 0.0) rv_view_set_par(&a->view, par);
         fit_view(a);
     }
 
     a->buf_busy = 1;
     for (i = 0; i < cfg.nsession_cmds; i++)
-        if (sc_app_command(a, cfg.session_cmds[i]) != 0) {
+        if (rv_app_command(a, cfg.session_cmds[i]) != 0) {
             snprintf(err, (size_t)errsz, "session line \"%.60s\": %s",
                      cfg.session_cmds[i],
                      a->status[0] ? a->status : "not understood");
@@ -444,7 +444,7 @@ int sc_buffer_open(sc_app *a, const char *path, char *err, int errsz)
     if (cfg.session_path)
         snprintf(a->session_path, sizeof a->session_path, "%s",
                  cfg.session_path);
-    sc_session_baseline(a);
+    rv_session_baseline(a);
 
     a->bufs[slot].used = 1;
     if (slot >= a->nbufs) a->nbufs = slot + 1;
@@ -460,7 +460,7 @@ fail:
     return -1;
 }
 
-int sc_buffer_close(sc_app *a)
+int rv_buffer_close(rv_app *a)
 {
     int i, to = -1;
 
@@ -472,8 +472,8 @@ int sc_buffer_close(sc_app *a)
 
     /* The live workspace dies with its buffer; nothing to park. */
     for (i = 0; i < a->nds; i++) {
-        sc_cache_destroy(a->ds[i].cache);
-        sc_raster_close(a->ds[i].raster);
+        rv_cache_destroy(a->ds[i].cache);
+        rv_raster_close(a->ds[i].raster);
     }
     free(a->undo);
     free(a->redo);
@@ -486,33 +486,33 @@ int sc_buffer_close(sc_app *a)
     return 0;
 }
 
-int sc_buffer_dirty_any(sc_app *a)
+int rv_buffer_dirty_any(rv_app *a)
 {
     int i;
 
-    if (sc_session_dirty(a)) return a->curbuf;
+    if (rv_session_dirty(a)) return a->curbuf;
     for (i = 0; i < a->nbufs; i++)
         if (a->bufs[i].used && i != a->curbuf && a->bufs[i].dirty)
             return i;
     return -1;
 }
 
-void sc_buffer_free_parked(sc_app *a)
+void rv_buffer_free_parked(rv_app *a)
 {
     int i, k;
 
     if (!a->bufs) return;
     for (i = 0; i < a->nbufs; i++) {
-        sc_buffer *b = &a->bufs[i];
+        rv_buffer *b = &a->bufs[i];
 
         if (!b->used || i == a->curbuf) continue;
         for (k = 0; k < b->nds; k++) {
-            sc_cache_destroy(b->ds[k].cache);   /* NULL when parked */
-            sc_raster_close(b->ds[k].raster);
+            rv_cache_destroy(b->ds[k].cache);   /* NULL when parked */
+            rv_raster_close(b->ds[k].raster);
         }
         free(b->undo);
         free(b->redo);
-        sc_buf_free(&b->session_base);
+        rv_buf_free(&b->session_base);
         b->used = 0;
     }
 }

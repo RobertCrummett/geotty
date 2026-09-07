@@ -11,8 +11,8 @@
  * A GeoTIFF from the 1990s or 2000s, or anything written by software that has
  * not been updated since, is LZW.
  */
-#ifndef SC_LZW_H
-#define SC_LZW_H
+#ifndef RV_LZW_H
+#define RV_LZW_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -21,6 +21,6 @@
    is malformed or would overrun dstcap.  Like the inflate here, the output
    size is known in advance -- a tile is a fixed number of samples -- so there
    is no allocation and no growing buffer. */
-int64_t sc_lzw_decode(const void *src, size_t srclen, void *dst, size_t dstcap);
+int64_t rv_lzw_decode(const void *src, size_t srclen, void *dst, size_t dstcap);
 
-#endif /* SC_LZW_H */
+#endif /* RV_LZW_H */

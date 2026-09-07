@@ -6,9 +6,9 @@
 
 /* Beyond these the view is either pointless (a single pixel filling the
    screen) or numerically unpleasant. */
-#define SC_SCALE_MIN (1.0 / 256.0)
+#define RV_SCALE_MIN (1.0 / 256.0)
 
-void sc_view_init(sc_view *v, int w, int h)
+void rv_view_init(rv_view *v, int w, int h)
 {
     v->cx = v->cy = 0.0;
     v->scale = 1.0;
@@ -17,7 +17,7 @@ void sc_view_init(sc_view *v, int w, int h)
     v->h = h > 0 ? h : 1;
 }
 
-double sc_view_scale_y(const sc_view *v)
+double rv_view_scale_y(const rv_view *v)
 {
     return v->scale * (v->par > 0.0 ? v->par : 1.0);
 }
@@ -38,61 +38,61 @@ double sc_view_scale_y(const sc_view *v)
  * refit a fitted view, which is the case the rescaling was written for, and
  * relayout_view holds the ground under a character cell for a view that was
  * zoomed. */
-void sc_view_set_par(sc_view *v, double par)
+void rv_view_set_par(rv_view *v, double par)
 {
     if (!(par > 0.0) || !isfinite(par)) return;
     v->par = par;
 }
 
-void sc_view_to_raster(const sc_view *v, double sx, double sy,
+void rv_view_to_raster(const rv_view *v, double sx, double sy,
                        double *rx, double *ry)
 {
     *rx = v->cx + (sx - v->w * 0.5) * v->scale;
-    *ry = v->cy + (sy - v->h * 0.5) * sc_view_scale_y(v);
+    *ry = v->cy + (sy - v->h * 0.5) * rv_view_scale_y(v);
 }
 
-void sc_view_to_screen(const sc_view *v, double rx, double ry,
+void rv_view_to_screen(const rv_view *v, double rx, double ry,
                        double *sx, double *sy)
 {
     *sx = (rx - v->cx) / v->scale + v->w * 0.5;
-    *sy = (ry - v->cy) / sc_view_scale_y(v) + v->h * 0.5;
+    *sy = (ry - v->cy) / rv_view_scale_y(v) + v->h * 0.5;
 }
 
-void sc_view_fit(sc_view *v, int64_t rw, int64_t rh)
+void rv_view_fit(rv_view *v, int64_t rw, int64_t rh)
 {
     double sx, sy;
 
     if (rw <= 0 || rh <= 0) return;
     sx = (double)rw / v->w;
     sy = (double)rh / (v->h * (v->par > 0.0 ? v->par : 1.0));
-    v->scale = SC_MAX(sx, sy);
-    if (v->scale < SC_SCALE_MIN) v->scale = SC_SCALE_MIN;
+    v->scale = RV_MAX(sx, sy);
+    if (v->scale < RV_SCALE_MIN) v->scale = RV_SCALE_MIN;
     v->cx = rw * 0.5;
     v->cy = rh * 0.5;
 }
 
-/* Frames an arbitrary rectangle of raster space, the same way sc_view_fit
+/* Frames an arbitrary rectangle of raster space, the same way rv_view_fit
    frames the whole dataset: the scale that just contains it, centred.
    A little margin, so the thing selected does not sit against the edge. */
-void sc_view_frame(sc_view *v, double x0, double y0, double x1, double y1)
+void rv_view_frame(rv_view *v, double x0, double y0, double x1, double y1)
 {
     double w = x1 - x0, h = y1 - y0, sx, sy;
 
     if (!(w > 0.0) || !(h > 0.0)) return;
     sx = w / v->w;
     sy = h / (v->h * (v->par > 0.0 ? v->par : 1.0));
-    v->scale = SC_MAX(sx, sy) * 1.05;
-    if (v->scale < SC_SCALE_MIN) v->scale = SC_SCALE_MIN;
+    v->scale = RV_MAX(sx, sy) * 1.05;
+    if (v->scale < RV_SCALE_MIN) v->scale = RV_SCALE_MIN;
     v->cx = (x0 + x1) * 0.5;
     v->cy = (y0 + y1) * 0.5;
 }
 
-/* The rule is the same one sc_view_fit uses, applied to the region on screen
+/* The rule is the same one rv_view_fit uses, applied to the region on screen
    rather than to the dataset: choose the scale that just contains it.  Growing
    only one axis therefore leaves the scale alone and reveals more data along
    that axis, which is what a window getting wider should do; growing both
    rescales, which is what makes a fitted view stay fitted. */
-void sc_view_resample(sc_view *v, int w, int h)
+void rv_view_resample(rv_view *v, int w, int h)
 {
     if (w <= 0 || h <= 0 || v->w <= 0) return;
     v->scale *= (double)v->w / (double)w;
@@ -100,48 +100,48 @@ void sc_view_resample(sc_view *v, int w, int h)
     v->h = h;
 }
 
-void sc_view_resize(sc_view *v, int w, int h)
+void rv_view_resize(rv_view *v, int w, int h)
 {
     if (w <= 0 || h <= 0) return;
     v->w = w;
     v->h = h;
 }
 
-int sc_view_is_fit_scale(const sc_view *v, int64_t rw, int64_t rh)
+int rv_view_is_fit_scale(const rv_view *v, int64_t rw, int64_t rh)
 {
-    sc_view t = *v;
+    rv_view t = *v;
 
     if (rw <= 0 || rh <= 0) return 0;
-    sc_view_fit(&t, rw, rh);
+    rv_view_fit(&t, rw, rh);
     return fabs(t.scale - v->scale) <= 1e-9 * t.scale;
 }
 
-int sc_view_is_fit(const sc_view *v, int64_t rw, int64_t rh)
+int rv_view_is_fit(const rv_view *v, int64_t rw, int64_t rh)
 {
-    sc_view t = *v;
+    rv_view t = *v;
 
     if (rw <= 0 || rh <= 0) return 0;
-    sc_view_fit(&t, rw, rh);
+    rv_view_fit(&t, rw, rh);
     return fabs(t.scale - v->scale) <= 1e-9 * t.scale &&
            fabs(t.cx - v->cx) <= 0.5 && fabs(t.cy - v->cy) <= 0.5;
 }
 
 
-void sc_view_pan_screen(sc_view *v, double dx, double dy)
+void rv_view_pan_screen(rv_view *v, double dx, double dy)
 {
     v->cx += dx * v->scale;
-    v->cy += dy * sc_view_scale_y(v);
+    v->cy += dy * rv_view_scale_y(v);
 }
 
-void sc_view_clamp_scale(sc_view *v, int64_t rw, int64_t rh)
+void rv_view_clamp_scale(rv_view *v, int64_t rw, int64_t rh)
 {
     /* Zooming out until the dataset is a speck is not useful; allow at most
        8x beyond the fit-to-window scale. */
-    double fit = SC_MAX((double)rw / v->w,
+    double fit = RV_MAX((double)rw / v->w,
                         (double)rh / (v->h * (v->par > 0.0 ? v->par : 1.0)));
-    double smax = SC_MAX(fit * 8.0, 1.0);
+    double smax = RV_MAX(fit * 8.0, 1.0);
 
-    if (!isfinite(v->scale) || v->scale < SC_SCALE_MIN) v->scale = SC_SCALE_MIN;
+    if (!isfinite(v->scale) || v->scale < RV_SCALE_MIN) v->scale = RV_SCALE_MIN;
     if (v->scale > smax) v->scale = smax;
 }
 
@@ -162,17 +162,17 @@ void sc_view_clamp_scale(sc_view *v, int64_t rw, int64_t rh)
  * tenth of a cell is plainly there.  Reported from ansi, found by asking for
  * the ground under one cell after each of six wheel clicks and watching the
  * answer change. */
-void sc_view_zoom_at(sc_view *v, double factor, double sx, double sy,
+void rv_view_zoom_at(rv_view *v, double factor, double sx, double sy,
                      int64_t rw, int64_t rh)
 {
     double rx, ry;
 
     if (!(factor > 0.0) || !isfinite(factor)) return;
-    sc_view_to_raster(v, sx, sy, &rx, &ry);
+    rv_view_to_raster(v, sx, sy, &rx, &ry);
     v->scale *= factor;
-    sc_view_clamp_scale(v, rw, rh);
+    rv_view_clamp_scale(v, rw, rh);
     v->cx = rx - (sx - v->w * 0.5) * v->scale;
-    v->cy = ry - (sy - v->h * 0.5) * sc_view_scale_y(v);
+    v->cy = ry - (sy - v->h * 0.5) * rv_view_scale_y(v);
 }
 
 /* Keeps the centre of the screen over the dataset.
@@ -189,7 +189,7 @@ void sc_view_zoom_at(sc_view *v, double factor, double sx, double sy,
  * brought to the middle of the screen -- which is all panning has to be able
  * to do.  What is given up is the ability to look at nothing, which is not a
  * thing a survey needs to be looked at against. */
-void sc_view_clamp(sc_view *v, int64_t rw, int64_t rh)
+void rv_view_clamp(rv_view *v, int64_t rw, int64_t rh)
 {
     if (!isfinite(v->cx)) v->cx = rw * 0.5;
     if (!isfinite(v->cy)) v->cy = rh * 0.5;
@@ -197,27 +197,27 @@ void sc_view_clamp(sc_view *v, int64_t rw, int64_t rh)
        the raster: a view centred exactly on the far corner is pointing at a
        coordinate the raster does not contain, and the readout would say `--`
        at the very limit of panning, which reads as having gone too far. */
-    v->cx = SC_CLAMP(v->cx, 0.5, rw > 1 ? (double)rw - 0.5 : (double)rw * 0.5);
-    v->cy = SC_CLAMP(v->cy, 0.5, rh > 1 ? (double)rh - 0.5 : (double)rh * 0.5);
+    v->cx = RV_CLAMP(v->cx, 0.5, rw > 1 ? (double)rw - 0.5 : (double)rw * 0.5);
+    v->cy = RV_CLAMP(v->cy, 0.5, rh > 1 ? (double)rh - 0.5 : (double)rh * 0.5);
 }
 
-int sc_view_level(const sc_view *v, int nlevels)
+int rv_view_level(const rv_view *v, int nlevels)
 {
     int level;
 
     /* The finer axis decides: a level that is right for y can still be
        undersampling x, and the pyramid must not blur what the view shows. */
-    double s = SC_MIN(v->scale, sc_view_scale_y(v));
+    double s = RV_MIN(v->scale, rv_view_scale_y(v));
 
     if (nlevels <= 1) return 0;
     if (!(s > 1.0)) return 0;
     level = (int)floor(log2(s));
-    return SC_CLAMP(level, 0, nlevels - 1);
+    return RV_CLAMP(level, 0, nlevels - 1);
 }
 
-void sc_view_bounds(const sc_view *v, double *x0, double *y0,
+void rv_view_bounds(const rv_view *v, double *x0, double *y0,
                     double *x1, double *y1)
 {
-    sc_view_to_raster(v, 0, 0, x0, y0);
-    sc_view_to_raster(v, v->w, v->h, x1, y1);
+    rv_view_to_raster(v, 0, 0, x0, y0);
+    rv_view_to_raster(v, v->w, v->h, x1, y1);
 }

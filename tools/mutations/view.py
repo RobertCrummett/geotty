@@ -3,10 +3,10 @@ MUTATIONS = [
     ('fit takes the smaller scale, so the dataset overflows the window',
      '''    sx = (double)rw / v->w;
     sy = (double)rh / (v->h * (v->par > 0.0 ? v->par : 1.0));
-    v->scale = SC_MAX(sx, sy);''',
+    v->scale = RV_MAX(sx, sy);''',
      '''    sx = (double)rw / v->w;
     sy = (double)rh / (v->h * (v->par > 0.0 ? v->par : 1.0));
-    v->scale = SC_MIN(sx, sy);'''),
+    v->scale = RV_MIN(sx, sy);'''),
     ('fit ignores the pixel aspect',
      'sy = (double)rh / (v->h * (v->par > 0.0 ? v->par : 1.0));',
      'sy = (double)rh / v->h;'),
@@ -23,6 +23,6 @@ MUTATIONS = [
      'level = (int)floor(log2(s));',
      'level = (int)floor(log2(s)) + 1;'),
     ('the level follows the coarser axis instead of the finer one',
-     'double s = SC_MIN(v->scale, sc_view_scale_y(v));',
-     'double s = SC_MAX(v->scale, sc_view_scale_y(v));'),
+     'double s = RV_MIN(v->scale, rv_view_scale_y(v));',
+     'double s = RV_MAX(v->scale, rv_view_scale_y(v));'),
 ]

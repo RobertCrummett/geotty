@@ -8,7 +8,7 @@ the key read
 
 -- a length of nothing beside a count of two.  The sampler was asked for two
 points and read the same one twice, because region_measure floored `want` at
-two and sc_render_sample_line refused anything below two to keep its own
+two and rv_render_sample_line refused anything below two to keep its own
 division by n - 1 safe.
 
 The region has answered "0x0 ... n=1" for the same gesture since it was

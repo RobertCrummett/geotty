@@ -31,7 +31,7 @@
 
 /* CET-L1 -- grey, the reference linear map.
    From linear_grey_0-100_c0_n256.csv. */
-const uint8_t SC_CET_L1[256][3] = {
+const uint8_t RV_CET_L1[256][3] = {
     {  0,  0,  0}, {  1,  1,  1}, {  3,  3,  3}, {  4,  4,  4},
     {  6,  6,  6}, {  7,  7,  7}, {  9,  9,  9}, { 10, 10, 10},
     { 11, 11, 11}, { 13, 13, 13}, { 14, 14, 14}, { 15, 15, 15},
@@ -100,7 +100,7 @@ const uint8_t SC_CET_L1[256][3] = {
 
 /* CET-L4 -- black-red-yellow heat, for counts.
    From linear_kry_5-98_c75_n256.csv. */
-const uint8_t SC_CET_L4[256][3] = {
+const uint8_t RV_CET_L4[256][3] = {
     { 17, 17, 17}, { 21, 17, 17}, { 24, 17, 16}, { 27, 17, 16},
     { 29, 17, 15}, { 32, 18, 15}, { 34, 18, 15}, { 36, 18, 14},
     { 39, 18, 14}, { 41, 17, 14}, { 43, 17, 13}, { 46, 17, 13},
@@ -169,7 +169,7 @@ const uint8_t SC_CET_L4[256][3] = {
 
 /* CET-R2 -- the rainbow that is safe to use.
    From rainbow_bgyrm_35-85_c69_n256.csv. */
-const uint8_t SC_CET_R2[256][3] = {
+const uint8_t RV_CET_R2[256][3] = {
     {  0, 48,245}, {  0, 52,242}, {  0, 55,238}, {  0, 59,235},
     {  3, 62,231}, {  9, 66,228}, { 14, 69,225}, { 18, 72,221},
     { 20, 74,218}, { 22, 77,214}, { 23, 80,211}, { 24, 82,207},
@@ -238,7 +238,7 @@ const uint8_t SC_CET_R2[256][3] = {
 
 /* CET-D1A -- blue-white-red, for a signed field.
    From diverging_bwr_20-95_c54_n256.csv. */
-const uint8_t SC_CET_D1A[256][3] = {
+const uint8_t RV_CET_D1A[256][3] = {
     { 23, 41,114}, { 24, 42,117}, { 24, 43,120}, { 25, 44,123},
     { 25, 45,126}, { 25, 47,128}, { 26, 48,131}, { 26, 49,134},
     { 26, 50,137}, { 27, 51,140}, { 27, 52,143}, { 27, 53,146},
@@ -307,7 +307,7 @@ const uint8_t SC_CET_D1A[256][3] = {
 
 /* CET-L13 -- ternary basis: the red channel.
    From linear_ternary-red_0-50_c52_n256.csv. */
-const uint8_t SC_CET_L13[256][3] = {
+const uint8_t RV_CET_L13[256][3] = {
     {  0,  0,  0}, {  2,  0,  0}, {  4,  1,  0}, {  6,  1,  0},
     {  8,  2,  0}, { 10,  2,  0}, { 12,  2,  0}, { 14,  3,  0},
     { 16,  3,  0}, { 18,  3,  0}, { 19,  4,  0}, { 21,  4,  0},
@@ -376,7 +376,7 @@ const uint8_t SC_CET_L13[256][3] = {
 
 /* CET-L14 -- ternary basis: the green channel.
    From linear_ternary-green_0-46_c42_n256.csv. */
-const uint8_t SC_CET_L14[256][3] = {
+const uint8_t RV_CET_L14[256][3] = {
     {  0,  0,  0}, {  0,  1,  0}, {  0,  2,  0}, {  0,  3,  0},
     {  0,  4,  0}, {  0,  5,  0}, {  0,  6,  0}, {  0,  6,  0},
     {  0,  7,  0}, {  0,  8,  0}, {  0,  9,  0}, {  0, 10,  0},
@@ -445,7 +445,7 @@ const uint8_t SC_CET_L14[256][3] = {
 
 /* CET-L15 -- ternary basis: the blue channel.
    From linear_ternary-blue_0-44_c57_n256.csv. */
-const uint8_t SC_CET_L15[256][3] = {
+const uint8_t RV_CET_L15[256][3] = {
     {  0,  0,  0}, {  0,  1,  2}, {  0,  1,  4}, {  1,  2,  6},
     {  1,  3,  8}, {  1,  3, 10}, {  1,  4, 11}, {  1,  4, 13},
     {  2,  5, 15}, {  2,  6, 17}, {  2,  6, 19}, {  2,  7, 20},

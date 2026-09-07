@@ -64,7 +64,7 @@ MUTATIONS = [
     # swipe still turns on over a vector.
     ('the guard copied to a composite that draws',
      '        if (a->nds < 2) {\n            status(a, \"swipe needs two datasets open\");\n            return -1;',
-     '        if (a->nds < 2 || sc_raster_vector(a->raster)) {\n            status(a, \"swipe needs two datasets open\");\n            return -1;'),
+     '        if (a->nds < 2 || rv_raster_vector(a->raster)) {\n            status(a, \"swipe needs two datasets open\");\n            return -1;'),
 
     ('the last command\'s message left standing over the new line',
      '''       what is being typed now. */
@@ -102,18 +102,18 @@ MUTATIONS = [
      "    case 'j': layers_place(a, a->cur + n); return 1;"),
 
     ('a count ignored in layer mode',
-     '''static int layer_key(sc_app *a, int ch, int mods, int count)
+     '''static int layer_key(rv_app *a, int ch, int mods, int count)
 {
     int n = count > 0 ? count : 1;''',
-     '''static int layer_key(sc_app *a, int ch, int mods, int count)
+     '''static int layer_key(rv_app *a, int ch, int mods, int count)
 {
     int n = 1; (void)count;'''),
 
     ('the panel left standing when the mode is left',
-     '''    a->mode = SC_MODE_MOVE;
-    if (a->panel == SC_PANEL_HELP && a->help_kind == SC_HELP_LAYERS)
-        a->panel = SC_PANEL_NONE;''',
-     '''    a->mode = SC_MODE_MOVE;'''),
+     '''    a->mode = RV_MODE_MOVE;
+    if (a->panel == RV_PANEL_HELP && a->help_kind == RV_HELP_LAYERS)
+        a->panel = RV_PANEL_NONE;''',
+     '''    a->mode = RV_MODE_MOVE;'''),
 
     ('the stale snapshot noted back after a reorder',
      '''    a->n_undo = a->n_redo = 0;
@@ -194,9 +194,9 @@ MUTATIONS = [
     # parse now happens first; this puts back the unconditional clear.
     ('a swipe that clears the others even when it is being turned off',
      '''        if (want) {
-            if (a->diff)    sc_app_command(a, "diff off");''',
+            if (a->diff)    rv_app_command(a, "diff off");''',
      '''        if (1) {
-            if (a->diff)    sc_app_command(a, "diff off");'''),
+            if (a->diff)    rv_app_command(a, "diff off");'''),
 
     # `shown` is read in one place, render_stack.  With the stack off the
     # plain path draws the current dataset without asking, so this said
@@ -212,14 +212,14 @@ MUTATIONS = [
      '            else if (!vis)',
      '            else if (0)'),
 
-    # The count behind a line's statistics.  Taking SC_PROFILE_MAX points
+    # The count behind a line's statistics.  Taking RV_PROFILE_MAX points
     # whatever the line is makes n a count of points on a fixed ruler
     # rather than of readings -- "387 samples ... n=746", two counts of one
     # line, disagreeing, the smaller one first.  It also made the mean
     # depend on the zoom, because the oversampling did.
     ('a line measured on a fixed ruler rather than on its own samples',
      '        int want = (int)(sqrt(dx * dx + dy * dy) + 1.5);',
-     '        int want = SC_PROFILE_MAX;'),
+     '        int want = RV_PROFILE_MAX;'),
 
     # "A command that is not a switch says what it is when asked with no
     # argument at all" -- the manual states that as a rule, and these two

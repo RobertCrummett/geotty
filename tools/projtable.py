@@ -6,7 +6,7 @@ transcribed numbers.  Three reasons, and the third is the one that matters:
   - it is verbatim, so there is no transcription to get wrong;
   - it is one line per system, so adding one is a line and reviewing one is
     a glance;
-  - it goes in through sc_proj_from_proj4, which is the same path a file
+  - it goes in through rv_proj_from_proj4, which is the same path a file
     that spells its own projection out takes.  A code and a description are
     then not two implementations that can disagree.
 

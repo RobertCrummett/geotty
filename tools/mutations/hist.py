@@ -14,12 +14,12 @@ region still looks like a distribution.
 SOURCE = 'src/app/draw.c'
 MUTATIONS = [
     ('the region ignored, so the distribution is always the whole view',
-     '        if (SC_SELECTING(a)) region_box(a, &x0, &y0, &x1, &y1);\n'
-     '        else           sc_view_bounds(&a->view, &x0, &y0, &x1, &y1);',
-     '        sc_view_bounds(&a->view, &x0, &y0, &x1, &y1);'),
+     '        if (RV_SELECTING(a)) region_box(a, &x0, &y0, &x1, &y1);\n'
+     '        else           rv_view_bounds(&a->view, &x0, &y0, &x1, &y1);',
+     '        rv_view_bounds(&a->view, &x0, &y0, &x1, &y1);'),
 
     ('the whole view ignored, so it is only ever a region',
-     '        if (SC_SELECTING(a)) region_box(a, &x0, &y0, &x1, &y1);\n'
-     '        else           sc_view_bounds(&a->view, &x0, &y0, &x1, &y1);',
+     '        if (RV_SELECTING(a)) region_box(a, &x0, &y0, &x1, &y1);\n'
+     '        else           rv_view_bounds(&a->view, &x0, &y0, &x1, &y1);',
      '        region_box(a, &x0, &y0, &x1, &y1);'),
 ]

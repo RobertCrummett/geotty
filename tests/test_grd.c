@@ -25,7 +25,7 @@
 #include "util/deflate.h"
 #include "util/util.h"
 
-#define GRDF "scintilla_test.grd"
+#define GRDF "rv_test.grd"
 #define GRDGI GRDF ".gi"
 
 #define NE   5      /* columns                                    */
@@ -139,7 +139,7 @@ static void put_rows(uint8_t *dst, int first, int rows)
      3  a block whose stream inflates short  */
 static void write_compressed(const head_spec *h, int damage)
 {
-    sc_buf   out = { 0, 0, 0 };
+    rv_buf   out = { 0, 0, 0 };
     uint8_t  head[512 + 16];
     int      nb = (NV + RPB - 1) / RPB;
     uint64_t off[8];
@@ -152,9 +152,9 @@ static void write_compressed(const head_spec *h, int damage)
     put32(head + 520, (uint32_t)nb);
     put32(head + 524, RPB);
 
-    sc_buf_append(&out, head, sizeof head);
+    rv_buf_append(&out, head, sizeof head);
     /* Room for the table; the offsets are not known until the blocks are. */
-    for (b = 0; b < nb; b++) sc_buf_append(&out, "\0\0\0\0\0\0\0\0", 8);
+    for (b = 0; b < nb; b++) rv_buf_append(&out, "\0\0\0\0\0\0\0\0", 8);
 
     for (b = 0; b < nb; b++) {
         int rows = NV - b * RPB;
@@ -165,11 +165,11 @@ static void write_compressed(const head_spec *h, int damage)
         put_rows(raw, b * RPB, rows);
 
         off[b] = out.len;
-        sc_buf_append(&out, "\x0f\x0e\xff\xfe\x12\x34\x56\x78", 8);
+        rv_buf_append(&out, "\x0f\x0e\xff\xfe\x12\x34\x56\x78", 8);
         if (damage == 2 && b == 1) out.data[out.len - 1] = 0;
-        sc_buf_append(&out, "\2\0\0\0\1\0\0\0", 8);
+        rv_buf_append(&out, "\2\0\0\0\1\0\0\0", 8);
         /* One sample short, which inflates to less than the block owes. */
-        sc_deflate_zlib(&out, raw, (size_t)(damage == 3 && b == 1 ? n - 4 : n));
+        rv_deflate_zlib(&out, raw, (size_t)(damage == 3 && b == 1 ? n - 4 : n));
     }
 
     if (damage == 1) { uint64_t t = off[0]; off[0] = off[1]; off[1] = t; }
@@ -177,27 +177,27 @@ static void write_compressed(const head_spec *h, int damage)
         put64((uint8_t *)out.data + sizeof head + b * 8, off[b]);
 
     put_file(GRDF, out.data, out.len);
-    sc_buf_free(&out);
+    rv_buf_free(&out);
 }
 
 static void write_flat(const head_spec *h, int trunc)
 {
-    sc_buf  out = { 0, 0, 0 };
+    rv_buf  out = { 0, 0, 0 };
     uint8_t head[512];
     uint8_t raw[NV * NE * 4];
 
     put_head(head, h);
     put_rows(raw, 0, NV);
-    sc_buf_append(&out, head, sizeof head);
-    sc_buf_append(&out, raw, sizeof raw - (trunc ? 8u : 0u));
+    rv_buf_append(&out, head, sizeof head);
+    rv_buf_append(&out, raw, sizeof raw - (trunc ? 8u : 0u));
     put_file(GRDF, out.data, out.len);
-    sc_buf_free(&out);
+    rv_buf_free(&out);
 }
 
 /* --------------------------------------------------------------- reading */
 
 /* Every sample of the raster, through the tile interface the viewer uses. */
-static void check_all_samples(sc_raster *r)
+static void check_all_samples(rv_raster *r)
 {
     float *tile;
     int    x, y;
@@ -207,7 +207,7 @@ static void check_all_samples(sc_raster *r)
     tile = malloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
     if (!tile) { CHECK(0); return; }
 
-    CHECK(sc_raster_read_tile(r, 0, 0, 0, tile) == 0);
+    CHECK(rv_raster_read_tile(r, 0, 0, 0, tile) == 0);
     for (y = 0; y < NV; y++)
         for (x = 0; x < NE; x++)
             CHECK(tile[y * r->tile_w + x] == cell_value(x, y));
@@ -220,17 +220,17 @@ static void check_all_samples(sc_raster *r)
 static void test_grd_compressed(void)
 {
     head_spec  h = plain(1);
-    sc_raster *r;
+    rv_raster *r;
     char       err[256] = { 0 };
 
-    sc_test_group("grd: a compressed grid");
+    rv_test_group("grd: a compressed grid");
 
     write_compressed(&h, 0);
-    r = sc_raster_open(GRDF, err, (int)sizeof err);
+    r = rv_raster_open(GRDF, err, (int)sizeof err);
     if (!r) { printf("  %s\n", err); CHECK(0); return; }
 
     check_all_samples(r);
-    CHECK(r->dt == SC_DT_F32);
+    CHECK(r->dt == RV_DT_F32);
     CHECK(strcmp(r->dtname, "float32") == 0);
     CHECK(r->nlevels == 1);
     CHECK(r->nbands == 1);
@@ -249,8 +249,8 @@ static void test_grd_compressed(void)
     CHECK_NEAR(r->gt.a[5], -h.dv, 1e-12);
     CHECK(r->gt.a[2] == 0.0 && r->gt.a[4] == 0.0);
 
-    sc_raster_close(r);
-    sc_file_remove(GRDF);
+    rv_raster_close(r);
+    rv_file_remove(GRDF);
 }
 
 /* The coordinate system, out of the .gi beside the grid.
@@ -268,7 +268,7 @@ static void test_grd_compressed(void)
  */
 static void write_gi(const char *name, int before_pad)
 {
-    sc_file *f = sc_file_create(GRDGI);
+    rv_file *f = rv_file_create(GRDGI);
     uint8_t  b[512];
     size_t   n = 0, len = strlen(name);
     int      i;
@@ -286,37 +286,37 @@ static void write_gi(const char *name, int before_pad)
     }
     /* And something after, the way the datum and ellipsoid follow. */
     while (n < sizeof b) b[n++] = 0;
-    CHECK(sc_file_pwrite(f, b, n, 0) == 0);
-    sc_file_close(f);
+    CHECK(rv_file_pwrite(f, b, n, 0) == 0);
+    rv_file_close(f);
 }
 
 static void test_grd_crs_from_gi(void)
 {
     head_spec  h = plain(1);
-    sc_raster *r;
+    rv_raster *r;
     char       err[256] = { 0 };
 
-    sc_test_group("grd: the system in the .gi beside it");
+    rv_test_group("grd: the system in the .gi beside it");
 
     write_compressed(&h, 0);
 
     /* Without the companion, unreferenced -- which is what the header on
        its own can honestly say. */
-    sc_file_remove(GRDGI);
-    r = sc_raster_open(GRDF, err, (int)sizeof err);
+    rv_file_remove(GRDGI);
+    r = rv_raster_open(GRDF, err, (int)sizeof err);
     if (!r) { printf("  %s\n", err); CHECK(0); return; }
     CHECK(r->crs[0] == 0);
-    sc_raster_close(r);
+    rv_raster_close(r);
 
     /* With it, the name the companion carries.  Not a code: nothing here
        turns this into EPSG, and printing what the file said is more use
        than printing nothing -- the ERS reader takes the same line for the
        same reason. */
     write_gi("NAD83 / *Lambert Conic Conformal (2SP)", 96);
-    r = sc_raster_open(GRDF, err, (int)sizeof err);
+    r = rv_raster_open(GRDF, err, (int)sizeof err);
     if (!r) { printf("  %s\n", err); CHECK(0); return; }
     CHECK(strcmp(r->crs, "NAD83 / *Lambert Conic Conformal (2SP)") == 0);
-    sc_raster_close(r);
+    rv_raster_close(r);
 
     /* A companion that is not one leaves the grid unreferenced rather than
        naming something it found by accident.  This one has the tag and
@@ -328,7 +328,7 @@ static void test_grd_crs_from_gi(void)
        rather than the bytes, and the mutation that accepts control
        characters went unnoticed.  Found by running it. */
     {
-        sc_file *f = sc_file_create(GRDGI);
+        rv_file *f = rv_file_create(GRDGI);
         uint8_t  b[64];
         size_t   n = 0;
 
@@ -337,13 +337,13 @@ static void test_grd_crs_from_gi(void)
             b[n++] = 1; b[n++] = 0; b[n++] = 0; b[n++] = 0;
             b[n++] = 0x01; b[n++] = 0x02; b[n++] = 0x03; b[n++] = 0;
             while (n < 48) b[n++] = 0;
-            CHECK(sc_file_pwrite(f, b, n, 0) == 0);
-            sc_file_close(f);
+            CHECK(rv_file_pwrite(f, b, n, 0) == 0);
+            rv_file_close(f);
         }
-        r = sc_raster_open(GRDF, err, (int)sizeof err);
+        r = rv_raster_open(GRDF, err, (int)sizeof err);
         if (!r) { printf("  %s\n", err); CHECK(0); return; }
         CHECK(r->crs[0] == 0);
-        sc_raster_close(r);
+        rv_raster_close(r);
     }
 
     /* A tag with nothing after it is not a name, and does not stop the
@@ -356,7 +356,7 @@ static void test_grd_crs_from_gi(void)
        unnoticed, which is what a second tag is for -- an empty hit that
        ends the scan loses the name that follows it. */
     {
-        sc_file    *f = sc_file_create(GRDGI);
+        rv_file    *f = rv_file_create(GRDGI);
         const char *real = "WGS 84 / UTM zone 55S";
         uint8_t     b[128];
         size_t      n = 0, len = strlen(real);
@@ -371,13 +371,13 @@ static void test_grd_crs_from_gi(void)
             n += len;
             b[n++] = 0;
             while (n < sizeof b) b[n++] = 0;
-            CHECK(sc_file_pwrite(f, b, n, 0) == 0);
-            sc_file_close(f);
+            CHECK(rv_file_pwrite(f, b, n, 0) == 0);
+            rv_file_close(f);
         }
-        r = sc_raster_open(GRDF, err, (int)sizeof err);
+        r = rv_raster_open(GRDF, err, (int)sizeof err);
         if (!r) { printf("  %s\n", err); CHECK(0); return; }
         CHECK(strcmp(r->crs, real) == 0);
-        sc_raster_close(r);
+        rv_raster_close(r);
     }
 
     /* And a name longer than the field is dropped rather than cut: half a
@@ -388,31 +388,31 @@ static void test_grd_crs_from_gi(void)
         memset(big, 'X', sizeof big - 1);
         big[sizeof big - 1] = 0;
         write_gi(big, 8);
-        r = sc_raster_open(GRDF, err, (int)sizeof err);
+        r = rv_raster_open(GRDF, err, (int)sizeof err);
         if (!r) { printf("  %s\n", err); CHECK(0); return; }
         CHECK(r->crs[0] == 0);
-        sc_raster_close(r);
+        rv_raster_close(r);
     }
 
-    sc_file_remove(GRDGI);
-    sc_file_remove(GRDF);
+    rv_file_remove(GRDGI);
+    rv_file_remove(GRDF);
 }
 
 static void test_grd_flat(void)
 {
     head_spec  h = plain(0);
-    sc_raster *r;
+    rv_raster *r;
     char       err[256] = { 0 };
 
-    sc_test_group("grd: an uncompressed grid");
+    rv_test_group("grd: an uncompressed grid");
 
     write_flat(&h, 0);
-    r = sc_raster_open(GRDF, err, (int)sizeof err);
+    r = rv_raster_open(GRDF, err, (int)sizeof err);
     if (!r) { printf("  %s\n", err); CHECK(0); return; }
     check_all_samples(r);
     CHECK(strstr(r->detail, "uncompressed") != NULL);
-    sc_raster_close(r);
-    sc_file_remove(GRDF);
+    rv_raster_close(r);
+    rv_file_remove(GRDF);
 }
 
 /* ------------------------------------------------------------- detection */
@@ -422,19 +422,19 @@ static void test_grd_detection(void)
     head_spec h = plain(1);
     uint8_t   buf[512 + 16];
 
-    sc_test_group("grd: told apart by its header");
+    rv_test_group("grd: told apart by its header");
 
     put_head(buf, &h);
     put32(buf + 512, 0xf8e7d8c7u);
-    CHECK(sc_grd_looks_like(buf, sizeof buf) == 1);
+    CHECK(rv_grd_looks_like(buf, sizeof buf) == 1);
 
     /* Not enough of the file to be sure of anything. */
-    CHECK(sc_grd_looks_like(buf, 64) == 0);
+    CHECK(rv_grd_looks_like(buf, 64) == 0);
 
     /* Compressed and the payload does not say so: the header alone is not
        enough, and this is the case that keeps the guess honest. */
     put32(buf + 512, 0x12345678u);
-    CHECK(sc_grd_looks_like(buf, sizeof buf) == 0);
+    CHECK(rv_grd_looks_like(buf, sizeof buf) == 0);
 
     /* Fields that cannot be true.  Each is restored before the next, so a
        check that passes for the wrong reason shows up as its neighbour
@@ -454,7 +454,7 @@ static void test_grd_detection(void)
             put_head(buf, &h);
             put32(buf + 512, 0xf8e7d8c7u);
             put32(buf + BAD[i].at, BAD[i].bad);
-            CHECK(sc_grd_looks_like(buf, sizeof buf) == 0);
+            CHECK(rv_grd_looks_like(buf, sizeof buf) == 0);
         }
     }
 
@@ -463,16 +463,16 @@ static void test_grd_detection(void)
     put_head(buf, &h);
     put32(buf + 512, 0xf8e7d8c7u);
     putf64(buf + 20, 0.0);                       /* a spacing of nothing */
-    CHECK(sc_grd_looks_like(buf, sizeof buf) == 0);
+    CHECK(rv_grd_looks_like(buf, sizeof buf) == 0);
     put_head(buf, &h);
     put32(buf + 512, 0xf8e7d8c7u);
     putf64(buf + 68, 0.0);                       /* a multiplier of zero */
-    CHECK(sc_grd_looks_like(buf, sizeof buf) == 0);
+    CHECK(rv_grd_looks_like(buf, sizeof buf) == 0);
 
     /* And a file that is plainly something else is left to the reader that
        does know it, or to the message about unknown formats. */
     memcpy(buf, "\x89PNG\r\n\x1a\n", 8);
-    CHECK(sc_grd_looks_like(buf, sizeof buf) == 0);
+    CHECK(rv_grd_looks_like(buf, sizeof buf) == 0);
 }
 
 /* -------------------------------------------------------------- refusals */
@@ -483,7 +483,7 @@ static void test_grd_detection(void)
    rather than drawing something plausible. */
 static void test_grd_refusals(void)
 {
-    sc_test_group("grd: what it will not guess at");
+    rv_test_group("grd: what it will not guess at");
 
     {
         static const struct {
@@ -504,7 +504,7 @@ static void test_grd_refusals(void)
         for (i = 0; i < sizeof CASE / sizeof CASE[0]; i++) {
             head_spec  h = plain(1);
             char       err[256] = { 0 };
-            sc_raster *r;
+            rv_raster *r;
             uint8_t   *p;
 
             write_compressed(&h, 0);
@@ -529,16 +529,16 @@ static void test_grd_refusals(void)
                 fclose(fp);
                 free(p);
             }
-            r = sc_grd_open(GRDF, err, (int)sizeof err);
+            r = rv_grd_open(GRDF, err, (int)sizeof err);
             if (r) {
                 printf("  %s was opened anyway\n", CASE[i].why);
-                sc_raster_close(r);
+                rv_raster_close(r);
             }
             CHECK(r == NULL);
             if (!strstr(err, CASE[i].says))
                 printf("  %s said: %s\n", CASE[i].why, err);
             CHECK(strstr(err, CASE[i].says) != NULL);
-            sc_file_remove(GRDF);
+            rv_file_remove(GRDF);
         }
     }
 
@@ -546,14 +546,14 @@ static void test_grd_refusals(void)
     {
         head_spec  h = plain(0);
         char       err[256] = { 0 };
-        sc_raster *r;
+        rv_raster *r;
 
         write_flat(&h, 1);
-        r = sc_grd_open(GRDF, err, (int)sizeof err);
-        if (r) sc_raster_close(r);
+        r = rv_grd_open(GRDF, err, (int)sizeof err);
+        if (r) rv_raster_close(r);
         CHECK(r == NULL);
         CHECK(strstr(err, "the file holds") != NULL);
-        sc_file_remove(GRDF);
+        rv_file_remove(GRDF);
     }
 
     /* A block table that walks backwards: refused at open, because a table
@@ -562,14 +562,14 @@ static void test_grd_refusals(void)
     {
         head_spec  h = plain(1);
         char       err[256] = { 0 };
-        sc_raster *r;
+        rv_raster *r;
 
         write_compressed(&h, 1);
-        r = sc_grd_open(GRDF, err, (int)sizeof err);
-        if (r) sc_raster_close(r);
+        r = rv_grd_open(GRDF, err, (int)sizeof err);
+        if (r) rv_raster_close(r);
         CHECK(r == NULL);
         CHECK(strstr(err, "block") != NULL);
-        sc_file_remove(GRDF);
+        rv_file_remove(GRDF);
     }
 }
 
@@ -583,30 +583,30 @@ static void test_grd_bad_block(void)
     };
     size_t i;
 
-    sc_test_group("grd: a block that does not decode");
+    rv_test_group("grd: a block that does not decode");
 
     for (i = 0; i < sizeof CASE / sizeof CASE[0]; i++) {
         head_spec  h = plain(1);
         char       err[256] = { 0 };
-        sc_raster *r;
+        rv_raster *r;
         float     *tile;
 
         write_compressed(&h, CASE[i].damage);
-        r = sc_grd_open(GRDF, err, (int)sizeof err);
+        r = rv_grd_open(GRDF, err, (int)sizeof err);
         if (!r) { printf("  %s\n", err); CHECK(0); continue; }
 
         tile = malloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
-        if (!tile) { CHECK(0); sc_raster_close(r); continue; }
-        if (sc_raster_read_tile(r, 0, 0, 0, tile) == 0)
+        if (!tile) { CHECK(0); rv_raster_close(r); continue; }
+        if (rv_raster_read_tile(r, 0, 0, 0, tile) == 0)
             printf("  %s was read as a good tile\n", CASE[i].why);
-        CHECK(sc_raster_read_tile(r, 0, 0, 0, tile) != 0);
+        CHECK(rv_raster_read_tile(r, 0, 0, 0, tile) != 0);
         free(tile);
-        sc_raster_close(r);
-        sc_file_remove(GRDF);
+        rv_raster_close(r);
+        rv_file_remove(GRDF);
     }
 }
 
-void sc_tests_grd(void)
+void rv_tests_grd(void)
 {
     test_grd_detection();
     test_grd_compressed();

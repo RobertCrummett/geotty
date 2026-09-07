@@ -5,7 +5,7 @@ unreachable.
 
 `:h zoom` listed eighteen of the manual's thirty topics.  Second of the
 eighteen was `agent` -- the topic that is marked hidden, left out of the
-index by sc_help_render_index, and written for a program rather than a
+index by rv_help_render_index, and written for a program rather than a
 person -- on ten mentions, above `motion`, which is the topic about moving
 around.  And the thing a reader typing "zoom" almost certainly wants, the
 `:z[oom]` command with its arguments, was printed below all eighteen rows.
@@ -55,7 +55,7 @@ MUTATIONS = [
      '            } else if (i < best) best = i;'),
 
     ('the list uncut, so the command is under eighteen rows again',
-     '        if (order >= SC_HELP_TOPIC_ROWS) {',
+     '        if (order >= RV_HELP_TOPIC_ROWS) {',
      '        if (0) {'),
 
     ('"and" said when nothing came before it',
@@ -67,6 +67,6 @@ MUTATIONS = [
      '                          "", ncmd,'),
 
     ('the cut made silent, so a list that stopped looks like one that ended',
-     '            sc_buf_printf(out, "    ... and %d more\\n", matched);',
+     '            rv_buf_printf(out, "    ... and %d more\\n", matched);',
      '            ;'),
 ]

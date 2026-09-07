@@ -5,29 +5,29 @@
  * was chosen, why a size was rejected -- has nowhere to go.  This gives it
  * somewhere.
  *
- * Off unless SCINTILLA_LOG names a file, so it costs a load and a branch in
+ * Off unless RV_LOG names a file, so it costs a load and a branch in
  * normal use.  Not a general logging framework and not intended to become one.
  */
-#ifndef SC_LOG_H
-#define SC_LOG_H
+#ifndef RV_LOG_H
+#define RV_LOG_H
 
 /* Starts logging to `path`.  NULL or empty disables it, which is what passing
-   getenv("SCINTILLA_LOG") does when the variable is unset. */
-void sc_log_open(const char *path);
-void sc_log_close(void);
+   getenv("RV_LOG") does when the variable is unset. */
+void rv_log_open(const char *path);
+void rv_log_close(void);
 
-/* Appends one line, timestamped from sc_log_open.  Flushed immediately: a log
+/* Appends one line, timestamped from rv_log_open.  Flushed immediately: a log
    that loses its last line before a crash is worth very little. */
 #if defined(__GNUC__)
 __attribute__((format(printf, 1, 2)))
 #endif
-void sc_log(const char *fmt, ...);
+void rv_log(const char *fmt, ...);
 
-int sc_log_enabled(void);
+int rv_log_enabled(void);
 
 /* Where it is being written, or NULL.  The viewer says so when asked,
    which is the difference between "logging is on" and a file you can
    actually find afterwards. */
-const char *sc_log_path(void);
+const char *rv_log_path(void);
 
-#endif /* SC_LOG_H */
+#endif /* RV_LOG_H */

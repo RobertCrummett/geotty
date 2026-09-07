@@ -69,7 +69,7 @@
    been a grid.  Read whole, because the columns cannot be identified without
    seeing the numbers and there is no second pass worth the complication. */
 #define XYZ_MAX_BYTES (512u * 1024u * 1024u)
-#define XYZ_MAXCOL    SC_VEC_MAXFIELDS
+#define XYZ_MAXCOL    RV_VEC_MAXFIELDS
 
 typedef struct {
     double  *v;         /* nrows */
@@ -83,7 +83,7 @@ typedef struct {
        name-blind means rather than merely ignoring. */
     int      counter;
     double   step;
-    char     name[SC_VEC_NAMELEN];
+    char     name[RV_VEC_NAMELEN];
 } column;
 
 /* ------------------------------------------------------------- scanning */
@@ -232,7 +232,7 @@ static double magnitude(const column *c)
  */
 static int name_says(const char *s, const char *const *words)
 {
-    char low[SC_VEC_NAMELEN];
+    char low[RV_VEC_NAMELEN];
     size_t i;
     int    w;
 
@@ -563,7 +563,7 @@ static size_t utf8_len(const uint8_t *m, size_t n)
     return need;
 }
 
-int sc_xyz_looks_like(const uint8_t *m, size_t n)
+int rv_xyz_looks_like(const uint8_t *m, size_t n)
 {
     size_t i, printable = 0, digits = 0, seen = 0;
 
@@ -575,7 +575,7 @@ int sc_xyz_looks_like(const uint8_t *m, size_t n)
        first and a mutation removing it was NOT CAUGHT, because there was
        nothing left for it to break.  The reader still has to drop the mark
        so it is not glued to the first column's name; that is a different
-       job and is done in sc_xyz_open. */
+       job and is done in rv_xyz_open. */
     for (i = 0; i < n && seen < 512; i++, seen++) {
         int    c = m[i];
         size_t len;
@@ -604,9 +604,9 @@ int sc_xyz_looks_like(const uint8_t *m, size_t n)
     return printable > 0 && digits * 5 > seen;
 }
 
-sc_raster *sc_xyz_open(const char *path, char *err, int errsz)
+rv_raster *rv_xyz_open(const char *path, char *err, int errsz)
 {
-    sc_file    *f = NULL;
+    rv_file    *f = NULL;
     char       *text = NULL;
     column      col[XYZ_MAXCOL];
     const char *fs[XYZ_MAXCOL];
@@ -614,7 +614,7 @@ sc_raster *sc_xyz_open(const char *path, char *err, int errsz)
     int         counts[XYZ_MAXCOL + 1];
     const char *why = "spread";
     const char *p, *end;
-    sc_vector  *v = NULL;
+    rv_vector  *v = NULL;
     int64_t     size, nrow = 0, row;
     int         ncol = 0, i, cx = 0, cy = 0, cl, nf, guessed_order = 0;
     char        delim;
@@ -622,29 +622,29 @@ sc_raster *sc_xyz_open(const char *path, char *err, int errsz)
 
     memset(col, 0, sizeof col);
 
-    f = sc_file_open_read(path);
+    f = rv_file_open_read(path);
     if (!f) {
         char whybuf[160];
-        sc_file_why(path, whybuf, (int)sizeof whybuf);
+        rv_file_why(path, whybuf, (int)sizeof whybuf);
         snprintf(err, (size_t)errsz, "cannot open %s: %s", path, whybuf);
         return NULL;
     }
-    size = sc_file_size(f);
+    size = rv_file_size(f);
     if (size <= 0 || (uint64_t)size > XYZ_MAX_BYTES) {
         snprintf(err, (size_t)errsz,
                  "%s: %lld bytes of text is past what this reads whole; "
                  "a table that large wants to be a grid", path,
                  (long long)size);
-        sc_file_close(f);
+        rv_file_close(f);
         return NULL;
     }
-    text = sc_xmalloc((size_t)size + 1);
-    if (sc_file_pread(f, text, (size_t)size, 0) != 0) {
+    text = rv_xmalloc((size_t)size + 1);
+    if (rv_file_pread(f, text, (size_t)size, 0) != 0) {
         snprintf(err, (size_t)errsz, "%s: could not be read", path);
         goto fail;
     }
     text[size] = 0;
-    sc_file_close(f);
+    rv_file_close(f);
     f = NULL;
 
     /* Drop a byte-order mark, if there is one.  Without this the first
@@ -713,7 +713,7 @@ sc_raster *sc_xyz_open(const char *path, char *err, int errsz)
     }
 
     for (i = 0; i < ncol; i++) {
-        col[i].v = sc_xmalloc((size_t)nrow * sizeof *col[i].v);
+        col[i].v = rv_xmalloc((size_t)nrow * sizeof *col[i].v);
         col[i].integral = 1;
         snprintf(col[i].name, sizeof col[i].name, "column %d", i + 1);
     }
@@ -748,7 +748,7 @@ sc_raster *sc_xyz_open(const char *path, char *err, int errsz)
                        to fit by bytes can leave a lead byte with nothing
                        after it.  Reachable only since this reader started
                        accepting text above ASCII. */
-                    sc_utf8_copy(col[i].name, SC_VEC_NAMELEN,
+                    rv_utf8_copy(col[i].name, RV_VEC_NAMELEN,
                                  fs[i] + j, (size_t)(k - j));
             }
             header = 1;
@@ -868,7 +868,7 @@ sc_raster *sc_xyz_open(const char *path, char *err, int errsz)
         if (cl >= 0) nfeat = col[cl].changes + 1;
         else         nfeat = nrow;
 
-        v = sc_vector_create(nrow, nfeat, nf);
+        v = rv_vector_create(nrow, nfeat, nf);
         if (!v) {
             snprintf(err, (size_t)errsz, "%s: could not be held in memory",
                      path);
@@ -884,7 +884,7 @@ sc_raster *sc_xyz_open(const char *path, char *err, int errsz)
         fi = 0;
         for (i = 0; i < ncol && fi < nf; i++) {
             if (i == cx || i == cy || i == cl) continue;
-            snprintf(v->name[fi], SC_VEC_NAMELEN, "%s", col[i].name);
+            snprintf(v->name[fi], RV_VEC_NAMELEN, "%s", col[i].name);
             for (k = 0; k < nrow; k++)
                 v->val[(size_t)fi * (size_t)nrow + (size_t)k] =
                     (float)col[i].v[k];
@@ -907,7 +907,7 @@ sc_raster *sc_xyz_open(const char *path, char *err, int errsz)
         if (fi == 0) {
             /* Nothing but position.  One channel of zeroes, so the ramp has
                something to map and the marks are drawn in one colour. */
-            snprintf(v->name[0], SC_VEC_NAMELEN, "position");
+            snprintf(v->name[0], RV_VEC_NAMELEN, "position");
             for (k = 0; k < nrow; k++) v->val[k] = 0.0f;
         }
 
@@ -937,7 +937,7 @@ sc_raster *sc_xyz_open(const char *path, char *err, int errsz)
             }
         }
 
-        sc_vector_finish(v);
+        rv_vector_finish(v);
         snprintf(v->detail, sizeof v->detail,
                  "text, %lld readings%s%lld line%s, x=%s y=%s (%s)",
                  (long long)nrow,
@@ -957,12 +957,12 @@ sc_raster *sc_xyz_open(const char *path, char *err, int errsz)
 
     for (i = 0; i < ncol; i++) free(col[i].v);
     free(text);
-    return sc_vector_as_raster(v, path, err, errsz);
+    return rv_vector_as_raster(v, path, err, errsz);
 
 fail:
     for (i = 0; i < XYZ_MAXCOL; i++) free(col[i].v);
-    sc_vector_free(v);
+    rv_vector_free(v);
     free(text);
-    if (f) sc_file_close(f);
+    if (f) rv_file_close(f);
     return NULL;
 }

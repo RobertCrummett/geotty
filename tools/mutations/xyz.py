@@ -98,7 +98,7 @@ MUTATIONS = [
 
     # Expected to survive, and worth saying why so a later run does not
     # report it as a gap for ever.  The digit ratio decides which *message* a
-    # page of prose gets, not whether it opens: sc_xyz_open goes on to look
+    # page of prose gets, not whether it opens: rv_xyz_open goes on to look
     # for a table of numbers and refuses when there is none.  What the ratio
     # really guards is the dispatcher -- it is the last thing tried, and a
     # looser test would have it claim files another reader should see.  No

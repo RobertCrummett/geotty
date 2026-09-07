@@ -26,9 +26,9 @@ MUTATIONS = [
     # and a script was told about a difference and a swipe and left to
     # guess at a ternary or a stack.
     ('a ternary and a stack left out of the datasets section',
-     '''    if (a->ternary) sc_buf_printf(out, "    ternary -- 1 red, 2 green, "
+     '''    if (a->ternary) rv_buf_printf(out, "    ternary -- 1 red, 2 green, "
                                        "3 blue\\n");
-    if (a->stack)   sc_buf_printf(out, "    stacked -- drawn bottom to "
+    if (a->stack)   rv_buf_printf(out, "    stacked -- drawn bottom to "
                                        "top\\n");''',
      ''),
 

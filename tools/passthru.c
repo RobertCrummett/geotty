@@ -47,13 +47,13 @@
 
 /* ------------------------------------------------------------------- io */
 
-static sc_buf g_in;             /* everything the terminal has said so far */
+static rv_buf g_in;             /* everything the terminal has said so far */
 
 /* The report is accumulated, not printed as it goes.  Every draw test has to
    clear the screen before it can tell whether an image landed on it, so
    anything printed along the way is wiped by the next probe -- the first
    version of this tool destroyed its own output and left the screen red. */
-static sc_buf g_report;
+static rv_buf g_report;
 
 static void say(const char *fmt, ...)
 {
@@ -66,14 +66,14 @@ static void say(const char *fmt, ...)
     va_end(ap);
     if (n < 0) return;
     if ((size_t)n > sizeof line - 1) n = (int)sizeof line - 1;
-    sc_buf_append(&g_report, line, (size_t)n);
-    sc_buf_puts(&g_report, "\r\n");       /* raw mode: no newline translation */
+    rv_buf_append(&g_report, line, (size_t)n);
+    rv_buf_puts(&g_report, "\r\n");       /* raw mode: no newline translation */
 }
 
-static void emit(sc_buf *b)
+static void emit(rv_buf *b)
 {
-    sc_console_write(b->data, b->len);
-    sc_buf_clear(b);
+    rv_console_write(b->data, b->len);
+    rv_buf_clear(b);
 }
 
 static const char *find(const char *hay, size_t n, const char *needle)
@@ -90,19 +90,19 @@ static const char *find(const char *hay, size_t n, const char *needle)
    across reads, so everything is accumulated and searched as one string. */
 static int await(const char *needle, int timeout_ms)
 {
-    uint64_t deadline = sc_time_ns() + (uint64_t)timeout_ms * 1000000ull;
+    uint64_t deadline = rv_time_ns() + (uint64_t)timeout_ms * 1000000ull;
 
     for (;;) {
         char     bytes[4096];
-        uint64_t now = sc_time_ns();
+        uint64_t now = rv_time_ns();
         int      n;
 
         if (g_in.len && find(g_in.data, g_in.len, needle)) return 1;
-        now = sc_time_ns();
+        now = rv_time_ns();
         if (now >= deadline) return 0;
-        n = sc_console_read(bytes, sizeof bytes,
+        n = rv_console_read(bytes, sizeof bytes,
                             (int)((deadline - now) / 1000000ull) + 1);
-        if (n > 0) sc_buf_append(&g_in, bytes, (size_t)n);
+        if (n > 0) rv_buf_append(&g_in, bytes, (size_t)n);
     }
 }
 
@@ -110,9 +110,9 @@ static void drain(void)
 {
     char bytes[4096];
 
-    while (sc_console_read(bytes, sizeof bytes, 20) > 0)
+    while (rv_console_read(bytes, sizeof bytes, 20) > 0)
         ;
-    sc_buf_clear(&g_in);
+    rv_buf_clear(&g_in);
 }
 
 /* ------------------------------------------------------- class round trip */
@@ -135,20 +135,20 @@ static char g_trip[96];
 
 static const char *round_trip(const char *query, size_t qlen, const char *reply)
 {
-    sc_buf   out;
+    rv_buf   out;
     uint64_t t0;
     double   ms;
 
     memset(&out, 0, sizeof out);
     drain();
-    sc_buf_append(&out, query, qlen);
-    sc_buf_puts(&out, "\x1b[c");            /* the fence */
+    rv_buf_append(&out, query, qlen);
+    rv_buf_puts(&out, "\x1b[c");            /* the fence */
     emit(&out);
-    sc_buf_free(&out);
+    rv_buf_free(&out);
 
-    t0 = sc_time_ns();
+    t0 = rv_time_ns();
     if (await(reply, 400)) {
-        ms = (double)(sc_time_ns() - t0) / 1e6;
+        ms = (double)(rv_time_ns() - t0) / 1e6;
         if (ms < 5.0)
             snprintf(g_trip, sizeof g_trip,
                      "answered in %.1f ms -- too fast to have left the pipe",
@@ -176,15 +176,15 @@ static const char *round_trip(const char *query, size_t qlen, const char *reply)
  */
 static void device_attributes(void)
 {
-    sc_buf out;
+    rv_buf out;
     const char *p, *q;
     int sixel = 0;
 
     memset(&out, 0, sizeof out);
     drain();
-    sc_buf_puts(&out, "\x1b[c");
+    rv_buf_puts(&out, "\x1b[c");
     emit(&out);
-    sc_buf_free(&out);
+    rv_buf_free(&out);
 
     say("");
     if (!await("\x1b[?", 400)) {
@@ -230,15 +230,15 @@ static void device_attributes(void)
  * not a deduction, and it is the whole point of asking here. */
 static void xtversion(void)
 {
-    sc_buf out;
+    rv_buf out;
     const char *p, *q;
 
     memset(&out, 0, sizeof out);
     drain();
-    sc_buf_puts(&out, "\x1b[>0q");
-    sc_buf_puts(&out, "\x1b[c");            /* the same fence as above */
+    rv_buf_puts(&out, "\x1b[>0q");
+    rv_buf_puts(&out, "\x1b[c");            /* the same fence as above */
     emit(&out);
-    sc_buf_free(&out);
+    rv_buf_free(&out);
 
     say("");
     say("xtversion -- does the terminal name itself?");
@@ -284,16 +284,16 @@ static void xtversion(void)
  */
 static int window_query(const char *query, char lead, int *first, int *second)
 {
-    sc_buf out;
+    rv_buf out;
     char   want[8];
     const char *p;
 
     memset(&out, 0, sizeof out);
     drain();
-    sc_buf_puts(&out, query);
-    sc_buf_puts(&out, "\x1b[c");            /* the same fence as above */
+    rv_buf_puts(&out, query);
+    rv_buf_puts(&out, "\x1b[c");            /* the same fence as above */
     emit(&out);
-    sc_buf_free(&out);
+    rv_buf_free(&out);
 
     snprintf(want, sizeof want, "\x1b[%c;", lead);
     if (!await(want, 400)) return 0;
@@ -348,7 +348,7 @@ static uint8_t *flat_rgb(int w, int h, size_t *n)
     uint8_t *rgb;
 
     *n = (size_t)w * (size_t)h * 3;
-    rgb = sc_xmalloc(*n);
+    rgb = rv_xmalloc(*n);
     for (size_t i = 0; i < *n; i += 3) {
         rgb[i] = 200; rgb[i + 1] = 40; rgb[i + 2] = 40;
     }
@@ -357,60 +357,60 @@ static uint8_t *flat_rgb(int w, int h, size_t *n)
 
 /* Each of these draws a flat red rectangle, and deliberately omits the flag
    that would keep the cursor still -- movement is the measurement. */
-static void img_kitty(sc_buf *out, int w, int h)
+static void img_kitty(rv_buf *out, int w, int h)
 {
     size_t   n, enc, off = 0;
     uint8_t *rgb = flat_rgb(w, h, &n);
-    char    *b64 = sc_xmalloc(sc_base64_len(n));
+    char    *b64 = rv_xmalloc(rv_base64_len(n));
 
-    enc = sc_base64_encode(rgb, n, b64);
+    enc = rv_base64_encode(rgb, n, b64);
     /* Kitty carries a payload in 4096-byte chunks; m=1 means more follows. */
     while (off < enc) {
         size_t take = enc - off < 4096 ? enc - off : 4096;
         int    more = off + take < enc;
 
-        if (off == 0) sc_buf_printf(out, "\x1b_Ga=T,f=24,s=%d,v=%d,m=%d;",
+        if (off == 0) rv_buf_printf(out, "\x1b_Ga=T,f=24,s=%d,v=%d,m=%d;",
                                     w, h, more);
-        else          sc_buf_printf(out, "\x1b_Gm=%d;", more);
-        sc_buf_append(out, b64 + off, take);
-        sc_buf_puts(out, "\x1b\\");
+        else          rv_buf_printf(out, "\x1b_Gm=%d;", more);
+        rv_buf_append(out, b64 + off, take);
+        rv_buf_puts(out, "\x1b\\");
         off += take;
     }
     free(rgb);
     free(b64);
 }
 
-static void img_sixel(sc_buf *out, int w, int h)
+static void img_sixel(rv_buf *out, int w, int h)
 {
     int bands = (h + 5) / 6;
 
-    sc_buf_printf(out, "\x1bPq\"1;1;%d;%d#0;2;78;16;16", w, h);
+    rv_buf_printf(out, "\x1bPq\"1;1;%d;%d#0;2;78;16;16", w, h);
     for (int b = 0; b < bands; b++) {
-        sc_buf_printf(out, "#0!%d~", w);    /* all six rows of the band set */
-        if (b + 1 < bands) sc_buf_puts(out, "-");
+        rv_buf_printf(out, "#0!%d~", w);    /* all six rows of the band set */
+        if (b + 1 < bands) rv_buf_puts(out, "-");
     }
-    sc_buf_puts(out, "\x1b\\");
+    rv_buf_puts(out, "\x1b\\");
 }
 
-static void img_iterm(sc_buf *out, int w, int h)
+static void img_iterm(rv_buf *out, int w, int h)
 {
     size_t   n, enc;
     uint8_t *rgb = flat_rgb(w, h, &n);
-    sc_buf   png;
+    rv_buf   png;
     char    *b64;
 
     memset(&png, 0, sizeof png);
-    sc_png_encode(&png, rgb, w, h);
-    b64 = sc_xmalloc(sc_base64_len(png.len));
-    enc = sc_base64_encode(png.data, png.len, b64);
+    rv_png_encode(&png, rgb, w, h);
+    b64 = rv_xmalloc(rv_base64_len(png.len));
+    enc = rv_base64_encode(png.data, png.len, b64);
 
-    sc_buf_printf(out, "\x1b]1337;File=inline=1;width=%dpx;height=%dpx;"
+    rv_buf_printf(out, "\x1b]1337;File=inline=1;width=%dpx;height=%dpx;"
                        "preserveAspectRatio=0;size=%zu:", w, h, png.len);
-    sc_buf_append(out, b64, enc);
-    sc_buf_append(out, "\x07", 1);
+    rv_buf_append(out, b64, enc);
+    rv_buf_append(out, "\x07", 1);
     free(rgb);
     free(b64);
-    sc_buf_free(&png);
+    rv_buf_free(&png);
 }
 
 /* The same image, but placed in a box measured in character cells, so the
@@ -418,46 +418,46 @@ static void img_iterm(sc_buf *out, int w, int h)
    what img_iterm above does not -- so the difference between the two is the
    price of the scaling, and that is the number that decides whether sending
    a smaller picture is worth anything. */
-static void img_iterm_cells(sc_buf *out, int w, int h, int cols, int rows)
+static void img_iterm_cells(rv_buf *out, int w, int h, int cols, int rows)
 {
     size_t   n, enc;
     uint8_t *rgb = flat_rgb(w, h, &n);
-    sc_buf   png;
+    rv_buf   png;
     char    *b64;
 
     memset(&png, 0, sizeof png);
-    sc_png_encode(&png, rgb, w, h);
-    b64 = sc_xmalloc(sc_base64_len(png.len));
-    enc = sc_base64_encode(png.data, png.len, b64);
+    rv_png_encode(&png, rgb, w, h);
+    b64 = rv_xmalloc(rv_base64_len(png.len));
+    enc = rv_base64_encode(png.data, png.len, b64);
 
-    sc_buf_printf(out, "\x1b]1337;File=inline=1;width=%d;height=%d;"
+    rv_buf_printf(out, "\x1b]1337;File=inline=1;width=%d;height=%d;"
                        "preserveAspectRatio=0;doNotMoveCursor=1;size=%zu:",
                   cols, rows, png.len);
-    sc_buf_append(out, b64, enc);
-    sc_buf_append(out, "\x07", 1);
+    rv_buf_append(out, b64, enc);
+    rv_buf_append(out, "\x07", 1);
     free(rgb);
     free(b64);
-    sc_buf_free(&png);
+    rv_buf_free(&png);
 }
 
-typedef void (*img_fn)(sc_buf *, int, int);
+typedef void (*img_fn)(rv_buf *, int, int);
 
 /* Home the cursor, draw, then ask where the cursor ended up.  Returns the row
    it reports, or 0 if it never answered.  Row 1 means nothing was drawn. */
 static int draw_probe(img_fn fn, int w, int h, size_t *bytes)
 {
-    sc_buf      out;
+    rv_buf      out;
     const char *p;
     int         row = 0;
 
     memset(&out, 0, sizeof out);
     drain();
-    sc_buf_puts(&out, "\x1b[2J\x1b[1;1H");
+    rv_buf_puts(&out, "\x1b[2J\x1b[1;1H");
     fn(&out, w, h);
     *bytes = out.len;
-    sc_buf_puts(&out, "\x1b[6n");
+    rv_buf_puts(&out, "\x1b[6n");
     emit(&out);
-    sc_buf_free(&out);
+    rv_buf_free(&out);
 
     if (!await("R", 900)) {
         row = 0;
@@ -474,7 +474,7 @@ static int draw_probe(img_fn fn, int w, int h, size_t *bytes)
        that survived fifteen clears. */
     {
         static const char TIDY[] = "\x1b[2J\x1b[1;1H" "\x1b_Ga=d,d=A,q=2;\x1b\\";
-        sc_console_write(TIDY, sizeof TIDY - 1);
+        rv_console_write(TIDY, sizeof TIDY - 1);
     }
     return row;
 }
@@ -487,7 +487,7 @@ static void draw_series(const char *name, img_fn fn)
         { 32, 32 }, { 160, 96 }, { 240, 144 }, { 480, 288 },
         { 680, 408 }, { 960, 576 }, { 1600, 960 }
     };
-    uint64_t dropped = sc_console_write_dropped();
+    uint64_t dropped = rv_console_write_dropped();
 
     size_t best = 0, worst = 0;         /* largest that drew, smallest that did not */
 
@@ -509,8 +509,8 @@ static void draw_series(const char *name, img_fn fn)
             SIZE[i][0], SIZE[i][1], bytes, row,
             row == 0 ? "no answer"
                      : row == 1 ? "cursor stayed" : "cursor moved",
-            sc_console_write_dropped() > dropped ? "  [WRITE TRUNCATED]" : "");
-        dropped = sc_console_write_dropped();
+            rv_console_write_dropped() > dropped ? "  [WRITE TRUNCATED]" : "");
+        dropped = rv_console_write_dropped();
 
         if (row > 1) {
             best = bytes;
@@ -555,28 +555,28 @@ static void draw_series(const char *name, img_fn fn)
  * compressing the payload is worth even less than it already looked. */
 static double write_ms(const char *p, size_t n)
 {
-    uint64_t t0 = sc_time_ns();
+    uint64_t t0 = rv_time_ns();
 
-    sc_console_write(p, n);
-    return (double)(sc_time_ns() - t0) / 1e6;
+    rv_console_write(p, n);
+    return (double)(rv_time_ns() - t0) / 1e6;
 }
 
 /* An OSC with a number nothing implements, padded to about `want` bytes. */
-static void chaff(sc_buf *out, size_t want)
+static void chaff(rv_buf *out, size_t want)
 {
     size_t i;
 
-    sc_buf_clear(out);
-    sc_buf_puts(out, "\x1b]9997;");
-    for (i = out->len; i < want; i++) sc_buf_append(out, "A", 1);
-    sc_buf_append(out, "\x07", 1);
+    rv_buf_clear(out);
+    rv_buf_puts(out, "\x1b]9997;");
+    for (i = out->len; i < want; i++) rv_buf_append(out, "A", 1);
+    rv_buf_append(out, "\x07", 1);
 }
 
 static void throughput(void)
 {
     /* Sizes chosen so the largest is about a real frame at a large cell. */
     static const int SIDE[] = { 400, 700, 1000, 1400 };
-    sc_buf img, junk;
+    rv_buf img, junk;
     size_t i;
     int    cols = 80, rows = 24;
 
@@ -591,32 +591,32 @@ static void throughput(void)
     say("");
     say("      bytes     chaff      as sent    scaled to the window");
 
-    sc_console_size(&cols, &rows);
+    rv_console_size(&cols, &rows);
     for (i = 0; i < sizeof SIDE / sizeof *SIDE; i++) {
         double a, b, c;
         int    s = SIDE[i];
 
-        sc_buf_clear(&img);
+        rv_buf_clear(&img);
         img_iterm(&img, s, s);
         chaff(&junk, img.len);
 
         /* Home first, so a frame that moves the cursor does not scroll the
            report off the screen while it is being written. */
-        sc_console_write("\x1b[H", 3);
+        rv_console_write("\x1b[H", 3);
         b = write_ms(junk.data, junk.len);
-        sc_console_write("\x1b[H", 3);
+        rv_console_write("\x1b[H", 3);
         a = write_ms(img.data, img.len);
 
-        sc_buf_clear(&img);
+        rv_buf_clear(&img);
         img_iterm_cells(&img, s, s, cols, rows > 1 ? rows - 1 : 1);
-        sc_console_write("\x1b[H", 3);
+        rv_console_write("\x1b[H", 3);
         c = write_ms(img.data, img.len);
 
         say("  %7zu KB  %6.1f ms   %6.1f ms   %6.1f ms",
             img.len / 1024, b, a, c);
     }
-    sc_buf_free(&img);
-    sc_buf_free(&junk);
+    rv_buf_free(&img);
+    rv_buf_free(&junk);
 
     say("");
     say("");
@@ -639,7 +639,7 @@ int main(void)
     static const char DCSQ[]  = "\x1bP$qm\x1b\\";
     static const char APCQ[]  = "\x1b_Gi=777,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\";
 
-    if (sc_console_init() != 0) {
+    if (rv_console_init() != 0) {
         fprintf(stderr, "passthru: stdin/stdout is not a console\n");
         return 1;
     }
@@ -692,9 +692,9 @@ int main(void)
     /* Only now is it safe to put anything on the screen.  Also written to a
        file, because a report that has to be retyped from a photograph is a
        report that arrives wrong. */
-    sc_console_write("\x1b[2J\x1b[1;1H", 10);
-    sc_console_write(g_report.data, g_report.len);
-    sc_console_restore();
+    rv_console_write("\x1b[2J\x1b[1;1H", 10);
+    rv_console_write(g_report.data, g_report.len);
+    rv_console_restore();
 
     {
         FILE *f = fopen("passthru.txt", "wb");
@@ -705,7 +705,7 @@ int main(void)
         }
     }
 
-    sc_buf_free(&g_report);
-    sc_buf_free(&g_in);
+    rv_buf_free(&g_report);
+    rv_buf_free(&g_in);
     return 0;
 }

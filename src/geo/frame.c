@@ -6,14 +6,14 @@
 
 #define DEG (3.14159265358979323846 / 180.0)
 
-void sc_frame_none(sc_frame *f)
+void rv_frame_none(rv_frame *f)
 {
     memset(f, 0, sizeof *f);
     f->cs = 1.0;
     f->sn = 0.0;
 }
 
-void sc_frame_set(sc_frame *f, double x0, double y0, double rot_deg)
+void rv_frame_set(rv_frame *f, double x0, double y0, double rot_deg)
 {
     /* Wrapped, so that -370 and 350 are the same frame and the status line
        says something a person recognises. */
@@ -31,14 +31,14 @@ void sc_frame_set(sc_frame *f, double x0, double y0, double rot_deg)
     if (!f->name[0]) snprintf(f->name, sizeof f->name, "local");
 }
 
-void sc_frame_set_bearing(sc_frame *f, double x0, double y0, double bearing)
+void rv_frame_set_bearing(rv_frame *f, double x0, double y0, double bearing)
 {
     /* Grid north at bearing B is the +y axis turned B clockwise, which is the
        whole frame turned B anticlockwise negated: rot = -B. */
-    sc_frame_set(f, x0, y0, -bearing);
+    rv_frame_set(f, x0, y0, -bearing);
 }
 
-void sc_frame_to_local(const sc_frame *f, double x, double y,
+void rv_frame_to_local(const rv_frame *f, double x, double y,
                        double *lx, double *ly)
 {
     double dx, dy;
@@ -50,7 +50,7 @@ void sc_frame_to_local(const sc_frame *f, double x, double y,
     *ly = -dx * f->sn + dy * f->cs;
 }
 
-void sc_frame_to_file(const sc_frame *f, double lx, double ly,
+void rv_frame_to_file(const rv_frame *f, double lx, double ly,
                       double *x, double *y)
 {
     if (!f->on) { *x = lx; *y = ly; return; }

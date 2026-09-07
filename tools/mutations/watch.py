@@ -14,11 +14,11 @@ MUTATIONS = [
     ('a file that will not open replaces the one that did',
      '''        status(a, "%s changed and will not open -- %s", old->name,
                err[0] ? err : "showing what was read before");
-        sc_log("reload: %s: %s", old->path, err);
+        rv_log("reload: %s: %s", old->path, err);
         return -1;''',
      '''        status(a, "%s changed and will not open -- %s", old->name,
                err[0] ? err : "showing what was read before");
-        sc_raster_close(old);
+        rv_raster_close(old);
         d->raster = NULL;
         return -1;'''),
     ('a missing file said about twice a second',
@@ -29,7 +29,7 @@ MUTATIONS = [
         d->loaded_time = tm;''',
      '        (void)0;'),
     ('the cache kept pointing at the raster that was closed',
-     '''    sc_cache_destroy(d->cache);
-    d->cache  = sc_cache_create(fresh, a->cache_bytes, a->workers);''',
+     '''    rv_cache_destroy(d->cache);
+    d->cache  = rv_cache_create(fresh, a->cache_bytes, a->workers);''',
      '    (void)0;'),
 ]

@@ -5,7 +5,7 @@ in the command line is noticably laggy.  Not major lag, just barely too slow,
 so that I notice that I am not typing as quickly as I could in vim."
 
 Measured before believing it, in WezTerm on a 1760x989 viewport of
-22103_k_a1.grd, with SCINTILLA_FRAME_LOG_MS=0 and characters posted to the
+22103_k_a1.grd, with RV_FRAME_LOG_MS=0 and characters posted to the
 window one at a time.  Every keystroke drew a whole frame:
 
     53.5 ms (render 12.5, encode 18.3, write 22.7 of 2269 KB)
@@ -59,14 +59,14 @@ MUTATIONS = [
      '    ;'),
 
     ('typing marking the whole frame again, as it did',
-     '        if (sc_status_wanted(a->panel, a->cmd_mode, a->status[0] != 0))\n'
+     '        if (rv_status_wanted(a->panel, a->cmd_mode, a->status[0] != 0))\n'
      '            a->status_dirty = 1;\n'
      '        else\n'
      '            a->dirty = 1;',
      '        a->dirty = 1;'),
 
     ('a readout written over the manual\'s own footer',
-     '        if (sc_status_wanted(a->panel, a->cmd_mode, a->status[0] != 0))\n'
+     '        if (rv_status_wanted(a->panel, a->cmd_mode, a->status[0] != 0))\n'
      '            a->status_dirty = 1;\n'
      '        else\n'
      '            a->dirty = 1;',
@@ -82,7 +82,7 @@ MUTATIONS = [
      '            a->status_dirty = 0;\n'
      '        }',
      '        }',
-     'sc_app_run is the one function the suite cannot enter: it owns the '
+     'rv_app_run is the one function the suite cannot enter: it owns the '
      'console and blocks on it, so every test drives events directly and '
      'none of them reaches this branch.  Without it a typed character '
      'changes state and never reaches the screen -- the claim is made and '

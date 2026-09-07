@@ -161,7 +161,7 @@ static int64_t find_bytes(const uint8_t *hay, int64_t haylen,
  * Decoding stops the moment `dstcap` bytes exist.  The last group is usually
  * only partly consumed and the bytes after it are padding, so running out of
  * input is only an error if the output is still short. */
-int64_t sc_gdb_speed_decompress(const void *src, size_t srclen, void *dst,
+int64_t rv_gdb_speed_decompress(const void *src, size_t srclen, void *dst,
                                 size_t dstcap)
 {
     const uint8_t *in = src;
@@ -226,7 +226,7 @@ typedef struct {
 } gdb_block;
 
 typedef struct {
-    sc_file  *f;
+    rv_file  *f;
     int64_t   size;
     int       comp_type;    /* 0 none, 1 speed, 2 size             */
     int       lines_max, chans_max, page_size;
@@ -253,11 +253,11 @@ typedef struct {
     int       unreadable;
 
     char      csname[64];
-    sc_proj   proj;
+    rv_proj   proj;
     int       has_proj;
 
     /* The gridded band currently in memory, and the pyramid over it. */
-    float    *levels[SC_MAX_LEVELS];
+    float    *levels[RV_MAX_LEVELS];
     int       gridded_band;
     double    cell;
 } gdb;
@@ -344,7 +344,7 @@ static void push_chan(gdb *g, const gdb_chan *c)
 {
     if (g->nchans == g->chans_cap) {
         g->chans_cap = g->chans_cap ? g->chans_cap * 2 : 32;
-        g->chans = sc_xrealloc(g->chans, (size_t)g->chans_cap * sizeof *g->chans);
+        g->chans = rv_xrealloc(g->chans, (size_t)g->chans_cap * sizeof *g->chans);
     }
     g->chans[g->nchans++] = *c;
 }
@@ -353,7 +353,7 @@ static void push_line(gdb *g, const gdb_line *l)
 {
     if (g->nlines == g->lines_cap) {
         g->lines_cap = g->lines_cap ? g->lines_cap * 2 : 32;
-        g->lines = sc_xrealloc(g->lines, (size_t)g->lines_cap * sizeof *g->lines);
+        g->lines = rv_xrealloc(g->lines, (size_t)g->lines_cap * sizeof *g->lines);
     }
     g->lines[g->nlines++] = *l;
 }
@@ -362,7 +362,7 @@ static void push_block(gdb *g, const gdb_block *b)
 {
     if (g->nblocks == g->blocks_cap) {
         g->blocks_cap = g->blocks_cap ? g->blocks_cap * 2 : 64;
-        g->blocks = sc_xrealloc(g->blocks,
+        g->blocks = rv_xrealloc(g->blocks,
                                 (size_t)g->blocks_cap * sizeof *g->blocks);
     }
     g->blocks[g->nblocks++] = *b;
@@ -446,7 +446,7 @@ static void scan_page(gdb *g, const uint8_t *buf, int64_t buflen,
     }
 
     /* Uncompressed. */
-    one = find_bytes(buf, SC_MIN(buflen, at + 72), ONE_DOUBLE, 8, at + 32);
+    one = find_bytes(buf, RV_MIN(buflen, at + 72), ONE_DOUBLE, 8, at + 32);
     if (one < 0 || one >= at + 72) return;
     after = one + 8;
     if (after + 16 > buflen) return;
@@ -555,7 +555,7 @@ static void scan_lines(const win *w, line_cands *out)
         if (cat != LINE_NORMAL && cat != LINE_GROUP) continue;
         if (out->n == out->cap) {
             out->cap = out->cap ? out->cap * 2 : 32;
-            out->v = sc_xrealloc(out->v, (size_t)out->cap * sizeof *out->v);
+            out->v = rv_xrealloc(out->v, (size_t)out->cap * sizeof *out->v);
         }
         if (!line_name_ok(w->buf + at, out->v[out->n].name)) continue;
         out->v[out->n].off = w->pos + at;
@@ -596,7 +596,7 @@ static void scan_regs(const win *w, reg_cands *out)
             continue;
         if (out->n == out->cap) {
             out->cap = out->cap ? out->cap * 2 : 32;
-            out->v = sc_xrealloc(out->v, (size_t)out->cap * sizeof *out->v);
+            out->v = rv_xrealloc(out->v, (size_t)out->cap * sizeof *out->v);
         }
         out->v[out->n].off = w->pos + at;
         memcpy(out->v[out->n].key, w->buf + at, (size_t)k);
@@ -653,7 +653,7 @@ static int keep_dominant_regs(reg_entry *v, int n)
     int *counts;
 
     if (n < 1) return 0;
-    counts = sc_xcalloc(REG_RECORD_SIZE, sizeof *counts);
+    counts = rv_xcalloc(REG_RECORD_SIZE, sizeof *counts);
     for (i = 0; i < n; i++) counts[v[i].off % REG_RECORD_SIZE]++;
     for (r = 0; r < REG_RECORD_SIZE; r++)
         if (counts[r] > bestn) { bestn = counts[r]; best = r; }
@@ -670,7 +670,7 @@ static int keep_dominant_regs(reg_entry *v, int n)
 static int scan_file(gdb *g, reg_entry **regs_out, int *nregs_out,
                      char *err, int errsz)
 {
-    uint8_t   *buf = sc_xmalloc(SCAN_WIN + SCAN_OVER);
+    uint8_t   *buf = rv_xmalloc(SCAN_WIN + SCAN_OVER);
     line_cands lines;
     reg_cands  regs;
     int64_t    pos = 0;
@@ -683,11 +683,11 @@ static int scan_file(gdb *g, reg_entry **regs_out, int *nregs_out,
         win w;
 
         w.buf    = buf;
-        w.n      = SC_MIN((int64_t)SCAN_WIN + SCAN_OVER, g->size - pos);
-        w.proper = SC_MIN((int64_t)SCAN_WIN, g->size - pos);
+        w.n      = RV_MIN((int64_t)SCAN_WIN + SCAN_OVER, g->size - pos);
+        w.proper = RV_MIN((int64_t)SCAN_WIN, g->size - pos);
         w.pos    = pos;
 
-        if (sc_file_pread(g->f, buf, (size_t)w.n, (uint64_t)pos) != 0) {
+        if (rv_file_pread(g->f, buf, (size_t)w.n, (uint64_t)pos) != 0) {
             snprintf(err, (size_t)errsz, "read failed at byte %lld",
                      (long long)pos);
             rc = -1;
@@ -733,7 +733,7 @@ static double *read_block(gdb *g, const gdb_block *b, int64_t *n_out)
         if (b->payload_off + need > g->size) return NULL;
         raw = malloc((size_t)need);
         if (!raw) return NULL;
-        if (sc_file_pread(g->f, raw, (size_t)need,
+        if (rv_file_pread(g->f, raw, (size_t)need,
                           (uint64_t)b->payload_off) != 0) {
             free(raw);
             return NULL;
@@ -747,7 +747,7 @@ static double *read_block(gdb *g, const gdb_block *b, int64_t *n_out)
         comp = malloc((size_t)b->payload_len);
         raw  = malloc((size_t)unc);
         if (!comp || !raw) { free(comp); free(raw); return NULL; }
-        if (sc_file_pread(g->f, comp, (size_t)b->payload_len,
+        if (rv_file_pread(g->f, comp, (size_t)b->payload_len,
                           (uint64_t)b->payload_off) != 0) {
             free(comp); free(raw);
             return NULL;
@@ -755,7 +755,7 @@ static double *read_block(gdb *g, const gdb_block *b, int64_t *n_out)
         if (b->scheme == SCHEME_ZLIB) {
             /* The padded form: the block is longer than the stream in it,
                so the checksum is not at the end of the buffer. */
-            if (sc_inflate_zlib(comp, (size_t)b->payload_len, raw,
+            if (rv_inflate_zlib(comp, (size_t)b->payload_len, raw,
                                        (size_t)unc) < need) {
                 free(comp); free(raw);
                 return NULL;
@@ -781,7 +781,7 @@ static double *read_block(gdb *g, const gdb_block *b, int64_t *n_out)
                 if (stored) {
                     if (cs - 12 < cu) break;
                     memcpy(raw + made, comp + at + 12, (size_t)cu);
-                } else if (sc_gdb_speed_decompress(comp + at + 12,
+                } else if (rv_gdb_speed_decompress(comp + at + 12,
                                                    (size_t)(cs - 12),
                                                    raw + made,
                                                    (size_t)cu) != cu) {
@@ -809,7 +809,7 @@ static double *read_block(gdb *g, const gdb_block *b, int64_t *n_out)
                the alternative is refusing the file. */
             char buf[MAX_STRING_WIDTH + 1];
             char *end;
-            int   w = SC_MIN(esz, MAX_STRING_WIDTH);
+            int   w = RV_MIN(esz, MAX_STRING_WIDTH);
 
             memcpy(buf, p, (size_t)w);
             buf[w] = 0;
@@ -867,11 +867,11 @@ static int parse_header(gdb *g, char *err, int errsz)
         snprintf(err, (size_t)errsz, "too short to be a Geosoft database");
         return -1;
     }
-    if (sc_file_pread(g->f, h, sizeof h, 0) != 0) {
+    if (rv_file_pread(g->f, h, sizeof h, 0) != 0) {
         snprintf(err, (size_t)errsz, "cannot read the header");
         return -1;
     }
-    if (memcmp(h, SC_GDB_MAGIC, 4) != 0) {
+    if (memcmp(h, RV_GDB_MAGIC, 4) != 0) {
         snprintf(err, (size_t)errsz, "not a Geosoft database");
         return -1;
     }
@@ -1010,11 +1010,11 @@ static void parse_coordinate_system(gdb *g, const reg_entry *regs, int nregs,
 
         if (np >= 5 && strstr(pname, "Transverse Mercator")) {
             /* lat0, lon0, k0, false easting, false northing. */
-            if (sc_proj_set(&g->proj, SC_PROJ_TM, a, f, p[1], p[0], 0, 0,
+            if (rv_proj_set(&g->proj, RV_PROJ_TM, a, f, p[1], p[0], 0, 0,
                             p[2], p[3], p[4], g->csname) == 0)
                 g->has_proj = 1;
         } else if (!prj[0]) {
-            if (sc_proj_set(&g->proj, SC_PROJ_LATLON, a, f, 0, 0, 0, 0,
+            if (rv_proj_set(&g->proj, RV_PROJ_LATLON, a, f, 0, 0, 0, 0,
                             1, 0, 0, g->csname) == 0)
                 g->has_proj = 1;
         }
@@ -1058,13 +1058,13 @@ static void choose_columns(gdb *g, const char *xname, const char *yname)
 
     g->xchan = xname[0] ? chan_named(g, xname) : -1;
     g->ychan = yname[0] ? chan_named(g, yname) : -1;
-    if (g->xchan < 0) g->xchan = chan_any_of(g, XS, SC_COUNT(XS));
-    if (g->ychan < 0) g->ychan = chan_any_of(g, YS, SC_COUNT(YS));
+    if (g->xchan < 0) g->xchan = chan_any_of(g, XS, RV_COUNT(XS));
+    if (g->ychan < 0) g->ychan = chan_any_of(g, YS, RV_COUNT(YS));
 
     /* Everything else that holds numbers is a band.  Array channels are left
        out: a 256-window spectrum has no single value to grid, and picking one
        silently would be a decision the file does not support. */
-    g->bands = sc_xmalloc((size_t)(g->nchans > 0 ? g->nchans : 1) *
+    g->bands = rv_xmalloc((size_t)(g->nchans > 0 ? g->nchans : 1) *
                           sizeof *g->bands);
     g->nbands = 0;
     for (i = 0; i < g->nchans; i++) {
@@ -1152,7 +1152,7 @@ static int measure(gdb *g, gdb_extent *e, char *err, int errsz)
             free(xs); free(ys);
             continue;
         }
-        n = SC_MIN(nx, ny);
+        n = RV_MIN(nx, ny);
 
         for (i = 0; i < n; i++) {
             if (isnan(xs[i]) || isnan(ys[i])) continue;
@@ -1175,7 +1175,7 @@ static int measure(gdb *g, gdb_extent *e, char *err, int errsz)
             if (!(d > 0)) continue;
             if (ngaps == gaps_cap) {
                 gaps_cap = gaps_cap ? gaps_cap * 2 : 1024;
-                gaps = sc_xrealloc(gaps, (size_t)gaps_cap * sizeof *gaps);
+                gaps = rv_xrealloc(gaps, (size_t)gaps_cap * sizeof *gaps);
             }
             gaps[ngaps++] = d;
         }
@@ -1224,7 +1224,7 @@ static void free_levels(gdb *g)
 {
     int i;
 
-    for (i = 0; i < SC_MAX_LEVELS; i++) {
+    for (i = 0; i < RV_MAX_LEVELS; i++) {
         free(g->levels[i]);
         g->levels[i] = NULL;
     }
@@ -1237,7 +1237,7 @@ static void free_levels(gdb *g)
  * Averaging rather than taking the last point: where two lines cross, the two
  * readings are both measurements of the same place, and one of them is not
  * more true than the other. */
-static int build_grid(gdb *g, sc_raster *r, int band, char *err, int errsz)
+static int build_grid(gdb *g, rv_raster *r, int band, char *err, int errsz)
 {
     int64_t  w = r->width, h = r->height, n = w * h, i;
     float   *acc;
@@ -1273,7 +1273,7 @@ static int build_grid(gdb *g, sc_raster *r, int band, char *err, int errsz)
             free(xs); free(ys); free(vs);
             continue;
         }
-        m = SC_MIN(nx, SC_MIN(ny, nv));
+        m = RV_MIN(nx, RV_MIN(ny, nv));
 
         for (k = 0; k < m; k++) {
             double  cx, cy;
@@ -1375,7 +1375,7 @@ static int build_grid(gdb *g, sc_raster *r, int band, char *err, int errsz)
        and in this command, because that is what every other tool does" --
        and the log had the raster's own index instead: a survey whose status
        line read "band 24 of 24, final_mag" was logged as band 23. */
-    sc_log("gdb: gridded band %d (%s) into %lldx%lld, %lld cells carry data",
+    rv_log("gdb: gridded band %d (%s) into %lldx%lld, %lld cells carry data",
            band + 1, g->chans[chan].name, (long long)w, (long long)h,
            (long long)used);
     return 0;
@@ -1383,7 +1383,7 @@ static int build_grid(gdb *g, sc_raster *r, int band, char *err, int errsz)
 
 /* -------------------------------------------------------------- raster ops */
 
-static int gdb_read_tile(sc_raster *r, int level, int64_t tx, int64_t ty,
+static int gdb_read_tile(rv_raster *r, int level, int64_t tx, int64_t ty,
                          float *dst)
 {
     gdb    *g = r->impl;
@@ -1400,14 +1400,14 @@ static int gdb_read_tile(sc_raster *r, int level, int64_t tx, int64_t ty,
     return 0;
 }
 
-static int gdb_select_band(sc_raster *r, int band)
+static int gdb_select_band(rv_raster *r, int band)
 {
     gdb *g = r->impl;
     char err[160];
 
     if (band < 0 || band >= g->nbands) return -1;
     if (build_grid(g, r, band, err, (int)sizeof err) != 0) {
-        sc_log("gdb: cannot grid band %d: %s", band + 1, err);
+        rv_log("gdb: cannot grid band %d: %s", band + 1, err);
         return -1;
     }
     snprintf(r->dtname, sizeof r->dtname, "%s",
@@ -1415,13 +1415,13 @@ static int gdb_select_band(sc_raster *r, int band)
     return 0;
 }
 
-static void gdb_close(sc_raster *r)
+static void gdb_close(rv_raster *r)
 {
     gdb *g = r->impl;
 
     if (!g) return;
     free_levels(g);
-    if (g->f) sc_file_close(g->f);
+    if (g->f) rv_file_close(g->f);
     free(g->chans);
     free(g->lines);
     free(g->blocks);
@@ -1434,7 +1434,7 @@ static void gdb_close(sc_raster *r)
 /* The channel's own name.  This is the whole reason a database is worth
    opening as several bands rather than one: "mag" and "radar_alt" are the
    question somebody has, and "band 2 of 9" is not. */
-static const char *gdb_band_name(const sc_raster *r, int band)
+static const char *gdb_band_name(const rv_raster *r, int band)
 {
     const gdb *g = r->impl;
 
@@ -1442,7 +1442,7 @@ static const char *gdb_band_name(const sc_raster *r, int band)
     return g->chans[g->bands[band]].name;
 }
 
-static const sc_raster_ops GDB_OPS = { gdb_read_tile, gdb_close,
+static const rv_raster_ops GDB_OPS = { gdb_read_tile, gdb_close,
                                        gdb_select_band, gdb_band_name };
 
 /* ------------------------------------------------------------------ open */
@@ -1471,10 +1471,10 @@ static void list_channels(const gdb *g, char *out, int outsz)
                  g->nchans - i);
 }
 
-sc_raster *sc_gdb_open(const char *path, char *err, int errsz)
+rv_raster *rv_gdb_open(const char *path, char *err, int errsz)
 {
     gdb        *g;
-    sc_raster  *r;
+    rv_raster  *r;
     reg_entry  *regs = NULL;
     int         nregs = 0;
     char        xname[64], yname[64];
@@ -1483,19 +1483,19 @@ sc_raster *sc_gdb_open(const char *path, char *err, int errsz)
     int64_t     w, h;
     int         i, line;
 
-    g = sc_xcalloc(1, sizeof *g);
+    g = rv_xcalloc(1, sizeof *g);
     g->xchan = g->ychan = -1;
     g->gridded_band = -1;
 
-    g->f = sc_file_open_read(path);
+    g->f = rv_file_open_read(path);
     if (!g->f) {
         char why[160];
-        sc_file_why(path, why, (int)sizeof why);
+        rv_file_why(path, why, (int)sizeof why);
         snprintf(err, (size_t)errsz, "cannot open %s: %s", path, why);
         free(g);
         return NULL;
     }
-    g->size = sc_file_size(g->f);
+    g->size = rv_file_size(g->f);
 
     if (parse_header(g, err, errsz) != 0) goto fail;
     if (scan_file(g, &regs, &nregs, err, errsz) != 0) goto fail;
@@ -1509,7 +1509,7 @@ sc_raster *sc_gdb_open(const char *path, char *err, int errsz)
     /* Sorted by line, then cut into runs, so a line's channels are found
        without walking every block in the file for each one. */
     qsort(g->blocks, (size_t)g->nblocks, sizeof *g->blocks, cmp_block);
-    g->run_at = sc_xmalloc((size_t)g->nblocks * sizeof *g->run_at);
+    g->run_at = rv_xmalloc((size_t)g->nblocks * sizeof *g->run_at);
     for (i = 0; i < g->nblocks; i++)
         if (i == 0 || g->blocks[i].line != g->blocks[i - 1].line)
             g->run_at[g->nruns++] = i;
@@ -1543,7 +1543,7 @@ sc_raster *sc_gdb_open(const char *path, char *err, int errsz)
        interpolator rather than of the survey. */
     {
         double ww = e.xmax - e.xmin, hh = e.ymax - e.ymin;
-        double longside = SC_MAX(ww, hh);
+        double longside = RV_MAX(ww, hh);
 
         cell = e.spacing > 0 ? e.spacing : longside / 512.0;
         if (!(cell > 0)) cell = 1.0;
@@ -1551,17 +1551,17 @@ sc_raster *sc_gdb_open(const char *path, char *err, int errsz)
             cell = longside / (GRID_MAX_SIDE - 1);
         w = (int64_t)floor(ww / cell) + 1;
         h = (int64_t)floor(hh / cell) + 1;
-        w = SC_CLAMP(w, 1, GRID_MAX_SIDE);
-        h = SC_CLAMP(h, 1, GRID_MAX_SIDE);
+        w = RV_CLAMP(w, 1, GRID_MAX_SIDE);
+        h = RV_CLAMP(h, 1, GRID_MAX_SIDE);
     }
 
-    r = sc_xcalloc(1, sizeof *r);
+    r = rv_xcalloc(1, sizeof *r);
     r->width  = w;
     r->height = h;
     r->tile_w = r->tile_h = GRID_TILE;
-    sc_raster_derive_levels(r, sc_raster_auto_levels(w, h, r->tile_w,
+    rv_raster_derive_levels(r, rv_raster_auto_levels(w, h, r->tile_w,
                                                      r->tile_h));
-    r->dt = SC_DT_F32;
+    r->dt = RV_DT_F32;
     r->has_nodata = 0;      /* a cell nobody flew over is NaN */
     r->nbands = g->nbands;
     r->band = 0;
@@ -1602,13 +1602,13 @@ sc_raster *sc_gdb_open(const char *path, char *err, int errsz)
     }
 
     if (build_grid(g, r, 0, err, errsz) != 0) {
-        sc_raster_close(r);
+        rv_raster_close(r);
         free(r);
         free(regs);
         return NULL;
     }
 
-    sc_log("gdb: %s, %s, %d channels, %d lines, %lld points over "
+    rv_log("gdb: %s, %s, %d channels, %d lines, %lld points over "
            "%.6g x %.6g, spacing %.6g, cell %.6g",
            r->name, compression_name(g->comp_type), g->nchans, g->nlines,
            (long long)e.points, e.xmax - e.xmin, e.ymax - e.ymin,
@@ -1628,7 +1628,7 @@ sc_raster *sc_gdb_open(const char *path, char *err, int errsz)
      * and a viewer that refuses a file it can mostly read is worse than
      * one that says what it could not. */
     if (g->unreadable)
-        sc_log("gdb: %d of %d line blocks would not decode -- the survey is "
+        rv_log("gdb: %d of %d line blocks would not decode -- the survey is "
                "drawn without them, so gaps here are this reader's and not "
                "the flight's",
                g->unreadable, g->nruns);
@@ -1638,7 +1638,7 @@ sc_raster *sc_gdb_open(const char *path, char *err, int errsz)
 
 fail:
     free(regs);
-    if (g->f) sc_file_close(g->f);
+    if (g->f) rv_file_close(g->f);
     free(g->chans);
     free(g->lines);
     free(g->blocks);

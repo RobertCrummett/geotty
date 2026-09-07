@@ -1,6 +1,6 @@
 # The `.rvr` raster format
 
-`.rvr` is scintilla's native raster container. It exists so that the viewer's
+`.rvr` is rv's own raster container. It exists so that the viewer's
 hard parts — tiling, caching, pyramids, bounded memory — could be finished
 before file-format complexity arrived. It is not intended as an interchange
 format, and GeoTIFF will not be made to look like it.
@@ -8,9 +8,20 @@ format, and GeoTIFF will not be made to look like it.
 Everything is little-endian. All offsets are absolute byte offsets from the
 start of the file.
 
+**The magic is `SCINTRVR`, and that is the one place the old name survives.**
+This project was called scintilla until 7 September 2026. Everything else
+renamed; these eight bytes did not, because they are on disk in every `.rvr`
+anybody has written, and changing them would make each of those files
+unreadable by the program that wrote them. That trade is not one a viewer
+gets to make: rv's first rule is that a raster it has opened is left exactly
+as it was found, and refusing to open one it wrote last week is the same
+disrespect for somebody's data wearing a different hat. So the field is a
+fixed eight-byte tag with a historical spelling, like plenty of others in
+this trade, and it is documented here rather than explained away.
+
 This document is the layout, for somebody implementing against it.
 [`docs/FORMATS.md`](FORMATS.md) is the reader's side — what this one does
-with the fields below, and every other format scintilla opens.
+with the fields below, and every other format rv opens.
 
 ## Layout
 

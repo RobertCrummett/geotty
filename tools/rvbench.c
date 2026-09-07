@@ -112,8 +112,8 @@ int main(int argc, char **argv)
     int shade = 0;               /* 0 off, 1 blended, 2 grey */
     double shade_z = 0.0;        /* 0: measure one, as the viewer does */
     float *vals = NULL, *shbuf = NULL;
-    sc_light   light;
-    sc_lattice shade_lat = {0.0, 0.0, 1.0, 1.0};
+    rv_light   light;
+    rv_lattice shade_lat = {0.0, 0.0, 1.0, 1.0};
     char  unit[96] = "";
     uint64_t shade_total = 0;
     int      border = 0;         /* the line round the data; see --border */
@@ -131,12 +131,12 @@ int main(int argc, char **argv)
     size_t cache_mb = 256;
     char err[256] = {0};
 
-    sc_raster *r;
-    sc_tilecache *c;
-    sc_image img;
-    sc_view v;
-    sc_render_opts o;
-    sc_cache_stats st;
+    rv_raster *r;
+    rv_tilecache *c;
+    rv_image img;
+    rv_view v;
+    rv_render_opts o;
+    rv_cache_stats st;
     uint64_t t0, total = 0, worst = 0, first = 0, first_nowait = 0;
 
     for (int i = 1; i < argc; i++) {
@@ -171,7 +171,7 @@ int main(int argc, char **argv)
             /* The same cap the cache applies, so the number this prints in
                its report is the number of threads that existed. */
             workers = atoi(argv[++i]);
-            if (workers > SC_MAX_WORKERS) workers = SC_MAX_WORKERS;
+            if (workers > RV_MAX_WORKERS) workers = RV_MAX_WORKERS;
         }
         else if (strcmp(a, "--cmap") == 0 && i + 1 < argc) cmap_name = argv[++i];
         else if (strcmp(a, "--cache") == 0 && i + 1 < argc) cache_mb = (size_t)atoi(argv[++i]);
@@ -211,7 +211,7 @@ int main(int argc, char **argv)
         int cw = cell_w, ch = cell_h;
 
         if (gfx_name) {
-            sc_gfx *probe = sc_gfx_create(gfx_name);
+            rv_gfx *probe = rv_gfx_create(gfx_name);
             if (!probe) {
                 fprintf(stderr, "rvbench: unknown backend %s\n", gfx_name);
                 return 1;
@@ -225,17 +225,17 @@ int main(int argc, char **argv)
                cells_c, cells_r, cw, ch, w, h);
     }
 
-    r = sc_raster_open(path, err, sizeof err);
+    r = rv_raster_open(path, err, sizeof err);
     if (!r) { fprintf(stderr, "rvbench: %s\n", err); return 1; }
-    c = sc_cache_create(r, cache_mb * 1024 * 1024, workers);
+    c = rv_cache_create(r, cache_mb * 1024 * 1024, workers);
 
     memset(&img, 0, sizeof img);
-    sc_image_resize(&img, w, h);
-    sc_view_init(&v, w, h);
-    sc_view_fit(&v, r->width, r->height);
+    rv_image_resize(&img, w, h);
+    rv_view_init(&v, w, h);
+    rv_view_fit(&v, r->width, r->height);
     if (zoom > 0) {
         v.scale = zoom;
-        sc_view_clamp_scale(&v, r->width, r->height);
+        rv_view_clamp_scale(&v, r->width, r->height);
     }
     if (cx >= 0 && cy >= 0) {
         v.cx = cx;
@@ -243,7 +243,7 @@ int main(int argc, char **argv)
     }
 
     memset(&o, 0, sizeof o);
-    o.cmap = sc_colormap_by_name(cmap_name);
+    o.cmap = rv_colormap_by_name(cmap_name);
     if (!o.cmap) { fprintf(stderr, "rvbench: unknown colormap %s\n", cmap_name); return 1; }
     o.vmin = r->has_range ? r->vmin : 0.0;
     o.vmax = r->has_range ? r->vmax : 1.0;
@@ -251,38 +251,38 @@ int main(int argc, char **argv)
     o.nodata_rgb[0] = 40; o.nodata_rgb[1] = 40; o.nodata_rgb[2] = 46;
 
     if (autorange &&
-        !sc_render_visible_percentiles(c, r, &v, 0, 100, &o.vmin, &o.vmax))
+        !rv_render_visible_percentiles(c, r, &v, 0, 100, &o.vmin, &o.vmax))
         fprintf(stderr, "rvbench: nothing visible to auto-scale\n");
 
     printf("%s  %lldx%lld %s  %d levels  tile %dx%d\n", r->name,
-           (long long)r->width, (long long)r->height, sc_dt_name(r->dt),
+           (long long)r->width, (long long)r->height, rv_dt_name(r->dt),
            r->nlevels, r->tile_w, r->tile_h);
     printf("view %dx%d  scale %.4g  level %d  range [%.6g, %.6g]\n",
-           w, h, v.scale, sc_view_level(&v, r->nlevels), o.vmin, o.vmax);
+           w, h, v.scale, rv_view_level(&v, r->nlevels), o.vmin, o.vmax);
 
     /* The shading needs a value per framebuffer pixel and a lit fraction per
        framebuffer pixel, which is what the viewer allocates too. */
     /* The contours want the same value-per-pixel field the shading does,
        and only one of the two need allocate it. */
     if (contour > 0.0 && !shade)
-        vals = sc_xmalloc((size_t)w * h * sizeof *vals);
+        vals = rv_xmalloc((size_t)w * h * sizeof *vals);
     if (shade) {
-        vals = sc_xmalloc((size_t)w * h * sizeof *vals);
-        shbuf = sc_xmalloc((size_t)w * h * sizeof *shbuf);
+        vals = rv_xmalloc((size_t)w * h * sizeof *vals);
+        shbuf = rv_xmalloc((size_t)w * h * sizeof *shbuf);
         light.azimuth = 315.0;
         light.altitude = 45.0;
         light.z = shade_z;
-        sc_hillshade_geometry(&light, &r->gt, r->crs, &v,
-                              sc_view_level(&v, r->nlevels), unit, sizeof unit);
-        sc_render_pixel_origin(&v, sc_view_level(&v, r->nlevels), w, h,
+        rv_hillshade_geometry(&light, &r->gt, r->crs, &v,
+                              rv_view_level(&v, r->nlevels), unit, sizeof unit);
+        rv_render_pixel_origin(&v, rv_view_level(&v, r->nlevels), w, h,
                                &shade_lat.ox, &shade_lat.oy,
                                &shade_lat.step_x, &shade_lat.step_y);
         if (!(light.z > 0.0)) {
             /* Measured once, off the first frame, exactly as the viewer
                measures it -- and not counted in the per-frame time, because
                the viewer does not pay it per frame either. */
-            sc_render_values(vals, NULL, w, h, c, r, &v);
-            light.z = sc_hillshade_auto_z(vals, w, h, &shade_lat, &light, 90.0);
+            rv_render_values(vals, NULL, w, h, c, r, &v);
+            light.z = rv_hillshade_auto_z(vals, w, h, &shade_lat, &light, 90.0);
         }
         printf("hillshade %s  light 315/45  z %.4g  %.3g px/sample  %s\n",
                shade == 2 ? "grey" : "blended", light.z,
@@ -305,20 +305,20 @@ int main(int argc, char **argv)
              *
              * The centre is kept on the raster rather than merely overlapping
              * it, so at least half of every frame is data. */
-            sc_view_pan_screen(&v, pan_dir * w * 0.05, 0);
+            rv_view_pan_screen(&v, pan_dir * w * 0.05, 0);
             if (v.cx < 0)                  { v.cx = 0;               pan_dir = 1; }
             if (v.cx > (double)r->width)   { v.cx = (double)r->width; pan_dir = -1; }
         }
-        t0 = sc_time_ns();
-        sc_render(&img, c, r, &v, &o);
+        t0 = rv_time_ns();
+        rv_render(&img, c, r, &v, &o);
         /* The cold first frame is the one that matters: with workers it is
            what the user waits for before seeing anything at all. */
-        if (f == 0) first_nowait = sc_time_ns() - t0;
+        if (f == 0) first_nowait = rv_time_ns() - t0;
         /* Asynchronous mode returns a coarse frame immediately; wait for the
            tiles and redraw so the timing covers the same work in both modes. */
         if (workers > 0) {
-            sc_cache_drain(c);
-            sc_render(&img, c, r, &v, &o);
+            rv_cache_drain(c);
+            rv_render(&img, c, r, &v, &o);
         }
         /* Timed inside the frame, and separately, because the whole point
            of measuring it is to know what the shading costs rather than
@@ -329,10 +329,10 @@ int main(int argc, char **argv)
                border costs.  Measuring the two together is how a claim of
                "0.6 ms" can sit in a header without anybody being able to
                reproduce it. */
-            uint64_t b0 = sc_time_ns();
+            uint64_t b0 = rv_time_ns();
 
-            sc_render_outline(&img, WHITE);
-            border_total += sc_time_ns() - b0;
+            rv_render_outline(&img, WHITE);
+            border_total += rv_time_ns() - b0;
         }
         /* Timed inside the frame and separately, for the same reason the
            border and the shading are.  The min-max scan over every pixel is
@@ -345,41 +345,41 @@ int main(int argc, char **argv)
            the first sample centre are handed over.  pixel_scale is 1: this
            is not a coarse frame. */
         if (contour > 0.0) {
-            sc_contour_opts co;
+            rv_contour_opts co;
             uint64_t        c0;
             double          col, row;
 
             memset(&co, 0, sizeof co);
             co.interval = contour;
             co.stepx = v.scale > 0.0 ? 1.0 / v.scale : 0.0;
-            co.stepy = sc_view_scale_y(&v) > 0.0
-                     ? 1.0 / sc_view_scale_y(&v) : 0.0;
-            sc_view_to_raster(&v, 0.0, 0.0, &col, &row);
-            sc_view_to_screen(&v, floor(col) + 0.5, floor(row) + 0.5,
+            co.stepy = rv_view_scale_y(&v) > 0.0
+                     ? 1.0 / rv_view_scale_y(&v) : 0.0;
+            rv_view_to_raster(&v, 0.0, 0.0, &col, &row);
+            rv_view_to_screen(&v, floor(col) + 0.5, floor(row) + 0.5,
                               &co.ox, &co.oy);
             co.pixel_scale = 1.0;
 
-            c0 = sc_time_ns();
-            if (!shade) sc_render_values(vals, NULL, w, h, c, r, &v);
-            contour_levels = sc_draw_contours(&img, vals, &co);
-            contour_total += sc_time_ns() - c0;
+            c0 = rv_time_ns();
+            if (!shade) rv_render_values(vals, NULL, w, h, c, r, &v);
+            contour_levels = rv_draw_contours(&img, vals, &co);
+            contour_total += rv_time_ns() - c0;
         }
         if (shade) {
-            uint64_t s0 = sc_time_ns();
+            uint64_t s0 = rv_time_ns();
 
-            sc_render_values(vals, NULL, w, h, c, r, &v);
-            sc_hillshade_buffer(shbuf, vals, w, h, &shade_lat, &light);
-            if (shade == 2) sc_hillshade_grey(&img, shbuf);
-            else            sc_hillshade_blend(&img, shbuf);
-            shade_total += sc_time_ns() - s0;
+            rv_render_values(vals, NULL, w, h, c, r, &v);
+            rv_hillshade_buffer(shbuf, vals, w, h, &shade_lat, &light);
+            if (shade == 2) rv_hillshade_grey(&img, shbuf);
+            else            rv_hillshade_blend(&img, shbuf);
+            shade_total += rv_time_ns() - s0;
         }
         /* The readings themselves, for a survey.
          *
-           sc_render walks the framebuffer and asks the data what is at each
+           rv_render walks the framebuffer and asks the data what is at each
            pixel, which for a vector-backed raster draws the grid
-           sc_vector_as_raster synthesises to give the view something to
+           rv_vector_as_raster synthesises to give the view something to
            frame.  That is not what the viewer puts on screen: draw.c
-           follows it with sc_render_vector, which walks the readings.
+           follows it with rv_render_vector, which walks the readings.
 
            So handed a survey this measured the wrong renderer and said
            nothing -- 1.39 ms a frame for a million readings, a thousand
@@ -390,21 +390,21 @@ int main(int argc, char **argv)
 
            Timed separately for the reason the contours and the border are:
            what a survey frame costs is not what drawing the readings costs,
-           and the open item this exists to settle -- sc_render_vector walks
+           and the open item this exists to settle -- rv_render_vector walks
            every reading each frame -- is the second number. */
-        if (sc_raster_vector(r)) {
-            uint64_t v0 = sc_time_ns();
+        if (rv_raster_vector(r)) {
+            uint64_t v0 = rv_time_ns();
 
-            sc_render_vector(&img, r, &v, &o, 0, img.w - 1);
-            vector_total += sc_time_ns() - v0;
+            rv_render_vector(&img, r, &v, &o, 0, img.w - 1);
+            vector_total += rv_time_ns() - v0;
         }
-        dt = sc_time_ns() - t0;
+        dt = rv_time_ns() - t0;
         total += dt;
         if (f == 0) first = dt;
         if (dt > worst) worst = dt;
     }
 
-    sc_cache_get_stats(c, &st);
+    rv_cache_get_stats(c, &st);
     printf("%d frames: mean %.2f ms, worst %.2f ms\n", frames,
            (double)total / frames / 1e6, (double)worst / 1e6);
     if (shade)
@@ -413,9 +413,9 @@ int main(int argc, char **argv)
     if (border)
         printf("  of which the border: %.2f ms a frame\n",
                (double)border_total / frames / 1e6);
-    if (sc_raster_vector(r))
+    if (rv_raster_vector(r))
         printf("  of which the %lld readings: %.2f ms a frame\n",
-               (long long)sc_raster_vector(r)->npts,
+               (long long)rv_raster_vector(r)->npts,
                (double)vector_total / frames / 1e6);
     if (contour > 0.0)
         printf("  of which contours every %g: %.2f ms a frame, %s\n",
@@ -434,8 +434,8 @@ int main(int argc, char **argv)
     /* The renderer is only half the frame: the escape sequence that carries it
        has to be built too, and Sixel is much more work than the others. */
     if (gfx_name) {
-        sc_gfx *g = sc_gfx_create(gfx_name);
-        sc_buf b;
+        rv_gfx *g = rv_gfx_create(gfx_name);
+        rv_buf b;
         uint64_t etotal = 0, eworst = 0;
 
         if (!g) { fprintf(stderr, "rvbench: unknown backend %s\n", gfx_name); return 1; }
@@ -444,32 +444,32 @@ int main(int argc, char **argv)
            the size.  A 256-colour terminal at the far end of an ssh session
            is the case worth being able to measure. */
         if (colors_name) {
-            int d = strcmp(colors_name, "256") == 0 ? SC_COLOR_256
-                  : strcmp(colors_name, "16") == 0  ? SC_COLOR_16
-                  : strcmp(colors_name, "true") == 0 ? SC_COLOR_TRUE : -1;
+            int d = strcmp(colors_name, "256") == 0 ? RV_COLOR_256
+                  : strcmp(colors_name, "16") == 0  ? RV_COLOR_16
+                  : strcmp(colors_name, "true") == 0 ? RV_COLOR_TRUE : -1;
             if (d < 0) {
                 fprintf(stderr, "rvbench: --colors %s: try true, 256 or 16\n",
                         colors_name);
                 return 1;
             }
-            sc_term_set_colors(d);
+            rv_term_set_colors(d);
         }
         memset(&b, 0, sizeof b);
         g->cell_w = 10;
         g->cell_h = 20;
         for (int f = 0; f < frames; f++) {
             uint64_t dt;
-            sc_buf_clear(&b);
-            t0 = sc_time_ns();
+            rv_buf_clear(&b);
+            t0 = rv_time_ns();
             g->draw(g, &b, img.rgb, img.w, img.h);
-            dt = sc_time_ns() - t0;
+            dt = rv_time_ns() - t0;
             etotal += dt;
             if (dt > eworst) eworst = dt;
         }
         printf("%s encode: mean %.2f ms, worst %.2f ms, %.1f KB per frame\n",
                g->name, (double)etotal / frames / 1e6, (double)eworst / 1e6,
                b.len / 1024.0);
-        sc_buf_free(&b);
+        rv_buf_free(&b);
         g->destroy(g);
     }
 
@@ -478,19 +478,19 @@ int main(int argc, char **argv)
        written beside it, which cannot catch a shared misunderstanding of the
        format; somebody else's decoder can. */
     if (png_out) {
-        sc_buf b;
+        rv_buf b;
         FILE *fp = fopen(png_out, "wb");
         if (!fp) {
             fprintf(stderr, "rvbench: cannot write %s\n", png_out);
             return 1;
         }
         memset(&b, 0, sizeof b);
-        if (sc_png_encode_paletted(&b, img.rgb, img.w, img.h) != 0)
-            sc_png_encode(&b, img.rgb, img.w, img.h);
+        if (rv_png_encode_paletted(&b, img.rgb, img.w, img.h) != 0)
+            rv_png_encode(&b, img.rgb, img.w, img.h);
         fwrite(b.data, 1, b.len, fp);
         fclose(fp);
         printf("wrote %s (%.1f KB)\n", png_out, b.len / 1024.0);
-        sc_buf_free(&b);
+        rv_buf_free(&b);
     }
 
     /* Whatever the view was told to do, the frame that came out may hold
@@ -521,8 +521,8 @@ int main(int argc, char **argv)
         printf("wrote %s\n", ppm);
     }
 
-    sc_image_free(&img);
-    sc_cache_destroy(c);
-    sc_raster_close(r);
+    rv_image_free(&img);
+    rv_cache_destroy(c);
+    rv_raster_close(r);
     return 0;
 }

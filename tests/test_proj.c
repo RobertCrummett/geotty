@@ -19,12 +19,12 @@ static void test_proj_against_proj(void)
     int i;
 
     for (i = 0; i < PROJ_NREFS; i++) {
-        const sc_proj_ref *r = &PROJ_REFS[i];
-        sc_proj p;
+        const rv_proj_ref *r = &PROJ_REFS[i];
+        rv_proj p;
         double  x = 0, y = 0, lon = 0, lat = 0;
 
-        CHECK(sc_proj_from_epsg(&p, r->epsg) == 0);
-        CHECK(p.kind != SC_PROJ_NONE);
+        CHECK(rv_proj_from_epsg(&p, r->epsg) == 0);
+        CHECK(p.kind != RV_PROJ_NONE);
 
         /* The same system reached the other way.  A file in the wild is as
            likely to carry a description as a code, and the two must not be
@@ -32,21 +32,21 @@ static void test_proj_against_proj(void)
            held to the same reference numbers, at the same points, here
            rather than in a test of its own. */
         {
-            sc_proj q;
+            rv_proj q;
             double  qx = 0, qy = 0;
 
-            CHECK(sc_proj_from_proj4(&q, r->proj4, r->name) == 0);
+            CHECK(rv_proj_from_proj4(&q, r->proj4, r->name) == 0);
             /* Not the same kind necessarily -- Web Mercator is recognised
                by code as itself and by description as the spherical
                Mercator it is defined to be, which is two names for one set
                of numbers.  The numbers are what has to agree. */
-            CHECK(q.kind != SC_PROJ_NONE);
-            CHECK(sc_proj_from_lonlat(&q, r->lon, r->lat, &qx, &qy) == 0);
+            CHECK(q.kind != RV_PROJ_NONE);
+            CHECK(rv_proj_from_lonlat(&q, r->lon, r->lat, &qx, &qy) == 0);
             CHECK(fabs(qx - r->x) <= TOL_M);
             CHECK(fabs(qy - r->y) <= TOL_M);
         }
 
-        CHECK(sc_proj_from_lonlat(&p, r->lon, r->lat, &x, &y) == 0);
+        CHECK(rv_proj_from_lonlat(&p, r->lon, r->lat, &x, &y) == 0);
         if (fabs(x - r->x) > TOL_M || fabs(y - r->y) > TOL_M)
             printf("  %s (%.4f, %.4f): got %.4f %.4f, PROJ says %.4f %.4f\n",
                    r->name, r->lon, r->lat, x, y, r->x, r->y);
@@ -54,7 +54,7 @@ static void test_proj_against_proj(void)
         CHECK(fabs(y - r->y) <= TOL_M);
 
         /* And back.  A tenth of a microdegree is about a centimetre. */
-        CHECK(sc_proj_to_lonlat(&p, r->x, r->y, &lon, &lat) == 0);
+        CHECK(rv_proj_to_lonlat(&p, r->x, r->y, &lon, &lat) == 0);
         CHECK(fabs(lon - r->lon) <= 1e-7);
         CHECK(fabs(lat - r->lat) <= 1e-7);
     }
@@ -86,22 +86,22 @@ static void test_proj_round_trip(void)
     int c;
 
     for (c = 0; c < (int)(sizeof CODES / sizeof CODES[0]); c++) {
-        sc_proj p;
+        rv_proj p;
         int     i, j;
         double  worst = 0.0;
 
-        CHECK(sc_proj_from_epsg(&p, CODES[c]) == 0);
+        CHECK(rv_proj_from_epsg(&p, CODES[c]) == 0);
 
         for (i = -20; i <= 20; i++) {
             for (j = -8; j <= 8; j++) {
-                int    conic = p.kind == SC_PROJ_LCC || p.kind == SC_PROJ_AEA;
-                int    polar = p.kind == SC_PROJ_STEREO &&
+                int    conic = p.kind == RV_PROJ_LCC || p.kind == RV_PROJ_AEA;
+                int    polar = p.kind == RV_PROJ_STEREO &&
                                fabs(fabs(p.lat0) - 90.0) < 1e-9;
-                int    narrow = p.kind == SC_PROJ_TM ||
-                                p.kind == SC_PROJ_CASS ||
-                                p.kind == SC_PROJ_STEREA ||
-                                p.kind == SC_PROJ_OMERC ||
-                                p.kind == SC_PROJ_SOMERC;
+                int    narrow = p.kind == RV_PROJ_TM ||
+                                p.kind == RV_PROJ_CASS ||
+                                p.kind == RV_PROJ_STEREA ||
+                                p.kind == RV_PROJ_OMERC ||
+                                p.kind == RV_PROJ_SOMERC;
                 double lon0 = narrow || conic || polar ? p.lon0 : 0.0;
                 /* A conic covers a continent and is swept across tens of
                    degrees; a transverse Mercator zone is six degrees wide,
@@ -118,8 +118,8 @@ static void test_proj_round_trip(void)
                 double x, y, lon2, lat2, dlon;
 
                 if (fabs(lat) > 84.0) continue;
-                if (sc_proj_from_lonlat(&p, lon, lat, &x, &y) != 0) continue;
-                if (sc_proj_to_lonlat(&p, x, y, &lon2, &lat2) != 0) continue;
+                if (rv_proj_from_lonlat(&p, lon, lat, &x, &y) != 0) continue;
+                if (rv_proj_to_lonlat(&p, x, y, &lon2, &lat2) != 0) continue;
 
                 /* Round the short way.  A polar system is swept all the
                    way round, so the sweep reaches the antimeridian, where
@@ -144,64 +144,64 @@ static void test_proj_round_trip(void)
 
 static void test_proj_recognition(void)
 {
-    sc_proj p;
+    rv_proj p;
 
     /* The forms a reader actually produces. */
-    CHECK(sc_proj_from_crs(&p, "EPSG:32756") == 0);
-    CHECK(p.kind == SC_PROJ_TM);
+    CHECK(rv_proj_from_crs(&p, "EPSG:32756") == 0);
+    CHECK(p.kind == RV_PROJ_TM);
     CHECK(strcmp(p.name, "UTM 56S") == 0);
-    CHECK(sc_proj_from_crs(&p, "epsg:4326") == 0);
-    CHECK(p.kind == SC_PROJ_LATLON);
-    CHECK(sc_proj_from_crs(&p, "3857") == 0);
-    CHECK(p.kind == SC_PROJ_WEBMERC);
+    CHECK(rv_proj_from_crs(&p, "epsg:4326") == 0);
+    CHECK(p.kind == RV_PROJ_LATLON);
+    CHECK(rv_proj_from_crs(&p, "3857") == 0);
+    CHECK(p.kind == RV_PROJ_WEBMERC);
 
     /* Zone arithmetic, at both ends and across the hemispheres. */
-    CHECK(sc_proj_from_epsg(&p, 32601) == 0);
+    CHECK(rv_proj_from_epsg(&p, 32601) == 0);
     CHECK(fabs(p.lon0 - (-177.0)) < 1e-12 && p.y0 == 0.0);
-    CHECK(sc_proj_from_epsg(&p, 32660) == 0);   /* zone 60 north */
+    CHECK(rv_proj_from_epsg(&p, 32660) == 0);   /* zone 60 north */
     CHECK(fabs(p.lon0 - 177.0) < 1e-12 && p.y0 == 0.0);
-    CHECK(sc_proj_from_epsg(&p, 32760) == 0);   /* and 60 south, one apart */
+    CHECK(rv_proj_from_epsg(&p, 32760) == 0);   /* and 60 south, one apart */
     CHECK(fabs(p.lon0 - 177.0) < 1e-12 && p.y0 == 10000000.0);
-    CHECK(sc_proj_from_epsg(&p, 32701) == 0);
+    CHECK(rv_proj_from_epsg(&p, 32701) == 0);
     CHECK(fabs(p.lon0 - (-177.0)) < 1e-12 && p.y0 == 10000000.0);
-    CHECK(sc_proj_from_epsg(&p, 28355) == 0);
+    CHECK(rv_proj_from_epsg(&p, 28355) == 0);
     CHECK(fabs(p.lon0 - 147.0) < 1e-12 && p.y0 == 10000000.0);
 
     /* The conics come from a table rather than from arithmetic, so what is
        checked is that the table says what PROJ says. */
-    CHECK(sc_proj_from_epsg(&p, 3577) == 0);
-    CHECK(p.kind == SC_PROJ_AEA);
+    CHECK(rv_proj_from_epsg(&p, 3577) == 0);
+    CHECK(p.kind == RV_PROJ_AEA);
     CHECK(fabs(p.lon0 - 132.0) < 1e-12);
     CHECK(fabs(p.lat1 - (-18.0)) < 1e-12 && fabs(p.lat2 - (-36.0)) < 1e-12);
-    CHECK(sc_proj_from_epsg(&p, 2154) == 0);
-    CHECK(p.kind == SC_PROJ_LCC);
+    CHECK(rv_proj_from_epsg(&p, 2154) == 0);
+    CHECK(p.kind == RV_PROJ_LCC);
     CHECK(fabs(p.lat0 - 46.5) < 1e-12 && fabs(p.x0 - 700000.0) < 1e-9);
 
     /* Parameters, for a file that describes a projection with no code. */
-    CHECK(sc_proj_set(&p, SC_PROJ_LCC, 6378137.0, 1.0 / 298.257222101,
+    CHECK(rv_proj_set(&p, RV_PROJ_LCC, 6378137.0, 1.0 / 298.257222101,
                       -95.0, 49.0, 49.0, 77.0, 1.0, 0.0, 0.0, "from a file")
           == 0);
     {
-        sc_proj q;
+        rv_proj q;
         double  x1, y1, x2, y2;
 
-        CHECK(sc_proj_from_epsg(&q, 3978) == 0);      /* the same thing */
-        CHECK(sc_proj_from_lonlat(&p, -75.7, 45.4, &x1, &y1) == 0);
-        CHECK(sc_proj_from_lonlat(&q, -75.7, 45.4, &x2, &y2) == 0);
+        CHECK(rv_proj_from_epsg(&q, 3978) == 0);      /* the same thing */
+        CHECK(rv_proj_from_lonlat(&p, -75.7, 45.4, &x1, &y1) == 0);
+        CHECK(rv_proj_from_lonlat(&q, -75.7, 45.4, &x2, &y2) == 0);
         CHECK(fabs(x1 - x2) < 1e-6 && fabs(y1 - y2) < 1e-6);
     }
     /* Nonsense parameters are refused rather than producing NaN later. */
-    CHECK(sc_proj_set(&p, SC_PROJ_LCC, -1.0, 0.0, 0, 0, 10, 20, 1, 0, 0, "x")
+    CHECK(rv_proj_set(&p, RV_PROJ_LCC, -1.0, 0.0, 0, 0, 10, 20, 1, 0, 0, "x")
           == -1);
-    CHECK(sc_proj_set(&p, SC_PROJ_NONE, 6378137.0, 0.0, 0, 0, 10, 20, 1, 0, 0,
+    CHECK(rv_proj_set(&p, RV_PROJ_NONE, 6378137.0, 0.0, 0, 0, 10, 20, 1, 0, 0,
                       "x") == -1);
     /* Two parallels that mirror each other describe no cone at all, and the
        transform has to fail rather than divide by zero. */
-    CHECK(sc_proj_set(&p, SC_PROJ_AEA, 6378137.0, 1.0 / 298.257222101,
+    CHECK(rv_proj_set(&p, RV_PROJ_AEA, 6378137.0, 1.0 / 298.257222101,
                       0.0, 0.0, 30.0, -30.0, 1.0, 0.0, 0.0, "mirrored") == 0);
     {
         double x, y;
-        CHECK(sc_proj_from_lonlat(&p, 0.0, 10.0, &x, &y) == -1);
+        CHECK(rv_proj_from_lonlat(&p, 0.0, 10.0, &x, &y) == -1);
     }
 
     /* Anything unrecognised has to say so.  Guessing a projection is worse
@@ -213,24 +213,24 @@ static void test_proj_recognition(void)
        The boundary has to be drawn somewhere a system really is beyond it,
        so it is drawn at Krovak -- a projection this deliberately does not
        transform, named in epsg.h among the five that fell off the list. */
-    CHECK(sc_proj_from_epsg(&p, 27700) == 0);       /* British National Grid */
-    CHECK(p.kind == SC_PROJ_TM);
+    CHECK(rv_proj_from_epsg(&p, 27700) == 0);       /* British National Grid */
+    CHECK(p.kind == RV_PROJ_TM);
     CHECK(fabs(p.lat0 - 49.0) < 1e-12);             /* not at the equator */
-    CHECK(sc_proj_from_epsg(&p, 5514) == -1);       /* Krovak: not this one */
-    CHECK(p.kind == SC_PROJ_NONE);
-    CHECK(sc_proj_from_epsg(&p, 999999) == -1);     /* nor a code at all */
-    CHECK(p.kind == SC_PROJ_NONE);
-    CHECK(sc_proj_from_crs(&p, "") == -1);
-    CHECK(sc_proj_from_crs(&p, NULL) == -1);
-    CHECK(sc_proj_from_crs(&p, "EPSG:") == -1);
-    CHECK(sc_proj_from_crs(&p, "WGS 84 / UTM zone 56S") == -1);
-    CHECK(sc_proj_from_crs(&p, "EPSG:32756x") == -1);
+    CHECK(rv_proj_from_epsg(&p, 5514) == -1);       /* Krovak: not this one */
+    CHECK(p.kind == RV_PROJ_NONE);
+    CHECK(rv_proj_from_epsg(&p, 999999) == -1);     /* nor a code at all */
+    CHECK(p.kind == RV_PROJ_NONE);
+    CHECK(rv_proj_from_crs(&p, "") == -1);
+    CHECK(rv_proj_from_crs(&p, NULL) == -1);
+    CHECK(rv_proj_from_crs(&p, "EPSG:") == -1);
+    CHECK(rv_proj_from_crs(&p, "WGS 84 / UTM zone 56S") == -1);
+    CHECK(rv_proj_from_crs(&p, "EPSG:32756x") == -1);
 
     /* And a system that is not recognised must not transform anything. */
     {
         double a = 0, b = 0;
-        CHECK(sc_proj_to_lonlat(&p, 1.0, 2.0, &a, &b) == -1);
-        CHECK(sc_proj_from_lonlat(&p, 1.0, 2.0, &a, &b) == -1);
+        CHECK(rv_proj_to_lonlat(&p, 1.0, 2.0, &a, &b) == -1);
+        CHECK(rv_proj_from_lonlat(&p, 1.0, 2.0, &a, &b) == -1);
     }
 }
 
@@ -247,7 +247,7 @@ static void test_proj_recognition(void)
  */
 static void test_proj_from_description(void)
 {
-    sc_proj p;
+    rv_proj p;
     double  x = 0, y = 0, lon = 0, lat = 0;
 
     /* The WKT an ESRI .prj carries, verbatim, for a US State Plane zone
@@ -274,30 +274,30 @@ static void test_proj_from_description(void)
             "PARAMETER[\"false_northing\",1640416.667],"
             "UNIT[\"US survey foot\",0.304800609601219]]";
 
-        CHECK(sc_proj_from_wkt(&p, WKT) == 0);
-        CHECK(p.kind == SC_PROJ_LCC);
+        CHECK(rv_proj_from_wkt(&p, WKT) == 0);
+        CHECK(p.kind == RV_PROJ_LCC);
         CHECK(strstr(p.name, "California") != NULL);
         CHECK(fabs(p.unit - 0.304800609601219) < 1e-15);
-        CHECK(sc_proj_from_lonlat(&p, -121.5, 40.5, &x, &y) == 0);
+        CHECK(rv_proj_from_lonlat(&p, -121.5, 40.5, &x, &y) == 0);
         /* In feet, because that is what the file is gridded in. */
         CHECK(fabs(x - 6700708.078205) < 0.05);
         CHECK(fabs(y - 2065824.321027) < 0.05);
-        CHECK(sc_proj_to_lonlat(&p, x, y, &lon, &lat) == 0);
+        CHECK(rv_proj_to_lonlat(&p, x, y, &lon, &lat) == 0);
         CHECK(fabs(lon - (-121.5)) < 1e-7 && fabs(lat - 40.5) < 1e-7);
     }
 
     /* The same system as a PROJ string, where the false easting is metres.
        The two spellings must land on the same ground. */
     {
-        sc_proj q;
+        rv_proj q;
         double  qx = 0, qy = 0;
 
-        CHECK(sc_proj_from_proj4(&q,
+        CHECK(rv_proj_from_proj4(&q,
                   "+proj=lcc +lat_0=39.3333333333333 +lon_0=-122 "
                   "+lat_1=41.6666666666667 +lat_2=40 +x_0=2000000.0001016 "
                   "+y_0=500000.0001016 +ellps=GRS80 +units=us-ft",
                   "California 1") == 0);
-        CHECK(sc_proj_from_lonlat(&q, -121.5, 40.5, &qx, &qy) == 0);
+        CHECK(rv_proj_from_lonlat(&q, -121.5, 40.5, &qx, &qy) == 0);
         CHECK(fabs(qx - x) < 0.05 && fabs(qy - y) < 0.05);
     }
 
@@ -307,41 +307,41 @@ static void test_proj_from_description(void)
        give, and a reader that ignored it would be in the right place
        mirrored twice, which is a place. */
     {
-        CHECK(sc_proj_from_proj4(&p,
+        CHECK(rv_proj_from_proj4(&p,
                   "+proj=tmerc +axis=wsu +lat_0=0 +lon_0=29 +k=1 +x_0=0 "
                   "+y_0=0 +ellps=WGS84", "Lo29") == 0);
         CHECK(p.south_orientated == 1);
-        CHECK(sc_proj_from_lonlat(&p, 29.5, -26.0, &x, &y) == 0);
+        CHECK(rv_proj_from_lonlat(&p, 29.5, -26.0, &x, &y) == 0);
         CHECK(fabs(x - (-50059.251320)) < 0.01);
         CHECK(fabs(y - 2876930.325294) < 0.01);
-        CHECK(sc_proj_to_lonlat(&p, x, y, &lon, &lat) == 0);
+        CHECK(rv_proj_to_lonlat(&p, x, y, &lon, &lat) == 0);
         CHECK(fabs(lon - 29.5) < 1e-7 && fabs(lat - (-26.0)) < 1e-7);
     }
 
     /* A description with no code at all still works, which is the point. */
-    CHECK(sc_proj_from_proj4(&p, "+proj=stere +lat_0=-90 +lat_ts=-71 "
+    CHECK(rv_proj_from_proj4(&p, "+proj=stere +lat_0=-90 +lat_ts=-71 "
                                  "+lon_0=0 +datum=WGS84 +units=m",
                              "somebody's grid") == 0);
-    CHECK(p.kind == SC_PROJ_STEREO);
+    CHECK(p.kind == RV_PROJ_STEREO);
     CHECK(p.epsg == 0);
     {
-        sc_proj q;
+        rv_proj q;
         double  qx, qy;
 
         /* And agrees with the code for the same thing. */
-        CHECK(sc_proj_from_epsg(&q, 3031) == 0);
-        CHECK(sc_proj_from_lonlat(&p, 12.0, -75.0, &x, &y) == 0);
-        CHECK(sc_proj_from_lonlat(&q, 12.0, -75.0, &qx, &qy) == 0);
+        CHECK(rv_proj_from_epsg(&q, 3031) == 0);
+        CHECK(rv_proj_from_lonlat(&p, 12.0, -75.0, &x, &y) == 0);
+        CHECK(rv_proj_from_lonlat(&q, 12.0, -75.0, &qx, &qy) == 0);
         CHECK(fabs(x - qx) < 1e-6 && fabs(y - qy) < 1e-6);
     }
 
     /* Geographic, with no projection in the text at all. */
-    CHECK(sc_proj_from_wkt(&p,
+    CHECK(rv_proj_from_wkt(&p,
               "GEOGCS[\"GDA94\",DATUM[\"GDA94\","
               "SPHEROID[\"GRS 1980\",6378137,298.257222101]],"
               "PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433]]")
           == 0);
-    CHECK(p.kind == SC_PROJ_LATLON);
+    CHECK(p.kind == RV_PROJ_LATLON);
     CHECK(fabs(p.a - 6378137.0) < 1e-9);
 
     /* A projected system with a method and no parameters at all is refused,
@@ -352,29 +352,29 @@ static void test_proj_from_description(void)
        with no false easting and report it as the survey's own system.
        Every parameter defaulting to zero gives coordinates that are
        perfectly well-formed and are two thousand kilometres away. */
-    CHECK(sc_proj_from_wkt(&p,
+    CHECK(rv_proj_from_wkt(&p,
               "PROJCS[\"WGS_1984_UTM_Zone_50S\",GEOGCS[\"GCS_WGS_1984\","
               "DATUM[\"D_WGS_1984\",SPHEROID[\"WGS_1984\",6378137.0,"
               "298.257223563]],PRIMEM[\"Greenwich\",0.0],"
               "UNIT[\"Degree\",0.0174532925199433]],"
               "PROJECTION[\"Transverse_Mercator\"]]") == -1);
-    CHECK(p.kind == SC_PROJ_NONE);
+    CHECK(p.kind == RV_PROJ_NONE);
     /* The same text with its code is fine, because then there is something
        to look up -- which is how that file is meant to be read. */
-    CHECK(sc_proj_from_wkt(&p,
+    CHECK(rv_proj_from_wkt(&p,
               "PROJCS[\"WGS_1984_UTM_Zone_50S\",GEOGCS[\"GCS_WGS_1984\","
               "DATUM[\"D_WGS_1984\",SPHEROID[\"WGS_1984\",6378137.0,"
               "298.257223563]],PRIMEM[\"Greenwich\",0.0],"
               "UNIT[\"Degree\",0.0174532925199433]],"
               "PROJECTION[\"Transverse_Mercator\"],"
               "AUTHORITY[\"EPSG\",\"32750\"]]") == 0);
-    CHECK(p.kind == SC_PROJ_TM);
+    CHECK(p.kind == RV_PROJ_TM);
     CHECK(fabs(p.lon0 - 117.0) < 1e-12 && p.y0 == 10000000.0);
 
     /* And a description with parameters and no code at all is fine too,
        which is the case the Geosoft .xml sidecar beside an Abitibi grid
        carries -- a system fully described and never registered. */
-    CHECK(sc_proj_from_wkt(&p,
+    CHECK(rv_proj_from_wkt(&p,
               "PROJCS[\"Lambert_Conic_Conformal_2SP\","
               "GEOGCS[\"GCS_North_American_1983\","
               "DATUM[\"D_North_American_1983\","
@@ -388,8 +388,8 @@ static void test_proj_from_description(void)
               "PARAMETER[\"Standard_Parallel_2\",70],"
               "PARAMETER[\"Latitude_Of_Origin\",40],"
               "UNIT[\"Meter\",1]]") == 0);
-    CHECK(p.kind == SC_PROJ_LCC);
-    CHECK(sc_proj_to_lonlat(&p, 962346.875, 925896.875, &lon, &lat) == 0);
+    CHECK(p.kind == RV_PROJ_LCC);
+    CHECK(rv_proj_to_lonlat(&p, 962346.875, 925896.875, &lon, &lat) == 0);
     /* Where PROJ puts that corner of the grid. */
     CHECK(fabs(lon - (-83.298497)) < 1e-5);
     CHECK(fabs(lat - 47.322360) < 1e-5);
@@ -398,25 +398,25 @@ static void test_proj_from_description(void)
        by name rather than read as the nearest thing on the list.  A wrong
        projection produces coordinates that look exactly like right ones,
        which is the whole reason there is a list. */
-    CHECK(sc_proj_from_proj4(&p, "+proj=krovak +lat_0=49.5 +lon_0=42.5 "
+    CHECK(rv_proj_from_proj4(&p, "+proj=krovak +lat_0=49.5 +lon_0=42.5 "
                                  "+ellps=bessel", "Krovak") == -1);
-    CHECK(p.kind == SC_PROJ_NONE);
-    CHECK(sc_proj_from_wkt(&p,
+    CHECK(p.kind == RV_PROJ_NONE);
+    CHECK(rv_proj_from_wkt(&p,
               "PROJCS[\"S-JTSK / Krovak\",GEOGCS[\"S-JTSK\","
               "DATUM[\"D\",SPHEROID[\"bessel\",6377397.155,299.1528128]]],"
               "PROJECTION[\"Krovak\"],UNIT[\"metre\",1]]") == -1);
-    CHECK(p.kind == SC_PROJ_NONE);
+    CHECK(p.kind == RV_PROJ_NONE);
 
     /* Nor is a unit it cannot honour quietly taken as metres. */
-    CHECK(sc_proj_from_proj4(&p, "+proj=tmerc +lon_0=0 +ellps=WGS84 "
+    CHECK(rv_proj_from_proj4(&p, "+proj=tmerc +lon_0=0 +ellps=WGS84 "
                                  "+units=nosuch", "odd") == -1);
 
     /* Rubbish in, refusal out. */
-    CHECK(sc_proj_from_proj4(&p, "", NULL) == -1);
-    CHECK(sc_proj_from_proj4(&p, "not a proj string", NULL) == -1);
-    CHECK(sc_proj_from_wkt(&p, "") == -1);
-    CHECK(sc_proj_from_wkt(&p, "PROJCS[") == -1);
-    CHECK(sc_proj_from_wkt(&p, NULL) == -1);
+    CHECK(rv_proj_from_proj4(&p, "", NULL) == -1);
+    CHECK(rv_proj_from_proj4(&p, "not a proj string", NULL) == -1);
+    CHECK(rv_proj_from_wkt(&p, "") == -1);
+    CHECK(rv_proj_from_wkt(&p, "PROJCS[") == -1);
+    CHECK(rv_proj_from_wkt(&p, NULL) == -1);
 }
 
 static void test_proj_format(void)
@@ -424,35 +424,35 @@ static void test_proj_format(void)
     char   s[64];
     double lon, lat;
 
-    sc_proj_format_lonlat(s, sizeof s, 151.2093, -33.8688);
+    rv_proj_format_lonlat(s, sizeof s, 151.2093, -33.8688);
     CHECK(strcmp(s, "33.86880S 151.20930E") == 0);
-    sc_proj_format_lonlat(s, sizeof s, -0.1278, 51.5074);
+    rv_proj_format_lonlat(s, sizeof s, -0.1278, 51.5074);
     CHECK(strcmp(s, "51.50740N 0.12780W") == 0);
 
     /* What it prints has to read back: the readout is meant to be copied. */
-    sc_proj_format_lonlat(s, sizeof s, 151.2093, -33.8688);
-    CHECK(sc_proj_parse_lonlat(s, &lon, &lat) == 0);
+    rv_proj_format_lonlat(s, sizeof s, 151.2093, -33.8688);
+    CHECK(rv_proj_parse_lonlat(s, &lon, &lat) == 0);
     CHECK(fabs(lon - 151.2093) < 1e-5 && fabs(lat - (-33.8688)) < 1e-5);
 
     /* Either order, either case, commas or spaces. */
-    CHECK(sc_proj_parse_lonlat("147.3E 27.3S", &lon, &lat) == 0);
+    CHECK(rv_proj_parse_lonlat("147.3E 27.3S", &lon, &lat) == 0);
     CHECK(fabs(lon - 147.3) < 1e-9 && fabs(lat - (-27.3)) < 1e-9);
-    CHECK(sc_proj_parse_lonlat("27.3s,147.3e", &lon, &lat) == 0);
+    CHECK(rv_proj_parse_lonlat("27.3s,147.3e", &lon, &lat) == 0);
     CHECK(fabs(lon - 147.3) < 1e-9 && fabs(lat - (-27.3)) < 1e-9);
-    CHECK(sc_proj_parse_lonlat("  51.5N   0.13W ", &lon, &lat) == 0);
+    CHECK(rv_proj_parse_lonlat("  51.5N   0.13W ", &lon, &lat) == 0);
     CHECK(fabs(lon - (-0.13)) < 1e-9 && fabs(lat - 51.5) < 1e-9);
 
     /* A pair of plain numbers is the file's own coordinates and must never be
        taken for degrees; that distinction is what lets one command accept
        both. */
-    CHECK(sc_proj_parse_lonlat("530000 6977500", &lon, &lat) == -1);
-    CHECK(sc_proj_parse_lonlat("530000,6977500", &lon, &lat) == -1);
-    CHECK(sc_proj_parse_lonlat("27.3S", &lon, &lat) == -1);   /* half of one */
-    CHECK(sc_proj_parse_lonlat("27.3S 33.1S", &lon, &lat) == -1);
-    CHECK(sc_proj_parse_lonlat("", &lon, &lat) == -1);
-    CHECK(sc_proj_parse_lonlat(NULL, &lon, &lat) == -1);
-    CHECK(sc_proj_parse_lonlat("north south", &lon, &lat) == -1);
-    CHECK(sc_proj_parse_lonlat("95.0N 10.0E", &lon, &lat) == -1);  /* no such */
+    CHECK(rv_proj_parse_lonlat("530000 6977500", &lon, &lat) == -1);
+    CHECK(rv_proj_parse_lonlat("530000,6977500", &lon, &lat) == -1);
+    CHECK(rv_proj_parse_lonlat("27.3S", &lon, &lat) == -1);   /* half of one */
+    CHECK(rv_proj_parse_lonlat("27.3S 33.1S", &lon, &lat) == -1);
+    CHECK(rv_proj_parse_lonlat("", &lon, &lat) == -1);
+    CHECK(rv_proj_parse_lonlat(NULL, &lon, &lat) == -1);
+    CHECK(rv_proj_parse_lonlat("north south", &lon, &lat) == -1);
+    CHECK(rv_proj_parse_lonlat("95.0N 10.0E", &lon, &lat) == -1);  /* no such */
 }
 
 /* The same ground spelled two ways is one system.
@@ -467,36 +467,36 @@ static void test_proj_format(void)
    Neither of those two strings can be parsed into a projection, which is
    the point and was the first attempt's mistake: the parameters live in
    the file -- GeoTIFF keys, the .prj's WKT, the binary doubles of a .gi --
-   and the reader has already turned them into an sc_proj.  So this
+   and the reader has already turned them into an rv_proj.  So this
    compares projections built the way the readers build them, and asserts
    the strings are *not* parseable, since that is what makes asking them
    the wrong question. */
 static void test_two_spellings_one_system(void)
 {
-    sc_proj a, b;
+    rv_proj a, b;
     int     i;
 
-    sc_test_group("two spellings of one system");
+    rv_test_group("two spellings of one system");
 
     /* Neither name is a description; only the file's parameters are. */
-    CHECK(sc_proj_from_crs(&a, "WGS 84 / UTM zone 11N") != 0);
-    CHECK(sc_proj_from_crs(&b, "WGS_1984_UTM_Zone_11N") != 0);
+    CHECK(rv_proj_from_crs(&a, "WGS 84 / UTM zone 11N") != 0);
+    CHECK(rv_proj_from_crs(&b, "WGS_1984_UTM_Zone_11N") != 0);
 
     /* UTM 11N on WGS 84, twice, under two names. */
-    CHECK(sc_proj_set(&a, SC_PROJ_TM, 6378137.0, 1.0 / 298.257223563,
+    CHECK(rv_proj_set(&a, RV_PROJ_TM, 6378137.0, 1.0 / 298.257223563,
                       -117.0, 0.0, 0.0, 0.0, 0.9996, 500000.0, 0.0,
                       "WGS 84 / UTM zone 11N") == 0);
-    CHECK(sc_proj_set(&b, SC_PROJ_TM, 6378137.0, 1.0 / 298.257223563,
+    CHECK(rv_proj_set(&b, RV_PROJ_TM, 6378137.0, 1.0 / 298.257223563,
                       -117.0, 0.0, 0.0, 0.0, 0.9996, 500000.0, 0.0,
                       "WGS_1984_UTM_Zone_11N") == 0);
-    CHECK(sc_proj_same(&a, &b) == 1);
+    CHECK(rv_proj_same(&a, &b) == 1);
     CHECK(strcmp(a.name, b.name) != 0);   /* and they really are two names */
 
     /* Written to the millimetre in one file and the metre in another is
        the same meridian: these numbers arrive as decimal text from four
        kinds of file. */
     b.lon0 = -117.0 + 1e-11;
-    CHECK(sc_proj_same(&a, &b) == 1);
+    CHECK(rv_proj_same(&a, &b) == 1);
     b.lon0 = -117.0;
 
     /* Every parameter, one at a time, by an amount a file could mean.  A
@@ -519,12 +519,12 @@ static void test_two_spellings_one_system(void)
             double keep = *vary[i].p;
 
             *vary[i].p = keep + vary[i].by;
-            if (sc_proj_same(&a, &b))
+            if (rv_proj_same(&a, &b))
                 printf("  %s ignored\n", vary[i].what);
-            CHECK(sc_proj_same(&a, &b) == 0);
+            CHECK(rv_proj_same(&a, &b) == 0);
             *vary[i].p = keep;
         }
-        CHECK(sc_proj_same(&a, &b) == 1);   /* all put back */
+        CHECK(rv_proj_same(&a, &b) == 1);   /* all put back */
     }
 
     /* Units and axis direction are part of the system, not decoration: a
@@ -532,29 +532,29 @@ static void test_two_spellings_one_system(void)
        two different places, and a south-orientated Lo belt counts the
        other way.  Zero unit reads as one metre. */
     a.unit = 0.0; b.unit = 1.0;
-    CHECK(sc_proj_same(&a, &b) == 1);
+    CHECK(rv_proj_same(&a, &b) == 1);
     b.unit = 1200.0 / 3937.0;
-    CHECK(sc_proj_same(&a, &b) == 0);
+    CHECK(rv_proj_same(&a, &b) == 0);
     b.unit = 1.0;
     b.south_orientated = 1;
-    CHECK(sc_proj_same(&a, &b) == 0);
+    CHECK(rv_proj_same(&a, &b) == 0);
     b.south_orientated = 0;
-    CHECK(sc_proj_same(&a, &b) == 1);
+    CHECK(rv_proj_same(&a, &b) == 1);
 
     /* A different method is a different system however well the numbers
        line up, and a system nobody recognised is not the same as another
        nobody recognised -- "unknown" is not a system two files can share. */
-    b.kind = SC_PROJ_LCC;
-    CHECK(sc_proj_same(&a, &b) == 0);
-    a.kind = b.kind = SC_PROJ_NONE;
-    CHECK(sc_proj_same(&a, &b) == 0);
-    CHECK(sc_proj_same(&a, NULL) == 0);
+    b.kind = RV_PROJ_LCC;
+    CHECK(rv_proj_same(&a, &b) == 0);
+    a.kind = b.kind = RV_PROJ_NONE;
+    CHECK(rv_proj_same(&a, &b) == 0);
+    CHECK(rv_proj_same(&a, NULL) == 0);
 }
 
-void sc_tests_proj(void)
+void rv_tests_proj(void)
 {
     test_two_spellings_one_system();
-    sc_test_group("projections");
+    rv_test_group("projections");
     test_proj_recognition();
     test_proj_against_proj();
     test_proj_round_trip();

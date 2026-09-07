@@ -9,25 +9,25 @@
 #include "platform/platform.h"
 #include "util/util.h"
 
-sc_vector *sc_vector_create(int64_t npts, int64_t nfeat, int nfields)
+rv_vector *rv_vector_create(int64_t npts, int64_t nfeat, int nfields)
 {
-    sc_vector *v;
+    rv_vector *v;
 
     if (npts <= 0 || nfeat <= 0 || nfields < 1) return NULL;
-    if (nfields > SC_VEC_MAXFIELDS) nfields = SC_VEC_MAXFIELDS;
+    if (nfields > RV_VEC_MAXFIELDS) nfields = RV_VEC_MAXFIELDS;
 
-    v = sc_xcalloc(1, sizeof *v);
-    v->x = sc_xcalloc((size_t)npts, sizeof *v->x);
-    v->y = sc_xcalloc((size_t)npts, sizeof *v->y);
-    v->val = sc_xcalloc((size_t)npts * (size_t)nfields, sizeof *v->val);
-    v->feat = sc_xcalloc((size_t)nfeat, sizeof *v->feat);
+    v = rv_xcalloc(1, sizeof *v);
+    v->x = rv_xcalloc((size_t)npts, sizeof *v->x);
+    v->y = rv_xcalloc((size_t)npts, sizeof *v->y);
+    v->val = rv_xcalloc((size_t)npts * (size_t)nfields, sizeof *v->val);
+    v->feat = rv_xcalloc((size_t)nfeat, sizeof *v->feat);
     v->npts = npts;
     v->nfeat = nfeat;
     v->nfields = nfields;
     return v;
 }
 
-void sc_vector_free(sc_vector *v)
+void rv_vector_free(rv_vector *v)
 {
     if (!v) return;
     free(v->x);
@@ -37,7 +37,7 @@ void sc_vector_free(sc_vector *v)
     free(v);
 }
 
-float sc_vector_value(const sc_vector *v, int f, int64_t i)
+float rv_vector_value(const rv_vector *v, int f, int64_t i)
 {
     if (!v || f < 0 || f >= v->nfields || i < 0 || i >= v->npts)
         return (float)NAN;
@@ -66,7 +66,7 @@ static double median_of(double *d, int n)
     return d[n / 2];
 }
 
-void sc_vector_finish(sc_vector *v)
+void rv_vector_finish(rv_vector *v)
 {
     static double gap[SPACING_SAMPLE];
     int64_t i, k;
@@ -111,7 +111,7 @@ void sc_vector_finish(sc_vector *v)
        across the whole file rather than taken from the first feature, which
        on a survey flown out and back is the shortest line there is. */
     for (k = 0; k < v->nfeat && ngap < SPACING_SAMPLE; k++) {
-        const sc_vfeature *ft = &v->feat[k];
+        const rv_vfeature *ft = &v->feat[k];
         int64_t step = ft->n > 64 ? ft->n / 64 : 1;
 
         for (i = 1; i < ft->n && ngap < SPACING_SAMPLE; i += step) {
@@ -142,8 +142,8 @@ void sc_vector_finish(sc_vector *v)
 
 /* Nothing on a grid, and it says so in the one way the renderer already
    understands.  Every pixel of the picture comes from drawing the geometry
-   instead; see sc_render_vector. */
-static int vec_read_tile(sc_raster *r, int level, int64_t tx, int64_t ty,
+   instead; see rv_render_vector. */
+static int vec_read_tile(rv_raster *r, int level, int64_t tx, int64_t ty,
                          float *dst)
 {
     int64_t i, n = (int64_t)r->tile_w * r->tile_h;
@@ -153,13 +153,13 @@ static int vec_read_tile(sc_raster *r, int level, int64_t tx, int64_t ty,
     return 0;
 }
 
-static void vec_close(sc_raster *r)
+static void vec_close(rv_raster *r)
 {
-    sc_vector_free(r->vec);
+    rv_vector_free(r->vec);
     r->vec = NULL;
 }
 
-static int vec_select_band(sc_raster *r, int band)
+static int vec_select_band(rv_raster *r, int band)
 {
     if (!r->vec || band < 0 || band >= r->vec->nfields) return -1;
     r->vec->field = band;
@@ -169,32 +169,32 @@ static int vec_select_band(sc_raster *r, int band)
     return 0;
 }
 
-static const char *vec_band_name(const sc_raster *r, int band)
+static const char *vec_band_name(const rv_raster *r, int band)
 {
     if (!r->vec || band < 0 || band >= r->vec->nfields) return NULL;
     return r->vec->name[band];
 }
 
-static const sc_raster_ops VECTOR_OPS = {
+static const rv_raster_ops VECTOR_OPS = {
     vec_read_tile, vec_close, vec_select_band, vec_band_name
 };
 
-sc_vector *sc_raster_vector(const sc_raster *r)
+rv_vector *rv_raster_vector(const rv_raster *r)
 {
     return (r && r->ops == &VECTOR_OPS) ? r->vec : NULL;
 }
 
-sc_raster *sc_vector_as_raster(sc_vector *v, const char *path,
+rv_raster *rv_vector_as_raster(rv_vector *v, const char *path,
                                char *err, int errsz)
 {
-    sc_raster *r;
+    rv_raster *r;
     double     w, h, cell;
     int64_t    gw, gh;
 
     if (!v) return NULL;
     if (v->npts < 1 || v->nfeat < 1) {
         snprintf(err, (size_t)errsz, "%s: no readings in it", path);
-        sc_vector_free(v);
+        rv_vector_free(v);
         return NULL;
     }
     w = v->extent.xmax - v->extent.xmin;
@@ -206,7 +206,7 @@ sc_raster *sc_vector_as_raster(sc_vector *v, const char *path,
                  "%s: every one of its %lld readings is at the same place, "
                  "so there is nothing to frame",
                  path, (long long)v->npts);
-        sc_vector_free(v);
+        rv_vector_free(v);
         return NULL;
     }
 
@@ -225,18 +225,18 @@ sc_raster *sc_vector_as_raster(sc_vector *v, const char *path,
     if (gw < 2) gw = 2;
     if (gh < 2) gh = 2;
 
-    r = sc_xcalloc(1, sizeof *r);
+    r = rv_xcalloc(1, sizeof *r);
     r->width = gw;
     r->height = gh;
     r->tile_w = r->tile_h = 256;
-    sc_raster_derive_levels(r,
-        sc_raster_auto_levels(gw, gh, r->tile_w, r->tile_h));
-    r->dt = SC_DT_F32;
+    rv_raster_derive_levels(r,
+        rv_raster_auto_levels(gw, gh, r->tile_w, r->tile_h));
+    r->dt = RV_DT_F32;
     snprintf(r->dtname, sizeof r->dtname, "float32");
     r->has_nodata = 0;
 
     /* North up, origin at the top-left corner of the top-left pixel. */
-    sc_gt_identity(&r->gt);
+    rv_gt_identity(&r->gt);
     r->gt.a[0] = v->extent.xmin;
     r->gt.a[1] = cell;
     r->gt.a[3] = v->extent.ymax;
@@ -250,7 +250,7 @@ sc_raster *sc_vector_as_raster(sc_vector *v, const char *path,
     r->has_range = 1;
     r->vmin = v->fmin[v->field];
     r->vmax = v->fmax[v->field];
-    sc_utf8_copy_str(r->name, sizeof r->name, sc_path_basename(path));
+    rv_utf8_copy_str(r->name, sizeof r->name, rv_path_basename(path));
     snprintf(r->path, sizeof r->path, "%s", path);
     snprintf(r->detail, sizeof r->detail, "%s", v->detail);
     r->ops = &VECTOR_OPS;

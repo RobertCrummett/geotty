@@ -1,6 +1,6 @@
 # Architecture
 
-scintilla is a terminal-native viewer for 2D scalar rasters. This document
+rv is a terminal-native viewer for 2D scalar rasters. This document
 describes what exists today, not what is planned.
 
 ## Layers
@@ -61,7 +61,7 @@ One pass, no incremental state:
   there is not one now; the rest of this file explains why, because the
   reason is the whole shape of the terminal layer.
 
-A frame is built entirely into one `sc_buf` and written with a single call,
+A frame is built entirely into one `rv_buf` and written with a single call,
 so a frame never tears.
 
 ## Why nearest-neighbour with a pyramid
@@ -175,7 +175,7 @@ avoid.
 
 ## Why the cache holds one tile at a time
 
-`sc_cache_try` returns a pointer into the cache's own storage. The tile it
+`rv_cache_try` returns a pointer into the cache's own storage. The tile it
 hands out is protected from eviction until the next successful call, so the
 caller may hold exactly one at a time. That is all the renderer needs, and it
 keeps the cache free of pinning, reference counts and lifetimes.
@@ -217,14 +217,14 @@ horizontal detail the view is showing.
 ## The first frame can still be laid out against a guess
 
 Nothing can be drawn until the cell size is known, so the terminal is asked
-before the first frame: `sc_app_attach_terminal` probes with a 250 ms budget,
+before the first frame: `rv_app_attach_terminal` probes with a 250 ms budget,
 and on the terminals supported here the answer is in within tens of
 milliseconds. But a terminal may answer after the probe gives up -- over ssh
 -- or never, if it does not implement the query, and then the first frame is
 laid out against a fallback cell and corrected when the answer arrives.
 
 What a size change should do depends on what the user is looking at, and the
-view can answer that itself: `sc_view_is_fit_scale` asks whether the *scale*
+view can answer that itself: `rv_view_is_fit_scale` asks whether the *scale*
 is the one fitting this dataset would choose, wherever the view has been
 panned to. If it is, the resized view is refitted -- a window framing the
 whole survey still frames it. If it is not, the scale and centre are left
@@ -262,7 +262,7 @@ The alternate screen is entered with the cursor hidden, which every full-screen
 program does and which we do in `ENTER_SEQ`. So every frame the application had
 ever drawn was emitted into the one state in which nothing would be drawn --
 and each protocol looked unsupported while working perfectly whenever it was
-tested on its own. `sc_gfx_show_cursor` / `sc_gfx_hide_cursor` bracket every
+tested on its own. `rv_gfx_show_cursor` / `rv_gfx_hide_cursor` bracket every
 image a backend emits.
 
 The lesson worth keeping is about method rather than cursors: three separate
@@ -532,7 +532,7 @@ The VT decoder (`terminal/input.c`) handles ordinary keys, the common CSI
 function keys, SGR mouse reports, and the replies the capability layer
 depends on -- the text-area pixel size, DA1 and XTVERSION. It ignores
 everything else rather than guessing. A bare ESC is
-ambiguous until the terminal goes quiet, so it is resolved by `sc_app_idle`
+ambiguous until the terminal goes quiet, so it is resolved by `rv_app_idle`
 after an idle period rather than by a timer inside the parser.
 
 The terminal is asked for its text area in pixels with `CSI 14 t`; the reply
@@ -542,10 +542,10 @@ frame.
 
 ## Testability
 
-`sc_app_open` builds the entire application except the terminal. Tests drive
+`rv_app_open` builds the entire application except the terminal. Tests drive
 real keystrokes through the real parser into the real handlers and inspect
 the resulting state, so the keybindings are covered by automated tests rather
-than by hand. `sc_app_attach_terminal` is a separate step that `rv` calls and
+than by hand. `rv_app_attach_terminal` is a separate step that `rv` calls and
 the tests do not.
 
 The parts that genuinely need a terminal are checked with `termcheck.exe`,
@@ -556,7 +556,7 @@ which draws a test pattern and echoes decoded input.
 One UI thread, one console reader thread, and a small pool of tile readers
 (two by default, `--workers N`).
 
-A cache miss does not stall the frame. `sc_cache_try` schedules the read and
+A cache miss does not stall the frame. `rv_cache_try` schedules the read and
 returns NULL; the renderer falls back to a coarser pyramid level and draws
 immediately, and the picture sharpens as tiles land. A tile arriving marks the
 frame stale, and while reads are outstanding the loop wakes at 8 ms instead of
@@ -604,7 +604,7 @@ them is only which text is generated. Seven "screens" and no screen
 abstraction.
 
 It was six screens and one exception, and the exception is the argument. `I`
-had a panel of its own -- `SC_PANEL_INFO`, dismissed by any key, with its own
+had a panel of its own -- `RV_PANEL_INFO`, dismissed by any key, with its own
 drawing function that stopped at `row < a->term.rows` and dropped the rest
 saying nothing. On a short window the coordinate system was simply not there.
 Nobody had written a second mechanism on purpose; one panel had been added
@@ -713,7 +713,7 @@ with no number on it measures nothing.
 
 Several files open together and `tab` moves between them. What belongs to a
 file -- the raster, its cache, its contrast, colormap, band and readout units
--- lives in an `sc_dataset`; the current one is kept live in `sc_app`, and
+-- lives in an `rv_dataset`; the current one is kept live in `rv_app`, and
 switching saves those fields back into their slot and loads the next. A
 working set. Reaching through `a->ds[a->cur]` everywhere would have rewritten
 two hundred call sites to say the same thing at greater length.
@@ -852,7 +852,7 @@ show, which is a good way to make somebody doubt the picture.
 
 The difference view needed two rasters sampled at once. That turned out not to
 need a wider renderer: the frame walk now writes either colours or floats, and
-`sc_render` is the walk plus a colouring pass.
+`rv_render` is the walk plus a colouring pass.
 
 The walk is the part with the subtle rules in it -- falling back to a coarser
 level while a tile loads, and ending a run at the base-level tile boundary even

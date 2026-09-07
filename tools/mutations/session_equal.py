@@ -14,27 +14,27 @@ whole ramp (58,281 bytes) and reloaded flat blue (34,586).  :spread
 answered "equal" throughout -- the setting round-tripped and only its
 table did not, which is why nothing on screen said so.
 
-spread log needs none of this and stays where it was: sc_render_tf_log is
+spread log needs none of this and stays where it was: rv_render_tf_log is
 a function of the decade count alone, with no range and no data in it, so
 it round-trips wherever it is written.
 """
 SOURCE = 'src/app/session.c'
 MUTATIONS = [
     ('the equal-area line dropped, so only the word would have carried',
-     '        if (a->ds[cur].dist == SC_DIST_EQUAL || a->equal_pending)\n'
-     '            sc_buf_printf(out, "spread equal\\n");',
-     '        if (0 && (a->ds[cur].dist == SC_DIST_EQUAL || a->equal_pending))\n'
-     '            sc_buf_printf(out, "spread equal\\n");'),
+     '        if (a->ds[cur].dist == RV_DIST_EQUAL || a->equal_pending)\n'
+     '            rv_buf_printf(out, "spread equal\\n");',
+     '        if (0 && (a->ds[cur].dist == RV_DIST_EQUAL || a->equal_pending))\n'
+     '            rv_buf_printf(out, "spread equal\\n");'),
 
     ('written back up with the settings, which is where it was wrong',
-     '        if (d->dist == SC_DIST_LOG)   sc_buf_printf(out, "spread log\\n");',
-     '        if (d->dist == SC_DIST_LOG)   sc_buf_printf(out, "spread log\\n");\n'
-     '        if (d->dist == SC_DIST_EQUAL) sc_buf_printf(out, "spread equal\\n");'),
+     '        if (d->dist == RV_DIST_LOG)   rv_buf_printf(out, "spread log\\n");',
+     '        if (d->dist == RV_DIST_LOG)   rv_buf_printf(out, "spread log\\n");\n'
+     '        if (d->dist == RV_DIST_EQUAL) rv_buf_printf(out, "spread equal\\n");'),
 
     ('the view not restated after switching datasets to measure one',
-     '            sc_buf_printf(out, "ds %d\\n", cur + 1);\n'
+     '            rv_buf_printf(out, "ds %d\\n", cur + 1);\n'
      '            emit_where(out, a);',
-     '            sc_buf_printf(out, "ds %d\\n", cur + 1);',
+     '            rv_buf_printf(out, "ds %d\\n", cur + 1);',
      'No test opens two datasets where the one that is not current carries '
      'an equal-area spread, so this branch is exercised by nothing.  A '
      'fixture for it needs two rasters of the same ground whose '

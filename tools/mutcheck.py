@@ -1,4 +1,4 @@
-"""mutcheck.py -- every mutation still matches the code it means to break.
+r"""mutcheck.py -- every mutation still matches the code it means to break.
 
 mutate.py is run by hand, so a mutation can go stale against code that no
 longer exists and report "0 mutations nothing noticed" -- a verdict from

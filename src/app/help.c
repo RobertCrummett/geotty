@@ -25,7 +25,7 @@
    reaches its own least, so :b is bar because bar says 1 and band says 3 --
    precedence by the more used command, not refusal.  Every single letter
    that begins any command resolves to something. */
-static const sc_cmd_doc CMDS[] = {
+static const rv_cmd_doc CMDS[] = {
 {"help",  1, "[TOPIC]",     "the manual: a topic, or what mentions a word",
                             ":h motion"},
 {"quit",  1, "[!]",         "leave; ! discards an unwritten session",
@@ -167,7 +167,7 @@ static const sc_cmd_doc CMDS[] = {
  * arriving as Ctrl-F and Ctrl-N and g as gg.  If a key is added, add its
  * row; nothing else will notice.
  */
-static const sc_key_doc KEYS[] = {
+static const rv_key_doc KEYS[] = {
 {"h j k l",     "pan one step; the arrow keys do the same"},
 {"5j  12l",     "a count repeats a motion"},
 {".",           "repeat the last action; a count on the . wins"},
@@ -212,7 +212,7 @@ static const sc_key_doc KEYS[] = {
 
 /* Ordered as the options topic lists them, so a reader comparing the two is
    comparing like with like. */
-static const sc_opt_doc OPTS[] = {
+static const rv_opt_doc OPTS[] = {
     { "--band",    1 },
     { "--cmap",    1 },
     { "--syntax",  1 },
@@ -236,7 +236,7 @@ static const sc_opt_doc OPTS[] = {
     { "--version", 0 },
 };
 
-const sc_opt_doc *sc_option_table(int *n)
+const rv_opt_doc *rv_option_table(int *n)
 {
     *n = (int)(sizeof OPTS / sizeof OPTS[0]);
     return OPTS;
@@ -244,9 +244,9 @@ const sc_opt_doc *sc_option_table(int *n)
 
 /* --------------------------------------------------------------- topics */
 
-static const sc_help_topic TOPICS[] = {
+static const rv_help_topic TOPICS[] = {
 {"intro", 3, "What this is",
-"scintilla shows one 2D scientific raster at a time, in a terminal, and\n"
+"rv shows one 2D scientific raster at a time, in a terminal, and\n"
 "tries to make looking at it fast and quiet.  It is keyboard-first: the\n"
 "mouse works, but nothing needs it.\n"
 "\n"
@@ -1442,6 +1442,16 @@ static const sc_help_topic TOPICS[] = {
 "pastes into another.  :w writes whichever is up, and reopening the\n"
 "session brings the box back with its statistics.\n"
 "\n"
+"A corner may run past the edge of the data -- boxing a feature at the\n"
+"edge does -- but not by more than the survey is wide, and one that\n"
+"does is refused with the extent, so the numbers to correct it are on\n"
+"the screen that refused it.  A coordinate from a different survey is\n"
+"the usual way in.\n"
+"\n"
+"    :region 1e9 1e9 2e9 2e9\n"
+"    region is off survey.rvr, which covers 500000..704800,\n"
+"    6795200..7000000\n"
+"\n"
 "Both readouts are the status line, so a program can have them without\n"
 "a terminal: set the selection up with --keys and ask for it.\n"
 "\n"
@@ -1652,7 +1662,7 @@ static const sc_help_topic TOPICS[] = {
 "opened.  So a session can be read, edited, or written from scratch by\n"
 "hand, and there is nothing in it this manual does not already document:\n"
 "\n"
-"    # scintilla session\n"
+"    # rv session\n"
 "    open survey.rvr\n"
 "    cmap magma\n"
 "    range 12.5 88.25\n"
@@ -2464,8 +2474,8 @@ static const sc_help_topic TOPICS[] = {
 "Nothing can be printed while the alternate screen is up, so anything\n"
 "worth knowing about a run goes to a log file instead.\n"
 "\n"
-"    set SCINTILLA_LOG=rv.log     (cmd)\n"
-"    $env:SCINTILLA_LOG=\"rv.log\"  (PowerShell)\n"
+"    set RV_LOG=rv.log     (cmd)\n"
+"    $env:RV_LOG=\"rv.log\"  (PowerShell)\n"
 "\n"
 "    :log             say where diagnostics are going, if anywhere\n"
 "    :log rv.log      start writing them there\n"
@@ -2549,7 +2559,7 @@ static const sc_help_topic TOPICS[] = {
 "    rv --render out.png ...      the same frame, without any terminal\n"},
 
 {"limits", 3, "What rv does not do",
-"scintilla is a viewer.  It never writes to a dataset, never converts one,\n"
+"rv is a viewer.  It never writes to a dataset, never converts one,\n"
 "and never produces spatial output of any kind: a file it has opened is\n"
 "opened for reading and is left exactly as it was found.\n"
 "\n"
@@ -2793,8 +2803,8 @@ static const sc_help_topic TOPICS[] = {
 "\n"
 "Where a frame went, for every frame rather than the slow ones:\n"
 "\n"
-"    set SCINTILLA_LOG=rv.log\n"
-"    set SCINTILLA_FRAME_LOG_MS=0\n"
+"    set RV_LOG=rv.log\n"
+"    set RV_FRAME_LOG_MS=0\n"
 "\n"
 "  What catches programs out\n"
 "\n"
@@ -2942,35 +2952,35 @@ static int resolve(const char *typed, const void *base, size_t stride, int n,
     return -1;
 }
 
-const sc_cmd_doc *sc_cmd_table(int *n)
+const rv_cmd_doc *rv_cmd_table(int *n)
 {
     if (n) *n = (int)(sizeof CMDS / sizeof CMDS[0]);
     return CMDS;
 }
 
-const sc_help_topic *sc_help_table(int *n)
+const rv_help_topic *rv_help_table(int *n)
 {
     if (n) *n = (int)(sizeof TOPICS / sizeof TOPICS[0]);
     return TOPICS;
 }
 
-const sc_key_doc *sc_key_table(int *n)
+const rv_key_doc *rv_key_table(int *n)
 {
     if (n) *n = (int)(sizeof KEYS / sizeof KEYS[0]);
     return KEYS;
 }
 
-const sc_cmd_doc *sc_cmd_resolve(const char *verb, const char **amb,
+const rv_cmd_doc *rv_cmd_resolve(const char *verb, const char **amb,
                                  int *namb, int maxamb)
 {
     int i = resolve(verb, CMDS, sizeof CMDS[0],
                     (int)(sizeof CMDS / sizeof CMDS[0]),
-                    offsetof(sc_cmd_doc, name), offsetof(sc_cmd_doc, least),
+                    offsetof(rv_cmd_doc, name), offsetof(rv_cmd_doc, least),
                     amb, namb, maxamb);
     return i < 0 ? NULL : &CMDS[i];
 }
 
-void sc_help_ambiguity(char *out, int outsz, const char *typed,
+void rv_help_ambiguity(char *out, int outsz, const char *typed,
                        const char **amb, int namb)
 {
     int i, k;
@@ -2991,16 +3001,16 @@ void sc_help_ambiguity(char *out, int outsz, const char *typed,
                       i ? ", " : "", amb[i]);
 }
 
-const char *sc_help_nearest(const char *word)
+const char *rv_help_nearest(const char *word)
 {
     const char *names[192];
-    const sc_help_topic *t;
-    const sc_cmd_doc    *c;
+    const rv_help_topic *t;
+    const rv_cmd_doc    *c;
     int i, nt, nc, k = 0;
     const int cap = (int)(sizeof names / sizeof names[0]);
 
-    t = sc_help_table(&nt);
-    c = sc_cmd_table(&nc);
+    t = rv_help_table(&nt);
+    c = rv_cmd_table(&nc);
     /* Hidden topics left out.  A suggestion is an advertisement, and they
        answer only to their exact name on purpose -- so the panel, which
        built this list itself and did not know that, was offering `agent`
@@ -3008,21 +3018,21 @@ const char *sc_help_nearest(const char *word)
     for (i = 0; i < nt && k < cap; i++)
         if (!t[i].hidden) names[k++] = t[i].name;
     for (i = 0; i < nc && k < cap; i++) names[k++] = c[i].name;
-    return sc_nearest_name(word, names, k);
+    return rv_nearest_name(word, names, k);
 }
 
-const sc_help_topic *sc_help_resolve(const char *name, const char **amb,
+const rv_help_topic *rv_help_resolve(const char *name, const char **amb,
                                      int *namb, int maxamb)
 {
     int i = resolve(name, TOPICS, sizeof TOPICS[0],
                     (int)(sizeof TOPICS / sizeof TOPICS[0]),
-                    offsetof(sc_help_topic, name),
-                    offsetof(sc_help_topic, least),
+                    offsetof(rv_help_topic, name),
+                    offsetof(rv_help_topic, least),
                     amb, namb, maxamb);
     return i < 0 ? NULL : &TOPICS[i];
 }
 
-int sc_cmd_complete(char *buf, int bufsz, const char **amb, int maxamb)
+int rv_cmd_complete(char *buf, int bufsz, const char **amb, int maxamb)
 {
     int    i, n = (int)(sizeof CMDS / sizeof CMDS[0]), count = 0;
     size_t len = strlen(buf), common = 0;
@@ -3055,19 +3065,19 @@ int sc_cmd_complete(char *buf, int bufsz, const char **amb, int maxamb)
 
 /* ------------------------------------------------------------- rendering */
 
-void sc_help_render_keys(sc_buf *out)
+void rv_help_render_keys(rv_buf *out)
 {
     int i, n;
-    const sc_key_doc *k = sc_key_table(&n);
+    const rv_key_doc *k = rv_key_table(&n);
 
     for (i = 0; i < n; i++)
-        sc_buf_printf(out, "    %-12s %s\n", k[i].keys, k[i].summary);
+        rv_buf_printf(out, "    %-12s %s\n", k[i].keys, k[i].summary);
 }
 
-void sc_help_render_commands(sc_buf *out)
+void rv_help_render_commands(rv_buf *out)
 {
     int i, n;
-    const sc_cmd_doc *c = sc_cmd_table(&n);
+    const rv_cmd_doc *c = rv_cmd_table(&n);
 
     for (i = 0; i < n; i++) {
         char spelled[48];
@@ -3081,10 +3091,10 @@ void sc_help_render_commands(sc_buf *out)
             snprintf(spelled, sizeof spelled, ":%.*s[%s]", c[i].least,
                      c[i].name, c[i].name + c[i].least);
 
-        sc_buf_printf(out, "    %-14s %-13s %s\n", spelled, c[i].args,
+        rv_buf_printf(out, "    %-14s %-13s %s\n", spelled, c[i].args,
                       c[i].summary);
         if (c[i].example)
-            sc_buf_printf(out, "    %-14s %s\n", "", c[i].example);
+            rv_buf_printf(out, "    %-14s %s\n", "", c[i].example);
     }
 }
 
@@ -3139,7 +3149,7 @@ static const char *find_ci(const char *hay, const char *needle)
 
 /* Words a reader arrives with that this manual does not use.
  *
- * Not typos -- sc_nearest_name answers those -- and not fuzzy matches.
+ * Not typos -- rv_nearest_name answers those -- and not fuzzy matches.
  * "dummy" is not a misspelling of "nodata"; it is what Geosoft calls the
  * same thing, and this program reads Geosoft grids, so somebody opening
  * one already has that word and no reason to guess ours.  It is the
@@ -3181,7 +3191,7 @@ static const char *find_ci(const char *hay, const char *needle)
 /* How many topic rows a word search prints before it says how many more.
    Eight leaves the commands and the keys visible under it on a
    twenty-four row terminal, and those are the precise answers. */
-enum { SC_HELP_TOPIC_ROWS = 8 };
+enum { RV_HELP_TOPIC_ROWS = 8 };
 
 static const struct { const char *typed, *means; } SYNONYM[] = {
     /* A sample with no reading.  "dummy" is Geosoft's, and .gdb and .grd
@@ -3321,7 +3331,7 @@ static const char *synonym_of(const char *word)
  * The third candidate puts back the `e` an -ing drops -- "shading" wants
  * "shade" and not "shad" -- and is tried after the plain cut rather than
  * instead of it. */
-#define SC_NSTEMS 3
+#define RV_NSTEMS 3
 
 static const char *stem_of(const char *word, int which, char *buf, size_t sz)
 {
@@ -3366,7 +3376,7 @@ static const char *stem_of(const char *word, int which, char *buf, size_t sz)
  *
  * So a stem has to earn the sentence by being a word, and this is that test:
  * the same scan with the far end closed as well. */
-static int manual_uses_word(const sc_help_topic *t, int n, const char *word)
+static int manual_uses_word(const rv_help_topic *t, int n, const char *word)
 {
     size_t len = strlen(word);
     int    i;
@@ -3387,7 +3397,7 @@ static int manual_uses_word(const sc_help_topic *t, int n, const char *word)
 }
 
 /* Fills `hits` and returns how many topics mentioned `word`. */
-static int count_hits(const sc_help_topic *t, int n, const char *word,
+static int count_hits(const rv_help_topic *t, int n, const char *word,
                       int *hits)
 {
     int i, matched = 0;
@@ -3407,7 +3417,7 @@ static int count_hits(const sc_help_topic *t, int n, const char *word,
 }
 
 /* A command is manual too: its name, what it takes and what it does. */
-static int cmd_matches(const sc_cmd_doc *c, const char *word)
+static int cmd_matches(const rv_cmd_doc *c, const char *word)
 {
     /* One character is a key first, and its name is the only part of a
        command worth matching it against.  Against the summaries as well,
@@ -3440,7 +3450,7 @@ static int cmd_matches(const sc_cmd_doc *c, const char *word)
  * Only the keys, not the summary beside them: the words of a summary are
  * prose and the topic search already answers for those.
  */
-static int key_matches(const sc_key_doc *k, const char *word)
+static int key_matches(const rv_key_doc *k, const char *word)
 {
     const char *p = k->keys;
     size_t n = strlen(word);
@@ -3459,7 +3469,7 @@ static int key_matches(const sc_key_doc *k, const char *word)
 static int count_keys(const char *word)
 {
     int i, n, found = 0;
-    const sc_key_doc *k = sc_key_table(&n);
+    const rv_key_doc *k = rv_key_table(&n);
 
     for (i = 0; i < n; i++) found += key_matches(&k[i], word);
     return found;
@@ -3476,7 +3486,7 @@ static int count_keys(const char *word)
 static int is_command_name(const char *word)
 {
     int i, n;
-    const sc_cmd_doc *c = sc_cmd_table(&n);
+    const rv_cmd_doc *c = rv_cmd_table(&n);
 
     for (i = 0; i < n; i++) {
         const char *a = c[i].name, *b = word;
@@ -3491,16 +3501,16 @@ static int is_command_name(const char *word)
 static int count_cmds(const char *word)
 {
     int i, n, found = 0;
-    const sc_cmd_doc *c = sc_cmd_table(&n);
+    const rv_cmd_doc *c = rv_cmd_table(&n);
 
     for (i = 0; i < n; i++) found += cmd_matches(&c[i], word);
     return found;
 }
 
-int sc_help_search(sc_buf *out, const char *word)
+int rv_help_search(rv_buf *out, const char *word)
 {
     int i, n, matched, ncmd, nkey, order, one;
-    const sc_help_topic *t = sc_help_table(&n);
+    const rv_help_topic *t = rv_help_table(&n);
     const char *also = NULL;
     char stem[64];
     int hits[64];
@@ -3552,7 +3562,7 @@ int sc_help_search(sc_buf *out, const char *word)
                rather than end.  Written the other way first, with the NULL
                as the loop's condition, and every -ing in the manual stayed
                unfound. */
-            for (k = 0; !also && k < SC_NSTEMS; k++) {
+            for (k = 0; !also && k < RV_NSTEMS; k++) {
                 cut = stem_of(word, k, stem, sizeof stem);
                 if (!cut) continue;
 
@@ -3594,19 +3604,19 @@ int sc_help_search(sc_buf *out, const char *word)
        second case -- `quit` is the name of the command for leaving and
        appears in no topic's prose anywhere. */
     if (also && matched)
-        sc_buf_printf(out, "  \"%s\" is not a word this manual uses -- "
+        rv_buf_printf(out, "  \"%s\" is not a word this manual uses -- "
                            "\"%s\" is, in %d topic%s\n\n",
                       word, also, matched, matched == 1 ? "" : "s");
     else if (also)
-        sc_buf_printf(out, "  \"%s\" is not a word this manual uses -- "
+        rv_buf_printf(out, "  \"%s\" is not a word this manual uses -- "
                            "\"%s\" is\n", word, also);
     else if (matched)
-        sc_buf_printf(out, "  \"%s\" is in %d topic%s\n\n", word, matched,
+        rv_buf_printf(out, "  \"%s\" is in %d topic%s\n\n", word, matched,
                       matched == 1 ? "" : "s");
     else if (one)
-        sc_buf_printf(out, "  \"%s\" as a key\n", word);
+        rv_buf_printf(out, "  \"%s\" as a key\n", word);
     else
-        sc_buf_printf(out, "  \"%s\" is in no topic\n", word);
+        rv_buf_printf(out, "  \"%s\" is in no topic\n", word);
 
     /* Sorted by printing the busiest first and walking down, which needs no
        array to sort and no stable-sort question answered: the table is
@@ -3637,7 +3647,7 @@ int sc_help_search(sc_buf *out, const char *word)
             } else if (hits[i] > hits[best]) best = i;
         }
         if (best < 0) break;
-        if (order >= SC_HELP_TOPIC_ROWS) {
+        if (order >= RV_HELP_TOPIC_ROWS) {
             /* "and 10 more" and nothing about them.  The first draft
                said "each mentioning it less often", which is false as
                soon as a tie or a hidden topic is among them: agent
@@ -3645,10 +3655,10 @@ int sc_help_search(sc_buf *out, const char *word)
                and is cut for being hidden rather than for being
                quieter.  A count is true; a reason has to be true of
                every one of them. */
-            sc_buf_printf(out, "    ... and %d more\n", matched);
+            rv_buf_printf(out, "    ... and %d more\n", matched);
             break;
         }
-        sc_buf_printf(out, "    %-10s %-42s %d\n",
+        rv_buf_printf(out, "    %-10s %-42s %d\n",
                       t[best].name, t[best].title, hits[best]);
         hits[best] = 0;
         matched--;
@@ -3674,23 +3684,23 @@ int sc_help_search(sc_buf *out, const char *word)
        keystroke, not a word somebody might spell another way. */
     if (nkey) {
         int nk;
-        const sc_key_doc *k = sc_key_table(&nk);
+        const rv_key_doc *k = rv_key_table(&nk);
 
         /* The count line, unless the header just gave it: a single
            character says "as a key" up there, and "1 key" under it
            is the same sentence twice. */
-        if (one) sc_buf_printf(out, "\n");
-        else sc_buf_printf(out, "\n  %s%d key%s\n\n",
+        if (one) rv_buf_printf(out, "\n");
+        else rv_buf_printf(out, "\n  %s%d key%s\n\n",
                            matched ? "and " : "",
                            nkey, nkey == 1 ? "" : "s");
         for (i = 0; i < nk; i++)
             if (key_matches(&k[i], word))
-                sc_buf_printf(out, "    %-14s %s\n",
+                rv_buf_printf(out, "    %-14s %s\n",
                               k[i].keys, k[i].summary);
     }
     {
         int nc;
-        const sc_cmd_doc *c = sc_cmd_table(&nc);
+        const rv_cmd_doc *c = rv_cmd_table(&nc);
         const char *w = also ? also : word;
 
         if (ncmd) {
@@ -3700,7 +3710,7 @@ int sc_help_search(sc_buf *out, const char *word)
                then "and 1 command", which continues a list that was
                empty.  The keys block above has guarded this since it
                was written; this one had not been told. */
-            sc_buf_printf(out, "\n  %s%d command%s\n\n",
+            rv_buf_printf(out, "\n  %s%d command%s\n\n",
                           (matched || nkey) ? "and " : "", ncmd,
                           ncmd == 1 ? "" : "s");
             for (i = 0; i < nc; i++) {
@@ -3714,7 +3724,7 @@ int sc_help_search(sc_buf *out, const char *word)
                 else
                     snprintf(spelled, sizeof spelled, ":%.*s[%s]",
                              c[i].least, c[i].name, c[i].name + c[i].least);
-                sc_buf_printf(out, "    %-14s %-13s %s\n", spelled,
+                rv_buf_printf(out, "    %-14s %-13s %s\n", spelled,
                               c[i].args, c[i].summary);
             }
         }
@@ -3723,9 +3733,9 @@ int sc_help_search(sc_buf *out, const char *word)
     /* A key has no name to open, so an answer made only of keys
        points at the list of them instead. */
     if (nkey && !order && !ncmd)
-        sc_buf_printf(out, "\n  :h keys lists every key\n");
+        rv_buf_printf(out, "\n  :h keys lists every key\n");
     else
-        sc_buf_printf(out, "\n  :h NAME opens one of these\n");
+        rv_buf_printf(out, "\n  :h NAME opens one of these\n");
     /* Everything listed, not everything listed that was a topic.  Callers
        read this as "was there an answer", and returning the topic count
        alone made a commands-only answer look like no answer -- which is
@@ -3734,18 +3744,18 @@ int sc_help_search(sc_buf *out, const char *word)
     return order + ncmd + nkey;
 }
 
-void sc_help_render_index(sc_buf *out, int for_panel)
+void rv_help_render_index(rv_buf *out, int for_panel)
 {
     int i, n;
-    const sc_help_topic *t = sc_help_table(&n);
+    const rv_help_topic *t = rv_help_table(&n);
 
-    sc_buf_printf(out, "  scintilla -- a terminal raster viewer\n\n");
+    rv_buf_printf(out, "  rv -- a terminal raster viewer\n\n");
     if (for_panel) {
-        sc_buf_printf(out, "  :h TOPIC   opens one of these; the letters "
+        rv_buf_printf(out, "  :h TOPIC   opens one of these; the letters "
                            "before\n             the bracket are enough\n");
-        sc_buf_printf(out, "  :h KEY     one character: what that key does."
+        rv_buf_printf(out, "  :h KEY     one character: what that key does."
                            "  Its case\n             is part of it -- :h v is the box, :h V the line\n");
-        sc_buf_printf(out, "  :h WORD    any other word: the topics and the "
+        rv_buf_printf(out, "  :h WORD    any other word: the topics and the "
                            "commands that\n             mention it, the ones "
                            "that say most about it first.\n             Plurals, "
                            "and a few words this manual does not use,\n"
@@ -3754,12 +3764,12 @@ void sc_help_render_index(sc_buf *out, int for_panel)
         /* Printed into a shell rather than drawn in a panel, so it says how
            to run the program and how to read a topic from out here.  It used
            to say "q or Escape closes this", to somebody with nothing open. */
-        sc_buf_printf(out, "      rv [options] FILE...\n\n");
-        sc_buf_printf(out, "  rv --help TOPIC   prints one of these; the "
+        rv_buf_printf(out, "      rv [options] FILE...\n\n");
+        rv_buf_printf(out, "  rv --help TOPIC   prints one of these; the "
                            "letters before\n                    the bracket "
                            "are enough\n");
-        sc_buf_printf(out, "  rv --help KEY     one character: what that key does;\n                    its case is part of it\n");
-        sc_buf_printf(out, "  rv --help WORD    any other word: the topics "
+        rv_buf_printf(out, "  rv --help KEY     one character: what that key does;\n                    its case is part of it\n");
+        rv_buf_printf(out, "  rv --help WORD    any other word: the topics "
                            "that mention it,\n                    the ones "
                            "that say most about it first\n\n");
     }
@@ -3773,43 +3783,43 @@ void sc_help_render_index(sc_buf *out, int for_panel)
         else
             snprintf(spelled, sizeof spelled, "%.*s[%s]", t[i].least,
                      t[i].name, t[i].name + t[i].least);
-        sc_buf_printf(out, "    %-14s %s\n", spelled, t[i].title);
+        rv_buf_printf(out, "    %-14s %s\n", spelled, t[i].title);
     }
     if (for_panel)
-        sc_buf_printf(out, "\n  q or Escape closes this.  j k scroll, "
+        rv_buf_printf(out, "\n  q or Escape closes this.  j k scroll, "
                            "Ctrl-F Ctrl-B page.\n");
     else
-        sc_buf_printf(out, "\n  rv --help all prints every topic at once.  "
+        rv_buf_printf(out, "\n  rv --help all prints every topic at once.  "
                            "Inside the viewer, :h\n  opens this list and "
                            ":h TOPIC opens one.\n");
         /* Said out here and not in the panel.  Somebody reading the manual
            at a keyboard is looking for how to move around a raster; a
            program running --help from a shell is looking for how to be
            driven, and this is the one line that tells it where that is. */
-        sc_buf_printf(out, "\n  rv --help agent   a reference for programs "
+        rv_buf_printf(out, "\n  rv --help agent   a reference for programs "
                            "driving rv, with examples\n");
 }
 
 /* Bodies carry @KEYS@ and @COMMANDS@ where a generated table belongs, so the
    prose and the table cannot disagree about what exists. */
-void sc_help_render(const sc_help_topic *t, sc_buf *out)
+void rv_help_render(const rv_help_topic *t, rv_buf *out)
 {
     const char *p = t->body;
 
-    sc_buf_printf(out, "  %s\n\n", t->title);
+    rv_buf_printf(out, "  %s\n\n", t->title);
 
     while (*p) {
         const char *nl = strchr(p, '\n');
         size_t      len = nl ? (size_t)(nl - p) : strlen(p);
 
         if (len == 6 && memcmp(p, "@KEYS@", 6) == 0) {
-            sc_help_render_keys(out);
+            rv_help_render_keys(out);
         } else if (len == 10 && memcmp(p, "@COMMANDS@", 10) == 0) {
-            sc_help_render_commands(out);
+            rv_help_render_commands(out);
         } else if (len == 0) {
-            sc_buf_printf(out, "\n");    /* no indent on a blank line */
+            rv_buf_printf(out, "\n");    /* no indent on a blank line */
         } else {
-            sc_buf_printf(out, "  %.*s\n", (int)len, p);
+            rv_buf_printf(out, "  %.*s\n", (int)len, p);
         }
         if (!nl) break;
         p = nl + 1;
@@ -3845,14 +3855,14 @@ static int all_upper(const char *s, size_t n)
     return 1;
 }
 
-static void ink(sc_buf *out, const uint8_t c[3], int colour)
+static void ink(rv_buf *out, const uint8_t c[3], int colour)
 {
-    if (colour) sc_term_fg(out, c[0], c[1], c[2]);
+    if (colour) rv_term_fg(out, c[0], c[1], c[2]);
 }
 
-static void ink_off(sc_buf *out, int colour)
+static void ink_off(rv_buf *out, int colour)
 {
-    if (colour) sc_term_reset_style(out);
+    if (colour) rv_term_reset_style(out);
 }
 
 static size_t token_end(const char *line, size_t len, size_t i)
@@ -3906,14 +3916,14 @@ static size_t name_run(const char *line, size_t len, size_t j)
     return j;
 }
 
-void sc_help_write_line(sc_buf *out, const char *line, size_t len,
+void rv_help_write_line(rv_buf *out, const char *line, size_t len,
                         int title, int colour)
 {
     size_t i = 0, indent = 0, term_end = 0;
 
     if (title) {
         ink(out, C_TITLE, colour);
-        sc_buf_append(out, line, len);
+        rv_buf_append(out, line, len);
         ink_off(out, colour);
         return;
     }
@@ -3943,7 +3953,7 @@ void sc_help_write_line(sc_buf *out, const char *line, size_t len,
     while (i < len) {
         size_t j;
 
-        if (line[i] == ' ') { sc_buf_append(out, line + i, 1); i++; continue; }
+        if (line[i] == ' ') { rv_buf_append(out, line + i, 1); i++; continue; }
 
         /* Backticks already mark keys in the prose; they are markup, so they
            are consumed rather than shown. */
@@ -3952,7 +3962,7 @@ void sc_help_write_line(sc_buf *out, const char *line, size_t len,
             while (close < len && line[close] != '`') close++;
             if (close < len) {
                 ink(out, C_KEY, colour);
-                sc_buf_append(out, line + i + 1, close - i - 1);
+                rv_buf_append(out, line + i + 1, close - i - 1);
                 ink_off(out, colour);
                 i = close + 1;
                 continue;
@@ -3966,7 +3976,7 @@ void sc_help_write_line(sc_buf *out, const char *line, size_t len,
            advances. */
         if (j == i) {
             ink_off(out, colour);
-            sc_buf_append(out, line + i, 1);
+            rv_buf_append(out, line + i, 1);
             i++;
             continue;
         }
@@ -3991,7 +4001,7 @@ void sc_help_write_line(sc_buf *out, const char *line, size_t len,
             ink_off(out, colour);
         }
 
-        sc_buf_append(out, line + i, j - i);
+        rv_buf_append(out, line + i, j - i);
         ink_off(out, colour);
         i = j;
     }

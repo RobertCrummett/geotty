@@ -13,9 +13,9 @@ MUTATIONS = [
      'if (g.kx != 1) {',
      'if (0) {'),
     ('a block that inflates short accepted',
-     '''    return sc_inflate_zlib(comp + 16, len - 16, out, want) ==
+     '''    return rv_inflate_zlib(comp + 16, len - 16, out, want) ==
            (int64_t)want ? 0 : -1;''',
-     '''    sc_inflate_zlib(comp + 16, len - 16, out, want);
+     '''    rv_inflate_zlib(comp + 16, len - 16, out, want);
     return 0;'''),
     ('a truncated flat grid opened',
      '} else if (size < HEADER + g.ne * g.nv * 4) {',

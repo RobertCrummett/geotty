@@ -11,6 +11,6 @@ MUTATIONS = [
      'either restating the interpolation in the test or freezing the tables '
      'as golden bytes, and neither is worth what it would catch'),
     ('the last entry of the table is never reached',
-     'double t = (double)i / (SC_CMAP_SIZE - 1);',
-     'double t = (double)i / SC_CMAP_SIZE;'),
+     'double t = (double)i / (RV_CMAP_SIZE - 1);',
+     'double t = (double)i / RV_CMAP_SIZE;'),
 ]

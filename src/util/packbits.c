@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-int64_t sc_packbits_decode(const void *src, size_t srclen, void *dst,
+int64_t rv_packbits_decode(const void *src, size_t srclen, void *dst,
                            size_t dstcap)
 {
     const uint8_t *in = src;

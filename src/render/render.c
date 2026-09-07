@@ -6,7 +6,7 @@
 
 #include "util/util.h"
 
-void sc_image_resize(sc_image *img, int w, int h)
+void rv_image_resize(rv_image *img, int w, int h)
 {
     size_t need;
 
@@ -14,15 +14,15 @@ void sc_image_resize(sc_image *img, int w, int h)
     if (h < 1) h = 1;
     need = (size_t)w * (size_t)h * 3;
     if (need > img->cap) {
-        img->rgb = sc_xrealloc(img->rgb, need);
-        img->have = sc_xrealloc(img->have, need / 3);
+        img->rgb = rv_xrealloc(img->rgb, need);
+        img->have = rv_xrealloc(img->have, need / 3);
         img->cap = need;
     }
     img->w = w;
     img->h = h;
 }
 
-void sc_image_free(sc_image *img)
+void rv_image_free(rv_image *img)
 {
     free(img->rgb);
     free(img->have);
@@ -32,7 +32,7 @@ void sc_image_free(sc_image *img)
     img->cap = 0;
 }
 
-float sc_render_sample(sc_tilecache *tc, sc_raster *r, int level,
+float rv_render_sample(rv_tilecache *tc, rv_raster *r, int level,
                        int64_t lx, int64_t ly)
 {
     const float *tile;
@@ -40,11 +40,11 @@ float sc_render_sample(sc_tilecache *tc, sc_raster *r, int level,
     if (level < 0 || level >= r->nlevels) return (float)NAN;
     if (lx < 0 || ly < 0 || lx >= r->lw[level] || ly >= r->lh[level])
         return (float)NAN;
-    tile = sc_cache_get(tc, level, lx / r->tile_w, ly / r->tile_h);
+    tile = rv_cache_get(tc, level, lx / r->tile_w, ly / r->tile_h);
     return tile[(ly % r->tile_h) * r->tile_w + (lx % r->tile_w)];
 }
 
-int sc_render_sample_try(sc_tilecache *tc, sc_raster *r, int level,
+int rv_render_sample_try(rv_tilecache *tc, rv_raster *r, int level,
                          int64_t lx, int64_t ly, float *out)
 {
     const float *tile;
@@ -54,7 +54,7 @@ int sc_render_sample_try(sc_tilecache *tc, sc_raster *r, int level,
         *out = (float)NAN;
         return 1;                       /* definitively outside, not pending */
     }
-    tile = sc_cache_try(tc, level, lx / r->tile_w, ly / r->tile_h);
+    tile = rv_cache_try(tc, level, lx / r->tile_w, ly / r->tile_h);
     if (!tile) return 0;
     *out = tile[(ly % r->tile_h) * r->tile_w + (lx % r->tile_w)];
     return 1;
@@ -75,8 +75,8 @@ typedef struct {
     int64_t      cur_tx, cur_ty;
     const float *cur;
 
-    int64_t miss_tx[SC_MAX_LEVELS], miss_ty[SC_MAX_LEVELS];
-    int     miss_valid[SC_MAX_LEVELS];
+    int64_t miss_tx[RV_MAX_LEVELS], miss_ty[RV_MAX_LEVELS];
+    int     miss_valid[RV_MAX_LEVELS];
 } lookup;
 
 static void lookup_init(lookup *lk)
@@ -93,7 +93,7 @@ static void lookup_init(lookup *lk)
  * built until the whole level fits in a single tile, so a frame blocks on at
  * most one tile read, ever.  In exchange every frame shows real data straight
  * away instead of a placeholder colour. */
-static const float *resolve(lookup *lk, sc_tilecache *tc, sc_raster *r,
+static const float *resolve(lookup *lk, rv_tilecache *tc, rv_raster *r,
                             int base, int64_t lx, int64_t ly, int *shift)
 {
     const int tw = r->tile_w, th = r->tile_h;
@@ -114,8 +114,8 @@ static const float *resolve(lookup *lk, sc_tilecache *tc, sc_raster *r,
             lk->miss_tx[level] == tx && lk->miss_ty[level] == ty)
             continue;                        /* known missing; go coarser */
 
-        data = level == last ? sc_cache_get(tc, level, tx, ty)
-                             : sc_cache_try(tc, level, tx, ty);
+        data = level == last ? rv_cache_get(tc, level, tx, ty)
+                             : rv_cache_try(tc, level, tx, ty);
         if (!data) {
             lk->miss_valid[level] = 1;
             lk->miss_tx[level] = tx;
@@ -168,10 +168,10 @@ static int x_reaching(double target, double x_origin, double step,
        ceil above could be floor without any test noticing.  If this file
        ever needs to be smaller, this is a line that earns almost nothing. */
     while (x > from &&
-           (double)sc_render_sample_at(x_origin, step, x - 1) >= target)
+           (double)rv_render_sample_at(x_origin, step, x - 1) >= target)
         x--;
     while (x < wmax &&
-           (double)sc_render_sample_at(x_origin, step, x) < target)
+           (double)rv_render_sample_at(x_origin, step, x) < target)
         x++;
     return x;
 }
@@ -188,7 +188,7 @@ static int x_reaching(double target, double x_origin, double step,
  * A grid rather than every sample because this runs on a keystroke and the
  * answer -- a percentile, a mean -- does not improve with more than sixteen
  * thousand of them. */
-static int sample_rect(sc_tilecache *tc, sc_raster *r, int level,
+static int sample_rect(rv_tilecache *tc, rv_raster *r, int level,
                        double x0, double y0, double x1, double y1,
                        float *out, int max)
 {
@@ -210,7 +210,7 @@ static int sample_rect(sc_tilecache *tc, sc_raster *r, int level,
      * by a factor of sixty-eight on every small box.
      *
      * This is the same fault region_measure records fixing for a line --
-     * "it used to ask for SC_PROFILE_MAX of them whatever the line was, so
+     * "it used to ask for RV_PROFILE_MAX of them whatever the line was, so
      * `n` counted points on a fixed two-thousand-point ruler and not
      * readings" -- applied to the line path and not to this one.
      *
@@ -241,20 +241,20 @@ static int sample_rect(sc_tilecache *tc, sc_raster *r, int level,
             if (!tile) continue;
             value = tile[((ly >> shift) % r->tile_h) * r->tile_w +
                          ((lx >> shift) % r->tile_w)];
-            if (sc_raster_is_nodata(r, value)) continue;
+            if (rv_raster_is_nodata(r, value)) continue;
             out[n++] = value;
         }
     }
     return n;
 }
 
-static int sample_visible(sc_tilecache *tc, sc_raster *r, const sc_view *v,
+static int sample_visible(rv_tilecache *tc, rv_raster *r, const rv_view *v,
                           float *out, int max)
 {
     double x0, y0, x1, y1;
 
-    sc_view_bounds(v, &x0, &y0, &x1, &y1);
-    return sample_rect(tc, r, sc_view_level(v, r->nlevels),
+    rv_view_bounds(v, &x0, &y0, &x1, &y1);
+    return sample_rect(tc, r, rv_view_level(v, r->nlevels),
                        x0, y0, x1, y1, out, max);
 }
 
@@ -264,8 +264,8 @@ static int cmp_float(const void *a, const void *b)
     return x < y ? -1 : x > y ? 1 : 0;
 }
 
-int sc_render_visible_percentiles(sc_tilecache *tc, sc_raster *r,
-                                  const sc_view *v, double plo, double phi,
+int rv_render_visible_percentiles(rv_tilecache *tc, rv_raster *r,
+                                  const rv_view *v, double plo, double phi,
                                   double *lo, double *hi)
 {
     enum { MAXS = 128 * 128 };
@@ -312,20 +312,20 @@ int sc_render_visible_percentiles(sc_tilecache *tc, sc_raster *r,
  * third grew in vecdraw.c, without the spread table -- so :spread log on a
  * line survey bent the colour bar and left the points alone, a legend
  * disagreeing with its picture.  Exported so there is one copy to be wrong. */
-void sc_render_colour(uint8_t *px, const sc_colormap *cm, double value,
+void rv_render_colour(uint8_t *px, const rv_colormap *cm, double value,
                       double vmin, double norm, int invert,
                       const uint8_t *tf)
 {
     double t = (value - vmin) * norm;
     int    idx = !(t >= 0) ? 0
-               : t > SC_CMAP_SIZE - 1 ? SC_CMAP_SIZE - 1 : (int)t;
+               : t > RV_CMAP_SIZE - 1 ? RV_CMAP_SIZE - 1 : (int)t;
 
     /* Before the inversion, not after: inverting is about which end of the
        ramp a value takes, and spreading is about where in the range it sits.
        Doing them the other way round makes an inverted equal-area picture
        the equalisation of the wrong distribution. */
     if (tf)     idx = tf[idx];
-    if (invert) idx = SC_CMAP_SIZE - 1 - idx;
+    if (invert) idx = RV_CMAP_SIZE - 1 - idx;
     px[0] = cm->rgb[idx][0];
     px[1] = cm->rgb[idx][1];
     px[2] = cm->rgb[idx][2];
@@ -334,24 +334,24 @@ void sc_render_colour(uint8_t *px, const sc_colormap *cm, double value,
 /* See render.h.  The image dimensions define the centre, not the view's, so
    an image that has not yet been resized to match is still centred rather
    than skewed. */
-void sc_render_pixel_origin(const sc_view *v, int level, int iw, int ih,
+void rv_render_pixel_origin(const rv_view *v, int level, int iw, int ih,
                             double *ox, double *oy,
                             double *step_x, double *step_y)
 {
     const double lscale = (double)((int64_t)1 << level);
 
     *step_x = v->scale / lscale;
-    *step_y = sc_view_scale_y(v) / lscale;
+    *step_y = rv_view_scale_y(v) / lscale;
     *ox = (v->cx / lscale) + (0.5 - iw * 0.5) * *step_x;
     *oy = (v->cy / lscale) + (0.5 - ih * 0.5) * *step_y;
 }
 
 /* ------------------------------------------------ spreading the range */
 
-void sc_render_tf_identity(uint8_t *tf)
+void rv_render_tf_identity(uint8_t *tf)
 {
     int i;
-    for (i = 0; i < SC_CMAP_SIZE; i++) tf[i] = (uint8_t)i;
+    for (i = 0; i < RV_CMAP_SIZE; i++) tf[i] = (uint8_t)i;
 }
 
 /* A ramp that gives the low end of the range most of the colours.
@@ -361,19 +361,19 @@ void sc_render_tf_identity(uint8_t *tf)
  * of hot pixels.  `decades` is how many powers of ten the ramp covers; the
  * curve is log(1 + k*x) / log(1 + k) with k = 10^decades - 1, which is the
  * usual arrangement and has the merit of reaching both ends exactly. */
-void sc_render_tf_log(uint8_t *tf, double decades)
+void rv_render_tf_log(uint8_t *tf, double decades)
 {
     double k = pow(10.0, decades > 0.0 ? decades : 3.0) - 1.0;
     double d = log1p(k);
     int    i;
 
-    for (i = 0; i < SC_CMAP_SIZE; i++) {
-        double x = (double)i / (SC_CMAP_SIZE - 1);
+    for (i = 0; i < RV_CMAP_SIZE; i++) {
+        double x = (double)i / (RV_CMAP_SIZE - 1);
         double y = log1p(k * x) / d;
-        int    j = (int)(y * (SC_CMAP_SIZE - 1) + 0.5);
+        int    j = (int)(y * (RV_CMAP_SIZE - 1) + 0.5);
 
-        tf[i] = (uint8_t)(j < 0 ? 0 : j > SC_CMAP_SIZE - 1
-                                      ? SC_CMAP_SIZE - 1 : j);
+        tf[i] = (uint8_t)(j < 0 ? 0 : j > RV_CMAP_SIZE - 1
+                                      ? RV_CMAP_SIZE - 1 : j);
     }
 }
 
@@ -390,25 +390,25 @@ void sc_render_tf_log(uint8_t *tf, double decades)
  * `a` stretches to what is visible and then stays put.  A table rebuilt every
  * frame would make the colours change as you pan, which is the one thing a
  * legend must not do. */
-int sc_render_tf_equal(uint8_t *tf, const float *vals, int n,
+int rv_render_tf_equal(uint8_t *tf, const float *vals, int n,
                        double vmin, double vmax)
 {
     double span = vmax - vmin;
-    int    hist[SC_CMAP_SIZE];
+    int    hist[RV_CMAP_SIZE];
     int    i, total = 0;
     long   run = 0;
 
-    sc_render_tf_identity(tf);
+    rv_render_tf_identity(tf);
     if (n <= 0 || !(span > 0.0)) return 0;
 
-    for (i = 0; i < SC_CMAP_SIZE; i++) hist[i] = 0;
+    for (i = 0; i < RV_CMAP_SIZE; i++) hist[i] = 0;
     for (i = 0; i < n; i++) {
         double t;
         int    b;
 
         if (!(vals[i] == vals[i])) continue;          /* NaN: no reading */
-        t = (vals[i] - vmin) / span * (SC_CMAP_SIZE - 1);
-        b = !(t >= 0) ? 0 : t > SC_CMAP_SIZE - 1 ? SC_CMAP_SIZE - 1 : (int)t;
+        t = (vals[i] - vmin) / span * (RV_CMAP_SIZE - 1);
+        b = !(t >= 0) ? 0 : t > RV_CMAP_SIZE - 1 ? RV_CMAP_SIZE - 1 : (int)t;
         hist[b]++;
         total++;
     }
@@ -416,18 +416,18 @@ int sc_render_tf_equal(uint8_t *tf, const float *vals, int n,
        honest answer and the caller says so rather than drawing a picture
        that is all one colour and calling it equalised. */
     if (total == 0) return 0;
-    for (i = 0; i < SC_CMAP_SIZE; i++) if (hist[i] == total) return 0;
+    for (i = 0; i < RV_CMAP_SIZE; i++) if (hist[i] == total) return 0;
 
-    for (i = 0; i < SC_CMAP_SIZE; i++) {
+    for (i = 0; i < RV_CMAP_SIZE; i++) {
         /* Half the bin's own count, so a bin is placed at the middle of the
            band it occupies rather than at its top.  Without it the darkest
            values never reach the bottom of the ramp. */
         double c = (double)(run + hist[i] * 0.5) / total;
-        int    j = (int)(c * (SC_CMAP_SIZE - 1) + 0.5);
+        int    j = (int)(c * (RV_CMAP_SIZE - 1) + 0.5);
 
         run += hist[i];
-        tf[i] = (uint8_t)(j < 0 ? 0 : j > SC_CMAP_SIZE - 1
-                                      ? SC_CMAP_SIZE - 1 : j);
+        tf[i] = (uint8_t)(j < 0 ? 0 : j > RV_CMAP_SIZE - 1
+                                      ? RV_CMAP_SIZE - 1 : j);
     }
     return 1;
 }
@@ -445,11 +445,11 @@ int sc_render_tf_equal(uint8_t *tf, const float *vals, int n,
  * three treated the same way, and NaN is already how the raster model spells
  * "no value". */
 static void render_core(uint8_t *rgb, uint8_t *have, float *vals,
-                        uint8_t *cov, int iw, int ih, sc_tilecache *tc,
-                        sc_raster *r, const sc_view *v,
-                        const sc_render_opts *o)
+                        uint8_t *cov, int iw, int ih, rv_tilecache *tc,
+                        rv_raster *r, const rv_view *v,
+                        const rv_render_opts *o)
 {
-    const int level = sc_view_level(v, r->nlevels);
+    const int level = rv_view_level(v, r->nlevels);
     const int64_t lw = r->lw[level], lh = r->lh[level];
     const int tw = r->tile_w, th = r->tile_h;
 
@@ -459,13 +459,13 @@ static void render_core(uint8_t *rgb, uint8_t *have, float *vals,
     double step, step_y, x_origin, y_origin;
 
     const double span = rgb ? o->vmax - o->vmin : 0.0;
-    const double norm = span != 0.0 ? (SC_CMAP_SIZE - 1) / span : 0.0;
-    const sc_colormap *cm = rgb ? o->cmap : NULL;
+    const double norm = span != 0.0 ? (RV_CMAP_SIZE - 1) / span : 0.0;
+    const rv_colormap *cm = rgb ? o->cmap : NULL;
     const float  NOVALUE = (float)NAN;
 
     lookup lk;
 
-    sc_render_pixel_origin(v, level, iw, ih, &x_origin, &y_origin,
+    rv_render_pixel_origin(v, level, iw, ih, &x_origin, &y_origin,
                            &step, &step_y);
     lookup_init(&lk);
     /* Cleared once rather than written per pixel in the four places that
@@ -477,7 +477,7 @@ static void render_core(uint8_t *rgb, uint8_t *have, float *vals,
         uint8_t *hout = have ? have + (size_t)y * iw : NULL;
         float   *vout = vals ? vals + (size_t)y * iw : NULL;
         uint8_t *cout = cov ? cov + (size_t)y * iw : NULL;
-        int64_t  ly = sc_render_sample_at(y_origin, step_y, y);
+        int64_t  ly = rv_render_sample_at(y_origin, step_y, y);
         int      x = 0;
 
         if (ly < 0 || ly >= lh) {
@@ -495,7 +495,7 @@ static void render_core(uint8_t *rgb, uint8_t *have, float *vals,
            run is most of a tile wide and the per-pixel work reduces to a
            lookup and a colour. */
         while (x < iw) {
-            int64_t lx = sc_render_sample_at(x_origin, step, x);
+            int64_t lx = rv_render_sample_at(x_origin, step, x);
             const float *tile;
             const float *row;
             int shift, x_end;
@@ -552,11 +552,11 @@ static void render_core(uint8_t *rgb, uint8_t *have, float *vals,
                to read each version on its own. */
             if (vout) {
                 for (int i = x; i < x_end; i++) {
-                    int64_t slx = sc_render_sample_at(x_origin, step, i)
+                    int64_t slx = rv_render_sample_at(x_origin, step, i)
                                   >> shift;
                     float   value = row[slx % tw];
 
-                    vout[i] = sc_raster_is_nodata(r, value) ? NOVALUE : value;
+                    vout[i] = rv_raster_is_nodata(r, value) ? NOVALUE : value;
                     /* Covered even where the sample is nodata: the raster is
                        there and the reading is missing, which is a different
                        thing from the raster not being there. */
@@ -564,7 +564,7 @@ static void render_core(uint8_t *rgb, uint8_t *have, float *vals,
                 }
             } else {
                 for (int i = x; i < x_end; i++) {
-                    int64_t slx = sc_render_sample_at(x_origin, step, i)
+                    int64_t slx = rv_render_sample_at(x_origin, step, i)
                                   >> shift;
                     /* The base tile nests inside the resolved tile, so the
                        column within the resolved tile is just slx modulo the
@@ -572,13 +572,13 @@ static void render_core(uint8_t *rgb, uint8_t *have, float *vals,
                     float    value = row[slx % tw];
                     uint8_t *px = out + (size_t)i * 3;
 
-                    if (sc_raster_is_nodata(r, value)) {
+                    if (rv_raster_is_nodata(r, value)) {
                         px[0] = o->nodata_rgb[0];
                         px[1] = o->nodata_rgb[1];
                         px[2] = o->nodata_rgb[2];
                         continue;
                     }
-                    sc_render_colour(px, cm, value, o->vmin, norm, o->invert,
+                    rv_render_colour(px, cm, value, o->vmin, norm, o->invert,
                                o->tf);
                     if (hout) hout[i] = 1;
                 }
@@ -588,23 +588,23 @@ static void render_core(uint8_t *rgb, uint8_t *have, float *vals,
     }
 }
 
-void sc_render(sc_image *img, sc_tilecache *tc, sc_raster *r,
-               const sc_view *v, const sc_render_opts *o)
+void rv_render(rv_image *img, rv_tilecache *tc, rv_raster *r,
+               const rv_view *v, const rv_render_opts *o)
 {
     render_core(img->rgb, img->have, NULL, NULL, img->w, img->h, tc, r, v, o);
 }
 
-void sc_render_values(float *dst, uint8_t *cov, int w, int h,
-                      sc_tilecache *tc, sc_raster *r, const sc_view *v)
+void rv_render_values(float *dst, uint8_t *cov, int w, int h,
+                      rv_tilecache *tc, rv_raster *r, const rv_view *v)
 {
     render_core(NULL, NULL, dst, cov, w, h, tc, r, v, NULL);
 }
 
-void sc_render_from_values(sc_image *img, const float *vals,
-                           const uint8_t *cov, const sc_render_opts *o)
+void rv_render_from_values(rv_image *img, const float *vals,
+                           const uint8_t *cov, const rv_render_opts *o)
 {
     const double span = o->vmax - o->vmin;
-    const double norm = span != 0.0 ? (SC_CMAP_SIZE - 1) / span : 0.0;
+    const double norm = span != 0.0 ? (RV_CMAP_SIZE - 1) / span : 0.0;
     size_t i, n = (size_t)img->w * img->h;
 
     for (i = 0; i < n; i++) {
@@ -631,19 +631,19 @@ void sc_render_from_values(sc_image *img, const float *vals,
             px[2] = o->nodata_rgb[2];
             continue;
         }
-        sc_render_colour(px, o->cmap, vals[i], o->vmin, norm, o->invert, o->tf);
+        rv_render_colour(px, o->cmap, vals[i], o->vmin, norm, o->invert, o->tf);
         img->have[i] = 1;
     }
 }
 
-void sc_render_ternary(sc_image *img, const sc_ternary_channel ch[3],
-                       const sc_render_opts *o)
+void rv_render_ternary(rv_image *img, const rv_ternary_channel ch[3],
+                       const rv_render_opts *o)
 {
-    const sc_colormap *basis[3];
+    const rv_colormap *basis[3];
     size_t n = (size_t)img->w * img->h, i;
     int    c, j0;
 
-    for (c = 0; c < 3; c++) basis[c] = sc_colormap_ternary(c);
+    for (c = 0; c < 3; c++) basis[c] = rv_colormap_ternary(c);
 
     for (i = 0; i < n; i++) {
         uint8_t *px = img->rgb + i * 3;
@@ -661,7 +661,7 @@ void sc_render_ternary(sc_image *img, const sc_ternary_channel ch[3],
             if (o->invert) f = 1.0 - f;
             if (f < 0) f = 0;
             if (f > 1) f = 1;
-            k = (int)(f * (SC_CMAP_SIZE - 1) + 0.5);
+            k = (int)(f * (RV_CMAP_SIZE - 1) + 0.5);
             for (j = 0; j < 3; j++) sum[j] += basis[c]->rgb[k][j];
         }
         img->have[i] = !missing;
@@ -730,7 +730,7 @@ static void outline_row(uint8_t *dst, const uint8_t *have, int w)
     }
 }
 
-void sc_render_outline(sc_image *img, const uint8_t rgb[3])
+void rv_render_outline(rv_image *img, const uint8_t rgb[3])
 {
     const int w = img->w, h = img->h;
     /* Five rows of the horizontal pass, indexed by row modulo five: the box
@@ -769,7 +769,7 @@ void sc_render_outline(sc_image *img, const uint8_t rgb[3])
        background never meet in one cell: 1 cell of 994, at 13,068.  What is
        left is not this line's to fix and is described where it is measured,
        in tests/test_interaction.c. */
-    mem = sc_xmalloc((size_t)w * 5);
+    mem = rv_xmalloc((size_t)w * 5);
     for (k = 0; k < 5; k++) ring[k] = mem + (size_t)k * w;
 
     /* Rows -2 and -1 do not exist; rows 0 and 1 are wanted before the loop
@@ -816,7 +816,7 @@ void sc_render_outline(sc_image *img, const uint8_t rgb[3])
 
 /* A dark surround so the ramp reads against data of any colour, and a light
    frame so it reads against the background too. */
-static void fill_rect(sc_image *img, int x0, int y0, int w, int h,
+static void fill_rect(rv_image *img, int x0, int y0, int w, int h,
                       uint8_t r, uint8_t g, uint8_t b)
 {
     int x, y;
@@ -884,7 +884,7 @@ static const uint8_t *glyph_for(char c)
     return NULL;
 }
 
-int sc_render_text_width(const char *s, int scale)
+int rv_render_text_width(const char *s, int scale)
 {
     int n = 0;
 
@@ -894,7 +894,7 @@ int sc_render_text_width(const char *s, int scale)
     return n * (GLYPH_W + 1) * scale;
 }
 
-void sc_render_text(sc_image *img, int x, int y, int scale, const char *s,
+void rv_render_text(rv_image *img, int x, int y, int scale, const char *s,
                     const uint8_t rgb[3])
 {
     if (!img || !img->rgb || !s) return;
@@ -929,7 +929,7 @@ static double nice_below(double v)
     return (m >= 5.0 ? 5.0 : m >= 2.0 ? 2.0 : 1.0) * p;
 }
 
-void sc_render_scalebar(sc_image *img, double world_per_px, int metres)
+void rv_render_scalebar(rv_image *img, double world_per_px, int metres)
 {
     static const uint8_t INK[3] = { 235, 235, 238 };
     char   label[32];
@@ -962,7 +962,7 @@ void sc_render_scalebar(sc_image *img, double world_per_px, int metres)
         snprintf(label, sizeof label, "%g deg", len);
     }
 
-    tw = sc_render_text_width(label, tscale);
+    tw = rv_render_text_width(label, tscale);
     x0 = img->w - pad - (px > tw ? px : tw);
     y0 = img->h - pad - GLYPH_H * tscale - 2 * tscale - bh;
     if (x0 < 0 || y0 < 0) return;
@@ -1006,7 +1006,7 @@ void sc_render_scalebar(sc_image *img, double world_per_px, int metres)
     fill_rect(img, x0, y0, px, bh, INK[0], INK[1], INK[2]);
     fill_rect(img, x0, y0 - bh, bh, bh * 3, INK[0], INK[1], INK[2]);
     fill_rect(img, x0 + px - bh, y0 - bh, bh, bh * 3, INK[0], INK[1], INK[2]);
-    sc_render_text(img, x0, y0 + 2 * tscale + bh, tscale, label, INK);
+    rv_render_text(img, x0, y0 + 2 * tscale + bh, tscale, label, INK);
 }
 
 /* The same text, outlined, so it reads over a picture whose colours are the
@@ -1022,18 +1022,18 @@ void sc_render_scalebar(sc_image *img, double world_per_px, int metres)
  * every paper map does and for the same reason.  The diagonals are in the
  * halo too, or the diagonal of a glyph sits on the picture unbacked; how far
  * it reaches, and why that is two pixels and not one, is at HALO_OFF. */
-void sc_render_text_halo(sc_image *img, int x, int y, int scale,
+void rv_render_text_halo(rv_image *img, int x, int y, int scale,
                          const char *s, const uint8_t rgb[3])
 {
     int k;
 
     for (k = 0; k < 14; k++)
-        sc_render_text(img, x + HALO_OFF[k][0], y + HALO_OFF[k][1], scale, s,
+        rv_render_text(img, x + HALO_OFF[k][0], y + HALO_OFF[k][1], scale, s,
                        HALO_RGB);
-    sc_render_text(img, x, y, scale, s, rgb);
+    rv_render_text(img, x, y, scale, s, rgb);
 }
 
-int sc_render_label_scale(const char *lo, const char *hi, int bw,
+int rv_render_label_scale(const char *lo, const char *hi, int bw,
                           int tscale)
 {
     int ls = tscale < 1 ? 1 : tscale;
@@ -1043,12 +1043,12 @@ int sc_render_label_scale(const char *lo, const char *hi, int bw,
     /* One character of gap at the chosen scale, so the two numbers are two
        numbers rather than a run of digits.  Smaller text first: a legible
        small number beats a large mangled one. */
-    while (ls > 1 && sc_render_text_width(lo, ls) +
-                     sc_render_text_width(hi, ls) +
+    while (ls > 1 && rv_render_text_width(lo, ls) +
+                     rv_render_text_width(hi, ls) +
                      (GLYPH_W + 1) * ls > bw)
         ls--;
 
-    if (sc_render_text_width(lo, ls) + sc_render_text_width(hi, ls) +
+    if (rv_render_text_width(lo, ls) + rv_render_text_width(hi, ls) +
         (GLYPH_W + 1) * ls > bw)
         return 0;      /* not even the smallest fits: draw neither */
     return ls;
@@ -1062,7 +1062,7 @@ int sc_render_label_scale(const char *lo, const char *hi, int bw,
  * rows the bar is about to cover, and a caller that guessed would be wrong
  * on the sextant grid, where the bar drops its labels and takes a third of
  * the height it takes here. */
-int sc_render_colorbar_rows(const sc_image *img, int labelled)
+int rv_render_colorbar_rows(const rv_image *img, int labelled)
 {
     int bh, pad, tscale, labels;
 
@@ -1082,7 +1082,7 @@ int sc_render_colorbar_rows(const sc_image *img, int labelled)
                   : pad + bh + 1;
 }
 
-void sc_render_colorbar(sc_image *img, const sc_render_opts *o,
+void rv_render_colorbar(rv_image *img, const rv_render_opts *o,
                         const char *lo, const char *hi)
 {
     static const uint8_t INK[3] = { 235, 235, 238 };
@@ -1147,27 +1147,27 @@ void sc_render_colorbar(sc_image *img, const sc_render_opts *o,
      * even the smallest will not fit then neither is drawn -- the ramp still
      * says which end is which and the status line still has both. */
     if (labels) {
-        int ls = sc_render_label_scale(lo, hi, bw, tscale);
+        int ls = rv_render_label_scale(lo, hi, bw, tscale);
 
         if (ls > 0) {
-            int tw = sc_render_text_width(hi, ls);
+            int tw = rv_render_text_width(hi, ls);
             int ty = y0 + bh + 2 * tscale;
 
-            sc_render_text_halo(img, x0, ty, ls, lo, INK);
-            sc_render_text_halo(img, x0 + bw - tw, ty, ls, hi, INK);
+            rv_render_text_halo(img, x0, ty, ls, lo, INK);
+            rv_render_text_halo(img, x0 + bw - tw, ty, ls, hi, INK);
         }
     }
 }
 
-void sc_render_prefetch(sc_tilecache *tc, sc_raster *r, const sc_view *v)
+void rv_render_prefetch(rv_tilecache *tc, rv_raster *r, const rv_view *v)
 {
-    const int level = sc_view_level(v, r->nlevels);
+    const int level = rv_view_level(v, r->nlevels);
     const double lscale = (double)((int64_t)1 << level);
     const int tw = r->tile_w, th = r->tile_h;
     double x0, y0, x1, y1;
     int64_t tx0, ty0, tx1, ty1;
 
-    sc_view_bounds(v, &x0, &y0, &x1, &y1);
+    rv_view_bounds(v, &x0, &y0, &x1, &y1);
     tx0 = (int64_t)floor(x0 / lscale) / tw;
     ty0 = (int64_t)floor(y0 / lscale) / th;
     tx1 = (int64_t)floor(x1 / lscale) / tw;
@@ -1179,16 +1179,16 @@ void sc_render_prefetch(sc_tilecache *tc, sc_raster *r, const sc_view *v)
     for (int64_t ty = ty0 - 1; ty <= ty1 + 1; ty++) {
         for (int64_t tx = tx0 - 1; tx <= tx1 + 1; tx++) {
             if (tx >= tx0 && tx <= tx1 && ty >= ty0 && ty <= ty1) continue;
-            sc_cache_prefetch(tc, level, tx, ty);
+            rv_cache_prefetch(tc, level, tx, ty);
         }
     }
 }
 
 /* ------------------------------------------------------ region statistics */
 
-int sc_render_stats(sc_tilecache *tc, sc_raster *r, int level,
+int rv_render_stats(rv_tilecache *tc, rv_raster *r, int level,
                     double x0, double y0, double x1, double y1,
-                    double plo, double phi, sc_stats *out)
+                    double plo, double phi, rv_stats *out)
 {
     enum { MAXS = 128 * 128 };
     float *s;
@@ -1211,8 +1211,8 @@ int sc_render_stats(sc_tilecache *tc, sc_raster *r, int level,
     if (phi > 100.0) phi = 100.0;
     i0 = (int)(plo / 100.0 * (n - 1) + 0.5);
     i1 = (int)(phi / 100.0 * (n - 1) + 0.5);
-    i0 = SC_CLAMP(i0, 0, n - 1);
-    i1 = SC_CLAMP(i1, i0, n - 1);
+    i0 = RV_CLAMP(i0, 0, n - 1);
+    i1 = RV_CLAMP(i1, i0, n - 1);
 
     out->n    = n;
     out->min  = s[0];
@@ -1230,7 +1230,7 @@ int sc_render_stats(sc_tilecache *tc, sc_raster *r, int level,
 
 /* ---------------------------------------------------------- selection box */
 
-static void px(sc_image *img, int x, int y, const uint8_t rgb[3])
+static void px(rv_image *img, int x, int y, const uint8_t rgb[3])
 {
     uint8_t *p;
     if (x < 0 || y < 0 || x >= img->w || y >= img->h) return;
@@ -1238,7 +1238,7 @@ static void px(sc_image *img, int x, int y, const uint8_t rgb[3])
     p[0] = rgb[0]; p[1] = rgb[1]; p[2] = rgb[2];
 }
 
-static void outline(sc_image *img, int x0, int y0, int x1, int y1,
+static void outline(rv_image *img, int x0, int y0, int x1, int y1,
                     const uint8_t rgb[3])
 {
     int x, y;
@@ -1246,7 +1246,7 @@ static void outline(sc_image *img, int x0, int y0, int x1, int y1,
     for (y = y0; y <= y1; y++) { px(img, x0, y, rgb); px(img, x1, y, rgb); }
 }
 
-void sc_render_rect(sc_image *img, int x0, int y0, int x1, int y1)
+void rv_render_rect(rv_image *img, int x0, int y0, int x1, int y1)
 {
     /* Two outlines, light inside dark.  One colour cannot be seen against
        every colormap -- white vanishes on the top of viridis, black on the
@@ -1264,7 +1264,7 @@ void sc_render_rect(sc_image *img, int x0, int y0, int x1, int y1)
 
 /* -------------------------------------------------------------- histogram */
 
-int sc_render_sample_region(sc_tilecache *tc, sc_raster *r, int level,
+int rv_render_sample_region(rv_tilecache *tc, rv_raster *r, int level,
                             double x0, double y0, double x1, double y1,
                             float *out, int max)
 {
@@ -1273,7 +1273,7 @@ int sc_render_sample_region(sc_tilecache *tc, sc_raster *r, int level,
     return sample_rect(tc, r, level, x0, y0, x1, y1, out, max);
 }
 
-void sc_render_histogram(sc_image *img, const sc_render_opts *o,
+void rv_render_histogram(rv_image *img, const rv_render_opts *o,
                          const float *values, int n, double dmin, double dmax)
 {
     enum { MAXBIN = 64 };
@@ -1304,7 +1304,7 @@ void sc_render_histogram(sc_image *img, const sc_render_opts *o,
     span = dmax - dmin;
     for (i = 0; i < n; i++) {
         int b = (int)(((double)values[i] - dmin) / span * nbin);
-        bin[SC_CLAMP(b, 0, nbin - 1)]++;
+        bin[RV_CLAMP(b, 0, nbin - 1)]++;
     }
     for (i = 0; i < nbin; i++) if (bin[i] > peak) peak = bin[i];
     if (peak < 1) return;
@@ -1328,7 +1328,7 @@ void sc_render_histogram(sc_image *img, const sc_render_opts *o,
            -- so the histogram says which colours are in use, not merely how
            many samples there are. */
         double v = dmin + (b + 0.5) / nbin * span;
-        /* Guarded like the identical expression in sc_render_profile: every
+        /* Guarded like the identical expression in rv_render_profile: every
            range producer enforces vmax > vmin today, and this divide should
            not be the thing that notices when one stops. */
         double t = o->vmax > o->vmin ? (v - o->vmin) / (o->vmax - o->vmin)
@@ -1343,7 +1343,7 @@ void sc_render_histogram(sc_image *img, const sc_render_opts *o,
             c = grey;
         } else {
             int idx = (int)(t * 255.0 + 0.5);
-            idx = SC_CLAMP(idx, 0, 255);
+            idx = RV_CLAMP(idx, 0, 255);
             c = o->cmap->rgb[o->invert ? 255 - idx : idx];
         }
         if (bh > 0) fill_rect(img, x0 + x, y0 + h - bh, 1, bh, c[0], c[1], c[2]);
@@ -1352,7 +1352,7 @@ void sc_render_histogram(sc_image *img, const sc_render_opts *o,
 
 /* ----------------------------------------------------------- profile */
 
-int sc_render_sample_line(sc_tilecache *tc, sc_raster *r, int level,
+int rv_render_sample_line(rv_tilecache *tc, rv_raster *r, int level,
                           double x0, double y0, double x1, double y1,
                           float *out, int n)
 {
@@ -1385,13 +1385,13 @@ int sc_render_sample_line(sc_tilecache *tc, sc_raster *r, int level,
         if (!tile) continue;
         value = tile[((ly >> shift) % r->tile_h) * r->tile_w +
                      ((lx >> shift) % r->tile_w)];
-        if (sc_raster_is_nodata(r, value)) continue;
+        if (rv_raster_is_nodata(r, value)) continue;
         out[i] = value;
     }
     return n;
 }
 
-void sc_render_profile(sc_image *img, const sc_render_opts *o,
+void rv_render_profile(rv_image *img, const rv_render_opts *o,
                        const float *v, int n)
 {
     static const uint8_t INK[3] = { 235, 235, 238 };
@@ -1439,13 +1439,13 @@ void sc_render_profile(sc_image *img, const sc_render_opts *o,
         if (!(value == value)) { prev = -1; continue; }
 
         yv = (int)((1.0 - ((double)value - lo) / span) * (h - 1) + 0.5);
-        yv = SC_CLAMP(yv, 0, h - 1);
+        yv = RV_CLAMP(yv, 0, h - 1);
 
         /* Coloured by the colormap, so a point on the profile and the same
            point on the map are the same colour and can be found by eye. */
         t = (o->vmax > o->vmin) ? ((double)value - o->vmin) /
                                   (o->vmax - o->vmin) : 0.5;
-        idx = (int)(SC_CLAMP(t, 0.0, 1.0) * 255.0 + 0.5);
+        idx = (int)(RV_CLAMP(t, 0.0, 1.0) * 255.0 + 0.5);
         c = o->cmap->rgb[o->invert ? 255 - idx : idx];
 
         /* Join to the previous sample, or a steep section reads as a row of
@@ -1465,14 +1465,14 @@ void sc_render_profile(sc_image *img, const sc_render_opts *o,
         int  ts = img->w >= 900 ? 2 : 1;
 
         snprintf(txt, sizeof txt, "%.4g", hi);
-        sc_render_text_halo(img, x0 + 2, y0 + 2, ts, txt, INK);
+        rv_render_text_halo(img, x0 + 2, y0 + 2, ts, txt, INK);
         snprintf(txt, sizeof txt, "%.4g", lo);
-        sc_render_text_halo(img, x0 + 2, y0 + h - GLYPH_H * ts - 2, ts, txt,
+        rv_render_text_halo(img, x0 + 2, y0 + h - GLYPH_H * ts - 2, ts, txt,
                             INK);
     }
 }
 
-void sc_render_line(sc_image *img, int x0, int y0, int x1, int y1)
+void rv_render_line(rv_image *img, int x0, int y0, int x1, int y1)
 {
     /* The same two-tone outline the selection box uses, so a line and a box
        read as the same kind of mark.  Bresenham, drawn twice: the dark pass

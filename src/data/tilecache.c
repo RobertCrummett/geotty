@@ -27,8 +27,8 @@ typedef struct {
     int     state;
 } entry;
 
-struct sc_tilecache {
-    sc_raster *r;
+struct rv_tilecache {
+    rv_raster *r;
     int        capacity;
     int64_t    tile_len;    /* floats per tile */
     entry     *ents;
@@ -46,15 +46,15 @@ struct sc_tilecache {
     int  qhead, qtail, qcount;
 
     int          nworkers;
-    sc_thread  **workers;
-    sc_mutex     mu;
-    sc_cond      work_cv;   /* workers wait here for requests    */
-    sc_cond      done_cv;   /* readers wait here for completions */
+    rv_thread  **workers;
+    rv_mutex     mu;
+    rv_cond      work_cv;   /* workers wait here for requests    */
+    rv_cond      done_cv;   /* readers wait here for completions */
     int          stop;
     int          loading;
     int          arrivals;
 
-    sc_cache_stats stats;
+    rv_cache_stats stats;
 };
 
 static uint64_t key_hash(int level, int64_t tx, int64_t ty)
@@ -70,7 +70,7 @@ static uint64_t key_hash(int level, int64_t tx, int64_t ty)
     return h;
 }
 
-static void lru_unlink(sc_tilecache *c, int s)
+static void lru_unlink(rv_tilecache *c, int s)
 {
     entry *e = &c->ents[s];
     if (e->prev != EMPTY) c->ents[e->prev].next = e->next;
@@ -80,7 +80,7 @@ static void lru_unlink(sc_tilecache *c, int s)
     e->prev = e->next = EMPTY;
 }
 
-static void lru_push_front(sc_tilecache *c, int s)
+static void lru_push_front(rv_tilecache *c, int s)
 {
     entry *e = &c->ents[s];
     e->prev = EMPTY;
@@ -90,14 +90,14 @@ static void lru_push_front(sc_tilecache *c, int s)
     if (c->tail == EMPTY) c->tail = s;
 }
 
-static void lru_touch(sc_tilecache *c, int s)
+static void lru_touch(rv_tilecache *c, int s)
 {
     lru_unlink(c, s);
     lru_push_front(c, s);
 }
 
 /* Returns the bucket holding this key, or the first free bucket for it. */
-static int find_bucket(sc_tilecache *c, int level, int64_t tx, int64_t ty)
+static int find_bucket(rv_tilecache *c, int level, int64_t tx, int64_t ty)
 {
     int b = (int)(key_hash(level, tx, ty) & (uint64_t)c->mask);
 
@@ -113,7 +113,7 @@ static int find_bucket(sc_tilecache *c, int level, int64_t tx, int64_t ty)
 
 /* Linear probing needs the tail of a cluster shifted back when an entry in
    the middle is removed. */
-static void bucket_remove(sc_tilecache *c, int b)
+static void bucket_remove(rv_tilecache *c, int b)
 {
     int hole = b;
 
@@ -134,7 +134,7 @@ static void bucket_remove(sc_tilecache *c, int b)
 /* Claims a slot for a new tile, evicting if necessary.  Returns -1 when every
    slot is either loading or held.  Caller holds the lock.
  *
-   `s != c->held` is the guard that keeps sc_cache_get's returned pointer
+   `s != c->held` is the guard that keeps rv_cache_get's returned pointer
    valid: refilling that slot while the renderer reads from it is the one
    cache fault that shows as wrong samples rather than a slow frame.  The LRU
    hides it nearly always -- the tile just handed out is the most recent, so
@@ -147,7 +147,7 @@ static void bucket_remove(sc_tilecache *c, int b)
    the term changes no check in the suite.  It stays because the cost of being
    wrong is silent, and it is named here as untested rather than left looking
    covered. */
-static int reserve_slot(sc_tilecache *c)
+static int reserve_slot(rv_tilecache *c)
 {
     int s;
 
@@ -170,7 +170,7 @@ static int reserve_slot(sc_tilecache *c)
 }
 
 /* Installs the key in slot s and marks it loading.  Caller holds the lock. */
-static void begin_load(sc_tilecache *c, int s, int level, int64_t tx, int64_t ty)
+static void begin_load(rv_tilecache *c, int s, int level, int64_t tx, int64_t ty)
 {
     int b = find_bucket(c, level, tx, ty);   /* re-find: eviction shifts buckets */
 
@@ -184,23 +184,23 @@ static void begin_load(sc_tilecache *c, int s, int level, int64_t tx, int64_t ty
     c->loading++;
 }
 
-static void finish_load(sc_tilecache *c, int s)
+static void finish_load(rv_tilecache *c, int s)
 {
     c->ents[s].state = SLOT_READY;
     c->loading--;
     c->arrivals++;
-    sc_cond_broadcast(&c->done_cv);
+    rv_cond_broadcast(&c->done_cv);
 }
 
 /* Performs the read for slot s.  Caller must not hold the lock; the slot is
    LOADING, so nothing else will touch its payload.  Returns -1 if the read
    failed, for the caller to record once it has the lock again -- this runs on
    a worker thread, so it must not touch the stats itself. */
-static int do_read(sc_tilecache *c, int s)
+static int do_read(rv_tilecache *c, int s)
 {
     float *data = c->pool + (int64_t)s * c->tile_len;
 
-    if (sc_raster_read_tile(c->r, c->ents[s].level, c->ents[s].tx,
+    if (rv_raster_read_tile(c->r, c->ents[s].level, c->ents[s].tx,
                             c->ents[s].ty, data) == 0)
         return 0;
 
@@ -208,14 +208,14 @@ static int do_read(sc_tilecache *c, int s)
     return -1;
 }
 
-static void queue_push(sc_tilecache *c, int s)
+static void queue_push(rv_tilecache *c, int s)
 {
     c->queue[c->qhead] = s;
     c->qhead = (c->qhead + 1) % c->capacity;
     c->qcount++;
 }
 
-static int queue_pop(sc_tilecache *c)
+static int queue_pop(rv_tilecache *c)
 {
     int s = c->queue[c->qtail];
     c->qtail = (c->qtail + 1) % c->capacity;
@@ -225,31 +225,31 @@ static int queue_pop(sc_tilecache *c)
 
 static void worker_main(void *arg)
 {
-    sc_tilecache *c = arg;
+    rv_tilecache *c = arg;
 
-    sc_mutex_lock(&c->mu);
+    rv_mutex_lock(&c->mu);
     for (;;) {
         int s;
-        while (c->qcount == 0 && !c->stop) sc_cond_wait(&c->work_cv, &c->mu);
+        while (c->qcount == 0 && !c->stop) rv_cond_wait(&c->work_cv, &c->mu);
         if (c->stop) break;
 
         s = queue_pop(c);
-        sc_mutex_unlock(&c->mu);
+        rv_mutex_unlock(&c->mu);
         {
             int bad = do_read(c, s);
-            sc_mutex_lock(&c->mu);
+            rv_mutex_lock(&c->mu);
             if (bad) c->stats.failed++;
         }
         finish_load(c, s);
     }
-    sc_mutex_unlock(&c->mu);
+    rv_mutex_unlock(&c->mu);
 }
 
 /* --------------------------------------------------------------- lifetime */
 
-sc_tilecache *sc_cache_create(sc_raster *r, size_t budget_bytes, int workers)
+rv_tilecache *rv_cache_create(rv_raster *r, size_t budget_bytes, int workers)
 {
-    sc_tilecache *c = sc_xcalloc(1, sizeof *c);
+    rv_tilecache *c = rv_xcalloc(1, sizeof *c);
     size_t tile_bytes;
     int tsize;
 
@@ -263,7 +263,7 @@ sc_tilecache *sc_cache_create(sc_raster *r, size_t budget_bytes, int workers)
        raster should not cost the full budget. */
     {
         int64_t total = 0;
-        for (int L = 0; L < r->nlevels; L++) total += sc_raster_tile_count(r, L);
+        for (int L = 0; L < r->nlevels; L++) total += rv_raster_tile_count(r, L);
         if (total < c->capacity) c->capacity = (int)total;
     }
     /* Never fewer than eight slots, and this is a correctness floor rather
@@ -285,10 +285,10 @@ sc_tilecache *sc_cache_create(sc_raster *r, size_t budget_bytes, int workers)
     while (tsize < c->capacity * 2) tsize *= 2;
     c->mask = tsize - 1;
 
-    c->ents  = sc_xcalloc((size_t)c->capacity, sizeof *c->ents);
-    c->pool  = sc_xmalloc((size_t)c->capacity * tile_bytes);
-    c->table = sc_xmalloc((size_t)tsize * sizeof *c->table);
-    c->queue = sc_xmalloc((size_t)c->capacity * sizeof *c->queue);
+    c->ents  = rv_xcalloc((size_t)c->capacity, sizeof *c->ents);
+    c->pool  = rv_xmalloc((size_t)c->capacity * tile_bytes);
+    c->table = rv_xmalloc((size_t)tsize * sizeof *c->table);
+    c->queue = rv_xmalloc((size_t)c->capacity * sizeof *c->queue);
     for (int i = 0; i < tsize; i++) c->table[i] = EMPTY;
     for (int i = 0; i < c->capacity; i++) {
         c->ents[i].prev = c->ents[i].next = EMPTY;
@@ -299,35 +299,35 @@ sc_tilecache *sc_cache_create(sc_raster *r, size_t budget_bytes, int workers)
     c->held = EMPTY;
     c->stats.capacity = c->capacity;
 
-    sc_mutex_init(&c->mu);
-    sc_cond_init(&c->work_cv);
-    sc_cond_init(&c->done_cv);
+    rv_mutex_init(&c->mu);
+    rv_cond_init(&c->work_cv);
+    rv_cond_init(&c->done_cv);
 
-    if (workers > SC_MAX_WORKERS) workers = SC_MAX_WORKERS;
+    if (workers > RV_MAX_WORKERS) workers = RV_MAX_WORKERS;
     if (workers > 0) {
         c->nworkers = workers;
-        c->workers = sc_xcalloc((size_t)workers, sizeof *c->workers);
+        c->workers = rv_xcalloc((size_t)workers, sizeof *c->workers);
         for (int i = 0; i < workers; i++)
-            c->workers[i] = sc_thread_start(worker_main, c);
+            c->workers[i] = rv_thread_start(worker_main, c);
     }
     return c;
 }
 
-void sc_cache_destroy(sc_tilecache *c)
+void rv_cache_destroy(rv_tilecache *c)
 {
     if (!c) return;
 
     if (c->nworkers) {
-        sc_mutex_lock(&c->mu);
+        rv_mutex_lock(&c->mu);
         c->stop = 1;
-        sc_cond_broadcast(&c->work_cv);
-        sc_mutex_unlock(&c->mu);
-        for (int i = 0; i < c->nworkers; i++) sc_thread_join(c->workers[i]);
+        rv_cond_broadcast(&c->work_cv);
+        rv_mutex_unlock(&c->mu);
+        for (int i = 0; i < c->nworkers; i++) rv_thread_join(c->workers[i]);
         free(c->workers);
     }
-    sc_cond_destroy(&c->work_cv);
-    sc_cond_destroy(&c->done_cv);
-    sc_mutex_destroy(&c->mu);
+    rv_cond_destroy(&c->work_cv);
+    rv_cond_destroy(&c->done_cv);
+    rv_mutex_destroy(&c->mu);
 
     free(c->ents);
     free(c->pool);
@@ -338,12 +338,12 @@ void sc_cache_destroy(sc_tilecache *c)
 
 /* ---------------------------------------------------------------- lookups */
 
-const float *sc_cache_try(sc_tilecache *c, int level, int64_t tx, int64_t ty)
+const float *rv_cache_try(rv_tilecache *c, int level, int64_t tx, int64_t ty)
 {
     int b, s;
     const float *result = NULL;
 
-    sc_mutex_lock(&c->mu);
+    rv_mutex_lock(&c->mu);
 
     b = find_bucket(c, level, tx, ty);
     s = c->table[b];
@@ -355,14 +355,14 @@ const float *sc_cache_try(sc_tilecache *c, int level, int64_t tx, int64_t ty)
             result = c->pool + (int64_t)s * c->tile_len;
         }
         /* Still loading: the caller draws something coarser this frame. */
-        sc_mutex_unlock(&c->mu);
+        rv_mutex_unlock(&c->mu);
         return result;
     }
 
     c->stats.misses++;
     s = reserve_slot(c);
     if (s < 0) {                       /* every slot busy; try again next frame */
-        sc_mutex_unlock(&c->mu);
+        rv_mutex_unlock(&c->mu);
         return NULL;
     }
     begin_load(c, s, level, tx, ty);
@@ -376,23 +376,23 @@ const float *sc_cache_try(sc_tilecache *c, int level, int64_t tx, int64_t ty)
         result = c->pool + (int64_t)s * c->tile_len;
     } else {
         queue_push(c, s);
-        sc_cond_signal(&c->work_cv);
+        rv_cond_signal(&c->work_cv);
     }
-    sc_mutex_unlock(&c->mu);
+    rv_mutex_unlock(&c->mu);
     return result;
 }
 
-void sc_cache_prefetch(sc_tilecache *c, int level, int64_t tx, int64_t ty)
+void rv_cache_prefetch(rv_tilecache *c, int level, int64_t tx, int64_t ty)
 {
     int b, s;
 
     if (level < 0 || level >= c->r->nlevels) return;
     if (tx < 0 || ty < 0) return;
-    if (tx >= sc_raster_tiles_x(c->r, level) ||
-        ty >= sc_raster_tiles_y(c->r, level))
+    if (tx >= rv_raster_tiles_x(c->r, level) ||
+        ty >= rv_raster_tiles_y(c->r, level))
         return;
 
-    sc_mutex_lock(&c->mu);
+    rv_mutex_lock(&c->mu);
     b = find_bucket(c, level, tx, ty);
     s = c->table[b];
     /* Only speculate when it is free to do so: never evict a tile that
@@ -412,17 +412,17 @@ void sc_cache_prefetch(sc_tilecache *c, int level, int64_t tx, int64_t ty)
             if (c->head == EMPTY) c->head = s;
 
             queue_push(c, s);
-            sc_cond_signal(&c->work_cv);
+            rv_cond_signal(&c->work_cv);
         }
     }
-    sc_mutex_unlock(&c->mu);
+    rv_mutex_unlock(&c->mu);
 }
 
-const float *sc_cache_get(sc_tilecache *c, int level, int64_t tx, int64_t ty)
+const float *rv_cache_get(rv_tilecache *c, int level, int64_t tx, int64_t ty)
 {
     const float *result;
 
-    sc_mutex_lock(&c->mu);
+    rv_mutex_lock(&c->mu);
     for (;;) {
         int b = find_bucket(c, level, tx, ty);
         int s = c->table[b];
@@ -437,14 +437,14 @@ const float *sc_cache_get(sc_tilecache *c, int level, int64_t tx, int64_t ty)
             }
             /* A worker has it; wait, then look again -- the slot could have
                been recycled for something else by the time we wake. */
-            sc_cond_wait(&c->done_cv, &c->mu);
+            rv_cond_wait(&c->done_cv, &c->mu);
             continue;
         }
 
         c->stats.misses++;
         s = reserve_slot(c);
         if (s < 0) {
-            sc_cond_wait(&c->done_cv, &c->mu);
+            rv_cond_wait(&c->done_cv, &c->mu);
             continue;
         }
         begin_load(c, s, level, tx, ty);
@@ -457,56 +457,56 @@ const float *sc_cache_get(sc_tilecache *c, int level, int64_t tx, int64_t ty)
             break;
         }
         queue_push(c, s);
-        sc_cond_signal(&c->work_cv);
-        sc_cond_wait(&c->done_cv, &c->mu);
+        rv_cond_signal(&c->work_cv);
+        rv_cond_wait(&c->done_cv, &c->mu);
     }
-    sc_mutex_unlock(&c->mu);
+    rv_mutex_unlock(&c->mu);
     return result;
 }
 
 /* ------------------------------------------------------------ bookkeeping */
 
-int sc_cache_take_arrivals(sc_tilecache *c)
+int rv_cache_take_arrivals(rv_tilecache *c)
 {
     int n;
-    sc_mutex_lock(&c->mu);
+    rv_mutex_lock(&c->mu);
     n = c->arrivals;
     c->arrivals = 0;
-    sc_mutex_unlock(&c->mu);
+    rv_mutex_unlock(&c->mu);
     return n;
 }
 
-int sc_cache_pending(sc_tilecache *c)
+int rv_cache_pending(rv_tilecache *c)
 {
     int n;
-    sc_mutex_lock(&c->mu);
+    rv_mutex_lock(&c->mu);
     n = c->loading;
-    sc_mutex_unlock(&c->mu);
+    rv_mutex_unlock(&c->mu);
     return n;
 }
 
-void sc_cache_drain(sc_tilecache *c)
+void rv_cache_drain(rv_tilecache *c)
 {
-    sc_mutex_lock(&c->mu);
-    while (c->loading > 0) sc_cond_wait(&c->done_cv, &c->mu);
-    sc_mutex_unlock(&c->mu);
+    rv_mutex_lock(&c->mu);
+    while (c->loading > 0) rv_cond_wait(&c->done_cv, &c->mu);
+    rv_mutex_unlock(&c->mu);
 }
 
-void sc_cache_get_stats(sc_tilecache *c, sc_cache_stats *out)
+void rv_cache_get_stats(rv_tilecache *c, rv_cache_stats *out)
 {
-    sc_mutex_lock(&c->mu);
+    rv_mutex_lock(&c->mu);
     *out = c->stats;
     out->resident = c->used;
     out->capacity = c->capacity;
     out->loading = c->loading;
     out->bytes = (size_t)c->used * (size_t)c->tile_len * sizeof(float);
-    sc_mutex_unlock(&c->mu);
+    rv_mutex_unlock(&c->mu);
 }
 
-void sc_cache_reset_stats(sc_tilecache *c)
+void rv_cache_reset_stats(rv_tilecache *c)
 {
-    sc_mutex_lock(&c->mu);
+    rv_mutex_lock(&c->mu);
     c->stats.hits = c->stats.misses = c->stats.evictions = 0;
     c->stats.failed = 0;
-    sc_mutex_unlock(&c->mu);
+    rv_mutex_unlock(&c->mu);
 }

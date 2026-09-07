@@ -39,7 +39,7 @@
 #define UPPER_HALF "\xe2\x96\x80"   /* U+2580 */
 
 typedef struct {
-    sc_gfx base;
+    rv_gfx base;
     int    sub_w, sub_h;        /* pixels per cell */
     char   glyph[64][5];        /* one per bit pattern, NUL-terminated UTF-8 */
 } text_gfx;
@@ -139,7 +139,7 @@ static void build_sextants(char glyph[64][5])
 
 /* ------------------------------------------------------------- geometry */
 
-static void text_viewport(sc_gfx *g, int cols, int rows, int *w, int *h)
+static void text_viewport(rv_gfx *g, int cols, int rows, int *w, int *h)
 {
     text_gfx *t = (text_gfx *)g;
     *w = cols * t->sub_w;
@@ -166,40 +166,40 @@ typedef struct { int key; } rgbv;
    the terminal takes twenty-four bits, the palette index otherwise. */
 static int colour_key(const uint8_t *c)
 {
-    if (sc_term_colors() == SC_COLOR_TRUE)
+    if (rv_term_colors() == RV_COLOR_TRUE)
         return ((int)c[0] << 16) | ((int)c[1] << 8) | (int)c[2];
-    return 0x1000000 | sc_term_color_index(c);
+    return 0x1000000 | rv_term_color_index(c);
 }
 
-static void set_fg(sc_buf *out, rgbv *last, const uint8_t *c)
+static void set_fg(rv_buf *out, rgbv *last, const uint8_t *c)
 {
     int k = colour_key(c);
     if (k == last->key) return;
-    sc_term_put_fg(out, c);
+    rv_term_put_fg(out, c);
     last->key = k;
 }
 
-static void set_bg(sc_buf *out, rgbv *last, const uint8_t *c)
+static void set_bg(rv_buf *out, rgbv *last, const uint8_t *c)
 {
     int k = colour_key(c);
     if (k == last->key) return;
-    sc_term_put_bg(out, c);
+    rv_term_put_bg(out, c);
     last->key = k;
 }
 
-static void half_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb, int w, int h)
+static void half_draw(rv_gfx *g, rv_buf *out, const uint8_t *rgb, int w, int h)
 {
     int rows = h / 2;
     rgbv fg, bg;
 
-    SC_UNUSED(g);
-    sc_buf_reserve(out, (size_t)w * rows * 40 + 64);
+    RV_UNUSED(g);
+    rv_buf_reserve(out, (size_t)w * rows * 40 + 64);
 
     for (int y = 0; y < rows; y++) {
         const uint8_t *top = rgb + (size_t)(2 * y) * w * 3;
         const uint8_t *bot = rgb + (size_t)(2 * y + 1) * w * 3;
 
-        sc_buf_printf(out, "\x1b[%d;1H", y + 1);
+        rv_buf_printf(out, "\x1b[%d;1H", y + 1);
         fg.key = bg.key = -1;    /* no colour has been emitted on this row */
 
         for (int x = 0; x < w; x++) {
@@ -224,14 +224,14 @@ static void half_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb, int w, int h)
                one is most of a survey's margin and all of its background. */
             if (t[0] == b[0] && t[1] == b[1] && t[2] == b[2]) {
                 set_bg(out, &bg, b);
-                sc_buf_puts(out, " ");
+                rv_buf_puts(out, " ");
                 continue;
             }
             set_fg(out, &fg, t);
             set_bg(out, &bg, b);
-            sc_buf_puts(out, UPPER_HALF);
+            rv_buf_puts(out, UPPER_HALF);
         }
-        sc_buf_puts(out, "\x1b[0m");
+        rv_buf_puts(out, "\x1b[0m");
     }
 }
 
@@ -395,7 +395,7 @@ static int split_cell(const uint8_t *px[6], int n,
 
 /* One path for both mosaic grids: all that differs is how many subpixels a
    cell holds and which glyph table names the shapes. */
-static void mosaic_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb,
+static void mosaic_draw(rv_gfx *g, rv_buf *out, const uint8_t *rgb,
                         int w, int h)
 {
     text_gfx *t = (text_gfx *)g;
@@ -404,10 +404,10 @@ static void mosaic_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb,
     int cols = w / sw, rows = h / sh;
     rgbv fg, bg;
 
-    sc_buf_reserve(out, (size_t)cols * rows * 24 + 64);
+    rv_buf_reserve(out, (size_t)cols * rows * 24 + 64);
 
     for (int cy = 0; cy < rows; cy++) {
-        sc_buf_printf(out, "[%d;1H", cy + 1);
+        rv_buf_printf(out, "[%d;1H", cy + 1);
         fg.key = bg.key = -1;    /* no colour has been emitted on this row */
 
         for (int cx = 0; cx < cols; cx++) {
@@ -440,25 +440,25 @@ static void mosaic_draw(sc_gfx *g, sc_buf *out, const uint8_t *rgb,
                split_cell rather than a case that happens. */
             if (mask != 0)    set_fg(out, &fg, fc);
             if (mask != full) set_bg(out, &bg, bc);
-            sc_buf_puts(out, t->glyph[mask]);
+            rv_buf_puts(out, t->glyph[mask]);
         }
-        sc_buf_puts(out, "[0m");
+        rv_buf_puts(out, "[0m");
     }
 }
 
 /* ---------------------------------------------------------------- common */
 
-static void text_clear(sc_gfx *g, sc_buf *out)
+static void text_clear(rv_gfx *g, rv_buf *out)
 {
-    SC_UNUSED(g);
-    sc_buf_puts(out, "\x1b[0m\x1b[2J");
+    RV_UNUSED(g);
+    rv_buf_puts(out, "\x1b[0m\x1b[2J");
 }
 
-static void text_destroy(sc_gfx *g) { free(g); }
+static void text_destroy(rv_gfx *g) { free(g); }
 
 static text_gfx *text_create(const char *name, int sub_w, int sub_h)
 {
-    text_gfx *t = sc_xcalloc(1, sizeof *t);
+    text_gfx *t = rv_xcalloc(1, sizeof *t);
 
     t->base.name = name;
     t->base.viewport = text_viewport;
@@ -472,14 +472,14 @@ static text_gfx *text_create(const char *name, int sub_w, int sub_h)
     return t;
 }
 
-sc_gfx *sc_gfx_ansi_create(void)
+rv_gfx *rv_gfx_ansi_create(void)
 {
     text_gfx *t = text_create("ansi", 1, 2);
     t->base.draw = half_draw;
     return &t->base;
 }
 
-sc_gfx *sc_gfx_quadrant_create(void)
+rv_gfx *rv_gfx_quadrant_create(void)
 {
     text_gfx *t = text_create("quadrant", 2, 2);
     t->base.draw = mosaic_draw;
@@ -487,7 +487,7 @@ sc_gfx *sc_gfx_quadrant_create(void)
     return &t->base;
 }
 
-sc_gfx *sc_gfx_sextant_create(void)
+rv_gfx *rv_gfx_sextant_create(void)
 {
     text_gfx *t = text_create("sextant", 2, 3);
     t->base.draw = mosaic_draw;

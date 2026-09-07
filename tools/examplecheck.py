@@ -79,7 +79,9 @@ sources = [("the manual", manual.stdout.splitlines())]
 if os.path.exists("README.md"):
     with io.open("README.md", encoding="utf-8") as f:
         # A shell prompt is how README spells a command; strip it.
-        sources.append(("README", [re.sub(r"^\s*\$ ", "", ln)
+        # The indent is kept: it is what tells an example from a sentence
+        # that begins with the program's name.  See check().
+        sources.append(("README", [re.sub(r"^(\s*)\$ ", r"", ln)
                                    for ln in f.read().splitlines()]))
 
 
@@ -110,8 +112,33 @@ def check(lines, tmp, seen):
     """Runs the examples in `lines`.  Returns (ran, skipped, failed)."""
     ran = skipped = bad = compared = answered = 0
 
+    # An example is indented; a sentence is not.
+    #
+    # This used to be "a line that starts with rv", which was safe for as
+    # long as no sentence did.  The project was renamed from scintilla to rv
+    # on 7 September 2026, and three sentences in the manual immediately did
+    # -- "rv shows one 2D scientific raster at a time", "rv is a viewer",
+    # and the banner "rv -- a terminal raster viewer" -- so this tool tried
+    # to run them and reported "cannot open shows: no such file" as a broken
+    # example.
+    #
+    # Measured rather than assumed: in `rv --help all` every example sits at
+    # column 6 and every line of prose at column 2, and in README every
+    # example sits at column 4 and no prose is indented at all.  Four is the
+    # cut, and the eight lines it now skips are the shell banner and its
+    # `rv --help TOPIC` notation, none of which is an example.
+    #
+    # This is the trade readmecheck.py refuses to make in the other
+    # direction, and it comes out the other way here for a reason worth
+    # writing down: there the rule that would have caught one defect
+    # reported six correct lines as wrong, and here the rule keeps every
+    # example it had and drops only prose.
+    INDENT = 4
+
     for idx, line in enumerate(lines):
         s = line.strip()
+        if len(line) - len(line.lstrip()) < INDENT:
+            continue
         if not s.startswith("rv ") and s != "rv":
             continue
         # Both sources set a trailing comment two or more spaces away.
@@ -274,7 +301,7 @@ def command_examples():
     """
     with io.open(os.path.join("src", "app", "help.c"), encoding="utf-8") as f:
         text = f.read()
-    start = text.index("static const sc_cmd_doc CMDS[] = {")
+    start = text.index("static const rv_cmd_doc CMDS[] = {")
     table = text[start:text.index("\n};", start)]
     table = re.sub(r"/\*.*?\*/", "", table, flags=re.S)
     out = []

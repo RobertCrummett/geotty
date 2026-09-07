@@ -12,12 +12,12 @@ MUTATIONS = [
     # ternary, stacked and difference paths too, and a mutation has to
     # name exactly one place.
     ('the border drawn whatever the switch says',
-     '    if (a->border && !sc_raster_vector(a->raster))\n'
-     '        sc_render_outline(&a->img, EDGE_RGB);',
-     '    if (!sc_raster_vector(a->raster))\n'
-     '        sc_render_outline(&a->img, EDGE_RGB);'),
+     '    if (a->border && !rv_raster_vector(a->raster))\n'
+     '        rv_render_outline(&a->img, EDGE_RGB);',
+     '    if (!rv_raster_vector(a->raster))\n'
+     '        rv_render_outline(&a->img, EDGE_RGB);'),
 
     ('points and lines outlined too, so every line is drawn twice',
-     '    if (a->border && !sc_raster_vector(a->raster))',
+     '    if (a->border && !rv_raster_vector(a->raster))',
      '    if (a->border)'),
 ]

@@ -31,15 +31,15 @@ MUTATIONS = [
      "            int n = ternary_region_range(a, ch == 'A');"),
 
     ('the box read in the current channel\'s samples in every file',
-     '        sc_gt_apply(&inv, gx0, gy0, &ax, &ay);\n'
-     '        sc_gt_apply(&inv, gx1, gy1, &bx, &by);',
+     '        rv_gt_apply(&inv, gx0, gy0, &ax, &ay);\n'
+     '        rv_gt_apply(&inv, gx1, gy1, &bx, &by);',
      '        ax = x0; ay = y0; bx = x1; by = y1;'),
 
     ('one channel measured three times',
-     '        if (!sc_render_stats(d->cache, d->raster,\n'
-     '                             sc_view_level(&v, d->raster->nlevels),',
-     '        if (!sc_render_stats(a->cache, a->raster,\n'
-     '                             sc_view_level(&v, d->raster->nlevels),'),
+     '        if (!rv_render_stats(d->cache, d->raster,\n'
+     '                             rv_view_level(&v, d->raster->nlevels),',
+     '        if (!rv_render_stats(a->cache, a->raster,\n'
+     '                             rv_view_level(&v, d->raster->nlevels),'),
 
     ('A given the same answer as a, so the box has one range and not two',
      '        d->vmin = full ? st.min : st.lo;\n'

@@ -82,7 +82,7 @@ MUTATIONS = [
     # geophysicist types "stretching" and "contouring" before either
     # bare word, and both found nothing at all.
     ('the gerunds left out, so stretching finds nothing',
-     '    for (k = 0; !also && k < SC_NSTEMS; k++) {',
+     '    for (k = 0; !also && k < RV_NSTEMS; k++) {',
      '    for (k = 0; !also && k < 1; k++) {'),
 
     # The stem quoted back without being a word.  cmd_matches takes a
@@ -124,7 +124,7 @@ MUTATIONS = [
     # dummy, and learns nothing about what to type next time.
     ('the substitution made without saying so',
      '''    if (also && matched)
-        sc_buf_printf(out, "  \\"%s\\" is not a word this manual uses -- "
+        rv_buf_printf(out, "  \\"%s\\" is not a word this manual uses -- "
                            "\\"%s\\" is, in %d topic%s\\n\\n",
                       word, also, matched, matched == 1 ? "" : "s");
     else if (also)''',

@@ -17,7 +17,7 @@
  * trigonometric calls for every one of a million pixels, all of them
  * answering the same question.  Measured -- see the note in the roadmap --
  * hoisting it took a 1200x800 frame from 20.4 ms to 6.3. */
-static void light_vector(const sc_light *L, double *lx, double *ly,
+static void light_vector(const rv_light *L, double *lx, double *ly,
                          double *lz)
 {
     const double alt = L->altitude * DEG, az = L->azimuth * DEG;
@@ -41,24 +41,24 @@ static double shade_with(double lx, double ly, double lz, double z,
     return s > 1.0 ? 1.0 : s;
 }
 
-void sc_hillshade_geometry(sc_light *L, const sc_geotransform *gt,
-                           const char *crs, const sc_view *v, int level,
+void rv_hillshade_geometry(rv_light *L, const rv_geotransform *gt,
+                           const char *crs, const rv_view *v, int level,
                            char *unit, int unitsz)
 {
-    double px = sc_gt_pixel_width(gt), py = sc_gt_pixel_height(gt);
+    double px = rv_gt_pixel_width(gt), py = rv_gt_pixel_height(gt);
     double sx = gt->a[1] < 0 ? -1.0 : 1.0;
     double sy = gt->a[5] < 0 ? -1.0 : 1.0;
 
-    if (sc_gt_is_identity(gt)) {
+    if (rv_gt_is_identity(gt)) {
         px = py = 1.0;
         sx =  1.0;
         sy = -1.0;                       /* up the screen, for want of north */
         snprintf(unit, (size_t)unitsz, "per sample");
-    } else if (sc_crs_is_geographic(crs)) {
+    } else if (rv_crs_is_geographic(crs)) {
         const double M = 111194.92664455873;   /* 6371008.8 m * pi / 180 */
         double wx, wy, c;
 
-        sc_gt_apply(gt, v->cx, v->cy, &wx, &wy);
+        rv_gt_apply(gt, v->cx, v->cy, &wx, &wy);
         if (!(wy > -90.0 && wy < 90.0)) wy = 0.0;
         c = cos(wy * DEG);
         if (c < 0.01) c = 0.01;              /* within a degree of a pole */
@@ -71,7 +71,7 @@ void sc_hillshade_geometry(sc_light *L, const sc_geotransform *gt,
     }
 
     L->east_per_col  = sx * px * v->scale;
-    L->north_per_row = sy * py * sc_view_scale_y(v);
+    L->north_per_row = sy * py * rv_view_scale_y(v);
 }
 
 /* The pixel carrying the sample `away` samples along from the one pixel `i`
@@ -102,7 +102,7 @@ static int neighbour_pixel(double origin, double step, int i, int away)
     int    n;
 
     if (!(step > 0.0)) return i + away;
-    centre = (double)(sc_render_sample_at(origin, step, i) + away) + 0.5;
+    centre = (double)(rv_render_sample_at(origin, step, i) + away) + 0.5;
     n = (int)floor((centre - origin) / step);
     if (away > 0 && n < i + 1) n = i + 1;
     return n;
@@ -155,7 +155,7 @@ static tap tap_at(double origin, double step, int i, int n)
  * pixel, and the shading fans out inside the last sample instead of stopping
  * with it. */
 static int grad_at(const float *v, int w, int h, int x, int y,
-                   const tap *tx, const tap *ty, const sc_light *L,
+                   const tap *tx, const tap *ty, const rv_light *L,
                    double *dz_deast, double *dz_dnorth)
 {
     double c, dcol, drow;
@@ -193,7 +193,7 @@ static int grad_at(const float *v, int w, int h, int x, int y,
     return 1;
 }
 
-double sc_hillshade(const sc_light *L, double dz_deast, double dz_dnorth)
+double rv_hillshade(const rv_light *L, double dz_deast, double dz_dnorth)
 {
     double lx, ly, lz;
 
@@ -201,8 +201,8 @@ double sc_hillshade(const sc_light *L, double dz_deast, double dz_dnorth)
     return shade_with(lx, ly, lz, L->z, dz_deast, dz_dnorth);
 }
 
-int sc_hillshade_grad(const float *v, int w, int h, int x, int y,
-                      const sc_lattice *lat, const sc_light *L,
+int rv_hillshade_grad(const float *v, int w, int h, int x, int y,
+                      const rv_lattice *lat, const rv_light *L,
                       double *dz_deast, double *dz_dnorth)
 {
     tap tx, ty;
@@ -213,8 +213,8 @@ int sc_hillshade_grad(const float *v, int w, int h, int x, int y,
     return grad_at(v, w, h, x, y, &tx, &ty, L, dz_deast, dz_dnorth);
 }
 
-void sc_hillshade_buffer(float *out, const float *v, int w, int h,
-                         const sc_lattice *lat, const sc_light *L)
+void rv_hillshade_buffer(float *out, const float *v, int w, int h,
+                         const rv_lattice *lat, const rv_light *L)
 {
     double lx, ly, lz;
     tap   *tx;
@@ -224,7 +224,7 @@ void sc_hillshade_buffer(float *out, const float *v, int w, int h,
     light_vector(L, &lx, &ly, &lz);
     /* The column taps once for the frame; the row's are one question a row
        and are not worth a second table. */
-    tx = (tap *)sc_xmalloc((size_t)w * sizeof *tx);
+    tx = (tap *)rv_xmalloc((size_t)w * sizeof *tx);
     for (x = 0; x < w; x++) tx[x] = tap_at(lat->ox, lat->step_x, x, w);
 
     for (y = 0; y < h; y++) {
@@ -249,8 +249,8 @@ static int cmp_double(const void *a, const void *b)
     return x < y ? -1 : x > y ? 1 : 0;
 }
 
-double sc_hillshade_auto_z(const float *v, int w, int h,
-                           const sc_lattice *lat, const sc_light *L,
+double rv_hillshade_auto_z(const float *v, int w, int h,
+                           const rv_lattice *lat, const rv_light *L,
                            double pct)
 {
     enum { N = 128 };
@@ -267,7 +267,7 @@ double sc_hillshade_auto_z(const float *v, int w, int h,
             int x = (int)((i + 0.5) * w / N);
             double ge, gn;
 
-            if (!sc_hillshade_grad(v, w, h, x, y, lat, L, &ge, &gn)) continue;
+            if (!rv_hillshade_grad(v, w, h, x, y, lat, L, &ge, &gn)) continue;
             g[n++] = sqrt(ge * ge + gn * gn);
         }
     }
@@ -287,7 +287,7 @@ double sc_hillshade_auto_z(const float *v, int w, int h,
     return 1.0 / g[k];            /* that gradient becomes a 45-degree slope */
 }
 
-void sc_hillshade_blend(sc_image *img, const float *shade)
+void rv_hillshade_blend(rv_image *img, const float *shade)
 {
     size_t i, n = (size_t)img->w * img->h;
 
@@ -301,7 +301,7 @@ void sc_hillshade_blend(sc_image *img, const float *shade)
     }
 }
 
-void sc_hillshade_grey(sc_image *img, const float *shade)
+void rv_hillshade_grey(rv_image *img, const float *shade)
 {
     size_t i, n = (size_t)img->w * img->h;
 

@@ -57,7 +57,7 @@ MUTATIONS = [
      '    a->help_top = a->help_cur;'),
 
     ('the cursor unbounded, so G walks past the end of the text',
-     '    a->help_cur = SC_CLAMP(a->help_cur, 0, last_line);',
+     '    a->help_cur = RV_CLAMP(a->help_cur, 0, last_line);',
      '    ;'),
 
     ('a selection that only runs forwards',
@@ -98,9 +98,9 @@ MUTATIONS = [
      '            a->help_linewise = 0;\n'
      '            status(a, "selection cleared");\n'
      '        } else {\n'
-     '            a->panel = SC_PANEL_NONE;\n'
+     '            a->panel = RV_PANEL_NONE;\n'
      '        }',
-     '        a->panel = SC_PANEL_NONE;'),
+     '        a->panel = RV_PANEL_NONE;'),
 
     ('a fresh panel keeping the cursor the last one left behind',
      '    a->help_cur = a->help_top;\n'

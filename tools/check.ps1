@@ -7,7 +7,12 @@
 #
 #   1. the build, under MSVC and gcc if gcc is there
 #   2. the test suite, under each build
-#   3. examplecheck.py -- every command line the manual and README print
+#   3. the fixtures under data\, which five of the checks below open and
+#      none of them generates -- named once, ahead of all five, because in
+#      a fresh clone each of them failed differently and one of them
+#      reported "0 colormaps, 0 in the manual", which is the right verdict
+#      from no evidence pointing at entirely the wrong file
+#      examplecheck.py -- every command line the manual and README print
 #      readmecheck.py  -- every command, option and backend the README names
 #                        is one the program has, spelt the way it spells it
 #   4. refcheck.py     -- every `:h TOPIC` the manual points at is a topic
@@ -151,16 +156,16 @@ Step "tests (msvc)" {
 # A whole suite that is never called.
 #
 # tests.exe reports what it ran, and there is nothing in "0 failures" to say
-# that a file was left out -- add tests/test_foo.c, declare sc_tests_foo, and
+# that a file was left out -- add tests/test_foo.c, declare rv_tests_foo, and
 # forget the one line in test_main.c, and it never runs.  The count would fall
 # and no one reads a six-digit number closely enough to see it.
 #
 # Two greps and a set comparison, which is exact: no pattern to go stale, and
 # the answer is a name rather than a judgement.
 Step "every test suite is actually called" {
-    $decl = (Select-String -Path tests\test.h -Pattern 'sc_tests_\w+' -AllMatches).
+    $decl = (Select-String -Path tests\test.h -Pattern 'rv_tests_\w+' -AllMatches).
             Matches.Value | Sort-Object -Unique
-    $call = (Select-String -Path tests\test_main.c -Pattern 'sc_tests_\w+' -AllMatches).
+    $call = (Select-String -Path tests\test_main.c -Pattern 'rv_tests_\w+' -AllMatches).
             Matches.Value | Sort-Object -Unique
     $missing = $decl | Where-Object { $call -notcontains $_ }
     foreach ($m in $missing) {
@@ -275,7 +280,7 @@ Step "the manual and the command table agree" {
     # keystrokes -- a checker whose inputs are wrong is worse than none,
     # because it fails loudly at something that is not a fault.
     $src = Get-Content -Raw src\app\help.c
-    $i = $src.IndexOf('static const sc_cmd_doc CMDS[] = {')
+    $i = $src.IndexOf('static const rv_cmd_doc CMDS[] = {')
     $j = if ($i -ge 0) { $src.IndexOf("`n};", $i) } else { -1 }
     if ($i -lt 0 -or $j -lt 0) {
         Write-Host "   cannot find the CMDS table in help.c" -ForegroundColor Red
@@ -401,7 +406,7 @@ Step "every help topic fits the window" {
     # example or a table, laid out by hand.  A short line is ragged only if
     # the paragraph goes on -- one at the end is where the sentence stopped.
     # And a third thing the same walk can see for nothing.  A topic body is a
-    # *value*, not a format: sc_help_render prints it with "%.*s".  So a
+    # *value*, not a format: rv_help_render prints it with "%.*s".  So a
     # doubled percent written out of printf habit reaches the reader as two
     # characters.  Three had, and one of them was a table transcribing what
     # :ls prints -- the program showing `%` against the current buffer and
@@ -432,7 +437,7 @@ Step "every help topic fits the window" {
 
     # The colouring itself is NOT checked here, and the reason is worth
     # writing down so the next person does not spend the afternoon I did.
-    # sc_help_write_line copies each line out in pieces and a run-joining rule
+    # rv_help_write_line copies each line out in pieces and a run-joining rule
     # decides where the pieces end, so an off-by-one drops a character -- the
     # invariant being that the coloured render, escapes stripped, is the plain
     # render.  PowerShell removes ANSI from a native program's captured
@@ -470,7 +475,7 @@ Step "every help topic fits the window" {
 # must name.
 Step "every format the code reads is in the manual" {
     $src = Get-Content -Raw src\data\raster.c
-    $names = @([regex]::Matches($src, 'sc_([a-z0-9]+)_open\(path') |
+    $names = @([regex]::Matches($src, 'rv_([a-z0-9]+)_open\(path') |
               ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
     $topic = ((& build\rv.exe --help formats) -join " ")
     $missing = @($names | Where-Object { $topic -notmatch [regex]::Escape($_) })
@@ -576,7 +581,7 @@ Step "exit statuses and options" {
 # PNG with a stored stream -- a different encoder, and the one that decides
 # what actually appears on screen.
 Step "the frame a terminal is handed" {
-    $png = Join-Path $env:TEMP "scintilla-frame.png"
+    $png = Join-Path $env:TEMP "rv-frame.png"
     & .\build\rvbench.exe --frames 1 --size 400x300 --png $png data\survey.rvr > $null 2>&1
     if ($LASTEXITCODE -ne 0) { return $false }
     $out = & python tools\pngcheck.py $png 2>&1
@@ -587,7 +592,7 @@ Step "the frame a terminal is handed" {
 }
 
 Step "a PNG read back by zlib" {
-    $png = Join-Path $env:TEMP "scintilla-check.png"
+    $png = Join-Path $env:TEMP "rv-check.png"
     & .\build\rv.exe --render $png --size 400x300 data\survey.rvr > $null 2>&1
     if ($LASTEXITCODE -ne 0) { return $false }
     $out = & python tools\pngcheck.py $png 2>&1

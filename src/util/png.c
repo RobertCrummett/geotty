@@ -33,7 +33,7 @@
  * small (util/deflate.c), not to be quick.
  *
  * Bytes still matter, though, because the terminal has to read them: see
- * sc_png_encode_paletted, which sends a byte a pixel and a table of colours
+ * rv_png_encode_paletted, which sends a byte a pixel and a table of colours
  * instead of three bytes a pixel, for a third of the payload at about the
  * same price.  That is not compression -- it is not sending what was never
  * there.
@@ -130,22 +130,22 @@ static uint32_t crc32_of(const uint8_t *p, size_t n, uint32_t c)
     return c;
 }
 
-static void put_be32(sc_buf *b, uint32_t v)
+static void put_be32(rv_buf *b, uint32_t v)
 {
     uint8_t t[4] = { (uint8_t)(v >> 24), (uint8_t)(v >> 16),
                      (uint8_t)(v >> 8),  (uint8_t)v };
-    sc_buf_append(b, t, 4);
+    rv_buf_append(b, t, 4);
 }
 
 /* A chunk is length, type, data, then the CRC of type and data together. */
-static void put_chunk(sc_buf *b, const char *type,
+static void put_chunk(rv_buf *b, const char *type,
                       const uint8_t *data, size_t n)
 {
     uint32_t c;
 
     put_be32(b, (uint32_t)n);
-    sc_buf_append(b, type, 4);
-    if (n) sc_buf_append(b, data, n);
+    rv_buf_append(b, type, 4);
+    if (n) rv_buf_append(b, data, n);
     c = crc32_of((const uint8_t *)type, 4, 0xffffffffu);
     if (n) c = crc32_of(data, n, c);
     put_be32(b, c ^ 0xffffffffu);
@@ -182,12 +182,12 @@ static void adler_update(uint32_t *pa, uint32_t *pb, const uint8_t *p, size_t n)
  *
    Three copies of these fourteen lines used to sit at the top of the three
    encoders, differing in that one byte. */
-static void png_open(sc_buf *out, int w, int h, int colour)
+static void png_open(rv_buf *out, int w, int h, int colour)
 {
     static const uint8_t SIG[8] = { 137, 80, 78, 71, 13, 10, 26, 10 };
     uint8_t ihdr[13];
 
-    sc_buf_append(out, SIG, sizeof SIG);
+    rv_buf_append(out, SIG, sizeof SIG);
     ihdr[0] = (uint8_t)(w >> 24); ihdr[1] = (uint8_t)(w >> 16);
     ihdr[2] = (uint8_t)(w >> 8);  ihdr[3] = (uint8_t)w;
     ihdr[4] = (uint8_t)(h >> 24); ihdr[5] = (uint8_t)(h >> 16);
@@ -210,11 +210,11 @@ static void png_open(sc_buf *out, int w, int h, int colour)
    is why this is one function rather than the two near-identical copies it
    replaces; they differed only in how wide a row is, three bytes a pixel for
    truecolour against one for an index. */
-static void put_stored_idat(sc_buf *out, const uint8_t *src, size_t row, int h)
+static void put_stored_idat(rv_buf *out, const uint8_t *src, size_t row, int h)
 {
     static const uint8_t FILTER_NONE = 0;
     const size_t raw = (row + 1) * (size_t)h;     /* a filter byte per row */
-    uint8_t *idat = sc_xmalloc(2 + raw + (raw / STORED_MAX + 1) * 5 + 4);
+    uint8_t *idat = rv_xmalloc(2 + raw + (raw / STORED_MAX + 1) * 5 + 4);
     size_t   ip = 0, left = raw, col = 0;
     int      y = 0, need_filter = 1;
     uint32_t a = 1, b = 0;
@@ -266,7 +266,7 @@ static void put_stored_idat(sc_buf *out, const uint8_t *src, size_t row, int h)
     free(idat);
 }
 
-void sc_png_encode(sc_buf *out, const uint8_t *rgb, int w, int h)
+void rv_png_encode(rv_buf *out, const uint8_t *rgb, int w, int h)
 {
     if (w <= 0 || h <= 0) return;
     png_open(out, w, h, 2);
@@ -274,11 +274,11 @@ void sc_png_encode(sc_buf *out, const uint8_t *rgb, int w, int h)
     put_chunk(out, "IEND", NULL, 0);
 }
 
-void sc_png_encode_compressed(sc_buf *out, const uint8_t *rgb, int w, int h)
+void rv_png_encode_compressed(rv_buf *out, const uint8_t *rgb, int w, int h)
 {
     const size_t row = (size_t)w * 3;
     uint8_t *filtered;
-    sc_buf   z;
+    rv_buf   z;
     int      y;
 
     if (w <= 0 || h <= 0) return;
@@ -288,7 +288,7 @@ void sc_png_encode_compressed(sc_buf *out, const uint8_t *rgb, int w, int h)
        same channel of the pixel to its left.  It costs one pass and turns a
        smooth image into mostly small numbers, which is most of what a simple
        compressor can take advantage of. */
-    filtered = sc_xmalloc((row + 1) * (size_t)h);
+    filtered = rv_xmalloc((row + 1) * (size_t)h);
     for (y = 0; y < h; y++) {
         uint8_t       *d = filtered + (row + 1) * (size_t)y;
         const uint8_t *s2 = rgb + row * (size_t)y;
@@ -300,10 +300,10 @@ void sc_png_encode_compressed(sc_buf *out, const uint8_t *rgb, int w, int h)
     }
 
     memset(&z, 0, sizeof z);
-    sc_buf_reserve(&z, sc_deflate_bound((row + 1) * (size_t)h));
-    sc_deflate_zlib(&z, filtered, (row + 1) * (size_t)h);
+    rv_buf_reserve(&z, rv_deflate_bound((row + 1) * (size_t)h));
+    rv_deflate_zlib(&z, filtered, (row + 1) * (size_t)h);
     put_chunk(out, "IDAT", (const uint8_t *)z.data, z.len);
-    sc_buf_free(&z);
+    rv_buf_free(&z);
     free(filtered);
 
     put_chunk(out, "IEND", NULL, 0);
@@ -321,7 +321,7 @@ void sc_png_encode_compressed(sc_buf *out, const uint8_t *rgb, int w, int h)
  * bytes of key, a multiply, and linear probing in a table that fits in L1. */
 #define PAL_HASH 1024u          /* power of two, comfortably over 256 */
 
-int sc_png_encode_paletted(sc_buf *out, const uint8_t *rgb, int w, int h)
+int rv_png_encode_paletted(rv_buf *out, const uint8_t *rgb, int w, int h)
 {
     const size_t npx = (size_t)w * (size_t)h;
     uint32_t hash[PAL_HASH];
@@ -333,7 +333,7 @@ int sc_png_encode_paletted(sc_buf *out, const uint8_t *rgb, int w, int h)
 
     if (w <= 0 || h <= 0) return -1;
 
-    idx = sc_xmalloc(npx);
+    idx = rv_xmalloc(npx);
     memset(hash, 0, sizeof hash);
 
     for (i = 0; i < npx; i++) {
@@ -366,14 +366,14 @@ int sc_png_encode_paletted(sc_buf *out, const uint8_t *rgb, int w, int h)
     return 0;
 }
 
-size_t sc_png_paletted_size(int w, int h)
+size_t rv_png_paletted_size(int w, int h)
 {
     size_t raw = ((size_t)w + 1) * (size_t)h;
     return 8 + 25 + (12 + 256 * 3) + 12 + 12 + 2 + 4 +
            raw + (raw / STORED_MAX + 1) * 5;
 }
 
-size_t sc_png_size(int w, int h)
+size_t rv_png_size(int w, int h)
 {
     size_t raw = ((size_t)w * 3 + 1) * (size_t)h;
     return 8 + 25 + 12 + 12 + 2 + 4 + raw + (raw / STORED_MAX + 1) * 5;

@@ -85,7 +85,7 @@ static int is_path_type(int t)
            t == SHP_POLYGON  || t == SHP_POLYGONZ  || t == SHP_POLYGONM;
 }
 
-int sc_shp_looks_like(const uint8_t *m, size_t n)
+int rv_shp_looks_like(const uint8_t *m, size_t n)
 {
     return n >= 32 && be32(m) == SHP_MAGIC && le32(m + 28) == 1000;
 }
@@ -96,7 +96,7 @@ int sc_shp_looks_like(const uint8_t *m, size_t n)
 static uint8_t *slurp_beside(const char *path, const char *ext, int64_t *len)
 {
     char     name[1024];
-    sc_file *f;
+    rv_file *f;
     uint8_t *buf;
     int64_t  size;
     size_t   i, dot = 0;
@@ -108,7 +108,7 @@ static uint8_t *slurp_beside(const char *path, const char *ext, int64_t *len)
     if (!dot || dot + 5 >= sizeof name) return NULL;
     memcpy(name + dot, ext, 5);
 
-    f = sc_file_open_read(name);
+    f = rv_file_open_read(name);
     if (!f) {
         /* Shapefiles come off systems that do not agree about case, and a
            .SHP is routinely delivered beside a .DBF. */
@@ -116,19 +116,19 @@ static uint8_t *slurp_beside(const char *path, const char *ext, int64_t *len)
         snprintf(up, sizeof up, "%s", name);
         for (i = dot; up[i]; i++)
             up[i] = (char)(up[i] >= 'a' && up[i] <= 'z' ? up[i] - 32 : up[i]);
-        f = sc_file_open_read(up);
+        f = rv_file_open_read(up);
         if (!f) return NULL;
     }
-    size = sc_file_size(f);
-    if (size <= 0 || size > 256 * 1024 * 1024) { sc_file_close(f); return NULL; }
-    buf = sc_xmalloc((size_t)size + 1);
-    if (sc_file_pread(f, buf, (size_t)size, 0) != 0) {
+    size = rv_file_size(f);
+    if (size <= 0 || size > 256 * 1024 * 1024) { rv_file_close(f); return NULL; }
+    buf = rv_xmalloc((size_t)size + 1);
+    if (rv_file_pread(f, buf, (size_t)size, 0) != 0) {
         free(buf);
-        sc_file_close(f);
+        rv_file_close(f);
         return NULL;
     }
     buf[size] = 0;
-    sc_file_close(f);
+    rv_file_close(f);
     *len = size;
     return buf;
 }
@@ -136,7 +136,7 @@ static uint8_t *slurp_beside(const char *path, const char *ext, int64_t *len)
 /* --------------------------------------------------------------- the dbf */
 
 typedef struct {
-    char   name[SC_VEC_NAMELEN];
+    char   name[RV_VEC_NAMELEN];
     int    off, len;
     int    numeric;
 } dbf_field;
@@ -146,7 +146,7 @@ typedef struct {
     int64_t    size;
     int32_t    nrec;
     int        hlen, rlen;
-    dbf_field  f[SC_VEC_MAXFIELDS];
+    dbf_field  f[RV_VEC_MAXFIELDS];
     int        nf;          /* numeric fields only */
     /* The table is shorter than its own header says.  Every field of every
        record past the cut reads as no value, which is right -- the value is
@@ -192,11 +192,11 @@ static int dbf_load(const char *path, dbf *d)
         nm[11] = 0;
         for (k = 10; k >= 0 && (nm[k] == ' ' || nm[k] == 0); k--) nm[k] = 0;
 
-        if ((type == 'N' || type == 'F') && d->nf < SC_VEC_MAXFIELDS) {
+        if ((type == 'N' || type == 'F') && d->nf < RV_VEC_MAXFIELDS) {
             /* A .dbf field name is eleven bytes and the spec says
                ASCII, but nothing enforces that and this is where a name
                from a file becomes a name on the screen. */
-            sc_utf8_copy(d->f[d->nf].name, SC_VEC_NAMELEN, nm, strlen(nm));
+            rv_utf8_copy(d->f[d->nf].name, RV_VEC_NAMELEN, nm, strlen(nm));
             d->f[d->nf].off = off;
             d->f[d->nf].len = len;
             d->f[d->nf].numeric = 1;
@@ -234,7 +234,7 @@ static double dbf_value(const dbf *d, int32_t rec, int fi)
 
 /* -------------------------------------------------------------- the prj */
 
-static void read_prj(const char *path, sc_vector *v)
+static void read_prj(const char *path, rv_vector *v)
 {
     int64_t  len = 0;
     uint8_t *wkt = slurp_beside(path, ".prj", &len);
@@ -270,49 +270,49 @@ static void read_prj(const char *path, sc_vector *v)
        survey whose system was fully described sat there described and
        unplaceable.  The reader prefers the code itself when there is one,
        so this is not a second answer competing with the first. */
-    if (sc_proj_from_wkt(&v->proj, (const char *)wkt) == 0)
+    if (rv_proj_from_wkt(&v->proj, (const char *)wkt) == 0)
         v->has_proj = 1;
     free(wkt);
 }
 
 /* ------------------------------------------------------------------ read */
 
-sc_raster *sc_shp_open(const char *path, char *err, int errsz)
+rv_raster *rv_shp_open(const char *path, char *err, int errsz)
 {
-    sc_file   *f = NULL;
+    rv_file   *f = NULL;
     uint8_t   *buf = NULL;
     dbf        d;
-    sc_vector *v = NULL;
+    rv_vector *v = NULL;
     int64_t    size, at, npts = 0, nfeat = 0, pi = 0;
     int        paths = 0, nf, i;
     int32_t    rec = 0;
 
     memset(&d, 0, sizeof d);
 
-    f = sc_file_open_read(path);
+    f = rv_file_open_read(path);
     if (!f) {
         char why[160];
-        sc_file_why(path, why, (int)sizeof why);
+        rv_file_why(path, why, (int)sizeof why);
         snprintf(err, (size_t)errsz, "cannot open %s: %s", path, why);
         return NULL;
     }
-    size = sc_file_size(f);
+    size = rv_file_size(f);
     if (size < 100 || size > 1024LL * 1024 * 1024) {
         snprintf(err, (size_t)errsz,
                  "%s: %lld bytes is not a shapefile this reads",
                  path, (long long)size);
-        sc_file_close(f);
+        rv_file_close(f);
         return NULL;
     }
-    buf = sc_xmalloc((size_t)size);
-    if (sc_file_pread(f, buf, (size_t)size, 0) != 0) {
+    buf = rv_xmalloc((size_t)size);
+    if (rv_file_pread(f, buf, (size_t)size, 0) != 0) {
         snprintf(err, (size_t)errsz, "%s: could not be read", path);
         goto fail;
     }
-    sc_file_close(f);
+    rv_file_close(f);
     f = NULL;
 
-    if (!sc_shp_looks_like(buf, (size_t)size)) {
+    if (!rv_shp_looks_like(buf, (size_t)size)) {
         snprintf(err, (size_t)errsz, "%s: not a shapefile", path);
         goto fail;
     }
@@ -368,15 +368,15 @@ sc_raster *sc_shp_open(const char *path, char *err, int errsz)
     dbf_load(path, &d);
     nf = d.nf > 0 ? d.nf : 1;
 
-    v = sc_vector_create(npts, nfeat, nf);
+    v = rv_vector_create(npts, nfeat, nf);
     if (!v) {
         snprintf(err, (size_t)errsz, "%s: could not be held in memory", path);
         goto fail;
     }
     v->lines = paths;
     for (i = 0; i < nf && i < d.nf; i++)
-        snprintf(v->name[i], SC_VEC_NAMELEN, "%s", d.f[i].name);
-    if (d.nf == 0) snprintf(v->name[0], SC_VEC_NAMELEN, "position");
+        snprintf(v->name[i], RV_VEC_NAMELEN, "%s", d.f[i].name);
+    if (d.nf == 0) snprintf(v->name[0], RV_VEC_NAMELEN, "position");
 
     /* Second pass: the geometry, and the shape's attributes copied down onto
        each of its points.  `rec` counts shapes rather than trusting the
@@ -459,7 +459,7 @@ sc_raster *sc_shp_open(const char *path, char *err, int errsz)
     if (nfeat > 0) v->nfeat = nfeat;
 
     read_prj(path, v);
-    sc_vector_finish(v);
+    rv_vector_finish(v);
     {
         /* The header's own length, in sixteen-bit words as the format
            counts them.  A file shorter than it says is a file that did not
@@ -501,12 +501,12 @@ sc_raster *sc_shp_open(const char *path, char *err, int errsz)
 
     free(d.raw);
     free(buf);
-    return sc_vector_as_raster(v, path, err, errsz);
+    return rv_vector_as_raster(v, path, err, errsz);
 
 fail:
-    sc_vector_free(v);
+    rv_vector_free(v);
     free(d.raw);
     free(buf);
-    if (f) sc_file_close(f);
+    if (f) rv_file_close(f);
     return NULL;
 }

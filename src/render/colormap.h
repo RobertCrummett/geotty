@@ -6,29 +6,29 @@
  * they are perceptually uniform, that uniformity is the whole reason to have
  * them, and it does not survive being resampled onto anchors -- so those are
  * carried whole in cet.c. */
-#ifndef SC_COLORMAP_H
-#define SC_COLORMAP_H
+#ifndef RV_COLORMAP_H
+#define RV_COLORMAP_H
 
 #include <stdint.h>
 
-#define SC_CMAP_SIZE 256
+#define RV_CMAP_SIZE 256
 
 typedef struct {
     const char *name;
-    uint8_t     rgb[SC_CMAP_SIZE][3];
-} sc_colormap;
+    uint8_t     rgb[RV_CMAP_SIZE][3];
+} rv_colormap;
 
 /* Number of built-in maps. */
-int sc_colormap_count(void);
+int rv_colormap_count(void);
 
 /* Built-in map by index (wraps out-of-range indices). */
-const sc_colormap *sc_colormap_at(int index);
+const rv_colormap *rv_colormap_at(int index);
 
 /* Built-in map by name, or NULL. */
-const sc_colormap *sc_colormap_by_name(const char *name);
+const rv_colormap *rv_colormap_by_name(const char *name);
 
 /* Index of a map, for cycling with the keyboard. */
-int sc_colormap_index(const sc_colormap *cm);
+int rv_colormap_index(const rv_colormap *cm);
 
 /* The three ramps a ternary image is composed from: channel 0, 1 and 2 are
    Kovesi's CET-L13, L14 and L15.
@@ -38,6 +38,6 @@ int sc_colormap_index(const sc_colormap *cm);
  * is the wrong thing to hand somebody pressing `c` to find a better view of
  * one raster, and putting them in the cycle would make three of the nine
  * stops useless.  Ternary mode asks for them by channel instead. */
-const sc_colormap *sc_colormap_ternary(int channel);
+const rv_colormap *rv_colormap_ternary(int channel);
 
-#endif /* SC_COLORMAP_H */
+#endif /* RV_COLORMAP_H */

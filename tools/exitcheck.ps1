@@ -190,7 +190,7 @@ if (Test-Path $png) { Remove-Item $png -Force }
 
 # A dataset that will be slow to look at says so to a program too.
 #
-# The sentence lives in sc_app_attach_terminal, which a --render or --print
+# The sentence lives in rv_app_attach_terminal, which a --render or --print
 # run never reaches, so a person was told and a program was not: the Arizona
 # ternary is 4629x4658 in one-row strips with no pyramid, and a fit view of
 # it reads all 361 tiles.  The threshold is checked from both sides, or the
@@ -399,7 +399,7 @@ if ((Test-Path $two[0]) -and (Test-Path $two[1])) {
            $two[0])
 }
 
-# The tile cache is floored at eight tiles, for the reason sc_cache_create
+# The tile cache is floored at eight tiles, for the reason rv_cache_create
 # gives -- a slot refilled while the renderer reads it needs more outstanding
 # reads than slots, and eight against two workers keeps that out of reach.
 # So a budget under that is rounded up, the options topic says so, and the

@@ -4,8 +4,8 @@
  * just functions that mutate it and set dirty.  There is no widget tree and
  * no event framework, and for a single-pane viewer there does not need to be.
  */
-#ifndef SC_APP_H
-#define SC_APP_H
+#ifndef RV_APP_H
+#define RV_APP_H
 
 #include "data/rvr.h"
 #include "geo/frame.h"
@@ -17,66 +17,66 @@
 #include "terminal/term.h"
 #include "ui/view.h"
 
-#define SC_NMARKS 128
+#define RV_NMARKS 128
 
 /* How far back `u` goes.  A viewer's undo is cheap -- a snapshot is a few
    hundred bytes of numbers -- and thirty-two is past the point where anybody
    would rather type the command again than press u thirty-three times. */
-#define SC_NUNDO 32
+#define RV_NUNDO 32
 
 /* Lines kept at the `:` prompt.  More than anybody scrolls back through by
    hand, and small enough that the array is not worth allocating. */
-#define SC_NHISTORY 64
+#define RV_NHISTORY 64
 
 /* How long a `:` command may be, in bytes, counting the terminator.
  *
- * One number for the prompt, the history and sc_app_command's own working
+ * One number for the prompt, the history and rv_app_command's own working
  * copy, because they were three and they disagreed: the prompt held 128 and
  * the parser 512, so a command between those lengths could be run from
  * --cmd or a session file and could not be typed.  Reported as a paste that
  * came up short -- a path pasted at :e is exactly the case that reaches the
  * end of a 128-byte line, and a Windows survey path is routinely half of
  * it. */
-#define SC_CMDLEN 512
+#define RV_CMDLEN 512
 
 /* `$` in a panel: past the end of any line there could be.  The column is
    remembered as a number and reported through col_on, which clamps it to
    whatever line the cursor is on -- so one sentinel gives vim's behaviour,
    where $ stays at the end through j and k rather than at the column the
    end happened to be at. */
-#define SC_HELP_EOL 1000000
+#define RV_HELP_EOL 1000000
 
 /* How many status messages are kept for :messages.  A screenful and a bit --
    enough to see what went past while you were looking at the picture, and
    small enough to be a fixed array. */
-#define SC_NMSG 64
-#define SC_MSGLEN 200
+#define RV_NMSG 64
+#define RV_MSGLEN 200
 
 /* Points sampled along a line for the profile.  More than any framebuffer
    this draws on is wide, so the plot is never the limit on detail. */
-#define SC_PROFILE_MAX 2048
+#define RV_PROFILE_MAX 2048
 
 /* More than anyone flips through by hand, and small enough that the array is
    not worth allocating. */
-#define SC_MAX_DATASETS 16
+#define RV_MAX_DATASETS 16
 
 /* Buffers, in vim's sense: whole workspaces, each the live form of one
    session.  Eight is more surveys-of-interest than a screen of :ls holds
    comfortably, and each parked buffer keeps its rasters open, so the cap is
    also a memory statement. */
-#define SC_MAX_BUFFERS 8
+#define RV_MAX_BUFFERS 8
 
 /* More --cmd options than any command line has ever wanted. */
-#define SC_MAX_CMDS 16
+#define RV_MAX_CMDS 16
 
 typedef struct {
     double cx, cy, scale;
     int    set;
-} sc_mark;
+} rv_mark;
 
 typedef struct {
     const char *path;            /* one dataset; or use paths/npaths */
-    const char *paths[SC_MAX_DATASETS];
+    const char *paths[RV_MAX_DATASETS];
     int         npaths;
     const char *gfx_name;
     const char *syntax_name;      /* --syntax: what kind of survey it is */
@@ -100,14 +100,14 @@ typedef struct {
        Anything typeable at `:` is reachable from a script this way, which is
        what keeps --render able to produce any picture the viewer can show
        without a flag per feature. */
-    const char *cmds[SC_MAX_CMDS];
+    const char *cmds[RV_MAX_CMDS];
     int         ncmds;
     /* What to write to standard output once the commands have run. */
-    const char *prints[SC_MAX_CMDS];
+    const char *prints[RV_MAX_CMDS];
     int         nprints;
     int         cols, rows;       /* headless viewport size; 0 = 80x24 */
     int         workers;          /* 0 = default, negative = synchronous */
-    /* A session file's own command lines, filled by sc_session_parse and
+    /* A session file's own command lines, filled by rv_session_parse and
        run before cmds -- so a --cmd on the command line still gets the
        last word over what the file says.  Sized for the worst honest
        session: sixteen datasets' settings and a keyboard's worth of marks
@@ -115,11 +115,11 @@ typedef struct {
     const char *session_cmds[512];
     int         nsession_cmds;
     const char *session_path;     /* remembered so :w has a default */
-} sc_app_config;
+} rv_app_config;
 
 /* What belongs to a file rather than to the window.
  *
- * The current one is kept live in sc_app -- `raster`, `cache`, `cmap` and the
+ * The current one is kept live in rv_app -- `raster`, `cache`, `cmap` and the
  * rest are the fields everything already reads -- and switching saves those
  * back into their slot and loads the next.  A working set, in other words.
  * The alternative, reaching through a->ds[a->cur] everywhere, would have
@@ -147,17 +147,17 @@ typedef struct {
  * is not a selection -- and every reader of them had to know which
  * combinations were real. */
 typedef enum {
-    SC_MODE_MOVE = 0,   /* hjkl pan, = and - zoom: where you are      */
-    SC_MODE_LOOK,       /* hjkl work the colour scale: how it looks   */
-    SC_MODE_REGION,     /* hjkl size a box                            */
-    SC_MODE_LINE,       /* hjkl move the far end of a line            */
-    SC_MODE_LAYER       /* j and k carry the layer through the stack  */
-} sc_mode;
+    RV_MODE_MOVE = 0,   /* hjkl pan, = and - zoom: where you are      */
+    RV_MODE_LOOK,       /* hjkl work the colour scale: how it looks   */
+    RV_MODE_REGION,     /* hjkl size a box                            */
+    RV_MODE_LINE,       /* hjkl move the far end of a line            */
+    RV_MODE_LAYER       /* j and k carry the layer through the stack  */
+} rv_mode;
 
 /* A box or a line is up.  Both are selections and most callers want to know
    only that; the ones that care which ask for the mode directly. */
-#define SC_SELECTING(a) ((a)->mode == SC_MODE_REGION || \
-                         (a)->mode == SC_MODE_LINE)
+#define RV_SELECTING(a) ((a)->mode == RV_MODE_REGION || \
+                         (a)->mode == RV_MODE_LINE)
 
 /* How the range is spread over the colour ramp.
  *
@@ -167,15 +167,15 @@ typedef enum {
  * distribution and the words are its words, because the people who need it
  * already have them. */
 typedef enum {
-    SC_DIST_LINEAR = 0,
-    SC_DIST_EQUAL,
-    SC_DIST_LOG
-} sc_dist;
+    RV_DIST_LINEAR = 0,
+    RV_DIST_EQUAL,
+    RV_DIST_LOG
+} rv_dist;
 
 /* How the shading is combined with the colour.  Both are worth having: grey
    is the shape on its own with nothing else competing for the eye, and blend
    keeps the values readable while giving them a surface. */
-enum { SC_SHADE_OFF = 0, SC_SHADE_BLEND, SC_SHADE_GREY };
+enum { RV_SHADE_OFF = 0, RV_SHADE_BLEND, RV_SHADE_GREY };
 
 /* What kind of survey a dataset is.
  *
@@ -187,11 +187,11 @@ enum { SC_SHADE_OFF = 0, SC_SHADE_BLEND, SC_SHADE_GREY };
  * gravity dataset and a radiometric one want different questions asked, and
  * the place to hang the difference is here rather than in the key handler. */
 typedef enum {
-    SC_KIND_GENERIC = 0,
-    SC_KIND_RADIOMETRIC,
-    SC_KIND_MAGNETIC,
-    SC_KIND_GRAVITY
-} sc_kind;
+    RV_KIND_GENERIC = 0,
+    RV_KIND_RADIOMETRIC,
+    RV_KIND_MAGNETIC,
+    RV_KIND_GRAVITY
+} rv_kind;
 
 /* What `u` puts back.
  *
@@ -208,12 +208,12 @@ typedef enum {
  * a reader and a cache -- and putting them back is not a memcpy.  `:h undo`
  * says so rather than leaving somebody to discover it.
  *
- * Adding a field to sc_app that the user can change and forgetting to add it
+ * Adding a field to rv_app that the user can change and forgetting to add it
  * here makes `u` quietly incomplete.  test_undo walks the keys and asserts
  * that every one of them either changes nothing or is undone, which is the
  * check that keeps this list honest. */
 typedef struct {
-    sc_view view;
+    rv_view view;
     int     cur;
     /* Every open dataset, not just the current one, so that undoing across a
        Tab puts both sides back.  These are the fields save_dataset moves.
@@ -224,28 +224,28 @@ typedef struct {
        status line describing a picture that was not on screen.  256 bytes
        a dataset a step is why the stacks live on the heap. */
     struct {
-        const sc_colormap *cmap;
+        const rv_colormap *cmap;
         double vmin, vmax, clip_lo, clip_hi;
         int    invert, readout_latlon, kind, dist, shown;
-        uint8_t tf[SC_CMAP_SIZE];
-    } ds[SC_MAX_DATASETS];
+        uint8_t tf[RV_CMAP_SIZE];
+    } ds[RV_MAX_DATASETS];
 
     int      contour, contour_index, grid, grid_label;
     double   contour_base, contour_interval;
     double   grid_dx, grid_dy, grid_ox, grid_oy;
-    sc_frame frame;
+    rv_frame frame;
     int      shade;
     double   shade_az, shade_alt, shade_z;
     int      colorbar, hist, ternary, diff, swipe, stack, border;
     double   swipe_at;
-} sc_undo;
+} rv_undo;
 
 typedef struct {
-    sc_raster    *raster;
-    sc_tilecache *cache;
-    sc_kind       kind;
-    sc_proj       proj;
-    const sc_colormap *cmap;
+    rv_raster    *raster;
+    rv_tilecache *cache;
+    rv_kind       kind;
+    rv_proj       proj;
+    const rv_colormap *cmap;
     double        vmin, vmax;
     int           invert;
     int           readout_latlon;
@@ -253,14 +253,14 @@ typedef struct {
     /* The distribution, and the table that carries it out.  The table is
        kept here rather than rebuilt on demand because equal-area is built
        from one frame and must not change as the view moves -- see
-       sc_render_tf_equal.  Undo snapshots the table along with the choice:
+       rv_render_tf_equal.  Undo snapshots the table along with the choice:
        it used to remember only the name, on the theory that the table
        built for a distribution was still around to reuse -- but this slot
        is the only place a table lives, and the change being undone had
        already overwritten it, so `u` restored the label and not the
        picture. */
-    sc_dist       dist;
-    uint8_t       tf[SC_CMAP_SIZE];
+    rv_dist       dist;
+    uint8_t       tf[RV_CMAP_SIZE];
 
     /* The file as it was when this was read, and as the last poll saw it.
      *
@@ -289,12 +289,12 @@ typedef struct {
        swiped, differenced or in a ternary, a dataset takes part by
        position, not by this. */
     int           shown;
-} sc_dataset;
+} rv_dataset;
 
 /* A buffer, in vim's sense: one whole workspace, parked.  A session file is
  * a buffer written down; a buffer is a session alive.
  *
- * These are the fields of sc_app that belong to an arrangement rather than
+ * These are the fields of rv_app that belong to an arrangement rather than
  * to the machine -- the datasets, the view, the overlays, the marks, the
  * undo stacks, the session name -- copied out on a switch and copied back
  * in.  Parked buffers keep their rasters open, which is what makes a switch
@@ -313,33 +313,33 @@ typedef struct {
  * one shape still compare by their samples, as they always have. */
 typedef struct {
     int        used;
-    sc_dataset ds[SC_MAX_DATASETS];
+    rv_dataset ds[RV_MAX_DATASETS];
     int        nds, cur, altds;
-    sc_view    view;
+    rv_view    view;
     int        colorbar, hist, swipe, diff, ternary, stack, border;
     double     swipe_at;
     int        contour, contour_index;
     double     contour_base, contour_interval;
     int        grid, grid_label;
     double     grid_dx, grid_dy, grid_ox, grid_oy;
-    sc_frame   frame;
+    rv_frame   frame;
     int        shade;
     double     shade_az, shade_alt, shade_z;
     double     clip_lo, clip_hi;
-    sc_mark    marks[SC_NMARKS];
-    sc_undo   *undo, *redo;
+    rv_mark    marks[RV_NMARKS];
+    rv_undo   *undo, *redo;
     int        n_undo, n_redo;
     char       session_path[1024];
-    sc_buf     session_base;
+    rv_buf     session_base;
     int        equal_pending;
     char       crs[64];
     /* Frozen at park time: a parked buffer cannot change, so whether it
        differs from its written session is decided on the way out. */
     int        dirty;
-} sc_buffer;
+} rv_buffer;
 
 typedef struct {
-    sc_dataset    ds[SC_MAX_DATASETS];
+    rv_dataset    ds[RV_MAX_DATASETS];
     int           nds;            /* how many were opened */
     int           cur;            /* which one is live below */
     /* The dataset shown before this one, which `:ds#` goes back to -- vim's
@@ -353,11 +353,11 @@ typedef struct {
        once the positions have moved. */
     int           altds;
 
-    sc_raster    *raster;
+    rv_raster    *raster;
     /* The dataset's coordinate system, if it is one we know.  Used only to
        translate a position for the readout; the raster itself is never
        reprojected. */
-    sc_proj       proj;
+    rv_proj       proj;
     int           readout_latlon;
     /* A full-screen panel, drawn instead of the image.
      *
@@ -367,20 +367,20 @@ typedef struct {
        window the extent and the coordinate system simply were not there.
        It is a kind of pager now, like every other list, which fixes that and
        leaves one set of keys to learn. */
-    enum { SC_PANEL_NONE = 0, SC_PANEL_HELP } panel;
+    enum { RV_PANEL_NONE = 0, RV_PANEL_HELP } panel;
     /* The panel holds rendered text rather than a topic pointer: it is
        scrollable, and what scrolls is lines, not table rows. */
-    sc_buf        help;
+    rv_buf        help;
     int           help_top;      /* first visible line */
     int           help_lines;    /* how many there are, after wrapping */
     const void   *help_which;    /* the topic being shown; NULL = the index */
     int           help_width;    /* the width it was wrapped to */
     /* What the panel is showing, which decides how to redraw it after a
        resize -- the text has to be generated again at the new width. */
-    enum { SC_HELP_INDEX = 0, SC_HELP_TOPIC, SC_HELP_MESSAGES,
-           SC_HELP_STATS, SC_HELP_BUFFERS, SC_HELP_LAYERS,
-           SC_HELP_SEARCH, SC_HELP_MARKS, SC_HELP_INFO } help_kind;
-    char help_find[32];        /* the word SC_HELP_SEARCH is showing      */
+    enum { RV_HELP_INDEX = 0, RV_HELP_TOPIC, RV_HELP_MESSAGES,
+           RV_HELP_STATS, RV_HELP_BUFFERS, RV_HELP_LAYERS,
+           RV_HELP_SEARCH, RV_HELP_MARKS, RV_HELP_INFO } help_kind;
+    char help_find[32];        /* the word RV_HELP_SEARCH is showing      */
 
     /* The cursor in the panel, and the selection it drags behind it.
      *
@@ -404,7 +404,7 @@ typedef struct {
        loses it on the next keystroke; a message you did not read is the one
        you most needed.  `nmsg` counts everything ever written, so the ring is
        indexed modulo its size and the count survives wrapping. */
-    char          msg[SC_NMSG][SC_MSGLEN];
+    char          msg[RV_NMSG][RV_MSGLEN];
     int           nmsg;
     int           colorbar;       /* the colour scale is drawn      */
     int           hist;           /* the distribution is drawn too  */
@@ -413,7 +413,7 @@ typedef struct {
        line sits at. */
     int           swipe;
     double        swipe_at;       /* fraction of the width, 0..1 */
-    sc_image      scratch;        /* one pane's worth, reused per frame */
+    rv_image      scratch;        /* one pane's worth, reused per frame */
     /* Difference: the current dataset minus the next one, at the same
        position on the ground.  Held as values rather than colours because
        subtracting colours would be meaningless -- `dbuf` is the difference
@@ -485,7 +485,7 @@ typedef struct {
     int      frame_coarse;
     int      contour_said, grid_said;
 
-    sc_frame frame;
+    rv_frame frame;
 
     /* Hillshade: the picture lit from a low sun, so that shape is read as
      * shape rather than as colour.
@@ -496,7 +496,7 @@ typedef struct {
      * actually used is kept beside it because a chosen exaggeration has to be
      * visible, and the level it was chosen at because the answer belongs to
      * the resolution it was measured on. */
-    int           shade;          /* SC_SHADE_OFF, _BLEND or _GREY */
+    int           shade;          /* RV_SHADE_OFF, _BLEND or _GREY */
     double        shade_az, shade_alt;
     double        shade_z;        /* 0 = from the data */
     double        shade_z_used;
@@ -510,21 +510,21 @@ typedef struct {
        relayout_view is the only thing that reads or writes it. */
     int           fb_cell_w;
 
-    sc_tilecache *cache;
+    rv_tilecache *cache;
     size_t        cache_bytes;   /* remembered, so a band change can remake it */
     int           workers;
-    sc_view       view;
-    sc_term       term;
-    sc_gfx       *gfx;
-    sc_image      img;
-    sc_buf        out;
-    sc_input      input;
+    rv_view       view;
+    rv_term       term;
+    rv_gfx       *gfx;
+    rv_image      img;
+    rv_buf        out;
+    rv_input      input;
 
-    const sc_colormap *cmap;
+    const rv_colormap *cmap;
     double vmin, vmax;
     int    invert;
-    sc_dist dist;
-    uint8_t tf[SC_CMAP_SIZE];
+    rv_dist dist;
+    uint8_t tf[RV_CMAP_SIZE];
 
     int quit;
     int dirty;
@@ -549,10 +549,10 @@ typedef struct {
        key can say "stretch the contrast to what is on screen"; only a
        selection can say "to what is inside this anomaly", and once a region
        exists, zooming to it and reporting statistics over it are free. */
-    sc_mode mode;                /* what the keys mean; see sc_mode */
+    rv_mode mode;                /* what the keys mean; see rv_mode */
     double anchor_x, anchor_y;   /* where it was entered */
     double cur_x, cur_y;         /* where the cursor is now */
-    sc_stats vstats;             /* over the box, recomputed as it changes */
+    rv_stats vstats;             /* over the box, recomputed as it changes */
 
     /* Vim-style pending input. */
     int  count;          /* numeric prefix, 0 when absent */
@@ -561,7 +561,7 @@ typedef struct {
     int  pending_op;     /* 'g', 'm' or '\'' awaiting a second key */
     int  cmd_mode;       /* typing a : command                    */
     int  normal_depth;   /* :normal running keys, to stop a loop  */
-    char cmdline[SC_CMDLEN];
+    char cmdline[RV_CMDLEN];
     int  cmdlen;
 
     /* What has been typed at the `:` prompt, newest last.
@@ -593,33 +593,33 @@ typedef struct {
      *
        On the heap, not in the struct: with the spread tables aboard a
        snapshot is 16 x 256 bytes of table alone, and sixty-four of them
-       inline put an sc_app on the stack -- which is where every test puts
+       inline put an rv_app on the stack -- which is where every test puts
        one -- within sight of the megabyte Windows gives a thread. */
-    sc_undo *undo;
+    rv_undo *undo;
     int      n_undo;
-    sc_undo *redo;
+    rv_undo *redo;
     int      n_redo;
     int     undo_skip;
     /* A drag is one undo, not one per mouse report: the state the drag
        started from, kept until the button comes up. */
-    sc_undo drag_from;
+    rv_undo drag_from;
     int     drag_saved;
 
-    char hist_line[SC_NHISTORY][SC_CMDLEN];
+    char hist_line[RV_NHISTORY][RV_CMDLEN];
     int  hist_n;
     int  hist_at;
-    char hist_seed[SC_CMDLEN];
+    char hist_seed[RV_CMDLEN];
 
-    sc_mark marks[SC_NMARKS];
+    rv_mark marks[RV_NMARKS];
 
     /* The buffers, on the heap for the same stack-size reason the undo
        stacks are.  The current buffer's slot is stale while it is live --
        the working fields above are the truth -- and the others hold
        everything a switch puts back.  `altbuf` is the one B flips to,
        vim's alternate. */
-    sc_buffer *bufs;
+    rv_buffer *bufs;
     int        nbufs, curbuf, altbuf;
-    /* The live buffer's coordinate system; see sc_buffer.crs. */
+    /* The live buffer's coordinate system; see rv_buffer.crs. */
     char       crs[64];
     /* Set while a session's lines are replaying -- startup or a buffer
        opening.  The buffer commands refuse under it: a session line that
@@ -631,7 +631,7 @@ typedef struct {
        serialiser answers both questions, so what the file does not carry,
        quitting does not guard.  See session.c. */
     char   session_path[1024];
-    sc_buf session_base;
+    rv_buf session_base;
     /* :spread equal asked before any frame exists -- a session loading, a
        --cmd in an interactive start -- is honoured at the first frame
        instead of quietly staying linear. */
@@ -749,7 +749,7 @@ typedef struct {
     int    frame_n;
     int    term_active;
     int    gfx_explicit;  /* the backend was named, so do not override it */
-    sc_term_caps caps;    /* what the terminal answered at startup       */
+    rv_term_caps caps;    /* what the terminal answered at startup       */
     int    pending;      /* tiles still loading, as of the last frame */
     int64_t read_failures;  /* how many failures had been reported already */
     /* Bytes of a frame that never left this process.  An image protocol
@@ -757,53 +757,53 @@ typedef struct {
        a truncated escape and discards the whole thing -- so a torn or missing
        picture would otherwise look like a bug in the drawing. */
     uint64_t write_dropped;
-} sc_app;
+} rv_app;
 
 /* Opens the dataset and builds the view.  Touches no terminal, so tests can
    drive the whole interaction layer headlessly. */
-int  sc_app_open(sc_app *a, const sc_app_config *cfg, char *err, int errsz);
+int  rv_app_open(rv_app *a, const rv_app_config *cfg, char *err, int errsz);
 
 /* Draws the current view into the framebuffer and emits nothing -- the frame
    on screen and the frame written to a file come from here, so they cannot
    drift apart.  Exposed for the tests, which check what is drawn without
    needing a terminal to draw it on. */
-void sc_app_render(sc_app *a);
+void rv_app_render(rv_app *a);
 
 /* Renders the current view and writes it as a PNG.  Needs no terminal, which
-   is what makes scintilla usable from a script.  Returns 0 on success. */
-int  sc_app_write_png(sc_app *a, const char *path, char *err, int errsz);
+   is what makes rv usable from a script.  Returns 0 on success. */
+int  rv_app_write_png(rv_app *a, const char *path, char *err, int errsz);
 
 /* Puts the terminal into raw mode and sizes the view to the window. */
 /* Says once, when a dataset is opened, that it will be slow to look at: no
    pyramid and big enough for that to cost, or a pyramid in a .ovr sidecar
    this does not read.  Both name the command that fixes it.
 
-   Called from sc_app_attach_terminal, where it used to live outright, and
+   Called from rv_app_attach_terminal, where it used to live outright, and
    from main.c for a run that attaches no terminal -- which is every
    --render and every --print.  A program got the slowness and none of the
    sentence: the Arizona ternary is 4629x4658 in one-row strips with no
    pyramid, and a fit view of it reads all 361 tiles, 90.2 MB resident in
    0.69 s, with nothing said. */
-void warn_about_the_dataset(sc_app *a);
+void warn_about_the_dataset(rv_app *a);
 
-int  sc_app_attach_terminal(sc_app *a, char *err, int errsz);
+int  rv_app_attach_terminal(rv_app *a, char *err, int errsz);
 
 /* The interactive loop.  Requires an attached terminal. */
-void sc_app_run(sc_app *a);
+void rv_app_run(rv_app *a);
 
 /* Compares every open dataset with the file it was read from, and reloads one
    that has changed and stopped changing.  Called from the loop twice a second;
    exposed so a test can drive it without one. */
-void sc_app_check_files(sc_app *a);
+void rv_app_check_files(rv_app *a);
 
-void sc_app_close(sc_app *a);
+void rv_app_close(rv_app *a);
 
 /* Feeds raw terminal bytes through the input parser and acts on them.  The
    run loop uses this, and so do the tests. */
-void sc_app_handle_input(sc_app *a, const void *bytes, int n);
+void rv_app_handle_input(rv_app *a, const void *bytes, int n);
 
 /* Called when no input has arrived for a moment; resolves a bare ESC. */
-void sc_app_idle(sc_app *a);
+void rv_app_idle(rv_app *a);
 
 /* Anything the viewer would show as words, appended to `out` as plain text.
    This is what lets a program driving this one read as well as write.
@@ -815,36 +815,36 @@ void sc_app_idle(sc_app *a);
    named seven, eight and ten.  `--print buffers` and `--print layers` worked
    and no document said so.  The dispatch in draw.c is the list; check.ps1
    holds the other three to it. */
-int  sc_app_print(sc_app *a, const char *what, sc_buf *out);
+int  rv_app_print(rv_app *a, const char *what, rv_buf *out);
 
 /* Applies a : command, returns 0 if it was understood. */
-int  sc_app_command(sc_app *a, const char *line);
+int  rv_app_command(rv_app *a, const char *line);
 
-/* Buffers: whole workspaces, switched between; see sc_buffer and buffer.c.
+/* Buffers: whole workspaces, switched between; see rv_buffer and buffer.c.
    Switching parks the live state and unparks the target; opening makes a
    new buffer from a dataset or a session file.  Both return 0, or -1 with
    the reason on the status line (switch) or in err (open). */
-int  sc_buffer_switch(sc_app *a, int to);
-int  sc_buffer_open(sc_app *a, const char *path, char *err, int errsz);
-int  sc_buffer_close(sc_app *a);
+int  rv_buffer_switch(rv_app *a, int to);
+int  rv_buffer_open(rv_app *a, const char *path, char *err, int errsz);
+int  rv_buffer_close(rv_app *a);
 /* Whether any buffer, live or parked, differs from its written session --
    what :q interrogates.  Returns the first dirty buffer's index, or -1. */
-int  sc_buffer_dirty_any(sc_app *a);
+int  rv_buffer_dirty_any(rv_app *a);
 /* Frees every parked buffer's datasets and stacks; the live one is the
-   caller's, torn down by sc_app_close as it always was. */
-void sc_buffer_free_parked(sc_app *a);
+   caller's, torn down by rv_app_close as it always was. */
+void rv_buffer_free_parked(rv_app *a);
 /* Admit `crs` into the live buffer, adopting it if the buffer has none.
    Returns 0, or -1 when it disagrees with the buffer's own. */
-int  sc_buffer_admit_crs(sc_app *a, const sc_raster *r);
+int  rv_buffer_admit_crs(rv_app *a, const rv_raster *r);
 
 /* The session: the paths and the arrangement, written as the : commands
    that rebuild them.  See session.c for the design and its two honest
    approximations. */
-void sc_session_text(sc_app *a, sc_buf *out);
-void sc_session_baseline(sc_app *a);
-int  sc_session_dirty(sc_app *a);
-int  sc_session_write(sc_app *a, const char *path, char *err, int errsz);
-int  sc_session_parse(char *text, sc_app_config *cfg, char *err, int errsz);
-int  sc_session_looks_like(const void *bytes, size_t n);
+void rv_session_text(rv_app *a, rv_buf *out);
+void rv_session_baseline(rv_app *a);
+int  rv_session_dirty(rv_app *a);
+int  rv_session_write(rv_app *a, const char *path, char *err, int errsz);
+int  rv_session_parse(char *text, rv_app_config *cfg, char *err, int errsz);
+int  rv_session_looks_like(const void *bytes, size_t n);
 
-#endif /* SC_APP_H */
+#endif /* RV_APP_H */

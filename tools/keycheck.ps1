@@ -54,10 +54,10 @@ $WANT = @(
     @{ send = "%a";       want = "key M-a";    why = "alt and a letter" }
 )
 
-$report = Join-Path $env:TEMP "scintilla-keys-$Terminal.txt"
-$png    = Join-Path $env:TEMP "scintilla-keys-$Terminal.png"
+$report = Join-Path $env:TEMP "rv-keys-$Terminal.txt"
+$png    = Join-Path $env:TEMP "rv-keys-$Terminal.png"
 Remove-Item $report -ErrorAction SilentlyContinue
-$env:SCINTILLA_TERMCHECK_REPORT = $report
+$env:RV_TERMCHECK_REPORT = $report
 
 # One SendKeys string, then q.  Order is preserved and termcheck records the
 # first sixteen inputs it decodes, which is more than this sends.

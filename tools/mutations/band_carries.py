@@ -23,9 +23,9 @@ the split could quietly stop holding.
 SOURCE = 'src/app/app.c'
 MUTATIONS = [
     ('the new band left at the old band\'s range',
-     '        a->cache = sc_cache_create(a->raster, a->cache_bytes, a->workers);\n'
+     '        a->cache = rv_cache_create(a->raster, a->cache_bytes, a->workers);\n'
      '        set_full_range(a);',
-     '        a->cache = sc_cache_create(a->raster, a->cache_bytes, a->workers);'),
+     '        a->cache = rv_cache_create(a->raster, a->cache_bytes, a->workers);'),
 
     # Caught as a crash rather than a wrong answer, and that is the honest
     # description: the slot holds the cache too, and the old one has just

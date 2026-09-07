@@ -14,13 +14,13 @@ MUTATIONS = [
     # calls itself "one of nearly everything a session carries", so a
     # selection missing from it is a gap that reads as covered.
     ('the selection dropped from the session',
-     '    if (a->mode == SC_MODE_REGION || a->mode == SC_MODE_LINE) {',
+     '    if (a->mode == RV_MODE_REGION || a->mode == RV_MODE_LINE) {',
      '    if (0) {'),
 
     # And a box written where a line was drawn, which reloads as the wrong
     # kind of selection over the right ground.
     ('a line written back as a box',
-     '                      a->mode == SC_MODE_LINE ? "line" : "region",',
+     '                      a->mode == RV_MODE_LINE ? "line" : "region",',
      '                      "region",'),
 
     # A setting lost the moment its overlay is turned off.  `grid off`
@@ -40,12 +40,12 @@ MUTATIONS = [
     # And the off written but not the setting, which reloads to a grid
     # that is off and has forgotten why.
     ('the off written without the setting that preceded it',
-     '        if (!a->grid) sc_buf_printf(out, "grid off\\n");',
+     '        if (!a->grid) rv_buf_printf(out, "grid off\\n");',
      '        ;'),
 
     ('the chosen backend left out of the session',
      '''    if (a->gfx_explicit && a->gfx && a->gfx->name)
-        sc_buf_printf(out, "gfx %s\\n", a->gfx->name);
+        rv_buf_printf(out, "gfx %s\\n", a->gfx->name);
 ''',
      ''),
 
@@ -54,17 +54,17 @@ MUTATIONS = [
      'if (a->gfx && a->gfx->name)'),
 
     ('a depth that was only detected written as though it were asked for',
-     '    if (sc_term_colors_forced()) {',
+     '    if (rv_term_colors_forced()) {',
      '    if (1) {'),
 
     ('the probe left behind',
-     '''        sc_view_to_raster(&a->view, a->probe_sx, a->probe_sy, &col, &row);
-        sc_buf_printf(out, "probe %.17g %.17g\\n", col, row);
+     '''        rv_view_to_raster(&a->view, a->probe_sx, a->probe_sy, &col, &row);
+        rv_buf_printf(out, "probe %.17g %.17g\\n", col, row);
 ''',
      '        (void)col; (void)row;'),
 
     ('a fitted view written as its number',
-     '''        sc_buf_printf(out, "fit\\n");
+     '''        rv_buf_printf(out, "fit\\n");
     else
         emit_view(out, a, a->view.cx, a->view.cy, a->view.scale);''',
      '''        emit_view(out, a, a->view.cx, a->view.cy, a->view.scale);
@@ -72,22 +72,22 @@ MUTATIONS = [
         emit_view(out, a, a->view.cx, a->view.cy, a->view.scale);'''),
 
     ('the magic line dropped from the file',
-     '    sc_buf_printf(out, "%s\\n", MAGIC);\n',
+     '    rv_buf_printf(out, "%s\\n", MAGIC);\n',
      ''),
 
     ('marks left out of the session',
      '''        if (!m->set || c == '\\'') continue;
         emit_view(out, a, m->cx, m->cy, m->scale);
-        sc_buf_printf(out, "mark %c\\n", c);''',
+        rv_buf_printf(out, "mark %c\\n", c);''',
      '''        if (!m->set || c == '\\'') continue;'''),
 
     ('writing does not settle the question quitting asks',
      '''    snprintf(a->session_path, sizeof a->session_path, "%s", path);
-    sc_buf_free(&a->session_base);
+    rv_buf_free(&a->session_base);
     a->session_base = text;              /* written and baseline are one */
     return 0;''',
      '''    snprintf(a->session_path, sizeof a->session_path, "%s", path);
-    sc_buf_free(&text);
+    rv_buf_free(&text);
     return 0;'''),
 
     ('everything is always clean',
@@ -101,7 +101,7 @@ MUTATIONS = [
     # numbers as well as comparing the bytes.
     ('the :auto percentiles left out, so a reload hands back 2 and 98',
      '''        if (d->clip_lo != 2.0 || d->clip_hi != 98.0)
-            sc_buf_printf(out, "auto %.17g %.17g\\n",
+            rv_buf_printf(out, "auto %.17g %.17g\\n",
                           d->clip_lo, d->clip_hi);''',
      ''),
 
@@ -109,8 +109,8 @@ MUTATIONS = [
     # state, so "labels off" could only be written as the bare word --
     # in a file the manual invites people to edit by hand.
     ('the session writing the bare word for labels off',
-     '            sc_buf_printf(out, "grid labels off\\n");',
-     '            sc_buf_printf(out, "grid labels\\n");'),
+     '            rv_buf_printf(out, "grid labels off\\n");',
+     '            rv_buf_printf(out, "grid labels\\n");'),
 
     # A session file is text the manual invites people to edit by hand, and
     # an editor that saves UTF-8 with a mark returns it beginning ef bb bf.

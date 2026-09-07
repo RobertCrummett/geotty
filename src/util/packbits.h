@@ -14,8 +14,8 @@
  * software that treats a grid as a picture; that is not a reason not to read
  * it.
  */
-#ifndef SC_PACKBITS_H
-#define SC_PACKBITS_H
+#ifndef RV_PACKBITS_H
+#define RV_PACKBITS_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -24,7 +24,7 @@
    is malformed or would overrun dstcap.  Stops as soon as dstcap bytes exist,
    like the other decoders here: the output size is a tile, and it is known
    before the first byte is read. */
-int64_t sc_packbits_decode(const void *src, size_t srclen, void *dst,
+int64_t rv_packbits_decode(const void *src, size_t srclen, void *dst,
                            size_t dstcap);
 
-#endif /* SC_PACKBITS_H */
+#endif /* RV_PACKBITS_H */

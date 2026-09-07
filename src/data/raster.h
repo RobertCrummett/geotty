@@ -9,64 +9,64 @@
  * tiles at (2tx, 2ty).  That single invariant makes both pyramid construction
  * and level switching trivial.
  */
-#ifndef SC_RASTER_H
-#define SC_RASTER_H
+#ifndef RV_RASTER_H
+#define RV_RASTER_H
 
 #include <stdint.h>
 
 #include "geo/geo.h"
 #include "geo/proj.h"
 
-#define SC_MAX_LEVELS 24
+#define RV_MAX_LEVELS 24
 
 typedef enum {
-    SC_DT_F32 = 0,
-    SC_DT_F64 = 1,
-    SC_DT_COUNT
-} sc_datatype;
+    RV_DT_F32 = 0,
+    RV_DT_F64 = 1,
+    RV_DT_COUNT
+} rv_datatype;
 
-int         sc_dt_size(sc_datatype dt);
-const char *sc_dt_name(sc_datatype dt);
+int         rv_dt_size(rv_datatype dt);
+const char *rv_dt_name(rv_datatype dt);
 
-typedef struct sc_raster sc_raster;
+typedef struct rv_raster rv_raster;
 
 typedef struct {
     /* Fills dst with tile_w * tile_h floats.  Samples outside the level are
        filled with NaN.  Returns 0 on success. */
-    int  (*read_tile)(sc_raster *r, int level, int64_t tx, int64_t ty, float *dst);
-    void (*close)(sc_raster *r);
+    int  (*read_tile)(rv_raster *r, int level, int64_t tx, int64_t ty, float *dst);
+    void (*close)(rv_raster *r);
     /* Chooses which band subsequent reads return.  NULL if the format has
        only ever one.  Returns 0 on success. */
-    int  (*select_band)(sc_raster *r, int band);
+    int  (*select_band)(rv_raster *r, int band);
     /* What the file calls a band, or NULL where it does not say -- which is
        most formats, and is why this is optional rather than a field.  A
        four-band radiometric grid is potassium, uranium, thorium and total
        count, and "band 3 of 4" is not the question anybody has. */
-    const char *(*band_name)(const sc_raster *r, int band);
-} sc_raster_ops;
+    const char *(*band_name)(const rv_raster *r, int band);
+} rv_raster_ops;
 
-struct sc_raster {
+struct rv_raster {
     int64_t width, height;                   /* level 0 dimensions          */
     int     nlevels;
-    int64_t lw[SC_MAX_LEVELS];               /* per-level dimensions        */
-    int64_t lh[SC_MAX_LEVELS];
+    int64_t lw[RV_MAX_LEVELS];               /* per-level dimensions        */
+    int64_t lh[RV_MAX_LEVELS];
     int     tile_w, tile_h;
 
     /* Samples reach the renderer as float whatever the file holds, so `dt`
        says only whether the source needed more than 32 bits.  `dtname` is what
        the file actually stores, because a status line that calls an 8-bit
        image "float32" is telling the user something untrue about their data. */
-    sc_datatype     dt;
+    rv_datatype     dt;
     char            dtname[16];
     int             has_nodata;
     double          nodata;
-    sc_geotransform gt;
+    rv_geotransform gt;
     char            crs[64];
 
     /* A file may describe its projection in full rather than naming a code --
        and some describe systems that have no code.  When the reader can build
        one, this is it, and it takes precedence over looking up `crs`. */
-    sc_proj         proj;
+    rv_proj         proj;
     int             has_proj;
     char            name[128];               /* for the status line         */
     /* Where it came from, as the user gave it.  Kept so that a raster can be
@@ -90,7 +90,7 @@ struct sc_raster {
     int    has_range;
     double vmin, vmax;
 
-    const sc_raster_ops *ops;
+    const rv_raster_ops *ops;
     void                *impl;
 
     /* Points and lines, when that is what this dataset is.
@@ -100,30 +100,30 @@ struct sc_raster {
      * wears this struct, its read_tile answers NaN, and the picture is drawn
      * from the geometry here instead.  Nothing is resampled -- see vector.h
      * for why reusing the frame of reference is not the same as converting to
-     * a raster.  NULL for a real grid, which is what sc_raster_vector asks. */
-    struct sc_vector    *vec;
+     * a raster.  NULL for a real grid, which is what rv_raster_vector asks. */
+    struct rv_vector    *vec;
 };
 
 /* Fills lw/lh for `nlevels` levels by repeated halving (rounding up). */
-void sc_raster_derive_levels(sc_raster *r, int nlevels);
+void rv_raster_derive_levels(rv_raster *r, int nlevels);
 
 /* Level count that halves until the whole level fits in about one tile. */
-int sc_raster_auto_levels(int64_t w, int64_t h, int tile_w, int tile_h);
+int rv_raster_auto_levels(int64_t w, int64_t h, int tile_w, int tile_h);
 
-int64_t sc_raster_tiles_x(const sc_raster *r, int level);
-int64_t sc_raster_tiles_y(const sc_raster *r, int level);
-int64_t sc_raster_tile_count(const sc_raster *r, int level);
+int64_t rv_raster_tiles_x(const rv_raster *r, int level);
+int64_t rv_raster_tiles_y(const rv_raster *r, int level);
+int64_t rv_raster_tile_count(const rv_raster *r, int level);
 
-int  sc_raster_read_tile(sc_raster *r, int level, int64_t tx, int64_t ty, float *dst);
-void sc_raster_close(sc_raster *r);
+int  rv_raster_read_tile(rv_raster *r, int level, int64_t tx, int64_t ty, float *dst);
+void rv_raster_close(rv_raster *r);
 
 /* Chooses the band subsequent reads return.  Returns 0 on success, -1 if the
    index is out of range or the format has only one band.  The caller is
    responsible for discarding cached tiles. */
-int sc_raster_select_band(sc_raster *r, int band);
+int rv_raster_select_band(rv_raster *r, int band);
 
 /* The file's own name for a band, or NULL if it has none. */
-const char *sc_raster_band_name(const sc_raster *r, int band);
+const char *rv_raster_band_name(const rv_raster *r, int band);
 
 /* An estimate of the value range, for files that do not record one -- which
    is most of them, since only our own writer does.  It reads the coarsest
@@ -131,16 +131,16 @@ const char *sc_raster_band_name(const sc_raster *r, int band);
    not grow with the dataset: on a file with overviews that is a single tile.
    Returns 0 if it found any real values, -1 if the raster is entirely
    missing. */
-int sc_raster_estimate_range(sc_raster *r, double *vmin, double *vmax);
+int rv_raster_estimate_range(rv_raster *r, double *vmin, double *vmax);
 
 /* Opens whichever format the file turns out to be, chosen by what is in it
    rather than by what it is called: a raster arrives from somebody else's
    pipeline as often as not, and .tif, .tiff and no extension at all are the
    same file.  On failure returns NULL and writes a message to err. */
-sc_raster *sc_raster_open(const char *path, char *err, int errsz);
+rv_raster *rv_raster_open(const char *path, char *err, int errsz);
 
 /* A sample is missing if it is NaN (out of bounds, or an unset pixel) or
    equal to the declared nodata value. */
-int sc_raster_is_nodata(const sc_raster *r, float v);
+int rv_raster_is_nodata(const rv_raster *r, float v);
 
-#endif /* SC_RASTER_H */
+#endif /* RV_RASTER_H */

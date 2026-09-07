@@ -13,7 +13,7 @@
 
 /* ------------------------------------------------------------------ time */
 
-int sc_stdout_is_terminal(void)
+int rv_stdout_is_terminal(void)
 {
     DWORD mode;
     HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -24,7 +24,7 @@ int sc_stdout_is_terminal(void)
     return h != INVALID_HANDLE_VALUE && GetConsoleMode(h, &mode);
 }
 
-uint64_t sc_time_ns(void)
+uint64_t rv_time_ns(void)
 {
     static LARGE_INTEGER freq;
     LARGE_INTEGER t;
@@ -39,7 +39,7 @@ uint64_t sc_time_ns(void)
 
 /* ------------------------------------------------------------------ files */
 
-struct sc_file { HANDLE h; };
+struct rv_file { HANDLE h; };
 
 /* Paths are UTF-8 above this file, and Windows filenames are UTF-16.  The
    narrow API would encode them in the process code page instead, which cannot
@@ -53,7 +53,7 @@ static WCHAR *to_wide(const char *utf8)
     if (!utf8) return NULL;
     n = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, NULL, 0);
     if (n <= 0) return NULL;
-    w = sc_xmalloc((size_t)n * sizeof *w);
+    w = rv_xmalloc((size_t)n * sizeof *w);
     if (MultiByteToWideChar(CP_UTF8, 0, utf8, -1, w, n) <= 0) {
         free(w);
         return NULL;
@@ -79,11 +79,11 @@ static WCHAR *to_wide(const char *utf8)
         WCHAR *abs;
 
         if (full > 0) {
-            abs = sc_xmalloc(((size_t)full + 8) * sizeof *abs);
+            abs = rv_xmalloc(((size_t)full + 8) * sizeof *abs);
             if (GetFullPathNameW(w, full, abs, NULL) > 0) {
                 size_t unc = (abs[0] == L'\\' && abs[1] == L'\\') ? 1 : 0;
                 size_t plen = unc ? 8 : 4;   /* \\?\UNC\ or \\?\ */
-                WCHAR *out = sc_xmalloc((plen + wcslen(abs) + 1) * sizeof *out);
+                WCHAR *out = rv_xmalloc((plen + wcslen(abs) + 1) * sizeof *out);
 
                 if (unc) {
                     wcscpy(out, L"\\\\?\\UNC\\");
@@ -102,9 +102,9 @@ static WCHAR *to_wide(const char *utf8)
     return w;
 }
 
-static sc_file *file_wrap(HANDLE h)
+static rv_file *file_wrap(HANDLE h)
 {
-    sc_file *f;
+    rv_file *f;
     if (h == INVALID_HANDLE_VALUE) return NULL;
     /* Only a file on a disk.  Windows keeps reserved device names in every
        directory -- CON, NUL, COM1, LPT1 and the rest -- and opening one
@@ -116,15 +116,15 @@ static sc_file *file_wrap(HANDLE h)
         SetLastError(ERROR_INVALID_NAME);
         return NULL;
     }
-    f = sc_xmalloc(sizeof *f);
+    f = rv_xmalloc(sizeof *f);
     f->h = h;
     return f;
 }
 
-sc_file *sc_file_open_read(const char *path)
+rv_file *rv_file_open_read(const char *path)
 {
     WCHAR *w = to_wide(path);
-    sc_file *f;
+    rv_file *f;
 
     if (!w) return NULL;
     /* FILE_SHARE_DELETE as well as the other two, so that this program is
@@ -146,7 +146,7 @@ sc_file *sc_file_open_read(const char *path)
     return f;
 }
 
-void sc_file_why(const char *path, char *out, int outsz)
+void rv_file_why(const char *path, char *out, int outsz)
 {
     WCHAR *w = to_wide(path);
     HANDLE h;
@@ -252,10 +252,10 @@ void sc_file_why(const char *path, char *out, int outsz)
     }
 }
 
-sc_file *sc_file_create(const char *path)
+rv_file *rv_file_create(const char *path)
 {
     WCHAR *w = to_wide(path);
-    sc_file *f;
+    rv_file *f;
 
     if (!w) return NULL;
     f = file_wrap(CreateFileW(w, GENERIC_READ | GENERIC_WRITE,
@@ -269,7 +269,7 @@ sc_file *sc_file_create(const char *path)
    path this program can open is not necessarily one it can be given.  The
    real arguments are always available as UTF-16; this converts them once, to
    UTF-8, which is what everything above the platform layer speaks. */
-char **sc_argv_utf8(int argc, char **argv, int *out_argc)
+char **rv_argv_utf8(int argc, char **argv, int *out_argc)
 {
     LPWSTR  *wargv;
     int      wargc = 0, i;
@@ -280,16 +280,16 @@ char **sc_argv_utf8(int argc, char **argv, int *out_argc)
         *out_argc = argc;
         return argv;
     }
-    out = sc_xmalloc(((size_t)wargc + 1) * sizeof *out);
+    out = rv_xmalloc(((size_t)wargc + 1) * sizeof *out);
     for (i = 0; i < wargc; i++) {
         int n = WideCharToMultiByte(CP_UTF8, 0, wargv[i], -1,
                                     NULL, 0, NULL, NULL);
         if (n <= 0) {
-            out[i] = sc_xmalloc(1);
+            out[i] = rv_xmalloc(1);
             out[i][0] = 0;
             continue;
         }
-        out[i] = sc_xmalloc((size_t)n);
+        out[i] = rv_xmalloc((size_t)n);
         WideCharToMultiByte(CP_UTF8, 0, wargv[i], -1, out[i], n, NULL, NULL);
     }
     out[wargc] = NULL;
@@ -306,7 +306,7 @@ static char *to_utf8(const WCHAR *w)
     char *out;
 
     if (n <= 0) return NULL;
-    out = sc_xmalloc((size_t)n);
+    out = rv_xmalloc((size_t)n);
     WideCharToMultiByte(CP_UTF8, 0, w, -1, out, n, NULL, NULL);
     return out;
 }
@@ -329,7 +329,7 @@ static int ci_prefix(const char *name, const char *prefix, size_t n)
     return 1;
 }
 
-int sc_dir_list(const char *dir, const char *prefix, char **out, int max)
+int rv_dir_list(const char *dir, const char *prefix, char **out, int max)
 {
     WIN32_FIND_DATAW fd;
     HANDLE  h;
@@ -385,7 +385,7 @@ int sc_dir_list(const char *dir, const char *prefix, char **out, int max)
         if (plen && !ci_prefix(name, prefix, plen)) { free(name); continue; }
         len = strlen(name);
         if (isdir) {
-            name = sc_xrealloc(name, len + 2);
+            name = rv_xrealloc(name, len + 2);
             name[len] = '\\';       /* walk into it without a second Tab */
             name[len + 1] = 0;
         }
@@ -396,7 +396,7 @@ int sc_dir_list(const char *dir, const char *prefix, char **out, int max)
     return n;
 }
 
-char *sc_getenv_utf8(const char *name)
+char *rv_getenv_utf8(const char *name)
 {
     WCHAR *wname = to_wide(name);
     DWORD  n;
@@ -409,20 +409,20 @@ char *sc_getenv_utf8(const char *name)
        worth guessing at, and a PATH-sized log directory is not absurd. */
     n = GetEnvironmentVariableW(wname, NULL, 0);
     if (n == 0) { free(wname); return NULL; }        /* unset */
-    wval = sc_xmalloc((size_t)n * sizeof *wval);
+    wval = rv_xmalloc((size_t)n * sizeof *wval);
     n = GetEnvironmentVariableW(wname, wval, n);
     free(wname);
     if (n == 0 || wval[0] == 0) { free(wval); return NULL; }
 
     m = WideCharToMultiByte(CP_UTF8, 0, wval, -1, NULL, 0, NULL, NULL);
     if (m <= 0) { free(wval); return NULL; }
-    out = sc_xmalloc((size_t)m);
+    out = rv_xmalloc((size_t)m);
     WideCharToMultiByte(CP_UTF8, 0, wval, -1, out, m, NULL, NULL);
     free(wval);
     return out;
 }
 
-int sc_file_stamp(const char *path, uint64_t *size, uint64_t *mtime)
+int rv_file_stamp(const char *path, uint64_t *size, uint64_t *mtime)
 {
     WIN32_FILE_ATTRIBUTE_DATA d;
     WCHAR *w = to_wide(path);
@@ -441,7 +441,7 @@ int sc_file_stamp(const char *path, uint64_t *size, uint64_t *mtime)
     return 0;
 }
 
-int sc_file_remove(const char *path)
+int rv_file_remove(const char *path)
 {
     WCHAR *w = to_wide(path);
     int ok;
@@ -452,21 +452,21 @@ int sc_file_remove(const char *path)
     return ok;
 }
 
-void sc_file_close(sc_file *f)
+void rv_file_close(rv_file *f)
 {
     if (!f) return;
     CloseHandle(f->h);
     free(f);
 }
 
-int64_t sc_file_size(sc_file *f)
+int64_t rv_file_size(rv_file *f)
 {
     LARGE_INTEGER sz;
     if (!f || !GetFileSizeEx(f->h, &sz)) return -1;
     return (int64_t)sz.QuadPart;
 }
 
-int sc_file_pread(sc_file *f, void *buf, size_t n, uint64_t off)
+int rv_file_pread(rv_file *f, void *buf, size_t n, uint64_t off)
 {
     char *p = buf;
 
@@ -487,7 +487,7 @@ int sc_file_pread(sc_file *f, void *buf, size_t n, uint64_t off)
     return 0;
 }
 
-int sc_file_pwrite(sc_file *f, const void *buf, size_t n, uint64_t off)
+int rv_file_pwrite(rv_file *f, const void *buf, size_t n, uint64_t off)
 {
     const char *p = buf;
 
@@ -510,7 +510,7 @@ int sc_file_pwrite(sc_file *f, const void *buf, size_t n, uint64_t off)
 
 /* ---------------------------------------------------------------- threads */
 
-struct sc_thread {
+struct rv_thread {
     HANDLE h;
     void (*fn)(void *);
     void  *arg;
@@ -518,22 +518,22 @@ struct sc_thread {
 
 static DWORD WINAPI thread_trampoline(LPVOID p)
 {
-    sc_thread *t = p;
+    rv_thread *t = p;
     t->fn(t->arg);
     return 0;
 }
 
-sc_thread *sc_thread_start(void (*fn)(void *), void *arg)
+rv_thread *rv_thread_start(void (*fn)(void *), void *arg)
 {
-    sc_thread *t = sc_xmalloc(sizeof *t);
+    rv_thread *t = rv_xmalloc(sizeof *t);
     t->fn  = fn;
     t->arg = arg;
     t->h = CreateThread(NULL, 0, thread_trampoline, t, 0, NULL);
-    if (!t->h) sc_fatal("CreateThread failed");
+    if (!t->h) rv_fatal("CreateThread failed");
     return t;
 }
 
-void sc_thread_join(sc_thread *t)
+void rv_thread_join(rv_thread *t)
 {
     if (!t) return;
     WaitForSingleObject(t->h, INFINITE);
@@ -541,43 +541,43 @@ void sc_thread_join(sc_thread *t)
     free(t);
 }
 
-typedef char sc_mutex_fits[sizeof(CRITICAL_SECTION) <= sizeof(sc_mutex) ? 1 : -1];
+typedef char rv_mutex_fits[sizeof(CRITICAL_SECTION) <= sizeof(rv_mutex) ? 1 : -1];
 
-void sc_mutex_init(sc_mutex *m)    { InitializeCriticalSection((CRITICAL_SECTION *)m); }
-void sc_mutex_destroy(sc_mutex *m) { DeleteCriticalSection((CRITICAL_SECTION *)m); }
-void sc_mutex_lock(sc_mutex *m)    { EnterCriticalSection((CRITICAL_SECTION *)m); }
-void sc_mutex_unlock(sc_mutex *m)  { LeaveCriticalSection((CRITICAL_SECTION *)m); }
+void rv_mutex_init(rv_mutex *m)    { InitializeCriticalSection((CRITICAL_SECTION *)m); }
+void rv_mutex_destroy(rv_mutex *m) { DeleteCriticalSection((CRITICAL_SECTION *)m); }
+void rv_mutex_lock(rv_mutex *m)    { EnterCriticalSection((CRITICAL_SECTION *)m); }
+void rv_mutex_unlock(rv_mutex *m)  { LeaveCriticalSection((CRITICAL_SECTION *)m); }
 
-typedef char sc_cond_fits[sizeof(CONDITION_VARIABLE) <= sizeof(sc_cond) ? 1 : -1];
+typedef char rv_cond_fits[sizeof(CONDITION_VARIABLE) <= sizeof(rv_cond) ? 1 : -1];
 
-void sc_cond_init(sc_cond *c)
+void rv_cond_init(rv_cond *c)
 {
     InitializeConditionVariable((CONDITION_VARIABLE *)c);
 }
 
-void sc_cond_destroy(sc_cond *c)
+void rv_cond_destroy(rv_cond *c)
 {
-    SC_UNUSED(c);   /* condition variables need no teardown on Windows */
+    RV_UNUSED(c);   /* condition variables need no teardown on Windows */
 }
 
-void sc_cond_wait(sc_cond *c, sc_mutex *m)
+void rv_cond_wait(rv_cond *c, rv_mutex *m)
 {
     SleepConditionVariableCS((CONDITION_VARIABLE *)c, (CRITICAL_SECTION *)m,
                              INFINITE);
 }
 
-void sc_cond_signal(sc_cond *c) { WakeConditionVariable((CONDITION_VARIABLE *)c); }
-void sc_cond_broadcast(sc_cond *c) { WakeAllConditionVariable((CONDITION_VARIABLE *)c); }
+void rv_cond_signal(rv_cond *c) { WakeConditionVariable((CONDITION_VARIABLE *)c); }
+void rv_cond_broadcast(rv_cond *c) { WakeAllConditionVariable((CONDITION_VARIABLE *)c); }
 
-void sc_event_init(sc_event *e)
+void rv_event_init(rv_event *e)
 {
     e->opaque[0] = CreateEvent(NULL, FALSE, FALSE, NULL);
-    if (!e->opaque[0]) sc_fatal("CreateEvent failed");
+    if (!e->opaque[0]) rv_fatal("CreateEvent failed");
 }
 
-void sc_event_signal(sc_event *e) { SetEvent((HANDLE)e->opaque[0]); }
+void rv_event_signal(rv_event *e) { SetEvent((HANDLE)e->opaque[0]); }
 
-int sc_event_wait(sc_event *e, int timeout_ms)
+int rv_event_wait(rv_event *e, int timeout_ms)
 {
     DWORD t = timeout_ms < 0 ? INFINITE : (DWORD)timeout_ms;
     return WaitForSingleObject((HANDLE)e->opaque[0], t) == WAIT_OBJECT_0;
@@ -595,8 +595,8 @@ static DWORD    g_in_mode, g_out_mode;
 static int      g_console_live;
 static char     g_ring[IN_RING];
 static size_t   g_head, g_tail;      /* head == tail means empty */
-static sc_mutex g_ring_mu;
-static sc_event g_ring_ev;
+static rv_mutex g_ring_mu;
+static rv_event g_ring_ev;
 
 static size_t ring_used(void) { return (g_head - g_tail) & (IN_RING - 1); }
 
@@ -605,26 +605,26 @@ static void reader_thread(void *unused)
     char tmp[4096];
     DWORD got;
 
-    SC_UNUSED(unused);
+    RV_UNUSED(unused);
     for (;;) {
         if (!ReadFile(g_in, tmp, sizeof tmp, &got, NULL) || got == 0) break;
 
-        sc_mutex_lock(&g_ring_mu);
+        rv_mutex_lock(&g_ring_mu);
         for (DWORD i = 0; i < got; i++) {
             size_t next = (g_head + 1) & (IN_RING - 1);
             if (next == g_tail) break;       /* full: drop the rest */
             g_ring[g_head] = tmp[i];
             g_head = next;
         }
-        sc_mutex_unlock(&g_ring_mu);
-        sc_event_signal(&g_ring_ev);
+        rv_mutex_unlock(&g_ring_mu);
+        rv_event_signal(&g_ring_ev);
     }
 }
 
 /* The codepages as we found them, so they can be put back. */
 static UINT g_out_cp, g_in_cp;
 
-int sc_console_init(void)
+int rv_console_init(void)
 {
     g_in  = GetStdHandle(STD_INPUT_HANDLE);
     g_out = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -661,13 +661,13 @@ int sc_console_init(void)
         return -1;
     }
 
-    sc_mutex_init(&g_ring_mu);
-    sc_event_init(&g_ring_ev);
+    rv_mutex_init(&g_ring_mu);
+    rv_event_init(&g_ring_ev);
     g_console_live = 1;
 
     /* Never joined: the thread is parked in ReadFile and dies with the
        process.  Cancelling console reads portably is not worth the code. */
-    sc_thread_start(reader_thread, NULL);
+    rv_thread_start(reader_thread, NULL);
     return 0;
 }
 
@@ -689,13 +689,13 @@ static BOOL WINAPI ctrl_handler(DWORD type)
     }
 }
 
-void sc_console_on_interrupt(void (*fn)(void))
+void rv_console_on_interrupt(void (*fn)(void))
 {
     g_interrupt_fn = fn;
     SetConsoleCtrlHandler(ctrl_handler, fn != NULL);
 }
 
-void sc_console_restore(void)
+void rv_console_restore(void)
 {
     if (!g_console_live) return;
     g_console_live = 0;
@@ -720,7 +720,7 @@ static const char *handle_kind(HANDLE h)
     }
 }
 
-void sc_console_why(char *out, int outsz)
+void rv_console_why(char *out, int outsz)
 {
     HANDLE in  = GetStdHandle(STD_INPUT_HANDLE);
     HANDLE out_h = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -751,7 +751,7 @@ void sc_console_why(char *out, int outsz)
                  "the console would not enter raw mode");
 }
 
-int sc_stderr_width(void)
+int rv_stderr_width(void)
 {
     CONSOLE_SCREEN_BUFFER_INFO csbi;
     HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
@@ -763,7 +763,7 @@ int sc_stderr_width(void)
     return c > 0 ? c : 0;
 }
 
-void sc_console_size(int *cols, int *rows)
+void rv_console_size(int *cols, int *rows)
 {
     CONSOLE_SCREEN_BUFFER_INFO csbi;
 
@@ -799,7 +799,7 @@ static uint64_t g_dropped;
    above is the only reason that still has to hold. */
 #define WRITE_CHUNK 0x8000u
 
-void sc_console_write(const void *buf, size_t n)
+void rv_console_write(const void *buf, size_t n)
 {
     const char *p = buf;
     size_t      chunk = WRITE_CHUNK;
@@ -826,26 +826,26 @@ void sc_console_write(const void *buf, size_t n)
     }
 }
 
-uint64_t sc_console_write_dropped(void) { return g_dropped; }
+uint64_t rv_console_write_dropped(void) { return g_dropped; }
 
-int sc_console_read(void *buf, size_t n, int timeout_ms)
+int rv_console_read(void *buf, size_t n, int timeout_ms)
 {
     char  *out = buf;
     size_t got = 0;
 
     if (!g_console_live) return 0;
 
-    sc_mutex_lock(&g_ring_mu);
+    rv_mutex_lock(&g_ring_mu);
     if (ring_used() == 0) {
-        sc_mutex_unlock(&g_ring_mu);
-        if (!sc_event_wait(&g_ring_ev, timeout_ms)) return 0;
-        sc_mutex_lock(&g_ring_mu);
+        rv_mutex_unlock(&g_ring_mu);
+        if (!rv_event_wait(&g_ring_ev, timeout_ms)) return 0;
+        rv_mutex_lock(&g_ring_mu);
     }
     while (got < n && g_tail != g_head) {
         out[got++] = g_ring[g_tail];
         g_tail = (g_tail + 1) & (IN_RING - 1);
     }
-    sc_mutex_unlock(&g_ring_mu);
+    rv_mutex_unlock(&g_ring_mu);
     return (int)got;
 }
 
@@ -864,7 +864,7 @@ static size_t crlf_len(const char *s)
     return n;
 }
 
-int sc_clipboard_set(const char *utf8, char *err, int errsz)
+int rv_clipboard_set(const char *utf8, char *err, int errsz)
 {
     HGLOBAL  mem;
     WCHAR   *dst;
@@ -877,7 +877,7 @@ int sc_clipboard_set(const char *utf8, char *err, int errsz)
     /* Widened from the CRLF form rather than fixing up the wide string,
        so the conversion sees the exact bytes that will be pasted. */
     n = crlf_len(utf8);
-    crlf = sc_xmalloc(n + 1);
+    crlf = rv_xmalloc(n + 1);
     for (i = 0; *utf8; utf8++) {
         if (*utf8 == '\n') crlf[i++] = '\r';
         crlf[i++] = *utf8;
@@ -926,7 +926,7 @@ int sc_clipboard_set(const char *utf8, char *err, int errsz)
     return 0;
 }
 
-const char *sc_path_basename(const char *path)
+const char *rv_path_basename(const char *path)
 {
     const char *b = path;
     for (const char *p = path; *p; p++)

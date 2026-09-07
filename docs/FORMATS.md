@@ -1,6 +1,6 @@
-# What scintilla reads
+# What rv reads
 
-Seven kinds of file open today. Five are grids: scintilla's own `.rvr`
+Seven kinds of file open today. Five are grids: rv's own `.rvr`
 container; TIFF — classic or BigTIFF, plain or GeoTIFF; the ER Mapper `.ers`
 pair; and Geosoft's two, the `.gdb` databases and the `.grd` grids. Two are
 not grids at all: ESRI shapefiles and delimited text, which hold the readings
@@ -168,7 +168,7 @@ does with it:
 
 | Message | Cause |
 |---|---|
-| `not a scintilla raster` | the magic is wrong (the dispatcher above normally catches this first) |
+| `not an rv raster` | the magic is wrong (the dispatcher above normally catches this first) |
 | `unsupported version N` | the version field is not 1 |
 | `header is inconsistent` | a non-positive dimension or tile size, an unknown datatype, or a level count outside 1..24 |
 | `truncated level table` | the table does not contain the levels the header claims |
@@ -634,11 +634,11 @@ gaps stay gaps.
 
 ### The raster face
 
-A vector dataset still wears an `sc_raster`. It genuinely has everything that
+A vector dataset still wears an `rv_raster`. It genuinely has everything that
 struct carries except samples on a grid — an extent, a coordinate system, a
 name, and a channel per column — and its `read_tile` answers NaN everywhere,
 which is how the renderer already spells "no sample here". The picture comes
-entirely from `sc_render_vector`.
+entirely from `rv_render_vector`.
 
 That is not a conversion to a raster: nothing is resampled and no value is
 invented. It is the frame of reference that the view, the readout, the marks,
@@ -655,7 +655,7 @@ correspondence is the reason the raster face works at all.
 
 What does not carry over: there are no tiles, so the hillshade, the contours
 and the histogram have nothing to work from, and `a` goes through
-`sc_render_vector_percentiles` — the readings inside the window rather than a
+`rv_render_vector_percentiles` — the readings inside the window rather than a
 resampled view. Before that existed the key was silently a no-op, which is the
 worst way for a key to be broken.
 
@@ -827,7 +827,7 @@ under it names the geometry the viewer gathered them into. Measured, not
 supposed — these are the real outputs for four files written by
 `gdal_translate`:
 
-    stored as scintilla raster v1, tiles 256x256
+    stored as rv raster v1, tiles 256x256
     stored as TIFF, tiles 256x256, deflate, float predictor
     stored as TIFF, strips 64x64, LZW, differenced
     stored as BigTIFF, tiles 256x256, uncompressed
@@ -847,8 +847,8 @@ unexpectedly.
 
 ## Adding a format
 
-`sc_raster` is the whole interface: dimensions, bands, datatype, nodata,
+`rv_raster` is the whole interface: dimensions, bands, datatype, nodata,
 geotransform, CRS, and a windowed read. A reader adapts its source format to
-that and registers a magic-byte signature in `sc_raster_open`. Nothing above
+that and registers a magic-byte signature in `rv_raster_open`. Nothing above
 `src/data` knows which reader answered — which is the point, and is what
 keeps a format from deciding the architecture.

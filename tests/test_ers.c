@@ -25,7 +25,7 @@
 #include "geo/geo.h"
 #include "platform/platform.h"
 
-#define BASE   "scintilla_test_ers"
+#define BASE   "rv_test_ers"
 #define HDRF   BASE ".ers"
 
 /* ------------------------------------------------------------- fixtures */
@@ -137,14 +137,14 @@ static void put_data(const char *path, const char *type, int msb,
 
 static void clean(void)
 {
-    sc_file_remove(HDRF);
-    sc_file_remove(BASE);
+    rv_file_remove(HDRF);
+    rv_file_remove(BASE);
 }
 
 /* Every sample of every band, against what was written.  Counted rather than
    CHECKed one at a time: a transposed reader would otherwise print fourteen
    thousand identical failures and bury the one line that says which. */
-static void check_samples(sc_raster *r, int64_t w, int64_t h, int nb)
+static void check_samples(rv_raster *r, int64_t w, int64_t h, int nb)
 {
     float  *tile = malloc((size_t)r->tile_w * (size_t)r->tile_h * sizeof *tile);
     int64_t tx, ty, i, j;
@@ -153,10 +153,10 @@ static void check_samples(sc_raster *r, int64_t w, int64_t h, int nb)
     if (!tile) { CHECK(0); return; }
 
     for (b = 0; b < nb; b++) {
-        CHECK(sc_raster_select_band(r, b) == 0);
-        for (ty = 0; ty < sc_raster_tiles_y(r, 0); ty++)
-        for (tx = 0; tx < sc_raster_tiles_x(r, 0); tx++) {
-            CHECK(sc_raster_read_tile(r, 0, tx, ty, tile) == 0);
+        CHECK(rv_raster_select_band(r, b) == 0);
+        for (ty = 0; ty < rv_raster_tiles_y(r, 0); ty++)
+        for (tx = 0; tx < rv_raster_tiles_x(r, 0); tx++) {
+            CHECK(rv_raster_read_tile(r, 0, tx, ty, tile) == 0);
             for (j = 0; j < r->tile_h; j++)
             for (i = 0; i < r->tile_w; i++) {
                 int64_t x = tx * r->tile_w + i, y = ty * r->tile_h + j;
@@ -181,7 +181,7 @@ static void check_samples(sc_raster *r, int64_t w, int64_t h, int nb)
     CHECK(wrong == 0);
     CHECK(outside == 0);
     free(tile);
-    CHECK(sc_raster_select_band(r, 0) == 0);
+    CHECK(rv_raster_select_band(r, 0) == 0);
 }
 
 /* ------------------------------------------------------------ the reader */
@@ -192,22 +192,22 @@ static void test_ers_reads(void)
 {
     const int64_t W = 70, H = 50;
     const int     NB = 4;
-    sc_raster    *r;
+    rv_raster    *r;
     char          err[512] = {0};
 
-    sc_test_group("ers: what the file says it holds");
+    rv_test_group("ers: what the file says it holds");
     check_host_is_little_endian();
 
     put_header(HDRF, NULL, "IEEE4ByteReal", W, H, NB, "LSBFirst", NULL);
     put_data(BASE, "IEEE4ByteReal", 0, W, H, NB, 0);
 
-    r = sc_raster_open(HDRF, err, sizeof err);
+    r = rv_raster_open(HDRF, err, sizeof err);
     if (!r) { printf("  %s\n", err); CHECK(0); clean(); return; }
 
     CHECK(r->width == W);
     CHECK(r->height == H);
     CHECK(r->nbands == NB);
-    CHECK(r->dt == SC_DT_F32);
+    CHECK(r->dt == RV_DT_F32);
     CHECK(strcmp(r->dtname, "float32") == 0);
     /* ERS has nowhere to put an overview, so there is exactly one level and
        the panel says "no overviews" rather than implying a pyramid. */
@@ -220,11 +220,11 @@ static void test_ers_reads(void)
 
     /* Asking for a band that is not there changes nothing, rather than
        reading past the end of the file. */
-    CHECK(sc_raster_select_band(r, NB) == -1);
-    CHECK(sc_raster_select_band(r, -1) == -1);
+    CHECK(rv_raster_select_band(r, NB) == -1);
+    CHECK(rv_raster_select_band(r, -1) == -1);
     CHECK(r->band == 0);
 
-    sc_raster_close(r);
+    rv_raster_close(r);
     clean();
 }
 
@@ -234,19 +234,19 @@ static void test_ers_reads(void)
 static void test_ers_byte_order(void)
 {
     const int64_t W = 33, H = 17;
-    sc_raster    *r;
+    rv_raster    *r;
     char          err[512] = {0};
 
-    sc_test_group("ers: the byte order the file was written in");
+    rv_test_group("ers: the byte order the file was written in");
 
     put_header(HDRF, NULL, "IEEE4ByteReal", W, H, 2, "MSBFirst", NULL);
     put_data(BASE, "IEEE4ByteReal", 1, W, H, 2, 0);
 
-    r = sc_raster_open(HDRF, err, sizeof err);
+    r = rv_raster_open(HDRF, err, sizeof err);
     if (!r) { printf("  %s\n", err); CHECK(0); clean(); return; }
     CHECK(strstr(r->detail, "MSB first") != NULL);
     check_samples(r, W, H, 2);
-    sc_raster_close(r);
+    rv_raster_close(r);
     clean();
 }
 
@@ -271,13 +271,13 @@ static void test_ers_cell_types(void)
     };
     size_t k;
 
-    sc_test_group("ers: every cell type");
+    rv_test_group("ers: every cell type");
 
     for (k = 0; k < sizeof T / sizeof T[0]; k++) {
         /* Small enough to survive a signed byte, so one fixture shape works
            for all eight: the point here is the decoding, not the range. */
         const int64_t W = 5, H = 3;
-        sc_raster    *r;
+        rv_raster    *r;
         char          err[512] = {0};
         float        *tile;
         int           bad = 0;
@@ -295,21 +295,21 @@ static void test_ers_cell_types(void)
             put_file(BASE, buf, n);
         }
 
-        r = sc_raster_open(HDRF, err, sizeof err);
+        r = rv_raster_open(HDRF, err, sizeof err);
         if (!r) { printf("  %s: %s\n", T[k].type, err); CHECK(0); clean();
                   continue; }
         CHECK(strcmp(r->dtname, T[k].dtname) == 0);
-        CHECK(r->dt == (T[k].wide ? SC_DT_F64 : SC_DT_F32));
+        CHECK(r->dt == (T[k].wide ? RV_DT_F64 : RV_DT_F32));
 
         tile = malloc((size_t)r->tile_w * (size_t)r->tile_h * sizeof *tile);
-        CHECK(sc_raster_read_tile(r, 0, 0, 0, tile) == 0);
+        CHECK(rv_raster_read_tile(r, 0, 0, 0, tile) == 0);
         for (y = 0; y < H; y++)
             for (x = 0; x < W; x++)
                 if (tile[y * r->tile_w + x] != (float)(y * 5 + x)) bad++;
         if (bad) printf("  %s: %d samples wrong\n", T[k].type, bad);
         CHECK(bad == 0);
         free(tile);
-        sc_raster_close(r);
+        rv_raster_close(r);
         clean();
     }
 }
@@ -318,10 +318,10 @@ static void test_ers_cell_types(void)
 
 static void test_ers_geo(void)
 {
-    sc_raster *r;
+    rv_raster *r;
     char       err[512] = {0};
 
-    sc_test_group("ers: where the file says it is");
+    rv_test_group("ers: where the file says it is");
 
     /* The ordinary case: a registration coordinate on the corner cell. */
     put_header(HDRF,
@@ -345,7 +345,7 @@ static void test_ers_geo(void)
                "\t\tRegistrationCellY = 0\n");
     put_data(BASE, "IEEE4ByteReal", 0, 10, 8, 1, 0);
 
-    r = sc_raster_open(HDRF, err, sizeof err);
+    r = rv_raster_open(HDRF, err, sizeof err);
     if (!r) { printf("  %s\n", err); CHECK(0); clean(); return; }
     CHECK_NEAR(r->gt.a[0], 500000.0, 1e-9);
     CHECK_NEAR(r->gt.a[1], 50.0, 1e-9);
@@ -357,7 +357,7 @@ static void test_ers_geo(void)
     CHECK_NEAR(r->gt.a[5], -25.0, 1e-9);
     CHECK(strcmp(r->crs, "EPSG:28355") == 0);
     CHECK(r->has_nodata && r->nodata == -9999.0);
-    sc_raster_close(r);
+    rv_raster_close(r);
     clean();
 
     /* The registration cell is not always the corner.  ER Mapper is naming
@@ -377,11 +377,11 @@ static void test_ers_geo(void)
                "\t\tRegistrationCellY = 2\n");
     put_data(BASE, "IEEE4ByteReal", 0, 10, 8, 1, 0);
 
-    r = sc_raster_open(HDRF, err, sizeof err);
+    r = rv_raster_open(HDRF, err, sizeof err);
     if (!r) { printf("  %s\n", err); CHECK(0); clean(); return; }
     CHECK_NEAR(r->gt.a[0], 500000.0 - 3 * 50.0, 1e-9);
     CHECK_NEAR(r->gt.a[3], 7000000.0 + 2 * 25.0, 1e-9);
-    sc_raster_close(r);
+    rv_raster_close(r);
     clean();
 
     /* Degrees, written the way ER Mapper writes an angle: degrees, minutes
@@ -403,13 +403,13 @@ static void test_ers_geo(void)
                "\t\tRegistrationCoord End\n");
     put_data(BASE, "IEEE4ByteReal", 0, 10, 8, 1, 0);
 
-    r = sc_raster_open(HDRF, err, sizeof err);
+    r = rv_raster_open(HDRF, err, sizeof err);
     if (!r) { printf("  %s\n", err); CHECK(0); clean(); return; }
     CHECK_NEAR(r->gt.a[0], 147.51, 1e-9);
     CHECK_NEAR(r->gt.a[3], -27.25, 1e-9);
     CHECK(strcmp(r->crs, "EPSG:4326") == 0);
-    CHECK(sc_crs_is_geographic(r->crs));
-    sc_raster_close(r);
+    CHECK(rv_crs_is_geographic(r->crs));
+    rv_raster_close(r);
     clean();
 
     /* No registration coordinate at all.  A cell size is not a position, and
@@ -421,10 +421,10 @@ static void test_ers_geo(void)
                "\t\t\tYdimension\t= 50\n"
                "\t\tCellInfo End\n");
     put_data(BASE, "IEEE4ByteReal", 0, 10, 8, 1, 0);
-    r = sc_raster_open(HDRF, err, sizeof err);
+    r = rv_raster_open(HDRF, err, sizeof err);
     if (!r) { printf("  %s\n", err); CHECK(0); clean(); return; }
-    CHECK(sc_gt_is_identity(&r->gt));
-    sc_raster_close(r);
+    CHECK(rv_gt_is_identity(&r->gt));
+    rv_raster_close(r);
     clean();
 
     /* A zero cell size is not a georeference either: it is a division by
@@ -447,10 +447,10 @@ static void test_ers_geo(void)
                "\t\t\tNorthings\t= 6900000\n"
                "\t\tRegistrationCoord End\n");
     put_data(BASE, "IEEE4ByteReal", 0, 10, 8, 1, 0);
-    r = sc_raster_open(HDRF, err, sizeof err);
+    r = rv_raster_open(HDRF, err, sizeof err);
     if (!r) { printf("  %s\n", err); CHECK(0); clean(); return; }
-    CHECK(sc_gt_is_identity(&r->gt));
-    sc_raster_close(r);
+    CHECK(rv_gt_is_identity(&r->gt));
+    rv_raster_close(r);
     clean();
 }
 
@@ -481,11 +481,11 @@ static void test_ers_projections(void)
     };
     size_t k;
 
-    sc_test_group("ers: naming a coordinate system rather than coding it");
+    rv_test_group("ers: naming a coordinate system rather than coding it");
 
     for (k = 0; k < sizeof CASES / sizeof CASES[0]; k++) {
         char       outside[512], err[512] = {0};
-        sc_raster *r;
+        rv_raster *r;
 
         snprintf(outside, sizeof outside,
                  "\tCoordinateSpace Begin\n"
@@ -497,14 +497,14 @@ static void test_ers_projections(void)
         put_header(HDRF, outside, "IEEE4ByteReal", 4, 4, 1, "LSBFirst", NULL);
         put_data(BASE, "IEEE4ByteReal", 0, 4, 4, 1, 0);
 
-        r = sc_raster_open(HDRF, err, sizeof err);
+        r = rv_raster_open(HDRF, err, sizeof err);
         if (!r) { printf("  %s: %s\n", CASES[k].proj, err); CHECK(0); clean();
                   continue; }
         if (strcmp(r->crs, CASES[k].want) != 0)
             printf("  %s / %s: got \"%s\", wanted \"%s\"\n",
                    CASES[k].proj, CASES[k].datum, r->crs, CASES[k].want);
         CHECK(strcmp(r->crs, CASES[k].want) == 0);
-        sc_raster_close(r);
+        rv_raster_close(r);
         clean();
     }
 
@@ -512,7 +512,7 @@ static void test_ers_projections(void)
        name for it would be worse than carrying none. */
     {
         char       err[512] = {0};
-        sc_raster *r;
+        rv_raster *r;
 
         put_header(HDRF,
                    "\tCoordinateSpace Begin\n"
@@ -522,10 +522,10 @@ static void test_ers_projections(void)
                    "\tCoordinateSpace End\n",
                    "IEEE4ByteReal", 4, 4, 1, "LSBFirst", NULL);
         put_data(BASE, "IEEE4ByteReal", 0, 4, 4, 1, 0);
-        r = sc_raster_open(HDRF, err, sizeof err);
+        r = rv_raster_open(HDRF, err, sizeof err);
         if (r) {
             CHECK(r->crs[0] == 0);
-            sc_raster_close(r);
+            rv_raster_close(r);
         } else {
             printf("  RAW: %s\n", err);
             CHECK(0);
@@ -538,10 +538,10 @@ static void test_ers_projections(void)
    somebody looking at a radiometric survey has is whether it is thorium. */
 static void test_ers_band_names(void)
 {
-    sc_raster *r;
+    rv_raster *r;
     char       err[512] = {0};
 
-    sc_test_group("ers: the names the file gives its bands");
+    rv_test_group("ers: the names the file gives its bands");
 
     put_header(HDRF, NULL, "IEEE4ByteReal", 6, 4, 4, "LSBFirst",
                "\t\tBandId Begin\n\t\t\tValue\t\t= \"Potassium\"\n"
@@ -554,33 +554,33 @@ static void test_ers_band_names(void)
                "\t\tBandId End\n");
     put_data(BASE, "IEEE4ByteReal", 0, 6, 4, 4, 0);
 
-    r = sc_raster_open(HDRF, err, sizeof err);
+    r = rv_raster_open(HDRF, err, sizeof err);
     if (!r) { printf("  %s\n", err); CHECK(0); clean(); return; }
 
     /* In the order the bands are stored, which is the whole point: a list
        that came back sorted or reversed would name the wrong grid. */
-    CHECK(sc_raster_band_name(r, 0) != NULL &&
-          strcmp(sc_raster_band_name(r, 0), "Potassium") == 0);
-    CHECK(sc_raster_band_name(r, 1) != NULL &&
-          strcmp(sc_raster_band_name(r, 1), "Uranium") == 0);
-    CHECK(sc_raster_band_name(r, 2) != NULL &&
-          strcmp(sc_raster_band_name(r, 2), "Thorium") == 0);
+    CHECK(rv_raster_band_name(r, 0) != NULL &&
+          strcmp(rv_raster_band_name(r, 0), "Potassium") == 0);
+    CHECK(rv_raster_band_name(r, 1) != NULL &&
+          strcmp(rv_raster_band_name(r, 1), "Uranium") == 0);
+    CHECK(rv_raster_band_name(r, 2) != NULL &&
+          strcmp(rv_raster_band_name(r, 2), "Thorium") == 0);
     /* A quoted value with a space in it is one name, not two. */
-    CHECK(sc_raster_band_name(r, 3) != NULL &&
-          strcmp(sc_raster_band_name(r, 3), "Total Count") == 0);
-    CHECK(sc_raster_band_name(r, 4) == NULL);
-    CHECK(sc_raster_band_name(r, -1) == NULL);
-    sc_raster_close(r);
+    CHECK(rv_raster_band_name(r, 3) != NULL &&
+          strcmp(rv_raster_band_name(r, 3), "Total Count") == 0);
+    CHECK(rv_raster_band_name(r, 4) == NULL);
+    CHECK(rv_raster_band_name(r, -1) == NULL);
+    rv_raster_close(r);
     clean();
 
     /* A file that names nothing answers nothing, rather than answering
        "band 1" -- which would be the index dressed up as a name. */
     put_header(HDRF, NULL, "IEEE4ByteReal", 6, 4, 2, "LSBFirst", NULL);
     put_data(BASE, "IEEE4ByteReal", 0, 6, 4, 2, 0);
-    r = sc_raster_open(HDRF, err, sizeof err);
+    r = rv_raster_open(HDRF, err, sizeof err);
     if (!r) { printf("  %s\n", err); CHECK(0); clean(); return; }
-    CHECK(sc_raster_band_name(r, 0) == NULL);
-    sc_raster_close(r);
+    CHECK(rv_raster_band_name(r, 0) == NULL);
+    rv_raster_close(r);
     clean();
 }
 
@@ -588,11 +588,11 @@ static void test_ers_band_names(void)
    things writers do differently from one another. */
 static void test_ers_header_parsing(void)
 {
-    sc_raster *r;
+    rv_raster *r;
     char       err[512] = {0};
     char       text[2048];
 
-    sc_test_group("ers: headers written by different hands");
+    rv_test_group("ers: headers written by different hands");
 
     /* Spaces rather than tabs, CRLF rather than LF, a value carrying an '='
        of its own, and a RegionInfo block full of bare numbers that are not
@@ -628,7 +628,7 @@ static void test_ers_header_parsing(void)
     put_file(HDRF, text, strlen(text));
     put_data(BASE, "IEEE4ByteReal", 0, 6, 4, 2, 0);
 
-    r = sc_raster_open(HDRF, err, sizeof err);
+    r = rv_raster_open(HDRF, err, sizeof err);
     if (!r) { printf("  %s\n", err); CHECK(0); clean(); return; }
     CHECK(r->width == 6 && r->height == 4 && r->nbands == 2);
     /* The CellInfo inside RegionInfo's sibling block, not one confused by
@@ -636,17 +636,17 @@ static void test_ers_header_parsing(void)
     CHECK_NEAR(r->gt.a[1], 12.5, 1e-12);
     CHECK_NEAR(r->gt.a[0], 400000.0, 1e-9);
     check_samples(r, 6, 4, 2);
-    sc_raster_close(r);
+    rv_raster_close(r);
     clean();
 
     /* HeaderOffset: the samples do not have to start at byte zero. */
     put_header(HDRF, NULL, "IEEE4ByteReal", 6, 4, 2, "LSBFirst",
                "\t\tHeaderOffset\t= 128\n");
     put_data(BASE, "IEEE4ByteReal", 0, 6, 4, 2, 128);
-    r = sc_raster_open(HDRF, err, sizeof err);
+    r = rv_raster_open(HDRF, err, sizeof err);
     if (!r) { printf("  %s\n", err); CHECK(0); clean(); return; }
     check_samples(r, 6, 4, 2);
-    sc_raster_close(r);
+    rv_raster_close(r);
     clean();
 
     /* DataFile names the other half explicitly, which is how a dataset whose
@@ -656,10 +656,10 @@ static void test_ers_header_parsing(void)
     put_header(HDRF, "\tDataFile\t= \"" BASE ".dat\"\n",
                "IEEE4ByteReal", 6, 4, 1, "LSBFirst", NULL);
     put_data(BASE ".dat", "IEEE4ByteReal", 0, 6, 4, 1, 0);
-    r = sc_raster_open(HDRF, err, sizeof err);
+    r = rv_raster_open(HDRF, err, sizeof err);
     if (!r) { printf("  %s\n", err); CHECK(0); }
-    else { check_samples(r, 6, 4, 1); sc_raster_close(r); }
-    sc_file_remove(BASE ".dat");
+    else { check_samples(r, 6, 4, 1); rv_raster_close(r); }
+    rv_file_remove(BASE ".dat");
     clean();
 }
 
@@ -670,18 +670,18 @@ static void test_ers_header_parsing(void)
    why the message has to say which. */
 static void test_ers_refusals(void)
 {
-    sc_raster *r;
+    rv_raster *r;
     char       err[512];
     char       text[1024];
 
-    sc_test_group("ers: why a file will not open");
+    rv_test_group("ers: why a file will not open");
 
     /* The mistake the format invites.  Only one of the two files has a name
        anybody recognises, so it is the data half that gets left behind. */
     err[0] = 0;
     put_header(HDRF, NULL, "IEEE4ByteReal", 8, 8, 1, "LSBFirst", NULL);
-    sc_file_remove(BASE);
-    r = sc_raster_open(HDRF, err, sizeof err);
+    rv_file_remove(BASE);
+    r = rv_raster_open(HDRF, err, sizeof err);
     CHECK(r == NULL);
     CHECK(strstr(err, "only the header") != NULL);
     CHECK(strstr(err, BASE) != NULL);
@@ -694,9 +694,9 @@ static void test_ers_refusals(void)
     err[0] = 0;
     put_header(HDRF, NULL, "IEEE4ByteReal", 8, 8, 1, "LSBFirst", NULL);
     put_data(BASE, "IEEE4ByteReal", 0, 8, 8, 1, 0);
-    r = sc_raster_open(BASE, err, sizeof err);
+    r = rv_raster_open(BASE, err, sizeof err);
     CHECK(r == NULL);
-    if (r) sc_raster_close(r);
+    if (r) rv_raster_close(r);
     CHECK(strstr(err, "data half") != NULL);
     CHECK(strstr(err, HDRF) != NULL);
     clean();
@@ -707,9 +707,9 @@ static void test_ers_refusals(void)
     err[0] = 0;
     put_header(HDRF, NULL, "IEEE4ByteReal", 64, 64, 4, "LSBFirst", NULL);
     put_data(BASE, "IEEE4ByteReal", 0, 64, 20, 4, 0);
-    r = sc_raster_open(HDRF, err, sizeof err);
+    r = rv_raster_open(HDRF, err, sizeof err);
     CHECK(r == NULL);
-    if (r) sc_raster_close(r);
+    if (r) rv_raster_close(r);
     CHECK(strstr(err, "truncated") != NULL);
     CHECK(strstr(err, "never arrived") != NULL);
     /* In a unit somebody would use.  The same sentence in fixed megabytes
@@ -726,7 +726,7 @@ static void test_ers_refusals(void)
              "Algorithm Begin\n\tVersion = \"5.5\"\n\tName = \"stretch\"\n"
              "Algorithm End\n");
     put_file(HDRF, text, strlen(text));
-    r = sc_raster_open(HDRF, err, sizeof err);
+    r = rv_raster_open(HDRF, err, sizeof err);
     CHECK(r == NULL);
     CHECK(strstr(err, "algorithm") != NULL);
     clean();
@@ -736,7 +736,7 @@ static void test_ers_refusals(void)
     err[0] = 0;
     put_header(HDRF, NULL, "IEEE4ByteFloat", 8, 8, 1, "LSBFirst", NULL);
     put_data(BASE, "IEEE4ByteReal", 0, 8, 8, 1, 0);
-    r = sc_raster_open(HDRF, err, sizeof err);
+    r = rv_raster_open(HDRF, err, sizeof err);
     CHECK(r == NULL);
     CHECK(strstr(err, "IEEE4ByteFloat") != NULL);
     CHECK(strstr(err, "IEEE4ByteReal") != NULL);
@@ -750,7 +750,7 @@ static void test_ers_refusals(void)
              "\tRasterInfo End\nDatasetHeader End\n");
     put_file(HDRF, text, strlen(text));
     put_data(BASE, "IEEE4ByteReal", 0, 8, 8, 1, 0);
-    r = sc_raster_open(HDRF, err, sizeof err);
+    r = rv_raster_open(HDRF, err, sizeof err);
     CHECK(r == NULL);
     /* The whole phrase, not the tag name: the message for a CellType that is
        not one of the eight also contains "CellType", so searching for that
@@ -767,7 +767,7 @@ static void test_ers_refusals(void)
              "\tRasterInfo End\nDatasetHeader End\n");
     put_file(HDRF, text, strlen(text));
     put_data(BASE, "IEEE4ByteReal", 0, 8, 8, 1, 0);
-    r = sc_raster_open(HDRF, err, sizeof err);
+    r = rv_raster_open(HDRF, err, sizeof err);
     CHECK(r == NULL);
     CHECK(strstr(err, "NrOfLines") != NULL);
     clean();
@@ -777,7 +777,7 @@ static void test_ers_refusals(void)
     err[0] = 0;
     put_header(HDRF, NULL, "IEEE4ByteReal", 8, 8, 0, "LSBFirst", NULL);
     put_data(BASE, "IEEE4ByteReal", 0, 8, 8, 1, 0);
-    r = sc_raster_open(HDRF, err, sizeof err);
+    r = rv_raster_open(HDRF, err, sizeof err);
     CHECK(r == NULL);
     CHECK(strstr(err, "NrOfBands") != NULL);
     clean();
@@ -788,7 +788,7 @@ static void test_ers_refusals(void)
     err[0] = 0;
     put_header(HDRF, "\tDataFile\t= \"" HDRF "\"\n",
                "IEEE4ByteReal", 8, 8, 1, "LSBFirst", NULL);
-    r = sc_raster_open(HDRF, err, sizeof err);
+    r = rv_raster_open(HDRF, err, sizeof err);
     CHECK(r == NULL);
     CHECK(strstr(err, "itself") != NULL);
     clean();
@@ -797,7 +797,7 @@ static void test_ers_refusals(void)
        hundred of them says which one went wrong. */
     err[0] = 0;
     put_header(HDRF, NULL, "IEEE4ByteFloat", 8, 8, 1, "LSBFirst", NULL);
-    r = sc_raster_open(HDRF, err, sizeof err);
+    r = rv_raster_open(HDRF, err, sizeof err);
     CHECK(r == NULL);
     CHECK(strstr(err, HDRF) != NULL);
     clean();
@@ -811,24 +811,24 @@ static void test_ers_detection(void)
     static const char NO[] = "ncols 40\nnrows 30\n";
     int alg;
 
-    sc_test_group("ers: telling a header from everything else");
+    rv_test_group("ers: telling a header from everything else");
 
-    CHECK(sc_ers_looks_like(DS, sizeof DS - 1, &alg) == 1);
+    CHECK(rv_ers_looks_like(DS, sizeof DS - 1, &alg) == 1);
     CHECK(alg == 0);
 
     /* An algorithm is not a raster, and saying which it is not is the whole
        content of the message it produces. */
-    CHECK(sc_ers_looks_like(AL, sizeof AL - 1, &alg) == 0);
+    CHECK(rv_ers_looks_like(AL, sizeof AL - 1, &alg) == 0);
     CHECK(alg == 1);
 
-    CHECK(sc_ers_looks_like(NO, sizeof NO - 1, &alg) == 0);
+    CHECK(rv_ers_looks_like(NO, sizeof NO - 1, &alg) == 0);
     CHECK(alg == 0);
 
     /* A buffer shorter than the word it is looking for must not read past
        the end of it. */
-    CHECK(sc_ers_looks_like(DS, 4, &alg) == 0);
-    CHECK(sc_ers_looks_like("", 0, &alg) == 0);
-    CHECK(sc_ers_looks_like(DS, sizeof DS - 1, NULL) == 1);
+    CHECK(rv_ers_looks_like(DS, 4, &alg) == 0);
+    CHECK(rv_ers_looks_like("", 0, &alg) == 0);
+    CHECK(rv_ers_looks_like(DS, sizeof DS - 1, NULL) == 1);
 
     /* The header is found by its first line rather than its first byte:
        a writer that puts a comment or a blank line above it still produces
@@ -837,7 +837,7 @@ static void test_ers_detection(void)
         char pad[512];
 
         snprintf(pad, sizeof pad, "\n\n%s", DS);
-        CHECK(sc_ers_looks_like(pad, strlen(pad), &alg) == 1);
+        CHECK(rv_ers_looks_like(pad, strlen(pad), &alg) == 1);
     }
 
     /* And the pairing test that the error path leans on. */
@@ -845,16 +845,16 @@ static void test_ers_detection(void)
         char out[512];
 
         put_header(HDRF, NULL, "IEEE4ByteReal", 4, 4, 1, "LSBFirst", NULL);
-        CHECK(sc_ers_header_beside(BASE, out, (int)sizeof out) == 0);
+        CHECK(rv_ers_header_beside(BASE, out, (int)sizeof out) == 0);
         CHECK(strstr(out, HDRF) != NULL);
-        sc_file_remove(HDRF);
-        CHECK(sc_ers_header_beside(BASE, out, (int)sizeof out) == -1);
-        CHECK(sc_ers_header_beside("no_such_thing_at_all", out,
+        rv_file_remove(HDRF);
+        CHECK(rv_ers_header_beside(BASE, out, (int)sizeof out) == -1);
+        CHECK(rv_ers_header_beside("no_such_thing_at_all", out,
                                    (int)sizeof out) == -1);
     }
 }
 
-void sc_tests_ers(void)
+void rv_tests_ers(void)
 {
     test_ers_detection();
     test_ers_reads();

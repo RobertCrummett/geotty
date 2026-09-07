@@ -26,30 +26,30 @@
  * useful area, because projection code is the kind that runs, produces
  * numbers, and is wrong in a way nobody sees.
  */
-#ifndef SC_PROJ_H
-#define SC_PROJ_H
+#ifndef RV_PROJ_H
+#define RV_PROJ_H
 
 typedef enum {
-    SC_PROJ_NONE = 0,   /* not recognised: say so rather than guess  */
-    SC_PROJ_LATLON,     /* geographic, degrees                       */
-    SC_PROJ_TM,         /* transverse Mercator; UTM is one setting   */
-    SC_PROJ_WEBMERC,    /* spherical Mercator, as the web uses it    */
-    SC_PROJ_LCC,        /* Lambert conformal conic, one or two SPs   */
-    SC_PROJ_AEA,        /* Albers equal area, two parallels          */
-    SC_PROJ_MERC,       /* Mercator on the ellipsoid, 1SP or 2SP     */
-    SC_PROJ_STEREO,     /* stereographic: polar, oblique, equatorial */
-    SC_PROJ_STEREA,     /* oblique stereographic (Schreiber double)  */
-    SC_PROJ_LAEA,       /* Lambert azimuthal equal area              */
-    SC_PROJ_CASS,       /* Cassini-Soldner                           */
-    SC_PROJ_EQC,        /* equidistant cylindrical; Plate Carree     */
-    SC_PROJ_SINU,       /* sinusoidal                                */
-    SC_PROJ_CEA,        /* cylindrical equal area; EASE-Grid global  */
-    SC_PROJ_OMERC,      /* Hotine oblique Mercator                   */
-    SC_PROJ_SOMERC      /* Swiss oblique Mercator                    */
-} sc_proj_kind;
+    RV_PROJ_NONE = 0,   /* not recognised: say so rather than guess  */
+    RV_PROJ_LATLON,     /* geographic, degrees                       */
+    RV_PROJ_TM,         /* transverse Mercator; UTM is one setting   */
+    RV_PROJ_WEBMERC,    /* spherical Mercator, as the web uses it    */
+    RV_PROJ_LCC,        /* Lambert conformal conic, one or two SPs   */
+    RV_PROJ_AEA,        /* Albers equal area, two parallels          */
+    RV_PROJ_MERC,       /* Mercator on the ellipsoid, 1SP or 2SP     */
+    RV_PROJ_STEREO,     /* stereographic: polar, oblique, equatorial */
+    RV_PROJ_STEREA,     /* oblique stereographic (Schreiber double)  */
+    RV_PROJ_LAEA,       /* Lambert azimuthal equal area              */
+    RV_PROJ_CASS,       /* Cassini-Soldner                           */
+    RV_PROJ_EQC,        /* equidistant cylindrical; Plate Carree     */
+    RV_PROJ_SINU,       /* sinusoidal                                */
+    RV_PROJ_CEA,        /* cylindrical equal area; EASE-Grid global  */
+    RV_PROJ_OMERC,      /* Hotine oblique Mercator                   */
+    RV_PROJ_SOMERC      /* Swiss oblique Mercator                    */
+} rv_proj_kind;
 
 typedef struct {
-    sc_proj_kind kind;
+    rv_proj_kind kind;
     double a, f;        /* ellipsoid: semi-major axis and flattening */
     double lon0;        /* central meridian, degrees                 */
     double lat0;        /* latitude of origin; the conics need it    */
@@ -74,14 +74,14 @@ typedef struct {
     int    centre_offset;
     int    epsg;
     char   name[48];    /* "UTM 56S", "WGS 84", for the status line  */
-} sc_proj;
+} rv_proj;
 
 /* Builds a projection from parameters rather than from a code, which is what
    a GeoTIFF that spells its projection out in GeoKeys needs -- a file may
    describe a system that has no EPSG code at all, and refusing those would
    mean refusing a good deal of processed data.  `kind` must be one of the
    projected kinds.  Returns 0 on success. */
-int sc_proj_set(sc_proj *p, sc_proj_kind kind, double a, double f,
+int rv_proj_set(rv_proj *p, rv_proj_kind kind, double a, double f,
                 double lon0, double lat0, double lat1, double lat2,
                 double k0, double x0, double y0, const char *name);
 
@@ -89,16 +89,16 @@ int sc_proj_set(sc_proj *p, sc_proj_kind kind, double a, double f,
    threading them through the call above would put two more zeroes at every
    one of its sites.  Both are degrees; gamma defaults to alpha when it is
    given as zero, which is what a file that names only an azimuth means. */
-int sc_proj_set_oblique(sc_proj *p, sc_proj_kind kind, double a, double f,
+int rv_proj_set_oblique(rv_proj *p, rv_proj_kind kind, double a, double f,
                         double lonc, double latc, double alpha, double gamma,
                         double k0, double x0, double y0, const char *name);
 
 /* Recognises an EPSG code, or a "EPSG:nnnn" string.  Returns 0 on success and
    -1 when the code is not one of the ones handled, in which case p->kind is
-   SC_PROJ_NONE and the caller should say the system is unknown rather than
+   RV_PROJ_NONE and the caller should say the system is unknown rather than
    pretend a coordinate means something. */
-int sc_proj_from_epsg(sc_proj *p, int epsg);
-int sc_proj_from_crs(sc_proj *p, const char *crs);
+int rv_proj_from_epsg(rv_proj *p, int epsg);
+int rv_proj_from_crs(rv_proj *p, const char *crs);
 
 /* Whether two systems are the same ground, compared by what they compute
  * rather than by what they are called.
@@ -118,7 +118,7 @@ int sc_proj_from_crs(sc_proj *p, const char *crs);
  * from four kinds of file.  A central meridian written -117.0 and one
  * written -116.99999999 are the same meridian; 1e-9 degrees is 0.1 mm of
  * ground and no file means anything by a difference that small. */
-int sc_proj_same(const sc_proj *p, const sc_proj *q);
+int rv_proj_same(const rv_proj *p, const rv_proj *q);
 
 /* Builds a projection from a description rather than a code.  A code names
    a system; a description spells it out, and the second is the difference
@@ -126,29 +126,29 @@ int sc_proj_same(const sc_proj *p, const sc_proj *q);
    describe -- which is what historic survey data needs, since a grid flown
    in 1968 arrives with parameters and no code at all.
 
-   `sc_proj_from_proj4` reads the PROJ string GDAL and Geosoft write into
-   sidecars; `sc_proj_from_wkt` reads the WKT an ESRI .prj and a GeoTIFF
+   `rv_proj_from_proj4` reads the PROJ string GDAL and Geosoft write into
+   sidecars; `rv_proj_from_wkt` reads the WKT an ESRI .prj and a GeoTIFF
    citation carry.  `name` is what to call it on the status line, and may be
    NULL -- the WKT reader takes the name out of the text.  Both return 0 on
    success and -1 when the method is not one this transforms, leaving
-   p->kind as SC_PROJ_NONE so the caller says so rather than inventing a
+   p->kind as RV_PROJ_NONE so the caller says so rather than inventing a
    coordinate. */
-int sc_proj_from_proj4(sc_proj *p, const char *s, const char *name);
-int sc_proj_from_wkt(sc_proj *p, const char *wkt);
+int rv_proj_from_proj4(rv_proj *p, const char *s, const char *name);
+int rv_proj_from_wkt(rv_proj *p, const char *wkt);
 
 /* Projected coordinates to geographic degrees, and back.  Return 0 on
    success.  Both are exact inverses of one another to the accuracy of the
    series, which the tests check by round trip as well as against reference
    points computed by PROJ. */
-int sc_proj_to_lonlat(const sc_proj *p, double x, double y,
+int rv_proj_to_lonlat(const rv_proj *p, double x, double y,
                       double *lon, double *lat);
-int sc_proj_from_lonlat(const sc_proj *p, double lon, double lat,
+int rv_proj_from_lonlat(const rv_proj *p, double lon, double lat,
                         double *x, double *y);
 
 /* Formats a longitude and latitude the way a geophysicist writes them:
    degrees with enough places to identify a metre, and a hemisphere letter
    rather than a sign. */
-void sc_proj_format_lonlat(char *out, int outsz, double lon, double lat);
+void rv_proj_format_lonlat(char *out, int outsz, double lon, double lat);
 
 /* Reads back what that printed, and the other ways the same thing is written:
    "27.32528S 147.30325E", "147.3E 27.3S", "-27.32528 147.30325S".  Returns 0
@@ -156,6 +156,6 @@ void sc_proj_format_lonlat(char *out, int outsz, double lon, double lat);
    letters, so a pair of plain numbers is never mistaken for degrees -- the
    viewer uses that to tell a position in degrees from one in the file's own
    coordinates without needing a separate command for each. */
-int sc_proj_parse_lonlat(const char *s, double *lon, double *lat);
+int rv_proj_parse_lonlat(const char *s, double *lon, double *lat);
 
-#endif /* SC_PROJ_H */
+#endif /* RV_PROJ_H */

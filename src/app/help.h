@@ -11,8 +11,8 @@
  * every command declares how few characters may stand for it, so `:w` stays
  * `write` even after a `:wipe` is added one day.
  */
-#ifndef SC_HELP_H
-#define SC_HELP_H
+#ifndef RV_HELP_H
+#define RV_HELP_H
 
 #include "util/util.h"
 
@@ -22,12 +22,12 @@ typedef struct {
     const char *args;      /* argument sketch, "" when it takes none    */
     const char *summary;   /* one line, present tense                   */
     const char *example;   /* may be NULL                               */
-} sc_cmd_doc;
+} rv_cmd_doc;
 
 typedef struct {
     const char *keys;      /* as the user types it                      */
     const char *summary;
-} sc_key_doc;
+} rv_key_doc;
 
 typedef struct {
     const char *name;
@@ -41,21 +41,21 @@ typedef struct {
        index serves neither.  Omitted from every ordinary topic, which C
        zero-fills, so adding one costs nothing anywhere else. */
     int         hidden;
-} sc_help_topic;
+} rv_help_topic;
 
-const sc_cmd_doc    *sc_cmd_table(int *n);
-const sc_help_topic *sc_help_table(int *n);
+const rv_cmd_doc    *rv_cmd_table(int *n);
+const rv_help_topic *rv_help_table(int *n);
 
 /* Resolves what the user typed to one command.  An exact name always wins;
    otherwise the typed text must be a prefix of the name and at least `least`
    characters long.  Returns NULL when nothing or more than one thing matches,
    filling `amb` with up to `maxamb` candidate names so the caller can say
    what it could have meant. */
-const sc_cmd_doc *sc_cmd_resolve(const char *verb, const char **amb,
+const rv_cmd_doc *rv_cmd_resolve(const char *verb, const char **amb,
                                  int *namb, int maxamb);
 
 /* The same rule over help topics. */
-const sc_help_topic *sc_help_resolve(const char *name, const char **amb,
+const rv_help_topic *rv_help_resolve(const char *name, const char **amb,
                                      int *namb, int maxamb);
 
 /* The sentence to print when one of the two above returned NULL with
@@ -66,7 +66,7 @@ const sc_help_topic *sc_help_resolve(const char *name, const char **amb,
  * the prefix was ambiguous and named the candidates, the other said there was
  * no help for it and then named them anyway, which reads as "that is not a
  * topic" about a prefix that is two of them. */
-void sc_help_ambiguity(char *out, int outsz, const char *typed,
+void rv_help_ambiguity(char *out, int outsz, const char *typed,
                        const char **amb, int namb);
 
 /* The near miss for a word that names nothing: "cmpa" -> "cmap", or NULL
@@ -80,24 +80,24 @@ void sc_help_ambiguity(char *out, int outsz, const char *typed,
  * about hillshade while `contrst` and `cmpa`, typos of commands that :h
  * searches and finds, were dead ends.  Topics before commands, so a tie goes
  * to the longer piece of writing. */
-const char *sc_help_nearest(const char *word);
+const char *rv_help_nearest(const char *word);
 
 /* Completes a partially typed command line in place: extends `buf` to the
    longest common prefix of everything it could become.  Returns the number of
    candidates -- 1 when it completed to a single command, 0 when nothing
    matches, more when the caller should list them. */
-int sc_cmd_complete(char *buf, int bufsz, const char **amb, int maxamb);
+int rv_cmd_complete(char *buf, int bufsz, const char **amb, int maxamb);
 
 /* Renders one topic as plain text, one line per call to the callback.  Used
    by the help panel (which draws lines) and by --help (which prints them). */
-void sc_help_render(const sc_help_topic *t, sc_buf *out);
+void rv_help_render(const rv_help_topic *t, rv_buf *out);
 
 /* The index: what topics exist, one per line. */
 /* The list of topics.  `for_panel` decides which of two audiences it is
    addressed to: the panel inside the viewer, where the useful advice is which
    keys close and scroll it, or a shell, where it is how to run the program
    and how to read a topic without starting it. */
-void sc_help_render_index(sc_buf *out, int for_panel);
+void rv_help_render_index(rv_buf *out, int for_panel);
 
 /* Every topic that mentions `word`, most mentions first, written into
    `out`.  Returns how many topics matched.
@@ -117,15 +117,15 @@ void sc_help_render_index(sc_buf *out, int for_panel);
    piece of punctuation a second meaning costs more than the case is
    worth.  The case that matters is the word that names no topic, and that
    one needs no new spelling at all. */
-int sc_help_search(sc_buf *out, const char *word);
+int rv_help_search(rv_buf *out, const char *word);
 
 /* Every command, formatted as the `commands` topic shows them. */
-void sc_help_render_commands(sc_buf *out);
+void rv_help_render_commands(rv_buf *out);
 
 /* Every key. */
-void sc_help_render_keys(sc_buf *out);
+void rv_help_render_keys(rv_buf *out);
 
-const sc_key_doc *sc_key_table(int *n);
+const rv_key_doc *rv_key_table(int *n);
 
 /* Every command-line option, and whether a value follows it.
  *
@@ -136,9 +136,9 @@ const sc_key_doc *sc_key_table(int *n);
 typedef struct {
     const char *name;          /* "--gfx", with the dashes */
     int         takes_value;   /* a value follows it       */
-} sc_opt_doc;
+} rv_opt_doc;
 
-const sc_opt_doc *sc_option_table(int *n);
+const rv_opt_doc *rv_option_table(int *n);
 
 /* Writes one line of the manual, coloured by what its parts are: the title,
    the keys, the commands and options, and the prose around them.
@@ -151,7 +151,7 @@ const sc_opt_doc *sc_option_table(int *n);
  * `len` is the line without its newline; pass `title` for the heading.  With
  * `colour` zero it writes the same characters and no escapes, which is what
  * a pipe gets. */
-void sc_help_write_line(sc_buf *out, const char *line, size_t len,
+void rv_help_write_line(rv_buf *out, const char *line, size_t len,
                         int title, int colour);
 
-#endif /* SC_HELP_H */
+#endif /* RV_HELP_H */

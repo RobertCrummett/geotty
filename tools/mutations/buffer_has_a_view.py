@@ -1,12 +1,12 @@
 """buffer.c -- a buffer opened by :edit has a window to look through.
 
-reset_workspace memsets the view, and sc_app_open was the only place that
+reset_workspace memsets the view, and rv_app_open was the only place that
 ever built one, so a buffer opened by :edit or :e had scale 0 and a centre
 of 0,0 until something drew a frame.
 
 Interactively something does, one frame later, and the buffer looks right
 -- which is why this survived: draw_frame sizes the framebuffer from the
-terminal and sc_view_resize follows it.  The one-shot paths never get that
+terminal and rv_view_resize follows it.  The one-shot paths never get that
 frame.  On the Eagle survey:
 
     rv mag.ers --cmd "edit k.ers" --render fig.png --size 900x650
@@ -33,25 +33,25 @@ SOURCE = 'src/app/buffer.c'
 MUTATIONS = [
     ('no view built, which is where this started',
      '    if (vw > 0 && vh > 0) {\n'
-     '        sc_view_init(&a->view, vw, vh);\n'
-     '        if (par > 0.0) sc_view_set_par(&a->view, par);\n'
+     '        rv_view_init(&a->view, vw, vh);\n'
+     '        if (par > 0.0) rv_view_set_par(&a->view, par);\n'
      '        fit_view(a);\n'
      '    }',
      '    if (0 && vw > 0 && vh > 0) {\n'
-     '        sc_view_init(&a->view, vw, vh);\n'
-     '        if (par > 0.0) sc_view_set_par(&a->view, par);\n'
+     '        rv_view_init(&a->view, vw, vh);\n'
+     '        if (par > 0.0) rv_view_set_par(&a->view, par);\n'
      '        fit_view(a);\n'
      '    }'),
 
     ('a window but no fit, so the scale stays at zero',
-     '        sc_view_init(&a->view, vw, vh);\n'
-     '        if (par > 0.0) sc_view_set_par(&a->view, par);\n'
+     '        rv_view_init(&a->view, vw, vh);\n'
+     '        if (par > 0.0) rv_view_set_par(&a->view, par);\n'
      '        fit_view(a);',
-     '        sc_view_init(&a->view, vw, vh);\n'
-     '        if (par > 0.0) sc_view_set_par(&a->view, par);'),
+     '        rv_view_init(&a->view, vw, vh);\n'
+     '        if (par > 0.0) rv_view_set_par(&a->view, par);'),
 
     ('the pixel aspect forgotten, so the fit is for a square pixel',
-     '        if (par > 0.0) sc_view_set_par(&a->view, par);\n'
+     '        if (par > 0.0) rv_view_set_par(&a->view, par);\n'
      '        fit_view(a);',
      '        fit_view(a);'),
 ]

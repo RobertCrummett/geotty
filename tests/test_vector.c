@@ -23,7 +23,7 @@
 #include "render/render.h"
 #include "ui/view.h"
 
-#define VFILE "scintilla_test_vec.csv"
+#define VFILE "rv_test_vec.csv"
 
 static int write_text(const char *path, const char *body)
 {
@@ -72,8 +72,8 @@ static int write_text(const char *path, const char *body)
 static void test_markers_are_not_coordinates(void)
 {
     char       err[256] = {0};
-    sc_raster *r;
-    char      *body = sc_xmalloc(64 * 1024);
+    rv_raster *r;
+    char      *body = rv_xmalloc(64 * 1024);
     char      *p;
     int        i;
 
@@ -89,7 +89,7 @@ static void test_markers_are_not_coordinates(void)
     char northing[32];
 #define NORTHING(i) (snprintf(northing, sizeof northing, "%.3f", YY(i)),                      northing)
 
-    sc_test_group("a marker column is not a coordinate column");
+    rv_test_group("a marker column is not a coordinate column");
 
     /* Positions with the gdcnv sentinel in every seventh row. */
     p = body;
@@ -103,9 +103,9 @@ static void test_markers_are_not_coordinates(void)
                           XX(i), YY(i), i * 0.1);
     }
     if (write_text(VFILE, body) != 0) { CHECK(0); free(body); return; }
-    r = sc_raster_open(VFILE, err, sizeof err);
+    r = rv_raster_open(VFILE, err, sizeof err);
     CHECK(r == NULL);
-    if (r) sc_raster_close(r);
+    if (r) rv_raster_close(r);
     else {
         if (!strstr(err, "not coordinates")) printf("  said: %s\n", err);
         CHECK(strstr(err, "not coordinates") != NULL);
@@ -123,9 +123,9 @@ static void test_markers_are_not_coordinates(void)
                       XX(i), YY(i), i * 0.1);
     if (write_text(VFILE, body) == 0) {
         err[0] = 0;
-        r = sc_raster_open(VFILE, err, sizeof err);
+        r = rv_raster_open(VFILE, err, sizeof err);
         CHECK(r != NULL);
-        if (r) sc_raster_close(r);
+        if (r) rv_raster_close(r);
         else printf("  said: %s\n", err);
     }
 
@@ -143,9 +143,9 @@ static void test_markers_are_not_coordinates(void)
                       i * 0.1);
     if (write_text(VFILE, body) == 0) {
         err[0] = 0;
-        r = sc_raster_open(VFILE, err, sizeof err);
+        r = rv_raster_open(VFILE, err, sizeof err);
         CHECK(r == NULL);
-        if (r) sc_raster_close(r);
+        if (r) rv_raster_close(r);
     }
 
     /* And a channel full of markers is ordinary: an instrument with gaps
@@ -158,9 +158,9 @@ static void test_markers_are_not_coordinates(void)
                       i % 7 == 0 ? "0.99999968E+38" : "12.5");
     if (write_text(VFILE, body) == 0) {
         err[0] = 0;
-        r = sc_raster_open(VFILE, err, sizeof err);
+        r = rv_raster_open(VFILE, err, sizeof err);
         CHECK(r != NULL);
-        if (r) sc_raster_close(r);
+        if (r) rv_raster_close(r);
         else printf("  said: %s\n", err);
     }
 
@@ -173,19 +173,19 @@ static void test_markers_are_not_coordinates(void)
 static void test_not_a_table(void)
 {
     char       err[256] = {0};
-    sc_raster *r;
-    char      *body = sc_xmalloc(64 * 1024);
+    rv_raster *r;
+    char      *body = rv_xmalloc(64 * 1024);
     char      *p = body;
     int        i;
 
-    sc_test_group("a file that is not a table");
+    rv_test_group("a file that is not a table");
 
     for (i = 0; i < 400; i++)
         p += snprintf(p, 64 * 1024 - (size_t)(p - body), "%.2f\n", 9999.0);
     if (write_text(VFILE, body) != 0) { CHECK(0); free(body); return; }
-    r = sc_raster_open(VFILE, err, sizeof err);
+    r = rv_raster_open(VFILE, err, sizeof err);
     CHECK(r == NULL);
-    if (r) { sc_raster_close(r); }
+    if (r) { rv_raster_close(r); }
     else {
         if (!strstr(err, "1 column of 400 rows"))
             printf("  said: %s\n", err);
@@ -196,13 +196,13 @@ static void test_not_a_table(void)
        the file's and not a constant. */
     if (write_text(VFILE, "# only a comment\n") == 0) {
         err[0] = 0;
-        r = sc_raster_open(VFILE, err, sizeof err);
+        r = rv_raster_open(VFILE, err, sizeof err);
         CHECK(r == NULL);
-        if (r) sc_raster_close(r);
+        if (r) rv_raster_close(r);
         else if (strstr(err, "no table in it"))
             CHECK(strstr(err, "0 columns of 0 rows") != NULL);
     }
-    sc_file_remove(VFILE);
+    rv_file_remove(VFILE);
     free(body);
 }
 
@@ -216,18 +216,18 @@ static void one_guess(const char *what, const char *body,
                       int64_t want_pts)
 {
     char       err[256] = {0};
-    sc_raster *r;
-    sc_vector *v;
+    rv_raster *r;
+    rv_vector *v;
 
     if (write_text(VFILE, body) != 0) { CHECK(0); return; }
-    r = sc_raster_open(VFILE, err, sizeof err);
+    r = rv_raster_open(VFILE, err, sizeof err);
     if (!r) {
         printf("  %s: %s\n", what, err);
         CHECK(0);
-        sc_file_remove(VFILE);
+        rv_file_remove(VFILE);
         return;
     }
-    v = sc_raster_vector(r);
+    v = rv_raster_vector(r);
     CHECK(v != NULL);
     if (v) {
         /* The detail string is where the choice is reported to the user, so
@@ -260,8 +260,8 @@ static void one_guess(const char *what, const char *body,
                 CHECK(fabs((hi - lo) - (double)(v->npts - 1)) > 1e-6);
         }
     }
-    sc_raster_close(r);
-    sc_file_remove(VFILE);
+    rv_raster_close(r);
+    rv_file_remove(VFILE);
 }
 
 /* A north-south flight survey, written three ways.  The numbers are identical
@@ -315,11 +315,11 @@ static void test_named_columns_win(void)
 {
     static char body[40000];
     char        err[256] = {0};
-    sc_raster  *r;
+    rv_raster  *r;
     char       *p = body;
     int         line, i;
 
-    sc_test_group("a named coordinate pair beats a better-filling one");
+    rv_test_group("a named coordinate pair beats a better-filling one");
 
     p += snprintf(p, sizeof body, "Lon,Lat,radon,fid\n");
     for (line = 0; line < 12; line++)
@@ -334,11 +334,11 @@ static void test_named_columns_win(void)
                           line * 60 + i);
 
     if (write_text(VFILE, body) != 0) { CHECK(0); return; }
-    r = sc_raster_open(VFILE, err, sizeof err);
+    r = rv_raster_open(VFILE, err, sizeof err);
     if (!r) printf("  refused: %s\n", err);
     CHECK(r != NULL);
     if (r) {
-        const sc_vector *v = sc_raster_vector(r);
+        const rv_vector *v = rv_raster_vector(r);
 
         if (!strstr(v->detail, "x=Lon y=Lat"))
             printf("  chose %s\n", v->detail);
@@ -356,16 +356,16 @@ static void test_named_columns_win(void)
             }
             CHECK(ymin >= 37.89 && ymax <= 37.93);
         }
-        sc_raster_close(r);
+        rv_raster_close(r);
     }
-    sc_file_remove(VFILE);
+    rv_file_remove(VFILE);
 }
 
 static void test_column_guessing(void)
 {
     static char body[200000];
 
-    sc_test_group("which columns hold the coordinates");
+    rv_test_group("which columns hold the coordinates");
 
     /* The same survey, named, unnamed and reordered.  If the guessing were
        reading the header or counting from the left, exactly one of these
@@ -619,12 +619,12 @@ static void test_values_and_readout(void)
 {
     static char body[120000];
     char        err[256] = {0};
-    sc_app_config cfg;
-    sc_app      a;
+    rv_app_config cfg;
+    rv_app      a;
     char       *p = body;
     int         i;
 
-    sc_test_group("a survey reports the reading under the cursor");
+    rv_test_group("a survey reports the reading under the cursor");
 
     p += snprintf(p, sizeof body, "LINE,E,N,VAL\n");
     for (i = 0; i < 600; i++) {
@@ -645,14 +645,14 @@ static void test_values_and_readout(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
         printf("  would not open: %s\n", err);
         CHECK(0);
-        sc_file_remove(VFILE);
+        rv_file_remove(VFILE);
         return;
     }
 
-    CHECK(sc_raster_vector(a.raster) != NULL);
+    CHECK(rv_raster_vector(a.raster) != NULL);
     /* Three channels would be four columns minus the two coordinates and the
        line number: one, and it is the one that is not a counter. */
     CHECK(a.raster->nbands == 1);
@@ -665,8 +665,8 @@ static void test_values_and_readout(void)
 
     /* It draws.  `have` is what the outline and the diff read, and a picture
        with nothing marked in it is a picture of nothing. */
-    sc_image_resize(&a.img, a.view.w, a.view.h);
-    sc_app_render(&a);
+    rv_image_resize(&a.img, a.view.w, a.view.h);
+    rv_app_render(&a);
     {
         int    k, marked = 0;
         size_t n = (size_t)a.img.w * a.img.h;
@@ -679,16 +679,16 @@ static void test_values_and_readout(void)
        is none.  Put the probe on a known station: at the fitted scale the
        survey fills the window, so the corner reading is near the corner. */
     {
-        sc_readout ro;
+        rv_readout ro;
         double     rx, ry, sx, sy;
-        sc_geotransform inv;
+        rv_geotransform inv;
 
-        CHECK(sc_gt_invert(&a.raster->gt, &inv) == 0);
+        CHECK(rv_gt_invert(&a.raster->gt, &inv) == 0);
         /* Station 0 is at the north-west corner: e offset 0, n offset 0,
            which the file puts at the *bottom* of the extent, so its value is
            0 and it is at (xmin, ymin). */
-        sc_gt_apply(&inv, 500000.0, 6500000.0, &rx, &ry);
-        sc_view_to_screen(&a.view, rx, ry, &sx, &sy);
+        rv_gt_apply(&inv, 500000.0, 6500000.0, &rx, &ry);
+        rv_view_to_screen(&a.view, rx, ry, &sx, &sy);
         a.probe_from_mouse = 1;
         a.probe_sx = sx;
         a.probe_sy = sy;
@@ -698,8 +698,8 @@ static void test_values_and_readout(void)
         CHECK_NEAR(ro.value, 0.0, 1e-6);
 
         /* And a station four columns east and three north. */
-        sc_gt_apply(&inv, 500400.0, 6500300.0, &rx, &ry);
-        sc_view_to_screen(&a.view, rx, ry, &sx, &sy);
+        rv_gt_apply(&inv, 500400.0, 6500300.0, &rx, &ry);
+        rv_view_to_screen(&a.view, rx, ry, &sx, &sy);
         a.probe_sx = sx;
         a.probe_sy = sy;
         probe_readout(&a, 1, &ro);
@@ -723,18 +723,18 @@ static void test_values_and_readout(void)
     {
         double lo = a.vmin, hi = a.vmax;
 
-        CHECK(sc_app_command(&a, "goto 500900 6502400") == 0);
-        CHECK(sc_app_command(&a, "zoom 0.2") == 0);
-        sc_app_render(&a);
-        CHECK(sc_app_command(&a, "auto 0 100") == 0);
+        CHECK(rv_app_command(&a, "goto 500900 6502400") == 0);
+        CHECK(rv_app_command(&a, "zoom 0.2") == 0);
+        rv_app_render(&a);
+        CHECK(rv_app_command(&a, "auto 0 100") == 0);
         if (a.vmin == lo && a.vmax == hi)
             printf("  auto changed nothing: %g..%g\n", a.vmin, a.vmax);
         CHECK(a.vmin != lo || a.vmax != hi);
         CHECK(a.vmax > a.vmin);
     }
 
-    sc_app_close(&a);
-    sc_file_remove(VFILE);
+    rv_app_close(&a);
+    rv_file_remove(VFILE);
 }
 
 /* A spread must bend the points, not just the legend.  Before this test
@@ -746,14 +746,14 @@ static void test_vector_spread(void)
 {
     static char body[20000];
     char        err[256] = {0};
-    sc_app_config cfg;
-    sc_app      a;
+    rv_app_config cfg;
+    rv_app      a;
     char       *p = body;
     int         i, changed = 0;
     uint8_t    *before;
     size_t      n;
 
-    sc_test_group("a spread bends the points, not just the legend");
+    rv_test_group("a spread bends the points, not just the legend");
 
     p += snprintf(p, sizeof body, "LINE,E,N,VAL\n");
     for (i = 0; i < 200; i++) {
@@ -774,23 +774,23 @@ static void test_vector_spread(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
         printf("  would not open: %s\n", err);
         CHECK(0);
-        sc_file_remove(VFILE);
+        rv_file_remove(VFILE);
         return;
     }
 
-    CHECK(sc_app_command(&a, "bar off") == 0);
-    sc_image_resize(&a.img, a.view.w, a.view.h);
-    sc_app_render(&a);
+    CHECK(rv_app_command(&a, "bar off") == 0);
+    rv_image_resize(&a.img, a.view.w, a.view.h);
+    rv_app_render(&a);
     n = (size_t)a.img.w * a.img.h;
     before = (uint8_t *)malloc(n * 3);
     if (!before) { CHECK(0); goto out; }
     memcpy(before, a.img.rgb, n * 3);
 
-    CHECK(sc_app_command(&a, "spread log") == 0);
-    sc_app_render(&a);
+    CHECK(rv_app_command(&a, "spread log") == 0);
+    rv_app_render(&a);
     for (i = 0; i < (int)n; i++)
         if (a.img.have[i] &&
             memcmp(before + (size_t)i * 3, a.img.rgb + (size_t)i * 3, 3))
@@ -800,8 +800,8 @@ static void test_vector_spread(void)
     free(before);
 
 out:
-    sc_app_close(&a);
-    sc_file_remove(VFILE);
+    rv_app_close(&a);
+    rv_file_remove(VFILE);
 }
 
 /* A reading with no value is drawn in the nodata colour, not coloured as a
@@ -814,12 +814,12 @@ static void test_vector_nodata_reading(void)
 {
     static char body[20000];
     char        err[256] = {0};
-    sc_app_config cfg;
-    sc_app      a;
+    rv_app_config cfg;
+    rv_app      a;
     char       *p = body;
     int         i;
 
-    sc_test_group("a reading with no value is drawn as nodata");
+    rv_test_group("a reading with no value is drawn as nodata");
 
     p += snprintf(p, sizeof body, "LINE,E,N,VAL\n");
     for (i = 0; i < 200; i++) {
@@ -848,28 +848,28 @@ static void test_vector_nodata_reading(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
         printf("  would not open: %s\n", err);
         CHECK(0);
-        sc_file_remove(VFILE);
+        rv_file_remove(VFILE);
         return;
     }
 
-    CHECK(sc_app_command(&a, "bar off") == 0);
-    sc_image_resize(&a.img, a.view.w, a.view.h);
-    sc_app_render(&a);
+    CHECK(rv_app_command(&a, "bar off") == 0);
+    rv_image_resize(&a.img, a.view.w, a.view.h);
+    rv_app_render(&a);
 
     {
-        sc_geotransform inv;
+        rv_geotransform inv;
         double rx, ry, sx, sy;
         int    cx, cy;
         size_t at;
 
-        CHECK(sc_gt_invert(&a.raster->gt, &inv) == 0);
+        CHECK(rv_gt_invert(&a.raster->gt, &inv) == 0);
 
         /* The unvalued station draws black -- the nodata colour. */
-        sc_gt_apply(&inv, 501900.0, 6500900.0, &rx, &ry);
-        sc_view_to_screen(&a.view, rx, ry, &sx, &sy);
+        rv_gt_apply(&inv, 501900.0, 6500900.0, &rx, &ry);
+        rv_view_to_screen(&a.view, rx, ry, &sx, &sy);
         cx = (int)floor(sx);
         cy = (int)floor(sy);
         CHECK(cx >= 0 && cx < a.img.w && cy >= 0 && cy < a.img.h);
@@ -882,8 +882,8 @@ static void test_vector_nodata_reading(void)
 
         /* And a valued station does not, or this test would pass over a
            picture that failed to draw at all. */
-        sc_gt_apply(&inv, 500000.0, 6500900.0, &rx, &ry);
-        sc_view_to_screen(&a.view, rx, ry, &sx, &sy);
+        rv_gt_apply(&inv, 500000.0, 6500900.0, &rx, &ry);
+        rv_view_to_screen(&a.view, rx, ry, &sx, &sy);
         cx = (int)floor(sx);
         cy = (int)floor(sy);
         CHECK(cx >= 0 && cx < a.img.w && cy >= 0 && cy < a.img.h);
@@ -893,8 +893,8 @@ static void test_vector_nodata_reading(void)
               a.img.rgb[at * 3 + 2] > 0);
     }
 
-    sc_app_close(&a);
-    sc_file_remove(VFILE);
+    rv_app_close(&a);
+    rv_file_remove(VFILE);
 }
 
 /* A comment line whose fields are numbers must not become a station.  The
@@ -923,11 +923,11 @@ static void test_text_above_ascii(void)
 {
     static char body[20000];
     char        err[256] = {0};
-    sc_raster  *r;
+    rv_raster  *r;
     char       *p;
     int         i;
 
-    sc_test_group("a byte-order mark and an accented column");
+    rv_test_group("a byte-order mark and an accented column");
 
     /* The rows, shared by all three files below. */
     {
@@ -944,31 +944,31 @@ static void test_text_above_ascii(void)
         p = body;
         p += snprintf(p, sizeof body, "\xef\xbb\xbf" "E,N,VAL\n%s", rows);
         if (write_text(VFILE, body) != 0) { CHECK(0); return; }
-        r = sc_raster_open(VFILE, err, sizeof err);
+        r = rv_raster_open(VFILE, err, sizeof err);
         if (!r) printf("  with a BOM: %s\n", err);
         CHECK(r != NULL);
         if (r) {
-            CHECK(sc_raster_vector(r)->npts == 120);
+            CHECK(rv_raster_vector(r)->npts == 120);
             /* And the mark is not part of the first column's name.  It
                would be if it were dropped from the sniff and not from the
                parse, and :info would show x= followed by three bytes
                nobody typed. */
-            CHECK(strstr(sc_raster_vector(r)->detail,
+            CHECK(strstr(rv_raster_vector(r)->detail,
                          "\xef\xbb\xbf") == NULL);
-            CHECK(strstr(sc_raster_vector(r)->detail, "x=E ") != NULL);
-            sc_raster_close(r);
+            CHECK(strstr(rv_raster_vector(r)->detail, "x=E ") != NULL);
+            rv_raster_close(r);
         }
 
         /* A column name with an accent in it, and no mark. */
         p = body;
         p += snprintf(p, sizeof body, "E,N,\xc3\x89l\xc3\xa9vation\n%s", rows);
         if (write_text(VFILE, body) != 0) { CHECK(0); return; }
-        r = sc_raster_open(VFILE, err, sizeof err);
+        r = rv_raster_open(VFILE, err, sizeof err);
         if (!r) printf("  with an accent: %s\n", err);
         CHECK(r != NULL);
         if (r) {
-            CHECK(sc_raster_vector(r)->npts == 120);
-            sc_raster_close(r);
+            CHECK(rv_raster_vector(r)->npts == 120);
+            rv_raster_close(r);
         }
 
         /* And what must still be refused: bytes that are above ASCII and
@@ -976,15 +976,15 @@ static void test_text_above_ascii(void)
         p = body;
         p += snprintf(p, sizeof body, "E,N,\xff\xfeVAL\n%s", rows);
         if (write_text(VFILE, body) != 0) { CHECK(0); return; }
-        r = sc_raster_open(VFILE, err, sizeof err);
+        r = rv_raster_open(VFILE, err, sizeof err);
         if (r) {
             printf("  invalid UTF-8 was accepted as a table\n");
-            sc_raster_close(r);
+            rv_raster_close(r);
         }
         CHECK(r == NULL);
     }
 
-    sc_file_remove(VFILE);
+    rv_file_remove(VFILE);
 }
 
 static void test_comment_is_not_a_row(void)
@@ -992,12 +992,12 @@ static void test_comment_is_not_a_row(void)
     static char body[20000];
     static char body2[20400];
     char        err[256] = {0};
-    sc_raster  *r, *r2;
+    rv_raster  *r, *r2;
     char       *p = body;
     int         i;
     int64_t     npts;
 
-    sc_test_group("a comment shaped like a row is not a row");
+    rv_test_group("a comment shaped like a row is not a row");
 
     p += snprintf(p, sizeof body, "LINE,E,N,VAL\n");
     for (i = 0; i < 120; i++)
@@ -1007,10 +1007,10 @@ static void test_comment_is_not_a_row(void)
                       6500000.0 + (i / 20) * 100.0, i);
 
     if (write_text(VFILE, body) != 0) { CHECK(0); return; }
-    r = sc_raster_open(VFILE, err, sizeof err);
+    r = rv_raster_open(VFILE, err, sizeof err);
     CHECK(r != NULL);
-    if (!r) { sc_file_remove(VFILE); return; }
-    npts = sc_raster_vector(r)->npts;
+    if (!r) { rv_file_remove(VFILE); return; }
+    npts = rv_raster_vector(r)->npts;
     CHECK(npts == 120);
 
     /* The same table with a comment dropped into the middle of it, its
@@ -1029,22 +1029,22 @@ static void test_comment_is_not_a_row(void)
                       500000.0 + (i % 20) * 100.0,
                       6500000.0 + (i / 20) * 100.0, i);
     }
-    if (write_text(VFILE, body2) != 0) { CHECK(0); sc_raster_close(r); return; }
-    r2 = sc_raster_open(VFILE, err, sizeof err);
+    if (write_text(VFILE, body2) != 0) { CHECK(0); rv_raster_close(r); return; }
+    r2 = rv_raster_open(VFILE, err, sizeof err);
     CHECK(r2 != NULL);
     if (r2) {
-        CHECK(sc_raster_vector(r2)->npts == npts);
+        CHECK(rv_raster_vector(r2)->npts == npts);
         CHECK(r2->width == r->width && r2->height == r->height);
-        sc_raster_close(r2);
+        rv_raster_close(r2);
     }
-    sc_raster_close(r);
-    sc_file_remove(VFILE);
+    rv_raster_close(r);
+    rv_file_remove(VFILE);
 }
 
 /* ----------------------------------------------------------- shapefiles */
 
-#define SHPFILE "scintilla_test.shp"
-#define DBFFILE "scintilla_test.dbf"
+#define SHPFILE "rv_test.shp"
+#define DBFFILE "rv_test.dbf"
 
 static void put_be32(uint8_t *p, int32_t v)
 {
@@ -1167,21 +1167,21 @@ static int write_shapefile(void)
  */
 static void test_a_shapefile_cut_short(void)
 {
-    sc_raster *r;
+    rv_raster *r;
     char       err[256] = {0};
     long       whole;
 
-    sc_test_group("a shapefile cut short says so");
+    rv_test_group("a shapefile cut short says so");
 
     if (write_shapefile() != 0) { CHECK(0); return; }
 
     /* Intact first: a note that is always there says nothing, so its
        absence is as much of a check as its presence. */
-    r = sc_raster_open(SHPFILE, err, sizeof err);
+    r = rv_raster_open(SHPFILE, err, sizeof err);
     CHECK(r != NULL);
-    if (!r) { sc_file_remove(SHPFILE); sc_file_remove(DBFFILE); return; }
+    if (!r) { rv_file_remove(SHPFILE); rv_file_remove(DBFFILE); return; }
     CHECK(strstr(r->detail, "truncated") == NULL);
-    sc_raster_close(r);
+    rv_raster_close(r);
 
     /* Then the same file with its tail cut off.  The header is left
        alone, so it still declares the whole length -- which is what a
@@ -1208,7 +1208,7 @@ static void test_a_shapefile_cut_short(void)
         fclose(f);
     }
 
-    r = sc_raster_open(SHPFILE, err, sizeof err);
+    r = rv_raster_open(SHPFILE, err, sizeof err);
     /* Opened, not refused: half a survey is still a survey. */
     CHECK(r != NULL);
     if (r) {
@@ -1216,11 +1216,11 @@ static void test_a_shapefile_cut_short(void)
         /* Both numbers, so a reader can see how much is gone rather than
            only that something is. */
         CHECK(strstr(r->detail, " of ") != NULL);
-        sc_raster_close(r);
+        rv_raster_close(r);
     }
 
-    sc_file_remove(SHPFILE);
-    sc_file_remove(DBFFILE);
+    rv_file_remove(SHPFILE);
+    rv_file_remove(DBFFILE);
 }
 
 /* And the table beside it, cut short on its own.
@@ -1233,17 +1233,17 @@ static void test_a_shapefile_cut_short(void)
  */
 static void test_a_dbf_cut_short(void)
 {
-    sc_raster *r;
+    rv_raster *r;
     char       err[256] = {0};
 
-    sc_test_group("a table cut short says so");
+    rv_test_group("a table cut short says so");
 
     if (write_shapefile() != 0) { CHECK(0); return; }
-    r = sc_raster_open(SHPFILE, err, sizeof err);
+    r = rv_raster_open(SHPFILE, err, sizeof err);
     CHECK(r != NULL);
-    if (!r) { sc_file_remove(SHPFILE); sc_file_remove(DBFFILE); return; }
+    if (!r) { rv_file_remove(SHPFILE); rv_file_remove(DBFFILE); return; }
     CHECK(strstr(r->detail, "table is short") == NULL);
-    sc_raster_close(r);
+    rv_raster_close(r);
 
     /* The geometry untouched, the table cut: its header still counts the
        records it had, which is what makes the loss visible. */
@@ -1264,36 +1264,36 @@ static void test_a_dbf_cut_short(void)
         fclose(f);
     }
 
-    r = sc_raster_open(SHPFILE, err, sizeof err);
+    r = rv_raster_open(SHPFILE, err, sizeof err);
     CHECK(r != NULL);
     if (r) {
         CHECK(strstr(r->detail, "table is short") != NULL);
-        sc_raster_close(r);
+        rv_raster_close(r);
     }
-    sc_file_remove(SHPFILE);
-    sc_file_remove(DBFFILE);
+    rv_file_remove(SHPFILE);
+    rv_file_remove(DBFFILE);
 }
 
 static void test_shapefile(void)
 {
     char       err[256] = {0};
-    sc_raster *r;
-    sc_vector *v;
+    rv_raster *r;
+    rv_vector *v;
 
-    sc_test_group("a shapefile of flight lines");
+    rv_test_group("a shapefile of flight lines");
 
     if (write_shapefile() != 0) { CHECK(0); return; }
-    r = sc_raster_open(SHPFILE, err, sizeof err);
+    r = rv_raster_open(SHPFILE, err, sizeof err);
     if (!r) {
         printf("  %s\n", err);
         CHECK(0);
-        sc_file_remove(SHPFILE);
-        sc_file_remove(DBFFILE);
+        rv_file_remove(SHPFILE);
+        rv_file_remove(DBFFILE);
         return;
     }
-    v = sc_raster_vector(r);
+    v = rv_raster_vector(r);
     CHECK(v != NULL);
-    if (!v) { sc_raster_close(r); return; }
+    if (!v) { rv_raster_close(r); return; }
 
     CHECK(v->npts == 6);
     CHECK(v->nfeat == 2);
@@ -1316,39 +1316,39 @@ static void test_shapefile(void)
 
     /* A shape's attributes belong to every point of it -- that is what makes
        a line-number field colour a whole line. */
-    CHECK_NEAR(sc_vector_value(v, 0, 0), 10010.0, 1e-6);
-    CHECK_NEAR(sc_vector_value(v, 0, 2), 10010.0, 1e-6);
-    CHECK_NEAR(sc_vector_value(v, 0, 3), 10020.0, 1e-6);
+    CHECK_NEAR(rv_vector_value(v, 0, 0), 10010.0, 1e-6);
+    CHECK_NEAR(rv_vector_value(v, 0, 2), 10010.0, 1e-6);
+    CHECK_NEAR(rv_vector_value(v, 0, 3), 10020.0, 1e-6);
     /* The second field, which is where a wrong record offset shows up: with
        one field the offset is zero and any arithmetic passes. */
-    CHECK_NEAR(sc_vector_value(v, 1, 0), 80.0, 1e-6);
-    CHECK_NEAR(sc_vector_value(v, 1, 5), 95.0, 1e-6);
+    CHECK_NEAR(rv_vector_value(v, 1, 0), 80.0, 1e-6);
+    CHECK_NEAR(rv_vector_value(v, 1, 5), 95.0, 1e-6);
 
     /* Selecting a field moves the range with it, the way a band change does
        on a grid -- otherwise the second channel is drawn through the first
        one's ramp and reads as flat. */
-    CHECK(sc_raster_select_band(r, 1) == 0);
+    CHECK(rv_raster_select_band(r, 1) == 0);
     CHECK_NEAR(r->vmin, 80.0, 1e-6);
     CHECK_NEAR(r->vmax, 95.0, 1e-6);
-    CHECK(sc_raster_select_band(r, 2) != 0);
+    CHECK(rv_raster_select_band(r, 2) != 0);
 
-    sc_raster_close(r);
-    sc_file_remove(SHPFILE);
-    sc_file_remove(DBFFILE);
+    rv_raster_close(r);
+    rv_file_remove(SHPFILE);
+    rv_file_remove(DBFFILE);
 
     /* Without the .dbf it still opens: the geometry is the required half. */
     if (write_shapefile() == 0) {
-        sc_file_remove(DBFFILE);
+        rv_file_remove(DBFFILE);
         err[0] = 0;
-        r = sc_raster_open(SHPFILE, err, sizeof err);
+        r = rv_raster_open(SHPFILE, err, sizeof err);
         if (!r) printf("  no .dbf: %s\n", err);
         CHECK(r != NULL);
         if (r) {
-            CHECK(sc_raster_vector(r) != NULL);
+            CHECK(rv_raster_vector(r) != NULL);
             CHECK(r->nbands == 1);
-            sc_raster_close(r);
+            rv_raster_close(r);
         }
-        sc_file_remove(SHPFILE);
+        rv_file_remove(SHPFILE);
     }
 }
 
@@ -1364,10 +1364,10 @@ static void test_shapefile_hostile_counts(void)
     uint8_t    buf[256];
     FILE      *f;
     int        at, body, len;
-    sc_raster *r;
+    rv_raster *r;
     char       err[256] = {0};
 
-    sc_test_group("a shapefile that lies about its size");
+    rv_test_group("a shapefile that lies about its size");
 
     memset(buf, 0, sizeof buf);
     put_be32(buf, 9994);
@@ -1393,21 +1393,21 @@ static void test_shapefile_hostile_counts(void)
     fwrite(buf, 1, (size_t)at, f);
     fclose(f);
 
-    r = sc_raster_open(SHPFILE, err, sizeof err);
-    if (r) { printf("  it opened\n"); sc_raster_close(r); }
+    r = rv_raster_open(SHPFILE, err, sizeof err);
+    if (r) { printf("  it opened\n"); rv_raster_close(r); }
     CHECK(r == NULL);
     if (!strstr(err, "no points"))
         printf("  it said: %s\n", err);
     CHECK(strstr(err, "no points") != NULL);
-    sc_file_remove(SHPFILE);
+    rv_file_remove(SHPFILE);
 }
 
 static void test_vector_refusals(void)
 {
     char       err[256] = {0};
-    sc_raster *r;
+    rv_raster *r;
 
-    sc_test_group("text that is not a survey");
+    rv_test_group("text that is not a survey");
 
     /* Every reading at one place.  A viewer cannot frame a point -- the fit
        divides by the extent -- so this is refused with a reason rather than
@@ -1416,25 +1416,25 @@ static void test_vector_refusals(void)
        The reason given is that no two columns look like coordinates, not
        that they are all in one place, and that is the right one: a column
        with no range in it is not a coordinate, so the pair is never formed.
-       sc_vector_as_raster guards the same-place case too, and that guard
+       rv_vector_as_raster guards the same-place case too, and that guard
        belongs to the shapefile path, where the geometry is not chosen by
        looking at it. */
     if (write_text(VFILE, "X,Y,V\n1,1,5\n1,1,6\n1,1,7\n1,1,8\n") == 0) {
         err[0] = 0;
-        r = sc_raster_open(VFILE, err, sizeof err);
+        r = rv_raster_open(VFILE, err, sizeof err);
         CHECK(r == NULL);
         if (!strstr(err, "look like coordinates")) printf("  %s\n", err);
         CHECK(strstr(err, "look like coordinates") != NULL);
-        sc_file_remove(VFILE);
+        rv_file_remove(VFILE);
     } else CHECK(0);
 
     /* One column is not a table. */
     if (write_text(VFILE, "5\n6\n7\n8\n9\n10\n11\n12\n") == 0) {
         err[0] = 0;
-        r = sc_raster_open(VFILE, err, sizeof err);
+        r = rv_raster_open(VFILE, err, sizeof err);
         CHECK(r == NULL);
         CHECK(err[0] != 0);
-        sc_file_remove(VFILE);
+        rv_file_remove(VFILE);
     } else CHECK(0);
 
     /* Prose is not a table either, and must not be read as one.  It has
@@ -1445,16 +1445,16 @@ static void test_vector_refusals(void)
                    "spacing of 200 m, on 12 separate days in that year.\n")
         == 0) {
         err[0] = 0;
-        r = sc_raster_open(VFILE, err, sizeof err);
+        r = rv_raster_open(VFILE, err, sizeof err);
         if (r) printf("  prose opened as a survey\n");
         CHECK(r == NULL);
-        sc_file_remove(VFILE);
+        rv_file_remove(VFILE);
     } else CHECK(0);
 }
 
 /* Every reading is drawn where the two transforms say it is.
  *
- * sc_render_vector puts a reading on the screen through one affine map built
+ * rv_render_vector puts a reading on the screen through one affine map built
  * once a frame, because the two it composes -- the raster's inverse
  * geotransform, then the view -- are both affine, and doing them separately
  * costs a pair of divisions per reading.  On a million-reading survey that
@@ -1477,10 +1477,10 @@ static void test_vector_positions(void)
 {
     static char body[16000];
     char        err[256] = {0};
-    sc_app_config cfg;
-    sc_app      a;
+    rv_app_config cfg;
+    rv_app      a;
     char       *p = body;
-    int         i, z, drawn = 0;
+    int         i, z, drawn = 0, edge = 0;
     static const char *ZOOM[] = { "zoom 6", "zoom 12", "zoom 0.5", "zoom 6" };
     /* The last pass is the same zoom under a screen pixel that is not
        square, which is what every text backend gives.  Without it the x and
@@ -1490,7 +1490,7 @@ static void test_vector_positions(void)
        by a whole scale cannot land back on a pixel by luck. */
     static const double PAR[] = { 1.0, 1.0, 1.0, 1.7 };
 
-    sc_test_group("a reading is drawn where the transforms put it");
+    rv_test_group("a reading is drawn where the transforms put it");
 
     /* Widely spaced, so no two readings land in one pixel at any of the
        zooms below and a reading found at the wrong place cannot be excused
@@ -1512,26 +1512,26 @@ static void test_vector_positions(void)
     cfg.cols = 200;
     cfg.rows = 100;
     cfg.workers = -1;
-    if (sc_app_open(&a, &cfg, err, sizeof err) != 0) {
+    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
         printf("  would not open: %s\n", err);
         CHECK(0);
-        sc_file_remove(VFILE);
+        rv_file_remove(VFILE);
         return;
     }
-    CHECK(sc_app_command(&a, "bar off") == 0);
-    sc_image_resize(&a.img, a.view.w, a.view.h);
+    CHECK(rv_app_command(&a, "bar off") == 0);
+    rv_image_resize(&a.img, a.view.w, a.view.h);
 
     for (z = 0; z < (int)(sizeof ZOOM / sizeof ZOOM[0]); z++) {
-        const sc_vector *vec = sc_raster_vector(a.raster);
-        sc_geotransform  inv;
+        const rv_vector *vec = rv_raster_vector(a.raster);
+        rv_geotransform  inv;
         int64_t          k;
 
-        CHECK(sc_app_command(&a, ZOOM[z]) == 0);
-        sc_view_set_par(&a.view, PAR[z]);
-        CHECK(sc_app_command(&a, ZOOM[z]) == 0);   /* par moves the scale */
-        sc_app_render(&a);
+        CHECK(rv_app_command(&a, ZOOM[z]) == 0);
+        rv_view_set_par(&a.view, PAR[z]);
+        CHECK(rv_app_command(&a, ZOOM[z]) == 0);   /* par moves the scale */
+        rv_app_render(&a);
         if (!vec) { CHECK(0); break; }
-        CHECK(sc_gt_invert(&a.raster->gt, &inv) == 0);
+        CHECK(rv_gt_invert(&a.raster->gt, &inv) == 0);
 
         for (k = 0; k < vec->npts; k++) {
             double rx, ry, sx, sy;
@@ -1543,10 +1543,32 @@ static void test_vector_positions(void)
             rx = inv.a[0] + vec->x[k] * inv.a[1] + vec->y[k] * inv.a[2];
             ry = inv.a[3] + vec->x[k] * inv.a[4] + vec->y[k] * inv.a[5];
             sx = (rx - a.view.cx) / a.view.scale + a.view.w * 0.5;
-            sy = (ry - a.view.cy) / sc_view_scale_y(&a.view) + a.view.h * 0.5;
+            sy = (ry - a.view.cy) / rv_view_scale_y(&a.view) + a.view.h * 0.5;
             cx = (int)floor(sx);
             cy = (int)floor(sy);
             if (cx < 0 || cx >= a.img.w || cy < 0 || cy >= a.img.h) continue;
+
+            /* Not a reading sitting on a pixel boundary.
+             *
+               The two forms are the same arithmetic reassociated, so they
+               agree to within an ulp and not exactly -- and a reading whose
+               sx is 640.0000000000001 in one and 639.9999999999999 in the
+               other floors to different pixels.  Left in, that makes this
+               group's verdict depend on the compiler: the same source gave
+               491,870 checks under MSVC /O2 and 491,880 under the address
+               sanitiser, ten readings landing either side of a line.
+               Nothing was wrong in either, and a check that can only be
+               right by luck is not one.
+
+               Excluded by construction rather than absorbed by a tolerance
+               of a pixel, which is what this is really testing: a
+               composition wrong by a constant moves every reading, and a
+               tolerance of one pixel would forgive exactly that. */
+            if (fabs(sx - floor(sx) - 0.5) > 0.5 - 1e-6 ||
+                fabs(sy - floor(sy) - 0.5) > 0.5 - 1e-6) {
+                edge++;
+                continue;
+            }
 
             /* Drawn, and drawn there.  `have` is set only where something
                was put, so an unset pixel at the predicted place means the
@@ -1560,14 +1582,20 @@ static void test_vector_positions(void)
         }
     }
     /* And the group measured something: a window that framed no reading
-       would pass every check above by skipping all of them. */
+       would pass every check above by skipping all of them.  The readings
+       on a boundary are counted separately so that "most of them were
+       skipped" is visible rather than hidden inside the total. */
+    if (drawn <= 100 || edge > drawn / 10)
+        printf("  %d readings checked, %d skipped on a pixel boundary\n",
+               drawn, edge);
     CHECK(drawn > 100);
+    CHECK(edge <= drawn / 10);
 
-    sc_app_close(&a);
-    sc_file_remove(VFILE);
+    rv_app_close(&a);
+    rv_file_remove(VFILE);
 }
 
-void sc_tests_vector(void)
+void rv_tests_vector(void)
 {
     test_named_columns_win();
     test_column_guessing();

@@ -27,10 +27,10 @@ MUTATIONS = [
      '    ;'),
 
     ('the panel filled from somewhere else, so the two can drift',
-     '    } else if (a->help_kind == SC_HELP_BUFFERS) {\n'
+     '    } else if (a->help_kind == RV_HELP_BUFFERS) {\n'
      '        buffers_text(a, &raw);',
-     '    } else if (a->help_kind == SC_HELP_BUFFERS) {\n'
-     '        sc_buf_printf(&raw, "  Buffers\\n\\n");'),
+     '    } else if (a->help_kind == RV_HELP_BUFFERS) {\n'
+     '        rv_buf_printf(&raw, "  Buffers\\n\\n");'),
 
     ('the current buffer unmarked, so % says nothing',
      "                      live ? '%' : (i == a->altbuf ? '#' : ' '),",
@@ -40,10 +40,10 @@ MUTATIONS = [
      '    return -1;\n'
      '}\n'
      '\n'
-     'void log_stats(sc_app *a)',
+     'void log_stats(rv_app *a)',
      '    buffers_text(a, out);\n'
      '    return 0;\n'
      '}\n'
      '\n'
-     'void log_stats(sc_app *a)'),
+     'void log_stats(rv_app *a)'),
 ]

@@ -33,10 +33,10 @@
 static void errf(const char *fmt, ...)
 {
     char        msg[2048];
-    sc_buf      out;
+    rv_buf      out;
     va_list     ap;
     const char *p, *end;
-    int         width = sc_stderr_width();
+    int         width = rv_stderr_width();
 
     va_start(ap, fmt);
     vsnprintf(msg, sizeof msg, fmt, ap);
@@ -56,36 +56,36 @@ static void errf(const char *fmt, ...)
         int         lead = 0;
 
         while (lead < (int)len && p[lead] == ' ') lead++;
-        sc_wrap_line(&out, p, len, lead + 4, width);
+        rv_wrap_line(&out, p, len, lead + 4, width);
         if (!nl) break;
         p = nl + 1;
     }
     fwrite(out.data, 1, out.len, stderr);
-    sc_buf_free(&out);
+    rv_buf_free(&out);
 }
 
 /* The manual is the usage text.  Two copies of the same list is how a
    program ends up documenting options it no longer has. */
 static void print_help(const char *topic)
 {
-    sc_buf out;
+    rv_buf out;
     int    i, n;
 
     memset(&out, 0, sizeof out);
 
     if (!topic || !*topic) {
-        sc_help_render_index(&out, 0);
+        rv_help_render_index(&out, 0);
     } else if (strcmp(topic, "all") == 0) {
-        const sc_help_topic *t = sc_help_table(&n);
-        sc_help_render_index(&out, 0);
+        const rv_help_topic *t = rv_help_table(&n);
+        rv_help_render_index(&out, 0);
         for (i = 0; i < n; i++) {
-            sc_buf_printf(&out, "\n\n");
-            sc_help_render(&t[i], &out);
+            rv_buf_printf(&out, "\n\n");
+            rv_help_render(&t[i], &out);
         }
     } else {
         const char          *amb[12];
         int                  namb = 0;
-        const sc_help_topic *t = sc_help_resolve(topic, amb, &namb, 12);
+        const rv_help_topic *t = rv_help_resolve(topic, amb, &namb, 12);
 
         if (!t) {
             /* Two different answers, because they need two different next
@@ -95,22 +95,22 @@ static void print_help(const char *topic)
                a topic that is there. */
             if (namb > 0) {
                 char line[160];
-                sc_help_ambiguity(line, (int)sizeof line, topic, amb, namb);
+                rv_help_ambiguity(line, (int)sizeof line, topic, amb, namb);
                 errf("rv: %s\n", line);
-            } else if (sc_help_search(&out, topic) > 0) {
+            } else if (rv_help_search(&out, topic) > 0) {
                 /* Not the name of a topic, so it is read as a word and the
                    topics that mention it are listed -- the same answer the
                    panel gives, because a shell and a panel disagreeing
                    about what the manual contains would be worse than
                    either answer alone. */
-                sc_buf_append(&out, "", 1);
+                rv_buf_append(&out, "", 1);
                 fputs((const char *)out.data, stdout);
-                sc_buf_free(&out);
+                rv_buf_free(&out);
                 return;
             } else {
                 /* The same guess a mistyped colormap gets, and composed
                    in help.c because the panel says this sentence too. */
-                const char *near = sc_help_nearest(topic);
+                const char *near = rv_help_nearest(topic);
                 if (near)
                     errf("rv: no help for %s -- did you mean %s?\n",
                          topic, near);
@@ -118,10 +118,10 @@ static void print_help(const char *topic)
                     errf("rv: no help for %s\n", topic);
                 fprintf(stderr, "    rv --help   lists every topic\n");
             }
-            sc_buf_free(&out);
+            rv_buf_free(&out);
             return;
         }
-        sc_help_render(t, &out);
+        rv_help_render(t, &out);
     }
 
     /* Coloured for a person, plain for a pipe.  The same characters either
@@ -130,26 +130,26 @@ static void print_help(const char *topic)
     {
         const char *p = (const char *)out.data;
         const char *end = p + out.len;
-        int colour = sc_term_want_color();
+        int colour = rv_term_want_color();
         int line = 0;
-        sc_buf styled;
+        rv_buf styled;
 
         memset(&styled, 0, sizeof styled);
         while (p < end) {
             const char *nl = memchr(p, '\n', (size_t)(end - p));
             size_t      len = nl ? (size_t)(nl - p) : (size_t)(end - p);
 
-            sc_help_write_line(&styled, p, len, line == 0, colour);
-            if (colour) sc_term_reset_style(&styled);
-            sc_buf_append(&styled, "\n", 1);
+            rv_help_write_line(&styled, p, len, line == 0, colour);
+            if (colour) rv_term_reset_style(&styled);
+            rv_buf_append(&styled, "\n", 1);
             line++;
             if (!nl) break;
             p = nl + 1;
         }
         fwrite(styled.data, 1, styled.len, stdout);
-        sc_buf_free(&styled);
+        rv_buf_free(&styled);
     }
-    sc_buf_free(&out);
+    rv_buf_free(&out);
 }
 
 /* Options that take a value, so that one given without its value can be
@@ -161,7 +161,7 @@ static void print_help(const char *topic)
 static int is_known_option(const char *a)
 {
     int n, i;
-    const sc_opt_doc *opts = sc_option_table(&n);
+    const rv_opt_doc *opts = rv_option_table(&n);
 
     for (i = 0; i < n; i++)
         if (opts[i].takes_value && strcmp(a, opts[i].name) == 0) return 1;
@@ -223,20 +223,20 @@ static int parse_pair(const char *s, double *x, double *y)
 
 int main(int argc, char **argv)
 {
-    sc_app_config cfg;
-    sc_app app;
+    rv_app_config cfg;
+    rv_app app;
     char err[512] = {0};
     int i;
     int render_failed = 0;
     /* Session files beyond the first on the command line; each becomes a
        buffer once the first is up. */
-    const char *more_sessions[SC_MAX_BUFFERS];
+    const char *more_sessions[RV_MAX_BUFFERS];
     int nmore = 0;
 
     memset(&cfg, 0, sizeof cfg);
 
     /* Before anything reads a path out of them. */
-    argv = sc_argv_utf8(argc, argv, &argc);
+    argv = rv_argv_utf8(argc, argv, &argc);
 
     /* Nothing can be printed while the alternate screen is up, so anything we
        would want to know about a run goes here instead.  Unset means off. */
@@ -244,9 +244,9 @@ int main(int argc, char **argv)
         /* Not getenv: the value is a path, and on Windows getenv hands back
            the process code page rather than the UTF-8 the rest of this
            program speaks. */
-        char *lp = sc_getenv_utf8("SCINTILLA_LOG");
+        char *lp = rv_getenv_utf8("RV_LOG");
 
-        sc_log_open(lp);
+        rv_log_open(lp);
         free(lp);
     }
 
@@ -262,7 +262,7 @@ int main(int argc, char **argv)
             return 0;
         }
         if (strcmp(arg, "--version") == 0) {
-            puts("scintilla rv 0.1");
+            puts("rv 0.1");
             return 0;
         }
         if (strcmp(arg, "--gfx") == 0 && i + 1 < argc) {
@@ -282,9 +282,9 @@ int main(int argc, char **argv)
         } else if (strcmp(arg, "--hillshade") == 0) {
             cfg.hillshade = 1;
         } else if (strcmp(arg, "--print") == 0 && i + 1 < argc) {
-            if (cfg.nprints >= SC_MAX_CMDS) {
+            if (cfg.nprints >= RV_MAX_CMDS) {
                 errf("rv: at most %d --print options\n",
-             SC_MAX_CMDS);
+             RV_MAX_CMDS);
                 return 2;
             }
             cfg.prints[cfg.nprints++] = argv[++i];
@@ -292,13 +292,13 @@ int main(int argc, char **argv)
             /* Sugar for --cmd "normal ...", because driving a viewer from a
                script is mostly keys and spelling that out every time reads
                badly. */
-            if (cfg.ncmds >= SC_MAX_CMDS) {
+            if (cfg.ncmds >= RV_MAX_CMDS) {
                 errf("rv: at most %d --cmd/--keys options\n",
-             SC_MAX_CMDS);
+             RV_MAX_CMDS);
                 return 2;
             }
             {
-                static char buf[SC_MAX_CMDS][512];
+                static char buf[RV_MAX_CMDS][512];
                 int slot = cfg.ncmds;
                 const char *keys = argv[++i];
 
@@ -317,8 +317,8 @@ int main(int argc, char **argv)
                 cfg.cmds[cfg.ncmds++] = buf[slot];
             }
         } else if (strcmp(arg, "--cmd") == 0 && i + 1 < argc) {
-            if (cfg.ncmds >= SC_MAX_CMDS) {
-                errf("rv: at most %d --cmd options\n", SC_MAX_CMDS);
+            if (cfg.ncmds >= RV_MAX_CMDS) {
+                errf("rv: at most %d --cmd options\n", RV_MAX_CMDS);
                 return 2;
             }
             cfg.cmds[cfg.ncmds++] = argv[++i];
@@ -405,10 +405,10 @@ int main(int argc, char **argv)
                "as many as help" rather than a mistake -- but said, because
                asking for 999 and getting 32 is worth knowing when the next
                thing measured is how long a read took. */
-            if (n > SC_MAX_WORKERS) {
+            if (n > RV_MAX_WORKERS) {
                 errf("rv: --workers %d is more than helps; "
-                     "using %d\n", n, SC_MAX_WORKERS);
-                n = SC_MAX_WORKERS;
+                     "using %d\n", n, RV_MAX_WORKERS);
+                n = RV_MAX_WORKERS;
             }
             cfg.workers = n > 0 ? n : -1;   /* negative means synchronous */
         } else if (strcmp(arg, "--goto") == 0 && i + 1 < argc) {
@@ -416,7 +416,7 @@ int main(int argc, char **argv)
             /* Degrees if it carries hemisphere letters, the file's own
                coordinates otherwise -- the same rule the :goto command uses,
                so a position copied from the status line works either way. */
-            if (sc_proj_parse_lonlat(v, &cfg.goto_lon, &cfg.goto_lat) == 0) {
+            if (rv_proj_parse_lonlat(v, &cfg.goto_lon, &cfg.goto_lat) == 0) {
                 cfg.have_goto_ll = 1;
             } else if (parse_pair(v, &cfg.goto_x, &cfg.goto_y) == 0) {
                 cfg.have_goto = 1;
@@ -445,11 +445,11 @@ int main(int argc, char **argv)
             errf("rv: empty file name (an unset variable in the "
                  "command line looks like this)\n");
             return 2;
-        } else if (cfg.npaths < SC_MAX_DATASETS) {
+        } else if (cfg.npaths < RV_MAX_DATASETS) {
             cfg.paths[cfg.npaths++] = arg;
         } else {
             errf("rv: at most %d datasets at once\n",
-         SC_MAX_DATASETS);
+         RV_MAX_DATASETS);
             return 2;
         }
     }
@@ -490,16 +490,16 @@ int main(int argc, char **argv)
         int i, nsess = 0;
 
         for (i = 0; i < cfg.npaths; i++) {
-            sc_file *f = sc_file_open_read(cfg.paths[i]);
+            rv_file *f = rv_file_open_read(cfg.paths[i]);
             char     probe[24] = {0};
 
             if (!f) continue;
-            (void)sc_file_pread(f, probe, sizeof probe, 0);
-            sc_file_close(f);
-            if (sc_session_looks_like(probe, sizeof probe)) nsess++;
+            (void)rv_file_pread(f, probe, sizeof probe, 0);
+            rv_file_close(f);
+            if (rv_session_looks_like(probe, sizeof probe)) nsess++;
         }
         if (nsess > 0) {
-            sc_file *f;
+            rv_file *f;
             int64_t  size;
 
             if (nsess != cfg.npaths) {
@@ -507,28 +507,28 @@ int main(int argc, char **argv)
                      "and loose datasets separately\n");
                 return 2;
             }
-            if (cfg.npaths > SC_MAX_BUFFERS) {
-                errf("rv: at most %d sessions at once\n", SC_MAX_BUFFERS);
+            if (cfg.npaths > RV_MAX_BUFFERS) {
+                errf("rv: at most %d sessions at once\n", RV_MAX_BUFFERS);
                 return 2;
             }
             /* The rest become buffers once the first is up. */
             for (i = 1; i < cfg.npaths; i++)
                 more_sessions[nmore++] = cfg.paths[i];
 
-            f = sc_file_open_read(cfg.paths[0]);
-            size = f ? sc_file_size(f) : -1;
+            f = rv_file_open_read(cfg.paths[0]);
+            size = f ? rv_file_size(f) : -1;
             if (!f || size <= 0 ||
                 size >= (int64_t)sizeof session_text ||
-                sc_file_pread(f, session_text, (size_t)size, 0) != 0) {
-                if (f) sc_file_close(f);
+                rv_file_pread(f, session_text, (size_t)size, 0) != 0) {
+                if (f) rv_file_close(f);
                 errf("rv: cannot read the session %s\n", cfg.paths[0]);
                 return 1;
             }
-            sc_file_close(f);
+            rv_file_close(f);
             session_text[size] = 0;
             cfg.session_path = cfg.paths[0];
             cfg.npaths = 0;
-            if (sc_session_parse(session_text, &cfg, err, sizeof err) != 0) {
+            if (rv_session_parse(session_text, &cfg, err, sizeof err) != 0) {
                 errf("rv: %s: %s\n", cfg.session_path, err);
                 return 1;
             }
@@ -539,7 +539,7 @@ int main(int argc, char **argv)
         /* -2 is "the command line named something that does not exist",
            which the manual calls 2; anything else that failed to open is
            work that did not come off, which is 1. */
-        int rc = sc_app_open(&app, &cfg, err, sizeof err);
+        int rc = rv_app_open(&app, &cfg, err, sizeof err);
 
         if (rc != 0) {
             errf("rv: %s\n", err[0] ? err : "cannot open dataset");
@@ -550,16 +550,16 @@ int main(int argc, char **argv)
        to the first -- the buffer shown is the first thing named, the way
        vim shows its first file. */
     for (i = 0; i < nmore; i++) {
-        if (sc_buffer_open(&app, more_sessions[i], err, sizeof err) != 0) {
+        if (rv_buffer_open(&app, more_sessions[i], err, sizeof err) != 0) {
             errf("rv: %s: %s\n", more_sessions[i], err);
-            sc_app_close(&app);
+            rv_app_close(&app);
             return 1;
         }
     }
-    if (nmore > 0) sc_buffer_switch(&app, 0);
+    if (nmore > 0) rv_buffer_switch(&app, 0);
     /* A dataset that will be slow to look at says so here too.
      *
-     * It is said in sc_app_attach_terminal, which a --render or --print run
+     * It is said in rv_app_attach_terminal, which a --render or --print run
      * never reaches, so a program got the slowness and none of the sentence.
      * Before the picture rather than after it: the advice is about the read
      * that is coming. */
@@ -572,7 +572,7 @@ int main(int argc, char **argv)
        reported here, so that asking a question and drawing a picture in one
        run still answers the question when the picture cannot be written. */
     if (cfg.render_to &&
-        sc_app_write_png(&app, cfg.render_to, err, sizeof err) != 0)
+        rv_app_write_png(&app, cfg.render_to, err, sizeof err) != 0)
         render_failed = 1;
 
     /* The picture was written and is not the picture a second run would
@@ -614,25 +614,25 @@ int main(int argc, char **argv)
     }
 
     for (i = 0; i < cfg.nprints; i++) {
-        sc_buf text;
+        rv_buf text;
 
         memset(&text, 0, sizeof text);
-        if (sc_app_print(&app, cfg.prints[i], &text) != 0) {
+        if (rv_app_print(&app, cfg.prints[i], &text) != 0) {
             errf("rv: --print %s: try value, position, level, evenzoom, "
                  "status, info, stats, buffers, layers or messages\n",
          cfg.prints[i]);
-            sc_buf_free(&text);
-            sc_app_close(&app);
+            rv_buf_free(&text);
+            rv_app_close(&app);
             return 2;
         }
         fwrite(text.data, 1, text.len, stdout);
-        sc_buf_free(&text);
+        rv_buf_free(&text);
     }
 
     if (cfg.render_to) {
         if (render_failed) {
             errf("rv: %s\n", err);
-            sc_app_close(&app);
+            rv_app_close(&app);
             return 1;
         }
         printf("%s\n", cfg.render_to);
@@ -641,18 +641,18 @@ int main(int argc, char **argv)
        printed something and then tried to take over the terminal would fail
        in a pipeline, which is the one place --print is for. */
     if (cfg.render_to || cfg.nprints) {
-        sc_app_close(&app);
-        sc_log_close();
+        rv_app_close(&app);
+        rv_log_close();
         return 0;
     }
 
-    if (sc_app_attach_terminal(&app, err, sizeof err) != 0) {
+    if (rv_app_attach_terminal(&app, err, sizeof err) != 0) {
         errf("rv: %s\n", err);
-        sc_app_close(&app);
+        rv_app_close(&app);
         return 1;
     }
-    sc_app_run(&app);
-    sc_app_close(&app);
-    sc_log_close();
+    rv_app_run(&app);
+    rv_app_close(&app);
+    rv_log_close();
     return 0;
 }

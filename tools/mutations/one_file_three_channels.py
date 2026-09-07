@@ -38,8 +38,8 @@ written it.
 SOURCE = 'src/app/app.c'
 MUTATIONS = [
     ('every slot pointed at the first raster, so one band is drawn thrice',
-     '        d->raster = sc_raster_open(paths[i], err, errsz);',
+     '        d->raster = rv_raster_open(paths[i], err, errsz);',
      '        d->raster = i > 0 ? a->ds[0].raster\n'
-     '                          : sc_raster_open(paths[i], err, errsz);'),
+     '                          : rv_raster_open(paths[i], err, errsz);'),
 
 ]

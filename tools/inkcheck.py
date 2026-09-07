@@ -1,6 +1,6 @@
 """What the manual's colouring actually does, token by token.
 
-`sc_help_write_line` gives four hues to four kinds of thing, and the rule for
+`rv_help_write_line` gives four hues to four kinds of thing, and the rule for
 the placeholder colour is per *token*: a token gets it when it starts with a
 capital and every character is upper-case, a digit, or one of `._[]|`.  A name
 made of several words therefore comes apart in the middle -- `WGS 84 / UTM
@@ -33,7 +33,7 @@ import sys
 ESC = chr(27)
 SGR = re.compile(re.escape(ESC) + r'\[([0-9;]*)m')
 
-# The four hues, as sc_term_fg writes them, and the reset.
+# The four hues, as rv_term_fg writes them, and the reset.
 NAMES = {
     '38;2;255;198;92':  'TITLE',
     '38;2;138;226;138': 'KEY',
@@ -178,7 +178,7 @@ def same_report(coloured, plain):
     """Colour must not change the text.
 
     The one invariant a colouring rule can break outright, and the one worth
-    a check: sc_help_write_line copies the line out in pieces, and a rule
+    a check: rv_help_write_line copies the line out in pieces, and a rule
     that joins pieces into runs decides where those pieces end.  An off-by-one
     there drops a character or writes one twice -- invisible in a diff of
     colours, and a manual that has quietly lost a letter.

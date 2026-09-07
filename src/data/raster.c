@@ -15,30 +15,30 @@
 #include "platform/platform.h"
 #include "util/util.h"
 
-int sc_dt_size(sc_datatype dt)
+int rv_dt_size(rv_datatype dt)
 {
     switch (dt) {
-    case SC_DT_F32: return 4;
-    case SC_DT_F64: return 8;
+    case RV_DT_F32: return 4;
+    case RV_DT_F64: return 8;
     default:        return 0;
     }
 }
 
-const char *sc_dt_name(sc_datatype dt)
+const char *rv_dt_name(rv_datatype dt)
 {
     switch (dt) {
-    case SC_DT_F32: return "float32";
-    case SC_DT_F64: return "float64";
+    case RV_DT_F32: return "float32";
+    case RV_DT_F64: return "float64";
     default:        return "unknown";
     }
 }
 
-void sc_raster_derive_levels(sc_raster *r, int nlevels)
+void rv_raster_derive_levels(rv_raster *r, int nlevels)
 {
     int i;
 
     if (nlevels < 1) nlevels = 1;
-    if (nlevels > SC_MAX_LEVELS) nlevels = SC_MAX_LEVELS;
+    if (nlevels > RV_MAX_LEVELS) nlevels = RV_MAX_LEVELS;
     r->nlevels = nlevels;
     r->lw[0] = r->width;
     r->lh[0] = r->height;
@@ -50,11 +50,11 @@ void sc_raster_derive_levels(sc_raster *r, int nlevels)
     }
 }
 
-int sc_raster_auto_levels(int64_t w, int64_t h, int tile_w, int tile_h)
+int rv_raster_auto_levels(int64_t w, int64_t h, int tile_w, int tile_h)
 {
     int n = 1;
 
-    while (n < SC_MAX_LEVELS && (w > tile_w || h > tile_h)) {
+    while (n < RV_MAX_LEVELS && (w > tile_w || h > tile_h)) {
         w = (w + 1) / 2;
         h = (h + 1) / 2;
         n++;
@@ -62,35 +62,35 @@ int sc_raster_auto_levels(int64_t w, int64_t h, int tile_w, int tile_h)
     return n;
 }
 
-int64_t sc_raster_tiles_x(const sc_raster *r, int level)
+int64_t rv_raster_tiles_x(const rv_raster *r, int level)
 {
     return (r->lw[level] + r->tile_w - 1) / r->tile_w;
 }
 
-int64_t sc_raster_tiles_y(const sc_raster *r, int level)
+int64_t rv_raster_tiles_y(const rv_raster *r, int level)
 {
     return (r->lh[level] + r->tile_h - 1) / r->tile_h;
 }
 
-int64_t sc_raster_tile_count(const sc_raster *r, int level)
+int64_t rv_raster_tile_count(const rv_raster *r, int level)
 {
-    return sc_raster_tiles_x(r, level) * sc_raster_tiles_y(r, level);
+    return rv_raster_tiles_x(r, level) * rv_raster_tiles_y(r, level);
 }
 
-int sc_raster_read_tile(sc_raster *r, int level, int64_t tx, int64_t ty, float *dst)
+int rv_raster_read_tile(rv_raster *r, int level, int64_t tx, int64_t ty, float *dst)
 {
     int64_t n = (int64_t)r->tile_w * r->tile_h;
 
     if (level < 0 || level >= r->nlevels ||
         tx < 0 || ty < 0 ||
-        tx >= sc_raster_tiles_x(r, level) || ty >= sc_raster_tiles_y(r, level)) {
+        tx >= rv_raster_tiles_x(r, level) || ty >= rv_raster_tiles_y(r, level)) {
         for (int64_t i = 0; i < n; i++) dst[i] = (float)NAN;
         return 0;
     }
     return r->ops->read_tile(r, level, tx, ty, dst);
 }
 
-void sc_raster_close(sc_raster *r)
+void rv_raster_close(rv_raster *r)
 {
     if (!r) return;
     if (r->ops && r->ops->close) r->ops->close(r);
@@ -117,13 +117,13 @@ void sc_raster_close(sc_raster *r)
  * it cannot lose a match the double comparison would have made: if a float
  * sample equals the nodata exactly as a double, then the nodata is exactly
  * a float and rounding it changes nothing. */
-int sc_raster_is_nodata(const sc_raster *r, float v)
+int rv_raster_is_nodata(const rv_raster *r, float v)
 {
     if (isnan(v)) return 1;
     return r->has_nodata && v == (float)r->nodata;
 }
 
-int sc_raster_select_band(sc_raster *r, int band)
+int rv_raster_select_band(rv_raster *r, int band)
 {
     if (!r || band < 0 || band >= r->nbands) return -1;
     if (band == r->band) return 0;
@@ -133,7 +133,7 @@ int sc_raster_select_band(sc_raster *r, int band)
     return 0;
 }
 
-const char *sc_raster_band_name(const sc_raster *r, int band)
+const char *rv_raster_band_name(const rv_raster *r, int band)
 {
     const char *s;
 
@@ -149,10 +149,10 @@ const char *sc_raster_band_name(const sc_raster *r, int band)
    everything. */
 #define RANGE_TILES 16
 
-int sc_raster_estimate_range(sc_raster *r, double *vmin, double *vmax)
+int rv_raster_estimate_range(rv_raster *r, double *vmin, double *vmax)
 {
     int      lv = r->nlevels - 1;
-    int64_t  ntx = sc_raster_tiles_x(r, lv), nty = sc_raster_tiles_y(r, lv);
+    int64_t  ntx = rv_raster_tiles_x(r, lv), nty = rv_raster_tiles_y(r, lv);
     int64_t  total = ntx * nty, step = 1;
     int64_t  n = (int64_t)r->tile_w * r->tile_h, i, k;
     float   *tile;
@@ -166,10 +166,10 @@ int sc_raster_estimate_range(sc_raster *r, double *vmin, double *vmax)
     if (!tile) return -1;
 
     for (k = 0; k < total; k += step) {
-        if (sc_raster_read_tile(r, lv, k % ntx, k / ntx, tile) != 0) continue;
+        if (rv_raster_read_tile(r, lv, k % ntx, k / ntx, tile) != 0) continue;
         for (i = 0; i < n; i++) {
             float v = tile[i];
-            if (sc_raster_is_nodata(r, v)) continue;
+            if (rv_raster_is_nodata(r, v)) continue;
             /* An infinity is not a measurement, and one of them ruins the
                range for every real value beside it: the window becomes
                infinitely wide, every sample maps to the same colour, and the
@@ -250,7 +250,7 @@ static const char *looks_like(const uint8_t *m, int *advice)
            to grid their lines.  Gridding is interpolation, and interpolation
            is what somebody opening the raw readings is trying to see past. */
         /* A shapefile reaching this table is one that failed the full check
-           in sc_shp_looks_like -- the dispatcher tries that first, and
+           in rv_shp_looks_like -- the dispatcher tries that first, and
            anything sound is already open.  So the row is not "vector data,
            sorry": it is the narrower and more useful fact that the file
            starts like a shapefile and does not continue like one, which is
@@ -297,26 +297,26 @@ static const char *looks_like(const uint8_t *m, int *advice)
    A kilobyte is read rather than eight bytes, because not every format
    announces itself in the first word: an ER Mapper header is text, and the
    line that identifies it is the first line rather than the first byte. */
-sc_raster *sc_raster_open(const char *path, char *err, int errsz)
+rv_raster *rv_raster_open(const char *path, char *err, int errsz)
 {
     uint8_t  magic[1024];
-    sc_file *f;
+    rv_file *f;
     int64_t  size;
     size_t   n;
     int      got, algorithm = 0;
 
-    f = sc_file_open_read(path);
+    f = rv_file_open_read(path);
     if (!f) {
         char why[160];
-        sc_file_why(path, why, (int)sizeof why);
+        rv_file_why(path, why, (int)sizeof why);
         snprintf(err, (size_t)errsz, "cannot open %s: %s", path, why);
         return NULL;
     }
-    size = sc_file_size(f);
+    size = rv_file_size(f);
     n = (size > 0 && (uint64_t)size < sizeof magic) ? (size_t)size
                                                     : sizeof magic;
-    got = size >= 8 && sc_file_pread(f, magic, n, 0) == 0;
-    sc_file_close(f);
+    got = size >= 8 && rv_file_pread(f, magic, n, 0) == 0;
+    rv_file_close(f);
     if (!got) {
         snprintf(err, (size_t)errsz, "%s: too short to be a raster", path);
         return NULL;
@@ -327,32 +327,42 @@ sc_raster *sc_raster_open(const char *path, char *err, int errsz)
        would otherwise claim it and complain about its columns.  The magic
        is spelled here as well as in app/session.c because data/ cannot
        reach up the layers; the session round-trip test holds the two
-       spellings together. */
-    if (n >= 19 && memcmp(magic, "# scintilla session", 19) == 0) {
-        snprintf(err, (size_t)errsz,
-                 "%s: a scintilla session -- it opens from the command "
-                 "line, alone: rv %s   (:h session)", path, path);
-        return NULL;
+       spellings together.
+
+       Its length comes from the string rather than being counted by hand.
+       It was written 19, counted off the words it matched -- right at the
+       time, and the kind of right that stops being right the moment the
+       words change, as they did when this project was renamed. */
+    {
+        static const char SESSION[] = "# rv session";
+        const size_t m = sizeof SESSION - 1;
+
+        if (n >= m && memcmp(magic, SESSION, m) == 0) {
+            snprintf(err, (size_t)errsz,
+                     "%s: an rv session -- it opens from the command "
+                     "line, alone: rv %s   (:h session)", path, path);
+            return NULL;
+        }
     }
 
-    if (memcmp(magic, SC_RVR_MAGIC, 8) == 0)
-        return sc_rvr_open(path, err, errsz);
+    if (memcmp(magic, RV_RVR_MAGIC, 8) == 0)
+        return rv_rvr_open(path, err, errsz);
     if ((magic[0] == 'I' && magic[1] == 'I') ||
         (magic[0] == 'M' && magic[1] == 'M'))
-        return sc_geotiff_open(path, err, errsz);
-    if (memcmp(magic, SC_GDB_MAGIC, 4) == 0)
-        return sc_gdb_open(path, err, errsz);
-    if (sc_grd_looks_like(magic, n))
-        return sc_grd_open(path, err, errsz);
-    if (sc_ers_looks_like(magic, n, &algorithm))
-        return sc_ers_open(path, err, errsz);
+        return rv_geotiff_open(path, err, errsz);
+    if (memcmp(magic, RV_GDB_MAGIC, 4) == 0)
+        return rv_gdb_open(path, err, errsz);
+    if (rv_grd_looks_like(magic, n))
+        return rv_grd_open(path, err, errsz);
+    if (rv_ers_looks_like(magic, n, &algorithm))
+        return rv_ers_open(path, err, errsz);
     /* Vector data, which is a different kind of thing and not a bad raster.
        Both are read here rather than refused with advice: a survey directory
        holds the grids and the flight lines side by side, and telling somebody
        to grid their flight lines before looking at them is telling them to
        interpolate away the thing they opened the file to see. */
-    if (sc_shp_looks_like(magic, n))
-        return sc_shp_open(path, err, errsz);
+    if (rv_shp_looks_like(magic, n))
+        return rv_shp_open(path, err, errsz);
     if (algorithm) {
         /* The .ers extension carries two unrelated things, and this is the
            other one.  "Not a raster" would be true and useless: the file is
@@ -367,8 +377,8 @@ sc_raster *sc_raster_open(const char *path, char *err, int errsz)
     /* Delimited text, last of all: it is identified by looking like a table
        of numbers rather than by a magic number, so every format that does
        announce itself gets first refusal. */
-    if (sc_xyz_looks_like(magic, n))
-        return sc_xyz_open(path, err, errsz);
+    if (rv_xyz_looks_like(magic, n))
+        return rv_xyz_open(path, err, errsz);
 
     /* The data half of an ERS pair has no extension and no magic number, so
        it arrives here looking like nothing at all -- when the whole dataset
@@ -376,11 +386,11 @@ sc_raster *sc_raster_open(const char *path, char *err, int errsz)
     {
         char hdr[1024];
 
-        if (sc_ers_header_beside(path, hdr, (int)sizeof hdr) == 0) {
+        if (rv_ers_header_beside(path, hdr, (int)sizeof hdr) == 0) {
             snprintf(err, (size_t)errsz,
                      "%s: this is the data half of an ER Mapper pair -- open "
                      "%s instead, which is the header that says what these "
-                     "bytes are", path, sc_path_basename(hdr));
+                     "bytes are", path, rv_path_basename(hdr));
             return NULL;
         }
     }

@@ -50,15 +50,15 @@ if (-not (Test-Path (Join-Path $root "build\termcheck.exe"))) {
 $X0, $X1 = 60, 780
 $Y0, $Y1 = 60, 380
 
-$report = Join-Path $env:TEMP "scintilla-mouse-$Terminal.txt"
-$png    = Join-Path $env:TEMP "scintilla-mouse-$Terminal.png"
+$report = Join-Path $env:TEMP "rv-mouse-$Terminal.txt"
+$png    = Join-Path $env:TEMP "rv-mouse-$Terminal.png"
 Remove-Item $report -ErrorAction SilentlyContinue
 
 # Through the environment rather than as an argument: shot.ps1 runs the
 # command as `cmd /c <command>` inside the terminal it launches, and a quoted
 # path there comes out with its quotes nested, so the program never starts --
 # which showed up as a window that vanished before it could be photographed.
-$env:SCINTILLA_TERMCHECK_REPORT = $report
+$env:RV_TERMCHECK_REPORT = $report
 
 $shotArgs = @{
     Command  = "build\termcheck.exe"

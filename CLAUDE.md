@@ -1,9 +1,15 @@
-# CLAUDE.md — scintilla
+# CLAUDE.md — rv
 
 ## What this is
 
-scintilla is a self-contained, terminal-native **viewer** for 2D scientific
-rasters, aimed first at radiometric geophysical data. The program is `rv`.
+rv is a self-contained, terminal-native **viewer** for 2D scientific
+rasters, aimed first at radiometric geophysical data. `rv` is the program,
+the project and the repository; it was called scintilla until 7 September
+2026 and that name is gone from the tree, one artefact aside — the eight
+magic bytes at the head of a `.rvr` file still read `SCINTRVR`, because
+changing them would make every raster already written unreadable, and rv's
+first rule is that a file it has opened is left exactly as it was found.
+`docs/FORMAT.md` records that as the one place the old name survives.
 
 The first objective is met and was evaluated (`docs/REVIEW.md`). It opens a
 raster larger than memory, pans and zooms from the keyboard and the mouse,
@@ -17,7 +23,7 @@ dependencies.
 
 ## What this is never
 
-**scintilla does not edit spatial data.** This is not a preference to be
+**rv does not edit spatial data.** This is not a preference to be
 revisited when a feature would be convenient. It is what the program is.
 
 It never writes to a dataset. It never converts one. It never repairs,
@@ -28,7 +34,7 @@ reading and is left exactly as it was found.
 The only things it may write are:
 
 - a PNG of what is on screen (`--render`, `:w FILE.png`)
-- a diagnostic log (`:log`, or `SCINTILLA_LOG` in the environment)
+- a diagnostic log (`:log`, or `RV_LOG` in the environment)
 - a session file (`:w`, `:wq`) — where the data is and how it is arranged,
   written as the `:` commands that rebuild it; paths and settings, never
   a sample of anybody's data
@@ -57,7 +63,7 @@ enough to be correct.
 
 Related and equally settled: this is not a GIS, not a layer manager, not a
 processing pipeline, and not a text editor. Vim and Neovim remain the tools
-for text; scintilla is the visualisation counterpart, and the two should
+for text; rv is the visualisation counterpart, and the two should
 cooperate through a small command-line interface rather than being coupled.
 
 ## Current phase: consolidate and simplify
@@ -94,6 +100,114 @@ A removal that quietly drops behaviour is a bug, not a simplification: say
 what went, in the commit, with the measurement that justified it.
 
 ## Where things stand
+
+### 7 September 2026 — a review of the whole tree, and the name going
+
+Two commits. The first is six defects found by reading the code and running
+it against things nobody had run it against; the second renames the project.
+Nothing new was added that a user can reach except two refusals and a line
+of benchmark output.
+
+**The name.** It was scintilla and the program was `rv`; it is rv now, and
+the repository, the CMake project, the static library, the environment
+variables, the session file's first line, the C symbol prefix and every
+sentence of prose went with it. 8,390 `sc_` and 1,638 `SC_` identifiers
+became `rv_` and `RV_` across 176 files; `SCINTILLA_LOG` became `RV_LOG`,
+`SCINTILLA_FRAME_LOG_MS` became `RV_FRAME_LOG_MS`, and neither old name is
+accepted — a hard rename, decided rather than defaulted. A session now
+begins `# rv session` and one written yesterday will not load.
+
+**One artefact is left and is named where it lives.** The eight magic bytes
+at the head of a `.rvr` still read `SCINTRVR`. Changing them would make
+every raster already written unreadable by the program that wrote it, and
+that trade is not one a viewer gets to make: the first rule in this file is
+that a raster it opens is left exactly as it was found, and refusing to open
+one it wrote last week is the same disrespect wearing a different hat.
+`docs/FORMAT.md` records it as the one place the old name survives.
+
+**What the rename found, which is the argument for doing it in one pass.**
+Three hand-counted string lengths broke and were replaced by lengths taken
+off the literal: `19` in `data/raster.c` for the session magic, and `19`
+twice in the completion tests for a directory prefix. Each was right when
+written and each was the kind of right that stops being right the moment the
+words change. `examplecheck.py` began trying to run three sentences of
+prose, because it identified an example as "a line starting with `rv `" and
+until now no sentence did — it requires the indent as well now, measured
+rather than assumed: examples sit at column 6 in the manual and 4 in the
+README, prose at 2 and 0. And `rv_fatal` — the out-of-memory path — printed
+`scintilla:` where every other error in the program prints `rv:`, which was
+a user-visible inconsistency all along and not a rename problem at all.
+
+**Six defects, before that.** Each is in the commit message with its
+numbers; the shapes are worth having here.
+
+- **A hole in the buffer list was not a free slot.** `nbufs` is a high-water
+  mark and `:bd` only trims a trailing run of it, so closing the third of
+  eight left seven open and refused the next `:e` with "8 buffers are open,
+  which is the limit  (:ls lists, :bd closes one)" — a count wrong by one
+  and an instruction the user had just followed.
+- **A selection could be given a size a double cannot hold.** `:region
+  1e308 1e308 -1e308 -1e308` is four finite doubles, so `parse_double` is
+  right to take them; the box is 2e308 samples wide, which is not a double.
+  The status line came out at 117 columns with a sixty-three digit number
+  and `inf x inf km` in it. `region_move` has always clamped the cursor
+  `hjkl` drives; corners typed rather than driven were the one way in that
+  checked nothing.
+- **The suite's verdict came from the shell it was started in.** 133 checks
+  name a colour escape byte for byte and nothing set the depth, so it came
+  from `TERM`: empty in PowerShell, `xterm-256color` in Git Bash and in
+  mintty. `build.ps1 -Test` said 0 failures and `./build/tests.exe` in the
+  same tree said 133, in groups with nothing wrong in them, on one of the
+  three terminals this project supports.
+- **Moving the checkout broke the build with CMake's words**, four lines
+  about a cache file and nothing about what to do. `build.ps1` reads
+  `CMAKE_HOME_DIRECTORY` out of the cache and reconfigures when it moved.
+- **`check.ps1` diagnosed a missing `data\` five different ways**, one of
+  them "0 colormaps, 0 in the manual" — the right verdict from no evidence,
+  pointing at the manual, which is not where the problem is.
+- **`rvbench` measured the wrong renderer for a survey and said nothing.**
+  It drew only `rv_render`, which walks the framebuffer; the viewer follows
+  that with `rv_render_vector`, which walks the readings. A million-reading
+  survey benchmarked at 1.39 ms a frame, a thousand times too fast to be the
+  pass that transforms every one of them. The `--pan` comment one screen
+  above in the same file already warns that a benchmark which quietly starts
+  measuring nothing is worse than one that refuses.
+
+**And then the thing it could not measure was measurable, and got faster.**
+`rv_render_vector` cost 15.2 ms a frame per million readings and costs 9.8.
+Each reading went through the raster's inverse geotransform and then the
+view; both are affine, so the pair is one affine map built once a frame, and
+the two divisions per reading go with it. Whole frame at 1600x1000: 16.6 ms
+to 11.2. The four survey fixtures render byte-identical PNGs across the
+change, and `test_vector_positions` now asserts the drawn pixel against the
+two-step mapping written out separately, at three zooms and under a screen
+pixel that is not square — that last pass exists because the mutation which
+divides the y row by the x scale survived without it, every fixture having
+had an aspect of 1 where the wrong scale is the right one.
+
+**And five documents said things that were not so.** The README still
+offered `kitty` as a backend — `--gfx kitty|sixel|iterm|...`, in prose eight
+lines below the two places the audit of 28 August took it out of, and
+`--gfx kitty` exits 2. `readmecheck.py` reported no disagreements because
+its rule wanted the word `BACKEND` on the line and that line has a
+pipe-separated list instead; it reads both shapes now, and was shown to fail
+by putting `kitty` back. `ROADMAP.md` quoted `app/app.c` at 1,300 lines,
+which was true at the evaluation and is 7,300 now. `REVIEW.md` said 246 test
+groups when a run prints 245 — `grep -c rv_test_group tests/*.c` counts the
+definition along with the calls, which is how it was taken; it is corrected
+in a **Since:** block rather than in place, because that file says of itself
+that a review edited to stay true stops being evidence. `TESTING.md`'s two
+backend tables listed `kitty` with nothing to say it had gone. And the
+README's binaries table named six of the seven executables the section two
+screens above it counts as seven.
+
+**What was looked for and not found.** 240 mutated and truncated `.rvr`,
+`.shp` and `.csv` files through `--print info`: no crash, no hang, every one
+refused or opened. The address sanitiser over the whole suite: clean. The
+standalone build's imports, against the README's claim: exactly
+`KERNEL32.dll`, `SHELL32.dll` and `USER32.dll`, and `USER32` for exactly
+`OpenClipboard`, `EmptyClipboard`, `SetClipboardData` and `CloseClipboard`,
+which is what the README says.
 
 ### 28 August 2026 — the first day of use, and the documents it caught out
 
@@ -164,7 +278,7 @@ Three more documents were wrong in ways nothing could have caught:
 - **`:h inspect` still said "Any key closes it"** of the metadata panel,
   contradicting the section directly above it in the same topic. Written by
   the panel merge and not noticed by it.
-- **`.gitignore` said a leftover `scintilla-tests-NNNN/` "is empty and
+- **`.gitignore` said a leftover `rv-tests-NNNN/` "is empty and
   harmless".** It is neither: the suite removes its fixtures as it goes and
   the directory last, so a killed run leaves whatever it was holding —
   measured at 352 KB, and 1.4 MB when the stress suite was the one
@@ -203,16 +317,7 @@ Two things measured while checking that, both worth knowing:
   --version` is the question to ask after moving one, and `where rv` lists
   every copy.
 
-### The entry before, for comparison
-
-Written 27 August 2026, at `58f58c2`, after a day of seventy-eight commits
-driven by two loops: a cron asking for workflow tests on real data, and a
-self-paced one asking for a better interface and a better manual. Almost
-every commit is a defect closed. Re-measure rather than trust this — the
-entry before it went stale within a day, and two of its eight open items
-had quietly closed by the time anybody looked.
-
-### Size
+#### Size, as of that day
 
 Counted with `cat $(git ls-files DIR) | wc -l` in bash, at `HEAD`.
 
@@ -237,7 +342,7 @@ Measured honestly, `src` grew 792 lines today across nine files, all of it
 phase's own target and has still not been shrunk — the fourth entry running
 to say so.
 
-### What passes
+#### What passed, as of that day
 
     build\tests.exe                491,533 checks, 0 failures
     tools\check.ps1                all 22 checks pass
@@ -258,6 +363,77 @@ just caught a missing word in the README looked green on the same defect in
 the manual, and the check was right. The `sed` meant to delete the word had
 not matched, so the file was unchanged.
 
+### The entry before, for comparison
+
+Written 27 August 2026, at `58f58c2`, after a day of seventy-eight commits
+driven by two loops: a cron asking for workflow tests on real data, and a
+self-paced one asking for a better interface and a better manual. Almost
+every commit is a defect closed. Re-measure rather than trust this — the
+entry before it went stale within a day, and two of its eight open items
+had quietly closed by the time anybody looked.
+
+### Size
+
+Counted with `cat $(git ls-files DIR) | wc -l` in bash, at `HEAD`.
+
+    src        39,880 lines in 78 files     tests     33,859
+    docs        8,770 lines in 11 files     tools     13,896
+
+    app/       16,855   data/     8,637   render/   4,254
+    geo/        3,745   terminal/ 2,345   util/     1,878
+    platform/   1,148   ui/         360
+
+The entry before this reported `src` at 39,723 and `app/` at 16,771. The
+second was true at `851e5ff` and stale by two commits when it was written;
+the first was never true at any of the three — 39,730 at `851e5ff` and
+39,736 at the two after it. Small, and the same fault this section exists to
+warn about, so it is written down rather than quietly overwritten. The
+rename itself changed no count: a substitution moves no lines.
+
+`src` grew 144 lines against `ce4b674`, `tests` 296, all of it the comments
+and the checks the six defects came with. `app/` is up 78 and remains the
+phase's own target, unshrunk — the fifth entry running to say so. The seam between `app.c` and
+`draw.c` is unchanged at seventeen names, with sixteen on the test-only list
+and four more to `buffer.c`, counted by the rule `app/internal.h` states.
+
+### What passes
+
+    build\tests.exe                491,881 checks, 0 failures
+    tools\check.ps1                all 23 checks pass
+    tools\mutcheck.py              608 mutations in 100 files
+
+488 commits. The twenty-third check is new: the fixtures under `data\` that
+five of the others open and none of them generates, named once, ahead of all
+five.
+
+The suite is 348 checks larger, and four of that difference is a
+subtraction worth explaining rather than a loss: two groups that fold the
+metadata panel into a narrow window check one line at a time, and `rv raster
+v1, tiles 256x256` is seven characters shorter than what it replaced, so it
+folds into fewer lines. Found by instrumenting both builds with a per-group
+count and diffing them, which is the only way that question has an answer
+rather than a story.
+
+The three builds agree on the number, which they did not at first. The new
+position test reads `floor(sx)` of a value the renderer computes by a
+reassociation of the same arithmetic, so a reading landing within an ulp of
+a pixel boundary floored differently under MSVC /O2 and under the address
+sanitiser -- 491,870 against 491,880, nothing wrong in either. Readings on a
+boundary are excluded by construction now, and counted, rather than forgiven
+by a tolerance of a pixel: a tolerance of a pixel would forgive a
+composition wrong by a constant, which is the only thing this test is for.
+
+`examplecheck.py` runs 127 examples where it ran 131. The four it stopped
+running are `rv --help TOPIC`, `KEY` and `WORD` — metavariables, which
+exercise the word-search fallback and nothing else — and `rv --help agent`,
+which three groups in `test_interaction.c` already call. Nothing that
+demonstrates a feature was dropped.
+
+Every new check was run against the code it names. Three new mutation files,
+four mutations: three caught immediately, and the fourth documented as
+surviving until the test that catches it was written, after which it is
+caught too.
+
 ### What it reads, and on what
 
 Unchanged in kind: Windows only, `platform/windows/` the whole platform
@@ -266,7 +442,13 @@ is claimed about. `.rvr`, TIFF/BigTIFF/GeoTIFF, ERS, Geosoft `.gdb` and
 `.grd`, delimited text, ESRI shapefiles — each told apart by what is inside
 the file.
 
-Two readers were corrected today and both had been lying quietly.
+No reader changed on 7 September. 240 mutated and truncated `.rvr`, `.shp`
+and `.csv` files were fed through `--print info` and every one was refused
+or opened — no crash, no hang, no wrong exit status. That is a floor, not a
+proof: the formats with no fixture generator in the tree (TIFF, ERS, `.gdb`,
+`.grd`) were not fuzzed, because there is nothing here that writes one.
+
+**Two readers were corrected on 28 August** and both had been lying quietly.
 
 A GeoTIFF whose nodata is written as ASCII — which is how GDAL writes it —
 had its sentinel compared as a double against a float sample. The USGS
@@ -287,21 +469,46 @@ geospatial core — rv's UTM and Lambert conformal conic were checked against
 a Snyder inverse written for the purpose, on five files, two ellipsoids and
 two projection families, and agree to every digit the extent prints.
 
-**Three days old and least proven.** Sessions, buffers, stacked layers, the
+**Ten days old and least proven.** Sessions, buffers, stacked layers, the
 switch grammar, contours as curves, and everything the coordinate-system
-work added. Each has now had a day of being poked at; none has had a week
-of use.
+work added. Buffers gained a defect and a test on 7 September, which is one
+more day of being poked at and still not a week of use.
 
-**One day old, and proven only by its own tests.** The panel cursor and the
+**Ten days old and proven only by its own tests.** The panel cursor and the
 clipboard, argument completion, the one-row status redraw, and the abutting
-argument. The clipboard is the one to watch: it is the only thing in the
-program that writes anywhere a user did not name a file, its rule is *what
-is copied is what is drawn*, and the tests assert the text a yank takes
-without a terminal to look at. Whether the right characters arrive in the
-right application was checked once, by hand, through a real terminal — that
-is one observation, not a body of evidence.
+argument. The clipboard is still the one to watch: it is the only thing in
+the program that writes anywhere a user did not name a file, its rule is
+*what is copied is what is drawn*, and the tests assert the text a yank
+takes without a terminal to look at. Whether the right characters arrive in
+the right application has been checked once, by hand, through a real
+terminal, and not again since — one observation, not a body of evidence.
 
-**Closed since the last entry**, nineteen of them, and the shape is the
+**One day old.** The composed world-to-screen map in `render/vecdraw.c`,
+and the two refusals `:region` and `:line` gained. The map is the one to
+watch of those: it is arithmetic that cannot fail loudly, only by a
+constant offset, and what stands behind it is one test asserting the drawn
+pixel against the two-step form and two mutations that break it.
+
+**Closed on 7 September**, six, and five of the six share a shape the
+entry before this one also found: a rule stated in one place and not
+applied in the next.
+
+- The buffer limit asked a high-water mark rather than counting what is
+  open, so a hole in the list refused an `:e` that had a slot waiting.
+- `:region` took corners that overflow a double, where the interactive path
+  has always clamped them. *An infinity is not a measurement* had no site
+  on the one way in that takes numbers by hand.
+- The test suite's own verdict came from `TERM`, which is a verdict taken
+  from the environment rather than from the code — the fault this project
+  says it cares about most, in the instrument it leans on hardest.
+- `build.ps1` handed CMake's four lines about a stale cache to anybody who
+  moved the checkout.
+- `check.ps1` reported a missing `data\` five different ways, one of them a
+  correct verdict from no evidence pointing at the wrong file.
+- `rvbench` measured the wrong renderer when handed a survey, in the same
+  file that already warns against exactly that.
+
+**Closed on 28 August**, nineteen of them, and the shape is the
 same in almost all: a principle this project had already written down,
 applied in one place and not the others.
 
@@ -336,29 +543,51 @@ applied in one place and not the others.
 **Known open**, and the note says which were re-measured.
 
 1. **A survey whose two coordinate columns both fit inside ninety degrees
-   and which has no header stays transposed.** Not re-measured today.
+   and which has no header stays transposed.** Re-measured 7 September and
+   it reproduces exactly: ten thousand readings written latitude first,
+   longitude second, over 20E and 30S, open with x running -30..-28 and the
+   position reading `19.99847N 30.00000W` — the Atlantic instead of South
+   Africa. `--print info` says `(degrees, order guessed)`, which is honest
+   and is all the warning there is. No data-driven rule can settle it: both
+   columns are inside ±90, so both are possible latitudes. The answer is
+   item 5, and item 5 is a feature this phase has not earned yet.
 2. **Two character cells in 1,374 lose the line that says where a survey
    stops**, where the data's edge passes above the colour ramp. Not
-   re-measured. The grid *label* in that position was fixed today and the
-   outline was not; `sc_render_colorbar_rows` is the tool if somebody wants
-   it.
-3. **`sc_render_vector` walks every reading each frame**, about 36 ms per
-   million. Not re-measured.
-4. **Contours cost 6.8 to 6.9 ms of a 1600x1000 frame.** Not re-measured.
+   re-measured since 28 August. The grid *label* in that position was fixed
+   then and the outline was not; `rv_render_colorbar_rows` is the tool if
+   somebody wants it.
+3. **`rv_render_vector` still walks every reading each frame**, at 9.8 ms
+   per million rather than 15.2. Measured 7 September at 1600x1000, with
+   `rvbench` timing the pass on its own line for the first time — the entry
+   before this one said "about 36 ms per million" and there was nothing in
+   the tree that could produce that number, so treat it as unsourced. The
+   cost is now the walk itself and the colour lookup; halving it again
+   means an index, which is a data structure this has not earned.
+   `rv_render_vector_at` walks the same readings once per status line and
+   got the same third off for the same reason.
+4. **Contours cost 6.8 to 6.9 ms of a 1600x1000 frame.** Not re-measured
+   since 28 August.
 5. **A delimited-text file whose columns are genuinely ambiguous cannot be
-   corrected.** Still true. A file whose columns are *markers* is refused
-   by name now, which is a different and narrower thing.
+   corrected.** Still true, and item 1 is what it costs. A file whose
+   columns are *markers* is refused by name, which is a different and
+   narrower thing.
 6. **The caret sits on a double-width character rather than after it.** Not
    re-measured; still pinned by the assertion that will fail when somebody
    fixes it.
 7. **`--cmd` is one undo step per option, not per command.** `--cmd "a|b|c"`
    undoes as one. Defensible — a pipeline is one line — and not written in
    the manual.
+8. **Four of the seven readers have never been fed a damaged file by
+   anything but the stress suite's own two.** `.rvr`, `.shp` and `.csv`
+   were fuzzed on 7 September, 240 files, clean. TIFF, ERS, `.gdb` and
+   `.grd` were not, because nothing in the tree writes one to corrupt and
+   `gdal_translate` is not on this machine's PATH. New, and named rather
+   than left as an impression that the readers were all covered.
 
-**Closed from that list, both re-measured today.** A selection is in a
-session: `region X0 Y0 X1 Y1` is written and replayed. And an overlay's
-settings are written whether or not the overlay is on — `grid 5000` then
-`grid off` writes both lines.
+**Closed from that list on 28 August, both re-measured then.** A selection
+is in a session: `region X0 Y0 X1 Y1` is written and replayed. And an
+overlay's settings are written whether or not the overlay is on — `grid
+5000` then `grid off` writes both lines.
 
 **Not established.** How any of this looks on a terminal that is not one of
 the three; how the mosaic backends read to somebody with impaired colour
@@ -371,23 +600,60 @@ datum shift have not.
 
 ### A pattern worth carrying
 
-The one from the entry before — *a verdict is only as old as the last time
-somebody took it* — held all day and needs no restating. Two more earned
-their place.
+*A verdict is only as old as the last time somebody took it*, and *grep for
+the principle, not the symptom*, both held again on 7 September and need no
+restating. Three more earned their place.
 
-**Grep for the principle, not the symptom.** This was written down last
-time as an observation; this time it was the method. Eleven of today's
-nineteen defects were found by taking a sentence this project had already
-written and asking where else it applies. "A confident message over an
+**A rename is a search for hand-counted constants, and it is worth doing in
+one pass for that reason alone.** Renaming this project moved three string
+lengths that had been counted by hand and were correct — `19` for the
+session magic in `data/raster.c`, `19` twice for a directory prefix in the
+completion tests — and each failed loudly the moment the words behind it
+changed. It also turned three sentences of prose into things
+`examplecheck.py` tried to execute, because that tool identified an example
+as "a line starting with `rv `" and until that day no sentence did. None of
+those was a bug in the rename. Each was a latent assumption that only a
+global substitution was ever going to disturb, and they came out together
+because it was done in one pass rather than a file at a time.
+
+**Check what the instrument is measuring before you believe what it says
+about the program.** Two of the six defects were the instruments
+themselves: a test suite whose colour assertions came from `TERM`, so its
+answer depended on which shell started it; and a benchmark that drew the
+gridded wrapper instead of the vector renderer, and reported 1.39 ms a
+frame for a pass that costs 15.2. Both had been green for a long time.
+Neither is a program defect and both were more expensive than one, because
+a green instrument is the thing nobody re-examines. The corollary is the
+practical one: when a number is implausibly good, that is a measurement to
+distrust exactly as much as an implausibly bad one.
+
+**Three of these were found by running the program in a shell nobody had
+run it in.** The suite's `TERM` dependence, the stale CMake cache, and the
+five ways `check.ps1` diagnosed missing fixtures all appeared on the first
+attempt to use this tree from a Git Bash prompt in a freshly-moved
+directory with no `data\` in it — that is, from the position anybody
+arriving at the repository is in. None of them needed a debugger. They
+needed somebody who had not already got the machine set up.
+
+**Grep for the principle, not the symptom**, from the entry before, was the
+method for eleven of that day's nineteen defects, each found by taking a
+sentence this project had already written and asking where else it applies. "A confident message over an
 unchanged picture" found the composites. "An infinity is not a measurement"
 found the nodata comparison. The keys block's own `matched ? "and " : ""`
 found the commands block's missing guard. The comments in this tree are
 searchable specifications, and searching them is more productive than
 reading the code.
 
-**The harness lies more often than the program does.** Six times today a
-measurement said "defect" and was wrong, and each cost more than the defect
-would have:
+**The harness lies more often than the program does.** Six times on 28
+August a measurement said "defect" and was wrong, and each cost more than
+the defect would have. It was paid twice more on 7 September, in the same
+currency: a `2>&1` on a native command turned `mkdata.ps1`'s progress on
+stderr into a terminating error under `$ErrorActionPreference = "Stop"`, so
+a working script looked broken; and the first reading of the test suite's
+133 colour failures was "the rename broke the backends", which they had
+nothing to do with.
+
+The eight, in order:
 
 - `Select-Object -SkipLast 1` turned a correct one-line refusal into
   silence, and `:crs nonsense` looked like it exited 1 without a word;
@@ -398,9 +664,13 @@ would have:
 - comparing a whole `--cmd "a|b|c"` pipeline against a per-command undo;
 - a `git stash` that stashed nothing, so an A/B measured one build twice;
 - a baseline taken from a half-reverted edit rather than from a commit,
-  which understated a 4x regression as a 2x one.
+  which understated a 4x regression as a 2x one;
+- a `2>&1` on a native command, which in Windows PowerShell wraps each
+  stderr line in an ErrorRecord and terminates under `Stop`;
+- a suite whose failures were read as caused by the change in front of them
+  rather than by the shell they were run from.
 
-One rule catches all six: **before believing a disagreement, ask whether
+One rule catches all eight: **before believing a disagreement, ask whether
 its size is the size of the error you are hypothesising.** Seven kilometres
 is not a projection being slightly wrong. Silence is not a refusal. And a
 baseline has to be a commit, not an edit.
@@ -508,8 +778,8 @@ Nothing above `platform/` may include `windows.h`. `geo/` depends on nothing
 but itself. `ui/` depends on nothing but `util/`. These hold today; check
 them rather than assume them.
 
-One inversion is deliberate and documented: `util/log.c` calls `sc_time_ns`
-and the `sc_file_*` family, because a log needs a timestamp and needs to open
+One inversion is deliberate and documented: `util/log.c` calls `rv_time_ns`
+and the `rv_file_*` family, because a log needs a timestamp and needs to open
 a file by the name the user gave, which `fopen` on Windows cannot do.
 
 `app/` is the largest directory, and the seam between `app.c` and `draw.c`

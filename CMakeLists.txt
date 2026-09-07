@@ -1,15 +1,15 @@
-# scintilla -- a terminal-native scientific raster viewer.
+# rv -- a terminal-native scientific raster viewer.
 #
 # One static library holds every layer; the executables are thin entry points.
 # Windows is the only supported platform for now, and the platform layer is
 # the only place that changes when that stops being true.
 
 cmake_minimum_required(VERSION 3.20)
-project(scintilla C)
+project(rv C)
 
 if(NOT WIN32)
     message(FATAL_ERROR
-        "scintilla currently targets Windows only. "
+        "rv currently targets Windows only. "
         "Add a platform/<os> implementation before configuring elsewhere.")
 endif()
 
@@ -32,8 +32,8 @@ endif()
 #
 # Off by default so the build everybody runs while working is the build the
 # checks measure.  `build.ps1 -Standalone` turns it on.
-option(SCINTILLA_STATIC_CRT "Link the C runtime statically (MSVC /MT)" OFF)
-if(SCINTILLA_STATIC_CRT)
+option(RV_STATIC_CRT "Link the C runtime statically (MSVC /MT)" OFF)
+if(RV_STATIC_CRT)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
@@ -43,7 +43,7 @@ foreach(cfg "" _DEBUG _RELEASE _RELWITHDEBINFO _MINSIZEREL)
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY${cfg} "${CMAKE_BINARY_DIR}")
 endforeach()
 
-add_library(scintilla_core STATIC
+add_library(rv_core STATIC
     src/util/util.c
     src/util/deflate.c
     src/util/inflate.c
@@ -87,10 +87,10 @@ add_library(scintilla_core STATIC
     src/platform/windows/plat_win.c
 )
 
-target_include_directories(scintilla_core PUBLIC src)
-target_compile_definitions(scintilla_core PUBLIC _WIN32_WINNT=0x0A00)
+target_include_directories(rv_core PUBLIC src)
+target_compile_definitions(rv_core PUBLIC _WIN32_WINNT=0x0A00)
 
-option(SCINTILLA_ASAN "Build with the address sanitiser" OFF)
+option(RV_ASAN "Build with the address sanitiser" OFF)
 
 if(MSVC)
     # /W4 with the two warnings that only fire on deliberate choices: unused
@@ -108,23 +108,23 @@ if(MSVC)
     #
     # It belongs on the first build rather than the second because the first
     # is the one anybody runs while working.
-    target_compile_options(scintilla_core PUBLIC
+    target_compile_options(rv_core PUBLIC
         /W4 /wd4100 /wd4996 /we4013 /utf-8 /permissive-)
-    target_compile_definitions(scintilla_core PUBLIC _CRT_SECURE_NO_WARNINGS)
+    target_compile_definitions(rv_core PUBLIC _CRT_SECURE_NO_WARNINGS)
     # shell32 is for CommandLineToArgvW, which recovers the real (UTF-16)
     # command line the C runtime has already mangled into the code page.
-    target_link_libraries(scintilla_core PUBLIC shell32)
-    if(SCINTILLA_ASAN)
-        target_compile_options(scintilla_core PUBLIC /fsanitize=address /Zi)
-        target_link_options(scintilla_core PUBLIC /INCREMENTAL:NO)
+    target_link_libraries(rv_core PUBLIC shell32)
+    if(RV_ASAN)
+        target_compile_options(rv_core PUBLIC /fsanitize=address /Zi)
+        target_link_options(rv_core PUBLIC /INCREMENTAL:NO)
     endif()
 else()
-    target_compile_options(scintilla_core PUBLIC
+    target_compile_options(rv_core PUBLIC
         -Wall -Wextra -Wshadow -Wvla -Wno-unused-parameter)
-    target_link_libraries(scintilla_core PUBLIC m)
-    if(SCINTILLA_ASAN)
-        target_compile_options(scintilla_core PUBLIC -fsanitize=address,undefined)
-        target_link_options(scintilla_core PUBLIC -fsanitize=address,undefined)
+    target_link_libraries(rv_core PUBLIC m)
+    if(RV_ASAN)
+        target_compile_options(rv_core PUBLIC -fsanitize=address,undefined)
+        target_link_options(rv_core PUBLIC -fsanitize=address,undefined)
     endif()
 endif()
 
@@ -155,7 +155,7 @@ add_executable(tests
 )
 
 foreach(target rv mkraster rvbench termcheck passthru tests)
-    target_link_libraries(${target} PRIVATE scintilla_core)
+    target_link_libraries(${target} PRIVATE rv_core)
 endforeach()
 
 enable_testing()

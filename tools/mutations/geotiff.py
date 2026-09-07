@@ -20,7 +20,7 @@ MUTATIONS = [
      'if (size >= 0 && worst > (uint64_t)size) {',
      'if (0) {'),
     ('short block list accepted',
-     'if ((int64_t)sc_tiff_count(d, otag) < n) {',
+     'if ((int64_t)rv_tiff_count(d, otag) < n) {',
      'if (0) {'),
     ('unsupported compression accepted',
      '''if (comp != 1 && comp != 5 && comp != 8 && comp != 32946 &&
@@ -33,14 +33,14 @@ MUTATIONS = [
      'if (l->bits != 8 && l->bits != 16 && l->bits != 32 && l->bits != 64) {',
      'if (0) {'),
     ('an unknown sample format accepted',
-     '''    if (l->fmt != SC_TIFF_FMT_UINT && l->fmt != SC_TIFF_FMT_INT &&
-        l->fmt != SC_TIFF_FMT_FLOAT) {''',
+     '''    if (l->fmt != RV_TIFF_FMT_UINT && l->fmt != RV_TIFF_FMT_INT &&
+        l->fmt != RV_TIFF_FMT_FLOAT) {''',
      '    if (0) {'),
     ('a bad predictor accepted',
      'if (l->predictor != 1 && l->predictor != 2 && l->predictor != 3) {',
      'if (0) {'),
     ('rows per strip ignored',
-     '''        if (sc_tiff_uint(t, d, SC_TIFF_RowsPerStrip, &u) != 0 || u == 0)
+     '''        if (rv_tiff_uint(t, d, RV_TIFF_RowsPerStrip, &u) != 0 || u == 0)
             u = (uint64_t)l->h;       /* the default is one strip */''',
      '        u = (uint64_t)l->h;'),
 ]

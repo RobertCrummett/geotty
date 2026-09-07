@@ -74,7 +74,7 @@ if ($Terminal -eq "wt") {
     }
 }
 
-$outDir = Join-Path $env:TEMP "scintilla-matrix"
+$outDir = Join-Path $env:TEMP "rv-matrix"
 New-Item -ItemType Directory -Force $outDir | Out-Null
 
 $results = @()
@@ -103,7 +103,7 @@ foreach ($size in $sizes) {
         $log = Join-Path $outDir ("{0}-{1}-{2}x{3}.log" -f `
                                   $Terminal, $b, $size[0], $size[1])
         Remove-Item $log -ErrorAction SilentlyContinue
-        $env:SCINTILLA_LOG = $log
+        $env:RV_LOG = $log
 
         $shotArgs = @{
             Command  = "build\rv.exe $gfx$depth$cm$Dataset"
@@ -179,7 +179,7 @@ $results | ForEach-Object {
 }
 Write-Host ""
 
-$env:SCINTILLA_LOG = $null
+$env:RV_LOG = $null
 
 if ($failed.Count -gt 0) {
     Write-Host ("drew nothing, or drew nothing without explaining itself: " +

@@ -1,4 +1,4 @@
-# scintilla
+# rv
 
 A self-contained, terminal-native viewer for 2D scientific rasters, aimed at
 gridded geophysical data. Keyboard-first, no GUI toolkit, no runtime
@@ -192,6 +192,7 @@ Binaries land in `build\`:
 | `rvbench`     | headless render benchmark, writes a PPM or a frame PNG |
 | `termcheck`   | interactive check of the terminal layer                |
 | `passthru`    | measures what the terminal passes through, without eyes |
+| `interrupt`   | raises a console control event in another process      |
 | `tests`       | the unit, interaction and stress suites                |
 
 ## Trying it
@@ -216,7 +217,7 @@ Values are deterministic functions of position, so a regenerated file is the
 same file: a test that passed against one made last month passes against one
 made just now. `build\mkraster.exe --help` covers making something else.
 
-For a GeoTIFF that scintilla will not open -- a JPEG or ZSTD one, today -- GDAL
+For a GeoTIFF that rv will not open -- a JPEG or ZSTD one, today -- GDAL
 is the companion tool rather than a dependency:
 
     gdal_translate -co TILED=YES -co COMPRESS=DEFLATE in.tif out.tif
@@ -438,6 +439,12 @@ mean and maximum.
 anomaly and leave the rest of the survey out of it*. Once a region exists,
 zooming to it and measuring it come for free -- which is Vim's actual idea:
 select, then operate.
+
+A selection can also be said, which is what lets a session carry one --
+`:region X0 Y0 X1 Y1`, or two positions in degrees, the same two spellings
+`:goto` takes. A corner may run past the edge of the data, because boxing a
+feature at the edge does; more than a survey's width past it is refused with
+the extent, which is what a coordinate pasted from a different survey gets.
 
 ## The manual
 
@@ -869,7 +876,7 @@ the terminal ever sees them. Failing that, quadrant characters -- which is
 what mintty gets, being the one of the three that implements no pixel protocol
 this program can reach.
 
-`--gfx kitty|sixel|iterm|sextant|quadrant|ansi` overrides the decision and is
+`--gfx sixel|iterm|sextant|quadrant|ansi` overrides the decision and is
 never second-guessed -- but it is checked. If what the terminal said means the
 named backend cannot draw, the status line says so and names one that can:
 
@@ -949,12 +956,17 @@ Two things to check on WezTerm specifically:
 
 - `enable_kitty_graphics = true` is **not** the default. That advice used to
   stop there, which left the whole Kitty conclusion resting on measurements
-  possibly taken with the protocol switched off at the far end. It has been
-  checked: with `--config enable_kitty_graphics=true` the APC query still
-  goes unanswered and `--gfx kitty` still draws nothing, photographed at
-  0.01% of the window coloured. The setting really was applied -- misspell
-  the key and WezTerm refuses to start at all, so being started is the
-  evidence that it was accepted.
+  possibly taken with the protocol switched off at the far end. It was
+  checked before the backend was removed: with
+  `--config enable_kitty_graphics=true` the APC query still went unanswered
+  and `--gfx kitty` still drew nothing, photographed at 0.01% of the window
+  coloured. The setting really was applied -- misspell the key and WezTerm
+  refuses to start at all, so being started is the evidence that it was
+  accepted. **There is no `kitty` backend now**; it drew in none of the
+  three supported terminals and was deleted. `--gfx kitty` exits 2 and
+  names the five that exist. The measurement is kept because it is the
+  reason there is no such backend, and a reader who does not know it will
+  propose writing one.
 - WezTerm ships its own `conpty.dll` and prefers it over the system one; the
   20240203 release bundles one from February 2024, before the ConPTY work on
   Sixel passthrough. The version that decides this is whichever `conpty.dll`
@@ -968,7 +980,7 @@ the whole product, which is why the mosaic backends exist.
     :st[ats]                  the first screen to open: cache, terminal, frames
     :me[ssages]               what the status line showed and lost
     :log rv.log               write diagnostics to a file from here on
-    set SCINTILLA_LOG=rv.log  or from the start, before launching
+    set RV_LOG=rv.log  or from the start, before launching
 
 `:stats` says which backend was chosen and what the terminal answered, the cell
 and framebuffer size, the scale and pyramid level being drawn, how full the

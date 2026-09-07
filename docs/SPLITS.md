@@ -16,7 +16,7 @@ a second pane:
 | `w` (swipe) | two datasets, one line between them | one, windowed into two bands |
 | `:diff` | one dataset minus another | one |
 
-All three share a single `sc_view`, and that is deliberate: two surveys of the
+All three share a single `rv_view`, and that is deliberate: two surveys of the
 same ground are only being *compared* if the second arrives showing the same
 place at the same size. A second pane is the case those three do not cover --
 **two views that move independently**: an overview beside a detail, or two
@@ -24,7 +24,7 @@ distant parts of one survey.
 
 ## What is per-pane, and what is not
 
-Every field of `sc_app`, sorted by where it would have to live.
+Every field of `rv_app`, sorted by where it would have to live.
 
 **Per pane.** The view itself, and everything that answers a question about
 "what is on this screen":
@@ -41,7 +41,7 @@ Every field of `sc_app`, sorted by where it would have to live.
 
 **Per dataset, already.** Settled by the dataset work and needing no change:
 `cmap`, `vmin`, `vmax`, `invert`, `readout_latlon`, `proj`, `clip_lo/hi`,
-`raster`, `cache`. These live in `sc_dataset` and are copied in and out of the
+`raster`, `cache`. These live in `rv_dataset` and are copied in and out of the
 live fields on a switch.
 
 **Per program.** Genuinely global, and would stay where they are: `term`,
@@ -52,8 +52,8 @@ live fields on a switch.
 **Ambiguous, and this is the interesting part.** `marks` and `cur`.
 
 - `cur` -- which dataset is showing -- is per pane by definition, since the
-  point of two panes is often two files. But `sc_dataset` is a working set:
-  the *live* copy of dataset state lives directly in `sc_app`, and two panes
+  point of two panes is often two files. But `rv_dataset` is a working set:
+  the *live* copy of dataset state lives directly in `rv_app`, and two panes
   showing two datasets means two live copies. That is the single largest
   change.
 - `marks` are positions and zooms. Per pane makes each pane's marks useless in
@@ -64,12 +64,12 @@ live fields on a switch.
 ## The three costs, in order of size
 
 **1. The working set stops working.** Today `a->raster`, `a->cache`, `a->cmap`
-and the rest are the current dataset's fields, hoisted into `sc_app` so that
+and the rest are the current dataset's fields, hoisted into `rv_app` so that
 two hundred call sites can say `a->vmin` rather than `a->ds[a->cur].vmin`.
 That trick is what kept the dataset work small, and it assumes one current
 dataset. Two panes showing different files breaks the assumption outright.
 
-The honest fix is a `sc_pane` struct holding the view and a dataset index, and
+The honest fix is a `rv_pane` struct holding the view and a dataset index, and
 every site that reads live state becoming `pane->` something. That is the two
 hundred call sites the working set was introduced to avoid -- except this time
 there is a real reason for them, which is the argument for doing it *when*
@@ -98,7 +98,7 @@ Worth recording, because it is why this is a day of work rather than a week:
   swipe is the same primitive with one view.
 - **The drawing/state split holds.** `draw.c` reads state and writes pixels.
   Panes multiply the state it reads; they do not change the direction.
-- **`sc_view` needs nothing.** It is pure arithmetic over a viewport size, and
+- **`rv_view` needs nothing.** It is pure arithmetic over a viewport size, and
   a pane is a viewport.
 - **The terminal, graphics and data layers need nothing at all.** Nothing
   below `app/` knows how many views exist, which is the dependency direction
@@ -116,7 +116,7 @@ The rule for reversing this: **build it when something concrete wants two
 views moving independently.** Marks and `:goto` cover "look over there and come
 back"; a locator map is the case that would not, and no one has asked for one.
 
-If that day comes, the order is: `sc_pane` holding a view and a dataset index;
+If that day comes, the order is: `rv_pane` holding a view and a dataset index;
 `a->pane[]` with a focused index; the live dataset fields moving behind an
 accessor before anything else changes, so the two hundred call sites are one
 mechanical commit with the tests green throughout; then focus, then layout,

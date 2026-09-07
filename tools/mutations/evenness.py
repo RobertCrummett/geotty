@@ -29,31 +29,31 @@ MUTATIONS = [
     # wrong for 2x3 on any cell that is not exactly 2/3 as wide as it is
     # tall -- which is every font anyone uses.
     ('rows stepped by the column step',
-     '        int64_t  ly = sc_render_sample_at(y_origin, step_y, y);\n',
-     '        int64_t  ly = sc_render_sample_at(y_origin, step, y);\n'),
+     '        int64_t  ly = rv_render_sample_at(y_origin, step_y, y);\n',
+     '        int64_t  ly = rv_render_sample_at(y_origin, step, y);\n'),
 
     # Hoisting the sample out of the run: the kind of change that looks like
     # an optimisation and draws a whole tile-run as one sample.
     ('the whole run drawn from the sample at its start',
      '''                for (int i = x; i < x_end; i++) {
-                    int64_t slx = sc_render_sample_at(x_origin, step, i)
+                    int64_t slx = rv_render_sample_at(x_origin, step, i)
                                   >> shift;
                     float   value = row[slx % tw];
 
-                    vout[i] = sc_raster_is_nodata(r, value) ? NOVALUE : value;''',
+                    vout[i] = rv_raster_is_nodata(r, value) ? NOVALUE : value;''',
      '''                for (int i = x; i < x_end; i++) {
-                    int64_t slx = sc_render_sample_at(x_origin, step, x)
+                    int64_t slx = rv_render_sample_at(x_origin, step, x)
                                   >> shift;
                     float   value = row[slx % tw];
 
-                    vout[i] = sc_raster_is_nodata(r, value) ? NOVALUE : value;'''),
+                    vout[i] = rv_raster_is_nodata(r, value) ? NOVALUE : value;'''),
 
     # Overshoot is the harmful direction: the run runs one pixel into the
     # next tile and that pixel is read from this one at the same offset, a
     # whole tile's width away from where it belongs.
     ('the run boundary not walked back',
      '''    while (x > from &&
-           (double)sc_render_sample_at(x_origin, step, x - 1) >= target)
+           (double)rv_render_sample_at(x_origin, step, x - 1) >= target)
         x--;
 ''',
      ''),
@@ -66,7 +66,7 @@ MUTATIONS = [
     # ever.
     ('the run boundary not walked forward',
      '''    while (x < wmax &&
-           (double)sc_render_sample_at(x_origin, step, x) < target)
+           (double)rv_render_sample_at(x_origin, step, x) < target)
         x++;
 ''',
      '',

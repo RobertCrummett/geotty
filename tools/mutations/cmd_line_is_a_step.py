@@ -43,7 +43,7 @@ MUTATIONS = [
 
     ('the snapshot taken after the command rather than before it',
      '        if (watch) undo_capture(a, &before);\n'
-     '        if (sc_app_command(a, cfg->cmds[c]) == 0) {',
-     '        if (sc_app_command(a, cfg->cmds[c]) == 0) {\n'
+     '        if (rv_app_command(a, cfg->cmds[c]) == 0) {',
+     '        if (rv_app_command(a, cfg->cmds[c]) == 0) {\n'
      '            if (watch) undo_capture(a, &before);'),
 ]

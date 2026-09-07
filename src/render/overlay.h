@@ -14,8 +14,8 @@
  * frame.  That is why the grid is drawn geometrically and the contours per
  * pixel, and not because two people wrote them.
  */
-#ifndef SC_OVERLAY_H
-#define SC_OVERLAY_H
+#ifndef RV_OVERLAY_H
+#define RV_OVERLAY_H
 
 #include "geo/frame.h"
 #include "geo/geo.h"
@@ -50,7 +50,7 @@ typedef struct {
      * The geometry does not use this.  A cell is still stepx framebuffer
      * pixels wide, because that is where the samples are. */
     double pixel_scale;
-} sc_contour_opts;
+} rv_contour_opts;
 
 /* Below this many pixels per sample nothing is drawn.
  *
@@ -61,11 +61,11 @@ typedef struct {
  * looking at a magnetic survey -- at two the lines are a grey wash, at
  * three they read as lines, at four there is no doubt.  rv says why
  * rather than drawing nothing silently. */
-enum { SC_CONTOUR_MIN_PX = 3 };
+enum { RV_CONTOUR_MIN_PX = 3 };
 
 /* Beyond this the picture is more line than data and the lines stop meaning
    anything individually.  The caller is told rather than shown. */
-enum { SC_CONTOUR_MAX = 400 };
+enum { RV_CONTOUR_MAX = 400 };
 
 /* Draws the contours of `vals` -- img->w * img->h values, NaN where there is
  * none -- over the picture.
@@ -99,7 +99,7 @@ enum { SC_CONTOUR_MAX = 400 };
  * so a cell reaching past the survey still has a NaN corner and is still
  * skipped whole.
  *
- * Nothing is drawn below SC_CONTOUR_MIN_PX pixels per sample; see there.
+ * Nothing is drawn below RV_CONTOUR_MIN_PX pixels per sample; see there.
  * That threshold is read against the frame being drawn, which while the
  * view is moving is half resolution and therefore half the pixels per
  * sample.  A view between three and six pixels per sample loses its
@@ -137,13 +137,13 @@ enum { SC_CONTOUR_MAX = 400 };
  * setting.
  *
  * Returns the number of distinct levels drawn; -1 without drawing anything
- * when the interval is not positive or would put more than SC_CONTOUR_MAX
+ * when the interval is not positive or would put more than RV_CONTOUR_MAX
  * levels across the values on screen; -2 when the view is too far out for
  * a contour to mean anything.  The caller reports the two refusals
  * differently: a coarser interval is the remedy for one and zooming in is
  * the remedy for the other. */
-int sc_draw_contours(sc_image *img, const float *vals,
-                     const sc_contour_opts *c);
+int rv_draw_contours(rv_image *img, const float *vals,
+                     const rv_contour_opts *c);
 
 /* ----------------------------------------------------------------- grid */
 
@@ -158,9 +158,9 @@ typedef struct {
        own text over the rest -- a fragment, which is worse than either
        showing it or leaving it out.  Zero when nothing is reserved. */
     int    reserve_bottom;
-} sc_grid_opts;
+} rv_grid_opts;
 
-enum { SC_GRID_MAX = 400 };
+enum { RV_GRID_MAX = 400 };
 
 /* Draws a coordinate grid over the picture.
  *
@@ -178,9 +178,9 @@ enum { SC_GRID_MAX = 400 };
  * would cost more than the whole frame.
  *
  * Returns the number of lines drawn, or -1 without drawing anything when the
- * spacing is not positive or would put more than SC_GRID_MAX lines on the
+ * spacing is not positive or would put more than RV_GRID_MAX lines on the
  * screen. */
-int sc_draw_grid(sc_image *img, const sc_view *v, const sc_geotransform *gt,
-                 const sc_frame *f, const sc_grid_opts *g);
+int rv_draw_grid(rv_image *img, const rv_view *v, const rv_geotransform *gt,
+                 const rv_frame *f, const rv_grid_opts *g);
 
-#endif /* SC_OVERLAY_H */
+#endif /* RV_OVERLAY_H */

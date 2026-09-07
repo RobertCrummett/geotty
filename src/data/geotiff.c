@@ -38,8 +38,8 @@ typedef struct {
 } level;
 
 typedef struct {
-    sc_tiff *t;
-    level    lv[SC_MAX_LEVELS];
+    rv_tiff *t;
+    level    lv[RV_MAX_LEVELS];
     int      nlv;
     int      band;            /* which sample of a multi-sample pixel */
 } gt_impl;
@@ -79,11 +79,11 @@ static float sample_at(const level *l, const uint8_t *raw)
 
     order_sample(l, raw, p);
     switch (l->fmt) {
-    case SC_TIFF_FMT_FLOAT:
+    case RV_TIFF_FMT_FLOAT:
         if (l->bits == 32) { float v;  memcpy(&v, p, 4); return v; }
         if (l->bits == 64) { double v; memcpy(&v, p, 8); return (float)v; }
         return 0.0f;
-    case SC_TIFF_FMT_INT:
+    case RV_TIFF_FMT_INT:
         if (l->bits == 8)  return (float)*(const int8_t *)p;
         if (l->bits == 16) { int16_t v; memcpy(&v, p, 2); return (float)v; }
         if (l->bits == 32) { int32_t v; memcpy(&v, p, 4); return (float)v; }
@@ -116,17 +116,17 @@ static uint64_t block_bytes(const level *l, int64_t by)
 /* What a sample is: how many, how wide, and how the bytes turn into a
    number.  Every refusal names the thing it will not read rather than
    the file, because the caller prints the file. */
-static int read_sample_format(sc_tiff *t, const sc_tiff_dir *d, int dir,
+static int read_sample_format(rv_tiff *t, const rv_tiff_dir *d, int dir,
                               level *l, char *err, int errsz)
 {
     uint64_t u, comp = 1;
 
-    if (sc_tiff_uint(t, d, SC_TIFF_ImageWidth, &u) != 0) {
+    if (rv_tiff_uint(t, d, RV_TIFF_ImageWidth, &u) != 0) {
         seterr(err, errsz, "directory %d has no image width", dir);
         return -1;
     }
     l->w = (int64_t)u;
-    if (sc_tiff_uint(t, d, SC_TIFF_ImageLength, &u) != 0) {
+    if (rv_tiff_uint(t, d, RV_TIFF_ImageLength, &u) != 0) {
         seterr(err, errsz, "directory %d has no image length", dir);
         return -1;
     }
@@ -145,7 +145,7 @@ static int read_sample_format(sc_tiff *t, const sc_tiff_dir *d, int dir,
         return -1;
     }
 
-    if (sc_tiff_uint(t, d, SC_TIFF_Compression, &comp) != 0) comp = 1;
+    if (rv_tiff_uint(t, d, RV_TIFF_Compression, &comp) != 0) comp = 1;
     /* 8 is Deflate as the TIFF supplement defines it; 32946 is the older
        private tag for the same thing, and files in the wild use both.  5 is
        LZW, which is what an archive from before Deflate arrived contains.
@@ -160,17 +160,17 @@ static int read_sample_format(sc_tiff *t, const sc_tiff_dir *d, int dir,
         return -1;
     }
     l->comp = (int)comp;
-    l->swap = sc_tiff_swapped(t);
+    l->swap = rv_tiff_swapped(t);
 
     l->predictor = 1;
-    if (sc_tiff_uint(t, d, SC_TIFF_Predictor, &u) == 0) l->predictor = (int)u;
+    if (rv_tiff_uint(t, d, RV_TIFF_Predictor, &u) == 0) l->predictor = (int)u;
     if (l->predictor != 1 && l->predictor != 2 && l->predictor != 3) {
         seterr(err, errsz, "predictor %d", l->predictor);
         return -1;
     }
 
-    if (sc_tiff_uint(t, d, SC_TIFF_SamplesPerPixel, &u) == 0) l->spp = (int)u;
-    if (sc_tiff_uint(t, d, SC_TIFF_PlanarConfiguration, &u) == 0)
+    if (rv_tiff_uint(t, d, RV_TIFF_SamplesPerPixel, &u) == 0) l->spp = (int)u;
+    if (rv_tiff_uint(t, d, RV_TIFF_PlanarConfiguration, &u) == 0)
         l->planar = (int)u;
     if (l->spp < 1 || l->spp > 64) {
         seterr(err, errsz, "%d samples per pixel", l->spp);
@@ -184,7 +184,7 @@ static int read_sample_format(sc_tiff *t, const sc_tiff_dir *d, int dir,
         uint64_t bps[64], fmts[64];
         int64_t k, got;
 
-        got = sc_tiff_uints(t, d, SC_TIFF_BitsPerSample, bps,
+        got = rv_tiff_uints(t, d, RV_TIFF_BitsPerSample, bps,
                             l->spp < 64 ? l->spp : 64);
         if (got < 1) {
             seterr(err, errsz, "directory %d has no bits per sample", dir);
@@ -196,20 +196,20 @@ static int read_sample_format(sc_tiff *t, const sc_tiff_dir *d, int dir,
                 seterr(err, errsz, "samples of differing width");
                 return -1;
             }
-        got = sc_tiff_uints(t, d, SC_TIFF_SampleFormat, fmts,
+        got = rv_tiff_uints(t, d, RV_TIFF_SampleFormat, fmts,
                             l->spp < 64 ? l->spp : 64);
-        l->fmt = got >= 1 ? (int)fmts[0] : SC_TIFF_FMT_UINT;
+        l->fmt = got >= 1 ? (int)fmts[0] : RV_TIFF_FMT_UINT;
     }
     if (l->bits != 8 && l->bits != 16 && l->bits != 32 && l->bits != 64) {
         seterr(err, errsz, "%d bits per sample", l->bits);
         return -1;
     }
-    if (l->fmt == SC_TIFF_FMT_FLOAT && l->bits != 32 && l->bits != 64) {
+    if (l->fmt == RV_TIFF_FMT_FLOAT && l->bits != 32 && l->bits != 64) {
         seterr(err, errsz, "%d-bit floating point", l->bits);
         return -1;
     }
-    if (l->fmt != SC_TIFF_FMT_UINT && l->fmt != SC_TIFF_FMT_INT &&
-        l->fmt != SC_TIFF_FMT_FLOAT) {
+    if (l->fmt != RV_TIFF_FMT_UINT && l->fmt != RV_TIFF_FMT_INT &&
+        l->fmt != RV_TIFF_FMT_FLOAT) {
         seterr(err, errsz, "sample format %d", l->fmt);
         return -1;
     }
@@ -219,26 +219,26 @@ static int read_sample_format(sc_tiff *t, const sc_tiff_dir *d, int dir,
 /* The grid the samples are stored in: tiles, or strips, which are tiles
    the width of the image and are clipped at the bottom rather than
    padded. */
-static int read_block_geometry(sc_tiff *t, const sc_tiff_dir *d, int dir,
+static int read_block_geometry(rv_tiff *t, const rv_tiff_dir *d, int dir,
                                level *l, char *err, int errsz)
 {
     uint64_t u;
 
-    l->tiled = sc_tiff_find(d, SC_TIFF_TileOffsets) != NULL;
+    l->tiled = rv_tiff_find(d, RV_TIFF_TileOffsets) != NULL;
     if (l->tiled) {
-        if (sc_tiff_uint(t, d, SC_TIFF_TileWidth, &u) != 0) {
+        if (rv_tiff_uint(t, d, RV_TIFF_TileWidth, &u) != 0) {
             seterr(err, errsz, "tiled directory %d has no tile width", dir);
             return -1;
         }
         l->bw = (int64_t)u;
-        if (sc_tiff_uint(t, d, SC_TIFF_TileLength, &u) != 0) {
+        if (rv_tiff_uint(t, d, RV_TIFF_TileLength, &u) != 0) {
             seterr(err, errsz, "tiled directory %d has no tile length", dir);
             return -1;
         }
         l->bh = (int64_t)u;
     } else {
         l->bw = l->w;
-        if (sc_tiff_uint(t, d, SC_TIFF_RowsPerStrip, &u) != 0 || u == 0)
+        if (rv_tiff_uint(t, d, RV_TIFF_RowsPerStrip, &u) != 0 || u == 0)
             u = (uint64_t)l->h;       /* the default is one strip */
         l->bh = (int64_t)u;
         if (l->bh > l->h) l->bh = l->h;
@@ -266,14 +266,14 @@ static int read_block_geometry(sc_tiff *t, const sc_tiff_dir *d, int dir,
    candidate overview into one on the stack and drops it on any refusal
    -- and doing that at each exit is how the two copies of this cleanup
    came to exist. */
-static int read_block_table(sc_tiff *t, const sc_tiff_dir *d, int dir,
+static int read_block_table(rv_tiff *t, const rv_tiff_dir *d, int dir,
                             level *l, char *err, int errsz)
 {
-    int otag = l->tiled ? SC_TIFF_TileOffsets : SC_TIFF_StripOffsets;
-    int ctag = l->tiled ? SC_TIFF_TileByteCounts : SC_TIFF_StripByteCounts;
+    int otag = l->tiled ? RV_TIFF_TileOffsets : RV_TIFF_StripOffsets;
+    int ctag = l->tiled ? RV_TIFF_TileByteCounts : RV_TIFF_StripByteCounts;
     int64_t  per = l->planar == 2 ? l->spp : 1;
     int64_t  n;
-    int64_t  size = sc_tiff_size(t), i, got;
+    int64_t  size = rv_tiff_size(t), i, got;
     uint64_t worst = 0;
     int64_t  worst_i = -1;
 
@@ -291,16 +291,16 @@ static int read_block_table(sc_tiff *t, const sc_tiff_dir *d, int dir,
     }
     n = l->nbx * l->nby * per;
 
-    if ((int64_t)sc_tiff_count(d, otag) < n) {
+    if ((int64_t)rv_tiff_count(d, otag) < n) {
         seterr(err, errsz, "directory %d lists %llu blocks, needs %lld",
-               dir, (unsigned long long)sc_tiff_count(d, otag),
+               dir, (unsigned long long)rv_tiff_count(d, otag),
                (long long)n);
         return -1;
     }
-    l->off = sc_xmalloc((size_t)n * sizeof *l->off);
-    l->cnt = sc_xcalloc((size_t)n, sizeof *l->cnt);
+    l->off = rv_xmalloc((size_t)n * sizeof *l->off);
+    l->cnt = rv_xcalloc((size_t)n, sizeof *l->cnt);
     l->nblocks = n;
-    got = sc_tiff_uints(t, d, otag, l->off, n);
+    got = rv_tiff_uints(t, d, otag, l->off, n);
     if (got != n) {
         seterr(err, errsz, "directory %d has unreadable block offsets", dir);
         goto fail;
@@ -308,7 +308,7 @@ static int read_block_table(sc_tiff *t, const sc_tiff_dir *d, int dir,
     /* Byte counts are not needed while everything is uncompressed, but
        reading them now is what will make a compressed file work later,
        and their absence is worth noticing either way. */
-    (void)sc_tiff_uints(t, d, ctag, l->cnt, n);
+    (void)rv_tiff_uints(t, d, ctag, l->cnt, n);
 
     /* Do the blocks this directory points at actually exist?  A file cut
        short still has a complete header and a complete directory -- those
@@ -351,16 +351,16 @@ fail:
 /* Fills `l` from one TIFF directory.  Returns 0, or -1 with a message
    saying which unsupported thing was found, having left the level as
    empty as it was handed over. */
-static int read_level(sc_tiff *t, int dir, level *l, char *err, int errsz)
+static int read_level(rv_tiff *t, int dir, level *l, char *err, int errsz)
 {
-    const sc_tiff_dir *d = sc_tiff_dir_at(t, dir);
+    const rv_tiff_dir *d = rv_tiff_dir_at(t, dir);
 
     memset(l, 0, sizeof *l);
     l->dir = dir;
     l->spp = 1;
     l->planar = 1;
     l->bits = 8;
-    l->fmt = SC_TIFF_FMT_UINT;
+    l->fmt = RV_TIFF_FMT_UINT;
 
     if (read_sample_format(t, d, dir, l, err, errsz) != 0) return -1;
     if (read_block_geometry(t, d, dir, l, err, errsz) != 0) return -1;
@@ -447,11 +447,11 @@ static void unpredict_row(const level *l, uint8_t *row, int64_t cols,
 }
 
 /* Reads one block and leaves it decompressed and unpredicted. */
-static int load_block(sc_tiff *t, const level *l, int64_t idx,
+static int load_block(rv_tiff *t, const level *l, int64_t idx,
                       uint8_t *out, uint64_t want)
 {
     if (l->comp == 1)
-        return sc_tiff_read(t, out, (size_t)want, l->off[idx]);
+        return rv_tiff_read(t, out, (size_t)want, l->off[idx]);
 
     {
         uint64_t n = l->cnt[idx];
@@ -461,15 +461,15 @@ static int load_block(sc_tiff *t, const level *l, int64_t idx,
         if (n == 0 || n > want + (want >> 1) + (1u << 20)) return -1;
         packed = malloc((size_t)n);
         if (!packed) return -1;
-        if (sc_tiff_read(t, packed, (size_t)n, l->off[idx]) != 0) {
+        if (rv_tiff_read(t, packed, (size_t)n, l->off[idx]) != 0) {
             free(packed);
             return -1;
         }
         got = l->comp == 5
-                  ? sc_lzw_decode(packed, (size_t)n, out, (size_t)want)
+                  ? rv_lzw_decode(packed, (size_t)n, out, (size_t)want)
                   : l->comp == 32773
-                  ? sc_packbits_decode(packed, (size_t)n, out, (size_t)want)
-                  : sc_inflate_zlib(packed, (size_t)n, out, (size_t)want);
+                  ? rv_packbits_decode(packed, (size_t)n, out, (size_t)want)
+                  : rv_inflate_zlib(packed, (size_t)n, out, (size_t)want);
         free(packed);
         if (got < 0) return -1;
         /* A stream that stops early is a damaged one.  It used to be zero
@@ -486,7 +486,7 @@ static int load_block(sc_tiff *t, const level *l, int64_t idx,
            Measured before changing: none of the eleven GDAL encodings in
            tools/gdalcheck.ps1, overviews included, decodes short. */
         if ((uint64_t)got < want) {
-            sc_log("geotiff: block %lld decoded %lld bytes of %llu -- "
+            rv_log("geotiff: block %lld decoded %lld bytes of %llu -- "
                    "damaged, reported as nodata",
                    (long long)idx, (long long)got,
                    (unsigned long long)want);
@@ -497,7 +497,7 @@ static int load_block(sc_tiff *t, const level *l, int64_t idx,
 }
 
 /* Copies the part of block (bx, by) that falls inside the requested window. */
-static int gather_block(sc_tiff *t, const level *l, int band,
+static int gather_block(rv_tiff *t, const level *l, int band,
                         int64_t x0, int64_t y0, int tw, int th,
                         int64_t bx, int64_t by, float *dst)
 {
@@ -559,7 +559,7 @@ static int gather_block(sc_tiff *t, const level *l, int band,
     return 0;
 }
 
-static int gt_read_tile(sc_raster *r, int lvl, int64_t tx, int64_t ty,
+static int gt_read_tile(rv_raster *r, int lvl, int64_t tx, int64_t ty,
                         float *dst)
 {
     gt_impl *im = r->impl;
@@ -593,7 +593,7 @@ static int gt_read_tile(sc_raster *r, int lvl, int64_t tx, int64_t ty,
     return 0;
 }
 
-static void gt_close(sc_raster *r)
+static void gt_close(rv_raster *r)
 {
     gt_impl *im = r->impl;
     int i;
@@ -603,7 +603,7 @@ static void gt_close(sc_raster *r)
             free(im->lv[i].off);
             free(im->lv[i].cnt);
         }
-        sc_tiff_close(im->t);
+        rv_tiff_close(im->t);
         free(im);
     }
     free(r);
@@ -612,7 +612,7 @@ static void gt_close(sc_raster *r)
 /* The band is held in the level structures rather than read from the raster
    on every sample, so switching it is an assignment here rather than a branch
    in the inner loop. */
-static int gt_select_band(sc_raster *r, int band)
+static int gt_select_band(rv_raster *r, int band)
 {
     gt_impl *im = r->impl;
 
@@ -621,7 +621,7 @@ static int gt_select_band(sc_raster *r, int band)
     return 0;
 }
 
-static const sc_raster_ops GT_OPS = { gt_read_tile, gt_close, gt_select_band,
+static const rv_raster_ops GT_OPS = { gt_read_tile, gt_close, gt_select_band,
                                      NULL };
 
 /* ------------------------------------------------------------------ geo */
@@ -629,19 +629,19 @@ static const sc_raster_ops GT_OPS = { gt_read_tile, gt_close, gt_select_band,
 /* GeoTIFF stores the mapping either as a scale plus a tie point, which is the
    common case and describes a north-up raster, or as a full six-parameter
    transform for a rotated one. */
-static void read_geo(sc_tiff *t, const sc_tiff_dir *d, sc_raster *r)
+static void read_geo(rv_tiff *t, const rv_tiff_dir *d, rv_raster *r)
 {
     double m[16], s[3], tp[6];
 
-    sc_gt_identity(&r->gt);
+    rv_gt_identity(&r->gt);
 
-    if (sc_tiff_doubles(t, d, SC_TIFF_ModelTransformation, m, 16) == 16) {
+    if (rv_tiff_doubles(t, d, RV_TIFF_ModelTransformation, m, 16) == 16) {
         r->gt.a[0] = m[3];  r->gt.a[1] = m[0];  r->gt.a[2] = m[1];
         r->gt.a[3] = m[7];  r->gt.a[4] = m[4];  r->gt.a[5] = m[5];
         return;
     }
-    if (sc_tiff_doubles(t, d, SC_TIFF_ModelPixelScale, s, 3) == 3 &&
-        sc_tiff_doubles(t, d, SC_TIFF_ModelTiepoint, tp, 6) == 6) {
+    if (rv_tiff_doubles(t, d, RV_TIFF_ModelPixelScale, s, 3) == 3 &&
+        rv_tiff_doubles(t, d, RV_TIFF_ModelTiepoint, tp, 6) == 6) {
         /* The tie point maps raster (i, j) to world (x, y); y decreases down
            the image, which is what the negative scale records. */
         r->gt.a[0] = tp[3] - tp[0] * s[0];
@@ -669,14 +669,14 @@ typedef struct {
     int64_t  ndbl;
 } geokeys;
 
-static int gk_load(sc_tiff *t, const sc_tiff_dir *d, geokeys *g)
+static int gk_load(rv_tiff *t, const rv_tiff_dir *d, geokeys *g)
 {
-    int64_t got = sc_tiff_uints(t, d, SC_TIFF_GeoKeyDirectory, g->keys, 512);
+    int64_t got = rv_tiff_uints(t, d, RV_TIFF_GeoKeyDirectory, g->keys, 512);
 
     if (got < 4) return -1;
     g->nkeys = (got - 4) / 4;
     if (g->nkeys > (int64_t)(g->keys[3])) g->nkeys = (int64_t)g->keys[3];
-    g->ndbl = sc_tiff_doubles(t, d, SC_TIFF_GeoDoubleParams, g->dbl, 256);
+    g->ndbl = rv_tiff_doubles(t, d, RV_TIFF_GeoDoubleParams, g->dbl, 256);
     if (g->ndbl < 0) g->ndbl = 0;
     return 0;
 }
@@ -701,7 +701,7 @@ static int gk_double(const geokeys *g, int key, double *out)
     for (i = 0; i < g->nkeys; i++) {
         const uint64_t *e = g->keys + 4 + i * 4;
         if ((int)e[0] != key) continue;
-        if (e[1] != SC_TIFF_GeoDoubleParams) continue;
+        if (e[1] != RV_TIFF_GeoDoubleParams) continue;
         if ((int64_t)e[3] >= g->ndbl) return -1;
         *out = g->dbl[e[3]];
         return 0;
@@ -740,7 +740,7 @@ static void gk_ellipsoid(const geokeys *g, double *a, double *f)
    system has no EPSG code or has one this does not know.  Only the two conics
    and transverse Mercator are handled, which are the transforms the rest of
    this can do. */
-static int gk_projection(const geokeys *g, sc_proj *p)
+static int gk_projection(const geokeys *g, rv_proj *p)
 {
     uint64_t trans = 0;
     double   a, f, lon0 = 0, lat0 = 0, lat1 = 0, lat2 = 0;
@@ -768,22 +768,22 @@ static int gk_projection(const geokeys *g, sc_proj *p)
 
     switch (trans) {
     case 1:      /* CT_TransverseMercator */
-        return sc_proj_set(p, SC_PROJ_TM, a, f, lon0, lat0, 0, 0, k0, x0, y0,
+        return rv_proj_set(p, RV_PROJ_TM, a, f, lon0, lat0, 0, 0, k0, x0, y0,
                            "transverse Mercator");
     case 8:      /* CT_LambertConfConic_2SP */
         if (lat1 == 0.0 && lat2 == 0.0) return -1;
-        return sc_proj_set(p, SC_PROJ_LCC, a, f, lon0, lat0, lat1, lat2,
+        return rv_proj_set(p, RV_PROJ_LCC, a, f, lon0, lat0, lat1, lat2,
                            1.0, x0, y0, "Lambert conformal conic");
     case 11:     /* CT_AlbersEqualArea */
         if (lat1 == 0.0 && lat2 == 0.0) return -1;
-        return sc_proj_set(p, SC_PROJ_AEA, a, f, lon0, lat0, lat1, lat2,
+        return rv_proj_set(p, RV_PROJ_AEA, a, f, lon0, lat0, lat1, lat2,
                            1.0, x0, y0, "Albers equal area");
     default:
         return -1;
     }
 }
 
-static void read_crs(sc_tiff *t, const sc_tiff_dir *d, sc_raster *r)
+static void read_crs(rv_tiff *t, const rv_tiff_dir *d, rv_raster *r)
 {
     geokeys  g;
     uint64_t code;
@@ -801,7 +801,7 @@ static void read_crs(sc_tiff *t, const sc_tiff_dir *d, sc_raster *r)
     /* Then the parameters, which are used when the code is missing or is one
        we cannot look up.  A file that carries both and disagrees with itself
        is trusting its code, which is the reading everything else takes. */
-    if (r->crs[0] && sc_proj_from_crs(&r->proj, r->crs) == 0) {
+    if (r->crs[0] && rv_proj_from_crs(&r->proj, r->crs) == 0) {
         r->has_proj = 1;
         return;
     }
@@ -829,20 +829,20 @@ static int is_halving(int64_t w, int64_t h, int64_t pw, int64_t ph)
 
 /* ------------------------------------------------------------------ open */
 
-sc_raster *sc_geotiff_open(const char *path, char *err, int errsz)
+rv_raster *rv_geotiff_open(const char *path, char *err, int errsz)
 {
-    sc_tiff   *t;
-    sc_raster *r;
+    rv_tiff   *t;
+    rv_raster *r;
     gt_impl   *im;
-    const sc_tiff_dir *d0;
+    const rv_tiff_dir *d0;
     char       nodata[64];
     int        i;
 
-    t = sc_tiff_open(path, err, errsz);
+    t = rv_tiff_open(path, err, errsz);
     if (!t) return NULL;
 
-    r  = sc_xcalloc(1, sizeof *r);
-    im = sc_xcalloc(1, sizeof *im);
+    r  = rv_xcalloc(1, sizeof *r);
+    im = rv_xcalloc(1, sizeof *im);
     im->t = t;
     r->impl = im;
     r->ops = &GT_OPS;
@@ -852,7 +852,7 @@ sc_raster *sc_geotiff_open(const char *path, char *err, int errsz)
 
     /* Later directories are overviews when they halve.  Anything else -- a
        mask, a thumbnail, a second unrelated image -- is left alone. */
-    for (i = 1; i < sc_tiff_ndirs(t) && im->nlv < SC_MAX_LEVELS; i++) {
+    for (i = 1; i < rv_tiff_ndirs(t) && im->nlv < RV_MAX_LEVELS; i++) {
         level cand;
         char  ignored[128];
 
@@ -875,13 +875,13 @@ sc_raster *sc_geotiff_open(const char *path, char *err, int errsz)
     r->nlevels = im->nlv;
     r->nbands = im->lv[0].spp;
     r->band = 0;
-    r->dt = (im->lv[0].fmt == SC_TIFF_FMT_FLOAT && im->lv[0].bits == 64)
-                ? SC_DT_F64 : SC_DT_F32;
+    r->dt = (im->lv[0].fmt == RV_TIFF_FMT_FLOAT && im->lv[0].bits == 64)
+                ? RV_DT_F64 : RV_DT_F32;
     snprintf(r->dtname, sizeof r->dtname, "%s%d",
-             im->lv[0].fmt == SC_TIFF_FMT_FLOAT ? "float"
-                 : im->lv[0].fmt == SC_TIFF_FMT_INT ? "int" : "uint",
+             im->lv[0].fmt == RV_TIFF_FMT_FLOAT ? "float"
+                 : im->lv[0].fmt == RV_TIFF_FMT_INT ? "int" : "uint",
              im->lv[0].bits);
-    sc_raster_derive_levels(r, im->nlv);
+    rv_raster_derive_levels(r, im->nlv);
 
     /* The derived dimensions are what the renderer uses to address levels, so
        a file whose overviews disagree with them would be sampled wrongly.
@@ -890,15 +890,15 @@ sc_raster *sc_geotiff_open(const char *path, char *err, int errsz)
         if (im->lv[i].w != r->lw[i] || im->lv[i].h != r->lh[i]) {
             r->nlevels = i;
             im->nlv = i;
-            sc_raster_derive_levels(r, r->nlevels);
+            rv_raster_derive_levels(r, r->nlevels);
             break;
         }
     }
 
-    d0 = sc_tiff_dir_at(t, 0);
+    d0 = rv_tiff_dir_at(t, 0);
     read_geo(t, d0, r);
     read_crs(t, d0, r);
-    if (sc_tiff_string(t, d0, SC_TIFF_GdalNodata, nodata, sizeof nodata) == 0 &&
+    if (rv_tiff_string(t, d0, RV_TIFF_GdalNodata, nodata, sizeof nodata) == 0 &&
         nodata[0]) {
         char *end = NULL;
         double v = strtod(nodata, &end);
@@ -910,10 +910,10 @@ sc_raster *sc_geotiff_open(const char *path, char *err, int errsz)
     /* The whole path as well as the basename: the name is for the status
        line and the path is what opens the file a second time, which is what
        reloading a rewritten file needs. */
-    sc_utf8_copy_str(r->name, sizeof r->name, sc_path_basename(path));
+    rv_utf8_copy_str(r->name, sizeof r->name, rv_path_basename(path));
     snprintf(r->path, sizeof r->path, "%s", path);
     snprintf(r->detail, sizeof r->detail, "%sTIFF, %s %lldx%lld, %s%s",
-             sc_tiff_is_bigtiff(t) ? "Big" : "",
+             rv_tiff_is_bigtiff(t) ? "Big" : "",
              im->lv[0].tiled ? "tiles" : "strips",
              (long long)im->lv[0].bw, (long long)im->lv[0].bh,
              im->lv[0].comp == 1 ? "uncompressed"
