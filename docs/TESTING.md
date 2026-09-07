@@ -1730,6 +1730,80 @@ a *good* verdict from bad input, which is the only kind of harness bug that
 matters, because a harness that reports a false failure gets fixed within the
 minute.
 
+### The file the mutation runner could not see
+
+`src/main.c` is 658 lines and is the whole of what a script sees: which
+option takes an argument, what a bad one costs, and the difference between
+exit 2 — the command line named something that does not exist — and exit 1 —
+the work did not come off. Both statuses are documented, and `rv --help
+agent` is written for programs that branch on them.
+
+Five deliberate faults were written against it. All five came back **NOT
+CAUGHT**, which reads as a finding about the tests. It was a finding about
+the tool: `main.c` is compiled into `rv.exe` alone. `tests.exe` links
+`rv_core` and the test files, and `mutate.py` runs only `tests.exe` — so it
+had not executed a single line of the file it was reporting on. A verdict
+from nothing, in the direction that looks like news.
+
+`mutate.py` now takes an optional `VERIFY` naming a second checker to run
+beside the suite, and **refuses outright** for a source it knows the suite
+cannot reach:
+
+    src\main.c is compiled into rv.exe, not into tests.exe, so the suite
+    cannot see a fault in it and every mutation would be reported NOT CAUGHT.
+    Set VERIFY = 'tools\exitcheck.ps1' in the mutation file.
+
+Refusing rather than warning, on the same rule `mutcheck.py` already states
+about a mutation whose `old` matches nothing: a tool that cannot measure the
+thing it was pointed at must say so, not produce a number.
+
+With `exitcheck.ps1` as the second verdict, two of the five were caught
+immediately and three were real gaps in it. All three are now checked:
+
+- **`rv --help FILE` must not read the filename as a topic.** A topic
+  contains no dot, and what that guard protects is the *answer*, not the
+  status — `--help` prints and exits 0 whatever follows it, so no exit-status
+  check can tell the two apart. Without it the name is looked up as a word
+  and the index is replaced by "no help for data\small.rvr", telling the
+  person who typed it that their file does not exist. The check asserts the
+  output. **The first version of it asserted the status and passed against
+  both**, which is the same fault it was written to catch, one level up.
+- **A session and a loose dataset on one command line.** A session names its
+  own files; allowed, the session opens and everything beside it is dropped
+  in silence.
+- **One `--print` past the limit.** `>=` against `>` writes a slot past the
+  end of the array. Measured on the mutant: seventeen `--print` options exit
+  0 where they should exit 2, and eighteen is an access violation.
+
+### A rebuild that did not happen, and four runs spent on it
+
+Worth writing down because it wasted more time than any of the defects, and
+because the shape is one this file already has a name for.
+
+Testing the off-by-one by hand meant editing `main.c`, building, measuring,
+then restoring the file from a copy taken beforehand. `Copy-Item` restored
+the *content* and, with it, the backup's timestamp:
+
+    src\main.c   14:25:23
+    build\rv.exe  14:26:30
+
+Ninja compares those two numbers and correctly concludes there is nothing to
+do. So `build.ps1` printed `ok -> build/`, `rv.exe` stayed the mutant, and
+every run afterwards tested a binary that disagreed with the source in front
+of me. `exitcheck.ps1` failed, passed, then failed three times running, and
+the intermittency was the restore landing on either side of the build.
+
+The tell was there and was read too late: **a check that fails, passes, and
+then fails again with no edit in between is not a flaky check.** It is two
+different binaries. `(Get-Item src\main.c).LastWriteTime = Get-Date` and a
+rebuild settled it in one command.
+
+The same family as the stale CMake cache in `build.ps1`: a build system
+answering correctly about the wrong inputs. And the same rule as everywhere
+else here — *before believing a disagreement, ask whether its size is the
+size of the error you are hypothesising.* A check that is flaky in a program
+with no threads and no clock in that path is not flaky.
+
 ### The two backends that draw the pixels, and had no mutations
 
 `gfx_sixel.c`, `gfx_iterm.c` and `gfx.c` are 573 lines between them and are

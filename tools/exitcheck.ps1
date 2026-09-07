@@ -14,14 +14,17 @@
 #   tools\exitcheck.ps1
 #   tools\exitcheck.ps1 -Rv build-gcc\rv.exe
 param(
-    [string]$Rv   = "build\rv.exe",
-    [string]$Data = "data\small.rvr"
+    [string]$Rv    = "build\rv.exe",
+    [string]$Data  = "data\small.rvr",
+    # A second one, for the checks that need two names on one command line.
+    [string]$Data2 = "data\survey.rvr"
 )
 
 $ErrorActionPreference = "Stop"
 
 if (-not (Test-Path $Rv))   { throw "$Rv not built -- run .\build.ps1 first" }
 if (-not (Test-Path $Data)) { throw "$Data not found -- run tools\mkdata.ps1 first" }
+if (-not (Test-Path $Data2)) { throw "$Data2 not found -- run tools\mkdata.ps1 first" }
 
 $fails = 0
 $ran   = 0
@@ -77,6 +80,59 @@ Check 2 "a colormap that does not exist"   @("--cmap", "nosuch", $Data)
 Check 2 "a backend that does not exist"    @("--gfx", "nosuch", $Data)
 Check 2 "a colour depth that is not one"   @("--colors", "nosuch", $Data)
 Check 2 "a syntax that is not one"        @("--syntax", "nosuch", $Data)
+
+# Three faults mutate.py found in main.c that nothing here could see.
+#
+# This file drives rv.exe from outside and is the only verdict a fault in
+# main.c can get -- tests.exe links rv_core and the test files, not main.c, so
+# the suite cannot see one at all.  Once mutate.py was taught to run this file
+# beside the suite, five deliberate faults in the command line got a real
+# answer for the first time and three of them were not caught by anything.
+Write-Host ""
+Write-Host "the command line's own boundaries"
+
+# `rv --help FILE` must not read the filename as a topic.  The guard is that
+# a topic contains no dot, and what it protects is the answer rather than the
+# status: --help prints and exits 0 whatever follows it, so an exit status
+# cannot tell the two apart.  Without the guard the name is looked up as a
+# word, the index is replaced by "no help for data\small.rvr", and the person
+# who typed it is told their file does not exist.
+#
+# Asserted on the output for that reason, inline rather than through Says,
+# which is defined further down this file and has not run yet.
+$script:ran++
+$helpOut = (& $Rv "--help" $Data 2>&1 | Out-String)
+if ($helpOut -match "rv \[options\] FILE") {
+    Write-Host "  ok    a filename after --help still prints the index"
+} else {
+    Write-Host "  FAIL  rv --help $Data did not print the index" -ForegroundColor Red
+    Write-Host ("        got: " + ($helpOut -split "`n" | Select-Object -First 1))
+    $script:fails++
+}
+
+# A session names its own files, so the two do not mix on one command line.
+# Allowed, the session opens and everything named beside it is dropped in
+# silence -- which is the shape this project refuses everywhere else.
+$Sess = Join-Path $env:TEMP "rv-exitcheck-session.rv"
+& $Rv "--cmd" "w $Sess" "--print" "value" $Data 2>&1 | Out-Null
+if (Test-Path $Sess) {
+    Check 2 "a session and a loose dataset on one command line" `
+            @($Sess, $Data2, "--print", "value")
+    Check 0 "and a session on its own is fine"  @($Sess, "--print", "value")
+    Remove-Item $Sess -ErrorAction SilentlyContinue
+} else {
+    Write-Host "  FAIL  no session written, so the pair could not be checked" -ForegroundColor Red
+    $script:fails++
+    $script:ran++
+}
+
+# The bound on repeated options, at the bound rather than past it.  Sixteen is
+# RV_MAX_CMDS and is what the refusal names; the seventeenth is the one that
+# has to be refused, and an off-by-one here writes a slot past the end of the
+# array rather than saying so.
+$many = @()
+for ($i = 0; $i -lt 17; $i++) { $many += @("--print", "value") }
+Check 2 "one --print more than the limit" ($many + @($Data))
 
 Write-Host ""
 Write-Host "1 -- the line was fine and the work failed"

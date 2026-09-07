@@ -22,6 +22,19 @@ mutation quietly matching the wrong line -- or matching a line that already
 says what the mutation says, which proves nothing in either direction.  The
 source is restored afterwards, including on an interrupt.
 
+A file may also set VERIFY to a checker to run beside the suite, and one has
+to when the code it mutates is not in the suite's binary.  `src/main.c` is
+compiled into rv.exe alone -- tests.exe links rv_core and the test files --
+so five deliberate faults in the command line, including two exit statuses
+the manual documents, were all reported NOT CAUGHT by a tool that had not
+executed a line of the file.  That is a verdict from nothing, in the
+direction that looks like a finding: it reads as a weak suite rather than as
+a tool that cannot see.  What catches those is tools\exitcheck.ps1, which
+drives rv.exe from outside, and naming it here is how a mutation in main.c
+gets a verdict at all.
+
+    VERIFY = 'tools\\exitcheck.ps1'
+
 The verdict comes from the failure count in the summary line, not from
 matching group names: the first version of this matched `FAIL (\\S+):`, which
 does not match a group whose name has a space in it, so it reported ten
@@ -46,8 +59,20 @@ ns = {}
 exec(io.open(sys.argv[1], encoding='utf-8').read(), ns)
 MUTATIONS = ns['MUTATIONS']
 SRC = os.path.normpath(ns['SOURCE'])
+VERIFY = ns.get('VERIFY')
 
 TESTS = os.path.abspath(os.path.join('build', 'tests.exe'))
+
+# A source the suite's binary does not contain cannot be judged by the suite.
+# Rather than let that read as a row of NOT CAUGHT, it is refused up front and
+# says what to do about it -- the same rule mutcheck.py states about a
+# mutation whose `old` matches nothing.
+IN_RV_EXE = ('src' + os.sep + 'main.c',)
+if SRC.endswith(IN_RV_EXE) and not VERIFY:
+    raise SystemExit(
+        '%s is compiled into rv.exe, not into tests.exe, so the suite cannot\n'
+        'see a fault in it and every mutation would be reported NOT CAUGHT.\n'
+        "Set VERIFY = 'tools\\exitcheck.ps1' in the mutation file." % SRC)
 
 
 def build_and_run():
@@ -63,12 +88,29 @@ def build_and_run():
         # No summary means the run died before the end.  A crash is a catch,
         # and a loud one, but it is not the same thing as a failed check.
         return 'crash (exit %d)' % t.returncode, None
+    fails = int(m.group(2))
     # The failing lines as well as the count.  Only the baseline reads them,
     # and only when it is about to refuse to run -- but "1 failures before
     # any mutation" with nothing else said is a dead end, and a suite of a
     # quarter of a million checks is not something to bisect by hand.
-    return int(m.group(2)), '\n'.join(
-        l for l in (t.stdout or '').splitlines() if 'FAIL' in l)[:600]
+    why = '\n'.join(l for l in (t.stdout or '').splitlines() if 'FAIL' in l)
+
+    # A second verdict source, when the file names one.  Its failures are
+    # added to the suite's rather than replacing them: a mutation caught by
+    # both is caught, and the count is only ever read against zero.
+    if VERIFY:
+        v = subprocess.run(['powershell', '-NoProfile', '-File', VERIFY],
+                           capture_output=True, text=True, encoding='utf-8',
+                           errors='replace')
+        vm = re.search(r'(\d+) of \d+ checks wrong', v.stdout or '')
+        if vm:
+            fails += int(vm.group(1))
+            why += '\n' + os.path.basename(VERIFY) + ': ' + vm.group(0)
+        elif v.returncode != 0:
+            fails += 1
+            why += '\n%s exited %d' % (os.path.basename(VERIFY),
+                                        v.returncode)
+    return fails, why[:600]
 
 
 def main():
