@@ -1,8 +1,14 @@
 # rv
 
-A self-contained, terminal-native viewer for 2D scientific rasters, aimed at
-gridded geophysical data. Keyboard-first, no GUI toolkit, no runtime
-dependencies beyond the C library and Windows itself.
+A self-contained viewer for spatial data in a terminal: grids, and the points
+and lines of a survey before anybody gridded it, aimed first at geophysical
+data. Keyboard-first, no GUI toolkit, no runtime dependencies beyond the C
+library and Windows itself.
+
+It does one thing and is built to sit beside the programs that do the others:
+it reads standard input, answers on standard output one fact to a line, and
+never writes spatial data. GDAL, PROJ and Vim are companions on the command
+line, not libraries inside it.
 
     build\rv.exe data\survey.rvr      .\tools\mkdata.ps1 makes that one
     build\rv.exe survey.tif
@@ -427,8 +433,7 @@ the lines that start with what is on the line already:
     :<Up>                with nothing typed, gives :bar on
 
 Editing the recalled line starts the search again from what is now on it. The
-history is this session's only: rv writes a picture and a log, and nothing
-else.
+history is this run's only: it is not one of the four things rv writes.
 
 ## Selecting: a box and a line
 
@@ -475,6 +480,7 @@ command-line option, with examples, and it scrolls with the same keys the
 viewer uses.
 
     :h            the index
+    :h tutor      a first lesson, to do rather than read
     :h motion     one topic -- abbreviations work here too
     :h commands   every command
     :h options    every command-line option
@@ -675,7 +681,8 @@ wrong. `tools\readmecheck.py` holds this list to that one.
     --cmd COMMAND     run a : command before the first frame; repeatable
     --keys KEYS       press keys before the first frame; repeatable
     --print WHAT      value, position, level, evenzoom, status, info,
-                      stats, buffers, layers or messages; repeatable
+                      crs, extent, region, stats, buffers, layers or
+                      messages; repeatable
     --help [TOPIC]    print the manual, or one topic of it
     --version         the version, and nothing else
 
@@ -831,7 +838,7 @@ words rather than as a picture, so a program driving this one can act, ask and
 see without a terminal anywhere.
 
     $ rv --print value --zoom 1 --cmd "goto 27.5S 147.5E" survey.tif
-    47.4344
+    47.5837326
 
 `value`, `position` and `level` are one answer with no sentence around them,
 which is what something parsing the output wants. **A place with no value
@@ -839,17 +846,17 @@ reads as a word rather than a number** -- `nodata` for a hole, `--` for outside
 the raster -- so an answer can never be mistaken for a reading. `status` gives
 the whole line instead:
 
-    $ rv --print status --zoom 1 --cmd "goto 27.5S 147.5E" survey.tif
-    survey.tif  4096x4096 float32  L0 1:1  549386.67 6958083.68 = 47.4344 ...
+    $ rv --print status --zoom 1 --cmd "goto 27.5S 147.5E" survey.rvr
+    survey.rvr  4096x4096 float32  L0 1:1  549425.00 6958025.00 = 47.5837 ...
 
 Keys and questions compose, so measuring an area needs no option of its own:
 put a selection up with `--keys`, then ask for the line it changes.
 
     $ rv --keys v10j20l --print status survey.rvr
-    -- REGION --  2048x1024  min 6.293  mean 42.586  max 73.377  n=16384 ...
+    -- REGION --  2048x1024  min 6.3683  mean 42.559  max 73.054  n=8192 ...
 
     $ rv --keys V20l10j --print status survey.rvr
-    -- LINE --  2290 samples, 114.5 km  min 19.805  mean 39.799  max 65.697 ...
+    -- LINE --  2290 samples, 114.5 km  min 20.433  mean 39.859  max 65.515 ...
 
 A program driving this one has the exit status and nothing else to go on:
 **0** did what was asked, **2** the command line was wrong, **1** the command
@@ -877,6 +884,40 @@ surveys. `:write FILE.png` saves what is on screen from inside the viewer.
 
 The PNGs are compressed by our own deflate -- about a quarter of a megabyte
 for a 1200x800 view, against nearly three uncompressed.
+
+## Pipes, and other programs
+
+`-` is standard input, so a format rv does not read is one converter away and
+no temporary file is left behind:
+
+    ogr2ogr -f CSV -lco GEOMETRY=AS_XY /vsistdout/ wells.gpkg | rv -
+    gdal_translate -q -of GTiff model.nc /vsistdout/ | rv -
+
+The keys still work, because they come from the terminal rather than from the
+pipe. What comes down a pipe is held in memory -- it cannot be read backwards
+-- so it is for what fits, and past 1024 MB the answer is a file.
+
+Going the other way, three answers are shaped as another program's arguments:
+
+    rv --print crs survey.tif          EPSG:32755
+    rv --print extent survey.tif       xmin ymin xmax ymax
+    rv --print region day2.rv          the box you drew, the same shape
+
+so `$( )` is all the glue there is:
+
+    rv --zoom 1 --print position survey.tif |
+        cs2cs $(rv --print crs survey.tif) EPSG:4326
+    gdalwarp -te $(rv --print region day2.rv) survey.tif crop.tif
+
+The second is the whole division of labour: you draw a box with `v` and write
+the session, rv hands over four numbers, and GDAL does the cutting. rv chose
+where and wrote nothing.
+
+From Vim, `:!rv %` looks at the file being edited and `:r !rv --print info
+survey.tif` reads what rv says into the text; a session is a text file of rv
+commands, so Vim is its editor. `rv --help shell` has all of it, including
+which shells pass a raster through a pipe intact -- Windows PowerShell 5 does
+not, and rv says so when one arrives re-encoded.
 
 ## Terminals
 

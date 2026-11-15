@@ -619,8 +619,8 @@ int main(int argc, char **argv)
         memset(&text, 0, sizeof text);
         if (rv_app_print(&app, cfg.prints[i], &text) != 0) {
             errf("rv: --print %s: try value, position, level, evenzoom, "
-                 "status, info, stats, buffers, layers or messages\n",
-         cfg.prints[i]);
+                 "status, info, crs, extent, region, stats, buffers, "
+                 "layers or messages\n", cfg.prints[i]);
             rv_buf_free(&text);
             rv_app_close(&app);
             return 2;

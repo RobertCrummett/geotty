@@ -551,8 +551,41 @@ static void test_two_spellings_one_system(void)
     CHECK(rv_proj_same(&a, NULL) == 0);
 }
 
+/* A name is taken for a code only when it is the registry's own name, whole.
+ *
+ * This is what --print crs hands to cs2cs for a file that names its system
+ * in words, so a near miss must answer 0: a code that is nearly right is a
+ * position on the wrong ground, said with a number's confidence. */
+static void test_code_from_a_name(void)
+{
+    rv_proj p;
+
+    rv_test_group("a code from a system's name");
+
+    CHECK(rv_proj_epsg_from_name("WGS 84 / UTM zone 11N") == 32611);
+    CHECK(rv_proj_epsg_from_name("WGS 84 / UTM zone 55S") == 32755);
+    CHECK(rv_proj_epsg_from_name("WGS 84 / UTM zone 1N") == 32601);
+    CHECK(rv_proj_epsg_from_name("WGS 84 / UTM zone 60S") == 32760);
+    /* From the table, and the answer builds the system it names. */
+    CHECK(rv_proj_epsg_from_name("NAD27 / UTM zone 11N") == 26711);
+    CHECK(rv_proj_from_epsg(&p, 26711) == 0);
+    CHECK(strcmp(p.name, "NAD27 / UTM zone 11N") == 0);
+
+    /* Not a zone, not a hemisphere, and not the whole name. */
+    CHECK(rv_proj_epsg_from_name("WGS 84 / UTM zone 61N") == 0);
+    CHECK(rv_proj_epsg_from_name("WGS 84 / UTM zone 0N") == 0);
+    CHECK(rv_proj_epsg_from_name("WGS 84 / UTM zone 11X") == 0);
+    CHECK(rv_proj_epsg_from_name("WGS 84 / UTM zone 11N (ft)") == 0);
+    CHECK(rv_proj_epsg_from_name("WGS 84 / UTM zone 11") == 0);
+    CHECK(rv_proj_epsg_from_name("NAD27 / UTM zone 11") == 0);
+    CHECK(rv_proj_epsg_from_name("NAD83 / *Lambert Conic Conformal (2SP)") == 0);
+    CHECK(rv_proj_epsg_from_name("") == 0);
+    CHECK(rv_proj_epsg_from_name(NULL) == 0);
+}
+
 void rv_tests_proj(void)
 {
+    test_code_from_a_name();
     test_two_spellings_one_system();
     rv_test_group("projections");
     test_proj_recognition();

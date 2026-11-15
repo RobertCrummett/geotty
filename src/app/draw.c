@@ -579,6 +579,70 @@ int rv_app_print(rv_app *a, const char *what, rv_buf *out)
         rv_buf_printf(out, "%d\n", r.level);
         return 0;
     }
+    /* Three answers shaped for the next program rather than for a reader.
+     *
+       info says all of this already, in a layout a person skims -- and a
+       pipeline that wants the system has to cut "EPSG:32755" out of the
+       eighth line of it, which is a parser somebody writes once per script
+       and gets wrong when the file has bands.  Each of these is one line
+       holding exactly what another tool's argument takes:
+
+           cs2cs $(rv --print crs f) EPSG:4326
+           gdalwarp -te $(rv --print extent f) ...
+           gdalwarp -te $(rv --print region day2.rv) ...
+
+       crs is a code where there is one, because a code is the one spelling
+       every tool agrees on.  A file that names a system with no code gets
+       the name back, which is for a person and will be refused by cs2cs --
+       loudly, which is the right way for that to fail.  A file that records
+       nothing answers none: a word, so it cannot be mistaken for a system,
+       the same bargain value makes with nodata. */
+    if (strcmp(what, "crs") == 0) {
+        const rv_raster *r = a->raster;
+
+        if (strncmp(r->crs, "EPSG:", 5) == 0)
+            rv_buf_printf(out, "%s\n", r->crs);
+        else if (a->proj.kind != RV_PROJ_NONE && a->proj.epsg > 0)
+            rv_buf_printf(out, "EPSG:%d\n", a->proj.epsg);
+        else if (rv_proj_epsg_from_name(r->crs) > 0)
+            rv_buf_printf(out, "EPSG:%d\n", rv_proj_epsg_from_name(r->crs));
+        else
+            rv_buf_printf(out, "%s\n", r->crs[0] ? r->crs : "none");
+        return 0;
+    }
+    /* xmin ymin xmax ymax, which is the order gdalwarp -te and ogr2ogr
+       -spat both take.  %.15g rather than info's four decimals: it prints
+       500000 as 500000 and a degree to more places than a survey has, and
+       a number meant for another program should not have been rounded for
+       a column. */
+    if (strcmp(what, "extent") == 0) {
+        const rv_raster *r = a->raster;
+        rv_extent e = rv_gt_extent(&r->gt, (double)r->width,
+                                   (double)r->height);
+
+        rv_buf_printf(out, "%.15g %.15g %.15g %.15g\n",
+                      e.xmin, e.ymin, e.xmax, e.ymax);
+        return 0;
+    }
+    /* The box somebody drew, in the same shape -- so looking is how the
+       numbers for a crop are chosen and another program does the cutting.
+       The same two corners a session writes, through the same transform,
+       sorted because -te wants them sorted and a box has no direction.
+       none for no box, a line included: two ends are not an extent. */
+    if (strcmp(what, "region") == 0) {
+        double ax, ay, cx, cy;
+
+        if (a->mode != RV_MODE_REGION) {
+            rv_buf_printf(out, "none\n");
+            return 0;
+        }
+        rv_gt_apply(&a->raster->gt, a->anchor_x, a->anchor_y, &ax, &ay);
+        rv_gt_apply(&a->raster->gt, a->cur_x, a->cur_y, &cx, &cy);
+        rv_buf_printf(out, "%.15g %.15g %.15g %.15g\n",
+                      ax < cx ? ax : cx, ay < cy ? ay : cy,
+                      ax < cx ? cx : ax, ay < cy ? cy : ay);
+        return 0;
+    }
     if (strcmp(what, "info") == 0)  { info_text(a, out, 0); return 0; }
     if (strcmp(what, "stats") == 0) { render_stats(a, out); return 0; }
     if (strcmp(what, "buffers") == 0) { buffers_text(a, out); return 0; }

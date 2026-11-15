@@ -470,9 +470,108 @@ Says "!eight tiles is the floor" "and a budget it fits inside says nothing" `
      @("--cache", "256", "--size", "400x300", "--print", "value",
        "--print", "stats", $Data)
 
+# Three answers shaped for the next program's argument list.  Each is one
+# line, and the shape is the contract: a code cs2cs takes, and four numbers
+# in the order gdalwarp -te takes them.
+Write-Host ""
+Write-Host "answers another program's arguments can take"
+Says "^EPSG:32755$" "--print crs is the code and nothing else" `
+     @("--print", "crs", $Data)
+# A file that records no system answers a word, so the answer cannot be
+# mistaken for a system by whatever it is handed to.
+Says "^none$" "a file with no system recorded says none" `
+     @("--print", "crs", "data\survey.csv")
+Says "^500000 6984000 516000 7000000$" "--print extent is xmin ymin xmax ymax" `
+     @("--print", "extent", $Data)
+Says "^none$" "--print region with no box is a word, not four numbers" `
+     @("--print", "region", $Data)
+Says "^none$" "and a line is not a box" `
+     @("--keys", "V5l", "--print", "region", $Data)
+# Sorted, whichever way the box was dragged: this one is drawn up and to the
+# left, so the anchor is the larger corner on both axes.
+Says "^[\d.]+ [\d.]+ [\d.]+ [\d.]+$" "a box is four numbers" `
+     @("--keys", "10j10lv5k5h", "--print", "region", $Data)
+& {
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $n = (& $Rv --keys 10j10lv5k5h --print region $Data 2>$null) -split " "
+    $ErrorActionPreference = $prev
+    $script:ran++
+    if ($n.Count -eq 4 -and [double]$n[0] -lt [double]$n[2] -and
+        [double]$n[1] -lt [double]$n[3]) {
+        Write-Host "  ok    and they come sorted, min before max"
+    } else {
+        Write-Host "  FAIL  --print region is not xmin ymin xmax ymax: $n" -ForegroundColor Red
+        $script:fails++
+    }
+}
+
+# Standard input, by the name every other program gives it.
+#
+# Through cmd rather than through PowerShell's own pipe: Windows PowerShell
+# decodes what one native program writes and re-encodes it for the next, which
+# is harmless to a table of digits and fatal to a raster.  That is a property
+# of the shell and the manual says so; what is being measured here is rv, so
+# the bytes are handed over by something that does not touch them.
+Write-Host ""
+Write-Host "a dataset on standard input"
+function Piped($want, $why, [string]$source, [string]$rvArgs) {
+    $script:ran++
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $said = (& cmd /c "$source | `"$Rv`" $rvArgs 2>&1") -join "`n"
+    $status = $LASTEXITCODE
+    $ErrorActionPreference = $prev
+    $said = $said -replace "`n {4}", " "
+    $ok = if ($want -is [int]) { $status -eq $want } else { $said -match $want }
+    if (-not $ok) {
+        Write-Host ("  FAIL  {0}" -f $why) -ForegroundColor Red
+        Write-Host ("        wanted {0}, status {1}, said: {2}" -f $want, $status, $said.Trim())
+        $script:fails++
+    } else {
+        Write-Host ("  ok    {0}" -f $why)
+    }
+}
+# The same answers as the file gives, which is the whole claim: a reader
+# cannot tell memory from disk.  Compared against the file rather than
+# against a constant, so the check cannot pass on a build where both are
+# wrong the same way and cannot fail because a fixture was regenerated.
+& {
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $q = "--zoom 1 --print crs --print extent --print value --print position"
+    $fromFile = (& cmd /c "`"$Rv`" $q $Data 2>&1") -join "`n"
+    $fromPipe = (& cmd /c "type $Data | `"$Rv`" $q - 2>&1") -join "`n"
+    $ErrorActionPreference = $prev
+    $script:ran++
+    if ($fromFile -eq $fromPipe -and $fromFile -match "EPSG") {
+        Write-Host "  ok    a raster through a pipe answers as the file does"
+    } else {
+        Write-Host "  FAIL  a raster through a pipe answers differently" -ForegroundColor Red
+        Write-Host "        file: $fromFile"
+        Write-Host "        pipe: $fromPipe"
+        $script:fails++
+    }
+}
+Piped "^stdin" "and is called stdin, not a dash" "type $Data" "--print info -"
+Piped "readings" "a table through a pipe is a survey" "type data\survey.csv" "--print info -"
+Piped 0 "which is a run that worked" "type data\survey.csv" "--print value -"
+# An empty pipe is the commonest failure there is -- the command upstream
+# failed -- and it is refused as that rather than as a short raster.
+Piped "standard input was empty" "an empty pipe says it was empty" "type NUL" "--print info -"
+Piped 1 "and that is work that failed, not a bad command line" "type NUL" "--print info -"
+# Something rv does not read, arriving down a pipe, is offered the converter
+# with FILE where the name would go: standard input has no name to hand to
+# another program, and "gdal_translate -of GTiff - out.tif" is advice nobody
+# can follow.
+Piped "GTiff FILE out.tif" "advice for a pipe does not name the dash as a file" "type CMakeLists.txt" "--print info -"
+# No terminal to draw in is still refused when the data came down a pipe:
+# the keyboard is found behind the pipe, a screen behind a redirect is not.
+Piped "nowhere to draw" "a piped dataset still needs somewhere to draw" "type $Data" "-"
+
 Write-Host ""
 if ($fails -gt 0) {
     Write-Host ("$fails of $ran checks wrong") -ForegroundColor Red
     exit 1
 }
-Write-Host ("ok -- $ran checks: exit statuses, documented options, overlay reports") -ForegroundColor Green
+Write-Host ("ok -- $ran checks: exit statuses, documented options, overlay reports, pipes") -ForegroundColor Green

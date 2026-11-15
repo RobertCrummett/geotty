@@ -204,7 +204,7 @@ int rv_raster_estimate_range(rv_raster *r, double *vmin, double *vmax)
  * unpacking, not converting, and telling somebody to run gdal_translate on
  * their .zip is worse than saying nothing: it is confident and wrong. */
 enum { ADV_GDAL, ADV_UNPACK, ADV_NONE, ADV_VECTOR, ADV_BADSHP,
-       ADV_UTF16 };
+       ADV_UTF16, ADV_REENCODED };
 
 static const char *looks_like(const uint8_t *m, int *advice)
 {
@@ -266,6 +266,18 @@ static const char *looks_like(const uint8_t *m, int *advice)
            as "it starts ff fe" with an offer of gdal_translate, which is
            the wrong tool for a file that is already a table.  The remedy
            is to save it again. */
+        /* A TIFF with a UTF-8 byte-order mark in front of it, which no
+           program writes and one shell manufactures: Windows PowerShell 5
+           decodes what one native program pipes to the next as text and
+           encodes it again, so `gdal_translate ... /vsistdout/ | rv -`
+           arrives as this.  Measured, on this machine, with exactly that
+           line: the stream began ef bb bf 49.  Nothing is wrong with the
+           file or with either program, and "it starts ef bb bf 49" with an
+           offer of gdal_translate sends somebody back to the converter
+           that just worked.  Ahead of the UTF-16 rows only for reading
+           order; the magics do not overlap. */
+        { "\xef\xbb\xbfII",       5, "a TIFF",               ADV_REENCODED },
+        { "\xef\xbb\xbfMM",       5, "a TIFF",               ADV_REENCODED },
         { "\xff\xfe",             2, "text in UTF-16",          ADV_UTF16 },
         { "\xfe\xff",             2, "text in UTF-16",          ADV_UTF16 },
     };
@@ -399,6 +411,10 @@ rv_raster *rv_raster_open(const char *path, char *err, int errsz)
         int         advice;
         const char *seems = looks_like(magic, &advice);
         char        head[64];
+        /* What the command should be run on.  Standard input has no name
+           to hand to another program, and "gdal_translate - out.tif" is
+           advice nobody can follow -- the file is whatever was upstream. */
+        const char *in = strcmp(path, "-") == 0 ? "FILE" : path;
 
         /* Say what it is, or failing that what it starts with -- four bytes
            somebody can look up is better than a refusal with no evidence in
@@ -416,7 +432,7 @@ rv_raster *rv_raster_open(const char *path, char *err, int errsz)
             snprintf(err, (size_t)errsz,
                      "%s: not a raster this program reads -- %s.  "
                      "gdal_translate -of GTiff %s out.tif converts most "
-                     "things", path, head, path);
+                     "things", path, head, in);
         else if (advice == ADV_UNPACK)
             snprintf(err, (size_t)errsz,
                      "%s: not a raster this program reads -- %s, so unpack "
@@ -430,6 +446,12 @@ rv_raster *rv_raster_open(const char *path, char *err, int errsz)
             snprintf(err, (size_t)errsz,
                      "%s: %s, which this does not read -- save it as UTF-8 "
                      "and it reads as a table", path, seems);
+        else if (advice == ADV_REENCODED)
+            snprintf(err, (size_t)errsz,
+                     "%s: %s that a shell re-encoded as text on its way "
+                     "down the pipe -- Windows PowerShell 5 does that to "
+                     "bytes.  PowerShell 7.4, cmd and Git Bash do not, and "
+                     "neither does a file", path, seems);
         else if (advice == ADV_VECTOR)
             /* rv draws points and lines now, so this is the narrower thing
                it always should have said: not "we view rasters", which was
@@ -438,7 +460,7 @@ rv_raster *rv_raster_open(const char *path, char *err, int errsz)
             snprintf(err, (size_t)errsz,
                      "%s: %s -- rv draws points and lines from shapefiles "
                      "and from delimited text.  ogr2ogr -f \"ESRI Shapefile\" "
-                     "out.shp %s converts it", path, seems, path);
+                     "out.shp %s converts it", path, seems, in);
         else
             snprintf(err, (size_t)errsz,
                      "%s: not a raster this program reads -- %s",

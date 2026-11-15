@@ -81,7 +81,17 @@ if os.path.exists("README.md"):
         # A shell prompt is how README spells a command; strip it.
         # The indent is kept: it is what tells an example from a sentence
         # that begins with the program's name.  See check().
-        sources.append(("README", [re.sub(r"^(\s*)\$ ", r"", ln)
+        # It was not kept.  The replacement here was meant to be the first
+        # group and was a single byte 0x01: some shell ate the backslash
+        # on the way into this file, and what was left is invisible in
+        # every editor and every diff.  So the prompt and its indent were
+        # replaced by a control character, the line began at column 0,
+        # and every README example written `$ rv ...` was passed over as
+        # prose -- five of them, each with its answer printed underneath,
+        # that this tool had never run.  Spelt with a named group now, so
+        # there is no digit for a shell to turn into a byte.
+        sources.append(("README", [re.sub(r"^(?P<indent>\s*)\$ ",
+                                          lambda m: m.group("indent"), ln)
                                    for ln in f.read().splitlines()]))
 
 
@@ -135,20 +145,95 @@ def check(lines, tmp, seen):
     # example it had and drops only prose.
     INDENT = 4
 
+    # A pipeline is an example too, and rv's half of it is run.
+    #
+    # `ogr2ogr ... | rv --print info -` and `cs2cs $(rv --print crs f) ...`
+    # are what the shell topic is made of, and under the rule above -- a
+    # line that starts with rv -- the first was never looked at and the
+    # second was handed `|` and `cs2cs` as datasets.  So a line is taken
+    # apart the way a shell would: every $(rv ...) is a command, and so is
+    # every stage of the pipe that begins with rv.
+    #
+    # Only rv's half.  The other programs are GDAL's and PROJ's, which are
+    # companions this project does not require, and a check that needed
+    # them installed would be skipped on exactly the machines where nobody
+    # has looked.  A stage that reads `-` is fed a stand-in of the kind its
+    # upstream writes, so the option parsing, the reader and the answer are
+    # all exercised; what the far side of the bar does with the answer is
+    # the far side's business.  tools\exitcheck.ps1 holds the shapes.
+    def stages(s):
+        """(command, stdin stand-in or None, piped) for each rv in a line."""
+        out = []
+        subs = re.findall(r"\$\((rv [^)]*)\)", s)
+        flat = re.sub(r"\$\([^)]*\)", "SUBST", s)
+        toks = re.findall(r'"[^"]*"|\S+', flat)
+        if "|" not in toks and not subs:
+            return [(s, None, False)] if (s.startswith("rv ") or s == "rv") \
+                else []
+        for c in subs:
+            out.append((c, None, True))
+        segs, cur = [], []
+        for t in toks:
+            if t == "|":
+                segs.append(cur)
+                cur = []
+            else:
+                cur.append(t)
+        segs.append(cur)
+        for k, seg in enumerate(segs):
+            if not seg or seg[0] != "rv":
+                continue
+            feed = None
+            if "-" in seg and k > 0:
+                up = " ".join(segs[k - 1])
+                feed = "data/small.rvr" if "gdal_translate" in up \
+                    else "data/survey.csv"
+            out.append((" ".join(seg), feed, True))
+        return out
+
+    work = []
     for idx, line in enumerate(lines):
-        s = line.strip()
         if len(line) - len(line.lstrip()) < INDENT:
             continue
-        if not s.startswith("rv ") and s != "rv":
-            continue
         # Both sources set a trailing comment two or more spaces away.
-        s = re.split(r"\s{2,}", s)[0].strip()
+        s = re.split(r"\s{2,}", line.strip())[0].strip()
+        for cmd, feed, piped in stages(s):
+            work.append((idx, line, cmd, feed, piped))
+
+    for idx, line, s, feed, piped in work:
         if "..." in s or "<CR>" in s or "[options]" in s:
             skipped += 1
             continue
-        if s in seen:          # the same example appears in both
+        # What the text prints under the line, if anything.  Read before
+        # anything else because three things want it: whether this example
+        # has been run already, whether what the program prints is what is
+        # printed here, and whether it is a demonstration that the picture
+        # came out missing something.
+        ind = len(line) - len(line.lstrip())
+        want = []
+        # Nothing is read under a pipeline: what is printed there is the
+        # last program's answer, and the last program is usually not rv.
+        for nxt in ([] if piped else lines[idx + 1:]):
+            if not nxt.strip():                             break
+            if len(nxt) - len(nxt.lstrip()) != ind:         break
+            if nxt.strip().startswith("rv "):               break
+            want.append(nxt.strip())
+        wants_less = "has no " in " ".join(want)
+
+        # The same example with the same answer appears in both, and is run
+        # once.  With a different answer it is a different claim.
+        #
+        # This was keyed on the command line alone, and the manual is read
+        # first -- so the README's copy of `rv --print value ...` was
+        # skipped as already seen, and the 47.4344 printed under it went on
+        # saying 47.4344 for as long as the manual said 47.5837326 and the
+        # program agreed with the manual.  A README answer was compared
+        # with nothing, by the tool whose summary line says every answer is
+        # the documented one.
+        key = (s, " ".join(want))
+        if key in seen:
             continue
-        seen.add(s)
+        seen.add(key)
 
         # A shell-ish split that keeps a quoted argument whole.
         args = [a.strip('"') for a in re.findall(r'"[^"]*"|\S+', s)][1:]
@@ -168,22 +253,15 @@ def check(lines, tmp, seen):
                         for k, a in enumerate(args))
 
         shown = " ".join(('"%s"' % a) if " " in a else a for a in args)
-        r = subprocess.run([rv] + args, capture_output=True, text=True)
+        if feed:
+            with io.open(feed, "rb") as fin:
+                r = subprocess.run([rv] + args, capture_output=True,
+                                   text=True, stdin=fin)
+            shown += "   < " + feed
+        else:
+            r = subprocess.run([rv] + args, capture_output=True, text=True)
         said = (r.stderr or r.stdout).strip()
         ran += 1
-
-        # What the manual prints under the line, if anything.  Read here
-        # because two checks below want it: one compares it against what
-        # the program printed, and one asks whether this example is a
-        # demonstration that the picture came out missing something.
-        ind = len(line) - len(line.lstrip())
-        want = []
-        for nxt in lines[idx + 1:]:
-            if not nxt.strip():                             break
-            if len(nxt) - len(nxt.lstrip()) != ind:         break
-            if nxt.strip().startswith("rv "):               break
-            want.append(nxt.strip())
-        wants_less = "has no " in " ".join(want)
 
         if want_fail:
             # Refused before anything else, including before wanting a
@@ -256,7 +334,14 @@ def check(lines, tmp, seen):
         # answer to fit eighty columns and the program does not wrap at
         # all, and where the line breaks is not what is being checked.
         if ok and ("--print" in args or wants_less):
-            if want and "..." not in " ".join(want):
+            # An answer that trails off in "..." is held to everything
+            # before the dots.  It used to be exempt whole, as an elision
+            # rather than a transcript -- and what an exemption like that
+            # covers is exactly the long answers, which are the ones with
+            # the most numbers in them to go stale.
+            joined = " ".join(want)
+            elided = joined.endswith("...") and joined.count("...") == 1
+            if want and (elided or "..." not in joined):
                 answered += 1
                 # An answer about what is missing from a picture is a
                 # complaint and goes to standard error; every other answer
@@ -271,6 +356,9 @@ def check(lines, tmp, seen):
                                    if not w.endswith(".png"))
                     exp = " ".join(w for w in exp.split()
                                    if not w.endswith(".png"))
+                if elided:
+                    exp = exp[:-3].rstrip()
+                    got = got[:len(exp)]
                 if got != exp:
                     ok = False
                     said = ("the manual says %r and it prints %r"

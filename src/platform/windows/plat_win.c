@@ -39,7 +39,92 @@ uint64_t rv_time_ns(void)
 
 /* ------------------------------------------------------------------ files */
 
-struct rv_file { HANDLE h; };
+/* A handle, or bytes already in memory -- which is what standard input is
+   once it has been read, and the only other thing a file can be here. */
+struct rv_file { HANDLE h; const uint8_t *mem; uint64_t size; };
+
+/* Standard input, opened by the name every other program gives it: `-`.
+ *
+ * A pipe cannot be seeked and every reader above this file reads by
+ * position, several of them from worker threads at once.  So the pipe is
+ * read to its end, once, and what it held is served as a file made of
+ * memory -- which makes the readers work on it unchanged, all of them,
+ * rather than teaching one of them a second way to read:
+ *
+ *     ogr2ogr -f CSV -lco GEOMETRY=AS_XY /vsistdout/ wells.gpkg | rv -
+ *     gdal_translate -q -of GTiff model.nc /vsistdout/ | rv -
+ *
+ * That is the one place this program holds a whole dataset in memory, and it
+ * is deliberate rather than an exception nobody noticed: there is no file to
+ * go back to, and spooling to one would be writing a copy of somebody's data
+ * to disk, which is the thing rv does not do.  So it is bounded instead, and
+ * what is past the bound is refused with the remedy -- write the file and
+ * open that, which is the path that has no limit at all.
+ *
+ * Kept for the life of the process: a reader opens its file more than once
+ * (the dispatcher looks at the first kilobyte, then the reader opens it
+ * again), and the second open of a pipe would find it empty. */
+#define STDIN_MAX (1024ull * 1024ull * 1024ull)
+
+enum { IN_UNREAD = 0, IN_HELD, IN_CONSOLE, IN_TOO_BIG, IN_CLOSED, IN_EMPTY };
+
+static struct {
+    int      state;
+    uint8_t *data;
+    uint64_t size;
+} g_stdin;
+
+static int is_stdin_name(const char *path)
+{
+    return path && path[0] == '-' && path[1] == 0;
+}
+
+static void stdin_hold(void)
+{
+    HANDLE h = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD  mode, got;
+    size_t cap = 1u << 16;
+
+    if (g_stdin.state != IN_UNREAD) return;
+    if (!h || h == INVALID_HANDLE_VALUE) { g_stdin.state = IN_CLOSED; return; }
+    /* A keyboard is not a dataset.  Reading it would sit waiting for
+       somebody to type a raster, which is what `rv con` used to do. */
+    if (GetConsoleMode(h, &mode)) { g_stdin.state = IN_CONSOLE; return; }
+
+    g_stdin.data = rv_xmalloc(cap);
+    for (;;) {
+        if (g_stdin.size == cap) {
+            if (cap >= STDIN_MAX) {
+                free(g_stdin.data);
+                g_stdin.data = NULL;
+                g_stdin.size = 0;
+                g_stdin.state = IN_TOO_BIG;
+                return;
+            }
+            cap *= 2;
+            g_stdin.data = rv_xrealloc(g_stdin.data, cap);
+        }
+        /* A failed read is how a pipe says its writer has gone
+           (ERROR_BROKEN_PIPE), so it ends the input rather than failing
+           it.  What arrived is what there is, and a reader that finds it
+           cut short says so in its own words. */
+        if (!ReadFile(h, g_stdin.data + g_stdin.size,
+                      (DWORD)(cap - g_stdin.size), &got, NULL) || got == 0)
+            break;
+        g_stdin.size += got;
+    }
+    /* Nothing at all is its own answer, and the commonest one: the command
+       on the other side of the bar failed and wrote its complaint to
+       standard error.  "too short to be a raster" is true of no bytes and
+       sends the reader to look at a file that never existed. */
+    if (g_stdin.size == 0) {
+        free(g_stdin.data);
+        g_stdin.data = NULL;
+        g_stdin.state = IN_EMPTY;
+        return;
+    }
+    g_stdin.state = IN_HELD;
+}
 
 /* Paths are UTF-8 above this file, and Windows filenames are UTF-16.  The
    narrow API would encode them in the process code page instead, which cannot
@@ -116,16 +201,26 @@ static rv_file *file_wrap(HANDLE h)
         SetLastError(ERROR_INVALID_NAME);
         return NULL;
     }
-    f = rv_xmalloc(sizeof *f);
+    f = rv_xcalloc(1, sizeof *f);
     f->h = h;
     return f;
 }
 
 rv_file *rv_file_open_read(const char *path)
 {
-    WCHAR *w = to_wide(path);
+    WCHAR *w;
     rv_file *f;
 
+    if (is_stdin_name(path)) {
+        stdin_hold();
+        if (g_stdin.state != IN_HELD) return NULL;
+        f = rv_xcalloc(1, sizeof *f);
+        f->h = INVALID_HANDLE_VALUE;
+        f->mem = g_stdin.data;
+        f->size = g_stdin.size;
+        return f;
+    }
+    w = to_wide(path);
     if (!w) return NULL;
     /* FILE_SHARE_DELETE as well as the other two, so that this program is
        never in the way of whatever made the file.  Without it Windows refuses
@@ -148,10 +243,34 @@ rv_file *rv_file_open_read(const char *path)
 
 void rv_file_why(const char *path, char *out, int outsz)
 {
-    WCHAR *w = to_wide(path);
+    WCHAR *w;
     HANDLE h;
     DWORD  attr, e;
 
+    if (is_stdin_name(path)) {
+        stdin_hold();
+        if (g_stdin.state == IN_CONSOLE)
+            snprintf(out, (size_t)outsz,
+                     "- is standard input, and that is the keyboard -- pipe "
+                     "a dataset into it, or name a file");
+        else if (g_stdin.state == IN_TOO_BIG)
+            snprintf(out, (size_t)outsz,
+                     "standard input ran past %d MB -- a pipe cannot be "
+                     "seeked, so it is held whole and that is the most this "
+                     "holds.  Write it to a file and open that, which has "
+                     "no limit", (int)(STDIN_MAX >> 20));
+        else if (g_stdin.state == IN_EMPTY)
+            snprintf(out, (size_t)outsz,
+                     "standard input was empty -- whatever was piped in "
+                     "wrote nothing, so look at what it said instead");
+        else if (g_stdin.state == IN_CLOSED)
+            snprintf(out, (size_t)outsz,
+                     "- is standard input, and there is none");
+        else
+            snprintf(out, (size_t)outsz, "it opens now");
+        return;
+    }
+    w = to_wide(path);
     if (!w) {
         snprintf(out, (size_t)outsz, "the name is not valid text");
         return;
@@ -425,9 +544,19 @@ char *rv_getenv_utf8(const char *name)
 int rv_file_stamp(const char *path, uint64_t *size, uint64_t *mtime)
 {
     WIN32_FILE_ATTRIBUTE_DATA d;
-    WCHAR *w = to_wide(path);
+    WCHAR *w;
     int    ok;
 
+    /* What was piped in does not change and cannot go missing: there is
+       one copy and this process holds it.  Answered rather than failed,
+       because failing reads as "gone from disk" one frame after opening. */
+    if (is_stdin_name(path)) {
+        if (g_stdin.state != IN_HELD) return -1;
+        if (size)  *size = g_stdin.size;
+        if (mtime) *mtime = 0;
+        return 0;
+    }
+    w = to_wide(path);
     if (!w) return -1;
     ok = GetFileAttributesExW(w, GetFileExInfoStandard, &d) ? 0 : -1;
     free(w);
@@ -455,13 +584,14 @@ int rv_file_remove(const char *path)
 void rv_file_close(rv_file *f)
 {
     if (!f) return;
-    CloseHandle(f->h);
+    if (!f->mem) CloseHandle(f->h);
     free(f);
 }
 
 int64_t rv_file_size(rv_file *f)
 {
     LARGE_INTEGER sz;
+    if (f && f->mem) return (int64_t)f->size;
     if (!f || !GetFileSizeEx(f->h, &sz)) return -1;
     return (int64_t)sz.QuadPart;
 }
@@ -471,6 +601,12 @@ int rv_file_pread(rv_file *f, void *buf, size_t n, uint64_t off)
     char *p = buf;
 
     if (!f) return -1;
+    if (f->mem) {
+        /* The same rule as a file: all of it or an error. */
+        if (off > f->size || n > f->size - off) return -1;
+        memcpy(buf, f->mem + off, n);
+        return 0;
+    }
     while (n > 0) {
         OVERLAPPED ov;
         DWORD want = (DWORD)(n > 0x10000000u ? 0x10000000u : n);
@@ -624,9 +760,33 @@ static void reader_thread(void *unused)
 /* The codepages as we found them, so they can be put back. */
 static UINT g_out_cp, g_in_cp;
 
+/* Where the keys come from.
+ *
+ * Standard input, unless standard input was the dataset -- `... | rv -` --
+ * in which case it is a pipe that has been read to its end and the keyboard
+ * is still where it always was: CONIN$ is the console this process is
+ * attached to, whatever its three handles were pointed at.  That is the
+ * Windows spelling of what less does with /dev/tty.
+ *
+ * Only then.  A run whose input was redirected for some other reason keeps
+ * the refusal it has always had, because "no keyboard to read" is the true
+ * account of `rv file < NUL` from a script, and quietly finding a console
+ * behind it would turn a run that exits into one that waits. */
+static HANDLE keyboard_handle(void)
+{
+    static HANDLE con;
+
+    if (g_stdin.state != IN_HELD) return GetStdHandle(STD_INPUT_HANDLE);
+    if (!con)
+        con = CreateFileW(L"CONIN$", GENERIC_READ | GENERIC_WRITE,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                          OPEN_EXISTING, 0, NULL);
+    return con;
+}
+
 int rv_console_init(void)
 {
-    g_in  = GetStdHandle(STD_INPUT_HANDLE);
+    g_in  = keyboard_handle();
     g_out = GetStdHandle(STD_OUTPUT_HANDLE);
     if (g_in == INVALID_HANDLE_VALUE || g_out == INVALID_HANDLE_VALUE) return -1;
     if (!GetConsoleMode(g_in, &g_in_mode))   return -1;
@@ -722,7 +882,7 @@ static const char *handle_kind(HANDLE h)
 
 void rv_console_why(char *out, int outsz)
 {
-    HANDLE in  = GetStdHandle(STD_INPUT_HANDLE);
+    HANDLE in  = keyboard_handle();
     HANDLE out_h = GetStdHandle(STD_OUTPUT_HANDLE);
     DWORD  mode;
     int    in_ok, out_ok;
@@ -929,6 +1089,9 @@ int rv_clipboard_set(const char *utf8, char *err, int errsz)
 const char *rv_path_basename(const char *path)
 {
     const char *b = path;
+
+    /* A dash on the status line reads as a missing name. */
+    if (is_stdin_name(path)) return "stdin";
     for (const char *p = path; *p; p++)
         if (*p == '/' || *p == '\\') b = p + 1;
     return b;

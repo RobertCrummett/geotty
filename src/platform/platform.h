@@ -65,6 +65,9 @@ void rv_console_why(char *out, int outsz);
    read one dataset without coordination. */
 typedef struct rv_file rv_file;
 
+/* The path `-` is standard input, read to its end once and served from
+   memory, so it has a size and can be read by position like any other file.
+   It is bounded; see plat_win.c for why holding it is the honest choice. */
 rv_file *rv_file_open_read(const char *path);
 rv_file *rv_file_create(const char *path);
 void     rv_file_close(rv_file *f);

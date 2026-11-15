@@ -192,6 +192,23 @@ int rv_proj_from_epsg(rv_proj *p, int epsg)
     return -1;
 }
 
+int rv_proj_epsg_from_name(const char *name)
+{
+    int  zone, i;
+    char hemi, tail;
+
+    if (!name || !*name) return 0;
+    /* The WGS 84 zones are arithmetic above and so are not rows of the
+       table; they are also most of what there is.  The trailing %c is how
+       sscanf is made to say the name ended where the pattern did. */
+    if (sscanf(name, "WGS 84 / UTM zone %d%c%c", &zone, &hemi, &tail) == 2 &&
+        zone >= 1 && zone <= 60 && (hemi == 'N' || hemi == 'S'))
+        return (hemi == 'N' ? 32600 : 32700) + zone;
+    for (i = 0; i < RV_EPSG_N; i++)
+        if (strcmp(RV_EPSG[i].name, name) == 0) return RV_EPSG[i].epsg;
+    return 0;
+}
+
 /* ------------------------------------------- reading a system's description */
 
 /* A code names a system; a description spells it out.  Both arrive, and the

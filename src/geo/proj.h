@@ -96,6 +96,16 @@ int rv_proj_set(rv_proj *p, rv_proj_kind kind, double a, double f,
 int rv_proj_from_epsg(rv_proj *p, int epsg);
 int rv_proj_from_crs(rv_proj *p, const char *crs);
 
+/* The code for a system a file named in words, or 0.
+ *
+ * A Geosoft database and a good deal of WKT say "WGS 84 / UTM zone 11N"
+ * and never say 32611, and the name is no use as an argument to anything:
+ * cs2cs, gdalwarp and ogr2ogr all want the code.  Only an exact match of
+ * the registry's own name for a system is taken -- that is a lookup, not a
+ * guess -- so a name that is merely like one answers 0 and the caller says
+ * the name instead. */
+int rv_proj_epsg_from_name(const char *name);
+
 /* Whether two systems are the same ground, compared by what they compute
  * rather than by what they are called.
  *

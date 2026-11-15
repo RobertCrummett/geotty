@@ -1576,6 +1576,16 @@ static void test_open_failures(void)
               "save it as UTF-8" },
             { "sniff_u16be.bin", "\xfe\xff\0x\0,\0y", 8, "UTF-16",
               "save it as UTF-8" },
+            /* A TIFF behind a UTF-8 mark is not a file anybody wrote: it is
+               what Windows PowerShell 5 makes of one on its way down a pipe,
+               measured with gdal_translate /vsistdout/ on the left of the
+               bar.  The converter just worked, so offering it again would
+               send somebody round the loop; what helps is the name of the
+               shell.  Both byte orders, because the mark does not care. */
+            { "sniff_ps5_ii.bin", "\xef\xbb\xbfII*\0\x08\0\0\0", 11,
+              "re-encoded", "PowerShell 7.4" },
+            { "sniff_ps5_mm.bin", "\xef\xbb\xbfMM\0*\0\0\0\x08", 11,
+              "re-encoded", "PowerShell 7.4" },
         };
         size_t i;
 

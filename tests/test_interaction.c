@@ -9317,8 +9317,11 @@ static void test_ambiguous_topic(void)
         long d = memmem_at(a.help.data, a.help.len, "display");
         /* `options` rather than `logging`: the list is cut at eight rows
            now and logging fell past the cut, so it stopped being a witness
-           to anything.  A witness has to be on the page. */
-        long l = memmem_at(a.help.data, a.help.len, "options");
+           to anything.  A witness has to be on the page.  Then `options`
+           fell past it too, the day the tutor topic arrived and took a
+           row -- so it is `terminal` now, which says ten things about
+           colour against display's fourteen and is not going anywhere. */
+        long l = memmem_at(a.help.data, a.help.len, "terminal");
         long h = memmem_at(a.help.data, a.help.len, "hillshade");
         long y = memmem_at(a.help.data, a.help.len, "ternary");
 

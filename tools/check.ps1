@@ -36,10 +36,11 @@
 #   8. mousecheck.ps1  -- with -Visual: a click, in each terminal
 #   9. keycheck.ps1    -- with -Visual: the modifiers, in each terminal
 #
-# and two checks with no tool behind them: that every test suite declared in
-# tests/test.h is called from test_main.c, since a suite nobody calls does
-# not fail, it disappears; and that no error message reaches stderr without
-# going through the wrapper that breaks it to the window.
+# and three checks with no tool behind them: that every test suite declared
+# in tests/test.h is called from test_main.c, since a suite nobody calls does
+# not fail, it disappears; that no error message reaches stderr without
+# going through the wrapper that breaks it to the window; and that the things
+# rv can write are the four the manual says it writes, read out of the code.
 #
 # Not run from here, because they need a person to look or a decision made:
 # termcheck, passthru, glyphcheck, and interrupt (see docs/TESTING.md).
@@ -385,6 +386,85 @@ Step "every --print value is in all three lists" {
     }
     if ($bad -eq 0) { Write-Host "$($have.Count) values, named in all three lists" }
     else { Write-Host "$($have.Count) values, $bad namings missing" }
+    $bad -eq 0
+}
+
+# The first rule of this project is a list: the only things rv may write.
+# It is stated in CLAUDE.md, in `:h limits` and in the README, and for two
+# months the three disagreed -- the clipboard was added, deliberately, as
+# the fourth, and the manual went on saying "Three things are written" and
+# the command-line topic "a picture and a log, and nothing else".  A rule
+# this project calls absolute was being counted three different ways by its
+# own documents, and nothing read any of them.
+#
+# So read the code.  A file can only come into being through rv_file_create
+# and the clipboard only through rv_clipboard_set, both behind platform/, so
+# the callers of those two are the whole list.  Each is named here with what
+# it writes; a fifth caller fails this until somebody has decided, in this
+# table and in the manual, that it is a picture of a session and not data.
+#
+# rvr.c is the one that needs saying: the .rvr writer lives in the library
+# because mkraster and the tests need it, and the viewer never calls it.
+# That is checked rather than asserted -- nothing under app/ or in main.c
+# may name the writer.
+Step "what rv writes is what the manual says it writes" {
+    $allowed = @{
+        "src\app\draw.c"    = "a PNG of what is on screen"
+        "src\app\session.c" = "a session file"
+        "src\util\log.c"    = "a diagnostic log"
+        "src\data\rvr.c"    = "the fixture writer, which the viewer never calls"
+    }
+    $bad = 0
+    $creators = @(Get-ChildItem -Recurse src -Include *.c |
+        Where-Object { $_.FullName -notlike '*\platform\*' } |
+        Select-String -Pattern 'rv_file_create\(' |
+        ForEach-Object { (Resolve-Path -Relative $_.Path).TrimStart('.\') } |
+        Sort-Object -Unique)
+    if ($creators.Count -lt 3) {
+        Write-Host "   found $($creators.Count) callers of rv_file_create -- a broken grep" -ForegroundColor Red
+        return $false
+    }
+    foreach ($c in $creators) {
+        if (-not $allowed.ContainsKey($c)) {
+            Write-Host "   $c creates a file and is not on the list of what rv writes" -ForegroundColor Red
+            $bad++
+        }
+    }
+    $clip = @(Get-ChildItem -Recurse src -Include *.c |
+        Where-Object { $_.FullName -notlike '*\platform\*' } |
+        Select-String -Pattern 'rv_clipboard_set\(' |
+        ForEach-Object { (Resolve-Path -Relative $_.Path).TrimStart('.\') } |
+        Sort-Object -Unique)
+    if ($clip.Count -ne 1 -or $clip[0] -ne "src\app\app.c") {
+        Write-Host "   the clipboard is written from: $($clip -join ', ') -- expected app.c alone" -ForegroundColor Red
+        $bad++
+    }
+    $viewer = @(Get-ChildItem -Recurse src\app -Include *.c) + @(Get-Item src\main.c)
+    $w = @($viewer | Select-String -Pattern 'rv_rvr_writer|rv_rvr_write_row|rv_rvr_create')
+    foreach ($m in $w) {
+        Write-Host ("   {0}:{1} names the .rvr writer -- the viewer does not write rasters" -f $m.Filename, $m.LineNumber) -ForegroundColor Red
+        $bad++
+    }
+    # Three files and the clipboard make four, and the documents say four.
+    $said = @{
+        "the manual (:h limits)" = ((Get-Content -Raw src\app\help.c) -match 'Four things are written')
+        "CLAUDE.md"              = ((Get-Content -Raw CLAUDE.md) -match 'All four are pictures of a session')
+    }
+    foreach ($k in $said.Keys) {
+        if (-not $said[$k]) {
+            Write-Host "   $k does not say four things are written" -ForegroundColor Red
+            $bad++
+        }
+    }
+    foreach ($stale in @('Three things are written', 'writes a picture and a log, and')) {
+        foreach ($f in @("src\app\help.c", "README.md")) {
+            if ((Get-Content -Raw $f) -match [regex]::Escape($stale)) {
+                Write-Host "   $f still says: $stale" -ForegroundColor Red
+                $bad++
+            }
+        }
+    }
+    if ($bad -eq 0) { Write-Host "three files and the clipboard, and both documents say four" }
     $bad -eq 0
 }
 
