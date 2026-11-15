@@ -1667,8 +1667,20 @@ static void test_geotiff_refusals(void)
         int         is_count;   /* patch how many values, not the value */
         const char *says;
     } CASE[] = {
+        /* 7 stood here until JPEG was read.  A number with no name is
+           still refused by its number... */
         { "an unsupported compression", 1,
-          RV_TIFF_Compression, 0, 7, 0, "compression 7" },
+          RV_TIFF_Compression, 0, 77, 0, "compression 77 is not supported" },
+        /* ... and one with a name, by the name: "50000" sends somebody to
+           a search engine and "ZSTD" tells them what they have. */
+        { "a compression that has a name", 1,
+          RV_TIFF_Compression, 0, 50000, 0, "ZSTD compression (50000)" },
+        { "another, which is a different thing from JPEG", 1,
+          RV_TIFF_Compression, 0, 34712, 0, "JPEG 2000 compression" },
+        /* JPEG itself is eight bits a sample, and a float raster claiming
+           it is told so here rather than drawn as a field of nodata. */
+        { "a JPEG of floats", 1,
+          RV_TIFF_Compression, 0, 7, 0, "JPEG with 32-bit samples" },
         { "a predictor nothing undoes", 1,
           RV_TIFF_Predictor, 0, 4, 0, "predictor 4" },
         { "samples of an odd width", 1,

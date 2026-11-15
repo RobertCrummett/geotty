@@ -49,8 +49,9 @@ needs an account; USGS EarthExplorer needs a free one.
 
 ## What rv did with them
 
-**Every GeoTIFF opened as published.** No conversion, no option. That is
-four products out of five, and the whole of Sentinel-2 and Landsat.
+**Four of the five opened as published.** No conversion, no option: the
+whole of Sentinel-2 and Landsat, NAIP, and the elevation model. The fifth
+does now -- see OpenAerialMap, below.
 
 **None of them was a picture.** A band opened as one band through a colormap,
 and the true-color file opened as "3 bands, showing 1". The only thing that
@@ -90,14 +91,43 @@ first -- Sentinel's nodata is 0, so a stored 1000 is a real reflectance of
 exactly zero and would otherwise be a hole.
 
 **OpenAerialMap did not open.** Six of the six most recent uploads are JPEG
-inside TIFF (compression 7, YCbCr), and `rv` said so and named the
-`gdal_translate` that makes a readable copy. It is the one common source
-found that rv refuses. The same files keep a transparency mask as a second
-directory at full size, in between the image and its overviews, which the
-overview search stops at -- so a reader for the compression would find one
-level of six until that is fixed too.
+inside TIFF (compression 7, YCbCr), and rv refused them and named the
+`gdal_translate` that makes a readable copy. That is one common source out of
+five, and it is the one a drone survey comes from, so the decoder was
+written: `src/util/jpeg.c`, baseline JPEG as a TIFF holds it and nothing
+more.
 
-ZSTD, LERC and WebP were looked for and not found in any of these.
+The same files keep a transparency mask as a second directory at full size,
+between the image and its overviews, and the overview search stopped at it --
+a decoder alone would have found one level of six. The mask is stepped over
+now.
+
+The smallest of the six, 10901 x 11158 in 14 MB: 0.19 s to draw whole and
+0.22 s at full resolution, with `--rgb`. Against GDAL's decode of the same
+1024-square window, as two renders compared pixel by pixel: mean difference
+0.62, 0.30 and 0.66 counts on red, green and blue, ten at worst, at ten
+pixels in 360,000. That residue is the chroma, which libjpeg smooths and rv
+replicates.
+
+ZSTD, LERC and WebP were looked for and not found in any of these, and are
+not read. They are refused by name.
+
+
+### How the JPEG decoder was checked
+
+Against libjpeg on streams libjpeg wrote, to one count
+(`tests/jpeg_fixtures.h`); by 25 deliberate faults, every one of which the
+suite catches; by every prefix of three streams; under AddressSanitizer; and
+by `toolsuzz.py` with two JPEG GeoTIFFs among its seeds -- 8,550 runs over
+19 seeds, no crash, no hang, 103 distinct refusals from the TIFF reader.
+
+Photographed: the drone survey in WezTerm, in pixels, three times alike; and
+the Sentinel-2 true-color file in Alacritty, in quadrants. A first WezTerm
+photograph showed the picture a third of the size it should be. That was the
+camera: it was taken while the fuzzer and a mutation run had the machine
+busy, between the two layouts rv makes as the terminal reports its size, and
+the log of a later run shows both. Three repeats on a quiet machine filled
+the window.
 
 
 ## What is not GeoTIFF

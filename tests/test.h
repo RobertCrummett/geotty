@@ -40,6 +40,7 @@ void rv_tests_proj(void);
 void rv_tests_inflate(void);
 void rv_tests_deflate(void);
 void rv_tests_lzw(void);
+void rv_tests_jpeg(void);
 void rv_tests_gdb(void);
 void rv_tests_grd(void);
 void rv_tests_tiff(void);

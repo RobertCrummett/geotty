@@ -29,10 +29,11 @@ finished.
 
 GeoTIFF and BigTIFF open too: tiled or stripped, either byte order,
 8/16/32/64-bit integer or floating point, uncompressed or compressed with
-Deflate, LZW or PackBits and either predictor, and the overviews GDAL writes
-used as the pyramid. The format is
+Deflate, LZW, PackBits or JPEG and either predictor, and the overviews GDAL
+writes used as the pyramid. The format is
 chosen by what is in the file rather than by what it is called. Nothing was
-linked in to do it -- the inflate is ours, about three hundred lines.
+linked in to do it -- the inflate is ours, about three hundred lines, and
+so is the JPEG decoder, under five hundred.
 
 ERS opens too -- the ER Mapper pair a great deal of radiometric data is
 delivered as, a text header beside a headerless binary file. All eight cell
@@ -245,7 +246,7 @@ Values are deterministic functions of position, so a regenerated file is the
 same file: a test that passed against one made last month passes against one
 made just now. `build\mkraster.exe --help` covers making something else.
 
-For a GeoTIFF that rv will not open -- a JPEG or ZSTD one, today -- GDAL
+For a GeoTIFF that rv will not open -- a ZSTD or LERC one, today -- GDAL
 is the companion tool rather than a dependency:
 
     gdal_translate -co TILED=YES -co COMPRESS=DEFLATE in.tif out.tif
@@ -773,8 +774,8 @@ red; press `a` to stretch the three, which a band of reflectance needs. The
 third is a file that already holds three bands -- an aerial photograph, a
 scene's ready-made true color -- and is drawn as it is.
 
-Sentinel-2 and Landsat bands, NAIP photographs and the Copernicus elevation
-model open as they are published. Where a file carries GDAL's scale and
+Sentinel-2 and Landsat bands, NAIP photographs, the Copernicus elevation
+model and OpenAerialMap's drone surveys open as they are published. Where a file carries GDAL's scale and
 offset the readout is the value rather than the stored count, and `I` says so.
 What is not GeoTIFF -- JPEG 2000, HDF, netCDF -- is one `gdal_translate` and
 a pipe away. `:h imagery` has the keys, and

@@ -90,6 +90,14 @@ VARIANTS = {
     'int16':      ['-ot', 'Int16', '-b', '1'],
     'float64':    ['-ot', 'Float64', '-b', '1', '-co', 'TILED=YES'],
     'bigendian':  ['-b', '1', '-co', 'ENDIANNESS=BIG'],
+    # JPEG, which is eight bits and so wants the band squeezed into a byte
+    # first; and the same as three bands of luma and color differences,
+    # which is how a photograph arrives.
+    'jpeg':       ['-b', '1', '-ot', 'Byte', '-scale', '-co', 'COMPRESS=JPEG',
+                   '-co', 'TILED=YES', '-co', 'BLOCKXSIZE=64',
+                   '-co', 'BLOCKYSIZE=64'],
+    'jpeg_ycc':   ['-b', '1', '-b', '1', '-b', '1', '-ot', 'Byte', '-scale',
+                   '-co', 'COMPRESS=JPEG', '-co', 'PHOTOMETRIC=YCBCR'],
 }
 for name, opts in VARIANTS.items():
     p = os.path.join(OUT, 'seed_%s.tif' % name)

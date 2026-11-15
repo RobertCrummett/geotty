@@ -142,6 +142,7 @@ int main(void)
     rv_tests_inflate();
     rv_tests_deflate();
     rv_tests_lzw();
+    rv_tests_jpeg();
     rv_tests_gdb();
     rv_tests_tiff();
     rv_tests_ers();

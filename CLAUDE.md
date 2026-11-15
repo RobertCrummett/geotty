@@ -165,11 +165,11 @@ by `HISTORY.md`, which is this file's old middle and not new writing.
 
 ### What passes
 
-    build\tests.exe                493,114 checks, 0 failures
+    build\tests.exe                493,192 checks, 0 failures
     tools\exitcheck.ps1            101 checks
     tools\examplecheck.py          153 examples
     tools\check.ps1                all 25 checks pass
-    tools\mutcheck.py              729 mutations in 128 files
+    tools\mutcheck.py              754 mutations in 130 files
     both compilers                 0 warnings
 
 ### What it reads, and on what
@@ -209,6 +209,12 @@ is the intended route rather than a gap: `:h shell`.
   photograph, once.
 - **The clipboard**, still: one observation by hand in August.
 
+- **The JPEG decoder.** Hours old, 482 lines, and the first lossy thing
+  in the tree. Agrees with libjpeg to one count on six of its streams and
+  to ten on a real orthophoto; 19 mutations, every prefix of three streams,
+  a clean run under AddressSanitizer and a fuzz of two JPEG GeoTIFFs. One
+  real file has been through it. Twelve-bit, progressive and arithmetic
+  JPEG are refused untried, because no example of one in a TIFF was found.
 - **Imagery.** Hours old: `:rgb`, a file's scale and offset, overviews
   that round down. Each was found by downloading a real product and has a
   fixture test and mutations behind it; the products themselves are in
@@ -349,7 +355,7 @@ The layers, and the direction of dependency:
     geo/        geotransform, extent, projections
     terminal/   raw mode, VT input, graphics backends
     platform/   files, threads, timers, console — Windows only
-    util/       buffers, base64, PNG, inflate, deflate, LZW, log
+    util/       buffers, base64, PNG, inflate, deflate, LZW, JPEG, log
 
 Nothing above `platform/` may include `windows.h`. `geo/` depends on nothing
 but itself. `ui/` depends on nothing but `util/`. These hold today; check

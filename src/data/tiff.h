@@ -51,6 +51,7 @@ enum {
     RV_TIFF_StripByteCounts           = 279,
     RV_TIFF_PlanarConfiguration       = 284,
     RV_TIFF_Predictor                 = 317,
+    RV_TIFF_JPEGTables                = 347,
     RV_TIFF_TileWidth                 = 322,
     RV_TIFF_TileLength                = 323,
     RV_TIFF_TileOffsets               = 324,

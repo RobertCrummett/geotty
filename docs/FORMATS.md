@@ -8,7 +8,7 @@ a grid was made from — flight lines, gravity stations, soil samples — and ar
 drawn where they were taken rather than interpolated onto a raster first.
 
 Nothing was linked in to do any of them. Every reader is in this repository,
-and so are the LZW, Deflate and PackBits decoders three of them use.
+and so are the LZW, Deflate, PackBits and JPEG decoders three of them use.
 
 The two Geosoft formats have their own documents, because both were worked out
 by reading files rather than from a specification and what matters about them
@@ -309,6 +309,7 @@ whether it has `TileOffsets`, not on what it is called.
 |---:|---|
 | 1 | none |
 | 5 | LZW |
+| 7 | JPEG: baseline, eight bits a sample, one to four components. What an aerial photograph is delivered in |
 | 8 | Deflate, as the TIFF supplement defines it |
 | 32946 | Deflate, under the older private tag; files in the wild use both |
 | 32773 | PackBits, which software that treats a grid as a picture writes — every GeoTIFF of the USGS GeoDAWN survey is one |
@@ -336,8 +337,15 @@ it is within one pixel of half the size of the level before it.
 
 The chain stops rather than bends at the first directory that is not a
 halving, or whose sample width, format or band count differs from level
-zero's. Anything else in the file — a mask, a thumbnail, a second unrelated
-image — is left alone.
+zero's. Anything else in the file — a thumbnail, a second unrelated image —
+is left alone.
+
+A transparency mask is stepped over rather than stopped at. GDAL writes one
+directly after the image it belongs to, so a photograph with a mask runs
+image, mask, overview, overview, mask, mask; stopping at the mask left every
+such file with one level, and OpenAerialMap's all have one. It is known by
+bit 4 of `NewSubfileType`. The mask itself is not read: where a photograph is
+transparent rv draws what the JPEG holds there, which is black.
 
 The derived level dimensions are what the renderer uses to address levels, so
 after the chain is built it is checked against them once more and truncated
@@ -350,6 +358,36 @@ photograph written that way kept two of its six levels under an exact match
 and took 24 seconds to draw whole instead of half of one. The column such a
 level lacks reads as missing. A level one sample *longer* than derived is
 still refused. `docs/IMAGERY.md` has the measurement.
+
+### JPEG
+
+Compression 7. Each tile or strip is a small JPEG of its own with the
+quantization and Huffman tables left out; one copy of those is in the
+`JPEGTables` tag (347) and is applied first. `src/util/jpeg.c` reads what
+libjpeg writes into a TIFF and nothing else: sequential, Huffman-coded,
+eight bits a sample, one interleaved scan, restart markers, chroma
+subsampled by whole factors. Progressive, arithmetic, lossless and twelve-bit
+JPEG are refused -- as a block that will not decode, which draws as nodata.
+
+What the three components *are* is the TIFF's to say: photometric 6 is luma
+and two color differences and is converted, anything else is taken as
+stored.
+
+Measured against libjpeg on its own streams: luma and unsubsampled chroma
+agree to within one count. Subsampled chroma is replicated here and smoothed
+there, so across a 600 x 600 window of a real orthophoto the two decoders
+differ by 0.3 to 0.7 counts on average and by ten at worst, at a handful of
+sharp color edges.
+
+The inverse transform is the plain form, a thousand multiplications a block.
+A faster one was not written because nothing measured asked for it: the whole
+of a 10901 x 11158 photograph draws in 0.19 s from its overviews and 0.22 s at
+full resolution, and that second figure is the program starting, opening the
+file three times for `--rgb` and decoding a dozen 512-square tiles. A tile was
+not timed alone.
+
+Old-style JPEG (compression 6) is a different and badly specified thing and
+is refused by name.
 
 ### Scale and offset
 

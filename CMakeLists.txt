@@ -48,6 +48,7 @@ add_library(rv_core STATIC
     src/util/deflate.c
     src/util/inflate.c
     src/util/lzw.c
+    src/util/jpeg.c
     src/util/packbits.c
     src/util/log.c
     src/util/base64.c
@@ -157,6 +158,7 @@ add_executable(tests
     tests/test_inflate.c
     tests/test_deflate.c
     tests/test_lzw.c
+    tests/test_jpeg.c
     tests/test_gdb.c
     tests/test_tiff.c
     tests/test_ers.c

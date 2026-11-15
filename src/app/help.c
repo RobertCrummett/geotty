@@ -1169,9 +1169,11 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "  What opens, and what is one step away\n"
 "\n"
-"Sentinel-2 and Landsat bands, NAIP photographs and the Copernicus\n"
-"elevation model are GeoTIFF as published and open as they are.  What is\n"
-"not GeoTIFF is one converter away  (:h shell):\n"
+"Sentinel-2 and Landsat bands, NAIP photographs, the Copernicus\n"
+"elevation model and the drone surveys on OpenAerialMap are GeoTIFF as\n"
+"published and open as they are -- the last of those with its tiles\n"
+"stored as JPEG, which is how a photograph is usually delivered.  What\n"
+"is not GeoTIFF is one converter away  (:h shell):\n"
 "\n"
 "    gdal_translate -q -of GTiff B04.jp2 /vsistdout/ | rv -\n"
 "\n"
@@ -2269,9 +2271,9 @@ static const rv_help_topic TOPICS[] = {
 "  TIFF, BigTIFF and GeoTIFF\n"
 "\n"
 "Tiled or stripped, either byte order, 8/16/32/64-bit integer or floating\n"
-"point, uncompressed or compressed with Deflate, LZW or PackBits, either\n"
-"predictor, and the overviews GDAL writes used as the pyramid.  Nothing\n"
-"was linked in to do it.\n"
+"point, uncompressed or compressed with Deflate, LZW, PackBits or JPEG,\n"
+"either predictor, and the overviews GDAL writes used as the pyramid.\n"
+"Nothing was linked in to do it.\n"
 "\n"
 "Overviews inside the file, that is.  gdaladdo -ro writes them beside it\n"
 "as FILE.ovr, which is a second TIFF and is not opened -- a delivery\n"
@@ -2560,7 +2562,7 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "  When GDAL is the answer\n"
 "\n"
-"For a file this cannot open -- a JPEG or ZSTD GeoTIFF today -- GDAL is a\n"
+"For a file this cannot open -- a ZSTD or LERC GeoTIFF today -- GDAL is a\n"
 "companion program, not a dependency:\n"
 "\n"
 "    gdal_translate -co TILED=YES -co COMPRESS=DEFLATE in.tif out.tif\n"
@@ -4339,7 +4341,7 @@ static size_t token_end(const char *line, size_t len, size_t i)
  *     with a digit         `:region 27.3S 147.3E ...` and the `0.75N` in
  *                          a sentence about cell shape
  *
- * "COLORTERM and TERM", "GDA94 and GDA2020", "a JPEG or ZSTD GeoTIFF" -- the
+ * "COLORTERM and TERM", "GDA94 and GDA2020", "a ZSTD or LERC GeoTIFF" -- the
  * conjunction goes pink in every one of those.  Coloring a conjunction, or
  * a number in a sentence, is the worse fault: it makes the page look random,
  * where a name in two pieces only makes it look sparse.

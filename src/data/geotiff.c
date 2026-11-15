@@ -11,6 +11,7 @@
 #include "data/tiff.h"
 #include "platform/platform.h"
 #include "util/inflate.h"
+#include "util/jpeg.h"
 #include "util/lzw.h"
 #include "util/packbits.h"
 #include "util/util.h"
@@ -35,7 +36,25 @@ typedef struct {
 
     int bits, fmt, spp, planar;
     int comp, predictor, swap;
+
+    /* JPEG only.  The tables every block of this level shares, which a TIFF
+       keeps once in a tag of their own instead of in each block, and
+       whether the three components are luma and two color differences
+       rather than red, green and blue -- which the TIFF says and the JPEG
+       stream does not. */
+    uint8_t *jtab;
+    size_t   njtab;
+    int      ycc;
 } level;
+
+static void level_free(level *l)
+{
+    free(l->off);
+    free(l->cnt);
+    free(l->jtab);
+    l->off = l->cnt = NULL;
+    l->jtab = NULL;
+}
 
 #define GT_SCALED_BANDS 16
 
@@ -157,12 +176,33 @@ static int read_sample_format(rv_tiff *t, const rv_tiff_dir *d, int dir,
        LZW, which is what an archive from before Deflate arrived contains.
        32773 is PackBits, which is what software that treats a grid as a
        picture writes -- every GeoTIFF of the USGS GeoDAWN survey is one. */
-    if (comp != 1 && comp != 5 && comp != 8 && comp != 32946 &&
+    /* 7 is JPEG, which is what an aerial photograph is delivered in: all
+       six of the newest OpenAerialMap uploads on the day it was added. */
+    if (comp != 1 && comp != 5 && comp != 7 && comp != 8 && comp != 32946 &&
         comp != 32773) {
-        seterr(err, errsz,
-               "compression %llu is not supported -- "
-               "gdal_translate -co COMPRESS=DEFLATE will make a readable copy",
-               (unsigned long long)comp);
+        /* By name where it has one.  "compression 50000" sends somebody to
+           a search engine; "ZSTD" tells them what they have. */
+        static const struct { unsigned id; const char *name; } KNOWN[] = {
+            { 2, "CCITT fax" },     { 3, "CCITT fax" },   { 4, "CCITT fax" },
+            { 6, "old-style JPEG" },
+            { 34712, "JPEG 2000" }, { 34887, "LERC" },    { 34925, "LZMA" },
+            { 50000, "ZSTD" },      { 50001, "WebP" },    { 50002, "JPEG XL" },
+        };
+        const char *name = NULL;
+        size_t      k;
+
+        for (k = 0; k < sizeof KNOWN / sizeof *KNOWN; k++)
+            if (KNOWN[k].id == comp) name = KNOWN[k].name;
+        if (name)
+            seterr(err, errsz,
+                   "%s compression (%llu) is not supported -- gdal_translate "
+                   "-co COMPRESS=DEFLATE will make a readable copy",
+                   name, (unsigned long long)comp);
+        else
+            seterr(err, errsz,
+                   "compression %llu is not supported -- gdal_translate "
+                   "-co COMPRESS=DEFLATE will make a readable copy",
+                   (unsigned long long)comp);
         return -1;
     }
     l->comp = (int)comp;
@@ -370,7 +410,44 @@ static int read_level(rv_tiff *t, int dir, level *l, char *err, int errsz)
 
     if (read_sample_format(t, d, dir, l, err, errsz) != 0) return -1;
     if (read_block_geometry(t, d, dir, l, err, errsz) != 0) return -1;
-    return read_block_table(t, d, dir, l, err, errsz);
+    if (l->comp == 7) {
+        uint64_t photo = 0;
+
+        /* What the decoder reads, said here where there is a message to say
+           it in rather than as a block that fails later and draws nothing. */
+        if (l->bits != 8 || l->fmt != RV_TIFF_FMT_UINT) {
+            seterr(err, errsz, "JPEG with %d-bit samples -- only 8-bit is "
+                   "read; gdal_translate -co COMPRESS=DEFLATE will make a "
+                   "readable copy", l->bits);
+            return -1;
+        }
+        if (l->bw > 65535 || l->bh > 65535 ||
+            (l->planar != 2 && l->spp > 4) || l->predictor != 1) {
+            seterr(err, errsz, "a JPEG layout this does not read "
+                   "(%lldx%lld blocks, %d samples)",
+                   (long long)l->bw, (long long)l->bh, l->spp);
+            return -1;
+        }
+        (void)rv_tiff_uint(t, d, RV_TIFF_PhotometricInterpretation, &photo);
+        l->ycc = photo == 6 && l->spp == 3 && l->planar != 2;
+    }
+    if (read_block_table(t, d, dir, l, err, errsz) != 0) return -1;
+    if (l->comp == 7) {
+        uint64_t n = rv_tiff_count(d, RV_TIFF_JPEGTables);
+
+        /* A few hundred bytes in every file seen; bounded all the same. */
+        if (n > 0 && n <= (1u << 16)) {
+            l->jtab = malloc((size_t)n + 1);
+            if (l->jtab && rv_tiff_string(t, d, RV_TIFF_JPEGTables,
+                                          (char *)l->jtab, (int)n + 1) == 0) {
+                l->njtab = (size_t)n;
+            } else {
+                free(l->jtab);
+                l->jtab = NULL;
+            }
+        }
+    }
+    return 0;
 }
 
 /* --------------------------------------------------------------- reading */
@@ -470,6 +547,24 @@ static int load_block(rv_tiff *t, const level *l, int64_t idx,
         if (rv_tiff_read(t, packed, (size_t)n, l->off[idx]) != 0) {
             free(packed);
             return -1;
+        }
+        if (l->comp == 7) {
+            /* A block is a whole small JPEG, and its size is this block's:
+               the width of a tile or of the image, and as many rows as
+               `want` says, which for the last strip is fewer. */
+            int comps = l->planar == 2 ? 1 : l->spp;
+            int rows = (int)(want / ((uint64_t)l->bw * (uint64_t)comps));
+            int rc = rv_jpeg_decode(l->jtab, l->njtab, packed, (size_t)n,
+                                    out, (int)l->bw, rows, comps);
+
+            free(packed);
+            if (rc != 0) {
+                rv_log("geotiff: block %lld is not a JPEG this reads, or is "
+                       "damaged -- reported as nodata", (long long)idx);
+                return -1;
+            }
+            if (l->ycc) rv_jpeg_ycc_to_rgb(out, (size_t)l->bw * (size_t)rows);
+            return 0;
         }
         got = l->comp == 5
                   ? rv_lzw_decode(packed, (size_t)n, out, (size_t)want)
@@ -633,10 +728,7 @@ static void gt_close(rv_raster *r)
     int i;
 
     if (im) {
-        for (i = 0; i < im->nlv; i++) {
-            free(im->lv[i].off);
-            free(im->lv[i].cnt);
-        }
+        for (i = 0; i < im->nlv; i++) level_free(&im->lv[i]);
         rv_tiff_close(im->t);
         free(im);
     }
@@ -941,16 +1033,26 @@ rv_raster *rv_geotiff_open(const char *path, char *err, int errsz)
     /* Later directories are overviews when they halve.  Anything else -- a
        mask, a thumbnail, a second unrelated image -- is left alone. */
     for (i = 1; i < rv_tiff_ndirs(t) && im->nlv < RV_MAX_LEVELS; i++) {
-        level cand;
-        char  ignored[128];
+        level    cand;
+        char     ignored[128];
+        uint64_t kind = 0;
+
+        /* A transparency mask is not the end of the pyramid.  GDAL writes
+           one after the image it belongs to, so a photograph with a mask
+           goes image, mask, overview, overview ... mask, mask -- and
+           stopping at the first directory that is not a halving stopped at
+           the mask, with every overview still ahead.  Stepped over, by the
+           bit that says what it is. */
+        (void)rv_tiff_uint(t, rv_tiff_dir_at(t, i), RV_TIFF_NewSubfileType,
+                           &kind);
+        if (kind & 4) continue;
 
         if (read_level(t, i, &cand, ignored, sizeof ignored) != 0) break;
         if (!is_halving(cand.w, cand.h, im->lv[im->nlv - 1].w,
                         im->lv[im->nlv - 1].h) ||
             cand.bits != im->lv[0].bits || cand.fmt != im->lv[0].fmt ||
             cand.spp != im->lv[0].spp) {
-            free(cand.off);
-            free(cand.cnt);
+            level_free(&cand);
             break;
         }
         im->lv[im->nlv++] = cand;
@@ -1025,6 +1127,7 @@ rv_raster *rv_geotiff_open(const char *path, char *err, int errsz)
              (long long)im->lv[0].bw, (long long)im->lv[0].bh,
              im->lv[0].comp == 1 ? "uncompressed"
                  : im->lv[0].comp == 5 ? "LZW"
+                 : im->lv[0].comp == 7 ? "JPEG"
                  : im->lv[0].comp == 32773 ? "PackBits" : "deflate",
              im->lv[0].predictor == 2 ? ", differenced"
                  : im->lv[0].predictor == 3 ? ", float predictor" : "");

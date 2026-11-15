@@ -23,7 +23,7 @@ MUTATIONS = [
      'if ((int64_t)rv_tiff_count(d, otag) < n) {',
      'if (0) {'),
     ('unsupported compression accepted',
-     '''if (comp != 1 && comp != 5 && comp != 8 && comp != 32946 &&
+     '''if (comp != 1 && comp != 5 && comp != 7 && comp != 8 && comp != 32946 &&
         comp != 32773) {''',
      'if (0) {'),
     ('samples of differing width accepted',
