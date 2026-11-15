@@ -2945,6 +2945,14 @@ other four readers were not, "because nothing in the tree writes one to
 corrupt and `gdal_translate` is not on this machine's PATH". It is now, so
 on 15 November they were.
 
+`tools\fuzz.py` is the tool, and `python tools\fuzz.py` makes the run below
+again: the damage is seeded, so a finding can be reproduced. It is not in
+`check.ps1`, because it needs GDAL to make its seeds and GDAL is a companion
+this project does not require. It refuses to give a verdict without
+`gdal_translate`, and it says "not a verdict" for any reader whose mutants all
+went the same way, rather than printing "0 bad" over a reader it never
+reached.
+
 **Seeds.** Thirteen GeoTIFFs made by `gdal_translate` from one 200x200
 window of `terrain_tile_z9.tif`: stripped, tiled at 64, Deflate with and
 without the horizontal predictor, LZW likewise, PackBits, BigTIFF, Float32
@@ -3088,9 +3096,20 @@ Both in WezTerm, with `tools\shot.ps1`, keys posted to the window by handle.
 `c`, `c`, `b` posted. The survey drew -- twenty-four flight lines -- in a
 colormap that is not the first one, with `colour scale off` on the status
 line. So all three keys arrived, from a process whose standard input was a
-pipe that had already been read to its end. That is `CONIN$`, and this is the
-only evidence for it: no check can put a keyboard behind a pipe. Not tried in
-Windows Terminal or in mintty.
+pipe that had already been read to its end. That is `CONIN$`, and a photograph
+is the only evidence there can be for it: no check can put a keyboard behind a
+pipe.
+
+The same in mintty, `-Terminal mintty`: the survey drew in quadrants, in the
+changed colormap, with `colour scale off`. A second photograph of the same
+file opened by name, for comparison, is identical but for one white cell that
+sits wherever the mouse pointer was -- which is there with or without a pipe
+and is the probe, not a defect in this.
+
+Not tried in Windows Terminal. `shot.ps1` cannot post keys to it -- its
+top-level window is a frame around a child control, as that tool's header
+says -- so a photograph there would show a picture and prove nothing about
+the keyboard.
 
 **rv started from Vim.** `vim -u NONE -S run.vim data\survey.csv` where
 `run.vim` is the one line `!build\rv.exe %`, Vim 9.1, then `c` and `b`

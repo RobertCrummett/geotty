@@ -232,6 +232,41 @@ a separate fact, and for eighteen rows it is unverified. When one is captured
 `seen` column changes from `DOC` to `HERE`, and the test says whether anything
 else has to change. That is the use of having it as a table.
 
+### Raising a row from recalled to captured
+
+It takes a minute and needs nothing but the terminal in question:
+
+    cd somewhere-you-can-write
+    C:\path\to\rv\build\passthru.exe
+
+run *inside that terminal*. It asks the terminal its name, its device
+attributes and its size, and writes what came back to `passthru.txt` in the
+current directory, because every probe clears the screen and a report printed
+as it went would be wiped by the next one. The two lines a row is made of are
+
+    device attributes -- what the terminal says it is
+      CSI ? 61;1;6;7;21;22;23;24;28;32;42;52 c
+    xtversion -- does the terminal name itself?
+      CSI > 0 q   no reply (but it answered the fence)
+
+Put those bytes in the row, change its `seen` from `DOC` to `HERE`, and run
+the suite. If the row's expected backend or depth no longer holds, that is a
+finding about rv in that terminal, which is the whole point.
+
+Done this way on 15 November for the Windows console host, launched as
+`conhost.exe cmd /c passthru.exe`: the reply above, no answer to XTVERSION,
+and no answer to the pixel-size query either -- `CSI 14t` and `CSI 16t` both
+silent, `CSI 18t` answering 120 x 30 cells. That is the row already in the
+table, byte for byte, which is one row confirmed and no new information.
+
+Alacritty was the next one tried and was not captured. Its portable build was
+downloaded and the session that downloaded it was not permitted to run an
+executable it had just fetched, which is a reasonable thing to refuse an
+unattended program. So that row is still recalled. It is the most useful one
+to do next: it answers no XTVERSION, draws no pixels, and is the terminal the
+`TERM=alacritty` change was made for on the strength of its documentation.
+
+
 Three things the table cannot say, each a limit rather than an oversight:
 
 - **Whether Sixel is drawn.** "sixel" means rv would send it because the reply

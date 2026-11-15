@@ -192,8 +192,9 @@ is the intended route rather than a gap: `:h shell`.
   served to them as memory, so what is new is forty lines in `plat_win.c`.
   Checked through real `ogr2ogr` and `gdal_translate` pipes and by
   `exitcheck.ps1` through `cmd`. The keyboard-behind-a-pipe path (`CONIN$`)
-  has one photograph in WezTerm behind it and no machine check; nobody has
-  tried it in Windows Terminal or mintty.
+  has a photograph in WezTerm and one in mintty behind it and no machine
+  check; nobody has tried it in Windows Terminal, where the tool that
+  photographs cannot post keys.
 - **`--print crs`, `extent`, `region`.** A day old. Checked against `cs2cs`
   and `gdalwarp` once each, by hand; the shapes are held by `exitcheck.ps1`.
 - **The terminal table's recalled rows.** Eighteen terminals whose replies
