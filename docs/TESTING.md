@@ -3039,8 +3039,25 @@ of any kind. That measured the mutations rather than the reader:
 beginning `cc cc 00 ff` and reads fields at fixed offsets from each, and
 random bytes in 635 MB almost never land on one.
 
-The third finds the pages the way the reader does and writes over the fields
-it relies on. Its result is recorded with the commit that ran it.
+The third, `tools\fuzzgdb.py`, finds the pages the way the reader does --
+7,596 of them in this file -- and writes over the fields it relies on: the
+symbol id, the two sizes, the row count, the type code, the compression word,
+the sentinel, the start of the payload, the page magic itself, the header's
+channel capacity, and one field on fifty pages at once.
+
+200 mutants, 400 runs, nineteen minutes. No crash, no hang, the slowest 4.4
+seconds. This time it reached something: 38 of the mutants that opened said
+something different about the file than the undamaged one does, and 14 runs
+were refused, by two sentences -- "the header declares no channel capacity"
+and "the x and y channels hold no positions at all".
+
+That is a weaker result than the other three readers have and it should be
+read as one. Two distinct refusals against TIFF's 111. Most single-page
+damage changed nothing visible, which is what the design predicts -- one
+block of one channel of one line among 7,596, usually not the channel being
+shown -- but it also means **a damaged block is dropped and nothing says
+so**. Whether `:info` ought to count blocks it could not use is a question
+this raised and did not answer.
 
 ### Not established
 

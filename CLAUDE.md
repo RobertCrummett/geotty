@@ -215,10 +215,13 @@ is the intended route rather than a gap: `:h shell`.
 4. A delimited-text file's columns cannot be chosen by hand.
 5. The caret sits on a double-width character rather than after it.
 6. `--cmd` is one undo step per option, not per command; not in the manual.
-7. **TIFF, ERS, `.gdb` and `.grd` have never been fuzzed.** The reason given
-   was that nothing in reach writes one. `gdal_translate` is on this
-   machine's PATH now (`C:\programs\gmt6\bin`), so the reason has gone and
-   the work has not been done.
+7. **A damaged block in a Geosoft database is dropped and nothing says
+   so.** TIFF, ERS, `.grd` and `.gdb` were fuzzed on 15 November --
+   13,150 runs, no crash, no hang (`tools\fuzz.py`, `tools\fuzzgdb.py`) --
+   and this is what the database run left open: single-page damage usually
+   changes nothing visible, by design, and `:info` does not count the
+   blocks it could not use. The database is also the least fuzzed of the
+   four, two distinct refusals against TIFF's 111.
 8. A line or polygon layer cannot come down a pipe: `ogr2ogr -f CSV` writes
    points as two columns and everything else as WKT, which rv does not read.
    Those go by way of a shapefile. A WKT column reader would close it.
