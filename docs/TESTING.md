@@ -2938,6 +2938,113 @@ base level to draw a zoomed-out view when there is nothing coarser to sample,
 so the cost scales with the file rather than with the window -- which is why
 the viewer says so at startup rather than letting it look like a mystery.
 
+## Pipes, other programs, and the shells between them
+
+Added 15 November 2026 with standard input and `--print crs`, `extent` and
+`region`. What follows is what was tried, with what, and what was not.
+
+### What was run against the real programs
+
+GDAL 3 and PROJ from `C:\programs\gmt6\bin`, in Git Bash unless it says
+otherwise.
+
+| pipeline | result |
+|---|---|
+| `ogr2ogr -f CSV -lco GEOMETRY=AS_XY /vsistdout/ st.gpkg \| rv --print info -` | 168 readings, `x=Longitude_NAD83 y=Latitude_NAD83` -- a GeoPackage, which rv does not read |
+| `gdal_translate -q -of GTiff tile.tif /vsistdout/ \| rv --print crs --print extent -` | `EPSG:3857` and the extent the file itself gives, to every digit |
+| `rv --zoom 1 --print position f \| cs2cs $(rv --print crs f) EPSG:4326` | `28d2'37.118"S 148d2'31.605"E`, against rv's own `28.04364S 148.04211E` |
+| the same on `22103_mag_a1.gdb`, whose system is named in words | `37d44'59.535"N 117d40'49.276"W`, against `37.74987N 117.68035W` |
+| `gdalwarp -te $(rv --print region box.rv) AZ_SE_ternary.tif crop.tif` | asked for `600000 3550000 650000 3600000`; `rv --print extent crop.tif` says exactly that, 1000 x 1000 |
+| `vim -es -c "r !rv --print crs --print extent survey.rvr"` | both lines in the buffer |
+
+Each of those was run once, by hand. `examplecheck.py` runs rv's half of every
+pipeline the manual prints and `exitcheck.ps1` holds the shapes, but neither
+starts GDAL, PROJ or Vim, deliberately: they are companions this project does
+not require, and a check that needed them would be skipped on exactly the
+machines where nobody has looked. So the rows above are observations, not a
+regression suite, and a GDAL that changed what `/vsistdout/` writes would not
+turn anything red here.
+
+`gdalinfo` printed nothing at all in this shell, for any file, with exit
+status 0. Not investigated; `gdal_translate`, `gdalwarp` and `ogr2ogr` from
+the same directory all worked. It is why the extent comparison above is
+against rv reading the file rather than against `gdalinfo`.
+
+### Two photographs
+
+Both in WezTerm, with `tools\shot.ps1`, keys posted to the window by handle.
+
+**The keyboard behind a pipe.** `type data\survey.csv | build\rv.exe -`, then
+`c`, `c`, `b` posted. The survey drew -- twenty-four flight lines -- in a
+colormap that is not the first one, with `colour scale off` on the status
+line. So all three keys arrived, from a process whose standard input was a
+pipe that had already been read to its end. That is `CONIN$`, and this is the
+only evidence for it: no check can put a keyboard behind a pipe. Not tried in
+Windows Terminal or in mintty.
+
+**rv started from Vim.** `vim -u NONE -S run.vim data\survey.csv` where
+`run.vim` is the one line `!build\rv.exe %`, Vim 9.1, then `c` and `b`
+posted. The same picture, the tab titled `!(build\rv.exe data\survey.csv)`,
+and `colour scale off`. So `:!rv %` hands the terminal over and the keys
+reach the viewer.
+
+The first attempt at the second photograph showed Vim with an empty buffer
+and "1 of 2" in the title, which reads as `:!` not working. It was the
+command line: `+!build\rv.exe\ %` through `cmd /c` opened a file called `%`.
+The harness, not the program -- the eighth entry in that list.
+
+### Which shell passes what
+
+Measured with `gdal_translate ... /vsistdout/ | rv --print crs -`:
+
+| shell | a table of text | a raster |
+|---|---|---|
+| cmd | arrives | arrives |
+| Git Bash, `MSYS_NO_PATHCONV=1` | arrives | arrives |
+| PowerShell 7.6 | arrives | arrives |
+| Windows PowerShell 5.1 | arrives | **re-encoded**: the stream began `ef bb bf 49` |
+
+Windows PowerShell 5 decodes what one native program writes and encodes it
+again for the next. A table survives that, because the text reader drops a
+byte-order mark; a TIFF does not. rv recognises a TIFF behind a UTF-8 mark and
+names the shell, which is the one case it can see. With a different
+`$OutputEncoding` the damage takes another shape and is not recognised: the
+stream then begins `II` and fails inside the TIFF reader as a corrupt file.
+
+In Git Bash without `MSYS_NO_PATHCONV=1`, `/vsistdout/` is rewritten to
+`C:/Program Files/Git/vsistdout/` and GDAL fails to create it. `//vsistdout/`
+does not help: GDAL then writes nothing rv recognises.
+
+### What the example checker had not been doing
+
+It is in the commit and in `tools\examplecheck.py`, and belongs here because
+this file is where a tool's blind spots are recorded.
+
+- A single byte `0x01` stood where `\1` was meant, in the line that strips a
+  shell prompt from a README example. Invisible in an editor and in a diff.
+  Five README examples had never run; four of their printed answers were
+  wrong. `file tools\examplecheck.py` said `data`, which is the tell.
+- "Already run" was keyed on the command line, so an example printed once
+  without an answer hid the copy printed with one. The options topic said
+  `n=16384` for a selection the program measures as `n=8192`.
+- An answer ending in `...` was exempt from comparison whole. It is held to
+  everything before the dots now.
+
+148 examples run where 127 did. Sixteen print an answer that is compared,
+where nine did.
+
+### Not established
+
+- Whether a pipe of more than a few megabytes behaves. The bound is 1024 MB
+  and nothing larger than a 400 KB tile has been sent down one.
+- Whether `ogr2ogr` to CSV is a good route for anything but points. It is
+  not a route at all for lines and polygons, which come out as WKT.
+- Anything about Neovim. `:terminal rv file` is the obvious thing to try in
+  it and there is no Neovim on this machine.
+- The clipboard to Vim: `y` in a panel and `"+p` in Vim. Written in the
+  manual from how the clipboard works, not from having done it.
+
+
 ## Benchmarks
 
 ### On a GeoTIFF rather than on our own format
