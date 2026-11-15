@@ -12,6 +12,7 @@
 #
 #   tools\shot.ps1 -Command "build\termcheck.exe" -Wait 3
 #   tools\shot.ps1 -Command "build\rv.exe survey.rvr" -Terminal mintty
+#   tools\shot.ps1 -Command "build\rv.exe survey.rvr" -Terminal alacritty
 #   tools\shot.ps1 -Command "build\termcheck.exe" -Click "300,200"
 #   tools\shot.ps1 -Command "build\rv.exe survey.rvr --gfx sixel" -Keys ":q{ENTER}"
 #
@@ -88,7 +89,7 @@ param(
                                 # several separated by ";"
     [string[]]$TermConfig = @(), # KEY=VALUE settings for the terminal
                                  # itself, not for the program under test
-    [string]$Terminal = "wezterm"   # or "wt", or "mintty"
+    [string]$Terminal = "wezterm"   # or "wt", "mintty", "alacritty"
 )
 
 $ErrorActionPreference = "Stop"
@@ -297,8 +298,34 @@ if ($Terminal -eq "wezterm") {
     $bat += $Command
     Set-Content -Path $minttyBat -Encoding ASCII -Value $bat
     $wargs += @("-e", $minttyBat)
+} elseif ($Terminal -eq "alacritty") {
+    # Added 15 November with the terminal itself, which is the first one here
+    # that draws no pixels by any protocol and names itself by none: what rv
+    # shows in it is what rv shows anywhere it knows nothing.
+    #
+    # Matched by title, as Windows Terminal and mintty are.  Its window class
+    # is winit's and is literally "Window Class", shared with every other
+    # program built on that library.  dynamic_title is turned off or the
+    # title is replaced by cmd.exe's the moment the shell starts, and the
+    # window this script is polling for stops existing by that name.
+    $exe = "C:\Program Files\Alacritty\alacritty.exe"
+    if (-not (Test-Path $exe)) { throw "alacritty not found at $exe" }
+    $winclass = "Window Class"
+    $wintitle = $CLASS
+    if ($TermConfig.Count -gt 0) {
+        throw "-TermConfig is a WezTerm thing; alacritty takes -o instead"
+    }
+    $wargs = @("--title", $CLASS, "-o", "window.dynamic_title=false")
+    if ($Cols -gt 0 -and $Rows -gt 0) {
+        $wargs += @("-o", "window.dimensions.columns=$Cols",
+                    "-o", "window.dimensions.lines=$Rows")
+    } elseif ($Cols -gt 0 -or $Rows -gt 0) {
+        throw "-Cols and -Rows go together for alacritty"
+    }
+    $wargs += @("--working-directory", "`"$((Get-Location).Path)`"",
+                "-e", "cmd.exe", "/c", $Command)
 } else {
-    throw "-Terminal must be wezterm, wt or mintty"
+    throw "-Terminal must be wezterm, wt, mintty or alacritty"
 }
 
 # The terminal being launched sets its own identity; the one this script was

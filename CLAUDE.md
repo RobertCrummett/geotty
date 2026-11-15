@@ -108,8 +108,7 @@ a reason for a feature inside rv.
 **3. Documentation to Vim's standard.** Every key, command and option with an
 example that is run; a lesson a newcomer can do (`:h tutor`); a manual that
 can be walked rather than only read -- Enter follows the reference under the
-cursor and Ctrl-O comes back. What remains of that gap is searching inside a
-topic; `:h WORD` finds the topic and nothing finds the line.
+cursor, Ctrl-O comes back, and `/` finds a word in whatever panel is up.
 
 **4. Reach every kind of spatial data through other programs first.** A
 format rv does not read is one converter and a pipe away, and the manual
@@ -166,18 +165,18 @@ by `HISTORY.md`, which is this file's old middle and not new writing.
 
 ### What passes
 
-    build\tests.exe                492,681 checks, 0 failures
-    tools\exitcheck.ps1            98 checks
+    build\tests.exe                492,809 checks, 0 failures
+    tools\exitcheck.ps1            101 checks
     tools\examplecheck.py          148 examples
     tools\check.ps1                all 25 checks pass
-    tools\mutcheck.py              682 mutations in 116 files
+    tools\mutcheck.py              708 mutations in 122 files
     both compilers                 0 warnings
 
 ### What it reads, and on what
 
 Windows only; `platform/windows/` is the whole platform layer. WezTerm,
-Windows Terminal and mintty are the three terminals anything has been
-*photographed* in. What rv decides in two dozen others is a table that runs
+Windows Terminal, mintty and Alacritty are the four terminals anything has
+been *photographed* in. What rv decides in two dozen others is a table that runs
 (`test_terminal_table`), and `docs/TERMINALS.md` says which rows were
 captured and which were written from memory of a terminal's documentation.
 
@@ -198,7 +197,11 @@ is the intended route rather than a gap: `:h shell`.
 - **`--print crs`, `extent`, `region`.** A day old. Checked against `cs2cs`
   and `gdalwarp` once each, by hand; the shapes are held by `exitcheck.ps1`.
 - **The terminal table's recalled rows.** Eighteen terminals whose replies
-  nobody captured. The table is right about rv and unverified about them.
+  nobody captured -- Alacritty and kitty were captured on 15 November and
+  both were wrong in the recalled row about something. The table is right about rv and unverified about them.
+- **Searching inside a panel.** Hours old. Seventy-odd checks and sixteen
+  mutations, and one photograph in WezTerm. It looks along lines as they
+  are wrapped, so two words the window broke apart are not found together.
 - **Following a reference in the manual.** Hours old. Twenty-odd checks
   and eleven mutations behind it, and two photographs in WezTerm: Enter
   from the tutor reached `:h limits`, Ctrl-O came back to the line. The
@@ -225,10 +228,11 @@ is the intended route rather than a gap: `:h shell`.
 8. A line or polygon layer cannot come down a pipe: `ogr2ogr -f CSV` writes
    points as two columns and everything else as WKT, which rv does not read.
    Those go by way of a shapefile. A WKT column reader would close it.
-9. The help panels cannot search within a topic. Following a reference
-   was the other half of this and is done; `/` is not, and the panel's own
-   comment argues against it -- every key that does more is a key that can
-   surprise somebody -- so it wants deciding rather than assuming.
+9. `tools\shot.ps1 -Post` loses some letters on the way into WezTerm --
+   p, r, t, u and z at least -- so `:picture zoom` arrives as `:ice oom`.
+   Found photographing search; not explained. A posted word has to be
+   spelt from letters that arrive, and older photographs taken with
+   `-Post` are worth a second look.
 10. `--print info` is laid out for a person. A program wanting the pixel
     size or the band names still takes a paragraph apart.
 
@@ -571,7 +575,7 @@ The program keeps everything it does today, and:
   pipeline, and the manual shows the pipeline
 - every answer a script needs is one line it can use as an argument
 - the manual can be navigated from inside the viewer: a reference followed
-  (done), and a decision made about searching within a topic
+  and a word found (both done)
 - every user-visible thing is documented with an example, and a check keeps
   that true
 - the whole of `tools\check.ps1` passes, and each check has been shown to

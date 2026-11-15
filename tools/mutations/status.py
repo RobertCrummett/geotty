@@ -17,10 +17,11 @@ MUTATIONS = [
 
     ('the message hidden behind the line it answers',
      '''        if (a->status[0])
-            snprintf(out, (size_t)outsz, ":%s  %s", a->cmdline, a->status);
+            snprintf(out, (size_t)outsz, "%c%s  %s", lead, a->cmdline,
+                     a->status);
         else
-            snprintf(out, (size_t)outsz, ":%s", a->cmdline);''',
-     '''        snprintf(out, (size_t)outsz, ":%s", a->cmdline);'''),
+            snprintf(out, (size_t)outsz, "%c%s", lead, a->cmdline);''',
+     '''        snprintf(out, (size_t)outsz, "%c%s", lead, a->cmdline);'''),
 
     ('a line reported as a region',
      '''        if (a->mode == RV_MODE_LINE) line_status(a, out, outsz, cols);

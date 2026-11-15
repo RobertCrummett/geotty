@@ -420,6 +420,16 @@ typedef struct {
     } help_trail[8];
     int  nhelp_trail;
 
+    /* What / last looked for, so n and N can look again.
+     *
+       Kept across topics and across closing the panel, which a trail is
+       not: a word is something you are looking for, not somewhere you have
+       been, and following a reference to the next topic is exactly when n
+       is wanted there.  Thirty-two bytes because it is quoted back on the
+       status line, and a longer one is refused at the prompt rather than
+       cut -- half a pattern is a different pattern. */
+    char help_pat[32];
+
     /* Every status message, kept.  The status line shows one at a time and
        loses it on the next keystroke; a message you did not read is the one
        you most needed.  `nmsg` counts everything ever written, so the ring is
@@ -579,7 +589,7 @@ typedef struct {
     /* What `.` replays: the last action, its modifiers and its count. */
     int  rep_ch, rep_mods, rep_count;
     int  pending_op;     /* 'g', 'm' or '\'' awaiting a second key */
-    int  cmd_mode;       /* typing a : command                    */
+    int  cmd_mode;       /* 1 typing a : command, 2 a / search    */
     int  normal_depth;   /* :normal running keys, to stop a loop  */
     char cmdline[RV_CMDLEN];
     int  cmdlen;

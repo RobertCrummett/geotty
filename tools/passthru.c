@@ -632,6 +632,25 @@ static void throughput(void)
 
 /* ------------------------------------------------------------------ main */
 
+/* The report so far, to passthru.txt.
+ *
+ * Twice: once as soon as the terminal has said what it is, and again at the
+ * end.  It was once only at the end, and in Alacritty 0.17 on 15 November the
+ * end did not come -- seven minutes into the drawing section the program was
+ * still running and there was no file at all, so a run that had already
+ * learned the two lines a terminal's row is made of handed back nothing.
+ * The answers that cost four hundred milliseconds are now safe from the
+ * section that can cost for ever. */
+static int save_report(void)
+{
+    FILE *f = fopen("passthru.txt", "wb");
+
+    if (!f) return 0;
+    fwrite(g_report.data, 1, g_report.len, f);
+    fclose(f);
+    return 1;
+}
+
 int main(void)
 {
     static const char CSIQ[]  = "\x1b[c";
@@ -664,6 +683,7 @@ int main(void)
     device_attributes();
     xtversion();
     geometry();
+    save_report();
 
     say("");
     say("did it draw? -- an inline image usually moves the cursor, so we ask");
@@ -696,14 +716,7 @@ int main(void)
     rv_console_write(g_report.data, g_report.len);
     rv_console_restore();
 
-    {
-        FILE *f = fopen("passthru.txt", "wb");
-        if (f) {
-            fwrite(g_report.data, 1, g_report.len, f);
-            fclose(f);
-            printf("(also written to passthru.txt)\n");
-        }
-    }
+    if (save_report()) printf("(also written to passthru.txt)\n");
 
     rv_buf_free(&g_report);
     rv_buf_free(&g_in);

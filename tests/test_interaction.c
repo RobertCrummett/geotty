@@ -17757,6 +17757,221 @@ static void test_following_a_reference(void)
     remove(TMPFILE);
 }
 
+/* / finds a word in a panel, n the next, N the one before.
+ *
+ * Asked for from use: "often I am just looking for particular words rather
+ * than trying to read the entire help document."  :h WORD finds the topic;
+ * until this nothing found the line.
+ *
+ * What is expected is counted here, by a loop that shares nothing with the
+ * one in app.c, because the manual is rewrapped to the window and "the third
+ * of seven" is a fact about one width.  The parts that are easy to get
+ * nearly right: starting after the cursor rather than on it, going round
+ * the end, the count, and a capital meaning capitals. */
+static int panel_hits(const rv_app *a, const char *pat, int fold, int want,
+                      int *at_line, int *at_col)
+{
+    int i, n = (int)strlen(pat), total = 0;
+
+    for (i = 0; i < a->help_lines; i++) {
+        int         len = 0, k, j;
+        const char *p = help_line(a, i, &len);
+
+        for (k = 0; p && k + n <= len; k++) {
+            for (j = 0; j < n; j++) {
+                int x = (unsigned char)p[k + j];
+
+                if (fold && x >= 'A' && x <= 'Z') x += 32;
+                if (x != (unsigned char)pat[j]) break;
+            }
+            if (j < n) continue;
+            total++;
+            if (total == want) { *at_line = i; *at_col = k; }
+        }
+    }
+    return total;
+}
+
+static void test_search_in_a_panel(void)
+{
+    rv_app a;
+    int    total, l1 = -1, c1 = 0, l2 = -1, c2 = 0, ll = -1, lc = 0;
+    int    hist, len = 0;
+    char   want[64];
+    const char *p;
+
+    rv_test_group("searching inside a panel");
+
+    write_ramp(TMPFILE, 32, 32);
+    if (open_app(&a) != 0) return;
+
+    CHECK(rv_app_command(&a, "h tutor") == 0);
+    total = panel_hits(&a, "picture", 1, 1, &l1, &c1);
+    panel_hits(&a, "picture", 1, 2, &l2, &c2);
+    panel_hits(&a, "picture", 1, total, &ll, &lc);
+    /* The word has to be there several times, or what follows is a test of
+       a search that went nowhere. */
+    CHECK(total >= 3);
+    if (total < 3) { rv_app_close(&a); return; }
+
+    /* The first one, from the top; the prompt is gone and the panel is not. */
+    hist = a.hist_n;
+    keys(&a, "/picture\r");
+    CHECK(a.cmd_mode == 0);
+    CHECK(a.panel == RV_PANEL_HELP);
+    CHECK(strcmp(panel_topic(&a), "tutor") == 0);
+    CHECK(a.help_cur == l1);
+    CHECK(a.help_col == c1);
+    snprintf(want, sizeof want, "/picture  1 of %d", total);
+    if (strcmp(a.status, want) != 0)
+        printf("  said \"%s\", wanted \"%s\"\n", a.status, want);
+    CHECK(strcmp(a.status, want) == 0);
+    /* On the screen, not merely recorded. */
+    CHECK(a.help_cur >= a.help_top);
+    CHECK(a.help_cur < a.help_top + a.term.rows - 1);
+    /* It was looked for, not run: a line handed to the command interpreter
+       is kept in its history, and this one is not a command. */
+    CHECK(a.hist_n == hist);
+
+    /* n is the one after the cursor, not the one under it. */
+    keys(&a, "n");
+    CHECK(a.help_cur == l2 && a.help_col == c2);
+    snprintf(want, sizeof want, "/picture  2 of %d", total);
+    CHECK(strcmp(a.status, want) == 0);
+
+    /* N goes back, and from the first it goes round to the last and says
+       that it did. */
+    keys(&a, "N");
+    CHECK(a.help_cur == l1 && a.help_col == c1);
+    CHECK(strstr(a.status, "again") == NULL);
+    keys(&a, "N");
+    CHECK(a.help_cur == ll && a.help_col == lc);
+    CHECK(strstr(a.status, "from the end again") != NULL);
+    snprintf(want, sizeof want, "/picture  %d of %d", total, total);
+    CHECK(strncmp(a.status, want, strlen(want)) == 0);
+    CHECK(a.help_cur >= a.help_top);
+    CHECK(a.help_cur < a.help_top + a.term.rows - 1);
+    /* N from there is the one before it -- the nearest behind the cursor,
+       with others further behind to be mistaken for it. */
+    {
+        int pl = -1, pc = 0;
+
+        panel_hits(&a, "picture", 1, total - 1, &pl, &pc);
+        keys(&a, "N");
+        CHECK(a.help_cur == pl && a.help_col == pc);
+        keys(&a, "n");
+        CHECK(a.help_cur == ll && a.help_col == lc);
+    }
+    keys(&a, "n");
+    CHECK(a.help_cur == l1 && a.help_col == c1);
+    CHECK(strstr(a.status, "from the top again") != NULL);
+
+    /* An empty line is the last word again. */
+    keys(&a, "/\r");
+    CHECK(a.help_cur == l2 && a.help_col == c2);
+    /* And Up at the prompt gives the word back to be edited. */
+    keys(&a, "/");
+    CHECK(a.cmd_mode == 2);
+    keys(&a, "\x1b[A");
+    CHECK(strcmp(a.cmdline, "picture") == 0);
+    keys(&a, "\r");
+    CHECK(a.cmd_mode == 0);
+
+    /* The prompt shows what it is: a slash, not a colon. */
+    keys(&a, "/zo");
+    status_text(&a, want, (int)sizeof want, 0, 80);
+    CHECK(strcmp(want, "/zo") == 0);
+    /* Backspace off the empty line leaves, and the word is still kept. */
+    keys(&a, "\x7f\x7f\x7f");
+    CHECK(a.cmd_mode == 0);
+    CHECK(strcmp(a.help_pat, "picture") == 0);
+
+    /* All lower case finds either; one capital means capitals. */
+    a.help_cur = 0; a.help_col = 0;
+    keys(&a, "/ctrl-o\r");
+    p = help_line(&a, a.help_cur, &len);
+    CHECK(p && a.help_col + 6 <= len &&
+          memcmp(p + a.help_col, "Ctrl-O", 6) == 0);
+    a.help_cur = 0; a.help_col = 0;
+    keys(&a, "/Enter\r");
+    p = help_line(&a, a.help_cur, &len);
+    CHECK(p && a.help_col + 5 <= len &&
+          memcmp(p + a.help_col, "Enter", 5) == 0);
+    {
+        int x = 0, y = 0;
+        int folded = panel_hits(&a, "the", 1, 1, &x, &y);
+        int exact  = panel_hits(&a, "The", 0, 1, &x, &y);
+
+        /* Both spellings are in the lesson, or this compares nothing. */
+        CHECK(exact > 0 && folded > exact);
+        a.help_cur = 0; a.help_col = 0;
+        keys(&a, "/The\r");
+        snprintf(want, sizeof want, "/The  1 of %d", exact);
+        CHECK(strcmp(a.status, want) == 0);
+        a.help_cur = 0; a.help_col = 0;
+        keys(&a, "/the\r");
+        snprintf(want, sizeof want, "/the  1 of %d", folded);
+        CHECK(strcmp(a.status, want) == 0);
+    }
+
+    /* A word that is not there: the cursor stays, and it says where else
+       to look -- which in the manual is every other topic. */
+    a.help_cur = l2; a.help_col = c2;
+    keys(&a, "/zzqqzz\r");
+    CHECK(a.help_cur == l2 && a.help_col == c2);
+    CHECK(strstr(a.status, "zzqqzz is not in this text") != NULL);
+    CHECK(strstr(a.status, ":h zzqqzz") != NULL);
+
+    /* A word that is there once, found from on top of it. */
+    {
+        int x = -1, y = 0;
+
+        CHECK(panel_hits(&a, "fig.png", 1, 1, &x, &y) == 1);
+        a.help_cur = 0; a.help_col = 0;
+        keys(&a, "/fig.png\r");
+        CHECK(a.help_cur == x && a.help_col == y);
+        CHECK(strcmp(a.status, "/fig.png  1 of 1") == 0);
+        keys(&a, "n");
+        CHECK(a.help_cur == x && a.help_col == y);
+        CHECK(strcmp(a.status, "/fig.png  the only one") == 0);
+    }
+
+    /* Longer than can be quoted back is refused, not cut. */
+    keys(&a, "/abcdefghijklmnopqrstuvwxyzabcdefghij\r");
+    CHECK(strstr(a.status, "at most 31") != NULL);
+    CHECK(strcmp(a.help_pat, "fig.png") == 0);
+    CHECK(a.cmd_mode == 0);
+
+    /* The word outlives the topic: following a reference is when n is
+       wanted in the next one. */
+    keys(&a, "/zoom\r");
+    CHECK(rv_app_command(&a, "h motion") == 0);
+    CHECK(strcmp(a.help_pat, "zoom") == 0);
+    total = panel_hits(&a, "zoom", 1, 1, &l1, &c1);
+    CHECK(total > 0);
+    a.help_cur = 0; a.help_col = 0;
+    keys(&a, "n");
+    CHECK(strcmp(panel_topic(&a), "motion") == 0);
+    if (l1 == 0 && c1 == 0) panel_hits(&a, "zoom", 1, 2, &l1, &c1);
+    CHECK(a.help_cur == l1 && a.help_col == c1);
+
+    /* Every panel, not only the manual -- and one that is not the manual
+       does not send anybody to :h for a word of a file's metadata. */
+    keys(&a, "q");
+    CHECK(rv_app_command(&a, "info") == 0);
+    CHECK(a.panel == RV_PANEL_HELP);
+    keys(&a, "/zzqqzz\r");
+    CHECK(strcmp(a.status, "zzqqzz is not in this text") == 0);
+
+    /* n before anything was ever looked for says what to press. */
+    a.help_pat[0] = 0;
+    a.status[0] = 0;
+    keys(&a, "n");
+    CHECK(strstr(a.status, "nothing to look for yet") != NULL);
+
+    rv_app_close(&a);
+}
+
 /* Every terminal this can be told apart from, in one table.
  *
  * The terminal is the hardest part of this program to get right and the
@@ -17829,6 +18044,16 @@ static void test_terminal_table(void)
         { "the Windows console host", HERE, "", "", "", 0,
           NULL, "\x1b[?61;1;6;7;21;22;23;24;28;32;42;52c",
           "quadrant", RV_COLOR_TRUE },
+        /* Alacritty 0.17.0, captured 15 November from an environment with
+           every other terminal's variables taken out first.  Two things the
+           recalled row below had not got: on Windows it sets
+           TERM=xterm-256color, not "alacritty", and the truecolour comes
+           from the COLORTERM it sets itself.  The reply is ConPTY's, and a
+           shorter one than the console host's -- no 1, no 21, no 52 -- so
+           the ConPTY it carries is not the system's. */
+        { "Alacritty on Windows", HERE, "xterm-256color", "truecolor", "", 0,
+          NULL, "\x1b[?61;6;7;22;23;24;28;32;42c",
+          "quadrant", RV_COLOR_TRUE },
 
         /* The trap the environment sets, and the reason WT_SESSION is read:
            Windows Terminal started from a WezTerm shell inherits
@@ -17862,12 +18087,28 @@ static void test_terminal_table(void)
         { "kitty", DOC, "xterm-kitty", "", "", 0,
           "\x1bP>|kitty(0.32.2)\x1b\\", "\x1b[?62;c",
           "quadrant", RV_COLOR_TRUE },
+        /* And kitty as it can actually be reached from this machine: 0.50.0
+           under WSL, with rv.exe started from the Linux shell inside it.
+           Captured 15 November.  The name is kitty's own and crossed two
+           pipes to get here; the attributes are not kitty's -- they are the
+           console's that WSL puts in front of a Windows program, a third
+           spelling of the same reply.  The environment is empty because
+           WSL hands a Windows program none of the Linux side's unless
+           WSLENV lists it, so the name is all there is to go on. */
+        { "kitty, in WSL, running rv.exe", HERE, "", "", "", 0,
+          "\x1bP>|kitty(0.50.0)\x1b\\",
+          "\x1b[?61;6;7;21;22;23;24;28;32;42c",
+          "quadrant", RV_COLOR_TRUE },
         { "Ghostty", DOC, "xterm-ghostty", "", "", 0,
           "\x1bP>|ghostty 1.0.1\x1b\\", "\x1b[?62;22c",
           "quadrant", RV_COLOR_TRUE },
-        /* Alacritty does not answer XTVERSION, so its TERM is the only
-           thing that says it is not a sixteen-colour terminal. */
-        { "Alacritty", DOC, "alacritty", "", "", 0,
+        /* Alacritty does not answer XTVERSION -- that much is captured, in
+           the row above -- so where COLORTERM has not crossed an ssh
+           connection its TERM is the only thing that says it is not a
+           sixteen-colour terminal.  "alacritty" is what it sets where it
+           has a terminfo entry to name, which is not Windows; still
+           recalled, like the reply. */
+        { "Alacritty, off Windows and over ssh", DOC, "alacritty", "", "", 0,
           NULL, "\x1b[?6c", "quadrant", RV_COLOR_TRUE },
         { "iTerm2", DOC, "xterm-256color", "", "", 0,
           "\x1bP>|iTerm2 3.5.0\x1b\\", "\x1b[?62;4c",
@@ -18011,7 +18252,7 @@ static void test_terminal_table(void)
     /* The table must keep the rows that were measured.  If somebody trims
        it to the ones that are convenient, the three supported terminals
        are the ones it can least afford to lose. */
-    CHECK(here >= 5);
+    CHECK(here >= 7);
     CHECK(sizeof T / sizeof T[0] >= 24);
 
     putenv_("TERM=");
@@ -20272,6 +20513,7 @@ void rv_tests_interaction(void)
     test_cell_does_not_divide();
     test_emitted_stream();
     test_following_a_reference();
+    test_search_in_a_panel();
     test_late_capability();
     test_modes();
     test_distribution();

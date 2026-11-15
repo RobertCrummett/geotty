@@ -202,6 +202,8 @@ introducer on the wire is what a terminal draws or does not.
 | Windows Terminal | captured | sixel | true |
 | mintty | captured | quadrant | true |
 | the Windows console host | captured | quadrant | true |
+| Alacritty on Windows | captured | quadrant | true |
+| kitty, in WSL, running `rv.exe` | captured | quadrant | true |
 | WezTerm, started from Windows Terminal | captured | iterm | true |
 | Windows Terminal, started from WezTerm | recalled | quadrant | true |
 | xterm | recalled | quadrant | 256 |
@@ -209,7 +211,7 @@ introducer on the wire is what a terminal draws or does not.
 | foot | recalled | sixel | true |
 | kitty | recalled | quadrant | true |
 | Ghostty | recalled | quadrant | true |
-| Alacritty | recalled | quadrant | true |
+| Alacritty, off Windows and over ssh | recalled | quadrant | true |
 | iTerm2 | recalled | sixel | true |
 | iTerm2 with Sixel not claimed | recalled | iterm | true |
 | Konsole | recalled | sixel | true |
@@ -259,12 +261,52 @@ and no answer to the pixel-size query either -- `CSI 14t` and `CSI 16t` both
 silent, `CSI 18t` answering 120 x 30 cells. That is the row already in the
 table, byte for byte, which is one row confirmed and no new information.
 
-Alacritty was the next one tried and was not captured. Its portable build was
-downloaded and the session that downloaded it was not permitted to run an
-executable it had just fetched, which is a reasonable thing to refuse an
-unattended program. So that row is still recalled. It is the most useful one
-to do next: it answers no XTVERSION, draws no pixels, and is the terminal the
-`TERM=alacritty` change was made for on the strength of its documentation.
+**Alacritty 0.17.0**, the same day, installed with `winget` and started with
+every other terminal's variables taken out of the environment first:
+
+    CSI ? 61;6;7;22;23;24;28;32;42 c
+    CSI > 0 q   no reply (but it answered the fence)
+    TERM=xterm-256color   COLORTERM=truecolor
+
+Three things the recalled row had not got. On Windows it sets
+`TERM=xterm-256color`, not `alacritty` -- there is no terminfo entry here for
+it to name -- so the `TERM=alacritty` rule is for the far end of an ssh
+connection and is still recalled. Its truecolour comes from a `COLORTERM` it
+sets itself. And the attributes, which are ConPTY's and answered in 0.0 ms,
+are shorter than the console host's: no 1, no 21, no 52, so the ConPTY it
+carries is its own and not the system's. `CSI 14t` answered 800 x 588 and
+`CSI 16t` did not answer. A photograph (`tools\shot.ps1 -Terminal alacritty`,
+new with this) shows the terrain tile drawn in quadrants in 24-bit colour with
+the scale bar and the status line in place, which is what the row says.
+
+It also found a fault in the instrument. `passthru.exe` did not finish in
+Alacritty: seven minutes into its drawing section it was still running, and
+because the report was written once, at the end, there was no file. It is
+written twice now, the first time as soon as the terminal has said what it is.
+What it was stuck on was not established -- the section sends megabytes of
+image data in three protocols, none of which this terminal draws.
+
+**kitty 0.50.0**, which has no Windows build. It was reached the one way this
+machine can: unpacked into a home directory under WSL, opened on WSLg, and
+`rv.exe` started from the Linux shell inside it.
+
+    CSI ? 61;6;7;21;22;23;24;28;32;42 c
+    CSI > 0 q   kitty(0.50.0)
+
+The name is kitty's and crossed both pipes. The attributes are not kitty's --
+its own end in an empty parameter, as the recalled row has them -- they are
+the console's that WSL puts in front of a Windows program, a third spelling of
+the same reply. The APC query got no answer and kitty's own log shows the
+iTerm2 images arriving and being refused as an OSC too long, so no pixel
+protocol reaches kitty by this route and quadrants is the right answer. Not
+photographed: the window belongs to WSLg's remote-desktop client and
+`shot.ps1` has no way to find it. The row with `TERM=xterm-kitty` stays
+recalled, because that is kitty with a Linux program in it, which rv is not.
+
+WSL passes a Windows program none of the Linux environment unless `WSLENV`
+lists it. That cuts both ways and is worth knowing before believing a capture:
+this one was first taken from a WezTerm shell, whose `WSLENV` carried
+`TERM_PROGRAM=WezTerm` straight through kitty and into rv.
 
 
 Three things the table cannot say, each a limit rather than an oversight:
@@ -273,7 +315,7 @@ Three things the table cannot say, each a limit rather than an oversight:
   claimed it. For the captured rows the claim is ConPTY's and is known to be
   right about the pipe. For the others it is the terminal's word.
 - **Anything about a terminal reached without ConPTY.** rv runs on Windows
-  only, so every row but the first five describes a terminal at the far end of
+  only, so every recalled row describes a terminal at the far end of
   an ssh connection into a Windows machine, with ConPTY still in the path on
   this side. What ConPTY does to another terminal's replies on the way back
   has been measured for three terminals and assumed for the rest.

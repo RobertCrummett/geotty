@@ -1435,10 +1435,15 @@ void status_text(rv_app *a, char *out, int outsz, int wait, int cols)
            list nobody could see was the half of completion worth having.
            Two spaces of gap, and clipped by the caller like everything
            else here. */
+        /* One line editor, two prompts: / in a panel is the same row and
+           the same keys, and differs in what Enter does with the line. */
+        char lead = a->cmd_mode == 2 ? '/' : ':';
+
         if (a->status[0])
-            snprintf(out, (size_t)outsz, ":%s  %s", a->cmdline, a->status);
+            snprintf(out, (size_t)outsz, "%c%s  %s", lead, a->cmdline,
+                     a->status);
         else
-            snprintf(out, (size_t)outsz, ":%s", a->cmdline);
+            snprintf(out, (size_t)outsz, "%c%s", lead, a->cmdline);
         return;
     }
     if (a->status[0]) {
@@ -2100,18 +2105,20 @@ static void draw_help(rv_app *a, rv_buf *out)
                "nothing to follow" on every line is worse than one that
                does not mention it.
              *
-               "hjkl" alone rather than "hjkl moves", because with Enter
-               in it the longer form ran to eighty-one columns at
-               (120/120) and the count is the part that gets clipped. */
+               The motion keys gave their place to / when search arrived.
+               Both would not fit: with Enter and / the line ran past
+               eighty columns at (120/120), and the count is the part that
+               gets clipped.  Of the two, hjkl is the one somebody tries
+               unprompted and / the one they would not know was there. */
             int manual = a->help_kind == RV_HELP_INDEX ||
                          a->help_kind == RV_HELP_TOPIC ||
                          a->help_kind == RV_HELP_SEARCH;
 
             snprintf(foot, sizeof foot,
-                     "  %shjkl%s, v selects, y copies, q closes  (%d/%d)",
+                     "  %s%s/ finds, v selects, y copies, q closes  (%d/%d)",
                      a->help_top + rows < a->help_lines ? "-- more --  "
                                                         : "",
-                     manual ? ", Enter follows" : " moves",
+                     manual ? "Enter follows, " : "hjkl moves, ",
                      a->help_cur + 1, a->help_lines);
         }
         if (max < 0) max = 0;

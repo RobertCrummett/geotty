@@ -505,6 +505,8 @@ report, a command about to be typed into a shell.
     h j k l         move; w b by word, 0 ^ $ along the line
     g G  H M L      the ends of the text, and of the window
     Ctrl-F Ctrl-B   a page; Ctrl-D Ctrl-U half of one
+    /WORD           find a word in this text; n the next, N the one before
+    Enter           go to the :h TOPIC the cursor is on; Ctrl-O comes back
     v               start selecting; V selects whole lines
     y               copy the selection, or this line if there is none
     Y               copy this whole line whatever the column

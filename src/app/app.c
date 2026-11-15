@@ -5480,6 +5480,32 @@ static void handle_cmdline(rv_app *a, const rv_input_event *ev)
             }
             return;
         }
+        /* A search borrows the editor and nothing that belongs to commands:
+           the history is of commands and Tab completes their names.  Up
+           gives back the last word looked for, which is the one piece of
+           history a search has. */
+        if (a->cmd_mode == 2) {
+            if (ev->ch == RV_K_UP && a->help_pat[0]) {
+                snprintf(a->cmdline, sizeof a->cmdline, "%s", a->help_pat);
+                a->cmdlen = (int)strlen(a->cmdline);
+            }
+            if (ev->ch != RV_K_ENTER) return;
+            a->cmd_mode = 0;
+            a->status[0] = 0;
+            /* An empty line looks for the last word again, as Vim's does. */
+            if (a->cmdlen >= (int)sizeof a->help_pat) {
+                status(a, "a search is at most %d characters",
+                       (int)sizeof a->help_pat - 1);
+            } else {
+                if (a->cmdlen > 0)
+                    snprintf(a->help_pat, sizeof a->help_pat, "%s",
+                             a->cmdline);
+                help_key(a, 'n', 0);
+            }
+            a->cmdlen = 0;
+            a->cmdline[0] = 0;
+            return;
+        }
         if (ev->ch == RV_K_UP || ev->ch == RV_K_DOWN) {
             if (!hist_walk(a, ev->ch == RV_K_UP ? -1 : 1) &&
                 ev->ch == RV_K_UP)
@@ -6173,9 +6199,121 @@ static void help_yank(rv_app *a)
  * Reading, moving and copying, and nothing else: a help screen that quietly
  * changed the colormap because you pressed c to scroll would be a poor way
  * to learn what c does.  The motions are vim's plain ones -- no operators,
- * no counts beyond a repeat, no search -- because what this is for is
- * reaching a line and taking it away, and every key that does more is a key
- * that can do something unexpected to the dataset behind the panel. */
+ * no counts beyond a repeat -- because what this is for is reaching a line
+ * and taking it away, and every key that does more is a key that can do
+ * something unexpected to the dataset behind the panel.
+ *
+ * This said "no search" until 15 November, on that argument, and the
+ * argument did not cover it: a search moves the cursor and touches nothing
+ * else, which is what every key here already does.  What it was really
+ * keeping out was a second line editor, and / borrows the `:` one. */
+
+/* Where `pat` starts on this line at or after `from`, or -1.
+ *
+ * `fold` is Vim's smartcase without the option: a pattern typed all in lower
+ * case finds either, and one capital in it means the capitals were meant.
+ * The manual is why -- "/g" should find the paragraph about G, and "/G"
+ * should find the key and not every "g" in "image".  ASCII only; the manual
+ * is ASCII, and folding a file's own accented metadata properly is a table
+ * this program does not otherwise need. */
+static int pat_on(const char *p, int len, int from, const char *pat,
+                  int fold)
+{
+    int n = (int)strlen(pat), k, j;
+
+    for (k = from < 0 ? 0 : from; k + n <= len; k++) {
+        for (j = 0; j < n; j++) {
+            unsigned char x = (unsigned char)p[k + j];
+
+            if (fold && x >= 'A' && x <= 'Z') x = (unsigned char)(x + 32);
+            if (x != (unsigned char)pat[j]) break;
+        }
+        if (j == n) return k;
+    }
+    return -1;
+}
+
+/* n and N: the next place the panel says it, or the one before.
+ *
+ * One pass over the text, noting as it goes the first match, the last, the
+ * nearest either side of the cursor, and how many there are.  Not a walk
+ * outward from the cursor through help_line, which is linear in the line
+ * number and would make a miss in a long panel quadratic; and one pass is
+ * what makes "3 of 7" free, which is the half of the answer that says
+ * whether to keep pressing n.
+ *
+ * It looks along lines as they are on the screen.  A phrase the fill broke
+ * across two lines is not found whole, and the manual says so (:h inspect):
+ * the remedy is the rarer of its words. */
+static void panel_find(rv_app *a, int dir)
+{
+    struct { int line, col, nth; } first, last, prev, next, hit;
+    const char *pat = a->help_pat;
+    const char *p = (const char *)a->help.data;
+    const char *end = p + a->help.len;
+    int cur = a->help_cur, col = col_on(a, a->help_cur);
+    int fold = 1, total = 0, line = 0, wrapped, i;
+
+    if (!pat[0]) {
+        status(a, "nothing to look for yet -- / then a word, then Enter");
+        return;
+    }
+    for (i = 0; pat[i]; i++)
+        if (pat[i] >= 'A' && pat[i] <= 'Z') fold = 0;
+
+    first.line = last.line = prev.line = next.line = -1;
+    first.col = last.col = prev.col = next.col = 0;
+    first.nth = last.nth = prev.nth = next.nth = 0;
+    while (p < end) {
+        const char *nl = memchr(p, '\n', (size_t)(end - p));
+        int         len = nl ? (int)(nl - p) : (int)(end - p);
+        int         k = -1;
+
+        while ((k = pat_on(p, len, k + 1, pat, fold)) >= 0) {
+            total++;
+            if (first.line < 0) {
+                first.line = line; first.col = k; first.nth = total;
+            }
+            last.line = line; last.col = k; last.nth = total;
+            if (line < cur || (line == cur && k < col)) {
+                prev.line = line; prev.col = k; prev.nth = total;
+            }
+            if (next.line < 0 && (line > cur || (line == cur && k > col))) {
+                next.line = line; next.col = k; next.nth = total;
+            }
+        }
+        line++;
+        if (!nl) break;
+        p = nl + 1;
+    }
+    if (total == 0) {
+        /* And where else to look, when there is somewhere: / is this text
+           and :h WORD is every topic, and somebody who has just missed with
+           one wants the other. */
+        if (a->help_kind == RV_HELP_INDEX || a->help_kind == RV_HELP_TOPIC ||
+            a->help_kind == RV_HELP_SEARCH)
+            status(a, "%s is not in this text   (:h %s looks in every topic)",
+                   pat, pat);
+        else
+            status(a, "%s is not in this text", pat);
+        return;
+    }
+    hit = dir > 0 ? next : prev;
+    wrapped = hit.line < 0;
+    if (wrapped) hit = dir > 0 ? first : last;
+
+    if (hit.line == cur && hit.col == col) {
+        /* Round the whole text and back to the same place. */
+        status(a, "/%s  the only one", pat);
+    } else {
+        status(a, "/%s  %d of %d%s", pat, hit.nth, total,
+               !wrapped ? "" : dir > 0 ? "  -- from the top again"
+                                       : "  -- from the end again");
+    }
+    a->help_cur = hit.line;
+    a->help_col = hit.col;
+}
+
 /* The topic a line of the manual points at, if it points at one.
  *
  * Two shapes.  Prose says ":h motion", after a space or an opening bracket,
@@ -6455,6 +6593,13 @@ static void help_key(rv_app *a, int ch, int mods)
        scrolled and the picture behind it has not moved, so the prompt costs
        the bottom row and nothing else.  See status_dirty in app.h. */
     case ':': enter_cmdline(a); a->count = 0; return;
+
+    /* The same row and the same editor, with a different Enter.  2 is what
+       says which; handle_cmdline comes back here with n when the line is
+       entered, so the first hit and every later one are the same code. */
+    case '/': enter_cmdline(a); a->cmd_mode = 2; a->count = 0; return;
+    case 'n': panel_find(a, 1);  break;
+    case 'N': panel_find(a, -1); break;
     default:  break;
     }
     a->count = 0;

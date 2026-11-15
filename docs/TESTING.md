@@ -3155,6 +3155,24 @@ could see drawn text would need the footer composed somewhere a test can call,
 which is one more name across the seam in `app/internal.h`, and that was not
 judged worth it for a line of advice.
 
+**Searching inside a panel.** Added later the same day, and the footer above
+changed with it: `/ finds` took the place of `hjkl` in the manual's and joined
+it in the others, because both would not fit in eighty columns. `--cmd
+"h tutor"` with `/come`, Enter and `n` posted, in WezTerm: the cursor block on
+the `c` of "comes back" in the tutor's last paragraph, and the bottom row
+reading `/come  the only one`. So the prompt, Enter and the redraw all work
+through a real terminal, and the row shows a slash.
+
+That photograph took four tries and the first three were the harness.
+`-Post "/zoom"` arrived as `/oom` and `-Post "/picture"` as `/ic`; so did
+`:picture zoom`, as `:ice oom`, with and without a panel and on the commit
+before search existed. `shot.ps1 -Post` loses p, r, t, u and z on the way into
+WezTerm -- at least those -- and delivers c, e, i, m, n, o and the
+punctuation. Why was not established. A word for a posted test has to be
+spelt from the letters that arrive, and anything photographed with `-Post`
+before this is worth a second look if its keys included the others. In
+Alacritty a posted character closed the window, so nothing is posted there.
+
 ### Which shell passes what
 
 Measured with `gdal_translate ... /vsistdout/ | rv --print crs -`:
