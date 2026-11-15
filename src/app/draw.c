@@ -904,6 +904,9 @@ void render_help(rv_app *a)
         rv_help_render_index(&raw, 1);
     }
 
+    /* Every panel passes through here, and three of them -- :info, :ls,
+       :layers -- are made of what files say about themselves. */
+    rv_text_scrub((char *)raw.data, raw.len);
     a->help.len = 0;
     wrap_into(&a->help, (const char *)raw.data, raw.len, width);
     rv_buf_free(&raw);

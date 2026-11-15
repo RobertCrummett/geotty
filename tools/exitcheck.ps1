@@ -569,6 +569,76 @@ Piped "GTiff FILE out.tif" "advice for a pipe does not name the dash as a file" 
 # the keyboard is found behind the pipe, a screen behind a redirect is not.
 Piped "nowhere to draw" "a piped dataset still needs somewhere to draw" "type $Data" "-"
 
+# A file is not trusted with the terminal.
+#
+# A refusal quotes the file it refuses and an answer names its bands, and
+# both go to streams that are as often a terminal as a pipe.  A header whose
+# cell type is `Sig`, ESC [ 2 J, ESC ] 0 ; owned, BEL, `ned` used to be
+# refused with a message that cleared the screen and retitled the window.
+# The suite holds the three ways out it can reach; these are the two in
+# main.c, which only a real process has.
+Write-Host ""
+Write-Host "a file is not trusted with the terminal"
+$esc  = [char]27
+$bel  = [char]7
+$evil = Join-Path $env:TEMP "rv-exitcheck-evil.ers"
+$evilData = Join-Path $env:TEMP "rv-exitcheck-evil"
+function ErsHeader([string]$cellType, [string]$bandName) {
+    $t  = "DatasetHeader Begin`n`tVersion`t`t= `"5.5`"`n`tDataSetType`t= ERStorage`n"
+    $t += "`tDataType`t= Raster`n`tByteOrder`t= LSBFirst`n`tRasterInfo Begin`n"
+    $t += "`t`tCellType`t= $cellType`n`t`tNrOfLines`t= 4`n`t`tNrOfCellsPerLine = 4`n"
+    $t += "`t`tNrOfBands`t= 2`n"
+    $t += "`t`tBandId Begin`n`t`t`tValue`t`t= `"$bandName`"`n`t`tBandId End`n"
+    $t += "`t`tBandId Begin`n`t`t`tValue`t`t= `"Thorium`"`n`t`tBandId End`n"
+    $t += "`tRasterInfo End`nDatasetHeader End`n"
+    [System.IO.File]::WriteAllBytes($evil, [System.Text.Encoding]::GetEncoding(28591).GetBytes($t))
+    [System.IO.File]::WriteAllBytes($evilData, (New-Object byte[] 32))
+}
+function Raw([string[]]$rvArgs) {
+    # The bytes rv wrote, both streams, with nothing reformatting them: the
+    # question is whether one particular byte is among them.
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = (Resolve-Path $Rv).Path
+    $psi.Arguments = ($rvArgs | ForEach-Object { '"' + $_ + '"' }) -join ' '
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.UseShellExecute = $false
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $o = $p.StandardOutput.ReadToEnd()
+    $e = $p.StandardError.ReadToEnd()
+    $p.WaitForExit()
+    $o + $e
+}
+function Clean($why, [string]$mustSay, [string[]]$rvArgs) {
+    $script:ran++
+    # rv folds a long message to the window, and where it folds is not what
+    # is being asked.  The first run of this failed on a message that was
+    # perfectly clean and broke between "CellType" and what followed it.
+    $said = (Raw $rvArgs) -replace "\s+", " "
+    if ($said.IndexOf($esc) -ge 0 -or $said.IndexOf($bel) -ge 0) {
+        Write-Host ("  FAIL  {0}" -f $why) -ForegroundColor Red
+        Write-Host "        an escape or a bell from the file reached the output"
+        $script:fails++
+    } elseif ($said -notmatch $mustSay) {
+        # Clean because it said nothing would pass a check that only looked
+        # for the byte.  The words around the hole have to be there.
+        Write-Host ("  FAIL  {0}" -f $why) -ForegroundColor Red
+        Write-Host ("        clean, but it does not say {0}: {1}" -f $mustSay, $said.Trim())
+        $script:fails++
+    } else {
+        Write-Host ("  ok    {0}" -f $why)
+    }
+}
+ErsHeader "Sig$esc[2J$esc]0;owned${bel}ned" "Potassium"
+Clean "a refusal quoting the file's own bytes" "CellType Sig\?\[2J\?\]0;owned\?ned" `
+      @("--print", "info", $evil)
+ErsHeader "Unsigned8BitInteger" "K$esc[2J$esc]0;owned${bel}40"
+Clean "an answer naming a band the file named" "K\?\[2J\?\]0;owned\?40" `
+      @("--print", "info", $evil)
+Clean "and the readout line with it" "evil" `
+      @("--print", "status", $evil)
+Remove-Item $evil, $evilData -Force -ErrorAction SilentlyContinue
+
 Write-Host ""
 if ($fails -gt 0) {
     Write-Host ("$fails of $ran checks wrong") -ForegroundColor Red

@@ -2938,6 +2938,116 @@ base level to draw a zoomed-out view when there is nothing coarser to sample,
 so the cost scales with the file rather than with the window -- which is why
 the viewer says so at startup rather than letting it look like a mystery.
 
+## Damaged TIFF, ERS and GRD files, at last
+
+On 7 September `.rvr`, `.shp` and `.csv` were fed 240 damaged files and the
+other four readers were not, "because nothing in the tree writes one to
+corrupt and `gdal_translate` is not on this machine's PATH". It is now, so
+on 15 November they were.
+
+**Seeds.** Thirteen GeoTIFFs made by `gdal_translate` from one 200x200
+window of `terrain_tile_z9.tif`: stripped, tiled at 64, Deflate with and
+without the horizontal predictor, LZW likewise, PackBits, BigTIFF, Float32
+with the floating-point predictor, Int16, Float64, big-endian, and one with
+two levels of overviews from `gdaladdo`. Two ERS pairs, 16-bit and Float32.
+Two Geosoft grids as delivered, 695 KB and 3.3 MB. All seventeen open.
+
+**Damage.** Nine kinds, chosen at random: truncation anywhere; truncation
+inside the first two kilobytes; one to five bit flips in the first kilobyte;
+up to twelve random bytes anywhere; a 2-, 4- or 8-byte field in the first two
+kilobytes set to 0, 1, 0xff, 0xffff, 0x7fffffff, 0x80000000, 0xffffffff,
+or the file's own length give or take one (twice as likely as the others,
+because that is where the counts, offsets and dimensions are); the same
+anywhere in the file; a run of up to 4 KB zeroed; and a run of up to 2 KB
+duplicated in place. For an ERS pair one half is damaged and the other left
+whole, half the time each, so the reader gets past whichever is sound.
+
+**Asked.** Three questions of every mutant: `--print info`; `--zoom 1 --print
+value --print status`, which reads a tile; and `--render` at 200x150, which
+reads all of them. A reader may refuse, which is exit 1, or open, which is 0.
+It may not crash, hang for thirty seconds, or exit with anything else.
+
+| reader | runs | opened | refused | distinct refusals |
+|---|---|---|---|---|
+| TIFF / GeoTIFF | 9,750 | 7,167 | 2,583 | 111 |
+| ERS | 1,500 | 1,059 | 441 | 15 |
+| Geosoft GRD | 1,500 | 993 | 507 | 97 |
+
+12,750 runs. No crash, no hang, no other exit status, and nothing took five
+seconds. The last column is the one that says the runs reached anything: a
+fuzzer whose every mutant is refused by the same sentence has tested one
+`if`. The commonest TIFF refusal accounts for 285 of 2,583.
+
+That it reached anything was checked before the number was believed, because
+"0 bad" from a new instrument is the result this project has learned to
+distrust. The first run printed only the count. The second printed the
+histogram above, and it is the reason the Geosoft database is not in the
+table -- see below.
+
+### What it found: a file could drive the terminal
+
+Not a crash. One ERS refusal came back with bytes of the damaged header in it:
+`CellType Signed16B<garbage> is not one of: ...`. A reader that quotes what it
+refuses is doing the right thing, and the quote is the file's bytes.
+
+So a header was written on purpose with `CellType = Sig`, `ESC [ 2 J`, `ESC ]
+0 ; owned`, `BEL`, `ned`. rv refused it, correctly, with a message that cleared
+the screen and set the window title on its way to standard error. The same was
+true of a band name in `--print info`, of the `:info` panel, and of any status
+message naming something out of a file.
+
+`rv_text_scrub` turns every control byte into `?` -- C0 except newline and
+tab, DEL, and C1 as UTF-8 spells it, since U+009B is CSI to a terminal reading
+UTF-8. It is applied where text leaves the program rather than where it
+enters: there are seven readers with a dozen fields each, and four ways out
+-- the error stream, `--print`, the status message and the panels. The reader
+still hands back the name the file gives, bytes and all, and a test asserts
+that, because a reader that edits what it reads is a second place for the
+truth to go missing.
+
+There were five ways out for an hour. The readout line was scrubbed too, on
+the argument that it names the band being shown, and the mutation that removed
+that scrub survived. It was right to: the readout says `b1/2` and never a
+band's name, so nothing out of a file's contents reaches that line. The scrub
+was taken out rather than kept as a precaution nobody could show working.
+
+Eleven mutations in four files, ten caught and that one deleted. The six in
+`scrub.py` run in two directions on purpose -- three let something through,
+three eat something that is not a control -- because a scrub that also took an
+accent out of a survey's name would be a defect this project has had before.
+
+### The Geosoft database, which was fuzzed twice and tested once
+
+The first attempt made 250 mutants of the first three megabytes of
+`22103_mag_a1.gdb`, and all 750 runs were refused -- 249 of the 250 mutants
+with one sentence, "a Geosoft database with no channel data in it", and the
+other as too short to be one. A truncated database is refused before anything
+else is looked at. Two `if`s, 750 times.
+
+The second copied all 635 MB and wrote random bytes into the first four
+megabytes of the copy, in place. All 240 runs opened, exit 0, with no refusal
+of any kind. That measured the mutations rather than the reader:
+`docs/GDB.md` says the reader walks no index, it scans the file for pages
+beginning `cc cc 00 ff` and reads fields at fixed offsets from each, and
+random bytes in 635 MB almost never land on one.
+
+The third finds the pages the way the reader does and writes over the fields
+it relies on. Its result is recorded with the commit that ran it.
+
+### Not established
+
+- **Anything about a TIFF rv did not get from GDAL.** Every seed is GDAL's
+  idea of a TIFF. Files from Geosoft, ER Mapper or a scanner arrange their
+  directories differently, and none was mutated.
+- **JPEG-in-TIFF, tiled Float64 with overviews, multi-band planar.** Not
+  among the seeds.
+- **Slow rather than wrong.** The bar was thirty seconds. A mutant that made a
+  reader allocate a gigabyte and succeed would have passed.
+- **The scrub against a terminal.** It is asserted byte for byte and has not
+  been photographed. That a terminal does nothing with `?[2J` is not in doubt;
+  that no fifth way out exists is argued from reading the code.
+
+
 ## Pipes, other programs, and the shells between them
 
 Added 15 November 2026 with standard input and `--print crs`, `extent` and

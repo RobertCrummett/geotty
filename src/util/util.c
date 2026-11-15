@@ -183,6 +183,23 @@ void rv_utf8_copy(char *out, size_t outsz, const char *s, size_t n)
     out[n] = 0;
 }
 
+void rv_text_scrub(char *s, size_t n)
+{
+    unsigned char *p = (unsigned char *)s;
+    size_t i;
+
+    for (i = 0; i < n; i++) {
+        if ((p[i] < 0x20 && p[i] != '\n' && p[i] != '\t') || p[i] == 0x7f) {
+            p[i] = '?';
+        } else if (p[i] == 0xc2 && i + 1 < n &&
+                   p[i + 1] >= 0x80 && p[i + 1] <= 0x9f) {
+            p[i] = '?';
+            p[i + 1] = '?';
+            i++;
+        }
+    }
+}
+
 void rv_utf8_copy_str(char *out, size_t outsz, const char *s)
 {
     rv_utf8_copy(out, outsz, s, s ? strlen(s) : 0);

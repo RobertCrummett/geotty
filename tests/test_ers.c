@@ -20,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "app/app.h"
 #include "data/ers.h"
 #include "data/raster.h"
 #include "geo/geo.h"
@@ -854,8 +855,134 @@ static void test_ers_detection(void)
     }
 }
 
+/* A file is not trusted with the terminal.
+ *
+ * Everything a dataset says about itself is shown somewhere: a band's name
+ * in :info and on the status line, a cell type in the refusal that says it
+ * is not one.  Fuzzing the reader printed a damaged header's bytes into its
+ * own complaint, and a header written on purpose -- CellType = Sig, ESC [ 2
+ * J, ESC ] 0 ; owned, BEL, ned -- was refused with a message that cleared
+ * the screen and retitled the window on its way to saying so.
+ *
+ * The reader is not what is fixed, and that is asserted here too: it hands
+ * back the name the file gives, bytes and all, because a reader that edits
+ * what it reads is a second place for the truth to go missing.  What is
+ * checked is each of the ways out of the program that this suite can reach
+ * -- the panel, the readout, the status message.  The two in main.c, the
+ * error stream and --print, are held by tools\exitcheck.ps1. */
+static int has_control(const void *data, size_t n)
+{
+    const unsigned char *p = data;
+    size_t i;
+
+    for (i = 0; i < n; i++)
+        if ((p[i] < 0x20 && p[i] != '\n' && p[i] != '\t') || p[i] == 0x7f)
+            return 1;
+    return 0;
+}
+
+static void test_ers_is_not_trusted_with_the_terminal(void)
+{
+    static const char ESC_NAME[] = "K\x1b[2J\x1b]0;owned\x07" "40";
+    rv_app_config cfg;
+    rv_app        a;
+    rv_buf        out;
+    rv_raster    *r;
+    char          err[512] = {0};
+
+    rv_test_group("ers: a file is not trusted with the terminal");
+
+    /* A band whose name is an escape sequence, in a file that opens. */
+    put_header(HDRF, NULL, "IEEE4ByteReal", 6, 4, 2, "LSBFirst",
+               "\t\tBandId Begin\n\t\t\tValue\t\t= \"K\x1b[2J\x1b]0;owned\x07"
+               "40\"\n\t\tBandId End\n"
+               "\t\tBandId Begin\n\t\t\tValue\t\t= \"Thorium\"\n"
+               "\t\tBandId End\n");
+    put_data(BASE, "IEEE4ByteReal", 0, 6, 4, 2, 0);
+
+    /* The reader says what the file says.  If this fails the test below
+       proves nothing: there would be no escape left for a sink to remove. */
+    r = rv_raster_open(HDRF, err, sizeof err);
+    if (!r) { printf("  %s\n", err); CHECK(0); clean(); return; }
+    CHECK(rv_raster_band_name(r, 0) != NULL &&
+          strcmp(rv_raster_band_name(r, 0), ESC_NAME) == 0);
+    rv_raster_close(r);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.path = HDRF;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+        printf("  %s\n", err);
+        CHECK(0);
+        clean();
+        return;
+    }
+    memset(&out, 0, sizeof out);
+
+    /* The panel: the name is there, with a hole where the escape was. */
+    CHECK(rv_app_command(&a, "info") == 0);
+    CHECK(a.help.len > 0);
+    CHECK(!has_control(a.help.data, a.help.len));
+    {
+        rv_buf t;
+
+        memset(&t, 0, sizeof t);
+        rv_buf_append(&t, a.help.data, a.help.len);
+        rv_buf_append(&t, "", 1);
+        CHECK(strstr((const char *)t.data, "K?[2J?]0;owned?40") != NULL);
+        CHECK(strstr((const char *)t.data, "Thorium") != NULL);
+        rv_buf_free(&t);
+    }
+    rv_app_command(&a, "normal q");
+
+    /* The readout line, which names the band being shown. */
+    CHECK(rv_app_print(&a, "status", &out) == 0);
+    CHECK(out.len > 0);
+    CHECK(!has_control(out.data, out.len));
+    rv_buf_clear(&out);
+
+    /* A message about the band: asking for one by a name it does not have
+       lists the ones it does. */
+    a.status[0] = 0;
+    (void)rv_app_command(&a, "band nosuchband");
+    CHECK(a.status[0] != 0);
+    CHECK(!has_control(a.status, strlen(a.status)));
+    a.status[0] = 0;
+    (void)rv_app_command(&a, "band next");
+    (void)rv_app_command(&a, "band prev");
+    CHECK(!has_control(a.status, strlen(a.status)));
+
+    rv_buf_free(&out);
+    rv_app_close(&a);
+
+    /* And a file that is refused, opened from inside the viewer, which is
+       where a refusal lands on the status line rather than on stderr. */
+    put_header(HDRF, NULL, "IEEE4ByteReal", 4, 4, 1, "LSBFirst", NULL);
+    put_data(BASE, "IEEE4ByteReal", 0, 4, 4, 1, 0);
+    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); clean(); return; }
+    put_header("rv_test_ers_evil.ers", NULL,
+               "Sig\x1b[2J\x1b]0;owned\x07ned", 4, 4, 1, "LSBFirst", NULL);
+    put_data("rv_test_ers_evil", "IEEE4ByteReal", 0, 4, 4, 1, 0);
+    a.status[0] = 0;
+    CHECK(rv_app_command(&a, "open rv_test_ers_evil.ers") != 0);
+    CHECK(strstr(a.status, "CellType") != NULL);
+    CHECK(strstr(a.status, "owned") != NULL);        /* said, not hidden */
+    CHECK(!has_control(a.status, strlen(a.status)));
+    rv_app_close(&a);
+    rv_file_remove("rv_test_ers_evil.ers");
+    rv_file_remove("rv_test_ers_evil");
+
+    clean();
+}
+
 void rv_tests_ers(void)
 {
+    test_ers_is_not_trusted_with_the_terminal();
     test_ers_detection();
     test_ers_reads();
     test_ers_byte_order();

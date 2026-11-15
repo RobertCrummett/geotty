@@ -167,6 +167,76 @@ static void test_frame(void)
  * ASCII, which is the same afternoon: widening what is read is what made
  * a multi-byte name possible in the first place.
  */
+/* Control bytes out, everything else exactly as it was.
+ *
+ * The second half is the one that matters as much as the first.  Text this
+ * is applied to includes a survey's name, which is the one string in the
+ * program a user chose, and a scrub that also ate an accent or a kanji
+ * would be a different defect -- one this project has already had, in a
+ * copy that cut a character in half. */
+static void test_text_scrub(void)
+{
+    char s[64];
+
+    rv_test_group("text out of a file is not sent to a terminal as written");
+
+    /* The sequences that do something: clear the screen, set the title. */
+    strcpy(s, "a\x1b[2Jb\x1b]0;t\x07" "c");
+    rv_text_scrub(s, strlen(s));
+    CHECK(strcmp(s, "a?[2Jb?]0;t?c") == 0);
+
+    /* Every C0 control but the two that are layout, and DEL. */
+    {
+        int c, bad = 0;
+
+        for (c = 1; c < 0x20; c++) {
+            s[0] = 'x'; s[1] = (char)c; s[2] = 'y'; s[3] = 0;
+            rv_text_scrub(s, 3);
+            if (c == '\n' || c == '\t') { if (s[1] != (char)c) bad++; }
+            else if (s[1] != '?') bad++;
+            if (s[0] != 'x' || s[2] != 'y') bad++;
+        }
+        CHECK(bad == 0);
+        strcpy(s, "x\x7fy");
+        rv_text_scrub(s, 3);
+        CHECK(strcmp(s, "x?y") == 0);
+        /* A carriage return is a control too: it is how a line is made to
+           overwrite the one that names the file. */
+        strcpy(s, "real\rfake");
+        rv_text_scrub(s, strlen(s));
+        CHECK(strcmp(s, "real?fake") == 0);
+    }
+
+    /* C1 as UTF-8 spells it.  U+009B is CSI, and a terminal reading UTF-8
+       honours it; both bytes go, so the length does not change. */
+    strcpy(s, "a\xc2\x9b" "2Jb");
+    rv_text_scrub(s, strlen(s));
+    CHECK(strcmp(s, "a??2Jb") == 0);
+    strcpy(s, "a\xc2\x80" "b\xc2\x9f" "c");
+    rv_text_scrub(s, strlen(s));
+    CHECK(strcmp(s, "a??b??c") == 0);
+
+    /* And what is not a control is not touched: an accent, a no-break
+       space (C2 A0, one past the range), kanji, an emoji. */
+    {
+        static const char KEEP[] =
+            "caf\xc3\xa9 \xc2\xa0 \xe5\x9c\xb0\xe8\xb3\xaa \xf0\x9f\x8c\x8d "
+            "tab\there\nnext";
+        strcpy(s, KEEP);
+        rv_text_scrub(s, strlen(s));
+        CHECK(strcmp(s, KEEP) == 0);
+    }
+
+    /* Only as far as it is told.  A C2 that is the last byte has no second
+       byte to look at, and looking would be reading past the end. */
+    memcpy(s, "a\xc2\x9b", 4);
+    rv_text_scrub(s, 2);
+    CHECK((unsigned char)s[1] == 0xc2 && (unsigned char)s[2] == 0x9b);
+    rv_text_scrub(s, 0);
+    rv_text_scrub(s, 3);
+    CHECK(s[1] == '?' && s[2] == '?');
+}
+
 static void test_utf8_copy(void)
 {
     char b[8];
@@ -3708,6 +3778,7 @@ void rv_tests_core(void)
     test_geo();
     test_frame();
     test_utf8_copy();
+    test_text_scrub();
     test_human_bytes();
     test_contours();
     test_contour_geometry();

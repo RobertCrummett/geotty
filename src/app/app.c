@@ -130,6 +130,9 @@ static void status(rv_app *a, const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(a->status, sizeof a->status, fmt, ap);
     va_end(ap);
+    /* A message names what it is about, and what it is about is often a
+       string out of a file.  See rv_text_scrub. */
+    rv_text_scrub(a->status, strlen(a->status));
 
     if (!a->status[0]) return;
     /* Measured, unless it carries a name somebody else chose.

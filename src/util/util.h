@@ -67,6 +67,26 @@ void rv_utf8_copy(char *out, size_t outsz, const char *s, size_t n);
    one piece of text in this program that a user chose. */
 void rv_utf8_copy_str(char *out, size_t outsz, const char *s);
 
+/* Makes text that came out of a file safe to hand to a terminal.
+ *
+ * A channel name, a band name, a datum, a cell type that is not one: all of
+ * it is read from the dataset and all of it is shown, in a panel, on the
+ * status line and in every refusal.  A file is not a trusted author.  One
+ * whose header says `CellType = Sig<ESC>[2J<ESC>]0;owned<BEL>ned` was
+ * refused, correctly, with a message that cleared the screen and retitled
+ * the window on its way past -- found by fuzzing the ERS reader, which
+ * printed a damaged header's bytes into its own complaint.
+ *
+ * So every control byte becomes `?`, in place: C0 except newline and tab,
+ * DEL, and the C1 range as UTF-8 writes it (C2 80 .. C2 9F), which is how
+ * an eight-bit CSI arrives in a UTF-8 stream.  A question mark rather than
+ * nothing, because a name with a hole in it should look like one.
+ *
+ * Applied where text leaves the program rather than where it enters.
+ * There are seven readers and a dozen fields in each; there are four ways
+ * out, and a sixth reader would have had to remember. */
+void rv_text_scrub(char *s, size_t n);
+
 /* Growable byte buffer, used for building escape-sequence output. */
 typedef struct {
     char  *data;

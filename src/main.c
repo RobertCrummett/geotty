@@ -41,6 +41,9 @@ static void errf(const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(msg, sizeof msg, fmt, ap);
     va_end(ap);
+    /* A refusal quotes the file it refuses, and the file is not to be
+       trusted with the terminal.  See rv_text_scrub. */
+    rv_text_scrub(msg, strlen(msg));
 
     /* Nobody is watching a redirected stream, so pick the width a file is
        read at rather than the width of a window that is not there. */
@@ -625,6 +628,9 @@ int main(int argc, char **argv)
             rv_app_close(&app);
             return 2;
         }
+        /* An answer carries names out of the file -- channels, a system --
+           and standard output is as often a terminal as a pipe. */
+        rv_text_scrub((char *)text.data, text.len);
         fwrite(text.data, 1, text.len, stdout);
         rv_buf_free(&text);
     }
