@@ -1,7 +1,7 @@
 """help.c -- the words a geophysicist arrives with.
 
 :h limits is a good topic and its list of what rv does not do stopped
-short.  It named levelling and micro-levelling, tie-line adjustment, IGRF
+short.  It named leveling and micro-leveling, tie-line adjustment, IGRF
 and diurnal correction, upward and downward continuation, derivatives and
 analytic signal, filtering, gridding and decimation -- and not
 decorrugation, despike, reduction to the pole, pseudogravity or Euler
@@ -19,9 +19,9 @@ topics already follow: a word the manual says is findable by every path at
 once, and a word the manual does not say needs a row somebody has to keep
 true.
 
-The two spellings of micro-levelling are the exception and show why the
+The two spellings of micro-leveling are the exception and show why the
 rule has one.  The manual hyphenates, the literature is at least as often
-solid, and a hyphen is a word boundary to the search -- so "microlevelling"
+solid, and a hyphen is a word boundary to the search -- so "microleveling"
 matches neither half, and no amount of prose fixes that without writing the
 word twice.  That is what the synonym table is for.
 
@@ -30,15 +30,15 @@ that is what they are: what the data is called, not something rv declines
 to do.
 
 The third mutation misspells the rows rather than deleting them.  Deleting
-them leaves a bare `;` inside a struct initialiser, which does not compile,
+them leaves a bare `;` inside a struct initializer, which does not compile,
 and mutate.py says "did not build" instead of scoring it -- a mutation that
 cannot build is not a mutation, it is a gap wearing one's clothes.
 """
 SOURCE = 'src/app/help.c'
 MUTATIONS = [
     ('decorrugation and despike dropped from what rv does not do',
-     '"micro-levelling, tie-line adjustment, despike and decorrugation filters,\\n"',
-     '"micro-levelling, tie-line adjustment,\\n"'),
+     '"micro-leveling, tie-line adjustment, despike and decorrugation filters,\\n"',
+     '"micro-leveling, tie-line adjustment,\\n"'),
 
     ('reduction to the pole dropped, so the commonest one is missing',
      '"IGRF and diurnal correction, upward and downward continuation, reduction\\n"\n'
@@ -46,11 +46,11 @@ MUTATIONS = [
      '"IGRF and diurnal correction, upward and downward continuation,\\n"\n'
      '"derivatives and analytic signal, Euler\\n"'),
 
-    ('the solid spelling of micro-levelling left to match neither half',
-     '    { "microlevelling", "levelling" },\n'
-     '    { "microlevel",     "levelling" },',
-     '    { "microlevellingx", "levelling" },\n'
-     '    { "microlevelx",     "levelling" },'),
+    ('the solid spelling of micro-leveling left to match neither half',
+     '    { "microleveling", "leveling" },\n'
+     '    { "microlevel",     "leveling" },',
+     '    { "microlevelingx", "leveling" },\n'
+     '    { "microlevelx",     "leveling" },'),
 
     ('what the magnetic data is called left out of the syntax topic',
      '"    :syntax magnetic        a signed residual field -- TMI, RTP\\n"',

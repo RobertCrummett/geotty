@@ -29,8 +29,8 @@ moves the cursor and only scrolls when it must, which is what makes lining up
 a line to copy possible at all -- the text must not move under the reader
 until the cursor reaches the edge.
 
-A selection's anchor is an *end*, not a start.  Selecting backwards has to
-give the same span as selecting forwards, or half the ways of reaching a
+A selection's anchor is an *end*, not a start.  Selecting backward has to
+give the same span as selecting forward, or half the ways of reaching a
 piece of text quietly give a different piece.
 
 And charwise is inclusive of the character under the cursor, because that is
@@ -60,7 +60,7 @@ MUTATIONS = [
      '    a->help_cur = RV_CLAMP(a->help_cur, 0, last_line);',
      '    ;'),
 
-    ('a selection that only runs forwards',
+    ('a selection that only runs forward',
      '        if (lo > hi || (lo == hi && lo_col > hi_col)) {\n'
      '            int t = lo; lo = hi; hi = t;\n'
      '            t = lo_col; lo_col = hi_col; hi_col = t;\n'

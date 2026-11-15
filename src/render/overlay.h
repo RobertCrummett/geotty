@@ -1,7 +1,7 @@
 /* overlay.h -- lines drawn over a finished picture.
  *
- * Contours and a coordinate grid.  Both are marks on top of the colours
- * rather than a different way of colouring, so both take a framebuffer that
+ * Contours and a coordinate grid.  Both are marks on top of the colors
+ * rather than a different way of coloring, so both take a framebuffer that
  * is already drawn and change some of its pixels; neither knows anything
  * about tiles, files or the terminal.
  *
@@ -28,8 +28,8 @@ typedef struct {
     double base;        /* a level that is always a contour               */
     double interval;    /* the step between them; must be positive        */
     int    index_every; /* every Nth line heavier; 0 for none             */
-    /* The sample lattice in framebuffer pixels: how far apart neighbouring
-       raster samples are drawn, and where the centre of the sample nearest
+    /* The sample lattice in framebuffer pixels: how far apart neighboring
+       raster samples are drawn, and where the center of the sample nearest
        the top-left corner lands.  Separate axes because a character cell is
        not square and the vertical scale carries that.  The caller knows the
        view; this file must not. */
@@ -56,9 +56,9 @@ typedef struct {
  *
  * A contour says where a surface crosses a value, and under a few pixels
  * per sample there is no room to say it: the lines land on each other,
- * cover the colours they annotate, and crawl about as the resampler
+ * cover the colors they annotate, and crawl about as the resampler
  * reassigns samples to pixels while the view moves.  Three was chosen by
- * looking at a magnetic survey -- at two the lines are a grey wash, at
+ * looking at a magnetic survey -- at two the lines are a gray wash, at
  * three they read as lines, at four there is no doubt.  rv says why
  * rather than drawing nothing silently. */
 enum { RV_CONTOUR_MIN_PX = 3 };
@@ -91,7 +91,7 @@ enum { RV_CONTOUR_MAX = 400 };
  * which is the standard choice and the only one that cannot produce
  * segments that cross.
  *
- * The cells run one further out than the sample centres on every side, so
+ * The cells run one further out than the sample centers on every side, so
  * a contour meets the edge of the picture instead of stopping half a
  * sample inside it.  Their outer corners read the edge sample, which is
  * what a sample means -- the last thing known, covering the strip it sits
@@ -129,9 +129,9 @@ enum { RV_CONTOUR_MAX = 400 };
  * rather than these lines.  They are not reproducible from what was
  * written down, which is the whole reason the command is above.
  *
- * The lines are not a fixed colour.  A contour has to be visible over
+ * The lines are not a fixed color.  A contour has to be visible over
  * whatever is underneath it, and no single tone is: black vanishes into the
- * dark end of viridis and white into the light end of grey.  Each pixel is
+ * dark end of viridis and white into the light end of gray.  Each pixel is
  * pushed away from what it already is -- darkened when it is light, lightened
  * when it is dark -- which is legible on every colormap here and needs no
  * setting.
@@ -152,8 +152,8 @@ typedef struct {
     double dx, dy;      /* spacing; dy <= 0 means the same as dx          */
     int    label;       /* write the coordinate at the edge               */
     /* Rows at the foot of the picture already spoken for, so a label is
-       not written into them.  The colour bar sits there and is drawn
-       afterwards, so a northing label whose line crosses the left edge low
+       not written into them.  The color bar sits there and is drawn
+       afterward, so a northing label whose line crosses the left edge low
        enough came out as the first two digits of a number with the bar's
        own text over the rest -- a fragment, which is worse than either
        showing it or leaving it out.  Zero when nothing is reserved. */
@@ -172,7 +172,7 @@ enum { RV_GRID_MAX = 400 };
  *
  * Everything between a frame coordinate and a framebuffer pixel is affine, so
  * a grid line is straight on screen however the frame is turned and a line
- * needs only its two ends.  They are clipped before they are rasterised: a
+ * needs only its two ends.  They are clipped before they are rasterized: a
  * line's ends are off the framebuffer by as much as the view is zoomed in,
  * and walking a Bresenham over those pixels to reject them one at a time
  * would cost more than the whole frame.

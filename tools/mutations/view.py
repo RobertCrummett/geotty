@@ -10,7 +10,7 @@ MUTATIONS = [
     ('fit ignores the pixel aspect',
      'sy = (double)rh / (v->h * (v->par > 0.0 ? v->par : 1.0));',
      'sy = (double)rh / v->h;'),
-    ('framing a region does not centre on it',
+    ('framing a region does not center on it',
      'v->cx = (x0 + x1) * 0.5;',
      'v->cx = x0;'),
     ('a resample rescales by the height instead of the width',

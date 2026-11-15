@@ -7,7 +7,7 @@
 # The other half of the input path. mousecheck.ps1 asks whether a click
 # arrives; this asks whether a modifier does. The unit tests feed the parser
 # synthetic escape sequences, which proves the parser and says nothing about
-# what a terminal sends, what ConPTY forwards, or what the terminal keeps for
+# what a terminal sends, what ConPTY forward, or what the terminal keeps for
 # itself -- and terminals keep a great deal for themselves.
 #
 # It takes no photograph, for the same reason mousecheck does not: what was

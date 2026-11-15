@@ -12,7 +12,7 @@ Layout, as read out of Abitibi_QC_ON_50m_mag_res_mask.GRD:
   16   int32  KX     1 = vectors run along +x
   20   double DE     x spacing
   28   double DV     y spacing
-  36   double X0     centre of the first cell of the first vector
+  36   double X0     center of the first cell of the first vector
   44   double Y0
   52   double ROT
   60   double ZBASE
@@ -86,7 +86,7 @@ def main(src, base):
     out.close()
 
     # ERS registers the top-left corner of the top-left cell; Geosoft names
-    # the centre of the bottom-left one.
+    # the center of the bottom-left one.
     left = g['x0'] - g['de'] / 2.0
     top = g['y0'] + (nv - 1) * g['dv'] + g['dv'] / 2.0
     hdr = ('DatasetHeader Begin\n'

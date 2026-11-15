@@ -92,7 +92,7 @@ static void lookup_init(lookup *lk)
  * level is waited for.  That wait is bounded by construction: the pyramid is
  * built until the whole level fits in a single tile, so a frame blocks on at
  * most one tile read, ever.  In exchange every frame shows real data straight
- * away instead of a placeholder colour. */
+ * away instead of a placeholder color. */
 static const float *resolve(lookup *lk, rv_tilecache *tc, rv_raster *r,
                             int base, int64_t lx, int64_t ly, int *shift)
 {
@@ -164,7 +164,7 @@ static int x_reaching(double target, double x_origin, double step,
        rather than by this.  Measured over the whole suite: 1,088,420
        tile-run resolves with it, 1,097,137 without -- 0.8%.  It is kept
        because 0.8% is still a saving and two lines is a small price, but it
-       is an optimisation and should be read as one, and it is the reason
+       is an optimization and should be read as one, and it is the reason
        ceil above could be floor without any test noticing.  If this file
        ever needs to be smaller, this is a line that earns almost nothing. */
     while (x > from &&
@@ -216,7 +216,7 @@ static int sample_rect(rv_tilecache *tc, rv_raster *r, int level,
      *
      * The cap stays, and stays undocumented no longer: a box wider than
      * 128 samples is read on a grid of 128, so its min and max are the
-     * extremes of what was sampled and are biased inwards.  Reading every
+     * extremes of what was sampled and are biased inward.  Reading every
      * sample of a selection that can cover a whole survey would be done
      * again on every frame of a drag. */
     nx = (int)ceil(x1 - x0);
@@ -291,13 +291,13 @@ int rv_render_visible_percentiles(rv_tilecache *tc, rv_raster *r,
 
     *lo = s[i0];
     *hi = s[i1];
-    /* A window of zero width would map every value to one colour. */
+    /* A window of zero width would map every value to one color. */
     if (*hi <= *lo) *hi = *lo + (fabs(*lo) > 1e-9 ? fabs(*lo) * 1e-6 : 1e-9);
     free(s);
     return 1;
 }
 
-/* One sample, one colour: normalise into the table, clamp, invert.
+/* One sample, one color: normalize into the table, clamp, invert.
  *
  * `!(t >= 0)` rather than `t < 0`, because NaN answers false to both of the
  * obvious comparisons and would pass straight through a clamp written the
@@ -306,13 +306,13 @@ int rv_render_visible_percentiles(rv_tilecache *tc, rv_raster *r,
  * infinity used to do.
  *
  * There were two copies of this, one in the tile renderer and one in the
- * renderer that colours a buffer of values, the second carrying a comment
+ * renderer that colors a buffer of values, the second carrying a comment
  * saying to go and read the first.  Mutating them found it: every guard here
  * matched twice, so none of them could be tested one at a time.  Then a
  * third grew in vecdraw.c, without the spread table -- so :spread log on a
- * line survey bent the colour bar and left the points alone, a legend
+ * line survey bent the color bar and left the points alone, a legend
  * disagreeing with its picture.  Exported so there is one copy to be wrong. */
-void rv_render_colour(uint8_t *px, const rv_colormap *cm, double value,
+void rv_render_color(uint8_t *px, const rv_colormap *cm, double value,
                       double vmin, double norm, int invert,
                       const uint8_t *tf)
 {
@@ -323,7 +323,7 @@ void rv_render_colour(uint8_t *px, const rv_colormap *cm, double value,
     /* Before the inversion, not after: inverting is about which end of the
        ramp a value takes, and spreading is about where in the range it sits.
        Doing them the other way round makes an inverted equal-area picture
-       the equalisation of the wrong distribution. */
+       the equalization of the wrong distribution. */
     if (tf)     idx = tf[idx];
     if (invert) idx = RV_CMAP_SIZE - 1 - idx;
     px[0] = cm->rgb[idx][0];
@@ -331,8 +331,8 @@ void rv_render_colour(uint8_t *px, const rv_colormap *cm, double value,
     px[2] = cm->rgb[idx][2];
 }
 
-/* See render.h.  The image dimensions define the centre, not the view's, so
-   an image that has not yet been resized to match is still centred rather
+/* See render.h.  The image dimensions define the center, not the view's, so
+   an image that has not yet been resized to match is still centered rather
    than skewed. */
 void rv_render_pixel_origin(const rv_view *v, int level, int iw, int ih,
                             double *ox, double *oy,
@@ -354,10 +354,10 @@ void rv_render_tf_identity(uint8_t *tf)
     for (i = 0; i < RV_CMAP_SIZE; i++) tf[i] = (uint8_t)i;
 }
 
-/* A ramp that gives the low end of the range most of the colours.
+/* A ramp that gives the low end of the range most of the colors.
  *
  * Counts per second, activity, anything Poisson: the interesting structure is
- * near the bottom and a linear ramp spends most of its colours on a handful
+ * near the bottom and a linear ramp spends most of its colors on a handful
  * of hot pixels.  `decades` is how many powers of ten the ramp covers; the
  * curve is log(1 + k*x) / log(1 + k) with k = 10^decades - 1, which is the
  * usual arrangement and has the merit of reaching both ends exactly. */
@@ -380,15 +380,15 @@ void rv_render_tf_log(uint8_t *tf, double decades)
 /* Every ramp entry covering the same number of readings.
  *
  * The cumulative histogram of what is on screen, which is what "equal area"
- * means on a map: the colours are spread so that as much ground takes each
+ * means on a map: the colors are spread so that as much ground takes each
  * one.  It is the transform that shows structure in data whose values crowd
  * into part of their range -- most survey data -- and the transform that
- * lies most readily about magnitude, which is why the colour bar has to be
+ * lies most readily about magnitude, which is why the color bar has to be
  * drawn through it too.
  *
  * Built from the frame rather than the file, and only when asked, exactly as
  * `a` stretches to what is visible and then stays put.  A table rebuilt every
- * frame would make the colours change as you pan, which is the one thing a
+ * frame would make the colors change as you pan, which is the one thing a
  * legend must not do. */
 int rv_render_tf_equal(uint8_t *tf, const float *vals, int n,
                        double vmin, double vmax)
@@ -414,7 +414,7 @@ int rv_render_tf_equal(uint8_t *tf, const float *vals, int n,
     }
     /* Nothing to spread, or everything in one bin: the identity is the
        honest answer and the caller says so rather than drawing a picture
-       that is all one colour and calling it equalised. */
+       that is all one color and calling it equalized. */
     if (total == 0) return 0;
     for (i = 0; i < RV_CMAP_SIZE; i++) if (hist[i] == total) return 0;
 
@@ -432,7 +432,7 @@ int rv_render_tf_equal(uint8_t *tf, const float *vals, int n,
     return 1;
 }
 
-/* One walk over the frame, writing either colours or values.
+/* One walk over the frame, writing either colors or values.
  *
  * Exactly one of `rgb` and `vals` is non-NULL.  The alternative -- a separate
  * function for values -- would have been seventy lines of duplicated tile
@@ -454,7 +454,7 @@ static void render_core(uint8_t *rgb, uint8_t *have, float *vals,
     const int tw = r->tile_w, th = r->tile_h;
 
     /* Level-space step per screen pixel, and the level-space coordinate of
-       the centre of screen pixel (0, 0).  Shared with the readout, so that
+       the center of screen pixel (0, 0).  Shared with the readout, so that
        the number in the status line comes from the sample this drew. */
     double step, step_y, x_origin, y_origin;
 
@@ -493,7 +493,7 @@ static void render_core(uint8_t *rgb, uint8_t *have, float *vals,
         /* Walk the row in runs that share one source tile.  At the level the
            view selects, one raster sample is roughly one screen pixel, so a
            run is most of a tile wide and the per-pixel work reduces to a
-           lookup and a colour. */
+           lookup and a color. */
         while (x < iw) {
             int64_t lx = rv_render_sample_at(x_origin, step, x);
             const float *tile;
@@ -578,7 +578,7 @@ static void render_core(uint8_t *rgb, uint8_t *have, float *vals,
                         px[2] = o->nodata_rgb[2];
                         continue;
                     }
-                    rv_render_colour(px, cm, value, o->vmin, norm, o->invert,
+                    rv_render_color(px, cm, value, o->vmin, norm, o->invert,
                                o->tf);
                     if (hout) hout[i] = 1;
                 }
@@ -614,7 +614,7 @@ void rv_render_from_values(rv_image *img, const float *vals,
            but it does not say *why* there is no value, and two of the
            reasons are different pictures.  A place no raster covers is
            background; a place a raster covers and has no reading for is
-           nodata.  Without `cov` they are the same colour, and a difference
+           nodata.  Without `cov` they are the same color, and a difference
            of two surveys drew its whole margin as though the surveys were
            there and empty -- measured at (40,40,46) where the ordinary
            renderer puts (16,16,20). */
@@ -631,7 +631,7 @@ void rv_render_from_values(rv_image *img, const float *vals,
             px[2] = o->nodata_rgb[2];
             continue;
         }
-        rv_render_colour(px, o->cmap, vals[i], o->vmin, norm, o->invert, o->tf);
+        rv_render_color(px, o->cmap, vals[i], o->vmin, norm, o->invert, o->tf);
         img->have[i] = 1;
     }
 }
@@ -675,7 +675,7 @@ void rv_render_ternary(rv_image *img, const rv_ternary_channel ch[3],
            brightness of one pixel depend on the other two channels, so a
            strong potassium reading would dim wherever thorium happened to be
            strong too -- and the whole point of the basis is that a channel
-           reads the same whatever its neighbours do.  Ground that is high in
+           reads the same whatever its neighbors do.  Ground that is high in
            all three is white, which is what a ternary image has always
            meant. */
         for (j0 = 0; j0 < 3; j0++)
@@ -687,18 +687,18 @@ void rv_render_ternary(rv_image *img, const rv_ternary_channel ch[3],
  *
  * A character cell in the mosaic backends is two framebuffer pixels wide and
  * three tall, so a glyph with a one-pixel halo still shares its cell with the
- * data behind it: three colours in a cell that can hold two.  Which one goes
+ * data behind it: three colors in a cell that can hold two.  Which one goes
  * is then whatever the arithmetic finds cheapest, and the arithmetic does not
  * know that two of the three are an overlay put there to be read.  Measured
  * over a sweep of seven zooms, two colormaps and two backends, the ink was
- * drawn in the colour of the data in 153 cells and the halo in 70 -- which on
+ * drawn in the color of the data in 153 cells and the halo in 70 -- which on
  * screen is a box around "5 km" that breaks open with the survey showing
  * through it, and a glyph whose middle alternates cell by cell into a
  * checkerboard.
  *
  * A cell holding an ink pixel reaches at most one pixel sideways and two up
  * or down from it, so a halo covering that three-by-five box guarantees the
- * cell holds ink and halo and nothing else.  Two colours, and the split has
+ * cell holds ink and halo and nothing else.  Two colors, and the split has
  * nothing left to choose.  That is a property rather than an improvement:
  * the same sweep now reports none.
  *
@@ -742,7 +742,7 @@ void rv_render_outline(rv_image *img, const uint8_t rgb[3])
     if (w <= 0 || h <= 0) return;
 
     /* The same answer as asking each empty pixel about its fourteen
-       neighbours, arrived at the other way round, because that walk was
+       neighbors, arrived at the other way round, because that walk was
        three quarters of an ordinary frame -- 39.8 ms of a 2640x1419 one,
        where this header used to claim 0.6.  The box is separable: a pixel
        is next to data if some row within two of it has data within one
@@ -760,10 +760,10 @@ void rv_render_outline(rv_image *img, const uint8_t rgb[3])
      *
        The reach is a halo's, and for the same reason.  This line says where
        the survey stops, and one pixel of it shared a character cell with
-       both the data inside and the background outside -- three colours
+       both the data inside and the background outside -- three colors
        where two fit, and the line is the one with fewest pixels to defend
        itself.  Measured: on a gray ramp, where the data next to the line is
-       nearly the colour of the line, it was drawn as the data in 2 cells of
+       nearly the color of the line, it was drawn as the data in 2 cells of
        a sweep of 836, the worse of them 46,128 away.  Two pixels covers the
        box any cell holding a sample can reach, so the line and the
        background never meet in one cell: 1 cell of 994, at 13,068.  What is
@@ -814,7 +814,7 @@ void rv_render_outline(rv_image *img, const uint8_t rgb[3])
     free(mem);
 }
 
-/* A dark surround so the ramp reads against data of any colour, and a light
+/* A dark surround so the ramp reads against data of any color, and a light
    frame so it reads against the background too. */
 static void fill_rect(rv_image *img, int x0, int y0, int w, int h,
                       uint8_t r, uint8_t g, uint8_t b)
@@ -929,7 +929,7 @@ static double nice_below(double v)
     return (m >= 5.0 ? 5.0 : m >= 2.0 ? 2.0 : 1.0) * p;
 }
 
-void rv_render_scalebar(rv_image *img, double world_per_px, int metres)
+void rv_render_scalebar(rv_image *img, double world_per_px, int meters)
 {
     static const uint8_t INK[3] = { 235, 235, 238 };
     char   label[32];
@@ -943,7 +943,7 @@ void rv_render_scalebar(rv_image *img, double world_per_px, int metres)
     pad = img->w / 80;
     if (pad < 1) pad = 1;
     /* A distance bar with no number on it measures nothing, so unlike the
-       colour ramp this is all or nothing: if the label will not fit without
+       color ramp this is all or nothing: if the label will not fit without
        taking a fifth of the frame, there is no scale bar. */
     if (img->w < 120 ||
         img->h < 5 * (bh + 2 * tscale + GLYPH_H * tscale + pad)) return;
@@ -955,7 +955,7 @@ void rv_render_scalebar(rv_image *img, double world_per_px, int metres)
     px = (int)(len / world_per_px + 0.5);
     if (px < 8 || px > img->w / 2) return;
 
-    if (metres) {
+    if (meters) {
         if (len >= 1000.0) snprintf(label, sizeof label, "%g km", len / 1000.0);
         else               snprintf(label, sizeof label, "%g m", len);
     } else {
@@ -970,7 +970,7 @@ void rv_render_scalebar(rv_image *img, double world_per_px, int metres)
     /* The bar, with a tick at each end so its extent is unambiguous, on a
      * dark plate.
      *
-     * Two tones, because one cannot be read over a picture whose colours are
+     * Two tones, because one cannot be read over a picture whose colors are
      * the data: near-white ink over a gray colormap on bright ground is
      * invisible, and it was -- over a checkerboard the bar and half of "5 km"
      * simply were not there, while the same bar over dark ground read
@@ -982,7 +982,7 @@ void rv_render_scalebar(rv_image *img, double world_per_px, int metres)
      * a grid number, a contour value -- because it costs only the pixels the
      * glyph itself covers, and there are many of them scattered anywhere.
      * This is one small widget in one corner, and the halo was doing it no
-     * favours: the dark it drew was the union of a halo around the bar and a
+     * favors: the dark it drew was the union of a halo around the bar and a
      * halo around each glyph, which is not a rectangle.  The space in "5 km"
      * is wider than the halo is deep, so a column of the survey ran straight
      * through the middle of what reads as a box, and the box's own edge came
@@ -1009,7 +1009,7 @@ void rv_render_scalebar(rv_image *img, double world_per_px, int metres)
     rv_render_text(img, x0, y0 + 2 * tscale + bh, tscale, label, INK);
 }
 
-/* The same text, outlined, so it reads over a picture whose colours are the
+/* The same text, outlined, so it reads over a picture whose colors are the
    data rather than a background chosen to suit it.
  *
  * A single tone cannot: near-white ink over the light end of a gray colormap
@@ -1062,7 +1062,7 @@ int rv_render_label_scale(const char *lo, const char *hi, int bw,
  * rows the bar is about to cover, and a caller that guessed would be wrong
  * on the sextant grid, where the bar drops its labels and takes a third of
  * the height it takes here. */
-int rv_render_colorbar_rows(const rv_image *img, int labelled)
+int rv_render_colorbar_rows(const rv_image *img, int labeled)
 {
     int bh, pad, tscale, labels;
 
@@ -1074,7 +1074,7 @@ int rv_render_colorbar_rows(const rv_image *img, int labelled)
     pad = img->w / 80;
     if (pad < 1) pad = 1;
     tscale = img->w >= 900 ? 3 : img->w >= 400 ? 2 : 1;
-    labels = labelled &&
+    labels = labeled &&
              img->h >= 5 * (bh + 2 * tscale + GLYPH_H * tscale + pad);
     if (img->w / 4 < 16 || img->w < 48 || img->h < 4 * bh + 2 * pad) return 0;
 
@@ -1128,15 +1128,15 @@ void rv_render_colorbar(rv_image *img, const rv_render_opts *o,
         /* Through the same table the picture went through, in the same order
            -- spread, then invert.  A bar drawn straight from the ramp under
            an equal-area picture is a legend for a picture that is not on
-           screen: it would put the middle colour at the middle value, when
-           the whole point of equalising is that it is not there. */
+           screen: it would put the middle color at the middle value, when
+           the whole point of equalizing is that it is not there. */
         if (o->tf) t = o->tf[t];
         c = o->cmap->rgb[o->invert ? 255 - t : t];
         fill_rect(img, x0 + x, y0, 1, bh, c[0], c[1], c[2]);
     }
 
     /* The ends of the ramp, written under the ends of the ramp.  Without
-       them the bar says which colour is high and nothing about how high.
+       them the bar says which color is high and nothing about how high.
      *
      * They have to be checked against the width of the bar first.  The bar is
      * a quarter of the frame and the numbers are whatever the data needs, so
@@ -1220,7 +1220,7 @@ int rv_render_stats(rv_tilecache *tc, rv_raster *r, int level,
     out->mean = sum / n;
     out->lo   = s[i0];
     out->hi   = s[i1];
-    /* A window of zero width would map every value to one colour. */
+    /* A window of zero width would map every value to one color. */
     if (out->hi <= out->lo)
         out->hi = out->lo + (fabs(out->lo) > 1e-9 ? fabs(out->lo) * 1e-6 : 1e-9);
 
@@ -1248,7 +1248,7 @@ static void outline(rv_image *img, int x0, int y0, int x1, int y1,
 
 void rv_render_rect(rv_image *img, int x0, int y0, int x1, int y1)
 {
-    /* Two outlines, light inside dark.  One colour cannot be seen against
+    /* Two outlines, light inside dark.  One color cannot be seen against
        every colormap -- white vanishes on the top of viridis, black on the
        bottom of gray -- and a pair always has one half that shows. */
     static const uint8_t DARK[3]  = {  0,   0,   0};
@@ -1309,7 +1309,7 @@ void rv_render_histogram(rv_image *img, const rv_render_opts *o,
     for (i = 0; i < nbin; i++) if (bin[i] > peak) peak = bin[i];
     if (peak < 1) return;
 
-    /* Top right: the colour scale has the bottom left and the distance scale
+    /* Top right: the color scale has the bottom left and the distance scale
        the bottom right, and a histogram over the busiest part of an image is
        worse than one over a corner of it. */
     x0 = img->w - pad - w;
@@ -1324,8 +1324,8 @@ void rv_render_histogram(rv_image *img, const rv_render_opts *o,
            mostly background, and a linear axis draws one spike and sixty
            flat bins.  The shape of the tail is the part being looked at. */
         int bh = (int)(sqrt((double)bin[b] / peak) * (h - 1) + 0.5);
-        /* The value this bin holds, and the colour the picture is giving it
-           -- so the histogram says which colours are in use, not merely how
+        /* The value this bin holds, and the color the picture is giving it
+           -- so the histogram says which colors are in use, not merely how
            many samples there are. */
         double v = dmin + (b + 0.5) / nbin * span;
         /* Guarded like the identical expression in rv_render_profile: every
@@ -1334,13 +1334,13 @@ void rv_render_histogram(rv_image *img, const rv_render_opts *o,
         double t = o->vmax > o->vmin ? (v - o->vmin) / (o->vmax - o->vmin)
                                      : 0.0;
         const uint8_t *c;
-        uint8_t grey[3] = { 90, 90, 96 };
+        uint8_t gray[3] = { 90, 90, 96 };
 
         if (t < 0.0 || t > 1.0) {
             /* Outside the display range: these samples are being flattened
                onto one end of the ramp, and that is what the user is trying
                to see when they open this. */
-            c = grey;
+            c = gray;
         } else {
             int idx = (int)(t * 255.0 + 0.5);
             idx = RV_CLAMP(idx, 0, 255);
@@ -1420,7 +1420,7 @@ void rv_render_profile(rv_image *img, const rv_render_opts *o,
         if (v[i] > hi) hi = v[i];
     }
     if (!any) return;
-    /* Its own vertical scale, not the colour range: a profile is read for
+    /* Its own vertical scale, not the color range: a profile is read for
        the shape of the variation along it, and clipping that to whatever the
        picture happens to be stretched to would flatten the shape. */
     span = hi - lo;
@@ -1441,8 +1441,8 @@ void rv_render_profile(rv_image *img, const rv_render_opts *o,
         yv = (int)((1.0 - ((double)value - lo) / span) * (h - 1) + 0.5);
         yv = RV_CLAMP(yv, 0, h - 1);
 
-        /* Coloured by the colormap, so a point on the profile and the same
-           point on the map are the same colour and can be found by eye. */
+        /* Colored by the colormap, so a point on the profile and the same
+           point on the map are the same color and can be found by eye. */
         t = (o->vmax > o->vmin) ? ((double)value - o->vmin) /
                                   (o->vmax - o->vmin) : 0.5;
         idx = (int)(RV_CLAMP(t, 0.0, 1.0) * 255.0 + 0.5);
@@ -1459,7 +1459,7 @@ void rv_render_profile(rv_image *img, const rv_render_opts *o,
         prev = yv;
     }
 
-    /* The ends of its own scale, since they are not the colour scale's. */
+    /* The ends of its own scale, since they are not the color scale's. */
     if (h >= 24 && img->w >= 400) {
         char txt[24];
         int  ts = img->w >= 900 ? 2 : 1;

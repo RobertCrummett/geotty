@@ -36,7 +36,7 @@ MUTATIONS = [
      "                      live ? '%' : (i == a->altbuf ? '#' : ' '),",
      "                      ' ',"),
 
-    ('a misspelt word answered anyway',
+    ('a misspelled word answered anyway',
      '    return -1;\n'
      '}\n'
      '\n'

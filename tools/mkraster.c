@@ -59,9 +59,9 @@ static double smooth_noise(double x, double y)
  *
  * `smooth_noise` above is *value* noise: a random height at each lattice
  * point, interpolated with smoothstep.  Smoothstep exists to make the
- * interpolation meet its neighbour smoothly, and it does that by having zero
+ * interpolation meet its neighbor smoothly, and it does that by having zero
  * derivative at both ends -- so the surface is flat along every lattice line,
- * in both directions, everywhere in the raster.  Colour that and it looks
+ * in both directions, everywhere in the raster.  Color that and it looks
  * fine; light it from the side and the flat lines light differently from
  * their surroundings, and the generator's grid appears across the picture as
  * a set of creases about forty-five pixels apart.  It is not a rendering
@@ -113,7 +113,7 @@ static double sample(int pattern, int64_t x, int64_t y, int64_t w, int64_t h)
     case P_STRIPES:
         /* One raster row on, one off.  Drawn at one sample per screen
            subpixel it makes every band of a character cell a different
-           colour from its neighbours, which is what turns a photograph of a
+           color from its neighbors, which is what turns a photograph of a
            terminal into a measurement of where that terminal puts the band
            boundaries.  Nothing else here alternates fast enough: the
            checker's period is sixty-four rows. */
@@ -130,7 +130,7 @@ static double sample(int pattern, int64_t x, int64_t y, int64_t w, int64_t h)
     case P_RELIEF: {
         /* The same shape of survey, built from gradient noise so that it can
            be lit.  Kept as a separate pattern rather than replacing the one
-           below: every payload size, colour count and compression ratio
+           below: every payload size, color count and compression ratio
            recorded in docs/ was measured on `survey`, and quietly changing
            what that word generates would leave a shelf of figures that no
            longer describe anything. */

@@ -3,7 +3,7 @@
  * A shapefile is three files with one stem.  The .shp holds the geometry, the
  * .dbf holds a table of attributes with one row per shape, and the .prj holds
  * the coordinate system as WKT.  Only the first is required; a .shp with no
- * .dbf beside it still draws, it just has nothing to colour by.
+ * .dbf beside it still draws, it just has nothing to color by.
  *
  * The attributes are per shape, not per point, which is exactly right for what
  * these files carry: a flight-line shapefile has one record per line holding

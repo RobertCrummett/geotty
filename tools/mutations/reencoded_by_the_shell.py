@@ -13,7 +13,7 @@ MUTATIONS = [
     ('a little-endian TIFF behind a mark offered the converter again',
      '        { "\\xef\\xbb\\xbfII",       5, "a TIFF",               ADV_REENCODED },',
      '        { "\\xef\\xbb\\xbfII",       5, "a TIFF",               ADV_GDAL },'),
-    ('a big-endian one not recognised at all',
+    ('a big-endian one not recognized at all',
      '        { "\\xef\\xbb\\xbfMM",       5, "a TIFF",               ADV_REENCODED },',
      '        { "\\xef\\xbb\\xbfMN",       5, "a TIFF",               ADV_REENCODED },'),
     # Standard input has no name to hand to another program.

@@ -1,6 +1,6 @@
 """app.c -- `a` in a ternary stretches the picture, and the picture is three.
 
-The ternary topic's rule is that each channel keeps its own colour range,
+The ternary topic's rule is that each channel keeps its own color range,
 because three counts of different minerals in different units share no
 scale.  The rule was being kept by only ever measuring one of them, which
 is a different thing and looks like data: on the Eagle radiometrics

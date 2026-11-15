@@ -13,13 +13,13 @@
  * arrives in.  What is deliberately absent is everything PROJ is for:
  * datum shifts, grid-based transformations, vertical systems, and any
  * notion that two systems can be converted into one another to survey
- * accuracy.  Positions here are read to the metre through the ellipsoid
- * the file names, and a datum shift of a hundred metres is not applied and
+ * accuracy.  Positions here are read to the meter through the ellipsoid
+ * the file names, and a datum shift of a hundred meters is not applied and
  * not pretended away -- :h limits says so where a user can read it.
  *
  * The mathematics is Snyder (USGS Professional Paper 1395) throughout, with
  * the EPSG Guidance Note 7-2 formulation where Snyder has no ellipsoidal
- * form.  It holds to a few millimetres inside a zone, which is far below
+ * form.  It holds to a few millimeters inside a zone, which is far below
  * the pixel size of any survey and far below the accuracy of the data
  * itself; a viewer that needed better than that would be the wrong place to
  * notice.  Every method is checked against PROJ at points spread across its
@@ -30,7 +30,7 @@
 #define RV_PROJ_H
 
 typedef enum {
-    RV_PROJ_NONE = 0,   /* not recognised: say so rather than guess  */
+    RV_PROJ_NONE = 0,   /* not recognized: say so rather than guess  */
     RV_PROJ_LATLON,     /* geographic, degrees                       */
     RV_PROJ_TM,         /* transverse Mercator; UTM is one setting   */
     RV_PROJ_WEBMERC,    /* spherical Mercator, as the web uses it    */
@@ -56,9 +56,9 @@ typedef struct {
     double lat1, lat2;  /* standard parallels, for the conics        */
     double k0;          /* scale factor on the central meridian      */
     double x0, y0;      /* false easting and northing                */
-    double alpha;       /* azimuth of the centre line, oblique only  */
+    double alpha;       /* azimuth of the center line, oblique only  */
     double gamma;       /* angle from which the grid is rectified    */
-    /* Metres per coordinate unit.  A good deal of American survey data is
+    /* Meters per coordinate unit.  A good deal of American survey data is
        gridded in US survey feet, and the geotransform is in the file's own
        units, so the readout is wrong by a factor of three without this.
        Zero reads as one, so a caller that does not know may leave it. */
@@ -68,10 +68,10 @@ typedef struct {
        what a Witwatersrand or Bushveld survey arrives in. */
     int    south_orientated;
     /* Which of the two oblique Mercator variants: u measured from the
-       projection centre rather than from the aposphere's equator.  A
+       projection center rather than from the aposphere's equator.  A
        constant offset, and not guessable from the other parameters, so it
        is carried rather than assumed.  PROJ spells it `+no_uoff`. */
-    int    centre_offset;
+    int    center_offset;
     int    epsg;
     char   name[48];    /* "UTM 56S", "WGS 84", for the status line  */
 } rv_proj;
@@ -89,7 +89,7 @@ int rv_proj_set(rv_proj *p, rv_proj_kind kind, double a, double f,
    built with both at zero.  Those two are reached from a PROJ string or from
    WKT, which carry the angles. */
 
-/* Recognises an EPSG code, or a "EPSG:nnnn" string.  Returns 0 on success and
+/* Recognizes an EPSG code, or a "EPSG:nnnn" string.  Returns 0 on success and
    -1 when the code is not one of the ones handled, in which case p->kind is
    RV_PROJ_NONE and the caller should say the system is unknown rather than
    pretend a coordinate means something. */
@@ -116,7 +116,7 @@ int rv_proj_epsg_from_name(const char *name);
  * buffer that compared the strings refused to put the flight lines over
  * their own magnetics.
  *
- * Two systems neither of which was recognised cannot be compared this way
+ * Two systems neither of which was recognized cannot be compared this way
  * and are not the caller's to guess about -- the answer is 0, and the
  * caller falls back to the labels, which is the only evidence left.
  *
@@ -152,7 +152,7 @@ int rv_proj_from_lonlat(const rv_proj *p, double lon, double lat,
                         double *x, double *y);
 
 /* Formats a longitude and latitude the way a geophysicist writes them:
-   degrees with enough places to identify a metre, and a hemisphere letter
+   degrees with enough places to identify a meter, and a hemisphere letter
    rather than a sign. */
 void rv_proj_format_lonlat(char *out, int outsz, double lon, double lat);
 

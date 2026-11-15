@@ -95,8 +95,8 @@ MUTATIONS = [
              memcmp(now.data, a->session_base.data, now.len) != 0;''',
      '''    differ = 0;'''),
 
-    # The line the round trip cannot see the loss of.  Serialise, reload,
-    # serialise: a dropped line is dropped identically on both sides and
+    # The line the round trip cannot see the loss of.  Serialize, reload,
+    # serialize: a dropped line is dropped identically on both sides and
     # the two texts agree perfectly, which is why the test names the two
     # numbers as well as comparing the bytes.
     ('the :auto percentiles left out, so a reload hands back 2 and 98',
@@ -120,9 +120,9 @@ MUTATIONS = [
      '    size_t k = bom(bytes, n);',
      '    size_t k = 0;'),
 
-    # And fixing only that is a trap: the file is then recognised and fails
+    # And fixing only that is a trap: the file is then recognized and fails
     # on its own first line, dispatched as a command nobody typed.
-    ('the mark left on the first line of a session that was recognised',
+    ('the mark left on the first line of a session that was recognized',
      '    p += bom(p, strlen(p));',
      ''),
 ]

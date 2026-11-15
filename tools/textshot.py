@@ -5,7 +5,7 @@
 `shot.ps1` photographs a real terminal and `shotmeasure.py` reduces the
 photograph to a number, which is the only way to check the pixel backends.
 The text backends need neither: their framebuffer *is* the cell grid, and what
-reaches the screen is decided entirely by gfx_text.c's two-colour split.  So
+reaches the screen is decided entirely by gfx_text.c's two-color split.  So
 the same answer can be had by running that split here, over the framebuffer
 `rvbench --gfx sextant --cells 80x25 --png` writes.
 
@@ -14,7 +14,7 @@ What it prints, per run:
   cells          how many character cells the frame is
   solid          the share of them the split refuses to partition, because
                  the six subpixels are within a couple of levels of each
-                 other -- these draw as one background colour and a space
+                 other -- these draw as one background color and a space
   split          the share that carry a glyph
   flipped        the share whose decision differs from the cell to its left
                  or above.  This is the number that matters.  A smooth
@@ -25,12 +25,12 @@ What it prints, per run:
   glyphs         distinct patterns used, out of the 2^(SUBW*SUBH) possible
 
 With -o it also writes the picture as the terminal would show it, each cell
-expanded back to its subpixels in the two colours the split chose, so the
+expanded back to its subpixels in the two colors the split chose, so the
 speckle can be looked at as well as counted.
 
 Two backends, two rules, and this has to use the right one for the grid it is
 given.  The mosaic backends -- quadrant at 2x2 and sextant at 2x3 -- partition
-a cell into two colour groups with split_cell().  The half-block backend does
+a cell into two color groups with split_cell().  The half-block backend does
 not: at 1x2 there is one subpixel for the foreground and one for the
 background, so both are exact and there is nothing to choose.  Running the
 mosaic split over a 1x2 cell gives nearly the same answer, which is why it went
@@ -41,14 +41,14 @@ with it; test_sextant and the backend tests cover the C side, and the anchor
 values this prints for the shipped frames are recorded in docs/TESTING.md.
 
 That warning did not work.  split_cell was rewritten in the C -- one pass of
-k-means replaced by the best cut along the cell's own colour axis -- and this
+k-means replaced by the best cut along the cell's own color axis -- and this
 copy went on answering with the old rule, silently, including for numbers
 already written into TESTING.md.  A comment saying two things have to stay in
 step is not a check that they are, and the only reason it was caught is that
-whoever changed the C went looking for copies of it afterwards.
+whoever changed the C went looking for copies of it afterward.
 
 So: what this prints is a model of the encoder, not the encoder.  The
-authoritative comparison lives in test_two_colours_are_the_best_two, which
+authoritative comparison lives in test_two_colors_are_the_best_two, which
 reads the bytes the C actually emitted and scores them against an exhaustive
 search over every partition.  Use this for the picture and the shape of the
 numbers; use the C test for whether the encoder is right.
@@ -84,15 +84,15 @@ def half_cell(px):
 def split_cell(px):
     """gfx_text.c split_cell: returns (mask, fg, bg).  mask 0 means solid.
 
-    Both colours are colours the cell holds, and they are the best such pair.
-    With at most six subpixels there are at most six distinct colours and so
+    Both colors are colors the cell holds, and they are the best such pair.
+    With at most six subpixels there are at most six distinct colors and so
     at most fifteen pairs, and trying all of them is smaller than being
     clever about it.
 
-    A mean would be a colour no subpixel has, and a cell straddling the
-    corner where four samples meet holds three or four colours however they
+    A mean would be a color no subpixel has, and a cell straddling the
+    corner where four samples meet holds three or four colors however they
     are divided -- so averaging drew a small square at every such corner in a
-    colour matching none of its neighbours.  See the C for the measurements.
+    color matching none of its neighbors.  See the C for the measurements.
     """
     n = len(px)
     uniq = []
@@ -160,9 +160,9 @@ def main():
                 flipped += 1
             elif y and (grid[y - 1][x][0] == 0) != me:
                 flipped += 1
-    # How much the two colours per cell cost.  The framebuffer is what the
+    # How much the two colors per cell cost.  The framebuffer is what the
     # renderer produced; the grid above is what the terminal will show.  The
-    # mean absolute difference between them is the price of the quantisation,
+    # mean absolute difference between them is the price of the quantization,
     # and it is the number that should move with zoom if the subcell grid is
     # beating against the raster sampling.
     err = emax = 0
@@ -184,7 +184,7 @@ def main():
           % (cols, rows, 100.0 * solid / n, 100.0 * (n - solid) / n,
              100.0 * flipped / n,
              len({c[0] for r in grid for c in r}), 1 << (sw * sh)))
-    print('  quantisation cost: mean %.2f levels per subpixel, worst %d'
+    print('  quantization cost: mean %.2f levels per subpixel, worst %d'
           % (err / npx, emax))
 
     # How much of the picture is drawn from a different Unicode block.

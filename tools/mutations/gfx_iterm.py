@@ -1,14 +1,14 @@
 """gfx_iterm.c -- the OSC 1337 wrapper round a PNG.
 
 iterm is the backend the automatic choice lands on under WezTerm, and it is
-the only image protocol with a route through ConPTY -- which forwards
-unrecognised OSC and drops unrecognised DCS and APC.  So this file is how the
+the only image protocol with a route through ConPTY -- which forward
+unrecognized OSC and drops unrecognized DCS and APC.  So this file is how the
 pixels reach a screen on one of the three supported terminals.
 
 The PNG inside it was already checked twice: by a reference implementation in
 the suite and by zlib through tools\\pngcheck.py.  The wrapper was checked by
 nothing.  rvbench --png calls rv_png_encode_paletted directly, so the whole
-path from iterm_draw outwards -- the framing, the base64, and the size= field
+path from iterm_draw outward -- the framing, the base64, and the size= field
 a terminal uses to know where the payload ends -- had no test at all.
 
 test_iterm_frame now takes the sequence apart against the protocol and decodes
@@ -55,9 +55,9 @@ MUTATIONS = [
      '"preserveAspectRatio=1;doNotMoveCursor=1;size=%zu:",'),
 
     # The payload is a PNG file, not raw pixels.  Falling straight to
-    # truecolour still draws, and costs three bytes a pixel where one would
+    # truecolor still draws, and costs three bytes a pixel where one would
     # do -- the difference the log line exists to explain.
-    ('the palette never tried, so every frame is truecolour',
+    ('the palette never tried, so every frame is truecolor',
      '    if (rv_png_encode_paletted(&t->png, rgb, w, h) == 0) {',
      '    if (0 && rv_png_encode_paletted(&t->png, rgb, w, h) == 0) {'),
 ]

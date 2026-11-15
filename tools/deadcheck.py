@@ -53,7 +53,7 @@ for f in files:
 
 # A definition at column zero, not marked static, with the body's brace on
 # this line or the next.  Deliberately strict: a shape this does not
-# recognise is a function it does not check, which is a gap and not a false
+# recognize is a function it does not check, which is a gap and not a false
 # alarm, and the floor below is what stops the gap growing quietly.
 defre = re.compile(r'^([A-Za-z_][\w]*[\w \t*]*?[*\s])([a-z_][a-z0-9_]*)'
                    r'\s*\([^;]*$')

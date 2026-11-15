@@ -58,7 +58,7 @@
 # first version of this script did -- finds the user's own session, photographs
 # it and kills it.
 #
-# So the window is labelled instead.  --class sets the Windows window class for
+# So the window is labeled instead.  --class sets the Windows window class for
 # every window this instance opens, and nothing else on the system carries that
 # class, so the match is exact and can never be a window we do not own.
 #
@@ -145,7 +145,7 @@ public class W {
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int ht, uint flags);
     // The mouse is driven the same way a hand drives it, through the system
     // cursor, because that is the only path that reaches a terminal: there is
-    // no "send a click to this window" that a terminal emulator will honour.
+    // no "send a click to this window" that a terminal emulator will honor.
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, int data, IntPtr extra);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int ht, bool repaint);
@@ -363,7 +363,7 @@ $proc = Start-Process -FilePath $exe -ArgumentList $wargs -PassThru
 # Idempotent on purpose: it is called from a finally that also runs after the
 # normal close, and asking a window that has gone to close again must be
 # quiet rather than an error.
-# Is this bitmap all one colour?  Then it is not a picture of anything.
+# Is this bitmap all one color?  Then it is not a picture of anything.
 #
 # Sampled on a coarse grid rather than read whole: a 2 megapixel bitmap read a
 # pixel at a time through GetPixel takes longer than the photograph did, and
@@ -481,7 +481,7 @@ try {
     # SetForegroundWindow alone is not enough and its failure is silent: Windows
     # refuses the call whenever the caller does not already own the foreground,
     # returns false, and the capture then photographs whatever is on top.  That
-    # came back as "NOTHING DREW -- 0.00% coloured" for backends that draw
+    # came back as "NOTHING DREW -- 0.00% colored" for backends that draw
     # perfectly, moving from run to run, which is the worst kind of test result:
     # it reads as a finding about the program and is a finding about the desktop.
     #
@@ -492,7 +492,7 @@ try {
     function Raise-Window([IntPtr]$h) {
         $HWND_TOPMOST = [IntPtr](-1)
         $SWP = 0x0001 -bor 0x0002 -bor 0x0040   # NOSIZE | NOMOVE | SHOWWINDOW
-        [void][W]::ShowWindow($h, 9)            # SW_RESTORE, in case it minimised
+        [void][W]::ShowWindow($h, 9)            # SW_RESTORE, in case it minimized
         [void][W]::SetWindowPos($h, $HWND_TOPMOST, 0, 0, 0, 0, $SWP)
         for ($i = 0; $i -lt 12; $i++) {
             [void][W]::SetForegroundWindow($h)
@@ -524,8 +524,8 @@ try {
     # a click.
     #
     # The system cursor really moves, which is the only way to reach a terminal
-    # emulator -- none of them accept a synthesised WM_LBUTTONDOWN from outside.
-    # It is put back afterwards, because moving somebody's pointer and leaving it
+    # emulator -- none of them accept a synthesized WM_LBUTTONDOWN from outside.
+    # It is put back afterward, because moving somebody's pointer and leaving it
     # there is rude and because the next capture would inherit it.
     if ($Click) {
         $rc = New-Object W+R
@@ -628,12 +628,12 @@ try {
     # with the GPU and a plain PrintWindow does not see that.  The missing
     # piece was flag 2, PW_RENDERFULLCONTENT, which exists for exactly that
     # case.  With it, a GPU-drawn WezTerm captures correctly -- raster,
-    # colourbar, scale bar and status line all present -- with the window
+    # colorbar, scale bar and status line all present -- with the window
     # untouched behind whatever is in front of it.
     #
     # Black is still the failure mode to expect on a terminal that has not
     # been tried, so it is checked for rather than trusted: a capture that
-    # comes back all one colour is not a picture of anything, and the raise
+    # comes back all one color is not a picture of anything, and the raise
     # is what to fall back on.
     $printed = $false
     if (-not $Raise) {

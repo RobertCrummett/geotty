@@ -1,4 +1,4 @@
-"""render.c -- how many rows the colour bar takes, asked rather than guessed.
+"""render.c -- how many rows the color bar takes, asked rather than guessed.
 
 draw.c needs the height of the bar before the bar is drawn, so that the grid
 can keep out of it.  Guessing it would have been a second copy of geometry

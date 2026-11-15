@@ -2,21 +2,21 @@
  *
  * Sixel is carried in a DCS sequence rather than the APC that Kitty graphics
  * uses, which is why it exists here: on Windows a console program's output
- * passes through ConPTY, and ConPTY forwards DCS where it does not forward
+ * passes through ConPTY, and ConPTY forward DCS where it does not forward
  * APC.  So this is often the only way to put real pixels in a Windows
  * terminal, even one that implements Kitty graphics perfectly.
  *
- * The format is palette-based and organised in bands of six pixel rows -- one
- * character carries six vertical pixels of one colour, whence the name.  Two
+ * The format is palette-based and organized in bands of six pixel rows -- one
+ * character carries six vertical pixels of one color, whence the name.  Two
  * consequences shape the code below:
  *
- *   - a frame must be reduced to at most 256 colours, and
- *   - each band is emitted once per colour that appears in it.
+ *   - a frame must be reduced to at most 256 colors, and
+ *   - each band is emitted once per color that appears in it.
  *
  * Neither is a problem for this application.  A frame comes from a 256-entry
- * colormap plus a few fixed colours, so an exact palette almost always fits,
- * and a colour occupies a narrow span of any given band, so tracking that span
- * keeps the per-colour passes cheap.
+ * colormap plus a few fixed colors, so an exact palette almost always fits,
+ * and a color occupies a narrow span of any given band, so tracking that span
+ * keeps the per-color passes cheap.
  */
 
 #include "terminal/gfx.h"
@@ -27,12 +27,12 @@
 #define HASHSIZE 1024       /* power of two, comfortably over MAXCOL     */
 
 /* Channel levels tried in turn until the frame fits the palette.  The last
-   entry cannot fail: 6*6*6 = 216 distinct colours, under the limit. */
+   entry cannot fail: 6*6*6 = 216 distinct colors, under the limit. */
 static const int LEVELS[] = { 101, 64, 48, 32, 24, 16, 12, 8, 6 };
 #define NLEVELS ((int)(sizeof LEVELS / sizeof LEVELS[0]))
 
-/* One column of one band, for a single colour: which of the six rows that
-   colour occupies there. */
+/* One column of one band, for a single color: which of the six rows that
+   color occupies there. */
 typedef struct {
     int     x;
     uint8_t c, bits;
@@ -50,19 +50,19 @@ typedef struct {
     uint32_t hash[HASHSIZE];    /* key + 1, so 0 means empty */
     uint8_t  hval[HASHSIZE];
 
-    sxent   *ent;               /* this band's (column, colour) entries */
-    sxent   *sorted;            /* the same, grouped by colour */
+    sxent   *ent;               /* this band's (column, color) entries */
+    sxent   *sorted;            /* the same, grouped by color */
     size_t   ent_cap;
-    int      count[MAXCOL];     /* entries per colour, for the counting sort */
+    int      count[MAXCOL];     /* entries per color, for the counting sort */
     int      start[MAXCOL];
 
-    char    *line;              /* one colour's row, before it is appended */
+    char    *line;              /* one color's row, before it is appended */
     size_t   line_cap;
 } sixel;
 
 /* 0..255 to sixel's 0..100, via one of the coarser grids when the frame has
-   more colours than the format can carry. */
-static unsigned quantise(unsigned v, int levels)
+   more colors than the format can carry. */
+static unsigned quantize(unsigned v, int levels)
 {
     unsigned step = (unsigned)levels - 1;
     unsigned q = (v * step + 127) / 255;      /* nearest level */
@@ -88,18 +88,18 @@ static int build_palette(sixel *s, const uint8_t *rgb, int w, int h)
 
         /* Three divisions per pixel is three too many at a million pixels a
            frame, and there are only 256 possible inputs. */
-        for (int v = 0; v < 256; v++) qlut[v] = (uint8_t)quantise((unsigned)v, levels);
+        for (int v = 0; v < 256; v++) qlut[v] = (uint8_t)quantize((unsigned)v, levels);
 
         memset(s->hash, 0, sizeof s->hash);
         s->npal = 0;
 
         /* Every pixel goes through the hash, with no fast path for a repeat
-           of the previous colour.  There used to be one, and removing it made
+           of the previous color.  There used to be one, and removing it made
            this 15% faster: 6.2 ms a frame to 5.3 at 1200x580, with byte
-           identical output.  Remembering the last colour is a loop-carried
+           identical output.  Remembering the last color is a loop-carried
            dependency, and the chain it sits in -- three table lookups, a
            multiply, then a dependent load from the hash -- is long enough
-           that serialising the iterations costs more than the branch saves.
+           that serializing the iterations costs more than the branch saves.
            Without it the iterations are independent and overlap.
 
            It is not free everywhere: on a view magnified far enough that one
@@ -138,10 +138,10 @@ static int build_palette(sixel *s, const uint8_t *rgb, int w, int h)
 
         if (ok) return 0;
     }
-    return -1;      /* unreachable: the last grid holds 216 colours */
+    return -1;      /* unreachable: the last grid holds 216 colors */
 }
 
-/* A colour's row is built into a scratch line and appended in one go.  Going
+/* A color's row is built into a scratch line and appended in one go.  Going
    through rv_buf per character, and through printf per run, dominated the
    encode time when this was measured. */
 static char *put_uint(char *p, unsigned v)
@@ -215,14 +215,14 @@ static void sixel_draw(rv_gfx *g, rv_buf *out, const uint8_t *rgb, int w, int h)
     for (int b = 0; b < bands; b++) {
         int y0 = b * 6;
         int rows = (y0 + 6 < h ? y0 + 6 : h) - y0;
-        int nent = 0, first_colour = 1;
+        int nent = 0, first_color = 1;
 
         memset(s->count, 0, sizeof s->count);
 
-        /* One entry per (column, colour), rather than a mask covering every
-           column.  A colour's span can stretch across most of a band while
-           the colour itself appears in only a few columns, and scanning the
-           whole span once per colour was where the time went. */
+        /* One entry per (column, color), rather than a mask covering every
+           column.  A color's span can stretch across most of a band while
+           the color itself appears in only a few columns, and scanning the
+           whole span once per color was where the time went. */
         for (int x = 0; x < w; x++) {
             const uint8_t *cp = s->idx + (size_t)y0 * w + x;
             int c0 = cp[0], uniform = 1;
@@ -237,7 +237,7 @@ static void sixel_draw(rv_gfx *g, rv_buf *out, const uint8_t *rgb, int w, int h)
                 nent++;
                 s->count[c0]++;
             } else {
-                /* At most six colours in a column, so a linear merge is the
+                /* At most six colors in a column, so a linear merge is the
                    cheapest way to collect each one's bits. */
                 int lc[6], lb[6], nl = 0;
                 for (int k = 0; k < rows; k++) {
@@ -256,8 +256,8 @@ static void sixel_draw(rv_gfx *g, rv_buf *out, const uint8_t *rgb, int w, int h)
             }
         }
 
-        /* Counting sort by colour.  It is stable and entries were appended
-           with x increasing, so each colour comes out already in x order. */
+        /* Counting sort by color.  It is stable and entries were appended
+           with x increasing, so each color comes out already in x order. */
         {
             int acc = 0;
             for (int c = 0; c < s->npal; c++) {
@@ -276,8 +276,8 @@ static void sixel_draw(rv_gfx *g, rv_buf *out, const uint8_t *rgb, int w, int h)
             char *p = s->line;
 
             if (!n) continue;
-            if (!first_colour) *p++ = '$';   /* back to the left margin */
-            first_colour = 0;
+            if (!first_color) *p++ = '$';   /* back to the left margin */
+            first_color = 0;
             *p++ = '#';
             p = put_uint(p, (unsigned)c);
 
@@ -285,7 +285,7 @@ static void sixel_draw(rv_gfx *g, rv_buf *out, const uint8_t *rgb, int w, int h)
                 unsigned char ch = (unsigned char)(0x3f + e[i].bits);
                 int gap = e[i].x - prev - 1;
 
-                if (gap > 0) {                 /* columns this colour skips */
+                if (gap > 0) {                 /* columns this color skips */
                     p = put_run(p, run, cur);
                     run = 0;
                     p = put_run(p, gap, '?');

@@ -151,8 +151,8 @@ static WCHAR *to_wide(const char *utf8)
        a directory that exists.  Measured: 258 characters opened and 264 did
        not.
      *
-     * `\\?\` turns off path normalisation as well as the length limit, so
-       the path has to be normalised first -- backslashes, no `.` or `..`,
+     * `\\?\` turns off path normalization as well as the length limit, so
+       the path has to be normalized first -- backslashes, no `.` or `..`,
        fully qualified -- which is exactly what GetFullPathNameW does.  A UNC
        path needs `\\?\UNC\server\share`, its two leading backslashes replaced
        rather than kept.
@@ -803,7 +803,7 @@ int rv_console_init(void)
      *
      * Remembered because a codepage is the console's, not ours.  Leaving it
      * changed after we exit is the same discourtesy as leaving the alternate
-     * screen up, and it can break an older program run afterwards in the same
+     * screen up, and it can break an older program run afterward in the same
      * window. */
     g_out_cp = GetConsoleOutputCP();
     g_in_cp  = GetConsoleCP();
@@ -826,7 +826,7 @@ int rv_console_init(void)
     g_console_live = 1;
 
     /* Never joined: the thread is parked in ReadFile and dies with the
-       process.  Cancelling console reads portably is not worth the code. */
+       process.  Canceling console reads portably is not worth the code. */
     rv_thread_start(reader_thread, NULL);
     return 0;
 }

@@ -27,7 +27,7 @@ int rv_log_enabled(void);
 
 /* Where it is being written, or NULL.  The viewer says so when asked,
    which is the difference between "logging is on" and a file you can
-   actually find afterwards. */
+   actually find afterward. */
 const char *rv_log_path(void);
 
 #endif /* RV_LOG_H */

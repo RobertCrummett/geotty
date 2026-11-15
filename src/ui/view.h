@@ -24,7 +24,7 @@
 #include <stdint.h>
 
 typedef struct {
-    double cx, cy;   /* viewport centre, raster space           */
+    double cx, cy;   /* viewport center, raster space           */
     double scale;    /* raster pixels per screen pixel, in x    */
     double par;      /* screen pixel height / width, physically */
     int    w, h;     /* viewport size, screen pixels            */
@@ -48,19 +48,19 @@ void rv_view_to_screen(const rv_view *v, double rx, double ry,
                        double *sx, double *sy);
 
 /* Frames an arbitrary rectangle of raster space: the scale that just contains
-   it, centred, with a little margin.  What zooming to a selected region is. */
+   it, centered, with a little margin.  What zooming to a selected region is. */
 void rv_view_frame(rv_view *v, double x0, double y0, double x1, double y1);
 
 /* Frames the whole raster with a little margin. */
 void rv_view_fit(rv_view *v, int64_t rw, int64_t rh);
 
-/* Changes the viewport size, keeping the centre and the scale: a bigger window
+/* Changes the viewport size, keeping the center and the scale: a bigger window
    shows more of the dataset at the same magnification, which is what a window
    getting bigger should do, and what nothing else does to the view behind the
    user's back. */
 void rv_view_resize(rv_view *v, int w, int h);
 
-/* The other thing a change of viewport size can mean: keep the centre and
+/* The other thing a change of viewport size can mean: keep the center and
    keep what is framed, and let the magnification follow.  The same ground,
    drawn into fewer or more screen pixels.
  *
@@ -84,14 +84,14 @@ void rv_view_resample(rv_view *v, int w, int h);
    know to clear a flag, and so it cannot go stale.
 
    The caller uses it to decide what a resize means: a view framing the whole
-   dataset should still frame it afterwards, while a view zoomed into a feature
+   dataset should still frame it afterward, while a view zoomed into a feature
    should keep its magnification.  It is also what repairs the first fit, which
    is always made against a provisional viewport -- the terminal has not yet
    said how big a character cell is when the program starts. */
 int rv_view_is_fit(const rv_view *v, int64_t rw, int64_t rh);
 
 /* True when the *scale* is the one rv_view_fit would choose, wherever the
-   view happens to be centred.
+   view happens to be centered.
 
    This is the question a resize should ask, and asking the stricter one cost
    a real bug: pan once and the view is no longer a fit, so a later resize
@@ -103,14 +103,14 @@ int rv_view_is_fit(const rv_view *v, int64_t rw, int64_t rh);
 
    Keeping the magnification is right for a view zoomed into a feature.  It is
    wrong for a view showing the whole dataset that has merely been nudged, and
-   what makes it wrong is the scale, not the centre. */
+   what makes it wrong is the scale, not the center. */
 int rv_view_is_fit_scale(const rv_view *v, int64_t rw, int64_t rh);
 
 /* Multiplies `scale` by `factor` (>1 zooms out) keeping the raster point
    currently under (sx, sy) fixed on screen.
  *
    Takes the raster size because it clamps the scale itself, and has to: a
-   caller that clamped afterwards got a centre computed for a scale the view
+   caller that clamped afterward got a center computed for a scale the view
    did not end up with, and the anchor slid by that difference every time.
    See the note on the definition. */
 void rv_view_zoom_at(rv_view *v, double factor, double sx, double sy,
@@ -119,7 +119,7 @@ void rv_view_zoom_at(rv_view *v, double factor, double sx, double sy,
 /* Pans by a screen-pixel delta. */
 void rv_view_pan_screen(rv_view *v, double dx, double dy);
 
-/* Keeps the centre within one viewport of the dataset so the user cannot get
+/* Keeps the center within one viewport of the dataset so the user cannot get
    lost in empty space. */
 void rv_view_clamp(rv_view *v, int64_t rw, int64_t rh);
 

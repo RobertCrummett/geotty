@@ -13,21 +13,21 @@
 #
 # So this drives the whole matrix and measures each photograph rather than
 # showing it. `shotmeasure.py` reduces a capture to a number -- how much of the
-# window is coloured -- and a blank window is unmistakable in that number: a
+# window is colored -- and a blank window is unmistakable in that number: a
 # real frame covers a third of the window or so, measured between 28% and 48%
 # across window shapes, and a backend that draws nothing measures a third of
 # one percent.
 #
 # It measures whether something was drawn, not whether it was the right thing.
 # Windows Terminal has no sextant glyphs and draws a replacement character in
-# every cell, in the colours that cell asked for -- which measures exactly like
+# every cell, in the colors that cell asked for -- which measures exactly like
 # a working frame and looks, zoomed in, like a grid of question marks. Use
 # -Keep and look, when a text backend is what is in question.
 #
 # Two things are asserted. The backend the viewer *chooses for itself* must
 # draw. And a backend that draws nothing must have said so: most of the blanks
-# in this table are correct behaviour on Windows -- Sixel is DCS and the
-# ConPTY WezTerm bundles never forwards it, and Windows Terminal does not
+# in this table are correct behavior on Windows -- Sixel is DCS and the
+# ConPTY WezTerm bundles never forward it, and Windows Terminal does not
 # implement the iTerm2 protocol -- but a blank window that explains
 # itself is a limitation, and a blank window that says nothing is a bug. The
 # viewer writes that explanation to its log as well as its status line, so the
@@ -85,11 +85,11 @@ foreach ($size in $sizes) {
         $label = if ($size[0] -gt 0) { "$b @ $($size[0])x$($size[1])" }
                  else                { "$b" }
         $gfx = if ($b -eq "auto") { "" } else { "--gfx $b " }
-        # Reduced colour depth is a compatibility axis rather than a
+        # Reduced color depth is a compatibility axis rather than a
         # preference: plenty of terminals have never had more than
-        # sixteen colours, and the viewer's own advice at that depth is
-        # to ask for a grey colormap.  That advice went untested for a
-        # long time because the measurement could not see a grey picture
+        # sixteen colors, and the viewer's own advice at that depth is
+        # to ask for a gray colormap.  That advice went untested for a
+        # long time because the measurement could not see a gray picture
         # at all -- it looked for hue -- so a working backend measured as
         # blank.  Both are fixed; this is what keeps them fixed.
         $depth = if ($Colors) { "--colors $Colors " } else { "" }
@@ -152,7 +152,7 @@ foreach ($size in $sizes) {
             foreach ($m in Select-String -Path $log -Pattern "status: (.+)$") {
                 $msg = $m.Matches[0].Groups[1].Value.TrimEnd()
                 if ($msg.Length -gt 78) {
-                    # Parenthesised, because -f binds tighter than + and a
+                    # Parenthesized, because -f binds tighter than + and a
                     # concatenation formats only its last fragment.  Made
                     # this exact mistake in mousecheck.ps1 as well; it fails
                     # by printing "{0}" where the number should be.

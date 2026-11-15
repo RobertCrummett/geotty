@@ -17,7 +17,7 @@ on the bottom row.  Worse, the coarse-while-moving rule reads exactly these
 frames, so it fired: the picture dropped to half resolution while a command
 was being typed and re-sharpened at each pause, which is the flicker the
 report describes as lag.  Eleven characters produced six full frames and
-five coarse ones.  Afterwards, thirty-four characters produced one frame.
+five coarse ones.  Afterward, thirty-four characters produced one frame.
 
 The cause was not in the command line.  dispatch_event ends with a bare
 `a->dirty = 1` for every event, deliberately -- there is no list of which
@@ -36,14 +36,14 @@ found it.  The first version claimed the row only when handle_cmdline had
 not set `dirty` -- meaning to tell "a character was typed" from "Enter ran a
 command that changed the picture".  Mutating the comparison away was NOT
 CAUGHT, correctly: `dirty` wins in the run loop, so claiming the row
-alongside it changes no behaviour at all.  A guard that cannot be observed
+alongside it changes no behavior at all.  A guard that cannot be observed
 is not a guard.
 
 What does have to be decided is whose row it is.  The manual writes its own
 footer there -- how far through it you are, and how to leave -- so leaving
 the prompt with the panel up must redraw the panel.  A row written on its
 own would put a readout where the footer was and leave it there, because
-nothing redraws a still picture afterwards.  The same reason puts `:` in
+nothing redraws a still picture afterward.  The same reason puts `:` in
 help_key outside the scroll redraw below it.
 """
 SOURCE = 'src/app/app.c'

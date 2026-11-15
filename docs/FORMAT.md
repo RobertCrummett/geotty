@@ -60,7 +60,7 @@ The geotransform maps continuous pixel coordinates to world coordinates:
     y = a[3] + col*a[4] + row*a[5]
 
 with the origin at the top-left corner of the top-left pixel, so a pixel
-centre lies at `(col + 0.5, row + 0.5)`.
+center lies at `(col + 0.5, row + 0.5)`.
 
 The stored minimum and maximum let the viewer choose a sensible contrast
 immediately, without scanning the file.

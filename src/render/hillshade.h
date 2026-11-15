@@ -2,7 +2,7 @@
  *
  * A surface lit by a low sun.  The gradient of the values makes a normal, the
  * normal is dotted with a light direction, and the result darkens or replaces
- * the colour.  It is the oldest trick in terrain visualisation and it works on
+ * the color.  It is the oldest trick in terrain visualization and it works on
  * anything that varies smoothly across the ground, which includes most
  * potential-field and radiometric data -- where "relief" is a metaphor and the
  * program should say so rather than pretend otherwise.
@@ -17,8 +17,8 @@
  * notice.
  *
  * And the vertical exaggeration `z` is the ratio of the value's units to the
- * ground's.  For a DEM in metres on a metric grid it is 1 and the slope is the
- * real slope.  For counts per second against metres, or for anything at all
+ * ground's.  For a DEM in meters on a metric grid it is 1 and the slope is the
+ * real slope.  For counts per second against meters, or for anything at all
  * against a geotransform in degrees, there is no such number: something has to
  * choose one, and whatever it chooses is a picture rather than a measurement.
  * rv_hillshade_auto_z chooses; the caller is expected to say which happened.
@@ -31,13 +31,13 @@
 /* Where the samples are, in framebuffer pixels: exactly what
  * rv_render_pixel_origin produces for the frame that was drawn.
  *
- * The gradient has to be differenced between neighbouring *samples*, and a
+ * The gradient has to be differenced between neighboring *samples*, and a
  * sample is not a whole number of pixels wide.  The first version took the
  * difference over a fixed integer number of pixels, rounded up from the
  * zoom, and that is right only when the zoom happens to be a whole number:
  * at 5.56 pixels to the sample the shade stepped on a lattice of 6 and the
- * colours stepped on a lattice of 5.56, so the two beat against each other
- * and every sample edge came out with a one-pixel rim of the neighbour's
+ * colors stepped on a lattice of 5.56, so the two beat against each other
+ * and every sample edge came out with a one-pixel rim of the neighbor's
  * shade beside it.  Reported as "the hillshade does not overlap precisely
  * with the underlying grid", which is exactly what it was.
  *
@@ -45,7 +45,7 @@
  * either side, so every pixel of a sample gets the same gradient and the
  * shading changes where and only where the data does. */
 typedef struct {
-    double ox, oy;          /* level coordinate of the centre of pixel 0  */
+    double ox, oy;          /* level coordinate of the center of pixel 0  */
     double step_x, step_y;  /* samples per framebuffer pixel, per axis    */
 } rv_lattice;
 
@@ -69,7 +69,7 @@ typedef struct {
  * Three cases, and the middle one is the reason this is a function with a
  * test rather than three lines at the call site.
  *
- * A projected grid is metres, the same metres the distance scale and the
+ * A projected grid is meters, the same meters the distance scale and the
  * extent readout already print.
  *
  * A geographic grid is degrees, and degrees are not a distance.  An
@@ -102,16 +102,16 @@ void rv_hillshade_geometry(rv_light *L, const rv_geotransform *gt,
 double rv_hillshade(const rv_light *L, double dz_deast, double dz_dnorth);
 
 /* Ground gradients at (x, y) of a w*h buffer of values, differencing against
- * the neighbouring samples on `lat`.  Returns 0 -- and touches nothing --
+ * the neighboring samples on `lat`.  Returns 0 -- and touches nothing --
  * when the sample itself has no value.
  *
- * Central differences over four neighbours rather than Horn's eight.  Two
+ * Central differences over four neighbors rather than Horn's eight.  Two
  * reasons, and the second is the one that decided it: it is exact on a plane,
  * which is what makes a test with a known answer possible; and a missing
- * neighbour has one obvious answer, the one-sided difference, where a 3x3
+ * neighbor has one obvious answer, the one-sided difference, where a 3x3
  * kernel with holes in it needs a rule for each of eight absent weights.
  *
- * A sample with no neighbour at all along an axis reads as level along that
+ * A sample with no neighbor at all along an axis reads as level along that
  * axis rather than as a cliff.  Nodata does not contaminate a gradient, and
  * the edge of the raster is the same case as the edge of a hole. */
 int rv_hillshade_grad(const float *v, int w, int h, int x, int y,
@@ -135,11 +135,11 @@ double rv_hillshade_auto_z(const float *v, int w, int h,
                            double pct);
 
 /* Multiplies the picture by the light.  Where the shade is NaN the pixel is
- * left as it was, which is what keeps the background, the nodata colour and
- * the still-loading colour looking like themselves. */
+ * left as it was, which is what keeps the background, the nodata color and
+ * the still-loading color looking like themselves. */
 void rv_hillshade_blend(rv_image *img, const float *shade);
 
-/* Replaces the picture with the light, as grey.  Same rule for NaN. */
-void rv_hillshade_grey(rv_image *img, const float *shade);
+/* Replaces the picture with the light, as gray.  Same rule for NaN. */
+void rv_hillshade_gray(rv_image *img, const float *shade);
 
 #endif /* RV_HILLSHADE_H */

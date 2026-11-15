@@ -1,6 +1,6 @@
 # Coordinate systems
 
-A reference for somebody who has opened a survey and does not recognise the
+A reference for somebody who has opened a survey and does not recognize the
 numbers in the status line.
 
 rv is a viewer. It reads a coordinate system in order to tell you
@@ -45,7 +45,7 @@ computed:
 readout; `p` toggles it. The raster is not touched — only the number in the
 status line changes.
 
-**It converts degrees back.** `:goto 63.9S 143.4W` centres on a position
+**It converts degrees back.** `:goto 63.9S 143.4W` centers on a position
 given in degrees, in any of the spellings the readout produces.
 
 That is the whole of it. In particular:
@@ -57,7 +57,7 @@ That is the whole of it. In particular:
   different and much cheaper thing than reprojecting either of them.
 - **No datum shift is applied.** A position is computed on the ellipsoid the
   file names and reported there. Section 4 says how large that is.
-- A system that is recognised but not computable **says so** rather than
+- A system that is recognized but not computable **says so** rather than
   producing a number. A wrong coordinate looks exactly like a right one, and
   that is the whole argument for refusing.
 
@@ -65,7 +65,7 @@ The mathematics is Snyder, *Map Projections — A Working Manual* (USGS
 Professional Paper 1395), with the EPSG *Guidance Note 7-2* formulation
 where Snyder gives no ellipsoidal form. Every method is checked against
 PROJ at points spread across its useful area; agreement is a few
-millimetres inside a zone, which is orders of magnitude below the cell size
+millimeters inside a zone, which is orders of magnitude below the cell size
 of any survey this will open.
 
 ## 2. The words, and what they actually mean
@@ -77,11 +77,11 @@ message.
 **Ellipsoid.** A shape: two numbers, a semi-major axis `a` and a flattening
 `f`. Clarke 1866, Bessel 1841, Krassowsky 1940, GRS 1980, WGS 84. ESRI's WKT
 calls it a **spheroid** and means the same thing. Choosing a different
-ellipsoid moves a computed latitude by hundreds of metres, which is why the
+ellipsoid moves a computed latitude by hundreds of meters, which is why the
 program carries the file's own rather than assuming WGS 84.
 
 **Datum.** An ellipsoid *plus* how it is pinned to the Earth — an origin
-point, an orientation, and in modern practice a realisation epoch. NAD27 and
+point, an orientation, and in modern practice a realization epoch. NAD27 and
 NAD83 both describe North America; they use different ellipsoids and are
 pinned differently, so the same ground has two sets of coordinates. Moving
 between them is a *datum transformation*, and it is the thing this program
@@ -95,7 +95,7 @@ scale factor, false easting — is a *projected coordinate reference system*.
 **CRS.** The whole of it: a datum, a method, its parameters, the units, and
 the axis order and direction. "EPSG:32607" names one. "UTM zone 7" does
 not — it says nothing about the datum, and a UTM zone 7 on NAD27 and one on
-WGS 84 put the same ground over two hundred metres apart in Alaska.
+WGS 84 put the same ground over two hundred meters apart in Alaska.
 
 Two more that matter when reading survey metadata:
 
@@ -209,26 +209,26 @@ Two of these deserve a sentence each, because they are the ones that get
 misread as data.
 
 **GDA94 to GDA2020 is plate motion, not a survey error.** The Australian
-plate moves about seven centimetres a year to the north-east. Over the
-twenty-six years between the two realisations that accumulates to about 1.8
-metres, and in 2017 the national coordinates were moved to match. A 2015
-survey and a 2021 survey of the same ground, both correctly labelled, will
+plate moves about seven centimeters a year to the north-east. Over the
+twenty-six years between the two realizations that accumulates to about 1.8
+meters, and in 2017 the national coordinates were moved to match. A 2015
+survey and a 2021 survey of the same ground, both correctly labeled, will
 sit 1.8 m apart. At a 40 m cell that is invisible; on a ground-magnetics
 grid at 2 m it is most of a line spacing.
 
 **The Australian 200 m is large enough to look like a real feature.** Two
 overlapping surveys, one on AGD66 and one on GDA94, differ by five cells on
-a 40 m grid. Levelled together without a transformation, the join is a
+a 40 m grid. Leveled together without a transformation, the join is a
 step — and a step in a magnetic grid reads as a fault.
 
 When the shift matters, transform coordinates with `cs2cs` and data with
 `gdalwarp`; section 9 has both.
 
-### Realisations, and why "WGS 84" is not one thing
+### Realizations, and why "WGS 84" is not one thing
 
-WGS 84 has been realised several times (G730, G873, G1150, G1674, G1762,
-G2139, G2296), each agreeing with the contemporary ITRF at the centimetre
-to decimetre level. For viewing gridded geophysics the distinction is
+WGS 84 has been realized several times (G730, G873, G1150, G1674, G1762,
+G2139, G2296), each agreeing with the contemporary ITRF at the centimeter
+to decimeter level. For viewing gridded geophysics the distinction is
 irrelevant and is ignored here. For anything where it is not irrelevant,
 this is the wrong program.
 
@@ -265,7 +265,7 @@ of gravity and magnetic data.
 
 A one-parallel form (`+lat_1` only, with a scale factor) and a two-parallel
 form (`+lat_1`, `+lat_2`) exist; they are the same projection differently
-parameterised, and both are read.
+parameterized, and both are read.
 
 ### Albers equal area — `+proj=aea`
 
@@ -286,8 +286,8 @@ follows.
 
 A special case, and it is worth being blunt about it. Web Mercator takes
 WGS 84 *ellipsoidal* latitude and longitude and feeds them to the
-*spherical* Mercator formulae, using the semi-major axis as the radius. The
-result is not conformal and is not a recognised geodetic system. Against a
+*spherical* Mercator formulas, using the semi-major axis as the radius. The
+result is not conformal and is not a recognized geodetic system. Against a
 true ellipsoidal Mercator the northing is out by
 
     a . (e/2) . ln((1 - e sin f) / (1 + e sin f))
@@ -315,7 +315,7 @@ distinguish them:
   the double stereographic or the Schreiber double projection. The
   Netherlands (RD, EPSG:28992), New Brunswick and Prince Edward Island use
   it. It is a genuinely different projection from `stere`, not a variant
-  spelling, and using one for the other puts a survey tens of metres out.
+  spelling, and using one for the other puts a survey tens of meters out.
 
 ### Lambert azimuthal equal area — `+proj=laea`
 
@@ -364,10 +364,10 @@ There are two variants and the difference is a constant offset, not a
 rounding:
 
 - **Variant A**, EPSG method 9812, `Hotine_Oblique_Mercator`. The grid
-  origin is where the centre line crosses the aposphere's equator. PROJ
+  origin is where the center line crosses the aposphere's equator. PROJ
   spells this `+no_uoff`.
 - **Variant B**, EPSG method 9815, `Hotine_Oblique_Mercator_Azimuth_Center`.
-  The grid origin is the projection centre itself.
+  The grid origin is the projection center itself.
 
 rv carries the distinction rather than guessing it, because it is not
 recoverable from the other parameters. A file that says variant A and is
@@ -385,7 +385,7 @@ Not a projection: the coordinates are the angles themselves. Note that in
 this case the "cell size" of a grid is in degrees, so a cell is not square
 on the ground and gets narrower with latitude — a fact worth remembering
 before reading a distance off a geographic grid, and the reason the shading
-converts degrees to metres at the latitude of the view before taking a
+converts degrees to meters at the latitude of the view before taking a
 gradient.
 
 ## 6. Grid families, by where the survey was flown
@@ -418,9 +418,9 @@ NAD27 and 26901 on NAD83, is the oblique Mercator in section 8. Any other
 State Plane zone is read from the projection the file spells out rather than
 from a code, which is how a GeoTIFF or a `.prj` carries it in practice.
 
-NAD27 zones are **in US survey feet**; NAD83 zones exist in metres *and* in
+NAD27 zones are **in US survey feet**; NAD83 zones exist in meters *and* in
 feet, and both are in daily use. A State Plane grid read with the wrong foot
-is out by two parts per million — under a metre over a survey block, and
+is out by two parts per million — under a meter over a survey block, and
 enough to matter when merging.
 
 ### The former Soviet Union, and everywhere that copied it
@@ -428,7 +428,7 @@ enough to matter when merging.
 `Pulkovo 1942 / Gauss-Krüger`, on the Krassowsky 1940 ellipsoid.
 
 This is the single most common way to be wrong by exactly four million
-metres. Gauss–Krüger 6° belts have **the zone number prefixed to the false
+meters. Gauss–Krüger 6° belts have **the zone number prefixed to the false
 easting**: zone 4 has a false easting of 4 500 000 m, zone 11 has
 11 500 000 m. EPSG publishes both forms of the same projection —
 
@@ -437,7 +437,7 @@ easting**: zone 4 has a false easting of 4 500 000 m, zone 11 has
 | EPSG:28404 | 21°E | 4 500 000 m |
 | EPSG:2494 | 21°E | 500 000 m |
 
-— and they are otherwise identical. If a survey plots several million metres
+— and they are otherwise identical. If a survey plots several million meters
 east of where it should, this pair is why. Chinese Beijing 1954 and Xian
 1980 grids follow the same convention, published both as `zone N` and as
 `CM nnE`.
@@ -454,12 +454,12 @@ The British National Grid is transverse Mercator on Airy 1830 with a scale
 factor of 0.999601 2717 and a false northing of −100 000 m. Its datum,
 OSGB36, is not related to WGS 84 by any simple shift that holds across the
 country; Ordnance Survey publishes a correction grid (OSTN15) for that, and
-a seven-parameter approximation is good only to a few metres.
+a seven-parameter approximation is good only to a few meters.
 
 ### Africa and the Middle East
 
 `WGS 84 / UTM` and `Arc 1960 / UTM` for East Africa, `Adindan` for the
-Nile, `Ain el Abd` for the Gulf, the `Egypt 1907` coloured belts, the
+Nile, `Ain el Abd` for the Gulf, the `Egypt 1907` colored belts, the
 `Merchich` Moroccan and Saharan grids, and the South African Lo belts.
 
 The **Lo belts** deserve their own paragraph, because a Witwatersrand or
@@ -468,10 +468,10 @@ them. They are Gauss conformal in 2° belts on the *odd* meridians — 17°E,
 19°E, 21°E, 23°E, 25°E, 27°E, 29°E, 31°E — and the axes run **west and
 south**. The coordinates are a westing and a southing, both increasing away
 from the origin in the opposite direction to every other grid on this page,
-and a southing in South Africa is a positive number several million metres
+and a southing in South Africa is a positive number several million meters
 large. Both datums are carried, `Cape / Lo15` through `Cape / Lo33` and
 `Hartebeesthoek94 / Lo15` through `Lo33`; `Hartebeesthoek94 / Lo29` is
-EPSG:2053. rv reads the axis direction from the file and honours it.
+EPSG:2053. rv reads the axis direction from the file and honors it.
 
 ### Asia and the Pacific
 
@@ -483,7 +483,7 @@ Zealand Transverse Mercator` (2193), and the whole UTM family.
 Data on an Everest ellipsoid is worth a warning: there are several
 *different* Everest figures — 1830, 1937, 1962, 1975, and the Malaysian
 and Sabah variants PROJ spells `evrst30` and `evrstSS` — differing by tens
-of metres in semi-major axis. A file naming "Everest" without saying which
+of meters in semi-major axis. A file naming "Everest" without saying which
 is ambiguous.
 
 ### Polar
@@ -502,7 +502,7 @@ Three things that are not the projection and that will move a survey
 anyway.
 
 **Units.** The geotransform is in the file's own units, so a grid in feet
-read as metres is wrong by a factor of 3.28. rv reads the unit the file
+read as meters is wrong by a factor of 3.28. rv reads the unit the file
 states. Two feet are in circulation:
 
 - the **international foot**, exactly 0.3048 m;
@@ -520,10 +520,10 @@ Nearly all software, and every PROJ string, writes longitude-then-latitude.
 This is the single most common cause of a survey appearing in the wrong
 hemisphere, at the mirror-image position. rv's readout is unambiguous
 because it prints a hemisphere letter rather than a sign: `63.96403N
-143.39022W` cannot be read backwards.
+143.39022W` cannot be read backward.
 
 **Axis direction.** Most grids run east and north. The South African Lo
-belts run **west and south**; a few others do too. rv honours what the file
+belts run **west and south**; a few others do too. rv honors what the file
 says.
 
 **Grid north is not true north.** The angle between them is the *grid
@@ -557,8 +557,8 @@ Term by term:
 | `+lon_0=` `+lat_0=` | origin: central meridian and latitude of origin |
 | `+lat_1=` `+lat_2=` | standard parallels, for the conics |
 | `+k=` / `+k_0=` | scale factor on the central meridian or line |
-| `+x_0=` `+y_0=` | false easting and northing, always in metres |
-| `+lonc=` `+alpha=` `+gamma=` | oblique Mercator: centre, azimuth, rectification |
+| `+x_0=` `+y_0=` | false easting and northing, always in meters |
+| `+lonc=` `+alpha=` `+gamma=` | oblique Mercator: center, azimuth, rectification |
 | `+no_uoff` | oblique Mercator variant A rather than B |
 | `+zone=` `+south` | UTM shorthand for `lon_0`, `k`, `x_0` and `y_0` |
 | `+units=` `+to_meter=` | the coordinate unit |
@@ -575,7 +575,7 @@ rows, then `UNIT[...]`. ESRI WKT writes method names with underscores —
 `Lambert_Conformal_Conic_2SP` — where OGC WKT2 writes them with spaces, and
 both are read.
 
-If a WKT will not go in anywhere, `projinfo` will normalise it:
+If a WKT will not go in anywhere, `projinfo` will normalize it:
 
     projinfo -o proj4 "$(cat survey.prj)"
 
@@ -628,7 +628,7 @@ it answers "is rv telling me the truth" in two commands:
     $ echo 441520 7163440 | cs2cs -f "%.5f" EPSG:32607 EPSG:4326
     64.59103        -142.22154 0.00000
 
-Agreement to five decimal places is about a metre. Note the two conventions
+Agreement to five decimal places is about a meter. Note the two conventions
 side by side: PROJ prints latitude first and signed, rv prints each with its
 hemisphere letter — which is why the rv form can be pasted straight back
 into `:goto` and the PROJ form cannot.
@@ -652,7 +652,7 @@ other thing rv will ask you for:
 ## 10. What cannot be placed, and why
 
 A system this cannot compute still **opens and still draws**. The picture,
-the colours, the profile, the histogram and the statistics are all
+the colors, the profile, the histogram and the statistics are all
 unaffected — they are properties of the array, not of the ground. What is
 withheld is the degrees readout, and it is withheld loudly.
 
@@ -671,7 +671,7 @@ does not transform; the last is not a map projection at all.
   the USGS standard for topographic quadrangles for most of the twentieth
   century, so it is met in scanned map products rather than in survey grids.
 - **Geocentric** (`+proj=geocent`) is Cartesian XYZ about the Earth's
-  centre. Not a map projection; nothing to draw.
+  center. Not a map projection; nothing to draw.
 
 A file naming a method with the parameters missing is refused for the same
 reason. Guessing a central meridian is guessing where the survey is.
@@ -713,6 +713,6 @@ Stable, and worth having open.
 
 **Related, in this repository**
 
-- `docs/FORMATS.md` — how each format is recognised and what it carries
+- `docs/FORMATS.md` — how each format is recognized and what it carries
 - `docs/GRD.md`, `docs/GDB.md` — the Geosoft readers, including the `.gi`
 - `rv --help crs`, `rv --help projections`, `rv --help limits`

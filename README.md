@@ -17,7 +17,7 @@ line, not libraries inside it.
 ## Status
 
 The first vertical slice works: a raster far larger than RAM can be opened,
-panned, zoomed, recoloured and inspected at interactive rates, with bounded
+panned, zoomed, recolored and inspected at interactive rates, with bounded
 memory.
 
 Tiles are read on worker threads, so a frame never waits on the disk. A view
@@ -55,14 +55,14 @@ Geosoft `.grd` grids are the same survey after somebody gridded it, and are
 what the national compilations are published as. A fixed header, then the
 samples row by row from the south, either flat or in deflate blocks of whole
 rows -- read with the same inflate the TIFF reader uses. The format has no
-magic number to recognise, so it is told by whether every field of its header
+magic number to recognize, so it is told by whether every field of its header
 is possible at once; `docs/GRD.md` says what was checked against a real grid
 and what was not, and the forms that were not are refused by name rather than
 guessed at.
 
 Not every survey is a grid, and the grid is not the measurement. Flight lines,
 gravity stations and soil samples open as themselves: a mark per reading, at
-the position the file gives, through the same colour ramp the grids use.
+the position the file gives, through the same color ramp the grids use.
 Nothing is interpolated -- between two flight lines there is no reading, and
 the gap stays a gap.
 
@@ -120,7 +120,7 @@ without. The one with a header draws the country. The one without draws it on
 its side, in the Atlantic off Morocco, and looks exactly as confident. After
 `:swapxy` the two agree on their origin to every digit either prints.
 
-`a` stretches the colour range to the readings on screen the way it does to
+`a` stretches the color range to the readings on screen the way it does to
 the samples on screen for a grid, and the readout answers from the nearest
 reading within three screen pixels and says `--` beyond that. `docs/FORMATS.md`
 has the rest, including what is not read.
@@ -149,7 +149,7 @@ and is the build the checks measure.
     .\build.ps1                 configure and build (Release)
     .\build.ps1 -Test           build, then run the unit tests
     .\build.ps1 -Config Debug   debug build
-    .\build.ps1 -Asan -Test     build with the address sanitiser and test
+    .\build.ps1 -Asan -Test     build with the address sanitizer and test
     .\build.ps1 -Gcc            cross-check the build with MinGW gcc
     .\build.ps1 -Standalone     no runtime DLLs; copies the viewer to dist\
     tools\check.ps1            build, test and every other checker
@@ -237,7 +237,7 @@ script makes the standard set, into `data\`:
 | File | What it is for |
 |------|----------------|
 | `survey.rvr` | the everyday one: float32, nodata holes, a UTM grid |
-| `small.rvr`  | small enough to run under the address sanitiser |
+| `small.rvr`  | small enough to run under the address sanitizer |
 | `xy.rvr`     | `x + y*width`, so indexing is checkable by hand |
 | `huge.rvr`   | 65536x65536, far larger than RAM |
 
@@ -281,15 +281,15 @@ viewer has to sample the full-resolution data to draw a zoomed-out view.
 | `B`            | the alternate buffer; `2B` is buffer 2          |
 | `w`            | swipe: two datasets split by a line             |
 | `<` `>`        | move the swipe line                             |
-| `s`            | hillshade: off, into the colours, alone in grey |
+| `s`            | hillshade: off, into the colors, alone in gray |
 | `S`            | turn the light 45 degrees (`2S` turns it 90)    |
-| `b`            | colour scale on or off                          |
+| `b`            | color scale on or off                          |
 | `d`            | the distribution of the values on screen        |
 | `I`            | everything the file says about itself           |
 | `p`            | position in degrees, or the file's own coordinates |
-| `x`            | put the value readout back on the centre        |
+| `x`            | put the value readout back on the center        |
 | `v` `V`        | select a box, or a line with a profile along it  |
-| `L`            | look mode: `hjkl` work the colour range         |
+| `L`            | look mode: `hjkl` work the color range         |
 | `Ctrl-L`       | redraw                                          |
 | `?`            | says where the manual is; `:h` opens it         |
 | `:`            | command line                                    |
@@ -306,8 +306,8 @@ moving the pointer moves the value readout.
 ## Seeing the contrast
 
 `d` draws the distribution of the values on screen, in the top-right corner.
-Each bar is in the colour the picture is giving that value, and **bars outside
-the display range are grey** -- so it shows at a glance how much data is being
+Each bar is in the color the picture is giving that value, and **bars outside
+the display range are gray** -- so it shows at a glance how much data is being
 flattened onto the ends of the ramp.
 
 That is the question `a`, `[`, `]`, `{` and `}` are being pressed to answer,
@@ -331,7 +331,7 @@ numbers mean so the program can stop guessing.
 
     rv --syntax magnetic rtp.tif
 
-Today it decides how values become colours, which is worth having on its own.
+Today it decides how values become colors, which is worth having on its own.
 **A magnetic residual and a gravity anomaly are signed, read against zero** --
 they want a diverging ramp with zero in the middle. Shown through a sequential
 ramp stretched to percentiles, which is right for counts, the sign stops being
@@ -343,7 +343,7 @@ dataset, so two files open together can be two different kinds of survey.
 
 **Nothing guesses.** A filename with `mag` in it means nothing reliable, and a
 wrong assumption about what a number means is worse than no assumption -- the
-same reason an unrecognised coordinate system is reported rather than guessed
+same reason an unrecognized coordinate system is reported rather than guessed
 at.
 
 This is also where per-kind keys will attach when there is a reason for them.
@@ -381,16 +381,16 @@ Escape leaves any of them, and so does the key that entered it.
 Only those five keys are taken. `c`, `C`, `i`, `a`, `A`, `s`, `d` and `:` fall
 through and do what they always do -- a mode that captures keys it has no
 meaning for is a mode you have to leave in order to work. `d` in particular:
-the histogram is exactly what you want beside you while the colours move.
+the histogram is exactly what you want beside you while the colors move.
 
-## Spreading the range over the colours
+## Spreading the range over the colors
 
-`a` decides where the colours end. `:spread` decides how they are spread
+`a` decides where the colors end. `:spread` decides how they are spread
 between those ends. Neither touches the file.
 
-    :spread linear    equal steps of value take equal steps of colour
-    :spread equal     equal *amounts of ground* take equal steps of colour
-    :spread log       the low end of the range gets most of the colours
+    :spread linear    equal steps of value take equal steps of color
+    :spread equal     equal *amounts of ground* take equal steps of color
+    :spread log       the low end of the range gets most of the colors
 
 **Equal-area is the one to reach for when a picture looks flat.** Survey
 values crowd into part of their range -- most of a magnetic grid sits near the
@@ -400,9 +400,9 @@ background field, and the anomaly is the part you cannot see:
 
 It is built from what is on screen when you ask for it, once, and then stays
 -- exactly as `a` stretches to what is visible and stays put. A table rebuilt
-every frame would make the colours change as you pan, which is the one thing a
-legend must not do. The colour bar goes through the same table, so under
-`:spread equal` it shows the middle colour where it really falls, which is not
+every frame would make the colors change as you pan, which is the one thing a
+legend must not do. The color bar goes through the same table, so under
+`:spread equal` it shows the middle color where it really falls, which is not
 at the middle value.
 
 ## Going back
@@ -449,9 +449,9 @@ visual modes the same way round.
     Esc q   clear it
 
 **A line draws its profile across the top of the frame** -- the values along
-it, in the colours the map is giving them, so a feature on the profile and the
+it, in the colors the map is giving them, so a feature on the profile and the
 same feature on the map can be found by eye. The profile has its own vertical
-scale, labelled at both ends: a transect is read for the *shape* of the
+scale, labeled at both ends: a transect is read for the *shape* of the
 variation along it, and squeezing that into whatever the picture happens to be
 stretched to would flatten the shape.
 
@@ -485,7 +485,7 @@ viewer uses.
     :h commands   every command
     :h options    every command-line option
 
-It is coloured by what things are, not by where they sit: **amber for the
+It is colored by what things are, not by where they sit: **amber for the
 heading, green for keys, blue for commands and options, magenta for the
 placeholders** you fill in, and the terminal's own foreground for the prose.
 Four hues rather than four shades, because the point is to find the key you
@@ -528,7 +528,7 @@ to an agent -- with no terminal involved:
     rv --help motion     one topic
     rv --help all        the whole manual, end to end
 
-Coloured when standard output is a terminal, plain when it is a pipe -- a
+Colored when standard output is a terminal, plain when it is a pipe -- a
 script reading this should not have to strip escapes.
 
 ## Keys and commands are one thing
@@ -546,7 +546,7 @@ as "press this key"**, so they cannot disagree about what happens.
 | `[` `]` `{` `}` | `:contrast narrow\|widen\|down\|up [N]` |
 | `m{key}` `'{key}` | `:mark KEY` `:jump KEY` `:marks` |
 | `v` `V` | `:region [on\|off]` `:line [on\|off]` |
-| `x` | `:probe centre` or `:probe COL ROW` |
+| `x` | `:probe center` or `:probe COL ROW` |
 
 The join between them is `:normal`, which presses keys:
 
@@ -618,7 +618,7 @@ wrong. `tools\readmecheck.py` holds this list to that one.
     :pa[n] DIR [N]            left, down, up or right -- h j k l
     :z[oom] [SCALE|N:1]       raster samples per screen pixel
     :f[it]                    frame the whole dataset
-    :g[oto] X Y               centre there; 27.3S 147.3E works too
+    :g[oto] X Y               center there; 27.3S 147.3E works too
     :m[ark] K  :j[ump] K      set a mark, go to one; :marks lists them
     :u[ndo] [N]  :red[o] [N]  back and forward through what changed
     :no[rmal] KEYS            press keys, as though typed
@@ -626,20 +626,20 @@ wrong. `tools\readmecheck.py` holds this list to that one.
     :c[map] [NAME]            gray, viridis, magma, turbo, coolwarm,
                               cet-l1, cet-l4, cet-r2, cet-d1a
     :inv[ert] [on|off]        invert the colormap
-    :r[ange] [MIN MAX]        set the colour range by value
+    :r[ange] [MIN MAX]        set the color range by value
     :a[uto] [LOW HIGH]        stretch to percentiles (default 2 98)
     :fu[ll]                   the dataset's own range
     :con[trast] WHAT [N]      narrow, widen, down or up
     :sp[read] [NAME]          linear, equal or log
-    :col[ors] [true|256|16]   how many colours to ask the terminal for
+    :col[ors] [true|256|16]   how many colors to ask the terminal for
 
     :s[wipe] [on|off|F]       compare two datasets across a line
     :di[ff] [on|off]          one dataset minus the next
     :t[ernary] [on|off]       three datasets as one radiometric image
-    :hil[lshade] [on|off|grey]  light the surface from a low sun
+    :hil[lshade] [on|off|gray]  light the surface from a low sun
     :hil az D  :hil alt D     where the light is; :hil z N|auto
 
-    :b[ar] [on|off]           the colour scale down the side
+    :b[ar] [on|off]           the color scale down the side
     :hi[st] [on|off]          the distribution of what is on screen
     :bo[rder] [on|off]        the white line round the data and its holes
     :conto[ur] [on|off|N]     contour lines N apart
@@ -648,7 +648,7 @@ wrong. `tools\readmecheck.py` holds this list to that one.
 
     :re[gion] [on|off|X0 Y0 X1 Y1]   the selection box -- v
     :li[ne] [on|off|X0 Y0 X1 Y1]     the selection line -- V
-    :pro[be] centre|COL ROW   where the value readout points
+    :pro[be] center|COL ROW   where the value readout points
     :cr[s] [latlon|file]      the file's system, or the readout's
     :ban[d] N|NAME|next|prev  band of a multi-band file
 
@@ -679,7 +679,7 @@ wrong. `tools\readmecheck.py` holds this list to that one.
     --syntax KIND     generic, radiometric, magnetic or gravity
     --cache MB        tile cache budget (default 256)
     --workers N       tile reader threads (default 2, 0 = synchronous)
-    --goto X,Y        open centred there; 27.3S,147.3E works too
+    --goto X,Y        open centered there; 27.3S,147.3E works too
     --cmd COMMAND     run a : command before the first frame; repeatable
     --keys KEYS       press keys before the first frame; repeatable
     --print WHAT      value, position, level, evenzoom, status, info,
@@ -717,7 +717,7 @@ they were flown on. Where either side has no value the difference has none --
 a difference against nothing is not zero.
 
 It switches to a diverging colormap and a range symmetric about zero, so the
-middle colour is *no change* and the two ends are the two signs; `a`
+middle color is *no change* and the two ends are the two signs; `a`
 re-stretches it, still symmetric. The readout gives both values and the
 difference between them.
 
@@ -728,7 +728,7 @@ difference between them.
 A radiometric survey is three counts of the same ground -- potassium, thorium
 and uranium -- and the question asked of them is which of the three dominates
 where. A ternary image answers it by drawing all three at once, one per
-colour.
+color.
 
     rv --ternary k.rvr th.rvr u.rvr
     rv --render ternary.png --ternary k.tif th.tif u.tif
@@ -736,7 +736,7 @@ colour.
 The channels are the first three datasets in the order they were opened.
 Nothing guesses which file is which mineral: a program that read that off a
 filename would be right most of the time and silently wrong the rest. The
-status line says which file has which colour, and the readout gives all three
+status line says which file has which color, and the readout gives all three
 values at the probe rather than one of them.
 
 The three ramps are **not** red, green and blue. The eye is not equally
@@ -744,26 +744,26 @@ sensitive to the primaries -- in CIELAB their lightnesses are 53, 88 and 32 --
 so a unit of thorium on a green channel arrives looking nearly three times as
 strong as the same unit of uranium on a blue one, and which mineral appears to
 dominate depends partly on which channel it happened to be given. These are
-Peter Kovesi's basis colours for ternary images, which reach lightness 50, 46
+Peter Kovesi's basis colors for ternary images, which reach lightness 50, 46
 and 44, within six of each other.
 
-Each channel keeps its own colour range, because three counts of different
+Each channel keeps its own color range, because three counts of different
 minerals in different units share no scale. `tab` picks a channel and `a`, `[`,
 `]`, `{` and `}` stretch that one; the status line names the channel they are
 working on.
 
 A pixel needs a value in all three. Two counts and a hole is not a ternary
-colour, so it draws as nodata -- for the same reason a difference against
+color, so it draws as nodata -- for the same reason a difference against
 nothing is not zero.
 
 ## Shaded relief
 
 `s` lights the surface from a low sun, so shape is read as shape rather than
-inferred from colour. Press it again for the light alone in grey, again for
+inferred from color. Press it again for the light alone in gray, again for
 off. `S` turns the light by 45 degrees, `2S` by 90.
 
     rv --hillshade survey.rvr
-    rv --render fig.png --cmd "hillshade grey | hillshade az 45" survey.tif
+    rv --render fig.png --cmd "hillshade gray | hillshade az 45" survey.tif
 
 Turning the light is the control worth pressing repeatedly: a feature running
 *along* the light disappears in it, which is a property of the lighting and
@@ -781,24 +781,24 @@ shading is of the data itself.
 
 **The vertical exaggeration is a choice unless your values are a height.**
 `z` is the ratio of the value's units to the ground's: 1 for elevation in
-metres on a metre grid, and undefined for counts per second against metres,
+meters on a meter grid, and undefined for counts per second against meters,
 where relief is a metaphor. So unless you name one with `:hil z N`, it is
 measured -- the value putting the steepest tenth of the frame at 45 degrees --
 and the status line shows it with a star to say the program chose it:
 
-    shade 315/45 z229* per metre
+    shade 315/45 z229* per meter
 
-A geotransform in degrees is converted to metres first, at the latitude in
+A geotransform in degrees is converted to meters first, at the latitude in
 the middle of the view, and the line says so. Without that, a `z` of 1 would
 be out by a factor of about a hundred thousand and out by different factors
 east and north, which tilts the light rather than merely exaggerating it -- a
 plausible picture of a survey nobody flew.
 
-Nodata is not shaded and does not enter its neighbours' gradients; the edge
+Nodata is not shaded and does not enter its neighbors' gradients; the edge
 of the raster is the same case as the edge of a hole, so neither draws a rim
 that is not in the data.
 
-## Perceptually uniform colour maps
+## Perceptually uniform color maps
 
 `cet-l1`, `cet-l4`, `cet-r2` and `cet-d1a` are from the CET set published by
 the Centre for Exploration Targeting, described in Peter Kovesi, *Good Colour
@@ -808,14 +808,14 @@ steps along them are equal steps to the eye.
 An ordinary ramp is not. Measured on the maps this program already shipped,
 the lightness step over an eighth of the map varies by 30% in `gray` and by
 100% in `viridis`; in `cet-l1` it varies by 12%. `turbo` is not monotonic in
-lightness at all -- ninety of its 255 steps go backwards -- which is why it
+lightness at all -- ninety of its 255 steps go backward -- which is why it
 draws boundaries that are not in the data. Through a map whose lightness races
 and crawls, the same anomaly looks strong in one part of the range and weak in
 another, and nothing on screen says which is which.
 
 | map | what it is for |
 |---|---|
-| `cet-l1` | grey, done properly |
+| `cet-l1` | gray, done properly |
 | `cet-l4` | black-red-yellow, for counts |
 | `cet-r2` | a rainbow that is safe to use |
 | `cet-d1a` | blue-white-red, for a signed field |
@@ -896,7 +896,7 @@ no temporary file is left behind:
     gdal_translate -q -of GTiff model.nc /vsistdout/ | rv -
 
 The keys still work, because they come from the terminal rather than from the
-pipe. What comes down a pipe is held in memory -- it cannot be read backwards
+pipe. What comes down a pipe is held in memory -- it cannot be read backward
 -- so it is for what fits, and past 1024 MB the answer is a file.
 
 Going the other way, three answers are shaped as another program's arguments:
@@ -911,7 +911,7 @@ so `$( )` is all the glue there is:
         cs2cs $(rv --print crs survey.tif) EPSG:4326
     gdalwarp -te $(rv --print region day2.rv) survey.tif crop.tif
 
-The second is the whole division of labour: you draw a box with `v` and write
+The second is the whole division of labor: you draw a box with `v` and write
 the session, rv hands over four numbers, and GDAL does the cutting. rv chose
 where and wrote nothing.
 
@@ -951,50 +951,50 @@ A blank window with a working status line looks exactly like a broken
 program, so it is worth a line. Nothing is said when the terminal answered
 nothing, because silence teaches nothing.
 
-How many colours to ask for is read from `COLORTERM` and `TERM`, and from who
+How many colors to ask for is read from `COLORTERM` and `TERM`, and from who
 the terminal says it is -- `TERM_PROGRAM`, or its own answer to XTVERSION,
 which crosses SSH where `TERM_PROGRAM` does not. The name counts because
 several terminals have been 24-bit for a decade and still report
 `TERM=xterm`: mintty is one, and read from the environment alone it drew a
-viridis ramp as three blocks of grey, teal and yellow. A name can only raise
+viridis ramp as three blocks of gray, teal and yellow. A name can only raise
 the guess, never lower it, and never over `--colors`.
 
 The guess is still sometimes wrong in a way that looks like a broken
 program -- tmux without `RGB` in its `terminal-overrides` passes a
-24-bit escape through mangled, and a 256-colour terminal at the far end of an
-SSH session shows the wrong colour rather than none -- so `:colors true|256|16`
+24-bit escape through mangled, and a 256-color terminal at the far end of an
+SSH session shows the wrong color rather than none -- so `:colors true|256|16`
 and `--colors` override it.
 
-**At sixteen colours, ask for a grey colormap.** A hue ramp has nowhere to
+**At sixteen colors, ask for a gray colormap.** A hue ramp has nowhere to
 land: viridis collapses onto four unrelated hues and the structure goes with
-it, while a grey ramp lands on the four greys the terminal has and still reads
+it, while a gray ramp lands on the four grays the terminal has and still reads
 as data. The program says so when it detects sixteen.
 
 One rule is worth knowing if you are writing anything similar: **an inline
 image is only drawn if the cursor is visible when the sequence arrives.** The
 identical bytes are discarded with the cursor hidden, which is the state every
 full-screen program is in. Each backend here shows the cursor around the image
-and hides it again afterwards.
+and hides it again afterward.
 
 If text output is all that gets through, the fallback is `quadrant`: 2x2
 pixels to a character cell instead of 1x2, so twice the pixels -- 316x86
 rather than 158x86 on a 158x43 grid. The price is that the four pixels in a
-cell share two colours, which on a colormapped raster is hard to see. It is
+cell share two colors, which on a colormapped raster is hard to see. It is
 also *cheaper* than half-blocks rather than dearer, 74 KB and 0.49 ms a frame
-against 145 KB and 0.65, because quantising a cell to two colours makes long
-runs where exact per-subpixel colour makes none.
+against 145 KB and 0.65, because quantizing a cell to two colors makes long
+runs where exact per-subpixel color makes none.
 
 `sextant` is half again as much detail, 2x3 to a cell, and is not chosen
 automatically. No terminal can be asked whether it has the glyphs, and they
 are not universal: photographed side by side, WezTerm draws them and Windows
 Terminal shows a replacement character in every cell. So if `:gfx sextant`
-gives a grid of boxes with roughly the right colours behind them, that is what
+gives a grid of boxes with roughly the right colors behind them, that is what
 has happened, and `:gfx quadrant` is the answer. Press `g` in `termcheck` to
 see which your terminal draws.
 
-`ansi` is the only text backend that keeps colour exactly -- one cell is one
-pixel wide and two tall, each with its own colour. Reach for it to tell a
-colour problem from a protocol one.
+`ansi` is the only text backend that keeps color exactly -- one cell is one
+pixel wide and two tall, each with its own color. Reach for it to tell a
+color problem from a protocol one.
 
 If pixel graphics do not appear where you expected them, run
 
@@ -1010,8 +1010,8 @@ classes it does not handle. On the development machine that removes both
 Kitty (APC) and Sixel (DCS), even though WezTerm implements both. The
 terminal supports the protocol and never receives it.
 
-ConPTY is not uniform about this, and the asymmetry is useful: it forwards
-unrecognised **OSC** sequences to the terminal while dropping unrecognised
+ConPTY is not uniform about this, and the asymmetry is useful: it forward
+unrecognized **OSC** sequences to the terminal while dropping unrecognized
 **DCS** (microsoft/terminal#17313). Kitty graphics is APC and Sixel is DCS;
 the iTerm2 inline image protocol is OSC 1337. So `--gfx iterm` is the one
 image protocol with a documented route through ConPTY, and it is worth trying
@@ -1025,7 +1025,7 @@ Two things to check on WezTerm specifically:
   checked before the backend was removed: with
   `--config enable_kitty_graphics=true` the APC query still went unanswered
   and `--gfx kitty` still drew nothing, photographed at 0.01% of the window
-  coloured. The setting really was applied -- misspell the key and WezTerm
+  colored. The setting really was applied -- misspell the key and WezTerm
   refuses to start at all, so being started is the evidence that it was
   accepted. **There is no `kitty` backend now**; it drew in none of the
   three supported terminals and was deleted. `--gfx kitty` exits 2 and

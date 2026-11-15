@@ -50,12 +50,12 @@ static const rv_cmd_doc CMDS[] = {
 {"ls",    2, "",            "the buffer list",                        ":ls"},
 {"bdelete", 2, "[!]",       "close this buffer; ! discards its session",
                             ":bd"},
-{"spread", 2, "[NAME]",     "how the range is spread over the colours",
+{"spread", 2, "[NAME]",     "how the range is spread over the colors",
                             ":spread equal"},
 {"undo",  1, "[N]",         "put back what the last key or command changed",
                             ":undo"},
 {"redo",  3, "[N]",         "do again what undo put back",            ":redo"},
-{"range", 1, "[MIN MAX]",   "set the colour range by value",
+{"range", 1, "[MIN MAX]",   "set the color range by value",
                             ":range 0 250"},
 {"auto",  1, "[LOW HIGH]",  "stretch to percentiles of what is visible",
                             ":auto 2 98"},
@@ -64,21 +64,21 @@ static const rv_cmd_doc CMDS[] = {
 {"swipe", 1, "[on|off|F]",  "compare two datasets across a line",
                             ":swipe 0.5"},
 {"diff",  2, "[on|off]",    "show one dataset minus the next",        ":diff"},
-{"ternary", 1, "[on|off]",  "three datasets as one colour image",
+{"ternary", 1, "[on|off]",  "three datasets as one color image",
                             ":ter on"},
 {"layers", 2, "[SETTING]",  "every dataset drawn, stacked  (:h layers)",
                             ":la on"},
-{"hillshade", 3, "[on|off|grey]",
+{"hillshade", 3, "[on|off|gray]",
                             "light the surface from a low sun -- s",
                             ":hil az 45"},
-{"goto",  1, "X Y",         "centre on a position, degrees or file units",
+{"goto",  1, "X Y",         "center on a position, degrees or file units",
                             ":goto 27.3S 147.3E"},
 {"gfx",   2, "[BACKEND]",   "which backend draws; auto goes back to the\n                             chosen one",
                             ":gfx quadrant"},
-{"full",  2, "",            "colour range back to the dataset's own",
+{"full",  2, "",            "color range back to the dataset's own",
                             ":full"},
 {"fit",   1, "",            "frame the whole dataset",                ":fit"},
-{"colors", 3, "[true|256|16]", "how many colours to ask the terminal for",
+{"colors", 3, "[true|256|16]", "how many colors to ask the terminal for",
                             ":col 256"},
 {"cmap",  1, "[NAME]",      "colormap by name -- c cycles  (:h display)",
                             ":cmap viridis"},
@@ -102,7 +102,7 @@ static const rv_cmd_doc CMDS[] = {
                             ":frame origin 500000 7000000"},
 {"cell",  2, "[WxH]",       "pixels per cell, when the terminal is wrong",
                             ":cell 10x20"},
-{"bar",   1, "[on|off]",    "the colour scale down the side",
+{"bar",   1, "[on|off]",    "the color scale down the side",
                             ":nobar"},
 {"border", 2, "[on|off]",  "the white line round the data and its holes",
                             ":bo off"},
@@ -123,7 +123,7 @@ static const rv_cmd_doc CMDS[] = {
 {"stats", 2, "",           "what the cache and the terminal are doing",
                             ":st"},
 
-/* The long forms.  Each is the key beside it, spelled out: same behaviour,
+/* The long forms.  Each is the key beside it, spelled out: same behavior,
    two spellings, one implementation.  A script and a reader get the sentence;
    the hands get the letter. */
 {"normal", 2, "KEYS",      "run a key sequence as though it were typed",
@@ -138,7 +138,7 @@ static const rv_cmd_doc CMDS[] = {
 {"marks", 5, "",           "where the marks are",            ":marks"},
 {"region", 2, "[on|off|X0 Y0 X1 Y1]", "the selection box -- v",
                             ":re 500000 7000000 520000 6980000"},
-{"probe", 3, "centre|COL ROW", "where the value readout points -- x",
+{"probe", 3, "center|COL ROW", "where the value readout points -- x",
                             ":pro 2048 1024"},
 };
 
@@ -180,7 +180,7 @@ static const rv_key_doc KEYS[] = {
 {"Ctrl-F/B",    "one page down or up; PgDn/PgUp and shift-arrow too"},
 {"Ctrl-N/P",    "next, previous band of a multi-band dataset"},
 {"''",          "back to where you were before the last jump"},
-{"L",           "look mode: hjkl work the colour range"},
+{"L",           "look mode: hjkl work the color range"},
 {"u",           "undo the last thing that changed the picture"},
 {"Ctrl-R",      "redo it"},
 {"=  -",        "zoom in, zoom out"},
@@ -194,13 +194,13 @@ static const rv_key_doc KEYS[] = {
 {"A",           "back to the dataset's full range"},
 {"[  ]",        "narrow, widen the contrast window"},
 {"{  }",        "shift the contrast window down, up"},
-{"s",           "hillshade: off, into the colours, alone in grey"},
+{"s",           "hillshade: off, into the colors, alone in gray"},
 {"S",           "turn the light 45 degrees; 2S turns it 90"},
-{"b",           "the colour scale on or off"},
+{"b",           "the color scale on or off"},
 {"d",           "the distribution of the values on screen"},
 {"I",           "everything the file says about itself"},
 {"p",           "position in degrees, or the file's own coordinates"},
-{"x",           "put the value readout back on the centre"},
+{"x",           "put the value readout back on the center"},
 {"v",           "select a box to act on         (:h region)"},
 {"V",           "select a line, and profile along it"},
 {"tab",         "next dataset; shift-tab for the previous"},
@@ -259,8 +259,8 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "The model is small enough to hold in your head.  A dataset is a grid of\n"
 "samples with a position on the ground.  A view is a window onto that grid:\n"
-"a centre, and a scale in raster samples per screen pixel.  Everything you\n"
-"press moves the view, changes how values become colours, or asks a\n"
+"a center, and a scale in raster samples per screen pixel.  Everything you\n"
+"press moves the view, changes how values become colors, or asks a\n"
 "question about what is under the cursor.\n"
 "\n"
 "Nothing is ever loaded whole.  A 21 GB file opens as fast as a small one,\n"
@@ -293,15 +293,15 @@ static const rv_help_topic TOPICS[] = {
 "    gg          the whole dataset again, however lost you are\n"
 "\n"
 "The line at the foot of the screen follows you: the value under the\n"
-"centre, its column and row, where that is on the ground, and the scale.\n"
+"center, its column and row, where that is on the ground, and the scale.\n"
 "Move the mouse over the picture and it reads from there instead; x puts\n"
-"it back on the centre.  (:h motion  :h inspect)\n"
+"it back on the center.  (:h motion  :h inspect)\n"
 "\n"
-"  2  Colour\n"
+"  2  Color\n"
 "\n"
 "    c  C        the next colormap, and the one before\n"
-"    b           the colour scale, so the colours have numbers on them\n"
-"    a           stretch the colours to what is on screen\n"
+"    b           the color scale, so the colors have numbers on them\n"
+"    a           stretch the colors to what is on screen\n"
 "    A           back to the dataset's whole range\n"
 "    [  ]        narrow the range, widen it\n"
 "    {  }        slide it down, up\n"
@@ -315,7 +315,7 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "    v           start a box at the readout\n"
 "    5l 5j       size it; the status line now measures what is inside\n"
-"    a           stretch the colours to the box, not to the screen\n"
+"    a           stretch the colors to the box, not to the screen\n"
 "    z           zoom to it\n"
 "    Escape      let it go\n"
 "\n"
@@ -339,7 +339,7 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "    :cmap magma         a colormap by name\n"
 "    :c vi<Tab>          abbreviations, and Tab finishes the word\n"
-"    :range 0 250        the colour range by value\n"
+"    :range 0 250        the color range by value\n"
 "    :full               and the dataset's own range again\n"
 "    :zoom 3:1           three screen pixels to a sample\n"
 "    :contour            contour lines; :contour off removes them\n"
@@ -407,7 +407,7 @@ static const rv_help_topic TOPICS[] = {
 "a unit rather than a multiple.\n"
 "\n"
 "q closes whatever is open -- a panel, a selection -- and does not\n"
-"leave.  :q does that, spelt out -- and asks first if the arrangement\n"
+"leave.  :q does that, spelled out -- and asks first if the arrangement\n"
 "has changed since it was written, because the arrangement is the one\n"
 "thing here worth keeping: :w writes it as a session, :q! leaves\n"
 "without it (:h session).  Ctrl-C still works, being the terminal's\n"
@@ -433,7 +433,7 @@ static const rv_help_topic TOPICS[] = {
 "= zooms in and - zooms out, by a factor of the square root of two, so two\n"
 "presses double or halve the scale.  A count applies here too: 4= is four\n"
 "steps in.  Zoom keeps the point under the mouse fixed if the mouse is over\n"
-"the image, and the centre of the view otherwise.\n"
+"the image, and the center of the view otherwise.\n"
 "\n"
 "gg frames the whole dataset; so does Home.  G goes to 1:1, one raster\n"
 "sample per screen pixel, which is the scale at which you are seeing the\n"
@@ -443,7 +443,7 @@ static const rv_help_topic TOPICS[] = {
 "screen pixels to a sample, 1:44.5 is forty-four samples to a pixel.  The\n"
 "first number is worth a glance when magnified.  A whole one -- 2:1, 3:1,\n"
 "4:1 -- draws every sample exactly the same size; anything else cannot,\n"
-"and gives some samples a pixel more than their neighbours in proportion\n"
+"and gives some samples a pixel more than their neighbors in proportion\n"
 "to the fraction.  1.41:1 is the worst there is and 2:1 is perfect, and\n"
 "they are one press of = apart.  :zoom takes that form too, so :zoom 2:1\n"
 "lands on it exactly and :zoom 3:1 is a third, which is not a number\n"
@@ -454,7 +454,7 @@ static const rv_help_topic TOPICS[] = {
 "partly on screen.  Zooming out stops once the dataset is an eighth of the\n"
 "window, because a speck in the middle of an empty screen helps nobody.\n"
 "\n"
-"    :goto 27.3S 147.3E     centre on a position in degrees\n"
+"    :goto 27.3S 147.3E     center on a position in degrees\n"
 "    :goto 512300 7233100   or in the file's own coordinates\n"
 "    :zoom 1                the same scale G gives\n"
 "    :zoom 3:1              three screen pixels to a sample\n"
@@ -509,16 +509,16 @@ static const rv_help_topic TOPICS[] = {
 "and if they did, '' would take you back one keystroke rather\n"
 "than to where you were before you left.\n"},
 
-{"display", 3, "Colour and contrast",
+{"display", 3, "Color and contrast",
 "A raster is numbers; what you see is a choice about how numbers become\n"
-"colours.  Three things make that choice: a colormap, a range, and how\n"
+"colors.  Three things make that choice: a colormap, a range, and how\n"
 "the range is spread between the ends of the map.\n"
 "\n"
 "c and C step forward and back through the colormaps and i inverts\n"
 "whichever is current.  :cmap names one directly.\n"
 "\n"
 "    gray viridis magma turbo coolwarm     the usual ones\n"
-"    cet-l1                                grey, done properly\n"
+"    cet-l1                                gray, done properly\n"
 "    cet-l4                                black-red-yellow, for counts\n"
 "    cet-r2                                a rainbow that is safe to use\n"
 "    cet-d1a                               blue-white-red, for a signed field\n"
@@ -529,7 +529,7 @@ static const rv_help_topic TOPICS[] = {
 "program shipped before them, the lightness step over an eighth of the map\n"
 "varies by 30% in gray and by 100% in viridis; in cet-l1 it varies by 12%.\n"
 "turbo is not monotonic in lightness at all -- ninety of its 255 steps go\n"
-"backwards -- which is why it draws boundaries that are not in the data.\n"
+"backward -- which is why it draws boundaries that are not in the data.\n"
 "\n"
 "That matters when a picture is being read rather than looked at: through a\n"
 "map whose lightness races and crawls, the same anomaly looks strong in one\n"
@@ -544,36 +544,36 @@ static const rv_help_topic TOPICS[] = {
 "    a               stretch to the 2nd and 98th percentile of what is\n"
 "                    visible right now -- the key you will use most\n"
 "\n"
-"`a` decides where the colours end.  :spread decides how they are spread\n"
+"`a` decides where the colors end.  :spread decides how they are spread\n"
 "between those ends.  Neither touches the file.\n"
 "\n"
-"    :spread linear    equal steps of value take equal steps of colour\n"
-"    :spread equal     equal *amounts of ground* take equal steps of colour\n"
-"    :spread log       the low end of the range gets most of the colours\n"
+"    :spread linear    equal steps of value take equal steps of color\n"
+"    :spread equal     equal *amounts of ground* take equal steps of color\n"
+"    :spread log       the low end of the range gets most of the colors\n"
 "    :spread           says which is in force\n"
 "\n"
 "Equal-area is the one to reach for when a picture looks flat.  Survey\n"
 "values crowd into part of their range -- most of a magnetic grid sits near\n"
 "the background field, and the anomaly is the part you cannot see -- and\n"
-"equalising spends the colours where the readings are:\n"
+"equalizing spends the colors where the readings are:\n"
 "\n"
 "    rv --cmd \"auto 1 99 | spread equal\" survey.rvr\n"
 "\n"
 "Logarithmic suits counts, where the structure is near the bottom and a\n"
-"linear ramp spends most of its colours on a handful of hot pixels.  Three\n"
+"linear ramp spends most of its colors on a handful of hot pixels.  Three\n"
 "decades.\n"
 "\n"
 "Equal-area is built from what is on screen when you ask for it, once, and\n"
 "then stays -- exactly as `a` stretches to what is visible and stays put.\n"
-"A table rebuilt every frame would make the colours change as you pan,\n"
+"A table rebuilt every frame would make the colors change as you pan,\n"
 "which is the one thing a legend must not do.  Ask again after moving and\n"
-"it is rebuilt for where you are now.  The colour bar goes through the same\n"
-"table, so under :spread equal it shows the middle colour where it really\n"
+"it is rebuilt for where you are now.  The color bar goes through the same\n"
+"table, so under :spread equal it shows the middle color where it really\n"
 "falls, which is not the middle value.\n"
 "\n"
 "Each dataset keeps its own, as it keeps its own colormap and range.\n"
 "    A               back to the dataset's full range\n"
-"    [  ]            narrow, widen the window about its centre\n"
+"    [  ]            narrow, widen the window about its center\n"
 "    {  }            shift the window down, up\n"
 "    :range 0 250    set it by value\n"
 "    :auto 5 95      auto contrast, at percentiles you choose\n"
@@ -586,12 +586,12 @@ static const rv_help_topic TOPICS[] = {
 "For a stretch to something smaller than the screen, draw a box round it\n"
 "with v and press a there instead -- see :h region.\n"
 "\n"
-"b turns the colour scale on and off.  It is labelled with the ends of the\n"
+"b turns the color scale on and off.  It is labeled with the ends of the\n"
 "current range, so a screenshot says what it means.\n"
 "\n"
 "d turns on the distribution of the values on screen, in the top-right\n"
-"corner.  Each bar is drawn in the colour the picture is giving that value,\n"
-"and bars outside the display range are grey -- so it shows at a glance how\n"
+"corner.  Each bar is drawn in the color the picture is giving that value,\n"
+"and bars outside the display range are gray -- so it shows at a glance how\n"
 "much data is being flattened onto the ends of the ramp, which is the\n"
 "question [ ] { } are being pressed to answer.  With a region up it shows\n"
 "the distribution inside the region instead.\n"
@@ -600,13 +600,13 @@ static const rv_help_topic TOPICS[] = {
 "background: on a linear axis it draws one spike and sixty empty bins, and\n"
 "the tail -- the part being looked at -- is invisible.\n"
 "\n"
-"Nodata is never coloured as if it were a value.  It draws in black, the\n"
+"Nodata is never colored as if it were a value.  It draws in black, the\n"
 "same black as ground no survey covers, and it is never averaged into a\n"
-"neighbouring sample when the view is resampled.\n"
+"neighboring sample when the view is resampled.\n"
 "\n"
 "Where the data stops is drawn as a line instead: white, one pixel wide,\n"
 "round the outside of a survey and round every hole in it.  The two used\n"
-"to be two dark greys six values apart, which the eye reports as a smudge\n"
+"to be two dark grays six values apart, which the eye reports as a smudge\n"
 "rather than as an edge.  A line can be seen.\n"},
 
 {"inspect", 3, "Reading values and positions",
@@ -614,9 +614,9 @@ static const rv_help_topic TOPICS[] = {
 "raster column and row, and the position on the ground.\n"
 "\n"
 "The probe follows the mouse when the mouse is over the image, and sits at\n"
-"the centre of the view otherwise.  x puts it back on the centre.\n"
+"the center of the view otherwise.  x puts it back on the center.\n"
 "\n"
-"The position given is the centre of the cell whose value is shown, not\n"
+"The position given is the center of the cell whose value is shown, not\n"
 "wherever the mouse is inside that cell, so it steps a cell at a time\n"
 "rather than gliding.  That is deliberate: the two numbers on the line\n"
 "describe one cell, and the position can be written down beside the\n"
@@ -667,7 +667,7 @@ static const rv_help_topic TOPICS[] = {
 "a copy of what you read should be what you read.\n"
 "\n"
 "Enter is how the manual is walked rather than read from the top.  A\n"
-"topic ends by naming its neighbours, and in the list :h opens -- or\n"
+"topic ends by naming its neighbors, and in the list :h opens -- or\n"
 "the list of topics a word turned up -- each row is a topic, so the\n"
 "whole way from a word to the paragraph about it is :h stretch, j,\n"
 "Enter.  Ctrl-O retraces up to eight steps, and closing the panel\n"
@@ -727,7 +727,7 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "In a window too narrow for the whole line, whole fields are dropped\n"
 "rather than the line being cut, and a > at the end says that some\n"
-"were.  The frame time goes first, then the colour range, then the size\n"
+"were.  The frame time goes first, then the color range, then the size\n"
 "and type of the file, then its name; the zoom and the readout are the\n"
 "last to go, and I shows everything the line had to leave out.  A\n"
 "coordinate or a value is never shown with its end cut off, because\n"
@@ -760,7 +760,7 @@ static const rv_help_topic TOPICS[] = {
 "names and reported there.\n"
 "\n"
 "A system that cannot be computed is refused by name.  The picture, the\n"
-"colours, the profile and the statistics are unaffected -- they are\n"
+"colors, the profile and the statistics are unaffected -- they are\n"
 "properties of the array, not of the ground -- and the degrees readout\n"
 "is withheld loudly:\n"
 "\n"
@@ -783,7 +783,7 @@ static const rv_help_topic TOPICS[] = {
 "parameters, units, axis order and axis direction.  \"EPSG:32607\" names\n"
 "one.  \"UTM zone 7\" does not: it says nothing about the datum, and UTM\n"
 "zone 7 on NAD27 and on WGS 84 put the same ground over two hundred\n"
-"metres apart in Alaska.\n"
+"meters apart in Alaska.\n"
 "\n"
 "  Is it the right system\n"
 "\n"
@@ -817,11 +817,11 @@ static const rv_help_topic TOPICS[] = {
 "    OSGB36 to WGS 84        Great Britain      up to 120 m\n"
 "\n"
 "Two overlapping Australian surveys, one on AGD66 and one on GDA94, sit\n"
-"five cells apart on a 40 m grid.  Levelled together untransformed, the\n"
+"five cells apart on a 40 m grid.  Leveled together untransformed, the\n"
 "join is a step, and a step in a magnetic grid reads as a fault.\n"
 "\n"
 "The 1.8 m between GDA94 and GDA2020 is plate motion rather than error:\n"
-"Australia moves about seven centimetres a year to the north-east, and\n"
+"Australia moves about seven centimeters a year to the north-east, and\n"
 "the national coordinates were moved in 2017 to catch up.\n"
 "\n"
 "cs2cs is what moves a coordinate between datums, gdalwarp a grid:\n"
@@ -834,7 +834,7 @@ static const rv_help_topic TOPICS[] = {
 "None of these is the projection and each will move a survey anyway.\n"
 "\n"
 "The geotransform is in the file's own units, so a grid in feet read as\n"
-"metres is out by a factor of 3.28.  Two feet are in circulation: the\n"
+"meters is out by a factor of 3.28.  Two feet are in circulation: the\n"
 "international foot, exactly 0.3048 m, and the US survey foot, exactly\n"
 "1200/3937 m.  They differ by two parts per million -- about an eighth\n"
 "of an inch in a mile -- and every NAD27 State Plane grid ever made is\n"
@@ -846,12 +846,12 @@ static const rv_help_topic TOPICS[] = {
 "software, and every PROJ string, writes longitude then latitude.  That\n"
 "is the commonest way to land a survey in the wrong hemisphere.  The\n"
 "readout prints a hemisphere letter rather than a sign -- 63.96403N\n"
-"143.39022W -- so it cannot be read backwards, and :goto takes it back\n"
+"143.39022W -- so it cannot be read backward, and :goto takes it back\n"
 "in any of those spellings.\n"
 "\n"
 "Most grids run east and north.  The South African Lo belts run west and\n"
-"south, and a southing there is a positive number several million metres\n"
-"large.  rv honours what the file says.\n"
+"south, and a southing there is a positive number several million meters\n"
+"large.  rv honors what the file says.\n"
 "\n"
 "  Grid north is not true north\n"
 "\n"
@@ -910,7 +910,7 @@ static const rv_help_topic TOPICS[] = {
 "    merc      Mercator.  Marine work, where a constant compass bearing\n"
 "              is a straight line\n"
 "    webmerc   web Mercator, EPSG:3857.  WGS 84 angles through spherical\n"
-"              formulae: not conformal, not a geodetic system, and some\n"
+"              formulas: not conformal, not a geodetic system, and some\n"
 "              30 km from a true Mercator northing at 45 degrees.  Draw\n"
 "              a map on it; do not measure or grid on it\n"
 "    stere     stereographic, polar and oblique.  The Arctic and\n"
@@ -936,8 +936,8 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "The two oblique Mercator variants differ by a constant offset and not\n"
 "by rounding.  Variant A, EPSG method 9812, measures from where the\n"
-"centre line crosses the aposphere's equator; variant B, method 9815,\n"
-"from the projection centre.  PROJ spells the first +no_uoff.  It is\n"
+"center line crosses the aposphere's equator; variant B, method 9815,\n"
+"from the projection center.  PROJ spells the first +no_uoff.  It is\n"
 "carried rather than guessed, because it cannot be recovered from the\n"
 "other parameters, and reading one as the other lands the survey a long\n"
 "way from where it belongs.\n"
@@ -954,12 +954,12 @@ static const rv_help_topic TOPICS[] = {
 "oblique Mercator for the Alaska panhandle.  The ten Alaska zones are\n"
 "known by code on both datums; any other State Plane zone is read from\n"
 "the projection the file spells out, which is how a GeoTIFF carries it\n"
-"anyway.  NAD27 zones are in US survey feet; NAD83 zones exist in metres\n"
+"anyway.  NAD27 zones are in US survey feet; NAD83 zones exist in meters\n"
 "and in feet, and both are in daily use.\n"
 "\n"
 "The former Soviet Union, and everywhere that copied it.  Pulkovo 1942\n"
 "Gauss-Kruger on the Krassowsky 1940 ellipsoid, and the one way to be\n"
-"wrong by exactly four million metres: a 6-degree belt carries its zone\n"
+"wrong by exactly four million meters: a 6-degree belt carries its zone\n"
 "number in the false easting, so zone 4 is 4500000 and zone 11 is\n"
 "11500000.  EPSG publishes both forms of the same projection --\n"
 "\n"
@@ -967,7 +967,7 @@ static const rv_help_topic TOPICS[] = {
 "    EPSG:2494    central meridian 21E   false easting  500000\n"
 "\n"
 "-- and they are otherwise identical.  A survey plotting several million\n"
-"metres east of where it should is this pair.  Chinese Beijing 1954 and\n"
+"meters east of where it should is this pair.  Chinese Beijing 1954 and\n"
 "Xian 1980 grids follow the same convention.\n"
 "\n"
 "Europe.  ED50 and ETRS89 UTM, ETRS89-LAEA for pan-European rasters, and\n"
@@ -975,10 +975,10 @@ static const rv_help_topic TOPICS[] = {
 "Lambert-93, the German Gauss-Kruger belts, the Swiss LV03 and LV95.\n"
 "OSGB36 is not related to WGS 84 by any simple shift that holds across\n"
 "Great Britain -- Ordnance Survey publishes a correction grid for that,\n"
-"and seven parameters are good only to a few metres.\n"
+"and seven parameters are good only to a few meters.\n"
 "\n"
 "Africa and the Middle East.  UTM on WGS 84 and on Arc 1960, Adindan and\n"
-"Ain el Abd, the Egypt 1907 coloured belts, Merchich in Morocco, and the\n"
+"Ain el Abd, the Egypt 1907 colored belts, Merchich in Morocco, and the\n"
 "South African Lo belts: Gauss conformal in 2-degree belts on the odd\n"
 "meridians Lo15 to Lo33, with the axes running west and south, on the\n"
 "Cape datum and on Hartebeesthoek94.  A Witwatersrand or Bushveld survey\n"
@@ -987,7 +987,7 @@ static const rv_help_topic TOPICS[] = {
 "Asia and the Pacific.  Japan Plane Rectangular CS I to XIX on JGD2000\n"
 "and JGD2011, Malaysian and Bornean RSO, Indian 1975 and Timbalai on\n"
 "Everest ellipsoids -- of which there are several, differing by tens of\n"
-"metres, so \"Everest\" unqualified is ambiguous -- and New Zealand\n"
+"meters, so \"Everest\" unqualified is ambiguous -- and New Zealand\n"
 "Transverse Mercator.\n"
 "\n"
 "Polar.  Antarctic (3031), NSIDC sea ice north and south (3413, 3976),\n"
@@ -1026,7 +1026,7 @@ static const rv_help_topic TOPICS[] = {
 "last one cannot be closed -- :q is what leaves.\n"
 "\n"
 ":lay[ers] lists what is open in this buffer -- the number :ds wants, the\n"
-"name, the colours, the range, and % against the one being shown.  It is\n"
+"name, the colors, the range, and % against the one being shown.  It is\n"
 "the same list :ls gives for buffers, one level down, and it is called\n"
 "layers because the same list decides what covers what when they are\n"
 "stacked:\n"
@@ -1059,7 +1059,7 @@ static const rv_help_topic TOPICS[] = {
 "Where it can.  A dataset that does not reach the ground you were\n"
 "looking at cannot show it, so the view stops at the nearest edge of\n"
 "that one -- and says so, because a survey whole and a survey covering\n"
-"a corner of it can be eighty kilometres apart, and the number you read\n"
+"a corner of it can be eighty kilometers apart, and the number you read\n"
 "off the screen next would be from ground you did not ask about.\n"
 "\n"
 "Colormap, contrast, band and readout mode stay with their own dataset, so\n"
@@ -1095,7 +1095,7 @@ static const rv_help_topic TOPICS[] = {
 "name, and :swipe is what compares two surveys of points.\n"
 "\n"
 "It switches to a diverging colormap and a range symmetric about zero, so\n"
-"the middle colour is no change and the two ends are the two signs.  `a`\n"
+"the middle color is no change and the two ends are the two signs.  `a`\n"
 "re-stretches it, still symmetric.  The readout gives both values and the\n"
 "difference between them.  Turning it off puts the dataset\'s own colormap\n"
 "and range back.\n"
@@ -1124,7 +1124,7 @@ static const rv_help_topic TOPICS[] = {
 "A radiometric survey is three counts of the same ground -- potassium,\n"
 "thorium and uranium -- and the question asked of them is which of the\n"
 "three dominates where.  A ternary image answers it by drawing all three at\n"
-"once, one per colour, instead of three pictures side by side.\n"
+"once, one per color, instead of three pictures side by side.\n"
 "\n"
 "    rv k.rvr th.rvr u.rvr --ternary\n"
 "    :ternary            on or off; :ter will do\n"
@@ -1141,7 +1141,7 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "    rv ternary.tif ternary.tif ternary.tif\n"
 "    :ds 2 | :band 2      then :ds 3 | :band 3, and :ternary on\n"
-"The status line says which file has which colour, and the readout gives\n"
+"The status line says which file has which color, and the readout gives\n"
 "all three values at the probe rather than one of them.\n"
 "\n"
 "The three ramps are not red, green and blue.  The eye is not equally\n"
@@ -1149,11 +1149,11 @@ static const rv_help_topic TOPICS[] = {
 "32 -- so a unit of thorium on a green channel arrives looking nearly three\n"
 "times as strong as the same unit of uranium on a blue one, and which\n"
 "mineral appears to dominate depends partly on which channel it was given.\n"
-"These are Kovesi\'s basis colours for ternary images: they reach lightness\n"
+"These are Kovesi\'s basis colors for ternary images: they reach lightness\n"
 "50, 46 and 44, within six of each other, so the picture says what the data\n"
 "says.  (:h display, for the rest of his maps.)\n"
 "\n"
-"Each channel keeps its own colour range, because three counts of different\n"
+"Each channel keeps its own color range, because three counts of different\n"
 "minerals in different units share no scale.  So a command that measures\n"
 "does all three and a command that adjusts does the one tab is on:\n"
 "\n"
@@ -1171,7 +1171,7 @@ static const rv_help_topic TOPICS[] = {
 "oranges of a radiometric map once a has been pressed.\n"
 "\n"
 "A pixel needs a value in all three.  Two counts and a hole is not a\n"
-"ternary colour, and drawing it as though the missing one read zero would\n"
+"ternary color, and drawing it as though the missing one read zero would\n"
 "invent a deficit the survey never measured -- so it draws as nodata, for\n"
 "the same reason a difference against nothing is not zero.\n"
 "\n"
@@ -1182,7 +1182,7 @@ static const rv_help_topic TOPICS[] = {
 "through its own renderer, so readings appear in both, and they are what\n"
 "to compare surveys of points with.\n"
 "\n"
-"There is no colour scale in this mode.  Three ramps have no single bar,\n"
+"There is no color scale in this mode.  Three ramps have no single bar,\n"
 "and a bar showing whichever map happened to be current would be a legend\n"
 "for a picture that is not on screen.  The distance scale still applies and\n"
 "is still drawn.\n"
@@ -1192,8 +1192,8 @@ static const rv_help_topic TOPICS[] = {
 "on turns the others off.\n"},
 
 {"contour", 5, "Contour lines",
-"Lines along constant value, drawn over the colours rather than instead\n"
-"of them.  Colour says roughly how much and a contour says exactly where\n"
+"Lines along constant value, drawn over the colors rather than instead\n"
+"of them.  Color says roughly how much and a contour says exactly where\n"
 "a level is, which is why maps have carried both for two hundred years.\n"
 "\n"
 "    :conto[ur]          contours on; :nocontour off\n"
@@ -1225,9 +1225,9 @@ static const rv_help_topic TOPICS[] = {
 "residual spanning about eleven hundred nT the automatic choice is 50\n"
 "and the anomalies read at 500.\n"
 "\n"
-"The lines are not a colour, and cannot be set to one.  No single tone is\n"
+"The lines are not a color, and cannot be set to one.  No single tone is\n"
 "legible over every colormap -- black disappears into the dark end of\n"
-"viridis and white into the light end of grey -- so each line pushes the\n"
+"viridis and white into the light end of gray -- so each line pushes the\n"
 "pixels it covers away from what they already are, darker where the\n"
 "picture is light and lighter where it is dark.\n"
 "\n"
@@ -1236,7 +1236,7 @@ static const rv_help_topic TOPICS[] = {
 "the crossings are joined, so a contour cuts the corner of four\n"
 "samples the way a contour should.  That needs room: under about\n"
 "three screen pixels per sample there is nowhere to put the curve, the\n"
-"lines land on each other and cover the colours they were drawn to\n"
+"lines land on each other and cover the colors they were drawn to\n"
 "annotate, so they are not drawn at all and the status line says\n"
 "\"contours need a closer view\".  Zooming in is the remedy.\n"
 "\n"
@@ -1262,7 +1262,7 @@ static const rv_help_topic TOPICS[] = {
 "\n"},
 
 {"grid",  2, "A coordinate grid",
-"Straight lines at a chosen spacing, drawn over the picture and labelled\n"
+"Straight lines at a chosen spacing, drawn over the picture and labeled\n"
 "at the edge, so a position can be read off the map instead of off the\n"
 "status line one point at a time.\n"
 "\n"
@@ -1273,11 +1273,11 @@ static const rv_help_topic TOPICS[] = {
 "    :grid labels        the numbers at the edge; labels off\n"
 "                        takes them away\n"
 "\n"
-"The units are whatever the file is in -- metres for a projected raster,\n"
+"The units are whatever the file is in -- meters for a projected raster,\n"
 "degrees for a geographic one -- unless a local frame is set, and then\n"
 "they are the frame.\n"
 "\n"
-"A label is left out where the colour scale would be written over it --\n"
+"A label is left out where the color scale would be written over it --\n"
 "the line is still drawn, and the ones above it say what it was  (:h\n"
 "colormap).\n"
 "\n"
@@ -1285,18 +1285,18 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "Survey data is routinely worked in a system that is not the one the file\n"
 "is written in: a mine grid with its own origin, a set of lines flown on\n"
-"a bearing, metres east and north of a peg somebody drove in.  A frame is\n"
+"a bearing, meters east and north of a peg somebody drove in.  A frame is\n"
 "that system -- an origin and a rotation, which is the whole of what a\n"
 "rigid local grid is.\n"
 "\n"
 "    :fr[ame]                    say what is set\n"
 "    :frame origin 500000 7000000    put the local zero there\n"
-"    :frame rot 30               turn the axes 30 degrees anticlockwise\n"
+"    :frame rot 30               turn the axes 30 degrees counterclockwise\n"
 "    :frame bearing 30           the same, said as grid north\n"
 "    :frame off                  back to the file's own coordinates\n"
 "\n"
 "Two ways of saying the angle, because there are two conventions and the\n"
-"sign is the thing that gets got wrong.  rot is degrees anticlockwise\n"
+"sign is the thing that gets got wrong.  rot is degrees counterclockwise\n"
 "from the file's own x axis, which for a north-up raster is east.  bearing\n"
 "is how a survey states it: the compass bearing of grid north, clockwise\n"
 "from file north.  They are the same frame from opposite ends -- rot 30\n"
@@ -1325,24 +1325,24 @@ static const rv_help_topic TOPICS[] = {
 
 {"hillshade", 3, "Shaded relief",
 "The surface lit from a low sun, so that shape is read as shape instead of\n"
-"being inferred from colour.  It works on anything that varies smoothly\n"
+"being inferred from color.  It works on anything that varies smoothly\n"
 "across the ground, which is most potential-field and radiometric data.\n"
 "\n"
-"    s               off, then lit colour, then the light alone in grey\n"
+"    s               off, then lit color, then the light alone in gray\n"
 "    S               turn the light 45 degrees; 2S turns it 90\n"
 "    45s             a count on s sets the bearing instead: from the NE\n"
 "    :hillshade      the same three states; :hil will do\n"
-"    :hil grey       the light alone\n"
+"    :hil gray       the light alone\n"
 "    :hil az 45      the sun's azimuth: where the light comes from,\n"
 "                    in degrees clockwise from north\n"
 "    :hil alt 30     how high it is above the horizon\n"
 "    :hil z 2        vertical exaggeration; :hil z auto measures one\n"
 "    rv --hillshade survey.rvr\n"
 "\n"
-"  Lit colour, or the light alone\n"
+"  Lit color, or the light alone\n"
 "\n"
-"Blended keeps the colours: the value is still readable off the picture,\n"
-"darkened where the ground faces away from the light.  Grey throws the\n"
+"Blended keeps the colors: the value is still readable off the picture,\n"
+"darkened where the ground faces away from the light.  Gray throws the\n"
 "values away and shows only the shape, which is what to reach for when the\n"
 "question is about texture, fabric, or which way a lineament runs.\n"
 "\n"
@@ -1357,19 +1357,19 @@ static const rv_help_topic TOPICS[] = {
 "  Vertical exaggeration\n"
 "\n"
 "z is the ratio of the value's units to the ground's.  For elevation in\n"
-"metres on a metre grid it is 1, and the slope on screen is the real\n"
-"slope.  For counts per second against metres there is no such number --\n"
+"meters on a meter grid it is 1, and the slope on screen is the real\n"
+"slope.  For counts per second against meters there is no such number --\n"
 "relief is a metaphor here -- so unless you name one it is measured: the\n"
 "value that puts the steepest tenth of what is on screen at 45 degrees.\n"
 "The status line shows it, with a star when rv chose it rather than you.\n"
 "\n"
-"    shade 315/45 z229* per metre\n"
+"    shade 315/45 z229* per meter\n"
 "\n"
 "A measured z is taken again when the zoom crosses into another overview\n"
 "level, and not while panning: relief that breathed as the view moved\n"
 "would be a picture changing while the data did not.\n"
 "\n"
-"A geotransform in degrees is converted to metres first, at the latitude\n"
+"A geotransform in degrees is converted to meters first, at the latitude\n"
 "in the middle of the view, and the status line says so.  A file with no\n"
 "geotransform has no ground and no north: the gradient is per sample, the\n"
 "status line says \"per sample\", and up the screen is taken to be north so\n"
@@ -1391,17 +1391,17 @@ static const rv_help_topic TOPICS[] = {
 "needs one surface\" while that is why.  A difference is one surface and\n"
 "is shaded.\n"
 "\n"
-"A sample with no value is not shaded and keeps the nodata colour -- a\n"
-"hole is not a flat plain -- and does not enter its neighbours' gradients\n"
+"A sample with no value is not shaded and keeps the nodata color -- a\n"
+"hole is not a flat plain -- and does not enter its neighbors' gradients\n"
 "either.  The edge of the raster is the same case as the edge of a hole,\n"
 "so neither draws a rim that is not in the data.\n"
 "\n"
 "  What it does not do\n"
 "\n"
-"The colour bar describes level ground only.  Once the light is blended in\n"
-"a colour is a value and a slope together and the bar cannot say which:\n"
-"read exact values off the readout, or press s again.  In grey there is no\n"
-"colour bar at all, because there are no values on screen for it to be a\n"
+"The color bar describes level ground only.  Once the light is blended in\n"
+"a color is a value and a slope together and the bar cannot say which:\n"
+"read exact values off the readout, or press s again.  In gray there is no\n"
+"color bar at all, because there are no values on screen for it to be a\n"
 "legend for.  The distance scale stays in both.\n"
 "\n"
 "It is not drawn across a swipe or under a ternary image, which compose\n"
@@ -1420,12 +1420,12 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "    move        the value readout follows the pointer\n"
 "    drag        pan\n"
-"    wheel       zoom about the pointer, not about the centre\n"
+"    wheel       zoom about the pointer, not about the center\n"
 "\n"
 "Zooming about the pointer is the one place the mouse does something the\n"
-"keyboard does differently: = and - zoom about the centre unless the\n"
+"keyboard does differently: = and - zoom about the center unless the\n"
 "pointer is already over the image.  x takes the readout back to the\n"
-"centre when you are done pointing at things.\n"},
+"center when you are done pointing at things.\n"},
 
 {"modes", 3, "Modes: what the keys mean",
 "A mode changes what the keys do.  There are five, and hjkl is the reason\n"
@@ -1470,7 +1470,7 @@ static const rv_help_topic TOPICS[] = {
 "structural and empties the undo stacks  (:h undo).\n"
 "\n"
 "The readout stays visible in look mode, deliberately: the point of it is\n"
-"watching the numbers while the colours move.  A selection replaces the\n"
+"watching the numbers while the colors move.  A selection replaces the\n"
 "readout instead, because what is wanted then is the statistics over what\n"
 "is selected.\n"
 "\n"
@@ -1498,7 +1498,7 @@ static const rv_help_topic TOPICS[] = {
 "said so itself in its first line for as long as it was called that.  :mode\n"
 "now means what it means everywhere else -- see :h modes.\n"
 "\n"
-"Today it chooses how values become colours, and that is worth having on its\n"
+"Today it chooses how values become colors, and that is worth having on its\n"
 "own.  A magnetic residual and a gravity anomaly are signed, read against\n"
 "zero: they want a diverging ramp with zero in the middle, and shown through\n"
 "a sequential one stretched to percentiles -- which is right for counts --\n"
@@ -1515,7 +1515,7 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "Nothing guesses.  A filename with \"mag\" in it means nothing reliable, and a\n"
 "wrong assumption about what a number means is worse than no assumption --\n"
-"the same reason an unrecognised coordinate system is reported rather than\n"
+"the same reason an unrecognized coordinate system is reported rather than\n"
 "guessed at.  Say which it is, or leave it generic.\n"
 "\n"
 "This is also where per-kind keys will attach when there is a reason for\n"
@@ -1539,9 +1539,9 @@ static const rv_help_topic TOPICS[] = {
 "    v / V           switch between a box and a line, keeping the ends\n"
 "\n"
 "A line draws its profile across the top of the frame: the values along it,\n"
-"in the colours the map is giving them, so a feature on the profile and the\n"
+"in the colors the map is giving them, so a feature on the profile and the\n"
 "same feature on the map can be found by eye.  The profile has its own\n"
-"vertical scale, labelled at both ends -- a transect is read for the shape\n"
+"vertical scale, labeled at both ends -- a transect is read for the shape\n"
 "of the variation along it, and squeezing that into whatever the picture is\n"
 "stretched to would flatten the shape.  The distribution overlay gives way\n"
 "to it, since both want the top of the frame and the profile is the more\n"
@@ -1635,7 +1635,7 @@ static const rv_help_topic TOPICS[] = {
 "    [ ] { }          :contrast narrow|widen|down|up [N]\n"
 "    m{key} \'{key}    :mark KEY  :jump KEY  :marks\n"
 "    v                :region [on|off]\n"
-"    x                :probe centre   or   :probe COL ROW\n"
+"    x                :probe center   or   :probe COL ROW\n"
 "    gg  G            :fit  :zoom 1\n"
 "    a  A             :auto [LOW HIGH]  :full\n"
 "    b  d             :bar  :hist\n"
@@ -1695,7 +1695,7 @@ static const rv_help_topic TOPICS[] = {
 "reaches the last thing that did change the picture.\n"
 "\n"
 "What it covers is the view and the way it is drawn: where you are, the\n"
-"zoom, the colour scale, the overlays, which dataset is showing.  What it\n"
+"zoom, the color scale, the overlays, which dataset is showing.  What it\n"
 "does not cover is the datasets themselves -- :open, :close and :band are\n"
 "structural, each owning a reader and a cache, and putting one back is not\n"
 "a matter of remembering numbers, and :layers up and friends -- r's j and\n"
@@ -1717,11 +1717,11 @@ static const rv_help_topic TOPICS[] = {
 "    r                   layer mode: j lowers the layer, k raises it,\n"
 "                        2k raises it two; r or Escape leaves\n"
 "    :la hide  :la show  keep a layer without drawing it\n"
-"    :layers             the list: order, colours, % marks the active\n"
+"    :layers             the list: order, colors, % marks the active\n"
 "\n"
 "The active layer is the current dataset -- one idea, not two.  The\n"
-"status line names it, the readout answers from it, the colour bar and\n"
-"histogram describe it, and every colour command works on it, which is\n"
+"status line names it, the readout answers from it, the color bar and\n"
+"histogram describe it, and every color command works on it, which is\n"
 "how one layer is restyled inside the stack.  The draw order is the\n"
 "dataset order, so :ds numbers, the list, and the stack always agree,\n"
 "and a session file carries the order in its open lines.\n"
@@ -1732,8 +1732,8 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "    survey_k.ers (hidden)  2/2  ...  = 1.174  [0.95,1.98] cet-l4\n"
 "\n"
-"The colour bar is not drawn while it would be a legend for a layer\n"
-"that is not on screen -- the same answer ternary and grey shading\n"
+"The color bar is not drawn while it would be a legend for a layer\n"
+"that is not on screen -- the same answer ternary and gray shading\n"
 "give to the same question  (:h ternary).  A PNG has no status line to\n"
 "carry the note above, so a figure written with the active layer\n"
 "hidden gets no bar rather than the wrong one.\n"
@@ -1744,7 +1744,7 @@ static const rv_help_topic TOPICS[] = {
 "that turns out to sit nowhere near the first is counted when the\n"
 "stack goes on: nothing of it will be drawn, and a stack that quietly\n"
 "drew one survey would read as a broken stack rather than as two\n"
-"surveys a thousand kilometres apart.\n"
+"surveys a thousand kilometers apart.\n"
 "\n"
 "Contours and hillshade stay off while stacked -- n layers are n\n"
 "surfaces, the same rule as ternary -- and reordering clears the undo\n"
@@ -1754,8 +1754,8 @@ static const rv_help_topic TOPICS[] = {
 
 {"buffers", 1, "Buffers: several sessions at once",
 "A buffer is a session alive: one arrangement of datasets, view,\n"
-"colours, overlays and marks, with its own name to :w to.  Several are\n"
-"open at once and one is shown -- vim's model, spelt the same way:\n"
+"colors, overlays and marks, with its own name to :w to.  Several are\n"
+"open at once and one is shown -- vim's model, spelled the same way:\n"
 "\n"
 "    :e FILE         a new buffer from a dataset or a session file\n"
 "    B               back to the buffer you were in; 2B is buffer 2\n"
@@ -1801,7 +1801,7 @@ static const rv_help_topic TOPICS[] = {
 "A new buffer starts as rv starts, not as the buffer you left.  The\n"
 "colormap, the spread, the stretch, the overlays, the marks and the\n"
 "frame are all back to their defaults, and so is anything --cmap,\n"
-"--syntax or --zoom asked for: a fresh arrangement has no colours in\n"
+"--syntax or --zoom asked for: a fresh arrangement has no colors in\n"
 "force yet, and a zoom or a syntax chosen for one survey is a claim\n"
 "about that survey.\n"
 "\n"
@@ -1811,7 +1811,7 @@ static const rv_help_topic TOPICS[] = {
 
 {"session", 3, "Sessions: keeping where you were",
 "A session file holds where the data is and how it is arranged -- the\n"
-"paths, the view, the colours, the overlays, the marks -- and none of the\n"
+"paths, the view, the colors, the overlays, the marks -- and none of the\n"
 "data itself.  Writing one never touches a dataset.\n"
 "\n"
 "    :w day2.rv          write the session; the name sticks\n"
@@ -1834,7 +1834,7 @@ static const rv_help_topic TOPICS[] = {
 "    zoom 2\n"
 "    goto 602400 6897600\n"
 "\n"
-"A session is recognised by that first line, not by its name, like\n"
+"A session is recognized by that first line, not by its name, like\n"
 "everything else rv opens.  Paths are written as they were opened, so a\n"
 "session written over relative paths reopens from the same directory.\n"
 "It names its own files, so it is opened alone; its lines run before\n"
@@ -1847,9 +1847,9 @@ static const rv_help_topic TOPICS[] = {
 "sessions can be alive at once, and :e opens another  (:h buffers).\n"
 "\n"
 "An overlay you turned off keeps the setting you gave it.  A grid at\n"
-"five kilometres, switched off to see the data plainly, is written as\n"
+"five kilometers, switched off to see the data plainly, is written as\n"
 "the two commands that rebuild it -- grid 5000 and then grid off -- so\n"
-"the next :grid in the reloaded session comes back at five kilometres\n"
+"the next :grid in the reloaded session comes back at five kilometers\n"
 "rather than at the default.  Nothing is written for an overlay nobody\n"
 "ever set.  (:frame off is different, and keeps nothing: it clears the\n"
 "origin and the rotation outright, so there is no setting to carry.)\n"
@@ -1874,7 +1874,7 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "Two things reload measured rather than copied: an equal-area\n"
 "spread is re-measured, and the view lands within rounding of the\n"
-"transforms it travelled through -- under a pixel.  The spread is\n"
+"transforms it traveled through -- under a pixel.  The spread is\n"
 "the last line in the file, after the range and the view, because\n"
 "that is what it measures against; written any earlier it built a\n"
 "ramp for a range and a place the file was not describing, and\n"
@@ -1936,7 +1936,7 @@ static const rv_help_topic TOPICS[] = {
 "`on` and `off` say which, `no` in front turns it off, and a `?` on the\n"
 "end asks instead of telling:\n"
 "\n"
-"    :bar  :bar on        the colour scale on; the same thing twice\n"
+"    :bar  :bar on        the color scale on; the same thing twice\n"
 "    :bar off  :nobar     off; the same thing twice\n"
 "    :bar?                say which it is, and change nothing\n"
 "\n"
@@ -1976,11 +1976,11 @@ static const rv_help_topic TOPICS[] = {
 "    --cmap NAME         initial colormap\n"
 "    --syntax KIND       what sort of survey it is: generic,\n"
 "                        radiometric, magnetic, gravity  (:h syntax)\n"
-"    --colors N          colours to ask the terminal for: true, 256\n"
+"    --colors N          colors to ask the terminal for: true, 256\n"
 "                        or 16  (:h terminal)\n"
 "    --zoom SCALE        raster samples per screen pixel; the default is\n"
 "                        to fit the dataset to the window\n"
-"    --goto X,Y          open centred there; 27.3S,147.3E works too\n"
+"    --goto X,Y          open centered there; 27.3S,147.3E works too\n"
 "    --swipe             start with two datasets split by a line\n"
 "    --diff              start showing the first dataset minus the second\n"
 "    --ternary           start with the first three datasets composed as\n"
@@ -2018,7 +2018,7 @@ static const rv_help_topic TOPICS[] = {
 "view up first, so a script can ask for whatever the viewer can show\n"
 "without needing an option per feature.\n"
 "\n"
-"The picture and everything drawn over it -- the colour bar, the scale,\n"
+"The picture and everything drawn over it -- the color bar, the scale,\n"
 "the grid, contours, the histogram, the selection -- and none of the\n"
 "terminal's furniture: the status line and the panels are not in the\n"
 "file.  A figure wants neither, and they are written to the terminal\n"
@@ -2077,7 +2077,7 @@ static const rv_help_topic TOPICS[] = {
 "A --cmd is an instruction, and one that fails stops the run, names\n"
 "itself, and exits 1.  Keys are typing, and typing something wrong is not\n"
 "a failure: the complaint goes where a complaint goes on screen, and\n"
-"--print messages fetches it afterwards.\n"
+"--print messages fetches it afterward.\n"
 "\n"
 "  The manual itself\n"
 "\n"
@@ -2086,7 +2086,7 @@ static const rv_help_topic TOPICS[] = {
 "    rv --help all          every topic, end to end\n"
 "    rv --help agent        the whole of the above, for a program\n"
 "\n"
-"It prints to standard output, coloured for a terminal and plain for a\n"
+"It prints to standard output, colored for a terminal and plain for a\n"
 "pipe  (:h terminal).\n"},
 
 {"shell", 2, "Other programs: pipes, Vim, GDAL and PROJ",
@@ -2107,7 +2107,7 @@ static const rv_help_topic TOPICS[] = {
 "converter away and no temporary file is left behind.  The keyboard still\n"
 "works: the keys come from the terminal, not from the pipe.\n"
 "\n"
-"A pipe cannot be read backwards, so what comes down it is held in\n"
+"A pipe cannot be read backward, so what comes down it is held in\n"
 "memory.  That is the one place rv holds a dataset whole.  Past 1024 MB\n"
 "it is refused, and the remedy is a file, which has no limit.\n"
 "\n"
@@ -2223,7 +2223,7 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "The header is the half to open.  The samples live beside it under the\n"
 "same name without the .ers, and because only one of the two files has a\n"
-"name anybody recognises, it is the other one that gets left behind by a\n"
+"name anybody recognizes, it is the other one that gets left behind by a\n"
 "copy.  Both mistakes are named rather than described:\n"
 "\n"
 "    rv: survey.ers: this is only the header -- the samples live in a\n"
@@ -2249,7 +2249,7 @@ static const rv_help_topic TOPICS[] = {
 "Nothing in one is on a grid, so opening it grids it: readings are binned\n"
 "into cells at the survey's own along-line sample spacing, cells holding\n"
 "more than one reading are averaged, and cells holding none take the\n"
-"mean of their neighbours within four cells, nearest ring first.  Past\n"
+"mean of their neighbors within four cells, nearest ring first.  Past\n"
 "that they stay empty, because empty is what they are.  That is a quick\n"
 "look and a way to read values off the lines; it is not a gridding\n"
 "anybody should contour, and nothing here pretends otherwise.  `I` says\n"
@@ -2302,7 +2302,7 @@ static const rv_help_topic TOPICS[] = {
 "    rv: k.grd: samples are 2 bytes of type 1; only 4-byte IEEE\n"
 "    floats (ES 4, SF 2) have been checked against a real grid\n"
 "\n"
-"There is no magic number to recognise -- the first field is a size,\n"
+"There is no magic number to recognize -- the first field is a size,\n"
 "so a compressed 4-byte grid begins 04 04 00 00 -- and no coordinate\n"
 "system in the header either.  That travels beside the file, and the .gi\n"
 "is the one read: its projection object holds the system's name, which\n"
@@ -2343,7 +2343,7 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "Not every survey is a grid, and the grid is not the measurement.  Flight\n"
 "lines, gravity stations and soil samples are drawn where they were taken,\n"
-"one mark per reading, through the same colour ramp the grids use.  Nothing\n"
+"one mark per reading, through the same color ramp the grids use.  Nothing\n"
 "is interpolated: between two flight lines there is no reading, and the gap\n"
 "stays a gap.\n"
 "\n"
@@ -2353,8 +2353,8 @@ static const rv_help_topic TOPICS[] = {
 "variants.  Each numeric column of the .dbf is a band, so :band picks the\n"
 "channel and :info names it, exactly as for a multi-band grid.\n"
 "\n"
-"    rv flight.shp                 the lines, coloured by the first field\n"
-"    rv --cmd \"band 2\" flight.shp   coloured by the second\n"
+"    rv flight.shp                 the lines, colored by the first field\n"
+"    rv --cmd \"band 2\" flight.shp   colored by the second\n"
 "\n"
 "  Delimited text -- CSV, XYZ, whatever it is called\n"
 "\n"
@@ -2375,7 +2375,7 @@ static const rv_help_topic TOPICS[] = {
 "  Where two pairs fill it equally -- and they do, since the easting is as\n"
 "  constant along a north-south line as the line number is -- the one whose\n"
 "  two ranges are closest in size wins.  That is a statement about units:\n"
-"  eastings and northings are both metres, line numbers are neither.\n"
+"  eastings and northings are both meters, line numbers are neither.\n"
 "\n"
 "  A column that climbs by the same step every row is a fiducial or a\n"
 "  record number, never a coordinate, however well it correlates with one.\n"
@@ -2391,7 +2391,7 @@ static const rv_help_topic TOPICS[] = {
 "  own long axis: a flight line is thin whichever way it was flown, and\n"
 "  a year of gravity stations covers the survey.  A published survey of\n"
 "  168 stations whose Year held three values was drawn as three flight\n"
-"  lines before this, joining stations hundreds of kilometres apart.\n"
+"  lines before this, joining stations hundreds of kilometers apart.\n"
 "\n"
 "Every remaining numeric column is a band.  What it decided is in :info and\n"
 "is worth a glance the first time a file is opened:\n"
@@ -2438,11 +2438,11 @@ static const rv_help_topic TOPICS[] = {
 "A header in the file is the better remedy, and it need only name one\n"
 "of the two.\n"
 "\n"
-"    rv survey.csv                 the readings, coloured by the first\n"
+"    rv survey.csv                 the readings, colored by the first\n"
 "                                  channel that is not a counter\n"
 "    rv --cmd \"auto 2 98\" survey.csv    stretched to the readings in view\n"
 "\n"
-"`a` stretches the colour range to the readings on screen, the way it does\n"
+"`a` stretches the color range to the readings on screen, the way it does\n"
 "to the samples on screen for a grid, and `:hist` counts those same\n"
 "readings -- which is where one hot line shows itself, and the reason to\n"
 "reach for either.  A selection narrows both.  The readout answers from\n"
@@ -2453,12 +2453,12 @@ static const rv_help_topic TOPICS[] = {
 "by name: one traces a sampled grid and the other differentiates it, and\n"
 "readings are neither  (:h contour).\n"
 "\n"
-"One thing to know about colour here, which does not arise for a grid: the\n"
+"One thing to know about color here, which does not arise for a grid: the\n"
 "background between readings means there is no reading, so a reading drawn\n"
-"the colour of the background cannot be seen.  gray starts at black and\n"
+"the color of the background cannot be seen.  gray starts at black and\n"
 "magma within four of it, so under either the coldest line of a survey\n"
 "disappears and the survey looks as though it has a gap in it.  viridis,\n"
-"turbo and coolwarm start well clear; so does gray inverted.  The colour is\n"
+"turbo and coolwarm start well clear; so does gray inverted.  The color is\n"
 "the value and rv will not nudge it, so this is a note rather than a fix.\n"
 "\n"
 "Text with numbers in it but no table is refused, and the refusal says\n"
@@ -2517,7 +2517,7 @@ static const rv_help_topic TOPICS[] = {
 "    quadrant  2x2 pixels per cell, in text; drawn everywhere, and what\n"
 "              mintty gets\n"
 "    sextant   2x3 per cell, so half again the detail -- and half again\n"
-"              the colour error, since a cell carries two colours\n"
+"              the color error, since a cell carries two colors\n"
 "              whatever its size.  Not every font has the glyphs, so it\n"
 "              is never chosen automatically, and its 2x3 grid wants a\n"
 "              cell divisible by two and by three\n"
@@ -2581,7 +2581,7 @@ static const rv_help_topic TOPICS[] = {
 "                            and one row or column is a pixel short in\n"
 "                            every cell, at every zoom.  A 10x20 cell\n"
 "                            gives sextant rows of 7/7/6 -- the short\n"
-"                            band is a seventh under its neighbours --\n"
+"                            band is a seventh under its neighbors --\n"
 "                            and a 9x21 gives quadrants uneven rows\n"
 "                            *and* columns.  rv names the sizes when\n"
 "                            you choose a backend:\n"
@@ -2628,7 +2628,7 @@ static const rv_help_topic TOPICS[] = {
 "    thickness, changing     all be the same size: at 1.5 screen pixels\n"
 "    with the zoom           per sample half of them get one pixel and\n"
 "                            half get two, which is twice the thickness\n"
-"                            of its neighbour for every other row.  It\n"
+"                            of its neighbor for every other row.  It\n"
 "                            is worst just magnified from 1:1 and fades\n"
 "                            as the zoom grows -- 100% at 1.5 pixels per\n"
 "                            sample, 50% at 2.5, 33% at 3.3, 12% at 8.\n"
@@ -2641,13 +2641,13 @@ static const rv_help_topic TOPICS[] = {
 "                            the key steps by 1/sqrt(2) and squaring\n"
 "                            that is not exactly a half, but the runs\n"
 "                            it draws are all one length.  Nearest\n"
-"                            neighbour is what makes this unavoidable\n"
+"                            neighbor is what makes this unavoidable\n"
 "                            and is not negotiable: smoothing it away\n"
 "                            would draw values the data does not have.\n"
 "                            This and the uneven grid above compound,\n"
 "                            and the pair is worse than either: on a\n"
 "                            20-pixel cell at 1.5 rows per sample,\n"
-"                            neighbouring samples come out 6 and 14\n"
+"                            neighboring samples come out 6 and 14\n"
 "                            screen pixels tall.  Every sample is the\n"
 "                            same size when a sample covers a whole\n"
 "                            number of subpixel rows, and either the\n"
@@ -2681,16 +2681,16 @@ static const rv_help_topic TOPICS[] = {
 "                            eighty-column window, and the font size\n"
 "                            is the only lever left\n"
 "    nothing at all          :gfx quadrant, which draws everywhere\n"
-"    three or four colours   sixteen-colour terminal; see Colours below\n"
+"    three or four colors   sixteen-color terminal; see Colors below\n"
 "    softer than the screen  see Cell size below\n"
 "\n"
 "Why one protocol reaches a terminal and another does not is measured in\n"
 "docs/TERMINALS.md; tools/passthru.exe measures it on your machine.\n"
 "\n"
-"  Colours\n"
+"  Colors\n"
 "\n"
-"No terminal answers a question about its own colour depth, so it is read\n"
-"from COLORTERM and TERM, raised for terminals known to be truecolour,\n"
+"No terminal answers a question about its own color depth, so it is read\n"
+"from COLORTERM and TERM, raised for terminals known to be truecolor,\n"
 "and never raised over what you asked for.\n"
 "\n"
 "    :col[ors]                   what is in force\n"
@@ -2702,16 +2702,16 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "The guess is sometimes wrong in a way that looks like a broken program:\n"
 "tmux without RGB in its terminal-overrides mangles a twenty-four bit\n"
-"escape, and a 256-colour terminal at the far end of an ssh session shows\n"
-"the wrong colour rather than none.\n"
+"escape, and a 256-color terminal at the far end of an ssh session shows\n"
+"the wrong color rather than none.\n"
 "\n"
-"At sixteen, ask for a grey colormap.  A hue ramp has nowhere to land --\n"
+"At sixteen, ask for a gray colormap.  A hue ramp has nowhere to land --\n"
 "viridis collapses onto four unrelated hues and the structure goes with\n"
-"it -- while a grey ramp lands on the four greys the terminal has and\n"
+"it -- while a gray ramp lands on the four grays the terminal has and\n"
 "still reads as data.  rv says so when it detects sixteen.\n"
 "\n"
 "The manual is text rather than picture, and follows the conventions\n"
-"other command-line programs use: colour for a terminal, plain for a\n"
+"other command-line programs use: color for a terminal, plain for a\n"
 "pipe, NO_COLOR off, CLICOLOR_FORCE back on for the case a pipe is not\n"
 "the end of the line, as in rv --help all | less -R.  Set both and\n"
 "NO_COLOR wins.  Neither touches the raster.\n"
@@ -2802,7 +2802,7 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "    render 9.6  encode 16.6  write 48.1   (4881 KB to the terminal)\n"
 "\n"
-"Colouring the samples, encoding that into whatever the terminal speaks,\n"
+"Coloring the samples, encoding that into whatever the terminal speaks,\n"
 "and writing the bytes.  The write is the one nobody suspects: it does\n"
 "not show up in a profiler, and it is the whole reason a big terminal\n"
 "cell costs so much.  A pixel backend sends the whole picture every\n"
@@ -2815,7 +2815,7 @@ static const rv_help_topic TOPICS[] = {
 "smaller window, or a text backend  (:gfx sextant).\n"
 "\n"
 "The same numbers go to the log for any frame over two frame times, so a\n"
-"slow one can be read afterwards rather than caught in the act.\n"
+"slow one can be read afterward rather than caught in the act.\n"
 "\n"
 "  A cache too small for the view\n"
 "\n"
@@ -2836,7 +2836,7 @@ static const rv_help_topic TOPICS[] = {
 "  Messages you did not finish reading\n"
 "\n"
 "The status line shows one message and loses it on the next keystroke,\n"
-"which is exactly the wrong behaviour for the one you were still reading.\n"
+"which is exactly the wrong behavior for the one you were still reading.\n"
 ":messages keeps the last sixty-four, scrolls with the same keys as the\n"
 "manual, and opens at the end where the newest are.\n"
 "\n"
@@ -2893,7 +2893,7 @@ static const rv_help_topic TOPICS[] = {
 "Datums are the sharpest edge of that.  A position is computed on the\n"
 "ellipsoid the file names and reported there, and no shift between one\n"
 "datum and another is applied -- so a grid on AGD66 reads some two\n"
-"hundred metres from where the same ground reads on WGS 84, and a\n"
+"hundred meters from where the same ground reads on WGS 84, and a\n"
 "NAD27 grid about thirty.  That is a real disagreement and it is not\n"
 "rounding.  Doing better needs the shift parameters, the grid files\n"
 "that refine them, and a policy for which of several to use, all of\n"
@@ -2901,8 +2901,8 @@ static const rv_help_topic TOPICS[] = {
 "systems can be placed on their own ellipsoid  (:h inspect), and none\n"
 "of them is moved onto another.\n"
 "\n"
-"Processing is not here either, and is not planned: levelling and\n"
-"micro-levelling, tie-line adjustment, despike and decorrugation filters,\n"
+"Processing is not here either, and is not planned: leveling and\n"
+"micro-leveling, tie-line adjustment, despike and decorrugation filters,\n"
 "IGRF and diurnal correction, upward and downward continuation, reduction\n"
 "to the pole and pseudogravity, derivatives and analytic signal, Euler\n"
 "deconvolution, filtering, gridding and decimation.  A survey arrives\n"
@@ -2910,7 +2910,7 @@ static const rv_help_topic TOPICS[] = {
 "are where that work is done.\n"
 "\n"
 "Nor is it a GIS, a layer manager or a text editor.  Vim and Neovim remain\n"
-"the tools for text and this is the visualisation counterpart; the two\n"
+"the tools for text and this is the visualization counterpart; the two\n"
 "cooperate through a command line rather than by growing into each other.\n"
 "\n"
 "See also  :h session  :h formats  :h intro\n"},
@@ -2954,7 +2954,7 @@ static const rv_help_topic TOPICS[] = {
 "    0   it did what was asked\n"
 "    1   the command line was fine and the work failed: the file would\n"
 "        not open, the picture would not write, a --cmd was refused, or\n"
-"        an option could not be honoured -- --ternary with two files\n"
+"        an option could not be honored -- --ternary with two files\n"
 "    2   the command line was wrong: an unknown option or value, or no\n"
 "        dataset named\n"
 "\n"
@@ -2973,7 +2973,7 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "--keys presses keys instead.  Typing something wrong is not a failure:\n"
 "the complaint goes where a complaint goes, and --print messages fetches\n"
-"it afterwards.\n"
+"it afterward.\n"
 "\n"
 "    rv --keys 10j5l --render fig.png survey.rvr\n"
 "    rv --keys xv8l6j --print status survey.rvr\n"
@@ -3058,7 +3058,7 @@ static const rv_help_topic TOPICS[] = {
 "value, position and level are one answer with no sentence around them,\n"
 "which is what something parsing the output wants.  A place with no value\n"
 "reads as a word rather than a number, so an answer can never be mistaken\n"
-"for a reading.  The position names the centre of the sample that\n"
+"for a reading.  The position names the center of the sample that\n"
 "answered, not the point that was asked about -- which is why the answer\n"
 "above does not echo the goto.\n"
 "\n"
@@ -3115,7 +3115,7 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "  Recipes\n"
 "\n"
-"A figure with a stretch and a colour bar:\n"
+"A figure with a stretch and a color bar:\n"
 "\n"
 "    rv --render fig.png --cmd \"cmap magma | auto 5 95 | bar on\" survey.rvr\n"
 "\n"
@@ -3130,16 +3130,16 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "Shaded relief, lit from the northwest:\n"
 "\n"
-"    rv --render sun.png --cmd \"hillshade grey | hillshade az 315\" survey.rvr\n"
+"    rv --render sun.png --cmd \"hillshade gray | hillshade az 315\" survey.rvr\n"
 "\n"
-"Contours over the colours, every fifth line heavier.  The zoom is not\n"
+"Contours over the colors, every fifth line heavier.  The zoom is not\n"
 "decoration: contours need about three screen pixels per sample before\n"
 "there is room to draw a curve, and a fitted view of a large survey has\n"
 "fewer  (:h contour).\n"
 "\n"
 "    rv --render c.png --cmd \"zoom 0.2|contour 10|contour index 5\" survey.rvr\n"
 "\n"
-"A labelled grid in the file's own units -- labels come on with the\n"
+"A labeled grid in the file's own units -- labels come on with the\n"
 "grid, and `grid labels off` takes them away:\n"
 "\n"
 "    rv --render g.png --cmd \"grid 20000\" survey.rvr\n"
@@ -3159,7 +3159,7 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "  What catches programs out\n"
 "\n"
-"A file is recognised by what is inside it and not by its name.  An .rvr\n"
+"A file is recognized by what is inside it and not by its name.  An .rvr\n"
 "called .tif opens; a text file called .rvr is refused, and the refusal\n"
 "says what it looks like instead.  Vector data -- a shapefile, a\n"
 "GeoPackage -- is named as vector data rather than as a bad raster.\n"
@@ -3187,7 +3187,7 @@ static const rv_help_topic TOPICS[] = {
 "    ...  shade 315/45 z auto  ...\n"
 "\n"
 "    rv --cmd \"hillshade on\" --render fig.png --print status survey.rvr\n"
-"    ...  shade 315/45 z242* per metre  ...\n"
+"    ...  shade 315/45 z242* per meter  ...\n"
 "\n"
 "A warning behaves the same way and matters more, because it is absent\n"
 "rather than approximate: ask for contours too fine to draw and, without\n"
@@ -3198,7 +3198,7 @@ static const rv_help_topic TOPICS[] = {
 "drawing anything.\n"
 "\n"
 "--colors applies to the text backends only.  A pixel backend sends real\n"
-"colour whatever it is set to.\n"
+"color whatever it is set to.\n"
 "\n"
 "The status line sheds fields to fit the window it is drawn in.  Ask for\n"
 "--print status, which composes at full width, rather than reading a\n"
@@ -3456,8 +3456,8 @@ void rv_help_render_commands(rv_buf *out)
 }
 
 /* Case-blind substring, ASCII.  The manual is written in English and the
-   topic names are lowercase Latin; a reader typing "Colour" means the same
-   thing as one typing "colour".  Folded here rather than with tolower()
+   topic names are lowercase Latin; a reader typing "Color" means the same
+   thing as one typing "color".  Folded here rather than with tolower()
    because that one reads the locale, and which letters are the same letter
    is not a thing this should ask the environment about. */
 static int ascii_lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
@@ -3510,7 +3510,7 @@ static const char *find_ci(const char *hay, const char *needle)
  * "dummy" is not a misspelling of "nodata"; it is what Geosoft calls the
  * same thing, and this program reads Geosoft grids, so somebody opening
  * one already has that word and no reason to guess ours.  It is the
- * argument the colour distribution is named for: the people who need a
+ * argument the color distribution is named for: the people who need a
  * thing already have a word for it, and theirs is the one to answer to.
  *
  * Every row was measured, not guessed: a hundred and eleven words somebody
@@ -3531,7 +3531,7 @@ static const char *find_ci(const char *hay, const char *needle)
  * row has to go.
  *
  * Deliberately absent, and the reason is the same for all of them:
- * "levelling", "reduction to pole" and the rest of processing, which rv
+ * "leveling", "reduction to pole" and the rest of processing, which rv
  * does not do; "opacity" and "transparency", which layers do not have;
  * "northarrow" and "median", which are not drawn or computed.  A link
  * would be a confident answer to a question this program cannot answer,
@@ -3540,7 +3540,7 @@ static const char *find_ci(const char *hay, const char *needle)
  * Measured a second time with sixty-two more words, drawn from what the
  * GIS and image-processing tools beside this one call the same things.
  * Thirty-one had no answer; the twenty below name something rv does and
- * are here.  The other eleven do not and are not: "gamma", "normalise"
+ * are here.  The other eleven do not and are not: "gamma", "normalize"
  * and "classify" are stretches rv has no form of; "interpolation",
  * "gridding" and "vertex" are making data rather than looking at it;
  * "basemap", "dose", "tieline" and "query" name nothing in here.  Same
@@ -3569,19 +3569,24 @@ static const struct { const char *typed, *means; } SYNONYM[] = {
 
     /* Spellings the manual writes another way.  "WGS 84" carries a space
        and "PROJ string" does not carry the 4, so neither of the two forms
-       a user actually types is a word in here.  Micro-levelling is
+       a user actually types is a word in here.  Micro-leveling is
        hyphenated here and at least as often written solid in the
        literature, and a hyphen is a word boundary to the search, so the
        solid spelling matches neither half. */
-    { "microlevelling", "levelling" },
-    { "microlevel",     "levelling" },
+    { "microleveling", "leveling" },
+    { "microlevel",     "leveling" },
+    { "microlevelling", "leveling" },
+    { "levelling",      "leveling" },
     { "wgs84",     "crs"     },
     { "proj4",     "crs"     },
 
-    /* Colour. */
-    { "greyscale", "grey"    },
-    { "grayscale", "grey"    },
+    /* Color. */
+    { "greyscale", "gray"    },
+    { "grayscale", "gray"    },
+    { "grey",      "gray"    },
     { "colourmap", "cmap"    },
+    { "colour",    "color"   },
+    { "colours",   "color"   },
     { "brightness", "contrast" },
 
     /* The rectangle the data covers. */
@@ -3607,11 +3612,12 @@ static const struct { const char *typed, *means; } SYNONYM[] = {
     { "traverse",  "line"    },
 
     /* The other spelling. */
-    { "center",    "centre"  },
+    { "metre",     "meter"   },
+    { "metres",    "meter"   },
     { "scalebar",  "scale"   },
 
     /* What image processing and GIS call the three things :cmap, :auto
-       and :spread do.  Equal-area spreading is histogram equalisation
+       and :spread do.  Equal-area spreading is histogram equalization
        under its own name, and a range set at percentiles is a clip. */
     { "equalisation", "spread"     },
     { "equalization", "spread"     },
@@ -3671,7 +3677,7 @@ static const char *synonym_of(const char *word)
  * a typed word longer than the manual's word can never match it.  So
  * "radiometric" found seven topics and "radiometrics" found nothing at
  * all -- in a viewer written for radiometric data, whose own subject
- * pluralised was a dead end.  "magnetics" was the same, and so is every
+ * pluralized was a dead end.  "magnetics" was the same, and so is every
  * plural of every term in the manual.
  *
  * Only the trailing s.  "boxes" cut to "boxe" finds nothing, which is
@@ -3796,7 +3802,7 @@ static int cmd_matches(const rv_cmd_doc *c, const char *word)
 /* A key is manual too, and its case is its identity.
  *
  * Everything else in this file folds case, because a reader who types
- * "Colour" means what one who types "colour" means.  A key does not work
+ * "Color" means what one who types "color" means.  A key does not work
  * that way: v draws a box and V draws a line, and answering both with
  * both would be worse than answering neither.
  *
@@ -4196,14 +4202,14 @@ void rv_help_render(const rv_help_topic *t, rv_buf *out)
     }
 }
 
-/* ------------------------------------------------------------- colouring */
+/* ------------------------------------------------------------- coloring */
 
-/* Four hues, not four greys.  The manual is read by somebody hunting for a
-   key they half remember, and the eye finds a colour before it reads a word.
+/* Four hues, not four grays.  The manual is read by somebody hunting for a
+   key they half remember, and the eye finds a color before it reads a word.
  *
  * Chosen to stay legible on a dark background, which is what a terminal
  * running a raster viewer is, and to be distinguishable from each other by
- * hue alone rather than by brightness -- brightness is what a colour-blind
+ * hue alone rather than by brightness -- brightness is what a color-blind
  * reader has least of, and what a badly configured palette flattens first. */
 static const uint8_t C_TITLE[3] = { 255, 198,  92 };   /* amber   */
 static const uint8_t C_KEY[3]   = { 138, 226, 138 };   /* green   */
@@ -4225,14 +4231,14 @@ static int all_upper(const char *s, size_t n)
     return 1;
 }
 
-static void ink(rv_buf *out, const uint8_t c[3], int colour)
+static void ink(rv_buf *out, const uint8_t c[3], int color)
 {
-    if (colour) rv_term_fg(out, c[0], c[1], c[2]);
+    if (color) rv_term_fg(out, c[0], c[1], c[2]);
 }
 
-static void ink_off(rv_buf *out, int colour)
+static void ink_off(rv_buf *out, int color)
 {
-    if (colour) rv_term_reset_style(out);
+    if (color) rv_term_reset_style(out);
 }
 
 static size_t token_end(const char *line, size_t len, size_t i)
@@ -4245,7 +4251,7 @@ static size_t token_end(const char *line, size_t len, size_t i)
 
 /* A name made of several words is one name.
  *
- * The rule below is per token, so `WGS 84` came out with WGS coloured and 84
+ * The rule below is per token, so `WGS 84` came out with WGS colored and 84
  * plain: a name lit at one end.  Reported as exactly that -- "Names with
  * several parts, like WGS 84, are not completely highlighted sometimes."  A
  * run continues through the next token when that token is made of the same
@@ -4258,7 +4264,7 @@ static size_t token_end(const char *line, size_t len, size_t i)
  * it -- and it was rendered over all thirty topics and compared token by
  * token with tools\inkcheck.py:
  *
- *     this rule            10 words gained a colour, 0 lost one
+ *     this rule            10 words gained a color, 0 lost one
  *     joining through one  26 gained, including `and` five times, `or`,
  *     lower-case word      `on` twice and `to`
  *     letting a name start 55 gained, including the coordinates in
@@ -4266,13 +4272,13 @@ static size_t token_end(const char *line, size_t len, size_t i)
  *                          a sentence about cell shape
  *
  * "COLORTERM and TERM", "GDA94 and GDA2020", "a JPEG or ZSTD GeoTIFF" -- the
- * conjunction goes pink in every one of those.  Colouring a conjunction, or
+ * conjunction goes pink in every one of those.  Coloring a conjunction, or
  * a number in a sentence, is the worse fault: it makes the page look random,
  * where a name in two pieces only makes it look sparse.
  *
  * So `zone` stays plain, and the consequence is worth stating rather than
  * being found again: in `WGS 84 / UTM zone 11N` the `11N` is plain, while in
- * `UTM 11N` it is coloured, because the run reaches it in one and not the
+ * `UTM 11N` it is colored, because the run reaches it in one and not the
  * other.  That is the rule being consistent about runs rather than about
  * words, and the two alternatives above are what it buys. */
 static size_t name_run(const char *line, size_t len, size_t j)
@@ -4287,23 +4293,23 @@ static size_t name_run(const char *line, size_t len, size_t j)
 }
 
 void rv_help_write_line(rv_buf *out, const char *line, size_t len,
-                        int title, int colour)
+                        int title, int color)
 {
     size_t i = 0, indent = 0, term_end = 0;
 
     if (title) {
-        ink(out, C_TITLE, colour);
+        ink(out, C_TITLE, color);
         rv_buf_append(out, line, len);
-        ink_off(out, colour);
+        ink_off(out, color);
         return;
     }
 
     while (indent < len && line[indent] == ' ') indent++;
 
     /* An indented line is an example or a table row: what stands before two
-       or more spaces is the thing being named, and gets the colour of its
+       or more spaces is the thing being named, and gets the color of its
        kind.  This is what puts the generated key and command tables in their
-       own colours without either table knowing about colour. */
+       own colors without either table knowing about color. */
     if (indent >= 4 && indent < len) {
         size_t j = indent;
         int    found = 0;
@@ -4315,7 +4321,7 @@ void rv_help_write_line(rv_buf *out, const char *line, size_t len,
         /* Both conditions earn their place.  Without `found`, a line with no
            run of spaces in it -- a wrapped continuation, or a parenthesis --
            has its whole length treated as the thing being named and comes out
-           entirely in the key colour.  Without the width limit, a long first
+           entirely in the key color.  Without the width limit, a long first
            column swallows the sentence after it. */
         if (found && j - indent <= 24) term_end = j;
     }
@@ -4331,9 +4337,9 @@ void rv_help_write_line(rv_buf *out, const char *line, size_t len,
             size_t close = i + 1;
             while (close < len && line[close] != '`') close++;
             if (close < len) {
-                ink(out, C_KEY, colour);
+                ink(out, C_KEY, color);
                 rv_buf_append(out, line + i + 1, close - i - 1);
-                ink_off(out, colour);
+                ink_off(out, color);
                 i = close + 1;
                 continue;
             }
@@ -4345,34 +4351,34 @@ void rv_help_write_line(rv_buf *out, const char *line, size_t len,
            returns where it started, nothing is written, and nothing
            advances. */
         if (j == i) {
-            ink_off(out, colour);
+            ink_off(out, color);
             rv_buf_append(out, line + i, 1);
             i++;
             continue;
         }
 
         if (line[i] == ':' && j > i + 1) {
-            ink(out, C_CMD, colour);
+            ink(out, C_CMD, color);
         } else if (i + 1 < len && line[i] == '-' && line[i + 1] == '-' &&
                    j > i + 2) {
-            ink(out, C_CMD, colour);
+            ink(out, C_CMD, color);
         } else if (term_end && i < term_end) {
             /* The named thing in a table row: a command if it looks like
                one, a key otherwise. */
-            ink(out, C_KEY, colour);
+            ink(out, C_KEY, color);
         } else if (j > i && line[i] >= 'A' && line[i] <= 'Z' &&
                    j - i > 1 && all_upper(line + i, j - i)) {
             /* FILE.png, WHAT, COL ROW: the placeholders in a usage line --
                and the proper names that share their shape, which is why the
                run is taken whole.  See name_run. */
             j = name_run(line, len, j);
-            ink(out, C_ARG, colour);
+            ink(out, C_ARG, color);
         } else {
-            ink_off(out, colour);
+            ink_off(out, color);
         }
 
         rv_buf_append(out, line + i, j - i);
-        ink_off(out, colour);
+        ink_off(out, color);
         i = j;
     }
 }

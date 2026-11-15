@@ -19,7 +19,7 @@ The name field beside it has known about a difference since it was written
 -- it says "th.ers - u.ers" rather than naming one of them -- and this one
 had not been told.  The third mutation is the one that matters: reading the
 live set for every mode fixes the difference and breaks the swipe, which
-draws each side through its own colours and answers for the side the cursor
+draws each side through its own colors and answers for the side the cursor
 is on.
 
 The anchors carry the comment's first line as well as the condition,

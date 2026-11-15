@@ -1,13 +1,13 @@
 """draw.c -- the line says when the layer it describes is not drawn.
 
-The readout, the range, the colormap, the colour bar and the histogram all
+The readout, the range, the colormap, the color bar and the histogram all
 describe the active layer -- "one idea, not two", which is what makes a
 single layer restylable inside a stack -- and :la hide does not stop a
 layer being active, because setting one up before showing it is most of
 what hiding is for.
 
 So the line then describes a picture that is not on screen.  That is the
-exact fault the ternary topic gives as its reason for having no colour bar
+exact fault the ternary topic gives as its reason for having no color bar
 at all: "a bar showing whichever map happened to be current would be a
 legend for a picture that is not on screen."  Ternary answers it by drawing
 no bar.  Here the bar is wanted, so the line says which it is instead.
@@ -45,14 +45,14 @@ MUTATIONS = [
      '    if (a->stack && !probe->shown) {',
      '    if (a->stack && (!probe->shown || !a->ds[0].shown)) {'),
 
-    ('the colour bar drawn anyway, so a figure keeps a false legend',
-     '    if (!a->ternary && a->shade != RV_SHADE_GREY &&\n'
+    ('the color bar drawn anyway, so a figure keeps a false legend',
+     '    if (!a->ternary && a->shade != RV_SHADE_GRAY &&\n'
      '        !(a->stack && !a->ds[a->cur].shown)) {',
-     '    if (!a->ternary && a->shade != RV_SHADE_GREY) {'),
+     '    if (!a->ternary && a->shade != RV_SHADE_GRAY) {'),
 
     ('the bar suppressed for any hidden layer, not the one it describes',
-     '    if (!a->ternary && a->shade != RV_SHADE_GREY &&\n'
+     '    if (!a->ternary && a->shade != RV_SHADE_GRAY &&\n'
      '        !(a->stack && !a->ds[a->cur].shown)) {',
-     '    if (!a->ternary && a->shade != RV_SHADE_GREY &&\n'
+     '    if (!a->ternary && a->shade != RV_SHADE_GRAY &&\n'
      '        !(a->stack && !a->ds[0].shown)) {'),
 ]

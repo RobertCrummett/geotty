@@ -204,8 +204,8 @@ static void shape_raster(rv_raster *r, const rv_vector *v)
 
     /* One raster pixel is one reading apart on the ground, so that a fitted
        view frames the survey and 1:1 puts one reading in one screen pixel.
-       Bounded because a survey a thousand kilometres across sampled every
-       tenth of a metre would otherwise ask for a grid with more pixels than
+       Bounded because a survey a thousand kilometers across sampled every
+       tenth of a meter would otherwise ask for a grid with more pixels than
        an int64 has, and the pyramid is built from these numbers. */
     for (;;) {
         gw = (int64_t)((w > 0.0 ? w : cell) / cell) + 1;

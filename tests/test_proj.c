@@ -10,7 +10,7 @@
 #include "proj_fixtures.h"
 
 /* How far from PROJ we allow ourselves to be.  Snyder's series is good to a
-   few millimetres inside a zone; a centimetre is a bound that would catch a
+   few millimeters inside a zone; a centimeter is a bound that would catch a
    real error while leaving room for the last digit of a double. */
 #define TOL_M 0.01
 
@@ -36,7 +36,7 @@ static void test_proj_against_proj(void)
             double  qx = 0, qy = 0;
 
             CHECK(rv_proj_from_proj4(&q, r->proj4, r->name) == 0);
-            /* Not the same kind necessarily -- Web Mercator is recognised
+            /* Not the same kind necessarily -- Web Mercator is recognized
                by code as itself and by description as the spherical
                Mercator it is defined to be, which is two names for one set
                of numbers.  The numbers are what has to agree. */
@@ -53,7 +53,7 @@ static void test_proj_against_proj(void)
         CHECK(fabs(x - r->x) <= TOL_M);
         CHECK(fabs(y - r->y) <= TOL_M);
 
-        /* And back.  A tenth of a microdegree is about a centimetre. */
+        /* And back.  A tenth of a microdegree is about a centimeter. */
         CHECK(rv_proj_to_lonlat(&p, r->x, r->y, &lon, &lat) == 0);
         CHECK(fabs(lon - r->lon) <= 1e-7);
         CHECK(fabs(lat - r->lat) <= 1e-7);
@@ -134,7 +134,7 @@ static void test_proj_round_trip(void)
                 if (fabs(lat2 - lat) > worst) worst = fabs(lat2 - lat);
             }
         }
-        /* A microdegree is about ten centimetres. */
+        /* A microdegree is about ten centimeters. */
         if (worst >= 1e-6)
             printf("  EPSG:%d (%s) round trip worst %.3g degrees\n",
                    CODES[c], p.name, worst);
@@ -204,12 +204,12 @@ static void test_proj_recognition(void)
         CHECK(rv_proj_from_lonlat(&p, 0.0, 10.0, &x, &y) == -1);
     }
 
-    /* Anything unrecognised has to say so.  Guessing a projection is worse
+    /* Anything unrecognized has to say so.  Guessing a projection is worse
        than admitting ignorance: a wrong coordinate looks exactly like a right
        one.
 
        This used to name the British National Grid, which is the whole point
-       of the change: it is recognised now, and so are six hundred others.
+       of the change: it is recognized now, and so are six hundred others.
        The boundary has to be drawn somewhere a system really is beyond it,
        so it is drawn at Krovak -- a projection this deliberately does not
        transform, named in epsg.h among the five that fell off the list. */
@@ -226,7 +226,7 @@ static void test_proj_recognition(void)
     CHECK(rv_proj_from_crs(&p, "WGS 84 / UTM zone 56S") == -1);
     CHECK(rv_proj_from_crs(&p, "EPSG:32756x") == -1);
 
-    /* And a system that is not recognised must not transform anything. */
+    /* And a system that is not recognized must not transform anything. */
     {
         double a = 0, b = 0;
         CHECK(rv_proj_to_lonlat(&p, 1.0, 2.0, &a, &b) == -1);
@@ -254,7 +254,7 @@ static void test_proj_from_description(void)
        gridded in survey feet.  Two things have to go right at once: the
        method has to be read out of PROJECTION[], and the false easting has
        to be understood as feet.  WKT states it in the file's own linear
-       unit and a PROJ string states it in metres, which is the one place
+       unit and a PROJ string states it in meters, which is the one place
        the two spellings genuinely disagree -- and getting it wrong puts the
        origin two million feet from where it belongs, which still looks
        exactly like a coordinate. */
@@ -286,7 +286,7 @@ static void test_proj_from_description(void)
         CHECK(fabs(lon - (-121.5)) < 1e-7 && fabs(lat - 40.5) < 1e-7);
     }
 
-    /* The same system as a PROJ string, where the false easting is metres.
+    /* The same system as a PROJ string, where the false easting is meters.
        The two spellings must land on the same ground. */
     {
         rv_proj q;
@@ -351,7 +351,7 @@ static void test_proj_from_description(void)
        alone would build a transverse Mercator on the Greenwich meridian
        with no false easting and report it as the survey's own system.
        Every parameter defaulting to zero gives coordinates that are
-       perfectly well-formed and are two thousand kilometres away. */
+       perfectly well-formed and are two thousand kilometers away. */
     CHECK(rv_proj_from_wkt(&p,
               "PROJCS[\"WGS_1984_UTM_Zone_50S\",GEOGCS[\"GCS_WGS_1984\","
               "DATUM[\"D_WGS_1984\",SPHEROID[\"WGS_1984\",6378137.0,"
@@ -407,7 +407,7 @@ static void test_proj_from_description(void)
               "PROJECTION[\"Krovak\"],UNIT[\"metre\",1]]") == -1);
     CHECK(p.kind == RV_PROJ_NONE);
 
-    /* Nor is a unit it cannot honour quietly taken as metres. */
+    /* Nor is a unit it cannot honor quietly taken as meters. */
     CHECK(rv_proj_from_proj4(&p, "+proj=tmerc +lon_0=0 +ellps=WGS84 "
                                  "+units=nosuch", "odd") == -1);
 
@@ -492,7 +492,7 @@ static void test_two_spellings_one_system(void)
     CHECK(rv_proj_same(&a, &b) == 1);
     CHECK(strcmp(a.name, b.name) != 0);   /* and they really are two names */
 
-    /* Written to the millimetre in one file and the metre in another is
+    /* Written to the millimeter in one file and the meter in another is
        the same meridian: these numbers arrive as decimal text from four
        kinds of file. */
     b.lon0 = -117.0 + 1e-11;
@@ -528,9 +528,9 @@ static void test_two_spellings_one_system(void)
     }
 
     /* Units and axis direction are part of the system, not decoration: a
-       grid in US survey feet and the same grid in metres put a reading in
+       grid in US survey feet and the same grid in meters put a reading in
        two different places, and a south-orientated Lo belt counts the
-       other way.  Zero unit reads as one metre. */
+       other way.  Zero unit reads as one meter. */
     a.unit = 0.0; b.unit = 1.0;
     CHECK(rv_proj_same(&a, &b) == 1);
     b.unit = 1200.0 / 3937.0;
@@ -542,8 +542,8 @@ static void test_two_spellings_one_system(void)
     CHECK(rv_proj_same(&a, &b) == 1);
 
     /* A different method is a different system however well the numbers
-       line up, and a system nobody recognised is not the same as another
-       nobody recognised -- "unknown" is not a system two files can share. */
+       line up, and a system nobody recognized is not the same as another
+       nobody recognized -- "unknown" is not a system two files can share. */
     b.kind = RV_PROJ_LCC;
     CHECK(rv_proj_same(&a, &b) == 0);
     a.kind = b.kind = RV_PROJ_NONE;

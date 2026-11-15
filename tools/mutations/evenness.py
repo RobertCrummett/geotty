@@ -1,7 +1,7 @@
 """render.c -- whether the picture is even, and whether it is right.
 
 A cell that looks shifted by half a cell is a cell drawn a different width
-from its neighbours.  Nearest-neighbour magnification allows exactly two run
+from its neighbors.  Nearest-neighbor magnification allows exactly two run
 lengths, floor(1/step) and ceil(1/step), and nothing else; the first
 mutations here are plausible ways to produce a third.
 
@@ -33,7 +33,7 @@ MUTATIONS = [
      '        int64_t  ly = rv_render_sample_at(y_origin, step, y);\n'),
 
     # Hoisting the sample out of the run: the kind of change that looks like
-    # an optimisation and draws a whole tile-run as one sample.
+    # an optimization and draws a whole tile-run as one sample.
     ('the whole run drawn from the sample at its start',
      '''                for (int i = x; i < x_end; i++) {
                     int64_t slx = rv_render_sample_at(x_origin, step, i)
@@ -61,7 +61,7 @@ MUTATIONS = [
     # Undershoot is not.  The caller recomputes lx and resolves again for
     # whatever is left of the row, so ending a run early costs a resolve and
     # never a wrong pixel: 1,088,420 tile-run resolves across the suite with
-    # this line, 1,097,137 without.  Kept as an optimisation, and named here
+    # this line, 1,097,137 without.  Kept as an optimization, and named here
     # as one so that a run of this file does not report the same gap for
     # ever.
     ('the run boundary not walked forward',

@@ -31,7 +31,7 @@ MUTATIONS = [
                : t > RV_CMAP_SIZE - 1 ? RV_CMAP_SIZE - 1 : (int)t;''',
      '''    int    idx = !(t >= 0) ? 0
                : (int)t;'''),
-    ('nodata coloured like a value',
+    ('nodata colored like a value',
      'if (rv_raster_is_nodata(r, value)) {',
      'if (0) {'),
     ('inverting the colormap does nothing',

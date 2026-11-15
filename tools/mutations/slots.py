@@ -22,7 +22,7 @@ MUTATIONS = [
     # A switch that moves the view, back to doing it silently.  The
     # datasets topic says tab flips between surveys of the same place;
     # when they are not, the flip moves you.  survey.rvr fitted whole is
-    # centred at 603600E and a survey that stops at 516000E lands 87 km
+    # centered at 603600E and a survey that stops at 516000E lands 87 km
     # away in a corner, under the message "2/2  small.rvr".
     ('a dataset switch that moves the view and does not say so',
      '        if (a->view.cx != cx || a->view.cy != cy)',

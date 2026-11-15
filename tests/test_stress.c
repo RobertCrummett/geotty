@@ -1,8 +1,8 @@
-/* test_stress.c -- randomised and adversarial tests.
+/* test_stress.c -- randomized and adversarial tests.
  *
  * The generator is a fixed-seed xorshift so a failure always reproduces.
  * These tests are the ones that catch tile-edge arithmetic, cache eviction
- * bugs and parser overruns; run them under the address sanitiser as well
+ * bugs and parser overruns; run them under the address sanitizer as well
  * (build.ps1 -Asan) and they check memory safety too. */
 
 #include <math.h>
@@ -325,7 +325,7 @@ static void test_cache_fuzz(void)
 
 /* The same hammering as above, but with reader threads: values must still be
    exactly right, nothing may deadlock, and tearing down mid-flight must be
-   clean.  Worth running under the address sanitiser. */
+   clean.  Worth running under the address sanitizer. */
 static void test_cache_async(void)
 {
     rv_rvr_spec spec;
@@ -444,7 +444,7 @@ static void test_input_fuzz(void)
         int guard = 0;
 
         for (int i = 0; i < n; i++) {
-            /* Bias towards escape sequence bytes so real sequences appear. */
+            /* Bias toward escape sequence bytes so real sequences appear. */
             switch (rnd() % 4) {
             case 0:  buf[i] = 0x1b; break;
             case 1:  buf[i] = (unsigned char)"[<;0123456789ABCDHFMmt~O"[rnd() % 23]; break;
@@ -530,7 +530,7 @@ static void test_view_fuzz(void)
         CHECK(fabs(sx - px) <= 1e-5 * (1 + fabs(px)));
         CHECK(fabs(sy - py) <= 1e-5 * (1 + fabs(py)));
 
-        /* Clamping always produces a finite, in-reach centre. */
+        /* Clamping always produces a finite, in-reach center. */
         rv_view_clamp_scale(&v, 10000, 10000);
         rv_view_clamp(&v, 10000, 10000);
         CHECK(isfinite(v.cx) && isfinite(v.cy) && isfinite(v.scale));
@@ -628,7 +628,7 @@ static void test_render_fuzz(void)
         free(first);
     }
 
-    /* Degenerate colour ranges must not divide by zero or wrap. */
+    /* Degenerate color ranges must not divide by zero or wrap. */
     rv_image_resize(&img, 32, 32);
     rv_view_init(&v, 32, 32);
     v.cx = 50; v.cy = 50; v.scale = 1;
@@ -823,7 +823,7 @@ static void stub_close(rv_raster *r) { RV_UNUSED(r); }
  *
  * An infinity is not a measurement -- it arrives from a division somewhere
  * upstream -- and one of them used to crash the renderer.  The range became
- * [-inf, inf], the normalised position of every sample came out NaN, and the
+ * [-inf, inf], the normalized position of every sample came out NaN, and the
  * clamp that turns a position into a colormap index was written as two
  * comparisons: NaN answers false to both, so it passed through, and (int)NaN
  * is INT_MIN on this hardware.  A colormap indexed at INT_MIN is an

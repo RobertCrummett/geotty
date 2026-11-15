@@ -11,7 +11,7 @@ The risk the test is really about is sharing.  Three datasets naming one
 path could reasonably have been one raster behind three slots -- it is the
 obvious economy, the paths are equal and the tiles are the same tiles --
 and then setting a band on the second sets it on all three.  What that
-draws is a ternary of one channel repeated, which reads as a grey picture
+draws is a ternary of one channel repeated, which reads as a gray picture
 rather than as a bug: nothing errors, nothing is refused, and the only
 evidence is that the readout says the same number three times.
 
@@ -22,7 +22,7 @@ at its own.  Three numbers, three bands.
 It is caught as a crash -- 0xC0000374, heap corruption -- as well as by the
 three pointer checks, because a shared raster is closed three times on the
 way out.  That is the honest description and it is worth writing down: the
-double free is the loud half of the fault and the grey picture is the quiet
+double free is the loud half of the fault and the gray picture is the quiet
 half, and only the quiet half is what a user would ever see.  The pointer
 checks are in the test so that the quiet half has its own witness rather
 than resting on the allocator noticing.

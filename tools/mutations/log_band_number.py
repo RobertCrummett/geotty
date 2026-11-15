@@ -33,7 +33,7 @@ MUTATIONS = [
      'memory for the overviews" -- so a test would have to make an '
      'allocation fail, which needs a shim this tree does not have and which '
      'would be a larger thing than the line it checks.  Corrected with its '
-     'neighbour because the two are one sentence about numbering, and named '
+     'neighbor because the two are one sentence about numbering, and named '
      'here rather than left looking covered: it is the path where the number '
      'is all the reader gets, and the only one nobody can watch.'),
 ]

@@ -3,7 +3,7 @@
 `CLAUDE.md` says to stop and evaluate when the first objective is met, before
 adding features. It is met: on Windows 11, `rv survey.rvr` — and now
 `rv survey.tif` — opens a raster larger than RAM, pans and zooms from the
-keyboard and the mouse, inspects values and coordinates, changes the colour
+keyboard and the mouse, inspects values and coordinates, changes the color
 scale, survives a resize, stays responsive while reading, and quits cleanly.
 
 This is the evaluation. It is meant to be read again later, so it records what
@@ -15,7 +15,7 @@ was found rather than only what was changed.
 
     app/        1,300   state, keys, commands, panels, the loop
     data/       2,500   raster model, .rvr, TIFF, GeoTIFF, tile cache
-    render/       730   resampling, colour, framebuffer, overlays
+    render/       730   resampling, color, framebuffer, overlays
     terminal/   1,100   raw mode, VT input, five graphics backends
     util/       1,000   buffers, base64, PNG, inflate, deflate, LZW, log
     geo/          650   geotransform, extent, projections
@@ -186,9 +186,9 @@ anything else ever needs to invalidate.
 ## What the tests cover, and what they do not
 
 Two hundred and forty-six groups, 491,531 checks, run under two compilers and
-the address sanitiser. Covered directly: view mathematics, geotransforms,
+the address sanitizer. Covered directly: view mathematics, geotransforms,
 projections against PROJ, the raster model, `.rvr` round trips, the tile cache under
-eviction and with workers, colour mapping, the renderer, the input parser, the
+eviction and with workers, color mapping, the renderer, the input parser, the
 TIFF container, GeoTIFF end to end, inflate, deflate, LZW, damaged files of
 two formats, and the key bindings driven through the real parser.
 
@@ -202,7 +202,7 @@ two formats, and the key bindings driven through the real parser.
 > Two things the checks could not see at all have since been fixed and are
 > worth knowing here rather than in a commit: the suite's own verdict
 > depended on the shell it was started in -- 133 of these checks name a
-> colour escape byte for byte, and the depth came from `TERM` -- and
+> color escape byte for byte, and the depth came from `TERM` -- and
 > `rvbench` measured the gridded wrapper rather than `rv_render_vector`
 > when it was handed a survey, so the one open performance item about
 > vector drawing could not be measured with anything in the tree. Both are
@@ -226,7 +226,7 @@ two formats, and the key bindings driven through the real parser.
 > Three of those backend tests turned out to be measuring nothing, and the
 > code was right in every case: a group that never named itself, so fifty
 > checks were counted under another group's name; a palette-overflow case
-> whose image had exactly 256 distinct colours against a limit of exactly
+> whose image had exactly 256 distinct colors against a limit of exactly
 > 256, so the reduction never ran and the result was compared with nothing;
 > and a decoder that skipped the one field a terminal sizes the picture by.
 > `docs/TESTING.md` has all three with their numbers.
@@ -265,7 +265,7 @@ Not covered by automated tests, and unlikely to be:
 
 The second row is a correction, and the reason it is worth spelling out is
 that the first version of this table did not have it. "Frame, cached: 3-6 ms"
-measured the *render stage* -- colouring samples into a framebuffer, which is
+measured the *render stage* -- coloring samples into a framebuffer, which is
 what a headless benchmark times -- and called it the frame. A frame is three
 things: render, encode, write. Split in the log, at 120x34 cells of 22x43
 pixels in WezTerm, they are 10, 17 and 38 milliseconds. Sixty-five, not four,
@@ -290,14 +290,14 @@ The other row outside its budget is the last stage of a compressed GeoTIFF,
 and it is decompression of cold tiles. The first frame never waits for it, so
 the viewer stays responsive; it is the price of the format.
 
-## The judgement
+## The judgment
 
 The architecture has not needed rescuing. The layers held while three file
 formats, two compressors, five graphics backends and a projection library were
 added underneath them, and none of that reached the parts above. The two
 decisions that paid best were the narrowest ones: `rv_raster` exposing nothing
 but `read_tile`, so GeoTIFF arrived without the renderer noticing, and the
-framebuffer being the only thing a graphics backend sees, so the colour scale,
+framebuffer being the only thing a graphics backend sees, so the color scale,
 the distance scale and the labels were written once for all five.
 
 The decision worth re-examining is not in the code but in the plan:

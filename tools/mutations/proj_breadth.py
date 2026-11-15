@@ -1,7 +1,7 @@
 """proj.c -- the systems a viewer can place, and the ways that goes wrong.
 
 A projection is the kind of code that runs, produces numbers, and is wrong
-by a hundred metres in a way nobody sees.  Every mutation below produces a
+by a hundred meters in a way nobody sees.  Every mutation below produces a
 coordinate: none of them crashes, none of them returns an error, and each
 one would be believed.  That is why the reference table exists and why it
 holds every method to PROJ at points spread across its own area of use.
@@ -45,10 +45,10 @@ MUTATIONS = [
     # for it -- the second variant, and two of the three gridded in chains
     # and in feet, which nothing else here is.
     ('the oblique Mercator variant ignored, which is a constant offset',
-     '        if (p->centre_offset) u -= (p->lat0 < 0.0 ? -k.uc : k.uc);',
+     '        if (p->center_offset) u -= (p->lat0 < 0.0 ? -k.uc : k.uc);',
      '        if (0) u -= (p->lat0 < 0.0 ? -k.uc : k.uc);'),
 
-    ('a grid in survey feet read as though it were metres',
+    ('a grid in survey feet read as though it were meters',
      '    *x *= u;\n'
      '    *y *= u;',
      '    *x *= 1.0;\n'
@@ -59,7 +59,7 @@ MUTATIONS = [
      '    *x /= u;',
      '    *x /= u;'),
 
-    ('a WKT false easting in feet taken as metres',
+    ('a WKT false easting in feet taken as meters',
      '    if (wkt_param(wkt, "false_easting", &v))  p->x0 = v * unit;',
      '    if (wkt_param(wkt, "false_easting", &v))  p->x0 = v;'),
 

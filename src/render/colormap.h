@@ -1,7 +1,7 @@
-/* colormap.h -- scalar-to-colour lookup tables.
+/* colormap.h -- scalar-to-color lookup tables.
  *
  * Maps are stored as 256 RGB entries.  Most are built at startup by
- * interpolating a handful of anchor colours, which keeps the table data small
+ * interpolating a handful of anchor colors, which keeps the table data small
  * and readable while giving smooth ramps.  The CET maps are the exception:
  * they are perceptually uniform, that uniformity is the whole reason to have
  * them, and it does not survive being resampled onto anchors -- so those are
@@ -34,7 +34,7 @@ int rv_colormap_index(const rv_colormap *cm);
    Kovesi's CET-L13, L14 and L15.
  *
  * Not part of the list above, and deliberately: they are a basis, not a
- * choice.  Each one alone is a dim ramp from black to a single colour, which
+ * choice.  Each one alone is a dim ramp from black to a single color, which
  * is the wrong thing to hand somebody pressing `c` to find a better view of
  * one raster, and putting them in the cycle would make three of the nine
  * stops useless.  Ternary mode asks for them by channel instead. */

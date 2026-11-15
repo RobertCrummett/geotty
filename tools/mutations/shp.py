@@ -1,14 +1,14 @@
 """shp.c -- the shapefile and the .dbf table beside it.
 
 A binary format read by offset, which is the kind that fails quietly: a field
-taken from the wrong place is still a number, and a survey coloured by the
+taken from the wrong place is still a number, and a survey colored by the
 wrong column still draws.  Every offset and every loop bound is moved here.
 """
 SOURCE = 'src/data/shp.c'
 MUTATIONS = [
     # The table's own length against the file's.  Without it the geometry
     # is whole, the counts are right, :info is word for word the same, and
-    # only the colour range moves -- which is the last thing a reader would
+    # only the color range moves -- which is the last thing a reader would
     # think to distrust.
     ('a table shorter than its header says read without a word',
      '    if ((int64_t)d->hlen + (int64_t)d->nrec * d->rlen > d->size + 1)',

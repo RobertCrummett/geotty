@@ -20,7 +20,7 @@ list of
 `old` must appear exactly once in the source, which is the check that stops a
 mutation quietly matching the wrong line -- or matching a line that already
 says what the mutation says, which proves nothing in either direction.  The
-source is restored afterwards, including on an interrupt.
+source is restored afterward, including on an interrupt.
 
 A file may also set VERIFY to a checker to run beside the suite, and one has
 to when the code it mutates is not in the suite's binary.  `src/main.c` is

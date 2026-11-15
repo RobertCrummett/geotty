@@ -72,7 +72,7 @@ void rv_view_fit(rv_view *v, int64_t rw, int64_t rh)
 }
 
 /* Frames an arbitrary rectangle of raster space, the same way rv_view_fit
-   frames the whole dataset: the scale that just contains it, centred.
+   frames the whole dataset: the scale that just contains it, centered.
    A little margin, so the thing selected does not sit against the edge. */
 void rv_view_frame(rv_view *v, double x0, double y0, double x1, double y1)
 {
@@ -148,9 +148,9 @@ void rv_view_clamp_scale(rv_view *v, int64_t rw, int64_t rh)
 /* Zooms about a point, keeping the raster point under (sx, sy) where it is.
  *
  * The clamp is here rather than in the caller, and that is the whole of what
- * this function had wrong.  It multiplied the scale, computed a centre from
+ * this function had wrong.  It multiplied the scale, computed a center from
  * the multiplied scale, and left the caller to clamp -- so at either end of
- * the zoom range the centre belonged to a scale the view no longer had, and
+ * the zoom range the center belonged to a scale the view no longer had, and
  * the point under the cursor moved by the difference.  Every further click
  * at the limit moved it again: at the deepest zoom, one wheel click at a
  * fixed cell walked the ground under it by about a pixel a click, steadily,
@@ -175,7 +175,7 @@ void rv_view_zoom_at(rv_view *v, double factor, double sx, double sy,
     v->cy = ry - (sy - v->h * 0.5) * rv_view_scale_y(v);
 }
 
-/* Keeps the centre of the screen over the dataset.
+/* Keeps the center of the screen over the dataset.
  *
  * It used to allow half a screen of overshoot in each direction, which meant
  * the raster could be pushed entirely out of view: eight presses of `l` at the
@@ -183,7 +183,7 @@ void rv_view_zoom_at(rv_view *v, double factor, double sx, double sy,
  * reporting "nothing inside", with nothing on screen to say what had happened
  * or that `gg` would undo it.
  *
- * The centre is the right thing to bound rather than the edges.  Bounding it
+ * The center is the right thing to bound rather than the edges.  Bounding it
  * to the raster means the readout always has something to report, a quarter of
  * the window always holds data, and every corner of the raster can still be
  * brought to the middle of the screen -- which is all panning has to be able
@@ -193,8 +193,8 @@ void rv_view_clamp(rv_view *v, int64_t rw, int64_t rh)
 {
     if (!isfinite(v->cx)) v->cx = rw * 0.5;
     if (!isfinite(v->cy)) v->cy = rh * 0.5;
-    /* The centres of the first and last samples rather than the corners of
-       the raster: a view centred exactly on the far corner is pointing at a
+    /* The centers of the first and last samples rather than the corners of
+       the raster: a view centered exactly on the far corner is pointing at a
        coordinate the raster does not contain, and the readout would say `--`
        at the very limit of panning, which reads as having gone too far. */
     v->cx = RV_CLAMP(v->cx, 0.5, rw > 1 ? (double)rw - 0.5 : (double)rw * 0.5);

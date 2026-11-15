@@ -11,7 +11,7 @@
 #define RAD2DEG (180.0 / PI)
 
 /* The two ellipsoids that between them cover essentially all modern survey
-   data.  They differ by about a tenth of a millimetre in the semi-minor axis,
+   data.  They differ by about a tenth of a millimeter in the semi-minor axis,
    which is why nobody converting between WGS 84 and GDA94 for display
    purposes ever notices; they are kept apart anyway because carrying the
    wrong one is the sort of thing that is hard to find later. */
@@ -103,7 +103,7 @@ int rv_proj_from_epsg(rv_proj *p, int epsg)
     p->epsg = epsg;
     p->k0 = 1.0;
 
-    /* Geographic systems.  For display they are interchangeable at the metre
+    /* Geographic systems.  For display they are interchangeable at the meter
        level, so they differ here only in what the status line calls them. */
     if (epsg == 4326 || epsg == 4979) {
         p->kind = RV_PROJ_LATLON;
@@ -229,8 +229,8 @@ int rv_proj_epsg_from_name(const char *name)
 
 /* The ellipsoids these files name.  Read out of PROJ's own table rather
    than remembered -- `proj -le` prints it -- because a digit wrong in a
-   flattening is a tenth of a millimetre nobody will ever see and a digit
-   wrong in an axis is a kilometre everybody will. */
+   flattening is a tenth of a millimeter nobody will ever see and a digit
+   wrong in an axis is a kilometer everybody will. */
 static const struct {
     const char *name;
     double      a, rf;          /* rf 0 means a sphere */
@@ -373,7 +373,7 @@ static int p4_num(const char *s, const char *key, double *v)
     return 1;
 }
 
-/* Metres per coordinate unit, by the name PROJ gives it. */
+/* Meters per coordinate unit, by the name PROJ gives it. */
 static double unit_by_name(const char *u)
 {
     if (str_eq_ci(u, "m") || str_eq_ci(u, "metre") || str_eq_ci(u, "meter"))
@@ -464,14 +464,14 @@ int rv_proj_from_proj4(rv_proj *p, const char *s, const char *name)
     }
     if (p->kind == RV_PROJ_OMERC && p->gamma == 0.0) p->gamma = p->alpha;
     /* +no_uoff and +no_off both say the same thing: measure u from the
-       aposphere's equator rather than from the projection centre. */
-    p->centre_offset = !(p4_get(s, "no_uoff", buf, (int)sizeof buf) ||
+       aposphere's equator rather than from the projection center. */
+    p->center_offset = !(p4_get(s, "no_uoff", buf, (int)sizeof buf) ||
                          p4_get(s, "no_off", buf, (int)sizeof buf));
 
     if (p4_get(s, "units", buf, (int)sizeof buf) && buf[0]) {
         double u = unit_by_name(buf);
 
-        if (u <= 0.0) return -1;             /* a unit this cannot honour */
+        if (u <= 0.0) return -1;             /* a unit this cannot honor */
         p->unit = u;
     }
     if (p4_num(s, "to_meter", &v) && v > 0.0) p->unit = v;
@@ -494,7 +494,7 @@ int rv_proj_from_proj4(rv_proj *p, const char *s, const char *name)
  * and a parser that walks the structure would be several times the size for
  * no reading it gets right that this one gets wrong.  Where that stops being
  * true -- a compound CRS with two PROJCS in it -- the answer is to refuse,
- * which is what an unrecognised method already does.
+ * which is what an unrecognized method already does.
  */
 
 /* Just past `KW[`, or NULL. */
@@ -545,7 +545,7 @@ static int wkt_arg(const char *p, int want, char *out, int outsz)
 }
 
 /* Every PARAMETER["name",value] is scanned for one named thus.  ESRI and
-   OGC disagree about capitalisation and nothing else, so the comparison is
+   OGC disagree about capitalization and nothing else, so the comparison is
    case-insensitive and the two spellings need no separate table. */
 static int wkt_param(const char *s, const char *name, double *v)
 {
@@ -569,7 +569,7 @@ static int wkt_param(const char *s, const char *name, double *v)
 static const struct {
     const char  *wkt;
     rv_proj_kind kind;
-    int          flags;      /* 1 south-orientated, 2 measured from centre */
+    int          flags;      /* 1 south-orientated, 2 measured from center */
 } WKT_METHODS[] = {
     { "Transverse_Mercator_South_Orientated",       RV_PROJ_TM,     1 },
     { "Transverse_Mercator",                        RV_PROJ_TM,     0 },
@@ -717,7 +717,7 @@ int rv_proj_from_wkt(rv_proj *p, const char *wkt)
     p->k0 = 1.0;
     p->unit = unit;
     p->south_orientated = (flags & 1) != 0;
-    p->centre_offset = (flags & 2) != 0;
+    p->center_offset = (flags & 2) != 0;
 
     if (wkt_param(wkt, "latitude_of_origin", &v))    p->lat0 = v;
     if (wkt_param(wkt, "latitude_of_center", &v))    p->lat0 = v;
@@ -732,7 +732,7 @@ int rv_proj_from_wkt(rv_proj *p, const char *wkt)
     if (p->kind == RV_PROJ_OMERC && p->gamma == 0.0) p->gamma = p->alpha;
 
     /* False easting and northing are in the file's own linear unit here,
-       which is where WKT and a PROJ string differ: +x_0 is always metres.
+       which is where WKT and a PROJ string differ: +x_0 is always meters.
        A US State Plane zone in feet is out by a factor of three without
        this, and out by exactly the sort of amount that still looks like a
        coordinate. */
@@ -761,14 +761,14 @@ int rv_proj_same(const rv_proj *p, const rv_proj *q)
     if (p->kind == RV_PROJ_NONE || q->kind == RV_PROJ_NONE) return 0;
     if (p->kind != q->kind) return 0;
 
-    /* The ellipsoid, in metres and in a flattening.  A semi-major axis is
-       six million metres and files write it to the millimetre at most, so a
-       millimetre is the tolerance that matters; the flattening is a ratio
+    /* The ellipsoid, in meters and in a flattening.  A semi-major axis is
+       six million meters and files write it to the millimeter at most, so a
+       millimeter is the tolerance that matters; the flattening is a ratio
        near 1/298 and 1e-12 is far below what any file states. */
     if (!near_enough(p->a, q->a, 1e-3)) return 0;
     if (!near_enough(p->f, q->f, 1e-12)) return 0;
 
-    /* Angles in degrees, offsets in metres, the scale factor a ratio. */
+    /* Angles in degrees, offsets in meters, the scale factor a ratio. */
     if (!near_enough(p->lon0, q->lon0, 1e-9)) return 0;
     if (!near_enough(p->lat0, q->lat0, 1e-9)) return 0;
     if (!near_enough(p->lat1, q->lat1, 1e-9)) return 0;
@@ -780,14 +780,14 @@ int rv_proj_same(const rv_proj *p, const rv_proj *q)
     if (!near_enough(p->y0, q->y0, 1e-3)) return 0;
 
     /* Units and axis direction are part of the system and not decoration:
-       a grid in US survey feet and the same grid in metres put a reading
+       a grid in US survey feet and the same grid in meters put a reading
        in two different places, and a south-orientated Lo belt counts the
-       other way.  Zero reads as one metre, which is what a caller that did
+       other way.  Zero reads as one meter, which is what a caller that did
        not know leaves behind. */
     if (!near_enough(p->unit > 0.0 ? p->unit : 1.0,
                      q->unit > 0.0 ? q->unit : 1.0, 1e-12)) return 0;
     if (!p->south_orientated != !q->south_orientated) return 0;
-    if (!p->centre_offset != !q->centre_offset) return 0;
+    if (!p->center_offset != !q->center_offset) return 0;
     return 1;
 }
 
@@ -1485,7 +1485,7 @@ static int sinu_inverse(const rv_proj *p, double x, double y,
  * PROJ spells the two apart as `sterea` and `stere`, and so does this.
  *
  * Dutch RD (EPSG:28992) is the reason: a national grid a great deal of
- * European data is delivered in, and one that is silently a hundred metres
+ * European data is delivered in, and one that is silently a hundred meters
  * out if the wrong stereographic is used.
  */
 typedef struct { double r, n, c, chi0, sinchi0, coschi0; } sterea_c;
@@ -1589,7 +1589,7 @@ static int sterea_inverse(const rv_proj *p, double x, double y,
  * A survey flown over southeast Alaska has nowhere else to be.
  *
  * Two variants differ only in where u is measured from -- the equator of
- * the aposphere, or the projection centre -- which is a constant offset,
+ * the aposphere, or the projection center -- which is a constant offset,
  * and which of the two a file means is not guessable from the parameters.
  * PROJ spells it `+no_uoff`; it is carried rather than assumed.
  */
@@ -1618,7 +1618,7 @@ static int hotine_setup(const rv_proj *p, hotine *k)
     k->gamma0 = asin(clamp1(sin(p->alpha * DEG2RAD) / d));
     k->lam0 = p->lon0 * DEG2RAD -
               asin(clamp1(k->g * tan(k->gamma0))) / k->b;
-    /* Where the projection centre falls along the initial line, which is
+    /* Where the projection center falls along the initial line, which is
        the offset the second variant measures u from. */
     if (fabs(cos(p->alpha * DEG2RAD)) < 1e-12)
         k->uc = k->aa * (p->lon0 * DEG2RAD - k->lam0);
@@ -1656,9 +1656,9 @@ static int omerc_forward(const rv_proj *p, double lon, double lat,
         double den = cos(k.b * dlam);
 
         /* Variant A measures u from the aposphere's equator; variant B
-           from the projection centre, which is that constant further on. */
+           from the projection center, which is that constant further on. */
         u = (k.aa / k.b) * atan2(num, den);
-        if (p->centre_offset) u -= (p->lat0 < 0.0 ? -k.uc : k.uc);
+        if (p->center_offset) u -= (p->lat0 < 0.0 ? -k.uc : k.uc);
         *x = p->x0 + vv * cos(gam) + u * sin(gam);
         *y = p->y0 + u * cos(gam) - vv * sin(gam);
     }
@@ -1678,7 +1678,7 @@ static int omerc_inverse(const rv_proj *p, double x, double y,
     Y = y - p->y0;
     v = X * cos(gam) - Y * sin(gam);
     u = Y * cos(gam) + X * sin(gam);
-    if (p->centre_offset) u += (p->lat0 < 0.0 ? -k.uc : k.uc);
+    if (p->center_offset) u += (p->lat0 < 0.0 ? -k.uc : k.uc);
 
     q = exp(-k.b * v / k.aa);
     s = (q - 1.0 / q) / 2.0;
@@ -1701,7 +1701,7 @@ static int omerc_inverse(const rv_proj *p, double x, double y,
 /* Rosenmund's double projection, which is not Hotine's: the ellipsoid goes
  * to a conformal sphere and the sphere is rotated so the oblique equator
  * passes through the origin.  EPSG method 9814.  Switzerland (EPSG:21781
- * and 2056) and a few neighbours are defined this way, and PROJ spells it
+ * and 2056) and a few neighbors are defined this way, and PROJ spells it
  * `somerc` rather than `omerc` for exactly that reason.
  */
 typedef struct { double r, alpha, b0, kk; } somerc_c;
@@ -1837,7 +1837,7 @@ static int wm_inverse(const rv_proj *p, double x, double y,
 
 /* ------------------------------------------------------------------ api */
 
-/* The file's own coordinates to metres on the projection plane.
+/* The file's own coordinates to meters on the projection plane.
  *
    Two things stand between them and are easy to forget because most data
    needs neither.  A good deal of American survey data is gridded in US
@@ -1945,7 +1945,7 @@ int rv_proj_parse_lonlat(const char *s, double *lon, double *lat)
 
 void rv_proj_format_lonlat(char *out, int outsz, double lon, double lat)
 {
-    /* Five decimal places is about a metre, which is finer than any raster
+    /* Five decimal places is about a meter, which is finer than any raster
        this will open and coarse enough to read aloud. */
     snprintf(out, (size_t)outsz, "%.5f%c %.5f%c",
              fabs(lat), lat < 0 ? 'S' : 'N',

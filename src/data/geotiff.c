@@ -373,10 +373,10 @@ static int read_level(rv_tiff *t, int dir, level *l, char *err, int errsz)
    make the data compress better.  Both forms work along a row and stop at its
    end, so a decoded block has to be walked row by row.
  *
- * Predictor 2 stores the difference between neighbouring samples of the same
+ * Predictor 2 stores the difference between neighboring samples of the same
  * channel.  Predictor 3 does the same to *bytes*, after splitting each row
  * into one plane per byte position -- which is what makes floating point
- * compress at all, since the exponent bytes of neighbouring samples are
+ * compress at all, since the exponent bytes of neighboring samples are
  * usually identical while the mantissa bytes are not. */
 static void unpredict_row(const level *l, uint8_t *row, int64_t cols,
                           uint8_t *scratch)

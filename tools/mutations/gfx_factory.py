@@ -26,7 +26,7 @@ MUTATIONS = [
 
     # An unknown name has to be refused.  Falling back to a default instead
     # means `--gfx kitty` silently draws something rather than exiting 2,
-    # which is the behaviour the manual and exitcheck both name.
+    # which is the behavior the manual and exitcheck both name.
     ('an unknown backend name quietly given the default',
      '    return NULL;\n}',
      '    return rv_gfx_quadrant_create();\n}'),

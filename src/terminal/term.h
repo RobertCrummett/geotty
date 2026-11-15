@@ -18,7 +18,7 @@ typedef struct {
 /* The sizes assumed before a terminal has been asked: an 80x24 grid of 10x20
    cells.  The application needs them before it attaches to a terminal, because
    the shape of a screen pixel has to be known before the first view is fitted
-   -- fitting first and learning the shape afterwards leaves the view wrong by
+   -- fitting first and learning the shape afterward leaves the view wrong by
    exactly the aspect it did not know about. */
 void rv_term_defaults(rv_term *t);
 
@@ -113,16 +113,16 @@ void rv_term_clear(rv_buf *b);
 void rv_term_clear_line(rv_buf *b);
 void rv_term_reset_style(rv_buf *b);
 /* Swaps foreground and background, and back: the panel's cursor and its
-   selection.  See the definition for why it is not a colour. */
+   selection.  See the definition for why it is not a color. */
 void rv_term_reverse(rv_buf *b, int on);
 void rv_term_fg(rv_buf *b, int r, int g, int bl);
 
-/* How many colours the stream may ask for.
+/* How many colors the stream may ask for.
  *
- * Truecolour is nearly universal and not quite.  tmux without RGB in its
+ * Truecolor is nearly universal and not quite.  tmux without RGB in its
  * terminal-overrides mangles the escape, an older console does not know it,
- * and a 256-colour terminal at the end of an ssh session shows the wrong
- * colour rather than none -- all of which look like a broken program rather
+ * and a 256-color terminal at the end of an ssh session shows the wrong
+ * color rather than none -- all of which look like a broken program rather
  * than a missing capability. */
 enum { RV_COLOR_TRUE = 0, RV_COLOR_256, RV_COLOR_16 };
 
@@ -130,21 +130,21 @@ enum { RV_COLOR_TRUE = 0, RV_COLOR_256, RV_COLOR_16 };
    is the only evidence there is; --colors overrides it. */
 void rv_term_detect_colors(void);
 
-/* Raises the depth to truecolour if `name` -- an XTVERSION reply -- is a
-   terminal known to do 24-bit colour without saying so in the
+/* Raises the depth to truecolor if `name` -- an XTVERSION reply -- is a
+   terminal known to do 24-bit color without saying so in the
    environment.  Never lowers it and never overrides --colors.  Returns 1
    if it changed the depth. */
 int  rv_term_colors_from_name(const char *name);
 
-/* Whether text written to standard output should carry colour.
+/* Whether text written to standard output should carry color.
  *
- * The honest default is a terminal test: colour for a person, plain for a
+ * The honest default is a terminal test: color for a person, plain for a
  * pipe, since a script reading --help should not have to strip escapes.  Two
- * environment variables override it, and both are worth honouring because
+ * environment variables override it, and both are worth honoring because
  * both describe something no terminal test can see.
  *
- * NO_COLOR (no-color.org) is set by people for whom colour is worse than
- * none -- a palette that renders one of these greys illegibly, a screen
+ * NO_COLOR (no-color.org) is set by people for whom color is worse than
+ * none -- a palette that renders one of these grays illegibly, a screen
  * reader, a terminal claiming support it does not have.  CLICOLOR_FORCE is
  * for when the pipe is not the end of the line: `rv --help all | less -R`
  * has a terminal at the far end of it and isatty cannot know.
@@ -154,7 +154,7 @@ int  rv_term_colors_from_name(const char *name);
  * legible one is the safe one.
  *
  * This is about text.  It does not touch the picture: the raster is drawn in
- * colour because there the colour is the data, and --colors or --gfx is how
+ * color because there the color is the data, and --colors or --gfx is how
  * to ask for less of that. */
 int  rv_term_want_color(void);
 void rv_term_set_colors(int depth);
@@ -163,7 +163,7 @@ void rv_term_set_colors(int depth);
 int  rv_term_colors_forced(void);
 int  rv_term_colors(void);
 
-/* The nearest palette entry, and colour escapes that respect the depth. */
+/* The nearest palette entry, and color escapes that respect the depth. */
 int  rv_term_color_index(const uint8_t rgb[3]);
 
 /* Appends at most `cols` columns of `s`, and a '>' in the last column if

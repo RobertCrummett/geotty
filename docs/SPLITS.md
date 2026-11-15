@@ -29,7 +29,7 @@ Every field of `rv_app`, sorted by where it would have to live.
 **Per pane.** The view itself, and everything that answers a question about
 "what is on this screen":
 
-    view                    centre, scale, pixel aspect
+    view                    center, scale, pixel aspect
     visual, anchor_*, cur_* the region is drawn in one pane's coordinates
     vstats                  and measured over that pane's view
     probe_sx, probe_sy      the readout points inside one pane
@@ -104,7 +104,7 @@ Worth recording, because it is why this is a day of work rather than a week:
   below `app/` knows how many views exist, which is the dependency direction
   doing its job.
 
-## The judgement
+## The judgment
 
 **Not yet.** The cost is concentrated in exactly one place -- unwinding the
 working set -- and the benefit is one use case, an overview beside a detail,

@@ -15,7 +15,7 @@
 #      from no evidence pointing at entirely the wrong file
 #      examplecheck.py -- every command line the manual and README print
 #      readmecheck.py  -- every command, option and backend the README names
-#                        is one the program has, spelt the way it spells it
+#                        is one the program has, spelled the way it spells it
 #   4. refcheck.py     -- every `:h TOPIC` the manual points at is a topic
 #      msgcheck.py     -- every status message fits an eighty-column window
 #      mosaiccheck.py  -- every mosaic glyph fills the subpixels its pattern
@@ -59,7 +59,7 @@
 # What it still does not run: termcheck, passthru and glyphcheck, which ask a
 # person a question.
 #
-# -Asan builds and runs the suite under the address sanitiser.  It used to say
+# -Asan builds and runs the suite under the address sanitizer.  It used to say
 # here that this could not be done because the runtime has to be on PATH,
 # "which is a property of the machine rather than of the project".  That was
 # wrong: the runtime ships beside the compiler, and the project already finds
@@ -79,7 +79,7 @@
 #   tools\check.ps1            everything headless
 #   tools\check.ps1 -Fast      skip gcc and the GDAL suite
 #   tools\check.ps1 -Visual    and photograph every terminal
-#   tools\check.ps1 -Asan      and run the suite under the sanitiser
+#   tools\check.ps1 -Asan      and run the suite under the sanitizer
 param([switch]$Fast, [switch]$Visual, [switch]$Asan)
 
 $ErrorActionPreference = "Continue"
@@ -127,7 +127,7 @@ Step "build (msvc)" {
     $ok -and $w.Count -eq 0
 }
 
-# Beside the compiler, not on PATH: a sanitised binary that cannot find it
+# Beside the compiler, not on PATH: a sanitized binary that cannot find it
 # dies with 0xC0000135 and no message, which reads as the suite crashing.
 function Find-AsanRuntime {
     $vswhere = Join-Path ${env:ProgramFiles(x86)} `
@@ -186,7 +186,7 @@ Step "tests (msvc)" {
 # and no one reads a six-digit number closely enough to see it.
 #
 # Two greps and a set comparison, which is exact: no pattern to go stale, and
-# the answer is a name rather than a judgement.
+# the answer is a name rather than a judgment.
 Step "every test suite is actually called" {
     $decl = (Select-String -Path tests\test.h -Pattern 'rv_tests_\w+' -AllMatches).
             Matches.Value | Sort-Object -Unique
@@ -294,13 +294,13 @@ Step "the README names what the program has" {
 # app.c that actually do the work.  Neither one fails if the other is missing
 # an entry.  A command dispatched but undocumented cannot be found, cannot be
 # abbreviated, and -- because resolution happens against the table before any
-# branch is reached -- cannot even be typed in full: `:colours` was in that
+# branch is reached -- cannot even be typed in full: `:colors` was in that
 # state, unreachable code answering a spelling this manual uses on nearly
 # every page.  A command documented but not dispatched is worse, because the
 # manual promises it.
 #
 # The same shape as the suite check above: two greps and a set comparison, no
-# pattern to go stale, and an answer that is a name rather than a judgement.
+# pattern to go stale, and an answer that is a name rather than a judgment.
 Step "the manual and the command table agree" {
     # Sliced to the CMDS table rather than grepped over the file: help.c also
     # holds the topic list and the key table, and every one of them is a
@@ -543,11 +543,11 @@ Step "every help topic fits the window" {
                    -ForegroundColor Red
     }
 
-    # The colouring itself is NOT checked here, and the reason is worth
+    # The coloring itself is NOT checked here, and the reason is worth
     # writing down so the next person does not spend the afternoon I did.
     # rv_help_write_line copies each line out in pieces and a run-joining rule
     # decides where the pieces end, so an off-by-one drops a character -- the
-    # invariant being that the coloured render, escapes stripped, is the plain
+    # invariant being that the colored render, escapes stripped, is the plain
     # render.  PowerShell removes ANSI from a native program's captured
     # output, so a check written here compares two escape-free strings and
     # passes without measuring anything: a verdict from nothing, which is
@@ -737,7 +737,7 @@ if (-not $Fast) {
 }
 
 if ($Asan) {
-    Step "tests (address sanitiser)" {
+    Step "tests (address sanitizer)" {
         $rt = Find-AsanRuntime
         if (-not $rt) {
             Write-Host "   no asan runtime found beside the compiler" `
@@ -753,7 +753,7 @@ if ($Asan) {
         } finally {
             $env:PATH = $saved
         }
-        # The sanitiser aborts, so the last line is "==1234==ABORTING",
+        # The sanitizer aborts, so the last line is "==1234==ABORTING",
         # which says nothing at all.  What is worth seeing is the kind of
         # fault and the line it happened on, and both are further up.
         $out | Where-Object { $_ -match "^(==\d+==ERROR|SUMMARY: |    #[01] )" } |
@@ -783,12 +783,12 @@ if ($Visual) {
         }
     }
 
-    # And the same backends at sixteen colours with a grey map, which is what
+    # And the same backends at sixteen colors with a gray map, which is what
     # rv itself advises at that depth and what a terminal that has never had
     # more than sixteen gives you.  Untested until recently for a reason
     # worth remembering: the measurement looked for hue, so it could not see
-    # a grey picture and called a working backend blank.
-    Step "every backend at sixteen colours" {
+    # a gray picture and called a working backend blank.
+    Step "every backend at sixteen colors" {
         $out = & powershell -NoProfile -File tools\matrix.ps1 `
                    -Colors 16 -Cmap gray -Cols 100 -Rows 16 2>&1
         $out | Where-Object { $_ -match "NOTHING DREW|SAID NOTHING" } |

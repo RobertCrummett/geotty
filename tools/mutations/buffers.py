@@ -1,6 +1,6 @@
 """buffer.c -- what a park must carry and what a buffer must refuse.
 
-The isolation invariant is the serialiser: a buffer's session text before
+The isolation invariant is the serializer: a buffer's session text before
 being parked and after coming back must be identical bytes, and nothing
 done in one buffer may appear in another's.  Each mutation here leaves one
 thing behind on the way out, or lets one rule slip.
@@ -32,7 +32,7 @@ MUTATIONS = [
 
     ('a parked buffer never dirty',
      '''    /* Frozen while parked, so the answer :q wants is taken now, while the
-       serialiser can still see the live state. */
+       serializer can still see the live state. */
     b->dirty = rv_session_dirty(a);''',
      '''    b->dirty = 0;'''),
 

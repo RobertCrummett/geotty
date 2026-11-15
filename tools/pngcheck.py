@@ -34,18 +34,18 @@ while pos < len(d):
         idat += body
     pos += 12 + ln
 
-w, h, depth, colour, comp, filt, inter = hdr
+w, h, depth, color, comp, filt, inter = hdr
 assert depth == 8 and comp == 0 and filt == 0 and inter == 0, hdr
-assert colour in (2, 3), "colour type %d, expected 2 (RGB) or 3 (palette)" % colour
+assert color in (2, 3), "color type %d, expected 2 (RGB) or 3 (palette)" % color
 
-# Colour type 3 is one byte a pixel indexing a table; 2 is three bytes.
-bpp = 1 if colour == 3 else 3
-if colour == 3:
-    assert plte, "colour type 3 with no PLTE chunk"
+# Color type 3 is one byte a pixel indexing a table; 2 is three bytes.
+bpp = 1 if color == 3 else 3
+if color == 3:
+    assert plte, "color type 3 with no PLTE chunk"
     assert len(plte) % 3 == 0 and 0 < len(plte) <= 768, \
         "PLTE is %d bytes" % len(plte)
 else:
-    assert plte is None, "colour type 2 with a PLTE chunk"
+    assert plte is None, "color type 2 with a PLTE chunk"
 
 # zlib checks the Adler-32 for us and raises if it is wrong.
 raw = zlib.decompress(idat)
@@ -57,7 +57,7 @@ for y in range(h):
     assert f in (0, 1), "row %d uses filter %d" % (y, f)
     seen.add(f)
 
-if colour == 3:
+if color == 3:
     # An index past the end of the table is a picture nobody can draw.  Most
     # decoders paint it black rather than complain, which is exactly the kind
     # of quiet wrongness worth an explicit check.
@@ -67,12 +67,12 @@ if colour == 3:
         bad = max(row) if row else 0
         assert bad < entries, \
             "row %d indexes palette entry %d of %d" % (y, bad, entries)
-    # "entries", not "colours": the count below says how many were actually
+    # "entries", not "colors": the count below says how many were actually
     # drawn, and a table with more entries than the picture uses is a real
     # and separate thing to be able to see.
     kind = "palette, %d entries" % entries
 else:
-    kind = "truecolour"
+    kind = "truecolor"
 
 # Everything above checks the container: the chunks, the CRCs, the Adler-32,
 # the palette indices.  All of it passes on a picture of nothing.  A frame
@@ -80,7 +80,7 @@ else:
 # collapsed, a renderer that stopped -- is a well-formed PNG, and this said
 # "ok" about it.  A tool that produces a verdict has to be unable to produce a
 # good one from nothing.
-bpp = 1 if colour == 3 else 3
+bpp = 1 if color == 3 else 3
 stride = w * bpp
 flat = bytearray()
 prev = bytearray(stride)
@@ -110,10 +110,10 @@ for y in range(h):
 
 distinct = len(set(bytes(flat[i:i + bpp]) for i in range(0, len(flat), bpp)))
 assert distinct > 4, (
-    "the picture has %d distinct colour%s -- this is a well-formed PNG of "
+    "the picture has %d distinct color%s -- this is a well-formed PNG of "
     "nothing, and every check above passes on it"
     % (distinct, "" if distinct == 1 else "s"))
 
-print("ok  %dx%d  %s  %d colours drawn  filters %s -- every chunk CRC matches "
+print("ok  %dx%d  %s  %d colors drawn  filters %s -- every chunk CRC matches "
       "zlib, and zlib inflated the stream, which means it accepted the "
       "Adler-32" % (w, h, kind, distinct, sorted(seen)))

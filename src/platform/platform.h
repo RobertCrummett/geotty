@@ -40,7 +40,7 @@ void rv_console_on_interrupt(void (*fn)(void));
 void rv_file_why(const char *path, char *out, int outsz);
 
 /* Whether standard output goes to a terminal rather than a file or a pipe.
-   Colour is for a person looking at it; a pipe wants the characters. */
+   Color is for a person looking at it; a pipe wants the characters. */
 int rv_stdout_is_terminal(void);
 
 /* Columns available on standard error, or 0 when it is not a console.
@@ -162,7 +162,7 @@ void rv_cond_broadcast(rv_cond *c);
  * that something can be torn down, and nothing here can be. */
 void rv_event_init(rv_event *e);
 void rv_event_signal(rv_event *e);
-int  rv_event_wait(rv_event *e, int timeout_ms);   /* 1 signalled, 0 timeout */
+int  rv_event_wait(rv_event *e, int timeout_ms);   /* 1 signaled, 0 timeout */
 
 /* ---------------------------------------------------------------- console */
 
@@ -197,7 +197,7 @@ int rv_console_read(void *buf, size_t n, int timeout_ms);
  * can do this.  OSC 52 travels over ssh and depends on the terminal agreeing
  * to it; every terminal in the support table is on this machine, where the
  * Win32 clipboard is the thing the rest of the desktop actually reads, and it
- * cannot be silently dropped by a ConPTY that does not recognise it.  If rv
+ * cannot be silently dropped by a ConPTY that does not recognize it.  If rv
  * ever runs at the far end of a connection, OSC 52 is the second
  * implementation to add, not the first.
  *

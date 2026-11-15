@@ -8,7 +8,7 @@
  * interpolation is the step somebody opening the raw data is trying to see
  * past.
  *
- * So they are drawn as what they are: a mark per reading, coloured by the same
+ * So they are drawn as what they are: a mark per reading, colored by the same
  * ramp the grids use, at the position the file gives.  Nothing is gridded and
  * nothing is interpolated.
  *

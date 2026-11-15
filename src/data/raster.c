@@ -111,7 +111,7 @@ void rv_raster_close(rv_raster *r)
  * data/examples/sierra/geotiffs/cba.tif opened as one flat yellow blob on
  * a purple ground with every real value crushed against the top of a range
  * whose bottom was -3.4e38.  :info reported the nodata correctly the whole
- * time, which is what made it look like a colour problem.
+ * time, which is what made it look like a color problem.
  *
  * Rounding the stored value to float instead is what GDAL itself does, and
  * it cannot lose a match the double comparison would have made: if a float
@@ -143,7 +143,7 @@ const char *rv_raster_band_name(const rv_raster *r, int band)
     return (s && *s) ? s : NULL;
 }
 
-/* Enough tiles to characterise a raster without reading it.  On a file with
+/* Enough tiles to characterize a raster without reading it.  On a file with
    overviews the coarsest level is one tile and this never bites; on one
    without, it is the difference between a bounded estimate and reading
    everything. */
@@ -172,8 +172,8 @@ int rv_raster_estimate_range(rv_raster *r, double *vmin, double *vmax)
             if (rv_raster_is_nodata(r, v)) continue;
             /* An infinity is not a measurement, and one of them ruins the
                range for every real value beside it: the window becomes
-               infinitely wide, every sample maps to the same colour, and the
-               normalised position comes out NaN.  Skipped like nodata --
+               infinitely wide, every sample maps to the same color, and the
+               normalized position comes out NaN.  Skipped like nodata --
                which is what it is, arrived at by a division somewhere
                upstream rather than by a decision.  isfinite rather than a
                magnitude test: 3e38 is a perfectly good float32 and belongs in
@@ -291,7 +291,7 @@ static const char *looks_like(const uint8_t *m, int *advice)
         }
     }
 
-    /* Nothing recognised.  Printable ASCII in the first eight bytes is worth
+    /* Nothing recognized.  Printable ASCII in the first eight bytes is worth
        saying anyway: most text formats are somebody's own, and knowing it is
        text is most of the way to knowing what to do with it. */
     for (i = 0; i < 8; i++) {

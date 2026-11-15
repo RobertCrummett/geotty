@@ -11,7 +11,7 @@
  *     x = a[0] + col*a[1] + row*a[2]
  *     y = a[3] + col*a[4] + row*a[5]
  * `col`/`row` are continuous pixel coordinates whose origin is the top-left
- * corner of the top-left pixel (so a pixel centre is at col+0.5, row+0.5). */
+ * corner of the top-left pixel (so a pixel center is at col+0.5, row+0.5). */
 typedef struct {
     double a[6];
 } rv_geotransform;
@@ -45,7 +45,7 @@ double rv_gt_pixel_height(const rv_geotransform *gt);
 rv_extent rv_gt_extent(const rv_geotransform *gt, double width, double height);
 
 /* Formats a coordinate pair for the status line.  `crs` may be NULL/empty.
-   Degrees are printed with more precision than metres. */
+   Degrees are printed with more precision than meters. */
 void rv_format_coord(char *out, int outsz, const char *crs, double x, double y);
 
 /* Heuristic: does this CRS identifier denote geographic (degree) units? */

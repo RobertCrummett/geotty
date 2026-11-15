@@ -14,7 +14,7 @@ Dependencies point downward only. Nothing above `platform/` includes
       help.c      the command table, the key table and the manual
       internal.h  the seam the first two share; it owns the count
     ui/         viewport mathematics
-    render/     resampling, colour mapping, shading, framebuffer, overlays
+    render/     resampling, color mapping, shading, framebuffer, overlays
     data/       raster model, seven format readers, tile cache
     geo/        geotransform, extent, CRS, projections
     terminal/   raw-mode state, VT input decoding, graphics backends
@@ -43,12 +43,12 @@ One pass, no incremental state:
 
     file  ->  tile cache  ->  renderer  ->  RGB framebuffer  ->  gfx backend  ->  terminal
 
-- The **view** (`ui/view.h`) is a centre in raster pixel coordinates, a scale
+- The **view** (`ui/view.h`) is a center in raster pixel coordinates, a scale
   in raster pixels per screen pixel, and the shape of a screen pixel. Every
   navigation command is a change to those numbers, which is why pan and zoom
   can be tested without a raster, a renderer or a terminal.
 - The **renderer** picks the coarsest pyramid level that still has at least
-  one sample per screen pixel, then samples it nearest-neighbour. The pyramid
+  one sample per screen pixel, then samples it nearest-neighbor. The pyramid
   has already done the averaging, so nothing more is needed at the zoom levels
   a viewer actually uses.
 - The **tile cache** is the only thing between the renderer and the file, and
@@ -56,7 +56,7 @@ One pass, no incremental state:
   number of decoded tiles, evicts the least recently used one, and serves
   misses on worker threads so a frame never waits on the disk.
 - The **gfx backend** turns the framebuffer into escape sequences: an iTerm2
-  image, Sixel, or coloured character cells on a 1x2, 2x2 or 2x3 subpixel
+  image, Sixel, or colored character cells on a 1x2, 2x2 or 2x3 subpixel
   grid — `ansi`, `quadrant` and `sextant`. There was a Kitty backend and
   there is not one now; the rest of this file explains why, because the
   reason is the whole shape of the terminal layer.
@@ -64,11 +64,11 @@ One pass, no incremental state:
 A frame is built entirely into one `rv_buf` and written with a single call,
 so a frame never tears.
 
-## Why nearest-neighbour with a pyramid
+## Why nearest-neighbor with a pyramid
 
 Zoomed out, the pyramid level already represents an average of the samples
 that fall under each screen pixel, so interpolating between them adds cost
-without adding information. Zoomed in, nearest-neighbour is what a scientific
+without adding information. Zoomed in, nearest-neighbor is what a scientific
 viewer should do: it shows the data, not a smoothed guess at it. Interpolated
 magnification can be added later as an explicit option.
 
@@ -88,16 +88,16 @@ on screen either. `G` — one sample per pixel — is where the shading is of th
 data itself, and it sharpens as tiles land for the same reason the picture
 does.
 
-Magnified past 1:1 the difference is taken between neighbouring samples
+Magnified past 1:1 the difference is taken between neighboring samples
 rather than over a fixed number of pixels. Over one pixel it would be a
-waffle iron: flat inside each nearest-neighbour block and a cliff at its
+waffle iron: flat inside each nearest-neighbor block and a cliff at its
 edge.
 
 **The paragraph that stood here was wrong, and is worth keeping as an
 example.** It read:
 
 > At a magnification that is not a whole number of samples — 6.7 screen
-> pixels to a sample, say — a faint grid remains. A nearest-neighbour
+> pixels to a sample, say — a faint grid remains. A nearest-neighbor
 > picture has a sample grid in it, and a gradient finds edges. It is the
 > same grid the unshaded picture shows as a staircase, and it goes away at a
 > whole number: 2, 4, 8 screen pixels to a sample. Not worth correcting: the
@@ -108,8 +108,8 @@ The observation was right and the diagnosis was not. The mesh was not the
 sample grid showing through a gradient; it was the shading stepping on a
 *different* grid from the picture. The difference was taken over a whole
 number of pixels, ceiled from the zoom, so at 5.56 pixels to the sample the
-shade stepped every 6 against the colours' 5.56 and the two lattices beat —
-a rim of the neighbour's shade beside every sample edge. Counting shade
+shade stepped every 6 against the colors' 5.56 and the two lattices beat —
+a rim of the neighbor's shade beside every sample edge. Counting shade
 edges that are not on the sample lattice, on `eagle_residualmag.ers` at
 400x300 over forty rows:
 
@@ -154,9 +154,9 @@ sentence, after being written down here as settled.
 
 ## Vertical exaggeration has no natural value, so it is measured
 
-`z` is the ratio of the value's units to the ground's. Elevation in metres on
-a metre grid gives 1, and the slope on screen is the real slope. Counts per
-second against metres gives nothing — relief is a metaphor there — so the
+`z` is the ratio of the value's units to the ground's. Elevation in meters on
+a meter grid gives 1, and the slope on screen is the real slope. Counts per
+second against meters gives nothing — relief is a metaphor there — so the
 default is measured from what is on screen: the `z` that puts the steepest
 tenth of the visible gradient at 45 degrees. The status line marks a measured
 one with a star, because a number the program chose and a number the user
@@ -166,7 +166,7 @@ It is re-measured when the zoom crosses into another overview level, and not
 while panning. Re-measuring continuously would make the relief breathe as the
 view moved — a picture changing while the data did not.
 
-A geotransform in degrees is converted to metres at the latitude in the middle
+A geotransform in degrees is converted to meters at the latitude in the middle
 of the view. Without that, a `z` of 1 is wrong by a factor of about a hundred
 thousand, and wrong by *different* factors east and north, which tilts the
 light rather than merely exaggerating it. The result is a plausible picture of
@@ -183,7 +183,7 @@ keeps the cache free of pinning, reference counts and lifetimes.
 The renderer walks each row in runs that share a source tile, resolving once
 per run rather than once per pixel. At the level the view selects a raster
 sample is roughly a screen pixel, so a run is most of a tile wide and the
-per-pixel work reduces to a lookup and a colour. Runs end at the *base* level
+per-pixel work reduces to a lookup and a color. Runs end at the *base* level
 tile boundary even when the sample came from a coarser tile that spans much
 more: a coarse tile can cover a whole row, and stopping there would leave the
 finer tiles behind it unprobed, so the picture would take one frame per tile
@@ -203,7 +203,7 @@ width, and the y scale is `scale * par`. The app derives it from the cell size
 and the backend's grid, which yields exactly 1.0 for iTerm2 and Sixel, so the
 pixel backends are unaffected.
 
-The invariant worth remembering, because it is easy to get backwards: taller
+The invariant worth remembering, because it is easy to get backward: taller
 pixels cover *more* raster per row, so a tall-pixel grid is bound by x sooner
 than by y, not later. Fitting a square raster into a square grid of
 double-height pixels is limited by width. What comes out square regardless is
@@ -227,7 +227,7 @@ What a size change should do depends on what the user is looking at, and the
 view can answer that itself: `rv_view_is_fit_scale` asks whether the *scale*
 is the one fitting this dataset would choose, wherever the view has been
 panned to. If it is, the resized view is refitted -- a window framing the
-whole survey still frames it. If it is not, the scale and centre are left
+whole survey still frames it. If it is not, the scale and center are left
 alone, so a window getting bigger shows more data rather than silently
 zooming. Asking the stricter question -- is this view exactly the fit --
 cost a real bug: a pan in the first fifty milliseconds meant the resize that
@@ -256,7 +256,7 @@ A terminal here draws an inline image only if the cursor is visible at the
 moment the sequence arrives. The identical bytes, in the identical terminal,
 draw with the cursor shown and are silently discarded with it hidden. Showing
 the cursor immediately before the image restores it, and hiding it again
-immediately afterwards is harmless.
+immediately afterward is harmless.
 
 The alternate screen is entered with the cursor hidden, which every full-screen
 program does and which we do in `ENTER_SEQ`. So every frame the application had
@@ -310,7 +310,7 @@ budget, and a slow link is not cut off by a grace tuned for a fast one.
 Getting that wrong was not cosmetic. Stopping at DA1 threw the cell size away,
 so every first frame was laid out against the 10x20 fallback, and the fit
 computed for that provisional viewport was never revised -- which is what made
-a maximised window show a small raster adrift in a sea of background.
+a maximized window show a small raster adrift in a sea of background.
 
 This matters more on Windows than elsewhere, and it is not hypothetical. On
 the development machine — WezTerm, which implements Kitty graphics — the probe
@@ -329,8 +329,8 @@ version that decides this is neither Windows' nor the terminal's, but
 whichever ConPTY the terminal happened to load.
 
 ConPTY is not uniform about what it drops, though, and the asymmetry decides
-the design. It forwards unrecognised **OSC** sequences to the terminal and
-drops unrecognised **DCS** (microsoft/terminal#17313). Of the three image
+the design. It forward unrecognized **OSC** sequences to the terminal and
+drops unrecognized **DCS** (microsoft/terminal#17313). Of the three image
 protocols, Kitty is APC, Sixel is DCS, and iTerm2 is OSC 1337 — so iTerm2 is
 the only one with a documented route through, which is why `gfx_iterm.c`
 exists despite being the least capable of the three on paper.
@@ -338,8 +338,8 @@ exists despite being the least capable of the three on paper.
 It pays for that route twice over. The protocol carries an image *file* rather
 than pixels, so a frame has to be encoded as a PNG (`util/png.c`). Normally
 that is a *palette* PNG -- the frame comes off a 256-entry colormap plus a few
-overlay colours, so it nearly always fits, and a byte a pixel is a third of
-the payload -- with a truecolour PNG as the fallback when it does not. Either
+overlay colors, so it nearly always fits, and a byte a pixel is a third of
+the payload -- with a truecolor PNG as the fallback when it does not. Either
 way the deflate stream is made entirely of stored blocks, which is legal and
 costs nothing to produce; `util/png.c` also carries a real deflate encoder,
 and compressing frames with it was measured as a net loss -- nine times
@@ -398,14 +398,14 @@ checksums, a base64 and two passes over five megabytes. Read against Kitty's
 2.2 ms for the same pixels, the shape is plain: base64 is the part they share
 and PNG framing is the 4.5 ms of difference.
 
-Which makes the largest available win not an optimisation at all. **Kitty is
+Which makes the largest available win not an optimization at all. **Kitty is
 three times cheaper and cannot be reached**: it travels as APC, ConPTY drops
 APC, and there is no way to ask ConPTY to stop. `ENABLE_PASSTHROUGH_MODE` was
 proposed for exactly this in microsoft/terminal#1985, the issue is closed, and
 no such constant exists in the Windows SDK on this machine -- 10.0.26100's
 `consoleapi.h` defines fourteen console mode flags and none of them is it.
 Checked rather than assumed, because a flag that existed would be worth more
-than every encode optimisation in this file put together. Both checksums are required by
+than every encode optimization in this file put together. Both checksums are required by
 the format, and one obvious way to make each cheaper has been tried and does
 not work. Unrolling the Adler sixteen bytes at a time, which is what zlib
 does, measured 6.50-6.67 ms against 6.54 -- no change, because each `b`
@@ -414,29 +414,29 @@ the loop bookkeeping. What is left would be slicing the CRC by sixteen instead
 of eight, worth perhaps a tenth of the encode for a doubled table, and fusing
 the base64 into the PNG assembly to lose one five-megabyte pass. Neither is
 worth its complexity while a frame plus its render fits a 16 ms budget with
-six milliseconds to spare. These figures are for the truecolour PNG; the
+six milliseconds to spare. These figures are for the truecolor PNG; the
 palette PNG that is now the ordinary path sends a byte a pixel instead of
 three, and the shape of the argument is unchanged.
 
-Sixel costs real work: the frame must be reduced to a 256-colour palette and
-then emitted once per colour per six-row band. It repays that with an order of
+Sixel costs real work: the frame must be reduced to a 256-color palette and
+then emitted once per color per six-row band. It repays that with an order of
 magnitude fewer bytes, which matters when the terminal has to parse them.
 
-Three things made the Sixel encoder fast enough to use. Colour components are
-quantised through a 256-entry lookup table rather than three divisions per
-pixel. More importantly, each band is turned into a list of (column, colour)
-entries and counting-sorted by colour, instead of scanning every colour's full
-column span: a colour's span often stretches across most of a band while the
-colour appears in only a handful of columns, and scanning the span was two
+Three things made the Sixel encoder fast enough to use. Color components are
+quantized through a 256-entry lookup table rather than three divisions per
+pixel. More importantly, each band is turned into a list of (column, color)
+entries and counting-sorted by color, instead of scanning every color's full
+column span: a color's span often stretches across most of a band while the
+color appears in only a handful of columns, and scanning the span was two
 thirds of the time. Together those took a frame from 27 ms to 16 ms with
 byte-identical output.
 
-The third was to *remove* an optimisation. The palette pass used to skip the
-hash when a pixel repeated the previous colour, and deleting that check made
+The third was to *remove* an optimization. The palette pass used to skip the
+hash when a pixel repeated the previous color, and deleting that check made
 the pass 15% faster — 6.2 ms a frame to 5.3 at the size Windows Terminal
-actually uses. Remembering the last colour is a loop-carried dependency, and
+actually uses. Remembering the last color is a loop-carried dependency, and
 the chain it sits in — three table lookups, a multiply, a dependent load from
-the hash — is long enough that serialising the iterations costs more than the
+the hash — is long enough that serializing the iterations costs more than the
 branch saves. It is not free everywhere: magnified twenty times, where one
 sample covers twenty pixels, the run cache was worth 1.2 ms against 1.5. But
 that case is already four times cheaper, so the trade improves the frame that
@@ -446,21 +446,21 @@ The three text backends are cheap because they draw thousands of pixels where
 the others draw two million. Among them there is barely a trade at all: the
 mosaic grids draw two and three times as many pixels as half-blocks, in the
 same time or less and in fewer bytes. They come out smaller because a cell of
-one colour needs only a background, and most cells of a smooth raster are
-close enough to one colour to take that path -- which is also why the coarser
+one color needs only a background, and most cells of a smooth raster are
+close enough to one color to take that path -- which is also why the coarser
 mosaic is the cheaper of the two.
 
-What the mosaics cost is colour: the pixels in a cell share a foreground and a
-background, and both are colours the cell actually holds. Six subpixels give
-at most fifteen pairs of distinct colours, so `split_cell` tries every pair,
+What the mosaics cost is color: the pixels in a cell share a foreground and a
+background, and both are colors the cell actually holds. Six subpixels give
+at most fifteen pairs of distinct colors, so `split_cell` tries every pair,
 each subpixel joins the nearer of the two, and the pair with the least total
 error wins -- ties going to the pair furthest apart, which is what keeps an
-overlay's ink and its halo from collapsing into the colour of the data between
-them. Averaged colours were tried and rejected: an average of a group is a
-colour no subpixel has, and at the corner where four samples meet it drew a
-small square matching none of its neighbours -- 16,304 cells of one sweep
-emitted a colour the cell did not contain. A cell holding three genuinely
-different colours still loses one of them: that is the format, not the
+overlay's ink and its halo from collapsing into the color of the data between
+them. Averaged colors were tried and rejected: an average of a group is a
+color no subpixel has, and at the corner where four samples meet it drew a
+small square matching none of its neighbors -- 16,304 cells of one sweep
+emitted a color the cell did not contain. A cell holding three genuinely
+different colors still loses one of them: that is the format, not the
 algorithm.
 
 Which mosaic is the default is settled by glyph coverage, not by detail.
@@ -479,7 +479,7 @@ bytes, and Block Elements from Unicode 1.0 that predate anyone needing to ask.
 Sextants stay a manual switch, and are not even suggested on the terminal
 known to tofu them.
 
-A text frame is mostly escape sequences, so how many colours the terminal is
+A text frame is mostly escape sequences, so how many colors the terminal is
 allowed to be asked for decides how big it is:
 
 | bytes per frame | 24-bit | 256 | 16 |
@@ -490,13 +490,13 @@ allowed to be asked for decides how big it is:
 
 Those figures are after fixing something the first version got wrong. The run
 suppression that keeps a frame from being 12 MB emits an SGR only when the
-colour changes -- and "changes" has to mean changes *in the escape that will
-be written*, not in the RGB it came from. Below twenty-four bits the colour
-becomes a palette index, and neighbouring cells that differ slightly in RGB
+color changes -- and "changes" has to mean changes *in the escape that will
+be written*, not in the RGB it came from. Below twenty-four bits the color
+becomes a palette index, and neighboring cells that differ slightly in RGB
 collapse onto the same index, so comparing RGB wrote an escape setting the
-colour the terminal already had. Sixteen colours cost 43.2 KB that way, barely
-under the 46.9 that 256 cost, when sixteen colours cannot express a fraction
-of the changes. Comparing the index is what makes a low-colour terminal
+color the terminal already had. Sixteen colors cost 43.2 KB that way, barely
+under the 46.9 that 256 cost, when sixteen colors cannot express a fraction
+of the changes. Comparing the index is what makes a low-color terminal
 actually cheap -- which is the terminal at the far end of an ssh session, or
 inside a tmux without RGB in its overrides.
 
@@ -515,12 +515,12 @@ square in the capture.
 The alternate screen is entered with `DECAWM` disabled, and that is not a
 detail. A status line longer than the window wraps, and wrapping on the bottom
 row scrolls the alternate screen — once per frame, so the display marches
-upwards and fills with stale status lines. It only appears in a window narrow
+upward and fills with stale status lines. It only appears in a window narrow
 enough for some line to overflow, which is exactly why it looked like a
-half-screen bug and vanished when maximised.
+half-screen bug and vanished when maximized.
 
 With autowrap off, an overlong line is simply truncated at the right edge,
-which is the correct behaviour for a full-screen program.
+which is the correct behavior for a full-screen program.
 
 ## Terminal input
 
@@ -565,7 +565,7 @@ frame stale, and while reads are outstanding the loop wakes at 8 ms instead of
 The one thing a frame will wait for is the **coarsest** level. That is not a
 compromise, it is what makes the design work: the pyramid is built until the
 whole level fits in a single tile, so the wait is bounded at one tile read per
-frame and every frame shows real data instead of a placeholder colour.
+frame and every frame shows real data instead of a placeholder color.
 
 Locking is one mutex over the table, the LRU list and the queue. A worker
 touches a tile's payload only while that slot is LOADING, and a LOADING slot
@@ -577,7 +577,7 @@ through the mutex supplies the happens-before that makes it safe.
 Worth recording, because the result was not the expected one. On this machine
 (NVMe, warm page cache) synchronous reads are so cheap that workers *cost*
 more than they save: an early version was slower than no workers at all, and
-its first frame was a placeholder colour rather than data.
+its first frame was a placeholder color rather than data.
 
 Two changes turned that around, and both are why the code looks as it does:
 
@@ -594,7 +594,7 @@ slow disk or a network share.
 
 No widget tree, no event framework, no plugin system, no abstraction over
 the renderer beyond two functions -- one that walks the frame and one that
-colours values. A single-pane viewer does not need them, and adding them
+colors values. A single-pane viewer does not need them, and adding them
 before a second pane exists would be guessing at the requirements.
 
 The panels are the case worth naming. The manual, `I`, `:ls`, `:layers`,
@@ -618,7 +618,7 @@ be typed into a shell -- so the keys move a cursor, `v` and `V` select, and
 `y` puts the selection on the clipboard through `platform/`. That is the only
 place in the program that writes anything a user did not name a file for, and
 the rule that lets it exist is in CLAUDE.md: **what is copied is what is
-drawn.** A yank that could reach into the raster and serialise values would be
+drawn.** A yank that could reach into the raster and serialize values would be
 a different program.
 
 ## Reading somebody else's file
@@ -666,10 +666,10 @@ decodes the whole stream into plausible rubbish rather than failing, which is
 why the fixtures are streams GDAL compressed rather than anything of ours.
 
 Both TIFF predictors are undone here too. The integer one stores differences
-between neighbouring samples; the floating-point one splits each row into a
+between neighboring samples; the floating-point one splits each row into a
 plane per byte position, most significant first, and takes differences of
 bytes -- which is what makes float data compress at all, since the exponent
-bytes of neighbouring samples are usually identical while the mantissa bytes
+bytes of neighboring samples are usually identical while the mantissa bytes
 are not. Reassembling those planes is the one place where the file's byte
 order, the plane order and the host's order all meet, and it took a test in
 all four combinations to get right.
@@ -680,13 +680,13 @@ pyramid level and at most sixteen of its tiles, so the cost does not grow with
 the dataset. The placeholder this replaced, zero to one, rendered a GeoTIFF of
 counts per second as a solid yellow rectangle.
 
-## The colour scale is drawn into the framebuffer
+## The color scale is drawn into the framebuffer
 
 A picture of numbers with no scale beside it is a picture, so the ramp is
 drawn in a corner of every frame. It goes in the renderer rather than the
 terminal layer because the framebuffer is what every backend draws, from an
 iTerm2 image down to half-blocks: one implementation covers all of them, and the
-alternative -- drawing it as coloured text cells -- would need doing again for
+alternative -- drawing it as colored text cells -- would need doing again for
 each.
 
 It sizes itself to the framebuffer, which is 1760x989 for pixel graphics and
@@ -701,7 +701,7 @@ pixels is the smallest height at which digits stay apart, and it is chosen for
 the sextant grid rather than for pixel graphics, which draw the same glyphs at
 two or three times the size. With it, both scales label themselves: the ramp
 with the range it is showing, and the distance bar with a round number of
-metres or degrees.
+meters or degrees.
 
 Where the labels will not fit they are dropped rather than shrunk. On a
 96x39 framebuffer three rows of legend under a thirteen-row picture is not a
@@ -721,7 +721,7 @@ two hundred call sites to say the same thing at greater length.
 The view is deliberately *not* per dataset. Two surveys of the same ground are
 compared by flipping between them, and that is only a comparison if the second
 arrives showing the same place at the same size -- so the view is shared and
-translated on the way: the centre through both geotransforms, and the scale by
+translated on the way: the center through both geotransforms, and the scale by
 the ratio of the two pixel sizes, because a raster pixel is a different
 distance on the ground in each file. Where either file has no geotransform
 there is no ground to speak of and the pixel coordinates are kept, which is
@@ -737,7 +737,7 @@ The swipe is the second half arriving early. `w` puts two datasets on the
 screen at once, split by a line, and it needed exactly one new primitive:
 rendering a dataset into a vertical band of the framebuffer. The band is a
 window onto the shared view, so the sub-view keeps the scale and shifts the
-centre by however far the band's middle is from the frame's, then converts
+center by however far the band's middle is from the frame's, then converts
 into the other file's pixels the same way switching does. Two bands with one
 line between them is a swipe; the same primitive with two views instead of one
 is a split, whenever that is wanted.
@@ -756,8 +756,8 @@ no comparison.
 `a` stretches to what is on screen between the 2nd and 98th percentiles rather
 than between its minimum and maximum. Minimum to maximum is the obvious rule
 and the wrong one for real data: a radiometric survey has spikes, edge
-artefacts and the occasional unflagged value, and any one of them squeezes
-everything of interest into the middle two colours of the ramp. Clipping is
+artifacts and the occasional unflagged value, and any one of them squeezes
+everything of interest into the middle two colors of the ramp. Clipping is
 what every GIS does by default. `:auto 0 100` asks for the extremes, and
 remembers that it was asked.
 
@@ -768,8 +768,8 @@ thousand samples are sorted per keystroke, which is under a millisecond and
 exact; binning would avoid the sort and would have to guess a bin width.
 
 There *is* a histogram, but for a different job: `d` draws the distribution of
-what is on screen, each bar in the colour the picture is giving that value and
-grey where the value falls outside the display range. The grey is the point --
+what is on screen, each bar in the color the picture is giving that value and
+gray where the value falls outside the display range. The gray is the point --
 it says how much data is being flattened onto the ends of the ramp, which is
 the question the contrast keys are pressed to answer and which they otherwise
 give no way of seeing. Its bars are square-rooted: a radiometric channel is
@@ -783,7 +783,7 @@ draw on a small framebuffer.
 `geo/proj.c` is deliberately not PROJ. It covers what gridded geophysical data
 is delivered in -- geographic degrees, a transverse Mercator zone, the two
 conics that national and continental grids use, and Web Mercator -- and says
-plainly when it does not recognise a system. Guessing would be worse than
+plainly when it does not recognize a system. Guessing would be worse than
 admitting ignorance, because a wrong coordinate looks exactly like a right one.
 
 A system arrives one of two ways. Most files name an EPSG code: the UTM and
@@ -795,10 +795,10 @@ projection built from them directly. That is not an exotic case: a processing
 pipeline that picks its own standard parallels produces exactly it, and
 refusing them would mean refusing a good deal of processed data.
 
-The mathematics is Snyder's series, which holds to a few millimetres inside a
+The mathematics is Snyder's series, which holds to a few millimeters inside a
 UTM zone: far below the pixel size of any survey and far below the accuracy of
 the data. It is checked against twenty-one points computed by PROJ, spread
-across each zone rather than clustered at its centre, and separately by round
+across each zone rather than clustered at its center, and separately by round
 trip -- because a forward and inverse pair can be each other's exact inverse
 and both be wrong.
 
@@ -848,11 +848,11 @@ The statistics are read at the pyramid level the frame is drawn from. Reading
 finer data than the user can see would report numbers the picture does not
 show, which is a good way to make somebody doubt the picture.
 
-## One walk, colours or values
+## One walk, colors or values
 
 The difference view needed two rasters sampled at once. That turned out not to
-need a wider renderer: the frame walk now writes either colours or floats, and
-`rv_render` is the walk plus a colouring pass.
+need a wider renderer: the frame walk now writes either colors or floats, and
+`rv_render` is the walk plus a coloring pass.
 
 The walk is the part with the subtle rules in it -- falling back to a coarser
 level while a tile loads, and ending a run at the base-level tile boundary even
@@ -863,13 +863,13 @@ outside the dataset, nodata, or not loaded. A caller differencing two rasters
 wants all three treated alike, and NaN is already how the raster model spells
 "no value".
 
-`:diff` is then resample, subtract, colour. Both sides go through the same
+`:diff` is then resample, subtract, color. Both sides go through the same
 view, translated into each file's own pixels on the way, so a pixel of the
 result is one place on the ground in both surveys. Where either side has no
 value the difference has none -- a difference against nothing is not zero.
 
 It borrows a diverging colormap and a range symmetric about zero rather than
-owning them: the dataset's own colour state is already saved in its slot, so
+owning them: the dataset's own color state is already saved in its slot, so
 turning the difference off restores it without this having to remember
 anything. Measured before and after the factoring: 3.75 ms against 3.77, so it
 was free.
@@ -901,7 +901,7 @@ compensating for.
   missing is deciding which state is per-pane, which the dataset work answered
   for everything except the view itself.
 - **No reprojection.** A position is translated for the readout; the raster
-  stays in the grid it was written in. A CRS outside the recognised list is
+  stays in the grid it was written in. A CRS outside the recognized list is
   shown but not interpreted.
 - **A TIFF without overviews opens**, but the renderer then samples the base
   level everywhere: 149 ms against 3.8 ms on one survey. `gdaladdo` is the

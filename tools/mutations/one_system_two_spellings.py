@@ -36,13 +36,13 @@ degrees is 0.1 mm of ground.  The last mutation widens one to where a real
 disagreement lives, and is caught.
 
 Units and axis direction are in the comparison on purpose: a grid in US
-survey feet and the same grid in metres put a reading in two different
+survey feet and the same grid in meters put a reading in two different
 places, and a south-orientated Lo belt counts the other way.  Both are
 mutated.
 """
 SOURCE = 'src/geo/proj.c'
 MUTATIONS = [
-    ('an unrecognised system counted as matching any other',
+    ('an unrecognized system counted as matching any other',
      '    if (p->kind == RV_PROJ_NONE || q->kind == RV_PROJ_NONE) return 0;',
      '    ;'),
 
@@ -63,7 +63,7 @@ MUTATIONS = [
      '    if (!near_enough(p->x0, q->x0, 1e-3)) return 0;',
      '    ;'),
 
-    ('the unit ignored, so survey feet match metres',
+    ('the unit ignored, so survey feet match meters',
      '    if (!near_enough(p->unit > 0.0 ? p->unit : 1.0,\n'
      '                     q->unit > 0.0 ? q->unit : 1.0, 1e-12)) return 0;',
      '    ;'),

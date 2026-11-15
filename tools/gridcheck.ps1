@@ -13,7 +13,7 @@
 #
 # It draws `mkraster --pattern stripes` -- one raster row on, one off -- at
 # one sample per subpixel, so every band of a character cell differs from its
-# neighbours and a run of one colour down the screen is one sample.  Then
+# neighbors and a run of one color down the screen is one sample.  Then
 # runmeasure.py counts the runs: at an even zoom every run is the same
 # length, at any other there are two and sometimes four.
 #
@@ -170,7 +170,7 @@ Start-Sleep -Seconds 25
                      -join " ").Trim()
             if ($said -match 'flat|too few') {
                 # Nothing to measure: at half a row per sample the stripes
-                # sit at the Nyquist limit and alias to one colour.  That is
+                # sit at the Nyquist limit and alias to one color.  That is
                 # the right answer to what was asked and no verdict either
                 # way, so it is counted as neither.
                 Write-Host ("    {0,-8} {1}" -f $z,

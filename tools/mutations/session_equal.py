@@ -3,7 +3,7 @@
 Every other line in a session file declares something.  `spread equal`
 does not: it builds a 256-entry ramp from the values on screen and the
 range in force at the moment it is asked, and then stays, which is what
-keeps the colours still while you pan.  Written up with the other
+keeps the colors still while you pan.  Written up with the other
 per-dataset settings it landed before `auto`, before `range` and before
 the view, so a reload measured against a range and a place the file was
 not describing.

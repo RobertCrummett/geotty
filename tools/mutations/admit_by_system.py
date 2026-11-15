@@ -49,7 +49,7 @@ MUTATIONS = [
      'written for, but it lives in data/ and the suite does not read it.  '
      'Closing this needs a fixture and not a check: a GeoTIFF with '
      'ProjCoordTransGeoKey and no ProjectedCSTypeGeoKey, or the shapefile '
-     'writer in test_vector.c parameterised, moved to fixtures.h and given '
+     'writer in test_vector.c parameterized, moved to fixtures.h and given '
      'a .prj.  Verified by hand meanwhile -- the flight path opens over its '
      'own grid and did not before -- which is a verdict that will go stale, '
      'and is named here so that it does so visibly.'),

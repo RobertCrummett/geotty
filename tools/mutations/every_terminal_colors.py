@@ -1,4 +1,4 @@
-"""term.c -- how many colours, when the environment has not travelled.
+"""term.c -- how many colors, when the environment has not traveled.
 
 COLORTERM and TERM_PROGRAM do not cross an ssh connection.  What does is
 TERM, and the terminal's own answer to XTVERSION if it gives one.  These are
@@ -7,7 +7,7 @@ the two terminals in the table that each of those is the last evidence for.
 SOURCE = 'src/terminal/term.c'
 MUTATIONS = [
     # Alacritty does not answer XTVERSION, so TERM=alacritty is all there is.
-    ('a TERM that is a terminal\'s own name read as sixteen colours',
+    ('a TERM that is a terminal\'s own name read as sixteen colors',
      '        static const char *OWN[] = { "alacritty", "kitty", "ghostty",',
      '        static const char *OWN[] = { "kitty", "ghostty",'),
 
@@ -17,7 +17,7 @@ MUTATIONS = [
      '        "xterm.js",\n',
      ''),
 
-    # tmux names itself and is deliberately not on the list: its colours
+    # tmux names itself and is deliberately not on the list: its colors
     # are whatever it was configured to pass.  A prefix match that turned
     # into a substring match would not change that row, and nothing here
     # says otherwise.

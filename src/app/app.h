@@ -41,7 +41,7 @@
 
 /* `$` in a panel: past the end of any line there could be.  The column is
    remembered as a number and reported through col_on, which clamps it to
-   whatever line the cursor is on -- so one sentinel gives vim's behaviour,
+   whatever line the cursor is on -- so one sentinel gives vim's behavior,
    where $ stays at the end through j and k rather than at the column the
    end happened to be at. */
 #define RV_HELP_EOL 1000000
@@ -133,7 +133,7 @@ typedef struct {
  *
  * Vim's sense of the word, and the only sense this program uses it in: a mode
  * changes what the keys mean.  hjkl move you in one, size a box in another
- * and tune the colours in a third, which is the whole reason to have modes
+ * and tune the colors in a third, which is the whole reason to have modes
  * at all -- four letters under the fingers, doing the thing that is wanted
  * now.
  *
@@ -148,7 +148,7 @@ typedef struct {
  * combinations were real. */
 typedef enum {
     RV_MODE_MOVE = 0,   /* hjkl pan, = and - zoom: where you are      */
-    RV_MODE_LOOK,       /* hjkl work the colour scale: how it looks   */
+    RV_MODE_LOOK,       /* hjkl work the color scale: how it looks   */
     RV_MODE_REGION,     /* hjkl size a box                            */
     RV_MODE_LINE,       /* hjkl move the far end of a line            */
     RV_MODE_LAYER       /* j and k carry the layer through the stack  */
@@ -159,11 +159,11 @@ typedef enum {
 #define RV_SELECTING(a) ((a)->mode == RV_MODE_REGION || \
                          (a)->mode == RV_MODE_LINE)
 
-/* How the range is spread over the colour ramp.
+/* How the range is spread over the color ramp.
  *
  * Not a change to the data and not a change to the range: the same values
- * with the same ends, differently distributed over the colours -- which is
- * what `a` already does for the ends alone.  Geosoft calls this the colour
+ * with the same ends, differently distributed over the colors -- which is
+ * what `a` already does for the ends alone.  Geosoft calls this the color
  * distribution and the words are its words, because the people who need it
  * already have them. */
 typedef enum {
@@ -172,16 +172,16 @@ typedef enum {
     RV_DIST_LOG
 } rv_dist;
 
-/* How the shading is combined with the colour.  Both are worth having: grey
+/* How the shading is combined with the color.  Both are worth having: gray
    is the shape on its own with nothing else competing for the eye, and blend
    keeps the values readable while giving them a surface. */
-enum { RV_SHADE_OFF = 0, RV_SHADE_BLEND, RV_SHADE_GREY };
+enum { RV_SHADE_OFF = 0, RV_SHADE_BLEND, RV_SHADE_GRAY };
 
 /* What kind of survey a dataset is.
  *
  * A mode, in the sense the word is used here: it is the data that decides
  * what the program should assume, not the user's finger position.  Today it
- * chooses how values become colours, which is the difference between a
+ * chooses how values become colors, which is the difference between a
  * legible magnetic residual and a picture of nothing.  It is also the seam
  * where per-kind keys will attach when there is a reason for them -- a
  * gravity dataset and a radiometric one want different questions asked, and
@@ -436,7 +436,7 @@ typedef struct {
        indexed modulo its size and the count survives wrapping. */
     char          msg[RV_NMSG][RV_MSGLEN];
     int           nmsg;
-    int           colorbar;       /* the colour scale is drawn      */
+    int           colorbar;       /* the color scale is drawn      */
     int           hist;           /* the distribution is drawn too  */
     /* Swipe: the current dataset on the left of a movable line, the next one
        on the right, sharing one view.  0 when off, otherwise the column the
@@ -445,14 +445,14 @@ typedef struct {
     double        swipe_at;       /* fraction of the width, 0..1 */
     rv_image      scratch;        /* one pane's worth, reused per frame */
     /* Difference: the current dataset minus the next one, at the same
-       position on the ground.  Held as values rather than colours because
-       subtracting colours would be meaningless -- `dbuf` is the difference
+       position on the ground.  Held as values rather than colors because
+       subtracting colors would be meaningless -- `dbuf` is the difference
        and `dtmp` is the subtrahend on its way there, one float per
        framebuffer pixel. */
     int           diff;
     float        *dbuf, *dtmp;
     /* Which framebuffer pixels either side actually covers.  Without it the
-       colourer cannot tell "no raster here" from "raster here, no reading",
+       colorer cannot tell "no raster here" from "raster here, no reading",
        and the margin around a difference is drawn as though the surveys
        reached that far and were empty. */
     uint8_t      *dcov;
@@ -469,7 +469,7 @@ typedef struct {
     int           ternary;
     float        *tbuf;
     /* Stacked layers: every shown dataset drawn bottom to top, each
-       through its own colours, each contributing only where it has a
+       through its own colors, each contributing only where it has a
        reading.  Exclusive with swipe, diff and ternary, like they are
        with each other; the draw order is the ds[] order, which :layers
        up and friends permute. */
@@ -518,7 +518,7 @@ typedef struct {
     rv_frame frame;
 
     /* Hillshade: the picture lit from a low sun, so that shape is read as
-     * shape rather than as colour.
+     * shape rather than as color.
      *
      * `shade_z` is the vertical exaggeration in value units per ground unit,
      * and 0 means "choose one from the data" -- which is the only honest
@@ -526,7 +526,7 @@ typedef struct {
      * actually used is kept beside it because a chosen exaggeration has to be
      * visible, and the level it was chosen at because the answer belongs to
      * the resolution it was measured on. */
-    int           shade;          /* RV_SHADE_OFF, _BLEND or _GREY */
+    int           shade;          /* RV_SHADE_OFF, _BLEND or _GRAY */
     double        shade_az, shade_alt;
     double        shade_z;        /* 0 = from the data */
     double        shade_z_used;
@@ -658,12 +658,12 @@ typedef struct {
 
     /* The session on disk, if one has been written or loaded, and the text
        that was written -- which is what :q measures change against.  One
-       serialiser answers both questions, so what the file does not carry,
+       serializer answers both questions, so what the file does not carry,
        quitting does not guard.  See session.c. */
     char   session_path[1024];
     rv_buf session_base;
     /* :spread equal asked before any frame exists -- a session loading, a
-       --cmd in an interactive start -- is honoured at the first frame
+       --cmd in an interactive start -- is honored at the first frame
        instead of quietly staying linear. */
     int    equal_pending;
     /* The ! on the command being dispatched: :q! is quit with it set. */
@@ -678,7 +678,7 @@ typedef struct {
 
     char status[256];    /* transient message, cleared on the next key */
 
-    /* Inspection: the viewport centre unless the mouse is over the image. */
+    /* Inspection: the viewport center unless the mouse is over the image. */
     double probe_sx, probe_sy;
     int    probe_from_mouse;
 
@@ -688,7 +688,7 @@ typedef struct {
     double frame_ms;
 
     /* And where those milliseconds went.  A frame is three things in a row
-       -- colouring the samples into a framebuffer, encoding that into
+       -- coloring the samples into a framebuffer, encoding that into
        whatever the terminal speaks, and writing the bytes -- and they are
        not close to equal.  A total on its own says a frame was slow and
        leaves the reader to guess which third to look at, which is the guess
@@ -707,7 +707,7 @@ typedef struct {
      * spent writing.  Fifteen frames a second, where the aim is sixty.
      *
      * Halving both sides is a quarter of the pixels through every stage: a
-     * quarter of the colouring, a quarter to encode, a quarter to write, and
+     * quarter of the coloring, a quarter to encode, a quarter to write, and
      * a coarser pyramid level read to fill it.  The terminal scales it back
      * up to the same cells, so the picture is softer and not smaller, and
      * one full-resolution frame follows as soon as the keys stop.

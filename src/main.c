@@ -127,13 +127,13 @@ static void print_help(const char *topic)
         rv_help_render(t, &out);
     }
 
-    /* Coloured for a person, plain for a pipe.  The same characters either
+    /* Colored for a person, plain for a pipe.  The same characters either
        way -- the escapes are the only difference, and a script reading this
        should not have to strip them. */
     {
         const char *p = (const char *)out.data;
         const char *end = p + out.len;
-        int colour = rv_term_want_color();
+        int color = rv_term_want_color();
         int line = 0;
         rv_buf styled;
 
@@ -142,8 +142,8 @@ static void print_help(const char *topic)
             const char *nl = memchr(p, '\n', (size_t)(end - p));
             size_t      len = nl ? (size_t)(nl - p) : (size_t)(end - p);
 
-            rv_help_write_line(&styled, p, len, line == 0, colour);
-            if (colour) rv_term_reset_style(&styled);
+            rv_help_write_line(&styled, p, len, line == 0, color);
+            if (color) rv_term_reset_style(&styled);
             rv_buf_append(&styled, "\n", 1);
             line++;
             if (!nl) break;

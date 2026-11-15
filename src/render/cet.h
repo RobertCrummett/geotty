@@ -1,7 +1,7 @@
-/* cet.h -- the CET colour map tables, as data.
+/* cet.h -- the CET color map tables, as data.
  *
  * Separate from colormap.c so that four hundred lines of numbers do not bury
- * the twenty lines that turn them into colour maps.  See cet.c for where they
+ * the twenty lines that turn them into color maps.  See cet.c for where they
  * came from and why they are stored whole.
  */
 #ifndef RV_CET_H
@@ -10,7 +10,7 @@
 #include <stdint.h>
 
 
-/* CET-L1 -- grey, the reference linear map. */
+/* CET-L1 -- gray, the reference linear map. */
 extern const uint8_t RV_CET_L1[256][3];
 
 /* CET-L4 -- black-red-yellow heat, for counts. */

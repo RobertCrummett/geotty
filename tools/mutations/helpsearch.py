@@ -3,7 +3,7 @@
 The manual is a set of topics with names, and knowing the name was the only
 way in until this existed.  What is worth mutating here is not whether the
 search runs -- a search that stopped working would take a panel with it and
-several tests would say so -- but the two judgements inside it, both of
+several tests would say so -- but the two judgments inside it, both of
 which fail quietly:
 
 The ranking.  A word that a topic is about and a word it says once in

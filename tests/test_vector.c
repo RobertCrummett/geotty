@@ -55,12 +55,12 @@ static int write_text(const char *path, const char *body)
    Fortran-formatted numbers with .99999968E+38 wherever there is no
    reading.  Every column of it parses as a number, two were taken for x
    and y, and rv opened it -- 1001x1001, ":info" saying "x=column 1
-   y=column 2 (projected)", a pixel 1e+35 metres across and an extent
+   y=column 2 (projected)", a pixel 1e+35 meters across and an extent
    running to 1e+38.  A picture, a status line and exit 0, with every
    number in it nonsense.  Refusing is worse than reading it and much
    better than that.
 
-   The bound is not tuned.  A metre coordinate on this planet does not pass
+   The bound is not tuned.  A meter coordinate on this planet does not pass
    1e7 in any projection anybody uses, a geocentric one reaches 6.4e6, and
    a degree reaches 180; 1e12 is five orders clear of the largest and
    twenty-six clear of the sentinel.
@@ -77,7 +77,7 @@ static void test_markers_are_not_coordinates(void)
     char      *p;
     int        i;
 
-    /* Forty stations along each of ten lines, the lines a hundred metres
+    /* Forty stations along each of ten lines, the lines a hundred meters
        apart and the stations twenty-five.  Not an arithmetic progression:
        a column that climbs by one fixed step every row is a fiducial, and
        pick_xy excludes those by name-blind means -- the first version of
@@ -248,7 +248,7 @@ static void one_guess(const char *what, const char *body,
                    (long long)v->npts, (long long)want_pts);
         CHECK(v->npts == want_pts);
         /* And what it shows first is a measurement.  A station or record
-           number is a column of the file and may be selected, but colouring
+           number is a column of the file and may be selected, but coloring
            a survey by its row index is a picture of nothing. */
         {
             int f = v->field;
@@ -508,7 +508,7 @@ static void test_column_guessing(void)
        The case above works because a longitude of 115 cannot be a latitude.
        A survey less than ninety degrees from its own meridian has no such
        tell: southern Africa is 12E..33E and 35S..17S, and both columns fit
-       inside ninety however they are labelled.  The file's order then stood
+       inside ninety however they are labeled.  The file's order then stood
        and the country was drawn on its side -- 11.9N 35.0W, which is in the
        Atlantic.
      *
@@ -659,7 +659,7 @@ static void test_values_and_readout(void)
 
     /* The range comes from the readings, not from a grid of NaN -- a vector
        dataset's read_tile answers nothing at all, so a range taken from the
-       tiles would be empty and every reading would draw in one colour. */
+       tiles would be empty and every reading would draw in one color. */
     CHECK(a.vmax > a.vmin);
     CHECK(a.vmin <= 0.0 && a.vmax >= 19000.0);
 
@@ -739,7 +739,7 @@ static void test_values_and_readout(void)
 
 /* A spread must bend the points, not just the legend.  Before this test
    existed the spread table stopped at the raster path: on a line survey
-   :spread log re-drew the colour bar and left every point linear, so the
+   :spread log re-drew the color bar and left every point linear, so the
    legend disagreed with the picture it was explaining.  The bar is turned
    off so the only pixels compared are readings. */
 static void test_vector_spread(void)
@@ -760,7 +760,7 @@ static void test_vector_spread(void)
         double e = 500000.0 + (i % 20) * 100.0;
         double nn = 6500000.0 + (i / 20) * 100.0;
 
-        /* A ramp, so a bent spread recolours nearly every reading. */
+        /* A ramp, so a bent spread recolors nearly every reading. */
         p += snprintf(p, sizeof body - (size_t)(p - body),
                       "%d,%.1f,%.1f,%d\n", 100 + i / 20, e, nn, i);
     }
@@ -804,12 +804,12 @@ out:
     rv_file_remove(VFILE);
 }
 
-/* A reading with no value is drawn in the nodata colour, not coloured as a
+/* A reading with no value is drawn in the nodata color, not colored as a
    value.  The distinction is the point of drawing the geometry -- "surveyed,
    nothing recorded" against "no survey here" -- and no fixture could see it
-   before this one: the nodata colour is black and so is gray's first entry,
+   before this one: the nodata color is black and so is gray's first entry,
    so a NaN pushed through the value mapping drew the same pixel.  Viridis
-   starts far from black, which is what makes the wrong colour visible. */
+   starts far from black, which is what makes the wrong color visible. */
 static void test_vector_nodata_reading(void)
 {
     static char body[20000];
@@ -827,9 +827,9 @@ static void test_vector_nodata_reading(void)
         double nn = 6500000.0 + (i / 20) * 100.0;
 
         /* The last station of the last line has no reading.  Last on
-           purpose: a segment is drawn in the colour of the station it
+           purpose: a segment is drawn in the color of the station it
            arrives at, so any station with a successor has its pixel
-           repainted in the successor's colour, and only the final one
+           repainted in the successor's color, and only the final one
            keeps its own. */
         if (i == 199)
             p += snprintf(p, sizeof body - (size_t)(p - body),
@@ -867,7 +867,7 @@ static void test_vector_nodata_reading(void)
 
         CHECK(rv_gt_invert(&a.raster->gt, &inv) == 0);
 
-        /* The unvalued station draws black -- the nodata colour. */
+        /* The unvalued station draws black -- the nodata color. */
         rv_gt_apply(&inv, 501900.0, 6500900.0, &rx, &ry);
         rv_view_to_screen(&a.view, rx, ry, &sx, &sy);
         cx = (int)floor(sx);
@@ -1227,7 +1227,7 @@ static void test_a_shapefile_cut_short(void)
  *
  * Worse than a short .shp, because nothing in :info differed at all: the
  * geometry is whole, so the counts are right, and every attribute past
- * the cut reads as no value.  What moves is the colour range -- measured
+ * the cut reads as no value.  What moves is the color range -- measured
  * on a twelve-line flight, [10010, 10120] became [10010, 10050] -- and a
  * range is the last thing a reader would think to distrust.
  */
@@ -1315,7 +1315,7 @@ static void test_shapefile(void)
     CHECK_NEAR(v->extent.ymax, 320.0, 1e-9);
 
     /* A shape's attributes belong to every point of it -- that is what makes
-       a line-number field colour a whole line. */
+       a line-number field color a whole line. */
     CHECK_NEAR(rv_vector_value(v, 0, 0), 10010.0, 1e-6);
     CHECK_NEAR(rv_vector_value(v, 0, 2), 10010.0, 1e-6);
     CHECK_NEAR(rv_vector_value(v, 0, 3), 10020.0, 1e-6);
@@ -1440,7 +1440,7 @@ static void test_vector_refusals(void)
     /* Prose is not a table either, and must not be read as one.  It has
        digits in it, which is what the sniffer looks for. */
     if (write_text(VFILE,
-                   "The survey was flown in 1998 over 240 line kilometres\n"
+                   "The survey was flown in 1998 over 240 line kilometers\n"
                    "at a nominal terrain clearance of 80 m and a line\n"
                    "spacing of 200 m, on 12 separate days in that year.\n")
         == 0) {
@@ -1494,7 +1494,7 @@ static void test_vector_positions(void)
 
     /* Widely spaced, so no two readings land in one pixel at any of the
        zooms below and a reading found at the wrong place cannot be excused
-       as its neighbour. */
+       as its neighbor. */
     p += snprintf(p, sizeof body, "LINE,E,N,VAL\n");
     for (i = 0; i < 100; i++)
         p += snprintf(p, sizeof body - (size_t)(p - body),
@@ -1556,7 +1556,7 @@ static void test_vector_positions(void)
                other floors to different pixels.  Left in, that makes this
                group's verdict depend on the compiler: the same source gave
                491,870 checks under MSVC /O2 and 491,880 under the address
-               sanitiser, ten readings landing either side of a line.
+               sanitizer, ten readings landing either side of a line.
                Nothing was wrong in either, and a check that can only be
                right by luck is not one.
 

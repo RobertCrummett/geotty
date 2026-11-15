@@ -275,7 +275,7 @@ rv_tilecache *rv_cache_create(rv_raster *r, size_t budget_bytes, int workers)
        reach, and is why no test can reach the term that guards it.
 
        So a budget smaller than eight tiles is rounded up rather than
-       honoured: --cache 1 on a 256x256 float32 tile asks for 1 MB and gets
+       honored: --cache 1 on a 256x256 float32 tile asks for 1 MB and gets
        2, which :info's tile line reports as "2.0 MB of 1 MB" and the
        options topic says to expect. */
     if (c->capacity < 8) c->capacity = 8;

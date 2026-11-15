@@ -26,7 +26,7 @@ asks whether every one of them is possible together.
 | 16 | int32 | `KX` 1 when vectors run along +x | 1 | **checked** for 1 |
 | 20 | double | `DE` spacing along a vector | 800 | **checked** |
 | 28 | double | `DV` spacing between vectors | 800 | **checked** |
-| 36 | double | `X0` centre of the first sample of the first vector | 962746.875 | **checked** |
+| 36 | double | `X0` center of the first sample of the first vector | 962746.875 | **checked** |
 | 44 | double | `Y0` | 926296.875 | **checked** |
 | 52 | double | `ROT` degrees | 0 | inferred |
 | 60 | double | `ZBASE` | 0 | inferred |
@@ -49,7 +49,7 @@ notice — every value plausible, every anomaly in the wrong place.
 ## The samples
 
 The first vector is the **southernmost**, so the rows arrive bottom-up and the
-reader walks them backwards. `X0`/`Y0` name the centre of a sample, so the
+reader walks them backward. `X0`/`Y0` name the center of a sample, so the
 geotransform origin is half a cell out and the height of the grid up:
 
 ```

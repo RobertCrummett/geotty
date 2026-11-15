@@ -1,6 +1,6 @@
 """app.c -- Enter follows a reference in the manual, Ctrl-O comes back.
 
-Every topic ends by naming its neighbours and there was nothing to do with
+Every topic ends by naming its neighbors and there was nothing to do with
 a name but read it and type it.  The pieces here are each easy to get nearly
 right: which reference on a line that has two, a reference the panel's own
 word-wrap broke across two lines, the rows of the index that have no ":h" in

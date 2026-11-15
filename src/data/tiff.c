@@ -293,7 +293,7 @@ rv_tiff *rv_tiff_open(const char *path, char *err, int errsz)
         if (read_dir(t, off, &t->dir[t->ndirs], &next, err, errsz) != 0)
             goto fail;
         t->ndirs++;
-        /* A file whose chain points backwards or at itself would otherwise be
+        /* A file whose chain points backward or at itself would otherwise be
            walked until MAX_DIRS, which is a slow way of saying "corrupt". */
         if (next != 0 && next <= prev) break;
         off = next;

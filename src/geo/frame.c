@@ -16,7 +16,7 @@ void rv_frame_none(rv_frame *f)
 void rv_frame_set(rv_frame *f, double x0, double y0, double rot_deg)
 {
     /* Wrapped, so that -370 and 350 are the same frame and the status line
-       says something a person recognises. */
+       says something a person recognizes. */
     double r = fmod(rot_deg, 360.0);
 
     if (r <= -180.0) r += 360.0;
@@ -34,7 +34,7 @@ void rv_frame_set(rv_frame *f, double x0, double y0, double rot_deg)
 void rv_frame_set_bearing(rv_frame *f, double x0, double y0, double bearing)
 {
     /* Grid north at bearing B is the +y axis turned B clockwise, which is the
-       whole frame turned B anticlockwise negated: rot = -B. */
+       whole frame turned B counterclockwise negated: rot = -B. */
     rv_frame_set(f, x0, y0, -bearing);
 }
 

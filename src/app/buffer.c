@@ -35,7 +35,7 @@
 /* The workspace half of rv_app, moved field by field.  Adding a field to
    the workspace means adding it here twice and to rv_buffer once; the
    buffer-isolation test catches a field left behind, because it leaks
-   between two buffers whose serialisations must differ. */
+   between two buffers whose serializations must differ. */
 static void park(rv_app *a)
 {
     rv_buffer *b = &a->bufs[a->curbuf];
@@ -43,7 +43,7 @@ static void park(rv_app *a)
 
     save_dataset(a);
     /* Frozen while parked, so the answer :q wants is taken now, while the
-       serialiser can still see the live state. */
+       serializer can still see the live state. */
     b->dirty = rv_session_dirty(a);
     memcpy(b->ds, a->ds, sizeof b->ds);
     b->nds = a->nds;
@@ -150,7 +150,7 @@ static void reset_workspace(rv_app *a)
 }
 
 /* What a switch must not carry across: half-typed input, a selection whose
-   anchors are in another buffer's samples, memoised measurements. */
+   anchors are in another buffer's samples, memoized measurements. */
 static void reset_transients(rv_app *a)
 {
     a->mode = RV_MODE_MOVE;
@@ -160,7 +160,7 @@ static void reset_transients(rv_app *a)
        A switch runs inside a key event, and the wrapper's note would
        otherwise push the buffer left behind onto the stack of the one
        arrived in -- `u` would then dress these datasets in that one's
-       colours. */
+       colors. */
     a->undo_skip = 1;
     a->drag_saved = 0;
     a->probe_from_mouse = 0;
@@ -278,9 +278,9 @@ int rv_buffer_admit_crs(rv_app *a, const rv_raster *r)
        merely look alike: a Lo belt and a UTM zone with the same central
        meridian differ in axis direction and are still refused.
 
-       Two systems neither of which is recognised fall back to the strings,
+       Two systems neither of which is recognized fall back to the strings,
        which is the only evidence left -- and are refused unless they match
-       exactly, because "not recognised" is not a reason to assume they
+       exactly, because "not recognized" is not a reason to assume they
        agree. */
     /* What the readers parsed, not the label they parsed it from.  A plain
        name like "WGS 84 / UTM zone 11N" is not a description and
@@ -409,7 +409,7 @@ int rv_buffer_open(rv_app *a, const char *path, char *err, int errsz)
      *
        reset_workspace memsets the view and rv_app_open is the only other
        place that ever built one, so a buffer opened here had scale 0 and a
-       centre of 0,0 until something drew a frame.  Interactively something
+       center of 0,0 until something drew a frame.  Interactively something
        does, one frame later, and the buffer looks right -- which is why
        this survived: draw_frame sizes the framebuffer from the terminal
        and rv_view_resize follows it.

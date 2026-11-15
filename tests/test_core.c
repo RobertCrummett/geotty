@@ -1,7 +1,7 @@
 /* test_core.c -- unit tests for the parts that have to be right.
  *
  * Everything here runs without a terminal so it can be part of the build.
- * Interactive behaviour is checked by hand; the mathematics is checked here.
+ * Interactive behavior is checked by hand; the mathematics is checked here.
  */
 
 #include <math.h>
@@ -36,7 +36,7 @@
  * is the sign of the angle and which way a bearing runs.  Both are checked
  * against a direction somebody can picture rather than against the formula
  * restated -- restating the formula would pass whatever the code happens to
- * do, including the sign being backwards. */
+ * do, including the sign being backward. */
 static void test_frame(void)
 {
     rv_frame f;
@@ -61,14 +61,14 @@ static void test_frame(void)
     CHECK_NEAR(lx, 1000, 1e-9);
     CHECK_NEAR(ly, 500, 1e-9);
 
-    /* A quarter turn anticlockwise: local x now points along the file +y
-       axis.  A point a kilometre north of the origin is a kilometre along
+    /* A quarter turn counterclockwise: local x now points along the file +y
+       axis.  A point a kilometer north of the origin is a kilometer along
        local x and nowhere along local y. */
     rv_frame_set(&f, 500000, 7000000, 90.0);
     rv_frame_to_local(&f, 500000, 7001000, &lx, &ly);
     CHECK_NEAR(lx, 1000, 1e-6);
     CHECK_NEAR(ly, 0, 1e-6);
-    /* And a kilometre east is a kilometre back down local y. */
+    /* And a kilometer east is a kilometer back down local y. */
     rv_frame_to_local(&f, 501000, 7000000, &lx, &ly);
     CHECK_NEAR(lx, 0, 1e-6);
     CHECK_NEAR(ly, -1000, 1e-6);
@@ -98,14 +98,14 @@ static void test_frame(void)
     }
 
     /* The angle is wrapped, so -370 and 350 are one frame and the status
-       line says a number somebody recognises. */
+       line says a number somebody recognizes. */
     rv_frame_set(&f, 0, 0, 370.0);
     CHECK_NEAR(f.rot, 10.0, 1e-9);
     rv_frame_set(&f, 0, 0, -370.0);
     CHECK_NEAR(f.rot, -10.0, 1e-9);
     /* Those two are wrapped by the fmod alone.  Half a turn either way is
        what the two comparisons after it are for, and deleting them left
-       every check above green: 200 degrees clockwise is 160 anticlockwise,
+       every check above green: 200 degrees clockwise is 160 counterclockwise,
        and a status line that says 200 is saying the long way round. */
     rv_frame_set(&f, 0, 0, 200.0);
     CHECK_NEAR(f.rot, -160.0, 1e-9);
@@ -126,7 +126,7 @@ static void test_frame(void)
     /* A bearing is the other convention and runs the other way: grid north
        at 30 degrees is the frame turned 30 degrees clockwise.  Under it a
        point due grid north of the origin must come out east of file north,
-       which is the direction that is easy to get backwards. */
+       which is the direction that is easy to get backward. */
     rv_frame_set_bearing(&f, 0, 0, 30.0);
     CHECK_NEAR(f.rot, -30.0, 1e-9);
     rv_frame_to_file(&f, 0, 1000, &x, &y);
@@ -208,7 +208,7 @@ static void test_text_scrub(void)
     }
 
     /* C1 as UTF-8 spells it.  U+009B is CSI, and a terminal reading UTF-8
-       honours it; both bytes go, so the length does not change. */
+       honors it; both bytes go, so the length does not change. */
     strcpy(s, "a\xc2\x9b" "2Jb");
     rv_text_scrub(s, strlen(s));
     CHECK(strcmp(s, "a??2Jb") == 0);
@@ -417,15 +417,15 @@ static void test_contours(void)
     memset(&c, 0, sizeof c);
     c.base = 0.0;
     c.interval = 10.0;
-    /* Four pixels per sample, first sample centre at the first pixel
-       centre: the lattice the overlay marches, handed over by the caller
+    /* Four pixels per sample, first sample center at the first pixel
+       center: the lattice the overlay marches, handed over by the caller
        that knows the view.  Four rather than three so the crossings land
-       clear of the sample centres and an interpolated position can be
+       clear of the sample centers and an interpolated position can be
        told from a snapped one. */
     c.stepx = c.stepy = 4.0;
     c.ox = c.oy = 0.5;
 
-    /* Flat grey, so that a changed pixel is a drawn pixel. */
+    /* Flat gray, so that a changed pixel is a drawn pixel. */
     memset(img.rgb, 128, (size_t)W * H * 3);
     n = rv_draw_contours(&img, v, &c);
     CHECK(n == 7);
@@ -434,10 +434,10 @@ static void test_contours(void)
        is painted the whole way down.
      *
        The whole way, now.  This used to assert "nearly", because the
-       cells ran between sample centres and the strip beyond the last one
+       cells ran between sample centers and the strip beyond the last one
        belonged to no cell -- a margin half a sample wide all round, which
        somebody photographed at sixty-two to one where it is thirty pixels
-       of blank.  The lattice runs one cell further out than the centres
+       of blank.  The lattice runs one cell further out than the centers
        now, so the check is the stronger one it should always have been. */
     painted = 0;
     for (x = 0; x < W; x++) {
@@ -459,7 +459,7 @@ static void test_contours(void)
      * This is the whole of the change: the lattice is four pixels, so a
      * staircase would put every line on a multiple of four.  The level 10
      * falls a quarter of the way between the samples at 9 and 13, which
-     * is x = 9.5 -- not a multiple of four, and not the sample centre
+     * is x = 9.5 -- not a multiple of four, and not the sample center
      * either.  Checked to within a pixel, which is as much as a mark on a
      * pixel grid can carry. */
     {
@@ -468,7 +468,7 @@ static void test_contours(void)
         for (x = 8; x <= 11; x++)
             if (img.rgb[((size_t)4 * W + x) * 3] != 128) found = 1;
         CHECK(found);
-        /* And nothing at the sample centre two samples along, which is
+        /* And nothing at the sample center two samples along, which is
            where the old staircase drew it. */
         CHECK(img.rgb[((size_t)4 * W + 4) * 3] == 128);
     }
@@ -570,8 +570,8 @@ static void test_contours(void)
  * like contours.  Every check here is arranged so that exactly one of
  * those changes it.
  *
- * The field is written per pixel and read at sample centres, so the
- * lattice is stated rather than implied: step 8, first centre at 0.5, so
+ * The field is written per pixel and read at sample centers, so the
+ * lattice is stated rather than implied: step 8, first center at 0.5, so
  * samples are the pixels at 1, 9, 17, 25.
  */
 static void test_contour_geometry(void)
@@ -649,9 +649,9 @@ static void test_contour_geometry(void)
         /* Inside this one cell only, and clear of its edges.  The cell to
            its right has four good corners and a crossing of its own, and
            so do the cells that reach off the top and left of the image --
-           the lattice runs one cell further out than the sample centres
+           the lattice runs one cell further out than the sample centers
            so that contours meet the edge.  Counting either as a failure
-           here would be this check misreading its neighbours. */
+           here would be this check misreading its neighbors. */
         for (y = 2; y <= 7; y++)
             for (x = 2; x <= 7; x++)
                 if (img.rgb[((size_t)y * W + x) * 3] != 128) drawn = 1;
@@ -660,8 +660,8 @@ static void test_contour_geometry(void)
 
     /* --- a shared edge is drawn once, not twice ---
      *
-     * A mark blends towards the opposite of what is under it, so a pixel
-     * marked twice is further from grey than one marked once.  With a
+     * A mark blends toward the opposite of what is under it, so a pixel
+     * marked twice is further from gray than one marked once.  With a
      * level landing exactly on a sample value, both cells that meet at
      * that sample can claim it; the half-open range is what stops them.
      * The check is the pixel's own value, which only double-marking
@@ -715,9 +715,9 @@ static void test_contour_geometry(void)
         int drawn = 0;
 
         /* Around the corner where the level lands, which is the second
-           sample centre rather than the first.  It was the first, and the
+           sample center rather than the first.  It was the first, and the
            check stopped discriminating the moment the lattice grew a cell
-           beyond the centres: the edge cells paint over that corner
+           beyond the centers: the edge cells paint over that corner
            whether the degenerate segment is drawn or not, so the mutation
            that drops it came back uncaught.  Two samples in is far enough
            that only this cell can account for a mark. */
@@ -763,8 +763,8 @@ static void test_contour_geometry(void)
 
     /* --- a contour reaches the edge of the picture ---
      *
-     * The cells run between sample centres, so the half sample beyond the
-     * outermost centre belonged to no cell and was left blank: a margin
+     * The cells run between sample centers, so the half sample beyond the
+     * outermost center belonged to no cell and was left blank: a margin
      * all round, invisible at a distance and thirty pixels wide at
      * sixty-two to one.  Reported with a photograph, and worse on the
      * mosaic backends because their framebuffer is smaller and the same
@@ -853,7 +853,7 @@ static void test_grid(void)
     rv_image_resize(&img, 200, 100);
     memset(img.rgb, 128, 200u * 100u * 3u);
 
-    /* A metre a pixel, north up, origin somewhere round. */
+    /* A meter a pixel, north up, origin somewhere round. */
     rv_gt_identity(&gt);
     gt.a[0] = 500000; gt.a[1] = 1; gt.a[2] = 0;
     gt.a[3] = 7000000; gt.a[4] = 0; gt.a[5] = -1;
@@ -901,7 +901,7 @@ static void test_grid(void)
     CHECK(n > 0);
     CHECK(n >= unrotated);
 
-    /* dy defaults to dx, and is honoured when it is given. */
+    /* dy defaults to dx, and is honored when it is given. */
     rv_frame_none(&f);
     g.dx = 50.0; g.dy = 0.0;
     n = rv_draw_grid(&img, &v, &gt, &f, &g);
@@ -911,7 +911,7 @@ static void test_grid(void)
     rv_image_free(&img);
 }
 
-/* A grid label is not written where the colour bar is about to be drawn.
+/* A grid label is not written where the color bar is about to be drawn.
  *
    The bar is drawn after the grid and over it, and its own numbers sit in a
    text row under the ramp.  A northing label goes where its line crosses the
@@ -939,13 +939,13 @@ static void test_a_grid_label_yields_to_the_bar(void)
     rv_geotransform gt;
     rv_frame        f;
     rv_grid_opts    g;
-    uint8_t        *lines = NULL, *labelled = NULL;
+    uint8_t        *lines = NULL, *labeled = NULL;
     int             n, i, x, y, low = 0, high = 0;
     const int       W = 200, H = 100;
     int             R;
     size_t          bytes = (size_t)W * (size_t)H * 3u;
 
-    rv_test_group("a grid label yields to the colour bar");
+    rv_test_group("a grid label yields to the color bar");
 
     memset(&img, 0, sizeof img);
     rv_image_resize(&img, W, H);
@@ -967,8 +967,8 @@ static void test_a_grid_label_yields_to_the_bar(void)
     CHECK(R > 0 && R < H / 2);
 
     lines = (uint8_t *)malloc(bytes);
-    labelled = (uint8_t *)malloc(bytes);
-    if (!lines || !labelled) { CHECK(0); goto done; }
+    labeled = (uint8_t *)malloc(bytes);
+    if (!lines || !labeled) { CHECK(0); goto done; }
 
     memset(img.rgb, 128, bytes);
     g.label = 0;
@@ -979,7 +979,7 @@ static void test_a_grid_label_yields_to_the_bar(void)
     memset(img.rgb, 128, bytes);
     g.label = 1;
     CHECK(rv_draw_grid(&img, &v, &gt, &f, &g) == n);
-    memcpy(labelled, img.rgb, bytes);
+    memcpy(labeled, img.rgb, bytes);
 
     memset(img.rgb, 128, bytes);
     g.reserve_bottom = R;
@@ -995,7 +995,7 @@ static void test_a_grid_label_yields_to_the_bar(void)
             size_t at = ((size_t)y * (size_t)W + (size_t)x) * 3;
 
             if (y >= H - R)     { if (img.rgb[at] != lines[at])    low++;  }
-            else if (y < 60)    { if (img.rgb[at] != labelled[at]) high++; }
+            else if (y < 60)    { if (img.rgb[at] != labeled[at]) high++; }
         }
     CHECK(low == 0);
     CHECK(high == 0);
@@ -1006,14 +1006,14 @@ static void test_a_grid_label_yields_to_the_bar(void)
         for (x = 0; x < 40; x++) {
             size_t at = ((size_t)y * (size_t)W + (size_t)x) * 3;
 
-            if (labelled[at] != lines[at]) i++;
+            if (labeled[at] != lines[at]) i++;
         }
     CHECK(i > 0);
     for (i = 0, y = 0; y < 60; y++)
         for (x = 0; x < 40; x++) {
             size_t at = ((size_t)y * (size_t)W + (size_t)x) * 3;
 
-            if (labelled[at] != lines[at]) i++;
+            if (labeled[at] != lines[at]) i++;
         }
     CHECK(i > 0);
 
@@ -1054,7 +1054,7 @@ static void test_a_grid_label_yields_to_the_bar(void)
 
 done:
     free(lines);
-    free(labelled);
+    free(labeled);
     rv_image_free(&img);
 }
 
@@ -1075,7 +1075,7 @@ done:
    seventh figure and the equality never fired: the grid opened as one flat
    yellow blob on a purple ground, every real value crushed against the top
    of a range whose bottom was -3.4e38, and `:info` reported the nodata
-   correctly the whole time -- which is what made it look like a colour
+   correctly the whole time -- which is what made it look like a color
    problem rather than a reading one.
 
    The numbers below are the file's, taken from its bytes rather than
@@ -1188,7 +1188,7 @@ static void test_geo(void)
 
 /* Anything drawn over the picture must be legible over any picture.
  *
- * The scale bar and the colour bar's numbers were near-white and nothing
+ * The scale bar and the color bar's numbers were near-white and nothing
  * else, which is not faint over a light colormap on bright ground -- it is
  * absent.  Measured over a picture filled with the light end of gray, the
  * corner the scale bar occupies contained no dark pixel at all, and a
@@ -1198,7 +1198,7 @@ static void test_geo(void)
  * The check is that ink drawn over a light field leaves dark pixels behind
  * and ink over a dark field leaves light ones: two tones with an edge
  * between them, which is what makes a paper map readable over its own
- * colours. */
+ * colors. */
 static void test_overlay_text_is_legible_either_way(void)
 {
     static const uint8_t INK[3] = { 235, 235, 238 };
@@ -1244,7 +1244,7 @@ static void test_overlay_text_is_legible_either_way(void)
  *
  * The font is three pixels wide, so most letters are made of pixels that
  * touch only at a corner somewhere -- the 7 is two diagonal strokes and has
- * to be.  A pixel with no orthogonal neighbour at all is different: it is not
+ * to be.  A pixel with no orthogonal neighbor at all is different: it is not
  * part of a stroke, it is a speck.  The k had one, at the top of its arm, and
  * at the text scale the mosaic backends use it came out as a lone square
  * floating beside the letter, which reads as a fault in the picture rather
@@ -1259,12 +1259,12 @@ static void test_overlay_text_is_legible_either_way(void)
  * it.  A cell on the mosaic backends is two framebuffer pixels wide and three
  * tall, so an ink pixel can share its cell with anything up to one pixel
  * sideways and two up or down -- and a cell holding ink, plate and data is
- * three colours where two fit, which is a box that breaks open and a glyph
+ * three colors where two fit, which is a box that breaks open and a glyph
  * that alternates into a checkerboard.
  *
  * Stated as a property of the picture rather than of the split, because the
  * split is not what goes wrong: ink drawn straight onto the data with no
- * plate at all is two colours in a cell and comes out exactly.  It is simply
+ * plate at all is two colors in a cell and comes out exactly.  It is simply
  * unreadable.  Measured -- a mutation that shortened the plate to the height
  * of the bar, leaving the number sitting on the survey, was not noticed by
  * any of the checks that look at what the cells emit. */
@@ -1377,7 +1377,7 @@ static void test_view(void)
     rv_view_init(&v, 800, 600);
     v.cx = 100; v.cy = 50; v.scale = 2.0;
 
-    /* Screen centre maps to the view centre. */
+    /* Screen center maps to the view center. */
     rv_view_to_raster(&v, 400, 300, &rx, &ry);
     CHECK_NEAR(rx, 100, 1e-9);
     CHECK_NEAR(ry, 50, 1e-9);
@@ -1395,7 +1395,7 @@ static void test_view(void)
         CHECK_NEAR(sy, py, 1e-9);
     }
 
-    /* Fit covers the whole raster and centres it. */
+    /* Fit covers the whole raster and centers it. */
     rv_view_fit(&v, 8000, 3000);
     CHECK_NEAR(v.cx, 4000, 1e-9);
     CHECK_NEAR(v.cy, 1500, 1e-9);
@@ -1416,16 +1416,16 @@ static void test_view(void)
 
     /* And at the ends of the zoom range, which is where it did not.
      *
-       The scale was multiplied, the centre computed from the multiplied
-       scale, and the caller clamped afterwards -- so at either limit the
-       centre belonged to a scale the view did not keep, and the point under
+       The scale was multiplied, the center computed from the multiplied
+       scale, and the caller clamped afterward -- so at either limit the
+       center belonged to a scale the view did not keep, and the point under
        the cursor moved by the difference.  Every further click moved it
        again, in the same direction: at the deepest zoom the ground under one
        character cell walked steadily for as long as the wheel turned.
      *
        The random view stress in test_stress.c has asserted this property all
        along and could not see it.  It zooms and asks in the same breath and
-       clamps only afterwards, so nothing ever came between the two -- which
+       clamps only afterward, so nothing ever came between the two -- which
        is exactly the arrangement the bug needed.  The two scale checks below
        are what make this one different: without them a version that never
        clamps at all passes, because an unclamped zoom anchors perfectly. */
@@ -1468,7 +1468,7 @@ static void test_view(void)
         CHECK_NEAR(z.scale, smax, 1e-9);
     }
 
-    /* Panning by a screen delta moves the centre by delta * scale. */
+    /* Panning by a screen delta moves the center by delta * scale. */
     v.cx = 0; v.cy = 0; v.scale = 4.0;
     rv_view_pan_screen(&v, 10, -5);
     CHECK_NEAR(v.cx, 40, 1e-12);
@@ -1484,13 +1484,13 @@ static void test_view(void)
     v.scale = 1e9;  CHECK(rv_view_level(&v, 8) == 7);
     v.scale = 1e9;  CHECK(rv_view_level(&v, 1) == 0);
 
-    /* Clamping keeps the centre within reach of the data. */
+    /* Clamping keeps the center within reach of the data. */
     v.scale = 1.0; v.cx = 1e12; v.cy = -1e12;
     rv_view_clamp(&v, 1000, 1000);
     CHECK(v.cx <= 1000 + v.w * 0.5 + 1);
     CHECK(v.cy >= -(v.h * 0.5) - 1);
 
-    /* Resizing leaves the magnification and the centre alone: a bigger window
+    /* Resizing leaves the magnification and the center alone: a bigger window
        shows more data, it does not silently zoom. */
     rv_view_init(&v, 800, 600);
     v.cx = 100; v.cy = 50; v.scale = 2.0;
@@ -1708,7 +1708,7 @@ static void test_view(void)
 
    Both encoders are checked through the one decoder on purpose: the palette
    image has to come back as the *same picture*, so the comparison at the end
-   is against the same RGB the truecolour path is compared against. */
+   is against the same RGB the truecolor path is compared against. */
 static uint32_t crc32_ref(const uint8_t *p, size_t n)
 {
     uint32_t c = 0xffffffffu;
@@ -1731,7 +1731,7 @@ static int png_decode(const uint8_t *png, size_t n, uint8_t *rgb, int w, int h)
     static const uint8_t SIG[8] = { 137, 80, 78, 71, 13, 10, 26, 10 };
     const uint8_t *idat = NULL, *plte = NULL;
     size_t idat_len = 0, plte_len = 0, pos = 8;
-    int saw_end = 0, colour = -1, bpp;
+    int saw_end = 0, color = -1, bpp;
 
     if (n < 8 || memcmp(png, SIG, 8) != 0) return -1;
 
@@ -1748,7 +1748,7 @@ static int png_decode(const uint8_t *png, size_t n, uint8_t *rgb, int w, int h)
             if ((int)be32_at(data) != w || (int)be32_at(data + 4) != h) return -1;
             if (data[8] != 8) return -1;                 /* 8 bits either way */
             if (data[9] != 2 && data[9] != 3) return -1;  /* RGB or palette */
-            colour = data[9];
+            color = data[9];
             if (data[10] || data[11] || data[12]) return -1;
         } else if (memcmp(type, "PLTE", 4) == 0) {
             plte = data;
@@ -1763,13 +1763,13 @@ static int png_decode(const uint8_t *png, size_t n, uint8_t *rgb, int w, int h)
     }
     if (!saw_end || !idat || idat_len < 6) return -1;
     if (pos != n) return -1;
-    if (colour == 3) {
+    if (color == 3) {
         if (!plte || plte_len == 0 || plte_len % 3 != 0 || plte_len > 768)
             return -1;
     } else if (plte) {
-        return -1;                      /* a truecolour PNG has no palette */
+        return -1;                      /* a truecolor PNG has no palette */
     }
-    bpp = colour == 3 ? 1 : 3;
+    bpp = color == 3 ? 1 : 3;
 
     /* zlib header: deflate, and the two bytes must be a multiple of 31. */
     if ((idat[0] & 0x0f) != 8) return -1;
@@ -1810,7 +1810,7 @@ static int png_decode(const uint8_t *png, size_t n, uint8_t *rgb, int w, int h)
         for (int y = 0; y < h; y++) {
             const uint8_t *row = flat + (size_t)y * stride;
             if (row[0] != 0) { free(flat); return -1; }   /* filter: none */
-            if (colour == 2) {
+            if (color == 2) {
                 memcpy(rgb + (size_t)y * w * 3, row + 1, (size_t)w * 3);
             } else {
                 for (int x = 0; x < w; x++) {
@@ -1866,7 +1866,7 @@ static void test_png(void)
 
     /* The palette encoder: the same picture, a third of the bytes.
      *
-     * The pixels here are drawn from a table of 256 colours the way a real
+     * The pixels here are drawn from a table of 256 colors the way a real
      * frame is drawn from a colormap, so this is the case the encoder exists
      * for rather than a case invented to pass. */
     for (size_t si = 0; si < sizeof SIZES / sizeof SIZES[0]; si++) {
@@ -1896,7 +1896,7 @@ static void test_png(void)
         CHECK(b.len <= rv_png_paletted_size(w, h));
         CHECK(rv_png_paletted_size(w, h) - b.len <= 256 * 3);
 
-        /* Smaller than the truecolour form, once the picture is bigger than
+        /* Smaller than the truecolor form, once the picture is bigger than
            the table it carries: two bytes a pixel saved against a palette of
            at most 780 bytes, so a frame wins and a thumbnail does not. */
         if (npx > 512)
@@ -1910,11 +1910,11 @@ static void test_png(void)
         free(got);
     }
 
-    /* Too many colours: refused, and nothing appended -- the caller retries
+    /* Too many colors: refused, and nothing appended -- the caller retries
        with rv_png_encode into the same buffer, so a half-written header would
        corrupt the frame that follows it. */
     {
-        int w = 300, h = 4;                 /* 1200 pixels, 257 colours */
+        int w = 300, h = 4;                 /* 1200 pixels, 257 colors */
         size_t npx = (size_t)w * h;
         uint8_t *src = rv_xmalloc(npx * 3);
         rv_buf b;
@@ -1931,7 +1931,7 @@ static void test_png(void)
         CHECK(rv_png_encode_paletted(&b, src, w, h) == -1);
         CHECK(b.len == 6);
 
-        /* One colour fewer and it fits, which is what says the refusal above
+        /* One color fewer and it fits, which is what says the refusal above
            was the count and not the picture. */
         for (size_t i = 0; i < npx; i++) {
             unsigned c = (unsigned)(i % 256);
@@ -2489,17 +2489,17 @@ static void test_colormap(void)
     /* How far the bottom of each map is from the background it is drawn
        on, which matters only for a survey of readings.
      *
-       A grid fills the plane, so its darkest pixel sits among neighbours
-       and reads as data whatever colour it is.  Points and lines do not:
+       A grid fills the plane, so its darkest pixel sits among neighbors
+       and reads as data whatever color it is.  Points and lines do not:
        the background between them is "no reading here", and a reading the
-       same colour as it cannot be seen.  Measured on datalight.shp at
+       same color as it cannot be seen.  Measured on datalight.shp at
        900x900, twelve lines of twelve heights: under gray the coldest
-       line is drawn in exactly the background colour -- 391 background
+       line is drawn in exactly the background color -- 391 background
        pixels on a row against 388 for every other map, the difference
        being the three pixels of that line -- and under magma it is
        (0,0,4), four units of blue away.
 
-       Pinned rather than fixed, the way the caret's width is: the colour
+       Pinned rather than fixed, the way the caret's width is: the color
        is the value and nudging it would be a worse answer than the
        problem.  The manual says which maps do it and what to do instead.
        These assertions fail when somebody changes a ramp's bottom, which
@@ -2529,7 +2529,7 @@ static void test_colormap(void)
  *
  * Written out here rather than borrowed from the renderer because the
  * renderer does not need it: the maps are tables, and nothing in the program
- * ever converts a colour to Lab.  A test that reused the code under test
+ * ever converts a color to Lab.  A test that reused the code under test
  * would be checking that two copies of the same mistake agree.  These are the
  * textbook constants -- D65 white, the sRGB primaries, the CIE 1976
  * definition -- and they are what the claim about these maps is made in. */
@@ -2571,10 +2571,10 @@ static double lightness(const rv_colormap *cm, int i)
  * least, as a fraction of the average climb.
  *
  * Measured over eight entries rather than one because at one entry the
- * answer is about 8-bit rounding and not about the map: a greyscale moves a
+ * answer is about 8-bit rounding and not about the map: a grayscale moves a
  * single RGB unit per step and CIELAB is not linear in RGB near black, so
- * even a perfect map shows 100% variation between neighbouring steps.  Eight
- * entries is 3% of the map and well clear of the quantisation. */
+ * even a perfect map shows 100% variation between neighboring steps.  Eight
+ * entries is 3% of the map and well clear of the quantization. */
 static double lightness_spread(const rv_colormap *cm, int *reversals)
 {
     enum { W = 8 };
@@ -2599,7 +2599,7 @@ static double lightness_spread(const rv_colormap *cm, int *reversals)
 /* The property the CET maps exist to have, checked on the shipped tables.
  *
  * Not a spot check of a few entries: a table can be truncated, transposed or
- * wired to the wrong map and still have the right first and last colour.
+ * wired to the wrong map and still have the right first and last color.
  * What cannot survive any of those is the uniformity itself. */
 static void test_perceptual_maps(void)
 {
@@ -2626,7 +2626,7 @@ static void test_perceptual_maps(void)
                    LINEAR[k].name, spread, LINEAR[k].bound, rev);
         CHECK(spread <= LINEAR[k].bound);
         /* A linear map must never get darker on the way up.  A step that
-           goes backwards draws a boundary the data does not have. */
+           goes backward draws a boundary the data does not have. */
         CHECK(rev == 0);
     }
 
@@ -2645,7 +2645,7 @@ static void test_perceptual_maps(void)
 
     /* The diverging map is two ramps back to back, so lightness is meant to
        reverse exactly once -- at the middle, where zero is.  What must hold
-       is that the two ends are dark and the centre is light. */
+       is that the two ends are dark and the center is light. */
     cm = rv_colormap_by_name("cet-d1a");
     CHECK(cm != NULL);
     if (cm) {
@@ -2656,7 +2656,7 @@ static void test_perceptual_maps(void)
     /* ---- the ternary basis ---- */
 
     /* Every one of them starts at black: a channel reading its minimum must
-       contribute nothing, or the composite has a floor of colour that is not
+       contribute nothing, or the composite has a floor of color that is not
        in any of the three surveys. */
     for (i = 0; i < 3; i++) {
         cm = rv_colormap_ternary(i);
@@ -2667,7 +2667,7 @@ static void test_perceptual_maps(void)
     }
 
     /* The whole reason not to use red, green and blue.  The three basis
-       colours must arrive at nearly the same lightness, so that a unit of
+       colors must arrive at nearly the same lightness, so that a unit of
        one channel is worth a unit of another however they were assigned. */
     srgb_to_lab(rv_colormap_ternary(0)->rgb[255], lab_r);
     srgb_to_lab(rv_colormap_ternary(1)->rgb[255], lab_g);
@@ -2827,7 +2827,7 @@ static void test_input(void)
     /* A parameter of twenty digits.  No terminal sends one; a corrupt pipe
        can, and multiplying it up was the parser's only unchecked
        arithmetic on bytes the terminal feeds it -- signed overflow, which
-       the sanitiser build turns into a crash.  It must saturate and still
+       the sanitizer build turns into a crash.  It must saturate and still
        parse as a sequence: the event arrives, the number is merely large. */
     CHECK(next_of("\x1b[<0;99999999999999999999;5M", 28, &ev) &&
           ev.kind == RV_EV_MOUSE &&
@@ -2893,7 +2893,7 @@ static void test_input(void)
        WezTerm answered through ConPTY, copied from a run. */
     rv_input_init(&in);
     /* 39, not 41: the literal is 39 bytes and the two past it were a global
-       buffer overflow that only the address sanitiser saw. */
+       buffer overflow that only the address sanitizer saw. */
     rv_input_feed(&in, "\x1bP>|WezTerm 20240203-110809-5046fc22\x1b\\" "z", 39);
     CHECK(rv_input_next(&in, &ev) && ev.kind == RV_EV_NAME);
     CHECK(strcmp(ev.text, "WezTerm 20240203-110809-5046fc22") == 0);
@@ -3088,14 +3088,14 @@ static void test_render(void)
         CHECK(bad.rgb[1] == n.cmap->rgb[0][1]);
 
         /* Inverting reads the table from the other end, which is the whole
-           of what the option does: the bottom of the range takes the colour
+           of what the option does: the bottom of the range takes the color
            of the top.  Checked at the two ends rather than in the middle, so
            the check does not restate the interpolation it is checking. */
         n.invert = 1;
         n.vmin = 0.0;
         /* 128 rather than 100: 255/128 is exact in binary and 255/100 is
            not, so the top of the range lands on 254.99999999999997 and the
-           colour is the one next to the one meant.  A test that has to be
+           color is the one next to the one meant.  A test that has to be
            right about the last bit should choose numbers that have one. */
         n.vmax = 128.0;
         for (k = 0; k < 4; k++) vals[k] = 0.0f;
@@ -3106,7 +3106,7 @@ static void test_render(void)
         rv_render_from_values(&bad, vals, NULL, &n);
         CHECK(bad.rgb[0] == n.cmap->rgb[0][0]);
         CHECK(bad.rgb[2] == n.cmap->rgb[0][2]);
-        /* And the two ends are not the same colour, or none of the above
+        /* And the two ends are not the same color, or none of the above
            would mean anything. */
         CHECK(n.cmap->rgb[0][0] != n.cmap->rgb[RV_CMAP_SIZE - 1][0] ||
               n.cmap->rgb[0][2] != n.cmap->rgb[RV_CMAP_SIZE - 1][2]);
@@ -3122,13 +3122,13 @@ static void test_render(void)
 
 /* ----------------------------------------------------------------- suite */
 
-/* ---------------------------------------------------- colour depth */
+/* ---------------------------------------------------- color depth */
 
-/* Falling back from truecolour.
+/* Falling back from truecolor.
  *
  * A terminal that does not do twenty-four bit gets the nearest entry of the
  * palette it does have.  What matters is that the mapping is a mapping --
- * monotone in luminance, exact where the palette has the colour exactly --
+ * monotone in luminance, exact where the palette has the color exactly --
  * because a colormapped raster is a ramp and a ramp that jumps around is
  * worse than a coarse one.
  */
@@ -3138,7 +3138,7 @@ static void test_color_depth(void)
     uint8_t c[3];
     int i;
 
-    rv_test_group("colour depth");
+    rv_test_group("color depth");
 
     rv_term_set_colors(RV_COLOR_256);
 
@@ -3153,16 +3153,16 @@ static void test_color_depth(void)
                     c[0] = (uint8_t)L[r];
                     c[1] = (uint8_t)L[g];
                     c[2] = (uint8_t)L[b];
-                    /* A grey may legitimately prefer the finer grey ramp,
+                    /* A gray may legitimately prefer the finer gray ramp,
                        so only the off-diagonal is required to be exact. */
                     if (r == g && g == b) continue;
                     CHECK(rv_term_color_index(c) == want);
                 }
     }
 
-    /* Greys stay grey, stay close, and stay in order.
+    /* Grays stay gray, stay close, and stay in order.
      *
-       Not "they use the grey ramp": a grey that matches a cube level exactly
+       Not "they use the gray ramp": a gray that matches a cube level exactly
        is better served by the cube, and asserting the mechanism rather than
        the property is how a test ends up forbidding the right answer. */
     {
@@ -3175,20 +3175,20 @@ static void test_color_depth(void)
             idx = rv_term_color_index(c);
             rv_term_color_rgb(idx, got);
 
-            CHECK(got[0] == got[1] && got[1] == got[2]);   /* still grey */
+            CHECK(got[0] == got[1] && got[1] == got[2]);   /* still gray */
             e = (int)got[0] - i;
             if (e < 0) e = -e;
-            /* Nine, because that is the worst the palette allows: the grey
-               ramp stops at 238 and the next grey available is the cube's
+            /* Nine, because that is the worst the palette allows: the gray
+               ramp stops at 238 and the next gray available is the cube's
                white at 255, so a value in the middle of that gap is eight
                and a half away from anything.  A tighter bound would be a
                claim about a palette we do not control. */
             if (e > 9)
-                printf("  grey %d lands on %d\n", i, got[0]);
+                printf("  gray %d lands on %d\n", i, got[0]);
             CHECK(e <= 9);
 
             if ((int)got[0] < last) {
-                printf("  grey %d lands on %d after %d\n",
+                printf("  gray %d lands on %d after %d\n",
                        i, got[0], last);
                 monotone = 0;
             }
@@ -3197,7 +3197,7 @@ static void test_color_depth(void)
         CHECK(monotone == 1);
     }
 
-    /* Every colour maps somewhere in range, and near enough that a ramp is
+    /* Every color maps somewhere in range, and near enough that a ramp is
        still a ramp: the cube's spacing is 40 at its widest, so half of that
        is the worst a nearest-entry map can be off per channel. */
     {
@@ -3237,7 +3237,7 @@ static void test_color_depth(void)
         CHECK(worst <= 48);
     }
 
-    /* Sixteen colours: still in range, and black and white are exact. */
+    /* Sixteen colors: still in range, and black and white are exact. */
     rv_term_set_colors(RV_COLOR_16);
     c[0] = c[1] = c[2] = 0;
     CHECK(rv_term_color_index(c) == 0);
@@ -3306,9 +3306,9 @@ static void test_hillshade(void)
 
     rv_test_group("hillshade");
 
-    /* One metre a column east, one metre a row *south* -- the sign a
+    /* One meter a column east, one meter a row *south* -- the sign a
        north-up geotransform has, and the one thing here that is easy to get
-       backwards without the picture looking wrong. */
+       backward without the picture looking wrong. */
     L.azimuth = 315.0;
     L.altitude = 45.0;
     L.z = 1.0;
@@ -3327,13 +3327,13 @@ static void test_hillshade(void)
 
     /* --- a plane with a known gradient ------------------------------- */
 
-    /* Rising 3 per column: three per metre east, nothing north. */
+    /* Rising 3 per column: three per meter east, nothing north. */
     fill_plane(v, W, H, 100.0, 3.0, 0.0);
     CHECK(rv_hillshade_grad(v, W, H, 8, 6, &one, &L, &ge, &gn) == 1);
     CHECK_NEAR(ge, 3.0, 1e-9);
     CHECK_NEAR(gn, 0.0, 1e-9);
 
-    /* Rising 2 per row, and a row is a metre south, so it falls 2 a metre
+    /* Rising 2 per row, and a row is a meter south, so it falls 2 a meter
        north.  Reading this as +2 would light the picture from the wrong
        side. */
     fill_plane(v, W, H, 100.0, 0.0, 2.0);
@@ -3341,7 +3341,7 @@ static void test_hillshade(void)
     CHECK_NEAR(ge, 0.0, 1e-9);
     CHECK_NEAR(gn, -2.0, 1e-9);
 
-    /* The spacing is a distance, not a count: fifty-metre pixels make the
+    /* The spacing is a distance, not a count: fifty-meter pixels make the
        same numbers a fiftieth of the slope. */
     L.east_per_col = 50.0;
     L.north_per_row = -50.0;
@@ -3371,7 +3371,7 @@ static void test_hillshade(void)
 
     /* A 45-degree slope facing the light square-on, with the light at 45
        degrees, is fully lit -- the one geometry whose answer is exactly 1.
-       Facing north means falling one metre north per metre. */
+       Facing north means falling one meter north per meter. */
     L.altitude = 45.0;
     L.azimuth = 0.0;
     CHECK_NEAR(rv_hillshade(&L, 0.0, -1.0), 1.0, 1e-9);
@@ -3394,12 +3394,12 @@ static void test_hillshade(void)
        0, 1, or the sine of the altitude.
      *
        Every case above is one of those three, and all three survive the
-       normal not being normalised: on flat ground the length is 1 anyway,
+       normal not being normalized: on flat ground the length is 1 anyway,
        grazing is zero either way, and the square-on case comes out at 1.414
        and is clamped back to 1.  So the divide by sqrt(1 + gx^2 + gy^2)
        could be deleted and every check here still passed.
 
-       Half a metre north per metre, lit from due north at 45 degrees:
+       Half a meter north per meter, lit from due north at 45 degrees:
        (0.5 cos45 + cos45) / sqrt(1.25). */
     L.azimuth = 0.0;
     CHECK_NEAR(rv_hillshade(&L, 0.0, -0.5), 0.94868330, 1e-7);
@@ -3427,7 +3427,7 @@ static void test_hillshade(void)
     v[(size_t)6 * W + 8] = (float)NAN;
     CHECK(rv_hillshade_grad(v, W, H, 8, 6, &one, &L, &ge, &gn) == 0);
 
-    /* And its neighbour is differenced against what is really there.  On a
+    /* And its neighbor is differenced against what is really there.  On a
        plane the one-sided answer is the same number, so a wrong answer here
        is a wrong answer of any kind: a zero, a half, or the NaN leaking
        through. */
@@ -3456,7 +3456,7 @@ static void test_hillshade(void)
     CHECK_NEAR(ge, 3.0, 1e-9);
     CHECK(rv_hillshade_grad(v, W, H, W - 1, 6, &one, &L, &ge, &gn) == 1);
     CHECK_NEAR(ge, 3.0, 1e-9);
-    /* Both corners, where neither axis has two neighbours. */
+    /* Both corners, where neither axis has two neighbors. */
     CHECK(rv_hillshade_grad(v, W, H, 0, 0, &one, &L, &ge, &gn) == 1);
     CHECK_NEAR(ge, 3.0, 1e-9);
     CHECK_NEAR(gn, 2.0, 1e-9);
@@ -3469,7 +3469,7 @@ static void test_hillshade(void)
     for (y = 0; y < H; y++)
         for (x = 0; x < W; x++)
             CHECK_NEAR(sh[(size_t)y * W + x], sh[0], 1e-6);
-    /* And a sample wider than the whole raster still has one neighbour to
+    /* And a sample wider than the whole raster still has one neighbor to
        work with on each axis, so it still says "plane". */
     wide.ox = wide.oy = 0.0;
     wide.step_x = wide.step_y = 1.0 / 40.0;
@@ -3517,7 +3517,7 @@ static void test_hillshade(void)
         CHECK(img.rgb[0] == 200 && img.rgb[1] == 100 && img.rgb[2] == 50);
         CHECK(img.rgb[3] == 100 && img.rgb[4] == 50 && img.rgb[5] == 25);
         CHECK(img.rgb[6] == 0 && img.rgb[7] == 0 && img.rgb[8] == 0);
-        /* The pixel with no shade keeps the colour it was given, which is
+        /* The pixel with no shade keeps the color it was given, which is
            what leaves nodata, the background and a still-loading tile
            looking like themselves. */
         CHECK(img.rgb[9] == 200 && img.rgb[10] == 100 && img.rgb[11] == 50);
@@ -3527,7 +3527,7 @@ static void test_hillshade(void)
             img.rgb[i * 3 + 1] = 100;
             img.rgb[i * 3 + 2] = 50;
         }
-        rv_hillshade_grey(&img, sh);
+        rv_hillshade_gray(&img, sh);
         CHECK(img.rgb[0] == 255 && img.rgb[1] == 255 && img.rgb[2] == 255);
         CHECK(img.rgb[3] == 128 && img.rgb[4] == 128 && img.rgb[5] == 128);
         CHECK(img.rgb[6] == 0 && img.rgb[7] == 0 && img.rgb[8] == 0);
@@ -3539,7 +3539,7 @@ static void test_hillshade(void)
 
 /* What a ground unit is, per kind of file.
  *
- * The three answers are metres, converted metres and samples, and the
+ * The three answers are meters, converted meters and samples, and the
  * dangerous one is the middle: a degree is about 111 km, so an exaggeration
  * computed against degrees is out by five orders of magnitude -- and out by
  * different amounts east and north, which tilts the light rather than merely
@@ -3551,8 +3551,8 @@ static void test_hillshade(void)
    A sample is not a whole number of framebuffer pixels wide.  The gradient
    used to be differenced over a fixed integer number of pixels, rounded up
    from the zoom, and at 5.56 pixels to the sample that put the shade on a
-   lattice of 6 against the colours' 5.56: the two beat, and every sample
-   edge came out with a one-pixel rim of its neighbour's shade beside it.
+   lattice of 6 against the colors' 5.56: the two beat, and every sample
+   edge came out with a one-pixel rim of its neighbor's shade beside it.
    Over a whole frame that reads as a dark mesh laid on the picture --
    reported as "the hillshade does not overlap precisely with the underlying
    grid", which is exactly what it was.
@@ -3656,7 +3656,7 @@ static void test_the_shade_steps_where_the_data_steps(void)
     }
 
     /* And zoomed out, where a sample is smaller than a pixel and there is
-       no block to be constant on, the difference still has to be centred.
+       no block to be constant on, the difference still has to be centered.
      *
        A field symmetric about a column has no east gradient on that column.
        A backward difference says it has one, and half a pixel of shift is
@@ -3700,16 +3700,16 @@ static void test_hillshade_units(void)
     v.par = 1.0;
     L.azimuth = 315; L.altitude = 45; L.z = 1;
 
-    /* A projected grid: fifty-metre pixels, north-up. */
+    /* A projected grid: fifty-meter pixels, north-up. */
     gt.a[0] = 500000; gt.a[1] = 50; gt.a[2] = 0;
     gt.a[3] = 7000000; gt.a[4] = 0; gt.a[5] = -50;
     rv_hillshade_geometry(&L, &gt, "EPSG:32755", &v, 0, unit, sizeof unit);
     CHECK_NEAR(L.east_per_col, 50.0, 1e-9);
-    /* Negative: a row down is fifty metres *south*.  The sign is the whole
+    /* Negative: a row down is fifty meters *south*.  The sign is the whole
        difference between a light from the northwest and one from the
        southwest, and nothing in the picture would say which it was. */
     CHECK_NEAR(L.north_per_row, -50.0, 1e-9);
-    CHECK(strcmp(unit, "per metre") == 0);
+    CHECK(strcmp(unit, "per meter") == 0);
 
     /* The view's scale is part of the spacing: at 1:4 a framebuffer pixel
        covers four samples, so it is four times as far to the next one. */

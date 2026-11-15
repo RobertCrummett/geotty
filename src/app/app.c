@@ -46,7 +46,7 @@ static const char *const *cmap_names(int *n)
  * and it is their own text, so its length is theirs too: forty-eight
  * characters of it put "unknown colormap: ... -- try  (:h display)" at
  * eighty-seven columns with not one suggestion in it.  They typed it a
- * moment ago and will recognise the front of it. */
+ * moment ago and will recognize the front of it. */
 static const char *elide(char *buf, size_t sz, const char *s, size_t max)
 {
     if (max + 1 > sz) max = sz - 1;
@@ -281,7 +281,7 @@ const char *rv_kind_name(int kind)
 
 /* ------------------------------------------------------------- contrast */
 
-/* The colour range a dataset starts with, and what `A` goes back to.
+/* The color range a dataset starts with, and what `A` goes back to.
  *
  * A file that records its own range is believed.  Most do not -- only our own
  * writer stores one -- and the placeholder that used to stand in, zero to one,
@@ -304,9 +304,9 @@ static void set_full_range(rv_app *a)
             return;
         }
         /* One flat value.  Any range draws it equally well -- every sample
-           lands on the same colour whatever the ends are -- but the readout
+           lands on the same color whatever the ends are -- but the readout
            prints the range beside the value, and `= 42  [0,1]` reads as a
-           contradiction.  Centred on the value instead, so the two numbers
+           contradiction.  Centered on the value instead, so the two numbers
            agree about what is in the file. */
         a->vmin = lo - 0.5;
         a->vmax = lo + 0.5;
@@ -320,9 +320,9 @@ static void set_full_range(rv_app *a)
 /* Contrast from what is on screen, clipping a little off each end.
  *
  * Minimum to maximum is the obvious rule and the wrong one for real data: a
- * radiometric survey has spikes, edge artefacts and the occasional unflagged
+ * radiometric survey has spikes, edge artifacts and the occasional unflagged
  * value, and any one of them squeezes everything of interest into the middle
- * two colours of the ramp.  Two per cent off each end is what every GIS does
+ * two colors of the ramp.  Two per cent off each end is what every GIS does
  * by default.  The extremes are still one keystroke away, and `:auto 0 100`
  * asks for them explicitly. */
 static int cmp_float_asc(const void *x, const void *y)
@@ -334,7 +334,7 @@ static int cmp_float_asc(const void *x, const void *y)
 /* The contrast keys work on what is on screen; when what is on screen is a
    difference, that is the frame just composed rather than anything in a file.
    Symmetric about zero, because a signed quantity read through a diverging
-   ramp must put zero in the middle or the colours lie about the sign. */
+   ramp must put zero in the middle or the colors lie about the sign. */
 static int diff_range(rv_app *a, double plo, double phi)
 {
     enum { MAXS = 128 * 128 };
@@ -406,7 +406,7 @@ static void borrow_diff(rv_app *a)
 
 /* A contrast window with no width, which happens whenever everything measured
    is the same number -- a flat region, a masked survey, a single-valued grid.
-   Every sample lands on one colour whatever the ends are, so the picture is
+   Every sample lands on one color whatever the ends are, so the picture is
    the same; what is not the same is the readout, which would print `[42,42]`
    and say nothing about the data.  Widened so the two numbers describe
    something, and the caller says which value it was. */
@@ -449,7 +449,7 @@ static int visible_percentiles(rv_app *a, double plo, double phi,
  *
  * `a` means "stretch to the picture in front of me", and in this mode the
  * picture is three datasets.  Stretching the current one alone changed a
- * third of the colour and left the answer wrong in a way that reads as
+ * third of the color and left the answer wrong in a way that reads as
  * data: on the Eagle radiometrics, `ternary on | auto 2 98` draws a survey
  * that is blue and pink everywhere, because thorium and uranium are still
  * spread over their whole extent while potassium is not.  Every channel
@@ -489,7 +489,7 @@ static void ternary_auto(rv_app *a, double plo, double phi)
         /* And each channel remembers the percentiles it was stretched at,
            the way a band does.  Without this, `auto 5 95` composed the
            picture at five and ninety-five and a bare `a` on any channel
-           afterwards restretched that channel at two and ninety-eight --
+           afterward restretched that channel at two and ninety-eight --
            the same request twice giving two pictures, which is the fault
            :auto LO HI was fixed of once already. */
         d->clip_lo = plo;
@@ -596,7 +596,7 @@ static void scale_range(rv_app *a, double factor)
 
 /* Switches the position readout between the file's own coordinates and
    degrees.  Refuses rather than shows nonsense when the system is not one we
-   recognise: a wrong coordinate looks exactly like a right one. */
+   recognize: a wrong coordinate looks exactly like a right one. */
 static int set_readout(rv_app *a, int latlon)
 {
     if (latlon && a->proj.kind == RV_PROJ_NONE) return -1;
@@ -703,7 +703,7 @@ void init_slot(rv_app *a, int i)
     a->clip_hi = 98.0;
     /* Linear, and a table that says so.  The table is never read while the
        distribution is linear, but a slot whose table is all zeros is one
-       memcpy away from painting the whole picture the first colour of the
+       memcpy away from painting the whole picture the first color of the
        ramp, and the identity costs 256 bytes once per dataset. */
     a->dist = RV_DIST_LINEAR;
     rv_render_tf_identity(a->tf);
@@ -782,7 +782,7 @@ static int reload_slot(rv_app *a, int i)
  * for at most eight datasets is not measurable next to drawing.
  *
  * `:log` records every reload, because a picture that changed by itself is a
- * thing somebody will want to account for afterwards. */
+ * thing somebody will want to account for afterward. */
 void rv_app_check_files(rv_app *a)
 {
     int i;
@@ -866,7 +866,7 @@ static int switch_dataset(rv_app *a, int to)
     load_dataset(a);
     /* The difference dresses whichever pair is current, so a switch while
        it is on re-borrows for the new pair.  Without this, tab under a
-       difference recoloured the picture with the new dataset's own
+       difference recolored the picture with the new dataset's own
        colormap and kept the old pair's range. */
     if (a->diff) borrow_diff(a);
     relink(&a->view, from, a->raster);
@@ -876,7 +876,7 @@ static int switch_dataset(rv_app *a, int to)
          *
            The datasets topic says tab flips between surveys of the same
            place, and when they are not of the same place the flip moves
-           you: survey.rvr fitted whole is centred at 603600E 6895600N, and
+           you: survey.rvr fitted whole is centered at 603600E 6895600N, and
            switching to a survey that stops at 516000E lands 87 km away in
            a corner.  The message said "2/2  small.rvr" and nothing else,
            so the next thing read off the screen is a value from somewhere
@@ -940,7 +940,7 @@ static void sync_cell_size(rv_app *a)
     double pw, ph;
     /* Asked before anything moves, and for the same reason relayout_view
        asks it: a view that was framing the whole dataset should still be
-       framing the whole dataset afterwards.
+       framing the whole dataset afterward.
      *
      * This is not theoretical.  Under mintty the automatic choice lands on a
      * text backend -- the first terminal where it does, because WezTerm and
@@ -1075,7 +1075,7 @@ static int parse_double(const char *s, double *out)
     /* strtod reads "nan" and "inf" as happily as it reads a number, and
        every guard downstream is a comparison -- `hi <= lo` for :range,
        `phi <= plo` for :auto -- which is false for a NaN whichever way it
-       is asked.  So `:range nan nan` was taken, set the colour scale to a
+       is asked.  So `:range nan nan` was taken, set the color scale to a
        pair of NaNs, and was written into the session file to be taken
        again on the way back in.  `:range 0 inf` was taken the same way and
        mapped every sample to one end of the ramp.
@@ -1085,7 +1085,7 @@ static int parse_double(const char *s, double *out)
        rather than `v <= 0.0` -- a distinction the next command added would
        have to know about to get right.  Trailing text is still allowed:
        `:grid 500 200` reads its first number through here and its second
-       with sscanf afterwards.
+       with sscanf afterward.
      *
        The same rule the file path settled long ago and this one never
        caught up with: rv_raster_estimate_range skips a non-finite sample
@@ -1107,7 +1107,7 @@ static int parse_double(const char *s, double *out)
  *
  * Returns 0 when `rest` is a pair of corners and -1 when it is anything else
  * -- including "on" and "off", which the caller goes on to handle.  Degrees
- * are recognised the way :goto recognises them, by their hemisphere letters,
+ * are recognized the way :goto recognizes them, by their hemisphere letters,
  * so what the readout prints can be pasted back in. */
 static int corners_of(rv_app *a, const char *rest,
                       double *x0, double *y0, double *x1, double *y1)
@@ -1158,7 +1158,7 @@ static int corners_of(rv_app *a, const char *rest,
    sscanf reads "nan" and "inf" exactly as strtod does, so these three
    sites went round parse_double and its refusal.  `:frame rot nan` turned
    the local grid through an angle that is not one, and every coordinate
-   read off it afterwards was a NaN. */
+   read off it afterward was a NaN. */
 static int parse_pair(const char *s, double *x, double *y)
 {
     int got = sscanf(s, "%lf %lf", x, y);
@@ -1173,7 +1173,7 @@ static int parse_pair(const char *s, double *x, double *y)
    Reached two ways: `:h! WORD` asks for it outright, and `:h WORD` falls
    through to it when WORD is not the name of a topic.  That second path is
    the one that matters -- the reader has a word for what they want to do
-   and not the name this program filed it under, so "no help for colour"
+   and not the name this program filed it under, so "no help for color"
    was a dead end in front of a topic called `display` that is about
    nothing else. */
 static int help_search(rv_app *a, const char *word)
@@ -1226,7 +1226,7 @@ static int open_help(rv_app *a, const char *topic)
                 /* Not the name of a topic, so try it as a word before
                    giving up.  A reader who typed something this manual
                    does not file under that name has still said what they
-                   are after, and until this fell through, `:h colour` was
+                   are after, and until this fell through, `:h color` was
                    a dead end in front of a topic about nothing else.
                  *
                    Only the near miss is named.  Listing every topic ran
@@ -1424,14 +1424,14 @@ static void shade_status(rv_app *a)
         return;
     }
     /* Short because it has to fit the window it is read in.  This said
-       "blended into the colours ... z measured from what is on screen" and
+       "blended into the colors ... z measured from what is on screen" and
        assembled to 126 columns against a limit of 78 -- the format string is
        fifty characters and the three substitutions are the rest, which is
        why tools\msgcheck.py passed it every time: it measures the literal
        with the specifiers left in place and reports a lower bound.  The
        explanations moved to :h hillshade, which the line already names. */
     status(a, "hillshade %s, light %s at %.0f deg, z %s   (:h hillshade)",
-           a->shade == RV_SHADE_GREY ? "grey" : "blended",
+           a->shade == RV_SHADE_GRAY ? "gray" : "blended",
            compass_name(a->shade_az), a->shade_alt,
            a->shade_z > 0.0 ? "as told" : "measured");
 }
@@ -1441,7 +1441,7 @@ static void shade_status(rv_app *a)
  * The same reasoning as the contour interval next door: the number that
  * makes a readable grid depends on how far across the window is, which is
  * what the user has just changed by zooming.  Rounded to one, two or five
- * times a power of ten, because a grid every 637 metres is a grid nobody can
+ * times a power of ten, because a grid every 637 meters is a grid nobody can
  * count along. */
 static void grid_default(rv_app *a)
 {
@@ -1910,18 +1910,18 @@ static int cmd_hillshade(rv_app *a, const char *verb, const char *rest)
 
     if (strcmp(rest, "off") == 0)        a->shade = RV_SHADE_OFF;
     else if (strcmp(rest, "grey") == 0 ||
-             strcmp(rest, "gray") == 0)  a->shade = RV_SHADE_GREY;
+             strcmp(rest, "gray") == 0)  a->shade = RV_SHADE_GRAY;
     else if (strcmp(rest, "on") == 0)    a->shade = RV_SHADE_BLEND;
     else if (!*rest)
         /* The key spelled out: `s` cycles three states and the topic says
            the bare command is the same three, so it is.  It used to toggle
-           off and lit colour only, which made the manual a liar about the
+           off and lit color only, which made the manual a liar about the
            long form of exactly the key it points at. */
         a->shade = a->shade == RV_SHADE_OFF   ? RV_SHADE_BLEND
-                 : a->shade == RV_SHADE_BLEND ? RV_SHADE_GREY
+                 : a->shade == RV_SHADE_BLEND ? RV_SHADE_GRAY
                                               : RV_SHADE_OFF;
     else {
-        status(a, "hillshade on | off | grey | az DEG | alt DEG | z N");
+        status(a, "hillshade on | off | gray | az DEG | alt DEG | z N");
         return -1;
     }
     a->dirty = 1;
@@ -2443,7 +2443,7 @@ static int cmd_dataset(rv_app *a, const char *verb, const char *rest)
             a->ternary = 0;
             a->stack = 0;
             borrow_diff(a);
-            status(a, "difference: %s minus %s   (zero is the middle colour)",
+            status(a, "difference: %s minus %s   (zero is the middle color)",
                    a->ds[a->cur].raster->name,
                    a->ds[swipe_other(a)].raster->name);
         } else {
@@ -2560,10 +2560,10 @@ static int unknown_name(rv_app *a, const char *kind, const char *typed,
     return -1;
 }
 
-/* The colour scale: which ramp, and what range of values it spans.
-   Not every colour command -- :invert flips a ramp and :colors is
+/* The color scale: which ramp, and what range of values it spans.
+   Not every color command -- :invert flips a ramp and :colors is
    about the terminal rather than the data -- so this is the four that
-   decide what a colour means.
+   decide what a color means.
  *
    Returns 0 or -1 as rv_app_command does, and 1 for a verb that is
    none of these.  Contiguous and in its original order, so this
@@ -2674,13 +2674,13 @@ static int cmd_scale(rv_app *a, const char *verb, const char *rest)
         } else if (i == RV_DIST_LOG) {
             /* Three decades, which is the span of a radiometric count grid
                and about as far as a ramp can be bent before the top end
-               becomes one colour. */
+               becomes one color. */
             rv_render_tf_log(a->tf, 3.0);
         } else {
             /* From the frame, once, exactly as `a` stretches to what is
                visible and then stays.  Headless, before any frame has been
-               sized, there is nothing to equalise and saying so beats
-               drawing one flat colour. */
+               sized, there is nothing to equalize and saying so beats
+               drawing one flat color. */
             float *vals = NULL;
             int    n = a->img.w * a->img.h, ok = 0;
 
@@ -2695,7 +2695,7 @@ static int cmd_scale(rv_app *a, const char *verb, const char *rest)
                 /* Asked before any frame exists -- a session loading, or a
                    --cmd in an interactive start -- there is nothing to
                    measure *yet*, which is different from nothing to
-                   measure: honour it at the first frame instead of
+                   measure: honor it at the first frame instead of
                    quietly staying linear.  With a frame up and nothing
                    visible, refusing is still the honest answer. */
                 if (a->img.w * a->img.h == 0) {
@@ -2740,7 +2740,7 @@ static int cmd_scale(rv_app *a, const char *verb, const char *rest)
     return 1;
 }
 
-/* Where the view is: framed on the whole dataset, centred somewhere, or
+/* Where the view is: framed on the whole dataset, centered somewhere, or
    at a scale.  :pan and :normal are keys forwarded rather than a view
    set, and are further down.
  *
@@ -2755,7 +2755,7 @@ static int cmd_move(rv_app *a, const char *verb, const char *rest)
         double x, y, lon, lat;
         char *sp;
 
-        /* Degrees are recognised by their hemisphere letters, which is what
+        /* Degrees are recognized by their hemisphere letters, which is what
            the readout prints -- so a position read off one screen can be
            pasted into another without a second command for the purpose. */
         if (rv_proj_parse_lonlat(rest, &lon, &lat) == 0) {
@@ -3071,7 +3071,7 @@ static int cmd_select(rv_app *a, const char *verb, const char *rest)
         if (!sp) sp = strchr((char *)rest, ',');
         if (!sp || parse_double(rest, &px) != 0 ||
             parse_double(sp + 1, &py) != 0) {
-            status(a, "usage: probe centre   or   probe COL ROW");
+            status(a, "usage: probe center   or   probe COL ROW");
             return -1;
         }
         /* A raster position, put where the readout looks: the screen pixel
@@ -3105,9 +3105,9 @@ static int cmd_select(rv_app *a, const char *verb, const char *rest)
  *
  * A stack of datasets that do not overlap draws exactly one of them and
  * says nothing, which reads as the stack being broken rather than as the
- * two surveys being a thousand kilometres apart.  Measured rather than
+ * two surveys being a thousand kilometers apart.  Measured rather than
  * guessed at: the extents either intersect or they do not, and a CRS
- * that is absent or unrecognised cannot be consulted -- a raster with no
+ * that is absent or unrecognized cannot be consulted -- a raster with no
  * CRS at all is admitted into any buffer by design (:h buffers), and this
  * is what that decision costs when the grids turn out to be unrelated.
  *
@@ -3309,7 +3309,7 @@ static int cmd_picture(rv_app *a, const char *verb, const char *rest)
             }
         }
         if (want) {
-            /* Each channel keeps its own colour range: three counts of
+            /* Each channel keeps its own color range: three counts of
                different minerals in different units share no scale, and
                stretching them together would say potassium is scarce
                wherever thorium is plentiful.  Saving here is what makes the
@@ -3724,13 +3724,13 @@ static void use_backend(rv_app *a, rv_gfx *g)
  *
    :normal is the general case of a rule the whole command table follows --
    every key has a long form, and every long form presses the key.  One
-   behaviour with two spellings, a short one for the hands and a
+   behavior with two spellings, a short one for the hands and a
    self-describing one for a script or a reader, rather than two
    implementations that drift. */
 static int cmd_session(rv_app *a, const char *verb, const char *rest)
 {
     if (strcmp(verb, "quit") == 0) {
-        /* Quitting guards exactly what :w preserves: the serialised
+        /* Quitting guards exactly what :w preserves: the serialized
            session, in every buffer.  Changed since it was last written --
            or since startup, if it never was -- and :q asks for the ! that
            means "discard".  What the session file does not carry, this
@@ -3819,10 +3819,10 @@ static int cmd_session(rv_app *a, const char *verb, const char *rest)
         use_backend(a, g);
         /* A text backend cuts the character cell into a grid, and a cell
            that the grid does not divide has to be rounded -- so one row or
-           column of subpixels comes out a pixel short of its neighbours, in
+           column of subpixels comes out a pixel short of its neighbors, in
            every cell, at every zoom.  On the common 10x20 a sextant's thirds
            are 7/7/6 and the short band is fourteen per cent under its
-           neighbours; on a 9x21 it is the columns, 5/4, which is twenty.
+           neighbors; on a 9x21 it is the columns, 5/4, which is twenty.
          *
            Those sizes are measured, not derived.  Photographed in WezTerm at
            seven font sizes -- one row of each single-band glyph, the ink
@@ -3927,9 +3927,9 @@ static int cmd_session(rv_app *a, const char *verb, const char *rest)
         }
         rv_term_set_colors(i);
         a->dirty = 1;
-        /* Sixteen colours cannot hold a hue ramp: viridis collapses onto
-           four unrelated hues and the structure goes with it, while a grey
-           ramp lands on the four greys the terminal has and still reads.
+        /* Sixteen colors cannot hold a hue ramp: viridis collapses onto
+           four unrelated hues and the structure goes with it, while a gray
+           ramp lands on the four grays the terminal has and still reads.
            Measured by photograph, not assumed -- see docs/TESTING.md. */
         if (i == RV_COLOR_16 && strcmp(a->cmap->name, "gray") != 0)
             status(a, "colors 16 -- :cmap gray reads better than a hue ramp "
@@ -4128,14 +4128,16 @@ int rv_app_command(rv_app *a, const char *line)
         a->status[0] = 0;
     }
 
-    /* This manual is written in British English -- "how many colours to ask
-       the terminal for" -- and the command is spelled the American way,
-       because the option it mirrors is --colors.  So the spelling a reader
-       has just been reading is not the spelling that works, and `:colours`
-       answered "unknown command" to somebody typing the word off the screen
-       in front of them.
+    /* The British spelling of a command, taken as the command.
      *
-       Normalised before resolution rather than added to the command table:
+       The manual was written in British English until 15 November 2026 and
+       this was for the reader who typed `:colours` off the screen in front
+       of them and was told "unknown command".  The manual is American now
+       and agrees with the command, so the row is kept for the other reason
+       it was always true: half the people who use this spell it that way,
+       and session files written before the change may say it.
+     *
+       Normalized before resolution rather than added to the command table:
        an alias in that table would appear in the command list as though it
        were a second command, and would take a share of the abbreviation
        space that `:col` should hand to the real one.  A branch further down
@@ -4481,7 +4483,7 @@ static void region_enter(rv_app *a, int as_line)
 /* Moves the cursor, and brings the view with it when it would leave.
  *
  * A step is a fortieth of the window rather than a tenth: drawing a box round
- * a feature is finer work than travelling, and a count is there for when it
+ * a feature is finer work than traveling, and a count is there for when it
  * is not -- 20l crosses half the screen. */
 static void region_move(rv_app *a, double fx, double fy, int count)
 {
@@ -4512,7 +4514,7 @@ static void region_move(rv_app *a, double fx, double fy, int count)
  * Deliberately few.  The value of the mode is select-then-operate, and every
  * key that does something unrelated to the selection is a key that makes
  * leaving the mode feel necessary before doing anything else. */
-/* Look mode: the same four keys, working the colour scale.
+/* Look mode: the same four keys, working the color scale.
  *
  * hjkl are the best keys on the board and in the plain mode they pan, which
  * is right -- moving is what you do most.  But tuning a picture is what you
@@ -4540,7 +4542,7 @@ static int look_key(rv_app *a, int ch, int mods, int count)
     case 'j': for (i = 0; i < n; i++) shift_range(a, -0.1);       break;
     case 'k': for (i = 0; i < n; i++) shift_range(a,  0.1);       break;
     /* Shift-D, not d: d already draws the histogram, and the histogram is
-       exactly what somebody in this mode wants beside them while the colours
+       exactly what somebody in this mode wants beside them while the colors
        move.  Taking it here would have been a mode swallowing the one key it
        should have left alone. */
     case 'D': {
@@ -4720,7 +4722,7 @@ static void pan(rv_app *a, double fx, double fy, int count)
     after_move(a);
 }
 
-static void zoom_centre(rv_app *a, double factor, int count)
+static void zoom_center(rv_app *a, double factor, int count)
 {
     int n = count > 0 ? count : 1;
     double sx = a->probe_from_mouse ? a->probe_sx : a->view.w * 0.5;
@@ -4882,13 +4884,13 @@ static void handle_char(rv_app *a, int ch, int mods)
     case 'k': pan(a, 0, -PAN_STEP, count); break;
     case 'j': pan(a, 0,  PAN_STEP, count); break;
 
-    case '=': zoom_centre(a, 1.0 / ZOOM_STEP, count); break;
-    case '-': zoom_centre(a, ZOOM_STEP, count); break;
+    case '=': zoom_center(a, 1.0 / ZOOM_STEP, count); break;
+    case '-': zoom_center(a, ZOOM_STEP, count); break;
 
     case 'g': a->pending_op = 'g'; break;
     case 'G': set_jump(a); a->view.scale = 1.0; after_move(a); break;
     case 's':
-        /* Off, then lit colour, then the light alone.  Three states on one
+        /* Off, then lit color, then the light alone.  Three states on one
            key because they are three answers to one question -- "what does
            the surface look like" -- and the middle one is the one most
            sessions stop at.  A count sets the bearing instead: 45s lights it
@@ -4901,7 +4903,7 @@ static void handle_char(rv_app *a, int ch, int mods)
             break;
         }
         a->shade = a->shade == RV_SHADE_OFF   ? RV_SHADE_BLEND
-                 : a->shade == RV_SHADE_BLEND ? RV_SHADE_GREY
+                 : a->shade == RV_SHADE_BLEND ? RV_SHADE_GRAY
                                               : RV_SHADE_OFF;
         a->dirty = 1;
         shade_status(a);
@@ -4927,7 +4929,7 @@ static void handle_char(rv_app *a, int ch, int mods)
     case 'b':
         a->colorbar = !a->colorbar;
         a->dirty = 1;
-        status(a, a->colorbar ? "colour scale on" : "colour scale off");
+        status(a, a->colorbar ? "color scale on" : "color scale off");
         break;
     case 'B':
         /* The alternate buffer, vim's ctrl-^ by a reachable key: B flips
@@ -4948,7 +4950,7 @@ static void handle_char(rv_app *a, int ch, int mods)
     case 'd':
         a->hist = !a->hist;
         a->dirty = 1;
-        status(a, a->hist ? "distribution on; grey bars are being clipped"
+        status(a, a->hist ? "distribution on; gray bars are being clipped"
                           : "distribution off");
         break;
     case 'w':
@@ -5105,7 +5107,7 @@ static void enter_cmdline(rv_app *a)
  *
  * Shared by the path completer and the word completer because they were the
  * same twenty lines, with the same two traps waiting in them -- the count of
- * what did not fit, and the list that must be initialised because the loop
+ * what did not fit, and the list that must be initialized because the loop
  * can break on its first pass.  A second copy is a second place for those to
  * come back. */
 static void complete_offer(rv_app *a, char *at, const char *const *names,
@@ -5134,12 +5136,12 @@ static void complete_offer(rv_app *a, char *at, const char *const *names,
            middle, so a list that does not fit still says how much is
            missing.
          *
-           Initialised because the loop can break on its first pass: one name
+           Initialized because the loop can break on its first pass: one name
            too long for the room leaves nothing written, and the "+N more"
            after it would print whatever was on the stack -- into the status
            line, the --print messages ring and the log alike.  Two matches
-           and one long survey name is all it takes, and the sanitiser cannot
-           see it: an uninitialised read of stack is not out of bounds. */
+           and one long survey name is all it takes, and the sanitizer cannot
+           see it: an uninitialized read of stack is not out of bounds. */
         char list[96] = "";
         int  k = 0, shown = 0;
 
@@ -5856,9 +5858,9 @@ static void do_redo(rv_app *a) { undo_redo(a, 1); }
  * And only when the choice would actually change, so a terminal that answers
  * late and agrees says nothing.
  *
- * The colour depth is asked again for the same reason: the terminal naming
+ * The color depth is asked again for the same reason: the terminal naming
  * itself is the only evidence that crosses ssh, and it is the evidence that
- * tells mintty from an xterm that really is sixteen colours. */
+ * tells mintty from an xterm that really is sixteen colors. */
 static void late_capability(rv_app *a, const rv_input_event *ev)
 {
     const char *before = a->gfx->name, *want;
@@ -5871,7 +5873,7 @@ static void late_capability(rv_app *a, const rv_input_event *ev)
                a->caps.name);
         if (rv_term_colors_from_name(a->caps.name)) {
             a->dirty = 1;
-            rv_log("colors: truecolour, because the terminal says it is %s",
+            rv_log("colors: truecolor, because the terminal says it is %s",
                    a->caps.name);
         }
     } else {
@@ -5918,7 +5920,7 @@ static void dispatch_event(rv_app *a, const rv_input_event *ev)
            Claimed unconditionally rather than only when nothing else
            changed: `dirty` wins in the run loop, so a command that redrew
            the picture is unaffected by the claim, and a comparison to
-           detect that case was measured to change no behaviour at all.
+           detect that case was measured to change no behavior at all.
          *
            Where the row is not the status line's, the whole frame is: the
            manual writes its own footer there, and leaving the prompt with
@@ -6735,7 +6737,7 @@ int open_datasets(rv_app *a, const rv_app_config *cfg,
    foot of rv_app_open says why the two are told apart. */
 /* A composite asked for as an option, refused the way its command is.
  *
-   Returns non-zero when the option could not be honoured, with err set --
+   Returns non-zero when the option could not be honored, with err set --
    which rv_app_open turns into exit 1, the status the same refusal already
    had through --cmd.  "the line was fine and the work failed" is what that
    code means, and asking for a ternary image of one file is exactly that. */
@@ -6891,8 +6893,8 @@ int rv_app_open(rv_app *a, const rv_app_config *cfg, char *err, int errsz)
 
     if (open_datasets(a, cfg, err, errsz) != 0) goto fail;
 
-    /* Recognised or not, this is only ever used to translate a position for
-       the readout.  An unrecognised system is not an error: the file's own
+    /* Recognized or not, this is only ever used to translate a position for
+       the readout.  An unrecognized system is not an error: the file's own
        coordinates are still correct and still shown. */
     if (a->raster->has_proj) a->proj = a->raster->proj;
     else                     rv_proj_from_crs(&a->proj, a->raster->crs);
@@ -6946,7 +6948,7 @@ int rv_app_open(rv_app *a, const rv_app_config *cfg, char *err, int errsz)
     a->term.rows = rows;
     a->gfx->viewport(a->gfx, cols, rows - 1, &w, &h);
 
-    /* On by default: a colour picture of numbers with no scale beside it is
+    /* On by default: a color picture of numbers with no scale beside it is
        a picture, and this is meant to be data. */
     a->colorbar = 1;
     a->border = 1;                        /* see rv_app.border in app.h */
@@ -6973,7 +6975,7 @@ int rv_app_open(rv_app *a, const rv_app_config *cfg, char *err, int errsz)
     sync_cell_size(a);
     /* A file has square pixels whatever backend was configured, and the pixel
        shape has to be settled before any scale is chosen from it -- otherwise
-       an explicit --zoom would be quietly adjusted afterwards. */
+       an explicit --zoom would be quietly adjusted afterward. */
     if (cfg->render_to) rv_view_set_par(&a->view, 1.0);
     fit_view(a);
     /* Before the position, so that clamping sees the scale the caller asked
@@ -6983,7 +6985,7 @@ int rv_app_open(rv_app *a, const rv_app_config *cfg, char *err, int errsz)
         rv_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
         a->fb_cell_w = 0;               /* absolute; see :zoom */
         /* The same sentence :zoom says, for the same reason: a scale that was
-           not honoured is a different picture from the one asked for. */
+           not honored is a different picture from the one asked for. */
         if (a->view.scale != cfg->zoom)
             status(a, "zoom %g is out of range; using %g",
                    cfg->zoom, a->view.scale);
@@ -7055,7 +7057,7 @@ int rv_app_open(rv_app *a, const rv_app_config *cfg, char *err, int errsz)
 fail:
     /* Everything taken so far is given back.  The process is usually about to
        exit, but a test that opens a hundred bad files should not grow by a
-       hundred rasters, and the sanitiser build is the reason to be sure. */
+       hundred rasters, and the sanitizer build is the reason to be sure. */
     rv_app_close(a);
     return -1;
 
@@ -7065,7 +7067,7 @@ fail:
      * -- an unknown option, an unknown value" and 1 means "the command line
      * was fine and the work failed".  An unknown colormap is an unknown
      * value by that rule and by any other, and it was exiting 1 -- as were
-     * an unknown backend, an unknown colour depth and an unknown mode --
+     * an unknown backend, an unknown color depth and an unknown mode --
      * because all four are found after the application has been built and
      * everything from there was one status.  `--print nosuch`, which is the
      * same kind of mistake caught in the argument parser, exits 2.
@@ -7113,7 +7115,7 @@ static int terminal_draws_osc_images(const rv_app *a)
 
     if (a->caps.name[0]) {
         /* It named itself, so believe it and stop guessing -- including when
-           the name is one we do not recognise, which is a terminal that has
+           the name is one we do not recognize, which is a terminal that has
            told us it is not WezTerm rather than one we know nothing about. */
         return strncmp(a->caps.name, "WezTerm", 7) == 0 ||
                strncmp(a->caps.name, "iTerm2", 6) == 0;
@@ -7133,8 +7135,8 @@ static int terminal_draws_osc_images(const rv_app *a)
 
    Quadrants, not half-blocks, when it comes to characters.  Twice the pixels
    for the same cells, and measured at 158x43 cells they also cost less to
-   send -- 74 KB and 0.49 ms against 145 KB and 0.65 -- because quantising a
-   cell to two colours makes long runs where exact per-subpixel colour makes
+   send -- 74 KB and 0.49 ms against 145 KB and 0.65 -- because quantizing a
+   cell to two colors makes long runs where exact per-subpixel color makes
    none.  The risk that used to argue for half-blocks belongs to sextants: the
    quadrants are Block Elements from Unicode 1.0, and Windows Terminal draws
    them (and tofus every sextant) in a photograph taken for this. */
@@ -7340,16 +7342,16 @@ int rv_app_attach_terminal(rv_app *a, char *err, int errsz)
         rv_term_force_cell(&a->term, a->cfg_cell_w, a->cfg_cell_h);
     rv_term_probe(&a->term, &a->caps, 250);
 
-    /* The colour depth was decided from the environment before the terminal
+    /* The color depth was decided from the environment before the terminal
        was attached, because the first frame has to be drawn in some depth.
        Now the terminal has named itself, which is better evidence and the
        only evidence that crosses ssh -- so ask again.  This can only raise
        the depth, and never over --colors.
      *
-     * mintty is why: it is truecolour, hands a native program TERM=xterm
-     * and no COLORTERM, and was therefore drawn in sixteen colours. */
+     * mintty is why: it is truecolor, hands a native program TERM=xterm
+     * and no COLORTERM, and was therefore drawn in sixteen colors. */
     if (rv_term_colors_from_name(a->caps.name))
-        rv_log("colors: truecolour, because the terminal says it is %s "
+        rv_log("colors: truecolor, because the terminal says it is %s "
                "(TERM=%s said nothing)", a->caps.name,
                getenv("TERM") ? getenv("TERM") : "(unset)");
     if (!a->gfx_explicit) {
@@ -7357,7 +7359,7 @@ int rv_app_attach_terminal(rv_app *a, char *err, int errsz)
            Until this point it is quadrants, which draw everywhere.
          *
            On Windows every console program's output passes through ConPTY,
-           which forwards unrecognised OSC but drops unrecognised DCS --
+           which forward unrecognized OSC but drops unrecognized DCS --
            measured, not assumed: the same Sixel bytes draw nothing whether
            this program writes them or `type` does.  The iTerm2 protocol is
            OSC, and it draws.  Which of the two is available depends on the
@@ -7416,7 +7418,7 @@ int rv_app_attach_terminal(rv_app *a, char *err, int errsz)
     if (!a->caps.px_w) rv_term_query_pixel_size();
 
     /* The viewport is deliberately left alone here.  rv_app_open has already
-       fitted the dataset -- or centred it elsewhere, if --goto was given --
+       fitted the dataset -- or centered it elsewhere, if --goto was given --
        and draw_frame is what notices the size has changed.  It has to see the
        view as it was in order to tell whether the dataset was framed whole,
        and resizing it here would answer that question wrongly for it. */

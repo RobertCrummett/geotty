@@ -6,7 +6,7 @@ produces a plausible-looking line: the right kind of number, in the right
 units, near enough to the right place that only a comparison against the
 data can tell.
 
-The first is the behaviour this replaced, so a run of this file is also the
+The first is the behavior this replaced, so a run of this file is also the
 evidence that the replacement was worth making.
 """
 SOURCE = 'src/app/draw.c'
@@ -39,13 +39,13 @@ MUTATIONS = [
      '        double sx = a->probe_from_mouse ? a->probe_sx : 0.0;'),
 
     # And a guard that always takes the other side, which would satisfy
-    # the centre case and break every aimed one above it.
+    # the center case and break every aimed one above it.
     ('every readout answering for the far side',
      '        if (a->swipe && a->nds > 1 && sx >= swipe_column(a, pv.w)) {',
      '        if (a->swipe && a->nds > 1) {'),
 
     # The status line's rounding handed to a script.  This is the
-    # behaviour that was there until it was measured against real survey
+    # behavior that was there until it was measured against real survey
     # data: a magnetic reading of 48439.6641 came out of --print value as
     # 48439.7, and nothing said so because both are valid numbers.
     ('a script given the number the status line drew',
@@ -78,9 +78,9 @@ MUTATIONS = [
     }
 ''', ''),
 
-    # The sample's corner rather than its centre: half a cell out, in the
+    # The sample's corner rather than its center: half a cell out, in the
     # right direction, which is the error least likely to look wrong.
-    ('the coordinate names the sample corner, not its centre',
+    ('the coordinate names the sample corner, not its center',
      '        rx = ((double)lx + 0.5) * n;\n',
      '        rx = ((double)lx) * n;\n'),
 
@@ -97,7 +97,7 @@ MUTATIONS = [
 
     # The readout must resolve the sample exactly as the renderer does --
     # through rv_render_sample_at, nudge and all.  Doing the arithmetic
-    # locally with a bare floor is the behaviour that made a file differ
+    # locally with a bare floor is the behavior that made a file differ
     # from itself on 45% of readings, and it is one refactor away from
     # coming back.
     ('the readout resolves the sample its own way',

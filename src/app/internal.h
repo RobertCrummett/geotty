@@ -230,7 +230,7 @@ int help_is_live(const rv_app *a);
    in a sentence; a script asking for one number wants it undressed. */
 typedef struct {
     const rv_dataset *ds;     /* which dataset answered -- the swipe has two */
-    double rx, ry;            /* the centre of the sample that answered,
+    double rx, ry;            /* the center of the sample that answered,
                                  in its raster coordinates -- not where the
                                  cursor was inside that sample: see
                                  probe_readout for why the difference is

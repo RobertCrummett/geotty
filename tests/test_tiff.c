@@ -623,7 +623,7 @@ static size_t zlib_store(uint8_t *dst, const uint8_t *src, size_t n)
     return pos;
 }
 
-/* PackBits, applied forwards: runs of three or more identical bytes become
+/* PackBits, applied forward: runs of three or more identical bytes become
    a repeat, everything else becomes literals in chunks of 128.  That is what
    an encoder does and it is enough to exercise both halves of the decoder --
    which is the point, since a fixture made only of literals would leave the
@@ -659,7 +659,7 @@ static size_t packbits_encode(uint8_t *dst, const uint8_t *src, size_t n)
     return pos;
 }
 
-/* The floating point predictor, applied forwards: split each row into one
+/* The floating point predictor, applied forward: split each row into one
    plane per byte position, most significant first, then store byte
    differences. */
 static void predict3_row(uint8_t *row, int cols, int ss, int msb)
@@ -830,7 +830,7 @@ static int build_image(twriter *w, const img_opts *o)
 
     /* Tiles are encoded into a scratch buffer first, since a compressed one
        is not the size the directory guessed; the offsets and byte counts
-       written above are patched afterwards. */
+       written above are patched afterward. */
     raw = malloc(tile_bytes);
     packed = malloc(tile_bytes * 2 + 1024);
     toff = malloc((size_t)ntiles * sizeof *toff);
@@ -1071,7 +1071,7 @@ static void test_geotiff_one(const img_opts *o)
         double lo = 0, hi = 0;
         CHECK(r->width == IMG_W);
         /* The range has to be estimated: no TIFF records one.  Nodata must
-           stay out of it, or every such file opens as one flat colour. */
+           stay out of it, or every such file opens as one flat color. */
         CHECK(rv_raster_estimate_range(r, &lo, &hi) == 0);
         CHECK_NEAR(lo, 0.0, 1e-6);
         CHECK_NEAR(hi, img_value(IMG_W - 1, IMG_H - 1), 1e-6);
@@ -1128,7 +1128,7 @@ static void test_geotiff_raster(void)
  * This mutates a valid file at every part of its structure and requires only
  * that the reader survives: opening may succeed or fail, and reading may
  * return anything, but it may not crash, hang, or touch memory it does not
- * own.  Run under the address sanitiser, that last one is checked rather than
+ * own.  Run under the address sanitizer, that last one is checked rather than
  * hoped for. */
 static void test_geotiff_damaged(void)
 {
@@ -1544,7 +1544,7 @@ static void test_open_failures(void)
               NULL },
             { "sniff_exe.bin",  "MZ\x90\x00zzzz",        8, "Windows program",
               NULL },
-            /* Not recognised, and not text: the bytes themselves are the
+            /* Not recognized, and not text: the bytes themselves are the
                most useful thing left to say -- and the converter is still
                worth offering, because an unknown binary may well be a format
                gdal reads and this one does not. */

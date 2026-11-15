@@ -19,7 +19,7 @@
  *   places across the whole file.
  *
  *   Projected coordinates are large and paired.  A UTM easting and northing
- *   are both metres, both in the hundreds of thousands or millions, and both
+ *   are both meters, both in the hundreds of thousands or millions, and both
  *   spread across the survey.  A channel measured against one of them is not:
  *   50,000 nT against 600,000 m is a factor of twelve in magnitude, and total
  *   count against easting is a factor of a thousand.  So the pair is the two
@@ -814,12 +814,12 @@ rv_raster *rv_xyz_open(const char *path, char *err, int errsz)
      * Fortran-formatted numbers with .99999968E+38 where there is no
      * reading.  Every column of it parses, two of them were taken for x and
      * y, and rv opened it -- 1001x1001, "x=column 1 y=column 2
-     * (projected)", a pixel 1e+35 metres across and an extent running to
+     * (projected)", a pixel 1e+35 meters across and an extent running to
      * 1e+38.  A picture, a status line, exit 0, and every number in it
      * nonsense.  That is the worst answer this program can give; refusing
      * is the second worst and much better.
      *
-     * The bound is not a guess about the data.  A metre coordinate on this
+     * The bound is not a guess about the data.  A meter coordinate on this
      * planet does not exceed 1e7 in any projection anybody uses, a
      * geocentric one reaches 6.4e6, and a degree reaches 180.  1e12 is five
      * orders clear of the largest of those and twenty-six clear of the
@@ -854,12 +854,12 @@ rv_raster *rv_xyz_open(const char *path, char *err, int errsz)
     if (cl >= 0 && !runs_are_lines(col, nrow, cx, cy, cl)) cl = -1;
 
     /* Every column that is not a coordinate or the line number is a channel.
-       Including the line number would put a step function in the colour ramp
+       Including the line number would put a step function in the color ramp
        and waste a band on it. */
     nf = 0;
     for (i = 0; i < ncol; i++)
         if (i != cx && i != cy && i != cl) nf++;
-    if (nf < 1) nf = 1;                  /* position only: colour by nothing */
+    if (nf < 1) nf = 1;                  /* position only: color by nothing */
 
     {
         int64_t nfeat = 1, k;
@@ -891,7 +891,7 @@ rv_raster *rv_xyz_open(const char *path, char *err, int errsz)
             fi++;
         }
         /* Which channel to show first.  Not simply the first column left
-           over: a station or record number is a counter, and colouring a
+           over: a station or record number is a counter, and coloring a
            survey by its row index is a picture of nothing.  It stays
            available as a band -- it is in the file -- but it does not get to
            be the first thing anybody sees. */
@@ -906,7 +906,7 @@ rv_raster *rv_xyz_open(const char *path, char *err, int errsz)
 
         if (fi == 0) {
             /* Nothing but position.  One channel of zeroes, so the ramp has
-               something to map and the marks are drawn in one colour. */
+               something to map and the marks are drawn in one color. */
             snprintf(v->name[0], RV_VEC_NAMELEN, "position");
             for (k = 0; k < nrow; k++) v->val[k] = 0.0f;
         }

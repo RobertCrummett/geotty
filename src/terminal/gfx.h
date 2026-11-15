@@ -58,7 +58,7 @@ rv_gfx *rv_gfx_sextant_create(void);
 /* An image has to be emitted with the cursor visible.  Measured, not assumed:
    the identical byte sequence draws when the cursor is shown and is silently
    discarded when it is hidden, and re-showing the cursor immediately before
-   the image restores it.  Hiding it again straight afterwards is fine, so the
+   the image restores it.  Hiding it again straight afterward is fine, so the
    two below bracket every image a backend emits.
 
    This matters because the alternate screen is entered with the cursor hidden

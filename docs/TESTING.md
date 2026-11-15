@@ -1,7 +1,7 @@
 # Testing
 
     .\build.ps1 -Test            build and run everything
-    .\build.ps1 -Asan -Test      the same, under the address sanitiser
+    .\build.ps1 -Asan -Test      the same, under the address sanitizer
     .\build.ps1 -Gcc -Test       cross-check with a second compiler
 
 The suite runs in a couple of seconds and needs no terminal, so there is no
@@ -24,8 +24,8 @@ not.
     == tests (gcc)             263940 checks, 0 failures
     == the manual's examples   all 29 run (7 skipped)
     == exit statuses           35 checks
-    == the frame a terminal    400x300 palette, 247 colours
-    == a PNG read by zlib      400x300 truecolour, both checksums accepted
+    == the frame a terminal    400x300 palette, 247 colors
+    == a PNG read by zlib      400x300 truecolor, both checksums accepted
     == eleven encodings        one picture
 
     ok -- all 9 checks passed
@@ -40,7 +40,7 @@ to somebody who typed `check`.
 It runs nothing that needs a person: `termcheck`, `passthru` and
 `glyphcheck` are further down this file and are run by hand, because a
 photograph has to be looked at. `-Asan` builds and runs the suite under the
-address sanitiser and is opt-in for time rather than for availability; the
+address sanitizer and is opt-in for time rather than for availability; the
 gate finds the runtime beside the compiler.
 
 ## Breaking the thing a test names
@@ -57,7 +57,7 @@ A mutation file is plain Python assigning `SOURCE` to the file it mutates
 and `MUTATIONS` to a list of `(name, old, new)` triples, or
 `(name, old, new, why_it_survives)` for one that is *expected* to survive.
 `old` must appear exactly once in the source. The run restores the source
-afterwards, including when it is interrupted.
+afterward, including when it is interrupted.
 
 The pairing used to live only on the command line, and the `old` strings
 only in the mutation files -- so when the code under a mutation was renamed,
@@ -85,7 +85,7 @@ caught the first time each file was mutated:
 | `data/grd.c` | 8 | 8 | 8 |
 | `data/tilecache.c` | 5 | 3 | 3, and 2 that should survive |
 | `util/png.c` | 9 | 9 | 9 |
-| `util/inflate.c` | 13 | 5 | 12, and 1 the sanitiser catches |
+| `util/inflate.c` | 13 | 5 | 12, and 1 the sanitizer catches |
 
 The GeoTIFF reader was the worst of them and for two reasons that are worth
 naming, because they are the two ways a suite ends up not testing something:
@@ -112,7 +112,7 @@ now have a test that calls them directly.
 photograph to a number, because that is the only way to check a pixel
 backend. A text backend needs neither, and it took far too long to notice:
 its framebuffer *is* the cell grid, and everything that reaches the screen is
-decided by the two-colour split in `gfx_text.c`. So the same answer can be had
+decided by the two-color split in `gfx_text.c`. So the same answer can be had
 by running that split over the framebuffer `rvbench --png` already writes.
 
 `tools	extshot.py` does that, and with `-o` writes back the picture as the
@@ -129,7 +129,7 @@ because each looked like the answer.
   reach the level choice, which takes the finer axis.
 - **The framebuffer is not it.** Rendered at the sextant cell grid and looked
   at, it is smooth at every zoom tried.
-- **The two-colour split is not it, and this is the surprise.** The share of
+- **The two-color split is not it, and this is the surprise.** The share of
   cells whose solid-or-split decision differs from the cell beside them --
   the speckle that would make a smooth gradient look wrong -- peaks at nearly
   half of them, at a different zoom for each backend:
@@ -145,9 +145,9 @@ because each looked like the answer.
   channel; the picture either side of the flip is the same picture. Rendered
   back out through `-o`, the gradient is smooth. The peak moves with the
   backend because a cell's footprint does: ansi's is one framebuffer pixel
-  wide and needs more zoom before neighbouring subpixels differ at all.
-- **The overlays are not it.** Grid lines, their labels, the colour bar and
-  the scale bar all survive the 2x3 quantisation legibly, checked by looking.
+  wide and needs more zoom before neighboring subpixels differ at all.
+- **The overlays are not it.** Grid lines, their labels, the color bar and
+  the scale bar all survive the 2x3 quantization legibly, checked by looking.
 
 **What it is, measured.** The sextant backend is the one place rv mixes two
 Unicode blocks in a single grid. Sixty of its sixty-four patterns are Legacy
@@ -188,10 +188,10 @@ sextant for a vertical half, which is the whole reason the substitution exists.
 one.** The idea was to refuse to *produce* those two patterns — move one
 subpixel of the six into the other group, landing the cell inside the Legacy
 run at the cost of one subpixel taking the other of two already-similar
-colours — on the theory that it trades a possible half-cell shift for a
+colors — on the theory that it trades a possible half-cell shift for a
 definite one-sixth-cell notch.
 
-The colours are not already-similar. A cell takes a half block **because it
+The colors are not already-similar. A cell takes a half block **because it
 holds a vertical edge**, and a column is the only good way to draw one:
 
 | | squared error |
@@ -205,7 +205,7 @@ The worst case is exactly a black-and-white vertical edge — four subpixels in
 one group averaging to 64 and two in the other, which is `3·3·64² + 3·191²` =
 146,307 to the level. So the remedy costs several times the worst defect this
 encoder has ever actually had, on every cell it touches, to avoid a shift that
-is still unconfirmed. `test_two_colours_are_the_best_two` pins the number, so
+is still unconfirmed. `test_two_colors_are_the_best_two` pins the number, so
 a future attempt to "just avoid the half blocks" meets it before it meets a
 terminal.
 
@@ -233,7 +233,7 @@ it.
 tied to *particular* zoom values rather than merely visible at some: levels
 change at scale 1, 2, 4, 8, and a picture that jumped as the renderer switched
 between them would be zoom-specific in exactly the way the report describes.
-Swept finely across two boundaries, sextant, quantisation cost as the measure:
+Swept finely across two boundaries, sextant, quantization cost as the measure:
 
 | zoom | 1.90 | 1.95 | 1.99 | **2.00** | 2.01 | 2.05 | 3.95 | **4.00** | 4.05 |
 |---|---|---|---|---|---|---|---|---|---|
@@ -243,18 +243,18 @@ Swept finely across two boundaries, sextant, quantisation cost as the measure:
 Nothing happens at the crossing. The level changes and the picture does not.
 
 **And zooming round-trips exactly.** Ten in-and-out pairs, three paths — the
-keys about the centre, a count on the keys, the wheel about a fixed cell — over
-four backends: the scale comes back with **zero** relative drift and the centre
-with it. The wheel was the one worth suspecting, since it recomputes the centre
+keys about the center, a count on the keys, the wheel about a fixed cell — over
+four backends: the scale comes back with **zero** relative drift and the center
+with it. The wheel was the one worth suspecting, since it recomputes the center
 from the anchor at every step rather than scaling about a fixed point, and it
 is exact too. `1/sqrt(2)` and `sqrt(2)` are exact inverses in IEEE double at
 these magnitudes.
 
-**What the finer grid actually costs.** A mosaic cell carries two colours
-whatever its size, so more subpixels means more of them sharing a colour they
+**What the finer grid actually costs.** A mosaic cell carries two colors
+whatever its size, so more subpixels means more of them sharing a color they
 do not have. `textshot.py` now measures that: the mean difference, in levels
 per subpixel, between the framebuffer the renderer produced and the picture the
-terminal will show. Over `relief.rvr` at 80×25 cells, grey:
+terminal will show. Over `relief.rvr` at 80×25 cells, gray:
 
 | zoom | 0.5 | 1 | 2 | 4 | 8 | 16 | 24 |
 |---|---|---|---|---|---|---|---|
@@ -263,7 +263,7 @@ terminal will show. Over `relief.rvr` at 80×25 cells, grey:
 | sextant 2×3 | 0.38 | 0.53 | 0.61 | 0.91 | 1.54 | 2.17 | 2.01 |
 
 Both tables above were re-measured after `split_cell` was rewritten to take
-the best cut along the cell's own colour axis. The cost fell everywhere it
+the best cut along the cell's own color axis. The cost fell everywhere it
 was not already zero — sextant at zoom 16 from 2.29 to 2.17, at zoom 8 from
 1.64 to 1.54 — which is the improvement showing up in a measure taken for a
 different reason.
@@ -277,14 +277,14 @@ and it had never been written down.
 
 **Sextants cost about sixty per cent more than quadrants**, at every zoom, and
 the gap widens as the view zooms out. "Half again the detail" is half again the
-colour error too; it is a trade rather than an improvement, which is a better
+color error too; it is a trade rather than an improvement, which is a better
 way to describe it than the manual did.
 
 **And the trend is monotone.** It was measured looking for a resonance — a
 zoom at which the subcell grid beats against the raster sampling would show as
 a spike, and would have explained "at certain zoom levels" exactly. There is no
 spike. The cost simply rises as more raster detail is packed into each cell, so
-whatever is zoom-dependent about the report is not the quantiser.
+whatever is zoom-dependent about the report is not the quantizer.
 
 The measurement also found a flaw in the measuring tool: it ran the *mosaic*
 split over ansi's 1×2 cells, which is not what `half_draw` does. The two agree
@@ -296,7 +296,7 @@ the thing it checks is the failure mode this file exists to record.
 confirm.** A text backend cuts the character cell into a grid — 1×2 for ansi,
 2×2 for quadrant, 2×3 for sextant — and a cell the grid does not divide has to
 be rounded. One row or column of subpixels then comes out a pixel short of its
-neighbours, in every cell, at every zoom.
+neighbors, in every cell, at every zoom.
 
 | cell | ansi 1×2 | quadrant 2×2 | sextant 2×3 |
 |---|---|---|---|
@@ -308,7 +308,7 @@ neighbours, in every cell, at every zoom.
 | 12×24 | even | even | even |
 
 The middle band of a sextant on the common 10×20 is fourteen per cent short of
-its neighbours; the narrow column on a 9×21 is twenty.
+its neighbors; the narrow column on a 9×21 is twenty.
 
 Note that this is **not a property of one backend**. A 10×20 cell divides 2×2
 exactly and 2×3 not at all; a 9×21 is the other way round, and there quadrants
@@ -351,7 +351,7 @@ of what a decoder is for. `test_inflate_refuses_bad_stored_blocks` builds
 streams by hand instead, wrong in one respect at a time.
 
 Two of the eight were **assertions that could not fail**, of the kind this
-file already catalogues. The suite did check that a bad compression method
+file already catalogs. The suite did check that a bad compression method
 and a claimed preset dictionary are refused -- by flipping bits in bytes 0
 and 1 of a good stream. But those two bytes carry a check value that must be
 a multiple of 31, so flipping a bit in either breaks *that* as well, and the
@@ -367,12 +367,12 @@ test:
    of the **destination**, and that check comes first, so the input check
    could still be deleted.
 2. `LEN = 400`, which fits the destination and not the stream. Still nothing
-   -- from either the result or the address sanitiser. The stream lived in a
+   -- from either the result or the address sanitizer. The stream lived in a
    512-byte stack array, so reading past `b.len` was not reading past the
    allocation. A logical bound is invisible to a tool that watches
    allocations.
 3. The same stream copied into a `malloc(n)` of exactly its length. Now
-   removing the guard is a heap-buffer-overflow and the sanitiser says so.
+   removing the guard is a heap-buffer-overflow and the sanitizer says so.
 
 Even then it survives a plain run, and is written down as an expected
 survivor for that reason: reading past the stream produces garbage, the
@@ -386,8 +386,8 @@ that guard is tested; nothing else can see it.
 mutations, nine caught, first time. The framing bit on a stored deflate
 block, the length complement, the filter byte's contribution to the adler32,
 the two halves of the adler32 the wrong way round, a row written past its
-end, the palette written as truecolour, the CRC's final complement, the
-slice-by-eight tables indexed backwards, and the adler32 allowed to wrap --
+end, the palette written as truecolor, the CRC's final complement, the
+slice-by-eight tables indexed backward, and the adler32 allowed to wrap --
 all nine, between 4 and 28 failing checks each.
 
 It is worth saying why, because it is not luck. The PNG tests do not check
@@ -406,7 +406,7 @@ step of the chain that had never been checked against anything outside rv.
 
 Get it wrong — transpose the axes, number the mask bits from the far end,
 fill `px[]` down the columns while the glyph table reads along the rows — and
-every cell is drawn with its contents rearranged *inside* it. The colours are
+every cell is drawn with its contents rearranged *inside* it. The colors are
 right and they are in roughly the right places, so it still looks like data.
 It looks like data shifted up and over by part of a cell.
 
@@ -439,10 +439,10 @@ standard is only an oracle if it is *read from the standard*;
 
 #### A branch that is always true, and why it stays
 
-`mosaic_draw` skips emitting a background colour when the mask is all ones.
+`mosaic_draw` skips emitting a background color when the mask is all ones.
 It never is: `split_cell` cuts between 1 and n−1, so both groups always hold
 something, and a uniform cell takes the other path and comes out as a space
-on its own colour — white included. **No full block is ever emitted**, now
+on its own color — white included. **No full block is ever emitted**, now
 counted over every cell of the sweep rather than argued.
 
 The line stays. It is what keeps that invariant local to `split_cell` instead
@@ -470,7 +470,7 @@ not:
 Read the extremes. The bands alone, at a clean zoom, give 13–14 on a
 twenty-pixel cell: eight per cent, and easy to miss. The ratio alone, on a
 cell that divides, gives 8–16: a factor of two, and hard to miss. **Together
-on a twenty-pixel cell at 1.5 rows per sample they give 6–14** — neighbouring
+on a twenty-pixel cell at 1.5 rows per sample they give 6–14** — neighboring
 samples drawn at more than twice each other's height, in a pattern that
 repeats with the beat of the two grids.
 
@@ -550,7 +550,7 @@ crosses one after about thirteen samples. An 87-row picture gets two of them.
 `test_magnified_samples_are_drawn_evenly` requires every run to be
 `floor(1/step)` or `ceil(1/step)`. Here that is **2 or 3** — because `1/step`
 is 2.9999999999999996 rather than 3 — so a run of 2 is inside the allowance.
-The test was written to permit the honest alternation of nearest-neighbour
+The test was written to permit the honest alternation of nearest-neighbor
 magnification, and this hides inside it.
 
 The photographic checks did not catch it either until the window grew: at
@@ -627,10 +627,10 @@ Sextant, two cell widths:
 | 10 (even) | even, 5 | even, 10 | even, 15 | even, 20 | uneven |
 | 9 (odd) | **uneven, 4 and 5** | even, 9 | **uneven, 13 and 14** | even, 18 | uneven |
 
-Exactly the rule, and the top-left cell of that table is the artefact itself:
+Exactly the rule, and the top-left cell of that table is the artifact itself:
 at a 9-pixel cell and 1:1 the runs are **4 and 5 pixels**, which is the 5/4
 column split measured on glyphs long ago, now showing in a picture as
-neighbouring samples a fifth different in width.
+neighboring samples a fifth different in width.
 
 Note also that a 9-wide cell is *even* at 2:1 and 4:1. The uneven columns
 cancel whenever a sample covers a whole cell — 4+5 is 9 wherever the four and
@@ -687,14 +687,14 @@ photograph, and takes a couple of minutes.
 #### The tool caught itself on its first run
 
 Its first verdict called **sextant at 2:1 even**. It was counting run lengths
-per colour, and that picture's light runs were all 7 and its dark runs all 13
-— perfectly uniform within each colour, and samples of two different heights,
+per color, and that picture's light runs were all 7 and its dark runs all 13
+— perfectly uniform within each color, and samples of two different heights,
 which is precisely the defect being looked for.
 
-A sample is a run whatever colour it came out, so the count is over the union.
+A sample is a run whatever color it came out, so the count is over the union.
 Worth recording as the second time in this investigation that a measure was
 uniform along the axis it looked at and wrong along the one that mattered —
-the first being the readout probed at pixel centres.
+the first being the readout probed at pixel centers.
 
 ### The mouse-anchored zoom, photographed at last
 
@@ -718,7 +718,7 @@ an anchor must move it to `anchor + (old − anchor)·√2`.
 **Zooming on the feature leaves it exactly where it was.** Off-anchor the
 picture scales about the anchor to within six pixels, and six is the right
 size: the terminal reports the mouse in character cells, 10 wide and 20 tall
-here, so the anchor rv receives is quantised to the cell and half a cell
+here, so the anchor rv receives is quantized to the cell and half a cell
 scaled by √2 is 7 across and 14 down.
 
 #### Two measurements that had to be thrown away first
@@ -734,7 +734,7 @@ the numbers all along: the light area grew from 78,540 pixels to about
 were taken with that method and discarded.
 
 **And the first edge-walk found the wrong edge.** rv outlines where the data
-stops with a one-pixel white line, so the first colour change along a row is
+stops with a one-pixel white line, so the first color change along a row is
 the raster's own border and not the boundary inside it — the measurement came
 back x=129, which is the left margin. Taking the change nearest the middle of
 the data instead gives x=319, which is the corner.
@@ -765,9 +765,9 @@ The one reading that came back empty. At 1:1 in quadrant the vertical step is
 `N/2` = half a row per sample, so the view is *minified* down the screen even
 though 1:1 sounds like neither. The stripe raster alternates every sample, and
 sampling every second one of those returns the same parity every time — the
-pattern aliases to a flat colour and there is nothing to measure.
+pattern aliases to a flat color and there is nothing to measure.
 
-That is nearest neighbour behaving exactly as it must at the Nyquist limit,
+That is nearest neighbor behaving exactly as it must at the Nyquist limit,
 not a defect, and the measuring script says "flat, nothing to measure" rather
 than reporting a number from it. Worth recording because a picture that has
 lost a period-2 feature entirely looks like a broken renderer, and it is the
@@ -819,7 +819,7 @@ ratio table gives for that zoom.
 #### The trap that leaves behind
 
 Naming the even zoom once, when the backend is chosen, is not quite enough. A
-reader who zooms around afterwards can land on 3:1 — which on a 10×20 cell in
+reader who zooms around afterward can land on 3:1 — which on a 10×20 cell in
 sextant is whole, prints without a decimal point, and looks exactly as
 settled as 4:1, and is not even.
 
@@ -837,7 +837,7 @@ It clears the status line before each command, which is not incidental: a
 command that says nothing leaves the previous message standing, and the
 previous message there is the backend warning, which names the even zoom
 itself. Without the clear, the check would have read that and passed for the
-wrong reason — the same shape of mistake as probing at pixel centres, and the
+wrong reason — the same shape of mistake as probing at pixel centers, and the
 fifth of its kind in this file.
 
 #### The advice was wrong, and a photograph caught it
@@ -902,7 +902,7 @@ zoom, so they cannot be the whole of "looks funny at *certain zoom levels*".
 This is the part that is purely about the zoom, and it had not been measured
 either.
 
-Nearest-neighbour magnification gives each sample `floor(1/s)` or `ceil(1/s)`
+Nearest-neighbor magnification gives each sample `floor(1/s)` or `ceil(1/s)`
 pixels. That is checked elsewhere and it is correct. What nothing said is how
 *visible* the alternation is, and it varies enormously — swept over a ramp in
 sextant, run lengths along one row:
@@ -916,13 +916,13 @@ sextant, run lengths along one row:
 every run exactly equal, at 2, 4, 5 and 8. Between whole numbers there are
 two run lengths, always one apart, and the *relative* difference is what the
 eye sees: at 1.5 pixels per sample every other row is twice the thickness of
-its neighbour; at 3.33 it is a third thicker; at 8 it would be an eighth.
+its neighbor; at 3.33 it is a third thicker; at 8 it would be an eighth.
 
 So it is worst just magnified from 1:1 and fades as the zoom grows. That is
 "at certain zoom levels", it is specific to no backend, and unlike the band
 problem it has nothing to do with the font.
 
-It is not a defect. ROADMAP puts truthfulness first and nearest-neighbour is
+It is not a defect. ROADMAP puts truthfulness first and nearest-neighbor is
 what that means here; smoothing it away would draw values the data does not
 have. But the remedy is free: **zoom to a whole number of pixels per sample**
 — `:zoom 0.5`, `:zoom 0.25`, `:zoom 0.125` — and it is not there.
@@ -972,7 +972,7 @@ bands** — but that order is the terminal's choice and another may round the
 other way. The *sizes* are not a choice: twenty pixels cannot be three equal
 bands whoever draws it.
 
-At a 20-pixel cell the short band is **a seventh under** its neighbours, and
+At a 20-pixel cell the short band is **a seventh under** its neighbors, and
 that error repeats in every cell down the screen. rv renders on the assumption
 of equal thirds, so within each cell the picture is stretched and squeezed by
 up to a pixel, in a pattern with the period of the character grid. That is a
@@ -986,7 +986,7 @@ was still an inference.
 
 `mkraster --pattern stripes` writes a raster that alternates every row.
 Drawn at one sample per subpixel, each character cell gets three bands that
-differ from their neighbours, so a photograph of the terminal becomes a
+differ from their neighbors, so a photograph of the terminal becomes a
 measurement of where that terminal put the band boundaries. Nothing else in
 the generator alternates fast enough; the checker's period is sixty-four
 rows.
@@ -1126,37 +1126,37 @@ because a measurement tool that fails obscurely is a measurement that does
 not get taken — this one went untaken for three sittings, while the question
 it answers was the one actually being asked.
 
-### The corner squares: a colour that was in the picture and not in the data
+### The corner squares: a color that was in the picture and not in the data
 
 Reported from a real survey at 12:1 — *"little grid cells being drawn on the
 corners of larger grid cells"*, everything else fine. It is the plainest
 defect this investigation found and the plainest to state.
 
 A cell straddling the point where **four** samples meet holds three or four
-colours in its six subpixels. Two of them can be drawn. The encoder chose a
+colors in its six subpixels. Two of them can be drawn. The encoder chose a
 partition and represented each group by its **mean** — and the mean of a group
-holding two colours is a colour no subpixel has. At a corner that is always
-the case, so every such corner got a cell in a colour matching none of its
-four neighbours: a small square, one character cell across.
+holding two colors is a color no subpixel has. At a corner that is always
+the case, so every such corner got a cell in a color matching none of its
+four neighbors: a small square, one character cell across.
 
 Measured over a sweep of a ramp in quadrant and sextant at seven zooms:
 
 | | cells |
 |---|---|
-| holding three colours or more | 35,959 |
-| **emitting a colour the cell does not hold** | **16,304** |
+| holding three colors or more | 35,959 |
+| **emitting a color the cell does not hold** | **16,304** |
 
 ROADMAP's first principle is that the viewer "shows the data, not a plausible
-picture of the data". An averaged colour is exactly a plausible picture: it
+picture of the data". An averaged color is exactly a plausible picture: it
 says a reading was taken that was not.
 
 #### The fix made the encoder smaller
 
-If both colours must be ones the cell holds, then with six subpixels there
-are at most six distinct colours and so **at most fifteen pairs** — and trying
+If both colors must be ones the cell holds, then with six subpixels there
+are at most six distinct colors and so **at most fifteen pairs** — and trying
 all of them is smaller than being clever about it. `split_cell` went from 118
 lines to 55: the projection onto the axis through the two most distant
-colours, the insertion sort, the sweep of the n−1 cuts and the rule for
+colors, the insertion sort, the sweep of the n−1 cuts and the rule for
 picking a representative all went, replaced by two nested loops.
 
 It is also exactly optimal in the family that matters. The previous version
@@ -1166,14 +1166,14 @@ family — a lower bound the encoder should not want to reach.
 | | before | after |
 |---|---|---|
 | cells worse than the best available pair | — | **0 of 32,061** |
-| cells emitting a colour they do not hold | 16,304 | **0** |
+| cells emitting a color they do not hold | 16,304 | **0** |
 
 The oracle changed with it: `best_real_cost` searches every pair of the
-cell's own colours rather than every partition scored by group means.
+cell's own colors rather than every partition scored by group means.
 
 #### What it costs
 
-Quantisation error rises — a real colour is further from a group than that
+Quantization error rises — a real color is further from a group than that
 group's mean, by construction. On the same frame `textshot.py` reports a mean
 of 0.08 levels per subpixel against 0.03. That is the trade, and ROADMAP
 settles it: truthfulness first, and the error was never the thing anybody
@@ -1195,14 +1195,14 @@ encoder.
 #### One: a tie, broken by whichever pair came first
 
 An overlay is two tones — near-white ink at (235,235,238) and a dark halo at
-(20,20,24) — so that it reads over data of any colour. Data behind it almost
+(20,20,24) — so that it reads over data of any color. Data behind it almost
 always lies **between** the two. Keeping ink and data then costs exactly what
 keeping ink and halo costs, because either way the third tone is drawn as
 whichever of the two it is nearer.
 
 Measured on the cell that started it: white ink, three halo subpixels, two of
 the survey. Keeping ink and halo, and keeping ink and data, both cost 19,992.
-The search kept whichever it met first, so the halo was drawn in the colour of
+The search kept whichever it met first, so the halo was drawn in the color of
 the survey: the box around "5 km" broke open with data showing through it, and
 inside a glyph the tones alternated cell by cell into a checkerboard.
 
@@ -1219,7 +1219,7 @@ Real, and nowhere near enough.
 
 #### Minimax was tried and is measurably not the answer
 
-If least squares discards a lone outlying subpixel, minimising the **largest**
+If least squares discards a lone outlying subpixel, minimizing the **largest**
 subpixel error instead should keep it. Measured over 43,453 cells:
 
 | | total error | worst subpixel |
@@ -1228,8 +1228,8 @@ subpixel error instead should keep it. Measured over 43,453 cells:
 | minimax | 30,427,303 | 49,163 |
 
 It pays 14% more error everywhere to move the worst case by a sixth, and the
-worst case does not go away — because three colours far apart in one cell
-cannot be drawn in two, whatever is minimised. Rejected, and written down
+worst case does not go away — because three colors far apart in one cell
+cannot be drawn in two, whatever is minimized. Rejected, and written down
 because it is the obvious next idea.
 
 #### Two: the fix is geometric, not arithmetic
@@ -1237,7 +1237,7 @@ because it is the obvious next idea.
 A character cell is two framebuffer pixels wide and three tall, so an ink
 pixel can share its cell with anything up to one pixel sideways and two up or
 down. A halo one pixel deep does not cover that box, so a cell holding ink can
-also hold data — three colours where two fit, and the arithmetic that chooses
+also hold data — three colors where two fit, and the arithmetic that chooses
 which to keep does not know that two of them are an overlay.
 
 Cover the three-by-five box and the case cannot arise. `HALO_OFF` has fourteen
@@ -1255,8 +1255,8 @@ the middle of what reads as a box.
 | the line where the survey stops | 4 of 1,374 | **2 of 1,374** |
 
 The two that are left are one cell, and it is a real three-into-two: the edge
-of the data passes directly above the colour ramp, so six subpixels hold the
-line, the background beyond it and two colours of the ramp. Four tones, and no
+of the data passes directly above the color ramp, so six subpixels hold the
+line, the background beyond it and two colors of the ramp. Four tones, and no
 choice of two is right. Giving the ramp a plate of its own would answer it and
 is not worth doing for two cells in fourteen hundred.
 
@@ -1271,19 +1271,19 @@ backends use it is a lone two-by-two island beside the letter.
 It is the only glyph in the table with such a pixel; the full stop is the
 other and is one on purpose. `'k'` is now `{ 4, 5, 7, 5, 5 }` — the arm meets
 the stem through the crossbar — and a test renders every glyph and fails on
-any pixel with no orthogonal neighbour.
+any pixel with no orthogonal neighbor.
 
 #### The check had to be fixed before it could catch anything
 
 The first version of the sweep used only the plane-with-a-hole fixture, whose
 corner is background rather than data. An overlay over the background is two
-colours in a cell and cannot go wrong, so the plate was never exercised: a
+colors in a cell and cannot go wrong, so the plate was never exercised: a
 mutation that shortened it to the height of the bar, leaving the number
 sitting on the survey, was **not noticed at all**. The sweep now runs a second
 fixture that fills the frame.
 
 The second gap was subtler. Ink drawn straight onto data with no plate is two
-colours in a cell and comes out **exactly** — it is simply unreadable. No
+colors in a cell and comes out **exactly** — it is simply unreadable. No
 check that looks at what the cells emit can see that, so the property is
 stated where it belongs, on the picture: no ink pixel of the scale bar has a
 non-overlay pixel within one across or two up and down of it.
@@ -1294,8 +1294,8 @@ non-overlay pixel within one across or two up and down of it.
 The framebuffer is exact (below). The step after it was not.
 
 A terminal draws a character cell in one foreground and one background, so a
-2×3 cell's six subpixels have to become two colours and a shape. `split_cell`
-chose them with a heuristic: take the two most distant colours as seeds,
+2×3 cell's six subpixels have to become two colors and a shape. `split_cell`
+chose them with a heuristic: take the two most distant colors as seeds,
 assign every subpixel to the nearer, average each group — one pass of
 k-means with farthest-pair seeding. Nothing had ever asked whether that was
 the best split available, and with six subpixels the question is small enough
@@ -1316,10 +1316,10 @@ handful of cells that look shifted. That is what was reported.
 Iterating the assignment to a fixed point fixes **2 of the 51**. The seeding
 is the trap, not the number of passes.
 
-What works is noticing that the colours in a cell come from a colormap, so
+What works is noticing that the colors in a cell come from a colormap, so
 they lie near a curve rather than filling the cube, and the best partition of
 points strung along a curve is a cut across it. Project onto the axis through
-the two most distant colours, sort, and try the n−1 cuts: five candidates for
+the two most distant colors, sort, and try the n−1 cuts: five candidates for
 a sextant cell instead of the 2⁶ an exhaustive search needs. **It found the
 optimum on every one of the 7,218, the 51 included.**
 
@@ -1342,7 +1342,7 @@ running sums makes each candidate O(1), since squared error within a group is
 `Σ|px|² − |S|²/n` and the first term is common to every cut.
 
 That rewrite introduced a bug worth recording, because it looks right. The
-quantity to maximise is `|S₀|²/n₀ + |S₁|²/n₁`; multiplying through by
+quantity to maximize is `|S₀|²/n₀ + |S₁|²/n₁`; multiplying through by
 `n₀·n₁` clears the division — but that factor is **different for every
 candidate**, so scaling each by its own is not a comparison. It chose a worse
 cut than the heuristic it replaced, on 376 cells instead of none. Compared as
@@ -1352,12 +1352,12 @@ a fraction by cross-multiplication instead.
 
 Six mutations, and one survived: sorting by brightness instead of along the
 cell's own axis. Both orders are the same order on a **gray ramp**, which was
-the only thing the test drew. `turbo` and `coolwarm` turn corners in colour
+the only thing the test drew. `turbo` and `coolwarm` turn corners in color
 space, where two subpixels can be equally bright and nothing alike — sweeping
 those three colormaps catches it.
 
 This is now the third time in this file that a check was blind because its
-input made two answers coincide (the readout probed at pixel centres; the
+input made two answers coincide (the readout probed at pixel centers; the
 tile walk swept only even window widths). The pattern is worth naming:
 **when a test compares two definitions, the input has to be chosen where they
 disagree** — and that is not the same as choosing a lot of input.
@@ -1370,7 +1370,7 @@ candidate mechanisms had already been eliminated by measurement. Two more
 tests now close off rv's own arithmetic.
 
 A cell that looks shifted is a cell drawn a different width from its
-neighbours, and nearest-neighbour magnification permits exactly two run
+neighbors, and nearest-neighbor magnification permits exactly two run
 lengths — `floor(1/step)` and `ceil(1/step)` — and nothing else.
 `test_magnified_samples_are_drawn_evenly` measures every run in every row and
 column, across three text backends, six character-cell shapes and five
@@ -1380,7 +1380,7 @@ Evenness is not correctness, though, and the second test is the stronger one.
 `test_every_pixel_holds_the_sample_it_should` predicts the whole picture in
 closed form — on a ramp, screen pixel `(x, y)` must hold
 `2^L*(lx+ly) + 2^L - 1` for `lx = floor(x_origin + x*step)` — and checks it
-pixel by pixel over 1,584 views: magnified and minified, centred and panned
+pixel by pixel over 1,584 views: magnified and minified, centered and panned
 to every edge and corner, four window shapes, a cache too small to hold a
 view. **6,383,520 pixels, 3,519,784 of them on the raster, none wrong, none
 missing, and none drawn where the raster does not reach.**
@@ -1427,7 +1427,7 @@ Counting them settled a thing that reading them had not.
 | backward (`x--`) | a run ending one pixel inside the next tile, drawn from this one at the same offset — a whole tile's width out | deleting it draws **698** wrong pixels |
 | forward (`x++`) | a run ending early, which the caller simply resolves again | **1,088,420** tile-run resolves with it, **1,097,137** without — 0.8% |
 
-The backward walk is correctness. The forward walk is a 0.8% optimisation,
+The backward walk is correctness. The forward walk is a 0.8% optimization,
 and it is also why `ceil` in that function could be `floor` without any test
 noticing: the walk corrects the undershoot that `floor` would cause. Two
 mechanisms doing one job. Both are documented in place, and the forward walk
@@ -1441,7 +1441,7 @@ had compared its *position* against its own value.
 
 They disagreed. The value came from the sample the pixel drew; the position
 was wherever the mouse happened to be inside that pixel. Those are different
-places, and not by a rounding error: the renderer samples pixel centres, so
+places, and not by a rounding error: the renderer samples pixel centers, so
 the cursor sits up to half a pixel of ground away, and a sample boundary
 falls in between whenever the mouse is on the far side of one.
 
@@ -1460,7 +1460,7 @@ exact, the coordinate correct"; each half was exact on its own and the
 sentence they made together was wrong.
 
 **Fixed by letting the pixel decide both.** The position reported is now the
-centre of the sample whose value is shown. The cost is that it steps a cell
+center of the sample whose value is shown. The cost is that it steps a cell
 at a time rather than gliding with the mouse, which is the truthful picture:
 inside one cell there is one answer, and a position that keeps moving implies
 a resolution the data does not have.
@@ -1475,7 +1475,7 @@ it is why `test_readout_names_the_sample_it_drew` needs no tolerance at all:
 3840 pixels of an 80x48 window, every one exact.
 
 It also settled a thing that had only ever been assumed. Mapping a pixel's
-**centre** back through `rv_view_to_raster` reproduces the renderer's choice
+**center** back through `rv_view_to_raster` reproduces the renderer's choice
 of sample for all 3840, with nothing near enough to a boundary to need an
 excuse; mapping its **corner** is wrong for every pixel, by a half-pixel that
 looks exactly like a one-sample shift when zoomed out. The first version of
@@ -1485,13 +1485,13 @@ convention got established rather than guessed.
 #### The negative result: the probe point made the test blind
 
 The first version probed at `px + 0.5, py + 0.5`. It passed — and so did the
-mutation that put the old behaviour back, at nought failures out of nine
+mutation that put the old behavior back, at nought failures out of nine
 thousand.
 
-At the centre of a pixel the cursor's own position **is** the centre of the
+At the center of a pixel the cursor's own position **is** the center of the
 sample that pixel drew. The two definitions coincide exactly there, so a test
 that only ever probes there cannot see which one the code uses, no matter how
-many pixels it sweeps. Probing away from the centre — spread through the
+many pixels it sweeps. Probing away from the center — spread through the
 pixel by a rule with no relation to the sample grid, never landing on 0.5 —
 catches it at 9292.
 
@@ -1501,7 +1501,7 @@ chosen where the property holds for an unrelated reason. Coverage did not
 help; 3840 pixels were swept either way.
 
 `tools\mutations\readout.py` keeps it honest. Six mutations, all caught: the
-old behaviour, the corner instead of the centre in each axis, the level
+old behavior, the corner instead of the center in each axis, the level
 forgotten, and the value taken from the point rather than the pixel in each
 axis.
 
@@ -1530,7 +1530,7 @@ that was drawn in the cell under the cursor?
 
 `test_readout_matches_the_picture` asks it, over four backends, eight zoom
 steps and a grid of pixels, against `rv_render_values` — the renderer's own
-answer in the raster's units, so it compares two numbers and not two colours.
+answer in the raster's units, so it compares two numbers and not two colors.
 
 They agree everywhere except **one screen column per zoom step, out of
 eighty**, where they differ by exactly one sample at the level in use: +8 at
@@ -1575,9 +1575,9 @@ point where it was: a random view, a random factor, a random point, a
 thousand times a run. It never failed, and it was never able to.
 
 The check zooms and asks in the same breath, and clamps the scale only
-afterwards. The bug lived in the gap between those two: `rv_view_zoom_at`
-multiplied the scale, computed the centre from the multiplied scale, and left
-the caller to clamp — so at either end of the zoom range the centre belonged
+afterward. The bug lived in the gap between those two: `rv_view_zoom_at`
+multiplied the scale, computed the center from the multiplied scale, and left
+the caller to clamp — so at either end of the zoom range the center belonged
 to a scale the view did not keep, and the point under the cursor moved by the
 difference. Once per wheel click, in the same direction, for as long as the
 wheel turned. Nothing in the loop ever put a clamp between the zoom and the
@@ -1601,7 +1601,7 @@ Two things about it are worth keeping:
 
 What is still true after the fix: at the far zoom-out limit the point under
 the cursor moves once and then holds. That is `rv_view_clamp`, not
-`rv_view_clamp_scale` — holding the anchor there would need the view centre
+`rv_view_clamp_scale` — holding the anchor there would need the view center
 off the dataset, which panning deliberately forbids. Four mutations in
 `tools\mutations\zoom.py` cover the floor, the ceiling, and both wrong
 places to put the clamp.
@@ -1673,7 +1673,7 @@ distinguish anything:
   first guard changed nothing. It looks for the whole phrase now.
 - `CHECK(err[0] != 0)` — some error happened — cannot tell which error.
 
-### One seam, five bugs, and a sanitiser used as a clock
+### One seam, five bugs, and a sanitizer used as a clock
 
 `draw_frame` softens a moving view by rendering it into a half-size image, and
 puts the fine view straight back. For the length of that render `a->img` and
@@ -1690,11 +1690,11 @@ repeated:
 | the swipe readout | compared a view coordinate against an image column, and named the wrong survey from a quarter of the way across the window |
 | two tests | compared a coarse picture against a fine readout and reported it as a disagreement — 110 failures, twice |
 
-**The sanitiser found them by being slow, not by finding memory errors.**
+**The sanitizer found them by being slow, not by finding memory errors.**
 Nothing here was a memory fault. `-Asan` makes every frame slow enough to be
 softened, so a path that fires once a week fires every time. That is worth
 knowing as a technique: *if something looks right and fails intermittently,
-run the suite under the sanitiser before theorising about it.*
+run the suite under the sanitizer before theorizing about it.*
 
 **And the count was a false clue.** 110 failures, then 110 again, then 33,
 then clean. The repetition read as determinism and the variation as
@@ -1866,7 +1866,7 @@ the *content* and, with it, the backup's timestamp:
 
 Ninja compares those two numbers and correctly concludes there is nothing to
 do. So `build.ps1` printed `ok -> build/`, `rv.exe` stayed the mutant, and
-every run afterwards tested a binary that disagreed with the source in front
+every run afterward tested a binary that disagreed with the source in front
 of me. `exitcheck.ps1` failed, passed, then failed three times running, and
 the intermittency was the restore landing on either side of the build.
 
@@ -1878,7 +1878,7 @@ rebuild settled it in one command.
 The same family as the stale CMake cache in `build.ps1`: a build system
 answering correctly about the wrong inputs. And the same rule as everywhere
 else here — *before believing a disagreement, ask whether its size is the
-size of the error you are hypothesising.* A check that is flaky in a program
+size of the error you are hypothesizing.* A check that is flaky in a program
 with no threads and no clock in that path is not flaky.
 
 ### The two backends that draw the pixels, and had no mutations
@@ -1902,22 +1902,22 @@ name that sends the reader to the wrong function.
 
 **A palette-overflow case that never overflowed the palette.** The image was
 `i*7`, `i*13`, `i*29` truncated to bytes. Every one of those has period 256
-in `i`, so pixels `i` and `i+256` are the same colour: 1,536 pixels, exactly
+in `i`, so pixels `i` and `i+256` are the same color: 1,536 pixels, exactly
 **256** distinct, against a `MAXCOL` of exactly 256. It fitted. The reduction
 the case existed to exercise never ran once — and it would not have mattered
 if it had, because the case decoded the result and never compared it with
-anything. An encoder that quantised every pixel to one colour passed.
+anything. An encoder that quantized every pixel to one color passed.
 
 Both halves are fixed. The image now puts the high byte of `i` in the green
 channel, so all 1,536 pixels differ and the fallback has to happen; the
 result is checked three ways, because a tolerance alone passes a flat frame
-and a colour count alone passes noise. The worst channel error went from
+and a color count alone passes noise. The worst channel error went from
 **1** (the reduction not running) to **25** (the reduction running), against
 a bound of 32.
 
 **A field the decoder skipped.** Sixel's raster attributes — `Pan;Pad;Ph;Pv`
 — carry the width and height a terminal sizes the picture by. The decoder
-walked past them to the first colour, so emitting them as height-then-width
+walked past them to the first color, so emitting them as height-then-width
 round-tripped perfectly: everything after that point is positional, and the
 decoder had been told the size by its caller. That mutation survived the
 whole suite. The decoder reads them now and checks them against what the
@@ -1957,7 +1957,7 @@ fails, but by walking `s->idx` past its end, so the suite reported an access
 violation instead of a wrong picture. `bands = h / 6` drops the last partial
 band, which is the fault the mutation names. **A mutation should make the
 suite say no for the reason it claims to be testing**; one that crashes has
-proved the sanitiser works and nothing about the check.
+proved the sanitizer works and nothing about the check.
 
 ### The suite writes 126 MB to stdout, and always has
 
@@ -1981,7 +1981,7 @@ path they are there to exercise, and the honest fix is a flush the tests can
 redirect, which is a change to `term.c` for a cosmetic problem. Written down
 because the next person to run the suite directly will think something broke.
 
-### Testing a command whose whole job is a judgement call
+### Testing a command whose whole job is a judgment call
 
 `:swapxy` reads a survey's two coordinate columns the other way round. It
 exists because a delimited file with no header, whose coordinate columns both
@@ -2237,14 +2237,14 @@ somebody looked at and found clean read the same way in silence.
 is that a switch speaks when it has something to say that the picture does
 not: `grid on, every 200` names a spacing the user did not type,
 `hillshade` names the light and the exaggeration it measured, `ternary`
-says which file got which colour. The four silent ones add nothing a glance
+says which file got which color. The four silent ones add nothing a glance
 would not give. It is not written in the manual and it holds in every case
 tried, which is the most that can be said for it today.
 
 **The three spreads on a signed field.** `data/examples/eagle/grids_ermapper/
 eagle_residualmag.ers`, magnetic residual from -703 to 1072 nT, stretched
 2-98 and drawn through `linear`, `equal` and `log`. All three differ from
-each other, all three are legible, and each colour bar is drawn through its
+each other, all three are legible, and each color bar is drawn through its
 own transfer function — the equal-area bar is not the ramp, which is the
 promise `rv_render_colorbar` makes in a comment and the one that is easiest
 to break by accident. `log` on a field that crosses zero is a presentation
@@ -2279,7 +2279,7 @@ its status line.
     Abitibi ... mag_res_mask.GRD  LCC 2SP, GRS80         797.5 m    800 m
 
 Every one is inside one to two cells, which is what the readout promises:
-`:h inspect` says the position given is the centre of the cell whose value
+`:h inspect` says the position given is the center of the cell whose value
 is shown. The Eagle case reproduces `cs2cs` exactly -- 64.59103, -142.22154
 -- which is the same figure `docs/CRS.md` checked independently.
 
@@ -2299,7 +2299,7 @@ check that rv agrees with itself.
 Two ellipsoids and two projection families, then: Clarke 1866 as well as
 GRS80/WGS84, and the conic as well as the transverse cylinder. Nothing was
 found wrong. What is *not* established: the oblique Mercators, Krovak, the
-polar aspects, and every datum shift -- rv recognises far more systems than
+polar aspects, and every datum shift -- rv recognizes far more systems than
 this compared, and five files is not a survey of them.
 
 ### The mouse, swept and found sound
@@ -2309,11 +2309,11 @@ drive it here, since `tools\shot.ps1` moves the real cursor and raising the
 window has failed on this machine. Every promise in `:h mouse` holds on
 `eagle_residualmag.ers`:
 
-- the readout follows the pointer, and `x` puts it back on the centre --
+- the readout follows the pointer, and `x` puts it back on the center --
   byte-identical status to a run with no mouse at all;
-- the wheel zooms about the pointer and `=` about the centre, which is the
+- the wheel zooms about the pointer and `=` about the center, which is the
   one difference the topic calls out. After a wheel at cell (20, 10) the
-  ground under that cell moved by less than a pixel; after `=` the centre
+  ground under that cell moved by less than a pixel; after `=` the center
   held instead;
 - a drag pans, is **one** undo step however many reports it spans, and `u`
   restores the frame byte-identically.
@@ -2343,7 +2343,7 @@ drop, do not count lines.
 
 It happened again in the projection check above and was caught by the
 numbers being absurd. The first run asked `--cmd "crs latlon|goto X Y"`,
-which sets the readout to degrees and *then* hands `goto` a pair of metres
+which sets the readout to degrees and *then* hands `goto` a pair of meters
 to read as degrees; every position was clamped to the nearest edge and the
 five files came out 500 m to 7 km from where the arithmetic said. The
 projection was never in question. Order the commands the way a person would
@@ -2382,7 +2382,7 @@ different question being answered.
   leaves dark pixels and ink over a dark field leaves light ones, and that the
   plain un-haloed form still leaves nothing over white, which is what the
   haloed one exists to fix
-- that no glyph in the font has a pixel with no orthogonal neighbour, the full
+- that no glyph in the font has a pixel with no orthogonal neighbor, the full
   stop excepted, because at the text scale a mosaic backend uses such a pixel
   is a lone island that reads as a fault in the picture
 - that no ink pixel of the scale bar has a non-overlay pixel within one across
@@ -2396,7 +2396,7 @@ through the real parser into the real handlers:
 
 - every keybinding, count prefixes, and that fast motions are exactly five
   times normal ones
-- zoom is centred and `+`/`-` are exact inverses
+- zoom is centered and `+`/`-` are exact inverses
 - pan and zoom limits, so the view cannot be lost
 - colormap cycling in both directions, contrast narrowing, widening, shifting
 - marks remembering position *and* zoom
@@ -2414,11 +2414,11 @@ through the real parser into the real handlers:
   six-row bands, encoded and then decoded again by a decoder written against
   the format rather than against our encoder, every channel compared within
   the one step of 100 levels the format can represent; plus an image with more
-  distinct colours than the palette holds, which must fall back to a coarser
+  distinct colors than the palette holds, which must fall back to a coarser
   grid rather than fail or truncate
-- that a cell's two colours are the best two: over three colormaps, two
+- that a cell's two colors are the best two: over three colormaps, two
   mosaic backends and seven zooms, every split checked against an exhaustive
-  search of the cell's own colours, and that neither emitted colour is one the
+  search of the cell's own colors, and that neither emitted color is one the
   cell does not hold
 - that an overlay survives the split: over two fixtures, two colormaps, two
   mosaic backends and seven zooms, how far each overlay tone is drawn from
@@ -2454,17 +2454,17 @@ through the real parser into the real handlers:
   overviews included, decodes short. Checked after: a deflate stream with two
   thousand bytes flipped renders as a clean nodata rectangle rather than as
   data
-- the sextant grid: all 62 patterns two colours can express, each checked
+- the sextant grid: all 62 patterns two colors can express, each checked
   against a codepoint derived by counting the four patterns Unicode skipped
-  rather than by repeating the encoder's own loop; that a cell of one colour
-  emits no foreground at all; that two colours in a cell survive exactly; and
+  rather than by repeating the encoder's own loop; that a cell of one color
+  emits no foreground at all; that two colors in a cell survive exactly; and
   that a grid whose size is not a multiple of the cell reads nothing out of
   bounds
 - a zoom that cannot be given. The scale is clamped at both ends -- not finer
   than a fixed floor, and not more than eight times out from the fit, because
   a dataset drawn as a speck is not a view of anything -- and both were
   silent, so `--zoom 100000` quietly became 71.2. An explicit scale that is
-  not honoured now says both numbers. Asking again for the number it used is
+  not honored now says both numbers. Asking again for the number it used is
   in range and silent, which is what makes the message mean 'not what you
   asked for' rather than 'you are at a limit'; the stepping keys reach the
   same limits and stay quiet, because a key that stops moving is its own
@@ -2506,7 +2506,7 @@ through the real parser into the real handlers:
 - that panning cannot lose the data. Eight presses of `l` at the fitted zoom
   used to leave a black window, a readout saying `--` and a selection
   reporting 'nothing inside'; the clamp allowed half a screen of overshoot in
-  each direction, which is enough to push the raster out of sight. The centre
+  each direction, which is enough to push the raster out of sight. The center
   is now bound to the raster -- to the first and last samples, not the
   corners, so the readout at the limit reports a value rather than `--`. The
   pan test measures distances and had to zoom in first: a step is a tenth of
@@ -2591,8 +2591,8 @@ through the real parser into the real handlers:
   character legitimately ends in one
 - values a survey should not have. An infinity is not a measurement -- it
   arrives from a division somewhere upstream -- and one of them crashed the
-  renderer. The range became [-inf, inf], every sample normalised to NaN, and
-  the clamp that turns a normalised value into a colormap index was written as
+  renderer. The range became [-inf, inf], every sample normalized to NaN, and
+  the clamp that turns a normalized value into a colormap index was written as
   two comparisons: NaN answers false to both, so it passed through, and
   (int)NaN is INT_MIN. ASan called it an access violation with rbx = 80000000.
   Both halves are fixed and both are tested: the range scan skips what is not
@@ -2602,7 +2602,7 @@ through the real parser into the real handlers:
   overview averages 2x2 blocks and launders an infinity into a NaN beside a
   finite number, which hid the bug until the fix was removed and the test
   still passed
-- that two numbers under a colour bar are two numbers. The bar is a quarter
+- that two numbers under a color bar are two numbers. The bar is a quarter
   of the frame and the labels are whatever the data needs, so at 400 pixels a
   range of 1.247e-05 to 85.82 came out as '1.247e-086.82' -- one wrong number
   rather than two right ones. Tested at the decision the renderer makes rather
@@ -2633,11 +2633,11 @@ through the real parser into the real handlers:
   in the source and no test reached any of them, which is how a message meant
   for a person ends up reading 'min inf mean nan max -inf'. The frame is also
   drawn twice and compared byte for byte -- not for uniformity, since the
-  colour bar and the scale bar are part of it, but for determinism, which is
+  color bar and the scale bar are part of it, but for determinism, which is
   what fails when a value that was never computed is drawn anyway
-- run suppression below twenty-four bits: two colours a shade apart share one
-  xterm palette entry, so at 256 colours at most one foreground escape and one
-  background escape may be written for a cell holding both -- and two colours
+- run suppression below twenty-four bits: two colors a shade apart share one
+  xterm palette entry, so at 256 colors at most one foreground escape and one
+  background escape may be written for a cell holding both -- and two colors
   far enough apart must still write both, or thrift has become corruption. The
   test asserts the shared entry rather than assuming it, so a change to the
   palette fails there instead of misleading here
@@ -2648,7 +2648,7 @@ through the real parser into the real handlers:
   restating the table. A test that re-ran the encoder's own table would agree
   with it however the two halves were transposed
 
-`tests\test_stress.c` — randomised and adversarial, fixed seed so failures
+`tests\test_stress.c` — randomized and adversarial, fixed seed so failures
 reproduce.
 
 - 33 raster geometries, fixed and random: 1x1, single row, single column,
@@ -2659,7 +2659,7 @@ reproduce.
 - 20 000 random cache lookups against a cache too small to hold the working
   set, each compared with a direct read, then a sweep proving the hash table
   strands nothing after thousands of evictions
-- 4 000 randomised cache operations against three worker threads, mixing
+- 4 000 randomized cache operations against three worker threads, mixing
   blocking reads, non-blocking probes and prefetches, every result compared
   with a direct read; then teardown with reads still queued, which must not
   hang
@@ -2678,40 +2678,40 @@ reproduce.
   here but must not overflow
 
 Around 244 000 assertions in total. The whole suite also runs clean under the
-MSVC address sanitiser, which is what makes the fuzz tests worth having, and
+MSVC address sanitizer, which is what makes the fuzz tests worth having, and
 matters most for the threaded cache.
 
 `tools\check.ps1 -Asan` builds it and runs the suite under it. That used to
-say here that it could not be done from the gate, because the sanitiser
+say here that it could not be done from the gate, because the sanitizer
 runtime has to be on `PATH` and that is "a property of the machine rather than
 of the project". Wrong on the facts: `clang_rt.asan_dynamic-x86_64.dll` ships
 beside the compiler, and the project already locates the compiler for itself
 with `vswhere`. So the gate locates the runtime the same way. It is opt-in
 because it takes a few minutes, not because it is unavailable.
 
-Without the runtime a sanitised binary dies with `0xC0000135` and no message
+Without the runtime a sanitized binary dies with `0xC0000135` and no message
 at all, which reads as the suite having crashed -- worth knowing, because that
 is what the first attempt looked like.
 
 Controlled by reading one byte past a stack array, which is the fault the
-sanitiser exists for and the one an ordinary build cannot see:
+sanitizer exists for and the one an ordinary build cannot see:
 
     ==35856==ERROR: AddressSanitizer: stack-buffer-overflow on address ...
     SUMMARY: AddressSanitizer: stack-buffer-overflow ...
 
 The step prints those two lines rather than the last line of the run, because
-the sanitiser aborts and the last line is `==35856==ABORTING`, which says
+the sanitizer aborts and the last line is `==35856==ABORTING`, which says
 nothing about what happened.
 
 ### Windows that are too small to draw in
 
-Every overlay has a size below which it refuses: the colour scale, the
+Every overlay has a size below which it refuses: the color scale, the
 distribution, the profile, the manual. A window can be smaller than all of
 them at once, and the suite drives the whole application at 80x24, 40x12,
 20x6, 10x4, 4x2 and 1x1 with every overlay on, a selection up, and each panel
 opened. What must happen is that the program keeps working and draws less --
 not that it draws outside the frame or divides by a dimension that turned out
-to be zero. Run under the address sanitiser, which is what makes it a check
+to be zero. Run under the address sanitizer, which is what makes it a check
 on the arithmetic rather than on whether it happened to crash.
 
 ### Windows too narrow for the words
@@ -2735,7 +2735,7 @@ exactly like a value and a position that are. The `>` was there, sixty columns
 away from where the eye reads.
 
 Neither surface clips now. The status line is built from ranked fields and
-sheds whole ones -- frame time, colour range, size and type, name -- until it
+sheds whole ones -- frame time, color range, size and type, name -- until it
 fits, and says `>` when it has. The metadata panel folds its long lines
 instead, indenting the continuation. Photographed at sixty columns in WezTerm:
 
@@ -2751,7 +2751,7 @@ Both are checked at every width, not at one: the status line from 140 columns
 down to 20, the panel at 100, 80, 70, 60, 50, 40 and 30. The invariant is not
 "it fits" -- it is that the readout is whole or absent, never partial, and
 that every word of the panel carrying a digit survives folding. Both checks
-were run against the old behaviour first: the status line fails at 106 columns
+were run against the old behavior first: the status line fails at 106 columns
 and in four other places, the panel at twelve widths.
 
 The one case neither can fix is a window narrower than the readout itself. The
@@ -2794,7 +2794,7 @@ variant produces a different file and the table names it.
     ...
     ok -- 11 ways of storing one raster, one picture
 
-Fixing the size and the colour range with `--cmd "range 0 100"` is what makes
+Fixing the size and the color range with `--cmd "range 0 100"` is what makes
 the comparison meaningful: with an automatic stretch, two files could differ
 in the data and agree in the picture.
 
@@ -2860,7 +2860,7 @@ half:
 
     build\rv.exe --render out.png --size 400x300 data\survey.rvr
     python tools\pngcheck.py out.png
-    ok  400x300  truecolour  250 colours drawn  filters [1] -- every chunk
+    ok  400x300  truecolor  250 colors drawn  filters [1] -- every chunk
     inflated the stream, which means it accepted the Adler-32
 
 zlib recomputes every chunk CRC, and inflating the stream is what checks the
@@ -3111,14 +3111,14 @@ Both in WezTerm, with `tools\shot.ps1`, keys posted to the window by handle.
 
 **The keyboard behind a pipe.** `type data\survey.csv | build\rv.exe -`, then
 `c`, `c`, `b` posted. The survey drew -- twenty-four flight lines -- in a
-colormap that is not the first one, with `colour scale off` on the status
+colormap that is not the first one, with `color scale off` on the status
 line. So all three keys arrived, from a process whose standard input was a
 pipe that had already been read to its end. That is `CONIN$`, and a photograph
 is the only evidence there can be for it: no check can put a keyboard behind a
 pipe.
 
 The same in mintty, `-Terminal mintty`: the survey drew in quadrants, in the
-changed colormap, with `colour scale off`. A second photograph of the same
+changed colormap, with `color scale off`. A second photograph of the same
 file opened by name, for comparison, is identical but for one white cell that
 sits wherever the mouse pointer was -- which is there with or without a pipe
 and is the probe, not a defect in this.
@@ -3131,7 +3131,7 @@ the keyboard.
 **rv started from Vim.** `vim -u NONE -S run.vim data\survey.csv` where
 `run.vim` is the one line `!build\rv.exe %`, Vim 9.1, then `c` and `b`
 posted. The same picture, the tab titled `!(build\rv.exe data\survey.csv)`,
-and `colour scale off`. So `:!rv %` hands the terminal over and the keys
+and `color scale off`. So `:!rv %` hands the terminal over and the keys
 reach the viewer.
 
 The first attempt at the second photograph showed Vim with an empty buffer
@@ -3169,7 +3169,7 @@ That photograph took four tries and the first three were the harness.
 before search existed. `shot.ps1 -Post` loses p, r, t, u and z on the way into
 WezTerm -- at least those -- and delivers c, e, i, m, n, o and the
 punctuation. Why was not established. A word for a posted test has to be
-spelt from the letters that arrive, and anything photographed with `-Post`
+spelled from the letters that arrive, and anything photographed with `-Post`
 before this is worth a second look if its keys included the others. In
 Alacritty a posted character closed the window, so nothing is posted there.
 
@@ -3186,14 +3186,14 @@ Measured with `gdal_translate ... /vsistdout/ | rv --print crs -`:
 
 Windows PowerShell 5 decodes what one native program writes and encodes it
 again for the next. A table survives that, because the text reader drops a
-byte-order mark; a TIFF does not. rv recognises a TIFF behind a UTF-8 mark and
+byte-order mark; a TIFF does not. rv recognizes a TIFF behind a UTF-8 mark and
 names the shell, which is the one case it can see. With a different
-`$OutputEncoding` the damage takes another shape and is not recognised: the
+`$OutputEncoding` the damage takes another shape and is not recognized: the
 stream then begins `II` and fails inside the TIFF reader as a corrupt file.
 
 In Git Bash without `MSYS_NO_PATHCONV=1`, `/vsistdout/` is rewritten to
 `C:/Program Files/Git/vsistdout/` and GDAL fails to create it. `//vsistdout/`
-does not help: GDAL then writes nothing rv recognises.
+does not help: GDAL then writes nothing rv recognizes.
 
 ### What the example checker had not been doing
 
@@ -3257,7 +3257,7 @@ PPM, so the render path can be timed and looked at in isolation.
     build\rvbench.exe --zoom 0.25 --auto --ppm out.ppm data\huge.rvr
 
 `--png` writes the same frame as the PNG the iTerm2 backend would send --
-palette when the frame fits 256 colours, truecolour when it does not. That is
+palette when the frame fits 256 colors, truecolor when it does not. That is
 a different encoder from the one `rv --render` uses for a file on disk, and it
 is the one the display depends on, so `tools\check.ps1` reads both back
 through zlib:
@@ -3268,14 +3268,14 @@ through zlib:
 `--auto` sets the contrast from what the view covers rather than from the
 whole file, which is the only way a deep zoom into a large dataset shows
 anything: magnified far enough, the local values span a tiny fraction of the
-dataset's range and everything else maps to one flat colour. It is the same
+dataset's range and everything else maps to one flat color. It is the same
 computation the viewer's `a` key performs.
 
 ### Handed a survey, rvbench measured the wrong renderer
 
 Until 7 September 2026 it drew only `rv_render`, which walks the framebuffer
 and asks the data what is at each pixel. For a vector-backed raster that is
-the grid `rv_vector_as_raster` synthesises so the view has something to
+the grid `rv_vector_as_raster` synthesizes so the view has something to
 frame; it is not what the viewer puts on the screen, because `draw.c`
 follows it with `rv_render_vector`, which walks the readings. So a survey of
 a million readings benchmarked at **1.39 ms a frame** -- a thousand times
@@ -3445,18 +3445,18 @@ window depending on its shape; a backend that draws nothing measures four
 tenths of one percent. Two orders of magnitude apart, so the verdict is never
 close.
 
-"Drawn on" and not "coloured", which it used to be: the test was for a spread
-between the red, green and blue of a pixel, and a greyscale frame has none.
-`--colors 16 --cmap gray` drew a perfectly readable picture -- four greys,
+"Drawn on" and not "colored", which it used to be: the test was for a spread
+between the red, green and blue of a pixel, and a grayscale frame has none.
+`--colors 16 --cmap gray` drew a perfectly readable picture -- four grays,
 structure everywhere -- and measured 0.01%, reported as NOTHING DREW. That is
-the configuration rv itself recommends at sixteen colours, so the tool was
+the configuration rv itself recommends at sixteen colors, so the tool was
 blind to the case it most needed to see, and would have called a working
 backend broken for anybody who looked. A pixel now counts if it has hue or is
 simply lighter than the terminal's background.
 
 Two things are asserted. The backend the viewer *chooses for itself* must draw.
 And a backend that draws nothing must have said so -- most of the blanks in
-that table are correct behaviour on Windows, since Kitty graphics is APC and
+that table are correct behavior on Windows, since Kitty graphics is APC and
 Sixel is DCS and ConPTY drops both, and Windows Terminal has no iTerm2 images,
 but a blank window that explains itself is a limitation and a blank window that
 says nothing is a bug. The explanation goes to the log as well as the status
@@ -3466,7 +3466,7 @@ nothing else in the table is a failure.
 
 It measures whether something was drawn, not whether it was the right thing.
 Windows Terminal has no sextant glyphs and draws a replacement character in
-every cell, in the colours that cell asked for -- which measures exactly like
+every cell, in the colors that cell asked for -- which measures exactly like
 a working frame, and looks like a grid of question marks when you zoom in.
 `-Keep` leaves the captures on disk for when a text backend is what is in
 doubt.
@@ -3532,7 +3532,7 @@ a disk that cannot be cached: this machine has 31.7 GB of RAM and that file is
 So one was made that could not be. 98304x98304 float32, ten pyramid levels,
 **48.0 GB against 31.7 GB of RAM** -- half as large again as the machine, so
 no amount of caching holds it. Written by `mkraster` at 38 MB/s, which is
-twenty minutes, and deleted afterwards; the command is
+twenty minutes, and deleted afterward; the command is
 
     build\mkraster.exe --size 98304x98304 --pattern survey bigger.rvr
 
@@ -3582,7 +3582,7 @@ ratio is *not* disturbed -- which a frame alone had made look doubtful.
 
 One more thing worth knowing when photographing a mode or a status line: pass
 `--gfx` explicitly. Choosing a backend automatically leaves a message on the
-status line ("no Kitty graphics here; using..."), which is correct behaviour
+status line ("no Kitty graphics here; using..."), which is correct behavior
 and sits exactly where the thing being photographed would be.
 
     tools\shot.ps1 -Command "build
@@ -3612,7 +3612,7 @@ The window is now made topmost first, which needs no foreground rights and is
 what actually guarantees nothing overlaps it, and the foreground is then
 checked rather than assumed: up to twelve attempts over three seconds, and a
 refusal to photograph at all if it never arrives. Three consecutive matrix
-runs passed afterwards where three consecutive runs had failed before.
+runs passed afterward where three consecutive runs had failed before.
 
     tools\shot.ps1 -Command "build
 v.exe demo.rvr" -Wait 3 -Resize "900x700"
@@ -3714,7 +3714,7 @@ It cannot be reproduced now without writing it again.
 
 Re-photographed in August 2026 after a week of changes to the frame path, this
 time with a box selection up so the overlays are in the picture: `iterm`,
-`quadrant` and `ansi` all draw the raster, the colour bar, the scale bar, the
+`quadrant` and `ansi` all draw the raster, the color bar, the scale bar, the
 selection and a status line clipped with `>` where it does not fit.
 
 One thing that looked wrong in those photographs was not. The selection box
@@ -3725,7 +3725,7 @@ backends, and does not on `iterm`. Rendered to a PNG at the text backend's own
     column 100:  ..........KW............WK..........
 
 One dark pixel and one light one, which is the least a pair can be -- and a
-pair is needed, because one colour cannot be seen against every colormap:
+pair is needed, because one color cannot be seen against every colormap:
 white vanishes on the top of viridis and black on the bottom of gray. What
 looks like a band is a single pixel scaled up by nine, which is what a 158x86
 frame in a 1370-pixel window means. The eye was wrong and the measurement was
@@ -3758,7 +3758,7 @@ A row of empty or question-marked boxes is a block that terminal cannot draw.
 
 So `quadrant` is safe to choose automatically and `sextant` is not, which is
 what the backend choice now does. A sextant frame on Windows Terminal is a
-grid of tofu with roughly the right colours behind it -- recognisable enough
+grid of tofu with roughly the right colors behind it -- recognizable enough
 that the help says so by name.
 
 The octant row is why there is no 4x2 backend: Unicode 16 added the shapes
@@ -3780,13 +3780,13 @@ lengthening a name one step at a time under a twenty-deep directory: 258
 characters opened and 264 did not.
 
 The wide path now gets the `\\?\` prefix when it is long enough to need one,
-after being normalised by `GetFullPathNameW` -- the prefix turns off path
-normalisation as well as the length limit, so a path carrying `..` or forward
+after being normalized by `GetFullPathNameW` -- the prefix turns off path
+normalization as well as the length limit, so a path carrying `..` or forward
 slashes would then be refused for a different reason. A UNC path takes
 `\\?\UNC\` with its two leading backslashes replaced.
 
 Only long paths take that route, so every path an existing run uses is
-untouched. Checked afterwards at 264 and 288 characters -- open, status, and
+untouched. Checked afterward at 264 and 288 characters -- open, status, and
 render to a long output path -- and that an ordinary path, a relative one, an
 accented one and a missing one all behave as they did.
 
@@ -3882,7 +3882,7 @@ a third of a second in:
     tools\shot.ps1 -Command "build\rv.exe --cache 8 data\huge.rvr" ^
         -Resize 900x700 -Wait 0.35
 
-The frame is refitted to the new window, the colour bar and the scale bar
+The frame is refitted to the new window, the color bar and the scale bar
 land where they belong, and there is no tearing, no scrolling and no stale
 row. It also turned up the status line being cut mid-word, which is below.
 
@@ -3904,7 +3904,7 @@ through the same ConPTY and the picture draws. Worth knowing, because it was
 never tried and could as easily not have.
 
 It draws, too -- photographed in Windows Terminal, 42.8% of the window
-coloured, colour bar and scale bar where they belong. But **it draws with
+colored, color bar and scale bar where they belong. But **it draws with
 quadrants where the same terminal natively gets Sixel**, and that turns out to
 be right rather than a loss to fix.
 
@@ -3917,7 +3917,7 @@ Natively that same terminal answers `sixel=1`. The interop relay is a
 different pipe and gives a different answer, which is exactly what the device
 attributes are *for* -- they describe what the pipe will carry, not what the
 terminal can draw. Checked rather than assumed: forcing `--gfx sixel` through
-the interop draws nothing at all, 0.01% coloured. The attribute was telling
+the interop draws nothing at all, 0.01% colored. The attribute was telling
 the truth and the automatic choice was right to believe it.
 
 This is the first prediction that model has made. Everything before it was
@@ -3964,11 +3964,11 @@ rv.exe`.
 
 What it found, in order of how much it mattered:
 
-- **The colour depth was wrong, badly.** mintty has been truecolour since
+- **The color depth was wrong, badly.** mintty has been truecolor since
   2015 and hands a native Windows program `TERM=xterm` and no `COLORTERM`,
-  which the environment rules read as sixteen colours. Photographed, a viridis
-  ramp came out as three blocks of grey, teal and yellow over a flat grey
-  field -- not a dull colour scale but no colour scale. Fixed by asking who
+  which the environment rules read as sixteen colors. Photographed, a viridis
+  ramp came out as three blocks of gray, teal and yellow over a flat gray
+  field -- not a dull color scale but no color scale. Fixed by asking who
   the terminal says it is, from `TERM_PROGRAM` at startup and from the
   XTVERSION reply once it arrives; the same photograph now shows the survey in
   full viridis with a smooth bar
@@ -3982,7 +3982,7 @@ What it found, in order of how much it mattered:
   the Sixel data is dropped on the way out, which is the same outcome by a
   different route. `passthru` now times every round trip and labels anything
   under five milliseconds as never having left the pipe
-- **OSC replies do not come back**: the colour query got no answer while the
+- **OSC replies do not come back**: the color query got no answer while the
   fence did, the opposite of WezTerm. Nothing depends on it today, which is
   worth knowing before something does
 - `CSI 14t`, `16t` and `18t` all agree with each other -- a 9x17 cell -- which
@@ -3992,7 +3992,7 @@ Running the whole backend matrix there -- `tools\matrix.ps1 -Terminal mintty`
 -- then found two more, both of which only a third terminal could find:
 
 - **The automatic choice drew the survey stretched across the whole window.**
-  It measured 76.8% of the window coloured where every other backend measured
+  It measured 76.8% of the window colored where every other backend measured
   23%, and photographed as a fifth of the raster smeared over a 3.5:1 area.
   mintty is the first terminal where the automatic choice lands on a *text*
   backend -- WezTerm and Windows Terminal both draw iTerm2 images, so the
@@ -4035,13 +4035,13 @@ verdict about a picture of nothing?* -- and two more could:
 - `pngcheck.py` verified the *container* -- every chunk CRC, the Adler-32,
   every palette index inside the table -- and none of that touches the
   picture. A blank frame is a perfectly well-formed PNG. It now defilters the
-  image and counts the colours actually drawn, and refuses fewer than five:
+  image and counts the colors actually drawn, and refuses fewer than five:
 
-      the picture has 1 distinct colour -- this is a well-formed PNG of
+      the picture has 1 distinct color -- this is a well-formed PNG of
       nothing, and every check above passes on it
 
   Which also made the report more useful in the ordinary case, because the
-  palette entry count and the number of colours the picture uses are two
+  palette entry count and the number of colors the picture uses are two
   different things and it now prints both.
 
 The suite itself was the worst of them, and the last to be looked at.
@@ -4071,10 +4071,10 @@ a name:
     11 suites declared, 10 called
 
 The ones that already had it, for the record: `shotmeasure.py` fails a window
-that is under five percent coloured, `matrix.ps1` requires the automatic
+that is under five percent colored, `matrix.ps1` requires the automatic
 choice to have drawn, `mousecheck.ps1` requires three clicks to come back,
 `keycheck.ps1` requires a letter and an arrow and control-and-a-letter,
-`rvbench` now warns on a single-coloured frame, and the unit suite fails a group
+`rvbench` now warns on a single-colored frame, and the unit suite fails a group
 that asserted nothing and a suite nobody called.
 
 The rule, since it has earned being written down: **a tool that produces a
@@ -4112,7 +4112,7 @@ Three ways of comparing, each failing differently:
 - **The whole line, flattened to letters, inside one source string.** Catches
   that line, and also reports two correct ones: PowerShell interpolates with
   `$ran`, which is not a format specifier and cannot be told from a word, and
-  a line quoting real output contains the *substituted* text -- `truecolour`,
+  a line quoting real output contains the *substituted* text -- `truecolor`,
   `[1]` -- which by definition is not in the format string
 - **The format string's fragments, in order, inside the line.** Fixes both
   false positives and loses the true one again, because `%s may not draw: %s
@@ -4126,7 +4126,7 @@ property of the string. It is a property of what the reader is being taught.
 
 What the attempt was worth: three genuinely stale lines in this file, found on
 the way and fixed -- the example count, the exit-status count, and a
-`pngcheck` line written before the palette encoder added a colour-type field
+`pngcheck` line written before the palette encoder added a color-type field
 to it.
 
 **Since, 28 August 2026: the conclusion above is right and was read too
@@ -4140,7 +4140,7 @@ None of those nineteen is a stale *sentence*. Every one is a **name, a count
 or a list**, and all three are mechanical. `tools\readmecheck.py` reads the
 names out of `rv --help commands` and `rv --help options` -- the program's own
 text, not a list kept beside the README -- and compares. It found all
-nineteen, and each of its five rules was afterwards shown to fail by breaking
+nineteen, and each of its five rules was afterward shown to fail by breaking
 the thing it names, which is this project's rule for a new check.
 
 So the line is not between documents that can be checked and documents that
@@ -4172,11 +4172,11 @@ refused, and it was refused again for the same reason.
 
 `data/survey.rvr` is built from *value* noise -- a random height at each
 lattice point, interpolated with smoothstep. Smoothstep exists to meet its
-neighbour smoothly, and it does that by having zero derivative at both ends.
+neighbor smoothly, and it does that by having zero derivative at both ends.
 So the surface is flat along every lattice line, in both directions,
 everywhere in the raster.
 
-Colour that and it looks like a survey. Light it from the side and the flat
+Color that and it looks like a survey. Light it from the side and the flat
 lines light differently from their surroundings, and the generator's grid
 appears across the picture as creases about forty-five pixels apart. It looks
 exactly like a bug in the shading, and the only way to be sure it is not is to
@@ -4189,7 +4189,7 @@ second derivative at the ends -- so a slope renderer finds no edges the data
 does not have. Rendered at the same size and the same 1:1 zoom, the creases
 are gone.
 
-`survey` is deliberately unchanged. Every payload size, colour count and
+`survey` is deliberately unchanged. Every payload size, color count and
 compression ratio in this file and in `ROADMAP.md` was measured on it, and
 quietly changing what that word generates would leave a shelf of figures that
 no longer describe anything. `tools\mkdata.ps1` makes both.
@@ -4230,7 +4230,7 @@ and with `enter_scratch()` disabled:
     264716 checks, 35 failures
       FAIL tiff container:889  rv_raster_estimate_range(r, ...
 
--- and three fixtures left in the repository afterwards, which the change also
+-- and three fixtures left in the repository afterward, which the change also
 stops. The directory is only removed when it is empty, so a test that forgets
 to clean up now says so by name instead of leaving litter that looks like part
 of the project.
@@ -4257,8 +4257,8 @@ decoded, and the checker reads that.
 `X,Y,wheelup` / `X,Y,wheeldown` -- in the window's own pixels, so a coordinate
 written into a check still means the same place when the window opens
 somewhere else. The system cursor really moves, because that is the only path
-that reaches a terminal emulator: none of them accept a synthesised
-`WM_LBUTTONDOWN` from outside. It is put back afterwards.
+that reaches a terminal emulator: none of them accept a synthesized
+`WM_LBUTTONDOWN` from outside. It is put back afterward.
 
 Three clicks: an origin, one moved in x alone, one moved in y alone. That
 tests the obvious thing -- a click arrives, and moving right moves the column
@@ -4284,7 +4284,7 @@ measured off the photograph, within the width of the edge estimate. If either
 half ever changed alone, the probe would land in the wrong place, and this is
 what would notice.
 
-A click is quantised to a cell, so crossing N cells measures the cell to about
+A click is quantized to a cell, so crossing N cells measures the cell to about
 one part in N. The tolerance is computed from N rather than assumed: the first
 version used a flat 5% and cried wolf about WezTerm, whose seven rows of
 vertical travel cannot measure better than a seventh. Seven rows is not
@@ -4303,7 +4303,7 @@ Two harness faults surfaced while writing it, both worth keeping fixed:
   through `RV_TERMCHECK_REPORT` instead, the same way `matrix.ps1`
   already hands `RV_LOG` down
 - and sending `q` to a program whose job is to quit used to be an error,
-  because the capture came afterwards and the window had gone. That is the run
+  because the capture came afterward and the window had gone. That is the run
   doing what it was asked; it now says "no capture taken" and exits 0
 
 ### Being interrupted
@@ -4403,7 +4403,7 @@ changed as a result; this is the check passing.
 One thing that looked wrong and was not: wheeling *out* with the cursor
 outside the raster moved the easting while the northing stayed put. That is
 the zoom-out clamp -- "zooming out stops once the dataset is an eighth of the
-screen", and the clamp moves the centre -- not a failure of the fixed point.
+screen", and the clamp moves the center -- not a failure of the fixed point.
 The fixed point is a property of the zoom, and the clamp is a separate rule
 applied after it.
 
@@ -4434,8 +4434,8 @@ started at once, every time, capping the budget for the terminal's own replies
 at 120 ms rather than the 250 it was given. Locally invisible: 38 is
 comfortably under 120. Over a link with a round trip longer than the grace it
 is not, and the cell size and the name never arrive at all -- the frame laid
-out against the fallback guess, the terminal unidentified for the colour depth
-too. That is the ssh case, characterised without an ssh session.
+out against the fallback guess, the terminal unidentified for the color depth
+too. That is the ssh case, characterized without an ssh session.
 
 A DA1 that comes back in under five milliseconds is now taken as evidence
 about the emulator and none about the terminal, and does not shorten
@@ -4465,7 +4465,7 @@ this is now a photograph rather than an argument:
                   -Command "build\rv.exe data\survey.rvr --gfx kitty"
 
 With the protocol explicitly enabled, the APC round trip is still unanswered
-and the frame still measures 0.01% of the window coloured. The conclusion
+and the frame still measures 0.01% of the window colored. The conclusion
 stands, and now stands on evidence.
 
 The control matters as much as the result. A setting that was quietly ignored
@@ -4478,7 +4478,7 @@ nothing.
 ### Why no private mode can be capability-checked on Windows
 
 `CSI ? <n> $p` -- DECRQM -- asks a terminal whether a private mode is set, and
-the reply says 1 for set, 2 for reset and **0 for "I do not recognise that
+the reply says 1 for set, 2 for reset and **0 for "I do not recognize that
 mode"**. It is the obvious way to find out whether a mode one has just
 switched on actually took, and on Windows it does not work at all.
 
@@ -4490,8 +4490,8 @@ Asked for mode 1016 -- pixel mouse reporting -- immediately after setting it:
 | Windows Terminal | `ESC[?1016;0$y` | 0.9 ms |
 | mintty | `ESC[?1016;0$y` | 0.6 ms |
 
-Three terminals, one answer: *not recognised*. And it is false for two of
-them -- WezTerm and mintty both honour 1016, measured by clicking and reading
+Three terminals, one answer: *not recognized*. And it is false for two of
+them -- WezTerm and mintty both honor 1016, measured by clicking and reading
 the coordinates back. The timings say who is lying: under a millisecond is the
 ConPTY timescale, not the terminal's, which is 15 to 32 ms for a reply that
 travels. **ConPTY answers DECRQM itself, and answers "no" whatever the truth
@@ -4535,7 +4535,7 @@ report calls lag and a profiler would not: the coarse-while-moving rule reads
 exactly these frames, so it fired, and the picture dropped to half resolution
 while a command was being typed and re-sharpened at every pause.
 
-Afterwards, thirty-four characters drew **one** frame, and that one is the
+Afterward, thirty-four characters drew **one** frame, and that one is the
 window activation rather than a keystroke -- posting eleven and posting
 thirty-four both produce it, once.
 
@@ -4662,14 +4662,14 @@ If the query succeeds, the pattern should show:
 
 1. **An orange border on all four sides.** A missing edge means the image is
    being clipped or mis-sized.
-2. **Eight colour bars** across the top, in order: white, yellow, cyan,
-   green, magenta, red, blue, dark grey.
+2. **Eight color bars** across the top, in order: white, yellow, cyan,
+   green, magenta, red, blue, dark gray.
 3. **A wedge of checkerboards** below them, squares halving from left to
    right: 16, 8, 4, 2, 1 pixels. Read off where they stop resolving — that is
    the backend's real resolution. Kitty and Sixel should hold all five.
 
    The text backends hold all five too, which looks wrong and is not: a
-   checkerboard of single pixels is *exactly* what two colours in a cell can
+   checkerboard of single pixels is *exactly* what two colors in a cell can
    express, so it is the one pattern a mosaic grid reproduces perfectly. The
    wedge measures whether the terminal is scaling the image, which is what it
    was written for; it does not rank the text grids against each other. What
@@ -4693,17 +4693,17 @@ Then the viewer itself:
     build\rv.exe data\survey.rvr
 
 - The dataset appears immediately, filling the window, with the nodata hole
-  visible in grey.
+  visible in gray.
 - `hjkl` pans smoothly, `5j` moves five steps, `.` repeats, and Ctrl-F
   moves a whole page.
-- `+` and `-` zoom about the centre; the status line's coordinate readout
-  tracks the centre.
+- `+` and `-` zoom about the center; the status line's coordinate readout
+  tracks the center.
 - `gg` returns to the full extent from anywhere.
 - `c` cycles colormaps without flicker.
 - **Resize the terminal window** while it is running. The image should
   re-fit, and nothing should be left behind on screen.
 - `q` quits and leaves the terminal in a sane state: prompt visible, echo
-  working, cursor showing, no stray colours.
+  working, cursor showing, no stray colors.
 
 The last point is worth repeating deliberately, including quitting from
 inside the command line and while the mouse is held down.

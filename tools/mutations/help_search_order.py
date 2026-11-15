@@ -23,7 +23,7 @@ the screen has not answered.
 A hidden topic sorts after every visible one whatever its count, and the
 list stops at eight rows.
 
-A third fault in the same output, found afterwards by asking what a
+A third fault in the same output, found afterward by asking what a
 command-only word answers.  `:h quit` -- the command for leaving appears in
 no topic, which is the case the command block was written for -- said "quit
 is in no topic" and then "and 1 command", continuing a list that was empty.

@@ -76,7 +76,7 @@ def spellings(text):
 
     The left column only.  The prose of that same topic writes `:h motion`
     and `:q`, which carry no bracket; taking those would record `help` as
-    being spelt `:h` and then report the README's correct `:h[elp]` as
+    being spelled `:h` and then report the README's correct `:h[elp]` as
     wrong."""
     out = {}
     for line in text.splitlines():
@@ -87,7 +87,7 @@ def spellings(text):
 
 
 def check_commands(readme, cmds, bad):
-    """Every command spelt the way the program spells it, and none missing.
+    """Every command spelled the way the program spells it, and none missing.
 
     A sentence naming a command bare -- "`:normal` is the exception" -- is
     English rather than a claim about the short form, so only a bracketed
@@ -103,7 +103,7 @@ def check_commands(readme, cmds, bad):
             continue
         for written in sorted(named[name]):
             if "[" in written and written != cmds[name]:
-                bad.append("  :%s is spelt %s here and %s by the program"
+                bad.append("  :%s is spelled %s here and %s by the program"
                            % (name, written, cmds[name]))
 
     for name in sorted(cmds):

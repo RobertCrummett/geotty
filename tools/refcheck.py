@@ -38,7 +38,7 @@ import sys
 # The single space is the whole distinction, so it is worth saying why the
 # rule is that and not something tidier.  Requiring punctuation alone was
 # tried and dropped two real references -- ":h keys       every key" and its
-# neighbour -- which is the worse failure: a checker that misses what it was
+# neighbor -- which is the worse failure: a checker that misses what it was
 # written to find, while reporting that all is well.
 REF = re.compile(r":h(?:elp)?\s+([a-z][a-z0-9-]*)"
                  r"(?=\s*[).,;:]|\s*$|\s{2,})", re.M)

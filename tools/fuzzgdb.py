@@ -6,7 +6,7 @@
 Separate from fuzz.py because nothing here can make a database: the seed is
 a real one, as delivered, and the only one in reach is 635 MB.  So it is
 copied once to a temporary directory and each mutant is a few bytes written
-into the copy and put back afterwards.  The original is opened for reading
+into the copy and put back afterward.  The original is opened for reading
 and nothing else.  About twenty minutes for the default.
 
 This is the third version, and the first two are why it looks like this.

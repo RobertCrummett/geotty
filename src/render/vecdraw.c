@@ -20,7 +20,7 @@
 #include "geo/geo.h"
 
 /* A filled square of side 2*rad+1, clipped.  A square rather than a disc:
-   at the radii this ever uses -- nought to four pixels -- a rasterised disc
+   at the radii this ever uses -- nought to four pixels -- a rasterized disc
    is a square with the corners chewed, and it costs a multiply per pixel to
    arrive at the same picture. */
 static void mark(rv_image *img, int cx, int cy, int rad,
@@ -212,7 +212,7 @@ void rv_render_vector(rv_image *img, const rv_raster *r, const rv_view *v,
                "surveyed, nothing recorded". */
             value = rv_vector_value(vec, f, idx);
             if (isfinite(value))
-                rv_render_colour(rgb, o->cmap, (double)value, o->vmin, norm,
+                rv_render_color(rgb, o->cmap, (double)value, o->vmin, norm,
                                  o->invert, o->tf);
             else
                 memcpy(rgb, o->nodata_rgb, 3);
@@ -320,7 +320,7 @@ int rv_render_vector_percentiles(const rv_raster *r, const rv_view *v,
  * The readout cannot ask the grid what is under the cursor, because there is
  * no grid.  It asks this instead, and gets "--" past the edge of the tolerance
  * rather than the value of a station half the window away -- which is what a
- * nearest-neighbour search with no limit would answer, confidently. */
+ * nearest-neighbor search with no limit would answer, confidently. */
 int rv_render_vector_at(const rv_raster *r, const rv_view *v,
                         double sx, double sy, double within,
                         float *value, int32_t *line)

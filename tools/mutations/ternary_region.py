@@ -16,7 +16,7 @@ view is drawn from -- the same rule the statistics already follow, which is
 that a number reported must be a number the screen is showing.
 
 The fixtures make the property arithmetic: three files of the same ground
-at 10, 5 and 20 metres, value equal to column plus row, so one square of
+at 10, 5 and 20 meters, value equal to column plus row, so one square of
 ground is 20, 40 and 10 samples across and the three answers have to come
 out as 1 : 2 : 0.5.  A single measurement copied three times gives 1:1:1,
 and three measurements through the current channel's window give 1:1:1 as

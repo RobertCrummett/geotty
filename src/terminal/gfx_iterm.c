@@ -2,17 +2,17 @@
  *
  * This exists because of one asymmetry in ConPTY, which every Windows console
  * program's output passes through on its way to the terminal.  ConPTY parses
- * the stream and re-emits it, and it forwards unrecognised *OSC* sequences to
- * the terminal while dropping unrecognised DCS -- and APC with it.  Kitty
+ * the stream and re-emits it, and it forward unrecognized *OSC* sequences to
+ * the terminal while dropping unrecognized DCS -- and APC with it.  Kitty
  * graphics is APC and Sixel is DCS, so both are lost; the iTerm2 protocol is
  * OSC 1337, which is the one image protocol with a route through.
  *
  * The payload is an image file rather than raw pixels, so a frame is encoded
  * as a PNG with a stored (uncompressed) deflate stream -- see util/png.c.
  *
- * A frame is written as a *palette* PNG when it fits 256 colours, which it
+ * A frame is written as a *palette* PNG when it fits 256 colors, which it
  * nearly always does, because the picture is a 256-entry colormap plus a
- * handful of overlay colours.  That is a byte a pixel rather than three, and
+ * handful of overlay colors.  That is a byte a pixel rather than three, and
  * the write is what a frame costs.
  *
  * Stored on purpose, and measured: deflating the frame makes it nine times
@@ -96,8 +96,8 @@ static void iterm_draw(rv_gfx *g, rv_buf *out, const uint8_t *rgb, int w, int h)
     size_t enc;
 
     /* Palette first: the picture is a 256-entry colormap plus a few overlay
-       colours, so it nearly always fits one, and then it is a byte a pixel
-       instead of three.  Falls back to truecolour when it does not fit --
+       colors, so it nearly always fits one, and then it is a byte a pixel
+       instead of three.  Falls back to truecolor when it does not fit --
        which costs one pass over the frame and no correctness. */
     rv_buf_clear(&t->png);
     rv_buf_reserve(&t->png, rv_png_paletted_size(w, h));
@@ -109,7 +109,7 @@ static void iterm_draw(rv_gfx *g, rv_buf *out, const uint8_t *rgb, int w, int h)
            fitting a palette costs three times the bytes and about twice the
            milliseconds, and that is otherwise an unexplained slowdown. */
         if (t->paletted != 0)
-            rv_log("iterm: over 256 colours, truecolour png, %dx%d", w, h);
+            rv_log("iterm: over 256 colors, truecolor png, %dx%d", w, h);
         t->paletted = 0;
         rv_buf_clear(&t->png);
         rv_buf_reserve(&t->png, rv_png_size(w, h));

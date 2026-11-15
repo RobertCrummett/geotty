@@ -7,7 +7,7 @@ turns on, each broken the way it would plausibly be "simplified".
 
 The two halves that live elsewhere have their own files, because a mutation
 file names one source: every_terminal_reply.py for the parser and
-every_terminal_colours.py for the depth.
+every_terminal_colors.py for the depth.
 """
 SOURCE = 'src/app/app.c'
 MUTATIONS = [

@@ -5,13 +5,13 @@
 #include "util/inflate.h"       /* for rv_adler32 */
 
 /* Fixed Huffman codes only.  A dynamic block would compress a few per cent
- * better and costs a code-length optimiser to produce; on the images this
+ * better and costs a code-length optimizer to produce; on the images this
  * writes -- smooth rasters, where the win comes from matches rather than from
  * symbol frequencies -- the difference does not pay for the code.
  *
  * Matches are found through a hash of three bytes into a chain, walked to a
  * bounded depth.  Bounded, because the worst case for an unbounded chain is a
- * large area of one colour, which is exactly what a raster's nodata region is.
+ * large area of one color, which is exactly what a raster's nodata region is.
  */
 #define WINDOW    32768
 #define MIN_MATCH 3
@@ -40,7 +40,7 @@ static void bw_bits(bitwriter *w, unsigned code, int n)
 
 /* Huffman codes are transmitted most significant bit first, while everything
    else in DEFLATE is least significant first.  This is the one place that
-   distinction has to be honoured. */
+   distinction has to be honored. */
 static void bw_huff(bitwriter *w, unsigned code, int n)
 {
     int i;

@@ -1,7 +1,7 @@
 """draw.c -- the status line, and which of its four lines wins.
 
 status_text answers one of four things and the order it tries them in is the
-whole of its behaviour: what is being typed, what was last said, what is
+whole of its behavior: what is being typed, what was last said, what is
 selected, and only then what is under the cursor.
 """
 SOURCE = 'src/app/draw.c'

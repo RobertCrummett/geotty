@@ -86,9 +86,9 @@ static float rdf32(const uint8_t *p)
  *   16   int32   KX     1 when vectors run along +x
  *   20   double  DE     spacing along a vector
  *   28   double  DV     spacing between vectors
- *   36   double  X0     centre of the first element of the first vector
+ *   36   double  X0     center of the first element of the first vector
  *   44   double  Y0
- *   52   double  ROT    degrees, anticlockwise
+ *   52   double  ROT    degrees, counterclockwise
  *   60   double  ZBASE  the value a stored zero means
  *   68   double  ZMULT  what a stored one is worth
  *
@@ -104,7 +104,7 @@ typedef struct {
  *
  * A Geosoft grid does not carry its projection: the header has room for one
  * and every published grid leaves it empty, because Oasis montaj keeps the
- * projection in a companion .gi.  Saying nothing was the old behaviour and
+ * projection in a companion .gi.  Saying nothing was the old behavior and
  * it was wrong in the way that matters -- the file pair says plainly what
  * the system is, ":I" said "no coordinate system recorded", and the two
  * disagreed in front of somebody who had the answer open in another window.
@@ -336,7 +336,7 @@ static int load_block(const grd_impl *im, int b, uint8_t *comp, uint8_t *out,
 /* One tile.
  *
  * The file counts its rows from the south and the raster model counts from
- * the north, so a tile walks the file backwards.  Blocks are therefore
+ * the north, so a tile walks the file backward.  Blocks are therefore
  * visited in descending order and each one exactly once, which is why a
  * single block buffer is enough and no state has to survive the call --
  * read_tile runs on the cache's worker threads.
@@ -426,7 +426,7 @@ static const rv_raster_ops GRD_OPS = { grd_read_tile, grd_close, NULL, NULL };
 /* ----------------------------------------------------------------- opening */
 
 /* The block table: nblocks 64-bit file offsets at 528, one per block, and
-   every one of them checked.  A table that walks backwards or off the end of
+   every one of them checked.  A table that walks backward or off the end of
    the file is how a wrong header turns into a read of something else. */
 static int read_table(grd_impl *im, rv_file *f, int64_t size,
                       const char *path, char *err, int errsz)
@@ -582,7 +582,7 @@ rv_raster *rv_grd_open(const char *path, char *err, int errsz)
     r->has_nodata = 1;
     r->nodata     = (double)DUMMY_F32;
 
-    /* X0 and Y0 are the centre of the first sample of the first vector, and
+    /* X0 and Y0 are the center of the first sample of the first vector, and
        the first vector is the southernmost -- so the origin is a corner
        walked half a cell out and the height of the grid up, and the rows are
        read back to front. */

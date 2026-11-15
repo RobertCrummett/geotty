@@ -10,7 +10,7 @@ notice.
 Doing that found two things wrong with the test rather than with the code, and
 both are written up in TESTING.md: a group that named no group, so fifty
 checks were being counted under the ansi backend's name, and a
-palette-overflow case whose image had exactly 256 distinct colours against a
+palette-overflow case whose image had exactly 256 distinct colors against a
 MAXCOL of exactly 256 -- it fitted, the reduction never ran, and the decode
 was never compared with anything.
 
@@ -38,7 +38,7 @@ MUTATIONS = [
      '    rv_buf_printf(out, "\\x1bP0;1;0q\\"1;1;%d;%d", w, h);',
      '    rv_buf_printf(out, "\\x1bP0;1;0q\\"1;1;%d;%d", h, w);'),
 
-    # Sixel's colour registers are 0..100, not 0..255.  build_palette stores
+    # Sixel's color registers are 0..100, not 0..255.  build_palette stores
     # them already converted; emitting the raw byte would be a picture that
     # is merely too bright, which is exactly the kind of wrong that looks
     # plausible in a photograph.
@@ -55,15 +55,15 @@ MUTATIONS = [
      '        int rows = (y0 + 6 < h ? y0 + 6 : h) - y0;',
      '        int rows = 6;'),
 
-    # The gap between two columns a colour appears in.  Dropped, every entry
+    # The gap between two columns a color appears in.  Dropped, every entry
     # after a gap shifts left.
-    ('the columns a colour skips not skipped',
-     '''                if (gap > 0) {                 /* columns this colour skips */
+    ('the columns a color skips not skipped',
+     '''                if (gap > 0) {                 /* columns this color skips */
                     p = put_run(p, run, cur);
                     run = 0;
                     p = put_run(p, gap, \'?\');
                 }''',
-     '''                if (gap > 0) {                 /* columns this colour skips */
+     '''                if (gap > 0) {                 /* columns this color skips */
                     p = put_run(p, run, cur);
                     run = 0;
                 }'''),
@@ -74,7 +74,7 @@ MUTATIONS = [
      '        if (0 && b + 1 < bands) rv_buf_puts(out, "-");'),
 
     # The coarsest grid is what makes the palette search terminate.  6*6*6 is
-    # 216 and fits; 7*7*7 is 343 and does not, so a frame with enough colours
+    # 216 and fits; 7*7*7 is 343 and does not, so a frame with enough colors
     # would fall off the end of LEVELS.
     ('the coarsest grid too fine to be guaranteed to fit',
      '''static const int LEVELS[] = { 101, 64, 48, 32, 24, 16, 12, 8, 6 };''',

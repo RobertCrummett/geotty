@@ -6,7 +6,7 @@ says "CellType ... is not one of", with the sequence in the middle of it.
 """
 SOURCE = 'src/app/app.c'
 MUTATIONS = [
-    ('a message written to the status line as the file spelt it',
+    ('a message written to the status line as the file spelled it',
      '    rv_text_scrub(a->status, strlen(a->status));\n',
      ''),
 ]

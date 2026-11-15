@@ -6,7 +6,7 @@
  *
  * So this reader grids it, and says so.  Points are binned into cells, each
  * cell averaged, and cells no point fell in take the mean of their
- * neighbours, nearest ring first, within a short search radius -- past
+ * neighbors, nearest ring first, within a short search radius -- past
  * which they stay empty, because
  * empty is what they are.  That is a quick look at a survey, not an
  * interpolation anybody should contour: the point of it is to see the

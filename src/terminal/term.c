@@ -14,9 +14,9 @@
 
 /* Autowrap has to be off.  A status line longer than the window would
    otherwise wrap at the bottom row, and wrapping on the bottom row scrolls the
-   alternate screen -- once per frame, so the display marches upwards and fills
+   alternate screen -- once per frame, so the display marches upward and fills
    with old status lines.  It only shows up in a window narrow enough for a
-   line to overflow, which is why a maximised terminal looks fine. */
+   line to overflow, which is why a maximized terminal looks fine. */
 static const char ENTER_SEQ[] =
     "\x1b[?1049h"   /* alternate screen        */
     "\x1b[?25l"     /* hide cursor             */
@@ -199,7 +199,7 @@ void rv_term_probe(rv_term *t, rv_term_caps *caps, int timeout_ms)
                  * Windows ConPTY answers it from its own screen model
                  * without asking anybody: measured at 0.0 ms in WezTerm,
                  * against 37.8 ms for the two replies that actually
-                 * travelled to the terminal and back.  So an instant DA1 is
+                 * traveled to the terminal and back.  So an instant DA1 is
                  * evidence about the emulator and none at all about the
                  * terminal -- and starting the grace on it capped the budget
                  * for the terminal's own answers at 120 ms rather than the
@@ -209,7 +209,7 @@ void rv_term_probe(rv_term *t, rv_term_caps *caps, int timeout_ms)
                  * Over a link with a round trip longer than the grace it is
                  * not: the cell size and the name never arrive, the frame is
                  * laid out against the fallback guess, and the terminal is
-                 * unidentified for the colour depth too.  That is the ssh
+                 * unidentified for the color depth too.  That is the ssh
                  * case, and it is why this now waits.
                  *
                  * Where the DA1 did travel, its round trip is a measurement
@@ -263,9 +263,9 @@ void rv_term_reset_style(rv_buf *b){ rv_buf_puts(b, "\x1b[0m"); }
 
 /* Reverse video, which is how the panel draws its cursor and its selection.
  *
- * SGR 7 and 27, not a colour pair: the panel is drawn over whatever the
+ * SGR 7 and 27, not a color pair: the panel is drawn over whatever the
  * terminal's own foreground and background are, and a highlight painted in
- * chosen colours would be invisible on some themes and unreadable on others.
+ * chosen colors would be invisible on some themes and unreadable on others.
  * Swapping whatever is already there is the one thing that reads on all of
  * them, and is what every terminal editor uses for the same reason. */
 void rv_term_reverse(rv_buf *b, int on)
@@ -285,19 +285,19 @@ void rv_term_fg(rv_buf *b, int r, int g, int bl)
     rv_term_put_fg(b, c);
 }
 
-/* --------------------------------------------------------- colour depth */
+/* --------------------------------------------------------- color depth */
 
-/* How many colours the stream is allowed to ask for.
+/* How many colors the stream is allowed to ask for.
  *
- * Truecolour is nearly universal and not quite: tmux without RGB in its
+ * Truecolor is nearly universal and not quite: tmux without RGB in its
  * terminal-overrides passes the escape through mangled, an older conhost does
- * not understand it, and a 256-colour terminal at the far end of an ssh
+ * not understand it, and a 256-color terminal at the far end of an ssh
  * session will show the wrong thing rather than nothing.  Every one of those
  * looks like a broken program rather than a missing capability, which is why
  * it is worth detecting and worth being able to say by hand. */
 static int g_depth = RV_COLOR_TRUE;
 /* Whether the depth was chosen by hand.  The same distinction the cell size
-   makes, for the same reason: "why are the colours wrong" is a different
+   makes, for the same reason: "why are the colors wrong" is a different
    question depending on whether the answer came from an environment variable
    or from the command line, and a diagnostic that cannot tell them apart
    sends somebody to check the wrong one. */
@@ -315,19 +315,19 @@ void rv_term_set_colors(int depth)
 int rv_term_colors(void) { return g_depth; }
 int rv_term_colors_forced(void) { return g_depth_forced; }
 
-/* Terminals that have done 24-bit colour for years and do not say so.
+/* Terminals that have done 24-bit color for years and do not say so.
  *
  * COLORTERM is the convention, and for a long time the only positive
  * evidence there was.  mintty is what made a second source necessary: it has
- * been truecolour since 2015, and it hands a native Windows program
+ * been truecolor since 2015, and it hands a native Windows program
  * TERM=xterm and no COLORTERM at all, which the rule below reads as sixteen
- * colours.  Photographed under mintty, a viridis ramp in sixteen colours is
- * three blocks of grey, teal and yellow -- not a dull colour scale but no
- * colour scale.
+ * colors.  Photographed under mintty, a viridis ramp in sixteen colors is
+ * three blocks of gray, teal and yellow -- not a dull color scale but no
+ * color scale.
  *
  * Matched case-insensitively on a prefix, because an XTVERSION reply carries
  * a version after the name: "mintty 3.7.1", "WezTerm 20240203-110809-...".
- * Every entry has been true for years.  A terminal that gains truecolour
+ * Every entry has been true for years.  A terminal that gains truecolor
  * tomorrow can say COLORTERM like everybody else -- this list is for the
  * ones that were already right before the convention existed. */
 static int is_truecolor_name(const char *s)
@@ -377,13 +377,13 @@ void rv_term_detect_colors(void)
         return;
     }
     /* No TERM at all is the ordinary Windows console, which has done
-       truecolour since virtual terminal processing existed -- and virtual
+       truecolor since virtual terminal processing existed -- and virtual
        terminal processing is what this program needs anyway. */
     if (!term || !*term) {
         g_depth = RV_COLOR_TRUE;
         return;
     }
-    /* Before believing a TERM that mentions no colour, ask who the terminal
+    /* Before believing a TERM that mentions no color, ask who the terminal
        says it is.  Several set TERM_PROGRAM and leave TERM at "xterm". */
     if (is_truecolor_name(getenv("TERM_PROGRAM"))) {
         g_depth = RV_COLOR_TRUE;
@@ -394,13 +394,13 @@ void rv_term_detect_colors(void)
        This is the evidence that is left when everything better is gone:
        COLORTERM and TERM_PROGRAM do not cross an ssh connection, and
        Alacritty does not answer XTVERSION, so over ssh "TERM=alacritty" is
-       all there is and the rule below read it as sixteen colours.  TERM
+       all there is and the rule below read it as sixteen colors.  TERM
        does cross, because the far end needs it to find a terminfo entry.
      *
        A short list, of names that are a terminal's own entry rather than a
        claim to be compatible with one -- nothing sets TERM=xterm-kitty
        except kitty -- and "-direct", which is terminfo's own suffix for an
-       entry with 24-bit colour. */
+       entry with 24-bit color. */
     {
         static const char *OWN[] = { "alacritty", "kitty", "ghostty",
                                      "foot", "wezterm", "contour",
@@ -413,7 +413,7 @@ void rv_term_detect_colors(void)
                 return;
             }
     }
-    /* A TERM that names something and does not mention colour: assume the
+    /* A TERM that names something and does not mention color: assume the
        sixteen every terminal has had since the 1980s.  Being dull is
        recoverable; being unreadable is not. */
     if (strstr(term, "color")) g_depth = RV_COLOR_256;
@@ -451,17 +451,17 @@ int rv_term_colors_from_name(const char *name)
     return 1;
 }
 
-/* The nearest entry of the xterm 256-colour palette.
+/* The nearest entry of the xterm 256-color palette.
  *
  * Entries 16..231 are a 6x6x6 cube whose levels are 0, 95, 135, 175, 215 and
  * 255 -- not evenly spaced, which is why the level is chosen by comparing
- * against the boundaries rather than by dividing.  232..255 are a grey ramp
- * finer than the cube's diagonal, so a grey is better served there, and a
- * colormapped raster is grey more often than not. */
+ * against the boundaries rather than by dividing.  232..255 are a gray ramp
+ * finer than the cube's diagonal, so a gray is better served there, and a
+ * colormapped raster is gray more often than not. */
 static int nearest_256(const uint8_t c[3])
 {
     static const int L[6] = { 0, 95, 135, 175, 215, 255 };
-    int idx[3], i, k, cube, cube_err = 0, grey_err, grey, gl;
+    int idx[3], i, k, cube, cube_err = 0, gray_err, gray, gl;
 
     for (k = 0; k < 3; k++) {
         int best = 0, berr = 1 << 30;
@@ -475,11 +475,11 @@ static int nearest_256(const uint8_t c[3])
     }
     cube = 16 + 36 * idx[0] + 6 * idx[1] + idx[2];
 
-    /* The grey ramp is only a candidate for something that is actually grey.
-       Judged on total squared error alone it can win for a saturated colour
-       -- three middling errors beating one large one -- and then a colour
-       lands on a grey and one channel is fifty off.  A spread of a couple of
-       dozen is the width of "grey enough to be served by a grey". */
+    /* The gray ramp is only a candidate for something that is actually gray.
+       Judged on total squared error alone it can win for a saturated color
+       -- three middling errors beating one large one -- and then a color
+       lands on a gray and one channel is fifty off.  A spread of a couple of
+       dozen is the width of "gray enough to be served by a gray". */
     {
         int lo = c[0], hi = c[0], k2;
         for (k2 = 1; k2 < 3; k2++) {
@@ -489,23 +489,23 @@ static int nearest_256(const uint8_t c[3])
         if (hi - lo > 24) return cube;
     }
 
-    /* The grey ramp: 8, 18, ... 238, so the entry is (v - 8) / 10 rounded.
-       Truncating instead makes the map dip: grey 87 took the cube's 95 while
-       88 took the ramp's 88, so a smooth ramp of greys came out with a step
-       backwards in it -- which on a colormapped raster is a false edge. */
+    /* The gray ramp: 8, 18, ... 238, so the entry is (v - 8) / 10 rounded.
+       Truncating instead makes the map dip: gray 87 took the cube's 95 while
+       88 took the ramp's 88, so a smooth ramp of grays came out with a step
+       backward in it -- which on a colormapped raster is a false edge. */
     gl = (c[0] + c[1] + c[2]) / 3;
-    grey = (gl - 8 + 5) / 10;
-    if (gl < 8) grey = 0;
-    grey = RV_CLAMP(grey, 0, 23);
+    gray = (gl - 8 + 5) / 10;
+    if (gl < 8) gray = 0;
+    gray = RV_CLAMP(gray, 0, 23);
     {
-        int gv = 8 + grey * 10;
-        grey_err = 0;
+        int gv = 8 + gray * 10;
+        gray_err = 0;
         for (k = 0; k < 3; k++) {
             int e = c[k] - gv;
-            grey_err += e * e;
+            gray_err += e * e;
         }
     }
-    return grey_err < cube_err ? 232 + grey : cube;
+    return gray_err < cube_err ? 232 + gray : cube;
 }
 
 /* The nearest of the sixteen. */

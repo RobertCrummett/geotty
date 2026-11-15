@@ -1,8 +1,8 @@
 """render.c -- the overlay: how deep its halo is, and its plate.
 
 An overlay is two tones, ink and a dark behind it, so that it reads over data
-of any colour.  On the mosaic backends a character cell is two framebuffer
-pixels wide and three tall, and a cell can be drawn in two colours -- so if a
+of any color.  On the mosaic backends a character cell is two framebuffer
+pixels wide and three tall, and a cell can be drawn in two colors -- so if a
 cell ever holds ink, halo and data at once, one of the three is lost and the
 arithmetic that chooses which does not know that two of them are an overlay.
 
@@ -29,7 +29,7 @@ MUTATIONS = [
     {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0},
 };'''),
 
-    ('the halo deep enough downwards and not upwards',
+    ('the halo deep enough downward and not upward',
      '    {-1,-2}, {0,-2}, {1,-2},\n',
      '    { 0, 0}, {0, 0}, {0, 0},\n'),
 
@@ -47,7 +47,7 @@ MUTATIONS = [
      '''        fill_rect(img, x0, lo_y + 2, wide, hi_y - lo_y - 4,
                   HALO_RGB[0], HALO_RGB[1], HALO_RGB[2]);'''),
 
-    ('the line where the survey stops back to four neighbours',
+    ('the line where the survey stops back to four neighbors',
      '''            near = r2[x];
             if (r1) near |= r1[x];
             if (r3) near |= r3[x];
@@ -57,7 +57,7 @@ MUTATIONS = [
                    (y > 0     && hv[x - w]) || (y + 1 < h && hv[x + w]);''',
      'the outline is bounded at one lost cell rather than none, because the '
      'one that is left is a real three-into-two where the data passes above '
-     'the colour ramp; four neighbours costs a second, which is inside the '
+     'the color ramp; four neighbors costs a second, which is inside the '
      'bound.  Measured: 2 cells of 836 against 1 of 994, and the worst error '
      '46,128 against 13,068.  A tighter bound would be a bound on the ramp '
      'happening to sit where it does.'),

@@ -1,7 +1,7 @@
 /* tiff.h -- the TIFF container, with no imaging in it at all.
  *
  * Parses the header and the chain of image file directories, and answers
- * questions about tags.  It knows nothing about rasters, pixels, colour or
+ * questions about tags.  It knows nothing about rasters, pixels, color or
  * geography: `data/geotiff.c` builds an rv raster on top of this, and
  * everything format-shaped that can be tested without an image lives here.
  *

@@ -15,7 +15,7 @@ input, answer on standard output one fact to a line, exit with a status that
 means something. GDAL, PROJ and Vim are companions, never dependencies.
 
 `rv` is the program, the project and the repository; it was called scintilla
-until 7 September 2026 and that name is gone from the tree, one artefact
+until 7 September 2026 and that name is gone from the tree, one artifact
 aside -- the eight magic bytes at the head of a `.rvr` file still read
 `SCINTRVR`, because changing them would make every raster already written
 unreadable, and rv's first rule is that a file it has opened is left exactly
@@ -23,7 +23,7 @@ as it was found. `docs/FORMAT.md` records that as the one place the old name
 survives.
 
 It opens a raster larger than memory, pans and zooms from the keyboard and
-the mouse, inspects values and coordinates, changes the colour scale,
+the mouse, inspects values and coordinates, changes the color scale,
 survives a resize, stays responsive while reading, and quits cleanly
 (`docs/REVIEW.md`). It reads `.rvr`, GeoTIFF/BigTIFF, ERS, Geosoft's `.gdb`
 and `.grd`, delimited text and shapefiles, with nothing linked in to do it.
@@ -37,7 +37,7 @@ dependencies.
 revisited when a feature would be convenient. It is what the program is.
 
 It never writes to a dataset. It never converts one. It never repairs,
-reprojects, resamples-to-disk, georeferences, digitises, or otherwise
+reprojects, resamples-to-disk, georeferences, digitizes, or otherwise
 produces spatial output of any kind. A raster it has opened is opened for
 reading and is left exactly as it was found.
 
@@ -58,7 +58,7 @@ The test it had to pass is the one above: it copies what is *already drawn*,
 at the user's keystroke, and it cannot reach a sample the panel does not
 show. A panel holds an extent, a projection, a command — the things somebody
 needs in a report or in the next shell line. Handing those over is showing,
-not writing. A yank that could reach into the raster and serialise values
+not writing. A yank that could reach into the raster and serialize values
 would be a different thing and is not what this is.
 
 The same rule is why a dataset arriving on standard input is held in memory
@@ -78,7 +78,7 @@ enough to be correct.
 
 Related and equally settled: this is not a GIS, not a layer manager, not a
 processing pipeline, and not a text editor. Vim and Neovim remain the tools
-for text; rv is the visualisation counterpart, and the two should
+for text; rv is the visualization counterpart, and the two should
 cooperate through a small command-line interface rather than being coupled.
 
 ## Current phase: compose
@@ -87,7 +87,7 @@ Consolidation is largely spent: the last deletion sweep found one dead
 function among 317 and nothing else (`docs/HISTORY.md`). The work now is
 outward -- making rv something other programs and other terminals can rely
 on -- and the test of every item below is the same: does this make rv a
-better neighbour, or a bigger program?
+better neighbor, or a bigger program?
 
 In priority order:
 
@@ -131,7 +131,7 @@ The consolidation rules are standing rules, not a finished phase:
 - **Where two mechanisms do one job, keep the better and remove the other.**
 
 Every change must leave the checks green and the documentation true. A
-removal that quietly drops behaviour is a bug, not a simplification: say
+removal that quietly drops behavior is a bug, not a simplification: say
 what went, in the commit, with the measurement that justified it.
 
 `app/` remains larger than anybody wants -- 17,532 lines -- and "meaningfully
@@ -212,7 +212,7 @@ is the intended route rather than a gap: `:h shell`.
 ### Known open
 
 1. Two character cells in 1,374 lose the line that says where a survey
-   stops, above the colour ramp. Not re-measured since 28 August.
+   stops, above the color ramp. Not re-measured since 28 August.
 2. `rv_render_vector` walks every reading each frame: 9.8 ms per million.
 3. Contours cost 6.8 to 6.9 ms of a 1600x1000 frame. Not re-measured.
 4. A delimited-text file's columns cannot be chosen by hand.
@@ -231,7 +231,7 @@ is the intended route rather than a gap: `:h shell`.
 9. `tools\shot.ps1 -Post` loses some letters on the way into WezTerm --
    p, r, t, u and z at least -- so `:picture zoom` arrives as `:ice oom`.
    Found photographing search; not explained. A posted word has to be
-   spelt from letters that arrive, and older photographs taken with
+   spelled from letters that arrive, and older photographs taken with
    `-Post` are worth a second look.
 10. `--print info` is laid out for a person. A program wanting the pixel
     size or the band names still takes a paragraph apart.
@@ -250,7 +250,7 @@ Each of these was paid for; `docs/HISTORY.md` has the receipts.
 - **Grep for the principle, not the symptom.** The comments in this tree are
   searchable specifications.
 - **Before believing a disagreement, ask whether its size is the size of the
-  error you are hypothesising.**
+  error you are hypothesizing.**
 - **A check that fails, passes and fails again with no edit between is two
   different binaries**, not a flaky check.
 - **A shell between you and a file eats backslashes.** New on 15 November,
@@ -259,7 +259,7 @@ Each of these was paid for; `docs/HISTORY.md` has the receipts.
   and every diff, and for that reason had never run five README examples.
   The same thing happened four more times that day while writing patches
   through a here-document. Write anything with a backslash in it to a file
-  with a tool that takes the text literally, and `file FILE` afterwards --
+  with a tool that takes the text literally, and `file FILE` afterward --
   "data" where "text" was expected is the tell.
 
 ## Documentation standard
@@ -304,6 +304,13 @@ exists, that every documented example runs and changes the picture, and that
 every status message fits the window it will be read in. When you add a kind
 of documentation, add the check that keeps it true.
 
+**American English.** Color, center, meter, gray, behavior, -ize. The tree
+was British until 15 November 2026 and was converted in one commit;
+`docs/HISTORY.md` was left as written. A British spelling survives only where
+it is not prose: a token rv must go on reading (`:hillshade grey`,
+`:colours`, `probe centre`, the `metre` of a WKT unit), a word a reader may
+search the manual with (the synonym table in `help.c`), and a proper name.
+
 **Say what is not known.** A claim that is argued rather than measured should
 say so. A limit that cannot be tested should be named as a limit. `TESTING.md`
 and `REVIEW.md` are meant to be read again later; both are more useful for
@@ -313,7 +320,7 @@ recording what was *not* established than for listing what was.
 
 1. Prefer simple, explicit structure over frameworks and abstraction.
 2. Prefer boring, inspectable code. Clever is a cost paid at every reading.
-3. Minimise third-party runtime dependencies.
+3. Minimize third-party runtime dependencies.
 4. Implement core mechanisms ourselves when they are small and inspectable.
 5. Treat GDAL and PROJ as optional external command-line companions, never as
    runtime dependencies.
@@ -330,7 +337,7 @@ The layers, and the direction of dependency:
 
     app/        state, keys, commands, panels, the loop
     ui/         viewport mathematics
-    render/     resampling, colour, framebuffer, overlays
+    render/     resampling, color, framebuffer, overlays
     data/       raster model, .rvr, TIFF/GeoTIFF, ERS, GDB, tile cache
     geo/        geotransform, extent, projections
     terminal/   raw mode, VT input, graphics backends
@@ -384,8 +391,8 @@ ANSI/CSI output, graphics protocols, and capability detection.
 ### What actually works, measured
 
 Every Windows console program's output passes through ConPTY, which parses
-the stream and re-emits it. It forwards unrecognised **OSC** and drops
-unrecognised **DCS** and **APC**. That one asymmetry decides everything
+the stream and re-emits it. It forward unrecognized **OSC** and drops
+unrecognized **DCS** and **APC**. That one asymmetry decides everything
 below.
 
 | backend | protocol | WezTerm | Windows Terminal | mintty |
@@ -410,7 +417,7 @@ does not know that will propose writing one. If a platform ever arrives
 where APC survives it is roughly a hundred and fifteen lines to write again,
 and `docs/TESTING.md` has the measurements.
 
-Do not depend on WezTerm-specific behaviour beyond the capability layer. Do
+Do not depend on WezTerm-specific behavior beyond the capability layer. Do
 not assume any terminal has pixel graphics; the text backends are the
 fallback and must stay good.
 
@@ -423,11 +430,11 @@ hard-coded terminal-specific sequences. Handle resize cleanly.
 
 CPU only. No Vulkan, OpenGL, Direct3D or CUDA.
 
-    file -> tile reader -> cache -> resampling -> colour -> framebuffer
+    file -> tile reader -> cache -> resampling -> color -> framebuffer
          -> terminal protocol -> terminal
 
 A frame is three things — render, encode, write — and they are not close to
-equal. Measure all three before optimising any of them; the write is usually
+equal. Measure all three before optimizing any of them; the write is usually
 the largest and is the one nobody suspects, because it does not appear in a
 profiler.
 
@@ -462,9 +469,9 @@ Deliberately small: coordinate, CRS, extent, transform, projection. Support
 the systems that make radiometric viewing useful and expand from real need.
 Implement the mathematics directly where practical.
 
-Do not attempt to reproduce PROJ. Interoperating broadly — recognising and
+Do not attempt to reproduce PROJ. Interoperating broadly — recognizing and
 emitting EPSG codes, PROJ strings and WKT — is a different and cheaper thing
-than transforming broadly, and a CRS that is recognised but not computable
+than transforming broadly, and a CRS that is recognized but not computable
 must say so rather than silently produce wrong coordinates.
 
 ## Interaction
@@ -472,7 +479,7 @@ must say so rather than silently produce wrong coordinates.
 Borrow Vim's interaction philosophy without being Vim: keyboard first,
 composable commands, marks, jumps, splits, a status line, predictable motion,
 and modes only where they earn their place. Modes are editor states — moving,
-profiling, recolouring. A dataset's kind is not a mode; it is closer to a
+profiling, recoloring. A dataset's kind is not a mode; it is closer to a
 filetype.
 
 `:q` quits. A bare `q` closes a panel or a selection and says so; it does not
@@ -482,7 +489,7 @@ Design for ergonomics rather than copying Vim's bindings.
 
 ## Performance
 
-Responsiveness is a requirement, not an optimisation.
+Responsiveness is a requirement, not an optimization.
 
 - near-instant startup
 - input response within one frame
@@ -490,7 +497,7 @@ Responsiveness is a requirement, not an optimisation.
 - visible content immediately, refining progressively
 - no visible stall from disk
 
-Measure before optimising, and measure again afterwards. Keep benchmarks in
+Measure before optimizing, and measure again afterward. Keep benchmarks in
 the repository. Where a target is missed, say so in `REVIEW.md` with the
 number rather than rounding it into a pass.
 
@@ -503,7 +510,7 @@ them. No elaborate scheduler. All shared-state ownership explicit.
 
 Tests are required for the mathematics and the data handling: raster
 indexing, coordinate transforms, projection round trips against known
-tolerances, window and tile calculation, cache behaviour, colour mapping,
+tolerances, window and tile calculation, cache behavior, color mapping,
 zoom and pan arithmetic, nodata, file boundary conditions, large dimensions,
 and resize.
 
@@ -527,7 +534,7 @@ defects were found only by looking at a picture.
 ## Working practice
 
 Work incrementally. Every substantial change should build, pass the tests,
-pass a focused terminal check when terminal behaviour is involved, update the
+pass a focused terminal check when terminal behavior is involved, update the
 documentation, and land as a coherent commit.
 
 Keep the program buildable at every point. Prefer vertical slices to
@@ -545,7 +552,7 @@ implementations to make the architecture look portable are not.
 
 When Windows is complete, Linux, then macOS.
 
-## Agent behaviour
+## Agent behavior
 
 Behave like a long-running senior systems programmer.
 
@@ -562,7 +569,7 @@ general one, choose the simple one.
 
 The one place this differs from earlier guidance: *do* rewrite working code
 when the rewrite makes it meaningfully simpler or smaller. That is the
-current phase. It is still not licence to rewrite for taste — the test is
+current phase. It is still not license to rewrite for taste — the test is
 whether the result is smaller, plainer, and as well covered.
 
 ## Definition of "done" for this phase

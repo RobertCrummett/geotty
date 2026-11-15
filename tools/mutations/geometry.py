@@ -5,7 +5,7 @@ BLOCK SEXTANT-1 is the top left and they number in reading order, so a
 framebuffer with one lit subpixel has exactly one right glyph.
 
 Every mutation here rearranges a cell's contents inside the cell while
-leaving the picture the right colours in roughly the right places -- which is
+leaving the picture the right colors in roughly the right places -- which is
 what "shifted up and over by half a cell" looks like, and is the reason this
 is checked against the standard rather than against another part of rv.
 """
@@ -42,7 +42,7 @@ MUTATIONS = [
         else if (v == SX_RIGHT_HALF) c = 0x258c;    /* right half block */'''),
 
     # One past the start of the block: every sextant glyph becomes its
-    # neighbour, which is a picture of the right shape drawn one pattern out
+    # neighbor, which is a picture of the right shape drawn one pattern out
     # everywhere.
     ('the sextant block started one codepoint late',
      '    unsigned cp = 0x1FB00;\n',

@@ -42,7 +42,7 @@ $sets = @(
     },
     @{
         Name = "small.rvr"
-        Why  = "small enough to run under the address sanitiser"
+        Why  = "small enough to run under the address sanitizer"
         Args = @("--size", "320x320", "--nodata", "-9999")
     },
     @{

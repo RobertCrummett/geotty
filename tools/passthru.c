@@ -1,13 +1,13 @@
 /* passthru.c -- what does ConPTY actually let through?
  *
- * Three image protocols draw nothing on this machine while coloured text
+ * Three image protocols draw nothing on this machine while colored text
  * draws perfectly, and the usual way to investigate that is to stare at a
  * terminal and guess.  This asks the terminal instead.
  *
  * Two measurements, neither of which needs a human to look at the screen:
  *
  *   round trip   Each sequence class has a query with a defined reply -- CSI
- *                has DA1, OSC has the colour queries, DCS has DECRQSS, APC
+ *                has DA1, OSC has the color queries, DCS has DECRQSS, APC
  *                has the Kitty support query.  A reply proves the class
  *                survives the trip out *and* back.  Every query is followed
  *                by a DA1 fence: DA1 travels as CSI, which we know arrives,
@@ -124,7 +124,7 @@ static void drain(void)
  * answers several queries from its own screen model without passing them on:
  * DA1 everywhere, the pixel size under Windows Terminal, DECRQM always.  Those
  * replies come back in a fraction of a millisecond, where a reply that
- * travelled to a terminal and back takes fifteen to forty.  Two orders of
+ * traveled to a terminal and back takes fifteen to forty.  Two orders of
  * magnitude apart, with nothing in between, so the elapsed time says which
  * happened -- and without it this tool reports "the class survives" about a
  * class that never left the pipe.

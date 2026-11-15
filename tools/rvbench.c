@@ -35,13 +35,13 @@ static const char USAGE[] =
     "  --cell WxH      what a character cell is, in pixels, for a pixel\n"
     "                  backend under --cells (default 9x17)\n"
     "  --frames N      frames to render (default 30)\n"
-    "  --centre X,Y    view centre in raster pixels (default: middle)\n"
+    "  --center X,Y    view center in raster pixels (default: middle)\n"
     "  --zoom SCALE    raster pixels per screen pixel (default: fit)\n"
     "  --pan           pan between frames instead of redrawing the same\n"
     "                  view, turning back at the edges so it stays on data\n"
     "  --cmap NAME     colormap (default viridis)\n"
     "  --auto          contrast from the visible samples, not the whole file\n"
-    "  --hillshade [grey]  light the surface, which is a second pass over\n"
+    "  --hillshade [gray]  light the surface, which is a second pass over\n"
     "                  the tiles and a gradient per pixel -- off by default\n"
     "                  and the reason this option exists is that it is not\n"
     "                  free\n"
@@ -49,7 +49,7 @@ static const char USAGE[] =
     "                  overlay.h could not be re-measured with anything\n"
     "                  in the tree, which is what this is for\n"
     "  --border        draw the line round the data and its holes, timed\n"
-    "                  separately -- it probes up to fourteen neighbours\n"
+    "                  separately -- it probes up to fourteen neighbors\n"
     "                  per empty pixel, so what it costs follows how much\n"
     "                  of the frame is empty rather than how big it is\n"
     "  --shade-z N     vertical exaggeration; the default is measured from\n"
@@ -58,10 +58,10 @@ static const char USAGE[] =
     "  --workers N     tile reader threads (default 0, synchronous)\n"
     "  --gfx BACKEND   also time encoding the frame: sixel, iterm,\n"
     "                  sextant, quadrant or ansi\n"
-    "  --colors N      colour depth for the text backends: true, 256 or 16\n"
+    "  --colors N      color depth for the text backends: true, 256 or 16\n"
     "  --ppm FILE      write the last frame\n"
     "  --png FILE      write the last frame as the PNG the iterm backend\n"
-    "                  would send -- palette if it fits, truecolour if not\n";
+    "                  would send -- palette if it fits, truecolor if not\n";
 
 static int parse_pair(const char *s, double *x, double *y)
 {
@@ -77,7 +77,7 @@ static int parse_pair(const char *s, double *x, double *y)
  *
  * `--size bad` used to exit 2 and print nothing at all, which is the same
  * thing a program does when it has crashed quietly, and leaves the reader
- * looking at the wrong half of their command line.  --centre next door had
+ * looking at the wrong half of their command line.  --center next door had
  * always said what it wanted; this is that, three times over and in one
  * place, so the three cannot drift into describing the same thing three
  * ways. */
@@ -109,7 +109,7 @@ int main(int argc, char **argv)
     const char *colors_name = NULL;
     int w = 1200, h = 800, frames = 30, pan = 0, autorange = 0, workers = 0;
     int pan_dir = 1;
-    int shade = 0;               /* 0 off, 1 blended, 2 grey */
+    int shade = 0;               /* 0 off, 1 blended, 2 gray */
     double shade_z = 0.0;        /* 0: measure one, as the viewer does */
     float *vals = NULL, *shbuf = NULL;
     rv_light   light;
@@ -122,7 +122,7 @@ int main(int argc, char **argv)
     uint64_t contour_total = 0;
     int      contour_levels = 0;
     uint64_t vector_total = 0;   /* the readings, when the file is a survey */
-    /* Not a colour anywhere else either: every colormap here is built to
+    /* Not a color anywhere else either: every colormap here is built to
        read against a dark background and none of them ends white. */
     static const uint8_t WHITE[3] = { 255, 255, 255 };
     /* A terminal, rather than a framebuffer.  Zero means none was asked for. */
@@ -147,9 +147,9 @@ int main(int argc, char **argv)
         }
         else if (strcmp(a, "--frames") == 0 && i + 1 < argc) frames = atoi(argv[++i]);
         else if (strcmp(a, "--zoom") == 0 && i + 1 < argc) zoom = atof(argv[++i]);
-        else if (strcmp(a, "--centre") == 0 && i + 1 < argc) {
+        else if (strcmp(a, "--center") == 0 && i + 1 < argc) {
             if (parse_pair(argv[++i], &cx, &cy) != 0) {
-                fprintf(stderr, "rvbench: --centre wants X,Y\n");
+                fprintf(stderr, "rvbench: --center wants X,Y\n");
                 return 2;
             }
         }
@@ -160,7 +160,8 @@ int main(int argc, char **argv)
         else if (strcmp(a, "--auto") == 0) autorange = 1;
         else if (strcmp(a, "--hillshade") == 0) {
             shade = 1;
-            if (i + 1 < argc && strcmp(argv[i + 1], "grey") == 0) {
+            if (i + 1 < argc && (strcmp(argv[i + 1], "gray") == 0 ||
+                                 strcmp(argv[i + 1], "grey") == 0)) {
                 shade = 2;
                 i++;
             }
@@ -203,7 +204,7 @@ int main(int argc, char **argv)
      * terminal for quadrant and a twelve-hundred-column one for `ansi`.  At
      * the same *terminal* the order reverses and the margin is an order of
      * magnitude the other way.  See "The text backends, and a comparison
-     * that is backwards" in docs/ROADMAP.md.
+     * that is backward" in docs/ROADMAP.md.
      *
      * A pixel backend's cell is the terminal's own and there is no terminal
      * here to ask, so it is assumed and said out loud below. */
@@ -285,7 +286,7 @@ int main(int argc, char **argv)
             light.z = rv_hillshade_auto_z(vals, w, h, &shade_lat, &light, 90.0);
         }
         printf("hillshade %s  light 315/45  z %.4g  %.3g px/sample  %s\n",
-               shade == 2 ? "grey" : "blended", light.z,
+               shade == 2 ? "gray" : "blended", light.z,
                shade_lat.step_x > 0.0 ? 1.0 / shade_lat.step_x : 0.0, unit);
     }
 
@@ -303,7 +304,7 @@ int main(int argc, char **argv)
              * encode time to match.  A benchmark that quietly starts
              * measuring nothing is worse than one that refuses.
              *
-             * The centre is kept on the raster rather than merely overlapping
+             * The center is kept on the raster rather than merely overlapping
              * it, so at least half of every frame is data. */
             rv_view_pan_screen(&v, pan_dir * w * 0.05, 0);
             if (v.cx < 0)                  { v.cx = 0;               pan_dir = 1; }
@@ -342,7 +343,7 @@ int main(int argc, char **argv)
 
            The lattice is filled the way draw_marks fills it -- the overlay
            marches samples and cannot ask a view for them, so the step and
-           the first sample centre are handed over.  pixel_scale is 1: this
+           the first sample center are handed over.  pixel_scale is 1: this
            is not a coarse frame. */
         if (contour > 0.0) {
             rv_contour_opts co;
@@ -369,7 +370,7 @@ int main(int argc, char **argv)
 
             rv_render_values(vals, NULL, w, h, c, r, &v);
             rv_hillshade_buffer(shbuf, vals, w, h, &shade_lat, &light);
-            if (shade == 2) rv_hillshade_grey(&img, shbuf);
+            if (shade == 2) rv_hillshade_gray(&img, shbuf);
             else            rv_hillshade_blend(&img, shbuf);
             shade_total += rv_time_ns() - s0;
         }
@@ -377,7 +378,7 @@ int main(int argc, char **argv)
          *
            rv_render walks the framebuffer and asks the data what is at each
            pixel, which for a vector-backed raster draws the grid
-           rv_vector_as_raster synthesises to give the view something to
+           rv_vector_as_raster synthesizes to give the view something to
            frame.  That is not what the viewer puts on screen: draw.c
            follows it with rv_render_vector, which walks the readings.
 
@@ -439,9 +440,9 @@ int main(int argc, char **argv)
         uint64_t etotal = 0, eworst = 0;
 
         if (!g) { fprintf(stderr, "rvbench: unknown backend %s\n", gfx_name); return 1; }
-        /* The text backends emit one SGR per colour change, so how many
-           colours the stream is allowed to ask for changes both the time and
-           the size.  A 256-colour terminal at the far end of an ssh session
+        /* The text backends emit one SGR per color change, so how many
+           colors the stream is allowed to ask for changes both the time and
+           the size.  A 256-color terminal at the far end of an ssh session
            is the case worth being able to measure. */
         if (colors_name) {
             int d = strcmp(colors_name, "256") == 0 ? RV_COLOR_256
@@ -494,7 +495,7 @@ int main(int argc, char **argv)
     }
 
     /* Whatever the view was told to do, the frame that came out may hold
-       nothing -- a --centre outside the raster, a --zoom past the end, a pan
+       nothing -- a --center outside the raster, a --zoom past the end, a pan
        that got away.  Every number above would still be printed, and would
        still look like a measurement.  One pass over the last frame is cheap
        insurance against believing them. */
@@ -507,7 +508,7 @@ int main(int argc, char **argv)
             if (img.rgb[k * 3] != p0[0] || img.rgb[k * 3 + 1] != p0[1] ||
                 img.rgb[k * 3 + 2] != p0[2]) { varied = 1; break; }
         if (!varied)
-            printf("WARNING: the last frame is one colour (%d,%d,%d) -- "
+            printf("WARNING: the last frame is one color (%d,%d,%d) -- "
                    "nothing was drawn, so the times above measure an empty "
                    "screen\n", p0[0], p0[1], p0[2]);
     }

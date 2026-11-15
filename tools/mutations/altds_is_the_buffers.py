@@ -8,7 +8,7 @@ So it parks and unparks with the rest of the workspace, like `cur` beside it.
 The header on park() states the rule -- "Adding a field to the workspace means
 adding it here twice and to rv_buffer once" -- and the buffer-isolation test
 is what enforces it: a field left behind leaks between two buffers whose
-serialisations must differ.
+serializations must differ.
 
 Left out of park, the alternate a buffer had would be lost on the way out and
 whatever the *other* buffer left behind would answer `:ds#` on the way back

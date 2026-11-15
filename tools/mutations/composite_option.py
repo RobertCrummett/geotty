@@ -16,7 +16,7 @@ only thing stopping them being asked.
 
 The order matters and is the order they used to settle in.  Each composite
 clears the others, so the last one asked for wins; with --swipe set during
-init and the other two applied afterwards, that was ternary over diff over
+init and the other two applied afterward, that was ternary over diff over
 swipe, and the calls are in that order now.
 
 Found running a ternary workflow on the Eagle airborne radiometric survey

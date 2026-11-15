@@ -2,7 +2,7 @@
 
 The stack's whole contract is three sentences: a hidden layer is not
 drawn, a layer paints only where it has a reading, and each layer paints
-through its own colours.  One mutation per sentence.
+through its own colors.  One mutation per sentence.
 """
 SOURCE = 'src/app/draw.c'
 MUTATIONS = [
@@ -18,10 +18,10 @@ MUTATIONS = [
      "                if (!(val == val)) continue;         /* nothing to say here */\n",
      ''),
 
-    ('every layer drawn through the active colours',
-     '''                rv_render_colour(a->img.rgb + k * 3, d->cmap, (double)val,
+    ('every layer drawn through the active colors',
+     '''                rv_render_color(a->img.rgb + k * 3, d->cmap, (double)val,
                                  d->vmin, norm, d->invert, tf);''',
-     '''                rv_render_colour(a->img.rgb + k * 3, a->cmap, (double)val,
+     '''                rv_render_color(a->img.rgb + k * 3, a->cmap, (double)val,
                                  d->vmin, norm, d->invert, tf);'''),
 
     # The mode that had no marker.  :layers opens the same panel without

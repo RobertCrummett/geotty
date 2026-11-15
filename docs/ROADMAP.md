@@ -1,7 +1,7 @@
 # Roadmap
 
 `ARCHITECTURE.md` describes what exists. This describes what we are building
-towards, what we have learned that changed the plan, and what is next.
+toward, what we have learned that changed the plan, and what is next.
 
 ## The goal, in one sentence
 
@@ -28,7 +28,7 @@ Everything in the plan below is judged against that scenario.
 When two of these conflict, the earlier one wins.
 
 1. **Truthful.** It shows the data, not a plausible picture of the data.
-   Nearest-neighbour by default, nodata visibly distinct from a real low
+   Nearest-neighbor by default, nodata visibly distinct from a real low
    value, the value readout exact, the coordinate correct or absent. A
    scientific viewer that flatters its input is worse than useless.
 2. **Immediate.** Something correct on screen in the first frame, always;
@@ -57,9 +57,9 @@ rv is how you *look* at the result.
 | M4 | Interactive pan and zoom | done |
 | M5 | Tile cache, bounded memory | done — LRU, one pinned tile, a 21 GB raster opens instantly |
 | M6 | Asynchronous I/O | done — worker pool, progressive refinement, never blocks a frame |
-| M7 | Colour mapping and inspection | done — five colormaps, contrast control, value readout |
+| M7 | Color mapping and inspection | done — five colormaps, contrast control, value readout |
 | M8 | Geospatial coordinates | done — geotransform, extent, and a CRS that is now interpreted |
-| M9 | Projections | UTM, MGA, both conics, Web Mercator and geographic; within a centimetre of PROJ, and read from GeoKeys when there is no code |
+| M9 | Projections | UTM, MGA, both conics, Web Mercator and geographic; within a centimeter of PROJ, and read from GeoKeys when there is no code |
 | M10 | GeoTIFF | uncompressed, Deflate and LZW, either predictor, BigTIFF, GDAL's overviews as the pyramid; eleven encodings of one raster give one picture |
 | M11 | Vim-like polish | done — motions, counts, marks, a command line, abbreviations, selection, a manual |
 
@@ -94,8 +94,8 @@ while working perfectly in isolation. *Change:* no rendering claim is made
 without a picture of a real terminal. `tools/shot.ps1` is infrastructure and
 gets maintained like infrastructure.
 
-**2. ConPTY decides what the terminal receives.** It forwards unrecognised OSC
-and drops unrecognised APC and DCS, so Kitty never arrives on Windows
+**2. ConPTY decides what the terminal receives.** It forward unrecognized OSC
+and drops unrecognized APC and DCS, so Kitty never arrives on Windows
 regardless of what the terminal implements. *Change:* the iTerm2 OSC protocol
 is the primary pixel path on Windows, not the fallback; and capability
 detection must keep meaning "what got through", never "what the terminal
@@ -110,7 +110,7 @@ unchanged and the example was half wrong -- "what got through" is decided by
 the ConPTY in the middle, and it is not always the same ConPTY.
 
 **3. Text output is not a consolation prize.** On a large fraction of real
-Windows setups — and on any ssh session through something unhelpful — coloured
+Windows setups — and on any ssh session through something unhelpful — colored
 character cells are the only thing that arrives. *Change:* the text backends
 are a first-class rendering path with a quality bar of their own, not a
 degraded mode. Sextants draw three times the pixels of half-blocks for the same
@@ -186,7 +186,7 @@ Windows Terminal at the one size it can be started at:
 | quadrant | draws, draws, draws | draws |
 | ansi | draws, draws, draws | draws |
 
-Every blank there is correct behaviour: Kitty graphics is APC and Sixel is DCS
+Every blank there is correct behavior: Kitty graphics is APC and Sixel is DCS
 and ConPTY drops both, so neither reaches WezTerm; Windows Terminal does not
 implement the iTerm2 protocol. The script asserts only that the automatic
 choice draws, because a check that fails on the truth is one people learn to
@@ -206,8 +206,8 @@ and is kept for the same reason.
 
 The sextant row is the honest limit of measuring instead of looking. Windows
 Terminal has no glyphs for those blocks and draws a replacement character in
-every cell, in the foreground and background colours that cell asked for -- so
-it measures 42.8% coloured and four thousand colours, exactly like the frame it
+every cell, in the foreground and background colors that cell asked for -- so
+it measures 42.8% colored and four thousand colors, exactly like the frame it
 is failing to be. Zoomed in it is a grid of question marks. That is why the
 viewer neither chooses sextants nor suggests them there.
 
@@ -231,7 +231,7 @@ still draws, photographed.
 
 The two columns are not the same kind of evidence, which this used to say they
 were. The name is the terminal's: it comes back after 24.5 ms, having
-travelled. The Sixel attribute is not -- it comes back in 0.0 ms, from ConPTY,
+traveled. The Sixel attribute is not -- it comes back in 0.0 ms, from ConPTY,
 and the two pipes give different answers because they are different builds:
 
     WezTerm's bundled ConPTY   ?61;6;7;22;23;24;28;32;42
@@ -242,7 +242,7 @@ like the attribute being worthless, and it is the opposite: **what the bit
 describes is whether the pipe will carry Sixel, which is exactly what
 determines whether a picture arrives.** WezTerm implements Sixel and never
 receives it; mintty implements Sixel and never receives it; Windows Terminal
-receives it because the ConPTY in front of it forwards it, and says so in
+receives it because the ConPTY in front of it forward it, and says so in
 advance. A statement about the terminal's abilities would have been the less
 useful of the two.
 
@@ -303,27 +303,27 @@ viewer stays responsive throughout because the first frame never waits for it.
 
 - ~~Projection mathematics for the cases that matter: geographic, Transverse
   Mercator / UTM, Web Mercator. Forward and inverse, tested against known
-  points and for round-trip tolerance.~~ Done, to within a centimetre of PROJ
+  points and for round-trip tolerance.~~ Done, to within a centimeter of PROJ
   at forty-eight reference points across thirteen systems -- now including
   both conics, which is what national and continental grids use: Lambert-93,
   the two Canadian Lamberts, Conus and BC Albers, and the Australian Albers
   that national radiometric compilations are published in.
-- ~~Enough CRS identification to recognise the common EPSG codes and the
+- ~~Enough CRS identification to recognize the common EPSG codes and the
   GeoTIFF keys that encode them, and to say plainly when it does not know.~~
   Done, including the case that matters more than more codes would: a file
   that spells its projection out in GeoKeys is read parameter by parameter, so
   a system with no EPSG code at all still works.
 - ~~Readout in a *chosen* CRS, not only the file's.~~ Half done: `p` switches
   the readout between the file's coordinates and degrees. Reading it in a
-  *third* system -- a neighbouring UTM zone, say -- is not there and needs a
+  *third* system -- a neighboring UTM zone, say -- is not there and needs a
   way to name one.
 - Deliberately deferred: reprojecting the raster itself. Displaying in the
   file's own grid and translating coordinates covers the scenario above;
   warping is another program's job until it demonstrably is not.
 
 **Exit:** open a UTM survey, read a coordinate as latitude/longitude, hand it
-to `cs2cs`, and get the same answer to within a metre. **Met.** The viewer
-reads `27.32528S 147.30325E` at the centre of a zone 55S raster; `cs2cs` says
+to `cs2cs`, and get the same answer to within a meter. **Met.** The viewer
+reads `27.32528S 147.30325E` at the center of a zone 55S raster; `cs2cs` says
 `-27.325278 147.303250`.
 
 ### Phase D — The workspace it is meant to become
@@ -380,7 +380,7 @@ the gap. The direction, set by the user:
 
 Two things arrived alongside them that were not on the list and earned their
 places anyway. **The distribution overlay** (`d`): the contrast keys were being
-pressed blind, and the grey bars at each end of the histogram are exactly the
+pressed blind, and the gray bars at each end of the histogram are exactly the
 data being clipped. **`--cmd`**: any `:` command, run before the first frame,
 which stops `--render` needing an option per feature -- whatever the viewer can
 show, a script can now write out. It arrived because the screenshot harness
@@ -463,14 +463,14 @@ with a diverging ramp and a range symmetric about zero.
 
 It needed the renderer to sample two rasters at once, which turned out not to
 need a wider interface: `rv_render` was split into a walk that produces values
-and a pass that colours them, so the difference is *resample, subtract,
-colour*. The walk is the part with the subtle rules in it -- the coarse-level
+and a pass that colors them, so the difference is *resample, subtract,
+color*. The walk is the part with the subtle rules in it -- the coarse-level
 fallback, and ending a run on the base-level tile boundary -- and it is now
 written once for both. Measured before and after: 3.75 ms against 3.77, so the
 factoring was free.
 
-**Shaded relief is done.** `s` cycles off, blended into the colours, and the
-light alone in grey; `S` turns the light, which is the control worth pressing
+**Shaded relief is done.** `s` cycles off, blended into the colors, and the
+light alone in gray; `S` turns the light, which is the control worth pressing
 repeatedly because a feature running along the light disappears in it.
 `render/hillshade.c` is the whole of it: a gradient, a normal, a dot product.
 
@@ -480,17 +480,17 @@ plausible picture rather than an error when taken wrongly.
 *What is shaded* is the resampled framebuffer at the overview level the view
 is drawn from, not the file. At the scale the viewer draws, one framebuffer
 pixel is about one sample of that level, so a difference across the picture is
-a difference between neighbouring samples of the data on screen -- and shading
+a difference between neighboring samples of the data on screen -- and shading
 level 0 at 1:256 would be drawing relief the screen cannot show, which is
 aliasing noise into a landscape. The cost is stated rather than hidden: zoomed
 out, the shading is the relief of the averaged surface. It also refines with
 the picture, for free. Magnified past 1:1 the difference is taken over a whole
 sample rather than a pixel, or the gradient would be zero inside each
-nearest-neighbour block and enormous at its edges -- a waffle iron drawn from
+nearest-neighbor block and enormous at its edges -- a waffle iron drawn from
 the resampling.
 
 *What a ground unit is* has three answers and the middle one is dangerous. A
-projected grid is metres. A **geographic** grid is degrees, and an
+projected grid is meters. A **geographic** grid is degrees, and an
 exaggeration computed against degrees is out by a factor of about a hundred
 thousand -- and out by different factors east and north, which tilts the light
 rather than merely over-driving it. So the spacing is converted at the
@@ -503,7 +503,7 @@ so; `rv_hillshade_geometry` is a separate function with a test for exactly
 that reason.
 
 And the exaggeration itself is a choice whenever the values are not a height.
-For counts per second against metres no honest `z` exists, so unless one is
+For counts per second against meters no honest `z` exists, so unless one is
 named it is measured -- the value putting the steepest tenth of the frame at
 45 degrees -- taken again when the zoom crosses into another overview level
 and not while panning, and shown in the status line with a star saying the
@@ -515,7 +515,7 @@ Measured, at 1200x800 on `data/survey.rvr`, with `rvbench --hillshade`:
 |---|---|---|
 | off | 3.34 ms | -- |
 | blended | 13.00 ms | 9.70 ms |
-| grey, 1:1 | 16.87 ms | 12.05 ms |
+| gray, 1:1 | 16.87 ms | 12.05 ms |
 
 Nine to twelve milliseconds is real, and it is the price of a second walk over
 the tiles plus a gradient and a lit fraction for every pixel. Two things about
@@ -580,7 +580,7 @@ a paragraph in a commit message explaining why.
    reasoning about the bytes.
 7. **Mathematics gets a test with a known answer**; transforms get a round-trip
    test with a stated tolerance.
-8. **Measure before optimising, and again afterwards.**
+8. **Measure before optimizing, and again afterward.**
 9. **Shift changes what a key does**; it never means "the same thing, but
    more". Distance is a count, and `.` repeats.
 10. **Anything a user can type is in the help, with an example** -- keys,
@@ -674,7 +674,7 @@ WezTerm, at the size it actually chooses:
 | 1760x989 | 6.8 MB | 69-78 ms |
 | 3520x1978 | 27 MB | 258-325 ms |
 
-Those are the truecolour figures the budget was written against. The palette
+Those are the truecolor figures the budget was written against. The palette
 encoder below replaced them; measured again in WezTerm on 25 August 2026, at
 the nearest sizes this screen can be made to produce:
 
@@ -763,24 +763,24 @@ ceiling is the arithmetic, not the implementation.
 
 It was once written here that a faster compressor was *the only* route from
 here. That was wrong, and the thing that showed it was counting rather than
-reasoning: a real 1760x989 frame with the colour bar and the scale bar on it
-holds **251 distinct colours**. Of course it does -- the picture is a
-256-entry colormap plus a handful of overlay colours. So the frame does not
+reasoning: a real 1760x989 frame with the color bar and the scale bar on it
+holds **251 distinct colors**. Of course it does -- the picture is a
+256-entry colormap plus a handful of overlay colors. So the frame does not
 need three bytes a pixel; it needs one byte and a table, which is a palette
 PNG, which is a format we were already writing and only had to write
 differently:
 
 | | encode | payload | frame in WezTerm |
 |---|---|---|---|
-| truecolour | 6.7 ms | 6801 KB | 69-78 ms |
+| truecolor | 6.7 ms | 6801 KB | 69-78 ms |
 | palette | 8.2 ms | 2269 KB | 34.9 ms |
 
 A millisecond and a half of encoding to remove four and a half megabytes of
 writing. The frame halved, at the size the terminal actually chooses, and the
 80x24 default is now comfortably inside a 60 Hz budget where it was not.
 
-The fallback matters as much as the win: a frame that does not fit 256 colours
-is encoded truecolour instead, which costs one wasted pass over the pixels and
+The fallback matters as much as the win: a frame that does not fit 256 colors
+is encoded truecolor instead, which costs one wasted pass over the pixels and
 no correctness. Nothing this program draws today should ever hit it -- but a
 continuous colormap with more than 256 entries would, and when it happens the
 log says so, once, because a frame that silently triples in size is otherwise
@@ -835,7 +835,7 @@ more work per frame in exchange for never blocking, which is the trade the
 whole design makes, and 10 ms is still inside the frame budget. If it ever is
 not, the fallback path is where to look.
 
-### The text backends, and a comparison that is backwards
+### The text backends, and a comparison that is backward
 
 mintty made this worth measuring: it is the first terminal where the automatic
 choice lands on a *text* backend, so quadrant is now on a real user's critical
@@ -884,7 +884,7 @@ pixel backend draws a pixel per pixel, so at a given window the text backend
 is resampling and encoding twenty times fewer pixels. The whole frame is under
 a millisecond and the payload is a tenth.
 
-So there is nothing to optimise here, and the useful output of the exercise is
+So there is nothing to optimize here, and the useful output of the exercise is
 the rule rather than the numbers: **backends are only comparable at the same
 terminal size, never at the same framebuffer size.**
 
@@ -911,13 +911,13 @@ this file is version-controlled.
   emitted from three places: a normal quit, `rv_fatal`, and a console control
   handler for the ways the console is taken away rather than left -- the
   window closed, Ctrl-Break, a logoff, a shutdown. A terminal that does not
-  implement the protocol ignores the unrecognised APC, so it costs nothing
+  implement the protocol ignores the unrecognized APC, so it costs nothing
   elsewhere.
 
   What is still not covered, and cannot easily be: a hard kill, or a crash
   that never reaches `rv_fatal`. Windows gives no opportunity to write to the
   terminal in either case. Photographed after a normal quit: the shell comes
-  back with its cursor, its colours and no image.
+  back with its cursor, its colors and no image.
 
   **Closed outright since, by deletion:** there is no kitty backend, so there
   are no placements to outlive anything. See the table above for why. Left
@@ -935,8 +935,8 @@ this file is version-controlled.
   in a block both target terminals draw: the quadrants, U+2596..259F, Block
   Elements since Unicode 1.0. They are now the automatic text backend. They
   are also cheaper than the half-blocks they replace -- 74 KB and 0.49 ms a
-  frame against 145 KB and 0.65 -- because quantising a cell to two colours
-  makes long runs where exact per-subpixel colour makes none. Sextants stay a
+  frame against 145 KB and 0.65 -- because quantizing a cell to two colors
+  makes long runs where exact per-subpixel color makes none. Sextants stay a
   manual switch and are no longer suggested on the terminal that cannot draw
   them.
 - **On Windows Terminal the frame is drawn at fewer samples than the display
@@ -987,7 +987,7 @@ this file is version-controlled.
   the same query travels and comes back tens of milliseconds later. This file
   used to say the author was unclear because WezTerm answers truthfully and
   conhost not at all -- both are consistent with the timing, since WezTerm
-  bundles a ConPTY of its own that forwards the query, and conhost simply does
+  bundles a ConPTY of its own that forward the query, and conhost simply does
   not implement it.
 
   **A fourth route, and it fails where it is needed.** `CSI ?1016h` asks a
@@ -1007,18 +1007,18 @@ this file is version-controlled.
   ignores the mode. The route is closed for this defect.
 
   It is not worthless, though, and it is written down here because it is
-  evidence for a different thing. The readout currently points at the centre
+  evidence for a different thing. The readout currently points at the center
   of a *cell*, and WezTerm's cell is 22x43 pixels -- so at 1:1 the value under
   the cursor can be forty-three raster rows from where the user is pointing.
   Pixel mouse reporting would make that exact in the two terminals that
   support it. The danger is that a terminal ignoring the mode reports cells in
   the identical SGR format, so misreading one as the other is silent and
   lands the probe in the wrong place: it would have to be turned on only for
-  terminals known by name to answer it, the way the truecolour list works.
+  terminals known by name to answer it, the way the truecolor list works.
 
   Asking the terminal instead was tried and cannot be done. `CSI ?1016$p`
   asks whether the mode is set, and all three terminals answer
-  `ESC[?1016;0$y` -- "not recognised" -- in under a millisecond, which is
+  `ESC[?1016;0$y` -- "not recognized" -- in under a millisecond, which is
   ConPTY's timescale rather than a terminal's. It is false for two of them.
   So there is no runtime check available: the choice would rest on a name
   with nothing to verify it against, and the failure it guards is a probe
@@ -1026,7 +1026,7 @@ this file is version-controlled.
 
   **Left unbuilt, deliberately.** The gain is sub-cell precision for the
   *mouse* readout, in two of three terminals. The keyboard probe is already
-  exact, `x` recentres it, and the mouse is documented as the optional half
+  exact, `x` recenters it, and the mouse is documented as the optional half
   of the interaction. That is not enough to buy an unverifiable assumption
   in the one place this program most needs to be trustworthy -- the number
   it prints for the point you are indicating.
@@ -1065,7 +1065,7 @@ this file is version-controlled.
   the terminal answers the pixel query used to cost the layout that answer
   pays for. Every session lays the viewport out twice -- once against a
   provisional character cell, once against the real one -- and the second
-  layout only refitted a view that was *exactly* a fit, centre included. One
+  layout only refitted a view that was *exactly* a fit, center included. One
   press of `j` and the dataset stayed at the provisional scale for the rest of
   the session. A resize now asks whether the *scale* is the fit scale and
   keeps the pan, which is also the better answer for a window resized after a

@@ -30,7 +30,7 @@ MUTATIONS = [
     ('a stored block allowed to read past the input',
      'if (b.pos + len > b.len) return -1;', '',
      'the outcome is -1 either way, because the checksum catches the garbage; '
-     'the sanitiser build catches it as a heap-buffer-overflow'),
+     'the sanitizer build catches it as a heap-buffer-overflow'),
     ('the reserved block type accepted as something',
      '''        } else {
             return -1;                         /* reserved block type */

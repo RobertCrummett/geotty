@@ -256,7 +256,7 @@ static void test_datasets(void)
 
     /* The same ground, at the same size on the screen -- which is the whole
        point of flipping between two surveys.  Within half a pixel of the
-       coarser raster, since the centre lands where it lands. */
+       coarser raster, since the center lands where it lands. */
     CHECK_NEAR(wx2, wx1, 12.5);
     CHECK_NEAR(wy2, wy1, 12.5);
     CHECK_NEAR(ground2, ground1, 1e-9);
@@ -423,7 +423,7 @@ static void test_datasets(void)
        and an empty verb is how rv_app_command spells "nothing was typed" --
        so `:2` would be accepted in silence rather than refused.  vim has a
        meaning for a bare number and rv has none, which makes saying so the
-       whole of the right behaviour. */
+       whole of the right behavior. */
     a.status[0] = 0;
     CHECK(rv_app_command(&a, "2") == -1);
     CHECK(strstr(a.status, "2") != NULL);
@@ -567,7 +567,7 @@ static void test_pan_zoom(void)
     keys(&a, "--");
     CHECK_NEAR(a.view.scale, scale * 2.0, 1e-9);
 
-    /* Zoom keeps the viewport centre fixed. */
+    /* Zoom keeps the viewport center fixed. */
     a.view.cx = 100; a.view.cy = 70; a.view.scale = 2.0;
     keys(&a, "=");
     CHECK_NEAR(a.view.cx, 100, 1e-9);
@@ -744,7 +744,7 @@ static void test_commands(void)
        WezTerm on a 1760x989 viewport of 22103_k_a1.grd, 53 to 101 ms and
        2,269 KB per keystroke, and the coarse-while-moving rule fired as
        well, so the picture softened and re-sharpened as a command was
-       typed.  Afterwards, thirty-four posted characters drew one frame.
+       typed.  Afterward, thirty-four posted characters drew one frame.
      *
        Checked as "dirty stayed off and status_dirty came on", not as a
        frame count, because this is the state the run loop reads to decide
@@ -771,7 +771,7 @@ static void test_commands(void)
        footer there -- how far through it you are, and how to leave -- so
        leaving the prompt with the panel up redraws the panel.  A row written
        on its own would put a readout where the footer was and leave it
-       there: nothing redraws a still picture afterwards. */
+       there: nothing redraws a still picture afterward. */
     keys(&a, ":h motion\r");
     CHECK(a.panel == RV_PANEL_HELP);
     a.dirty = a.status_dirty = 0;
@@ -1043,7 +1043,7 @@ static void test_mouse(void)
     keys(&a, "\x1b[<64;10;25M");
     CHECK_NEAR(a.view.cx, cx, 1e-12);
 
-    /* The probe follows the mouse, and x returns it to the centre. */
+    /* The probe follows the mouse, and x returns it to the center. */
     CHECK(a.probe_from_mouse == 1);
     keys(&a, "x");
     CHECK(a.probe_from_mouse == 0);
@@ -1054,7 +1054,7 @@ static void test_mouse(void)
 /* ------------------------------------------------------------- rendering */
 
 /* The app renders through the same path the terminal loop uses, so a headless
-   render exercises view sizing, level choice, colour mapping and nodata. */
+   render exercises view sizing, level choice, color mapping and nodata. */
 static void test_headless_render(void)
 {
     rv_app a;
@@ -1133,7 +1133,7 @@ static void test_progressive_refinement(void)
     o.cmap = rv_colormap_by_name("gray");
     o.vmin = 0;
     o.vmax = 510;
-    /* A colour the gray colormap cannot produce, so a placeholder pixel is
+    /* A color the gray colormap cannot produce, so a placeholder pixel is
        unmistakable. */
     o.loading_rgb[0] = 255; o.loading_rgb[1] = 0; o.loading_rgb[2] = 0;
 
@@ -1169,7 +1169,7 @@ static void test_progressive_refinement(void)
               &async_app.view, &o);
 
     /* Whatever the cold frame drew, it drew from real data: the coarsest
-       level is waited for, so the placeholder colour must never appear.
+       level is waited for, so the placeholder color must never appear.
        Asserting this rather than anything about timing keeps the test honest
        on a slow machine, where the workers may well finish mid-frame. */
     for (size_t i = 0; i + 2 < n; i += 3)
@@ -1222,7 +1222,7 @@ static void test_progressive_refinement(void)
 static int sixel_decode(const char *s, uint8_t *rgb, int w, int h)
 {
     int pal[256][3];
-    int x = 0, band = 0, colour = 0;
+    int x = 0, band = 0, color = 0;
 
     memset(pal, 0, sizeof pal);
     memset(rgb, 0, (size_t)w * h * 3);
@@ -1239,7 +1239,7 @@ static int sixel_decode(const char *s, uint8_t *rgb, int w, int h)
      *
        Pan;Pad;Ph;Pv -- the aspect numerator and denominator, then the width
        and the height in pixels.  This used to walk past them to the first
-       colour, which meant the one field telling a terminal how big the
+       color, which meant the one field telling a terminal how big the
        picture is was the one field nothing checked: emitting them as
        height-then-width round-tripped perfectly, because everything after
        this point is positional and the decoder was told the size by its
@@ -1286,7 +1286,7 @@ static int sixel_decode(const char *s, uint8_t *rgb, int w, int h)
                 pal[n][1] = (gg * 255 + 50) / 100;
                 pal[n][2] = (bb * 255 + 50) / 100;
             }
-            colour = n;
+            color = n;
             continue;
         }
         if (*s == '$') { x = 0; s++; continue; }
@@ -1302,9 +1302,9 @@ static int sixel_decode(const char *s, uint8_t *rgb, int w, int h)
                     int y = band * 6 + k;
                     if ((bits & (1 << k)) && x < w && y < h) {
                         uint8_t *p = rgb + ((size_t)y * w + x) * 3;
-                        p[0] = (uint8_t)pal[colour][0];
-                        p[1] = (uint8_t)pal[colour][1];
-                        p[2] = (uint8_t)pal[colour][2];
+                        p[0] = (uint8_t)pal[color][0];
+                        p[1] = (uint8_t)pal[color][1];
+                        p[2] = (uint8_t)pal[color][2];
                     }
                 }
                 x++;
@@ -1317,9 +1317,9 @@ static int sixel_decode(const char *s, uint8_t *rgb, int w, int h)
             for (int k = 0; k < 6; k++) {
                 int y = band * 6 + k;
                 if ((bits & (1 << k)) && x < w && y < h) {
-                    rgb[((size_t)y * w + x) * 3 + 0] = (uint8_t)pal[colour][0];
-                    rgb[((size_t)y * w + x) * 3 + 1] = (uint8_t)pal[colour][1];
-                    rgb[((size_t)y * w + x) * 3 + 2] = (uint8_t)pal[colour][2];
+                    rgb[((size_t)y * w + x) * 3 + 0] = (uint8_t)pal[color][0];
+                    rgb[((size_t)y * w + x) * 3 + 1] = (uint8_t)pal[color][1];
+                    rgb[((size_t)y * w + x) * 3 + 2] = (uint8_t)pal[color][2];
                 }
             }
             x++;
@@ -1526,8 +1526,8 @@ static void utf8_of(unsigned cp, char *out)
 }
 
 /* Rec. 601, the rule the backend uses to decide which of a cell's two
-   colours is the foreground.  Written out so the expectation below reads as
-   a consequence of the rule rather than as a memorised answer. */
+   colors is the foreground.  Written out so the expectation below reads as
+   a consequence of the rule rather than as a memorized answer. */
 static int lum601(int r, int g, int b) { return 299*r + 587*g + 114*b; }
 
 /* Counting escape sequences, so a claim about how many were emitted is a
@@ -1542,11 +1542,11 @@ static int count_occurrences(const char *hay, const char *needle)
     return n;
 }
 
-/* Below twenty-four bits a colour becomes a palette index, and two cells that
+/* Below twenty-four bits a color becomes a palette index, and two cells that
    differ in RGB can land on the same index.  The run suppression has to
-   compare the index, not the RGB, or it emits an escape that sets the colour
+   compare the index, not the RGB, or it emits an escape that sets the color
    the terminal is already showing.  That is invisible on screen and doubles
-   the frame: measured on a 158x43 grid, sixteen colours cost 43.2 KB when it
+   the frame: measured on a 158x43 grid, sixteen colors cost 43.2 KB when it
    compared RGB and 18.0 KB when it compared the index. */
 /* Everything the program says about a survey with nothing in it.
  *
@@ -1555,7 +1555,7 @@ static int count_occurrences(const char *hay, const char *needle)
  * saying "min inf mean nan max -inf" without anyone noticing. */
 /* A contrast window always has width.
  *
- * Zero width is a division by zero one step later: the renderer normalises a
+ * Zero width is a division by zero one step later: the renderer normalizes a
  * value as (v - vmin) / (vmax - vmin), and the result is NaN, and the clamp
  * that turns it into a colormap index used to be written as two comparisons
  * that NaN answers false to.  (int)NaN is INT_MIN, and a colormap indexed at
@@ -1572,7 +1572,7 @@ static int count_occurrences(const char *hay, const char *needle)
  * distance measured off the picture is zero.  The samples are fine and the
  * picture is fine -- only the georeferencing is not -- so the file opens and
  * draws, and the one thing that would otherwise be silently wrong is said. */
-/* Two numbers under a colour bar have to be two numbers.
+/* Two numbers under a color bar have to be two numbers.
  *
  * The bar is a quarter of the frame and the labels are whatever the data
  * needs, so a narrow window and a wide number collide: at 400 pixels a range
@@ -1588,7 +1588,7 @@ static int count_occurrences(const char *hay, const char *needle)
  * renderer chooses can. */
 static void test_colorbar_label_fit(void)
 {
-    rv_test_group("two numbers under a colour bar");
+    rv_test_group("two numbers under a color bar");
 
     /* Wide enough for both at full size: nothing is given up. */
     CHECK(rv_render_label_scale("0", "1", 240, 3) == 3);
@@ -1783,7 +1783,7 @@ static void test_flat_raster_range(void)
    terminal instead.  The options topic said --render "draws the same frame
    the screen would show", which is loose in exactly the place somebody
    would test it -- open the manual over a survey, write a PNG, and the
-   panel is not in it.  A figure wants neither, so this is the behaviour
+   panel is not in it.  A figure wants neither, so this is the behavior
    rather than a fault; the claim is what had to be made true, and this is
    what keeps it that way.
 
@@ -1791,12 +1791,12 @@ static void test_flat_raster_range(void)
    layers list, which is the one a stack invites you to leave up. */
 /* A hidden layer still owns the line, and the line says so.
  *
-   The readout, the range, the colormap, the colour bar and the histogram
+   The readout, the range, the colormap, the color bar and the histogram
    all describe the active layer -- "one idea, not two" -- and hiding one
    does not stop it being active, because tuning a layer before showing it
    is most of what hiding is for.  But the line then describes a picture
    that is not on screen, which is the exact fault the ternary topic gives
-   as its reason for having no colour bar: "a bar showing whichever map
+   as its reason for having no color bar: "a bar showing whichever map
    happened to be current would be a legend for a picture that is not on
    screen."  Ternary answers it by drawing no bar; here the bar is wanted,
    so the line says which it is instead.
@@ -1894,7 +1894,7 @@ static void test_flat_raster_range(void)
  *
    reset_workspace memsets the view, and rv_app_open was the only place
    that ever built one, so a buffer opened by :edit or :e had scale 0 and a
-   centre of 0,0 until something drew a frame.  Interactively something
+   center of 0,0 until something drew a frame.  Interactively something
    does, one frame later, and the buffer looks right -- which is why this
    survived: draw_frame sizes the framebuffer from the terminal and
    rv_view_resize follows it.
@@ -1924,7 +1924,7 @@ static void test_flat_raster_range(void)
    The name field beside it has known about a difference since it was
    written -- "th.ers - u.ers" rather than one name -- and this one had not
    been told.  Swipe keeps reading the slot and must: it draws each side
-   through its own colours, and the readout answers for the side the cursor
+   through its own colors, and the readout answers for the side the cursor
    is on.  Both are checked here, because a fix that read the live set
    everywhere would take the swipe with it. */
 /* A switch under a swipe says which two it is now comparing.
@@ -2402,7 +2402,7 @@ static void test_a_difference_names_its_own_range(void)
     }
 
     /* A swipe goes on reading the slot, and must: each side has its own
-       colours and the line answers for the side the cursor is on.  Moving
+       colors and the line answers for the side the cursor is on.  Moving
        the line moves the answer, which is the property -- and which a fix
        that read the live set everywhere would break while passing
        everything above.
@@ -2727,7 +2727,7 @@ static void test_a_guessed_order_is_said_at_open(void)
         int           want = (i == 1);
 
         /* The real survey's numbers, latitude first as it arrives: 12E to
-           33E and 35S to 17S, both inside ninety however they are labelled.
+           33E and 35S to 17S, both inside ninety however they are labeled.
            A lattice rather than a line, because the pair that is the
            coordinates is the one filling its own bounding box and two
            perfectly correlated columns fill none of it. */
@@ -3064,8 +3064,8 @@ static void test_a_hidden_layer_says_it_is_hidden(void)
        note on the answer, not a different answer. */
     CHECK(memmem_ascii(out.data, out.len, a.raster->name));
 
-    /* The colour bar goes with it.  A legend for a picture that is not on
-       screen is what ternary and grey shading already refuse to draw, and a
+    /* The color bar goes with it.  A legend for a picture that is not on
+       screen is what ternary and gray shading already refuse to draw, and a
        hidden active layer is the third instance -- it mattered most in a
        PNG, which has no status line to carry the marker above.
 
@@ -3166,7 +3166,7 @@ static void test_a_hidden_layer_says_it_is_hidden(void)
 static void test_a_panel_is_not_in_the_picture(void)
 {
     rv_app   a;
-    rv_image plain, panelled;
+    rv_image plain, paneled;
     int      i;
     static const char *const PANEL[] = { "h layers", "h intro", "marks" };
 
@@ -3176,14 +3176,14 @@ static void test_a_panel_is_not_in_the_picture(void)
     if (open_app(&a) != 0) return;
 
     memset(&plain, 0, sizeof plain);
-    memset(&panelled, 0, sizeof panelled);
+    memset(&paneled, 0, sizeof paneled);
     frame_grab(&a, &plain);
     CHECK(plain.w > 8 && plain.h > 8);
 
     for (i = 0; i < 3; i++) {
         CHECK(rv_app_command(&a, PANEL[i]) == 0);
-        frame_grab(&a, &panelled);
-        CHECK(frame_same(&plain, &panelled));
+        frame_grab(&a, &paneled);
+        CHECK(frame_same(&plain, &paneled));
         /* q closes a panel and does not quit, which is what the
            interaction section of CLAUDE.md settles. */
         keys(&a, "q");
@@ -3193,11 +3193,11 @@ static void test_a_panel_is_not_in_the_picture(void)
        with a panel: without this the test passes on a build that draws
        nothing over the data at all. */
     CHECK(rv_app_command(&a, "hist on") == 0);
-    frame_grab(&a, &panelled);
-    CHECK(!frame_same(&plain, &panelled));
+    frame_grab(&a, &paneled);
+    CHECK(!frame_same(&plain, &paneled));
 
     rv_image_free(&plain);
-    rv_image_free(&panelled);
+    rv_image_free(&paneled);
     rv_app_close(&a);
     remove(TMPFILE);
 }
@@ -3242,7 +3242,7 @@ static void write_scaled_ramp(const char *path, int64_t w, int64_t h,
 /* `a` in a ternary stretches all three channels, because the picture is
    all three.
 
-   The topic's rule is that each channel keeps its own colour range -- three
+   The topic's rule is that each channel keeps its own color range -- three
    counts of different minerals in different units share no scale -- and the
    rule was being enforced by only ever measuring one of them.  On the Eagle
    radiometrics, `ternary on | auto 2 98` drew a survey that was blue and
@@ -3439,7 +3439,7 @@ static void test_a_composite_says_what_it_took_away(void)
    What is actually at risk is sharing.  Three datasets naming one path
    could reasonably have been one raster behind three slots, and then
    setting a band on the second would set it on all three: a ternary of one
-   channel drawn three times, which looks like a grey picture rather than
+   channel drawn three times, which looks like a gray picture rather than
    like a bug.  Checked on the real file first -- bands 1, 2 and 3 at one
    point read 160, 112 and 88 alone, and the ternary readout there says
    208 / 176 / 152 at its own point, three different numbers -- and pinned
@@ -3607,7 +3607,7 @@ static void test_a_difference_of_nothing_says_so(void)
     CHECK(strstr(a.status, "agree everywhere") != NULL);
     /* And it does not also quote percentiles of nothing. */
     CHECK(strstr(a.status, "2-98%") == NULL);
-    /* The scale is still usable: a range of no width paints one colour. */
+    /* The scale is still usable: a range of no width paints one color. */
     CHECK(a.vmin < a.vmax);
     rv_app_close(&a);
 
@@ -3901,7 +3901,7 @@ static void test_a_composite_option_that_cannot_apply_says_so(void)
         rc = rv_app_open(&a, &cfg, err, sizeof err);
         /* Refused, and not as a misspelling: -2 is "the command line was
            wrong" and becomes exit 2.  These lines are spelled correctly and
-           cannot be honoured, which is exit 1 -- the status the same
+           cannot be honored, which is exit 1 -- the status the same
            refusal already had through --cmd. */
         CHECK(rc != 0);
         CHECK(rc != -2);
@@ -4060,8 +4060,8 @@ static void test_all_nodata(void)
     CHECK(a.img.w > 8 && a.img.h > 8);
     CHECK(rv_app_command(&a, "hist on") == 0);
     rv_app_render(&a);
-    /* Drawn twice, byte for byte the same.  Not uniformity -- the colour bar
-       and the scale bar are part of the frame and are not nodata coloured --
+    /* Drawn twice, byte for byte the same.  Not uniformity -- the color bar
+       and the scale bar are part of the frame and are not nodata colored --
        but determinism, which is what fails when a value that was never
        computed is drawn anyway. */
     {
@@ -4191,11 +4191,11 @@ static unsigned app_fingerprint(const rv_app *a)
  * is not a view of anything.  Both are right and both were silent, so
  * `--zoom 100000` quietly became 71.2 -- a different picture from the one
  * that was asked for, with nothing to say so. */
-/* The diagnostics say where the colour depth came from.
+/* The diagnostics say where the color depth came from.
  *
  * There is no query for it -- no terminal answers a question about its own
- * colour depth -- so it is read from two environment variables, and "why are
- * the colours wrong" is answered by those two names more often than by
+ * color depth -- so it is read from two environment variables, and "why are
+ * the colors wrong" is answered by those two names more often than by
  * anything else on that screen.  Which also means the answer differs
  * depending on whether the depth was detected or given, and a line that
  * cannot tell those apart sends somebody to check the wrong thing. */
@@ -4336,8 +4336,8 @@ static void test_stats_without_a_terminal(void)
     CHECK(!memmem_ascii(out.data, out.len, "says it is"));
 
     /* What does not depend on a terminal is still reported, because the
-       other half of this panel is why the colours or the cache are wrong. */
-    CHECK(memmem_ascii(out.data, out.len, "colours"));
+       other half of this panel is why the colors or the cache are wrong. */
+    CHECK(memmem_ascii(out.data, out.len, "colors"));
     CHECK(memmem_ascii(out.data, out.len, "tiles"));
     CHECK(memmem_ascii(out.data, out.len, "datasets"));
 
@@ -4349,7 +4349,7 @@ static void test_stats_without_a_terminal(void)
        reader concludes the thing it would have reported is not happening. */
     CHECK(memmem_ascii(out.data, out.len, "frames"));
     CHECK(memmem_ascii(out.data, out.len, "scale"));      /* the view */
-    CHECK(memmem_ascii(out.data, out.len, "centre"));
+    CHECK(memmem_ascii(out.data, out.len, "center"));
     {
         /* Live: the same panel after a zoom does not say the same thing.
            Comparing against a.view.scale here would only restate the
@@ -4558,12 +4558,12 @@ static void test_manual_fits_eighty(void)
     rv_buf_free(&out);
 }
 
-static void test_colour_diagnostics(void)
+static void test_color_diagnostics(void)
 {
     rv_app a;
     rv_buf out;
 
-    rv_test_group("where the colour depth came from");
+    rv_test_group("where the color depth came from");
     write_ramp(TMPFILE, 32, 32);
     if (open_app(&a) != 0) return;
     memset(&out, 0, sizeof out);
@@ -4574,7 +4574,7 @@ static void test_colour_diagnostics(void)
     CHECK(rv_term_colors_forced() == 0);
     rv_buf_clear(&out);
     CHECK(rv_app_print(&a, "stats", &out) == 0);
-    CHECK(memmem_ascii(out.data, out.len, "colours"));
+    CHECK(memmem_ascii(out.data, out.len, "colors"));
     CHECK(memmem_ascii(out.data, out.len, "from the environment"));
     CHECK(memmem_ascii(out.data, out.len, "COLORTERM="));
     CHECK(memmem_ascii(out.data, out.len, "TERM="));
@@ -4585,16 +4585,16 @@ static void test_colour_diagnostics(void)
     CHECK(rv_term_colors_forced() == 1);
     rv_buf_clear(&out);
     CHECK(rv_app_print(&a, "stats", &out) == 0);
-    CHECK(memmem_ascii(out.data, out.len, "colours 16"));
+    CHECK(memmem_ascii(out.data, out.len, "colors 16"));
     CHECK(memmem_ascii(out.data, out.len, "set by hand"));
     CHECK(!memmem_ascii(out.data, out.len, "from the environment"));
 
     CHECK(rv_app_command(&a, "colors 256") == 0);
     rv_buf_clear(&out);
     CHECK(rv_app_print(&a, "stats", &out) == 0);
-    CHECK(memmem_ascii(out.data, out.len, "colours 256"));
+    CHECK(memmem_ascii(out.data, out.len, "colors 256"));
 
-    /* Put it back, so a later test is not run at sixteen colours. */
+    /* Put it back, so a later test is not run at sixteen colors. */
     CHECK(rv_app_command(&a, "colors true") == 0);
 
     rv_buf_free(&out);
@@ -4602,16 +4602,16 @@ static void test_colour_diagnostics(void)
     remove(TMPFILE);
 }
 
-/* A terminal that is truecolour and does not say so in the environment.
+/* A terminal that is truecolor and does not say so in the environment.
  *
- * mintty is the case this was written for: truecolour since 2015, and it
+ * mintty is the case this was written for: truecolor since 2015, and it
  * hands a native Windows program TERM=xterm and no COLORTERM, which the
- * environment rules read as sixteen colours.  Photographed under mintty, a
- * viridis ramp in sixteen colours came out as three blocks of grey, teal and
- * yellow -- not a dull colour scale but no colour scale at all. */
-static void test_truecolour_by_name(void)
+ * environment rules read as sixteen colors.  Photographed under mintty, a
+ * viridis ramp in sixteen colors came out as three blocks of gray, teal and
+ * yellow -- not a dull color scale but no color scale at all. */
+static void test_truecolor_by_name(void)
 {
-    rv_test_group("a terminal that is truecolour and does not say so");
+    rv_test_group("a terminal that is truecolor and does not say so");
 
     /* What mintty actually gives a native program, measured rather than
        supposed: TERM=xterm, TERM_PROGRAM=mintty, no COLORTERM. */
@@ -4861,7 +4861,7 @@ static void test_status_is_live(void)
  *
    status_text answers one of four things -- what is being typed, what was
    last said, what is selected, what is under the cursor -- and the order it
-   tries them in is most of its behaviour.  None of that order was checked.
+   tries them in is most of its behavior.  None of that order was checked.
    Promoting the selection above the message, and above the `:` line being
    typed, both left the suite green, and both are states somebody is in while
    reading the line.
@@ -4964,7 +4964,7 @@ static void test_status_precedence(void)
     a.cmdline[0] = 0;
 
     /* A region keeps its dimensions longer than its size on the ground.
-       "356x205" is what the box is; the kilometres are a convenience, and
+       "356x205" is what the box is; the kilometers are a convenience, and
        the two are separate fields so that a narrow window sheds the right
        one.  The dimensions are read out of the widest line rather than
        recomputed here, and " x " appears only in the ground extent. */
@@ -5323,7 +5323,7 @@ static void test_narrow_status(void)
     status_text(&a, line, (int)sizeof line, 1, 0);
     CHECK(strstr(line, readout) != NULL);
     CHECK(strstr(line, "ms") != NULL);             /* the frame time */
-    CHECK(strstr(line, a.cmap->name) != NULL);     /* the colour range */
+    CHECK(strstr(line, a.cmap->name) != NULL);     /* the color range */
     CHECK(strstr(line, "512x512") != NULL);        /* the shape of the file */
     CHECK(line[strlen(line) - 1] != '>');
 
@@ -5378,7 +5378,7 @@ static void test_narrow_status(void)
         status_text(&a, line, (int)sizeof line, 1, 40);
         CHECK(strstr(line, readout) != NULL);       /* still whole at 40 */
         CHECK(strstr(line, "512x512") == NULL);     /* the shape is gone */
-        CHECK(strstr(line, a.cmap->name) == NULL);  /* so is the colour range */
+        CHECK(strstr(line, a.cmap->name) == NULL);  /* so is the color range */
     }
 
     /* A region reports statistics for the same reason, and loses them the
@@ -5586,7 +5586,7 @@ static void test_narrow_info(void)
  * the framebuffer had shrunk from 1000x300 to 200x30 the view no longer
  * looked fitted.  So it was not refitted, and kept a scale computed for a
  * framebuffer five times wider: a fifth of the survey stretched across the
- * whole window, measured at 77% of it coloured where every other backend
+ * whole window, measured at 77% of it colored where every other backend
  * measured 23%.  It looked like a broken renderer.
  *
  * `:gfx` is the same code path -- sync_cell_size -- so this needs no
@@ -5727,9 +5727,9 @@ static void test_readout_names_the_sample_it_drew(void)
 
             /* Deliberately not the middle of the pixel.  The first
                version of this probed at px+0.5, py+0.5 -- and there the
-               cursor's own position *is* the centre of the sample the pixel
+               cursor's own position *is* the center of the sample the pixel
                drew, so reporting one instead of the other is invisible.  It
-               passed, and the mutation that put the old behaviour back also
+               passed, and the mutation that put the old behavior back also
                passed, which is the whole failure mode this suite exists to
                avoid: a check whose input makes the two answers coincide.
              *
@@ -5746,7 +5746,7 @@ static void test_readout_names_the_sample_it_drew(void)
                 fabs(fy - floor(fy + 0.5)) < 1e-9)
                 boundary++;   /* counted, not excused: see below */
             if (ro.value != ramp_sample(level, lx, ly))
-                printf("  pixel %d,%d: drew %g, its centre is sample "
+                printf("  pixel %d,%d: drew %g, its center is sample "
                        "%lld,%lld which is %g\n", px, py, ro.value,
                        (long long)lx, (long long)ly,
                        ramp_sample(level, lx, ly));
@@ -5774,10 +5774,10 @@ static void test_readout_names_the_sample_it_drew(void)
                 }
                 CHECK(ramp_sample(level, cx, cy) == ro.value);
 
-                /* The centre of that cell, not a corner of it.  Both look up
+                /* The center of that cell, not a corner of it.  Both look up
                    to the same number, so the check above cannot tell them
                    apart, and half a cell is a real distance on a page: a
-                   geotransform puts a cell's position at its centre, and a
+                   geotransform puts a cell's position at its center, and a
                    reading offered at its corner disagrees with every other
                    tool that reads the same file. */
                 CHECK(fabs((ro.rx / lscale - (double)cx) - 0.5) < 1e-9);
@@ -5947,7 +5947,7 @@ static void test_profile_names_the_sample_at_the_point(void)
  * are a working set, and the slot they belong to is written back by
  * save_dataset.  There are fourteen calls to it.  Fourteen places that have
  * to remember is fourteen places one can be missed, and what a miss looks
- * like is a colour scale that silently reverts, or worse, one file's contrast
+ * like is a color scale that silently reverts, or worse, one file's contrast
  * quietly applied to another.
  *
  * So this does not check that save_dataset is called.  It checks the thing a
@@ -6222,7 +6222,7 @@ static void test_swipe_readout_picks_the_side(void)
     CHECK(rv_app_command(&a, "swipe 0.1") == 0);
     probe_readout(&a, 1, &ro);
     if (ro.ds != &a.ds[1])
-        printf("  the centre readout answered for the left-hand file with "
+        printf("  the center readout answered for the left-hand file with "
                "the divider at a tenth\n");
     CHECK(ro.ds == &a.ds[1]);
 
@@ -6240,7 +6240,7 @@ static void test_swipe_readout_picks_the_side(void)
  * into whatever size the image happened to be.
  *
  * Rendering a whole view into a half-size image does not make a smaller
- * picture of the same ground: the renderer centres on the image's own
+ * picture of the same ground: the renderer centers on the image's own
  * dimensions and steps at the view's scale, so it draws *half the ground* at
  * full magnification.  The file would be half the expected size and a
  * zoomed-in crop of what was asked for -- and a file has no next frame to
@@ -6311,7 +6311,7 @@ static void test_write_png_after_a_coarse_frame(void)
  * One rule covers both: hold the ground under a character cell, which is
  * cell_w * scale.  A resize leaves cell_w alone and therefore leaves scale
  * alone; a backend change moves cell_w and scale follows.  This asserts the
- * second half of that, and that a fitted view is still fitted afterwards --
+ * second half of that, and that a fitted view is still fitted afterward --
  * which is a different promise, and the one somebody notices, because a
  * dataset that filled the window should still fill it.
  */
@@ -6431,9 +6431,9 @@ static void test_resize_keeps_the_view(void)
  * pixel at any zoom this program reaches.
  *
  * Three ways of zooming, because they are three code paths: the keys about
- * the centre, a count on the keys, and the wheel about a point.  The wheel
+ * the center, a count on the keys, and the wheel about a point.  The wheel
  * is the one that could drift and not merely round -- it recomputes the
- * centre from the anchor every time -- so it gets the same test.
+ * center from the anchor every time -- so it gets the same test.
  */
 /* The commands topic says "A command that is not a switch says what it is
    when asked with no argument at all", and names five.  :zoom was the one
@@ -6556,7 +6556,7 @@ static void test_zoom_round_trip(void)
         if (d > worst) worst = d;
 
         /* And the wheel, about a fixed cell well inside the raster.  This
-           one recomputes the centre from the anchor at every step rather
+           one recomputes the center from the anchor at every step rather
            than scaling about a fixed point, so it has somewhere to drift
            to that the keys do not. */
         {
@@ -6569,7 +6569,7 @@ static void test_zoom_round_trip(void)
             d = fabs(a.view.scale - s0) / s0;
             if (d > 1e-9 || fabs(a.view.cx - cx0) > 1e-6)
                 printf("  %s: ten wheel pairs left scale %.3g out and the "
-                       "centre %.3g from where it was\n",
+                       "center %.3g from where it was\n",
                        BACKENDS[b], d, fabs(a.view.cx - cx0));
             CHECK(d <= 1e-9);
             CHECK_NEAR(a.view.cx, cx0, 1e-6);
@@ -6598,14 +6598,14 @@ static void test_zoom_round_trip(void)
  *   1. The framebuffer is exactly the cell grid: cols * cell_w by
  *      (rows - 1) * cell_h, the last row belonging to the status line, and
  *      the view the same size as the image it renders into.  If those part
- *      company the renderer centres the picture on the image's middle while
+ *      company the renderer centers the picture on the image's middle while
  *      the readout measures from the view's, and everything is off by half
  *      the difference.
  *
  *   2. The mouse lands in the middle of the cell's own footprint.  Cell
  *      (c, r) covers framebuffer pixels [(c-1)*cell_w, c*cell_w) across and
  *      [(r-1)*cell_h, r*cell_h) down, so the point the readout answers for is
- *      the centre of that box.  Under ansi a cell is one pixel wide, so half
+ *      the center of that box.  Under ansi a cell is one pixel wide, so half
  *      a pixel of error here is half a character cell on screen -- the size
  *      of mistake somebody notices and cannot name.
  *
@@ -6613,7 +6613,7 @@ static void test_zoom_round_trip(void)
  *      entirely inside the dataset.  Zoomed out far enough that the screen
  *      shows ground the file does not cover, a cell over that margin anchors
  *      on a point outside the raster, and holding it would take the view
- *      centre off the dataset, which rv_view_clamp forbids on purpose.  Those
+ *      center off the dataset, which rv_view_clamp forbids on purpose.  Those
  *      are counted and skipped rather than asserted -- and the count of what
  *      *was* asserted is checked too, because a precondition that quietly
  *      excluded everything would leave this measuring nothing.
@@ -6666,7 +6666,7 @@ static void test_zoom_geometry(void)
             int    inside;
 
             keys(&a, "gg");
-            keys(&a, "x");                  /* about the centre, not the mouse */
+            keys(&a, "x");                  /* about the center, not the mouse */
             for (i = 0; i < z; i++) keys(&a, "=");
             draw_frame(&a);
             rv_view_bounds(&a.view, &x0, &y0, &x1, &y1);
@@ -6725,22 +6725,22 @@ static void test_zoom_geometry(void)
  * screen half of the question.  This is the other half, and the one that
  * decides whether the picture is *true*: for a given screen pixel, does the
  * number the readout answers with come from the same raster sample the
- * renderer coloured that pixel from?
+ * renderer colored that pixel from?
  *
  * They are separate implementations of one idea.  probe_readout takes the
  * pyramid level, divides the raster coordinate down to it and floors;
  * render_core walks a row in runs of one tile, stepping in level space from
  * an origin computed a different way.  Nothing had ever compared them.
  *
- * No colour arithmetic is involved: rv_render_values is the renderer's own
+ * No color arithmetic is involved: rv_render_values is the renderer's own
  * answer in the raster's units, so this compares two numbers rather than two
- * colours, and a failure says which sample was taken rather than which shade
+ * colors, and a failure says which sample was taken rather than which shade
  * came out.  write_ramp stores x + y, so a disagreement of one sample at the
  * level in use reads as a value difference of exactly that level's stride --
  * which is what makes the size of a disagreement legible here at all.
  *
- * The probe is placed at pixel centres directly rather than through the
- * mouse.  A character cell's centre is a pixel centre only when the cell is
+ * The probe is placed at pixel centers directly rather than through the
+ * mouse.  A character cell's center is a pixel center only when the cell is
  * an odd number of pixels across -- one under ansi, three down under sextant
  * -- and lands on a boundary otherwise, where there is no single pixel to
  * compare against.  Which cell the mouse maps to is test_zoom_geometry's
@@ -6818,7 +6818,7 @@ static void test_readout_matches_the_picture(void)
                the view, so the picture it is compared against has to be the
                view's too, or this measures a coarse frame against a fine
                readout and reports it as a disagreement.  That is what it did:
-               110 failures, intermittently, and reliably under the sanitiser
+               110 failures, intermittently, and reliably under the sanitizer
                because everything there is slow enough to trigger a coarse
                frame every time. */
             rv_image_resize(&a.img, a.view.w, a.view.h);
@@ -6942,8 +6942,8 @@ static void test_readout_matches_the_picture(void)
  * standard, and `python -c "import unicodedata"` is how these were settled.
  * tools\mosaiccheck.py checks the whole table the same way.
  *
- * Two things this found out rather than assumed.  A cell of one colour is
- * drawn as a space on that colour whatever the colour is -- so all-white
+ * Two things this found out rather than assumed.  A cell of one color is
+ * drawn as a space on that color whatever the color is -- so all-white
  * emits a space, not a full block, and U+2588 is unreachable from
  * mosaic_draw, since the split always leaves both groups non-empty.  And the
  * two half blocks really are substituted: a lit left column emits U+258C
@@ -7063,7 +7063,7 @@ static void test_a_subpixel_lands_where_it_was_lit(void)
     CHECK(cell_glyph(qd,  2, 2, 0x5)  == 0x258C);
     CHECK(cell_glyph(qd,  2, 2, 0xA)  == 0x2590);
 
-    /* And a cell of one colour is a space on that colour, either way up. */
+    /* And a cell of one color is a space on that color, either way up. */
     CHECK(cell_glyph(sx6, 2, 3, 0)  == ' ');
     CHECK(cell_glyph(sx6, 2, 3, 63) == ' ');
     CHECK(cell_glyph(qd,  2, 2, 0)  == ' ');
@@ -7073,7 +7073,7 @@ static void test_a_subpixel_lands_where_it_was_lit(void)
     qd->destroy(qd);
 }
 
-/* A character cell has six subpixels and two colours, and the two it picks
+/* A character cell has six subpixels and two colors, and the two it picks
  * are the best two available.
  *
  * This is the last step inside rv that the sextant complaint could be about.
@@ -7081,12 +7081,12 @@ static void test_a_subpixel_lands_where_it_was_lit(void)
  * looks wrong the remaining suspect is what happens next: a 2x3 cell holds
  * six subpixels, a terminal will draw it in one foreground and one
  * background, and gfx_text.c has to choose which six-way split those two
- * colours represent.  Choose badly at a boundary between two data cells and
+ * colors represent.  Choose badly at a boundary between two data cells and
  * the edge lands one subpixel from where the data puts it -- which at 2x3 is
  * a third of a cell vertically, and is exactly the kind of thing that reads
  * as "shifted by half a cell".
  *
- * split_cell is a heuristic: take the two most distant colours in the cell as
+ * split_cell is a heuristic: take the two most distant colors in the cell as
  * seeds, put every subpixel with the nearer of the two, average each group.
  * One pass of k-means with farthest-pair seeding.  Nothing said whether that
  * was the best available split, and with six subpixels the question is small
@@ -7094,7 +7094,7 @@ static void test_a_subpixel_lands_where_it_was_lit(void)
  * best possible sum of squared error is a search rather than an argument.
  *
  * The mask is not needed to ask this.  Whatever glyph comes out, the cost of
- * a cell drawn in two colours is sum over subpixels of the distance to
+ * a cell drawn in two colors is sum over subpixels of the distance to
  * whichever of the two is nearer, because that is what the mask does.  So
  * the emitted foreground and background are enough, and they are read back
  * out of the byte stream the backend actually produced rather than from any
@@ -7102,7 +7102,7 @@ static void test_a_subpixel_lands_where_it_was_lit(void)
  *
  * A space means the cell was drawn in the background alone and no foreground
  * was emitted for it; a full block means the reverse.  Both are read as one
- * colour, which is what they are, and not scored against a stale colour left
+ * color, which is what they are, and not scored against a stale color left
  * over from an earlier cell in the row.
  */
 static int cell_cost(const uint8_t *px[], int n, const int *fg, const int *bg)
@@ -7125,17 +7125,17 @@ static int cell_cost(const uint8_t *px[], int n, const int *fg, const int *bg)
     return total;
 }
 
-/* The best a cell can be drawn in two colours: every way of dividing n
+/* The best a cell can be drawn in two colors: every way of dividing n
    subpixels into two groups, each group represented by its own mean, which
-   is the value that minimises squared error within a group. */
-/* The best a cell can be drawn in two of its own colours: every pair of the
-   colours it holds, each subpixel taking whichever of the two is nearer.
+   is the value that minimizes squared error within a group. */
+/* The best a cell can be drawn in two of its own colors: every pair of the
+   colors it holds, each subpixel taking whichever of the two is nearer.
  *
    This used to search every partition and represent each group by its mean,
    which is a lower bound the encoder cannot reach and should not want to: a
-   mean is a colour no subpixel has, and a cell straddling the corner of four
-   samples is drawn in colours matching none of its neighbours.  The family
-   of answers is pairs of real colours, so that is what the oracle searches.
+   mean is a color no subpixel has, and a cell straddling the corner of four
+   samples is drawn in colors matching none of its neighbors.  The family
+   of answers is pairs of real colors, so that is what the oracle searches.
  *
    `fa` and `fb` are masks to skip, for asking what refusing a pattern would
    cost; pass -1 twice to skip nothing. */
@@ -7173,7 +7173,7 @@ static int best_real_cost(const uint8_t *px[], int n, int fa, int fb)
     return best;
 }
 
-/* And the best a cell can be drawn in one colour, which is its mean: the
+/* And the best a cell can be drawn in one color, which is its mean: the
    fair question to ask of a cell that was deliberately not split. */
 static int best_one_cost(const uint8_t *px[], int n)
 {
@@ -7196,14 +7196,14 @@ static void write_plane_hole(const char *path, int64_t w, int64_t h);
 
 /* An overlay has to survive being split in two.
  *
- * The test above asks whether the two colours a cell emits are the best two.
+ * The test above asks whether the two colors a cell emits are the best two.
  * They can be the best two and still be the wrong two, because "best" is a
  * sum over six subpixels and sums tie.  A cell of the scale bar holds white
- * ink, a dark halo put there so the ink reads over any colour, and whatever
+ * ink, a dark halo put there so the ink reads over any color, and whatever
  * data is behind them -- and data almost always lies between the two overlay
  * tones.  Keeping ink and data then costs exactly what keeping ink and halo
  * costs, since either way the third tone is drawn as the one it is nearer.
- * Taking whichever pair the search met first drew the halo in the colour of
+ * Taking whichever pair the search met first drew the halo in the color of
  * the survey: the box around "5 km" broke open, the data showed through it,
  * and inside a glyph the two tones alternated cell by cell into a
  * checkerboard.  The same tie broke the white line that says where a survey
@@ -7211,9 +7211,9 @@ static void write_plane_hole(const char *path, int64_t w, int64_t h);
  * whatever it borders.
  *
  * So this asks a different question: for every cell that holds an overlay
- * tone, how far is that tone from the nearer of the two colours the cell
+ * tone, how far is that tone from the nearer of the two colors the cell
  * emitted?  Zero when the tone survived.  Small when it did not but what
- * replaced it looks the same -- pure white dropped in favour of a nearly
+ * replaced it looks the same -- pure white dropped in favor of a nearly
  * white sample is not a defect and should not be reported as one.  Large is
  * the defect, and large by a lot: a halo drawn in viridis purple is over six
  * thousand away.
@@ -7221,7 +7221,7 @@ static void write_plane_hole(const char *path, int64_t w, int64_t h);
  * Two fixtures, and both are needed.  The plane with a nodata disc has a
  * boundary that is a circle, so it meets the subpixel grid at every angle
  * where a rectangle would only ever ask the two easy ones -- but its corner
- * is empty, and an overlay over the background is two colours in a cell and
+ * is empty, and an overlay over the background is two colors in a cell and
  * cannot go wrong.  The ramp fills the frame, so the scale bar and the ramp's
  * own numbers sit on data, which is the case that can.  Measured: with the
  * disc alone, a mutation that removed the plate from under the label was not
@@ -7229,7 +7229,7 @@ static void write_plane_hole(const char *path, int64_t w, int64_t h);
  *
  * Two colormaps, because the hard case for the white line is data that is
  * nearly white, which only gray has, and the hard case for the halo is data
- * far from both overlay tones, which only a colour ramp has. */
+ * far from both overlay tones, which only a color ramp has. */
 static void test_an_overlay_survives_the_split(void)
 {
     static const struct { const char *name; int sw, sh; } BACKENDS[] = {
@@ -7392,10 +7392,10 @@ static void test_an_overlay_survives_the_split(void)
 
     /* The ink and the halo are exact, and that is a property rather than a
        measurement: the halo reaches far enough that a cell holding ink holds
-       nothing but ink and halo, so there is no third colour to choose
+       nothing but ink and halo, so there is no third color to choose
        between.  Before the halo was widened, 153 ink cells and 70 halo cells
        were drawn more than 1500 away, the worst of them 58,123 -- which is
-       the ink of a glyph drawn in the colour of the survey behind it. */
+       the ink of a glyph drawn in the color of the survey behind it. */
     CHECK(far[1] == 0);
     CHECK(far[2] == 0);
     CHECK(worst[1] == 0);
@@ -7403,7 +7403,7 @@ static void test_an_overlay_survives_the_split(void)
        edge shares a cell with pixels that are (0,0,0) and the split keeps the
        background.  1376 is the whole distance from (20,20,24) to black, so
        the substitution is one no eye can find; it is bounded here rather than
-       excused, because anything larger is a real colour standing in for the
+       excused, because anything larger is a real color standing in for the
        halo. */
     CHECK(worst[2] <= 1376);
 
@@ -7411,8 +7411,8 @@ static void test_an_overlay_survives_the_split(void)
        result: 4 cells of 1,374 without it and 2 with, and the worst error
        46,128 against 13,068.  What is left is a real three-into-two and not a
        defect in the split.  Both are the cell where the edge of the data
-       passes directly above the colour ramp, so the six subpixels hold the
-       line, the background beyond it and two colours of the ramp -- four
+       passes directly above the color ramp, so the six subpixels hold the
+       line, the background beyond it and two colors of the ramp -- four
        tones in a cell that holds two, and no choice of two is right.  Moving
        the ramp, or giving it a plate of its own, would answer it; neither is
        worth doing for two cells in fourteen hundred, and it is written down
@@ -7427,7 +7427,7 @@ static void test_an_overlay_survives_the_split(void)
     remove(TMPFILE);
 }
 
-static void test_two_colours_are_the_best_two(void)
+static void test_two_colors_are_the_best_two(void)
 {
     static const struct { const char *name; int sw, sh; } BACKENDS[] = {
         { "quadrant", 2, 2 }, { "sextant", 2, 3 },
@@ -7435,10 +7435,10 @@ static void test_two_colours_are_the_best_two(void)
     /* Three colormaps, and the reason is the axis the subpixels are sorted
        along.  gray climbs in brightness from one end to the other, so
        sorting by brightness and sorting along the axis through the cell's
-       two most distant colours are the same order, and a mutation that
+       two most distant colors are the same order, and a mutation that
        replaces one with the other cannot be seen at all -- measured: it
        survived a sweep of 7,218 cells.  turbo and coolwarm turn corners in
-       colour space, where two subpixels can be equally bright and nothing
+       color space, where two subpixels can be equally bright and nothing
        alike, and there the two orders part company. */
     static const char *const CMAPS[] = { "gray", "turbo", "coolwarm" };
     const int NC = (int)(sizeof CMAPS / sizeof CMAPS[0]);
@@ -7451,7 +7451,7 @@ static void test_two_colours_are_the_best_two(void)
     long halves[2] = {0, 0}, inked[2] = {0, 0};
     long hcost = 0, hworst = 0;
 
-    rv_test_group("a cell's two colours are the best two");
+    rv_test_group("a cell's two colors are the best two");
 
     write_ramp(TMPFILE, 512, 512);
 
@@ -7503,7 +7503,7 @@ static void test_two_colours_are_the_best_two(void)
                     if (np < 8 && seen) p[np++] = v;
                     if (*q == 'H') {
                         cy++; cx = 0;
-                        fg[0] = bg[0] = -1;   /* the row starts uncoloured */
+                        fg[0] = bg[0] = -1;   /* the row starts uncolored */
                     } else if (*q == 'm' && np >= 5 && p[1] == 2) {
                         int *dst = p[0] == 38 ? fg : p[0] == 48 ? bg : NULL;
                         if (dst) { dst[0] = p[2]; dst[1] = p[3]; dst[2] = p[4]; }
@@ -7539,7 +7539,7 @@ static void test_two_colours_are_the_best_two(void)
                        by different means, and a half block's ink edge sits
                        exactly on the half-cell line, so a cell that takes one
                        is the cell that would look shifted by half a cell
-                       against its neighbours. */
+                       against its neighbors. */
                     if (!only_bg) inked[b]++;
                     if (cp == 0x258C || cp == 0x2590) halves[b]++;
 
@@ -7564,7 +7564,7 @@ static void test_two_colours_are_the_best_two(void)
                         if (usef[0] < 0 && useb[0] < 0) continue;
                         got = cell_cost(px, n, usef, useb);
 
-                        /* Is either emitted colour a colour the cell
+                        /* Is either emitted color a color the cell
                            actually holds?  A mean is not, once a group has
                            two different members in it -- and that is what a
                            cell straddling the corner of four samples always
@@ -7597,12 +7597,12 @@ static void test_two_colours_are_the_best_two(void)
                     }
 
                     /* Two questions, and running them together answers
-                       neither.  A cell drawn in one colour is not a failed
-                       two-colour split -- split_cell chose it, because the
+                       neither.  A cell drawn in one color is not a failed
+                       two-color split -- split_cell chose it, because the
                        six subpixels were within a couple of levels of each
                        other and a space costs fewer bytes than a glyph and
-                       two colours.  Scoring that against the best possible
-                       two-colour split just measures the trade, not a
+                       two colors.  Scoring that against the best possible
+                       two-color split just measures the trade, not a
                        mistake. */
                     if (only_bg || only_fg) {
                         solid++;
@@ -7650,26 +7650,26 @@ static void test_two_colours_are_the_best_two(void)
 
     printf("  %ld cells split in two: %ld worse than the best split, "
            "%ld total excess, %ld worst\n", pair, pworse, pexcess, pworst);
-    printf("  %ld drawn in one colour: %ld worse than the best single "
-           "colour, %ld total excess, %ld worst\n", solid, sworse, sexcess,
+    printf("  %ld drawn in one color: %ld worse than the best single "
+           "color, %ld total excess, %ld worst\n", solid, sworse, sexcess,
            sworst);
     printf("  splitting those instead would have saved %ld\n", spair);
-    printf("  %ld cells hold three or more colours, %ld emit a colour the "
+    printf("  %ld cells hold three or more colors, %ld emit a color the "
            "cell does not hold\n", distinct3, invented);
     /* None, and that is the property the corner squares were: a cell
        straddling the meeting point of four samples holds three or four
-       colours in six subpixels, and a mean of any group holding two of them
-       is a colour no subpixel has.  Magnified, that drew a small square at
-       every such corner in a colour matching none of its neighbours.
+       colors in six subpixels, and a mean of any group holding two of them
+       is a color no subpixel has.  Magnified, that drew a small square at
+       every such corner in a color matching none of its neighbors.
        Measured before the change: 16,304 of these cells emitted one. */
     CHECK(invented == 0);
-    /* And the corner cells are really in the sweep.  Without three-colour
+    /* And the corner cells are really in the sweep.  Without three-color
        cells there is nothing for a mean to invent, and the check above
        passes on a picture that never asks the question. */
     CHECK(distinct3 > 1000);
     CHECK(pair > 2000);
     CHECK(solid > 2000);
-    /* Every split cell drawn as well as two colours allow, to within a
+    /* Every split cell drawn as well as two colors allow, to within a
        rounding.  The oracle is an exhaustive search over every partition,
        so there is a right answer -- but the oracle scores each partition
        with means rounded to whole levels, while split_cell chooses its cut
@@ -7684,7 +7684,7 @@ static void test_two_colours_are_the_best_two(void)
         printf("  worst cell is %ld over the best partition\n", pworst);
     CHECK(pworst <= 8);
     CHECK(pexcess < pair);
-    /* And the shortcut that draws a near-uniform cell in one colour gives up
+    /* And the shortcut that draws a near-uniform cell in one color gives up
        what its own threshold allows and no more: it is taken when the widest
        distance in the cell is at most 12 squared, so six subpixels cannot
        lose more than 72 between them.  Measured: 44. */
@@ -7693,7 +7693,7 @@ static void test_two_colours_are_the_best_two(void)
        rather than about this data: the cut runs from 1 to n-1, so both
        groups always have something in them, and a mask of all ones would
        need the background group to be empty.  A uniform cell takes the other
-       path and comes out as a space on its own colour, whatever that colour
+       path and comes out as a space on its own color, whatever that color
        is -- white included.  Which means mosaic_draw's `mask != full` test
        is always true.  It is kept, because it is what makes that invariant
        local to split_cell instead of something the emitter has to know, but
@@ -7746,7 +7746,7 @@ static void test_two_colours_are_the_best_two(void)
  * Panned to the edges and the corners on purpose.  The other branch of the
  * same walk -- the one that fills where the raster is not -- calls
  * x_reaching with the raster's edge as its target, and it can only be
- * reached with the edge on screen.  Centred views never test it.
+ * reached with the edge on screen.  Centered views never test it.
  */
 static void test_every_pixel_holds_the_sample_it_should(void)
 {
@@ -7760,7 +7760,7 @@ static void test_every_pixel_holds_the_sample_it_should(void)
     static const double ZOOMS[] = { 0.25, 0.4, 1.0, 1.7, 3.0, 6.5,
                                     0.4713, 1.33333333, 3.77124, 7.919,
                                     0.1234567, 2.718281828 };
-    /* Centred, then each edge and each corner, in fractions of the raster. */
+    /* Centered, then each edge and each corner, in fractions of the raster. */
     static const double AT[][2] = {
         { 0.5,  0.5  }, { 0.0,  0.5  }, { 1.0,  0.5  },
         { 0.5,  0.0  }, { 0.5,  1.0  }, { 0.0,  0.0  },
@@ -7931,7 +7931,7 @@ static void test_every_pixel_holds_the_sample_it_should(void)
  *
  * Two things have been measured separately.  A character cell whose height
  * is not a multiple of three is drawn in bands of unequal height -- 7/7/6 on
- * a twenty-pixel cell, photographed.  And nearest-neighbour magnification
+ * a twenty-pixel cell, photographed.  And nearest-neighbor magnification
  * gives a sample floor(1/s) or ceil(1/s) framebuffer rows, which is even only
  * at a whole number.  Neither says what a reader actually sees, because what
  * a reader sees is a sample's height in *screen pixels*, and that is the
@@ -8308,7 +8308,7 @@ static void test_a_sample_is_the_same_height_everywhere(void)
      *         the cell divides by the subdivision -- all bands equal -- or
      *         the rows per sample is a multiple of the subdivision, so each
      *         sample covers a whole number of cells and takes every band
-     *         exactly as often as its neighbours does.
+     *         exactly as often as its neighbors does.
      *
      * The second clause was missed at first and it is the useful one.  It
      * says the unevenness cancels at 3, 6, 9 rows per sample in sextant and
@@ -8382,11 +8382,11 @@ static void test_a_sample_is_the_same_height_everywhere(void)
  * wants -- how many screen pixels a sample gets -- had to be worked out by
  * inverting it.
  *
- * That number earns its place on the screen.  Nearest-neighbour
+ * That number earns its place on the screen.  Nearest-neighbor
  * magnification draws every sample the same size only at a whole number of
  * pixels per sample, and otherwise gives some of them one pixel more than
- * their neighbours, in proportion to the fraction: at 1.41:1 every other row
- * is twice the thickness of its neighbour, which is the worst there is, and
+ * their neighbors, in proportion to the fraction: at 1.41:1 every other row
+ * is twice the thickness of its neighbor, which is the worst there is, and
  * at 2:1 there is no difference at all.  Those two are one press of = apart.
  * Written N:1 a reader can see which they are in; written 1:0.5 they could
  * not.
@@ -8483,19 +8483,19 @@ static void test_the_scale_reads_the_way_it_is_written(void)
  * with the zoom, so they cannot be the whole of "looks funny at certain zoom
  * levels".  This is the part that is purely about the zoom.
  *
- * Nearest-neighbour magnification gives each sample floor(1/s) or ceil(1/s)
+ * Nearest-neighbor magnification gives each sample floor(1/s) or ceil(1/s)
  * pixels -- that is checked next door, and it is correct.  What it does not
  * say is how *visible* the alternation is, and that varies enormously.  At
  * 1/s = 2 every sample gets two pixels and the picture is a clean doubling.
  * At 1/s = 1.5 half the samples get one pixel and half get two, which is a
- * hundred per cent difference between neighbours: the eye reads it as some
+ * hundred per cent difference between neighbors: the eye reads it as some
  * rows being thicker than others, in a slowly drifting pattern, and that is
  * a fair description of the complaint.  At 1/s = 10.5 the same alternation
  * is ten per cent and nobody would look twice.
  *
  * So the measure is the ratio of the two run lengths and how often the
  * minority one occurs, swept across the zoom range.  It is not a defect --
- * this is what nearest neighbour is, and ROADMAP puts truthfulness first,
+ * this is what nearest neighbor is, and ROADMAP puts truthfulness first,
  * so the alternative of smoothing the data away is not on offer -- but it
  * is worth knowing where it is worst, because the remedy is to zoom to an
  * exact ratio and rv can say so.
@@ -8739,7 +8739,7 @@ static void test_a_difference_of_the_same_thing_is_zero(void)
             rv_readout r;
 
             a.probe_from_mouse = 1;
-            a.probe_sx = (double)x + 0.37;   /* not the centre: there the
+            a.probe_sx = (double)x + 0.37;   /* not the center: there the
                                                 pixel and the point agree */
             a.probe_sy = (double)y + 0.71;
             probe_readout(&a, 1, &r);
@@ -8908,8 +8908,8 @@ static void test_runs_are_whole_where_they_should(void)
  * This is the shape of the complaint that started the investigation: at some
  * zooms the sextant picture looks as though a few cells have been shifted
  * by half a cell, while the rest of it is right.  A cell that looks shifted
- * is a cell drawn a different width from its neighbours, and with
- * nearest-neighbour magnification there is exactly one width that is
+ * is a cell drawn a different width from its neighbors, and with
+ * nearest-neighbor magnification there is exactly one width that is
  * allowed to vary and exactly one way it may vary: if a sample covers 1/s
  * pixels, every run must be floor(1/s) or ceil(1/s) pixels long, and the two
  * lengths must interleave.  A run of any other length is a sample drawn too
@@ -9143,7 +9143,7 @@ static void test_cell_shape_keeps_samples_square(void)
  *
  * The window is the same size on the desk and holds the same character cells;
  * all that changes is how finely rv paints each one.  So the ground under one
- * cell, and the ground at the centre, have to come through untouched.
+ * cell, and the ground at the center, have to come through untouched.
  *
  * Reported from ansi: "when I switch graphics mode at a certain zoom level,
  * the same view does not always stay centered".  Measured at --zoom 4 in an
@@ -9226,11 +9226,11 @@ static void test_backend_change_keeps_the_ground(void)
    Each was typed at rv before it was written down here, and five of them
    found nothing: decorrugation, despike, reduction to the pole,
    pseudogravity and Euler deconvolution were absent from a topic that
-   already listed levelling, IGRF, continuation and gridding.  A reader who
+   already listed leveling, IGRF, continuation and gridding.  A reader who
    typed one of the five got "no help", which reads as "this program has
    not heard of that" rather than "this program does not do that".
 
-   The two spellings of micro-levelling are here because the manual
+   The two spellings of micro-leveling are here because the manual
    hyphenates and the literature does not, and a hyphen is a word boundary
    to the search: the solid spelling matches neither half, so it is a
    synonym row rather than prose.
@@ -9242,7 +9242,7 @@ static void test_the_words_a_reader_arrives_with(void)
 {
     static const char *const WORDS[] = {
         /* processing rv does not do, all of which :h limits answers */
-        "levelling", "microlevelling", "microlevel", "decorrugation",
+        "leveling", "microleveling", "microlevel", "decorrugation",
         "despike", "IGRF", "continuation", "upward", "reduction", "pole",
         "pseudogravity", "euler", "deconvolution", "gridding", "filtering",
         /* what the data is called */
@@ -9300,17 +9300,17 @@ static void test_ambiguous_topic(void)
 
     /* A word that is not a topic name is read as a word.
      *
-       This is the path that used to be a dead end: `:h colour` answered
-       "no help for colour" while the topic called `display` is about
+       This is the path that used to be a dead end: `:h color` answered
+       "no help for color" while the topic called `display` is about
        nothing else, and the reader had no way from the word they had to
        the name this manual filed it under.  Now it lists what mentions
        it, and the topic that says most about it is first. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h colour") == 0);
+    CHECK(rv_app_command(&a, "h color") == 0);
     CHECK(a.panel == RV_PANEL_HELP);
     CHECK(a.help_kind == RV_HELP_SEARCH);
     CHECK(memmem_ascii(a.help.data, a.help.len, "display"));
-    /* Ordered, not merely present: display is the colour topic and must
+    /* Ordered, not merely present: display is the color topic and must
        come before a topic that merely mentions it.  Asserted as a byte
        offset because "first" is the whole of what makes this useful. */
     {
@@ -9320,7 +9320,7 @@ static void test_ambiguous_topic(void)
            to anything.  A witness has to be on the page.  Then `options`
            fell past it too, the day the tutor topic arrived and took a
            row -- so it is `terminal` now, which says ten things about
-           colour against display's fourteen and is not going anywhere. */
+           color against display's fourteen and is not going anywhere. */
         long l = memmem_at(a.help.data, a.help.len, "terminal");
         long h = memmem_at(a.help.data, a.help.len, "hillshade");
         long y = memmem_at(a.help.data, a.help.len, "ternary");
@@ -9591,7 +9591,7 @@ static void test_ambiguous_topic(void)
        finds it because the topic contains the word, which is the whole
        argument for having written it down. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h levelling") == 0);
+    CHECK(rv_app_command(&a, "h leveling") == 0);
     CHECK(memmem_ascii(a.help.data, a.help.len, "limits"));
     a.panel = RV_PANEL_NONE;
 
@@ -9658,8 +9658,8 @@ static void test_ambiguous_topic(void)
  *
  * The damage this prevents outlives the program, which is why it is worth a
  * test rather than a habit: a private mode left on belongs to the user's
- * shell afterwards, and mouse reporting into a shell prompt or an invisible
- * cursor is not something the program can notice or apologise for.  Adding a
+ * shell afterward, and mouse reporting into a shell prompt or an invisible
+ * cursor is not something the program can notice or apologize for.  Adding a
  * mode is one line and leaking it is the same line.
  *
  * Checked as a property of the two strings rather than as a list of modes, so
@@ -9710,7 +9710,7 @@ static void test_terminal_modes_are_balanced(void)
     CHECK(checked >= 5);
 
     /* One thing that is not a ?-mode pair and would slip past the rule
-       above: the style is reset, because a colour left set is somebody's
+       above: the style is reset, because a color left set is somebody's
        whole shell in yellow. */
     CHECK(strstr(off, "\x1b[0m") != NULL);
 
@@ -9723,8 +9723,8 @@ static void test_terminal_modes_are_balanced(void)
 /* Defined further down, beside the hillshade tests that also want it. */
 static void write_plane_hole(const char *path, int64_t w, int64_t h);
 
-/* Whether a colour is among the ones a frame holds. */
-static int has_colour(const unsigned *seen, int n, unsigned c)
+/* Whether a color is among the ones a frame holds. */
+static int has_color(const unsigned *seen, int n, unsigned c)
 {
     int i;
 
@@ -9732,11 +9732,11 @@ static int has_colour(const unsigned *seen, int n, unsigned c)
     return 0;
 }
 
-/* How much of the frame is one colour.  Used where the interesting fact is
+/* How much of the frame is one color.  Used where the interesting fact is
    an area rather than a palette: a shaded plane is one shade everywhere, and
    at the angles below that shade is an end of the ramp, so what the light
-   changes is how much of the frame is black -- not which colours are in it. */
-static unsigned count_colour(const rv_app *a, unsigned want)
+   changes is how much of the frame is black -- not which colors are in it. */
+static unsigned count_color(const rv_app *a, unsigned want)
 {
     size_t   i, n = (size_t)a->img.w * a->img.h;
     unsigned k = 0;
@@ -9754,7 +9754,7 @@ static unsigned count_colour(const rv_app *a, unsigned want)
  *
  * They are the same NaN in a value buffer -- deliberately, because a caller
  * subtracting two rasters wants "outside", "nodata" and "not loaded" treated
- * alike in the arithmetic.  They are the same colour on screen too, now that
+ * alike in the arithmetic.  They are the same color on screen too, now that
  * both are black; what tells them apart is the white line drawn where the
  * data stops, and that line comes from the coverage mask rather than from
  * the values.
@@ -9765,7 +9765,7 @@ static unsigned count_colour(const rv_app *a, unsigned want)
  * round the frame, or not at all, instead of round the survey.
  *
  * Measured before the original fix on a real pair: the margin came out
- * (40,40,46), which was then the nodata colour, where the ordinary renderer
+ * (40,40,46), which was then the nodata color, where the ordinary renderer
  * put (16,16,20). */
 static void test_diff_margin_is_not_nodata(void)
 {
@@ -9818,7 +9818,7 @@ static void test_diff_margin_is_not_nodata(void)
     /* And down a column, which is a different half of the same test: an
        outline that only looked left and right would draw every edge this row
        crosses and none of the ones above and below, and the row on its own
-       cannot tell.  Found by deleting the two vertical neighbour tests and
+       cannot tell.  Found by deleting the two vertical neighbor tests and
        watching everything stay green. */
     {
         int mx = a.img.w / 2, ncol = 0;
@@ -9964,7 +9964,7 @@ static void test_stats_says_who_answered(void)
     a.term_active = 1;
     a.caps.answered = 1;
 
-    /* Answers that travelled. */
+    /* Answers that traveled. */
     a.caps.da_local = 0;
     a.caps.px_local = 0;
     rv_buf_clear(&out);
@@ -10010,7 +10010,7 @@ static void test_wsl_path_is_named_as_one(void)
 {
     char err[256];
 
-    rv_test_group("a WSL path is recognised as one");
+    rv_test_group("a WSL path is recognized as one");
 
     /* No file is opened: this is the explainer, asked why a path failed. */
     err[0] = 0;
@@ -10045,7 +10045,7 @@ static void test_wsl_path_is_named_as_one(void)
     CHECK(err[0] != 0);
 }
 
-/* Colour on standard output follows the conventions other tools use.
+/* Color on standard output follows the conventions other tools use.
  *
  * The default cannot be asserted here -- it is whatever stdout happens to be
  * when the suite runs -- so each case is checked against what the default
@@ -10053,8 +10053,8 @@ static void test_wsl_path_is_named_as_one(void)
  * different claims rather than one lucky one.
  *
  * The first check is the vacuous one when the suite runs into a pipe: no
- * colour is what a pipe would have said anyway.  The one that catches a
- * missing NO_COLOR is the check below it, where a force is set and colour is
+ * color is what a pipe would have said anyway.  The one that catches a
+ * missing NO_COLOR is the check below it, where a force is set and color is
  * still refused.  Both were confirmed by deleting the rule they name. */
 static void test_color_conventions(void)
 {
@@ -10064,7 +10064,7 @@ static void test_color_conventions(void)
 
     tty = rv_stdout_is_terminal();
 
-    /* Set and non-empty: no colour, whatever stdout is. */
+    /* Set and non-empty: no color, whatever stdout is. */
     _putenv_s("NO_COLOR", "1");
     _putenv_s("CLICOLOR_FORCE", "");
     CHECK(rv_term_want_color() == 0);
@@ -10731,7 +10731,7 @@ static void test_log_reopened_on_itself(void)
 
     /* Again, on the same name.  Nothing is being asked for that is not
        already true, so nothing may break -- and in particular the log must
-       still be open afterwards, which is what failed. */
+       still be open afterward, which is what failed. */
     rv_log_open(NAME);
     CHECK(rv_log_enabled());
     CHECK(rv_log_path() != NULL && strcmp(rv_log_path(), NAME) == 0);
@@ -10919,7 +10919,7 @@ static void test_cell_override(void)
     CHECK(rv_app_command(&a, "cell 20x20") == 0);
     CHECK(a.view.par == 0.5);                  /* 20 wide, 10 tall */
 
-    /* It says so afterwards, and says which of the two answers it is using --
+    /* It says so afterward, and says which of the two answers it is using --
        "from the terminal" and "set by hand" are the whole content of that
        message when somebody is working out why a picture is the wrong shape. */
     a.status[0] = 0;
@@ -10943,7 +10943,7 @@ static void test_cell_override(void)
 
     /* And the fit follows the aspect.  Framed to the whole dataset, the view
        must still cover it after the cell changes shape -- the failure this
-       guards against drew the raster at 77% of the window, centred, looking
+       guards against drew the raster at 77% of the window, centered, looking
        exactly like a viewer that could not fill its own screen. */
     CHECK(rv_app_command(&a, "cell 10x40") == 0);
     CHECK(rv_app_command(&a, "fit") == 0);
@@ -11317,7 +11317,7 @@ static void test_palette_runs(void)
     rv_test_group("palette run suppression");
     memset(&b, 0, sizeof b);
 
-    /* Two colours a shade apart.  At twenty-four bits they are two colours; in
+    /* Two colors a shade apart.  At twenty-four bits they are two colors; in
        the xterm cube they are one entry, and the test says so rather than
        assuming it -- if the cube ever changed, this would fail here rather
        than mislead below. */
@@ -11327,7 +11327,7 @@ static void test_palette_runs(void)
     rv_term_set_colors(RV_COLOR_256);
     CHECK(rv_term_color_index(a) == rv_term_color_index(c));
 
-    /* A row of four subpixels: two of one colour, two of the other, so the
+    /* A row of four subpixels: two of one color, two of the other, so the
        split has something to do and the two halves of the cell differ. */
     for (int i = 0; i < 4; i++) {
         uint8_t *p = px + (size_t)i * 3;
@@ -11336,7 +11336,7 @@ static void test_palette_runs(void)
     }
     rv_buf_clear(&b);
     g->draw(g, &b, px, 2, 2);
-    /* Both colours reach the same palette entry, so at most one foreground
+    /* Both colors reach the same palette entry, so at most one foreground
        and one background escape are worth writing. */
     CHECK(count_occurrences(b.data, "\x1b[38;5;") <= 1);
     CHECK(count_occurrences(b.data, "\x1b[48;5;") <= 1);
@@ -11344,7 +11344,7 @@ static void test_palette_runs(void)
     CHECK(count_occurrences(b.data, "\x1b[38;2;") == 0);
     CHECK(count_occurrences(b.data, "\x1b[48;2;") == 0);
 
-    /* Colours far enough apart to be different entries must still both be
+    /* Colors far enough apart to be different entries must still both be
        set, or suppression has gone from thrifty to wrong. */
     {
         uint8_t far0[3] = { 255, 40, 40 }, far1[3] = { 40, 40, 255 };
@@ -11361,7 +11361,7 @@ static void test_palette_runs(void)
     }
 
     /* At twenty-four bits the key is the RGB itself, so nothing is
-       suppressed and both colours are written in full.  Two distant ones,
+       suppressed and both colors are written in full.  Two distant ones,
        because a and c are within the couple of levels at which split_cell
        stops partitioning at all and writes a background and a space -- which
        is a different economy, tested with the sextants. */
@@ -11396,7 +11396,7 @@ static void test_quadrant(void)
     CHECK(w == 160 && h == 48);              /* 2x2 subpixels per cell */
     CHECK(g->fixed_cell && g->cell_w == 2 && g->cell_h == 2);
 
-    /* Every pattern two colours can express must pick the right glyph.  This
+    /* Every pattern two colors can express must pick the right glyph.  This
        is the check that matters on Windows Terminal, where the sextants are
        replacement characters and these are not. */
     for (int v = 1; v <= 14; v++) {
@@ -11417,7 +11417,7 @@ static void test_quadrant(void)
         CHECK(strstr(b.data, "\x1b[48;2;0;0;0m") != NULL);
     }
 
-    /* A cell of one colour needs no glyph, exactly as with sextants. */
+    /* A cell of one color needs no glyph, exactly as with sextants. */
     {
         uint8_t px[2 * 2 * 3];
         memset(px, 0x40, sizeof px);
@@ -11427,7 +11427,7 @@ static void test_quadrant(void)
         CHECK(strstr(b.data, "\x1b[38;2;") == NULL);
     }
 
-    /* Two colours in a cell survive intact: with four subpixels split two and
+    /* Two colors in a cell survive intact: with four subpixels split two and
        two there is nothing for the averaging to blur.  The brighter of the
        pair becomes the foreground whichever row it is on, so here the top row
        ends up the background and the glyph is the lower half. */
@@ -11464,7 +11464,7 @@ static void test_sextant(void)
     CHECK(w == 160 && h == 72);              /* 2x3 subpixels per cell */
     CHECK(g->fixed_cell && g->cell_w == 2 && g->cell_h == 3);
 
-    /* Every pattern that two colours can express must pick the right glyph.
+    /* Every pattern that two colors can express must pick the right glyph.
        Bit k is the k'th subpixel in reading order, which is exactly Unicode's
        sextant numbering. */
     for (int v = 1; v <= 62; v++) {
@@ -11485,7 +11485,7 @@ static void test_sextant(void)
         CHECK(strstr(b.data, "\x1b[48;2;0;0;0m") != NULL);
     }
 
-    /* A cell of one colour needs no glyph at all: a space over that
+    /* A cell of one color needs no glyph at all: a space over that
        background says the same thing in fewer bytes, and emitting a
        foreground would only break the run. */
     {
@@ -11497,8 +11497,8 @@ static void test_sextant(void)
         CHECK(strstr(b.data, "\x1b[38;2;") == NULL);
     }
 
-    /* Two colours in a cell are reproduced exactly, not averaged away: the
-       quantisation only has to choose, and there is nothing to choose. */
+    /* Two colors in a cell are reproduced exactly, not averaged away: the
+       quantization only has to choose, and there is nothing to choose. */
     {
         uint8_t px[2 * 3 * 3];
         for (int i = 0; i < 6; i++) {
@@ -11515,18 +11515,18 @@ static void test_sextant(void)
         CHECK(strstr(b.data, "\x1b[48;2;200;30;40m") != NULL);
     }
 
-    /* Three colours in a cell: one of them cannot be drawn, and the two that
+    /* Three colors in a cell: one of them cannot be drawn, and the two that
        can are drawn exactly.
      *
        Four white subpixels, one orange and one dark.  A luminance split would
        sweep the orange in with the whites -- it is brighter than the midpoint
        of the range -- and leave the foreground a muddy pink, losing the
-       colour four of the six pixels actually are.  Splitting on distance
+       color four of the six pixels actually are.  Splitting on distance
        keeps white exact.
      *
-       Two colours cannot show three, so the third is drawn as whichever of
+       Two colors cannot show three, so the third is drawn as whichever of
        the two it is nearer -- never as an average of itself and a
-       neighbour.  That average used to be (140,53,18), a colour no subpixel
+       neighbor.  That average used to be (140,53,18), a color no subpixel
        of this cell has, and the kind of invention that drew a small square
        at every corner where four samples met.
      *
@@ -11537,7 +11537,7 @@ static void test_sextant(void)
        cell of the scale bar holds white ink, a dark halo and the data
        behind it; the data lies between the two overlay tones, so keeping
        ink-and-data costs exactly what keeping ink-and-halo costs.  Taking
-       whichever came first drew the halo in the colour of the survey: the
+       whichever came first drew the halo in the color of the survey: the
        box broke open, and the middle of a glyph alternated cell by cell
        into a checkerboard. */
     {
@@ -11582,14 +11582,14 @@ static void test_sextant(void)
     rv_buf_free(&b);
 }
 
-/* Sixel carries colour as percentages, so a channel can only land within
+/* Sixel carries color as percentages, so a channel can only land within
    half a step of 100 levels.  Anything worse than that is our fault. */
 #define SIXEL_TOL 2
 
-/* How many distinct colours are in an image.  Linear in the number seen,
+/* How many distinct colors are in an image.  Linear in the number seen,
    which is fine for the couple of thousand pixels these cases use and is
    why it is here rather than a hash. */
-static int count_colours(const uint8_t *rgb, size_t n, int *seen, int cap)
+static int count_colors(const uint8_t *rgb, size_t n, int *seen, int cap)
 {
     int used = 0;
     size_t i;
@@ -11891,24 +11891,24 @@ static void test_sixel_roundtrip(void)
         free(got);
     }
 
-    /* More distinct colours than the palette can hold: the encoder must fall
+    /* More distinct colors than the palette can hold: the encoder must fall
        back to a coarser grid rather than fail or truncate.
      *
        Two things were wrong with this and the second hid the first.
      *
        The decode was the whole of it: it checked that something came back
-       and never looked at it, so an encoder that quantised every pixel to
-       one colour passed.  And the image did not have more colours than the
+       and never looked at it, so an encoder that quantized every pixel to
+       one color passed.  And the image did not have more colors than the
        palette holds.  It was `i*7`, `i*13`, `i*29` truncated to bytes, and
        every one of those has period 256 in i, so pixels i and i+256 are the
-       same colour: 1,536 pixels, exactly **256** distinct, against a MAXCOL
+       same color: 1,536 pixels, exactly **256** distinct, against a MAXCOL
        of exactly 256.  It fitted, the fallback never ran, and the case that
        was supposed to exercise it asserted nothing about what came back.
      *
        The high byte of i is now in the green channel, so every one of the
-       1,536 pixels is a different colour and the reduction has to happen.
+       1,536 pixels is a different color and the reduction has to happen.
        Asserted three ways, because a tolerance alone would pass a flat
-       frame and a colour count alone would pass noise. */
+       frame and a color count alone would pass noise. */
     {
         int w = 64, h = 24;
         uint8_t *src = rv_xmalloc((size_t)w * h * 3);
@@ -11921,11 +11921,11 @@ static void test_sixel_roundtrip(void)
             src[i * 3 + 1] = (uint8_t)((i >> 8) * 40);
             src[i * 3 + 2] = (uint8_t)(i * 37);
         }
-        nsrc = count_colours(src, (size_t)w * h, seen_src,
+        nsrc = count_colors(src, (size_t)w * h, seen_src,
                              (int)(sizeof seen_src / sizeof seen_src[0]));
         /* The precondition, asserted rather than assumed -- it is the half
            that was silently false before. */
-        if (nsrc <= 256) printf("  only %d distinct colours, palette is 256\n",
+        if (nsrc <= 256) printf("  only %d distinct colors, palette is 256\n",
                                 nsrc);
         CHECK(nsrc > 256);
 
@@ -11946,8 +11946,8 @@ static void test_sixel_roundtrip(void)
         CHECK(worst <= 32);
 
         /* Still a picture: reduced to no more than the palette holds, and to
-           a good deal more than one colour. */
-        ngot = count_colours(got, (size_t)w * h, seen_got,
+           a good deal more than one color. */
+        ngot = count_colors(got, (size_t)w * h, seen_got,
                              (int)(sizeof seen_got / sizeof seen_got[0]));
         CHECK(ngot <= 256);
         CHECK(ngot > 64);
@@ -11994,7 +11994,7 @@ static void test_gfx_output(void)
         CHECK(strstr(b.data, "\xe2\x96\x80") != NULL);
     }
 
-    /* A cell whose halves are the same colour needs no glyph: a space on that
+    /* A cell whose halves are the same color needs no glyph: a space on that
        background draws the identical cell.  The mosaic backends have always
        done this and this one did not, so a flat region cost a foreground
        sequence and a three-byte U+2580 per cell to say what a space says.
@@ -12364,7 +12364,7 @@ static void test_help(void)
             CHECK(memcmp(y.data, l0, 3) == 0);
             rv_buf_free(&y);
         }
-        /* Backwards selects the same span: the anchor is an end, not a
+        /* Backward selects the same span: the anchor is an end, not a
            start, which is what makes hjkl usable in either direction. */
         keys(&a, "q");
         keys(&a, "gg");
@@ -12802,7 +12802,7 @@ static void test_region_drawn(void)
 
     rv_image_resize(&a.img, a.view.w, a.view.h);
     keys(&a, "gg");
-    keys(&a, "x");                      /* readout on the centre, not a mouse */
+    keys(&a, "x");                      /* readout on the center, not a mouse */
 
     n = (size_t)a.img.w * a.img.h * 3;
     without = rv_xmalloc(n);
@@ -12852,7 +12852,7 @@ static void test_histogram(void)
     rv_app a;
     size_t n;
     uint8_t *without;
-    int i, differing = 0, coloured = 0;
+    int i, differing = 0, colored = 0;
 
     rv_test_group("histogram");
     if (open_app(&a) != 0) return;
@@ -12911,15 +12911,15 @@ static void test_histogram(void)
     CHECK(a.hist == 1);
     CHECK(rv_app_command(&a, "hist sideways") == -1);
 
-    /* Bars carry colormap colours, not just grey: the overlay is meant to
-       say which colours the picture is using. */
+    /* Bars carry colormap colors, not just gray: the overlay is meant to
+       say which colors the picture is using. */
     keys(&a, "a");
     rv_app_render(&a);
     for (i = 0; i < (int)n; i += 3) {
         const uint8_t *p = a.img.rgb + i;
-        if (p[0] != p[1] || p[1] != p[2]) coloured++;
+        if (p[0] != p[1] || p[1] != p[2]) colored++;
     }
-    CHECK(coloured > 0);
+    CHECK(colored > 0);
 
     /* With a region up it is the region's distribution, not the view's.
      *
@@ -12928,7 +12928,7 @@ static void test_histogram(void)
        all of them look at a distribution with no selection.
 
        The box is drawn away from the corner the overlay lives in -- down
-       and left of the centre -- so the only thing that can change the
+       and left of the center -- so the only thing that can change the
        top-right eighth of the frame is the distribution itself.  Comparing
        whole frames would pass on the selection outline alone. */
     {
@@ -12947,7 +12947,7 @@ static void test_histogram(void)
                 memcpy(corner + k, a.img.rgb + ((size_t)y * a.img.w + x) * 3, 3);
 
         keys(&a, "v");
-        keys(&a, "5h5j");                  /* a box below and left of centre */
+        keys(&a, "5h5j");                  /* a box below and left of center */
         CHECK(RV_SELECTING(&a));
         rv_app_render(&a);
         k = 0;
@@ -13217,7 +13217,7 @@ static void test_borrowed_state_survives_events(void)
     CHECK(strcmp(a.cmap->name, "viridis") == 0);
 
     /* Tab under a difference re-borrows for the new pair rather than
-       recolouring the difference with the new dataset's own colormap. */
+       recoloring the difference with the new dataset's own colormap. */
     keys(&a, ":diff on\r");
     keys(&a, "\t");
     CHECK(a.diff == 1);
@@ -13242,11 +13242,11 @@ static void test_borrowed_state_survives_events(void)
 /* The flags and the stacks across :open and :close. */
 #define SESSFILE "rv_test_session.rv"
 
-/* The session round trip, held as a fixed point: serialise, write, load,
- * serialise again, and the two texts must be identical bytes.  That one
+/* The session round trip, held as a fixed point: serialize, write, load,
+ * serialize again, and the two texts must be identical bytes.  That one
  * comparison is most of the contract -- every emitted command parsed, every
  * setting landed, every number survived %.17g and strtod -- and it is also
- * what keeps the serialiser's hardcoded command words honest: a word the
+ * what keeps the serializer's hardcoded command words honest: a word the
  * dispatcher would not accept fails the replay, not a reader's memory. */
 /* Two session lines that name the same command and carry `n` world
    coordinates: do they agree to within what the geotransform and its
@@ -13272,7 +13272,7 @@ static int coords_agree(const char *pa, const char *pb, const char *verb,
  *
    :spread equal is measured rather than declared -- it builds its ramp
    from the values on screen and the range in force, and then stays, which
-   is what keeps the colours still while you pan.  The serialiser wrote it
+   is what keeps the colors still while you pan.  The serializer wrote it
    with the other per-dataset settings, which put it before `auto`, before
    `range` and before the view, so a reload built the table from a range
    and a place the file was not describing.
@@ -13299,7 +13299,7 @@ static int coords_agree(const char *pa, const char *pb, const char *verb,
    and the command running on the way back in are two different claims.
 
    Both ways round, and the unswapped half is not symmetry for its own sake.
-   A serialiser that writes the line for every survey rather than for a
+   A serializer that writes the line for every survey rather than for a
    swapped one turns the session into the fault it exists to prevent -- the
    picture comes back different from the one that was written -- and it looks
    identical in the swapped case, which is the only case a one-way test
@@ -13545,7 +13545,7 @@ static void test_session_round_trip(void)
     CHECK(rv_app_command(&a, "spread log") == 0);
     /* Before the range, so the range still decides the picture: :auto
        recomputes vmin and vmax as a side effect and the range line
-       overrides them, which is exactly the order the serialiser writes
+       overrides them, which is exactly the order the serializer writes
        and the reason it is safe to write at all. */
     CHECK(rv_app_command(&a, "auto 5 95") == 0);
     CHECK(a.clip_lo == 5.0 && a.clip_hi == 95.0);
@@ -13560,11 +13560,11 @@ static void test_session_round_trip(void)
     CHECK(a.grid_label == 0);          /* or the session writes no line */
     CHECK(rv_app_command(&a, "frame origin 100 200") == 0);
     CHECK(rv_app_command(&a, "frame rot 30") == 0);
-    CHECK(rv_app_command(&a, "hillshade grey") == 0);
+    CHECK(rv_app_command(&a, "hillshade gray") == 0);
     CHECK(rv_app_command(&a, "hillshade az 60") == 0);
     CHECK(rv_app_command(&a, "bar off") == 0);
     CHECK(rv_app_command(&a, "hist on") == 0);
-    keys(&a, "3=5j2lma''");                 /* a mark, away from centre */
+    keys(&a, "3=5j2lma''");                 /* a mark, away from center */
     keys(&a, "4l2k");                       /* and a final view of its own */
     /* And a selection, which this list could not carry until :region took
        coordinates -- the reason CLAUDE.md gave for the selection not being
@@ -13601,7 +13601,7 @@ static void test_session_round_trip(void)
        is a long way from "your editor added a byte-order mark".
 
        Both halves are asserted, because fixing only the first is a trap:
-       the file would then be recognised and fail on its own first line,
+       the file would then be recognized and fail on its own first line,
        dispatched as a command called "\xef\xbb\xbf# rv session". */
     {
         static char marked[64 * 1024];
@@ -13662,7 +13662,7 @@ static void test_session_round_trip(void)
     /* The percentiles came back.  Named directly as well as left to the
        byte comparison below, because what the two texts agreeing proves
        is that the file round-trips -- not that this number is in it.  A
-       serialiser that dropped the line entirely would agree with itself
+       serializer that dropped the line entirely would agree with itself
        perfectly and hand back 2 and 98, which is the bug this closes. */
     CHECK(b.clip_lo == 5.0 && b.clip_hi == 95.0);
 
@@ -13679,7 +13679,7 @@ static void test_session_round_trip(void)
        the cell grid.  Its old corners were exact multiples of the cell
        size from the origin, so they round-tripped perfectly and the line
        was compared as bytes and passed -- for a reason that had nothing to
-       do with the serialiser.  On a real survey they do not: a region on
+       do with the serializer.  On a real survey they do not: a region on
        22103_mag_a1.gdb, whose cell is 32.6258 m, writes 441999.99999999988
        and reads back 441999.99999999983. */
     {
@@ -13785,7 +13785,7 @@ static void write_ramp_crs(const char *path, int64_t w, int64_t h,
 }
 
 /* Buffers: whole workspaces, parked and swapped.  The isolation invariant
- * is held by the serialiser: a buffer's session text before being parked
+ * is held by the serializer: a buffer's session text before being parked
  * and after coming back must be identical bytes -- no transforms are
  * re-crossed on a park, so unlike a file round trip this one has no ulp
  * allowance -- and nothing done in one buffer may appear in another's. */
@@ -14085,9 +14085,9 @@ static void test_buffer_limit(void)
 }
 
 /* Layers: every dataset drawn at once, stacked, each through its own
- * colours.  The assertions are differential -- order changes the overlap
+ * colors.  The assertions are differential -- order changes the overlap
  * and only the overlap; hiding the top restores exactly the picture the
- * bottom draws alone -- because the exact colour of a resampled pixel is
+ * bottom draws alone -- because the exact color of a resampled pixel is
  * the renderer's business, and what the stack promises is who wins where. */
 static void test_layers(void)
 {
@@ -14133,7 +14133,7 @@ static void test_layers(void)
         at_bottom = (size_t)((int)sy * a.img.w + (int)sx);
     }
 
-    /* Give the top its own colours, stack, and read the two pixels. */
+    /* Give the top its own colors, stack, and read the two pixels. */
     CHECK(rv_app_command(&a, "ds 2") == 0);
     CHECK(rv_app_command(&a, "cmap magma") == 0);
     CHECK(rv_app_command(&a, "ds 1") == 0);
@@ -14145,7 +14145,7 @@ static void test_layers(void)
     CHECK(a.img.have[at_both] && a.img.have[at_bottom]);
 
     /* Restyling the top layer changes the overlap and only the overlap:
-       per-layer colours, applied to the layer that owns the pixel. */
+       per-layer colors, applied to the layer that owns the pixel. */
     CHECK(rv_app_command(&a, "ds 2") == 0);
     CHECK(rv_app_command(&a, "cmap turbo") == 0);
     CHECK(rv_app_command(&a, "ds 1") == 0);
@@ -14213,7 +14213,7 @@ static void test_layers(void)
     CHECK(rv_app_command(&a, "bdelete!") == 0);
     CHECK(a.stack == 1);               /* ...which dies, landing us home */
 
-    /* The list is a panel and the flags serialise. */
+    /* The list is a panel and the flags serialize. */
     CHECK(rv_app_command(&a, "layers") == 0);
     CHECK(a.panel == RV_PANEL_HELP && a.help_kind == RV_HELP_LAYERS);
     keys(&a, "q");
@@ -14493,7 +14493,7 @@ static void test_readout_names_the_line(void)
 
     /* A raster has no lines, and must not claim one.  Zero is a line
        number a survey can really have, which is what made the
-       uninitialised field so quiet. */
+       uninitialized field so quiet. */
     {
         rv_readout ro;
 
@@ -14897,7 +14897,7 @@ static void test_numbers_that_are_not_numbers(void)
     /* And the ordinary forms still work, which is the half a blanket
        refusal would break.  Trailing text especially: :grid reads its
        first number through parse_double and its second with sscanf
-       afterwards, so a rule that demanded the whole string be a number
+       afterward, so a rule that demanded the whole string be a number
        would have taken the grid away. */
     CHECK(rv_app_command(&a, "grid 500 200") == 0);
     CHECK(a.grid_dx == 500.0 && a.grid_dy == 200.0);
@@ -14958,7 +14958,7 @@ static double best_grid_column(const rv_image *img)
  * anything at all.  A property that is true or false beat a measurement
  * that needed to be right.
  *
- * viridis rather than the default grey, because grey reaches white at the
+ * viridis rather than the default gray, because gray reaches white at the
  * top of its ramp and the test would be finding data rather than grid.
  */
 static void test_a_turned_frame_turns_the_grid(void)
@@ -15021,7 +15021,7 @@ static void test_a_turned_frame_turns_the_grid(void)
  * 430000 4170000 450000 4185000 on 22103_mag_a1.gdb at 900x700, fitted,
  * put its four edges within 0.3 pixels of where the coordinates say.
  *
- * viridis, because grey reaches white and the search would find data; the
+ * viridis, because gray reaches white and the search would find data; the
  * border off, because the outline round the raster is drawn in the same
  * tone; and the box in the upper half, away from the bars along the bottom.
  */
@@ -15058,7 +15058,7 @@ static void test_the_box_drawn_is_the_box_selected(void)
     region_box(&a, &bx0, &by0, &bx1, &by1);
     rv_view_bounds(&a.view, &vx0, &vy0, &vx1, &vy1);
 
-    /* The upper half only, so the colour bar and the distance scale along
+    /* The upper half only, so the color bar and the distance scale along
        the bottom cannot be mistaken for a side of the box. */
     for (y = 0; y < a.img.h / 2; y++)
         for (x = 0; x < a.img.w; x++)
@@ -15087,7 +15087,7 @@ static void test_the_box_drawn_is_the_box_selected(void)
 
         /* And drawn as the contrasting pair, light inside dark.
          *
-           rv_render_rect says why: "One colour cannot be seen against every
+           rv_render_rect says why: "One color cannot be seen against every
            colormap -- white vanishes on the top of viridis, black on the
            bottom of gray -- and a pair always has one half that shows."
            Looking only for the light half passes with the dark one deleted,
@@ -15312,7 +15312,7 @@ static void test_switch_grammar(void)
     /* And not around points and lines, whatever the switch says.  A
        vector dataset has no inside -- every reading is its own edge -- so
        the outline is drawn round every flight line and says nothing.
-       Photographed on a forty-line survey before this: each coloured line
+       Photographed on a forty-line survey before this: each colored line
        came out doubled in white.  The switch is left alone rather than
        turned off, so a raster opened into the same buffer still gets its
        line and `:border?` still answers for what the user chose. */
@@ -15472,7 +15472,7 @@ static void test_session_keeps_the_drawing(void)
     CHECK(strstr((char *)t.data, "gfx ansi") != NULL);
 
     /* A cell chosen by hand is remembered as one, which is what the
-       serialiser reads and what a resize applies. */
+       serializer reads and what a resize applies. */
     CHECK(a.cfg_cell_w == 0 && a.cfg_cell_h == 0);
     CHECK(rv_app_command(&a, "cell 12x24") == 0);
     CHECK(a.cfg_cell_w == 12 && a.cfg_cell_h == 24);
@@ -15497,7 +15497,7 @@ static void test_session_keeps_the_drawing(void)
     rv_session_text(&a, &t);
     CHECK(strstr((char *)t.data, "probe ") == NULL);
 
-    /* And all of it is what :q measures: the serialiser is the dirty
+    /* And all of it is what :q measures: the serializer is the dirty
        test, so a setting that is written is a setting that is guarded. */
     rv_session_baseline(&a);
     CHECK(!rv_session_dirty(&a));
@@ -15670,7 +15670,7 @@ static void test_bands_interactively(void)
 
 /* A layer nowhere near the others says so.
  *
- * Two surveys a thousand kilometres apart stack into a picture of one of
+ * Two surveys a thousand kilometers apart stack into a picture of one of
  * them, and the program used to say "layers stacked, 2 of them" about a
  * frame that shows one.  That reads as the stack being broken.  Found by
  * opening a raster with no CRS into a projected buffer, which the buffer
@@ -15839,7 +15839,7 @@ static void test_path_completion(void)
        not fit is counted rather than cut in the middle -- so a first name
        longer than the whole budget breaks the loop before it writes
        anything, and the "+N more" that follows used to print an
-       uninitialised buffer into the status line, the --print messages
+       uninitialized buffer into the status line, the --print messages
        ring and the log.  Both names are sixty-one characters, so it does
        not matter which of the two the directory hands back first.
 
@@ -15960,8 +15960,8 @@ static void test_quit_guards_the_session(void)
     rv_app_close(&a);
     remove(SESSFILE);
 
-    /* spread equal before any frame exists is honoured, not dropped: the
-       intent is remembered, and it serialises as what was asked. */
+    /* spread equal before any frame exists is honored, not dropped: the
+       intent is remembered, and it serializes as what was asked. */
     {
         rv_app_config cfg;
         rv_app  c;
@@ -16062,7 +16062,7 @@ static void test_structure_changes_reset_what_names_positions(void)
  *
  * The `:` prompt was taught to accept UTF-8 paths some time before anything
  * consumed one; this is what it was for. */
-/* Gives every open dataset the same colour range, through the commands a
+/* Gives every open dataset the same color range, through the commands a
    user would type -- `:ds N` then `:range LO HI` -- so that what is being
    set is the same thing the keys set, and comes back through the same
    save_dataset path the composite reads. */
@@ -16085,7 +16085,7 @@ static void set_ranges(rv_app *a, double lo, double hi)
  * The composite is easy to get subtly wrong in a way that still produces a
  * plausible image -- one channel drawn twice, the ranges shared, a missing
  * value read as zero -- so the assertions here are about which number
- * reached which colour, not about the picture looking colourful. */
+ * reached which color, not about the picture looking colorful. */
 static void test_ternary(void)
 {
     rv_app        a;
@@ -16108,7 +16108,7 @@ static void test_ternary(void)
     rv_app_close(&a);
 
     /* Three rasters on the same ground, each holding one constant, so every
-       pixel of the composite has one predictable colour.
+       pixel of the composite has one predictable color.
      *
      * The range is set by hand rather than left to the dataset's own.  A
      * raster with no variation in it does not get a degenerate window -- the
@@ -16143,9 +16143,9 @@ static void test_ternary(void)
     CHECK(rv_app_command(&a, "ternary on") == 0);
     CHECK(a.ternary == 1);
 
-    /* Every channel sitting at the bottom of its ramp is black, not grey and
-       not a colour: a survey reading its minimum everywhere contributes
-       nothing, and anything else would be a floor of colour that is in none
+    /* Every channel sitting at the bottom of its ramp is black, not gray and
+       not a color: a survey reading its minimum everywhere contributes
+       nothing, and anything else would be a floor of color that is in none
        of the three files. */
     set_ranges(&a, 1.0, 2.0);
     rv_app_render(&a);
@@ -16202,8 +16202,8 @@ static void test_ternary(void)
     set_ranges(&a, 0.0, 1.0);
 
     /* Each channel is pinned to the top of its own range, so the pixel is
-       the sum of the three basis colours at full strength.  Checked against
-       the tables rather than against a colour written down here, which would
+       the sum of the three basis colors at full strength.  Checked against
+       the tables rather than against a color written down here, which would
        just be the same table copied into the test. */
     rv_app_render(&a);
     {
@@ -16220,14 +16220,14 @@ static void test_ternary(void)
                 printf("  channel %d: got %d want %d\n", j, p[j], w);
             CHECK(p[j] == w);
         }
-        /* And that colour is not one of the primaries: if it were, the
+        /* And that color is not one of the primaries: if it were, the
            basis would not have been used. */
         CHECK(!(p[0] == 255 && p[1] == 0 && p[2] == 0));
     }
 
     /* The readout gives three values, not one, and the status line says
-       which file carries which colour -- the only thing left saying so once
-       the colour bar has gone. */
+       which file carries which color -- the only thing left saying so once
+       the color bar has gone. */
     rv_buf_clear(&out);
     a.status[0] = 0;
     CHECK(rv_app_print(&a, "status", &out) == 0);
@@ -16235,7 +16235,7 @@ static void test_ternary(void)
     CHECK(memmem_ascii(out.data, out.len, "ternary"));
     CHECK(memmem_ascii(out.data, out.len, "+"));
 
-    /* The colour bar is suppressed, the distance scale is not.  Checked by
+    /* The color bar is suppressed, the distance scale is not.  Checked by
        what changes when the bar is asked for, since a ternary frame has no
        single ramp to draw one from. */
     {
@@ -16294,7 +16294,7 @@ static void test_open_close(void)
     CHECK(rv_app_command(&a, "open") == -1);
     CHECK(a.nds == 2);
 
-    /* Closing removes the one being shown and lands on a real neighbour. */
+    /* Closing removes the one being shown and lands on a real neighbor. */
     CHECK(rv_app_command(&a, "close") == 0);
     CHECK(a.nds == 1);
     CHECK(a.cur == 0);
@@ -16358,7 +16358,7 @@ static void test_open_close(void)
 }
 
 
-/* The two spellings are one behaviour.
+/* The two spellings are one behavior.
  *
  * Every key has a long-form command and every long form is implemented by
  * pressing the key, so the interesting assertion is not that each works but
@@ -16523,9 +16523,9 @@ static void test_language(void)
     CHECK(rv_app_command(&a, "re off") == 0);
     CHECK(!RV_SELECTING(&a));
 
-    /* :probe centre is x; :probe COL ROW puts the readout somewhere. */
+    /* :probe center is x; :probe COL ROW puts the readout somewhere. */
     a.probe_from_mouse = 1;
-    CHECK(rv_app_command(&a, "probe centre") == 0);
+    CHECK(rv_app_command(&a, "probe center") == 0);
     CHECK(a.probe_from_mouse == 0);
     CHECK(rv_app_command(&a, "pro 60 70") == 0);
     CHECK(a.probe_from_mouse == 1);
@@ -17149,7 +17149,7 @@ static void test_mode(void)
     }
 
     /* The defaults are applied on the way in, not held as a rule: what the
-       user chooses afterwards stands. */
+       user chooses afterward stands. */
     CHECK(rv_app_command(&a, "syntax magnetic") == 0);
     CHECK(rv_app_command(&a, "cmap magma") == 0);
     CHECK(rv_app_command(&a, "range 0 100") == 0);
@@ -17183,7 +17183,7 @@ static void test_mode(void)
 
 /* A terminal too small to draw in.
  *
- * Every overlay has a size below which it refuses -- the colour scale, the
+ * Every overlay has a size below which it refuses -- the color scale, the
  * distribution, the profile, the manual.  A window can be smaller than all of
  * them at once, and what must happen then is that the program keeps working
  * and draws less, rather than drawing outside the frame or dividing by a
@@ -17296,7 +17296,7 @@ static void test_first_layout(void)
     }
 
     /* A view the user has deliberately zoomed keeps its magnification, which
-       is the behaviour the looser question must not have cost. */
+       is the behavior the looser question must not have cost. */
     keys(&a, "-");
     before = a.view.scale;
     CHECK(rv_view_is_fit_scale(&a.view, a.raster->width,
@@ -17649,7 +17649,7 @@ static void test_following_a_reference(void)
     /* A word search is a list of topics too, and its rows follow the same
        way -- which is the whole route from a word to a topic without
        typing the topic's name. */
-    CHECK(rv_app_command(&a, "h colour") == 0);
+    CHECK(rv_app_command(&a, "h color") == 0);
     CHECK(a.help_kind == RV_HELP_SEARCH);
     line = panel_line_with(&a, "    display ", &col);
     CHECK(line >= 0);
@@ -17660,7 +17660,7 @@ static void test_following_a_reference(void)
         CHECK(strcmp(panel_topic(&a), "display") == 0);
         keys(&a, "\x0f");
         CHECK(a.help_kind == RV_HELP_SEARCH);
-        CHECK(memmem_ascii(a.help.data, a.help.len, "\"colour\" is in"));
+        CHECK(memmem_ascii(a.help.data, a.help.len, "\"color\" is in"));
     }
 
     /* A reference the panel broke in two.  Prose is filled to the window
@@ -17982,9 +17982,9 @@ static void test_search_in_a_panel(void)
  * A row is what a terminal *says*: the environment a program started in it
  * inherits, and the bytes it sends back when asked its name (XTVERSION) and
  * its device attributes (DA1).  The row is replayed exactly as it would
- * arrive -- the environment set, the colour depth detected from it, the
+ * arrive -- the environment set, the color depth detected from it, the
  * replies fed to the input parser as bytes -- and the two decisions that
- * follow are asserted: which backend draws, and how many colours it is
+ * follow are asserted: which backend draws, and how many colors it is
  * given.  Nothing here calls auto_backend or names a capability flag; the
  * bytes go in at the same place a real terminal's do.
  *
@@ -18047,7 +18047,7 @@ static void test_terminal_table(void)
         /* Alacritty 0.17.0, captured 15 November from an environment with
            every other terminal's variables taken out first.  Two things the
            recalled row below had not got: on Windows it sets
-           TERM=xterm-256color, not "alacritty", and the truecolour comes
+           TERM=xterm-256color, not "alacritty", and the truecolor comes
            from the COLORTERM it sets itself.  The reply is ConPTY's, and a
            shorter one than the console host's -- no 1, no 21, no 52 -- so
            the ConPTY it carries is not the system's. */
@@ -18070,7 +18070,7 @@ static void test_terminal_table(void)
           "\x1b[?61;6;7;22;23;24;28;32;42c", "iterm", RV_COLOR_TRUE },
 
         /* Everything below is what arrives at the end of an ssh
-           connection, where COLORTERM and TERM_PROGRAM have not travelled
+           connection, where COLORTERM and TERM_PROGRAM have not traveled
            and TERM has.  None of it was captured here. */
         { "xterm", DOC, "xterm-256color", "", "", 0,
           "\x1bP>|XTerm(389)\x1b\\",
@@ -18105,7 +18105,7 @@ static void test_terminal_table(void)
         /* Alacritty does not answer XTVERSION -- that much is captured, in
            the row above -- so where COLORTERM has not crossed an ssh
            connection its TERM is the only thing that says it is not a
-           sixteen-colour terminal.  "alacritty" is what it sets where it
+           sixteen-color terminal.  "alacritty" is what it sets where it
            has a terminfo entry to name, which is not Windows; still
            recalled, like the reply. */
         { "Alacritty, off Windows and over ssh", DOC, "alacritty", "", "", 0,
@@ -18133,7 +18133,7 @@ static void test_terminal_table(void)
            protocol addressed to the outer terminal does not pass through
            it unwrapped, so a tmux inside WezTerm must not be taken for a
            WezTerm on the strength of an inherited variable -- and its
-           colours are whatever it was configured to pass, which nothing
+           colors are whatever it was configured to pass, which nothing
            here can ask, so 256 is what its TERM claims and what it gets. */
         { "tmux", DOC, "tmux-256color", "", "", 0,
           "\x1bP>|tmux 3.4\x1b\\", "\x1b[?1;2c",
@@ -18147,9 +18147,9 @@ static void test_terminal_table(void)
         { "GNU screen", DOC, "screen", "", "", 0,
           NULL, "\x1b[?1;2c", "quadrant", RV_COLOR_16 },
 
-        /* The floor.  Sixteen colours and characters is what everything
+        /* The floor.  Sixteen colors and characters is what everything
            has had since the 1980s, and it is what a terminal that says
-           nothing in its favour is given. */
+           nothing in its favor is given. */
         { "Apple Terminal", DOC, "xterm-256color", "", "Apple_Terminal", 0,
           NULL, "\x1b[?1;2c", "quadrant", RV_COLOR_256 },
         { "the Linux console", DOC, "linux", "", "", 0,
@@ -18328,11 +18328,11 @@ static void test_blind_backend(void)
  * The fixture is a plane -- every sample is x + y -- with a disc of nodata
  * punched out of it.  A plane is the surface whose shading has an answer that
  * can be checked without computing it: the gradient is the same everywhere,
- * so every lit pixel in the frame is the same grey, and every way the
+ * so every lit pixel in the frame is the same gray, and every way the
  * implementation could go wrong at a boundary shows up as a pixel that is
  * not.  A one-sided difference taken against nodata, a NaN leaking into a
- * neighbour, a rim drawn around the hole, an edge of the raster shaded
- * differently from the middle: each of those is a second grey in a picture
+ * neighbor, a rim drawn around the hole, an edge of the raster shaded
+ * differently from the middle: each of those is a second gray in a picture
  * that should have one. */
 static void write_plane_hole(const char *path, int64_t w, int64_t h)
 {
@@ -18367,9 +18367,9 @@ static void write_plane_hole(const char *path, int64_t w, int64_t h)
     free(row);
 }
 
-/* How many distinct colours the frame holds, and the two commonest of them.
+/* How many distinct colors the frame holds, and the two commonest of them.
    Returns the count, capped. */
-static int frame_colours(const rv_app *a, unsigned *seen, int max)
+static int frame_colors(const rv_app *a, unsigned *seen, int max)
 {
     size_t i, n = (size_t)a->img.w * a->img.h;
     int    k = 0, j;
@@ -18398,7 +18398,7 @@ static void test_hillshade(void)
     if (open_app(&a) != 0) return;
     memset(&out, 0, sizeof out);
 
-    /* Off until asked for: this changes what a colour means, so it is not
+    /* Off until asked for: this changes what a color means, so it is not
        something to arrive already on. */
     CHECK(a.shade == RV_SHADE_OFF);
 
@@ -18407,12 +18407,12 @@ static void test_hillshade(void)
     CHECK(a.shade == RV_SHADE_BLEND);
     CHECK(a.status[0] != 0);
     keys(&a, "s");
-    CHECK(a.shade == RV_SHADE_GREY);
+    CHECK(a.shade == RV_SHADE_GRAY);
     keys(&a, "s");
     CHECK(a.shade == RV_SHADE_OFF);
 
-    CHECK(rv_app_command(&a, "hil grey") == 0);
-    CHECK(a.shade == RV_SHADE_GREY);
+    CHECK(rv_app_command(&a, "hil gray") == 0);
+    CHECK(a.shade == RV_SHADE_GRAY);
     CHECK(rv_app_command(&a, "hillshade off") == 0);
     CHECK(a.shade == RV_SHADE_OFF);
 
@@ -18460,37 +18460,37 @@ static void test_hillshade(void)
     CHECK(a.img.w > 8 && a.img.h > 8);
     CHECK(rv_app_command(&a, "zoom 1") == 0);
     CHECK(rv_app_command(&a, "bar off") == 0);
-    CHECK(rv_app_command(&a, "hillshade az 315 | hillshade grey") == 0);
+    CHECK(rv_app_command(&a, "hillshade az 315 | hillshade gray") == 0);
     rv_app_render(&a);
 
-    /* Two colours and no more, and which two is the whole story of this
+    /* Two colors and no more, and which two is the whole story of this
        change.
      *
        The plane rises to the south-east, so lit from the north-west it faces
-       away and comes out black -- and black is now also the colour of a
+       away and comes out black -- and black is now also the color of a
        reading that is missing and of ground no survey covers.  Those three
-       used to be three greys six values apart, which the eye reports as a
+       used to be three grays six values apart, which the eye reports as a
        smudge; the white line where the data stops is what tells them apart
-       now, and it is why this frame holds two colours rather than one.
+       now, and it is why this frame holds two colors rather than one.
 
        Every boundary in the frame is still in this assertion: the rim of the
-       hole is the only edge, and the plane has to be one flat colour right
+       hole is the only edge, and the plane has to be one flat color right
        up to it, because on a plane a one-sided difference is the same number
        as a central one. */
-    n = frame_colours(&a, seen, 16);
+    n = frame_colors(&a, seen, 16);
     if (n != 2) {
         int q;
-        printf("  %d colours in a frame that should hold two:", n);
+        printf("  %d colors in a frame that should hold two:", n);
         for (q = 0; q < n && q < 8; q++) printf(" %06x", seen[q]);
         printf("\n");
     }
     CHECK(n == 2);
-    CHECK(has_colour(seen, n, 0x000000));
-    CHECK(has_colour(seen, n, 0xffffff));
+    CHECK(has_color(seen, n, 0x000000));
+    CHECK(has_color(seen, n, 0xffffff));
     /* Almost none of the frame: lit from the north-west this plane faces
        the light and comes out white, the same white as the line, so the only
        black left is the inside of the hole. */
-    lit_at_0 = count_colour(&a, 0x000000);
+    lit_at_0 = count_color(&a, 0x000000);
     CHECK(lit_at_0 < (unsigned)(a.img.w * a.img.h) / 4);
     CHECK(lit_at_0 > 0);
 
@@ -18500,23 +18500,23 @@ static void test_hillshade(void)
        end of the ramp: into the light it is 255 and away from it 0, which
        are the same two values as the line at the edge of the data and the
        empty ground inside the hole.  So what the light changes is not which
-       colours are in the frame -- there are two either way -- but how much
+       colors are in the frame -- there are two either way -- but how much
        of it each covers: 249 pixels of black become 3784 out of 3840.
        Counted rather than compared, and far enough apart that no rounding
        decides it. */
     CHECK(rv_app_command(&a, "hillshade az 135") == 0);
     rv_app_render(&a);
-    n = frame_colours(&a, seen, 16);
+    n = frame_colors(&a, seen, 16);
     CHECK(n == 2);
-    CHECK(has_colour(seen, n, 0x000000));
-    CHECK(has_colour(seen, n, 0xffffff));
-    lit_at_180 = count_colour(&a, 0x000000);
+    CHECK(has_color(seen, n, 0x000000));
+    CHECK(has_color(seen, n, 0xffffff));
+    lit_at_180 = count_color(&a, 0x000000);
     if (!(lit_at_180 > lit_at_0 * 4))
         printf("  %u black pixels lit from 315, %u from 135\n",
                lit_at_0, lit_at_180);
     CHECK(lit_at_180 > lit_at_0 * 4);
 
-    /* Blended, the hole still keeps its own colour rather than being lit as
+    /* Blended, the hole still keeps its own color rather than being lit as
        though it were level ground.
      *
        The light goes back to the side the plane faces first.  Blended with a
@@ -18526,28 +18526,28 @@ static void test_hillshade(void)
     CHECK(rv_app_command(&a, "hillshade az 315") == 0);
     CHECK(rv_app_command(&a, "hillshade on") == 0);
     rv_app_render(&a);
-    n = frame_colours(&a, seen, 16);
-    /* Counted, not looked up: a blended plane is a slice of the colour ramp
-       and holds more colours than the palette this collects, so the hole and
+    n = frame_colors(&a, seen, 16);
+    /* Counted, not looked up: a blended plane is a slice of the color ramp
+       and holds more colors than the palette this collects, so the hole and
        its line are not among the first sixteen it happens to meet. */
-    CHECK(count_colour(&a, 0x000000) > 0);     /* the hole           */
-    CHECK(count_colour(&a, 0xffffff) > 0);     /* the line round it  */
+    CHECK(count_color(&a, 0x000000) > 0);     /* the hole           */
+    CHECK(count_color(&a, 0xffffff) > 0);     /* the line round it  */
     CHECK(n >= 3);                             /* and the ramp       */
     /* Back where the rest of this test expects the light to be. */
     CHECK(rv_app_command(&a, "hillshade az 135") == 0);
 
-    /* With the scales back on, the colour ramp is drawn beside a blended
-       picture and not beside a grey one.  Grey has thrown the values away,
+    /* With the scales back on, the color ramp is drawn beside a blended
+       picture and not beside a gray one.  Gray has thrown the values away,
        so a ramp beside it would be a legend for a picture that is not on the
        screen -- the same reason a ternary image has none.  Counted rather
-       than looked for: the ramp is 256 colours and the distance scale, which
+       than looked for: the ramp is 256 colors and the distance scale, which
        stays in both, is two or three. */
     CHECK(rv_app_command(&a, "bar on") == 0);
     rv_app_render(&a);
-    CHECK(frame_colours(&a, seen, 16) == 16);      /* the ramp, capped */
-    CHECK(rv_app_command(&a, "hillshade grey") == 0);
+    CHECK(frame_colors(&a, seen, 16) == 16);      /* the ramp, capped */
+    CHECK(rv_app_command(&a, "hillshade gray") == 0);
     rv_app_render(&a);
-    CHECK(frame_colours(&a, seen, 16) < 8);
+    CHECK(frame_colors(&a, seen, 16) < 8);
     CHECK(rv_app_command(&a, "hillshade on | bar off") == 0);
     rv_app_render(&a);
 
@@ -18559,8 +18559,8 @@ static void test_hillshade(void)
     rv_buf_clear(&out);
     CHECK(rv_app_print(&a, "status", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len, "shade 135/45"));
-    CHECK(memmem_ascii(out.data, out.len, "per metre"));
-    /* On this plane the gradient is a metre in ten east and a metre in ten
+    CHECK(memmem_ascii(out.data, out.len, "per meter"));
+    /* On this plane the gradient is a meter in ten east and a meter in ten
        times the pixel aspect north, so the exaggeration that calls it 45
        degrees is between seven and nine.  Checked as a range rather than a
        number because the aspect belongs to the backend; what is being
@@ -18601,7 +18601,7 @@ static void test_hillshade(void)
  * what is being tested.  It takes two calls to reload: the first sees a stamp
  * that differs from what is loaded and records it, the second sees the same
  * stamp again and concludes the writing has stopped.  That is the whole
- * defence against reading a half-written file, and it is why the test calls
+ * defense against reading a half-written file, and it is why the test calls
  * it twice everywhere. */
 static void test_file_changes_under_the_viewer(void)
 {
@@ -18991,7 +18991,7 @@ static void test_command_history(void)
     /* And past the oldest it stays put rather than wrapping or emptying. */
     keys(&a, "\x1b[A");
     CHECK(strcmp(a.cmdline, "cmap magma") == 0);
-    /* Down walks back towards what was being typed. */
+    /* Down walks back toward what was being typed. */
     keys(&a, "\x1b[B");
     CHECK(strcmp(a.cmdline, "cmap gray") == 0);
     abandon_cmdline(&a);
@@ -19087,7 +19087,7 @@ static int frame_same(const rv_image *x, const rv_image *y)
  * reason a text backend can look subtly wrong.  A sextant cell is three rows
  * of pixels and two columns; a quadrant two of each; ansi one column and two
  * rows.  A character cell the grid does not divide has to be rounded, so one
- * row or column of subpixels comes out a pixel short of its neighbours -- in
+ * row or column of subpixels comes out a pixel short of its neighbors -- in
  * every cell, at every zoom.
  *
  *     cell    ansi 1x2   quadrant 2x2        sextant 2x3
@@ -19143,7 +19143,7 @@ static int frame_same(const rv_image *x, const rv_image *y)
    Labels on against labels off, over the rows the bar occupies.  Nothing
    else in the frame moves between those two draws, so the difference is
    exactly the labels that landed there -- no strip, no threshold, and no
-   dependence on what colour the data happens to be underneath.
+   dependence on what color the data happens to be underneath.
 
    The spacing is searched for rather than chosen, because whether a
    northing lands low in the frame is a fact about the fixture's extent and
@@ -19169,13 +19169,13 @@ static int frame_same(const rv_image *x, const rv_image *y)
    the string.  The shapefile is the other half and has none to resolve.
 
    And the refusal has to survive, or the fix is just the rule deleted. */
-static void test_one_system_however_it_is_spelt(void)
+static void test_one_system_however_it_is_spelled(void)
 {
     rv_app_config cfg;
     rv_app        a;
     char          err[256] = {0};
 
-    rv_test_group("one system, however it is spelt");
+    rv_test_group("one system, however it is spelled");
 
     write_ramp_crs(TMPFILE,  128, 128, "EPSG:32611");
     write_ramp_crs(TMPFILE2, 128, 128, "epsg:32611");
@@ -19762,7 +19762,7 @@ static void test_cell_does_not_divide(void)
 /* What a text backend actually emits, counted.
  *
  * Everything else about the text backends has been checked one cell at a
- * time, or by running their two-colour split over a framebuffer in Python.
+ * time, or by running their two-color split over a framebuffer in Python.
  * Nobody had ever parsed the *stream* -- the bytes that go to the terminal --
  * and the stream is what the terminal obeys.
  *
@@ -19986,7 +19986,7 @@ static void test_late_capability(void)
 
     /* And the terminal naming itself is kept -- it is the only evidence that
        crosses ssh, and what tells mintty from a terminal that really is
-       sixteen colours. */
+       sixteen colors. */
     keys(&a, "\x1bP>|WezTerm 20240203\x1b\\");
     CHECK(strncmp(a.caps.name, "WezTerm", 7) == 0);
     rv_app_close(&a);
@@ -20106,7 +20106,7 @@ static void test_modes(void)
 
     /* D cycles the spread, which is the other thing this mode is for.  Not
        d: that draws the histogram, which is exactly what somebody in this
-       mode wants beside them while the colours move, so the mode leaves it
+       mode wants beside them while the colors move, so the mode leaves it
        alone. */
     CHECK(a.dist == RV_DIST_LINEAR);
     keys(&a, "D");
@@ -20185,31 +20185,31 @@ static void test_modes(void)
     remove(TMPFILE);
 }
 
-/* Spreading the range over the colours.
+/* Spreading the range over the colors.
  *
- * `a` decides where the colours end; :spread decides how they are spread
+ * `a` decides where the colors end; :spread decides how they are spread
  * between those ends.  Neither touches the file, which is the whole claim
  * being made and the reason this belongs in a viewer at all.
  *
  * The check that matters is not "the picture changed" -- inverting the
- * colormap changes the picture.  It is that equal-area *equalises*, and the
+ * colormap changes the picture.  It is that equal-area *equalizes*, and the
  * definition of that is where the readings land on the ramp: a quarter of
  * them below the quarter mark, half below the middle, three quarters below
- * the three-quarter mark.  So this reads the quartiles of the colour index
+ * the three-quarter mark.  So this reads the quartiles of the color index
  * the readings actually take, and requires them near 64, 128 and 192 of 255.
  *
  * A first version counted the busiest ramp entry instead and could never
  * have worked: a 256-entry lookup maps a bin to a bin and cannot split one,
- * so the busiest entry after equalising is exactly the busiest before it.
+ * so the busiest entry after equalizing is exactly the busiest before it.
  * The measurement reported linear 0.018, equal 0.018 and would have gone on
  * reporting that whatever the transform did.
  *
  * The range is set far wider than the data on purpose.  The fixture stores
- * x + y and is close to uniform over its own range; equalising something
+ * x + y and is close to uniform over its own range; equalizing something
  * already equal proves nothing.  Widened, every reading crowds into a small
  * part of the ramp -- which is what one hot pixel does to a real survey, and
  * the situation :spread exists for. */
-static void colour_quartiles(rv_app *a, int q[3])
+static void color_quartiles(rv_app *a, int q[3])
 {
     int    n = a->img.w * a->img.h, i, total = 0, run = 0, k = 0;
     int    hist[RV_CMAP_SIZE];
@@ -20245,7 +20245,7 @@ static void test_distribution(void)
     rv_image lin, eq;
     int      q[3], ql[3];
 
-    rv_test_group("spreading the range over the colours");
+    rv_test_group("spreading the range over the colors");
 
     /* Its own fixture.  TMPFILE belongs to whichever test wrote it last and
        the one before this removes it; without this the group opened nothing,
@@ -20266,16 +20266,16 @@ static void test_distribution(void)
     CHECK(a.dist == RV_DIST_LINEAR);
     CHECK(rv_app_command(&a, "spread") == 0);
     CHECK(strstr(a.status, "linear") != NULL);
-    colour_quartiles(&a, ql);
+    color_quartiles(&a, ql);
     CHECK(ql[2] - ql[0] < 40);
     frame_grab(&a, &lin);
 
     /* Equal-area puts them where they belong by definition. */
     CHECK(rv_app_command(&a, "spread equal") == 0);
     CHECK(a.dist == RV_DIST_EQUAL);
-    colour_quartiles(&a, q);
+    color_quartiles(&a, q);
     if (abs(q[0] - 64) > 26 || abs(q[1] - 128) > 26 || abs(q[2] - 192) > 26)
-        printf("  quartiles of the colour taken: linear %d %d %d, "
+        printf("  quartiles of the color taken: linear %d %d %d, "
                "equal %d %d %d -- want about 64 128 192\n",
                ql[0], ql[1], ql[2], q[0], q[1], q[2]);
     CHECK(abs(q[0] - 64) <= 26);
@@ -20285,15 +20285,15 @@ static void test_distribution(void)
     CHECK(!frame_same(&lin, &eq));
 
     /* Logarithmic is not equal-area and does not pretend to be: it gives the
-       *bottom* of the range most of the colours, wherever the readings
+       *bottom* of the range most of the colors, wherever the readings
        happen to be.  Here they sit about a third of the way up, so log
        compresses them rather than spreading them -- which is worth asserting
        in that direction, because it is the direction that surprises people
        and the first draft of this test asserted the opposite. */
     CHECK(rv_app_command(&a, "spread log") == 0);
-    colour_quartiles(&a, q);
+    color_quartiles(&a, q);
     CHECK(q[2] - q[0] < ql[2] - ql[0]);      /* compressed, not spread */
-    CHECK(abs(q[1] - 128) > 26);             /* and certainly not equalised */
+    CHECK(abs(q[1] - 128) > 26);             /* and certainly not equalized */
 
     /* And where log does earn its place: readings crowded against the bottom
        of the range, which is what a count channel looks like.  Now it opens
@@ -20302,9 +20302,9 @@ static void test_distribution(void)
        squashed things. */
     CHECK(rv_app_command(&a, "range 0 20000") == 0);
     CHECK(rv_app_command(&a, "spread linear") == 0);
-    colour_quartiles(&a, ql);
+    color_quartiles(&a, ql);
     CHECK(rv_app_command(&a, "spread log") == 0);
-    colour_quartiles(&a, q);
+    color_quartiles(&a, q);
     if (!(q[2] - q[0] > 5 * (ql[2] - ql[0]) && q[2] - q[0] > 10))
         printf("  at the bottom of the range: linear spans %d, log spans %d\n",
                ql[2] - ql[0], q[2] - q[0]);
@@ -20323,9 +20323,9 @@ static void test_distribution(void)
     CHECK(rv_app_command(&a, "spread nosuch") == -1);
     CHECK(a.dist == RV_DIST_LINEAR);
 
-    /* The colour bar goes through the same table.  Drawn straight from the
+    /* The color bar goes through the same table.  Drawn straight from the
        ramp it would be a legend for a picture that is not on screen -- under
-       equal-area the middle colour is not at the middle value, and a bar
+       equal-area the middle color is not at the middle value, and a bar
        that says otherwise is worse than no bar at all. */
     {
         rv_image bar_lin, bar_eq;
@@ -20380,7 +20380,7 @@ static void test_distribution(void)
 static void test_undo(void)
 {
     /* One per line, fed as typed.  The list is what a session looks like:
-       move, recolour, stretch, turn overlays on. */
+       move, recolor, stretch, turn overlays on. */
     static const char *const DOES[] = {
         "l", "j", "5l", "=", "-", "G", "gg",
         "c", "C", "i", "a", "A", "[", "]", "{", "}", "s",
@@ -20505,7 +20505,7 @@ void rv_tests_interaction(void)
     test_bands_are_named();
     test_command_history();
     test_undo();
-    test_one_system_however_it_is_spelt();
+    test_one_system_however_it_is_spelled();
     test_the_layer_list_without_a_terminal();
     test_the_buffer_list_without_a_terminal();
     test_the_bar_reserves_its_rows();
@@ -20619,8 +20619,8 @@ void rv_tests_interaction(void)
     test_panels_fit_eighty();
     test_command_too_long();
     test_no_spurious_drop_report();
-    test_colour_diagnostics();
-    test_truecolour_by_name();
+    test_color_diagnostics();
+    test_truecolor_by_name();
     test_zoom_out_of_range();
     test_goto_outside();
     test_status_is_live();
@@ -20644,7 +20644,7 @@ void rv_tests_interaction(void)
     test_zoom_geometry();
     test_readout_matches_the_picture();
     test_a_subpixel_lands_where_it_was_lit();
-    test_two_colours_are_the_best_two();
+    test_two_colors_are_the_best_two();
     test_an_overlay_survives_the_split();
     test_every_pixel_holds_the_sample_it_should();
     test_the_suggested_zoom_is_even();

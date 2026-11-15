@@ -56,7 +56,7 @@ static void test_inflate_refuses_nonsense(void)
     }
 
     /* A destination too small is an error, not an overrun.  If this ever
-       fails, the sanitiser build says so loudly rather than subtly. */
+       fails, the sanitizer build says so loudly rather than subtly. */
     CHECK(rv_inflate_zlib(Z_TEXT_IN, n, buf, 16) < 0);
     CHECK(rv_inflate_zlib(Z_RUNS_IN, sizeof Z_RUNS_IN, buf, 100) < 0);
 
@@ -79,7 +79,7 @@ static void test_inflate_refuses_nonsense(void)
 
     /* Damage in the middle of the compressed data.  Some of these decode to
        something -- a bit flip can be a legal stream -- but none may run off
-       the end of either buffer, which is what the sanitiser build checks. */
+       the end of either buffer, which is what the sanitizer build checks. */
     {
         size_t k;
         for (k = 8; k < n - 4; k++) {
@@ -195,7 +195,7 @@ static void test_inflate_refuses_bad_stored_blocks(void)
        `out` and not in the stream -- and still measured nothing, because a
        stack array of 512 bytes has room for the read: going past `b.len` is
        not going past the allocation, so neither the result nor the address
-       sanitiser could tell.  The buffer has to be exactly the size of the
+       sanitizer could tell.  The buffer has to be exactly the size of the
        stream before the overrun is an overrun. */
     {
         uint8_t *tight;

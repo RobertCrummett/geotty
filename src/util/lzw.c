@@ -8,8 +8,8 @@
 #define MAX_CODE   4096         /* 12 bits is as wide as TIFF's LZW goes */
 
 /* Each table entry is a byte appended to an earlier entry, so a string is a
- * chain walked backwards.  Storing the length as well means the output can be
- * written directly at the right offset rather than reversed afterwards. */
+ * chain walked backward.  Storing the length as well means the output can be
+ * written directly at the right offset rather than reversed afterward. */
 typedef struct {
     uint16_t prefix;
     uint16_t len;

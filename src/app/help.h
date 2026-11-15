@@ -103,8 +103,8 @@ void rv_help_render_index(rv_buf *out, int for_panel);
    `out`.  Returns how many topics matched.
  *
    The manual is a set of topics with names, and until this existed the
-   only way in was to know the name: `:h colour` answered "no help for
-   colour" while the topic called `display` is about nothing else.  A word
+   only way in was to know the name: `:h color` answered "no help for
+   color" while the topic called `display` is about nothing else.  A word
    is the thing a reader has -- they know what they want to do and not what
    this program decided to call it -- so the word is what to look up.
    Hidden topics are searched too: `agent` is not in the index because it
@@ -137,18 +137,18 @@ typedef struct {
 
 const rv_opt_doc *rv_option_table(int *n);
 
-/* Writes one line of the manual, coloured by what its parts are: the title,
+/* Writes one line of the manual, colored by what its parts are: the title,
    the keys, the commands and options, and the prose around them.
  *
- * A page of undifferentiated grey text is a page nobody reads twice.  The
- * colours are chosen to be four obviously different hues rather than four
+ * A page of undifferentiated gray text is a page nobody reads twice.  The
+ * colors are chosen to be four obviously different hues rather than four
  * shades, because the point is to be able to find the key you half remember
  * without reading the sentence it is in.
  *
  * `len` is the line without its newline; pass `title` for the heading.  With
- * `colour` zero it writes the same characters and no escapes, which is what
+ * `color` zero it writes the same characters and no escapes, which is what
  * a pipe gets. */
 void rv_help_write_line(rv_buf *out, const char *line, size_t len,
-                        int title, int colour);
+                        int title, int color);
 
 #endif /* RV_HELP_H */

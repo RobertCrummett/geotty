@@ -13,7 +13,7 @@ typedef struct {
 /* A map is either a handful of anchors to interpolate between, or a table
    that is already 256 entries long.  Both, and not one or the other, because
    the two kinds of map are made differently on purpose: an ordinary ramp is
-   a few colours somebody chose, and a CET map is a measured path through
+   a few colors somebody chose, and a CET map is a measured path through
    CIELAB that must not be resampled.  See cet.c. */
 typedef struct {
     const char   *name;

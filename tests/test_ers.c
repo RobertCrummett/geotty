@@ -458,7 +458,7 @@ static void test_ers_geo(void)
 /* The projection and datum are names in this format rather than codes, and
    the pair is what identifies the system.  A code invented from half a match
    would be a wrong position arrived at silently, so a pair that is not
-   recognised has to come through as the two names. */
+   recognized has to come through as the two names. */
 static void test_ers_projections(void)
 {
     static const struct {
@@ -678,7 +678,7 @@ static void test_ers_refusals(void)
     rv_test_group("ers: why a file will not open");
 
     /* The mistake the format invites.  Only one of the two files has a name
-       anybody recognises, so it is the data half that gets left behind. */
+       anybody recognizes, so it is the data half that gets left behind. */
     err[0] = 0;
     put_header(HDRF, NULL, "IEEE4ByteReal", 8, 8, 1, "LSBFirst", NULL);
     rv_file_remove(BASE);
@@ -755,7 +755,7 @@ static void test_ers_refusals(void)
     CHECK(r == NULL);
     /* The whole phrase, not the tag name: the message for a CellType that is
        not one of the eight also contains "CellType", so searching for that
-       alone cannot tell a missing one from a misspelt one -- and did not,
+       alone cannot tell a missing one from a misspelled one -- and did not,
        when the guard for the missing case was deleted to find out. */
     CHECK(strstr(err, "no RasterInfo.CellType") != NULL);
     clean();

@@ -6,8 +6,8 @@ grid, visually apparent as a slight offset between edges of the grid".
 A sample is not a whole number of framebuffer pixels wide.  The gradient was
 differenced over a fixed integer number of pixels, ceil'd from the zoom, so
 at 5.56 pixels to the sample the shade stepped on a lattice of 6 while the
-colours stepped on 5.56.  The two beat against each other and every sample
-edge carried a one-pixel rim of its neighbour's shade -- over a frame, a
+colors stepped on 5.56.  The two beat against each other and every sample
+edge carried a one-pixel rim of its neighbor's shade -- over a frame, a
 dark mesh laid on the picture.  Measured on eagle_residualmag.ers at
 400x300, shade edges not on the sample lattice, over forty rows:
 
@@ -50,14 +50,14 @@ symmetrical-looking line was deleted rather than tested.
 SOURCE = 'src/render/hillshade.c'
 MUTATIONS = [
     ('the old fixed pixel distance, so the two lattices beat again',
-     '    centre = (double)(rv_render_sample_at(origin, step, i) + away) + 0.5;\n'
-     '    n = (int)floor((centre - origin) / step);',
-     '    (void)centre;\n'
+     '    center = (double)(rv_render_sample_at(origin, step, i) + away) + 0.5;\n'
+     '    n = (int)floor((center - origin) / step);',
+     '    (void)center;\n'
      '    n = i + away * (int)(step > 0.0 ? ceil(1.0 / step) : 1.0);'),
 
     ("the sample's edge taken for its middle, so a tap lands on a boundary",
-     '    centre = (double)(rv_render_sample_at(origin, step, i) + away) + 0.5;',
-     '    centre = (double)(rv_render_sample_at(origin, step, i) + away);'),
+     '    center = (double)(rv_render_sample_at(origin, step, i) + away) + 0.5;',
+     '    center = (double)(rv_render_sample_at(origin, step, i) + away);'),
 
     ('the gradient asked of the pixel rather than of its sample',
      '    x = tx->c;\n'

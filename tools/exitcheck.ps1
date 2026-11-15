@@ -72,13 +72,13 @@ Check 2 "a size nothing could render"     @("--size", "100000x100000", "--render
 # An unknown *value* is the same kind of mistake as an unknown option, and the
 # manual has always said so: "2 -- the command line was wrong: an unknown
 # option, an unknown value".  Four of them exited 1 for an implementation
-# reason -- a colormap, a backend, a colour depth and a mode are all looked up
+# reason -- a colormap, a backend, a color depth and a mode are all looked up
 # after the application has been built, and everything from there was one
 # status.  This file asserted the 1 and passed, so the checker and the manual
 # disagreed with each other in writing for as long as both existed.
 Check 2 "a colormap that does not exist"   @("--cmap", "nosuch", $Data)
 Check 2 "a backend that does not exist"    @("--gfx", "nosuch", $Data)
-Check 2 "a colour depth that is not one"   @("--colors", "nosuch", $Data)
+Check 2 "a color depth that is not one"   @("--colors", "nosuch", $Data)
 Check 2 "a syntax that is not one"        @("--syntax", "nosuch", $Data)
 
 # Three faults mutate.py found in main.c that nothing here could see.

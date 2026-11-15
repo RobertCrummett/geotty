@@ -22,7 +22,7 @@
 
 /* A pattern that says something useful at any resolution.
  *
- * Colour bars across the top, then a wedge of checkerboards whose squares
+ * Color bars across the top, then a wedge of checkerboards whose squares
  * halve from left to right, then a one-pixel border.  A fixed fine check was
  * the wrong test for the text backends: at 2x3 pixels per character cell a
  * four-pixel square cannot survive, so the pattern looked broken when the

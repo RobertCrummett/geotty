@@ -15,7 +15,7 @@ Three kinds of line need different treatment.  Notation is skipped and
 counted: `...` stands for "and the rest", `<CR>` for a keystroke, `[options]`
 for the shape of a command line.  A deliberate failure -- the documentation
 uses a couple to show what a refusal looks like -- has to fail, and is
-recognised by the invalid name in it.  And an example with no `--print` or
+recognized by the invalid name in it.  And an example with no `--print` or
 `--render` is asking for a session, which cannot be had here: rather than skip
 it, it is run and required to get as far as complaining that there is no
 terminal, which is what says every option in it parsed and every file opened.
@@ -88,7 +88,7 @@ if os.path.exists("README.md"):
         # replaced by a control character, the line began at column 0,
         # and every README example written `$ rv ...` was passed over as
         # prose -- five of them, each with its answer printed underneath,
-        # that this tool had never run.  Spelt with a named group now, so
+        # that this tool had never run.  Spelled with a named group now, so
         # there is no digit for a shell to turn into a byte.
         sources.append(("README", [re.sub(r"^(?P<indent>\s*)\$ ",
                                           lambda m: m.group("indent"), ln)
@@ -245,7 +245,7 @@ def check(lines, tmp, seen):
         needs_terminal = not any(
             a in ("--print", "--render", "--help", "--version") for a in args)
         # A typo behind --keys is not a failure -- the complaint goes to the
-        # message ring, which is the behaviour such an example demonstrates.
+        # message ring, which is the behavior such an example demonstrates.
         # The old rule expected any line with `nosuch` in it to exit nonzero,
         # and the --keys example only satisfied it by accident: unquoted, its
         # `nosuch` was read as a dataset that could not be opened.
@@ -330,7 +330,7 @@ def check(lines, tmp, seen):
         #
         # An answer containing "..." is an elision rather than a
         # transcript, which is the same rule the command lines above use.
-        # Whitespace is normalised on both sides: the manual wraps a long
+        # Whitespace is normalized on both sides: the manual wraps a long
         # answer to fit eighty columns and the program does not wrap at
         # all, and where the line breaks is not what is being checked.
         if ok and ("--print" in args or wants_less):

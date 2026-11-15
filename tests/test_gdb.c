@@ -232,7 +232,7 @@ static void save(const blob *b, const char *path)
     fclose(f);
 }
 
-/* Two survey lines, ten readings each, on a regular ten-metre grid: line 0
+/* Two survey lines, ten readings each, on a regular ten-meter grid: line 0
    along y = 1000, line 1 along y = 1010.  The value is the easting, so every
    gridded cell has a value that says where it is and a wrong position is
    immediately visible as a wrong number. */
@@ -462,8 +462,8 @@ static void test_three_ways(void)
             continue;
         }
 
-        /* Ten samples ten metres apart on two lines ten metres apart: a
-           ten-by-two grid at a ten-metre cell, which is the survey's own
+        /* Ten samples ten meters apart on two lines ten meters apart: a
+           ten-by-two grid at a ten-meter cell, which is the survey's own
            spacing rather than a number this reader invented. */
         CHECK(r->width == NPTS);
         CHECK(r->height == 2);
@@ -672,7 +672,7 @@ static void test_bands(void)
 
 /* Geosoft's no-data values are part of the format rather than a convention,
  * and the first row of a channel is usually one of them.  A reader that took
- * them for readings would put -1e32 in the colour range and make every real
+ * them for readings would put -1e32 in the color range and make every real
  * value the same shade. */
 static void test_dummies(void)
 {
@@ -997,7 +997,7 @@ static void test_speed(void)
        sixteen bytes being written into a buffer with four left.
 
        Checked by the length coming back rather than by the overrun, which
-       only the sanitiser build can see: without the clip the decoder returns
+       only the sanitizer build can see: without the clip the decoder returns
        twenty for a buffer of eight, and the canary here says the same thing
        in an ordinary build. */
     {

@@ -151,10 +151,10 @@ MUTATIONS = [
 
     # Reachable with two matches and one name longer than the sixty
     # columns the list is budgeted at: the loop breaks before writing
-    # anything and "+N more" prints the stack.  The sanitiser sees
-    # nothing -- an uninitialised read is not an out-of-bounds one -- so
+    # anything and "+N more" prints the stack.  The sanitizer sees
+    # nothing -- an uninitialized read is not an out-of-bounds one -- so
     # only an exact comparison of the answer catches it.
-    ('the candidate list left uninitialised, so a long name prints stack',
+    ('the candidate list left uninitialized, so a long name prints stack',
      'char list[96] = "";',
      'char list[96];'),
 
@@ -171,7 +171,7 @@ MUTATIONS = [
     # command is taken, the picture goes flat, and --cmd exits 0 having
     # promised to exit 1 when a command fails.  Measured at the time:
     # `--cmd "range nan nan" --render` wrote a 25 kB PNG of a flat purple
-    # slab whose colour bar read "nan" at both ends.
+    # slab whose color bar read "nan" at both ends.
     ('nan and inf accepted wherever a number is read',
      '    if (!isfinite(v)) return -1;',
      ''),
@@ -207,7 +207,7 @@ MUTATIONS = [
      '            if (0)'),
 
     # And the other silence: a stack whose last visible layer has gone
-    # renders the background and the colour bar and nothing else.
+    # renders the background and the color bar and nothing else.
     ('the last layer in a stack hidden without saying the picture is empty',
      '            else if (!vis)',
      '            else if (0)'),
@@ -241,7 +241,7 @@ MUTATIONS = [
                 return -1;
             return 0;'''),
 
-    # :h WORD used to dead-end at "no help for colour" in front of a topic
+    # :h WORD used to dead-end at "no help for color" in front of a topic
     # called display that is about nothing else.  The reader has a word for
     # what they want to do, not the name this manual filed it under.
     ('a word that names no topic dead-ending again',

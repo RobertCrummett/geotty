@@ -1,11 +1,11 @@
 """draw.c -- the distribution, and what it is the distribution of.
 
 The overlay makes four claims a reader can act on: it is the values on
-screen, each bar is the colour the picture is giving that value, bars
-outside the display range are grey so you can see what is being flattened,
+screen, each bar is the color the picture is giving that value, bars
+outside the display range are gray so you can see what is being flattened,
 and with a region up it is the region instead.  Measured on
 22103_mag_a1.gdb at 1000x750: with `range -100 0` over data spanning
--259 to 142, the baseline row is 23 coloured against 225 grey; drawing a
+-259 to 142, the baseline row is 23 colored against 225 gray; drawing a
 region changes 30 per cent of the panel's pixels.
 
 Each of those is silent when it breaks.  A distribution of the wrong

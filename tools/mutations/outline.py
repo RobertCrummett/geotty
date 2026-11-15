@@ -33,7 +33,7 @@ MUTATIONS = [
      'if (!near) continue;',
      '(void)near;'),
     # Written as a zero rather than as nothing at all.  Dropping the
-    # statement leaves hout initialised and never referenced, which this
+    # statement leaves hout initialized and never referenced, which this
     # build treats as an error -- so the mutation answered "did not build"
     # for as long as it existed, which reads like a verdict and is not one.
     ('the mask never set, so nothing is ever an edge',

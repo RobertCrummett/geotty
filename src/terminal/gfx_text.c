@@ -1,21 +1,21 @@
-/* gfx_text.c -- drawing with coloured character cells.
+/* gfx_text.c -- drawing with colored character cells.
  *
  * On Windows this is not the fallback it looks like.  A console program's
- * output reaches the terminal through ConPTY, which forwards neither the APC
+ * output reaches the terminal through ConPTY, which forward neither the APC
  * that Kitty graphics needs nor, on older builds, the DCS that Sixel needs, so
  * text output is frequently the only thing that arrives.  It is worth doing
  * properly.
  *
- * A cell can show two colours: the glyph's foreground and its background.  The
+ * A cell can show two colors: the glyph's foreground and its background.  The
  * trick is to pick a glyph that partitions the cell into the shape the data
  * wants, and there are two useful grids:
  *
- *   half      U+2580, one cell is 1x2 pixels, each its own colour, exact
- *   quadrant  U+2596.., one cell is 2x2 pixels sharing two colours
- *   sextant   U+1FB00.., one cell is 2x3 pixels sharing two colours
+ *   half      U+2580, one cell is 1x2 pixels, each its own color, exact
+ *   quadrant  U+2596.., one cell is 2x2 pixels sharing two colors
+ *   sextant   U+1FB00.., one cell is 2x3 pixels sharing two colors
  *
  * The finer grids give two and three times as many pixels for the same grid of
- * cells, at the cost of quantising each group to two colours.  For smooth data
+ * cells, at the cost of quantizing each group to two colors.  For smooth data
  * -- a colormapped raster is about as smooth as data gets -- that trade is
  * well worth taking.  No grid is square, so each reports a pixel aspect that
  * the view corrects for.
@@ -25,7 +25,7 @@
  * Photographed rather than assumed: WezTerm draws all three; Windows Terminal
  * draws the halves and the quadrants and shows a replacement character for
  * every sextant, so a sextant frame there is a grid of tofu with the right
- * colours behind it.  That is why quadrants exist -- they are twice the detail
+ * colors behind it.  That is why quadrants exist -- they are twice the detail
  * of half-blocks at, as far as any evidence here goes, none of the risk, both
  * being Block Elements from Unicode 1.0 that predate the idea of asking.
  */
@@ -148,23 +148,23 @@ static void text_viewport(rv_gfx *g, int cols, int rows, int *w, int *h)
 
 /* ------------------------------------------------------------- painting */
 
-/* Emits an SGR only when the colour actually changed.  A frame is mostly runs
-   of one colour, so this is the difference between 12 MB and 150 KB.
+/* Emits an SGR only when the color actually changed.  A frame is mostly runs
+   of one color, so this is the difference between 12 MB and 150 KB.
  *
  * "Changed" has to mean changed *in the escape that will be written*, not in
- * the RGB it came from.  Below twenty-four bits the colour is quantised to a
- * palette index, and neighbouring cells that differ slightly in RGB collapse
- * onto the same index -- so comparing RGB emits an SGR that sets the colour it
- * already is.  Measured on a 158x43 grid: at sixteen colours a frame was
- * 43.2 KB, barely under the 46.9 it took at 256, when sixteen colours cannot
+ * the RGB it came from.  Below twenty-four bits the color is quantized to a
+ * palette index, and neighboring cells that differ slightly in RGB collapse
+ * onto the same index -- so comparing RGB emits an SGR that sets the color it
+ * already is.  Measured on a 158x43 grid: at sixteen colors a frame was
+ * 43.2 KB, barely under the 46.9 it took at 256, when sixteen colors cannot
  * express more than a fraction of the changes.  Comparing the index instead is
- * what makes a low-colour terminal cheap, which is the terminal at the far end
+ * what makes a low-color terminal cheap, which is the terminal at the far end
  * of an ssh session or inside a tmux without RGB. */
 typedef struct { int key; } rgbv;
 
-/* What the stream will actually carry for this colour: the packed RGB when
+/* What the stream will actually carry for this color: the packed RGB when
    the terminal takes twenty-four bits, the palette index otherwise. */
-static int colour_key(const uint8_t *c)
+static int color_key(const uint8_t *c)
 {
     if (rv_term_colors() == RV_COLOR_TRUE)
         return ((int)c[0] << 16) | ((int)c[1] << 8) | (int)c[2];
@@ -173,7 +173,7 @@ static int colour_key(const uint8_t *c)
 
 static void set_fg(rv_buf *out, rgbv *last, const uint8_t *c)
 {
-    int k = colour_key(c);
+    int k = color_key(c);
     if (k == last->key) return;
     rv_term_put_fg(out, c);
     last->key = k;
@@ -181,7 +181,7 @@ static void set_fg(rv_buf *out, rgbv *last, const uint8_t *c)
 
 static void set_bg(rv_buf *out, rgbv *last, const uint8_t *c)
 {
-    int k = colour_key(c);
+    int k = color_key(c);
     if (k == last->key) return;
     rv_term_put_bg(out, c);
     last->key = k;
@@ -200,13 +200,13 @@ static void half_draw(rv_gfx *g, rv_buf *out, const uint8_t *rgb, int w, int h)
         const uint8_t *bot = rgb + (size_t)(2 * y + 1) * w * 3;
 
         rv_buf_printf(out, "\x1b[%d;1H", y + 1);
-        fg.key = bg.key = -1;    /* no colour has been emitted on this row */
+        fg.key = bg.key = -1;    /* no color has been emitted on this row */
 
         for (int x = 0; x < w; x++) {
             const uint8_t *t = top + x * 3;
             const uint8_t *b = (2 * y + 1 < h) ? bot + x * 3 : t;
 
-            /* Both halves the same colour: a space on that background draws
+            /* Both halves the same color: a space on that background draws
                the identical cell, and does it without a glyph.
              *
                The mosaic backends have always done this -- split_cell returns
@@ -220,7 +220,7 @@ static void half_draw(rv_gfx *g, rv_buf *out, const uint8_t *rgb, int w, int h)
                then be twice as wide as the grid it is being written into, and
                each row would run off the end.  That configuration is common
                among CJK users and is not something rv can detect.  It cannot
-               be avoided for a cell that really is two colours, but a flat
+               be avoided for a cell that really is two colors, but a flat
                one is most of a survey's margin and all of its background. */
             if (t[0] == b[0] && t[1] == b[1] && t[2] == b[2]) {
                 set_bg(out, &bg, b);
@@ -237,16 +237,16 @@ static void half_draw(rv_gfx *g, rv_buf *out, const uint8_t *rgb, int w, int h)
 
 /* Splits the subpixels of a cell into two groups and averages each.
  *
- * The partition is seeded with the two most distant colours in RGB and each
+ * The partition is seeded with the two most distant colors in RGB and each
  * subpixel then joins the nearer of them.  Splitting on luminance alone was
- * simpler and wrong: two colours can differ sharply in hue and barely at all
- * in brightness -- orange against a mid grey, say -- and a luminance split
+ * simpler and wrong: two colors can differ sharply in hue and barely at all
+ * in brightness -- orange against a mid gray, say -- and a luminance split
  * merges them into one muddy average.  Fifteen distance computations for six
  * subpixels is nothing next to the escape sequences that follow.
  *
- * Averaging within a group is the best two colours can do once the partition
+ * Averaging within a group is the best two colors can do once the partition
  * is fixed, so only the partition was ever worth improving.  A cell holding
- * three genuinely different colours still loses one of them; that is the
+ * three genuinely different colors still loses one of them; that is the
  * format, not the algorithm. */
 static int lum_of(const uint8_t *c)
 {
@@ -259,13 +259,13 @@ static int dist2(const uint8_t *a, const uint8_t *b)
     return dr * dr + dg * dg + db * db;
 }
 
-/* The best two colours a cell can be drawn in, and which subpixels take
+/* The best two colors a cell can be drawn in, and which subpixels take
  * which.
  *
  * A terminal draws a character cell in one foreground and one background, so
- * six subpixels have to become two colours and a shape.  Which two, and
+ * six subpixels have to become two colors and a shape.  Which two, and
  * which shape, is a partition problem, and it used to be answered by a
- * heuristic: take the two most distant colours as seeds, put every subpixel
+ * heuristic: take the two most distant colors as seeds, put every subpixel
  * with the nearer of them, average each group.  One pass of k-means.
  *
  * That is optimal almost always and badly wrong occasionally, which is the
@@ -279,38 +279,38 @@ static int dist2(const uint8_t *a, const uint8_t *b)
  * Iterating the assignment to a fixed point does not help: 2 of the 51.  The
  * seeding is what traps it, not the number of passes.
  *
- * What does help is the observation that the colours in a cell come from a
+ * What does help is the observation that the colors in a cell come from a
  * colormap, so they lie close to a curve rather than filling the cube, and
  * the best partition of points strung along a curve is a cut across it.  So:
- * project onto the axis through the two most distant colours, sort, and try
+ * project onto the axis through the two most distant colors, sort, and try
  * the n-1 cuts.  That is five candidates for a sextant cell instead of the
  * 2^6 an exhaustive search would need, and it found the optimum on every one
  * of the 7,218 -- the 51 included.  It is not optimal by construction for
- * colours that do not lie near a line, so the test checks it against an
+ * colors that do not lie near a line, so the test checks it against an
  * exhaustive search rather than trusting the argument.
  */
-/* The two colours a character cell is drawn in, and which subpixels take
+/* The two colors a character cell is drawn in, and which subpixels take
  * which.
  *
  * A terminal draws a cell in one foreground and one background, so six
- * subpixels have to become two colours and a shape.  Both colours are
- * colours the cell actually holds, and they are the best such pair.
+ * subpixels have to become two colors and a shape.  Both colors are
+ * colors the cell actually holds, and they are the best such pair.
  *
- * Two colours the cell holds, because the alternative invents readings.  An
- * average of a group is not a colour of any subpixel once the group holds
+ * Two colors the cell holds, because the alternative invents readings.  An
+ * average of a group is not a color of any subpixel once the group holds
  * more than one, and the place that always happens is a cell straddling the
- * corner where four samples meet -- three or four colours in six subpixels,
+ * corner where four samples meet -- three or four colors in six subpixels,
  * however they are divided.  Magnified, that drew a small square at every
- * corner in a colour matching none of its four neighbours, which is what a
+ * corner in a color matching none of its four neighbors, which is what a
  * survey looked like at 12:1.  Measured over a sweep before this: 35,959
- * cells held three colours or more and 16,304 emitted one the cell did not
- * contain.  ROADMAP puts truthfulness first and an invented colour is the
+ * cells held three colors or more and 16,304 emitted one the cell did not
+ * contain.  ROADMAP puts truthfulness first and an invented color is the
  * plainest way to break it -- it says a reading was taken that was not.
  *
  * The best such pair, because with at most six subpixels there are at most
- * six distinct colours and so at most fifteen pairs, and trying all of them
+ * six distinct colors and so at most fifteen pairs, and trying all of them
  * is smaller than being clever about it.  This replaced a projection onto
- * the axis through the two most distant colours, an insertion sort, a sweep
+ * the axis through the two most distant colors, an insertion sort, a sweep
  * of the n-1 cuts across that order, and a rule for picking a representative
  * from each group -- about a hundred lines that computed an answer this
  * finds exactly.  The earlier version is in the history with the measurement
@@ -321,11 +321,11 @@ static int dist2(const uint8_t *a, const uint8_t *b)
  * of the two is nearer, so the cell's error is the sum of those distances.
  *
  * Ties go to the pair furthest apart, and that is not a detail.  A cell of an
- * overlay -- the scale bar, the colour ramp, a label -- holds white ink, a
+ * overlay -- the scale bar, the color ramp, a label -- holds white ink, a
  * dark halo and whatever data is behind it, and the data sits between the
  * two overlay tones.  Keeping ink and halo costs exactly what keeping ink and
  * data costs, because either way the odd tone is drawn as the one it is
- * nearer.  Taking whichever pair came first then drew the halo in the colour
+ * nearer.  Taking whichever pair came first then drew the halo in the color
  * of the data: the box around "5 km" broke open, the survey showed through
  * it, and inside a glyph the two tones alternated cell by cell into a
  * checkerboard.  Choosing the wider pair keeps both tones an overlay is made
@@ -338,7 +338,7 @@ static int split_cell(const uint8_t *px[6], int n,
     int i, j, k, ia = 0, ib = 0, far = -1;
     int best = -1, wide = -1;
 
-    /* The distinct colours, and the widest gap between any two of them. */
+    /* The distinct colors, and the widest gap between any two of them. */
     for (i = 0; i < n; i++) {
         int seen = 0;
         for (j = 0; j < nu; j++)
@@ -352,9 +352,9 @@ static int split_cell(const uint8_t *px[6], int n,
         }
 
     /* Within a couple of levels per channel there is nothing to partition:
-       one background colour and a space says it in fewer bytes.  Measured:
+       one background color and a space says it in fewer bytes.  Measured:
        19,662 cells of one sweep take this path, and the most any of them
-       gives up against its own best single colour is 44. */
+       gives up against its own best single color is 44. */
     if (nu < 2 || far <= 12) {
         for (k = 0; k < 3; k++) bg[k] = px[0][k];
         fg[0] = fg[1] = fg[2] = 0;
@@ -408,7 +408,7 @@ static void mosaic_draw(rv_gfx *g, rv_buf *out, const uint8_t *rgb,
 
     for (int cy = 0; cy < rows; cy++) {
         rv_buf_printf(out, "[%d;1H", cy + 1);
-        fg.key = bg.key = -1;    /* no colour has been emitted on this row */
+        fg.key = bg.key = -1;    /* no color has been emitted on this row */
 
         for (int cx = 0; cx < cols; cx++) {
             const uint8_t *px[6];
@@ -433,9 +433,9 @@ static void mosaic_draw(rv_gfx *g, rv_buf *out, const uint8_t *rgb,
                rather than deleting it.  split_cell cuts between 1 and n-1, so
                both groups always hold something and a mask of all ones would
                need an empty background group; a uniform cell takes the other
-               path and comes out as a space on its own colour, white
+               path and comes out as a space on its own color, white
                included.  So no full block is ever emitted -- checked, over
-               every cell of the sweep in test_two_colours_are_the_best_two --
+               every cell of the sweep in test_two_colors_are_the_best_two --
                and this line is a guard that keeps the invariant local to
                split_cell rather than a case that happens. */
             if (mask != 0)    set_fg(out, &fg, fc);

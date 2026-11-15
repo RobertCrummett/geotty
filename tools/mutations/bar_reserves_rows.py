@@ -14,7 +14,7 @@ backends and cache sizes.  Every one of those renders had the fragment in it.
 
 The grid gives way, as the distribution overlay already gives way to the
 profile: the bar is the picture's one legend, a label is one of several, and
-the line is still drawn either way, so the spacing of its neighbours says
+the line is still drawn either way, so the spacing of its neighbors says
 what the missing number would have said.
 
 These two are what "give way" could stop meaning here.  The wiring is a

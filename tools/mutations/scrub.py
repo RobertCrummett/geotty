@@ -26,7 +26,7 @@ MUTATIONS = [
      r"""        if ((p[i] < 0x20 && p[i] != '\n' && p[i] != '\t') || p[i] == 0x7f) {""",
      r"""        if ((p[i] < 0x20 && p[i] != '\t') || p[i] == 0x7f) {"""),
 
-    # U+009B is CSI, and a terminal reading UTF-8 honours it.
+    # U+009B is CSI, and a terminal reading UTF-8 honors it.
     ('the C1 range let through',
      '                   p[i + 1] >= 0x80 && p[i + 1] <= 0x9f) {',
      '                   p[i + 1] >= 0x80 && p[i + 1] <= 0x8f) {'),

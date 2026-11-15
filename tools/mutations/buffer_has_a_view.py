@@ -1,7 +1,7 @@
 """buffer.c -- a buffer opened by :edit has a window to look through.
 
 reset_workspace memsets the view, and rv_app_open was the only place that
-ever built one, so a buffer opened by :edit or :e had scale 0 and a centre
+ever built one, so a buffer opened by :edit or :e had scale 0 and a center
 of 0,0 until something drew a frame.
 
 Interactively something does, one frame later, and the buffer looks right

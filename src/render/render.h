@@ -19,8 +19,8 @@ typedef struct {
     /* One byte per pixel, non-zero where that pixel is a real sample.  Every
        renderer here fills it, and it is what rv_render_outline draws from:
        the boundary of a survey is ragged, so it cannot be got from the
-       dataset's rectangle, and it cannot be got from the colours either --
-       the first entry of the greys colormap is the background colour. */
+       dataset's rectangle, and it cannot be got from the colors either --
+       the first entry of the grays colormap is the background color. */
     uint8_t *have;     /* w * h                                 */
     int      w, h;
     size_t   cap;
@@ -32,10 +32,10 @@ void rv_image_free(rv_image *img);
 typedef struct {
     const rv_colormap *cmap;
     double  vmin, vmax;
-    /* Outside the dataset, and inside it with no reading.  The same colour
+    /* Outside the dataset, and inside it with no reading.  The same color
        by default, and deliberately: the difference between "no survey here"
-       and "survey here, nothing recorded" is not something a shade of grey
-       can say, and two greys that nearly match read as a mistake.  Where the
+       and "survey here, nothing recorded" is not something a shade of gray
+       can say, and two grays that nearly match read as a mistake.  Where the
        data stops is said by the outline instead, which draws a line. */
     uint8_t bg[3];
     uint8_t nodata_rgb[3];
@@ -46,9 +46,9 @@ typedef struct {
        for linear, which is the same thing as the identity and cheaper.
      *
        A lookup rather than a formula because the useful ones are not all
-       formulae.  Equal-area is a cumulative histogram of what is on screen
+       formulas.  Equal-area is a cumulative histogram of what is on screen
        and has no closed form; logarithmic does, and putting both through one
-       table means the renderer has one path and the colour bar cannot fall
+       table means the renderer has one path and the color bar cannot fall
        out of step with the picture -- which it would, drawn from the ramp
        while the picture came from a formula. */
     const uint8_t *tf;
@@ -70,7 +70,7 @@ typedef struct {
  * directions.
  *
  * `iw` and `ih` are the image's dimensions, not the view's, because the image
- * is what the picture is centred on -- see render_core. */
+ * is what the picture is centered on -- see render_core. */
 void rv_render_pixel_origin(const rv_view *v, int level, int iw, int ih,
                             double *ox, double *oy,
                             double *step_x, double *step_y);
@@ -108,10 +108,10 @@ static inline int64_t rv_render_sample_at(double origin, double step,
 
 /* Builds one of those tables.
  *
- * `equal` needs the values it is to equalise: a cumulative histogram of the
+ * `equal` needs the values it is to equalize: a cumulative histogram of the
  * samples on screen, so that each ramp entry covers the same number of
- * readings and the colours say where the data actually is.  NaN is skipped.
- * Returns 0 if there is nothing to equalise -- a view with no readings, or
+ * readings and the colors say where the data actually is.  NaN is skipped.
+ * Returns 0 if there is nothing to equalize -- a view with no readings, or
  * one where every reading is the same number -- in which case the table is
  * left as the identity and the caller should say so.
  *
@@ -122,17 +122,17 @@ int  rv_render_tf_equal(uint8_t *tf, const float *vals, int n,
 void rv_render_tf_log(uint8_t *tf, double decades);
 void rv_render_tf_identity(uint8_t *tf);
 
-/* One sample, one colour: normalise into the table, clamp NaN-safely, spread,
-   invert.  The single copy both renderers colour through -- the tile walk in
-   render.c and the point walk in vecdraw.c -- so a value gets one colour
+/* One sample, one color: normalize into the table, clamp NaN-safely, spread,
+   invert.  The single copy both renderers color through -- the tile walk in
+   render.c and the point walk in vecdraw.c -- so a value gets one color
    whichever of them drew it.  `norm` is (RV_CMAP_SIZE - 1) / (vmax - vmin),
    precomputed by the caller because both loops are hot. */
-void rv_render_colour(uint8_t *px, const rv_colormap *cm, double value,
+void rv_render_color(uint8_t *px, const rv_colormap *cm, double value,
                       double vmin, double norm, int invert,
                       const uint8_t *tf);
 
 /* Draws the view into img, sampling the coarsest pyramid level that still
-   has at least one sample per screen pixel.  Nearest neighbour: at the zoom
+   has at least one sample per screen pixel.  Nearest neighbor: at the zoom
    levels a viewer actually uses, the pyramid has already done the averaging.
  *
  * Where the wanted tile is still loading it falls back to a coarser level, so
@@ -144,13 +144,13 @@ void rv_render_colour(uint8_t *px, const rv_colormap *cm, double value,
 void rv_render(rv_image *img, rv_tilecache *tc, rv_raster *r,
                const rv_view *v, const rv_render_opts *o);
 
-/* The same walk, resampling into a float buffer instead of colouring it.
+/* The same walk, resampling into a float buffer instead of coloring it.
  *
  * Anything that is not a real sample is NaN -- outside the dataset, nodata,
  * or nothing loaded yet -- because a caller combining two rasters wants all
  * three treated the same way.  `dst` holds w*h floats.
  *
- * That is right for the arithmetic and wrong for the colour: a place no
+ * That is right for the arithmetic and wrong for the color: a place no
  * raster covers is background, and a place a raster covers with no reading
  * is nodata.  `cov`, if not NULL, records which -- 1 at every pixel this
  * raster covers, including the ones where the reading is missing, and *left
@@ -158,12 +158,12 @@ void rv_render(rv_image *img, rv_tilecache *tc, rv_raster *r,
  * has zeroed.  A difference is uncovered only where neither side is.
  *
  * This exists so that two datasets can be differenced at the same ground
- * position: resample each, subtract, then colour the result. */
+ * position: resample each, subtract, then color the result. */
 void rv_render_values(float *dst, uint8_t *cov, int w, int h,
                       rv_tilecache *tc, rv_raster *r, const rv_view *v);
 
-/* Colours a float buffer of img->w * img->h values: uncovered takes the
-   background, covered-but-NaN takes the nodata colour.  `cov` may be NULL,
+/* Colors a float buffer of img->w * img->h values: uncovered takes the
+   background, covered-but-NaN takes the nodata color.  `cov` may be NULL,
    and then every NaN is nodata.  The other half of the pair above. */
 void rv_render_from_values(rv_image *img, const float *vals,
                            const uint8_t *cov, const rv_render_opts *o);
@@ -179,19 +179,19 @@ typedef struct {
  *
  * Potassium, thorium and uranium are three counts of the same ground, and the
  * question asked of them is which of the three dominates where -- so they are
- * shown at once, one per colour, rather than three pictures side by side.
+ * shown at once, one per color, rather than three pictures side by side.
  *
  * The three ramps are not red, green and blue.  The eye is not equally
  * sensitive to the primaries: in CIELAB their lightnesses are 53, 88 and 32,
  * so a unit of thorium on the green channel arrives looking nearly three
  * times as strong as the same unit of uranium on the blue one, and which
  * mineral appears to dominate an image depends partly on which channel it was
- * assigned to.  Kovesi's basis colours for ternary images fix that: they
+ * assigned to.  Kovesi's basis colors for ternary images fix that: they
  * reach lightness 50, 46 and 44, within six of each other, so the picture
  * says what the data says.  See cet.c.
  *
  * A pixel needs all three channels to have a value.  Two counts and a hole is
- * not a ternary colour, and drawing it as though the missing channel read
+ * not a ternary color, and drawing it as though the missing channel read
  * zero would invent a mineral deficit that the survey never measured -- the
  * same reason a difference against nothing is not zero. */
 void rv_render_ternary(rv_image *img, const rv_ternary_channel ch[3],
@@ -220,7 +220,7 @@ void rv_render_ternary(rv_image *img, const rv_ternary_channel ch[3],
  * itself inside the frame, and running rvbench with and without the pass
  * differences it out the way the old note said it had.  39.77 timed,
  * 39.84 differenced, thirty frames each.  What changed between then and
- * now is not recorded anywhere; the fourteen-neighbour reach this walk has
+ * now is not recorded anywhere; the fourteen-neighbor reach this walk has
  * today is the obvious suspect, and it is a suspect rather than an answer.
  *
  * What the cost follows is how much of the frame is empty, not how big the
@@ -257,7 +257,7 @@ void rv_render_ternary(rv_image *img, const rv_ternary_channel ch[3],
  * The same frame spends 19 ms writing 2,269 KB down the pipe and 4 ms
  * encoding it, so the whole frame moved from about 35 ms to about 34.
  * The write is the largest part and the one nobody suspects, which is
- * what this project keeps saying and what this optimisation has just
+ * what this project keeps saying and what this optimization has just
  * demonstrated against itself.
  *
  * Where the gain is whole is the headless path -- `--render`, sessions
@@ -313,7 +313,7 @@ int rv_render_vector_at(const rv_raster *r, const rv_view *v,
                         double sx, double sy, double within,
                         float *value, int32_t *line);
 
-/* Draws the colour scale into a corner of the framebuffer: the ramp the
+/* Draws the color scale into a corner of the framebuffer: the ramp the
    values are being mapped through, so a picture can be read as data rather
    than as a picture.  It goes in here rather than in the terminal layer
    because the framebuffer is what every backend draws, from Sixel
@@ -323,34 +323,34 @@ int rv_render_vector_at(const rv_raster *r, const rv_view *v,
  * and 160x69 for the sextant grid; a fixed size would be invisible on one and
  * cover a quarter of the other.  The numbers at its ends live in the status
  * line, since a framebuffer has no font. */
-/* The rows at the foot of the picture a colour bar would take, or 0 if it
+/* The rows at the foot of the picture a color bar would take, or 0 if it
    would not be drawn.  See rv_render_colorbar. */
-int rv_render_colorbar_rows(const rv_image *img, int labelled);
+int rv_render_colorbar_rows(const rv_image *img, int labeled);
 
 void rv_render_colorbar(rv_image *img, const rv_render_opts *o,
                         const char *lo, const char *hi);
 
-/* A distance scale: a bar of a round number of world units, labelled.
+/* A distance scale: a bar of a round number of world units, labeled.
    `world_per_px` is how much of the world one framebuffer pixel covers and
-   `unit` names it -- metres for a projected raster, degrees for a geographic
+   `unit` names it -- meters for a projected raster, degrees for a geographic
    one -- and the caller is the only thing that knows which. */
-/* Text with a dark outline, legible over a picture of any colour.  Plain
+/* Text with a dark outline, legible over a picture of any color.  Plain
    rv_render_text is for text on ground this program chose; anything drawn
    over the data wants this one. */
 void rv_render_text_halo(rv_image *img, int x, int y, int scale,
                          const char *s, const uint8_t rgb[3]);
 
-void rv_render_scalebar(rv_image *img, double world_per_px, int metres);
+void rv_render_scalebar(rv_image *img, double world_per_px, int meters);
 
 /* The smallest text this can draw and still be read: five pixels tall, and
    only the characters a number or a distance needs.  Exposed because the
-   colour scale and the distance scale both label themselves, and because a
+   color scale and the distance scale both label themselves, and because a
    framebuffer is the only surface every backend shares. */
 void rv_render_text(rv_image *img, int x, int y, int scale, const char *s,
                     const uint8_t rgb[3]);
 int  rv_render_text_width(const char *s, int scale);
 
-/* The text scale the two colour-bar labels can be drawn at without touching,
+/* The text scale the two color-bar labels can be drawn at without touching,
    or 0 if even the smallest will not fit and neither should be drawn.
  *
  * A seam rather than an inline calculation because it is the whole of the bug
@@ -381,8 +381,8 @@ int rv_render_sample_try(rv_tilecache *tc, rv_raster *r, int level,
    visible, 0 otherwise (lo/hi untouched).
  *
  * Minimum and maximum are the wrong contrast for most real data: one hot
- * pixel, one unflagged spike, one edge artefact, and everything of interest
- * is squeezed into the middle two colours of the ramp.  Clipping a couple of
+ * pixel, one unflagged spike, one edge artifact, and everything of interest
+ * is squeezed into the middle two colors of the ramp.  Clipping a couple of
  * per cent off each end is what every GIS does by default and what makes a
  * radiometric survey legible.  Pass 0 and 100 to get the extremes back --
  * there used to be a second function for exactly that, duplicating most of
@@ -400,8 +400,8 @@ int rv_render_sample_region(rv_tilecache *tc, rv_raster *r, int level,
 
 /* The distribution of those samples, drawn in the top-right corner.
  *
- * Each bar is coloured by the colormap at the value it represents, and bars
- * outside the display range are grey -- so the picture says which colours are
+ * Each bar is colored by the colormap at the value it represents, and bars
+ * outside the display range are gray -- so the picture says which colors are
  * in use and how much data is being clipped onto the ends of the ramp.  That
  * is the question `[` `]` `{` `}` are being pressed to answer, and until this
  * existed they were being pressed blind. */
@@ -418,11 +418,11 @@ int rv_render_sample_line(rv_tilecache *tc, rv_raster *r, int level,
 
 /* Draws those samples as a profile across the top of the frame.
  *
- * On its own vertical scale rather than the colour range: a profile is read
+ * On its own vertical scale rather than the color range: a profile is read
  * for the shape of the variation along it, and clipping that to whatever the
  * picture happens to be stretched to would flatten the shape.  The line is
- * coloured by the colormap, so a feature on the profile and the same feature
- * on the map are the same colour and can be found by eye. */
+ * colored by the colormap, so a feature on the profile and the same feature
+ * on the map are the same color and can be found by eye. */
 void rv_render_profile(rv_image *img, const rv_render_opts *o,
                        const float *v, int n);
 
@@ -443,7 +443,7 @@ int rv_render_stats(rv_tilecache *tc, rv_raster *r, int level,
                     double x0, double y0, double x1, double y1,
                     double plo, double phi, rv_stats *out);
 
-/* A rectangle outline, drawn twice in contrasting colours one pixel apart so
+/* A rectangle outline, drawn twice in contrasting colors one pixel apart so
    that it is visible against any colormap.  Coordinates are framebuffer
    pixels and may lie outside it; the parts that do are clipped. */
 void rv_render_rect(rv_image *img, int x0, int y0, int x1, int y1);

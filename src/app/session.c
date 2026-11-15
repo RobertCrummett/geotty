@@ -9,11 +9,11 @@
  * has read :h commands.
  *
  * It records where the data is and how it is arranged -- paths, view,
- * colours, overlays, marks -- and none of the data itself.  A viewer never
+ * colors, overlays, marks -- and none of the data itself.  A viewer never
  * writes spatial data; a session file is a picture of a session, like the
  * PNG and the log, and CLAUDE.md's list of what may be written names it.
  *
- * The serialiser is also the change detector.  :q refuses while the text
+ * The serializer is also the change detector.  :q refuses while the text
  * this would write differs from the text last written or loaded, so "have
  * I lost anything" and "what would :w keep" are one question with one
  * answer: what the file does not carry, quitting does not guard.  That is
@@ -22,7 +22,7 @@
  *
  * Two things reload measured rather than byte-exact, and the topic says so:
  * an equal-area spread is re-measured from the first frame drawn, and a
- * view or mark lands within rounding of the affine transforms it travelled
+ * view or mark lands within rounding of the affine transforms it traveled
  * through -- under a pixel, which the readout cannot tell apart. */
 #include "app/app.h"
 #include "app/help.h"
@@ -94,8 +94,8 @@ static void emit_view(rv_buf *out, const rv_app *a, double cx, double cy,
    different window landed at the old window's scale instead of simply
    fitting the new one.  `fit` refits wherever it lands, which is what "I
    was looking at the whole survey" means everywhere.  A view that is
-   fit-scaled but panned off centre cannot happen (panning at fit is
-   clamped to nothing), but the centre is checked anyway: if it ever can,
+   fit-scaled but panned off center cannot happen (panning at fit is
+   clamped to nothing), but the center is checked anyway: if it ever can,
    the exact form below still reloads it. */
 static void emit_where(rv_buf *out, const rv_app *a)
 {
@@ -112,7 +112,7 @@ void rv_session_text(rv_app *a, rv_buf *out)
     int i, c;
 
     /* The live working set is newer than the current dataset's slot until
-       something syncs them; serialising the slots without this would write
+       something syncs them; serializing the slots without this would write
        the state as of the last time anything else happened to. */
     save_dataset(a);
 
@@ -132,7 +132,7 @@ void rv_session_text(rv_app *a, rv_buf *out)
             rv_buf_printf(out, "band %d\n", d->raster->band + 1);
         /* Before the view, because it changes what a view coordinate means:
            :swapxy re-derives the raster's width, height and geotransform from
-           the transposed extent, so a centre written for the swapped survey
+           the transposed extent, so a center written for the swapped survey
            has to be replayed against the swapped survey.  Written at all
            because it is the one thing here that is not in the file -- the
            file cannot say which column is which, which is the whole reason
@@ -232,7 +232,7 @@ void rv_session_text(rv_app *a, rv_buf *out)
     }
     if (a->shade) {
         rv_buf_printf(out, "hillshade %s\n",
-                      a->shade == RV_SHADE_GREY ? "grey" : "on");
+                      a->shade == RV_SHADE_GRAY ? "gray" : "on");
         rv_buf_printf(out, "hillshade az %.17g\n", a->shade_az);
         rv_buf_printf(out, "hillshade alt %.17g\n", a->shade_alt);
         if (a->shade_z > 0.0)
@@ -324,7 +324,7 @@ void rv_session_text(rv_app *a, rv_buf *out)
      *
        :spread equal builds its table from the values on screen and the
        range in force at the moment it is asked, and then stays -- which
-       the display topic states, and which is what keeps the colours still
+       the display topic states, and which is what keeps the colors still
        while you pan.  Written up with the other per-dataset settings it
        was asked before `auto`, before `range` and before the view, so its
        table came from a range and a place the session was not describing.
@@ -362,7 +362,7 @@ void rv_session_text(rv_app *a, rv_buf *out)
     }
 }
 
-/* Serialise now and remember it as the state :q measures change against.
+/* Serialize now and remember it as the state :q measures change against.
    Called when a session is written or loaded, and once at startup so that
    an untouched viewer still quits without ceremony. */
 void rv_session_baseline(rv_app *a)
@@ -440,7 +440,7 @@ int rv_session_parse(char *text, rv_app_config *cfg, char *err, int errsz)
     }
     /* And past the mark, or the first line is dispatched as a command
        called "\xef\xbb\xbf# rv session" and the file that has just
-       been recognised fails on its own first line. */
+       been recognized fails on its own first line. */
     p += bom(p, strlen(p));
 
     while (*p) {

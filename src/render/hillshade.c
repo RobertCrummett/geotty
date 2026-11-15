@@ -64,10 +64,10 @@ void rv_hillshade_geometry(rv_light *L, const rv_geotransform *gt,
         if (c < 0.01) c = 0.01;              /* within a degree of a pole */
         px *= M * c;
         py *= M;
-        snprintf(unit, (size_t)unitsz, "per metre (degrees converted at %.4g%c)",
+        snprintf(unit, (size_t)unitsz, "per meter (degrees converted at %.4g%c)",
                  fabs(wy), wy < 0 ? 'S' : 'N');
     } else {
-        snprintf(unit, (size_t)unitsz, "per metre");
+        snprintf(unit, (size_t)unitsz, "per meter");
     }
 
     L->east_per_col  = sx * px * v->scale;
@@ -87,7 +87,7 @@ void rv_hillshade_geometry(rv_light *L, const rv_geotransform *gt,
  * and the sample ahead lands back inside the pixel we started from, which
  * turns the central difference into a backward one -- half a pixel of shift
  * between the shading and the picture, which is this function's whole
- * subject.  There is no matching guard backwards: the sample behind is at
+ * subject.  There is no matching guard backward: the sample behind is at
  * i - (f + 0.5)/step for a fractional position f in [0, 1), which is below i
  * for every positive step, so it can never land on i.  Written out because
  * the symmetrical-looking guard was there and never once fired. */
@@ -96,14 +96,14 @@ static int clampi(int v, int lo, int hi)
     return v < lo ? lo : v > hi ? hi : v;
 }
 
-static int neighbour_pixel(double origin, double step, int i, int away)
+static int neighbor_pixel(double origin, double step, int i, int away)
 {
-    double centre;
+    double center;
     int    n;
 
     if (!(step > 0.0)) return i + away;
-    centre = (double)(rv_render_sample_at(origin, step, i) + away) + 0.5;
-    n = (int)floor((centre - origin) / step);
+    center = (double)(rv_render_sample_at(origin, step, i) + away) + 0.5;
+    n = (int)floor((center - origin) / step);
     if (away > 0 && n < i + 1) n = i + 1;
     return n;
 }
@@ -128,7 +128,7 @@ static tap tap_at(double origin, double step, int i, int n)
 {
     tap t;
 
-    t.c  = clampi(neighbour_pixel(origin, step, i, 0), 0, n - 1);
+    t.c  = clampi(neighbor_pixel(origin, step, i, 0), 0, n - 1);
     /* From `i`, not from `t.c`, and it makes no difference: t.c is the
        middle of i's own sample, so the two ask for the same sample either
        side.  Clamping cannot separate them -- a middle that falls off the
@@ -136,14 +136,14 @@ static tap tap_at(double origin, double step, int i, int n)
        visible sample.  Written from `i` because it is the shorter
        statement of the same thing, and a mutation swapping them was NOT
        CAUGHT, which is what proved they are the same. */
-    t.lo = neighbour_pixel(origin, step, i, -1);
-    t.hi = neighbour_pixel(origin, step, i, +1);
+    t.lo = neighbor_pixel(origin, step, i, -1);
+    t.hi = neighbor_pixel(origin, step, i, +1);
     return t;
 }
 
 /* Ground gradients at a pixel whose taps are already known.
  *
- * One axis at a time.  Two neighbours give a central difference, one gives a
+ * One axis at a time.  Two neighbors give a central difference, one gives a
  * one-sided difference over the distance actually spanned, none gives level
  * ground -- a dark rim around every hole would read as a scarp that the
  * survey never flew.
@@ -296,12 +296,12 @@ void rv_hillshade_blend(rv_image *img, const float *shade)
         double   s = shade[i];
         int      c;
 
-        if (!(s == s)) continue;              /* no value: leave the colour */
+        if (!(s == s)) continue;              /* no value: leave the color */
         for (c = 0; c < 3; c++) px[c] = (uint8_t)(px[c] * s + 0.5);
     }
 }
 
-void rv_hillshade_grey(rv_image *img, const float *shade)
+void rv_hillshade_gray(rv_image *img, const float *shade)
 {
     size_t i, n = (size_t)img->w * img->h;
 

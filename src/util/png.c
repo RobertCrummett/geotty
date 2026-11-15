@@ -33,7 +33,7 @@
  * small (util/deflate.c), not to be quick.
  *
  * Bytes still matter, though, because the terminal has to read them: see
- * rv_png_encode_paletted, which sends a byte a pixel and a table of colours
+ * rv_png_encode_paletted, which sends a byte a pixel and a table of colors
  * instead of three bytes a pixel, for a third of the payload at about the
  * same price.  That is not compression -- it is not sending what was never
  * there.
@@ -50,9 +50,9 @@
  * operating system is evidently better at handing back a page it has just
  * taken than the arithmetic suggests.
  *
- * Checking the previous pixel's colour before hashing, on the theory that a
- * colourmapped raster comes in runs: 15.1 ms to 16.5.  Worse.  A smooth ramp
- * over noisy data changes colour at nearly every pixel, so the extra compare
+ * Checking the previous pixel's color before hashing, on the theory that a
+ * colormapped raster comes in runs: 15.1 ms to 16.5.  Worse.  A smooth ramp
+ * over noisy data changes color at nearly every pixel, so the extra compare
  * almost never hits and the branch never predicts.  The runs were assumed
  * and were not there.
  *
@@ -165,7 +165,7 @@ static void adler_update(uint32_t *pa, uint32_t *pb, const uint8_t *p, size_t n)
         n -= k;
         /* Left as a byte at a time on purpose.  Unrolling sixteen at a time,
            which is what zlib does, was tried here and measured at 6.50-6.67 ms
-           against 6.54 -- no change.  Nothing in this loop vectorises: each b
+           against 6.54 -- no change.  Nothing in this loop vectorizes: each b
            depends on the a before it and each a on the byte before that, so
            the dependency chain is the floor and the loop bookkeeping was never
            the cost. */
@@ -177,12 +177,12 @@ static void adler_update(uint32_t *pa, uint32_t *pb, const uint8_t *p, size_t n)
     *pb = b;
 }
 
-/* Signature and header chunk.  `colour` is 2 for truecolour and 3 for a
+/* Signature and header chunk.  `color` is 2 for truecolor and 3 for a
    palette; nothing else about the files this writes ever varies.
  *
    Three copies of these fourteen lines used to sit at the top of the three
    encoders, differing in that one byte. */
-static void png_open(rv_buf *out, int w, int h, int colour)
+static void png_open(rv_buf *out, int w, int h, int color)
 {
     static const uint8_t SIG[8] = { 137, 80, 78, 71, 13, 10, 26, 10 };
     uint8_t ihdr[13];
@@ -193,7 +193,7 @@ static void png_open(rv_buf *out, int w, int h, int colour)
     ihdr[4] = (uint8_t)(h >> 24); ihdr[5] = (uint8_t)(h >> 16);
     ihdr[6] = (uint8_t)(h >> 8);  ihdr[7] = (uint8_t)h;
     ihdr[8]  = 8;                /* bits per channel, or per index    */
-    ihdr[9]  = (uint8_t)colour;
+    ihdr[9]  = (uint8_t)color;
     ihdr[10] = 0;                /* compression: deflate              */
     ihdr[11] = 0;                /* filter method 0                   */
     ihdr[12] = 0;                /* not interlaced                    */
@@ -209,7 +209,7 @@ static void png_open(rv_buf *out, int w, int h, int colour)
    That last distinction is the one thing here that is easy to get wrong and
    is why this is one function rather than the two near-identical copies it
    replaces; they differed only in how wide a row is, three bytes a pixel for
-   truecolour against one for an index. */
+   truecolor against one for an index. */
 static void put_stored_idat(rv_buf *out, const uint8_t *src, size_t row, int h)
 {
     static const uint8_t FILTER_NONE = 0;
@@ -312,8 +312,8 @@ void rv_png_encode_compressed(rv_buf *out, const uint8_t *rgb, int w, int h)
 /* ------------------------------------------------------------- palette */
 
 /* A frame from this program comes from a 256-entry colormap plus a few fixed
-   overlay colours, so it very nearly always fits a palette -- 251 distinct
-   colours in a real 1760x989 frame with the bar and the scale on.  One byte a
+   overlay colors, so it very nearly always fits a palette -- 251 distinct
+   colors in a real 1760x989 frame with the bar and the scale on.  One byte a
    pixel instead of three is worth having because a frame costs far more to
    write to the terminal than to build.
  *

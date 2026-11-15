@@ -1,6 +1,6 @@
 SOURCE = 'src/render/hillshade.c'
 MUTATIONS = [
-    ('the azimuth measured anticlockwise from east, not clockwise from north',
+    ('the azimuth measured counterclockwise from east, not clockwise from north',
      '''    *lx = sin(az) * cos(alt);
     *ly = cos(az) * cos(alt);''',
      '''    *lx = cos(az) * cos(alt);
@@ -11,7 +11,7 @@ MUTATIONS = [
     ('the gradient not negated, so slopes face the wrong way',
      'double s = (-gx * lx - gy * ly + lz) / len;',
      'double s = (gx * lx + gy * ly + lz) / len;'),
-    ('the normal not normalised',
+    ('the normal not normalized',
      'const double len = sqrt(1.0 + gx * gx + gy * gy);',
      'const double len = 1.0;'),
     ('the vertical exaggeration ignored',

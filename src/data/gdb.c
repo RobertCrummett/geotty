@@ -330,7 +330,7 @@ static int channel_type_ok(int code)
  * table, the line table and the parameter registry.  It is one pass rather
  * than four because on a multi-gigabyte survey each pass is a read of the
  * whole file, and because none of the four needs the results of another
- * *during* the scan -- only afterwards, to filter by record alignment.
+ * *during* the scan -- only afterward, to filter by record alignment.
  *
  * The window carries a tail overlap so that a record beginning near the end
  * of one window is still complete in memory.  A candidate is only accepted
@@ -490,7 +490,7 @@ typedef struct {
 } win;
 
 /* Line and registry candidates are collected everywhere and filtered
-   afterwards, so both scans need somewhere to put far more than they keep. */
+   afterward, so both scans need somewhere to put far more than they keep. */
 typedef struct { int64_t off; char name[DESC_NAME_SIZE]; } line_cand;
 typedef struct { line_cand *v; int n, cap; } line_cands;
 typedef struct { reg_entry *v; int n, cap; } reg_cands;
@@ -564,7 +564,7 @@ static void scan_lines(const win *w, line_cands *out)
 }
 
 /* Parameter registry entries: KEY NUL VALUE NUL inside a 256-byte record.
-   Collected loosely and filtered by alignment afterwards, because the same
+   Collected loosely and filtered by alignment afterward, because the same
    shape occurs inside ordinary strings. */
 static void scan_regs(const win *w, reg_cands *out)
 {

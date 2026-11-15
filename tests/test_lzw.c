@@ -60,7 +60,7 @@ static void test_lzw_refuses_nonsense(void)
        has no checksum and a flipped bit is usually a legal code -- and what
        comes out can be longer than the original, since a corrupted code can
        name a longer string.  What must never happen is a write past the end
-       of the buffer, which the sanitiser build checks, or a length beyond the
+       of the buffer, which the sanitizer build checks, or a length beyond the
        one the caller allowed. */
     for (k = 0; k < len; k += 13) {
         int64_t n;
@@ -71,7 +71,7 @@ static void test_lzw_refuses_nonsense(void)
     }
 
     /* An empty stream decodes to nothing, rather than to an error: a tile of
-       no bytes is a broken file, but that is the caller's judgement. */
+       no bytes is a broken file, but that is the caller's judgment. */
     CHECK(rv_lzw_decode(LZW_SMOOTH_IN, 0, out, N) == 0);
 
     free(copy);

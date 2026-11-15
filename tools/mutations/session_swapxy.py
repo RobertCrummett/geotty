@@ -9,7 +9,7 @@ sign that anything was dropped.
 
 The first mutation is that omission.  The second writes it after the view,
 which is subtler and worse: :swapxy re-derives the raster's width, height and
-geotransform from the transposed extent, so a centre written for the swapped
+geotransform from the transposed extent, so a center written for the swapped
 survey and replayed against the unswapped one lands somewhere else entirely
 and the session still loads without complaint.
 """

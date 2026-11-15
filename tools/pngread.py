@@ -12,7 +12,7 @@ subtly wrong in, and only one of them would be under test at a time.
 
 It reads what `shot.ps1` writes and what `rvbench --png` writes, which is
 all these tools are ever pointed at: eight bits a channel, no interlace,
-truecolour or palette, with or without alpha.  Anything else is refused
+truecolor or palette, with or without alpha.  Anything else is refused
 rather than half-decoded, because a measurement taken from a
 misinterpreted image is worse than no measurement.
 
@@ -32,13 +32,13 @@ def read(path):
         raise ValueError('%s: not a PNG' % path)
 
     pos, idat, plte = 8, b'', None
-    w = h = depth = colour = None
+    w = h = depth = color = None
     while pos < len(d):
         (ln,) = struct.unpack('>I', d[pos:pos + 4])
         typ = d[pos + 4:pos + 8]
         body = d[pos + 8:pos + 8 + ln]
         if typ == b'IHDR':
-            w, h, depth, colour, _c, _f, interlace = struct.unpack(
+            w, h, depth, color, _c, _f, interlace = struct.unpack(
                 '>IIBBBBB', body[:13])
             if depth != 8:
                 raise ValueError('%s: %d bits a channel, expected 8'
@@ -55,10 +55,10 @@ def read(path):
 
     if w is None:
         raise ValueError('%s: no header' % path)
-    nch = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(colour)
+    nch = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(color)
     if nch is None:
-        raise ValueError('%s: colour type %d' % (path, colour))
-    if colour == 3 and plte is None:
+        raise ValueError('%s: color type %d' % (path, color))
+    if color == 3 and plte is None:
         raise ValueError('%s: palette image with no palette' % path)
 
     raw = zlib.decompress(idat)
@@ -86,9 +86,9 @@ def read(path):
                            (a if (da <= db and da <= dc)
                             else (b if db <= dc else c))) & 255
         prev = line
-        if colour == 3:
+        if color == 3:
             rows.append([tuple(plte[v * 3:v * 3 + 3]) for v in line])
-        elif colour == 0:
+        elif color == 0:
             rows.append([(v, v, v) for v in line])
         else:
             rows.append([tuple(line[i:i + 3])

@@ -9,11 +9,11 @@
 /* ------------------------------------------------------------ contours */
 
 /* Pushes a pixel away from whatever it already is.  See the header for why
-   this is not a colour. */
+   this is not a color. */
 static void mark(rv_image *img, int x, int y, int strong)
 {
     uint8_t *p;
-    int      luma, i, towards, mix;
+    int      luma, i, toward, mix;
 
     if (x < 0 || y < 0 || x >= img->w || y >= img->h) return;
     p = img->rgb + ((size_t)y * img->w + x) * 3;
@@ -21,19 +21,19 @@ static void mark(rv_image *img, int x, int y, int strong)
     /* Rec. 601 luma, which is close enough to decide "is this light or dark"
        and needs nothing wider than a byte times a constant. */
     luma = (p[0] * 77 + p[1] * 150 + p[2] * 29) >> 8;
-    towards = luma < 72 ? 255 : 0;
+    toward = luma < 72 ? 255 : 0;
     mix     = strong ? 85 : 55;              /* percent of the way there */
 
     for (i = 0; i < 3; i++)
-        p[i] = (uint8_t)((p[i] * (100 - mix) + towards * mix) / 100);
+        p[i] = (uint8_t)((p[i] * (100 - mix) + toward * mix) / 100);
 }
 
 /* One value from the field, at a framebuffer position.  Nearest rather
-   than interpolated on purpose: the caller hands us sample centres, and at
+   than interpolated on purpose: the caller hands us sample centers, and at
    those the field is the sample.
  *
  * Clamped to the framebuffer rather than refused past it, so that the half
- * sample beyond the outermost centre is part of a cell instead of being
+ * sample beyond the outermost center is part of a cell instead of being
  * outside every cell.  Without that the contours stopped half a sample
  * short of the edge all round -- invisible at a distance and a blank
  * margin thirty pixels wide at sixty-two to one, worse on the mosaic
@@ -47,7 +47,7 @@ static void mark(rv_image *img, int x, int y, int strong)
  * skipped whole. */
 static double at(const float *vals, int w, int h, double x, double y)
 {
-    /* floor, not a cast.  A cast truncates towards zero, so x = -0.6
+    /* floor, not a cast.  A cast truncates toward zero, so x = -0.6
        becomes 0 rather than -1, and the clamp below would not be reached
        for the pixel that needs it. */
     int ix = (int)floor(x + 0.5), iy = (int)floor(y + 0.5);
@@ -62,8 +62,8 @@ static double at(const float *vals, int w, int h, double x, double y)
 /* A straight line of marks between two framebuffer points.
  *
  * Bresenham on the longer axis.  No antialiasing: mark() already blends
- * towards the opposite of what is underneath, and blending a blend by a
- * coverage fraction produced lines that faded out against a mid-grey
+ * toward the opposite of what is underneath, and blending a blend by a
+ * coverage fraction produced lines that faded out against a mid-gray
  * background -- the one place a contour is hardest to see already. */
 static void segment(rv_image *img, double x0, double y0, double x1,
                     double y1, int strong)
@@ -146,11 +146,11 @@ int rv_draw_contours(rv_image *img, const float *vals,
     if (!any) return 0;
     if ((hi - lo) / c->interval > (double)RV_CONTOUR_MAX) return -1;
 
-    /* Enough cells to cover the framebuffer from the first sample centre,
+    /* Enough cells to cover the framebuffer from the first sample center,
        plus one at each end.  The lattice may start left of and above the
        image, which is what ox and oy carry -- and it has to run one cell
        further out than that on every side, or the half sample between the
-       outermost centre and the edge belongs to no cell and is left blank.
+       outermost center and the edge belongs to no cell and is left blank.
        The loops therefore start at -1 rather than at 0. */
     ni = (int)((w - c->ox) / stepx) + 3;
     nj = (int)((h - c->oy) / stepy) + 3;
@@ -251,7 +251,7 @@ int rv_draw_contours(rv_image *img, const float *vals,
                 case 4: case 11: segment(img, P_RIGHT, P_BOT,   strong); break;
                 case 6: case  9: segment(img, P_TOP,   P_BOT,   strong); break;
                 case 7: case  8: segment(img, P_LEFT,  P_BOT,   strong); break;
-                /* The two ambiguous cases.  The centre decides which pair
+                /* The two ambiguous cases.  The center decides which pair
                    of corners is joined; the mean of the four is the
                    standard estimate of it, and the one choice that cannot
                    produce two segments that cross. */
@@ -425,7 +425,7 @@ static void grid_label(rv_image *img, double x, double y, double value)
      * The lines above use two tones offset by a pixel, which is right for a
      * line: whichever tone the ground hides, the other one still draws a
      * line in the same place, and it reads as one mark.  A glyph has to keep
-     * its shape, and a shadow gives it two -- over mid-grey both copies show
+     * its shape, and a shadow gives it two -- over mid-gray both copies show
      * and the number reads embossed and doubled.  Photographed side by side
      * over the same ground before choosing.
      *

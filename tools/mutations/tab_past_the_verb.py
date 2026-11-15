@@ -40,7 +40,7 @@ invisible until it is run.
 
 The shared tail is deliberate.  The path completer and the word completer
 had the same twenty lines, including two traps -- the count of what did not
-fit, and the list that must be initialised because the loop can break on its
+fit, and the list that must be initialized because the loop can break on its
 first pass -- and a second copy is a second place for those to come back.
 """
 SOURCE = 'src/app/app.c'

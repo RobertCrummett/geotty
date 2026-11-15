@@ -18,8 +18,8 @@ the classes are not treated alike:
 
 | Class | Introducer | Through ConPTY |
 |---|---|---|
-| OSC | `ESC ]` | forwarded even when unrecognised |
-| DCS | `ESC P` | dropped when unrecognised |
+| OSC | `ESC ]` | forwarded even when unrecognized |
+| DCS | `ESC P` | dropped when unrecognized |
 | APC | `ESC _` | dropped |
 
 Every graphics protocol is one of the three, so this table is the whole story:
@@ -38,7 +38,7 @@ Two of those cells are worth reading twice.
 
 **Windows Terminal draws Sixel and WezTerm does not**, though WezTerm is the
 one with a Sixel implementation. The system ConPTY understands Sixel and
-forwards it; WezTerm ships its own older `conpty.dll`, which does not, so the
+forward it; WezTerm ships its own older `conpty.dll`, which does not, so the
 DCS is dropped on the way out and never reaches the terminal that would have
 drawn it. Nothing about WezTerm is at fault, and nothing in this program can
 fix it.
@@ -62,7 +62,7 @@ ever reaching the terminal: device attributes everywhere, the pixel size under
 Windows Terminal, and any question about whether a private mode is set.
 
 The round trip tells you which happened. A reply from ConPTY comes back in
-well under a millisecond. A reply that travelled to a terminal and back takes
+well under a millisecond. A reply that traveled to a terminal and back takes
 fifteen to forty.
 
 | Query | WezTerm | Windows Terminal | mintty |
@@ -110,11 +110,11 @@ A frame is render + encode + write, and the three are unequal. WezTerm at
 
 The write is bytes through a pipe at roughly 100 MB/s. It is *not* the
 terminal doing image work: a control payload of the same size that the
-terminal recognises and discards costs the same, and asking the terminal to
+terminal recognizes and discards costs the same, and asking the terminal to
 scale the image into a cell box is free. So the lever is payload size, and
 only payload size.
 
-That is what half detail is. Halving the framebuffer quarters the colouring,
+That is what half detail is. Halving the framebuffer quarters the coloring,
 the encoding and the write; the iTerm2 protocol sizes the image in *cells*, so
 the picture comes back softer rather than smaller. 65 ms → 17.5 ms.
 
@@ -133,15 +133,15 @@ cell grid:
 
 | Backend | Bytes/frame | ms/frame |
 |---|---|---|
-| quadrant (2x2, two colours) | 74 KB | 0.49 |
-| ansi (1x2, exact colour) | 145 KB | 0.65 |
+| quadrant (2x2, two colors) | 74 KB | 0.49 |
+| ansi (1x2, exact color) | 145 KB | 0.65 |
 
-Quantising a cell to two colours makes long runs of identical cells, and exact
-per-subpixel colour makes none. On colourmapped data the loss is hard to see,
+Quantizing a cell to two colors makes long runs of identical cells, and exact
+per-subpixel color makes none. On colormapped data the loss is hard to see,
 which is why quadrant is the fallback and not ansi.
 
 `ansi` is still the one to reach for deliberately: it is the only text backend
-that keeps colour exactly, so it separates a colour problem from a protocol
+that keeps color exactly, so it separates a color problem from a protocol
 problem.
 
 `sextant` is 2x3 to a cell and is never chosen automatically. No terminal can
@@ -151,21 +151,21 @@ means. The quadrants are Block Elements from Unicode 1.0 and every terminal
 tested draws them.
 
 
-## Colour depth is guessed, because it cannot be asked
+## Color depth is guessed, because it cannot be asked
 
-No terminal answers a question about its own colour depth. So:
+No terminal answers a question about its own color depth. So:
 
 1. `COLORTERM` saying `truecolor` or `24bit` → twenty-four bit.
 2. A `TERM` naming `256color` → the xterm palette.
-3. A `TERM` mentioning no colour → the sixteen every terminal has had since
+3. A `TERM` mentioning no color → the sixteen every terminal has had since
    the 1980s.
-4. No `TERM` at all → the ordinary Windows console, which has done truecolour
+4. No `TERM` at all → the ordinary Windows console, which has done truecolor
    for as long as it has understood escapes.
 
 Then the terminal's *name* can raise the guess, because several terminals have
 been twenty-four bit for a decade and still hand a program `TERM=xterm` and no
 `COLORTERM`. mintty is the one that made this necessary: read from the
-environment alone, it drew a viridis ramp as three blocks of grey, teal and
+environment alone, it drew a viridis ramp as three blocks of gray, teal and
 yellow.
 
 The name is taken from `TERM_PROGRAM`, or from the terminal's own answer to
@@ -184,19 +184,19 @@ the guess, and never over an explicit `:colors`.
 
 Three terminals are supported, which means three have been photographed.
 That is a statement about evidence, and it used to be mistaken for a statement
-about behaviour: what rv would do in a fourth terminal was a matter of reading
+about behavior: what rv would do in a fourth terminal was a matter of reading
 four functions and guessing.
 
 `test_terminal_table` in `tests/test_interaction.c` is that reading written
 down and run. Each row is what a terminal says -- the environment a program
 started in it inherits, its answer to XTVERSION, its device attributes -- and
 the row is replayed through the input parser as bytes. Two decisions are
-asserted: which backend draws, and how many colours it is given. The encoded
+asserted: which backend draws, and how many colors it is given. The encoded
 frame is then checked for the protocol the name implies, DCS for Sixel and
 OSC 1337 for iTerm2 images, because a backend's name is a string and the
 introducer on the wire is what a terminal draws or does not.
 
-| terminal | bytes | backend | colours |
+| terminal | bytes | backend | colors |
 |---|---|---|---|
 | WezTerm on Windows | captured | iterm | true |
 | Windows Terminal | captured | sixel | true |
@@ -271,12 +271,12 @@ every other terminal's variables taken out of the environment first:
 Three things the recalled row had not got. On Windows it sets
 `TERM=xterm-256color`, not `alacritty` -- there is no terminfo entry here for
 it to name -- so the `TERM=alacritty` rule is for the far end of an ssh
-connection and is still recalled. Its truecolour comes from a `COLORTERM` it
+connection and is still recalled. Its truecolor comes from a `COLORTERM` it
 sets itself. And the attributes, which are ConPTY's and answered in 0.0 ms,
 are shorter than the console host's: no 1, no 21, no 52, so the ConPTY it
 carries is its own and not the system's. `CSI 14t` answered 800 x 588 and
 `CSI 16t` did not answer. A photograph (`tools\shot.ps1 -Terminal alacritty`,
-new with this) shows the terrain tile drawn in quadrants in 24-bit colour with
+new with this) shows the terrain tile drawn in quadrants in 24-bit color with
 the scale bar and the status line in place, which is what the row says.
 
 It also found a fault in the instrument. `passthru.exe` did not finish in
@@ -331,12 +331,12 @@ between. Every reply captured so far lists it second, which is the only reason
 it had never mattered. It is noted as each parameter ends now, and the row
 "Sixel listed ninth" is the one that fails without that.
 
-**`TERM=alacritty` was sixteen colours.** Alacritty does not answer XTVERSION,
+**`TERM=alacritty` was sixteen colors.** Alacritty does not answer XTVERSION,
 and `COLORTERM` does not cross ssh, so its `TERM` is the only thing left that
-says what it is -- and the rule for a `TERM` that does not mention colour is
+says what it is -- and the rule for a `TERM` that does not mention color is
 sixteen. A `TERM` that is a terminal's own entry is read as that terminal now:
 `alacritty`, `xterm-kitty`, `xterm-ghostty`, `foot`, `wezterm`, `contour`, and
-anything ending `-direct`, which is terminfo's own suffix for 24-bit colour.
+anything ending `-direct`, which is terminfo's own suffix for 24-bit color.
 The VS Code terminal had the same gap one step along: it answers
 `xterm.js(5.3.0)` and was known only by `vscode`, which is its `TERM_PROGRAM`
 and stays behind.

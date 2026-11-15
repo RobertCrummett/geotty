@@ -2,7 +2,7 @@
  *
  * Every fixture is written by the test, header and blocks both, because the
  * things worth checking are the ones a well-formed file cannot show: a block
- * table that points backwards, a block that inflates short, a header that
+ * table that points backward, a block that inflates short, a header that
  * claims a form of the format the reader refuses.
  *
  * The value stored at a cell is distinct in column and row and its sign says
@@ -134,7 +134,7 @@ static void put_rows(uint8_t *dst, int first, int rows)
 
 /* A whole compressed grid.  `damage` picks a way to break it:
      0  none
-     1  a block table that walks backwards
+     1  a block table that walks backward
      2  a block whose sentinel is wrong
      3  a block whose stream inflates short  */
 static void write_compressed(const head_spec *h, int damage)
@@ -241,7 +241,7 @@ static void test_grd_compressed(void)
     CHECK(strstr(r->detail, "Geosoft") != NULL);
     CHECK(strstr(r->detail, "deflate") != NULL);
 
-    /* X0/Y0 are the centre of the southwest sample, so the origin is half a
+    /* X0/Y0 are the center of the southwest sample, so the origin is half a
        cell west of it and the whole grid north. */
     CHECK_NEAR(r->gt.a[0], h.x0 - h.de / 2.0, 1e-9);
     CHECK_NEAR(r->gt.a[1], h.de, 1e-12);
@@ -437,7 +437,7 @@ static void test_grd_detection(void)
     CHECK(rv_grd_looks_like(buf, sizeof buf) == 0);
 
     /* Fields that cannot be true.  Each is restored before the next, so a
-       check that passes for the wrong reason shows up as its neighbour
+       check that passes for the wrong reason shows up as its neighbor
        failing. */
     {
         static const struct { int at; uint32_t bad; } BAD[] = {
@@ -556,7 +556,7 @@ static void test_grd_refusals(void)
         rv_file_remove(GRDF);
     }
 
-    /* A block table that walks backwards: refused at open, because a table
+    /* A block table that walks backward: refused at open, because a table
        is cheap to check and a bad one would otherwise be found halfway
        through a frame. */
     {

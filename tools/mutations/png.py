@@ -4,7 +4,7 @@
 second.  A defect here is not a wrong pixel on screen, it is a file on disk
 that another program will refuse or, worse, read differently.
 
-The stored-deflate framing is now one function serving both the truecolour
+The stored-deflate framing is now one function serving both the truecolor
 and the paletted encoder, so these mutations exercise both at once.  The
 adler32 is the part the comment calls easy to get wrong: it covers the
 uncompressed data -- the rows and their filter bytes -- and not the block
@@ -36,7 +36,7 @@ MUTATIONS = [
     ('a row written past its end into the next one',
      'chunk = row - col;',
      'chunk = row;'),
-    ('the palette written with the truecolour colour type',
+    ('the palette written with the truecolor color type',
      '    png_open(out, w, h, 3);',
      '    png_open(out, w, h, 2);'),
     ('the CRC not finished with the final complement',

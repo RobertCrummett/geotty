@@ -98,7 +98,7 @@ Write-Host ""
 Write-Host "2. the two substituted halves: right-half then left-half should"
 Write-Host "   make one solid bar exactly one cell wide, straddling the cell"
 Write-Host "   boundary, with a one-cell gap after it.  A bar that is not one"
-Write-Host "   cell wide, or not centred on the boundary, is the bug."
+Write-Host "   cell wide, or not centered on the boundary, is the bug."
 Rep "halves" ($RIGHT_HALF + $LEFT_HALF) 12
 Rep "halves" ($RIGHT_HALF + $LEFT_HALF) 12
 Write-Host ""

@@ -1,8 +1,8 @@
 """view.c -- zooming about a point, at the ends of the zoom range.
 
 The bug this covers was a clamp in the wrong place: rv_view_zoom_at multiplied
-the scale, computed the centre from the multiplied scale, and left the caller
-to clamp.  At either limit the centre then belonged to a scale the view did
+the scale, computed the center from the multiplied scale, and left the caller
+to clamp.  At either limit the center then belonged to a scale the view did
 not keep.  Reported from the ansi backend, where a screen pixel is a whole
 character cell and the error is therefore visible.
 """
@@ -12,7 +12,7 @@ MUTATIONS = [
      '''    v->scale *= factor;
     rv_view_clamp_scale(v, rw, rh);''',
      '''    v->scale *= factor;'''),
-    ('the clamp after the centre rather than before it',
+    ('the clamp after the center rather than before it',
      '''    rv_view_clamp_scale(v, rw, rh);
     v->cx = rx - (sx - v->w * 0.5) * v->scale;
     v->cy = ry - (sy - v->h * 0.5) * rv_view_scale_y(v);''',

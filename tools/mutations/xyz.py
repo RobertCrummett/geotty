@@ -66,8 +66,8 @@ MUTATIONS = [
      '    if (c->counter) return 0;',
      '''''',
      'occupancy already beats every counter in the fixtures; this is the '
-     'second line of defence and no fixture reaches it'),
-    ('a counter never recognised as one',
+     'second line of defense and no fixture reaches it'),
+    ('a counter never recognized as one',
      'col[i].counter = started && uniform && first_step != 0.0;',
      'col[i].counter = 0;'),
 

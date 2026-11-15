@@ -2,9 +2,9 @@
 
     python tools\\shotmeasure.py shot.png
 
-Prints one line describing the coloured block -- its size, where it sits, how
-much of the window it covers, and how many distinct colours are in it -- and
-exits 1 if nothing coloured is there at all.
+Prints one line describing the colored block -- its size, where it sits, how
+much of the window it covers, and how many distinct colors are in it -- and
+exits 1 if nothing colored is there at all.
 
 The point is to close the loop that `shot.ps1` opens. A photograph proves a
 terminal drew something, but only if somebody looks at it; a number can be
@@ -12,7 +12,7 @@ compared, recorded, and checked by a script that nobody is watching. Every
 measurement in ROADMAP.md that says "drawn 420x420" came from counting pixels
 this way, and doing it by hand each time is how a wrong threshold survives.
 
-"Coloured" is deliberately crude: a pixel whose channels differ by enough that
+"Colored" is deliberately crude: a pixel whose channels differ by enough that
 it cannot be text, a background or a window frame. The viewer draws a colormap,
 so its picture is saturated and the terminal's furniture is not. That
 distinction is what makes a blank window -- the failure this is really looking
@@ -21,8 +21,8 @@ for -- unmistakable.
 What it cannot tell you, and this is worth knowing before trusting a number
 from it: whether the picture is a *picture*. Windows Terminal has no glyphs for
 the sextant blocks and draws a replacement character in every cell instead --
-in the foreground and background colours the cell asked for, so a capture of it
-measures 42.8% coloured and four thousand colours, exactly like the frame it is
+in the foreground and background colors the cell asked for, so a capture of it
+measures 42.8% colored and four thousand colors, exactly like the frame it is
 failing to be. Zoomed in, it is a grid of question marks. Use `-Keep` and look
 when a text backend is the thing in question.
 
@@ -45,9 +45,9 @@ except ImportError:                                     # pragma: no cover
     sys.stderr.write("shotmeasure.py: needs Pillow (pip install pillow)\n")
     sys.exit(2)
 
-SPREAD = 40      # how far apart the channels must be to count as colour
+SPREAD = 40      # how far apart the channels must be to count as color
 FLOOR = 60       # and how bright, so that near-black noise does not count
-GREY = 70        # a pixel with no hue is still drawn if it is this bright
+GRAY = 70        # a pixel with no hue is still drawn if it is this bright
 
 # Below this share of the window, call it blank.  Not zero, and not nearly
 # zero: a capture of a terminal that drew nothing still catches the status
@@ -57,12 +57,12 @@ GREY = 70        # a pixel with no hue is still drawn if it is this bright
 # gap is two orders of magnitude wide, so the line can sit anywhere sensible
 # in it and five is sensible.
 #
-# Those numbers moved when greys started counting as drawn -- the chrome is
-# grey too, which is the 0.4 rather than the 0.3 it used to be.  Both ends
+# Those numbers moved when grays started counting as drawn -- the chrome is
+# gray too, which is the 0.4 rather than the 0.3 it used to be.  Both ends
 # moved together and the gap did not narrow.
 #
 # What cannot be measured, and is not pretended otherwise: the *bounds* of a
-# picture whose dark end matches the terminal's background.  A greyscale
+# picture whose dark end matches the terminal's background.  A grayscale
 # frame reports a block shorter than it is, because its darkest rows are
 # indistinguishable from the window behind them -- 1074x819 where the frame
 # is 1074x1074.  The drawn-or-blank verdict is the share of the whole window
@@ -71,11 +71,11 @@ GREY = 70        # a pixel with no hue is still drawn if it is this bright
 BLANK = 5.0
 
 
-# A grey picture has no colour in it and is still a picture.
+# A gray picture has no color in it and is still a picture.
 #
 # This asked for a spread between the channels, which is a test for hue, and
-# a greyscale frame has none: `--colors 16 --cmap gray` drew a perfectly
-# readable picture -- four greys, structure everywhere -- and measured 0.01%,
+# a grayscale frame has none: `--colors 16 --cmap gray` drew a perfectly
+# readable picture -- four grays, structure everywhere -- and measured 0.01%,
 # reported as NOTHING DREW.  That is the configuration the program itself
 # recommends at that depth, so the tool could not see the case it most needed
 # to.
@@ -86,10 +86,10 @@ BLANK = 5.0
 # a drawn frame covers, and BLANK sits between them by two orders of
 # magnitude either way.
 def drawn(p):
-    return (max(p) - min(p) > SPREAD and max(p) > FLOOR) or max(p) > GREY
+    return (max(p) - min(p) > SPREAD and max(p) > FLOOR) or max(p) > GRAY
 
 
-def coloured(p):        # the old name, for anything still calling it
+def colored(p):        # the old name, for anything still calling it
     return drawn(p)
 
 
@@ -101,7 +101,7 @@ def span(counts, peak_fraction=0.5):
     one of them silently trims the other.
 
     Longest *unbroken* stretch, rather than first-to-last, because the frame
-    has more than the raster in it. The colour bar sits below the picture with
+    has more than the raster in it. The color bar sits below the picture with
     a gap of empty rows between them, and it is about half the picture's width
     -- which put it exactly on the peak_fraction line, so it joined the block
     or did not depending on a pixel here and there. The same backend at the
@@ -159,7 +159,7 @@ def main(argv):
 
     share = 100.0 * total / (w * h)
     if share < BLANK:
-        print("%s: %dx%d window, NOTHING DREW -- %.2f%% coloured, which is "
+        print("%s: %dx%d window, NOTHING DREW -- %.2f%% colored, which is "
               "a blank picture with a little furniture in it"
               % (argv[1], w, h, share))
         return 1
@@ -167,12 +167,12 @@ def main(argv):
     y0, y1 = span(rows)
     x0, x1 = span(cols)
     if x0 is None or y0 is None:
-        print("%s: %dx%d window, %d coloured pixels but no block"
+        print("%s: %dx%d window, %d colored pixels but no block"
               % (argv[1], w, h, total))
         return 1
 
-    print("%s: %dx%d window, block %dx%d at (%d,%d), %.1f%% coloured, "
-          "%d distinct colours"
+    print("%s: %dx%d window, block %dx%d at (%d,%d), %.1f%% colored, "
+          "%d distinct colors"
           % (argv[1], w, h, x1 - x0 + 1, y1 - y0 + 1, x0, y0,
              share, len(seen)))
     return 0

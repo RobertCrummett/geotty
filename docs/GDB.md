@@ -229,7 +229,7 @@ choice rather than a fact about the format.
    cells, so later rings smooth what earlier rings produced. Past four cells
    they stay empty.
 
-Step 3 is the one to be suspicious of. It is a neighbourhood-mean fill with a
+Step 3 is the one to be suspicious of. It is a neighborhood-mean fill with a
 search radius, which is standard practice for a quick look and is *not* a
 gridding anybody should contour: no minimum curvature, no anisotropy along
 flight lines, no de-corrugation. The viewer says the cell size it chose in
@@ -271,12 +271,12 @@ Each check was run against a deliberately broken reader first:
 
 | broken | what failed |
 |---|---|
-| overlapping copies done backwards | the run in the Speed test, sixteen times |
+| overlapping copies done backward | the run in the Speed test, sixteen times |
 | the floating dummy not mapped to no-data | the grid origin became −1e32 |
 | a zlib decode that assumes the stream ends where the buffer does | the Size database would not decode at all |
 
 The first of those found a real weakness in the test rather than in the code:
 the worked example from the format notes uses offset 8 and length 8, so the
 bytes read end exactly where the bytes written begin and nothing overlaps. It
-passed against a backwards copy. The test now uses offset 1 and length 16,
+passed against a backward copy. The test now uses offset 1 and length 16,
 which does overlap, and fails as it should.

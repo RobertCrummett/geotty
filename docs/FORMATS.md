@@ -16,7 +16,7 @@ is which parts are certain: [`docs/GDB.md`](GDB.md) and
 [`docs/GRD.md`](GRD.md).
 
 This document is the detailed reference: which bytes are looked at, which
-tags are honoured, what is refused and what the refusal says. The byte-level
+tags are honored, what is refused and what the refusal says. The byte-level
 layout of `.rvr` itself is a separate document,
 [`docs/FORMAT.md`](FORMAT.md), because that one is a specification somebody
 might implement against and this one describes a reader.
@@ -47,10 +47,10 @@ is an element size, so a compressed grid of 4-byte samples begins `04 04 00
 header fields and asks whether every one of them is possible together, and
 for a compressed grid it also requires the one real magic word the format has
 — at offset 512, where the first block starts. It is tried before ERS because
-ERS is recognised by text anywhere in the first kilobyte, which is the looser
+ERS is recognized by text anywhere in the first kilobyte, which is the looser
 test of the two.
 
-Delimited text is tried last of all, and deliberately: it is recognised by
+Delimited text is tried last of all, and deliberately: it is recognized by
 looking like a table rather than by a signature, so every format that does
 announce itself gets first refusal. What it asks is that the first five
 hundred bytes are printable ASCII and that at least a fifth of them are
@@ -62,7 +62,7 @@ reader opens it properly. A kilobyte rather than eight bytes because not
 every format announces itself in the first word: an ERS header is text, and
 the line that identifies it is the first line rather than the first byte. A
 file too short to yield eight bytes is refused as `too short to be a raster`
-rather than being read as a raster of whatever the uninitialised buffer
+rather than being read as a raster of whatever the uninitialized buffer
 held.
 
 ## When it is neither
@@ -99,7 +99,7 @@ in `looks_like()` in `src/data/raster.c`:
 | a damaged shapefile | `00 00 27 0A` | it arrived damaged |
 | a GeoPackage or SQLite database | `SQLite format 3` | convert to a vector format rv reads |
 
-Anything unrecognised whose first eight bytes are printable ASCII is reported
+Anything unrecognized whose first eight bytes are printable ASCII is reported
 as `text`, which is most of the way to knowing what to do with it: most
 remaining grid formats are somebody's own plain-text layout. Anything else is
 reported by its first four bytes in hex, because four bytes somebody can look
@@ -124,7 +124,7 @@ damaged rather than as a format this program does not read, and a GeoPackage
 or SQLite database gets the `ogr2ogr` command that would convert it, with
 this file's name already in it.
 
-Unrecognised binary gets the same treatment with the evidence in hex:
+Unrecognized binary gets the same treatment with the evidence in hex:
 `it starts 01 02 03 04`. The opening clause is deliberately not a fixed
 string — it changes as readers are added, so match on the file name and the
 `--` if you are parsing these.
@@ -145,7 +145,7 @@ format.
 does with it:
 
 - **Little-endian throughout**, on every platform. There is no byte-order
-  mark to honour and none is wanted.
+  mark to honor and none is wanted.
 - **Two sample types**, float32 and float64. A float64 file is converted on
   read; everything above the reader sees float32.
 - **The pyramid geometry is derived, not trusted.** Level dimensions follow
@@ -208,7 +208,7 @@ checked by hand, and the tests do exactly that.
 One reader covers all three, because they are one format with two container
 sizes and an optional set of tags. `src/data/tiff.c` is the container — the
 header, the chain of image file directories, and the answers to questions
-about tags — and knows nothing about rasters, pixels, colour or geography.
+about tags — and knows nothing about rasters, pixels, color or geography.
 `src/data/geotiff.c` builds a raster on top of it.
 
 Nothing is read eagerly except the directories. A tag's value is fetched when
@@ -257,7 +257,7 @@ gigabytes, and the pixels belong to the tile cache.
 | `GeoAsciiParams` | 34737 | CRS |
 | `GDAL_NODATA` | 42113 | nodata value |
 
-`PhotometricInterpretation` (262) is recognised by the container and never
+`PhotometricInterpretation` (262) is recognized by the container and never
 consulted by the raster builder. This is a scalar viewer: what a band *means*
 is the colormap's business and the user's, not the file's.
 
@@ -375,7 +375,7 @@ and "user-defined" and are ignored.
 
 Where there is no code, or the code is one this program cannot look up, the
 projection parameters are read instead — key 3075 (`ProjCoordTransGeoKey`)
-plus the natural-origin, false-origin and centre families, whichever the
+plus the natural-origin, false-origin and center families, whichever the
 writer used. Three transforms are understood, being the three `src/geo` can
 compute:
 
@@ -603,7 +603,7 @@ message has to say which.
 | a `.ers` bigger than a megabyte | ``an ERS header of 4.2 MB is not a header -- the samples belong in the data file beside it`` |
 
 The truncation check matters more here than anywhere else, because the two
-halves are separate files and only one of them has a name anybody recognises.
+halves are separate files and only one of them has a name anybody recognizes.
 The header survives a cut-off copy perfectly, so a truncated ERS looks
 entirely well formed; every read past the end then fails, and a failed read
 is drawn as nodata. Half a survey would show as a survey with a hole in it —
@@ -682,7 +682,7 @@ file.
 
 Attributes are per shape, and each numeric (`N` or `F`) field of the `.dbf`
 becomes a band, copied down onto every point of its shape. That is what makes
-a line-number field colour a whole line. A `.prj` is read for the last
+a line-number field color a whole line. A `.prj` is read for the last
 `AUTHORITY["EPSG","nnnn"]` in it; failing that, the first quoted name, so the
 readout can at least say which system the numbers are in.
 
@@ -741,8 +741,8 @@ The rule, and why it works:
   points.
 
 The line number is not offered as a band — it would put a step function in
-the colour ramp and spend a channel on it — and the first band shown is the
-first that is not a counter, because colouring a survey by its row index is a
+the color ramp and spend a channel on it — and the first band shown is the
+first that is not a counter, because coloring a survey by its row index is a
 picture of nothing.
 
 EPSG:4326 is claimed only on a strict test: both bounds hold, the values carry
@@ -763,7 +763,7 @@ it fell back on which pair covers the most ground.
 There is no grid to sample, so the readout answers from the nearest reading
 within three screen pixels of the cursor and says `--` beyond that. Between
 two flight lines that is the honest answer, and it is what a
-nearest-neighbour search with no limit would never give: it would report a
+nearest-neighbor search with no limit would never give: it would report a
 station half the window away, confidently.
 
 ### Limits
@@ -787,7 +787,7 @@ and what to do instead.
 |---|---|
 | JPEG, ZSTD, LERC, CCITT compression | `gdal_translate -co COMPRESS=DEFLATE` |
 | sub-byte and 24-bit samples | `gdal_translate -ot Float32` |
-| palette and YCbCr colour | this is a scalar viewer; convert or pick a band |
+| palette and YCbCr color | this is a scalar viewer; convert or pick a band |
 | GeoPackage, GeoJSON, KML, MapInfo TAB | `ogr2ogr -f "ESRI Shapefile" out.shp in.gpkg` |
 | everything in the refusal table above | the message names the fix where there is one |
 
@@ -804,7 +804,7 @@ The second line is worth running on anything large.
 
 A TIFF with more than one sample per pixel opens as a multi-band raster and
 one band is shown at a time — this is a scalar viewer, and three bands are
-three surveys rather than a colour. `:band N` picks one, the status line
+three surveys rather than a color. `:band N` picks one, the status line
 carries `b2/4` while there is a choice to make, and `:info` lists the count.
 `.rvr` stores one band and always has.
 

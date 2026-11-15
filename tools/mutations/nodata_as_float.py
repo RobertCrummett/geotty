@@ -17,7 +17,7 @@ figure, the equality never fired, and the grid opened as one flat yellow
 blob on a purple ground: every real value crushed against the top of a
 range whose bottom was -3.4e38, and `auto 2 98` could not rescue it because
 the sentinel was most of the frame.  `:info` reported the nodata correctly
-throughout, which is what made it read as a colour problem rather than a
+throughout, which is what made it read as a color problem rather than a
 reading one.
 
 Found by opening every raster in data/ and reading the ranges off the

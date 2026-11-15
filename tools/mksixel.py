@@ -7,7 +7,7 @@ does with one.
 The point is that nothing else is in the way. A frame from the viewer has a
 fit, a colormap, overlays and a status line in it, so when the picture on
 screen is not the size it should be there is no telling which of them was
-wrong. A rectangle of a stated size and one colour has exactly one thing to
+wrong. A rectangle of a stated size and one color has exactly one thing to
 measure, and the answer is a scale factor.
 
 That is how the 1.4 in ROADMAP.md was arrived at: Windows Terminal reports a

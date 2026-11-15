@@ -5,7 +5,7 @@
 Reduces a photograph of a terminal to the one number the grid arguments turn
 on: how big each sample is drawn, in screen pixels.  Fed a picture of
 `mkraster --pattern stripes` -- one raster row on, one off -- every band of a
-character cell differs from its neighbours, so a run of one colour down the
+character cell differs from its neighbors, so a run of one color down the
 screen is a sample, and the run lengths are the sample heights the terminal
 actually used.
 
@@ -16,12 +16,12 @@ pixels wide splits 5/4 for a sextant, a fifth, larger than any of the errors
 down the screen.
 
     all runs one length      the grid is even at this zoom
-    two lengths, one apart   nearest-neighbour alternation
+    two lengths, one apart   nearest-neighbor alternation
     more than two            the cell's bands are uneven as well
 
-Lengths are counted over every run, not over each colour separately.  A
+Lengths are counted over every run, not over each color separately.  A
 picture whose light runs are all 7 and whose dark runs are all 13 is uniform
-in each colour and has samples of two heights, which is the defect and not
+in each color and has samples of two heights, which is the defect and not
 the absence of it.
 
 That distinction is the whole of `rv --help terminal`'s advice about zoom and
@@ -37,11 +37,11 @@ Three things learned by getting it wrong, all of which look like results:
     was that the light area grew by a third where a root-two zoom doubles it.
 
   * The first edge along a row is rv's own outline.  Where the data stops is
-    drawn as a one-pixel white line, so a scan looking for a colour change
+    drawn as a one-pixel white line, so a scan looking for a color change
     finds the raster's border before anything inside it.
 
   * A flat column is an answer.  At half a row per sample the stripe pattern
-    is at the Nyquist limit and aliases to one colour: there is nothing to
+    is at the Nyquist limit and aliases to one color: there is nothing to
     measure and that is correct, so this says so rather than reporting a
     number taken from noise.
 """
@@ -71,7 +71,7 @@ def main(argv):
         # Where the data stops is drawn as a white line one subpixel wide.
         # Down a column that line is the first and last run and gets dropped
         # with them; across a row it sits inside the scan and reads as a
-        # sample a fifth the size of its neighbours, which is exactly the
+        # sample a fifth the size of its neighbors, which is exactly the
         # defect being looked for.  It produced runs of "5, 15" on a cell
         # whose columns are in fact even.
         #
@@ -152,11 +152,11 @@ def main(argv):
                               len(runs)))
     print('  light %s' % sorted(light.items()))
     print('  dark  %s' % sorted(dark.items()))
-    # Every run, not every run of each colour.  Counting the two colours
+    # Every run, not every run of each color.  Counting the two colors
     # separately called sextant at 2:1 even, because its light runs were all
-    # 7 and its dark runs all 13 -- perfectly uniform within each colour and
+    # 7 and its dark runs all 13 -- perfectly uniform within each color and
     # samples of two different heights, which is exactly the defect being
-    # looked for.  A sample is a run whatever colour it came out.
+    # looked for.  A sample is a run whatever color it came out.
     kinds = sorted(set(light) | set(dark))
     print('  %s' % ('even -- every run %d pixels' % kinds[0]
                     if len(kinds) == 1 else

@@ -438,7 +438,7 @@ static int is_absolute(const char *p)
  * the extension taken off -- survey.ers describes survey.  A named DataFile
  * is resolved against the directory the header is in now rather than the one
  * it was written in, and an absolute path in it is reduced to a filename for
- * the same reason: a header that has travelled carries somebody else's disk
+ * the same reason: a header that has traveled carries somebody else's disk
  * layout, and following it would look for the data on a machine we are not
  * on. */
 static void data_path(const char *hdrpath, const char *named,
@@ -790,7 +790,7 @@ static rv_file *open_data(const char *path, const hdr *hd,
 
         rv_file_why(dpath, why, (int)sizeof why);
         /* The mistake this format invites, and the one worth being good at:
-           ERS is two files and only one of them has a name people recognise,
+           ERS is two files and only one of them has a name people recognize,
            so it is the data file that gets left behind by a copy. */
         seterr(err, errsz,
                "%s: this is only the header -- the samples live in a separate "

@@ -90,7 +90,7 @@ add_library(rv_core STATIC
 target_include_directories(rv_core PUBLIC src)
 target_compile_definitions(rv_core PUBLIC _WIN32_WINNT=0x0A00)
 
-option(RV_ASAN "Build with the address sanitiser" OFF)
+option(RV_ASAN "Build with the address sanitizer" OFF)
 
 if(MSVC)
     # /W4 with the two warnings that only fire on deliberate choices: unused
@@ -100,7 +100,7 @@ if(MSVC)
     # which is what gcc has always called it.  Twice in one day a test used a
     # function without including its header, MSVC took the implicit
     # declaration, three hundred thousand checks passed, the address
-    # sanitiser was clean -- and the gcc build in check.ps1 was the only
+    # sanitizer was clean -- and the gcc build in check.ps1 was the only
     # thing that said no.  A pointer-returning function called through an
     # int-returning declaration is one calling convention away from
     # returning half an address, so this is worth failing on rather than

@@ -42,7 +42,7 @@ if (-not (Test-Path (Join-Path $root "build\termcheck.exe"))) {
 
 # As far apart as fits the smallest window this is run in -- mintty at 90x24
 # with a 9x17 cell is about 810x460 -- because the measurement below is
-# quantised to whole cells and its precision is one part in however many cells
+# quantized to whole cells and its precision is one part in however many cells
 # were crossed.  Vertically that is only six or seven in WezTerm, whose cell is
 # 43 pixels tall and whose window is already as tall as the screen; there is no
 # arrangement that does better, so the tolerance is computed from the count

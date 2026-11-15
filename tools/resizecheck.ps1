@@ -75,10 +75,10 @@ foreach ($size in $sizes) {
     if (-not $square) { $bad++ }
 
     $results += [pscustomobject]@{ Size = $size; W = $bw; H = $bh }
-    $colour = if ($square) { "Gray" } else { "Red" }
+    $color = if ($square) { "Gray" } else { "Red" }
     Write-Host ("{0,-12} block {1}x{2}{3}" -f $size, $bw, $bh,
                 $(if ($square) { "" } else { "   NOT SQUARE by $off px" })) `
-               -ForegroundColor $colour
+               -ForegroundColor $color
     if (-not $Keep) { Remove-Item -LiteralPath $png -ErrorAction SilentlyContinue }
 }
 

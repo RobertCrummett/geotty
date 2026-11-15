@@ -221,7 +221,7 @@ static void stats_terminal(rv_app *a, rv_buf *out)
      * And whether the one divides by the other, which is the commonest reason
      * a text picture looks subtly wrong: a cell the grid does not divide has
      * to be rounded, so one row or column of subpixels is a pixel short in
-     * every cell.  Spelt out rather than left to arithmetic, because somebody
+     * every cell.  Spelled out rather than left to arithmetic, because somebody
      * reading a diagnostic should not have to do any. */
     {
         int gw = a->gfx->cell_w, gh = a->gfx->cell_h;
@@ -255,9 +255,9 @@ static void stats_terminal(rv_app *a, rv_buf *out)
     }
     else
         rv_buf_printf(out, "    nothing was asked\n");
-    /* How many colours the stream is allowed to ask for, and where that
+    /* How many colors the stream is allowed to ask for, and where that
        came from.  There is no query for it, so it is read from two
-       environment variables -- and "why are the colours wrong" is answered by
+       environment variables -- and "why are the colors wrong" is answered by
        those two names far more often than by anything else here. */
     {
         int d = rv_term_colors();
@@ -268,7 +268,7 @@ static void stats_terminal(rv_app *a, rv_buf *out)
            hiding the thing it was opened to show.  Both variables are ASCII
            by their own specifications, so counting bytes is counting
            columns here. */
-        rv_buf_printf(out, "    colours %s  %s\n",
+        rv_buf_printf(out, "    colors %s  %s\n",
                       d == RV_COLOR_TRUE ? "24-bit"
                           : d == RV_COLOR_256 ? "256" : "16",
                       rv_term_colors_forced() ? "(set by hand)"
@@ -308,7 +308,7 @@ static void stats_view(rv_app *a, rv_buf *out)
                   a->view.scale,
                   rv_view_level(&a->view, a->raster->nlevels),
                   a->raster->nlevels);
-    rv_buf_printf(out, "    centre %.1f, %.1f  of %lldx%lld\n",
+    rv_buf_printf(out, "    center %.1f, %.1f  of %lldx%lld\n",
                   a->view.cx, a->view.cy,
                   (long long)a->raster->width, (long long)a->raster->height);
     rv_buf_printf(out, "\n");
@@ -481,7 +481,7 @@ int rv_app_print(rv_app *a, const char *what, rv_buf *out)
            a script cannot recover from: the answers come in the order asked,
            so two prints must be two answers.
 
-           Put back afterwards rather than cleared: a --render later on the
+           Put back afterward rather than cleared: a --render later on the
            same command line still draws the message, and the ring that
            --print messages reads is a different store, so nothing is lost
            by taking it out of this one answer. */
@@ -785,7 +785,7 @@ void layers_text(rv_app *a, rv_buf *out)
 {
     /* Top of the stack first, because that is what covers what: the
        list reads the way the picture is layered.  % is the active
-       layer -- the one the readout, the colour bar and the commands
+       layer -- the one the readout, the color bar and the commands
        answer for -- vim's own mark for "this one". */
     int i;
 
@@ -1024,7 +1024,7 @@ static void fields_join(const rv_fields *fs, char *out, int outsz, int cols)
 }
 
 /* How far across something is, on the ground, in a unit a person would use.
-   Metres up to ten kilometres and kilometres past it; degrees stay degrees,
+   Meters up to ten kilometers and kilometers past it; degrees stay degrees,
    because a fraction of a degree is what a geographic grid is measured in. */
 static void format_extent(char *out, int outsz, const rv_raster *r,
                           double w, double h)
@@ -1109,7 +1109,7 @@ void probe_readout(rv_app *a, int wait, rv_readout *r)
        The guard used to want probe_from_mouse, so a cursor dragged over
        the right-hand image answered for the right-hand file and the
        readout sitting in the middle of the screen did not: with the
-       divider at a tenth, the centre is on the right-hand image and the
+       divider at a tenth, the center is on the right-hand image and the
        status line quoted the left-hand file at it.  That is the sentence
        above, about the one thing a comparison must not do, happening to
        the readout that is on screen when nobody has touched the mouse.
@@ -1139,7 +1139,7 @@ void probe_readout(rv_app *a, int wait, rv_readout *r)
      *
        The pixel is the right question.  What somebody points at is a cell of
        the picture, and what they want to know is what was drawn in it, not
-       the value of a neighbour they cannot see.
+       the value of a neighbor they cannot see.
      *
        probe_sample reads the view's dimensions, not the image's.  They are
        the same for every frame drawn at full resolution and differ for a
@@ -1163,7 +1163,7 @@ void probe_readout(rv_app *a, int wait, rv_readout *r)
        pixel of ground and no rounding error at all.
      *
        These are not the same place, and the difference is not small.  The
-       renderer samples pixel centres, so the cursor sits up to half a pixel
+       renderer samples pixel centers, so the cursor sits up to half a pixel
        of ground from the sample its pixel drew, and a sample boundary falls
        in between often enough to matter: 22% of points at 0.47 raster units
        per pixel, 68% at 3.77 -- half the pixel's width measured in samples,
@@ -1209,7 +1209,7 @@ void probe_readout(rv_app *a, int wait, rv_readout *r)
     /* A survey has readings, not a value everywhere.  So the readout answers
        from the nearest one within a few screen pixels and says "--" beyond
        that -- which is the honest answer between two flight lines, and is
-       what a nearest-neighbour search with no limit would never give: it
+       what a nearest-neighbor search with no limit would never give: it
        would report a station half the window away, confidently. */
     if (rv_raster_vector(probe->raster)) {
         double  psx = a->probe_from_mouse ? a->probe_sx : a->view.w * 0.5;
@@ -1289,7 +1289,7 @@ void probe_readout(rv_app *a, int wait, rv_readout *r)
 
 /* All three channels at the probe, as text.
  *
- * A ternary pixel is a colour made of three numbers, and the one number the
+ * A ternary pixel is a color made of three numbers, and the one number the
  * ordinary readout would give is the one belonging to whichever channel
  * happens to be current -- which reads as "the value here" and is a third of
  * it.  Composed in the same words the single readout uses, so "nodata" and
@@ -1502,9 +1502,9 @@ void status_text(rv_app *a, char *out, int outsz, int wait, int cols)
        be able to see what against what. */
     if (a->ternary && a->nds > 2)
         /* In the order the ramps are applied, which is the order they were
-           opened in.  Somebody reading a colour off the picture needs to
+           opened in.  Somebody reading a color off the picture needs to
            know which file it came from, and this is the only place that can
-           say so once the colour bar has gone. */
+           say so once the color bar has gone. */
         snprintf(name, sizeof name, "%s+%s+%s", a->ds[0].raster->name,
                  a->ds[1].raster->name, a->ds[2].raster->name);
     else if (a->diff && a->nds > 1)
@@ -1519,7 +1519,7 @@ void status_text(rv_app *a, char *out, int outsz, int wait, int cols)
         snprintf(name, sizeof name, "%s", probe->raster->name);
 
     /* A layer that is not drawn still owns this line.  The readout, the
-       range, the colormap, the colour bar and the histogram all describe
+       range, the colormap, the color bar and the histogram all describe
        the active layer -- "one idea, not two", which is what makes a single
        layer restylable inside a stack -- and hiding one does not stop it
        being active, because tuning a layer before showing it is most of
@@ -1527,7 +1527,7 @@ void status_text(rv_app *a, char *out, int outsz, int wait, int cols)
 
        But then the line describes a picture that is not on screen, which is
        the exact fault the ternary topic gives as its reason for having no
-       colour bar: "a bar showing whichever map happened to be current would
+       color bar: "a bar showing whichever map happened to be current would
        be a legend for a picture that is not on screen."  Ternary answers it
        by drawing no bar; here the bar is wanted, so the line says which it
        is instead.  Spelled as the layers list spells it.
@@ -1542,7 +1542,7 @@ void status_text(rv_app *a, char *out, int outsz, int wait, int cols)
     }
 
     /* Ranked by what a narrow window can lose.  The frame time is a
-       measurement nobody navigates by; the colour range and the shape of the
+       measurement nobody navigates by; the color range and the shape of the
        file are one keystroke away in `:info`; which file and which band goes
        next, because the name is also the longest and most variable field
        here.  The zoom outlasts the name because it is how you know where you
@@ -1577,10 +1577,10 @@ void status_text(rv_app *a, char *out, int outsz, int wait, int cols)
        screen pixels a sample gets -- two -- which they had to invert in
        their head to find.
      *
-       It matters more than tidiness.  Nearest-neighbour magnification is
+       It matters more than tidiness.  Nearest-neighbor magnification is
        even only at a whole number of pixels per sample, and uneven in
        proportion to the fraction otherwise: at 1.5 every other row is twice
-       the thickness of its neighbour, at 3.33 a third thicker.  Written
+       the thickness of its neighbor, at 3.33 a third thicker.  Written
        N:1 that number is on the screen -- "2:1" is clean, "1.41:1" is the
        worst there is -- so the remedy, :zoom 0.5 and the like, is something
        a reader can see the need for instead of being told about.  Written
@@ -1601,7 +1601,7 @@ void status_text(rv_app *a, char *out, int outsz, int wait, int cols)
      * nothing has to remember to clear it. */
     /* Which mode, when it is not the plain one.  A selection says so in a
        line of its own above; look mode keeps the readout, because the whole
-       point of it is watching the numbers while the colours move. */
+       point of it is watching the numbers while the colors move. */
     if (a->mode == RV_MODE_LOOK) {
         field_add(&fs, 1, "-- LOOK --");
         field_add(&fs, 4, "hjkl range, D spread, L leaves");
@@ -1652,7 +1652,7 @@ void status_text(rv_app *a, char *out, int outsz, int wait, int cols)
            was written -- it says "th.ers - u.ers" rather than naming one --
            and this one had not been told.  Swipe and ternary keep reading
            the slot, and for them that is the answer: a swipe draws each
-           side through its own colours, and ternary has three ranges in
+           side through its own colors, and ternary has three ranges in
            play with only one of them moving when `a` is pressed. */
         field_add(&fs, 5, "[%.4g,%.4g] %s%s", a->vmin, a->vmax,
                   a->cmap->name, a->invert ? "!" : "");
@@ -1794,7 +1794,7 @@ static void info_compose(rv_app *a, rv_buf *out)
            Several to a row rather than one to a line: 24 channels is a
            list somebody scrolls past.  How many fit is measured rather
            than chosen, because the names decide it -- a radiometric grid
-           has K, Th and U and a levelled magnetic survey has
+           has K, Th and U and a leveled magnetic survey has
            micro_leveled_correction, and a column wide enough for the
            second wastes most of a row on the first.  Written with three
            fixed columns first, and the two longest names in this very
@@ -1949,7 +1949,7 @@ void info_text(rv_app *a, rv_buf *out, int cols)
  * The text was rendered into a->help when the panel was opened; this walks it
  * and prints the visible window of lines.  Long lines are truncated rather
  * than wrapped: help.c wraps its bodies to 72 columns, so truncation only
- * bites in a window narrower than that, and a hard cut is easier to recognise
+ * bites in a window narrower than that, and a hard cut is easier to recognize
  * as "your window is too narrow" than a ragged rewrap would be. */
 /* The cursor and the selection, painted over a row that is already drawn.
  *
@@ -2064,13 +2064,13 @@ static void draw_help(rv_app *a, rv_buf *out)
             /* And then the cursor and the selection over the top of it, as a
                second pass on the same row.
              *
-               Over rather than through, because rv_help_write_line colours a
+               Over rather than through, because rv_help_write_line colors a
                line by reading what its parts are -- a key, a command, prose
                -- and splitting it into three pieces to highlight the middle
-               one would colour each piece as though it were a whole line.
+               one would color each piece as though it were a whole line.
                Writing the span again in reverse video costs one more escape
                and leaves that reading intact.  It also loses the syntax
-               colour under the selection, which is what a selection should
+               color under the selection, which is what a selection should
                look like. */
             help_mark_row(a, out, row, line, p, (int)len);
             row++;
@@ -2144,10 +2144,10 @@ static void render_opts(const rv_app *a, rv_render_opts *o)
        change the way the colormap does. */
     o->tf = a->dist == RV_DIST_LINEAR ? NULL : a->tf;
     /* Black, and the same black for a place with no survey and a place in
-       the survey with no reading.  They were two greys six values apart,
+       the survey with no reading.  They were two grays six values apart,
        which is a distinction the eye reports as a smudge rather than as
        information; where the data stops is drawn as a line instead, which
-       can be seen.  Black rather than dark grey because a colormap has to
+       can be seen.  Black rather than dark gray because a colormap has to
        read against it and every one of them starts dark. */
     o->bg[0] = 0;  o->bg[1] = 0;  o->bg[2] = 0;
     o->nodata_rgb[0] = 0; o->nodata_rgb[1] = 0; o->nodata_rgb[2] = 0;
@@ -2157,10 +2157,10 @@ static void render_opts(const rv_app *a, rv_render_opts *o)
     o->loading_rgb[0] = 28; o->loading_rgb[1] = 28; o->loading_rgb[2] = 34;
 }
 
-/* The scales drawn onto a frame: what the colours mean, and how far it is
-   across.  Both are labelled from here because only the app knows what the
+/* The scales drawn onto a frame: what the colors mean, and how far it is
+   across.  Both are labeled from here because only the app knows what the
    numbers are -- the value range it is showing, and whether the raster's
-   world units are metres or degrees. */
+   world units are meters or degrees. */
 /* A contour interval nobody had to choose.
  *
  * Turning contours on and being asked for an interval first is a worse
@@ -2200,7 +2200,7 @@ double contour_interval(const rv_app *a)
  *
  * After the hillshade, because a contour is a line on the map rather than a
  * property of the surface and shading it would make it fade wherever the
- * slope faced away.  Before the colour bar and the scale bar, which are
+ * slope faced away.  Before the color bar and the scale bar, which are
  * furniture and belong on top of everything. */
 static void draw_marks(rv_app *a, const float *vals)
 {
@@ -2233,8 +2233,8 @@ static void draw_marks(rv_app *a, const float *vals)
         c.index_every = a->contour_index;
         /* The sample lattice, in framebuffer pixels.  The overlay marches
            samples rather than pixels and cannot ask the view for them, so
-           the step and the first sample centre are handed over: the step
-           is pixels per sample on each axis, and the origin is the centre
+           the step and the first sample center are handed over: the step
+           is pixels per sample on each axis, and the origin is the center
            of the sample the top-left pixel falls in -- which is usually
            left of and above the image, and the overlay allows for it. */
         {
@@ -2276,14 +2276,14 @@ static void draw_marks(rv_app *a, const float *vals)
         g.dx = a->grid_dx;
         g.dy = a->grid_dy;
         g.label = a->grid_label;
-        /* The rows the colour bar is about to take.  It is drawn after the
+        /* The rows the color bar is about to take.  It is drawn after the
            grid and covers what is under it, which left a northing label
            whose line crossed the left edge low enough showing as its first
            two digits with the bar's own text over the rest.  Asked of the
            bar rather than guessed, because the bar drops its labels on a
            small framebuffer and then takes a third of the height. */
         g.reserve_bottom = a->colorbar && !a->ternary &&
-                           a->shade != RV_SHADE_GREY &&
+                           a->shade != RV_SHADE_GRAY &&
                            !(a->stack && !a->ds[a->cur].shown)
                              ? rv_render_colorbar_rows(&a->img, 1) : 0;
         a->grid_said =
@@ -2303,10 +2303,10 @@ static void draw_overlays(rv_app *a, const rv_render_opts *o)
     /* A ternary picture is three ramps at once, so there is no single scale
        to draw and the bar would show whichever colormap happened to be
        current -- a legend for a map that is not on screen, which is worse
-       than no legend.  Which file is which colour is said in words instead,
+       than no legend.  Which file is which color is said in words instead,
        where there is room to say it.
      *
-       Grey shading is the same case: the values are not on the screen at all,
+       Gray shading is the same case: the values are not on the screen at all,
        only the shape.  The distance scale still applies to both and is still
        drawn for both.
 
@@ -2323,7 +2323,7 @@ static void draw_overlays(rv_app *a, const rv_render_opts *o)
        potassium.  The status line says "(hidden)" now, but a PNG has no
        status line, so a figure carried the false legend and nothing else.
        No bar is worse than no legend only when the legend is true. */
-    if (!a->ternary && a->shade != RV_SHADE_GREY &&
+    if (!a->ternary && a->shade != RV_SHADE_GRAY &&
         !(a->stack && !a->ds[a->cur].shown)) {
         snprintf(lo, sizeof lo, "%.4g", a->vmin);
         snprintf(hi, sizeof hi, "%.4g", a->vmax);
@@ -2455,7 +2455,7 @@ static void draw_profile(rv_app *a)
 /* Renders one dataset into a vertical band of the framebuffer.
  *
  * The band is a window onto the same view as everything else, so the sub-view
- * keeps the scale and shifts the centre by however far the band's middle is
+ * keeps the scale and shifts the center by however far the band's middle is
  * from the frame's -- which is what makes two datasets drawn side by side
  * show the same ground rather than two views of it.
  *
@@ -2517,7 +2517,7 @@ static const uint8_t EDGE_RGB[3] = { 255, 255, 255 };
  * guess and this repairs it.
  *
  * Whether the whole dataset was framed decides the answer, and the question
- * is about the *scale* rather than the centre: a view at the fit scale that
+ * is about the *scale* rather than the center: a view at the fit scale that
  * has merely been panned is still looking at the whole dataset, so it is
  * refitted and the pan is kept.  Asking the stricter question cost a real
  * bug -- pressing a pan key in the first fifty milliseconds left the raster
@@ -2532,7 +2532,7 @@ void relayout_view(rv_app *a, int w, int h)
        happened.  draw_frame asks every frame and this is what makes that
        cheap; sync_cell_size asks the moment the display geometry changes,
        so that `:gfx` leaves a view somebody can immediately ask questions
-       about rather than one that is right from the next frame onwards. */
+       about rather than one that is right from the next frame onward. */
     if (w == a->fb_w && h == a->fb_h) return;
     /* Asked before the assignment below: a framebuffer that has never had
        a size is the first layout of the session, which is the one case
@@ -2718,7 +2718,7 @@ void draw_frame(rv_app *a)
      *                             probe_sx, which is in view coordinates.
      *
      * What made all five hard to find is that they are invisible whenever
-     * the machine is fast enough, and certain under the address sanitiser,
+     * the machine is fast enough, and certain under the address sanitizer,
      * which softens every frame by being slow.  If something here looks
      * right and fails once a week, run the suite with -Asan first. */
     rv_image_resize(&a->img, rw, rh);
@@ -2819,7 +2819,7 @@ static void render_diff(rv_app *a)
 
     relink(&vb, a->raster, B->raster);
     /* Side A is the live dataset, read straight from the app rather than out
-       of its slot: the slot's colour fields are deliberately stale while the
+       of its slot: the slot's color fields are deliberately stale while the
        difference borrows the colormap, and save_dataset here would overwrite
        the very state that turning the difference off restores. */
     /* Zeroed once and accumulated into by both sides: a pixel is covered if
@@ -2841,7 +2841,7 @@ static void render_diff(rv_app *a)
  * the order they were named on the command line -- `rv k.rvr th.rvr u.rvr`.
  * Nothing here guesses which file is which mineral: a program that decided
  * potassium from a filename would be right most of the time and silently
- * wrong the rest, and the status line says which file is which colour so the
+ * wrong the rest, and the status line says which file is which color so the
  * assignment is visible rather than assumed.
  *
  * Each channel is resampled through its own copy of the view, translated
@@ -2876,9 +2876,9 @@ static void render_ternary(rv_app *a, const rv_render_opts *base)
     rv_render_ternary(&a->img, ch, base);
 }
 
-/* Every shown dataset, bottom to top, each through its own colours, each
+/* Every shown dataset, bottom to top, each through its own colors, each
  * contributing only where it has a reading.  ternary's per-channel walk,
- * generalised: the same view relinked into each file's own pixels, so one
+ * generalized: the same view relinked into each file's own pixels, so one
  * framebuffer pixel is one place on the ground in every layer.
  *
  * Transparency is the NaN discipline doing a second job: outside a layer,
@@ -2890,7 +2890,7 @@ static void render_ternary(rv_app *a, const rv_render_opts *base)
  * would punch out exactly the readings the stack exists to show.
  *
  * One value buffer, reused per layer, so the cost is one resample and one
- * colour pass per shown layer and no memory that scales with the count. */
+ * color pass per shown layer and no memory that scales with the count. */
 static void render_stack(rv_app *a, const rv_render_opts *base)
 {
     size_t n = (size_t)a->img.w * a->img.h, k;
@@ -2937,7 +2937,7 @@ static void render_stack(rv_app *a, const rv_render_opts *base)
                 float val = a->dbuf[k];
 
                 if (!(val == val)) continue;         /* nothing to say here */
-                rv_render_colour(a->img.rgb + k * 3, d->cmap, (double)val,
+                rv_render_color(a->img.rgb + k * 3, d->cmap, (double)val,
                                  d->vmin, norm, d->invert, tf);
                 a->img.have[k] = 1;
             }
@@ -2962,7 +2962,7 @@ static void shade_light(const rv_app *a, rv_light *L, char *unit, int unitsz)
 
 /* Where the samples are in the frame that has just been drawn.  The same
    call render_core makes for the same image and view, so the shade is
-   differenced across exactly the blocks the colours were painted in. */
+   differenced across exactly the blocks the colors were painted in. */
 static void shade_lattice(const rv_app *a, rv_lattice *lat)
 {
     rv_render_pixel_origin(&a->view,
@@ -3013,7 +3013,7 @@ static void shade_text(const rv_app *a, char *out, int outsz)
  * **What the gradient is computed on.**  The framebuffer, not the file.  At
  * the scale the viewer is drawing, one framebuffer pixel is about one sample
  * of the pyramid level it chose, so a difference across the framebuffer is a
- * difference between neighbouring samples of the data that is actually on
+ * difference between neighboring samples of the data that is actually on
  * screen.  Shading level 0 instead would be shading data the screen cannot
  * show: at 1:256 the relief of individual samples is far below a pixel, and
  * drawing it would be aliasing noise into a landscape.  The consequence is
@@ -3023,7 +3023,7 @@ static void shade_text(const rv_app *a, char *out, int outsz)
  * tiles land, for free.
  *
  * The picture is composed first and shaded second, so every pixel that is not
- * a value -- outside the raster, nodata, still loading -- keeps the colour it
+ * a value -- outside the raster, nodata, still loading -- keeps the color it
  * was given.  A hole in the data is not a plain and must not be lit as one;
  * the shade for those pixels is NaN and neither pass touches them. */
 static void apply_shade(rv_app *a, const float *vals)
@@ -3058,7 +3058,7 @@ static void apply_shade(rv_app *a, const float *vals)
     }
 
     rv_hillshade_buffer(a->shbuf, vals, a->img.w, a->img.h, &lat, &L);
-    if (a->shade == RV_SHADE_GREY) rv_hillshade_grey(&a->img, a->shbuf);
+    if (a->shade == RV_SHADE_GRAY) rv_hillshade_gray(&a->img, a->shbuf);
     else                           rv_hillshade_blend(&a->img, a->shbuf);
 }
 
@@ -3085,7 +3085,7 @@ void rv_app_render(rv_app *a)
     if (a->stack && a->nds > 1) {
         render_stack(a, &o);
         /* The outline marks where data of any layer stops; the histogram,
-           the profile, the colour bar and the readout all answer for the
+           the profile, the color bar and the readout all answer for the
            active layer, which is what the status line names.  Contours are
            passed nothing: n layers are n surfaces, ternary's rule again. */
         if (a->border) rv_render_outline(&a->img, EDGE_RGB);
@@ -3155,7 +3155,7 @@ void rv_app_render(rv_app *a)
            vector dataset's read_tile answers NaN everywhere, so that
            background is the whole of what it produced.  Drawn here rather
            than instead of it because the outline, the marks, the grid and the
-           region all read a->img afterwards, and none of them has to know
+           region all read a->img afterward, and none of them has to know
            which kind of dataset this is. */
         if (rv_raster_vector(a->raster))
             rv_render_vector(&a->img, a->raster, &a->view, &o,
@@ -3166,7 +3166,7 @@ void rv_app_render(rv_app *a)
            second time for the same numbers. */
         if (shade_applies(a) || a->contour) {
             /* A second walk over the same tiles rather than one walk writing
-               both.  The tile lookups are memoised across it, so what it
+               both.  The tile lookups are memoized across it, so what it
                costs is the resampling arithmetic and a pass over memory --
                measured, and inside the frame budget -- where the alternative
                was a third copy of the innermost loop in the program. */
@@ -3183,7 +3183,7 @@ void rv_app_render(rv_app *a)
      * line round the data and its holes.  A vector dataset has no inside:
      * every reading is its own edge, so the outline is drawn round every
      * flight line and says nothing.  Photographed on a forty-line survey --
-     * each coloured line came out doubled in white, half the ink saying
+     * each colored line came out doubled in white, half the ink saying
      * where the line was and the other half saying it again.
      *
      * The switch is left alone rather than turned off, so `:border?` still
@@ -3237,7 +3237,7 @@ int rv_app_write_png(rv_app *a, const char *path, char *err, int errsz)
        by nobody.  So the file kept whichever of them happened to arrive in
        time, and two identical command lines wrote different pictures --
        119636 bytes and 119681, run back to back.  On screen that is correct
-       behaviour and the next frame fixes it; a file has no next frame.
+       behavior and the next frame fixes it; a file has no next frame.
      *
        It settles in two passes in every case measured, and the bound is
        there so that a dataset which cannot satisfy a view -- an unreadable
@@ -3255,7 +3255,7 @@ int rv_app_write_png(rv_app *a, const char *path, char *err, int errsz)
            image and putting the fine view straight back, so between that
            frame and the next, img is half and view is whole.  Rendering a
            whole view into a half-size image does not make a smaller picture
-           of the same ground: the renderer centres on the image's own
+           of the same ground: the renderer centers on the image's own
            dimensions and steps at the view's scale, so it draws half the
            ground at full magnification.  Panning and then writing before the
            view settled gave a file half the expected size and a crop of what

@@ -13,14 +13,14 @@ in the vector suite would see it, because they all compare one frame against
 another drawn the same wrong way.
 
 Both mutations are ways of getting the algebra nearly right: the first drops
-the view centre out of the constant term, the second divides the y row by the
+the view center out of the constant term, the second divides the y row by the
 x scale.  The second survived until the group added for it drew a pass under
 a screen pixel that is not square -- every fixture before that had an aspect
 of 1, where the two scales are equal and the wrong one is the right one.
 """
 SOURCE = 'src/render/vecdraw.c'
 MUTATIONS = [
-    ('the view centre left out of the composed constant',
+    ('the view center left out of the composed constant',
      '    m->ax  = (inv.a[0] - v->cx) / sx + v->w * 0.5;',
      '    m->ax  = inv.a[0] / sx + v->w * 0.5;'),
 
