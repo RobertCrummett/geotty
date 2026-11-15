@@ -17509,6 +17509,254 @@ static void test_backend_choice(void)
     rv_app_close(&a);
 }
 
+/* Enter follows a reference in the manual, and Ctrl-O comes back.
+ *
+ * Every topic ends "See also  :h motion  :h count", and until this there was
+ * nothing to do with one but read it, close the thought, and type it.  The
+ * test is about three things that are each easy to get nearly right: which
+ * reference on a line with several, the row of an index that has no ":h" in
+ * it at all, and coming back to the line that was left rather than to the
+ * top of the topic.
+ *
+ * The cursor is put on a line by searching the rendered text for it rather
+ * than by counting, because the manual is rewrapped to the window and a line
+ * number is a fact about one width. */
+static int panel_line_with(const rv_app *a, const char *needle, int *col)
+{
+    int i;
+
+    for (i = 0; i < a->help_lines; i++) {
+        int         len = 0, k, n = (int)strlen(needle);
+        const char *p = help_line(a, i, &len);
+
+        for (k = 0; p && k + n <= len; k++)
+            if (memcmp(p + k, needle, (size_t)n) == 0) {
+                if (col) *col = k;
+                return i;
+            }
+    }
+    return -1;
+}
+
+static const char *panel_topic(const rv_app *a)
+{
+    return a->help_which ? ((const rv_help_topic *)a->help_which)->name : "";
+}
+
+static void test_following_a_reference(void)
+{
+    rv_app a;
+    int    line, col = 0, left_on;
+
+    rv_test_group("following a reference in the manual");
+
+    write_ramp(TMPFILE, 32, 32);
+    if (open_app(&a) != 0) return;
+
+    /* The tutor's first step ends "(:h motion  :h inspect)": two on one
+       line, which is the case the rule about the cursor exists for. */
+    CHECK(rv_app_command(&a, "h tutor") == 0);
+    CHECK(strcmp(panel_topic(&a), "tutor") == 0);
+    line = panel_line_with(&a, ":h motion  :h inspect", &col);
+    CHECK(line >= 0);
+    if (line < 0) { rv_app_close(&a); remove(TMPFILE); return; }
+
+    /* At the start of the line the first reference is the next one. */
+    a.help_cur = line;
+    a.help_col = 0;
+    left_on = line;
+    keys(&a, "\r");
+    CHECK(a.panel == RV_PANEL_HELP);
+    CHECK(strcmp(panel_topic(&a), "motion") == 0);
+    CHECK(a.help_cur == 0);                    /* arrived at its top */
+    CHECK(a.nhelp_trail == 1);
+
+    /* And back: the same topic, and the same line of it. */
+    keys(&a, "\x0f");                          /* Ctrl-O */
+    CHECK(strcmp(panel_topic(&a), "tutor") == 0);
+    CHECK(a.help_cur == left_on);
+    CHECK(a.nhelp_trail == 0);
+    /* The cursor is on screen there, not merely recorded as being there:
+       the view came back with it. */
+    CHECK(a.help_cur >= a.help_top);
+    CHECK(a.help_cur < a.help_top + a.term.rows - 1);
+
+    /* With the cursor on the second reference, the second is taken.  Past
+       the end of the first is enough: the one the cursor is on or before. */
+    line = panel_line_with(&a, ":h motion  :h inspect", &col);
+    a.help_cur = line;
+    a.help_col = col + (int)strlen(":h motion  ");
+    keys(&a, "\r");
+    CHECK(strcmp(panel_topic(&a), "inspect") == 0);
+
+    /* Two deep, and back out one at a time. */
+    line = panel_line_with(&a, ":h crs", &col);
+    CHECK(line >= 0);
+    if (line >= 0) {
+        a.help_cur = line;
+        a.help_col = col;
+        keys(&a, "\r");
+        CHECK(strcmp(panel_topic(&a), "crs") == 0);
+        CHECK(a.nhelp_trail == 2);
+        keys(&a, "\x0f");
+        CHECK(strcmp(panel_topic(&a), "inspect") == 0);
+        CHECK(a.help_cur == line);
+    }
+    keys(&a, "\x0f");
+    CHECK(strcmp(panel_topic(&a), "tutor") == 0);
+
+    /* Nowhere further back, and it says so rather than doing nothing. */
+    a.status[0] = 0;
+    keys(&a, "\x0f");
+    CHECK(strcmp(panel_topic(&a), "tutor") == 0);
+    CHECK(strstr(a.status, "nowhere to go back") != NULL);
+
+    /* A line that points nowhere stays where it is, and says why Enter
+       did nothing -- the first line of the topic is its title. */
+    a.help_cur = 0;
+    a.help_col = 0;
+    a.status[0] = 0;
+    keys(&a, "\r");
+    CHECK(strcmp(panel_topic(&a), "tutor") == 0);
+    CHECK(a.nhelp_trail == 0);
+    CHECK(strstr(a.status, "nothing to follow") != NULL);
+
+    /* The index has no ":h" on its rows: the row is the topic, bracket
+       and all. */
+    CHECK(rv_app_command(&a, "h") == 0);
+    CHECK(a.help_kind == RV_HELP_INDEX);
+    line = panel_line_with(&a, "tu[tor]", &col);
+    CHECK(line >= 0);
+    if (line >= 0) {
+        a.help_cur = line;
+        a.help_col = 0;
+        keys(&a, "\r");
+        CHECK(a.help_kind == RV_HELP_TOPIC);
+        CHECK(strcmp(panel_topic(&a), "tutor") == 0);
+        keys(&a, "\x0f");
+        CHECK(a.help_kind == RV_HELP_INDEX);
+        CHECK(a.help_cur == line);
+    }
+    /* But only its rows.  The line above the list is a sentence, and a
+       sentence's first word is not a topic to go looking for. */
+    a.help_cur = 0;
+    a.help_col = 0;
+    a.status[0] = 0;
+    keys(&a, "\r");
+    CHECK(a.help_kind == RV_HELP_INDEX);
+    CHECK(strstr(a.status, "nothing to follow") != NULL);
+
+    /* A word search is a list of topics too, and its rows follow the same
+       way -- which is the whole route from a word to a topic without
+       typing the topic's name. */
+    CHECK(rv_app_command(&a, "h colour") == 0);
+    CHECK(a.help_kind == RV_HELP_SEARCH);
+    line = panel_line_with(&a, "    display ", &col);
+    CHECK(line >= 0);
+    if (line >= 0) {
+        a.help_cur = line;
+        a.help_col = 0;
+        keys(&a, "\r");
+        CHECK(strcmp(panel_topic(&a), "display") == 0);
+        keys(&a, "\x0f");
+        CHECK(a.help_kind == RV_HELP_SEARCH);
+        CHECK(memmem_ascii(a.help.data, a.help.len, "\"colour\" is in"));
+    }
+
+    /* A reference the panel broke in two.  Prose is filled to the window
+       and the fill breaks at any space, the one inside ":h session"
+       included -- so the line ends in ":h" and the topic is the first word
+       of the next.  It is on the screen and reads as a reference, so it
+       follows as one.  `:h buffers` at eighty columns has exactly this; if
+       a rewording moves the break, the place to look is whichever topic
+       now ends a line that way, not this code. */
+    CHECK(rv_app_command(&a, "h buffers") == 0);
+    line = panel_line_with(&a, "(:h", &col);
+    CHECK(line >= 0);
+    if (line >= 0) {
+        int         len = 0;
+        const char *p = help_line(&a, line, &len);
+
+        CHECK(p && len >= 2 && p[len - 2] == ':' && p[len - 1] == 'h');
+        a.help_cur = line;
+        a.help_col = 0;
+        keys(&a, "\r");
+        CHECK(strcmp(panel_topic(&a), "session") == 0);
+        keys(&a, "\x0f");
+        CHECK(strcmp(panel_topic(&a), "buffers") == 0);
+    }
+
+    /* And a command that merely begins with h is not a reference: the
+       hillshade topic is full of ":hil" and ":hillshade". */
+    {
+        int  i, wrong = 0;
+
+        CHECK(rv_app_command(&a, "h hillshade") == 0);
+        for (i = 0; i < a.help_lines; i++) {
+            int         len = 0;
+            const char *p = help_line(&a, i, &len);
+
+            if (!p || !memmem_ascii(p, (size_t)len, ":hil")) continue;
+            if (memmem_ascii(p, (size_t)len, ":h ")) continue;
+            if (len >= 2 && p[len - 2] == ':' && p[len - 1] == 'h') continue;
+            a.help_cur = i;
+            a.help_col = 0;
+            a.status[0] = 0;
+            keys(&a, "\r");
+            if (strcmp(panel_topic(&a), "hillshade") != 0) wrong++;
+            /* And what it says is that the line points nowhere -- not
+               that "illshade" is not a topic, which is what reading
+               ":hillshade" as ":h illshade" answers.  Staying put was
+               the whole of this check at first, and that mutation
+               survived it. */
+            if (!strstr(a.status, "nothing to follow")) wrong++;
+        }
+        CHECK(wrong == 0);
+        CHECK(strcmp(panel_topic(&a), "hillshade") == 0);
+    }
+
+    /* Closing the panel ends the trail: Ctrl-O in the next one opened
+       must not go somewhere that one never was. */
+    CHECK(rv_app_command(&a, "h tutor") == 0);
+    line = panel_line_with(&a, ":h motion  :h inspect", &col);
+    a.help_cur = line;
+    a.help_col = 0;
+    keys(&a, "\r");
+    CHECK(a.nhelp_trail == 1);
+    keys(&a, "q");
+    CHECK(a.panel == RV_PANEL_NONE);
+    CHECK(a.nhelp_trail == 0);
+
+    /* The trail is eight deep and drops its oldest step, rather than
+       refusing the ninth or writing past the end. */
+    {
+        int k;
+
+        CHECK(rv_app_command(&a, "h tutor") == 0);
+        for (k = 0; k < 11; k++) {
+            /* tutor -> motion and motion -> ... : any line with a
+               reference will do, so take the first one there is. */
+            line = panel_line_with(&a, ":h ", &col);
+            /* Or one the panel wrapped: "(:h" at the end of a line and
+               the topic at the head of the next, which is how `:h
+               buffers` spells its only reference at this width. */
+            if (line < 0) line = panel_line_with(&a, "(:h", &col);
+            if (line < 0) break;
+            a.help_cur = line;
+            a.help_col = col;
+            keys(&a, "\r");
+        }
+        CHECK(k == 11);
+        CHECK(a.nhelp_trail == 8);
+        for (k = 0; k < 8; k++) keys(&a, "\x0f");
+        CHECK(a.nhelp_trail == 0);
+        CHECK(a.panel == RV_PANEL_HELP);
+    }
+
+    rv_app_close(&a);
+    remove(TMPFILE);
+}
+
 /* Every terminal this can be told apart from, in one table.
  *
  * The terminal is the hardest part of this program to get right and the
@@ -20023,6 +20271,7 @@ void rv_tests_interaction(void)
     test_split_matches_a_photographed_terminal();
     test_cell_does_not_divide();
     test_emitted_stream();
+    test_following_a_reference();
     test_late_capability();
     test_modes();
     test_distribution();

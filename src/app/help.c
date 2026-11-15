@@ -389,8 +389,9 @@ static const rv_help_topic TOPICS[] = {
 "question and exits.  From there rv is one stage in a pipeline, and the\n"
 "other stages are whatever programs you already use.  (:h shell)\n"
 "\n"
-"That is all of it.  :h lists the topics, and :h keys is the card to keep\n"
-"open until your hands know it.\n"},
+"That is all of it.  :h lists the topics -- j to a row and Enter opens\n"
+"it, Ctrl-O comes back -- and :h keys is the card to keep open until\n"
+"your hands know it.\n"},
 
 {"keys", 1, "Keys",
 "Every binding, with the rule they follow underneath.\n"
@@ -651,6 +652,8 @@ static const rv_help_topic TOPICS[] = {
 "    h j k l         move; w b by word, 0 ^ $ along the line\n"
 "    g G  H M L      the ends of the text, and of the window\n"
 "    Ctrl-F Ctrl-B   a page; Ctrl-D Ctrl-U half of one\n"
+"    Enter           go to the :h TOPIC the cursor is on, or before\n"
+"    Ctrl-O          and back, to the line you left\n"
 "    v               start selecting; V selects whole lines\n"
 "    y               copy the selection, or this line if there is none\n"
 "    Y               copy this whole line whatever the column\n"
@@ -659,6 +662,13 @@ static const rv_help_topic TOPICS[] = {
 "The copy goes to the system clipboard, and rv says how much went.  Lines\n"
 "are the ones on the screen: text that wrapped is copied wrapped, because\n"
 "a copy of what you read should be what you read.\n"
+"\n"
+"Enter is how the manual is walked rather than read from the top.  A\n"
+"topic ends by naming its neighbours, and in the list :h opens -- or\n"
+"the list of topics a word turned up -- each row is a topic, so the\n"
+"whole way from a word to the paragraph about it is :h stretch, j,\n"
+"Enter.  Ctrl-O retraces up to eight steps, and closing the panel\n"
+"forgets them.\n"
 "\n"
 "The panels are read-only.  Nothing here edits, and none of these keys\n"
 "reaches the dataset behind the panel.\n"
@@ -4107,8 +4117,9 @@ void rv_help_render_index(rv_buf *out, int for_panel)
         rv_buf_printf(out, "    %-14s %s\n", spelled, t[i].title);
     }
     if (for_panel) {
-        rv_buf_printf(out, "\n  q or Escape closes this.  j k scroll, "
-                           "Ctrl-F Ctrl-B page.\n");
+        rv_buf_printf(out, "\n  q or Escape closes this.  j k move, "
+                           "Enter opens the topic on a row,\n"
+                           "  Ctrl-O comes back.\n");
     } else {
         rv_buf_printf(out, "\n  rv --help all prints every topic at once.  "
                            "Inside the viewer, :h\n  opens this list and "

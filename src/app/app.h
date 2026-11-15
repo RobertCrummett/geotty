@@ -400,6 +400,26 @@ typedef struct {
     int  help_sel, help_sel_col;
     int  help_linewise;        /* V rather than v: whole lines            */
 
+    /* Where Enter was pressed, so Ctrl-O can go back there.
+     *
+       A manual whose topics end in "See also  :h motion  :h count" and
+       gives no way to go to one is a manual that is read from the top or
+       not at all.  Enter follows the reference under the cursor; this is
+       the way back, to the same line, which is what makes following one
+       cheap enough to do on a guess.  What is kept is what the panel was
+       showing and where the cursor stood -- the text is rendered again,
+       because the window may have changed width in between.
+     *
+       Eight deep.  A trail longer than that is not being retraced, and
+       the oldest step is the one dropped. */
+    struct {
+        int         kind;
+        const void *which;
+        char        find[32];
+        int         cur, col, top;
+    } help_trail[8];
+    int  nhelp_trail;
+
     /* Every status message, kept.  The status line shows one at a time and
        loses it on the next keystroke; a message you did not read is the one
        you most needed.  `nmsg` counts everything ever written, so the ring is

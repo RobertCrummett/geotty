@@ -5953,7 +5953,11 @@ static void dispatch_event(rv_app *a, const rv_input_event *ev)
             a->count = 0; a->pending_op = 0; a->status[0] = 0;
             break;
         case RV_K_ENTER:
-            if (RV_SELECTING(a)) handle_char(a, '\r', 0);
+            /* In a panel Enter follows the reference under the cursor.
+               Through handle_char, which is where every other panel key
+               arrives: it hands anything to help_key while a panel is up. */
+            if (a->panel)             handle_char(a, RV_K_ENTER, 0);
+            else if (RV_SELECTING(a)) handle_char(a, '\r', 0);
             break;
         default: break;
         }
@@ -6169,6 +6173,143 @@ static void help_yank(rv_app *a)
  * no counts beyond a repeat, no search -- because what this is for is
  * reaching a line and taking it away, and every key that does more is a key
  * that can do something unexpected to the dataset behind the panel. */
+/* The topic a line of the manual points at, if it points at one.
+ *
+ * Two shapes.  Prose says ":h motion", after a space or an opening bracket,
+ * and a line may say it several times -- "(:h marks  :h undo)" -- so the one
+ * taken is the one the cursor is on or before, and failing that the last on
+ * the line: a cursor resting past every reference still means this line.
+ * And the index and the search list say "    tu[tor]   A first lesson", where
+ * the first word is the topic with its abbreviation bracket in it.
+ *
+ * A third shape is made by the panel itself.  Prose is filled to the window,
+ * and the fill breaks at any space -- including the one inside ":h session",
+ * so a line can end in ":h" with the topic at the head of the next.  Found
+ * by the test that walks a chain of references: `:h buffers` at eighty
+ * columns ends a line "not just this one's  (:h" and the chain stopped
+ * there, at a reference that was plainly on the screen.  The word is taken
+ * from the next line, which is where the reader's eye goes for it too.
+ *
+ * Returns 1 and the name, or 0.  The name is not checked here; the caller
+ * resolves it, because "this is not a topic" and "this line names nothing"
+ * are different things to tell somebody. */
+static int help_ref_on(const rv_app *a, int at, int col,
+                       char *out, int outsz)
+{
+    int         len = 0, i, n = 0, found = 0;
+    const char *line = help_line(a, at, &len);
+
+    if (!line) return 0;
+    for (i = 0; i + 1 < len; i++) {
+        const char *w = line;
+        int         wl = len, j, e;
+
+        if (line[i] != ':' || line[i + 1] != 'h') continue;
+        if (i > 0 && line[i - 1] != ' ' && line[i - 1] != '(') continue;
+        if (i + 2 == len) {
+            /* The line ends here, so the word is on the next one. */
+            w = help_line(a, at + 1, &wl);
+            if (!w) continue;
+            j = 0;
+        } else if (line[i + 2] == ' ') {
+            j = i + 3;
+        } else {
+            continue;                   /* :hillshade, :hist, :help */
+        }
+        while (j < wl && w[j] == ' ') j++;
+        e = j;
+        while (e < wl && ((w[e] >= 'a' && w[e] <= 'z') ||
+                          (w[e] >= 'A' && w[e] <= 'Z')))
+            e++;
+        if (e == j || e - j >= outsz) continue;
+        memcpy(out, w + j, (size_t)(e - j));
+        out[e - j] = 0;
+        found = 1;
+        /* On it, or it is the next one.  A word carried over from the
+           line below ends past anything the cursor can be before. */
+        if (w != line || col < e) return 1;
+    }
+    if (found) return 1;
+
+    if (a->help_kind != RV_HELP_INDEX && a->help_kind != RV_HELP_SEARCH)
+        return 0;
+    i = 0;
+    while (i < len && line[i] == ' ') i++;
+    /* A row of either list is indented four; a heading or a sentence is
+       not, and must not be read as a topic called "rv" or "and". */
+    if (i != 4) return 0;
+    for (; i < len && line[i] != ' ' && n < outsz - 1; i++)
+        if (line[i] != '[' && line[i] != ']') out[n++] = line[i];
+    out[n] = 0;
+    return n > 0;
+}
+
+/* Enter: go where this line points.  Ctrl-O: come back. */
+static void help_follow(rv_app *a)
+{
+    char        name[32];
+    int         kind = (int)a->help_kind;
+    int         cur = a->help_cur, col = a->help_col, top = a->help_top;
+    const void *which = a->help_which;
+    char        find[sizeof a->help_find];
+    const char *amb[4];
+    int         namb = 0;
+
+    memcpy(find, a->help_find, sizeof find);
+    if (!help_ref_on(a, a->help_cur, col_on(a, a->help_cur),
+                     name, (int)sizeof name)) {
+        /* Said, because a key that does nothing reads as a key that is
+           broken -- the rule Tab already follows. */
+        status(a, "nothing to follow on this line -- Enter opens a "
+                  ":h TOPIC the cursor is on");
+        return;
+    }
+    /* Only a topic.  open_help falls back to a word search for anything
+       else, which is right for somebody typing and wrong here: a line that
+       names no topic should stay where it is rather than become a list. */
+    if (!rv_help_resolve(name, amb, &namb, 4)) {
+        status(a, "%s is not a topic   (:h for the index)", name);
+        return;
+    }
+    if (open_help(a, name) != 0) return;
+
+    if (a->nhelp_trail == (int)(sizeof a->help_trail /
+                                sizeof a->help_trail[0])) {
+        memmove(&a->help_trail[0], &a->help_trail[1],
+                sizeof a->help_trail - sizeof a->help_trail[0]);
+        a->nhelp_trail--;
+    }
+    a->help_trail[a->nhelp_trail].kind  = kind;
+    a->help_trail[a->nhelp_trail].which = which;
+    memcpy(a->help_trail[a->nhelp_trail].find, find, sizeof find);
+    a->help_trail[a->nhelp_trail].cur = cur;
+    a->help_trail[a->nhelp_trail].col = col;
+    a->help_trail[a->nhelp_trail].top = top;
+    a->nhelp_trail++;
+}
+
+static void help_back(rv_app *a)
+{
+    if (a->nhelp_trail == 0) {
+        status(a, "nowhere to go back to -- Enter on a :h TOPIC goes "
+                  "forward");
+        return;
+    }
+    a->nhelp_trail--;
+    a->help_kind  = a->help_trail[a->nhelp_trail].kind;
+    a->help_which = a->help_trail[a->nhelp_trail].which;
+    memcpy(a->help_find, a->help_trail[a->nhelp_trail].find,
+           sizeof a->help_find);
+    render_help(a);
+    panel_home(a);
+    /* The line it was left on.  Clamped by the caller's `moved` tail, since
+       a window resized in between has wrapped the text differently. */
+    a->help_cur = a->help_trail[a->nhelp_trail].cur;
+    a->help_col = a->help_trail[a->nhelp_trail].col;
+    a->help_top = a->help_trail[a->nhelp_trail].top;
+    a->status[0] = 0;
+}
+
 static void help_key(rv_app *a, int ch, int mods)
 {
     int rows = a->term.rows - 1;
@@ -6189,6 +6330,13 @@ static void help_key(rv_app *a, int ch, int mods)
         else if (ch == 'b') a->help_cur -= page * n;
         else if (ch == 'd') a->help_cur += page * n / 2;
         else if (ch == 'u') a->help_cur -= page * n / 2;
+        else if (ch == 'o') {
+            /* The text has changed under these, so they are taken again. */
+            help_back(a);
+            last_line = a->help_lines > 0 ? a->help_lines - 1 : 0;
+            last_top = a->help_lines - rows;
+            if (last_top < 0) last_top = 0;
+        }
         else { a->count = 0; return; }
         a->count = 0;
         goto moved;
@@ -6208,7 +6356,16 @@ static void help_key(rv_app *a, int ch, int mods)
         } else {
             a->panel = RV_PANEL_NONE;
         }
+        /* A trail belongs to one reading.  Kept past a close, Ctrl-O in
+           the next panel opened would go somewhere this one never was. */
+        if (!a->panel) a->nhelp_trail = 0;
         break;
+
+    case RV_K_ENTER:
+        help_follow(a);
+        a->count = 0;
+        a->dirty = 1;
+        return;
 
     case 'j': a->help_cur += n; break;
     case 'k': a->help_cur -= n; break;

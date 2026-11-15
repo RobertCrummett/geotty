@@ -107,8 +107,9 @@ a reason for a feature inside rv.
 
 **3. Documentation to Vim's standard.** Every key, command and option with an
 example that is run; a lesson a newcomer can do (`:h tutor`); a manual that
-can be navigated rather than only read. The gap that remains is navigation:
-following a reference and searching inside a panel.
+can be walked rather than only read -- Enter follows the reference under the
+cursor and Ctrl-O comes back. What remains of that gap is searching inside a
+topic; `:h WORD` finds the topic and nothing finds the line.
 
 **4. Reach every kind of spatial data through other programs first.** A
 format rv does not read is one converter and a pipe away, and the manual
@@ -134,7 +135,7 @@ Every change must leave the checks green and the documentation true. A
 removal that quietly drops behaviour is a bug, not a simplification: say
 what went, in the commit, with the measurement that justified it.
 
-`app/` remains larger than anybody wants -- 17,332 lines -- and "meaningfully
+`app/` remains larger than anybody wants -- 17,532 lines -- and "meaningfully
 smaller" has to be earned by deletion rather than by splitting: a
 `command.c` split was measured at 44 names across the seam.
 
@@ -149,25 +150,27 @@ the day and this file is the rules.
 
 Counted with `cat $(git ls-files DIR) | wc -l` in bash.
 
-    src        40,660 lines in 78 files     tests     34,809
-    docs        9,317 lines in 11 files     tools     15,144
+    src        40,860 lines in 78 files     tests     35,058
+    docs       10,199 lines in 12 files     tools     15,242
 
-    app/       17,332   data/     8,741   render/   4,245
+    app/       17,532   data/     8,741   render/   4,245
     geo/        3,748   terminal/ 2,384   util/     1,878
     platform/   1,314   ui/         360
 
 Re-measure rather than difference against anything in `docs/HISTORY.md`.
-Against `7dc1ca1`, `src` is up 606 lines net and `app/` 352 of them: 304 in
-`help.c`, nearly all of it two manual topics, and 64 in `draw.c` for three
-answers. `platform/` is up 166, which is standard input.
+Against `7dc1ca1`, `src` is up 806 lines net and `app/` 552 of them: 299 in
+`help.c`, nearly all of it two manual topics; 177 in `app.c` and `app.h`,
+which is following a reference in the manual; and 76 in `draw.c` for three
+answers. `platform/` is up 166, which is standard input. `docs` is larger
+by `HISTORY.md`, which is this file's old middle and not new writing.
 
 ### What passes
 
-    build\tests.exe                492,614 checks, 0 failures
+    build\tests.exe                492,681 checks, 0 failures
     tools\exitcheck.ps1            98 checks
     tools\examplecheck.py          148 examples
     tools\check.ps1                all 25 checks pass
-    tools\mutcheck.py              671 mutations in 115 files
+    tools\mutcheck.py              682 mutations in 116 files
     both compilers                 0 warnings
 
 ### What it reads, and on what
@@ -195,6 +198,11 @@ is the intended route rather than a gap: `:h shell`.
   and `gdalwarp` once each, by hand; the shapes are held by `exitcheck.ps1`.
 - **The terminal table's recalled rows.** Eighteen terminals whose replies
   nobody captured. The table is right about rv and unverified about them.
+- **Following a reference in the manual.** Hours old. Twenty-odd checks
+  and eleven mutations behind it, and two photographs in WezTerm: Enter
+  from the tutor reached `:h limits`, Ctrl-O came back to the line. The
+  panel's footer is drawn text the suite cannot see and was read off a
+  photograph, once.
 - **The clipboard**, still: one observation by hand in August.
 
 ### Known open
@@ -213,9 +221,10 @@ is the intended route rather than a gap: `:h shell`.
 8. A line or polygon layer cannot come down a pipe: `ogr2ogr -f CSV` writes
    points as two columns and everything else as WKT, which rv does not read.
    Those go by way of a shapefile. A WKT column reader would close it.
-9. The help panels cannot follow a `:h TOPIC` reference under the cursor or
-   search within a topic. Vim's help can do both and it is most of why
-   people praise it.
+9. The help panels cannot search within a topic. Following a reference
+   was the other half of this and is done; `/` is not, and the panel's own
+   comment argues against it -- every key that does more is a key that can
+   surprise somebody -- so it wants deciding rather than assuming.
 10. `--print info` is laid out for a person. A program wanting the pixel
     size or the band names still takes a paragraph apart.
 
@@ -557,8 +566,8 @@ The program keeps everything it does today, and:
 - a dataset in any format GDAL or OGR reads can be looked at with one
   pipeline, and the manual shows the pipeline
 - every answer a script needs is one line it can use as an argument
-- the manual can be navigated from inside the viewer: a reference followed,
-  a word searched for
+- the manual can be navigated from inside the viewer: a reference followed
+  (done), and a decision made about searching within a topic
 - every user-visible thing is documented with an example, and a check keeps
   that true
 - the whole of `tools\check.ps1` passes, and each check has been shown to

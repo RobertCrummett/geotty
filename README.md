@@ -479,7 +479,7 @@ the extent, which is what a coordinate pasted from a different survey gets.
 command-line option, with examples, and it scrolls with the same keys the
 viewer uses.
 
-    :h            the index
+    :h            the index -- j to a row, Enter opens it, Ctrl-O comes back
     :h tutor      a first lesson, to do rather than read
     :h motion     one topic -- abbreviations work here too
     :h commands   every command

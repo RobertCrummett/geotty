@@ -2090,15 +2090,27 @@ static void draw_help(rv_app *a, rv_buf *out)
                      "(%d/%d)",
                      a->help_linewise ? "SELECT LINES" : "SELECT",
                      a->help_cur + 1, a->help_lines);
-        else if (a->help_top + rows < a->help_lines)
+        else {
+            /* Enter is named where it goes somewhere: the manual, its
+               index and a word search.  On :info or :stats it has nothing
+               to follow, and a footer that offers a key which then says
+               "nothing to follow" on every line is worse than one that
+               does not mention it.
+             *
+               "hjkl" alone rather than "hjkl moves", because with Enter
+               in it the longer form ran to eighty-one columns at
+               (120/120) and the count is the part that gets clipped. */
+            int manual = a->help_kind == RV_HELP_INDEX ||
+                         a->help_kind == RV_HELP_TOPIC ||
+                         a->help_kind == RV_HELP_SEARCH;
+
             snprintf(foot, sizeof foot,
-                     "  -- more --  hjkl moves, v selects, y copies, "
-                     "q closes  (%d/%d)",
+                     "  %shjkl%s, v selects, y copies, q closes  (%d/%d)",
+                     a->help_top + rows < a->help_lines ? "-- more --  "
+                                                        : "",
+                     manual ? ", Enter follows" : " moves",
                      a->help_cur + 1, a->help_lines);
-        else
-            snprintf(foot, sizeof foot,
-                     "  hjkl moves, v selects, y copies, q closes  (%d/%d)",
-                     a->help_cur + 1, a->help_lines);
+        }
         if (max < 0) max = 0;
         rv_term_move(out, a->term.rows, 1);
         rv_term_put_clipped(out, foot, max);

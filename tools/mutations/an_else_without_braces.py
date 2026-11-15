@@ -24,8 +24,9 @@ SOURCE = 'src/app/help.c'
 MUTATIONS = [
     ('the agent line escaping the else it is indented into',
      '    if (for_panel) {\n'
-     '        rv_buf_printf(out, "\\n  q or Escape closes this.  j k scroll, "\n'
-     '                           "Ctrl-F Ctrl-B page.\\n");\n'
+     '        rv_buf_printf(out, "\\n  q or Escape closes this.  j k move, "\n'
+     '                           "Enter opens the topic on a row,\\n"\n'
+     '                           "  Ctrl-O comes back.\\n");\n'
      '    } else {\n'
      '        rv_buf_printf(out, "\\n  rv --help all prints every topic at once.  "\n'
      '                           "Inside the viewer, :h\\n  opens this list and "\n'
@@ -43,8 +44,9 @@ MUTATIONS = [
      '                           "driving rv, with examples\\n");\n'
      '    }',
      '    if (for_panel)\n'
-     '        rv_buf_printf(out, "\\n  q or Escape closes this.  j k scroll, "\n'
-     '                           "Ctrl-F Ctrl-B page.\\n");\n'
+     '        rv_buf_printf(out, "\\n  q or Escape closes this.  j k move, "\n'
+     '                           "Enter opens the topic on a row,\\n"\n'
+     '                           "  Ctrl-O comes back.\\n");\n'
      '    else\n'
      '        rv_buf_printf(out, "\\n  rv --help all prints every topic at once.  "\n'
      '                           "Inside the viewer, :h\\n  opens this list and "\n'

@@ -2993,6 +2993,22 @@ and "1 of 2" in the title, which reads as `:!` not working. It was the
 command line: `+!build\rv.exe\ %` through `cmd /c` opened a file called `%`.
 The harness, not the program -- the eighth entry in that list.
 
+**Following a reference.** `build\rv.exe --cmd "h tutor" data\survey.rvr`
+with `7j` and Enter posted: the panel showed *What rv does not do*, which is
+the `(:h limits)` on the tutor's eighth line. The same again with Ctrl-O
+posted after it: the tutor, with the cursor on that eighth line and the footer
+reading `(8/120)`. So both keys arrive through a real terminal as the codes
+the panel looks for, which the suite cannot show -- it hands the parser bytes.
+
+The footer is the one piece of this the suite cannot see at all: `draw_frame`
+empties its buffer when it flushes, so a test has nothing to read. Two more
+photographs, cropped to the last rows: the manual says `-- more --  hjkl,
+Enter follows, v selects, y copies, q closes  (1/120)` and `:info` says `hjkl
+moves, v selects, y copies, q closes  (1/11)`. Read once, by eye. A test that
+could see drawn text would need the footer composed somewhere a test can call,
+which is one more name across the seam in `app/internal.h`, and that was not
+judged worth it for a line of advice.
+
 ### Which shell passes what
 
 Measured with `gdal_translate ... /vsistdout/ | rv --print crs -`:
