@@ -24,6 +24,7 @@ import io
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -60,12 +61,47 @@ DATA = {
     # to look covered: what this proves is that three of one file open,
     # not that three bands compose.
     "ternary.tif": "data/survey.rvr",
+    # :h imagery.  Three band files stand in as the ternary three do, and
+    # for the same reason.  photo.tif is the one example here that needs a
+    # particular kind of file -- three bands in one -- and no stand-in made
+    # by mkdata has more than one, so it is written below, by this tool.
+    "red.tif":    "data/survey.rvr",
+    "green.tif":  "data/small.rvr",
+    "blue.tif":   "data/xy.rvr",
+    "nir.tif":    "data/survey.rvr",
+    "photo.tif":  "data/photo3.tif",
     # Vector examples stand in for a real vector file, not for a raster: a
     # shapefile substituted by a grid would run the command line and prove
     # nothing about the reader the example is there to demonstrate.
     "flight.shp": "data/flight.shp",
     "survey.csv": "data/survey.csv",
 }
+def write_photo(path, w=64, h=48):
+    """A three-band byte TIFF: uncompressed, one strip, a gradient."""
+    px = bytearray()
+    for y in range(h):
+        for x in range(w):
+            px += bytes((x * 255 // (w - 1), y * 255 // (h - 1), 90))
+    tags = [(256, 4, 1, w), (257, 4, 1, h), (258, 3, 3, None),
+            (259, 3, 1, 1), (262, 3, 1, 2), (273, 4, 1, None),
+            (277, 3, 1, 3), (278, 4, 1, h), (279, 4, 1, len(px)),
+            (284, 3, 1, 1)]
+    bits_at = 8 + 2 + 12 * len(tags) + 4
+    strip_at = bits_at + 6
+    out = bytearray(b"II*\x00" + struct.pack("<I", 8))
+    out += struct.pack("<H", len(tags))
+    for tag, typ, count, value in tags:
+        if tag == 258:
+            value = bits_at
+        if tag == 273:
+            value = strip_at
+        out += struct.pack("<HHII", tag, typ, count, value)
+    out += struct.pack("<I", 0) + struct.pack("<HHH", 8, 8, 8) + px
+    with open(path, "wb") as f:
+        f.write(out)
+
+
+write_photo("data/photo3.tif")
 for want in ("data/survey.rvr", "data/small.rvr", "data/xy.rvr",
              "data/flight.shp", "data/survey.csv"):
     if not os.path.exists(want):

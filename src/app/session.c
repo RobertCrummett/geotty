@@ -173,7 +173,9 @@ void rv_session_text(rv_app *a, rv_buf *out)
        draw order needs no line of its own: the open lines are the ds[]
        order, which is the stack. */
     if (a->stack)      rv_buf_printf(out, "layers on\n");
-    else if (a->ternary) rv_buf_printf(out, "ternary on\n");
+    else if (a->ternary)
+        rv_buf_printf(out, a->ternary == RV_COMPOSE_RGB ? "rgb on\n"
+                                                        : "ternary on\n");
     else if (a->diff) {
         rv_buf_printf(out, "diff on\n");
         rv_buf_printf(out, "range %.17g %.17g\n", a->vmin, a->vmax);

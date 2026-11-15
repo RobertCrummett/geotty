@@ -41,6 +41,9 @@ typedef struct {
     uint8_t nodata_rgb[3];
     uint8_t loading_rgb[3]; /* nothing available at any level yet         */
     int     invert;
+    /* A three-channel composite in plain red, green and blue rather than
+       the ternary basis.  See rv_render_ternary. */
+    int     primaries;
     /* How the range is spread over the ramp: RV_CMAP_SIZE entries mapping
        the linear position of a value to the ramp entry it takes, or NULL
        for linear, which is the same thing as the identity and cheaper.

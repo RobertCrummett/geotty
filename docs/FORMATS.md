@@ -255,6 +255,7 @@ gigabytes, and the pixels belong to the tile cache.
 | `GeoKeyDirectory` | 34735 | CRS |
 | `GeoDoubleParams` | 34736 | CRS |
 | `GeoAsciiParams` | 34737 | CRS |
+| `GDAL_METADATA` | 42112 | a band's scale and offset, and nothing else in it |
 | `GDAL_NODATA` | 42113 | nodata value |
 
 `PhotometricInterpretation` (262) is recognized by the container and never
@@ -342,6 +343,33 @@ The derived level dimensions are what the renderer uses to address levels, so
 after the chain is built it is checked against them once more and truncated
 where it stops matching. A pyramid that disagrees with the derivation would be
 sampled at the wrong place, which draws a plausible picture of the wrong data.
+
+Matching is to within one sample, short. rv derives an odd dimension's half
+rounding up; GDAL's COG driver writes it rounding down, and a 2024 NAIP
+photograph written that way kept two of its six levels under an exact match
+and took 24 seconds to draw whole instead of half of one. The column such a
+level lacks reads as missing. A level one sample *longer* than derived is
+still refused. `docs/IMAGERY.md` has the measurement.
+
+### Scale and offset
+
+A stored number is not always the value: satellite bands keep reflectance as
+a sixteen-bit count, and anything `gdal_translate` makes from packed netCDF or
+HDF is the same. GDAL records what a count means in tag 42112, as
+
+    <Item name="SCALE" sample="0" role="scale">0.0001</Item>
+    <Item name="OFFSET" sample="0" role="offset">-0.1</Item>
+
+and rv applies it, band by band, so the readout, the range and the color
+scale are in the file's own units. `I` says that it has. The `role` is what
+is matched; a scale of zero, or one that is not a number, is ignored.
+
+Nodata is compared with the *stored* number, before scaling, because that is
+what it is written in.
+
+Sentinel-2 and Landsat do not carry the pair in the file -- it is in the
+catalog entry -- so their bands read as counts until `gdal_translate
+-a_scale -a_offset` writes it in.
 
 Without overviews a zoomed-out view has to read full-resolution data. That is
 measurable rather than theoretical: 149 ms against 3.8 ms on one survey.

@@ -46,6 +46,12 @@
    end happened to be at. */
 #define RV_HELP_EOL 1000000
 
+/* What rv_app.ternary holds.  One field and not two flags, because the two
+   composites are the same three channels through different colors and can
+   no more both be on than a swipe and a difference can. */
+#define RV_COMPOSE_TERNARY 1      /* Kovesi's basis: three unrelated counts */
+#define RV_COMPOSE_RGB     2      /* the primaries: three bands of light    */
+
 /* How many status messages are kept for :messages.  A screenful and a bit --
    enough to see what went past while you were looking at the picture, and
    small enough to be a fixed array. */
@@ -92,6 +98,7 @@ typedef struct {
     int         swipe;            /* start with the swipe on */
     int         diff;             /* start showing the difference */
     int         ternary;          /* start with the three-channel composite */
+    int         rgb;              /* the same, in red, green and blue       */
     int         hillshade;        /* start with the shaded relief on */
     double      zoom;             /* raster pixels per screen pixel; 0 = fit */
     int         have_goto_ll;

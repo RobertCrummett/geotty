@@ -65,6 +65,7 @@ enum {
     RV_TIFF_GeoKeyDirectory           = 34735,
     RV_TIFF_GeoDoubleParams           = 34736,
     RV_TIFF_GeoAsciiParams            = 34737,
+    RV_TIFF_GdalMetadata              = 42112,
     RV_TIFF_GdalNodata                = 42113
 };
 

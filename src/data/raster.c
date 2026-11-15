@@ -120,6 +120,12 @@ void rv_raster_close(rv_raster *r)
 int rv_raster_is_nodata(const rv_raster *r, float v)
 {
     if (isnan(v)) return 1;
+    /* A scaled sample is no longer in the units the nodata value is in, and
+       the reader that scaled it made this test first.  Asking again here
+       would call a real value missing wherever it happened to land on the
+       number: Sentinel-2 stores nodata as 0 and offsets by -0.1, so a
+       stored 1000 is a reflectance of exactly 0. */
+    if (r->scaled) return 0;
     return r->has_nodata && v == (float)r->nodata;
 }
 

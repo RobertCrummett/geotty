@@ -662,6 +662,14 @@ void rv_render_ternary(rv_image *img, const rv_ternary_channel ch[3],
             if (f < 0) f = 0;
             if (f > 1) f = 1;
             k = (int)(f * (RV_CMAP_SIZE - 1) + 0.5);
+            /* The primaries, for a picture that is meant to look like the
+               ground: three bands of a camera or a satellite are red, green
+               and blue light, and drawing them through a basis balanced for
+               three unrelated counts would tint a photograph.  The argument
+               for the basis is about which channel *appears* to dominate,
+               and in a photograph the eye's unequal sensitivity is already
+               in the data -- it is what the bands were chosen to match. */
+            if (o->primaries) { sum[c] += k * 255 / (RV_CMAP_SIZE - 1); continue; }
             for (j = 0; j < 3; j++) sum[j] += basis[c]->rgb[k][j];
         }
         img->have[i] = !missing;

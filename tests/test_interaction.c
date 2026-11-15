@@ -3449,6 +3449,177 @@ static void test_a_composite_says_what_it_took_away(void)
    Bands 1, 2, 1 rather than 1, 2, 3, because the fixture has two.  That is
    enough: the third channel repeating the first is what a shared raster
    would produce for the *second*, so the two cases stay distinguishable. */
+/* Three bands of light, drawn as red, green and blue.
+ *
+ * A satellite's true-color product and an aerial photograph are three bands
+ * of one file, and :ternary was the only thing that composed three channels
+ * -- through a basis balanced for three unrelated counts, which tints a
+ * photograph, and only after the file had been opened three times by hand.
+ * :rgb is the same composite in the primaries, and with one three-band file
+ * open it does the opening.
+ *
+ * The fixture is a picture whose answer is known pixel by pixel: red is
+ * 255 on the left half and 0 on the right, green is 100 everywhere, blue is
+ * 40.  Bytes are taken at 0 to 255 rather than stretched to what each band
+ * holds, and blue is the check on that: stretched to its own extremes a
+ * constant band has no range at all. */
+static void test_rgb(void)
+{
+    enum { W = 32, H = 32 };
+    static unsigned char px[W * H * 3];
+    rv_app        a;
+    rv_app_config cfg;
+    char          err[256] = {0};
+    rv_buf        txt;
+    int           x, y, i;
+    long          left = 0, right = 0, off = 0, covered = 0;
+
+    rv_test_group("three bands as red, green and blue");
+
+    for (y = 0; y < H; y++)
+        for (x = 0; x < W; x++) {
+            px[(y * W + x) * 3 + 0] = x < W / 2 ? 255 : 0;
+            px[(y * W + x) * 3 + 1] = 100;
+            px[(y * W + x) * 3 + 2] = 40;
+        }
+    if (fixture_plain_tiff(TMPTIF, W, H, 3, 8, px, NULL, NULL) != 0) {
+        CHECK(0);
+        return;
+    }
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.path = TMPTIF;
+    cfg.gfx_name = "ansi";
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+        printf("  open failed: %s\n", err);
+        CHECK(0);
+        remove(TMPTIF);
+        return;
+    }
+    CHECK(a.nds == 1);
+    CHECK(a.raster->nbands == 3);
+
+    CHECK(rv_app_command(&a, "rgb on") == 0);
+    CHECK(a.ternary == RV_COMPOSE_RGB);
+    /* The one file is three datasets now, a band each, in order. */
+    CHECK(a.nds == 3);
+    if (a.nds == 3) {
+        for (i = 0; i < 3; i++) {
+            CHECK(a.ds[i].raster->band == i);
+            CHECK(a.ds[i].vmin == 0.0 && a.ds[i].vmax == 255.0);
+        }
+        CHECK(a.cur == 0);
+    }
+    if (!strstr(a.status, "bands 1, 2 and 3"))
+        printf("  said: %s\n", a.status);
+    CHECK(strstr(a.status, "bands 1, 2 and 3") != NULL);
+
+    rv_app_render(&a);
+    for (i = 0; i < a.img.w * a.img.h; i++) {
+        const uint8_t *q = a.img.rgb + (size_t)i * 3;
+
+        if (!a.img.have[i]) continue;
+        covered++;
+        if (q[0] == 255 && q[1] == 100 && q[2] == 40) left++;
+        else if (q[0] == 0 && q[1] == 100 && q[2] == 40) right++;
+        else off++;
+    }
+    /* Both halves are there, in the file's own colors, and nothing else
+       is: no pixel a blend of the two and none through another ramp. */
+    CHECK(covered > 0);
+    CHECK(left > covered / 4);
+    CHECK(right > covered / 4);
+    if (off) printf("  %ld of %ld pixels are neither color\n", off, covered);
+    CHECK(off == 0);
+
+    /* What the status line calls it, what a script is told, and what a
+       session keeps. */
+    {
+        char line[512];
+
+        a.status[0] = 0;
+        status_text(&a, line, (int)sizeof line, 1, 0);
+        CHECK(strstr(line, "rgb  [0,255]") != NULL);
+        CHECK(strstr(line, "ternary") == NULL);
+    }
+    memset(&txt, 0, sizeof txt);
+    CHECK(rv_app_print(&a, "stats", &txt) == 0);
+    CHECK(memmem_ascii(txt.data, txt.len, "rgb -- 1 red"));
+    rv_buf_free(&txt);
+    memset(&txt, 0, sizeof txt);
+    rv_session_text(&a, &txt);
+    CHECK(memmem_ascii(txt.data, txt.len, "rgb on\n"));
+    CHECK(!memmem_ascii(txt.data, txt.len, "ternary on"));
+    rv_buf_free(&txt);
+
+    /* The same three channels through the ternary basis are not this
+       picture -- which is the reason there are two commands. */
+    CHECK(rv_app_command(&a, "ternary on") == 0);
+    CHECK(a.ternary == RV_COMPOSE_TERNARY);
+    rv_app_render(&a);
+    left = 0;
+    for (i = 0; i < a.img.w * a.img.h; i++) {
+        const uint8_t *q = a.img.rgb + (size_t)i * 3;
+
+        if (a.img.have[i] && q[0] == 255 && q[1] == 100 && q[2] == 40)
+            left++;
+    }
+    CHECK(left == 0);
+    memset(&txt, 0, sizeof txt);
+    rv_session_text(&a, &txt);
+    CHECK(memmem_ascii(txt.data, txt.len, "ternary on\n"));
+    rv_buf_free(&txt);
+
+    /* Off, and on again: the three are already open and are not opened
+       a second time. */
+    CHECK(rv_app_command(&a, "ternary off") == 0);
+    CHECK(a.ternary == 0);
+    CHECK(rv_app_command(&a, "rgb") == 0);
+    CHECK(a.ternary == RV_COMPOSE_RGB);
+    CHECK(a.nds == 3);
+    CHECK(rv_app_command(&a, "rgb off") == 0);
+    CHECK(a.ternary == 0);
+    CHECK(strcmp(a.status, "rgb off") == 0);
+    CHECK(rv_app_command(&a, "rgb sideways") == -1);
+    rv_app_close(&a);
+
+    /* The option is the command. */
+    cfg.rgb = 1;
+    if (rv_app_open(&a, &cfg, err, sizeof err) == 0) {
+        CHECK(a.ternary == RV_COMPOSE_RGB);
+        CHECK(a.nds == 3);
+        rv_app_close(&a);
+    } else {
+        printf("  --rgb: %s\n", err);
+        CHECK(0);
+    }
+    cfg.rgb = 0;
+    remove(TMPTIF);
+
+    /* Two bands are not three, and one file with two is refused rather
+       than drawn with a channel invented. */
+    if (fixture_two_band_tiff(TMPTIF) != 0) { CHECK(0); return; }
+    if (rv_app_open(&a, &cfg, err, sizeof err) == 0) {
+        CHECK(rv_app_command(&a, "rgb on") == -1);
+        CHECK(a.ternary == 0);
+        CHECK(a.nds == 1);
+        CHECK(strstr(a.status, "rgb needs three bands") != NULL);
+        rv_app_close(&a);
+    } else {
+        CHECK(0);
+    }
+    cfg.rgb = 1;
+    err[0] = 0;
+    CHECK(rv_app_open(&a, &cfg, err, sizeof err) != 0);
+    CHECK(strstr(err, "--rgb") != NULL);
+    remove(TMPTIF);
+}
+
 /* A difference of nothing says so, rather than quoting a band around zero.
  *
    :diff exists to answer "are these two the same" -- two epochs of a
@@ -20512,6 +20683,7 @@ void rv_tests_interaction(void)
     test_split_matches_a_photographed_terminal();
     test_cell_does_not_divide();
     test_emitted_stream();
+    test_rgb();
     test_following_a_reference();
     test_search_in_a_panel();
     test_late_capability();

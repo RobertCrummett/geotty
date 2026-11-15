@@ -25,4 +25,18 @@
    it. */
 int fixture_two_band_tiff(const char *path);
 
+/* The plainest TIFF there is, for tests about what a file *says* rather
+   than how it is packed: little-endian, one uncompressed strip, `spp`
+   samples to a pixel side by side, 8 or 16 unsigned bits each.  `px` is
+   the strip as it goes on disk.  `meta` is GDAL's metadata tag (42112) and
+   `nodata` its nodata tag (42113), either of them NULL to leave it out --
+   which is the point of the fixture: the scale and offset a satellite band
+   carries live in the first, and no file this suite could already write
+   had one.
+
+   Returns 0, or -1 if the file could not be written. */
+int fixture_plain_tiff(const char *path, int w, int h, int spp, int bits,
+                       const unsigned char *px, const char *meta,
+                       const char *nodata);
+
 #endif

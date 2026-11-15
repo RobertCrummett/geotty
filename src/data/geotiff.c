@@ -37,11 +37,17 @@ typedef struct {
     int comp, predictor, swap;
 } level;
 
+#define GT_SCALED_BANDS 16
+
 typedef struct {
     rv_tiff *t;
     level    lv[RV_MAX_LEVELS];
     int      nlv;
     int      band;            /* which sample of a multi-sample pixel */
+    /* Per band, from GDAL's metadata.  Sixteen, because that is more bands
+       than any product that scales its samples has been seen to carry;
+       a band past the end is read as stored, which :info then says. */
+    double   scale[GT_SCALED_BANDS], offset[GT_SCALED_BANDS];
 } gt_impl;
 
 static void seterr(char *err, int errsz, const char *fmt, ...)
@@ -590,7 +596,35 @@ static int gt_read_tile(rv_raster *r, int lvl, int64_t tx, int64_t ty,
             if (gather_block(im->t, l, im->band, x0, y0,
                              r->tile_w, r->tile_h, bx, by, dst) != 0)
                 return -1;
+
+    /* Nodata first, on the number as stored, then the scale.  The other
+       order compares a reflectance with a count. */
+    if (r->scaled) {
+        float nd = (float)r->nodata;
+
+        for (i = 0; i < n; i++) {
+            float v = dst[i];
+
+            if (v != v) continue;
+            if (r->has_nodata && v == nd) dst[i] = (float)NAN;
+            else dst[i] = (float)((double)v * r->scale + r->offset);
+        }
+    }
     return 0;
+}
+
+/* Which scale the band being shown has. */
+static void band_scaling(rv_raster *r)
+{
+    const gt_impl *im = r->impl;
+
+    r->scale = 1.0;
+    r->offset = 0.0;
+    if (im->band < GT_SCALED_BANDS) {
+        r->scale = im->scale[im->band];
+        r->offset = im->offset[im->band];
+    }
+    r->scaled = r->scale != 1.0 || r->offset != 0.0;
 }
 
 static void gt_close(rv_raster *r)
@@ -618,7 +652,61 @@ static int gt_select_band(rv_raster *r, int band)
 
     if (band < 0 || band >= im->lv[0].spp) return -1;
     im->band = band;
+    band_scaling(r);
     return 0;
+}
+
+/* The scale and offset GDAL keeps in its own tag.
+ *
+ * Tag 42112 is a scrap of XML, and the two items wanted look like
+ *
+ *     <Item name="SCALE" sample="0" role="scale">0.0001</Item>
+ *     <Item name="OFFSET" sample="0" role="offset">-0.1</Item>
+ *
+ * `role` is what GDAL itself goes by and the name is decoration, so the
+ * role is what is matched.  `sample` is the band, from zero.  Not an XML
+ * parser: the tag is written by one program, in one shape, and the two
+ * numbers are found by looking for that shape.  Anything that does not fit
+ * it leaves the band as stored, which is what every file was before this.
+ *
+ * A scale of zero or one that is not a number is refused the same way.
+ * Zero would flatten the band to its offset and say nothing. */
+static void read_scaling(rv_tiff *t, const rv_tiff_dir *d, gt_impl *im)
+{
+    enum { XML_MAX = 1 << 16 };
+    char *xml, *p, *gt;
+    int   i;
+
+    for (i = 0; i < GT_SCALED_BANDS; i++) {
+        im->scale[i] = 1.0;
+        im->offset[i] = 0.0;
+    }
+    xml = malloc(XML_MAX);
+    if (!xml) return;
+    if (rv_tiff_string(t, d, RV_TIFF_GdalMetadata, xml, XML_MAX) != 0) {
+        free(xml);
+        return;
+    }
+    for (p = xml; (p = strstr(p, "<Item")) != NULL; p = gt + 1) {
+        const char *s;
+        char       *end = NULL;
+        int         is_scale, band = 0;
+        double      v;
+
+        gt = strchr(p, '>');
+        if (!gt) break;
+        *gt = 0;
+        is_scale = strstr(p, "role=\"scale\"") != NULL;
+        if (!is_scale && !strstr(p, "role=\"offset\"")) continue;
+        s = strstr(p, "sample=\"");
+        if (s) band = atoi(s + 8);
+        if (band < 0 || band >= GT_SCALED_BANDS) continue;
+        v = strtod(gt + 1, &end);
+        if (end == gt + 1 || !(v - v == 0.0)) continue;
+        if (is_scale) { if (v != 0.0) im->scale[band] = v; }
+        else          im->offset[band] = v;
+    }
+    free(xml);
 }
 
 static const rv_raster_ops GT_OPS = { gt_read_tile, gt_close, gt_select_band,
@@ -885,9 +973,26 @@ rv_raster *rv_geotiff_open(const char *path, char *err, int errsz)
 
     /* The derived dimensions are what the renderer uses to address levels, so
        a file whose overviews disagree with them would be sampled wrongly.
-       Trust the derivation and stop the chain where it stops matching. */
+       Trust the derivation and stop the chain where it stops matching.
+
+       Matching is to within one sample, short.  The derivation rounds an
+       odd dimension up and so did every overview this had met, until a
+       2024 NAIP photograph -- 10070 x 12360, written by GDAL's COG driver --
+       whose levels round *down*: 5035, then 2517 where the derivation says
+       2518.  Exact matching stopped the chain there, two levels of six,
+       and the whole photograph took 24 seconds to draw from the 5035-wide
+       one.  With the rest used it takes under one.
+
+       What the one sample costs: the last column and row of such a level
+       are not in the file and read as missing, which is half a sample of
+       real ground at the far edge; and a level 2517 wide drawn as though
+       it were 2517.5 is misplaced by at most that half sample, at a zoom
+       where one sample is eight or more of the original.  A level that is
+       *longer* than derived is still refused: nothing writes those, and
+       reading past what the renderer will ask for hides nothing useful. */
     for (i = 1; i < r->nlevels; i++) {
-        if (im->lv[i].w != r->lw[i] || im->lv[i].h != r->lh[i]) {
+        if (im->lv[i].w > r->lw[i] || im->lv[i].w < r->lw[i] - 1 ||
+            im->lv[i].h > r->lh[i] || im->lv[i].h < r->lh[i] - 1) {
             r->nlevels = i;
             im->nlv = i;
             rv_raster_derive_levels(r, r->nlevels);
@@ -896,6 +1001,8 @@ rv_raster *rv_geotiff_open(const char *path, char *err, int errsz)
     }
 
     d0 = rv_tiff_dir_at(t, 0);
+    read_scaling(t, d0, im);
+    band_scaling(r);
     read_geo(t, d0, r);
     read_crs(t, d0, r);
     if (rv_tiff_string(t, d0, RV_TIFF_GdalNodata, nodata, sizeof nodata) == 0 &&

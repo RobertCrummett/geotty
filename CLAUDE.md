@@ -165,11 +165,11 @@ by `HISTORY.md`, which is this file's old middle and not new writing.
 
 ### What passes
 
-    build\tests.exe                492,809 checks, 0 failures
+    build\tests.exe                493,114 checks, 0 failures
     tools\exitcheck.ps1            101 checks
-    tools\examplecheck.py          148 examples
+    tools\examplecheck.py          153 examples
     tools\check.ps1                all 25 checks pass
-    tools\mutcheck.py              708 mutations in 122 files
+    tools\mutcheck.py              729 mutations in 128 files
     both compilers                 0 warnings
 
 ### What it reads, and on what
@@ -208,6 +208,13 @@ is the intended route rather than a gap: `:h shell`.
   panel's footer is drawn text the suite cannot see and was read off a
   photograph, once.
 - **The clipboard**, still: one observation by hand in August.
+
+- **Imagery.** Hours old: `:rgb`, a file's scale and offset, overviews
+  that round down. Each was found by downloading a real product and has a
+  fixture test and mutations behind it; the products themselves are in
+  `data\satellite`, which is not in the repository, and
+  `docs/IMAGERY.md` says how to fetch them again. Whether a per-channel
+  stretch is a fair true color was judged by eye, once.
 
 ### Known open
 

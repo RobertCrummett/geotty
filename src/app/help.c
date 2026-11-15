@@ -66,6 +66,8 @@ static const rv_cmd_doc CMDS[] = {
 {"diff",  2, "[on|off]",    "show one dataset minus the next",        ":diff"},
 {"ternary", 1, "[on|off]",  "three datasets as one color image",
                             ":ter on"},
+{"rgb",   3, "[on|off]",    "three bands as red, green and blue",
+                            ":rgb on"},
 {"layers", 2, "[SETTING]",  "every dataset drawn, stacked  (:h layers)",
                             ":la on"},
 {"hillshade", 3, "[on|off|gray]",
@@ -228,6 +230,7 @@ static const rv_opt_doc OPTS[] = {
     { "--swipe",   0 },
     { "--diff",    0 },
     { "--ternary", 0 },
+    { "--rgb",     0 },
     { "--hillshade", 0 },
     { "--cache",   1 },
     { "--workers", 1 },
@@ -1120,6 +1123,63 @@ static const rv_help_topic TOPICS[] = {
 "writing, renaming or deleting a file rv has open.  A viewer that held its\n"
 "own data hostage would be worse than one that missed a change.\n"},
 
+{"imagery", 2, "Satellite and aerial imagery",
+"A satellite scene arrives as one file to a band, and a picture of the\n"
+"ground is three of them at once.\n"
+"\n"
+"    rv --rgb red.tif green.tif blue.tif\n"
+"    :rgb                on or off\n"
+"\n"
+"The first three datasets are drawn as red, green and blue, in the order\n"
+"they were opened.  Press a.  A band of reflectance uses a small part of\n"
+"its range and is nearly black until it is stretched; a stretches each of\n"
+"the three to what is on screen, and tab picks one for [ ] { }, exactly\n"
+"as in a ternary image  (:h ternary).\n"
+"\n"
+"The order is the picture, and any three bands will do.  Near infrared\n"
+"first is the false color that shows vegetation red:\n"
+"\n"
+"    rv --rgb nir.tif red.tif green.tif\n"
+"\n"
+"An aerial photograph, or a scene's ready-made true color, is three\n"
+"bands in one file, and one name is enough:\n"
+"\n"
+"    rv --rgb photo.tif\n"
+"\n"
+"It is opened three times, a band each  (:h datasets).  Bytes are drawn\n"
+"as they are, 0 to 255, and not stretched: somebody already chose those\n"
+"colors.  A fourth band -- near infrared, in most aerial surveys -- is\n"
+"there to be turned to: tab to the dataset, then :band 4.\n"
+"\n"
+"  What the numbers are\n"
+"\n"
+"A band is stored as a count.  When the file says how to read it -- the\n"
+"scale and offset GDAL keeps -- rv shows the value, and I says so:\n"
+"\n"
+"    values are stored x 0.0001 - 0.1, as the file says to read them\n"
+"\n"
+"Sentinel-2 and Landsat publish that pair beside the file rather than in\n"
+"it, so their readouts are counts.  gdal_translate will write it in,\n"
+"and the same goes for anything it makes from netCDF or HDF:\n"
+"\n"
+"    gdal_translate -a_scale 0.0001 -a_offset -0.1 B04.tif red.tif\n"
+"\n"
+"Nodata is tested on the count, before the scale, because that is what\n"
+"the file wrote it in.\n"
+"\n"
+"  What opens, and what is one step away\n"
+"\n"
+"Sentinel-2 and Landsat bands, NAIP photographs and the Copernicus\n"
+"elevation model are GeoTIFF as published and open as they are.  What is\n"
+"not GeoTIFF is one converter away  (:h shell):\n"
+"\n"
+"    gdal_translate -q -of GTiff B04.jp2 /vsistdout/ | rv -\n"
+"\n"
+"JPEG 2000, HDF and netCDF all go that way.  Where each product is,\n"
+"what it measured to and what was tried is in docs/IMAGERY.md.\n"
+"\n"
+"See also  :h ternary  :h datasets  :h formats\n"},
+
 {"ternary", 4, "Ternary radiometric images",
 "A radiometric survey is three counts of the same ground -- potassium,\n"
 "thorium and uranium -- and the question asked of them is which of the\n"
@@ -1141,6 +1201,11 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "    rv ternary.tif ternary.tif ternary.tif\n"
 "    :ds 2 | :band 2      then :ds 3 | :band 3, and :ternary on\n"
+"\n"
+"Three bands that are light rather than counts -- a photograph, a\n"
+"satellite scene -- want :rgb instead, which is this picture in plain\n"
+"red, green and blue and does the opening itself  (:h imagery).\n"
+"\n"
 "The status line says which file has which color, and the readout gives\n"
 "all three values at the probe rather than one of them.\n"
 "\n"
@@ -1985,6 +2050,9 @@ static const rv_help_topic TOPICS[] = {
 "    --diff              start showing the first dataset minus the second\n"
 "    --ternary           start with the first three datasets composed as\n"
 "                        one radiometric image  (:h ternary)\n"
+"    --rgb               start with three bands drawn as red, green and\n"
+"                        blue: one file with three, or the first three\n"
+"                        files  (:h imagery)\n"
 "    --hillshade         start with the surface lit from a low sun\n"
 "                        (:h hillshade)\n"
 "    --cache MB          tile cache budget, default 256, at least 1;\n"

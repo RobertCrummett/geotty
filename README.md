@@ -636,6 +636,7 @@ wrong. `tools\readmecheck.py` holds this list to that one.
     :s[wipe] [on|off|F]       compare two datasets across a line
     :di[ff] [on|off]          one dataset minus the next
     :t[ernary] [on|off]       three datasets as one radiometric image
+    :rgb [on|off]             three bands as red, green and blue
     :hil[lshade] [on|off|gray]  light the surface from a low sun
     :hil az D  :hil alt D     where the light is; :hil z N|auto
 
@@ -668,6 +669,8 @@ wrong. `tools\readmecheck.py` holds this list to that one.
     --swipe           start with two datasets split by a line
     --diff            start showing the first dataset minus the second
     --ternary         compose the first three as one radiometric image
+    --rgb             three bands as red, green and blue: one file with
+                      three, or the first three files
     --hillshade       light the surface from a low sun
     --render FILE.png write one frame and exit; no terminal needed
     --size WxH        pixels for --render (default 1200x800)
@@ -755,6 +758,28 @@ working on.
 A pixel needs a value in all three. Two counts and a hole is not a ternary
 color, so it draws as nodata -- for the same reason a difference against
 nothing is not zero.
+
+## Satellite and aerial imagery
+
+A satellite scene is one file to a band, and a picture of the ground is three
+of them:
+
+    rv --rgb red.tif green.tif blue.tif
+    rv --rgb nir.tif red.tif green.tif
+    rv --rgb photo.tif
+
+The first is true color and the second the false color that shows vegetation
+red; press `a` to stretch the three, which a band of reflectance needs. The
+third is a file that already holds three bands -- an aerial photograph, a
+scene's ready-made true color -- and is drawn as it is.
+
+Sentinel-2 and Landsat bands, NAIP photographs and the Copernicus elevation
+model open as they are published. Where a file carries GDAL's scale and
+offset the readout is the value rather than the stored count, and `I` says so.
+What is not GeoTIFF -- JPEG 2000, HDF, netCDF -- is one `gdal_translate` and
+a pipe away. `:h imagery` has the keys, and
+[`docs/IMAGERY.md`](docs/IMAGERY.md) has where each product is downloaded
+from and what each measured to.
 
 ## Shaded relief
 
@@ -1072,4 +1097,5 @@ is how you tell a drawing problem from a terminal problem in one command.
 - [`docs/SPLITS.md`](docs/SPLITS.md) — what a second pane would cost, and why not yet
 - [`docs/FORMATS.md`](docs/FORMATS.md) — every format it reads, tag by tag, and what it refuses
 - [`docs/FORMAT.md`](docs/FORMAT.md) — the `.rvr` byte layout
+- [`docs/IMAGERY.md`](docs/IMAGERY.md) — satellite and aerial products: where they are, what opened
 - [`docs/TESTING.md`](docs/TESTING.md) — how this is tested, and by hand

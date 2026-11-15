@@ -26,11 +26,22 @@ MUTATIONS = [
     # and a script was told about a difference and a swipe and left to
     # guess at a ternary or a stack.
     ('a ternary and a stack left out of the datasets section',
-     '''    if (a->ternary) rv_buf_printf(out, "    ternary -- 1 red, 2 green, "
-                                       "3 blue\\n");
+     '''    if (a->ternary) rv_buf_printf(out, "    %s -- 1 red, 2 green, "
+                                       "3 blue\\n",
+                                  a->ternary == RV_COMPOSE_RGB ? "rgb"
+                                                               : "ternary");
     if (a->stack)   rv_buf_printf(out, "    stacked -- drawn bottom to "
                                        "top\\n");''',
      ''),
+
+    # The two composites are one field, and a script asking what it is
+    # looking at has to be told which.
+    ('an rgb picture reported as a ternary one',
+     '''                                  a->ternary == RV_COMPOSE_RGB ? "rgb"
+                                                               : "ternary");
+    if (a->stack)''',
+     '''                                  "ternary");
+    if (a->stack)'''),
 
     # `layers hide` takes a dataset out of the picture and leaves it open,
     # so a list of names alone says it is being drawn when it is not.

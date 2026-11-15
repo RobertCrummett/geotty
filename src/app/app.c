@@ -1524,6 +1524,41 @@ static int on_off(rv_app *a, const char *rest, int now)
     return -1;
 }
 
+/* The first three bands of the one file open, as three datasets.
+ *
+ * Opened again rather than read three ways from one: a band belongs to its
+ * dataset (:h datasets), each has its own cache and its own color range, and
+ * everything that composes three channels already knows how to be handed
+ * three datasets.  The cost is two more sets of headers.
+ *
+ * A file of bytes is taken at 0 to 255 on every channel, not stretched to
+ * what each band happens to contain.  Bytes in three bands are a picture
+ * somebody already made -- an aerial photograph, a satellite's true-color
+ * product -- and stretching each channel to its own extremes changes its
+ * colors: a scene with no deep blue in it would be given some. */
+static int rgb_from_bands(rv_app *a)
+{
+    char line[sizeof a->raster->path + 8];
+    char path[sizeof a->raster->path];
+    int  i;
+
+    snprintf(path, sizeof path, "%s", a->raster->path);
+    for (i = 1; i < 3; i++) {
+        snprintf(line, sizeof line, "open %s", path);
+        if (rv_app_command(a, line) != 0) return -1;
+        snprintf(line, sizeof line, "band %d", i + 1);
+        if (rv_app_command(a, line) != 0) return -1;
+    }
+    if (rv_app_command(a, "ds 1") != 0) return -1;
+    if (rv_app_command(a, "band 1") != 0) return -1;
+    if (strcmp(a->raster->dtname, "uint8") == 0) {
+        save_dataset(a);
+        for (i = 0; i < 3; i++) { a->ds[i].vmin = 0; a->ds[i].vmax = 255; }
+        load_dataset(a);
+    }
+    return 0;
+}
+
 static const char *drawn_not_sampled(const rv_app *a, const int *ix, int n)
 {
     int i;
@@ -3280,11 +3315,24 @@ static int cmd_picture(rv_app *a, const char *verb, const char *rest)
         a->dirty = 1;
         return 0;
     }
-    if (strcmp(verb, "ternary") == 0) {
-        int want = on_off(a, rest, a->ternary);
+    if (strcmp(verb, "ternary") == 0 || strcmp(verb, "rgb") == 0) {
+        /* One composite, two sets of colors.  :rgb is the same three
+           channels drawn in the primaries, for bands that are light --
+           and it is a verb of its own rather than `:ternary rgb` because
+           the person who wants it has three bands of a satellite scene
+           and has never heard a color picture called a ternary. */
+        int mode = verb[0] == 'r' ? RV_COMPOSE_RGB : RV_COMPOSE_TERNARY;
+        int want = on_off(a, rest, a->ternary == mode);
 
-        if (want < 0) { status(a, "ternary on | off"); return -1; }
-        if (want == a->ternary) return 0;
+        if (want < 0) { status(a, "%s on | off", verb); return -1; }
+        if (want == (a->ternary == mode)) return 0;
+        /* One file holding the picture whole -- an aerial photograph, a
+           satellite's ready-made true color -- is three bands and one
+           dataset.  The manual's answer was to open it three times and
+           turn each copy to its band; this is that, done. */
+        if (want && mode == RV_COMPOSE_RGB && a->nds == 1 &&
+            a->raster->nbands >= 3 && rgb_from_bands(a) != 0)
+            return -1;
         /* Off is parsed before the dataset count is judged: refusing
            "ternary off" for want of three datasets left the flag set with
            no way to clear it.  Three, not two, for on: this is not a
@@ -3294,8 +3342,12 @@ static int cmd_picture(rv_app *a, const char *verb, const char *rest)
         if (want && a->nds < 3) {
             /* "%d open", not "%d are open": with two datasets the longer
                spelling reached 79 columns against the window's 78. */
-            status(a, "a ternary image needs three datasets open -- "
-                      "%d open (rv k.rvr th.rvr u.rvr)", a->nds);
+            if (mode == RV_COMPOSE_RGB)
+                status(a, "rgb needs three bands: one file with three, or "
+                          "three files -- %d open", a->nds);
+            else
+                status(a, "a ternary image needs three datasets open -- "
+                          "%d open (rv k.rvr th.rvr u.rvr)", a->nds);
             return -1;
         }
         if (want) {
@@ -3303,8 +3355,8 @@ static int cmd_picture(rv_app *a, const char *verb, const char *rest)
             const char *v = drawn_not_sampled(a, THREE, 3);
 
             if (v) {
-                status(a, "ternary samples a grid; %s is readings "
-                          "-- try :layers or :swipe", v);
+                status(a, "%s samples a grid; %s is readings "
+                          "-- try :layers or :swipe", verb, v);
                 return -1;
             }
         }
@@ -3315,18 +3367,26 @@ static int cmd_picture(rv_app *a, const char *verb, const char *rest)
                wherever thorium is plentiful.  Saving here is what makes the
                live range of the current dataset part of what is composed. */
             save_dataset(a);
-            a->ternary = 1;
+            a->ternary = mode;
             a->diff = 0;
             a->swipe = 0;
             a->stack = 0;
-            status(a, "ternary: %s red, %s green, %s blue   "
-                      "(a stretches all three, tab picks one)",
-                   a->ds[0].raster->name, a->ds[1].raster->name,
-                   a->ds[2].raster->name);
+            /* The same file three times says nothing by its name. */
+            if (strcmp(a->ds[0].raster->path, a->ds[1].raster->path) == 0 &&
+                strcmp(a->ds[1].raster->path, a->ds[2].raster->path) == 0)
+                status(a, "%s: bands %d, %d and %d of %s as red, green, blue",
+                       verb, a->ds[0].raster->band + 1,
+                       a->ds[1].raster->band + 1, a->ds[2].raster->band + 1,
+                       a->ds[0].raster->name);
+            else
+                status(a, "%s: %s red, %s green, %s blue   "
+                          "(a stretches all three, tab picks one)", verb,
+                       a->ds[0].raster->name, a->ds[1].raster->name,
+                       a->ds[2].raster->name);
         } else {
             a->ternary = 0;
             load_dataset(a);
-            status(a, "ternary off");
+            status(a, "%s off", verb);
         }
         a->dirty = 1;
         return 0;
@@ -6791,6 +6851,8 @@ static int apply_options(rv_app *a, const rv_app_config *cfg,
     if (cfg->diff    && composite_option(a, "diff on",    "--diff",
                                          err, errsz)) return -1;
     if (cfg->ternary && composite_option(a, "ternary on", "--ternary",
+                                         err, errsz)) return -1;
+    if (cfg->rgb     && composite_option(a, "rgb on",     "--rgb",
                                          err, errsz)) return -1;
 
     /* A session's own lines run before any --cmd, so the command line gets

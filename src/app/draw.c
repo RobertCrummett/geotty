@@ -426,8 +426,10 @@ static void stats_datasets(rv_app *a, rv_buf *out)
        pixel on the screen means.  A script asking --print stats what it is
        looking at was told about a difference and a swipe and left to guess
        at a ternary or a stack. */
-    if (a->ternary) rv_buf_printf(out, "    ternary -- 1 red, 2 green, "
-                                       "3 blue\n");
+    if (a->ternary) rv_buf_printf(out, "    %s -- 1 red, 2 green, "
+                                       "3 blue\n",
+                                  a->ternary == RV_COMPOSE_RGB ? "rgb"
+                                                               : "ternary");
     if (a->stack)   rv_buf_printf(out, "    stacked -- drawn bottom to "
                                        "top\n");
     if (a->diff)  rv_buf_printf(out, "    showing the difference\n");
@@ -1636,8 +1638,9 @@ void status_text(rv_app *a, char *out, int outsz, int wait, int cols)
     if (a->ternary && a->nds > 2)
         /* Which channel the contrast keys are working on: three ranges are
            in play and only one of them moves when `a` or `[` is pressed. */
-        field_add(&fs, 5, "ternary  [%.4g,%.4g] on %s", probe->vmin,
-                  probe->vmax, probe->raster->name);
+        field_add(&fs, 5, "%s  [%.4g,%.4g] on %s",
+                  a->ternary == RV_COMPOSE_RGB ? "rgb" : "ternary",
+                  probe->vmin, probe->vmax, probe->raster->name);
     else if (a->diff && a->nds > 1)
         /* A difference is drawn with a borrowed range and a borrowed
            colormap -- symmetric about zero, diverging -- and the file's own
@@ -1849,8 +1852,16 @@ static void info_compose(rv_app *a, rv_buf *out)
     }
     INFO("  read in %dx%d tiles, %d pyramid level%s", r->tile_w, r->tile_h,
          r->nlevels, r->nlevels == 1 ? " (no overviews)" : "s");
-    if (r->has_nodata) INFO("  nodata %g", r->nodata);
+    if (r->has_nodata) INFO("  nodata %g%s", r->nodata,
+                            r->scaled ? ", as stored" : "");
     else               INFO("  no nodata value");
+    /* Said, because the numbers on screen are then not the numbers in the
+       file, and somebody comparing a readout with another program's needs
+       to know which of the two they are looking at. */
+    if (r->scaled)
+        INFO("  values are stored x %g %c %g, as the file says to read them",
+             r->scale, r->offset < 0 ? '-' : '+',
+             r->offset < 0 ? -r->offset : r->offset);
     rv_buf_printf(out, "\n");
 
     /* Two halves: what the file said, and what this program made of it.
@@ -2873,7 +2884,12 @@ static void render_ternary(rv_app *a, const rv_render_opts *base)
         ch[c].vmin = d->vmin;
         ch[c].vmax = d->vmax;
     }
-    rv_render_ternary(&a->img, ch, base);
+    {
+        rv_render_opts o = *base;
+
+        o.primaries = a->ternary == RV_COMPOSE_RGB;
+        rv_render_ternary(&a->img, ch, &o);
+    }
 }
 
 /* Every shown dataset, bottom to top, each through its own colors, each

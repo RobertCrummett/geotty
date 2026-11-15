@@ -60,6 +60,16 @@ struct rv_raster {
     char            dtname[16];
     int             has_nodata;
     double          nodata;
+    /* What the file says a stored number means: value = stored * scale +
+       offset.  Satellite products are the usual case -- reflectance kept as
+       a sixteen-bit count -- and so is anything gdal_translate made from
+       netCDF or HDF, where packing is the rule.  When `scaled` is set the
+       reader has already applied it to every sample it hands over, and has
+       applied the nodata test first, to the stored number, which is the
+       number the nodata value is written in.  These describe the band being
+       shown. */
+    int             scaled;
+    double          scale, offset;
     rv_geotransform gt;
     char            crs[64];
 

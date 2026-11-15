@@ -282,6 +282,8 @@ int main(int argc, char **argv)
             cfg.diff = 1;
         } else if (strcmp(arg, "--ternary") == 0) {
             cfg.ternary = 1;
+        } else if (strcmp(arg, "--rgb") == 0) {
+            cfg.rgb = 1;
         } else if (strcmp(arg, "--hillshade") == 0) {
             cfg.hillshade = 1;
         } else if (strcmp(arg, "--print") == 0 && i + 1 < argc) {

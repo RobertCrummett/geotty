@@ -922,6 +922,304 @@ static int build_image(twriter *w, const img_opts *o)
  * options deliberately: the interactive suite is testing what the band
  * commands do, and a byte order or a compressor it did not ask for would
  * make a failure there look like a reader failure. */
+int fixture_plain_tiff(const char *path, int w, int h, int spp, int bits,
+                       const unsigned char *px, const char *meta,
+                       const char *nodata)
+{
+    /* Header, the directory, then the out-of-line values in the order the
+       tags name them, then the strip. */
+    unsigned char  ifd[2 + 12 * 12 + 4];
+    unsigned char  hdr[8] = { 'I', 'I', 42, 0, 8, 0, 0, 0 };
+    unsigned long  nbytes = (unsigned long)w * h * spp * (bits / 8);
+    unsigned long  mlen = meta ? (unsigned long)strlen(meta) + 1 : 0;
+    unsigned long  nlen = nodata ? (unsigned long)strlen(nodata) + 1 : 0;
+    unsigned long  at = 8 + sizeof ifd;
+    unsigned long  off_bits = at, off_meta, off_nodata, off_strip;
+    unsigned char  bps[16];
+    unsigned char *e = ifd + 2;
+    int            n = 0, i;
+    FILE          *f;
+
+    if (spp > 8) return -1;
+    for (i = 0; i < spp; i++) { bps[2 * i] = (unsigned char)bits; bps[2 * i + 1] = 0; }
+    at += spp > 2 ? (unsigned long)spp * 2 : 0;
+    off_meta = at;   at += mlen > 4 ? mlen : 0;
+    off_nodata = at; at += nlen > 4 ? nlen : 0;
+    off_strip = at;
+
+#define PUT16(p, v) ((p)[0] = (unsigned char)((v) & 255), \
+                     (p)[1] = (unsigned char)(((v) >> 8) & 255))
+#define PUT32(p, v) (PUT16(p, (v) & 0xffff), PUT16((p) + 2, (v) >> 16))
+#define TAG(tag, type, count, value) \
+    (PUT16(e, tag), PUT16(e + 2, type), PUT32(e + 4, (unsigned long)(count)), \
+     PUT32(e + 8, (unsigned long)(value)), e += 12, n++)
+
+    memset(ifd, 0, sizeof ifd);
+    TAG(256, 4, 1, w);
+    TAG(257, 4, 1, h);
+    if (spp > 2) TAG(258, 3, spp, off_bits);
+    else         TAG(258, 3, spp, (unsigned long)bits | ((unsigned long)bits << 16));
+    TAG(259, 3, 1, 1);
+    TAG(262, 3, 1, spp >= 3 ? 2 : 1);
+    TAG(273, 4, 1, off_strip);
+    TAG(277, 3, 1, spp);
+    TAG(278, 4, 1, h);
+    TAG(279, 4, 1, nbytes);
+    TAG(284, 3, 1, 1);
+    if (meta) {
+        if (mlen > 4) TAG(42112, 2, mlen, off_meta);
+        else { TAG(42112, 2, mlen, 0); memcpy(e - 4, meta, mlen); }
+    }
+    if (nodata) {
+        if (nlen > 4) TAG(42113, 2, nlen, off_nodata);
+        else { TAG(42113, 2, nlen, 0); memcpy(e - 4, nodata, nlen); }
+    }
+    PUT16(ifd, n);
+#undef TAG
+#undef PUT32
+#undef PUT16
+
+    f = fopen(path, "wb");
+    if (!f) return -1;
+    fwrite(hdr, 1, sizeof hdr, f);
+    fwrite(ifd, 1, sizeof ifd, f);
+    if (spp > 2) fwrite(bps, 1, (size_t)spp * 2, f);
+    if (mlen > 4) fwrite(meta, 1, mlen, f);
+    if (nlen > 4) fwrite(nodata, 1, nlen, f);
+    fwrite(px, 1, nbytes, f);
+    return fclose(f) == 0 ? 0 : -1;
+}
+
+/* A stored number is not always the value.
+ *
+ * Satellite bands keep reflectance as a sixteen-bit count and say beside it
+ * what the count means -- Sentinel-2 is stored x 0.0001 - 0.1, Landsat
+ * x 0.0000275 - 0.2 -- and gdal_translate writes the same pair into
+ * anything it makes from netCDF or HDF.  GDAL keeps it in tag 42112.  rv
+ * showed the count, so a readout taken beside another program's disagreed
+ * by four orders of magnitude and nothing said why.
+ *
+ * The order is the part to get wrong.  Nodata is written in the stored
+ * units, so it is tested first: Sentinel's nodata is 0 and its offset is
+ * -0.1, which makes a stored 1000 a real reflectance of exactly zero.
+ * Tested after the scale, every such pixel would be a hole. */
+static void test_geotiff_scale_and_offset(void)
+{
+    static const char META[] =
+        "<GDALMetadata>\n"
+        "  <Item name=\"OVR_RESAMPLING_ALG\">AVERAGE</Item>\n"
+        "  <Item name=\"OFFSET\" sample=\"0\" role=\"offset\">-0.1</Item>\n"
+        "  <Item name=\"SCALE\" sample=\"0\" role=\"scale\">0.0001</Item>\n"
+        "  <Item name=\"SCALE\" sample=\"1\" role=\"scale\">2</Item>\n"
+        "</GDALMetadata>\n";
+    /* Four pixels of two bands: a hole, a reflectance of exactly zero, an
+       ordinary value, and one whose second band is the nodata number. */
+    static const unsigned short V[4][2] = {
+        { 0, 5 }, { 1000, 6 }, { 2568, 7 }, { 4000, 0 }
+    };
+    unsigned char px[2 * 2 * 2 * 2];
+    char    err[256] = {0};
+    rv_raster *r;
+    float  *tile;
+    int     i, k;
+
+    rv_test_group("a geotiff's scale and offset");
+
+    for (i = 0; i < 4; i++)
+        for (k = 0; k < 2; k++) {
+            px[(i * 2 + k) * 2]     = (unsigned char)(V[i][k] & 255);
+            px[(i * 2 + k) * 2 + 1] = (unsigned char)(V[i][k] >> 8);
+        }
+
+    CHECK(fixture_plain_tiff(TMP_TIFF, 2, 2, 2, 16, px, META, "0") == 0);
+    r = rv_geotiff_open(TMP_TIFF, err, sizeof err);
+    CHECK(r != NULL);
+    if (!r) { printf("  (%s)\n", err); rv_file_remove(TMP_TIFF); return; }
+    tile = malloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
+
+    CHECK(r->scaled);
+    CHECK_NEAR(r->scale, 0.0001, 0.0);
+    CHECK_NEAR(r->offset, -0.1, 0.0);
+    /* Still what the file wrote, for :info to show. */
+    CHECK(r->has_nodata);
+    CHECK_NEAR(r->nodata, 0.0, 0.0);
+
+    CHECK(rv_raster_read_tile(r, 0, 0, 0, tile) == 0);
+    CHECK(isnan(tile[0]));                              /* stored 0: a hole */
+    CHECK_NEAR(tile[1], 0.0, 1e-7);                     /* stored 1000      */
+    CHECK(!rv_raster_is_nodata(r, tile[1]));            /* and it is data   */
+    CHECK_NEAR(tile[r->tile_w], 0.1568, 1e-6);          /* stored 2568      */
+    CHECK_NEAR(tile[r->tile_w + 1], 0.3, 1e-6);
+
+    /* The second band has a scale of its own and no offset. */
+    CHECK(rv_raster_select_band(r, 1) == 0);
+    CHECK(r->scaled);
+    CHECK_NEAR(r->scale, 2.0, 0.0);
+    CHECK_NEAR(r->offset, 0.0, 0.0);
+    CHECK(rv_raster_read_tile(r, 0, 0, 0, tile) == 0);
+    CHECK_NEAR(tile[0], 10.0, 0.0);
+    CHECK_NEAR(tile[r->tile_w], 14.0, 0.0);
+    CHECK(isnan(tile[r->tile_w + 1]));
+    /* And back: the first band's pair returns with it. */
+    CHECK(rv_raster_select_band(r, 0) == 0);
+    CHECK_NEAR(r->scale, 0.0001, 0.0);
+    r->ops->close(r);
+
+    /* No such tag, and the file is read as it always was -- including a
+       stored value equal to the nodata being a hole. */
+    CHECK(fixture_plain_tiff(TMP_TIFF, 2, 2, 2, 16, px, NULL, "0") == 0);
+    r = rv_geotiff_open(TMP_TIFF, err, sizeof err);
+    CHECK(r != NULL);
+    if (r) {
+        CHECK(!r->scaled);
+        CHECK(rv_raster_read_tile(r, 0, 0, 0, tile) == 0);
+        CHECK(rv_raster_is_nodata(r, tile[0]));
+        CHECK_NEAR(tile[1], 1000.0, 0.0);
+        r->ops->close(r);
+    }
+
+    /* A scale that is not a number, and a scale of zero, are no scale.
+       Zero would flatten the band to its offset and say nothing. */
+    {
+        static const char *const BAD[] = {
+            "<GDALMetadata><Item name=\"SCALE\" sample=\"0\" "
+            "role=\"scale\">soon</Item></GDALMetadata>",
+            "<GDALMetadata><Item name=\"SCALE\" sample=\"0\" "
+            "role=\"scale\">0</Item></GDALMetadata>",
+            "<GDALMetadata><Item name=\"SCALE\" sample=\"99\" "
+            "role=\"scale\">3</Item></GDALMetadata>",
+            "<GDALMetadata><Item name=\"SCALE\" sample=\"0\" "
+            "role=\"scale\"",
+        };
+
+        for (i = 0; i < 4; i++) {
+            CHECK(fixture_plain_tiff(TMP_TIFF, 2, 2, 2, 16, px, BAD[i],
+                                     "0") == 0);
+            r = rv_geotiff_open(TMP_TIFF, err, sizeof err);
+            CHECK(r != NULL);
+            if (!r) continue;
+            CHECK(!r->scaled);
+            CHECK(rv_raster_read_tile(r, 0, 0, 0, tile) == 0);
+            CHECK_NEAR(tile[1], 1000.0, 0.0);
+            r->ops->close(r);
+        }
+    }
+
+    free(tile);
+    rv_file_remove(TMP_TIFF);
+}
+
+/* A second directory on the end of a plain one-band byte TIFF: an overview
+   `w` by `h`, every sample `value`.  The first directory's link is patched
+   to point at it.  Returns 0 or -1. */
+static int append_overview(const char *path, int w, int h, int value)
+{
+    unsigned char  ifd[2 + 12 * 9 + 4];
+    unsigned char *e = ifd + 2;
+    unsigned char  link[4];
+    unsigned char *px;
+    long           end, first_link = 8 + 2 + 12 * 10;
+    int            n = 0;
+    FILE          *f = fopen(path, "r+b");
+
+    if (!f) return -1;
+    fseek(f, 0, SEEK_END);
+    end = ftell(f);
+    if (end & 1) { fputc(0, f); end++; }
+
+#define PUT16(p, v) ((p)[0] = (unsigned char)((v) & 255), \
+                     (p)[1] = (unsigned char)(((v) >> 8) & 255))
+#define PUT32(p, v) (PUT16(p, (v) & 0xffff), PUT16((p) + 2, (v) >> 16))
+#define TAG(tag, type, count, value) \
+    (PUT16(e, tag), PUT16(e + 2, type), PUT32(e + 4, (unsigned long)(count)), \
+     PUT32(e + 8, (unsigned long)(value)), e += 12, n++)
+    memset(ifd, 0, sizeof ifd);
+    TAG(254, 4, 1, 1);
+    TAG(256, 4, 1, w);
+    TAG(257, 4, 1, h);
+    TAG(258, 3, 1, 8);
+    TAG(259, 3, 1, 1);
+    TAG(273, 4, 1, (unsigned long)end + sizeof ifd);
+    TAG(277, 3, 1, 1);
+    TAG(278, 4, 1, h);
+    TAG(279, 4, 1, (unsigned long)w * h);
+    PUT16(ifd, n);
+    PUT32(link, (unsigned long)end);
+#undef TAG
+#undef PUT32
+#undef PUT16
+
+    px = malloc((size_t)w * h);
+    if (!px) { fclose(f); return -1; }
+    memset(px, value, (size_t)w * h);
+    fwrite(ifd, 1, sizeof ifd, f);
+    fwrite(px, 1, (size_t)w * h, f);
+    free(px);
+    fseek(f, first_link, SEEK_SET);
+    fwrite(link, 1, 4, f);
+    return fclose(f) == 0 ? 0 : -1;
+}
+
+/* An overview half the size, whichever way the half was rounded.
+ *
+ * An odd dimension has two halves.  rv derives the larger, 5 -> 3, and so
+ * did every writer it had met; GDAL's COG driver writes the smaller, 5 -> 2,
+ * and a 2024 NAIP photograph written that way kept two of its six levels
+ * here and took 24 seconds to draw whole.  Nothing in this suite had an
+ * overview with an odd parent at all, which is how the rule went untested
+ * in either direction.
+ *
+ * Short by one is used, with the column that is not there read as missing.
+ * Long by one is not: nothing writes it. */
+static void test_geotiff_overview_rounding(void)
+{
+    static const struct { int w, h, levels; const char *why; } CASES[] = {
+        { 3, 3, 2, "rounded up, as rv derives it" },
+        { 2, 2, 2, "rounded down, as a COG has it" },
+        { 3, 2, 2, "one each way" },
+        { 4, 4, 1, "longer than half: not this file's overview" },
+        { 3, 4, 1, "taller than half, and only taller" },
+        { 1, 1, 1, "a quarter: not the next level" },
+    };
+    unsigned char px[25];
+    char   err[256] = {0};
+    size_t i;
+
+    rv_test_group("an overview half the size, rounded either way");
+    memset(px, 7, sizeof px);
+
+    for (i = 0; i < sizeof CASES / sizeof *CASES; i++) {
+        rv_raster *r;
+        float     *tile;
+
+        CHECK(fixture_plain_tiff(TMP_TIFF, 5, 5, 1, 8, px, NULL, NULL) == 0);
+        CHECK(append_overview(TMP_TIFF, CASES[i].w, CASES[i].h, 9) == 0);
+        r = rv_geotiff_open(TMP_TIFF, err, sizeof err);
+        CHECK(r != NULL);
+        if (!r) { printf("  %s: %s\n", CASES[i].why, err); continue; }
+        if (r->nlevels != CASES[i].levels)
+            printf("  %s: %d levels\n", CASES[i].why, r->nlevels);
+        CHECK(r->nlevels == CASES[i].levels);
+        if (r->nlevels == 2) {
+            /* Addressed as the derivation says, whatever the file holds. */
+            CHECK(r->lw[1] == 3 && r->lh[1] == 3);
+            tile = malloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
+            CHECK(rv_raster_read_tile(r, 1, 0, 0, tile) == 0);
+            CHECK(tile[0] == 9.0f);
+            CHECK(tile[r->tile_w + 1] == 9.0f);
+            /* The third column and row: there when the file has them, and
+               missing -- not zero, not a repeat -- when it does not. */
+            if (CASES[i].w == 3) CHECK(tile[2] == 9.0f);
+            else                 CHECK(isnan(tile[2]));
+            if (CASES[i].h == 3) CHECK(tile[2 * r->tile_w] == 9.0f);
+            else                 CHECK(isnan(tile[2 * r->tile_w]));
+            free(tile);
+        }
+        r->ops->close(r);
+    }
+    rv_file_remove(TMP_TIFF);
+}
+
 int fixture_two_band_tiff(const char *path)
 {
     twriter  w;
@@ -1628,4 +1926,6 @@ void rv_tests_tiff(void)
     test_geotiff_refusals();
     test_tiff_hostile_dimensions();
     test_geotiff_damaged();
+    test_geotiff_scale_and_offset();
+    test_geotiff_overview_rounding();
 }
