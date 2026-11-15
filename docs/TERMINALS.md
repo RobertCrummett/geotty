@@ -180,6 +180,94 @@ XTVERSION. The second is better, and the difference matters:
 the guess, and never over an explicit `:colors`.
 
 
+## Terminals nobody here has sat at
+
+Three terminals are supported, which means three have been photographed.
+That is a statement about evidence, and it used to be mistaken for a statement
+about behaviour: what rv would do in a fourth terminal was a matter of reading
+four functions and guessing.
+
+`test_terminal_table` in `tests/test_interaction.c` is that reading written
+down and run. Each row is what a terminal says -- the environment a program
+started in it inherits, its answer to XTVERSION, its device attributes -- and
+the row is replayed through the input parser as bytes. Two decisions are
+asserted: which backend draws, and how many colours it is given. The encoded
+frame is then checked for the protocol the name implies, DCS for Sixel and
+OSC 1337 for iTerm2 images, because a backend's name is a string and the
+introducer on the wire is what a terminal draws or does not.
+
+| terminal | bytes | backend | colours |
+|---|---|---|---|
+| WezTerm on Windows | captured | iterm | true |
+| Windows Terminal | captured | sixel | true |
+| mintty | captured | quadrant | true |
+| the Windows console host | captured | quadrant | true |
+| WezTerm, started from Windows Terminal | captured | iterm | true |
+| Windows Terminal, started from WezTerm | recalled | quadrant | true |
+| xterm | recalled | quadrant | 256 |
+| xterm `-ti vt340` | recalled | sixel | 256 |
+| foot | recalled | sixel | true |
+| kitty | recalled | quadrant | true |
+| Ghostty | recalled | quadrant | true |
+| Alacritty | recalled | quadrant | true |
+| iTerm2 | recalled | sixel | true |
+| iTerm2 with Sixel not claimed | recalled | iterm | true |
+| Konsole | recalled | sixel | true |
+| the VS Code terminal | recalled | quadrant | true |
+| tmux | recalled | quadrant | 256 |
+| tmux inside WezTerm | recalled | quadrant | 256 |
+| tmux built with Sixel | recalled | sixel | 256 |
+| GNU screen | recalled | quadrant | 16 |
+| Apple Terminal | recalled | quadrant | 256 |
+| the Linux console | recalled | quadrant | 16 |
+| PuTTY | recalled | quadrant | 16 |
+| one that answers nothing | -- | quadrant | 16 |
+
+**"Recalled" is the word to read twice.** Those rows are what each terminal's
+documentation and source say it sends, as remembered by whoever wrote the row.
+Nobody captured them and nobody has run rv in any of those terminals. A row
+says what rv does *given* that reply; whether the terminal sends that reply is
+a separate fact, and for eighteen rows it is unverified. When one is captured
+-- `tools/passthru.exe` prints the reply -- the row's bytes are corrected, its
+`seen` column changes from `DOC` to `HERE`, and the test says whether anything
+else has to change. That is the use of having it as a table.
+
+Three things the table cannot say, each a limit rather than an oversight:
+
+- **Whether Sixel is drawn.** "sixel" means rv would send it because the reply
+  claimed it. For the captured rows the claim is ConPTY's and is known to be
+  right about the pipe. For the others it is the terminal's word.
+- **Anything about a terminal reached without ConPTY.** rv runs on Windows
+  only, so every row but the first five describes a terminal at the far end of
+  an ssh connection into a Windows machine, with ConPTY still in the path on
+  this side. What ConPTY does to another terminal's replies on the way back
+  has been measured for three terminals and assumed for the rest.
+- **How any of it looks.** That is what the photographs are for.
+
+Writing the table found two defects, and both would have been silent.
+
+**Sixel was looked for among the parameters that were kept, not the ones that
+were sent.** The CSI parser keeps eight; a device-attributes reply runs to
+thirteen, and everything past the seventh separator overwrites the last slot.
+So attribute 4 was seen in the first seven places or the very last and nowhere
+between. Every reply captured so far lists it second, which is the only reason
+it had never mattered. It is noted as each parameter ends now, and the row
+"Sixel listed ninth" is the one that fails without that.
+
+**`TERM=alacritty` was sixteen colours.** Alacritty does not answer XTVERSION,
+and `COLORTERM` does not cross ssh, so its `TERM` is the only thing left that
+says what it is -- and the rule for a `TERM` that does not mention colour is
+sixteen. A `TERM` that is a terminal's own entry is read as that terminal now:
+`alacritty`, `xterm-kitty`, `xterm-ghostty`, `foot`, `wezterm`, `contour`, and
+anything ending `-direct`, which is terminfo's own suffix for 24-bit colour.
+The VS Code terminal had the same gap one step along: it answers
+`xterm.js(5.3.0)` and was known only by `vscode`, which is its `TERM_PROGRAM`
+and stays behind.
+
+`tools\mutations\every_terminal*.py` breaks each of those and the three
+decisions in `app.c` the table turns on. Eight mutations, eight caught.
+
+
 ## Reproducing all of this
 
     tools/passthru.exe          what survives the pipe, with round-trip times

@@ -87,6 +87,17 @@ static int parse_csi(rv_input *in, rv_input_event *ev, int *produced)
 {
     int i = 2, np = 0, priv = 0;
     int params[8];
+    /* Whether any parameter was 4, wherever it stood.
+     *
+       Eight are kept and a device-attributes reply runs to thirteen --
+       Windows Terminal's is 61;4;6;7;14;21;22;23;24;28;32;42;52 -- with
+       everything past the seventh separator overwriting the last slot.  Sixel
+       is attribute 4 and was looked for among the eight, so it was found
+       only when it stood in the first seven places or the very last.  Every
+       reply measured so far lists it second, which is why nothing had gone
+       wrong; a terminal that lists its attributes in another order would
+       have been drawn in quadrants for claiming Sixel in the ninth place. */
+    int four = 0;
     unsigned char final;
 
     *produced = 0;
@@ -114,10 +125,12 @@ static int parse_csi(rv_input *in, rv_input_event *ev, int *produced)
                 params[np] = params[np] * 10 + (c - '0');
             i++;
         } else if (c == ';' || c == ':') {
+            if (params[np] == 4) four = 1;
             if (np < 7) np++;
             params[np] = -1;
             i++;
         } else if (c >= 0x40 && c <= 0x7e) {
+            if (params[np] == 4) four = 1;
             final = c;
             i++;
             break;
@@ -157,8 +170,7 @@ static int parse_csi(rv_input *in, rv_input_event *ev, int *produced)
         ev->kind = RV_EV_DA;
         /* Attribute 4 is Sixel.  Worth having: this travels as CSI, which
            survives the paths that eat APC and DCS. */
-        for (int k = 0; k < np; k++)
-            if (params[k] == 4) ev->ok = 1;
+        ev->ok = four;
         *produced = 1;
         return i;
     }

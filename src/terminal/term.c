@@ -335,6 +335,9 @@ static int is_truecolor_name(const char *s)
     static const char *NAMES[] = {
         "mintty", "wezterm", "kitty", "foot", "iterm2", "contour",
         "rio", "ghostty", "alacritty", "konsole", "vscode", "hyper",
+        /* What the VS Code terminal answers to XTVERSION: "xterm.js(5.3.0)".
+           The entry above is its TERM_PROGRAM, which does not cross ssh. */
+        "xterm.js",
     };
     size_t i, k;
 
@@ -385,6 +388,30 @@ void rv_term_detect_colors(void)
     if (is_truecolor_name(getenv("TERM_PROGRAM"))) {
         g_depth = RV_COLOR_TRUE;
         return;
+    }
+    /* And a TERM that is itself the name of one.
+     *
+       This is the evidence that is left when everything better is gone:
+       COLORTERM and TERM_PROGRAM do not cross an ssh connection, and
+       Alacritty does not answer XTVERSION, so over ssh "TERM=alacritty" is
+       all there is and the rule below read it as sixteen colours.  TERM
+       does cross, because the far end needs it to find a terminfo entry.
+     *
+       A short list, of names that are a terminal's own entry rather than a
+       claim to be compatible with one -- nothing sets TERM=xterm-kitty
+       except kitty -- and "-direct", which is terminfo's own suffix for an
+       entry with 24-bit colour. */
+    {
+        static const char *OWN[] = { "alacritty", "kitty", "ghostty",
+                                     "foot", "wezterm", "contour",
+                                     "-direct" };
+        size_t i;
+
+        for (i = 0; i < sizeof OWN / sizeof OWN[0]; i++)
+            if (strstr(term, OWN[i])) {
+                g_depth = RV_COLOR_TRUE;
+                return;
+            }
     }
     /* A TERM that names something and does not mention colour: assume the
        sixteen every terminal has had since the 1980s.  Being dull is

@@ -17509,6 +17509,271 @@ static void test_backend_choice(void)
     rv_app_close(&a);
 }
 
+/* Every terminal this can be told apart from, in one table.
+ *
+ * The terminal is the hardest part of this program to get right and the
+ * part with the least under it: three were supported, three were tested,
+ * and what rv would do in a fourth was a matter of reading four functions
+ * and guessing.  This is that reading, written down as rows and run.
+ *
+ * A row is what a terminal *says*: the environment a program started in it
+ * inherits, and the bytes it sends back when asked its name (XTVERSION) and
+ * its device attributes (DA1).  The row is replayed exactly as it would
+ * arrive -- the environment set, the colour depth detected from it, the
+ * replies fed to the input parser as bytes -- and the two decisions that
+ * follow are asserted: which backend draws, and how many colours it is
+ * given.  Nothing here calls auto_backend or names a capability flag; the
+ * bytes go in at the same place a real terminal's do.
+ *
+ * What a row is NOT is evidence about the terminal.  It says what rv does
+ * *given* that reply, and whether the terminal sends that reply is a
+ * separate fact with its own provenance, which is the `seen` column:
+ *
+ *   HERE   the bytes were captured on this project's own machine, with
+ *          tools\passthru.exe, and docs/TESTING.md has the capture
+ *   DOC    the bytes are what the terminal's documentation and source
+ *          say it sends, as its author remembered them: written down, not
+ *          captured, and not checked against a running terminal by anybody
+ *
+ * A DOC row that turns out wrong about its terminal is a wrong row, not a
+ * wrong program -- correct the bytes and see what rv then does.  That is the
+ * use of having it as a table: the question "what happens in foot" has an
+ * answer that can be argued with, and the day somebody captures the real
+ * reply the row changes from DOC to HERE and the test says whether anything
+ * else has to.
+ *
+ * Sixel being drawn is not asserted anywhere, and cannot be from here.
+ * "sixel" in the last column means rv would send Sixel, because the reply
+ * claimed it.  On Windows that reply is ConPTY's (docs/TERMINALS.md), so
+ * for the HERE rows the claim is known to be about the pipe and known to be
+ * right; for the DOC rows it is the terminal's word. */
+static void test_terminal_table(void)
+{
+    enum { HERE, DOC };
+    static const struct {
+        const char *who;
+        int         seen;
+        const char *term, *colorterm, *program;   /* "" is unset          */
+        int         wt_session;
+        const char *name;                         /* XTVERSION, or NULL   */
+        const char *da1;                          /* or NULL: no answer   */
+        const char *backend;
+        int         depth;
+    } T[] = {
+        /* The three this project supports, with the replies it measured.
+           WezTerm bundles an older conpty.dll, which is why the device
+           attributes have no 4 in them though WezTerm implements Sixel. */
+        { "WezTerm on Windows", HERE, "", "", "WezTerm", 0,
+          "\x1bP>|WezTerm 20240203-110809-5046fc22\x1b\\",
+          "\x1b[?61;6;7;22;23;24;28;32;42c", "iterm", RV_COLOR_TRUE },
+        { "Windows Terminal", HERE, "", "", "", 1,
+          NULL, "\x1b[?61;4;6;7;14;21;22;23;24;28;32;42;52c",
+          "sixel", RV_COLOR_TRUE },
+        /* mintty's own name, and the console layer's attributes: the name
+           travels to the terminal and back, the attributes are answered on
+           the way out.  The bytes of the second are conhost's, which is
+           the pipe mintty is behind; what was measured under mintty itself
+           is the outcome, no Sixel. */
+        { "mintty (Git Bash)", HERE, "xterm", "", "mintty", 0,
+          "\x1bP>|mintty 3.7.1\x1b\\",
+          "\x1b[?61;1;6;7;21;22;23;24;28;32;42;52c",
+          "quadrant", RV_COLOR_TRUE },
+        { "the Windows console host", HERE, "", "", "", 0,
+          NULL, "\x1b[?61;1;6;7;21;22;23;24;28;32;42;52c",
+          "quadrant", RV_COLOR_TRUE },
+
+        /* The trap the environment sets, and the reason WT_SESSION is read:
+           Windows Terminal started from a WezTerm shell inherits
+           TERM_PROGRAM=WezTerm and draws nothing for the protocol it
+           names.  An older build without Sixel, so the attributes do not
+           rescue it. */
+        { "Windows Terminal, started from WezTerm", DOC, "", "", "WezTerm", 1,
+          NULL, "\x1b[?61;1;6;7;21;22;23;24;28;32;42;52c",
+          "quadrant", RV_COLOR_TRUE },
+        /* And the same inheritance the other way: a WezTerm that answers
+           is a WezTerm, whatever session variable it was handed. */
+        { "WezTerm, started from Windows Terminal", HERE, "", "", "", 1,
+          "\x1bP>|WezTerm 20240203-110809-5046fc22\x1b\\",
+          "\x1b[?61;6;7;22;23;24;28;32;42c", "iterm", RV_COLOR_TRUE },
+
+        /* Everything below is what arrives at the end of an ssh
+           connection, where COLORTERM and TERM_PROGRAM have not travelled
+           and TERM has.  None of it was captured here. */
+        { "xterm", DOC, "xterm-256color", "", "", 0,
+          "\x1bP>|XTerm(389)\x1b\\",
+          "\x1b[?64;1;2;6;9;15;16;17;18;21;22;28c",
+          "quadrant", RV_COLOR_256 },
+        { "xterm -ti vt340, which has Sixel", DOC, "xterm-256color", "", "", 0,
+          "\x1bP>|XTerm(389)\x1b\\", "\x1b[?63;1;2;4;6;9;15;22c",
+          "sixel", RV_COLOR_256 },
+        { "foot", DOC, "foot", "", "", 0,
+          "\x1bP>|foot(1.16.2)\x1b\\", "\x1b[?62;4;22c",
+          "sixel", RV_COLOR_TRUE },
+        /* kitty's attributes end in an empty parameter, which is a thing a
+           parser has to survive rather than a thing to read. */
+        { "kitty", DOC, "xterm-kitty", "", "", 0,
+          "\x1bP>|kitty(0.32.2)\x1b\\", "\x1b[?62;c",
+          "quadrant", RV_COLOR_TRUE },
+        { "Ghostty", DOC, "xterm-ghostty", "", "", 0,
+          "\x1bP>|ghostty 1.0.1\x1b\\", "\x1b[?62;22c",
+          "quadrant", RV_COLOR_TRUE },
+        /* Alacritty does not answer XTVERSION, so its TERM is the only
+           thing that says it is not a sixteen-colour terminal. */
+        { "Alacritty", DOC, "alacritty", "", "", 0,
+          NULL, "\x1b[?6c", "quadrant", RV_COLOR_TRUE },
+        { "iTerm2", DOC, "xterm-256color", "", "", 0,
+          "\x1bP>|iTerm2 3.5.0\x1b\\", "\x1b[?62;4c",
+          "sixel", RV_COLOR_TRUE },
+        /* The same terminal with Sixel turned off in its settings still
+           draws its own protocol, and the name is how that is known. */
+        { "iTerm2, Sixel not claimed", DOC, "xterm-256color", "", "", 0,
+          "\x1bP>|iTerm2 3.5.0\x1b\\", "\x1b[?62c",
+          "iterm", RV_COLOR_TRUE },
+        { "Konsole", DOC, "xterm-256color", "", "", 0,
+          "\x1bP>|Konsole 23.08.1\x1b\\", "\x1b[?62;1;4c",
+          "sixel", RV_COLOR_TRUE },
+        { "the VS Code terminal", DOC, "xterm-256color", "", "", 0,
+          "\x1bP>|xterm.js(5.3.0)\x1b\\", "\x1b[?1;2c",
+          "quadrant", RV_COLOR_TRUE },
+        { "the VS Code terminal, locally", DOC, "xterm-256color",
+          "truecolor", "vscode", 0,
+          "\x1bP>|xterm.js(5.3.0)\x1b\\", "\x1b[?1;2c",
+          "quadrant", RV_COLOR_TRUE },
+
+        /* tmux is not the terminal it runs in, and says so.  An image
+           protocol addressed to the outer terminal does not pass through
+           it unwrapped, so a tmux inside WezTerm must not be taken for a
+           WezTerm on the strength of an inherited variable -- and its
+           colours are whatever it was configured to pass, which nothing
+           here can ask, so 256 is what its TERM claims and what it gets. */
+        { "tmux", DOC, "tmux-256color", "", "", 0,
+          "\x1bP>|tmux 3.4\x1b\\", "\x1b[?1;2c",
+          "quadrant", RV_COLOR_256 },
+        { "tmux inside WezTerm", DOC, "tmux-256color", "", "WezTerm", 0,
+          "\x1bP>|tmux 3.4\x1b\\", "\x1b[?1;2c",
+          "quadrant", RV_COLOR_256 },
+        { "tmux built with Sixel", DOC, "tmux-256color", "", "", 0,
+          "\x1bP>|tmux 3.4\x1b\\", "\x1b[?1;2;4c",
+          "sixel", RV_COLOR_256 },
+        { "GNU screen", DOC, "screen", "", "", 0,
+          NULL, "\x1b[?1;2c", "quadrant", RV_COLOR_16 },
+
+        /* The floor.  Sixteen colours and characters is what everything
+           has had since the 1980s, and it is what a terminal that says
+           nothing in its favour is given. */
+        { "Apple Terminal", DOC, "xterm-256color", "", "Apple_Terminal", 0,
+          NULL, "\x1b[?1;2c", "quadrant", RV_COLOR_256 },
+        { "the Linux console", DOC, "linux", "", "", 0,
+          NULL, "\x1b[?6c", "quadrant", RV_COLOR_16 },
+        { "PuTTY", DOC, "xterm", "", "", 0,
+          NULL, "\x1b[?6c", "quadrant", RV_COLOR_16 },
+        { "a terminal that answers nothing", DOC, "vt100", "", "", 0,
+          NULL, NULL, "quadrant", RV_COLOR_16 },
+
+        /* Not a terminal anybody has: Sixel claimed in the ninth place.
+           Eight parameters are kept and a reply runs to thirteen, so this
+           is the row that fails if the attribute is looked for among the
+           ones that were kept rather than among the ones that were sent. */
+        { "Sixel listed ninth", DOC, "xterm-256color", "", "", 0,
+          NULL, "\x1b[?65;1;2;3;5;6;7;8;4;9;15c",
+          "sixel", RV_COLOR_256 },
+        /* And the reverse: 14 and 42 have a 4 in them and are not it. */
+        { "attributes with a 4 in them and no Sixel", DOC,
+          "xterm-256color", "", "", 0,
+          NULL, "\x1b[?61;6;7;14;21;22;23;24;28;32;42;44c",
+          "quadrant", RV_COLOR_256 },
+    };
+    rv_app_config cfg;
+    rv_app        a;
+    char          err[256] = {0}, kv[96];
+    size_t        i;
+    int           here = 0;
+
+    rv_test_group("every terminal it can tell apart");
+
+    /* The raster is the one the group before this left, as it is for that
+       group: neither writes it and neither removes it, because the two
+       groups after this one open it too and say "checked nothing" when it
+       is gone -- which is how this was found. */
+    memset(&cfg, 0, sizeof cfg);
+    cfg.path = TMPFILE;
+    cfg.cmap_name = "gray";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+
+    for (i = 0; i < sizeof T / sizeof T[0]; i++) {
+        int ok;
+
+        if (T[i].seen == HERE) here++;
+
+        snprintf(kv, sizeof kv, "TERM=%s", T[i].term);
+        putenv_(kv);
+        snprintf(kv, sizeof kv, "COLORTERM=%s", T[i].colorterm);
+        putenv_(kv);
+        snprintf(kv, sizeof kv, "TERM_PROGRAM=%s", T[i].program);
+        putenv_(kv);
+        putenv_(T[i].wt_session ? "WT_SESSION=1f0e-table" : "WT_SESSION=");
+        /* Detected from the environment first, as main does, and before
+           the terminal has said anything -- so a row whose depth is only
+           right once the name arrives is testing that the name raises it. */
+        rv_term_detect_colors();
+
+        if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); break; }
+        CHECK(a.gfx_explicit == 0);
+        /* Name first and attributes last, which is the order they are
+           asked in and the order a terminal that answers both sends. */
+        if (T[i].name) keys(&a, T[i].name);
+        if (T[i].da1)  keys(&a, T[i].da1);
+
+        ok = strcmp(a.gfx->name, T[i].backend) == 0 &&
+             rv_term_colors() == T[i].depth;
+        if (!ok)
+            printf("  %s: drawing with %s at depth %d, expected %s at %d\n",
+                   T[i].who, a.gfx->name, rv_term_colors(),
+                   T[i].backend, T[i].depth);
+        CHECK(strcmp(a.gfx->name, T[i].backend) == 0);
+        CHECK(rv_term_colors() == T[i].depth);
+        /* It answered, or it did not, and rv knows which: "terminal did
+           not answer" on the status line is said from this. */
+        CHECK(a.caps.answered == (T[i].name || T[i].da1 ? 1 : 0));
+        /* And what is chosen is what is sent.  The name of a backend is
+           a string; the protocol on the wire is the thing a terminal
+           either draws or does not, so the frame is encoded and its
+           introducer looked for: DCS for Sixel, OSC 1337 for iTerm2
+           images, and neither for characters. */
+        {
+            rv_buf out;
+            int    dcs, osc;
+
+            memset(&out, 0, sizeof out);
+            rv_app_render(&a);
+            a.gfx->draw(a.gfx, &out, a.img.rgb, a.img.w, a.img.h);
+            CHECK(out.len > 0);
+            dcs = memmem_ascii(out.data, out.len, "\x1bP") != 0;
+            osc = memmem_ascii(out.data, out.len, "\x1b]1337;") != 0;
+            CHECK(dcs == (strcmp(T[i].backend, "sixel") == 0));
+            CHECK(osc == (strcmp(T[i].backend, "iterm") == 0));
+            rv_buf_free(&out);
+        }
+        rv_app_close(&a);
+    }
+
+    /* The table must keep the rows that were measured.  If somebody trims
+       it to the ones that are convenient, the three supported terminals
+       are the ones it can least afford to lose. */
+    CHECK(here >= 5);
+    CHECK(sizeof T / sizeof T[0] >= 24);
+
+    putenv_("TERM=");
+    putenv_("COLORTERM=");
+    putenv_("TERM_PROGRAM=");
+    putenv_("WT_SESSION=");
+    rv_term_detect_colors();
+    CHECK(rv_term_colors() == RV_COLOR_TRUE);
+}
+
 /* A backend that cannot draw here should say so.
  *
  * The automatic choice always picks one that works, so this is only ever
@@ -19766,6 +20031,7 @@ void rv_tests_interaction(void)
     test_stated_zoom_survives_the_cell();
     test_session_writes_fit_as_fit();
     test_backend_choice();
+    test_terminal_table();
     test_live_panels();
     test_stats_without_a_terminal();
     test_stats_says_who_answered();
