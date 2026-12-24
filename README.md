@@ -144,7 +144,7 @@ was thought at the time: [`ROADMAP`](docs/ROADMAP.md),
     .\build.ps1 -Test                 build and run the unit tests
     .\tools\check.ps1                 every other check; needs mkdata, Python
 
-`CLAUDE.md` holds the project's rules, for people and for coding agents alike.
+`AGENTS.md` holds the project's rules, for people and for coding agents alike.
 Bug reports are welcome, most of all for a file that
 opens wrongly or a terminal that draws wrongly: `:log geotty.log` records what a
 report needs. A new feature has to argue its way in.

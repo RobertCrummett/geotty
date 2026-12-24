@@ -4,7 +4,7 @@
 > kept as a record rather than kept current. Points, lines and stacked layers
 > arrived although it says they would not; the source is four times the size
 > it quotes; the Kitty backend is gone. What is open now is listed in
-> `CLAUDE.md`, and what geotty does is in [`GUIDE.md`](GUIDE.md).
+> `AGENTS.md`, and what geotty does is in [`GUIDE.md`](GUIDE.md).
 
 `ARCHITECTURE.md` describes what exists. This describes what we are building
 toward, what we have learned that changed the plan, and what is next.
@@ -535,7 +535,7 @@ is currently readable, and the frame it sits inside costs 35 ms to write to
 WezTerm anyway.
 
 What remains in Phase D is **splits** -- two independently navigable panes,
-where the view becomes per-pane. `CLAUDE.md` requires writing down what breaks
+where the view becomes per-pane. `AGENTS.md` requires writing down what breaks
 before building it, and that is now
 [`docs/SPLITS.md`](SPLITS.md). Its conclusion is **not yet**: the cost is
 concentrated in unwinding the working set that keeps the current dataset's
@@ -550,7 +550,7 @@ independently.
 
 ## The first objective is met
 
-Everything `CLAUDE.md` lists under "Definition of Done" now works, so the
+Everything `AGENTS.md` lists under "Definition of Done" now works, so the
 architecture was evaluated before going further, as that document asks.
 [`REVIEW.md`](REVIEW.md) is the evaluation: what the shape of the code says,
 the four defects reading it turned up, what will break when a second pane

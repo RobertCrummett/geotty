@@ -1,11 +1,11 @@
 # History: where things stood, entry by entry
 
-These are the dated entries that used to sit in `CLAUDE.md` under *Where
+These are the dated entries that used to sit in `AGENTS.md` under *Where
 things stand*, moved here whole on 15 November 2026 and not edited. They are
 evidence, in the way `REVIEW.md` is: an entry corrected to stay true stops
 being a record of what was believed on the day it was written.
 
-They were moved because of what they did to the file they were in. `CLAUDE.md`
+They were moved because of what they did to the file they were in. `AGENTS.md`
 is the project's rules, read at the start of every session, and seven hundred
 of its eleven hundred lines were a changelog -- one that was already wrong
 about the tree it described. It said `gdal_translate` was not on this
@@ -14,7 +14,7 @@ not be fuzzed. A rules file that contradicts the repository teaches a reader
 to discount it, and the rules are the part that must not be discounted.
 
 The newest entry is first. Numbers in an entry were true at the commit it
-names and are not re-measured here; `CLAUDE.md` holds the current ones.
+names and are not re-measured here; `AGENTS.md` holds the current ones.
 
 ### 7 September 2026, later — four commits, and three of them about instruments
 

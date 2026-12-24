@@ -1795,7 +1795,7 @@ reading, which does not scale.
 twenty-fourth. Two things about it are deliberate. It refuses to give a
 verdict when it parses fewer than 150 exported functions, because a broken
 pattern and a tidy tree produce the same tidy output. And it strips comments
-and ignores prose: `gty_proj_set_oblique` is named in `CLAUDE.md`, and **the
+and ignores prose: `gty_proj_set_oblique` is named in `AGENTS.md`, and **the
 first version of this check counted that mention as a caller and reported the
 tree clean** — a name surviving only in a sentence about it is dead code with
 an obituary, not a caller.

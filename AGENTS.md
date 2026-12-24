@@ -1,4 +1,4 @@
-# CLAUDE.md — geotty
+# AGENTS.md — geotty
 
 ## What this is
 

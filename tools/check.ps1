@@ -390,7 +390,7 @@ Step "every --print value is in all three lists" {
 }
 
 # The first rule of this project is a list: the only things geotty may write.
-# It is stated in CLAUDE.md, in `:h limits` and in the README, and for two
+# It is stated in AGENTS.md, in `:h limits` and in the README, and for two
 # months the three disagreed -- the clipboard was added, deliberately, as
 # the fourth, and the manual went on saying "Three things are written" and
 # the command-line topic "a picture and a log, and nothing else".  A rule
@@ -448,7 +448,7 @@ Step "what geotty writes is what the manual says it writes" {
     # Three files and the clipboard make four, and the documents say four.
     $said = @{
         "the manual (:h limits)" = ((Get-Content -Raw src\app\help.c) -match 'Four things are written')
-        "CLAUDE.md"              = ((Get-Content -Raw CLAUDE.md) -match 'All four are pictures of a session')
+        "AGENTS.md"              = ((Get-Content -Raw AGENTS.md) -match 'All four are pictures of a session')
     }
     foreach ($k in $said.Keys) {
         if (-not $said[$k]) {

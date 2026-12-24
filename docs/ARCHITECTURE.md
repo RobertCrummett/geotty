@@ -617,7 +617,7 @@ to paste into `:goto`, a projection to put in a report, the command about to
 be typed into a shell -- so the keys move a cursor, `v` and `V` select, and
 `y` puts the selection on the clipboard through `platform/`. That is the only
 place in the program that writes anything a user did not name a file for, and
-the rule that lets it exist is in CLAUDE.md: **what is copied is what is
+the rule that lets it exist is in AGENTS.md: **what is copied is what is
 drawn.** A yank that could reach into the raster and serialize values would be
 a different program.
 

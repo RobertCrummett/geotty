@@ -3185,7 +3185,7 @@ static void test_a_panel_is_not_in_the_picture(void)
         frame_grab(&a, &paneled);
         CHECK(frame_same(&plain, &paneled));
         /* q closes a panel and does not quit, which is what the
-           interaction section of CLAUDE.md settles. */
+           interaction section of AGENTS.md settles. */
         keys(&a, "q");
     }
 
@@ -13738,7 +13738,7 @@ static void test_session_round_trip(void)
     keys(&a, "3=5j2lma''");                 /* a mark, away from center */
     keys(&a, "4l2k");                       /* and a final view of its own */
     /* And a selection, which this list could not carry until :region took
-       coordinates -- the reason CLAUDE.md gave for the selection not being
+       coordinates -- the reason AGENTS.md gave for the selection not being
        in a session was that there was no command for the file to write. */
     CHECK(gty_app_command(&a, "region 100603.7 199396.3 101397.1 198803.9") == 0);
 
@@ -16635,7 +16635,7 @@ static void test_language(void)
     /* Two corners, so a selection can be said as well as drawn -- which is
        what lets a session carry one.
      *
-       CLAUDE.md recorded the reason it could not: ":region takes no
+       AGENTS.md recorded the reason it could not: ":region takes no
        coordinates, so there is no command for the file to carry."  The
        geometry is checked rather than the mode alone: a box 200 by 150
        samples of 10 m is 2 x 1.5 km, and the line across it is 2.5 km,

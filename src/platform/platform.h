@@ -205,7 +205,7 @@ int gty_console_read(void *buf, size_t n, int timeout_ms);
  * pasting on Windows expects -- Notepad and Excel among them, and a column of
  * numbers pasted into a spreadsheet as one cell is the failure this avoids.
  *
- * This does not make geotty a program that writes data.  The rule in CLAUDE.md is
+ * This does not make geotty a program that writes data.  The rule in AGENTS.md is
  * about spatial files, and the clipboard is a picture of a session: the text
  * that is already on the screen, which the user is looking at and asked for. */
 int gty_clipboard_set(const char *utf8, char *err, int errsz);

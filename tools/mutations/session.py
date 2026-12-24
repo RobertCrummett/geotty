@@ -9,7 +9,7 @@ frame.
 SOURCE = 'src/app/session.c'
 MUTATIONS = [
     # The selection dropped from the session again.  It could not be in one
-    # until :region took coordinates -- CLAUDE.md's reason was that there
+    # until :region took coordinates -- AGENTS.md's reason was that there
     # was no command for the file to carry -- and the round-trip fixture
     # calls itself "one of nearly everything a session carries", so a
     # selection missing from it is a gap that reads as covered.

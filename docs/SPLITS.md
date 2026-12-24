@@ -1,6 +1,6 @@
 # A second pane: what would break
 
-`CLAUDE.md` records the rule that a second pane waits until Phase D, "and then
+`AGENTS.md` records the rule that a second pane waits until Phase D, "and then
 only after writing down what breaks in `app.c` when a second one appears".
 This is that write-up. It is an analysis, not a plan: the conclusion at the
 end is that the pane is not yet worth its cost, and what would change that.

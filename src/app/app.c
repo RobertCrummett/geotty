@@ -1639,7 +1639,7 @@ static const char *drawn_not_sampled(const gty_app *a, const int *ix, int n)
  * silence, because it looks like progress.
  *
  * No in-program alternative to name, unlike :diff and :ternary, so the
- * message names the tool that would make a grid.  CLAUDE.md: geotty's part is
+ * message names the tool that would make a grid.  AGENTS.md: geotty's part is
  * to name the command, not to run it.
  *
  * `what` is the whole subject and verb -- "contours sample", "shading

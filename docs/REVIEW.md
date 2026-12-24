@@ -1,6 +1,6 @@
 # Architecture review at the first objective
 
-`CLAUDE.md` says to stop and evaluate when the first objective is met, before
+`AGENTS.md` says to stop and evaluate when the first objective is met, before
 adding features. It is met: on Windows 11, `geotty survey.gty` — and now
 `geotty survey.tif` — opens a raster larger than RAM, pans and zooms from the
 keyboard and the mouse, inspects values and coordinates, changes the color
@@ -316,5 +316,5 @@ that is edited to stay true stops being evidence of anything.
 
 For what is true now -- size, what passes, what is settled, what is days old,
 what is open, and what has not been established at all -- read **Where things
-stand** in `CLAUDE.md`. That section carries a date and a commit and is meant
+stand** in `AGENTS.md`. That section carries a date and a commit and is meant
 to be re-measured rather than believed.

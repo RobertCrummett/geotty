@@ -21,7 +21,7 @@ a caller, and several here are exported for exactly that reason -- the whole
 of the second list in app\internal.h is.
 
 Comments do not count, and neither does prose.  Stripping them is the point:
-`gty_proj_set_oblique` appeared in CLAUDE.md, and a name that survives only in
+`gty_proj_set_oblique` appeared in AGENTS.md, and a name that survives only in
 a sentence about it is dead code with an obituary rather than a caller.  An
 earlier version of this check counted that mention and reported the tree
 clean, which is the failure mode this file is supposed to be immune to.

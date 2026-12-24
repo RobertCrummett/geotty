@@ -11,7 +11,7 @@
  * It records where the data is and how it is arranged -- paths, view,
  * colors, overlays, marks -- and none of the data itself.  A viewer never
  * writes spatial data; a session file is a picture of a session, like the
- * PNG and the log, and CLAUDE.md's list of what may be written names it.
+ * PNG and the log, and AGENTS.md's list of what may be written names it.
  *
  * The serializer is also the change detector.  :q refuses while the text
  * this would write differs from the text last written or loaded, so "have
@@ -302,7 +302,7 @@ void gty_session_text(gty_app *a, gty_buf *out)
     /* The selection, as the two corners that rebuild it.
      *
        This could not be written until :region and :line took coordinates,
-       which is exactly what CLAUDE.md recorded as the reason: "it cannot be
+       which is exactly what AGENTS.md recorded as the reason: "it cannot be
        as things stand: :region takes no coordinates, so there is no command
        for the file to carry."  Now there is one, so a box drawn round an
        anomaly survives being written and reopened, with its statistics.
