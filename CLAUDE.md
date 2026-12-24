@@ -102,11 +102,13 @@ example that is run; a lesson a newcomer can do (`:h tutor`); a manual that
 can be walked rather than only read -- Enter follows the reference under the
 cursor, Ctrl-O comes back, and `/` finds a word in whatever panel is up.
 
-**4. Reach every kind of spatial data through other programs first.** A
-format geotty does not read is one converter and a pipe away, and the manual
-should say which converter. A reader is written only when that route is
-demonstrably not good enough -- too slow, too lossy, or needing a file geotty
-would have to write.
+**4. Open the major formats natively.** Decided on 24 December 2026, and the
+reverse of what stood here before: converting is one command for one file and
+a mess for a directory of them. A format earns a reader when many people have
+files in it, its specification is public, and the reader stays small enough to
+be fuzzed and checked against GDAL. What fails that test -- ECW and MrSID,
+which are proprietary, JPEG 2000 and the Esri file geodatabase, which are very
+large -- stays one converter and a pipe away, and the manual says which.
 
 **5. Only then, features inside geotty.** And only with a concrete need.
 
