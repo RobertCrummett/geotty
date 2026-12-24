@@ -38,7 +38,7 @@ param(
                             "sextant", "quadrant", "ansi"),
     [int[]]$Cols = @(80, 120, 40),
     [int[]]$Rows = @(24, 30, 12),
-    [string]$Dataset = "data\survey.rvr",
+    [string]$Dataset = "data\survey.gty",
     [string]$Colors  = "",         # true, 256 or 16; blank leaves it alone
     [string]$Cmap    = "",         # a colormap; blank leaves it alone
     [double]$Wait = 4.0,
@@ -55,8 +55,8 @@ if (-not (Test-Path (Join-Path $root $Dataset))) {
                -ForegroundColor Red
     exit 2
 }
-if (-not (Test-Path (Join-Path $root "build\rv.exe"))) {
-    Write-Host "no build\rv.exe -- run .\build.ps1 first" -ForegroundColor Red
+if (-not (Test-Path (Join-Path $root "build\geotty.exe"))) {
+    Write-Host "no build\geotty.exe -- run .\build.ps1 first" -ForegroundColor Red
     exit 2
 }
 
@@ -74,7 +74,7 @@ if ($Terminal -eq "wt") {
     }
 }
 
-$outDir = Join-Path $env:TEMP "rv-matrix"
+$outDir = Join-Path $env:TEMP "geotty-matrix"
 New-Item -ItemType Directory -Force $outDir | Out-Null
 
 $results = @()
@@ -103,10 +103,10 @@ foreach ($size in $sizes) {
         $log = Join-Path $outDir ("{0}-{1}-{2}x{3}.log" -f `
                                   $Terminal, $b, $size[0], $size[1])
         Remove-Item $log -ErrorAction SilentlyContinue
-        $env:RV_LOG = $log
+        $env:GEOTTY_LOG = $log
 
         $shotArgs = @{
-            Command  = "build\rv.exe $gfx$depth$cm$Dataset"
+            Command  = "build\geotty.exe $gfx$depth$cm$Dataset"
             Out      = $png
             Wait     = $Wait
             Terminal = $Terminal
@@ -179,7 +179,7 @@ $results | ForEach-Object {
 }
 Write-Host ""
 
-$env:RV_LOG = $null
+$env:GEOTTY_LOG = $null
 
 if ($failed.Count -gt 0) {
     Write-Host ("drew nothing, or drew nothing without explaining itself: " +

@@ -1,4 +1,4 @@
-"""Read a PNG rv wrote, with somebody else's decoder.
+"""Read a PNG geotty wrote, with somebody else's decoder.
 
 Our own test checks the structure and both checksums against a reference
 implementation written beside it.  This does the other half: zlib inflates

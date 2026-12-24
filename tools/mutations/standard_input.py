@@ -1,15 +1,15 @@
 """plat_win.c -- a dataset on standard input, held in memory.
 
-`rv -` reads the pipe to its end once and serves it to every reader as a
+`geotty -` reads the pipe to its end once and serves it to every reader as a
 file made of memory.  None of that can be reached from tests.exe: the
 suite's own standard input is whatever started it, and a test that fed
 itself a pipe would be testing its harness.  So the verdict comes from
-exitcheck.ps1, which hands rv.exe real pipes through cmd, and VERIFY names
+exitcheck.ps1, which hands geotty.exe real pipes through cmd, and VERIFY names
 it -- the same arrangement main.c needed, for the same reason.
 
 What is NOT covered here, and cannot be from a script: keyboard_handle,
 which finds the console behind a pipe so the viewer still takes keys after
-`... | rv -`.  There is no keyboard in a check.  It was tried by hand in a
+`... | geotty -`.  There is no keyboard in a check.  It was tried by hand in a
 terminal when it was written and the manual says so.
 """
 SOURCE = 'src/platform/windows/plat_win.c'
@@ -41,13 +41,13 @@ MUTATIONS = [
      '        f->size = g_stdin.size;',
      '        f->size = 0;'),
 
-    # A keyboard is not a dataset.  The refusal is what stops `rv -` at a
+    # A keyboard is not a dataset.  The refusal is what stops `geotty -` at a
     # prompt from sitting there waiting for somebody to type a raster -- but
     # no check can hold a console on standard input, so nothing notices.
     ('a console on standard input read as data',
      '    if (GetConsoleMode(h, &mode)) { g_stdin.state = IN_CONSOLE; return; }',
      '    if (0 && GetConsoleMode(h, &mode)) { g_stdin.state = IN_CONSOLE; return; }',
-     'exitcheck runs rv with its input redirected, so standard input is '
+     'exitcheck runs geotty with its input redirected, so standard input is '
      'never a console there; this is the case only a person at a prompt '
      'reaches'),
 ]

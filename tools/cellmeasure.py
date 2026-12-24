@@ -7,7 +7,7 @@ whole cell -- so the ink is a solid rectangle and its size divided by the
 number of rows and columns drawn is the cell.
 
 This exists because a tool that photographs a terminal at a chosen font size
-cannot otherwise know what cell that font size gives.  Asking rv is no good:
+cannot otherwise know what cell that font size gives.  Asking geotty is no good:
 run without a terminal, to print an answer, it falls back to a default cell
 and answers for that one instead of for the one in the picture.  Everything
 in gridcheck.ps1 compared a prediction made for a 10x20 cell against a

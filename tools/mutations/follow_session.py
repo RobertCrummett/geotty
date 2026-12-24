@@ -9,11 +9,11 @@ MUTATIONS = [
      'if (!was_fit &&'),
     ('having panned counted as work the file did not have',
      '    *lost     = more_than_moved(a);',
-     '    *lost     = rv_session_dirty(a);'),
+     '    *lost     = gty_session_dirty(a);'),
     ('the selection the file asked for cleared after it was drawn',
      '''    a->undo_skip = 1;                 /* arriving is not a change to undo */
 ''',
-     '''    a->mode = RV_MODE_MOVE;
+     '''    a->mode = GTY_MODE_MOVE;
 '''),
     ('the stamp not parked, so a switch away forgets what was read',
      '    b->follow = a->follow;\n',

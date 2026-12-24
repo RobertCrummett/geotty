@@ -9,8 +9,8 @@ They appear the ordinary way: a topic is renamed, or a topic is referred to
 before it is written.  Neither shows up as a failure anywhere, because
 nothing in the program reads its own manual.
 
-So read it.  The references come out of `rv --help all`, which is the same
-text the panels show, and each one is put back to `rv --help TOPIC` to see
+So read it.  The references come out of `geotty --help all`, which is the same
+text the panels show, and each one is put back to `geotty --help TOPIC` to see
 whether it answers.  No list is kept beside the manual: a list would go stale
 in exactly the way this is meant to catch.
 
@@ -19,7 +19,7 @@ the same promise, made about something that can be renamed without the
 manual noticing.
 
     python tools/refcheck.py
-    python tools/refcheck.py --rv build-gcc/rv.exe
+    python tools/refcheck.py --geotty build-gcc/geotty.exe
 """
 
 import os
@@ -52,17 +52,17 @@ DOC = re.compile(r"\b(docs/[A-Za-z0-9_-]+\.md)\b")
 
 
 def main(argv):
-    rv = os.path.join("build", "rv.exe")
-    if "--rv" in argv:
-        rv = argv[argv.index("--rv") + 1]
-    if not os.path.exists(rv):
-        sys.stderr.write("refcheck: no %s -- build first, or pass --rv\n" % rv)
+    geotty = os.path.join("build", "geotty.exe")
+    if "--geotty" in argv:
+        geotty = argv[argv.index("--geotty") + 1]
+    if not os.path.exists(geotty):
+        sys.stderr.write("refcheck: no %s -- build first, or pass --geotty\n" % geotty)
         return 2
 
-    all_text = subprocess.run([rv, "--help", "all"],
+    all_text = subprocess.run([geotty, "--help", "all"],
                               capture_output=True, text=True)
     if all_text.returncode != 0:
-        sys.stderr.write("refcheck: %s --help all failed\n" % rv)
+        sys.stderr.write("refcheck: %s --help all failed\n" % geotty)
         return 2
     text = all_text.stdout
 
@@ -80,7 +80,7 @@ def main(argv):
 
     bad = []
     for topic in sorted(where):
-        r = subprocess.run([rv, "--help", topic], capture_output=True,
+        r = subprocess.run([geotty, "--help", topic], capture_output=True,
                            text=True)
         said = (r.stdout or "") + (r.stderr or "")
         if r.returncode != 0 or "no help for" in said:

@@ -7,7 +7,7 @@ said it draws Sixel went on drawing quadrants for the session.
 SOURCE = 'src/app/app.c'
 MUTATIONS = [
     ('a late reply dropped again, as it was before',
-     '''    if (ev->kind == RV_EV_NAME || ev->kind == RV_EV_DA) {
+     '''    if (ev->kind == GTY_EV_NAME || ev->kind == GTY_EV_DA) {
         late_capability(a, ev);
         return;
     }''',
@@ -16,10 +16,10 @@ MUTATIONS = [
      '    if (a->gfx_explicit) return;\n    want = auto_backend(a);',
      '    want = auto_backend(a);'),
     ('the reply is taken but the backend never follows it',
-     '''    g = rv_gfx_create(want);
+     '''    g = gty_gfx_create(want);
     if (!g) return;
     use_backend(a, g);''',
-     '''    g = rv_gfx_create(want);
+     '''    g = gty_gfx_create(want);
     if (!g) return;
     g->destroy(g);'''),
     ('the sixel attribute ignored, so the answer says nothing',

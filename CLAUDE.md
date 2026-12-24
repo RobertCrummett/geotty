@@ -1,31 +1,23 @@
-# CLAUDE.md — rv
+# CLAUDE.md — geotty
 
 ## What this is
 
-rv is a self-contained, terminal-native **viewer for spatial data**: grids,
+geotty is a self-contained, terminal-native **viewer for spatial data**: grids,
 and the points and lines of a survey before anybody gridded it. It was built
 for radiometric geophysical data and is aimed there first, but nothing in it
 is specific to that and the aim is wider -- to be very good at showing
 spatial data in whatever terminal it finds itself in.
 
 It does one thing. Everything else -- converting, reprojecting, cutting,
-editing text -- belongs to programs that already do it well, and rv's part
+editing text -- belongs to programs that already do it well, and geotty's part
 is to sit beside them on a command line without friction: read standard
 input, answer on standard output one fact to a line, exit with a status that
 means something. GDAL, PROJ and Vim are companions, never dependencies.
 
-`rv` is the program, the project and the repository; it was called scintilla
-until 7 September 2026 and that name is gone from the tree, one artifact
-aside -- the eight magic bytes at the head of a `.rvr` file still read
-`SCINTRVR`, because changing them would make every raster already written
-unreadable, and rv's first rule is that a file it has opened is left exactly
-as it was found. `docs/FORMAT.md` records that as the one place the old name
-survives.
-
 It opens a raster larger than memory, pans and zooms from the keyboard and
 the mouse, inspects values and coordinates, changes the color scale,
 survives a resize, stays responsive while reading, and quits cleanly
-(`docs/REVIEW.md`). It reads `.rvr`, GeoTIFF/BigTIFF, ERS, Geosoft's `.gdb`
+(`docs/REVIEW.md`). It reads `.gty`, GeoTIFF/BigTIFF, ERS, Geosoft's `.gdb`
 and `.grd`, delimited text and shapefiles, with nothing linked in to do it.
 
 The project should stay small, understandable, and almost free of third-party
@@ -33,7 +25,7 @@ dependencies.
 
 ## What this is never
 
-**rv does not edit spatial data.** This is not a preference to be
+**geotty does not edit spatial data.** This is not a preference to be
 revisited when a feature would be convenient. It is what the program is.
 
 It never writes to a dataset. It never converts one. It never repairs,
@@ -44,7 +36,7 @@ reading and is left exactly as it was found.
 The only things it may write are:
 
 - a PNG of what is on screen (`--render`, `:w FILE.png`)
-- a diagnostic log (`:log`, or `RV_LOG` in the environment)
+- a diagnostic log (`:log`, or `GEOTTY_LOG` in the environment)
 - a session file (`:w`, `:wq`) — where the data is and how it is arranged,
   written as the `:` commands that rebuild it; paths and settings, never
   a sample of anybody's data
@@ -63,12 +55,12 @@ would be a different thing and is not what this is.
 
 The same rule is why a dataset arriving on standard input is held in memory
 rather than spooled to a temporary file. A pipe cannot be seeked, so it has
-to be somewhere; putting it on disk would be rv writing a copy of somebody's
+to be somewhere; putting it on disk would be geotty writing a copy of somebody's
 data, so it is held, bounded, and refused past the bound with the remedy.
 
 If a task seems to need writing spatial data, the answer is an external tool
 — `gdal_translate`, `gdalwarp`, `gdaldem`, `cs2cs` — and, at most, a message
-from rv naming the command to run. Naming the command is help. Running it is
+from geotty naming the command to run. Naming the command is help. Running it is
 not our business.
 
 This rule exists because a viewer that edits is two programs, and the second
@@ -78,21 +70,21 @@ enough to be correct.
 
 Related and equally settled: this is not a GIS, not a layer manager, not a
 processing pipeline, and not a text editor. Vim and Neovim remain the tools
-for text; rv is the visualization counterpart, and the two should
+for text; geotty is the visualization counterpart, and the two should
 cooperate through a small command-line interface rather than being coupled.
 
 ## Current phase: compose
 
 Consolidation is largely spent: the last deletion sweep found one dead
 function among 317 and nothing else (`docs/HISTORY.md`). The work now is
-outward -- making rv something other programs and other terminals can rely
-on -- and the test of every item below is the same: does this make rv a
+outward -- making geotty something other programs and other terminals can rely
+on -- and the test of every item below is the same: does this make geotty a
 better neighbor, or a bigger program?
 
 In priority order:
 
 **1. Draw correctly in any terminal.** This is the hardest part to get right
-and the part with the least evidence under it. A terminal rv has never met
+and the part with the least evidence under it. A terminal geotty has never met
 must get a picture, and the right one. Evidence here comes in three grades
 and they are not to be confused: *photographed* (a real terminal, a capture,
 a number), *captured* (the terminal's real replies, replayed), and *recalled*
@@ -102,8 +94,8 @@ Raising a row from recalled to captured is always worth doing.
 **2. Compose on the command line.** Standard input in, one fact to a line
 out, exit statuses that mean something, output that needs no taking apart.
 An answer another program needs should be an argument it can take. When
-something is awkward to script, that is a defect in rv's interface and not
-a reason for a feature inside rv.
+something is awkward to script, that is a defect in geotty's interface and not
+a reason for a feature inside geotty.
 
 **3. Documentation to Vim's standard.** Every key, command and option with an
 example that is run; a lesson a newcomer can do (`:h tutor`); a manual that
@@ -111,12 +103,12 @@ can be walked rather than only read -- Enter follows the reference under the
 cursor, Ctrl-O comes back, and `/` finds a word in whatever panel is up.
 
 **4. Reach every kind of spatial data through other programs first.** A
-format rv does not read is one converter and a pipe away, and the manual
+format geotty does not read is one converter and a pipe away, and the manual
 should say which converter. A reader is written only when that route is
-demonstrably not good enough -- too slow, too lossy, or needing a file rv
+demonstrably not good enough -- too slow, too lossy, or needing a file geotty
 would have to write.
 
-**5. Only then, features inside rv.** And only with a concrete need.
+**5. Only then, features inside geotty.** And only with a concrete need.
 
 ### What does not change
 
@@ -178,18 +170,19 @@ by `HISTORY.md`, which is this file's old middle and not new writing.
 
 Windows only; `platform/windows/` is the whole platform layer. WezTerm,
 Windows Terminal, mintty and Alacritty are the four terminals anything has
-been *photographed* in. What rv decides in two dozen others is a table that runs
-(`test_terminal_table`), and `docs/TERMINALS.md` says which rows were
-captured and which were written from memory of a terminal's documentation.
+been *photographed* in. What geotty decides in two dozen others is a table
+that runs (`test_terminal_table`), and `docs/TERMINALS.md` says which rows
+were captured and which were written from memory of a terminal's
+documentation.
 
-`.rvr`, TIFF/BigTIFF/GeoTIFF, ERS, Geosoft `.gdb` and `.grd`, delimited text,
+`.gty`, TIFF/BigTIFF/GeoTIFF, ERS, Geosoft `.gdb` and `.grd`, delimited text,
 ESRI shapefiles -- each told apart by what is inside the file -- and any of
 them on standard input. Anything else is one converter and a pipe away, which
 is the intended route rather than a gap: `:h shell`.
 
 ### Least proven
 
-- **Following a session file.** New on 24 December 2026. `rv day.rv` replays
+- **Following a session file.** New on 24 December 2026. `geotty day.geotty` replays
   the file when another program writes it, keeping the place unless the place
   is what changed; a dataset's companion files (`.ers` data, `.dbf`, `.prj`,
   `.gi`, `.xml`) are watched with it. Sixty-odd checks, eleven mutations and
@@ -207,7 +200,7 @@ is the intended route rather than a gap: `:h shell`.
   and `gdalwarp` once each, by hand; the shapes are held by `exitcheck.ps1`.
 - **The terminal table's recalled rows.** Eighteen terminals whose replies
   nobody captured -- Alacritty and kitty were captured on 15 November and
-  both were wrong in the recalled row about something. The table is right about rv and unverified about them.
+  both were wrong in the recalled row about something. The table is right about geotty and unverified about them.
 - **Searching inside a panel.** Hours old. Seventy-odd checks and sixteen
   mutations, and one photograph in WezTerm. It looks along lines as they
   are wrapped, so two words the window broke apart are not found together.
@@ -235,7 +228,7 @@ is the intended route rather than a gap: `:h shell`.
 
 1. Two character cells in 1,374 lose the line that says where a survey
    stops, above the color ramp. Not re-measured since 28 August.
-2. `rv_render_vector` walks every reading each frame: 9.8 ms per million.
+2. `gty_render_vector` walks every reading each frame: 9.8 ms per million.
 3. Contours cost 6.8 to 6.9 ms of a 1600x1000 frame. Not re-measured.
 4. A delimited-text file's columns cannot be chosen by hand.
 5. The caret sits on a double-width character rather than after it.
@@ -248,7 +241,7 @@ is the intended route rather than a gap: `:h shell`.
    blocks it could not use. The database is also the least fuzzed of the
    four, two distinct refusals against TIFF's 111.
 8. A line or polygon layer cannot come down a pipe: `ogr2ogr -f CSV` writes
-   points as two columns and everything else as WKT, which rv does not read.
+   points as two columns and everything else as WKT, which geotty does not read.
    Those go by way of a shapefile. A WKT column reader would close it.
 9. `tools\shot.ps1 -Post` loses some letters on the way into WezTerm --
    p, r, t, u and z at least -- so `:picture zoom` arrives as `:ice oom`.
@@ -291,8 +284,8 @@ makes the project worth having, and it is held to the same standard as the
 code.
 
 **Everything a user can type is documented, with an example.** Every command,
-key, and option. `rv --help TOPIC` is the manual; `:h TOPIC` is the same text
-in a panel.
+key, and option. `geotty --help TOPIC` is the manual; `:h TOPIC` is the same
+text in a panel.
 
 **Comments say why, not what.** The code says what. A comment earns its place
 by recording the reason, the alternative that was rejected, and the
@@ -306,13 +299,13 @@ have the same idea. Record what was tried, what it measured, and why it was
 dropped, next to the code it concerns.
 
 **Two audiences, two texts.** A person at a keyboard wants a short entry that
-says what to press; a program driving `rv` wants exit statuses, output shapes,
-and as many worked examples as exist. One text serving both serves neither.
-So human topics are brief, structured like Vim help, and carry only examples
-that are obvious at a glance; agent topics are marked `hidden` in the topic
-table, are left out of the index, answer to their name, and are as long as
-they need to be. `rv --help agent` is the first of them, and `rv --help`
-names it in the shell output only.
+says what to press; a program driving `geotty` wants exit statuses, output
+shapes, and as many worked examples as exist. One text serving both serves
+neither. So human topics are brief, structured like Vim help, and carry only
+examples that are obvious at a glance; agent topics are marked `hidden` in the
+topic table, are left out of the index, answer to their name, and are as long
+as they need to be. `geotty --help agent` is the first of them, and `geotty
+--help` names it in the shell output only.
 
 **The reason lives in `docs/`, not in the manual.** A topic that has grown
 into an essay is a topic somebody will stop reading. Move the derivation, the
@@ -329,7 +322,7 @@ of documentation, add the check that keeps it true.
 **American English.** Color, center, meter, gray, behavior, -ize. The tree
 was British until 15 November 2026 and was converted in one commit;
 `docs/HISTORY.md` was left as written. A British spelling survives only where
-it is not prose: a token rv must go on reading (`:hillshade grey`,
+it is not prose: a token geotty must go on reading (`:hillshade grey`,
 `:colours`, `probe centre`, the `metre` of a WKT unit), a word a reader may
 search the manual with (the synonym table in `help.c`), and a proper name.
 
@@ -360,7 +353,7 @@ The layers, and the direction of dependency:
     app/        state, keys, commands, panels, the loop
     ui/         viewport mathematics
     render/     resampling, color, framebuffer, overlays
-    data/       raster model, .rvr, TIFF/GeoTIFF, ERS, GDB, tile cache
+    data/       raster model, .gty, TIFF/GeoTIFF, ERS, GDB, tile cache
     geo/        geotransform, extent, projections
     terminal/   raw mode, VT input, graphics backends
     platform/   files, threads, timers, console — Windows only
@@ -370,8 +363,8 @@ Nothing above `platform/` may include `windows.h`. `geo/` depends on nothing
 but itself. `ui/` depends on nothing but `util/`. These hold today; check
 them rather than assume them.
 
-One inversion is deliberate and documented: `util/log.c` calls `rv_time_ns`
-and the `rv_file_*` family, because a log needs a timestamp and needs to open
+One inversion is deliberate and documented: `util/log.c` calls `gty_time_ns`
+and the `gty_file_*` family, because a log needs a timestamp and needs to open
 a file by the name the user gave, which `fopen` on Windows cannot do.
 
 `app/` is the largest directory, and the seam between `app.c` and `draw.c`
@@ -481,7 +474,7 @@ If a file's storage layout makes random access expensive, say so rather than
 pretending otherwise.
 
 One exception, deliberate and bounded: a dataset on standard input is read to
-its end and held, because a pipe cannot be seeked and rv does not write
+its end and held, because a pipe cannot be seeked and geotty does not write
 temporary copies. It is refused past 1024 MB. A file has no limit and is the
 remedy the refusal names.
 

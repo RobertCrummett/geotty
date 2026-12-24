@@ -1,8 +1,8 @@
 # The guide
 
 Every key, command and option at length, with the reasons. The
-[README](../README.md) is the short version, and `:h` inside rv is the manual
-this follows: where they differ, the manual is right.
+[README](../README.md) is the short version, and `:h` inside geotty is the
+manual this follows: where they differ, the manual is right.
 
 ## What it opens
 
@@ -57,7 +57,7 @@ numbers rather than from their names or their order, because in practice
 neither can be relied on. The same survey arrives as `X,Y` or
 `EASTING,NORTHING` or `E,N` or nothing at all, in any order.
 
-    $ rv survey.csv
+    $ geotty survey.csv
     survey.csv  b1/2  185x150 float32  L0 1:1.63  502312.50 6501850.00 =
     52303.4  [5.2e+04,5.23e+04] viridis
 
@@ -86,8 +86,8 @@ guess rather than a reading. `:swapxy` is the answer, and it has to be: no
 rule read off the file can settle it, so the person looking at the picture is
 the only thing that can.
 
-    rv survey.csv                 the columns as the file has them
-    rv --cmd swapxy survey.csv    the other way round
+    geotty survey.csv             the columns as the file has them
+    geotty --cmd swapxy survey.csv    the other way round
 
 It exchanges the columns of the survey already open and re-frames it; typing
 it again puts the file back the way it has them. Nothing is written -- these
@@ -156,35 +156,15 @@ alone, into `dist\`, and that is the directory to add:
         "$PWD\dist;" + [Environment]::GetEnvironmentVariable("PATH", "User"),
         "User")
 
-Then `rv survey.tif` from anywhere -- in `cmd`, in Git Bash, and in
-PowerShell once one thing is out of the way.
+Then `geotty survey.tif` from anywhere.
 
-**PowerShell has `rv` already.** It is a read-only built-in alias for
-`Remove-Variable`, and an alias is resolved before PATH is looked at, so
-`rv survey.tif` in a fresh PowerShell reports that there is no variable
-called `survey.tif`. Nothing is wrong with the install; the name is taken.
-Three ways out, in the order they are worth trying:
-
-    rv.exe survey.tif                   the extension is not aliased
-
-    Remove-Item Alias:rv -Force         this session; -Force because the
-                                        alias is read-only
-
-    # every session: append to $PROFILE, which `notepad $PROFILE` opens
-    Remove-Item Alias:rv -Force -ErrorAction SilentlyContinue
-
-`-ErrorAction SilentlyContinue` because a profile that throws on a shell
-where the alias has already gone is worse than the alias.
-
-`cmd` and Git Bash have no such alias and need none of this.
-
-`rv --version` says which build answered, which is the question worth asking
+`geotty --version` says which build answered, which is the question worth asking
 after moving one -- and the one to ask if a second copy is on the PATH from
-an earlier install. `where rv` in `cmd`, or `Get-Command rv -All` in
+an earlier install. `where geotty` in `cmd`, or `Get-Command geotty -All` in
 PowerShell, lists every copy it can see, nearest first.
 
-Rebuild with `-Standalone` and `dist\rv.exe` is replaced; a copy that is
-running keeps going, and the next `rv` is the new one. Nothing else is ever
+Rebuild with `-Standalone` and `dist\geotty.exe` is replaced; a copy that is
+running keeps going, and the next `geotty` is the new one. Nothing else is ever
 put in that directory, which is the whole reason it exists.
 
 `CMakeLists.txt` is the single source of truth for sources and flags, so any
@@ -194,9 +174,9 @@ Binaries land in `build\`:
 
 | Binary        | Purpose                                                |
 |---------------|--------------------------------------------------------|
-| `rv`          | the viewer                                             |
-| `mkraster`    | generate synthetic `.rvr` datasets                     |
-| `rvbench`     | headless render benchmark, writes a PPM or a frame PNG |
+| `geotty`      | the viewer                                             |
+| `mkraster`    | generate synthetic `.gty` datasets                     |
+| `gtybench`    | headless render benchmark, writes a PPM or a frame PNG |
 | `termcheck`   | interactive check of the terminal layer                |
 | `passthru`    | measures what the terminal passes through, without eyes |
 | `interrupt`   | raises a console control event in another process      |
@@ -208,23 +188,23 @@ No raster is committed -- they are generated, and one of them is 21 GB. One
 script makes the standard set, into `data\`:
 
     .\tools\mkdata.ps1           survey, small and xy (~100 MB, seconds)
-    .\tools\mkdata.ps1 -Huge     add huge.rvr (21 GB, minutes)
+    .\tools\mkdata.ps1 -Huge     add huge.gty (21 GB, minutes)
     .\tools\mkdata.ps1 -List     what exists, and how big
 
-    build\rv.exe data\survey.rvr
+    build\geotty.exe data\survey.gty
 
 | File | What it is for |
 |------|----------------|
-| `survey.rvr` | the everyday one: float32, nodata holes, a UTM grid |
-| `small.rvr`  | small enough to run under the address sanitizer |
-| `xy.rvr`     | `x + y*width`, so indexing is checkable by hand |
-| `huge.rvr`   | 65536x65536, far larger than RAM |
+| `survey.gty` | the everyday one: float32, nodata holes, a UTM grid |
+| `small.gty`  | small enough to run under the address sanitizer |
+| `xy.gty`     | `x + y*width`, so indexing is checkable by hand |
+| `huge.gty`   | 65536x65536, far larger than RAM |
 
 Values are deterministic functions of position, so a regenerated file is the
 same file: a test that passed against one made last month passes against one
 made just now. `build\mkraster.exe --help` covers making something else.
 
-For a GeoTIFF that rv will not open -- a ZSTD or LERC one, today -- GDAL
+For a GeoTIFF that geotty will not open -- a ZSTD or LERC one, today -- GDAL
 is the companion tool rather than a dependency:
 
     gdal_translate -co TILED=YES -co COMPRESS=DEFLATE in.tif out.tif
@@ -308,7 +288,7 @@ numbers mean so the program can stop guessing.
     :syntax radiometric  counts: potassium, thorium, uranium
     :syntax generic      no assumptions -- the default
 
-    rv --syntax magnetic rtp.tif
+    geotty --syntax magnetic rtp.tif
 
 Today it decides how values become colors, which is worth having on its own.
 **A magnetic residual and a gravity anomaly are signed, read against zero** --
@@ -375,7 +355,7 @@ between those ends. Neither touches the file.
 values crowd into part of their range -- most of a magnetic grid sits near the
 background field, and the anomaly is the part you cannot see:
 
-    rv --cmd "auto 1 99 | spread equal" survey.rvr
+    geotty --cmd "auto 1 99 | spread equal" survey.gty
 
 It is built from what is on screen when you ask for it, once, and then stays
 -- exactly as `a` stretches to what is visible and stays put. A table rebuilt
@@ -412,7 +392,7 @@ the lines that start with what is on the line already:
     :<Up>                with nothing typed, gives :bar on
 
 Editing the recalled line starts the search again from what is now on it. The
-history is this run's only: it is not one of the four things rv writes.
+history is this run's only: it is not one of the four things geotty writes.
 
 ## Selecting: a box and a line
 
@@ -434,7 +414,7 @@ scale, labeled at both ends: a transect is read for the *shape* of the
 variation along it, and squeezing that into whatever the picture happens to be
 stretched to would flatten the shape.
 
-    rv --keys "xV18l10j" --render transect.png survey.tif
+    geotty --keys "xV18l10j" --render transect.png survey.tif
 
 The status line reports the selection while it is up -- a box's size or a
 line's length, on the ground as well as in samples, and the count, minimum,
@@ -503,9 +483,9 @@ write data. `:h inspect` has it in full.
 The same text prints to standard output, so it is available to a script -- or
 to an agent -- with no terminal involved:
 
-    rv --help            the index
-    rv --help motion     one topic
-    rv --help all        the whole manual, end to end
+    geotty --help        the index
+    geotty --help motion     one topic
+    geotty --help all    the whole manual, end to end
 
 Colored when standard output is a terminal, plain when it is a pipe -- a
 script reading this should not have to strip escapes.
@@ -544,7 +524,7 @@ stand for it, so `:w` is always `write`. A prefix that is too short lists what
 it could have meant rather than guessing.
 
 Tab completes the command before the first space and the argument after it,
-wherever the argument's words are a list rv can name -- the colormaps, the
+wherever the argument's words are a list geotty can name -- the colormaps, the
 help topics, the spreads, the backends, the modes, the survey kinds, the open
 datasets, buffers and bands, and a path for the five verbs that take a file.
 Both extend as far as the candidates agree and then list what you might have
@@ -567,7 +547,7 @@ Several commands go on one line, separated by `|`, as in vim. A failure stops
 the line rather than running the rest:
 
     :cmap magma | auto 5 95 | hist on
-    rv --cmd "cmap magma | auto 5 95 | hist on" --render fig.png survey.tif
+    geotty --cmd "cmap magma | auto 5 95 | hist on" --render fig.png survey.tif
 
 `:normal` is the exception and takes the rest of the line whatever is in it --
 its argument is keys, and a bar could be one. A literal bar elsewhere is `\|`.
@@ -642,7 +622,7 @@ wrong. `tools\readmecheck.py` holds this list to that one.
 
 ## Command line
 
-    rv [options] FILE...        several open together; tab moves between
+    geotty [options] FILE...    several open together; tab moves between
 
     --band N          band of a multi-band dataset, counting from 1
     --swipe           start with two datasets split by a line
@@ -670,13 +650,13 @@ wrong. `tools\readmecheck.py` holds this list to that one.
     --help [TOPIC]    print the manual, or one topic of it
     --version         the version, and nothing else
 
-`rv --help options` is the authoritative list -- it is printed from the same
+`geotty --help options` is the authoritative list -- it is printed from the same
 table the viewer resolves commands through, so it cannot drift from what the
 program accepts.
 
 ## Comparing two surveys
 
-    rv 2019.tif 2024.tif
+    geotty 2019.tif 2024.tif
 
 opens both and puts `tab` between them. The view is shared and translated
 through each file's geotransform on the way, so the second arrives showing the
@@ -688,7 +668,7 @@ their own dataset.
 The readout answers for whichever side the cursor is on, so moving across the
 line reads one file and then the other at the same place on the ground.
 
-    rv --render compare.png --swipe 2019.tif 2024.tif
+    geotty --render compare.png --swipe 2019.tif 2024.tif
 
 writes that out without a terminal.
 
@@ -703,7 +683,7 @@ middle color is *no change* and the two ends are the two signs; `a`
 re-stretches it, still symmetric. The readout gives both values and the
 difference between them.
 
-    rv --render change.png --diff 2019.tif 2024.tif
+    geotty --render change.png --diff 2019.tif 2024.tif
 
 ## Ternary radiometrics
 
@@ -712,8 +692,8 @@ and uranium -- and the question asked of them is which of the three dominates
 where. A ternary image answers it by drawing all three at once, one per
 color.
 
-    rv --ternary k.rvr th.rvr u.rvr
-    rv --render ternary.png --ternary k.tif th.tif u.tif
+    geotty --ternary k.gty th.gty u.gty
+    geotty --render ternary.png --ternary k.tif th.tif u.tif
 
 The channels are the first three datasets in the order they were opened.
 Nothing guesses which file is which mineral: a program that read that off a
@@ -743,9 +723,9 @@ nothing is not zero.
 A satellite scene is one file to a band, and a picture of the ground is three
 of them:
 
-    rv --rgb red.tif green.tif blue.tif
-    rv --rgb nir.tif red.tif green.tif
-    rv --rgb photo.tif
+    geotty --rgb red.tif green.tif blue.tif
+    geotty --rgb nir.tif red.tif green.tif
+    geotty --rgb photo.tif
 
 The first is true color and the second the false color that shows vegetation
 red; press `a` to stretch the three, which a band of reflectance needs. The
@@ -766,8 +746,8 @@ from and what each measured to.
 inferred from color. Press it again for the light alone in gray, again for
 off. `S` turns the light by 45 degrees, `2S` by 90.
 
-    rv --hillshade survey.rvr
-    rv --render fig.png --cmd "hillshade gray | hillshade az 45" survey.tif
+    geotty --hillshade survey.gty
+    geotty --render fig.png --cmd "hillshade gray | hillshade az 45" survey.tif
 
 Turning the light is the control worth pressing repeatedly: a feature running
 *along* the light disappears in it, which is a property of the lighting and
@@ -832,18 +812,18 @@ which is exactly where the uniformity is being paid for.
 
 ## From a script
 
-`rv` does not need a terminal to draw:
+`geotty` does not need a terminal to draw:
 
-    rv --render survey.png --size 1600x1000 --cmap magma survey.tif
-    rv --render detail.png --goto 27.5S,147.5E --zoom 1 survey.tif
-    rv --render fig.png --cmd "auto 5 95" --cmd "hist on" survey.tif
-    rv --render fig.png --keys "10jv8l6ja" survey.tif
+    geotty --render survey.png --size 1600x1000 --cmap magma survey.tif
+    geotty --render detail.png --goto 27.5S,147.5E --zoom 1 survey.tif
+    geotty --render fig.png --cmd "auto 5 95" --cmd "hist on" survey.tif
+    geotty --render fig.png --keys "10jv8l6ja" survey.tif
 
 `--print` is the answering half: it writes what the viewer would have shown as
 words rather than as a picture, so a program driving this one can act, ask and
 see without a terminal anywhere.
 
-    $ rv --print value --zoom 1 --cmd "goto 27.5S 147.5E" survey.tif
+    $ geotty --print value --zoom 1 --cmd "goto 27.5S 147.5E" survey.tif
     47.5837326
 
 `value`, `position` and `level` are one answer with no sentence around them,
@@ -852,16 +832,16 @@ reads as a word rather than a number** -- `nodata` for a hole, `--` for outside
 the raster -- so an answer can never be mistaken for a reading. `status` gives
 the whole line instead:
 
-    $ rv --print status --zoom 1 --cmd "goto 27.5S 147.5E" survey.rvr
-    survey.rvr  4096x4096 float32  L0 1:1  549425.00 6958025.00 = 47.5837 ...
+    $ geotty --print status --zoom 1 --cmd "goto 27.5S 147.5E" survey.gty
+    survey.gty  4096x4096 float32  L0 1:1  549425.00 6958025.00 = 47.5837 ...
 
 Keys and questions compose, so measuring an area needs no option of its own:
 put a selection up with `--keys`, then ask for the line it changes.
 
-    $ rv --keys v10j20l --print status survey.rvr
+    $ geotty --keys v10j20l --print status survey.gty
     -- REGION --  2048x1024  min 6.3683  mean 42.559  max 73.054  n=8192 ...
 
-    $ rv --keys V20l10j --print status survey.rvr
+    $ geotty --keys V20l10j --print status survey.gty
     -- LINE --  2290 samples, 114.5 km  min 20.433  mean 39.859  max 65.515 ...
 
 A program driving this one has the exit status and nothing else to go on:
@@ -893,11 +873,11 @@ for a 1200x800 view, against nearly three uncompressed.
 
 ## Pipes, and other programs
 
-`-` is standard input, so a format rv does not read is one converter away and
-no temporary file is left behind:
+`-` is standard input, so a format geotty does not read is one converter away
+and no temporary file is left behind:
 
-    ogr2ogr -f CSV -lco GEOMETRY=AS_XY /vsistdout/ wells.gpkg | rv -
-    gdal_translate -q -of GTiff model.nc /vsistdout/ | rv -
+    ogr2ogr -f CSV -lco GEOMETRY=AS_XY /vsistdout/ wells.gpkg | geotty -
+    gdal_translate -q -of GTiff model.nc /vsistdout/ | geotty -
 
 The keys still work, because they come from the terminal rather than from the
 pipe. What comes down a pipe is held in memory -- it cannot be read backward
@@ -905,25 +885,25 @@ pipe. What comes down a pipe is held in memory -- it cannot be read backward
 
 Going the other way, three answers are shaped as another program's arguments:
 
-    rv --print crs survey.tif          EPSG:32755
-    rv --print extent survey.tif       xmin ymin xmax ymax
-    rv --print region day2.rv          the box you drew, the same shape
+    geotty --print crs survey.tif      EPSG:32755
+    geotty --print extent survey.tif   xmin ymin xmax ymax
+    geotty --print region day2.geotty  the box you drew, the same shape
 
 so `$( )` is all the glue there is:
 
-    rv --zoom 1 --print position survey.tif |
-        cs2cs $(rv --print crs survey.tif) EPSG:4326
-    gdalwarp -te $(rv --print region day2.rv) survey.tif crop.tif
+    geotty --zoom 1 --print position survey.tif |
+        cs2cs $(geotty --print crs survey.tif) EPSG:4326
+    gdalwarp -te $(geotty --print region day2.geotty) survey.tif crop.tif
 
 The second is the whole division of labor: you draw a box with `v` and write
-the session, rv hands over four numbers, and GDAL does the cutting. rv chose
-where and wrote nothing.
+the session, geotty hands over four numbers, and GDAL does the cutting. geotty
+chose where and wrote nothing.
 
-From Vim, `:!rv %` looks at the file being edited and `:r !rv --print info
-survey.tif` reads what rv says into the text; a session is a text file of rv
-commands, so Vim is its editor. `rv --help shell` has all of it, including
-which shells pass a raster through a pipe intact -- Windows PowerShell 5 does
-not, and rv says so when one arrives re-encoded.
+From Vim, `:!geotty %` looks at the file being edited and `:r !geotty --print
+info survey.tif` reads what geotty says into the text; a session is a text
+file of geotty commands, so Vim is its editor. `geotty --help shell` has all
+of it, including which shells pass a raster through a pipe intact -- Windows
+PowerShell 5 does not, and geotty says so when one arrives re-encoded.
 
 ## Terminals
 
@@ -932,7 +912,7 @@ protocol, mouse reporting and ConPTY. Windows Terminal and mintty are checked
 too -- all three by photograph, and each needs a different backend without
 being told which.
 
-At startup `rv` asks what the connection supports and picks a backend. An
+At startup `geotty` asks what the connection supports and picks a backend. An
 advertised capability wins: if Sixel is offered in the device attributes, the
 Sixel backend gets it -- which is how Windows Terminal is driven. That answer
 comes from ConPTY rather than from the terminal, measured by how fast it
@@ -1048,8 +1028,8 @@ the whole product, which is why the mosaic backends exist.
 
     :st[ats]                  the first screen to open: cache, terminal, frames
     :me[ssages]               what the status line showed and lost
-    :log rv.log               write diagnostics to a file from here on
-    set RV_LOG=rv.log  or from the start, before launching
+    :log geotty.log           write diagnostics to a file from here on
+    set GEOTTY_LOG=geotty.log  or from the start, before launching
 
 `:stats` says which backend was chosen and what the terminal answered, the cell
 and framebuffer size, the scale and pyramid level being drawn, how full the
@@ -1065,5 +1045,5 @@ turned out to be, the geometry of each new frame, any frame slower than two
 frame times and what it was drawing, and every status message. It is the
 difference between a bug report and a description of one.
 
-`rv --render out.png` draws the same frame with no terminal involved, which
+`geotty --render out.png` draws the same frame with no terminal involved, which
 is how you tell a drawing problem from a terminal problem in one command.

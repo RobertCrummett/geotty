@@ -2,7 +2,7 @@
 
 test_terminal_table replays what twenty-seven rows of terminals say -- environment,
 XTVERSION reply, device attributes -- through the input parser and asserts
-what rv then draws with.  These are the three decisions in app.c the table
+what geotty then draws with.  These are the three decisions in app.c the table
 turns on, each broken the way it would plausibly be "simplified".
 
 The two halves that live elsewhere have their own files, because a mutation

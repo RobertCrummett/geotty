@@ -7,7 +7,7 @@ photograph to a number, which is the only way to check the pixel backends.
 The text backends need neither: their framebuffer *is* the cell grid, and what
 reaches the screen is decided entirely by gfx_text.c's two-color split.  So
 the same answer can be had by running that split here, over the framebuffer
-`rvbench --gfx sextant --cells 80x25 --png` writes.
+`gtybench --gfx sextant --cells 80x25 --png` writes.
 
 What it prints, per run:
 
@@ -189,7 +189,7 @@ def main():
 
     # How much of the picture is drawn from a different Unicode block.
     #
-    # The sextant backend is the one place rv mixes two: sixty of its
+    # The sextant backend is the one place geotty mixes two: sixty of its
     # sixty-four patterns are Legacy Computing (U+1FB00.., Unicode 13) and
     # four -- empty, full, left column, right column -- are Block Elements
     # (Unicode 1.0), because Unicode left those out of the run precisely

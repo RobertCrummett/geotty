@@ -25,14 +25,14 @@ param([switch]$Keep)
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot -Parent)
 
-$rv = "build\rv.exe"
-if (-not (Test-Path $rv)) { throw "$rv not found. Run .\build.ps1 first." }
+$geotty = "build\geotty.exe"
+if (-not (Test-Path $geotty)) { throw "$geotty not found. Run .\build.ps1 first." }
 if (-not (Get-Command gdal_translate -ErrorAction SilentlyContinue)) {
     Write-Host "gdal_translate not on PATH -- skipping" -ForegroundColor Yellow
     exit 0
 }
 
-$work = Join-Path ([System.IO.Path]::GetTempPath()) "rv-gdalcheck"
+$work = Join-Path ([System.IO.Path]::GetTempPath()) "geotty-gdalcheck"
 if (Test-Path $work) { Remove-Item -Recurse -Force $work }
 New-Item -ItemType Directory $work | Out-Null
 
@@ -103,9 +103,9 @@ foreach ($v in $variants) {
     # A fixed range and size, so the only thing that can differ between two
     # renders is the pixels that came out of the file.
     $png = Join-Path $work "$($v.Name).png"
-    & $rv --render $png --size 600x600 --cmd "range 0 100" --cmd "bar off" $tif | Out-Null
+    & $geotty --render $png --size 600x600 --cmd "range 0 100" --cmd "bar off" $tif | Out-Null
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $png)) {
-        Write-Host ("  {0,-18} rv could not read it" -f $v.Name) -ForegroundColor Red
+        Write-Host ("  {0,-18} geotty could not read it" -f $v.Name) -ForegroundColor Red
         $results += @{ Name = $v.Name; Hash = "FAILED" }
         continue
     }
@@ -158,7 +158,7 @@ $ctl = Join-Path $work "control.tif"
 $ctlHash = $null
 if ($LASTEXITCODE -eq 0 -and (Test-Path $ctl)) {
     $png = Join-Path $work "control.png"
-    & $rv --render $png --size 600x600 --cmd "range 0 100" --cmd "bar off" $ctl | Out-Null
+    & $geotty --render $png --size 600x600 --cmd "range 0 100" --cmd "bar off" $ctl | Out-Null
     if ($LASTEXITCODE -eq 0 -and (Test-Path $png)) {
         $ctlHash = (Get-FileHash $png -Algorithm SHA256).Hash
     }
@@ -176,11 +176,11 @@ if (-not $ctlHash) {
 
 if ($ovrOk) {
     $png = Join-Path $work "overviews.png"
-    & $rv --render $png --size 200x200 --cmd "range 0 100" --cmd "bar off" $ovr | Out-Null
+    & $geotty --render $png --size 200x200 --cmd "range 0 100" --cmd "bar off" $ovr | Out-Null
     if ($LASTEXITCODE -eq 0) {
         Write-Host "overviews: read, zoomed-out frame drawn" -ForegroundColor Green
     } else {
-        Write-Host "overviews: rv could not read the pyramid" -ForegroundColor Red
+        Write-Host "overviews: geotty could not read the pyramid" -ForegroundColor Red
     }
 }
 

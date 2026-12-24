@@ -46,13 +46,13 @@ MUTATIONS = [
      '    if (a->stack && (!probe->shown || !a->ds[0].shown)) {'),
 
     ('the color bar drawn anyway, so a figure keeps a false legend',
-     '    if (!a->ternary && a->shade != RV_SHADE_GRAY &&\n'
+     '    if (!a->ternary && a->shade != GTY_SHADE_GRAY &&\n'
      '        !(a->stack && !a->ds[a->cur].shown)) {',
-     '    if (!a->ternary && a->shade != RV_SHADE_GRAY) {'),
+     '    if (!a->ternary && a->shade != GTY_SHADE_GRAY) {'),
 
     ('the bar suppressed for any hidden layer, not the one it describes',
-     '    if (!a->ternary && a->shade != RV_SHADE_GRAY &&\n'
+     '    if (!a->ternary && a->shade != GTY_SHADE_GRAY &&\n'
      '        !(a->stack && !a->ds[a->cur].shown)) {',
-     '    if (!a->ternary && a->shade != RV_SHADE_GRAY &&\n'
+     '    if (!a->ternary && a->shade != GTY_SHADE_GRAY &&\n'
      '        !(a->stack && !a->ds[0].shown)) {'),
 ]

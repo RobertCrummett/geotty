@@ -26,7 +26,7 @@
 
 #include "fixtures.h"
 
-#define TMP_TIFF "rv_test_tmp.tif"
+#define TMP_TIFF "gty_test_tmp.tif"
 
 /* ------------------------------------------------------------- builder */
 
@@ -179,9 +179,9 @@ static void write_header(twriter *w, uint64_t first_ifd)
 static int type_bytes(int type)
 {
     switch (type) {
-    case RV_TIFF_BYTE: case RV_TIFF_ASCII: return 1;
-    case RV_TIFF_SHORT:                    return 2;
-    case RV_TIFF_LONG: case RV_TIFF_FLOAT: return 4;
+    case GTY_TIFF_BYTE: case GTY_TIFF_ASCII: return 1;
+    case GTY_TIFF_SHORT:                    return 2;
+    case GTY_TIFF_LONG: case GTY_TIFF_FLOAT: return 4;
     default:                               return 8;
     }
 }
@@ -190,7 +190,7 @@ static int type_bytes(int type)
 static void tw_value(twriter *w, const tag_spec *t, int i)
 {
     if (t->use_double) {
-        if (t->type == RV_TIFF_DOUBLE) {
+        if (t->type == GTY_TIFF_DOUBLE) {
             uint64_t bits;
             double v = t->d[i];
             memcpy(&bits, &v, 8);
@@ -265,12 +265,12 @@ static void build(twriter *w, const tag_spec *tags, int ntags, uint64_t next)
 
 static int write_file(const twriter *w)
 {
-    rv_file *f = rv_file_create(TMP_TIFF);
+    gty_file *f = gty_file_create(TMP_TIFF);
     int ok;
 
     if (!f) return -1;
-    ok = rv_file_pwrite(f, w->b, w->len, 0);
-    rv_file_close(f);
+    ok = gty_file_pwrite(f, w->b, w->len, 0);
+    gty_file_close(f);
     return ok;
 }
 
@@ -288,8 +288,8 @@ static void test_tiff_shapes(void)
     for (k = 0; k < 4; k++) {
         twriter w;
         tag_spec tags[6];
-        rv_tiff *t;
-        const rv_tiff_dir *d;
+        gty_tiff *t;
+        const gty_tiff_dir *d;
         char err[256] = {0};
         uint64_t u[4];
         double dv[6];
@@ -299,39 +299,39 @@ static void test_tiff_shapes(void)
         w.msb = MSB[k];
         memset(tags, 0, sizeof tags);
 
-        tags[0].tag = RV_TIFF_ImageWidth;
-        tags[0].type = RV_TIFF_LONG;
+        tags[0].tag = GTY_TIFF_ImageWidth;
+        tags[0].type = GTY_TIFF_LONG;
         tags[0].count = 1;
         tags[0].u[0] = 1024;
 
-        tags[1].tag = RV_TIFF_ImageLength;
-        tags[1].type = RV_TIFF_SHORT;      /* small enough for a SHORT */
+        tags[1].tag = GTY_TIFF_ImageLength;
+        tags[1].type = GTY_TIFF_SHORT;      /* small enough for a SHORT */
         tags[1].count = 1;
         tags[1].u[0] = 768;
 
-        tags[2].tag = RV_TIFF_BitsPerSample;
-        tags[2].type = RV_TIFF_SHORT;
+        tags[2].tag = GTY_TIFF_BitsPerSample;
+        tags[2].type = GTY_TIFF_SHORT;
         tags[2].count = 1;
         tags[2].u[0] = 32;
 
         /* Four LONGs: inline in BigTIFF only if they fit, which they do not,
            so this exercises the out-of-line path in every shape. */
-        tags[3].tag = RV_TIFF_TileOffsets;
-        tags[3].type = RV_TIFF_LONG;
+        tags[3].tag = GTY_TIFF_TileOffsets;
+        tags[3].type = GTY_TIFF_LONG;
         tags[3].count = 4;
         tags[3].u[0] = 100; tags[3].u[1] = 200;
         tags[3].u[2] = 300; tags[3].u[3] = 400;
 
         /* Six doubles: always out of line. */
-        tags[4].tag = RV_TIFF_ModelTiepoint;
-        tags[4].type = RV_TIFF_DOUBLE;
+        tags[4].tag = GTY_TIFF_ModelTiepoint;
+        tags[4].type = GTY_TIFF_DOUBLE;
         tags[4].count = 6;
         tags[4].use_double = 1;
         tags[4].d[0] = 0.0;   tags[4].d[1] = 0.0;      tags[4].d[2] = 0.0;
         tags[4].d[3] = 500000.5; tags[4].d[4] = 6940000.25; tags[4].d[5] = 0.0;
 
-        tags[5].tag = RV_TIFF_GdalNodata;
-        tags[5].type = RV_TIFF_ASCII;
+        tags[5].tag = GTY_TIFF_GdalNodata;
+        tags[5].type = GTY_TIFF_ASCII;
         tags[5].count = 6;
         tags[5].u[0] = '-'; tags[5].u[1] = '9'; tags[5].u[2] = '9';
         tags[5].u[3] = '9'; tags[5].u[4] = '9'; tags[5].u[5] = 0;
@@ -340,47 +340,47 @@ static void test_tiff_shapes(void)
         CHECK(write_file(&w) == 0);
         free(w.b);
 
-        t = rv_tiff_open(TMP_TIFF, err, sizeof err);
+        t = gty_tiff_open(TMP_TIFF, err, sizeof err);
         CHECK(t != NULL);
         if (!t) continue;
 
-        CHECK(rv_tiff_is_bigtiff(t) == w.big);
-        CHECK(rv_tiff_ndirs(t) == 1);
-        d = rv_tiff_dir_at(t, 0);
+        CHECK(gty_tiff_is_bigtiff(t) == w.big);
+        CHECK(gty_tiff_ndirs(t) == 1);
+        d = gty_tiff_dir_at(t, 0);
         CHECK(d != NULL && d->n == 6);
 
-        CHECK(rv_tiff_uint(t, d, RV_TIFF_ImageWidth, &u[0]) == 0);
+        CHECK(gty_tiff_uint(t, d, GTY_TIFF_ImageWidth, &u[0]) == 0);
         CHECK(u[0] == 1024);
-        CHECK(rv_tiff_uint(t, d, RV_TIFF_ImageLength, &u[0]) == 0);
+        CHECK(gty_tiff_uint(t, d, GTY_TIFF_ImageLength, &u[0]) == 0);
         CHECK(u[0] == 768);
 
         /* A width stored as SHORT and one stored as LONG are the same
            number to a caller: the type is the writer's business. */
-        CHECK(rv_tiff_double(t, d, RV_TIFF_ImageLength, &dv[0]) == 0);
+        CHECK(gty_tiff_double(t, d, GTY_TIFF_ImageLength, &dv[0]) == 0);
         CHECK_NEAR(dv[0], 768.0, 0.0);
 
-        CHECK(rv_tiff_count(d, RV_TIFF_TileOffsets) == 4);
-        CHECK(rv_tiff_uints(t, d, RV_TIFF_TileOffsets, u, 4) == 4);
+        CHECK(gty_tiff_count(d, GTY_TIFF_TileOffsets) == 4);
+        CHECK(gty_tiff_uints(t, d, GTY_TIFF_TileOffsets, u, 4) == 4);
         CHECK(u[0] == 100 && u[1] == 200 && u[2] == 300 && u[3] == 400);
 
-        CHECK(rv_tiff_doubles(t, d, RV_TIFF_ModelTiepoint, dv, 6) == 6);
+        CHECK(gty_tiff_doubles(t, d, GTY_TIFF_ModelTiepoint, dv, 6) == 6);
         CHECK_NEAR(dv[3], 500000.5, 1e-9);
         CHECK_NEAR(dv[4], 6940000.25, 1e-9);
 
         {
             char s[32];
-            CHECK(rv_tiff_string(t, d, RV_TIFF_GdalNodata, s, sizeof s) == 0);
+            CHECK(gty_tiff_string(t, d, GTY_TIFF_GdalNodata, s, sizeof s) == 0);
             CHECK(strcmp(s, "-9999") == 0);
         }
 
         /* Absent tags say so rather than returning a stale value. */
-        CHECK(rv_tiff_count(d, RV_TIFF_Compression) == 0);
-        CHECK(rv_tiff_uint(t, d, RV_TIFF_Compression, &u[0]) == -1);
-        CHECK(rv_tiff_find(d, RV_TIFF_Compression) == NULL);
+        CHECK(gty_tiff_count(d, GTY_TIFF_Compression) == 0);
+        CHECK(gty_tiff_uint(t, d, GTY_TIFF_Compression, &u[0]) == -1);
+        CHECK(gty_tiff_find(d, GTY_TIFF_Compression) == NULL);
 
-        rv_tiff_close(t);
+        gty_tiff_close(t);
     }
-    rv_file_remove(TMP_TIFF);
+    gty_file_remove(TMP_TIFF);
 }
 
 /* Values that fit inside the entry are stored there, and the boundary is
@@ -395,8 +395,8 @@ static void test_tiff_inline_boundary(void)
     for (k = 0; k < 2; k++) {
         twriter w;
         tag_spec tags[2];
-        rv_tiff *t;
-        const rv_tiff_dir *d;
+        gty_tiff *t;
+        const gty_tiff_dir *d;
         char err[256] = {0};
         uint64_t u[2];
 
@@ -406,15 +406,15 @@ static void test_tiff_inline_boundary(void)
 
         /* Two LONGs: eight bytes.  Inline in BigTIFF, out of line in classic
            TIFF, and the same two numbers either way. */
-        tags[0].tag = RV_TIFF_StripOffsets;
-        tags[0].type = RV_TIFF_LONG;
+        tags[0].tag = GTY_TIFF_StripOffsets;
+        tags[0].type = GTY_TIFF_LONG;
         tags[0].count = 2;
         tags[0].u[0] = 0x11223344u;
         tags[0].u[1] = 0x55667788u;
 
         /* Two SHORTs: four bytes, inline in both. */
-        tags[1].tag = RV_TIFF_BitsPerSample;
-        tags[1].type = RV_TIFF_SHORT;
+        tags[1].tag = GTY_TIFF_BitsPerSample;
+        tags[1].type = GTY_TIFF_SHORT;
         tags[1].count = 2;
         tags[1].u[0] = 16;
         tags[1].u[1] = 32;
@@ -423,19 +423,19 @@ static void test_tiff_inline_boundary(void)
         CHECK(write_file(&w) == 0);
         free(w.b);
 
-        t = rv_tiff_open(TMP_TIFF, err, sizeof err);
+        t = gty_tiff_open(TMP_TIFF, err, sizeof err);
         CHECK(t != NULL);
         if (!t) continue;
-        d = rv_tiff_dir_at(t, 0);
+        d = gty_tiff_dir_at(t, 0);
 
-        CHECK(rv_tiff_uints(t, d, RV_TIFF_StripOffsets, u, 2) == 2);
+        CHECK(gty_tiff_uints(t, d, GTY_TIFF_StripOffsets, u, 2) == 2);
         CHECK(u[0] == 0x11223344u && u[1] == 0x55667788u);
-        CHECK(rv_tiff_uints(t, d, RV_TIFF_BitsPerSample, u, 2) == 2);
+        CHECK(gty_tiff_uints(t, d, GTY_TIFF_BitsPerSample, u, 2) == 2);
         CHECK(u[0] == 16 && u[1] == 32);
 
-        rv_tiff_close(t);
+        gty_tiff_close(t);
     }
-    rv_file_remove(TMP_TIFF);
+    gty_file_remove(TMP_TIFF);
 }
 
 /* Overviews arrive as further directories in the chain, so following it is
@@ -446,7 +446,7 @@ static void test_tiff_chain(void)
 {
     twriter  a, b;
     tag_spec ta[1], tb[1];
-    rv_tiff *t;
+    gty_tiff *t;
     char     err[256] = {0};
     uint64_t u;
 
@@ -455,9 +455,9 @@ static void test_tiff_chain(void)
     memset(ta, 0, sizeof ta);
     memset(tb, 0, sizeof tb);
 
-    ta[0].tag = RV_TIFF_ImageWidth; ta[0].type = RV_TIFF_LONG;
+    ta[0].tag = GTY_TIFF_ImageWidth; ta[0].type = GTY_TIFF_LONG;
     ta[0].count = 1; ta[0].u[0] = 1024;
-    tb[0].tag = RV_TIFF_ImageWidth; tb[0].type = RV_TIFF_LONG;
+    tb[0].tag = GTY_TIFF_ImageWidth; tb[0].type = GTY_TIFF_LONG;
     tb[0].count = 1; tb[0].u[0] = 512;
 
     build(&a, ta, 1, 0);           /* measure the first directory ... */
@@ -466,19 +466,19 @@ static void test_tiff_chain(void)
     tw_bytes(&a, b.b + 8, b.len - 8);   /* the second file, minus its header */
 
     CHECK(write_file(&a) == 0);
-    t = rv_tiff_open(TMP_TIFF, err, sizeof err);
+    t = gty_tiff_open(TMP_TIFF, err, sizeof err);
     CHECK(t != NULL);
     if (t) {
-        CHECK(rv_tiff_ndirs(t) == 2);
-        CHECK(rv_tiff_uint(t, rv_tiff_dir_at(t, 0), RV_TIFF_ImageWidth, &u) == 0);
+        CHECK(gty_tiff_ndirs(t) == 2);
+        CHECK(gty_tiff_uint(t, gty_tiff_dir_at(t, 0), GTY_TIFF_ImageWidth, &u) == 0);
         CHECK(u == 1024);
-        CHECK(rv_tiff_uint(t, rv_tiff_dir_at(t, 1), RV_TIFF_ImageWidth, &u) == 0);
+        CHECK(gty_tiff_uint(t, gty_tiff_dir_at(t, 1), GTY_TIFF_ImageWidth, &u) == 0);
         CHECK(u == 512);
-        rv_tiff_close(t);
+        gty_tiff_close(t);
     }
     free(a.b);
     free(b.b);
-    rv_file_remove(TMP_TIFF);
+    gty_file_remove(TMP_TIFF);
 }
 
 /* A file that is not a TIFF, or is a broken one, has to be refused rather than
@@ -486,44 +486,44 @@ static void test_tiff_chain(void)
 static void test_tiff_refuses_nonsense(void)
 {
     char err[256];
-    rv_file *f;
+    gty_file *f;
     uint8_t buf[64];
-    rv_tiff *t;
+    gty_tiff *t;
 
     /* Not a TIFF at all. */
     memset(buf, 0, sizeof buf);
     memcpy(buf, "not a tiff, sorry", 17);
-    f = rv_file_create(TMP_TIFF);
+    f = gty_file_create(TMP_TIFF);
     CHECK(f != NULL);
-    if (f) { rv_file_pwrite(f, buf, sizeof buf, 0); rv_file_close(f); }
+    if (f) { gty_file_pwrite(f, buf, sizeof buf, 0); gty_file_close(f); }
     err[0] = 0;
-    t = rv_tiff_open(TMP_TIFF, err, sizeof err);
+    t = gty_tiff_open(TMP_TIFF, err, sizeof err);
     CHECK(t == NULL);
     CHECK(err[0] != 0);
 
     /* Right byte order, wrong magic. */
     memset(buf, 0, sizeof buf);
     buf[0] = 'I'; buf[1] = 'I'; buf[2] = 99; buf[3] = 0;
-    f = rv_file_create(TMP_TIFF);
-    if (f) { rv_file_pwrite(f, buf, sizeof buf, 0); rv_file_close(f); }
-    CHECK(rv_tiff_open(TMP_TIFF, err, sizeof err) == NULL);
+    f = gty_file_create(TMP_TIFF);
+    if (f) { gty_file_pwrite(f, buf, sizeof buf, 0); gty_file_close(f); }
+    CHECK(gty_tiff_open(TMP_TIFF, err, sizeof err) == NULL);
 
     /* A valid header whose directory offset points past the end. */
     memset(buf, 0, sizeof buf);
     buf[0] = 'I'; buf[1] = 'I'; buf[2] = 42; buf[3] = 0;
     buf[4] = 0xf0; buf[5] = 0xff; buf[6] = 0xff; buf[7] = 0x7f;
-    f = rv_file_create(TMP_TIFF);
-    if (f) { rv_file_pwrite(f, buf, sizeof buf, 0); rv_file_close(f); }
-    CHECK(rv_tiff_open(TMP_TIFF, err, sizeof err) == NULL);
+    f = gty_file_create(TMP_TIFF);
+    if (f) { gty_file_pwrite(f, buf, sizeof buf, 0); gty_file_close(f); }
+    CHECK(gty_tiff_open(TMP_TIFF, err, sizeof err) == NULL);
 
     /* An empty file. */
-    f = rv_file_create(TMP_TIFF);
-    if (f) rv_file_close(f);
-    CHECK(rv_tiff_open(TMP_TIFF, err, sizeof err) == NULL);
+    f = gty_file_create(TMP_TIFF);
+    if (f) gty_file_close(f);
+    CHECK(gty_tiff_open(TMP_TIFF, err, sizeof err) == NULL);
 
     /* A file that does not exist. */
-    rv_file_remove(TMP_TIFF);
-    CHECK(rv_tiff_open(TMP_TIFF, err, sizeof err) == NULL);
+    gty_file_remove(TMP_TIFF);
+    CHECK(gty_tiff_open(TMP_TIFF, err, sizeof err) == NULL);
 }
 
 /* ------------------------------------------------ a raster, end to end */
@@ -615,7 +615,7 @@ static size_t zlib_store(uint8_t *dst, const uint8_t *src, size_t n)
         off += chunk;
     } while (off < n);
 
-    ad = rv_adler32(src, n);
+    ad = gty_adler32(src, n);
     dst[pos++] = (uint8_t)(ad >> 24);
     dst[pos++] = (uint8_t)(ad >> 16);
     dst[pos++] = (uint8_t)(ad >> 8);
@@ -725,47 +725,47 @@ static int build_image(twriter *w, const img_opts *o)
     tw_u16(w, (unsigned)NTAGS);
     /* tag, type, count, then either the value or where it lives. */
     #define SHORT_TAG(tg, v) do {                        \
-        tw_u16(w, (unsigned)(tg)); tw_u16(w, RV_TIFF_SHORT); \
+        tw_u16(w, (unsigned)(tg)); tw_u16(w, GTY_TIFF_SHORT); \
         tw_u32(w, 1); tw_u16(w, (unsigned)(v)); tw_u16(w, 0); \
     } while (0)
     #define LONG_TAG(tg, v) do {                         \
-        tw_u16(w, (unsigned)(tg)); tw_u16(w, RV_TIFF_LONG);  \
+        tw_u16(w, (unsigned)(tg)); tw_u16(w, GTY_TIFF_LONG);  \
         tw_u32(w, 1); tw_u32(w, (unsigned long)(v));         \
     } while (0)
     /* Per-sample tags carry one value per sample, and two shorts still fit
        inside the entry, so this stays an inline value either way. */
-    #define SHORT2_TAG(tg, v) do {                               tw_u16(w, (unsigned)(tg)); tw_u16(w, RV_TIFF_SHORT);         tw_u32(w, (unsigned long)spp);                               tw_u16(w, (unsigned)(v));                                    if (spp > 1) tw_u16(w, (unsigned)(v)); else tw_u16(w, 0);     } while (0)
+    #define SHORT2_TAG(tg, v) do {                               tw_u16(w, (unsigned)(tg)); tw_u16(w, GTY_TIFF_SHORT);         tw_u32(w, (unsigned long)spp);                               tw_u16(w, (unsigned)(v));                                    if (spp > 1) tw_u16(w, (unsigned)(v)); else tw_u16(w, 0);     } while (0)
     #define REF_TAG(tg, ty, ct, at) do {                 \
         tw_u16(w, (unsigned)(tg)); tw_u16(w, (unsigned)(ty)); \
         tw_u32(w, (unsigned long)(ct)); tw_u32(w, (unsigned long)(at)); \
     } while (0)
 
-    LONG_TAG(RV_TIFF_ImageWidth, IMG_W);
-    LONG_TAG(RV_TIFF_ImageLength, IMG_H);
-    SHORT2_TAG(RV_TIFF_BitsPerSample, 32);
-    SHORT_TAG(RV_TIFF_Compression,
+    LONG_TAG(GTY_TIFF_ImageWidth, IMG_W);
+    LONG_TAG(GTY_TIFF_ImageLength, IMG_H);
+    SHORT2_TAG(GTY_TIFF_BitsPerSample, 32);
+    SHORT_TAG(GTY_TIFF_Compression,
               o->deflate ? 8 : o->packbits ? 32773 : 1);
-    SHORT_TAG(RV_TIFF_Predictor, o->predictor);
-    SHORT_TAG(RV_TIFF_SamplesPerPixel, spp);
-    SHORT_TAG(RV_TIFF_PlanarConfiguration, 1);
+    SHORT_TAG(GTY_TIFF_Predictor, o->predictor);
+    SHORT_TAG(GTY_TIFF_SamplesPerPixel, spp);
+    SHORT_TAG(GTY_TIFF_PlanarConfiguration, 1);
     if (o->strips) {
-        SHORT_TAG(RV_TIFF_RowsPerStrip, bh);
-        REF_TAG(RV_TIFF_StripOffsets, RV_TIFF_LONG, ntiles, off_tileoff);
-        REF_TAG(RV_TIFF_StripByteCounts, RV_TIFF_LONG, ntiles, off_tilecnt);
+        SHORT_TAG(GTY_TIFF_RowsPerStrip, bh);
+        REF_TAG(GTY_TIFF_StripOffsets, GTY_TIFF_LONG, ntiles, off_tileoff);
+        REF_TAG(GTY_TIFF_StripByteCounts, GTY_TIFF_LONG, ntiles, off_tilecnt);
     } else {
-        SHORT_TAG(RV_TIFF_TileWidth, IMG_TW);
-        SHORT_TAG(RV_TIFF_TileLength, IMG_TH);
-        REF_TAG(RV_TIFF_TileOffsets, RV_TIFF_LONG, ntiles, off_tileoff);
-        REF_TAG(RV_TIFF_TileByteCounts, RV_TIFF_LONG, ntiles, off_tilecnt);
+        SHORT_TAG(GTY_TIFF_TileWidth, IMG_TW);
+        SHORT_TAG(GTY_TIFF_TileLength, IMG_TH);
+        REF_TAG(GTY_TIFF_TileOffsets, GTY_TIFF_LONG, ntiles, off_tileoff);
+        REF_TAG(GTY_TIFF_TileByteCounts, GTY_TIFF_LONG, ntiles, off_tilecnt);
     }
-    SHORT2_TAG(RV_TIFF_SampleFormat, RV_TIFF_FMT_FLOAT);
-    REF_TAG(RV_TIFF_ModelPixelScale, RV_TIFF_DOUBLE, 3, off_scale);
-    REF_TAG(RV_TIFF_ModelTiepoint, RV_TIFF_DOUBLE, 6, off_tie);
-    REF_TAG(RV_TIFF_GdalNodata, RV_TIFF_ASCII, 6, off_nodata);
-    SHORT_TAG(RV_TIFF_PhotometricInterpretation, 1);
+    SHORT2_TAG(GTY_TIFF_SampleFormat, GTY_TIFF_FMT_FLOAT);
+    REF_TAG(GTY_TIFF_ModelPixelScale, GTY_TIFF_DOUBLE, 3, off_scale);
+    REF_TAG(GTY_TIFF_ModelTiepoint, GTY_TIFF_DOUBLE, 6, off_tie);
+    REF_TAG(GTY_TIFF_GdalNodata, GTY_TIFF_ASCII, 6, off_nodata);
+    SHORT_TAG(GTY_TIFF_PhotometricInterpretation, 1);
     if (o->geokeys) {
-        REF_TAG(RV_TIFF_GeoKeyDirectory, RV_TIFF_SHORT, 4 + 4 * NGK, off_gk);
-        REF_TAG(RV_TIFF_GeoDoubleParams, RV_TIFF_DOUBLE, NGD, off_gd);
+        REF_TAG(GTY_TIFF_GeoKeyDirectory, GTY_TIFF_SHORT, 4 + 4 * NGK, off_gk);
+        REF_TAG(GTY_TIFF_GeoDoubleParams, GTY_TIFF_DOUBLE, NGD, off_gd);
     }
     #undef SHORT_TAG
     #undef SHORT2_TAG
@@ -792,16 +792,16 @@ static int build_image(twriter *w, const img_opts *o)
     if (o->geokeys) {
         static const struct { int key, where, count, value; } GK[] = {
             { 1024, 0, 1, 1 },          /* projected            */
-            { 2057, RV_TIFF_GeoDoubleParams, 1, 6 },   /* semi-major   */
-            { 2059, RV_TIFF_GeoDoubleParams, 1, 7 },   /* inverse flat */
+            { 2057, GTY_TIFF_GeoDoubleParams, 1, 6 },   /* semi-major   */
+            { 2059, GTY_TIFF_GeoDoubleParams, 1, 7 },   /* inverse flat */
             { 3072, 0, 1, 32767 },      /* user-defined code    */
             { 3075, 0, 1, 11 },         /* Albers equal area    */
-            { 3078, RV_TIFF_GeoDoubleParams, 1, 0 },
-            { 3079, RV_TIFF_GeoDoubleParams, 1, 1 },
-            { 3080, RV_TIFF_GeoDoubleParams, 1, 2 },
-            { 3081, RV_TIFF_GeoDoubleParams, 1, 3 },
-            { 3082, RV_TIFF_GeoDoubleParams, 1, 4 },
-            { 3083, RV_TIFF_GeoDoubleParams, 1, 5 }
+            { 3078, GTY_TIFF_GeoDoubleParams, 1, 0 },
+            { 3079, GTY_TIFF_GeoDoubleParams, 1, 1 },
+            { 3080, GTY_TIFF_GeoDoubleParams, 1, 2 },
+            { 3081, GTY_TIFF_GeoDoubleParams, 1, 3 },
+            { 3082, GTY_TIFF_GeoDoubleParams, 1, 4 },
+            { 3083, GTY_TIFF_GeoDoubleParams, 1, 5 }
         };
         static const double GD[8] = {
             GK_LAT1, GK_LAT2, GK_LON0, GK_LAT0, GK_FE, GK_FN,
@@ -891,10 +891,10 @@ static int build_image(twriter *w, const img_opts *o)
        block offset was the address of the block offset, and every sample in
        it came back wrong -- which is what the one-strip case here is for. */
     if (ntiles == 1) {
-        CHECK(tw_patch_long(w, o->strips ? RV_TIFF_StripOffsets
-                                         : RV_TIFF_TileOffsets, toff[0]) == 0);
-        CHECK(tw_patch_long(w, o->strips ? RV_TIFF_StripByteCounts
-                                         : RV_TIFF_TileByteCounts,
+        CHECK(tw_patch_long(w, o->strips ? GTY_TIFF_StripOffsets
+                                         : GTY_TIFF_TileOffsets, toff[0]) == 0);
+        CHECK(tw_patch_long(w, o->strips ? GTY_TIFF_StripByteCounts
+                                         : GTY_TIFF_TileByteCounts,
                             tcnt[0]) == 0);
     } else {
         twriter patch;
@@ -995,7 +995,7 @@ int fixture_plain_tiff(const char *path, int w, int h, int spp, int bits,
  * Satellite bands keep reflectance as a sixteen-bit count and say beside it
  * what the count means -- Sentinel-2 is stored x 0.0001 - 0.1, Landsat
  * x 0.0000275 - 0.2 -- and gdal_translate writes the same pair into
- * anything it makes from netCDF or HDF.  GDAL keeps it in tag 42112.  rv
+ * anything it makes from netCDF or HDF.  GDAL keeps it in tag 42112.  geotty
  * showed the count, so a readout taken beside another program's disagreed
  * by four orders of magnitude and nothing said why.
  *
@@ -1019,11 +1019,11 @@ static void test_geotiff_scale_and_offset(void)
     };
     unsigned char px[2 * 2 * 2 * 2];
     char    err[256] = {0};
-    rv_raster *r;
+    gty_raster *r;
     float  *tile;
     int     i, k;
 
-    rv_test_group("a geotiff's scale and offset");
+    gty_test_group("a geotiff's scale and offset");
 
     for (i = 0; i < 4; i++)
         for (k = 0; k < 2; k++) {
@@ -1032,9 +1032,9 @@ static void test_geotiff_scale_and_offset(void)
         }
 
     CHECK(fixture_plain_tiff(TMP_TIFF, 2, 2, 2, 16, px, META, "0") == 0);
-    r = rv_geotiff_open(TMP_TIFF, err, sizeof err);
+    r = gty_geotiff_open(TMP_TIFF, err, sizeof err);
     CHECK(r != NULL);
-    if (!r) { printf("  (%s)\n", err); rv_file_remove(TMP_TIFF); return; }
+    if (!r) { printf("  (%s)\n", err); gty_file_remove(TMP_TIFF); return; }
     tile = malloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
 
     CHECK(r->scaled);
@@ -1044,36 +1044,36 @@ static void test_geotiff_scale_and_offset(void)
     CHECK(r->has_nodata);
     CHECK_NEAR(r->nodata, 0.0, 0.0);
 
-    CHECK(rv_raster_read_tile(r, 0, 0, 0, tile) == 0);
+    CHECK(gty_raster_read_tile(r, 0, 0, 0, tile) == 0);
     CHECK(isnan(tile[0]));                              /* stored 0: a hole */
     CHECK_NEAR(tile[1], 0.0, 1e-7);                     /* stored 1000      */
-    CHECK(!rv_raster_is_nodata(r, tile[1]));            /* and it is data   */
+    CHECK(!gty_raster_is_nodata(r, tile[1]));            /* and it is data   */
     CHECK_NEAR(tile[r->tile_w], 0.1568, 1e-6);          /* stored 2568      */
     CHECK_NEAR(tile[r->tile_w + 1], 0.3, 1e-6);
 
     /* The second band has a scale of its own and no offset. */
-    CHECK(rv_raster_select_band(r, 1) == 0);
+    CHECK(gty_raster_select_band(r, 1) == 0);
     CHECK(r->scaled);
     CHECK_NEAR(r->scale, 2.0, 0.0);
     CHECK_NEAR(r->offset, 0.0, 0.0);
-    CHECK(rv_raster_read_tile(r, 0, 0, 0, tile) == 0);
+    CHECK(gty_raster_read_tile(r, 0, 0, 0, tile) == 0);
     CHECK_NEAR(tile[0], 10.0, 0.0);
     CHECK_NEAR(tile[r->tile_w], 14.0, 0.0);
     CHECK(isnan(tile[r->tile_w + 1]));
     /* And back: the first band's pair returns with it. */
-    CHECK(rv_raster_select_band(r, 0) == 0);
+    CHECK(gty_raster_select_band(r, 0) == 0);
     CHECK_NEAR(r->scale, 0.0001, 0.0);
     r->ops->close(r);
 
     /* No such tag, and the file is read as it always was -- including a
        stored value equal to the nodata being a hole. */
     CHECK(fixture_plain_tiff(TMP_TIFF, 2, 2, 2, 16, px, NULL, "0") == 0);
-    r = rv_geotiff_open(TMP_TIFF, err, sizeof err);
+    r = gty_geotiff_open(TMP_TIFF, err, sizeof err);
     CHECK(r != NULL);
     if (r) {
         CHECK(!r->scaled);
-        CHECK(rv_raster_read_tile(r, 0, 0, 0, tile) == 0);
-        CHECK(rv_raster_is_nodata(r, tile[0]));
+        CHECK(gty_raster_read_tile(r, 0, 0, 0, tile) == 0);
+        CHECK(gty_raster_is_nodata(r, tile[0]));
         CHECK_NEAR(tile[1], 1000.0, 0.0);
         r->ops->close(r);
     }
@@ -1095,18 +1095,18 @@ static void test_geotiff_scale_and_offset(void)
         for (i = 0; i < 4; i++) {
             CHECK(fixture_plain_tiff(TMP_TIFF, 2, 2, 2, 16, px, BAD[i],
                                      "0") == 0);
-            r = rv_geotiff_open(TMP_TIFF, err, sizeof err);
+            r = gty_geotiff_open(TMP_TIFF, err, sizeof err);
             CHECK(r != NULL);
             if (!r) continue;
             CHECK(!r->scaled);
-            CHECK(rv_raster_read_tile(r, 0, 0, 0, tile) == 0);
+            CHECK(gty_raster_read_tile(r, 0, 0, 0, tile) == 0);
             CHECK_NEAR(tile[1], 1000.0, 0.0);
             r->ops->close(r);
         }
     }
 
     free(tile);
-    rv_file_remove(TMP_TIFF);
+    gty_file_remove(TMP_TIFF);
 }
 
 /* A second directory on the end of a plain one-band byte TIFF: an overview
@@ -1162,7 +1162,7 @@ static int append_overview(const char *path, int w, int h, int value)
 
 /* An overview half the size, whichever way the half was rounded.
  *
- * An odd dimension has two halves.  rv derives the larger, 5 -> 3, and so
+ * An odd dimension has two halves.  geotty derives the larger, 5 -> 3, and so
  * did every writer it had met; GDAL's COG driver writes the smaller, 5 -> 2,
  * and a 2024 NAIP photograph written that way kept two of its six levels
  * here and took 24 seconds to draw whole.  Nothing in this suite had an
@@ -1174,7 +1174,7 @@ static int append_overview(const char *path, int w, int h, int value)
 static void test_geotiff_overview_rounding(void)
 {
     static const struct { int w, h, levels; const char *why; } CASES[] = {
-        { 3, 3, 2, "rounded up, as rv derives it" },
+        { 3, 3, 2, "rounded up, as geotty derives it" },
         { 2, 2, 2, "rounded down, as a COG has it" },
         { 3, 2, 2, "one each way" },
         { 4, 4, 1, "longer than half: not this file's overview" },
@@ -1185,16 +1185,16 @@ static void test_geotiff_overview_rounding(void)
     char   err[256] = {0};
     size_t i;
 
-    rv_test_group("an overview half the size, rounded either way");
+    gty_test_group("an overview half the size, rounded either way");
     memset(px, 7, sizeof px);
 
     for (i = 0; i < sizeof CASES / sizeof *CASES; i++) {
-        rv_raster *r;
+        gty_raster *r;
         float     *tile;
 
         CHECK(fixture_plain_tiff(TMP_TIFF, 5, 5, 1, 8, px, NULL, NULL) == 0);
         CHECK(append_overview(TMP_TIFF, CASES[i].w, CASES[i].h, 9) == 0);
-        r = rv_geotiff_open(TMP_TIFF, err, sizeof err);
+        r = gty_geotiff_open(TMP_TIFF, err, sizeof err);
         CHECK(r != NULL);
         if (!r) { printf("  %s: %s\n", CASES[i].why, err); continue; }
         if (r->nlevels != CASES[i].levels)
@@ -1204,7 +1204,7 @@ static void test_geotiff_overview_rounding(void)
             /* Addressed as the derivation says, whatever the file holds. */
             CHECK(r->lw[1] == 3 && r->lh[1] == 3);
             tile = malloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
-            CHECK(rv_raster_read_tile(r, 1, 0, 0, tile) == 0);
+            CHECK(gty_raster_read_tile(r, 1, 0, 0, tile) == 0);
             CHECK(tile[0] == 9.0f);
             CHECK(tile[r->tile_w + 1] == 9.0f);
             /* The third column and row: there when the file has them, and
@@ -1217,14 +1217,14 @@ static void test_geotiff_overview_rounding(void)
         }
         r->ops->close(r);
     }
-    rv_file_remove(TMP_TIFF);
+    gty_file_remove(TMP_TIFF);
 }
 
 int fixture_two_band_tiff(const char *path)
 {
     twriter  w;
     img_opts o;
-    rv_file *f;
+    gty_file *f;
     int      ok;
 
     memset(&w, 0, sizeof w);
@@ -1233,10 +1233,10 @@ int fixture_two_band_tiff(const char *path)
     o.predictor = 1;            /* none; zero is not a value the format has */
     if (build_image(&w, &o) != 0) { free(w.b); return -1; }
 
-    f = rv_file_create(path);
+    f = gty_file_create(path);
     if (!f) { free(w.b); return -1; }
-    ok = rv_file_pwrite(f, w.b, w.len, 0);
-    rv_file_close(f);
+    ok = gty_file_pwrite(f, w.b, w.len, 0);
+    gty_file_close(f);
     free(w.b);
     return ok;
 }
@@ -1244,7 +1244,7 @@ int fixture_two_band_tiff(const char *path)
 static void test_geotiff_one(const img_opts *o)
 {
     twriter    w;
-    rv_raster *r;
+    gty_raster *r;
     char       err[256] = {0};
     float     *tile;
     int        x, y, bad = 0, holes = 0;
@@ -1254,16 +1254,16 @@ static void test_geotiff_one(const img_opts *o)
     CHECK(write_file(&w) == 0);
     free(w.b);
 
-    r = rv_geotiff_open(TMP_TIFF, err, sizeof err);
+    r = gty_geotiff_open(TMP_TIFF, err, sizeof err);
     CHECK(r != NULL);
     if (!r) {
         printf("  (geotiff open said: %s)\n", err);
-        rv_file_remove(TMP_TIFF);
+        gty_file_remove(TMP_TIFF);
         return;
     }
 
     CHECK(r->width == IMG_W && r->height == IMG_H);
-    CHECK(r->dt == RV_DT_F32);
+    CHECK(r->dt == GTY_DT_F32);
     CHECK(strcmp(r->dtname, "float32") == 0);
     CHECK(r->nlevels == 1);
     CHECK(r->has_nodata);
@@ -1278,7 +1278,7 @@ static void test_geotiff_one(const img_opts *o)
     CHECK_NEAR(r->gt.a[5], -25.0, 1e-12);
 
     tile = malloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
-    CHECK(rv_raster_read_tile(r, 0, 0, 0, tile) == 0);
+    CHECK(gty_raster_read_tile(r, 0, 0, 0, tile) == 0);
 
     /* One 256x256 output tile covers this whole image, which is the point:
        the file's 32x32 blocks are gathered into whatever the model asks for,
@@ -1294,7 +1294,7 @@ static void test_geotiff_one(const img_opts *o)
             }
             if (img_value(x, y) == NODATA) {
                 holes++;
-                if (!rv_raster_is_nodata(r, got)) bad++;
+                if (!gty_raster_is_nodata(r, got)) bad++;
                 continue;
             }
             if (got != img_value_b(x, y, r->band)) bad++;
@@ -1312,7 +1312,7 @@ static void test_geotiff_one(const img_opts *o)
        reader that fell back to a default would be obvious. */
     if (o->geokeys) {
         CHECK(r->has_proj);
-        CHECK(r->proj.kind == RV_PROJ_AEA);
+        CHECK(r->proj.kind == GTY_PROJ_AEA);
         CHECK_NEAR(r->proj.lon0, GK_LON0, 1e-12);
         CHECK_NEAR(r->proj.lat0, GK_LAT0, 1e-12);
         CHECK_NEAR(r->proj.lat1, GK_LAT1, 1e-12);
@@ -1324,8 +1324,8 @@ static void test_geotiff_one(const img_opts *o)
         /* And it transforms, which the parameters alone would not prove. */
         {
             double lon, lat, ex, no;
-            CHECK(rv_proj_to_lonlat(&r->proj, GK_FE, GK_FN, &lon, &lat) == 0);
-            CHECK(rv_proj_from_lonlat(&r->proj, lon, lat, &ex, &no) == 0);
+            CHECK(gty_proj_to_lonlat(&r->proj, GK_FE, GK_FN, &lon, &lat) == 0);
+            CHECK(gty_proj_from_lonlat(&r->proj, lon, lat, &ex, &no) == 0);
             CHECK_NEAR(ex, GK_FE, 1e-4);
             CHECK_NEAR(no, GK_FN, 1e-4);
             /* The false origin is the origin: that point is lat0/lon0. */
@@ -1342,9 +1342,9 @@ static void test_geotiff_one(const img_opts *o)
     if (r->nbands > 1) {
         int wrong = 0;
 
-        CHECK(rv_raster_select_band(r, 1) == 0);
+        CHECK(gty_raster_select_band(r, 1) == 0);
         CHECK(r->band == 1);
-        CHECK(rv_raster_read_tile(r, 0, 0, 0, tile) == 0);
+        CHECK(gty_raster_read_tile(r, 0, 0, 0, tile) == 0);
         for (y = 0; y < IMG_H; y++)
             for (x = 0; x < IMG_W; x++) {
                 float got = tile[y * r->tile_w + x];
@@ -1352,30 +1352,30 @@ static void test_geotiff_one(const img_opts *o)
                 if (got != img_value_b(x, y, 1)) wrong++;
             }
         CHECK(wrong == 0);
-        CHECK(rv_raster_select_band(r, r->nbands) == -1);   /* out of range */
-        CHECK(rv_raster_select_band(r, -1) == -1);
-        CHECK(rv_raster_select_band(r, 0) == 0);
+        CHECK(gty_raster_select_band(r, r->nbands) == -1);   /* out of range */
+        CHECK(gty_raster_select_band(r, -1) == -1);
+        CHECK(gty_raster_select_band(r, 0) == 0);
     } else {
-        CHECK(rv_raster_select_band(r, 1) == -1);
+        CHECK(gty_raster_select_band(r, 1) == -1);
     }
 
     free(tile);
-    rv_raster_close(r);
+    gty_raster_close(r);
 
     /* And the dispatcher finds it without being told what it is. */
-    r = rv_raster_open(TMP_TIFF, err, sizeof err);
+    r = gty_raster_open(TMP_TIFF, err, sizeof err);
     CHECK(r != NULL);
     if (r) {
         double lo = 0, hi = 0;
         CHECK(r->width == IMG_W);
         /* The range has to be estimated: no TIFF records one.  Nodata must
            stay out of it, or every such file opens as one flat color. */
-        CHECK(rv_raster_estimate_range(r, &lo, &hi) == 0);
+        CHECK(gty_raster_estimate_range(r, &lo, &hi) == 0);
         CHECK_NEAR(lo, 0.0, 1e-6);
         CHECK_NEAR(hi, img_value(IMG_W - 1, IMG_H - 1), 1e-6);
-        rv_raster_close(r);
+        gty_raster_close(r);
     }
-    rv_file_remove(TMP_TIFF);
+    gty_file_remove(TMP_TIFF);
 }
 
 /* The same image, stored every way the reader claims to handle: both byte
@@ -1448,16 +1448,16 @@ static void test_geotiff_damaged(void)
        lives, and then sparsely through the pixel data. */
     for (k = 0; k < n; k += (k < 400 ? 1 : 997)) {
         char       err[256];
-        rv_raster *r;
+        gty_raster *r;
 
         memcpy(copy, w.b, n);
         copy[k] ^= 0xff;
         {
-            rv_file *f = rv_file_create(TMP_TIFF);
-            if (f) { rv_file_pwrite(f, copy, n, 0); rv_file_close(f); }
+            gty_file *f = gty_file_create(TMP_TIFF);
+            if (f) { gty_file_pwrite(f, copy, n, 0); gty_file_close(f); }
         }
         err[0] = 0;
-        r = rv_raster_open(TMP_TIFF, err, sizeof err);
+        r = gty_raster_open(TMP_TIFF, err, sizeof err);
         if (!r) {
             refused++;
             CHECK(err[0] != 0);          /* a refusal has to say why */
@@ -1467,23 +1467,23 @@ static void test_geotiff_damaged(void)
         /* Whatever it decided the file was, reading has to stay inside it. */
         {
             float  *tile = malloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
-            int64_t ntx = rv_raster_tiles_x(r, 0);
-            int64_t nty = rv_raster_tiles_y(r, 0);
+            int64_t ntx = gty_raster_tiles_x(r, 0);
+            int64_t nty = gty_raster_tiles_y(r, 0);
             int     lv;
 
             if (tile) {
                 for (lv = 0; lv < r->nlevels && lv < 3; lv++)
-                    (void)rv_raster_read_tile(r, lv, 0, 0, tile);
+                    (void)gty_raster_read_tile(r, lv, 0, 0, tile);
                 if (ntx > 0 && nty > 0)
-                    (void)rv_raster_read_tile(r, 0, ntx - 1, nty - 1, tile);
+                    (void)gty_raster_read_tile(r, 0, ntx - 1, nty - 1, tile);
                 /* Out of range on purpose: the reader must clamp or refuse,
                    not index past the block table. */
-                (void)rv_raster_read_tile(r, 0, ntx + 5, nty + 5, tile);
-                (void)rv_raster_read_tile(r, -1, 0, 0, tile);
-                (void)rv_raster_read_tile(r, r->nlevels + 3, 0, 0, tile);
+                (void)gty_raster_read_tile(r, 0, ntx + 5, nty + 5, tile);
+                (void)gty_raster_read_tile(r, -1, 0, 0, tile);
+                (void)gty_raster_read_tile(r, r->nlevels + 3, 0, 0, tile);
                 free(tile);
             }
-            rv_raster_close(r);
+            gty_raster_close(r);
         }
     }
 
@@ -1496,19 +1496,19 @@ static void test_geotiff_damaged(void)
        file into a claim about the ground. */
     for (k = 0; k <= n; k += (k < 400 ? 7 : 1499)) {
         char       err[256];
-        rv_raster *r;
-        rv_file   *f = rv_file_create(TMP_TIFF);
+        gty_raster *r;
+        gty_file   *f = gty_file_create(TMP_TIFF);
 
-        if (f) { if (k) rv_file_pwrite(f, w.b, k, 0); rv_file_close(f); }
+        if (f) { if (k) gty_file_pwrite(f, w.b, k, 0); gty_file_close(f); }
         err[0] = 0;
-        r = rv_raster_open(TMP_TIFF, err, sizeof err);
+        r = gty_raster_open(TMP_TIFF, err, sizeof err);
         if (r) {
             float *tile = malloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
             if (tile) {
-                (void)rv_raster_read_tile(r, 0, 0, 0, tile);
+                (void)gty_raster_read_tile(r, 0, 0, 0, tile);
                 free(tile);
             }
-            rv_raster_close(r);
+            gty_raster_close(r);
         } else if (strstr(err, "truncated")) {
             cut_refused++;
         }
@@ -1517,32 +1517,32 @@ static void test_geotiff_damaged(void)
     /* One byte short is short, and it is the boundary the check is made of. */
     {
         char       err[256];
-        rv_raster *r;
-        rv_file   *f = rv_file_create(TMP_TIFF);
+        gty_raster *r;
+        gty_file   *f = gty_file_create(TMP_TIFF);
 
-        if (f) { rv_file_pwrite(f, w.b, n - 1, 0); rv_file_close(f); }
+        if (f) { gty_file_pwrite(f, w.b, n - 1, 0); gty_file_close(f); }
         err[0] = 0;
-        r = rv_raster_open(TMP_TIFF, err, sizeof err);
+        r = gty_raster_open(TMP_TIFF, err, sizeof err);
         CHECK(r == NULL);
         CHECK(strstr(err, "truncated") != NULL);
         /* It says the file, not just the directory: with four datasets on the
            command line, "directory 0 is truncated" names none of them. */
         CHECK(strstr(err, TMP_TIFF) != NULL);
-        if (r) rv_raster_close(r);
+        if (r) gty_raster_close(r);
     }
 
     /* And the whole file still opens, so the check is not simply refusing
        everything. */
     {
         char       err[256];
-        rv_raster *r;
-        rv_file   *f = rv_file_create(TMP_TIFF);
+        gty_raster *r;
+        gty_file   *f = gty_file_create(TMP_TIFF);
 
-        if (f) { rv_file_pwrite(f, w.b, n, 0); rv_file_close(f); }
+        if (f) { gty_file_pwrite(f, w.b, n, 0); gty_file_close(f); }
         err[0] = 0;
-        r = rv_raster_open(TMP_TIFF, err, sizeof err);
+        r = gty_raster_open(TMP_TIFF, err, sizeof err);
         CHECK(r != NULL);
-        if (r) rv_raster_close(r);
+        if (r) gty_raster_close(r);
     }
 
     CHECK(cut_refused > 0);
@@ -1555,7 +1555,7 @@ static void test_geotiff_damaged(void)
 
     free(copy);
     free(w.b);
-    rv_file_remove(TMP_TIFF);
+    gty_file_remove(TMP_TIFF);
 }
 
 
@@ -1588,36 +1588,36 @@ static void test_geotiff_damaged(void)
    that overflows.  Both must refuse, not wrap. */
 static void test_tiff_hostile_dimensions(void)
 {
-    rv_test_group("dimensions no survey has");
+    gty_test_group("dimensions no survey has");
 
     /* BigTIFF, one directory, a side of 2^62. */
     {
         twriter    w;
         tag_spec   tags[3];
-        rv_raster *r;
+        gty_raster *r;
         char       err[256] = {0};
 
         memset(&w, 0, sizeof w);
         w.big = 1;
         memset(tags, 0, sizeof tags);
-        tags[0].tag = RV_TIFF_ImageWidth;
-        tags[0].type = RV_TIFF_LONG8;
+        tags[0].tag = GTY_TIFF_ImageWidth;
+        tags[0].type = GTY_TIFF_LONG8;
         tags[0].count = 1;
         tags[0].u[0] = (uint64_t)1 << 62;
-        tags[1].tag = RV_TIFF_ImageLength;
-        tags[1].type = RV_TIFF_LONG8;
+        tags[1].tag = GTY_TIFF_ImageLength;
+        tags[1].type = GTY_TIFF_LONG8;
         tags[1].count = 1;
         tags[1].u[0] = 512;
-        tags[2].tag = RV_TIFF_BitsPerSample;
-        tags[2].type = RV_TIFF_SHORT;
+        tags[2].tag = GTY_TIFF_BitsPerSample;
+        tags[2].type = GTY_TIFF_SHORT;
         tags[2].count = 1;
         tags[2].u[0] = 32;
         build(&w, tags, 3, 0);
         CHECK(write_file(&w) == 0);
         free(w.b);
 
-        r = rv_geotiff_open(TMP_TIFF, err, sizeof err);
-        if (r) { printf("  a 2^62 side opened\n"); rv_raster_close(r); }
+        r = gty_geotiff_open(TMP_TIFF, err, sizeof err);
+        if (r) { printf("  a 2^62 side opened\n"); gty_raster_close(r); }
         CHECK(r == NULL);
         /* Refused *for its dimensions*, not incidentally further down.
            Without the bound the same file still fails -- over a missing
@@ -1632,7 +1632,7 @@ static void test_tiff_hostile_dimensions(void)
     {
         twriter    w;
         img_opts   o;
-        rv_raster *r;
+        gty_raster *r;
         char       err[256] = {0};
 
         memset(&o, 0, sizeof o);
@@ -1640,14 +1640,14 @@ static void test_tiff_hostile_dimensions(void)
         o.spp = 1;
         memset(&w, 0, sizeof w);
         if (build_image(&w, &o) != 0) { CHECK(0); free(w.b); return; }
-        CHECK(tw_patch_long(&w, RV_TIFF_ImageWidth, 4000000000ul) == 0);
+        CHECK(tw_patch_long(&w, GTY_TIFF_ImageWidth, 4000000000ul) == 0);
         CHECK(write_file(&w) == 0);
         free(w.b);
 
-        r = rv_geotiff_open(TMP_TIFF, err, sizeof err);
+        r = gty_geotiff_open(TMP_TIFF, err, sizeof err);
         if (r) {
             printf("  four billion columns opened\n");
-            rv_raster_close(r);
+            gty_raster_close(r);
         }
         CHECK(r == NULL);
         if (!strstr(err, "block table"))
@@ -1670,38 +1670,38 @@ static void test_geotiff_refusals(void)
         /* 7 stood here until JPEG was read.  A number with no name is
            still refused by its number... */
         { "an unsupported compression", 1,
-          RV_TIFF_Compression, 0, 77, 0, "compression 77 is not supported" },
+          GTY_TIFF_Compression, 0, 77, 0, "compression 77 is not supported" },
         /* ... and one with a name, by the name: "50000" sends somebody to
            a search engine and "ZSTD" tells them what they have. */
         { "a compression that has a name", 1,
-          RV_TIFF_Compression, 0, 50000, 0, "ZSTD compression (50000)" },
+          GTY_TIFF_Compression, 0, 50000, 0, "ZSTD compression (50000)" },
         { "another, which is a different thing from JPEG", 1,
-          RV_TIFF_Compression, 0, 34712, 0, "JPEG 2000 compression" },
+          GTY_TIFF_Compression, 0, 34712, 0, "JPEG 2000 compression" },
         /* JPEG itself is eight bits a sample, and a float raster claiming
            it is told so here rather than drawn as a field of nodata. */
         { "a JPEG of floats", 1,
-          RV_TIFF_Compression, 0, 7, 0, "JPEG with 32-bit samples" },
+          GTY_TIFF_Compression, 0, 7, 0, "JPEG with 32-bit samples" },
         { "a predictor nothing undoes", 1,
-          RV_TIFF_Predictor, 0, 4, 0, "predictor 4" },
+          GTY_TIFF_Predictor, 0, 4, 0, "predictor 4" },
         { "samples of an odd width", 1,
-          RV_TIFF_BitsPerSample, 0, 24, 0, "24 bits per sample" },
+          GTY_TIFF_BitsPerSample, 0, 24, 0, "24 bits per sample" },
         { "16-bit floating point, which is not a thing here", 1,
-          RV_TIFF_BitsPerSample, 0, 16, 0, "floating point" },
+          GTY_TIFF_BitsPerSample, 0, 16, 0, "floating point" },
         { "samples of two different widths", 2,
-          RV_TIFF_BitsPerSample, 1, 16, 0, "differing width" },
+          GTY_TIFF_BitsPerSample, 1, 16, 0, "differing width" },
         { "a sample format with no meaning", 1,
-          RV_TIFF_SampleFormat, 0, 4, 0, "sample format 4" },
+          GTY_TIFF_SampleFormat, 0, 4, 0, "sample format 4" },
         { "a block list shorter than the image", 1,
-          RV_TIFF_TileOffsets, 0, 0, 1, "needs" }
+          GTY_TIFF_TileOffsets, 0, 0, 1, "needs" }
     };
     size_t i;
 
-    rv_test_group("what a GeoTIFF will not be read as");
+    gty_test_group("what a GeoTIFF will not be read as");
 
     for (i = 0; i < sizeof CASE / sizeof CASE[0]; i++) {
         twriter    w;
         img_opts   o;
-        rv_raster *r;
+        gty_raster *r;
         char       err[256] = { 0 };
 
         memset(&o, 0, sizeof o);
@@ -1720,10 +1720,10 @@ static void test_geotiff_refusals(void)
         CHECK(write_file(&w) == 0);
         free(w.b);
 
-        r = rv_geotiff_open(TMP_TIFF, err, sizeof err);
+        r = gty_geotiff_open(TMP_TIFF, err, sizeof err);
         if (r) {
             printf("  %s was opened anyway\n", CASE[i].why);
-            rv_raster_close(r);
+            gty_raster_close(r);
         }
         CHECK(r == NULL);
         if (!strstr(err, CASE[i].says))
@@ -1732,7 +1732,7 @@ static void test_geotiff_refusals(void)
         /* And the file is named, because a script opening a hundred of them
            has to be told which one. */
         CHECK(strstr(err, TMP_TIFF) != NULL);
-        rv_file_remove(TMP_TIFF);
+        gty_file_remove(TMP_TIFF);
     }
 }
 
@@ -1745,19 +1745,19 @@ static void test_packbits(void)
 {
     uint8_t out[64];
 
-    rv_test_group("PackBits");
+    gty_test_group("PackBits");
 
     /* Literals: a control byte of n-1, then n bytes. */
     {
         static const uint8_t s[] = { 3, 'a', 'b', 'c', 'd' };
-        CHECK(rv_packbits_decode(s, sizeof s, out, 4) == 4);
+        CHECK(gty_packbits_decode(s, sizeof s, out, 4) == 4);
         CHECK(memcmp(out, "abcd", 4) == 0);
     }
 
     /* A repeat: 1-n as a signed byte, then the byte. */
     {
         static const uint8_t s[] = { 0xfa, 'z' };   /* -6 -> seven of them */
-        CHECK(rv_packbits_decode(s, sizeof s, out, 7) == 7);
+        CHECK(gty_packbits_decode(s, sizeof s, out, 7) == 7);
         CHECK(memcmp(out, "zzzzzzz", 7) == 0);
     }
 
@@ -1766,45 +1766,45 @@ static void test_packbits(void)
        damaged stream into a plausible one. */
     {
         static const uint8_t s[] = { 0x80, 1, 'p', 'q' };
-        CHECK(rv_packbits_decode(s, sizeof s, out, 2) == 2);
+        CHECK(gty_packbits_decode(s, sizeof s, out, 2) == 2);
         CHECK(memcmp(out, "pq", 2) == 0);
     }
 
     /* Input that runs out with output still owed is a damaged stream. */
     {
         static const uint8_t s[] = { 3, 'a', 'b' };
-        CHECK(rv_packbits_decode(s, sizeof s, out, 4) == -1);
-        CHECK(rv_packbits_decode(s, 0, out, 1) == -1);
+        CHECK(gty_packbits_decode(s, sizeof s, out, 4) == -1);
+        CHECK(gty_packbits_decode(s, 0, out, 1) == -1);
     }
 
     /* A run that overshoots what is left is clipped, not refused: encoders
        that treat each row as its own stream pad the last one. */
     {
         static const uint8_t s[] = { 0xf0, 'x' };   /* seventeen of them */
-        CHECK(rv_packbits_decode(s, sizeof s, out, 4) == 4);
+        CHECK(gty_packbits_decode(s, sizeof s, out, 4) == 4);
         CHECK(memcmp(out, "xxxx", 4) == 0);
     }
 
     /* Nothing owed, nothing read. */
-    CHECK(rv_packbits_decode(NULL, 0, out, 0) == 0);
+    CHECK(gty_packbits_decode(NULL, 0, out, 0) == 0);
 }
 
 static void test_open_failures(void)
 {
     char err[256];
-    rv_raster *r;
+    gty_raster *r;
 
-    rv_test_group("why a file will not open");
+    gty_test_group("why a file will not open");
 
     err[0] = 0;
-    r = rv_raster_open("no_such_file_here.tif", err, sizeof err);
+    r = gty_raster_open("no_such_file_here.tif", err, sizeof err);
     CHECK(r == NULL);
     CHECK(strstr(err, "no such file") != NULL);
 
     /* A directory: every shell completes one as readily as a file, so this
        is the mistake people actually make. */
     err[0] = 0;
-    r = rv_raster_open(".", err, sizeof err);
+    r = gty_raster_open(".", err, sizeof err);
     CHECK(r == NULL);
     CHECK(strstr(err, "directory") != NULL);
 
@@ -1813,19 +1813,19 @@ static void test_open_failures(void)
        for ever waiting to read a raster out of the keyboard.  The test is
        that it returns at all; what it says is the second thing. */
     err[0] = 0;
-    r = rv_raster_open("CON", err, sizeof err);
+    r = gty_raster_open("CON", err, sizeof err);
     CHECK(r == NULL);
     CHECK(strstr(err, "device") != NULL);
 
     err[0] = 0;
-    r = rv_raster_open("NUL", err, sizeof err);
+    r = gty_raster_open("NUL", err, sizeof err);
     CHECK(r == NULL);
     CHECK(strstr(err, "device") != NULL);
 
     /* Every message names the file, so a script opening a hundred of them
        says which one went wrong. */
     err[0] = 0;
-    r = rv_raster_open("no_such_file_here.tif", err, sizeof err);
+    r = gty_raster_open("no_such_file_here.tif", err, sizeof err);
     CHECK(strstr(err, "no_such_file_here.tif") != NULL);
 
     /* A file that is not one of ours: what it appears to be, and what to do
@@ -1860,7 +1860,7 @@ static void test_open_failures(void)
                gdal reads and this one does not. */
             { "sniff_odd.bin",  "\x01\x02\x03\x04zzzz", 8, "starts 01 02 03 04",
               "gdal_translate" },
-            /* Vector data.  rv draws points and lines now, so a sound
+            /* Vector data.  geotty draws points and lines now, so a sound
                shapefile never reaches this table -- the dispatcher has
                already opened it.  What reaches it is a file that begins like
                a shapefile and does not continue like one, which is what a
@@ -1908,7 +1908,7 @@ static void test_open_failures(void)
             fclose(fp);
 
             err[0] = 0;
-            r = rv_raster_open(CASES[i].name, err, sizeof err);
+            r = gty_raster_open(CASES[i].name, err, sizeof err);
             CHECK(r == NULL);
             if (!strstr(err, CASES[i].says))
                 printf("  %s: %s\n", CASES[i].name, err);
@@ -1920,15 +1920,15 @@ static void test_open_failures(void)
                 /* Nothing to suggest is better than a confident suggestion
                    that cannot work: gdal_translate on an executable. */
                 CHECK(strstr(err, "gdal_translate") == NULL);
-            rv_file_remove(CASES[i].name);
+            gty_file_remove(CASES[i].name);
         }
     }
 }
 
-void rv_tests_tiff(void)
+void gty_tests_tiff(void)
 {
     test_open_failures();
-    rv_test_group("tiff container");
+    gty_test_group("tiff container");
     test_tiff_shapes();
     test_tiff_inline_boundary();
     test_tiff_chain();

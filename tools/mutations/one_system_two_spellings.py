@@ -9,7 +9,7 @@ data/vector/area1_flight_path.prj says
     PROJCS["WGS_1984_UTM_Zone_11N", ... AUTHORITY["EPSG",32611]]
 
 and the Geosoft grid of the same survey says "WGS 84 / UTM zone 11N".  Both
-are UTM 11N on WGS 84; neither string contains the other.  So rv refused to
+are UTM 11N on WGS 84; neither string contains the other.  So geotty refused to
 draw a survey's own flight lines over its own magnetics, and said "one
 system per buffer" about one system.
 
@@ -19,14 +19,14 @@ is the survey it was flown for.
 Compared by what they compute now.  Two things about that are worth
 keeping straight, and the first attempt got both wrong:
 
-  - The strings are not parseable.  rv_proj_from_crs makes nothing of
+  - The strings are not parseable.  gty_proj_from_crs makes nothing of
     either name; the parameters are in the file -- GeoTIFF keys, the .prj's
     WKT, the binary doubles of a Geosoft .gi -- and the reader has already
-    turned them into an rv_proj.  Asking the string again asks the one
+    turned them into an gty_proj.  Asking the string again asks the one
     thing that does not know, which is why the fix refused the same two
     files it was written for until it asked the raster instead.
 
-  - A file that names a system and parses nothing -- .rvr -- still has to
+  - A file that names a system and parses nothing -- .gty -- still has to
     work, so an EPSG string is resolved as a fallback.  Neither source
     alone covers both files.
 
@@ -43,7 +43,7 @@ mutated.
 SOURCE = 'src/geo/proj.c'
 MUTATIONS = [
     ('an unrecognized system counted as matching any other',
-     '    if (p->kind == RV_PROJ_NONE || q->kind == RV_PROJ_NONE) return 0;',
+     '    if (p->kind == GTY_PROJ_NONE || q->kind == GTY_PROJ_NONE) return 0;',
      '    ;'),
 
     ('the method ignored, so a conic matches a cylinder',

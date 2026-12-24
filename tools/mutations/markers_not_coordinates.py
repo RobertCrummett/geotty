@@ -2,7 +2,7 @@
 
 data/ak97_grd/ak_10km.grd is a USGS gdcnv grid: a line of title, then
 Fortran-formatted numbers with .99999968E+38 wherever there is no reading.
-Every column parses as a number, two were taken for x and y, and rv opened
+Every column parses as a number, two were taken for x and y, and geotty opened
 it -- 1001x1001, `:info` reporting "x=column 1 y=column 2 (projected)", a
 pixel 1e+35 meters across, an extent running to 1e+38, a picture, a status
 line and exit 0.  Every number in it nonsense, and nothing said so.  That is

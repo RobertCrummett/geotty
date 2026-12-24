@@ -38,7 +38,7 @@ Write-Host ""
 # --------------------------------------------------------------- alignment
 #
 # Having the glyphs is not the same as having them in the right place, and the
-# sextant backend is the one place rv mixes two Unicode blocks in one grid.
+# sextant backend is the one place geotty mixes two Unicode blocks in one grid.
 # Sixty of its sixty-four patterns are Legacy Computing (Unicode 13, 2020);
 # the other four -- empty, full, left column, right column -- are Block
 # Elements (Unicode 1.0), because Unicode omitted them from the run precisely
@@ -102,7 +102,7 @@ Write-Host "   cell wide, or not centered on the boundary, is the bug."
 Rep "halves" ($RIGHT_HALF + $LEFT_HALF) 12
 Rep "halves" ($RIGHT_HALF + $LEFT_HALF) 12
 Write-Host ""
-Write-Host "If either is wrong, it is the terminal or the font, not rv:"
+Write-Host "If either is wrong, it is the terminal or the font, not geotty:"
 Write-Host "  WezTerm draws these itself when custom_block_glyphs = true (the"
 Write-Host "  default).  A font supplying its own Legacy Computing glyphs, or"
 Write-Host "  that setting turned off, is how the two families come apart."

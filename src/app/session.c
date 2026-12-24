@@ -41,7 +41,7 @@
 
 /* The first line of every session file, and how one is told from a raster:
    by what is inside it, like everything else this opens. */
-static const char MAGIC[] = "# rv session";
+static const char MAGIC[] = "# geotty session";
 
 /* Three bytes an editor may put in front of the first line.
  *
@@ -61,7 +61,7 @@ static size_t bom(const void *bytes, size_t n)
     return (n >= 3 && b[0] == 0xef && b[1] == 0xbb && b[2] == 0xbf) ? 3 : 0;
 }
 
-int rv_session_looks_like(const void *bytes, size_t n)
+int gty_session_looks_like(const void *bytes, size_t n)
 {
     size_t k = bom(bytes, n);
 
@@ -76,14 +76,14 @@ int rv_session_looks_like(const void *bytes, size_t n)
 static const char *const KIND_WORD[] = { "generic", "radiometric",
                                          "magnetic", "gravity" };
 
-static void emit_view(rv_buf *out, const rv_app *a, double cx, double cy,
+static void emit_view(gty_buf *out, const gty_app *a, double cx, double cy,
                       double scale)
 {
     double wx, wy;
 
-    rv_gt_apply(&a->raster->gt, cx, cy, &wx, &wy);
-    rv_buf_printf(out, "zoom %.17g\n", scale);
-    rv_buf_printf(out, "goto %.17g %.17g\n", wx, wy);
+    gty_gt_apply(&a->raster->gt, cx, cy, &wx, &wy);
+    gty_buf_printf(out, "zoom %.17g\n", scale);
+    gty_buf_printf(out, "goto %.17g %.17g\n", wx, wy);
 }
 
 /* Where the view is, written as its intent where there is one.
@@ -97,17 +97,17 @@ static void emit_view(rv_buf *out, const rv_app *a, double cx, double cy,
    fit-scaled but panned off center cannot happen (panning at fit is
    clamped to nothing), but the center is checked anyway: if it ever can,
    the exact form below still reloads it. */
-static void emit_where(rv_buf *out, const rv_app *a)
+static void emit_where(gty_buf *out, const gty_app *a)
 {
-    if (rv_view_is_fit_scale(&a->view, a->raster->width, a->raster->height) &&
+    if (gty_view_is_fit_scale(&a->view, a->raster->width, a->raster->height) &&
         a->view.cx == a->raster->width * 0.5 &&
         a->view.cy == a->raster->height * 0.5)
-        rv_buf_printf(out, "fit\n");
+        gty_buf_printf(out, "fit\n");
     else
         emit_view(out, a, a->view.cx, a->view.cy, a->view.scale);
 }
 
-void rv_session_text(rv_app *a, rv_buf *out)
+void gty_session_text(gty_app *a, gty_buf *out)
 {
     int i, c;
 
@@ -116,20 +116,20 @@ void rv_session_text(rv_app *a, rv_buf *out)
        the state as of the last time anything else happened to. */
     save_dataset(a);
 
-    rv_buf_printf(out, "%s\n", MAGIC);
-    rv_buf_printf(out, "# every line is a :command; rv FILE replays them\n");
+    gty_buf_printf(out, "%s\n", MAGIC);
+    gty_buf_printf(out, "# every line is a :command; geotty FILE replays them\n");
 
     for (i = 0; i < a->nds; i++)
-        rv_buf_printf(out, "open %s\n", a->ds[i].raster->path);
+        gty_buf_printf(out, "open %s\n", a->ds[i].raster->path);
 
     for (i = 0; i < a->nds; i++) {
-        const rv_dataset *d = &a->ds[i];
+        const gty_dataset *d = &a->ds[i];
 
-        if (a->nds > 1) rv_buf_printf(out, "ds %d\n", i + 1);
-        if (d->kind != RV_KIND_GENERIC)
-            rv_buf_printf(out, "syntax %s\n", KIND_WORD[d->kind]);
+        if (a->nds > 1) gty_buf_printf(out, "ds %d\n", i + 1);
+        if (d->kind != GTY_KIND_GENERIC)
+            gty_buf_printf(out, "syntax %s\n", KIND_WORD[d->kind]);
         if (d->raster->band > 0)
-            rv_buf_printf(out, "band %d\n", d->raster->band + 1);
+            gty_buf_printf(out, "band %d\n", d->raster->band + 1);
         /* Before the view, because it changes what a view coordinate means:
            :swapxy re-derives the raster's width, height and geotransform from
            the transposed extent, so a center written for the swapped survey
@@ -138,17 +138,17 @@ void rv_session_text(rv_app *a, rv_buf *out)
            file cannot say which column is which, which is the whole reason
            the command exists, so a session that left it out would bring the
            survey back on its side. */
-        if (rv_raster_vector(d->raster) &&
-            rv_raster_vector(d->raster)->swapped)
-            rv_buf_printf(out, "swapxy\n");
-        rv_buf_printf(out, "cmap %s\n", d->cmap->name);
-        if (d->invert) rv_buf_printf(out, "invert on\n");
+        if (gty_raster_vector(d->raster) &&
+            gty_raster_vector(d->raster)->swapped)
+            gty_buf_printf(out, "swapxy\n");
+        gty_buf_printf(out, "cmap %s\n", d->cmap->name);
+        if (d->invert) gty_buf_printf(out, "invert on\n");
         /* Log belongs here and equal-area does not; the reason is at the
            bottom of this function, where equal-area is written instead.
-           rv_render_tf_log is a function of the decade count alone, with
+           gty_render_tf_log is a function of the decade count alone, with
            no range and no data in it, so it round-trips wherever it is
            written. */
-        if (d->dist == RV_DIST_LOG)   rv_buf_printf(out, "spread log\n");
+        if (d->dist == GTY_DIST_LOG)   gty_buf_printf(out, "spread log\n");
         /* `:auto LO HI` remembers its percentiles on purpose -- somebody
            who wants 0 and 100 once usually wants them again -- and a
            reload used to hand back 2 and 98.  Before the range and not
@@ -159,28 +159,28 @@ void rv_session_text(rv_app *a, rv_buf *out)
            not what is in the file -- and the message it leaves behind
            is cleared with the rest once the options have run. */
         if (d->clip_lo != 2.0 || d->clip_hi != 98.0)
-            rv_buf_printf(out, "auto %.17g %.17g\n",
+            gty_buf_printf(out, "auto %.17g %.17g\n",
                           d->clip_lo, d->clip_hi);
-        rv_buf_printf(out, "range %.17g %.17g\n", d->vmin, d->vmax);
-        if (d->readout_latlon) rv_buf_printf(out, "crs latlon\n");
-        if (!d->shown) rv_buf_printf(out, "layers hide\n");
+        gty_buf_printf(out, "range %.17g %.17g\n", d->vmin, d->vmax);
+        if (d->readout_latlon) gty_buf_printf(out, "crs latlon\n");
+        if (!d->shown) gty_buf_printf(out, "layers hide\n");
     }
-    if (a->nds > 1) rv_buf_printf(out, "ds %d\n", a->cur + 1);
+    if (a->nds > 1) gty_buf_printf(out, "ds %d\n", a->cur + 1);
 
     /* At most one of these is on; each clears the others.  The difference
        borrows its colormap and symmetric range, so the range written after
        it is the live borrowed one, which is what the screen showed.  The
        draw order needs no line of its own: the open lines are the ds[]
        order, which is the stack. */
-    if (a->stack)      rv_buf_printf(out, "layers on\n");
+    if (a->stack)      gty_buf_printf(out, "layers on\n");
     else if (a->ternary)
-        rv_buf_printf(out, a->ternary == RV_COMPOSE_RGB ? "rgb on\n"
+        gty_buf_printf(out, a->ternary == GTY_COMPOSE_RGB ? "rgb on\n"
                                                         : "ternary on\n");
     else if (a->diff) {
-        rv_buf_printf(out, "diff on\n");
-        rv_buf_printf(out, "range %.17g %.17g\n", a->vmin, a->vmax);
+        gty_buf_printf(out, "diff on\n");
+        gty_buf_printf(out, "range %.17g %.17g\n", a->vmin, a->vmax);
     } else if (a->swipe)
-        rv_buf_printf(out, "swipe %.17g\n", a->swipe_at);
+        gty_buf_printf(out, "swipe %.17g\n", a->swipe_at);
 
     /* A setting somebody chose outlives the overlay being turned off.
      *
@@ -192,69 +192,69 @@ void rv_session_text(rv_app *a, rv_buf *out)
        Written as the two commands that rebuild the state, because that is
        what every other line of this file is.
 
-       The frame is not in this: `:frame off` is rv_frame_none, which
+       The frame is not in this: `:frame off` is gty_frame_none, which
        memsets the struct, so there is no setting left to carry. */
     if (a->contour || a->contour_interval > 0.0 ||
         a->contour_base != 0.0 || a->contour_index > 1) {
         if (a->contour_interval > 0.0)
-            rv_buf_printf(out, "contour %.17g\n", a->contour_interval);
+            gty_buf_printf(out, "contour %.17g\n", a->contour_interval);
         else if (a->contour)
-            rv_buf_printf(out, "contour on\n");
+            gty_buf_printf(out, "contour on\n");
         if (a->contour_base != 0.0)
-            rv_buf_printf(out, "contour base %.17g\n", a->contour_base);
+            gty_buf_printf(out, "contour base %.17g\n", a->contour_base);
         if (a->contour_index > 1)
-            rv_buf_printf(out, "contour index %d\n", a->contour_index);
-        if (!a->contour) rv_buf_printf(out, "contour off\n");
+            gty_buf_printf(out, "contour index %d\n", a->contour_index);
+        if (!a->contour) gty_buf_printf(out, "contour off\n");
     }
     if (a->grid || a->grid_dx > 0.0 || a->grid_ox != 0.0 ||
         a->grid_oy != 0.0 || !a->grid_label) {
         if (a->grid_dx > 0.0 && a->grid_dy > 0.0)
-            rv_buf_printf(out, "grid spacing %.17g %.17g\n",
+            gty_buf_printf(out, "grid spacing %.17g %.17g\n",
                           a->grid_dx, a->grid_dy);
         else if (a->grid_dx > 0.0)
-            rv_buf_printf(out, "grid %.17g\n", a->grid_dx);
+            gty_buf_printf(out, "grid %.17g\n", a->grid_dx);
         else if (a->grid)
-            rv_buf_printf(out, "grid on\n");
+            gty_buf_printf(out, "grid on\n");
         if (a->grid_ox != 0.0 || a->grid_oy != 0.0)
-            rv_buf_printf(out, "grid origin %.17g %.17g\n",
+            gty_buf_printf(out, "grid origin %.17g %.17g\n",
                           a->grid_ox, a->grid_oy);
         /* Spelled out.  This line used to be the bare `grid labels`,
            which turned them off only because the command flipped --
            so the file said one thing and meant its opposite, in a
            format the manual invites people to edit by hand. */
         if (!a->grid_label)
-            rv_buf_printf(out, "grid labels off\n");
-        if (!a->grid) rv_buf_printf(out, "grid off\n");
+            gty_buf_printf(out, "grid labels off\n");
+        if (!a->grid) gty_buf_printf(out, "grid off\n");
     }
     if (a->frame.on) {
-        rv_buf_printf(out, "frame origin %.17g %.17g\n",
+        gty_buf_printf(out, "frame origin %.17g %.17g\n",
                       a->frame.x0, a->frame.y0);
         if (a->frame.rot != 0.0)
-            rv_buf_printf(out, "frame rot %.17g\n", a->frame.rot);
+            gty_buf_printf(out, "frame rot %.17g\n", a->frame.rot);
     }
     if (a->shade) {
-        rv_buf_printf(out, "hillshade %s\n",
-                      a->shade == RV_SHADE_GRAY ? "gray" : "on");
-        rv_buf_printf(out, "hillshade az %.17g\n", a->shade_az);
-        rv_buf_printf(out, "hillshade alt %.17g\n", a->shade_alt);
+        gty_buf_printf(out, "hillshade %s\n",
+                      a->shade == GTY_SHADE_GRAY ? "gray" : "on");
+        gty_buf_printf(out, "hillshade az %.17g\n", a->shade_az);
+        gty_buf_printf(out, "hillshade alt %.17g\n", a->shade_alt);
         if (a->shade_z > 0.0)
-            rv_buf_printf(out, "hillshade z %.17g\n", a->shade_z);
+            gty_buf_printf(out, "hillshade z %.17g\n", a->shade_z);
     }
-    if (!a->colorbar) rv_buf_printf(out, "bar off\n");
-    if (!a->border)   rv_buf_printf(out, "border off\n");
-    if (a->hist)      rv_buf_printf(out, "hist on\n");
+    if (!a->colorbar) gty_buf_printf(out, "bar off\n");
+    if (!a->border)   gty_buf_printf(out, "border off\n");
+    if (a->hist)      gty_buf_printf(out, "hist on\n");
 
     /* A mark is a place and a zoom, and :mark takes neither -- it takes
        "here".  So each mark is rebuilt by going there: zoom, goto, mark,
        through the current dataset's own transform both ways, which is what
        makes the raster coordinates round-trip whatever file they were set
        over.  The '' jump-back mark is navigation residue and stays out. */
-    for (c = 33; c < 127 && c < RV_NMARKS; c++) {
-        const rv_mark *m = &a->marks[c];
+    for (c = 33; c < 127 && c < GTY_NMARKS; c++) {
+        const gty_mark *m = &a->marks[c];
 
         if (!m->set || c == '\'') continue;
         emit_view(out, a, m->cx, m->cy, m->scale);
-        rv_buf_printf(out, "mark %c\n", c);
+        gty_buf_printf(out, "mark %c\n", c);
     }
 
     /* How it is being drawn, where the user said so.
@@ -278,16 +278,16 @@ void rv_session_text(rv_app *a, rv_buf *out)
      * and a session that turns diagnostics back on is a session that was
      * being debugged. */
     if (a->gfx_explicit && a->gfx && a->gfx->name)
-        rv_buf_printf(out, "gfx %s\n", a->gfx->name);
+        gty_buf_printf(out, "gfx %s\n", a->gfx->name);
     if (a->cfg_cell_w > 0 && a->cfg_cell_h > 0)
-        rv_buf_printf(out, "cell %dx%d\n", a->cfg_cell_w, a->cfg_cell_h);
-    if (rv_term_colors_forced()) {
+        gty_buf_printf(out, "cell %dx%d\n", a->cfg_cell_w, a->cfg_cell_h);
+    if (gty_term_colors_forced()) {
         static const char *const DEPTH[] = { "true", "256", "16" };
-        int d = rv_term_colors();
+        int d = gty_term_colors();
 
-        if (d >= 0 && d < 3) rv_buf_printf(out, "colors %s\n", DEPTH[d]);
+        if (d >= 0 && d < 3) gty_buf_printf(out, "colors %s\n", DEPTH[d]);
     }
-    if (rv_log_path()) rv_buf_printf(out, "log %s\n", rv_log_path());
+    if (gty_log_path()) gty_buf_printf(out, "log %s\n", gty_log_path());
 
     /* Where the readout points, when it was aimed rather than left in the
        middle.  A probe is somebody's question about one sample, and it
@@ -295,8 +295,8 @@ void rv_session_text(rv_app *a, rv_buf *out)
     if (a->probe_from_mouse) {
         double col, row;
 
-        rv_view_to_raster(&a->view, a->probe_sx, a->probe_sy, &col, &row);
-        rv_buf_printf(out, "probe %.17g %.17g\n", col, row);
+        gty_view_to_raster(&a->view, a->probe_sx, a->probe_sy, &col, &row);
+        gty_buf_printf(out, "probe %.17g %.17g\n", col, row);
     }
 
     /* The selection, as the two corners that rebuild it.
@@ -309,13 +309,13 @@ void rv_session_text(rv_app *a, rv_buf *out)
 
        In the file's own units through its own transform, like goto, so the
        line reads the same way as every other position in here. */
-    if (a->mode == RV_MODE_REGION || a->mode == RV_MODE_LINE) {
+    if (a->mode == GTY_MODE_REGION || a->mode == GTY_MODE_LINE) {
         double ax, ay, cx, cy;
 
-        rv_gt_apply(&a->raster->gt, a->anchor_x, a->anchor_y, &ax, &ay);
-        rv_gt_apply(&a->raster->gt, a->cur_x, a->cur_y, &cx, &cy);
-        rv_buf_printf(out, "%s %.17g %.17g %.17g %.17g\n",
-                      a->mode == RV_MODE_LINE ? "line" : "region",
+        gty_gt_apply(&a->raster->gt, a->anchor_x, a->anchor_y, &ax, &ay);
+        gty_gt_apply(&a->raster->gt, a->cur_x, a->cur_y, &cx, &cy);
+        gty_buf_printf(out, "%s %.17g %.17g %.17g %.17g\n",
+                      a->mode == GTY_MODE_LINE ? "line" : "region",
                       ax, ay, cx, cy);
     }
 
@@ -347,38 +347,38 @@ void rv_session_text(rv_app *a, rv_buf *out)
         int cur = a->cur, moved = 0, j;
 
         for (j = 0; j < a->nds; j++) {
-            if (j == cur || a->ds[j].dist != RV_DIST_EQUAL) continue;
-            rv_buf_printf(out, "ds %d\n", j + 1);
-            rv_buf_printf(out, "spread equal\n");
+            if (j == cur || a->ds[j].dist != GTY_DIST_EQUAL) continue;
+            gty_buf_printf(out, "ds %d\n", j + 1);
+            gty_buf_printf(out, "spread equal\n");
             moved = 1;
         }
         if (moved) {
             /* Back where we were, and the view said again: :ds relinks the
                view through both geotransforms, which is the right thing
                for a place and need not be the same numbers. */
-            rv_buf_printf(out, "ds %d\n", cur + 1);
+            gty_buf_printf(out, "ds %d\n", cur + 1);
             emit_where(out, a);
         }
-        if (a->ds[cur].dist == RV_DIST_EQUAL || a->equal_pending)
-            rv_buf_printf(out, "spread equal\n");
+        if (a->ds[cur].dist == GTY_DIST_EQUAL || a->equal_pending)
+            gty_buf_printf(out, "spread equal\n");
     }
 }
 
 /* Where this session says to look, for a replay to compare with. */
-static void note_view(rv_app *a)
+static void note_view(gty_app *a)
 {
     a->follow.view = a->view;
-    a->follow.fit = rv_view_is_fit(&a->view, a->raster->width,
+    a->follow.fit = gty_view_is_fit(&a->view, a->raster->width,
                                    a->raster->height);
 }
 
-void rv_session_stamp(rv_app *a)
+void gty_session_stamp(gty_app *a)
 {
-    rv_follow *w = &a->follow;
+    gty_follow *w = &a->follow;
 
     w->loaded_size = w->loaded_time = 0;
     if (a->session_path[0])
-        rv_file_stamp(a->session_path, &w->loaded_size, &w->loaded_time);
+        gty_file_stamp(a->session_path, &w->loaded_size, &w->loaded_time);
     w->seen_size = w->loaded_size;
     w->seen_time = w->loaded_time;
 }
@@ -386,16 +386,16 @@ void rv_session_stamp(rv_app *a)
 /* Serialize now and remember it as the state :q measures change against.
    Called when a session is written or loaded, and once at startup so that
    an untouched viewer still quits without ceremony. */
-void rv_session_baseline(rv_app *a)
+void gty_session_baseline(gty_app *a)
 {
     note_view(a);
-    rv_buf_clear(&a->session_base);
-    rv_session_text(a, &a->session_base);
+    gty_buf_clear(&a->session_base);
+    gty_session_text(a, &a->session_base);
 }
 
-int rv_session_dirty(rv_app *a)
+int gty_session_dirty(gty_app *a)
 {
-    rv_buf now;
+    gty_buf now;
     int    differ;
 
     /* No baseline yet: still inside startup, where a --cmd quit must not
@@ -403,48 +403,48 @@ int rv_session_dirty(rv_app *a)
     if (a->session_base.len == 0) return 0;
 
     memset(&now, 0, sizeof now);
-    rv_session_text(a, &now);
+    gty_session_text(a, &now);
     differ = now.len != a->session_base.len ||
              memcmp(now.data, a->session_base.data, now.len) != 0;
-    rv_buf_free(&now);
+    gty_buf_free(&now);
     return differ;
 }
 
-int rv_session_write(rv_app *a, const char *path, char *err, int errsz)
+int gty_session_write(gty_app *a, const char *path, char *err, int errsz)
 {
-    rv_buf   text;
-    rv_file *f;
+    gty_buf   text;
+    gty_file *f;
     int      rc;
 
     memset(&text, 0, sizeof text);
-    rv_session_text(a, &text);
+    gty_session_text(a, &text);
 
     /* Through the platform layer for the same reason the log is: fopen on
        Windows reads the code page, and a session called by an ideograph
        must land in the file the user named. */
-    f = rv_file_create(path);
+    f = gty_file_create(path);
     if (!f) {
         snprintf(err, (size_t)errsz, "cannot create %s", path);
-        rv_buf_free(&text);
+        gty_buf_free(&text);
         return -1;
     }
-    rc = rv_file_pwrite(f, text.data, text.len, 0);
-    rv_file_close(f);
+    rc = gty_file_pwrite(f, text.data, text.len, 0);
+    gty_file_close(f);
     if (rc != 0) {
         snprintf(err, (size_t)errsz, "cannot write %s", path);
-        rv_buf_free(&text);
+        gty_buf_free(&text);
         return -1;
     }
 
     snprintf(a->session_path, sizeof a->session_path, "%s", path);
-    rv_buf_free(&a->session_base);
+    gty_buf_free(&a->session_base);
     a->session_base = text;              /* written and baseline are one */
     note_view(a);
-    rv_session_stamp(a);                 /* our own write is not news */
+    gty_session_stamp(a);                 /* our own write is not news */
     return 0;
 }
 
-/* Splits a session file into what rv_app_open needs: the `open` lines
+/* Splits a session file into what gty_app_open needs: the `open` lines
  * become the paths and everything else becomes commands, run in order after
  * the datasets exist.  `text` is cut into lines in place and must outlive
  * the cfg that points into it.
@@ -452,18 +452,18 @@ int rv_session_write(rv_app *a, const char *path, char *err, int errsz)
  * Only the canonical spelling `open ` is lifted out -- a hand-edited `o `
  * still works, as a command, provided at least one full `open` line remains
  * to put a first dataset under it. */
-int rv_session_parse(char *text, rv_app_config *cfg, char *err, int errsz)
+int gty_session_parse(char *text, gty_app_config *cfg, char *err, int errsz)
 {
     char *p = text;
     int   lineno = 0;
 
-    if (!rv_session_looks_like(text, strlen(text))) {
+    if (!gty_session_looks_like(text, strlen(text))) {
         snprintf(err, (size_t)errsz,
                  "not a session file -- the first line is not \"%s\"", MAGIC);
         return -1;
     }
     /* And past the mark, or the first line is dispatched as a command
-       called "\xef\xbb\xbf# rv session" and the file that has just
+       called "\xef\xbb\xbf# geotty session" and the file that has just
        been recognized fails on its own first line. */
     p += bom(p, strlen(p));
 
@@ -482,10 +482,10 @@ int rv_session_parse(char *text, rv_app_config *cfg, char *err, int errsz)
         if (!*line || *line == '#') continue;
 
         if (strncmp(line, "open ", 5) == 0) {
-            if (cfg->npaths >= RV_MAX_DATASETS) {
+            if (cfg->npaths >= GTY_MAX_DATASETS) {
                 snprintf(err, (size_t)errsz,
                          "session line %d: opens more than %d datasets",
-                         lineno, RV_MAX_DATASETS);
+                         lineno, GTY_MAX_DATASETS);
                 return -1;
             }
             cfg->paths[cfg->npaths++] = line + 5;

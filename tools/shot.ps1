@@ -11,14 +11,14 @@
 # before it draws, which reads from here as the terminal never opening.
 #
 #   tools\shot.ps1 -Command "build\termcheck.exe" -Wait 3
-#   tools\shot.ps1 -Command "build\rv.exe survey.rvr" -Terminal mintty
-#   tools\shot.ps1 -Command "build\rv.exe survey.rvr" -Terminal alacritty
+#   tools\shot.ps1 -Command "build\geotty.exe survey.gty" -Terminal mintty
+#   tools\shot.ps1 -Command "build\geotty.exe survey.gty" -Terminal alacritty
 #   tools\shot.ps1 -Command "build\termcheck.exe" -Click "300,200"
-#   tools\shot.ps1 -Command "build\rv.exe survey.rvr --gfx sixel" -Keys ":q{ENTER}"
+#   tools\shot.ps1 -Command "build\geotty.exe survey.gty --gfx sixel" -Keys ":q{ENTER}"
 #
-# Prefer rv's own --keys for setting up what is to be photographed:
+# Prefer geotty's own --keys for setting up what is to be photographed:
 #
-#   tools\shot.ps1 -Command "build\rv.exe --keys xv8l6j data\survey.rvr"
+#   tools\shot.ps1 -Command "build\geotty.exe --keys xv8l6j data\survey.gty"
 #
 # -Keys goes through SendKeys, which needs the window to have focus and does
 # not reliably get it -- several photographs have come back showing a program
@@ -35,7 +35,7 @@
 # -Post for characters, -Keys only for what WM_CHAR cannot say (function
 # keys, modifiers, {ESC}).
 #
-#   tools\shot.ps1 -Command "build\rv.exe survey.rvr" -Post "jjjjjjjj"
+#   tools\shot.ps1 -Command "build\geotty.exe survey.gty" -Post "jjjjjjjj"
 #
 # -PostGapMs spaces them out.  The default is faster than a person and slower
 # than a key repeat, which is what makes a burst of them look like a held
@@ -66,7 +66,7 @@
 # in a try whose finally does the closing.  It did not, once, and the failure
 # compounded -- a throw left the window up, and the next run could not raise
 # its own window past the one still standing, so one failure turned into a
-# run of them and an rv.exe sat in front of the user.  Confirmed by throwing
+# run of them and a geotty.exe sat in front of the user.  Confirmed by throwing
 # on purpose just after the window appears and finding nothing left behind.
 param(
     [Parameter(Mandatory=$true)][string]$Command,
@@ -93,7 +93,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$CLASS = "rv-shot"
+$CLASS = "geotty-shot"
 $minttyBat = $null
 
 # Settle where the picture goes before anything else happens.  Getting this
@@ -255,9 +255,9 @@ if ($Terminal -eq "wezterm") {
 
     # ConfirmExit=no or the WM_CLOSE at the end raises a "close?" dialog
     # instead of closing, and the window -- and the program under test -- are
-    # still there when the next capture runs.  That left an rv.exe holding
+    # still there when the next capture runs.  That left a geotty.exe holding
     # its own binary open, which the next build reported as
-    # "LNK1104: cannot open file rv.exe".
+    # "LNK1104: cannot open file geotty.exe".
     if ($TermConfig.Count -gt 0) {
         throw "-TermConfig is a WezTerm thing; mintty takes -o instead"
     }
@@ -273,7 +273,7 @@ if ($Terminal -eq "wezterm") {
     # The command goes into a batch file rather than after -e.
     #
     # mintty is a Cygwin program and does its own command-line splitting;
-    # handed `-e cmd.exe /c "build\rv.exe survey.rvr"` through PowerShell it
+    # handed `-e cmd.exe /c "build\geotty.exe survey.gty"` through PowerShell it
     # opened an interactive shell and ran nothing, which photographs as a
     # command prompt and reads as a program that produced no output.  One
     # argument with no spaces in it cannot be re-split, so that is what it
@@ -284,13 +284,13 @@ if ($Terminal -eq "wezterm") {
     # instead of concatenating them -- so every mintty capture began with
     #
     #     The filename, directory name, or volume label syntax is incorrect.
-    #     'C:\Users\...\rv' is not recognized as an internal or ...
+    #     'C:\Users\...\geotty' is not recognized as an internal or ...
     #
     # and nobody noticed for a dozen photographs, because the program being
     # photographed drew over the top of it.  The cd was failing harmlessly
     # only because mintty inherits this script's working directory anyway,
     # which is exactly the kind of luck that stops being luck later.
-    $minttyBat = Join-Path $env:TEMP "rv-shot-$PID.bat"
+    $minttyBat = Join-Path $env:TEMP "geotty-shot-$PID.bat"
     $cwd = (Get-Location).Path
     $bat = @()
     $bat += "@echo off"
@@ -300,8 +300,8 @@ if ($Terminal -eq "wezterm") {
     $wargs += @("-e", $minttyBat)
 } elseif ($Terminal -eq "alacritty") {
     # Added 15 November with the terminal itself, which is the first one here
-    # that draws no pixels by any protocol and names itself by none: what rv
-    # shows in it is what rv shows anywhere it knows nothing.
+    # that draws no pixels by any protocol and names itself by none: what geotty
+    # shows in it is what geotty shows anywhere it knows nothing.
     #
     # Matched by title, as Windows Terminal and mintty are.  Its window class
     # is winit's and is literally "Window Class", shared with every other
@@ -355,7 +355,7 @@ $proc = Start-Process -FilePath $exe -ArgumentList $wargs -PassThru
 # It used to live at the end of the success path, which meant any throw after
 # the window opened left the window open -- and the throw that actually
 # happens is the foreground check three lines of setup later.  Twice that
-# left an rv.exe running in front of the user, and the second time the next
+# left a geotty.exe running in front of the user, and the second time the next
 # attempt could not raise its own window because the first one was still
 # there, so one failure quietly became a run of them.  It is a finally block
 # now.
@@ -398,9 +398,9 @@ function Close-Shot {
     # Then check it actually went.
     #
     # WM_CLOSE is a request, and a terminal running a full-screen program does not
-    # always grant it -- mintty has left a window and an rv.exe behind twice now,
+    # always grant it -- mintty has left a window and a geotty.exe behind twice now,
     # once in front of the user and once holding its own binary open so the next
-    # build failed with "LNK1104: cannot open file rv.exe".  Killing $proc does
+    # build failed with "LNK1104: cannot open file geotty.exe".  Killing $proc does
     # not always help either: mintty runs as a pair and the one this script
     # started is not always the one owning the window.
     #

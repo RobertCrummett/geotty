@@ -4,7 +4,7 @@
 > kept as a record rather than kept current. Points, lines and stacked layers
 > arrived although it says they would not; the source is four times the size
 > it quotes; the Kitty backend is gone. What is open now is listed in
-> `CLAUDE.md`, and what rv does is in [`GUIDE.md`](GUIDE.md).
+> `CLAUDE.md`, and what geotty does is in [`GUIDE.md`](GUIDE.md).
 
 `ARCHITECTURE.md` describes what exists. This describes what we are building
 toward, what we have learned that changed the plan, and what is next.
@@ -20,7 +20,7 @@ The test of "properly" is deliberately concrete. Someone with a 40 GB airborne
 radiometric survey on a remote machine, connected over SSH, should be able to
 type
 
-    rv survey.tif
+    geotty survey.tif
 
 and within a second be looking at the whole survey, then pan to a lease
 boundary, read the counts-per-second under the cursor, tighten the contrast to
@@ -50,7 +50,7 @@ When two of these conflict, the earlier one wins.
 Not a GIS. Not an editor. Not a plotting library. No vector layers, no styling
 language, no plugins, no embedded scripting, no web tiles, no 3D, no
 collaborative anything. Analysis belongs in the tools that already do it well;
-rv is how you *look* at the result.
+geotty is how you *look* at the result.
 
 ## Where the project actually stands
 
@@ -59,7 +59,7 @@ rv is how you *look* at the result.
 | M0 | Windows skeleton | done |
 | M1 | Raw mode and input | done — dedicated reader thread, VT decoder, mouse |
 | M2 | Pixel graphics | done, hard-won — Kitty, Sixel and iTerm2 backends; only iTerm2 survives ConPTY here |
-| M3 | Static raster display | done — `.rvr`, tiled, pyramided |
+| M3 | Static raster display | done — `.gty`, tiled, pyramided |
 | M4 | Interactive pan and zoom | done |
 | M5 | Tile cache, bounded memory | done — LRU, one pinned tile, a 21 GB raster opens instantly |
 | M6 | Asynchronous I/O | done — worker pool, progressive refinement, never blocks a frame |
@@ -295,8 +295,8 @@ machine or key-based login to this one.
   a companion tool by design and not a dependency.
 
 **Exit:** a real survey GeoTIFF from an external source opens as fast as an
-equivalent `.rvr`, with correct extents, nodata and value range. **Met, with
-one number to keep an eye on.** On the same 6000x6000 raster: `.rvr` shows
+equivalent `.gty`, with correct extents, nodata and value range. **Met, with
+one number to keep an eye on.** On the same 6000x6000 raster: `.gty` shows
 data in 3.2 ms and resolves in 6.2; an uncompressed GeoTIFF 3.8 and 9.2; a
 Deflate one with the floating-point predictor 6.5 and 40.2. Steady-state
 panning is 5.3 ms for all three. The 40 ms is decompression of cold tiles and
@@ -338,7 +338,7 @@ reads `27.32528S 147.30325E` at the center of a zone 55S raster; `cs2cs` says
 discipline matters most.*
 
 - ~~Multiple datasets~~ — done, and it was the half worth doing first.
-  `rv a.tif b.tif` opens both, `tab` moves between them, and the view is
+  `geotty a.tif b.tif` opens both, `tab` moves between them, and the view is
   shared and translated through each file's geotransform, so the second
   arrives showing the same ground at the same size. Everything else --
   contrast, colormap, band, readout units -- belongs to its own dataset.
@@ -352,8 +352,8 @@ discipline matters most.*
   it. What is left of this item is a difference view -- A minus B -- which
   needs the renderer to sample two rasters at once and is a bigger change than
   either of these was.
-- ~~Export what is on screen and a headless render mode, so rv is
-  usable from a script.~~ Done: `:write FILE.png`, and `rv --render out.png
+- ~~Export what is on screen and a headless render mode, so geotty is
+  usable from a script.~~ Done: `:write FILE.png`, and `geotty --render out.png
   --size WxH --zoom S --goto ...` which needs no terminal at all. It needed a
   compressor -- `util/deflate.c` -- since a stored-block PNG of a 1200x800
   view is nearly three megabytes.
@@ -415,7 +415,7 @@ row whose action is another row's action with a bigger number in it.
 **E2 -- Help worth reading.** `:h` opens an index; `:h TOPIC` opens a topic;
 every command, key, mode and command-line option appears with an example.
 Navigable -- scroll, jump between topics, get back. The same text is printed
-by `rv --help TOPIC` to standard output, which is what makes it useful to a
+by `geotty --help TOPIC` to standard output, which is what makes it useful to a
 script and to an agent that has no terminal to draw on. Done when nothing a
 user can type is undocumented, checked by a test rather than by eye.
 
@@ -455,7 +455,7 @@ the geometry of each new frame, any frame over two frame times with what it
 was drawing, and every status message. `:log [FILE]` turns it on from inside;
 `:messages` shows what the status line threw away.
 
-It paid immediately and twice. The file summary printed "0 bands" for `.rvr`,
+It paid immediately and twice. The file summary printed "0 bands" for `.gty`,
 a field the reader never set and three call sites were compensating for. And
 a region that would not appear in a photograph was diagnosed from the log
 rather than by guessing -- the keys were arriving around a resize, not the
@@ -468,7 +468,7 @@ next, resampled through one view and translated into each file's own pixels,
 with a diverging ramp and a range symmetric about zero.
 
 It needed the renderer to sample two rasters at once, which turned out not to
-need a wider interface: `rv_render` was split into a walk that produces values
+need a wider interface: `gty_render` was split into a walk that produces values
 and a pass that colors them, so the difference is *resample, subtract,
 color*. The walk is the part with the subtle rules in it -- the coarse-level
 fallback, and ending a run on the base-level tile boundary -- and it is now
@@ -505,7 +505,7 @@ A file with no geotransform has no ground and no north: the gradient is per
 sample, up the screen stands in for north, and the line says "per sample". A
 north-up geotransform has a *negative* north-per-row, and taking its magnitude
 would light the picture from the opposite side with nothing on screen to say
-so; `rv_hillshade_geometry` is a separate function with a test for exactly
+so; `gty_hillshade_geometry` is a separate function with a test for exactly
 that reason.
 
 And the exaggeration itself is a choice whenever the values are not a height.
@@ -515,7 +515,7 @@ named it is measured -- the value putting the steepest tenth of the frame at
 and not while panning, and shown in the status line with a star saying the
 program chose it.
 
-Measured, at 1200x800 on `data/survey.rvr`, with `rvbench --hillshade`:
+Measured, at 1200x800 on `data/survey.gty`, with `gtybench --hillshade`:
 
 | | mean frame | of which shading |
 |---|---|---|
@@ -539,7 +539,7 @@ where the view becomes per-pane. `CLAUDE.md` requires writing down what breaks
 before building it, and that is now
 [`docs/SPLITS.md`](SPLITS.md). Its conclusion is **not yet**: the cost is
 concentrated in unwinding the working set that keeps the current dataset's
-fields directly in `rv_app`, and the benefit is one use case -- an overview
+fields directly in `gty_app`, and the benefit is one use case -- an overview
 beside a detail -- that nothing has asked for. `tab`, the swipe and `:diff`
 cover comparing two surveys, and `:diff` arrived after that document was
 outlined and covers more of the real need than a split would.
@@ -650,7 +650,7 @@ opening the 21 GB raster, in each of the three terminals:
 The file's size appears nowhere in it -- the fit view of a 65536-square raster
 is one tile at level 8 -- and every figure is two orders under the target.
 
-What the wait *is*, where there is one, is the terminal answering. rv asks
+What the wait *is*, where there is one, is the terminal answering. geotty asks
 before it draws so the first frame is laid out against a real cell size rather
 than a guess, and in WezTerm that costs 33 ms of the 38.
 
@@ -724,7 +724,7 @@ that stops looking for matches sooner -- might turn this round. **It does
 not**, and that is now measured rather than hoped.
 
 Our deflate has exactly one such knob: `MAX_CHAIN`, how far the hash chain is
-walked. Timed with `rv --render` at 1870x1075, which is 6.03 MB of RGB, with
+walked. Timed with `geotty --render` at 1870x1075, which is 6.03 MB of RGB, with
 the 12 ms of startup and rendering taken off:
 
 | chain | deflate | throughput | payload | ratio |
@@ -817,7 +817,7 @@ on WezTerm, the primary target: 12.2 ms of encoding plus 3.8 of rendering left
 no headroom in a 16 ms frame, and 6.7 leaves plenty. The CRC alone was 7.3 ms
 of the 12.2, measured by stubbing it out rather than guessed at.
 
-Every figure above was measured on `.rvr`, which is our own format and so the
+Every figure above was measured on `.gty`, which is our own format and so the
 easiest possible case. These are the same measurements on GeoTIFFs GDAL wrote
 -- 4096x4096 float32, 256-pixel tiles, `gdaladdo` overviews -- panning at 1:1
 with two reader threads, which is what the viewer actually runs:
@@ -895,7 +895,7 @@ the rule rather than the numbers: **backends are only comparable at the same
 terminal size, never at the same framebuffer size.**
 
 A rule is worth writing down only if the right thing is also the easy thing to
-type, and it was not -- `rvbench --size` takes a framebuffer, so the wrong
+type, and it was not -- `gtybench --size` takes a framebuffer, so the wrong
 comparison was one flag and the right one was arithmetic I got wrong the first
 time. It now takes `--cells COLSxROWS` as well, works the framebuffer out from
 the backend's own subcell grid, and prints the assumption it made:
@@ -914,14 +914,14 @@ this file is version-controlled.
 
 - ~~**Kitty placements can outlive a crash.**~~ Mostly closed. The sequence
   the terminal is left with now begins by deleting every placement, and it is
-  emitted from three places: a normal quit, `rv_fatal`, and a console control
+  emitted from three places: a normal quit, `gty_fatal`, and a console control
   handler for the ways the console is taken away rather than left -- the
   window closed, Ctrl-Break, a logoff, a shutdown. A terminal that does not
   implement the protocol ignores the unrecognized APC, so it costs nothing
   elsewhere.
 
   What is still not covered, and cannot easily be: a hard kill, or a crash
-  that never reaches `rv_fatal`. Windows gives no opportunity to write to the
+  that never reaches `gty_fatal`. Windows gives no opportunity to write to the
   terminal in either case. Photographed after a normal quit: the shell comes
   back with its cursor, its colors and no image.
 
@@ -1075,7 +1075,7 @@ this file is version-controlled.
   press of `j` and the dataset stayed at the provisional scale for the rest of
   the session. A resize now asks whether the *scale* is the fit scale and
   keeps the pan, which is also the better answer for a window resized after a
-  nudge: `rv_view_is_fit_scale`, and `relayout_view` in `app/draw.c`, which is
+  nudge: `gty_view_is_fit_scale`, and `relayout_view` in `app/draw.c`, which is
   now one function rather than the same block written twice. And **Windows Terminal does not implement the iTerm2 inline image
   protocol** -- driven with `--gfx iterm` it draws a black screen while the
   status line renders normally, which is what a terminal that ignores OSC 1337

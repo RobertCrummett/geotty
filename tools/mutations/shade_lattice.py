@@ -50,14 +50,14 @@ symmetrical-looking line was deleted rather than tested.
 SOURCE = 'src/render/hillshade.c'
 MUTATIONS = [
     ('the old fixed pixel distance, so the two lattices beat again',
-     '    center = (double)(rv_render_sample_at(origin, step, i) + away) + 0.5;\n'
+     '    center = (double)(gty_render_sample_at(origin, step, i) + away) + 0.5;\n'
      '    n = (int)floor((center - origin) / step);',
      '    (void)center;\n'
      '    n = i + away * (int)(step > 0.0 ? ceil(1.0 / step) : 1.0);'),
 
     ("the sample's edge taken for its middle, so a tap lands on a boundary",
-     '    center = (double)(rv_render_sample_at(origin, step, i) + away) + 0.5;',
-     '    center = (double)(rv_render_sample_at(origin, step, i) + away);'),
+     '    center = (double)(gty_render_sample_at(origin, step, i) + away) + 0.5;',
+     '    center = (double)(gty_render_sample_at(origin, step, i) + away);'),
 
     ('the gradient asked of the pixel rather than of its sample',
      '    x = tx->c;\n'

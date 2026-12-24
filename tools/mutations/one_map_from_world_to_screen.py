@@ -3,7 +3,7 @@
 Every reading is put on the screen through the raster's inverse geotransform
 and then the view.  Both are affine, so the pair is one affine map, and doing
 it as one saves the two divisions the view does per reading: measured by
-rvbench on a million-reading survey at 1600x1000, 15.2 ms a frame as two
+gtybench on a million-reading survey at 1600x1000, 15.2 ms a frame as two
 transforms against 9.7 as one.
 
 The risk in that is algebra rather than speed.  A composition written down

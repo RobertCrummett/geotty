@@ -6,7 +6,7 @@ survive a commit.  A *non-static* one can survive for ever: it is declared in
 a header, the linker keeps it because it is exported, and no compiler on
 either toolchain has any reason to object.
 
-`rv_proj_set_oblique` lived that way.  Twenty-six lines, a declaration in
+`gty_proj_set_oblique` lived that way.  Twenty-six lines, a declaration in
 proj.h with a paragraph explaining when to reach for it, and no caller
 anywhere in the tree -- the oblique Mercators are built from a PROJ string
 and from WKT, which set the fields directly.  It was found by reading, which
@@ -21,7 +21,7 @@ a caller, and several here are exported for exactly that reason -- the whole
 of the second list in app\internal.h is.
 
 Comments do not count, and neither does prose.  Stripping them is the point:
-`rv_proj_set_oblique` appeared in CLAUDE.md, and a name that survives only in
+`gty_proj_set_oblique` appeared in CLAUDE.md, and a name that survives only in
 a sentence about it is dead code with an obituary rather than a caller.  An
 earlier version of this check counted that mention and reported the tree
 clean, which is the failure mode this file is supposed to be immune to.

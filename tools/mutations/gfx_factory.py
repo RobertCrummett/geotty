@@ -2,7 +2,7 @@
 
 Fifty-seven lines, no mutations, and three separate things depend on it being
 exactly right: the name lookup that turns `--gfx sixel` into a backend, the
-order of the list, which is what `rv --help` and every refusal print, and the
+order of the list, which is what `geotty --help` and every refusal print, and the
 default when nobody has said -- which used to be Kitty, a backend that drew
 nothing on any supported terminal, so the first frame of every session was
 blank.
@@ -21,35 +21,35 @@ MUTATIONS = [
     # a pixel backend is the same gamble by another route, since the terminal
     # has not been probed when this runs.
     ('the default a pixel backend again, before the terminal is probed',
-     '    if (!name || !*name) return rv_gfx_quadrant_create();',
-     '    if (!name || !*name) return rv_gfx_sixel_create();'),
+     '    if (!name || !*name) return gty_gfx_quadrant_create();',
+     '    if (!name || !*name) return gty_gfx_sixel_create();'),
 
     # An unknown name has to be refused.  Falling back to a default instead
     # means `--gfx kitty` silently draws something rather than exiting 2,
     # which is the behavior the manual and exitcheck both name.
     ('an unknown backend name quietly given the default',
      '    return NULL;\n}',
-     '    return rv_gfx_quadrant_create();\n}'),
+     '    return gty_gfx_quadrant_create();\n}'),
 
     # The image bracket.  Both pixel backends call these; without them the
     # terminal discards the image and the frame is blank, with every byte of
     # the payload still correct.
     ('the cursor left hidden, which is a frame a terminal discards',
-     'void rv_gfx_show_cursor(rv_buf *out) { rv_buf_puts(out, "\\x1b[?25h"); }',
-     'void rv_gfx_show_cursor(rv_buf *out) { (void)out; }'),
+     'void gty_gfx_show_cursor(gty_buf *out) { gty_buf_puts(out, "\\x1b[?25h"); }',
+     'void gty_gfx_show_cursor(gty_buf *out) { (void)out; }'),
 
     # The order the list is printed in.  It is ranked deliberately -- pixel
     # protocols first, then the text grids by detail -- and everything that
     # prints the backends gets that order from here.
     ('the backend list no longer ranked, pixel protocols last',
-     '''    { "sixel",    rv_gfx_sixel_create    },
-    { "iterm",    rv_gfx_iterm_create    },
-    { "sextant",  rv_gfx_sextant_create  },
-    { "quadrant", rv_gfx_quadrant_create },
-    { "ansi",     rv_gfx_ansi_create     },''',
-     '''    { "ansi",     rv_gfx_ansi_create     },
-    { "quadrant", rv_gfx_quadrant_create },
-    { "sextant",  rv_gfx_sextant_create  },
-    { "iterm",    rv_gfx_iterm_create    },
-    { "sixel",    rv_gfx_sixel_create    },'''),
+     '''    { "sixel",    gty_gfx_sixel_create    },
+    { "iterm",    gty_gfx_iterm_create    },
+    { "sextant",  gty_gfx_sextant_create  },
+    { "quadrant", gty_gfx_quadrant_create },
+    { "ansi",     gty_gfx_ansi_create     },''',
+     '''    { "ansi",     gty_gfx_ansi_create     },
+    { "quadrant", gty_gfx_quadrant_create },
+    { "sextant",  gty_gfx_sextant_create  },
+    { "iterm",    gty_gfx_iterm_create    },
+    { "sixel",    gty_gfx_sixel_create    },'''),
 ]

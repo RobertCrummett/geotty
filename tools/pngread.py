@@ -10,15 +10,15 @@ chunks, inflate the IDATs, undo the five row filters, expand a palette.
 Three copies of an unfilter loop is three places for a Paeth predictor to be
 subtly wrong in, and only one of them would be under test at a time.
 
-It reads what `shot.ps1` writes and what `rvbench --png` writes, which is
+It reads what `shot.ps1` writes and what `gtybench --png` writes, which is
 all these tools are ever pointed at: eight bits a channel, no interlace,
 truecolor or palette, with or without alpha.  Anything else is refused
 rather than half-decoded, because a measurement taken from a
 misinterpreted image is worse than no measurement.
 
-Not shared with pngcheck.py, deliberately.  That one exists to read rv's own
+Not shared with pngcheck.py, deliberately.  That one exists to read geotty's own
 PNG writer back with an implementation that owes it nothing, and a decoder
-shared with the tools rv's pictures are measured by is a decoder that could
+shared with the tools geotty's pictures are measured by is a decoder that could
 drift toward the encoder it is meant to be checking.
 """
 import struct

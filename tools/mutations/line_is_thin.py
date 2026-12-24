@@ -7,7 +7,7 @@ those groups readings scattered over the whole survey rather than strung out
 along it.
 
 Found on stillwater_gravity_stations.csv, 168 published gravity stations
-whose Year column holds 2013, 2014 and 2020.  rv called them three flight
+whose Year column holds 2013, 2014 and 2020.  geotty called them three flight
 lines, the readout said "line 2020", and the picture was a spider-web of
 segments joining every station surveyed in the same year right across the
 map: 22,475 lit pixels at 800x500, of which 16,241 were those segments.  The

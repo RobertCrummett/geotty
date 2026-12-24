@@ -6,7 +6,7 @@ simple text based movement ... The Inspect command, likewise, should allow
 for copy and pasting.  That would increase the usefulness of those commands,
 since often I want to copy that information elsewhere."
 
-A panel is the one place in rv holding text somebody wants to take away -- an
+A panel is the one place in geotty holding text somebody wants to take away -- an
 extent to paste into :goto, a projection for a report, a command about to be
 typed.  The terminal's own drag-select cannot do it: mouse reporting is on,
 so it needs a modifier, and it cannot reach what has scrolled past.
@@ -57,7 +57,7 @@ MUTATIONS = [
      '    a->help_top = a->help_cur;'),
 
     ('the cursor unbounded, so G walks past the end of the text',
-     '    a->help_cur = RV_CLAMP(a->help_cur, 0, last_line);',
+     '    a->help_cur = GTY_CLAMP(a->help_cur, 0, last_line);',
      '    ;'),
 
     ('a selection that only runs forward',
@@ -98,9 +98,9 @@ MUTATIONS = [
      '            a->help_linewise = 0;\n'
      '            status(a, "selection cleared");\n'
      '        } else {\n'
-     '            a->panel = RV_PANEL_NONE;\n'
+     '            a->panel = GTY_PANEL_NONE;\n'
      '        }',
-     '        a->panel = RV_PANEL_NONE;'),
+     '        a->panel = GTY_PANEL_NONE;'),
 
     ('a fresh panel keeping the cursor the last one left behind',
      '    a->help_cur = a->help_top;\n'

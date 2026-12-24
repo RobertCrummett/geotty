@@ -5,7 +5,7 @@ shorter than it says it is, and two readers show that sentence.  Every
 mutation here is a boundary put in the wrong place, which is the way this
 fails: the answer is still a number with a unit after it, still the right
 order of magnitude, and quietly useless -- "the file has 0.0 MB" of a
-twenty-kilobyte fragment, which is what rvr.c said before it shared this.
+twenty-kilobyte fragment, which is what native.c said before it shared this.
 """
 SOURCE = 'src/util/util.c'
 MUTATIONS = [
@@ -48,6 +48,6 @@ MUTATIONS = [
     # this one has always been reachable: accented paths are a thing this
     # program went to trouble to support.
     ('a dataset name cut by bytes again',
-     '    rv_utf8_copy(out, outsz, s, s ? strlen(s) : 0);',
+     '    gty_utf8_copy(out, outsz, s, s ? strlen(s) : 0);',
      '    snprintf(out, outsz, "%s", s ? s : "");'),
 ]

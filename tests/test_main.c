@@ -8,9 +8,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-int         rv_test_checks;
-int         rv_test_fails;
-const char *rv_test_group_name = "";
+int         gty_test_checks;
+int         gty_test_fails;
+const char *gty_test_group_name = "";
 
 /* A group that checked nothing.
  *
@@ -34,24 +34,24 @@ static void close_group(void)
 {
     if (!g_group_open) return;
     g_group_open = 0;
-    if (rv_test_checks == g_group_at) {
-        rv_test_fails++;
+    if (gty_test_checks == g_group_at) {
+        gty_test_fails++;
         printf("  FAIL %s  checked nothing -- the group ran and asserted "
                "not one thing, which is not the same as passing\n",
-               rv_test_group_name);
+               gty_test_group_name);
     }
 }
 
-void rv_test_group(const char *name)
+void gty_test_group(const char *name)
 {
     close_group();
-    rv_test_group_name = name;
-    g_group_at = rv_test_checks;
+    gty_test_group_name = name;
+    g_group_at = gty_test_checks;
     g_group_open = 1;
     printf("%s\n", name);
 }
 
-/* The suite writes its fixtures under fixed names -- rv_test_*.rvr and
+/* The suite writes its fixtures under fixed names -- gty_test_*.gty and
  * friends -- in whatever directory it was started from.  That is fine once
  * and wrong twice: two copies of tests.exe running at the same time write and
  * remove each other's files, and what comes out is a scatter of failures in
@@ -72,7 +72,7 @@ static char g_dir[64];
 
 static void enter_scratch(void)
 {
-    snprintf(g_dir, sizeof g_dir, "rv-tests-%d", (int)_getpid());
+    snprintf(g_dir, sizeof g_dir, "geotty-tests-%d", (int)_getpid());
     if (_mkdir(g_dir) != 0 && errno != EEXIST) {
         printf("  cannot create %s -- running in the current directory, "
                "which is safe unless another copy is running too\n", g_dir);
@@ -125,8 +125,8 @@ static void fix_color_depth(void)
     (void)_putenv("COLORTERM=");
     (void)_putenv("TERM=");
     (void)_putenv("TERM_PROGRAM=");
-    rv_term_detect_colors();
-    if (rv_term_colors() != RV_COLOR_TRUE)
+    gty_term_detect_colors();
+    if (gty_term_colors() != GTY_COLOR_TRUE)
         printf("  the color depth would not normalize -- the backend "
                "groups measure the escapes of whatever depth is in force\n");
 }
@@ -136,23 +136,23 @@ int main(void)
     fix_color_depth();
     enter_scratch();
 
-    rv_tests_core();
-    rv_tests_interaction();
-    rv_tests_proj();
-    rv_tests_inflate();
-    rv_tests_deflate();
-    rv_tests_lzw();
-    rv_tests_jpeg();
-    rv_tests_gdb();
-    rv_tests_tiff();
-    rv_tests_ers();
-    rv_tests_grd();
-    rv_tests_vector();
-    rv_tests_stress();
+    gty_tests_core();
+    gty_tests_interaction();
+    gty_tests_proj();
+    gty_tests_inflate();
+    gty_tests_deflate();
+    gty_tests_lzw();
+    gty_tests_jpeg();
+    gty_tests_gdb();
+    gty_tests_tiff();
+    gty_tests_ers();
+    gty_tests_grd();
+    gty_tests_vector();
+    gty_tests_stress();
 
     close_group();
     leave_scratch();
 
-    printf("\n%d checks, %d failures\n", rv_test_checks, rv_test_fails);
-    return rv_test_fails ? 1 : 0;
+    printf("\n%d checks, %d failures\n", gty_test_checks, gty_test_fails);
+    return gty_test_fails ? 1 : 0;
 }

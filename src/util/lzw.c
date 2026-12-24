@@ -57,7 +57,7 @@ static int emit_string(const entry *tab, int code, uint8_t *dst, size_t at,
     return -1;
 }
 
-int64_t rv_lzw_decode(const void *src, size_t srclen, void *dst, size_t dstcap)
+int64_t gty_lzw_decode(const void *src, size_t srclen, void *dst, size_t dstcap)
 {
     entry     tab[MAX_CODE];
     msbreader b;

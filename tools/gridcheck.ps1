@@ -1,13 +1,13 @@
-# gridcheck.ps1 -- is the picture's grid even, and does rv know which zooms?
+# gridcheck.ps1 -- is the picture's grid even, and does geotty know which zooms?
 #
 #   tools\gridcheck.ps1                       # every text backend, five zooms
 #   tools\gridcheck.ps1 -FontSize 12          # a different cell
 #   tools\gridcheck.ps1 -Backends sextant
 #   tools\gridcheck.ps1 -Across            # the other axis
 #
-# rv --help terminal makes two claims a reader is asked to act on: that a
+# geotty --help terminal makes two claims a reader is asked to act on: that a
 # sample is drawn the same height everywhere only at certain zooms, and that
-# rv can work out which ones.  Both are measurements of a real terminal, and
+# geotty can work out which ones.  Both are measurements of a real terminal, and
 # a measurement nobody can retake is an assertion with a number in it.  This
 # retakes them, and checks them against each other.
 #
@@ -17,8 +17,8 @@
 # runmeasure.py counts the runs: at an even zoom every run is the same
 # length, at any other there are two and sometimes four.
 #
-# The verdict is the comparison.  `rv --print evenzoom` gives the smallest N
-# of N:1 at which rv expects every sample to be the same height, so every
+# The verdict is the comparison.  `geotty --print evenzoom` gives the smallest N
+# of N:1 at which geotty expects every sample to be the same height, so every
 # whole multiple of it should photograph even and nothing else should -- and
 # this says whether that held rather than printing both numbers and leaving
 # the reading to whoever ran it.  A tool that shows two answers and lets a
@@ -38,7 +38,7 @@
 # pixels wide splits 5/4 for a sextant, a fifth, larger than any of the
 # errors down the screen, so it is worth having measured rather than argued.
 #
-# The cell is measured, not assumed.  rv run without a terminal -- which is
+# The cell is measured, not assumed.  geotty run without a terminal -- which is
 # how --print answers a question -- falls back to a default cell and answers
 # for that one, so asking it what zoom is even gave an answer for a 10x20
 # cell however the picture had been photographed.  That agreed anyway for a
@@ -46,7 +46,7 @@
 # as it was wide (9x18, 10x20, 11x22, 12x24, 14x28) and the answer is the
 # same for all of them.  Font size 20 gives 20x39 on the same font, where it
 # is not.  So a frame of full blocks is photographed first and measured, and
-# the cell that comes out is handed to rv with --cell.
+# the cell that comes out is handed to geotty with --cell.
 #
 # Needs a terminal it can open and photograph, so it is not part of
 # check.ps1; the numbers it produces are in docs/TESTING.md with the cell
@@ -83,7 +83,7 @@ $bad = 0
 $seen = 0
 try {
     $pattern = if ($Across) { "vstripes" } else { "stripes" }
-    $rvr = Join-Path $tmp "stripes.rvr"
+    $gty = Join-Path $tmp "stripes.gty"
     $shot = Join-Path $tmp "shot.png"
     $blocks = Join-Path $tmp "blocks.ps1"
     # mkraster says what it wrote on stderr, and a native command writing
@@ -94,7 +94,7 @@ try {
     $keep = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     & .\build\mkraster.exe --size 256x256 --pattern $pattern `
-        --pixel 1 --origin 0,256 $rvr 2>$null | Out-Null
+        --pixel 1 --origin 0,256 $gty 2>$null | Out-Null
     $ErrorActionPreference = $keep
     if ($LASTEXITCODE -ne 0) { throw "mkraster failed" }
 
@@ -128,15 +128,15 @@ Start-Sleep -Seconds 25
                 $(if ($Across) { "across" } else { "down" }))
 
     foreach ($b in $Backends) {
-        $even = [int](& .\build\rv.exe --gfx $b --cell "${cw}x${chh}" `
-                          --print evenzoom $rvr | Select-Object -First 1)
+        $even = [int](& .\build\geotty.exe --gfx $b --cell "${cw}x${chh}" `
+                          --print evenzoom $gty | Select-Object -First 1)
         # Across, the condition is about columns and N:1 is the columns per
         # sample, so it is read off the cell rather than from even_zoom:
         # every whole N where the width divides by the grid, the multiples
         # of the grid where it does not.
         $px = 1
-        $stats = & .\build\rv.exe --gfx $b --cell "${cw}x${chh}" `
-                     --print stats $rvr 2>$null
+        $stats = & .\build\geotty.exe --gfx $b --cell "${cw}x${chh}" `
+                     --print stats $gty 2>$null
         foreach ($ln in $stats) {
             if ($ln -match 'subdivided (\d+)x(\d+)') { $px = [int]$Matches[1] }
         }
@@ -144,13 +144,13 @@ Start-Sleep -Seconds 25
         if ($Across) {
             Write-Host ("  {0}: {1} columns a cell" -f $b, $px)
         } else {
-            Write-Host ("  {0}: rv says {1}" -f $b,
+            Write-Host ("  {0}: geotty says {1}" -f $b,
                         $(if ($even) { "${even}:1" } else { "no cell grid" }))
         }
 
         foreach ($z in $Zooms) {
             & powershell -NoProfile -File tools\shot.ps1 `
-                -Command "build\rv.exe --gfx $b --zoom $z --cmap gray $rvr" `
+                -Command "build\geotty.exe --gfx $b --zoom $z --cmap gray $gty" `
                 -Cols 40 -Rows 30 -Wait 3 -Terminal $Terminal `
                 -TermConfig "font_size=$FontSize" -Out $shot *> $null
             if (-not (Test-Path $shot)) {
@@ -196,7 +196,7 @@ Start-Sleep -Seconds 25
                 Write-Host ("    {0,-8} {1}" -f $z, $said)
             } else {
                 $bad++
-                Write-Host ("    {0,-8} {1}   MISMATCH: rv expects {2}" `
+                Write-Host ("    {0,-8} {1}   MISMATCH: geotty expects {2}" `
                             -f $z, $said,
                             $(if ($want) { "even" } else { "uneven" }))
             }
@@ -205,7 +205,7 @@ Start-Sleep -Seconds 25
 
     Write-Host ""
     if ($bad) {
-        Write-Host ("{0} of {1} zooms disagree with rv" -f $bad, $seen)
+        Write-Host ("{0} of {1} zooms disagree with geotty" -f $bad, $seen)
         exit 1
     }
     # A run that measured almost nothing must not read like a run that
@@ -215,7 +215,7 @@ Start-Sleep -Seconds 25
                     -f $seen)
         exit 1
     }
-    Write-Host ("ok -- {0} zooms, every one as rv predicts" -f $seen)
+    Write-Host ("ok -- {0} zooms, every one as geotty predicts" -f $seen)
 }
 finally {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue

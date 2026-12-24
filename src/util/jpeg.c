@@ -426,7 +426,7 @@ static int parse(jpeg *j, const uint8_t *p, size_t n, int scan,
     }
 }
 
-int rv_jpeg_decode(const uint8_t *tables, size_t ntables,
+int gty_jpeg_decode(const uint8_t *tables, size_t ntables,
                    const uint8_t *src, size_t n,
                    uint8_t *out, int w, int h, int comps)
 {
@@ -465,7 +465,7 @@ done:
     return rc;
 }
 
-void rv_jpeg_ycc_to_rgb(uint8_t *px, size_t npix)
+void gty_jpeg_ycc_to_rgb(uint8_t *px, size_t npix)
 {
     size_t i;
 

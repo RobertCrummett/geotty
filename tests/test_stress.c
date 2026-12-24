@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "data/rvr.h"
+#include "data/native.h"
 #include "data/tilecache.h"
 #include "platform/platform.h"
 #include "render/render.h"
@@ -19,7 +19,7 @@
 #include "ui/view.h"
 #include "util/util.h"
 
-#define TMPFILE "rv_test_stress.rvr"
+#define TMPFILE "gty_test_stress.gty"
 
 static uint64_t g_rng = 0x243f6a8885a308d3ull;
 
@@ -56,9 +56,9 @@ static float **build_reference(int64_t w, int64_t h, int nlevels,
                                const int64_t *lw, const int64_t *lh,
                                int has_nodata, double nodata)
 {
-    float **ref = rv_xcalloc((size_t)nlevels, sizeof *ref);
+    float **ref = gty_xcalloc((size_t)nlevels, sizeof *ref);
 
-    ref[0] = rv_xmalloc((size_t)w * h * sizeof **ref);
+    ref[0] = gty_xmalloc((size_t)w * h * sizeof **ref);
     for (int64_t y = 0; y < h; y++) {
         for (int64_t x = 0; x < w; x++) {
             int hole;
@@ -69,7 +69,7 @@ static float **build_reference(int64_t w, int64_t h, int nlevels,
     }
 
     for (int L = 1; L < nlevels; L++) {
-        ref[L] = rv_xmalloc((size_t)lw[L] * lh[L] * sizeof **ref);
+        ref[L] = gty_xmalloc((size_t)lw[L] * lh[L] * sizeof **ref);
         for (int64_t y = 0; y < lh[L]; y++) {
             for (int64_t x = 0; x < lw[L]; x++) {
                 double sum = 0;
@@ -105,11 +105,11 @@ static void free_reference(float **ref, int nlevels)
    pyramid level against the reference, including the padding outside the
    raster inside edge tiles. */
 static void check_one_geometry(int64_t w, int64_t h, int tw, int th,
-                               rv_datatype dt, int has_nodata)
+                               gty_datatype dt, int has_nodata)
 {
-    rv_rvr_spec spec;
-    rv_rvr_writer *wr;
-    rv_raster *r;
+    gty_native_spec spec;
+    gty_native_writer *wr;
+    gty_raster *r;
     char err[256] = {0};
     double *row;
     float *tile, **ref;
@@ -124,38 +124,38 @@ static void check_one_geometry(int64_t w, int64_t h, int tw, int th,
     spec.tile_h = th;
     spec.has_nodata = has_nodata;
     spec.nodata = nodata;
-    rv_gt_identity(&spec.gt);
+    gty_gt_identity(&spec.gt);
 
-    wr = rv_rvr_create(TMPFILE, &spec, err, sizeof err);
+    wr = gty_native_create(TMPFILE, &spec, err, sizeof err);
     CHECK(wr != NULL);
     if (!wr) return;
 
-    row = rv_xmalloc((size_t)w * sizeof *row);
+    row = gty_xmalloc((size_t)w * sizeof *row);
     for (int64_t y = 0; y < h; y++) {
         for (int64_t x = 0; x < w; x++) {
             int hole;
             double v = cell_value(x, y, &hole);
             row[x] = hole ? (has_nodata ? nodata : NAN) : v;
         }
-        if (rv_rvr_write_row(wr, row) != 0) bad = 1;
+        if (gty_native_write_row(wr, row) != 0) bad = 1;
     }
     free(row);
     CHECK(!bad);
-    CHECK(rv_rvr_finish(wr, err, sizeof err) == 0);
+    CHECK(gty_native_finish(wr, err, sizeof err) == 0);
 
-    r = rv_rvr_open(TMPFILE, err, sizeof err);
+    r = gty_native_open(TMPFILE, err, sizeof err);
     CHECK(r != NULL);
     if (!r) return;
     CHECK(r->width == w && r->height == h);
     CHECK(r->tile_w == tw && r->tile_h == th);
 
     ref = build_reference(w, h, r->nlevels, r->lw, r->lh, has_nodata, nodata);
-    tile = rv_xmalloc((size_t)tw * th * sizeof *tile);
+    tile = gty_xmalloc((size_t)tw * th * sizeof *tile);
 
     for (int L = 0; L < r->nlevels && !bad; L++) {
-        for (int64_t ty = 0; ty < rv_raster_tiles_y(r, L) && !bad; ty++) {
-            for (int64_t tx = 0; tx < rv_raster_tiles_x(r, L) && !bad; tx++) {
-                if (rv_raster_read_tile(r, L, tx, ty, tile) != 0) { bad = 1; break; }
+        for (int64_t ty = 0; ty < gty_raster_tiles_y(r, L) && !bad; ty++) {
+            for (int64_t tx = 0; tx < gty_raster_tiles_x(r, L) && !bad; tx++) {
+                if (gty_raster_read_tile(r, L, tx, ty, tile) != 0) { bad = 1; break; }
                 for (int j = 0; j < th && !bad; j++) {
                     for (int i = 0; i < tw; i++) {
                         int64_t x = tx * tw + i, y = ty * th + j;
@@ -163,7 +163,7 @@ static void check_one_geometry(int64_t w, int64_t h, int tw, int th,
                         float want;
 
                         if (x >= r->lw[L] || y >= r->lh[L]) {
-                            if (!rv_raster_is_nodata(r, got)) {
+                            if (!gty_raster_is_nodata(r, got)) {
                                 printf("  FAIL pad L%d (%lld,%lld) = %g\n", L,
                                        (long long)x, (long long)y, (double)got);
                                 bad = 1;
@@ -173,7 +173,7 @@ static void check_one_geometry(int64_t w, int64_t h, int tw, int th,
                         }
                         want = ref[L][y * r->lw[L] + x];
                         if (isnan(want) || (has_nodata && (double)want == nodata)) {
-                            if (!rv_raster_is_nodata(r, got)) {
+                            if (!gty_raster_is_nodata(r, got)) {
                                 printf("  FAIL hole L%d (%lld,%lld) = %g\n", L,
                                        (long long)x, (long long)y, (double)got);
                                 bad = 1;
@@ -197,7 +197,7 @@ static void check_one_geometry(int64_t w, int64_t h, int tw, int th,
 
     free(tile);
     free_reference(ref, r->nlevels);
-    rv_raster_close(r);
+    gty_raster_close(r);
     remove(TMPFILE);
 }
 
@@ -215,11 +215,11 @@ static void test_geometries(void)
         { 129, 7, 64, 64 },        /* far wider than tall            */
     };
 
-    rv_test_group("stress: pyramid geometry");
+    gty_test_group("stress: pyramid geometry");
 
     for (int i = 0; i < (int)(sizeof fixed / sizeof fixed[0]); i++)
         check_one_geometry(fixed[i].w, fixed[i].h, fixed[i].tw, fixed[i].th,
-                           RV_DT_F32, i % 2);
+                           GTY_DT_F32, i % 2);
 
     /* And a spread of random shapes. */
     for (int i = 0; i < 24; i++) {
@@ -229,7 +229,7 @@ static void test_geometries(void)
         int tw = tiles[rnd() % 4];
         int th = tiles[rnd() % 4];
         check_one_geometry(w, h, tw, th,
-                           (rnd() & 1) ? RV_DT_F32 : RV_DT_F64,
+                           (rnd() & 1) ? GTY_DT_F32 : GTY_DT_F64,
                            (int)(rnd() & 1));
     }
 }
@@ -238,52 +238,52 @@ static void test_geometries(void)
 
 static void test_cache_fuzz(void)
 {
-    rv_rvr_spec spec;
-    rv_rvr_writer *wr;
-    rv_raster *r;
-    rv_tilecache *c;
+    gty_native_spec spec;
+    gty_native_writer *wr;
+    gty_raster *r;
+    gty_tilecache *c;
     char err[256] = {0};
     double row[192];
     float *want, *got;
     int64_t per_tile;
     int bad = 0;
 
-    rv_test_group("stress: cache under eviction");
+    gty_test_group("stress: cache under eviction");
 
     memset(&spec, 0, sizeof spec);
     spec.width = spec.height = 192;
-    spec.dt = RV_DT_F32;
+    spec.dt = GTY_DT_F32;
     spec.tile_w = spec.tile_h = 16;   /* 12x12 tiles at level 0 */
-    rv_gt_identity(&spec.gt);
+    gty_gt_identity(&spec.gt);
 
-    wr = rv_rvr_create(TMPFILE, &spec, err, sizeof err);
+    wr = gty_native_create(TMPFILE, &spec, err, sizeof err);
     CHECK(wr != NULL);
     if (!wr) return;
     for (int y = 0; y < 192; y++) {
         for (int x = 0; x < 192; x++) row[x] = x * 1000.0 + y;
-        rv_rvr_write_row(wr, row);
+        gty_native_write_row(wr, row);
     }
-    CHECK(rv_rvr_finish(wr, err, sizeof err) == 0);
+    CHECK(gty_native_finish(wr, err, sizeof err) == 0);
 
-    r = rv_rvr_open(TMPFILE, err, sizeof err);
+    r = gty_native_open(TMPFILE, err, sizeof err);
     CHECK(r != NULL);
     if (!r) return;
 
     per_tile = (int64_t)r->tile_w * r->tile_h;
-    want = rv_xmalloc((size_t)per_tile * sizeof *want);
-    got  = rv_xmalloc((size_t)per_tile * sizeof *got);
+    want = gty_xmalloc((size_t)per_tile * sizeof *want);
+    got  = gty_xmalloc((size_t)per_tile * sizeof *got);
 
     /* The minimum capacity is 8 tiles; ask for less to get exactly that. */
-    c = rv_cache_create(r, 1, 0);
+    c = gty_cache_create(r, 1, 0);
 
     for (int iter = 0; iter < 20000 && !bad; iter++) {
         int L = rnd_range(0, r->nlevels - 1);
-        int64_t tx = rnd_range(0, (int)rv_raster_tiles_x(r, L) - 1);
-        int64_t ty = rnd_range(0, (int)rv_raster_tiles_y(r, L) - 1);
-        const float *p = rv_cache_get(c, L, tx, ty);
+        int64_t tx = rnd_range(0, (int)gty_raster_tiles_x(r, L) - 1);
+        int64_t ty = rnd_range(0, (int)gty_raster_tiles_y(r, L) - 1);
+        const float *p = gty_cache_get(c, L, tx, ty);
 
         memcpy(got, p, (size_t)per_tile * sizeof *got);
-        if (rv_raster_read_tile(r, L, tx, ty, want) != 0) { bad = 1; break; }
+        if (gty_raster_read_tile(r, L, tx, ty, want) != 0) { bad = 1; break; }
         for (int64_t i = 0; i < per_tile; i++) {
             if (memcmp(&got[i], &want[i], sizeof(float)) != 0) {
                 printf("  FAIL cache L%d tile %lld,%lld sample %lld: "
@@ -297,8 +297,8 @@ static void test_cache_fuzz(void)
     CHECK(!bad);
 
     {
-        rv_cache_stats st;
-        rv_cache_get_stats(c, &st);
+        gty_cache_stats st;
+        gty_cache_get_stats(c, &st);
         CHECK(st.capacity == 8);
         CHECK(st.resident == 8);
         CHECK(st.evictions > 1000);          /* the workload does not fit */
@@ -307,17 +307,17 @@ static void test_cache_fuzz(void)
 
     /* Deleting from the hash table must not strand entries: after all that
        eviction, every tile is still findable. */
-    for (int64_t ty = 0; ty < rv_raster_tiles_y(r, 0); ty++) {
-        for (int64_t tx = 0; tx < rv_raster_tiles_x(r, 0); tx++) {
-            const float *p = rv_cache_get(c, 0, tx, ty);
+    for (int64_t ty = 0; ty < gty_raster_tiles_y(r, 0); ty++) {
+        for (int64_t tx = 0; tx < gty_raster_tiles_x(r, 0); tx++) {
+            const float *p = gty_cache_get(c, 0, tx, ty);
             CHECK_NEAR((double)p[0], (tx * 16) * 1000.0 + ty * 16, 1e-3);
         }
     }
 
     free(want);
     free(got);
-    rv_cache_destroy(c);
-    rv_raster_close(r);
+    gty_cache_destroy(c);
+    gty_raster_close(r);
     remove(TMPFILE);
 }
 
@@ -328,103 +328,103 @@ static void test_cache_fuzz(void)
    clean.  Worth running under the address sanitizer. */
 static void test_cache_async(void)
 {
-    rv_rvr_spec spec;
-    rv_rvr_writer *wr;
-    rv_raster *r;
-    rv_tilecache *c;
-    rv_cache_stats st;
+    gty_native_spec spec;
+    gty_native_writer *wr;
+    gty_raster *r;
+    gty_tilecache *c;
+    gty_cache_stats st;
     char err[256] = {0};
     double row[192];
     float *want, *got;
     int64_t per_tile;
     int bad = 0, arrivals = 0;
 
-    rv_test_group("stress: cache with workers");
+    gty_test_group("stress: cache with workers");
 
     memset(&spec, 0, sizeof spec);
     spec.width = spec.height = 192;
-    spec.dt = RV_DT_F32;
+    spec.dt = GTY_DT_F32;
     spec.tile_w = spec.tile_h = 16;
-    rv_gt_identity(&spec.gt);
+    gty_gt_identity(&spec.gt);
 
-    wr = rv_rvr_create(TMPFILE, &spec, err, sizeof err);
+    wr = gty_native_create(TMPFILE, &spec, err, sizeof err);
     CHECK(wr != NULL);
     if (!wr) return;
     for (int y = 0; y < 192; y++) {
         for (int x = 0; x < 192; x++) row[x] = x * 1000.0 + y;
-        rv_rvr_write_row(wr, row);
+        gty_native_write_row(wr, row);
     }
-    CHECK(rv_rvr_finish(wr, err, sizeof err) == 0);
+    CHECK(gty_native_finish(wr, err, sizeof err) == 0);
 
-    r = rv_rvr_open(TMPFILE, err, sizeof err);
+    r = gty_native_open(TMPFILE, err, sizeof err);
     CHECK(r != NULL);
     if (!r) return;
 
     per_tile = (int64_t)r->tile_w * r->tile_h;
-    want = rv_xmalloc((size_t)per_tile * sizeof *want);
-    got  = rv_xmalloc((size_t)per_tile * sizeof *got);
+    want = gty_xmalloc((size_t)per_tile * sizeof *want);
+    got  = gty_xmalloc((size_t)per_tile * sizeof *got);
 
-    c = rv_cache_create(r, 64u * 1024, 3);
+    c = gty_cache_create(r, 64u * 1024, 3);
 
     /* Blocking reads must be correct even while three workers are busy. */
     for (int iter = 0; iter < 4000 && !bad; iter++) {
         int L = rnd_range(0, r->nlevels - 1);
-        int64_t tx = rnd_range(0, (int)rv_raster_tiles_x(r, L) - 1);
-        int64_t ty = rnd_range(0, (int)rv_raster_tiles_y(r, L) - 1);
+        int64_t tx = rnd_range(0, (int)gty_raster_tiles_x(r, L) - 1);
+        int64_t ty = rnd_range(0, (int)gty_raster_tiles_y(r, L) - 1);
         const float *p;
 
         /* Mix in speculative and non-blocking requests so the queue, the
            eviction path and the wait path all get exercised together. */
-        rv_cache_prefetch(c, L, tx + 1, ty);
-        if (rnd() & 1) (void)rv_cache_try(c, L, tx, ty);
+        gty_cache_prefetch(c, L, tx + 1, ty);
+        if (rnd() & 1) (void)gty_cache_try(c, L, tx, ty);
 
-        p = rv_cache_get(c, L, tx, ty);
+        p = gty_cache_get(c, L, tx, ty);
         memcpy(got, p, (size_t)per_tile * sizeof *got);
-        if (rv_raster_read_tile(r, L, tx, ty, want) != 0) { bad = 1; break; }
+        if (gty_raster_read_tile(r, L, tx, ty, want) != 0) { bad = 1; break; }
         if (memcmp(got, want, (size_t)per_tile * sizeof *got) != 0) {
             printf("  FAIL async cache L%d tile %lld,%lld\n", L,
                    (long long)tx, (long long)ty);
             bad = 1;
         }
-        arrivals += rv_cache_take_arrivals(c);
+        arrivals += gty_cache_take_arrivals(c);
     }
     CHECK(!bad);
     CHECK(arrivals > 0);
 
-    rv_cache_drain(c);
-    CHECK(rv_cache_pending(c) == 0);
+    gty_cache_drain(c);
+    CHECK(gty_cache_pending(c) == 0);
 
-    rv_cache_get_stats(c, &st);
+    gty_cache_get_stats(c, &st);
     CHECK(st.loading == 0);
     CHECK(st.hits + st.misses > 4000);
 
-    /* rv_cache_try on a cold key schedules work and says so. */
+    /* gty_cache_try on a cold key schedules work and says so. */
     {
-        rv_tilecache *c2 = rv_cache_create(r, 1u << 20, 2);
-        const float *p = rv_cache_try(c2, 0, 5, 5);
+        gty_tilecache *c2 = gty_cache_create(r, 1u << 20, 2);
+        const float *p = gty_cache_try(c2, 0, 5, 5);
         CHECK(p == NULL);
-        CHECK(rv_cache_pending(c2) >= 1);
-        rv_cache_drain(c2);
-        p = rv_cache_try(c2, 0, 5, 5);
+        CHECK(gty_cache_pending(c2) >= 1);
+        gty_cache_drain(c2);
+        p = gty_cache_try(c2, 0, 5, 5);
         CHECK(p != NULL);
         if (p) CHECK_NEAR((double)p[0], 5 * 16 * 1000.0 + 5 * 16, 1e-3);
-        rv_cache_destroy(c2);
+        gty_cache_destroy(c2);
     }
 
     /* Destroying with reads still queued must not hang. */
     {
-        rv_tilecache *c3 = rv_cache_create(r, 1u << 20, 2);
-        for (int64_t ty = 0; ty < rv_raster_tiles_y(r, 0); ty++)
-            for (int64_t tx = 0; tx < rv_raster_tiles_x(r, 0); tx++)
-                (void)rv_cache_try(c3, 0, tx, ty);
-        rv_cache_destroy(c3);
+        gty_tilecache *c3 = gty_cache_create(r, 1u << 20, 2);
+        for (int64_t ty = 0; ty < gty_raster_tiles_y(r, 0); ty++)
+            for (int64_t tx = 0; tx < gty_raster_tiles_x(r, 0); tx++)
+                (void)gty_cache_try(c3, 0, tx, ty);
+        gty_cache_destroy(c3);
         CHECK(1);
     }
 
     free(want);
     free(got);
-    rv_cache_destroy(c);
-    rv_raster_close(r);
+    gty_cache_destroy(c);
+    gty_raster_close(r);
     remove(TMPFILE);
 }
 
@@ -432,11 +432,11 @@ static void test_cache_async(void)
 
 static void test_input_fuzz(void)
 {
-    rv_input in;
-    rv_input_event ev;
+    gty_input in;
+    gty_input_event ev;
     unsigned char buf[64];
 
-    rv_test_group("stress: input parser");
+    gty_test_group("stress: input parser");
 
     /* Random bytes must never hang, crash or read past the buffer. */
     for (int iter = 0; iter < 20000; iter++) {
@@ -451,13 +451,13 @@ static void test_input_fuzz(void)
             default: buf[i] = (unsigned char)(rnd() & 0xff); break;
             }
         }
-        rv_input_init(&in);
-        rv_input_feed(&in, buf, n);
-        while (rv_input_next(&in, &ev)) {
+        gty_input_init(&in);
+        gty_input_feed(&in, buf, n);
+        while (gty_input_next(&in, &ev)) {
             if (++guard > 4 * (int)sizeof buf) break;
         }
         CHECK(guard <= 4 * (int)sizeof buf);
-        rv_input_timeout(&in, &ev);
+        gty_input_timeout(&in, &ev);
     }
 
     /* Feeding one byte at a time must produce the same events as one block. */
@@ -465,17 +465,17 @@ static void test_input_fuzz(void)
         static const char script[] =
             "hjkl\x1b[A\x1b[1;5C\x1b[<0;12;34M:cmap magma\r"
             "\x1b[4;600;800t" "gg" "\xc3\xa9";
-        rv_input_event bulk[64], drip[64];
+        gty_input_event bulk[64], drip[64];
         int nb = 0, nd = 0;
 
-        rv_input_init(&in);
-        rv_input_feed(&in, script, (int)sizeof script - 1);
-        while (nb < 64 && rv_input_next(&in, &bulk[nb])) nb++;
+        gty_input_init(&in);
+        gty_input_feed(&in, script, (int)sizeof script - 1);
+        while (nb < 64 && gty_input_next(&in, &bulk[nb])) nb++;
 
-        rv_input_init(&in);
+        gty_input_init(&in);
         for (int i = 0; i < (int)sizeof script - 1; i++) {
-            rv_input_feed(&in, script + i, 1);
-            while (nd < 64 && rv_input_next(&in, &drip[nd])) nd++;
+            gty_input_feed(&in, script + i, 1);
+            while (nd < 64 && gty_input_next(&in, &drip[nd])) nd++;
         }
         CHECK(nb == nd);
         if (nb == nd)
@@ -492,9 +492,9 @@ static void test_input_fuzz(void)
         memset(big, '1', sizeof big);
         big[0] = 0x1b;
         big[1] = '[';
-        rv_input_init(&in);
-        rv_input_feed(&in, big, (int)sizeof big);
-        while (rv_input_next(&in, &ev)) { }
+        gty_input_init(&in);
+        gty_input_feed(&in, big, (int)sizeof big);
+        while (gty_input_next(&in, &ev)) { }
         CHECK(1);   /* reaching here without a crash is the test */
     }
 }
@@ -503,14 +503,14 @@ static void test_input_fuzz(void)
 
 static void test_view_fuzz(void)
 {
-    rv_view v;
+    gty_view v;
 
-    rv_test_group("stress: view invariants");
+    gty_test_group("stress: view invariants");
 
     for (int iter = 0; iter < 20000; iter++) {
         double rx, ry, sx, sy, px, py, factor;
 
-        rv_view_init(&v, rnd_range(1, 4000), rnd_range(1, 4000));
+        gty_view_init(&v, rnd_range(1, 4000), rnd_range(1, 4000));
         v.cx = (rnd_unit() - 0.5) * 1e6;
         v.cy = (rnd_unit() - 0.5) * 1e6;
         v.scale = pow(2.0, (rnd_unit() - 0.5) * 30.0);
@@ -518,43 +518,43 @@ static void test_view_fuzz(void)
         /* screen -> raster -> screen is the identity. */
         px = rnd_unit() * v.w;
         py = rnd_unit() * v.h;
-        rv_view_to_raster(&v, px, py, &rx, &ry);
-        rv_view_to_screen(&v, rx, ry, &sx, &sy);
+        gty_view_to_raster(&v, px, py, &rx, &ry);
+        gty_view_to_screen(&v, rx, ry, &sx, &sy);
         CHECK(fabs(sx - px) <= 1e-6 * (1 + fabs(px)));
         CHECK(fabs(sy - py) <= 1e-6 * (1 + fabs(py)));
 
         /* Zooming about a point leaves that point where it was. */
         factor = pow(2.0, (rnd_unit() - 0.5) * 6.0);
-        rv_view_zoom_at(&v, factor, px, py, 10000, 10000);
-        rv_view_to_screen(&v, rx, ry, &sx, &sy);
+        gty_view_zoom_at(&v, factor, px, py, 10000, 10000);
+        gty_view_to_screen(&v, rx, ry, &sx, &sy);
         CHECK(fabs(sx - px) <= 1e-5 * (1 + fabs(px)));
         CHECK(fabs(sy - py) <= 1e-5 * (1 + fabs(py)));
 
         /* Clamping always produces a finite, in-reach center. */
-        rv_view_clamp_scale(&v, 10000, 10000);
-        rv_view_clamp(&v, 10000, 10000);
+        gty_view_clamp_scale(&v, 10000, 10000);
+        gty_view_clamp(&v, 10000, 10000);
         CHECK(isfinite(v.cx) && isfinite(v.cy) && isfinite(v.scale));
         CHECK(v.scale > 0);
-        CHECK(rv_view_level(&v, 12) >= 0 && rv_view_level(&v, 12) < 12);
+        CHECK(gty_view_level(&v, 12) >= 0 && gty_view_level(&v, 12) < 12);
     }
 
     /* Degenerate inputs are absorbed rather than propagated. */
-    rv_view_init(&v, 0, 0);
+    gty_view_init(&v, 0, 0);
     CHECK(v.w >= 1 && v.h >= 1);
     v.scale = 0.0;
-    rv_view_clamp_scale(&v, 100, 100);
+    gty_view_clamp_scale(&v, 100, 100);
     CHECK(v.scale > 0);
     v.scale = NAN;
-    rv_view_clamp_scale(&v, 100, 100);
+    gty_view_clamp_scale(&v, 100, 100);
     CHECK(isfinite(v.scale));
     v.cx = NAN; v.cy = NAN;
-    rv_view_clamp(&v, 100, 100);
+    gty_view_clamp(&v, 100, 100);
     CHECK(isfinite(v.cx) && isfinite(v.cy));
-    rv_view_zoom_at(&v, 0.0, 1, 1, 100, 100);   /* refused, not applied */
+    gty_view_zoom_at(&v, 0.0, 1, 1, 100, 100);   /* refused, not applied */
     CHECK(isfinite(v.scale) && v.scale > 0);
-    rv_view_zoom_at(&v, NAN, 1, 1, 100, 100);
+    gty_view_zoom_at(&v, NAN, 1, 1, 100, 100);
     CHECK(isfinite(v.scale) && v.scale > 0);
-    rv_view_fit(&v, 0, 0);                /* an empty raster changes nothing */
+    gty_view_fit(&v, 0, 0);                /* an empty raster changes nothing */
     CHECK(isfinite(v.scale));
 }
 
@@ -562,40 +562,40 @@ static void test_view_fuzz(void)
 
 static void test_render_fuzz(void)
 {
-    rv_rvr_spec spec;
-    rv_rvr_writer *wr;
-    rv_raster *r;
-    rv_tilecache *c;
-    rv_image img;
-    rv_view v;
-    rv_render_opts o;
+    gty_native_spec spec;
+    gty_native_writer *wr;
+    gty_raster *r;
+    gty_tilecache *c;
+    gty_image img;
+    gty_view v;
+    gty_render_opts o;
     char err[256] = {0};
     double row[100];
 
-    rv_test_group("stress: renderer");
+    gty_test_group("stress: renderer");
 
     memset(&spec, 0, sizeof spec);
     spec.width = spec.height = 100;
-    spec.dt = RV_DT_F32;
+    spec.dt = GTY_DT_F32;
     spec.tile_w = spec.tile_h = 16;
     spec.has_nodata = 1;
     spec.nodata = -1;
-    rv_gt_identity(&spec.gt);
+    gty_gt_identity(&spec.gt);
 
-    wr = rv_rvr_create(TMPFILE, &spec, err, sizeof err);
+    wr = gty_native_create(TMPFILE, &spec, err, sizeof err);
     CHECK(wr != NULL);
     if (!wr) return;
     for (int y = 0; y < 100; y++) {
         for (int x = 0; x < 100; x++)
             row[x] = ((x ^ y) & 7) == 0 ? spec.nodata : x + y * 0.01;
-        rv_rvr_write_row(wr, row);
+        gty_native_write_row(wr, row);
     }
-    CHECK(rv_rvr_finish(wr, err, sizeof err) == 0);
+    CHECK(gty_native_finish(wr, err, sizeof err) == 0);
 
-    r = rv_rvr_open(TMPFILE, err, sizeof err);
+    r = gty_native_open(TMPFILE, err, sizeof err);
     CHECK(r != NULL);
     if (!r) return;
-    c = rv_cache_create(r, 1, 0);          /* 8 tiles: force eviction mid-frame */
+    c = gty_cache_create(r, 1, 0);          /* 8 tiles: force eviction mid-frame */
 
     memset(&img, 0, sizeof img);
     memset(&o, 0, sizeof o);
@@ -606,12 +606,12 @@ static void test_render_fuzz(void)
         size_t n = (size_t)w * h * 3;
         uint8_t *first;
 
-        rv_image_resize(&img, w, h);
-        rv_view_init(&v, w, h);
+        gty_image_resize(&img, w, h);
+        gty_view_init(&v, w, h);
         v.cx = (rnd_unit() - 0.5) * 4000;
         v.cy = (rnd_unit() - 0.5) * 4000;
         v.scale = pow(2.0, (rnd_unit() - 0.5) * 24.0);
-        o.cmap = rv_colormap_at((int)(rnd() % 5));
+        o.cmap = gty_colormap_at((int)(rnd() % 5));
         o.vmin = (rnd_unit() - 0.5) * 200;
         o.vmax = o.vmin + rnd_unit() * 200;
         o.invert = (int)(rnd() & 1);
@@ -619,30 +619,30 @@ static void test_render_fuzz(void)
         /* Two fills, two renders: identical output means every byte of the
            framebuffer was written by the renderer and none was left over. */
         memset(img.rgb, 0x00, n);
-        rv_render(&img, c, r, &v, &o);
-        first = rv_xmalloc(n);
+        gty_render(&img, c, r, &v, &o);
+        first = gty_xmalloc(n);
         memcpy(first, img.rgb, n);
         memset(img.rgb, 0xff, n);
-        rv_render(&img, c, r, &v, &o);
+        gty_render(&img, c, r, &v, &o);
         CHECK(memcmp(first, img.rgb, n) == 0);
         free(first);
     }
 
     /* Degenerate color ranges must not divide by zero or wrap. */
-    rv_image_resize(&img, 32, 32);
-    rv_view_init(&v, 32, 32);
+    gty_image_resize(&img, 32, 32);
+    gty_view_init(&v, 32, 32);
     v.cx = 50; v.cy = 50; v.scale = 1;
-    o.cmap = rv_colormap_at(0);
+    o.cmap = gty_colormap_at(0);
     o.vmin = o.vmax = 5.0;
-    rv_render(&img, c, r, &v, &o);
+    gty_render(&img, c, r, &v, &o);
     CHECK(1);
     o.vmin = 10; o.vmax = -10;          /* inverted */
-    rv_render(&img, c, r, &v, &o);
+    gty_render(&img, c, r, &v, &o);
     CHECK(1);
 
-    rv_image_free(&img);
-    rv_cache_destroy(c);
-    rv_raster_close(r);
+    gty_image_free(&img);
+    gty_cache_destroy(c);
+    gty_raster_close(r);
     remove(TMPFILE);
 }
 
@@ -659,52 +659,52 @@ static void write_bytes(const char *path, const void *data, size_t n)
 static void test_bad_files(void)
 {
     char err[256];
-    rv_raster *r;
+    gty_raster *r;
     unsigned char hdr[512];
 
-    rv_test_group("stress: damaged files");
+    gty_test_group("stress: damaged files");
 
     err[0] = 0;
-    r = rv_rvr_open("no-such-file-anywhere.rvr", err, sizeof err);
+    r = gty_native_open("no-such-file-anywhere.gty", err, sizeof err);
     CHECK(r == NULL);
     CHECK(err[0] != 0);
 
     write_bytes(TMPFILE, "", 0);
     err[0] = 0;
-    CHECK(rv_rvr_open(TMPFILE, err, sizeof err) == NULL);
+    CHECK(gty_native_open(TMPFILE, err, sizeof err) == NULL);
     CHECK(err[0] != 0);
 
-    write_bytes(TMPFILE, "SCINT", 5);
-    CHECK(rv_rvr_open(TMPFILE, err, sizeof err) == NULL);
+    write_bytes(TMPFILE, "GEOTT", 5);
+    CHECK(gty_native_open(TMPFILE, err, sizeof err) == NULL);
 
     memset(hdr, 0, sizeof hdr);
-    memcpy(hdr, "NOTARVR!", 8);
+    memcpy(hdr, "NOTATTY!", 8);
     write_bytes(TMPFILE, hdr, sizeof hdr);
-    CHECK(rv_rvr_open(TMPFILE, err, sizeof err) == NULL);
+    CHECK(gty_native_open(TMPFILE, err, sizeof err) == NULL);
 
     /* Right magic, wrong version. */
     memset(hdr, 0, sizeof hdr);
-    memcpy(hdr, RV_RVR_MAGIC, 8);
+    memcpy(hdr, GTY_NATIVE_MAGIC, 8);
     hdr[8] = 99;
     write_bytes(TMPFILE, hdr, sizeof hdr);
     err[0] = 0;
-    CHECK(rv_rvr_open(TMPFILE, err, sizeof err) == NULL);
+    CHECK(gty_native_open(TMPFILE, err, sizeof err) == NULL);
     CHECK(strstr(err, "version") != NULL);
 
     /* Right magic and version, but a header full of zeros: dimensions,
        tile size and level count are all invalid. */
     memset(hdr, 0, sizeof hdr);
-    memcpy(hdr, RV_RVR_MAGIC, 8);
-    hdr[8] = RV_RVR_VERSION;
+    memcpy(hdr, GTY_NATIVE_MAGIC, 8);
+    hdr[8] = GTY_NATIVE_VERSION;
     write_bytes(TMPFILE, hdr, sizeof hdr);
     err[0] = 0;
-    CHECK(rv_rvr_open(TMPFILE, err, sizeof err) == NULL);
+    CHECK(gty_native_open(TMPFILE, err, sizeof err) == NULL);
     CHECK(strstr(err, "inconsistent") != NULL);
 
     /* A real file, truncated part way through the level table. */
     {
-        rv_rvr_spec spec;
-        rv_rvr_writer *wr;
+        gty_native_spec spec;
+        gty_native_writer *wr;
         double row[64];
         FILE *f;
         long size;
@@ -712,22 +712,22 @@ static void test_bad_files(void)
 
         memset(&spec, 0, sizeof spec);
         spec.width = spec.height = 64;
-        spec.dt = RV_DT_F32;
+        spec.dt = GTY_DT_F32;
         spec.tile_w = spec.tile_h = 16;
-        rv_gt_identity(&spec.gt);
-        wr = rv_rvr_create(TMPFILE, &spec, err, sizeof err);
+        gty_gt_identity(&spec.gt);
+        wr = gty_native_create(TMPFILE, &spec, err, sizeof err);
         CHECK(wr != NULL);
         if (!wr) return;
         for (int y = 0; y < 64; y++) {
             for (int x = 0; x < 64; x++) row[x] = x;
-            rv_rvr_write_row(wr, row);
+            gty_native_write_row(wr, row);
         }
-        CHECK(rv_rvr_finish(wr, err, sizeof err) == 0);
+        CHECK(gty_native_finish(wr, err, sizeof err) == 0);
 
         /* Intact, it opens. */
-        r = rv_rvr_open(TMPFILE, err, sizeof err);
+        r = gty_native_open(TMPFILE, err, sizeof err);
         CHECK(r != NULL);
-        if (r) rv_raster_close(r);
+        if (r) gty_raster_close(r);
 
         f = fopen(TMPFILE, "rb");
         CHECK(f != NULL);
@@ -735,23 +735,23 @@ static void test_bad_files(void)
         fseek(f, 0, SEEK_END);
         size = ftell(f);
         fseek(f, 0, SEEK_SET);
-        buf = rv_xmalloc((size_t)size);
+        buf = gty_xmalloc((size_t)size);
         CHECK(fread(buf, 1, (size_t)size, f) == (size_t)size);
         fclose(f);
 
         /* Cut it off inside the level table. */
-        write_bytes(TMPFILE, buf, RV_RVR_HEADER_SIZE + 8);
+        write_bytes(TMPFILE, buf, GTY_NATIVE_HEADER_SIZE + 8);
         err[0] = 0;
-        CHECK(rv_rvr_open(TMPFILE, err, sizeof err) == NULL);
+        CHECK(gty_native_open(TMPFILE, err, sizeof err) == NULL);
         CHECK(strstr(err, "level table") != NULL);
 
         /* Corrupt a level dimension so it disagrees with the derived one. */
-        buf[RV_RVR_HEADER_SIZE] ^= 0xff;
+        buf[GTY_NATIVE_HEADER_SIZE] ^= 0xff;
         write_bytes(TMPFILE, buf, (size_t)size);
         err[0] = 0;
-        CHECK(rv_rvr_open(TMPFILE, err, sizeof err) == NULL);
+        CHECK(gty_native_open(TMPFILE, err, sizeof err) == NULL);
         CHECK(strstr(err, "disagree") != NULL);
-        buf[RV_RVR_HEADER_SIZE] ^= 0xff;
+        buf[GTY_NATIVE_HEADER_SIZE] ^= 0xff;
 
         /* Header intact but the sample data truncated away.  This must be
            refused, and the reason matters more than the refusal: reading it
@@ -759,9 +759,9 @@ static void test_bad_files(void)
            renderer draws NaN as nodata -- so half a downloaded survey would
            read as a survey with a hole in it.  The viewer would be making a
            statement about the ground out of a statement about the file. */
-        write_bytes(TMPFILE, buf, RV_RVR_HEADER_SIZE + 32 * 8);
+        write_bytes(TMPFILE, buf, GTY_NATIVE_HEADER_SIZE + 32 * 8);
         err[0] = 0;
-        CHECK(rv_rvr_open(TMPFILE, err, sizeof err) == NULL);
+        CHECK(gty_native_open(TMPFILE, err, sizeof err) == NULL);
         CHECK(strstr(err, "truncated") != NULL);
         /* And it says how much is missing, because "truncated" alone does not
            distinguish a nearly complete copy from an empty one. */
@@ -771,7 +771,7 @@ static void test_bad_files(void)
            are where an off-by-one hides. */
         write_bytes(TMPFILE, buf, (size_t)size - 1);
         err[0] = 0;
-        CHECK(rv_rvr_open(TMPFILE, err, sizeof err) == NULL);
+        CHECK(gty_native_open(TMPFILE, err, sizeof err) == NULL);
         CHECK(strstr(err, "truncated") != NULL);
 
         /* Exactly long enough opens, and so does longer: the format says
@@ -779,18 +779,18 @@ static void test_bad_files(void)
            bytes would reject a file nothing is wrong with. */
         write_bytes(TMPFILE, buf, (size_t)size);
         err[0] = 0;
-        r = rv_rvr_open(TMPFILE, err, sizeof err);
+        r = gty_native_open(TMPFILE, err, sizeof err);
         CHECK(r != NULL);
-        if (r) rv_raster_close(r);
+        if (r) gty_raster_close(r);
         {
-            unsigned char *longer = rv_xmalloc((size_t)size + 4096);
+            unsigned char *longer = gty_xmalloc((size_t)size + 4096);
             memcpy(longer, buf, (size_t)size);
             memset(longer + size, 0xa5, 4096);
             write_bytes(TMPFILE, longer, (size_t)size + 4096);
             err[0] = 0;
-            r = rv_rvr_open(TMPFILE, err, sizeof err);
+            r = gty_native_open(TMPFILE, err, sizeof err);
             CHECK(r != NULL);
-            if (r) rv_raster_close(r);
+            if (r) gty_raster_close(r);
             free(longer);
         }
         free(buf);
@@ -806,15 +806,15 @@ static void test_bad_files(void)
    file replaced underneath us.  The cache must turn that into nodata rather
    than into whatever the pool happened to hold, and this is the only way left
    to reach that path: a raster whose reads simply fail. */
-static int always_fails(rv_raster *r, int level, int64_t tx, int64_t ty,
+static int always_fails(gty_raster *r, int level, int64_t tx, int64_t ty,
                         float *dst)
 {
-    RV_UNUSED(r); RV_UNUSED(level); RV_UNUSED(tx); RV_UNUSED(ty);
-    RV_UNUSED(dst);
+    GTY_UNUSED(r); GTY_UNUSED(level); GTY_UNUSED(tx); GTY_UNUSED(ty);
+    GTY_UNUSED(dst);
     return -1;
 }
 
-static void stub_close(rv_raster *r) { RV_UNUSED(r); }
+static void stub_close(gty_raster *r) { GTY_UNUSED(r); }
 
 /* ------------------------------------------------- values a survey should
                                                        not have */
@@ -843,8 +843,8 @@ static float inf_f(void)
 
 static void write_values(const char *path, const float *pattern, int n)
 {
-    rv_rvr_spec    spec;
-    rv_rvr_writer *wr;
+    gty_native_spec    spec;
+    gty_native_writer *wr;
     char           err[256] = {0};
     double        *row;
     int64_t        x, y;
@@ -853,7 +853,7 @@ static void write_values(const char *path, const float *pattern, int n)
     memset(&spec, 0, sizeof spec);
     spec.width = W;
     spec.height = H;
-    spec.dt = RV_DT_F32;
+    spec.dt = GTY_DT_F32;
     spec.tile_w = spec.tile_h = 32;
     /* One level on purpose.  The range is estimated from the coarsest, and
        an overview averages 2x2 blocks -- which launders an infinity into a
@@ -864,54 +864,54 @@ static void write_values(const char *path, const float *pattern, int n)
     spec.gt.a[0] = 100000.0; spec.gt.a[1] = 10.0; spec.gt.a[2] = 0;
     spec.gt.a[3] = 200000.0; spec.gt.a[4] = 0;    spec.gt.a[5] = -10.0;
 
-    row = rv_xmalloc((size_t)W * sizeof *row);
-    wr = rv_rvr_create(path, &spec, err, sizeof err);
+    row = gty_xmalloc((size_t)W * sizeof *row);
+    wr = gty_native_create(path, &spec, err, sizeof err);
     if (!wr) { printf("  setup failed: %s\n", err); free(row); return; }
     for (y = 0; y < H; y++) {
         for (x = 0; x < W; x++) row[x] = pattern[(y * W + x) % n];
-        rv_rvr_write_row(wr, row);
+        gty_native_write_row(wr, row);
     }
-    rv_rvr_finish(wr, err, sizeof err);
+    gty_native_finish(wr, err, sizeof err);
     free(row);
 }
 
 static void render_it(const char *path, double *lo, double *hi)
 {
-    rv_raster    *r = rv_raster_open(path, NULL, 0);
-    rv_tilecache *c;
-    rv_image      img;
-    rv_view       v;
-    rv_render_opts o;
+    gty_raster    *r = gty_raster_open(path, NULL, 0);
+    gty_tilecache *c;
+    gty_image      img;
+    gty_view       v;
+    gty_render_opts o;
 
     CHECK(r != NULL);
     if (!r) return;
 
     *lo = *hi = 0.0;
-    CHECK(rv_raster_estimate_range(r, lo, hi) == 0);
+    CHECK(gty_raster_estimate_range(r, lo, hi) == 0);
 
-    c = rv_cache_create(r, 1 << 20, 0);
+    c = gty_cache_create(r, 1 << 20, 0);
     memset(&img, 0, sizeof img);
-    rv_image_resize(&img, 40, 40);
-    rv_view_init(&v, img.w, img.h);
-    rv_view_fit(&v, r->width, r->height);
+    gty_image_resize(&img, 40, 40);
+    gty_view_init(&v, img.w, img.h);
+    gty_view_fit(&v, r->width, r->height);
 
     memset(&o, 0, sizeof o);
-    o.cmap = rv_colormap_by_name("viridis");
+    o.cmap = gty_colormap_by_name("viridis");
     o.vmin = *lo;
     o.vmax = *hi;
     /* The crash was here: every pixel indexed the colormap at INT_MIN. */
-    rv_render(&img, c, r, &v, &o);
+    gty_render(&img, c, r, &v, &o);
 
-    rv_image_free(&img);
-    rv_cache_destroy(c);
-    rv_raster_close(r);
+    gty_image_free(&img);
+    gty_cache_destroy(c);
+    gty_raster_close(r);
 }
 
 static void test_infinities(void)
 {
     double lo = 0, hi = 0;
 
-    rv_test_group("stress: values a survey should not have");
+    gty_test_group("stress: values a survey should not have");
 
     /* Infinities among real values: the range must be the real ones. */
     {
@@ -937,12 +937,12 @@ static void test_infinities(void)
         pat[1] = -inf_f();
         write_values(TMPFILE, pat, 2);
         {
-            rv_raster *r = rv_raster_open(TMPFILE, NULL, 0);
+            gty_raster *r = gty_raster_open(TMPFILE, NULL, 0);
             double a = 0, b = 0;
             CHECK(r != NULL);
             if (r) {
-                CHECK(rv_raster_estimate_range(r, &a, &b) != 0);
-                rv_raster_close(r);
+                CHECK(gty_raster_estimate_range(r, &a, &b) != 0);
+                gty_raster_close(r);
             }
         }
     }
@@ -979,30 +979,30 @@ static void test_infinities(void)
 
 static void test_failing_reads(void)
 {
-    static const rv_raster_ops OPS = { always_fails, stub_close, NULL, NULL };
-    rv_raster     r;
-    rv_tilecache *c;
+    static const gty_raster_ops OPS = { always_fails, stub_close, NULL, NULL };
+    gty_raster     r;
+    gty_tilecache *c;
     const float  *p;
 
-    rv_test_group("stress: a read that fails");
+    gty_test_group("stress: a read that fails");
 
     memset(&r, 0, sizeof r);
     r.width = r.height = 512;
     r.tile_w = r.tile_h = 256;
     r.nbands = 1;
-    r.dt = RV_DT_F32;
-    rv_raster_derive_levels(&r, 1);
+    r.dt = GTY_DT_F32;
+    gty_raster_derive_levels(&r, 1);
     r.ops = &OPS;
 
-    c = rv_cache_create(&r, 1 << 20, 0);
-    p = rv_cache_get(c, 0, 0, 0);
+    c = gty_cache_create(&r, 1 << 20, 0);
+    p = gty_cache_get(c, 0, 0, 0);
     CHECK(p != NULL);
     /* Every sample, not just the first: a partial fill would leave the tail
        holding whatever the pool held before. */
     if (p) {
         int64_t i, bad = 0;
         for (i = 0; i < (int64_t)r.tile_w * r.tile_h; i++)
-            if (!rv_raster_is_nodata(&r, p[i])) bad++;
+            if (!gty_raster_is_nodata(&r, p[i])) bad++;
         CHECK(bad == 0);
     }
 
@@ -1010,17 +1010,17 @@ static void test_failing_reads(void)
        nodata drawn for a failed read looks exactly like nodata that is in the
        file.  The count is what lets the status line say so. */
     {
-        rv_cache_stats st;
-        rv_cache_get_stats(c, &st);
+        gty_cache_stats st;
+        gty_cache_get_stats(c, &st);
         CHECK(st.failed == 1);
-        (void)rv_cache_get(c, 0, 1, 0);
-        rv_cache_get_stats(c, &st);
+        (void)gty_cache_get(c, 0, 1, 0);
+        gty_cache_get_stats(c, &st);
         CHECK(st.failed == 2);
-        rv_cache_reset_stats(c);
-        rv_cache_get_stats(c, &st);
+        gty_cache_reset_stats(c);
+        gty_cache_get_stats(c, &st);
         CHECK(st.failed == 0);
     }
-    rv_cache_destroy(c);
+    gty_cache_destroy(c);
 }
 
 /* ------------------------------------------------------ large arithmetic */
@@ -1029,30 +1029,30 @@ static void test_failing_reads(void)
    64 bits for datasets far beyond what can be created on this machine. */
 static void test_large_arithmetic(void)
 {
-    rv_raster r;
+    gty_raster r;
     int64_t tx, ty, per_tile, bytes;
 
-    rv_test_group("stress: large dataset arithmetic");
+    gty_test_group("stress: large dataset arithmetic");
 
     memset(&r, 0, sizeof r);
     r.width  = 1000000;           /* 10^12 samples, 4 TB at float32 */
     r.height = 1000000;
     r.tile_w = r.tile_h = 256;
-    rv_raster_derive_levels(&r, rv_raster_auto_levels(r.width, r.height, 256, 256));
+    gty_raster_derive_levels(&r, gty_raster_auto_levels(r.width, r.height, 256, 256));
 
     CHECK(r.nlevels == 13);
     CHECK(r.lw[12] == 245 && r.lh[12] == 245);
 
-    tx = rv_raster_tiles_x(&r, 0);
-    ty = rv_raster_tiles_y(&r, 0);
+    tx = gty_raster_tiles_x(&r, 0);
+    ty = gty_raster_tiles_y(&r, 0);
     CHECK(tx == 3907 && ty == 3907);
-    CHECK(rv_raster_tile_count(&r, 0) == 3907LL * 3907LL);
+    CHECK(gty_raster_tile_count(&r, 0) == 3907LL * 3907LL);
 
     /* The byte offset of the last tile must not wrap. */
     per_tile = (int64_t)r.tile_w * r.tile_h;
-    bytes = rv_raster_tile_count(&r, 0) * per_tile * 4;
+    bytes = gty_raster_tile_count(&r, 0) * per_tile * 4;
     CHECK(bytes > 4000000000000LL);
-    CHECK(bytes / 4 / per_tile == rv_raster_tile_count(&r, 0));
+    CHECK(bytes / 4 / per_tile == gty_raster_tile_count(&r, 0));
 
     /* Level dimensions never collapse to zero, and always halve. */
     for (int L = 1; L < r.nlevels; L++) {
@@ -1062,10 +1062,10 @@ static void test_large_arithmetic(void)
 
     /* A viewport over such a raster picks a sane level. */
     {
-        rv_view v;
-        rv_view_init(&v, 1920, 1080);
-        rv_view_fit(&v, r.width, r.height);
-        CHECK(rv_view_level(&v, r.nlevels) == 9);
+        gty_view v;
+        gty_view_init(&v, 1920, 1080);
+        gty_view_fit(&v, r.width, r.height);
+        CHECK(gty_view_level(&v, r.nlevels) == 9);
         CHECK(v.scale > 500 && v.scale < 1000);
     }
 
@@ -1073,14 +1073,14 @@ static void test_large_arithmetic(void)
     memset(&r, 0, sizeof r);
     r.width = r.height = (int64_t)1 << 40;
     r.tile_w = r.tile_h = 256;
-    CHECK(rv_raster_auto_levels(r.width, r.height, 256, 256) <= RV_MAX_LEVELS);
-    rv_raster_derive_levels(&r, 1000);
-    CHECK(r.nlevels == RV_MAX_LEVELS);
+    CHECK(gty_raster_auto_levels(r.width, r.height, 256, 256) <= GTY_MAX_LEVELS);
+    gty_raster_derive_levels(&r, 1000);
+    CHECK(r.nlevels == GTY_MAX_LEVELS);
 }
 
 /* ----------------------------------------------------------------- suite */
 
-void rv_tests_stress(void)
+void gty_tests_stress(void)
 {
     test_geometries();
     test_cache_fuzz();

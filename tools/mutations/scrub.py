@@ -2,7 +2,7 @@ r"""util.c -- text out of a file, made safe to hand to a terminal.
 
 A header whose cell type is `Sig`, ESC [ 2 J, ESC ] 0 ; owned, BEL, `ned` was
 refused with a message that cleared the screen and retitled the window on
-its way to saying so.  rv_text_scrub turns every control byte into `?`.
+its way to saying so.  gty_text_scrub turns every control byte into `?`.
 
 The mutations are in two directions on purpose.  Half let something through;
 the other half eat something that is not a control, because a scrub that

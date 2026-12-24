@@ -1,6 +1,6 @@
 /* termcheck.c -- interactive check of the terminal layer.
  *
- * The one part of rv that cannot be tested without a terminal is the
+ * The one part of geotty that cannot be tested without a terminal is the
  * terminal.  This tool exercises raw mode, the pixel-size query, both
  * graphics backends and the input decoder, and reports what it sees, so a
  * problem can be pinned on the protocol rather than guessed at.
@@ -64,50 +64,50 @@ static void test_pattern(uint8_t *rgb, int w, int h)
 static const char *special_name(int k)
 {
     switch (k) {
-    case RV_K_ESC: return "ESC";      case RV_K_ENTER: return "ENTER";
-    case RV_K_TAB: return "TAB";      case RV_K_BACKSPACE: return "BACKSPACE";
-    case RV_K_UP: return "UP";        case RV_K_DOWN: return "DOWN";
-    case RV_K_LEFT: return "LEFT";    case RV_K_RIGHT: return "RIGHT";
-    case RV_K_HOME: return "HOME";    case RV_K_END: return "END";
-    case RV_K_PGUP: return "PGUP";    case RV_K_PGDN: return "PGDN";
-    case RV_K_DELETE: return "DELETE";
-    case RV_K_F1: return "F1";        case RV_K_F2: return "F2";
-    case RV_K_F3: return "F3";        case RV_K_F4: return "F4";
+    case GTY_K_ESC: return "ESC";      case GTY_K_ENTER: return "ENTER";
+    case GTY_K_TAB: return "TAB";      case GTY_K_BACKSPACE: return "BACKSPACE";
+    case GTY_K_UP: return "UP";        case GTY_K_DOWN: return "DOWN";
+    case GTY_K_LEFT: return "LEFT";    case GTY_K_RIGHT: return "RIGHT";
+    case GTY_K_HOME: return "HOME";    case GTY_K_END: return "END";
+    case GTY_K_PGUP: return "PGUP";    case GTY_K_PGDN: return "PGDN";
+    case GTY_K_DELETE: return "DELETE";
+    case GTY_K_F1: return "F1";        case GTY_K_F2: return "F2";
+    case GTY_K_F3: return "F3";        case GTY_K_F4: return "F4";
     default: return "?";
     }
 }
 
-static void describe(char *out, int outsz, const rv_input_event *ev)
+static void describe(char *out, int outsz, const gty_input_event *ev)
 {
     char mods[16];
 
     mods[0] = 0;
-    if (ev->mods & RV_MOD_CTRL)  strcat(mods, "C-");
-    if (ev->mods & RV_MOD_ALT)   strcat(mods, "M-");
-    if (ev->mods & RV_MOD_SHIFT) strcat(mods, "S-");
+    if (ev->mods & GTY_MOD_CTRL)  strcat(mods, "C-");
+    if (ev->mods & GTY_MOD_ALT)   strcat(mods, "M-");
+    if (ev->mods & GTY_MOD_SHIFT) strcat(mods, "S-");
 
     switch (ev->kind) {
-    case RV_EV_KEY:
+    case GTY_EV_KEY:
         if (ev->ch < 0x80 && ev->ch > 0x20)
             snprintf(out, (size_t)outsz, "key %s%c", mods, ev->ch);
         else
             snprintf(out, (size_t)outsz, "key %sU+%04X", mods, ev->ch);
         break;
-    case RV_EV_SPECIAL:
+    case GTY_EV_SPECIAL:
         snprintf(out, (size_t)outsz, "key %s%s", mods, special_name(ev->ch));
         break;
-    case RV_EV_MOUSE: {
+    case GTY_EV_MOUSE: {
         static const char *k[] = { "press", "release", "move", "wheel" };
         snprintf(out, (size_t)outsz, "mouse %s%s btn%d at %d,%d wheel %d",
                  mods, k[ev->mouse_kind & 3], ev->button, ev->col, ev->row,
                  ev->wheel);
         break;
     }
-    case RV_EV_PIXELSIZE:
+    case GTY_EV_PIXELSIZE:
         snprintf(out, (size_t)outsz, "reply: text area %dx%d px",
                  ev->px_w, ev->px_h);
         break;
-    case RV_EV_DA:
+    case GTY_EV_DA:
         snprintf(out, (size_t)outsz, "reply: device attributes");
         break;
     default:
@@ -118,11 +118,11 @@ static void describe(char *out, int outsz, const rv_input_event *ev)
 
 int main(int argc, char **argv)
 {
-    rv_term term;
-    rv_term_caps caps;
-    rv_gfx *gfx;
-    rv_input in;
-    rv_buf out;
+    gty_term term;
+    gty_term_caps caps;
+    gty_gfx *gfx;
+    gty_input in;
+    gty_buf out;
     uint8_t *rgb = NULL;
     int rgb_w = 0, rgb_h = 0;
     const char *gfx_name = NULL;
@@ -156,30 +156,30 @@ int main(int argc, char **argv)
        survives being passed through `cmd /c` inside a terminal launcher: a
        quoted path as an argument comes out the far side with its quotes
        nested and the program never starts.  matrix.ps1 already hands
-       RV_LOG down the same way. */
+       GEOTTY_LOG down the same way. */
     if (!report_path) {
-        const char *e = getenv("RV_TERMCHECK_REPORT");
+        const char *e = getenv("GEOTTY_TERMCHECK_REPORT");
         if (e && *e) report_path = e;
     }
 
-    gfx = rv_gfx_create(gfx_name);
+    gfx = gty_gfx_create(gfx_name);
     if (!gfx) {
         fprintf(stderr, "termcheck: unknown backend %s\n", gfx_name);
         return 2;
     }
 
-    if (rv_term_init(&term) != 0) {
+    if (gty_term_init(&term) != 0) {
         fprintf(stderr, "termcheck: stdin/stdout is not a terminal.\n"
                         "Run this directly in the terminal you want to test.\n");
         return 1;
     }
     memset(&out, 0, sizeof out);
-    rv_input_init(&in);
+    gty_input_init(&in);
 
     /* Ask first, then draw.  termcheck deliberately does not switch backend on
-       the answer the way rv does: the point here is to show what the terminal
+       the answer the way geotty does: the point here is to show what the terminal
        said, not to paper over it. */
-    rv_term_probe(&term, &caps, 500);
+    gty_term_probe(&term, &caps, 500);
     replied = caps.px_w > 0;
 
     /* Let the terminal complain about the real draws too.  If the query said
@@ -188,7 +188,7 @@ int main(int argc, char **argv)
 
     while (!quit) {
         char bytes[1024];
-        rv_input_event ev;
+        gty_input_event ev;
         int n, w, h, img_rows = term.rows - 5;
 
         if (img_rows < 1) img_rows = 1;
@@ -198,91 +198,91 @@ int main(int argc, char **argv)
         }
         gfx->viewport(gfx, term.cols, img_rows, &w, &h);
         if (w != rgb_w || h != rgb_h) {
-            rgb = rv_xrealloc(rgb, (size_t)w * h * 3);
+            rgb = gty_xrealloc(rgb, (size_t)w * h * 3);
             rgb_w = w;
             rgb_h = h;
             test_pattern(rgb, w, h);
         }
 
-        rv_buf_clear(&out);
-        rv_term_home(&out);
+        gty_buf_clear(&out);
+        gty_term_home(&out);
         gfx->draw(gfx, &out, rgb, rgb_w, rgb_h);
 
-        rv_term_move(&out, term.rows - 4, 1);
-        rv_term_reset_style(&out);
-        rv_term_clear_line(&out);
-        rv_buf_printf(&out, "%-7s  %dx%d cells  cell %dx%d  image %dx%d  f%d",
+        gty_term_move(&out, term.rows - 4, 1);
+        gty_term_reset_style(&out);
+        gty_term_clear_line(&out);
+        gty_buf_printf(&out, "%-7s  %dx%d cells  cell %dx%d  image %dx%d  f%d",
                       gfx->name, term.cols, term.rows, term.cell_w, term.cell_h,
                       rgb_w, rgb_h, frames);
         /* A payload that never fully left the process would look exactly like
            a terminal that ignored it, so say which one happened. */
-        if (rv_console_write_dropped())
-            rv_buf_printf(&out, "  DROPPED %llu bytes",
-                          (unsigned long long)rv_console_write_dropped());
-        rv_term_move(&out, term.rows - 3, 1);
-        rv_term_clear_line(&out);
-        rv_buf_printf(&out, "sixel %-3s  px-size %-24s %.16s",
+        if (gty_console_write_dropped())
+            gty_buf_printf(&out, "  DROPPED %llu bytes",
+                          (unsigned long long)gty_console_write_dropped());
+        gty_term_move(&out, term.rows - 3, 1);
+        gty_term_clear_line(&out);
+        gty_buf_printf(&out, "sixel %-3s  px-size %-24s %.16s",
                       caps.sixel ? "yes" : "no",
                       replied ? "yes" : "no (guessing cell size)",
                       caps.name[0] ? caps.name : "unnamed");
-        rv_term_move(&out, term.rows - 1, 1);
-        rv_term_clear_line(&out);
-        rv_buf_printf(&out, "last input: %s", last);
-        rv_term_move(&out, term.rows, 1);
-        rv_term_clear_line(&out);
-        rv_buf_puts(&out, "expect: orange border, 8 bars, checks halving "
+        gty_term_move(&out, term.rows - 1, 1);
+        gty_term_clear_line(&out);
+        gty_buf_printf(&out, "last input: %s", last);
+        gty_term_move(&out, term.rows, 1);
+        gty_term_clear_line(&out);
+        gty_buf_puts(&out, "expect: orange border, 8 bars, checks halving "
                           "16-8-4-2-1 left to right.  g backend, q quit.");
-        rv_term_flush(&out);
+        gty_term_flush(&out);
         frames++;
 
-        n = rv_console_read(bytes, sizeof bytes, 50);
+        n = gty_console_read(bytes, sizeof bytes, 50);
         if (n > 0) {
-            rv_input_feed(&in, bytes, n);
-            while (rv_input_next(&in, &ev)) {
+            gty_input_feed(&in, bytes, n);
+            while (gty_input_next(&in, &ev)) {
                 describe(last, sizeof last, &ev);
                 if (nseen < (int)(sizeof seen / sizeof seen[0]))
                     snprintf(seen[nseen++], sizeof seen[0], "%s", last);
-                if (ev.kind == RV_EV_PIXELSIZE) {
+                if (ev.kind == GTY_EV_PIXELSIZE) {
                     replied = 1;
-                    rv_term_set_pixel_size(&term, ev.px_w, ev.px_h);
+                    gty_term_set_pixel_size(&term, ev.px_w, ev.px_h);
                 }
                 /* Cycling in one run is the quickest way to find out which
                    protocol actually reaches this terminal. */
-                if (ev.kind == RV_EV_KEY && ev.ch == 'g') {
+                if (ev.kind == GTY_EV_KEY && ev.ch == 'g') {
                     /* From the factory rather than a copy of its list, so a
                        new backend joins the cycle by existing. */
                     int NN;
-                    const char *const *NAMES = rv_gfx_names(&NN);
-                    rv_gfx *ng;
+                    const char *const *NAMES = gty_gfx_names(&NN);
+                    gty_gfx *ng;
                     int cur = 0;
                     for (int j = 0; j < NN; j++)
                         if (strcmp(gfx->name, NAMES[j]) == 0) cur = j;
-                    ng = rv_gfx_create(NAMES[(cur + 1) % NN]);
-                    rv_buf_clear(&out);
+                    ng = gty_gfx_create(NAMES[(cur + 1) % NN]);
+                    gty_buf_clear(&out);
                     gfx->clear(gfx, &out);
-                    rv_term_flush(&out);
+                    gty_term_flush(&out);
                     gfx->destroy(gfx);
                     gfx = ng;
                     rgb_w = rgb_h = 0;      /* force the pattern to be rebuilt */
                 }
-                if (ev.kind == RV_EV_KEY && (ev.ch == 'q' || ev.ch == 'Q'))
+                if (ev.kind == GTY_EV_KEY && (ev.ch == 'q' || ev.ch == 'Q'))
                     quit = 1;
-                if (ev.kind == RV_EV_KEY && ev.ch == 'c' &&
-                    (ev.mods & RV_MOD_CTRL))
+                if (ev.kind == GTY_EV_KEY && ev.ch == 'c' &&
+                    (ev.mods & GTY_MOD_CTRL))
                     quit = 1;
             }
-        } else if (rv_input_timeout(&in, &ev)) {
+        } else if (gty_input_timeout(&in, &ev)) {
             describe(last, sizeof last, &ev);
         }
-        rv_term_poll_size(&term);
+        gty_term_poll_size(&term);
     }
 
-    rv_buf_clear(&out);
+    gty_buf_clear(&out);
     gfx->clear(gfx, &out);
-    rv_term_flush(&out);
+    gty_term_flush(&out);
     gfx->destroy(gfx);
-    rv_term_shutdown(&term);
-    rv_buf_free(&out);
+    gty_term_shutdown(&term);
+    gty_buf_free(&out);
     free(rgb);
 
     printf("termcheck: %d frames, cell size %dx%d px, pixel query %s\n",

@@ -47,10 +47,10 @@ MUTATIONS = [
     ('a buffer name refused by a command that speaks of names',
      "            if (rest[0] < '0' || rest[0] > '9') {\n"
      '                int amb = 0, pick = pick_by_name(buffer_name_at, a,\n'
-     '                                                 RV_MAX_BUFFERS, rest, &amb);',
+     '                                                 GTY_MAX_BUFFERS, rest, &amb);',
      '            if (0) {\n'
      '                int amb = 0, pick = pick_by_name(buffer_name_at, a,\n'
-     '                                                 RV_MAX_BUFFERS, rest, &amb);'),
+     '                                                 GTY_MAX_BUFFERS, rest, &amb);'),
 
     ('a digit taken as a name, so :ds 2 searches for "2"',
      "            if (rest[0] < '0' || rest[0] > '9') {\n"

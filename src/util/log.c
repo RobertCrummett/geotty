@@ -28,11 +28,11 @@
  * write on it -- and it is the same fix: nothing touches g_f without the
  * lock.  Uncontended, an SRW lock is a compare-and-swap, which is nothing
  * against the positional write beside it. */
-static rv_file *g_f;
+static gty_file *g_f;
 static uint64_t g_off;
 static uint64_t g_t0;
 static char     g_path[512];
-static rv_mutex g_lock;
+static gty_mutex g_lock;
 static int      g_lock_ready;
 
 /* Called before workers exist: main() opens the environment's log and the
@@ -41,7 +41,7 @@ static int      g_lock_ready;
 static void lock_ready(void)
 {
     if (!g_lock_ready) {
-        rv_mutex_init(&g_lock);
+        gty_mutex_init(&g_lock);
         g_lock_ready = 1;
     }
 }
@@ -49,12 +49,12 @@ static void lock_ready(void)
 static void put(const char *s, size_t n)
 {
     if (!g_f || n == 0) return;
-    if (rv_file_pwrite(g_f, s, n, g_off) != 0) {
+    if (gty_file_pwrite(g_f, s, n, g_off) != 0) {
         /* The disk filled, or the share went away.  A viewer that died
            because its log could not be written would be a poor trade; stop
-           logging and let rv_log_path() go quiet, which is what the status
+           logging and let gty_log_path() go quiet, which is what the status
            line reads to tell the user where the log is. */
-        rv_file_close(g_f);
+        gty_file_close(g_f);
         g_f = NULL;
         g_path[0] = 0;
         return;
@@ -62,10 +62,10 @@ static void put(const char *s, size_t n)
     g_off += n;
 }
 
-void rv_log_open(const char *path)
+void gty_log_open(const char *path)
 {
-    static const char HDR[] = "--- rv log ---\n";
-    rv_file *f;
+    static const char HDR[] = "--- geotty log ---\n";
+    gty_file *f;
 
     if (!path || !*path) return;
     lock_ready();
@@ -76,54 +76,54 @@ void rv_log_open(const char *path)
      * below happens while the old one is still held, which Windows refuses
      * -- and the failure was neither rare nor obvious.  A session written
      * while logging carries a `log FILE` line, so reopening that session
-     * with RV_LOG still pointing at the same file failed on that
+     * with GEOTTY_LOG still pointing at the same file failed on that
      * line and took the whole session down with it:
      *
-     *     rv: session line "log ...": cannot write ...: it opens now, so
+     *     geotty: session line "log ...": cannot write ...: it opens now, so
      *     whatever held it has let go
      *
      * which blames a previous holder for a handle this process is sitting
      * on.  Found by writing a session and reopening it, which is what a
      * session is for; no test of logging alone or of sessions alone could
      * have seen it. */
-    rv_mutex_lock(&g_lock);
+    gty_mutex_lock(&g_lock);
     if (g_f && strcmp(g_path, path) == 0) {
-        rv_mutex_unlock(&g_lock);
+        gty_mutex_unlock(&g_lock);
         return;
     }
-    rv_mutex_unlock(&g_lock);
+    gty_mutex_unlock(&g_lock);
 
-    f = rv_file_create(path);
-    rv_mutex_lock(&g_lock);
-    if (g_f) rv_file_close(g_f);
+    f = gty_file_create(path);
+    gty_mutex_lock(&g_lock);
+    if (g_f) gty_file_close(g_f);
     g_off = 0;
     g_f = f;
     if (!g_f) {
         g_path[0] = 0;
-        rv_mutex_unlock(&g_lock);
+        gty_mutex_unlock(&g_lock);
         return;
     }
     snprintf(g_path, sizeof g_path, "%s", path);
-    g_t0 = rv_time_ns();
+    g_t0 = gty_time_ns();
     put(HDR, sizeof HDR - 1);
-    rv_mutex_unlock(&g_lock);
+    gty_mutex_unlock(&g_lock);
 }
 
-void rv_log_close(void)
+void gty_log_close(void)
 {
     lock_ready();
-    rv_mutex_lock(&g_lock);
-    if (g_f) rv_file_close(g_f);
+    gty_mutex_lock(&g_lock);
+    if (g_f) gty_file_close(g_f);
     g_f = NULL;
     g_path[0] = 0;
-    rv_mutex_unlock(&g_lock);
+    gty_mutex_unlock(&g_lock);
 }
 
-const char *rv_log_path(void) { return g_f ? g_path : NULL; }
+const char *gty_log_path(void) { return g_f ? g_path : NULL; }
 
-int rv_log_enabled(void) { return g_f != NULL; }
+int gty_log_enabled(void) { return g_f != NULL; }
 
-void rv_log(const char *fmt, ...)
+void gty_log(const char *fmt, ...)
 {
     char    buf[1024];
     va_list ap;
@@ -133,7 +133,7 @@ void rv_log(const char *fmt, ...)
     /* The unlocked early-out is fine either way it races: a line lost while
        the log is being closed is a line the close was asked to stop. */
     if (!g_f || !g_lock_ready) return;
-    ms = (double)(rv_time_ns() - g_t0) / 1e6;
+    ms = (double)(gty_time_ns() - g_t0) / 1e6;
     head = snprintf(buf, sizeof buf, "%8.2f  ", ms);
     if (head < 0 || head >= (int)sizeof buf) return;
 
@@ -150,7 +150,7 @@ void rv_log(const char *fmt, ...)
         memcpy(buf + head + n - (int)(sizeof CUT - 1), CUT, sizeof CUT - 1);
     }
     buf[head + n] = '\n';
-    rv_mutex_lock(&g_lock);
+    gty_mutex_lock(&g_lock);
     put(buf, (size_t)(head + n + 1));
-    rv_mutex_unlock(&g_lock);
+    gty_mutex_unlock(&g_lock);
 }

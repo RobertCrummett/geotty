@@ -13,7 +13,7 @@
 
 /* ------------------------------------------------------------------ time */
 
-int rv_stdout_is_terminal(void)
+int gty_stdout_is_terminal(void)
 {
     DWORD mode;
     HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -24,7 +24,7 @@ int rv_stdout_is_terminal(void)
     return h != INVALID_HANDLE_VALUE && GetConsoleMode(h, &mode);
 }
 
-uint64_t rv_time_ns(void)
+uint64_t gty_time_ns(void)
 {
     static LARGE_INTEGER freq;
     LARGE_INTEGER t;
@@ -41,7 +41,7 @@ uint64_t rv_time_ns(void)
 
 /* A handle, or bytes already in memory -- which is what standard input is
    once it has been read, and the only other thing a file can be here. */
-struct rv_file { HANDLE h; const uint8_t *mem; uint64_t size; };
+struct gty_file { HANDLE h; const uint8_t *mem; uint64_t size; };
 
 /* Standard input, opened by the name every other program gives it: `-`.
  *
@@ -51,13 +51,13 @@ struct rv_file { HANDLE h; const uint8_t *mem; uint64_t size; };
  * memory -- which makes the readers work on it unchanged, all of them,
  * rather than teaching one of them a second way to read:
  *
- *     ogr2ogr -f CSV -lco GEOMETRY=AS_XY /vsistdout/ wells.gpkg | rv -
- *     gdal_translate -q -of GTiff model.nc /vsistdout/ | rv -
+ *     ogr2ogr -f CSV -lco GEOMETRY=AS_XY /vsistdout/ wells.gpkg | geotty -
+ *     gdal_translate -q -of GTiff model.nc /vsistdout/ | geotty -
  *
  * That is the one place this program holds a whole dataset in memory, and it
  * is deliberate rather than an exception nobody noticed: there is no file to
  * go back to, and spooling to one would be writing a copy of somebody's data
- * to disk, which is the thing rv does not do.  So it is bounded instead, and
+ * to disk, which is the thing geotty does not do.  So it is bounded instead, and
  * what is past the bound is refused with the remedy -- write the file and
  * open that, which is the path that has no limit at all.
  *
@@ -88,10 +88,10 @@ static void stdin_hold(void)
     if (g_stdin.state != IN_UNREAD) return;
     if (!h || h == INVALID_HANDLE_VALUE) { g_stdin.state = IN_CLOSED; return; }
     /* A keyboard is not a dataset.  Reading it would sit waiting for
-       somebody to type a raster, which is what `rv con` used to do. */
+       somebody to type a raster, which is what `geotty con` used to do. */
     if (GetConsoleMode(h, &mode)) { g_stdin.state = IN_CONSOLE; return; }
 
-    g_stdin.data = rv_xmalloc(cap);
+    g_stdin.data = gty_xmalloc(cap);
     for (;;) {
         if (g_stdin.size == cap) {
             if (cap >= STDIN_MAX) {
@@ -102,7 +102,7 @@ static void stdin_hold(void)
                 return;
             }
             cap *= 2;
-            g_stdin.data = rv_xrealloc(g_stdin.data, cap);
+            g_stdin.data = gty_xrealloc(g_stdin.data, cap);
         }
         /* A failed read is how a pipe says its writer has gone
            (ERROR_BROKEN_PIPE), so it ends the input rather than failing
@@ -138,7 +138,7 @@ static WCHAR *to_wide(const char *utf8)
     if (!utf8) return NULL;
     n = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, NULL, 0);
     if (n <= 0) return NULL;
-    w = rv_xmalloc((size_t)n * sizeof *w);
+    w = gty_xmalloc((size_t)n * sizeof *w);
     if (MultiByteToWideChar(CP_UTF8, 0, utf8, -1, w, n) <= 0) {
         free(w);
         return NULL;
@@ -164,11 +164,11 @@ static WCHAR *to_wide(const char *utf8)
         WCHAR *abs;
 
         if (full > 0) {
-            abs = rv_xmalloc(((size_t)full + 8) * sizeof *abs);
+            abs = gty_xmalloc(((size_t)full + 8) * sizeof *abs);
             if (GetFullPathNameW(w, full, abs, NULL) > 0) {
                 size_t unc = (abs[0] == L'\\' && abs[1] == L'\\') ? 1 : 0;
                 size_t plen = unc ? 8 : 4;   /* \\?\UNC\ or \\?\ */
-                WCHAR *out = rv_xmalloc((plen + wcslen(abs) + 1) * sizeof *out);
+                WCHAR *out = gty_xmalloc((plen + wcslen(abs) + 1) * sizeof *out);
 
                 if (unc) {
                     wcscpy(out, L"\\\\?\\UNC\\");
@@ -187,13 +187,13 @@ static WCHAR *to_wide(const char *utf8)
     return w;
 }
 
-static rv_file *file_wrap(HANDLE h)
+static gty_file *file_wrap(HANDLE h)
 {
-    rv_file *f;
+    gty_file *f;
     if (h == INVALID_HANDLE_VALUE) return NULL;
     /* Only a file on a disk.  Windows keeps reserved device names in every
        directory -- CON, NUL, COM1, LPT1 and the rest -- and opening one
-       succeeds, so `rv con` used to open the console and block for ever
+       succeeds, so `geotty con` used to open the console and block for ever
        waiting to read a raster out of the keyboard.  A raster is a thing you
        can seek in; nothing else here is. */
     if (GetFileType(h) != FILE_TYPE_DISK) {
@@ -201,20 +201,20 @@ static rv_file *file_wrap(HANDLE h)
         SetLastError(ERROR_INVALID_NAME);
         return NULL;
     }
-    f = rv_xcalloc(1, sizeof *f);
+    f = gty_xcalloc(1, sizeof *f);
     f->h = h;
     return f;
 }
 
-rv_file *rv_file_open_read(const char *path)
+gty_file *gty_file_open_read(const char *path)
 {
     WCHAR *w;
-    rv_file *f;
+    gty_file *f;
 
     if (is_stdin_name(path)) {
         stdin_hold();
         if (g_stdin.state != IN_HELD) return NULL;
-        f = rv_xcalloc(1, sizeof *f);
+        f = gty_xcalloc(1, sizeof *f);
         f->h = INVALID_HANDLE_VALUE;
         f->mem = g_stdin.data;
         f->size = g_stdin.size;
@@ -241,7 +241,7 @@ rv_file *rv_file_open_read(const char *path)
     return f;
 }
 
-void rv_file_why(const char *path, char *out, int outsz)
+void gty_file_why(const char *path, char *out, int outsz)
 {
     WCHAR *w;
     HANDLE h;
@@ -371,10 +371,10 @@ void rv_file_why(const char *path, char *out, int outsz)
     }
 }
 
-rv_file *rv_file_create(const char *path)
+gty_file *gty_file_create(const char *path)
 {
     WCHAR *w = to_wide(path);
-    rv_file *f;
+    gty_file *f;
 
     if (!w) return NULL;
     f = file_wrap(CreateFileW(w, GENERIC_READ | GENERIC_WRITE,
@@ -388,7 +388,7 @@ rv_file *rv_file_create(const char *path)
    path this program can open is not necessarily one it can be given.  The
    real arguments are always available as UTF-16; this converts them once, to
    UTF-8, which is what everything above the platform layer speaks. */
-char **rv_argv_utf8(int argc, char **argv, int *out_argc)
+char **gty_argv_utf8(int argc, char **argv, int *out_argc)
 {
     LPWSTR  *wargv;
     int      wargc = 0, i;
@@ -399,16 +399,16 @@ char **rv_argv_utf8(int argc, char **argv, int *out_argc)
         *out_argc = argc;
         return argv;
     }
-    out = rv_xmalloc(((size_t)wargc + 1) * sizeof *out);
+    out = gty_xmalloc(((size_t)wargc + 1) * sizeof *out);
     for (i = 0; i < wargc; i++) {
         int n = WideCharToMultiByte(CP_UTF8, 0, wargv[i], -1,
                                     NULL, 0, NULL, NULL);
         if (n <= 0) {
-            out[i] = rv_xmalloc(1);
+            out[i] = gty_xmalloc(1);
             out[i][0] = 0;
             continue;
         }
-        out[i] = rv_xmalloc((size_t)n);
+        out[i] = gty_xmalloc((size_t)n);
         WideCharToMultiByte(CP_UTF8, 0, wargv[i], -1, out[i], n, NULL, NULL);
     }
     out[wargc] = NULL;
@@ -425,7 +425,7 @@ static char *to_utf8(const WCHAR *w)
     char *out;
 
     if (n <= 0) return NULL;
-    out = rv_xmalloc((size_t)n);
+    out = gty_xmalloc((size_t)n);
     WideCharToMultiByte(CP_UTF8, 0, w, -1, out, n, NULL, NULL);
     return out;
 }
@@ -448,7 +448,7 @@ static int ci_prefix(const char *name, const char *prefix, size_t n)
     return 1;
 }
 
-int rv_dir_list(const char *dir, const char *prefix, char **out, int max)
+int gty_dir_list(const char *dir, const char *prefix, char **out, int max)
 {
     WIN32_FIND_DATAW fd;
     HANDLE  h;
@@ -504,7 +504,7 @@ int rv_dir_list(const char *dir, const char *prefix, char **out, int max)
         if (plen && !ci_prefix(name, prefix, plen)) { free(name); continue; }
         len = strlen(name);
         if (isdir) {
-            name = rv_xrealloc(name, len + 2);
+            name = gty_xrealloc(name, len + 2);
             name[len] = '\\';       /* walk into it without a second Tab */
             name[len + 1] = 0;
         }
@@ -515,7 +515,7 @@ int rv_dir_list(const char *dir, const char *prefix, char **out, int max)
     return n;
 }
 
-char *rv_getenv_utf8(const char *name)
+char *gty_getenv_utf8(const char *name)
 {
     WCHAR *wname = to_wide(name);
     DWORD  n;
@@ -528,20 +528,20 @@ char *rv_getenv_utf8(const char *name)
        worth guessing at, and a PATH-sized log directory is not absurd. */
     n = GetEnvironmentVariableW(wname, NULL, 0);
     if (n == 0) { free(wname); return NULL; }        /* unset */
-    wval = rv_xmalloc((size_t)n * sizeof *wval);
+    wval = gty_xmalloc((size_t)n * sizeof *wval);
     n = GetEnvironmentVariableW(wname, wval, n);
     free(wname);
     if (n == 0 || wval[0] == 0) { free(wval); return NULL; }
 
     m = WideCharToMultiByte(CP_UTF8, 0, wval, -1, NULL, 0, NULL, NULL);
     if (m <= 0) { free(wval); return NULL; }
-    out = rv_xmalloc((size_t)m);
+    out = gty_xmalloc((size_t)m);
     WideCharToMultiByte(CP_UTF8, 0, wval, -1, out, m, NULL, NULL);
     free(wval);
     return out;
 }
 
-int rv_file_stamp(const char *path, uint64_t *size, uint64_t *mtime)
+int gty_file_stamp(const char *path, uint64_t *size, uint64_t *mtime)
 {
     WIN32_FILE_ATTRIBUTE_DATA d;
     WCHAR *w;
@@ -570,7 +570,7 @@ int rv_file_stamp(const char *path, uint64_t *size, uint64_t *mtime)
     return 0;
 }
 
-int rv_file_remove(const char *path)
+int gty_file_remove(const char *path)
 {
     WCHAR *w = to_wide(path);
     int ok;
@@ -581,14 +581,14 @@ int rv_file_remove(const char *path)
     return ok;
 }
 
-void rv_file_close(rv_file *f)
+void gty_file_close(gty_file *f)
 {
     if (!f) return;
     if (!f->mem) CloseHandle(f->h);
     free(f);
 }
 
-int64_t rv_file_size(rv_file *f)
+int64_t gty_file_size(gty_file *f)
 {
     LARGE_INTEGER sz;
     if (f && f->mem) return (int64_t)f->size;
@@ -596,7 +596,7 @@ int64_t rv_file_size(rv_file *f)
     return (int64_t)sz.QuadPart;
 }
 
-int rv_file_pread(rv_file *f, void *buf, size_t n, uint64_t off)
+int gty_file_pread(gty_file *f, void *buf, size_t n, uint64_t off)
 {
     char *p = buf;
 
@@ -623,7 +623,7 @@ int rv_file_pread(rv_file *f, void *buf, size_t n, uint64_t off)
     return 0;
 }
 
-int rv_file_pwrite(rv_file *f, const void *buf, size_t n, uint64_t off)
+int gty_file_pwrite(gty_file *f, const void *buf, size_t n, uint64_t off)
 {
     const char *p = buf;
 
@@ -646,7 +646,7 @@ int rv_file_pwrite(rv_file *f, const void *buf, size_t n, uint64_t off)
 
 /* ---------------------------------------------------------------- threads */
 
-struct rv_thread {
+struct gty_thread {
     HANDLE h;
     void (*fn)(void *);
     void  *arg;
@@ -654,22 +654,22 @@ struct rv_thread {
 
 static DWORD WINAPI thread_trampoline(LPVOID p)
 {
-    rv_thread *t = p;
+    gty_thread *t = p;
     t->fn(t->arg);
     return 0;
 }
 
-rv_thread *rv_thread_start(void (*fn)(void *), void *arg)
+gty_thread *gty_thread_start(void (*fn)(void *), void *arg)
 {
-    rv_thread *t = rv_xmalloc(sizeof *t);
+    gty_thread *t = gty_xmalloc(sizeof *t);
     t->fn  = fn;
     t->arg = arg;
     t->h = CreateThread(NULL, 0, thread_trampoline, t, 0, NULL);
-    if (!t->h) rv_fatal("CreateThread failed");
+    if (!t->h) gty_fatal("CreateThread failed");
     return t;
 }
 
-void rv_thread_join(rv_thread *t)
+void gty_thread_join(gty_thread *t)
 {
     if (!t) return;
     WaitForSingleObject(t->h, INFINITE);
@@ -677,43 +677,43 @@ void rv_thread_join(rv_thread *t)
     free(t);
 }
 
-typedef char rv_mutex_fits[sizeof(CRITICAL_SECTION) <= sizeof(rv_mutex) ? 1 : -1];
+typedef char gty_mutex_fits[sizeof(CRITICAL_SECTION) <= sizeof(gty_mutex) ? 1 : -1];
 
-void rv_mutex_init(rv_mutex *m)    { InitializeCriticalSection((CRITICAL_SECTION *)m); }
-void rv_mutex_destroy(rv_mutex *m) { DeleteCriticalSection((CRITICAL_SECTION *)m); }
-void rv_mutex_lock(rv_mutex *m)    { EnterCriticalSection((CRITICAL_SECTION *)m); }
-void rv_mutex_unlock(rv_mutex *m)  { LeaveCriticalSection((CRITICAL_SECTION *)m); }
+void gty_mutex_init(gty_mutex *m)    { InitializeCriticalSection((CRITICAL_SECTION *)m); }
+void gty_mutex_destroy(gty_mutex *m) { DeleteCriticalSection((CRITICAL_SECTION *)m); }
+void gty_mutex_lock(gty_mutex *m)    { EnterCriticalSection((CRITICAL_SECTION *)m); }
+void gty_mutex_unlock(gty_mutex *m)  { LeaveCriticalSection((CRITICAL_SECTION *)m); }
 
-typedef char rv_cond_fits[sizeof(CONDITION_VARIABLE) <= sizeof(rv_cond) ? 1 : -1];
+typedef char gty_cond_fits[sizeof(CONDITION_VARIABLE) <= sizeof(gty_cond) ? 1 : -1];
 
-void rv_cond_init(rv_cond *c)
+void gty_cond_init(gty_cond *c)
 {
     InitializeConditionVariable((CONDITION_VARIABLE *)c);
 }
 
-void rv_cond_destroy(rv_cond *c)
+void gty_cond_destroy(gty_cond *c)
 {
-    RV_UNUSED(c);   /* condition variables need no teardown on Windows */
+    GTY_UNUSED(c);   /* condition variables need no teardown on Windows */
 }
 
-void rv_cond_wait(rv_cond *c, rv_mutex *m)
+void gty_cond_wait(gty_cond *c, gty_mutex *m)
 {
     SleepConditionVariableCS((CONDITION_VARIABLE *)c, (CRITICAL_SECTION *)m,
                              INFINITE);
 }
 
-void rv_cond_signal(rv_cond *c) { WakeConditionVariable((CONDITION_VARIABLE *)c); }
-void rv_cond_broadcast(rv_cond *c) { WakeAllConditionVariable((CONDITION_VARIABLE *)c); }
+void gty_cond_signal(gty_cond *c) { WakeConditionVariable((CONDITION_VARIABLE *)c); }
+void gty_cond_broadcast(gty_cond *c) { WakeAllConditionVariable((CONDITION_VARIABLE *)c); }
 
-void rv_event_init(rv_event *e)
+void gty_event_init(gty_event *e)
 {
     e->opaque[0] = CreateEvent(NULL, FALSE, FALSE, NULL);
-    if (!e->opaque[0]) rv_fatal("CreateEvent failed");
+    if (!e->opaque[0]) gty_fatal("CreateEvent failed");
 }
 
-void rv_event_signal(rv_event *e) { SetEvent((HANDLE)e->opaque[0]); }
+void gty_event_signal(gty_event *e) { SetEvent((HANDLE)e->opaque[0]); }
 
-int rv_event_wait(rv_event *e, int timeout_ms)
+int gty_event_wait(gty_event *e, int timeout_ms)
 {
     DWORD t = timeout_ms < 0 ? INFINITE : (DWORD)timeout_ms;
     return WaitForSingleObject((HANDLE)e->opaque[0], t) == WAIT_OBJECT_0;
@@ -731,8 +731,8 @@ static DWORD    g_in_mode, g_out_mode;
 static int      g_console_live;
 static char     g_ring[IN_RING];
 static size_t   g_head, g_tail;      /* head == tail means empty */
-static rv_mutex g_ring_mu;
-static rv_event g_ring_ev;
+static gty_mutex g_ring_mu;
+static gty_event g_ring_ev;
 
 static size_t ring_used(void) { return (g_head - g_tail) & (IN_RING - 1); }
 
@@ -741,19 +741,19 @@ static void reader_thread(void *unused)
     char tmp[4096];
     DWORD got;
 
-    RV_UNUSED(unused);
+    GTY_UNUSED(unused);
     for (;;) {
         if (!ReadFile(g_in, tmp, sizeof tmp, &got, NULL) || got == 0) break;
 
-        rv_mutex_lock(&g_ring_mu);
+        gty_mutex_lock(&g_ring_mu);
         for (DWORD i = 0; i < got; i++) {
             size_t next = (g_head + 1) & (IN_RING - 1);
             if (next == g_tail) break;       /* full: drop the rest */
             g_ring[g_head] = tmp[i];
             g_head = next;
         }
-        rv_mutex_unlock(&g_ring_mu);
-        rv_event_signal(&g_ring_ev);
+        gty_mutex_unlock(&g_ring_mu);
+        gty_event_signal(&g_ring_ev);
     }
 }
 
@@ -762,7 +762,7 @@ static UINT g_out_cp, g_in_cp;
 
 /* Where the keys come from.
  *
- * Standard input, unless standard input was the dataset -- `... | rv -` --
+ * Standard input, unless standard input was the dataset -- `... | geotty -` --
  * in which case it is a pipe that has been read to its end and the keyboard
  * is still where it always was: CONIN$ is the console this process is
  * attached to, whatever its three handles were pointed at.  That is the
@@ -770,7 +770,7 @@ static UINT g_out_cp, g_in_cp;
  *
  * Only then.  A run whose input was redirected for some other reason keeps
  * the refusal it has always had, because "no keyboard to read" is the true
- * account of `rv file < NUL` from a script, and quietly finding a console
+ * account of `geotty file < NUL` from a script, and quietly finding a console
  * behind it would turn a run that exits into one that waits. */
 static HANDLE keyboard_handle(void)
 {
@@ -784,7 +784,7 @@ static HANDLE keyboard_handle(void)
     return con;
 }
 
-int rv_console_init(void)
+int gty_console_init(void)
 {
     g_in  = keyboard_handle();
     g_out = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -821,13 +821,13 @@ int rv_console_init(void)
         return -1;
     }
 
-    rv_mutex_init(&g_ring_mu);
-    rv_event_init(&g_ring_ev);
+    gty_mutex_init(&g_ring_mu);
+    gty_event_init(&g_ring_ev);
     g_console_live = 1;
 
     /* Never joined: the thread is parked in ReadFile and dies with the
        process.  Canceling console reads portably is not worth the code. */
-    rv_thread_start(reader_thread, NULL);
+    gty_thread_start(reader_thread, NULL);
     return 0;
 }
 
@@ -849,13 +849,13 @@ static BOOL WINAPI ctrl_handler(DWORD type)
     }
 }
 
-void rv_console_on_interrupt(void (*fn)(void))
+void gty_console_on_interrupt(void (*fn)(void))
 {
     g_interrupt_fn = fn;
     SetConsoleCtrlHandler(ctrl_handler, fn != NULL);
 }
 
-void rv_console_restore(void)
+void gty_console_restore(void)
 {
     if (!g_console_live) return;
     g_console_live = 0;
@@ -880,7 +880,7 @@ static const char *handle_kind(HANDLE h)
     }
 }
 
-void rv_console_why(char *out, int outsz)
+void gty_console_why(char *out, int outsz)
 {
     HANDLE in  = keyboard_handle();
     HANDLE out_h = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -911,7 +911,7 @@ void rv_console_why(char *out, int outsz)
                  "the console would not enter raw mode");
 }
 
-int rv_stderr_width(void)
+int gty_stderr_width(void)
 {
     CONSOLE_SCREEN_BUFFER_INFO csbi;
     HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
@@ -923,7 +923,7 @@ int rv_stderr_width(void)
     return c > 0 ? c : 0;
 }
 
-void rv_console_size(int *cols, int *rows)
+void gty_console_size(int *cols, int *rows)
 {
     CONSOLE_SCREEN_BUFFER_INFO csbi;
 
@@ -959,7 +959,7 @@ static uint64_t g_dropped;
    above is the only reason that still has to hold. */
 #define WRITE_CHUNK 0x8000u
 
-void rv_console_write(const void *buf, size_t n)
+void gty_console_write(const void *buf, size_t n)
 {
     const char *p = buf;
     size_t      chunk = WRITE_CHUNK;
@@ -986,26 +986,26 @@ void rv_console_write(const void *buf, size_t n)
     }
 }
 
-uint64_t rv_console_write_dropped(void) { return g_dropped; }
+uint64_t gty_console_write_dropped(void) { return g_dropped; }
 
-int rv_console_read(void *buf, size_t n, int timeout_ms)
+int gty_console_read(void *buf, size_t n, int timeout_ms)
 {
     char  *out = buf;
     size_t got = 0;
 
     if (!g_console_live) return 0;
 
-    rv_mutex_lock(&g_ring_mu);
+    gty_mutex_lock(&g_ring_mu);
     if (ring_used() == 0) {
-        rv_mutex_unlock(&g_ring_mu);
-        if (!rv_event_wait(&g_ring_ev, timeout_ms)) return 0;
-        rv_mutex_lock(&g_ring_mu);
+        gty_mutex_unlock(&g_ring_mu);
+        if (!gty_event_wait(&g_ring_ev, timeout_ms)) return 0;
+        gty_mutex_lock(&g_ring_mu);
     }
     while (got < n && g_tail != g_head) {
         out[got++] = g_ring[g_tail];
         g_tail = (g_tail + 1) & (IN_RING - 1);
     }
-    rv_mutex_unlock(&g_ring_mu);
+    gty_mutex_unlock(&g_ring_mu);
     return (int)got;
 }
 
@@ -1024,7 +1024,7 @@ static size_t crlf_len(const char *s)
     return n;
 }
 
-int rv_clipboard_set(const char *utf8, char *err, int errsz)
+int gty_clipboard_set(const char *utf8, char *err, int errsz)
 {
     HGLOBAL  mem;
     WCHAR   *dst;
@@ -1037,7 +1037,7 @@ int rv_clipboard_set(const char *utf8, char *err, int errsz)
     /* Widened from the CRLF form rather than fixing up the wide string,
        so the conversion sees the exact bytes that will be pasted. */
     n = crlf_len(utf8);
-    crlf = rv_xmalloc(n + 1);
+    crlf = gty_xmalloc(n + 1);
     for (i = 0; *utf8; utf8++) {
         if (*utf8 == '\n') crlf[i++] = '\r';
         crlf[i++] = *utf8;
@@ -1086,7 +1086,7 @@ int rv_clipboard_set(const char *utf8, char *err, int errsz)
     return 0;
 }
 
-const char *rv_path_basename(const char *path)
+const char *gty_path_basename(const char *path)
 {
     const char *b = path;
 

@@ -140,7 +140,7 @@ gt = shutil.which('gdal_translate')
 ga = shutil.which('gdaladdo')
 if not gt or not ga:
     sys.exit('gdal_translate and gdaladdo are needed for the last fixture')
-tmp = tempfile.mkdtemp(prefix='rv-jpegfix-')
+tmp = tempfile.mkdtemp(prefix='geotty-jpegfix-')
 w, h = 64, 48
 src = os.path.join(tmp, 'src.tif')
 Image.frombytes('RGBA', (w, h), bytes(
@@ -168,12 +168,12 @@ with open(OUT, 'w', encoding='utf-8', newline='\n') as f:
  * with it about any mistake they shared; these come from the library
  * nearly every JPEG in the world has been through.
  */
-#ifndef RV_JPEG_FIXTURES_H
-#define RV_JPEG_FIXTURES_H
+#ifndef GTY_JPEG_FIXTURES_H
+#define GTY_JPEG_FIXTURES_H
 
 #include <stdint.h>
 
 ''')
     f.write('\n'.join(parts))
-    f.write('\n#endif /* RV_JPEG_FIXTURES_H */\n')
+    f.write('\n#endif /* GTY_JPEG_FIXTURES_H */\n')
 print('wrote', OUT, os.path.getsize(OUT), 'bytes')

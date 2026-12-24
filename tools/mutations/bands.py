@@ -18,15 +18,15 @@ MUTATIONS = [
     # Both halves, or it is not "kept": dropping the destroy alone still
     # builds a fresh cache three lines later and only leaks the old one.
     ('the cache kept across a band change',
-     '''        rv_cache_destroy(a->cache);
+     '''        gty_cache_destroy(a->cache);
         a->cache = NULL;
-        if (rv_raster_select_band(a->raster, want - 1) != 0) {
+        if (gty_raster_select_band(a->raster, want - 1) != 0) {
             status(a, "cannot select band %d", want);
-            a->cache = rv_cache_create(a->raster, a->cache_bytes, a->workers);
+            a->cache = gty_cache_create(a->raster, a->cache_bytes, a->workers);
             return -1;
         }
-        a->cache = rv_cache_create(a->raster, a->cache_bytes, a->workers);''',
-     '''        if (rv_raster_select_band(a->raster, want - 1) != 0) {
+        a->cache = gty_cache_create(a->raster, a->cache_bytes, a->workers);''',
+     '''        if (gty_raster_select_band(a->raster, want - 1) != 0) {
             status(a, "cannot select band %d", want);
             return -1;
         }'''),

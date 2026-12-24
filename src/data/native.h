@@ -1,4 +1,4 @@
-/* rvr.h -- rv's own raster format.
+/* native.h -- geotty's own raster format.
  *
  * A deliberately dull container: fixed header, level table, tiled sample data.
  * It exists so that viewer engineering (tiling, caching, pyramids, bounded
@@ -6,46 +6,46 @@
  *
  * See docs/FORMAT.md for the byte layout.
  */
-#ifndef RV_RVR_H
-#define RV_RVR_H
+#ifndef GTY_NATIVE_H
+#define GTY_NATIVE_H
 
 #include "data/raster.h"
 
-#define RV_RVR_MAGIC        "SCINTRVR"
-#define RV_RVR_VERSION      1
-#define RV_RVR_HEADER_SIZE  256
-#define RV_RVR_DATA_ALIGN   4096
+#define GTY_NATIVE_MAGIC        "GEOTTYRS"
+#define GTY_NATIVE_VERSION      1
+#define GTY_NATIVE_HEADER_SIZE  256
+#define GTY_NATIVE_DATA_ALIGN   4096
 
-/* Opens a .rvr file.  On failure returns NULL and writes a message to err. */
-rv_raster *rv_rvr_open(const char *path, char *err, int errsz);
+/* Opens a .gty file.  On failure returns NULL and writes a message to err. */
+gty_raster *gty_native_open(const char *path, char *err, int errsz);
 
 /* ------------------------------------------------------------------ writer */
 
 /* The writer streams level 0 one raster row at a time, then builds the
    overview pyramid by reading its own output back tile by tile.  Peak memory
    is one level-0 tile row plus five tiles. */
-typedef struct rv_rvr_writer rv_rvr_writer;
+typedef struct gty_native_writer gty_native_writer;
 
 typedef struct {
     int64_t         width, height;
-    rv_datatype     dt;
+    gty_datatype     dt;
     int             tile_w, tile_h;   /* 0 selects the default, 256 */
     int             nlevels;          /* 0 selects automatically    */
-    rv_geotransform gt;
+    gty_geotransform gt;
     const char     *crs;              /* may be NULL                */
     int             has_nodata;
     double          nodata;
-} rv_rvr_spec;
+} gty_native_spec;
 
-rv_rvr_writer *rv_rvr_create(const char *path, const rv_rvr_spec *spec,
+gty_native_writer *gty_native_create(const char *path, const gty_native_spec *spec,
                              char *err, int errsz);
 
 /* Writes the next level-0 row (spec->width samples).  Rows must be supplied
    in order, top to bottom.  Returns 0 on success. */
-int rv_rvr_write_row(rv_rvr_writer *w, const double *row);
+int gty_native_write_row(gty_native_writer *w, const double *row);
 
 /* Flushes, builds overviews, rewrites the header and closes.  The writer is
    freed either way.  Returns 0 on success. */
-int rv_rvr_finish(rv_rvr_writer *w, char *err, int errsz);
+int gty_native_finish(gty_native_writer *w, char *err, int errsz);
 
-#endif /* RV_RVR_H */
+#endif /* GTY_NATIVE_H */

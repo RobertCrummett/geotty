@@ -9,12 +9,12 @@ MUTATIONS = [
      'int m = 0, bits = param - 1;',
      'int m = 0, bits = param;'),
     ('shift and control swapped',
-     '''    if (bits & 1) m |= RV_MOD_SHIFT;
-    if (bits & 2) m |= RV_MOD_ALT;
-    if (bits & 4) m |= RV_MOD_CTRL;''',
-     '''    if (bits & 1) m |= RV_MOD_CTRL;
-    if (bits & 2) m |= RV_MOD_ALT;
-    if (bits & 4) m |= RV_MOD_SHIFT;'''),
+     '''    if (bits & 1) m |= GTY_MOD_SHIFT;
+    if (bits & 2) m |= GTY_MOD_ALT;
+    if (bits & 4) m |= GTY_MOD_CTRL;''',
+     '''    if (bits & 1) m |= GTY_MOD_CTRL;
+    if (bits & 2) m |= GTY_MOD_ALT;
+    if (bits & 4) m |= GTY_MOD_SHIFT;'''),
     ('a three-byte character read as two',
      'else if ((c & 0xf0) == 0xe0) { need = 3; *cp = c & 0x0f; }',
      'else if ((c & 0xf0) == 0xe0) { need = 2; *cp = c & 0x0f; }'),

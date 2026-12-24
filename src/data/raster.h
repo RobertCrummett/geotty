@@ -9,57 +9,57 @@
  * tiles at (2tx, 2ty).  That single invariant makes both pyramid construction
  * and level switching trivial.
  */
-#ifndef RV_RASTER_H
-#define RV_RASTER_H
+#ifndef GTY_RASTER_H
+#define GTY_RASTER_H
 
 #include <stdint.h>
 
 #include "geo/geo.h"
 #include "geo/proj.h"
 
-#define RV_MAX_LEVELS 24
+#define GTY_MAX_LEVELS 24
 
 typedef enum {
-    RV_DT_F32 = 0,
-    RV_DT_F64 = 1,
-    RV_DT_COUNT
-} rv_datatype;
+    GTY_DT_F32 = 0,
+    GTY_DT_F64 = 1,
+    GTY_DT_COUNT
+} gty_datatype;
 
-int         rv_dt_size(rv_datatype dt);
-const char *rv_dt_name(rv_datatype dt);
+int         gty_dt_size(gty_datatype dt);
+const char *gty_dt_name(gty_datatype dt);
 
-typedef struct rv_raster rv_raster;
+typedef struct gty_raster gty_raster;
 
 typedef struct {
     /* Fills dst with tile_w * tile_h floats.  Samples outside the level are
        filled with NaN.  Returns 0 on success. */
-    int  (*read_tile)(rv_raster *r, int level, int64_t tx, int64_t ty, float *dst);
-    void (*close)(rv_raster *r);
+    int  (*read_tile)(gty_raster *r, int level, int64_t tx, int64_t ty, float *dst);
+    void (*close)(gty_raster *r);
     /* Chooses which band subsequent reads return.  NULL if the format has
        only ever one.  Returns 0 on success. */
-    int  (*select_band)(rv_raster *r, int band);
+    int  (*select_band)(gty_raster *r, int band);
     /* What the file calls a band, or NULL where it does not say -- which is
        most formats, and is why this is optional rather than a field.  A
        four-band radiometric grid is potassium, uranium, thorium and total
        count, and "band 3 of 4" is not the question anybody has. */
-    const char *(*band_name)(const rv_raster *r, int band);
-} rv_raster_ops;
+    const char *(*band_name)(const gty_raster *r, int band);
+} gty_raster_ops;
 
 /* The most companion files any format here has. */
-#define RV_NBESIDE 2
+#define GTY_NBESIDE 2
 
-struct rv_raster {
+struct gty_raster {
     int64_t width, height;                   /* level 0 dimensions          */
     int     nlevels;
-    int64_t lw[RV_MAX_LEVELS];               /* per-level dimensions        */
-    int64_t lh[RV_MAX_LEVELS];
+    int64_t lw[GTY_MAX_LEVELS];               /* per-level dimensions        */
+    int64_t lh[GTY_MAX_LEVELS];
     int     tile_w, tile_h;
 
     /* Samples reach the renderer as float whatever the file holds, so `dt`
        says only whether the source needed more than 32 bits.  `dtname` is what
        the file actually stores, because a status line that calls an 8-bit
        image "float32" is telling the user something untrue about their data. */
-    rv_datatype     dt;
+    gty_datatype     dt;
     char            dtname[16];
     int             has_nodata;
     double          nodata;
@@ -73,13 +73,13 @@ struct rv_raster {
        shown. */
     int             scaled;
     double          scale, offset;
-    rv_geotransform gt;
+    gty_geotransform gt;
     char            crs[64];
 
     /* A file may describe its projection in full rather than naming a code --
        and some describe systems that have no code.  When the reader can build
        one, this is it, and it takes precedence over looking up `crs`. */
-    rv_proj         proj;
+    gty_proj         proj;
     int             has_proj;
     char            name[128];               /* for the status line         */
     /* Where it came from, as the user gave it.  Kept so that a raster can be
@@ -92,7 +92,7 @@ struct rv_raster {
        .xml.  Named by the reader, because only the reader knows, and named
        even when absent -- a .prj that arrives later changes the dataset as
        surely as one that is rewritten. */
-    char            beside[RV_NBESIDE][1024];
+    char            beside[GTY_NBESIDE][1024];
     int             nbeside;
     /* How the file stores what it stores, in the reader's own words: block
        geometry, compression, container.  Shown by :info, because the answer
@@ -110,7 +110,7 @@ struct rv_raster {
     int    has_range;
     double vmin, vmax;
 
-    const rv_raster_ops *ops;
+    const gty_raster_ops *ops;
     void                *impl;
 
     /* Points and lines, when that is what this dataset is.
@@ -120,39 +120,39 @@ struct rv_raster {
      * wears this struct, its read_tile answers NaN, and the picture is drawn
      * from the geometry here instead.  Nothing is resampled -- see vector.h
      * for why reusing the frame of reference is not the same as converting to
-     * a raster.  NULL for a real grid, which is what rv_raster_vector asks. */
-    struct rv_vector    *vec;
+     * a raster.  NULL for a real grid, which is what gty_raster_vector asks. */
+    struct gty_vector    *vec;
 };
 
 /* Fills lw/lh for `nlevels` levels by repeated halving (rounding up). */
-void rv_raster_derive_levels(rv_raster *r, int nlevels);
+void gty_raster_derive_levels(gty_raster *r, int nlevels);
 
 /* Level count that halves until the whole level fits in about one tile. */
-int rv_raster_auto_levels(int64_t w, int64_t h, int tile_w, int tile_h);
+int gty_raster_auto_levels(int64_t w, int64_t h, int tile_w, int tile_h);
 
-int64_t rv_raster_tiles_x(const rv_raster *r, int level);
-int64_t rv_raster_tiles_y(const rv_raster *r, int level);
-int64_t rv_raster_tile_count(const rv_raster *r, int level);
+int64_t gty_raster_tiles_x(const gty_raster *r, int level);
+int64_t gty_raster_tiles_y(const gty_raster *r, int level);
+int64_t gty_raster_tile_count(const gty_raster *r, int level);
 
-int  rv_raster_read_tile(rv_raster *r, int level, int64_t tx, int64_t ty, float *dst);
-void rv_raster_close(rv_raster *r);
+int  gty_raster_read_tile(gty_raster *r, int level, int64_t tx, int64_t ty, float *dst);
+void gty_raster_close(gty_raster *r);
 
-/* Records a companion file, for rv_raster_stamp to look at. */
-void rv_raster_beside(rv_raster *r, const char *path);
+/* Records a companion file, for gty_raster_stamp to look at. */
+void gty_raster_beside(gty_raster *r, const char *path);
 
-/* rv_file_stamp for everything the dataset is made of, folded into one pair:
+/* gty_file_stamp for everything the dataset is made of, folded into one pair:
    it moves when any of the files does.  Returns -1 when the file that was
    opened is gone; a companion that is gone moves the stamp instead, since
    the dataset may still open without it. */
-int rv_raster_stamp(const rv_raster *r, uint64_t *size, uint64_t *mtime);
+int gty_raster_stamp(const gty_raster *r, uint64_t *size, uint64_t *mtime);
 
 /* Chooses the band subsequent reads return.  Returns 0 on success, -1 if the
    index is out of range or the format has only one band.  The caller is
    responsible for discarding cached tiles. */
-int rv_raster_select_band(rv_raster *r, int band);
+int gty_raster_select_band(gty_raster *r, int band);
 
 /* The file's own name for a band, or NULL if it has none. */
-const char *rv_raster_band_name(const rv_raster *r, int band);
+const char *gty_raster_band_name(const gty_raster *r, int band);
 
 /* An estimate of the value range, for files that do not record one -- which
    is most of them, since only our own writer does.  It reads the coarsest
@@ -160,16 +160,16 @@ const char *rv_raster_band_name(const rv_raster *r, int band);
    not grow with the dataset: on a file with overviews that is a single tile.
    Returns 0 if it found any real values, -1 if the raster is entirely
    missing. */
-int rv_raster_estimate_range(rv_raster *r, double *vmin, double *vmax);
+int gty_raster_estimate_range(gty_raster *r, double *vmin, double *vmax);
 
 /* Opens whichever format the file turns out to be, chosen by what is in it
    rather than by what it is called: a raster arrives from somebody else's
    pipeline as often as not, and .tif, .tiff and no extension at all are the
    same file.  On failure returns NULL and writes a message to err. */
-rv_raster *rv_raster_open(const char *path, char *err, int errsz);
+gty_raster *gty_raster_open(const char *path, char *err, int errsz);
 
 /* A sample is missing if it is NaN (out of bounds, or an unset pixel) or
    equal to the declared nodata value. */
-int rv_raster_is_nodata(const rv_raster *r, float v);
+int gty_raster_is_nodata(const gty_raster *r, float v);
 
-#endif /* RV_RASTER_H */
+#endif /* GTY_RASTER_H */

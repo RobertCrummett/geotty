@@ -38,7 +38,7 @@ Set-Location $root
 # the shape it was developed at and wrong at the extremes.
 $sizes = @("1400x500", "700x900", "1900x1150", "520x980")
 
-$out = Join-Path ([System.IO.Path]::GetTempPath()) "rvresize"
+$out = Join-Path ([System.IO.Path]::GetTempPath()) "gtyresize"
 if (-not (Test-Path $out)) { New-Item -ItemType Directory -Path $out | Out-Null }
 
 $results = @()
@@ -47,7 +47,7 @@ $bad = 0
 foreach ($size in $sizes) {
     $png = Join-Path $out ("resize-" + $size + ".png")
     & (Join-Path $here "shot.ps1") -Terminal $Terminal `
-        -Command "build\rv.exe data\survey.rvr" -Cols 100 -Rows 30 `
+        -Command "build\geotty.exe data\survey.gty" -Cols 100 -Rows 30 `
         -Wait 4 -Resize $size -Out $png 2>&1 | Out-Null
 
     if (-not (Test-Path $png)) {

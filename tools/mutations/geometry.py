@@ -1,13 +1,13 @@
 """gfx_text.c -- which corner of the framebuffer is which corner of the cell.
 
-The one thing about a text backend rv does not get to decide.  Unicode says
+The one thing about a text backend geotty does not get to decide.  Unicode says
 BLOCK SEXTANT-1 is the top left and they number in reading order, so a
 framebuffer with one lit subpixel has exactly one right glyph.
 
 Every mutation here rearranges a cell's contents inside the cell while
 leaving the picture the right colors in roughly the right places -- which is
 what "shifted up and over by half a cell" looks like, and is the reason this
-is checked against the standard rather than against another part of rv.
+is checked against the standard rather than against another part of geotty.
 """
 SOURCE = 'src/terminal/gfx_text.c'
 

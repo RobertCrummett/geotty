@@ -14,7 +14,7 @@ because a row goes wrong in two ways and neither says anything:
     quietly never consulted, so it sits there being wrong until the day the
     content moves and it starts being consulted again.
 
-Asked of the program rather than of a copy of its matching rules.  `rv
+Asked of the program rather than of a copy of its matching rules.  `geotty
 --help WORD` prints one of three things and which one it is answers both
 questions at once:
 
@@ -35,7 +35,7 @@ import re
 import subprocess
 import sys
 
-RV = os.path.join("build", "rv.exe")
+GEOTTY = os.path.join("build", "geotty.exe")
 HELP = os.path.join("src", "app", "help.c")
 
 
@@ -49,16 +49,16 @@ def rows():
 
 
 def helped(word):
-    """What `rv --help word` says, as one line."""
-    r = subprocess.run([RV, "--help", word], capture_output=True, text=True,
+    """What `geotty --help word` says, as one line."""
+    r = subprocess.run([GEOTTY, "--help", word], capture_output=True, text=True,
                        encoding="utf-8", errors="replace")
     return (r.stdout + r.stderr).strip().splitlines()[0].strip() if (
         r.stdout or r.stderr) else ""
 
 
 def main():
-    if not os.path.exists(RV):
-        print("no %s -- run .\\build.ps1 first" % RV)
+    if not os.path.exists(GEOTTY):
+        print("no %s -- run .\\build.ps1 first" % GEOTTY)
         return 2
 
     table = rows()

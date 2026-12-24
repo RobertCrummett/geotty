@@ -4,39 +4,39 @@
  * keys, SGR mouse reports and the window-size-in-pixels reply, and ignores
  * everything else rather than guessing.  No terminal-specific sequences.
  */
-#ifndef RV_INPUT_H
-#define RV_INPUT_H
+#ifndef GTY_INPUT_H
+#define GTY_INPUT_H
 
 typedef enum {
-    RV_EV_NONE = 0,
-    RV_EV_KEY,        /* ch holds a Unicode codepoint  */
-    RV_EV_SPECIAL,    /* ch holds one of RV_K_*        */
-    RV_EV_MOUSE,
-    RV_EV_PIXELSIZE,  /* reply to the window size query        */
-    RV_EV_DA,         /* reply to Send Device Attributes (DA1) */
-    RV_EV_NAME        /* reply to XTVERSION: the terminal names itself */
-} rv_ev_kind;
+    GTY_EV_NONE = 0,
+    GTY_EV_KEY,        /* ch holds a Unicode codepoint  */
+    GTY_EV_SPECIAL,    /* ch holds one of GTY_K_*        */
+    GTY_EV_MOUSE,
+    GTY_EV_PIXELSIZE,  /* reply to the window size query        */
+    GTY_EV_DA,         /* reply to Send Device Attributes (DA1) */
+    GTY_EV_NAME        /* reply to XTVERSION: the terminal names itself */
+} gty_ev_kind;
 
 enum {
-    RV_K_ESC = 1, RV_K_ENTER, RV_K_TAB, RV_K_BACKSPACE,
-    RV_K_UP, RV_K_DOWN, RV_K_LEFT, RV_K_RIGHT,
-    RV_K_HOME, RV_K_END, RV_K_PGUP, RV_K_PGDN, RV_K_DELETE,
-    RV_K_F1, RV_K_F2, RV_K_F3, RV_K_F4,
+    GTY_K_ESC = 1, GTY_K_ENTER, GTY_K_TAB, GTY_K_BACKSPACE,
+    GTY_K_UP, GTY_K_DOWN, GTY_K_LEFT, GTY_K_RIGHT,
+    GTY_K_HOME, GTY_K_END, GTY_K_PGUP, GTY_K_PGDN, GTY_K_DELETE,
+    GTY_K_F1, GTY_K_F2, GTY_K_F3, GTY_K_F4,
     /* Shift-Tab, which arrives as CSI Z.  Plain Tab does not appear here: it
        is the byte 0x09, indistinguishable from Ctrl-I, and is reported as
        that. */
-    RV_K_BACKTAB
+    GTY_K_BACKTAB
 };
 
-#define RV_MOD_SHIFT 1
-#define RV_MOD_ALT   2
-#define RV_MOD_CTRL  4
+#define GTY_MOD_SHIFT 1
+#define GTY_MOD_ALT   2
+#define GTY_MOD_CTRL  4
 
-enum { RV_MOUSE_PRESS, RV_MOUSE_RELEASE, RV_MOUSE_MOVE, RV_MOUSE_WHEEL };
+enum { GTY_MOUSE_PRESS, GTY_MOUSE_RELEASE, GTY_MOUSE_MOVE, GTY_MOUSE_WHEEL };
 
 typedef struct {
-    rv_ev_kind kind;
-    int        ch;        /* codepoint, or RV_K_*          */
+    gty_ev_kind kind;
+    int        ch;        /* codepoint, or GTY_K_*          */
     int        mods;
 
     int        mouse_kind;
@@ -45,28 +45,28 @@ typedef struct {
     int        wheel;     /* +1 up, -1 down                */
 
     int        px_w, px_h;
-    int        ok;        /* RV_EV_DA: it listed Sixel support         */
-    char       text[64];  /* RV_EV_NAME: e.g. "WezTerm 20240203-..."   */
-} rv_input_event;
+    int        ok;        /* GTY_EV_DA: it listed Sixel support         */
+    char       text[64];  /* GTY_EV_NAME: e.g. "WezTerm 20240203-..."   */
+} gty_input_event;
 
-#define RV_INPUT_BUF 256
+#define GTY_INPUT_BUF 256
 
 typedef struct {
-    unsigned char buf[RV_INPUT_BUF];
+    unsigned char buf[GTY_INPUT_BUF];
     int           len;
-} rv_input;
+} gty_input;
 
-void rv_input_init(rv_input *in);
+void gty_input_init(gty_input *in);
 
 /* Adds raw bytes.  Overflow drops the oldest bytes, which only happens if the
    terminal sends a sequence longer than any real one. */
-void rv_input_feed(rv_input *in, const void *bytes, int n);
+void gty_input_feed(gty_input *in, const void *bytes, int n);
 
 /* Pops one event.  Returns 1 if ev was filled, 0 if more bytes are needed. */
-int rv_input_next(rv_input *in, rv_input_event *ev);
+int gty_input_next(gty_input *in, gty_input_event *ev);
 
 /* Called after an idle period: resolves a lone ESC that is not the start of
    a longer sequence.  Returns 1 if ev was filled. */
-int rv_input_timeout(rv_input *in, rv_input_event *ev);
+int gty_input_timeout(gty_input *in, gty_input_event *ev);
 
-#endif /* RV_INPUT_H */
+#endif /* GTY_INPUT_H */

@@ -1,9 +1,9 @@
 /* buffer.c -- whole workspaces, parked and swapped, vim's buffers.
  *
  * A session file is a buffer written down; a buffer is a session alive.
- * Everything here moves the workspace half of rv_app -- datasets, view,
+ * Everything here moves the workspace half of gty_app -- datasets, view,
  * overlays, marks, undo, session name -- between the live fields and a
- * parked rv_buffer, which is the same working-set pattern the datasets
+ * parked gty_buffer, which is the same working-set pattern the datasets
  * already use one level down: the live fields are the truth for the
  * current one, the slots hold the rest.
  *
@@ -33,19 +33,19 @@
 #include "render/render.h"
 #include "util/util.h"
 
-/* The workspace half of rv_app, moved field by field.  Adding a field to
-   the workspace means adding it here twice and to rv_buffer once; the
+/* The workspace half of gty_app, moved field by field.  Adding a field to
+   the workspace means adding it here twice and to gty_buffer once; the
    buffer-isolation test catches a field left behind, because it leaks
    between two buffers whose serializations must differ. */
-static void park(rv_app *a)
+static void park(gty_app *a)
 {
-    rv_buffer *b = &a->bufs[a->curbuf];
+    gty_buffer *b = &a->bufs[a->curbuf];
     int i;
 
     save_dataset(a);
     /* Frozen while parked, so the answer :q wants is taken now, while the
        serializer can still see the live state. */
-    b->dirty = rv_session_dirty(a);
+    b->dirty = gty_session_dirty(a);
     memcpy(b->ds, a->ds, sizeof b->ds);
     b->nds = a->nds;
     b->cur = a->cur;
@@ -82,7 +82,7 @@ static void park(rv_app *a)
     b->n_undo = a->n_undo;
     b->n_redo = a->n_redo;
     memcpy(b->session_path, a->session_path, sizeof b->session_path);
-    rv_buf_free(&b->session_base);
+    gty_buf_free(&b->session_base);
     b->session_base = a->session_base;
     memset(&a->session_base, 0, sizeof a->session_base);
     b->follow = a->follow;
@@ -93,17 +93,17 @@ static void park(rv_app *a)
        is touching these rasters, and the slots keep only what a switch
        back can rebuild. */
     for (i = 0; i < b->nds; i++) {
-        rv_cache_destroy(b->ds[i].cache);
+        gty_cache_destroy(b->ds[i].cache);
         b->ds[i].cache = NULL;
     }
     a->cache = NULL;
 }
 
-/* The live workspace, back to what a fresh rv_app_open gives it, with the
+/* The live workspace, back to what a fresh gty_app_open gives it, with the
    same defaults set in the same meanings.  Machinery -- terminal, image,
    scratch, config knobs, the message ring, the command history -- is
    deliberately untouched: those belong to the program, not to a buffer. */
-static void reset_workspace(rv_app *a)
+static void reset_workspace(gty_app *a)
 {
     memset(a->ds, 0, sizeof a->ds);
     a->nds = 0;
@@ -126,7 +126,7 @@ static void reset_workspace(rv_app *a)
     a->grid = 0;
     a->grid_label = 1;
     a->grid_dx = a->grid_dy = a->grid_ox = a->grid_oy = 0.0;
-    rv_frame_none(&a->frame);
+    gty_frame_none(&a->frame);
     a->shade = 0;
     a->shade_az = 315.0;
     a->shade_alt = 45.0;
@@ -138,25 +138,25 @@ static void reset_workspace(rv_app *a)
     a->redo = NULL;
     a->n_undo = a->n_redo = 0;
     a->session_path[0] = 0;
-    rv_buf_free(&a->session_base);
+    gty_buf_free(&a->session_base);
     memset(&a->follow, 0, sizeof a->follow);
     a->equal_pending = 0;
     a->crs[0] = 0;
-    /* A new buffer starts as rv starts.  Without this the live colormap
+    /* A new buffer starts as geotty starts.  Without this the live colormap
        alias carried the previous buffer's choice into init_slot, which
        takes "the colormap in force" on purpose for datasets joining an
        arrangement -- a new arrangement has no force yet. */
-    a->cmap = rv_colormap_by_name("viridis");
+    a->cmap = gty_colormap_by_name("viridis");
     a->invert = 0;
-    a->dist = RV_DIST_LINEAR;
-    rv_render_tf_identity(a->tf);
+    a->dist = GTY_DIST_LINEAR;
+    gty_render_tf_identity(a->tf);
 }
 
 /* What a switch must not carry across: half-typed input, a selection whose
    anchors are in another buffer's samples, memoized measurements. */
-static void reset_transients(rv_app *a)
+static void reset_transients(gty_app *a)
 {
-    a->mode = RV_MODE_MOVE;
+    a->mode = GTY_MODE_MOVE;
     a->pending_op = 0;
     a->count = 0;
     /* Skip, not clear: arriving in a workspace is not a change to it.
@@ -170,9 +170,9 @@ static void reset_transients(rv_app *a)
     a->shade_z_used = 0.0;
 }
 
-static void unpark(rv_app *a, int to)
+static void unpark(gty_app *a, int to)
 {
-    rv_buffer *b = &a->bufs[to];
+    gty_buffer *b = &a->bufs[to];
     int i;
 
     memcpy(a->ds, b->ds, sizeof a->ds);
@@ -211,7 +211,7 @@ static void unpark(rv_app *a, int to)
     a->n_undo = b->n_undo;
     a->n_redo = b->n_redo;
     memcpy(a->session_path, b->session_path, sizeof a->session_path);
-    rv_buf_free(&a->session_base);
+    gty_buf_free(&a->session_base);
     a->session_base = b->session_base;
     memset(&b->session_base, 0, sizeof b->session_base);
     a->follow = b->follow;
@@ -219,7 +219,7 @@ static void unpark(rv_app *a, int to)
     memcpy(a->crs, b->crs, sizeof a->crs);
 
     for (i = 0; i < a->nds; i++)
-        a->ds[i].cache = rv_cache_create(a->ds[i].raster, a->cache_bytes,
+        a->ds[i].cache = gty_cache_create(a->ds[i].raster, a->cache_bytes,
                                          a->workers);
     load_dataset(a);
     reset_transients(a);
@@ -227,11 +227,11 @@ static void unpark(rv_app *a, int to)
     /* Parked before startup finished taking baselines -- a --cmd opened a
        second buffer over this one -- so its arrival state is fixed now, at
        first unpark, and :q measures change against it from here on. */
-    if (a->session_base.len == 0) rv_session_baseline(a);
+    if (a->session_base.len == 0) gty_session_baseline(a);
     a->dirty = 1;
 }
 
-int rv_buffer_switch(rv_app *a, int to)
+int gty_buffer_switch(gty_app *a, int to)
 {
     if (to < 0 || to >= a->nbufs || !a->bufs[to].used) return -1;
     if (to == a->curbuf) return 0;
@@ -247,19 +247,19 @@ int rv_buffer_switch(rv_app *a, int to)
  * parameters -- GeoTIFF keys, a .prj's WKT, the binary doubles in a Geosoft
  * .gi -- leaves them in the raster; a file that only names a system leaves
  * a string, and a string that names an EPSG code can still be resolved.
- * Neither is enough alone: the first misses .rvr, which names its system
+ * Neither is enough alone: the first misses .gty, which names its system
  * and parses nothing, and the second misses the shapefile this was written
- * for, whose ESRI name rv_proj_from_crs cannot make a projection of. */
-static int crs_proj(const rv_raster *r, rv_proj *out)
+ * for, whose ESRI name gty_proj_from_crs cannot make a projection of. */
+static int crs_proj(const gty_raster *r, gty_proj *out)
 {
     if (r->has_proj) { *out = r->proj; return 1; }
-    return rv_proj_from_crs(out, r->crs) == 0 && out->kind != RV_PROJ_NONE;
+    return gty_proj_from_crs(out, r->crs) == 0 && out->kind != GTY_PROJ_NONE;
 }
 
-int rv_buffer_admit_crs(rv_app *a, const rv_raster *r)
+int gty_buffer_admit_crs(gty_app *a, const gty_raster *r)
 {
     const char *crs = r ? r->crs : NULL;
-    rv_proj     mine, theirs;
+    gty_proj     mine, theirs;
     int         i;
 
     if (!crs || !crs[0]) return 0;        /* nothing to disagree with */
@@ -288,10 +288,10 @@ int rv_buffer_admit_crs(rv_app *a, const rv_raster *r)
        agree. */
     /* What the readers parsed, not the label they parsed it from.  A plain
        name like "WGS 84 / UTM zone 11N" is not a description and
-       rv_proj_from_crs cannot make a projection of it -- the parameters are
+       gty_proj_from_crs cannot make a projection of it -- the parameters are
        in the file, in GeoTIFF keys or a .prj's WKT or the binary doubles of
        a Geosoft .gi, and each reader has already turned them into an
-       rv_proj.  Asking the string again asks the one thing that does not
+       gty_proj.  Asking the string again asks the one thing that does not
        know, which is how the first attempt at this fix refused the same two
        files it was written for.
 
@@ -300,23 +300,23 @@ int rv_buffer_admit_crs(rv_app *a, const rv_raster *r)
        first dataset open is not always the one this buffer is named for. */
     if (!crs_proj(r, &theirs)) return -1;
     for (i = 0; i < a->nds; i++) {
-        const rv_raster *o = a->ds[i].raster;
+        const gty_raster *o = a->ds[i].raster;
 
         if (o && strcmp(o->crs, a->crs) == 0 && crs_proj(o, &mine))
-            return rv_proj_same(&mine, &theirs) ? 0 : -1;
+            return gty_proj_same(&mine, &theirs) ? 0 : -1;
     }
     return -1;
 }
 
 /* Tears down a half-built live workspace: the failure path of an open,
    where some datasets may exist and no baseline does. */
-static void discard_live(rv_app *a)
+static void discard_live(gty_app *a)
 {
     int i;
 
     for (i = 0; i < a->nds; i++) {
-        rv_cache_destroy(a->ds[i].cache);
-        rv_raster_close(a->ds[i].raster);
+        gty_cache_destroy(a->ds[i].cache);
+        gty_raster_close(a->ds[i].raster);
     }
     free(a->undo);
     free(a->redo);
@@ -326,57 +326,57 @@ static void discard_live(rv_app *a)
 /* Reads `path` into `cfg`: a session's datasets and commands, or the one
    dataset it names.  Returns 1 for a session, 0 for a dataset, -1 with a
    reason.  `cfg` points into `text`, which must outlive it. */
-static int read_named(const char *path, rv_app_config *cfg,
+static int read_named(const char *path, gty_app_config *cfg,
                       char *text, int textsz, char *err, int errsz)
 {
-    rv_file *f;
+    gty_file *f;
     char     probe[24] = {0};
     int      is_session;
     int64_t  size = 0;
 
     memset(cfg, 0, sizeof *cfg);
-    f = rv_file_open_read(path);
+    f = gty_file_open_read(path);
     if (!f) {
         char why[160];
-        rv_file_why(path, why, (int)sizeof why);
+        gty_file_why(path, why, (int)sizeof why);
         snprintf(err, (size_t)errsz, "cannot open %s: %s", path, why);
         return -1;
     }
-    (void)rv_file_pread(f, probe, sizeof probe, 0);
-    is_session = rv_session_looks_like(probe, sizeof probe);
+    (void)gty_file_pread(f, probe, sizeof probe, 0);
+    is_session = gty_session_looks_like(probe, sizeof probe);
     if (is_session) {
-        size = rv_file_size(f);
+        size = gty_file_size(f);
         if (size <= 0 || size >= (int64_t)textsz ||
-            rv_file_pread(f, text, (size_t)size, 0) != 0) {
-            rv_file_close(f);
+            gty_file_pread(f, text, (size_t)size, 0) != 0) {
+            gty_file_close(f);
             snprintf(err, (size_t)errsz, "cannot read the session %s", path);
             return -1;
         }
         text[size] = 0;
     }
-    rv_file_close(f);
+    gty_file_close(f);
 
     if (!is_session) {
         cfg->paths[cfg->npaths++] = path;
         return 0;
     }
     cfg->session_path = path;
-    return rv_session_parse(text, cfg, err, errsz) != 0 ? -1 : 1;
+    return gty_session_parse(text, cfg, err, errsz) != 0 ? -1 : 1;
 }
 
 /* Builds a workspace from `cfg` where the live one was, which the caller has
    parked in slot `from`.  On failure that one is live again. */
-static int build(rv_app *a, const rv_app_config *cfg, int from,
+static int build(gty_app *a, const gty_app_config *cfg, int from,
                  char *err, int errsz)
 {
     /* The window the old buffer was looking through.  reset_workspace
        memsets the view, and nothing else here puts one back -- see below. */
-    const rv_view *old = &a->bufs[from].view;
+    const gty_view *old = &a->bufs[from].view;
     int            i;
 
     reset_workspace(a);
-    a->undo = rv_xcalloc(RV_NUNDO, sizeof *a->undo);
-    a->redo = rv_xcalloc(RV_NUNDO, sizeof *a->redo);
+    a->undo = gty_xcalloc(GTY_NUNDO, sizeof *a->undo);
+    a->redo = gty_xcalloc(GTY_NUNDO, sizeof *a->redo);
 
     /* open_datasets admits each dataset's CRS into the fresh buffer, so a
        session whose files disagree with each other fails here with the
@@ -389,14 +389,14 @@ static int build(rv_app *a, const rv_app_config *cfg, int from,
 
     /* A window to look through, and a view fitted to it.
      *
-       reset_workspace memsets the view and rv_app_open is the only other
+       reset_workspace memsets the view and gty_app_open is the only other
        place that ever built one, so a buffer opened here had scale 0 and a
        center of 0,0 until something drew a frame.  Interactively something
        does, one frame later, and the buffer looks right -- which is why
        this survived: draw_frame sizes the framebuffer from the terminal
-       and rv_view_resize follows it.
+       and gty_view_resize follows it.
 
-       The one-shot paths never get that frame.  `rv A --cmd "edit B"
+       The one-shot paths never get that frame.  `geotty A --cmd "edit B"
        --render fig.png --size 900x650` wrote a one-pixel PNG, because the
        framebuffer is sized from the view and the view was nothing; and
        `--cmd "edit B|auto 2 98"` answered "auto: nothing visible", because
@@ -408,8 +408,8 @@ static int build(rv_app *a, const rv_app_config *cfg, int from,
        window.  The aspect goes with it: fit depends on the shape of a
        screen pixel, and a text backend's is nothing like square. */
     if (old->w > 0 && old->h > 0) {
-        rv_view_init(&a->view, old->w, old->h);
-        if (old->par > 0.0) rv_view_set_par(&a->view, old->par);
+        gty_view_init(&a->view, old->w, old->h);
+        if (old->par > 0.0) gty_view_set_par(&a->view, old->par);
         fit_view(a);
     }
 
@@ -419,7 +419,7 @@ static int build(rv_app *a, const rv_app_config *cfg, int from,
     reset_transients(a);
     a->buf_busy = 1;
     for (i = 0; i < cfg->nsession_cmds; i++)
-        if (rv_app_command(a, cfg->session_cmds[i]) != 0) {
+        if (gty_app_command(a, cfg->session_cmds[i]) != 0) {
             snprintf(err, (size_t)errsz, "session line \"%.60s\": %s",
                      cfg->session_cmds[i],
                      a->status[0] ? a->status : "not understood");
@@ -430,8 +430,8 @@ static int build(rv_app *a, const rv_app_config *cfg, int from,
     if (cfg->session_path)
         snprintf(a->session_path, sizeof a->session_path, "%s",
                  cfg->session_path);
-    rv_session_baseline(a);
-    rv_session_stamp(a);
+    gty_session_baseline(a);
+    gty_session_stamp(a);
     a->undo_skip = 1;                 /* arriving is not a change to undo */
     a->dirty = 1;
     return 0;
@@ -442,10 +442,10 @@ fail:
     return -1;
 }
 
-int rv_buffer_open(rv_app *a, const char *path, char *err, int errsz)
+int gty_buffer_open(gty_app *a, const char *path, char *err, int errsz)
 {
     static char   text[64 * 1024];
-    rv_app_config cfg;
+    gty_app_config cfg;
     int           is_session, slot, i, from = a->curbuf;
 
     is_session = read_named(path, &cfg, text, (int)sizeof text, err, errsz);
@@ -457,7 +457,7 @@ int rv_buffer_open(rv_app *a, const char *path, char *err, int errsz)
             const char *have = i == a->curbuf ? a->session_path
                                               : a->bufs[i].session_path;
             if (a->bufs[i].used && strcmp(have, path) == 0)
-                return rv_buffer_switch(a, i);
+                return gty_buffer_switch(a, i);
         }
     }
 
@@ -474,10 +474,10 @@ int rv_buffer_open(rv_app *a, const char *path, char *err, int errsz)
        Asked here rather than on the way in, so the two answers that cost
        no slot come first: a path that does not open says so, and a session
        already in a buffer switches to it.  Neither needs room. */
-    for (slot = 0; slot < RV_MAX_BUFFERS && a->bufs[slot].used; slot++) {}
-    if (slot >= RV_MAX_BUFFERS) {
+    for (slot = 0; slot < GTY_MAX_BUFFERS && a->bufs[slot].used; slot++) {}
+    if (slot >= GTY_MAX_BUFFERS) {
         int open = 0;
-        for (i = 0; i < RV_MAX_BUFFERS; i++) if (a->bufs[i].used) open++;
+        for (i = 0; i < GTY_MAX_BUFFERS; i++) if (a->bufs[i].used) open++;
         snprintf(err, (size_t)errsz, "%d buffers are open, which is the "
                  "limit  (:ls lists, :bd closes one)", open);
         return -1;
@@ -495,9 +495,9 @@ int rv_buffer_open(rv_app *a, const char *path, char *err, int errsz)
 
 /* Whether anything here but the position differs from the session file.  The
    position is put where the file has it for the length of the question. */
-static int more_than_moved(rv_app *a)
+static int more_than_moved(gty_app *a)
 {
-    rv_view keep = a->view;
+    gty_view keep = a->view;
     int     yes;
 
     if (a->follow.fit) {
@@ -507,12 +507,12 @@ static int more_than_moved(rv_app *a)
         a->view.cy = a->follow.view.cy;
         a->view.scale = a->follow.view.scale;
     }
-    yes = rv_session_dirty(a);
+    yes = gty_session_dirty(a);
     a->view = keep;
     return yes;
 }
 
-static int same_place(const rv_view *a, const rv_view *b)
+static int same_place(const gty_view *a, const gty_view *b)
 {
     /* The rounding of a trip through the text, which is far below a sample,
        and not a tolerance anybody could mean something by. */
@@ -523,18 +523,18 @@ static int same_place(const rv_view *a, const rv_view *b)
 /* Everything is opened again rather than compared with what is open.  A
  * session is a list of commands and not a description, so what changed
  * between two of them is only knowable by running both; replaying is the one
- * reading of the file that cannot disagree with `rv FILE`.  The cost is the
+ * reading of the file that cannot disagree with `geotty FILE`.  The cost is the
  * readers', and is what opening the session cost.
  *
  * The old workspace is parked in its own slot meanwhile, so a line that will
  * not run puts back exactly what was on screen. */
-int rv_buffer_replay(rv_app *a, int *lost, char *err, int errsz)
+int gty_buffer_replay(gty_app *a, int *lost, char *err, int errsz)
 {
     static char   text[64 * 1024];
     char          path[1024];
-    rv_app_config cfg;
-    rv_buffer    *b = &a->bufs[a->curbuf];
-    rv_view       mine, asked;
+    gty_app_config cfg;
+    gty_buffer    *b = &a->bufs[a->curbuf];
+    gty_view       mine, asked;
     int           i, rc, was_fit, asked_fit, is_fit;
 
     memcpy(path, a->session_path, sizeof path);
@@ -545,7 +545,7 @@ int rv_buffer_replay(rv_app *a, int *lost, char *err, int errsz)
 
     *lost     = more_than_moved(a);
     mine      = a->view;
-    was_fit   = rv_view_is_fit(&mine, a->raster->width, a->raster->height);
+    was_fit   = gty_view_is_fit(&mine, a->raster->width, a->raster->height);
     asked     = a->follow.view;
     asked_fit = a->follow.fit;
 
@@ -564,21 +564,21 @@ int rv_buffer_replay(rv_app *a, int *lost, char *err, int errsz)
         a->view.cx = mine.cx;
         a->view.cy = mine.cy;
         a->view.scale = mine.scale;
-        rv_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
-        rv_view_clamp(&a->view, a->raster->width, a->raster->height);
+        gty_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
+        gty_view_clamp(&a->view, a->raster->width, a->raster->height);
     }
 
-    for (i = 0; i < b->nds; i++) rv_raster_close(b->ds[i].raster);
+    for (i = 0; i < b->nds; i++) gty_raster_close(b->ds[i].raster);
     free(b->undo);
     free(b->redo);
-    rv_buf_free(&b->session_base);
+    gty_buf_free(&b->session_base);
     b->nds = 0;
     b->undo = b->redo = NULL;
     a->dirty = 1;
     return 0;
 }
 
-int rv_buffer_close(rv_app *a)
+int gty_buffer_close(gty_app *a)
 {
     int i, to = -1;
 
@@ -590,8 +590,8 @@ int rv_buffer_close(rv_app *a)
 
     /* The live workspace dies with its buffer; nothing to park. */
     for (i = 0; i < a->nds; i++) {
-        rv_cache_destroy(a->ds[i].cache);
-        rv_raster_close(a->ds[i].raster);
+        gty_cache_destroy(a->ds[i].cache);
+        gty_raster_close(a->ds[i].raster);
     }
     free(a->undo);
     free(a->redo);
@@ -604,33 +604,33 @@ int rv_buffer_close(rv_app *a)
     return 0;
 }
 
-int rv_buffer_dirty_any(rv_app *a)
+int gty_buffer_dirty_any(gty_app *a)
 {
     int i;
 
-    if (rv_session_dirty(a)) return a->curbuf;
+    if (gty_session_dirty(a)) return a->curbuf;
     for (i = 0; i < a->nbufs; i++)
         if (a->bufs[i].used && i != a->curbuf && a->bufs[i].dirty)
             return i;
     return -1;
 }
 
-void rv_buffer_free_parked(rv_app *a)
+void gty_buffer_free_parked(gty_app *a)
 {
     int i, k;
 
     if (!a->bufs) return;
     for (i = 0; i < a->nbufs; i++) {
-        rv_buffer *b = &a->bufs[i];
+        gty_buffer *b = &a->bufs[i];
 
         if (!b->used || i == a->curbuf) continue;
         for (k = 0; k < b->nds; k++) {
-            rv_cache_destroy(b->ds[k].cache);   /* NULL when parked */
-            rv_raster_close(b->ds[k].raster);
+            gty_cache_destroy(b->ds[k].cache);   /* NULL when parked */
+            gty_raster_close(b->ds[k].raster);
         }
         free(b->undo);
         free(b->redo);
-        rv_buf_free(&b->session_base);
+        gty_buf_free(&b->session_base);
         b->used = 0;
     }
 }

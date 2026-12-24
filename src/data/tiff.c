@@ -14,11 +14,11 @@
 #define MAX_DIRS      64
 #define MAX_VALUES  (1u << 20)
 
-struct rv_tiff {
-    rv_file     *f;
+struct gty_tiff {
+    gty_file     *f;
     int          big;        /* BigTIFF: 64-bit offsets */
     int          swap;       /* file byte order differs from ours */
-    rv_tiff_dir  dir[MAX_DIRS];
+    gty_tiff_dir  dir[MAX_DIRS];
     int          ndirs;
 };
 
@@ -39,14 +39,14 @@ static int host_is_little(void)
     return *(const uint8_t *)&one == 1;
 }
 
-static uint16_t rd16(const rv_tiff *t, const uint8_t *p)
+static uint16_t rd16(const gty_tiff *t, const uint8_t *p)
 {
     uint16_t v = (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
     if (t->swap) v = (uint16_t)((v >> 8) | (v << 8));
     return v;
 }
 
-static uint32_t rd32(const rv_tiff *t, const uint8_t *p)
+static uint32_t rd32(const gty_tiff *t, const uint8_t *p)
 {
     uint32_t v = (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
                  ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
@@ -56,7 +56,7 @@ static uint32_t rd32(const rv_tiff *t, const uint8_t *p)
     return v;
 }
 
-static uint64_t rd64(const rv_tiff *t, const uint8_t *p)
+static uint64_t rd64(const gty_tiff *t, const uint8_t *p)
 {
     uint64_t lo, hi;
 
@@ -75,15 +75,15 @@ static uint64_t rd64(const rv_tiff *t, const uint8_t *p)
 static int type_size(int type)
 {
     switch (type) {
-    case RV_TIFF_BYTE: case RV_TIFF_ASCII:
-    case RV_TIFF_SBYTE: case RV_TIFF_UNDEFINED:  return 1;
-    case RV_TIFF_SHORT: case RV_TIFF_SSHORT:     return 2;
-    case RV_TIFF_LONG:  case RV_TIFF_SLONG:
-    case RV_TIFF_FLOAT:                          return 4;
-    case RV_TIFF_RATIONAL: case RV_TIFF_SRATIONAL:
-    case RV_TIFF_DOUBLE:
-    case RV_TIFF_LONG8: case RV_TIFF_SLONG8:
-    case RV_TIFF_IFD8:                           return 8;
+    case GTY_TIFF_BYTE: case GTY_TIFF_ASCII:
+    case GTY_TIFF_SBYTE: case GTY_TIFF_UNDEFINED:  return 1;
+    case GTY_TIFF_SHORT: case GTY_TIFF_SSHORT:     return 2;
+    case GTY_TIFF_LONG:  case GTY_TIFF_SLONG:
+    case GTY_TIFF_FLOAT:                          return 4;
+    case GTY_TIFF_RATIONAL: case GTY_TIFF_SRATIONAL:
+    case GTY_TIFF_DOUBLE:
+    case GTY_TIFF_LONG8: case GTY_TIFF_SLONG8:
+    case GTY_TIFF_IFD8:                           return 8;
     default:                                     return 0;
     }
 }
@@ -91,42 +91,42 @@ static int type_size(int type)
 /* One value, as a double.  Every numeric type funnels through here, which is
    what lets a caller ask for a pixel scale without caring whether the writer
    stored it as DOUBLE, RATIONAL or SHORT. */
-static double value_double(const rv_tiff *t, const uint8_t *p, int type)
+static double value_double(const gty_tiff *t, const uint8_t *p, int type)
 {
     switch (type) {
-    case RV_TIFF_BYTE: case RV_TIFF_UNDEFINED: case RV_TIFF_ASCII:
+    case GTY_TIFF_BYTE: case GTY_TIFF_UNDEFINED: case GTY_TIFF_ASCII:
         return (double)p[0];
-    case RV_TIFF_SBYTE:
+    case GTY_TIFF_SBYTE:
         return (double)(int8_t)p[0];
-    case RV_TIFF_SHORT:
+    case GTY_TIFF_SHORT:
         return (double)rd16(t, p);
-    case RV_TIFF_SSHORT:
+    case GTY_TIFF_SSHORT:
         return (double)(int16_t)rd16(t, p);
-    case RV_TIFF_LONG:
+    case GTY_TIFF_LONG:
         return (double)rd32(t, p);
-    case RV_TIFF_SLONG:
+    case GTY_TIFF_SLONG:
         return (double)(int32_t)rd32(t, p);
-    case RV_TIFF_LONG8: case RV_TIFF_IFD8:
+    case GTY_TIFF_LONG8: case GTY_TIFF_IFD8:
         return (double)rd64(t, p);
-    case RV_TIFF_SLONG8:
+    case GTY_TIFF_SLONG8:
         return (double)(int64_t)rd64(t, p);
-    case RV_TIFF_FLOAT: {
+    case GTY_TIFF_FLOAT: {
         uint32_t b = rd32(t, p);
         float    v;
         memcpy(&v, &b, 4);
         return (double)v;
     }
-    case RV_TIFF_DOUBLE: {
+    case GTY_TIFF_DOUBLE: {
         uint64_t b = rd64(t, p);
         double   v;
         memcpy(&v, &b, 8);
         return v;
     }
-    case RV_TIFF_RATIONAL: {
+    case GTY_TIFF_RATIONAL: {
         uint32_t n = rd32(t, p), d = rd32(t, p + 4);
         return d ? (double)n / (double)d : 0.0;
     }
-    case RV_TIFF_SRATIONAL: {
+    case GTY_TIFF_SRATIONAL: {
         int32_t n = (int32_t)rd32(t, p), d = (int32_t)rd32(t, p + 4);
         return d ? (double)n / (double)d : 0.0;
     }
@@ -137,20 +137,20 @@ static double value_double(const rv_tiff *t, const uint8_t *p, int type)
 
 /* ------------------------------------------------------------ reading */
 
-int64_t rv_tiff_size(const rv_tiff *t)
+int64_t gty_tiff_size(const gty_tiff *t)
 {
-    return t ? rv_file_size(t->f) : -1;
+    return t ? gty_file_size(t->f) : -1;
 }
 
-int rv_tiff_read(rv_tiff *t, void *buf, size_t n, uint64_t off)
+int gty_tiff_read(gty_tiff *t, void *buf, size_t n, uint64_t off)
 {
-    return rv_file_pread(t->f, buf, n, off);
+    return gty_file_pread(t->f, buf, n, off);
 }
 
 /* The bytes of a tag's values, read into `dst` (caller-sized).  Small values
    live inside the directory entry itself rather than at an offset, which is
    most of the ones that matter. */
-static int entry_bytes(rv_tiff *t, const rv_tiff_entry *e, uint8_t *dst,
+static int entry_bytes(gty_tiff *t, const gty_tiff_entry *e, uint8_t *dst,
                        size_t n)
 {
     if (e->is_inline) {
@@ -158,13 +158,13 @@ static int entry_bytes(rv_tiff *t, const rv_tiff_entry *e, uint8_t *dst,
         memcpy(dst, e->inl, n);
         return 0;
     }
-    return rv_file_pread(t->f, dst, n, e->off);
+    return gty_file_pread(t->f, dst, n, e->off);
 }
 
 /* --------------------------------------------------------- directories */
 
 /* Reads one directory at `off`, returning the offset of the next, or 0. */
-static int read_dir(rv_tiff *t, uint64_t off, rv_tiff_dir *d, uint64_t *next,
+static int read_dir(gty_tiff *t, uint64_t off, gty_tiff_dir *d, uint64_t *next,
                     char *err, int errsz)
 {
     uint8_t  hdr[8];
@@ -173,7 +173,7 @@ static int read_dir(rv_tiff *t, uint64_t off, rv_tiff_dir *d, uint64_t *next,
     size_t   esz = t->big ? 20u : 12u;
     int      i;
 
-    if (rv_file_pread(t->f, hdr, t->big ? 8u : 2u, off) != 0) {
+    if (gty_file_pread(t->f, hdr, t->big ? 8u : 2u, off) != 0) {
         seterr(err, errsz, "truncated at directory offset %llu",
                (unsigned long long)off);
         return -1;
@@ -185,19 +185,19 @@ static int read_dir(rv_tiff *t, uint64_t off, rv_tiff_dir *d, uint64_t *next,
         return -1;
     }
 
-    raw = rv_xmalloc((size_t)count * esz);
-    if (rv_file_pread(t->f, raw, (size_t)count * esz,
+    raw = gty_xmalloc((size_t)count * esz);
+    if (gty_file_pread(t->f, raw, (size_t)count * esz,
                       off + (t->big ? 8u : 2u)) != 0) {
         seterr(err, errsz, "truncated directory");
         free(raw);
         return -1;
     }
 
-    d->ent = rv_xcalloc((size_t)count, sizeof *d->ent);
+    d->ent = gty_xcalloc((size_t)count, sizeof *d->ent);
     d->n   = (int)count;
     for (i = 0; i < d->n; i++) {
         const uint8_t *p = raw + (size_t)i * esz;
-        rv_tiff_entry *e = &d->ent[i];
+        gty_tiff_entry *e = &d->ent[i];
         int      ts;
         uint64_t bytes;
 
@@ -228,7 +228,7 @@ static int read_dir(rv_tiff *t, uint64_t off, rv_tiff_dir *d, uint64_t *next,
     }
     free(raw);
 
-    if (rv_file_pread(t->f, hdr, t->big ? 8u : 4u,
+    if (gty_file_pread(t->f, hdr, t->big ? 8u : 4u,
                       off + (t->big ? 8u : 2u) + (uint64_t)count * esz) != 0) {
         *next = 0;              /* a missing chain terminator is survivable */
         return 0;
@@ -237,25 +237,25 @@ static int read_dir(rv_tiff *t, uint64_t off, rv_tiff_dir *d, uint64_t *next,
     return 0;
 }
 
-rv_tiff *rv_tiff_open(const char *path, char *err, int errsz)
+gty_tiff *gty_tiff_open(const char *path, char *err, int errsz)
 {
     uint8_t  hdr[16];
-    rv_tiff *t;
+    gty_tiff *t;
     uint64_t off;
     int      order, magic;
 
-    t = rv_xcalloc(1, sizeof *t);
-    t->f = rv_file_open_read(path);
+    t = gty_xcalloc(1, sizeof *t);
+    t->f = gty_file_open_read(path);
     if (!t->f) {
         {
             char why[160];
-            rv_file_why(path, why, (int)sizeof why);
+            gty_file_why(path, why, (int)sizeof why);
             seterr(err, errsz, "cannot open %s: %s", path, why);
         }
         free(t);
         return NULL;
     }
-    if (rv_file_pread(t->f, hdr, sizeof hdr, 0) != 0) {
+    if (gty_file_pread(t->f, hdr, sizeof hdr, 0) != 0) {
         seterr(err, errsz, "%s: too short to be a TIFF", path);
         goto fail;
     }
@@ -305,31 +305,31 @@ rv_tiff *rv_tiff_open(const char *path, char *err, int errsz)
     return t;
 
 fail:
-    rv_tiff_close(t);
+    gty_tiff_close(t);
     return NULL;
 }
 
-void rv_tiff_close(rv_tiff *t)
+void gty_tiff_close(gty_tiff *t)
 {
     int i;
 
     if (!t) return;
     for (i = 0; i < t->ndirs; i++) free(t->dir[i].ent);
-    if (t->f) rv_file_close(t->f);
+    if (t->f) gty_file_close(t->f);
     free(t);
 }
 
-int rv_tiff_ndirs(const rv_tiff *t) { return t ? t->ndirs : 0; }
-int rv_tiff_is_bigtiff(const rv_tiff *t) { return t ? t->big : 0; }
-int rv_tiff_swapped(const rv_tiff *t) { return t ? t->swap : 0; }
+int gty_tiff_ndirs(const gty_tiff *t) { return t ? t->ndirs : 0; }
+int gty_tiff_is_bigtiff(const gty_tiff *t) { return t ? t->big : 0; }
+int gty_tiff_swapped(const gty_tiff *t) { return t ? t->swap : 0; }
 
-const rv_tiff_dir *rv_tiff_dir_at(const rv_tiff *t, int i)
+const gty_tiff_dir *gty_tiff_dir_at(const gty_tiff *t, int i)
 {
     if (!t || i < 0 || i >= t->ndirs) return NULL;
     return &t->dir[i];
 }
 
-const rv_tiff_entry *rv_tiff_find(const rv_tiff_dir *d, int tag)
+const gty_tiff_entry *gty_tiff_find(const gty_tiff_dir *d, int tag)
 {
     int i;
 
@@ -339,16 +339,16 @@ const rv_tiff_entry *rv_tiff_find(const rv_tiff_dir *d, int tag)
     return NULL;
 }
 
-uint64_t rv_tiff_count(const rv_tiff_dir *d, int tag)
+uint64_t gty_tiff_count(const gty_tiff_dir *d, int tag)
 {
-    const rv_tiff_entry *e = rv_tiff_find(d, tag);
+    const gty_tiff_entry *e = gty_tiff_find(d, tag);
     return e ? e->count : 0;
 }
 
-int64_t rv_tiff_doubles(rv_tiff *t, const rv_tiff_dir *d, int tag,
+int64_t gty_tiff_doubles(gty_tiff *t, const gty_tiff_dir *d, int tag,
                         double *out, int64_t max)
 {
-    const rv_tiff_entry *e = rv_tiff_find(d, tag);
+    const gty_tiff_entry *e = gty_tiff_find(d, tag);
     uint8_t *buf;
     int64_t  n, i;
     int      ts;
@@ -359,7 +359,7 @@ int64_t rv_tiff_doubles(rv_tiff *t, const rv_tiff_dir *d, int tag,
     n = (int64_t)e->count < max ? (int64_t)e->count : max;
     if (n <= 0) return -1;
 
-    buf = rv_xmalloc((size_t)n * (size_t)ts);
+    buf = gty_xmalloc((size_t)n * (size_t)ts);
     if (entry_bytes(t, e, buf, (size_t)n * (size_t)ts) != 0) {
         free(buf);
         return -1;
@@ -370,10 +370,10 @@ int64_t rv_tiff_doubles(rv_tiff *t, const rv_tiff_dir *d, int tag,
     return n;
 }
 
-int64_t rv_tiff_uints(rv_tiff *t, const rv_tiff_dir *d, int tag,
+int64_t gty_tiff_uints(gty_tiff *t, const gty_tiff_dir *d, int tag,
                       uint64_t *out, int64_t max)
 {
-    const rv_tiff_entry *e = rv_tiff_find(d, tag);
+    const gty_tiff_entry *e = gty_tiff_find(d, tag);
     uint8_t *buf;
     int64_t  n, i;
     int      ts;
@@ -384,7 +384,7 @@ int64_t rv_tiff_uints(rv_tiff *t, const rv_tiff_dir *d, int tag,
     n = (int64_t)e->count < max ? (int64_t)e->count : max;
     if (n <= 0) return -1;
 
-    buf = rv_xmalloc((size_t)n * (size_t)ts);
+    buf = gty_xmalloc((size_t)n * (size_t)ts);
     if (entry_bytes(t, e, buf, (size_t)n * (size_t)ts) != 0) {
         free(buf);
         return -1;
@@ -392,12 +392,12 @@ int64_t rv_tiff_uints(rv_tiff *t, const rv_tiff_dir *d, int tag,
     for (i = 0; i < n; i++) {
         const uint8_t *p = buf + i * ts;
         switch (e->type) {
-        case RV_TIFF_BYTE: case RV_TIFF_UNDEFINED: case RV_TIFF_ASCII:
+        case GTY_TIFF_BYTE: case GTY_TIFF_UNDEFINED: case GTY_TIFF_ASCII:
             out[i] = p[0];                       break;
-        case RV_TIFF_SHORT:  out[i] = rd16(t, p); break;
-        case RV_TIFF_LONG:   out[i] = rd32(t, p); break;
-        case RV_TIFF_LONG8:
-        case RV_TIFF_IFD8:   out[i] = rd64(t, p); break;
+        case GTY_TIFF_SHORT:  out[i] = rd16(t, p); break;
+        case GTY_TIFF_LONG:   out[i] = rd32(t, p); break;
+        case GTY_TIFF_LONG8:
+        case GTY_TIFF_IFD8:   out[i] = rd64(t, p); break;
         default: {
             /* Signed and real types are allowed through the same door, since
                offsets are occasionally written with the wrong type, but a
@@ -413,24 +413,24 @@ int64_t rv_tiff_uints(rv_tiff *t, const rv_tiff_dir *d, int tag,
     return n;
 }
 
-int rv_tiff_uint(rv_tiff *t, const rv_tiff_dir *d, int tag, uint64_t *out)
+int gty_tiff_uint(gty_tiff *t, const gty_tiff_dir *d, int tag, uint64_t *out)
 {
-    return rv_tiff_uints(t, d, tag, out, 1) == 1 ? 0 : -1;
+    return gty_tiff_uints(t, d, tag, out, 1) == 1 ? 0 : -1;
 }
 
-int rv_tiff_double(rv_tiff *t, const rv_tiff_dir *d, int tag, double *out)
+int gty_tiff_double(gty_tiff *t, const gty_tiff_dir *d, int tag, double *out)
 {
-    return rv_tiff_doubles(t, d, tag, out, 1) == 1 ? 0 : -1;
+    return gty_tiff_doubles(t, d, tag, out, 1) == 1 ? 0 : -1;
 }
 
-int rv_tiff_string(rv_tiff *t, const rv_tiff_dir *d, int tag,
+int gty_tiff_string(gty_tiff *t, const gty_tiff_dir *d, int tag,
                    char *out, int outsz)
 {
-    const rv_tiff_entry *e = rv_tiff_find(d, tag);
+    const gty_tiff_entry *e = gty_tiff_find(d, tag);
     size_t n;
 
     if (!e || outsz <= 0) return -1;
-    if (e->type != RV_TIFF_ASCII && e->type != RV_TIFF_UNDEFINED) return -1;
+    if (e->type != GTY_TIFF_ASCII && e->type != GTY_TIFF_UNDEFINED) return -1;
 
     n = (size_t)e->count;
     if (n > (size_t)outsz - 1) n = (size_t)outsz - 1;

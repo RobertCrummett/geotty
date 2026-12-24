@@ -14,8 +14,8 @@
  * frame.  That is why the grid is drawn geometrically and the contours per
  * pixel, and not because two people wrote them.
  */
-#ifndef RV_OVERLAY_H
-#define RV_OVERLAY_H
+#ifndef GTY_OVERLAY_H
+#define GTY_OVERLAY_H
 
 #include "geo/frame.h"
 #include "geo/geo.h"
@@ -50,7 +50,7 @@ typedef struct {
      * The geometry does not use this.  A cell is still stepx framebuffer
      * pixels wide, because that is where the samples are. */
     double pixel_scale;
-} rv_contour_opts;
+} gty_contour_opts;
 
 /* Below this many pixels per sample nothing is drawn.
  *
@@ -59,13 +59,13 @@ typedef struct {
  * cover the colors they annotate, and crawl about as the resampler
  * reassigns samples to pixels while the view moves.  Three was chosen by
  * looking at a magnetic survey -- at two the lines are a gray wash, at
- * three they read as lines, at four there is no doubt.  rv says why
+ * three they read as lines, at four there is no doubt.  geotty says why
  * rather than drawing nothing silently. */
-enum { RV_CONTOUR_MIN_PX = 3 };
+enum { GTY_CONTOUR_MIN_PX = 3 };
 
 /* Beyond this the picture is more line than data and the lines stop meaning
    anything individually.  The caller is told rather than shown. */
-enum { RV_CONTOUR_MAX = 400 };
+enum { GTY_CONTOUR_MAX = 400 };
 
 /* Draws the contours of `vals` -- img->w * img->h values, NaN where there is
  * none -- over the picture.
@@ -99,7 +99,7 @@ enum { RV_CONTOUR_MAX = 400 };
  * so a cell reaching past the survey still has a NaN corner and is still
  * skipped whole.
  *
- * Nothing is drawn below RV_CONTOUR_MIN_PX pixels per sample; see there.
+ * Nothing is drawn below GTY_CONTOUR_MIN_PX pixels per sample; see there.
  * That threshold is read against the frame being drawn, which while the
  * view is moving is half resolution and therefore half the pixels per
  * sample.  A view between three and six pixels per sample loses its
@@ -109,13 +109,13 @@ enum { RV_CONTOUR_MAX = 400 };
  * show those lines, so drawing them anyway would be the wrong answer to a
  * flicker.
  *
- * Cost, and the command that produces it -- rvbench grew --contour so that
+ * Cost, and the command that produces it -- gtybench grew --contour so that
  * this paragraph could be re-run rather than believed:
  *
- *     build\rvbench.exe --size 1600x1000 --zoom 0.1 --frames 20 \
- *                       --contour 50 data\survey.rvr
+ *     build\gtybench.exe --size 1600x1000 --zoom 0.1 --frames 20 \
+ *                       --contour 50 data\survey.gty
  *
- * On data/survey.rvr at ten pixels per sample: the frame is 8.8 ms with
+ * On data/survey.gty at ten pixels per sample: the frame is 8.8 ms with
  * the contours off, and the lines add 6.8 ms at an interval of a hundred,
  * 6.9 ms at fifty, 6.9 ms at ten.  The floor is the min-max scan over
  * every pixel, which the pixel-marching version paid too, and it is most
@@ -137,13 +137,13 @@ enum { RV_CONTOUR_MAX = 400 };
  * setting.
  *
  * Returns the number of distinct levels drawn; -1 without drawing anything
- * when the interval is not positive or would put more than RV_CONTOUR_MAX
+ * when the interval is not positive or would put more than GTY_CONTOUR_MAX
  * levels across the values on screen; -2 when the view is too far out for
  * a contour to mean anything.  The caller reports the two refusals
  * differently: a coarser interval is the remedy for one and zooming in is
  * the remedy for the other. */
-int rv_draw_contours(rv_image *img, const float *vals,
-                     const rv_contour_opts *c);
+int gty_draw_contours(gty_image *img, const float *vals,
+                     const gty_contour_opts *c);
 
 /* ----------------------------------------------------------------- grid */
 
@@ -158,9 +158,9 @@ typedef struct {
        own text over the rest -- a fragment, which is worse than either
        showing it or leaving it out.  Zero when nothing is reserved. */
     int    reserve_bottom;
-} rv_grid_opts;
+} gty_grid_opts;
 
-enum { RV_GRID_MAX = 400 };
+enum { GTY_GRID_MAX = 400 };
 
 /* Draws a coordinate grid over the picture.
  *
@@ -178,9 +178,9 @@ enum { RV_GRID_MAX = 400 };
  * would cost more than the whole frame.
  *
  * Returns the number of lines drawn, or -1 without drawing anything when the
- * spacing is not positive or would put more than RV_GRID_MAX lines on the
+ * spacing is not positive or would put more than GTY_GRID_MAX lines on the
  * screen. */
-int rv_draw_grid(rv_image *img, const rv_view *v, const rv_geotransform *gt,
-                 const rv_frame *f, const rv_grid_opts *g);
+int gty_draw_grid(gty_image *img, const gty_view *v, const gty_geotransform *gt,
+                 const gty_frame *f, const gty_grid_opts *g);
 
-#endif /* RV_OVERLAY_H */
+#endif /* GTY_OVERLAY_H */

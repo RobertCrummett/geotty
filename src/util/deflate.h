@@ -12,8 +12,8 @@
  * proves they agree, and separately check that zlib can read it too, which is
  * what proves the output is really DEFLATE and not merely self-consistent.
  */
-#ifndef RV_DEFLATE_H
-#define RV_DEFLATE_H
+#ifndef GTY_DEFLATE_H
+#define GTY_DEFLATE_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -21,10 +21,10 @@
 #include "util/util.h"
 
 /* Appends a zlib stream (RFC 1950) of `src` to `out`. */
-void rv_deflate_zlib(rv_buf *out, const void *src, size_t n);
+void gty_deflate_zlib(gty_buf *out, const void *src, size_t n);
 
 /* A bound on what that will append, for reserving in advance.  Compression
    can enlarge incompressible input, and this covers the worst case. */
-size_t rv_deflate_bound(size_t n);
+size_t gty_deflate_bound(size_t n);
 
-#endif /* RV_DEFLATE_H */
+#endif /* GTY_DEFLATE_H */

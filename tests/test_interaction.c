@@ -1,6 +1,6 @@
 /* test_interaction.c -- drives the application the way a user would.
  *
- * rv_app_open builds the whole application except the terminal, so keys and
+ * gty_app_open builds the whole application except the terminal, so keys and
  * commands can be pushed through the real input parser and the real handlers
  * without a console.  This is where the keybindings are actually verified. */
 
@@ -13,14 +13,14 @@
 #include "fixtures.h"
 #include "app/help.h"
 #include "app/internal.h"
-#include "data/rvr.h"
-#include "data/vector.h"   /* rv_raster_vector: gcc caught this, MSVC did not */
+#include "data/native.h"
+#include "data/vector.h"   /* gty_raster_vector: gcc caught this, MSVC did not */
 #include "platform/platform.h"
 #include "render/colormap.h"
 #include "terminal/term.h"
 #include "test.h"
 #include "util/log.h"
-#include "util/base64.h" /* rv_base64_len: test_iterm_frame */
+#include "util/base64.h" /* gty_base64_len: test_iterm_frame */
 #include "util/png.h"   /* the iterm frame is a PNG: test_iterm_frame */
 #include "util/util.h"
 
@@ -33,32 +33,32 @@
  * as a bug in panning.  Two groups have now been written that did exactly
  * that.  If a test needs another size, write it, use it, and write 256x256
  * back before returning. */
-#define TMPFILE "rv_test_interaction.rvr"
+#define TMPFILE "gty_test_interaction.gty"
 
 static void write_ramp_at(const char *path, int64_t w, int64_t h,
                           double ox, double oy, double px)
 {
-    rv_rvr_spec spec;
-    rv_rvr_writer *wr;
+    gty_native_spec spec;
+    gty_native_writer *wr;
     char err[256] = {0};
-    double *row = rv_xmalloc((size_t)w * sizeof *row);
+    double *row = gty_xmalloc((size_t)w * sizeof *row);
 
     memset(&spec, 0, sizeof spec);
     spec.width = w;
     spec.height = h;
-    spec.dt = RV_DT_F32;
+    spec.dt = GTY_DT_F32;
     spec.tile_w = spec.tile_h = 32;
     spec.crs = "EPSG:32755";
     spec.gt.a[0] = ox; spec.gt.a[1] = px;  spec.gt.a[2] = 0;
     spec.gt.a[3] = oy; spec.gt.a[4] = 0;   spec.gt.a[5] = -px;
 
-    wr = rv_rvr_create(path, &spec, err, sizeof err);
+    wr = gty_native_create(path, &spec, err, sizeof err);
     if (!wr) { printf("  setup failed: %s\n", err); free(row); return; }
     for (int64_t y = 0; y < h; y++) {
         for (int64_t x = 0; x < w; x++) row[x] = (double)(x + y);
-        rv_rvr_write_row(wr, row);
+        gty_native_write_row(wr, row);
     }
-    rv_rvr_finish(wr, err, sizeof err);
+    gty_native_finish(wr, err, sizeof err);
     free(row);
 }
 
@@ -67,28 +67,28 @@ static void write_ramp_at(const char *path, int64_t w, int64_t h,
    machinery, and a window with no width is what they used to produce. */
 static void write_flat(const char *path, int64_t w, int64_t h, double v)
 {
-    rv_rvr_spec    spec;
-    rv_rvr_writer *wr;
+    gty_native_spec    spec;
+    gty_native_writer *wr;
     char           err[256] = {0};
-    double        *row = rv_xmalloc((size_t)w * sizeof *row);
+    double        *row = gty_xmalloc((size_t)w * sizeof *row);
     int64_t        x, y;
 
     memset(&spec, 0, sizeof spec);
     spec.width = w;
     spec.height = h;
-    spec.dt = RV_DT_F32;
+    spec.dt = GTY_DT_F32;
     spec.tile_w = spec.tile_h = 32;
     spec.crs = "EPSG:32755";
     spec.gt.a[0] = 100000.0; spec.gt.a[1] = 10.0; spec.gt.a[2] = 0;
     spec.gt.a[3] = 200000.0; spec.gt.a[4] = 0;    spec.gt.a[5] = -10.0;
 
-    wr = rv_rvr_create(path, &spec, err, sizeof err);
+    wr = gty_native_create(path, &spec, err, sizeof err);
     if (!wr) { printf("  setup failed: %s\n", err); free(row); return; }
     for (y = 0; y < h; y++) {
         for (x = 0; x < w; x++) row[x] = v;
-        rv_rvr_write_row(wr, row);
+        gty_native_write_row(wr, row);
     }
-    rv_rvr_finish(wr, err, sizeof err);
+    gty_native_finish(wr, err, sizeof err);
     free(row);
 }
 
@@ -98,15 +98,15 @@ static void write_flat(const char *path, int64_t w, int64_t h, double v)
    answer when there are none. */
 static void write_void(const char *path, int64_t w, int64_t h, double nd)
 {
-    rv_rvr_spec    spec;
-    rv_rvr_writer *wr;
+    gty_native_spec    spec;
+    gty_native_writer *wr;
     char           err[256] = {0};
-    double        *row = rv_xmalloc((size_t)w * sizeof *row);
+    double        *row = gty_xmalloc((size_t)w * sizeof *row);
 
     memset(&spec, 0, sizeof spec);
     spec.width = w;
     spec.height = h;
-    spec.dt = RV_DT_F32;
+    spec.dt = GTY_DT_F32;
     spec.tile_w = spec.tile_h = 32;
     spec.crs = "EPSG:32755";
     spec.gt.a[0] = 100000.0; spec.gt.a[1] = 10.0; spec.gt.a[2] = 0;
@@ -114,13 +114,13 @@ static void write_void(const char *path, int64_t w, int64_t h, double nd)
     spec.has_nodata = 1;
     spec.nodata = nd;
 
-    wr = rv_rvr_create(path, &spec, err, sizeof err);
+    wr = gty_native_create(path, &spec, err, sizeof err);
     if (!wr) { printf("  setup failed: %s\n", err); free(row); return; }
     for (int64_t y = 0; y < h; y++) {
         for (int64_t x = 0; x < w; x++) row[x] = nd;
-        rv_rvr_write_row(wr, row);
+        gty_native_write_row(wr, row);
     }
-    rv_rvr_finish(wr, err, sizeof err);
+    gty_native_finish(wr, err, sizeof err);
     free(row);
 }
 
@@ -131,7 +131,7 @@ static void write_ramp(const char *path, int64_t w, int64_t h)
 }
 
 
-/* Does `needle` appear in the first `n` bytes?  rv_buf is not NUL terminated,
+/* Does `needle` appear in the first `n` bytes?  gty_buf is not NUL terminated,
    so strstr is not available here. */
 static int memmem_ascii(const void *hay, size_t n, const char *needle)
 {
@@ -157,9 +157,9 @@ static long memmem_at(const void *hay, size_t n, const char *needle)
     return -1;
 }
 
-static int open_app(rv_app *a)
+static int open_app(gty_app *a)
 {
-    rv_app_config cfg;
+    gty_app_config cfg;
     char err[256] = {0};
 
     memset(&cfg, 0, sizeof cfg);
@@ -171,41 +171,41 @@ static int open_app(rv_app *a)
     cfg.rows = 25;              /* 24 image rows -> 80x48 pixels */
     cfg.workers = -1;           /* synchronous: one frame, one exact answer */
 
-    if (rv_app_open(a, &cfg, err, sizeof err) != 0) {
+    if (gty_app_open(a, &cfg, err, sizeof err) != 0) {
         printf("  setup failed: %s\n", err);
         return -1;
     }
     return 0;
 }
 
-static void keys(rv_app *a, const char *s)
+static void keys(gty_app *a, const char *s)
 {
-    rv_app_handle_input(a, s, (int)strlen(s));
+    gty_app_handle_input(a, s, (int)strlen(s));
 }
 
 /* Defined further down, beside the first test that needed them, and used by
    several above it: render a frame into an image, and compare two. */
-static void frame_grab(rv_app *a, rv_image *dst);
-static int  frame_same(const rv_image *x, const rv_image *y);
+static void frame_grab(gty_app *a, gty_image *dst);
+static int  frame_same(const gty_image *x, const gty_image *y);
 
 
 /* --------------------------------------------------------------- datasets */
 
-#define TMPFILE2 "rv_test_interaction2.rvr"
-#define TMPFILE3 "rv_test_interaction3.rvr"
-#define TMPTIF   "rv_test_interaction.tif"
-#define TMPVEC   "rv_test_interaction.csv"
+#define TMPFILE2 "gty_test_interaction2.gty"
+#define TMPFILE3 "gty_test_interaction3.gty"
+#define TMPTIF   "gty_test_interaction.tif"
+#define TMPVEC   "gty_test_interaction.csv"
 
 /* Two surveys of overlapping ground at different resolutions -- which is what
    two epochs of the same area actually look like -- opened together. */
 static void test_datasets(void)
 {
-    rv_app a;
-    rv_app_config cfg;
+    gty_app a;
+    gty_app_config cfg;
     char err[256] = {0};
     double wx1, wy1, wx2, wy2, ground1, ground2;
 
-    rv_test_group("datasets");
+    gty_test_group("datasets");
 
     /* 10 m pixels at (100000, 200000), and 25 m pixels at (101000, 199000). */
     write_ramp(TMPFILE, 256, 256);
@@ -221,7 +221,7 @@ static void test_datasets(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
         printf("  setup failed: %s\n", err);
         return;
     }
@@ -233,7 +233,7 @@ static void test_datasets(void)
        seen would send the very first :ds# somewhere they did not ask for. */
     CHECK(a.altds == 0);
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "ds#") == -1);
+    CHECK(gty_app_command(&a, "ds#") == -1);
     CHECK(strstr(a.status, "alternate") != NULL);
     CHECK(a.cur == 0);
     CHECK(a.ds[0].raster != a.ds[1].raster);
@@ -243,16 +243,16 @@ static void test_datasets(void)
     CHECK(a.ds[0].vmax > a.ds[1].vmax);
 
     /* Put the view somewhere definite, then switch and ask where it is. */
-    CHECK(rv_app_command(&a, "goto 102000 198500") == 0);
-    CHECK(rv_app_command(&a, "zoom 2") == 0);
-    rv_gt_apply(&a.raster->gt, a.view.cx, a.view.cy, &wx1, &wy1);
-    ground1 = a.view.scale * rv_gt_pixel_width(&a.raster->gt);
+    CHECK(gty_app_command(&a, "goto 102000 198500") == 0);
+    CHECK(gty_app_command(&a, "zoom 2") == 0);
+    gty_gt_apply(&a.raster->gt, a.view.cx, a.view.cy, &wx1, &wy1);
+    ground1 = a.view.scale * gty_gt_pixel_width(&a.raster->gt);
 
-    CHECK(rv_app_command(&a, "next") == 0);
+    CHECK(gty_app_command(&a, "next") == 0);
     CHECK(a.cur == 1);
     CHECK(a.raster == a.ds[1].raster);
-    rv_gt_apply(&a.raster->gt, a.view.cx, a.view.cy, &wx2, &wy2);
-    ground2 = a.view.scale * rv_gt_pixel_width(&a.raster->gt);
+    gty_gt_apply(&a.raster->gt, a.view.cx, a.view.cy, &wx2, &wy2);
+    ground2 = a.view.scale * gty_gt_pixel_width(&a.raster->gt);
 
     /* The same ground, at the same size on the screen -- which is the whole
        point of flipping between two surveys.  Within half a pixel of the
@@ -265,9 +265,9 @@ static void test_datasets(void)
     CHECK(a.view.scale != 2.0);
 
     /* And back, to where it started. */
-    CHECK(rv_app_command(&a, "prev") == 0);
+    CHECK(gty_app_command(&a, "prev") == 0);
     CHECK(a.cur == 0);
-    rv_gt_apply(&a.raster->gt, a.view.cx, a.view.cy, &wx2, &wy2);
+    gty_gt_apply(&a.raster->gt, a.view.cx, a.view.cy, &wx2, &wy2);
     CHECK_NEAR(wx2, wx1, 12.5);
     CHECK_NEAR(wy2, wy1, 12.5);
     CHECK_NEAR(a.view.scale, 2.0, 1e-9);
@@ -284,37 +284,37 @@ static void test_datasets(void)
     CHECK(a.cur == 0);
 
     /* Per-dataset settings stay with their dataset. */
-    CHECK(rv_app_command(&a, "range 1 2") == 0);
-    CHECK(rv_app_command(&a, "next") == 0);
+    CHECK(gty_app_command(&a, "range 1 2") == 0);
+    CHECK(gty_app_command(&a, "next") == 0);
     CHECK(a.vmin != 1.0);
-    CHECK(rv_app_command(&a, "prev") == 0);
+    CHECK(gty_app_command(&a, "prev") == 0);
     CHECK_NEAR(a.vmin, 1.0, 1e-12);
     CHECK_NEAR(a.vmax, 2.0, 1e-12);
 
     /* Swipe: two datasets on one screen, sharing one view.  What is checked
        here is the framebuffer, because the whole feature is which pixels come
        from which file. */
-    CHECK(rv_app_command(&a, "ds 1") == 0);
-    CHECK(rv_app_command(&a, "range 0 1000") == 0);
-    CHECK(rv_app_command(&a, "fit") == 0);
+    CHECK(gty_app_command(&a, "ds 1") == 0);
+    CHECK(gty_app_command(&a, "range 0 1000") == 0);
+    CHECK(gty_app_command(&a, "fit") == 0);
     {
-        rv_image plain;
+        gty_image plain;
         int mid, y, left_same = 0, right_same = 0;
 
         /* A frame of the first dataset alone, to compare against.  The
            framebuffer is sized by draw_frame, which needs a terminal, so a
            headless test sizes it itself. */
-        rv_image_resize(&a.img, a.view.w, a.view.h);
+        gty_image_resize(&a.img, a.view.w, a.view.h);
         CHECK(a.img.w > 8 && a.img.h > 8);
         CHECK(a.swipe == 0);
-        rv_app_render(&a);
+        gty_app_render(&a);
         memset(&plain, 0, sizeof plain);
-        rv_image_resize(&plain, a.img.w, a.img.h);
+        gty_image_resize(&plain, a.img.w, a.img.h);
         memcpy(plain.rgb, a.img.rgb, (size_t)a.img.w * a.img.h * 3);
 
-        CHECK(rv_app_command(&a, "swipe 0.5") == 0);
+        CHECK(gty_app_command(&a, "swipe 0.5") == 0);
         CHECK(a.swipe == 1);
-        rv_app_render(&a);
+        gty_app_render(&a);
 
         mid = (int)(0.5 * a.img.w + 0.5);
         for (y = 0; y < a.img.h; y++) {
@@ -329,11 +329,11 @@ static void test_datasets(void)
         CHECK(right_same < a.img.h / 4);
 
 
-        CHECK(rv_app_command(&a, "swipe off") == 0);
-        rv_app_render(&a);
+        CHECK(gty_app_command(&a, "swipe off") == 0);
+        gty_app_render(&a);
         CHECK(memcmp(plain.rgb, a.img.rgb,
                      (size_t)a.img.w * a.img.h * 3) == 0);
-        rv_image_free(&plain);
+        gty_image_free(&plain);
     }
 
     /* `<` and `>` belong to the swipe, and with the swipe off they used to do
@@ -357,29 +357,29 @@ static void test_datasets(void)
 
         /* With the swipe on they move it and say nothing, because the line
            moving on screen is the answer. */
-        CHECK(rv_app_command(&a, "swipe 0.5") == 0);
+        CHECK(gty_app_command(&a, "swipe 0.5") == 0);
         a.status[0] = 0;
         keys(&a, ">");
         CHECK(a.swipe_at > 0.5);
         CHECK(a.status[0] == 0);
         keys(&a, "<");
         CHECK_NEAR(a.swipe_at, 0.5, 1e-9);
-        CHECK(rv_app_command(&a, "swipe off") == 0);
+        CHECK(gty_app_command(&a, "swipe off") == 0);
     }
 
     /* Out of range is refused, and by number is not. */
-    CHECK(rv_app_command(&a, "ds 0") == -1);
-    CHECK(rv_app_command(&a, "ds 3") == -1);
-    CHECK(rv_app_command(&a, "ds 2") == 0);
+    CHECK(gty_app_command(&a, "ds 0") == -1);
+    CHECK(gty_app_command(&a, "ds 3") == -1);
+    CHECK(gty_app_command(&a, "ds 2") == 0);
     CHECK(a.cur == 1);
 
     /* A dataset that does not cover where you were says so.
      *
        The topic says tab flips between surveys of the same place, and when
        they are not of the same place the flip moves you -- silently, until
-       now.  On real data: survey.rvr fitted whole sits at 603600E, and
+       now.  On real data: survey.gty fitted whole sits at 603600E, and
        switching to a survey that stops at 516000E lands 87 km away in a
-       corner, under the message "2/2  small.rvr".  The next number read
+       corner, under the message "2/2  small.gty".  The next number read
        off that screen is from ground nobody asked about.
 
        :goto has said this since --goto 60N,10E landed in the corner of an
@@ -387,19 +387,19 @@ static void test_datasets(void)
        cases are reachable: inside the overlap it must stay quiet, and the
        quiet half is what keeps the message from being one that fires on
        every switch. */
-    CHECK(rv_app_command(&a, "ds 1") == 0);
-    CHECK(rv_app_command(&a, "goto 101500 198000") == 0);   /* in both */
+    CHECK(gty_app_command(&a, "ds 1") == 0);
+    CHECK(gty_app_command(&a, "goto 101500 198000") == 0);   /* in both */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "ds 2") == 0);
+    CHECK(gty_app_command(&a, "ds 2") == 0);
     if (strstr(a.status, "does not cover") != NULL)
         printf("  a switch inside the overlap complained: %s\n",
                a.status);
     CHECK(strstr(a.status, "does not cover") == NULL);
 
-    CHECK(rv_app_command(&a, "ds 1") == 0);
-    CHECK(rv_app_command(&a, "goto 100200 199900") == 0);   /* only in one */
+    CHECK(gty_app_command(&a, "ds 1") == 0);
+    CHECK(gty_app_command(&a, "goto 100200 199900") == 0);   /* only in one */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "ds 2") == 0);
+    CHECK(gty_app_command(&a, "ds 2") == 0);
     if (strstr(a.status, "does not cover") == NULL)
         printf("  a switch that moved the view said only: %s\n",
                a.status);
@@ -412,35 +412,35 @@ static void test_datasets(void)
        so vim like, :ds 1 etc."  The verb now ends at a digit or a #, neither
        of which any command name contains, so one rule gives :ds2, :bu2,
        :band2 and :zoom3 without any of them knowing about it. */
-    CHECK(rv_app_command(&a, "ds1") == 0);
+    CHECK(gty_app_command(&a, "ds1") == 0);
     CHECK(a.cur == 0);
-    CHECK(rv_app_command(&a, "ds2") == 0);
+    CHECK(gty_app_command(&a, "ds2") == 0);
     CHECK(a.cur == 1);
-    CHECK(rv_app_command(&a, "ds0") == -1);      /* still bounded */
+    CHECK(gty_app_command(&a, "ds0") == -1);      /* still bounded */
 
     /* The verb has to have started before a digit can end it.  Without that,
        a line beginning with one splits into an empty verb and an argument,
-       and an empty verb is how rv_app_command spells "nothing was typed" --
+       and an empty verb is how gty_app_command spells "nothing was typed" --
        so `:2` would be accepted in silence rather than refused.  vim has a
-       meaning for a bare number and rv has none, which makes saying so the
+       meaning for a bare number and geotty has none, which makes saying so the
        whole of the right behavior. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "2") == -1);
+    CHECK(gty_app_command(&a, "2") == -1);
     CHECK(strstr(a.status, "2") != NULL);
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "#") == -1);
+    CHECK(gty_app_command(&a, "#") == -1);
 
     /* And the alternate, which had no way to be asked for.  Two channels of
        one survey are compared by flipping between them; tab walks all of
        them and stops being a flip the moment a third is open. */
-    CHECK(rv_app_command(&a, "ds#") == 0);
+    CHECK(gty_app_command(&a, "ds#") == 0);
     CHECK(a.cur == 0);
-    CHECK(rv_app_command(&a, "ds#") == 0);
+    CHECK(gty_app_command(&a, "ds#") == 0);
     CHECK(a.cur == 1);
     /* Whichever way you left it: a number and a name leave the same trail,
        because switch_dataset is the one place that records it. */
-    CHECK(rv_app_command(&a, "ds 1") == 0);
-    CHECK(rv_app_command(&a, "ds#") == 0);
+    CHECK(gty_app_command(&a, "ds 1") == 0);
+    CHECK(gty_app_command(&a, "ds#") == 0);
     CHECK(a.cur == 1);
 
     /* A close renumbers what is left, and a position is not a dataset once
@@ -452,23 +452,23 @@ static void test_datasets(void)
         char open2[512];
 
         snprintf(open2, sizeof open2, "open %s", TMPFILE2);
-        CHECK(rv_app_command(&a, "ds 1") == 0);
-        CHECK(rv_app_command(&a, open2) == 0);
+        CHECK(gty_app_command(&a, "ds 1") == 0);
+        CHECK(gty_app_command(&a, open2) == 0);
         CHECK(a.nds == 3);
         CHECK(a.cur == 2);
         CHECK(a.altds == 0);                     /* what you were shown */
-        CHECK(rv_app_command(&a, "ds#") == 0);
+        CHECK(gty_app_command(&a, "ds#") == 0);
         CHECK(a.cur == 0);
-        CHECK(rv_app_command(&a, "ds 3") == 0);
-        CHECK(rv_app_command(&a, "close") == 0);
+        CHECK(gty_app_command(&a, "ds 3") == 0);
+        CHECK(gty_app_command(&a, "close") == 0);
         CHECK(a.nds == 2);
         CHECK(a.altds == a.cur);                 /* nothing to go back to */
         a.status[0] = 0;
-        CHECK(rv_app_command(&a, "ds#") == -1);
+        CHECK(gty_app_command(&a, "ds#") == -1);
         CHECK(strstr(a.status, "alternate") != NULL);
     }
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     CHECK(a.nds == 0);
     remove(TMPFILE2);
 }
@@ -477,10 +477,10 @@ static void test_datasets(void)
 
 static void test_pan_zoom(void)
 {
-    rv_app a;
+    gty_app a;
     double cx, cy, scale, d1, d5, step;
 
-    rv_test_group("keys: pan and zoom");
+    gty_test_group("keys: pan and zoom");
     if (open_app(&a) != 0) return;
 
     CHECK(a.view.w == 80 && a.view.h == 48);
@@ -528,9 +528,9 @@ static void test_pan_zoom(void)
     cx = a.view.cx;
     keys(&a, "L");
     CHECK_NEAR(a.view.cx, cx, 1e-12);
-    CHECK(a.mode == RV_MODE_LOOK);
+    CHECK(a.mode == GTY_MODE_LOOK);
     keys(&a, "L");
-    CHECK(a.mode == RV_MODE_MOVE);
+    CHECK(a.mode == GTY_MODE_MOVE);
     CHECK_NEAR(a.view.cx, cx, 1e-12);
 
     /* `.` repeats the last action, which is what replaces the fast keys. */
@@ -618,18 +618,18 @@ static void test_pan_zoom(void)
     CHECK(a.view.scale >= 1.0 / 256.0 - 1e-12);
     CHECK(a.view.scale > 0);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 /* ------------------------------------------------------------ appearance */
 
 static void test_appearance(void)
 {
-    rv_app a;
-    const rv_colormap *first;
+    gty_app a;
+    const gty_colormap *first;
     double span;
 
-    rv_test_group("keys: colormap and contrast");
+    gty_test_group("keys: colormap and contrast");
     if (open_app(&a) != 0) return;
 
     CHECK(strcmp(a.cmap->name, "gray") == 0);
@@ -639,7 +639,7 @@ static void test_appearance(void)
     keys(&a, "C");
     CHECK(a.cmap == first);
     /* Cycling all the way round returns to the start. */
-    for (int i = 0; i < rv_colormap_count(); i++) keys(&a, "c");
+    for (int i = 0; i < gty_colormap_count(); i++) keys(&a, "c");
     CHECK(a.cmap == first);
 
     CHECK(a.invert == 0);
@@ -678,16 +678,16 @@ static void test_appearance(void)
     keys(&a, "A");
     CHECK_NEAR(a.vmax, 510.0, 1e-3);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 /* ----------------------------------------------------------------- marks */
 
 static void test_marks(void)
 {
-    rv_app a;
+    gty_app a;
 
-    rv_test_group("keys: marks");
+    gty_test_group("keys: marks");
     if (open_app(&a) != 0) return;
 
     keys(&a, "G");
@@ -715,16 +715,16 @@ static void test_marks(void)
     keys(&a, "'z");
     CHECK(strstr(a.status, "not set") != NULL);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 /* -------------------------------------------------------------- commands */
 
 static void test_commands(void)
 {
-    rv_app a;
+    gty_app a;
 
-    rv_test_group("command line");
+    gty_test_group("command line");
     if (open_app(&a) != 0) return;
 
     /* Typing a command echoes into cmdline and only acts on Enter. */
@@ -773,56 +773,56 @@ static void test_commands(void)
        on its own would put a readout where the footer was and leave it
        there: nothing redraws a still picture afterward. */
     keys(&a, ":h motion\r");
-    CHECK(a.panel == RV_PANEL_HELP);
+    CHECK(a.panel == GTY_PANEL_HELP);
     a.dirty = a.status_dirty = 0;
     keys(&a, ":");
     CHECK(a.status_dirty == 1);     /* the prompt is the status line's */
     CHECK(a.dirty == 0);
     a.dirty = a.status_dirty = 0;
     keys(&a, "\x1b");
-    rv_app_idle(&a);
+    gty_app_idle(&a);
     CHECK(a.cmd_mode == 0);
     CHECK(a.dirty == 1);            /* the footer is the manual's */
     CHECK(a.status_dirty == 0);
     keys(&a, "q");
-    CHECK(a.panel == RV_PANEL_NONE);
+    CHECK(a.panel == GTY_PANEL_NONE);
 
     /* A line that will not take another character says so.
      *
        Pasting is what reaches this: a survey path pasted at :e is routinely
        half of what the prompt used to hold, and the prompt held 128 bytes
-       while rv_app_command's own copy held 512 -- so a command in between
+       while gty_app_command's own copy held 512 -- so a command in between
        could be run from --cmd or a session file and could not be typed.
        One limit now, and the end of it is announced rather than swallowed;
-       silently dropping characters is the fault rv_app_command already
+       silently dropping characters is the fault gty_app_command already
        refuses to commit, one buffer further along. */
     {
-        char big[RV_CMDLEN + 40];
+        char big[GTY_CMDLEN + 40];
         int  i;
 
         keys(&a, "\x1b");
-        rv_app_idle(&a);
+        gty_app_idle(&a);
         big[0] = ':';
         for (i = 1; i < (int)sizeof big - 1; i++) big[i] = 'z';
         big[sizeof big - 1] = 0;
         a.status[0] = 0;
         keys(&a, big);
-        CHECK(a.cmdlen == RV_CMDLEN - 1);
+        CHECK(a.cmdlen == GTY_CMDLEN - 1);
         CHECK(strstr(a.status, "full") != NULL);
         /* And what did fit is a whole line, not a cut one: the parser's
            copy is the same size, so anything the prompt accepted it takes. */
         CHECK((int)strlen(a.cmdline) == a.cmdlen);
         keys(&a, "\x1b");
-        rv_app_idle(&a);
+        gty_app_idle(&a);
         CHECK(a.cmd_mode == 0);
     }
 
     /* Escape abandons the command.  A bare ESC only becomes a keypress once
-       the terminal has gone quiet, which is what rv_app_idle decides. */
+       the terminal has gone quiet, which is what gty_app_idle decides. */
     keys(&a, ":range 1 2");
     keys(&a, "\x1b");
     CHECK(a.cmd_mode == 1);
-    rv_app_idle(&a);
+    gty_app_idle(&a);
     CHECK(a.cmd_mode == 0);
     CHECK(a.vmin != 1.0);
 
@@ -847,77 +847,77 @@ static void test_commands(void)
     keys(&a, "\x7f");                        /* the two-byte omega */
     CHECK(strcmp(a.cmdline, "write K\xc3\xa4rnten ") == 0);
     keys(&a, "\x1b");
-    rv_app_idle(&a);
+    gty_app_idle(&a);
     CHECK(a.cmd_mode == 0);
 
     /* range, zoom, fit, full, auto. */
-    CHECK(rv_app_command(&a, "range 5 10") == 0);
+    CHECK(gty_app_command(&a, "range 5 10") == 0);
     CHECK_NEAR(a.vmin, 5, 1e-12);
     CHECK_NEAR(a.vmax, 10, 1e-12);
-    CHECK(rv_app_command(&a, "range 10 5") == -1);      /* inverted */
-    CHECK(rv_app_command(&a, "range 1") == -1);         /* missing argument */
-    CHECK(rv_app_command(&a, "range abc def") == -1);
+    CHECK(gty_app_command(&a, "range 10 5") == -1);      /* inverted */
+    CHECK(gty_app_command(&a, "range 1") == -1);         /* missing argument */
+    CHECK(gty_app_command(&a, "range abc def") == -1);
     CHECK_NEAR(a.vmin, 5, 1e-12);                       /* unchanged on error */
 
-    CHECK(rv_app_command(&a, "zoom 4") == 0);
+    CHECK(gty_app_command(&a, "zoom 4") == 0);
     CHECK_NEAR(a.view.scale, 4.0, 1e-12);
-    CHECK(rv_app_command(&a, "zoom -1") == -1);
+    CHECK(gty_app_command(&a, "zoom -1") == -1);
     /* Bare it answers rather than refusing -- the commands topic names
        :zoom among the five commands that say what they are when asked
        with nothing -- and leaves the scale where it found it. */
-    CHECK(rv_app_command(&a, "zoom") == 0);
+    CHECK(gty_app_command(&a, "zoom") == 0);
     CHECK_NEAR(a.view.scale, 4.0, 1e-12);
 
-    CHECK(rv_app_command(&a, "full") == 0);
+    CHECK(gty_app_command(&a, "full") == 0);
     CHECK_NEAR(a.vmax, 510.0, 1e-3);
 
-    CHECK(rv_app_command(&a, "fit") == 0);
+    CHECK(gty_app_command(&a, "fit") == 0);
     CHECK_NEAR(a.view.cx, 128, 1e-9);
 
     /* goto takes world coordinates and lands on the right pixel. */
-    CHECK(rv_app_command(&a, "goto 100600 199300") == 0);
+    CHECK(gty_app_command(&a, "goto 100600 199300") == 0);
     CHECK_NEAR(a.view.cx, 60, 1e-6);
     CHECK_NEAR(a.view.cy, 70, 1e-6);
-    CHECK(rv_app_command(&a, "goto 100600,199300") == 0);
+    CHECK(gty_app_command(&a, "goto 100600,199300") == 0);
     CHECK_NEAR(a.view.cx, 60, 1e-6);
-    CHECK(rv_app_command(&a, "goto 1") == -1);
+    CHECK(gty_app_command(&a, "goto 1") == -1);
 
-    CHECK(rv_app_command(&a, "cmap nonesuch") == -1);
-    CHECK(rv_app_command(&a, "wibble") == -1);
+    CHECK(gty_app_command(&a, "cmap nonesuch") == -1);
+    CHECK(gty_app_command(&a, "wibble") == -1);
     CHECK(strstr(a.status, "unknown command") != NULL);
 
     /* An empty command is accepted and does nothing. */
-    CHECK(rv_app_command(&a, "") == 0);
-    CHECK(rv_app_command(&a, "   ") == 0);
+    CHECK(gty_app_command(&a, "") == 0);
+    CHECK(gty_app_command(&a, "   ") == 0);
 
-    CHECK(rv_app_command(&a, "help") == 0);
-    CHECK(a.panel == RV_PANEL_HELP);
-    a.panel = RV_PANEL_NONE;
+    CHECK(gty_app_command(&a, "help") == 0);
+    CHECK(a.panel == GTY_PANEL_HELP);
+    a.panel = GTY_PANEL_NONE;
 
     /* Switching backend keeps the app alive. */
-    CHECK(rv_app_command(&a, "gfx ansi") == 0);
+    CHECK(gty_app_command(&a, "gfx ansi") == 0);
     CHECK(strcmp(a.gfx->name, "ansi") == 0);
     CHECK(a.gfx->cell_w == 1 && a.gfx->cell_h == 2);
-    CHECK(rv_app_command(&a, "gfx iterm") == 0);
+    CHECK(gty_app_command(&a, "gfx iterm") == 0);
     CHECK(strcmp(a.gfx->name, "iterm") == 0);
     /* Switching backends must size the new one, not leave it at its default
        until the next pixel-size reply happens to arrive. */
     CHECK(a.gfx->cell_w == a.term.cell_w && a.gfx->cell_h == a.term.cell_h);
-    CHECK(rv_app_command(&a, "gfx sixel") == 0);
+    CHECK(gty_app_command(&a, "gfx sixel") == 0);
     CHECK(strcmp(a.gfx->name, "sixel") == 0);
-    CHECK(rv_app_command(&a, "gfx iterm2") == -1);
+    CHECK(gty_app_command(&a, "gfx iterm2") == -1);
     CHECK(strcmp(a.gfx->name, "sixel") == 0);   /* unchanged after a refusal */
 
     /* This test has been rearranging the session since it opened, so a
        bare :q now asks for the ! that means "discard". */
     CHECK(a.quit == 0);
-    CHECK(rv_app_command(&a, "q") == -1);
+    CHECK(gty_app_command(&a, "q") == -1);
     CHECK(a.quit == 0);
     CHECK(strstr(a.status, ":q!") != NULL);
-    CHECK(rv_app_command(&a, "q!") == 0);
+    CHECK(gty_app_command(&a, "q!") == 0);
     CHECK(a.quit == 1);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 /* Leaving takes a command, not a keystroke.
@@ -935,9 +935,9 @@ static void test_commands(void)
  * somebody pressing q to leave would conclude. */
 static void test_quit(void)
 {
-    rv_app a;
+    gty_app a;
 
-    rv_test_group("q does not quit; :q does");
+    gty_test_group("q does not quit; :q does");
 
     /* The key, with nothing open: no quit, and a message naming what does. */
     if (open_app(&a) != 0) return;
@@ -948,65 +948,65 @@ static void test_quit(void)
     CHECK(a.status[0] != 0);
     if (!strstr(a.status, ":q")) printf("  said: \"%s\"\n", a.status);
     CHECK(strstr(a.status, ":q") != NULL);
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     /* Held down, or leant on: still there. */
     if (open_app(&a) != 0) return;
     keys(&a, "qqqqqqqq");
     CHECK(a.quit == 0);
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     /* The command, in full and abbreviated -- : resolves it like vim. */
     if (open_app(&a) != 0) return;
     keys(&a, ":quit\r");
     CHECK(a.quit == 1);
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     if (open_app(&a) != 0) return;
     keys(&a, ":q\r");
     CHECK(a.quit == 1);
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     /* Ctrl-C is the terminal's own way out and stays one: a program that
        ignored it would be worse behaved than the one this replaces. */
     if (open_app(&a) != 0) return;
     keys(&a, "\x03");
     CHECK(a.quit == 1);
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     /* q over a panel closes the panel and stops there.  It used to do both
        -- close it and quit -- so dismissing :stats ended the session. */
     if (open_app(&a) != 0) return;
     keys(&a, ":st\r");
-    CHECK(a.panel != RV_PANEL_NONE);
+    CHECK(a.panel != GTY_PANEL_NONE);
     keys(&a, "q");
-    CHECK(a.panel == RV_PANEL_NONE);
+    CHECK(a.panel == GTY_PANEL_NONE);
     CHECK(a.quit == 0);
 
     /* And over the manual, which scrolls rather than dismissing on any key. */
     keys(&a, ":h\r");
-    CHECK(a.panel == RV_PANEL_HELP);
+    CHECK(a.panel == GTY_PANEL_HELP);
     keys(&a, "q");
-    CHECK(a.panel == RV_PANEL_NONE);
+    CHECK(a.panel == GTY_PANEL_NONE);
     CHECK(a.quit == 0);
 
     /* And over a selection, where q has always meant clear. */
     keys(&a, "v5j5l");
-    CHECK(RV_SELECTING(&a));
+    CHECK(GTY_SELECTING(&a));
     keys(&a, "q");
-    CHECK(!RV_SELECTING(&a));
+    CHECK(!GTY_SELECTING(&a));
     CHECK(a.quit == 0);
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 /* ----------------------------------------------------------------- mouse */
 
 static void test_mouse(void)
 {
-    rv_app a;
+    gty_app a;
     double scale, cx;
 
-    rv_test_group("mouse");
+    gty_test_group("mouse");
     if (open_app(&a) != 0) return;
 
     a.gfx->cell_w = 1;
@@ -1018,10 +1018,10 @@ static void test_mouse(void)
     scale = a.view.scale;
     {
         double rx, ry, sx, sy;
-        rv_view_to_raster(&a.view, 19.5, 19.0, &rx, &ry);
+        gty_view_to_raster(&a.view, 19.5, 19.0, &rx, &ry);
         keys(&a, "\x1b[<64;20;10M");           /* wheel up at col 20 row 10 */
         CHECK(a.view.scale < scale);
-        rv_view_to_screen(&a.view, rx, ry, &sx, &sy);
+        gty_view_to_screen(&a.view, rx, ry, &sx, &sy);
         CHECK_NEAR(sx, 19.5, 1e-6);
         CHECK_NEAR(sy, 19.0, 1e-6);
     }
@@ -1048,7 +1048,7 @@ static void test_mouse(void)
     keys(&a, "x");
     CHECK(a.probe_from_mouse == 0);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 /* ------------------------------------------------------------- rendering */
@@ -1057,14 +1057,14 @@ static void test_mouse(void)
    render exercises view sizing, level choice, color mapping and nodata. */
 static void test_headless_render(void)
 {
-    rv_app a;
-    rv_render_opts o;
+    gty_app a;
+    gty_render_opts o;
     int nonbg = 0;
 
-    rv_test_group("headless render");
+    gty_test_group("headless render");
     if (open_app(&a) != 0) return;
 
-    rv_image_resize(&a.img, a.view.w, a.view.h);
+    gty_image_resize(&a.img, a.view.w, a.view.h);
     memset(&o, 0, sizeof o);
     o.cmap = a.cmap;
     o.vmin = a.vmin;
@@ -1077,31 +1077,31 @@ static void test_headless_render(void)
        assuming some byte value never occurs in the output. */
     {
         size_t n = (size_t)a.img.w * a.img.h * 3;
-        uint8_t *first = rv_xmalloc(n);
+        uint8_t *first = gty_xmalloc(n);
 
         for (double s = 1.0 / 64; s < 4096; s *= 1.7) {
             a.view.scale = s;
             memset(a.img.rgb, 0x00, n);
-            rv_render(&a.img, a.cache, a.raster, &a.view, &o);
+            gty_render(&a.img, a.cache, a.raster, &a.view, &o);
             memcpy(first, a.img.rgb, n);
             memset(a.img.rgb, 0xff, n);
-            rv_render(&a.img, a.cache, a.raster, &a.view, &o);
+            gty_render(&a.img, a.cache, a.raster, &a.view, &o);
             CHECK(memcmp(first, a.img.rgb, n) == 0);
         }
         free(first);
     }
-    RV_UNUSED(nonbg);
+    GTY_UNUSED(nonbg);
 
     /* The value ramp increases left to right and top to bottom. */
     a.view.scale = 1.0;
     a.view.cx = 128; a.view.cy = 128;
-    rv_render(&a.img, a.cache, a.raster, &a.view, &o);
+    gty_render(&a.img, a.cache, a.raster, &a.view, &o);
     CHECK(a.img.rgb[(24 * a.img.w + 0) * 3] <
           a.img.rgb[(24 * a.img.w + a.img.w - 1) * 3]);
     CHECK(a.img.rgb[(0 * a.img.w + 40) * 3] <
           a.img.rgb[((a.img.h - 1) * a.img.w + 40) * 3]);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 /* Asynchronous loading must be invisible in the end: a cold view draws
@@ -1110,16 +1110,16 @@ static void test_headless_render(void)
    produced. */
 static void test_progressive_refinement(void)
 {
-    rv_app_config cfg;
-    rv_app sync_app, async_app;
-    rv_render_opts o;
+    gty_app_config cfg;
+    gty_app sync_app, async_app;
+    gty_render_opts o;
     char err[256] = {0};
-    rv_cache_stats st;
+    gty_cache_stats st;
     uint8_t *reference;
     size_t n;
     size_t placeholder = 0;
 
-    rv_test_group("asynchronous loading");
+    gty_test_group("asynchronous loading");
 
     memset(&cfg, 0, sizeof cfg);
     cfg.path = TMPFILE;
@@ -1130,7 +1130,7 @@ static void test_progressive_refinement(void)
     cfg.rows = 25;
 
     memset(&o, 0, sizeof o);
-    o.cmap = rv_colormap_by_name("gray");
+    o.cmap = gty_colormap_by_name("gray");
     o.vmin = 0;
     o.vmax = 510;
     /* A color the gray colormap cannot produce, so a placeholder pixel is
@@ -1139,23 +1139,23 @@ static void test_progressive_refinement(void)
 
     /* The answer, computed with every read done inline. */
     cfg.workers = -1;
-    if (rv_app_open(&sync_app, &cfg, err, sizeof err) != 0) {
+    if (gty_app_open(&sync_app, &cfg, err, sizeof err) != 0) {
         printf("  setup failed: %s\n", err);
         return;
     }
     sync_app.view.scale = 1.0;
     sync_app.view.cx = 128;
     sync_app.view.cy = 128;
-    rv_image_resize(&sync_app.img, sync_app.view.w, sync_app.view.h);
-    rv_render(&sync_app.img, sync_app.cache, sync_app.raster, &sync_app.view, &o);
+    gty_image_resize(&sync_app.img, sync_app.view.w, sync_app.view.h);
+    gty_render(&sync_app.img, sync_app.cache, sync_app.raster, &sync_app.view, &o);
     n = (size_t)sync_app.img.w * sync_app.img.h * 3;
-    reference = rv_xmalloc(n);
+    reference = gty_xmalloc(n);
     memcpy(reference, sync_app.img.rgb, n);
-    rv_app_close(&sync_app);
+    gty_app_close(&sync_app);
 
     /* The same view, cold, with workers. */
     cfg.workers = 2;
-    if (rv_app_open(&async_app, &cfg, err, sizeof err) != 0) {
+    if (gty_app_open(&async_app, &cfg, err, sizeof err) != 0) {
         printf("  setup failed: %s\n", err);
         free(reference);
         return;
@@ -1163,9 +1163,9 @@ static void test_progressive_refinement(void)
     async_app.view.scale = 1.0;
     async_app.view.cx = 128;
     async_app.view.cy = 128;
-    rv_image_resize(&async_app.img, async_app.view.w, async_app.view.h);
+    gty_image_resize(&async_app.img, async_app.view.w, async_app.view.h);
 
-    rv_render(&async_app.img, async_app.cache, async_app.raster,
+    gty_render(&async_app.img, async_app.cache, async_app.raster,
               &async_app.view, &o);
 
     /* Whatever the cold frame drew, it drew from real data: the coarsest
@@ -1179,38 +1179,38 @@ static void test_progressive_refinement(void)
     CHECK(placeholder == 0);
 
     /* And it scheduled the finer tiles rather than blocking for them. */
-    rv_cache_get_stats(async_app.cache, &st);
+    gty_cache_get_stats(async_app.cache, &st);
     CHECK(st.misses > 0);
 
     /* Once the reads land, the picture is exactly right. */
-    rv_cache_drain(async_app.cache);
-    CHECK(rv_cache_pending(async_app.cache) == 0);
-    CHECK(rv_cache_take_arrivals(async_app.cache) > 0);
-    rv_render(&async_app.img, async_app.cache, async_app.raster,
+    gty_cache_drain(async_app.cache);
+    CHECK(gty_cache_pending(async_app.cache) == 0);
+    CHECK(gty_cache_take_arrivals(async_app.cache) > 0);
+    gty_render(&async_app.img, async_app.cache, async_app.raster,
               &async_app.view, &o);
     CHECK(memcmp(reference, async_app.img.rgb, n) == 0);
 
     /* Arrivals are consumed, not latched. */
-    CHECK(rv_cache_take_arrivals(async_app.cache) == 0);
+    CHECK(gty_cache_take_arrivals(async_app.cache) == 0);
 
     /* A warm view needs no reads at all, so it is right immediately. */
     memset(async_app.img.rgb, 0, n);
-    rv_render(&async_app.img, async_app.cache, async_app.raster,
+    gty_render(&async_app.img, async_app.cache, async_app.raster,
               &async_app.view, &o);
     CHECK(memcmp(reference, async_app.img.rgb, n) == 0);
-    CHECK(rv_cache_pending(async_app.cache) == 0);
+    CHECK(gty_cache_pending(async_app.cache) == 0);
 
     /* Panning to unseen data schedules work without blocking. */
     async_app.view.cx = 20;
     async_app.view.cy = 240;
-    rv_render(&async_app.img, async_app.cache, async_app.raster,
+    gty_render(&async_app.img, async_app.cache, async_app.raster,
               &async_app.view, &o);
-    rv_cache_drain(async_app.cache);
-    CHECK(rv_cache_pending(async_app.cache) == 0);
+    gty_cache_drain(async_app.cache);
+    CHECK(gty_cache_pending(async_app.cache) == 0);
 
     /* Closing with prefetches still in flight must not hang or corrupt. */
-    rv_render_prefetch(async_app.cache, async_app.raster, &async_app.view);
-    rv_app_close(&async_app);
+    gty_render_prefetch(async_app.cache, async_app.raster, &async_app.view);
+    gty_app_close(&async_app);
     free(reference);
 }
 
@@ -1366,47 +1366,47 @@ static void test_nearest_name(void)
     int i, n;
     const char *const *names;
 
-    rv_test_group("nearest name");
+    gty_test_group("nearest name");
 
     /* The mistakes people actually make: a dropped letter, a doubled one, a
        swapped pair, a wrong one, the wrong case. */
-    CHECK(strcmp(rv_nearest_name("virdis",   CMAPS, NC), "viridis") == 0);
-    CHECK(strcmp(rv_nearest_name("viridiss", CMAPS, NC), "viridis") == 0);
-    CHECK(strcmp(rv_nearest_name("viridsi",  CMAPS, NC), "viridis") == 0);
-    CHECK(strcmp(rv_nearest_name("veridis",  CMAPS, NC), "viridis") == 0);
-    CHECK(strcmp(rv_nearest_name("Viridis",  CMAPS, NC), "viridis") == 0);
-    CHECK(strcmp(rv_nearest_name("grey",     CMAPS, NC), "gray")    == 0);
-    CHECK(strcmp(rv_nearest_name("quadrent", GFX,   NG), "quadrant") == 0);
-    CHECK(strcmp(rv_nearest_name("sixl",     GFX,   NG), "sixel")   == 0);
-    CHECK(strcmp(rv_nearest_name("itrem",    GFX,   NG), "iterm")   == 0);
+    CHECK(strcmp(gty_nearest_name("virdis",   CMAPS, NC), "viridis") == 0);
+    CHECK(strcmp(gty_nearest_name("viridiss", CMAPS, NC), "viridis") == 0);
+    CHECK(strcmp(gty_nearest_name("viridsi",  CMAPS, NC), "viridis") == 0);
+    CHECK(strcmp(gty_nearest_name("veridis",  CMAPS, NC), "viridis") == 0);
+    CHECK(strcmp(gty_nearest_name("Viridis",  CMAPS, NC), "viridis") == 0);
+    CHECK(strcmp(gty_nearest_name("grey",     CMAPS, NC), "gray")    == 0);
+    CHECK(strcmp(gty_nearest_name("quadrent", GFX,   NG), "quadrant") == 0);
+    CHECK(strcmp(gty_nearest_name("sixl",     GFX,   NG), "sixel")   == 0);
+    CHECK(strcmp(gty_nearest_name("itrem",    GFX,   NG), "iterm")   == 0);
 
     /* A word that is simply something else gets no suggestion.  A confident
        wrong answer is worse than none, so this is the half worth testing. */
-    CHECK(rv_nearest_name("rainbow",  CMAPS, NC) == NULL);
-    CHECK(rv_nearest_name("jet",      CMAPS, NC) == NULL);
-    CHECK(rv_nearest_name("zzzzz",    GFX,   NG) == NULL);
-    CHECK(rv_nearest_name("",         GFX,   NG) == NULL);
-    CHECK(rv_nearest_name(NULL,       GFX,   NG) == NULL);
-    CHECK(rv_nearest_name("sixel",    GFX,   0)  == NULL);
+    CHECK(gty_nearest_name("rainbow",  CMAPS, NC) == NULL);
+    CHECK(gty_nearest_name("jet",      CMAPS, NC) == NULL);
+    CHECK(gty_nearest_name("zzzzz",    GFX,   NG) == NULL);
+    CHECK(gty_nearest_name("",         GFX,   NG) == NULL);
+    CHECK(gty_nearest_name(NULL,       GFX,   NG) == NULL);
+    CHECK(gty_nearest_name("sixel",    GFX,   0)  == NULL);
 
     /* An exact name is its own nearest, which is what makes it safe to call
        this after a lookup has already failed. */
     for (i = 0; i < NC; i++)
-        CHECK(strcmp(rv_nearest_name(CMAPS[i], CMAPS, NC), CMAPS[i]) == 0);
+        CHECK(strcmp(gty_nearest_name(CMAPS[i], CMAPS, NC), CMAPS[i]) == 0);
 
     /* And the backend list the messages print really is the factory's: every
        name in it constructs, and nothing else does. */
-    names = rv_gfx_names(&n);
+    names = gty_gfx_names(&n);
     CHECK(n == NG);
     for (i = 0; i < n; i++) {
-        rv_gfx *g = rv_gfx_create(names[i]);
+        gty_gfx *g = gty_gfx_create(names[i]);
         CHECK(g != NULL);
         if (g) {
             CHECK(strcmp(g->name, names[i]) == 0);
             g->destroy(g);
         }
     }
-    CHECK(rv_gfx_create("nosuchbackend") == NULL);
+    CHECK(gty_gfx_create("nosuchbackend") == NULL);
 }
 
 static void test_sextant_chart(void)
@@ -1490,7 +1490,7 @@ static void test_quadrant_chart(void)
 {
     int seen[0x25a0 - 0x2596];
 
-    rv_test_group("quadrant chart");
+    gty_test_group("quadrant chart");
 
     /* Every one of the sixteen patterns has a character, the ten in the run
        are used once each, and the six specials come from outside it. */
@@ -1588,19 +1588,19 @@ static int count_occurrences(const char *hay, const char *needle)
  * renderer chooses can. */
 static void test_colorbar_label_fit(void)
 {
-    rv_test_group("two numbers under a color bar");
+    gty_test_group("two numbers under a color bar");
 
     /* Wide enough for both at full size: nothing is given up. */
-    CHECK(rv_render_label_scale("0", "1", 240, 3) == 3);
+    CHECK(gty_render_label_scale("0", "1", 240, 3) == 3);
 
     /* The case that was wrong.  At 400 pixels the bar is 100 and the labels
        are 72 and 40 at scale 2 -- they overlap by twelve -- so a smaller
        scale is chosen and both fit inside it. */
     {
-        int s = rv_render_label_scale("1.247e-05", "85.82", 100, 2);
+        int s = gty_render_label_scale("1.247e-05", "85.82", 100, 2);
         CHECK(s >= 1 && s < 2);
-        CHECK(rv_render_text_width("1.247e-05", s) +
-              rv_render_text_width("85.82", s) < 100);
+        CHECK(gty_render_text_width("1.247e-05", s) +
+              gty_render_text_width("85.82", s) < 100);
     }
 
     /* Whatever it returns, the two never touch: at every width from too
@@ -1619,55 +1619,55 @@ static void test_colorbar_label_fit(void)
         for (p = 0; p < sizeof PAIRS / sizeof PAIRS[0]; p++)
             for (bw = 1; bw <= 260; bw++)
                 for (ts = 1; ts <= 3; ts++) {
-                    int s = rv_render_label_scale(PAIRS[p][0], PAIRS[p][1],
+                    int s = gty_render_label_scale(PAIRS[p][0], PAIRS[p][1],
                                                   bw, ts);
                     if (s == 0) continue;
                     CHECK(s >= 1 && s <= ts);
-                    if (rv_render_text_width(PAIRS[p][0], s) +
-                        rv_render_text_width(PAIRS[p][1], s) >= bw)
+                    if (gty_render_text_width(PAIRS[p][0], s) +
+                        gty_render_text_width(PAIRS[p][1], s) >= bw)
                         printf("  %s / %s at bw=%d ts=%d: scale %d does not "
                                "fit\n", PAIRS[p][0], PAIRS[p][1], bw, ts, s);
-                    CHECK(rv_render_text_width(PAIRS[p][0], s) +
-                          rv_render_text_width(PAIRS[p][1], s) < bw);
+                    CHECK(gty_render_text_width(PAIRS[p][0], s) +
+                          gty_render_text_width(PAIRS[p][1], s) < bw);
                 }
     }
 
     /* Nothing sensible to do with nothing. */
-    CHECK(rv_render_label_scale(NULL, "1", 100, 2) == 0);
-    CHECK(rv_render_label_scale("0", NULL, 100, 2) == 0);
-    CHECK(rv_render_label_scale("0", "1", 0, 2) == 0);
+    CHECK(gty_render_label_scale(NULL, "1", 100, 2) == 0);
+    CHECK(gty_render_label_scale("0", NULL, 100, 2) == 0);
+    CHECK(gty_render_label_scale("0", "1", 0, 2) == 0);
 
     /* A bar too narrow for the smallest text draws neither, rather than one
        label pretending to be the range. */
-    CHECK(rv_render_label_scale("1.247e-05", "85.82", 20, 3) == 0);
+    CHECK(gty_render_label_scale("1.247e-05", "85.82", 20, 3) == 0);
 }
 
 static void test_degenerate_geotransform(void)
 {
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
-    rv_rvr_spec   spec;
-    rv_rvr_writer *wr;
+    gty_native_spec   spec;
+    gty_native_writer *wr;
     double       *row;
     int64_t       x, y;
 
-    rv_test_group("a geotransform with nothing in it");
+    gty_test_group("a geotransform with nothing in it");
 
     memset(&spec, 0, sizeof spec);
     spec.width = spec.height = 64;
-    spec.dt = RV_DT_F32;
+    spec.dt = GTY_DT_F32;
     spec.tile_w = spec.tile_h = 32;
     spec.crs = "EPSG:32755";
     spec.gt.a[0] = 100000.0; spec.gt.a[3] = 200000.0;   /* and no scale */
-    row = rv_xmalloc(64 * sizeof *row);
-    wr = rv_rvr_create(TMPFILE, &spec, err, sizeof err);
+    row = gty_xmalloc(64 * sizeof *row);
+    wr = gty_native_create(TMPFILE, &spec, err, sizeof err);
     if (!wr) { printf("  setup failed: %s\n", err); free(row); return; }
     for (y = 0; y < 64; y++) {
         for (x = 0; x < 64; x++) row[x] = (double)(x + y);
-        rv_rvr_write_row(wr, row);
+        gty_native_write_row(wr, row);
     }
-    rv_rvr_finish(wr, err, sizeof err);
+    gty_native_finish(wr, err, sizeof err);
     free(row);
 
     memset(&cfg, 0, sizeof cfg);
@@ -1678,7 +1678,7 @@ static void test_degenerate_geotransform(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
         printf("  open failed: %s\n", err);
         return;
     }
@@ -1689,33 +1689,33 @@ static void test_degenerate_geotransform(void)
        current message, because opening a file says several things and the
        status line only holds the last of them. */
     {
-        rv_buf m;
+        gty_buf m;
         memset(&m, 0, sizeof m);
-        CHECK(rv_app_print(&a, "messages", &m) == 0);
+        CHECK(gty_app_print(&a, "messages", &m) == 0);
         CHECK(memmem_ascii(m.data, m.len, "geotransform"));
-        rv_buf_free(&m);
+        gty_buf_free(&m);
     }
 
     /* A goto refuses for the same reason rather than going somewhere wrong. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "goto 100320 199680") != 0);
+    CHECK(gty_app_command(&a, "goto 100320 199680") != 0);
     CHECK(strstr(a.status, "not invertible") != NULL);
 
     /* Drawing is unaffected: the picture is raster space and owes the
        geotransform nothing. */
-    rv_image_resize(&a.img, a.view.w, a.view.h);
-    rv_app_render(&a);
+    gty_image_resize(&a.img, a.view.w, a.view.h);
+    gty_app_render(&a);
     CHECK(a.img.w > 0 && a.img.h > 0);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
 static void test_flat_raster_range(void)
 {
-    rv_app a;
+    gty_app a;
 
-    rv_test_group("a contrast window always has width");
+    gty_test_group("a contrast window always has width");
     write_flat(TMPFILE, 64, 64, 42.0);
     if (open_app(&a) != 0) return;
 
@@ -1728,7 +1728,7 @@ static void test_flat_raster_range(void)
     CHECK(a.vmax > a.vmin);
 
     /* And to the full extent of what is shown. */
-    CHECK(rv_app_command(&a, "auto 0 100") == 0);
+    CHECK(gty_app_command(&a, "auto 0 100") == 0);
     CHECK(a.vmax > a.vmin);
 
     /* And to a selection. */
@@ -1739,11 +1739,11 @@ static void test_flat_raster_range(void)
     keys(&a, "\x1b");
 
     /* Drawing it is then an ordinary frame rather than a special case. */
-    rv_image_resize(&a.img, a.view.w, a.view.h);
-    rv_app_render(&a);
+    gty_image_resize(&a.img, a.view.w, a.view.h);
+    gty_app_render(&a);
     CHECK(a.img.w > 0);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
@@ -1767,7 +1767,7 @@ static void test_flat_raster_range(void)
  *
    --swipe, --diff and --ternary were guarded by the dataset count -- `if
    (cfg->diff && a->nds > 1)` -- so an option that could not apply was
-   skipped without a word.  `rv one.tif --ternary` drew an ordinary picture,
+   skipped without a word.  `geotty one.tif --ternary` drew an ordinary picture,
    said nothing and exited 0: a script asked for a ternary image, was handed
    a PNG that is not one, and had no way to tell.  The same request through
    --cmd had always refused and exited 1, and the commands say how far short
@@ -1826,7 +1826,7 @@ static void test_flat_raster_range(void)
 /* The coordinate system, said once when once is all there is.
  *
    The :info line is two halves -- what the file said, and what this made of
-   it -- and they earn two fields when a file names a code and rv resolves
+   it -- and they earn two fields when a file names a code and geotty resolves
    it: "EPSG:32755  --  UTM 55S".  A file that spells its system out gives a
    name that resolves to itself, and the line said one thing twice.  On
    22103_mag_a1.gdb, whose Geosoft parameter registry spells it out:
@@ -1857,7 +1857,7 @@ static void test_flat_raster_range(void)
  *
    :hist is "the distribution of what is on screen", and on a survey drawn
    from its readings it drew nothing and said nothing: draw_histogram asked
-   rv_render_sample_region, which samples tiles, and a vector dataset has
+   gty_render_sample_region, which samples tiles, and a vector dataset has
    none.  Refusing it by name was the alternative and would have been a
    false reason -- the readings are right there, and the percentiles `a`
    uses already walk them.  So they are walked for this too, and the
@@ -1892,15 +1892,15 @@ static void test_flat_raster_range(void)
    exist to keep apart. */
 /* A buffer opened by :edit has a window to look through.
  *
-   reset_workspace memsets the view, and rv_app_open was the only place
+   reset_workspace memsets the view, and gty_app_open was the only place
    that ever built one, so a buffer opened by :edit or :e had scale 0 and a
    center of 0,0 until something drew a frame.  Interactively something
    does, one frame later, and the buffer looks right -- which is why this
    survived: draw_frame sizes the framebuffer from the terminal and
-   rv_view_resize follows it.
+   gty_view_resize follows it.
 
    The one-shot paths never get that frame.  On the Eagle survey,
-   `rv mag.ers --cmd "edit k.ers" --render fig.png --size 900x650` wrote a
+   `geotty mag.ers --cmd "edit k.ers" --render fig.png --size 900x650` wrote a
    PNG one pixel across, because the framebuffer is sized from the view and
    the view was nothing; and `--cmd "edit k.ers|auto 2 98"` answered "auto:
    nothing visible", because the window it measures had no area.  Both
@@ -1984,10 +1984,10 @@ static void test_flat_raster_range(void)
    reported rather than resolved. */
 static void test_a_band_by_name(void)
 {
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
-    rv_buf        out;
+    gty_buf        out;
 
     {
         FILE *f = fopen(TMPVEC, "wb");
@@ -2003,7 +2003,7 @@ static void test_a_band_by_name(void)
         fclose(f);
     }
 
-    rv_test_group("a band by its name");
+    gty_test_group("a band by its name");
 
     memset(&cfg, 0, sizeof cfg);
     cfg.paths[0] = TMPVEC;
@@ -2014,7 +2014,7 @@ static void test_a_band_by_name(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
         printf("  open said: %s\n", err);
         CHECK(0);
         remove(TMPVEC);
@@ -2024,36 +2024,36 @@ static void test_a_band_by_name(void)
     CHECK(a.raster->nbands == 4);
 
     /* Numbers still work. */
-    CHECK(rv_app_command(&a, "band 2") == 0);
+    CHECK(gty_app_command(&a, "band 2") == 0);
     CHECK(a.raster->band == 1);
 
     /* An exact name wins over the longer one it begins. */
-    CHECK(rv_app_command(&a, "band base") == 0);
-    CHECK(strcmp(rv_raster_band_name(a.raster, a.raster->band), "base") == 0);
+    CHECK(gty_app_command(&a, "band base") == 0);
+    CHECK(strcmp(gty_raster_band_name(a.raster, a.raster->band), "base") == 0);
 
     /* And the longer one is still reachable by its own name. */
-    CHECK(rv_app_command(&a, "band filtered_base") == 0);
-    CHECK(strcmp(rv_raster_band_name(a.raster, a.raster->band),
+    CHECK(gty_app_command(&a, "band filtered_base") == 0);
+    CHECK(strcmp(gty_raster_band_name(a.raster, a.raster->band),
                  "filtered_base") == 0);
 
     /* A prefix that names one reaches it; case folds, as for a colormap. */
-    CHECK(rv_app_command(&a, "band filt") == 0);
-    CHECK(strcmp(rv_raster_band_name(a.raster, a.raster->band),
+    CHECK(gty_app_command(&a, "band filt") == 0);
+    CHECK(strcmp(gty_raster_band_name(a.raster, a.raster->band),
                  "filtered_base") == 0);
-    CHECK(rv_app_command(&a, "band BASE") == 0);
-    CHECK(strcmp(rv_raster_band_name(a.raster, a.raster->band), "base") == 0);
+    CHECK(gty_app_command(&a, "band BASE") == 0);
+    CHECK(strcmp(gty_raster_band_name(a.raster, a.raster->band), "base") == 0);
 
     /* A prefix that names several is said, not chosen between. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "band micro") == -1);
+    CHECK(gty_app_command(&a, "band micro") == -1);
     CHECK(strstr(a.status, "micro") != NULL);
     CHECK(strstr(a.status, "2") != NULL);
-    CHECK(strcmp(rv_raster_band_name(a.raster, a.raster->band), "base") == 0);
+    CHECK(strcmp(gty_raster_band_name(a.raster, a.raster->band), "base") == 0);
 
     /* A name that is no channel's is refused by name rather than by a
        range nobody asked about, and says where the names are. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "band nosuchchannel") == -1);
+    CHECK(gty_app_command(&a, "band nosuchchannel") == -1);
     CHECK(strstr(a.status, "nosuchchannel") != NULL);
     CHECK(strstr(a.status, "between 1 and") == NULL);
     CHECK(strstr(a.status, ":i") != NULL);
@@ -2061,13 +2061,13 @@ static void test_a_band_by_name(void)
     /* A part of a name, not only its beginning.  What tells two channels
        apart is usually in the middle -- raw_mag against comp_mag -- so
        "_a" reaches micro_a and a prefix rule would reach nothing. */
-    CHECK(rv_app_command(&a, "band _a") == 0);
-    CHECK(strcmp(rv_raster_band_name(a.raster, a.raster->band),
+    CHECK(gty_app_command(&a, "band _a") == 0);
+    CHECK(strcmp(gty_raster_band_name(a.raster, a.raster->band),
                  "micro_a") == 0);
 
     /* And :info lists them, which is what makes a name findable. */
     memset(&out, 0, sizeof out);
-    CHECK(rv_app_print(&a, "info", &out) == 0);
+    CHECK(gty_app_print(&a, "info", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len, "filtered_base"));
     CHECK(memmem_ascii(out.data, out.len, "micro_b"));
 
@@ -2091,14 +2091,14 @@ static void test_a_band_by_name(void)
             size_t      i, from, to;
 
             a.term.cols = WIDE[k];
-            rv_buf_clear(&out);
-            CHECK(rv_app_print(&a, "info", &out) == 0);
+            gty_buf_clear(&out);
+            CHECK(gty_app_print(&a, "info", &out) == 0);
             CHECK(memmem_ascii(out.data, out.len, "filtered_base"));
             CHECK(memmem_ascii(out.data, out.len, "micro_a"));
             CHECK(memmem_ascii(out.data, out.len, "micro_b"));
 
             /* The row holding "base", and how many numbered entries are
-               on it.  rv_buf is not NUL terminated, so it is walked by
+               on it.  gty_buf is not NUL terminated, so it is walked by
                hand. */
             d = (const char *)out.data;
             from = 0;
@@ -2122,9 +2122,9 @@ static void test_a_band_by_name(void)
         CHECK(together[0] == 1);
         CHECK(together[1] > 1);
     }
-    rv_buf_free(&out);
+    gty_buf_free(&out);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPVEC);
 }
 
@@ -2142,11 +2142,11 @@ static void test_a_band_by_name(void)
    eagle_rad_equiv_u against eagle_rad_equiv_th. */
 static void test_a_dataset_and_a_buffer_by_name(void)
 {
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
 
-    rv_test_group("a dataset and a buffer by name");
+    gty_test_group("a dataset and a buffer by name");
 
     write_ramp(TMPFILE, 128, 128);
     write_ramp_at(TMPFILE2, 100, 100, 100000.0, 200000.0, 12.0);
@@ -2162,49 +2162,49 @@ static void test_a_dataset_and_a_buffer_by_name(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
     draw_frame(&a);
     CHECK(a.nds == 2);
 
     /* Numbers still mean numbers, and a name that is a digit string is
        never searched for: the two fixtures differ by a "2" in the middle
        of the second, so `ds 2` must be dataset two either way. */
-    CHECK(rv_app_command(&a, "ds 2") == 0);
+    CHECK(gty_app_command(&a, "ds 2") == 0);
     CHECK(a.cur == 1);
-    CHECK(rv_app_command(&a, "ds 1") == 0);
+    CHECK(gty_app_command(&a, "ds 1") == 0);
     CHECK(a.cur == 0);
 
-    /* By a part of the name.  TMPFILE2 ends in "2.rvr" and TMPFILE does
+    /* By a part of the name.  TMPFILE2 ends in "2.gty" and TMPFILE does
        not, which is the only thing telling them apart. */
-    CHECK(rv_app_command(&a, "ds interaction2") == 0);
+    CHECK(gty_app_command(&a, "ds interaction2") == 0);
     CHECK(a.cur == 1);
 
     /* A part both share is refused with the count rather than resolved. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "ds interaction") == -1);
+    CHECK(gty_app_command(&a, "ds interaction") == -1);
     CHECK(strstr(a.status, "2") != NULL);
     CHECK(a.cur == 1);
 
     /* And a name that is nobody's is refused by name, not by a range. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "ds nosuchfile") == -1);
+    CHECK(gty_app_command(&a, "ds nosuchfile") == -1);
     CHECK(strstr(a.status, "nosuchfile") != NULL);
     CHECK(strstr(a.status, "between 1 and") == NULL);
 
     /* Buffers, the same way, matched against what :ls shows. */
-    CHECK(rv_app_command(&a, "edit " TMPFILE3) == 0);
+    CHECK(gty_app_command(&a, "edit " TMPFILE3) == 0);
     CHECK(a.nbufs == 2);
-    CHECK(rv_app_command(&a, "buffer 1") == 0);
+    CHECK(gty_app_command(&a, "buffer 1") == 0);
     CHECK(a.curbuf == 0);
-    CHECK(rv_app_command(&a, "buffer interaction3") == 0);
+    CHECK(gty_app_command(&a, "buffer interaction3") == 0);
     CHECK(a.curbuf == 1);
 
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "buffer nosuchbuffer") == -1);
+    CHECK(gty_app_command(&a, "buffer nosuchbuffer") == -1);
     CHECK(strstr(a.status, "nosuchbuffer") != NULL);
     CHECK(a.curbuf == 1);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
     remove(TMPFILE2);
     remove(TMPFILE3);
@@ -2212,12 +2212,12 @@ static void test_a_dataset_and_a_buffer_by_name(void)
 
 static void test_what_follows_a_band(void)
 {
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
     double        full_lo, full_hi, stretched_lo, stretched_hi;
 
-    rv_test_group("what follows a band and what does not");
+    gty_test_group("what follows a band and what does not");
 
     /* The two-band TIFF the band commands are already tested against,
        rather than a second builder for the same thing. */
@@ -2232,7 +2232,7 @@ static void test_what_follows_a_band(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
     draw_frame(&a);
     CHECK(a.raster->nbands == 2);
 
@@ -2241,19 +2241,19 @@ static void test_what_follows_a_band(void)
     CHECK(full_hi > full_lo);
 
     /* Stretched, and it took. */
-    CHECK(rv_app_command(&a, "auto 5 95") == 0);
+    CHECK(gty_app_command(&a, "auto 5 95") == 0);
     draw_frame(&a);
     stretched_lo = a.vmin;
     stretched_hi = a.vmax;
     CHECK(stretched_lo != full_lo || stretched_hi != full_hi);
 
     /* A colormap, which is a choice. */
-    CHECK(rv_app_command(&a, "cmap turbo") == 0);
+    CHECK(gty_app_command(&a, "cmap turbo") == 0);
 
     /* Away to the other band and back. */
-    CHECK(rv_app_command(&a, "band 2") == 0);
+    CHECK(gty_app_command(&a, "band 2") == 0);
     draw_frame(&a);
-    CHECK(rv_app_command(&a, "band 1") == 0);
+    CHECK(gty_app_command(&a, "band 1") == 0);
     draw_frame(&a);
 
     /* The stretch did not follow: band 1 is at its own full range again. */
@@ -2268,22 +2268,22 @@ static void test_what_follows_a_band(void)
        through channels workable: a bare auto uses the 5 and 95 given
        once, and lands back on the stretch rather than the full range. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "auto") == 0);
+    CHECK(gty_app_command(&a, "auto") == 0);
     draw_frame(&a);
     CHECK_NEAR(a.vmin, stretched_lo, 1e-9);
     CHECK_NEAR(a.vmax, stretched_hi, 1e-9);
 
-    rv_app_close(&a);
-    rv_file_remove(TMPTIF);
+    gty_app_close(&a);
+    gty_file_remove(TMPTIF);
 }
 
 static void test_a_switch_under_a_swipe_names_the_pair(void)
 {
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
 
-    rv_test_group("a switch under a swipe names the pair");
+    gty_test_group("a switch under a swipe names the pair");
 
     write_ramp(TMPFILE, 256, 256);
     write_ramp_at(TMPFILE2, 200, 200, 100000.0, 200000.0, 12.0);
@@ -2300,40 +2300,40 @@ static void test_a_switch_under_a_swipe_names_the_pair(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
     draw_frame(&a);
     CHECK(a.nds == 3);
 
     /* A plain switch names one dataset and no pair. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "ds 2") == 0);
+    CHECK(gty_app_command(&a, "ds 2") == 0);
     CHECK(strstr(a.status, TMPFILE2) != NULL);
     CHECK(strstr(a.status, "|") == NULL);
 
     /* Under a swipe it names both, and the second is the one the swipe
        actually pairs with -- the next, wrapping. */
-    CHECK(rv_app_command(&a, "swipe on") == 0);
+    CHECK(gty_app_command(&a, "swipe on") == 0);
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "ds 1") == 0);
+    CHECK(gty_app_command(&a, "ds 1") == 0);
     CHECK(strstr(a.status, TMPFILE) != NULL);
     CHECK(strstr(a.status, TMPFILE2) != NULL);
     CHECK(strstr(a.status, "|") != NULL);
 
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "ds 3") == 0);
+    CHECK(gty_app_command(&a, "ds 3") == 0);
     CHECK(strstr(a.status, TMPFILE3) != NULL);
     CHECK(strstr(a.status, TMPFILE) != NULL);   /* wraps to the first */
     CHECK(strstr(a.status, TMPFILE2) == NULL);
 
     /* A difference is left alone: its own line carries the pair. */
-    CHECK(rv_app_command(&a, "swipe off") == 0);
-    CHECK(rv_app_command(&a, "diff on") == 0);
+    CHECK(gty_app_command(&a, "swipe off") == 0);
+    CHECK(gty_app_command(&a, "diff on") == 0);
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "ds 2") == 0);
+    CHECK(gty_app_command(&a, "ds 2") == 0);
     CHECK(strstr(a.status, TMPFILE2) != NULL);
     CHECK(strstr(a.status, "|") == NULL);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
     remove(TMPFILE2);
     remove(TMPFILE3);
@@ -2341,12 +2341,12 @@ static void test_a_switch_under_a_swipe_names_the_pair(void)
 
 static void test_a_difference_names_its_own_range(void)
 {
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
-    rv_buf        out;
+    gty_buf        out;
 
-    rv_test_group("a difference's line describes the difference");
+    gty_test_group("a difference's line describes the difference");
 
     write_ramp(TMPFILE, 256, 256);
     write_ramp_at(TMPFILE2, 256, 256, 100000.0, 200000.0, 10.0);
@@ -2361,11 +2361,11 @@ static void test_a_difference_names_its_own_range(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
     draw_frame(&a);
     memset(&out, 0, sizeof out);
 
-    CHECK(rv_app_command(&a, "diff on") == 0);
+    CHECK(gty_app_command(&a, "diff on") == 0);
     CHECK(a.diff == 1);
     draw_frame(&a);
 
@@ -2375,7 +2375,7 @@ static void test_a_difference_names_its_own_range(void)
         char want[64];
 
         snprintf(want, sizeof want, "[%.4g,%.4g]", a.vmin, a.vmax);
-        CHECK(rv_app_print(&a, "status", &out) == 0);
+        CHECK(gty_app_print(&a, "status", &out) == 0);
         CHECK(memmem_ascii(out.data, out.len, want));
         CHECK(memmem_ascii(out.data, out.len, a.cmap->name));
         /* Symmetric, which is what says it is the difference's own range
@@ -2389,14 +2389,14 @@ static void test_a_difference_names_its_own_range(void)
 
     /* Off again, and the file's own come back -- which is what the slot
        was keeping them for. */
-    CHECK(rv_app_command(&a, "diff off") == 0);
+    CHECK(gty_app_command(&a, "diff off") == 0);
     draw_frame(&a);
     {
         char want[64];
 
         snprintf(want, sizeof want, "[%.4g,%.4g]", a.vmin, a.vmax);
-        rv_buf_clear(&out);
-        CHECK(rv_app_print(&a, "status", &out) == 0);
+        gty_buf_clear(&out);
+        CHECK(gty_app_print(&a, "status", &out) == 0);
         CHECK(memmem_ascii(out.data, out.len, want));
         CHECK(memmem_ascii(out.data, out.len, "magma"));
     }
@@ -2412,38 +2412,38 @@ static void test_a_difference_names_its_own_range(void)
        ds 1 while the line is left.  A first version of this asserted turbo
        at 0.2 and got magma, which is the rule working rather than the
        test being unlucky. */
-    CHECK(rv_app_command(&a, "ds 2") == 0);
-    CHECK(rv_app_command(&a, "cmap turbo") == 0);
+    CHECK(gty_app_command(&a, "ds 2") == 0);
+    CHECK(gty_app_command(&a, "cmap turbo") == 0);
 
-    CHECK(rv_app_command(&a, "swipe 0.8") == 0);
+    CHECK(gty_app_command(&a, "swipe 0.8") == 0);
     draw_frame(&a);
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "status", &out) == 0);
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "status", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len, "turbo"));
     CHECK(!memmem_ascii(out.data, out.len, "magma"));
 
-    CHECK(rv_app_command(&a, "swipe 0.2") == 0);
+    CHECK(gty_app_command(&a, "swipe 0.2") == 0);
     draw_frame(&a);
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "status", &out) == 0);
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "status", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len, "magma"));
     CHECK(!memmem_ascii(out.data, out.len, "turbo"));
 
-    rv_buf_free(&out);
-    rv_app_close(&a);
+    gty_buf_free(&out);
+    gty_app_close(&a);
     remove(TMPFILE);
     remove(TMPFILE2);
 }
 
 static void test_a_new_buffer_has_a_view(void)
 {
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
     double        want_scale, want_cx, want_cy;
-    rv_image      alone, viaedit;
+    gty_image      alone, viaedit;
 
-    rv_test_group("a buffer opened by :edit has a window to look through");
+    gty_test_group("a buffer opened by :edit has a window to look through");
 
     memset(&alone, 0, sizeof alone);
     memset(&viaedit, 0, sizeof viaedit);
@@ -2464,21 +2464,21 @@ static void test_a_new_buffer_has_a_view(void)
     cfg.cell_h = 20;
     /* No colormap named, in any of the three configs here.  A new buffer
        resets to viridis on purpose -- reset_workspace: "a new buffer
-       starts as rv starts" -- so a reference opened with --cmap gray
+       starts as geotty starts" -- so a reference opened with --cmap gray
        differs from one reached through :edit for that reason and not for
        the one under test.  Which cost a bisection to find. */
     cfg.cache_bytes = 1u << 20;
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
     want_scale = a.view.scale;
     want_cx = a.view.cx;
     want_cy = a.view.cy;
     CHECK(want_scale > 0.0);
     frame_grab(&a, &alone);
     CHECK(alone.w > 8 && alone.h > 8);
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     /* And reached through :edit from the first, which must agree. */
     memset(&cfg, 0, sizeof cfg);
@@ -2495,9 +2495,9 @@ static void test_a_new_buffer_has_a_view(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
     draw_frame(&a);
-    CHECK(rv_app_command(&a, "edit " TMPFILE2) == 0);
+    CHECK(gty_app_command(&a, "edit " TMPFILE2) == 0);
     CHECK(a.nbufs == 2);
 
     CHECK(a.view.w > 0 && a.view.h > 0);
@@ -2510,11 +2510,11 @@ static void test_a_new_buffer_has_a_view(void)
        drawn in the new buffer -- which is the thing that was broken and
        the thing a --cmd or a session does. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "auto 2 98") == 0);
+    CHECK(gty_app_command(&a, "auto 2 98") == 0);
     CHECK(strstr(a.status, "nothing visible") == NULL);
     CHECK(a.vmax > a.vmin);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     /* And the whole of it, in one comparison: a new buffer draws what the
        file draws opened on its own, to the byte, however the buffer it was
@@ -2522,7 +2522,7 @@ static void test_a_new_buffer_has_a_view(void)
      *
        reset_workspace already put back the colormap, the spread, the
        inversion, the clip percentiles, the shading angles, the marks and
-       the frame -- "a new buffer starts as rv starts" -- and the view was
+       the frame -- "a new buffer starts as geotty starts" -- and the view was
        the one thing it cleared that nothing built again.  This is what
        says so, and what would say it again about the next omission: state
        is piled into the first buffer and none of it may cross. */
@@ -2536,35 +2536,35 @@ static void test_a_new_buffer_has_a_view(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
     draw_frame(&a);
-    CHECK(rv_app_command(&a, "cmap turbo") == 0);
-    CHECK(rv_app_command(&a, "auto 5 95") == 0);
-    CHECK(rv_app_command(&a, "invert on") == 0);
-    CHECK(rv_app_command(&a, "spread log") == 0);
-    CHECK(rv_app_command(&a, "contour 25") == 0);
-    CHECK(rv_app_command(&a, "grid 500") == 0);
-    CHECK(rv_app_command(&a, "hillshade on") == 0);
-    CHECK(rv_app_command(&a, "mark q") == 0);
-    CHECK(rv_app_command(&a, "frame origin 100500 199500") == 0);
-    CHECK(rv_app_command(&a, "edit " TMPFILE2) == 0);
+    CHECK(gty_app_command(&a, "cmap turbo") == 0);
+    CHECK(gty_app_command(&a, "auto 5 95") == 0);
+    CHECK(gty_app_command(&a, "invert on") == 0);
+    CHECK(gty_app_command(&a, "spread log") == 0);
+    CHECK(gty_app_command(&a, "contour 25") == 0);
+    CHECK(gty_app_command(&a, "grid 500") == 0);
+    CHECK(gty_app_command(&a, "hillshade on") == 0);
+    CHECK(gty_app_command(&a, "mark q") == 0);
+    CHECK(gty_app_command(&a, "frame origin 100500 199500") == 0);
+    CHECK(gty_app_command(&a, "edit " TMPFILE2) == 0);
     frame_grab(&a, &viaedit);
     CHECK(frame_same(&alone, &viaedit));
 
-    rv_image_free(&alone);
-    rv_image_free(&viaedit);
-    rv_app_close(&a);
+    gty_image_free(&alone);
+    gty_image_free(&viaedit);
+    gty_app_close(&a);
     remove(TMPFILE);
     remove(TMPFILE2);
 }
 
 static void test_a_coordinate_reads_like_a_coordinate(void)
 {
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
 
-    rv_test_group("a coordinate reads like a coordinate");
+    gty_test_group("a coordinate reads like a coordinate");
 
     /* A seven-digit northing, which is what every projected survey has. */
     write_ramp_at(TMPFILE, 256, 256, 500000.0, 7000000.0, 10.0);
@@ -2578,52 +2578,52 @@ static void test_a_coordinate_reads_like_a_coordinate(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
     draw_frame(&a);
 
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "region 500500 6997500 501500 6996500") == 0);
+    CHECK(gty_app_command(&a, "region 500500 6997500 501500 6996500") == 0);
     CHECK(strstr(a.status, "6997500") != NULL);
     CHECK(strstr(a.status, "e+") == NULL);
     keys(&a, "\x1b");
 
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "frame origin 500500 6997500") == 0);
+    CHECK(gty_app_command(&a, "frame origin 500500 6997500") == 0);
     CHECK(strstr(a.status, "6997500") != NULL);
     CHECK(strstr(a.status, "e+") == NULL);
 
     /* Zero has no sign, either way round. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "frame rot 0") == 0);
+    CHECK(gty_app_command(&a, "frame rot 0") == 0);
     CHECK(strstr(a.status, "-0") == NULL);
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "frame bearing 0") == 0);
+    CHECK(gty_app_command(&a, "frame bearing 0") == 0);
     CHECK(strstr(a.status, "-0") == NULL);
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "frame") == 0);
+    CHECK(gty_app_command(&a, "frame") == 0);
     CHECK(strstr(a.status, "-0") == NULL);
 
     /* And a real angle keeps its sign, in both directions: rot 30 is
        bearing -30, and they are one frame said from opposite ends. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "frame rot 30") == 0);
+    CHECK(gty_app_command(&a, "frame rot 30") == 0);
     CHECK(strstr(a.status, "-30") != NULL);
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "frame bearing 30") == 0);
+    CHECK(gty_app_command(&a, "frame bearing 30") == 0);
     CHECK(strstr(a.status, "-30") != NULL);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
 static void test_a_survey_has_a_distribution(void)
 {
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
-    rv_image      off, on, boxed;
+    gty_image      off, on, boxed;
 
-    rv_test_group("the distribution of a survey is of its readings");
+    gty_test_group("the distribution of a survey is of its readings");
 
     {
         FILE *f = fopen(TMPVEC, "wb");
@@ -2649,21 +2649,21 @@ static void test_a_survey_has_a_distribution(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
         printf("  open failed: %s\n", err);
         CHECK(0);
         remove(TMPVEC);
         return;
     }
-    CHECK(rv_raster_vector(a.raster) != NULL);
+    CHECK(gty_raster_vector(a.raster) != NULL);
 
     memset(&off, 0, sizeof off);
     memset(&on, 0, sizeof on);
     memset(&boxed, 0, sizeof boxed);
 
-    CHECK(rv_app_command(&a, "auto 2 98") == 0);
+    CHECK(gty_app_command(&a, "auto 2 98") == 0);
     frame_grab(&a, &off);
-    CHECK(rv_app_command(&a, "hist on") == 0);
+    CHECK(gty_app_command(&a, "hist on") == 0);
     frame_grab(&a, &on);
     CHECK(!frame_same(&off, &on));
 
@@ -2678,7 +2678,7 @@ static void test_a_survey_has_a_distribution(void)
        counting the survey and calling it the selection, was NOT CAUGHT.
        The box is put in the lower half so the rows the histogram occupies
        carry nothing else. */
-    CHECK(rv_app_command(&a, "region 500100 6500200 500900 6501200") == 0);
+    CHECK(gty_app_command(&a, "region 500100 6500200 500900 6501200") == 0);
     frame_grab(&a, &boxed);
     {
         int    rows = on.h / 4;
@@ -2690,10 +2690,10 @@ static void test_a_survey_has_a_distribution(void)
     }
     keys(&a, "\x1b");
 
-    rv_image_free(&off);
-    rv_image_free(&on);
-    rv_image_free(&boxed);
-    rv_app_close(&a);
+    gty_image_free(&off);
+    gty_image_free(&on);
+    gty_image_free(&boxed);
+    gty_app_close(&a);
     remove(TMPVEC);
 
     /* And a grid still gets one the old way, which is what stops this
@@ -2703,12 +2703,12 @@ static void test_a_survey_has_a_distribution(void)
     memset(&off, 0, sizeof off);
     memset(&on, 0, sizeof on);
     frame_grab(&a, &off);
-    CHECK(rv_app_command(&a, "hist on") == 0);
+    CHECK(gty_app_command(&a, "hist on") == 0);
     frame_grab(&a, &on);
     CHECK(!frame_same(&off, &on));
-    rv_image_free(&off);
-    rv_image_free(&on);
-    rv_app_close(&a);
+    gty_image_free(&off);
+    gty_image_free(&on);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
@@ -2717,11 +2717,11 @@ static void test_a_guessed_order_is_said_at_open(void)
     static char body[80000];
     int         i;
 
-    rv_test_group("a guessed coordinate order is said when the file opens");
+    gty_test_group("a guessed coordinate order is said when the file opens");
 
     for (i = 0; i < 2; i++) {
-        rv_app_config cfg;
-        rv_app        a;
+        gty_app_config cfg;
+        gty_app        a;
         char          err[256] = {0};
         FILE         *f;
         int           want = (i == 1);
@@ -2757,21 +2757,21 @@ static void test_a_guessed_order_is_said_at_open(void)
         cfg.cols = 80;
         cfg.rows = 25;
         cfg.workers = -1;
-        if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+        if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
             printf("  open failed: %s\n", err);
             CHECK(0);
             remove(TMPVEC);
             return;
         }
-        CHECK(rv_raster_vector(a.raster) != NULL);
-        CHECK(rv_raster_vector(a.raster)->order_guessed == want);
+        CHECK(gty_raster_vector(a.raster) != NULL);
+        CHECK(gty_raster_vector(a.raster)->order_guessed == want);
 
         a.status[0] = 0;
         warn_about_the_dataset(&a);
         if (want) CHECK(strstr(a.status, "guessed") != NULL);
         else      CHECK(strstr(a.status, "guessed") == NULL);
 
-        rv_app_close(&a);
+        gty_app_close(&a);
         remove(TMPVEC);
     }
 }
@@ -2796,14 +2796,14 @@ static void test_swapxy_puts_a_survey_the_right_way_up(void)
     double      want_x = 0.0, want_y = 0.0, want_cell = 0.0;
     int         i;
 
-    rv_test_group("swapxy puts a survey that opened on its side right");
+    gty_test_group("swapxy puts a survey that opened on its side right");
 
     for (i = 0; i < 2; i++) {
-        rv_app_config cfg;
-        rv_app        a;
+        gty_app_config cfg;
+        gty_app        a;
         char          err[256] = {0};
         FILE         *f;
-        rv_vector    *v;
+        gty_vector    *v;
 
         /* The same lattice as the group above, and it has to stay the same:
            what is being asserted is that these two files agree, so a change
@@ -2835,15 +2835,15 @@ static void test_swapxy_puts_a_survey_the_right_way_up(void)
         cfg.cols = 80;
         cfg.rows = 25;
         cfg.workers = -1;
-        if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+        if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
             printf("  open failed: %s\n", err);
             CHECK(0);
             remove(TMPVEC);
             return;
         }
-        v = rv_raster_vector(&*a.raster);
+        v = gty_raster_vector(&*a.raster);
         CHECK(v != NULL);
-        if (!v) { rv_app_close(&a); remove(TMPVEC); return; }
+        if (!v) { gty_app_close(&a); remove(TMPVEC); return; }
 
         if (i == 0) {
             /* The headed file, read right by rules this command has no part
@@ -2856,11 +2856,11 @@ static void test_swapxy_puts_a_survey_the_right_way_up(void)
             /* And it refuses to be corrected only in the sense that it does
                not need to be: swapxy is offered on any survey, headed or
                not, because a header can name the wrong column too. */
-            CHECK(rv_app_command(&a, "swapxy") == 0);
-            CHECK(rv_raster_vector(a.raster)->swapped == 1);
+            CHECK(gty_app_command(&a, "swapxy") == 0);
+            CHECK(gty_raster_vector(a.raster)->swapped == 1);
             CHECK(a.raster->gt.a[0] != want_x);
-            CHECK(rv_app_command(&a, "swapxy") == 0);
-            CHECK(rv_raster_vector(a.raster)->swapped == 0);
+            CHECK(gty_app_command(&a, "swapxy") == 0);
+            CHECK(gty_raster_vector(a.raster)->swapped == 0);
             CHECK(a.raster->gt.a[0] == want_x);
             CHECK(a.raster->gt.a[3] == want_y);
         } else {
@@ -2871,8 +2871,8 @@ static void test_swapxy_puts_a_survey_the_right_way_up(void)
             CHECK(v->swapped == 0);
             CHECK(a.raster->gt.a[0] != want_x);
 
-            CHECK(rv_app_command(&a, "swapxy") == 0);
-            v = rv_raster_vector(a.raster);
+            CHECK(gty_app_command(&a, "swapxy") == 0);
+            v = gty_raster_vector(a.raster);
             CHECK(v->swapped == 1);
 
             /* The whole of it: the same origin as the headed file, to the
@@ -2893,15 +2893,15 @@ static void test_swapxy_puts_a_survey_the_right_way_up(void)
             CHECK(strstr(a.status, "swapxy") == NULL);
 
             /* Twice is the file's own order back, not twice as far. */
-            CHECK(rv_app_command(&a, "swapxy") == 0);
-            CHECK(rv_raster_vector(a.raster)->swapped == 0);
+            CHECK(gty_app_command(&a, "swapxy") == 0);
+            CHECK(gty_raster_vector(a.raster)->swapped == 0);
             CHECK(a.raster->width == w0);
             CHECK(a.raster->height == h0);
             a.status[0] = 0;
             warn_about_the_dataset(&a);
             CHECK(strstr(a.status, "swapxy") != NULL);
         }
-        rv_app_close(&a);
+        gty_app_close(&a);
         remove(TMPVEC);
     }
 }
@@ -2909,11 +2909,11 @@ static void test_swapxy_puts_a_survey_the_right_way_up(void)
 /* What swapxy will not do, and what it takes with it. */
 static void test_swapxy_refuses_a_grid_and_drops_positions(void)
 {
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
 
-    rv_test_group("swapxy refuses a grid, and drops what it invalidates");
+    gty_test_group("swapxy refuses a grid, and drops what it invalidates");
 
     write_ramp(TMPFILE, 64, 64);
     memset(&cfg, 0, sizeof cfg);
@@ -2924,24 +2924,24 @@ static void test_swapxy_refuses_a_grid_and_drops_positions(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
 
     /* A grid's axes are in its geotransform and are not a guess.  Refused by
        name rather than quietly doing nothing, because a command that reports
        success and changes nothing is the worse of the two. */
-    CHECK(rv_app_command(&a, "swapxy") == -1);
+    CHECK(gty_app_command(&a, "swapxy") == -1);
     CHECK(strstr(a.status, "grid") != NULL);
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
 static void test_the_system_is_not_said_twice(void)
 {
-    rv_app a;
-    rv_buf out;
+    gty_app a;
+    gty_buf out;
     char   want[256];
 
-    rv_test_group("the coordinate system is not said twice");
+    gty_test_group("the coordinate system is not said twice");
 
     write_ramp(TMPFILE, 64, 64);
     if (open_app(&a) != 0) return;
@@ -2949,51 +2949,51 @@ static void test_the_system_is_not_said_twice(void)
 
     /* A code and what it resolves to are two different things, and the
        fixture is one of them: EPSG:32755 resolving to UTM 55S. */
-    CHECK(a.proj.kind != RV_PROJ_NONE);
+    CHECK(a.proj.kind != GTY_PROJ_NONE);
     CHECK(strcmp(a.raster->crs, a.proj.name) != 0);
-    CHECK(rv_app_print(&a, "info", &out) == 0);
+    CHECK(gty_app_print(&a, "info", &out) == 0);
     snprintf(want, sizeof want, "%s  --  %s", a.raster->crs, a.proj.name);
     CHECK(memmem_ascii(out.data, out.len, want));
 
     /* Now make the file say what this program made of it, which is what a
        registry or a WKT description does. */
     snprintf(a.raster->crs, sizeof a.raster->crs, "%s", a.proj.name);
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "info", &out) == 0);
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "info", &out) == 0);
     snprintf(want, sizeof want, "%s  --  %s", a.proj.name, a.proj.name);
     CHECK(!memmem_ascii(out.data, out.len, want));
     /* Said, though -- once. */
     CHECK(memmem_ascii(out.data, out.len, a.proj.name));
 
-    rv_buf_free(&out);
-    rv_app_close(&a);
+    gty_buf_free(&out);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
 static void test_what_a_selection_counts(void)
 {
-    rv_app a;
+    gty_app a;
     int    at11, atin, atout;
 
-    rv_test_group("what a selection's count means at each zoom");
+    gty_test_group("what a selection's count means at each zoom");
 
     write_ramp(TMPFILE, 256, 256);
     if (open_app(&a) != 0) return;
 
     /* 10 m cells at (100000, 200000): 50 by 50 samples, well inside. */
-    CHECK(rv_app_command(&a, "zoom 1") == 0);
-    CHECK(rv_app_command(&a, "region 100100 199900 100600 199400") == 0);
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "zoom 1") == 0);
+    CHECK(gty_app_command(&a, "region 100100 199900 100600 199400") == 0);
+    gty_app_render(&a);
     at11 = a.vstats.n;
     CHECK(at11 == 50 * 50);                 /* the area, exactly */
 
-    CHECK(rv_app_command(&a, "zoom 0.25") == 0);   /* four pixels a sample */
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "zoom 0.25") == 0);   /* four pixels a sample */
+    gty_app_render(&a);
     atin = a.vstats.n;
     CHECK(atin == at11);                    /* zooming in cannot add data */
 
-    CHECK(rv_app_command(&a, "zoom 4") == 0);      /* four samples a pixel */
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "zoom 4") == 0);      /* four samples a pixel */
+    gty_app_render(&a);
     atout = a.vstats.n;
     CHECK(atout < at11);                    /* a coarser level, fewer read */
     CHECK(atout > 0);                       /* but a count, not nothing */
@@ -3002,34 +3002,34 @@ static void test_what_a_selection_counts(void)
     /* And the same for a line, which counts along one dimension: 50
        samples long touches 51 of them, the way N fence panels need N+1
        posts -- which is the topic's own sentence and its own analogy. */
-    CHECK(rv_app_command(&a, "zoom 1") == 0);
-    CHECK(rv_app_command(&a, "line 100100 199900 100600 199900") == 0);
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "zoom 1") == 0);
+    CHECK(gty_app_command(&a, "line 100100 199900 100600 199900") == 0);
+    gty_app_render(&a);
     at11 = a.vstats.n;
     CHECK(at11 == 51);
 
-    CHECK(rv_app_command(&a, "zoom 0.25") == 0);
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "zoom 0.25") == 0);
+    gty_app_render(&a);
     CHECK(a.vstats.n == at11);
 
-    CHECK(rv_app_command(&a, "zoom 4") == 0);
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "zoom 4") == 0);
+    gty_app_render(&a);
     CHECK(a.vstats.n < at11);
     CHECK(a.vstats.n > 0);
     keys(&a, "\x1b");
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
 static void test_a_hidden_layer_says_it_is_hidden(void)
 {
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
-    rv_buf        out;
+    gty_buf        out;
 
-    rv_test_group("the line says when the layer it describes is hidden");
+    gty_test_group("the line says when the layer it describes is hidden");
 
     write_ramp(TMPFILE, 256, 256);
     write_ramp_at(TMPFILE2, 200, 200, 101000.0, 199000.0, 25.0);
@@ -3044,21 +3044,21 @@ static void test_a_hidden_layer_says_it_is_hidden(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
     draw_frame(&a);
     memset(&out, 0, sizeof out);
 
-    CHECK(rv_app_command(&a, "layers on") == 0);
+    CHECK(gty_app_command(&a, "layers on") == 0);
     CHECK(a.stack == 1);
 
     /* Stacked and shown: nothing to say. */
-    CHECK(rv_app_print(&a, "status", &out) == 0);
+    CHECK(gty_app_print(&a, "status", &out) == 0);
     CHECK(!memmem_ascii(out.data, out.len, "(hidden)"));
 
     /* The active layer hidden: said. */
-    CHECK(rv_app_command(&a, "layers hide") == 0);
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "status", &out) == 0);
+    CHECK(gty_app_command(&a, "layers hide") == 0);
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "status", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len, "(hidden)"));
     /* And it is still the layer the line describes -- the marker is a
        note on the answer, not a different answer. */
@@ -3073,22 +3073,22 @@ static void test_a_hidden_layer_says_it_is_hidden(void)
        one: where the bar is suppressed, :bar on and :bar off make the same
        picture, and where it is drawn they do not. */
     {
-        rv_image withbar, without;
+        gty_image withbar, without;
 
         memset(&withbar, 0, sizeof withbar);
         memset(&without, 0, sizeof without);
 
-        CHECK(rv_app_command(&a, "layers show") == 0);
-        CHECK(rv_app_command(&a, "bar on") == 0);
+        CHECK(gty_app_command(&a, "layers show") == 0);
+        CHECK(gty_app_command(&a, "bar on") == 0);
         frame_grab(&a, &withbar);
-        CHECK(rv_app_command(&a, "bar off") == 0);
+        CHECK(gty_app_command(&a, "bar off") == 0);
         frame_grab(&a, &without);
         CHECK(!frame_same(&withbar, &without));
 
-        CHECK(rv_app_command(&a, "layers hide") == 0);
-        CHECK(rv_app_command(&a, "bar on") == 0);
+        CHECK(gty_app_command(&a, "layers hide") == 0);
+        CHECK(gty_app_command(&a, "bar on") == 0);
         frame_grab(&a, &withbar);
-        CHECK(rv_app_command(&a, "bar off") == 0);
+        CHECK(gty_app_command(&a, "bar off") == 0);
         frame_grab(&a, &without);
         CHECK(frame_same(&withbar, &without));
 
@@ -3096,81 +3096,81 @@ static void test_a_hidden_layer_says_it_is_hidden(void)
            layer is hidden" from "some layer is hidden": the first layer
            stays shown throughout, so a guard keyed on ds[0] draws the bar
            here and this catches it. */
-        CHECK(rv_app_command(&a, "layers show") == 0);
-        CHECK(rv_app_command(&a, "ds 2") == 0);
-        CHECK(rv_app_command(&a, "layers hide") == 0);
+        CHECK(gty_app_command(&a, "layers show") == 0);
+        CHECK(gty_app_command(&a, "ds 2") == 0);
+        CHECK(gty_app_command(&a, "layers hide") == 0);
         CHECK(a.ds[0].shown == 1);
-        CHECK(rv_app_command(&a, "bar on") == 0);
+        CHECK(gty_app_command(&a, "bar on") == 0);
         frame_grab(&a, &withbar);
-        CHECK(rv_app_command(&a, "bar off") == 0);
+        CHECK(gty_app_command(&a, "bar off") == 0);
         frame_grab(&a, &without);
         CHECK(frame_same(&withbar, &without));
 
         /* Back to where the rest of this test expects to be: the first
            layer active and hidden. */
-        CHECK(rv_app_command(&a, "layers show") == 0);
-        CHECK(rv_app_command(&a, "ds 1") == 0);
-        CHECK(rv_app_command(&a, "layers hide") == 0);
-        CHECK(rv_app_command(&a, "bar on") == 0);
-        rv_image_free(&withbar);
-        rv_image_free(&without);
+        CHECK(gty_app_command(&a, "layers show") == 0);
+        CHECK(gty_app_command(&a, "ds 1") == 0);
+        CHECK(gty_app_command(&a, "layers hide") == 0);
+        CHECK(gty_app_command(&a, "bar on") == 0);
+        gty_image_free(&withbar);
+        gty_image_free(&without);
     }
 
-    CHECK(rv_app_command(&a, "layers show") == 0);
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "status", &out) == 0);
+    CHECK(gty_app_command(&a, "layers show") == 0);
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "status", &out) == 0);
     CHECK(!memmem_ascii(out.data, out.len, "(hidden)"));
 
     /* A hidden layer that is not the active one says nothing: the line
        describes the active layer, and that one is drawn.  Hide the other
        one -- a first version hid this one and switched to it, which is the
        same layer and rightly kept the marker. */
-    CHECK(rv_app_command(&a, "ds 2") == 0);
-    CHECK(rv_app_command(&a, "layers hide") == 0);
-    CHECK(rv_app_command(&a, "ds 1") == 0);
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "status", &out) == 0);
+    CHECK(gty_app_command(&a, "ds 2") == 0);
+    CHECK(gty_app_command(&a, "layers hide") == 0);
+    CHECK(gty_app_command(&a, "ds 1") == 0);
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "status", &out) == 0);
     CHECK(!memmem_ascii(out.data, out.len, "(hidden)"));
 
     /* And the mirror, which is what catches a guard that asks whether any
        layer is hidden rather than this one: the layer beneath hidden, the
        one above active and drawn.  Without this case a marker keyed on
        ds[0] passes every assertion above. */
-    CHECK(rv_app_command(&a, "ds 2") == 0);
-    CHECK(rv_app_command(&a, "layers show") == 0);
-    CHECK(rv_app_command(&a, "ds 1") == 0);
-    CHECK(rv_app_command(&a, "layers hide") == 0);
-    CHECK(rv_app_command(&a, "ds 2") == 0);
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "status", &out) == 0);
+    CHECK(gty_app_command(&a, "ds 2") == 0);
+    CHECK(gty_app_command(&a, "layers show") == 0);
+    CHECK(gty_app_command(&a, "ds 1") == 0);
+    CHECK(gty_app_command(&a, "layers hide") == 0);
+    CHECK(gty_app_command(&a, "ds 2") == 0);
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "status", &out) == 0);
     CHECK(!memmem_ascii(out.data, out.len, "(hidden)"));
-    CHECK(rv_app_command(&a, "ds 1") == 0);
-    CHECK(rv_app_command(&a, "layers show") == 0);
+    CHECK(gty_app_command(&a, "ds 1") == 0);
+    CHECK(gty_app_command(&a, "layers show") == 0);
 
     /* Nor outside a stack, where hiding means nothing and the marker
        would be a note about a state that is not in force. */
-    CHECK(rv_app_command(&a, "ds 2") == 0);
-    CHECK(rv_app_command(&a, "layers hide") == 0);
-    CHECK(rv_app_command(&a, "layers off") == 0);
-    CHECK(rv_app_command(&a, "ds 2") == 0);
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "status", &out) == 0);
+    CHECK(gty_app_command(&a, "ds 2") == 0);
+    CHECK(gty_app_command(&a, "layers hide") == 0);
+    CHECK(gty_app_command(&a, "layers off") == 0);
+    CHECK(gty_app_command(&a, "ds 2") == 0);
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "status", &out) == 0);
     CHECK(!memmem_ascii(out.data, out.len, "(hidden)"));
 
-    rv_buf_free(&out);
-    rv_app_close(&a);
+    gty_buf_free(&out);
+    gty_app_close(&a);
     remove(TMPFILE);
     remove(TMPFILE2);
 }
 
 static void test_a_panel_is_not_in_the_picture(void)
 {
-    rv_app   a;
-    rv_image plain, paneled;
+    gty_app   a;
+    gty_image plain, paneled;
     int      i;
     static const char *const PANEL[] = { "h layers", "h intro", "marks" };
 
-    rv_test_group("a panel is on screen and not in the picture");
+    gty_test_group("a panel is on screen and not in the picture");
 
     write_ramp(TMPFILE, 256, 256);
     if (open_app(&a) != 0) return;
@@ -3181,7 +3181,7 @@ static void test_a_panel_is_not_in_the_picture(void)
     CHECK(plain.w > 8 && plain.h > 8);
 
     for (i = 0; i < 3; i++) {
-        CHECK(rv_app_command(&a, PANEL[i]) == 0);
+        CHECK(gty_app_command(&a, PANEL[i]) == 0);
         frame_grab(&a, &paneled);
         CHECK(frame_same(&plain, &paneled));
         /* q closes a panel and does not quit, which is what the
@@ -3192,13 +3192,13 @@ static void test_a_panel_is_not_in_the_picture(void)
     /* And an overlay, which is drawn into the picture, is not confused
        with a panel: without this the test passes on a build that draws
        nothing over the data at all. */
-    CHECK(rv_app_command(&a, "hist on") == 0);
+    CHECK(gty_app_command(&a, "hist on") == 0);
     frame_grab(&a, &paneled);
     CHECK(!frame_same(&plain, &paneled));
 
-    rv_image_free(&plain);
-    rv_image_free(&paneled);
-    rv_app_close(&a);
+    gty_image_free(&plain);
+    gty_image_free(&paneled);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
@@ -3214,28 +3214,28 @@ static void test_a_panel_is_not_in_the_picture(void)
 static void write_scaled_ramp(const char *path, int64_t w, int64_t h,
                               double ox, double oy, double px, double k)
 {
-    rv_rvr_spec    spec;
-    rv_rvr_writer *wr;
+    gty_native_spec    spec;
+    gty_native_writer *wr;
     char           err[256] = {0};
-    double        *row = rv_xmalloc((size_t)w * sizeof *row);
+    double        *row = gty_xmalloc((size_t)w * sizeof *row);
     int64_t        x, y;
 
     memset(&spec, 0, sizeof spec);
     spec.width = w;
     spec.height = h;
-    spec.dt = RV_DT_F32;
+    spec.dt = GTY_DT_F32;
     spec.tile_w = spec.tile_h = 32;
     spec.crs = "EPSG:32755";
     spec.gt.a[0] = ox; spec.gt.a[1] = px; spec.gt.a[2] = 0;
     spec.gt.a[3] = oy; spec.gt.a[4] = 0;  spec.gt.a[5] = -px;
 
-    wr = rv_rvr_create(path, &spec, err, sizeof err);
+    wr = gty_native_create(path, &spec, err, sizeof err);
     if (!wr) { printf("  setup failed: %s\n", err); free(row); return; }
     for (y = 0; y < h; y++) {
         for (x = 0; x < w; x++) row[x] = k * (double)(x + y);
-        rv_rvr_write_row(wr, row);
+        gty_native_write_row(wr, row);
     }
-    rv_rvr_finish(wr, err, sizeof err);
+    gty_native_finish(wr, err, sizeof err);
     free(row);
 }
 
@@ -3288,13 +3288,13 @@ static void write_scaled_ramp(const char *path, int64_t w, int64_t h,
 static void test_a_composite_says_what_it_took_away(void)
 {
     static const char *const ON[3] = { "ternary on", "layers on", "swipe on" };
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
     char          line[512];
     int           i;
 
-    rv_test_group("a composite says what it took away");
+    gty_test_group("a composite says what it took away");
 
     write_ramp_at(TMPFILE,  128, 128, 100000.0, 200000.0, 10.0);
     write_ramp_at(TMPFILE2, 128, 128, 100000.0, 200000.0, 10.0);
@@ -3314,22 +3314,22 @@ static void test_a_composite_says_what_it_took_away(void)
             cfg.cols = 100;
             cfg.rows = 30;
             cfg.workers = -1;
-            if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
-            rv_app_render(&a);
+            if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+            gty_app_render(&a);
 
             /* Contours close enough together to be drawn, so what stops
                them is the composite and not the interval or the zoom. */
-            CHECK(rv_app_command(&a, "zoom 1:1") == 0);
+            CHECK(gty_app_command(&a, "zoom 1:1") == 0);
             if (order == 0) {
-                CHECK(rv_app_command(&a, "hillshade on") == 0);
-                CHECK(rv_app_command(&a, "contour 5") == 0);
-                CHECK(rv_app_command(&a, ON[i]) == 0);
+                CHECK(gty_app_command(&a, "hillshade on") == 0);
+                CHECK(gty_app_command(&a, "contour 5") == 0);
+                CHECK(gty_app_command(&a, ON[i]) == 0);
             } else {
-                CHECK(rv_app_command(&a, ON[i]) == 0);
-                CHECK(rv_app_command(&a, "hillshade on") == 0);
-                CHECK(rv_app_command(&a, "contour 5") == 0);
+                CHECK(gty_app_command(&a, ON[i]) == 0);
+                CHECK(gty_app_command(&a, "hillshade on") == 0);
+                CHECK(gty_app_command(&a, "contour 5") == 0);
             }
-            rv_app_render(&a);
+            gty_app_render(&a);
             /* The row shows a pending message instead of the fields when
                there is one, which is what --print status clears before it
                asks.  Cleared here for the same reason. */
@@ -3340,7 +3340,7 @@ static void test_a_composite_says_what_it_took_away(void)
             /* And it does not also claim to be shading, which is the
                contradiction this replaces. */
             CHECK(strstr(line, "shade 315/45") == NULL);
-            rv_app_close(&a);
+            gty_app_close(&a);
         }
     }
 
@@ -3355,17 +3355,17 @@ static void test_a_composite_says_what_it_took_away(void)
     cfg.cols = 100;
     cfg.rows = 30;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
-    CHECK(rv_app_command(&a, "zoom 1:1") == 0);
-    CHECK(rv_app_command(&a, "hillshade on") == 0);
-    CHECK(rv_app_command(&a, "contour 5") == 0);
-    rv_app_render(&a);
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    CHECK(gty_app_command(&a, "zoom 1:1") == 0);
+    CHECK(gty_app_command(&a, "hillshade on") == 0);
+    CHECK(gty_app_command(&a, "contour 5") == 0);
+    gty_app_render(&a);
     a.status[0] = 0;
     status_text(&a, line, (int)sizeof line, 1, 0);
     CHECK(strstr(line, "needs one surface") == NULL);
     CHECK(strstr(line, "shade 315/45") != NULL);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     /* And each field goes when its own setting does, rather than staying
        behind to describe something that is off.  Two datasets and a stack,
@@ -3379,26 +3379,26 @@ static void test_a_composite_says_what_it_took_away(void)
     cfg.cols = 100;
     cfg.rows = 30;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
-    CHECK(rv_app_command(&a, "layers on") == 0);
-    CHECK(rv_app_command(&a, "hillshade on") == 0);
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    CHECK(gty_app_command(&a, "layers on") == 0);
+    CHECK(gty_app_command(&a, "hillshade on") == 0);
     /* On first, so the field is really there to be taken away.  Without
        this the check below holds because nothing ever set it, and a build
        that never cleared the field passed. */
-    CHECK(rv_app_command(&a, "contour 5") == 0);
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "contour 5") == 0);
+    gty_app_render(&a);
     a.status[0] = 0;
     status_text(&a, line, (int)sizeof line, 1, 0);
     CHECK(strstr(line, "contours need one surface") != NULL);
-    CHECK(rv_app_command(&a, "contour off") == 0);
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "contour off") == 0);
+    gty_app_render(&a);
     a.status[0] = 0;
     status_text(&a, line, (int)sizeof line, 1, 0);
     CHECK(strstr(line, "contours need one surface") == NULL);
     CHECK(strstr(line, "shading needs one surface") != NULL);
-    CHECK(rv_app_command(&a, "hillshade off") == 0);
-    CHECK(rv_app_command(&a, "contour 5") == 0);
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "hillshade off") == 0);
+    CHECK(gty_app_command(&a, "contour 5") == 0);
+    gty_app_render(&a);
     a.status[0] = 0;
     status_text(&a, line, (int)sizeof line, 1, 0);
     CHECK(strstr(line, "shading needs one surface") == NULL);
@@ -3406,20 +3406,20 @@ static void test_a_composite_says_what_it_took_away(void)
 
     /* The grid's refusal is the same kind of field and used to be
        remembered by the same kind of assignment, in three more places.  A
-       spacing that would put more lines on the screen than RV_GRID_MAX is
+       spacing that would put more lines on the screen than GTY_GRID_MAX is
        refused by the frame; turning the grid off has to take the words
        with it. */
-    CHECK(rv_app_command(&a, "grid 1") == 0);
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "grid 1") == 0);
+    gty_app_render(&a);
     a.status[0] = 0;
     status_text(&a, line, (int)sizeof line, 1, 0);
     CHECK(strstr(line, "grid spacing too fine") != NULL);
-    CHECK(rv_app_command(&a, "grid off") == 0);
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "grid off") == 0);
+    gty_app_render(&a);
     a.status[0] = 0;
     status_text(&a, line, (int)sizeof line, 1, 0);
     CHECK(strstr(line, "grid spacing too fine") == NULL);
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     remove(TMPFILE);
     remove(TMPFILE2);
@@ -3467,14 +3467,14 @@ static void test_rgb(void)
 {
     enum { W = 32, H = 32 };
     static unsigned char px[W * H * 3];
-    rv_app        a;
-    rv_app_config cfg;
+    gty_app        a;
+    gty_app_config cfg;
     char          err[256] = {0};
-    rv_buf        txt;
+    gty_buf        txt;
     int           x, y, i;
     long          left = 0, right = 0, off = 0, covered = 0;
 
-    rv_test_group("three bands as red, green and blue");
+    gty_test_group("three bands as red, green and blue");
 
     for (y = 0; y < H; y++)
         for (x = 0; x < W; x++) {
@@ -3495,7 +3495,7 @@ static void test_rgb(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
         printf("  open failed: %s\n", err);
         CHECK(0);
         remove(TMPTIF);
@@ -3504,8 +3504,8 @@ static void test_rgb(void)
     CHECK(a.nds == 1);
     CHECK(a.raster->nbands == 3);
 
-    CHECK(rv_app_command(&a, "rgb on") == 0);
-    CHECK(a.ternary == RV_COMPOSE_RGB);
+    CHECK(gty_app_command(&a, "rgb on") == 0);
+    CHECK(a.ternary == GTY_COMPOSE_RGB);
     /* The one file is three datasets now, a band each, in order. */
     CHECK(a.nds == 3);
     if (a.nds == 3) {
@@ -3519,7 +3519,7 @@ static void test_rgb(void)
         printf("  said: %s\n", a.status);
     CHECK(strstr(a.status, "bands 1, 2 and 3") != NULL);
 
-    rv_app_render(&a);
+    gty_app_render(&a);
     for (i = 0; i < a.img.w * a.img.h; i++) {
         const uint8_t *q = a.img.rgb + (size_t)i * 3;
 
@@ -3548,20 +3548,20 @@ static void test_rgb(void)
         CHECK(strstr(line, "ternary") == NULL);
     }
     memset(&txt, 0, sizeof txt);
-    CHECK(rv_app_print(&a, "stats", &txt) == 0);
+    CHECK(gty_app_print(&a, "stats", &txt) == 0);
     CHECK(memmem_ascii(txt.data, txt.len, "rgb -- 1 red"));
-    rv_buf_free(&txt);
+    gty_buf_free(&txt);
     memset(&txt, 0, sizeof txt);
-    rv_session_text(&a, &txt);
+    gty_session_text(&a, &txt);
     CHECK(memmem_ascii(txt.data, txt.len, "rgb on\n"));
     CHECK(!memmem_ascii(txt.data, txt.len, "ternary on"));
-    rv_buf_free(&txt);
+    gty_buf_free(&txt);
 
     /* The same three channels through the ternary basis are not this
        picture -- which is the reason there are two commands. */
-    CHECK(rv_app_command(&a, "ternary on") == 0);
-    CHECK(a.ternary == RV_COMPOSE_TERNARY);
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "ternary on") == 0);
+    CHECK(a.ternary == GTY_COMPOSE_TERNARY);
+    gty_app_render(&a);
     left = 0;
     for (i = 0; i < a.img.w * a.img.h; i++) {
         const uint8_t *q = a.img.rgb + (size_t)i * 3;
@@ -3571,29 +3571,29 @@ static void test_rgb(void)
     }
     CHECK(left == 0);
     memset(&txt, 0, sizeof txt);
-    rv_session_text(&a, &txt);
+    gty_session_text(&a, &txt);
     CHECK(memmem_ascii(txt.data, txt.len, "ternary on\n"));
-    rv_buf_free(&txt);
+    gty_buf_free(&txt);
 
     /* Off, and on again: the three are already open and are not opened
        a second time. */
-    CHECK(rv_app_command(&a, "ternary off") == 0);
+    CHECK(gty_app_command(&a, "ternary off") == 0);
     CHECK(a.ternary == 0);
-    CHECK(rv_app_command(&a, "rgb") == 0);
-    CHECK(a.ternary == RV_COMPOSE_RGB);
+    CHECK(gty_app_command(&a, "rgb") == 0);
+    CHECK(a.ternary == GTY_COMPOSE_RGB);
     CHECK(a.nds == 3);
-    CHECK(rv_app_command(&a, "rgb off") == 0);
+    CHECK(gty_app_command(&a, "rgb off") == 0);
     CHECK(a.ternary == 0);
     CHECK(strcmp(a.status, "rgb off") == 0);
-    CHECK(rv_app_command(&a, "rgb sideways") == -1);
-    rv_app_close(&a);
+    CHECK(gty_app_command(&a, "rgb sideways") == -1);
+    gty_app_close(&a);
 
     /* The option is the command. */
     cfg.rgb = 1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) == 0) {
-        CHECK(a.ternary == RV_COMPOSE_RGB);
+    if (gty_app_open(&a, &cfg, err, sizeof err) == 0) {
+        CHECK(a.ternary == GTY_COMPOSE_RGB);
         CHECK(a.nds == 3);
-        rv_app_close(&a);
+        gty_app_close(&a);
     } else {
         printf("  --rgb: %s\n", err);
         CHECK(0);
@@ -3604,18 +3604,18 @@ static void test_rgb(void)
     /* Two bands are not three, and one file with two is refused rather
        than drawn with a channel invented. */
     if (fixture_two_band_tiff(TMPTIF) != 0) { CHECK(0); return; }
-    if (rv_app_open(&a, &cfg, err, sizeof err) == 0) {
-        CHECK(rv_app_command(&a, "rgb on") == -1);
+    if (gty_app_open(&a, &cfg, err, sizeof err) == 0) {
+        CHECK(gty_app_command(&a, "rgb on") == -1);
         CHECK(a.ternary == 0);
         CHECK(a.nds == 1);
         CHECK(strstr(a.status, "rgb needs three bands") != NULL);
-        rv_app_close(&a);
+        gty_app_close(&a);
     } else {
         CHECK(0);
     }
     cfg.rgb = 1;
     err[0] = 0;
-    CHECK(rv_app_open(&a, &cfg, err, sizeof err) != 0);
+    CHECK(gty_app_open(&a, &cfg, err, sizeof err) != 0);
     CHECK(strstr(err, "--rgb") != NULL);
     remove(TMPTIF);
 }
@@ -3648,7 +3648,7 @@ static void test_rgb(void)
    command arrives as the keys that typed it -- the Enter that runs it is an
    event.  Through the options it showed plainly:
 
-       rv --keys j --cmd "cmap turbo" --keys u
+       geotty --keys j --cmd "cmap turbo" --keys u
 
    undid the pan *and* the colormap.  The snapshot taken before `j` still
    held viridis, nothing had recorded the change since, and one u put back
@@ -3661,12 +3661,12 @@ static void test_rgb(void)
    at, which is the thing the promise is about. */
 static void test_a_command_line_command_is_a_step(void)
 {
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
-    rv_image      after, undone, before;
+    gty_image      after, undone, before;
 
-    rv_test_group("a command on the command line is a step");
+    gty_test_group("a command on the command line is a step");
 
     write_ramp(TMPFILE, 128, 128);
     memset(&after, 0, sizeof after);
@@ -3679,19 +3679,19 @@ static void test_a_command_line_command_is_a_step(void)
     SETUP();
     cfg.cmds[cfg.ncmds++] = "normal j";
     cfg.cmds[cfg.ncmds++] = "cmap turbo";
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
     frame_grab(&a, &after);
     keys(&a, "u");
     frame_grab(&a, &undone);
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     /* The state the undo should land on: the same run without the last
        command.  Not "somewhere with viridis in it" -- exactly this. */
     SETUP();
     cfg.cmds[cfg.ncmds++] = "normal j";
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
     frame_grab(&a, &before);
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     if (!frame_same(&undone, &before))
         printf("  undo did not land on the frame before the command\n");
@@ -3712,46 +3712,46 @@ static void test_a_command_line_command_is_a_step(void)
     SETUP();
     cfg.cmds[cfg.ncmds++] = "cmap turbo";
     cfg.cmds[cfg.ncmds++] = "grid 5000";
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
     frame_grab(&a, &after);
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     SETUP();
     cfg.cmds[cfg.ncmds++] = "cmap turbo";
     cfg.cmds[cfg.ncmds++] = "grid 5000";
     cfg.cmds[cfg.ncmds++] = "normal uu";
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
     if (a.n_redo != 2)
         printf("  two undos through --keys left %d to redo\n", a.n_redo);
     CHECK(a.n_redo == 2);
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     SETUP();
     cfg.cmds[cfg.ncmds++] = "cmap turbo";
     cfg.cmds[cfg.ncmds++] = "grid 5000";
     cfg.cmds[cfg.ncmds++] = "normal uu";
     cfg.cmds[cfg.ncmds++] = "redo 2";
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
     frame_grab(&a, &undone);
     if (!frame_same(&undone, &after))
         printf("  redo did not return to where undo started\n");
     CHECK(frame_same(&undone, &after));
-    rv_app_close(&a);
+    gty_app_close(&a);
 #undef SETUP
 
-    rv_image_free(&after);
-    rv_image_free(&undone);
-    rv_image_free(&before);
+    gty_image_free(&after);
+    gty_image_free(&undone);
+    gty_image_free(&before);
     remove(TMPFILE);
 }
 
 static void test_a_difference_of_nothing_says_so(void)
 {
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
 
-    rv_test_group("a difference of nothing says so");
+    gty_test_group("a difference of nothing says so");
 
     /* The same ramp twice, and a third that is not the same. */
     write_ramp_at(TMPFILE,  128, 128, 100000.0, 200000.0, 10.0);
@@ -3767,12 +3767,12 @@ static void test_a_difference_of_nothing_says_so(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
-    rv_app_render(&a);
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    gty_app_render(&a);
 
-    CHECK(rv_app_command(&a, "diff on") == 0);
-    rv_app_render(&a);
-    CHECK(rv_app_command(&a, "auto") == 0);
+    CHECK(gty_app_command(&a, "diff on") == 0);
+    gty_app_render(&a);
+    CHECK(gty_app_command(&a, "auto") == 0);
     if (!strstr(a.status, "agree everywhere"))
         printf("  identical files said: %s\n", a.status);
     CHECK(strstr(a.status, "agree everywhere") != NULL);
@@ -3780,7 +3780,7 @@ static void test_a_difference_of_nothing_says_so(void)
     CHECK(strstr(a.status, "2-98%") == NULL);
     /* The scale is still usable: a range of no width paints one color. */
     CHECK(a.vmin < a.vmax);
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     /* A real difference still reports its range, or the sentence above is
        printed whatever the data does. */
@@ -3793,17 +3793,17 @@ static void test_a_difference_of_nothing_says_so(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
-    rv_app_render(&a);
-    CHECK(rv_app_command(&a, "diff on") == 0);
-    rv_app_render(&a);
-    CHECK(rv_app_command(&a, "auto") == 0);
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    gty_app_render(&a);
+    CHECK(gty_app_command(&a, "diff on") == 0);
+    gty_app_render(&a);
+    CHECK(gty_app_command(&a, "auto") == 0);
     if (strstr(a.status, "agree everywhere"))
         printf("  differing files said: %s\n", a.status);
     CHECK(strstr(a.status, "agree everywhere") == NULL);
     CHECK(strstr(a.status, "auto range") != NULL);
     CHECK(a.vmin < 0.0 && a.vmax > 1.0);
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     remove(TMPFILE);
     remove(TMPFILE2);
@@ -3812,12 +3812,12 @@ static void test_a_difference_of_nothing_says_so(void)
 
 static void test_one_file_three_times_is_three_channels(void)
 {
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
     char          line[512];
 
-    rv_test_group("one file three times is three channels");
+    gty_test_group("one file three times is three channels");
 
     if (fixture_two_band_tiff(TMPTIF) != 0) { CHECK(0); return; }
 
@@ -3831,7 +3831,7 @@ static void test_one_file_three_times_is_three_channels(void)
     cfg.cols = 90;
     cfg.rows = 30;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
         printf("  open failed: %s\n", err);
         CHECK(0);
         remove(TMPTIF);
@@ -3846,17 +3846,17 @@ static void test_one_file_three_times_is_three_channels(void)
     CHECK(a.ds[1].raster != a.ds[2].raster);
     CHECK(a.ds[0].raster != a.ds[2].raster);
 
-    CHECK(rv_app_command(&a, "ds 2") == 0);
-    CHECK(rv_app_command(&a, "band 2") == 0);
-    CHECK(rv_app_command(&a, "ds 1") == 0);
+    CHECK(gty_app_command(&a, "ds 2") == 0);
+    CHECK(gty_app_command(&a, "band 2") == 0);
+    CHECK(gty_app_command(&a, "ds 1") == 0);
     /* And the first is still on band 1 after the second moved. */
     CHECK(a.ds[0].raster->band == 0);
     CHECK(a.ds[1].raster->band == 1);
     CHECK(a.ds[2].raster->band == 0);
 
-    CHECK(rv_app_command(&a, "ternary on") == 0);
-    CHECK(rv_app_command(&a, "full") == 0);
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "ternary on") == 0);
+    CHECK(gty_app_command(&a, "full") == 0);
+    gty_app_render(&a);
 
     /* The readout names all three, and the middle one differs: the
        fixture's second band is -v - 1000, so a shared raster would print
@@ -3880,19 +3880,19 @@ static void test_one_file_three_times_is_three_channels(void)
         }
     }
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPTIF);
 }
 
 static void test_ternary_stretches_every_channel(void)
 {
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
     double        tlo[3], thi[3];
     int           c;
 
-    rv_test_group("a ternary stretches all three channels");
+    gty_test_group("a ternary stretches all three channels");
 
     /* Same corner, same ground, three cell sizes and three scales, so the
        files run to 126, 762 and 310 and no two are the same function of
@@ -3912,13 +3912,13 @@ static void test_ternary_stretches_every_channel(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
-    rv_app_render(&a);
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    gty_app_render(&a);
 
-    CHECK(rv_app_command(&a, "ternary on") == 0);
+    CHECK(gty_app_command(&a, "ternary on") == 0);
     CHECK(a.ternary == 1);
-    rv_app_render(&a);
-    CHECK(rv_app_command(&a, "auto 2 98") == 0);
+    gty_app_render(&a);
+    CHECK(gty_app_command(&a, "auto 2 98") == 0);
     for (c = 0; c < 3; c++) { tlo[c] = a.ds[c].vmin; thi[c] = a.ds[c].vmax; }
 
     /* The live working copy has to agree with its own slot, and the frame
@@ -3931,7 +3931,7 @@ static void test_ternary_stretches_every_channel(void)
        the screen never showed it -- the mutation that drops the write-back
        was NOT CAUGHT until these five lines were here. */
     CHECK(a.vmin == a.ds[a.cur].vmin && a.vmax == a.ds[a.cur].vmax);
-    rv_app_render(&a);
+    gty_app_render(&a);
     for (c = 0; c < 3; c++)
         CHECK(a.ds[c].vmin == tlo[c] && a.ds[c].vmax == thi[c]);
 
@@ -3946,50 +3946,50 @@ static void test_ternary_stretches_every_channel(void)
        band already works this way; a ternary channel did not, and `auto 5
        95 | ds 2 | auto` answered "auto 2-98%" over a picture built at five
        and ninety-five. */
-    CHECK(rv_app_command(&a, "auto 5 95") == 0);
+    CHECK(gty_app_command(&a, "auto 5 95") == 0);
     for (c = 0; c < 3; c++)
         CHECK(a.ds[c].clip_lo == 5.0 && a.ds[c].clip_hi == 95.0);
     for (c = 0; c < 3; c++) { tlo[c] = a.ds[c].vmin; thi[c] = a.ds[c].vmax; }
-    CHECK(rv_app_command(&a, "ds 2") == 0);
-    CHECK(rv_app_command(&a, "auto") == 0);
+    CHECK(gty_app_command(&a, "ds 2") == 0);
+    CHECK(gty_app_command(&a, "auto") == 0);
     CHECK(strstr(a.status, "5-95%") != NULL);
     for (c = 0; c < 3; c++)
         CHECK(a.ds[c].vmin == tlo[c] && a.ds[c].vmax == thi[c]);
-    CHECK(rv_app_command(&a, "ds 1") == 0);
-    CHECK(rv_app_command(&a, "auto 2 98") == 0);
+    CHECK(gty_app_command(&a, "ds 1") == 0);
+    CHECK(gty_app_command(&a, "auto 2 98") == 0);
     for (c = 0; c < 3; c++) { tlo[c] = a.ds[c].vmin; thi[c] = a.ds[c].vmax; }
 
     /* And each is what that dataset alone measures.  The comparison is
        exact: the same percentiles over the same cache through the same
        view, so anything but equality means the channel was measured as
        something other than itself. */
-    CHECK(rv_app_command(&a, "ternary off") == 0);
+    CHECK(gty_app_command(&a, "ternary off") == 0);
     for (c = 0; c < 3; c++) {
         char cmd[16];
 
         snprintf(cmd, sizeof cmd, "ds %d", c + 1);
-        CHECK(rv_app_command(&a, cmd) == 0);
-        rv_app_render(&a);
-        CHECK(rv_app_command(&a, "auto 2 98") == 0);
+        CHECK(gty_app_command(&a, cmd) == 0);
+        gty_app_render(&a);
+        CHECK(gty_app_command(&a, "auto 2 98") == 0);
         CHECK(a.vmin == tlo[c]);
         CHECK(a.vmax == thi[c]);
     }
 
     /* With the ternary off it is one dataset again, or the check above
        would hold for a build that stretched everything always. */
-    CHECK(rv_app_command(&a, "ds 1") == 0);
-    rv_app_render(&a);
-    CHECK(rv_app_command(&a, "full") == 0);
-    CHECK(rv_app_command(&a, "ds 2") == 0);
-    CHECK(rv_app_command(&a, "full") == 0);
-    CHECK(rv_app_command(&a, "ds 1") == 0);
-    CHECK(rv_app_command(&a, "auto 2 98") == 0);
+    CHECK(gty_app_command(&a, "ds 1") == 0);
+    gty_app_render(&a);
+    CHECK(gty_app_command(&a, "full") == 0);
+    CHECK(gty_app_command(&a, "ds 2") == 0);
+    CHECK(gty_app_command(&a, "full") == 0);
+    CHECK(gty_app_command(&a, "ds 1") == 0);
+    CHECK(gty_app_command(&a, "auto 2 98") == 0);
     CHECK(a.ds[1].vmin == 0.0);          /* untouched, still its full range */
 
     /* :full does all three for the same reason, and puts back exactly what
        each file says about itself. */
-    CHECK(rv_app_command(&a, "ternary on") == 0);
-    CHECK(rv_app_command(&a, "full") == 0);
+    CHECK(gty_app_command(&a, "ternary on") == 0);
+    CHECK(gty_app_command(&a, "full") == 0);
     CHECK(a.ds[0].vmin == 0.0 && a.ds[0].vmax == 126.0);
     CHECK(a.ds[1].vmin == 0.0 && a.ds[1].vmax == 762.0);
     CHECK(a.ds[2].vmin == 0.0 && a.ds[2].vmax == 310.0);
@@ -4014,9 +4014,9 @@ static void test_ternary_stretches_every_channel(void)
        Loose bounds rather than equalities: each channel is read at the
        pyramid level its own view is drawn from, and averaging 2x2 pulls a
        minimum up and a maximum down by a sample or two. */
-    CHECK(rv_app_command(&a, "ternary on") == 0);
-    CHECK(rv_app_command(&a, "full") == 0);
-    CHECK(rv_app_command(&a, "region 100100 199900 100300 199700") == 0);
+    CHECK(gty_app_command(&a, "ternary on") == 0);
+    CHECK(gty_app_command(&a, "full") == 0);
+    CHECK(gty_app_command(&a, "region 100100 199900 100300 199700") == 0);
     keys(&a, "A");
     for (c = 0; c < 3; c++) { tlo[c] = a.ds[c].vmin; thi[c] = a.ds[c].vmax; }
     CHECK(strstr(a.status, "three channels") != NULL);
@@ -4036,7 +4036,7 @@ static void test_ternary_stretches_every_channel(void)
     CHECK(a.ds[0].vmin > tlo[0] || a.ds[0].vmax < thi[0]);
     keys(&a, "");
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
     remove(TMPFILE2);
     remove(TMPFILE3);
@@ -4047,13 +4047,13 @@ static void test_a_composite_option_that_cannot_apply_says_so(void)
     static const char *const OPT[3] = { "--swipe", "--diff", "--ternary" };
     int i;
 
-    rv_test_group("a composite option that cannot apply is refused");
+    gty_test_group("a composite option that cannot apply is refused");
 
     write_ramp(TMPFILE, 64, 64);
 
     for (i = 0; i < 3; i++) {
-        rv_app_config cfg;
-        rv_app        a;
+        gty_app_config cfg;
+        gty_app        a;
         char          err[256] = {0};
         int           rc;
 
@@ -4069,7 +4069,7 @@ static void test_a_composite_option_that_cannot_apply_says_so(void)
         if (i == 1) cfg.diff = 1;
         if (i == 2) cfg.ternary = 1;
 
-        rc = rv_app_open(&a, &cfg, err, sizeof err);
+        rc = gty_app_open(&a, &cfg, err, sizeof err);
         /* Refused, and not as a misspelling: -2 is "the command line was
            wrong" and becomes exit 2.  These lines are spelled correctly and
            cannot be honored, which is exit 1 -- the status the same
@@ -4078,15 +4078,15 @@ static void test_a_composite_option_that_cannot_apply_says_so(void)
         CHECK(rc != -2);
         CHECK(memmem_ascii(err, strlen(err), OPT[i]));
         CHECK(memmem_ascii(err, strlen(err), "datasets open"));
-        if (rc == 0) rv_app_close(&a);
+        if (rc == 0) gty_app_close(&a);
     }
 
     /* And with enough datasets they apply.  Without this the test passes on
        a build that refuses every option, which is the opposite fault and
        just as silent. */
     {
-        rv_app_config cfg;
-        rv_app        a;
+        gty_app_config cfg;
+        gty_app        a;
         char          err[256] = {0};
 
         write_ramp_at(TMPFILE2, 64, 64, 100000.0, 200000.0, 10.0);
@@ -4100,9 +4100,9 @@ static void test_a_composite_option_that_cannot_apply_says_so(void)
         cfg.rows = 25;
         cfg.workers = -1;
         cfg.diff = 1;
-        CHECK(rv_app_open(&a, &cfg, err, sizeof err) == 0);
+        CHECK(gty_app_open(&a, &cfg, err, sizeof err) == 0);
         CHECK(a.diff == 1);
-        rv_app_close(&a);
+        gty_app_close(&a);
 
         memset(&cfg, 0, sizeof cfg);
         cfg.paths[0] = TMPFILE;
@@ -4114,12 +4114,12 @@ static void test_a_composite_option_that_cannot_apply_says_so(void)
         cfg.rows = 25;
         cfg.workers = -1;
         cfg.swipe = 1;
-        CHECK(rv_app_open(&a, &cfg, err, sizeof err) == 0);
+        CHECK(gty_app_open(&a, &cfg, err, sizeof err) == 0);
         CHECK(a.swipe == 1);
         /* Where it always sat: :swipe on does not move the line, and this
            went through the command rather than setting the flag. */
         CHECK_NEAR(a.swipe_at, 0.5, 1e-12);
-        rv_app_close(&a);
+        gty_app_close(&a);
         remove(TMPFILE2);
     }
 
@@ -4128,12 +4128,12 @@ static void test_a_composite_option_that_cannot_apply_says_so(void)
 
 static void test_print_status_is_the_readout(void)
 {
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
-    rv_buf        out;
+    gty_buf        out;
 
-    rv_test_group("--print status answers the readout, not the message");
+    gty_test_group("--print status answers the readout, not the message");
 
     write_ramp(TMPFILE, 256, 256);
     memset(&cfg, 0, sizeof cfg);
@@ -4145,21 +4145,21 @@ static void test_print_status_is_the_readout(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
     draw_frame(&a);
     memset(&out, 0, sizeof out);
 
     /* Nothing pending: the readout names the file it is reading. */
-    CHECK(rv_app_print(&a, "status", &out) == 0);
+    CHECK(gty_app_print(&a, "status", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len, TMPFILE));
 
     /* A refusal leaves a message on the status line. */
-    CHECK(rv_app_command(&a, "cmap nosuch") == -1);
+    CHECK(gty_app_command(&a, "cmap nosuch") == -1);
     CHECK(a.status[0] != 0);
 
     /* It still answers the readout, and does not answer the message. */
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "status", &out) == 0);
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "status", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len, TMPFILE));
     CHECK(!memmem_ascii(out.data, out.len, "nosuch"));
 
@@ -4167,44 +4167,44 @@ static void test_print_status_is_the_readout(void)
        later --render draws still carries it, and the ring is a different
        store, so asking for both gets two different answers. */
     CHECK(a.status[0] != 0);
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "messages", &out) == 0);
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "messages", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len, "nosuch"));
 
-    rv_buf_free(&out);
-    rv_app_close(&a);
+    gty_buf_free(&out);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
 static void test_all_nodata(void)
 {
-    rv_app a;
-    rv_buf out;
+    gty_app a;
+    gty_buf out;
 
-    rv_test_group("a survey with nothing in it");
+    gty_test_group("a survey with nothing in it");
     write_void(TMPFILE, 200, 200, -9999.0);
     if (open_app(&a) != 0) return;
     memset(&out, 0, sizeof out);
 
     /* The readout has no number to show, and says so as a word rather than
        as a number that could be mistaken for a reading. */
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "value", &out) == 0);
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "value", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len, "nodata"));
 
     /* Stretching the contrast to what is on screen: there is nothing on
        screen to stretch to. */
     keys(&a, "a");
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "messages", &out) == 0);
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "messages", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len, "nothing visible"));
 
     /* A box selection reports no statistics rather than statistics of
        nothing -- an empty mean is the shape a NaN comes out in. */
     keys(&a, "v");
     keys(&a, "20l10j");
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "status", &out) == 0);
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "status", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len, "REGION"));
     CHECK(memmem_ascii(out.data, out.len, "nothing inside"));
     CHECK(!memmem_ascii(out.data, out.len, "nan"));
@@ -4215,8 +4215,8 @@ static void test_all_nodata(void)
     keys(&a, "\x1b");
     keys(&a, "V");
     keys(&a, "30l");
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "status", &out) == 0);
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "status", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len, "LINE"));
     CHECK(memmem_ascii(out.data, out.len, "nothing along it"));
     CHECK(!memmem_ascii(out.data, out.len, "nan"));
@@ -4227,26 +4227,26 @@ static void test_all_nodata(void)
        The histogram is the one that reaches for a range.  The framebuffer is
        sized by draw_frame, which needs a terminal, so size it here. */
     keys(&a, "\x1b");
-    rv_image_resize(&a.img, a.view.w, a.view.h);
+    gty_image_resize(&a.img, a.view.w, a.view.h);
     CHECK(a.img.w > 8 && a.img.h > 8);
-    CHECK(rv_app_command(&a, "hist on") == 0);
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "hist on") == 0);
+    gty_app_render(&a);
     /* Drawn twice, byte for byte the same.  Not uniformity -- the color bar
        and the scale bar are part of the frame and are not nodata colored --
        but determinism, which is what fails when a value that was never
        computed is drawn anyway. */
     {
         size_t   n = (size_t)a.img.w * a.img.h * 3;
-        uint8_t *first = rv_xmalloc(n);
+        uint8_t *first = gty_xmalloc(n);
 
         memcpy(first, a.img.rgb, n);
-        rv_app_render(&a);
+        gty_app_render(&a);
         CHECK(memcmp(first, a.img.rgb, n) == 0);
         free(first);
     }
 
-    rv_buf_free(&out);
-    rv_app_close(&a);
+    gty_buf_free(&out);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
@@ -4275,7 +4275,7 @@ static void test_all_nodata(void)
  * So ask the program instead of reading it.  Press every printable character
  * at a fresh app and see whether anything observable moved; if it did, that
  * character has to appear somewhere in the key table. */
-static unsigned app_fingerprint(const rv_app *a)
+static unsigned app_fingerprint(const gty_app *a)
 {
     unsigned h = 2166136261u;
     const unsigned char *p;
@@ -4417,12 +4417,12 @@ static void putenv_(const char *kv) { (void)_putenv(kv); }
  * not a smaller command, it is a different one. */
 static void test_command_too_long(void)
 {
-    rv_app a;
+    gty_app a;
     char   big[900];
     double cx;
     size_t i;
 
-    rv_test_group("a command too long to hold");
+    gty_test_group("a command too long to hold");
     write_ramp(TMPFILE, 256, 256);
     if (open_app(&a) != 0) return;
 
@@ -4434,7 +4434,7 @@ static void test_command_too_long(void)
         char line[300];
         snprintf(line, sizeof line, "normal %s", ok_);
         a.status[0] = 0;
-        CHECK(rv_app_command(&a, line) == 0);
+        CHECK(gty_app_command(&a, line) == 0);
     }
     CHECK_NEAR(a.view.cx, 128.0, 1e-6);                /* gg refitted */
 
@@ -4447,59 +4447,59 @@ static void test_command_too_long(void)
     {
         char line[1000];
         snprintf(line, sizeof line, "normal %s", big);
-        CHECK(rv_app_command(&a, line) != 0);
+        CHECK(gty_app_command(&a, line) != 0);
     }
     CHECK(strstr(a.status, "characters") != NULL);
     CHECK(strstr(a.status, "the most is") != NULL);
     CHECK_NEAR(a.view.cx, cx, 1e-12);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
 static void test_no_spurious_drop_report(void)
 {
-    rv_app a;
-    rv_buf out;
+    gty_app a;
+    gty_buf out;
 
-    rv_test_group("nothing said about writes that were fine");
+    gty_test_group("nothing said about writes that were fine");
 
-    CHECK(rv_console_write_dropped() == 0);
+    CHECK(gty_console_write_dropped() == 0);
 
     write_ramp(TMPFILE, 32, 32);
     if (open_app(&a) != 0) return;
     memset(&out, 0, sizeof out);
 
-    CHECK(rv_app_print(&a, "stats", &out) == 0);
+    CHECK(gty_app_print(&a, "stats", &out) == 0);
     CHECK(!memmem_ascii(out.data, out.len, "never left this process"));
     CHECK(a.write_dropped == 0);
 
-    rv_buf_free(&out);
-    rv_app_close(&a);
+    gty_buf_free(&out);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
 /* Diagnostics with no terminal to diagnose.
  *
- * `rv --print stats` runs without attaching to one, and the terminal section
+ * `geotty --print stats` runs without attaching to one, and the terminal section
  * used to answer anyway: a cell size "(from the terminal)" and a query
  * "answered no", as though both had happened.  That is the diagnostic
  * asserting the very thing it exists to find out, and it is the shape of
  * answer an agent is most likely to believe. */
-#define STATSLOG "rv_test_stats.log"
+#define STATSLOG "gty_test_stats.log"
 
 static void test_stats_without_a_terminal(void)
 {
-    rv_app a;
-    rv_buf out;
+    gty_app a;
+    gty_buf out;
 
-    rv_test_group("diagnostics with no terminal");
+    gty_test_group("diagnostics with no terminal");
 
     if (open_app(&a) != 0) return;
     memset(&out, 0, sizeof out);
 
     CHECK(a.term_active == 0);
-    CHECK(rv_app_print(&a, "stats", &out) == 0);
+    CHECK(gty_app_print(&a, "stats", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len, "none attached"));
     CHECK(memmem_ascii(out.data, out.len, "nothing was asked"));
     CHECK(!memmem_ascii(out.data, out.len, "from the terminal"));
@@ -4525,46 +4525,46 @@ static void test_stats_without_a_terminal(void)
         /* Live: the same panel after a zoom does not say the same thing.
            Comparing against a.view.scale here would only restate the
            printf. */
-        rv_buf before;
+        gty_buf before;
         int    same;
 
         memset(&before, 0, sizeof before);
-        rv_buf_append(&before, out.data, out.len);
+        gty_buf_append(&before, out.data, out.len);
         keys(&a, "=");
-        rv_buf_clear(&out);
-        CHECK(rv_app_print(&a, "stats", &out) == 0);
+        gty_buf_clear(&out);
+        CHECK(gty_app_print(&a, "stats", &out) == 0);
         same = before.len == out.len &&
                memcmp(before.data, out.data, out.len) == 0;
         CHECK(!same);
-        rv_buf_free(&before);
+        gty_buf_free(&before);
     }
 
     /* And the log line follows the log, which is the only part of this
        panel that says where something is being written. */
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "stats", &out) == 0);
-    CHECK(memmem_ascii(out.data, out.len, "RV_LOG"));   /* off */
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "stats", &out) == 0);
+    CHECK(memmem_ascii(out.data, out.len, "GEOTTY_LOG"));   /* off */
     CHECK(!memmem_ascii(out.data, out.len, "writing to"));
-    CHECK(rv_app_command(&a, "log " STATSLOG) == 0);
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "stats", &out) == 0);
+    CHECK(gty_app_command(&a, "log " STATSLOG) == 0);
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "stats", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len, "writing to"));
     CHECK(memmem_ascii(out.data, out.len, STATSLOG));
-    rv_log_close();
-    rv_file_remove(STATSLOG);
+    gty_log_close();
+    gty_file_remove(STATSLOG);
 
-    rv_buf_free(&out);
-    rv_app_close(&a);
+    gty_buf_free(&out);
+    gty_app_close(&a);
 }
 
 static void test_panels_fit_eighty(void)
 {
-    rv_app a;
-    rv_buf out;
+    gty_app a;
+    gty_buf out;
     static const char *WHAT[] = { "info", "stats" };
     size_t k;
 
-    rv_test_group("the panels fit eighty columns");
+    gty_test_group("the panels fit eighty columns");
 
     /* An absurd environment, because the ordinary one proves nothing: these
        lines are only too long when somebody else's value is. */
@@ -4579,8 +4579,8 @@ static void test_panels_fit_eighty(void)
     for (k = 0; k < sizeof WHAT / sizeof WHAT[0]; k++) {
         const char *p, *end;
 
-        rv_buf_clear(&out);
-        CHECK(rv_app_print(&a, WHAT[k], &out) == 0);
+        gty_buf_clear(&out);
+        CHECK(gty_app_print(&a, WHAT[k], &out) == 0);
         p = (const char *)out.data;
         end = p + out.len;
         while (p < end) {
@@ -4597,8 +4597,8 @@ static void test_panels_fit_eighty(void)
 
     /* The long values really did reach the screen, clipped -- otherwise the
        check above is passing because nothing was printed. */
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "stats", &out) == 0);
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "stats", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len, "TERM_PROGRAM=a-terminal"));
     CHECK(memmem_ascii(out.data, out.len, ">"));
 
@@ -4606,29 +4606,29 @@ static void test_panels_fit_eighty(void)
     putenv_("COLORTERM=");
     putenv_("TERM_PROGRAM=");
 
-    rv_buf_free(&out);
-    rv_app_close(&a);
+    gty_buf_free(&out);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
 static void test_manual_fits_eighty(void)
 {
-    const rv_help_topic *tops;
-    rv_buf out;
+    const gty_help_topic *tops;
+    gty_buf out;
     int n, i;
     int longest = 0;
 
-    rv_test_group("the manual fits eighty columns");
+    gty_test_group("the manual fits eighty columns");
 
-    tops = rv_help_table(&n);
+    tops = gty_help_table(&n);
     CHECK(n > 10);
     memset(&out, 0, sizeof out);
 
     for (i = 0; i < n; i++) {
         const char *p, *end;
 
-        rv_buf_clear(&out);
-        rv_help_render(&tops[i], &out);
+        gty_buf_clear(&out);
+        gty_help_render(&tops[i], &out);
         p = (const char *)out.data;
         end = p + out.len;
         while (p < end) {
@@ -4652,8 +4652,8 @@ static void test_manual_fits_eighty(void)
         for (form = 0; form < 2; form++) {
             const char *p, *end;
 
-            rv_buf_clear(&out);
-            rv_help_render_index(&out, form);
+            gty_buf_clear(&out);
+            gty_help_render_index(&out, form);
             p = (const char *)out.data;
             end = p + out.len;
             while (p < end) {
@@ -4667,41 +4667,41 @@ static void test_manual_fits_eighty(void)
     }
 
     /* The panel form tells you how to get out of it.  The printed form must
-       not: `rv --help` used to end with "q or Escape closes this", addressed
+       not: `geotty --help` used to end with "q or Escape closes this", addressed
        to somebody with nothing open, and never said how to run the program at
        all.  Two audiences, and the wrong advice for one of them is worse than
        none. */
-    rv_buf_clear(&out);
-    rv_help_render_index(&out, 1);
+    gty_buf_clear(&out);
+    gty_help_render_index(&out, 1);
     CHECK(memmem_ascii(out.data, out.len, "Escape closes this"));
     CHECK(memmem_ascii(out.data, out.len, ":h TOPIC"));
-    CHECK(!memmem_ascii(out.data, out.len, "rv [options]"));
+    CHECK(!memmem_ascii(out.data, out.len, "geotty [options]"));
     /* And not the pointer at the agent topic.  Its own comment says it is
        "said out here and not in the panel", and it was said in both: the
        line sat under an `else` it was indented into but not part of, so
        every :h index carried a sentence about running --help from a shell
        to somebody who is already inside the program.  gcc had been calling
        it -Wmisleading-indentation the whole time and nothing read that. */
-    CHECK(!memmem_ascii(out.data, out.len, "rv --help agent"));
+    CHECK(!memmem_ascii(out.data, out.len, "geotty --help agent"));
 
-    rv_buf_clear(&out);
-    rv_help_render_index(&out, 0);
+    gty_buf_clear(&out);
+    gty_help_render_index(&out, 0);
     CHECK(!memmem_ascii(out.data, out.len, "Escape closes this"));
-    CHECK(memmem_ascii(out.data, out.len, "rv [options] FILE"));
-    CHECK(memmem_ascii(out.data, out.len, "rv --help TOPIC"));
-    CHECK(memmem_ascii(out.data, out.len, "rv --help all"));
-    CHECK(memmem_ascii(out.data, out.len, "rv --help agent"));
+    CHECK(memmem_ascii(out.data, out.len, "geotty [options] FILE"));
+    CHECK(memmem_ascii(out.data, out.len, "geotty --help TOPIC"));
+    CHECK(memmem_ascii(out.data, out.len, "geotty --help all"));
+    CHECK(memmem_ascii(out.data, out.len, "geotty --help agent"));
 
     /* Both forms list every topic a person would read, whatever else
        differs -- and neither lists a hidden one.  A hidden topic is written
-       for a program driving rv, and putting it in the index a reader is
+       for a program driving geotty, and putting it in the index a reader is
        handed is what "hidden" exists to prevent.  Both halves are checked,
        because a table with the field ignored would pass the first alone. */
     {
-        const rv_help_topic *tt;
+        const gty_help_topic *tt;
         int nn, k, shown = 0, gone = 0;
 
-        tt = rv_help_table(&nn);
+        tt = gty_help_table(&nn);
         for (k = 0; k < nn; k++) {
             int listed = memmem_ascii(out.data, out.len, tt[k].title) != 0;
             CHECK(listed == !tt[k].hidden);
@@ -4713,10 +4713,10 @@ static void test_manual_fits_eighty(void)
         /* Hidden is not gone: it still answers to its name, which is how a
            program reaches it once --help has pointed at it. */
         {
-            const rv_help_topic *h = rv_help_resolve("agent", NULL, NULL, 0);
+            const gty_help_topic *h = gty_help_resolve("agent", NULL, NULL, 0);
             CHECK(h != NULL && h->hidden);
-            rv_buf_clear(&out);
-            rv_help_render(h, &out);
+            gty_buf_clear(&out);
+            gty_help_render(h, &out);
             CHECK(memmem_ascii(out.data, out.len, "--print"));
         }
     }
@@ -4726,50 +4726,50 @@ static void test_manual_fits_eighty(void)
        wrote next. */
     CHECK(longest > 60);
 
-    rv_buf_free(&out);
+    gty_buf_free(&out);
 }
 
 static void test_color_diagnostics(void)
 {
-    rv_app a;
-    rv_buf out;
+    gty_app a;
+    gty_buf out;
 
-    rv_test_group("where the color depth came from");
+    gty_test_group("where the color depth came from");
     write_ramp(TMPFILE, 32, 32);
     if (open_app(&a) != 0) return;
     memset(&out, 0, sizeof out);
 
     /* Detected: the two variable names are printed whatever they hold, so a
        reader can see that an unset one is why. */
-    rv_term_detect_colors();
-    CHECK(rv_term_colors_forced() == 0);
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "stats", &out) == 0);
+    gty_term_detect_colors();
+    CHECK(gty_term_colors_forced() == 0);
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "stats", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len, "colors"));
     CHECK(memmem_ascii(out.data, out.len, "from the environment"));
     CHECK(memmem_ascii(out.data, out.len, "COLORTERM="));
     CHECK(memmem_ascii(out.data, out.len, "TERM="));
 
     /* Given: same line, different provenance, and the depth itself named. */
-    CHECK(rv_app_command(&a, "colors 16") == 0);
-    CHECK(rv_term_colors() == RV_COLOR_16);
-    CHECK(rv_term_colors_forced() == 1);
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "stats", &out) == 0);
+    CHECK(gty_app_command(&a, "colors 16") == 0);
+    CHECK(gty_term_colors() == GTY_COLOR_16);
+    CHECK(gty_term_colors_forced() == 1);
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "stats", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len, "colors 16"));
     CHECK(memmem_ascii(out.data, out.len, "set by hand"));
     CHECK(!memmem_ascii(out.data, out.len, "from the environment"));
 
-    CHECK(rv_app_command(&a, "colors 256") == 0);
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "stats", &out) == 0);
+    CHECK(gty_app_command(&a, "colors 256") == 0);
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "stats", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len, "colors 256"));
 
     /* Put it back, so a later test is not run at sixteen colors. */
-    CHECK(rv_app_command(&a, "colors true") == 0);
+    CHECK(gty_app_command(&a, "colors true") == 0);
 
-    rv_buf_free(&out);
-    rv_app_close(&a);
+    gty_buf_free(&out);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
@@ -4782,90 +4782,90 @@ static void test_color_diagnostics(void)
  * yellow -- not a dull color scale but no color scale at all. */
 static void test_truecolor_by_name(void)
 {
-    rv_test_group("a terminal that is truecolor and does not say so");
+    gty_test_group("a terminal that is truecolor and does not say so");
 
     /* What mintty actually gives a native program, measured rather than
        supposed: TERM=xterm, TERM_PROGRAM=mintty, no COLORTERM. */
     putenv_("COLORTERM=");
     putenv_("TERM=xterm");
     putenv_("TERM_PROGRAM=");
-    rv_term_detect_colors();
-    CHECK(rv_term_colors() == RV_COLOR_16);      /* the old answer */
+    gty_term_detect_colors();
+    CHECK(gty_term_colors() == GTY_COLOR_16);      /* the old answer */
 
     putenv_("TERM_PROGRAM=mintty");
-    rv_term_detect_colors();
-    CHECK(rv_term_colors() == RV_COLOR_TRUE);    /* the new one */
+    gty_term_detect_colors();
+    CHECK(gty_term_colors() == GTY_COLOR_TRUE);    /* the new one */
 
     /* And over ssh, where TERM_PROGRAM does not travel but the terminal's
        own answer to XTVERSION does.  The reply carries a version after the
        name, so the match is on the prefix. */
     putenv_("TERM_PROGRAM=");
-    rv_term_detect_colors();
-    CHECK(rv_term_colors() == RV_COLOR_16);
-    CHECK(rv_term_colors_from_name("mintty 3.7.1") == 1);
-    CHECK(rv_term_colors() == RV_COLOR_TRUE);
+    gty_term_detect_colors();
+    CHECK(gty_term_colors() == GTY_COLOR_16);
+    CHECK(gty_term_colors_from_name("mintty 3.7.1") == 1);
+    CHECK(gty_term_colors() == GTY_COLOR_TRUE);
 
     /* Case does not matter: WezTerm answers with a capital W. */
-    rv_term_detect_colors();
-    CHECK(rv_term_colors_from_name("WezTerm 20240203-110809-5046fc22") == 1);
-    CHECK(rv_term_colors() == RV_COLOR_TRUE);
+    gty_term_detect_colors();
+    CHECK(gty_term_colors_from_name("WezTerm 20240203-110809-5046fc22") == 1);
+    CHECK(gty_term_colors() == GTY_COLOR_TRUE);
 
     /* A terminal nobody has heard of is left alone rather than guessed at. */
-    rv_term_detect_colors();
-    CHECK(rv_term_colors_from_name("SomeTerminal 1.0") == 0);
-    CHECK(rv_term_colors() == RV_COLOR_16);
-    CHECK(rv_term_colors_from_name("") == 0);
-    CHECK(rv_term_colors_from_name(NULL) == 0);
-    CHECK(rv_term_colors() == RV_COLOR_16);
+    gty_term_detect_colors();
+    CHECK(gty_term_colors_from_name("SomeTerminal 1.0") == 0);
+    CHECK(gty_term_colors() == GTY_COLOR_16);
+    CHECK(gty_term_colors_from_name("") == 0);
+    CHECK(gty_term_colors_from_name(NULL) == 0);
+    CHECK(gty_term_colors() == GTY_COLOR_16);
 
     /* A near miss is a miss: the match is a prefix of the reply, not a
        substring of the name, so "notmintty" is not mintty. */
-    CHECK(rv_term_colors_from_name("notmintty 1.0") == 0);
-    CHECK(rv_term_colors() == RV_COLOR_16);
+    CHECK(gty_term_colors_from_name("notmintty 1.0") == 0);
+    CHECK(gty_term_colors() == GTY_COLOR_16);
 
     /* It never argues with the user.  --colors 16 in a terminal that could
        do more is a choice, not a mistake to be corrected. */
-    rv_term_set_colors(RV_COLOR_16);
-    CHECK(rv_term_colors_forced() == 1);
-    CHECK(rv_term_colors_from_name("mintty 3.7.1") == 0);
-    CHECK(rv_term_colors() == RV_COLOR_16);
+    gty_term_set_colors(GTY_COLOR_16);
+    CHECK(gty_term_colors_forced() == 1);
+    CHECK(gty_term_colors_from_name("mintty 3.7.1") == 0);
+    CHECK(gty_term_colors() == GTY_COLOR_16);
 
     /* And it never lowers one.  A terminal on the list that COLORTERM had
        already settled is not re-decided. */
     putenv_("COLORTERM=truecolor");
-    rv_term_detect_colors();
-    CHECK(rv_term_colors() == RV_COLOR_TRUE);
-    CHECK(rv_term_colors_from_name("mintty 3.7.1") == 0);   /* nothing to do */
-    CHECK(rv_term_colors() == RV_COLOR_TRUE);
+    gty_term_detect_colors();
+    CHECK(gty_term_colors() == GTY_COLOR_TRUE);
+    CHECK(gty_term_colors_from_name("mintty 3.7.1") == 0);   /* nothing to do */
+    CHECK(gty_term_colors() == GTY_COLOR_TRUE);
 
     /* Leave the environment and the depth as the rest of the suite wants
        them: a test that dims every test after it is worse than no test. */
     putenv_("TERM=");
     putenv_("COLORTERM=");
     putenv_("TERM_PROGRAM=");
-    rv_term_detect_colors();
-    CHECK(rv_term_colors() == RV_COLOR_TRUE);
+    gty_term_detect_colors();
+    CHECK(gty_term_colors() == GTY_COLOR_TRUE);
 }
 
 static void test_zoom_out_of_range(void)
 {
-    rv_app a;
+    gty_app a;
     double got;
 
-    rv_test_group("a zoom that cannot be given");
+    gty_test_group("a zoom that cannot be given");
     write_ramp(TMPFILE, 256, 256);
     if (open_app(&a) != 0) return;
 
     /* A scale that is available is taken exactly, and says nothing. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "zoom 2") == 0);
+    CHECK(gty_app_command(&a, "zoom 2") == 0);
     CHECK_NEAR(a.view.scale, 2.0, 1e-12);
     CHECK(a.status[0] == 0);
 
     /* Far too far out: clamped, and the message names both numbers so the
        one that was asked for is still visible in the answer. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "zoom 99999") == 0);
+    CHECK(gty_app_command(&a, "zoom 99999") == 0);
     CHECK(a.view.scale < 99999.0);
     CHECK(strstr(a.status, "99999") != NULL);
     CHECK(strstr(a.status, "out of range") != NULL);
@@ -4878,13 +4878,13 @@ static void test_zoom_out_of_range(void)
         char cmd[64];
         snprintf(cmd, sizeof cmd, "zoom %.17g", got);
         a.status[0] = 0;
-        CHECK(rv_app_command(&a, cmd) == 0);
+        CHECK(gty_app_command(&a, cmd) == 0);
         CHECK(a.status[0] == 0);
     }
 
     /* And far too far in. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "zoom 0.0000001") == 0);
+    CHECK(gty_app_command(&a, "zoom 0.0000001") == 0);
     CHECK(a.view.scale > 0.0000001);
     CHECK(strstr(a.status, "out of range") != NULL);
 
@@ -4899,15 +4899,15 @@ static void test_zoom_out_of_range(void)
         CHECK(a.status[0] == 0);
     }
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
 static void test_goto_outside(void)
 {
-    rv_app a;
+    gty_app a;
 
-    rv_test_group("going where the file is not");
+    gty_test_group("going where the file is not");
     /* 64x64 samples of 10 m from (100000, 200000), so the ground it covers is
        100000..100640 east and 199360..200000 north. */
     write_ramp(TMPFILE, 64, 64);
@@ -4915,7 +4915,7 @@ static void test_goto_outside(void)
 
     /* Inside: no complaint, and the view goes exactly there. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "goto 100320 199680") == 0);
+    CHECK(gty_app_command(&a, "goto 100320 199680") == 0);
     CHECK(a.status[0] == 0);
     CHECK_NEAR(a.view.cx, 32.0, 1e-6);
     CHECK_NEAR(a.view.cy, 32.0, 1e-6);
@@ -4932,7 +4932,7 @@ static void test_goto_outside(void)
 
         for (i = 0; i < sizeof AWAY / sizeof AWAY[0]; i++) {
             a.status[0] = 0;
-            CHECK(rv_app_command(&a, AWAY[i].cmd) == 0);
+            CHECK(gty_app_command(&a, AWAY[i].cmd) == 0);
             if (!strstr(a.status, "does not cover"))
                 printf("  %s said [%s]\n", AWAY[i].cmd, a.status);
             CHECK(strstr(a.status, "does not cover") != NULL);
@@ -4945,46 +4945,46 @@ static void test_goto_outside(void)
     /* A corner is inside, and the message must not fire on the boundary the
        raster does contain. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "goto 100005 199995") == 0);
+    CHECK(gty_app_command(&a, "goto 100005 199995") == 0);
     CHECK(a.status[0] == 0);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
 static void test_status_is_live(void)
 {
-    rv_app a;
-    rv_buf out;
+    gty_app a;
+    gty_buf out;
 
-    rv_test_group("the status line is not a stale copy");
+    gty_test_group("the status line is not a stale copy");
     write_ramp(TMPFILE, 64, 64);
     if (open_app(&a) != 0) return;
     memset(&out, 0, sizeof out);
 
 /* The readout.  This used to clear a.status itself, because a pending
-   message won and every key below leaves one; rv_app_print gets it out of
+   message won and every key below leaves one; gty_app_print gets it out of
    the way now, so each of these is also a check that it still does. */
-#define READOUT(s) (rv_buf_clear(&out),                         \
-                    rv_app_print(&a, "status", &out) == 0 &&    \
+#define READOUT(s) (gty_buf_clear(&out),                         \
+                    gty_app_print(&a, "status", &out) == 0 &&    \
                     memmem_ascii(out.data, out.len, (s)))
 
     CHECK(READOUT("gray"));              /* the fixture opens with gray */
 
     keys(&a, "c");
     /* First: the message is not this answer, and is still that one. */
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "status", &out) == 0);
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "status", &out) == 0);
     CHECK(!memmem_ascii(out.data, out.len, "cmap "));
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "messages", &out) == 0);
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "messages", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len, "cmap "));
     /* Then: the readout underneath names the colormap now in force. */
     CHECK(READOUT(a.cmap->name));
     CHECK(!READOUT("gray"));
 
     /* By command too, which is the path a script uses. */
-    CHECK(rv_app_command(&a, "cmap turbo") == 0);
+    CHECK(gty_app_command(&a, "cmap turbo") == 0);
     CHECK(READOUT("turbo"));
 
     /* The invert marker is part of the same copy. */
@@ -5016,8 +5016,8 @@ static void test_status_is_live(void)
     }
 
 #undef READOUT
-    rv_buf_free(&out);
-    rv_app_close(&a);
+    gty_buf_free(&out);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
@@ -5041,12 +5041,12 @@ static void test_status_is_live(void)
    itself, so that every line is "0 samples" long, changed nothing. */
 static void test_status_precedence(void)
 {
-    rv_app a;
+    gty_app a;
     char   line[640], dims[32] = "";
     double len1 = 0, len4 = 0;
     int    cols, full;
 
-    rv_test_group("which status line wins");
+    gty_test_group("which status line wins");
 
     write_ramp(TMPFILE, 512, 512);
     if (open_app(&a) != 0) return;
@@ -5078,7 +5078,7 @@ static void test_status_precedence(void)
     /* The count behind the statistics is a count of the line's own
        samples, not of a ruler laid over it.
      *
-       The statistics used to be taken at RV_PROFILE_MAX points whatever
+       The statistics used to be taken at GTY_PROFILE_MAX points whatever
        the line was, so `n` counted points on a fixed two-thousand-point
        ruler: a 387-sample line on a masked survey reported "387 samples
        ... n=746".  Two counts of one line, disagreeing, the smaller one
@@ -5099,8 +5099,8 @@ static void test_status_precedence(void)
            key put it there -- the first version toggled the existing line
            off, panned the view with 20l, and read a status with no
            "-- LINE --" in it at all. */
-        if (a.mode != RV_MODE_LINE) keys(&a, "V");
-        CHECK(a.mode == RV_MODE_LINE);
+        if (a.mode != GTY_MODE_LINE) keys(&a, "V");
+        CHECK(a.mode == GTY_MODE_LINE);
         keys(&a, "20l");
         a.status[0] = 0;
         status_text(&a, l2, (int)sizeof l2, 1, 0);
@@ -5187,7 +5187,7 @@ static void test_status_precedence(void)
            region_measure records fixing exactly this for a line, where a
            fixed two-thousand-point ruler was counted instead of readings;
            the box path kept it. */
-        rv_app_render(&a);
+        gty_app_render(&a);
         status_text(&a, line, (int)sizeof line, 1, 0);
         CHECK(sscanf(line, "-- REGION -- %dx%d", &w, &h) == 2);
         {
@@ -5195,7 +5195,7 @@ static void test_status_precedence(void)
             CHECK(q != NULL);
             if (q) CHECK(sscanf(q, "n=%d", &n) == 1);
         }
-        lev = rv_view_level(&a.view, a.raster->nlevels);
+        lev = gty_view_level(&a.view, a.raster->nlevels);
         cw  = (w + (1 << lev) - 1) >> lev;
         ch  = (h + (1 << lev) - 1) >> lev;
         if (cw > 128) cw = 128;
@@ -5215,7 +5215,7 @@ static void test_status_precedence(void)
        exactly as the renderer does, and just as silently -- so the same box
        over the same data reported different statistics under --workers 4
        than under --workers 0 while the picture stayed byte-identical.  The
-       settle loop in rv_app_write_png already says why that can happen, for
+       settle loop in gty_app_write_png already says why that can happen, for
        the pixels: "a frame can be complete, report nothing pending, and
        still be built partly out of substitutes."
 
@@ -5230,14 +5230,14 @@ static void test_status_precedence(void)
         double min0;
         int    n0;
 
-        rv_app_render(&a);
+        gty_app_render(&a);
         n0 = a.vstats.n;
         min0 = a.vstats.min;
         CHECK(n0 > 0);
 
         a.vstats.n = 987654;
         a.vstats.min = -12345.0;
-        rv_app_render(&a);
+        gty_app_render(&a);
         if (a.vstats.n != n0 || a.vstats.min != min0)
             printf("  a render left the selection's own numbers alone: "
                    "n=%d min=%g\n", a.vstats.n, a.vstats.min);
@@ -5262,7 +5262,7 @@ static void test_status_precedence(void)
 
         keys(&a, "V");                  /* the box becomes a line */
         keys(&a, "20l");
-        rv_app_render(&a);
+        gty_app_render(&a);
         status_text(&a, line, (int)sizeof line, 1, 0);
         CHECK(sscanf(line, "-- LINE -- %d samples", &len) == 1);
         {
@@ -5270,7 +5270,7 @@ static void test_status_precedence(void)
             CHECK(q != NULL);
             if (q) CHECK(sscanf(q, "n=%d", &n) == 1);
         }
-        lev  = rv_view_level(&a.view, a.raster->nlevels);
+        lev  = gty_view_level(&a.view, a.raster->nlevels);
         want = (len >> lev) + 1;
         if (n != want)
             printf("  a %d-sample line at level %d wanted n=%d, got %d\n",
@@ -5294,7 +5294,7 @@ static void test_status_precedence(void)
        whichever is wrong is wrong quietly. */
     {
         int    ln = -1, rn = -1;
-        double lv = 0.0, rv = 0.0;
+        double lv = 0.0, geotty = 0.0;
         const char *q;
 
         /* V twice: the block above left line mode on, and V is what
@@ -5304,7 +5304,7 @@ static void test_status_precedence(void)
            attempt and left the mode off: Escape does not exit line
            mode, and the single V did. */
         keys(&a, "VV");
-        rv_app_render(&a);
+        gty_app_render(&a);
         a.status[0] = 0;
         status_text(&a, line, (int)sizeof line, 1, 0);
         CHECK(strstr(line, "0 samples") != NULL);
@@ -5319,7 +5319,7 @@ static void test_status_precedence(void)
         if (q) CHECK(sscanf(q, "min %lf", &lv) == 1);
 
         keys(&a, "Vv");                 /* the same point as a region */
-        rv_app_render(&a);
+        gty_app_render(&a);
         a.status[0] = 0;
         status_text(&a, line, (int)sizeof line, 1, 0);
         CHECK(strstr(line, "0x0") != NULL);
@@ -5328,14 +5328,14 @@ static void test_status_precedence(void)
         if (q) CHECK(sscanf(q, "n=%d", &rn) == 1);
         q = strstr(line, "min ");
         CHECK(q != NULL);
-        if (q) CHECK(sscanf(q, "min %lf", &rv) == 1);
+        if (q) CHECK(sscanf(q, "min %lf", &geotty) == 1);
 
-        if (ln != rn || lv != rv)
+        if (ln != rn || lv != geotty)
             printf("  a point is n=%d/%.6g as a line and n=%d/%.6g as a "
-                   "region\n", ln, lv, rn, rv);
+                   "region\n", ln, lv, rn, geotty);
         CHECK(ln == 1);
         CHECK(rn == 1);
-        CHECK(lv == rv);
+        CHECK(lv == geotty);
         keys(&a, "v");
     }
 
@@ -5345,15 +5345,15 @@ static void test_status_precedence(void)
        on screen would show it happening. */
     {
         keys(&a, "q");
-        CHECK(!RV_SELECTING(&a));
+        CHECK(!GTY_SELECTING(&a));
         a.vstats.n = 987654;
-        rv_app_render(&a);
+        gty_app_render(&a);
         if (a.vstats.n != 987654)
             printf("  a render measured a selection that is not there\n");
         CHECK(a.vstats.n == 987654);
     }
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 /* The caret is drawn, not composed, and so has to be read off the frame.
@@ -5366,17 +5366,17 @@ static void test_status_precedence(void)
  * it -- and completing accented paths is the reason the caret was added.
  *
  * So the column is written here as a number a person counted, not as a call
- * to the function under test.  Asking rv_term_columns what column to expect
+ * to the function under test.  Asking gty_term_columns what column to expect
  * would agree with strlen exactly when both are wrong.
  */
 static void test_command_caret(void)
 {
-    rv_app a;
-    rv_buf buf;
+    gty_app a;
+    gty_buf buf;
     char   want[32], wrong[32];
     const char *text, *caret;
 
-    rv_test_group("the caret on the command line");
+    gty_test_group("the caret on the command line");
 
     write_ramp(TMPFILE, 512, 512);
     if (open_app(&a) != 0) return;
@@ -5389,7 +5389,7 @@ static void test_command_caret(void)
     a.cmd_mode = 0;
     a.cmdline[0] = 0;
     draw_status(&a, &buf);
-    rv_buf_append(&buf, "", 1);
+    gty_buf_append(&buf, "", 1);
     CHECK(strstr(buf.data, "\x1b[?25l") != NULL);
     CHECK(strstr(buf.data, "\x1b[?25h") == NULL);
 
@@ -5399,9 +5399,9 @@ static void test_command_caret(void)
        shows. */
     a.cmd_mode = 1;
     snprintf(a.cmdline, sizeof a.cmdline, "cmap ma");
-    rv_buf_clear(&buf);
+    gty_buf_clear(&buf);
     draw_status(&a, &buf);
-    rv_buf_append(&buf, "", 1);
+    gty_buf_append(&buf, "", 1);
     snprintf(want, sizeof want, "\x1b[%d;9H", a.term.rows);
     text  = strstr(buf.data, "cmap ma");
     caret = strstr(buf.data, want);
@@ -5414,13 +5414,13 @@ static void test_command_caret(void)
        is a caret left wherever the drawing ended. */
     if (text && caret) CHECK(caret > text);
 
-    /* The same line with an accent in it.  ":e suré.rvr" is ten characters
+    /* The same line with an accent in it.  ":e suré.gty" is ten characters
        after the colon and eleven bytes, so the caret belongs in column
        twelve and never in thirteen. */
-    snprintf(a.cmdline, sizeof a.cmdline, "e sur\xc3\xa9.rvr");
-    rv_buf_clear(&buf);
+    snprintf(a.cmdline, sizeof a.cmdline, "e sur\xc3\xa9.gty");
+    gty_buf_clear(&buf);
     draw_status(&a, &buf);
-    rv_buf_append(&buf, "", 1);
+    gty_buf_append(&buf, "", 1);
     snprintf(want,  sizeof want,  "\x1b[%d;12H", a.term.rows);
     snprintf(wrong, sizeof wrong, "\x1b[%d;13H", a.term.rows);
     CHECK(strstr(buf.data, want) != NULL);
@@ -5429,7 +5429,7 @@ static void test_command_caret(void)
     /* A known limit, pinned here so that it is a decision rather than a
        surprise.  A ":e " followed by two ideographs is four characters
        and eight bytes, and fills *seven* columns, because an ideograph
-       is two cells wide.  rv_term_columns counts characters, so the
+       is two cells wide.  gty_term_columns counts characters, so the
        caret lands in column six while the text ends at column seven:
        it sits on the last ideograph rather than after it.
      *
@@ -5446,12 +5446,12 @@ static void test_command_caret(void)
      * Latin this was actually built for is already right.  If a survey
      * ever arrives with an ideograph in its path, this is the assertion
      * that will fail and this comment is what to do about it: give
-     * rv_term_columns and rv_term_put_clipped one shared width rule.
+     * gty_term_columns and gty_term_put_clipped one shared width rule.
      */
     snprintf(a.cmdline, sizeof a.cmdline, "e \xe6\x97\xa5\xe6\x9c\xac");
-    rv_buf_clear(&buf);
+    gty_buf_clear(&buf);
     draw_status(&a, &buf);
-    rv_buf_append(&buf, "", 1);
+    gty_buf_append(&buf, "", 1);
     snprintf(want, sizeof want, "\x1b[%d;6H", a.term.rows);
     CHECK(strstr(buf.data, want) != NULL);     /* the limit, not the ideal */
 
@@ -5460,9 +5460,9 @@ static void test_command_caret(void)
        the marker rather than in a column the terminal does not have. */
     memset(a.cmdline, 'x', sizeof a.cmdline - 1);
     a.cmdline[sizeof a.cmdline - 1] = 0;
-    rv_buf_clear(&buf);
+    gty_buf_clear(&buf);
     draw_status(&a, &buf);
-    rv_buf_append(&buf, "", 1);
+    gty_buf_append(&buf, "", 1);
     snprintf(want, sizeof want, "\x1b[%d;%dH", a.term.rows, a.term.cols);
     CHECK(a.term.cols < (int)sizeof a.cmdline - 1);   /* or it proves
                                                         nothing */
@@ -5470,18 +5470,18 @@ static void test_command_caret(void)
 
     a.cmd_mode = 0;
     a.cmdline[0] = 0;
-    rv_buf_free(&buf);
-    rv_app_close(&a);
+    gty_buf_free(&buf);
+    gty_app_close(&a);
 }
 
 static void test_narrow_status(void)
 {
-    rv_app      a;
-    rv_readout  ro;
+    gty_app      a;
+    gty_readout  ro;
     char        readout[160], line[640];
     int         cols;
 
-    rv_test_group("the status line in a narrow window");
+    gty_test_group("the status line in a narrow window");
 
     write_ramp(TMPFILE, 512, 512);
     if (open_app(&a) != 0) return;
@@ -5580,7 +5580,7 @@ static void test_narrow_status(void)
     if (cols < 30) CHECK(1);
     keys(&a, "\x1b");
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
 
     /* The same, with a name whose characters are two columns wide.
@@ -5597,12 +5597,12 @@ static void test_narrow_status(void)
      * shedding can see it.  Written first with two ideographs, and a
      * character count passed it unnoticed. */
     {
-        static const char CJK[] = "rv_test_"
+        static const char CJK[] = "gty_test_"
             "\xe5\x9c\xb0\xe8\xb3\xaa\xe8\xaa\xbf\xe6\x9f\xbb"
             "\xe5\x9c\xb0\xe8\xb3\xaa\xe8\xaa\xbf\xe6\x9f\xbb"
-            "\xe5\x9c\xb0\xe8\xb3\xaa\xe8\xaa\xbf\xe6\x9f\xbb.rvr";
-        rv_app_config cfg;
-        rv_readout    ro2;
+            "\xe5\x9c\xb0\xe8\xb3\xaa\xe8\xaa\xbf\xe6\x9f\xbb.gty";
+        gty_app_config cfg;
+        gty_readout    ro2;
         char          e2[256] = {0};
         char          floor_[160];
         int           w;
@@ -5616,7 +5616,7 @@ static void test_narrow_status(void)
         cfg.cols = 80;
         cfg.rows = 25;
         cfg.workers = -1;
-        if (rv_app_open(&a, &cfg, e2, sizeof e2) != 0) {
+        if (gty_app_open(&a, &cfg, e2, sizeof e2) != 0) {
             printf("  setup failed: %s\n", e2);
             CHECK(0);
         } else {
@@ -5641,11 +5641,11 @@ static void test_narrow_status(void)
                this proves nothing about wide characters at all. */
             status_text(&a, line, (int)sizeof line, 1, 120);
             CHECK(strstr(line, "\xe5\x9c\xb0\xe8\xb3\xaa") != NULL);
-            rv_app_close(&a);
+            gty_app_close(&a);
         }
         /* Not remove(): the C library reads the process code page, and this
            name is UTF-8.  It would leave the file behind. */
-        rv_file_remove(CJK);
+        gty_file_remove(CJK);
     }
 }
 
@@ -5658,19 +5658,19 @@ static void test_narrow_status(void)
 static void test_narrow_info(void)
 {
     static const int WIDTH[] = { 100, 80, 70, 60, 50, 40, 30 };
-    rv_app a;
-    rv_buf full;
+    gty_app a;
+    gty_buf full;
     size_t w;
 
-    rv_test_group("the metadata panel in a narrow window");
+    gty_test_group("the metadata panel in a narrow window");
     write_ramp_at(TMPFILE, 512, 512, 500000.0, 7000000.0, 50.0);
     if (open_app(&a) != 0) return;
 
     memset(&full, 0, sizeof full);
-    CHECK(rv_app_print(&a, "info", &full) == 0);
+    CHECK(gty_app_print(&a, "info", &full) == 0);
 
     for (w = 0; w < sizeof WIDTH / sizeof WIDTH[0]; w++) {
-        rv_buf      folded;
+        gty_buf      folded;
         const char *p, *end;
         int         checked = 0, longest = 0;
 
@@ -5727,23 +5727,23 @@ static void test_narrow_info(void)
         }
         /* The loop above proves nothing if it found nothing to look at. */
         CHECK(checked >= 8);
-        rv_buf_free(&folded);
+        gty_buf_free(&folded);
     }
 
     /* No window to fold to: the lines are exactly as composed. */
     {
-        rv_buf same;
+        gty_buf same;
 
         memset(&same, 0, sizeof same);
         info_text(&a, &same, 0);
         CHECK(same.len == full.len);
         CHECK(same.len == full.len &&
               memcmp(same.data, full.data, same.len) == 0);
-        rv_buf_free(&same);
+        gty_buf_free(&same);
     }
 
-    rv_buf_free(&full);
-    rv_app_close(&a);
+    gty_buf_free(&full);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
@@ -5764,31 +5764,31 @@ static void test_narrow_info(void)
  * terminal. */
 static void test_backend_change_keeps_the_fit(void)
 {
-    rv_app a;
+    gty_app a;
     double zoomed;
 
-    rv_test_group("changing backend keeps the picture fitted");
+    gty_test_group("changing backend keeps the picture fitted");
 
     write_ramp(TMPFILE, 512, 512);
     if (open_app(&a) != 0) return;
 
     keys(&a, "gg");                     /* the whole dataset */
     draw_frame(&a);
-    CHECK(rv_view_is_fit_scale(&a.view, a.raster->width, a.raster->height));
+    CHECK(gty_view_is_fit_scale(&a.view, a.raster->width, a.raster->height));
 
     /* Each of these has a different subcell grid, so each changes the pixel
        aspect -- which is what the fit has to survive. */
-    CHECK(rv_app_command(&a, "gfx quadrant") == 0);
+    CHECK(gty_app_command(&a, "gfx quadrant") == 0);
     draw_frame(&a);
-    CHECK(rv_view_is_fit_scale(&a.view, a.raster->width, a.raster->height));
+    CHECK(gty_view_is_fit_scale(&a.view, a.raster->width, a.raster->height));
 
-    CHECK(rv_app_command(&a, "gfx sextant") == 0);
+    CHECK(gty_app_command(&a, "gfx sextant") == 0);
     draw_frame(&a);
-    CHECK(rv_view_is_fit_scale(&a.view, a.raster->width, a.raster->height));
+    CHECK(gty_view_is_fit_scale(&a.view, a.raster->width, a.raster->height));
 
-    CHECK(rv_app_command(&a, "gfx ansi") == 0);
+    CHECK(gty_app_command(&a, "gfx ansi") == 0);
     draw_frame(&a);
-    CHECK(rv_view_is_fit_scale(&a.view, a.raster->width, a.raster->height));
+    CHECK(gty_view_is_fit_scale(&a.view, a.raster->width, a.raster->height));
 
     /* The other half of the rule: a view somebody has zoomed is left where
        they put it.  Only what was whole stays whole.
@@ -5806,14 +5806,14 @@ static void test_backend_change_keeps_the_fit(void)
        below would pass for the wrong reason. */
     keys(&a, "===");                    /* = zooms in; + is not a key */
     draw_frame(&a);
-    CHECK(!rv_view_is_fit_scale(&a.view, a.raster->width, a.raster->height));
+    CHECK(!gty_view_is_fit_scale(&a.view, a.raster->width, a.raster->height));
     zoomed = a.view.scale * a.gfx->cell_w;
-    CHECK(rv_app_command(&a, "gfx quadrant") == 0);
+    CHECK(gty_app_command(&a, "gfx quadrant") == 0);
     draw_frame(&a);
     CHECK_NEAR(a.view.scale * a.gfx->cell_w, zoomed, 1e-9);
-    CHECK(!rv_view_is_fit_scale(&a.view, a.raster->width, a.raster->height));
+    CHECK(!gty_view_is_fit_scale(&a.view, a.raster->width, a.raster->height));
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
@@ -5829,13 +5829,13 @@ static void test_backend_change_keeps_the_fit(void)
  *
  * The readout answers for the *pixel* under the cursor -- which sample the
  * renderer drew there -- and draw.c computes that by walking a row from an
- * origin (rv_render_pixel_origin).  Mapping the pixel's corner straight back
- * through rv_view_to_raster is the other way to the same place, and the two
+ * origin (gty_render_pixel_origin).  Mapping the pixel's corner straight back
+ * through gty_view_to_raster is the other way to the same place, and the two
  * must agree, because the first is what gets drawn and the second is what
  * the coordinate beside it is derived from.  A disagreement is a status line
  * naming one place and reporting the value of another.
  *
- * The profile answers for the *point*: rv_render_sample_line divides the
+ * The profile answers for the *point*: gty_render_sample_line divides the
  * raster coordinate down to the level and takes the sample it lands in.
  *
  * So the two disagree wherever a sample boundary falls between the pixel's
@@ -5856,11 +5856,11 @@ static double ramp_sample(int level, int64_t lx, int64_t ly)
 
 static void test_readout_names_the_sample_it_drew(void)
 {
-    rv_app  a;
+    gty_app  a;
     int     px, py, level, checked = 0, boundary = 0, named = 0;
     double  lscale;
 
-    rv_test_group("the readout names the sample it drew");
+    gty_test_group("the readout names the sample it drew");
 
     write_ramp(TMPFILE, 512, 512);
     if (open_app(&a) != 0) return;
@@ -5870,7 +5870,7 @@ static void test_readout_names_the_sample_it_drew(void)
     a.want_fine = 1;
     draw_frame(&a);
 
-    level  = rv_view_level(&a.view, a.raster->nlevels);
+    level  = gty_view_level(&a.view, a.raster->nlevels);
     lscale = (double)((int64_t)1 << level);
 
     /* Every pixel of the window, not a sample of them.  The claim being
@@ -5880,13 +5880,13 @@ static void test_readout_names_the_sample_it_drew(void)
         for (px = 0; px < a.view.w; px++) {
             double     prx, pry, fx, fy;
             int64_t    lx, ly;
-            rv_readout ro;
+            gty_readout ro;
 
             /* The pixel's corner, mapped back the direct way.  The renderer
                reaches the same sample by walking a row from an origin; if
                these two ever part company, the picture and the coordinate
                printed beside it are describing different cells. */
-            rv_view_to_raster(&a.view, (double)px + 0.5, (double)py + 0.5, &prx, &pry);
+            gty_view_to_raster(&a.view, (double)px + 0.5, (double)py + 0.5, &prx, &pry);
             fx = prx / lscale;
             fy = pry / lscale;
             lx = (int64_t)floor(fx);
@@ -5962,7 +5962,7 @@ static void test_readout_names_the_sample_it_drew(void)
     CHECK(checked > 2000);
     CHECK(named == 0);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
@@ -5980,13 +5980,13 @@ static void test_readout_names_the_sample_it_drew(void)
 static void test_profile_names_the_sample_at_the_point(void)
 {
     enum { N = 129 };
-    rv_app a;
+    gty_app a;
     float  prof[N];
     double x0, y0, x1, y1;
     int    i, got, level, compared = 0, moved = 0;
     double lscale;
 
-    rv_test_group("the profile names the sample at the point");
+    gty_test_group("the profile names the sample at the point");
 
     write_ramp(TMPFILE, 512, 512);
     if (open_app(&a) != 0) return;
@@ -5996,17 +5996,17 @@ static void test_profile_names_the_sample_at_the_point(void)
     a.want_fine = 1;
     draw_frame(&a);
 
-    level  = rv_view_level(&a.view, a.raster->nlevels);
+    level  = gty_view_level(&a.view, a.raster->nlevels);
     lscale = (double)((int64_t)1 << level);
 
     /* At an angle, so the line crosses sample boundaries in both axes
        rather than running along one of them. */
-    rv_view_to_raster(&a.view, a.view.w * 0.2, a.view.h * 0.25, &x0, &y0);
-    rv_view_to_raster(&a.view, a.view.w * 0.8, a.view.h * 0.75, &x1, &y1);
+    gty_view_to_raster(&a.view, a.view.w * 0.2, a.view.h * 0.25, &x0, &y0);
+    gty_view_to_raster(&a.view, a.view.w * 0.8, a.view.h * 0.75, &x1, &y1);
     keys(&a, "V");
     a.anchor_x = x0; a.anchor_y = y0;
     a.cur_x = x1; a.cur_y = y1;
-    CHECK(a.mode == RV_MODE_LINE);
+    CHECK(a.mode == GTY_MODE_LINE);
 
     got = line_samples(&a, prof, N);
     CHECK(got == N);
@@ -6016,7 +6016,7 @@ static void test_profile_names_the_sample_at_the_point(void)
         double     rx = a.anchor_x + (a.cur_x - a.anchor_x) * tt;
         double     ry = a.anchor_y + (a.cur_y - a.anchor_y) * tt;
         double     sx, sy, want, d;
-        rv_readout ro;
+        gty_readout ro;
 
         if (!(prof[i] == prof[i])) continue;      /* no reading there */
 
@@ -6027,7 +6027,7 @@ static void test_profile_names_the_sample_at_the_point(void)
                    tt, (double)prof[i], want);
         CHECK((double)prof[i] == want);
 
-        rv_view_to_screen(&a.view, rx, ry, &sx, &sy);
+        gty_view_to_screen(&a.view, rx, ry, &sx, &sy);
         if (sx < 0 || sy < 0 || sx >= a.view.w || sy >= a.view.h) continue;
         a.probe_from_mouse = 1;
         a.probe_sx = sx;
@@ -6062,12 +6062,12 @@ static void test_profile_names_the_sample_at_the_point(void)
         CHECK(a.view.scale <= 0.5);
         a.want_fine = 1;
         draw_frame(&a);
-        level  = rv_view_level(&a.view, a.raster->nlevels);
+        level  = gty_view_level(&a.view, a.raster->nlevels);
         lscale = (double)((int64_t)1 << level);
         CHECK(level == 0);
 
-        rv_view_to_raster(&a.view, a.view.w * 0.2, a.view.h * 0.25, &x0, &y0);
-        rv_view_to_raster(&a.view, a.view.w * 0.8, a.view.h * 0.75, &x1, &y1);
+        gty_view_to_raster(&a.view, a.view.w * 0.2, a.view.h * 0.25, &x0, &y0);
+        gty_view_to_raster(&a.view, a.view.w * 0.8, a.view.h * 0.75, &x1, &y1);
         a.anchor_x = x0; a.anchor_y = y0;
         a.cur_x = x1; a.cur_y = y1;
         CHECK(line_samples(&a, prof, N) == N);
@@ -6078,7 +6078,7 @@ static void test_profile_names_the_sample_at_the_point(void)
             double     rx = a.anchor_x + (a.cur_x - a.anchor_x) * tt;
             double     ry = a.anchor_y + (a.cur_y - a.anchor_y) * tt;
             double     sx, sy, want, d;
-            rv_readout ro;
+            gty_readout ro;
 
             if (!(prof[i] == prof[i])) continue;
 
@@ -6086,7 +6086,7 @@ static void test_profile_names_the_sample_at_the_point(void)
                                       (int64_t)floor(ry / lscale));
             CHECK((double)prof[i] == want);
 
-            rv_view_to_screen(&a.view, rx, ry, &sx, &sy);
+            gty_view_to_screen(&a.view, rx, ry, &sx, &sy);
             if (sx < 0 || sy < 0 || sx >= a.view.w || sy >= a.view.h) continue;
             a.probe_from_mouse = 1;
             a.probe_sx = sx;
@@ -6108,7 +6108,7 @@ static void test_profile_names_the_sample_at_the_point(void)
         CHECK(moved * 2 < compared);
     }
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
@@ -6132,16 +6132,16 @@ static void test_profile_names_the_sample_at_the_point(void)
 static void test_each_dataset_keeps_its_look(void)
 {
     static const char *const CMAPS[3] = { "magma", "gray", "turbo" };
-    static const rv_dist SPREAD[3] = { RV_DIST_LINEAR, RV_DIST_EQUAL,
-                                       RV_DIST_LOG };
-    rv_app_config cfg;
-    rv_app        a;
+    static const gty_dist SPREAD[3] = { GTY_DIST_LINEAR, GTY_DIST_EQUAL,
+                                       GTY_DIST_LOG };
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
-    rv_image      seen[3];
+    gty_image      seen[3];
     int           i, round;
     double        vmin[3], vmax[3];
 
-    rv_test_group("each dataset keeps its own look");
+    gty_test_group("each dataset keeps its own look");
 
     /* The same ground under all three, deliberately.  The view is shared
        between datasets and translated through their geotransforms on the way,
@@ -6165,7 +6165,7 @@ static void test_each_dataset_keeps_its_look(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
     CHECK(a.nds == 3);
     memset(seen, 0, sizeof seen);
 
@@ -6175,13 +6175,13 @@ static void test_each_dataset_keeps_its_look(void)
         char cmd[64];
 
         snprintf(cmd, sizeof cmd, "ds %d", i + 1);
-        CHECK(rv_app_command(&a, cmd) == 0);
+        CHECK(gty_app_command(&a, cmd) == 0);
         CHECK(a.cur == i);
         snprintf(cmd, sizeof cmd, "cmap %s", CMAPS[i]);
-        CHECK(rv_app_command(&a, cmd) == 0);
+        CHECK(gty_app_command(&a, cmd) == 0);
         snprintf(cmd, sizeof cmd, "range %d %d", 10 * (i + 1), 90 * (i + 1));
-        CHECK(rv_app_command(&a, cmd) == 0);
-        if (i == 1) CHECK(rv_app_command(&a, "invert on") == 0);
+        CHECK(gty_app_command(&a, cmd) == 0);
+        if (i == 1) CHECK(gty_app_command(&a, "invert on") == 0);
         vmin[i] = a.vmin;
         vmax[i] = a.vmax;
         draw_frame(&a);
@@ -6192,8 +6192,8 @@ static void test_each_dataset_keeps_its_look(void)
            accident.  equal and log are different tables for the same range,
            so a switch that copies the name and forgets the table draws the
            wrong picture and this notices. */
-        if (i == 1) CHECK(rv_app_command(&a, "spread equal") == 0);
-        if (i == 2) CHECK(rv_app_command(&a, "spread log") == 0);
+        if (i == 1) CHECK(gty_app_command(&a, "spread equal") == 0);
+        if (i == 2) CHECK(gty_app_command(&a, "spread log") == 0);
         draw_frame(&a);
         /* Captured here, before any switching, which is the whole point.
            The first version captured on the first lap and could not see a
@@ -6213,16 +6213,16 @@ static void test_each_dataset_keeps_its_look(void)
 
             switch (round) {
             case 0: case 1:
-                CHECK(rv_app_command(&a, "next") == 0);
+                CHECK(gty_app_command(&a, "next") == 0);
                 break;
             case 2:
                 want = (a.cur + 2) % 3;
-                CHECK(rv_app_command(&a, "prev") == 0);
+                CHECK(gty_app_command(&a, "prev") == 0);
                 break;
             default:
                 want = (a.cur + 1) % 3;
                 snprintf(cmd, sizeof cmd, "ds %d", want + 1);
-                CHECK(rv_app_command(&a, cmd) == 0);
+                CHECK(gty_app_command(&a, cmd) == 0);
                 break;
             }
             CHECK(a.cur == want);
@@ -6246,7 +6246,7 @@ static void test_each_dataset_keeps_its_look(void)
                it stands for.  Captured on the first lap and required back on
                every later one, byte for byte. */
             {
-                rv_image now;
+                gty_image now;
 
                 memset(&now, 0, sizeof now);
                 frame_grab(&a, &now);
@@ -6254,7 +6254,7 @@ static void test_each_dataset_keeps_its_look(void)
                     printf("  round %d: dataset %d does not look as it "
                            "did\n", round, a.cur + 1);
                 CHECK(frame_same(&seen[a.cur], &now));
-                rv_image_free(&now);
+                gty_image_free(&now);
             }
             /* And the table itself, not only the name of it.  A setting whose
                value is 256 bytes beside it is a setting that can be half
@@ -6281,8 +6281,8 @@ static void test_each_dataset_keeps_its_look(void)
         CHECK_NEAR(a.vmax, vmax[a.cur], 1e-9);
     }
 
-    for (i = 0; i < 3; i++) rv_image_free(&seen[i]);
-    rv_app_close(&a);
+    for (i = 0; i < 3; i++) gty_image_free(&seen[i]);
+    gty_app_close(&a);
     remove(TMPFILE);
     remove(TMPFILE2);
     remove(TMPFILE3);
@@ -6309,13 +6309,13 @@ static void test_each_dataset_keeps_its_look(void)
  */
 static void test_swipe_readout_picks_the_side(void)
 {
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
-    rv_readout    ro;
+    gty_readout    ro;
     int           fw;
 
-    rv_test_group("which side of the swipe the cursor is on");
+    gty_test_group("which side of the swipe the cursor is on");
 
     write_ramp(TMPFILE, 256, 256);
     write_ramp_at(TMPFILE2, 200, 200, 101000.0, 199000.0, 25.0);
@@ -6330,13 +6330,13 @@ static void test_swipe_readout_picks_the_side(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
 
     a.want_fine = 1;
     draw_frame(&a);
     fw = a.view.w;
     CHECK(a.img.w == fw);
-    CHECK(rv_app_command(&a, "swipe 0.5") == 0);
+    CHECK(gty_app_command(&a, "swipe 0.5") == 0);
     CHECK(a.swipe == 1);
 
     /* A full frame: left of the middle is the first file, right is the
@@ -6357,7 +6357,7 @@ static void test_swipe_readout_picks_the_side(void)
      *
        x = 0.375 of the window is the case that mattered: left of the real
        split at 0.5, and right of where an image column would put it. */
-    rv_image_resize(&a.img, fw / 2, a.view.h / 2);
+    gty_image_resize(&a.img, fw / 2, a.view.h / 2);
     a.probe_sx = fw * 0.375;
     probe_readout(&a, 1, &ro);
     if (ro.ds != &a.ds[0])
@@ -6385,19 +6385,19 @@ static void test_swipe_readout_picks_the_side(void)
 
        Both ways round, because a guard that always took the other side
        would satisfy the first half and break every case above. */
-    rv_image_resize(&a.img, fw, a.view.h);
+    gty_image_resize(&a.img, fw, a.view.h);
     a.probe_from_mouse = 0;
-    CHECK(rv_app_command(&a, "swipe 0.9") == 0);
+    CHECK(gty_app_command(&a, "swipe 0.9") == 0);
     probe_readout(&a, 1, &ro);
     CHECK(ro.ds == &a.ds[0]);
-    CHECK(rv_app_command(&a, "swipe 0.1") == 0);
+    CHECK(gty_app_command(&a, "swipe 0.1") == 0);
     probe_readout(&a, 1, &ro);
     if (ro.ds != &a.ds[1])
         printf("  the center readout answered for the left-hand file with "
                "the divider at a tenth\n");
     CHECK(ro.ds == &a.ds[1]);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
     remove(TMPFILE2);
 }
@@ -6406,7 +6406,7 @@ static void test_swipe_readout_picks_the_side(void)
  *
  * draw_frame softens a moving view by rendering into a half-size image and
  * putting the fine view straight back, so between that frame and the next,
- * a->img is half and a->view is whole.  rv_app_write_png renders again --
+ * a->img is half and a->view is whole.  gty_app_write_png renders again --
  * for good reasons of its own, about tiles still arriving -- but it rendered
  * into whatever size the image happened to be.
  *
@@ -6423,15 +6423,15 @@ static void test_swipe_readout_picks_the_side(void)
  */
 static void test_write_png_after_a_coarse_frame(void)
 {
-    rv_app a;
+    gty_app a;
     char   err[256] = {0};
     int    fw, fh;
 
-    rv_test_group("a file written while the view is moving");
+    gty_test_group("a file written while the view is moving");
 
     write_ramp(TMPFILE, 256, 256);
     if (open_app(&a) != 0) return;
-    CHECK(rv_app_command(&a, "gfx iterm") == 0);
+    CHECK(gty_app_command(&a, "gfx iterm") == 0);
     a.want_fine = 1;
     draw_frame(&a);
     fw = a.view.w;
@@ -6442,19 +6442,19 @@ static void test_write_png_after_a_coarse_frame(void)
        half-size image beside a whole view.  Set directly rather than waited
        for, because whether a frame is coarse depends on how long the last
        one took and a test cannot ask for a slow one. */
-    rv_image_resize(&a.img, fw / 2, fh / 2);
+    gty_image_resize(&a.img, fw / 2, fh / 2);
     CHECK(a.img.w != a.view.w);
 
-    CHECK(rv_app_write_png(&a, "rv_test_coarse.png", err, sizeof err) == 0);
+    CHECK(gty_app_write_png(&a, "gty_test_coarse.png", err, sizeof err) == 0);
     /* The picture written is the one the view describes, at the size the
        view describes it. */
     if (a.img.w != fw || a.img.h != fh)
         printf("  wrote %dx%d for a %dx%d view\n", a.img.w, a.img.h, fw, fh);
     CHECK(a.img.w == fw);
     CHECK(a.img.h == fh);
-    rv_file_remove("rv_test_coarse.png");
+    gty_file_remove("gty_test_coarse.png");
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
@@ -6486,7 +6486,7 @@ static void test_write_png_after_a_coarse_frame(void)
  * which is a different promise, and the one somebody notices, because a
  * dataset that filled the window should still fill it.
  */
-static void draw_fine(rv_app *a)
+static void draw_fine(gty_app *a)
 {
     a->want_fine = 1;
     draw_frame(a);
@@ -6502,18 +6502,18 @@ static void test_resize_keeps_the_view(void)
     const int NS = (int)(sizeof SIZES / sizeof SIZES[0]);
     int b, s;
 
-    rv_test_group("the window changes shape");
+    gty_test_group("the window changes shape");
 
     write_ramp(TMPFILE, 512, 512);
 
     for (b = 0; b < NB; b++) {
-        rv_app a;
+        gty_app a;
         char   cmd[32];
         double ground;
 
         if (open_app(&a) != 0) return;
         snprintf(cmd, sizeof cmd, "gfx %s", BACKENDS[b]);
-        CHECK(rv_app_command(&a, cmd) == 0);
+        CHECK(gty_app_command(&a, cmd) == 0);
         draw_fine(&a);
 
         /* Fitted: it must still be fitted at every size. */
@@ -6533,7 +6533,7 @@ static void test_resize_keeps_the_view(void)
             CHECK(a.img.h == (SIZES[s][1] - 1) * a.gfx->cell_h);
             CHECK(a.view.w == a.img.w);
             CHECK(a.view.h == a.img.h);
-            CHECK(rv_view_is_fit_scale(&a.view, a.raster->width,
+            CHECK(gty_view_is_fit_scale(&a.view, a.raster->width,
                                        a.raster->height));
         }
 
@@ -6559,7 +6559,7 @@ static void test_resize_keeps_the_view(void)
                 printf("  %s resized to %dx%d: a cell covered %g, now %g\n",
                        BACKENDS[b], SIZES[s][0], SIZES[s][1], ground, now);
             CHECK(fabs(now - ground) <= 1e-9 * ground);
-            CHECK(!rv_view_is_fit_scale(&a.view, a.raster->width,
+            CHECK(!gty_view_is_fit_scale(&a.view, a.raster->width,
                                         a.raster->height));
         }
 
@@ -6570,19 +6570,19 @@ static void test_resize_keeps_the_view(void)
 
             a.term.cols = 133; a.term.rows = 37;
             draw_fine(&a);
-            CHECK(rv_app_command(&a, "gfx quadrant") == 0);
+            CHECK(gty_app_command(&a, "gfx quadrant") == 0);
             draw_fine(&a);
             a.term.cols = 80; a.term.rows = 25;
             draw_fine(&a);
             snprintf(cmd, sizeof cmd, "gfx %s", BACKENDS[b]);
-            CHECK(rv_app_command(&a, cmd) == 0);
+            CHECK(gty_app_command(&a, cmd) == 0);
             draw_fine(&a);
             if (fabs(a.view.scale * a.gfx->cell_w - was) > 1e-9 * was)
                 printf("  %s round trip: a cell covered %g, now %g\n",
                        BACKENDS[b], was, a.view.scale * a.gfx->cell_w);
             CHECK(fabs(a.view.scale * a.gfx->cell_w - was) <= 1e-9 * was);
         }
-        rv_app_close(&a);
+        gty_app_close(&a);
     }
     remove(TMPFILE);
 }
@@ -6616,11 +6616,11 @@ static void test_resize_keeps_the_view(void)
    different states. */
 static void test_a_bare_command_answers_with_what_it_holds(void)
 {
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
 
-    rv_test_group("a bare command answers with what it holds");
+    gty_test_group("a bare command answers with what it holds");
 
     write_ramp(TMPFILE, 256, 256);
     memset(&cfg, 0, sizeof cfg);
@@ -6632,45 +6632,45 @@ static void test_a_bare_command_answers_with_what_it_holds(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
     draw_frame(&a);
 
-    CHECK(rv_app_command(&a, "range 0 250") == 0);
+    CHECK(gty_app_command(&a, "range 0 250") == 0);
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "range") == 0);
+    CHECK(gty_app_command(&a, "range") == 0);
     CHECK(strstr(a.status, "0 .. 250") != NULL);
     CHECK(strstr(a.status, "usage") == NULL);
 
-    CHECK(rv_app_command(&a, "range -12.5 37.25") == 0);
+    CHECK(gty_app_command(&a, "range -12.5 37.25") == 0);
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "range") == 0);
+    CHECK(gty_app_command(&a, "range") == 0);
     CHECK(strstr(a.status, "-12.5 .. 37.25") != NULL);
 
     /* Both spellings of the ratio, because the answer chooses between them
        on which side of 1 the scale falls, and one direction cannot see the
        other. */
-    CHECK(rv_app_command(&a, "zoom 3:1") == 0);
+    CHECK(gty_app_command(&a, "zoom 3:1") == 0);
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "zoom") == 0);
+    CHECK(gty_app_command(&a, "zoom") == 0);
     CHECK(strstr(a.status, "3:1") != NULL);
     CHECK(strstr(a.status, "usage") == NULL);
 
-    CHECK(rv_app_command(&a, "zoom 1:8") == 0);
+    CHECK(gty_app_command(&a, "zoom 1:8") == 0);
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "zoom") == 0);
+    CHECK(gty_app_command(&a, "zoom") == 0);
     CHECK(strstr(a.status, "1:8") != NULL);
 
     /* Asking changed nothing.  A question that moves the view is worse than
        one that refuses, and both of these write the state they report. */
     {
         double sc = a.view.scale, lo = a.vmin, hi = a.vmax;
-        CHECK(rv_app_command(&a, "zoom") == 0);
-        CHECK(rv_app_command(&a, "range") == 0);
+        CHECK(gty_app_command(&a, "zoom") == 0);
+        CHECK(gty_app_command(&a, "range") == 0);
         CHECK(a.view.scale == sc);
         CHECK(a.vmin == lo && a.vmax == hi);
     }
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
@@ -6682,18 +6682,18 @@ static void test_zoom_round_trip(void)
     int    b, i;
     double worst = 0.0;
 
-    rv_test_group("zoom in and back out");
+    gty_test_group("zoom in and back out");
 
     write_ramp(TMPFILE, 512, 512);
 
     for (b = 0; b < NB; b++) {
-        rv_app a;
+        gty_app a;
         char   cmd[32];
         double s0, cx0, cy0, d;
 
         if (open_app(&a) != 0) return;
         snprintf(cmd, sizeof cmd, "gfx %s", BACKENDS[b]);
-        CHECK(rv_app_command(&a, cmd) == 0);
+        CHECK(gty_app_command(&a, cmd) == 0);
         draw_frame(&a);
 
         /* Somewhere in the middle of the range, so neither end of the zoom
@@ -6747,7 +6747,7 @@ static void test_zoom_round_trip(void)
             CHECK_NEAR(a.view.cy, cy0, 1e-6);
             if (d > worst) worst = d;
         }
-        rv_app_close(&a);
+        gty_app_close(&a);
     }
     printf("  worst drift over ten in-and-out pairs: %.3g of the scale\n",
            worst);
@@ -6784,7 +6784,7 @@ static void test_zoom_round_trip(void)
  *      entirely inside the dataset.  Zoomed out far enough that the screen
  *      shows ground the file does not cover, a cell over that margin anchors
  *      on a point outside the raster, and holding it would take the view
- *      center off the dataset, which rv_view_clamp forbids on purpose.  Those
+ *      center off the dataset, which gty_view_clamp forbids on purpose.  Those
  *      are counted and skipped rather than asserted -- and the count of what
  *      *was* asserted is checked too, because a precondition that quietly
  *      excluded everything would leave this measuring nothing.
@@ -6808,17 +6808,17 @@ static void test_zoom_geometry(void)
     const int NC = (int)(sizeof CELLS / sizeof CELLS[0]);
     int b, z, k, i, tested = 0, margin = 0;
 
-    rv_test_group("the cell the mouse is over");
+    gty_test_group("the cell the mouse is over");
 
     write_ramp(TMPFILE, 512, 512);
 
     for (b = 0; b < NB; b++) {
-        rv_app a;
+        gty_app a;
         char   cmd[48];
 
         if (open_app(&a) != 0) return;
         snprintf(cmd, sizeof cmd, "gfx %s", BACKENDS[b]);
-        CHECK(rv_app_command(&a, cmd) == 0);
+        CHECK(gty_app_command(&a, cmd) == 0);
         draw_frame(&a);
 
         if (a.img.w != a.term.cols * a.gfx->cell_w ||
@@ -6840,7 +6840,7 @@ static void test_zoom_geometry(void)
             keys(&a, "x");                  /* about the center, not the mouse */
             for (i = 0; i < z; i++) keys(&a, "=");
             draw_frame(&a);
-            rv_view_bounds(&a.view, &x0, &y0, &x1, &y1);
+            gty_view_bounds(&a.view, &x0, &y0, &x1, &y1);
             inside = x0 >= 0.0 && y0 >= 0.0 &&
                      x1 <= (double)a.raster->width &&
                      y1 <= (double)a.raster->height;
@@ -6852,7 +6852,7 @@ static void test_zoom_geometry(void)
                 double  wanty = (r - 1) * (double)a.gfx->cell_h
                                     + a.gfx->cell_h * 0.5;
                 double  rx, ry, sx, sy;
-                rv_view saved;
+                gty_view saved;
                 char    ev[32];
 
                 snprintf(ev, sizeof ev, "\x1b[<32;%d;%dM", c, r);
@@ -6866,11 +6866,11 @@ static void test_zoom_geometry(void)
 
                 if (!inside) { margin++; continue; }
 
-                rv_view_to_raster(&a.view, a.probe_sx, a.probe_sy, &rx, &ry);
+                gty_view_to_raster(&a.view, a.probe_sx, a.probe_sy, &rx, &ry);
                 saved = a.view;
                 snprintf(ev, sizeof ev, "\x1b[<64;%d;%dM", c, r);
                 keys(&a, ev);
-                rv_view_to_screen(&a.view, rx, ry, &sx, &sy);
+                gty_view_to_screen(&a.view, rx, ry, &sx, &sy);
                 if (!(fabs(sx - wantx) <= 1e-6 && fabs(sy - wanty) <= 1e-6))
                     printf("  %s step %d cell %d,%d: the ground moved to "
                            "%g,%g from %g,%g\n", BACKENDS[b], z, c, r,
@@ -6881,7 +6881,7 @@ static void test_zoom_geometry(void)
                 a.view = saved;             /* each cell asks the same view */
             }
         }
-        rv_app_close(&a);
+        gty_app_close(&a);
     }
     printf("  anchored %d cells, %d skipped over the empty margin\n",
            tested, margin);
@@ -6903,7 +6903,7 @@ static void test_zoom_geometry(void)
  * render_core walks a row in runs of one tile, stepping in level space from
  * an origin computed a different way.  Nothing had ever compared them.
  *
- * No color arithmetic is involved: rv_render_values is the renderer's own
+ * No color arithmetic is involved: gty_render_values is the renderer's own
  * answer in the raster's units, so this compares two numbers rather than two
  * colors, and a failure says which sample was taken rather than which shade
  * came out.  write_ramp stores x + y, so a disagreement of one sample at the
@@ -6931,7 +6931,7 @@ static void test_zoom_geometry(void)
  * the two floors differ by one, and the readout named the sample beside the
  * one that was drawn.
  *
- * Both now go through rv_render_pixel_origin, so they compute it the same
+ * Both now go through gty_render_pixel_origin, so they compute it the same
  * way and not merely to the same value -- and the readout asks which sample
  * the *pixel* took rather than which sample the point falls in, which is
  * also the better question: what somebody points at is a cell of the
@@ -6949,22 +6949,22 @@ static void test_readout_matches_the_picture(void)
     const int NB = (int)(sizeof BACKENDS / sizeof BACKENDS[0]);
     int b, z, compared = 0, edge = 0;
 
-    rv_test_group("the readout and the picture agree on the sample");
+    gty_test_group("the readout and the picture agree on the sample");
 
     write_ramp(TMPFILE, 512, 512);
 
     for (b = 0; b < NB; b++) {
-        rv_app a;
+        gty_app a;
         char   cmd[48];
         float *vals;
 
         if (open_app(&a) != 0) return;
         snprintf(cmd, sizeof cmd, "gfx %s", BACKENDS[b]);
-        CHECK(rv_app_command(&a, cmd) == 0);
+        CHECK(gty_app_command(&a, cmd) == 0);
         draw_frame(&a);
 
         vals = (float *)malloc((size_t)a.view.w * a.view.h * sizeof *vals);
-        if (!vals) { CHECK(0); rv_app_close(&a); return; }
+        if (!vals) { CHECK(0); gty_app_close(&a); return; }
 
         for (z = 0; z <= 7; z++) {
             int    i, px, py, step_x, step_y, pass;
@@ -6979,7 +6979,7 @@ static void test_readout_matches_the_picture(void)
                units write_ramp stores.  Only used to report a failure in
                samples rather than in values, which is the unit a reader can
                do anything with. */
-            stride = (double)((int64_t)1 << rv_view_level(&a.view,
+            stride = (double)((int64_t)1 << gty_view_level(&a.view,
                                                           a.raster->nlevels));
             /* At the view's size, not whatever draw_frame last left the
                image at.  For a backend that scales to cells -- iterm --
@@ -6992,8 +6992,8 @@ static void test_readout_matches_the_picture(void)
                110 failures, intermittently, and reliably under the sanitizer
                because everything there is slow enough to trigger a coarse
                frame every time. */
-            rv_image_resize(&a.img, a.view.w, a.view.h);
-            rv_render_values(vals, NULL, a.view.w, a.view.h, a.cache,
+            gty_image_resize(&a.img, a.view.w, a.view.h);
+            gty_render_values(vals, NULL, a.view.w, a.view.h, a.cache,
                              a.raster, &a.view);
 
             /* Two grids rather than every pixel: many columns with a few
@@ -7009,7 +7009,7 @@ static void test_readout_matches_the_picture(void)
             step_y = pass ? 1                 : a.view.h / 11 + 1;
             for (py = 0; py < a.view.h; py += step_y) {
                 for (px = 0; px < a.view.w; px += step_x) {
-                    rv_readout ro;
+                    gty_readout ro;
                     float      want = vals[(size_t)py * a.view.w + px];
                     double     off;
 
@@ -7045,7 +7045,7 @@ static void test_readout_matches_the_picture(void)
             }
         }
         free(vals);
-        rv_app_close(&a);
+        gty_app_close(&a);
     }
     /* It really did compare something: every pixel outside the dataset
        would satisfy every check above while measuring nothing. */
@@ -7068,7 +7068,7 @@ static void test_readout_matches_the_picture(void)
  * whatever the font, the ground one character cell covers vertically divided
  * by the ground it covers horizontally must equal the cell's own height over
  * its own width -- because that ratio is a fact about the glass and not about
- * how rv chose to divide it up.  Get par wrong and a square survey draws as
+ * how geotty chose to divide it up.  Get par wrong and a square survey draws as
  * an ellipse, which is exactly the kind of "looks funny" that is hard to name
  * and easy to blame on the terminal.
  *
@@ -7077,14 +7077,14 @@ static void test_readout_matches_the_picture(void)
  * arithmetic.  6x13 and 9x21 are real console fonts.
  *
  * That the shapes reach the view at all is the other half of this: --cell was
- * applied only in rv_app_attach_terminal, so a headless run -- every --print
+ * applied only in gty_app_attach_terminal, so a headless run -- every --print
  * and --render, which is every run a script makes -- accepted the option,
  * documented it as overriding the terminal's answer, and ignored it.
  */
 /* A lit subpixel comes out in the place it was lit.
  *
  * Everything else about the text backends has been checked against something
- * rv computes.  This checks the one thing rv does not get to decide: which
+ * geotty computes.  This checks the one thing geotty does not get to decide: which
  * corner of a character cell a given corner of the framebuffer lands in.
  * Get that wrong -- transpose the two axes, number the bits up instead of
  * down, fill px[] column-major while the glyph table reads row-major -- and
@@ -7121,7 +7121,7 @@ static void test_readout_matches_the_picture(void)
  * rather than a sextant glyph, which is the one place the table departs from
  * the arithmetic.
  */
-static unsigned first_glyph(const rv_buf *out)
+static unsigned first_glyph(const gty_buf *out)
 {
     const unsigned char *s = (const unsigned char *)out->data;
     const unsigned char *end = s + out->len;
@@ -7154,10 +7154,10 @@ static unsigned first_glyph(const rv_buf *out)
 }
 
 /* One cell, `lit` saying which subpixels are white, drawn by `g`. */
-static unsigned cell_glyph(rv_gfx *g, int sw, int sh, unsigned lit)
+static unsigned cell_glyph(gty_gfx *g, int sw, int sh, unsigned lit)
 {
     uint8_t  rgb[2 * 3 * 3];
-    rv_buf   out;
+    gty_buf   out;
     unsigned cp;
     int      sx, sy;
 
@@ -7172,7 +7172,7 @@ static unsigned cell_glyph(rv_gfx *g, int sw, int sh, unsigned lit)
     memset(&out, 0, sizeof out);
     g->draw(g, &out, rgb, sw, sh);
     cp = first_glyph(&out);
-    rv_buf_free(&out);
+    gty_buf_free(&out);
     return cp;
 }
 
@@ -7193,14 +7193,14 @@ static void test_a_subpixel_lands_where_it_was_lit(void)
     static const unsigned QUADRANT_ONE[4] = {
         0x2598, 0x259D, 0x2596, 0x2597
     };
-    rv_gfx  *sx6, *qd;
+    gty_gfx  *sx6, *qd;
     unsigned got;
     int      k;
 
-    rv_test_group("a lit subpixel lands where it was lit");
+    gty_test_group("a lit subpixel lands where it was lit");
 
-    sx6 = rv_gfx_sextant_create();
-    qd  = rv_gfx_quadrant_create();
+    sx6 = gty_gfx_sextant_create();
+    qd  = gty_gfx_quadrant_create();
     if (!sx6 || !qd) { CHECK(0); return; }
 
     for (k = 0; k < 6; k++) {
@@ -7247,7 +7247,7 @@ static void test_a_subpixel_lands_where_it_was_lit(void)
 /* A character cell has six subpixels and two colors, and the two it picks
  * are the best two available.
  *
- * This is the last step inside rv that the sextant complaint could be about.
+ * This is the last step inside geotty that the sextant complaint could be about.
  * The framebuffer is now known to be exact, pixel for pixel, so if a cell
  * looks wrong the remaining suspect is what happens next: a 2x3 cell holds
  * six subpixels, a terminal will draw it in one foreground and one
@@ -7418,7 +7418,7 @@ static void test_an_overlay_survives_the_split(void)
     long held[3] = {0,0,0}, worst[3] = {0,0,0}, far[3] = {0,0,0};
     int b, c, z, t, f;
 
-    rv_test_group("an overlay survives the split");
+    gty_test_group("an overlay survives the split");
 
     for (f = 0; f < 2; f++) {
     if (f) write_ramp(TMPFILE, 512, 512);
@@ -7426,17 +7426,17 @@ static void test_an_overlay_survives_the_split(void)
 
     for (c = 0; c < NC; c++)
     for (b = 0; b < NB; b++) {
-        rv_app a;
+        gty_app a;
         char   cmd[32];
 
         if (open_app(&a) != 0) return;
         snprintf(cmd, sizeof cmd, "gfx %s", BACKENDS[b].name);
-        CHECK(rv_app_command(&a, cmd) == 0);
+        CHECK(gty_app_command(&a, cmd) == 0);
         snprintf(cmd, sizeof cmd, "cmap %s", CMAPS[c]);
-        CHECK(rv_app_command(&a, cmd) == 0);
+        CHECK(gty_app_command(&a, cmd) == 0);
 
         for (z = 0; z <= 6; z++) {
-            rv_buf out;
+            gty_buf out;
             const char *s;
             int    sw = BACKENDS[b].sw, sh = BACKENDS[b].sh;
             int    cols, cx = 0, cy = -1, i;
@@ -7447,11 +7447,11 @@ static void test_an_overlay_survives_the_split(void)
             for (i = 0; i < z; i++) keys(&a, "=");
             a.want_fine = 1;
             draw_frame(&a);
-            rv_app_render(&a);
+            gty_app_render(&a);
 
             memset(&out, 0, sizeof out);
             a.gfx->draw(a.gfx, &out, a.img.rgb, a.img.w, a.img.h);
-            rv_buf_append(&out, "", 1);
+            gty_buf_append(&out, "", 1);
             cols = a.img.w / sw;
 
             for (s = (const char *)out.data; *s; ) {
@@ -7545,9 +7545,9 @@ static void test_an_overlay_survives_the_split(void)
                     }
                 }
             }
-            rv_buf_free(&out);
+            gty_buf_free(&out);
         }
-        rv_app_close(&a);
+        gty_app_close(&a);
     }
     }
 
@@ -7622,23 +7622,23 @@ static void test_two_colors_are_the_best_two(void)
     long halves[2] = {0, 0}, inked[2] = {0, 0};
     long hcost = 0, hworst = 0;
 
-    rv_test_group("a cell's two colors are the best two");
+    gty_test_group("a cell's two colors are the best two");
 
     write_ramp(TMPFILE, 512, 512);
 
     for (c = 0; c < NC; c++)
     for (b = 0; b < NB; b++) {
-        rv_app a;
+        gty_app a;
         char   cmd[32];
 
         if (open_app(&a) != 0) return;
         snprintf(cmd, sizeof cmd, "gfx %s", BACKENDS[b].name);
-        CHECK(rv_app_command(&a, cmd) == 0);
+        CHECK(gty_app_command(&a, cmd) == 0);
         snprintf(cmd, sizeof cmd, "cmap %s", CMAPS[c]);
-        CHECK(rv_app_command(&a, cmd) == 0);
+        CHECK(gty_app_command(&a, cmd) == 0);
 
         for (z = 0; z <= 6; z++) {
-            rv_buf out;
+            gty_buf out;
             const char *s;
             int    sw = BACKENDS[b].sw, sh = BACKENDS[b].sh;
             int    cols, cx = 0, cy = -1, i;
@@ -7649,11 +7649,11 @@ static void test_two_colors_are_the_best_two(void)
             for (i = 0; i < z; i++) keys(&a, "=");
             a.want_fine = 1;
             draw_frame(&a);
-            rv_app_render(&a);
+            gty_app_render(&a);
 
             memset(&out, 0, sizeof out);
             a.gfx->draw(a.gfx, &out, a.img.rgb, a.img.w, a.img.h);
-            rv_buf_append(&out, "", 1);
+            gty_buf_append(&out, "", 1);
             cols = a.img.w / sw;
 
             for (s = (const char *)out.data; *s; ) {
@@ -7814,9 +7814,9 @@ static void test_two_colors_are_the_best_two(void)
                     }
                 }
             }
-            rv_buf_free(&out);
+            gty_buf_free(&out);
         }
-        rv_app_close(&a);
+        gty_app_close(&a);
     }
 
     printf("  %ld cells split in two: %ld worse than the best split, "
@@ -7954,7 +7954,7 @@ static void test_every_pixel_holds_the_sample_it_should(void)
     int b, z, p, w, swept = 0, wrong = 0;
     long pixels = 0, covered = 0, pending = 0;
 
-    rv_test_group("every pixel holds the sample the view says it should");
+    gty_test_group("every pixel holds the sample the view says it should");
 
     write_ramp(TMPFILE, 512, 512);
 
@@ -7962,8 +7962,8 @@ static void test_every_pixel_holds_the_sample_it_should(void)
     for (b = 0; b < NB; b++)
     for (z = 0; z < NZ; z++)
     for (p = 0; p < NA; p++) {
-        rv_app_config cfg;
-        rv_app        a;
+        gty_app_config cfg;
+        gty_app        a;
         char          err[256] = {0}, cmd[48];
         float        *vals;
         uint8_t      *cov;
@@ -7983,14 +7983,14 @@ static void test_every_pixel_holds_the_sample_it_should(void)
         cfg.cell_w = 10;
         cfg.cell_h = 20;
 
-        if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+        if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
             printf("  %s %dx%d: %s\n", BACKENDS[b], WINDOW[w][0],
                    WINDOW[w][1], err);
             CHECK(0);
             continue;
         }
         snprintf(cmd, sizeof cmd, "zoom %g", ZOOMS[z]);
-        CHECK(rv_app_command(&a, cmd) == 0);
+        CHECK(gty_app_command(&a, cmd) == 0);
         a.view.cx = AT[p][0] * (double)a.raster->width;
         a.view.cy = AT[p][1] * (double)a.raster->height;
         a.want_fine = 1;
@@ -7999,15 +7999,15 @@ static void test_every_pixel_holds_the_sample_it_should(void)
            picture drawn from what had arrived is not what is under test. */
         draw_frame(&a);
 
-        level = rv_view_level(&a.view, a.raster->nlevels);
-        rv_render_pixel_origin(&a.view, level, a.view.w, a.view.h,
+        level = gty_view_level(&a.view, a.raster->nlevels);
+        gty_render_pixel_origin(&a.view, level, a.view.w, a.view.h,
                                &ox, &oy, &step_x, &step_y);
 
-        vals = rv_xmalloc((size_t)a.view.w * (size_t)a.view.h * sizeof *vals);
+        vals = gty_xmalloc((size_t)a.view.w * (size_t)a.view.h * sizeof *vals);
         /* The coverage mask, which is the half of the answer the first
            version of this test threw away by passing NULL.
          *
-           rv_render_values writes NaN for two unrelated things: a pixel the
+           gty_render_values writes NaN for two unrelated things: a pixel the
            raster does not reach, and a pixel it does reach whose tile has
            not arrived.  Skipping every NaN therefore skips the failure this
            test exists to find -- a run boundary one pixel too long paints
@@ -8015,9 +8015,9 @@ static void test_every_pixel_holds_the_sample_it_should(void)
            at a covered position.  Three mutations of x_reaching survived
            against 585,147 pixels for exactly this reason.  cov separates
            them: 1 wherever the raster reaches, whatever the value. */
-        cov = rv_xmalloc((size_t)a.view.w * (size_t)a.view.h);
+        cov = gty_xmalloc((size_t)a.view.w * (size_t)a.view.h);
         memset(cov, 0, (size_t)a.view.w * (size_t)a.view.h);
-        rv_render_values(vals, cov, a.view.w, a.view.h,
+        gty_render_values(vals, cov, a.view.w, a.view.h,
                          a.ds[a.cur].cache, a.raster, &a.view);
         swept++;
 
@@ -8031,8 +8031,8 @@ static void test_every_pixel_holds_the_sample_it_should(void)
                cache delivers that sample -- not that the expression is the
                right one, which is what test_runs_are_whole_where_they_should
                is for. */
-            int64_t lx = rv_render_sample_at(ox, step_x, x);
-            int64_t ly = rv_render_sample_at(oy, step_y, y);
+            int64_t lx = gty_render_sample_at(ox, step_x, x);
+            int64_t ly = gty_render_sample_at(oy, step_y, y);
             int     inside = lx >= 0 && ly >= 0 &&
                              lx < a.raster->lw[level] &&
                              ly < a.raster->lh[level];
@@ -8081,7 +8081,7 @@ static void test_every_pixel_holds_the_sample_it_should(void)
 
         free(vals);
         free(cov);
-        rv_app_close(&a);
+        gty_app_close(&a);
     }
 
     printf("  %d views, %ld pixels, %ld on the raster, %ld still "
@@ -8165,7 +8165,7 @@ static int screen_height_spread(int cell_h, int parts, double scale,
     return kinds;
 }
 
-/* The zoom rv suggests is a zoom that is actually even, and it is not the
+/* The zoom geotty suggests is a zoom that is actually even, and it is not the
  * one the arithmetic suggests until the cell shape is in it.
  *
  * The rule next door is about subpixel *rows* per sample.  The status line's
@@ -8176,7 +8176,7 @@ static int screen_height_spread(int cell_h, int parts, double scale,
  * suggests.
  *
  * This was got wrong in the advice before it was got right here, and the
- * thing that caught it was a photograph: rv drawing a stripe raster in
+ * thing that caught it was a photograph: geotty drawing a stripe raster in
  * sextant on a 10x20 cell came out with runs of 13, 14 and 20 screen pixels
  * at 3:1, and with every run exactly 20 at 4:1.  8:1 gave 40.  The
  * computation had been right about rows and the sentence about it had been
@@ -8204,12 +8204,12 @@ static int screen_height_spread(int cell_h, int parts, double scale,
 static void test_a_whole_zoom_that_is_not_even_says_so(void)
 {
     static const char *const BACKENDS[3] = { "ansi", "quadrant", "sextant" };
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
     int           b;
 
-    rv_test_group("a whole zoom that is not even says so");
+    gty_test_group("a whole zoom that is not even says so");
 
     write_ramp(TMPFILE, 512, 512);
     memset(&cfg, 0, sizeof cfg);
@@ -8221,14 +8221,14 @@ static void test_a_whole_zoom_that_is_not_even_says_so(void)
     cfg.workers = -1;
     cfg.cell_w = 10;
     cfg.cell_h = 20;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
 
     for (b = 0; b < 3; b++) {
         char cmd[32];
         int  even;
 
         snprintf(cmd, sizeof cmd, "gfx %s", BACKENDS[b]);
-        CHECK(rv_app_command(&a, cmd) == 0);
+        CHECK(gty_app_command(&a, cmd) == 0);
         even = even_zoom(a.term.cell_w, a.term.cell_h, a.gfx->cell_w,
                          a.gfx->cell_h);
         CHECK(even > 0);
@@ -8240,14 +8240,14 @@ static void test_a_whole_zoom_that_is_not_even_says_so(void)
            check reads that and passes for the wrong reason. */
         snprintf(cmd, sizeof cmd, "zoom %d:1", even);
         a.status[0] = 0;
-        CHECK(rv_app_command(&a, cmd) == 0);
+        CHECK(gty_app_command(&a, cmd) == 0);
         if (strstr(a.status, "even"))
             printf("  %s: %s said \"%s\"\n", BACKENDS[b], cmd, a.status);
         CHECK(strstr(a.status, "even") == NULL);
 
         snprintf(cmd, sizeof cmd, "zoom %d:1", even * 2);
         a.status[0] = 0;
-        CHECK(rv_app_command(&a, cmd) == 0);
+        CHECK(gty_app_command(&a, cmd) == 0);
         CHECK(strstr(a.status, "even") == NULL);
 
         /* And one that is whole but not a multiple of it is not, when such
@@ -8256,7 +8256,7 @@ static void test_a_whole_zoom_that_is_not_even_says_so(void)
         if (even > 1) {
             snprintf(cmd, sizeof cmd, "zoom %d:1", even + 1);
             a.status[0] = 0;
-            CHECK(rv_app_command(&a, cmd) == 0);
+            CHECK(gty_app_command(&a, cmd) == 0);
             if (!strstr(a.status, "even"))
                 printf("  %s: %s said \"%s\", wanted a note\n",
                        BACKENDS[b], cmd, a.status);
@@ -8270,12 +8270,12 @@ static void test_a_whole_zoom_that_is_not_even_says_so(void)
         } else {
             /* ansi here: every whole ratio is even, so nothing is said. */
             a.status[0] = 0;
-            CHECK(rv_app_command(&a, "zoom 3:1") == 0);
+            CHECK(gty_app_command(&a, "zoom 3:1") == 0);
             CHECK(strstr(a.status, "even") == NULL);
         }
     }
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
@@ -8306,7 +8306,7 @@ static void test_the_suggested_zoom_is_even(void)
     const int NC = (int)(sizeof CASES / sizeof CASES[0]);
     int i;
 
-    rv_test_group("the zoom rv suggests is even");
+    gty_test_group("the zoom geotty suggests is even");
 
     for (i = 0; i < NC; i++) {
         int got = even_zoom(CASES[i].cw, CASES[i].ch, CASES[i].px,
@@ -8349,12 +8349,12 @@ static void test_the_suggested_zoom_is_even(void)
        The number is announced once, in the status line, when a text backend
        is chosen -- and a script that named the backend on the command line
        never saw that message.  tools\gridcheck.ps1 reads it this way to
-       compare what rv predicts against what a photograph shows, so the two
+       compare what geotty predicts against what a photograph shows, so the two
        have to be the same number by construction rather than by having been
        written out twice. */
     {
-        rv_app_config cfg;
-        rv_app        a;
+        gty_app_config cfg;
+        gty_app        a;
         char          err[256] = {0};
         static const struct { const char *gfx; const char *want; } P[] = {
             { "ansi", "1" }, { "quadrant", "2" }, { "sextant", "4" },
@@ -8373,7 +8373,7 @@ static void test_the_suggested_zoom_is_even(void)
 
         write_ramp(TMPFILE, 128, 128);
         for (bi = 0; bi < (int)(sizeof P / sizeof P[0]); bi++) {
-            rv_buf out;
+            gty_buf out;
 
             memset(&cfg, 0, sizeof cfg);
             cfg.path = TMPFILE;
@@ -8385,21 +8385,21 @@ static void test_the_suggested_zoom_is_even(void)
             cfg.workers = -1;
             cfg.cell_w = 10;
             cfg.cell_h = 20;
-            if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+            if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
                 CHECK(0);
                 continue;
             }
             memset(&out, 0, sizeof out);
-            CHECK(rv_app_print(&a, "evenzoom", &out) == 0);
-            rv_buf_append(&out, "", 1);
+            CHECK(gty_app_print(&a, "evenzoom", &out) == 0);
+            gty_buf_append(&out, "", 1);
             if (strncmp((const char *)out.data, P[bi].want,
                         strlen(P[bi].want)) != 0)
                 printf("  %s: evenzoom printed \"%s\", wanted %s\n",
                        P[bi].gfx, (const char *)out.data, P[bi].want);
             CHECK(strncmp((const char *)out.data, P[bi].want,
                           strlen(P[bi].want)) == 0);
-            rv_buf_free(&out);
-            rv_app_close(&a);
+            gty_buf_free(&out);
+            gty_app_close(&a);
         }
         remove(TMPFILE);
     }
@@ -8504,7 +8504,7 @@ static void test_a_sample_is_the_same_height_everywhere(void)
     const int NS = (int)(sizeof SCALES / sizeof SCALES[0]);
     int p, c, s, even = 0, uneven = 0;
 
-    rv_test_group("a sample is the same height everywhere");
+    gty_test_group("a sample is the same height everywhere");
 
     for (p = 0; p < NP; p++)
     for (c = 0; c < NC; c++)
@@ -8577,11 +8577,11 @@ static void test_the_scale_reads_the_way_it_is_written(void)
         { 10.0,   "1:10"   },
     };
     const int NC = (int)(sizeof CASES / sizeof CASES[0]);
-    rv_app a;
+    gty_app a;
     char   line[512];
     int    i;
 
-    rv_test_group("the scale reads the way it is written");
+    gty_test_group("the scale reads the way it is written");
 
     write_ramp(TMPFILE, 512, 512);
     if (open_app(&a) != 0) return;
@@ -8590,7 +8590,7 @@ static void test_the_scale_reads_the_way_it_is_written(void)
         char cmd[32];
 
         snprintf(cmd, sizeof cmd, "zoom %g", CASES[i].scale);
-        CHECK(rv_app_command(&a, cmd) == 0);
+        CHECK(gty_app_command(&a, cmd) == 0);
         draw_frame(&a);
         status_text(&a, line, (int)sizeof line, 1, 200);
         if (!strstr(line, CASES[i].want))
@@ -8621,7 +8621,7 @@ static void test_the_scale_reads_the_way_it_is_written(void)
         int k;
 
         for (k = 0; k < NR; k++) {
-            CHECK(rv_app_command(&a, R[k].cmd) == 0);
+            CHECK(gty_app_command(&a, R[k].cmd) == 0);
             if (fabs(a.view.scale - R[k].scale) > R[k].scale * 1e-12)
                 printf("  %s gave scale %.17g, wanted %.17g\n", R[k].cmd,
                        a.view.scale, R[k].scale);
@@ -8637,13 +8637,13 @@ static void test_the_scale_reads_the_way_it_is_written(void)
         /* Nonsense is refused rather than taken as a number: "3:0" is not a
            scale and neither is "3:" -- and a bare number still works, which
            is the half a new form is most likely to break. */
-        CHECK(rv_app_command(&a, "zoom 3:0") != 0);
-        CHECK(rv_app_command(&a, "zoom 0:3") != 0);
-        CHECK(rv_app_command(&a, "zoom 0.5") == 0);
+        CHECK(gty_app_command(&a, "zoom 3:0") != 0);
+        CHECK(gty_app_command(&a, "zoom 0:3") != 0);
+        CHECK(gty_app_command(&a, "zoom 0.5") == 0);
         CHECK(a.view.scale == 0.5);
     }
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
@@ -8669,7 +8669,7 @@ static void test_the_scale_reads_the_way_it_is_written(void)
  * this is what nearest neighbor is, and ROADMAP puts truthfulness first,
  * so the alternative of smoothing the data away is not on offer -- but it
  * is worth knowing where it is worst, because the remedy is to zoom to an
- * exact ratio and rv can say so.
+ * exact ratio and geotty can say so.
  *
  * The check is the exact ratios: at a scale of exactly 1/k every run must be
  * exactly k, with no alternation at all.  If that ever fails the arithmetic
@@ -8685,13 +8685,13 @@ static void test_exact_ratios_draw_every_sample_alike(void)
     const int NS = (int)(sizeof SCALES / sizeof SCALES[0]);
     int s;
 
-    rv_test_group("an exact ratio draws every sample alike");
+    gty_test_group("an exact ratio draws every sample alike");
 
     write_ramp(TMPFILE, 512, 512);
 
     for (s = 0; s < NS; s++) {
-        rv_app_config cfg;
-        rv_app        a;
+        gty_app_config cfg;
+        gty_app        a;
         char          err[256] = {0}, cmd[48];
         float        *vals;
         double        ox, oy, step_x, step_y, want;
@@ -8707,20 +8707,20 @@ static void test_exact_ratios_draw_every_sample_alike(void)
         cfg.workers = -1;
         cfg.cell_w = 12;
         cfg.cell_h = 24;
-        if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+        if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
 
         snprintf(cmd, sizeof cmd, "zoom %g", SCALES[s]);
-        CHECK(rv_app_command(&a, cmd) == 0);
+        CHECK(gty_app_command(&a, cmd) == 0);
         a.want_fine = 1;
         draw_frame(&a);
 
-        level = rv_view_level(&a.view, a.raster->nlevels);
-        rv_render_pixel_origin(&a.view, level, a.view.w, a.view.h,
+        level = gty_view_level(&a.view, a.raster->nlevels);
+        gty_render_pixel_origin(&a.view, level, a.view.w, a.view.h,
                                &ox, &oy, &step_x, &step_y);
-        if (step_x >= 1.0) { rv_app_close(&a); continue; }
+        if (step_x >= 1.0) { gty_app_close(&a); continue; }
 
-        vals = rv_xmalloc((size_t)a.view.w * (size_t)a.view.h * sizeof *vals);
-        rv_render_values(vals, NULL, a.view.w, a.view.h,
+        vals = gty_xmalloc((size_t)a.view.w * (size_t)a.view.h * sizeof *vals);
+        gty_render_values(vals, NULL, a.view.w, a.view.h,
                          a.ds[a.cur].cache, a.raster, &a.view);
 
         /* Run lengths along the middle row, which is representative and
@@ -8772,10 +8772,10 @@ static void test_exact_ratios_draw_every_sample_alike(void)
         CHECK(runs > 5);
 
         free(vals);
-        rv_app_close(&a);
+        gty_app_close(&a);
     }
 
-    /* And the advice in rv --help terminal: from 1:1, every second press of
+    /* And the advice in geotty --help terminal: from 1:1, every second press of
        = gets to a whole number of pixels per sample.
      *
        Not exactly, and the difference is worth writing down rather than
@@ -8791,11 +8791,11 @@ static void test_exact_ratios_draw_every_sample_alike(void)
        the advice is about.  The error is one part in 10^16, so the first
        sample to take an extra pixel would be about that many pixels along. */
     {
-        rv_app a;
+        gty_app a;
         int    i;
 
         if (open_app(&a) != 0) return;
-        CHECK(rv_app_command(&a, "zoom 1") == 0);
+        CHECK(gty_app_command(&a, "zoom 1") == 0);
         for (i = 0; i < 6; i++) {
             keys(&a, "=");
             if ((i & 1) == 1) {
@@ -8815,12 +8815,12 @@ static void test_exact_ratios_draw_every_sample_alike(void)
 
                 a.want_fine = 1;
                 draw_frame(&a);
-                lv = rv_view_level(&a.view, a.raster->nlevels);
-                rv_render_pixel_origin(&a.view, lv, a.view.w, a.view.h,
+                lv = gty_view_level(&a.view, a.raster->nlevels);
+                gty_render_pixel_origin(&a.view, lv, a.view.w, a.view.h,
                                        &ox, &oy, &sx, &sy);
-                v = rv_xmalloc((size_t)a.view.w * (size_t)a.view.h *
+                v = gty_xmalloc((size_t)a.view.w * (size_t)a.view.h *
                                sizeof *v);
-                rv_render_values(v, NULL, a.view.w, a.view.h,
+                gty_render_values(v, NULL, a.view.w, a.view.h,
                                  a.ds[a.cur].cache, a.raster, &a.view);
                 row = v + (size_t)(a.view.h / 2) * a.view.w;
                 for (x = 1; x < a.view.w; x++) {
@@ -8843,7 +8843,7 @@ static void test_exact_ratios_draw_every_sample_alike(void)
                 free(v);
             }
         }
-        rv_app_close(&a);
+        gty_app_close(&a);
     }
     remove(TMPFILE);
 }
@@ -8873,12 +8873,12 @@ static void test_exact_ratios_draw_every_sample_alike(void)
 static void test_a_difference_of_the_same_thing_is_zero(void)
 {
     static const char *const AT[] = { "gg", "x", "=", "==", "===", "-" };
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
     int           k, x, y, checked = 0, nonzero = 0;
 
-    rv_test_group("a difference of the same thing is zero");
+    gty_test_group("a difference of the same thing is zero");
 
     /* The same numbers, twice, on the same ground: anything that reads a
        different sample on the two sides shows up as a difference where
@@ -8896,9 +8896,9 @@ static void test_a_difference_of_the_same_thing_is_zero(void)
     cfg.workers = -1;
     cfg.cell_w = 10;
     cfg.cell_h = 20;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
     CHECK(a.nds == 2);
-    CHECK(rv_app_command(&a, "diff on") == 0);
+    CHECK(gty_app_command(&a, "diff on") == 0);
 
     for (k = 0; k < (int)(sizeof AT / sizeof AT[0]); k++) {
         keys(&a, AT[k]);
@@ -8907,7 +8907,7 @@ static void test_a_difference_of_the_same_thing_is_zero(void)
 
         for (y = 1; y < a.view.h; y += 3)
         for (x = 1; x < a.view.w; x += 3) {
-            rv_readout r;
+            gty_readout r;
 
             a.probe_from_mouse = 1;
             a.probe_sx = (double)x + 0.37;   /* not the center: there the
@@ -8930,7 +8930,7 @@ static void test_a_difference_of_the_same_thing_is_zero(void)
     CHECK(checked > 2000);
     CHECK(nonzero == 0);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
     remove(TMPFILE2);
 }
@@ -8981,7 +8981,7 @@ static void test_runs_are_whole_where_they_should(void)
     const int NC = (int)(sizeof CASES / sizeof CASES[0]);
     int c, m, wi, wide, swept = 0, wideswept = 0;
 
-    rv_test_group("a whole number of rows is a whole number of rows");
+    gty_test_group("a whole number of rows is a whole number of rows");
 
     /* Wide as well as small.  The nudge is eight ulps *of the value*, and
        every case here until now had level coordinates in the hundreds,
@@ -8997,8 +8997,8 @@ static void test_runs_are_whole_where_they_should(void)
     for (c = 0; c < NC; c++)
     for (wi = 0; wi < NW; wi++)
     for (m = 1; m <= 3; m++) {
-        rv_app_config cfg;
-        rv_app        a;
+        gty_app_config cfg;
+        gty_app        a;
         char          err[256] = {0}, cmd[48];
         float        *vals;
         double        ox, oy, step_x, step_y;
@@ -9014,27 +9014,27 @@ static void test_runs_are_whole_where_they_should(void)
         cfg.workers = -1;
         cfg.cell_w = CASES[c].cw;
         cfg.cell_h = CASES[c].ch;
-        if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+        if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
 
         even = even_zoom(CASES[c].cw, CASES[c].ch, a.gfx->cell_w,
                          a.gfx->cell_h);
-        if (!even) { rv_app_close(&a); continue; }
+        if (!even) { gty_app_close(&a); continue; }
         n = even * m;
         snprintf(cmd, sizeof cmd, "zoom %d:1", n);
-        CHECK(rv_app_command(&a, cmd) == 0);
+        CHECK(gty_app_command(&a, cmd) == 0);
         a.want_fine = 1;
         draw_frame(&a);
 
-        level = rv_view_level(&a.view, a.raster->nlevels);
-        rv_render_pixel_origin(&a.view, level, a.view.w, a.view.h,
+        level = gty_view_level(&a.view, a.raster->nlevels);
+        gty_render_pixel_origin(&a.view, level, a.view.w, a.view.h,
                                &ox, &oy, &step_x, &step_y);
         /* How many rows a sample covers here, as a whole number: this is
            the value the run lengths have to be. */
         want = (int)floor(1.0 / step_y + 0.5);
-        if (fabs(1.0 / step_y - want) > 1e-6) { rv_app_close(&a); continue; }
+        if (fabs(1.0 / step_y - want) > 1e-6) { gty_app_close(&a); continue; }
 
-        vals = rv_xmalloc((size_t)a.view.w * (size_t)a.view.h * sizeof *vals);
-        rv_render_values(vals, NULL, a.view.w, a.view.h,
+        vals = gty_xmalloc((size_t)a.view.w * (size_t)a.view.h * sizeof *vals);
+        gty_render_values(vals, NULL, a.view.w, a.view.h,
                          a.ds[a.cur].cache, a.raster, &a.view);
         swept++;
         if (wide) wideswept++;
@@ -9061,7 +9061,7 @@ static void test_runs_are_whole_where_they_should(void)
         }
 
         free(vals);
-        rv_app_close(&a);
+        gty_app_close(&a);
     }
 
     printf("  %d exact zooms swept, %d of them on a wide raster\n",
@@ -9099,7 +9099,7 @@ static void test_runs_are_whole_where_they_should(void)
  * does not is the whole space.
  *
  * A note on what this cannot see.  It measures the framebuffer, which is
- * where rv's arithmetic ends.  Whether a terminal then draws those subcells
+ * where geotty's arithmetic ends.  Whether a terminal then draws those subcells
  * at equal sizes is the terminal's business: a 2x3 subdivision of a cell 20
  * pixels tall cannot have three equal bands, and the rows come out 7, 7, 6.
  * That is a real and visible unevenness, it is not measurable from here, and
@@ -9118,15 +9118,15 @@ static void test_magnified_samples_are_drawn_evenly(void)
     const int NZ = (int)(sizeof ZOOMS / sizeof ZOOMS[0]);
     int b, s, z, swept = 0, runs = 0;
 
-    rv_test_group("magnified, every sample is drawn the same width but one");
+    gty_test_group("magnified, every sample is drawn the same width but one");
 
     write_ramp(TMPFILE, 512, 512);
 
     for (s = 0; s < NS; s++)
     for (b = 0; b < NB; b++)
     for (z = 0; z < NZ; z++) {
-        rv_app_config cfg;
-        rv_app        a;
+        gty_app_config cfg;
+        gty_app        a;
         char          err[256] = {0}, cmd[48];
         float        *vals;
         double        ox, oy, step_x, step_y;
@@ -9143,27 +9143,27 @@ static void test_magnified_samples_are_drawn_evenly(void)
         cfg.cell_w = SHAPES[s][0];
         cfg.cell_h = SHAPES[s][1];
 
-        if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+        if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
             printf("  %s %dx%d: %s\n", BACKENDS[b], SHAPES[s][0],
                    SHAPES[s][1], err);
             CHECK(0);
             continue;
         }
         snprintf(cmd, sizeof cmd, "zoom %g", ZOOMS[z]);
-        CHECK(rv_app_command(&a, cmd) == 0);
+        CHECK(gty_app_command(&a, cmd) == 0);
         a.want_fine = 1;
         draw_frame(&a);
 
-        level = rv_view_level(&a.view, a.raster->nlevels);
-        rv_render_pixel_origin(&a.view, level, a.view.w, a.view.h,
+        level = gty_view_level(&a.view, a.raster->nlevels);
+        gty_render_pixel_origin(&a.view, level, a.view.w, a.view.h,
                                &ox, &oy, &step_x, &step_y);
         /* Magnification only: minified, a sample is smaller than a pixel and
            skipping samples is the correct thing to do, so there are no runs
            to measure. */
-        if (step_x >= 1.0 || step_y >= 1.0) { rv_app_close(&a); continue; }
+        if (step_x >= 1.0 || step_y >= 1.0) { gty_app_close(&a); continue; }
 
-        vals = rv_xmalloc((size_t)a.view.w * (size_t)a.view.h * sizeof *vals);
-        rv_render_values(vals, NULL, a.view.w, a.view.h,
+        vals = gty_xmalloc((size_t)a.view.w * (size_t)a.view.h * sizeof *vals);
+        gty_render_values(vals, NULL, a.view.w, a.view.h,
                          a.ds[a.cur].cache, a.raster, &a.view);
         swept++;
 
@@ -9239,7 +9239,7 @@ static void test_magnified_samples_are_drawn_evenly(void)
         }
 
         free(vals);
-        rv_app_close(&a);
+        gty_app_close(&a);
     }
 
     printf("  %d views swept, %d runs measured\n", swept, runs);
@@ -9258,14 +9258,14 @@ static void test_cell_shape_keeps_samples_square(void)
     const int NS = (int)(sizeof SHAPES / sizeof SHAPES[0]);
     int b, s;
 
-    rv_test_group("a sample stays square whatever the character cell is");
+    gty_test_group("a sample stays square whatever the character cell is");
 
     write_ramp(TMPFILE, 512, 512);
 
     for (s = 0; s < NS; s++) {
         for (b = 0; b < NB; b++) {
-            rv_app_config cfg;
-            rv_app        a;
+            gty_app_config cfg;
+            gty_app        a;
             char          err[256] = {0}, cmd[48];
             double        want, got, gx, gy;
 
@@ -9280,7 +9280,7 @@ static void test_cell_shape_keeps_samples_square(void)
             cfg.cell_w = SHAPES[s][0];
             cfg.cell_h = SHAPES[s][1];
 
-            if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+            if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
                 printf("  %s %dx%d: %s\n", BACKENDS[b], SHAPES[s][0],
                        SHAPES[s][1], err);
                 CHECK(0);
@@ -9292,11 +9292,11 @@ static void test_cell_shape_keeps_samples_square(void)
             CHECK(a.term.cell_h == SHAPES[s][1]);
 
             snprintf(cmd, sizeof cmd, "zoom 4");
-            CHECK(rv_app_command(&a, cmd) == 0);
+            CHECK(gty_app_command(&a, cmd) == 0);
             draw_frame(&a);
 
             gx = a.view.scale * a.gfx->cell_w;
-            gy = rv_view_scale_y(&a.view) * a.gfx->cell_h;
+            gy = gty_view_scale_y(&a.view) * a.gfx->cell_h;
             want = (double)SHAPES[s][1] / SHAPES[s][0];
             got = gy / gx;
             if (fabs(got - want) > 1e-9 * want)
@@ -9304,7 +9304,7 @@ static void test_cell_shape_keeps_samples_square(void)
                        "want %g\n", BACKENDS[b], SHAPES[s][0], SHAPES[s][1],
                        gx, gy, got, want);
             CHECK(fabs(got - want) <= 1e-9 * want);
-            rv_app_close(&a);
+            gty_app_close(&a);
         }
     }
     remove(TMPFILE);
@@ -9313,7 +9313,7 @@ static void test_cell_shape_keeps_samples_square(void)
 /* Switching backend must not move the picture -- every way round.
  *
  * The window is the same size on the desk and holds the same character cells;
- * all that changes is how finely rv paints each one.  So the ground under one
+ * all that changes is how finely geotty paints each one.  So the ground under one
  * cell, and the ground at the center, have to come through untouched.
  *
  * Reported from ansi: "when I switch graphics mode at a certain zoom level,
@@ -9338,19 +9338,19 @@ static void test_backend_change_keeps_the_ground(void)
     const int N = (int)(sizeof BACKENDS / sizeof BACKENDS[0]);
     int i, j;
 
-    rv_test_group("changing backend keeps the ground on screen");
+    gty_test_group("changing backend keeps the ground on screen");
 
     write_ramp(TMPFILE, 512, 512);
 
     for (i = 0; i < N; i++) {
         for (j = 0; j < N; j++) {
-            rv_app a;
+            gty_app a;
             char   cmd[32];
             double ground, cx, cy, now;
 
             if (open_app(&a) != 0) return;
             snprintf(cmd, sizeof cmd, "gfx %s", BACKENDS[i]);
-            CHECK(rv_app_command(&a, cmd) == 0);
+            CHECK(gty_app_command(&a, cmd) == 0);
             draw_frame(&a);
 
             /* Zoomed, not fitted.  A fitted view is refitted to the new
@@ -9358,7 +9358,7 @@ static void test_backend_change_keeps_the_ground(void)
                handled, so the fitted case cannot see this at all. */
             keys(&a, "===");
             draw_frame(&a);
-            CHECK(!rv_view_is_fit_scale(&a.view, a.raster->width,
+            CHECK(!gty_view_is_fit_scale(&a.view, a.raster->width,
                                         a.raster->height));
 
             ground = a.view.scale * a.gfx->cell_w;
@@ -9366,7 +9366,7 @@ static void test_backend_change_keeps_the_ground(void)
             cy = a.view.cy;
 
             snprintf(cmd, sizeof cmd, "gfx %s", BACKENDS[j]);
-            CHECK(rv_app_command(&a, cmd) == 0);
+            CHECK(gty_app_command(&a, cmd) == 0);
             draw_frame(&a);
 
             now = a.view.scale * a.gfx->cell_w;
@@ -9376,7 +9376,7 @@ static void test_backend_change_keeps_the_ground(void)
             CHECK(fabs(now - ground) <= 1e-9 * ground);
             CHECK_NEAR(a.view.cx, cx, 1e-9);
             CHECK_NEAR(a.view.cy, cy, 1e-9);
-            rv_app_close(&a);
+            gty_app_close(&a);
         }
     }
     remove(TMPFILE);
@@ -9394,7 +9394,7 @@ static void test_backend_change_keeps_the_ground(void)
    doing.  Half of them are answered by :h limits saying no -- which is the
    useful answer, and is only useful if the search reaches it.
 
-   Each was typed at rv before it was written down here, and five of them
+   Each was typed at geotty before it was written down here, and five of them
    found nothing: decorrugation, despike, reduction to the pole,
    pseudogravity and Euler deconvolution were absent from a topic that
    already listed leveling, IGRF, continuation and gridding.  A reader who
@@ -9412,7 +9412,7 @@ static void test_backend_change_keeps_the_ground(void)
 static void test_the_words_a_reader_arrives_with(void)
 {
     static const char *const WORDS[] = {
-        /* processing rv does not do, all of which :h limits answers */
+        /* processing geotty does not do, all of which :h limits answers */
         "leveling", "microleveling", "microlevel", "decorrugation",
         "despike", "IGRF", "continuation", "upward", "reduction", "pole",
         "pseudogravity", "euler", "deconvolution", "gridding", "filtering",
@@ -9423,10 +9423,10 @@ static void test_the_words_a_reader_arrives_with(void)
         "dummy", "null", "shading", "contour", "profile", "datum",
         "projection", "utm", "wgs84", "ellipsoid", "spheroid"
     };
-    rv_app a;
+    gty_app a;
     size_t i;
 
-    rv_test_group("the words a reader arrives with");
+    gty_test_group("the words a reader arrives with");
 
     write_ramp(TMPFILE, 32, 32);
     if (open_app(&a) != 0) return;
@@ -9436,34 +9436,34 @@ static void test_the_words_a_reader_arrives_with(void)
 
         a.status[0] = 0;
         snprintf(cmd, sizeof cmd, "h %s", WORDS[i]);
-        if (rv_app_command(&a, cmd) != 0)
+        if (gty_app_command(&a, cmd) != 0)
             printf("  nothing for \"%s\": %s\n", WORDS[i], a.status);
-        CHECK(rv_app_command(&a, cmd) == 0);
+        CHECK(gty_app_command(&a, cmd) == 0);
         /* Landing somewhere is the point, so a refusal dressed as success
            does not count either. */
         CHECK(strstr(a.status, "no help for") == NULL);
-        a.panel = RV_PANEL_NONE;
+        a.panel = GTY_PANEL_NONE;
     }
 
     /* And a word nobody would arrive with still finds nothing, or the
        check above is satisfied by a search that answers everything. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h qwertyuiop") != 0);
+    CHECK(gty_app_command(&a, "h qwertyuiop") != 0);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
 static void test_ambiguous_topic(void)
 {
-    rv_app a;
+    gty_app a;
 
-    rv_test_group("asking for half a topic name");
+    gty_test_group("asking for half a topic name");
 
     write_ramp(TMPFILE, 32, 32);
     if (open_app(&a) != 0) return;
 
-    CHECK(rv_app_command(&a, "h ter") != 0);
+    CHECK(gty_app_command(&a, "h ter") != 0);
     CHECK(strstr(a.status, "is ambiguous") != NULL);
     CHECK(strstr(a.status, "ternary") != NULL);
     CHECK(strstr(a.status, "terminal") != NULL);
@@ -9477,9 +9477,9 @@ static void test_ambiguous_topic(void)
        the name this manual filed it under.  Now it lists what mentions
        it, and the topic that says most about it is first. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h color") == 0);
-    CHECK(a.panel == RV_PANEL_HELP);
-    CHECK(a.help_kind == RV_HELP_SEARCH);
+    CHECK(gty_app_command(&a, "h color") == 0);
+    CHECK(a.panel == GTY_PANEL_HELP);
+    CHECK(a.help_kind == GTY_HELP_SEARCH);
     CHECK(memmem_ascii(a.help.data, a.help.len, "display"));
     /* Ordered, not merely present: display is the color topic and must
        come before a topic that merely mentions it.  Asserted as a byte
@@ -9508,38 +9508,38 @@ static void test_ambiguous_topic(void)
            was empty.  The keys block a few lines above has guarded this
            since it was written.  One rule, told to one of the two. */
         {
-            rv_app c;
+            gty_app c;
 
             if (open_app(&c) == 0) {
-                CHECK(rv_app_command(&c, "h quit") == 0);
-                rv_buf_append(&c.help, "", 1);
+                CHECK(gty_app_command(&c, "h quit") == 0);
+                gty_buf_append(&c.help, "", 1);
                 CHECK(memmem_ascii(c.help.data, c.help.len, "1 command"));
                 CHECK(!memmem_ascii(c.help.data, c.help.len, "and 1 command"));
                 CHECK(memmem_ascii(c.help.data, c.help.len, ":q[uit]"));
                 /* And a word with topics still says "and", or the fix is
                    the word deleted rather than placed. */
-                c.panel = RV_PANEL_NONE;
-                CHECK(rv_app_command(&c, "h zoom") == 0);
-                rv_buf_append(&c.help, "", 1);
+                c.panel = GTY_PANEL_NONE;
+                CHECK(gty_app_command(&c, "h zoom") == 0);
+                gty_buf_append(&c.help, "", 1);
                 CHECK(memmem_ascii(c.help.data, c.help.len, "and 1 command"));
-                rv_app_close(&c);
+                gty_app_close(&c);
             }
         }
 
         /* A topic left out of the index does not head a search either.
          *
            `agent` is hidden: it answers to its name, is written for a
-           program rather than a person, and rv_help_render_index leaves it
+           program rather than a person, and gty_help_render_index leaves it
            out.  It mentioned "zoom" ten times and stood second of eighteen,
            above `motion`, which is the topic about moving around.  Asserted
            as "not before motion" rather than "absent", because whether the
            cut reaches it depends on how many topics match. */
         {
-            rv_app b;
+            gty_app b;
             long   mo, ag;
 
             if (open_app(&b) == 0) {
-                CHECK(rv_app_command(&b, "h zoom") == 0);
+                CHECK(gty_app_command(&b, "h zoom") == 0);
                 mo = memmem_at(b.help.data, b.help.len, "motion");
                 ag = memmem_at(b.help.data, b.help.len, "agent");
                 CHECK(mo >= 0);
@@ -9552,7 +9552,7 @@ static void test_ambiguous_topic(void)
                    it, and the command underneath was below all of them. */
                 CHECK(memmem_ascii(b.help.data, b.help.len, "... and "));
                 CHECK(memmem_ascii(b.help.data, b.help.len, ":z[oom]"));
-                rv_app_close(&b);
+                gty_app_close(&b);
             }
         }
 
@@ -9565,7 +9565,7 @@ static void test_ambiguous_topic(void)
         CHECK(y >= 0);
         if (h >= 0 && y >= 0) CHECK(h < y);
     }
-    a.panel = RV_PANEL_NONE;
+    a.panel = GTY_PANEL_NONE;
 
     /* A word this manual does not use, for a thing it does have.
      *
@@ -9576,11 +9576,11 @@ static void test_ambiguous_topic(void)
        substitution is said out loud, or the reader learns nothing about
        what to type next time. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h dummy") == 0);
-    CHECK(a.help_kind == RV_HELP_SEARCH);
+    CHECK(gty_app_command(&a, "h dummy") == 0);
+    CHECK(a.help_kind == GTY_HELP_SEARCH);
     CHECK(memmem_ascii(a.help.data, a.help.len, "nodata"));
     CHECK(memmem_ascii(a.help.data, a.help.len, "dummy"));
-    a.panel = RV_PANEL_NONE;
+    a.panel = GTY_PANEL_NONE;
 
     /* A word is looked for at the start of a word, not anywhere.
      *
@@ -9601,7 +9601,7 @@ static void test_ambiguous_topic(void)
        "percentiles", so a word that had to match at both ends would
        throw away every plural the stem fall-back was added to catch. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h gh") != 0);
+    CHECK(gty_app_command(&a, "h gh") != 0);
 
     /* The plural of the manual's own subject.
      *
@@ -9611,26 +9611,26 @@ static void test_ambiguous_topic(void)
        radiometric data.  The stem is tried after the thesaurus, and the
        substitution is said out loud for the same reason "dummy" is. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h radiometrics") == 0);
-    CHECK(a.help_kind == RV_HELP_SEARCH);
+    CHECK(gty_app_command(&a, "h radiometrics") == 0);
+    CHECK(a.help_kind == GTY_HELP_SEARCH);
     CHECK(memmem_ascii(a.help.data, a.help.len, "\"radiometric\" is, in"));
-    a.panel = RV_PANEL_NONE;
+    a.panel = GTY_PANEL_NONE;
 
     /* A curated row beats the stem, which is why the thesaurus is asked
        first: cut down, "bounds" is "bound", which this manual does not
        use either -- the answer the reader wants is "extent". */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h bounds") == 0);
+    CHECK(gty_app_command(&a, "h bounds") == 0);
     CHECK(memmem_ascii(a.help.data, a.help.len, "\"extent\" is"));
-    a.panel = RV_PANEL_NONE;
+    a.panel = GTY_PANEL_NONE;
 
     /* The plural of a word the thesaurus translates, which needs both
        fall-backs in turn: "nulls" cut to "null" is still not a word this
        manual uses, and stopping there left it a dead end. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h nulls") == 0);
+    CHECK(gty_app_command(&a, "h nulls") == 0);
     CHECK(memmem_ascii(a.help.data, a.help.len, "\"nodata\" is"));
-    a.panel = RV_PANEL_NONE;
+    a.panel = GTY_PANEL_NONE;
 
     /* A reader's word is matched whole, not merely begun.  Without that,
        "masking" starts with "mask" and would be answered confidently with
@@ -9639,7 +9639,7 @@ static void test_ambiguous_topic(void)
        "unmasked" stopped being a witness the day the search anchored to
        word starts, and a witness that cannot fail proves nothing. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h masking") != 0);
+    CHECK(gty_app_command(&a, "h masking") != 0);
 
     /* And a short word is left alone, so a three-letter name is never cut
        to two letters that match half the manual.
@@ -9650,9 +9650,9 @@ static void test_ambiguous_topic(void)
        the manual says all over -- :bar on -- so it is the witness that
        still fails when the length guard goes. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h gas") != 0);
+    CHECK(gty_app_command(&a, "h gas") != 0);
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h ons") != 0);
+    CHECK(gty_app_command(&a, "h ons") != 0);
 
     /* A gerund is cut too, and lands on a word the manual really says.
      *
@@ -9665,21 +9665,21 @@ static void test_ambiguous_topic(void)
        prose says with both ends closed.  "swipe" and "hillshade" are what
        putting the dropped `e` back finds. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h stretching") == 0);
+    CHECK(gty_app_command(&a, "h stretching") == 0);
     CHECK(memmem_ascii(a.help.data, a.help.len, "\"stretch\" is"));
-    a.panel = RV_PANEL_NONE;
+    a.panel = GTY_PANEL_NONE;
 
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h swiping") == 0);
+    CHECK(gty_app_command(&a, "h swiping") == 0);
     CHECK(memmem_ascii(a.help.data, a.help.len, "\"swipe\" is"));
     CHECK(!memmem_ascii(a.help.data, a.help.len, "\"swip\" is"));
-    a.panel = RV_PANEL_NONE;
+    a.panel = GTY_PANEL_NONE;
 
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h hillshading") == 0);
+    CHECK(gty_app_command(&a, "h hillshading") == 0);
     CHECK(memmem_ascii(a.help.data, a.help.len, "\"hillshade\" is"));
     CHECK(!memmem_ascii(a.help.data, a.help.len, "\"hillshad\" is"));
-    a.panel = RV_PANEL_NONE;
+    a.panel = GTY_PANEL_NONE;
 
     /* A command is manual too, and a word can find one.
      *
@@ -9690,26 +9690,26 @@ static void test_ambiguous_topic(void)
        not the command that performs it answers the question next to the
        one asked. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h percentile") == 0);
-    CHECK(a.help_kind == RV_HELP_SEARCH);
+    CHECK(gty_app_command(&a, "h percentile") == 0);
+    CHECK(a.help_kind == GTY_HELP_SEARCH);
     /* The summary, not the name: a command is spelled the way vim spells
        an abbreviation, ":a[uto]", so the letters of "auto" are not
        adjacent anywhere in the output. */
     CHECK(memmem_ascii(a.help.data, a.help.len, ":a[uto]"));
     CHECK(memmem_ascii(a.help.data, a.help.len,
                        "stretch to percentiles"));
-    a.panel = RV_PANEL_NONE;
+    a.panel = GTY_PANEL_NONE;
 
     /* And the case that needs the commands to be searched at all rather
        than to be found by luck.  Of seventy-three command names, quit and
        bdelete appear in no topic's prose -- so before this, `:h quit` said
        nothing whatever about the command for leaving. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h quit") == 0);
-    CHECK(a.help_kind == RV_HELP_SEARCH);
+    CHECK(gty_app_command(&a, "h quit") == 0);
+    CHECK(a.help_kind == GTY_HELP_SEARCH);
     CHECK(memmem_ascii(a.help.data, a.help.len, "is in no topic"));
     CHECK(memmem_ascii(a.help.data, a.help.len, "discards an unwritten"));
-    a.panel = RV_PANEL_NONE;
+    a.panel = GTY_PANEL_NONE;
 
     /* A single character is a key, not a word.
      *
@@ -9724,17 +9724,17 @@ static void test_ambiguous_topic(void)
        rather than each on its own -- either alone would pass with the case
        folded. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h V") == 0);
-    CHECK(a.help_kind == RV_HELP_SEARCH);
+    CHECK(gty_app_command(&a, "h V") == 0);
+    CHECK(a.help_kind == GTY_HELP_SEARCH);
     CHECK(memmem_ascii(a.help.data, a.help.len, "profile along it"));
     CHECK(!memmem_ascii(a.help.data, a.help.len, "select a box"));
-    a.panel = RV_PANEL_NONE;
+    a.panel = GTY_PANEL_NONE;
 
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h v") == 0);
+    CHECK(gty_app_command(&a, "h v") == 0);
     CHECK(memmem_ascii(a.help.data, a.help.len, "select a box"));
     CHECK(!memmem_ascii(a.help.data, a.help.len, "profile along it"));
-    a.panel = RV_PANEL_NONE;
+    a.panel = GTY_PANEL_NONE;
 
     /* And the prose is left out of a one-character answer, or the key is
        buried under every topic that has a word beginning with it. */
@@ -9747,42 +9747,42 @@ static void test_ambiguous_topic(void)
        which is a different key: the quote jumps to a mark and the pair
        goes back to where you were. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h '") == 0);
+    CHECK(gty_app_command(&a, "h '") == 0);
     CHECK(memmem_ascii(a.help.data, a.help.len, "jump back to that mark"));
     CHECK(!memmem_ascii(a.help.data, a.help.len, "before the last jump"));
-    a.panel = RV_PANEL_NONE;
+    a.panel = GTY_PANEL_NONE;
 
-    /* A word for something rv does not do finds the topic that says so.
+    /* A word for something geotty does not do finds the topic that says so.
      *
        This used to be refused, and refusing was right while the only
        possible answer was a topic that merely mentions survey data --
        that would be a confident answer to a question nobody asked.  The
-       limits topic is a different thing: it says rv does not level and
+       limits topic is a different thing: it says geotty does not level and
        names what does.  No new machinery routes a word to it; the search
        finds it because the topic contains the word, which is the whole
        argument for having written it down. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h leveling") == 0);
+    CHECK(gty_app_command(&a, "h leveling") == 0);
     CHECK(memmem_ascii(a.help.data, a.help.len, "limits"));
-    a.panel = RV_PANEL_NONE;
+    a.panel = GTY_PANEL_NONE;
 
     /* And the original concern still holds, on a word the manual has no
-       reason to contain: nothing rv does not do gets pointed at a topic
+       reason to contain: nothing geotty does not do gets pointed at a topic
        that happens to be nearby. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h susceptibility") != 0);
-    CHECK(rv_app_command(&a, "h basemap") != 0);
+    CHECK(gty_app_command(&a, "h susceptibility") != 0);
+    CHECK(gty_app_command(&a, "h basemap") != 0);
 
     /* A topic name still opens the topic rather than searching for it. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h display") == 0);
-    CHECK(a.help_kind == RV_HELP_TOPIC);
-    a.panel = RV_PANEL_NONE;
+    CHECK(gty_app_command(&a, "h display") == 0);
+    CHECK(a.help_kind == GTY_HELP_TOPIC);
+    a.panel = GTY_PANEL_NONE;
 
     /* A near miss is named.  This costs nothing when the search finds
        something and is the only help there is when it does not. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h dsplay") != 0);
+    CHECK(gty_app_command(&a, "h dsplay") != 0);
     CHECK(strstr(a.status, "did you mean display") != NULL);
 
     /* A mistyped command gets the same help as a mistyped topic.  The
@@ -9791,10 +9791,10 @@ static void test_ambiguous_topic(void)
        about hillshade while `contrst` -- a typo of a command that :h
        searches and finds -- was a dead end. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h contrst") != 0);
+    CHECK(gty_app_command(&a, "h contrst") != 0);
     CHECK(strstr(a.status, "did you mean contrast") != NULL);
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h cmpa") != 0);
+    CHECK(gty_app_command(&a, "h cmpa") != 0);
     CHECK(strstr(a.status, "did you mean cmap") != NULL);
 
     /* And a hidden topic is never suggested.  A suggestion is an
@@ -9803,25 +9803,25 @@ static void test_ambiguous_topic(void)
        what putting the list in one place fixed.  agemt is one edit from
        agent, so this is the case that told them apart. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h agemt") != 0);
+    CHECK(gty_app_command(&a, "h agemt") != 0);
     CHECK(strstr(a.status, "agent") == NULL);
 
     /* Unknown is still unknown, and still points at the index. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h zzz") != 0);
+    CHECK(gty_app_command(&a, "h zzz") != 0);
     CHECK(strstr(a.status, "no help for") != NULL);
     CHECK(strstr(a.status, "is ambiguous") == NULL);
     CHECK(strstr(a.status, ":h") != NULL);
 
     /* And enough letters still opens the topic. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "h term") == 0);
-    CHECK(a.panel == RV_PANEL_HELP);
+    CHECK(gty_app_command(&a, "h term") == 0);
+    CHECK(a.panel == GTY_PANEL_HELP);
     /* help_which is a void * in the header, so the topic is named through
        the table rather than through the pointer. */
-    CHECK(a.help_which == rv_help_resolve("terminal", NULL, NULL, 0));
+    CHECK(a.help_which == gty_help_resolve("terminal", NULL, NULL, 0));
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
@@ -9837,12 +9837,12 @@ static void test_ambiguous_topic(void)
  * a mode added tomorrow is covered without anybody remembering to come here. */
 static void test_terminal_modes_are_balanced(void)
 {
-    const char *on = rv_term_enter_sequence();
-    const char *off = rv_term_leave_sequence();
+    const char *on = gty_term_enter_sequence();
+    const char *off = gty_term_leave_sequence();
     int checked = 0;
     const char *p;
 
-    rv_test_group("every terminal mode turned on is turned off");
+    gty_test_group("every terminal mode turned on is turned off");
 
     CHECK(on && *on);
     CHECK(off && *off);
@@ -9907,7 +9907,7 @@ static int has_color(const unsigned *seen, int n, unsigned c)
    an area rather than a palette: a shaded plane is one shade everywhere, and
    at the angles below that shade is an end of the ramp, so what the light
    changes is how much of the frame is black -- not which colors are in it. */
-static unsigned count_color(const rv_app *a, unsigned want)
+static unsigned count_color(const gty_app *a, unsigned want)
 {
     size_t   i, n = (size_t)a->img.w * a->img.h;
     unsigned k = 0;
@@ -9940,28 +9940,28 @@ static unsigned count_color(const rv_app *a, unsigned want)
  * put (16,16,20). */
 static void test_diff_margin_is_not_nodata(void)
 {
-    rv_app  a;
+    gty_app  a;
     uint8_t bg[3];
     int     x, y, mid;
     int     plain[64], diff[64], nplain = 0, ndiff = 0;
 
-    rv_test_group("a difference outlines the survey, not the frame");
+    gty_test_group("a difference outlines the survey, not the frame");
 
     /* Two surveys of the same ground, each with a hole in the middle, so one
        frame holds both kinds of absence at once. */
     write_plane_hole(TMPFILE, 64, 64);
     write_plane_hole(TMPFILE2, 64, 64);
     if (open_app(&a) != 0) return;
-    if (rv_app_command(&a, "open " TMPFILE2) != 0) { rv_app_close(&a); return; }
+    if (gty_app_command(&a, "open " TMPFILE2) != 0) { gty_app_close(&a); return; }
 
     keys(&a, "gg");
-    rv_image_resize(&a.img, a.view.w, a.view.h);
+    gty_image_resize(&a.img, a.view.w, a.view.h);
     mid = a.img.h / 2;
 
     /* Where the ordinary renderer puts the line, along the middle row.  The
        frame is wider than the square raster, so that row crosses the empty
        space, the survey, the hole and out again: four edges. */
-    rv_app_render(&a);
+    gty_app_render(&a);
     memcpy(bg, a.img.rgb + ((size_t)mid * a.img.w + 0) * 3, 3);
     for (x = 0; x < a.img.w && nplain < 64; x++) {
         const uint8_t *px = a.img.rgb + ((size_t)mid * a.img.w + x) * 3;
@@ -9974,8 +9974,8 @@ static void test_diff_margin_is_not_nodata(void)
 
     /* Now the difference, over exactly the same ground: the same coverage,
        so the same edges in the same columns. */
-    CHECK(rv_app_command(&a, "diff on") == 0);
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "diff on") == 0);
+    gty_app_render(&a);
     for (x = 0; x < a.img.w && ndiff < 64; x++) {
         const uint8_t *px = a.img.rgb + ((size_t)mid * a.img.w + x) * 3;
         if (px[0] == 255 && px[1] == 255 && px[2] == 255) diff[ndiff++] = x;
@@ -10019,7 +10019,7 @@ static void test_diff_margin_is_not_nodata(void)
         }
     }
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
     remove(TMPFILE2);
 }
@@ -10038,7 +10038,7 @@ static void test_narrow_live_panels(void)
     static const char *WHICH[] = { "stats", "messages" };
     size_t w, k;
 
-    rv_test_group("the live panels in a narrow window");
+    gty_test_group("the live panels in a narrow window");
 
     /* Somebody else's values, at somebody else's length: these lines are
        only too long when an environment variable is. */
@@ -10049,8 +10049,8 @@ static void test_narrow_live_panels(void)
 
     for (w = 0; w < sizeof WIDTH / sizeof WIDTH[0]; w++) {
         for (k = 0; k < sizeof WHICH / sizeof WHICH[0]; k++) {
-            rv_app_config cfg;
-            rv_app        a;
+            gty_app_config cfg;
+            gty_app        a;
             char          err[256] = {0};
             const char   *p, *end;
             int           longest = 0, budget;
@@ -10063,16 +10063,16 @@ static void test_narrow_live_panels(void)
             cfg.cols = WIDTH[w];
             cfg.rows = 40;
             cfg.workers = -1;
-            if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+            if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
                 printf("  %d columns: %s\n", WIDTH[w], err);
                 CHECK(0);
                 continue;
             }
 
             /* A message to have something in the list. */
-            CHECK(rv_app_command(&a, "cmap nosuch") != 0);
-            CHECK(rv_app_command(&a, WHICH[k]) == 0);
-            CHECK(a.panel == RV_PANEL_HELP);
+            CHECK(gty_app_command(&a, "cmap nosuch") != 0);
+            CHECK(gty_app_command(&a, WHICH[k]) == 0);
+            CHECK(a.panel == GTY_PANEL_HELP);
 
             p = (const char *)a.help.data;
             end = p + a.help.len;
@@ -10095,7 +10095,7 @@ static void test_narrow_live_panels(void)
                        WHICH[k], WIDTH[w]);
             CHECK(longest > 8);
 
-            rv_app_close(&a);
+            gty_app_close(&a);
         }
     }
 
@@ -10116,10 +10116,10 @@ static void test_narrow_live_panels(void)
  * terminal's sent this project's own documentation wrong twice. */
 static void test_stats_says_who_answered(void)
 {
-    rv_app a;
-    rv_buf out;
+    gty_app a;
+    gty_buf out;
 
-    rv_test_group("the diagnostics say who answered");
+    gty_test_group("the diagnostics say who answered");
 
     /* 256x256, which is what the groups after this one expect to find.
        TMPFILE is shared: a group either leaves it as it found it or removes
@@ -10138,8 +10138,8 @@ static void test_stats_says_who_answered(void)
     /* Answers that traveled. */
     a.caps.da_local = 0;
     a.caps.px_local = 0;
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "stats", &out) == 0);
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "stats", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len, "(from the terminal)"));
     CHECK(!memmem_ascii(out.data, out.len, "came from ConPTY"));
     CHECK(!memmem_ascii(out.data, out.len, "from ConPTY, not the terminal)"));
@@ -10147,23 +10147,23 @@ static void test_stats_says_who_answered(void)
     /* Answers that did not. */
     a.caps.da_local = 1;
     a.caps.px_local = 1;
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "stats", &out) == 0);
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "stats", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len,
                        "attributes came from ConPTY, not the terminal"));
     CHECK(memmem_ascii(out.data, out.len, "(from ConPTY, not the terminal)"));
     CHECK(!memmem_ascii(out.data, out.len, "(from the terminal)"));
 
     /* A cell set by hand outranks both: the user knows where it came from. */
-    rv_term_force_cell(&a.term, 12, 24);
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "stats", &out) == 0);
+    gty_term_force_cell(&a.term, 12, 24);
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "stats", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len, "(set by hand)"));
     CHECK(!memmem_ascii(out.data, out.len, "(from ConPTY, not the terminal)"));
 
-    rv_buf_free(&out);
+    gty_buf_free(&out);
     a.term_active = 0;
-    rv_app_close(&a);
+    gty_app_close(&a);
     /* The fixture stays: the groups after this one share it, and removing it
        here broke four of them.  The empty-group check named them, which is
        what it is for. */
@@ -10181,37 +10181,37 @@ static void test_wsl_path_is_named_as_one(void)
 {
     char err[256];
 
-    rv_test_group("a WSL path is recognized as one");
+    gty_test_group("a WSL path is recognized as one");
 
     /* No file is opened: this is the explainer, asked why a path failed. */
     err[0] = 0;
-    rv_file_why("/mnt/c/Users/somebody/survey.rvr", err, (int)sizeof err);
+    gty_file_why("/mnt/c/Users/somebody/survey.gty", err, (int)sizeof err);
     if (!strstr(err, "WSL")) printf("  said: %s\n", err);
     CHECK(strstr(err, "WSL") != NULL);
     /* The drive, upper-cased, and the rest of the path offered back whole --
        forward slashes and all, because those open perfectly well and telling
        the reader to convert them would be work for nothing. */
-    CHECK(strstr(err, "C:/Users/somebody/survey.rvr") != NULL);
+    CHECK(strstr(err, "C:/Users/somebody/survey.gty") != NULL);
 
     err[0] = 0;
-    rv_file_why("/mnt/d/data/x.tif", err, (int)sizeof err);
+    gty_file_why("/mnt/d/data/x.tif", err, (int)sizeof err);
     CHECK(strstr(err, "D:/data/x.tif") != NULL);
 
     /* Not everything starting with a slash is one of these.  A plain Unix
        path has no drive to offer and must fall through to the ordinary
        explanation rather than inventing one. */
     err[0] = 0;
-    rv_file_why("/home/somebody/survey.rvr", err, (int)sizeof err);
+    gty_file_why("/home/somebody/survey.gty", err, (int)sizeof err);
     CHECK(strstr(err, "WSL") == NULL);
     CHECK(err[0] != 0);
 
     err[0] = 0;
-    rv_file_why("/mnt/", err, (int)sizeof err);
+    gty_file_why("/mnt/", err, (int)sizeof err);
     CHECK(strstr(err, "WSL") == NULL);
 
     /* And an ordinary Windows path is still explained the ordinary way. */
     err[0] = 0;
-    rv_file_why("Z:\\nowhere\\nothing.rvr", err, (int)sizeof err);
+    gty_file_why("Z:\\nowhere\\nothing.gty", err, (int)sizeof err);
     CHECK(strstr(err, "WSL") == NULL);
     CHECK(err[0] != 0);
 }
@@ -10231,33 +10231,33 @@ static void test_color_conventions(void)
 {
     int tty;
 
-    rv_test_group("NO_COLOR and CLICOLOR_FORCE");
+    gty_test_group("NO_COLOR and CLICOLOR_FORCE");
 
-    tty = rv_stdout_is_terminal();
+    tty = gty_stdout_is_terminal();
 
     /* Set and non-empty: no color, whatever stdout is. */
     _putenv_s("NO_COLOR", "1");
     _putenv_s("CLICOLOR_FORCE", "");
-    CHECK(rv_term_want_color() == 0);
+    CHECK(gty_term_want_color() == 0);
 
     /* Even against a force, because a contradiction is one of them having
        been inherited by accident. */
     _putenv_s("CLICOLOR_FORCE", "1");
-    CHECK(rv_term_want_color() == 0);
+    CHECK(gty_term_want_color() == 0);
 
     /* A force alone beats a pipe, which is what `| less -R` needs. */
     _putenv_s("NO_COLOR", "");
-    CHECK(rv_term_want_color() == 1);
+    CHECK(gty_term_want_color() == 1);
 
     /* The BSD reading of an explicit zero: not a force, so the default
        stands rather than being inverted. */
     _putenv_s("CLICOLOR_FORCE", "0");
-    CHECK(rv_term_want_color() == tty);
+    CHECK(gty_term_want_color() == tty);
 
     /* Empty is how a shell says "not that" after inheriting one. */
     _putenv_s("NO_COLOR", "");
     _putenv_s("CLICOLOR_FORCE", "");
-    CHECK(rv_term_want_color() == tty);
+    CHECK(gty_term_want_color() == tty);
 }
 
 /* When a frame is drawn at half detail, and when it is redrawn sharp.
@@ -10273,45 +10273,45 @@ static void test_coarse_frame_policy(void)
     const uint64_t MS = 1000000ull;
     const uint64_t T  = 10000ull * MS;         /* some time, well past zero */
 
-    rv_test_group("half-detail frames while the view moves");
+    gty_test_group("half-detail frames while the view moves");
 
     /* The ordinary case: a slow full frame, a backend that scales, and
        another frame a moment ago. */
-    CHECK(rv_want_coarse(67.0, 1, 0, 0, T, T - 40 * MS) == 1);
+    CHECK(gty_want_coarse(67.0, 1, 0, 0, T, T - 40 * MS) == 1);
 
     /* A fast frame gives nothing up.  A small window and a text backend both
        land here, and never lose a pixel. */
-    CHECK(rv_want_coarse(8.0, 1, 0, 0, T, T - 40 * MS) == 0);
-    CHECK(rv_want_coarse(RV_COARSE_MS, 1, 0, 0, T, T - 40 * MS) == 0);
+    CHECK(gty_want_coarse(8.0, 1, 0, 0, T, T - 40 * MS) == 0);
+    CHECK(gty_want_coarse(GTY_COARSE_MS, 1, 0, 0, T, T - 40 * MS) == 0);
 
     /* A backend that cannot scale an image to a cell box would draw a
        smaller picture rather than a softer one. */
-    CHECK(rv_want_coarse(67.0, 0, 0, 0, T, T - 40 * MS) == 0);
+    CHECK(gty_want_coarse(67.0, 0, 0, 0, T, T - 40 * MS) == 0);
 
     /* A panel is text; there is no picture to coarsen. */
-    CHECK(rv_want_coarse(67.0, 1, 1, 0, T, T - 40 * MS) == 0);
+    CHECK(gty_want_coarse(67.0, 1, 1, 0, T, T - 40 * MS) == 0);
 
     /* The refine pass is never the one to soften it again. */
-    CHECK(rv_want_coarse(67.0, 1, 0, 1, T, T - 40 * MS) == 0);
+    CHECK(gty_want_coarse(67.0, 1, 0, 1, T, T - 40 * MS) == 0);
 
     /* The first frame of all: nothing has been drawn, so nothing is moving,
        and the first thing the user sees is sharp. */
-    CHECK(rv_want_coarse(67.0, 1, 0, 0, T, 0) == 0);
+    CHECK(gty_want_coarse(67.0, 1, 0, 0, T, 0) == 0);
 
     /* A single tap after a pause is not a movement.  Without this, one key
        press drew a soft frame and then a sharp one -- a flash of softness,
        and both frames paid for. */
-    CHECK(rv_want_coarse(67.0, 1, 0, 0, T, T - 400 * MS) == 0);
+    CHECK(gty_want_coarse(67.0, 1, 0, 0, T, T - 400 * MS) == 0);
 
     /* A key held down repeats every thirty milliseconds or so, which is
        comfortably inside the burst, and typing quickly is too. */
-    CHECK(rv_want_coarse(67.0, 1, 0, 0, T, T - 30 * MS) == 1);
-    CHECK(rv_want_coarse(67.0, 1, 0, 0, T, T - 150 * MS) == 1);
+    CHECK(gty_want_coarse(67.0, 1, 0, 0, T, T - 30 * MS) == 1);
+    CHECK(gty_want_coarse(67.0, 1, 0, 0, T, T - 150 * MS) == 1);
 
     /* --- and when the sharp frame is drawn ------------------------------ */
 
     /* Nothing owed when the last frame was already sharp. */
-    CHECK(rv_want_refine(0, 0, T, T - 5000 * MS) == 0);
+    CHECK(gty_want_refine(0, 0, T, T - 5000 * MS) == 0);
 
     /* Nothing has happened yet at all, which is not the same as nothing
        having happened for a fifth of a second.  Before this, every coarse
@@ -10319,24 +10319,24 @@ static void test_coarse_frame_policy(void)
        pressed -- was judged settled the instant it appeared and refined,
        which is the alternation the settle exists to stop, reached by
        another road. */
-    CHECK(rv_want_refine(1, 0, T, 0) == 0);
+    CHECK(gty_want_refine(1, 0, T, 0) == 0);
 
     /* Owed, and the input has stopped for long enough to believe it. */
-    CHECK(rv_want_refine(1, 0, T, T - 400 * MS) == 1);
+    CHECK(gty_want_refine(1, 0, T, T - 400 * MS) == 1);
 
     /* Not yet: this gap is shorter than the gap between keystrokes, and a
        sharp frame drawn here is thrown away by the next key -- a whole frame
        spent displaying nothing. */
-    CHECK(rv_want_refine(1, 0, T, T - 50 * MS) == 0);
+    CHECK(gty_want_refine(1, 0, T, T - 50 * MS) == 0);
 
     /* A frame is owed anyway, so let that one draw rather than forcing a
        second: two frames where the user asked for one. */
-    CHECK(rv_want_refine(1, 1, T, T - 400 * MS) == 0);
+    CHECK(gty_want_refine(1, 1, T, T - 400 * MS) == 0);
 
     /* The two thresholds have to stay in that order, or a movement can never
        settle: the sharp frame would be drawn while still inside the burst
        and softened again immediately. */
-    CHECK(RV_SETTLE_NS < RV_BURST_NS);
+    CHECK(GTY_SETTLE_NS < GTY_BURST_NS);
 }
 
 /* The manual stays up when a command is typed from inside it.
@@ -10348,16 +10348,16 @@ static void test_coarse_frame_policy(void)
  * the two it made most awkward. */
 static void test_command_from_the_manual(void)
 {
-    rv_app a;
+    gty_app a;
     char   line[640];
 
-    rv_test_group("a command typed from inside the manual");
+    gty_test_group("a command typed from inside the manual");
 
     write_ramp(TMPFILE, 64, 64);
     if (open_app(&a) != 0) return;
 
     keys(&a, ":h mot\r");
-    CHECK(a.panel == RV_PANEL_HELP);
+    CHECK(a.panel == GTY_PANEL_HELP);
     CHECK(memmem_ascii(a.help.data, a.help.len, "Moving around") == 1);
 
     /* And the colon takes the last command's message away with it.  The
@@ -10375,9 +10375,9 @@ static void test_command_from_the_manual(void)
        clear on the way in is the thing doing the work.  It is also where
        it matters most: while the manual is up that row belongs to a
        message and to the command being typed, and to nothing else. */
-    CHECK(a.panel == RV_PANEL_HELP);
+    CHECK(a.panel == GTY_PANEL_HELP);
     CHECK(a.cmd_mode == 0);                    /* the premise */
-    CHECK(rv_app_command(&a, "cmap nosuch") != 0);
+    CHECK(gty_app_command(&a, "cmap nosuch") != 0);
     CHECK(a.status[0] != 0);                   /* or this proves nothing */
     keys(&a, ":");
     CHECK(a.cmd_mode == 1);
@@ -10385,13 +10385,13 @@ static void test_command_from_the_manual(void)
     /* And idle after it: a lone escape byte is the start of a sequence
        until the parser is told that no more is coming. */
     keys(&a, "\x1b");                          /* out; the panel stays */
-    rv_app_idle(&a);
+    gty_app_idle(&a);
     CHECK(a.cmd_mode == 0);
-    CHECK(a.panel == RV_PANEL_HELP);
+    CHECK(a.panel == GTY_PANEL_HELP);
 
     /* The colon does not take the screen away. */
     keys(&a, ":");
-    CHECK(a.panel == RV_PANEL_HELP);
+    CHECK(a.panel == GTY_PANEL_HELP);
     CHECK(a.cmd_mode == 1);
 
     /* And what is being typed is visible, on the row the manual's footer
@@ -10406,13 +10406,13 @@ static void test_command_from_the_manual(void)
        what the first version of this test did.  The bytes cannot be read
        back either: the frame is flushed and the buffer emptied.  So the
        decision itself is asked. */
-    CHECK(rv_status_wanted(RV_PANEL_HELP, 1, 0) == 1);
+    CHECK(gty_status_wanted(GTY_PANEL_HELP, 1, 0) == 1);
 
     /* Through to a second topic without the manual ever going away, and
        scrolled back to the top of the new one rather than left at whatever
        row the old one was showing. */
     keys(&a, "s\r");                     /* ":h keys" */
-    CHECK(a.panel == RV_PANEL_HELP);
+    CHECK(a.panel == GTY_PANEL_HELP);
     CHECK(a.cmd_mode == 0);
     CHECK(memmem_ascii(a.help.data, a.help.len, "Moving around") == 0);
     CHECK(a.help_top == 0);
@@ -10422,20 +10422,20 @@ static void test_command_from_the_manual(void)
        by a command used to go nowhere, and typing a bad one looked like the
        command line being broken. */
     keys(&a, ":h nosuchtopic\r");
-    CHECK(a.panel == RV_PANEL_HELP);
+    CHECK(a.panel == GTY_PANEL_HELP);
     CHECK(a.status[0] != 0);
     status_text(&a, line, (int)sizeof line, 0, a.term.cols);
     CHECK(strstr(line, "nosuchtopic") != NULL);
-    CHECK(rv_status_wanted(RV_PANEL_HELP, 0, 1) == 1);
+    CHECK(gty_status_wanted(GTY_PANEL_HELP, 0, 1) == 1);
 
     /* And the footer keeps the row the rest of the time, which is the whole
        reason the status line was held off it. */
-    CHECK(rv_status_wanted(RV_PANEL_HELP, 0, 0) == 0);
-    CHECK(rv_status_wanted(RV_PANEL_NONE, 0, 0) == 1);
+    CHECK(gty_status_wanted(GTY_PANEL_HELP, 0, 0) == 0);
+    CHECK(gty_status_wanted(GTY_PANEL_NONE, 0, 0) == 1);
     /* There is no second panel to ask about any more.  The metadata screen
        was one, dismissed by any key and unable to scroll; it is a kind of
        this pager now, so it keeps the footer for the same reason. */
-    CHECK(rv_status_wanted(RV_PANEL_HELP, 1, 0) == 1);
+    CHECK(gty_status_wanted(GTY_PANEL_HELP, 1, 0) == 1);
 
     /* Escape off the prompt leaves the manual where it was -- and while the
        prompt is up the keys that scroll the manual are just characters,
@@ -10447,17 +10447,17 @@ static void test_command_from_the_manual(void)
     status_text(&a, line, (int)sizeof line, 0, a.term.cols);
     CHECK(strcmp(line, ":jjj") == 0);
     keys(&a, "\x1b");
-    rv_app_idle(&a);                     /* the pause that makes it a bare
+    gty_app_idle(&a);                     /* the pause that makes it a bare
                                             Escape and not the start of a
                                             longer sequence */
     CHECK(a.cmd_mode == 0);
-    CHECK(a.panel == RV_PANEL_HELP);
+    CHECK(a.panel == GTY_PANEL_HELP);
 
     /* q still closes the manual itself. */
     keys(&a, "q");
-    CHECK(a.panel == RV_PANEL_NONE);
+    CHECK(a.panel == GTY_PANEL_NONE);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
     write_ramp(TMPFILE, 256, 256);       /* the size the other groups expect */
 }
@@ -10483,38 +10483,38 @@ static void test_every_contour_setting_shows_them(void)
     };
     int i;
 
-    rv_test_group("every contour setting shows the contours");
+    gty_test_group("every contour setting shows the contours");
 
     write_ramp(TMPFILE, 256, 256);
 
     for (i = 0; i < (int)(sizeof SETTINGS / sizeof SETTINGS[0]); i++) {
-        rv_app a;
+        gty_app a;
 
         if (open_app(&a) != 0) return;
         CHECK(a.contour == 0);                 /* off to begin with */
-        if (rv_app_command(&a, SETTINGS[i]) != 0) {
+        if (gty_app_command(&a, SETTINGS[i]) != 0) {
             printf("  :%s was refused: %s\n", SETTINGS[i], a.status);
             CHECK(0);
-            rv_app_close(&a);
+            gty_app_close(&a);
             continue;
         }
         if (!a.contour)
             printf("  :%s set up the lines and left them off: \"%s\"\n",
                    SETTINGS[i], a.status);
         CHECK(a.contour == 1);
-        rv_app_close(&a);
+        gty_app_close(&a);
     }
 
     /* And off stays off, or the toggle would be unreachable. */
     {
-        rv_app a;
+        gty_app a;
 
         if (open_app(&a) != 0) return;
-        CHECK(rv_app_command(&a, "contour on") == 0);
+        CHECK(gty_app_command(&a, "contour on") == 0);
         CHECK(a.contour == 1);
-        CHECK(rv_app_command(&a, "contour off") == 0);
+        CHECK(gty_app_command(&a, "contour off") == 0);
         CHECK(a.contour == 0);
-        rv_app_close(&a);
+        gty_app_close(&a);
     }
 }
 
@@ -10535,45 +10535,45 @@ static void test_every_grid_setting_shows_them(void)
     };
     int i;
 
-    rv_test_group("every grid setting that places lines shows them");
+    gty_test_group("every grid setting that places lines shows them");
 
     write_ramp(TMPFILE, 256, 256);
 
     for (i = 0; i < (int)(sizeof PLACES / sizeof PLACES[0]); i++) {
-        rv_app a;
+        gty_app a;
 
         if (open_app(&a) != 0) return;
         CHECK(a.grid == 0);
-        if (rv_app_command(&a, PLACES[i]) != 0) {
+        if (gty_app_command(&a, PLACES[i]) != 0) {
             printf("  :%s was refused: %s\n", PLACES[i], a.status);
             CHECK(0);
-            rv_app_close(&a);
+            gty_app_close(&a);
             continue;
         }
         if (!a.grid)
             printf("  :%s placed the lines and left them off: \"%s\"\n",
                    PLACES[i], a.status);
         CHECK(a.grid == 1);
-        rv_app_close(&a);
+        gty_app_close(&a);
     }
 
     /* Labels with no grid: allowed to change nothing, required to say so. */
     {
-        rv_app a;
+        gty_app a;
 
         if (open_app(&a) != 0) return;
         CHECK(a.grid == 0);
-        CHECK(rv_app_command(&a, "grid labels") == 0);
+        CHECK(gty_app_command(&a, "grid labels") == 0);
         CHECK(a.grid == 0);
         if (!strstr(a.status, "grid is off"))
             printf("  labels with no grid said: \"%s\"\n", a.status);
         CHECK(strstr(a.status, "grid is off") != NULL);
 
         /* And with a grid, the reason is not there to read as a complaint. */
-        CHECK(rv_app_command(&a, "grid on") == 0);
-        CHECK(rv_app_command(&a, "grid labels") == 0);
+        CHECK(gty_app_command(&a, "grid on") == 0);
+        CHECK(gty_app_command(&a, "grid labels") == 0);
         CHECK(strstr(a.status, "grid is off") == NULL);
-        rv_app_close(&a);
+        gty_app_close(&a);
     }
 
     /* A spacing is a distance between lines, so it is positive in both
@@ -10590,15 +10590,15 @@ static void test_every_grid_setting_shows_them(void)
         int k;
 
         for (k = 0; k < (int)(sizeof BAD / sizeof BAD[0]); k++) {
-            rv_app a;
+            gty_app a;
 
             if (open_app(&a) != 0) return;
-            if (rv_app_command(&a, BAD[k]) == 0)
+            if (gty_app_command(&a, BAD[k]) == 0)
                 printf("  :%s was taken: \"%s\"\n", BAD[k], a.status);
-            CHECK(rv_app_command(&a, BAD[k]) == -1);
+            CHECK(gty_app_command(&a, BAD[k]) == -1);
             CHECK(strstr(a.status, "positive distance") != NULL);
             CHECK(a.grid == 0);
-            rv_app_close(&a);
+            gty_app_close(&a);
         }
     }
 
@@ -10609,17 +10609,17 @@ static void test_every_grid_setting_shows_them(void)
        nobody typed and a grid nobody got.  Compared whole rather than
        searched for: "grid every 100" is a substring of the wrong answer. */
     {
-        rv_app a;
+        gty_app a;
 
         if (open_app(&a) != 0) return;
-        CHECK(rv_app_command(&a, "grid spacing 100") == 0);
+        CHECK(gty_app_command(&a, "grid spacing 100") == 0);
         CHECK(strcmp(a.status, "grid every 100") == 0);
         CHECK(a.grid_dx == 100.0);
         CHECK(a.grid_dy == 0.0);
-        CHECK(rv_app_command(&a, "grid spacing 100 250") == 0);
+        CHECK(gty_app_command(&a, "grid spacing 100 250") == 0);
         CHECK(strcmp(a.status, "grid every 100 by 250") == 0);
         CHECK(a.grid_dy == 250.0);
-        rv_app_close(&a);
+        gty_app_close(&a);
     }
 }
 
@@ -10642,23 +10642,23 @@ static void test_every_grid_setting_shows_them(void)
  * agree; this is here to notice if that is taken out. */
 static void test_render_writes_the_same_bytes(void)
 {
-    static const char BIG[] = "rv_test_repro.rvr";
-    static const char OUT[] = "rv_test_repro.png";
+    static const char BIG[] = "gty_test_repro.gty";
+    static const char OUT[] = "gty_test_repro.png";
     unsigned char *first = NULL;
     int64_t        firstn = 0;
     int            round;
 
-    rv_test_group("the same command line writes the same bytes");
+    gty_test_group("the same command line writes the same bytes");
 
     /* Big enough to need several tiles, or every read completes before the
        first one is wanted and there is no race to lose. */
     write_ramp(BIG, 1024, 1024);
 
     for (round = 0; round < 4; round++) {
-        rv_app        a;
-        rv_app_config cfg;
+        gty_app        a;
+        gty_app_config cfg;
         char          err[256] = {0};
-        rv_file      *f;
+        gty_file      *f;
         int64_t       n;
         unsigned char *buf;
 
@@ -10680,31 +10680,31 @@ static void test_render_writes_the_same_bytes(void)
         cfg.render_w = 400;
         cfg.render_h = 300;
 
-        if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+        if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
             printf("  setup failed: %s\n", err);
             CHECK(0);
             break;
         }
         err[0] = 0;
-        if (rv_app_write_png(&a, OUT, err, (int)sizeof err) != 0) {
+        if (gty_app_write_png(&a, OUT, err, (int)sizeof err) != 0) {
             printf("  write failed: %s\n", err);
             CHECK(0);
-            rv_app_close(&a);
+            gty_app_close(&a);
             break;
         }
-        rv_app_close(&a);
+        gty_app_close(&a);
 
-        f = rv_file_open_read(OUT);
+        f = gty_file_open_read(OUT);
         CHECK(f != NULL);
         if (!f) break;
-        n = rv_file_size(f);
+        n = gty_file_size(f);
         CHECK(n > 0);
         buf = malloc((size_t)n);
-        if (buf && rv_file_pread(f, buf, (size_t)n, 0) != 0) {
+        if (buf && gty_file_pread(f, buf, (size_t)n, 0) != 0) {
             free(buf);
             buf = NULL;
         }
-        rv_file_close(f);
+        gty_file_close(f);
         if (!buf) { CHECK(0); break; }
 
         if (!first) {
@@ -10720,8 +10720,8 @@ static void test_render_writes_the_same_bytes(void)
         }
     }
     free(first);
-    rv_file_remove(OUT);
-    rv_file_remove(BIG);
+    gty_file_remove(OUT);
+    gty_file_remove(BIG);
 }
 
 /* A message whose length is not in the source.
@@ -10740,22 +10740,22 @@ static void test_render_writes_the_same_bytes(void)
  * there the whole list is worth having. */
 static void test_suggestions_fit_the_status_line(void)
 {
-    rv_app a;
+    gty_app a;
 
-    rv_test_group("a list of names fits the status line");
+    gty_test_group("a list of names fits the status line");
 
     write_ramp(TMPFILE, 256, 256);
     if (open_app(&a) != 0) return;
 
     /* Nothing close: the list, cut to fit, and where the rest are. */
-    CHECK(rv_app_command(&a, "cmap nosuch") != 0);
+    CHECK(gty_app_command(&a, "cmap nosuch") != 0);
     if ((int)strlen(a.status) > 78)
         printf("  %d columns: %s\n", (int)strlen(a.status), a.status);
     CHECK((int)strlen(a.status) <= 78);
     CHECK(strstr(a.status, "unknown colormap") != NULL);
     CHECK(strstr(a.status, "(:h display)") != NULL);
 
-    CHECK(rv_app_command(&a, "gfx nosuch") != 0);
+    CHECK(gty_app_command(&a, "gfx nosuch") != 0);
     if ((int)strlen(a.status) > 78)
         printf("  %d columns: %s\n", (int)strlen(a.status), a.status);
     CHECK((int)strlen(a.status) <= 78);
@@ -10763,20 +10763,20 @@ static void test_suggestions_fit_the_status_line(void)
 
     /* Something close: a guess rather than a list, and no address, because
        there is nothing to go and look up. */
-    CHECK(rv_app_command(&a, "cmap virdis") != 0);
+    CHECK(gty_app_command(&a, "cmap virdis") != 0);
     CHECK((int)strlen(a.status) <= 78);
     CHECK(strstr(a.status, "did you mean viridis") != NULL);
     CHECK(strstr(a.status, "(:h display)") == NULL);
 
     /* A long name of its own does not push it over either. */
-    CHECK(rv_app_command(&a,
+    CHECK(gty_app_command(&a,
         "cmap aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") != 0);
     if ((int)strlen(a.status) > 78)
         printf("  long name gave %d columns: %s\n",
                (int)strlen(a.status), a.status);
     CHECK((int)strlen(a.status) <= 78);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 /* The swipe line reads over the picture, not only beside it.
@@ -10796,14 +10796,14 @@ static void test_suggestions_fit_the_status_line(void)
  * the join can only have been drawn by the line. */
 static void test_swipe_line_is_two_tones(void)
 {
-    static const char A[] = "rv_test_swipe_a.rvr";
-    static const char B[] = "rv_test_swipe_b.rvr";
-    rv_app        a;
-    rv_app_config cfg;
+    static const char A[] = "gty_test_swipe_a.gty";
+    static const char B[] = "gty_test_swipe_b.gty";
+    gty_app        a;
+    gty_app_config cfg;
     char          err[256] = {0};
     int           mid, y, light = 0, dark = 0, lit_rows = 0;
 
-    rv_test_group("the swipe line is two tones");
+    gty_test_group("the swipe line is two tones");
 
     /* The same geometry twice, so neither side is background. */
     write_ramp_at(A, 256, 256, 100000.0, 200000.0, 10.0);
@@ -10819,7 +10819,7 @@ static void test_swipe_line_is_two_tones(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
         printf("  setup failed: %s\n", err);
         CHECK(0);
         return;
@@ -10832,10 +10832,10 @@ static void test_swipe_line_is_two_tones(void)
     a.vmin = -100.0;
     a.vmax = -99.0;
 
-    rv_image_resize(&a.img, a.view.w, a.view.h);
+    gty_image_resize(&a.img, a.view.w, a.view.h);
     CHECK(a.img.w > 8 && a.img.h > 8);
-    CHECK(rv_app_command(&a, "swipe 0.5") == 0);
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "swipe 0.5") == 0);
+    gty_app_render(&a);
 
     mid = (int)(0.5 * a.img.w + 0.5);
     CHECK(mid + 1 < a.img.w);
@@ -10860,9 +10860,9 @@ static void test_swipe_line_is_two_tones(void)
     CHECK(light == a.img.h);
     CHECK(dark == a.img.h);
 
-    rv_app_close(&a);
-    rv_file_remove(A);
-    rv_file_remove(B);
+    gty_app_close(&a);
+    gty_file_remove(A);
+    gty_file_remove(B);
 }
 
 /* A log file whose name is not ASCII lands where the user asked for it.
@@ -10878,11 +10878,11 @@ static void test_swipe_line_is_two_tones(void)
  * goes through it. */
 /* Asking for the log that is already open.
  *
- * rv_log_open creates the new handle before releasing the old one, so
+ * gty_log_open creates the new handle before releasing the old one, so
  * naming the file it is already writing means taking the handle from
  * itself -- which Windows refuses.  That is not an exotic path: a session
  * written while logging carries a `log FILE` line, so reopening that
- * session with RV_LOG still pointing at the same file failed on
+ * session with GEOTTY_LOG still pointing at the same file failed on
  * that line and lost the whole session, blaming a previous holder for a
  * handle this process was sitting on.
  *
@@ -10890,57 +10890,57 @@ static void test_swipe_line_is_two_tones(void)
  * both switched on at once, which is what an integration test is for. */
 static void test_log_reopened_on_itself(void)
 {
-    static const char NAME[] = "rv_test_reopen.log";
+    static const char NAME[] = "gty_test_reopen.log";
 
-    rv_test_group("the log asked for the file it already has");
+    gty_test_group("the log asked for the file it already has");
 
-    rv_file_remove(NAME);
-    rv_log_open(NAME);
-    CHECK(rv_log_enabled());
-    CHECK(rv_log_path() != NULL && strcmp(rv_log_path(), NAME) == 0);
-    rv_log("before");
+    gty_file_remove(NAME);
+    gty_log_open(NAME);
+    CHECK(gty_log_enabled());
+    CHECK(gty_log_path() != NULL && strcmp(gty_log_path(), NAME) == 0);
+    gty_log("before");
 
     /* Again, on the same name.  Nothing is being asked for that is not
        already true, so nothing may break -- and in particular the log must
        still be open afterward, which is what failed. */
-    rv_log_open(NAME);
-    CHECK(rv_log_enabled());
-    CHECK(rv_log_path() != NULL && strcmp(rv_log_path(), NAME) == 0);
-    rv_log("after");
+    gty_log_open(NAME);
+    CHECK(gty_log_enabled());
+    CHECK(gty_log_path() != NULL && strcmp(gty_log_path(), NAME) == 0);
+    gty_log("after");
 
     /* And both lines are in it: reopening must not have truncated the file
        out from under the first one either. */
-    rv_log_close();
+    gty_log_close();
     {
-        rv_file *f = rv_file_open_read(NAME);
+        gty_file *f = gty_file_open_read(NAME);
         char     buf[512] = {0};
 
         CHECK(f != NULL);
         if (f) {
-            int64_t n = rv_file_size(f);
+            int64_t n = gty_file_size(f);
 
             if (n > (int64_t)sizeof buf - 1) n = (int64_t)sizeof buf - 1;
-            CHECK(rv_file_pread(f, buf, (size_t)n, 0) == 0);
-            rv_file_close(f);
+            CHECK(gty_file_pread(f, buf, (size_t)n, 0) == 0);
+            gty_file_close(f);
             CHECK(strstr(buf, "before") != NULL);
             CHECK(strstr(buf, "after") != NULL);
         }
     }
-    rv_file_remove(NAME);
+    gty_file_remove(NAME);
 }
 
 static void test_log_name_is_utf8(void)
 {
-    static const char NAME[] = "rv_test_\xe5\x9c\xb0\xe8\xb3\xaa.log";
-    rv_file *f;
+    static const char NAME[] = "gty_test_\xe5\x9c\xb0\xe8\xb3\xaa.log";
+    gty_file *f;
 
-    rv_test_group("a log file keeps a non-ASCII name");
+    gty_test_group("a log file keeps a non-ASCII name");
 
-    rv_file_remove(NAME);
-    rv_log_open(NAME);
-    CHECK(rv_log_enabled());
-    CHECK(rv_log_path() != NULL && strcmp(rv_log_path(), NAME) == 0);
-    rv_log("a line with a number: %d", 42);
+    gty_file_remove(NAME);
+    gty_log_open(NAME);
+    CHECK(gty_log_enabled());
+    CHECK(gty_log_path() != NULL && strcmp(gty_log_path(), NAME) == 0);
+    gty_log("a line with a number: %d", 42);
     /* A line longer than the buffer says it was cut.  A log that silently
        halves a line is worse than one that loses it: the reader has no way
        to tell a truncated path from a short one. */
@@ -10949,24 +10949,24 @@ static void test_log_name_is_utf8(void)
 
         memset(big, 'x', sizeof big - 1);
         big[sizeof big - 1] = 0;
-        rv_log("%s", big);
+        gty_log("%s", big);
     }
-    rv_log_close();
+    gty_log_close();
 
     /* Opened by the name the user gave, not by whatever the code page made
        of it. */
-    f = rv_file_open_read(NAME);
+    f = gty_file_open_read(NAME);
     CHECK(f != NULL);
     if (f) {
         char    buf[8192];
-        int64_t n = rv_file_size(f);
+        int64_t n = gty_file_size(f);
 
         CHECK(n > 0);
         if (n > 0 && n < (int64_t)sizeof buf) {
             const char *cut;
 
             memset(buf, 0, sizeof buf);
-            CHECK(rv_file_pread(f, buf, (size_t)n, 0) == 0);
+            CHECK(gty_file_pread(f, buf, (size_t)n, 0) == 0);
             CHECK(strstr(buf, "a line with a number: 42") != NULL);
 
             /* The long line arrived short, ended in the marker, and did not
@@ -10978,10 +10978,10 @@ static void test_log_name_is_utf8(void)
                 CHECK(n < 4096);
             }
         }
-        rv_file_close(f);
+        gty_file_close(f);
     }
-    rv_file_remove(NAME);
-    CHECK(rv_file_open_read(NAME) == NULL);
+    gty_file_remove(NAME);
+    CHECK(gty_file_open_read(NAME) == NULL);
 }
 
 /* A refused write says why, the way a refused read has for a long time.
@@ -10993,52 +10993,52 @@ static void test_log_name_is_utf8(void)
  * also the message an agent gets. */
 static void test_write_failure_says_why(void)
 {
-    rv_app a;
+    gty_app a;
     char   err[256];
 
-    rv_test_group("a refused write says why");
+    gty_test_group("a refused write says why");
 
     write_ramp(TMPFILE, 256, 256);
     if (open_app(&a) != 0) return;
-    rv_image_resize(&a.img, a.view.w, a.view.h);
+    gty_image_resize(&a.img, a.view.w, a.view.h);
 
     /* A directory is the one people hit, because a shell completes one as
        readily as a file. */
     err[0] = 0;
-    CHECK(rv_app_write_png(&a, ".", err, (int)sizeof err) != 0);
+    CHECK(gty_app_write_png(&a, ".", err, (int)sizeof err) != 0);
     if (!strstr(err, "directory")) printf("  said: %s\n", err);
     CHECK(strstr(err, "directory") != NULL);
     CHECK(strstr(err, "cannot write") != NULL);
 
     /* A path whose directories do not exist. */
     err[0] = 0;
-    CHECK(rv_app_write_png(&a, "no_such_dir_here/x.png",
+    CHECK(gty_app_write_png(&a, "no_such_dir_here/x.png",
                            err, (int)sizeof err) != 0);
     CHECK(err[0] != 0);
     CHECK(strchr(err, ':') != NULL);      /* "cannot write X: <reason>" */
 
     /* And the one that brought this on. */
     err[0] = 0;
-    CHECK(rv_app_write_png(&a, "/mnt/c/tmp/x.png", err, (int)sizeof err) != 0);
+    CHECK(gty_app_write_png(&a, "/mnt/c/tmp/x.png", err, (int)sizeof err) != 0);
     if (!strstr(err, "WSL")) printf("  said: %s\n", err);
     CHECK(strstr(err, "WSL") != NULL);
     CHECK(strstr(err, "C:/tmp/x.png") != NULL);
 
     /* A write that works still works, and says nothing. */
     err[0] = 0;
-    CHECK(rv_app_write_png(&a, "written.png", err, (int)sizeof err) == 0);
+    CHECK(gty_app_write_png(&a, "written.png", err, (int)sizeof err) == 0);
     CHECK(err[0] == 0);
     remove("written.png");
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 static void test_cell_override(void)
 {
-    rv_app a;
+    gty_app a;
     double framed_w, framed_h;
 
-    rv_test_group("telling it the cell size by hand");
+    gty_test_group("telling it the cell size by hand");
     write_ramp(TMPFILE, 64, 64);
     if (open_app(&a) != 0) return;
 
@@ -11056,11 +11056,11 @@ static void test_cell_override(void)
        person who needs to be told the number is not a measurement. */
     a.term.cell_w = 10;
     a.term.cell_h = 20;
-    CHECK(rv_term_cell_forced(&a.term) == 0);
+    CHECK(gty_term_cell_forced(&a.term) == 0);
 
     putenv_("WT_SESSION=for-the-test");
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "cell") == 0);
+    CHECK(gty_app_command(&a, "cell") == 0);
     CHECK(strstr(a.status, "10x20") != NULL);
     CHECK(strstr(a.status, "nominal") != NULL);
     CHECK(strstr(a.status, ":h terminal") != NULL);
@@ -11068,7 +11068,7 @@ static void test_cell_override(void)
     /* Any other size there is a real answer, and is not doubted. */
     a.term.cell_h = 21;
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "cell") == 0);
+    CHECK(gty_app_command(&a, "cell") == 0);
     CHECK(strstr(a.status, "nominal") == NULL);
     CHECK(strstr(a.status, "from the terminal") != NULL);
 
@@ -11077,24 +11077,24 @@ static void test_cell_override(void)
     putenv_("WT_SESSION=");
     a.term.cell_h = 20;
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "cell") == 0);
+    CHECK(gty_app_command(&a, "cell") == 0);
     CHECK(strstr(a.status, "nominal") == NULL);
     CHECK(strstr(a.status, "from the terminal") != NULL);
 
-    CHECK(rv_app_command(&a, "cell 10x20") == 0);
+    CHECK(gty_app_command(&a, "cell 10x20") == 0);
     CHECK(a.view.par == 1.0);                  /* 10 wide, 10 tall: square */
 
-    CHECK(rv_app_command(&a, "cell 10x30") == 0);
+    CHECK(gty_app_command(&a, "cell 10x30") == 0);
     CHECK(a.view.par == 1.5);                  /* 10 wide, 15 tall */
 
-    CHECK(rv_app_command(&a, "cell 20x20") == 0);
+    CHECK(gty_app_command(&a, "cell 20x20") == 0);
     CHECK(a.view.par == 0.5);                  /* 20 wide, 10 tall */
 
     /* It says so afterward, and says which of the two answers it is using --
        "from the terminal" and "set by hand" are the whole content of that
        message when somebody is working out why a picture is the wrong shape. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "cell") == 0);
+    CHECK(gty_app_command(&a, "cell") == 0);
     CHECK(strstr(a.status, "20x20") != NULL);
     CHECK(strstr(a.status, "set by hand") != NULL);
 
@@ -11103,12 +11103,12 @@ static void test_cell_override(void)
     {
         double was = a.view.par;
         a.status[0] = 0;
-        CHECK(rv_app_command(&a, "cell 10") != 0);
+        CHECK(gty_app_command(&a, "cell 10") != 0);
         CHECK(strstr(a.status, "usage") != NULL);
         CHECK(a.view.par == was);
-        CHECK(rv_app_command(&a, "cell 1x1") != 0);     /* too small to mean anything */
+        CHECK(gty_app_command(&a, "cell 1x1") != 0);     /* too small to mean anything */
         CHECK(a.view.par == was);
-        CHECK(rv_app_command(&a, "cell axb") != 0);
+        CHECK(gty_app_command(&a, "cell axb") != 0);
         CHECK(a.view.par == was);
     }
 
@@ -11116,10 +11116,10 @@ static void test_cell_override(void)
        must still cover it after the cell changes shape -- the failure this
        guards against drew the raster at 77% of the window, centered, looking
        exactly like a viewer that could not fill its own screen. */
-    CHECK(rv_app_command(&a, "cell 10x40") == 0);
-    CHECK(rv_app_command(&a, "fit") == 0);
+    CHECK(gty_app_command(&a, "cell 10x40") == 0);
+    CHECK(gty_app_command(&a, "fit") == 0);
     framed_w = a.view.w * a.view.scale;
-    framed_h = a.view.h * rv_view_scale_y(&a.view);
+    framed_h = a.view.h * gty_view_scale_y(&a.view);
     CHECK(framed_w >= 64.0 - 1e-6);
     CHECK(framed_h >= 64.0 - 1e-6);
 
@@ -11128,57 +11128,57 @@ static void test_cell_override(void)
        the bottom of the dataset it was framing.  Going the other way is not a
        test of anything: a taller pixel covers more ground, and a view that
        covers too much still covers enough. */
-    CHECK(rv_app_command(&a, "cell 10x20") == 0);
+    CHECK(gty_app_command(&a, "cell 10x20") == 0);
     framed_w = a.view.w * a.view.scale;
-    framed_h = a.view.h * rv_view_scale_y(&a.view);
+    framed_h = a.view.h * gty_view_scale_y(&a.view);
     CHECK(framed_w >= 64.0 - 1e-6);
     CHECK(framed_h >= 64.0 - 1e-6);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
 static void test_every_command_implemented(void)
 {
-    const rv_cmd_doc *cmds;
+    const gty_cmd_doc *cmds;
     int n, i;
 
-    rv_test_group("nothing documented is unimplemented");
+    gty_test_group("nothing documented is unimplemented");
 
-    cmds = rv_cmd_table(&n);
+    cmds = gty_cmd_table(&n);
     CHECK(n > 10);
     write_ramp(TMPFILE, 64, 64);
 
     for (i = 0; i < n; i++) {
-        rv_app a;
+        gty_app a;
 
         if (open_app(&a) != 0) return;
         a.status[0] = 0;
         /* No arguments: a command that wants one is expected to say so, and
            what is being looked for is the one message that means the table
            and the code have parted. */
-        (void)rv_app_command(&a, cmds[i].name);
+        (void)gty_app_command(&a, cmds[i].name);
         if (strstr(a.status, "documented but not implemented"))
             printf("  :%s is in the table and does nothing\n", cmds[i].name);
         CHECK(strstr(a.status, "documented but not implemented") == NULL);
-        rv_app_close(&a);
+        gty_app_close(&a);
     }
 
     /* And the shortest allowed abbreviation reaches the same command, so a
        row whose `least` is wrong is caught here rather than by a user typing
        it. */
     for (i = 0; i < n; i++) {
-        rv_app a;
+        gty_app a;
         char   ab[32];
 
         if (open_app(&a) != 0) return;
         a.status[0] = 0;
         snprintf(ab, sizeof ab, "%.*s", cmds[i].least, cmds[i].name);
-        (void)rv_app_command(&a, ab);
+        (void)gty_app_command(&a, ab);
         CHECK(strstr(a.status, "unknown command") == NULL);
         CHECK(strstr(a.status, "is ambiguous") == NULL);
         CHECK(strstr(a.status, "documented but not implemented") == NULL);
-        rv_app_close(&a);
+        gty_app_close(&a);
     }
 
     remove(TMPFILE);
@@ -11186,22 +11186,22 @@ static void test_every_command_implemented(void)
 
 static void test_every_option_documented(void)
 {
-    const rv_opt_doc *opts;
-    rv_buf out;
+    const gty_opt_doc *opts;
+    gty_buf out;
     int    n, i, j;
 
-    rv_test_group("nothing on the command line is undocumented");
+    gty_test_group("nothing on the command line is undocumented");
 
-    opts = rv_option_table(&n);
+    opts = gty_option_table(&n);
     CHECK(n > 10);
 
     /* The options topic, rendered as a person would read it. */
     memset(&out, 0, sizeof out);
     {
-        const rv_help_topic *topic = rv_help_resolve("options", NULL, NULL, 0);
+        const gty_help_topic *topic = gty_help_resolve("options", NULL, NULL, 0);
         CHECK(topic != NULL);
         if (!topic) return;
-        rv_help_render(topic, &out);
+        gty_help_render(topic, &out);
     }
 
     for (i = 0; i < n; i++) {
@@ -11222,31 +11222,31 @@ static void test_every_option_documented(void)
         CHECK(opts[i].name[2] != 0);
     }
 
-    rv_buf_free(&out);
+    gty_buf_free(&out);
 }
 
 static void test_every_key_documented(void)
 {
-    rv_buf table;
+    gty_buf table;
     int    n, ch, acted;
-    const rv_key_doc *keys_doc = rv_key_table(&n);
+    const gty_key_doc *keys_doc = gty_key_table(&n);
     int    i;
 
-    rv_test_group("nothing typeable is undocumented");
+    gty_test_group("nothing typeable is undocumented");
 
     /* The table, flattened, so a character can be looked for in it. */
     memset(&table, 0, sizeof table);
     for (i = 0; i < n; i++) {
-        rv_buf_puts(&table, keys_doc[i].keys);
-        rv_buf_puts(&table, " ");
+        gty_buf_puts(&table, keys_doc[i].keys);
+        gty_buf_puts(&table, " ");
     }
-    rv_buf_append(&table, "", 1);
+    gty_buf_append(&table, "", 1);
     CHECK(n > 10);
 
     write_ramp(TMPFILE, 64, 64);
 
     for (ch = 33, acted = 0; ch < 127; ch++) {
-        rv_app    a;
+        gty_app    a;
         unsigned  before, after;
         char      one[2];
 
@@ -11267,7 +11267,7 @@ static void test_every_key_documented(void)
                 printf("  '%c' does something and is in no key table row\n", ch);
             CHECK(strchr(table.data, ch) != NULL);
         }
-        rv_app_close(&a);
+        gty_app_close(&a);
     }
 
     /* And the sweep has to have found keys at all, or it is asserting
@@ -11275,7 +11275,7 @@ static void test_every_key_documented(void)
        this number was checked rather than assumed. */
     CHECK(acted > 20);
 
-    rv_buf_free(&table);
+    gty_buf_free(&table);
     remove(TMPFILE);
 }
 
@@ -11287,13 +11287,13 @@ static void test_tiny_windows(void)
     };
     size_t i;
 
-    rv_test_group("windows nobody would choose");
+    gty_test_group("windows nobody would choose");
     write_ramp(TMPFILE, 64, 64);
 
     for (i = 0; i < sizeof SIZE / sizeof SIZE[0]; i++) {
-        rv_app_config cfg;
-        rv_app        a;
-        rv_buf        out;
+        gty_app_config cfg;
+        gty_app        a;
+        gty_buf        out;
         char          err[256] = {0};
 
         memset(&cfg, 0, sizeof cfg);
@@ -11305,7 +11305,7 @@ static void test_tiny_windows(void)
         cfg.rows = SIZE[i].rows;
         cfg.workers = -1;
 
-        if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+        if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
             /* Refusing is a legitimate answer at these sizes; saying nothing
                is not. */
             CHECK(err[0] != 0);
@@ -11329,102 +11329,102 @@ static void test_tiny_windows(void)
 
         /* Everything the status line does at this width, including the parts
            that measure a selection, which is where an empty span divides. */
-        CHECK(rv_app_print(&a, "status", &out) == 0);
-        rv_buf_clear(&out);
-        CHECK(rv_app_print(&a, "value", &out) == 0);
-        rv_buf_clear(&out);
-        CHECK(rv_app_print(&a, "stats", &out) == 0);
-        rv_buf_clear(&out);
+        CHECK(gty_app_print(&a, "status", &out) == 0);
+        gty_buf_clear(&out);
+        CHECK(gty_app_print(&a, "value", &out) == 0);
+        gty_buf_clear(&out);
+        CHECK(gty_app_print(&a, "stats", &out) == 0);
+        gty_buf_clear(&out);
 
         keys(&a, "v");
         keys(&a, "5l3j");
-        CHECK(rv_app_print(&a, "status", &out) == 0);
+        CHECK(gty_app_print(&a, "status", &out) == 0);
         CHECK(!memmem_ascii(out.data, out.len, "nan"));
-        rv_buf_clear(&out);
+        gty_buf_clear(&out);
         keys(&a, "\x1b");
 
         keys(&a, "V");
         keys(&a, "5l");
-        CHECK(rv_app_print(&a, "status", &out) == 0);
+        CHECK(gty_app_print(&a, "status", &out) == 0);
         CHECK(!memmem_ascii(out.data, out.len, "nan"));
-        rv_buf_clear(&out);
+        gty_buf_clear(&out);
         keys(&a, "\x1b");
 
         /* And a frame, with the overlays that want a corner of it. */
-        rv_image_resize(&a.img, a.view.w, a.view.h);
-        CHECK(rv_app_command(&a, "hist on") == 0);
-        rv_app_render(&a);
+        gty_image_resize(&a.img, a.view.w, a.view.h);
+        CHECK(gty_app_command(&a, "hist on") == 0);
+        gty_app_render(&a);
 
         /* Panning and zooming at one pixel across must stay inside the
            raster rather than running the view off the end of it. */
         keys(&a, "jjjkkkhhhlll+++---");
-        rv_app_render(&a);
+        gty_app_render(&a);
         CHECK(a.view.cx >= 0 && a.view.cx <= 64);
         CHECK(a.view.cy >= 0 && a.view.cy <= 64);
 
-        rv_buf_free(&out);
-        rv_app_close(&a);
+        gty_buf_free(&out);
+        gty_app_close(&a);
     }
     remove(TMPFILE);
 }
 
 static void test_clipping(void)
 {
-    rv_buf b;
+    gty_buf b;
 
-    rv_test_group("clipping a line to the window");
+    gty_test_group("clipping a line to the window");
     memset(&b, 0, sizeof b);
 
     /* Fits: nothing is added and nothing is lost. */
-    rv_buf_clear(&b);
-    rv_term_put_clipped(&b, "hello", 10);
+    gty_buf_clear(&b);
+    gty_term_put_clipped(&b, "hello", 10);
     CHECK(b.len == 5 && memcmp(b.data, "hello", 5) == 0);
 
     /* Exactly fits: still no marker, because nothing was left out. */
-    rv_buf_clear(&b);
-    rv_term_put_clipped(&b, "hello", 5);
+    gty_buf_clear(&b);
+    gty_term_put_clipped(&b, "hello", 5);
     CHECK(b.len == 5 && memcmp(b.data, "hello", 5) == 0);
 
     /* Too long: the last column says so, rather than the line ending in the
        middle of a word as though that were the message. */
-    rv_buf_clear(&b);
-    rv_term_put_clipped(&b, "hello", 4);
+    gty_buf_clear(&b);
+    gty_term_put_clipped(&b, "hello", 4);
     CHECK(b.len == 4 && memcmp(b.data, "hel>", 4) == 0);
 
     /* One column is the degenerate case and must still be a marker rather
        than a character that looks like content. */
-    rv_buf_clear(&b);
-    rv_term_put_clipped(&b, "hello", 1);
+    gty_buf_clear(&b);
+    gty_term_put_clipped(&b, "hello", 1);
     CHECK(b.len == 1 && b.data[0] == '>');
 
     /* Nothing at all, and nothing to write. */
-    rv_buf_clear(&b);
-    rv_term_put_clipped(&b, "hello", 0);
+    gty_buf_clear(&b);
+    gty_term_put_clipped(&b, "hello", 0);
     CHECK(b.len == 0);
 
     /* And the same rule read the other way round.  The caret on the
        command line has to land where the text was written, so what
        measures the text and what writes it have to agree that one
        character is one column -- which is not one byte. */
-    CHECK(rv_term_columns("hello") == 5);
-    CHECK(rv_term_columns("") == 0);
-    CHECK(rv_term_columns(NULL) == 0);
-    CHECK(strlen("sur\xc3\xa9.rvr") == 9);
-    CHECK(rv_term_columns("sur\xc3\xa9.rvr") == 8);
+    CHECK(gty_term_columns("hello") == 5);
+    CHECK(gty_term_columns("") == 0);
+    CHECK(gty_term_columns(NULL) == 0);
+    CHECK(strlen("sur\xc3\xa9.gty") == 9);
+    CHECK(gty_term_columns("sur\xc3\xa9.gty") == 8);
 
-    /* The reason this exists.  "sur\xc3\xa9.rvr" is nine bytes and eight
+    /* The reason this exists.  "sur\xc3\xa9.gty" is nine bytes and eight
        characters; clipping to eight columns must keep all eight, and clipping
        to four must not leave half of the two-byte one behind. */
     {
-        static const char name[] = "sur\xc3\xa9""y.rvr";   /* 9 chars, 10 bytes */
+        static const char name[] = "sur\xc3\xa9""y.gty";   /* 9 chars, 10 bytes */
 
-        rv_buf_clear(&b);
-        rv_term_put_clipped(&b, name, 9);
+        gty_buf_clear(&b);
+        gty_term_put_clipped(&b, name, 9);
         CHECK(b.len == 10);                   /* all nine characters */
         CHECK(memcmp(b.data, name, 10) == 0);
 
-        rv_buf_clear(&b);
-        rv_term_put_clipped(&b, name, 4);
+        gty_buf_clear(&b);
+        gty_term_put_clipped(&b, name, 4);
         /* Three characters plus the marker: 's', 'u', 'r', '>'.  The
            two-byte character is the fourth and does not fit beside a
            marker, so it must be absent entirely rather than half present. */
@@ -11432,8 +11432,8 @@ static void test_clipping(void)
         CHECK(memcmp(b.data, "sur>", 4) == 0);
 
         /* And clipping to five keeps the whole two-byte character. */
-        rv_buf_clear(&b);
-        rv_term_put_clipped(&b, name, 5);
+        gty_buf_clear(&b);
+        gty_term_put_clipped(&b, name, 5);
         CHECK(b.len == 6);
         CHECK(memcmp(b.data, "sur\xc3\xa9>", 6) == 0);
     }
@@ -11456,8 +11456,8 @@ static void test_clipping(void)
         for (i = 0; i < sizeof S / sizeof S[0]; i++)
             for (w = 0; w < 12; w++) {
                 size_t j = 0;
-                rv_buf_clear(&b);
-                rv_term_put_clipped(&b, S[i], w);
+                gty_buf_clear(&b);
+                gty_term_put_clipped(&b, S[i], w);
                 while (j < b.len) {
                     unsigned char c = (unsigned char)b.data[j];
                     int n = c < 0x80 ? 1 : c >= 0xf0 ? 4 : c >= 0xe0 ? 3
@@ -11475,17 +11475,17 @@ static void test_clipping(void)
             }
     }
 
-    rv_buf_free(&b);
+    gty_buf_free(&b);
 }
 
 static void test_palette_runs(void)
 {
-    rv_gfx *g = rv_gfx_quadrant_create();
-    rv_buf  b;
+    gty_gfx *g = gty_gfx_quadrant_create();
+    gty_buf  b;
     uint8_t px[2 * 2 * 3];
     uint8_t a[3], c[3];
 
-    rv_test_group("palette run suppression");
+    gty_test_group("palette run suppression");
     memset(&b, 0, sizeof b);
 
     /* Two colors a shade apart.  At twenty-four bits they are two colors; in
@@ -11495,8 +11495,8 @@ static void test_palette_runs(void)
     a[0] = 90; a[1] = 92; a[2] = 94;
     c[0] = 91; c[1] = 93; c[2] = 95;
 
-    rv_term_set_colors(RV_COLOR_256);
-    CHECK(rv_term_color_index(a) == rv_term_color_index(c));
+    gty_term_set_colors(GTY_COLOR_256);
+    CHECK(gty_term_color_index(a) == gty_term_color_index(c));
 
     /* A row of four subpixels: two of one color, two of the other, so the
        split has something to do and the two halves of the cell differ. */
@@ -11505,7 +11505,7 @@ static void test_palette_runs(void)
         const uint8_t *src = i < 2 ? a : c;
         p[0] = src[0]; p[1] = src[1]; p[2] = src[2];
     }
-    rv_buf_clear(&b);
+    gty_buf_clear(&b);
     g->draw(g, &b, px, 2, 2);
     /* Both colors reach the same palette entry, so at most one foreground
        and one background escape are worth writing. */
@@ -11519,13 +11519,13 @@ static void test_palette_runs(void)
        set, or suppression has gone from thrifty to wrong. */
     {
         uint8_t far0[3] = { 255, 40, 40 }, far1[3] = { 40, 40, 255 };
-        CHECK(rv_term_color_index(far0) != rv_term_color_index(far1));
+        CHECK(gty_term_color_index(far0) != gty_term_color_index(far1));
         for (int i = 0; i < 4; i++) {
             uint8_t *p = px + (size_t)i * 3;
             const uint8_t *src = i < 2 ? far0 : far1;
             p[0] = src[0]; p[1] = src[1]; p[2] = src[2];
         }
-        rv_buf_clear(&b);
+        gty_buf_clear(&b);
         g->draw(g, &b, px, 2, 2);
         CHECK(count_occurrences(b.data, "\x1b[38;5;") == 1);
         CHECK(count_occurrences(b.data, "\x1b[48;5;") == 1);
@@ -11536,7 +11536,7 @@ static void test_palette_runs(void)
        because a and c are within the couple of levels at which split_cell
        stops partitioning at all and writes a background and a space -- which
        is a different economy, tested with the sextants. */
-    rv_term_set_colors(RV_COLOR_TRUE);
+    gty_term_set_colors(GTY_COLOR_TRUE);
     {
         uint8_t far0[3] = { 255, 40, 40 }, far1[3] = { 40, 40, 255 };
         for (int i = 0; i < 4; i++) {
@@ -11545,22 +11545,22 @@ static void test_palette_runs(void)
             p[0] = src[0]; p[1] = src[1]; p[2] = src[2];
         }
     }
-    rv_buf_clear(&b);
+    gty_buf_clear(&b);
     g->draw(g, &b, px, 2, 2);
     CHECK(count_occurrences(b.data, "\x1b[38;2;") == 1);
     CHECK(count_occurrences(b.data, "\x1b[48;2;") == 1);
 
-    rv_buf_free(&b);
+    gty_buf_free(&b);
     g->destroy(g);
 }
 
 static void test_quadrant(void)
 {
-    rv_gfx *g = rv_gfx_quadrant_create();
-    rv_buf b;
+    gty_gfx *g = gty_gfx_quadrant_create();
+    gty_buf b;
     int w, h;
 
-    rv_test_group("quadrant backend");
+    gty_test_group("quadrant backend");
     memset(&b, 0, sizeof b);
 
     g->viewport(g, 80, 24, &w, &h);
@@ -11579,7 +11579,7 @@ static void test_quadrant(void)
             uint8_t on = (uint8_t)(((v >> i) & 1) ? 255 : 0);
             p[0] = p[1] = p[2] = on;
         }
-        rv_buf_clear(&b);
+        gty_buf_clear(&b);
         g->draw(g, &b, px, 2, 2);
         utf8_of(quadrant_cp(v), expect);
 
@@ -11592,7 +11592,7 @@ static void test_quadrant(void)
     {
         uint8_t px[2 * 2 * 3];
         memset(px, 0x40, sizeof px);
-        rv_buf_clear(&b);
+        gty_buf_clear(&b);
         g->draw(g, &b, px, 2, 2);
         CHECK(strstr(b.data, "\x1b[48;2;64;64;64m") != NULL);
         CHECK(strstr(b.data, "\x1b[38;2;") == NULL);
@@ -11610,7 +11610,7 @@ static void test_quadrant(void)
             p[1] = (uint8_t)(i < 2 ? 30 : 90);
             p[2] = (uint8_t)(i < 2 ? 40 : 250);
         }
-        rv_buf_clear(&b);
+        gty_buf_clear(&b);
         g->draw(g, &b, px, 2, 2);
         CHECK(lum601(10, 90, 250) > lum601(200, 30, 40));
         CHECK(strstr(b.data, "\x1b[38;2;10;90;250m") != NULL);
@@ -11618,17 +11618,17 @@ static void test_quadrant(void)
         CHECK(strstr(b.data, "\xe2\x96\x84") != NULL);   /* LOWER HALF BLOCK */
     }
 
-    rv_buf_free(&b);
+    gty_buf_free(&b);
     g->destroy(g);
 }
 
 static void test_sextant(void)
 {
-    rv_gfx *g = rv_gfx_sextant_create();
-    rv_buf b;
+    gty_gfx *g = gty_gfx_sextant_create();
+    gty_buf b;
     int w, h;
 
-    rv_test_group("sextant backend");
+    gty_test_group("sextant backend");
     memset(&b, 0, sizeof b);
 
     g->viewport(g, 80, 24, &w, &h);
@@ -11647,7 +11647,7 @@ static void test_sextant(void)
             uint8_t on = (uint8_t)(((v >> i) & 1) ? 255 : 0);
             p[0] = p[1] = p[2] = on;
         }
-        rv_buf_clear(&b);
+        gty_buf_clear(&b);
         g->draw(g, &b, px, 2, 3);
         utf8_of(sextant_cp(v), expect);
 
@@ -11662,7 +11662,7 @@ static void test_sextant(void)
     {
         uint8_t px[2 * 3 * 3];
         memset(px, 0x40, sizeof px);
-        rv_buf_clear(&b);
+        gty_buf_clear(&b);
         g->draw(g, &b, px, 2, 3);
         CHECK(strstr(b.data, "\x1b[48;2;64;64;64m") != NULL);
         CHECK(strstr(b.data, "\x1b[38;2;") == NULL);
@@ -11678,7 +11678,7 @@ static void test_sextant(void)
             p[1] = (uint8_t)(i < 3 ? 30 : 90);
             p[2] = (uint8_t)(i < 3 ? 40 : 250);
         }
-        rv_buf_clear(&b);
+        gty_buf_clear(&b);
         g->draw(g, &b, px, 2, 3);
         /* The brighter of the two becomes the foreground, and
            (10,90,250) outweighs (200,30,40) perceptually. */
@@ -11721,7 +11721,7 @@ static void test_sextant(void)
         memcpy(px + 4 * 3, ORANGE, 3);
         memcpy(px + 5 * 3, DARK, 3);
 
-        rv_buf_clear(&b);
+        gty_buf_clear(&b);
         g->draw(g, &b, px, 2, 3);
         CHECK(strstr(b.data, "\x1b[38;2;200;200;200m") != NULL);
         CHECK(strstr(b.data, "\x1b[48;2;25;25;35m") != NULL);
@@ -11733,13 +11733,13 @@ static void test_sextant(void)
        sizes which are not multiples of the cell do not read out of bounds. */
     {
         int gw = 2 * 7, gh = 3 * 5;
-        uint8_t *px = rv_xmalloc((size_t)gw * gh * 3);
+        uint8_t *px = gty_xmalloc((size_t)gw * gh * 3);
         for (size_t i = 0; i < (size_t)gw * gh; i++) {
             px[i * 3 + 0] = (uint8_t)(i * 3);
             px[i * 3 + 1] = (uint8_t)(i * 5);
             px[i * 3 + 2] = (uint8_t)(i * 7);
         }
-        rv_buf_clear(&b);
+        gty_buf_clear(&b);
         g->draw(g, &b, px, gw, gh);
         for (int row = 1; row <= 5; row++) {
             char want[16];
@@ -11750,7 +11750,7 @@ static void test_sextant(void)
     }
 
     g->destroy(g);
-    rv_buf_free(&b);
+    gty_buf_free(&b);
 }
 
 /* Sixel carries color as percentages, so a channel can only land within
@@ -11775,7 +11775,7 @@ static int count_colors(const uint8_t *rgb, size_t n, int *seen, int cap)
 }
 
 /* Base64 back to bytes, written against the alphabet in RFC 4648 rather than
-   against rv_base64_encode, so that a round trip through it says something.
+   against gty_base64_encode, so that a round trip through it says something.
    Returns the byte count, or -1. */
 static long b64_decode(const char *s, size_t n, uint8_t *out, size_t cap)
 {
@@ -11840,15 +11840,15 @@ static void test_gfx_shared(void)
                                         "quadrant", "ansi" };
     static const char *const PIXEL[] = { "sixel", "iterm" };
     const char *const *got;
-    rv_buf b;
+    gty_buf b;
     uint8_t rgb[8 * 8 * 3];
     int n = 0, i, k;
 
-    rv_test_group("what every backend shares");
+    gty_test_group("what every backend shares");
 
     /* Ranked, and the count with it: a list that grew or shrank without this
        being reconsidered is the thing to catch. */
-    got = rv_gfx_names(&n);
+    got = gty_gfx_names(&n);
     CHECK(n == (int)(sizeof WANT / sizeof WANT[0]));
     for (i = 0; i < n && i < (int)(sizeof WANT / sizeof WANT[0]); i++)
         CHECK(strcmp(got[i], WANT[i]) == 0);
@@ -11856,9 +11856,9 @@ static void test_gfx_shared(void)
     /* An unknown name is refused rather than defaulted, and no name at all
        gets a text backend -- the terminal has not been probed this early, so
        anything else is a gamble on the first frame. */
-    CHECK(rv_gfx_create("nosuch") == NULL);
+    CHECK(gty_gfx_create("nosuch") == NULL);
     {
-        rv_gfx *g = rv_gfx_create(NULL);
+        gty_gfx *g = gty_gfx_create(NULL);
 
         CHECK(g != NULL);
         if (g) {
@@ -11870,7 +11870,7 @@ static void test_gfx_shared(void)
     /* And the bracket, on every backend that emits an image. */
     memset(&b, 0, sizeof b);
     for (k = 0; k < (int)(sizeof PIXEL / sizeof PIXEL[0]); k++) {
-        rv_gfx *g = rv_gfx_create(PIXEL[k]);
+        gty_gfx *g = gty_gfx_create(PIXEL[k]);
         int     vw, vh;
         size_t  len;
 
@@ -11879,7 +11879,7 @@ static void test_gfx_shared(void)
         g->viewport(g, 8, 4, &vw, &vh);
         for (i = 0; i < (int)sizeof rgb; i++) rgb[i] = (uint8_t)(i * 7);
 
-        rv_buf_clear(&b);
+        gty_buf_clear(&b);
         g->draw(g, &b, rgb, 8, 8);
         len = b.len;
         CHECK(len > 12);
@@ -11894,25 +11894,25 @@ static void test_gfx_shared(void)
         }
         g->destroy(g);
     }
-    rv_buf_free(&b);
+    gty_buf_free(&b);
 }
 
 static void test_iterm_frame(void)
 {
     static const int SIZES[][2] = { {1, 1}, {17, 13}, {64, 37} };
-    rv_gfx  *g = rv_gfx_iterm_create();
-    rv_buf   b, want;
+    gty_gfx  *g = gty_gfx_iterm_create();
+    gty_buf   b, want;
     size_t   si;
 
-    rv_test_group("what the iterm backend hands a terminal");
+    gty_test_group("what the iterm backend hands a terminal");
 
     memset(&b, 0, sizeof b);
     memset(&want, 0, sizeof want);
 
     for (si = 0; si < sizeof SIZES / sizeof SIZES[0]; si++) {
         int      w = SIZES[si][0], h = SIZES[si][1];
-        uint8_t *src = rv_xmalloc((size_t)w * h * 3);
-        uint8_t *got = rv_xmalloc((size_t)w * h * 3 + 4096);
+        uint8_t *src = gty_xmalloc((size_t)w * h * 3);
+        uint8_t *got = gty_xmalloc((size_t)w * h * 3 + 4096);
         const char *s, *colon, *payload;
         size_t   declared = 0, plen;
         long     n;
@@ -11920,7 +11920,7 @@ static void test_iterm_frame(void)
 
         for (y = 0; y < h; y++)
             for (x = 0; x < w; x++) {
-                const rv_colormap *cm = rv_colormap_by_name("viridis");
+                const gty_colormap *cm = gty_colormap_by_name("viridis");
                 int      t = (x * 255) / (w > 1 ? w - 1 : 1);
                 uint8_t *q = src + ((size_t)y * w + x) * 3;
 
@@ -11934,9 +11934,9 @@ static void test_iterm_frame(void)
            asked before the frame is drawn, as the app does. */
         g->viewport(g, 40, 12, &vw, &vh);
 
-        rv_buf_clear(&b);
+        gty_buf_clear(&b);
         g->draw(g, &b, src, w, h);
-        rv_buf_append(&b, "", 1);
+        gty_buf_append(&b, "", 1);
 
         /* OSC 1337, and the fields the protocol needs.  Found rather than
            assumed at offset zero: the image is bracketed by cursor
@@ -11977,10 +11977,10 @@ static void test_iterm_frame(void)
            malformed -- base64 is defined in quanta of four characters and a
            strict reader is entitled to reject it -- and the only thing that
            sees it is the length itself. */
-        if (plen != rv_base64_len(declared))
+        if (plen != gty_base64_len(declared))
             printf("  %dx%d: %zu base64 chars, %zu bytes needs %zu\n",
-                   w, h, plen, declared, rv_base64_len(declared));
-        CHECK(plen == rv_base64_len(declared));
+                   w, h, plen, declared, gty_base64_len(declared));
+        CHECK(plen == gty_base64_len(declared));
         CHECK(plen % 4 == 0);
 
         n = b64_decode(payload, plen, got, (size_t)w * h * 3 + 4096);
@@ -11993,10 +11993,10 @@ static void test_iterm_frame(void)
         CHECK((size_t)n == declared);
 
         /* And it is the PNG of these pixels, not merely a PNG. */
-        rv_buf_clear(&want);
-        if (rv_png_encode_paletted(&want, src, w, h) != 0) {
-            rv_buf_clear(&want);
-            rv_png_encode(&want, src, w, h);
+        gty_buf_clear(&want);
+        if (gty_png_encode_paletted(&want, src, w, h) != 0) {
+            gty_buf_clear(&want);
+            gty_png_encode(&want, src, w, h);
         }
         CHECK((size_t)n == want.len);
         CHECK((size_t)n == want.len && memcmp(got, want.data, want.len) == 0);
@@ -12007,8 +12007,8 @@ static void test_iterm_frame(void)
     }
 
     g->destroy(g);
-    rv_buf_free(&b);
-    rv_buf_free(&want);
+    gty_buf_free(&b);
+    gty_buf_free(&want);
 }
 
 static void test_sixel_roundtrip(void)
@@ -12016,28 +12016,28 @@ static void test_sixel_roundtrip(void)
     static const int SIZES[][2] = {
         {1, 1}, {7, 1}, {1, 7}, {16, 6}, {17, 13}, {64, 37}, {31, 6}, {96, 96}
     };
-    rv_gfx *g = rv_gfx_sixel_create();
-    rv_buf b;
+    gty_gfx *g = gty_gfx_sixel_create();
+    gty_buf b;
 
     /* Named, which it was not.  Fifty checks were landing under whatever
        group ran before this one -- test_gfx_output's "graphics backends",
        which exercises the ansi backend and nothing else -- so a Sixel encoder
        fault reported a name that sends the reader to the wrong function. */
-    rv_test_group("a sixel frame decodes back to the pixels it was given");
+    gty_test_group("a sixel frame decodes back to the pixels it was given");
 
     memset(&b, 0, sizeof b);
 
     for (size_t si = 0; si < sizeof SIZES / sizeof SIZES[0]; si++) {
         int w = SIZES[si][0], h = SIZES[si][1];
-        uint8_t *src = rv_xmalloc((size_t)w * h * 3);
-        uint8_t *got = rv_xmalloc((size_t)w * h * 3);
+        uint8_t *src = gty_xmalloc((size_t)w * h * 3);
+        uint8_t *got = gty_xmalloc((size_t)w * h * 3);
         int worst = 0;
 
         /* Smooth-ish data from a colormap, which is what the viewer actually
            produces, plus a few flat regions to exercise the run encoding. */
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
-                const rv_colormap *cm = rv_colormap_by_name("viridis");
+                const gty_colormap *cm = gty_colormap_by_name("viridis");
                 int t = (x * 255) / (w > 1 ? w - 1 : 1);
                 uint8_t *p = src + ((size_t)y * w + x) * 3;
                 if (y % 5 == 0) t = 128;              /* a flat row */
@@ -12047,7 +12047,7 @@ static void test_sixel_roundtrip(void)
             }
         }
 
-        rv_buf_clear(&b);
+        gty_buf_clear(&b);
         g->draw(g, &b, src, w, h);
         CHECK(sixel_decode(b.data, got, w, h) == 0);
 
@@ -12082,8 +12082,8 @@ static void test_sixel_roundtrip(void)
        frame and a color count alone would pass noise. */
     {
         int w = 64, h = 24;
-        uint8_t *src = rv_xmalloc((size_t)w * h * 3);
-        uint8_t *got = rv_xmalloc((size_t)w * h * 3);
+        uint8_t *src = gty_xmalloc((size_t)w * h * 3);
+        uint8_t *got = gty_xmalloc((size_t)w * h * 3);
         int worst = 0, nsrc = 0, ngot = 0;
         static int seen_src[64 * 24], seen_got[64 * 24];
 
@@ -12100,7 +12100,7 @@ static void test_sixel_roundtrip(void)
                                 nsrc);
         CHECK(nsrc > 256);
 
-        rv_buf_clear(&b);
+        gty_buf_clear(&b);
         g->draw(g, &b, src, w, h);
         CHECK(sixel_decode(b.data, got, w, h) == 0);
 
@@ -12127,24 +12127,24 @@ static void test_sixel_roundtrip(void)
     }
 
     g->destroy(g);
-    rv_buf_free(&b);
+    gty_buf_free(&b);
 }
 
 /* The escape sequences are checked structurally: they are the one thing that
    cannot be verified without a terminal, so at least verify the framing. */
 static void test_gfx_output(void)
 {
-    rv_gfx *g;
-    rv_buf b;
+    gty_gfx *g;
+    gty_buf b;
     uint8_t rgb[4 * 3];
 
-    rv_test_group("graphics backends");
+    gty_test_group("graphics backends");
 
     memset(&b, 0, sizeof b);
     memset(rgb, 0x40, sizeof rgb);
 
     /* The half-block backend: two pixel rows per character cell. */
-    g = rv_gfx_ansi_create();
+    g = gty_gfx_ansi_create();
     {
         int w, h;
         g->viewport(g, 80, 24, &w, &h);
@@ -12153,7 +12153,7 @@ static void test_gfx_output(void)
     /* Its cell size is a property of the backend, not of the font, and the
        app must be told to leave it alone or mouse coordinates go wrong. */
     CHECK(g->fixed_cell && g->cell_w == 1 && g->cell_h == 2);
-    rv_buf_clear(&b);
+    gty_buf_clear(&b);
     {
         uint8_t px[2 * 2 * 3];
         memset(px, 0, sizeof px);
@@ -12177,7 +12177,7 @@ static void test_gfx_output(void)
        off the end.  A flat cell no longer risks it.  Measured over a real
        frame at 160x50 cells: 102.9 KB to 47.8 KB zoomed out, and the encode
        from 0.42 ms to 0.23. */
-    rv_buf_clear(&b);
+    gty_buf_clear(&b);
     {
         uint8_t px[2 * 2 * 3];
 
@@ -12191,7 +12191,7 @@ static void test_gfx_output(void)
     /* One flat cell beside one that is not: the flat one still takes a space
        and the other still takes the glyph, so the saving cannot come at the
        cost of drawing the wrong thing. */
-    rv_buf_clear(&b);
+    gty_buf_clear(&b);
     {
         uint8_t px[2 * 2 * 3];
 
@@ -12204,7 +12204,7 @@ static void test_gfx_output(void)
     }
     g->destroy(g);
 
-    rv_buf_free(&b);
+    gty_buf_free(&b);
 }
 
 /* ----------------------------------------------------------------- suite */
@@ -12219,18 +12219,18 @@ static void test_gfx_output(void)
 static void test_help(void)
 {
     int i, n, j, m;
-    const rv_cmd_doc    *cmds = rv_cmd_table(&n);
-    const rv_help_topic *tops = rv_help_table(&m);
-    rv_app a;
+    const gty_cmd_doc    *cmds = gty_cmd_table(&n);
+    const gty_help_topic *tops = gty_help_table(&m);
+    gty_app a;
 
-    rv_test_group("help and abbreviations");
+    gty_test_group("help and abbreviations");
 
     /* Every command's declared abbreviation resolves to it, and nothing
        shorter does.  This is the property that lets `least` be chosen by
        hand: adding a colliding command breaks the build, not a user. */
     for (i = 0; i < n; i++) {
         char buf[32];
-        const rv_cmd_doc *got;
+        const gty_cmd_doc *got;
         int len = (int)strlen(cmds[i].name);
 
         CHECK(cmds[i].least >= 1 && cmds[i].least <= len);
@@ -12238,7 +12238,7 @@ static void test_help(void)
         CHECK(cmds[i].args != NULL);
 
         snprintf(buf, sizeof buf, "%.*s", cmds[i].least, cmds[i].name);
-        got = rv_cmd_resolve(buf, NULL, NULL, 0);
+        got = gty_cmd_resolve(buf, NULL, NULL, 0);
         if (got != &cmds[i])
             printf("  %s: %s resolves to %s\n", cmds[i].name, buf,
                    got ? got->name : "nothing");
@@ -12246,7 +12246,7 @@ static void test_help(void)
 
         /* The full name always resolves to itself, even when it is a prefix
            of another command. */
-        CHECK(rv_cmd_resolve(cmds[i].name, NULL, NULL, 0) == &cmds[i]);
+        CHECK(gty_cmd_resolve(cmds[i].name, NULL, NULL, 0) == &cmds[i]);
 
         /* One character shorter must not land on a command that has not
            earned that prefix.  It may resolve to nothing -- the ambiguous
@@ -12255,7 +12255,7 @@ static void test_help(void)
            and hist asked for two. */
         if (cmds[i].least > 1) {
             snprintf(buf, sizeof buf, "%.*s", cmds[i].least - 1, cmds[i].name);
-            got = rv_cmd_resolve(buf, NULL, NULL, 0);
+            got = gty_cmd_resolve(buf, NULL, NULL, 0);
             if (got && got != &cmds[i] && got->least > cmds[i].least - 1)
                 printf("  %s: %s resolves to %s, which needs %d\n",
                        cmds[i].name, buf, got->name, got->least);
@@ -12285,8 +12285,8 @@ static void test_help(void)
         int k, nl = (int)(sizeof LETTERS / sizeof LETTERS[0]);
 
         for (k = 0; k < nl; k++) {
-            const rv_cmd_doc *got =
-                rv_cmd_resolve(LETTERS[k].typed, NULL, NULL, 0);
+            const gty_cmd_doc *got =
+                gty_cmd_resolve(LETTERS[k].typed, NULL, NULL, 0);
 
             if (!got || strcmp(got->name, LETTERS[k].means) != 0)
                 printf("  %s resolves to %s, wanted %s\n", LETTERS[k].typed,
@@ -12314,15 +12314,15 @@ static void test_help(void)
         int namb = 0;
         /* co is genuinely three commands, none of which claims two
            letters. */
-        CHECK(rv_cmd_resolve("co", amb, &namb, 8) == NULL);
+        CHECK(gty_cmd_resolve("co", amb, &namb, 8) == NULL);
         CHECK(namb == 3);
-        CHECK(rv_cmd_resolve("zz", amb, &namb, 8) == NULL);
+        CHECK(gty_cmd_resolve("zz", amb, &namb, 8) == NULL);
         CHECK(namb == 0);          /* short of nothing at all */
-        CHECK(strcmp(rv_cmd_resolve("ba", NULL, NULL, 0)->name, "bar") == 0);
-        CHECK(strcmp(rv_cmd_resolve("bar", NULL, NULL, 0)->name, "bar") == 0);
-        CHECK(strcmp(rv_cmd_resolve("ban", NULL, NULL, 0)->name, "band") == 0);
-        CHECK(rv_cmd_resolve("zz", NULL, NULL, 0) == NULL);
-        CHECK(rv_cmd_resolve("", NULL, NULL, 0) == NULL);
+        CHECK(strcmp(gty_cmd_resolve("ba", NULL, NULL, 0)->name, "bar") == 0);
+        CHECK(strcmp(gty_cmd_resolve("bar", NULL, NULL, 0)->name, "bar") == 0);
+        CHECK(strcmp(gty_cmd_resolve("ban", NULL, NULL, 0)->name, "band") == 0);
+        CHECK(gty_cmd_resolve("zz", NULL, NULL, 0) == NULL);
+        CHECK(gty_cmd_resolve("", NULL, NULL, 0) == NULL);
     }
 
     /* Ambiguous is said as ambiguous, in one sentence, in both places that
@@ -12338,9 +12338,9 @@ static void test_help(void)
         int         namb = 0;
         char        line[160];
 
-        CHECK(rv_help_resolve("ter", amb, &namb, 8) == NULL);
+        CHECK(gty_help_resolve("ter", amb, &namb, 8) == NULL);
         CHECK(namb == 2);
-        rv_help_ambiguity(line, (int)sizeof line, "ter", amb, namb);
+        gty_help_ambiguity(line, (int)sizeof line, "ter", amb, namb);
         CHECK(strcmp(line, "ter is ambiguous: ternary, terminal") == 0 ||
               strcmp(line, "ter is ambiguous: terminal, ternary") == 0);
         if (strncmp(line, "ter is ambiguous: ", 18) != 0)
@@ -12351,10 +12351,10 @@ static void test_help(void)
 
         /* A buffer too small for the list truncates rather than running
            over, and a buffer too small for anything writes nothing. */
-        rv_help_ambiguity(line, 12, "ter", amb, namb);
+        gty_help_ambiguity(line, 12, "ter", amb, namb);
         CHECK(strlen(line) < 12);
         line[0] = '!';
-        rv_help_ambiguity(line, 0, "ter", amb, namb);
+        gty_help_ambiguity(line, 0, "ter", amb, namb);
         CHECK(line[0] == '!');
     }
 
@@ -12364,11 +12364,11 @@ static void test_help(void)
         const char *amb[8];
 
         snprintf(buf, sizeof buf, "ba");
-        CHECK(rv_cmd_complete(buf, sizeof buf, amb, 8) == 2);
+        CHECK(gty_cmd_complete(buf, sizeof buf, amb, 8) == 2);
         CHECK(strcmp(buf, "ba") == 0);        /* bar and band diverge here */
 
         snprintf(buf, sizeof buf, "ban");
-        CHECK(rv_cmd_complete(buf, sizeof buf, amb, 8) == 1);
+        CHECK(gty_cmd_complete(buf, sizeof buf, amb, 8) == 1);
         CHECK(strcmp(buf, "band") == 0);
 
         /* swipe and swapxy diverge after sw, the way bar and band diverge
@@ -12378,47 +12378,47 @@ static void test_help(void)
            about the same text is the point of having two rules: Tab is for
            finding out what exists, Enter is for committing to one. */
         snprintf(buf, sizeof buf, "sw");
-        CHECK(rv_cmd_complete(buf, sizeof buf, amb, 8) == 2);
+        CHECK(gty_cmd_complete(buf, sizeof buf, amb, 8) == 2);
         CHECK(strcmp(buf, "sw") == 0);
 
         snprintf(buf, sizeof buf, "swi");
-        CHECK(rv_cmd_complete(buf, sizeof buf, amb, 8) == 1);
+        CHECK(gty_cmd_complete(buf, sizeof buf, amb, 8) == 1);
         CHECK(strcmp(buf, "swipe") == 0);
 
         snprintf(buf, sizeof buf, "swa");
-        CHECK(rv_cmd_complete(buf, sizeof buf, amb, 8) == 1);
+        CHECK(gty_cmd_complete(buf, sizeof buf, amb, 8) == 1);
         CHECK(strcmp(buf, "swapxy") == 0);
 
         snprintf(buf, sizeof buf, "zz");
-        CHECK(rv_cmd_complete(buf, sizeof buf, amb, 8) == 0);
+        CHECK(gty_cmd_complete(buf, sizeof buf, amb, 8) == 0);
     }
 
     /* Every topic renders, is reachable by its abbreviation, and says
        something. */
     for (i = 0; i < m; i++) {
         char buf[32];
-        rv_buf out;
+        gty_buf out;
 
         CHECK(tops[i].title && tops[i].title[0]);
         CHECK(tops[i].body && tops[i].body[0]);
         snprintf(buf, sizeof buf, "%.*s", tops[i].least, tops[i].name);
-        CHECK(rv_help_resolve(buf, NULL, NULL, 0) == &tops[i]);
+        CHECK(gty_help_resolve(buf, NULL, NULL, 0) == &tops[i]);
 
         memset(&out, 0, sizeof out);
-        rv_help_render(&tops[i], &out);
+        gty_help_render(&tops[i], &out);
         CHECK(out.len > 40);
         /* The generated tables were substituted, not printed literally. */
         CHECK(memmem_ascii(out.data, out.len, "@KEYS@") == 0);
         CHECK(memmem_ascii(out.data, out.len, "@COMMANDS@") == 0);
-        rv_buf_free(&out);
+        gty_buf_free(&out);
     }
 
     /* Every command appears in the commands topic, so a command cannot be
        added without showing up in the manual. */
     {
-        rv_buf out;
+        gty_buf out;
         memset(&out, 0, sizeof out);
-        rv_help_render_commands(&out);
+        gty_help_render_commands(&out);
         for (i = 0; i < n; i++) {
             char want[40];
             snprintf(want, sizeof want, ":%.*s", cmds[i].least, cmds[i].name);
@@ -12426,23 +12426,23 @@ static void test_help(void)
                 printf("  %s missing from the commands topic\n", cmds[i].name);
             CHECK(memmem_ascii(out.data, out.len, want) == 1);
         }
-        rv_buf_free(&out);
+        gty_buf_free(&out);
     }
 
     /* And it works through the real command line. */
     if (open_app(&a) != 0) return;
 
     keys(&a, ":h\r");
-    CHECK(a.panel == RV_PANEL_HELP);
+    CHECK(a.panel == GTY_PANEL_HELP);
     CHECK(a.help_lines > 5);
     CHECK(a.help_top == 0);
     keys(&a, "q");
-    CHECK(a.panel == RV_PANEL_NONE);
+    CHECK(a.panel == GTY_PANEL_NONE);
 
     /* A topic, by abbreviation.  This one is longer than the window, which
        is what makes the scrolling observable at all. */
     keys(&a, ":h mot\r");
-    CHECK(a.panel == RV_PANEL_HELP);
+    CHECK(a.panel == GTY_PANEL_HELP);
     CHECK(memmem_ascii(a.help.data, a.help.len, "Moving around") == 1);
     CHECK(a.help_lines > a.term.rows);
 
@@ -12451,7 +12451,7 @@ static void test_help(void)
        a reader lining up the line they are about to copy does not want the
        text moving under them until the cursor reaches the edge. */
     keys(&a, "j");                       /* moves rather than dismissing */
-    CHECK(a.panel == RV_PANEL_HELP);
+    CHECK(a.panel == GTY_PANEL_HELP);
     CHECK(a.help_cur == 1);
     CHECK(a.help_top == 0);              /* still at the top */
     keys(&a, "5j");
@@ -12488,12 +12488,12 @@ static void test_help(void)
        likewise."  help_yank_text is the half worth asserting here -- the
        clipboard itself is the platform's and can be held open by another
        program, so a test that went through it would fail for a reason that
-       is not about rv.
+       is not about geotty.
      *
        Lines are the wrapped ones, which is to say the ones on the screen: a
        yank of what was read has to be what was read. */
     {
-        rv_buf      y;
+        gty_buf      y;
         const char *l0, *l1;
         int         n0, n1;
 
@@ -12508,7 +12508,7 @@ static void test_help(void)
         CHECK(y.len == (size_t)n0 + 1);
         CHECK(memcmp(y.data, l0, (size_t)n0) == 0);
         CHECK(y.data[n0] == '\n');
-        rv_buf_free(&y);
+        gty_buf_free(&y);
 
         /* V then j: two whole lines, whatever the columns are. */
         keys(&a, "Vj");
@@ -12518,12 +12518,12 @@ static void test_help(void)
         CHECK(y.len == (size_t)n0 + (size_t)n1 + 2);
         CHECK(memcmp(y.data, l0, (size_t)n0) == 0);
         CHECK(memcmp((char *)y.data + n0 + 1, l1, (size_t)n1) == 0);
-        rv_buf_free(&y);
+        gty_buf_free(&y);
 
         /* v is charwise, and takes the character under the cursor too --
            what the highlight covers, not one short of it. */
         keys(&a, "q");                   /* the selection, not the panel */
-        CHECK(a.panel == RV_PANEL_HELP);
+        CHECK(a.panel == GTY_PANEL_HELP);
         CHECK(a.help_sel < 0);
         keys(&a, "gg");
         if (n0 >= 3) {
@@ -12533,7 +12533,7 @@ static void test_help(void)
             help_yank_text(&a, &y);
             CHECK(y.len == 3);
             CHECK(memcmp(y.data, l0, 3) == 0);
-            rv_buf_free(&y);
+            gty_buf_free(&y);
         }
         /* Backward selects the same span: the anchor is an end, not a
            start, which is what makes hjkl usable in either direction. */
@@ -12547,7 +12547,7 @@ static void test_help(void)
             help_yank_text(&a, &y);
             CHECK(y.len == 3);
             CHECK(memcmp(y.data, l0, 3) == 0);
-            rv_buf_free(&y);
+            gty_buf_free(&y);
         }
         keys(&a, "q");
         keys(&a, "gg");
@@ -12566,10 +12566,10 @@ static void test_help(void)
         CHECK(a.help_cur == 0);
 
         /* Y is yy: the whole line whatever the column.  Asserted through
-           the count rv reports, because that is the number a reader checks
+           the count geotty reports, because that is the number a reader checks
            against what they meant to copy.  Conditional on the clipboard
            having accepted it -- another program can hold it open, and that
-           is not a fact about rv. */
+           is not a fact about geotty. */
         keys(&a, "gg");
         keys(&a, "lll");
         a.status[0] = 0;
@@ -12599,7 +12599,7 @@ static void test_help(void)
             CHECK(found >= 0);
             if (found >= 0) {
                 const char *shorter;
-                rv_buf      yank;
+                gty_buf      yank;
                 char        go[16];
 
                 keys(&a, "gg");
@@ -12614,7 +12614,7 @@ static void test_help(void)
                 /* The last character of the shorter line, and only it. */
                 CHECK(yank.len == 1);
                 CHECK(yank.len == 1 && yank.data[0] == (uint8_t)shorter[lb - 1]);
-                rv_buf_free(&yank);
+                gty_buf_free(&yank);
                 keys(&a, "q");
             }
         }
@@ -12628,7 +12628,7 @@ static void test_help(void)
     keys(&a, "5j");
     CHECK(a.help_cur == 5);
     keys(&a, ":h keys\r");
-    CHECK(a.panel == RV_PANEL_HELP);
+    CHECK(a.panel == GTY_PANEL_HELP);
     CHECK(a.help_cur == 0);
     CHECK(a.help_top == 0);
     keys(&a, ":h motion\r");
@@ -12636,8 +12636,8 @@ static void test_help(void)
     /* Escape closes it too -- after the pause that tells a bare Escape from
        the start of a sequence. */
     keys(&a, "\x1b");
-    rv_app_idle(&a);
-    CHECK(a.panel == RV_PANEL_NONE);
+    gty_app_idle(&a);
+    CHECK(a.panel == GTY_PANEL_NONE);
 
     /*  is where most programs put the manual and is a search in vim, so it
        does not open the help here -- but it says where the help is, because a
@@ -12645,13 +12645,13 @@ static void test_help(void)
        somebody wondering whether the program heard them. */
     a.status[0] = 0;
     keys(&a, "?");
-    CHECK(a.panel == RV_PANEL_NONE);
+    CHECK(a.panel == GTY_PANEL_NONE);
     CHECK(strstr(a.status, ":h") != NULL);
 
     /* An unknown topic says so and leaves the panel closed. */
     a.status[0] = 0;
     keys(&a, ":h nosuchtopic\r");
-    CHECK(a.panel == RV_PANEL_NONE);
+    CHECK(a.panel == GTY_PANEL_NONE);
     CHECK(strstr(a.status, "no help") != NULL);
 
     /* A topic prefix that is short of two says which two. */
@@ -12680,7 +12680,7 @@ static void test_help(void)
     keys(&a, ":swi\t");
     CHECK(strcmp(a.cmdline, "swipe") == 0);
     keys(&a, "\x1b");
-    rv_app_idle(&a);
+    gty_app_idle(&a);
 
     /* And past the verb, the argument -- for every command whose argument
        comes from a list this program can enumerate, not only the five that
@@ -12698,7 +12698,7 @@ static void test_help(void)
 
     /* Through the abbreviation too, because the resolver decides which
        command it is and Tab must not have a second opinion. */
-    CHECK(rv_app_command(&a, "cmap gray") == 0);
+    CHECK(gty_app_command(&a, "cmap gray") == 0);
     keys(&a, ":c cet-r\t\r");
     CHECK(strcmp(a.cmap->name, "cet-r2") == 0);
 
@@ -12708,14 +12708,14 @@ static void test_help(void)
     CHECK(strstr(a.status, "coolwarm") != NULL);
     CHECK(strstr(a.status, "cet-r2") != NULL);
     keys(&a, "\x1b");
-    rv_app_idle(&a);
+    gty_app_idle(&a);
 
     /* Nothing matching says so, naming what kind of thing was wanted. */
     a.status[0] = 0;
     keys(&a, ":cmap zz\t");
     CHECK(strstr(a.status, "no colormap starts with zz") != NULL);
     keys(&a, "\x1b");
-    rv_app_idle(&a);
+    gty_app_idle(&a);
 
     /* A verb whose argument is a number is not a verb Tab can help with,
        and says that instead of going quiet -- and certainly instead of
@@ -12725,7 +12725,7 @@ static void test_help(void)
     CHECK(strstr(a.status, "no names for") != NULL);
     CHECK(strcmp(a.cmdline, "zoom 2") == 0);      /* and changed nothing */
     keys(&a, "\x1b");
-    rv_app_idle(&a);
+    gty_app_idle(&a);
 
     /* Topics, which is the other list a reader hunts through by prefix.
        Hidden topics are left out: they answer to their exact name on
@@ -12733,20 +12733,20 @@ static void test_help(void)
     keys(&a, ":h mot\t");
     CHECK(strcmp(a.cmdline, "h motion") == 0);
     keys(&a, "\r");
-    CHECK(a.panel == RV_PANEL_HELP);
+    CHECK(a.panel == GTY_PANEL_HELP);
     keys(&a, "q");
     a.status[0] = 0;
     keys(&a, ":h age\t");
     CHECK(strstr(a.status, "no topic starts with age") != NULL);
     keys(&a, "\x1b");
-    rv_app_idle(&a);
+    gty_app_idle(&a);
 
     /* And a settings word, to show the table is a table rather than a
        branch for the colormaps. */
     keys(&a, ":spread eq\t");
     CHECK(strcmp(a.cmdline, "spread equal") == 0);
     keys(&a, "\x1b");
-    rv_app_idle(&a);
+    gty_app_idle(&a);
 
     /* A single-band file says it has one band, not none.  This was zero
        until the log printed it out loud, and three call sites were quietly
@@ -12762,17 +12762,17 @@ static void test_help(void)
         CHECK(a.nmsg == before + 1);
 
         keys(&a, ":mes\r");
-        CHECK(a.panel == RV_PANEL_HELP);
+        CHECK(a.panel == GTY_PANEL_HELP);
         CHECK(memmem_ascii(a.help.data, a.help.len, "nosuchmap") == 1);
         CHECK(memmem_ascii(a.help.data, a.help.len, "Messages") == 1);
         keys(&a, "q");
-        CHECK(a.panel == RV_PANEL_NONE);
+        CHECK(a.panel == GTY_PANEL_NONE);
     }
 
     /* :stats reports the machinery rather than the data. */
     {
         keys(&a, ":st\r");
-        CHECK(a.panel == RV_PANEL_HELP);
+        CHECK(a.panel == GTY_PANEL_HELP);
         CHECK(memmem_ascii(a.help.data, a.help.len, "Diagnostics") == 1);
         CHECK(memmem_ascii(a.help.data, a.help.len, "terminal") == 1);
         CHECK(memmem_ascii(a.help.data, a.help.len, "tiles") == 1);
@@ -12781,7 +12781,7 @@ static void test_help(void)
         /* The open file is named, so a report says which one it was. */
         CHECK(memmem_ascii(a.help.data, a.help.len, a.raster->name) == 1);
         keys(&a, "q");
-        CHECK(a.panel == RV_PANEL_NONE);
+        CHECK(a.panel == GTY_PANEL_NONE);
     }
 
     /* The ring keeps the newest when it overflows, and never the oldest. */
@@ -12789,20 +12789,20 @@ static void test_help(void)
         int k;
         char cmd[64];
 
-        for (k = 0; k < RV_NMSG + 8; k++) {
+        for (k = 0; k < GTY_NMSG + 8; k++) {
             snprintf(cmd, sizeof cmd, ":cmap bogus%d\r", k);
             keys(&a, cmd);
         }
         keys(&a, ":mes\r");
         /* The last one written is present; one from well before the window
            is not. */
-        snprintf(cmd, sizeof cmd, "bogus%d", RV_NMSG + 7);
+        snprintf(cmd, sizeof cmd, "bogus%d", GTY_NMSG + 7);
         CHECK(memmem_ascii(a.help.data, a.help.len, cmd) == 1);
         CHECK(memmem_ascii(a.help.data, a.help.len, "bogus0\n") == 0);
         keys(&a, "q");
     }
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 
@@ -12814,11 +12814,11 @@ static void test_help(void)
  * stretch to the whole picture. */
 static void test_region(void)
 {
-    rv_app a;
+    gty_app a;
     double x0, y0, x1, y1, scale;
     double vmin_all, vmax_all, vmin_box, vmax_box;
 
-    rv_test_group("region mode");
+    gty_test_group("region mode");
     if (open_app(&a) != 0) return;
 
     keys(&a, "gg");
@@ -12827,9 +12827,9 @@ static void test_region(void)
     vmax_all = a.vmax;
 
     /* v starts a region where the readout is, with no area yet. */
-    CHECK(!RV_SELECTING(&a));
+    CHECK(!GTY_SELECTING(&a));
     keys(&a, "v");
-    CHECK(RV_SELECTING(&a));
+    CHECK(GTY_SELECTING(&a));
     CHECK_NEAR(a.anchor_x, a.cur_x, 1e-9);
     CHECK_NEAR(a.anchor_y, a.cur_y, 1e-9);
 
@@ -12899,10 +12899,10 @@ static void test_region(void)
     /* Panning and the colormap still work with a box up: the mode takes the
        keys it defines and leaves the rest alone. */
     {
-        const rv_colormap *before = a.cmap;
+        const gty_colormap *before = a.cmap;
         keys(&a, "c");
         CHECK(a.cmap != before);
-        CHECK(RV_SELECTING(&a));
+        CHECK(GTY_SELECTING(&a));
     }
 
     /* z zooms to the box and leaves the mode. */
@@ -12912,29 +12912,29 @@ static void test_region(void)
     y1 = a.anchor_y < a.cur_y ? a.cur_y : a.anchor_y;
     scale = a.view.scale;
     keys(&a, "z");
-    CHECK(!RV_SELECTING(&a));
+    CHECK(!GTY_SELECTING(&a));
     CHECK(a.view.scale < scale);              /* a corner box is smaller */
     CHECK_NEAR(a.view.cx, (x0 + x1) * 0.5, 1e-6);
     CHECK_NEAR(a.view.cy, (y0 + y1) * 0.5, 1e-6);
 
     /* v then Escape clears without acting. */
     keys(&a, "v");
-    CHECK(RV_SELECTING(&a));
+    CHECK(GTY_SELECTING(&a));
     keys(&a, "\x1b");
-    rv_app_idle(&a);
-    CHECK(!RV_SELECTING(&a));
+    gty_app_idle(&a);
+    CHECK(!GTY_SELECTING(&a));
 
     /* v then v clears too. */
     keys(&a, "v");
     keys(&a, "v");
-    CHECK(!RV_SELECTING(&a));
+    CHECK(!GTY_SELECTING(&a));
 
     /* A box with no area cannot be zoomed to, and says so. */
     keys(&a, "v");
     a.status[0] = 0;
     keys(&a, "z");
     CHECK(strstr(a.status, "no area") != NULL);
-    CHECK(RV_SELECTING(&a));
+    CHECK(GTY_SELECTING(&a));
     keys(&a, "v");
 
     /* The cursor cannot be driven off the raster. */
@@ -12950,7 +12950,7 @@ static void test_region(void)
     }
     keys(&a, "v");
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 
@@ -12958,36 +12958,36 @@ static void test_region(void)
  *
  * The photograph harness could not be made to hold still long enough to show
  * this reliably, and "the outline is in the framebuffer" is a thing a machine
- * can check better than an eye can: rv_app_render composes exactly the frame
+ * can check better than an eye can: gty_app_render composes exactly the frame
  * the screen and an exported PNG both get, so asserting on its pixels is the
  * same evidence a screenshot would be. */
 static void test_region_drawn(void)
 {
-    rv_app a;
+    gty_app a;
     size_t n;
     uint8_t *without;
     int      differing = 0, white = 0, i;
 
-    rv_test_group("region is drawn");
+    gty_test_group("region is drawn");
     if (open_app(&a) != 0) return;
 
-    rv_image_resize(&a.img, a.view.w, a.view.h);
+    gty_image_resize(&a.img, a.view.w, a.view.h);
     keys(&a, "gg");
     keys(&a, "x");                      /* readout on the center, not a mouse */
 
     n = (size_t)a.img.w * a.img.h * 3;
-    without = rv_xmalloc(n);
-    rv_app_render(&a);
+    without = gty_xmalloc(n);
+    gty_app_render(&a);
     memcpy(without, a.img.rgb, n);
 
     /* A box a quarter of the way across, well inside the raster. */
     keys(&a, "v");
-    CHECK(RV_SELECTING(&a));
+    CHECK(GTY_SELECTING(&a));
     keys(&a, "4l4j");
     CHECK(a.cur_x > a.anchor_x);
     CHECK(a.cur_y > a.anchor_y);
 
-    rv_app_render(&a);
+    gty_app_render(&a);
 
     for (i = 0; i < (int)n; i += 3) {
         if (memcmp(a.img.rgb + i, without + i, 3) != 0) differing++;
@@ -13008,40 +13008,40 @@ static void test_region_drawn(void)
 
     /* Clearing it puts the frame back exactly as it was. */
     keys(&a, "v");
-    CHECK(!RV_SELECTING(&a));
-    rv_app_render(&a);
+    CHECK(!GTY_SELECTING(&a));
+    gty_app_render(&a);
     CHECK(memcmp(a.img.rgb, without, n) == 0);
 
     free(without);
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 
 /* The distribution overlay. */
 static void test_histogram(void)
 {
-    rv_app a;
+    gty_app a;
     size_t n;
     uint8_t *without;
     int i, differing = 0, colored = 0;
 
-    rv_test_group("histogram");
+    gty_test_group("histogram");
     if (open_app(&a) != 0) return;
 
-    rv_image_resize(&a.img, a.view.w, a.view.h);
+    gty_image_resize(&a.img, a.view.w, a.view.h);
     keys(&a, "gg");
     keys(&a, "x");
     a.colorbar = 0;                    /* one overlay at a time */
 
     n = (size_t)a.img.w * a.img.h * 3;
-    without = rv_xmalloc(n);
-    rv_app_render(&a);
+    without = gty_xmalloc(n);
+    gty_app_render(&a);
     memcpy(without, a.img.rgb, n);
 
     CHECK(a.hist == 0);
     keys(&a, "d");
     CHECK(a.hist == 1);
-    rv_app_render(&a);
+    gty_app_render(&a);
 
     for (i = 0; i < (int)n; i += 3)
         if (memcmp(a.img.rgb + i, without + i, 3) != 0) differing++;
@@ -13070,22 +13070,22 @@ static void test_histogram(void)
     /* Toggling it off restores the frame exactly. */
     keys(&a, "d");
     CHECK(a.hist == 0);
-    rv_app_render(&a);
+    gty_app_render(&a);
     CHECK(memcmp(a.img.rgb, without, n) == 0);
 
     /* :hist is the same switch, and takes on and off. */
-    CHECK(rv_app_command(&a, "hist on") == 0);
+    CHECK(gty_app_command(&a, "hist on") == 0);
     CHECK(a.hist == 1);
-    CHECK(rv_app_command(&a, "hist off") == 0);
+    CHECK(gty_app_command(&a, "hist off") == 0);
     CHECK(a.hist == 0);
-    CHECK(rv_app_command(&a, "hi") == 0);          /* the abbreviation */
+    CHECK(gty_app_command(&a, "hi") == 0);          /* the abbreviation */
     CHECK(a.hist == 1);
-    CHECK(rv_app_command(&a, "hist sideways") == -1);
+    CHECK(gty_app_command(&a, "hist sideways") == -1);
 
     /* Bars carry colormap colors, not just gray: the overlay is meant to
        say which colors the picture is using. */
     keys(&a, "a");
-    rv_app_render(&a);
+    gty_app_render(&a);
     for (i = 0; i < (int)n; i += 3) {
         const uint8_t *p = a.img.rgb + i;
         if (p[0] != p[1] || p[1] != p[2]) colored++;
@@ -13107,20 +13107,20 @@ static void test_histogram(void)
         int      x, y, x0, y0, differ = 0;
         size_t   k = 0;
 
-        CHECK(rv_app_command(&a, "hist on") == 0);
+        CHECK(gty_app_command(&a, "hist on") == 0);
         keys(&a, "");                  /* no selection */
-        rv_app_render(&a);
+        gty_app_render(&a);
         x0 = a.img.w - a.img.w / 4;
         y0 = 0;
-        corner = rv_xmalloc((size_t)(a.img.w / 4) * (a.img.h / 4) * 3);
+        corner = gty_xmalloc((size_t)(a.img.w / 4) * (a.img.h / 4) * 3);
         for (y = y0; y < a.img.h / 4; y++)
             for (x = x0; x < a.img.w; x++, k += 3)
                 memcpy(corner + k, a.img.rgb + ((size_t)y * a.img.w + x) * 3, 3);
 
         keys(&a, "v");
         keys(&a, "5h5j");                  /* a box below and left of center */
-        CHECK(RV_SELECTING(&a));
-        rv_app_render(&a);
+        CHECK(GTY_SELECTING(&a));
+        gty_app_render(&a);
         k = 0;
         for (y = y0; y < a.img.h / 4; y++)
             for (x = x0; x < a.img.w; x++, k += 3)
@@ -13137,10 +13137,10 @@ static void test_histogram(void)
 
     /* A degenerate range must not draw anything or divide by zero. */
     a.vmin = a.vmax = 1.0;
-    rv_app_render(&a);
+    gty_app_render(&a);
 
     free(without);
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 
@@ -13151,11 +13151,11 @@ static void test_histogram(void)
  * commands really run and that a bad one is refused rather than ignored. */
 static void test_cmd_option(void)
 {
-    rv_app a;
-    rv_app_config cfg;
+    gty_app a;
+    gty_app_config cfg;
     char err[256] = {0};
 
-    rv_test_group("--cmd");
+    gty_test_group("--cmd");
 
     memset(&cfg, 0, sizeof cfg);
     cfg.path = TMPFILE;
@@ -13168,7 +13168,7 @@ static void test_cmd_option(void)
     cfg.cmds[cfg.ncmds++] = "cmap viridis";
     cfg.cmds[cfg.ncmds++] = "range 10 20";
 
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
         printf("  open failed: %s\n", err);
         CHECK(0);
         return;
@@ -13180,7 +13180,7 @@ static void test_cmd_option(void)
     CHECK_NEAR(a.vmax, 20.0, 1e-9);
     /* The status line is left clean: a startup option is not a message. */
     CHECK(a.status[0] == 0);
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     /* Abbreviations work here too -- it is the same parser. */
     memset(&cfg, 0, sizeof cfg);
@@ -13189,13 +13189,13 @@ static void test_cmd_option(void)
     cfg.cache_bytes = 1u << 20;
     cfg.workers = -1;
     cfg.cmds[cfg.ncmds++] = "cm magma";
-    CHECK(rv_app_open(&a, &cfg, err, sizeof err) == 0);
+    CHECK(gty_app_open(&a, &cfg, err, sizeof err) == 0);
     CHECK(strcmp(a.cmap->name, "magma") == 0);
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     /* The answer to a question asked with --cmd is not lost when the status
        line is cleared: every message is kept, and `--print messages` writes
-       them out.  That is the channel for `rv --cmd cell`, and it is what
+       them out.  That is the channel for `geotty --cmd cell`, and it is what
        makes the clean status line above safe. */
     memset(&cfg, 0, sizeof cfg);
     cfg.path = TMPFILE;
@@ -13203,17 +13203,17 @@ static void test_cmd_option(void)
     cfg.cache_bytes = 1u << 20;
     cfg.workers = -1;
     cfg.cmds[cfg.ncmds++] = "cell";
-    CHECK(rv_app_open(&a, &cfg, err, sizeof err) == 0);
+    CHECK(gty_app_open(&a, &cfg, err, sizeof err) == 0);
     CHECK(a.status[0] == 0);
     {
-        rv_buf msgs;
+        gty_buf msgs;
         memset(&msgs, 0, sizeof msgs);
-        CHECK(rv_app_print(&a, "messages", &msgs) == 0);
+        CHECK(gty_app_print(&a, "messages", &msgs) == 0);
         CHECK(msgs.len > 0);
         CHECK(memmem_ascii(msgs.data, msgs.len, "cell "));
-        rv_buf_free(&msgs);
+        gty_buf_free(&msgs);
     }
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     /* A command that fails stops the open and says which one, rather than
        rendering something that quietly is not what was asked for. */
@@ -13224,7 +13224,7 @@ static void test_cmd_option(void)
     cfg.workers = -1;
     cfg.cmds[cfg.ncmds++] = "cmap nosuchmap";
     err[0] = 0;
-    CHECK(rv_app_open(&a, &cfg, err, sizeof err) != 0);
+    CHECK(gty_app_open(&a, &cfg, err, sizeof err) != 0);
     CHECK(strstr(err, "cmap nosuchmap") != NULL);
 
     memset(&cfg, 0, sizeof cfg);
@@ -13234,7 +13234,7 @@ static void test_cmd_option(void)
     cfg.workers = -1;
     cfg.cmds[cfg.ncmds++] = "wibble";
     err[0] = 0;
-    CHECK(rv_app_open(&a, &cfg, err, sizeof err) != 0);
+    CHECK(gty_app_open(&a, &cfg, err, sizeof err) != 0);
     CHECK(strstr(err, "wibble") != NULL);
 }
 
@@ -13247,13 +13247,13 @@ static void test_cmd_option(void)
  * plausible. */
 static void test_diff(void)
 {
-    rv_app a;
-    rv_app_config cfg;
+    gty_app a;
+    gty_app_config cfg;
     char err[256] = {0};
     size_t n;
     int i, finite = 0;
 
-    rv_test_group("difference");
+    gty_test_group("difference");
 
     /* Same geotransform: the difference is then exactly zero everywhere the
        two overlap, which is the strongest assertion available. */
@@ -13267,16 +13267,16 @@ static void test_diff(void)
     cfg.cmap_name = "gray";
     cfg.cache_bytes = 1u << 20;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
         printf("  open failed: %s\n", err);
         CHECK(0);
         return;
     }
-    rv_image_resize(&a.img, a.view.w, a.view.h);
+    gty_image_resize(&a.img, a.view.w, a.view.h);
     keys(&a, "gg");
 
     CHECK(a.diff == 0);
-    CHECK(rv_app_command(&a, "diff on") == 0);
+    CHECK(gty_app_command(&a, "diff on") == 0);
     CHECK(a.diff == 1);
     /* A signed quantity gets a diverging ramp and a range straddling zero. */
     CHECK(strcmp(a.cmap->name, "coolwarm") == 0);
@@ -13284,7 +13284,7 @@ static void test_diff(void)
     CHECK(a.vmax > 0.0);
     CHECK_NEAR(a.vmin, -a.vmax, 1e-9);
 
-    rv_app_render(&a);
+    gty_app_render(&a);
     n = (size_t)a.img.w * a.img.h;
     CHECK(a.dbuf != NULL);
     for (i = 0; i < (int)n; i++) {
@@ -13296,25 +13296,25 @@ static void test_diff(void)
 
     /* Off restores the dataset's own colormap rather than leaving coolwarm
        behind, because the difference borrowed it rather than owning it. */
-    CHECK(rv_app_command(&a, "diff off") == 0);
+    CHECK(gty_app_command(&a, "diff off") == 0);
     CHECK(a.diff == 0);
     CHECK(strcmp(a.cmap->name, "gray") == 0);
 
     /* :diff and :swipe are alternatives; turning one on turns the other off,
        since both want the whole frame. */
-    CHECK(rv_app_command(&a, "diff on") == 0);
-    CHECK(rv_app_command(&a, "swipe on") == 0);
+    CHECK(gty_app_command(&a, "diff on") == 0);
+    CHECK(gty_app_command(&a, "swipe on") == 0);
     CHECK(a.diff == 0);
     CHECK(a.swipe == 1);
-    CHECK(rv_app_command(&a, "diff on") == 0);
+    CHECK(gty_app_command(&a, "diff on") == 0);
     CHECK(a.swipe == 0);
 
     /* The readout gives both sides and the difference. */
     a.probe_from_mouse = 0;
     a.status[0] = 0;
-    rv_app_render(&a);
+    gty_app_render(&a);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     /* Now a real difference: the second survey reads ten higher everywhere,
        written as a ramp with an offset origin so the same ground position
@@ -13328,9 +13328,9 @@ static void test_diff(void)
     cfg.cache_bytes = 1u << 20;
     cfg.workers = -1;
     cfg.diff = 1;
-    CHECK(rv_app_open(&a, &cfg, err, sizeof err) == 0);
+    CHECK(gty_app_open(&a, &cfg, err, sizeof err) == 0);
     CHECK(a.diff == 1);
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     /* A single dataset cannot be differenced, and says so rather than
        differencing itself. */
@@ -13339,18 +13339,18 @@ static void test_diff(void)
     cfg.gfx_name = "ansi";
     cfg.cache_bytes = 1u << 20;
     cfg.workers = -1;
-    CHECK(rv_app_open(&a, &cfg, err, sizeof err) == 0);
-    CHECK(rv_app_command(&a, "diff on") == -1);
+    CHECK(gty_app_open(&a, &cfg, err, sizeof err) == 0);
+    CHECK(gty_app_command(&a, "diff on") == -1);
     CHECK(a.diff == 0);
     CHECK(strstr(a.status, "two datasets") != NULL);
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     remove(TMPFILE2);
 }
 
 /* What the difference borrows it must give back -- through the event loop.
  *
- * test_diff above drives rv_app_command directly, and that is how the first
+ * test_diff above drives gty_app_command directly, and that is how the first
  * version of the borrow survived review: the clobber came from the snapshot
  * taken around every *event*, which called save_dataset while the borrowed
  * coolwarm was live and wrote it into the slot that :diff off restores.
@@ -13358,11 +13358,11 @@ static void test_diff(void)
  * hands take. */
 static void test_borrowed_state_survives_events(void)
 {
-    rv_app a;
-    rv_app_config cfg;
+    gty_app a;
+    gty_app_config cfg;
     char err[256] = {0};
 
-    rv_test_group("the difference gives back what it borrowed");
+    gty_test_group("the difference gives back what it borrowed");
 
     write_ramp(TMPFILE, 256, 256);
     write_ramp(TMPFILE2, 256, 256);
@@ -13374,8 +13374,8 @@ static void test_borrowed_state_survives_events(void)
     cfg.cmap_name = "gray";
     cfg.cache_bytes = 1u << 20;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
-    rv_image_resize(&a.img, a.view.w, a.view.h);
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    gty_image_resize(&a.img, a.view.w, a.view.h);
 
     /* The colormap chosen before, the events between, the restore after. */
     keys(&a, ":cmap viridis\r");
@@ -13406,12 +13406,12 @@ static void test_borrowed_state_survives_events(void)
     CHECK(strcmp(a.cmap->name, "coolwarm") == 0);
     keys(&a, ":diff off\r");
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE2);
 }
 
 /* The flags and the stacks across :open and :close. */
-#define SESSFILE "rv_test_session.rv"
+#define SESSFILE "gty_test_session.geotty"
 
 /* The session round trip, held as a fixed point: serialize, write, load,
  * serialize again, and the two texts must be identical bytes.  That one
@@ -13474,21 +13474,21 @@ static int coords_agree(const char *pa, const char *pb, const char *verb,
    swapped one turns the session into the fault it exists to prevent -- the
    picture comes back different from the one that was written -- and it looks
    identical in the swapped case, which is the only case a one-way test
-   covers.  Measured: written as `if (rv_raster_vector(d->raster))`, the
+   covers.  Measured: written as `if (gty_raster_vector(d->raster))`, the
    swapped half of this group stays green. */
 static void test_a_session_brings_a_swapped_survey_back(void)
 {
     static char   body[80000];
     static char   text[8192];
-    rv_app_config cfg;
-    rv_app        a, b;
+    gty_app_config cfg;
+    gty_app        a, b;
     char          err[256] = {0};
     FILE         *f;
     double        want_x, want_y;
     int64_t       want_w, want_h;
     int           swap;
 
-    rv_test_group("a session brings a survey back the way it was left");
+    gty_test_group("a session brings a survey back the way it was left");
 
     for (swap = 0; swap < 2; swap++) {
         char *q = body;
@@ -13514,16 +13514,16 @@ static void test_a_session_brings_a_swapped_survey_back(void)
         cfg.cols = 80;
         cfg.rows = 25;
         cfg.workers = -1;
-        if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+        if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
             CHECK(0); remove(TMPVEC); return;
         }
-        if (swap) CHECK(rv_app_command(&a, "swapxy") == 0);
+        if (swap) CHECK(gty_app_command(&a, "swapxy") == 0);
         want_x = a.raster->gt.a[0];
         want_y = a.raster->gt.a[3];
         want_w = a.raster->width;
         want_h = a.raster->height;
-        CHECK(rv_session_write(&a, SESSFILE, err, sizeof err) == 0);
-        rv_app_close(&a);
+        CHECK(gty_session_write(&a, SESSFILE, err, sizeof err) == 0);
+        gty_app_close(&a);
 
         {
             size_t n;
@@ -13558,20 +13558,20 @@ static void test_a_session_brings_a_swapped_survey_back(void)
         cfg.cols = 80;
         cfg.rows = 25;
         cfg.workers = -1;
-        CHECK(rv_session_parse(text, &cfg, err, sizeof err) == 0);
+        CHECK(gty_session_parse(text, &cfg, err, sizeof err) == 0);
         cfg.session_path = SESSFILE;
-        if (rv_app_open(&b, &cfg, err, sizeof err) != 0) {
+        if (gty_app_open(&b, &cfg, err, sizeof err) != 0) {
             printf("  reload failed: %s\n", err);
             CHECK(0); remove(SESSFILE); remove(TMPVEC); return;
         }
-        CHECK(rv_raster_vector(b.raster) != NULL);
-        if (rv_raster_vector(b.raster))
-            CHECK(rv_raster_vector(b.raster)->swapped == swap);
+        CHECK(gty_raster_vector(b.raster) != NULL);
+        if (gty_raster_vector(b.raster))
+            CHECK(gty_raster_vector(b.raster)->swapped == swap);
         CHECK(b.raster->gt.a[0] == want_x);
         CHECK(b.raster->gt.a[3] == want_y);
         CHECK(b.raster->width == want_w);
         CHECK(b.raster->height == want_h);
-        rv_app_close(&b);
+        gty_app_close(&b);
         remove(SESSFILE);
         remove(TMPVEC);
     }
@@ -13579,13 +13579,13 @@ static void test_a_session_brings_a_swapped_survey_back(void)
 
 static void test_session_keeps_the_equal_area_table(void)
 {
-    rv_app_config cfg;
-    rv_app        a, b, c;
+    gty_app_config cfg;
+    gty_app        a, b, c;
     char          err[256] = {0};
     static char   text[8192];
     int           i, ident = 1;
 
-    rv_test_group("a session reloads an equal-area table, not just the word");
+    gty_test_group("a session reloads an equal-area table, not just the word");
 
     write_ramp(TMPFILE, 256, 256);
 
@@ -13597,21 +13597,21 @@ static void test_session_keeps_the_equal_area_table(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
     draw_frame(&a);
 
     /* The order somebody types: stretch, spread, then move and re-range.
        That leaves a's own table measured against a range it no longer has,
        which is allowed -- equal-area stays until asked again -- and is
        exactly the state the file has to describe. */
-    CHECK(rv_app_command(&a, "auto 5 95") == 0);
-    CHECK(rv_app_command(&a, "spread equal") == 0);
-    CHECK(rv_app_command(&a, "zoom 2") == 0);
-    CHECK(rv_app_command(&a, "goto 101000 199000") == 0);
-    CHECK(rv_app_command(&a, "range 12 240") == 0);
+    CHECK(gty_app_command(&a, "auto 5 95") == 0);
+    CHECK(gty_app_command(&a, "spread equal") == 0);
+    CHECK(gty_app_command(&a, "zoom 2") == 0);
+    CHECK(gty_app_command(&a, "goto 101000 199000") == 0);
+    CHECK(gty_app_command(&a, "range 12 240") == 0);
     draw_frame(&a);
-    CHECK(rv_session_write(&a, SESSFILE, err, sizeof err) == 0);
-    rv_app_close(&a);
+    CHECK(gty_session_write(&a, SESSFILE, err, sizeof err) == 0);
+    gty_app_close(&a);
 
     {
         FILE  *f = fopen(SESSFILE, "rb");
@@ -13642,9 +13642,9 @@ static void test_session_keeps_the_equal_area_table(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    CHECK(rv_session_parse(text, &cfg, err, sizeof err) == 0);
+    CHECK(gty_session_parse(text, &cfg, err, sizeof err) == 0);
     cfg.session_path = SESSFILE;
-    if (rv_app_open(&b, &cfg, err, sizeof err) != 0) {
+    if (gty_app_open(&b, &cfg, err, sizeof err) != 0) {
         printf("  reload failed: %s\n", err);
         CHECK(0);
         remove(SESSFILE); remove(TMPFILE);
@@ -13662,38 +13662,38 @@ static void test_session_keeps_the_equal_area_table(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&c, &cfg, err, sizeof err) != 0) {
-        CHECK(0); rv_app_close(&b); remove(SESSFILE); remove(TMPFILE); return;
+    if (gty_app_open(&c, &cfg, err, sizeof err) != 0) {
+        CHECK(0); gty_app_close(&b); remove(SESSFILE); remove(TMPFILE); return;
     }
     draw_frame(&c);
-    CHECK(rv_app_command(&c, "auto 5 95") == 0);
-    CHECK(rv_app_command(&c, "zoom 2") == 0);
-    CHECK(rv_app_command(&c, "goto 101000 199000") == 0);
-    CHECK(rv_app_command(&c, "range 12 240") == 0);
+    CHECK(gty_app_command(&c, "auto 5 95") == 0);
+    CHECK(gty_app_command(&c, "zoom 2") == 0);
+    CHECK(gty_app_command(&c, "goto 101000 199000") == 0);
+    CHECK(gty_app_command(&c, "range 12 240") == 0);
     draw_frame(&c);
-    CHECK(rv_app_command(&c, "spread equal") == 0);
+    CHECK(gty_app_command(&c, "spread equal") == 0);
 
-    CHECK(memcmp(b.tf, c.tf, RV_CMAP_SIZE) == 0);
+    CHECK(memcmp(b.tf, c.tf, GTY_CMAP_SIZE) == 0);
 
-    for (i = 0; i < RV_CMAP_SIZE; i++)
+    for (i = 0; i < GTY_CMAP_SIZE; i++)
         if (b.tf[i] != (uint8_t)i) { ident = 0; break; }
     CHECK(!ident);
 
-    rv_app_close(&b);
-    rv_app_close(&c);
+    gty_app_close(&b);
+    gty_app_close(&c);
     remove(SESSFILE);
     remove(TMPFILE);
 }
 
 static void test_session_round_trip(void)
 {
-    rv_app a, b;
-    rv_app_config cfg;
+    gty_app a, b;
+    gty_app_config cfg;
     char   err[512] = {0};
-    rv_buf ta, tb;
+    gty_buf ta, tb;
     static char text[64 * 1024];
 
-    rv_test_group("a session reloads as the state it wrote");
+    gty_test_group("a session reloads as the state it wrote");
 
     write_ramp(TMPFILE, 256, 256);
     write_ramp(TMPFILE2, 256, 256);
@@ -13707,47 +13707,47 @@ static void test_session_round_trip(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
-    rv_image_resize(&a.img, a.view.w, a.view.h);
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    gty_image_resize(&a.img, a.view.w, a.view.h);
 
     /* One of nearly everything a session carries. */
-    CHECK(rv_app_command(&a, "cmap magma") == 0);
-    CHECK(rv_app_command(&a, "invert on") == 0);
-    CHECK(rv_app_command(&a, "spread log") == 0);
+    CHECK(gty_app_command(&a, "cmap magma") == 0);
+    CHECK(gty_app_command(&a, "invert on") == 0);
+    CHECK(gty_app_command(&a, "spread log") == 0);
     /* Before the range, so the range still decides the picture: :auto
        recomputes vmin and vmax as a side effect and the range line
        overrides them, which is exactly the order the serializer writes
        and the reason it is safe to write at all. */
-    CHECK(rv_app_command(&a, "auto 5 95") == 0);
+    CHECK(gty_app_command(&a, "auto 5 95") == 0);
     CHECK(a.clip_lo == 5.0 && a.clip_hi == 95.0);
-    CHECK(rv_app_command(&a, "range 3.25 91.5") == 0);
-    CHECK(rv_app_command(&a, "syntax radiometric") == 0);
-    CHECK(rv_app_command(&a, "contour 25") == 0);
-    CHECK(rv_app_command(&a, "contour base 5") == 0);
-    CHECK(rv_app_command(&a, "contour index 5") == 0);
-    CHECK(rv_app_command(&a, "grid spacing 32 16") == 0);
-    CHECK(rv_app_command(&a, "grid origin 8 4") == 0);
-    CHECK(rv_app_command(&a, "grid labels off") == 0);
+    CHECK(gty_app_command(&a, "range 3.25 91.5") == 0);
+    CHECK(gty_app_command(&a, "syntax radiometric") == 0);
+    CHECK(gty_app_command(&a, "contour 25") == 0);
+    CHECK(gty_app_command(&a, "contour base 5") == 0);
+    CHECK(gty_app_command(&a, "contour index 5") == 0);
+    CHECK(gty_app_command(&a, "grid spacing 32 16") == 0);
+    CHECK(gty_app_command(&a, "grid origin 8 4") == 0);
+    CHECK(gty_app_command(&a, "grid labels off") == 0);
     CHECK(a.grid_label == 0);          /* or the session writes no line */
-    CHECK(rv_app_command(&a, "frame origin 100 200") == 0);
-    CHECK(rv_app_command(&a, "frame rot 30") == 0);
-    CHECK(rv_app_command(&a, "hillshade gray") == 0);
-    CHECK(rv_app_command(&a, "hillshade az 60") == 0);
-    CHECK(rv_app_command(&a, "bar off") == 0);
-    CHECK(rv_app_command(&a, "hist on") == 0);
+    CHECK(gty_app_command(&a, "frame origin 100 200") == 0);
+    CHECK(gty_app_command(&a, "frame rot 30") == 0);
+    CHECK(gty_app_command(&a, "hillshade gray") == 0);
+    CHECK(gty_app_command(&a, "hillshade az 60") == 0);
+    CHECK(gty_app_command(&a, "bar off") == 0);
+    CHECK(gty_app_command(&a, "hist on") == 0);
     keys(&a, "3=5j2lma''");                 /* a mark, away from center */
     keys(&a, "4l2k");                       /* and a final view of its own */
     /* And a selection, which this list could not carry until :region took
        coordinates -- the reason CLAUDE.md gave for the selection not being
        in a session was that there was no command for the file to write. */
-    CHECK(rv_app_command(&a, "region 100603.7 199396.3 101397.1 198803.9") == 0);
+    CHECK(gty_app_command(&a, "region 100603.7 199396.3 101397.1 198803.9") == 0);
 
     memset(&ta, 0, sizeof ta);
-    rv_session_text(&a, &ta);
-    CHECK(rv_session_write(&a, SESSFILE, err, sizeof err) == 0);
+    gty_session_text(&a, &ta);
+    CHECK(gty_session_write(&a, SESSFILE, err, sizeof err) == 0);
     /* Written is the baseline: nothing has changed since, so :q is free. */
-    CHECK(!rv_session_dirty(&a));
-    rv_app_close(&a);
+    CHECK(!gty_session_dirty(&a));
+    gty_app_close(&a);
 
     /* Load it the way main.c does. */
     {
@@ -13755,12 +13755,12 @@ static void test_session_round_trip(void)
         size_t n;
 
         CHECK(f != NULL);
-        if (!f) { rv_buf_free(&ta); remove(SESSFILE); return; }
+        if (!f) { gty_buf_free(&ta); remove(SESSFILE); return; }
         n = fread(text, 1, sizeof text - 1, f);
         fclose(f);
         text[n] = 0;
     }
-    CHECK(rv_session_looks_like(text, strlen(text)));
+    CHECK(gty_session_looks_like(text, strlen(text)));
 
     /* The same file with the three bytes an editor may put in front of it.
      *
@@ -13773,14 +13773,14 @@ static void test_session_round_trip(void)
 
        Both halves are asserted, because fixing only the first is a trap:
        the file would then be recognized and fail on its own first line,
-       dispatched as a command called "\xef\xbb\xbf# rv session". */
+       dispatched as a command called "\xef\xbb\xbf# geotty session". */
     {
         static char marked[64 * 1024];
-        rv_app_config bcfg;
+        gty_app_config bcfg;
         char          berr[512] = {0};
 
         snprintf(marked, sizeof marked, "\xef\xbb\xbf" "%s", text);
-        CHECK(rv_session_looks_like(marked, strlen(marked)));
+        CHECK(gty_session_looks_like(marked, strlen(marked)));
 
         memset(&bcfg, 0, sizeof bcfg);
         bcfg.gfx_name = "ansi";
@@ -13788,27 +13788,27 @@ static void test_session_round_trip(void)
         bcfg.cols = 80;
         bcfg.rows = 25;
         bcfg.workers = -1;
-        if (rv_session_parse(marked, &bcfg, berr, sizeof berr) != 0)
+        if (gty_session_parse(marked, &bcfg, berr, sizeof berr) != 0)
             printf("  with a mark: %s\n", berr);
-        CHECK(rv_session_parse(marked, &bcfg, berr, sizeof berr) == 0);
+        CHECK(gty_session_parse(marked, &bcfg, berr, sizeof berr) == 0);
         CHECK(bcfg.npaths == 2);
 
         /* Opened, not merely parsed -- and that distinction is the whole
-           test.  rv_session_parse collects the lines and runs none of
+           test.  gty_session_parse collects the lines and runs none of
            them, so a first line still wearing the mark is stored happily
            as a command and only fails later, when apply_options hands it
            to the dispatcher and gets "unknown command" back.  A first
            version of this checked the parse alone and passed with the
            second half of the fix deleted. */
         {
-            rv_app marked_app;
+            gty_app marked_app;
 
-            if (rv_app_open(&marked_app, &bcfg, berr, sizeof berr) != 0) {
+            if (gty_app_open(&marked_app, &bcfg, berr, sizeof berr) != 0) {
                 printf("  opening a marked session: %s\n", berr);
                 CHECK(0);
             } else {
                 CHECK(marked_app.nds == 2);
-                rv_app_close(&marked_app);
+                gty_app_close(&marked_app);
             }
         }
     }
@@ -13819,13 +13819,13 @@ static void test_session_round_trip(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    CHECK(rv_session_parse(text, &cfg, err, sizeof err) == 0);
+    CHECK(gty_session_parse(text, &cfg, err, sizeof err) == 0);
     CHECK(cfg.npaths == 2);
     cfg.session_path = SESSFILE;
-    if (rv_app_open(&b, &cfg, err, sizeof err) != 0) {
+    if (gty_app_open(&b, &cfg, err, sizeof err) != 0) {
         printf("  reload failed: %s\n", err);
         CHECK(0);
-        rv_buf_free(&ta);
+        gty_buf_free(&ta);
         remove(SESSFILE);
         return;
     }
@@ -13838,7 +13838,7 @@ static void test_session_round_trip(void)
     CHECK(b.clip_lo == 5.0 && b.clip_hi == 95.0);
 
     memset(&tb, 0, sizeof tb);
-    rv_session_text(&b, &tb);
+    gty_session_text(&b, &tb);
     /* Line by line: identical bytes, except for the lines that carry world
        coordinates.  Those have been through the geotransform and its
        inverse once more than the ones they were written from, and
@@ -13887,27 +13887,27 @@ static void test_session_round_trip(void)
     }
 
     /* Freshly loaded is clean; the first change is not. */
-    CHECK(!rv_session_dirty(&b));
+    CHECK(!gty_session_dirty(&b));
     keys(&b, "j");
-    CHECK(rv_session_dirty(&b));
+    CHECK(gty_session_dirty(&b));
 
     /* A line that fails stops the load and names itself.  A session that
        half-applies would look like the state it claims to be and not be
        it, which is worse than not opening. */
     {
-        rv_app_config bad;
-        rv_app        c;
+        gty_app_config bad;
+        gty_app        c;
         static char   badtext[256];
 
         snprintf(badtext, sizeof badtext,
-                 "# rv session\nopen %s\nnosuchcommand 7\n", TMPFILE);
+                 "# geotty session\nopen %s\nnosuchcommand 7\n", TMPFILE);
         memset(&bad, 0, sizeof bad);
         bad.gfx_name = "ansi";
         bad.cache_bytes = 1u << 20;
         bad.workers = -1;
-        CHECK(rv_session_parse(badtext, &bad, err, sizeof err) == 0);
+        CHECK(gty_session_parse(badtext, &bad, err, sizeof err) == 0);
         err[0] = 0;
-        CHECK(rv_app_open(&c, &bad, err, sizeof err) != 0);
+        CHECK(gty_app_open(&c, &bad, err, sizeof err) != 0);
         CHECK(strstr(err, "session line") != NULL);
         CHECK(strstr(err, "nosuchcommand") != NULL);
     }
@@ -13919,9 +13919,9 @@ static void test_session_round_trip(void)
         CHECK(b.view.cx != cx);
     }
 
-    rv_buf_free(&ta);
-    rv_buf_free(&tb);
-    rv_app_close(&b);
+    gty_buf_free(&ta);
+    gty_buf_free(&tb);
+    gty_app_close(&b);
     remove(SESSFILE);
     remove(TMPFILE2);
 }
@@ -13931,27 +13931,27 @@ static void test_session_round_trip(void)
 static void write_ramp_crs(const char *path, int64_t w, int64_t h,
                            const char *crs)
 {
-    rv_rvr_spec spec;
-    rv_rvr_writer *wr;
+    gty_native_spec spec;
+    gty_native_writer *wr;
     char err[256] = {0};
-    double *row = rv_xmalloc((size_t)w * sizeof *row);
+    double *row = gty_xmalloc((size_t)w * sizeof *row);
 
     memset(&spec, 0, sizeof spec);
     spec.width = w;
     spec.height = h;
-    spec.dt = RV_DT_F32;
+    spec.dt = GTY_DT_F32;
     spec.tile_w = spec.tile_h = 32;
     spec.crs = crs;
     spec.gt.a[0] = 100000; spec.gt.a[1] = 50;  spec.gt.a[2] = 0;
     spec.gt.a[3] = 200000; spec.gt.a[4] = 0;   spec.gt.a[5] = -50;
 
-    wr = rv_rvr_create(path, &spec, err, sizeof err);
+    wr = gty_native_create(path, &spec, err, sizeof err);
     if (!wr) { printf("  setup failed: %s\n", err); free(row); return; }
     for (int64_t y = 0; y < h; y++) {
         for (int64_t x = 0; x < w; x++) row[x] = (double)(x + y);
-        rv_rvr_write_row(wr, row);
+        gty_native_write_row(wr, row);
     }
-    rv_rvr_finish(wr, err, sizeof err);
+    gty_native_finish(wr, err, sizeof err);
     free(row);
 }
 
@@ -13962,12 +13962,12 @@ static void write_ramp_crs(const char *path, int64_t w, int64_t h,
  * allowance -- and nothing done in one buffer may appear in another's. */
 static void test_buffers(void)
 {
-    rv_app a;
-    rv_app_config cfg;
+    gty_app a;
+    gty_app_config cfg;
     char   err[512] = {0};
-    rv_buf f1, f2, now;
+    gty_buf f1, f2, now;
 
-    rv_test_group("buffers");
+    gty_test_group("buffers");
 
     write_ramp(TMPFILE, 128, 128);
     write_ramp(TMPFILE2, 96, 96);
@@ -13981,29 +13981,29 @@ static void test_buffers(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
-    rv_image_resize(&a.img, a.view.w, a.view.h);
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    gty_image_resize(&a.img, a.view.w, a.view.h);
 
     /* One buffer: report, refuse, and say what would open another. */
     CHECK(a.nbufs == 1 && a.curbuf == 0);
-    CHECK(rv_app_command(&a, "buffer") == 0);
+    CHECK(gty_app_command(&a, "buffer") == 0);
     CHECK(strstr(a.status, "buffer 1/1") != NULL);
-    CHECK(rv_app_command(&a, "buffer 2") == -1);
-    CHECK(rv_app_command(&a, "buffer next") == -1);
+    CHECK(gty_app_command(&a, "buffer 2") == -1);
+    CHECK(gty_app_command(&a, "buffer next") == -1);
     a.status[0] = 0;
     keys(&a, "B");
     CHECK(strstr(a.status, "no alternate") != NULL);
 
     /* Arrange buffer 1 distinctively and fingerprint it. */
-    CHECK(rv_app_command(&a, "contour 7") == 0);
-    CHECK(rv_app_command(&a, "cmap magma") == 0);
+    CHECK(gty_app_command(&a, "contour 7") == 0);
+    CHECK(gty_app_command(&a, "cmap magma") == 0);
     keys(&a, "ma");
     memset(&f1, 0, sizeof f1);
-    rv_session_text(&a, &f1);
+    gty_session_text(&a, &f1);
 
-    /* A second buffer arrives clean -- rv's own defaults, not buffer 1's
+    /* A second buffer arrives clean -- geotty's own defaults, not buffer 1's
        magma and not the --cmap the program started under. */
-    CHECK(rv_app_command(&a, "edit " TMPFILE2) == 0);
+    CHECK(gty_app_command(&a, "edit " TMPFILE2) == 0);
     CHECK(a.nbufs == 2 && a.curbuf == 1);
     CHECK(a.contour == 0);
     CHECK(strcmp(a.cmap->name, "viridis") == 0);
@@ -14012,10 +14012,10 @@ static void test_buffers(void)
     CHECK(strstr(a.status, "not set") != NULL);
 
     /* Arrange it differently, fingerprint, and flip on B. */
-    CHECK(rv_app_command(&a, "grid 640") == 0);
-    CHECK(rv_app_command(&a, "invert on") == 0);
+    CHECK(gty_app_command(&a, "grid 640") == 0);
+    CHECK(gty_app_command(&a, "invert on") == 0);
     memset(&f2, 0, sizeof f2);
-    rv_session_text(&a, &f2);
+    gty_session_text(&a, &f2);
     keys(&a, "B");
     CHECK(a.curbuf == 0);
 
@@ -14023,9 +14023,9 @@ static void test_buffers(void)
        against the alternate named a shortcut nobody could type -- a mark in
        a list, documented, pointing at nothing.  Both spellings, because the
        topic teaches the list and the list teaches the mark. */
-    CHECK(rv_app_command(&a, "bu#") == 0);
+    CHECK(gty_app_command(&a, "bu#") == 0);
     CHECK(a.curbuf == 1);
-    CHECK(rv_app_command(&a, "buffer #") == 0);
+    CHECK(gty_app_command(&a, "buffer #") == 0);
     CHECK(a.curbuf == 0);
 
     /* The alternate dataset belongs to the buffer it is in.
@@ -14039,51 +14039,51 @@ static void test_buffers(void)
     {
         int here;
 
-        CHECK(rv_app_command(&a, "open " TMPFILE2) == 0);
+        CHECK(gty_app_command(&a, "open " TMPFILE2) == 0);
         CHECK(a.nds == 2 && a.cur == 1);
-        CHECK(rv_app_command(&a, "ds 1") == 0);
+        CHECK(gty_app_command(&a, "ds 1") == 0);
         CHECK(a.altds == 1);
         here = a.cur;
-        CHECK(rv_app_command(&a, "buffer 2") == 0);
+        CHECK(gty_app_command(&a, "buffer 2") == 0);
         CHECK(a.altds == a.cur);          /* buffer 2 has one dataset */
-        CHECK(rv_app_command(&a, "buffer 1") == 0);
+        CHECK(gty_app_command(&a, "buffer 1") == 0);
         CHECK(a.cur == here);
         CHECK(a.altds == 1);              /* and it came back with it */
-        CHECK(rv_app_command(&a, "ds#") == 0);
+        CHECK(gty_app_command(&a, "ds#") == 0);
         CHECK(a.cur == 1);
-        CHECK(rv_app_command(&a, "close") == 0);
+        CHECK(gty_app_command(&a, "close") == 0);
     }
 
 
     /* Buffer 1 came back byte-identical, mark and all. */
     memset(&now, 0, sizeof now);
-    rv_session_text(&a, &now);
+    gty_session_text(&a, &now);
     CHECK(now.len == f1.len && memcmp(now.data, f1.data, now.len) == 0);
-    rv_buf_free(&now);
+    gty_buf_free(&now);
     a.status[0] = 0;
     keys(&a, "'a");
     CHECK(strstr(a.status, "not set") == NULL);
 
     /* And so did buffer 2, through :bu N. */
-    CHECK(rv_app_command(&a, "buffer 2") == 0);
+    CHECK(gty_app_command(&a, "buffer 2") == 0);
     memset(&now, 0, sizeof now);
-    rv_session_text(&a, &now);
+    gty_session_text(&a, &now);
     CHECK(now.len == f2.len && memcmp(now.data, f2.data, now.len) == 0);
-    rv_buf_free(&now);
+    gty_buf_free(&now);
 
     /* One system per buffer: a different CRS is refused into this one and
        welcomed into its own, whose system it then fixes. */
-    CHECK(rv_app_command(&a, "open " TMPFILE3) == -1);
+    CHECK(gty_app_command(&a, "open " TMPFILE3) == -1);
     CHECK(strstr(a.status, "one system") != NULL ||
           strstr(a.status, ":e") != NULL);
     CHECK(a.nds == 1);
-    CHECK(rv_app_command(&a, "edit " TMPFILE3) == 0);
+    CHECK(gty_app_command(&a, "edit " TMPFILE3) == 0);
     CHECK(a.nbufs == 3 && strcmp(a.crs, "EPSG:32750") == 0);
     /* The rule survives a round trip: park, return, and the buffer still
        knows its system well enough to refuse. */
-    CHECK(rv_app_command(&a, "buffer 1") == 0);
-    CHECK(rv_app_command(&a, "buffer 3") == 0);
-    CHECK(rv_app_command(&a, "open " TMPFILE) == -1);
+    CHECK(gty_app_command(&a, "buffer 1") == 0);
+    CHECK(gty_app_command(&a, "buffer 3") == 0);
+    CHECK(gty_app_command(&a, "open " TMPFILE) == -1);
 
     /* The list is a panel, and says which is which -- which is the whole
        reason to open it, and was the one thing it did not do.  Every
@@ -14092,9 +14092,9 @@ static void test_buffers(void)
        which system to tell a magnetic grid from a shapefile.  The comment
        here claimed "says which is which" while the check below it asked
        only whether a panel had opened. */
-    CHECK(rv_app_command(&a, "ls") == 0);
-    CHECK(a.panel == RV_PANEL_HELP);
-    CHECK(a.help_kind == RV_HELP_BUFFERS);
+    CHECK(gty_app_command(&a, "ls") == 0);
+    CHECK(a.panel == GTY_PANEL_HELP);
+    CHECK(a.help_kind == GTY_HELP_BUFFERS);
     CHECK(memmem_ascii(a.help.data, a.help.len, TMPFILE3));
     CHECK(memmem_ascii(a.help.data, a.help.len, TMPFILE2));
     CHECK(!memmem_ascii(a.help.data, a.help.len, "[no session]"));
@@ -14116,11 +14116,11 @@ static void test_buffers(void)
                                              "marks" };
         size_t k;
 
-        CHECK(rv_app_command(&a, "mark z") == 0);
+        CHECK(gty_app_command(&a, "mark z") == 0);
         for (k = 0; k < sizeof LISTS / sizeof LISTS[0]; k++) {
             a.status[0] = 0;
-            CHECK(rv_app_command(&a, LISTS[k]) == 0);
-            CHECK(a.panel == RV_PANEL_HELP);
+            CHECK(gty_app_command(&a, LISTS[k]) == 0);
+            CHECK(a.panel == GTY_PANEL_HELP);
             if (!memmem_ascii(a.help.data, a.help.len, "(:h "))
                 printf("  the %s panel names no topic to read\n", LISTS[k]);
             CHECK(memmem_ascii(a.help.data, a.help.len, "(:h "));
@@ -14129,16 +14129,16 @@ static void test_buffers(void)
     }
 
     /* :e of a session already open in a buffer switches, not duplicates. */
-    CHECK(rv_app_command(&a, "buffer 1") == 0);
-    CHECK(rv_app_command(&a, "w " SESSFILE) == 0);
-    CHECK(rv_app_command(&a, "buffer 2") == 0);
-    CHECK(rv_app_command(&a, "edit " SESSFILE) == 0);
+    CHECK(gty_app_command(&a, "buffer 1") == 0);
+    CHECK(gty_app_command(&a, "w " SESSFILE) == 0);
+    CHECK(gty_app_command(&a, "buffer 2") == 0);
+    CHECK(gty_app_command(&a, "edit " SESSFILE) == 0);
     CHECK(a.nbufs == 3);
     CHECK(a.curbuf == 0);
 
     /* And a written session wins over the dataset name: that is the name
        the user chose and the name :w goes back to. */
-    CHECK(rv_app_command(&a, "ls") == 0);
+    CHECK(gty_app_command(&a, "ls") == 0);
     CHECK(memmem_ascii(a.help.data, a.help.len, SESSFILE));
     keys(&a, "q");
 
@@ -14154,15 +14154,15 @@ static void test_buffers(void)
 
     /* :bd guards its own session the same way, and the last buffer is the
        program's to close, not this command's. */
-    CHECK(rv_app_command(&a, "buffer 2") == 0);
+    CHECK(gty_app_command(&a, "buffer 2") == 0);
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "bdelete") == -1);
+    CHECK(gty_app_command(&a, "bdelete") == -1);
     CHECK(strstr(a.status, ":bd!") != NULL);
-    CHECK(rv_app_command(&a, "bd!") == 0);
+    CHECK(gty_app_command(&a, "bd!") == 0);
     CHECK(a.nbufs <= 3);
-    CHECK(rv_app_command(&a, "bdelete!") == 0);
+    CHECK(gty_app_command(&a, "bdelete!") == 0);
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "bdelete!") == -1);
+    CHECK(gty_app_command(&a, "bdelete!") == -1);
     CHECK(strstr(a.status, ":q") != NULL);
 
     /* A session line cannot open buffers: the replay it would clobber is
@@ -14172,14 +14172,14 @@ static void test_buffers(void)
         char  werr[512] = {0};
 
         CHECK(f != NULL);
-        if (f) { fputs("edit nowhere.rv\n", f); fclose(f); }
-        CHECK(rv_buffer_open(&a, SESSFILE, werr, sizeof werr) != 0);
+        if (f) { fputs("edit nowhere.geotty\n", f); fclose(f); }
+        CHECK(gty_buffer_open(&a, SESSFILE, werr, sizeof werr) != 0);
         CHECK(strstr(werr, "session line") != NULL);
     }
 
-    rv_buf_free(&f1);
-    rv_buf_free(&f2);
-    rv_app_close(&a);
+    gty_buf_free(&f1);
+    gty_buf_free(&f2);
+    gty_app_close(&a);
     remove(SESSFILE);
     remove(TMPFILE2);
     remove(TMPFILE3);
@@ -14198,18 +14198,18 @@ static void test_buffers(void)
  * apart, and nothing did that. */
 static void test_buffer_limit(void)
 {
-    rv_app a;
-    rv_app_config cfg;
+    gty_app a;
+    gty_app_config cfg;
     char   err[512] = {0};
-    char   name[RV_MAX_BUFFERS][32];
+    char   name[GTY_MAX_BUFFERS][32];
     int    i;
 
-    rv_test_group("a hole in the buffer list is a free slot");
+    gty_test_group("a hole in the buffer list is a free slot");
 
-    for (i = 0; i < RV_MAX_BUFFERS + 1; i++) {
-        if (i < RV_MAX_BUFFERS) snprintf(name[i], sizeof name[i],
-                                         "rv_bl%d.rvr", i);
-        write_ramp(i < RV_MAX_BUFFERS ? name[i] : "rv_bl_extra.rvr", 32, 32);
+    for (i = 0; i < GTY_MAX_BUFFERS + 1; i++) {
+        if (i < GTY_MAX_BUFFERS) snprintf(name[i], sizeof name[i],
+                                         "gty_bl%d.gty", i);
+        write_ramp(i < GTY_MAX_BUFFERS ? name[i] : "gty_bl_extra.gty", 32, 32);
     }
 
     memset(&cfg, 0, sizeof cfg);
@@ -14219,40 +14219,40 @@ static void test_buffer_limit(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
-    rv_image_resize(&a.img, a.view.w, a.view.h);
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    gty_image_resize(&a.img, a.view.w, a.view.h);
 
-    for (i = 1; i < RV_MAX_BUFFERS; i++) {
+    for (i = 1; i < GTY_MAX_BUFFERS; i++) {
         char cmd[64];
         snprintf(cmd, sizeof cmd, "edit %s", name[i]);
-        CHECK(rv_app_command(&a, cmd) == 0);
+        CHECK(gty_app_command(&a, cmd) == 0);
     }
-    CHECK(a.nbufs == RV_MAX_BUFFERS);
+    CHECK(a.nbufs == GTY_MAX_BUFFERS);
 
     /* Full: refused, and the count in the message is the real one. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "edit rv_bl_extra.rvr") == -1);
+    CHECK(gty_app_command(&a, "edit gty_bl_extra.gty") == -1);
     CHECK(strstr(a.status, "8 buffers are open") != NULL);
 
     /* Close one in the middle.  nbufs does not move -- only a trailing run
        of unused slots trims it -- so this is where the two measures part. */
-    CHECK(rv_app_command(&a, "buffer 3") == 0);
-    CHECK(rv_app_command(&a, "bd!") == 0);
-    CHECK(a.nbufs == RV_MAX_BUFFERS);       /* the high-water mark stands */
+    CHECK(gty_app_command(&a, "buffer 3") == 0);
+    CHECK(gty_app_command(&a, "bd!") == 0);
+    CHECK(a.nbufs == GTY_MAX_BUFFERS);       /* the high-water mark stands */
 
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "edit rv_bl_extra.rvr") == 0);
+    CHECK(gty_app_command(&a, "edit gty_bl_extra.gty") == 0);
     CHECK(a.bufs[2].used);                  /* and it took the hole */
     CHECK(a.curbuf == 2);
 
     /* Full again, and now the message counts eight because eight are. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "edit " TMPFILE) == -1);
+    CHECK(gty_app_command(&a, "edit " TMPFILE) == -1);
     CHECK(strstr(a.status, "8 buffers are open") != NULL);
 
-    rv_app_close(&a);
-    for (i = 0; i < RV_MAX_BUFFERS; i++) remove(name[i]);
-    remove("rv_bl_extra.rvr");
+    gty_app_close(&a);
+    for (i = 0; i < GTY_MAX_BUFFERS; i++) remove(name[i]);
+    remove("gty_bl_extra.gty");
 }
 
 /* Layers: every dataset drawn at once, stacked, each through its own
@@ -14262,13 +14262,13 @@ static void test_buffer_limit(void)
  * the renderer's business, and what the stack promises is who wins where. */
 static void test_layers(void)
 {
-    rv_app a;
-    rv_app_config cfg;
+    gty_app a;
+    gty_app_config cfg;
     char   err[512] = {0};
     size_t at_both, at_bottom;
     uint8_t before[3], after[3], solo[3];
 
-    rv_test_group("layers");
+    gty_test_group("layers");
 
     /* The bottom covers twice the ground; the top overlaps its east half.
        Same 50 m grid, same system, by construction. */
@@ -14284,66 +14284,66 @@ static void test_layers(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
-    rv_image_resize(&a.img, a.view.w, a.view.h);
-    CHECK(rv_app_command(&a, "ds 1") == 0);
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    gty_image_resize(&a.img, a.view.w, a.view.h);
+    CHECK(gty_app_command(&a, "ds 1") == 0);
     keys(&a, "gg");
 
     /* Screen pixels for one place both layers cover and one only the
        bottom does, through the active (bottom) dataset's transform. */
     {
-        rv_geotransform inv;
+        gty_geotransform inv;
         double rx, ry, sx, sy;
 
-        CHECK(rv_gt_invert(&a.raster->gt, &inv) == 0);
-        rv_gt_apply(&inv, 104000.0, 199000.0, &rx, &ry);   /* in both   */
-        rv_view_to_screen(&a.view, rx, ry, &sx, &sy);
+        CHECK(gty_gt_invert(&a.raster->gt, &inv) == 0);
+        gty_gt_apply(&inv, 104000.0, 199000.0, &rx, &ry);   /* in both   */
+        gty_view_to_screen(&a.view, rx, ry, &sx, &sy);
         at_both = (size_t)((int)sy * a.img.w + (int)sx);
-        rv_gt_apply(&inv, 101000.0, 199000.0, &rx, &ry);   /* bottom only */
-        rv_view_to_screen(&a.view, rx, ry, &sx, &sy);
+        gty_gt_apply(&inv, 101000.0, 199000.0, &rx, &ry);   /* bottom only */
+        gty_view_to_screen(&a.view, rx, ry, &sx, &sy);
         at_bottom = (size_t)((int)sy * a.img.w + (int)sx);
     }
 
     /* Give the top its own colors, stack, and read the two pixels. */
-    CHECK(rv_app_command(&a, "ds 2") == 0);
-    CHECK(rv_app_command(&a, "cmap magma") == 0);
-    CHECK(rv_app_command(&a, "ds 1") == 0);
-    CHECK(rv_app_command(&a, "layers on") == 0);
+    CHECK(gty_app_command(&a, "ds 2") == 0);
+    CHECK(gty_app_command(&a, "cmap magma") == 0);
+    CHECK(gty_app_command(&a, "ds 1") == 0);
+    CHECK(gty_app_command(&a, "layers on") == 0);
     CHECK(a.stack == 1);
-    rv_app_render(&a);
+    gty_app_render(&a);
     memcpy(before, a.img.rgb + at_both * 3, 3);
     memcpy(solo,   a.img.rgb + at_bottom * 3, 3);
     CHECK(a.img.have[at_both] && a.img.have[at_bottom]);
 
     /* Restyling the top layer changes the overlap and only the overlap:
        per-layer colors, applied to the layer that owns the pixel. */
-    CHECK(rv_app_command(&a, "ds 2") == 0);
-    CHECK(rv_app_command(&a, "cmap turbo") == 0);
-    CHECK(rv_app_command(&a, "ds 1") == 0);
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "ds 2") == 0);
+    CHECK(gty_app_command(&a, "cmap turbo") == 0);
+    CHECK(gty_app_command(&a, "ds 1") == 0);
+    gty_app_render(&a);
     CHECK(memcmp(a.img.rgb + at_both * 3, before, 3) != 0);
     CHECK(memcmp(a.img.rgb + at_bottom * 3, solo, 3) == 0);
     memcpy(before, a.img.rgb + at_both * 3, 3);
 
     /* Order decides who wins where they overlap: the bottom sent to the
        top takes the pixel; where only it reaches, nothing moves. */
-    CHECK(rv_app_command(&a, "layers top") == 0);
+    CHECK(gty_app_command(&a, "layers top") == 0);
     CHECK(a.cur == 1);                 /* the active layer moved with it */
-    rv_app_render(&a);
+    gty_app_render(&a);
     CHECK(memcmp(a.img.rgb + at_both * 3, before, 3) != 0);
     CHECK(memcmp(a.img.rgb + at_bottom * 3, solo, 3) == 0);
     memcpy(after, a.img.rgb + at_both * 3, 3);
-    CHECK(rv_app_command(&a, "layers bottom") == 0);
+    CHECK(gty_app_command(&a, "layers bottom") == 0);
     CHECK(a.cur == 0);
-    rv_app_render(&a);
+    gty_app_render(&a);
     CHECK(memcmp(a.img.rgb + at_both * 3, before, 3) == 0);
 
     /* A hidden top shows the bottom through, exactly: the stacked picture
        with one shown layer is the single-dataset picture. */
-    CHECK(rv_app_command(&a, "ds 2") == 0);
-    CHECK(rv_app_command(&a, "layers hide") == 0);
-    CHECK(rv_app_command(&a, "ds 1") == 0);
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "ds 2") == 0);
+    CHECK(gty_app_command(&a, "layers hide") == 0);
+    CHECK(gty_app_command(&a, "ds 1") == 0);
+    gty_app_render(&a);
     CHECK(memcmp(a.img.rgb + at_both * 3, a.img.rgb + at_both * 3, 3) == 0);
     {
         static uint8_t stacked[1 << 20];
@@ -14351,56 +14351,56 @@ static void test_layers(void)
 
         CHECK(n <= sizeof stacked);
         memcpy(stacked, a.img.rgb, n);
-        CHECK(rv_app_command(&a, "layers off") == 0);
-        rv_app_render(&a);
+        CHECK(gty_app_command(&a, "layers off") == 0);
+        gty_app_render(&a);
         CHECK(memcmp(stacked, a.img.rgb, n) == 0);
     }
-    CHECK(rv_app_command(&a, "ds 2") == 0);
-    CHECK(rv_app_command(&a, "layers show") == 0);
-    CHECK(rv_app_command(&a, "ds 1") == 0);
+    CHECK(gty_app_command(&a, "ds 2") == 0);
+    CHECK(gty_app_command(&a, "layers show") == 0);
+    CHECK(gty_app_command(&a, "ds 1") == 0);
 
     /* Reordering renumbers what the undo stacks pair settings with, so
        they empty -- the :open and :close rule. */
-    CHECK(rv_app_command(&a, "layers on") == 0);
+    CHECK(gty_app_command(&a, "layers on") == 0);
     keys(&a, ":cmap viridis\r");
     CHECK(a.n_undo > 0);
-    CHECK(rv_app_command(&a, "layers top") == 0);
+    CHECK(gty_app_command(&a, "layers top") == 0);
     CHECK(a.n_undo == 0 && a.n_redo == 0);
-    CHECK(rv_app_command(&a, "layers bottom") == 0);
+    CHECK(gty_app_command(&a, "layers bottom") == 0);
 
     /* Exclusive with the pairwise composites, both ways round. */
-    CHECK(rv_app_command(&a, "swipe on") == 0);
+    CHECK(gty_app_command(&a, "swipe on") == 0);
     CHECK(a.stack == 0 && a.swipe == 1);
-    CHECK(rv_app_command(&a, "layers on") == 0);
+    CHECK(gty_app_command(&a, "layers on") == 0);
     CHECK(a.stack == 1 && a.swipe == 0);
 
     /* The stack survives a buffer round trip. */
     write_ramp(TMPFILE3, 32, 32);
-    CHECK(rv_app_command(&a, "edit " TMPFILE3) == 0);
+    CHECK(gty_app_command(&a, "edit " TMPFILE3) == 0);
     CHECK(a.stack == 0);               /* the new buffer starts plain */
     keys(&a, "B");
     CHECK(a.stack == 1);
     keys(&a, "B");                     /* over to the scratch buffer... */
-    CHECK(rv_app_command(&a, "bdelete!") == 0);
+    CHECK(gty_app_command(&a, "bdelete!") == 0);
     CHECK(a.stack == 1);               /* ...which dies, landing us home */
 
     /* The list is a panel and the flags serialize. */
-    CHECK(rv_app_command(&a, "layers") == 0);
-    CHECK(a.panel == RV_PANEL_HELP && a.help_kind == RV_HELP_LAYERS);
+    CHECK(gty_app_command(&a, "layers") == 0);
+    CHECK(a.panel == GTY_PANEL_HELP && a.help_kind == GTY_HELP_LAYERS);
     keys(&a, "q");
     {
-        rv_buf t;
+        gty_buf t;
 
-        CHECK(rv_app_command(&a, "ds 2") == 0);
-        CHECK(rv_app_command(&a, "layers hide") == 0);
+        CHECK(gty_app_command(&a, "ds 2") == 0);
+        CHECK(gty_app_command(&a, "layers hide") == 0);
         memset(&t, 0, sizeof t);
-        rv_session_text(&a, &t);
+        gty_session_text(&a, &t);
         CHECK(strstr((char *)t.data, "layers on") != NULL);
         CHECK(strstr((char *)t.data, "layers hide") != NULL);
-        rv_buf_free(&t);
+        gty_buf_free(&t);
     }
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE2);
     remove(TMPFILE3);
 }
@@ -14413,11 +14413,11 @@ static void test_layers(void)
  * in test_layers, and cannot hold for one without the other. */
 static void test_layer_mode(void)
 {
-    rv_app a;
-    rv_app_config cfg;
+    gty_app a;
+    gty_app_config cfg;
     char err[256] = {0};
 
-    rv_test_group("layer mode");
+    gty_test_group("layer mode");
 
     write_ramp(TMPFILE, 64, 64);
     write_ramp(TMPFILE2, 64, 64);
@@ -14433,10 +14433,10 @@ static void test_layer_mode(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
-    rv_image_resize(&a.img, a.view.w, a.view.h);
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    gty_image_resize(&a.img, a.view.w, a.view.h);
 
-    CHECK(rv_app_command(&a, "layers on") == 0);
+    CHECK(gty_app_command(&a, "layers on") == 0);
 
     /* The list on its own first, which is what `:layers` opens without
        entering anything.  It has to be told apart from the mode, and for
@@ -14448,22 +14448,22 @@ static void test_layer_mode(void)
     {
         char line[640];
 
-        CHECK(rv_app_command(&a, "layers") == 0);
-        CHECK(a.panel == RV_PANEL_HELP);
-        CHECK(a.help_kind == RV_HELP_LAYERS);
-        CHECK(a.mode != RV_MODE_LAYER);
+        CHECK(gty_app_command(&a, "layers") == 0);
+        CHECK(a.panel == GTY_PANEL_HELP);
+        CHECK(a.help_kind == GTY_HELP_LAYERS);
+        CHECK(a.mode != GTY_MODE_LAYER);
         a.status[0] = 0;
         status_text(&a, line, (int)sizeof line, 1, 0);
         CHECK(strstr(line, "-- LAYER --") == NULL);
         CHECK(!memmem_ascii(a.help.data, a.help.len, "LAYER mode"));
-        a.panel = RV_PANEL_NONE;
+        a.panel = GTY_PANEL_NONE;
     }
 
     /* r enters; the layers panel comes up so the move can be watched. */
     keys(&a, "r");
-    CHECK(a.mode == RV_MODE_LAYER);
-    CHECK(a.panel == RV_PANEL_HELP);
-    CHECK(a.help_kind == RV_HELP_LAYERS);
+    CHECK(a.mode == GTY_MODE_LAYER);
+    CHECK(a.panel == GTY_PANEL_HELP);
+    CHECK(a.help_kind == GTY_HELP_LAYERS);
 
     /* And now the two are distinguishable, on the line and in the panel. */
     {
@@ -14515,21 +14515,21 @@ static void test_layer_mode(void)
 
     /* r leaves: mode and panel together. */
     keys(&a, "r");
-    CHECK(a.mode == RV_MODE_MOVE);
-    CHECK(a.panel == RV_PANEL_NONE);
+    CHECK(a.mode == GTY_MODE_MOVE);
+    CHECK(a.panel == GTY_PANEL_NONE);
 
     /* Escape leaves the same way, in one press. */
     keys(&a, "r");
-    CHECK(a.mode == RV_MODE_LAYER);
+    CHECK(a.mode == GTY_MODE_LAYER);
     keys(&a, "\x1b");
-    rv_app_idle(&a);            /* a bare ESC lands once the input is quiet */
-    CHECK(a.mode == RV_MODE_MOVE);
-    CHECK(a.panel == RV_PANEL_NONE);
+    gty_app_idle(&a);            /* a bare ESC lands once the input is quiet */
+    CHECK(a.mode == GTY_MODE_MOVE);
+    CHECK(a.panel == GTY_PANEL_NONE);
 
     /* :mode layers is the long form, through the key. */
-    CHECK(rv_app_command(&a, "mode layers") == 0);
-    CHECK(a.mode == RV_MODE_LAYER);
-    CHECK(a.panel == RV_PANEL_HELP);
+    CHECK(gty_app_command(&a, "mode layers") == 0);
+    CHECK(a.mode == GTY_MODE_LAYER);
+    CHECK(a.panel == GTY_PANEL_HELP);
     keys(&a, "r");
 
     /* A reorder by key clears the undo stacks like a reorder by command. */
@@ -14547,25 +14547,25 @@ static void test_layer_mode(void)
        number that used to mean something else.  Three datasets makes the
        difference visible -- with two, every wrong answer is also the
        right one. */
-    CHECK(rv_app_command(&a, "ds 3") == 0);
-    CHECK(rv_app_command(&a, "ds 1") == 0);
+    CHECK(gty_app_command(&a, "ds 3") == 0);
+    CHECK(gty_app_command(&a, "ds 1") == 0);
     CHECK(a.altds == 2);
-    CHECK(rv_app_command(&a, "layers up") == 0);
+    CHECK(gty_app_command(&a, "layers up") == 0);
     CHECK(a.altds == a.cur);
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "ds#") == -1);
+    CHECK(gty_app_command(&a, "ds#") == -1);
     CHECK(strstr(a.status, "alternate") != NULL);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE2);
     remove(TMPFILE3);
 
     /* One dataset is the whole stack: r says so and stays put. */
     if (open_app(&a) != 0) return;
     keys(&a, "r");
-    CHECK(a.mode == RV_MODE_MOVE);
+    CHECK(a.mode == GTY_MODE_MOVE);
     CHECK(strstr(a.status, "whole stack") != NULL);
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 /* Tab's answer belongs to the line it was asked about.
@@ -14578,9 +14578,9 @@ static void test_layer_mode(void)
  */
 static void test_completion_answer_is_not_stale(void)
 {
-    rv_app a;
+    gty_app a;
 
-    rv_test_group("a completion's answer goes stale");
+    gty_test_group("a completion's answer goes stale");
 
     write_ramp(TMPFILE, 64, 64);
     if (open_app(&a) != 0) return;
@@ -14608,8 +14608,8 @@ static void test_completion_answer_is_not_stale(void)
     CHECK(a.status[0] != 0);
 
     keys(&a, "\x1b");
-    rv_app_idle(&a);
-    rv_app_close(&a);
+    gty_app_idle(&a);
+    gty_app_close(&a);
 }
 
 /* The readout names the line a reading is on, and does not invent one.
@@ -14626,9 +14626,9 @@ static void test_completion_answer_is_not_stale(void)
  */
 static void test_readout_names_the_line(void)
 {
-    rv_app a;
+    gty_app a;
 
-    rv_test_group("the readout names the line");
+    gty_test_group("the readout names the line");
 
     /* Eight lines of a hundred readings, the line number in its own
        column the way a survey file carries it.
@@ -14666,15 +14666,15 @@ static void test_readout_names_the_line(void)
        number a survey can really have, which is what made the
        uninitialized field so quiet. */
     {
-        rv_readout ro;
+        gty_readout ro;
 
-        rv_app_render(&a);
+        gty_app_render(&a);
         probe_readout(&a, 1, &ro);
         CHECK(ro.line < 0);
     }
 
-    CHECK(rv_app_command(&a, "open " TMPVEC) == 0);
-    CHECK(rv_raster_vector(a.raster));
+    CHECK(gty_app_command(&a, "open " TMPVEC) == 0);
+    CHECK(gty_raster_vector(a.raster));
 
     /* A composite that samples refuses a dataset that is drawn.
      *
@@ -14691,16 +14691,16 @@ static void test_readout_names_the_line(void)
        a guard that refused all four would satisfy the first half of this
        and take two working composites with it. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "diff on") == -1);
+    CHECK(gty_app_command(&a, "diff on") == -1);
     CHECK(strstr(a.status, "samples a grid") != NULL);
     CHECK(a.diff == 0);
-    CHECK(rv_app_command(&a, "swipe on") == 0);
-    CHECK(rv_app_command(&a, "swipe off") == 0);
-    CHECK(rv_app_command(&a, "layers on") == 0);
-    CHECK(rv_app_command(&a, "layers off") == 0);
-    CHECK(rv_app_command(&a, "open " TMPVEC) == 0);
+    CHECK(gty_app_command(&a, "swipe on") == 0);
+    CHECK(gty_app_command(&a, "swipe off") == 0);
+    CHECK(gty_app_command(&a, "layers on") == 0);
+    CHECK(gty_app_command(&a, "layers off") == 0);
+    CHECK(gty_app_command(&a, "open " TMPVEC) == 0);
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "ternary on") == -1);
+    CHECK(gty_app_command(&a, "ternary on") == -1);
     CHECK(strstr(a.status, "samples a grid") != NULL);
     CHECK(a.ternary == 0);
 
@@ -14722,46 +14722,46 @@ static void test_readout_names_the_line(void)
        the two working composites are above: a guard that refused every
        form would satisfy the first half of this and take them with it. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "contour 5") == -1);
+    CHECK(gty_app_command(&a, "contour 5") == -1);
     CHECK(strstr(a.status, "a grid") != NULL);
     CHECK(a.contour == 0);
-    CHECK(rv_app_command(&a, "contour on") == -1);
-    CHECK(rv_app_command(&a, "contour auto") == -1);
+    CHECK(gty_app_command(&a, "contour on") == -1);
+    CHECK(gty_app_command(&a, "contour auto") == -1);
     CHECK(a.contour == 0);
 
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "hillshade on") == -1);
+    CHECK(gty_app_command(&a, "hillshade on") == -1);
     CHECK(strstr(a.status, "a grid") != NULL);
     CHECK(a.shade == 0);
-    CHECK(rv_app_command(&a, "hillshade az 45") == -1);
+    CHECK(gty_app_command(&a, "hillshade az 45") == -1);
 
-    CHECK(rv_app_command(&a, "contour off") == 0);
-    CHECK(rv_app_command(&a, "nocontour") == 0);
-    CHECK(rv_app_command(&a, "hillshade off") == 0);
+    CHECK(gty_app_command(&a, "contour off") == 0);
+    CHECK(gty_app_command(&a, "nocontour") == 0);
+    CHECK(gty_app_command(&a, "hillshade off") == 0);
 
     /* And the raster this started on still takes both, which is what stops
        the guard from being a refusal of the overlays themselves.  Asked of
        ds 1 and switched back, because the readout test below wants the
        survey current and closing one of the two vectors leaves the other. */
-    CHECK(rv_app_command(&a, "ds 1") == 0);
-    CHECK(!rv_raster_vector(a.raster));
-    CHECK(rv_app_command(&a, "contour 5") == 0);
+    CHECK(gty_app_command(&a, "ds 1") == 0);
+    CHECK(!gty_raster_vector(a.raster));
+    CHECK(gty_app_command(&a, "contour 5") == 0);
     CHECK(a.contour == 1);
-    CHECK(rv_app_command(&a, "hillshade on") == 0);
+    CHECK(gty_app_command(&a, "hillshade on") == 0);
     CHECK(a.shade != 0);
-    CHECK(rv_app_command(&a, "contour off") == 0);
-    CHECK(rv_app_command(&a, "hillshade off") == 0);
-    CHECK(rv_app_command(&a, "ds 3") == 0);
-    CHECK(rv_raster_vector(a.raster));
+    CHECK(gty_app_command(&a, "contour off") == 0);
+    CHECK(gty_app_command(&a, "hillshade off") == 0);
+    CHECK(gty_app_command(&a, "ds 3") == 0);
+    CHECK(gty_raster_vector(a.raster));
 
-    CHECK(rv_app_command(&a, "close") == 0);
+    CHECK(gty_app_command(&a, "close") == 0);
 
     /* On a reading: the line it belongs to, as the file spells it. */
-    CHECK(rv_app_command(&a, "zoom 0.5") == 0);
-    CHECK(rv_app_command(&a, "goto 500250 6502500") == 0);
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "zoom 0.5") == 0);
+    CHECK(gty_app_command(&a, "goto 500250 6502500") == 0);
+    gty_app_render(&a);
     {
-        rv_readout ro;
+        gty_readout ro;
         char       line[640];
 
         /* The readout is what the row shows when nothing else is being
@@ -14783,10 +14783,10 @@ static void test_readout_names_the_line(void)
 
     /* Away from every reading there is no line to name, and the readout
        does not carry the last one it saw. */
-    CHECK(rv_app_command(&a, "goto 500375 6502500") == 0);
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "goto 500375 6502500") == 0);
+    gty_app_render(&a);
     {
-        rv_readout ro;
+        gty_readout ro;
         char       line[640];
 
         a.status[0] = 0;
@@ -14796,7 +14796,7 @@ static void test_readout_names_the_line(void)
         CHECK(strstr(line, "line ") == NULL);
     }
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPVEC);
 }
 
@@ -14850,12 +14850,12 @@ static void test_readout_names_the_line(void)
  */
 static void test_composites_are_exclusive(void)
 {
-    rv_app        a;
-    rv_app_config cfg;
+    gty_app        a;
+    gty_app_config cfg;
     char          err[256] = {0};
     int           i;
 
-    rv_test_group("one composite at a time, and no cost to a refusal");
+    gty_test_group("one composite at a time, and no cost to a refusal");
 
     write_ramp(TMPFILE, 128, 128);
     write_ramp(TMPFILE2, 128, 128);
@@ -14871,56 +14871,56 @@ static void test_composites_are_exclusive(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
         printf("  open failed: %s\n", err);
         CHECK(0);
         return;
     }
-    rv_image_resize(&a.img, a.view.w, a.view.h);
+    gty_image_resize(&a.img, a.view.w, a.view.h);
 
     /* Asked with no argument, :ds says which dataset is showing rather
        than quoting the bounds of a number nobody typed.  Same rule, same
        fault, same wording as :close already uses when it lands. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "ds") == 0);
+    CHECK(gty_app_command(&a, "ds") == 0);
     CHECK(strstr(a.status, "1/3") != NULL);
     CHECK(strstr(a.status, "must be") == NULL);
     CHECK(a.cur == 0);                       /* asking is not switching */
 
     /* Turning one on turns the other off, in both directions. */
-    CHECK(rv_app_command(&a, "diff on") == 0);
+    CHECK(gty_app_command(&a, "diff on") == 0);
     CHECK(a.diff == 1 && a.swipe == 0);
-    CHECK(rv_app_command(&a, "swipe on") == 0);
+    CHECK(gty_app_command(&a, "swipe on") == 0);
     CHECK(a.swipe == 1 && a.diff == 0 && a.stack == 0);
-    CHECK(rv_app_command(&a, "diff on") == 0);
+    CHECK(gty_app_command(&a, "diff on") == 0);
     CHECK(a.diff == 1 && a.swipe == 0);
 
     /* A refused swipe leaves the difference exactly where it was.  Both
        spellings of wrong: a word that is not a number, and a number
        outside the fraction it has to be. */
-    CHECK(rv_app_command(&a, "swipe sideways") != 0);
+    CHECK(gty_app_command(&a, "swipe sideways") != 0);
     CHECK(a.diff == 1);
     CHECK(a.swipe == 0);
-    CHECK(rv_app_command(&a, "swipe 5") != 0);
+    CHECK(gty_app_command(&a, "swipe 5") != 0);
     CHECK(a.diff == 1);
-    CHECK(rv_app_command(&a, "swipe -0.5") != 0);
+    CHECK(gty_app_command(&a, "swipe -0.5") != 0);
     CHECK(a.diff == 1);
 
     /* And turning off a swipe that is not on costs nothing either. */
-    CHECK(rv_app_command(&a, "swipe off") == 0);
+    CHECK(gty_app_command(&a, "swipe off") == 0);
     CHECK(a.diff == 1);
     CHECK(a.swipe == 0);
 
     /* The fraction form still arrives, and still takes the others with
        it, which is the half a careless fix would drop. */
-    CHECK(rv_app_command(&a, "swipe 0.25") == 0);
+    CHECK(gty_app_command(&a, "swipe 0.25") == 0);
     CHECK(a.swipe == 1);
     CHECK(a.swipe_at == 0.25);
     CHECK(a.diff == 0);
 
     /* A second fraction while it is already on moves the divider and
        leaves everything else alone. */
-    CHECK(rv_app_command(&a, "swipe 0.75") == 0);
+    CHECK(gty_app_command(&a, "swipe 0.75") == 0);
     CHECK(a.swipe == 1 && a.swipe_at == 0.75);
 
     /* And --print stats says which of the four it is.
@@ -14934,49 +14934,49 @@ static void test_composites_are_exclusive(void)
        because the reader concludes the thing it would have reported is
        not happening. */
     {
-        rv_buf out;
+        gty_buf out;
 
         memset(&out, 0, sizeof out);
 
-        CHECK(rv_app_command(&a, "layers on") == 0);
+        CHECK(gty_app_command(&a, "layers on") == 0);
         CHECK(a.stack == 1 && a.swipe == 0);
-        CHECK(rv_app_print(&a, "stats", &out) == 0);
+        CHECK(gty_app_print(&a, "stats", &out) == 0);
         CHECK(memmem_ascii(out.data, out.len, "stacked"));
 
         /* A layer taken out of the picture and left open. */
-        rv_buf_clear(&out);
-        CHECK(rv_app_command(&a, "layers hide") == 0);
+        gty_buf_clear(&out);
+        CHECK(gty_app_command(&a, "layers hide") == 0);
         CHECK(strstr(a.status, "still active") != NULL);
-        CHECK(rv_app_print(&a, "stats", &out) == 0);
+        CHECK(gty_app_print(&a, "stats", &out) == 0);
         CHECK(memmem_ascii(out.data, out.len, "(hidden)"));
-        CHECK(rv_app_command(&a, "layers show") == 0);
-        rv_buf_clear(&out);
-        CHECK(rv_app_print(&a, "stats", &out) == 0);
+        CHECK(gty_app_command(&a, "layers show") == 0);
+        gty_buf_clear(&out);
+        CHECK(gty_app_print(&a, "stats", &out) == 0);
         CHECK(!memmem_ascii(out.data, out.len, "(hidden)"));
 
-        rv_buf_clear(&out);
-        CHECK(rv_app_command(&a, "ternary on") == 0);
+        gty_buf_clear(&out);
+        CHECK(gty_app_command(&a, "ternary on") == 0);
         CHECK(a.ternary == 1 && a.stack == 0);
-        CHECK(rv_app_print(&a, "stats", &out) == 0);
+        CHECK(gty_app_print(&a, "stats", &out) == 0);
         CHECK(memmem_ascii(out.data, out.len, "ternary"));
         CHECK(!memmem_ascii(out.data, out.len, "stacked"));
 
         /* And the two that were already reported still are, which is the
            half that a rewrite of this section could drop. */
-        rv_buf_clear(&out);
-        CHECK(rv_app_command(&a, "swipe 0.5") == 0);
+        gty_buf_clear(&out);
+        CHECK(gty_app_command(&a, "swipe 0.5") == 0);
         CHECK(a.swipe == 1 && a.ternary == 0);
-        CHECK(rv_app_print(&a, "stats", &out) == 0);
+        CHECK(gty_app_print(&a, "stats", &out) == 0);
         CHECK(memmem_ascii(out.data, out.len, "swiping"));
         CHECK(!memmem_ascii(out.data, out.len, "ternary"));
 
-        rv_buf_clear(&out);
-        CHECK(rv_app_command(&a, "diff on") == 0);
-        CHECK(rv_app_print(&a, "stats", &out) == 0);
+        gty_buf_clear(&out);
+        CHECK(gty_app_command(&a, "diff on") == 0);
+        CHECK(gty_app_print(&a, "stats", &out) == 0);
         CHECK(memmem_ascii(out.data, out.len, "difference"));
         CHECK(!memmem_ascii(out.data, out.len, "swiping"));
 
-        rv_buf_free(&out);
+        gty_buf_free(&out);
     }
 
     /* Hiding a layer that nothing was going to draw anyway.
@@ -14991,18 +14991,18 @@ static void test_composites_are_exclusive(void)
 
        Not refused: hiding a layer before stacking them is a reasonable
        order to work in, and the layer list shows the state either way. */
-    CHECK(rv_app_command(&a, "diff off") == 0);
-    CHECK(rv_app_command(&a, "layers off") == 0);
+    CHECK(gty_app_command(&a, "diff off") == 0);
+    CHECK(gty_app_command(&a, "layers off") == 0);
     CHECK(a.stack == 0);
-    CHECK(rv_app_command(&a, "layers hide") == 0);   /* still allowed */
+    CHECK(gty_app_command(&a, "layers hide") == 0);   /* still allowed */
     CHECK(a.ds[a.cur].shown == 0);                   /* and it still lands */
     CHECK(strstr(a.status, "not stacked") != NULL);
-    CHECK(rv_app_command(&a, "layers show") == 0);
+    CHECK(gty_app_command(&a, "layers show") == 0);
     CHECK(strstr(a.status, "not stacked") != NULL);  /* both ways round */
 
     /* And the other silence: a stack whose last visible layer has gone.
        "still active; tab moves on" is true and is not the news. */
-    CHECK(rv_app_command(&a, "layers on") == 0);
+    CHECK(gty_app_command(&a, "layers on") == 0);
     {
         int di;
 
@@ -15010,14 +15010,14 @@ static void test_composites_are_exclusive(void)
             char cmd[32];
 
             snprintf(cmd, sizeof cmd, "ds %d", di + 1);
-            CHECK(rv_app_command(&a, cmd) == 0);
-            CHECK(rv_app_command(&a, "layers hide") == 0);
+            CHECK(gty_app_command(&a, cmd) == 0);
+            CHECK(gty_app_command(&a, "layers hide") == 0);
         }
     }
     for (i = 0; i < a.nds; i++) CHECK(a.ds[i].shown == 0);
     CHECK(strstr(a.status, "nothing is drawn now") != NULL);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE2);
     remove(TMPFILE3);
 }
@@ -15033,23 +15033,23 @@ static void test_numbers_that_are_not_numbers(void)
         "frame origin nan nan", "frame origin 1 inf", "frame rot nan",
         "hillshade az nan", "hillshade alt inf",
     };
-    rv_app  a;
+    gty_app  a;
     double  vmin, vmax, scale;
     int     i;
 
-    rv_test_group("a number that is not a number");
+    gty_test_group("a number that is not a number");
 
     write_ramp(TMPFILE, 128, 128);
     if (open_app(&a) != 0) return;
 
-    CHECK(rv_app_command(&a, "range 10 90") == 0);
+    CHECK(gty_app_command(&a, "range 10 90") == 0);
     vmin  = a.vmin;
     vmax  = a.vmax;
     scale = a.view.scale;
 
     for (i = 0; i < (int)(sizeof REFUSED / sizeof REFUSED[0]); i++) {
         a.status[0] = 0;
-        if (rv_app_command(&a, REFUSED[i]) == 0) {
+        if (gty_app_command(&a, REFUSED[i]) == 0) {
             printf("  :%s was taken, and said \"%s\"\n",
                    REFUSED[i], a.status);
             CHECK(0);
@@ -15070,21 +15070,21 @@ static void test_numbers_that_are_not_numbers(void)
        first number through parse_double and its second with sscanf
        afterward, so a rule that demanded the whole string be a number
        would have taken the grid away. */
-    CHECK(rv_app_command(&a, "grid 500 200") == 0);
+    CHECK(gty_app_command(&a, "grid 500 200") == 0);
     CHECK(a.grid_dx == 500.0 && a.grid_dy == 200.0);
-    CHECK(rv_app_command(&a, "zoom 2:1") == 0);
-    CHECK(rv_app_command(&a, "range -5 5") == 0);
+    CHECK(gty_app_command(&a, "zoom 2:1") == 0);
+    CHECK(gty_app_command(&a, "range -5 5") == 0);
     CHECK(a.vmin == -5.0 && a.vmax == 5.0);
-    CHECK(rv_app_command(&a, "frame rot 30") == 0);
+    CHECK(gty_app_command(&a, "frame rot 30") == 0);
     CHECK(a.frame.rot == 30.0);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 /* A grid line, as the framebuffer shows it: bright in all three channels.
    viridis reaches (253,231,37) at the top, whose blue is 37, so nothing in
    the data passes this and only the overlay does. */
-static int grid_lit(const rv_image *img, int x, int y)
+static int grid_lit(const gty_image *img, int x, int y)
 {
     const uint8_t *p;
 
@@ -15099,7 +15099,7 @@ static int grid_lit(const rv_image *img, int x, int y)
  * dashed: an axis-aligned line fills 91 per cent of its column in short
  * dashes whose longest run is a tenth of the height.  Measuring the run
  * found a tenth either way and said nothing. */
-static double best_grid_column(const rv_image *img)
+static double best_grid_column(const gty_image *img)
 {
     int x, y, best = 0;
 
@@ -15134,12 +15134,12 @@ static double best_grid_column(const rv_image *img)
  */
 static void test_a_turned_frame_turns_the_grid(void)
 {
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
     double        straight, turned;
 
-    rv_test_group("a turned frame turns the grid");
+    gty_test_group("a turned frame turns the grid");
 
     write_ramp(TMPFILE, 256, 256);
     memset(&cfg, 0, sizeof cfg);
@@ -15150,20 +15150,20 @@ static void test_a_turned_frame_turns_the_grid(void)
     cfg.cols = 200;
     cfg.rows = 100;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
         printf("  setup failed: %s\n", err);
         CHECK(0);
         return;
     }
 
-    CHECK(rv_app_command(&a, "zoom 1") == 0);
-    CHECK(rv_app_command(&a, "grid 200") == 0);   /* 10 m pixels: 20 px apart */
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "zoom 1") == 0);
+    CHECK(gty_app_command(&a, "grid 200") == 0);   /* 10 m pixels: 20 px apart */
+    gty_app_render(&a);
     straight = best_grid_column(&a.img);
 
-    CHECK(rv_app_command(&a, "frame rot 30") == 0);
+    CHECK(gty_app_command(&a, "frame rot 30") == 0);
     CHECK(a.frame.rot == 30.0);
-    rv_app_render(&a);
+    gty_app_render(&a);
     turned = best_grid_column(&a.img);
 
     /* Measured at 0.91 against 0.12 on a grid twenty pixels apart, so the
@@ -15176,7 +15176,7 @@ static void test_a_turned_frame_turns_the_grid(void)
     CHECK(straight > 0.5);
     CHECK(turned < straight * 0.5);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
@@ -15198,13 +15198,13 @@ static void test_a_turned_frame_turns_the_grid(void)
  */
 static void test_the_box_drawn_is_the_box_selected(void)
 {
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
     double        bx0, by0, bx1, by1, vx0, vy0, vx1, vy1;
     int           x, y, lo_x = 1 << 20, hi_x = -1, lo_y = 1 << 20, hi_y = -1;
 
-    rv_test_group("the box drawn is the box selected");
+    gty_test_group("the box drawn is the box selected");
 
     write_ramp(TMPFILE, 256, 256);          /* 10 m pixels at 100000,200000 */
     memset(&cfg, 0, sizeof cfg);
@@ -15215,19 +15215,19 @@ static void test_the_box_drawn_is_the_box_selected(void)
     cfg.cols = 200;
     cfg.rows = 100;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
         printf("  setup failed: %s\n", err);
         CHECK(0);
         return;
     }
 
-    CHECK(rv_app_command(&a, "border off") == 0);
-    CHECK(rv_app_command(&a, "fit") == 0);
-    CHECK(rv_app_command(&a, "region 100600 199400 101400 198800") == 0);
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "border off") == 0);
+    CHECK(gty_app_command(&a, "fit") == 0);
+    CHECK(gty_app_command(&a, "region 100600 199400 101400 198800") == 0);
+    gty_app_render(&a);
 
     region_box(&a, &bx0, &by0, &bx1, &by1);
-    rv_view_bounds(&a.view, &vx0, &vy0, &vx1, &vy1);
+    gty_view_bounds(&a.view, &vx0, &vy0, &vx1, &vy1);
 
     /* The upper half only, so the color bar and the distance scale along
        the bottom cannot be mistaken for a side of the box. */
@@ -15258,7 +15258,7 @@ static void test_the_box_drawn_is_the_box_selected(void)
 
         /* And drawn as the contrasting pair, light inside dark.
          *
-           rv_render_rect says why: "One color cannot be seen against every
+           gty_render_rect says why: "One color cannot be seen against every
            colormap -- white vanishes on the top of viridis, black on the
            bottom of gray -- and a pair always has one half that shows."
            Looking only for the light half passes with the dark one deleted,
@@ -15282,58 +15282,58 @@ static void test_the_box_drawn_is_the_box_selected(void)
         }
     }
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
 static void test_switch_grammar(void)
 {
-    rv_app a;
+    gty_app a;
 
-    rv_test_group("switch grammar");
+    gty_test_group("switch grammar");
 
     write_ramp(TMPFILE, 64, 64);
     if (open_app(&a) != 0) return;
 
     /* The border exists, is on, and turns off. */
     CHECK(a.border == 1);
-    CHECK(rv_app_command(&a, "border off") == 0);
+    CHECK(gty_app_command(&a, "border off") == 0);
     CHECK(a.border == 0);
-    CHECK(rv_app_command(&a, "border on") == 0);
+    CHECK(gty_app_command(&a, "border on") == 0);
     CHECK(a.border == 1);
-    CHECK(rv_app_command(&a, "border") == 0);      /* bare turns it on */
+    CHECK(gty_app_command(&a, "border") == 0);      /* bare turns it on */
     CHECK(a.border == 1);
 
     /* `no` in front is off, whatever it was. */
-    CHECK(rv_app_command(&a, "border on") == 0);
-    CHECK(rv_app_command(&a, "noborder") == 0);
+    CHECK(gty_app_command(&a, "border on") == 0);
+    CHECK(gty_app_command(&a, "noborder") == 0);
     CHECK(a.border == 0);
-    CHECK(rv_app_command(&a, "noborder") == 0);    /* and stays off */
+    CHECK(gty_app_command(&a, "noborder") == 0);    /* and stays off */
     CHECK(a.border == 0);
 
     /* Abbreviated both halves: the prefix is taken off and what is left
        resolves the way any other command would. */
-    CHECK(rv_app_command(&a, "bar on") == 0);
+    CHECK(gty_app_command(&a, "bar on") == 0);
     CHECK(a.colorbar == 1);
-    CHECK(rv_app_command(&a, "nobar") == 0);
+    CHECK(gty_app_command(&a, "nobar") == 0);
     CHECK(a.colorbar == 0);
-    CHECK(rv_app_command(&a, "nohist") == 0);
+    CHECK(gty_app_command(&a, "nohist") == 0);
     CHECK(a.hist == 0);
 
     /* `?` asks and changes nothing, and says which. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "border?") == 0);
+    CHECK(gty_app_command(&a, "border?") == 0);
     CHECK(a.border == 0);
     CHECK(strcmp(a.status, "border off") == 0);
-    CHECK(rv_app_command(&a, "border on") == 0);
+    CHECK(gty_app_command(&a, "border on") == 0);
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "border?") == 0);
+    CHECK(gty_app_command(&a, "border?") == 0);
     CHECK(a.border == 1);
     CHECK(strcmp(a.status, "border on") == 0);
 
     /* Abbreviations take the question mark too. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "bo?") == 0);
+    CHECK(gty_app_command(&a, "bo?") == 0);
     CHECK(strcmp(a.status, "border on") == 0);
 
     /* And so does Tab: the suffix is grammar, not part of the name, so
@@ -15350,10 +15350,10 @@ static void test_switch_grammar(void)
     keys(&a, ":q!\t");
     CHECK(strcmp(a.cmdline, "quit!") == 0);
     keys(&a, "\x1b");
-    rv_app_idle(&a);
+    gty_app_idle(&a);
 
     /* A question with an argument is two commands in one breath. */
-    CHECK(rv_app_command(&a, "border? on") != 0);
+    CHECK(gty_app_command(&a, "border? on") != 0);
     CHECK(a.border == 1);
 
     /* :normal keeps its own abbreviation.  This is the whole reason the
@@ -15370,34 +15370,34 @@ static void test_switch_grammar(void)
     {
         double before = a.view.cy;
 
-        CHECK(rv_app_command(&a, "no j") == 0);    /* normal j: pan down */
+        CHECK(gty_app_command(&a, "no j") == 0);    /* normal j: pan down */
         CHECK(a.view.cy != before);
         before = a.view.cy;
-        CHECK(rv_app_command(&a, "nor j") == 0);
+        CHECK(gty_app_command(&a, "nor j") == 0);
         CHECK(a.view.cy != before);
     }
 
     /* A word that is not a switch is a misspelling, not an instruction --
        the command table says which commands are switches and this asks
        it rather than keeping a second list. */
-    CHECK(rv_app_command(&a, "nozoom") != 0);
+    CHECK(gty_app_command(&a, "nozoom") != 0);
     CHECK(strstr(a.status, "unknown command") != NULL);
 
     /* And a command with no switch in it says so when asked, rather than
        letting the ? look as though it had done something. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "fit?") == 0);
+    CHECK(gty_app_command(&a, "fit?") == 0);
     CHECK(strstr(a.status, "not a setting") != NULL);
 
     /* A command that answers in its own better words keeps them: a second
        line saying "on" after "grid every 1000 from 0" is an echo, not an
        answer.  Asked of :grid because its own report is the richest. */
-    CHECK(rv_app_command(&a, "grid 1000") == 0);
+    CHECK(gty_app_command(&a, "grid 1000") == 0);
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "grid?") == 0);
+    CHECK(gty_app_command(&a, "grid?") == 0);
     CHECK(strstr(a.status, "1000") != NULL);
     CHECK(strcmp(a.status, "grid on") != 0);
-    CHECK(rv_app_command(&a, "nogrid") == 0);
+    CHECK(gty_app_command(&a, "nogrid") == 0);
 
     /* The same question asked of :contour, which had no test at all while
        the :grid one above was held by its "1000".  Worth more than
@@ -15405,17 +15405,17 @@ static void test_switch_grammar(void)
        question that reads the wrong state does not merely answer wrongly
        -- it assigns the wrong state on the way past.  Asking flips it.
        Both directions, because a negated `now` is wrong in both. */
-    CHECK(rv_app_command(&a, "contour 50") == 0);
+    CHECK(gty_app_command(&a, "contour 50") == 0);
     CHECK(a.contour == 1);
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "contour?") == 0);
+    CHECK(gty_app_command(&a, "contour?") == 0);
     CHECK(a.contour == 1);                     /* the question changed nothing */
     CHECK(strstr(a.status, "contour on") != NULL);
 
-    CHECK(rv_app_command(&a, "nocontour") == 0);
+    CHECK(gty_app_command(&a, "nocontour") == 0);
     CHECK(a.contour == 0);
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "contour?") == 0);
+    CHECK(gty_app_command(&a, "contour?") == 0);
     CHECK(a.contour == 0);
     CHECK(strcmp(a.status, "contour off") == 0);
 
@@ -15428,56 +15428,56 @@ static void test_switch_grammar(void)
        It is also why the session file used to say `grid labels` and mean
        labels off -- a toggle has no way to spell a state, and the manual
        invites people to edit that file by hand. */
-    CHECK(rv_app_command(&a, "grid on") == 0);
-    CHECK(rv_app_command(&a, "grid labels off") == 0);
+    CHECK(gty_app_command(&a, "grid on") == 0);
+    CHECK(gty_app_command(&a, "grid labels off") == 0);
     CHECK(a.grid_label == 0);
-    CHECK(rv_app_command(&a, "grid labels off") == 0);
+    CHECK(gty_app_command(&a, "grid labels off") == 0);
     CHECK(a.grid_label == 0);                  /* twice is once */
-    CHECK(rv_app_command(&a, "grid labels") == 0);
+    CHECK(gty_app_command(&a, "grid labels") == 0);
     CHECK(a.grid_label == 1);
-    CHECK(rv_app_command(&a, "grid labels") == 0);
+    CHECK(gty_app_command(&a, "grid labels") == 0);
     CHECK(a.grid_label == 1);                  /* and bare is on, not flip */
-    CHECK(rv_app_command(&a, "grid labels on") == 0);
+    CHECK(gty_app_command(&a, "grid labels on") == 0);
     CHECK(a.grid_label == 1);
     /* A word that is neither is a mistake, not a third state. */
-    CHECK(rv_app_command(&a, "grid labels sideways") != 0);
+    CHECK(gty_app_command(&a, "grid labels sideways") != 0);
     CHECK(a.grid_label == 1);
-    CHECK(rv_app_command(&a, "nogrid") == 0);
+    CHECK(gty_app_command(&a, "nogrid") == 0);
 
     /* :layers? asks whether the stack is on.  Its bare form opens the
        list, and for a while the question opened it too and then answered
        "layers is not a setting to ask about", which is false twice: a
        question with a side effect, and a wrong answer to it. */
     a.status[0] = 0;
-    a.panel = RV_PANEL_NONE;
-    CHECK(rv_app_command(&a, "layers?") == 0);
-    CHECK(a.panel == RV_PANEL_NONE);
+    a.panel = GTY_PANEL_NONE;
+    CHECK(gty_app_command(&a, "layers?") == 0);
+    CHECK(a.panel == GTY_PANEL_NONE);
     CHECK(strcmp(a.status, "layers off") == 0);
     /* The bare form still opens the list, which is the other half of the
        same rule. */
-    CHECK(rv_app_command(&a, "layers") == 0);
-    CHECK(a.panel == RV_PANEL_HELP);
-    a.panel = RV_PANEL_NONE;
+    CHECK(gty_app_command(&a, "layers") == 0);
+    CHECK(a.panel == GTY_PANEL_HELP);
+    a.panel = GTY_PANEL_NONE;
 
     /* And the switch reaches the picture.  Everything above is state; a
        flag that no frame reads is a flag that does nothing, which is what
        the border was one line away from being. */
     {
-        rv_image on, off;
+        gty_image on, off;
 
         memset(&on, 0, sizeof on);
         memset(&off, 0, sizeof off);
-        CHECK(rv_app_command(&a, "border on") == 0);
+        CHECK(gty_app_command(&a, "border on") == 0);
         frame_grab(&a, &on);
-        CHECK(rv_app_command(&a, "border off") == 0);
+        CHECK(gty_app_command(&a, "border off") == 0);
         frame_grab(&a, &off);
         CHECK(!frame_same(&on, &off));
         /* And back: the same switch, the same picture. */
-        CHECK(rv_app_command(&a, "border on") == 0);
+        CHECK(gty_app_command(&a, "border on") == 0);
         frame_grab(&a, &off);
         CHECK(frame_same(&on, &off));
-        rv_image_free(&on);
-        rv_image_free(&off);
+        gty_image_free(&on);
+        gty_image_free(&off);
     }
 
     /* And not around points and lines, whatever the switch says.  A
@@ -15488,7 +15488,7 @@ static void test_switch_grammar(void)
        turned off, so a raster opened into the same buffer still gets its
        line and `:border?` still answers for what the user chose. */
     {
-        rv_image on, off;
+        gty_image on, off;
 
         {
             /* Four short lines of readings: enough that an outline round
@@ -15505,33 +15505,33 @@ static void test_switch_grammar(void)
                             500000 + li * 400, 7000000 + k * 50, k + li);
             fclose(f);
         }
-        CHECK(rv_app_command(&a, "open " TMPVEC) == 0);
+        CHECK(gty_app_command(&a, "open " TMPVEC) == 0);
         memset(&on, 0, sizeof on);
         memset(&off, 0, sizeof off);
-        CHECK(rv_app_command(&a, "border on") == 0);
+        CHECK(gty_app_command(&a, "border on") == 0);
         frame_grab(&a, &on);
-        CHECK(rv_app_command(&a, "border off") == 0);
+        CHECK(gty_app_command(&a, "border off") == 0);
         frame_grab(&a, &off);
         CHECK(frame_same(&on, &off));      /* the switch cannot reach it */
         CHECK(a.border == 0);              /* and is not touched by that */
-        CHECK(rv_app_command(&a, "border on") == 0);
-        CHECK(rv_app_command(&a, "close") == 0);
-        rv_image_free(&on);
-        rv_image_free(&off);
+        CHECK(gty_app_command(&a, "border on") == 0);
+        CHECK(gty_app_command(&a, "close") == 0);
+        gty_image_free(&on);
+        gty_image_free(&off);
         remove(TMPVEC);
     }
 
     /* A switch is part of the session and part of undo, like the others. */
     {
-        rv_buf t;
+        gty_buf t;
 
         memset(&t, 0, sizeof t);
-        CHECK(rv_app_command(&a, "noborder") == 0);
-        rv_session_text(&a, &t);
+        CHECK(gty_app_command(&a, "noborder") == 0);
+        gty_session_text(&a, &t);
         CHECK(strstr((char *)t.data, "border off") != NULL);
-        CHECK(rv_app_command(&a, "border on") == 0);
-        rv_buf_clear(&t);
-        rv_session_text(&a, &t);
+        CHECK(gty_app_command(&a, "border on") == 0);
+        gty_buf_clear(&t);
+        gty_session_text(&a, &t);
         CHECK(strstr((char *)t.data, "border off") == NULL);
 
         /* And the selection is in the session now, which it could not be
@@ -15546,23 +15546,23 @@ static void test_switch_grammar(void)
            It round-tripped, which is what these checks ask -- but a box
            that selects nothing is a poor thing to prove a selection
            survives a session with, and :region refuses one now. */
-        CHECK(rv_app_command(&a, "region 100100 199900 100300 199700") == 0);
-        rv_buf_clear(&t);
-        rv_session_text(&a, &t);
+        CHECK(gty_app_command(&a, "region 100100 199900 100300 199700") == 0);
+        gty_buf_clear(&t);
+        gty_session_text(&a, &t);
         if (!strstr((char *)t.data, "region 100100"))
             printf("  the session lost the selection:\n%s",
                    (char *)t.data);
         CHECK(strstr((char *)t.data, "region 100100") != NULL);
-        CHECK(rv_app_command(&a, "line 100100 199900 100300 199700") == 0);
-        rv_buf_clear(&t);
-        rv_session_text(&a, &t);
+        CHECK(gty_app_command(&a, "line 100100 199900 100300 199700") == 0);
+        gty_buf_clear(&t);
+        gty_session_text(&a, &t);
         CHECK(strstr((char *)t.data, "line 100100") != NULL);
         CHECK(strstr((char *)t.data, "region 100100") == NULL);
         /* And nothing at all when nothing is selected, or every session
            gains a box nobody drew. */
-        CHECK(rv_app_command(&a, "line off") == 0);
-        rv_buf_clear(&t);
-        rv_session_text(&a, &t);
+        CHECK(gty_app_command(&a, "line off") == 0);
+        gty_buf_clear(&t);
+        gty_session_text(&a, &t);
         CHECK(strstr((char *)t.data, "region 1") == NULL);
         CHECK(strstr((char *)t.data, "line 1") == NULL);
 
@@ -15578,12 +15578,12 @@ static void test_switch_grammar(void)
            Written as the two commands that rebuild the state, so the
            order is asserted too: a spacing after the off would turn the
            grid back on. */
-        CHECK(rv_app_command(&a, "grid 5000") == 0);
-        CHECK(rv_app_command(&a, "grid off") == 0);
-        CHECK(rv_app_command(&a, "contour 25") == 0);
-        CHECK(rv_app_command(&a, "contour off") == 0);
-        rv_buf_clear(&t);
-        rv_session_text(&a, &t);
+        CHECK(gty_app_command(&a, "grid 5000") == 0);
+        CHECK(gty_app_command(&a, "grid off") == 0);
+        CHECK(gty_app_command(&a, "contour 25") == 0);
+        CHECK(gty_app_command(&a, "contour off") == 0);
+        gty_buf_clear(&t);
+        gty_session_text(&a, &t);
         {
             const char *g = strstr((char *)t.data, "grid 5000");
             const char *o = strstr((char *)t.data, "grid off");
@@ -15600,19 +15600,19 @@ static void test_switch_grammar(void)
         /* And the other way round, or the fix is a line written always:
            with the overlays on, no `off` is written and the file says what
            it always said. */
-        CHECK(rv_app_command(&a, "grid on") == 0);
-        CHECK(rv_app_command(&a, "contour on") == 0);
-        rv_buf_clear(&t);
-        rv_session_text(&a, &t);
+        CHECK(gty_app_command(&a, "grid on") == 0);
+        CHECK(gty_app_command(&a, "contour on") == 0);
+        gty_buf_clear(&t);
+        gty_session_text(&a, &t);
         CHECK(strstr((char *)t.data, "grid 5000") != NULL);
         CHECK(strstr((char *)t.data, "grid off") == NULL);
         CHECK(strstr((char *)t.data, "contour off") == NULL);
-        rv_buf_free(&t);
+        gty_buf_free(&t);
     }
     keys(&a, "\x1b");
-    rv_app_idle(&a);
+    gty_app_idle(&a);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 /* How it is being drawn is part of the session, where it was chosen.
@@ -15629,54 +15629,54 @@ static void test_switch_grammar(void)
  */
 static void test_session_keeps_the_drawing(void)
 {
-    rv_app a;
-    rv_buf t;
+    gty_app a;
+    gty_buf t;
 
-    rv_test_group("a session keeps how it was drawn");
+    gty_test_group("a session keeps how it was drawn");
 
     write_ramp(TMPFILE, 64, 64);
     if (open_app(&a) != 0) return;
     memset(&t, 0, sizeof t);
 
     /* open_app names a backend, so this session has one to keep. */
-    rv_session_text(&a, &t);
+    gty_session_text(&a, &t);
     CHECK(strstr((char *)t.data, "gfx ansi") != NULL);
 
     /* A cell chosen by hand is remembered as one, which is what the
        serializer reads and what a resize applies. */
     CHECK(a.cfg_cell_w == 0 && a.cfg_cell_h == 0);
-    CHECK(rv_app_command(&a, "cell 12x24") == 0);
+    CHECK(gty_app_command(&a, "cell 12x24") == 0);
     CHECK(a.cfg_cell_w == 12 && a.cfg_cell_h == 24);
-    rv_buf_clear(&t);
-    rv_session_text(&a, &t);
+    gty_buf_clear(&t);
+    gty_session_text(&a, &t);
     CHECK(strstr((char *)t.data, "cell 12x24") != NULL);
 
     /* A depth asked for is kept; one merely detected is not. */
     CHECK(strstr((char *)t.data, "colors ") == NULL);
-    CHECK(rv_app_command(&a, "colors 16") == 0);
-    rv_buf_clear(&t);
-    rv_session_text(&a, &t);
+    CHECK(gty_app_command(&a, "colors 16") == 0);
+    gty_buf_clear(&t);
+    gty_session_text(&a, &t);
     CHECK(strstr((char *)t.data, "colors 16") != NULL);
 
     /* An aimed probe is kept; one left in the middle is not. */
-    CHECK(rv_app_command(&a, "probe 12 34") == 0);
-    rv_buf_clear(&t);
-    rv_session_text(&a, &t);
+    CHECK(gty_app_command(&a, "probe 12 34") == 0);
+    gty_buf_clear(&t);
+    gty_session_text(&a, &t);
     CHECK(strstr((char *)t.data, "probe 12 34") != NULL);
-    CHECK(rv_app_command(&a, "probe centre") == 0);
-    rv_buf_clear(&t);
-    rv_session_text(&a, &t);
+    CHECK(gty_app_command(&a, "probe centre") == 0);
+    gty_buf_clear(&t);
+    gty_session_text(&a, &t);
     CHECK(strstr((char *)t.data, "probe ") == NULL);
 
     /* And all of it is what :q measures: the serializer is the dirty
        test, so a setting that is written is a setting that is guarded. */
-    rv_session_baseline(&a);
-    CHECK(!rv_session_dirty(&a));
-    CHECK(rv_app_command(&a, "colors 256") == 0);
-    CHECK(rv_session_dirty(&a));
+    gty_session_baseline(&a);
+    CHECK(!gty_session_dirty(&a));
+    CHECK(gty_app_command(&a, "colors 256") == 0);
+    CHECK(gty_session_dirty(&a));
 
-    rv_buf_free(&t);
-    rv_app_close(&a);
+    gty_buf_free(&t);
+    gty_app_close(&a);
 
     /* And a backend nobody named stays out.  Without this the check above
        passes whether the guard is there or not -- every app it opens has
@@ -15685,10 +15685,10 @@ static void test_session_keeps_the_drawing(void)
        an automatic choice is a measurement of this terminal, and forcing
        it on the next one is how a session breaks somewhere else. */
     {
-        rv_app b;
-        rv_app_config cfg;
+        gty_app b;
+        gty_app_config cfg;
         char   err[256] = {0};
-        rv_buf u;
+        gty_buf u;
 
         memset(&cfg, 0, sizeof cfg);
         cfg.path = TMPFILE;
@@ -15698,27 +15698,27 @@ static void test_session_keeps_the_drawing(void)
         cfg.cols = 80;
         cfg.rows = 25;
         cfg.workers = -1;
-        if (rv_app_open(&b, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+        if (gty_app_open(&b, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
         CHECK(b.gfx_explicit == 0);
         memset(&u, 0, sizeof u);
-        rv_session_text(&b, &u);
+        gty_session_text(&b, &u);
         CHECK(strstr((char *)u.data, "gfx ") == NULL);
 
         /* Named by hand, it appears -- same app, same terminal, so only
            the naming can account for the difference. */
-        CHECK(rv_app_command(&b, "gfx ansi") == 0);
-        rv_buf_clear(&u);
-        rv_session_text(&b, &u);
+        CHECK(gty_app_command(&b, "gfx ansi") == 0);
+        gty_buf_clear(&u);
+        gty_session_text(&b, &u);
         CHECK(strstr((char *)u.data, "gfx ansi") != NULL);
 
-        rv_buf_free(&u);
-        rv_app_close(&b);
+        gty_buf_free(&u);
+        gty_app_close(&b);
     }
 }
 
 /* The band commands, on a dataset that actually has two.
  *
- * .rvr stores one band and always has, and the GeoTIFF builder is private
+ * .gty stores one band and always has, and the GeoTIFF builder is private
  * to test_tiff.c, so until now nothing here opened a multi-band raster:
  * what :band does to the undo stacks and to a difference rested on
  * reading the code.  REVIEW.md recorded that as open.  fixtures.h lends
@@ -15730,12 +15730,12 @@ static void test_session_keeps_the_drawing(void)
  */
 static void test_bands_interactively(void)
 {
-    rv_app a;
-    rv_app_config cfg;
+    gty_app a;
+    gty_app_config cfg;
     char   err[256] = {0};
     double v1, v2;
 
-    rv_test_group("bands");
+    gty_test_group("bands");
 
     if (fixture_two_band_tiff(TMPTIF) != 0) {
         printf("  could not write the fixture\n");
@@ -15751,13 +15751,13 @@ static void test_bands_interactively(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
         printf("  open said: %s\n", err);
         CHECK(0);
-        rv_file_remove(TMPTIF);
+        gty_file_remove(TMPTIF);
         return;
     }
-    rv_image_resize(&a.img, a.view.w, a.view.h);
+    gty_image_resize(&a.img, a.view.w, a.view.h);
 
     CHECK(a.raster->nbands == 2);
     CHECK(a.raster->band == 0);
@@ -15772,25 +15772,25 @@ static void test_bands_interactively(void)
        uranium is on screen is the obvious question to ask a radiometric
        file, and it was the one form that could not be asked. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "band") == 0);
+    CHECK(gty_app_command(&a, "band") == 0);
     CHECK(strstr(a.status, "band 1 of 2") != NULL);
     CHECK(strstr(a.status, "must be") == NULL);
     CHECK(a.raster->band == 0);          /* asking is not setting */
 
     /* A value from each band, at one place, at one sample per pixel. */
-    CHECK(rv_app_command(&a, "zoom 1") == 0);
+    CHECK(gty_app_command(&a, "zoom 1") == 0);
     /* Clear of the fixture's nodata hole (x 40..55, y 8..23), so both
        bands have a reading to compare. */
-    CHECK(rv_app_command(&a, "probe 10 30") == 0);
-    rv_app_render(&a);
-    { rv_readout ro; probe_readout(&a, 1, &ro); CHECK(ro.have_value); v1 = ro.value; }
-    CHECK(rv_app_command(&a, "band 2") == 0);
+    CHECK(gty_app_command(&a, "probe 10 30") == 0);
+    gty_app_render(&a);
+    { gty_readout ro; probe_readout(&a, 1, &ro); CHECK(ro.have_value); v1 = ro.value; }
+    CHECK(gty_app_command(&a, "band 2") == 0);
     CHECK(a.raster->band == 1);
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "band") == 0);
+    CHECK(gty_app_command(&a, "band") == 0);
     CHECK(strstr(a.status, "band 2 of 2") != NULL);
-    rv_app_render(&a);
-    { rv_readout ro; probe_readout(&a, 1, &ro); CHECK(ro.have_value); v2 = ro.value; }
+    gty_app_render(&a);
+    { gty_readout ro; probe_readout(&a, 1, &ro); CHECK(ro.have_value); v2 = ro.value; }
 
     /* Not merely different: the fixture says exactly what the second band
        is, so the check can say it too. */
@@ -15801,7 +15801,7 @@ static void test_bands_interactively(void)
        a radiometric survey are a ring, not a line, and app.c says so
        where it does the arithmetic.  Asserted here because it was
        asserted there and nothing had ever run it. */
-    CHECK(rv_app_command(&a, "band 1") == 0);
+    CHECK(gty_app_command(&a, "band 1") == 0);
     keys(&a, "\x0e");                      /* Ctrl-N */
     CHECK(a.raster->band == 1);
     keys(&a, "\x0e");
@@ -15812,9 +15812,9 @@ static void test_bands_interactively(void)
     CHECK(a.raster->band == 0);
 
     /* Out of range is refused and changes nothing. */
-    CHECK(rv_app_command(&a, "band 3") != 0);
+    CHECK(gty_app_command(&a, "band 3") != 0);
     CHECK(a.raster->band == 0);
-    CHECK(rv_app_command(&a, "band 0") != 0);
+    CHECK(gty_app_command(&a, "band 0") != 0);
     CHECK(a.raster->band == 0);
 
     /* The undo stacks go, and stay gone: a snapshot pairs the old band's
@@ -15822,7 +15822,7 @@ static void test_bands_interactively(void)
        had never been measured. */
     keys(&a, "c");                        /* something undoable */
     CHECK(a.n_undo > 0);
-    CHECK(rv_app_command(&a, "band 2") == 0);
+    CHECK(gty_app_command(&a, "band 2") == 0);
     CHECK(a.n_undo == 0);
     CHECK(a.n_redo == 0);
 
@@ -15831,12 +15831,12 @@ static void test_bands_interactively(void)
     {
         double lo2 = a.vmin, hi2 = a.vmax;
 
-        CHECK(rv_app_command(&a, "band 1") == 0);
+        CHECK(gty_app_command(&a, "band 1") == 0);
         CHECK(a.vmin != lo2 || a.vmax != hi2);
     }
 
-    rv_app_close(&a);
-    rv_file_remove(TMPTIF);
+    gty_app_close(&a);
+    gty_file_remove(TMPTIF);
 }
 
 /* A layer nowhere near the others says so.
@@ -15850,11 +15850,11 @@ static void test_bands_interactively(void)
  */
 static void test_layers_adrift(void)
 {
-    rv_app a;
-    rv_app_config cfg;
+    gty_app a;
+    gty_app_config cfg;
     char err[256] = {0};
 
-    rv_test_group("a layer nowhere near the others");
+    gty_test_group("a layer nowhere near the others");
 
     /* Same size, same values; only the geotransform differs, so nothing
        but the placement can account for the message. */
@@ -15871,22 +15871,22 @@ static void test_layers_adrift(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
-    rv_image_resize(&a.img, a.view.w, a.view.h);
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    gty_image_resize(&a.img, a.view.w, a.view.h);
 
     /* Two that sit on each other: nothing to warn about. */
-    CHECK(rv_app_command(&a, "layers on") == 0);
+    CHECK(gty_app_command(&a, "layers on") == 0);
     CHECK(strstr(a.status, "nowhere near") == NULL);
     CHECK(strstr(a.status, "tab picks") != NULL);
 
     /* A third, on the other side of the world.  The count is what is
        claimed, so it is what is checked. */
-    CHECK(rv_app_command(&a, "layers off") == 0);
-    CHECK(rv_app_command(&a, "open " TMPFILE3) == 0);
-    CHECK(rv_app_command(&a, "layers on") == 0);
+    CHECK(gty_app_command(&a, "layers off") == 0);
+    CHECK(gty_app_command(&a, "open " TMPFILE3) == 0);
+    CHECK(gty_app_command(&a, "layers on") == 0);
     CHECK(strstr(a.status, "1 nowhere near the first") != NULL);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE2);
     remove(TMPFILE3);
 }
@@ -15904,17 +15904,17 @@ static void test_layers_adrift(void)
  * finding in its own green checks. */
 static void test_path_completion(void)
 {
-    rv_app a;
+    gty_app a;
     char   dir[64], f1[128], f2[128], f3[128];
 
-    rv_test_group("tab completes a path");
+    gty_test_group("tab completes a path");
 
     /* Three names sharing a front, in a directory of their own. */
-    snprintf(dir, sizeof dir, "rv_tc_dir");
+    snprintf(dir, sizeof dir, "gty_tc_dir");
     _mkdir(dir);
-    snprintf(f1, sizeof f1, "%s/ramp_alpha.rvr", dir);
-    snprintf(f2, sizeof f2, "%s/ramp_beta.rvr", dir);
-    snprintf(f3, sizeof f3, "%s/other.rvr", dir);
+    snprintf(f1, sizeof f1, "%s/ramp_alpha.gty", dir);
+    snprintf(f2, sizeof f2, "%s/ramp_beta.gty", dir);
+    snprintf(f3, sizeof f3, "%s/other.gty", dir);
     write_ramp(f1, 16, 16);
     write_ramp(f2, 16, 16);
     write_ramp(f3, 16, 16);
@@ -15923,16 +15923,16 @@ static void test_path_completion(void)
 
     /* The directory itself completes, with its separator, so the next
        keystroke is the name rather than a second Tab. */
-    keys(&a, ":e rv_tc_d\t");
-    CHECK(strcmp(a.cmdline, "e rv_tc_dir\\") == 0);
+    keys(&a, ":e gty_tc_d\t");
+    CHECK(strcmp(a.cmdline, "e gty_tc_dir\\") == 0);
     CHECK(a.cmdlen == (int)strlen(a.cmdline));
 
     /* Inside it, two names share "ramp_" and stop there; the status line
        names what it could have been. */
     keys(&a, "ra\t");
-    CHECK(strcmp(a.cmdline, "e rv_tc_dir\\ramp_") == 0);
-    CHECK(strstr(a.status, "ramp_alpha.rvr") != NULL);
-    CHECK(strstr(a.status, "ramp_beta.rvr") != NULL);
+    CHECK(strcmp(a.cmdline, "e gty_tc_dir\\ramp_") == 0);
+    CHECK(strstr(a.status, "ramp_alpha.gty") != NULL);
+    CHECK(strstr(a.status, "ramp_beta.gty") != NULL);
 
     /* And it is on the screen, not merely in the field.  The bottom row
        showed the command line instead of the status while typing, so the
@@ -15941,15 +15941,15 @@ static void test_path_completion(void)
     {
         char line[640];
 
-        static const char PRE[] = ":e rv_tc_dir";
+        static const char PRE[] = ":e gty_tc_dir";
 
         status_text(&a, line, (int)sizeof line, 0, a.term.cols);
         /* The length off the literal rather than counted by hand.  It was
            19, the width of this directory's old name, and renaming the
            project moved it -- which is how it was found. */
         CHECK(strncmp(line, PRE, sizeof PRE - 1) == 0);
-        CHECK(strstr(line, "ramp_alpha.rvr") != NULL);
-        CHECK(strstr(line, "ramp_beta.rvr") != NULL);
+        CHECK(strstr(line, "ramp_alpha.gty") != NULL);
+        CHECK(strstr(line, "ramp_beta.gty") != NULL);
     }
 
     /* Nothing said, nothing shown: the row is the line alone, which is
@@ -15959,48 +15959,48 @@ static void test_path_completion(void)
 
         a.status[0] = 0;
         status_text(&a, line, (int)sizeof line, 0, a.term.cols);
-        CHECK(strcmp(line, ":e rv_tc_dir\\ramp_") == 0);
+        CHECK(strcmp(line, ":e gty_tc_dir\\ramp_") == 0);
     }
 
     /* One more character settles it, and the whole name arrives. */
     keys(&a, "a\t");
-    CHECK(strcmp(a.cmdline, "e rv_tc_dir\\ramp_alpha.rvr") == 0);
+    CHECK(strcmp(a.cmdline, "e gty_tc_dir\\ramp_alpha.gty") == 0);
 
     /* Nothing to complete says so rather than changing the line. */
     keys(&a, "\x1b");
-    rv_app_idle(&a);
-    keys(&a, ":e rv_tc_dir/zz\t");
-    CHECK(strcmp(a.cmdline, "e rv_tc_dir/zz") == 0);
+    gty_app_idle(&a);
+    keys(&a, ":e gty_tc_dir/zz\t");
+    CHECK(strcmp(a.cmdline, "e gty_tc_dir/zz") == 0);
     CHECK(strstr(a.status, "nothing here starts with zz") != NULL);
 
     /* A forward slash divides a path as well as a backslash: one of these
        comes from a shell and the other from Explorer, and a person types
        whichever they last copied. */
     keys(&a, "\x1b");
-    rv_app_idle(&a);
-    keys(&a, ":e rv_tc_dir/oth\t");
-    CHECK(strcmp(a.cmdline, "e rv_tc_dir/other.rvr") == 0);
+    gty_app_idle(&a);
+    keys(&a, ":e gty_tc_dir/oth\t");
+    CHECK(strcmp(a.cmdline, "e gty_tc_dir/other.gty") == 0);
 
     /* Typed in the wrong case, the name still arrives -- and arrives as
        it is stored.  This filesystem folds case and a completion that
        did not would refuse to find Abitibi for somebody who typed abi. */
     keys(&a, "\x1b");
-    rv_app_idle(&a);
-    keys(&a, ":e RV_TC_DIR/OTH\t");
-    CHECK(strcmp(a.cmdline, "e RV_TC_DIR/other.rvr") == 0);
+    gty_app_idle(&a);
+    keys(&a, ":e GTY_TC_DIR/OTH\t");
+    CHECK(strcmp(a.cmdline, "e GTY_TC_DIR/other.gty") == 0);
 
     /* A path with a space in it completes: half the paths on this system
        have one, and every command that gets here takes exactly one
        argument, so the space cannot be a second word. */
     keys(&a, "\x1b");
-    rv_app_idle(&a);
+    gty_app_idle(&a);
     {
         char spaced[128];
 
-        snprintf(spaced, sizeof spaced, "%s/two words.rvr", dir);
+        snprintf(spaced, sizeof spaced, "%s/two words.gty", dir);
         write_ramp(spaced, 16, 16);
-        keys(&a, ":e rv_tc_dir/two w\t");
-        CHECK(strcmp(a.cmdline, "e rv_tc_dir/two words.rvr") == 0);
+        keys(&a, ":e gty_tc_dir/two w\t");
+        CHECK(strcmp(a.cmdline, "e gty_tc_dir/two words.gty") == 0);
         remove(spaced);
     }
 
@@ -16018,20 +16018,20 @@ static void test_path_completion(void)
        strstr would pass on stack that happened to contain a digit, and
        what is being checked is that nothing precedes the count. */
     keys(&a, "\x1b");
-    rv_app_idle(&a);
+    gty_app_idle(&a);
     {
         static const char STEM[] =
             "radiometric_survey_2024_merged_reprocessed_final_v3";
-        static const char PRE[] = "e rv_tc_dir/";
+        static const char PRE[] = "e gty_tc_dir/";
         char l1[192], l2[192];
 
-        snprintf(l1, sizeof l1, "%s/%s_alpha.rvr", dir, STEM);
-        snprintf(l2, sizeof l2, "%s/%s_bravo.rvr", dir, STEM);
-        CHECK(strlen(STEM) + strlen("_alpha.rvr") == 61);   /* over budget */
+        snprintf(l1, sizeof l1, "%s/%s_alpha.gty", dir, STEM);
+        snprintf(l2, sizeof l2, "%s/%s_bravo.gty", dir, STEM);
+        CHECK(strlen(STEM) + strlen("_alpha.gty") == 61);   /* over budget */
         write_ramp(l1, 16, 16);
         write_ramp(l2, 16, 16);
 
-        keys(&a, ":e rv_tc_dir/radio\t");
+        keys(&a, ":e gty_tc_dir/radio\t");
         /* As far as the two agree, which is the stem and its underscore.
            The offset comes off the literal rather than being counted by
            hand, for the reason the row above gives: it was 19, the width
@@ -16041,7 +16041,7 @@ static void test_path_completion(void)
         CHECK(strcmp(a.status, "+2 more") == 0);
 
         keys(&a, "\x1b");
-        rv_app_idle(&a);
+        gty_app_idle(&a);
         remove(l1);
         remove(l2);
     }
@@ -16051,20 +16051,20 @@ static void test_path_completion(void)
        completion that fires where it cannot help makes Tab something to
        be careful of. */
     keys(&a, "\x1b");
-    rv_app_idle(&a);
-    keys(&a, ":zoom rv_tc_d\t");
-    CHECK(strcmp(a.cmdline, "zoom rv_tc_d") == 0);
+    gty_app_idle(&a);
+    keys(&a, ":zoom gty_tc_d\t");
+    CHECK(strcmp(a.cmdline, "zoom gty_tc_d") == 0);
 
     /* And the verb itself still completes, which the path branch sits in
        front of. */
     keys(&a, "\x1b");
-    rv_app_idle(&a);
+    gty_app_idle(&a);
     keys(&a, ":ban\t");
     CHECK(strcmp(a.cmdline, "band") == 0);
     keys(&a, "\x1b");
-    rv_app_idle(&a);
+    gty_app_idle(&a);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(f1);
     remove(f2);
     remove(f3);
@@ -16074,9 +16074,9 @@ static void test_path_completion(void)
 /* :q asks, :q! does not, :w and :wq settle it. */
 static void test_quit_guards_the_session(void)
 {
-    rv_app a;
+    gty_app a;
 
-    rv_test_group("quit guards what write preserves");
+    gty_test_group("quit guards what write preserves");
 
     write_ramp(TMPFILE, 64, 64);
 
@@ -16084,7 +16084,7 @@ static void test_quit_guards_the_session(void)
     if (open_app(&a) != 0) return;
     keys(&a, ":q\r");
     CHECK(a.quit == 1);
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     /* Changed: :q refuses and says what settles it; :q! goes. */
     if (open_app(&a) != 0) return;
@@ -16095,7 +16095,7 @@ static void test_quit_guards_the_session(void)
     CHECK(strstr(a.status, ":w") != NULL);
     keys(&a, ":q!\r");
     CHECK(a.quit == 1);
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     /* Written: clean again, and bare :w reuses the name. */
     if (open_app(&a) != 0) return;
@@ -16110,34 +16110,34 @@ static void test_quit_guards_the_session(void)
     CHECK(strstr(a.status, "wrote session") != NULL);
     keys(&a, ":q\r");
     CHECK(a.quit == 1);
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     /* :wq writes and leaves in one move. */
     if (open_app(&a) != 0) return;
     keys(&a, "j");
     keys(&a, ":wq " SESSFILE "\r");
     CHECK(a.quit == 1);
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     /* A bang on anything else teaches rather than surprises. */
     if (open_app(&a) != 0) return;
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "fit!") == -1);
+    CHECK(gty_app_command(&a, "fit!") == -1);
     CHECK(strstr(a.status, "takes no !") != NULL);
     /* And bare :w with no session yet says how to name one. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "w") == -1);
+    CHECK(gty_app_command(&a, "w") == -1);
     CHECK(strstr(a.status, ":w FILE") != NULL);
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(SESSFILE);
 
     /* spread equal before any frame exists is honored, not dropped: the
        intent is remembered, and it serializes as what was asked. */
     {
-        rv_app_config cfg;
-        rv_app  c;
+        gty_app_config cfg;
+        gty_app  c;
         char    err[256] = {0};
-        rv_buf  t;
+        gty_buf  t;
 
         memset(&cfg, 0, sizeof cfg);
         cfg.path = TMPFILE;
@@ -16145,26 +16145,26 @@ static void test_quit_guards_the_session(void)
         cfg.cache_bytes = 1u << 20;
         cfg.workers = -1;
         /* No cols/rows: nothing has sized a frame yet. */
-        if (rv_app_open(&c, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+        if (gty_app_open(&c, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
         c.img.w = c.img.h = 0;              /* no frame, as at startup */
-        CHECK(rv_app_command(&c, "spread equal") == 0);
+        CHECK(gty_app_command(&c, "spread equal") == 0);
         CHECK(c.equal_pending == 1);
         memset(&t, 0, sizeof t);
-        rv_session_text(&c, &t);
+        gty_session_text(&c, &t);
         CHECK(strstr((char *)t.data, "spread equal") != NULL);
-        rv_buf_free(&t);
-        rv_app_close(&c);
+        gty_buf_free(&t);
+        gty_app_close(&c);
     }
 }
 
 static void test_structure_changes_reset_what_names_positions(void)
 {
-    rv_app a;
-    rv_app_config cfg;
+    gty_app a;
+    gty_app_config cfg;
     char err[256] = {0};
-    uint8_t want_tf[RV_CMAP_SIZE];
+    uint8_t want_tf[GTY_CMAP_SIZE];
 
-    rv_test_group("open and close reset what names positions");
+    gty_test_group("open and close reset what names positions");
 
     write_ramp(TMPFILE, 128, 128);
     write_ramp(TMPFILE2, 128, 128);
@@ -16178,27 +16178,27 @@ static void test_structure_changes_reset_what_names_positions(void)
     cfg.cmap_name = "gray";
     cfg.cache_bytes = 1u << 20;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
-    rv_image_resize(&a.img, a.view.w, a.view.h);
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    gty_image_resize(&a.img, a.view.w, a.view.h);
 
     /* Ternary does not survive a close: the trio it named is gone, and it
        used to stay set with :ternary off refused for want of three
        datasets -- unclearable, and silently recomposed by the next open. */
-    CHECK(rv_app_command(&a, "ternary on") == 0);
+    CHECK(gty_app_command(&a, "ternary on") == 0);
     CHECK(a.ternary == 1);
-    CHECK(rv_app_command(&a, "close") == 0);
+    CHECK(gty_app_command(&a, "close") == 0);
     CHECK(a.ternary == 0);
 
     /* And off is not refused for want of datasets: off names no trio. */
-    CHECK(rv_app_command(&a, "ternary off") == 0);
-    CHECK(rv_app_command(&a, "ternary on") == -1);   /* two open: refused */
+    CHECK(gty_app_command(&a, "ternary off") == 0);
+    CHECK(gty_app_command(&a, "ternary on") == -1);   /* two open: refused */
 
     /* The undo stacks name slots by position, and a close renumbers the
        positions.  Undoing across one used to dress a surviving dataset in
        a closed one's colormap; now there is nothing to undo. */
     keys(&a, ":cmap magma\r");
     CHECK(a.n_undo > 0);
-    CHECK(rv_app_command(&a, "close") == 0);
+    CHECK(gty_app_command(&a, "close") == 0);
     CHECK(a.n_undo == 0 && a.n_redo == 0);
     a.status[0] = 0;
     keys(&a, "u");
@@ -16207,12 +16207,12 @@ static void test_structure_changes_reset_what_names_positions(void)
     /* Undo restores the spread's table, not only its name.  log's table
        is deterministic, so the restored bytes can be demanded exactly. */
     keys(&a, ":spread log\r");
-    CHECK((int)a.dist == (int)RV_DIST_LOG);
-    rv_render_tf_log(want_tf, 3.0);
+    CHECK((int)a.dist == (int)GTY_DIST_LOG);
+    gty_render_tf_log(want_tf, 3.0);
     CHECK(memcmp(a.tf, want_tf, sizeof want_tf) == 0);
     keys(&a, ":spread linear\r");
     keys(&a, "u");
-    CHECK((int)a.dist == (int)RV_DIST_LOG);
+    CHECK((int)a.dist == (int)GTY_DIST_LOG);
     if (memcmp(a.tf, want_tf, sizeof want_tf) != 0)
         printf("  undo restored the name and not the table\n");
     CHECK(memcmp(a.tf, want_tf, sizeof want_tf) == 0);
@@ -16223,7 +16223,7 @@ static void test_structure_changes_reset_what_names_positions(void)
           strstr(a.status, "nothing to undo") != NULL);
     CHECK(strstr(a.status, "(null)") == NULL);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE2);
     remove(TMPFILE3);
 }
@@ -16237,18 +16237,18 @@ static void test_structure_changes_reset_what_names_positions(void)
    user would type -- `:ds N` then `:range LO HI` -- so that what is being
    set is the same thing the keys set, and comes back through the same
    save_dataset path the composite reads. */
-static void set_ranges(rv_app *a, double lo, double hi)
+static void set_ranges(gty_app *a, double lo, double hi)
 {
     char cmd[64];
     int  i;
 
     for (i = 0; i < a->nds; i++) {
         snprintf(cmd, sizeof cmd, "ds %d", i + 1);
-        CHECK(rv_app_command(a, cmd) == 0);
+        CHECK(gty_app_command(a, cmd) == 0);
         snprintf(cmd, sizeof cmd, "range %g %g", lo, hi);
-        CHECK(rv_app_command(a, cmd) == 0);
+        CHECK(gty_app_command(a, cmd) == 0);
     }
-    CHECK(rv_app_command(a, "ds 1") == 0);
+    CHECK(gty_app_command(a, "ds 1") == 0);
 }
 
 /* Three datasets as one picture.
@@ -16259,24 +16259,24 @@ static void set_ranges(rv_app *a, double lo, double hi)
  * reached which color, not about the picture looking colorful. */
 static void test_ternary(void)
 {
-    rv_app        a;
-    rv_app_config cfg;
-    rv_buf        out;
+    gty_app        a;
+    gty_app_config cfg;
+    gty_buf        out;
     char          err[256] = {0};
     size_t        n;
 
-    rv_test_group("ternary");
+    gty_test_group("ternary");
 
     /* One dataset first: the refusal has to name the shortfall, because
        "it needs three" without saying how many are open is a message that
        sends somebody to count files by hand. */
     write_ramp(TMPFILE, 64, 64);
     if (open_app(&a) != 0) return;
-    CHECK(rv_app_command(&a, "ternary on") == -1);
+    CHECK(gty_app_command(&a, "ternary on") == -1);
     CHECK(a.ternary == 0);
     CHECK(strstr(a.status, "three") != NULL);
     CHECK(strstr(a.status, "1 open") != NULL);
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     /* Three rasters on the same ground, each holding one constant, so every
        pixel of the composite has one predictable color.
@@ -16299,19 +16299,19 @@ static void test_ternary(void)
     cfg.cmap_name = "gray";
     cfg.cache_bytes = 1u << 20;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
         printf("  open failed: %s\n", err);
         CHECK(0);
         return;
     }
-    rv_image_resize(&a.img, a.view.w, a.view.h);
+    gty_image_resize(&a.img, a.view.w, a.view.h);
     keys(&a, "gg");
     memset(&out, 0, sizeof out);
     n = (size_t)a.img.w * a.img.h;
 
     CHECK(a.nds == 3);
     CHECK(a.ternary == 0);
-    CHECK(rv_app_command(&a, "ternary on") == 0);
+    CHECK(gty_app_command(&a, "ternary on") == 0);
     CHECK(a.ternary == 1);
 
     /* Every channel sitting at the bottom of its ramp is black, not gray and
@@ -16319,7 +16319,7 @@ static void test_ternary(void)
        nothing, and anything else would be a floor of color that is in none
        of the three files. */
     set_ranges(&a, 1.0, 2.0);
-    rv_app_render(&a);
+    gty_app_render(&a);
     {
         size_t i;
         int    black = 0, other = 0;
@@ -16334,24 +16334,24 @@ static void test_ternary(void)
     }
 
     /* Turning it off puts the ordinary picture back. */
-    CHECK(rv_app_command(&a, "ternary off") == 0);
+    CHECK(gty_app_command(&a, "ternary off") == 0);
     CHECK(a.ternary == 0);
 
     /* The three view modes exclude each other: one picture can only be one
        of them, and a mode left half on is a picture nobody asked for. */
-    CHECK(rv_app_command(&a, "ternary on") == 0);
-    CHECK(rv_app_command(&a, "diff on") == 0);
+    CHECK(gty_app_command(&a, "ternary on") == 0);
+    CHECK(gty_app_command(&a, "diff on") == 0);
     CHECK(a.ternary == 0);
     CHECK(a.diff == 1);
-    CHECK(rv_app_command(&a, "ternary on") == 0);
+    CHECK(gty_app_command(&a, "ternary on") == 0);
     CHECK(a.diff == 0);
     CHECK(a.ternary == 1);
-    CHECK(rv_app_command(&a, "swipe on") == 0);
+    CHECK(gty_app_command(&a, "swipe on") == 0);
     CHECK(a.ternary == 0);
     CHECK(a.swipe == 1);
-    CHECK(rv_app_command(&a, "swipe off") == 0);
+    CHECK(gty_app_command(&a, "swipe off") == 0);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     /* Now with every channel at the top of its range instead. */
     memset(&cfg, 0, sizeof cfg);
@@ -16362,21 +16362,21 @@ static void test_ternary(void)
     cfg.cmap_name = "gray";
     cfg.cache_bytes = 1u << 20;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
         printf("  open failed: %s\n", err);
         CHECK(0);
         return;
     }
-    rv_image_resize(&a.img, a.view.w, a.view.h);
+    gty_image_resize(&a.img, a.view.w, a.view.h);
     keys(&a, "gg");
-    CHECK(rv_app_command(&a, "ternary on") == 0);
+    CHECK(gty_app_command(&a, "ternary on") == 0);
     set_ranges(&a, 0.0, 1.0);
 
     /* Each channel is pinned to the top of its own range, so the pixel is
        the sum of the three basis colors at full strength.  Checked against
        the tables rather than against a color written down here, which would
        just be the same table copied into the test. */
-    rv_app_render(&a);
+    gty_app_render(&a);
     {
         const uint8_t *p = a.img.rgb + ((size_t)(a.img.h / 2) * a.img.w +
                                         a.img.w / 2) * 3;
@@ -16384,7 +16384,7 @@ static void test_ternary(void)
 
         for (c = 0; c < 3; c++)
             for (j = 0; j < 3; j++)
-                want[j] += rv_colormap_ternary(c)->rgb[RV_CMAP_SIZE - 1][j];
+                want[j] += gty_colormap_ternary(c)->rgb[GTY_CMAP_SIZE - 1][j];
         for (j = 0; j < 3; j++) {
             int w = want[j] > 255 ? 255 : want[j];
             if (p[j] != w)
@@ -16399,9 +16399,9 @@ static void test_ternary(void)
     /* The readout gives three values, not one, and the status line says
        which file carries which color -- the only thing left saying so once
        the color bar has gone. */
-    rv_buf_clear(&out);
+    gty_buf_clear(&out);
     a.status[0] = 0;
-    CHECK(rv_app_print(&a, "status", &out) == 0);
+    CHECK(gty_app_print(&a, "status", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len, " / "));
     CHECK(memmem_ascii(out.data, out.len, "ternary"));
     CHECK(memmem_ascii(out.data, out.len, "+"));
@@ -16410,19 +16410,19 @@ static void test_ternary(void)
        what changes when the bar is asked for, since a ternary frame has no
        single ramp to draw one from. */
     {
-        uint8_t *with = rv_xmalloc(n * 3);
+        uint8_t *with = gty_xmalloc(n * 3);
 
         CHECK(a.colorbar == 1);
-        rv_app_render(&a);
+        gty_app_render(&a);
         memcpy(with, a.img.rgb, n * 3);
-        CHECK(rv_app_command(&a, "bar off") == 0);
-        rv_app_render(&a);
+        CHECK(gty_app_command(&a, "bar off") == 0);
+        gty_app_render(&a);
         CHECK(memcmp(with, a.img.rgb, n * 3) == 0);
-        CHECK(rv_app_command(&a, "bar on") == 0);
+        CHECK(gty_app_command(&a, "bar on") == 0);
         free(with);
     }
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
     remove(TMPFILE2);
     remove(TMPFILE3);
@@ -16430,10 +16430,10 @@ static void test_ternary(void)
 
 static void test_open_close(void)
 {
-    rv_app a;
+    gty_app a;
     int i;
 
-    rv_test_group("open and close");
+    gty_test_group("open and close");
 
     write_ramp(TMPFILE, 256, 256);
     write_ramp_at(TMPFILE2, 200, 200, 101000.0, 199000.0, 25.0);
@@ -16442,7 +16442,7 @@ static void test_open_close(void)
     CHECK(a.nds == 1);
 
     /* Opening shows what was opened -- that is what asking for it means. */
-    CHECK(rv_app_command(&a, "open " TMPFILE2) == 0);
+    CHECK(gty_app_command(&a, "open " TMPFILE2) == 0);
     CHECK(a.nds == 2);
     CHECK(a.cur == 1);
     CHECK(strstr(a.raster->name, "interaction2") != NULL);
@@ -16457,16 +16457,16 @@ static void test_open_close(void)
 
     /* A path that is not there says so and changes nothing. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "open no_such_file.rvr") == -1);
+    CHECK(gty_app_command(&a, "open no_such_file.gty") == -1);
     CHECK(a.nds == 2);
     CHECK(a.status[0] != 0);
 
     /* No path at all is a usage error, not an open of "". */
-    CHECK(rv_app_command(&a, "open") == -1);
+    CHECK(gty_app_command(&a, "open") == -1);
     CHECK(a.nds == 2);
 
     /* Closing removes the one being shown and lands on a real neighbor. */
-    CHECK(rv_app_command(&a, "close") == 0);
+    CHECK(gty_app_command(&a, "close") == 0);
     CHECK(a.nds == 1);
     CHECK(a.cur == 0);
     CHECK(a.raster == a.ds[0].raster);
@@ -16475,56 +16475,56 @@ static void test_open_close(void)
 
     /* The last one cannot be closed: that is what :q is for. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "close") == -1);
+    CHECK(gty_app_command(&a, "close") == -1);
     CHECK(a.nds == 1);
     CHECK(strstr(a.status, "only dataset") != NULL);
 
     /* Closing while swiping or differencing turns those off rather than
        leaving them pointing at a slot that has moved. */
-    CHECK(rv_app_command(&a, "open " TMPFILE2) == 0);
-    CHECK(rv_app_command(&a, "swipe on") == 0);
+    CHECK(gty_app_command(&a, "open " TMPFILE2) == 0);
+    CHECK(gty_app_command(&a, "swipe on") == 0);
     CHECK(a.swipe == 1);
-    CHECK(rv_app_command(&a, "close") == 0);
+    CHECK(gty_app_command(&a, "close") == 0);
     CHECK(a.swipe == 0);
     CHECK(a.nds == 1);
 
-    CHECK(rv_app_command(&a, "open " TMPFILE2) == 0);
-    CHECK(rv_app_command(&a, "diff on") == 0);
+    CHECK(gty_app_command(&a, "open " TMPFILE2) == 0);
+    CHECK(gty_app_command(&a, "diff on") == 0);
     CHECK(a.diff == 1);
-    CHECK(rv_app_command(&a, "close") == 0);
+    CHECK(gty_app_command(&a, "close") == 0);
     CHECK(a.diff == 0);
     /* And the colormap the difference borrowed went back. */
     CHECK(strcmp(a.cmap->name, "coolwarm") != 0);
 
     /* Opening a third file while comparing two turns the comparison off:
        both name a pair by position, and the pair has just changed. */
-    CHECK(rv_app_command(&a, "open " TMPFILE2) == 0);
-    CHECK(rv_app_command(&a, "diff on") == 0);
+    CHECK(gty_app_command(&a, "open " TMPFILE2) == 0);
+    CHECK(gty_app_command(&a, "diff on") == 0);
     CHECK(a.diff == 1);
-    CHECK(rv_app_command(&a, "open " TMPFILE2) == 0);
+    CHECK(gty_app_command(&a, "open " TMPFILE2) == 0);
     CHECK(a.diff == 0);
-    CHECK(rv_app_command(&a, "swipe on") == 0);
-    CHECK(rv_app_command(&a, "open " TMPFILE2) == 0);
+    CHECK(gty_app_command(&a, "swipe on") == 0);
+    CHECK(gty_app_command(&a, "open " TMPFILE2) == 0);
     CHECK(a.swipe == 0);
 
     /* Filling the array is refused rather than overrunning it. */
-    for (i = a.nds; i < RV_MAX_DATASETS; i++)
-        CHECK(rv_app_command(&a, "open " TMPFILE2) == 0);
-    CHECK(a.nds == RV_MAX_DATASETS);
+    for (i = a.nds; i < GTY_MAX_DATASETS; i++)
+        CHECK(gty_app_command(&a, "open " TMPFILE2) == 0);
+    CHECK(a.nds == GTY_MAX_DATASETS);
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "open " TMPFILE2) == -1);
-    CHECK(a.nds == RV_MAX_DATASETS);
+    CHECK(gty_app_command(&a, "open " TMPFILE2) == -1);
+    CHECK(a.nds == GTY_MAX_DATASETS);
     CHECK(strstr(a.status, "limit") != NULL);
 
     /* And they all close again without leaking or landing anywhere silly. */
     while (a.nds > 1) {
-        CHECK(rv_app_command(&a, "close") == 0);
+        CHECK(gty_app_command(&a, "close") == 0);
         CHECK(a.cur >= 0 && a.cur < a.nds);
         CHECK(a.raster == a.ds[a.cur].raster);
     }
     CHECK(a.nds == 1);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE2);
 }
 
@@ -16536,11 +16536,11 @@ static void test_open_close(void)
  * that each pair agrees -- which is what stops the two drifting. */
 static void test_language(void)
 {
-    rv_app a;
+    gty_app a;
     double cx, cy, scale;
-    const rv_colormap *cm;
+    const gty_colormap *cm;
 
-    rv_test_group("keys and their long forms");
+    gty_test_group("keys and their long forms");
     if (open_app(&a) != 0) return;
 
     keys(&a, "gg");
@@ -16551,65 +16551,65 @@ static void test_language(void)
     keys(&a, "5l");
     scale = a.view.cx - cx;                 /* five steps, whatever they are */
     a.view.cx = cx;
-    CHECK(rv_app_command(&a, "pan right 5") == 0);
+    CHECK(gty_app_command(&a, "pan right 5") == 0);
     CHECK_NEAR(a.view.cx - cx, scale, 1e-9);
 
     a.view.cx = cx;
-    CHECK(rv_app_command(&a, "pa l 5") == 0);   /* the letter spellings too */
+    CHECK(gty_app_command(&a, "pa l 5") == 0);   /* the letter spellings too */
     CHECK_NEAR(a.view.cx - cx, scale, 1e-9);
 
     cy = a.view.cy;
-    CHECK(rv_app_command(&a, "pan down") == 0);
+    CHECK(gty_app_command(&a, "pan down") == 0);
     CHECK(a.view.cy > cy);
-    CHECK(rv_app_command(&a, "pan up") == 0);
+    CHECK(gty_app_command(&a, "pan up") == 0);
     CHECK_NEAR(a.view.cy, cy, 1e-9);
 
-    CHECK(rv_app_command(&a, "pan sideways") == -1);
-    CHECK(rv_app_command(&a, "pan") == -1);
+    CHECK(gty_app_command(&a, "pan sideways") == -1);
+    CHECK(gty_app_command(&a, "pan") == -1);
 
     /* :zoom in|out is = and -, and :zoom SCALE still means a scale. */
     keys(&a, "G");
     scale = a.view.scale;
-    CHECK(rv_app_command(&a, "zoom in 2") == 0);
+    CHECK(gty_app_command(&a, "zoom in 2") == 0);
     CHECK(a.view.scale < scale);
-    CHECK(rv_app_command(&a, "zoom out 2") == 0);
+    CHECK(gty_app_command(&a, "zoom out 2") == 0);
     CHECK_NEAR(a.view.scale, scale, 1e-9);
-    CHECK(rv_app_command(&a, "zoom 4") == 0);
+    CHECK(gty_app_command(&a, "zoom 4") == 0);
     CHECK_NEAR(a.view.scale, 4.0, 1e-12);
 
     /* :cmap next|prev is c and C, and :cmap NAME still names one. */
     cm = a.cmap;
-    CHECK(rv_app_command(&a, "cmap next") == 0);
+    CHECK(gty_app_command(&a, "cmap next") == 0);
     CHECK(a.cmap != cm);
-    CHECK(rv_app_command(&a, "cmap prev") == 0);
+    CHECK(gty_app_command(&a, "cmap prev") == 0);
     CHECK(a.cmap == cm);
-    CHECK(rv_app_command(&a, "cmap magma") == 0);
+    CHECK(gty_app_command(&a, "cmap magma") == 0);
     CHECK(strcmp(a.cmap->name, "magma") == 0);
 
     /* :invert is i. */
     CHECK(a.invert == 0);
-    CHECK(rv_app_command(&a, "invert") == 0);
+    CHECK(gty_app_command(&a, "invert") == 0);
     CHECK(a.invert == 1);
-    CHECK(rv_app_command(&a, "invert on") == 0);
+    CHECK(gty_app_command(&a, "invert on") == 0);
     CHECK(a.invert == 1);                       /* already on, still on */
-    CHECK(rv_app_command(&a, "inv off") == 0);
+    CHECK(gty_app_command(&a, "inv off") == 0);
     CHECK(a.invert == 0);
 
     /* :contrast is [ ] { }. */
-    CHECK(rv_app_command(&a, "range 0 100") == 0);
-    CHECK(rv_app_command(&a, "contrast narrow") == 0);
+    CHECK(gty_app_command(&a, "range 0 100") == 0);
+    CHECK(gty_app_command(&a, "contrast narrow") == 0);
     CHECK(a.vmax - a.vmin < 100.0);
-    CHECK(rv_app_command(&a, "con widen") == 0);
+    CHECK(gty_app_command(&a, "con widen") == 0);
     CHECK_NEAR(a.vmax - a.vmin, 100.0, 1e-9);
-    CHECK(rv_app_command(&a, "contrast sideways") == -1);
+    CHECK(gty_app_command(&a, "contrast sideways") == -1);
 
     /* :mark and :jump are m and '. */
-    CHECK(rv_app_command(&a, "zoom 2") == 0);
+    CHECK(gty_app_command(&a, "zoom 2") == 0);
     a.view.cx = 60; a.view.cy = 70;
-    CHECK(rv_app_command(&a, "mark q") == 0);
+    CHECK(gty_app_command(&a, "mark q") == 0);
     keys(&a, "10l10j");
     CHECK(a.view.cx != 60);
-    CHECK(rv_app_command(&a, "jump q") == 0);
+    CHECK(gty_app_command(&a, "jump q") == 0);
     CHECK_NEAR(a.view.cx, 60, 1e-9);
     CHECK_NEAR(a.view.cy, 70, 1e-9);
 
@@ -16617,20 +16617,20 @@ static void test_language(void)
     keys(&a, "'q");
     CHECK_NEAR(a.view.cx, 60, 1e-9);
 
-    CHECK(rv_app_command(&a, "jump Z") == -1);      /* not set */
-    CHECK(rv_app_command(&a, "mark") == -1);        /* needs a key */
-    CHECK(rv_app_command(&a, "mark ab") == -1);     /* exactly one */
+    CHECK(gty_app_command(&a, "jump Z") == -1);      /* not set */
+    CHECK(gty_app_command(&a, "mark") == -1);        /* needs a key */
+    CHECK(gty_app_command(&a, "mark ab") == -1);     /* exactly one */
 
     /* :marks is a panel, and what it lists is where each mark is.  The
        letters were all it used to say, and a letter cannot tell three
        anomalies apart -- so the position is the assertion, not the key. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "marks") == 0);
-    CHECK(a.panel == RV_PANEL_HELP && a.help_kind == RV_HELP_MARKS);
+    CHECK(gty_app_command(&a, "marks") == 0);
+    CHECK(a.panel == GTY_PANEL_HELP && a.help_kind == GTY_HELP_MARKS);
     CHECK(memmem_ascii(a.help.data, a.help.len, "q   100600.00 199300.00"));
     CHECK(memmem_ascii(a.help.data, a.help.len, "1:2"));   /* and the zoom */
     keys(&a, "q");
-    CHECK(a.panel == RV_PANEL_NONE);
+    CHECK(a.panel == GTY_PANEL_NONE);
 
     /* Two corners, so a selection can be said as well as drawn -- which is
        what lets a session carry one.
@@ -16641,8 +16641,8 @@ static void test_language(void)
        samples of 10 m is 2 x 1.5 km, and the line across it is 2.5 km,
        which is the 3-4-5 triangle and not a number that could come out
        right by accident. */
-    CHECK(rv_app_command(&a, "region 101000 199000 103000 197500") == 0);
-    CHECK(a.mode == RV_MODE_REGION);
+    CHECK(gty_app_command(&a, "region 101000 199000 103000 197500") == 0);
+    CHECK(a.mode == GTY_MODE_REGION);
     {
         double x0, y0, x1, y1;
 
@@ -16650,14 +16650,14 @@ static void test_language(void)
         CHECK_NEAR(x1 - x0, 200.0, 1e-6);      /* 2000 m of 10 m samples */
         CHECK_NEAR(y1 - y0, 150.0, 1e-6);
     }
-    CHECK(rv_app_command(&a, "line 101000 199000 103000 197500") == 0);
-    CHECK(a.mode == RV_MODE_LINE);
-    CHECK(rv_app_command(&a, "line off") == 0);
-    CHECK(!RV_SELECTING(&a));
+    CHECK(gty_app_command(&a, "line 101000 199000 103000 197500") == 0);
+    CHECK(a.mode == GTY_MODE_LINE);
+    CHECK(gty_app_command(&a, "line off") == 0);
+    CHECK(!GTY_SELECTING(&a));
     /* And the older spellings still mean what they meant. */
-    CHECK(rv_app_command(&a, "region off") == 0);
-    CHECK(rv_app_command(&a, "region sideways") == -1);
-    CHECK(rv_app_command(&a, "region 1 2 3") == -1);   /* three is not two
+    CHECK(gty_app_command(&a, "region off") == 0);
+    CHECK(gty_app_command(&a, "region sideways") == -1);
+    CHECK(gty_app_command(&a, "region 1 2 3") == -1);   /* three is not two
                                                           corners */
 
     /* Corners far outside the raster are refused, with the extent.
@@ -16675,38 +16675,38 @@ static void test_language(void)
        past this raster's right-hand edge on purpose, and boxing a feature
        at the edge is a thing people do.  A whole raster past it is not. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "region 1e308 1e308 -1e308 -1e308") == -1);
+    CHECK(gty_app_command(&a, "region 1e308 1e308 -1e308 -1e308") == -1);
     CHECK(strstr(a.status, "is off") != NULL);
     CHECK(strstr(a.status, "100000") != NULL);      /* the extent, to fix it */
-    CHECK(!RV_SELECTING(&a));
-    CHECK(rv_app_command(&a, "line 1e308 1e308 -1e308 -1e308") == -1);
-    CHECK(rv_app_command(&a, "region 1e9 1e9 2e9 2e9") == -1);
+    CHECK(!GTY_SELECTING(&a));
+    CHECK(gty_app_command(&a, "line 1e308 1e308 -1e308 -1e308") == -1);
+    CHECK(gty_app_command(&a, "region 1e9 1e9 2e9 2e9") == -1);
     /* And a real one is not caught by it: 256 samples of 10 m from
        100000,200000, so this is the middle of the raster. */
-    CHECK(rv_app_command(&a, "region 100500 199500 101500 198500") == 0);
-    CHECK(RV_SELECTING(&a));
-    CHECK(rv_app_command(&a, "region off") == 0);
+    CHECK(gty_app_command(&a, "region 100500 199500 101500 198500") == 0);
+    CHECK(GTY_SELECTING(&a));
+    CHECK(gty_app_command(&a, "region off") == 0);
 
     /* :region is v. */
-    CHECK(!RV_SELECTING(&a));
-    CHECK(rv_app_command(&a, "region on") == 0);
-    CHECK(RV_SELECTING(&a));
-    CHECK(rv_app_command(&a, "re off") == 0);
-    CHECK(!RV_SELECTING(&a));
+    CHECK(!GTY_SELECTING(&a));
+    CHECK(gty_app_command(&a, "region on") == 0);
+    CHECK(GTY_SELECTING(&a));
+    CHECK(gty_app_command(&a, "re off") == 0);
+    CHECK(!GTY_SELECTING(&a));
 
     /* :probe center is x; :probe COL ROW puts the readout somewhere. */
     a.probe_from_mouse = 1;
-    CHECK(rv_app_command(&a, "probe center") == 0);
+    CHECK(gty_app_command(&a, "probe center") == 0);
     CHECK(a.probe_from_mouse == 0);
-    CHECK(rv_app_command(&a, "pro 60 70") == 0);
+    CHECK(gty_app_command(&a, "pro 60 70") == 0);
     CHECK(a.probe_from_mouse == 1);
     {
         double rx, ry;
-        rv_view_to_raster(&a.view, a.probe_sx, a.probe_sy, &rx, &ry);
+        gty_view_to_raster(&a.view, a.probe_sx, a.probe_sy, &rx, &ry);
         CHECK_NEAR(rx, 60, 2.0);
         CHECK_NEAR(ry, 70, 2.0);
     }
-    CHECK(rv_app_command(&a, "probe sideways") == -1);
+    CHECK(gty_app_command(&a, "probe sideways") == -1);
 
     /* :normal presses keys, and a count reaches them. */
     keys(&a, "gg");
@@ -16714,14 +16714,14 @@ static void test_language(void)
     keys(&a, "3l");
     scale = a.view.cx - cx;
     a.view.cx = cx;
-    CHECK(rv_app_command(&a, "normal 3l") == 0);
+    CHECK(gty_app_command(&a, "normal 3l") == 0);
     CHECK_NEAR(a.view.cx - cx, scale, 1e-9);
 
     /* Escapes reach the parser: \x1b leaves region mode. */
-    CHECK(rv_app_command(&a, "region on") == 0);
-    CHECK(RV_SELECTING(&a));
-    CHECK(rv_app_command(&a, "normal \\e") == 0);
-    CHECK(!RV_SELECTING(&a));
+    CHECK(gty_app_command(&a, "region on") == 0);
+    CHECK(GTY_SELECTING(&a));
+    CHECK(gty_app_command(&a, "normal \\e") == 0);
+    CHECK(!GTY_SELECTING(&a));
 
     /* \x06 is Ctrl-F, one page down. */
     keys(&a, "G");
@@ -16729,19 +16729,19 @@ static void test_language(void)
     keys(&a, "\x06");
     cy = a.view.cy;
     a.view.cy = 128;
-    CHECK(rv_app_command(&a, "normal \\x06") == 0);
+    CHECK(gty_app_command(&a, "normal \\x06") == 0);
     CHECK_NEAR(a.view.cy, cy, 1e-9);
 
     /* An incomplete sequence is finished rather than handed back: a
        half-typed command line, a pending mark or a dangling count is
        state the caller did not ask for.  vim's :normal aborts the same
        way and for the same reason. */
-    CHECK(rv_app_command(&a, "normal :cmap magm") == 0);
+    CHECK(gty_app_command(&a, "normal :cmap magm") == 0);
     CHECK(a.cmd_mode == 0);
     CHECK(a.cmdlen == 0);
-    CHECK(rv_app_command(&a, "normal m") == 0);
+    CHECK(gty_app_command(&a, "normal m") == 0);
     CHECK(a.pending_op == 0);
-    CHECK(rv_app_command(&a, "normal 25") == 0);
+    CHECK(gty_app_command(&a, "normal 25") == 0);
     CHECK(a.count == 0);
 
     /* Commands calling keys calling commands is allowed two deep and
@@ -16749,29 +16749,29 @@ static void test_language(void)
        inner carriage return is escaped twice, so the outer level
        unescapes one backslash and passes a live \\r down to the next. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a,
+    CHECK(gty_app_command(&a,
                          "normal :normal :normal l\\\\r\\r") == 0);
     CHECK(strstr(a.status, "too deep") != NULL);
 
-    CHECK(rv_app_command(&a, "normal") == -1);
+    CHECK(gty_app_command(&a, "normal") == -1);
 
     /* --print: the answering half.  Everything the viewer would show as
        words, available to something with nowhere to draw. */
     {
-        rv_buf t;
+        gty_buf t;
         const char *names[] = { "status", "info", "stats", "messages" };
         int i;
 
         for (i = 0; i < 4; i++) {
             memset(&t, 0, sizeof t);
-            CHECK(rv_app_print(&a, names[i], &t) == 0);
+            CHECK(gty_app_print(&a, names[i], &t) == 0);
             CHECK(t.len > 0);
-            rv_buf_free(&t);
+            gty_buf_free(&t);
         }
 
         /* A pending message is not what this answer is for: the agent topic
            names `status` "the whole readout line" and `messages` "what the
-           status line said and lost".  rv_app_open clears the line after
+           status line said and lost".  gty_app_open clears the line after
            --cmd so that this answer would be the readout, which covered the
            messages a --cmd leaves and not the ones opening a file leaves --
            "no overviews" reached every answer on a file without pyramids,
@@ -16781,52 +16781,52 @@ static void test_language(void)
            the screen a later --render draws. */
         snprintf(a.status, sizeof a.status, "something happened");
         memset(&t, 0, sizeof t);
-        CHECK(rv_app_print(&a, "status", &t) == 0);
+        CHECK(gty_app_print(&a, "status", &t) == 0);
         CHECK(memmem_ascii(t.data, t.len, "something happened") == 0);
         CHECK(memmem_ascii(t.data, t.len, a.raster->name) == 1);
         CHECK(strcmp(a.status, "something happened") == 0);
-        rv_buf_free(&t);
+        gty_buf_free(&t);
 
         /* With nothing pending it names the file, the scale and the level it
            read from -- which is what stops a printed value claiming more
            than it knows. */
         a.status[0] = 0;
         memset(&t, 0, sizeof t);
-        CHECK(rv_app_print(&a, "status", &t) == 0);
+        CHECK(gty_app_print(&a, "status", &t) == 0);
         CHECK(memmem_ascii(t.data, t.len, a.raster->name) == 1);
         CHECK(memmem_ascii(t.data, t.len, " 1:") == 1);
         CHECK(memmem_ascii(t.data, t.len, " = ") == 1);
-        rv_buf_free(&t);
+        gty_buf_free(&t);
 
         /* info is the same words the panel shows. */
         memset(&t, 0, sizeof t);
-        CHECK(rv_app_print(&a, "info", &t) == 0);
+        CHECK(gty_app_print(&a, "info", &t) == 0);
         CHECK(memmem_ascii(t.data, t.len, "pyramid level") == 1);
         CHECK(memmem_ascii(t.data, t.len, a.raster->crs) == 1);
-        rv_buf_free(&t);
+        gty_buf_free(&t);
 
         /* A name it does not know is refused rather than printing nothing
            and looking like an empty answer. */
         memset(&t, 0, sizeof t);
-        CHECK(rv_app_print(&a, "wibble", &t) == -1);
+        CHECK(gty_app_print(&a, "wibble", &t) == -1);
         CHECK(t.len == 0);
-        rv_buf_free(&t);
+        gty_buf_free(&t);
     }
 
     /* One answer with no sentence around it, which is what a program asking
        a question wants.  The test raster is a ramp, value == x + y, so the
        answer is known rather than merely plausible. */
     {
-        rv_buf t;
+        gty_buf t;
         char   buf[64];
 
-        CHECK(rv_app_command(&a, "zoom 1") == 0);
-        CHECK(rv_app_command(&a, "probe 100 50") == 0);
+        CHECK(gty_app_command(&a, "zoom 1") == 0);
+        CHECK(gty_app_command(&a, "probe 100 50") == 0);
         memset(&t, 0, sizeof t);
-        CHECK(rv_app_print(&a, "value", &t) == 0);
+        CHECK(gty_app_print(&a, "value", &t) == 0);
         snprintf(buf, sizeof buf, "%.*s", (int)t.len, (char *)t.data);
         CHECK(atof(buf) > 149.0 && atof(buf) < 151.0);   /* 100 + 50 */
-        rv_buf_free(&t);
+        gty_buf_free(&t);
 
         /* The number, not the number the status line drew.
          *
@@ -16839,8 +16839,8 @@ static void test_language(void)
            two are told apart by the string, not by atof, which would
            accept either. */
         {
-            rv_app        b;
-            rv_app_config cfg;
+            gty_app        b;
+            gty_app_config cfg;
             char          e2[256] = {0};
 
             write_flat(TMPFILE2, 64, 64, 48439.6640625);
@@ -16852,32 +16852,32 @@ static void test_language(void)
             cfg.cols = 80;
             cfg.rows = 25;
             cfg.workers = -1;
-            if (rv_app_open(&b, &cfg, e2, sizeof e2) != 0) {
+            if (gty_app_open(&b, &cfg, e2, sizeof e2) != 0) {
                 printf("  setup failed: %s\n", e2);
                 CHECK(0);
             } else {
                 char got[64];
 
-                CHECK(rv_app_command(&b, "zoom 1") == 0);
-                CHECK(rv_app_command(&b, "probe 32 32") == 0);
+                CHECK(gty_app_command(&b, "zoom 1") == 0);
+                CHECK(gty_app_command(&b, "probe 32 32") == 0);
                 memset(&t, 0, sizeof t);
-                CHECK(rv_app_print(&b, "value", &t) == 0);
+                CHECK(gty_app_print(&b, "value", &t) == 0);
                 snprintf(got, sizeof got, "%.*s", (int)t.len, (char *)t.data);
                 CHECK(strstr(got, "48439.6641") != NULL);
                 CHECK(strstr(got, "48439.7") == NULL);
-                rv_buf_free(&t);
-                rv_app_close(&b);
+                gty_buf_free(&t);
+                gty_app_close(&b);
             }
         }
 
         /* A position outside the raster is "--", not the nearest value that
            happens to be on screen.  Clamping the probe into the view was
            the first version of this and answered about the wrong place. */
-        CHECK(rv_app_command(&a, "probe -50 -50") == 0);
+        CHECK(gty_app_command(&a, "probe -50 -50") == 0);
         memset(&t, 0, sizeof t);
-        CHECK(rv_app_print(&a, "value", &t) == 0);
+        CHECK(gty_app_print(&a, "value", &t) == 0);
         CHECK(memmem_ascii(t.data, t.len, "--") == 1);
-        rv_buf_free(&t);
+        gty_buf_free(&t);
 
         /* Two positions far outside the view give two different answers,
            which the clamped version could not: they all landed on the same
@@ -16885,18 +16885,18 @@ static void test_language(void)
         {
             char first[64], second[64];
 
-            CHECK(rv_app_command(&a, "probe 10 10") == 0);
+            CHECK(gty_app_command(&a, "probe 10 10") == 0);
             memset(&t, 0, sizeof t);
-            CHECK(rv_app_print(&a, "value", &t) == 0);
+            CHECK(gty_app_print(&a, "value", &t) == 0);
             snprintf(first, sizeof first, "%.*s", (int)t.len, (char *)t.data);
-            rv_buf_free(&t);
+            gty_buf_free(&t);
 
-            CHECK(rv_app_command(&a, "probe 200 200") == 0);
+            CHECK(gty_app_command(&a, "probe 200 200") == 0);
             memset(&t, 0, sizeof t);
-            CHECK(rv_app_print(&a, "value", &t) == 0);
+            CHECK(gty_app_print(&a, "value", &t) == 0);
             snprintf(second, sizeof second, "%.*s", (int)t.len,
                      (char *)t.data);
-            rv_buf_free(&t);
+            gty_buf_free(&t);
 
             CHECK(strcmp(first, second) != 0);
             CHECK(atof(second) > atof(first));
@@ -16904,18 +16904,18 @@ static void test_language(void)
 
         /* position and level answer about the same place. */
         memset(&t, 0, sizeof t);
-        CHECK(rv_app_print(&a, "position", &t) == 0);
+        CHECK(gty_app_print(&a, "position", &t) == 0);
         CHECK(t.len > 1);
-        rv_buf_free(&t);
+        gty_buf_free(&t);
 
         memset(&t, 0, sizeof t);
-        CHECK(rv_app_print(&a, "level", &t) == 0);
+        CHECK(gty_app_print(&a, "level", &t) == 0);
         snprintf(buf, sizeof buf, "%.*s", (int)t.len, (char *)t.data);
         CHECK(atoi(buf) == 0);          /* at 1:1 it is the data itself */
-        rv_buf_free(&t);
+        gty_buf_free(&t);
     }
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 
@@ -16926,21 +16926,21 @@ static void test_language(void)
  * minimum and maximum are the values at its two ends. */
 static void test_line(void)
 {
-    rv_app a;
+    gty_app a;
     float  s[64];
     int    n, i;
 
-    rv_test_group("line and profile");
+    gty_test_group("line and profile");
     if (open_app(&a) != 0) return;
 
     keys(&a, "gg");
     keys(&a, "x");
 
     /* V selects a line where v selects a box, and they share the ends. */
-    CHECK(!RV_SELECTING(&a));
+    CHECK(!GTY_SELECTING(&a));
     keys(&a, "V");
-    CHECK(RV_SELECTING(&a));
-    CHECK(a.mode == RV_MODE_LINE);
+    CHECK(GTY_SELECTING(&a));
+    CHECK(a.mode == GTY_MODE_LINE);
     CHECK_NEAR(a.anchor_x, a.cur_x, 1e-9);
 
     keys(&a, "6l4j");
@@ -16951,12 +16951,12 @@ static void test_line(void)
     {
         double ax = a.anchor_x, cx = a.cur_x;
         keys(&a, "v");
-        CHECK(RV_SELECTING(&a));
-        CHECK(a.mode != RV_MODE_LINE);
+        CHECK(GTY_SELECTING(&a));
+        CHECK(a.mode != GTY_MODE_LINE);
         CHECK_NEAR(a.anchor_x, ax, 1e-9);
         CHECK_NEAR(a.cur_x, cx, 1e-9);
         keys(&a, "V");
-        CHECK(a.mode == RV_MODE_LINE);
+        CHECK(a.mode == GTY_MODE_LINE);
         CHECK_NEAR(a.cur_x, cx, 1e-9);
     }
 
@@ -16991,7 +16991,7 @@ static void test_line(void)
     {
         double before = a.view.scale;
         keys(&a, "z");
-        CHECK(!RV_SELECTING(&a));
+        CHECK(!GTY_SELECTING(&a));
         CHECK(a.view.scale < before);
     }
 
@@ -17003,56 +17003,56 @@ static void test_line(void)
     CHECK_NEAR(a.cur_y, a.anchor_y, 1e-9);
     a.status[0] = 0;
     keys(&a, "z");
-    CHECK(!RV_SELECTING(&a));
+    CHECK(!GTY_SELECTING(&a));
     CHECK(strstr(a.status, "no area") == NULL);
 
     /* V then V clears, and Escape clears. */
     keys(&a, "V");
-    CHECK(RV_SELECTING(&a));
+    CHECK(GTY_SELECTING(&a));
     keys(&a, "V");
-    CHECK(!RV_SELECTING(&a));
+    CHECK(!GTY_SELECTING(&a));
     keys(&a, "V");
     keys(&a, "\x1b");
-    rv_app_idle(&a);
-    CHECK(!RV_SELECTING(&a));
+    gty_app_idle(&a);
+    CHECK(!GTY_SELECTING(&a));
 
     /* :line is the long form, and :region switches kind. */
-    CHECK(rv_app_command(&a, "line on") == 0);
-    CHECK(a.mode == RV_MODE_LINE);
-    CHECK(rv_app_command(&a, "region on") == 0);
-    CHECK(a.mode == RV_MODE_REGION);
-    CHECK(rv_app_command(&a, "li on") == 0);
-    CHECK(a.mode == RV_MODE_LINE);
-    CHECK(rv_app_command(&a, "line off") == 0);
-    CHECK(!RV_SELECTING(&a));
-    CHECK(rv_app_command(&a, "line sideways") == -1);
+    CHECK(gty_app_command(&a, "line on") == 0);
+    CHECK(a.mode == GTY_MODE_LINE);
+    CHECK(gty_app_command(&a, "region on") == 0);
+    CHECK(a.mode == GTY_MODE_REGION);
+    CHECK(gty_app_command(&a, "li on") == 0);
+    CHECK(a.mode == GTY_MODE_LINE);
+    CHECK(gty_app_command(&a, "line off") == 0);
+    CHECK(!GTY_SELECTING(&a));
+    CHECK(gty_app_command(&a, "line sideways") == -1);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 /* The profile is actually drawn, and takes the place of the histogram. */
 static void test_profile_drawn(void)
 {
-    rv_app a;
+    gty_app a;
     size_t n;
     uint8_t *without;
     int i, differing = 0, top = 0;
 
-    rv_test_group("profile is drawn");
+    gty_test_group("profile is drawn");
     if (open_app(&a) != 0) return;
 
-    rv_image_resize(&a.img, a.view.w, a.view.h);
+    gty_image_resize(&a.img, a.view.w, a.view.h);
     keys(&a, "gg");
     keys(&a, "x");
     a.colorbar = 0;
 
     n = (size_t)a.img.w * a.img.h * 3;
-    without = rv_xmalloc(n);
-    rv_app_render(&a);
+    without = gty_xmalloc(n);
+    gty_app_render(&a);
     memcpy(without, a.img.rgb, n);
 
     keys(&a, "V6l4j");
-    rv_app_render(&a);
+    gty_app_render(&a);
 
     for (i = 0; i < (int)n; i += 3)
         if (memcmp(a.img.rgb + i, without + i, 3) != 0) {
@@ -17067,18 +17067,18 @@ static void test_profile_drawn(void)
 
     /* With a line up the distribution gives way to it. */
     a.hist = 1;
-    rv_app_render(&a);
-    CHECK(a.mode == RV_MODE_LINE);
+    gty_app_render(&a);
+    CHECK(a.mode == GTY_MODE_LINE);
 
     /* Clearing puts the frame back exactly. */
     a.hist = 0;
     keys(&a, "V");
-    CHECK(!RV_SELECTING(&a));
-    rv_app_render(&a);
+    CHECK(!GTY_SELECTING(&a));
+    gty_app_render(&a);
     CHECK(memcmp(a.img.rgb, without, n) == 0);
 
     free(without);
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 
@@ -17089,10 +17089,10 @@ static void test_profile_drawn(void)
  * actions write it. */
 static void test_jump_back(void)
 {
-    rv_app a;
+    gty_app a;
     double cx, cy, scale;
 
-    rv_test_group("jump back and bands");
+    gty_test_group("jump back and bands");
     if (open_app(&a) != 0) return;
 
     /* Somewhere particular, then away, then back. */
@@ -17123,7 +17123,7 @@ static void test_jump_back(void)
     /* :goto sets it too. */
     keys(&a, "G");
     a.view.cx = 100; a.view.cy = 100;
-    CHECK(rv_app_command(&a, "goto 101000 199000") == 0);
+    CHECK(gty_app_command(&a, "goto 101000 199000") == 0);
     keys(&a, "''");
     CHECK_NEAR(a.view.cx, 100, 1e-9);
     CHECK_NEAR(a.view.cy, 100, 1e-9);
@@ -17133,13 +17133,13 @@ static void test_jump_back(void)
     a.view.cx = 120; a.view.cy = 120;
     cx = a.view.cx;
     keys(&a, "xv6l6jz");
-    CHECK(!RV_SELECTING(&a));
+    CHECK(!GTY_SELECTING(&a));
     keys(&a, "''");
     CHECK_NEAR(a.view.cx, cx, 1e-6);
 
     /* A single-band file says so rather than pretending to cycle. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "band next") == -1);
+    CHECK(gty_app_command(&a, "band next") == -1);
     CHECK(strstr(a.status, "one band") != NULL);
     CHECK(a.raster->nbands == 1);
 
@@ -17148,7 +17148,7 @@ static void test_jump_back(void)
     keys(&a, "\x0e");
     CHECK(strstr(a.status, "one band") != NULL);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 
@@ -17160,11 +17160,11 @@ static void test_jump_back(void)
  * twice -- so paragraphs are gathered and filled from the whole. */
 static void test_help_layout(void)
 {
-    rv_app a;
+    gty_app a;
     int widths[] = { 40, 60, 100, 140 };
     int w;
 
-    rv_test_group("manual layout");
+    gty_test_group("manual layout");
     if (open_app(&a) != 0) return;
 
     for (w = 0; w < (int)(sizeof widths / sizeof widths[0]); w++) {
@@ -17175,7 +17175,7 @@ static void test_help_layout(void)
 
         a.term.cols = cols;
         a.term.rows = 40;
-        CHECK(rv_app_command(&a, "help language") == 0);
+        CHECK(gty_app_command(&a, "help language") == 0);
 
         p = (const char *)a.help.data;
         end = p + a.help.len;
@@ -17214,7 +17214,7 @@ static void test_help_layout(void)
 
     /* Re-laid out when the window changes width, not left at the old one. */
     a.term.cols = 100;
-    CHECK(rv_app_command(&a, "help language") == 0);
+    CHECK(gty_app_command(&a, "help language") == 0);
     {
         int wide = a.help_lines;
         a.term.cols = 40;
@@ -17222,7 +17222,7 @@ static void test_help_layout(void)
         CHECK(a.help_lines > wide);   /* narrower means more lines */
     }
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 
@@ -17232,33 +17232,33 @@ static void test_help_layout(void)
  * a signed field gets a range straddling zero, and counts do not. */
 static void test_mode(void)
 {
-    rv_app a;
+    gty_app a;
 
-    rv_test_group("what kind of survey this is");
+    gty_test_group("what kind of survey this is");
     write_ramp_at(TMPFILE2, 200, 200, 101000.0, 199000.0, 25.0);
     if (open_app(&a) != 0) return;
 
     keys(&a, "gg");
-    CHECK(a.ds[a.cur].kind == RV_KIND_GENERIC);
+    CHECK(a.ds[a.cur].kind == GTY_KIND_GENERIC);
 
     /* Magnetic: a diverging ramp and zero in the middle. */
-    CHECK(rv_app_command(&a, "syntax magnetic") == 0);
-    CHECK(a.ds[a.cur].kind == RV_KIND_MAGNETIC);
+    CHECK(gty_app_command(&a, "syntax magnetic") == 0);
+    CHECK(a.ds[a.cur].kind == GTY_KIND_MAGNETIC);
     CHECK(strcmp(a.cmap->name, "coolwarm") == 0);
     CHECK(a.vmin < 0.0 && a.vmax > 0.0);
     CHECK_NEAR(a.vmin, -a.vmax, 1e-9);
 
     /* Gravity is the same shape of quantity and gets the same treatment. */
-    CHECK(rv_app_command(&a, "syntax gravity") == 0);
-    CHECK(a.ds[a.cur].kind == RV_KIND_GRAVITY);
+    CHECK(gty_app_command(&a, "syntax gravity") == 0);
+    CHECK(a.ds[a.cur].kind == GTY_KIND_GRAVITY);
     CHECK_NEAR(a.vmin, -a.vmax, 1e-9);
 
     /* Radiometric counts are not signed: a sequential ramp, and no
        insistence that zero be in the middle of it. */
-    CHECK(rv_app_command(&a, "syntax radiometric") == 0);
-    CHECK(a.ds[a.cur].kind == RV_KIND_RADIOMETRIC);
+    CHECK(gty_app_command(&a, "syntax radiometric") == 0);
+    CHECK(a.ds[a.cur].kind == GTY_KIND_RADIOMETRIC);
     CHECK(strcmp(a.cmap->name, "viridis") == 0);
-    CHECK(rv_app_command(&a, "auto") == 0);
+    CHECK(gty_app_command(&a, "auto") == 0);
     CHECK(a.vmin > 0.0);          /* the test ramp is all positive */
 
     /* And the same on a survey of readings, where it was silently doing
@@ -17292,12 +17292,12 @@ static void test_mode(void)
                             (k % 50 == 0) ? 4000 : 40 + k + li);
             fclose(f);
 
-            CHECK(rv_app_command(&a, "open " TMPVEC) == 0);
-            CHECK(rv_raster_vector(a.raster));
+            CHECK(gty_app_command(&a, "open " TMPVEC) == 0);
+            CHECK(gty_raster_vector(a.raster));
             wide = a.vmax - a.vmin;             /* the whole of it, on open */
             CHECK(wide > 0.0);
 
-            CHECK(rv_app_command(&a, "syntax magnetic") == 0);
+            CHECK(gty_app_command(&a, "syntax magnetic") == 0);
             if (!(a.vmin < 0.0 && a.vmax > 0.0))
                 printf("  a magnetic survey of readings kept [%g,%g]\n",
                        a.vmin, a.vmax);
@@ -17307,47 +17307,47 @@ static void test_mode(void)
             /* Counts are stretched to what is on screen rather than left
                spanning the outliers, which is what the topic says is right
                for them and what nothing was doing. */
-            CHECK(rv_app_command(&a, "syntax radiometric") == 0);
+            CHECK(gty_app_command(&a, "syntax radiometric") == 0);
             if (!(a.vmax - a.vmin < wide))
                 printf("  radiometric left the whole range: %g\n",
                        a.vmax - a.vmin);
             CHECK(a.vmax - a.vmin < wide);
             CHECK(strcmp(a.cmap->name, "viridis") == 0);
 
-            CHECK(rv_app_command(&a, "close") == 0);
+            CHECK(gty_app_command(&a, "close") == 0);
         }
-        rv_file_remove(TMPVEC);
+        gty_file_remove(TMPVEC);
     }
 
     /* The defaults are applied on the way in, not held as a rule: what the
        user chooses afterward stands. */
-    CHECK(rv_app_command(&a, "syntax magnetic") == 0);
-    CHECK(rv_app_command(&a, "cmap magma") == 0);
-    CHECK(rv_app_command(&a, "range 0 100") == 0);
+    CHECK(gty_app_command(&a, "syntax magnetic") == 0);
+    CHECK(gty_app_command(&a, "cmap magma") == 0);
+    CHECK(gty_app_command(&a, "range 0 100") == 0);
     CHECK(strcmp(a.cmap->name, "magma") == 0);
     CHECK_NEAR(a.vmin, 0.0, 1e-12);
-    CHECK(a.ds[a.cur].kind == RV_KIND_MAGNETIC);   /* still magnetic */
+    CHECK(a.ds[a.cur].kind == GTY_KIND_MAGNETIC);   /* still magnetic */
 
     /* It belongs to the dataset, so it survives a switch away and back. */
-    CHECK(rv_app_command(&a, "open " TMPFILE2) == 0);
-    CHECK(a.ds[a.cur].kind == RV_KIND_GENERIC);    /* the new one */
-    CHECK(rv_app_command(&a, "ds 1") == 0);
-    CHECK(a.ds[a.cur].kind == RV_KIND_MAGNETIC);
+    CHECK(gty_app_command(&a, "open " TMPFILE2) == 0);
+    CHECK(a.ds[a.cur].kind == GTY_KIND_GENERIC);    /* the new one */
+    CHECK(gty_app_command(&a, "ds 1") == 0);
+    CHECK(a.ds[a.cur].kind == GTY_KIND_MAGNETIC);
 
     /* Reporting, and refusing what it does not know. */
     a.status[0] = 0;
-    CHECK(rv_app_command(&a, "syntax") == 0);
+    CHECK(gty_app_command(&a, "syntax") == 0);
     CHECK(strstr(a.status, "magnetic") != NULL);
-    CHECK(rv_app_command(&a, "syntax wibble") == -1);
-    CHECK(a.ds[a.cur].kind == RV_KIND_MAGNETIC);
+    CHECK(gty_app_command(&a, "syntax wibble") == -1);
+    CHECK(a.ds[a.cur].kind == GTY_KIND_MAGNETIC);
 
     /* :syn is the abbreviation, and :m is still mark. */
-    CHECK(rv_app_command(&a, "syn gravity") == 0);
-    CHECK(a.ds[a.cur].kind == RV_KIND_GRAVITY);
-    CHECK(rv_app_command(&a, "m z") == 0);
+    CHECK(gty_app_command(&a, "syn gravity") == 0);
+    CHECK(a.ds[a.cur].kind == GTY_KIND_GRAVITY);
+    CHECK(gty_app_command(&a, "m z") == 0);
     CHECK(a.marks['z'].set == 1);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE2);
 }
 
@@ -17367,11 +17367,11 @@ static void test_tiny_terminal(void)
     };
     int k;
 
-    rv_test_group("tiny terminals");
+    gty_test_group("tiny terminals");
 
     for (k = 0; k < (int)(sizeof SIZES / sizeof SIZES[0]); k++) {
-        rv_app a;
-        rv_app_config cfg;
+        gty_app a;
+        gty_app_config cfg;
         char err[256] = {0};
 
         memset(&cfg, 0, sizeof cfg);
@@ -17383,7 +17383,7 @@ static void test_tiny_terminal(void)
         cfg.cols = SIZES[k][0];
         cfg.rows = SIZES[k][1];
 
-        if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+        if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
             printf("  %dx%d: %s\n", SIZES[k][0], SIZES[k][1], err);
             CHECK(0);
             continue;
@@ -17392,31 +17392,31 @@ static void test_tiny_terminal(void)
         /* Everything on at once, which is the worst case for a small frame. */
         a.colorbar = 1;
         a.hist = 1;
-        rv_image_resize(&a.img, a.view.w, a.view.h);
+        gty_image_resize(&a.img, a.view.w, a.view.h);
 
-        rv_app_render(&a);
+        gty_app_render(&a);
         CHECK(a.img.w >= 1 && a.img.h >= 1);
 
         /* With a selection, which adds the box and then the profile. */
         keys(&a, "x");
         keys(&a, "v3l2j");
-        rv_app_render(&a);
+        gty_app_render(&a);
         keys(&a, "V");
-        rv_app_render(&a);
+        gty_app_render(&a);
         keys(&a, "V");
 
         /* And the panels, which lay themselves out against the window. */
-        CHECK(rv_app_command(&a, "help language") == 0);
+        CHECK(gty_app_command(&a, "help language") == 0);
         CHECK(a.help_lines > 0);
-        CHECK(rv_app_command(&a, "stats") == 0);
-        CHECK(rv_app_command(&a, "info") == 0);
+        CHECK(gty_app_command(&a, "stats") == 0);
+        CHECK(gty_app_command(&a, "info") == 0);
 
         /* Motion and contrast still work at any size. */
         keys(&a, "5l3j=-a");
-        rv_app_render(&a);
+        gty_app_render(&a);
         CHECK(a.vmax > a.vmin);
 
-        rv_app_close(&a);
+        gty_app_close(&a);
     }
 }
 
@@ -17431,16 +17431,16 @@ static void test_tiny_terminal(void)
  * there: 644 pixels of raster where 812 was right. */
 static void test_first_layout(void)
 {
-    rv_app a;
+    gty_app a;
     double before, after;
 
-    rv_test_group("the first layout");
+    gty_test_group("the first layout");
 
     if (open_app(&a) != 0) return;
 
     /* Where the provisional layout leaves it. */
     relayout_view(&a, 80, 48);
-    CHECK(rv_view_is_fit(&a.view, a.raster->width, a.raster->height));
+    CHECK(gty_view_is_fit(&a.view, a.raster->width, a.raster->height));
     before = a.view.scale;
 
     /* The real answer arrives: a bigger viewport, so a smaller scale -- more
@@ -17448,21 +17448,21 @@ static void test_first_layout(void)
        them, and the whole dataset still fits. */
     relayout_view(&a, 160, 96);
     CHECK(a.view.scale < before);
-    CHECK(rv_view_is_fit(&a.view, a.raster->width, a.raster->height));
+    CHECK(gty_view_is_fit(&a.view, a.raster->width, a.raster->height));
 
     /* Now the case that was broken: a pan before the real answer arrives. */
     relayout_view(&a, 80, 48);
     before = a.view.scale;
     keys(&a, "j");
-    CHECK(rv_view_is_fit(&a.view, a.raster->width, a.raster->height) == 0);
+    CHECK(gty_view_is_fit(&a.view, a.raster->width, a.raster->height) == 0);
 
     relayout_view(&a, 160, 96);
     after = a.view.scale;
     CHECK(after < before);              /* refitted, not frozen */
     {
         /* And refitted to exactly what a fresh fit would have chosen. */
-        rv_view t = a.view;
-        rv_view_fit(&t, a.raster->width, a.raster->height);
+        gty_view t = a.view;
+        gty_view_fit(&t, a.raster->width, a.raster->height);
         CHECK(fabs(t.scale - after) <= 1e-9 * t.scale);
     }
 
@@ -17470,12 +17470,12 @@ static void test_first_layout(void)
        is the behavior the looser question must not have cost. */
     keys(&a, "-");
     before = a.view.scale;
-    CHECK(rv_view_is_fit_scale(&a.view, a.raster->width,
+    CHECK(gty_view_is_fit_scale(&a.view, a.raster->width,
                                a.raster->height) == 0);
     relayout_view(&a, 240, 144);
     CHECK(fabs(a.view.scale - before) <= 1e-9 * before);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 /* A stated zoom is a statement, not a view somebody was watching.
@@ -17490,10 +17490,10 @@ static void test_first_layout(void)
  * every headless round trip was exact. */
 static void test_stated_zoom_survives_the_cell(void)
 {
-    rv_app a;
+    gty_app a;
     int    cw;
 
-    rv_test_group("a stated zoom survives the cell answer");
+    gty_test_group("a stated zoom survives the cell answer");
 
     write_ramp(TMPFILE, 256, 256);
 
@@ -17502,7 +17502,7 @@ static void test_stated_zoom_survives_the_cell(void)
     /* The provisional layout is the one open_app already did.  A session
        line states a scale; the statement clears the cell it was laid out
        against, which is what makes it absolute. */
-    CHECK(rv_app_command(&a, "zoom 2") == 0);
+    CHECK(gty_app_command(&a, "zoom 2") == 0);
     CHECK(a.view.scale == 2.0);
     CHECK(a.fb_cell_w == 0);
 
@@ -17523,7 +17523,7 @@ static void test_stated_zoom_survives_the_cell(void)
         CHECK(fabs(a.view.scale - before * 0.5) <= 1e-12 * before);
     }
     a.gfx->cell_w = cw;
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 /* A fitted view is written as its intent.
@@ -17535,10 +17535,10 @@ static void test_stated_zoom_survives_the_cell(void)
  * number instead. */
 static void test_session_writes_fit_as_fit(void)
 {
-    rv_app a;
-    rv_buf t;
+    gty_app a;
+    gty_buf t;
 
-    rv_test_group("a fitted view is written as fit");
+    gty_test_group("a fitted view is written as fit");
 
     write_ramp(TMPFILE, 256, 256);
 
@@ -17546,25 +17546,25 @@ static void test_session_writes_fit_as_fit(void)
     memset(&t, 0, sizeof t);
 
     /* Fresh open is fitted: the file says so by name, not by number. */
-    rv_session_text(&a, &t);
+    gty_session_text(&a, &t);
     CHECK(t.len >= 4 && memcmp((char *)t.data + t.len - 4, "fit\n", 4) == 0);
     CHECK(strstr((char *)t.data, "zoom ") == NULL);
 
     /* A chosen scale is a number, with its place beside it. */
-    CHECK(rv_app_command(&a, "zoom 2") == 0);
-    rv_buf_clear(&t);
-    rv_session_text(&a, &t);
+    CHECK(gty_app_command(&a, "zoom 2") == 0);
+    gty_buf_clear(&t);
+    gty_session_text(&a, &t);
     CHECK(strstr((char *)t.data, "zoom 2\n") != NULL);
     CHECK(strstr((char *)t.data, "goto ") != NULL);
 
     /* And :fit is fit again. */
-    CHECK(rv_app_command(&a, "fit") == 0);
-    rv_buf_clear(&t);
-    rv_session_text(&a, &t);
+    CHECK(gty_app_command(&a, "fit") == 0);
+    gty_buf_clear(&t);
+    gty_session_text(&a, &t);
     CHECK(t.len >= 4 && memcmp((char *)t.data + t.len - 4, "fit\n", 4) == 0);
 
-    rv_buf_free(&t);
-    rv_app_close(&a);
+    gty_buf_free(&t);
+    gty_app_close(&a);
 }
 
 /* A diagnostic that is a snapshot is not a diagnostic.
@@ -17572,42 +17572,42 @@ static void test_session_writes_fit_as_fit(void)
  * The manual is fixed text: it is wrapped once when a topic is opened and
  * again only if the window changes width.  The diagnostics panel and the
  * message list are not fixed -- they describe a system that is still moving.
- * `rv --cmd stats` opens the panel before the terminal has been probed, and
+ * `geotty --cmd stats` opens the panel before the terminal has been probed, and
  * it sat there saying "query answered no" while the log, four lines later,
  * recorded the terminal's answer and its name.  Photographed both ways. */
 static void test_live_panels(void)
 {
-    rv_app a;
+    gty_app a;
 
-    rv_test_group("panels that go stale");
+    gty_test_group("panels that go stale");
 
     if (open_app(&a) != 0) return;
 
-    CHECK(rv_app_command(&a, "stats") == 0);
+    CHECK(gty_app_command(&a, "stats") == 0);
     CHECK(help_is_live(&a));
 
-    CHECK(rv_app_command(&a, "messages") == 0);
+    CHECK(gty_app_command(&a, "messages") == 0);
     CHECK(help_is_live(&a));
 
     /* The manual does not change under anybody, so it is wrapped once. */
-    CHECK(rv_app_command(&a, "help keys") == 0);
+    CHECK(gty_app_command(&a, "help keys") == 0);
     CHECK(!help_is_live(&a));
-    CHECK(rv_app_command(&a, "help") == 0);
+    CHECK(gty_app_command(&a, "help") == 0);
     CHECK(!help_is_live(&a));
 
     /* And a rebuild really does pick up what has happened since.  The line
        count alone would not have shown it: an empty list says "nothing yet",
        so the first message replaces a line rather than adding one -- which is
        exactly the kind of assertion that passes whatever the code does. */
-    CHECK(rv_app_command(&a, "messages") == 0);
+    CHECK(gty_app_command(&a, "messages") == 0);
     CHECK(!memmem_ascii(a.help.data, a.help.len, "cell 10x20"));
     a.term.cell_w = 10;
     a.term.cell_h = 20;
-    CHECK(rv_app_command(&a, "cell") == 0);
+    CHECK(gty_app_command(&a, "cell") == 0);
     render_help(&a);
     CHECK(memmem_ascii(a.help.data, a.help.len, "cell 10x20"));
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 /* Which backend the viewer picks, given what it was able to learn.
@@ -17626,9 +17626,9 @@ static void test_live_panels(void)
  * not answer at all. */
 static void test_backend_choice(void)
 {
-    rv_app a;
+    gty_app a;
 
-    rv_test_group("which backend, and why");
+    gty_test_group("which backend, and why");
 
     if (open_app(&a) != 0) return;
 
@@ -17677,7 +17677,7 @@ static void test_backend_choice(void)
 
     putenv_("TERM_PROGRAM=");
     putenv_("WT_SESSION=");
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 /* Enter follows a reference in the manual, and Ctrl-O comes back.
@@ -17692,7 +17692,7 @@ static void test_backend_choice(void)
  * The cursor is put on a line by searching the rendered text for it rather
  * than by counting, because the manual is rewrapped to the window and a line
  * number is a fact about one width. */
-static int panel_line_with(const rv_app *a, const char *needle, int *col)
+static int panel_line_with(const gty_app *a, const char *needle, int *col)
 {
     int i;
 
@@ -17709,35 +17709,35 @@ static int panel_line_with(const rv_app *a, const char *needle, int *col)
     return -1;
 }
 
-static const char *panel_topic(const rv_app *a)
+static const char *panel_topic(const gty_app *a)
 {
-    return a->help_which ? ((const rv_help_topic *)a->help_which)->name : "";
+    return a->help_which ? ((const gty_help_topic *)a->help_which)->name : "";
 }
 
 static void test_following_a_reference(void)
 {
-    rv_app a;
+    gty_app a;
     int    line, col = 0, left_on;
 
-    rv_test_group("following a reference in the manual");
+    gty_test_group("following a reference in the manual");
 
     write_ramp(TMPFILE, 32, 32);
     if (open_app(&a) != 0) return;
 
     /* The tutor's first step ends "(:h motion  :h inspect)": two on one
        line, which is the case the rule about the cursor exists for. */
-    CHECK(rv_app_command(&a, "h tutor") == 0);
+    CHECK(gty_app_command(&a, "h tutor") == 0);
     CHECK(strcmp(panel_topic(&a), "tutor") == 0);
     line = panel_line_with(&a, ":h motion  :h inspect", &col);
     CHECK(line >= 0);
-    if (line < 0) { rv_app_close(&a); remove(TMPFILE); return; }
+    if (line < 0) { gty_app_close(&a); remove(TMPFILE); return; }
 
     /* At the start of the line the first reference is the next one. */
     a.help_cur = line;
     a.help_col = 0;
     left_on = line;
     keys(&a, "\r");
-    CHECK(a.panel == RV_PANEL_HELP);
+    CHECK(a.panel == GTY_PANEL_HELP);
     CHECK(strcmp(panel_topic(&a), "motion") == 0);
     CHECK(a.help_cur == 0);                    /* arrived at its top */
     CHECK(a.nhelp_trail == 1);
@@ -17794,18 +17794,18 @@ static void test_following_a_reference(void)
 
     /* The index has no ":h" on its rows: the row is the topic, bracket
        and all. */
-    CHECK(rv_app_command(&a, "h") == 0);
-    CHECK(a.help_kind == RV_HELP_INDEX);
+    CHECK(gty_app_command(&a, "h") == 0);
+    CHECK(a.help_kind == GTY_HELP_INDEX);
     line = panel_line_with(&a, "tu[tor]", &col);
     CHECK(line >= 0);
     if (line >= 0) {
         a.help_cur = line;
         a.help_col = 0;
         keys(&a, "\r");
-        CHECK(a.help_kind == RV_HELP_TOPIC);
+        CHECK(a.help_kind == GTY_HELP_TOPIC);
         CHECK(strcmp(panel_topic(&a), "tutor") == 0);
         keys(&a, "\x0f");
-        CHECK(a.help_kind == RV_HELP_INDEX);
+        CHECK(a.help_kind == GTY_HELP_INDEX);
         CHECK(a.help_cur == line);
     }
     /* But only its rows.  The line above the list is a sentence, and a
@@ -17814,14 +17814,14 @@ static void test_following_a_reference(void)
     a.help_col = 0;
     a.status[0] = 0;
     keys(&a, "\r");
-    CHECK(a.help_kind == RV_HELP_INDEX);
+    CHECK(a.help_kind == GTY_HELP_INDEX);
     CHECK(strstr(a.status, "nothing to follow") != NULL);
 
     /* A word search is a list of topics too, and its rows follow the same
        way -- which is the whole route from a word to a topic without
        typing the topic's name. */
-    CHECK(rv_app_command(&a, "h color") == 0);
-    CHECK(a.help_kind == RV_HELP_SEARCH);
+    CHECK(gty_app_command(&a, "h color") == 0);
+    CHECK(a.help_kind == GTY_HELP_SEARCH);
     line = panel_line_with(&a, "    display ", &col);
     CHECK(line >= 0);
     if (line >= 0) {
@@ -17830,7 +17830,7 @@ static void test_following_a_reference(void)
         keys(&a, "\r");
         CHECK(strcmp(panel_topic(&a), "display") == 0);
         keys(&a, "\x0f");
-        CHECK(a.help_kind == RV_HELP_SEARCH);
+        CHECK(a.help_kind == GTY_HELP_SEARCH);
         CHECK(memmem_ascii(a.help.data, a.help.len, "\"color\" is in"));
     }
 
@@ -17841,7 +17841,7 @@ static void test_following_a_reference(void)
        follows as one.  `:h buffers` at eighty columns has exactly this; if
        a rewording moves the break, the place to look is whichever topic
        now ends a line that way, not this code. */
-    CHECK(rv_app_command(&a, "h buffers") == 0);
+    CHECK(gty_app_command(&a, "h buffers") == 0);
     line = panel_line_with(&a, "(:h", &col);
     CHECK(line >= 0);
     if (line >= 0) {
@@ -17862,7 +17862,7 @@ static void test_following_a_reference(void)
     {
         int  i, wrong = 0;
 
-        CHECK(rv_app_command(&a, "h hillshade") == 0);
+        CHECK(gty_app_command(&a, "h hillshade") == 0);
         for (i = 0; i < a.help_lines; i++) {
             int         len = 0;
             const char *p = help_line(&a, i, &len);
@@ -17888,14 +17888,14 @@ static void test_following_a_reference(void)
 
     /* Closing the panel ends the trail: Ctrl-O in the next one opened
        must not go somewhere that one never was. */
-    CHECK(rv_app_command(&a, "h tutor") == 0);
+    CHECK(gty_app_command(&a, "h tutor") == 0);
     line = panel_line_with(&a, ":h motion  :h inspect", &col);
     a.help_cur = line;
     a.help_col = 0;
     keys(&a, "\r");
     CHECK(a.nhelp_trail == 1);
     keys(&a, "q");
-    CHECK(a.panel == RV_PANEL_NONE);
+    CHECK(a.panel == GTY_PANEL_NONE);
     CHECK(a.nhelp_trail == 0);
 
     /* The trail is eight deep and drops its oldest step, rather than
@@ -17903,15 +17903,15 @@ static void test_following_a_reference(void)
     {
         int k;
 
-        CHECK(rv_app_command(&a, "h tutor") == 0);
+        CHECK(gty_app_command(&a, "h tutor") == 0);
         for (k = 0; k < 11; k++) {
             /* tutor -> motion and motion -> ... : any line with a
                reference will do, so take the first one there is. */
             line = panel_line_with(&a, ":h ", &col);
-            /* Or one the panel wrapped: "(:h" at the end of a line and
+            /* Or one the panel wrapped: ":h" at the end of a line and
                the topic at the head of the next, which is how `:h
                buffers` spells its only reference at this width. */
-            if (line < 0) line = panel_line_with(&a, "(:h", &col);
+            if (line < 0) line = panel_line_with(&a, ":h", &col);
             if (line < 0) break;
             a.help_cur = line;
             a.help_col = col;
@@ -17921,10 +17921,10 @@ static void test_following_a_reference(void)
         CHECK(a.nhelp_trail == 8);
         for (k = 0; k < 8; k++) keys(&a, "\x0f");
         CHECK(a.nhelp_trail == 0);
-        CHECK(a.panel == RV_PANEL_HELP);
+        CHECK(a.panel == GTY_PANEL_HELP);
     }
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
@@ -17939,7 +17939,7 @@ static void test_following_a_reference(void)
  * of seven" is a fact about one width.  The parts that are easy to get
  * nearly right: starting after the cursor rather than on it, going round
  * the end, the count, and a capital meaning capitals. */
-static int panel_hits(const rv_app *a, const char *pat, int fold, int want,
+static int panel_hits(const gty_app *a, const char *pat, int fold, int want,
                       int *at_line, int *at_col)
 {
     int i, n = (int)strlen(pat), total = 0;
@@ -17965,31 +17965,31 @@ static int panel_hits(const rv_app *a, const char *pat, int fold, int want,
 
 static void test_search_in_a_panel(void)
 {
-    rv_app a;
+    gty_app a;
     int    total, l1 = -1, c1 = 0, l2 = -1, c2 = 0, ll = -1, lc = 0;
     int    hist, len = 0;
     char   want[64];
     const char *p;
 
-    rv_test_group("searching inside a panel");
+    gty_test_group("searching inside a panel");
 
     write_ramp(TMPFILE, 32, 32);
     if (open_app(&a) != 0) return;
 
-    CHECK(rv_app_command(&a, "h tutor") == 0);
+    CHECK(gty_app_command(&a, "h tutor") == 0);
     total = panel_hits(&a, "picture", 1, 1, &l1, &c1);
     panel_hits(&a, "picture", 1, 2, &l2, &c2);
     panel_hits(&a, "picture", 1, total, &ll, &lc);
     /* The word has to be there several times, or what follows is a test of
        a search that went nowhere. */
     CHECK(total >= 3);
-    if (total < 3) { rv_app_close(&a); return; }
+    if (total < 3) { gty_app_close(&a); return; }
 
     /* The first one, from the top; the prompt is gone and the panel is not. */
     hist = a.hist_n;
     keys(&a, "/picture\r");
     CHECK(a.cmd_mode == 0);
-    CHECK(a.panel == RV_PANEL_HELP);
+    CHECK(a.panel == GTY_PANEL_HELP);
     CHECK(strcmp(panel_topic(&a), "tutor") == 0);
     CHECK(a.help_cur == l1);
     CHECK(a.help_col == c1);
@@ -18116,7 +18116,7 @@ static void test_search_in_a_panel(void)
     /* The word outlives the topic: following a reference is when n is
        wanted in the next one. */
     keys(&a, "/zoom\r");
-    CHECK(rv_app_command(&a, "h motion") == 0);
+    CHECK(gty_app_command(&a, "h motion") == 0);
     CHECK(strcmp(a.help_pat, "zoom") == 0);
     total = panel_hits(&a, "zoom", 1, 1, &l1, &c1);
     CHECK(total > 0);
@@ -18129,8 +18129,8 @@ static void test_search_in_a_panel(void)
     /* Every panel, not only the manual -- and one that is not the manual
        does not send anybody to :h for a word of a file's metadata. */
     keys(&a, "q");
-    CHECK(rv_app_command(&a, "info") == 0);
-    CHECK(a.panel == RV_PANEL_HELP);
+    CHECK(gty_app_command(&a, "info") == 0);
+    CHECK(a.panel == GTY_PANEL_HELP);
     keys(&a, "/zzqqzz\r");
     CHECK(strcmp(a.status, "zzqqzz is not in this text") == 0);
 
@@ -18140,14 +18140,14 @@ static void test_search_in_a_panel(void)
     keys(&a, "n");
     CHECK(strstr(a.status, "nothing to look for yet") != NULL);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 /* Every terminal this can be told apart from, in one table.
  *
  * The terminal is the hardest part of this program to get right and the
  * part with the least under it: three were supported, three were tested,
- * and what rv would do in a fourth was a matter of reading four functions
+ * and what geotty would do in a fourth was a matter of reading four functions
  * and guessing.  This is that reading, written down as rows and run.
  *
  * A row is what a terminal *says*: the environment a program started in it
@@ -18159,7 +18159,7 @@ static void test_search_in_a_panel(void)
  * given.  Nothing here calls auto_backend or names a capability flag; the
  * bytes go in at the same place a real terminal's do.
  *
- * What a row is NOT is evidence about the terminal.  It says what rv does
+ * What a row is NOT is evidence about the terminal.  It says what geotty does
  * *given* that reply, and whether the terminal sends that reply is a
  * separate fact with its own provenance, which is the `seen` column:
  *
@@ -18170,14 +18170,14 @@ static void test_search_in_a_panel(void)
  *          captured, and not checked against a running terminal by anybody
  *
  * A DOC row that turns out wrong about its terminal is a wrong row, not a
- * wrong program -- correct the bytes and see what rv then does.  That is the
+ * wrong program -- correct the bytes and see what geotty then does.  That is the
  * use of having it as a table: the question "what happens in foot" has an
  * answer that can be argued with, and the day somebody captures the real
  * reply the row changes from DOC to HERE and the test says whether anything
  * else has to.
  *
  * Sixel being drawn is not asserted anywhere, and cannot be from here.
- * "sixel" in the last column means rv would send Sixel, because the reply
+ * "sixel" in the last column means geotty would send Sixel, because the reply
  * claimed it.  On Windows that reply is ConPTY's (docs/TERMINALS.md), so
  * for the HERE rows the claim is known to be about the pipe and known to be
  * right; for the DOC rows it is the terminal's word. */
@@ -18199,10 +18199,10 @@ static void test_terminal_table(void)
            attributes have no 4 in them though WezTerm implements Sixel. */
         { "WezTerm on Windows", HERE, "", "", "WezTerm", 0,
           "\x1bP>|WezTerm 20240203-110809-5046fc22\x1b\\",
-          "\x1b[?61;6;7;22;23;24;28;32;42c", "iterm", RV_COLOR_TRUE },
+          "\x1b[?61;6;7;22;23;24;28;32;42c", "iterm", GTY_COLOR_TRUE },
         { "Windows Terminal", HERE, "", "", "", 1,
           NULL, "\x1b[?61;4;6;7;14;21;22;23;24;28;32;42;52c",
-          "sixel", RV_COLOR_TRUE },
+          "sixel", GTY_COLOR_TRUE },
         /* mintty's own name, and the console layer's attributes: the name
            travels to the terminal and back, the attributes are answered on
            the way out.  The bytes of the second are conhost's, which is
@@ -18211,10 +18211,10 @@ static void test_terminal_table(void)
         { "mintty (Git Bash)", HERE, "xterm", "", "mintty", 0,
           "\x1bP>|mintty 3.7.1\x1b\\",
           "\x1b[?61;1;6;7;21;22;23;24;28;32;42;52c",
-          "quadrant", RV_COLOR_TRUE },
+          "quadrant", GTY_COLOR_TRUE },
         { "the Windows console host", HERE, "", "", "", 0,
           NULL, "\x1b[?61;1;6;7;21;22;23;24;28;32;42;52c",
-          "quadrant", RV_COLOR_TRUE },
+          "quadrant", GTY_COLOR_TRUE },
         /* Alacritty 0.17.0, captured 15 November from an environment with
            every other terminal's variables taken out first.  Two things the
            recalled row below had not got: on Windows it sets
@@ -18224,7 +18224,7 @@ static void test_terminal_table(void)
            the ConPTY it carries is not the system's. */
         { "Alacritty on Windows", HERE, "xterm-256color", "truecolor", "", 0,
           NULL, "\x1b[?61;6;7;22;23;24;28;32;42c",
-          "quadrant", RV_COLOR_TRUE },
+          "quadrant", GTY_COLOR_TRUE },
 
         /* The trap the environment sets, and the reason WT_SESSION is read:
            Windows Terminal started from a WezTerm shell inherits
@@ -18233,12 +18233,12 @@ static void test_terminal_table(void)
            rescue it. */
         { "Windows Terminal, started from WezTerm", DOC, "", "", "WezTerm", 1,
           NULL, "\x1b[?61;1;6;7;21;22;23;24;28;32;42;52c",
-          "quadrant", RV_COLOR_TRUE },
+          "quadrant", GTY_COLOR_TRUE },
         /* And the same inheritance the other way: a WezTerm that answers
            is a WezTerm, whatever session variable it was handed. */
         { "WezTerm, started from Windows Terminal", HERE, "", "", "", 1,
           "\x1bP>|WezTerm 20240203-110809-5046fc22\x1b\\",
-          "\x1b[?61;6;7;22;23;24;28;32;42c", "iterm", RV_COLOR_TRUE },
+          "\x1b[?61;6;7;22;23;24;28;32;42c", "iterm", GTY_COLOR_TRUE },
 
         /* Everything below is what arrives at the end of an ssh
            connection, where COLORTERM and TERM_PROGRAM have not traveled
@@ -18246,33 +18246,33 @@ static void test_terminal_table(void)
         { "xterm", DOC, "xterm-256color", "", "", 0,
           "\x1bP>|XTerm(389)\x1b\\",
           "\x1b[?64;1;2;6;9;15;16;17;18;21;22;28c",
-          "quadrant", RV_COLOR_256 },
+          "quadrant", GTY_COLOR_256 },
         { "xterm -ti vt340, which has Sixel", DOC, "xterm-256color", "", "", 0,
           "\x1bP>|XTerm(389)\x1b\\", "\x1b[?63;1;2;4;6;9;15;22c",
-          "sixel", RV_COLOR_256 },
+          "sixel", GTY_COLOR_256 },
         { "foot", DOC, "foot", "", "", 0,
           "\x1bP>|foot(1.16.2)\x1b\\", "\x1b[?62;4;22c",
-          "sixel", RV_COLOR_TRUE },
+          "sixel", GTY_COLOR_TRUE },
         /* kitty's attributes end in an empty parameter, which is a thing a
            parser has to survive rather than a thing to read. */
         { "kitty", DOC, "xterm-kitty", "", "", 0,
           "\x1bP>|kitty(0.32.2)\x1b\\", "\x1b[?62;c",
-          "quadrant", RV_COLOR_TRUE },
+          "quadrant", GTY_COLOR_TRUE },
         /* And kitty as it can actually be reached from this machine: 0.50.0
-           under WSL, with rv.exe started from the Linux shell inside it.
+           under WSL, with geotty.exe started from the Linux shell inside it.
            Captured 15 November.  The name is kitty's own and crossed two
            pipes to get here; the attributes are not kitty's -- they are the
            console's that WSL puts in front of a Windows program, a third
            spelling of the same reply.  The environment is empty because
            WSL hands a Windows program none of the Linux side's unless
            WSLENV lists it, so the name is all there is to go on. */
-        { "kitty, in WSL, running rv.exe", HERE, "", "", "", 0,
+        { "kitty, in WSL, running geotty.exe", HERE, "", "", "", 0,
           "\x1bP>|kitty(0.50.0)\x1b\\",
           "\x1b[?61;6;7;21;22;23;24;28;32;42c",
-          "quadrant", RV_COLOR_TRUE },
+          "quadrant", GTY_COLOR_TRUE },
         { "Ghostty", DOC, "xterm-ghostty", "", "", 0,
           "\x1bP>|ghostty 1.0.1\x1b\\", "\x1b[?62;22c",
-          "quadrant", RV_COLOR_TRUE },
+          "quadrant", GTY_COLOR_TRUE },
         /* Alacritty does not answer XTVERSION -- that much is captured, in
            the row above -- so where COLORTERM has not crossed an ssh
            connection its TERM is the only thing that says it is not a
@@ -18280,25 +18280,25 @@ static void test_terminal_table(void)
            has a terminfo entry to name, which is not Windows; still
            recalled, like the reply. */
         { "Alacritty, off Windows and over ssh", DOC, "alacritty", "", "", 0,
-          NULL, "\x1b[?6c", "quadrant", RV_COLOR_TRUE },
+          NULL, "\x1b[?6c", "quadrant", GTY_COLOR_TRUE },
         { "iTerm2", DOC, "xterm-256color", "", "", 0,
           "\x1bP>|iTerm2 3.5.0\x1b\\", "\x1b[?62;4c",
-          "sixel", RV_COLOR_TRUE },
+          "sixel", GTY_COLOR_TRUE },
         /* The same terminal with Sixel turned off in its settings still
            draws its own protocol, and the name is how that is known. */
         { "iTerm2, Sixel not claimed", DOC, "xterm-256color", "", "", 0,
           "\x1bP>|iTerm2 3.5.0\x1b\\", "\x1b[?62c",
-          "iterm", RV_COLOR_TRUE },
+          "iterm", GTY_COLOR_TRUE },
         { "Konsole", DOC, "xterm-256color", "", "", 0,
           "\x1bP>|Konsole 23.08.1\x1b\\", "\x1b[?62;1;4c",
-          "sixel", RV_COLOR_TRUE },
+          "sixel", GTY_COLOR_TRUE },
         { "the VS Code terminal", DOC, "xterm-256color", "", "", 0,
           "\x1bP>|xterm.js(5.3.0)\x1b\\", "\x1b[?1;2c",
-          "quadrant", RV_COLOR_TRUE },
+          "quadrant", GTY_COLOR_TRUE },
         { "the VS Code terminal, locally", DOC, "xterm-256color",
           "truecolor", "vscode", 0,
           "\x1bP>|xterm.js(5.3.0)\x1b\\", "\x1b[?1;2c",
-          "quadrant", RV_COLOR_TRUE },
+          "quadrant", GTY_COLOR_TRUE },
 
         /* tmux is not the terminal it runs in, and says so.  An image
            protocol addressed to the outer terminal does not pass through
@@ -18308,27 +18308,27 @@ static void test_terminal_table(void)
            here can ask, so 256 is what its TERM claims and what it gets. */
         { "tmux", DOC, "tmux-256color", "", "", 0,
           "\x1bP>|tmux 3.4\x1b\\", "\x1b[?1;2c",
-          "quadrant", RV_COLOR_256 },
+          "quadrant", GTY_COLOR_256 },
         { "tmux inside WezTerm", DOC, "tmux-256color", "", "WezTerm", 0,
           "\x1bP>|tmux 3.4\x1b\\", "\x1b[?1;2c",
-          "quadrant", RV_COLOR_256 },
+          "quadrant", GTY_COLOR_256 },
         { "tmux built with Sixel", DOC, "tmux-256color", "", "", 0,
           "\x1bP>|tmux 3.4\x1b\\", "\x1b[?1;2;4c",
-          "sixel", RV_COLOR_256 },
+          "sixel", GTY_COLOR_256 },
         { "GNU screen", DOC, "screen", "", "", 0,
-          NULL, "\x1b[?1;2c", "quadrant", RV_COLOR_16 },
+          NULL, "\x1b[?1;2c", "quadrant", GTY_COLOR_16 },
 
         /* The floor.  Sixteen colors and characters is what everything
            has had since the 1980s, and it is what a terminal that says
            nothing in its favor is given. */
         { "Apple Terminal", DOC, "xterm-256color", "", "Apple_Terminal", 0,
-          NULL, "\x1b[?1;2c", "quadrant", RV_COLOR_256 },
+          NULL, "\x1b[?1;2c", "quadrant", GTY_COLOR_256 },
         { "the Linux console", DOC, "linux", "", "", 0,
-          NULL, "\x1b[?6c", "quadrant", RV_COLOR_16 },
+          NULL, "\x1b[?6c", "quadrant", GTY_COLOR_16 },
         { "PuTTY", DOC, "xterm", "", "", 0,
-          NULL, "\x1b[?6c", "quadrant", RV_COLOR_16 },
+          NULL, "\x1b[?6c", "quadrant", GTY_COLOR_16 },
         { "a terminal that answers nothing", DOC, "vt100", "", "", 0,
-          NULL, NULL, "quadrant", RV_COLOR_16 },
+          NULL, NULL, "quadrant", GTY_COLOR_16 },
 
         /* Not a terminal anybody has: Sixel claimed in the ninth place.
            Eight parameters are kept and a reply runs to thirteen, so this
@@ -18336,20 +18336,20 @@ static void test_terminal_table(void)
            ones that were kept rather than among the ones that were sent. */
         { "Sixel listed ninth", DOC, "xterm-256color", "", "", 0,
           NULL, "\x1b[?65;1;2;3;5;6;7;8;4;9;15c",
-          "sixel", RV_COLOR_256 },
+          "sixel", GTY_COLOR_256 },
         /* And the reverse: 14 and 42 have a 4 in them and are not it. */
         { "attributes with a 4 in them and no Sixel", DOC,
           "xterm-256color", "", "", 0,
           NULL, "\x1b[?61;6;7;14;21;22;23;24;28;32;42;44c",
-          "quadrant", RV_COLOR_256 },
+          "quadrant", GTY_COLOR_256 },
     };
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0}, kv[96];
     size_t        i;
     int           here = 0;
 
-    rv_test_group("every terminal it can tell apart");
+    gty_test_group("every terminal it can tell apart");
 
     /* The raster is the one the group before this left, as it is for that
        group: neither writes it and neither removes it, because the two
@@ -18378,9 +18378,9 @@ static void test_terminal_table(void)
         /* Detected from the environment first, as main does, and before
            the terminal has said anything -- so a row whose depth is only
            right once the name arrives is testing that the name raises it. */
-        rv_term_detect_colors();
+        gty_term_detect_colors();
 
-        if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); break; }
+        if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); break; }
         CHECK(a.gfx_explicit == 0);
         /* Name first and attributes last, which is the order they are
            asked in and the order a terminal that answers both sends. */
@@ -18388,14 +18388,14 @@ static void test_terminal_table(void)
         if (T[i].da1)  keys(&a, T[i].da1);
 
         ok = strcmp(a.gfx->name, T[i].backend) == 0 &&
-             rv_term_colors() == T[i].depth;
+             gty_term_colors() == T[i].depth;
         if (!ok)
             printf("  %s: drawing with %s at depth %d, expected %s at %d\n",
-                   T[i].who, a.gfx->name, rv_term_colors(),
+                   T[i].who, a.gfx->name, gty_term_colors(),
                    T[i].backend, T[i].depth);
         CHECK(strcmp(a.gfx->name, T[i].backend) == 0);
-        CHECK(rv_term_colors() == T[i].depth);
-        /* It answered, or it did not, and rv knows which: "terminal did
+        CHECK(gty_term_colors() == T[i].depth);
+        /* It answered, or it did not, and geotty knows which: "terminal did
            not answer" on the status line is said from this. */
         CHECK(a.caps.answered == (T[i].name || T[i].da1 ? 1 : 0));
         /* And what is chosen is what is sent.  The name of a backend is
@@ -18404,20 +18404,20 @@ static void test_terminal_table(void)
            introducer looked for: DCS for Sixel, OSC 1337 for iTerm2
            images, and neither for characters. */
         {
-            rv_buf out;
+            gty_buf out;
             int    dcs, osc;
 
             memset(&out, 0, sizeof out);
-            rv_app_render(&a);
+            gty_app_render(&a);
             a.gfx->draw(a.gfx, &out, a.img.rgb, a.img.w, a.img.h);
             CHECK(out.len > 0);
             dcs = memmem_ascii(out.data, out.len, "\x1bP") != 0;
             osc = memmem_ascii(out.data, out.len, "\x1b]1337;") != 0;
             CHECK(dcs == (strcmp(T[i].backend, "sixel") == 0));
             CHECK(osc == (strcmp(T[i].backend, "iterm") == 0));
-            rv_buf_free(&out);
+            gty_buf_free(&out);
         }
-        rv_app_close(&a);
+        gty_app_close(&a);
     }
 
     /* The table must keep the rows that were measured.  If somebody trims
@@ -18430,8 +18430,8 @@ static void test_terminal_table(void)
     putenv_("COLORTERM=");
     putenv_("TERM_PROGRAM=");
     putenv_("WT_SESSION=");
-    rv_term_detect_colors();
-    CHECK(rv_term_colors() == RV_COLOR_TRUE);
+    gty_term_detect_colors();
+    CHECK(gty_term_colors() == GTY_COLOR_TRUE);
 }
 
 /* A backend that cannot draw here should say so.
@@ -18448,9 +18448,9 @@ static void test_terminal_table(void)
  * sixel", unclipped at 120 columns and short enough for eighty. */
 static void test_blind_backend(void)
 {
-    rv_app a;
+    gty_app a;
 
-    rv_test_group("a backend that cannot draw");
+    gty_test_group("a backend that cannot draw");
 
     if (open_app(&a) != 0) return;
 
@@ -18459,13 +18459,13 @@ static void test_blind_backend(void)
        broken. */
     a.caps.answered = 0;
     a.caps.sixel = 0;
-    CHECK(rv_app_command(&a, "gfx sixel") == 0);
+    CHECK(gty_app_command(&a, "gfx sixel") == 0);
     CHECK(strstr(a.status, "may not draw") == NULL);
 
     /* It did answer, and the answer had no Sixel in it. */
     a.caps.answered = 1;
-    CHECK(rv_app_command(&a, "gfx ansi") == 0);
-    CHECK(rv_app_command(&a, "gfx sixel") == 0);
+    CHECK(gty_app_command(&a, "gfx ansi") == 0);
+    CHECK(gty_app_command(&a, "gfx sixel") == 0);
     CHECK(strstr(a.status, "may not draw") != NULL);
     CHECK(strstr(a.status, "sixel") != NULL);
     CHECK(strstr(a.status, ":gfx ") != NULL);      /* and what to do instead */
@@ -18473,24 +18473,24 @@ static void test_blind_backend(void)
     CHECK(strstr(a.status, ":gfx sixel") == NULL);
 
     /* The characters always draw, so they are never doubted. */
-    CHECK(rv_app_command(&a, "gfx quadrant") == 0);
+    CHECK(gty_app_command(&a, "gfx quadrant") == 0);
     CHECK(strstr(a.status, "may not draw") == NULL);
-    CHECK(rv_app_command(&a, "gfx ansi") == 0);
+    CHECK(gty_app_command(&a, "gfx ansi") == 0);
     CHECK(strstr(a.status, "may not draw") == NULL);
 
     /* Sixel doubted only when the device attributes did not mention it. */
     a.caps.sixel = 1;
-    CHECK(rv_app_command(&a, "gfx sixel") == 0);
+    CHECK(gty_app_command(&a, "gfx sixel") == 0);
     CHECK(strstr(a.status, "may not draw") == NULL);
     a.caps.sixel = 0;
-    CHECK(rv_app_command(&a, "gfx ansi") == 0);
-    CHECK(rv_app_command(&a, "gfx sixel") == 0);
+    CHECK(gty_app_command(&a, "gfx ansi") == 0);
+    CHECK(gty_app_command(&a, "gfx sixel") == 0);
     CHECK(strstr(a.status, "may not draw") != NULL);
 
     /* And the whole message fits a small window without being cut off. */
     CHECK(strlen(a.status) <= 80);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 
@@ -18507,16 +18507,16 @@ static void test_blind_backend(void)
  * that should have one. */
 static void write_plane_hole(const char *path, int64_t w, int64_t h)
 {
-    rv_rvr_spec    spec;
-    rv_rvr_writer *wr;
+    gty_native_spec    spec;
+    gty_native_writer *wr;
     char           err[256] = {0};
-    double        *row = rv_xmalloc((size_t)w * sizeof *row);
+    double        *row = gty_xmalloc((size_t)w * sizeof *row);
     int64_t        x, y;
 
     memset(&spec, 0, sizeof spec);
     spec.width = w;
     spec.height = h;
-    spec.dt = RV_DT_F32;
+    spec.dt = GTY_DT_F32;
     spec.tile_w = spec.tile_h = 32;
     spec.crs = "EPSG:32755";
     spec.gt.a[0] = 100000.0; spec.gt.a[1] = 10.0; spec.gt.a[2] = 0;
@@ -18524,7 +18524,7 @@ static void write_plane_hole(const char *path, int64_t w, int64_t h)
     spec.has_nodata = 1;
     spec.nodata = -9999.0;
 
-    wr = rv_rvr_create(path, &spec, err, sizeof err);
+    wr = gty_native_create(path, &spec, err, sizeof err);
     if (!wr) { printf("  setup failed: %s\n", err); free(row); return; }
     for (y = 0; y < h; y++) {
         for (x = 0; x < w; x++) {
@@ -18532,15 +18532,15 @@ static void write_plane_hole(const char *path, int64_t w, int64_t h)
 
             row[x] = dx * dx + dy * dy < 100.0 ? -9999.0 : (double)(x + y);
         }
-        rv_rvr_write_row(wr, row);
+        gty_native_write_row(wr, row);
     }
-    rv_rvr_finish(wr, err, sizeof err);
+    gty_native_finish(wr, err, sizeof err);
     free(row);
 }
 
 /* How many distinct colors the frame holds, and the two commonest of them.
    Returns the count, capped. */
-static int frame_colors(const rv_app *a, unsigned *seen, int max)
+static int frame_colors(const gty_app *a, unsigned *seen, int max)
 {
     size_t i, n = (size_t)a->img.w * a->img.h;
     int    k = 0, j;
@@ -18558,62 +18558,62 @@ static int frame_colors(const rv_app *a, unsigned *seen, int max)
 
 static void test_hillshade(void)
 {
-    rv_app   a;
-    rv_buf   out;
+    gty_app   a;
+    gty_buf   out;
     unsigned seen[16];
     int      n;
     unsigned lit_at_0, lit_at_180;
 
-    rv_test_group("shaded relief");
+    gty_test_group("shaded relief");
     write_plane_hole(TMPFILE, 256, 256);
     if (open_app(&a) != 0) return;
     memset(&out, 0, sizeof out);
 
     /* Off until asked for: this changes what a color means, so it is not
        something to arrive already on. */
-    CHECK(a.shade == RV_SHADE_OFF);
+    CHECK(a.shade == GTY_SHADE_OFF);
 
     /* One key, three states, in the order a session wants them. */
     keys(&a, "s");
-    CHECK(a.shade == RV_SHADE_BLEND);
+    CHECK(a.shade == GTY_SHADE_BLEND);
     CHECK(a.status[0] != 0);
     keys(&a, "s");
-    CHECK(a.shade == RV_SHADE_GRAY);
+    CHECK(a.shade == GTY_SHADE_GRAY);
     keys(&a, "s");
-    CHECK(a.shade == RV_SHADE_OFF);
+    CHECK(a.shade == GTY_SHADE_OFF);
 
-    CHECK(rv_app_command(&a, "hil gray") == 0);
-    CHECK(a.shade == RV_SHADE_GRAY);
-    CHECK(rv_app_command(&a, "hillshade off") == 0);
-    CHECK(a.shade == RV_SHADE_OFF);
+    CHECK(gty_app_command(&a, "hil gray") == 0);
+    CHECK(a.shade == GTY_SHADE_GRAY);
+    CHECK(gty_app_command(&a, "hillshade off") == 0);
+    CHECK(a.shade == GTY_SHADE_OFF);
 
     /* Naming the light turns the light on.  Setting a bearing and seeing
        nothing happen would be a command that did what it said and nothing
        the user wanted. */
-    CHECK(rv_app_command(&a, "hillshade az 45") == 0);
-    CHECK(a.shade != RV_SHADE_OFF);
+    CHECK(gty_app_command(&a, "hillshade az 45") == 0);
+    CHECK(a.shade != GTY_SHADE_OFF);
     CHECK_NEAR(a.shade_az, 45.0, 1e-9);
     /* A compass has no ends. */
-    CHECK(rv_app_command(&a, "hillshade az 400") == 0);
+    CHECK(gty_app_command(&a, "hillshade az 400") == 0);
     CHECK_NEAR(a.shade_az, 40.0, 1e-9);
-    CHECK(rv_app_command(&a, "hillshade az -45") == 0);
+    CHECK(gty_app_command(&a, "hillshade az -45") == 0);
     CHECK_NEAR(a.shade_az, 315.0, 1e-9);
     /* An altitude does. */
-    CHECK(rv_app_command(&a, "hillshade alt 30") == 0);
+    CHECK(gty_app_command(&a, "hillshade alt 30") == 0);
     CHECK_NEAR(a.shade_alt, 30.0, 1e-9);
-    CHECK(rv_app_command(&a, "hillshade alt 120") != 0);
+    CHECK(gty_app_command(&a, "hillshade alt 120") != 0);
     CHECK_NEAR(a.shade_alt, 30.0, 1e-9);
-    CHECK(rv_app_command(&a, "hillshade alt 45") == 0);
-    CHECK(rv_app_command(&a, "hillshade z -1") != 0);
-    CHECK(rv_app_command(&a, "hillshade z 2") == 0);
+    CHECK(gty_app_command(&a, "hillshade alt 45") == 0);
+    CHECK(gty_app_command(&a, "hillshade z -1") != 0);
+    CHECK(gty_app_command(&a, "hillshade z 2") == 0);
     CHECK_NEAR(a.shade_z, 2.0, 1e-9);
-    CHECK(rv_app_command(&a, "hillshade z auto") == 0);
+    CHECK(gty_app_command(&a, "hillshade z auto") == 0);
     CHECK(a.shade_z == 0.0);
-    CHECK(rv_app_command(&a, "hillshade sideways") != 0);
+    CHECK(gty_app_command(&a, "hillshade sideways") != 0);
 
     /* Shift turns the light rather than repeating what s did, and a count is
        how far it turns -- which is the rule the whole key table follows. */
-    CHECK(rv_app_command(&a, "hillshade az 0") == 0);
+    CHECK(gty_app_command(&a, "hillshade az 0") == 0);
     keys(&a, "S");
     CHECK_NEAR(a.shade_az, 45.0, 1e-9);
     keys(&a, "2S");
@@ -18627,12 +18627,12 @@ static void test_hillshade(void)
 
     /* ---- the picture ------------------------------------------------ */
 
-    rv_image_resize(&a.img, a.view.w, a.view.h);
+    gty_image_resize(&a.img, a.view.w, a.view.h);
     CHECK(a.img.w > 8 && a.img.h > 8);
-    CHECK(rv_app_command(&a, "zoom 1") == 0);
-    CHECK(rv_app_command(&a, "bar off") == 0);
-    CHECK(rv_app_command(&a, "hillshade az 315 | hillshade gray") == 0);
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "zoom 1") == 0);
+    CHECK(gty_app_command(&a, "bar off") == 0);
+    CHECK(gty_app_command(&a, "hillshade az 315 | hillshade gray") == 0);
+    gty_app_render(&a);
 
     /* Two colors and no more, and which two is the whole story of this
        change.
@@ -18675,8 +18675,8 @@ static void test_hillshade(void)
        of it each covers: 249 pixels of black become 3784 out of 3840.
        Counted rather than compared, and far enough apart that no rounding
        decides it. */
-    CHECK(rv_app_command(&a, "hillshade az 135") == 0);
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "hillshade az 135") == 0);
+    gty_app_render(&a);
     n = frame_colors(&a, seen, 16);
     CHECK(n == 2);
     CHECK(has_color(seen, n, 0x000000));
@@ -18694,9 +18694,9 @@ static void test_hillshade(void)
        light it is turned away from, the whole picture is black and the hole
        cannot be told from the ground around it -- which would leave this
        check passing while measuring nothing. */
-    CHECK(rv_app_command(&a, "hillshade az 315") == 0);
-    CHECK(rv_app_command(&a, "hillshade on") == 0);
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "hillshade az 315") == 0);
+    CHECK(gty_app_command(&a, "hillshade on") == 0);
+    gty_app_render(&a);
     n = frame_colors(&a, seen, 16);
     /* Counted, not looked up: a blended plane is a slice of the color ramp
        and holds more colors than the palette this collects, so the hole and
@@ -18705,7 +18705,7 @@ static void test_hillshade(void)
     CHECK(count_color(&a, 0xffffff) > 0);     /* the line round it  */
     CHECK(n >= 3);                             /* and the ramp       */
     /* Back where the rest of this test expects the light to be. */
-    CHECK(rv_app_command(&a, "hillshade az 135") == 0);
+    CHECK(gty_app_command(&a, "hillshade az 135") == 0);
 
     /* With the scales back on, the color ramp is drawn beside a blended
        picture and not beside a gray one.  Gray has thrown the values away,
@@ -18713,22 +18713,22 @@ static void test_hillshade(void)
        screen -- the same reason a ternary image has none.  Counted rather
        than looked for: the ramp is 256 colors and the distance scale, which
        stays in both, is two or three. */
-    CHECK(rv_app_command(&a, "bar on") == 0);
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "bar on") == 0);
+    gty_app_render(&a);
     CHECK(frame_colors(&a, seen, 16) == 16);      /* the ramp, capped */
-    CHECK(rv_app_command(&a, "hillshade gray") == 0);
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "hillshade gray") == 0);
+    gty_app_render(&a);
     CHECK(frame_colors(&a, seen, 16) < 8);
-    CHECK(rv_app_command(&a, "hillshade on | bar off") == 0);
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "hillshade on | bar off") == 0);
+    gty_app_render(&a);
 
     /* And the status line says what it is doing, including the exaggeration
        it chose, which is the number nobody can check unless it is shown. */
     /* The message the last command left wins over the readout until the next
        keystroke, so it goes first -- exactly as a redraw after a key does. */
     a.status[0] = 0;
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "status", &out) == 0);
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "status", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len, "shade 135/45"));
     CHECK(memmem_ascii(out.data, out.len, "per meter"));
     /* On this plane the gradient is a meter in ten east and a meter in ten
@@ -18747,16 +18747,16 @@ static void test_hillshade(void)
     }
 
     /* A named exaggeration is not starred; a measured one is. */
-    CHECK(rv_app_command(&a, "hillshade z 3") == 0);
-    rv_app_render(&a);
+    CHECK(gty_app_command(&a, "hillshade z 3") == 0);
+    gty_app_render(&a);
     a.status[0] = 0;
-    rv_buf_clear(&out);
-    CHECK(rv_app_print(&a, "status", &out) == 0);
+    gty_buf_clear(&out);
+    CHECK(gty_app_print(&a, "status", &out) == 0);
     CHECK(memmem_ascii(out.data, out.len, "z3 "));
     CHECK(!memmem_ascii(out.data, out.len, "z3*"));
 
-    rv_buf_free(&out);
-    rv_app_close(&a);
+    gty_buf_free(&out);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
@@ -18767,7 +18767,7 @@ static void test_hillshade(void)
  * of them is an error and none is a reason to fall over or to show something
  * that is no longer true.
  *
- * rv_app_check_files is driven directly here rather than through the loop,
+ * gty_app_check_files is driven directly here rather than through the loop,
  * because the loop wants a terminal and a wall clock, and neither is part of
  * what is being tested.  It takes two calls to reload: the first sees a stamp
  * that differs from what is loaded and records it, the second sees the same
@@ -18776,10 +18776,10 @@ static void test_hillshade(void)
  * it twice everywhere. */
 static void test_file_changes_under_the_viewer(void)
 {
-    rv_app  a;
+    gty_app  a;
     int64_t first;
 
-    rv_test_group("a file rewritten, deleted, or caught mid-write");
+    gty_test_group("a file rewritten, deleted, or caught mid-write");
 
     write_ramp(TMPFILE, 256, 256);
     if (open_app(&a) != 0) return;
@@ -18791,8 +18791,8 @@ static void test_file_changes_under_the_viewer(void)
 
     /* Nothing has happened: no reload, and nothing said. */
     a.status[0] = 0;
-    rv_app_check_files(&a);
-    rv_app_check_files(&a);
+    gty_app_check_files(&a);
+    gty_app_check_files(&a);
     CHECK(a.status[0] == 0);
     CHECK(a.raster->height == first);
 
@@ -18814,7 +18814,7 @@ static void test_file_changes_under_the_viewer(void)
         a.status[0] = 0;
         for (k = 0; k < 3; k++) {
             write_ramp(TMPFILE, 256, 260 + k * 32);
-            rv_app_check_files(&a);
+            gty_app_check_files(&a);
         }
         if (a.status[0])
             printf("  a file mid-write said: \"%s\"\n", a.status);
@@ -18825,10 +18825,10 @@ static void test_file_changes_under_the_viewer(void)
     /* Something read from the file that is about to be replaced, so that the
        cache has tiles in it and a cache that survived the reload can be told
        from one that did not. */
-    CHECK(rv_cache_get(a.cache, 0, 0, 0) != NULL);
+    CHECK(gty_cache_get(a.cache, 0, 0, 0) != NULL);
     {
-        rv_cache_stats cs;
-        rv_cache_get_stats(a.cache, &cs);
+        gty_cache_stats cs;
+        gty_cache_get_stats(a.cache, &cs);
         CHECK(cs.resident > 0);
     }
 
@@ -18836,8 +18836,8 @@ static void test_file_changes_under_the_viewer(void)
        region.  The reload has to be visible in the raster, not just in the
        message. */
     write_ramp(TMPFILE, 256, 356);
-    rv_app_check_files(&a);          /* sees it move  */
-    rv_app_check_files(&a);          /* sees it stop, reloads */
+    gty_app_check_files(&a);          /* sees it move  */
+    gty_app_check_files(&a);          /* sees it stop, reloads */
     if (a.raster->height != 356)
         printf("  a rewritten file was not picked up: %lld rows, said \"%s\"\n",
                (long long)a.raster->height, a.status);
@@ -18848,13 +18848,13 @@ static void test_file_changes_under_the_viewer(void)
        frame would draw the old file's samples, out of freed memory. */
     CHECK(a.cache != NULL);
     {
-        rv_cache_stats cs;
-        rv_cache_get_stats(a.cache, &cs);
+        gty_cache_stats cs;
+        gty_cache_get_stats(a.cache, &cs);
         CHECK(cs.resident == 0);
     }
-    CHECK(rv_cache_get(a.cache, 0, 0, 0) != NULL);
+    CHECK(gty_cache_get(a.cache, 0, 0, 0) != NULL);
     /* The new geometry, not the old: 356 rows in tiles of 32 is twelve. */
-    CHECK(rv_raster_tiles_y(a.raster, 0) == 12);
+    CHECK(gty_raster_tiles_y(a.raster, 0) == 12);
 
     /* Caught halfway: a header and nothing behind it.  The old picture is
        kept, because it was read successfully once, which is more than can be
@@ -18862,10 +18862,10 @@ static void test_file_changes_under_the_viewer(void)
     {
         FILE *f = fopen(TMPFILE, "wb");
 
-        if (f) { fwrite("SCINTRVR", 1, 8, f); fclose(f); }
+        if (f) { fwrite("GEOTTYRS", 1, 8, f); fclose(f); }
         a.status[0] = 0;
-        rv_app_check_files(&a);
-        rv_app_check_files(&a);
+        gty_app_check_files(&a);
+        gty_app_check_files(&a);
         CHECK(a.raster != NULL);
         CHECK(a.raster->height == 356);        /* still the good one */
         if (!strstr(a.status, "will not open"))
@@ -18875,37 +18875,37 @@ static void test_file_changes_under_the_viewer(void)
         /* And it is not retried on every poll: one attempt per version of
            the file, or a broken file would flood the status line. */
         a.status[0] = 0;
-        rv_app_check_files(&a);
-        rv_app_check_files(&a);
+        gty_app_check_files(&a);
+        gty_app_check_files(&a);
         CHECK(a.status[0] == 0);
     }
 
     /* Deleted.  The handle outlives the directory entry, so the picture is
        still there and still readable; what must not happen is a crash or an
        empty screen. */
-    rv_file_remove(TMPFILE);
+    gty_file_remove(TMPFILE);
     a.status[0] = 0;
-    rv_app_check_files(&a);
+    gty_app_check_files(&a);
     CHECK(a.raster != NULL);
     CHECK(a.raster->height == 356);
     CHECK(strstr(a.status, "gone from disk") != NULL);
-    CHECK(rv_cache_get(a.cache, 0, 0, 0) != NULL);
+    CHECK(gty_cache_get(a.cache, 0, 0, 0) != NULL);
 
     /* Said once, not twice a second for as long as the file is missing. */
     a.status[0] = 0;
-    rv_app_check_files(&a);
-    rv_app_check_files(&a);
+    gty_app_check_files(&a);
+    gty_app_check_files(&a);
     CHECK(a.status[0] == 0);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     write_ramp(TMPFILE, 256, 256);       /* what the other tests expect */
 }
 
 /* Two polls: one sees the stamp move, the next sees it stop. */
-static void poll_twice(rv_app *a)
+static void poll_twice(gty_app *a)
 {
-    rv_app_check_files(a);
-    rv_app_check_files(a);
+    gty_app_check_files(a);
+    gty_app_check_files(a);
 }
 
 static void put_text(const char *path, const char *text)
@@ -18937,37 +18937,37 @@ static void test_the_file_beside_it_changes(void)
         "\t\tNrOfBands\t= 1\n"
         "\tRasterInfo End\n"
         "DatasetHeader End\n";
-    rv_app        a;
-    rv_app_config cfg;
+    gty_app        a;
+    gty_app_config cfg;
     char          err[256] = {0};
     float         cell[72];
     const float  *t;
     int           i, k;
 
-    rv_test_group("the half of a dataset nobody named, rewritten");
+    gty_test_group("the half of a dataset nobody named, rewritten");
 
-    put_text("rv_test_beside.ers", HDR);
+    put_text("gty_test_beside.ers", HDR);
     for (i = 0; i < 72; i++) cell[i] = 5.0f;
     {
-        FILE *f = fopen("rv_test_beside", "wb");
+        FILE *f = fopen("gty_test_beside", "wb");
         CHECK(f != NULL);
         if (!f) return;
         fwrite(cell, sizeof cell[0], 64, f);
         fclose(f);
     }
     memset(&cfg, 0, sizeof cfg);
-    cfg.path = "rv_test_beside.ers";
+    cfg.path = "gty_test_beside.ers";
     cfg.gfx_name = "ansi";
     cfg.cache_bytes = 1u << 20;
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
         printf("  open failed: %s\n", err);
         CHECK(0);
         return;
     }
-    t = rv_cache_get(a.cache, 0, 0, 0);
+    t = gty_cache_get(a.cache, 0, 0, 0);
     CHECK(t != NULL && t[0] == 5.0f);
 
     /* Nothing changed, nothing said: the pair is not reloaded for being a
@@ -18980,18 +18980,18 @@ static void test_the_file_beside_it_changes(void)
        the answer cannot turn on the resolution of a timestamp. */
     for (i = 0; i < 72; i++) cell[i] = 9.0f;
     {
-        FILE *f = fopen("rv_test_beside", "wb");
+        FILE *f = fopen("gty_test_beside", "wb");
         CHECK(f != NULL);
         if (f) { fwrite(cell, sizeof cell[0], 72, f); fclose(f); }
     }
     poll_twice(&a);
     CHECK(strstr(a.status, "reloaded") != NULL);
-    t = rv_cache_get(a.cache, 0, 0, 0);
+    t = gty_cache_get(a.cache, 0, 0, 0);
     CHECK(t != NULL && t[0] == 9.0f);
 
     /* The data gone and the header still there: said, and the picture that
        was read is kept, exactly as for the file itself. */
-    rv_file_remove("rv_test_beside");
+    gty_file_remove("gty_test_beside");
     for (k = 0; k < 2; k++) {
         a.status[0] = 0;
         poll_twice(&a);
@@ -19000,8 +19000,8 @@ static void test_the_file_beside_it_changes(void)
     }
     CHECK(a.raster != NULL && a.raster->width == 8);
 
-    rv_app_close(&a);
-    remove("rv_test_beside.ers");
+    gty_app_close(&a);
+    remove("gty_test_beside.ers");
 }
 
 /* What :swapxy decided is not in the file, so a file written again cannot
@@ -19010,13 +19010,13 @@ static void test_the_file_beside_it_changes(void)
 static void test_a_swapped_survey_is_edited(void)
 {
     static char   body[80000];
-    rv_app        a;
-    rv_app_config cfg;
+    gty_app        a;
+    gty_app_config cfg;
     char          err[256] = {0};
     double        want_x = 0.0, want_y = 0.0;
     int           round, k;
 
-    rv_test_group("a swapped survey, edited while it is open");
+    gty_test_group("a swapped survey, edited while it is open");
 
     for (round = 0; round < 2; round++) {
         char *q = body;
@@ -19036,24 +19036,24 @@ static void test_a_swapped_survey_is_edited(void)
             cfg.cols = 80;
             cfg.rows = 25;
             cfg.workers = -1;
-            if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+            if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
                 CHECK(0); remove(TMPVEC); return;
             }
-            CHECK(rv_app_command(&a, "swapxy") == 0);
+            CHECK(gty_app_command(&a, "swapxy") == 0);
             want_x = a.raster->gt.a[0];
             want_y = a.raster->gt.a[3];
         }
     }
     poll_twice(&a);
     CHECK(strstr(a.status, "reloaded") != NULL);
-    CHECK(rv_raster_vector(a.raster) != NULL);
-    if (rv_raster_vector(a.raster)) {
-        CHECK(rv_raster_vector(a.raster)->npts == 930);   /* the new file */
-        CHECK(rv_raster_vector(a.raster)->swapped == 1);
+    CHECK(gty_raster_vector(a.raster) != NULL);
+    if (gty_raster_vector(a.raster)) {
+        CHECK(gty_raster_vector(a.raster)->npts == 930);   /* the new file */
+        CHECK(gty_raster_vector(a.raster)->swapped == 1);
     }
     CHECK(a.raster->gt.a[0] == want_x);
     CHECK(a.raster->gt.a[3] == want_y);
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPVEC);
 }
 
@@ -19063,23 +19063,23 @@ static void test_a_swapped_survey_is_edited(void)
  * a way to arrange layers -- all that was missing was for the viewer to
  * notice.  Six things have to hold: an added layer arrives, the place being
  * looked at stays, a place the file names is gone to, a line that is wrong
- * costs nothing on screen, rv's own :w is not mistaken for somebody else's,
+ * costs nothing on screen, geotty's own :w is not mistaken for somebody else's,
  * and work the file did not have is not thrown away in silence. */
 static void test_a_session_is_followed(void)
 {
     static char   text[8192];
-    rv_app        a;
-    rv_app_config cfg;
+    gty_app        a;
+    gty_app_config cfg;
     char          err[256] = {0};
     double        cx, cy, scale;
     FILE         *f;
     size_t        n;
 
-    rv_test_group("a session edited in another window");
+    gty_test_group("a session edited in another window");
 
     write_ramp(TMPFILE, 256, 256);
     write_ramp(TMPFILE2, 256, 256);
-    snprintf(text, sizeof text, "# rv session\nopen %s\ncmap gray\nfit\n",
+    snprintf(text, sizeof text, "# geotty session\nopen %s\ncmap gray\nfit\n",
              TMPFILE);
     put_text(SESSFILE, text);
 
@@ -19089,9 +19089,9 @@ static void test_a_session_is_followed(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    CHECK(rv_session_parse(text, &cfg, err, sizeof err) == 0);
+    CHECK(gty_session_parse(text, &cfg, err, sizeof err) == 0);
     cfg.session_path = SESSFILE;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
         printf("  open failed: %s\n", err);
         CHECK(0);
         return;
@@ -19102,12 +19102,12 @@ static void test_a_session_is_followed(void)
     CHECK(a.nds == 1);
 
     /* Look somewhere, then add a layer from the other window. */
-    CHECK(rv_app_command(&a, "zoom 0.5") == 0);
-    CHECK(rv_app_command(&a, "pan left 5") == 0);
+    CHECK(gty_app_command(&a, "zoom 0.5") == 0);
+    CHECK(gty_app_command(&a, "pan left 5") == 0);
     cx = a.view.cx; cy = a.view.cy; scale = a.view.scale;
     CHECK(cx != 128.0);
     snprintf(text, sizeof text,
-             "# rv session\nopen %s\nopen %s\ncmap magma\nlayers on\nfit\n",
+             "# geotty session\nopen %s\nopen %s\ncmap magma\nlayers on\nfit\n",
              TMPFILE, TMPFILE2);
     put_text(SESSFILE, text);
     poll_twice(&a);
@@ -19125,7 +19125,7 @@ static void test_a_session_is_followed(void)
 
     /* The place is the file's when the file is what changed it. */
     snprintf(text, sizeof text,
-             "# rv session\nopen %s\nopen %s\ncmap magma\nlayers on\n"
+             "# geotty session\nopen %s\nopen %s\ncmap magma\nlayers on\n"
              "zoom 0.25\nfull\n", TMPFILE, TMPFILE2);
     put_text(SESSFILE, text);
     poll_twice(&a);
@@ -19134,7 +19134,7 @@ static void test_a_session_is_followed(void)
     /* A line nobody can run.  Everything on screen stays, the line is
        named, and it is said once. */
     snprintf(text, sizeof text,
-             "# rv session\nopen %s\ncmap nosuchmap\n", TMPFILE);
+             "# geotty session\nopen %s\ncmap nosuchmap\n", TMPFILE);
     put_text(SESSFILE, text);
     poll_twice(&a);
     CHECK(a.nds == 2);
@@ -19147,8 +19147,8 @@ static void test_a_session_is_followed(void)
     CHECK(a.status[0] == 0);
 
     /* Its own write is not news. */
-    CHECK(rv_app_command(&a, "cmap viridis") == 0);
-    CHECK(rv_app_command(&a, "w") == 0);
+    CHECK(gty_app_command(&a, "cmap viridis") == 0);
+    CHECK(gty_app_command(&a, "w") == 0);
     a.status[0] = 0;
     poll_twice(&a);
     CHECK(a.status[0] == 0);
@@ -19161,7 +19161,7 @@ static void test_a_session_is_followed(void)
     n = f ? fread(text, 1, sizeof text - 32, f) : 0;
     if (f) fclose(f);
     text[n] = 0;
-    CHECK(rv_app_command(&a, "cmap turbo") == 0);
+    CHECK(gty_app_command(&a, "cmap turbo") == 0);
     strcat(text, "hist on\n");
     put_text(SESSFILE, text);
     poll_twice(&a);
@@ -19174,10 +19174,10 @@ static void test_a_session_is_followed(void)
     strcat(text, "region 100200 199800 100600 199400\n");
     put_text(SESSFILE, text);
     poll_twice(&a);
-    if (a.mode != RV_MODE_REGION)
+    if (a.mode != GTY_MODE_REGION)
         printf("  a box in the file: \"%s\"\n", a.status);
-    CHECK(a.mode == RV_MODE_REGION);
-    CHECK(!rv_session_dirty(&a));
+    CHECK(a.mode == GTY_MODE_REGION);
+    CHECK(!gty_session_dirty(&a));
 
     /* A layer being typed at the prompt when the file lands: the line is
        not taken away, and the file is picked up once it is finished with. */
@@ -19187,26 +19187,26 @@ static void test_a_session_is_followed(void)
     poll_twice(&a);
     CHECK(a.border == 1);
     keys(&a, "\x1b");
-    rv_app_idle(&a);
+    gty_app_idle(&a);
     poll_twice(&a);
     CHECK(a.border == 0);
 
     /* Edited while its buffer was not the one on screen: nothing happens to
        the buffer that is, and the change is there on the way back. */
-    CHECK(rv_app_command(&a, "edit " TMPFILE2) == 0);
+    CHECK(gty_app_command(&a, "edit " TMPFILE2) == 0);
     strcat(text, "border on\n");
     put_text(SESSFILE, text);
     a.status[0] = 0;
     poll_twice(&a);
     CHECK(a.nds == 1);
     CHECK(a.status[0] == 0);
-    CHECK(rv_app_command(&a, "buffer 1") == 0);
+    CHECK(gty_app_command(&a, "buffer 1") == 0);
     CHECK(a.border == 0);
     poll_twice(&a);
     CHECK(a.border == 1);
     CHECK(a.nds == 2);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(SESSFILE);
     remove(TMPFILE2);
 }
@@ -19226,22 +19226,22 @@ static void test_a_session_is_followed(void)
  * second. */
 static void test_bare_switches_turn_on(void)
 {
-    rv_app a;
+    gty_app a;
 
-    rv_test_group("a switch with no argument turns it on");
+    gty_test_group("a switch with no argument turns it on");
 
     if (open_app(&a) != 0) return;
 
 #define IDEMPOTENT(cmd, field, off_cmd) do {                            \
-        CHECK(rv_app_command(&a, off_cmd) == 0);                        \
+        CHECK(gty_app_command(&a, off_cmd) == 0);                        \
         CHECK((field) == 0);                                            \
-        CHECK(rv_app_command(&a, cmd) == 0);                            \
+        CHECK(gty_app_command(&a, cmd) == 0);                            \
         if (!(field)) printf("  :%s did not turn it on\n", cmd);        \
         CHECK((field) == 1);                                            \
         /* The second one is the whole test. */                         \
-        CHECK(rv_app_command(&a, cmd) == 0);                            \
+        CHECK(gty_app_command(&a, cmd) == 0);                            \
         CHECK((field) == 1);                                            \
-        CHECK(rv_app_command(&a, cmd) == 0);                            \
+        CHECK(gty_app_command(&a, cmd) == 0);                            \
         CHECK((field) == 1);                                            \
     } while (0)
 
@@ -19256,25 +19256,25 @@ static void test_bare_switches_turn_on(void)
     IDEMPOTENT("grid", a.grid, "grid off");
 
     /* Off is what `no` and `off` are for, and they are idempotent too. */
-    CHECK(rv_app_command(&a, "bar on") == 0);
+    CHECK(gty_app_command(&a, "bar on") == 0);
     CHECK(a.colorbar == 1);
-    CHECK(rv_app_command(&a, "nobar") == 0);
+    CHECK(gty_app_command(&a, "nobar") == 0);
     CHECK(a.colorbar == 0);
-    CHECK(rv_app_command(&a, "nobar") == 0);
+    CHECK(gty_app_command(&a, "nobar") == 0);
     CHECK(a.colorbar == 0);
-    CHECK(rv_app_command(&a, "bar off") == 0);
+    CHECK(gty_app_command(&a, "bar off") == 0);
     CHECK(a.colorbar == 0);
 
     /* The keys still flip, which is where flipping belongs: a keystroke
        is undone by pressing it again. */
-    CHECK(rv_app_command(&a, "bar on") == 0);
+    CHECK(gty_app_command(&a, "bar on") == 0);
     keys(&a, "b");
     CHECK(a.colorbar == 0);
     keys(&a, "b");
     CHECK(a.colorbar == 1);
 
 #undef IDEMPOTENT
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 /* Bands, named the way the file names them.
@@ -19288,7 +19288,7 @@ static void test_bare_switches_turn_on(void)
  * "band 3 of 4" is not the question anybody has about a radiometric survey.
  * :info has always answered `thorium`; :band answered a number, and it is
  * the command somebody types in order to go and look. */
-#define BANDBASE "rv_test_bands"
+#define BANDBASE "gty_test_bands"
 #define BANDHDR  BANDBASE ".ers"
 #define BANDW 8
 #define BANDH 6
@@ -19330,11 +19330,11 @@ static void write_band_fixture(void)
 
 static void test_bands_are_named(void)
 {
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = { 0 };
 
-    rv_test_group("bands, named the way the file names them");
+    gty_test_group("bands, named the way the file names them");
 
     write_band_fixture();
 
@@ -19346,25 +19346,25 @@ static void test_bands_are_named(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
         printf("  the band fixture would not open: %s\n", err);
         CHECK(0);
         goto done;
     }
     CHECK(a.raster->nbands == BANDN);
 
-    CHECK(rv_app_command(&a, "band 3") == 0);
+    CHECK(gty_app_command(&a, "band 3") == 0);
     if (!strstr(a.status, "thorium"))
         printf("  :band 3 said \"%s\"\n", a.status);
     CHECK(strstr(a.status, "thorium") != NULL);
     CHECK(strstr(a.status, "3 of 4") != NULL);
 
     /* next and previous wrap, and each says where it landed. */
-    CHECK(rv_app_command(&a, "band next") == 0);
+    CHECK(gty_app_command(&a, "band next") == 0);
     CHECK(strstr(a.status, "total count") != NULL);
-    CHECK(rv_app_command(&a, "band next") == 0);
+    CHECK(gty_app_command(&a, "band next") == 0);
     CHECK(strstr(a.status, "potassium") != NULL);      /* wrapped */
-    CHECK(rv_app_command(&a, "band prev") == 0);
+    CHECK(gty_app_command(&a, "band prev") == 0);
     CHECK(strstr(a.status, "total count") != NULL);
 
     /* And the samples follow the band, not just the message.  The fixture
@@ -19372,28 +19372,28 @@ static void test_bands_are_named(void)
        1000 and of band 1 is nothing -- a reader that served band 0 for all
        four would answer 0 twice. */
     {
-        float *tile = rv_xmalloc((size_t)a.raster->tile_w *
+        float *tile = gty_xmalloc((size_t)a.raster->tile_w *
                                  a.raster->tile_h * sizeof *tile);
 
         const float *cached;
 
-        CHECK(rv_app_command(&a, "band 1") == 0);
+        CHECK(gty_app_command(&a, "band 1") == 0);
         CHECK(strstr(a.status, "potassium") != NULL);
-        CHECK(rv_raster_read_tile(a.raster, 0, 0, 0, tile) == 0);
+        CHECK(gty_raster_read_tile(a.raster, 0, 0, 0, tile) == 0);
         CHECK(tile[0] == 0.0f);
         /* Through the cache as well, and before the change rather than
            after: a frame is drawn from the cache, and a cache kept across a
            band change is full of the band that was there before.  Reading it
            here is what makes that observable at all. */
-        cached = rv_cache_get(a.cache, 0, 0, 0);
+        cached = gty_cache_get(a.cache, 0, 0, 0);
         CHECK(cached != NULL && cached[0] == 0.0f);
 
-        CHECK(rv_app_command(&a, "band 2") == 0);
+        CHECK(gty_app_command(&a, "band 2") == 0);
         CHECK(strstr(a.status, "uranium") != NULL);
-        CHECK(rv_raster_read_tile(a.raster, 0, 0, 0, tile) == 0);
+        CHECK(gty_raster_read_tile(a.raster, 0, 0, 0, tile) == 0);
         CHECK(tile[0] == 1000.0f);
         CHECK(tile[1] == 1001.0f);           /* and the column follows too */
-        cached = rv_cache_get(a.cache, 0, 0, 0);
+        cached = gty_cache_get(a.cache, 0, 0, 0);
         if (cached && cached[0] != 1000.0f)
             printf("  the cache still held band %d\n",
                    (int)(cached[0] / 1000) + 1);
@@ -19401,10 +19401,10 @@ static void test_bands_are_named(void)
         free(tile);
     }
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 done:
-    rv_file_remove(BANDHDR);
-    rv_file_remove(BANDBASE);
+    gty_file_remove(BANDHDR);
+    gty_file_remove(BANDBASE);
 }
 
 /* The `:` prompt remembers what has been typed at it.
@@ -19432,7 +19432,7 @@ done:
  * ambiguous until a pause resolves it, and a test feeding bytes has no pause
  * to offer.  run_keys has the same problem and solves it by supplying the
  * end of one; here the three fields are plainer than the machinery. */
-static void abandon_cmdline(rv_app *a)
+static void abandon_cmdline(gty_app *a)
 {
     a->cmd_mode = 0;
     a->cmdlen = 0;
@@ -19441,9 +19441,9 @@ static void abandon_cmdline(rv_app *a)
 
 static void test_command_history(void)
 {
-    rv_app a;
+    gty_app a;
 
-    rv_test_group("the : prompt remembers");
+    gty_test_group("the : prompt remembers");
 
     if (open_app(&a) != 0) return;
 
@@ -19539,7 +19539,7 @@ static void test_command_history(void)
     CHECK(strcmp(a.cmdline, "bar off") == 0);
     abandon_cmdline(&a);
 
-    rv_app_close(&a);
+    gty_app_close(&a);
 }
 
 /* Two frames, and whether they are the same picture.
@@ -19549,14 +19549,14 @@ static void test_command_history(void)
  * framebuffer is the honest witness for anything that claims to change what
  * is on screen -- it is what the user is looking at, and it is produced by
  * code that knows nothing about the feature being tested. */
-static void frame_grab(rv_app *a, rv_image *dst)
+static void frame_grab(gty_app *a, gty_image *dst)
 {
-    rv_app_render(a);
-    rv_image_resize(dst, a->img.w, a->img.h);
+    gty_app_render(a);
+    gty_image_resize(dst, a->img.w, a->img.h);
     memcpy(dst->rgb, a->img.rgb, (size_t)a->img.w * a->img.h * 3);
 }
 
-static int frame_same(const rv_image *x, const rv_image *y)
+static int frame_same(const gty_image *x, const gty_image *y)
 {
     return x->w == y->w && x->h == y->h &&
            memcmp(x->rgb, y->rgb, (size_t)x->w * x->h * 3) == 0;
@@ -19564,7 +19564,7 @@ static int frame_same(const rv_image *x, const rv_image *y)
 
 /* A text backend cuts the cell into a grid, and most cells do not divide.
  *
- * This is arithmetic about the font, not about rv, and it is the plainest
+ * This is arithmetic about the font, not about geotty, and it is the plainest
  * reason a text backend can look subtly wrong.  A sextant cell is three rows
  * of pixels and two columns; a quadrant two of each; ansi one column and two
  * rows.  A character cell the grid does not divide has to be rounded, so one
@@ -19583,12 +19583,12 @@ static int frame_same(const rv_image *x, const rv_image *y)
  * The first version of this said it for sextants only, which on a 9x21 would
  * have warned about the better of the two.
  *
- * What is checked is that rv says it, says which axis, and says nothing when
+ * What is checked is that geotty says it, says which axis, and says nothing when
  * the grid divides.
  */
-/* The sizes rv names are the sizes a real terminal drew.
+/* The sizes geotty names are the sizes a real terminal drew.
  *
- * Every other check of this arithmetic compares rv against rv.  These twelve
+ * Every other check of this arithmetic compares geotty against geotty.  These twelve
  * numbers came off photographs of WezTerm: one row of a glyph that inks
  * exactly one band or one column, captured by tools\shot.ps1 and counted
  * scanline by scanline, at seven font sizes for the rows and five for the
@@ -19615,7 +19615,7 @@ static int frame_same(const rv_image *x, const rv_image *y)
  */
 /* The caller reserves the bar's rows, and only while the bar is there.
  *
-   rv_draw_grid takes the reservation and test_core checks it keeps to it.
+   gty_draw_grid takes the reservation and test_core checks it keeps to it.
    What is checked here is the wiring: draw.c has to work out how many rows
    the bar will take and pass them, and has to pass none when there is no
    bar.  Deleting that line leaves the render-level test green and puts the
@@ -19639,11 +19639,11 @@ static int frame_same(const rv_image *x, const rv_image *y)
    labels, and a label is not a system: data/vector/area1_flight_path.prj
    says PROJCS["WGS_1984_UTM_Zone_11N", ... AUTHORITY["EPSG",32611]] while
    the Geosoft grid of the same survey says "WGS 84 / UTM zone 11N".  Both
-   are UTM 11N on WGS 84, and rv refused to draw a survey's own flight
+   are UTM 11N on WGS 84, and geotty refused to draw a survey's own flight
    lines over its own magnetics, saying "one system per buffer" about one
    system.
 
-   Here the two spellings are a case difference, which is what a .rvr can
+   Here the two spellings are a case difference, which is what a .gty can
    carry and is just as real -- readers produce EPSG codes in either case.
    It also exercises the half the shapefile does not: a file that names a
    system and parses no parameters, where the code has to be resolved from
@@ -19652,11 +19652,11 @@ static int frame_same(const rv_image *x, const rv_image *y)
    And the refusal has to survive, or the fix is just the rule deleted. */
 static void test_one_system_however_it_is_spelled(void)
 {
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
 
-    rv_test_group("one system, however it is spelled");
+    gty_test_group("one system, however it is spelled");
 
     write_ramp_crs(TMPFILE,  128, 128, "EPSG:32611");
     write_ramp_crs(TMPFILE2, 128, 128, "epsg:32611");
@@ -19672,17 +19672,17 @@ static void test_one_system_however_it_is_spelled(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
         printf("  refused: %s\n", err);
         CHECK(0);
     } else {
         CHECK(a.nds == 2);
         /* And they compose, which is what sharing a system is for. */
-        CHECK(rv_app_command(&a, "layers on") == 0);
-        CHECK(rv_app_command(&a, "swipe on") == 0);
-        CHECK(rv_app_command(&a, "diff on") == 0);
-        rv_app_render(&a);
-        rv_app_close(&a);
+        CHECK(gty_app_command(&a, "layers on") == 0);
+        CHECK(gty_app_command(&a, "swipe on") == 0);
+        CHECK(gty_app_command(&a, "diff on") == 0);
+        gty_app_render(&a);
+        gty_app_close(&a);
     }
 
     /* A different zone is a different ground and is still refused, by name
@@ -19697,7 +19697,7 @@ static void test_one_system_however_it_is_spelled(void)
     cfg.rows = 25;
     cfg.workers = -1;
     err[0] = 0;
-    CHECK(rv_app_open(&a, &cfg, err, sizeof err) != 0);
+    CHECK(gty_app_open(&a, &cfg, err, sizeof err) != 0);
     CHECK(memmem_ascii(err, strlen(err), "one system per buffer"));
     CHECK(memmem_ascii(err, strlen(err), "32607"));
 
@@ -19713,12 +19713,12 @@ static void test_one_system_however_it_is_spelled(void)
     cfg.rows = 25;
     cfg.workers = -1;
     err[0] = 0;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) {
         printf("  refused: %s\n", err);
         CHECK(0);
     } else {
         CHECK(a.nds == 2);
-        rv_app_close(&a);
+        gty_app_close(&a);
     }
 
     remove(TMPFILE);
@@ -19741,12 +19741,12 @@ static void test_one_system_however_it_is_spelled(void)
    that is. */
 static void test_the_layer_list_without_a_terminal(void)
 {
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
-    rv_buf        printed;
+    gty_buf        printed;
 
-    rv_test_group("the layer list without a terminal");
+    gty_test_group("the layer list without a terminal");
 
     write_ramp_at(TMPFILE,  128, 128, 100000.0, 200000.0, 10.0);
     write_ramp_at(TMPFILE2, 128, 128, 100000.0, 200000.0, 10.0);
@@ -19762,16 +19762,16 @@ static void test_the_layer_list_without_a_terminal(void)
     cfg.cols = 100;
     cfg.rows = 30;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
 
     memset(&printed, 0, sizeof printed);
-    CHECK(rv_app_command(&a, "layers on") == 0);
-    CHECK(rv_app_command(&a, "ds 2") == 0);
-    CHECK(rv_app_command(&a, "layers hide") == 0);
-    CHECK(rv_app_command(&a, "ds 1") == 0);
+    CHECK(gty_app_command(&a, "layers on") == 0);
+    CHECK(gty_app_command(&a, "ds 2") == 0);
+    CHECK(gty_app_command(&a, "layers hide") == 0);
+    CHECK(gty_app_command(&a, "ds 1") == 0);
 
-    CHECK(rv_app_print(&a, "layers", &printed) == 0);
-    rv_buf_append(&printed, "", 1);
+    CHECK(gty_app_print(&a, "layers", &printed) == 0);
+    gty_buf_append(&printed, "", 1);
 
     CHECK(memmem_ascii(printed.data, printed.len, "Layers"));
     CHECK(memmem_ascii(printed.data, printed.len, TMPFILE));
@@ -19793,10 +19793,10 @@ static void test_the_layer_list_without_a_terminal(void)
 
     /* And the panel says the same thing. */
     a.help_which = NULL;
-    a.help_kind = RV_HELP_LAYERS;
+    a.help_kind = GTY_HELP_LAYERS;
     a.help_top = 0;
     render_help(&a);
-    rv_buf_append(&a.help, "", 1);
+    gty_buf_append(&a.help, "", 1);
     {
         const char *p = printed.data;
         char        row[256];
@@ -19819,15 +19819,15 @@ static void test_the_layer_list_without_a_terminal(void)
     }
 
     /* Nothing hidden says nothing about hiding. */
-    CHECK(rv_app_command(&a, "ds 2") == 0);
-    CHECK(rv_app_command(&a, "layers show") == 0);
-    rv_buf_clear(&printed);
-    CHECK(rv_app_print(&a, "layers", &printed) == 0);
-    rv_buf_append(&printed, "", 1);
+    CHECK(gty_app_command(&a, "ds 2") == 0);
+    CHECK(gty_app_command(&a, "layers show") == 0);
+    gty_buf_clear(&printed);
+    CHECK(gty_app_print(&a, "layers", &printed) == 0);
+    gty_buf_append(&printed, "", 1);
     CHECK(!memmem_ascii(printed.data, printed.len, "hidden"));
 
-    rv_buf_free(&printed);
-    rv_app_close(&a);
+    gty_buf_free(&printed);
+    gty_app_close(&a);
     remove(TMPFILE);
     remove(TMPFILE2);
     remove(TMPFILE3);
@@ -19848,12 +19848,12 @@ static void test_the_layer_list_without_a_terminal(void)
    in this program.  */
 static void test_the_buffer_list_without_a_terminal(void)
 {
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
-    rv_buf        printed, panel;
+    gty_buf        printed, panel;
 
-    rv_test_group("the buffer list without a terminal");
+    gty_test_group("the buffer list without a terminal");
 
     write_ramp_at(TMPFILE,  128, 128, 100000.0, 200000.0, 10.0);
     write_ramp_at(TMPFILE2, 128, 128, 100000.0, 200000.0, 10.0);
@@ -19866,7 +19866,7 @@ static void test_the_buffer_list_without_a_terminal(void)
     cfg.cols = 100;
     cfg.rows = 30;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
 
     memset(&printed, 0, sizeof printed);
     memset(&panel, 0, sizeof panel);
@@ -19875,10 +19875,10 @@ static void test_the_buffer_list_without_a_terminal(void)
         char cmd[512];
 
         snprintf(cmd, sizeof cmd, "edit %s", TMPFILE2);
-        CHECK(rv_app_command(&a, cmd) == 0);
+        CHECK(gty_app_command(&a, cmd) == 0);
     }
-    CHECK(rv_app_print(&a, "buffers", &printed) == 0);
-    rv_buf_append(&printed, "", 1);
+    CHECK(gty_app_print(&a, "buffers", &printed) == 0);
+    gty_buf_append(&printed, "", 1);
 
     /* Both files, and vim's marks: % on the one being shown, # on the one
        B flips back to. */
@@ -19892,10 +19892,10 @@ static void test_the_buffer_list_without_a_terminal(void)
        and the print does not, so the comparison is of the rows inside:
        every line of the printed text has to appear in the panel. */
     a.help_which = NULL;
-    a.help_kind = RV_HELP_BUFFERS;
+    a.help_kind = GTY_HELP_BUFFERS;
     a.help_top = 0;
     render_help(&a);
-    rv_buf_append(&a.help, "", 1);
+    gty_buf_append(&a.help, "", 1);
     {
         const char *p = printed.data;
         char        row[256];
@@ -19920,16 +19920,16 @@ static void test_the_buffer_list_without_a_terminal(void)
 
     /* A word nobody prints is not an answer. */
     {
-        rv_buf junk;
+        gty_buf junk;
 
         memset(&junk, 0, sizeof junk);
-        CHECK(rv_app_print(&a, "bufers", &junk) != 0);
-        rv_buf_free(&junk);
+        CHECK(gty_app_print(&a, "bufers", &junk) != 0);
+        gty_buf_free(&junk);
     }
 
-    rv_buf_free(&printed);
-    rv_buf_free(&panel);
-    rv_app_close(&a);
+    gty_buf_free(&printed);
+    gty_buf_free(&panel);
+    gty_app_close(&a);
     remove(TMPFILE);
     remove(TMPFILE2);
 }
@@ -19937,13 +19937,13 @@ static void test_the_buffer_list_without_a_terminal(void)
 static void test_the_bar_reserves_its_rows(void)
 {
     static const int SPACING[] = { 2000, 1000, 500, 250, 200, 100 };
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
-    rv_image      lab, nolab;
+    gty_image      lab, nolab;
     int           i, rows, found = -1;
 
-    rv_test_group("the bar reserves its rows from the grid");
+    gty_test_group("the bar reserves its rows from the grid");
 
     write_ramp_at(TMPFILE, 512, 512, 500000.0, 7200000.0, 25.0);
 
@@ -19956,23 +19956,23 @@ static void test_the_bar_reserves_its_rows(void)
     cfg.cols = 90;
     cfg.rows = 30;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
 
     memset(&lab, 0, sizeof lab);
     memset(&nolab, 0, sizeof nolab);
-    rv_app_render(&a);
-    rows = rv_render_colorbar_rows(&a.img, 1);
+    gty_app_render(&a);
+    rows = gty_render_colorbar_rows(&a.img, 1);
     CHECK(rows > 0);
 
     for (i = 0; i < (int)(sizeof SPACING / sizeof SPACING[0]); i++) {
         char cmd[32];
 
         snprintf(cmd, sizeof cmd, "grid %d", SPACING[i]);
-        CHECK(rv_app_command(&a, cmd) == 0);
-        CHECK(rv_app_command(&a, "bar off") == 0);
-        CHECK(rv_app_command(&a, "grid labels on") == 0);
+        CHECK(gty_app_command(&a, cmd) == 0);
+        CHECK(gty_app_command(&a, "bar off") == 0);
+        CHECK(gty_app_command(&a, "grid labels on") == 0);
         frame_grab(&a, &lab);
-        CHECK(rv_app_command(&a, "grid labels off") == 0);
+        CHECK(gty_app_command(&a, "grid labels off") == 0);
         frame_grab(&a, &nolab);
         CHECK(lab.w == nolab.w && lab.h == nolab.h && lab.h > rows);
         if (memcmp(lab.rgb + (size_t)(lab.h - rows) * lab.w * 3,
@@ -19988,10 +19988,10 @@ static void test_the_bar_reserves_its_rows(void)
     CHECK(found > 0);
 
     if (found > 0) {
-        CHECK(rv_app_command(&a, "bar on") == 0);
-        CHECK(rv_app_command(&a, "grid labels on") == 0);
+        CHECK(gty_app_command(&a, "bar on") == 0);
+        CHECK(gty_app_command(&a, "grid labels on") == 0);
         frame_grab(&a, &lab);
-        CHECK(rv_app_command(&a, "grid labels off") == 0);
+        CHECK(gty_app_command(&a, "grid labels off") == 0);
         frame_grab(&a, &nolab);
         CHECK(lab.w == nolab.w && lab.h == nolab.h);
         CHECK(memcmp(lab.rgb + (size_t)(lab.h - rows) * lab.w * 3,
@@ -20003,9 +20003,9 @@ static void test_the_bar_reserves_its_rows(void)
                      (size_t)(lab.h - rows) * lab.w * 3) != 0);
     }
 
-    rv_image_free(&lab);
-    rv_image_free(&nolab);
-    rv_app_close(&a);
+    gty_image_free(&lab);
+    gty_image_free(&nolab);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
@@ -20021,14 +20021,14 @@ static void test_split_matches_a_photographed_terminal(void)
     const int N = (int)(sizeof SEEN / sizeof SEEN[0]);
     int i, uneven = 0;
 
-    rv_test_group("the split rv names is the split the terminal drew");
+    gty_test_group("the split geotty names is the split the terminal drew");
 
     for (i = 0; i < N; i++) {
         char got[32];
 
         split_sizes(got, sizeof got, SEEN[i].total, SEEN[i].parts);
         if (strcmp(got, SEEN[i].want) != 0)
-            printf("  %d into %d: rv says %s, the photograph says %s\n",
+            printf("  %d into %d: geotty says %s, the photograph says %s\n",
                    SEEN[i].total, SEEN[i].parts, got, SEEN[i].want);
         CHECK(strcmp(got, SEEN[i].want) == 0);
         if (SEEN[i].total % SEEN[i].parts) uneven++;
@@ -20081,16 +20081,16 @@ static void test_no_message_ran_long(void)
        eighty-column window with a little room at the end. */
     enum { LIMIT = 78 };
 
-    rv_test_group("no message ran long");
+    gty_test_group("no message ran long");
 
     printf("  longest status was %d columns: \"%s\"\n",
-           rv_status_longest_len, rv_status_longest);
-    if (rv_status_longest_len > LIMIT)
+           gty_status_longest_len, gty_status_longest);
+    if (gty_status_longest_len > LIMIT)
         printf("  over the %d the window allows\n", LIMIT);
-    CHECK(rv_status_longest_len <= LIMIT);
+    CHECK(gty_status_longest_len <= LIMIT);
     /* And something was measured.  Zero here would mean no test in the
        suite set a status, which is not a pass. */
-    CHECK(rv_status_longest_len > 30);
+    CHECK(gty_status_longest_len > 30);
 }
 
 static void test_cell_does_not_divide(void)
@@ -20124,13 +20124,13 @@ static void test_cell_does_not_divide(void)
     const int NC = (int)(sizeof CASES / sizeof CASES[0]);
     int i, said = 0, quiet = 0, usable = 0;
 
-    rv_test_group("a cell the grid does not divide");
+    gty_test_group("a cell the grid does not divide");
 
     write_ramp(TMPFILE, 128, 128);
 
     for (i = 0; i < NC; i++) {
-        rv_app_config cfg;
-        rv_app        a;
+        gty_app_config cfg;
+        gty_app        a;
         char          err[256] = {0};
         int           k;
         const char   *want[3];
@@ -20149,7 +20149,7 @@ static void test_cell_does_not_divide(void)
         cfg.workers = -1;
         cfg.cell_w = CASES[i].w;
         cfg.cell_h = CASES[i].h;
-        if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+        if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
         CHECK(a.term.cell_w == CASES[i].w);
         CHECK(a.term.cell_h == CASES[i].h);
 
@@ -20157,7 +20157,7 @@ static void test_cell_does_not_divide(void)
             char cmd[32];
 
             snprintf(cmd, sizeof cmd, "gfx %s", NAMES[k]);
-            CHECK(rv_app_command(&a, cmd) == 0);
+            CHECK(gty_app_command(&a, cmd) == 0);
             if (want[k]) {
                 if (!strstr(a.status, want[k]))
                     printf("  %dx%d %s: said \"%s\", wanted \"%s\"\n",
@@ -20226,7 +20226,7 @@ static void test_cell_does_not_divide(void)
                 quiet++;
             }
         }
-        rv_app_close(&a);
+        gty_app_close(&a);
     }
 
     printf("  %d cells warned, %d silent, %d offered a usable zoom\n",
@@ -20251,13 +20251,13 @@ static void test_cell_does_not_divide(void)
  * glyphs as the grid is wide.** A row that emits one too few leaves the last
  * cell holding whatever was there before; one too many wraps, and every row
  * after it is displaced. Displaced rows are what "cells look shifted" means,
- * so this is the shape of bug the report is about, checked from rv's side of
+ * so this is the shape of bug the report is about, checked from geotty's side of
  * the wire.
  *
  * It also counts which Unicode block each glyph comes from, over a real
  * frame rather than a simulation of one. That number matters because the
  * blocks are drawn by different machinery in a terminal: the sextants are
- * Legacy Computing (Unicode 13, 2020) and everything else rv emits is Block
+ * Legacy Computing (Unicode 13, 2020) and everything else geotty emits is Block
  * Elements (Unicode 1.0) or ASCII.
  *
  * A deduction worth recording here rather than in a commit, because it
@@ -20334,21 +20334,21 @@ static void test_emitted_stream(void)
     const int NB = (int)(sizeof BACKENDS / sizeof BACKENDS[0]);
     int b, z;
 
-    rv_test_group("what a text backend emits");
+    gty_test_group("what a text backend emits");
 
     write_ramp(TMPFILE, 512, 512);
 
     for (b = 0; b < NB; b++) {
-        rv_app a;
+        gty_app a;
         char   cmd[32];
 
         if (open_app(&a) != 0) return;
         snprintf(cmd, sizeof cmd, "gfx %s", BACKENDS[b].name);
-        CHECK(rv_app_command(&a, cmd) == 0);
+        CHECK(gty_app_command(&a, cmd) == 0);
         draw_frame(&a);
 
         for (z = 0; z <= 6; z++) {
-            rv_buf out;
+            gty_buf out;
             int    rows, legacy, block, ascii, wrow, wn, cols, i;
             int    want_cols = a.img.w / BACKENDS[b].sw;
             int    want_rows = a.img.h / BACKENDS[b].sh;
@@ -20357,11 +20357,11 @@ static void test_emitted_stream(void)
             keys(&a, "x");
             for (i = 0; i < z; i++) keys(&a, "=");
             draw_frame(&a);
-            rv_app_render(&a);
+            gty_app_render(&a);
 
             memset(&out, 0, sizeof out);
             a.gfx->draw(a.gfx, &out, a.img.rgb, a.img.w, a.img.h);
-            rv_buf_append(&out, "", 1);          /* terminate for the walk */
+            gty_buf_append(&out, "", 1);          /* terminate for the walk */
 
             cols = stream_glyphs(out.data, &rows, &legacy, &block, &ascii,
                                  &wrow, &wn);
@@ -20392,7 +20392,7 @@ static void test_emitted_stream(void)
                becomes a Block Element only where an edge crosses its middle
                -- so it reports two per cent where real relief at the same
                zoom reports twenty.  The number that matters is in
-               docs/TESTING.md, measured over relief.rvr.  What this one is
+               docs/TESTING.md, measured over relief.gty.  What this one is
                for is the shape: it is never zero on sextant and always zero
                on the other two. */
             if (b < 2) CHECK(legacy == 0);
@@ -20402,21 +20402,21 @@ static void test_emitted_stream(void)
                         100 * block / (rows * cols),
                         100 * ascii / (rows * cols));
 
-            rv_buf_free(&out);
+            gty_buf_free(&out);
         }
-        rv_app_close(&a);
+        gty_app_close(&a);
     }
     remove(TMPFILE);
 }
 
 /* A terminal that answers after the probe has given up.
  *
- * rv asks the terminal three questions at startup and waits a quarter of a
+ * geotty asks the terminal three questions at startup and waits a quarter of a
  * second.  Over ssh, or on a terminal slow to answer, the reply lands after
  * that -- in the loop, where it used to fall through the event switch and be
  * dropped.  So a terminal that had said, in so many words, that it draws
  * Sixel went on drawing quadrants for the rest of the session with "terminal
- * did not answer" on the status line, and nothing short of restarting rv
+ * did not answer" on the status line, and nothing short of restarting geotty
  * recovered it.  Restarting is what people do instead of reporting a bug.
  *
  * The replies are fed here exactly as a terminal sends them: a device
@@ -20429,11 +20429,11 @@ static void test_emitted_stream(void)
  * an instruction does not expire because a reply turned up. */
 static void test_late_capability(void)
 {
-    rv_app_config cfg;
-    rv_app        a;
+    gty_app_config cfg;
+    gty_app        a;
     char          err[256] = {0};
 
-    rv_test_group("a terminal that answers late");
+    gty_test_group("a terminal that answers late");
 
     write_ramp(TMPFILE, 128, 128);
 
@@ -20445,7 +20445,7 @@ static void test_late_capability(void)
     cfg.cols = 80;
     cfg.rows = 25;
     cfg.workers = -1;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
     CHECK(a.gfx_explicit == 0);
     CHECK(a.caps.sixel == 0);
 
@@ -20470,39 +20470,39 @@ static void test_late_capability(void)
        sixteen colors. */
     keys(&a, "\x1bP>|WezTerm 20240203\x1b\\");
     CHECK(strncmp(a.caps.name, "WezTerm", 7) == 0);
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     /* Named on the command line: the same reply must not move it. */
     cfg.gfx_name = "ansi";
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
     CHECK(a.gfx_explicit == 1);
     a.status[0] = 0;
     keys(&a, "\x1b[?62;4c");
     CHECK(a.caps.sixel == 1);                    /* the fact is still kept */
     CHECK(strcmp(a.gfx->name, "ansi") == 0);     /* the instruction stands */
     CHECK(a.status[0] == 0);
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     /* :gfx with no argument reports.  It used to hand "" to the factory,
        which returns quadrants, so asking which backend was drawing silently
        changed it to the fallback -- the one command whose bare form did
        something instead of answering. */
     if (open_app(&a) != 0) return;
-    CHECK(rv_app_command(&a, "gfx sextant") == 0);
+    CHECK(gty_app_command(&a, "gfx sextant") == 0);
     CHECK(strcmp(a.gfx->name, "sextant") == 0);
-    CHECK(rv_app_command(&a, "gfx") == 0);
+    CHECK(gty_app_command(&a, "gfx") == 0);
     CHECK(strcmp(a.gfx->name, "sextant") == 0);
     CHECK(strstr(a.status, "sextant") != NULL);
 
-    /* And :gfx auto goes back to the one rv would have chosen, which was
+    /* And :gfx auto goes back to the one geotty would have chosen, which was
        unreachable once anything had been named: somebody who tried sextant
        and did not like it had no way back but to remember what they started
        with. */
-    CHECK(rv_app_command(&a, "gfx auto") == 0);
+    CHECK(gty_app_command(&a, "gfx auto") == 0);
     CHECK(strcmp(a.gfx->name, "sextant") != 0);
     CHECK(a.gfx_explicit == 0);
     CHECK(strstr(a.status, "automatically") != NULL);
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     /* A backend named with :gfx is as much an instruction as one named with
        --gfx, so a late reply must not override it either -- otherwise
@@ -20514,16 +20514,16 @@ static void test_late_capability(void)
        was written against open_app first, which does name one, and the
        mutation that removes the assignment went unnoticed twice. */
     cfg.gfx_name = NULL;
-    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
+    if (gty_app_open(&a, &cfg, err, sizeof err) != 0) { CHECK(0); return; }
     CHECK(a.gfx_explicit == 0);
-    CHECK(rv_app_command(&a, "gfx sextant") == 0);
+    CHECK(gty_app_command(&a, "gfx sextant") == 0);
     CHECK(a.gfx_explicit == 1);
     a.status[0] = 0;
     keys(&a, "\x1b[?62;4c");
     CHECK(a.caps.sixel == 1);                    /* the fact is kept */
     CHECK(strcmp(a.gfx->name, "sextant") == 0);  /* the instruction stands */
     CHECK(a.status[0] == 0);
-    rv_app_close(&a);
+    gty_app_close(&a);
 
     remove(TMPFILE);
 }
@@ -20543,18 +20543,18 @@ static void test_late_capability(void)
  * field -- two ways in would be two things to keep in step. */
 static void test_modes(void)
 {
-    rv_app a;
+    gty_app a;
     double cx, vmin, vmax;
 
-    rv_test_group("what the keys mean");
+    gty_test_group("what the keys mean");
 
     write_ramp(TMPFILE, 256, 256);
     if (open_app(&a) != 0) return;
     keys(&a, "gg");
 
     /* Plain unless asked, and it says which. */
-    CHECK(a.mode == RV_MODE_MOVE);
-    CHECK(rv_app_command(&a, "mode") == 0);
+    CHECK(a.mode == GTY_MODE_MOVE);
+    CHECK(gty_app_command(&a, "mode") == 0);
     CHECK(strstr(a.status, "move") != NULL);
 
     /* In move mode l pans and leaves the range alone. */
@@ -20566,7 +20566,7 @@ static void test_modes(void)
     /* In look mode the same key widens the range and leaves the view alone.
        That is the whole claim modes make. */
     keys(&a, "L");
-    CHECK(a.mode == RV_MODE_LOOK);
+    CHECK(a.mode == GTY_MODE_LOOK);
     cx = a.view.cx;
     keys(&a, "l");
     CHECK_NEAR(a.view.cx, cx, 1e-12);
@@ -20589,18 +20589,18 @@ static void test_modes(void)
        d: that draws the histogram, which is exactly what somebody in this
        mode wants beside them while the colors move, so the mode leaves it
        alone. */
-    CHECK(a.dist == RV_DIST_LINEAR);
+    CHECK(a.dist == GTY_DIST_LINEAR);
     keys(&a, "D");
-    CHECK(a.dist == RV_DIST_EQUAL);
+    CHECK(a.dist == GTY_DIST_EQUAL);
     keys(&a, "D");
-    CHECK(a.dist == RV_DIST_LOG);
+    CHECK(a.dist == GTY_DIST_LOG);
     keys(&a, "D");
-    CHECK(a.dist == RV_DIST_LINEAR);
+    CHECK(a.dist == GTY_DIST_LINEAR);
     {
         int was = a.hist;
         keys(&a, "d");
         CHECK(a.hist != was);
-        CHECK(a.dist == RV_DIST_LINEAR);
+        CHECK(a.dist == GTY_DIST_LINEAR);
         keys(&a, "d");
     }
 
@@ -20608,46 +20608,46 @@ static void test_modes(void)
        do.  A mode that swallowed them would have to be left in order to
        work, which is the commonest way a mode becomes a nuisance. */
     {
-        const rv_colormap *was = a.cmap;
+        const gty_colormap *was = a.cmap;
 
         keys(&a, "c");
         CHECK(a.cmap != was);
-        CHECK(a.mode == RV_MODE_LOOK);        /* and it is still look mode */
+        CHECK(a.mode == GTY_MODE_LOOK);        /* and it is still look mode */
         keys(&a, "C");
         CHECK(a.cmap == was);
     }
 
     /* The key that entered it leaves it, and so does Escape. */
     keys(&a, "L");
-    CHECK(a.mode == RV_MODE_MOVE);
+    CHECK(a.mode == GTY_MODE_MOVE);
     keys(&a, "L");
-    CHECK(a.mode == RV_MODE_LOOK);
+    CHECK(a.mode == GTY_MODE_LOOK);
     keys(&a, "\x1b\x1b");                    /* Escape, then the timeout */
-    CHECK(a.mode == RV_MODE_MOVE);
+    CHECK(a.mode == GTY_MODE_MOVE);
 
     /* By name lands where the key lands.  Two ways in, one destination. */
-    CHECK(rv_app_command(&a, "mode look") == 0);
-    CHECK(a.mode == RV_MODE_LOOK);
-    CHECK(rv_app_command(&a, "mode region") == 0);
-    CHECK(a.mode == RV_MODE_REGION);
-    CHECK(RV_SELECTING(&a));
-    CHECK(rv_app_command(&a, "mode line") == 0);
-    CHECK(a.mode == RV_MODE_LINE);
-    CHECK(RV_SELECTING(&a));
-    CHECK(rv_app_command(&a, "mode move") == 0);
-    CHECK(a.mode == RV_MODE_MOVE);
-    CHECK(!RV_SELECTING(&a));
+    CHECK(gty_app_command(&a, "mode look") == 0);
+    CHECK(a.mode == GTY_MODE_LOOK);
+    CHECK(gty_app_command(&a, "mode region") == 0);
+    CHECK(a.mode == GTY_MODE_REGION);
+    CHECK(GTY_SELECTING(&a));
+    CHECK(gty_app_command(&a, "mode line") == 0);
+    CHECK(a.mode == GTY_MODE_LINE);
+    CHECK(GTY_SELECTING(&a));
+    CHECK(gty_app_command(&a, "mode move") == 0);
+    CHECK(a.mode == GTY_MODE_MOVE);
+    CHECK(!GTY_SELECTING(&a));
 
     /* Asking for the one you are in is not an error and does not toggle. */
-    CHECK(rv_app_command(&a, "mode move") == 0);
-    CHECK(a.mode == RV_MODE_MOVE);
-    CHECK(rv_app_command(&a, "mode look") == 0);
-    CHECK(rv_app_command(&a, "mode look") == 0);
-    CHECK(a.mode == RV_MODE_LOOK);
+    CHECK(gty_app_command(&a, "mode move") == 0);
+    CHECK(a.mode == GTY_MODE_MOVE);
+    CHECK(gty_app_command(&a, "mode look") == 0);
+    CHECK(gty_app_command(&a, "mode look") == 0);
+    CHECK(a.mode == GTY_MODE_LOOK);
 
     /* An unknown name is refused and leaves the mode alone. */
-    CHECK(rv_app_command(&a, "mode nosuch") == -1);
-    CHECK(a.mode == RV_MODE_LOOK);
+    CHECK(gty_app_command(&a, "mode nosuch") == -1);
+    CHECK(a.mode == GTY_MODE_LOOK);
 
     /* And the status line says which mode, when it is not the plain one. */
     {
@@ -20656,13 +20656,13 @@ static void test_modes(void)
         a.status[0] = 0;
         status_text(&a, line, (int)sizeof line, 1, 0);
         CHECK(strstr(line, "-- LOOK --") != NULL);
-        CHECK(rv_app_command(&a, "mode move") == 0);
+        CHECK(gty_app_command(&a, "mode move") == 0);
         a.status[0] = 0;
         status_text(&a, line, (int)sizeof line, 1, 0);
         CHECK(strstr(line, "-- LOOK --") == NULL);
     }
 
-    rv_app_close(&a);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
@@ -20690,31 +20690,31 @@ static void test_modes(void)
  * already equal proves nothing.  Widened, every reading crowds into a small
  * part of the ramp -- which is what one hot pixel does to a real survey, and
  * the situation :spread exists for. */
-static void color_quartiles(rv_app *a, int q[3])
+static void color_quartiles(gty_app *a, int q[3])
 {
     int    n = a->img.w * a->img.h, i, total = 0, run = 0, k = 0;
-    int    hist[RV_CMAP_SIZE];
+    int    hist[GTY_CMAP_SIZE];
     float *vals = (float *)malloc((size_t)n * sizeof *vals);
     double span = a->vmax - a->vmin;
 
     q[0] = q[1] = q[2] = -1;
     if (!vals || n <= 0 || !(span > 0.0)) { free(vals); return; }
-    rv_render_values(vals, NULL, a->img.w, a->img.h, a->cache, a->raster,
+    gty_render_values(vals, NULL, a->img.w, a->img.h, a->cache, a->raster,
                      &a->view);
-    for (i = 0; i < RV_CMAP_SIZE; i++) hist[i] = 0;
+    for (i = 0; i < GTY_CMAP_SIZE; i++) hist[i] = 0;
     for (i = 0; i < n; i++) {
         double x;
         int    b;
 
         if (!(vals[i] == vals[i])) continue;
-        x = (vals[i] - a->vmin) / span * (RV_CMAP_SIZE - 1);
-        b = !(x >= 0) ? 0 : x > RV_CMAP_SIZE - 1 ? RV_CMAP_SIZE - 1 : (int)x;
+        x = (vals[i] - a->vmin) / span * (GTY_CMAP_SIZE - 1);
+        b = !(x >= 0) ? 0 : x > GTY_CMAP_SIZE - 1 ? GTY_CMAP_SIZE - 1 : (int)x;
         hist[a->tf[b]]++;            /* the ramp entry it really takes */
         total++;
     }
     free(vals);
     if (!total) return;
-    for (i = 0; i < RV_CMAP_SIZE && k < 3; i++) {
+    for (i = 0; i < GTY_CMAP_SIZE && k < 3; i++) {
         run += hist[i];
         while (k < 3 && run * 4 >= total * (k + 1)) q[k++] = i;
     }
@@ -20722,11 +20722,11 @@ static void color_quartiles(rv_app *a, int q[3])
 
 static void test_distribution(void)
 {
-    rv_app   a;
-    rv_image lin, eq;
+    gty_app   a;
+    gty_image lin, eq;
     int      q[3], ql[3];
 
-    rv_test_group("spreading the range over the colors");
+    gty_test_group("spreading the range over the colors");
 
     /* Its own fixture.  TMPFILE belongs to whichever test wrote it last and
        the one before this removes it; without this the group opened nothing,
@@ -20736,24 +20736,24 @@ static void test_distribution(void)
     if (open_app(&a) != 0) return;
     memset(&lin, 0, sizeof lin);
     memset(&eq, 0, sizeof eq);
-    rv_image_resize(&a.img, a.view.w, a.view.h);
-    rv_app_render(&a);
+    gty_image_resize(&a.img, a.view.w, a.view.h);
+    gty_app_render(&a);
 
-    CHECK(rv_app_command(&a, "range -2000 5000") == 0);
+    CHECK(gty_app_command(&a, "range -2000 5000") == 0);
 
     /* Linear unless asked, and it says so.  Crowded like this, every reading
        lands in a narrow band of the ramp: the quartiles sit almost on top of
        one another, nowhere near 64, 128 and 192. */
-    CHECK(a.dist == RV_DIST_LINEAR);
-    CHECK(rv_app_command(&a, "spread") == 0);
+    CHECK(a.dist == GTY_DIST_LINEAR);
+    CHECK(gty_app_command(&a, "spread") == 0);
     CHECK(strstr(a.status, "linear") != NULL);
     color_quartiles(&a, ql);
     CHECK(ql[2] - ql[0] < 40);
     frame_grab(&a, &lin);
 
     /* Equal-area puts them where they belong by definition. */
-    CHECK(rv_app_command(&a, "spread equal") == 0);
-    CHECK(a.dist == RV_DIST_EQUAL);
+    CHECK(gty_app_command(&a, "spread equal") == 0);
+    CHECK(a.dist == GTY_DIST_EQUAL);
     color_quartiles(&a, q);
     if (abs(q[0] - 64) > 26 || abs(q[1] - 128) > 26 || abs(q[2] - 192) > 26)
         printf("  quartiles of the color taken: linear %d %d %d, "
@@ -20771,7 +20771,7 @@ static void test_distribution(void)
        compresses them rather than spreading them -- which is worth asserting
        in that direction, because it is the direction that surprises people
        and the first draft of this test asserted the opposite. */
-    CHECK(rv_app_command(&a, "spread log") == 0);
+    CHECK(gty_app_command(&a, "spread log") == 0);
     color_quartiles(&a, q);
     CHECK(q[2] - q[0] < ql[2] - ql[0]);      /* compressed, not spread */
     CHECK(abs(q[1] - 128) > 26);             /* and certainly not equalized */
@@ -20781,58 +20781,58 @@ static void test_distribution(void)
        them out, and by a lot -- an order of magnitude of ramp.  Without this
        half the test would be satisfied by a transform that only ever
        squashed things. */
-    CHECK(rv_app_command(&a, "range 0 20000") == 0);
-    CHECK(rv_app_command(&a, "spread linear") == 0);
+    CHECK(gty_app_command(&a, "range 0 20000") == 0);
+    CHECK(gty_app_command(&a, "spread linear") == 0);
     color_quartiles(&a, ql);
-    CHECK(rv_app_command(&a, "spread log") == 0);
+    CHECK(gty_app_command(&a, "spread log") == 0);
     color_quartiles(&a, q);
     if (!(q[2] - q[0] > 5 * (ql[2] - ql[0]) && q[2] - q[0] > 10))
         printf("  at the bottom of the range: linear spans %d, log spans %d\n",
                ql[2] - ql[0], q[2] - q[0]);
     CHECK(q[2] - q[0] > 5 * (ql[2] - ql[0]));
     CHECK(q[2] - q[0] > 10);
-    CHECK(rv_app_command(&a, "range -2000 5000") == 0);
-    CHECK(rv_app_command(&a, "spread linear") == 0);
+    CHECK(gty_app_command(&a, "range -2000 5000") == 0);
+    CHECK(gty_app_command(&a, "spread linear") == 0);
 
     /* And back is exactly back: the same bytes, not merely a linear-looking
        picture.  The table has to be reset, not just the name. */
-    CHECK(rv_app_command(&a, "spread linear") == 0);
+    CHECK(gty_app_command(&a, "spread linear") == 0);
     frame_grab(&a, &eq);
     CHECK(frame_same(&lin, &eq));
 
     /* An unknown name is refused and changes nothing. */
-    CHECK(rv_app_command(&a, "spread nosuch") == -1);
-    CHECK(a.dist == RV_DIST_LINEAR);
+    CHECK(gty_app_command(&a, "spread nosuch") == -1);
+    CHECK(a.dist == GTY_DIST_LINEAR);
 
     /* The color bar goes through the same table.  Drawn straight from the
        ramp it would be a legend for a picture that is not on screen -- under
        equal-area the middle color is not at the middle value, and a bar
        that says otherwise is worse than no bar at all. */
     {
-        rv_image bar_lin, bar_eq;
+        gty_image bar_lin, bar_eq;
 
         memset(&bar_lin, 0, sizeof bar_lin);
         memset(&bar_eq, 0, sizeof bar_eq);
         a.colorbar = 1;
-        CHECK(rv_app_command(&a, "spread linear") == 0);
+        CHECK(gty_app_command(&a, "spread linear") == 0);
         frame_grab(&a, &bar_lin);
-        CHECK(rv_app_command(&a, "spread equal") == 0);
+        CHECK(gty_app_command(&a, "spread equal") == 0);
         frame_grab(&a, &bar_eq);
         CHECK(!frame_same(&bar_lin, &bar_eq));
-        rv_image_free(&bar_lin);
-        rv_image_free(&bar_eq);
+        gty_image_free(&bar_lin);
+        gty_image_free(&bar_eq);
     }
 
     /* Undo covers it, like everything else that changes the picture. */
-    CHECK(rv_app_command(&a, "spread linear") == 0);
+    CHECK(gty_app_command(&a, "spread linear") == 0);
     keys(&a, ":spread equal\r");
-    CHECK(a.dist == RV_DIST_EQUAL);
+    CHECK(a.dist == GTY_DIST_EQUAL);
     keys(&a, "u");
-    CHECK(a.dist == RV_DIST_LINEAR);
+    CHECK(a.dist == GTY_DIST_LINEAR);
 
-    rv_image_free(&lin);
-    rv_image_free(&eq);
-    rv_app_close(&a);
+    gty_image_free(&lin);
+    gty_image_free(&eq);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
@@ -20840,7 +20840,7 @@ static void test_distribution(void)
  *
  * The snapshot in app.h is a list of fields, and a list of fields is exactly
  * the kind of thing that falls behind the code it mirrors: add something to
- * rv_app that a key changes, forget to add it to rv_undo, and `u` is quietly
+ * gty_app that a key changes, forget to add it to gty_undo, and `u` is quietly
  * incomplete in a way no compiler and no reading will catch.
  *
  * So this does not check fields.  It renders a frame, presses the key,
@@ -20855,7 +20855,7 @@ static void test_distribution(void)
  * that did change something, and the way that is arranged is that it pushes
  * no snapshot at all.
  *
- * Everything goes through keys() rather than rv_app_command, because the
+ * Everything goes through keys() rather than gty_app_command, because the
  * capture is around the *event*.  A command called directly is not something
  * the user did, which is what keeps --cmd at startup off the undo stack. */
 static void test_undo(void)
@@ -20879,17 +20879,17 @@ static void test_undo(void)
     };
     const int ND = (int)(sizeof DOES / sizeof DOES[0]);
     const int NN = (int)(sizeof DOES_NOT / sizeof DOES_NOT[0]);
-    rv_app   a;
-    rv_image was, now;
+    gty_app   a;
+    gty_image was, now;
     int      i, moved = 0;
 
-    rv_test_group("u puts back what the last thing changed");
+    gty_test_group("u puts back what the last thing changed");
 
     write_ramp(TMPFILE, 256, 256);
     if (open_app(&a) != 0) return;
     memset(&was, 0, sizeof was);
     memset(&now, 0, sizeof now);
-    rv_image_resize(&a.img, a.view.w, a.view.h);
+    gty_image_resize(&a.img, a.view.w, a.view.h);
 
     for (i = 0; i < ND; i++) {
         frame_grab(&a, &was);
@@ -20968,16 +20968,16 @@ static void test_undo(void)
 
         for (k = 0; k < 40; k++)
             keys(&a, k % 2 ? ":bar on\r" : ":bar off\r");
-        CHECK(a.n_undo == RV_NUNDO);
+        CHECK(a.n_undo == GTY_NUNDO);
     }
 
-    rv_image_free(&was);
-    rv_image_free(&now);
-    rv_app_close(&a);
+    gty_image_free(&was);
+    gty_image_free(&now);
+    gty_app_close(&a);
     remove(TMPFILE);
 }
 
-void rv_tests_interaction(void)
+void gty_tests_interaction(void)
 {
     write_ramp(TMPFILE, 256, 256);
 

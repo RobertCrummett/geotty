@@ -1,6 +1,6 @@
-# What rv reads
+# What geotty reads
 
-Seven kinds of file open today. Five are grids: rv's own `.rvr`
+Seven kinds of file open today. Five are grids: geotty's own `.gty`
 container; TIFF — classic or BigTIFF, plain or GeoTIFF; the ER Mapper `.ers`
 pair; and Geosoft's two, the `.gdb` databases and the `.grd` grids. Two are
 not grids at all: ESRI shapefiles and delimited text, which hold the readings
@@ -17,11 +17,11 @@ is which parts are certain: [`docs/GDB.md`](GDB.md) and
 
 This document is the detailed reference: which bytes are looked at, which
 tags are honored, what is refused and what the refusal says. The byte-level
-layout of `.rvr` itself is a separate document,
+layout of `.gty` itself is a separate document,
 [`docs/FORMAT.md`](FORMAT.md), because that one is a specification somebody
 might implement against and this one describes a reader.
 
-For the two-paragraph version, `rv --help formats` (or `:h formats` inside
+For the two-paragraph version, `geotty --help formats` (or `:h formats` inside
 the viewer) says the same thing at the length somebody wants while a file is
 refusing to open.
 
@@ -33,7 +33,7 @@ the wrong extension should still open.
 
 | First bytes                            | Reader                      |
 |----------------------------------------|-----------------------------|
-| `SCINTRVR`                             | `.rvr` (`src/data/rvr.c`)   |
+| `GEOTTYRS`                             | `.gty` (`src/data/native.c`) |
 | `II` or `MM`                           | TIFF (`src/data/geotiff.c`) |
 | `!CBD`                                 | GDB (`src/data/gdb.c`)      |
 | a whole header that is possible        | GRD (`src/data/grd.c`)      |
@@ -97,7 +97,7 @@ in `looks_like()` in `src/data/raster.c`:
 | a Windows program | `MZ` | none |
 | an ELF binary | `7F ELF` | none |
 | a damaged shapefile | `00 00 27 0A` | it arrived damaged |
-| a GeoPackage or SQLite database | `SQLite format 3` | convert to a vector format rv reads |
+| a GeoPackage or SQLite database | `SQLite format 3` | convert to a vector format geotty reads |
 
 Anything unrecognized whose first eight bytes are printable ASCII is reported
 as `text`, which is most of the way to knowing what to do with it: most
@@ -109,13 +109,13 @@ The five kinds of advice produce five messages. Where converting would
 help, the command is spelled out with this file's name already in it — a
 suggestion you have to assemble is a suggestion you have to think about:
 
-    rv: survey.png: not a raster this program reads -- it looks like a PNG.
+    geotty: survey.png: not a raster this program reads -- it looks like a PNG.
     gdal_translate -of GTiff survey.png out.tif converts most things
 
-    rv: survey.tif.gz: not a raster this program reads -- it looks like
+    geotty: survey.tif.gz: not a raster this program reads -- it looks like
     gzip-compressed, so unpack it first
 
-    rv: survey.tif: not a raster this program reads -- it looks like HTML --
+    geotty: survey.tif: not a raster this program reads -- it looks like HTML --
     a failed download, perhaps
 
 The two vector rows carry their own advice. A file that begins like a
@@ -133,7 +133,7 @@ HTML under the name of a dataset is worth its own entry because it is what an
 expired link, a login page or a rate limit leaves behind, and the file is
 exactly as long and as present as a real one.
 
-## `.rvr`
+## `.gty`
 
 The native container. It exists so that the viewer's hard parts — tiling,
 caching, pyramids, bounded memory — could be finished before file-format
@@ -168,7 +168,7 @@ does with it:
 
 | Message | Cause |
 |---|---|
-| `not an rv raster` | the magic is wrong (the dispatcher above normally catches this first) |
+| `not a geotty raster` | the magic is wrong (the dispatcher above normally catches this first) |
 | `unsupported version N` | the version field is not 1 |
 | `header is inconsistent` | a non-positive dimension or tile size, an unknown datatype, or a level count outside 1..24 |
 | `truncated level table` | the table does not contain the levels the header claims |
@@ -178,7 +178,7 @@ does with it:
 The truncation check is the one worth explaining. The layout fixes where the
 tile data ends, so the reader knows the least a file can be:
 
-    rv: survey.rvr: truncated -- 4096x4096 float32 in 5 levels needs 85.3 MB
+    geotty: survey.gty: truncated -- 4096x4096 float32 in 5 levels needs 85.3 MB
     and the file has 40.0 MB, so 45.3 MB never arrived (an interrupted copy
     or download looks like this)
 
@@ -193,11 +193,11 @@ where the file does.
 
 ### Making one
 
-    build\mkraster.exe --size 4096x4096 --nodata -9999 data\survey.rvr
-    build\mkraster.exe --size 65536x65536 --pixel 25 data\huge.rvr
-    build\mkraster.exe --pattern xy --type f64 --tile 64 data\exact.rvr
-    build\mkraster.exe --pattern stripes --size 256x256 data\stripes.rvr
-    build\mkraster.exe --pattern vstripes --size 256x256 datastripes.rvr
+    build\mkraster.exe --size 4096x4096 --nodata -9999 data\survey.gty
+    build\mkraster.exe --size 65536x65536 --pixel 25 data\huge.gty
+    build\mkraster.exe --pattern xy --type f64 --tile 64 data\exact.gty
+    build\mkraster.exe --pattern stripes --size 256x256 data\stripes.gty
+    build\mkraster.exe --pattern vstripes --size 256x256 datastripes.gty
 
 `.\tools\mkdata.ps1` writes the standard set the rest of the documentation
 assumes. The `xy` pattern stores `x + y*width`, so every sample can be
@@ -345,14 +345,14 @@ directly after the image it belongs to, so a photograph with a mask runs
 image, mask, overview, overview, mask, mask; stopping at the mask left every
 such file with one level, and OpenAerialMap's all have one. It is known by
 bit 4 of `NewSubfileType`. The mask itself is not read: where a photograph is
-transparent rv draws what the JPEG holds there, which is black.
+transparent geotty draws what the JPEG holds there, which is black.
 
 The derived level dimensions are what the renderer uses to address levels, so
 after the chain is built it is checked against them once more and truncated
 where it stops matching. A pyramid that disagrees with the derivation would be
 sampled at the wrong place, which draws a plausible picture of the wrong data.
 
-Matching is to within one sample, short. rv derives an odd dimension's half
+Matching is to within one sample, short. geotty derives an odd dimension's half
 rounding up; GDAL's COG driver writes it rounding down, and a 2024 NAIP
 photograph written that way kept two of its six levels under an exact match
 and took 24 seconds to draw whole instead of half of one. The column such a
@@ -398,7 +398,7 @@ HDF is the same. GDAL records what a count means in tag 42112, as
     <Item name="SCALE" sample="0" role="scale">0.0001</Item>
     <Item name="OFFSET" sample="0" role="offset">-0.1</Item>
 
-and rv applies it, band by band, so the readout, the range and the color
+and geotty applies it, band by band, so the readout, the range and the color
 scale are in the file's own units. `I` says that it has. The `role` is what
 is matched; a scale of zero, or one that is not a number, is ignored.
 
@@ -484,7 +484,7 @@ on the way out — which matters with four datasets on one command line.
 | `directory N has unreadable block offsets` | the offset array does not read back |
 | truncation | a block that runs off the end of the file |
 
-The truncation check is the same argument as for `.rvr`, and matters more
+The truncation check is the same argument as for `.gty`, and matters more
 here: a TIFF's header and directory live at the front and survive being cut,
 so a half-downloaded GeoTIFF opens perfectly and then reads as a survey with
 a hole in it. The check walks the block table, uses the byte count where
@@ -700,11 +700,11 @@ gaps stay gaps.
 
 ### The raster face
 
-A vector dataset still wears an `rv_raster`. It genuinely has everything that
+A vector dataset still wears an `gty_raster`. It genuinely has everything that
 struct carries except samples on a grid — an extent, a coordinate system, a
 name, and a channel per column — and its `read_tile` answers NaN everywhere,
 which is how the renderer already spells "no sample here". The picture comes
-entirely from `rv_render_vector`.
+entirely from `gty_render_vector`.
 
 That is not a conversion to a raster: nothing is resampled and no value is
 invented. It is the frame of reference that the view, the readout, the marks,
@@ -721,7 +721,7 @@ correspondence is the reason the raster face works at all.
 
 What does not carry over: there are no tiles, so the hillshade, the contours
 and the histogram have nothing to work from, and `a` goes through
-`rv_render_vector_percentiles` — the readings inside the window rather than a
+`gty_render_vector_percentiles` — the readings inside the window rather than a
 resampled view. Before that existed the key was silently a no-op, which is the
 worst way for a key to be broken.
 
@@ -872,7 +872,7 @@ A TIFF with more than one sample per pixel opens as a multi-band raster and
 one band is shown at a time — this is a scalar viewer, and three bands are
 three surveys rather than a color. `:band N` picks one, the status line
 carries `b2/4` while there is a choice to make, and `:info` lists the count.
-`.rvr` stores one band and always has.
+`.gty` stores one band and always has.
 
 ERS is multi-band by design — a radiometric survey is potassium, uranium,
 thorium and total count in one array — and it names them. `:info` gives the
@@ -887,13 +887,13 @@ format with no names for its bands answers none, rather than answering
 
 ## Reporting
 
-`:info` (or `rv --print info`) says what the reader found. The `stored as`
+`:info` (or `geotty --print info`) says what the reader found. The `stored as`
 line names the container and how the pixels are packed inside it; the line
 under it names the geometry the viewer gathered them into. Measured, not
 supposed — these are the real outputs for four files written by
 `gdal_translate`:
 
-    stored as rv raster v1, tiles 256x256
+    stored as geotty raster v1, tiles 256x256
     stored as TIFF, tiles 256x256, deflate, float predictor
     stored as TIFF, strips 64x64, LZW, differenced
     stored as BigTIFF, tiles 256x256, uncompressed
@@ -913,8 +913,8 @@ unexpectedly.
 
 ## Adding a format
 
-`rv_raster` is the whole interface: dimensions, bands, datatype, nodata,
+`gty_raster` is the whole interface: dimensions, bands, datatype, nodata,
 geotransform, CRS, and a windowed read. A reader adapts its source format to
-that and registers a magic-byte signature in `rv_raster_open`. Nothing above
+that and registers a magic-byte signature in `gty_raster_open`. Nothing above
 `src/data` knows which reader answered — which is the point, and is what
 keeps a format from deciding the architecture.

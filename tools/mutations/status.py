@@ -7,12 +7,12 @@ selected, and only then what is under the cursor.
 SOURCE = 'src/app/draw.c'
 MUTATIONS = [
     ('the caret left wherever the frame ended',
-     '''        rv_term_move(out, a->term.rows, col);
-        rv_term_cursor(out, 1);''',
-     '        rv_term_cursor(out, 1);'),
+     '''        gty_term_move(out, a->term.rows, col);
+        gty_term_cursor(out, 1);''',
+     '        gty_term_cursor(out, 1);'),
 
     ('the caret measured in bytes, so an accent moves it',
-     'int col = 2 + rv_term_columns(a->cmdline);',
+     'int col = 2 + gty_term_columns(a->cmdline);',
      'int col = 2 + (int)strlen(a->cmdline);'),
 
     ('the message hidden behind the line it answers',
@@ -24,7 +24,7 @@ MUTATIONS = [
      '''        snprintf(out, (size_t)outsz, "%c%s", lead, a->cmdline);'''),
 
     ('a line reported as a region',
-     '''        if (a->mode == RV_MODE_LINE) line_status(a, out, outsz, cols);
+     '''        if (a->mode == GTY_MODE_LINE) line_status(a, out, outsz, cols);
         else              region_status(a, out, outsz, cols);''',
      '''        region_status(a, out, outsz, cols);'''),
     ('a selection outranks the message that was just said',
@@ -32,9 +32,9 @@ MUTATIONS = [
         snprintf(out, (size_t)outsz, "%s", a->status);
         return;
     }
-    if (RV_SELECTING(a)) {''',
-     '''    if (RV_SELECTING(a)) {
-        if (a->mode == RV_MODE_LINE) line_status(a, out, outsz, cols);
+    if (GTY_SELECTING(a)) {''',
+     '''    if (GTY_SELECTING(a)) {
+        if (a->mode == GTY_MODE_LINE) line_status(a, out, outsz, cols);
         else              region_status(a, out, outsz, cols);
         return;
     }
@@ -49,7 +49,7 @@ MUTATIONS = [
     ('a selection outranks the command being typed',
      '''    if (a->cmd_mode) {
         /* The message beside the line''',
-     '''    if (a->cmd_mode && !RV_SELECTING(a)) {
+     '''    if (a->cmd_mode && !GTY_SELECTING(a)) {
         /* The message beside the line'''),
     ('the region loses its statistics rather than its ground extent',
      '''    field_add(&fs, 1, "-- REGION --");

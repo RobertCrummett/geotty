@@ -50,7 +50,7 @@ MUTATIONS = [
     ('a preset dictionary we do not have accepted anyway',
      'if (p[1] & 0x20) return -1;', ''),
     ('the Adler-32 not verified',
-     'if (rv_adler32(dst, (size_t)n) != want) return -1;', ''),
+     'if (gty_adler32(dst, (size_t)n) != want) return -1;', ''),
     ('the checksum read from past the end of the buffer',
      'if (2 + used + 4 > srclen) return -1;', ''),
     ('the Adler-32 sums not reduced, so they are allowed to wrap',

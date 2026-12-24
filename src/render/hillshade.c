@@ -17,7 +17,7 @@
  * trigonometric calls for every one of a million pixels, all of them
  * answering the same question.  Measured -- see the note in the roadmap --
  * hoisting it took a 1200x800 frame from 20.4 ms to 6.3. */
-static void light_vector(const rv_light *L, double *lx, double *ly,
+static void light_vector(const gty_light *L, double *lx, double *ly,
                          double *lz)
 {
     const double alt = L->altitude * DEG, az = L->azimuth * DEG;
@@ -41,24 +41,24 @@ static double shade_with(double lx, double ly, double lz, double z,
     return s > 1.0 ? 1.0 : s;
 }
 
-void rv_hillshade_geometry(rv_light *L, const rv_geotransform *gt,
-                           const char *crs, const rv_view *v, int level,
+void gty_hillshade_geometry(gty_light *L, const gty_geotransform *gt,
+                           const char *crs, const gty_view *v, int level,
                            char *unit, int unitsz)
 {
-    double px = rv_gt_pixel_width(gt), py = rv_gt_pixel_height(gt);
+    double px = gty_gt_pixel_width(gt), py = gty_gt_pixel_height(gt);
     double sx = gt->a[1] < 0 ? -1.0 : 1.0;
     double sy = gt->a[5] < 0 ? -1.0 : 1.0;
 
-    if (rv_gt_is_identity(gt)) {
+    if (gty_gt_is_identity(gt)) {
         px = py = 1.0;
         sx =  1.0;
         sy = -1.0;                       /* up the screen, for want of north */
         snprintf(unit, (size_t)unitsz, "per sample");
-    } else if (rv_crs_is_geographic(crs)) {
+    } else if (gty_crs_is_geographic(crs)) {
         const double M = 111194.92664455873;   /* 6371008.8 m * pi / 180 */
         double wx, wy, c;
 
-        rv_gt_apply(gt, v->cx, v->cy, &wx, &wy);
+        gty_gt_apply(gt, v->cx, v->cy, &wx, &wy);
         if (!(wy > -90.0 && wy < 90.0)) wy = 0.0;
         c = cos(wy * DEG);
         if (c < 0.01) c = 0.01;              /* within a degree of a pole */
@@ -71,7 +71,7 @@ void rv_hillshade_geometry(rv_light *L, const rv_geotransform *gt,
     }
 
     L->east_per_col  = sx * px * v->scale;
-    L->north_per_row = sy * py * rv_view_scale_y(v);
+    L->north_per_row = sy * py * gty_view_scale_y(v);
 }
 
 /* The pixel carrying the sample `away` samples along from the one pixel `i`
@@ -102,7 +102,7 @@ static int neighbor_pixel(double origin, double step, int i, int away)
     int    n;
 
     if (!(step > 0.0)) return i + away;
-    center = (double)(rv_render_sample_at(origin, step, i) + away) + 0.5;
+    center = (double)(gty_render_sample_at(origin, step, i) + away) + 0.5;
     n = (int)floor((center - origin) / step);
     if (away > 0 && n < i + 1) n = i + 1;
     return n;
@@ -114,7 +114,7 @@ static int neighbor_pixel(double origin, double step, int i, int away)
  * A table rather than three calls per pixel.  They depend on the pixel's
  * coordinate along one axis and on nothing else, so a frame asks the same
  * question w + h times and used to ask it 6wh times -- and each answer
- * carries a divide.  Measured on a 1600x1000 frame of data/survey.rvr at
+ * carries a divide.  Measured on a 1600x1000 frame of data/survey.gty at
  * 5.56 pixels to the sample: 94 ms of shading with the calls in the inner
  * loop, 47 with this table, against 47 for the fixed-pixel-step arithmetic
  * this replaced.  Correcting the lattice is therefore free.
@@ -155,7 +155,7 @@ static tap tap_at(double origin, double step, int i, int n)
  * pixel, and the shading fans out inside the last sample instead of stopping
  * with it. */
 static int grad_at(const float *v, int w, int h, int x, int y,
-                   const tap *tx, const tap *ty, const rv_light *L,
+                   const tap *tx, const tap *ty, const gty_light *L,
                    double *dz_deast, double *dz_dnorth)
 {
     double c, dcol, drow;
@@ -193,7 +193,7 @@ static int grad_at(const float *v, int w, int h, int x, int y,
     return 1;
 }
 
-double rv_hillshade(const rv_light *L, double dz_deast, double dz_dnorth)
+double gty_hillshade(const gty_light *L, double dz_deast, double dz_dnorth)
 {
     double lx, ly, lz;
 
@@ -201,8 +201,8 @@ double rv_hillshade(const rv_light *L, double dz_deast, double dz_dnorth)
     return shade_with(lx, ly, lz, L->z, dz_deast, dz_dnorth);
 }
 
-int rv_hillshade_grad(const float *v, int w, int h, int x, int y,
-                      const rv_lattice *lat, const rv_light *L,
+int gty_hillshade_grad(const float *v, int w, int h, int x, int y,
+                      const gty_lattice *lat, const gty_light *L,
                       double *dz_deast, double *dz_dnorth)
 {
     tap tx, ty;
@@ -213,8 +213,8 @@ int rv_hillshade_grad(const float *v, int w, int h, int x, int y,
     return grad_at(v, w, h, x, y, &tx, &ty, L, dz_deast, dz_dnorth);
 }
 
-void rv_hillshade_buffer(float *out, const float *v, int w, int h,
-                         const rv_lattice *lat, const rv_light *L)
+void gty_hillshade_buffer(float *out, const float *v, int w, int h,
+                         const gty_lattice *lat, const gty_light *L)
 {
     double lx, ly, lz;
     tap   *tx;
@@ -224,7 +224,7 @@ void rv_hillshade_buffer(float *out, const float *v, int w, int h,
     light_vector(L, &lx, &ly, &lz);
     /* The column taps once for the frame; the row's are one question a row
        and are not worth a second table. */
-    tx = (tap *)rv_xmalloc((size_t)w * sizeof *tx);
+    tx = (tap *)gty_xmalloc((size_t)w * sizeof *tx);
     for (x = 0; x < w; x++) tx[x] = tap_at(lat->ox, lat->step_x, x, w);
 
     for (y = 0; y < h; y++) {
@@ -249,8 +249,8 @@ static int cmp_double(const void *a, const void *b)
     return x < y ? -1 : x > y ? 1 : 0;
 }
 
-double rv_hillshade_auto_z(const float *v, int w, int h,
-                           const rv_lattice *lat, const rv_light *L,
+double gty_hillshade_auto_z(const float *v, int w, int h,
+                           const gty_lattice *lat, const gty_light *L,
                            double pct)
 {
     enum { N = 128 };
@@ -267,7 +267,7 @@ double rv_hillshade_auto_z(const float *v, int w, int h,
             int x = (int)((i + 0.5) * w / N);
             double ge, gn;
 
-            if (!rv_hillshade_grad(v, w, h, x, y, lat, L, &ge, &gn)) continue;
+            if (!gty_hillshade_grad(v, w, h, x, y, lat, L, &ge, &gn)) continue;
             g[n++] = sqrt(ge * ge + gn * gn);
         }
     }
@@ -287,7 +287,7 @@ double rv_hillshade_auto_z(const float *v, int w, int h,
     return 1.0 / g[k];            /* that gradient becomes a 45-degree slope */
 }
 
-void rv_hillshade_blend(rv_image *img, const float *shade)
+void gty_hillshade_blend(gty_image *img, const float *shade)
 {
     size_t i, n = (size_t)img->w * img->h;
 
@@ -301,7 +301,7 @@ void rv_hillshade_blend(rv_image *img, const float *shade)
     }
 }
 
-void rv_hillshade_gray(rv_image *img, const float *shade)
+void gty_hillshade_gray(gty_image *img, const float *shade)
 {
     size_t i, n = (size_t)img->w * img->h;
 

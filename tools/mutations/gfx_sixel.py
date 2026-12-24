@@ -35,17 +35,17 @@ MUTATIONS = [
     # The raster attributes tell the terminal the exact size.  Swapped, a
     # square frame still decodes and anything else does not.
     ('the raster attributes giving height before width',
-     '    rv_buf_printf(out, "\\x1bP0;1;0q\\"1;1;%d;%d", w, h);',
-     '    rv_buf_printf(out, "\\x1bP0;1;0q\\"1;1;%d;%d", h, w);'),
+     '    gty_buf_printf(out, "\\x1bP0;1;0q\\"1;1;%d;%d", w, h);',
+     '    gty_buf_printf(out, "\\x1bP0;1;0q\\"1;1;%d;%d", h, w);'),
 
     # Sixel's color registers are 0..100, not 0..255.  build_palette stores
     # them already converted; emitting the raw byte would be a picture that
     # is merely too bright, which is exactly the kind of wrong that looks
     # plausible in a photograph.
     ('the palette emitted in 0..255 rather than sixel\'s 0..100',
-     '''        rv_buf_printf(out, "#%d;2;%d;%d;%d", i,
+     '''        gty_buf_printf(out, "#%d;2;%d;%d;%d", i,
                       s->pal[i][0], s->pal[i][1], s->pal[i][2]);''',
-     '''        rv_buf_printf(out, "#%d;2;%d;%d;%d", i,
+     '''        gty_buf_printf(out, "#%d;2;%d;%d;%d", i,
                       s->pal[i][0] * 255 / 100, s->pal[i][1] * 255 / 100,
                       s->pal[i][2] * 255 / 100);'''),
 
@@ -70,8 +70,8 @@ MUTATIONS = [
 
     # The band separator.  Without it every band is drawn over the first.
     ('no band separator, so every band lands on the first',
-     '        if (b + 1 < bands) rv_buf_puts(out, "-");',
-     '        if (0 && b + 1 < bands) rv_buf_puts(out, "-");'),
+     '        if (b + 1 < bands) gty_buf_puts(out, "-");',
+     '        if (0 && b + 1 < bands) gty_buf_puts(out, "-");'),
 
     # The coarsest grid is what makes the palette search terminate.  6*6*6 is
     # 216 and fits; 7*7*7 is 343 and does not, so a frame with enough colors

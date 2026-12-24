@@ -20,13 +20,13 @@
 
 #include "data/gdb.h"
 #include "data/raster.h"
-#include "platform/platform.h"   /* rv_file_remove: gcc caught this, MSVC did not */
+#include "platform/platform.h"   /* gty_file_remove: gcc caught this, MSVC did not */
 #include "test.h"
 #include "util/deflate.h"
 #include "util/log.h"
 #include "util/util.h"
 
-#define TMPGDB "rv_test.gdb"
+#define TMPGDB "gty_test.gdb"
 
 /* ------------------------------------------------------- building a file */
 
@@ -54,7 +54,7 @@ static void blob_need(blob *b, size_t n)
 {
     if (n <= b->cap) return;
     while (b->cap < n) b->cap = b->cap ? b->cap * 2 : 4096;
-    b->d = rv_xrealloc(b->d, b->cap);
+    b->d = gty_xrealloc(b->d, b->cap);
 }
 
 /* Writes at an absolute offset, zero-filling any gap.  A GDB is a heap of
@@ -148,7 +148,7 @@ static void write_block(blob *b, int page, int line, int chan,
 {
     size_t at = OFF_DATA + (size_t)page * PAGE;
     size_t raw_len = (size_t)n * 8;
-    uint8_t *raw = rv_xmalloc(raw_len);
+    uint8_t *raw = gty_xmalloc(raw_len);
     int i;
 
     for (i = 0; i < n; i++) memcpy(raw + i * 8, &vals[i], 8);
@@ -164,12 +164,12 @@ static void write_block(blob *b, int page, int line, int chan,
         put_i32(b, at + 44, 5);          /* GS_DOUBLE                       */
         put(b, at + 48, raw, raw_len);
     } else {
-        rv_buf  packed;
+        gty_buf  packed;
         size_t  plen;
 
         memset(&packed, 0, sizeof packed);
         if (mode == 1) {
-            rv_deflate_zlib(&packed, raw, raw_len);
+            gty_deflate_zlib(&packed, raw, raw_len);
             /* Padded, because a real block is.  The size in the page header
                counts the block prelude as well as the stream, so the stream
                does not end where the block does and its checksum is not the
@@ -182,7 +182,7 @@ static void write_block(blob *b, int page, int line, int chan,
                    sixteen-byte read off one runs past a one-byte object.
                    AddressSanitizer caught it; nothing else would have. */
                 static const uint8_t pad[16] = { 0 };
-                rv_buf_append(&packed, pad, sizeof pad);
+                gty_buf_append(&packed, pad, sizeof pad);
             }
             plen = packed.len;
         } else {
@@ -204,8 +204,8 @@ static void write_block(blob *b, int page, int line, int chan,
                 hdr[6] = (uint8_t)((take + 12) >> 16);
                 hdr[7] = (uint8_t)((take + 12) >> 24);
                 memcpy(hdr + 8, "\xc3\xd2\xe1\xf0", 4);
-                rv_buf_append(&packed, hdr, 12);
-                rv_buf_append(&packed, raw + done, take);
+                gty_buf_append(&packed, hdr, 12);
+                gty_buf_append(&packed, raw + done, take);
                 done += take;
             }
             plen = packed.len;
@@ -218,7 +218,7 @@ static void write_block(blob *b, int page, int line, int chan,
         put_i32(b, at + 64, 1);
         put_i32(b, at + 68, mode == 1 ? 1 : 0);
         put(b, at + 72, packed.data, plen);
-        rv_buf_free(&packed);
+        gty_buf_free(&packed);
     }
     free(raw);
 }
@@ -279,12 +279,12 @@ static void build(blob *b, int mode, int with_crs)
 /* --------------------------------------------------------------- checks */
 
 /* One cell of the gridded raster, by grid position. */
-static float cell(rv_raster *r, int64_t x, int64_t y)
+static float cell(gty_raster *r, int64_t x, int64_t y)
 {
-    float  *tile = rv_xmalloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
+    float  *tile = gty_xmalloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
     float   v;
 
-    rv_raster_read_tile(r, 0, x / r->tile_w, y / r->tile_h, tile);
+    gty_raster_read_tile(r, 0, x / r->tile_w, y / r->tile_h, tile);
     v = tile[(y % r->tile_h) * r->tile_w + (x % r->tile_w)];
     free(tile);
     return v;
@@ -316,12 +316,12 @@ static void test_a_block_that_will_not_decode(void)
     static const char *MODE[] = { "", "Size (zlib)", "Speed (chunked)" };
     int mode;
 
-    rv_test_group("a block that will not decode");
+    gty_test_group("a block that will not decode");
 
     /* Modes 1 and 2 only: an uncompressed block has nothing to fail at. */
     for (mode = 1; mode < 3; mode++) {
         blob       b;
-        rv_raster *r;
+        gty_raster *r;
         char       err[256] = {0};
         size_t     at;
         int        i;
@@ -338,7 +338,7 @@ static void test_a_block_that_will_not_decode(void)
         save(&b, TMPGDB);
         free(b.d);
 
-        r = rv_raster_open(TMPGDB, err, (int)sizeof err);
+        r = gty_raster_open(TMPGDB, err, (int)sizeof err);
         /* Opened, not refused: one line of two still decodes, and a
            viewer that refuses a file it can mostly read is worse than one
            that draws what it has.  I expected a refusal when I wrote this
@@ -346,14 +346,14 @@ static void test_a_block_that_will_not_decode(void)
         CHECK(r != NULL);
         if (!r) {
             printf("  %s said: %s\n", MODE[mode], err);
-            rv_file_remove(TMPGDB);
+            gty_file_remove(TMPGDB);
             continue;
         }
         /* Half the survey: one line's positions are gone, so the grid is
            one row rather than two. */
         CHECK(r->height == 1);
-        rv_raster_close(r);
-        rv_file_remove(TMPGDB);
+        gty_raster_close(r);
+        gty_file_remove(TMPGDB);
     }
 
     /* And when nothing decodes, it refuses -- with the sentence that
@@ -362,7 +362,7 @@ static void test_a_block_that_will_not_decode(void)
        written file looks like. */
     for (mode = 1; mode < 3; mode++) {
         blob       b;
-        rv_raster *r;
+        gty_raster *r;
         char       err[256] = {0};
         int        page, i;
 
@@ -378,9 +378,9 @@ static void test_a_block_that_will_not_decode(void)
         save(&b, TMPGDB);
         free(b.d);
 
-        r = rv_raster_open(TMPGDB, err, (int)sizeof err);
+        r = gty_raster_open(TMPGDB, err, (int)sizeof err);
         CHECK(r == NULL);
-        if (r) { rv_raster_close(r); rv_file_remove(TMPGDB); continue; }
+        if (r) { gty_raster_close(r); gty_file_remove(TMPGDB); continue; }
         if (strstr(err, "would not decode") == NULL)
             printf("  %s said: %s\n", MODE[mode], err);
         /* The sentence for a damaged file, not the one for an intact and
@@ -389,7 +389,7 @@ static void test_a_block_that_will_not_decode(void)
         CHECK(strstr(err, "would not decode") != NULL);
         CHECK(strstr(err, "no positions at all") == NULL);
         CHECK(strstr(err, " of the ") != NULL);
-        rv_file_remove(TMPGDB);
+        gty_file_remove(TMPGDB);
     }
 
     /* A Speed chunk that is discovered and then will not decode.
@@ -403,7 +403,7 @@ static void test_a_block_that_will_not_decode(void)
      * decode says no, which is the shape a truncated file has. */
     {
         blob       b;
-        rv_raster *r;
+        gty_raster *r;
         char       err[256] = {0};
         size_t     hdr;
         int        page;
@@ -421,15 +421,15 @@ static void test_a_block_that_will_not_decode(void)
         save(&b, TMPGDB);
         free(b.d);
 
-        r = rv_raster_open(TMPGDB, err, (int)sizeof err);
+        r = gty_raster_open(TMPGDB, err, (int)sizeof err);
         CHECK(r == NULL);
-        if (r) { rv_raster_close(r); rv_file_remove(TMPGDB); }
+        if (r) { gty_raster_close(r); gty_file_remove(TMPGDB); }
         else {
             if (strstr(err, "would not decode") == NULL)
                 printf("  short chunk said: %s\n", err);
             CHECK(strstr(err, "would not decode") != NULL);
             CHECK(strstr(err, "no positions at all") == NULL);
-            rv_file_remove(TMPGDB);
+            gty_file_remove(TMPGDB);
         }
     }
 }
@@ -442,11 +442,11 @@ static void test_three_ways(void)
     int64_t    fw = 0, fh = 0;
     int        mode, i;
 
-    rv_test_group("a database stored three ways reads back the same");
+    gty_test_group("a database stored three ways reads back the same");
 
     for (mode = 0; mode < 3; mode++) {
         blob       b;
-        rv_raster *r;
+        gty_raster *r;
         char       err[256] = {0};
         int64_t    x, y;
         int        k = 0;
@@ -455,7 +455,7 @@ static void test_three_ways(void)
         save(&b, TMPGDB);
         free(b.d);
 
-        r = rv_raster_open(TMPGDB, err, (int)sizeof err);
+        r = gty_raster_open(TMPGDB, err, (int)sizeof err);
         if (!r) {
             printf("  %s: %s\n", MODE[mode], err);
             CHECK(0);
@@ -506,7 +506,7 @@ static void test_three_ways(void)
                 }
             }
         }
-        rv_raster_close(r);
+        gty_raster_close(r);
         free(r);
     }
     remove(TMPGDB);
@@ -519,16 +519,16 @@ static void test_three_ways(void)
 static void test_coordinate_system(void)
 {
     blob       b;
-    rv_raster *r;
+    gty_raster *r;
     char       err[256] = {0};
 
-    rv_test_group("the coordinate system a database spells out");
+    gty_test_group("the coordinate system a database spells out");
 
     build(&b, 0, 1);
     save(&b, TMPGDB);
     free(b.d);
 
-    r = rv_raster_open(TMPGDB, err, (int)sizeof err);
+    r = gty_raster_open(TMPGDB, err, (int)sizeof err);
     if (!r) { printf("  %s\n", err); CHECK(0); remove(TMPGDB); return; }
 
     CHECK(strcmp(r->crs, "WGS 84 / UTM zone 55S") == 0);
@@ -541,13 +541,13 @@ static void test_coordinate_system(void)
     if (r->has_proj) {
         double lon = 0, lat = 0;
 
-        CHECK(rv_proj_to_lonlat(&r->proj, (double)ORIGIN_X,
+        CHECK(gty_proj_to_lonlat(&r->proj, (double)ORIGIN_X,
                                 (double)ORIGIN_Y, &lon, &lat) == 0);
         CHECK_NEAR(lon, 147.0, 1e-6);
         CHECK_NEAR(lat, -27.1, 0.2);
     }
 
-    rv_raster_close(r);
+    gty_raster_close(r);
     free(r);
     remove(TMPGDB);
 }
@@ -566,12 +566,12 @@ static void test_coordinate_system(void)
    band two, so an off-by-one either way shows. */
 static void test_the_log_counts_bands_from_one(void)
 {
-    static const char LOGNAME[] = "rv_test_gdblog.log";
+    static const char LOGNAME[] = "gty_test_gdblog.log";
     blob       b;
-    rv_raster *r;
+    gty_raster *r;
     char       err[256] = {0};
 
-    rv_test_group("the log counts bands from one");
+    gty_test_group("the log counts bands from one");
 
     build(&b, 0, 0);
     write_channel(&b, 3, "radar_alt", 5);
@@ -585,35 +585,35 @@ static void test_the_log_counts_bands_from_one(void)
     save(&b, TMPGDB);
     free(b.d);
 
-    rv_file_remove(LOGNAME);
-    rv_log_open(LOGNAME);
+    gty_file_remove(LOGNAME);
+    gty_log_open(LOGNAME);
 
-    r = rv_raster_open(TMPGDB, err, (int)sizeof err);
+    r = gty_raster_open(TMPGDB, err, (int)sizeof err);
     if (!r) {
         printf("  %s\n", err);
         CHECK(0);
-        rv_log_close();
-        rv_file_remove(LOGNAME);
+        gty_log_close();
+        gty_file_remove(LOGNAME);
         remove(TMPGDB);
         return;
     }
-    CHECK(rv_raster_select_band(r, 1) == 0);
-    rv_raster_close(r);
+    CHECK(gty_raster_select_band(r, 1) == 0);
+    gty_raster_close(r);
     free(r);
-    rv_log_close();
+    gty_log_close();
 
     {
-        rv_file *f = rv_file_open_read(LOGNAME);
+        gty_file *f = gty_file_open_read(LOGNAME);
         static char buf[8192];
         int64_t     n;
 
         CHECK(f != NULL);
         if (f) {
-            n = rv_file_size(f);
+            n = gty_file_size(f);
             if (n > (int64_t)sizeof buf - 1) n = (int64_t)sizeof buf - 1;
-            CHECK(rv_file_pread(f, buf, (size_t)n, 0) == 0);
+            CHECK(gty_file_pread(f, buf, (size_t)n, 0) == 0);
             buf[n] = 0;
-            rv_file_close(f);
+            gty_file_close(f);
 
             CHECK(strstr(buf, "gridded band 1 (mag)") != NULL);
             CHECK(strstr(buf, "gridded band 2 (radar_alt)") != NULL);
@@ -622,17 +622,17 @@ static void test_the_log_counts_bands_from_one(void)
         }
     }
 
-    rv_file_remove(LOGNAME);
+    gty_file_remove(LOGNAME);
     remove(TMPGDB);
 }
 
 static void test_bands(void)
 {
     blob       b;
-    rv_raster *r;
+    gty_raster *r;
     char       err[256] = {0};
 
-    rv_test_group("channels become bands, by name");
+    gty_test_group("channels become bands, by name");
 
     build(&b, 0, 0);
     /* A fourth channel, so there is more than one band to choose between. */
@@ -647,25 +647,25 @@ static void test_bands(void)
     save(&b, TMPGDB);
     free(b.d);
 
-    r = rv_raster_open(TMPGDB, err, (int)sizeof err);
+    r = gty_raster_open(TMPGDB, err, (int)sizeof err);
     if (!r) { printf("  %s\n", err); CHECK(0); remove(TMPGDB); return; }
 
     CHECK(r->nbands == 2);
-    CHECK(rv_raster_band_name(r, 0) != NULL);
-    if (rv_raster_band_name(r, 0))
-        CHECK(strcmp(rv_raster_band_name(r, 0), "mag") == 0);
-    if (rv_raster_band_name(r, 1))
-        CHECK(strcmp(rv_raster_band_name(r, 1), "radar_alt") == 0);
+    CHECK(gty_raster_band_name(r, 0) != NULL);
+    if (gty_raster_band_name(r, 0))
+        CHECK(strcmp(gty_raster_band_name(r, 0), "mag") == 0);
+    if (gty_raster_band_name(r, 1))
+        CHECK(strcmp(gty_raster_band_name(r, 1), "radar_alt") == 0);
 
     /* Switching band re-grids that channel, and the values change with it --
        otherwise a two-channel survey shows one channel twice. */
     CHECK_NEAR((double)cell(r, 3, 0), 3.0, 1e-6);
-    CHECK(rv_raster_select_band(r, 1) == 0);
+    CHECK(gty_raster_select_band(r, 1) == 0);
     CHECK_NEAR((double)cell(r, 3, 0), 103.0, 1e-6);
-    CHECK(rv_raster_select_band(r, 0) == 0);
+    CHECK(gty_raster_select_band(r, 0) == 0);
     CHECK_NEAR((double)cell(r, 3, 0), 3.0, 1e-6);
 
-    rv_raster_close(r);
+    gty_raster_close(r);
     free(r);
     remove(TMPGDB);
 }
@@ -677,12 +677,12 @@ static void test_bands(void)
 static void test_dummies(void)
 {
     blob       b;
-    rv_raster *r;
+    gty_raster *r;
     char       err[256] = {0};
     double     xs[NPTS], ys[NPTS], vs[NPTS];
     int        i;
 
-    rv_test_group("Geosoft's no-data values are not readings");
+    gty_test_group("Geosoft's no-data values are not readings");
 
     memset(&b, 0, sizeof b);
     write_header(&b, 0);
@@ -706,7 +706,7 @@ static void test_dummies(void)
     save(&b, TMPGDB);
     free(b.d);
 
-    r = rv_raster_open(TMPGDB, err, (int)sizeof err);
+    r = gty_raster_open(TMPGDB, err, (int)sizeof err);
     if (!r) { printf("  %s\n", err); CHECK(0); remove(TMPGDB); return; }
 
     /* Nine readings starting at x = 500010, so the grid is nine wide and its
@@ -715,12 +715,12 @@ static void test_dummies(void)
     CHECK_NEAR(r->gt.a[0], ORIGIN_X + STEP - STEP * 0.5, 1e-6);
     {
         double lo = 0, hi = 0;
-        CHECK(rv_raster_estimate_range(r, &lo, &hi) == 0);
+        CHECK(gty_raster_estimate_range(r, &lo, &hi) == 0);
         CHECK(lo > -1e30);
         CHECK_NEAR(lo, 50.0, 1e-6);
         CHECK_NEAR(hi, 50.0, 1e-6);
     }
-    rv_raster_close(r);
+    gty_raster_close(r);
     free(r);
     remove(TMPGDB);
 }
@@ -732,10 +732,10 @@ static void test_dummies(void)
 static void test_refusals(void)
 {
     blob       b;
-    rv_raster *r;
+    gty_raster *r;
     char       err[256];
 
-    rv_test_group("a database that cannot be drawn says why");
+    gty_test_group("a database that cannot be drawn says why");
 
     /* No position channels at all. */
     memset(&b, 0, sizeof b);
@@ -754,14 +754,14 @@ static void test_refusals(void)
     free(b.d);
 
     err[0] = 0;
-    r = rv_raster_open(TMPGDB, err, (int)sizeof err);
+    r = gty_raster_open(TMPGDB, err, (int)sizeof err);
     CHECK(r == NULL);
     CHECK(err[0] != 0);
     /* It must name what the file holds: "no position channels" alone sends
        somebody back to the file with nothing to look for. */
     CHECK(strstr(err, "ramp") != NULL);
     CHECK(strstr(err, "noise") != NULL);
-    if (r) { rv_raster_close(r); free(r); }
+    if (r) { gty_raster_close(r); free(r); }
 
     /* Position channels and nothing else. */
     memset(&b, 0, sizeof b);
@@ -780,11 +780,11 @@ static void test_refusals(void)
     free(b.d);
 
     err[0] = 0;
-    r = rv_raster_open(TMPGDB, err, (int)sizeof err);
+    r = gty_raster_open(TMPGDB, err, (int)sizeof err);
     CHECK(r == NULL);
     CHECK(strstr(err, "X") != NULL && strstr(err, "Y") != NULL);
     CHECK(strstr(err, "flight path") != NULL);
-    if (r) { rv_raster_close(r); free(r); }
+    if (r) { gty_raster_close(r); free(r); }
 
     /* Something that starts like a database and is not one.  The message is
        compared rather than merely required to exist: with the length check
@@ -794,7 +794,7 @@ static void test_refusals(void)
         FILE *f = fopen(TMPGDB, "wb");
         int   k;
 
-        /* Long enough to be dispatched here -- rv_raster_open refuses
+        /* Long enough to be dispatched here -- gty_raster_open refuses
            anything under eight bytes on its own -- and shorter than the 124
            bytes of header this reader needs, so it is this reader's length
            check that answers. */
@@ -805,12 +805,12 @@ static void test_refusals(void)
         }
     }
     err[0] = 0;
-    r = rv_raster_open(TMPGDB, err, (int)sizeof err);
+    r = gty_raster_open(TMPGDB, err, (int)sizeof err);
     CHECK(r == NULL);
     CHECK(strstr(err, "too short") != NULL);
-    if (r) { rv_raster_close(r); free(r); }
+    if (r) { gty_raster_close(r); free(r); }
 
-    /* A file long enough to read but not a database.  rv_raster_open picks a
+    /* A file long enough to read but not a database.  gty_raster_open picks a
        reader by the magic, so the only way to the magic check inside this one
        is to call it directly -- and until this existed, deleting that check
        changed no result in the suite. */
@@ -823,10 +823,10 @@ static void test_refusals(void)
             fclose(f);
         }
         err[0] = 0;
-        r = rv_gdb_open(TMPGDB, err, (int)sizeof err);
+        r = gty_gdb_open(TMPGDB, err, (int)sizeof err);
         CHECK(r == NULL);
         CHECK(strstr(err, "not a Geosoft database") != NULL);
-        if (r) rv_raster_close(r);
+        if (r) gty_raster_close(r);
     }
 
     /* A header that declares no channel capacity.  Every block's symbol id is
@@ -851,10 +851,10 @@ static void test_refusals(void)
         free(b.d);
 
         err[0] = 0;
-        r = rv_raster_open(TMPGDB, err, (int)sizeof err);
+        r = gty_raster_open(TMPGDB, err, (int)sizeof err);
         CHECK(r == NULL);
         CHECK(strstr(err, "channel capacity") != NULL);
-        if (r) rv_raster_close(r);
+        if (r) gty_raster_close(r);
     }
 
     /* Positions that are all Geosoft's no-data value.  The channels are
@@ -880,12 +880,12 @@ static void test_refusals(void)
         free(b.d);
 
         err[0] = 0;
-        r = rv_raster_open(TMPGDB, err, (int)sizeof err);
+        r = gty_raster_open(TMPGDB, err, (int)sizeof err);
         CHECK(r == NULL);
         if (!strstr(err, "no-data"))
             printf("  all-dummy positions said: %s\n", err);
         CHECK(strstr(err, "no-data") != NULL);
-        if (r) rv_raster_close(r);
+        if (r) gty_raster_close(r);
     }
 
     /* Every reading at one place.  A survey that never moved has no extent,
@@ -910,12 +910,12 @@ static void test_refusals(void)
         free(b.d);
 
         err[0] = 0;
-        r = rv_raster_open(TMPGDB, err, (int)sizeof err);
+        r = gty_raster_open(TMPGDB, err, (int)sizeof err);
         CHECK(r == NULL);
         if (!strstr(err, "same place"))
             printf("  a survey that never moved said: %s\n", err);
         CHECK(strstr(err, "same place") != NULL);
-        if (r) rv_raster_close(r);
+        if (r) gty_raster_close(r);
     }
 
     remove(TMPGDB);
@@ -935,7 +935,7 @@ static void test_speed(void)
     double  want = 3.14159265358979;
     int     i;
 
-    rv_test_group("Speed decompression");
+    gty_test_group("Speed decompression");
 
     stream[0] = 0x00;                    /* low eight bits clear: literals */
     stream[1] = 0xff;                    /* high eight set: copies         */
@@ -946,7 +946,7 @@ static void test_speed(void)
         stream[11 + i * 2] = 0x08;
     }
 
-    CHECK(rv_gdb_speed_decompress(stream, sizeof stream, out, 72) == 72);
+    CHECK(gty_gdb_speed_decompress(stream, sizeof stream, out, 72) == 72);
     for (i = 0; i < 9; i++) {
         double got;
         memcpy(&got, out + i * 8, 8);
@@ -956,8 +956,8 @@ static void test_speed(void)
     /* Stopping early is normal -- the last group of a real stream is only
        partly consumed -- but running out of input while the output is still
        short is not, and must be refused rather than padded. */
-    CHECK(rv_gdb_speed_decompress(stream, sizeof stream, out, 16) == 16);
-    CHECK(rv_gdb_speed_decompress(stream, 4, out, 72) == -1);
+    CHECK(gty_gdb_speed_decompress(stream, sizeof stream, out, 16) == 16);
+    CHECK(gty_gdb_speed_decompress(stream, 4, out, 72) == -1);
 
     /* A run, which is the case that actually overlaps.
      *
@@ -978,14 +978,14 @@ static void test_speed(void)
         run[2] = 0x5a;
         run[3] = 0x0f;                   /* length (0x0f & 0x0f) + 1 == 16  */
         run[4] = 0x01;                   /* offset 1                        */
-        CHECK(rv_gdb_speed_decompress(run, sizeof run, got, 17) == 17);
+        CHECK(gty_gdb_speed_decompress(run, sizeof run, got, 17) == 17);
         for (j = 0; j < 17; j++) CHECK(got[j] == 0x5a);
     }
 
     /* A back-reference before the start of the output is corruption, and a
        decoder that allowed it would read whatever was in the buffer. */
     stream[0] = 0x01;                    /* first item is a copy            */
-    CHECK(rv_gdb_speed_decompress(stream, sizeof stream, out, 72) == -1);
+    CHECK(gty_gdb_speed_decompress(stream, sizeof stream, out, 72) == -1);
 
     /* A copy longer than the room left for it.
      *
@@ -1012,7 +1012,7 @@ static void test_speed(void)
         stream[6] = 0x0f;                /* length 16                       */
         stream[7] = 0x04;                /* offset 4                        */
 
-        got = rv_gdb_speed_decompress(stream, sizeof stream, buf, 8);
+        got = gty_gdb_speed_decompress(stream, sizeof stream, buf, 8);
         if (got != 8) printf("  a copy past the end returned %lld\n",
                              (long long)got);
         CHECK(got == 8);
@@ -1020,7 +1020,7 @@ static void test_speed(void)
     }
 }
 
-void rv_tests_gdb(void)
+void gty_tests_gdb(void)
 {
     test_speed();
     test_three_ways();

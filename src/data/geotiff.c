@@ -59,8 +59,8 @@ static void level_free(level *l)
 #define GT_SCALED_BANDS 16
 
 typedef struct {
-    rv_tiff *t;
-    level    lv[RV_MAX_LEVELS];
+    gty_tiff *t;
+    level    lv[GTY_MAX_LEVELS];
     int      nlv;
     int      band;            /* which sample of a multi-sample pixel */
     /* Per band, from GDAL's metadata.  Sixteen, because that is more bands
@@ -104,11 +104,11 @@ static float sample_at(const level *l, const uint8_t *raw)
 
     order_sample(l, raw, p);
     switch (l->fmt) {
-    case RV_TIFF_FMT_FLOAT:
+    case GTY_TIFF_FMT_FLOAT:
         if (l->bits == 32) { float v;  memcpy(&v, p, 4); return v; }
         if (l->bits == 64) { double v; memcpy(&v, p, 8); return (float)v; }
         return 0.0f;
-    case RV_TIFF_FMT_INT:
+    case GTY_TIFF_FMT_INT:
         if (l->bits == 8)  return (float)*(const int8_t *)p;
         if (l->bits == 16) { int16_t v; memcpy(&v, p, 2); return (float)v; }
         if (l->bits == 32) { int32_t v; memcpy(&v, p, 4); return (float)v; }
@@ -141,17 +141,17 @@ static uint64_t block_bytes(const level *l, int64_t by)
 /* What a sample is: how many, how wide, and how the bytes turn into a
    number.  Every refusal names the thing it will not read rather than
    the file, because the caller prints the file. */
-static int read_sample_format(rv_tiff *t, const rv_tiff_dir *d, int dir,
+static int read_sample_format(gty_tiff *t, const gty_tiff_dir *d, int dir,
                               level *l, char *err, int errsz)
 {
     uint64_t u, comp = 1;
 
-    if (rv_tiff_uint(t, d, RV_TIFF_ImageWidth, &u) != 0) {
+    if (gty_tiff_uint(t, d, GTY_TIFF_ImageWidth, &u) != 0) {
         seterr(err, errsz, "directory %d has no image width", dir);
         return -1;
     }
     l->w = (int64_t)u;
-    if (rv_tiff_uint(t, d, RV_TIFF_ImageLength, &u) != 0) {
+    if (gty_tiff_uint(t, d, GTY_TIFF_ImageLength, &u) != 0) {
         seterr(err, errsz, "directory %d has no image length", dir);
         return -1;
     }
@@ -170,7 +170,7 @@ static int read_sample_format(rv_tiff *t, const rv_tiff_dir *d, int dir,
         return -1;
     }
 
-    if (rv_tiff_uint(t, d, RV_TIFF_Compression, &comp) != 0) comp = 1;
+    if (gty_tiff_uint(t, d, GTY_TIFF_Compression, &comp) != 0) comp = 1;
     /* 8 is Deflate as the TIFF supplement defines it; 32946 is the older
        private tag for the same thing, and files in the wild use both.  5 is
        LZW, which is what an archive from before Deflate arrived contains.
@@ -206,17 +206,17 @@ static int read_sample_format(rv_tiff *t, const rv_tiff_dir *d, int dir,
         return -1;
     }
     l->comp = (int)comp;
-    l->swap = rv_tiff_swapped(t);
+    l->swap = gty_tiff_swapped(t);
 
     l->predictor = 1;
-    if (rv_tiff_uint(t, d, RV_TIFF_Predictor, &u) == 0) l->predictor = (int)u;
+    if (gty_tiff_uint(t, d, GTY_TIFF_Predictor, &u) == 0) l->predictor = (int)u;
     if (l->predictor != 1 && l->predictor != 2 && l->predictor != 3) {
         seterr(err, errsz, "predictor %d", l->predictor);
         return -1;
     }
 
-    if (rv_tiff_uint(t, d, RV_TIFF_SamplesPerPixel, &u) == 0) l->spp = (int)u;
-    if (rv_tiff_uint(t, d, RV_TIFF_PlanarConfiguration, &u) == 0)
+    if (gty_tiff_uint(t, d, GTY_TIFF_SamplesPerPixel, &u) == 0) l->spp = (int)u;
+    if (gty_tiff_uint(t, d, GTY_TIFF_PlanarConfiguration, &u) == 0)
         l->planar = (int)u;
     if (l->spp < 1 || l->spp > 64) {
         seterr(err, errsz, "%d samples per pixel", l->spp);
@@ -230,7 +230,7 @@ static int read_sample_format(rv_tiff *t, const rv_tiff_dir *d, int dir,
         uint64_t bps[64], fmts[64];
         int64_t k, got;
 
-        got = rv_tiff_uints(t, d, RV_TIFF_BitsPerSample, bps,
+        got = gty_tiff_uints(t, d, GTY_TIFF_BitsPerSample, bps,
                             l->spp < 64 ? l->spp : 64);
         if (got < 1) {
             seterr(err, errsz, "directory %d has no bits per sample", dir);
@@ -242,20 +242,20 @@ static int read_sample_format(rv_tiff *t, const rv_tiff_dir *d, int dir,
                 seterr(err, errsz, "samples of differing width");
                 return -1;
             }
-        got = rv_tiff_uints(t, d, RV_TIFF_SampleFormat, fmts,
+        got = gty_tiff_uints(t, d, GTY_TIFF_SampleFormat, fmts,
                             l->spp < 64 ? l->spp : 64);
-        l->fmt = got >= 1 ? (int)fmts[0] : RV_TIFF_FMT_UINT;
+        l->fmt = got >= 1 ? (int)fmts[0] : GTY_TIFF_FMT_UINT;
     }
     if (l->bits != 8 && l->bits != 16 && l->bits != 32 && l->bits != 64) {
         seterr(err, errsz, "%d bits per sample", l->bits);
         return -1;
     }
-    if (l->fmt == RV_TIFF_FMT_FLOAT && l->bits != 32 && l->bits != 64) {
+    if (l->fmt == GTY_TIFF_FMT_FLOAT && l->bits != 32 && l->bits != 64) {
         seterr(err, errsz, "%d-bit floating point", l->bits);
         return -1;
     }
-    if (l->fmt != RV_TIFF_FMT_UINT && l->fmt != RV_TIFF_FMT_INT &&
-        l->fmt != RV_TIFF_FMT_FLOAT) {
+    if (l->fmt != GTY_TIFF_FMT_UINT && l->fmt != GTY_TIFF_FMT_INT &&
+        l->fmt != GTY_TIFF_FMT_FLOAT) {
         seterr(err, errsz, "sample format %d", l->fmt);
         return -1;
     }
@@ -265,26 +265,26 @@ static int read_sample_format(rv_tiff *t, const rv_tiff_dir *d, int dir,
 /* The grid the samples are stored in: tiles, or strips, which are tiles
    the width of the image and are clipped at the bottom rather than
    padded. */
-static int read_block_geometry(rv_tiff *t, const rv_tiff_dir *d, int dir,
+static int read_block_geometry(gty_tiff *t, const gty_tiff_dir *d, int dir,
                                level *l, char *err, int errsz)
 {
     uint64_t u;
 
-    l->tiled = rv_tiff_find(d, RV_TIFF_TileOffsets) != NULL;
+    l->tiled = gty_tiff_find(d, GTY_TIFF_TileOffsets) != NULL;
     if (l->tiled) {
-        if (rv_tiff_uint(t, d, RV_TIFF_TileWidth, &u) != 0) {
+        if (gty_tiff_uint(t, d, GTY_TIFF_TileWidth, &u) != 0) {
             seterr(err, errsz, "tiled directory %d has no tile width", dir);
             return -1;
         }
         l->bw = (int64_t)u;
-        if (rv_tiff_uint(t, d, RV_TIFF_TileLength, &u) != 0) {
+        if (gty_tiff_uint(t, d, GTY_TIFF_TileLength, &u) != 0) {
             seterr(err, errsz, "tiled directory %d has no tile length", dir);
             return -1;
         }
         l->bh = (int64_t)u;
     } else {
         l->bw = l->w;
-        if (rv_tiff_uint(t, d, RV_TIFF_RowsPerStrip, &u) != 0 || u == 0)
+        if (gty_tiff_uint(t, d, GTY_TIFF_RowsPerStrip, &u) != 0 || u == 0)
             u = (uint64_t)l->h;       /* the default is one strip */
         l->bh = (int64_t)u;
         if (l->bh > l->h) l->bh = l->h;
@@ -312,14 +312,14 @@ static int read_block_geometry(rv_tiff *t, const rv_tiff_dir *d, int dir,
    candidate overview into one on the stack and drops it on any refusal
    -- and doing that at each exit is how the two copies of this cleanup
    came to exist. */
-static int read_block_table(rv_tiff *t, const rv_tiff_dir *d, int dir,
+static int read_block_table(gty_tiff *t, const gty_tiff_dir *d, int dir,
                             level *l, char *err, int errsz)
 {
-    int otag = l->tiled ? RV_TIFF_TileOffsets : RV_TIFF_StripOffsets;
-    int ctag = l->tiled ? RV_TIFF_TileByteCounts : RV_TIFF_StripByteCounts;
+    int otag = l->tiled ? GTY_TIFF_TileOffsets : GTY_TIFF_StripOffsets;
+    int ctag = l->tiled ? GTY_TIFF_TileByteCounts : GTY_TIFF_StripByteCounts;
     int64_t  per = l->planar == 2 ? l->spp : 1;
     int64_t  n;
-    int64_t  size = rv_tiff_size(t), i, got;
+    int64_t  size = gty_tiff_size(t), i, got;
     uint64_t worst = 0;
     int64_t  worst_i = -1;
 
@@ -337,16 +337,16 @@ static int read_block_table(rv_tiff *t, const rv_tiff_dir *d, int dir,
     }
     n = l->nbx * l->nby * per;
 
-    if ((int64_t)rv_tiff_count(d, otag) < n) {
+    if ((int64_t)gty_tiff_count(d, otag) < n) {
         seterr(err, errsz, "directory %d lists %llu blocks, needs %lld",
-               dir, (unsigned long long)rv_tiff_count(d, otag),
+               dir, (unsigned long long)gty_tiff_count(d, otag),
                (long long)n);
         return -1;
     }
-    l->off = rv_xmalloc((size_t)n * sizeof *l->off);
-    l->cnt = rv_xcalloc((size_t)n, sizeof *l->cnt);
+    l->off = gty_xmalloc((size_t)n * sizeof *l->off);
+    l->cnt = gty_xcalloc((size_t)n, sizeof *l->cnt);
     l->nblocks = n;
-    got = rv_tiff_uints(t, d, otag, l->off, n);
+    got = gty_tiff_uints(t, d, otag, l->off, n);
     if (got != n) {
         seterr(err, errsz, "directory %d has unreadable block offsets", dir);
         goto fail;
@@ -354,7 +354,7 @@ static int read_block_table(rv_tiff *t, const rv_tiff_dir *d, int dir,
     /* Byte counts are not needed while everything is uncompressed, but
        reading them now is what will make a compressed file work later,
        and their absence is worth noticing either way. */
-    (void)rv_tiff_uints(t, d, ctag, l->cnt, n);
+    (void)gty_tiff_uints(t, d, ctag, l->cnt, n);
 
     /* Do the blocks this directory points at actually exist?  A file cut
        short still has a complete header and a complete directory -- those
@@ -397,16 +397,16 @@ fail:
 /* Fills `l` from one TIFF directory.  Returns 0, or -1 with a message
    saying which unsupported thing was found, having left the level as
    empty as it was handed over. */
-static int read_level(rv_tiff *t, int dir, level *l, char *err, int errsz)
+static int read_level(gty_tiff *t, int dir, level *l, char *err, int errsz)
 {
-    const rv_tiff_dir *d = rv_tiff_dir_at(t, dir);
+    const gty_tiff_dir *d = gty_tiff_dir_at(t, dir);
 
     memset(l, 0, sizeof *l);
     l->dir = dir;
     l->spp = 1;
     l->planar = 1;
     l->bits = 8;
-    l->fmt = RV_TIFF_FMT_UINT;
+    l->fmt = GTY_TIFF_FMT_UINT;
 
     if (read_sample_format(t, d, dir, l, err, errsz) != 0) return -1;
     if (read_block_geometry(t, d, dir, l, err, errsz) != 0) return -1;
@@ -415,7 +415,7 @@ static int read_level(rv_tiff *t, int dir, level *l, char *err, int errsz)
 
         /* What the decoder reads, said here where there is a message to say
            it in rather than as a block that fails later and draws nothing. */
-        if (l->bits != 8 || l->fmt != RV_TIFF_FMT_UINT) {
+        if (l->bits != 8 || l->fmt != GTY_TIFF_FMT_UINT) {
             seterr(err, errsz, "JPEG with %d-bit samples -- only 8-bit is "
                    "read; gdal_translate -co COMPRESS=DEFLATE will make a "
                    "readable copy", l->bits);
@@ -428,17 +428,17 @@ static int read_level(rv_tiff *t, int dir, level *l, char *err, int errsz)
                    (long long)l->bw, (long long)l->bh, l->spp);
             return -1;
         }
-        (void)rv_tiff_uint(t, d, RV_TIFF_PhotometricInterpretation, &photo);
+        (void)gty_tiff_uint(t, d, GTY_TIFF_PhotometricInterpretation, &photo);
         l->ycc = photo == 6 && l->spp == 3 && l->planar != 2;
     }
     if (read_block_table(t, d, dir, l, err, errsz) != 0) return -1;
     if (l->comp == 7) {
-        uint64_t n = rv_tiff_count(d, RV_TIFF_JPEGTables);
+        uint64_t n = gty_tiff_count(d, GTY_TIFF_JPEGTables);
 
         /* A few hundred bytes in every file seen; bounded all the same. */
         if (n > 0 && n <= (1u << 16)) {
             l->jtab = malloc((size_t)n + 1);
-            if (l->jtab && rv_tiff_string(t, d, RV_TIFF_JPEGTables,
+            if (l->jtab && gty_tiff_string(t, d, GTY_TIFF_JPEGTables,
                                           (char *)l->jtab, (int)n + 1) == 0) {
                 l->njtab = (size_t)n;
             } else {
@@ -530,11 +530,11 @@ static void unpredict_row(const level *l, uint8_t *row, int64_t cols,
 }
 
 /* Reads one block and leaves it decompressed and unpredicted. */
-static int load_block(rv_tiff *t, const level *l, int64_t idx,
+static int load_block(gty_tiff *t, const level *l, int64_t idx,
                       uint8_t *out, uint64_t want)
 {
     if (l->comp == 1)
-        return rv_tiff_read(t, out, (size_t)want, l->off[idx]);
+        return gty_tiff_read(t, out, (size_t)want, l->off[idx]);
 
     {
         uint64_t n = l->cnt[idx];
@@ -544,7 +544,7 @@ static int load_block(rv_tiff *t, const level *l, int64_t idx,
         if (n == 0 || n > want + (want >> 1) + (1u << 20)) return -1;
         packed = malloc((size_t)n);
         if (!packed) return -1;
-        if (rv_tiff_read(t, packed, (size_t)n, l->off[idx]) != 0) {
+        if (gty_tiff_read(t, packed, (size_t)n, l->off[idx]) != 0) {
             free(packed);
             return -1;
         }
@@ -554,23 +554,23 @@ static int load_block(rv_tiff *t, const level *l, int64_t idx,
                `want` says, which for the last strip is fewer. */
             int comps = l->planar == 2 ? 1 : l->spp;
             int rows = (int)(want / ((uint64_t)l->bw * (uint64_t)comps));
-            int rc = rv_jpeg_decode(l->jtab, l->njtab, packed, (size_t)n,
+            int rc = gty_jpeg_decode(l->jtab, l->njtab, packed, (size_t)n,
                                     out, (int)l->bw, rows, comps);
 
             free(packed);
             if (rc != 0) {
-                rv_log("geotiff: block %lld is not a JPEG this reads, or is "
+                gty_log("geotiff: block %lld is not a JPEG this reads, or is "
                        "damaged -- reported as nodata", (long long)idx);
                 return -1;
             }
-            if (l->ycc) rv_jpeg_ycc_to_rgb(out, (size_t)l->bw * (size_t)rows);
+            if (l->ycc) gty_jpeg_ycc_to_rgb(out, (size_t)l->bw * (size_t)rows);
             return 0;
         }
         got = l->comp == 5
-                  ? rv_lzw_decode(packed, (size_t)n, out, (size_t)want)
+                  ? gty_lzw_decode(packed, (size_t)n, out, (size_t)want)
                   : l->comp == 32773
-                  ? rv_packbits_decode(packed, (size_t)n, out, (size_t)want)
-                  : rv_inflate_zlib(packed, (size_t)n, out, (size_t)want);
+                  ? gty_packbits_decode(packed, (size_t)n, out, (size_t)want)
+                  : gty_inflate_zlib(packed, (size_t)n, out, (size_t)want);
         free(packed);
         if (got < 0) return -1;
         /* A stream that stops early is a damaged one.  It used to be zero
@@ -587,7 +587,7 @@ static int load_block(rv_tiff *t, const level *l, int64_t idx,
            Measured before changing: none of the eleven GDAL encodings in
            tools/gdalcheck.ps1, overviews included, decodes short. */
         if ((uint64_t)got < want) {
-            rv_log("geotiff: block %lld decoded %lld bytes of %llu -- "
+            gty_log("geotiff: block %lld decoded %lld bytes of %llu -- "
                    "damaged, reported as nodata",
                    (long long)idx, (long long)got,
                    (unsigned long long)want);
@@ -598,7 +598,7 @@ static int load_block(rv_tiff *t, const level *l, int64_t idx,
 }
 
 /* Copies the part of block (bx, by) that falls inside the requested window. */
-static int gather_block(rv_tiff *t, const level *l, int band,
+static int gather_block(gty_tiff *t, const level *l, int band,
                         int64_t x0, int64_t y0, int tw, int th,
                         int64_t bx, int64_t by, float *dst)
 {
@@ -660,7 +660,7 @@ static int gather_block(rv_tiff *t, const level *l, int band,
     return 0;
 }
 
-static int gt_read_tile(rv_raster *r, int lvl, int64_t tx, int64_t ty,
+static int gt_read_tile(gty_raster *r, int lvl, int64_t tx, int64_t ty,
                         float *dst)
 {
     gt_impl *im = r->impl;
@@ -709,7 +709,7 @@ static int gt_read_tile(rv_raster *r, int lvl, int64_t tx, int64_t ty,
 }
 
 /* Which scale the band being shown has. */
-static void band_scaling(rv_raster *r)
+static void band_scaling(gty_raster *r)
 {
     const gt_impl *im = r->impl;
 
@@ -722,14 +722,14 @@ static void band_scaling(rv_raster *r)
     r->scaled = r->scale != 1.0 || r->offset != 0.0;
 }
 
-static void gt_close(rv_raster *r)
+static void gt_close(gty_raster *r)
 {
     gt_impl *im = r->impl;
     int i;
 
     if (im) {
         for (i = 0; i < im->nlv; i++) level_free(&im->lv[i]);
-        rv_tiff_close(im->t);
+        gty_tiff_close(im->t);
         free(im);
     }
     free(r);
@@ -738,7 +738,7 @@ static void gt_close(rv_raster *r)
 /* The band is held in the level structures rather than read from the raster
    on every sample, so switching it is an assignment here rather than a branch
    in the inner loop. */
-static int gt_select_band(rv_raster *r, int band)
+static int gt_select_band(gty_raster *r, int band)
 {
     gt_impl *im = r->impl;
 
@@ -763,7 +763,7 @@ static int gt_select_band(rv_raster *r, int band)
  *
  * A scale of zero or one that is not a number is refused the same way.
  * Zero would flatten the band to its offset and say nothing. */
-static void read_scaling(rv_tiff *t, const rv_tiff_dir *d, gt_impl *im)
+static void read_scaling(gty_tiff *t, const gty_tiff_dir *d, gt_impl *im)
 {
     enum { XML_MAX = 1 << 16 };
     char *xml, *p, *gt;
@@ -775,7 +775,7 @@ static void read_scaling(rv_tiff *t, const rv_tiff_dir *d, gt_impl *im)
     }
     xml = malloc(XML_MAX);
     if (!xml) return;
-    if (rv_tiff_string(t, d, RV_TIFF_GdalMetadata, xml, XML_MAX) != 0) {
+    if (gty_tiff_string(t, d, GTY_TIFF_GdalMetadata, xml, XML_MAX) != 0) {
         free(xml);
         return;
     }
@@ -801,7 +801,7 @@ static void read_scaling(rv_tiff *t, const rv_tiff_dir *d, gt_impl *im)
     free(xml);
 }
 
-static const rv_raster_ops GT_OPS = { gt_read_tile, gt_close, gt_select_band,
+static const gty_raster_ops GT_OPS = { gt_read_tile, gt_close, gt_select_band,
                                      NULL };
 
 /* ------------------------------------------------------------------ geo */
@@ -809,19 +809,19 @@ static const rv_raster_ops GT_OPS = { gt_read_tile, gt_close, gt_select_band,
 /* GeoTIFF stores the mapping either as a scale plus a tie point, which is the
    common case and describes a north-up raster, or as a full six-parameter
    transform for a rotated one. */
-static void read_geo(rv_tiff *t, const rv_tiff_dir *d, rv_raster *r)
+static void read_geo(gty_tiff *t, const gty_tiff_dir *d, gty_raster *r)
 {
     double m[16], s[3], tp[6];
 
-    rv_gt_identity(&r->gt);
+    gty_gt_identity(&r->gt);
 
-    if (rv_tiff_doubles(t, d, RV_TIFF_ModelTransformation, m, 16) == 16) {
+    if (gty_tiff_doubles(t, d, GTY_TIFF_ModelTransformation, m, 16) == 16) {
         r->gt.a[0] = m[3];  r->gt.a[1] = m[0];  r->gt.a[2] = m[1];
         r->gt.a[3] = m[7];  r->gt.a[4] = m[4];  r->gt.a[5] = m[5];
         return;
     }
-    if (rv_tiff_doubles(t, d, RV_TIFF_ModelPixelScale, s, 3) == 3 &&
-        rv_tiff_doubles(t, d, RV_TIFF_ModelTiepoint, tp, 6) == 6) {
+    if (gty_tiff_doubles(t, d, GTY_TIFF_ModelPixelScale, s, 3) == 3 &&
+        gty_tiff_doubles(t, d, GTY_TIFF_ModelTiepoint, tp, 6) == 6) {
         /* The tie point maps raster (i, j) to world (x, y); y decreases down
            the image, which is what the negative scale records. */
         r->gt.a[0] = tp[3] - tp[0] * s[0];
@@ -849,14 +849,14 @@ typedef struct {
     int64_t  ndbl;
 } geokeys;
 
-static int gk_load(rv_tiff *t, const rv_tiff_dir *d, geokeys *g)
+static int gk_load(gty_tiff *t, const gty_tiff_dir *d, geokeys *g)
 {
-    int64_t got = rv_tiff_uints(t, d, RV_TIFF_GeoKeyDirectory, g->keys, 512);
+    int64_t got = gty_tiff_uints(t, d, GTY_TIFF_GeoKeyDirectory, g->keys, 512);
 
     if (got < 4) return -1;
     g->nkeys = (got - 4) / 4;
     if (g->nkeys > (int64_t)(g->keys[3])) g->nkeys = (int64_t)g->keys[3];
-    g->ndbl = rv_tiff_doubles(t, d, RV_TIFF_GeoDoubleParams, g->dbl, 256);
+    g->ndbl = gty_tiff_doubles(t, d, GTY_TIFF_GeoDoubleParams, g->dbl, 256);
     if (g->ndbl < 0) g->ndbl = 0;
     return 0;
 }
@@ -881,7 +881,7 @@ static int gk_double(const geokeys *g, int key, double *out)
     for (i = 0; i < g->nkeys; i++) {
         const uint64_t *e = g->keys + 4 + i * 4;
         if ((int)e[0] != key) continue;
-        if (e[1] != RV_TIFF_GeoDoubleParams) continue;
+        if (e[1] != GTY_TIFF_GeoDoubleParams) continue;
         if ((int64_t)e[3] >= g->ndbl) return -1;
         *out = g->dbl[e[3]];
         return 0;
@@ -920,7 +920,7 @@ static void gk_ellipsoid(const geokeys *g, double *a, double *f)
    system has no EPSG code or has one this does not know.  Only the two conics
    and transverse Mercator are handled, which are the transforms the rest of
    this can do. */
-static int gk_projection(const geokeys *g, rv_proj *p)
+static int gk_projection(const geokeys *g, gty_proj *p)
 {
     uint64_t trans = 0;
     double   a, f, lon0 = 0, lat0 = 0, lat1 = 0, lat2 = 0;
@@ -948,22 +948,22 @@ static int gk_projection(const geokeys *g, rv_proj *p)
 
     switch (trans) {
     case 1:      /* CT_TransverseMercator */
-        return rv_proj_set(p, RV_PROJ_TM, a, f, lon0, lat0, 0, 0, k0, x0, y0,
+        return gty_proj_set(p, GTY_PROJ_TM, a, f, lon0, lat0, 0, 0, k0, x0, y0,
                            "transverse Mercator");
     case 8:      /* CT_LambertConfConic_2SP */
         if (lat1 == 0.0 && lat2 == 0.0) return -1;
-        return rv_proj_set(p, RV_PROJ_LCC, a, f, lon0, lat0, lat1, lat2,
+        return gty_proj_set(p, GTY_PROJ_LCC, a, f, lon0, lat0, lat1, lat2,
                            1.0, x0, y0, "Lambert conformal conic");
     case 11:     /* CT_AlbersEqualArea */
         if (lat1 == 0.0 && lat2 == 0.0) return -1;
-        return rv_proj_set(p, RV_PROJ_AEA, a, f, lon0, lat0, lat1, lat2,
+        return gty_proj_set(p, GTY_PROJ_AEA, a, f, lon0, lat0, lat1, lat2,
                            1.0, x0, y0, "Albers equal area");
     default:
         return -1;
     }
 }
 
-static void read_crs(rv_tiff *t, const rv_tiff_dir *d, rv_raster *r)
+static void read_crs(gty_tiff *t, const gty_tiff_dir *d, gty_raster *r)
 {
     geokeys  g;
     uint64_t code;
@@ -981,7 +981,7 @@ static void read_crs(rv_tiff *t, const rv_tiff_dir *d, rv_raster *r)
     /* Then the parameters, which are used when the code is missing or is one
        we cannot look up.  A file that carries both and disagrees with itself
        is trusting its code, which is the reading everything else takes. */
-    if (r->crs[0] && rv_proj_from_crs(&r->proj, r->crs) == 0) {
+    if (r->crs[0] && gty_proj_from_crs(&r->proj, r->crs) == 0) {
         r->has_proj = 1;
         return;
     }
@@ -1009,20 +1009,20 @@ static int is_halving(int64_t w, int64_t h, int64_t pw, int64_t ph)
 
 /* ------------------------------------------------------------------ open */
 
-rv_raster *rv_geotiff_open(const char *path, char *err, int errsz)
+gty_raster *gty_geotiff_open(const char *path, char *err, int errsz)
 {
-    rv_tiff   *t;
-    rv_raster *r;
+    gty_tiff   *t;
+    gty_raster *r;
     gt_impl   *im;
-    const rv_tiff_dir *d0;
+    const gty_tiff_dir *d0;
     char       nodata[64];
     int        i;
 
-    t = rv_tiff_open(path, err, errsz);
+    t = gty_tiff_open(path, err, errsz);
     if (!t) return NULL;
 
-    r  = rv_xcalloc(1, sizeof *r);
-    im = rv_xcalloc(1, sizeof *im);
+    r  = gty_xcalloc(1, sizeof *r);
+    im = gty_xcalloc(1, sizeof *im);
     im->t = t;
     r->impl = im;
     r->ops = &GT_OPS;
@@ -1032,7 +1032,7 @@ rv_raster *rv_geotiff_open(const char *path, char *err, int errsz)
 
     /* Later directories are overviews when they halve.  Anything else -- a
        mask, a thumbnail, a second unrelated image -- is left alone. */
-    for (i = 1; i < rv_tiff_ndirs(t) && im->nlv < RV_MAX_LEVELS; i++) {
+    for (i = 1; i < gty_tiff_ndirs(t) && im->nlv < GTY_MAX_LEVELS; i++) {
         level    cand;
         char     ignored[128];
         uint64_t kind = 0;
@@ -1043,7 +1043,7 @@ rv_raster *rv_geotiff_open(const char *path, char *err, int errsz)
            stopping at the first directory that is not a halving stopped at
            the mask, with every overview still ahead.  Stepped over, by the
            bit that says what it is. */
-        (void)rv_tiff_uint(t, rv_tiff_dir_at(t, i), RV_TIFF_NewSubfileType,
+        (void)gty_tiff_uint(t, gty_tiff_dir_at(t, i), GTY_TIFF_NewSubfileType,
                            &kind);
         if (kind & 4) continue;
 
@@ -1065,13 +1065,13 @@ rv_raster *rv_geotiff_open(const char *path, char *err, int errsz)
     r->nlevels = im->nlv;
     r->nbands = im->lv[0].spp;
     r->band = 0;
-    r->dt = (im->lv[0].fmt == RV_TIFF_FMT_FLOAT && im->lv[0].bits == 64)
-                ? RV_DT_F64 : RV_DT_F32;
+    r->dt = (im->lv[0].fmt == GTY_TIFF_FMT_FLOAT && im->lv[0].bits == 64)
+                ? GTY_DT_F64 : GTY_DT_F32;
     snprintf(r->dtname, sizeof r->dtname, "%s%d",
-             im->lv[0].fmt == RV_TIFF_FMT_FLOAT ? "float"
-                 : im->lv[0].fmt == RV_TIFF_FMT_INT ? "int" : "uint",
+             im->lv[0].fmt == GTY_TIFF_FMT_FLOAT ? "float"
+                 : im->lv[0].fmt == GTY_TIFF_FMT_INT ? "int" : "uint",
              im->lv[0].bits);
-    rv_raster_derive_levels(r, im->nlv);
+    gty_raster_derive_levels(r, im->nlv);
 
     /* The derived dimensions are what the renderer uses to address levels, so
        a file whose overviews disagree with them would be sampled wrongly.
@@ -1097,17 +1097,17 @@ rv_raster *rv_geotiff_open(const char *path, char *err, int errsz)
             im->lv[i].h > r->lh[i] || im->lv[i].h < r->lh[i] - 1) {
             r->nlevels = i;
             im->nlv = i;
-            rv_raster_derive_levels(r, r->nlevels);
+            gty_raster_derive_levels(r, r->nlevels);
             break;
         }
     }
 
-    d0 = rv_tiff_dir_at(t, 0);
+    d0 = gty_tiff_dir_at(t, 0);
     read_scaling(t, d0, im);
     band_scaling(r);
     read_geo(t, d0, r);
     read_crs(t, d0, r);
-    if (rv_tiff_string(t, d0, RV_TIFF_GdalNodata, nodata, sizeof nodata) == 0 &&
+    if (gty_tiff_string(t, d0, GTY_TIFF_GdalNodata, nodata, sizeof nodata) == 0 &&
         nodata[0]) {
         char *end = NULL;
         double v = strtod(nodata, &end);
@@ -1119,10 +1119,10 @@ rv_raster *rv_geotiff_open(const char *path, char *err, int errsz)
     /* The whole path as well as the basename: the name is for the status
        line and the path is what opens the file a second time, which is what
        reloading a rewritten file needs. */
-    rv_utf8_copy_str(r->name, sizeof r->name, rv_path_basename(path));
+    gty_utf8_copy_str(r->name, sizeof r->name, gty_path_basename(path));
     snprintf(r->path, sizeof r->path, "%s", path);
     snprintf(r->detail, sizeof r->detail, "%sTIFF, %s %lldx%lld, %s%s",
-             rv_tiff_is_bigtiff(t) ? "Big" : "",
+             gty_tiff_is_bigtiff(t) ? "Big" : "",
              im->lv[0].tiled ? "tiles" : "strips",
              (long long)im->lv[0].bw, (long long)im->lv[0].bh,
              im->lv[0].comp == 1 ? "uncompressed"

@@ -9,36 +9,36 @@
 #include "data/gdb.h"
 #include "data/grd.h"
 #include "data/geotiff.h"
-#include "data/rvr.h"
+#include "data/native.h"
 #include "data/shp.h"
 #include "data/xyz.h"
 #include "platform/platform.h"
 #include "util/util.h"
 
-int rv_dt_size(rv_datatype dt)
+int gty_dt_size(gty_datatype dt)
 {
     switch (dt) {
-    case RV_DT_F32: return 4;
-    case RV_DT_F64: return 8;
+    case GTY_DT_F32: return 4;
+    case GTY_DT_F64: return 8;
     default:        return 0;
     }
 }
 
-const char *rv_dt_name(rv_datatype dt)
+const char *gty_dt_name(gty_datatype dt)
 {
     switch (dt) {
-    case RV_DT_F32: return "float32";
-    case RV_DT_F64: return "float64";
+    case GTY_DT_F32: return "float32";
+    case GTY_DT_F64: return "float64";
     default:        return "unknown";
     }
 }
 
-void rv_raster_derive_levels(rv_raster *r, int nlevels)
+void gty_raster_derive_levels(gty_raster *r, int nlevels)
 {
     int i;
 
     if (nlevels < 1) nlevels = 1;
-    if (nlevels > RV_MAX_LEVELS) nlevels = RV_MAX_LEVELS;
+    if (nlevels > GTY_MAX_LEVELS) nlevels = GTY_MAX_LEVELS;
     r->nlevels = nlevels;
     r->lw[0] = r->width;
     r->lh[0] = r->height;
@@ -50,11 +50,11 @@ void rv_raster_derive_levels(rv_raster *r, int nlevels)
     }
 }
 
-int rv_raster_auto_levels(int64_t w, int64_t h, int tile_w, int tile_h)
+int gty_raster_auto_levels(int64_t w, int64_t h, int tile_w, int tile_h)
 {
     int n = 1;
 
-    while (n < RV_MAX_LEVELS && (w > tile_w || h > tile_h)) {
+    while (n < GTY_MAX_LEVELS && (w > tile_w || h > tile_h)) {
         w = (w + 1) / 2;
         h = (h + 1) / 2;
         n++;
@@ -62,35 +62,35 @@ int rv_raster_auto_levels(int64_t w, int64_t h, int tile_w, int tile_h)
     return n;
 }
 
-int64_t rv_raster_tiles_x(const rv_raster *r, int level)
+int64_t gty_raster_tiles_x(const gty_raster *r, int level)
 {
     return (r->lw[level] + r->tile_w - 1) / r->tile_w;
 }
 
-int64_t rv_raster_tiles_y(const rv_raster *r, int level)
+int64_t gty_raster_tiles_y(const gty_raster *r, int level)
 {
     return (r->lh[level] + r->tile_h - 1) / r->tile_h;
 }
 
-int64_t rv_raster_tile_count(const rv_raster *r, int level)
+int64_t gty_raster_tile_count(const gty_raster *r, int level)
 {
-    return rv_raster_tiles_x(r, level) * rv_raster_tiles_y(r, level);
+    return gty_raster_tiles_x(r, level) * gty_raster_tiles_y(r, level);
 }
 
-int rv_raster_read_tile(rv_raster *r, int level, int64_t tx, int64_t ty, float *dst)
+int gty_raster_read_tile(gty_raster *r, int level, int64_t tx, int64_t ty, float *dst)
 {
     int64_t n = (int64_t)r->tile_w * r->tile_h;
 
     if (level < 0 || level >= r->nlevels ||
         tx < 0 || ty < 0 ||
-        tx >= rv_raster_tiles_x(r, level) || ty >= rv_raster_tiles_y(r, level)) {
+        tx >= gty_raster_tiles_x(r, level) || ty >= gty_raster_tiles_y(r, level)) {
         for (int64_t i = 0; i < n; i++) dst[i] = (float)NAN;
         return 0;
     }
     return r->ops->read_tile(r, level, tx, ty, dst);
 }
 
-void rv_raster_close(rv_raster *r)
+void gty_raster_close(gty_raster *r)
 {
     if (!r) return;
     if (r->ops && r->ops->close) r->ops->close(r);
@@ -117,7 +117,7 @@ void rv_raster_close(rv_raster *r)
  * it cannot lose a match the double comparison would have made: if a float
  * sample equals the nodata exactly as a double, then the nodata is exactly
  * a float and rounding it changes nothing. */
-int rv_raster_is_nodata(const rv_raster *r, float v)
+int gty_raster_is_nodata(const gty_raster *r, float v)
 {
     if (isnan(v)) return 1;
     /* A scaled sample is no longer in the units the nodata value is in, and
@@ -129,7 +129,7 @@ int rv_raster_is_nodata(const rv_raster *r, float v)
     return r->has_nodata && v == (float)r->nodata;
 }
 
-int rv_raster_select_band(rv_raster *r, int band)
+int gty_raster_select_band(gty_raster *r, int band)
 {
     if (!r || band < 0 || band >= r->nbands) return -1;
     if (band == r->band) return 0;
@@ -139,7 +139,7 @@ int rv_raster_select_band(rv_raster *r, int band)
     return 0;
 }
 
-const char *rv_raster_band_name(const rv_raster *r, int band)
+const char *gty_raster_band_name(const gty_raster *r, int band)
 {
     const char *s;
 
@@ -155,10 +155,10 @@ const char *rv_raster_band_name(const rv_raster *r, int band)
    everything. */
 #define RANGE_TILES 16
 
-int rv_raster_estimate_range(rv_raster *r, double *vmin, double *vmax)
+int gty_raster_estimate_range(gty_raster *r, double *vmin, double *vmax)
 {
     int      lv = r->nlevels - 1;
-    int64_t  ntx = rv_raster_tiles_x(r, lv), nty = rv_raster_tiles_y(r, lv);
+    int64_t  ntx = gty_raster_tiles_x(r, lv), nty = gty_raster_tiles_y(r, lv);
     int64_t  total = ntx * nty, step = 1;
     int64_t  n = (int64_t)r->tile_w * r->tile_h, i, k;
     float   *tile;
@@ -172,10 +172,10 @@ int rv_raster_estimate_range(rv_raster *r, double *vmin, double *vmax)
     if (!tile) return -1;
 
     for (k = 0; k < total; k += step) {
-        if (rv_raster_read_tile(r, lv, k % ntx, k / ntx, tile) != 0) continue;
+        if (gty_raster_read_tile(r, lv, k % ntx, k / ntx, tile) != 0) continue;
         for (i = 0; i < n; i++) {
             float v = tile[i];
-            if (rv_raster_is_nodata(r, v)) continue;
+            if (gty_raster_is_nodata(r, v)) continue;
             /* An infinity is not a measurement, and one of them ruins the
                range for every real value beside it: the window becomes
                infinitely wide, every sample maps to the same color, and the
@@ -247,7 +247,7 @@ static const char *looks_like(const uint8_t *m, int *advice)
                                                                ADV_NONE },
         { "MZ",                 2, "a Windows program",        ADV_NONE },
         { "\x7f" "ELF",         4, "an ELF binary",            ADV_NONE },
-        /* Vector data rv does not read.  Shapefiles are not in this table
+        /* Vector data geotty does not read.  Shapefiles are not in this table
            any more: they are opened, and the dispatcher reaches them long
            before anything gets here.  A GeoPackage is a whole SQLite
            database with a schema on top of it, which is a different size of
@@ -256,7 +256,7 @@ static const char *looks_like(const uint8_t *m, int *advice)
            to grid their lines.  Gridding is interpolation, and interpolation
            is what somebody opening the raw readings is trying to see past. */
         /* A shapefile reaching this table is one that failed the full check
-           in rv_shp_looks_like -- the dispatcher tries that first, and
+           in gty_shp_looks_like -- the dispatcher tries that first, and
            anything sound is already open.  So the row is not "vector data,
            sorry": it is the narrower and more useful fact that the file
            starts like a shapefile and does not continue like one, which is
@@ -275,7 +275,7 @@ static const char *looks_like(const uint8_t *m, int *advice)
         /* A TIFF with a UTF-8 byte-order mark in front of it, which no
            program writes and one shell manufactures: Windows PowerShell 5
            decodes what one native program pipes to the next as text and
-           encodes it again, so `gdal_translate ... /vsistdout/ | rv -`
+           encodes it again, so `gdal_translate ... /vsistdout/ | geotty -`
            arrives as this.  Measured, on this machine, with exactly that
            line: the stream began ef bb bf 49.  Nothing is wrong with the
            file or with either program, and "it starts ef bb bf 49" with an
@@ -315,49 +315,49 @@ static const char *looks_like(const uint8_t *m, int *advice)
    A kilobyte is read rather than eight bytes, because not every format
    announces itself in the first word: an ER Mapper header is text, and the
    line that identifies it is the first line rather than the first byte. */
-void rv_raster_beside(rv_raster *r, const char *path)
+void gty_raster_beside(gty_raster *r, const char *path)
 {
-    if (r->nbeside < RV_NBESIDE)
+    if (r->nbeside < GTY_NBESIDE)
         snprintf(r->beside[r->nbeside++], sizeof r->beside[0], "%s", path);
 }
 
-int rv_raster_stamp(const rv_raster *r, uint64_t *size, uint64_t *mtime)
+int gty_raster_stamp(const gty_raster *r, uint64_t *size, uint64_t *mtime)
 {
     int i;
 
-    if (rv_file_stamp(r->path, size, mtime) != 0) return -1;
+    if (gty_file_stamp(r->path, size, mtime) != 0) return -1;
     for (i = 0; i < r->nbeside; i++) {
         uint64_t sz = 0, tm = 0;
 
         /* Multiplied rather than added, so that two files exchanging sizes
            or times is a change and not a sum that comes out the same. */
-        if (rv_file_stamp(r->beside[i], &sz, &tm) != 0) sz = tm = 0;
+        if (gty_file_stamp(r->beside[i], &sz, &tm) != 0) sz = tm = 0;
         *size  = *size * 1000003u + sz;
         *mtime = *mtime * 1000003u + tm;
     }
     return 0;
 }
 
-rv_raster *rv_raster_open(const char *path, char *err, int errsz)
+gty_raster *gty_raster_open(const char *path, char *err, int errsz)
 {
     uint8_t  magic[1024];
-    rv_file *f;
+    gty_file *f;
     int64_t  size;
     size_t   n;
     int      got, algorithm = 0;
 
-    f = rv_file_open_read(path);
+    f = gty_file_open_read(path);
     if (!f) {
         char why[160];
-        rv_file_why(path, why, (int)sizeof why);
+        gty_file_why(path, why, (int)sizeof why);
         snprintf(err, (size_t)errsz, "cannot open %s: %s", path, why);
         return NULL;
     }
-    size = rv_file_size(f);
+    size = gty_file_size(f);
     n = (size > 0 && (uint64_t)size < sizeof magic) ? (size_t)size
                                                     : sizeof magic;
-    got = size >= 8 && rv_file_pread(f, magic, n, 0) == 0;
-    rv_file_close(f);
+    got = size >= 8 && gty_file_pread(f, magic, n, 0) == 0;
+    gty_file_close(f);
     if (!got) {
         snprintf(err, (size_t)errsz, "%s: too short to be a raster", path);
         return NULL;
@@ -375,35 +375,35 @@ rv_raster *rv_raster_open(const char *path, char *err, int errsz)
        time, and the kind of right that stops being right the moment the
        words change, as they did when this project was renamed. */
     {
-        static const char SESSION[] = "# rv session";
+        static const char SESSION[] = "# geotty session";
         const size_t m = sizeof SESSION - 1;
 
         if (n >= m && memcmp(magic, SESSION, m) == 0) {
             snprintf(err, (size_t)errsz,
-                     "%s: an rv session -- it opens from the command "
-                     "line, alone: rv %s   (:h session)", path, path);
+                     "%s: a geotty session -- it opens from the command "
+                     "line, alone: geotty %s   (:h session)", path, path);
             return NULL;
         }
     }
 
-    if (memcmp(magic, RV_RVR_MAGIC, 8) == 0)
-        return rv_rvr_open(path, err, errsz);
+    if (memcmp(magic, GTY_NATIVE_MAGIC, 8) == 0)
+        return gty_native_open(path, err, errsz);
     if ((magic[0] == 'I' && magic[1] == 'I') ||
         (magic[0] == 'M' && magic[1] == 'M'))
-        return rv_geotiff_open(path, err, errsz);
-    if (memcmp(magic, RV_GDB_MAGIC, 4) == 0)
-        return rv_gdb_open(path, err, errsz);
-    if (rv_grd_looks_like(magic, n))
-        return rv_grd_open(path, err, errsz);
-    if (rv_ers_looks_like(magic, n, &algorithm))
-        return rv_ers_open(path, err, errsz);
+        return gty_geotiff_open(path, err, errsz);
+    if (memcmp(magic, GTY_GDB_MAGIC, 4) == 0)
+        return gty_gdb_open(path, err, errsz);
+    if (gty_grd_looks_like(magic, n))
+        return gty_grd_open(path, err, errsz);
+    if (gty_ers_looks_like(magic, n, &algorithm))
+        return gty_ers_open(path, err, errsz);
     /* Vector data, which is a different kind of thing and not a bad raster.
        Both are read here rather than refused with advice: a survey directory
        holds the grids and the flight lines side by side, and telling somebody
        to grid their flight lines before looking at them is telling them to
        interpolate away the thing they opened the file to see. */
-    if (rv_shp_looks_like(magic, n))
-        return rv_shp_open(path, err, errsz);
+    if (gty_shp_looks_like(magic, n))
+        return gty_shp_open(path, err, errsz);
     if (algorithm) {
         /* The .ers extension carries two unrelated things, and this is the
            other one.  "Not a raster" would be true and useless: the file is
@@ -418,8 +418,8 @@ rv_raster *rv_raster_open(const char *path, char *err, int errsz)
     /* Delimited text, last of all: it is identified by looking like a table
        of numbers rather than by a magic number, so every format that does
        announce itself gets first refusal. */
-    if (rv_xyz_looks_like(magic, n))
-        return rv_xyz_open(path, err, errsz);
+    if (gty_xyz_looks_like(magic, n))
+        return gty_xyz_open(path, err, errsz);
 
     /* The data half of an ERS pair has no extension and no magic number, so
        it arrives here looking like nothing at all -- when the whole dataset
@@ -427,11 +427,11 @@ rv_raster *rv_raster_open(const char *path, char *err, int errsz)
     {
         char hdr[1024];
 
-        if (rv_ers_header_beside(path, hdr, (int)sizeof hdr) == 0) {
+        if (gty_ers_header_beside(path, hdr, (int)sizeof hdr) == 0) {
             snprintf(err, (size_t)errsz,
                      "%s: this is the data half of an ER Mapper pair -- open "
                      "%s instead, which is the header that says what these "
-                     "bytes are", path, rv_path_basename(hdr));
+                     "bytes are", path, gty_path_basename(hdr));
             return NULL;
         }
     }
@@ -469,7 +469,7 @@ rv_raster *rv_raster_open(const char *path, char *err, int errsz)
         else if (advice == ADV_BADSHP)
             snprintf(err, (size_t)errsz,
                      "%s: %s that stops before its header ends, or is not "
-                     "version 1000 -- rv reads whole shapefiles, so this one "
+                     "version 1000 -- geotty reads whole shapefiles, so this one "
                      "arrived damaged", path, seems);
         else if (advice == ADV_UTF16)
             snprintf(err, (size_t)errsz,
@@ -482,12 +482,12 @@ rv_raster *rv_raster_open(const char *path, char *err, int errsz)
                      "bytes.  PowerShell 7.4, cmd and Git Bash do not, and "
                      "neither does a file", path, seems);
         else if (advice == ADV_VECTOR)
-            /* rv draws points and lines now, so this is the narrower thing
+            /* geotty draws points and lines now, so this is the narrower thing
                it always should have said: not "we view rasters", which was
                never the reason, but which container is not read -- with the
                two that are named, so the next move is obvious. */
             snprintf(err, (size_t)errsz,
-                     "%s: %s -- rv draws points and lines from shapefiles "
+                     "%s: %s -- geotty draws points and lines from shapefiles "
                      "and from delimited text.  ogr2ogr -f \"ESRI Shapefile\" "
                      "out.shp %s converts it", path, seems, in);
         else

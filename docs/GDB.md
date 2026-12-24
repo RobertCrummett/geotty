@@ -147,7 +147,7 @@ Multi-component data is stored as an array-per-cell channel instead.
 Plain zlib, starting at the payload offset. One wrinkle, and it cost a bug:
 the compressed size in the page header counts more than the stream, so the
 stream does **not** end where the block does and its Adler-32 is not the last
-four bytes of what the reader is handed. `rv_inflate_zlib` allows for that:
+four bytes of what the reader is handed. `gty_inflate_zlib` allows for that:
 it finds where the stream ended and reads the checksum there, rather than
 skipping the check. A silently unverified channel is how wrong numbers
 end up on screen looking exactly like right ones.

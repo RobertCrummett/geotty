@@ -19,13 +19,13 @@ MUTATIONS = [
     # --workers 4 than under --workers 0 while the picture stayed
     # byte-identical: -184.02 against -183.93 on the geodawn survey.
     ('the selection never re-measured against the frame',
-     '    if (RV_SELECTING(a)) region_measure(a);',
+     '    if (GTY_SELECTING(a)) region_measure(a);',
      '    ;'),
 
     # And measured whether or not anything is selected, which walks a box
     # nobody drew on every frame of an ordinary pan.
     ('the selection measured when there is no selection',
-     '    if (RV_SELECTING(a)) region_measure(a);',
+     '    if (GTY_SELECTING(a)) region_measure(a);',
      '    region_measure(a);'),
 
     # The readout nobody aimed, back to answering for the wrong file.
@@ -49,8 +49,8 @@ MUTATIONS = [
     # data: a magnetic reading of 48439.6641 came out of --print value as
     # 48439.7, and nothing said so because both are valid numbers.
     ('a script given the number the status line drew',
-     '            rv_buf_printf(out, "%.9g\\n", r.value);',
-     '            rv_buf_printf(out, "%.6g\\n", r.value);'),
+     '            gty_buf_printf(out, "%.9g\\n", r.value);',
+     '            gty_buf_printf(out, "%.6g\\n", r.value);'),
 
     # And the words, which have to stay words: a place with no reading
     # must not come back as a number a script would use as one.
@@ -71,7 +71,7 @@ MUTATIONS = [
     # What it did before: the coordinate followed the cursor, sub-pixel, while
     # the value came from the sample the pixel drew.
     ('the coordinate follows the cursor instead of the sample',
-     '''    if (!rv_raster_vector(probe->raster)) {
+     '''    if (!gty_raster_vector(probe->raster)) {
         double n = (double)((int64_t)1 << level);
         rx = ((double)lx + 0.5) * n;
         ry = ((double)ly + 0.5) * n;
@@ -96,15 +96,15 @@ MUTATIONS = [
      '        double n = 1.0;\n'),
 
     # The readout must resolve the sample exactly as the renderer does --
-    # through rv_render_sample_at, nudge and all.  Doing the arithmetic
+    # through gty_render_sample_at, nudge and all.  Doing the arithmetic
     # locally with a bare floor is the behavior that made a file differ
     # from itself on 45% of readings, and it is one refactor away from
     # coming back.
     ('the readout resolves the sample its own way',
-     '    *lx = rv_render_sample_at(ox, sx, (int)floor(px));\n',
+     '    *lx = gty_render_sample_at(ox, sx, (int)floor(px));\n',
      '    *lx = (int64_t)floor(ox + floor(px) * sx);\n'),
 
     ('the readout resolves the sample its own way in y',
-     '    *ly = rv_render_sample_at(oy, sy, (int)floor(py));\n',
+     '    *ly = gty_render_sample_at(oy, sy, (int)floor(py));\n',
      '    *ly = (int64_t)floor(oy + floor(py) * sy);\n'),
 ]

@@ -8,8 +8,8 @@
  * incompressible data that comes back as stored, and a tile of floats, which
  * is what a compressed raster actually contains.
  */
-#ifndef RV_INFLATE_FIXTURES_H
-#define RV_INFLATE_FIXTURES_H
+#ifndef GTY_INFLATE_FIXTURES_H
+#define GTY_INFLATE_FIXTURES_H
 
 #include <stdint.h>
 
@@ -929,4 +929,4 @@ static const uint8_t R_SMALL_OUT[] = {
     0x61, 0x62, 0x63, 0x61, 0x62, 0x63, 0x61, 0x62, 0x63, 0x61, 0x62, 0x63,
 };
 
-#endif /* RV_INFLATE_FIXTURES_H */
+#endif /* GTY_INFLATE_FIXTURES_H */

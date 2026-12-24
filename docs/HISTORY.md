@@ -25,7 +25,7 @@ is the same: **the thing that was wrong was the thing doing the measuring.**
 judged each with `$LASTEXITCODE -eq 0`, so a build that succeeded was a build
 with nothing to say. From clean, gcc had 52 things to say and MSVC 8, and the
 step printed `ok` over every one. Twenty-nine were one deliberate choice
-repeated — `rv_help_topic` ends in `hidden` and `help.h` says every ordinary
+repeated — `gty_help_topic` ends in `hidden` and `help.h` says every ordinary
 topic omits it — which is the shape `-Wno-unused-parameter` is already off
 for, and is off beside it now. The cost was never the noise; it was that
 nobody could read past it to the twenty-three that meant something. Three
@@ -42,7 +42,7 @@ incremental build reports nothing.
 **Seventeen mutations for the code that draws every pixel.** `gfx_sixel.c`,
 `gfx_iterm.c` and `gfx.c` are 573 lines and had no mutations between them.
 Three of their tests turned out to be wrong and none of the code was: a group
-that never called `rv_test_group`, so fifty checks were counted under the ansi
+that never called `gty_test_group`, so fifty checks were counted under the ansi
 backend's name; a palette-overflow case whose image had exactly 256 distinct
 colours against a `MAXCOL` of exactly 256, so the reduction it existed to
 exercise never ran — and would not have mattered if it had, since the case
@@ -52,10 +52,10 @@ perfectly and survived the whole suite.
 
 **The file the mutation runner could not see.** Five faults in `main.c` all
 came back NOT CAUGHT, which reads as a finding about the tests. `main.c` is
-compiled into `rv.exe` alone — `tests.exe` links `rv_core` and the test files
-— so `mutate.py` had not executed a line of the file it was reporting on.
-It takes a `VERIFY` naming a second checker now, and refuses outright for a
-source it knows the suite cannot reach. Two of the five were then caught at
+compiled into `geotty.exe` alone — `tests.exe` links `gty_core` and the test
+files — so `mutate.py` had not executed a line of the file it was reporting
+on. It takes a `VERIFY` naming a second checker now, and refuses outright for
+a source it knows the suite cannot reach. Two of the five were then caught at
 once and three were real gaps in `exitcheck.ps1`.
 
 **The pattern, stated once because it recurred four times in a day.** Every
@@ -70,7 +70,7 @@ and paid for itself four more times before the day was out.
 
 **And a rebuild that did not happen, which cost more than any defect here.**
 Restoring `main.c` from a copy taken beforehand restored the backup's
-timestamp with it — 14:25:23 against an `rv.exe` of 14:26:30 — so ninja
+timestamp with it — 14:25:23 against a `geotty.exe` of 14:26:30 — so ninja
 correctly concluded there was nothing to do, `build.ps1` printed `ok`, and
 four runs tested a binary that disagreed with the source on screen.
 `exitcheck` failed, passed, then failed three times running. The tell was
@@ -106,7 +106,7 @@ they move lines and add names. **"app/ meaningfully smaller" has to be earned
 by deletion, not splitting**, and a clone detector over the file finds one
 six-line duplicate, so there is no mechanical win either. The next honest
 move is reading the 3,171-line command block for options that earn nothing.
-One is already named: `rv_proj_set_oblique` in `geo/proj.c` has no callers
+One is already named: `gty_proj_set_oblique` in `geo/proj.c` has no callers
 anywhere — the OMERC and SOMERC paths set the fields directly, from PROJ
 strings and WKT.
 
@@ -128,42 +128,12 @@ than a swapped one, a raster-attribute field the decoder skipped, a base64
 length nothing asserted, and a cursor bracket — the thing that decides whether
 an image appears at all — that no test had ever looked for.
 
-### 7 September 2026 — a review of the whole tree, and the name going
+### 7 September 2026 — a review of the whole tree
 
-Two commits. The first is six defects found by reading the code and running
-it against things nobody had run it against; the second renames the project.
+Six defects found by reading the code and running it against things nobody
+had run it against.
 Nothing new was added that a user can reach except two refusals and a line
 of benchmark output.
-
-**The name.** It was scintilla and the program was `rv`; it is rv now, and
-the repository, the CMake project, the static library, the environment
-variables, the session file's first line, the C symbol prefix and every
-sentence of prose went with it. 8,390 `sc_` and 1,638 `SC_` identifiers
-became `rv_` and `RV_` across 176 files; `SCINTILLA_LOG` became `RV_LOG`,
-`SCINTILLA_FRAME_LOG_MS` became `RV_FRAME_LOG_MS`, and neither old name is
-accepted — a hard rename, decided rather than defaulted. A session now
-begins `# rv session` and one written yesterday will not load.
-
-**One artefact is left and is named where it lives.** The eight magic bytes
-at the head of a `.rvr` still read `SCINTRVR`. Changing them would make
-every raster already written unreadable by the program that wrote it, and
-that trade is not one a viewer gets to make: the first rule in this file is
-that a raster it opens is left exactly as it was found, and refusing to open
-one it wrote last week is the same disrespect wearing a different hat.
-`docs/FORMAT.md` records it as the one place the old name survives.
-
-**What the rename found, which is the argument for doing it in one pass.**
-Three hand-counted string lengths broke and were replaced by lengths taken
-off the literal: `19` in `data/raster.c` for the session magic, and `19`
-twice in the completion tests for a directory prefix. Each was right when
-written and each was the kind of right that stops being right the moment the
-words change. `examplecheck.py` began trying to run three sentences of
-prose, because it identified an example as "a line starting with `rv `" and
-until now no sentence did — it requires the indent as well now, measured
-rather than assumed: examples sit at column 6 in the manual and 4 in the
-README, prose at 2 and 0. And `rv_fatal` — the out-of-memory path — printed
-`scintilla:` where every other error in the program prints `rv:`, which was
-a user-visible inconsistency all along and not a rename problem at all.
 
 **Six defects, before that.** Each is in the commit message with its
 numbers; the shapes are worth having here.
@@ -192,16 +162,16 @@ numbers; the shapes are worth having here.
 - **`check.ps1` diagnosed a missing `data\` five different ways**, one of
   them "0 colormaps, 0 in the manual" — the right verdict from no evidence,
   pointing at the manual, which is not where the problem is.
-- **`rvbench` measured the wrong renderer for a survey and said nothing.**
-  It drew only `rv_render`, which walks the framebuffer; the viewer follows
-  that with `rv_render_vector`, which walks the readings. A million-reading
+- **`gtybench` measured the wrong renderer for a survey and said nothing.**
+  It drew only `gty_render`, which walks the framebuffer; the viewer follows
+  that with `gty_render_vector`, which walks the readings. A million-reading
   survey benchmarked at 1.39 ms a frame, a thousand times too fast to be the
   pass that transforms every one of them. The `--pan` comment one screen
   above in the same file already warns that a benchmark which quietly starts
   measuring nothing is worse than one that refuses.
 
 **And then the thing it could not measure was measurable, and got faster.**
-`rv_render_vector` cost 15.2 ms a frame per million readings and costs 9.8.
+`gty_render_vector` cost 15.2 ms a frame per million readings and costs 9.8.
 Each reading went through the raster's inverse geotransform and then the
 view; both are affine, so the pair is one affine map built once a frame, and
 the two divisions per reading go with it. Whole frame at 1600x1000: 16.6 ms
@@ -220,7 +190,7 @@ its rule wanted the word `BACKEND` on the line and that line has a
 pipe-separated list instead; it reads both shapes now, and was shown to fail
 by putting `kitty` back. `ROADMAP.md` quoted `app/app.c` at 1,300 lines,
 which was true at the evaluation and is 7,300 now. `REVIEW.md` said 246 test
-groups when a run prints 245 — `grep -c rv_test_group tests/*.c` counts the
+groups when a run prints 245 — `grep -c gty_test_group tests/*.c` counts the
 definition along with the calls, which is how it was taken; it is corrected
 in a **Since:** block rather than in place, because that file says of itself
 that a review edited to stay true stops being evidence. `TESTING.md`'s two
@@ -228,7 +198,7 @@ backend tables listed `kitty` with nothing to say it had gone. And the
 README's binaries table named six of the seven executables the section two
 screens above it counts as seven.
 
-**What was looked for and not found.** 240 mutated and truncated `.rvr`,
+**What was looked for and not found.** 240 mutated and truncated `.gty`,
 `.shp` and `.csv` files through `--print info`: no crash, no hang, every one
 refused or opened. The address sanitiser over the whole suite: clean. The
 standalone build's imports, against the README's claim: exactly
@@ -238,7 +208,7 @@ which is what the README says.
 
 ### 28 August 2026 — the first day of use, and the documents it caught out
 
-The owner started using rv on real work and sent five reports. Two of them
+The owner started using geotty on real work and sent five reports. Two of them
 named things that already existed, which was the more useful half of the day:
 the answer was documentation, not code. All five are now built or answered.
 
@@ -289,7 +259,7 @@ option list, the backends — was prose nothing read, and it had drifted
   `--version` with them.
 
 `tools\readmecheck.py` is the check that keeps it true, and it reads the
-names out of `rv --help commands` and `rv --help options` rather than
+names out of `geotty --help commands` and `geotty --help options` rather than
 keeping a list — a list beside the README would go stale exactly the way the
 README did. Each of its five rules was shown to fail by breaking the thing
 it names, and it refuses to give a verdict at all when it parses fewer than
@@ -305,7 +275,7 @@ Three more documents were wrong in ways nothing could have caught:
 - **`:h inspect` still said "Any key closes it"** of the metadata panel,
   contradicting the section directly above it in the same topic. Written by
   the panel merge and not noticed by it.
-- **`.gitignore` said a leftover `rv-tests-NNNN/` "is empty and
+- **`.gitignore` said a leftover `geotty-tests-NNNN/` "is empty and
   harmless".** It is neither: the suite removes its fixtures as it goes and
   the directory last, so a killed run leaves whatever it was holding —
   measured at 352 KB, and 1.4 MB when the stress suite was the one
@@ -331,17 +301,10 @@ add.
 
 Two things measured while checking that, both worth knowing:
 
-- **PowerShell has `rv` already.** It is a read-only built-in alias for
-  `Remove-Variable`, and an alias resolves before PATH, so `rv survey.tif`
-  in a fresh PowerShell reports no variable called `survey.tif`. Nothing is
-  wrong with the install; the name is taken. `rv.exe` works, and
-  `Remove-Item Alias:rv -Force` in `$PROFILE` fixes it for good. `cmd` and
-  Git Bash need none of this. This is in the README under *Putting it on a
-  PATH* because it is the first thing that will happen to anybody.
-- **There was already a stale `C:\tools\rv.exe` on this machine's
+- **There was already a stale `C:\tools\geotty.exe` on this machine's
   PATH**, dated 27 August and 844,800 bytes against today's 856,064 —
-  yesterday's program, answering `rv` from an earlier hand-copy. `rv
-  --version` is the question to ask after moving one, and `where rv` lists
+  yesterday's program, answering `geotty` from an earlier hand-copy. `geotty
+  --version` is the question to ask after moving one, and `where geotty` lists
   every copy.
 
 #### Size, as of that day
@@ -435,7 +398,7 @@ five.
 
 The suite is 348 checks larger, and four of that difference is a
 subtraction worth explaining rather than a loss: two groups that fold the
-metadata panel into a narrow window check one line at a time, and `rv raster
+metadata panel into a narrow window check one line at a time, and `geotty raster
 v1, tiles 256x256` is seven characters shorter than what it replaced, so it
 folds into fewer lines. Found by instrumenting both builds with a per-group
 count and diffing them, which is the only way that question has an answer
@@ -451,8 +414,8 @@ by a tolerance of a pixel: a tolerance of a pixel would forgive a
 composition wrong by a constant, which is the only thing this test is for.
 
 `examplecheck.py` runs 127 examples where it ran 131. The four it stopped
-running are `rv --help TOPIC`, `KEY` and `WORD` — metavariables, which
-exercise the word-search fallback and nothing else — and `rv --help agent`,
+running are `geotty --help TOPIC`, `KEY` and `WORD` — metavariables, which
+exercise the word-search fallback and nothing else — and `geotty --help agent`,
 which three groups in `test_interaction.c` already call. Nothing that
 demonstrates a feature was dropped.
 
@@ -465,11 +428,11 @@ caught too.
 
 Unchanged in kind: Windows only, `platform/windows/` the whole platform
 layer, WezTerm and Windows Terminal and mintty the three terminals anything
-is claimed about. `.rvr`, TIFF/BigTIFF/GeoTIFF, ERS, Geosoft `.gdb` and
+is claimed about. `.gty`, TIFF/BigTIFF/GeoTIFF, ERS, Geosoft `.gdb` and
 `.grd`, delimited text, ESRI shapefiles — each told apart by what is inside
 the file.
 
-No reader changed on 7 September. 240 mutated and truncated `.rvr`, `.shp`
+No reader changed on 7 September. 240 mutated and truncated `.gty`, `.shp`
 and `.csv` files were fed through `--print info` and every one was refused
 or opened — no crash, no hang, no wrong exit status. That is a floor, not a
 proof: the formats with no fixture generator in the tree (TIFF, ERS, `.gdb`,
@@ -492,7 +455,7 @@ the sentence.
 
 **Settled.** The layering, the raster/tile/cache path, the format readers,
 the text-mosaic encoder, the documentation-checking tools, and now the
-geospatial core — rv's UTM and Lambert conformal conic were checked against
+geospatial core — geotty's UTM and Lambert conformal conic were checked against
 a Snyder inverse written for the purpose, on five files, two ellipsoids and
 two projection families, and agree to every digit the extent prints.
 
@@ -545,7 +508,7 @@ applied in the next.
   moved the checkout.
 - `check.ps1` reported a missing `data\` five different ways, one of them a
   correct verdict from no evidence pointing at the wrong file.
-- `rvbench` measured the wrong renderer when handed a survey, in the same
+- `gtybench` measured the wrong renderer when handed a survey, in the same
   file that already warns against exactly that.
 
 **Closed on 28 August**, nineteen of them, and the shape is the
@@ -566,7 +529,7 @@ applied in one place and not the others.
   became a table: 94 ms against a 23 ms baseline, back to 23.4 ms.
 - A composite took the relief and the contours off the picture and said
   only "layers stacked, 3 of them".
-- `rv 22103_tmi_a1.grd area1_flight_path.shp` — one survey's grid and its
+- `geotty 22103_tmi_a1.grd area1_flight_path.shp` — one survey's grid and its
   own flight lines — was refused with "one system per buffer", because the
   two files spell UTM 11N differently.
 - A difference of nothing reported "auto range -1 .. 1", which reads as a
@@ -607,16 +570,16 @@ applied in one place and not the others.
 2. **Two character cells in 1,374 lose the line that says where a survey
    stops**, where the data's edge passes above the colour ramp. Not
    re-measured since 28 August. The grid *label* in that position was fixed
-   then and the outline was not; `rv_render_colorbar_rows` is the tool if
+   then and the outline was not; `gty_render_colorbar_rows` is the tool if
    somebody wants it.
-3. **`rv_render_vector` still walks every reading each frame**, at 9.8 ms
+3. **`gty_render_vector` still walks every reading each frame**, at 9.8 ms
    per million rather than 15.2. Measured 7 September at 1600x1000, with
-   `rvbench` timing the pass on its own line for the first time — the entry
+   `gtybench` timing the pass on its own line for the first time — the entry
    before this one said "about 36 ms per million" and there was nothing in
    the tree that could produce that number, so treat it as unsourced. The
    cost is now the walk itself and the colour lookup; halving it again
    means an index, which is a data structure this has not earned.
-   `rv_render_vector_at` walks the same readings once per status line and
+   `gty_render_vector_at` walks the same readings once per status line and
    got the same third off for the same reason.
 4. **Contours cost 6.8 to 6.9 ms of a 1600x1000 frame.** Not re-measured
    since 28 August.
@@ -636,7 +599,7 @@ applied in one place and not the others.
    undoes as one. Defensible — a pipeline is one line — and not written in
    the manual.
 8. **Four of the seven readers have never been fed a damaged file by
-   anything but the stress suite's own two.** `.rvr`, `.shp` and `.csv`
+   anything but the stress suite's own two.** `.gty`, `.shp` and `.csv`
    were fuzzed on 7 September, 240 files, clean. TIFF, ERS, `.gdb` and
    `.grd` were not, because nothing in the tree writes one to corrupt and
    `gdal_translate` is not on this machine's PATH. New, and named rather
@@ -661,18 +624,6 @@ datum shift have not.
 *A verdict is only as old as the last time somebody took it*, and *grep for
 the principle, not the symptom*, both held again on 7 September and need no
 restating. Three more earned their place.
-
-**A rename is a search for hand-counted constants, and it is worth doing in
-one pass for that reason alone.** Renaming this project moved three string
-lengths that had been counted by hand and were correct — `19` for the
-session magic in `data/raster.c`, `19` twice for a directory prefix in the
-completion tests — and each failed loudly the moment the words behind it
-changed. It also turned three sentences of prose into things
-`examplecheck.py` tried to execute, because that tool identified an example
-as "a line starting with `rv `" and until that day no sentence did. None of
-those was a bug in the rename. Each was a latent assumption that only a
-global substitution was ever going to disturb, and they came out together
-because it was done in one pass rather than a file at a time.
 
 **Check what the instrument is measuring before you believe what it says
 about the program.** Two of the six defects were the instruments

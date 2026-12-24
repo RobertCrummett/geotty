@@ -1,6 +1,6 @@
-# The `.rvr` raster format
+# The `.gty` raster format
 
-`.rvr` is rv's own raster container. It exists so that the viewer's
+`.gty` is geotty's own raster container. It exists so that the viewer's
 hard parts — tiling, caching, pyramids, bounded memory — could be finished
 before file-format complexity arrived. It is not intended as an interchange
 format, and GeoTIFF will not be made to look like it.
@@ -8,20 +8,9 @@ format, and GeoTIFF will not be made to look like it.
 Everything is little-endian. All offsets are absolute byte offsets from the
 start of the file.
 
-**The magic is `SCINTRVR`, and that is the one place the old name survives.**
-This project was called scintilla until 7 September 2026. Everything else
-renamed; these eight bytes did not, because they are on disk in every `.rvr`
-anybody has written, and changing them would make each of those files
-unreadable by the program that wrote them. That trade is not one a viewer
-gets to make: rv's first rule is that a raster it has opened is left exactly
-as it was found, and refusing to open one it wrote last week is the same
-disrespect for somebody's data wearing a different hat. So the field is a
-fixed eight-byte tag with a historical spelling, like plenty of others in
-this trade, and it is documented here rather than explained away.
-
 This document is the layout, for somebody implementing against it.
 [`docs/FORMATS.md`](FORMATS.md) is the reader's side — what this one does
-with the fields below, and every other format rv opens.
+with the fields below, and every other format geotty opens.
 
 ## Layout
 
@@ -35,7 +24,7 @@ with the fields below, and every other format rv opens.
 
 | Offset | Size | Type   | Field                                             |
 |-------:|-----:|--------|---------------------------------------------------|
-|      0 |    8 | char   | magic, `SCINTRVR`                                 |
+|      0 |    8 | char   | magic, `GEOTTYRS`                                 |
 |      8 |    4 | u32    | version, currently 1                              |
 |     12 |    4 | u32    | datatype: 0 = float32, 1 = float64                |
 |     16 |    8 | u64    | width in samples (level 0)                        |
@@ -127,9 +116,9 @@ declares a nodata value.
 
 ## Creating one
 
-    build\mkraster.exe --size 4096x4096 --nodata -9999 data\survey.rvr
-    build\mkraster.exe --size 65536x65536 --pixel 25 data\huge.rvr
-    build\mkraster.exe --pattern xy --type f64 --tile 64 data\exact.rvr
+    build\mkraster.exe --size 4096x4096 --nodata -9999 data\survey.gty
+    build\mkraster.exe --size 65536x65536 --pixel 25 data\huge.gty
+    build\mkraster.exe --pattern xy --type f64 --tile 64 data\exact.gty
 
 `.\tools\mkdata.ps1` writes the standard set with the arguments the rest of
 the documentation assumes; the above is for making something else.

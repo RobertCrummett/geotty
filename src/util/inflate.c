@@ -273,7 +273,7 @@ static int dynamic_tables(bitreader *b, huff *lit, huff *dist)
     return 0;
 }
 
-int64_t rv_inflate(const void *src, size_t srclen, void *dst,
+int64_t gty_inflate(const void *src, size_t srclen, void *dst,
                    size_t dstcap, size_t *used)
 {
     bitreader b;
@@ -335,7 +335,7 @@ int64_t rv_inflate(const void *src, size_t srclen, void *dst,
     return (int64_t)o.len;
 }
 
-uint32_t rv_adler32(const void *data, size_t n)
+uint32_t gty_adler32(const void *data, size_t n)
 {
     const uint8_t *p = data;
     uint32_t a = 1, b = 0;
@@ -363,7 +363,7 @@ uint32_t rv_adler32(const void *data, size_t n)
  * The checksum is worth finding rather than skipping.  Silently accepting a
  * corrupt channel is how wrong numbers end up on screen looking exactly like
  * right ones. */
-int64_t rv_inflate_zlib(const void *src, size_t srclen, void *dst,
+int64_t gty_inflate_zlib(const void *src, size_t srclen, void *dst,
                         size_t dstcap)
 {
     const uint8_t *p = src;
@@ -381,13 +381,13 @@ int64_t rv_inflate_zlib(const void *src, size_t srclen, void *dst,
     if (((uint32_t)p[0] << 8 | p[1]) % 31u != 0) return -1;
     if (p[1] & 0x20) return -1;
 
-    n = rv_inflate(p + 2, srclen - 2, dst, dstcap, &used);
+    n = gty_inflate(p + 2, srclen - 2, dst, dstcap, &used);
     if (n < 0) return -1;
     if (2 + used + 4 > srclen) return -1;
 
     p += 2 + used;
     want = ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
            ((uint32_t)p[2] << 8) | (uint32_t)p[3];
-    if (rv_adler32(dst, (size_t)n) != want) return -1;
+    if (gty_adler32(dst, (size_t)n) != want) return -1;
     return n;
 }

@@ -1,6 +1,6 @@
 """geotiff.c -- an overview half the size, whichever way the half rounded.
 
-rv derives level sizes rounding up; GDAL's COG driver writes them rounding
+geotty derives level sizes rounding up; GDAL's COG driver writes them rounding
 down.  Matching exactly dropped four of a NAIP photograph's six levels and
 the whole picture took 24 seconds from the 5035-wide one.  A level short by
 one sample is used; a level long by one is nobody's and is not.

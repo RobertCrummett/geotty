@@ -23,7 +23,7 @@
  * which is the half worth reading.
  *
  * Continuations are indented four past the line's own indent, so the tail of
- * an "rv: ..." sits under the message rather than under the "rv:", and a
+ * an "geotty: ..." sits under the message rather than under the "geotty:", and a
  * hint line already indented four wraps to eight.  The same rule the
  * metadata panel uses, and the same wrapper.
  *
@@ -33,17 +33,17 @@
 static void errf(const char *fmt, ...)
 {
     char        msg[2048];
-    rv_buf      out;
+    gty_buf      out;
     va_list     ap;
     const char *p, *end;
-    int         width = rv_stderr_width();
+    int         width = gty_stderr_width();
 
     va_start(ap, fmt);
     vsnprintf(msg, sizeof msg, fmt, ap);
     va_end(ap);
     /* A refusal quotes the file it refuses, and the file is not to be
-       trusted with the terminal.  See rv_text_scrub. */
-    rv_text_scrub(msg, strlen(msg));
+       trusted with the terminal.  See gty_text_scrub. */
+    gty_text_scrub(msg, strlen(msg));
 
     /* Nobody is watching a redirected stream, so pick the width a file is
        read at rather than the width of a window that is not there. */
@@ -59,36 +59,36 @@ static void errf(const char *fmt, ...)
         int         lead = 0;
 
         while (lead < (int)len && p[lead] == ' ') lead++;
-        rv_wrap_line(&out, p, len, lead + 4, width);
+        gty_wrap_line(&out, p, len, lead + 4, width);
         if (!nl) break;
         p = nl + 1;
     }
     fwrite(out.data, 1, out.len, stderr);
-    rv_buf_free(&out);
+    gty_buf_free(&out);
 }
 
 /* The manual is the usage text.  Two copies of the same list is how a
    program ends up documenting options it no longer has. */
 static void print_help(const char *topic)
 {
-    rv_buf out;
+    gty_buf out;
     int    i, n;
 
     memset(&out, 0, sizeof out);
 
     if (!topic || !*topic) {
-        rv_help_render_index(&out, 0);
+        gty_help_render_index(&out, 0);
     } else if (strcmp(topic, "all") == 0) {
-        const rv_help_topic *t = rv_help_table(&n);
-        rv_help_render_index(&out, 0);
+        const gty_help_topic *t = gty_help_table(&n);
+        gty_help_render_index(&out, 0);
         for (i = 0; i < n; i++) {
-            rv_buf_printf(&out, "\n\n");
-            rv_help_render(&t[i], &out);
+            gty_buf_printf(&out, "\n\n");
+            gty_help_render(&t[i], &out);
         }
     } else {
         const char          *amb[12];
         int                  namb = 0;
-        const rv_help_topic *t = rv_help_resolve(topic, amb, &namb, 12);
+        const gty_help_topic *t = gty_help_resolve(topic, amb, &namb, 12);
 
         if (!t) {
             /* Two different answers, because they need two different next
@@ -98,33 +98,33 @@ static void print_help(const char *topic)
                a topic that is there. */
             if (namb > 0) {
                 char line[160];
-                rv_help_ambiguity(line, (int)sizeof line, topic, amb, namb);
-                errf("rv: %s\n", line);
-            } else if (rv_help_search(&out, topic) > 0) {
+                gty_help_ambiguity(line, (int)sizeof line, topic, amb, namb);
+                errf("geotty: %s\n", line);
+            } else if (gty_help_search(&out, topic) > 0) {
                 /* Not the name of a topic, so it is read as a word and the
                    topics that mention it are listed -- the same answer the
                    panel gives, because a shell and a panel disagreeing
                    about what the manual contains would be worse than
                    either answer alone. */
-                rv_buf_append(&out, "", 1);
+                gty_buf_append(&out, "", 1);
                 fputs((const char *)out.data, stdout);
-                rv_buf_free(&out);
+                gty_buf_free(&out);
                 return;
             } else {
                 /* The same guess a mistyped colormap gets, and composed
                    in help.c because the panel says this sentence too. */
-                const char *near = rv_help_nearest(topic);
+                const char *near = gty_help_nearest(topic);
                 if (near)
-                    errf("rv: no help for %s -- did you mean %s?\n",
+                    errf("geotty: no help for %s -- did you mean %s?\n",
                          topic, near);
                 else
-                    errf("rv: no help for %s\n", topic);
-                fprintf(stderr, "    rv --help   lists every topic\n");
+                    errf("geotty: no help for %s\n", topic);
+                fprintf(stderr, "    geotty --help   lists every topic\n");
             }
-            rv_buf_free(&out);
+            gty_buf_free(&out);
             return;
         }
-        rv_help_render(t, &out);
+        gty_help_render(t, &out);
     }
 
     /* Colored for a person, plain for a pipe.  The same characters either
@@ -133,26 +133,26 @@ static void print_help(const char *topic)
     {
         const char *p = (const char *)out.data;
         const char *end = p + out.len;
-        int color = rv_term_want_color();
+        int color = gty_term_want_color();
         int line = 0;
-        rv_buf styled;
+        gty_buf styled;
 
         memset(&styled, 0, sizeof styled);
         while (p < end) {
             const char *nl = memchr(p, '\n', (size_t)(end - p));
             size_t      len = nl ? (size_t)(nl - p) : (size_t)(end - p);
 
-            rv_help_write_line(&styled, p, len, line == 0, color);
-            if (color) rv_term_reset_style(&styled);
-            rv_buf_append(&styled, "\n", 1);
+            gty_help_write_line(&styled, p, len, line == 0, color);
+            if (color) gty_term_reset_style(&styled);
+            gty_buf_append(&styled, "\n", 1);
             line++;
             if (!nl) break;
             p = nl + 1;
         }
         fwrite(styled.data, 1, styled.len, stdout);
-        rv_buf_free(&styled);
+        gty_buf_free(&styled);
     }
-    rv_buf_free(&out);
+    gty_buf_free(&out);
 }
 
 /* Options that take a value, so that one given without its value can be
@@ -164,7 +164,7 @@ static void print_help(const char *topic)
 static int is_known_option(const char *a)
 {
     int n, i;
-    const rv_opt_doc *opts = rv_option_table(&n);
+    const gty_opt_doc *opts = gty_option_table(&n);
 
     for (i = 0; i < n; i++)
         if (opts[i].takes_value && strcmp(a, opts[i].name) == 0) return 1;
@@ -176,7 +176,7 @@ static int is_known_option(const char *a)
    catching whether or not the file happens to exist. */
 static int looks_like_dataset(const char *a)
 {
-    static const char *EXT[] = { ".rvr", ".tif", ".tiff" };
+    static const char *EXT[] = { ".gty", ".tif", ".tiff" };
     size_t la = strlen(a), i, j;
 
     for (i = 0; i < sizeof EXT / sizeof EXT[0]; i++) {
@@ -226,20 +226,20 @@ static int parse_pair(const char *s, double *x, double *y)
 
 int main(int argc, char **argv)
 {
-    rv_app_config cfg;
-    rv_app app;
+    gty_app_config cfg;
+    gty_app app;
     char err[512] = {0};
     int i;
     int render_failed = 0;
     /* Session files beyond the first on the command line; each becomes a
        buffer once the first is up. */
-    const char *more_sessions[RV_MAX_BUFFERS];
+    const char *more_sessions[GTY_MAX_BUFFERS];
     int nmore = 0;
 
     memset(&cfg, 0, sizeof cfg);
 
     /* Before anything reads a path out of them. */
-    argv = rv_argv_utf8(argc, argv, &argc);
+    argv = gty_argv_utf8(argc, argv, &argc);
 
     /* Nothing can be printed while the alternate screen is up, so anything we
        would want to know about a run goes here instead.  Unset means off. */
@@ -247,9 +247,9 @@ int main(int argc, char **argv)
         /* Not getenv: the value is a path, and on Windows getenv hands back
            the process code page rather than the UTF-8 the rest of this
            program speaks. */
-        char *lp = rv_getenv_utf8("RV_LOG");
+        char *lp = gty_getenv_utf8("GEOTTY_LOG");
 
-        rv_log_open(lp);
+        gty_log_open(lp);
         free(lp);
     }
 
@@ -265,7 +265,7 @@ int main(int argc, char **argv)
             return 0;
         }
         if (strcmp(arg, "--version") == 0) {
-            puts("rv 0.1");
+            puts("geotty 0.1");
             return 0;
         }
         if (strcmp(arg, "--gfx") == 0 && i + 1 < argc) {
@@ -287,9 +287,9 @@ int main(int argc, char **argv)
         } else if (strcmp(arg, "--hillshade") == 0) {
             cfg.hillshade = 1;
         } else if (strcmp(arg, "--print") == 0 && i + 1 < argc) {
-            if (cfg.nprints >= RV_MAX_CMDS) {
-                errf("rv: at most %d --print options\n",
-             RV_MAX_CMDS);
+            if (cfg.nprints >= GTY_MAX_CMDS) {
+                errf("geotty: at most %d --print options\n",
+             GTY_MAX_CMDS);
                 return 2;
             }
             cfg.prints[cfg.nprints++] = argv[++i];
@@ -297,13 +297,13 @@ int main(int argc, char **argv)
             /* Sugar for --cmd "normal ...", because driving a viewer from a
                script is mostly keys and spelling that out every time reads
                badly. */
-            if (cfg.ncmds >= RV_MAX_CMDS) {
-                errf("rv: at most %d --cmd/--keys options\n",
-             RV_MAX_CMDS);
+            if (cfg.ncmds >= GTY_MAX_CMDS) {
+                errf("geotty: at most %d --cmd/--keys options\n",
+             GTY_MAX_CMDS);
                 return 2;
             }
             {
-                static char buf[RV_MAX_CMDS][512];
+                static char buf[GTY_MAX_CMDS][512];
                 int slot = cfg.ncmds;
                 const char *keys = argv[++i];
 
@@ -313,7 +313,7 @@ int main(int argc, char **argv)
                    nobody asked for.  Half a key sequence is not a shorter
                    one, it is a different one. */
                 if (strlen(keys) + sizeof "normal " > sizeof buf[slot]) {
-                    errf("rv: --keys is %d characters; the most is %d\n",
+                    errf("geotty: --keys is %d characters; the most is %d\n",
                          (int)strlen(keys),
                          (int)(sizeof buf[slot] - sizeof "normal "));
                     return 2;
@@ -322,15 +322,15 @@ int main(int argc, char **argv)
                 cfg.cmds[cfg.ncmds++] = buf[slot];
             }
         } else if (strcmp(arg, "--cmd") == 0 && i + 1 < argc) {
-            if (cfg.ncmds >= RV_MAX_CMDS) {
-                errf("rv: at most %d --cmd options\n", RV_MAX_CMDS);
+            if (cfg.ncmds >= GTY_MAX_CMDS) {
+                errf("geotty: at most %d --cmd options\n", GTY_MAX_CMDS);
                 return 2;
             }
             cfg.cmds[cfg.ncmds++] = argv[++i];
         } else if (strcmp(arg, "--cell") == 0 && i + 1 < argc) {
             double cw, ch;
             if (parse_pair(argv[++i], &cw, &ch) != 0 || cw < 2 || ch < 2) {
-                errf("rv: --cell wants WxH in pixels, at least 2x2 "
+                errf("geotty: --cell wants WxH in pixels, at least 2x2 "
                      "-- got %s\n", argv[i]);
                 return 2;
             }
@@ -348,7 +348,7 @@ int main(int argc, char **argv)
                 double A, B;
 
                 if (sscanf(v, "%lf : %lf", &A, &B) != 2 || A <= 0 || B <= 0) {
-                    errf("rv: --zoom wants N:1 or 1:N, both above zero\n");
+                    errf("geotty: --zoom wants N:1 or 1:N, both above zero\n");
                     return 2;
                 }
                 cfg.zoom = B / A;
@@ -356,7 +356,7 @@ int main(int argc, char **argv)
                 cfg.zoom = atof(v);
             }
             if (!(cfg.zoom > 0.0)) {
-                errf("rv: --zoom wants raster pixels per screen "
+                errf("geotty: --zoom wants raster pixels per screen "
                      "pixel, or N:1, above zero\n");
                 return 2;
             }
@@ -373,12 +373,12 @@ int main(int argc, char **argv)
             double sw, sh;
 
             if (parse_pair(argv[++i], &sw, &sh) != 0 || sw < 8 || sh < 8) {
-                errf("rv: --size wants WxH in pixels, at least 8x8 "
+                errf("geotty: --size wants WxH in pixels, at least 8x8 "
                      "-- got %s\n", argv[i]);
                 return 2;
             }
             if (sw * sh > MAXPX) {
-                errf("rv: --size %s is %.0f megapixels; the most is %.0f "
+                errf("geotty: --size %s is %.0f megapixels; the most is %.0f "
                      "(16384x16384), which is A0 at 300 dpi with room "
                      "over\n", argv[i], sw * sh / 1e6, MAXPX / 1e6);
                 return 2;
@@ -388,7 +388,7 @@ int main(int argc, char **argv)
         } else if (strcmp(arg, "--band") == 0 && i + 1 < argc) {
             cfg.band = atoi(argv[++i]) - 1;   /* bands are 1-based outside */
             if (cfg.band < 0) {
-                errf("rv: --band counts from 1, so 1 is the "
+                errf("geotty: --band counts from 1, so 1 is the "
                      "first -- got %s\n", argv[i]);
                 return 2;
             }
@@ -399,7 +399,7 @@ int main(int argc, char **argv)
                there is no such thing as no cache: a tile has to be somewhere
                while it is drawn. */
             if (!(mb >= 1.0)) {
-                errf("rv: --cache wants megabytes, at least 1 "
+                errf("geotty: --cache wants megabytes, at least 1 "
                      "-- got %s\n", argv[i]);
                 return 2;
             }
@@ -410,10 +410,10 @@ int main(int argc, char **argv)
                "as many as help" rather than a mistake -- but said, because
                asking for 999 and getting 32 is worth knowing when the next
                thing measured is how long a read took. */
-            if (n > RV_MAX_WORKERS) {
-                errf("rv: --workers %d is more than helps; "
-                     "using %d\n", n, RV_MAX_WORKERS);
-                n = RV_MAX_WORKERS;
+            if (n > GTY_MAX_WORKERS) {
+                errf("geotty: --workers %d is more than helps; "
+                     "using %d\n", n, GTY_MAX_WORKERS);
+                n = GTY_MAX_WORKERS;
             }
             cfg.workers = n > 0 ? n : -1;   /* negative means synchronous */
         } else if (strcmp(arg, "--goto") == 0 && i + 1 < argc) {
@@ -421,12 +421,12 @@ int main(int argc, char **argv)
             /* Degrees if it carries hemisphere letters, the file's own
                coordinates otherwise -- the same rule the :goto command uses,
                so a position copied from the status line works either way. */
-            if (rv_proj_parse_lonlat(v, &cfg.goto_lon, &cfg.goto_lat) == 0) {
+            if (gty_proj_parse_lonlat(v, &cfg.goto_lon, &cfg.goto_lat) == 0) {
                 cfg.have_goto_ll = 1;
             } else if (parse_pair(v, &cfg.goto_x, &cfg.goto_y) == 0) {
                 cfg.have_goto = 1;
             } else {
-                errf("rv: --goto wants X,Y in the file's own "
+                errf("geotty: --goto wants X,Y in the file's own "
                      "units, or 27.3S,147.3E in degrees "
                      "-- got %s\n", argv[i]);
                 return 2;
@@ -436,25 +436,25 @@ int main(int argc, char **argv)
             /* The last argument being an option that takes a value is a
                typo, not an unknown option, and saying "unknown" sends
                somebody to check the spelling of something spelled right. */
-            errf("rv: %s needs a value after it\n", arg);
+            errf("geotty: %s needs a value after it\n", arg);
             return 2;
         } else if (arg[0] == '-' && arg[1]) {
-            errf("rv: unknown option %s   "
-                 "(rv --help options lists them)\n", arg);
+            errf("geotty: unknown option %s   "
+                 "(geotty --help options lists them)\n", arg);
             return 2;
         } else if (!*arg) {
             /* An empty argument is how an unset shell variable arrives --
-               `rv "$FILE"` with nothing in FILE -- and it used to be carried
+               `geotty "$FILE"` with nothing in FILE -- and it used to be carried
                all the way down to "cannot open : no such directory in that
                path", which describes the filesystem rather than the mistake. */
-            errf("rv: empty file name (an unset variable in the "
+            errf("geotty: empty file name (an unset variable in the "
                  "command line looks like this)\n");
             return 2;
-        } else if (cfg.npaths < RV_MAX_DATASETS) {
+        } else if (cfg.npaths < GTY_MAX_DATASETS) {
             cfg.paths[cfg.npaths++] = arg;
         } else {
-            errf("rv: at most %d datasets at once\n",
-         RV_MAX_DATASETS);
+            errf("geotty: at most %d datasets at once\n",
+         GTY_MAX_DATASETS);
             return 2;
         }
     }
@@ -464,11 +464,11 @@ int main(int argc, char **argv)
         const char *ate = option_that_ate_the_file(argc, argv, &at);
 
         if (ate)
-            errf("rv: no dataset given -- %s took %s as its value\n"
+            errf("geotty: no dataset given -- %s took %s as its value\n"
                  "    %s wants a value of its own, so put one after it, "
                  "or drop %s\n",
                  ate, argv[at], ate, ate);
-        /* No list of extensions here.  It said "(.rvr or .tif)" while
+        /* No list of extensions here.  It said "(.gty or .tif)" while
            the program had grown ERS and Geosoft readers, which is the
            first line a new user sees and the last one anybody thinks
            to update.  It was also wrong in principle: every format is
@@ -476,10 +476,10 @@ int main(int argc, char **argv)
            is called, so naming extensions teaches the wrong rule.  The
            topic that lists them is generated from the readers and
            cannot go stale. */
-        fprintf(stderr, "usage: rv [options] FILE...\n"
-                        "       rv --help formats     what it opens\n"
-                        "       rv --help options     every option\n"
-                        "       rv --help             the manual\n");
+        fprintf(stderr, "usage: geotty [options] FILE...\n"
+                        "       geotty --help formats     what it opens\n"
+                        "       geotty --help options     every option\n"
+                        "       geotty --help             the manual\n");
         return 2;
     }
 
@@ -495,46 +495,46 @@ int main(int argc, char **argv)
         int pi, nsess = 0;
 
         for (pi = 0; pi < cfg.npaths; pi++) {
-            rv_file *f = rv_file_open_read(cfg.paths[pi]);
+            gty_file *f = gty_file_open_read(cfg.paths[pi]);
             char     probe[24] = {0};
 
             if (!f) continue;
-            (void)rv_file_pread(f, probe, sizeof probe, 0);
-            rv_file_close(f);
-            if (rv_session_looks_like(probe, sizeof probe)) nsess++;
+            (void)gty_file_pread(f, probe, sizeof probe, 0);
+            gty_file_close(f);
+            if (gty_session_looks_like(probe, sizeof probe)) nsess++;
         }
         if (nsess > 0) {
-            rv_file *f;
+            gty_file *f;
             int64_t  size;
 
             if (nsess != cfg.npaths) {
-                errf("rv: a session names its own files -- open sessions "
+                errf("geotty: a session names its own files -- open sessions "
                      "and loose datasets separately\n");
                 return 2;
             }
-            if (cfg.npaths > RV_MAX_BUFFERS) {
-                errf("rv: at most %d sessions at once\n", RV_MAX_BUFFERS);
+            if (cfg.npaths > GTY_MAX_BUFFERS) {
+                errf("geotty: at most %d sessions at once\n", GTY_MAX_BUFFERS);
                 return 2;
             }
             /* The rest become buffers once the first is up. */
             for (pi = 1; pi < cfg.npaths; pi++)
                 more_sessions[nmore++] = cfg.paths[pi];
 
-            f = rv_file_open_read(cfg.paths[0]);
-            size = f ? rv_file_size(f) : -1;
+            f = gty_file_open_read(cfg.paths[0]);
+            size = f ? gty_file_size(f) : -1;
             if (!f || size <= 0 ||
                 size >= (int64_t)sizeof session_text ||
-                rv_file_pread(f, session_text, (size_t)size, 0) != 0) {
-                if (f) rv_file_close(f);
-                errf("rv: cannot read the session %s\n", cfg.paths[0]);
+                gty_file_pread(f, session_text, (size_t)size, 0) != 0) {
+                if (f) gty_file_close(f);
+                errf("geotty: cannot read the session %s\n", cfg.paths[0]);
                 return 1;
             }
-            rv_file_close(f);
+            gty_file_close(f);
             session_text[size] = 0;
             cfg.session_path = cfg.paths[0];
             cfg.npaths = 0;
-            if (rv_session_parse(session_text, &cfg, err, sizeof err) != 0) {
-                errf("rv: %s: %s\n", cfg.session_path, err);
+            if (gty_session_parse(session_text, &cfg, err, sizeof err) != 0) {
+                errf("geotty: %s: %s\n", cfg.session_path, err);
                 return 1;
             }
         }
@@ -544,10 +544,10 @@ int main(int argc, char **argv)
         /* -2 is "the command line named something that does not exist",
            which the manual calls 2; anything else that failed to open is
            work that did not come off, which is 1. */
-        int rc = rv_app_open(&app, &cfg, err, sizeof err);
+        int rc = gty_app_open(&app, &cfg, err, sizeof err);
 
         if (rc != 0) {
-            errf("rv: %s\n", err[0] ? err : "cannot open dataset");
+            errf("geotty: %s\n", err[0] ? err : "cannot open dataset");
             return rc == -2 ? 2 : 1;
         }
     }
@@ -555,16 +555,16 @@ int main(int argc, char **argv)
        to the first -- the buffer shown is the first thing named, the way
        vim shows its first file. */
     for (i = 0; i < nmore; i++) {
-        if (rv_buffer_open(&app, more_sessions[i], err, sizeof err) != 0) {
-            errf("rv: %s: %s\n", more_sessions[i], err);
-            rv_app_close(&app);
+        if (gty_buffer_open(&app, more_sessions[i], err, sizeof err) != 0) {
+            errf("geotty: %s: %s\n", more_sessions[i], err);
+            gty_app_close(&app);
             return 1;
         }
     }
-    if (nmore > 0) rv_buffer_switch(&app, 0);
+    if (nmore > 0) gty_buffer_switch(&app, 0);
     /* A dataset that will be slow to look at says so here too.
      *
-     * It is said in rv_app_attach_terminal, which a --render or --print run
+     * It is said in gty_app_attach_terminal, which a --render or --print run
      * never reaches, so a program got the slowness and none of the sentence.
      * Before the picture rather than after it: the advice is about the read
      * that is coming. */
@@ -577,7 +577,7 @@ int main(int argc, char **argv)
        reported here, so that asking a question and drawing a picture in one
        run still answers the question when the picture cannot be written. */
     if (cfg.render_to &&
-        rv_app_write_png(&app, cfg.render_to, err, sizeof err) != 0)
+        gty_app_write_png(&app, cfg.render_to, err, sizeof err) != 0)
         render_failed = 1;
 
     /* The picture was written and is not the picture a second run would
@@ -585,7 +585,7 @@ int main(int argc, char **argv)
        the data -- but a script that diffs its output against yesterday's
        would otherwise chase a change that is only the cache. */
     if (cfg.render_to && !render_failed && app.render_unsettled)
-        errf("rv: %s was written before the picture stopped changing, so "
+        errf("geotty: %s was written before the picture stopped changing, so "
              "another run may differ -- the tile cache cannot hold this view "
              "at once; --cache MB with a larger number settles it\n",
              cfg.render_to);
@@ -605,42 +605,42 @@ int main(int argc, char **argv)
      * render and are zero unless the overlay is on. */
     if (cfg.render_to && !render_failed) {
         if (app.contour_said == -1)
-            errf("rv: %s has no contours: the interval is too fine for the "
+            errf("geotty: %s has no contours: the interval is too fine for the "
                  "range on screen -- :contour N with a larger number\n",
                  cfg.render_to);
         else if (app.contour_said == -2)
-            errf("rv: %s has no contours: the view is too far out to place "
+            errf("geotty: %s has no contours: the view is too far out to place "
                  "them -- zoom in, or --zoom with a closer ratio\n",
                  cfg.render_to);
         if (app.grid_said)
-            errf("rv: %s has no grid: the spacing is too fine for the "
+            errf("geotty: %s has no grid: the spacing is too fine for the "
                  "extent on screen -- :grid N with a larger number\n",
                  cfg.render_to);
     }
 
     for (i = 0; i < cfg.nprints; i++) {
-        rv_buf text;
+        gty_buf text;
 
         memset(&text, 0, sizeof text);
-        if (rv_app_print(&app, cfg.prints[i], &text) != 0) {
-            errf("rv: --print %s: try value, position, level, evenzoom, "
+        if (gty_app_print(&app, cfg.prints[i], &text) != 0) {
+            errf("geotty: --print %s: try value, position, level, evenzoom, "
                  "status, info, crs, extent, region, stats, buffers, "
                  "layers or messages\n", cfg.prints[i]);
-            rv_buf_free(&text);
-            rv_app_close(&app);
+            gty_buf_free(&text);
+            gty_app_close(&app);
             return 2;
         }
         /* An answer carries names out of the file -- channels, a system --
            and standard output is as often a terminal as a pipe. */
-        rv_text_scrub((char *)text.data, text.len);
+        gty_text_scrub((char *)text.data, text.len);
         fwrite(text.data, 1, text.len, stdout);
-        rv_buf_free(&text);
+        gty_buf_free(&text);
     }
 
     if (cfg.render_to) {
         if (render_failed) {
-            errf("rv: %s\n", err);
-            rv_app_close(&app);
+            errf("geotty: %s\n", err);
+            gty_app_close(&app);
             return 1;
         }
         printf("%s\n", cfg.render_to);
@@ -649,18 +649,18 @@ int main(int argc, char **argv)
        printed something and then tried to take over the terminal would fail
        in a pipeline, which is the one place --print is for. */
     if (cfg.render_to || cfg.nprints) {
-        rv_app_close(&app);
-        rv_log_close();
+        gty_app_close(&app);
+        gty_log_close();
         return 0;
     }
 
-    if (rv_app_attach_terminal(&app, err, sizeof err) != 0) {
-        errf("rv: %s\n", err);
-        rv_app_close(&app);
+    if (gty_app_attach_terminal(&app, err, sizeof err) != 0) {
+        errf("geotty: %s\n", err);
+        gty_app_close(&app);
         return 1;
     }
-    rv_app_run(&app);
-    rv_app_close(&app);
-    rv_log_close();
+    gty_app_run(&app);
+    gty_app_close(&app);
+    gty_log_close();
     return 0;
 }

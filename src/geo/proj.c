@@ -20,10 +20,10 @@
 #define GRS80_A 6378137.0
 #define GRS80_F (1.0 / 298.257222101)
 
-static void set_utm(rv_proj *p, int zone, int south, double a, double f,
+static void set_utm(gty_proj *p, int zone, int south, double a, double f,
                     const char *datum)
 {
-    p->kind = RV_PROJ_TM;
+    p->kind = GTY_PROJ_TM;
     p->a = a;
     p->f = f;
     p->lon0 = -183.0 + 6.0 * zone;
@@ -42,27 +42,27 @@ static void set_utm(rv_proj *p, int zone, int south, double a, double f,
    reader builds the projection from those instead. */
 static const struct {
     int          epsg;
-    rv_proj_kind kind;
+    gty_proj_kind kind;
     double       lat0, lon0, lat1, lat2, x0, y0;
     const char  *name;
 } CONICS[] = {
-    { 2154, RV_PROJ_LCC, 46.5, 3.0, 49.0, 44.0, 700000.0, 6600000.0,
+    { 2154, GTY_PROJ_LCC, 46.5, 3.0, 49.0, 44.0, 700000.0, 6600000.0,
       "Lambert-93" },
-    { 3347, RV_PROJ_LCC, 63.390675, -91.8666666666667, 49.0, 77.0,
+    { 3347, GTY_PROJ_LCC, 63.390675, -91.8666666666667, 49.0, 77.0,
       6200000.0, 3000000.0, "Statistics Canada Lambert" },
-    { 3978, RV_PROJ_LCC, 49.0, -95.0, 49.0, 77.0, 0.0, 0.0,
+    { 3978, GTY_PROJ_LCC, 49.0, -95.0, 49.0, 77.0, 0.0, 0.0,
       "Canada Atlas Lambert" },
-    { 5070, RV_PROJ_AEA, 23.0, -96.0, 29.5, 45.5, 0.0, 0.0,
+    { 5070, GTY_PROJ_AEA, 23.0, -96.0, 29.5, 45.5, 0.0, 0.0,
       "Conus Albers" },
-    { 3005, RV_PROJ_AEA, 45.0, -126.0, 50.0, 58.5, 1000000.0, 0.0,
+    { 3005, GTY_PROJ_AEA, 45.0, -126.0, 50.0, 58.5, 1000000.0, 0.0,
       "BC Albers" },
-    { 3577, RV_PROJ_AEA, 0.0, 132.0, -18.0, -36.0, 0.0, 0.0,
+    { 3577, GTY_PROJ_AEA, 0.0, 132.0, -18.0, -36.0, 0.0, 0.0,
       "GDA94 Australian Albers" },
-    { 9473, RV_PROJ_AEA, 0.0, 132.0, -18.0, -36.0, 0.0, 0.0,
+    { 9473, GTY_PROJ_AEA, 0.0, 132.0, -18.0, -36.0, 0.0, 0.0,
       "GDA2020 Australian Albers" }
 };
 
-int rv_proj_set(rv_proj *p, rv_proj_kind kind, double a, double f,
+int gty_proj_set(gty_proj *p, gty_proj_kind kind, double a, double f,
                 double lon0, double lat0, double lat1, double lat2,
                 double k0, double x0, double y0, const char *name)
 {
@@ -74,8 +74,8 @@ int rv_proj_set(rv_proj *p, rv_proj_kind kind, double a, double f,
        which is a projection that computes and is not the one the file names.
        They are reached from a PROJ string or from WKT, which set the fields
        directly and have somewhere to put an angle. */
-    if (kind == RV_PROJ_NONE || kind == RV_PROJ_OMERC ||
-        kind == RV_PROJ_SOMERC)
+    if (kind == GTY_PROJ_NONE || kind == GTY_PROJ_OMERC ||
+        kind == GTY_PROJ_SOMERC)
         return -1;
     if (!(a > 0.0) || f < 0.0 || f >= 1.0) return -1;
 
@@ -95,7 +95,7 @@ int rv_proj_set(rv_proj *p, rv_proj_kind kind, double a, double f,
     return 0;
 }
 
-int rv_proj_from_epsg(rv_proj *p, int epsg)
+int gty_proj_from_epsg(gty_proj *p, int epsg)
 {
     size_t ci;
 
@@ -106,20 +106,20 @@ int rv_proj_from_epsg(rv_proj *p, int epsg)
     /* Geographic systems.  For display they are interchangeable at the meter
        level, so they differ here only in what the status line calls them. */
     if (epsg == 4326 || epsg == 4979) {
-        p->kind = RV_PROJ_LATLON;
+        p->kind = GTY_PROJ_LATLON;
         p->a = WGS84_A; p->f = WGS84_F;
         snprintf(p->name, sizeof p->name, "WGS 84");
         return 0;
     }
     if (epsg == 4283 || epsg == 7844 || epsg == 4258) {
-        p->kind = RV_PROJ_LATLON;
+        p->kind = GTY_PROJ_LATLON;
         p->a = GRS80_A; p->f = GRS80_F;
         snprintf(p->name, sizeof p->name, "%s",
                  epsg == 4283 ? "GDA94" : epsg == 7844 ? "GDA2020" : "ETRS89");
         return 0;
     }
     if (epsg == 3857 || epsg == 900913 || epsg == 3785) {
-        p->kind = RV_PROJ_WEBMERC;
+        p->kind = GTY_PROJ_WEBMERC;
         p->a = WGS84_A; p->f = 0.0;      /* spherical, by definition */
         snprintf(p->name, sizeof p->name, "Web Mercator");
         return 0;
@@ -156,7 +156,7 @@ int rv_proj_from_epsg(rv_proj *p, int epsg)
 
     for (ci = 0; ci < sizeof CONICS / sizeof CONICS[0]; ci++) {
         if (CONICS[ci].epsg != epsg) continue;
-        rv_proj_set(p, CONICS[ci].kind, GRS80_A, GRS80_F,
+        gty_proj_set(p, CONICS[ci].kind, GRS80_A, GRS80_F,
                     CONICS[ci].lon0, CONICS[ci].lat0,
                     CONICS[ci].lat1, CONICS[ci].lat2,
                     1.0, CONICS[ci].x0, CONICS[ci].y0, CONICS[ci].name);
@@ -177,9 +177,9 @@ int rv_proj_from_epsg(rv_proj *p, int epsg)
     {
         int i;
 
-        for (i = 0; i < RV_EPSG_N; i++) {
-            if (RV_EPSG[i].epsg != epsg) continue;
-            if (rv_proj_from_proj4(p, RV_EPSG[i].p4, RV_EPSG[i].name) != 0)
+        for (i = 0; i < GTY_EPSG_N; i++) {
+            if (GTY_EPSG[i].epsg != epsg) continue;
+            if (gty_proj_from_proj4(p, GTY_EPSG[i].p4, GTY_EPSG[i].name) != 0)
                 break;
             p->epsg = epsg;
             return 0;
@@ -188,11 +188,11 @@ int rv_proj_from_epsg(rv_proj *p, int epsg)
 
     memset(p, 0, sizeof *p);
     p->epsg = epsg;
-    p->kind = RV_PROJ_NONE;
+    p->kind = GTY_PROJ_NONE;
     return -1;
 }
 
-int rv_proj_epsg_from_name(const char *name)
+int gty_proj_epsg_from_name(const char *name)
 {
     int  zone, i;
     char hemi, tail;
@@ -204,8 +204,8 @@ int rv_proj_epsg_from_name(const char *name)
     if (sscanf(name, "WGS 84 / UTM zone %d%c%c", &zone, &hemi, &tail) == 2 &&
         zone >= 1 && zone <= 60 && (hemi == 'N' || hemi == 'S'))
         return (hemi == 'N' ? 32600 : 32700) + zone;
-    for (i = 0; i < RV_EPSG_N; i++)
-        if (strcmp(RV_EPSG[i].name, name) == 0) return RV_EPSG[i].epsg;
+    for (i = 0; i < GTY_EPSG_N; i++)
+        if (strcmp(GTY_EPSG[i].name, name) == 0) return GTY_EPSG[i].epsg;
     return 0;
 }
 
@@ -312,25 +312,25 @@ static int ellipsoid_by_name(const char *name, double *a, double *f)
 /* The methods, by the name PROJ gives them.  A name not on this list is not
    guessed at: the caller is told the system is unknown, which is the whole
    point of having a list at all. */
-static const struct { const char *proj; rv_proj_kind kind; } METHODS[] = {
-    { "longlat",  RV_PROJ_LATLON  },
-    { "latlong",  RV_PROJ_LATLON  },
-    { "utm",      RV_PROJ_TM      },
-    { "tmerc",    RV_PROJ_TM      },
-    { "etmerc",   RV_PROJ_TM      },
-    { "lcc",      RV_PROJ_LCC     },
-    { "aea",      RV_PROJ_AEA     },
-    { "merc",     RV_PROJ_MERC    },
-    { "webmerc",  RV_PROJ_WEBMERC },
-    { "stere",    RV_PROJ_STEREO  },
-    { "sterea",   RV_PROJ_STEREA  },
-    { "laea",     RV_PROJ_LAEA    },
-    { "cass",     RV_PROJ_CASS    },
-    { "eqc",      RV_PROJ_EQC     },
-    { "sinu",     RV_PROJ_SINU    },
-    { "cea",      RV_PROJ_CEA     },
-    { "omerc",    RV_PROJ_OMERC   },
-    { "somerc",   RV_PROJ_SOMERC  }
+static const struct { const char *proj; gty_proj_kind kind; } METHODS[] = {
+    { "longlat",  GTY_PROJ_LATLON  },
+    { "latlong",  GTY_PROJ_LATLON  },
+    { "utm",      GTY_PROJ_TM      },
+    { "tmerc",    GTY_PROJ_TM      },
+    { "etmerc",   GTY_PROJ_TM      },
+    { "lcc",      GTY_PROJ_LCC     },
+    { "aea",      GTY_PROJ_AEA     },
+    { "merc",     GTY_PROJ_MERC    },
+    { "webmerc",  GTY_PROJ_WEBMERC },
+    { "stere",    GTY_PROJ_STEREO  },
+    { "sterea",   GTY_PROJ_STEREA  },
+    { "laea",     GTY_PROJ_LAEA    },
+    { "cass",     GTY_PROJ_CASS    },
+    { "eqc",      GTY_PROJ_EQC     },
+    { "sinu",     GTY_PROJ_SINU    },
+    { "cea",      GTY_PROJ_CEA     },
+    { "omerc",    GTY_PROJ_OMERC   },
+    { "somerc",   GTY_PROJ_SOMERC  }
 };
 
 /* The value of `+key=`, copied out.  Returns 0 when the key is absent, so a
@@ -390,12 +390,12 @@ static double unit_by_name(const char *u)
     return 0.0;                              /* not one this knows */
 }
 
-int rv_proj_from_proj4(rv_proj *p, const char *s, const char *name)
+int gty_proj_from_proj4(gty_proj *p, const char *s, const char *name)
 {
     char   buf[128];
     double a = WGS84_A, f = WGS84_F, v;
     size_t i;
-    rv_proj_kind kind = RV_PROJ_NONE;
+    gty_proj_kind kind = GTY_PROJ_NONE;
 
     if (!p || !s) return -1;
     memset(p, 0, sizeof *p);
@@ -403,7 +403,7 @@ int rv_proj_from_proj4(rv_proj *p, const char *s, const char *name)
     if (!p4_get(s, "proj", buf, (int)sizeof buf) || !buf[0]) return -1;
     for (i = 0; i < sizeof METHODS / sizeof METHODS[0]; i++)
         if (str_eq_ci(buf, METHODS[i].proj)) { kind = METHODS[i].kind; break; }
-    if (kind == RV_PROJ_NONE) return -1;
+    if (kind == GTY_PROJ_NONE) return -1;
 
     /* The ellipsoid, in the order a file states it: an explicit axis pair
        beats a name, and a name beats the default.  +R is a sphere, which
@@ -432,7 +432,7 @@ int rv_proj_from_proj4(rv_proj *p, const char *s, const char *name)
     p->k0 = 1.0;
     p->unit = 1.0;
 
-    if (kind == RV_PROJ_LATLON) {
+    if (kind == GTY_PROJ_LATLON) {
         snprintf(p->name, sizeof p->name, "%s", name && *name ? name
                                                               : "geographic");
         return 0;
@@ -462,7 +462,7 @@ int rv_proj_from_proj4(rv_proj *p, const char *s, const char *name)
         if (p4_num(s, "x_0", &v))    p->x0 = v;
         if (p4_num(s, "y_0", &v))    p->y0 = v;
     }
-    if (p->kind == RV_PROJ_OMERC && p->gamma == 0.0) p->gamma = p->alpha;
+    if (p->kind == GTY_PROJ_OMERC && p->gamma == 0.0) p->gamma = p->alpha;
     /* +no_uoff and +no_off both say the same thing: measure u from the
        aposphere's equator rather than from the projection center. */
     p->center_offset = !(p4_get(s, "no_uoff", buf, (int)sizeof buf) ||
@@ -568,54 +568,54 @@ static int wkt_param(const char *s, const char *name, double *v)
    name is what decides, since the parameters are identical either way. */
 static const struct {
     const char  *wkt;
-    rv_proj_kind kind;
+    gty_proj_kind kind;
     int          flags;      /* 1 south-orientated, 2 measured from center */
 } WKT_METHODS[] = {
-    { "Transverse_Mercator_South_Orientated",       RV_PROJ_TM,     1 },
-    { "Transverse_Mercator",                        RV_PROJ_TM,     0 },
-    { "Gauss_Kruger",                               RV_PROJ_TM,     0 },
-    { "Lambert_Conformal_Conic_2SP",                RV_PROJ_LCC,    0 },
-    { "Lambert_Conformal_Conic_1SP",                RV_PROJ_LCC,    0 },
-    { "Lambert_Conformal_Conic",                    RV_PROJ_LCC,    0 },
-    { "Albers_Conic_Equal_Area",                    RV_PROJ_AEA,    0 },
-    { "Albers",                                     RV_PROJ_AEA,    0 },
-    { "Mercator_1SP",                               RV_PROJ_MERC,   0 },
-    { "Mercator_2SP",                               RV_PROJ_MERC,   0 },
-    { "Mercator_Auxiliary_Sphere",                  RV_PROJ_WEBMERC,0 },
-    { "Mercator",                                   RV_PROJ_MERC,   0 },
-    { "Polar_Stereographic",                        RV_PROJ_STEREO, 0 },
-    { "Oblique_Stereographic",                      RV_PROJ_STEREA, 0 },
-    { "Double_Stereographic",                       RV_PROJ_STEREA, 0 },
-    { "Stereographic_North_Pole",                   RV_PROJ_STEREO, 0 },
-    { "Stereographic_South_Pole",                   RV_PROJ_STEREO, 0 },
-    { "Stereographic",                              RV_PROJ_STEREO, 0 },
-    { "Lambert_Azimuthal_Equal_Area",               RV_PROJ_LAEA,   0 },
-    { "Cassini_Soldner",                            RV_PROJ_CASS,   0 },
-    { "Cassini",                                    RV_PROJ_CASS,   0 },
-    { "Equidistant_Cylindrical",                    RV_PROJ_EQC,    0 },
-    { "Equirectangular",                            RV_PROJ_EQC,    0 },
-    { "Plate_Carree",                               RV_PROJ_EQC,    0 },
-    { "Sinusoidal",                                 RV_PROJ_SINU,   0 },
-    { "Cylindrical_Equal_Area",                     RV_PROJ_CEA,    0 },
-    { "Behrmann",                                   RV_PROJ_CEA,    0 },
-    { "Swiss_Oblique_Cylindrical",                  RV_PROJ_SOMERC, 0 },
-    { "Hotine_Oblique_Mercator_Azimuth_Natural_Origin", RV_PROJ_OMERC, 0 },
-    { "Hotine_Oblique_Mercator_Two_Point_Natural_Origin", RV_PROJ_NONE, 0 },
-    { "Hotine_Oblique_Mercator_Azimuth_Center",     RV_PROJ_OMERC,  2 },
-    { "Rectified_Skew_Orthomorphic_Natural_Origin", RV_PROJ_OMERC,  0 },
-    { "Rectified_Skew_Orthomorphic_Center",         RV_PROJ_OMERC,  2 },
-    { "Hotine_Oblique_Mercator",                    RV_PROJ_OMERC,  2 },
-    { "Oblique_Mercator",                           RV_PROJ_OMERC,  2 }
+    { "Transverse_Mercator_South_Orientated",       GTY_PROJ_TM,     1 },
+    { "Transverse_Mercator",                        GTY_PROJ_TM,     0 },
+    { "Gauss_Kruger",                               GTY_PROJ_TM,     0 },
+    { "Lambert_Conformal_Conic_2SP",                GTY_PROJ_LCC,    0 },
+    { "Lambert_Conformal_Conic_1SP",                GTY_PROJ_LCC,    0 },
+    { "Lambert_Conformal_Conic",                    GTY_PROJ_LCC,    0 },
+    { "Albers_Conic_Equal_Area",                    GTY_PROJ_AEA,    0 },
+    { "Albers",                                     GTY_PROJ_AEA,    0 },
+    { "Mercator_1SP",                               GTY_PROJ_MERC,   0 },
+    { "Mercator_2SP",                               GTY_PROJ_MERC,   0 },
+    { "Mercator_Auxiliary_Sphere",                  GTY_PROJ_WEBMERC,0 },
+    { "Mercator",                                   GTY_PROJ_MERC,   0 },
+    { "Polar_Stereographic",                        GTY_PROJ_STEREO, 0 },
+    { "Oblique_Stereographic",                      GTY_PROJ_STEREA, 0 },
+    { "Double_Stereographic",                       GTY_PROJ_STEREA, 0 },
+    { "Stereographic_North_Pole",                   GTY_PROJ_STEREO, 0 },
+    { "Stereographic_South_Pole",                   GTY_PROJ_STEREO, 0 },
+    { "Stereographic",                              GTY_PROJ_STEREO, 0 },
+    { "Lambert_Azimuthal_Equal_Area",               GTY_PROJ_LAEA,   0 },
+    { "Cassini_Soldner",                            GTY_PROJ_CASS,   0 },
+    { "Cassini",                                    GTY_PROJ_CASS,   0 },
+    { "Equidistant_Cylindrical",                    GTY_PROJ_EQC,    0 },
+    { "Equirectangular",                            GTY_PROJ_EQC,    0 },
+    { "Plate_Carree",                               GTY_PROJ_EQC,    0 },
+    { "Sinusoidal",                                 GTY_PROJ_SINU,   0 },
+    { "Cylindrical_Equal_Area",                     GTY_PROJ_CEA,    0 },
+    { "Behrmann",                                   GTY_PROJ_CEA,    0 },
+    { "Swiss_Oblique_Cylindrical",                  GTY_PROJ_SOMERC, 0 },
+    { "Hotine_Oblique_Mercator_Azimuth_Natural_Origin", GTY_PROJ_OMERC, 0 },
+    { "Hotine_Oblique_Mercator_Two_Point_Natural_Origin", GTY_PROJ_NONE, 0 },
+    { "Hotine_Oblique_Mercator_Azimuth_Center",     GTY_PROJ_OMERC,  2 },
+    { "Rectified_Skew_Orthomorphic_Natural_Origin", GTY_PROJ_OMERC,  0 },
+    { "Rectified_Skew_Orthomorphic_Center",         GTY_PROJ_OMERC,  2 },
+    { "Hotine_Oblique_Mercator",                    GTY_PROJ_OMERC,  2 },
+    { "Oblique_Mercator",                           GTY_PROJ_OMERC,  2 }
 };
 
-int rv_proj_from_wkt(rv_proj *p, const char *wkt)
+int gty_proj_from_wkt(gty_proj *p, const char *wkt)
 {
     char        buf[128], val[64];
     const char *q;
     double      a = WGS84_A, f = WGS84_F, v, unit = 1.0;
     size_t      i;
     int         flags = 0;
-    rv_proj_kind kind = RV_PROJ_NONE;
+    gty_proj_kind kind = GTY_PROJ_NONE;
 
     if (!p || !wkt || !*wkt) return -1;
 
@@ -640,7 +640,7 @@ int rv_proj_from_wkt(rv_proj *p, const char *wkt)
                 wkt_arg(q, 1, val, (int)sizeof val) == 0 && val[0])
                 last = (int)strtol(val, NULL, 10);
         }
-        if (last > 0 && rv_proj_from_epsg(p, last) == 0) return 0;
+        if (last > 0 && gty_proj_from_epsg(p, last) == 0) return 0;
     }
 
     memset(p, 0, sizeof *p);
@@ -655,7 +655,7 @@ int rv_proj_from_wkt(rv_proj *p, const char *wkt)
                 f = rf > 0.0 ? 1.0 / rf : 0.0;
             }
         }
-        p->kind = RV_PROJ_LATLON;
+        p->kind = GTY_PROJ_LATLON;
         p->a = a;
         p->f = f;
         p->k0 = 1.0;
@@ -687,7 +687,7 @@ int rv_proj_from_wkt(rv_proj *p, const char *wkt)
             flags = WKT_METHODS[i].flags;
             break;
         }
-    if (kind == RV_PROJ_NONE) return -1;
+    if (kind == GTY_PROJ_NONE) return -1;
 
     q = wkt_find(wkt, "SPHEROID");
     if (q && wkt_arg(q, 1, val, (int)sizeof val) == 0 && val[0]) {
@@ -729,7 +729,7 @@ int rv_proj_from_wkt(rv_proj *p, const char *wkt)
     if (wkt_param(wkt, "scale_factor", &v) && v > 0.0) p->k0 = v;
     if (wkt_param(wkt, "azimuth", &v))               p->alpha = v;
     if (wkt_param(wkt, "rectified_grid_angle", &v))  p->gamma = v;
-    if (p->kind == RV_PROJ_OMERC && p->gamma == 0.0) p->gamma = p->alpha;
+    if (p->kind == GTY_PROJ_OMERC && p->gamma == 0.0) p->gamma = p->alpha;
 
     /* False easting and northing are in the file's own linear unit here,
        which is where WKT and a PROJ string differ: +x_0 is always meters.
@@ -755,10 +755,10 @@ static int near_enough(double x, double y, double tol)
     return (d < 0 ? -d : d) <= tol;
 }
 
-int rv_proj_same(const rv_proj *p, const rv_proj *q)
+int gty_proj_same(const gty_proj *p, const gty_proj *q)
 {
     if (!p || !q) return 0;
-    if (p->kind == RV_PROJ_NONE || q->kind == RV_PROJ_NONE) return 0;
+    if (p->kind == GTY_PROJ_NONE || q->kind == GTY_PROJ_NONE) return 0;
     if (p->kind != q->kind) return 0;
 
     /* The ellipsoid, in meters and in a flattening.  A semi-major axis is
@@ -791,7 +791,7 @@ int rv_proj_same(const rv_proj *p, const rv_proj *q)
     return 1;
 }
 
-int rv_proj_from_crs(rv_proj *p, const char *crs)
+int gty_proj_from_crs(gty_proj *p, const char *crs)
 {
     int code = 0;
 
@@ -804,7 +804,7 @@ int rv_proj_from_crs(rv_proj *p, const char *crs)
         crs += 5;
     while (*crs >= '0' && *crs <= '9') code = code * 10 + (*crs++ - '0');
     if (code == 0 || *crs) return -1;
-    return rv_proj_from_epsg(p, code);
+    return gty_proj_from_epsg(p, code);
 }
 
 /* ---------------------------------------------------- transverse Mercator */
@@ -821,7 +821,7 @@ static double meridian_arc(double phi, double a, double e2)
                 (35.0 * e6 / 3072.0) * sin(6.0 * phi));
 }
 
-static int tm_forward(const rv_proj *p, double lon, double lat,
+static int tm_forward(const gty_proj *p, double lon, double lat,
                       double *x, double *y)
 {
     double e2 = 2.0 * p->f - p->f * p->f;
@@ -881,7 +881,7 @@ static double footpoint_lat(double M, double a, double e2)
            (1097.0 * e1 * e1 * e1 * e1 / 512.0) * sin(8.0 * mu);
 }
 
-static int tm_inverse(const rv_proj *p, double x, double y,
+static int tm_inverse(const gty_proj *p, double x, double y,
                       double *lon, double *lat)
 {
     double e2 = 2.0 * p->f - p->f * p->f;
@@ -957,13 +957,13 @@ static double conic_q(double phi, double e)
 }
 
 /* The cone constant and the two derived constants, computed once per call.
-   Caching them in rv_proj was considered and left alone: a projection is
+   Caching them in gty_proj was considered and left alone: a projection is
    applied a handful of times per frame, for a readout, not per pixel. */
 typedef struct {
     double n, big_f, rho0, c;
 } conic;
 
-static int conic_setup(const rv_proj *p, conic *k)
+static int conic_setup(const gty_proj *p, conic *k)
 {
     double e2 = 2.0 * p->f - p->f * p->f;
     double e = sqrt(e2);
@@ -979,7 +979,7 @@ static int conic_setup(const rv_proj *p, conic *k)
                        : fabs(p->lat1 + p->lat2) < 1e-12)
         return -1;
 
-    if (p->kind == RV_PROJ_LCC) {
+    if (p->kind == GTY_PROJ_LCC) {
         double t1 = conic_t(phi1, e);
         double t0 = conic_t(phi0, e);
 
@@ -1061,7 +1061,7 @@ static double phi_from_q(double q, double e)
     return phi;
 }
 
-static int conic_forward(const rv_proj *p, double lon, double lat,
+static int conic_forward(const gty_proj *p, double lon, double lat,
                          double *x, double *y)
 {
     double e2 = 2.0 * p->f - p->f * p->f;
@@ -1075,7 +1075,7 @@ static int conic_forward(const rv_proj *p, double lon, double lat,
     while (dlon > 180.0) dlon -= 360.0;
     while (dlon < -180.0) dlon += 360.0;
 
-    if (p->kind == RV_PROJ_LCC) {
+    if (p->kind == GTY_PROJ_LCC) {
         double t = conic_t(phi, e);
         if (t < 0.0) return -1;
         rho = p->a * p->k0 * k.big_f * pow(t, k.n);
@@ -1092,7 +1092,7 @@ static int conic_forward(const rv_proj *p, double lon, double lat,
     return 0;
 }
 
-static int conic_inverse(const rv_proj *p, double x, double y,
+static int conic_inverse(const gty_proj *p, double x, double y,
                          double *lon, double *lat)
 {
     double e2 = 2.0 * p->f - p->f * p->f;
@@ -1108,7 +1108,7 @@ static int conic_inverse(const rv_proj *p, double x, double y,
     theta = (fabs(dx) < 1e-12 && fabs(dy) < 1e-12)
                 ? 0.0 : atan2(sgn * dx, sgn * dy);
 
-    if (p->kind == RV_PROJ_LCC) {
+    if (p->kind == GTY_PROJ_LCC) {
         double t;
 
         if (fabs(rho) < 1e-12) {             /* the pole the cone meets */
@@ -1138,14 +1138,14 @@ static int conic_inverse(const rv_proj *p, double x, double y,
 /* The scale on the equator.  A Mercator is given either as 1SP with a scale
    factor or as 2SP with the parallel where the scale is true; carrying both
    and resolving here means a caller sets whichever its file states. */
-static double merc_k(const rv_proj *p)
+static double merc_k(const gty_proj *p)
 {
     double e2 = 2.0 * p->f - p->f * p->f;
 
     return p->lat1 != 0.0 ? conic_m(p->lat1 * DEG2RAD, e2) : p->k0;
 }
 
-static int merc_forward(const rv_proj *p, double lon, double lat,
+static int merc_forward(const gty_proj *p, double lon, double lat,
                         double *x, double *y)
 {
     double e = sqrt(2.0 * p->f - p->f * p->f);
@@ -1166,7 +1166,7 @@ static int merc_forward(const rv_proj *p, double lon, double lat,
     return 0;
 }
 
-static int merc_inverse(const rv_proj *p, double x, double y,
+static int merc_inverse(const gty_proj *p, double x, double y,
                         double *lon, double *lat)
 {
     double e = sqrt(2.0 * p->f - p->f * p->f);
@@ -1188,7 +1188,7 @@ static int merc_inverse(const rv_proj *p, double x, double y,
  * and EPSG:3413 are what that data is delivered in, and neither is
  * expressible as any conic at all.
  */
-static int stereo_scale(const rv_proj *p, double s, double e, double e2,
+static int stereo_scale(const gty_proj *p, double s, double e, double e2,
                         double *num, double *den)
 {
     if (p->lat1 != 0.0) {                    /* true at a standard parallel */
@@ -1205,7 +1205,7 @@ static int stereo_scale(const rv_proj *p, double s, double e, double e2,
     return 0;
 }
 
-static int stereo_forward(const rv_proj *p, double lon, double lat,
+static int stereo_forward(const gty_proj *p, double lon, double lat,
                           double *x, double *y)
 {
     double e2 = 2.0 * p->f - p->f * p->f, e = sqrt(e2);
@@ -1224,7 +1224,7 @@ static int stereo_forward(const rv_proj *p, double lon, double lat,
     return 0;
 }
 
-static int stereo_inverse(const rv_proj *p, double x, double y,
+static int stereo_inverse(const gty_proj *p, double x, double y,
                           double *lon, double *lat)
 {
     double e2 = 2.0 * p->f - p->f * p->f, e = sqrt(e2);
@@ -1262,7 +1262,7 @@ static double clamp1(double v)
     return v > 1.0 ? 1.0 : v < -1.0 ? -1.0 : v;
 }
 
-static int laea_forward(const rv_proj *p, double lon, double lat,
+static int laea_forward(const gty_proj *p, double lon, double lat,
                         double *x, double *y)
 {
     double e2 = 2.0 * p->f - p->f * p->f, e = sqrt(e2);
@@ -1305,7 +1305,7 @@ static int laea_forward(const rv_proj *p, double lon, double lat,
     return 0;
 }
 
-static int laea_inverse(const rv_proj *p, double x, double y,
+static int laea_inverse(const gty_proj *p, double x, double y,
                         double *lon, double *lat)
 {
     double e2 = 2.0 * p->f - p->f * p->f, e = sqrt(e2);
@@ -1353,7 +1353,7 @@ static int laea_inverse(const rv_proj *p, double x, double y,
  * this breadth is for.  Accurate within a few degrees of the central
  * meridian and no further, which is what it was always used within.
  */
-static int cass_forward(const rv_proj *p, double lon, double lat,
+static int cass_forward(const gty_proj *p, double lon, double lat,
                         double *x, double *y)
 {
     double e2 = 2.0 * p->f - p->f * p->f;
@@ -1380,7 +1380,7 @@ static int cass_forward(const rv_proj *p, double lon, double lat,
     return 0;
 }
 
-static int cass_inverse(const rv_proj *p, double x, double y,
+static int cass_inverse(const gty_proj *p, double x, double y,
                         double *lon, double *lat)
 {
     double e2 = 2.0 * p->f - p->f * p->f;
@@ -1419,7 +1419,7 @@ static int cass_inverse(const rv_proj *p, double x, double y,
    convention is in force matters more than which one is chosen: a viewer
    that disagreed with the tool everybody reproject with would be wrong in
    the only way that counts. */
-static int eqc_forward(const rv_proj *p, double lon, double lat,
+static int eqc_forward(const gty_proj *p, double lon, double lat,
                        double *x, double *y)
 {
     double dlon = lon - p->lon0;
@@ -1431,7 +1431,7 @@ static int eqc_forward(const rv_proj *p, double lon, double lat,
     return 0;
 }
 
-static int eqc_inverse(const rv_proj *p, double x, double y,
+static int eqc_inverse(const gty_proj *p, double x, double y,
                        double *lon, double *lat)
 {
     double c = cos(p->lat1 * DEG2RAD);
@@ -1446,7 +1446,7 @@ static int eqc_inverse(const rv_proj *p, double x, double y,
 
 /* Equal area, and the grid the MODIS land products are tiled on -- which is
    how a good deal of satellite-derived data arrives beside a survey. */
-static int sinu_forward(const rv_proj *p, double lon, double lat,
+static int sinu_forward(const gty_proj *p, double lon, double lat,
                         double *x, double *y)
 {
     double e2 = 2.0 * p->f - p->f * p->f;
@@ -1459,7 +1459,7 @@ static int sinu_forward(const rv_proj *p, double lon, double lat,
     return 0;
 }
 
-static int sinu_inverse(const rv_proj *p, double x, double y,
+static int sinu_inverse(const gty_proj *p, double x, double y,
                         double *lon, double *lat)
 {
     double e2 = 2.0 * p->f - p->f * p->f;
@@ -1490,7 +1490,7 @@ static int sinu_inverse(const rv_proj *p, double x, double y,
  */
 typedef struct { double r, n, c, chi0, sinchi0, coschi0; } sterea_c;
 
-static void sterea_setup(const rv_proj *p, sterea_c *k)
+static void sterea_setup(const gty_proj *p, sterea_c *k)
 {
     double e2 = 2.0 * p->f - p->f * p->f, e = sqrt(e2);
     double phi0 = p->lat0 * DEG2RAD, s0 = sin(phi0);
@@ -1512,7 +1512,7 @@ static void sterea_setup(const rv_proj *p, sterea_c *k)
     k->coschi0 = cos(k->chi0);
 }
 
-static int sterea_forward(const rv_proj *p, double lon, double lat,
+static int sterea_forward(const gty_proj *p, double lon, double lat,
                           double *x, double *y)
 {
     double e = sqrt(2.0 * p->f - p->f * p->f);
@@ -1540,7 +1540,7 @@ static int sterea_forward(const rv_proj *p, double lon, double lat,
     return 0;
 }
 
-static int sterea_inverse(const rv_proj *p, double x, double y,
+static int sterea_inverse(const gty_proj *p, double x, double y,
                           double *lon, double *lat)
 {
     double e = sqrt(2.0 * p->f - p->f * p->f);
@@ -1597,7 +1597,7 @@ typedef struct {
     double b, aa, e_big, g, gamma0, lam0, uc;
 } hotine;
 
-static int hotine_setup(const rv_proj *p, hotine *k)
+static int hotine_setup(const gty_proj *p, hotine *k)
 {
     double e2 = 2.0 * p->f - p->f * p->f, e = sqrt(e2);
     double phic = p->lat0 * DEG2RAD;
@@ -1628,7 +1628,7 @@ static int hotine_setup(const rv_proj *p, hotine *k)
     return 0;
 }
 
-static int omerc_forward(const rv_proj *p, double lon, double lat,
+static int omerc_forward(const gty_proj *p, double lon, double lat,
                          double *x, double *y)
 {
     double e = sqrt(2.0 * p->f - p->f * p->f);
@@ -1665,7 +1665,7 @@ static int omerc_forward(const rv_proj *p, double lon, double lat,
     return 0;
 }
 
-static int omerc_inverse(const rv_proj *p, double x, double y,
+static int omerc_inverse(const gty_proj *p, double x, double y,
                          double *lon, double *lat)
 {
     double e = sqrt(2.0 * p->f - p->f * p->f);
@@ -1706,7 +1706,7 @@ static int omerc_inverse(const rv_proj *p, double x, double y,
  */
 typedef struct { double r, alpha, b0, kk; } somerc_c;
 
-static void somerc_setup(const rv_proj *p, somerc_c *k)
+static void somerc_setup(const gty_proj *p, somerc_c *k)
 {
     double e2 = 2.0 * p->f - p->f * p->f, e = sqrt(e2);
     double phi0 = p->lat0 * DEG2RAD, s0 = sin(phi0);
@@ -1720,7 +1720,7 @@ static void somerc_setup(const rv_proj *p, somerc_c *k)
             k->alpha * e / 2.0 * log((1.0 + e * s0) / (1.0 - e * s0));
 }
 
-static int somerc_forward(const rv_proj *p, double lon, double lat,
+static int somerc_forward(const gty_proj *p, double lon, double lat,
                           double *x, double *y)
 {
     double e = sqrt(2.0 * p->f - p->f * p->f);
@@ -1748,7 +1748,7 @@ static int somerc_forward(const rv_proj *p, double lon, double lat,
     return 0;
 }
 
-static int somerc_inverse(const rv_proj *p, double x, double y,
+static int somerc_inverse(const gty_proj *p, double x, double y,
                           double *lon, double *lat)
 {
     double e = sqrt(2.0 * p->f - p->f * p->f);
@@ -1789,7 +1789,7 @@ static int somerc_inverse(const rv_proj *p, double x, double y,
    grid a great deal of gridded global geophysical and cryospheric data is
    published on.  The same authalic quantity as Albers and the Lambert
    azimuthal, so it costs two short functions and no new mathematics. */
-static int cea_forward(const rv_proj *p, double lon, double lat,
+static int cea_forward(const gty_proj *p, double lon, double lat,
                        double *x, double *y)
 {
     double e2 = 2.0 * p->f - p->f * p->f, e = sqrt(e2);
@@ -1804,7 +1804,7 @@ static int cea_forward(const rv_proj *p, double lon, double lat,
     return 0;
 }
 
-static int cea_inverse(const rv_proj *p, double x, double y,
+static int cea_inverse(const gty_proj *p, double x, double y,
                        double *lon, double *lat)
 {
     double e2 = 2.0 * p->f - p->f * p->f, e = sqrt(e2);
@@ -1818,7 +1818,7 @@ static int cea_inverse(const rv_proj *p, double x, double y,
 
 /* ---------------------------------------------------------- Web Mercator */
 
-static int wm_forward(const rv_proj *p, double lon, double lat,
+static int wm_forward(const gty_proj *p, double lon, double lat,
                       double *x, double *y)
 {
     if (lat > 89.5 || lat < -89.5) return -1;
@@ -1827,7 +1827,7 @@ static int wm_forward(const rv_proj *p, double lon, double lat,
     return 0;
 }
 
-static int wm_inverse(const rv_proj *p, double x, double y,
+static int wm_inverse(const gty_proj *p, double x, double y,
                       double *lon, double *lat)
 {
     *lon = x / p->a * RAD2DEG;
@@ -1845,7 +1845,7 @@ static int wm_inverse(const rv_proj *p, double x, double y,
    without the scale is out by a factor of three.  And the South African Lo
    belts and a few other national grids run their axes west and south, so a
    reading without the reversal is in the right place mirrored twice. */
-static void to_plane(const rv_proj *p, double *x, double *y)
+static void to_plane(const gty_proj *p, double *x, double *y)
 {
     double u = p->unit > 0.0 ? p->unit : 1.0;
 
@@ -1854,7 +1854,7 @@ static void to_plane(const rv_proj *p, double *x, double *y)
     if (p->south_orientated) { *x = -*x; *y = -*y; }
 }
 
-static void from_plane(const rv_proj *p, double *x, double *y)
+static void from_plane(const gty_proj *p, double *x, double *y)
 {
     double u = p->unit > 0.0 ? p->unit : 1.0;
 
@@ -1863,58 +1863,58 @@ static void from_plane(const rv_proj *p, double *x, double *y)
     *y /= u;
 }
 
-int rv_proj_to_lonlat(const rv_proj *p, double x, double y,
+int gty_proj_to_lonlat(const gty_proj *p, double x, double y,
                       double *lon, double *lat)
 {
-    if (p->kind == RV_PROJ_LATLON) { *lon = x; *lat = y; return 0; }
+    if (p->kind == GTY_PROJ_LATLON) { *lon = x; *lat = y; return 0; }
     to_plane(p, &x, &y);
     switch (p->kind) {
-    case RV_PROJ_TM:      return tm_inverse(p, x, y, lon, lat);
-    case RV_PROJ_LCC:
-    case RV_PROJ_AEA:     return conic_inverse(p, x, y, lon, lat);
-    case RV_PROJ_WEBMERC: return wm_inverse(p, x, y, lon, lat);
-    case RV_PROJ_MERC:    return merc_inverse(p, x, y, lon, lat);
-    case RV_PROJ_STEREO:  return stereo_inverse(p, x, y, lon, lat);
-    case RV_PROJ_STEREA:  return sterea_inverse(p, x, y, lon, lat);
-    case RV_PROJ_LAEA:    return laea_inverse(p, x, y, lon, lat);
-    case RV_PROJ_CASS:    return cass_inverse(p, x, y, lon, lat);
-    case RV_PROJ_EQC:     return eqc_inverse(p, x, y, lon, lat);
-    case RV_PROJ_SINU:    return sinu_inverse(p, x, y, lon, lat);
-    case RV_PROJ_CEA:     return cea_inverse(p, x, y, lon, lat);
-    case RV_PROJ_OMERC:   return omerc_inverse(p, x, y, lon, lat);
-    case RV_PROJ_SOMERC:  return somerc_inverse(p, x, y, lon, lat);
+    case GTY_PROJ_TM:      return tm_inverse(p, x, y, lon, lat);
+    case GTY_PROJ_LCC:
+    case GTY_PROJ_AEA:     return conic_inverse(p, x, y, lon, lat);
+    case GTY_PROJ_WEBMERC: return wm_inverse(p, x, y, lon, lat);
+    case GTY_PROJ_MERC:    return merc_inverse(p, x, y, lon, lat);
+    case GTY_PROJ_STEREO:  return stereo_inverse(p, x, y, lon, lat);
+    case GTY_PROJ_STEREA:  return sterea_inverse(p, x, y, lon, lat);
+    case GTY_PROJ_LAEA:    return laea_inverse(p, x, y, lon, lat);
+    case GTY_PROJ_CASS:    return cass_inverse(p, x, y, lon, lat);
+    case GTY_PROJ_EQC:     return eqc_inverse(p, x, y, lon, lat);
+    case GTY_PROJ_SINU:    return sinu_inverse(p, x, y, lon, lat);
+    case GTY_PROJ_CEA:     return cea_inverse(p, x, y, lon, lat);
+    case GTY_PROJ_OMERC:   return omerc_inverse(p, x, y, lon, lat);
+    case GTY_PROJ_SOMERC:  return somerc_inverse(p, x, y, lon, lat);
     default:              return -1;
     }
 }
 
-int rv_proj_from_lonlat(const rv_proj *p, double lon, double lat,
+int gty_proj_from_lonlat(const gty_proj *p, double lon, double lat,
                         double *x, double *y)
 {
     int rc;
 
-    if (p->kind == RV_PROJ_LATLON) { *x = lon; *y = lat; return 0; }
+    if (p->kind == GTY_PROJ_LATLON) { *x = lon; *y = lat; return 0; }
     switch (p->kind) {
-    case RV_PROJ_TM:      rc = tm_forward(p, lon, lat, x, y); break;
-    case RV_PROJ_LCC:
-    case RV_PROJ_AEA:     rc = conic_forward(p, lon, lat, x, y); break;
-    case RV_PROJ_WEBMERC: rc = wm_forward(p, lon, lat, x, y); break;
-    case RV_PROJ_MERC:    rc = merc_forward(p, lon, lat, x, y); break;
-    case RV_PROJ_STEREO:  rc = stereo_forward(p, lon, lat, x, y); break;
-    case RV_PROJ_STEREA:  rc = sterea_forward(p, lon, lat, x, y); break;
-    case RV_PROJ_LAEA:    rc = laea_forward(p, lon, lat, x, y); break;
-    case RV_PROJ_CASS:    rc = cass_forward(p, lon, lat, x, y); break;
-    case RV_PROJ_EQC:     rc = eqc_forward(p, lon, lat, x, y); break;
-    case RV_PROJ_SINU:    rc = sinu_forward(p, lon, lat, x, y); break;
-    case RV_PROJ_CEA:     rc = cea_forward(p, lon, lat, x, y); break;
-    case RV_PROJ_OMERC:   rc = omerc_forward(p, lon, lat, x, y); break;
-    case RV_PROJ_SOMERC:  rc = somerc_forward(p, lon, lat, x, y); break;
+    case GTY_PROJ_TM:      rc = tm_forward(p, lon, lat, x, y); break;
+    case GTY_PROJ_LCC:
+    case GTY_PROJ_AEA:     rc = conic_forward(p, lon, lat, x, y); break;
+    case GTY_PROJ_WEBMERC: rc = wm_forward(p, lon, lat, x, y); break;
+    case GTY_PROJ_MERC:    rc = merc_forward(p, lon, lat, x, y); break;
+    case GTY_PROJ_STEREO:  rc = stereo_forward(p, lon, lat, x, y); break;
+    case GTY_PROJ_STEREA:  rc = sterea_forward(p, lon, lat, x, y); break;
+    case GTY_PROJ_LAEA:    rc = laea_forward(p, lon, lat, x, y); break;
+    case GTY_PROJ_CASS:    rc = cass_forward(p, lon, lat, x, y); break;
+    case GTY_PROJ_EQC:     rc = eqc_forward(p, lon, lat, x, y); break;
+    case GTY_PROJ_SINU:    rc = sinu_forward(p, lon, lat, x, y); break;
+    case GTY_PROJ_CEA:     rc = cea_forward(p, lon, lat, x, y); break;
+    case GTY_PROJ_OMERC:   rc = omerc_forward(p, lon, lat, x, y); break;
+    case GTY_PROJ_SOMERC:  rc = somerc_forward(p, lon, lat, x, y); break;
     default:              return -1;
     }
     if (rc == 0) from_plane(p, x, y);
     return rc;
 }
 
-int rv_proj_parse_lonlat(const char *s, double *lon, double *lat)
+int gty_proj_parse_lonlat(const char *s, double *lon, double *lat)
 {
     int got_lat = 0, got_lon = 0;
 
@@ -1943,7 +1943,7 @@ int rv_proj_parse_lonlat(const char *s, double *lon, double *lat)
     return 0;
 }
 
-void rv_proj_format_lonlat(char *out, int outsz, double lon, double lat)
+void gty_proj_format_lonlat(char *out, int outsz, double lon, double lat)
 {
     /* Five decimal places is about a meter, which is finer than any raster
        this will open and coarse enough to read aloud. */

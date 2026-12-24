@@ -1,15 +1,15 @@
-"""examplecheck.py -- run every `rv ...` line the documentation prints.
+"""examplecheck.py -- run every `geotty ...` line the documentation prints.
 
 A command line in a manual is the first thing anybody copies.  One that no
 longer works is worse than no example at all: it does not merely fail to help,
 it costs the reader the time to work out whether they mistyped it.
 
-So run them.  They come from the two places a reader arrives at: `rv --help
+So run them.  They come from the two places a reader arrives at: `geotty --help
 all`, which is the same text the panels show, and README.md, which is the
 front door.  Both are read as output rather than as a list kept beside them.
 
     python tools/examplecheck.py
-    python tools/examplecheck.py --rv build-gcc/rv.exe
+    python tools/examplecheck.py --geotty build-gcc/geotty.exe
 
 Three kinds of line need different treatment.  Notation is skipped and
 counted: `...` stands for "and the rest", `<CR>` for a keystroke, `[options]`
@@ -29,46 +29,46 @@ import subprocess
 import sys
 import tempfile
 
-rv = os.path.normpath("build/rv.exe")
+geotty = os.path.normpath("build/geotty.exe")
 argv = sys.argv[1:]
-if argv[:1] == ["--rv"]:
-    rv = os.path.normpath(argv[1])
+if argv[:1] == ["--geotty"]:
+    geotty = os.path.normpath(argv[1])
 
-if not os.path.exists(rv):
-    sys.exit("%s not built -- run .\\build.ps1 first" % rv)
+if not os.path.exists(geotty):
+    sys.exit("%s not built -- run .\\build.ps1 first" % geotty)
 
 # The examples name files that do not exist here.  What they demonstrate is
 # the options, not the container, so any real raster stands in.
 DATA = {
-    "survey.rvr": "data/survey.rvr",
-    "survey.tif": "data/survey.rvr",
-    "rtp.tif":    "data/survey.rvr",
-    "2019.tif":   "data/survey.rvr",
-    "2024.tif":   "data/small.rvr",
+    "survey.gty": "data/survey.gty",
+    "survey.tif": "data/survey.gty",
+    "rtp.tif":    "data/survey.gty",
+    "2019.tif":   "data/survey.gty",
+    "2024.tif":   "data/small.gty",
     # A ternary example needs three, and three that are not the same file:
     # opening one raster three times would run the command without exercising
     # the thing the example is about.
-    "k.rvr":      "data/survey.rvr",
-    "th.rvr":     "data/small.rvr",
-    "u.rvr":      "data/xy.rvr",
-    "k.tif":      "data/survey.rvr",
-    "th.tif":     "data/small.rvr",
-    "u.tif":      "data/xy.rvr",
+    "k.gty":      "data/survey.gty",
+    "th.gty":     "data/small.gty",
+    "u.gty":      "data/xy.gty",
+    "k.tif":      "data/survey.gty",
+    "th.tif":     "data/small.gty",
+    "u.tif":      "data/xy.gty",
     # The ternary topic's "one file, three times" example.  A one-band
     # stand-in runs the command line it shows -- opening one raster three
     # times -- and cannot show the part that follows in prose, which is
     # each copy being turned to its own band.  Said here rather than left
     # to look covered: what this proves is that three of one file open,
     # not that three bands compose.
-    "ternary.tif": "data/survey.rvr",
+    "ternary.tif": "data/survey.gty",
     # :h imagery.  Three band files stand in as the ternary three do, and
     # for the same reason.  photo.tif is the one example here that needs a
     # particular kind of file -- three bands in one -- and no stand-in made
     # by mkdata has more than one, so it is written below, by this tool.
-    "red.tif":    "data/survey.rvr",
-    "green.tif":  "data/small.rvr",
-    "blue.tif":   "data/xy.rvr",
-    "nir.tif":    "data/survey.rvr",
+    "red.tif":    "data/survey.gty",
+    "green.tif":  "data/small.gty",
+    "blue.tif":   "data/xy.gty",
+    "nir.tif":    "data/survey.gty",
     "photo.tif":  "data/photo3.tif",
     # Vector examples stand in for a real vector file, not for a raster: a
     # shapefile substituted by a grid would run the command line and prove
@@ -101,7 +101,7 @@ def write_photo(path, w=64, h=48):
         f.write(out)
 
 
-for want in ("data/survey.rvr", "data/small.rvr", "data/xy.rvr",
+for want in ("data/survey.gty", "data/small.gty", "data/xy.gty",
              "data/flight.shp", "data/survey.csv"):
     if not os.path.exists(want):
         sys.exit("%s not found -- run tools\\mkdata.ps1 first" % want)
@@ -109,9 +109,9 @@ for want in ("data/survey.rvr", "data/small.rvr", "data/xy.rvr",
 # into, and the traceback hid the sentence above that says what to run.
 write_photo("data/photo3.tif")
 
-manual = subprocess.run([rv, "--help", "all"], capture_output=True, text=True)
+manual = subprocess.run([geotty, "--help", "all"], capture_output=True, text=True)
 if manual.returncode != 0:
-    sys.exit("rv --help all exited %d" % manual.returncode)
+    sys.exit("geotty --help all exited %d" % manual.returncode)
 
 sources = [("the manual", manual.stdout.splitlines())]
 for page in ("README.md", "docs/GUIDE.md"):
@@ -124,7 +124,7 @@ for page in ("README.md", "docs/GUIDE.md"):
         # on the way into this file, and what was left is invisible in
         # every editor and every diff.  So the prompt and its indent were
         # replaced by a control character, the line began at column 0,
-        # and every README example written `$ rv ...` was passed over as
+        # and every README example written `$ geotty ...` was passed over as
         # prose -- five of them, each with its answer printed underneath,
         # that this tool had never run.  Spelled with a named group now, so
         # there is no digit for a shell to turn into a byte.
@@ -162,19 +162,18 @@ def check(lines, tmp, seen):
 
     # An example is indented; a sentence is not.
     #
-    # This used to be "a line that starts with rv", which was safe for as
-    # long as no sentence did.  The project was renamed from scintilla to rv
-    # on 7 September 2026, and three sentences in the manual immediately did
-    # -- "rv shows one 2D scientific raster at a time", "rv is a viewer",
-    # and the banner "rv -- a terminal raster viewer" -- so this tool tried
+    # This used to be "a line that starts with geotty", which was safe for as
+    # long as no sentence did, and then three sentences in the manual did
+    # -- "geotty shows one 2D scientific raster at a time", "geotty is a viewer",
+    # and the banner "geotty -- a terminal raster viewer" -- so this tool tried
     # to run them and reported "cannot open shows: no such file" as a broken
     # example.
     #
-    # Measured rather than assumed: in `rv --help all` every example sits at
+    # Measured rather than assumed: in `geotty --help all` every example sits at
     # column 6 and every line of prose at column 2, and in README every
     # example sits at column 4 and no prose is indented at all.  Four is the
     # cut, and the eight lines it now skips are the shell banner and its
-    # `rv --help TOPIC` notation, none of which is an example.
+    # `geotty --help TOPIC` notation, none of which is an example.
     #
     # This is the trade readmecheck.py refuses to make in the other
     # direction, and it comes out the other way here for a reason worth
@@ -183,16 +182,16 @@ def check(lines, tmp, seen):
     # example it had and drops only prose.
     INDENT = 4
 
-    # A pipeline is an example too, and rv's half of it is run.
+    # A pipeline is an example too, and geotty's half of it is run.
     #
-    # `ogr2ogr ... | rv --print info -` and `cs2cs $(rv --print crs f) ...`
+    # `ogr2ogr ... | geotty --print info -` and `cs2cs $(geotty --print crs f) ...`
     # are what the shell topic is made of, and under the rule above -- a
-    # line that starts with rv -- the first was never looked at and the
+    # line that starts with geotty -- the first was never looked at and the
     # second was handed `|` and `cs2cs` as datasets.  So a line is taken
-    # apart the way a shell would: every $(rv ...) is a command, and so is
-    # every stage of the pipe that begins with rv.
+    # apart the way a shell would: every $(geotty ...) is a command, and so is
+    # every stage of the pipe that begins with geotty.
     #
-    # Only rv's half.  The other programs are GDAL's and PROJ's, which are
+    # Only geotty's half.  The other programs are GDAL's and PROJ's, which are
     # companions this project does not require, and a check that needed
     # them installed would be skipped on exactly the machines where nobody
     # has looked.  A stage that reads `-` is fed a stand-in of the kind its
@@ -200,13 +199,13 @@ def check(lines, tmp, seen):
     # all exercised; what the far side of the bar does with the answer is
     # the far side's business.  tools\exitcheck.ps1 holds the shapes.
     def stages(s):
-        """(command, stdin stand-in or None, piped) for each rv in a line."""
+        """(command, stdin stand-in or None, piped) for each geotty in a line."""
         out = []
-        subs = re.findall(r"\$\((rv [^)]*)\)", s)
+        subs = re.findall(r"\$\((geotty [^)]*)\)", s)
         flat = re.sub(r"\$\([^)]*\)", "SUBST", s)
         toks = re.findall(r'"[^"]*"|\S+', flat)
         if "|" not in toks and not subs:
-            return [(s, None, False)] if (s.startswith("rv ") or s == "rv") \
+            return [(s, None, False)] if (s.startswith("geotty ") or s == "geotty") \
                 else []
         for c in subs:
             out.append((c, None, True))
@@ -219,12 +218,12 @@ def check(lines, tmp, seen):
                 cur.append(t)
         segs.append(cur)
         for k, seg in enumerate(segs):
-            if not seg or seg[0] != "rv":
+            if not seg or seg[0] != "geotty":
                 continue
             feed = None
             if "-" in seg and k > 0:
                 up = " ".join(segs[k - 1])
-                feed = "data/small.rvr" if "gdal_translate" in up \
+                feed = "data/small.gty" if "gdal_translate" in up \
                     else "data/survey.csv"
             out.append((" ".join(seg), feed, True))
         return out
@@ -250,11 +249,11 @@ def check(lines, tmp, seen):
         ind = len(line) - len(line.lstrip())
         want = []
         # Nothing is read under a pipeline: what is printed there is the
-        # last program's answer, and the last program is usually not rv.
+        # last program's answer, and the last program is usually not geotty.
         for nxt in ([] if piped else lines[idx + 1:]):
             if not nxt.strip():                             break
             if len(nxt) - len(nxt.lstrip()) != ind:         break
-            if nxt.strip().startswith("rv "):               break
+            if nxt.strip().startswith("geotty "):               break
             want.append(nxt.strip())
         wants_less = "has no " in " ".join(want)
 
@@ -262,7 +261,7 @@ def check(lines, tmp, seen):
         # once.  With a different answer it is a different claim.
         #
         # This was keyed on the command line alone, and the manual is read
-        # first -- so the README's copy of `rv --print value ...` was
+        # first -- so the README's copy of `geotty --print value ...` was
         # skipped as already seen, and the 47.4344 printed under it went on
         # saying 47.4344 for as long as the manual said 47.5837326 and the
         # program agreed with the manual.  A README answer was compared
@@ -293,11 +292,11 @@ def check(lines, tmp, seen):
         shown = " ".join(('"%s"' % a) if " " in a else a for a in args)
         if feed:
             with io.open(feed, "rb") as fin:
-                r = subprocess.run([rv] + args, capture_output=True,
+                r = subprocess.run([geotty] + args, capture_output=True,
                                    text=True, stdin=fin)
             shown += "   < " + feed
         else:
-            r = subprocess.run([rv] + args, capture_output=True, text=True)
+            r = subprocess.run([geotty] + args, capture_output=True, text=True)
         said = (r.stderr or r.stdout).strip()
         ran += 1
 
@@ -327,7 +326,7 @@ def check(lines, tmp, seen):
         # terminal.
         # An example whose answer says the picture came out missing
         # something is the one case where changing nothing is the point:
-        # "rv: fig.png has no contours" is what it is there to show, and
+        # "geotty: fig.png has no contours" is what it is there to show, and
         # the same line without its --cmd draws the same picture because
         # the --cmd drew nothing.  Exempt by what the manual says the
         # answer is, not by the arguments, so the exemption cannot quietly
@@ -345,7 +344,7 @@ def check(lines, tmp, seen):
                     after = None
                 b_png = os.path.join(tmp, "bare.png")
                 bare[bare.index("--render") + 1] = b_png
-                subprocess.run([rv] + bare, capture_output=True, text=True)
+                subprocess.run([geotty] + bare, capture_output=True, text=True)
                 try:
                     with io.open(b_png, "rb") as f:
                         before = f.read()
@@ -403,10 +402,10 @@ def check(lines, tmp, seen):
                             % (exp[:70], got[:70]))
 
         if ok:
-            print("  ok    rv %s%s" % (shown, note))
+            print("  ok    geotty %s%s" % (shown, note))
         else:
             bad += 1
-            print("  FAIL  rv %s" % shown)
+            print("  FAIL  geotty %s" % shown)
             print("        exit %d: %s" % (r.returncode, said[:160]))
     return ran, skipped, bad, compared, answered
 
@@ -417,17 +416,17 @@ def command_examples():
     Every command documents one `:example`, and until this ran them nobody
     did: the `:syntax` entry carried `:mo magnetic` -- its example from
     before the command was renamed -- which resolves to `:mode` and is
-    refused.  The rv-line runner above never sees them, because they are
+    refused.  The geotty-line runner above never sees them, because they are
     commands rather than command lines.
 
-    Read out of the C rather than out of `rv --help commands`, because in
+    Read out of the C rather than out of `geotty --help commands`, because in
     that output an example line and a command line are the same shape and
     a parse that guesses which is which would go quietly blind.  The slice
     is the same one check.ps1 uses for the dispatch comparison.
     """
     with io.open(os.path.join("src", "app", "help.c"), encoding="utf-8") as f:
         text = f.read()
-    start = text.index("static const rv_cmd_doc CMDS[] = {")
+    start = text.index("static const gty_cmd_doc CMDS[] = {")
     table = text[start:text.index("\n};", start)]
     table = re.sub(r"/\*.*?\*/", "", table, flags=re.S)
     out = []
@@ -445,23 +444,23 @@ def command_examples():
 # report names the least machinery the example actually needs.
 #
 # The change behind :undo is made with --keys, not --cmd, and that is a
-# fact about rv and not about this harness: a --cmd is setup, run outside
+# fact about geotty and not about this harness: a --cmd is setup, run outside
 # the event loop, and takes no undo step -- only what is done by key events
 # can be undone.  Discovered here, when a --cmd preamble left :undo with
 # nothing to undo in every context.
 def command_contexts():
-    survey = os.path.abspath("data/survey.rvr")
+    survey = os.path.abspath("data/survey.gty")
     return [
         ("one dataset",     [survey], []),
-        ("three datasets",  [survey, os.path.abspath("data/small.rvr"),
-                             os.path.abspath("data/xy.rvr")], []),
+        ("three datasets",  [survey, os.path.abspath("data/small.gty"),
+                             os.path.abspath("data/xy.gty")], []),
         ("a mark set",      [survey], ["--cmd", "mark a"]),
         ("a change made",   [survey], ["--keys", ":cmap magma\\r"]),
         ("a change undone", [survey],
                             ["--keys", ":cmap magma\\r", "--keys", "u"]),
         ("two bands",       [os.path.abspath("data/flight.shp")], []),
         ("two buffers",     [survey],
-                            ["--cmd", "e " + os.path.abspath("data/small.rvr")]),
+                            ["--cmd", "e " + os.path.abspath("data/small.gty")]),
     ]
 
 
@@ -471,8 +470,8 @@ def check_commands(tmp):
     contexts = command_contexts()
 
     # `:open`'s example names a file; give it one.  The reader dispatches on
-    # content, so an .rvr behind a .tif name still demonstrates the command.
-    shutil.copyfile(os.path.abspath("data/survey.rvr"),
+    # content, so an .gty behind a .tif name still demonstrates the command.
+    shutil.copyfile(os.path.abspath("data/survey.gty"),
                     os.path.join(tmp, "survey2.tif"))
 
     for name, example in command_examples():
@@ -485,7 +484,7 @@ def check_commands(tmp):
         passed = None
         last = ""
         for where, files, pre in contexts:
-            args = [rv] + pre
+            args = [geotty] + pre
             args += ["--cmd", example[1:], "--print", "status"] + files
             r = subprocess.run(args, capture_output=True, text=True, cwd=tmp)
             last = (r.stderr or r.stdout).strip()
@@ -507,14 +506,14 @@ total = skipped = bad = compared = answered = 0
 seen = set()
 
 # The session examples need sessions, and they are made the way a user
-# makes one -- by rv writing them -- so they exercise the loader against
+# makes one -- by geotty writing them -- so they exercise the loader against
 # the writer rather than against fixtures that could drift.  Two extra for
-# the buffers topic's `rv a.rv b.rv`.
-for _name, _from in (("day2.rv", "data/survey.rvr"),
-                     ("a.rv", "data/survey.rvr"),
-                     ("b.rv", "data/small.rvr")):
+# the buffers topic's `geotty a.geotty b.geotty`.
+for _name, _from in (("day2.geotty", "data/survey.gty"),
+                     ("a.geotty", "data/survey.gty"),
+                     ("b.geotty", "data/small.gty")):
     _sess = os.path.join(tmp, _name)
-    subprocess.run([rv, "--cmd", "wq " + _sess, "--print", "status",
+    subprocess.run([geotty, "--cmd", "wq " + _sess, "--print", "status",
                     os.path.abspath(_from)],
                    capture_output=True, text=True)
     DATA[_name] = _sess
@@ -524,7 +523,7 @@ try:
         print("  -- %s" % where)
         a, b, c, d, e = check(lines, tmp, seen)
         # Nothing found is not everything passing.  The examples are pulled
-        # out of `rv --help all` and out of markdown by pattern, and either
+        # out of `geotty --help all` and out of markdown by pattern, and either
         # pattern could stop matching -- at which point this printed "ok --
         # all 0 examples in the manual and README run" and exited 0.  Both
         # sources certainly contain examples, so zero from one of them is

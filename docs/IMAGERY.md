@@ -1,7 +1,7 @@
 # Satellite and aerial imagery
 
 What is commonly published, where it is, what each product turned out to be
-when it was downloaded and opened, and what that changed in rv. `:h imagery`
+when it was downloaded and opened, and what that changed in geotty. `:h imagery`
 is the short form of this for somebody at a keyboard.
 
 Everything here was measured on 15 November 2026 against files fetched that
@@ -47,7 +47,7 @@ Landsat is also in an AWS bucket, but that one charges the requester and so
 needs an account; USGS EarthExplorer needs a free one.
 
 
-## What rv did with them
+## What geotty did with them
 
 **Four of the five opened as published.** No conversion, no option: the
 whole of Sentinel-2 and Landsat, NAIP, and the elevation model. The fifth
@@ -58,23 +58,23 @@ and the true-color file opened as "3 bands, showing 1". The only thing that
 composed three channels was `:ternary`, through a basis balanced for three
 unrelated counts, after opening the file three times by hand. So:
 
-    rv --rgb B04.tif B03.tif B02.tif        then press a
-    rv --rgb TCI.tif
+    geotty --rgb B04.tif B03.tif B02.tif    then press a
+    geotty --rgb TCI.tif
 
 `:rgb` is the ternary composite in plain red, green and blue, and with one
 file of three or more bands it does the opening. Bytes are drawn 0 to 255 as
 they are. Timed with `--render` at 600 x 600: 0.45 s for three 10980-square
 bands, 1.1 s for the true-color file.
 
-**The NAIP photograph took 24 seconds to draw whole.** rv had kept two of its
-six pyramid levels. GDAL's COG driver rounds an odd dimension *down* when it
-halves -- 5035, then 2517 -- and rv derives the sizes rounding up and
-matched them exactly, so the chain stopped at the second level and the
-picture was averaged from 31 million samples. A level short by one sample is
-used now: 0.47 s. The last column of such a level is not in the file and
-reads as missing; `geotiff.c` has the argument for why that is the right
-price. This was not on the list of things expected to matter, and it is the
-one that would have been noticed first.
+**The NAIP photograph took 24 seconds to draw whole.** geotty had kept two of
+its six pyramid levels. GDAL's COG driver rounds an odd dimension *down* when
+it halves -- 5035, then 2517 -- and geotty derives the sizes rounding up and
+matched them exactly, so the chain stopped at the second level and the picture
+was averaged from 31 million samples. A level short by one sample is used now:
+0.47 s. The last column of such a level is not in the file and reads as
+missing; `geotiff.c` has the argument for why that is the right price. This
+was not on the list of things expected to matter, and it is the one that would
+have been noticed first.
 
 **The numbers were counts.** A Sentinel-2 reflectance is stored x 0.0001 -
 0.1 and a Landsat one x 0.0000275 - 0.2. Neither file says so: both
@@ -83,7 +83,7 @@ no scale at all (tag 42112 holds only the resampling method in Sentinel's and
 is absent from Landsat's). So for these two products there is nothing in the
 file to honor, and the readout is still a count.
 
-What rv does now is honor the pair where a file *does* carry it, in GDAL's
+What geotty does now is honor the pair where a file *does* carry it, in GDAL's
 tag, which is what `gdal_translate -a_scale -a_offset` writes and what it
 writes by itself when converting packed netCDF or HDF. Checked on a window of
 the real band: a stored 2568 reads 0.1568. Nodata is tested on the count,
@@ -91,7 +91,7 @@ first -- Sentinel's nodata is 0, so a stored 1000 is a real reflectance of
 exactly zero and would otherwise be a hole.
 
 **OpenAerialMap did not open.** Six of the six most recent uploads are JPEG
-inside TIFF (compression 7, YCbCr), and rv refused them and named the
+inside TIFF (compression 7, YCbCr), and geotty refused them and named the
 `gdal_translate` that makes a readable copy. That is one common source out of
 five, and it is the one a drone survey comes from, so the decoder was
 written: `src/util/jpeg.c`, baseline JPEG as a TIFF holds it and nothing
@@ -106,7 +106,7 @@ The smallest of the six, 10901 x 11158 in 14 MB: 0.19 s to draw whole and
 0.22 s at full resolution, with `--rgb`. Against GDAL's decode of the same
 1024-square window, as two renders compared pixel by pixel: mean difference
 0.62, 0.30 and 0.66 counts on red, green and blue, ten at worst, at ten
-pixels in 360,000. That residue is the chroma, which libjpeg smooths and rv
+pixels in 360,000. That residue is the chroma, which libjpeg smooths and geotty
 replicates.
 
 ZSTD, LERC and WebP were looked for and not found in any of these, and are
@@ -125,7 +125,7 @@ Photographed: the drone survey in WezTerm, in pixels, three times alike; and
 the Sentinel-2 true-color file in Alacritty, in quadrants. A first WezTerm
 photograph showed the picture a third of the size it should be. That was the
 camera: it was taken while the fuzzer and a mutation run had the machine
-busy, between the two layouts rv makes as the terminal reports its size, and
+busy, between the two layouts geotty makes as the terminal reports its size, and
 the log of a later run shows both. Three repeats on a quiet machine filled
 the window.
 
@@ -137,14 +137,14 @@ Read by way of a converter and a pipe, which is the intended route
 
 | what | where it turns up | |
 |---|---|---|
-| JPEG 2000 | Sentinel-2 straight from Copernicus, as `.SAFE` | `gdal_translate -of GTiff B04.jp2 /vsistdout/ \| rv -` |
+| JPEG 2000 | Sentinel-2 straight from Copernicus, as `.SAFE` | `gdal_translate -of GTiff B04.jp2 /vsistdout/ \| geotty -` |
 | HDF4, HDF-EOS | MODIS | the same, naming the subdataset |
 | netCDF, HDF5 | VIIRS, GOES, Sentinel-3 and 5P, climate models | the same |
 | GRIB | weather models | the same |
 
 These rows are recalled, not measured: none of those files was fetched.
 `gdal_translate` carries the scale and offset across into the GeoTIFF it
-writes, and rv then applies them.
+writes, and geotty then applies them.
 
 A pipe is held in memory and refused past 1024 MB, so a whole scene goes by
 way of a file instead.

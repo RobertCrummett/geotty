@@ -16,7 +16,7 @@ Found on the Eagle radiometric grids, none of which carry pyramids.  The
 three-channel ternary readout the manual promises -- "= 1.174 / 5.2903 /
 6.6624" -- had been there the whole time, behind the advice.
 
-rv_app_open already cleared the line after --cmd for this reason.  That
+gty_app_open already cleared the line after --cmd for this reason.  That
 covered the messages a --cmd leaves and not the ones opening a file leaves,
 which is why a targeted workaround hid a general fault for so long.
 """

@@ -16,15 +16,15 @@ and the session still loads without complaint.
 SOURCE = 'src/app/session.c'
 MUTATIONS = [
     ('the swap not written, so the survey comes back on its side',
-     '''        if (rv_raster_vector(d->raster) &&
-            rv_raster_vector(d->raster)->swapped)
-            rv_buf_printf(out, "swapxy\\n");''',
-     '''        if (0 && rv_raster_vector(d->raster) &&
-            rv_raster_vector(d->raster)->swapped)
-            rv_buf_printf(out, "swapxy\\n");'''),
+     '''        if (gty_raster_vector(d->raster) &&
+            gty_raster_vector(d->raster)->swapped)
+            gty_buf_printf(out, "swapxy\\n");''',
+     '''        if (0 && gty_raster_vector(d->raster) &&
+            gty_raster_vector(d->raster)->swapped)
+            gty_buf_printf(out, "swapxy\\n");'''),
 
     ('written for every survey, swapped or not',
-     '''        if (rv_raster_vector(d->raster) &&
-            rv_raster_vector(d->raster)->swapped)''',
-     '''        if (rv_raster_vector(d->raster))'''),
+     '''        if (gty_raster_vector(d->raster) &&
+            gty_raster_vector(d->raster)->swapped)''',
+     '''        if (gty_raster_vector(d->raster))'''),
 ]

@@ -33,11 +33,11 @@ MUTATIONS = [
     ('a parked buffer never dirty',
      '''    /* Frozen while parked, so the answer :q wants is taken now, while the
        serializer can still see the live state. */
-    b->dirty = rv_session_dirty(a);''',
+    b->dirty = gty_session_dirty(a);''',
      '''    b->dirty = 0;'''),
 
     ('a new buffer inherits the old colormap',
-     '''    a->cmap = rv_colormap_by_name("viridis");
+     '''    a->cmap = gty_colormap_by_name("viridis");
     a->invert = 0;''',
      '''    a->invert = 0;'''),
 ]

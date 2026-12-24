@@ -35,14 +35,14 @@ import time
 
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 200
 SRC = sys.argv[2] if len(sys.argv) > 2 else 'data/geodawn/22103_mag_a1.gdb'
-RV = os.path.abspath(sys.argv[3] if len(sys.argv) > 3 else 'build/rv.exe')
-if not os.path.exists(RV):
-    sys.exit('%s not built -- run .\\build.ps1 first' % RV)
+GEOTTY = os.path.abspath(sys.argv[3] if len(sys.argv) > 3 else 'build/geotty.exe')
+if not os.path.exists(GEOTTY):
+    sys.exit('%s not built -- run .\\build.ps1 first' % GEOTTY)
 if not os.path.exists(SRC):
     sys.exit('%s not found -- name a Geosoft database as the second '
              'argument' % SRC)
 random.seed(92)
-OUT = tempfile.mkdtemp(prefix='rv-fuzzgdb-')
+OUT = tempfile.mkdtemp(prefix='geotty-fuzzgdb-')
 q = os.path.join(OUT, 'whole.gdb')
 shutil.copy(SRC, q)
 n = os.path.getsize(q)
@@ -72,8 +72,8 @@ if len(pages) < 10:
     sys.exit('too few pages to aim at -- this is not a database the reader '
              'would have found blocks in either')
 
-base = subprocess.run([RV, '--print', 'info', q], capture_output=True)
-base_val = subprocess.run([RV, '--zoom', '1', '--print', 'value', q], capture_output=True)
+base = subprocess.run([GEOTTY, '--print', 'info', q], capture_output=True)
+base_val = subprocess.run([GEOTTY, '--zoom', '1', '--print', 'value', q], capture_output=True)
 print('baseline exit', base.returncode, 'value', base_val.stdout.strip())
 if base.returncode != 0:
     shutil.rmtree(OUT, ignore_errors=True)
@@ -139,7 +139,7 @@ for k in range(N):
     for args in (['--print', 'info'], ['--zoom', '1', '--print', 'value']):
         t = time.time()
         try:
-            r = subprocess.run([RV] + args + [q], capture_output=True, timeout=180)
+            r = subprocess.run([GEOTTY] + args + [q], capture_output=True, timeout=180)
             code = r.returncode
         except subprocess.TimeoutExpired:
             code = 'HANG'
@@ -162,7 +162,7 @@ for k in range(N):
             f.seek(o)
             f.write(d)
 
-again = subprocess.run([RV, '--print', 'info', q], capture_output=True)
+again = subprocess.run([GEOTTY, '--print', 'info', q], capture_output=True)
 print('restored' if again.stdout == base.stdout else 'NOT RESTORED -- the copy is damaged')
 print('%d mutants, %d runs, %.0f s, slowest %.1f s' % (N, N * 2, time.time() - t0, slowest))
 print('%d of the mutants that opened said something different about the file' % changed)
@@ -176,10 +176,10 @@ if bad:
     print('%d of %d runs crashed, hung or exited with something else'
           % (len(bad), N * 2))
     sys.exit(1)
-# A run in which no mutant changed anything rv says and none was refused
+# A run in which no mutant changed anything geotty says and none was refused
 # did not reach the reader, whatever it did not crash.
 if changed == 0 and not says:
-    print('NOT A VERDICT: no mutant changed what rv reports and none was '
+    print('NOT A VERDICT: no mutant changed what geotty reports and none was '
           'refused, so the damage did not reach the reader')
     sys.exit(2)
 print('ok -- %d runs, every one refused or opened' % (N * 2))

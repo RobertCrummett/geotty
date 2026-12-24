@@ -6,7 +6,7 @@ it.  They are not: this lays bytes down in the order the document lists them
 and the reader takes them apart by offset, so a field at the wrong offset
 fails here and passes there, or the other way about.  The check that closes
 the circle is that the values come back out -- tests/test_vector.c stores a
-value it computed and asserts rv reports that number at that place.
+value it computed and asserts geotty reports that number at that place.
 
     python tools\\mkshp.py points data\\stations.shp
     python tools\\mkshp.py lines  data\\flight.shp

@@ -7,8 +7,8 @@ through its own colors.  One mutation per sentence.
 SOURCE = 'src/app/draw.c'
 MUTATIONS = [
     ('the rows handed back to the prose filler',
-     'rv_buf_printf(out, "    %2d %c %-28s %-10s %.6g .. %.6g%s',
-     'rv_buf_printf(out, "  %2d %c %-28s %-10s %.6g .. %.6g%s'),
+     'gty_buf_printf(out, "    %2d %c %-28s %-10s %.6g .. %.6g%s',
+     'gty_buf_printf(out, "  %2d %c %-28s %-10s %.6g .. %.6g%s'),
 
     ('a hidden layer drawn anyway',
      '        if (!d->shown) continue;\n        relink(&v, a->raster, d->raster);',
@@ -19,21 +19,21 @@ MUTATIONS = [
      ''),
 
     ('every layer drawn through the active colors',
-     '''                rv_render_color(a->img.rgb + k * 3, d->cmap, (double)val,
+     '''                gty_render_color(a->img.rgb + k * 3, d->cmap, (double)val,
                                  d->vmin, norm, d->invert, tf);''',
-     '''                rv_render_color(a->img.rgb + k * 3, a->cmap, (double)val,
+     '''                gty_render_color(a->img.rgb + k * 3, a->cmap, (double)val,
                                  d->vmin, norm, d->invert, tf);'''),
 
     # The mode that had no marker.  :layers opens the same panel without
     # entering it, and layer mode leaves an ordinary status line, so the
     # screen was identical either way while k meant two different things.
     ('layer mode left indistinguishable from the list it opens',
-     '    if (a->mode == RV_MODE_LAYER) field_add(&fs, 1, "-- LAYER --");',
+     '    if (a->mode == GTY_MODE_LAYER) field_add(&fs, 1, "-- LAYER --");',
      ''),
 
     ('and the panel not saying which of the two it is',
-     '''    if (a->mode == RV_MODE_LAYER)
-        rv_buf_printf(out, "\\n  LAYER mode -- j and k carry this layer "
+     '''    if (a->mode == GTY_MODE_LAYER)
+        gty_buf_printf(out, "\\n  LAYER mode -- j and k carry this layer "
                             "through the stack; r leaves\\n");''',
      ''),
 
@@ -44,6 +44,6 @@ MUTATIONS = [
     # in the buffer, wrong on the screen, and the suite green either way.
     # Found with a photograph; held now by an assertion.
     ('the mode line reflowed into the footer above it',
-     '        rv_buf_printf(out, "\\n  LAYER mode -- j and k carry this layer "',
-     '        rv_buf_printf(out, "  LAYER mode -- j and k carry this layer "'),
+     '        gty_buf_printf(out, "\\n  LAYER mode -- j and k carry this layer "',
+     '        gty_buf_printf(out, "  LAYER mode -- j and k carry this layer "'),
 ]

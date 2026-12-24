@@ -31,8 +31,8 @@ MUTATIONS = [
      '''    dx = x;
     dy = y;'''),
     ('a grid north bearing taken as a frame rotation',
-     'rv_frame_set(f, x0, y0, -bearing);',
-     'rv_frame_set(f, x0, y0, bearing);'),
+     'gty_frame_set(f, x0, y0, -bearing);',
+     'gty_frame_set(f, x0, y0, bearing);'),
     ('the rotation not wrapped into -180..180',
      '''    if (r <= -180.0) r += 360.0;
     if (r >   180.0) r -= 360.0;''',
@@ -40,7 +40,7 @@ MUTATIONS = [
     ('a frame that is off still moves the coordinates',
      'if (!f->on) { *lx = x; *ly = y; return; }',
      '(void)0;',
-     'rv_frame_none zeroes the origin and sets cs/sn to 1/0, so the general '
+     'gty_frame_none zeroes the origin and sets cs/sn to 1/0, so the general '
      'path computes the identity anyway and no input can tell the two apart. '
      'The early return says what is meant and costs a branch; it is the only '
      'thing that would still be right if a frame could ever be turned off '

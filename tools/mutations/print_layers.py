@@ -28,10 +28,10 @@ MUTATIONS = [
      '    ;'),
 
     ('the panel filled from somewhere else, so the two can drift',
-     '    } else if (a->help_kind == RV_HELP_LAYERS) {\n'
+     '    } else if (a->help_kind == GTY_HELP_LAYERS) {\n'
      '        layers_text(a, &raw);',
-     '    } else if (a->help_kind == RV_HELP_LAYERS) {\n'
-     '        rv_buf_printf(&raw, "  Layers\\n\\n");'),
+     '    } else if (a->help_kind == GTY_HELP_LAYERS) {\n'
+     '        gty_buf_printf(&raw, "  Layers\\n\\n");'),
 
     ('the stack listed bottom first, so the list does not read as it draws',
      '    for (i = a->nds - 1; i >= 0; i--) {',

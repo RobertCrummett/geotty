@@ -39,7 +39,7 @@ typedef struct {
 } sxent;
 
 typedef struct {
-    rv_gfx  base;
+    gty_gfx  base;
 
     uint8_t pal[MAXCOL][3];     /* palette, already in sixel's 0..100 units */
     int     npal;
@@ -77,7 +77,7 @@ static int build_palette(sixel *s, const uint8_t *rgb, int w, int h)
 
     if (n == 0) return -1;
     if (n > s->idx_cap) {
-        s->idx = rv_xrealloc(s->idx, n);
+        s->idx = gty_xrealloc(s->idx, n);
         s->idx_cap = n;
     }
 
@@ -142,7 +142,7 @@ static int build_palette(sixel *s, const uint8_t *rgb, int w, int h)
 }
 
 /* A color's row is built into a scratch line and appended in one go.  Going
-   through rv_buf per character, and through printf per run, dominated the
+   through gty_buf per character, and through printf per run, dominated the
    encode time when this was measured. */
 static char *put_uint(char *p, unsigned v)
 {
@@ -173,25 +173,25 @@ static void grow_scratch(sixel *s, int w)
     size_t need = (size_t)w * 6;
 
     if (need > s->ent_cap) {
-        s->ent    = rv_xrealloc(s->ent, need * sizeof *s->ent);
-        s->sorted = rv_xrealloc(s->sorted, need * sizeof *s->sorted);
+        s->ent    = gty_xrealloc(s->ent, need * sizeof *s->ent);
+        s->sorted = gty_xrealloc(s->sorted, need * sizeof *s->sorted);
         s->ent_cap = need;
     }
     /* Worst case for a row: every column emitted singly, plus the run
        markers, plus the leading '$' and '#nnn'. */
     if ((size_t)(2 * w + 64) > s->line_cap) {
         s->line_cap = (size_t)(2 * w + 64);
-        s->line = rv_xrealloc(s->line, s->line_cap);
+        s->line = gty_xrealloc(s->line, s->line_cap);
     }
 }
 
-static void sixel_viewport(rv_gfx *g, int cols, int rows, int *w, int *h)
+static void sixel_viewport(gty_gfx *g, int cols, int rows, int *w, int *h)
 {
     *w = cols * (g->cell_w > 0 ? g->cell_w : 1);
     *h = rows * (g->cell_h > 0 ? g->cell_h : 1);
 }
 
-static void sixel_draw(rv_gfx *g, rv_buf *out, const uint8_t *rgb, int w, int h)
+static void sixel_draw(gty_gfx *g, gty_buf *out, const uint8_t *rgb, int w, int h)
 {
     sixel *s = (sixel *)g;
     int bands;
@@ -204,12 +204,12 @@ static void sixel_draw(rv_gfx *g, rv_buf *out, const uint8_t *rgb, int w, int h)
        every pixel here is written, so nothing shows through.  The raster
        attributes give square pixels and the exact size, which saves the
        terminal from guessing. */
-    rv_buf_reserve(out, (size_t)w * (size_t)bands + (size_t)s->npal * 24 + 128);
-    rv_gfx_show_cursor(out);
-    rv_buf_printf(out, "\x1bP0;1;0q\"1;1;%d;%d", w, h);
+    gty_buf_reserve(out, (size_t)w * (size_t)bands + (size_t)s->npal * 24 + 128);
+    gty_gfx_show_cursor(out);
+    gty_buf_printf(out, "\x1bP0;1;0q\"1;1;%d;%d", w, h);
 
     for (int i = 0; i < s->npal; i++)
-        rv_buf_printf(out, "#%d;2;%d;%d;%d", i,
+        gty_buf_printf(out, "#%d;2;%d;%d;%d", i,
                       s->pal[i][0], s->pal[i][1], s->pal[i][2]);
 
     for (int b = 0; b < bands; b++) {
@@ -300,23 +300,23 @@ static void sixel_draw(rv_gfx *g, rv_buf *out, const uint8_t *rgb, int w, int h)
                 prev = e[i].x;
             }
             p = put_run(p, run, cur);
-            rv_buf_append(out, s->line, (size_t)(p - s->line));
+            gty_buf_append(out, s->line, (size_t)(p - s->line));
         }
 
-        if (b + 1 < bands) rv_buf_puts(out, "-");
+        if (b + 1 < bands) gty_buf_puts(out, "-");
     }
 
-    rv_buf_puts(out, "\x1b\\");
-    rv_gfx_hide_cursor(out);
+    gty_buf_puts(out, "\x1b\\");
+    gty_gfx_hide_cursor(out);
 }
 
-static void sixel_clear(rv_gfx *g, rv_buf *out)
+static void sixel_clear(gty_gfx *g, gty_buf *out)
 {
-    RV_UNUSED(g);
-    rv_buf_puts(out, "\x1b[0m\x1b[2J");
+    GTY_UNUSED(g);
+    gty_buf_puts(out, "\x1b[0m\x1b[2J");
 }
 
-static void sixel_destroy(rv_gfx *g)
+static void sixel_destroy(gty_gfx *g)
 {
     sixel *s = (sixel *)g;
     free(s->idx);
@@ -326,9 +326,9 @@ static void sixel_destroy(rv_gfx *g)
     free(s);
 }
 
-rv_gfx *rv_gfx_sixel_create(void)
+gty_gfx *gty_gfx_sixel_create(void)
 {
-    sixel *s = rv_xcalloc(1, sizeof *s);
+    sixel *s = gty_xcalloc(1, sizeof *s);
     s->base.name = "sixel";
     s->base.viewport = sixel_viewport;
     s->base.draw = sixel_draw;

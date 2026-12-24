@@ -6,28 +6,28 @@
  * text backends are the fallback when pixel graphics are unavailable, and
  * double as a way to tell whether a display problem is ours or the protocol.
  */
-#ifndef RV_GFX_H
-#define RV_GFX_H
+#ifndef GTY_GFX_H
+#define GTY_GFX_H
 
 #include <stdint.h>
 
 #include "util/util.h"
 
-typedef struct rv_gfx rv_gfx;
+typedef struct gty_gfx gty_gfx;
 
-struct rv_gfx {
+struct gty_gfx {
     const char *name;
 
     /* Framebuffer size, in pixels, that fills cols x rows character cells. */
-    void (*viewport)(rv_gfx *g, int cols, int rows, int *w, int *h);
+    void (*viewport)(gty_gfx *g, int cols, int rows, int *w, int *h);
 
     /* Appends the sequence that draws the image at the cursor position. */
-    void (*draw)(rv_gfx *g, rv_buf *out, const uint8_t *rgb, int w, int h);
+    void (*draw)(gty_gfx *g, gty_buf *out, const uint8_t *rgb, int w, int h);
 
     /* Removes anything the backend is still showing. */
-    void (*clear)(rv_gfx *g, rv_buf *out);
+    void (*clear)(gty_gfx *g, gty_buf *out);
 
-    void (*destroy)(rv_gfx *g);
+    void (*destroy)(gty_gfx *g);
 
     int cell_w, cell_h;   /* pixels per cell; the app keeps these current */
 
@@ -49,11 +49,11 @@ struct rv_gfx {
     int scales_to_cells;
 };
 
-rv_gfx *rv_gfx_sixel_create(void);
-rv_gfx *rv_gfx_iterm_create(void);
-rv_gfx *rv_gfx_ansi_create(void);
-rv_gfx *rv_gfx_quadrant_create(void);
-rv_gfx *rv_gfx_sextant_create(void);
+gty_gfx *gty_gfx_sixel_create(void);
+gty_gfx *gty_gfx_iterm_create(void);
+gty_gfx *gty_gfx_ansi_create(void);
+gty_gfx *gty_gfx_quadrant_create(void);
+gty_gfx *gty_gfx_sextant_create(void);
 
 /* An image has to be emitted with the cursor visible.  Measured, not assumed:
    the identical byte sequence draws when the cursor is shown and is silently
@@ -66,15 +66,15 @@ rv_gfx *rv_gfx_sextant_create(void);
    in which no terminal here would draw it, which is why Kitty, Sixel and
    iTerm2 all appeared to be unsupported while each one worked perfectly when
    tested on its own. */
-void rv_gfx_show_cursor(rv_buf *out);
-void rv_gfx_hide_cursor(rv_buf *out);
+void gty_gfx_show_cursor(gty_buf *out);
+void gty_gfx_hide_cursor(gty_buf *out);
 
 /* name may be "iterm", "ansi", and so on, or NULL for the default. */
-rv_gfx *rv_gfx_create(const char *name);
+gty_gfx *gty_gfx_create(const char *name);
 
-/* Every name rv_gfx_create accepts, most detailed first, so that an error
+/* Every name gty_gfx_create accepts, most detailed first, so that an error
    message and a backend-cycling key cannot fall out of step with the factory
    the way three separate copies of the list were doing. */
-const char *const *rv_gfx_names(int *n);
+const char *const *gty_gfx_names(int *n);
 
-#endif /* RV_GFX_H */
+#endif /* GTY_GFX_H */

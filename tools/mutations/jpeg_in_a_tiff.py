@@ -7,21 +7,21 @@ a transparency mask sits between the image and its overviews.
 SOURCE = 'src/data/geotiff.c'
 MUTATIONS = [
     ('the tables in the tag not handed to the decoder',
-     '            int rc = rv_jpeg_decode(l->jtab, l->njtab, packed, (size_t)n,',
-     '            int rc = rv_jpeg_decode(NULL, 0, packed, (size_t)n,'),
+     '            int rc = gty_jpeg_decode(l->jtab, l->njtab, packed, (size_t)n,',
+     '            int rc = gty_jpeg_decode(NULL, 0, packed, (size_t)n,'),
 
     ('luma and color differences shown as red, green and blue',
-     '            if (l->ycc) rv_jpeg_ycc_to_rgb(out, (size_t)l->bw * (size_t)rows);',
-     '            if (0) rv_jpeg_ycc_to_rgb(out, (size_t)l->bw * (size_t)rows);'),
+     '            if (l->ycc) gty_jpeg_ycc_to_rgb(out, (size_t)l->bw * (size_t)rows);',
+     '            if (0) gty_jpeg_ycc_to_rgb(out, (size_t)l->bw * (size_t)rows);'),
 
     ('a block that will not decode handed back as it stands',
      '''            if (rc != 0) {
-                rv_log("geotiff: block %lld is not a JPEG this reads, or is "
+                gty_log("geotiff: block %lld is not a JPEG this reads, or is "
                        "damaged -- reported as nodata", (long long)idx);
                 return -1;
             }''',
      '''            if (rc != 0) {
-                rv_log("geotiff: block %lld is not a JPEG this reads, or is "
+                gty_log("geotiff: block %lld is not a JPEG this reads, or is "
                        "damaged -- reported as nodata", (long long)idx);
             }'''),
 
@@ -31,7 +31,7 @@ MUTATIONS = [
      '        if (0) continue;'),
 
     ('a JPEG of floats opened and drawn as nothing',
-     '        if (l->bits != 8 || l->fmt != RV_TIFF_FMT_UINT) {',
+     '        if (l->bits != 8 || l->fmt != GTY_TIFF_FMT_UINT) {',
      '        if (0) {'),
 
     ('a compression with a name refused by its number alone',

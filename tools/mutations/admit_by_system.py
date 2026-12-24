@@ -1,14 +1,14 @@
 """buffer.c -- the wiring that asks the file rather than the label.
 
-rv_proj_same is one half and one_system_two_spellings.py mutates it; this is
+gty_proj_same is one half and one_system_two_spellings.py mutates it; this is
 the other half, and it is where the first attempt at the fix went wrong.
 
 Two sources, because files say it two ways.  A reader that parsed real
 parameters -- GeoTIFF keys, a .prj's WKT, the binary doubles of a Geosoft
-.gi -- leaves an rv_proj in the raster.  A file that only names a system
+.gi -- leaves an gty_proj in the raster.  A file that only names a system
 leaves a string, and a string naming an EPSG code can still be resolved.
-Neither covers both: the raster's own projection misses .rvr, which names
-its system and parses nothing, and rv_proj_from_crs misses the shapefile
+Neither covers both: the raster's own projection misses .gty, which names
+its system and parses nothing, and gty_proj_from_crs misses the shapefile
 this was written for, whose ESRI name it can make no projection of.  The
 first version asked only the string and refused the very two files it was
 written for.
@@ -40,7 +40,7 @@ MUTATIONS = [
      '    ;',
      'Nothing in the suite reaches the difference.  The two sources agree '
      'for every file that has an EPSG code -- a GeoTIFF with GeoKey 3072 '
-     'gets has_proj set *by* rv_proj_from_crs, so removing the first source '
+     'gets has_proj set *by* gty_proj_from_crs, so removing the first source '
      'changes nothing there -- and they part only for a file whose label '
      'cannot be parsed while its parameters can: an ESRI .prj name, a '
      'Geosoft .gi, a GeoTIFF that spells its projection out with no code '
@@ -55,7 +55,7 @@ MUTATIONS = [
      'and is named here so that it does so visibly.'),
 
     ('the string never resolved, so a file that only names a code is refused',
-     '    return rv_proj_from_crs(out, r->crs) == 0 && out->kind != RV_PROJ_NONE;',
+     '    return gty_proj_from_crs(out, r->crs) == 0 && out->kind != GTY_PROJ_NONE;',
      '    return 0;'),
 
     ('everything admitted, so one buffer holds two grounds',

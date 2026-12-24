@@ -53,29 +53,29 @@ static const anchor A_COOLWARM[] = {
    the maps in the order anybody who has used this program already knows, and
    the new ones follow. */
 static const cmap_def DEFS[] = {
-    {"gray",     A_GRAY,     RV_COUNT(A_GRAY),     NULL},
-    {"viridis",  A_VIRIDIS,  RV_COUNT(A_VIRIDIS),  NULL},
-    {"magma",    A_MAGMA,    RV_COUNT(A_MAGMA),    NULL},
-    {"turbo",    A_TURBO,    RV_COUNT(A_TURBO),    NULL},
-    {"coolwarm", A_COOLWARM, RV_COUNT(A_COOLWARM), NULL},
-    {"cet-l1",   NULL, 0, RV_CET_L1},
-    {"cet-l4",   NULL, 0, RV_CET_L4},
-    {"cet-r2",   NULL, 0, RV_CET_R2},
-    {"cet-d1a",  NULL, 0, RV_CET_D1A},
+    {"gray",     A_GRAY,     GTY_COUNT(A_GRAY),     NULL},
+    {"viridis",  A_VIRIDIS,  GTY_COUNT(A_VIRIDIS),  NULL},
+    {"magma",    A_MAGMA,    GTY_COUNT(A_MAGMA),    NULL},
+    {"turbo",    A_TURBO,    GTY_COUNT(A_TURBO),    NULL},
+    {"coolwarm", A_COOLWARM, GTY_COUNT(A_COOLWARM), NULL},
+    {"cet-l1",   NULL, 0, GTY_CET_L1},
+    {"cet-l4",   NULL, 0, GTY_CET_L4},
+    {"cet-r2",   NULL, 0, GTY_CET_R2},
+    {"cet-d1a",  NULL, 0, GTY_CET_D1A},
 };
 
 /* The ternary basis, kept out of the list above.  See colormap.h. */
 static const cmap_def TERNARY[] = {
-    {"cet-l13", NULL, 0, RV_CET_L13},
-    {"cet-l14", NULL, 0, RV_CET_L14},
-    {"cet-l15", NULL, 0, RV_CET_L15},
+    {"cet-l13", NULL, 0, GTY_CET_L13},
+    {"cet-l14", NULL, 0, GTY_CET_L14},
+    {"cet-l15", NULL, 0, GTY_CET_L15},
 };
 
-#define NMAPS RV_COUNT(DEFS)
-#define NTERN RV_COUNT(TERNARY)
+#define NMAPS GTY_COUNT(DEFS)
+#define NTERN GTY_COUNT(TERNARY)
 
-static rv_colormap g_maps[NMAPS];
-static rv_colormap g_tern[NTERN];
+static gty_colormap g_maps[NMAPS];
+static gty_colormap g_tern[NTERN];
 static int         g_built;
 
 static uint8_t lerp8(uint8_t a, uint8_t b, double f)
@@ -84,7 +84,7 @@ static uint8_t lerp8(uint8_t a, uint8_t b, double f)
     return (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v + 0.5);
 }
 
-static void build(rv_colormap *out, const cmap_def *def)
+static void build(gty_colormap *out, const cmap_def *def)
 {
     int i, seg = 0;
 
@@ -93,8 +93,8 @@ static void build(rv_colormap *out, const cmap_def *def)
         memcpy(out->rgb, def->table, sizeof out->rgb);
         return;
     }
-    for (i = 0; i < RV_CMAP_SIZE; i++) {
-        double t = (double)i / (RV_CMAP_SIZE - 1);
+    for (i = 0; i < GTY_CMAP_SIZE; i++) {
+        double t = (double)i / (GTY_CMAP_SIZE - 1);
         double span, f;
         const anchor *lo, *hi;
 
@@ -120,9 +120,9 @@ static void ensure_built(void)
     g_built = 1;
 }
 
-int rv_colormap_count(void) { return NMAPS; }
+int gty_colormap_count(void) { return NMAPS; }
 
-const rv_colormap *rv_colormap_at(int index)
+const gty_colormap *gty_colormap_at(int index)
 {
     ensure_built();
     index %= NMAPS;
@@ -130,7 +130,7 @@ const rv_colormap *rv_colormap_at(int index)
     return &g_maps[index];
 }
 
-const rv_colormap *rv_colormap_by_name(const char *name)
+const gty_colormap *gty_colormap_by_name(const char *name)
 {
     int i;
     ensure_built();
@@ -140,7 +140,7 @@ const rv_colormap *rv_colormap_by_name(const char *name)
     return NULL;
 }
 
-int rv_colormap_index(const rv_colormap *cm)
+int gty_colormap_index(const gty_colormap *cm)
 {
     int i;
     ensure_built();
@@ -149,7 +149,7 @@ int rv_colormap_index(const rv_colormap *cm)
     return 0;
 }
 
-const rv_colormap *rv_colormap_ternary(int channel)
+const gty_colormap *gty_colormap_ternary(int channel)
 {
     ensure_built();
     if (channel < 0) channel = 0;

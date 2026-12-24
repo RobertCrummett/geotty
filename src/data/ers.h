@@ -10,8 +10,8 @@
  * *separate file*: `survey.ers` describes `survey`.  Half of what this reader
  * has to be good at is saying so when only one of the two arrived.
  */
-#ifndef RV_ERS_H
-#define RV_ERS_H
+#ifndef GTY_ERS_H
+#define GTY_ERS_H
 
 #include <stddef.h>
 
@@ -24,11 +24,11 @@
  * file -- a saved ER Mapper processing algorithm -- which is not a raster and
  * is worth telling apart from one, because the two share a name, an extension
  * and an opening line. */
-int rv_ers_looks_like(const void *head, size_t n, int *is_algorithm);
+int gty_ers_looks_like(const void *head, size_t n, int *is_algorithm);
 
 /* Opens an ERS header and the data file it describes.  On failure returns
    NULL and writes a message to err. */
-rv_raster *rv_ers_open(const char *path, char *err, int errsz);
+gty_raster *gty_ers_open(const char *path, char *err, int errsz);
 
 /* The header a raw data file belongs to, if one is sitting beside it:
    `survey` -> `survey.ers`.  Returns 0 and fills `out` when that file exists
@@ -38,6 +38,6 @@ rv_raster *rv_ers_open(const char *path, char *err, int errsz);
    file has the whole dataset and one wrong argument, and telling them which
    name to use is the entire difference between a dead end and a working
    command. */
-int rv_ers_header_beside(const char *datapath, char *out, int outsz);
+int gty_ers_header_beside(const char *datapath, char *out, int outsz);
 
-#endif /* RV_ERS_H */
+#endif /* GTY_ERS_H */

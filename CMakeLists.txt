@@ -1,15 +1,15 @@
-# rv -- a terminal-native scientific raster viewer.
+# geotty -- a terminal-native scientific raster viewer.
 #
 # One static library holds every layer; the executables are thin entry points.
 # Windows is the only supported platform for now, and the platform layer is
 # the only place that changes when that stops being true.
 
 cmake_minimum_required(VERSION 3.20)
-project(rv C)
+project(geotty C)
 
 if(NOT WIN32)
     message(FATAL_ERROR
-        "rv currently targets Windows only. "
+        "geotty currently targets Windows only. "
         "Add a platform/<os> implementation before configuring elsewhere.")
 endif()
 
@@ -28,12 +28,12 @@ endif()
 # and the machine is this one.  An executable put on a PATH and forgotten
 # about is the other case -- it meets machines without the Visual C++
 # redistributable, and a missing VCRUNTIME140.dll is a dialog box rather than
-# a message from rv.  /MT copies what it needs into the image instead.
+# a message from geotty.  /MT copies what it needs into the image instead.
 #
 # Off by default so the build everybody runs while working is the build the
 # checks measure.  `build.ps1 -Standalone` turns it on.
-option(RV_STATIC_CRT "Link the C runtime statically (MSVC /MT)" OFF)
-if(RV_STATIC_CRT)
+option(GTY_STATIC_CRT "Link the C runtime statically (MSVC /MT)" OFF)
+if(GTY_STATIC_CRT)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
@@ -43,7 +43,7 @@ foreach(cfg "" _DEBUG _RELEASE _RELWITHDEBINFO _MINSIZEREL)
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY${cfg} "${CMAKE_BINARY_DIR}")
 endforeach()
 
-add_library(rv_core STATIC
+add_library(gty_core STATIC
     src/util/util.c
     src/util/deflate.c
     src/util/inflate.c
@@ -64,7 +64,7 @@ add_library(rv_core STATIC
     src/data/gdb.c
     src/data/grd.c
     src/data/geotiff.c
-    src/data/rvr.c
+    src/data/native.c
     src/data/tiff.c
     src/data/tilecache.c
     src/render/cet.c
@@ -88,10 +88,10 @@ add_library(rv_core STATIC
     src/platform/windows/plat_win.c
 )
 
-target_include_directories(rv_core PUBLIC src)
-target_compile_definitions(rv_core PUBLIC _WIN32_WINNT=0x0A00)
+target_include_directories(gty_core PUBLIC src)
+target_compile_definitions(gty_core PUBLIC _WIN32_WINNT=0x0A00)
 
-option(RV_ASAN "Build with the address sanitizer" OFF)
+option(GTY_ASAN "Build with the address sanitizer" OFF)
 
 if(MSVC)
     # /W4 with the two warnings that only fire on deliberate choices: unused
@@ -109,20 +109,20 @@ if(MSVC)
     #
     # It belongs on the first build rather than the second because the first
     # is the one anybody runs while working.
-    target_compile_options(rv_core PUBLIC
+    target_compile_options(gty_core PUBLIC
         /W4 /wd4100 /wd4996 /we4013 /utf-8 /permissive-)
-    target_compile_definitions(rv_core PUBLIC _CRT_SECURE_NO_WARNINGS)
+    target_compile_definitions(gty_core PUBLIC _CRT_SECURE_NO_WARNINGS)
     # shell32 is for CommandLineToArgvW, which recovers the real (UTF-16)
     # command line the C runtime has already mangled into the code page.
-    target_link_libraries(rv_core PUBLIC shell32)
-    if(RV_ASAN)
-        target_compile_options(rv_core PUBLIC /fsanitize=address /Zi)
-        target_link_options(rv_core PUBLIC /INCREMENTAL:NO)
+    target_link_libraries(gty_core PUBLIC shell32)
+    if(GTY_ASAN)
+        target_compile_options(gty_core PUBLIC /fsanitize=address /Zi)
+        target_link_options(gty_core PUBLIC /INCREMENTAL:NO)
     endif()
 else()
     # -Wno-missing-field-initializers for the same reason as
     # -Wno-unused-parameter above it: it fires only on a deliberate choice.
-    # rv_help_topic ends in `hidden`, and help.h says of it that it is
+    # gty_help_topic ends in `hidden`, and help.h says of it that it is
     # "omitted from every ordinary topic, which C zero-fills, so adding one
     # costs nothing anywhere else".  Twenty-nine of the thirty topics take
     # that offer, so the warning fired twenty-nine times and buried the
@@ -130,20 +130,20 @@ else()
     # guard that could not fail, and an `else` that did not cover the line
     # indented under it.  A warning nobody can read past is a warning
     # nobody reads.
-    target_compile_options(rv_core PUBLIC
+    target_compile_options(gty_core PUBLIC
         -Wall -Wextra -Wshadow -Wvla
         -Wno-unused-parameter -Wno-missing-field-initializers)
-    target_link_libraries(rv_core PUBLIC m)
-    if(RV_ASAN)
-        target_compile_options(rv_core PUBLIC -fsanitize=address,undefined)
-        target_link_options(rv_core PUBLIC -fsanitize=address,undefined)
+    target_link_libraries(gty_core PUBLIC m)
+    if(GTY_ASAN)
+        target_compile_options(gty_core PUBLIC -fsanitize=address,undefined)
+        target_link_options(gty_core PUBLIC -fsanitize=address,undefined)
     endif()
 endif()
 
-# rv: the viewer.  mkraster/rvbench: development tools.
-add_executable(rv       src/main.c)
+# geotty: the viewer.  mkraster/gtybench: development tools.
+add_executable(geotty       src/main.c)
 add_executable(mkraster tools/mkraster.c)
-add_executable(rvbench  tools/rvbench.c)
+add_executable(gtybench  tools/gtybench.c)
 add_executable(termcheck tools/termcheck.c)
 add_executable(passthru  tools/passthru.c)
 # Raises a console control event in another process, so the viewer's interrupt
@@ -167,8 +167,8 @@ add_executable(tests
     tests/test_stress.c
 )
 
-foreach(target rv mkraster rvbench termcheck passthru tests)
-    target_link_libraries(${target} PRIVATE rv_core)
+foreach(target geotty mkraster gtybench termcheck passthru tests)
+    target_link_libraries(${target} PRIVATE gty_core)
 endforeach()
 
 enable_testing()

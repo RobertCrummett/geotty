@@ -2,5 +2,5 @@
 # same bytes reach both cl.exe and gcc regardless of platform settings.
 * text=auto eol=lf
 
-*.rvr binary
+*.gty binary
 *.ppm binary

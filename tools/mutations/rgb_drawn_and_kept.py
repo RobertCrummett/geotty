@@ -7,12 +7,12 @@ different picture, and nothing about it looks like an error.
 SOURCE = 'src/app/session.c'
 MUTATIONS = [
     ('an rgb picture saved as a ternary one',
-     '''        rv_buf_printf(out, a->ternary == RV_COMPOSE_RGB ? "rgb on\\n"
+     '''        gty_buf_printf(out, a->ternary == GTY_COMPOSE_RGB ? "rgb on\\n"
                                                         : "ternary on\\n");''',
-     '''        rv_buf_printf(out, "ternary on\\n");'''),
+     '''        gty_buf_printf(out, "ternary on\\n");'''),
 
     ('a ternary picture saved as an rgb one',
-     '''        rv_buf_printf(out, a->ternary == RV_COMPOSE_RGB ? "rgb on\\n"
+     '''        gty_buf_printf(out, a->ternary == GTY_COMPOSE_RGB ? "rgb on\\n"
                                                         : "ternary on\\n");''',
-     '''        rv_buf_printf(out, "rgb on\\n");'''),
+     '''        gty_buf_printf(out, "rgb on\\n");'''),
 ]

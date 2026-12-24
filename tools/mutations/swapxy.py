@@ -22,11 +22,11 @@ MUTATIONS = [
     ('the arrays swapped and the raster face left describing the old extent',
      '''    t = v->x; v->x = v->y; v->y = t;
     v->swapped = !v->swapped;
-    rv_vector_finish(v);
+    gty_vector_finish(v);
     shape_raster(r, v);''',
      '''    t = v->x; v->x = v->y; v->y = t;
     v->swapped = !v->swapped;
-    rv_vector_finish(v);'''),
+    gty_vector_finish(v);'''),
 
     ('the extent transposed but the points left as they were',
      '''    t = v->x; v->x = v->y; v->y = t;
@@ -35,11 +35,11 @@ MUTATIONS = [
 
     ('the swap not recorded, so a session brings the survey back on its side',
      '''    v->swapped = !v->swapped;
-    rv_vector_finish(v);''',
-     '''    rv_vector_finish(v);'''),
+    gty_vector_finish(v);''',
+     '''    gty_vector_finish(v);'''),
 
     ('the derived quantities not recomputed from the swapped points',
-     '''    rv_vector_finish(v);
+     '''    gty_vector_finish(v);
     shape_raster(r, v);''',
      '''    shape_raster(r, v);'''),
 ]

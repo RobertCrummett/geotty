@@ -18,8 +18,8 @@
  * scale is `scale * par`, which is what keeps a raster pixel square on the
  * glass rather than square in the framebuffer.  1.0 for real pixel graphics.
  */
-#ifndef RV_VIEW_H
-#define RV_VIEW_H
+#ifndef GTY_VIEW_H
+#define GTY_VIEW_H
 
 #include <stdint.h>
 
@@ -28,43 +28,43 @@ typedef struct {
     double scale;    /* raster pixels per screen pixel, in x    */
     double par;      /* screen pixel height / width, physically */
     int    w, h;     /* viewport size, screen pixels            */
-} rv_view;
+} gty_view;
 
-void rv_view_init(rv_view *v, int w, int h);
+void gty_view_init(gty_view *v, int w, int h);
 
 /* Raster pixels per screen pixel down the y axis: scale * par. */
-double rv_view_scale_y(const rv_view *v);
+double gty_view_scale_y(const gty_view *v);
 
 /* Sets the pixel aspect, ignoring values that are not positive and finite.
    The scale follows, so the region on screen stays on screen: a taller pixel
    covers more world per row, and leaving the scale alone would quietly shrink
    what the view frames. */
-void rv_view_set_par(rv_view *v, double par);
+void gty_view_set_par(gty_view *v, double par);
 
 /* Screen <-> raster mapping. */
-void rv_view_to_raster(const rv_view *v, double sx, double sy,
+void gty_view_to_raster(const gty_view *v, double sx, double sy,
                        double *rx, double *ry);
-void rv_view_to_screen(const rv_view *v, double rx, double ry,
+void gty_view_to_screen(const gty_view *v, double rx, double ry,
                        double *sx, double *sy);
 
 /* Frames an arbitrary rectangle of raster space: the scale that just contains
    it, centered, with a little margin.  What zooming to a selected region is. */
-void rv_view_frame(rv_view *v, double x0, double y0, double x1, double y1);
+void gty_view_frame(gty_view *v, double x0, double y0, double x1, double y1);
 
 /* Frames the whole raster with a little margin. */
-void rv_view_fit(rv_view *v, int64_t rw, int64_t rh);
+void gty_view_fit(gty_view *v, int64_t rw, int64_t rh);
 
 /* Changes the viewport size, keeping the center and the scale: a bigger window
    shows more of the dataset at the same magnification, which is what a window
    getting bigger should do, and what nothing else does to the view behind the
    user's back. */
-void rv_view_resize(rv_view *v, int w, int h);
+void gty_view_resize(gty_view *v, int w, int h);
 
 /* The other thing a change of viewport size can mean: keep the center and
    keep what is framed, and let the magnification follow.  The same ground,
    drawn into fewer or more screen pixels.
  *
- * rv_view_resize is for the window changing size -- more window, more
+ * gty_view_resize is for the window changing size -- more window, more
  * dataset, same magnification.  This is for the framebuffer changing
  * resolution underneath a window that has not moved: the picture is to cover
  * the same cells and show the same ground, in coarser pixels.  Halving both
@@ -76,9 +76,9 @@ void rv_view_resize(rv_view *v, int w, int h);
  * height moves by the difference, which at these sizes is a fraction of a
  * row.  Nothing here is the view the user is told about: the caller renders
  * from a copy and keeps the original. */
-void rv_view_resample(rv_view *v, int w, int h);
+void gty_view_resample(gty_view *v, int w, int h);
 
-/* True when the view is exactly what rv_view_fit would produce for a raster of
+/* True when the view is exactly what gty_view_fit would produce for a raster of
    this size -- that is, when the user is looking at the whole dataset rather
    than at a part of it.  Derived rather than remembered, so no command has to
    know to clear a flag, and so it cannot go stale.
@@ -88,9 +88,9 @@ void rv_view_resample(rv_view *v, int w, int h);
    should keep its magnification.  It is also what repairs the first fit, which
    is always made against a provisional viewport -- the terminal has not yet
    said how big a character cell is when the program starts. */
-int rv_view_is_fit(const rv_view *v, int64_t rw, int64_t rh);
+int gty_view_is_fit(const gty_view *v, int64_t rw, int64_t rh);
 
-/* True when the *scale* is the one rv_view_fit would choose, wherever the
+/* True when the *scale* is the one gty_view_fit would choose, wherever the
    view happens to be centered.
 
    This is the question a resize should ask, and asking the stricter one cost
@@ -104,7 +104,7 @@ int rv_view_is_fit(const rv_view *v, int64_t rw, int64_t rh);
    Keeping the magnification is right for a view zoomed into a feature.  It is
    wrong for a view showing the whole dataset that has merely been nudged, and
    what makes it wrong is the scale, not the center. */
-int rv_view_is_fit_scale(const rv_view *v, int64_t rw, int64_t rh);
+int gty_view_is_fit_scale(const gty_view *v, int64_t rw, int64_t rh);
 
 /* Multiplies `scale` by `factor` (>1 zooms out) keeping the raster point
    currently under (sx, sy) fixed on screen.
@@ -113,25 +113,25 @@ int rv_view_is_fit_scale(const rv_view *v, int64_t rw, int64_t rh);
    caller that clamped afterward got a center computed for a scale the view
    did not end up with, and the anchor slid by that difference every time.
    See the note on the definition. */
-void rv_view_zoom_at(rv_view *v, double factor, double sx, double sy,
+void gty_view_zoom_at(gty_view *v, double factor, double sx, double sy,
                      int64_t rw, int64_t rh);
 
 /* Pans by a screen-pixel delta. */
-void rv_view_pan_screen(rv_view *v, double dx, double dy);
+void gty_view_pan_screen(gty_view *v, double dx, double dy);
 
 /* Keeps the center within one viewport of the dataset so the user cannot get
    lost in empty space. */
-void rv_view_clamp(rv_view *v, int64_t rw, int64_t rh);
+void gty_view_clamp(gty_view *v, int64_t rw, int64_t rh);
 
 /* Clamps `scale` to a sane range for a raster of this size. */
-void rv_view_clamp_scale(rv_view *v, int64_t rw, int64_t rh);
+void gty_view_clamp_scale(gty_view *v, int64_t rw, int64_t rh);
 
 /* Overview level to sample from: the largest level whose 2^L decimation is
    still no coarser than the current scale.  Result is in [0, nlevels-1]. */
-int rv_view_level(const rv_view *v, int nlevels);
+int gty_view_level(const gty_view *v, int nlevels);
 
 /* Raster-space rectangle covered by the viewport (half-open, unclamped). */
-void rv_view_bounds(const rv_view *v, double *x0, double *y0,
+void gty_view_bounds(const gty_view *v, double *x0, double *y0,
                     double *x1, double *y1);
 
-#endif /* RV_VIEW_H */
+#endif /* GTY_VIEW_H */

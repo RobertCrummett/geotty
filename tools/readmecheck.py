@@ -40,13 +40,13 @@ would want a parse of both; the manual is the place a reader is sent for the
 complete list, and `:h keys` is checked.
 
 So read the program.  The names, the abbreviations and the options come out
-of `rv --help commands` and `rv --help options`, which is the text the manual
+of `geotty --help commands` and `geotty --help options`, which is the text the manual
 prints from the same table the viewer resolves against; the backends come out
 of the `--gfx` line of the same output.  No list is kept here -- a list beside
 the README would go stale in exactly the way the README did.
 
     python tools/readmecheck.py
-    python tools/readmecheck.py --rv build-gcc/rv.exe
+    python tools/readmecheck.py --geotty build-gcc/geotty.exe
 """
 
 import os
@@ -60,15 +60,15 @@ import sys
 CMD = re.compile(r":([a-z][a-z0-9]*)(?:\[([a-z0-9]+)\])?")
 
 
-def run(rv, *args):
+def run(geotty, *args):
     # Absolute, because CreateProcess does not search for a relative path
-    # written with forward slashes -- `--rv dist/rv.exe` is a path a shell
+    # written with forward slashes -- `--geotty dist/geotty.exe` is a path a shell
     # accepts and this did not, which reads as a missing build.
-    p = subprocess.run([os.path.abspath(rv)] + list(args),
+    p = subprocess.run([os.path.abspath(geotty)] + list(args),
                        capture_output=True)
     if p.returncode != 0:
         sys.stderr.write("readmecheck: %s %s exited %d\n"
-                         % (rv, " ".join(args), p.returncode))
+                         % (geotty, " ".join(args), p.returncode))
         sys.exit(2)
     return p.stdout.decode("utf-8", "replace")
 
@@ -177,12 +177,12 @@ def check_backends(readme, backends, bad):
 
 
 def main(argv):
-    rv = os.path.join("build", "rv.exe")
-    if "--rv" in argv:
-        rv = argv[argv.index("--rv") + 1]
-    if not os.path.exists(rv):
-        sys.stderr.write("readmecheck: no %s -- build first, or pass --rv\n"
-                         % rv)
+    geotty = os.path.join("build", "geotty.exe")
+    if "--geotty" in argv:
+        geotty = argv[argv.index("--geotty") + 1]
+    if not os.path.exists(geotty):
+        sys.stderr.write("readmecheck: no %s -- build first, or pass --geotty\n"
+                         % geotty)
         return 2
 
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -193,8 +193,8 @@ def main(argv):
                             errors="replace").read()
                        for f in ("README.md", os.path.join("docs", "GUIDE.md")))
 
-    cmds = spellings(run(rv, "--help", "commands"))
-    opts_text = run(rv, "--help", "options")
+    cmds = spellings(run(geotty, "--help", "commands"))
+    opts_text = run(geotty, "--help", "options")
     opts = set(re.findall(r"^ {6}(--[a-z][a-z0-9-]*)", opts_text, re.M))
 
     # The backends off the program's own --gfx line, rather than off a list
@@ -213,7 +213,7 @@ def main(argv):
     if len(cmds) < 40 or len(opts) < 15 or len(backends) < 4:
         print("readmecheck: read %d commands, %d options, %d backends from "
               "%s -- a broken parse, not a small program"
-              % (len(cmds), len(opts), len(backends), rv))
+              % (len(cmds), len(opts), len(backends), geotty))
         return 2
 
     bad = []

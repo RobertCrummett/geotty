@@ -18,9 +18,9 @@
         size_t   cap = sizeof name##_OUT;                                     \
         uint8_t *buf = malloc(cap ? cap : 1);                                 \
         int64_t  n = zlib_wrapped                                             \
-                         ? rv_inflate_zlib(name##_IN, sizeof name##_IN,       \
+                         ? gty_inflate_zlib(name##_IN, sizeof name##_IN,       \
                                            buf, cap)                          \
-                         : rv_inflate(name##_IN, sizeof name##_IN, buf, cap, NULL); \
+                         : gty_inflate(name##_IN, sizeof name##_IN, buf, cap, NULL); \
         CHECK(n == (int64_t)cap);                                             \
         if (n == (int64_t)cap)                                                \
             CHECK(memcmp(buf, name##_OUT, cap) == 0);                         \
@@ -50,32 +50,32 @@ static void test_inflate_refuses_nonsense(void)
     {
         size_t k;
         for (k = 1; k < n; k += 7) {
-            int64_t r = rv_inflate_zlib(Z_TEXT_IN, k, buf, sizeof buf);
+            int64_t r = gty_inflate_zlib(Z_TEXT_IN, k, buf, sizeof buf);
             CHECK(r < 0 || r == (int64_t)sizeof Z_TEXT_OUT);
         }
     }
 
     /* A destination too small is an error, not an overrun.  If this ever
        fails, the sanitizer build says so loudly rather than subtly. */
-    CHECK(rv_inflate_zlib(Z_TEXT_IN, n, buf, 16) < 0);
-    CHECK(rv_inflate_zlib(Z_RUNS_IN, sizeof Z_RUNS_IN, buf, 100) < 0);
+    CHECK(gty_inflate_zlib(Z_TEXT_IN, n, buf, 16) < 0);
+    CHECK(gty_inflate_zlib(Z_RUNS_IN, sizeof Z_RUNS_IN, buf, 100) < 0);
 
     /* A corrupt zlib header. */
     copy = malloc(n);
     memcpy(copy, Z_TEXT_IN, n);
     copy[0] = 0x78 ^ 0x0f;                 /* compression method not 8 */
-    CHECK(rv_inflate_zlib(copy, n, buf, sizeof buf) < 0);
+    CHECK(gty_inflate_zlib(copy, n, buf, sizeof buf) < 0);
     memcpy(copy, Z_TEXT_IN, n);
     copy[1] ^= 0x01;                       /* header check fails       */
-    CHECK(rv_inflate_zlib(copy, n, buf, sizeof buf) < 0);
+    CHECK(gty_inflate_zlib(copy, n, buf, sizeof buf) < 0);
     memcpy(copy, Z_TEXT_IN, n);
     copy[1] |= 0x20;                       /* claims a dictionary      */
-    CHECK(rv_inflate_zlib(copy, n, buf, sizeof buf) < 0);
+    CHECK(gty_inflate_zlib(copy, n, buf, sizeof buf) < 0);
 
     /* A corrupt Adler-32: the data decodes, and is still wrong. */
     memcpy(copy, Z_TEXT_IN, n);
     copy[n - 1] ^= 0xff;
-    CHECK(rv_inflate_zlib(copy, n, buf, sizeof buf) < 0);
+    CHECK(gty_inflate_zlib(copy, n, buf, sizeof buf) < 0);
 
     /* Damage in the middle of the compressed data.  Some of these decode to
        something -- a bit flip can be a legal stream -- but none may run off
@@ -85,21 +85,21 @@ static void test_inflate_refuses_nonsense(void)
         for (k = 8; k < n - 4; k++) {
             memcpy(copy, Z_TEXT_IN, n);
             copy[k] ^= 0x55;
-            (void)rv_inflate_zlib(copy, n, buf, sizeof buf);
+            (void)gty_inflate_zlib(copy, n, buf, sizeof buf);
         }
     }
     free(copy);
 
     /* Empty and near-empty input. */
-    CHECK(rv_inflate_zlib(Z_TEXT_IN, 0, buf, sizeof buf) < 0);
-    CHECK(rv_inflate(Z_TEXT_IN, 0, buf, sizeof buf, NULL) < 0);
-    CHECK(rv_inflate_zlib(Z_TEXT_IN, 5, buf, sizeof buf) < 0);
+    CHECK(gty_inflate_zlib(Z_TEXT_IN, 0, buf, sizeof buf) < 0);
+    CHECK(gty_inflate(Z_TEXT_IN, 0, buf, sizeof buf, NULL) < 0);
+    CHECK(gty_inflate_zlib(Z_TEXT_IN, 5, buf, sizeof buf) < 0);
 
     /* A reserved block type, in an otherwise valid first byte: final block,
        type 3. */
     {
         static const uint8_t bad[] = { 0x07, 0x00, 0x00, 0x00 };
-        CHECK(rv_inflate(bad, sizeof bad, buf, sizeof buf, NULL) < 0);
+        CHECK(gty_inflate(bad, sizeof bad, buf, sizeof buf, NULL) < 0);
     }
 }
 
@@ -148,7 +148,7 @@ static size_t stored_zlib(uint8_t *out, const uint8_t *data, size_t n,
         done += take;
     } while (done < n);
 
-    ad = rv_adler32(data, n);
+    ad = gty_adler32(data, n);
     out[at++] = (uint8_t)(ad >> 24);
     out[at++] = (uint8_t)(ad >> 16);
     out[at++] = (uint8_t)(ad >> 8);
@@ -178,14 +178,14 @@ static void test_inflate_refuses_bad_stored_blocks(void)
        in is one block long, which is why nothing noticed. */
     CHECK(DATA > BLK * 2);
     n = stored_zlib(z, data, DATA, BLK);
-    CHECK(rv_inflate_zlib(z, n, out, sizeof out) == (int64_t)DATA);
+    CHECK(gty_inflate_zlib(z, n, out, sizeof out) == (int64_t)DATA);
     CHECK(memcmp(out, data, DATA) == 0);
 
     /* The length and its complement must agree.  It is the only integrity a
        stored block has. */
     n = stored_zlib(z, data, DATA, BLK);
     z[5] ^= 0xff;                                    /* NLEN, low byte */
-    CHECK(rv_inflate_zlib(z, n, out, sizeof out) < 0);
+    CHECK(gty_inflate_zlib(z, n, out, sizeof out) < 0);
 
     /* A length that runs off the end of the input -- and only the input.
        Getting this one to measure anything took three tries and both of the
@@ -206,55 +206,55 @@ static void test_inflate_refuses_bad_stored_blocks(void)
         tight[3] = 0x90; tight[4] = 0x01;            /* LEN  = 400     */
         tight[5] = 0x6f; tight[6] = 0xfe;            /* NLEN agrees    */
         CHECK(400 < (int)sizeof out && 400 > (int)n);
-        CHECK(rv_inflate_zlib(tight, n, out, sizeof out) < 0);
+        CHECK(gty_inflate_zlib(tight, n, out, sizeof out) < 0);
         free(tight);
     }
 
     /* And one that would run off the end of the destination. */
     n = stored_zlib(z, data, DATA, BLK);
-    CHECK(rv_inflate_zlib(z, n, out, 10) < 0);
+    CHECK(gty_inflate_zlib(z, n, out, 10) < 0);
 
     /* The checksum has to be inside the buffer.  Two bytes short of it is a
        truncated stream, not four bytes to be read from past the end. */
     n = stored_zlib(z, data, DATA, BLK);
-    CHECK(rv_inflate_zlib(z, n - 2, out, sizeof out) < 0);
+    CHECK(gty_inflate_zlib(z, n - 2, out, sizeof out) < 0);
 
     /* A compression method that is not deflate, with header bytes that still
        agree, so this is the only reason to refuse it. */
     n = stored_zlib(z, data, DATA, BLK);
     zlib_header(z, 0x77, 0);
-    CHECK(rv_inflate_zlib(z, n, out, sizeof out) < 0);
+    CHECK(gty_inflate_zlib(z, n, out, sizeof out) < 0);
 
     /* A window larger than 32K, likewise. */
     n = stored_zlib(z, data, DATA, BLK);
     zlib_header(z, 0x88, 0);
-    CHECK(rv_inflate_zlib(z, n, out, sizeof out) < 0);
+    CHECK(gty_inflate_zlib(z, n, out, sizeof out) < 0);
 
     /* And a preset dictionary, which we do not have and cannot get. */
     n = stored_zlib(z, data, DATA, BLK);
     zlib_header(z, 0x78, 1);
-    CHECK(rv_inflate_zlib(z, n, out, sizeof out) < 0);
+    CHECK(gty_inflate_zlib(z, n, out, sizeof out) < 0);
 
     /* The header the helper builds really is acceptable, or every check
        above passes because the header was wrong rather than the thing it
        names. */
     n = stored_zlib(z, data, DATA, BLK);
-    CHECK(rv_inflate_zlib(z, n, out, sizeof out) == (int64_t)DATA);
+    CHECK(gty_inflate_zlib(z, n, out, sizeof out) == (int64_t)DATA);
 }
 
 static void test_adler32(void)
 {
     /* The value zlib documents for the empty string, and one computed from
        the definition for a short one. */
-    CHECK(rv_adler32("", 0) == 1u);
-    CHECK(rv_adler32("a", 1) == 0x00620062u);
-    CHECK(rv_adler32("abc", 3) == 0x024d0127u);
-    CHECK(rv_adler32("Wikipedia", 9) == 0x11E60398u);
+    CHECK(gty_adler32("", 0) == 1u);
+    CHECK(gty_adler32("a", 1) == 0x00620062u);
+    CHECK(gty_adler32("abc", 3) == 0x024d0127u);
+    CHECK(gty_adler32("Wikipedia", 9) == 0x11E60398u);
 }
 
-void rv_tests_inflate(void)
+void gty_tests_inflate(void)
 {
-    rv_test_group("inflate");
+    gty_test_group("inflate");
     test_inflate_streams();
     test_inflate_refuses_nonsense();
     test_inflate_refuses_bad_stored_blocks();

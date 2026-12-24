@@ -25,15 +25,15 @@
    reaches its own least, so :b is bar because bar says 1 and band says 3 --
    precedence by the more used command, not refusal.  Every single letter
    that begins any command resolves to something. */
-static const rv_cmd_doc CMDS[] = {
+static const gty_cmd_doc CMDS[] = {
 {"help",  1, "[TOPIC]",     "the manual: a topic, or what mentions a word",
                             ":h motion"},
 {"quit",  1, "[!]",         "leave; ! discards an unwritten session",
                             ":q"},
 {"write", 1, "[FILE]",      "the session; FILE.png, the picture",
-                            ":w day2.rv"},
+                            ":w day2.geotty"},
 {"wq",    2, "[FILE]",      "write the session and leave  (:h session)",
-                            ":wq day2.rv"},
+                            ":wq day2.geotty"},
 {"info",  1, "",            "everything the file says about itself",
                             ":i"},
 {"next",  1, "",            "show the next open dataset",             ":n"},
@@ -44,7 +44,7 @@ static const rv_cmd_doc CMDS[] = {
                             ":o survey2.tif"},
 {"close", 2, "",            "close the one being shown",              ":cl"},
 {"edit",  1, "FILE",        "a new buffer from a file -- vim's :e",
-                            ":e day2.rv"},
+                            ":e day2.geotty"},
 {"buffer", 2, "N|NAME|next|prev|#", "switch buffer -- B flips  (:h buffers)",
                             ":bu2"},
 {"ls",    2, "",            "the buffer list",                        ":ls"},
@@ -115,7 +115,7 @@ static const rv_cmd_doc CMDS[] = {
 {"line",  2, "[on|off|X0 Y0 X1 Y1]", "the selection line -- V  (:h region)",
                             ":li on"},
 {"log",   1, "[FILE]",      "where diagnostics go, or start writing them",
-                            ":log rv.log"},
+                            ":log geotty.log"},
 {"mode",  2, "[NAME]",      "what the keys mean; r, L, v and V enter them",
                             ":mode look"},
 {"syntax", 2, "[KIND]",    "survey kind: radiometric, magnetic, gravity",
@@ -175,7 +175,7 @@ static const rv_cmd_doc CMDS[] = {
  * arriving as Ctrl-F and Ctrl-N and g as gg.  If a key is added, add its
  * row; nothing else will notice.
  */
-static const rv_key_doc KEYS[] = {
+static const gty_key_doc KEYS[] = {
 {"h j k l",     "pan one step; the arrow keys do the same"},
 {"5j  12l",     "a count repeats a motion"},
 {".",           "repeat the last action; a count on the . wins"},
@@ -220,7 +220,7 @@ static const rv_key_doc KEYS[] = {
 
 /* Ordered as the options topic lists them, so a reader comparing the two is
    comparing like with like. */
-static const rv_opt_doc OPTS[] = {
+static const gty_opt_doc OPTS[] = {
     { "--band",    1 },
     { "--cmap",    1 },
     { "--syntax",  1 },
@@ -245,7 +245,7 @@ static const rv_opt_doc OPTS[] = {
     { "--version", 0 },
 };
 
-const rv_opt_doc *rv_option_table(int *n)
+const gty_opt_doc *gty_option_table(int *n)
 {
     *n = (int)(sizeof OPTS / sizeof OPTS[0]);
     return OPTS;
@@ -253,9 +253,9 @@ const rv_opt_doc *rv_option_table(int *n)
 
 /* --------------------------------------------------------------- topics */
 
-static const rv_help_topic TOPICS[] = {
+static const gty_help_topic TOPICS[] = {
 {"intro", 3, "What this is",
-"rv shows spatial data in a terminal -- grids, and the points and lines\n"
+"geotty shows spatial data in a terminal -- grids, and the points and lines\n"
 "of a survey before anybody gridded it -- and tries to make looking at\n"
 "it fast and quiet.  It is keyboard-first: the mouse works, but nothing\n"
 "needs it.\n"
@@ -280,11 +280,11 @@ static const rv_help_topic TOPICS[] = {
 "A lesson to do rather than to read.  Open any grid or survey of your own\n"
 "and keep this beside it:\n"
 "\n"
-"    rv survey.tif\n"
+"    geotty survey.tif\n"
 "\n"
-"Nothing here can change the file, because nothing in rv can  (:h limits).\n"
-"Each step says what to press and what you should see; the topic named at\n"
-"the end of a step is where to go when you do not see it.\n"
+"Nothing here can change the file, because nothing in geotty can  (:h\n"
+"limits).  Each step says what to press and what you should see; the\n"
+"topic named at the end of a step is where to go when you do not see it.\n"
 "\n"
 "  1  Moving\n"
 "\n"
@@ -364,7 +364,7 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "  7  More than one\n"
 "\n"
-"    rv 2019.tif 2024.tif\n"
+"    geotty 2019.tif 2024.tif\n"
 "\n"
 "    tab         the other dataset, over the same ground at the same scale\n"
 "    w           both at once, split by a line; < and > move the line\n"
@@ -374,10 +374,10 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "  8  Leaving, and finding it again\n"
 "\n"
-"    :w day2.rv  write the arrangement -- paths and settings, no data\n"
+"    :w day2.geotty  write the arrangement -- paths and settings, no data\n"
 "    :q          leave\n"
 "\n"
-"    rv day2.rv\n"
+"    geotty day2.geotty\n"
 "\n"
 "and you are where you were.  The file is plain text, a list of the\n"
 "commands above, so it can be read and edited like any other.\n"
@@ -385,11 +385,11 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "  9  Without the keyboard\n"
 "\n"
-"    rv --render fig.png --cmap magma survey.tif\n"
-"    rv --zoom 1 --print value survey.tif\n"
+"    geotty --render fig.png --cmap magma survey.tif\n"
+"    geotty --zoom 1 --print value survey.tif\n"
 "\n"
 "The first writes the picture you would have seen; the second answers a\n"
-"question and exits.  From there rv is one stage in a pipeline, and the\n"
+"question and exits.  From there geotty is one stage in a pipeline, and the\n"
 "other stages are whatever programs you already use.  (:h shell)\n"
 "\n"
 "That is all of it.  :h lists the topics -- j to a row and Enter opens\n"
@@ -483,7 +483,9 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "Actions that are waiting for a second keystroke are not repeatable: `m`,\n"
 "a quote, `g` and `:` all expect something to follow, and replaying half of\n"
-"an intention is not a useful thing for a program to do.\n"},
+"an intention is not a useful thing for a program to do.\n"
+"\n"
+"See also  :h motion  :h keys\n"},
 
 {"marks", 3, "Marks and jumps",
 "m followed by any key sets a mark there.  A quote followed by the same key\n"
@@ -560,7 +562,7 @@ static const rv_help_topic TOPICS[] = {
 "the background field, and the anomaly is the part you cannot see -- and\n"
 "equalizing spends the colors where the readings are:\n"
 "\n"
-"    rv --cmd \"auto 1 99 | spread equal\" survey.rvr\n"
+"    geotty --cmd \"auto 1 99 | spread equal\" survey.gty\n"
 "\n"
 "Logarithmic suits counts, where the structure is near the bottom and a\n"
 "linear ramp spends most of its colors on a handful of hot pixels.  Three\n"
@@ -665,9 +667,9 @@ static const rv_help_topic TOPICS[] = {
 "    Y               copy this whole line whatever the column\n"
 "    q               clear the selection, then close the panel\n"
 "\n"
-"The copy goes to the system clipboard, and rv says how much went.  Lines\n"
-"are the ones on the screen: text that wrapped is copied wrapped, because\n"
-"a copy of what you read should be what you read.\n"
+"The copy goes to the system clipboard, and geotty says how much went.\n"
+"Lines are the ones on the screen: text that wrapped is copied wrapped,\n"
+"because a copy of what you read should be what you read.\n"
 "\n"
 "Enter is how the manual is walked rather than read from the top.  A\n"
 "topic ends by naming its neighbors, and in the list :h opens -- or\n"
@@ -748,7 +750,7 @@ static const rv_help_topic TOPICS[] = {
 "    :crs file       read them in the file's own units\n"
 "    :i              everything the file says about itself\n"
 "\n"
-"  What rv does with it\n"
+"  What geotty does with it\n"
 "\n"
 "Three things: it names the system, it turns a position on screen into\n"
 "degrees, and it reads degrees back for :goto.  That is all.\n"
@@ -794,14 +796,14 @@ static const rv_help_topic TOPICS[] = {
 "and again in degrees, and if the degrees are not where the survey was\n"
 "flown then the label is wrong however confident it looks.\n"
 "\n"
-"    rv --print info survey.tif\n"
+"    geotty --print info survey.tif\n"
 "\n"
 "Where each format keeps its answer: GeoTIFF in its GeoKeys or a WKT\n"
 "citation; ER Mapper in the plain-text .ers header, where SUTM07 means\n"
 "UTM zone 7 south; Geosoft .grd in the .gi file beside it; a shapefile\n"
 "in the .prj beside it; and delimited text nowhere at all, ever.\n"
 "\n"
-"When rv cannot place it, these are more articulate:\n"
+"When geotty cannot place it, these are more articulate:\n"
 "\n"
 "    gdalsrsinfo -o wkt2 survey.tif    the system, spelled out\n"
 "    listgeo survey.tif                raw GeoTIFF keys, nothing inferred\n"
@@ -854,7 +856,7 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "Most grids run east and north.  The South African Lo belts run west and\n"
 "south, and a southing there is a positive number several million meters\n"
-"large.  rv honors what the file says.\n"
+"large.  geotty honors what the file says.\n"
 "\n"
 "  Grid north is not true north\n"
 "\n"
@@ -887,9 +889,9 @@ static const rv_help_topic TOPICS[] = {
 "See also  :h projections  :h limits  :h inspect  :h formats\n"},
 
 {"projections", 1, "Projections and grid families",
-"Which projections rv computes, which grid families a survey arrives in,\n"
-"and where each of them will catch you out.  How to tell a system from\n"
-"its label is :h crs; the long version of all of it is docs/CRS.md.\n"
+"Which projections geotty computes, which grid families a survey arrives\n"
+"in, and where each of them will catch you out.  How to tell a system\n"
+"from its label is :h crs; the long version of all of it is docs/CRS.md.\n"
 "\n"
 "651 systems are known by EPSG code, whole zone families included.  A\n"
 "code is not the only way in: a file that spells its projection out is\n"
@@ -1019,7 +1021,7 @@ static const rv_help_topic TOPICS[] = {
 {"datasets", 3, "Several datasets at once",
 "Name more than one file on the command line and they all open together.\n"
 "\n"
-"    rv 2019.tif 2024.tif\n"
+"    geotty 2019.tif 2024.tif\n"
 "\n"
 "    :o[pen] FILE    open another one and show it\n"
 "    :cl[ose]        close the one being shown\n"
@@ -1118,16 +1120,17 @@ static const rv_help_topic TOPICS[] = {
 "refused -- what was on screen stays, and the message says so.  The next\n"
 "change to the file is tried again.\n"
 "\n"
-"Deleting it does not take the picture away either: rv says it has gone and\n"
-"carries on with what it had read.  And nothing here stops another program\n"
-"writing, renaming or deleting a file rv has open.  A viewer that held its\n"
-"own data hostage would be worse than one that missed a change.\n"},
+"Deleting it does not take the picture away either: geotty says it has\n"
+"gone and carries on with what it had read.  And nothing here stops\n"
+"another program writing, renaming or deleting a file geotty has open.  A\n"
+"viewer that held its own data hostage would be worse than one that\n"
+"missed a change.\n"},
 
 {"imagery", 2, "Satellite and aerial imagery",
 "A satellite scene arrives as one file to a band, and a picture of the\n"
 "ground is three of them at once.\n"
 "\n"
-"    rv --rgb red.tif green.tif blue.tif\n"
+"    geotty --rgb red.tif green.tif blue.tif\n"
 "    :rgb                on or off\n"
 "\n"
 "The first three datasets are drawn as red, green and blue, in the order\n"
@@ -1139,12 +1142,12 @@ static const rv_help_topic TOPICS[] = {
 "The order is the picture, and any three bands will do.  Near infrared\n"
 "first is the false color that shows vegetation red:\n"
 "\n"
-"    rv --rgb nir.tif red.tif green.tif\n"
+"    geotty --rgb nir.tif red.tif green.tif\n"
 "\n"
 "An aerial photograph, or a scene's ready-made true color, is three\n"
 "bands in one file, and one name is enough:\n"
 "\n"
-"    rv --rgb photo.tif\n"
+"    geotty --rgb photo.tif\n"
 "\n"
 "It is opened three times, a band each  (:h datasets).  Bytes are drawn\n"
 "as they are, 0 to 255, and not stretched: somebody already chose those\n"
@@ -1154,7 +1157,7 @@ static const rv_help_topic TOPICS[] = {
 "  What the numbers are\n"
 "\n"
 "A band is stored as a count.  When the file says how to read it -- the\n"
-"scale and offset GDAL keeps -- rv shows the value, and I says so:\n"
+"scale and offset GDAL keeps -- geotty shows the value, and I says so:\n"
 "\n"
 "    values are stored x 0.0001 - 0.1, as the file says to read them\n"
 "\n"
@@ -1175,7 +1178,7 @@ static const rv_help_topic TOPICS[] = {
 "stored as JPEG, which is how a photograph is usually delivered.  What\n"
 "is not GeoTIFF is one converter away  (:h shell):\n"
 "\n"
-"    gdal_translate -q -of GTiff B04.jp2 /vsistdout/ | rv -\n"
+"    gdal_translate -q -of GTiff B04.jp2 /vsistdout/ | geotty -\n"
 "\n"
 "JPEG 2000, HDF and netCDF all go that way.  Where each product is,\n"
 "what it measured to and what was tried is in docs/IMAGERY.md.\n"
@@ -1188,7 +1191,7 @@ static const rv_help_topic TOPICS[] = {
 "three dominates where.  A ternary image answers it by drawing all three at\n"
 "once, one per color, instead of three pictures side by side.\n"
 "\n"
-"    rv k.rvr th.rvr u.rvr --ternary\n"
+"    geotty k.gty th.gty u.gty --ternary\n"
 "    :ternary            on or off; :ter will do\n"
 "\n"
 "The channels are the first three datasets in the order they were opened.\n"
@@ -1201,7 +1204,7 @@ static const rv_help_topic TOPICS[] = {
 "own band.  A band belongs to its dataset  (:h datasets), so the same file\n"
 "three times is three channels rather than one shown thrice:\n"
 "\n"
-"    rv ternary.tif ternary.tif ternary.tif\n"
+"    geotty ternary.tif ternary.tif ternary.tif\n"
 "    :ds 2 | :band 2      then :ds 3 | :band 3, and :ternary on\n"
 "\n"
 "Three bands that are light rather than counts -- a photograph, a\n"
@@ -1324,8 +1327,8 @@ static const rv_help_topic TOPICS[] = {
 "to the same question.  gdal_grid is what makes a grid from readings\n"
 "(:h limits).\n"
 "\n"
-"    rv --render fig.png --zoom 0.2 --cmd \"contour 10\" survey.rvr\n"
-"    rv --render fig.png --zoom 0.2 --cmd \"contour index 5\" survey.rvr\n"
+"    geotty --render fig.png --zoom 0.2 --cmd \"contour 10\" survey.gty\n"
+"    geotty --render fig.png --zoom 0.2 --cmd \"contour index 5\" survey.gty\n"
 "\n"},
 
 {"grid",  2, "A coordinate grid",
@@ -1386,8 +1389,8 @@ static const rv_help_topic TOPICS[] = {
 "Labels stop being drawn well before that, once they would be closer\n"
 "together than the digits are wide.\n"
 "\n"
-"    rv --render fig.png --cmd \"grid 20000\" survey.rvr\n"
-"    rv --render fig.png --cmd \"frame bearing 30 | grid 10000\" survey.rvr\n"
+"    geotty --render fig.png --cmd \"grid 20000\" survey.gty\n"
+"    geotty --render fig.png --cmd \"frame bearing 30 | grid 10000\" survey.gty\n"
 "\n"},
 
 {"hillshade", 3, "Shaded relief",
@@ -1404,7 +1407,7 @@ static const rv_help_topic TOPICS[] = {
 "                    in degrees clockwise from north\n"
 "    :hil alt 30     how high it is above the horizon\n"
 "    :hil z 2        vertical exaggeration; :hil z auto measures one\n"
-"    rv --hillshade survey.rvr\n"
+"    geotty --hillshade survey.gty\n"
 "\n"
 "  Lit color, or the light alone\n"
 "\n"
@@ -1428,7 +1431,8 @@ static const rv_help_topic TOPICS[] = {
 "slope.  For counts per second against meters there is no such number --\n"
 "relief is a metaphor here -- so unless you name one it is measured: the\n"
 "value that puts the steepest tenth of what is on screen at 45 degrees.\n"
-"The status line shows it, with a star when rv chose it rather than you.\n"
+"The status line shows it, with a star when geotty chose it rather than\n"
+"you.\n"
 "\n"
 "    shade 315/45 z229* per meter\n"
 "\n"
@@ -1559,7 +1563,7 @@ static const rv_help_topic TOPICS[] = {
 "    :syntax magnetic        a signed residual field -- TMI, RTP\n"
 "    :syntax gravity         a signed anomaly\n"
 "\n"
-"    rv --syntax magnetic rtp.tif\n"
+"    geotty --syntax magnetic rtp.tif\n"
 "\n"
 "It was :mode until it was pointed out that it is not one, and the topic\n"
 "said so itself in its first line for as long as it was called that.  :mode\n"
@@ -1681,14 +1685,14 @@ static const rv_help_topic TOPICS[] = {
 "the usual way in.\n"
 "\n"
 "    :region 1e9 1e9 2e9 2e9\n"
-"    region is off survey.rvr, which covers 500000..704800,\n"
+"    region is off survey.gty, which covers 500000..704800,\n"
 "    6795200..7000000\n"
 "\n"
 "Both readouts are the status line, so a program can have them without\n"
 "a terminal: set the selection up with --keys and ask for it.\n"
 "\n"
-"    rv --keys v10j20l --print status survey.rvr    a box\n"
-"    rv --keys V20l10j --print status survey.rvr    a line\n"},
+"    geotty --keys v10j20l --print status survey.gty    a box\n"
+"    geotty --keys V20l10j --print status survey.gty    a line\n"},
 
 {"language", 2, "Keys and commands are one thing",
 "Everything has two spellings.  A key, for the hands; a command, which says\n"
@@ -1729,15 +1733,15 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "From outside, --keys is the same thing, and --cmd is the : line:\n"
 "\n"
-"    rv --keys 10jv8l6ja --render fig.png survey.tif\n"
-"    rv --cmd \"pan down 10\" --cmd \"auto 5 95\" --render fig.png survey.tif\n"
+"    geotty --keys 10jv8l6ja --render fig.png survey.tif\n"
+"    geotty --cmd \"pan down 10\" --cmd \"auto 5 95\" --render fig.png survey.tif\n"
 "\n"
 "Both are repeatable and run in the order given, before the first frame.\n"
 "\n"
 "--print is the answering half: it writes what the viewer would have shown\n"
 "as words rather than as a picture.\n"
 "\n"
-"    rv --print status --zoom 1 --cmd \"goto 27.5S 147.5E\" survey.tif\n"
+"    geotty --print status --zoom 1 --cmd \"goto 27.5S 147.5E\" survey.tif\n"
 "\n"
 "So a program driving this one can set the view up, ask what is there, and\n"
 "look at the picture -- act, ask and see, none of which needs a terminal.\n"
@@ -1817,7 +1821,7 @@ static const rv_help_topic TOPICS[] = {
 "surfaces, the same rule as ternary -- and reordering clears the undo\n"
 "stacks, since their snapshots pair settings with positions.\n"
 "\n"
-"    rv --render fig.png --cmd \"layers on\" k.rvr th.rvr u.rvr\n"},
+"    geotty --render fig.png --cmd \"layers on\" k.gty th.gty u.gty\n"},
 
 {"buffers", 1, "Buffers: several sessions at once",
 "A buffer is a session alive: one arrangement of datasets, view,\n"
@@ -1834,7 +1838,7 @@ static const rv_help_topic TOPICS[] = {
 "                    how many datasets.  % is this one, # the\n"
 "                    alternate, + has an unwritten session\n"
 "    :bd             close this buffer; :bd! discards its session\n"
-"    rv a.rv b.rv    several sessions from the command line\n"
+"    geotty a.geotty b.geotty    several sessions from the command line\n"
 "\n"
 "Datasets and buffers answer different questions.  Datasets share one\n"
 "buffer when they share one ground -- tab flips between surveys of the\n"
@@ -1853,7 +1857,7 @@ static const rv_help_topic TOPICS[] = {
 "once one has been written, and until then the dataset's, because a list\n"
 "whose every row reads the same tells you nothing:\n"
 "\n"
-"    1    survey.rvr +1        EPSG:32755              2 datasets\n"
+"    1    survey.gty +1        EPSG:32755              2 datasets\n"
 "    2    flight.shp           EPSG:32750              1 dataset\n"
 "    3 #  22103_mag_a1.gdb     WGS 84 / UTM zone 11N   1 dataset\n"
 "    4 %+ africa.xyz           EPSG:4326               1 dataset\n"
@@ -1865,7 +1869,7 @@ static const rv_help_topic TOPICS[] = {
 "a fresh open does.  :q asks about every buffer's unwritten session,\n"
 "not just this one's  (:h session).\n"
 "\n"
-"A new buffer starts as rv starts, not as the buffer you left.  The\n"
+"A new buffer starts as geotty starts, not as the buffer you left.  The\n"
 "colormap, the spread, the stretch, the overlays, the marks and the\n"
 "frame are all back to their defaults, and so is anything --cmap,\n"
 "--syntax or --zoom asked for: a fresh arrangement has no colors in\n"
@@ -1881,36 +1885,36 @@ static const rv_help_topic TOPICS[] = {
 "paths, the view, the colors, the overlays, the marks -- and none of the\n"
 "data itself.  Writing one never touches a dataset.\n"
 "\n"
-"    :w day2.rv          write the session; the name sticks\n"
+"    :w day2.geotty      write the session; the name sticks\n"
 "    :w                  write it again, to the same name\n"
 "    :wq                 write and leave\n"
 "    :q                  leave -- but asks first if the session has\n"
 "                        changed since it was written\n"
 "    :q!                 leave and discard the unwritten session\n"
-"    rv day2.rv          reopen it, exactly where you were\n"
+"    geotty day2.geotty  reopen it, exactly where you were\n"
 "\n"
 "The file is plain text, and every line of it is a command from this\n"
 "manual -- open, cmap, range, goto -- replayed in order when the file is\n"
 "opened.  So a session can be read, edited, or written from scratch by\n"
 "hand, and there is nothing in it this manual does not already document:\n"
 "\n"
-"    # rv session\n"
-"    open survey.rvr\n"
+"    # geotty session\n"
+"    open survey.gty\n"
 "    cmap magma\n"
 "    range 12.5 88.25\n"
 "    zoom 2\n"
 "    goto 602400 6897600\n"
 "\n"
 "A session is recognized by that first line, not by its name, like\n"
-"everything else rv opens.  Paths are written as they were opened, so a\n"
+"everything else geotty opens.  Paths are written as they were opened, so a\n"
 "session written over relative paths reopens from the same directory.\n"
-"Edit it while rv has it open and rv follows  (:h live).\n"
+"Edit it while geotty has it open and geotty follows  (:h live).\n"
 "\n"
 "It names its own files, so it is opened alone; its lines run before\n"
 "any --cmd, which is how to override one:\n"
 "\n"
-"    rv --render fig.png day2.rv\n"
-"    rv --cmd \"cmap viridis\" day2.rv\n"
+"    geotty --render fig.png day2.geotty\n"
+"    geotty --cmd \"cmap viridis\" day2.geotty\n"
 "\n"
 ":q guards exactly what :w preserves, in every buffer -- several\n"
 "sessions can be alive at once, and :e opens another  (:h buffers).\n"
@@ -1954,10 +1958,10 @@ static const rv_help_topic TOPICS[] = {
 "always does.\n"},
 
 {"live", 3, "Beside an editor: following what changes",
-"rv watches what it has open.  Change it from another window and the\n"
-"picture follows within a second, so one tab can hold rv and the next an\n"
-"editor, a script or GDAL.  rv still writes nothing to a dataset; it\n"
-"looks again when somebody else has.\n"
+"geotty watches what it has open.  Change it from another window and the\n"
+"picture follows within a second, so one tab can hold geotty and the next\n"
+"an editor, a script or GDAL.  geotty still writes nothing to a dataset;\n"
+"it looks again when somebody else has.\n"
 "\n"
 "  A dataset\n"
 "\n"
@@ -1976,21 +1980,21 @@ static const rv_help_topic TOPICS[] = {
 "arrange layers from outside is to edit it.  Write one with :w, or by\n"
 "hand, and open it in both places:\n"
 "\n"
-"    # rv session\n"
+"    # geotty session\n"
 "    open mag.grd\n"
 "    cmap cet-r2\n"
 "    open flight_lines.shp\n"
 "    layers on\n"
 "\n"
-"Each time you write it rv replays it.  You stay where you were looking,\n"
-"unless what changed was the place.  A line rv will not run is named on\n"
-"the status line, the reason is in :messages, and nothing on screen\n"
-"moves.\n"
+"Each time you write it geotty replays it.  You stay where you were\n"
+"looking, unless what changed was the place.  A line geotty will not run\n"
+"is named on the status line, the reason is in :messages, and nothing on\n"
+"screen moves.\n"
 "\n"
 "A shell can do the same, one line at a time -- cmd, Git Bash or\n"
 "PowerShell 7, since Windows PowerShell 5 appends in UTF-16:\n"
 "\n"
-"    echo open gravity.grd >> day.rv\n"
+"    echo open gravity.grd >> day.geotty\n"
 "\n"
 "The file wins.  Colors you changed here and did not :w are replaced by\n"
 "what it says, and the message tells you that happened.  Marks and :undo\n"
@@ -2019,7 +2023,7 @@ static const rv_help_topic TOPICS[] = {
 "    :h mot<Tab>            gives :h motion\n"
 "    :spread eq<Tab>        gives :spread equal\n"
 "\n"
-"An argument is completed where its words are a list rv can name: the\n"
+"An argument is completed where its words are a list geotty can name: the\n"
 "colormaps, the help topics, the spreads, the graphics backends, the\n"
 "modes, the survey kinds, the two words :crs takes, and the datasets,\n"
 "buffers and bands that are open.  A file for :e, :open, :w, :wq and\n"
@@ -2044,7 +2048,7 @@ static const rv_help_topic TOPICS[] = {
 "    :<Up>                with nothing typed, gives :bar on\n"
 "\n"
 "Editing the recalled line starts the search again from what is now on it.\n"
-"The history is this run's only: it is not one of the four things rv\n"
+"The history is this run's only: it is not one of the four things geotty\n"
 "writes  (:h limits).\n"
 "\n"
 "A setting that is on or off takes vim's forms.  Bare turns it on,\n"
@@ -2081,7 +2085,7 @@ static const rv_help_topic TOPICS[] = {
 "table, so an abbreviation never changes meaning when a command lands.\n"},
 
 {"options", 1, "Command-line options",
-"    rv [options] FILE...\n"
+"    geotty [options] FILE...\n"
 "\n"
 "Several files open together; tab moves between them.  A file is opened by\n"
 "what is inside it rather than by what it is called, and - is standard\n"
@@ -2143,10 +2147,10 @@ static const rv_help_topic TOPICS[] = {
 "rather than into the framebuffer the PNG is made from, so --render and\n"
 ":w FILE.png both leave them out.\n"
 "\n"
-"    rv --render survey.png --size 1600x1000 --cmap magma survey.tif\n"
-"    rv --render detail.png --goto 27.5S,147.5E --zoom 1 survey.tif\n"
-"    rv --render compare.png --swipe 2019.tif 2024.tif\n"
-"    rv --render fig.png --cmd \"range 0 250\" --cmd \"bar on\" survey.tif\n"
+"    geotty --render survey.png --size 1600x1000 --cmap magma survey.tif\n"
+"    geotty --render detail.png --goto 27.5S,147.5E --zoom 1 survey.tif\n"
+"    geotty --render compare.png --swipe 2019.tif 2024.tif\n"
+"    geotty --render fig.png --cmd \"range 0 250\" --cmd \"bar on\" survey.tif\n"
 "\n"
 "The same command line writes the same bytes, whatever --workers is set\n"
 "to, so two runs can be compared to see whether anything has changed.\n"
@@ -2156,10 +2160,10 @@ static const rv_help_topic TOPICS[] = {
 "--print asks a question instead of giving an instruction, and writes the\n"
 "answer as text, so a program driving this one can look as well as act:\n"
 "\n"
-"    rv --print value --zoom 1 --cmd \"goto 27.5S 147.5E\" survey.tif\n"
+"    geotty --print value --zoom 1 --cmd \"goto 27.5S 147.5E\" survey.tif\n"
 "    47.5837326\n"
 "\n"
-"    rv --keys v10j20l --print status survey.rvr\n"
+"    geotty --keys v10j20l --print status survey.gty\n"
 "    -- REGION --  2048x1024  min 6.3683  mean 42.559  max 73.054\n"
 "    n=8192  102.4 x 51.2 km   a z o v\n"
 "\n"
@@ -2169,7 +2173,7 @@ static const rv_help_topic TOPICS[] = {
 "line names when a text backend is chosen, and a program that set the\n"
 "backend on the command line never saw that message:\n"
 "\n"
-"    rv --cell 10x20 --gfx sextant --print evenzoom survey.rvr\n"
+"    geotty --cell 10x20 --gfx sextant --print evenzoom survey.gty\n"
 "    4\n"
 "\n"
 "So 8:1 is as clean as 4:1.  The answer depends on the shape of a\n"
@@ -2199,16 +2203,16 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "  The manual itself\n"
 "\n"
-"    rv --help              the index\n"
-"    rv --help motion       one topic\n"
-"    rv --help all          every topic, end to end\n"
-"    rv --help agent        the whole of the above, for a program\n"
+"    geotty --help          the index\n"
+"    geotty --help motion   one topic\n"
+"    geotty --help all      every topic, end to end\n"
+"    geotty --help agent    the whole of the above, for a program\n"
 "\n"
 "It prints to standard output, colored for a terminal and plain for a\n"
 "pipe  (:h terminal).\n"},
 
 {"shell", 2, "Other programs: pipes, Vim, GDAL and PROJ",
-"rv does one thing, which is show spatial data, and leaves everything\n"
+"geotty does one thing, which is show spatial data, and leaves everything\n"
 "else to the programs that already do it well.  What it owes them is\n"
 "ordinary command-line manners: it reads standard input, it answers on\n"
 "standard output one fact to a line, its exit status means something\n"
@@ -2216,46 +2220,46 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "  In: a file, or a pipe\n"
 "\n"
-"    rv survey.tif\n"
-"    ogr2ogr -f CSV -lco GEOMETRY=AS_XY /vsistdout/ wells.gpkg | rv -\n"
-"    gdal_translate -q -of GTiff model.nc /vsistdout/ | rv -\n"
+"    geotty survey.tif\n"
+"    ogr2ogr -f CSV -lco GEOMETRY=AS_XY /vsistdout/ wells.gpkg | geotty -\n"
+"    gdal_translate -q -of GTiff model.nc /vsistdout/ | geotty -\n"
 "\n"
 "- is standard input.  What arrives is told apart by what is inside it,\n"
-"the same as a file  (:h formats), so a format rv does not read is one\n"
+"the same as a file  (:h formats), so a format geotty does not read is one\n"
 "converter away and no temporary file is left behind.  The keyboard still\n"
 "works: the keys come from the terminal, not from the pipe.\n"
 "\n"
 "A pipe cannot be read backward, so what comes down it is held in\n"
-"memory.  That is the one place rv holds a dataset whole.  Past 1024 MB\n"
+"memory.  That is the one place geotty holds a dataset whole.  Past 1024 MB\n"
 "it is refused, and the remedy is a file, which has no limit.\n"
 "\n"
 "AS_XY writes points.  Lines and polygons have no two columns to put a\n"
-"coordinate in, so those go by way of a shapefile, which rv reads:\n"
+"coordinate in, so those go by way of a shapefile, which geotty reads:\n"
 "\n"
 "    ogr2ogr -f \"ESRI Shapefile\" roads.shp roads.gpkg\n"
 "\n"
 "  Out: one answer to a line\n"
 "\n"
-"    rv --print crs survey.tif          EPSG:32755\n"
-"    rv --print extent survey.tif       xmin ymin xmax ymax\n"
-"    rv --print region day2.rv          the box you drew, the same shape\n"
-"    rv --zoom 1 --print value survey.tif\n"
-"    rv --zoom 1 --print position survey.tif\n"
+"    geotty --print crs survey.tif      EPSG:32755\n"
+"    geotty --print extent survey.tif   xmin ymin xmax ymax\n"
+"    geotty --print region day2.geotty  the box you drew, the same shape\n"
+"    geotty --zoom 1 --print value survey.tif\n"
+"    geotty --zoom 1 --print position survey.tif\n"
 "\n"
 "Each is the argument another program takes, so $( ) is all the glue\n"
 "there is.  Where the readout is, in degrees, by way of PROJ:\n"
 "\n"
-"    rv --zoom 1 --print position survey.tif |\n"
-"        cs2cs $(rv --print crs survey.tif) EPSG:4326\n"
+"    geotty --zoom 1 --print position survey.tif |\n"
+"        cs2cs $(geotty --print crs survey.tif) EPSG:4326\n"
 "\n"
-"Cut out what you selected.  Draw the box with v, :w day2.rv, and GDAL\n"
-"does the cutting -- rv chose the numbers and wrote nothing:\n"
+"Cut out what you selected.  Draw the box with v, :w day2.geotty, and GDAL\n"
+"does the cutting -- geotty chose the numbers and wrote nothing:\n"
 "\n"
-"    gdalwarp -te $(rv --print region day2.rv) survey.tif crop.tif\n"
+"    gdalwarp -te $(geotty --print region day2.geotty) survey.tif crop.tif\n"
 "\n"
 "The readings of another file that fall inside this one:\n"
 "\n"
-"    ogr2ogr -spat $(rv --print extent survey.tif) inside.shp wells.shp\n"
+"    ogr2ogr -spat $(geotty --print extent survey.tif) inside.shp wells.shp\n"
 "\n"
 "crs answers none for a file that records no system, and region answers\n"
 "none where no box is drawn -- words, so that neither can be taken for a\n"
@@ -2266,32 +2270,32 @@ static const rv_help_topic TOPICS[] = {
 "writes the same bytes, so a figure belongs in a makefile like any other\n"
 "build product.\n"
 "\n"
-"    rv --render fig.png --cmap magma --cmd \"auto 2 98\" survey.tif\n"
+"    geotty --render fig.png --cmap magma --cmd \"auto 2 98\" survey.tif\n"
 "\n"
 "  Vim\n"
 "\n"
-"rv is to a raster what Vim is to text, and the two meet at the command\n"
+"geotty is to a raster what Vim is to text, and the two meet at the command\n"
 "line rather than inside each other.  From Vim:\n"
 "\n"
-"    :!rv %                              look at the file being edited\n"
-"    :r !rv --print info survey.tif      what rv says, read into the text\n"
-"    :r !rv --print extent survey.tif    or one line of it\n"
+"    :!geotty %                              look at the file being edited\n"
+"    :r !geotty --print info survey.tif      what geotty says, as text\n"
+"    :r !geotty --print extent survey.tif    or one line of it\n"
 "\n"
-"A session  (:h session)  is a text file of rv commands, so Vim is its\n"
-"editor: :w day2.rv in rv, change a colormap or a path in Vim, and rv\n"
-"day2.rv opens the result.  And the manual is plain text when it is not\n"
-"going to a terminal:\n"
+"A session  (:h session)  is a text file of geotty commands, so Vim is\n"
+"its editor: :w day2.geotty in geotty, change a colormap or a path in\n"
+"Vim, and geotty day2.geotty opens the result.  And the manual is plain\n"
+"text when it is not going to a terminal:\n"
 "\n"
-"    rv --help all | vim -\n"
+"    geotty --help all | vim -\n"
 "\n"
-"Going the other way, y in any rv panel copies what the cursor is on to\n"
+"Going the other way, y in any geotty panel copies what the cursor is on to\n"
 "the system clipboard  (:h inspect), where \"+p in Vim finds it.\n"
 "\n"
 "  Which shell\n"
 "\n"
 "A table of text survives every shell.  A raster is bytes, and Windows\n"
 "PowerShell 5 re-encodes whatever passes between two programs, which\n"
-"ruins it; rv says so when it sees one arrive that way.  PowerShell 7.4\n"
+"ruins it; geotty says so when it sees one arrive that way.  PowerShell 7.4\n"
 "and later, cmd and Git Bash pass bytes through untouched.\n"
 "\n"
 "In Git Bash, /vsistdout/ looks like a path and is rewritten into one.\n"
@@ -2299,9 +2303,9 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "  Naming a command rather than running it\n"
 "\n"
-"rv never starts another program.  Where the answer to a refusal is one,\n"
-"the message spells the command out with your file's name in it, ready to\n"
-"copy  (:h limits).\n"
+"geotty never starts another program.  Where the answer to a refusal is\n"
+"one, the message spells the command out with your file's name in it,\n"
+"ready to copy  (:h limits).\n"
 "\n"
 "See also  :h options  :h session  :h formats  :h limits\n"},
 
@@ -2311,7 +2315,7 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "  Its own format\n"
 "\n"
-".rvr is a dull container with a fixed header, a level table and tiled\n"
+".gty is a dull container with a fixed header, a level table and tiled\n"
 "samples.  It exists so that the viewer could be finished before\n"
 "file-format complexity arrived.  mkraster makes them, including ones far\n"
 "larger than memory.\n"
@@ -2325,7 +2329,7 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "Overviews inside the file, that is.  gdaladdo -ro writes them beside it\n"
 "as FILE.ovr, which is a second TIFF and is not opened -- a delivery\n"
-"often arrives that way.  rv says so when it finds one rather than\n"
+"often arrives that way.  geotty says so when it finds one rather than\n"
 "telling you to run gdaladdo, which on a file that already has a .ovr\n"
 "updates the .ovr and changes nothing here:\n"
 "\n"
@@ -2344,10 +2348,10 @@ static const rv_help_topic TOPICS[] = {
 "name anybody recognizes, it is the other one that gets left behind by a\n"
 "copy.  Both mistakes are named rather than described:\n"
 "\n"
-"    rv: survey.ers: this is only the header -- the samples live in a\n"
+"    geotty: survey.ers: this is only the header -- the samples live in a\n"
 "    separate file, and survey: no such file.  Copy survey alongside it\n"
 "\n"
-"    rv: survey: this is the data half of an ER Mapper pair -- open\n"
+"    geotty: survey: this is the data half of an ER Mapper pair -- open\n"
 "    survey.ers instead, which says what these bytes are\n"
 "\n"
 "The same extension also names an ER Mapper *algorithm*, which is not a\n"
@@ -2393,12 +2397,12 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "A database that cannot be drawn says which kind it is:\n"
 "\n"
-"    rv: survey.gdb: no position channels -- it holds ramp, noise, and\n"
+"    geotty: survey.gdb: no position channels -- it holds ramp, noise, and\n"
 "    none of those is named as x/y by the file or looks like a\n"
 "    coordinate.  A database has to say where its readings were taken\n"
 "    before they can be drawn\n"
 "\n"
-"    rv: line.gdb: X and Y are the only numeric channels, so there is\n"
+"    geotty: line.gdb: X and Y are the only numeric channels, so there is\n"
 "    nothing to draw but the flight path\n"
 "\n"
 "The format is undocumented and none of this came from Geosoft.  It was\n"
@@ -2417,7 +2421,7 @@ static const rv_help_topic TOPICS[] = {
 "one it is and is refused, because none of them has been checked\n"
 "against a file that uses it:\n"
 "\n"
-"    rv: k.grd: samples are 2 bytes of type 1; only 4-byte IEEE\n"
+"    geotty: k.grd: samples are 2 bytes of type 1; only 4-byte IEEE\n"
 "    floats (ES 4, SF 2) have been checked against a real grid\n"
 "\n"
 "There is no magic number to recognize -- the first field is a size,\n"
@@ -2447,7 +2451,7 @@ static const rv_help_topic TOPICS[] = {
 "has to end, compares that with the file, and says how much never\n"
 "arrived:\n"
 "\n"
-"    rv: survey.rvr: truncated -- 4096x4096 float32 in 5 levels needs\n"
+"    geotty: survey.gty: truncated -- 4096x4096 float32 in 5 levels needs\n"
 "    85.3 MB and the file has 40.0 MB, so 45.3 MB never arrived\n"
 "\n"
 "This is worth refusing rather than working around.  The header and the\n"
@@ -2471,8 +2475,8 @@ static const rv_help_topic TOPICS[] = {
 "variants.  Each numeric column of the .dbf is a band, so :band picks the\n"
 "channel and :info names it, exactly as for a multi-band grid.\n"
 "\n"
-"    rv flight.shp                 the lines, colored by the first field\n"
-"    rv --cmd \"band 2\" flight.shp   colored by the second\n"
+"    geotty flight.shp             the lines, colored by the first field\n"
+"    geotty --cmd \"band 2\" flight.shp   colored by the second\n"
 "\n"
 "  Delimited text -- CSV, XYZ, whatever it is called\n"
 "\n"
@@ -2545,8 +2549,8 @@ static const rv_help_topic TOPICS[] = {
 "them.  Nothing is written -- the readings are the ones already in\n"
 "memory, read the other way round.\n"
 "\n"
-"    rv survey.csv                 the columns as the file has them\n"
-"    rv --cmd swapxy survey.csv    the other way round\n"
+"    geotty survey.csv             the columns as the file has them\n"
+"    geotty --cmd swapxy survey.csv    the other way round\n"
 "\n"
 "Marks and any selection are dropped, because both are positions and\n"
 "every one of them would now name a different reading.  A session\n"
@@ -2556,9 +2560,9 @@ static const rv_help_topic TOPICS[] = {
 "A header in the file is the better remedy, and it need only name one\n"
 "of the two.\n"
 "\n"
-"    rv survey.csv                 the readings, colored by the first\n"
+"    geotty survey.csv             the readings, colored by the first\n"
 "                                  channel that is not a counter\n"
-"    rv --cmd \"auto 2 98\" survey.csv    stretched to the readings in view\n"
+"    geotty --cmd \"auto 2 98\" survey.csv    stretched to the readings in view\n"
 "\n"
 "`a` stretches the color range to the readings on screen, the way it does\n"
 "to the samples on screen for a grid, and `:hist` counts those same\n"
@@ -2572,16 +2576,17 @@ static const rv_help_topic TOPICS[] = {
 "readings are neither  (:h contour).\n"
 "\n"
 "One thing to know about color here, which does not arise for a grid: the\n"
-"background between readings means there is no reading, so a reading drawn\n"
-"the color of the background cannot be seen.  gray starts at black and\n"
-"magma within four of it, so under either the coldest line of a survey\n"
-"disappears and the survey looks as though it has a gap in it.  viridis,\n"
-"turbo and coolwarm start well clear; so does gray inverted.  The color is\n"
-"the value and rv will not nudge it, so this is a note rather than a fix.\n"
+"background between readings means there is no reading, so a reading\n"
+"drawn the color of the background cannot be seen.  gray starts at black\n"
+"and magma within four of it, so under either the coldest line of a\n"
+"survey disappears and the survey looks as though it has a gap in it.\n"
+"viridis, turbo and coolwarm start well clear; so does gray inverted.\n"
+"The color is the value and geotty will not nudge it, so this is a note\n"
+"rather than a fix.\n"
 "\n"
 "Text with numbers in it but no table is refused, and the refusal says\n"
 "the shape it found: a compilation delivered as one reading a line is\n"
-"\"1 column of 510000 rows\", which is not something rv can draw -- one\n"
+"\"1 column of 510000 rows\", which is not something geotty can draw -- one\n"
 "column cannot say where a reading is -- but is not an empty file\n"
 "either, and the two are worth telling apart before you go looking for\n"
 "a corrupt download.\n"
@@ -2597,7 +2602,7 @@ static const rv_help_topic TOPICS[] = {
 "what fits; a format with a second file beside it -- an ERS pair, a\n"
 "shapefile's attributes -- has nowhere to find the other half.\n"
 "\n"
-"    ogr2ogr -f CSV -lco GEOMETRY=AS_XY /vsistdout/ wells.gpkg | rv -\n"
+"    ogr2ogr -f CSV -lco GEOMETRY=AS_XY /vsistdout/ wells.gpkg | geotty -\n"
 "\n"
 "  Something else entirely\n"
 "\n"
@@ -2625,8 +2630,8 @@ static const rv_help_topic TOPICS[] = {
    naming one topic.  Vim resolves an ambiguous abbreviation by
    refusing rather than by guessing, and so does this. */
 {"terminal", 4, "Terminals and graphics",
-"At startup rv asks the terminal what it can do and picks a way to draw.\n"
-"An answer from the terminal beats a claim in the environment.\n"
+"At startup geotty asks the terminal what it can do and picks a way to\n"
+"draw.  An answer from the terminal beats a claim in the environment.\n"
 "\n"
 "  Backends\n"
 "\n"
@@ -2645,8 +2650,8 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "    :gfx                        which one is drawing, and why\n"
 "    :gfx sextant                try it\n"
-"    :gfx auto                   back to the one rv would choose\n"
-"    rv --gfx ansi survey.tif    from the command line\n"
+"    :gfx auto                   back to the one geotty would choose\n"
+"    geotty --gfx ansi survey.tif    from the command line\n"
 "\n"
 "An override is obeyed and never second guessed.  If what the terminal\n"
 "said means it cannot draw, the status line says so and names one that\n"
@@ -2658,7 +2663,7 @@ static const rv_help_topic TOPICS[] = {
 "wrong -- but a blank window with a working status line looks exactly\n"
 "like a broken program, so it is worth a line.\n"
 "\n"
-"  A terminal rv has never met\n"
+"  A terminal geotty has never met\n"
 "\n"
 "Nothing is decided by which terminal this is believed to be when the\n"
 "terminal can be asked.  One that lists Sixel in its device attributes\n"
@@ -2668,7 +2673,7 @@ static const rv_help_topic TOPICS[] = {
 "is a coarser one than it could have drawn -- :gfx sixel is how to\n"
 "find out, and :gfx auto is the way back.\n"
 "\n"
-"What rv does with the replies of some two dozen terminals is a table\n"
+"What geotty does with the replies of some two dozen terminals is a table\n"
 "in its tests.  Four of them were captured here; the rest are written\n"
 "from each terminal's documentation and say so, so that table is what\n"
 "to correct when one of them turns out to answer differently\n"
@@ -2678,7 +2683,7 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "The questions above are asked once at startup and waited on for a\n"
 "quarter of a second.  Over ssh, or on a terminal that is slow to\n"
-"answer, the reply lands after that -- and rv now takes it when it\n"
+"answer, the reply lands after that -- and geotty now takes it when it\n"
 "arrives, changes the backend if the answer changes the choice, and says\n"
 "so:\n"
 "\n"
@@ -2686,8 +2691,8 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "Until it did, a terminal that answered a moment too slowly drew blocks\n"
 "for the rest of the session with \"terminal did not answer\" on the\n"
-"status line, and nothing but restarting rv recovered it.  A backend you\n"
-"named yourself is never replaced this way: --gfx and :gfx are\n"
+"status line, and nothing but restarting geotty recovered it.  A backend\n"
+"you named yourself is never replaced this way: --gfx and :gfx are\n"
 "instructions, and an instruction does not expire because a reply turned\n"
 "up.\n"
 "\n"
@@ -2701,7 +2706,7 @@ static const rv_help_topic TOPICS[] = {
 "                            gives sextant rows of 7/7/6 -- the short\n"
 "                            band is a seventh under its neighbors --\n"
 "                            and a 9x21 gives quadrants uneven rows\n"
-"                            *and* columns.  rv names the sizes when\n"
+"                            *and* columns.  geotty names the sizes when\n"
 "                            you choose a backend:\n"
 "\n"
 "                              sextant: a 10x20 cell gives rows 7/7/6,\n"
@@ -2723,7 +2728,7 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "                            font_size 12 gave a 12x24 cell there,\n"
 "                            which divides on both axes.  :stats says\n"
-"                            what your own cell is, and rv names the\n"
+"                            what your own cell is, and geotty names the\n"
 "                            sizes when you choose the backend\n"
 "    a few cells sitting     a cell with a vertical edge through it is\n"
 "    half a cell sideways    drawn as a left or right half block, and\n"
@@ -2816,7 +2821,7 @@ static const rv_help_topic TOPICS[] = {
 "    :colors 256                 the xterm palette\n"
 "    :colors 16                  the basic sixteen\n"
 "    :stats                      and where the guess came from\n"
-"    rv --colors 256 survey.tif\n"
+"    geotty --colors 256 survey.tif\n"
 "\n"
 "The guess is sometimes wrong in a way that looks like a broken program:\n"
 "tmux without RGB in its terminal-overrides mangles a twenty-four bit\n"
@@ -2826,12 +2831,12 @@ static const rv_help_topic TOPICS[] = {
 "At sixteen, ask for a gray colormap.  A hue ramp has nowhere to land --\n"
 "viridis collapses onto four unrelated hues and the structure goes with\n"
 "it -- while a gray ramp lands on the four grays the terminal has and\n"
-"still reads as data.  rv says so when it detects sixteen.\n"
+"still reads as data.  geotty says so when it detects sixteen.\n"
 "\n"
 "The manual is text rather than picture, and follows the conventions\n"
 "other command-line programs use: color for a terminal, plain for a\n"
 "pipe, NO_COLOR off, CLICOLOR_FORCE back on for the case a pipe is not\n"
-"the end of the line, as in rv --help all | less -R.  Set both and\n"
+"the end of the line, as in geotty --help all | less -R.  Set both and\n"
 "NO_COLOR wins.  Neither touches the raster.\n"
 "\n"
 "  Detail while moving\n"
@@ -2852,7 +2857,7 @@ static const rv_help_topic TOPICS[] = {
 "  What a frame costs\n"
 "\n"
 "Thirty frames of a magnetic survey, the same 200x50 window each\n"
-"time, drawn by rvbench:\n"
+"time, drawn by gtybench:\n"
 "\n"
 "    iterm     1800x850 pixels   7.1 ms\n"
 "    sixel     1800x850          7.2\n"
@@ -2898,11 +2903,11 @@ static const rv_help_topic TOPICS[] = {
 "Nothing can be printed while the alternate screen is up, so anything\n"
 "worth knowing about a run goes to a log file instead.\n"
 "\n"
-"    set RV_LOG=rv.log     (cmd)\n"
-"    $env:RV_LOG=\"rv.log\"  (PowerShell)\n"
+"    set GEOTTY_LOG=geotty.log     (cmd)\n"
+"    $env:GEOTTY_LOG=\"geotty.log\"  (PowerShell)\n"
 "\n"
 "    :log             say where diagnostics are going, if anywhere\n"
-"    :log rv.log      start writing them there\n"
+"    :log geotty.log  start writing them there\n"
 "    :mes[sages]      every status message so far, scrollable\n"
 "    :st[ats]         what the cache, terminal and frames are doing\n"
 "\n"
@@ -2942,7 +2947,7 @@ static const rv_help_topic TOPICS[] = {
 "next frame wants, they are read again, they land again, and the viewer\n"
 "redraws for ever without the picture improving -- the same picture,\n"
 "assembled out of different pieces each time, at full tilt with the fan\n"
-"on.  rv notices and stops:\n"
+"on.  geotty notices and stops:\n"
 "\n"
 "    the cache cannot hold this view -- it will not sharpen; raise --cache MB\n"
 "\n"
@@ -2978,12 +2983,12 @@ static const rv_help_topic TOPICS[] = {
 "The log, plus :i, plus --render of the same view, is usually enough to\n"
 "say whether the fault is in the data, the drawing or the terminal.\n"
 "\n"
-"    rv --workers 0 survey.tif    read tiles on the main thread; slower,\n"
+"    geotty --workers 0 survey.tif    read tiles on the main thread; slower,\n"
 "                                 but takes threading out of the picture\n"
-"    rv --render out.png ...      the same frame, without any terminal\n"},
+"    geotty --render out.png ...  the same frame, without any terminal\n"},
 
-{"limits", 3, "What rv does not do",
-"rv is a viewer.  It never writes to a dataset, never converts one,\n"
+{"limits", 3, "What geotty does not do",
+"geotty is a viewer.  It never writes to a dataset, never converts one,\n"
 "and never produces spatial output of any kind: a file it has opened is\n"
 "opened for reading and is left exactly as it was found.\n"
 "\n"
@@ -2998,9 +3003,9 @@ static const rv_help_topic TOPICS[] = {
 "press y in a panel  (:h inspect) -- the characters already on the\n"
 "screen, and nothing the panel does not show.\n"
 "\n"
-"So the answer to most of what follows is another program, and rv's part is\n"
-"to name it rather than to run it -- and to be easy to put beside it in a\n"
-"pipeline  (:h shell):\n"
+"So the answer to most of what follows is another program, and geotty's\n"
+"part is to name it rather than to run it -- and to be easy to put beside\n"
+"it in a pipeline  (:h shell):\n"
 "\n"
 "    gdalwarp          reproject, warp, resample to disk\n"
 "    gdal_translate    convert between formats\n"
@@ -3033,33 +3038,33 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "See also  :h session  :h formats  :h intro\n"},
 
-{"agent", 5, "Driving rv from a program",
-"This topic is for programs driving rv rather than for people reading\n"
+{"agent", 5, "Driving geotty from a program",
+"This topic is for programs driving geotty rather than for people reading\n"
 "at a keyboard, which is why it is not in the topic list.  It is about\n"
 "getting answers and pictures out of a program that normally draws to\n"
 "a terminal, when there is no terminal to draw to.\n"
 "\n"
 "  The shape of a run\n"
 "\n"
-"Every run is one shot.  Options set a view up, rv answers what was\n"
+"Every run is one shot.  Options set a view up, geotty answers what was\n"
 "asked, writes what was asked for, and exits.  There is no session.\n"
 "\n"
 "A dataset may arrive on standard input, named - where a file would be.\n"
 "It is read to its end and then behaves as a file in every way; all the\n"
 "answers and the picture are the same as the file's would be.\n"
 "\n"
-"    gdal_translate -q -of GTiff model.nc /vsistdout/ | rv --print crs -\n"
+"    gdal_translate -q -of GTiff model.nc /vsistdout/ | geotty --print crs -\n"
 "\n"
 "An empty pipe is refused with exit status 1 and the words standard\n"
 "input was empty, which is what a failed command upstream looks like\n"
 "from here.  More than 1024 MB is refused too: a pipe is held in memory\n"
 "and a file is not.\n"
 "\n"
-"Without --print or --render rv wants a terminal and says so rather than\n"
-"drawing nothing:\n"
+"Without --print or --render geotty wants a terminal and says so rather\n"
+"than drawing nothing:\n"
 "\n"
-"    rv: standard output is a file rather than a terminal, so there is\n"
-"        nowhere to draw -- run rv in a terminal, or ask it a question\n"
+"    geotty: standard output is a file rather than a terminal, so there is\n"
+"        nowhere to draw -- run geotty in a terminal, or ask it a question\n"
 "        instead: --print WHAT writes an answer and --render FILE.png\n"
 "        writes a picture\n"
 "\n"
@@ -3082,19 +3087,19 @@ static const rv_help_topic TOPICS[] = {
 "than once.  Several can share one --cmd, separated by a bar.  A --cmd\n"
 "that fails stops the run, names itself, and exits 1.\n"
 "\n"
-"    rv --cmd \"cmap magma\" --cmd \"auto 5 95\" --render fig.png survey.rvr\n"
-"    rv --cmd \"cmap magma | auto 5 95\" --render fig.png survey.rvr\n"
+"    geotty --cmd \"cmap magma\" --cmd \"auto 5 95\" --render fig.png survey.gty\n"
+"    geotty --cmd \"cmap magma | auto 5 95\" --render fig.png survey.gty\n"
 "\n"
-"    rv --cmd \"cmap nosuch\" survey.rvr\n"
-"    rv: --cmd cmap nosuch: unknown colormap: nosuch -- try gray, viridis\n"
+"    geotty --cmd \"cmap nosuch\" survey.gty\n"
+"    geotty: --cmd cmap nosuch: unknown colormap: nosuch -- try gray, viridis\n"
 "    exit status 1\n"
 "\n"
 "--keys presses keys instead.  Typing something wrong is not a failure:\n"
 "the complaint goes where a complaint goes, and --print messages fetches\n"
 "it afterward.\n"
 "\n"
-"    rv --keys 10j5l --render fig.png survey.rvr\n"
-"    rv --keys xv8l6j --print status survey.rvr\n"
+"    geotty --keys 10j5l --render fig.png survey.gty\n"
+"    geotty --keys xv8l6j --print status survey.gty\n"
 "\n"
 "  Asking\n"
 "\n"
@@ -3116,28 +3121,28 @@ static const rv_help_topic TOPICS[] = {
 "    messages   what the status line said and lost\n"
 "    evenzoom   the N of N:1 at which samples draw evenly  (:h options)\n"
 "\n"
-"    rv --zoom 1 --cmd \"goto 602400 6897600\" --print value survey.rvr\n"
+"    geotty --zoom 1 --cmd \"goto 602400 6897600\" --print value survey.gty\n"
 "    36.9591141\n"
 "\n"
-"    rv --zoom 1 --cmd \"goto 602400 6897600\" --print position survey.rvr\n"
+"    geotty --zoom 1 --cmd \"goto 602400 6897600\" --print position survey.gty\n"
 "    602425.00 6897525.00\n"
 "\n"
-"    rv --zoom 1 --cmd \"goto 500025 6999975\" --print value survey.rvr\n"
+"    geotty --zoom 1 --cmd \"goto 500025 6999975\" --print value survey.gty\n"
 "    nodata\n"
 "\n"
-"    rv --zoom 1 --cmd \"goto 0 0\" --print value survey.rvr\n"
+"    geotty --zoom 1 --cmd \"goto 0 0\" --print value survey.gty\n"
 "    --\n"
 "\n"
 "crs, extent and region are each one line shaped as another program's\n"
 "argument, so no answer needs taking apart  (:h shell):\n"
 "\n"
-"    rv --print crs survey.rvr\n"
+"    geotty --print crs survey.gty\n"
 "    EPSG:32755\n"
 "\n"
-"    rv --print extent survey.rvr\n"
+"    geotty --print extent survey.gty\n"
 "    500000 6795200 704800 7000000\n"
 "\n"
-"    rv --keys v10j20l --print region survey.rvr\n"
+"    geotty --keys v10j20l --print region survey.gty\n"
 "    602400 6846400 704800 6897600\n"
 "\n"
 "extent and region are xmin ymin xmax ymax in the file's own units, the\n"
@@ -3156,22 +3161,22 @@ static const rv_help_topic TOPICS[] = {
 "others hold.  One row a buffer, % on the one being shown, # on the one\n"
 "B flips back to, + on one whose session is unwritten:\n"
 "\n"
-"    rv --print buffers a.rv b.rv\n"
+"    geotty --print buffers a.geotty b.geotty\n"
 "\n"
 "layers is the same for a stack, top first, and it is the only way to\n"
 "ask which of them are hidden: the status line names the active dataset\n"
 "and no other, so a session reloaded with a layer hidden reads exactly\n"
 "like one with none hidden.\n"
 "\n"
-"    rv --print layers --cmd \"layers on\" k.rvr th.rvr u.rvr\n"
+"    geotty --print layers --cmd \"layers on\" k.gty th.gty u.gty\n"
 "\n"
 "nodata is a reading the survey did not take; -- is outside the survey\n"
 "altogether.\n"
 "\n"
 "A name that came out of the file -- a band, a system -- has any control\n"
-"character in it replaced by ?, in an answer and in a refusal alike,\n"
-"so nothing a dataset contains can reach a terminal as an escape\n"
-"sequence by way of rv.  Newlines and tabs in rv's own layout are kept.\n"
+"character in it replaced by ?, in an answer and in a refusal alike, so\n"
+"nothing a dataset contains can reach a terminal as an escape sequence by\n"
+"way of geotty.  Newlines and tabs in geotty's own layout are kept.\n"
 "\n"
 "value, position and level are one answer with no sentence around them,\n"
 "which is what something parsing the output wants.  A place with no value\n"
@@ -3182,7 +3187,7 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "  Drawing\n"
 "\n"
-"    rv --render out.png --size 1600x1000 survey.rvr\n"
+"    geotty --render out.png --size 1600x1000 survey.gty\n"
 "\n"
 "The same command line writes the same bytes, whatever --workers is set\n"
 "to.  So a picture can be cached on the command line that made it, and\n"
@@ -3207,8 +3212,8 @@ static const rv_help_topic TOPICS[] = {
 "asked for contours, got a picture with none, and had no way to tell that\n"
 "from a viewer whose contours do not work:\n"
 "\n"
-"    rv --render fig.png --cmd \"contour on\" survey.rvr\n"
-"    rv: fig.png has no contours: the view is too far out to place\n"
+"    geotty --render fig.png --cmd \"contour on\" survey.gty\n"
+"    geotty: fig.png has no contours: the view is too far out to place\n"
 "    them -- zoom in, or --zoom with a closer ratio\n"
 "\n"
 "A session file (:h session) is the other end of the same bargain: a\n"
@@ -3216,8 +3221,8 @@ static const rv_help_topic TOPICS[] = {
 "what they were looking at.  Its lines run before any --cmd, so a --cmd\n"
 "overrides the file:\n"
 "\n"
-"    rv --render fig.png day2.rv\n"
-"    rv --render fig.png --cmd \"cmap gray | bar off\" day2.rv\n"
+"    geotty --render fig.png day2.geotty\n"
+"    geotty --render fig.png --cmd \"cmap gray | bar off\" day2.geotty\n"
 "\n"
 "  Reading a value rather than an average\n"
 "\n"
@@ -3226,7 +3231,7 @@ static const rv_help_topic TOPICS[] = {
 "rather than one of them.  The level is always named, so a printed line\n"
 "never claims more than it knows.\n"
 "\n"
-"    rv --zoom 1 --cmd \"probe 100 200\" --print value --print level survey.rvr\n"
+"    geotty --zoom 1 --cmd \"probe 100 200\" --print value --print level k.gty\n"
 "\n"
 ":probe COL ROW asks about a raster position whether or not it is on\n"
 "screen, so a value can be read without arranging the view around it.\n"
@@ -3235,50 +3240,50 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "A figure with a stretch and a color bar:\n"
 "\n"
-"    rv --render fig.png --cmd \"cmap magma | auto 5 95 | bar on\" survey.rvr\n"
+"    geotty --render fig.png --cmd \"cmap magma|auto 5 95|bar on\" survey.gty\n"
 "\n"
 "Two dates, split by a line or subtracted:\n"
 "\n"
-"    rv --render change.png --swipe 2019.tif 2024.tif\n"
-"    rv --render change.png --diff 2019.tif 2024.tif\n"
+"    geotty --render change.png --swipe 2019.tif 2024.tif\n"
+"    geotty --render change.png --diff 2019.tif 2024.tif\n"
 "\n"
 "A radiometric ternary from three channels:\n"
 "\n"
-"    rv --render tern.png --ternary k.rvr th.rvr u.rvr\n"
+"    geotty --render tern.png --ternary k.gty th.gty u.gty\n"
 "\n"
 "Shaded relief, lit from the northwest:\n"
 "\n"
-"    rv --render sun.png --cmd \"hillshade gray | hillshade az 315\" survey.rvr\n"
+"    geotty --render sun.png --cmd \"hillshade gray|hillshade az 315\" k.gty\n"
 "\n"
 "Contours over the colors, every fifth line heavier.  The zoom is not\n"
 "decoration: contours need about three screen pixels per sample before\n"
 "there is room to draw a curve, and a fitted view of a large survey has\n"
 "fewer  (:h contour).\n"
 "\n"
-"    rv --render c.png --cmd \"zoom 0.2|contour 10|contour index 5\" survey.rvr\n"
+"    geotty --render c.png --cmd \"zoom 0.2|contour 10|contour index 5\" k.gty\n"
 "\n"
 "A labeled grid in the file's own units -- labels come on with the\n"
 "grid, and `grid labels off` takes them away:\n"
 "\n"
-"    rv --render g.png --cmd \"grid 20000\" survey.rvr\n"
+"    geotty --render g.png --cmd \"grid 20000\" survey.gty\n"
 "\n"
 "The statistics of a rectangle, with no picture at all:\n"
 "\n"
-"    rv --keys v10j20l --print status survey.rvr\n"
+"    geotty --keys v10j20l --print status survey.gty\n"
 "\n"
 "Everything the file says about itself:\n"
 "\n"
-"    rv --print info survey.tif\n"
+"    geotty --print info survey.tif\n"
 "\n"
 "Where a frame went, for every frame rather than the slow ones:\n"
 "\n"
-"    set RV_LOG=rv.log\n"
-"    set RV_FRAME_LOG_MS=0\n"
+"    set GEOTTY_LOG=geotty.log\n"
+"    set GEOTTY_FRAME_LOG_MS=0\n"
 "\n"
 "  What catches programs out\n"
 "\n"
-"A file is recognized by what is inside it and not by its name.  An .rvr\n"
-"called .tif opens; a text file called .rvr is refused, and the refusal\n"
+"A file is recognized by what is inside it and not by its name.  An .gty\n"
+"called .tif opens; a text file called .gty is refused, and the refusal\n"
 "says what it looks like instead.  Vector data -- a shapefile, a\n"
 "GeoPackage -- is named as vector data rather than as a bad raster.\n"
 "\n"
@@ -3301,10 +3306,10 @@ static const rv_help_topic TOPICS[] = {
 "The hillshade z that was measured, and whether the contours or the grid\n"
 "came out too fine to draw, are known only to a frame that was drawn:\n"
 "\n"
-"    rv --cmd \"hillshade on\" --print status survey.rvr\n"
+"    geotty --cmd \"hillshade on\" --print status survey.gty\n"
 "    ...  shade 315/45 z auto  ...\n"
 "\n"
-"    rv --cmd \"hillshade on\" --render fig.png --print status survey.rvr\n"
+"    geotty --cmd \"hillshade on\" --render fig.png --print status survey.gty\n"
 "    ...  shade 315/45 z242* per meter  ...\n"
 "\n"
 "A warning behaves the same way and matters more, because it is absent\n"
@@ -3327,13 +3332,13 @@ static const rv_help_topic TOPICS[] = {
 "typed `:` line runs on Enter, and a sequence that ends before Enter is\n"
 "abandoned, exactly as it would be at the keyboard:\n"
 "\n"
-"    rv --keys \":cmap nosuch\\r\" --print messages survey.rvr\n"
+"    geotty --keys \":cmap nosuch\\r\" --print messages survey.gty\n"
 "\n"
 "The same ring answers a question as readily as a complaint, which is how\n"
 "a program reads the state back.  A `?` on a switch asks instead of\n"
 "setting, several commands share one --cmd, and every answer is kept:\n"
 "\n"
-"    rv --cmd \"contour?|grid?|bar?|border?\" --print messages survey.rvr\n"
+"    geotty --cmd \"contour?|grid?|bar?|border?\" --print messages survey.gty\n"
 "    contour off\n"
 "    grid off\n"
 "    bar on\n"
@@ -3345,7 +3350,7 @@ static const rv_help_topic TOPICS[] = {
 "so and still exits 0, and only a name that is not a command at all\n"
 "fails.\n"
 "\n"
-"    rv --cmd \"fit?\" --print messages survey.rvr\n"
+"    geotty --cmd \"fit?\" --print messages survey.gty\n"
 "    fit is not a setting to ask about\n"
 "\n"
 "  Every command\n"
@@ -3421,35 +3426,35 @@ static int resolve(const char *typed, const void *base, size_t stride, int n,
     return -1;
 }
 
-const rv_cmd_doc *rv_cmd_table(int *n)
+const gty_cmd_doc *gty_cmd_table(int *n)
 {
     if (n) *n = (int)(sizeof CMDS / sizeof CMDS[0]);
     return CMDS;
 }
 
-const rv_help_topic *rv_help_table(int *n)
+const gty_help_topic *gty_help_table(int *n)
 {
     if (n) *n = (int)(sizeof TOPICS / sizeof TOPICS[0]);
     return TOPICS;
 }
 
-const rv_key_doc *rv_key_table(int *n)
+const gty_key_doc *gty_key_table(int *n)
 {
     if (n) *n = (int)(sizeof KEYS / sizeof KEYS[0]);
     return KEYS;
 }
 
-const rv_cmd_doc *rv_cmd_resolve(const char *verb, const char **amb,
+const gty_cmd_doc *gty_cmd_resolve(const char *verb, const char **amb,
                                  int *namb, int maxamb)
 {
     int i = resolve(verb, CMDS, sizeof CMDS[0],
                     (int)(sizeof CMDS / sizeof CMDS[0]),
-                    offsetof(rv_cmd_doc, name), offsetof(rv_cmd_doc, least),
+                    offsetof(gty_cmd_doc, name), offsetof(gty_cmd_doc, least),
                     amb, namb, maxamb);
     return i < 0 ? NULL : &CMDS[i];
 }
 
-void rv_help_ambiguity(char *out, int outsz, const char *typed,
+void gty_help_ambiguity(char *out, int outsz, const char *typed,
                        const char **amb, int namb)
 {
     int i, k;
@@ -3470,16 +3475,16 @@ void rv_help_ambiguity(char *out, int outsz, const char *typed,
                       i ? ", " : "", amb[i]);
 }
 
-const char *rv_help_nearest(const char *word)
+const char *gty_help_nearest(const char *word)
 {
     const char *names[192];
-    const rv_help_topic *t;
-    const rv_cmd_doc    *c;
+    const gty_help_topic *t;
+    const gty_cmd_doc    *c;
     int i, nt, nc, k = 0;
     const int cap = (int)(sizeof names / sizeof names[0]);
 
-    t = rv_help_table(&nt);
-    c = rv_cmd_table(&nc);
+    t = gty_help_table(&nt);
+    c = gty_cmd_table(&nc);
     /* Hidden topics left out.  A suggestion is an advertisement, and they
        answer only to their exact name on purpose -- so the panel, which
        built this list itself and did not know that, was offering `agent`
@@ -3487,21 +3492,21 @@ const char *rv_help_nearest(const char *word)
     for (i = 0; i < nt && k < cap; i++)
         if (!t[i].hidden) names[k++] = t[i].name;
     for (i = 0; i < nc && k < cap; i++) names[k++] = c[i].name;
-    return rv_nearest_name(word, names, k);
+    return gty_nearest_name(word, names, k);
 }
 
-const rv_help_topic *rv_help_resolve(const char *name, const char **amb,
+const gty_help_topic *gty_help_resolve(const char *name, const char **amb,
                                      int *namb, int maxamb)
 {
     int i = resolve(name, TOPICS, sizeof TOPICS[0],
                     (int)(sizeof TOPICS / sizeof TOPICS[0]),
-                    offsetof(rv_help_topic, name),
-                    offsetof(rv_help_topic, least),
+                    offsetof(gty_help_topic, name),
+                    offsetof(gty_help_topic, least),
                     amb, namb, maxamb);
     return i < 0 ? NULL : &TOPICS[i];
 }
 
-int rv_cmd_complete(char *buf, int bufsz, const char **amb, int maxamb)
+int gty_cmd_complete(char *buf, int bufsz, const char **amb, int maxamb)
 {
     int    i, n = (int)(sizeof CMDS / sizeof CMDS[0]), count = 0;
     size_t len = strlen(buf), common = 0;
@@ -3535,24 +3540,24 @@ int rv_cmd_complete(char *buf, int bufsz, const char **amb, int maxamb)
 /* ------------------------------------------------------------- rendering */
 
 /* Static: the @KEYS@ substitution below is the only caller, here or in the
-   tests.  Its sibling rv_help_render_commands is not, because a test asks it
+   tests.  Its sibling gty_help_render_commands is not, because a test asks it
    whether every command reaches the manual -- a key has no abbreviation to
    get wrong, so the same question about keys is the table read back to
    itself.  Same rule shade_text was made static under: nothing belongs in a
    header because it looks symmetric with something that is used. */
-static void rv_help_render_keys(rv_buf *out)
+static void gty_help_render_keys(gty_buf *out)
 {
     int i, n;
-    const rv_key_doc *k = rv_key_table(&n);
+    const gty_key_doc *k = gty_key_table(&n);
 
     for (i = 0; i < n; i++)
-        rv_buf_printf(out, "    %-12s %s\n", k[i].keys, k[i].summary);
+        gty_buf_printf(out, "    %-12s %s\n", k[i].keys, k[i].summary);
 }
 
-void rv_help_render_commands(rv_buf *out)
+void gty_help_render_commands(gty_buf *out)
 {
     int i, n;
-    const rv_cmd_doc *c = rv_cmd_table(&n);
+    const gty_cmd_doc *c = gty_cmd_table(&n);
 
     for (i = 0; i < n; i++) {
         char spelled[48];
@@ -3566,10 +3571,10 @@ void rv_help_render_commands(rv_buf *out)
             snprintf(spelled, sizeof spelled, ":%.*s[%s]", c[i].least,
                      c[i].name, c[i].name + c[i].least);
 
-        rv_buf_printf(out, "    %-14s %-13s %s\n", spelled, c[i].args,
+        gty_buf_printf(out, "    %-14s %-13s %s\n", spelled, c[i].args,
                       c[i].summary);
         if (c[i].example)
-            rv_buf_printf(out, "    %-14s %s\n", "", c[i].example);
+            gty_buf_printf(out, "    %-14s %s\n", "", c[i].example);
     }
 }
 
@@ -3624,7 +3629,7 @@ static const char *find_ci(const char *hay, const char *needle)
 
 /* Words a reader arrives with that this manual does not use.
  *
- * Not typos -- rv_nearest_name answers those -- and not fuzzy matches.
+ * Not typos -- gty_nearest_name answers those -- and not fuzzy matches.
  * "dummy" is not a misspelling of "nodata"; it is what Geosoft calls the
  * same thing, and this program reads Geosoft grids, so somebody opening
  * one already has that word and no reason to guess ours.  It is the
@@ -3633,7 +3638,7 @@ static const char *find_ci(const char *hay, const char *needle)
  *
  * Every row was measured, not guessed: a hundred and eleven words somebody
  * would plausibly type at a viewer for this kind of data were run through
- * `rv --help` and the ones with no answer are what is here.  Add a row the
+ * `geotty --help` and the ones with no answer are what is here.  Add a row the
  * same way.  Guessing produces rows for words nobody types, which cost
  * nothing to carry and teach the next reader that guessing is how this is
  * done.
@@ -3644,12 +3649,12 @@ static const char *find_ci(const char *hay, const char *needle)
  * can *start* being in it -- a new topic, a new command, a paragraph that
  * happens to use it -- and then the row is at best redundant and at worst
  * a redirection away from the very thing the reader wanted.  The check
- * catches the second by asking the program: if `rv --help mask` ever stops
+ * catches the second by asking the program: if `geotty --help mask` ever stops
  * saying "not a word this manual uses", the manual now uses it and this
  * row has to go.
  *
  * Deliberately absent, and the reason is the same for all of them:
- * "leveling", "reduction to pole" and the rest of processing, which rv
+ * "leveling", "reduction to pole" and the rest of processing, which geotty
  * does not do; "opacity" and "transparency", which layers do not have;
  * "northarrow" and "median", which are not drawn or computed.  A link
  * would be a confident answer to a question this program cannot answer,
@@ -3657,16 +3662,16 @@ static const char *find_ci(const char *hay, const char *needle)
  *
  * Measured a second time with sixty-two more words, drawn from what the
  * GIS and image-processing tools beside this one call the same things.
- * Thirty-one had no answer; the twenty below name something rv does and
+ * Thirty-one had no answer; the twenty below name something geotty does and
  * are here.  The other eleven do not and are not: "gamma", "normalize"
- * and "classify" are stretches rv has no form of; "interpolation",
+ * and "classify" are stretches geotty has no form of; "interpolation",
  * "gridding" and "vertex" are making data rather than looking at it;
  * "basemap", "dose", "tieline" and "query" name nothing in here.  Same
  * rule as the paragraph above, applied to a longer list. */
 /* How many topic rows a word search prints before it says how many more.
    Eight leaves the commands and the keys visible under it on a
    twenty-four row terminal, and those are the precise answers. */
-enum { RV_HELP_TOPIC_ROWS = 8 };
+enum { GTY_HELP_TOPIC_ROWS = 8 };
 
 static const struct { const char *typed, *means; } SYNONYM[] = {
     /* A sample with no reading.  "dummy" is Geosoft's, and .gdb and .grd
@@ -3712,7 +3717,7 @@ static const struct { const char *typed, *means; } SYNONYM[] = {
     { "bbox",      "extent"  },
     { "envelope",  "extent"  },
 
-    /* rv's own word for what :swapxy did, which the manual writes as "the
+    /* geotty's own word for what :swapxy did, which the manual writes as "the
        other way round".  A reader arrives with this one having just been
        handed it by the status line -- "x and y swapped" -- and typing back
        the word the program used is the first thing anybody tries. */
@@ -3819,7 +3824,7 @@ static const char *synonym_of(const char *word)
  * The third candidate puts back the `e` an -ing drops -- "shading" wants
  * "shade" and not "shad" -- and is tried after the plain cut rather than
  * instead of it. */
-#define RV_NSTEMS 3
+#define GTY_NSTEMS 3
 
 static const char *stem_of(const char *word, int which, char *buf, size_t sz)
 {
@@ -3864,7 +3869,7 @@ static const char *stem_of(const char *word, int which, char *buf, size_t sz)
  *
  * So a stem has to earn the sentence by being a word, and this is that test:
  * the same scan with the far end closed as well. */
-static int manual_uses_word(const rv_help_topic *t, int n, const char *word)
+static int manual_uses_word(const gty_help_topic *t, int n, const char *word)
 {
     size_t len = strlen(word);
     int    i;
@@ -3885,7 +3890,7 @@ static int manual_uses_word(const rv_help_topic *t, int n, const char *word)
 }
 
 /* Fills `hits` and returns how many topics mentioned `word`. */
-static int count_hits(const rv_help_topic *t, int n, const char *word,
+static int count_hits(const gty_help_topic *t, int n, const char *word,
                       int *hits)
 {
     int i, matched = 0;
@@ -3905,7 +3910,7 @@ static int count_hits(const rv_help_topic *t, int n, const char *word,
 }
 
 /* A command is manual too: its name, what it takes and what it does. */
-static int cmd_matches(const rv_cmd_doc *c, const char *word)
+static int cmd_matches(const gty_cmd_doc *c, const char *word)
 {
     /* One character is a key first, and its name is the only part of a
        command worth matching it against.  Against the summaries as well,
@@ -3938,7 +3943,7 @@ static int cmd_matches(const rv_cmd_doc *c, const char *word)
  * Only the keys, not the summary beside them: the words of a summary are
  * prose and the topic search already answers for those.
  */
-static int key_matches(const rv_key_doc *k, const char *word)
+static int key_matches(const gty_key_doc *k, const char *word)
 {
     const char *p = k->keys;
     size_t n = strlen(word);
@@ -3957,7 +3962,7 @@ static int key_matches(const rv_key_doc *k, const char *word)
 static int count_keys(const char *word)
 {
     int i, n, found = 0;
-    const rv_key_doc *k = rv_key_table(&n);
+    const gty_key_doc *k = gty_key_table(&n);
 
     for (i = 0; i < n; i++) found += key_matches(&k[i], word);
     return found;
@@ -3974,7 +3979,7 @@ static int count_keys(const char *word)
 static int is_command_name(const char *word)
 {
     int i, n;
-    const rv_cmd_doc *c = rv_cmd_table(&n);
+    const gty_cmd_doc *c = gty_cmd_table(&n);
 
     for (i = 0; i < n; i++) {
         const char *a = c[i].name, *b = word;
@@ -3989,16 +3994,16 @@ static int is_command_name(const char *word)
 static int count_cmds(const char *word)
 {
     int i, n, found = 0;
-    const rv_cmd_doc *c = rv_cmd_table(&n);
+    const gty_cmd_doc *c = gty_cmd_table(&n);
 
     for (i = 0; i < n; i++) found += cmd_matches(&c[i], word);
     return found;
 }
 
-int rv_help_search(rv_buf *out, const char *word)
+int gty_help_search(gty_buf *out, const char *word)
 {
     int i, n, matched, ncmd, nkey, order, one;
-    const rv_help_topic *t = rv_help_table(&n);
+    const gty_help_topic *t = gty_help_table(&n);
     const char *also = NULL;
     char stem[64];
     int hits[64];
@@ -4050,7 +4055,7 @@ int rv_help_search(rv_buf *out, const char *word)
                rather than end.  Written the other way first, with the NULL
                as the loop's condition, and every -ing in the manual stayed
                unfound. */
-            for (k = 0; !also && k < RV_NSTEMS; k++) {
+            for (k = 0; !also && k < GTY_NSTEMS; k++) {
                 cut = stem_of(word, k, stem, sizeof stem);
                 if (!cut) continue;
 
@@ -4092,19 +4097,19 @@ int rv_help_search(rv_buf *out, const char *word)
        second case -- `quit` is the name of the command for leaving and
        appears in no topic's prose anywhere. */
     if (also && matched)
-        rv_buf_printf(out, "  \"%s\" is not a word this manual uses -- "
+        gty_buf_printf(out, "  \"%s\" is not a word this manual uses -- "
                            "\"%s\" is, in %d topic%s\n\n",
                       word, also, matched, matched == 1 ? "" : "s");
     else if (also)
-        rv_buf_printf(out, "  \"%s\" is not a word this manual uses -- "
+        gty_buf_printf(out, "  \"%s\" is not a word this manual uses -- "
                            "\"%s\" is\n", word, also);
     else if (matched)
-        rv_buf_printf(out, "  \"%s\" is in %d topic%s\n\n", word, matched,
+        gty_buf_printf(out, "  \"%s\" is in %d topic%s\n\n", word, matched,
                       matched == 1 ? "" : "s");
     else if (one)
-        rv_buf_printf(out, "  \"%s\" as a key\n", word);
+        gty_buf_printf(out, "  \"%s\" as a key\n", word);
     else
-        rv_buf_printf(out, "  \"%s\" is in no topic\n", word);
+        gty_buf_printf(out, "  \"%s\" is in no topic\n", word);
 
     /* Sorted by printing the busiest first and walking down, which needs no
        array to sort and no stable-sort question answered: the table is
@@ -4135,7 +4140,7 @@ int rv_help_search(rv_buf *out, const char *word)
             } else if (hits[i] > hits[best]) best = i;
         }
         if (best < 0) break;
-        if (order >= RV_HELP_TOPIC_ROWS) {
+        if (order >= GTY_HELP_TOPIC_ROWS) {
             /* "and 10 more" and nothing about them.  The first draft
                said "each mentioning it less often", which is false as
                soon as a tie or a hidden topic is among them: agent
@@ -4143,10 +4148,10 @@ int rv_help_search(rv_buf *out, const char *word)
                and is cut for being hidden rather than for being
                quieter.  A count is true; a reason has to be true of
                every one of them. */
-            rv_buf_printf(out, "    ... and %d more\n", matched);
+            gty_buf_printf(out, "    ... and %d more\n", matched);
             break;
         }
-        rv_buf_printf(out, "    %-10s %-42s %d\n",
+        gty_buf_printf(out, "    %-10s %-42s %d\n",
                       t[best].name, t[best].title, hits[best]);
         hits[best] = 0;
         matched--;
@@ -4172,23 +4177,23 @@ int rv_help_search(rv_buf *out, const char *word)
        keystroke, not a word somebody might spell another way. */
     if (nkey) {
         int nk;
-        const rv_key_doc *k = rv_key_table(&nk);
+        const gty_key_doc *k = gty_key_table(&nk);
 
         /* The count line, unless the header just gave it: a single
            character says "as a key" up there, and "1 key" under it
            is the same sentence twice. */
-        if (one) rv_buf_printf(out, "\n");
-        else rv_buf_printf(out, "\n  %s%d key%s\n\n",
+        if (one) gty_buf_printf(out, "\n");
+        else gty_buf_printf(out, "\n  %s%d key%s\n\n",
                            matched ? "and " : "",
                            nkey, nkey == 1 ? "" : "s");
         for (i = 0; i < nk; i++)
             if (key_matches(&k[i], word))
-                rv_buf_printf(out, "    %-14s %s\n",
+                gty_buf_printf(out, "    %-14s %s\n",
                               k[i].keys, k[i].summary);
     }
     {
         int nc;
-        const rv_cmd_doc *c = rv_cmd_table(&nc);
+        const gty_cmd_doc *c = gty_cmd_table(&nc);
         const char *w = also ? also : word;
 
         if (ncmd) {
@@ -4198,7 +4203,7 @@ int rv_help_search(rv_buf *out, const char *word)
                then "and 1 command", which continues a list that was
                empty.  The keys block above has guarded this since it
                was written; this one had not been told. */
-            rv_buf_printf(out, "\n  %s%d command%s\n\n",
+            gty_buf_printf(out, "\n  %s%d command%s\n\n",
                           (matched || nkey) ? "and " : "", ncmd,
                           ncmd == 1 ? "" : "s");
             for (i = 0; i < nc; i++) {
@@ -4212,7 +4217,7 @@ int rv_help_search(rv_buf *out, const char *word)
                 else
                     snprintf(spelled, sizeof spelled, ":%.*s[%s]",
                              c[i].least, c[i].name, c[i].name + c[i].least);
-                rv_buf_printf(out, "    %-14s %-13s %s\n", spelled,
+                gty_buf_printf(out, "    %-14s %-13s %s\n", spelled,
                               c[i].args, c[i].summary);
             }
         }
@@ -4221,9 +4226,9 @@ int rv_help_search(rv_buf *out, const char *word)
     /* A key has no name to open, so an answer made only of keys
        points at the list of them instead. */
     if (nkey && !order && !ncmd)
-        rv_buf_printf(out, "\n  :h keys lists every key\n");
+        gty_buf_printf(out, "\n  :h keys lists every key\n");
     else
-        rv_buf_printf(out, "\n  :h NAME opens one of these\n");
+        gty_buf_printf(out, "\n  :h NAME opens one of these\n");
     /* Everything listed, not everything listed that was a topic.  Callers
        read this as "was there an answer", and returning the topic count
        alone made a commands-only answer look like no answer -- which is
@@ -4232,18 +4237,18 @@ int rv_help_search(rv_buf *out, const char *word)
     return order + ncmd + nkey;
 }
 
-void rv_help_render_index(rv_buf *out, int for_panel)
+void gty_help_render_index(gty_buf *out, int for_panel)
 {
     int i, n;
-    const rv_help_topic *t = rv_help_table(&n);
+    const gty_help_topic *t = gty_help_table(&n);
 
-    rv_buf_printf(out, "  rv -- spatial data, in a terminal\n\n");
+    gty_buf_printf(out, "  geotty -- spatial data, in a terminal\n\n");
     if (for_panel) {
-        rv_buf_printf(out, "  :h TOPIC   opens one of these; the letters "
+        gty_buf_printf(out, "  :h TOPIC   opens one of these; the letters "
                            "before\n             the bracket are enough\n");
-        rv_buf_printf(out, "  :h KEY     one character: what that key does."
+        gty_buf_printf(out, "  :h KEY     one character: what that key does."
                            "  Its case\n             is part of it -- :h v is the box, :h V the line\n");
-        rv_buf_printf(out, "  :h WORD    any other word: the topics and the "
+        gty_buf_printf(out, "  :h WORD    any other word: the topics and the "
                            "commands that\n             mention it, the ones "
                            "that say most about it first.\n             Plurals, "
                            "and a few words this manual does not use,\n"
@@ -4252,12 +4257,12 @@ void rv_help_render_index(rv_buf *out, int for_panel)
         /* Printed into a shell rather than drawn in a panel, so it says how
            to run the program and how to read a topic from out here.  It used
            to say "q or Escape closes this", to somebody with nothing open. */
-        rv_buf_printf(out, "      rv [options] FILE...\n\n");
-        rv_buf_printf(out, "  rv --help TOPIC   prints one of these; the "
+        gty_buf_printf(out, "      geotty [options] FILE...\n\n");
+        gty_buf_printf(out, "  geotty --help TOPIC   prints one of these; the "
                            "letters before\n                    the bracket "
                            "are enough\n");
-        rv_buf_printf(out, "  rv --help KEY     one character: what that key does;\n                    its case is part of it\n");
-        rv_buf_printf(out, "  rv --help WORD    any other word: the topics "
+        gty_buf_printf(out, "  geotty --help KEY     one character: what that key does;\n                    its case is part of it\n");
+        gty_buf_printf(out, "  geotty --help WORD    any other word: the topics "
                            "that mention it,\n                    the ones "
                            "that say most about it first\n\n");
     }
@@ -4271,14 +4276,14 @@ void rv_help_render_index(rv_buf *out, int for_panel)
         else
             snprintf(spelled, sizeof spelled, "%.*s[%s]", t[i].least,
                      t[i].name, t[i].name + t[i].least);
-        rv_buf_printf(out, "    %-14s %s\n", spelled, t[i].title);
+        gty_buf_printf(out, "    %-14s %s\n", spelled, t[i].title);
     }
     if (for_panel) {
-        rv_buf_printf(out, "\n  q or Escape closes this.  j k move, "
+        gty_buf_printf(out, "\n  q or Escape closes this.  j k move, "
                            "Enter opens the topic on a row,\n"
                            "  Ctrl-O comes back.\n");
     } else {
-        rv_buf_printf(out, "\n  rv --help all prints every topic at once.  "
+        gty_buf_printf(out, "\n  geotty --help all prints every topic at once.  "
                            "Inside the viewer, :h\n  opens this list and "
                            ":h TOPIC opens one.\n");
         /* Said out here and not in the panel.  Somebody reading the manual
@@ -4290,31 +4295,31 @@ void rv_help_render_index(rv_buf *out, int for_panel)
            part of the `else` and compiled as though it were not, so every
            :h index carried it too.  The braces are the fix rather than a
            re-indent, because this is the shape the mistake cannot recur in. */
-        rv_buf_printf(out, "\n  rv --help agent   a reference for programs "
-                           "driving rv, with examples\n");
+        gty_buf_printf(out, "\n  geotty --help agent   a reference for programs "
+                           "driving geotty, with examples\n");
     }
 }
 
 /* Bodies carry @KEYS@ and @COMMANDS@ where a generated table belongs, so the
    prose and the table cannot disagree about what exists. */
-void rv_help_render(const rv_help_topic *t, rv_buf *out)
+void gty_help_render(const gty_help_topic *t, gty_buf *out)
 {
     const char *p = t->body;
 
-    rv_buf_printf(out, "  %s\n\n", t->title);
+    gty_buf_printf(out, "  %s\n\n", t->title);
 
     while (*p) {
         const char *nl = strchr(p, '\n');
         size_t      len = nl ? (size_t)(nl - p) : strlen(p);
 
         if (len == 6 && memcmp(p, "@KEYS@", 6) == 0) {
-            rv_help_render_keys(out);
+            gty_help_render_keys(out);
         } else if (len == 10 && memcmp(p, "@COMMANDS@", 10) == 0) {
-            rv_help_render_commands(out);
+            gty_help_render_commands(out);
         } else if (len == 0) {
-            rv_buf_printf(out, "\n");    /* no indent on a blank line */
+            gty_buf_printf(out, "\n");    /* no indent on a blank line */
         } else {
-            rv_buf_printf(out, "  %.*s\n", (int)len, p);
+            gty_buf_printf(out, "  %.*s\n", (int)len, p);
         }
         if (!nl) break;
         p = nl + 1;
@@ -4350,14 +4355,14 @@ static int all_upper(const char *s, size_t n)
     return 1;
 }
 
-static void ink(rv_buf *out, const uint8_t c[3], int color)
+static void ink(gty_buf *out, const uint8_t c[3], int color)
 {
-    if (color) rv_term_fg(out, c[0], c[1], c[2]);
+    if (color) gty_term_fg(out, c[0], c[1], c[2]);
 }
 
-static void ink_off(rv_buf *out, int color)
+static void ink_off(gty_buf *out, int color)
 {
-    if (color) rv_term_reset_style(out);
+    if (color) gty_term_reset_style(out);
 }
 
 static size_t token_end(const char *line, size_t len, size_t i)
@@ -4411,14 +4416,14 @@ static size_t name_run(const char *line, size_t len, size_t j)
     return j;
 }
 
-void rv_help_write_line(rv_buf *out, const char *line, size_t len,
+void gty_help_write_line(gty_buf *out, const char *line, size_t len,
                         int title, int color)
 {
     size_t i = 0, indent = 0, term_end = 0;
 
     if (title) {
         ink(out, C_TITLE, color);
-        rv_buf_append(out, line, len);
+        gty_buf_append(out, line, len);
         ink_off(out, color);
         return;
     }
@@ -4448,7 +4453,7 @@ void rv_help_write_line(rv_buf *out, const char *line, size_t len,
     while (i < len) {
         size_t j;
 
-        if (line[i] == ' ') { rv_buf_append(out, line + i, 1); i++; continue; }
+        if (line[i] == ' ') { gty_buf_append(out, line + i, 1); i++; continue; }
 
         /* Backticks already mark keys in the prose; they are markup, so they
            are consumed rather than shown. */
@@ -4457,7 +4462,7 @@ void rv_help_write_line(rv_buf *out, const char *line, size_t len,
             while (close < len && line[close] != '`') close++;
             if (close < len) {
                 ink(out, C_KEY, color);
-                rv_buf_append(out, line + i + 1, close - i - 1);
+                gty_buf_append(out, line + i + 1, close - i - 1);
                 ink_off(out, color);
                 i = close + 1;
                 continue;
@@ -4471,7 +4476,7 @@ void rv_help_write_line(rv_buf *out, const char *line, size_t len,
            advances. */
         if (j == i) {
             ink_off(out, color);
-            rv_buf_append(out, line + i, 1);
+            gty_buf_append(out, line + i, 1);
             i++;
             continue;
         }
@@ -4496,7 +4501,7 @@ void rv_help_write_line(rv_buf *out, const char *line, size_t len,
             ink_off(out, color);
         }
 
-        rv_buf_append(out, line + i, j - i);
+        gty_buf_append(out, line + i, j - i);
         ink_off(out, color);
         i = j;
     }

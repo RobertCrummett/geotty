@@ -9,25 +9,25 @@
 #include "platform/platform.h"
 #include "util/util.h"
 
-rv_vector *rv_vector_create(int64_t npts, int64_t nfeat, int nfields)
+gty_vector *gty_vector_create(int64_t npts, int64_t nfeat, int nfields)
 {
-    rv_vector *v;
+    gty_vector *v;
 
     if (npts <= 0 || nfeat <= 0 || nfields < 1) return NULL;
-    if (nfields > RV_VEC_MAXFIELDS) nfields = RV_VEC_MAXFIELDS;
+    if (nfields > GTY_VEC_MAXFIELDS) nfields = GTY_VEC_MAXFIELDS;
 
-    v = rv_xcalloc(1, sizeof *v);
-    v->x = rv_xcalloc((size_t)npts, sizeof *v->x);
-    v->y = rv_xcalloc((size_t)npts, sizeof *v->y);
-    v->val = rv_xcalloc((size_t)npts * (size_t)nfields, sizeof *v->val);
-    v->feat = rv_xcalloc((size_t)nfeat, sizeof *v->feat);
+    v = gty_xcalloc(1, sizeof *v);
+    v->x = gty_xcalloc((size_t)npts, sizeof *v->x);
+    v->y = gty_xcalloc((size_t)npts, sizeof *v->y);
+    v->val = gty_xcalloc((size_t)npts * (size_t)nfields, sizeof *v->val);
+    v->feat = gty_xcalloc((size_t)nfeat, sizeof *v->feat);
     v->npts = npts;
     v->nfeat = nfeat;
     v->nfields = nfields;
     return v;
 }
 
-void rv_vector_free(rv_vector *v)
+void gty_vector_free(gty_vector *v)
 {
     if (!v) return;
     free(v->x);
@@ -37,7 +37,7 @@ void rv_vector_free(rv_vector *v)
     free(v);
 }
 
-float rv_vector_value(const rv_vector *v, int f, int64_t i)
+float gty_vector_value(const gty_vector *v, int f, int64_t i)
 {
     if (!v || f < 0 || f >= v->nfields || i < 0 || i >= v->npts)
         return (float)NAN;
@@ -66,7 +66,7 @@ static double median_of(double *d, int n)
     return d[n / 2];
 }
 
-void rv_vector_finish(rv_vector *v)
+void gty_vector_finish(gty_vector *v)
 {
     static double gap[SPACING_SAMPLE];
     int64_t i, k;
@@ -111,7 +111,7 @@ void rv_vector_finish(rv_vector *v)
        across the whole file rather than taken from the first feature, which
        on a survey flown out and back is the shortest line there is. */
     for (k = 0; k < v->nfeat && ngap < SPACING_SAMPLE; k++) {
-        const rv_vfeature *ft = &v->feat[k];
+        const gty_vfeature *ft = &v->feat[k];
         int64_t step = ft->n > 64 ? ft->n / 64 : 1;
 
         for (i = 1; i < ft->n && ngap < SPACING_SAMPLE; i += step) {
@@ -142,8 +142,8 @@ void rv_vector_finish(rv_vector *v)
 
 /* Nothing on a grid, and it says so in the one way the renderer already
    understands.  Every pixel of the picture comes from drawing the geometry
-   instead; see rv_render_vector. */
-static int vec_read_tile(rv_raster *r, int level, int64_t tx, int64_t ty,
+   instead; see gty_render_vector. */
+static int vec_read_tile(gty_raster *r, int level, int64_t tx, int64_t ty,
                          float *dst)
 {
     int64_t i, n = (int64_t)r->tile_w * r->tile_h;
@@ -153,13 +153,13 @@ static int vec_read_tile(rv_raster *r, int level, int64_t tx, int64_t ty,
     return 0;
 }
 
-static void vec_close(rv_raster *r)
+static void vec_close(gty_raster *r)
 {
-    rv_vector_free(r->vec);
+    gty_vector_free(r->vec);
     r->vec = NULL;
 }
 
-static int vec_select_band(rv_raster *r, int band)
+static int vec_select_band(gty_raster *r, int band)
 {
     if (!r->vec || band < 0 || band >= r->vec->nfields) return -1;
     r->vec->field = band;
@@ -169,17 +169,17 @@ static int vec_select_band(rv_raster *r, int band)
     return 0;
 }
 
-static const char *vec_band_name(const rv_raster *r, int band)
+static const char *vec_band_name(const gty_raster *r, int band)
 {
     if (!r->vec || band < 0 || band >= r->vec->nfields) return NULL;
     return r->vec->name[band];
 }
 
-static const rv_raster_ops VECTOR_OPS = {
+static const gty_raster_ops VECTOR_OPS = {
     vec_read_tile, vec_close, vec_select_band, vec_band_name
 };
 
-rv_vector *rv_raster_vector(const rv_raster *r)
+gty_vector *gty_raster_vector(const gty_raster *r)
 {
     return (r && r->ops == &VECTOR_OPS) ? r->vec : NULL;
 }
@@ -195,7 +195,7 @@ rv_vector *rv_raster_vector(const rv_raster *r)
  * Everything else the face carries -- the name, the CRS, the channels and
  * their ranges -- is unaffected by which column is which, so it is not
  * here. */
-static void shape_raster(rv_raster *r, const rv_vector *v)
+static void shape_raster(gty_raster *r, const gty_vector *v)
 {
     double  w = v->extent.xmax - v->extent.xmin;
     double  h = v->extent.ymax - v->extent.ymin;
@@ -219,11 +219,11 @@ static void shape_raster(rv_raster *r, const rv_vector *v)
     r->width  = gw;
     r->height = gh;
     r->tile_w = r->tile_h = 256;
-    rv_raster_derive_levels(r,
-        rv_raster_auto_levels(gw, gh, r->tile_w, r->tile_h));
+    gty_raster_derive_levels(r,
+        gty_raster_auto_levels(gw, gh, r->tile_w, r->tile_h));
 
     /* North up, origin at the top-left corner of the top-left pixel. */
-    rv_gt_identity(&r->gt);
+    gty_gt_identity(&r->gt);
     r->gt.a[0] = v->extent.xmin;
     r->gt.a[1] = cell;
     r->gt.a[3] = v->extent.ymax;
@@ -244,37 +244,37 @@ static void shape_raster(rv_raster *r, const rv_vector *v)
  * is not opened again.  A viewer reinterpreting what it holds is the whole
  * of what a viewer does.
  *
- * rv_vector_finish is called rather than the extent being transposed by
+ * gty_vector_finish is called rather than the extent being transposed by
  * hand, because it is what the readers end with and it recomputes every
  * derived quantity from the points -- extent, per-field ranges, and the
  * nominal spacing.  Spacing is invariant under the swap, being
  * sqrt(dx*dx + dy*dy), and the ranges are values rather than positions; the
  * extent is the one that changes.  Recomputing all three costs one pass and
  * removes the question of which of them needed it. */
-void rv_vector_swap_xy(rv_raster *r)
+void gty_vector_swap_xy(gty_raster *r)
 {
-    rv_vector *v = rv_raster_vector(r);
+    gty_vector *v = gty_raster_vector(r);
     double    *t;
 
     if (!v) return;
     t = v->x; v->x = v->y; v->y = t;
     v->swapped = !v->swapped;
-    rv_vector_finish(v);
+    gty_vector_finish(v);
     shape_raster(r, v);
     r->vmin = v->fmin[v->field];
     r->vmax = v->fmax[v->field];
 }
 
-rv_raster *rv_vector_as_raster(rv_vector *v, const char *path,
+gty_raster *gty_vector_as_raster(gty_vector *v, const char *path,
                                char *err, int errsz)
 {
-    rv_raster *r;
+    gty_raster *r;
     double     w, h;
 
     if (!v) return NULL;
     if (v->npts < 1 || v->nfeat < 1) {
         snprintf(err, (size_t)errsz, "%s: no readings in it", path);
-        rv_vector_free(v);
+        gty_vector_free(v);
         return NULL;
     }
     w = v->extent.xmax - v->extent.xmin;
@@ -286,12 +286,12 @@ rv_raster *rv_vector_as_raster(rv_vector *v, const char *path,
                  "%s: every one of its %lld readings is at the same place, "
                  "so there is nothing to frame",
                  path, (long long)v->npts);
-        rv_vector_free(v);
+        gty_vector_free(v);
         return NULL;
     }
 
-    r = rv_xcalloc(1, sizeof *r);
-    r->dt = RV_DT_F32;
+    r = gty_xcalloc(1, sizeof *r);
+    r->dt = GTY_DT_F32;
     snprintf(r->dtname, sizeof r->dtname, "float32");
     r->has_nodata = 0;
     shape_raster(r, v);
@@ -304,7 +304,7 @@ rv_raster *rv_vector_as_raster(rv_vector *v, const char *path,
     r->has_range = 1;
     r->vmin = v->fmin[v->field];
     r->vmax = v->fmax[v->field];
-    rv_utf8_copy_str(r->name, sizeof r->name, rv_path_basename(path));
+    gty_utf8_copy_str(r->name, sizeof r->name, gty_path_basename(path));
     snprintf(r->path, sizeof r->path, "%s", path);
     snprintf(r->detail, sizeof r->detail, "%s", v->detail);
     r->ops = &VECTOR_OPS;

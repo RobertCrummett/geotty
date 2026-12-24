@@ -2,7 +2,7 @@
  *
  * Every survey directory in this line of work holds grids and the measurements
  * they were made from side by side: flight lines, gravity stations, soil
- * samples.  rv used to name those "vector data rather than a raster" and stop,
+ * samples.  geotty used to name those "vector data rather than a raster" and stop,
  * which is true and no use -- the advice a reader wants there is not "convert
  * it first", because converting a line survey to a grid is interpolation, and
  * interpolation is the step somebody opening the raw data is trying to see
@@ -23,10 +23,10 @@
  * count -- are exactly what `nbands` already means to the rest of the program,
  * so :band selects a channel here too, :info names it, and none of that had to
  * be written twice.  That correspondence is the reason a vector dataset can
- * wear an rv_raster face at all.
+ * wear an gty_raster face at all.
  */
-#ifndef RV_VECTOR_H
-#define RV_VECTOR_H
+#ifndef GTY_VECTOR_H
+#define GTY_VECTOR_H
 
 #include <stdint.h>
 
@@ -35,41 +35,41 @@
 
 /* More columns than any survey deliverable has had, and small enough that the
    names and ranges are fixed arrays. */
-#define RV_VEC_MAXFIELDS 48
-#define RV_VEC_NAMELEN   32
+#define GTY_VEC_MAXFIELDS 48
+#define GTY_VEC_NAMELEN   32
 
 typedef struct {
     int64_t first;      /* index of the first point */
     int32_t n;          /* how many */
     int32_t id;         /* the line number the file gave it, or -1 */
-} rv_vfeature;
+} gty_vfeature;
 
-typedef struct rv_vector {
+typedef struct gty_vector {
     double      *x, *y;         /* npts, in the file's own coordinates */
     float       *val;           /* nfields * npts, field-major */
     int64_t      npts;
 
-    rv_vfeature *feat;
+    gty_vfeature *feat;
     int64_t      nfeat;
 
     int          nfields;
-    char         name[RV_VEC_MAXFIELDS][RV_VEC_NAMELEN];
-    double       fmin[RV_VEC_MAXFIELDS], fmax[RV_VEC_MAXFIELDS];
+    char         name[GTY_VEC_MAXFIELDS][GTY_VEC_NAMELEN];
+    double       fmin[GTY_VEC_MAXFIELDS], fmax[GTY_VEC_MAXFIELDS];
     int          field;         /* which one is being shown */
 
     /* Whether the features are paths or loose readings.  It decides whether
        consecutive points are joined, and nothing else. */
     int          lines;
 
-    rv_extent    extent;
+    gty_extent    extent;
     /* The spacing between consecutive readings along a feature, in ground
        units.  It is what "one raster pixel" means for this dataset -- see
-       rv_vector_as_raster -- so that fitting shows the survey and 1:1 shows
+       gty_vector_as_raster -- so that fitting shows the survey and 1:1 shows
        one reading per screen pixel. */
     double       spacing;
 
     char         crs[64];
-    rv_proj      proj;
+    gty_proj      proj;
     int          has_proj;
 
     /* Where the geometry came from, for :info.  "12,481 readings on 214
@@ -90,22 +90,22 @@ typedef struct rv_vector {
        is not the file's own order.  A second swap clears it: the state is
        which of the two readings is showing, not how many times it changed. */
     int          swapped;
-} rv_vector;
+} gty_vector;
 
-rv_vector *rv_vector_create(int64_t npts, int64_t nfeat, int nfields);
-void       rv_vector_free(rv_vector *v);
+gty_vector *gty_vector_create(int64_t npts, int64_t nfeat, int nfields);
+void       gty_vector_free(gty_vector *v);
 
 /* Value of field `f` at point `i`, or NaN. */
-float rv_vector_value(const rv_vector *v, int f, int64_t i);
+float gty_vector_value(const gty_vector *v, int f, int64_t i);
 
 /* Fills extent, per-field ranges and the nominal spacing from the points that
    are there.  Call once the arrays are filled; readers all end with it. */
-void rv_vector_finish(rv_vector *v);
+void gty_vector_finish(gty_vector *v);
 
-/* The rv_raster face.
+/* The gty_raster face.
  *
  * A vector dataset genuinely has an extent, a coordinate system, a name and a
- * set of channels -- everything rv_raster carries except samples on a grid.
+ * set of channels -- everything gty_raster carries except samples on a grid.
  * So it wears one, whose read_tile answers NaN everywhere, and the picture
  * comes entirely from drawing the geometry.  That is not a conversion to a
  * raster: nothing is resampled and no value is invented.  It is the frame of
@@ -114,18 +114,18 @@ void rv_vector_finish(rv_vector *v);
  * renderer and a reader rather than a second program.
  *
  * The raster owns the vector and frees it.  Takes ownership even on failure.  */
-struct rv_raster;
-struct rv_raster *rv_vector_as_raster(rv_vector *v, const char *path,
+struct gty_raster;
+struct gty_raster *gty_vector_as_raster(gty_vector *v, const char *path,
                                       char *err, int errsz);
 
 /* The geometry behind a dataset, or NULL if it is a real grid. */
-struct rv_vector *rv_raster_vector(const struct rv_raster *r);
+struct gty_vector *gty_raster_vector(const struct gty_raster *r);
 
 /* Exchange the two coordinate columns of an open survey, and re-derive the
    raster face from the extent that results.  The remedy for a headerless
    file whose columns cannot be told apart by anything in it; a no-op on a
    real grid, whose columns are not a guess.  Reads what is already in
    memory differently and writes nothing. */
-void rv_vector_swap_xy(struct rv_raster *r);
+void gty_vector_swap_xy(struct gty_raster *r);
 
-#endif /* RV_VECTOR_H */
+#endif /* GTY_VECTOR_H */

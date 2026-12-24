@@ -5,8 +5,8 @@
  * with it about any mistake they shared; these come from the library
  * nearly every JPEG in the world has been through.
  */
-#ifndef RV_JPEG_FIXTURES_H
-#define RV_JPEG_FIXTURES_H
+#ifndef GTY_JPEG_FIXTURES_H
+#define GTY_JPEG_FIXTURES_H
 
 #include <stdint.h>
 
@@ -986,4 +986,4 @@ static const uint8_t TIF_JPEG_PHOTO[] = {
     0x49, 0x5f, 0xa1,
 };
 
-#endif /* RV_JPEG_FIXTURES_H */
+#endif /* GTY_JPEG_FIXTURES_H */

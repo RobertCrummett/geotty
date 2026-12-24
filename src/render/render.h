@@ -3,8 +3,8 @@
  * The interface is deliberately narrow (one call, no state) so that a GPU
  * renderer can be dropped in later with the same semantics.
  */
-#ifndef RV_RENDER_H
-#define RV_RENDER_H
+#ifndef GTY_RENDER_H
+#define GTY_RENDER_H
 
 #include <float.h>
 #include <math.h>
@@ -17,20 +17,20 @@
 typedef struct {
     uint8_t *rgb;      /* w * h * 3, row-major, top-left origin */
     /* One byte per pixel, non-zero where that pixel is a real sample.  Every
-       renderer here fills it, and it is what rv_render_outline draws from:
+       renderer here fills it, and it is what gty_render_outline draws from:
        the boundary of a survey is ragged, so it cannot be got from the
        dataset's rectangle, and it cannot be got from the colors either --
        the first entry of the grays colormap is the background color. */
     uint8_t *have;     /* w * h                                 */
     int      w, h;
     size_t   cap;
-} rv_image;
+} gty_image;
 
-void rv_image_resize(rv_image *img, int w, int h);
-void rv_image_free(rv_image *img);
+void gty_image_resize(gty_image *img, int w, int h);
+void gty_image_free(gty_image *img);
 
 typedef struct {
-    const rv_colormap *cmap;
+    const gty_colormap *cmap;
     double  vmin, vmax;
     /* Outside the dataset, and inside it with no reading.  The same color
        by default, and deliberately: the difference between "no survey here"
@@ -42,9 +42,9 @@ typedef struct {
     uint8_t loading_rgb[3]; /* nothing available at any level yet         */
     int     invert;
     /* A three-channel composite in plain red, green and blue rather than
-       the ternary basis.  See rv_render_ternary. */
+       the ternary basis.  See gty_render_ternary. */
     int     primaries;
-    /* How the range is spread over the ramp: RV_CMAP_SIZE entries mapping
+    /* How the range is spread over the ramp: GTY_CMAP_SIZE entries mapping
        the linear position of a value to the ramp entry it takes, or NULL
        for linear, which is the same thing as the identity and cheaper.
      *
@@ -55,7 +55,7 @@ typedef struct {
        out of step with the picture -- which it would, drawn from the ramp
        while the picture came from a formula. */
     const uint8_t *tf;
-} rv_render_opts;
+} gty_render_opts;
 
 /* Where screen pixel (0, 0) lands in the samples of a pyramid level, and how
  * far one pixel steps.  Level-space coordinates: divide the raster coordinate
@@ -74,11 +74,11 @@ typedef struct {
  *
  * `iw` and `ih` are the image's dimensions, not the view's, because the image
  * is what the picture is centered on -- see render_core. */
-void rv_render_pixel_origin(const rv_view *v, int level, int iw, int ih,
+void gty_render_pixel_origin(const gty_view *v, int level, int iw, int ih,
                             double *ox, double *oy,
                             double *step_x, double *step_y);
 
-/* Which sample a pixel takes, from the origin and step rv_render_pixel_origin
+/* Which sample a pixel takes, from the origin and step gty_render_pixel_origin
  * gives.  One expression, in one place, because the renderer and the readout
  * have to agree about it -- which is the same reason the origin is shared.
  *
@@ -101,7 +101,7 @@ void rv_render_pixel_origin(const rv_view *v, int level, int iw, int ih,
  * exact rational arithmetic for a step that comes from a double scale -- is
  * a great deal of machinery for the same answer.
  */
-static inline int64_t rv_render_sample_at(double origin, double step,
+static inline int64_t gty_render_sample_at(double origin, double step,
                                              int i)
 {
     double v = origin + (double)i * step;
@@ -120,17 +120,17 @@ static inline int64_t rv_render_sample_at(double origin, double step,
  *
  * `log` needs nothing but its own shape.  Decades is how many powers of ten
  * the ramp spans; three is the usual choice for counts. */
-int  rv_render_tf_equal(uint8_t *tf, const float *vals, int n,
+int  gty_render_tf_equal(uint8_t *tf, const float *vals, int n,
                         double vmin, double vmax);
-void rv_render_tf_log(uint8_t *tf, double decades);
-void rv_render_tf_identity(uint8_t *tf);
+void gty_render_tf_log(uint8_t *tf, double decades);
+void gty_render_tf_identity(uint8_t *tf);
 
 /* One sample, one color: normalize into the table, clamp NaN-safely, spread,
    invert.  The single copy both renderers color through -- the tile walk in
    render.c and the point walk in vecdraw.c -- so a value gets one color
-   whichever of them drew it.  `norm` is (RV_CMAP_SIZE - 1) / (vmax - vmin),
+   whichever of them drew it.  `norm` is (GTY_CMAP_SIZE - 1) / (vmax - vmin),
    precomputed by the caller because both loops are hot. */
-void rv_render_color(uint8_t *px, const rv_colormap *cm, double value,
+void gty_render_color(uint8_t *px, const gty_colormap *cm, double value,
                       double vmin, double norm, int invert,
                       const uint8_t *tf);
 
@@ -144,8 +144,8 @@ void rv_render_color(uint8_t *px, const rv_colormap *cm, double value,
  * guarantees is a single tile: that bounds the stall at one tile read per
  * frame and means real data is always drawn.  loading_rgb is used only if
  * even that cannot be obtained. */
-void rv_render(rv_image *img, rv_tilecache *tc, rv_raster *r,
-               const rv_view *v, const rv_render_opts *o);
+void gty_render(gty_image *img, gty_tilecache *tc, gty_raster *r,
+               const gty_view *v, const gty_render_opts *o);
 
 /* The same walk, resampling into a float buffer instead of coloring it.
  *
@@ -162,21 +162,21 @@ void rv_render(rv_image *img, rv_tilecache *tc, rv_raster *r,
  *
  * This exists so that two datasets can be differenced at the same ground
  * position: resample each, subtract, then color the result. */
-void rv_render_values(float *dst, uint8_t *cov, int w, int h,
-                      rv_tilecache *tc, rv_raster *r, const rv_view *v);
+void gty_render_values(float *dst, uint8_t *cov, int w, int h,
+                      gty_tilecache *tc, gty_raster *r, const gty_view *v);
 
 /* Colors a float buffer of img->w * img->h values: uncovered takes the
    background, covered-but-NaN takes the nodata color.  `cov` may be NULL,
    and then every NaN is nodata.  The other half of the pair above. */
-void rv_render_from_values(rv_image *img, const float *vals,
-                           const uint8_t *cov, const rv_render_opts *o);
+void gty_render_from_values(gty_image *img, const float *vals,
+                           const uint8_t *cov, const gty_render_opts *o);
 
 /* One channel of a ternary image: the resampled values and the range that
    fills its ramp.  Three of these make a picture. */
 typedef struct {
     const float *v;          /* img->w * img->h values, NaN where none */
     double       vmin, vmax;
-} rv_ternary_channel;
+} gty_ternary_channel;
 
 /* Three channels into one picture, the way a radiometric survey is read.
  *
@@ -197,8 +197,8 @@ typedef struct {
  * not a ternary color, and drawing it as though the missing channel read
  * zero would invent a mineral deficit that the survey never measured -- the
  * same reason a difference against nothing is not zero. */
-void rv_render_ternary(rv_image *img, const rv_ternary_channel ch[3],
-                       const rv_render_opts *o);
+void gty_render_ternary(gty_image *img, const gty_ternary_channel ch[3],
+                       const gty_render_opts *o);
 
 /* Draws a line of `rgb` around every boundary between sample and no sample,
    from img->have, which the renderer above has just filled.
@@ -219,8 +219,8 @@ void rv_render_ternary(rv_image *img, const rv_ternary_channel ch[3],
  *
  * That number replaces "0.6 ms of a 2640x1419 frame -- 14.3 against 13.7",
  * which stood here and does not reproduce.  Two methods agree on the new
- * one to within a tenth of a per cent: rvbench --border times the call
- * itself inside the frame, and running rvbench with and without the pass
+ * one to within a tenth of a per cent: gtybench --border times the call
+ * itself inside the frame, and running gtybench with and without the pass
  * differences it out the way the old note said it had.  39.77 timed,
  * 39.84 differenced, thirty frames each.  What changed between then and
  * now is not recorded anywhere; the fourteen-neighbor reach this walk has
@@ -264,11 +264,11 @@ void rv_render_ternary(rv_image *img, const rv_ternary_channel ch[3],
  * demonstrated against itself.
  *
  * Where the gain is whole is the headless path -- `--render`, sessions
- * rendered by a script, rvbench -- and on the text backends, whose frames
+ * rendered by a script, gtybench -- and on the text backends, whose frames
  * are a few hundred pixels and whose writes are correspondingly small.
  *
  * `:noborder` turns it off, which mattered more before this. */
-void rv_render_outline(rv_image *img, const uint8_t rgb[3]);
+void gty_render_outline(gty_image *img, const uint8_t rgb[3]);
 
 /* Points and lines, drawn where they are.
  *
@@ -276,7 +276,7 @@ void rv_render_outline(rv_image *img, const uint8_t rgb[3]);
  * each pixel; this walks the data and puts each reading where it belongs,
  * which is the only way round that works when the readings are not on a
  * grid.  Draws over whatever is already in `img` -- for a vector dataset
- * that is the background rv_render leaves behind, since its read_tile
+ * that is the background gty_render leaves behind, since its read_tile
  * answers NaN everywhere.  See vecdraw.c.
  *
  * So the frame cost follows the number of readings and not the size of the
@@ -295,24 +295,24 @@ void rv_render_outline(rv_image *img, const uint8_t rgb[3]);
  * the data rather than by the window, and no smaller window will get it
  * back.  A spatial index over the readings is the fix if one is ever
  * wanted; nothing here needs it yet. */
-void rv_render_vector(rv_image *img, const rv_raster *r, const rv_view *v,
-                      const rv_render_opts *o, int cx0, int cx1);
+void gty_render_vector(gty_image *img, const gty_raster *r, const gty_view *v,
+                      const gty_render_opts *o, int cx0, int cx1);
 
 /* The range of the readings inside the view, for the `a` key.  Returns 0
    when there is nothing in view to measure, and then leaves lo/hi alone. */
 /* The readings inside a rectangle of raster coordinates, subsampled to fit
    the buffer.  Returns how many were taken. */
-int rv_render_vector_sample(const rv_raster *r, double x0, double y0,
+int gty_render_vector_sample(const gty_raster *r, double x0, double y0,
                             double x1, double y1, float *out, int max);
 
-int rv_render_vector_percentiles(const rv_raster *r, const rv_view *v,
+int gty_render_vector_percentiles(const gty_raster *r, const gty_view *v,
                                  double plo, double phi,
                                  double *lo, double *hi);
 
 /* The reading nearest (sx, sy) in screen pixels, within `within` of it, for
    the readout.  Returns 0 when nothing is that close, which is what stops
    the cursor reporting a station half the window away. */
-int rv_render_vector_at(const rv_raster *r, const rv_view *v,
+int gty_render_vector_at(const gty_raster *r, const gty_view *v,
                         double sx, double sy, double within,
                         float *value, int32_t *line);
 
@@ -327,10 +327,10 @@ int rv_render_vector_at(const rv_raster *r, const rv_view *v,
  * cover a quarter of the other.  The numbers at its ends live in the status
  * line, since a framebuffer has no font. */
 /* The rows at the foot of the picture a color bar would take, or 0 if it
-   would not be drawn.  See rv_render_colorbar. */
-int rv_render_colorbar_rows(const rv_image *img, int labeled);
+   would not be drawn.  See gty_render_colorbar. */
+int gty_render_colorbar_rows(const gty_image *img, int labeled);
 
-void rv_render_colorbar(rv_image *img, const rv_render_opts *o,
+void gty_render_colorbar(gty_image *img, const gty_render_opts *o,
                         const char *lo, const char *hi);
 
 /* A distance scale: a bar of a round number of world units, labeled.
@@ -338,20 +338,20 @@ void rv_render_colorbar(rv_image *img, const rv_render_opts *o,
    `unit` names it -- meters for a projected raster, degrees for a geographic
    one -- and the caller is the only thing that knows which. */
 /* Text with a dark outline, legible over a picture of any color.  Plain
-   rv_render_text is for text on ground this program chose; anything drawn
+   gty_render_text is for text on ground this program chose; anything drawn
    over the data wants this one. */
-void rv_render_text_halo(rv_image *img, int x, int y, int scale,
+void gty_render_text_halo(gty_image *img, int x, int y, int scale,
                          const char *s, const uint8_t rgb[3]);
 
-void rv_render_scalebar(rv_image *img, double world_per_px, int meters);
+void gty_render_scalebar(gty_image *img, double world_per_px, int meters);
 
 /* The smallest text this can draw and still be read: five pixels tall, and
    only the characters a number or a distance needs.  Exposed because the
    color scale and the distance scale both label themselves, and because a
    framebuffer is the only surface every backend shares. */
-void rv_render_text(rv_image *img, int x, int y, int scale, const char *s,
+void gty_render_text(gty_image *img, int x, int y, int scale, const char *s,
                     const uint8_t rgb[3]);
-int  rv_render_text_width(const char *s, int scale);
+int  gty_render_text_width(const char *s, int scale);
 
 /* The text scale the two color-bar labels can be drawn at without touching,
    or 0 if even the smallest will not fit and neither should be drawn.
@@ -362,20 +362,20 @@ int  rv_render_text_width(const char *s, int scale);
  * came out as `1.247e-086.82` -- one wrong number rather than two right ones.
  * Pixels cannot tell two overlapping labels from one wide one, so the
  * decision is tested here instead of in the picture. */
-int  rv_render_label_scale(const char *lo, const char *hi, int bw, int tscale);
+int  gty_render_label_scale(const char *lo, const char *hi, int bw, int tscale);
 
 /* Asks the cache to start on the ring of tiles just outside the viewport, so
    that panning does not wait for them.  Does nothing without workers. */
-void rv_render_prefetch(rv_tilecache *tc, rv_raster *r, const rv_view *v);
+void gty_render_prefetch(gty_tilecache *tc, gty_raster *r, const gty_view *v);
 
 /* Single-sample lookup, for the value readout.  Returns NaN outside the
    raster. */
-float rv_render_sample(rv_tilecache *tc, rv_raster *r, int level,
+float gty_render_sample(gty_tilecache *tc, gty_raster *r, int level,
                        int64_t lx, int64_t ly);
 
 /* Non-blocking sample.  Returns 1 and stores the value (NaN outside the
    raster), or 0 if the tile is still loading. */
-int rv_render_sample_try(rv_tilecache *tc, rv_raster *r, int level,
+int gty_render_sample_try(gty_tilecache *tc, gty_raster *r, int level,
                          int64_t lx, int64_t ly, float *out);
 
 /* The values below which `plo` and `phi` percent of the samples the view
@@ -389,15 +389,15 @@ int rv_render_sample_try(rv_tilecache *tc, rv_raster *r, int level,
  * per cent off each end is what every GIS does by default and what makes a
  * radiometric survey legible.  Pass 0 and 100 to get the extremes back --
  * there used to be a second function for exactly that, duplicating most of
- * this one, with rvbench as its only caller outside the tests. */
-int rv_render_visible_percentiles(rv_tilecache *tc, rv_raster *r,
-                                  const rv_view *v, double plo, double phi,
+ * this one, with gtybench as its only caller outside the tests. */
+int gty_render_visible_percentiles(gty_tilecache *tc, gty_raster *r,
+                                  const gty_view *v, double plo, double phi,
                                   double *lo, double *hi);
 
 /* Fills `out` with up to `max` samples of the rectangle, on the same coarse
    grid the contrast stretch uses.  Exposed because the histogram needs the
    samples themselves rather than a summary of them. */
-int rv_render_sample_region(rv_tilecache *tc, rv_raster *r, int level,
+int gty_render_sample_region(gty_tilecache *tc, gty_raster *r, int level,
                             double x0, double y0, double x1, double y1,
                             float *out, int max);
 
@@ -408,14 +408,14 @@ int rv_render_sample_region(rv_tilecache *tc, rv_raster *r, int level,
  * in use and how much data is being clipped onto the ends of the ramp.  That
  * is the question `[` `]` `{` `}` are being pressed to answer, and until this
  * existed they were being pressed blind. */
-void rv_render_histogram(rv_image *img, const rv_render_opts *o,
+void gty_render_histogram(gty_image *img, const gty_render_opts *o,
                          const float *values, int n,
                          double dmin, double dmax);
 
 /* Samples `n` points evenly along a line given in level-0 coordinates.  A
    point with no value -- outside, nodata, or not loaded -- is NaN.  Returns
    how many were written, which is `n` or zero. */
-int rv_render_sample_line(rv_tilecache *tc, rv_raster *r, int level,
+int gty_render_sample_line(gty_tilecache *tc, gty_raster *r, int level,
                           double x0, double y0, double x1, double y1,
                           float *out, int n);
 
@@ -426,33 +426,33 @@ int rv_render_sample_line(rv_tilecache *tc, rv_raster *r, int level,
  * picture happens to be stretched to would flatten the shape.  The line is
  * colored by the colormap, so a feature on the profile and the same feature
  * on the map are the same color and can be found by eye. */
-void rv_render_profile(rv_image *img, const rv_render_opts *o,
+void gty_render_profile(gty_image *img, const gty_render_opts *o,
                        const float *v, int n);
 
 typedef struct {
     int    n;              /* valid samples found; 0 means nothing else is set */
     double min, max, mean;
     double lo, hi;         /* the percentiles that were asked for */
-} rv_stats;
+} gty_stats;
 
 /* The same coarse scan over an arbitrary rectangle, in level-0 sample
    coordinates, plus the summary a person wants when they have drawn a box
    around something: how many samples, and what they are.
  *
- * `level` is which pyramid level to read, normally rv_view_level for what the
+ * `level` is which pyramid level to read, normally gty_view_level for what the
  * screen is showing -- statistics over a region should describe the data the
  * user is looking at, not silently read finer data they are not. */
-int rv_render_stats(rv_tilecache *tc, rv_raster *r, int level,
+int gty_render_stats(gty_tilecache *tc, gty_raster *r, int level,
                     double x0, double y0, double x1, double y1,
-                    double plo, double phi, rv_stats *out);
+                    double plo, double phi, gty_stats *out);
 
 /* A rectangle outline, drawn twice in contrasting colors one pixel apart so
    that it is visible against any colormap.  Coordinates are framebuffer
    pixels and may lie outside it; the parts that do are clipped. */
-void rv_render_rect(rv_image *img, int x0, int y0, int x1, int y1);
+void gty_render_rect(gty_image *img, int x0, int y0, int x1, int y1);
 
 /* A line between two framebuffer points, in the same two tones as the
    rectangle so that a line and a box read as the same kind of mark. */
-void rv_render_line(rv_image *img, int x0, int y0, int x1, int y1);
+void gty_render_line(gty_image *img, int x0, int y0, int x1, int y1);
 
-#endif /* RV_RENDER_H */
+#endif /* GTY_RENDER_H */

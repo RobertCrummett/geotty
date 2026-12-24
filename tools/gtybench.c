@@ -1,4 +1,4 @@
-/* rvbench.c -- headless render benchmark and visual check.
+/* gtybench.c -- headless render benchmark and visual check.
  *
  * Renders frames the way the viewer does, without a terminal, so the
  * rendering path can be timed and inspected in isolation.  Writing a PPM is
@@ -25,7 +25,7 @@
 #include "util/util.h"
 
 static const char USAGE[] =
-    "usage: rvbench [options] FILE   (any raster or survey rv reads)\n"
+    "usage: gtybench [options] FILE   (any raster or survey geotty reads)\n"
     "\n"
     "  --size WxH      framebuffer size (default 1200x800)\n"
     "  --cells CxR     terminal size instead, in characters -- the\n"
@@ -98,7 +98,7 @@ static int want_size(const char *opt, const char *s, int *w, int *h,
                      const char *eg)
 {
     if (parse_size(s, w, h) == 0 && *w > 0 && *h > 0) return 0;
-    fprintf(stderr, "rvbench: %s %s: wants WxH, like %s\n", opt, s, eg);
+    fprintf(stderr, "gtybench: %s %s: wants WxH, like %s\n", opt, s, eg);
     return -1;
 }
 
@@ -112,8 +112,8 @@ int main(int argc, char **argv)
     int shade = 0;               /* 0 off, 1 blended, 2 gray */
     double shade_z = 0.0;        /* 0: measure one, as the viewer does */
     float *vals = NULL, *shbuf = NULL;
-    rv_light   light;
-    rv_lattice shade_lat = {0.0, 0.0, 1.0, 1.0};
+    gty_light   light;
+    gty_lattice shade_lat = {0.0, 0.0, 1.0, 1.0};
     char  unit[96] = "";
     uint64_t shade_total = 0;
     int      border = 0;         /* the line round the data; see --border */
@@ -131,12 +131,12 @@ int main(int argc, char **argv)
     size_t cache_mb = 256;
     char err[256] = {0};
 
-    rv_raster *r;
-    rv_tilecache *c;
-    rv_image img;
-    rv_view v;
-    rv_render_opts o;
-    rv_cache_stats st;
+    gty_raster *r;
+    gty_tilecache *c;
+    gty_image img;
+    gty_view v;
+    gty_render_opts o;
+    gty_cache_stats st;
     uint64_t t0, total = 0, worst = 0, first = 0, first_nowait = 0;
 
     for (int i = 1; i < argc; i++) {
@@ -149,7 +149,7 @@ int main(int argc, char **argv)
         else if (strcmp(a, "--zoom") == 0 && i + 1 < argc) zoom = atof(argv[++i]);
         else if (strcmp(a, "--center") == 0 && i + 1 < argc) {
             if (parse_pair(argv[++i], &cx, &cy) != 0) {
-                fprintf(stderr, "rvbench: --center wants X,Y\n");
+                fprintf(stderr, "gtybench: --center wants X,Y\n");
                 return 2;
             }
         }
@@ -172,7 +172,7 @@ int main(int argc, char **argv)
             /* The same cap the cache applies, so the number this prints in
                its report is the number of threads that existed. */
             workers = atoi(argv[++i]);
-            if (workers > RV_MAX_WORKERS) workers = RV_MAX_WORKERS;
+            if (workers > GTY_MAX_WORKERS) workers = GTY_MAX_WORKERS;
         }
         else if (strcmp(a, "--cmap") == 0 && i + 1 < argc) cmap_name = argv[++i];
         else if (strcmp(a, "--cache") == 0 && i + 1 < argc) cache_mb = (size_t)atoi(argv[++i]);
@@ -188,7 +188,7 @@ int main(int argc, char **argv)
         else if (strcmp(a, "--colors") == 0 && i + 1 < argc) colors_name = argv[++i];
         else if (strcmp(a, "--ppm") == 0 && i + 1 < argc) ppm = argv[++i];
         else if (strcmp(a, "--png") == 0 && i + 1 < argc) png_out = argv[++i];
-        else if (a[0] == '-' && a[1]) { fprintf(stderr, "rvbench: unknown option %s\n", a); return 2; }
+        else if (a[0] == '-' && a[1]) { fprintf(stderr, "gtybench: unknown option %s\n", a); return 2; }
         else path = a;
     }
     if (!path) { fputs(USAGE, stderr); return 2; }
@@ -212,9 +212,9 @@ int main(int argc, char **argv)
         int cw = cell_w, ch = cell_h;
 
         if (gfx_name) {
-            rv_gfx *probe = rv_gfx_create(gfx_name);
+            gty_gfx *probe = gty_gfx_create(gfx_name);
             if (!probe) {
-                fprintf(stderr, "rvbench: unknown backend %s\n", gfx_name);
+                fprintf(stderr, "gtybench: unknown backend %s\n", gfx_name);
                 return 1;
             }
             if (probe->fixed_cell) { cw = probe->cell_w; ch = probe->cell_h; }
@@ -226,17 +226,17 @@ int main(int argc, char **argv)
                cells_c, cells_r, cw, ch, w, h);
     }
 
-    r = rv_raster_open(path, err, sizeof err);
-    if (!r) { fprintf(stderr, "rvbench: %s\n", err); return 1; }
-    c = rv_cache_create(r, cache_mb * 1024 * 1024, workers);
+    r = gty_raster_open(path, err, sizeof err);
+    if (!r) { fprintf(stderr, "gtybench: %s\n", err); return 1; }
+    c = gty_cache_create(r, cache_mb * 1024 * 1024, workers);
 
     memset(&img, 0, sizeof img);
-    rv_image_resize(&img, w, h);
-    rv_view_init(&v, w, h);
-    rv_view_fit(&v, r->width, r->height);
+    gty_image_resize(&img, w, h);
+    gty_view_init(&v, w, h);
+    gty_view_fit(&v, r->width, r->height);
     if (zoom > 0) {
         v.scale = zoom;
-        rv_view_clamp_scale(&v, r->width, r->height);
+        gty_view_clamp_scale(&v, r->width, r->height);
     }
     if (cx >= 0 && cy >= 0) {
         v.cx = cx;
@@ -244,46 +244,46 @@ int main(int argc, char **argv)
     }
 
     memset(&o, 0, sizeof o);
-    o.cmap = rv_colormap_by_name(cmap_name);
-    if (!o.cmap) { fprintf(stderr, "rvbench: unknown colormap %s\n", cmap_name); return 1; }
+    o.cmap = gty_colormap_by_name(cmap_name);
+    if (!o.cmap) { fprintf(stderr, "gtybench: unknown colormap %s\n", cmap_name); return 1; }
     o.vmin = r->has_range ? r->vmin : 0.0;
     o.vmax = r->has_range ? r->vmax : 1.0;
     o.bg[0] = 16; o.bg[1] = 16; o.bg[2] = 20;
     o.nodata_rgb[0] = 40; o.nodata_rgb[1] = 40; o.nodata_rgb[2] = 46;
 
     if (autorange &&
-        !rv_render_visible_percentiles(c, r, &v, 0, 100, &o.vmin, &o.vmax))
-        fprintf(stderr, "rvbench: nothing visible to auto-scale\n");
+        !gty_render_visible_percentiles(c, r, &v, 0, 100, &o.vmin, &o.vmax))
+        fprintf(stderr, "gtybench: nothing visible to auto-scale\n");
 
     printf("%s  %lldx%lld %s  %d levels  tile %dx%d\n", r->name,
-           (long long)r->width, (long long)r->height, rv_dt_name(r->dt),
+           (long long)r->width, (long long)r->height, gty_dt_name(r->dt),
            r->nlevels, r->tile_w, r->tile_h);
     printf("view %dx%d  scale %.4g  level %d  range [%.6g, %.6g]\n",
-           w, h, v.scale, rv_view_level(&v, r->nlevels), o.vmin, o.vmax);
+           w, h, v.scale, gty_view_level(&v, r->nlevels), o.vmin, o.vmax);
 
     /* The shading needs a value per framebuffer pixel and a lit fraction per
        framebuffer pixel, which is what the viewer allocates too. */
     /* The contours want the same value-per-pixel field the shading does,
        and only one of the two need allocate it. */
     if (contour > 0.0 && !shade)
-        vals = rv_xmalloc((size_t)w * h * sizeof *vals);
+        vals = gty_xmalloc((size_t)w * h * sizeof *vals);
     if (shade) {
-        vals = rv_xmalloc((size_t)w * h * sizeof *vals);
-        shbuf = rv_xmalloc((size_t)w * h * sizeof *shbuf);
+        vals = gty_xmalloc((size_t)w * h * sizeof *vals);
+        shbuf = gty_xmalloc((size_t)w * h * sizeof *shbuf);
         light.azimuth = 315.0;
         light.altitude = 45.0;
         light.z = shade_z;
-        rv_hillshade_geometry(&light, &r->gt, r->crs, &v,
-                              rv_view_level(&v, r->nlevels), unit, sizeof unit);
-        rv_render_pixel_origin(&v, rv_view_level(&v, r->nlevels), w, h,
+        gty_hillshade_geometry(&light, &r->gt, r->crs, &v,
+                              gty_view_level(&v, r->nlevels), unit, sizeof unit);
+        gty_render_pixel_origin(&v, gty_view_level(&v, r->nlevels), w, h,
                                &shade_lat.ox, &shade_lat.oy,
                                &shade_lat.step_x, &shade_lat.step_y);
         if (!(light.z > 0.0)) {
             /* Measured once, off the first frame, exactly as the viewer
                measures it -- and not counted in the per-frame time, because
                the viewer does not pay it per frame either. */
-            rv_render_values(vals, NULL, w, h, c, r, &v);
-            light.z = rv_hillshade_auto_z(vals, w, h, &shade_lat, &light, 90.0);
+            gty_render_values(vals, NULL, w, h, c, r, &v);
+            light.z = gty_hillshade_auto_z(vals, w, h, &shade_lat, &light, 90.0);
         }
         printf("hillshade %s  light 315/45  z %.4g  %.3g px/sample  %s\n",
                shade == 2 ? "gray" : "blended", light.z,
@@ -306,20 +306,20 @@ int main(int argc, char **argv)
              *
              * The center is kept on the raster rather than merely overlapping
              * it, so at least half of every frame is data. */
-            rv_view_pan_screen(&v, pan_dir * w * 0.05, 0);
+            gty_view_pan_screen(&v, pan_dir * w * 0.05, 0);
             if (v.cx < 0)                  { v.cx = 0;               pan_dir = 1; }
             if (v.cx > (double)r->width)   { v.cx = (double)r->width; pan_dir = -1; }
         }
-        t0 = rv_time_ns();
-        rv_render(&img, c, r, &v, &o);
+        t0 = gty_time_ns();
+        gty_render(&img, c, r, &v, &o);
         /* The cold first frame is the one that matters: with workers it is
            what the user waits for before seeing anything at all. */
-        if (f == 0) first_nowait = rv_time_ns() - t0;
+        if (f == 0) first_nowait = gty_time_ns() - t0;
         /* Asynchronous mode returns a coarse frame immediately; wait for the
            tiles and redraw so the timing covers the same work in both modes. */
         if (workers > 0) {
-            rv_cache_drain(c);
-            rv_render(&img, c, r, &v, &o);
+            gty_cache_drain(c);
+            gty_render(&img, c, r, &v, &o);
         }
         /* Timed inside the frame, and separately, because the whole point
            of measuring it is to know what the shading costs rather than
@@ -330,10 +330,10 @@ int main(int argc, char **argv)
                border costs.  Measuring the two together is how a claim of
                "0.6 ms" can sit in a header without anybody being able to
                reproduce it. */
-            uint64_t b0 = rv_time_ns();
+            uint64_t b0 = gty_time_ns();
 
-            rv_render_outline(&img, WHITE);
-            border_total += rv_time_ns() - b0;
+            gty_render_outline(&img, WHITE);
+            border_total += gty_time_ns() - b0;
         }
         /* Timed inside the frame and separately, for the same reason the
            border and the shading are.  The min-max scan over every pixel is
@@ -346,41 +346,41 @@ int main(int argc, char **argv)
            the first sample center are handed over.  pixel_scale is 1: this
            is not a coarse frame. */
         if (contour > 0.0) {
-            rv_contour_opts co;
+            gty_contour_opts co;
             uint64_t        c0;
             double          col, row;
 
             memset(&co, 0, sizeof co);
             co.interval = contour;
             co.stepx = v.scale > 0.0 ? 1.0 / v.scale : 0.0;
-            co.stepy = rv_view_scale_y(&v) > 0.0
-                     ? 1.0 / rv_view_scale_y(&v) : 0.0;
-            rv_view_to_raster(&v, 0.0, 0.0, &col, &row);
-            rv_view_to_screen(&v, floor(col) + 0.5, floor(row) + 0.5,
+            co.stepy = gty_view_scale_y(&v) > 0.0
+                     ? 1.0 / gty_view_scale_y(&v) : 0.0;
+            gty_view_to_raster(&v, 0.0, 0.0, &col, &row);
+            gty_view_to_screen(&v, floor(col) + 0.5, floor(row) + 0.5,
                               &co.ox, &co.oy);
             co.pixel_scale = 1.0;
 
-            c0 = rv_time_ns();
-            if (!shade) rv_render_values(vals, NULL, w, h, c, r, &v);
-            contour_levels = rv_draw_contours(&img, vals, &co);
-            contour_total += rv_time_ns() - c0;
+            c0 = gty_time_ns();
+            if (!shade) gty_render_values(vals, NULL, w, h, c, r, &v);
+            contour_levels = gty_draw_contours(&img, vals, &co);
+            contour_total += gty_time_ns() - c0;
         }
         if (shade) {
-            uint64_t s0 = rv_time_ns();
+            uint64_t s0 = gty_time_ns();
 
-            rv_render_values(vals, NULL, w, h, c, r, &v);
-            rv_hillshade_buffer(shbuf, vals, w, h, &shade_lat, &light);
-            if (shade == 2) rv_hillshade_gray(&img, shbuf);
-            else            rv_hillshade_blend(&img, shbuf);
-            shade_total += rv_time_ns() - s0;
+            gty_render_values(vals, NULL, w, h, c, r, &v);
+            gty_hillshade_buffer(shbuf, vals, w, h, &shade_lat, &light);
+            if (shade == 2) gty_hillshade_gray(&img, shbuf);
+            else            gty_hillshade_blend(&img, shbuf);
+            shade_total += gty_time_ns() - s0;
         }
         /* The readings themselves, for a survey.
          *
-           rv_render walks the framebuffer and asks the data what is at each
+           gty_render walks the framebuffer and asks the data what is at each
            pixel, which for a vector-backed raster draws the grid
-           rv_vector_as_raster synthesizes to give the view something to
+           gty_vector_as_raster synthesizes to give the view something to
            frame.  That is not what the viewer puts on screen: draw.c
-           follows it with rv_render_vector, which walks the readings.
+           follows it with gty_render_vector, which walks the readings.
 
            So handed a survey this measured the wrong renderer and said
            nothing -- 1.39 ms a frame for a million readings, a thousand
@@ -391,21 +391,21 @@ int main(int argc, char **argv)
 
            Timed separately for the reason the contours and the border are:
            what a survey frame costs is not what drawing the readings costs,
-           and the open item this exists to settle -- rv_render_vector walks
+           and the open item this exists to settle -- gty_render_vector walks
            every reading each frame -- is the second number. */
-        if (rv_raster_vector(r)) {
-            uint64_t v0 = rv_time_ns();
+        if (gty_raster_vector(r)) {
+            uint64_t v0 = gty_time_ns();
 
-            rv_render_vector(&img, r, &v, &o, 0, img.w - 1);
-            vector_total += rv_time_ns() - v0;
+            gty_render_vector(&img, r, &v, &o, 0, img.w - 1);
+            vector_total += gty_time_ns() - v0;
         }
-        dt = rv_time_ns() - t0;
+        dt = gty_time_ns() - t0;
         total += dt;
         if (f == 0) first = dt;
         if (dt > worst) worst = dt;
     }
 
-    rv_cache_get_stats(c, &st);
+    gty_cache_get_stats(c, &st);
     printf("%d frames: mean %.2f ms, worst %.2f ms\n", frames,
            (double)total / frames / 1e6, (double)worst / 1e6);
     if (shade)
@@ -414,9 +414,9 @@ int main(int argc, char **argv)
     if (border)
         printf("  of which the border: %.2f ms a frame\n",
                (double)border_total / frames / 1e6);
-    if (rv_raster_vector(r))
+    if (gty_raster_vector(r))
         printf("  of which the %lld readings: %.2f ms a frame\n",
-               (long long)rv_raster_vector(r)->npts,
+               (long long)gty_raster_vector(r)->npts,
                (double)vector_total / frames / 1e6);
     if (contour > 0.0)
         printf("  of which contours every %g: %.2f ms a frame, %s\n",
@@ -435,42 +435,42 @@ int main(int argc, char **argv)
     /* The renderer is only half the frame: the escape sequence that carries it
        has to be built too, and Sixel is much more work than the others. */
     if (gfx_name) {
-        rv_gfx *g = rv_gfx_create(gfx_name);
-        rv_buf b;
+        gty_gfx *g = gty_gfx_create(gfx_name);
+        gty_buf b;
         uint64_t etotal = 0, eworst = 0;
 
-        if (!g) { fprintf(stderr, "rvbench: unknown backend %s\n", gfx_name); return 1; }
+        if (!g) { fprintf(stderr, "gtybench: unknown backend %s\n", gfx_name); return 1; }
         /* The text backends emit one SGR per color change, so how many
            colors the stream is allowed to ask for changes both the time and
            the size.  A 256-color terminal at the far end of an ssh session
            is the case worth being able to measure. */
         if (colors_name) {
-            int d = strcmp(colors_name, "256") == 0 ? RV_COLOR_256
-                  : strcmp(colors_name, "16") == 0  ? RV_COLOR_16
-                  : strcmp(colors_name, "true") == 0 ? RV_COLOR_TRUE : -1;
+            int d = strcmp(colors_name, "256") == 0 ? GTY_COLOR_256
+                  : strcmp(colors_name, "16") == 0  ? GTY_COLOR_16
+                  : strcmp(colors_name, "true") == 0 ? GTY_COLOR_TRUE : -1;
             if (d < 0) {
-                fprintf(stderr, "rvbench: --colors %s: try true, 256 or 16\n",
+                fprintf(stderr, "gtybench: --colors %s: try true, 256 or 16\n",
                         colors_name);
                 return 1;
             }
-            rv_term_set_colors(d);
+            gty_term_set_colors(d);
         }
         memset(&b, 0, sizeof b);
         g->cell_w = 10;
         g->cell_h = 20;
         for (int f = 0; f < frames; f++) {
             uint64_t dt;
-            rv_buf_clear(&b);
-            t0 = rv_time_ns();
+            gty_buf_clear(&b);
+            t0 = gty_time_ns();
             g->draw(g, &b, img.rgb, img.w, img.h);
-            dt = rv_time_ns() - t0;
+            dt = gty_time_ns() - t0;
             etotal += dt;
             if (dt > eworst) eworst = dt;
         }
         printf("%s encode: mean %.2f ms, worst %.2f ms, %.1f KB per frame\n",
                g->name, (double)etotal / frames / 1e6, (double)eworst / 1e6,
                b.len / 1024.0);
-        rv_buf_free(&b);
+        gty_buf_free(&b);
         g->destroy(g);
     }
 
@@ -479,19 +479,19 @@ int main(int argc, char **argv)
        written beside it, which cannot catch a shared misunderstanding of the
        format; somebody else's decoder can. */
     if (png_out) {
-        rv_buf b;
+        gty_buf b;
         FILE *fp = fopen(png_out, "wb");
         if (!fp) {
-            fprintf(stderr, "rvbench: cannot write %s\n", png_out);
+            fprintf(stderr, "gtybench: cannot write %s\n", png_out);
             return 1;
         }
         memset(&b, 0, sizeof b);
-        if (rv_png_encode_paletted(&b, img.rgb, img.w, img.h) != 0)
-            rv_png_encode(&b, img.rgb, img.w, img.h);
+        if (gty_png_encode_paletted(&b, img.rgb, img.w, img.h) != 0)
+            gty_png_encode(&b, img.rgb, img.w, img.h);
         fwrite(b.data, 1, b.len, fp);
         fclose(fp);
         printf("wrote %s (%.1f KB)\n", png_out, b.len / 1024.0);
-        rv_buf_free(&b);
+        gty_buf_free(&b);
     }
 
     /* Whatever the view was told to do, the frame that came out may hold
@@ -515,15 +515,15 @@ int main(int argc, char **argv)
 
     if (ppm) {
         FILE *fp = fopen(ppm, "wb");
-        if (!fp) { fprintf(stderr, "rvbench: cannot write %s\n", ppm); return 1; }
+        if (!fp) { fprintf(stderr, "gtybench: cannot write %s\n", ppm); return 1; }
         fprintf(fp, "P6\n%d %d\n255\n", img.w, img.h);
         fwrite(img.rgb, 1, (size_t)img.w * img.h * 3, fp);
         fclose(fp);
         printf("wrote %s\n", ppm);
     }
 
-    rv_image_free(&img);
-    rv_cache_destroy(c);
-    rv_raster_close(r);
+    gty_image_free(&img);
+    gty_cache_destroy(c);
+    gty_raster_close(r);
     return 0;
 }

@@ -8,8 +8,8 @@ the wrong colors, the wrong bands, a band stretched that should not be.
 SOURCE = 'src/app/app.c'
 MUTATIONS = [
     ('rgb turning on the ternary basis instead',
-     "        int mode = verb[0] == 'r' ? RV_COMPOSE_RGB : RV_COMPOSE_TERNARY;",
-     "        int mode = RV_COMPOSE_TERNARY;"),
+     "        int mode = verb[0] == 'r' ? GTY_COMPOSE_RGB : GTY_COMPOSE_TERNARY;",
+     "        int mode = GTY_COMPOSE_TERNARY;"),
 
     # One channel three times is a gray picture, not an error.
     ('every copy of the file left on its first band',
@@ -22,8 +22,8 @@ MUTATIONS = [
      '    if (0) {'),
 
     ('the file opened again each time rgb is turned on',
-     '        if (want && mode == RV_COMPOSE_RGB && a->nds == 1 &&',
-     '        if (want && mode == RV_COMPOSE_RGB && a->nds >= 1 &&'),
+     '        if (want && mode == GTY_COMPOSE_RGB && a->nds == 1 &&',
+     '        if (want && mode == GTY_COMPOSE_RGB && a->nds >= 1 &&'),
 
     ('a two-band file taken for a picture',
      '            a->raster->nbands >= 3 && rgb_from_bands(a) != 0)',

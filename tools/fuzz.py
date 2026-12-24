@@ -2,12 +2,12 @@
 
 A reader is allowed to refuse a file, which is exit 1, or to open it, which
 is exit 0.  It is not allowed to crash, to hang, or to exit with anything
-else.  This makes several thousand damaged files and asks rv three questions
+else.  This makes several thousand damaged files and asks geotty three questions
 of each.
 
     python tools\\fuzz.py                 250 mutants of every seed
     python tools\\fuzz.py 40              fewer, for a quick look
-    python tools\\fuzz.py 250 build-gcc\\rv.exe
+    python tools\\fuzz.py 250 build-gcc\\geotty.exe
 
 It is not part of tools\\check.ps1, for two reasons that are both worth
 keeping in view.  It needs gdal_translate to make its seeds, and GDAL is a
@@ -32,7 +32,7 @@ says.  The database has its own tool, fuzzgdb.py, for that reason.
 
 And it found something that was not a crash.  A refusal that quotes the
 file it refuses is quoting bytes somebody else wrote; a damaged ERS header
-came back in rv's own error message, and one written on purpose cleared the
+came back in geotty's own error message, and one written on purpose cleared the
 screen.  docs/TESTING.md has it.  A fuzzer's findings are whatever turns up
 in its output, not only the rows marked BAD -- read the refusals.
 """
@@ -45,13 +45,13 @@ import tempfile
 import time
 
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 250
-RV = os.path.abspath(sys.argv[2] if len(sys.argv) > 2 else 'build/rv.exe')
+GEOTTY = os.path.abspath(sys.argv[2] if len(sys.argv) > 2 else 'build/geotty.exe')
 SRC = 'data/examples/terrain_tile_z9.tif'
 GRIDS = ('data/abitibi/Abitibi_QC_ON_50m_mag_res_mask.GRD',
          'data/geodawn/22103_area1_grids/22103_k_a1.grd')
 
-if not os.path.exists(RV):
-    sys.exit('%s not built -- run .\\build.ps1 first' % RV)
+if not os.path.exists(GEOTTY):
+    sys.exit('%s not built -- run .\\build.ps1 first' % GEOTTY)
 TRANSLATE = shutil.which('gdal_translate')
 ADDO = shutil.which('gdaladdo')
 if not TRANSLATE:
@@ -64,7 +64,7 @@ if not os.path.exists(SRC):
 
 # The same damage every run, so a finding can be made again.
 random.seed(20261115)
-OUT = tempfile.mkdtemp(prefix='rv-fuzz-')
+OUT = tempfile.mkdtemp(prefix='geotty-fuzz-')
 
 
 def gdal(tool, *args):
@@ -127,7 +127,7 @@ for g in GRIDS:
 print('%d seeds in %s' % (len(seeds), OUT))
 kinds = {}
 for kind, p, side in seeds:
-    r = subprocess.run([RV, '--print', 'info', p], capture_output=True)
+    r = subprocess.run([GEOTTY, '--print', 'info', p], capture_output=True)
     kinds[kind] = kinds.get(kind, 0) + 1
     if r.returncode != 0:
         sys.exit('the seed %s does not open (exit %d), so damaging it would '
@@ -207,7 +207,7 @@ for kind, p, side in seeds:
             t = time.time()
             r = None
             try:
-                r = subprocess.run([RV] + args + [q], capture_output=True,
+                r = subprocess.run([GEOTTY] + args + [q], capture_output=True,
                                    timeout=30)
                 code = r.returncode
             except subprocess.TimeoutExpired:
@@ -216,7 +216,7 @@ for kind, p, side in seeds:
                 slow += 1
             hist[(kind, code)] = hist.get((kind, code), 0) + 1
             if r is not None and code == 1 and args[1] == 'info':
-                # Printable ASCII only.  What rv says is itself scrubbed of
+                # Printable ASCII only.  What geotty says is itself scrubbed of
                 # control bytes now, but this prints to a terminal too.
                 m = ''.join(c if ' ' <= c < '\x7f' else
                             ' ' if c in '\r\n\t' else '.'

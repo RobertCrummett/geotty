@@ -4,10 +4,10 @@
  * just functions that mutate it and set dirty.  There is no widget tree and
  * no event framework, and for a single-pane viewer there does not need to be.
  */
-#ifndef RV_APP_H
-#define RV_APP_H
+#ifndef GTY_APP_H
+#define GTY_APP_H
 
-#include "data/rvr.h"
+#include "data/native.h"
 #include "geo/frame.h"
 #include "geo/proj.h"
 #include "data/tilecache.h"
@@ -17,72 +17,72 @@
 #include "terminal/term.h"
 #include "ui/view.h"
 
-#define RV_NMARKS 128
+#define GTY_NMARKS 128
 
 /* How far back `u` goes.  A viewer's undo is cheap -- a snapshot is a few
    hundred bytes of numbers -- and thirty-two is past the point where anybody
    would rather type the command again than press u thirty-three times. */
-#define RV_NUNDO 32
+#define GTY_NUNDO 32
 
 /* Lines kept at the `:` prompt.  More than anybody scrolls back through by
    hand, and small enough that the array is not worth allocating. */
-#define RV_NHISTORY 64
+#define GTY_NHISTORY 64
 
 /* How long a `:` command may be, in bytes, counting the terminator.
  *
- * One number for the prompt, the history and rv_app_command's own working
+ * One number for the prompt, the history and gty_app_command's own working
  * copy, because they were three and they disagreed: the prompt held 128 and
  * the parser 512, so a command between those lengths could be run from
  * --cmd or a session file and could not be typed.  Reported as a paste that
  * came up short -- a path pasted at :e is exactly the case that reaches the
  * end of a 128-byte line, and a Windows survey path is routinely half of
  * it. */
-#define RV_CMDLEN 512
+#define GTY_CMDLEN 512
 
 /* `$` in a panel: past the end of any line there could be.  The column is
    remembered as a number and reported through col_on, which clamps it to
    whatever line the cursor is on -- so one sentinel gives vim's behavior,
    where $ stays at the end through j and k rather than at the column the
    end happened to be at. */
-#define RV_HELP_EOL 1000000
+#define GTY_HELP_EOL 1000000
 
-/* What rv_app.ternary holds.  One field and not two flags, because the two
+/* What gty_app.ternary holds.  One field and not two flags, because the two
    composites are the same three channels through different colors and can
    no more both be on than a swipe and a difference can. */
-#define RV_COMPOSE_TERNARY 1      /* Kovesi's basis: three unrelated counts */
-#define RV_COMPOSE_RGB     2      /* the primaries: three bands of light    */
+#define GTY_COMPOSE_TERNARY 1      /* Kovesi's basis: three unrelated counts */
+#define GTY_COMPOSE_RGB     2      /* the primaries: three bands of light    */
 
 /* How many status messages are kept for :messages.  A screenful and a bit --
    enough to see what went past while you were looking at the picture, and
    small enough to be a fixed array. */
-#define RV_NMSG 64
-#define RV_MSGLEN 200
+#define GTY_NMSG 64
+#define GTY_MSGLEN 200
 
 /* Points sampled along a line for the profile.  More than any framebuffer
    this draws on is wide, so the plot is never the limit on detail. */
-#define RV_PROFILE_MAX 2048
+#define GTY_PROFILE_MAX 2048
 
 /* More than anyone flips through by hand, and small enough that the array is
    not worth allocating. */
-#define RV_MAX_DATASETS 16
+#define GTY_MAX_DATASETS 16
 
 /* Buffers, in vim's sense: whole workspaces, each the live form of one
    session.  Eight is more surveys-of-interest than a screen of :ls holds
    comfortably, and each parked buffer keeps its rasters open, so the cap is
    also a memory statement. */
-#define RV_MAX_BUFFERS 8
+#define GTY_MAX_BUFFERS 8
 
 /* More --cmd options than any command line has ever wanted. */
-#define RV_MAX_CMDS 16
+#define GTY_MAX_CMDS 16
 
 typedef struct {
     double cx, cy, scale;
     int    set;
-} rv_mark;
+} gty_mark;
 
 typedef struct {
     const char *path;            /* one dataset; or use paths/npaths */
-    const char *paths[RV_MAX_DATASETS];
+    const char *paths[GTY_MAX_DATASETS];
     int         npaths;
     const char *gfx_name;
     const char *syntax_name;      /* --syntax: what kind of survey it is */
@@ -107,14 +107,14 @@ typedef struct {
        Anything typeable at `:` is reachable from a script this way, which is
        what keeps --render able to produce any picture the viewer can show
        without a flag per feature. */
-    const char *cmds[RV_MAX_CMDS];
+    const char *cmds[GTY_MAX_CMDS];
     int         ncmds;
     /* What to write to standard output once the commands have run. */
-    const char *prints[RV_MAX_CMDS];
+    const char *prints[GTY_MAX_CMDS];
     int         nprints;
     int         cols, rows;       /* headless viewport size; 0 = 80x24 */
     int         workers;          /* 0 = default, negative = synchronous */
-    /* A session file's own command lines, filled by rv_session_parse and
+    /* A session file's own command lines, filled by gty_session_parse and
        run before cmds -- so a --cmd on the command line still gets the
        last word over what the file says.  Sized for the worst honest
        session: sixteen datasets' settings and a keyboard's worth of marks
@@ -122,11 +122,11 @@ typedef struct {
     const char *session_cmds[512];
     int         nsession_cmds;
     const char *session_path;     /* remembered so :w has a default */
-} rv_app_config;
+} gty_app_config;
 
 /* What belongs to a file rather than to the window.
  *
- * The current one is kept live in rv_app -- `raster`, `cache`, `cmap` and the
+ * The current one is kept live in gty_app -- `raster`, `cache`, `cmap` and the
  * rest are the fields everything already reads -- and switching saves those
  * back into their slot and loads the next.  A working set, in other words.
  * The alternative, reaching through a->ds[a->cur] everywhere, would have
@@ -154,17 +154,17 @@ typedef struct {
  * is not a selection -- and every reader of them had to know which
  * combinations were real. */
 typedef enum {
-    RV_MODE_MOVE = 0,   /* hjkl pan, = and - zoom: where you are      */
-    RV_MODE_LOOK,       /* hjkl work the color scale: how it looks   */
-    RV_MODE_REGION,     /* hjkl size a box                            */
-    RV_MODE_LINE,       /* hjkl move the far end of a line            */
-    RV_MODE_LAYER       /* j and k carry the layer through the stack  */
-} rv_mode;
+    GTY_MODE_MOVE = 0,   /* hjkl pan, = and - zoom: where you are      */
+    GTY_MODE_LOOK,       /* hjkl work the color scale: how it looks   */
+    GTY_MODE_REGION,     /* hjkl size a box                            */
+    GTY_MODE_LINE,       /* hjkl move the far end of a line            */
+    GTY_MODE_LAYER       /* j and k carry the layer through the stack  */
+} gty_mode;
 
 /* A box or a line is up.  Both are selections and most callers want to know
    only that; the ones that care which ask for the mode directly. */
-#define RV_SELECTING(a) ((a)->mode == RV_MODE_REGION || \
-                         (a)->mode == RV_MODE_LINE)
+#define GTY_SELECTING(a) ((a)->mode == GTY_MODE_REGION || \
+                         (a)->mode == GTY_MODE_LINE)
 
 /* How the range is spread over the color ramp.
  *
@@ -174,15 +174,15 @@ typedef enum {
  * distribution and the words are its words, because the people who need it
  * already have them. */
 typedef enum {
-    RV_DIST_LINEAR = 0,
-    RV_DIST_EQUAL,
-    RV_DIST_LOG
-} rv_dist;
+    GTY_DIST_LINEAR = 0,
+    GTY_DIST_EQUAL,
+    GTY_DIST_LOG
+} gty_dist;
 
 /* How the shading is combined with the color.  Both are worth having: gray
    is the shape on its own with nothing else competing for the eye, and blend
    keeps the values readable while giving them a surface. */
-enum { RV_SHADE_OFF = 0, RV_SHADE_BLEND, RV_SHADE_GRAY };
+enum { GTY_SHADE_OFF = 0, GTY_SHADE_BLEND, GTY_SHADE_GRAY };
 
 /* What kind of survey a dataset is.
  *
@@ -194,11 +194,11 @@ enum { RV_SHADE_OFF = 0, RV_SHADE_BLEND, RV_SHADE_GRAY };
  * gravity dataset and a radiometric one want different questions asked, and
  * the place to hang the difference is here rather than in the key handler. */
 typedef enum {
-    RV_KIND_GENERIC = 0,
-    RV_KIND_RADIOMETRIC,
-    RV_KIND_MAGNETIC,
-    RV_KIND_GRAVITY
-} rv_kind;
+    GTY_KIND_GENERIC = 0,
+    GTY_KIND_RADIOMETRIC,
+    GTY_KIND_MAGNETIC,
+    GTY_KIND_GRAVITY
+} gty_kind;
 
 /* What `u` puts back.
  *
@@ -215,12 +215,12 @@ typedef enum {
  * a reader and a cache -- and putting them back is not a memcpy.  `:h undo`
  * says so rather than leaving somebody to discover it.
  *
- * Adding a field to rv_app that the user can change and forgetting to add it
+ * Adding a field to gty_app that the user can change and forgetting to add it
  * here makes `u` quietly incomplete.  test_undo walks the keys and asserts
  * that every one of them either changes nothing or is undone, which is the
  * check that keeps this list honest. */
 typedef struct {
-    rv_view view;
+    gty_view view;
     int     cur;
     /* Every open dataset, not just the current one, so that undoing across a
        Tab puts both sides back.  These are the fields save_dataset moves.
@@ -231,28 +231,28 @@ typedef struct {
        status line describing a picture that was not on screen.  256 bytes
        a dataset a step is why the stacks live on the heap. */
     struct {
-        const rv_colormap *cmap;
+        const gty_colormap *cmap;
         double vmin, vmax, clip_lo, clip_hi;
         int    invert, readout_latlon, kind, dist, shown;
-        uint8_t tf[RV_CMAP_SIZE];
-    } ds[RV_MAX_DATASETS];
+        uint8_t tf[GTY_CMAP_SIZE];
+    } ds[GTY_MAX_DATASETS];
 
     int      contour, contour_index, grid, grid_label;
     double   contour_base, contour_interval;
     double   grid_dx, grid_dy, grid_ox, grid_oy;
-    rv_frame frame;
+    gty_frame frame;
     int      shade;
     double   shade_az, shade_alt, shade_z;
     int      colorbar, hist, ternary, diff, swipe, stack, border;
     double   swipe_at;
-} rv_undo;
+} gty_undo;
 
 typedef struct {
-    rv_raster    *raster;
-    rv_tilecache *cache;
-    rv_kind       kind;
-    rv_proj       proj;
-    const rv_colormap *cmap;
+    gty_raster    *raster;
+    gty_tilecache *cache;
+    gty_kind       kind;
+    gty_proj       proj;
+    const gty_colormap *cmap;
     double        vmin, vmax;
     int           invert;
     int           readout_latlon;
@@ -260,14 +260,14 @@ typedef struct {
     /* The distribution, and the table that carries it out.  The table is
        kept here rather than rebuilt on demand because equal-area is built
        from one frame and must not change as the view moves -- see
-       rv_render_tf_equal.  Undo snapshots the table along with the choice:
+       gty_render_tf_equal.  Undo snapshots the table along with the choice:
        it used to remember only the name, on the theory that the table
        built for a distribution was still around to reuse -- but this slot
        is the only place a table lives, and the change being undone had
        already overwritten it, so `u` restored the label and not the
        picture. */
-    rv_dist       dist;
-    uint8_t       tf[RV_CMAP_SIZE];
+    gty_dist       dist;
+    uint8_t       tf[GTY_CMAP_SIZE];
 
     /* The file as it was when this was read, and as the last poll saw it.
      *
@@ -296,11 +296,11 @@ typedef struct {
        swiped, differenced or in a ternary, a dataset takes part by
        position, not by this. */
     int           shown;
-} rv_dataset;
+} gty_dataset;
 
 /* The session file as it was when it was last read or written, for noticing
    that somebody else has written it since.  The stamps are the pair
-   rv_dataset keeps, for the reason given there.
+   gty_dataset keeps, for the reason given there.
  *
    The view is what the file asked for at that moment, so that a file edited
    in its layers and not in its position can be told from one that says to go
@@ -310,14 +310,14 @@ typedef struct {
 typedef struct {
     uint64_t loaded_size, loaded_time;
     uint64_t seen_size, seen_time;
-    rv_view  view;
+    gty_view  view;
     int      fit;
-} rv_follow;
+} gty_follow;
 
 /* A buffer, in vim's sense: one whole workspace, parked.  A session file is
  * a buffer written down; a buffer is a session alive.
  *
- * These are the fields of rv_app that belong to an arrangement rather than
+ * These are the fields of gty_app that belong to an arrangement rather than
  * to the machine -- the datasets, the view, the overlays, the marks, the
  * undo stacks, the session name -- copied out on a switch and copied back
  * in.  Parked buffers keep their rasters open, which is what makes a switch
@@ -336,34 +336,34 @@ typedef struct {
  * one shape still compare by their samples, as they always have. */
 typedef struct {
     int        used;
-    rv_dataset ds[RV_MAX_DATASETS];
+    gty_dataset ds[GTY_MAX_DATASETS];
     int        nds, cur, altds;
-    rv_view    view;
+    gty_view    view;
     int        colorbar, hist, swipe, diff, ternary, stack, border;
     double     swipe_at;
     int        contour, contour_index;
     double     contour_base, contour_interval;
     int        grid, grid_label;
     double     grid_dx, grid_dy, grid_ox, grid_oy;
-    rv_frame   frame;
+    gty_frame   frame;
     int        shade;
     double     shade_az, shade_alt, shade_z;
     double     clip_lo, clip_hi;
-    rv_mark    marks[RV_NMARKS];
-    rv_undo   *undo, *redo;
+    gty_mark    marks[GTY_NMARKS];
+    gty_undo   *undo, *redo;
     int        n_undo, n_redo;
     char       session_path[1024];
-    rv_buf     session_base;
-    rv_follow  follow;
+    gty_buf     session_base;
+    gty_follow  follow;
     int        equal_pending;
     char       crs[64];
     /* Frozen at park time: a parked buffer cannot change, so whether it
        differs from its written session is decided on the way out. */
     int        dirty;
-} rv_buffer;
+} gty_buffer;
 
 typedef struct {
-    rv_dataset    ds[RV_MAX_DATASETS];
+    gty_dataset    ds[GTY_MAX_DATASETS];
     int           nds;            /* how many were opened */
     int           cur;            /* which one is live below */
     /* The dataset shown before this one, which `:ds#` goes back to -- vim's
@@ -377,11 +377,11 @@ typedef struct {
        once the positions have moved. */
     int           altds;
 
-    rv_raster    *raster;
+    gty_raster    *raster;
     /* The dataset's coordinate system, if it is one we know.  Used only to
        translate a position for the readout; the raster itself is never
        reprojected. */
-    rv_proj       proj;
+    gty_proj       proj;
     int           readout_latlon;
     /* A full-screen panel, drawn instead of the image.
      *
@@ -391,26 +391,26 @@ typedef struct {
        window the extent and the coordinate system simply were not there.
        It is a kind of pager now, like every other list, which fixes that and
        leaves one set of keys to learn. */
-    enum { RV_PANEL_NONE = 0, RV_PANEL_HELP } panel;
+    enum { GTY_PANEL_NONE = 0, GTY_PANEL_HELP } panel;
     /* The panel holds rendered text rather than a topic pointer: it is
        scrollable, and what scrolls is lines, not table rows. */
-    rv_buf        help;
+    gty_buf        help;
     int           help_top;      /* first visible line */
     int           help_lines;    /* how many there are, after wrapping */
     const void   *help_which;    /* the topic being shown; NULL = the index */
     int           help_width;    /* the width it was wrapped to */
     /* What the panel is showing, which decides how to redraw it after a
        resize -- the text has to be generated again at the new width. */
-    enum { RV_HELP_INDEX = 0, RV_HELP_TOPIC, RV_HELP_MESSAGES,
-           RV_HELP_STATS, RV_HELP_BUFFERS, RV_HELP_LAYERS,
-           RV_HELP_SEARCH, RV_HELP_MARKS, RV_HELP_INFO } help_kind;
-    char help_find[32];        /* the word RV_HELP_SEARCH is showing      */
+    enum { GTY_HELP_INDEX = 0, GTY_HELP_TOPIC, GTY_HELP_MESSAGES,
+           GTY_HELP_STATS, GTY_HELP_BUFFERS, GTY_HELP_LAYERS,
+           GTY_HELP_SEARCH, GTY_HELP_MARKS, GTY_HELP_INFO } help_kind;
+    char help_find[32];        /* the word GTY_HELP_SEARCH is showing      */
 
     /* The cursor in the panel, and the selection it drags behind it.
      *
        Reported from use: "the help docs ought to be navigatable with the
        cursor, so the user can copy and paste text ... The Inspect command,
-       likewise."  A panel is the one place in rv holding text somebody wants
+       likewise."  A panel is the one place in geotty holding text somebody wants
        to take away -- an extent, a projection, a command they are about to
        type -- and mouse reporting is on, so the terminal's own drag-select
        needs a modifier and cannot reach what has scrolled past.
@@ -458,7 +458,7 @@ typedef struct {
        loses it on the next keystroke; a message you did not read is the one
        you most needed.  `nmsg` counts everything ever written, so the ring is
        indexed modulo its size and the count survives wrapping. */
-    char          msg[RV_NMSG][RV_MSGLEN];
+    char          msg[GTY_NMSG][GTY_MSGLEN];
     int           nmsg;
     int           colorbar;       /* the color scale is drawn      */
     int           hist;           /* the distribution is drawn too  */
@@ -467,7 +467,7 @@ typedef struct {
        line sits at. */
     int           swipe;
     double        swipe_at;       /* fraction of the width, 0..1 */
-    rv_image      scratch;        /* one pane's worth, reused per frame */
+    gty_image      scratch;        /* one pane's worth, reused per frame */
     /* Difference: the current dataset minus the next one, at the same
        position on the ground.  Held as values rather than colors because
        subtracting colors would be meaningless -- `dbuf` is the difference
@@ -539,7 +539,7 @@ typedef struct {
     int      frame_coarse;
     int      contour_said, grid_said;
 
-    rv_frame frame;
+    gty_frame frame;
 
     /* Hillshade: the picture lit from a low sun, so that shape is read as
      * shape rather than as color.
@@ -550,7 +550,7 @@ typedef struct {
      * actually used is kept beside it because a chosen exaggeration has to be
      * visible, and the level it was chosen at because the answer belongs to
      * the resolution it was measured on. */
-    int           shade;          /* RV_SHADE_OFF, _BLEND or _GRAY */
+    int           shade;          /* GTY_SHADE_OFF, _BLEND or _GRAY */
     double        shade_az, shade_alt;
     double        shade_z;        /* 0 = from the data */
     double        shade_z_used;
@@ -564,21 +564,21 @@ typedef struct {
        relayout_view is the only thing that reads or writes it. */
     int           fb_cell_w;
 
-    rv_tilecache *cache;
+    gty_tilecache *cache;
     size_t        cache_bytes;   /* remembered, so a band change can remake it */
     int           workers;
-    rv_view       view;
-    rv_term       term;
-    rv_gfx       *gfx;
-    rv_image      img;
-    rv_buf        out;
-    rv_input      input;
+    gty_view       view;
+    gty_term       term;
+    gty_gfx       *gfx;
+    gty_image      img;
+    gty_buf        out;
+    gty_input      input;
 
-    const rv_colormap *cmap;
+    const gty_colormap *cmap;
     double vmin, vmax;
     int    invert;
-    rv_dist dist;
-    uint8_t tf[RV_CMAP_SIZE];
+    gty_dist dist;
+    uint8_t tf[GTY_CMAP_SIZE];
 
     int quit;
     int dirty;
@@ -603,10 +603,10 @@ typedef struct {
        key can say "stretch the contrast to what is on screen"; only a
        selection can say "to what is inside this anomaly", and once a region
        exists, zooming to it and reporting statistics over it are free. */
-    rv_mode mode;                /* what the keys mean; see rv_mode */
+    gty_mode mode;                /* what the keys mean; see gty_mode */
     double anchor_x, anchor_y;   /* where it was entered */
     double cur_x, cur_y;         /* where the cursor is now */
-    rv_stats vstats;             /* over the box, recomputed as it changes */
+    gty_stats vstats;             /* over the box, recomputed as it changes */
 
     /* Vim-style pending input. */
     int  count;          /* numeric prefix, 0 when absent */
@@ -615,12 +615,12 @@ typedef struct {
     int  pending_op;     /* 'g', 'm' or '\'' awaiting a second key */
     int  cmd_mode;       /* 1 typing a : command, 2 a / search    */
     int  normal_depth;   /* :normal running keys, to stop a loop  */
-    char cmdline[RV_CMDLEN];
+    char cmdline[GTY_CMDLEN];
     int  cmdlen;
 
     /* What has been typed at the `:` prompt, newest last.
      *
-     * In memory only, and gone when rv exits.  A history file would be the
+     * In memory only, and gone when geotty exits.  A history file would be the
      * third thing this program writes, and the rule about what it may write
      * is one of the few that has never bent: a picture of a session and a
      * log of one, nothing else.  Somebody who wants a command to survive the
@@ -647,33 +647,33 @@ typedef struct {
      *
        On the heap, not in the struct: with the spread tables aboard a
        snapshot is 16 x 256 bytes of table alone, and sixty-four of them
-       inline put an rv_app on the stack -- which is where every test puts
+       inline put an gty_app on the stack -- which is where every test puts
        one -- within sight of the megabyte Windows gives a thread. */
-    rv_undo *undo;
+    gty_undo *undo;
     int      n_undo;
-    rv_undo *redo;
+    gty_undo *redo;
     int      n_redo;
     int     undo_skip;
     /* A drag is one undo, not one per mouse report: the state the drag
        started from, kept until the button comes up. */
-    rv_undo drag_from;
+    gty_undo drag_from;
     int     drag_saved;
 
-    char hist_line[RV_NHISTORY][RV_CMDLEN];
+    char hist_line[GTY_NHISTORY][GTY_CMDLEN];
     int  hist_n;
     int  hist_at;
-    char hist_seed[RV_CMDLEN];
+    char hist_seed[GTY_CMDLEN];
 
-    rv_mark marks[RV_NMARKS];
+    gty_mark marks[GTY_NMARKS];
 
     /* The buffers, on the heap for the same stack-size reason the undo
        stacks are.  The current buffer's slot is stale while it is live --
        the working fields above are the truth -- and the others hold
        everything a switch puts back.  `altbuf` is the one B flips to,
        vim's alternate. */
-    rv_buffer *bufs;
+    gty_buffer *bufs;
     int        nbufs, curbuf, altbuf;
-    /* The live buffer's coordinate system; see rv_buffer.crs. */
+    /* The live buffer's coordinate system; see gty_buffer.crs. */
     char       crs[64];
     /* Set while a session's lines are replaying -- startup or a buffer
        opening.  The buffer commands refuse under it: a session line that
@@ -685,8 +685,8 @@ typedef struct {
        serializer answers both questions, so what the file does not carry,
        quitting does not guard.  See session.c. */
     char      session_path[1024];
-    rv_buf    session_base;
-    rv_follow follow;
+    gty_buf    session_base;
+    gty_follow follow;
     /* :spread equal asked before any frame exists -- a session loading, a
        --cmd in an interactive start -- is honored at the first frame
        instead of quietly staying linear. */
@@ -804,7 +804,7 @@ typedef struct {
     int    frame_n;
     int    term_active;
     int    gfx_explicit;  /* the backend was named, so do not override it */
-    rv_term_caps caps;    /* what the terminal answered at startup       */
+    gty_term_caps caps;    /* what the terminal answered at startup       */
     int    pending;      /* tiles still loading, as of the last frame */
     int64_t read_failures;  /* how many failures had been reported already */
     /* Bytes of a frame that never left this process.  An image protocol
@@ -812,53 +812,53 @@ typedef struct {
        a truncated escape and discards the whole thing -- so a torn or missing
        picture would otherwise look like a bug in the drawing. */
     uint64_t write_dropped;
-} rv_app;
+} gty_app;
 
 /* Opens the dataset and builds the view.  Touches no terminal, so tests can
    drive the whole interaction layer headlessly. */
-int  rv_app_open(rv_app *a, const rv_app_config *cfg, char *err, int errsz);
+int  gty_app_open(gty_app *a, const gty_app_config *cfg, char *err, int errsz);
 
 /* Draws the current view into the framebuffer and emits nothing -- the frame
    on screen and the frame written to a file come from here, so they cannot
    drift apart.  Exposed for the tests, which check what is drawn without
    needing a terminal to draw it on. */
-void rv_app_render(rv_app *a);
+void gty_app_render(gty_app *a);
 
 /* Renders the current view and writes it as a PNG.  Needs no terminal, which
-   is what makes rv usable from a script.  Returns 0 on success. */
-int  rv_app_write_png(rv_app *a, const char *path, char *err, int errsz);
+   is what makes geotty usable from a script.  Returns 0 on success. */
+int  gty_app_write_png(gty_app *a, const char *path, char *err, int errsz);
 
 /* Puts the terminal into raw mode and sizes the view to the window. */
 /* Says once, when a dataset is opened, that it will be slow to look at: no
    pyramid and big enough for that to cost, or a pyramid in a .ovr sidecar
    this does not read.  Both name the command that fixes it.
 
-   Called from rv_app_attach_terminal, where it used to live outright, and
+   Called from gty_app_attach_terminal, where it used to live outright, and
    from main.c for a run that attaches no terminal -- which is every
    --render and every --print.  A program got the slowness and none of the
    sentence: the Arizona ternary is 4629x4658 in one-row strips with no
    pyramid, and a fit view of it reads all 361 tiles, 90.2 MB resident in
    0.69 s, with nothing said. */
-void warn_about_the_dataset(rv_app *a);
+void warn_about_the_dataset(gty_app *a);
 
-int  rv_app_attach_terminal(rv_app *a, char *err, int errsz);
+int  gty_app_attach_terminal(gty_app *a, char *err, int errsz);
 
 /* The interactive loop.  Requires an attached terminal. */
-void rv_app_run(rv_app *a);
+void gty_app_run(gty_app *a);
 
 /* Compares every open dataset with the file it was read from, and reloads one
    that has changed and stopped changing.  Called from the loop twice a second;
    exposed so a test can drive it without one. */
-void rv_app_check_files(rv_app *a);
+void gty_app_check_files(gty_app *a);
 
-void rv_app_close(rv_app *a);
+void gty_app_close(gty_app *a);
 
 /* Feeds raw terminal bytes through the input parser and acts on them.  The
    run loop uses this, and so do the tests. */
-void rv_app_handle_input(rv_app *a, const void *bytes, int n);
+void gty_app_handle_input(gty_app *a, const void *bytes, int n);
 
 /* Called when no input has arrived for a moment; resolves a bare ESC. */
-void rv_app_idle(rv_app *a);
+void gty_app_idle(gty_app *a);
 
 /* Anything the viewer would show as words, appended to `out` as plain text.
    This is what lets a program driving this one read as well as write.
@@ -870,36 +870,36 @@ void rv_app_idle(rv_app *a);
    named seven, eight and ten.  `--print buffers` and `--print layers` worked
    and no document said so.  The dispatch in draw.c is the list; check.ps1
    holds the other three to it. */
-int  rv_app_print(rv_app *a, const char *what, rv_buf *out);
+int  gty_app_print(gty_app *a, const char *what, gty_buf *out);
 
 /* Applies a : command, returns 0 if it was understood. */
-int  rv_app_command(rv_app *a, const char *line);
+int  gty_app_command(gty_app *a, const char *line);
 
-/* Buffers: whole workspaces, switched between; see rv_buffer and buffer.c.
+/* Buffers: whole workspaces, switched between; see gty_buffer and buffer.c.
    Switching parks the live state and unparks the target; opening makes a
    new buffer from a dataset or a session file.  Both return 0, or -1 with
    the reason on the status line (switch) or in err (open). */
-int  rv_buffer_switch(rv_app *a, int to);
-int  rv_buffer_open(rv_app *a, const char *path, char *err, int errsz);
-int  rv_buffer_close(rv_app *a);
+int  gty_buffer_switch(gty_app *a, int to);
+int  gty_buffer_open(gty_app *a, const char *path, char *err, int errsz);
+int  gty_buffer_close(gty_app *a);
 /* Whether any buffer, live or parked, differs from its written session --
    what :q interrogates.  Returns the first dirty buffer's index, or -1. */
-int  rv_buffer_dirty_any(rv_app *a);
+int  gty_buffer_dirty_any(gty_app *a);
 /* Frees every parked buffer's datasets and stacks; the live one is the
-   caller's, torn down by rv_app_close as it always was. */
-void rv_buffer_free_parked(rv_app *a);
+   caller's, torn down by gty_app_close as it always was. */
+void gty_buffer_free_parked(gty_app *a);
 /* Admit `crs` into the live buffer, adopting it if the buffer has none.
    Returns 0, or -1 when it disagrees with the buffer's own. */
-int  rv_buffer_admit_crs(rv_app *a, const rv_raster *r);
+int  gty_buffer_admit_crs(gty_app *a, const gty_raster *r);
 
 /* The session: the paths and the arrangement, written as the : commands
    that rebuild them.  See session.c for the design and its two honest
    approximations. */
-void rv_session_text(rv_app *a, rv_buf *out);
-void rv_session_baseline(rv_app *a);
-int  rv_session_dirty(rv_app *a);
-int  rv_session_write(rv_app *a, const char *path, char *err, int errsz);
-int  rv_session_parse(char *text, rv_app_config *cfg, char *err, int errsz);
-int  rv_session_looks_like(const void *bytes, size_t n);
+void gty_session_text(gty_app *a, gty_buf *out);
+void gty_session_baseline(gty_app *a);
+int  gty_session_dirty(gty_app *a);
+int  gty_session_write(gty_app *a, const char *path, char *err, int errsz);
+int  gty_session_parse(char *text, gty_app_config *cfg, char *err, int errsz);
+int  gty_session_looks_like(const void *bytes, size_t n);
 
-#endif /* RV_APP_H */
+#endif /* GTY_APP_H */

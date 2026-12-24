@@ -17,24 +17,24 @@
  * fixtures against Geosoft's own API; docs/GDB.md records what is relied on
  * and how much of it is verified.
  */
-#ifndef RV_GDB_H
-#define RV_GDB_H
+#ifndef GTY_GDB_H
+#define GTY_GDB_H
 
 #include "data/raster.h"
 
 /* The first four bytes of every Geosoft database. */
-#define RV_GDB_MAGIC "!CBD"
+#define GTY_GDB_MAGIC "!CBD"
 
 /* Opens a .gdb, grids it, and presents the result as a raster.  Each numeric
    channel that is not one of the two coordinate channels becomes a band.
    On failure returns NULL and writes a message to err. */
-rv_raster *rv_gdb_open(const char *path, char *err, int errsz);
+gty_raster *gty_gdb_open(const char *path, char *err, int errsz);
 
 /* Geosoft's "Speed" compression: a variant of LZRW1 (Ross Williams, 1991).
    Exposed for the test, which checks it against streams whose decompressed
    bytes are known.  Returns the number of bytes written, or -1 if the stream
    is malformed or would overrun dstcap. */
-int64_t rv_gdb_speed_decompress(const void *src, size_t srclen, void *dst,
+int64_t gty_gdb_speed_decompress(const void *src, size_t srclen, void *dst,
                                 size_t dstcap);
 
-#endif /* RV_GDB_H */
+#endif /* GTY_GDB_H */

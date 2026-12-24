@@ -1,4 +1,4 @@
-/* geotiff.h -- an rv raster backed by a TIFF file.
+/* geotiff.h -- a geotty raster backed by a TIFF file.
  *
  * The TIFF container is parsed by `data/tiff.c`; this turns one into the
  * single-band, tiled, pyramided raster the rest of the program understands.
@@ -9,8 +9,8 @@
  * overviews.  Compression comes next; it needs an inflate, which is a piece of
  * work in its own right and is not on the way to proving the rest.
  */
-#ifndef RV_GEOTIFF_H
-#define RV_GEOTIFF_H
+#ifndef GTY_GEOTIFF_H
+#define GTY_GEOTIFF_H
 
 #include "data/raster.h"
 
@@ -18,6 +18,6 @@
    err explaining what about the file is not supported, which matters more here
    than anywhere else: "unsupported" covers a lot of ground and the user needs
    to know which gdal_translate would fix it. */
-rv_raster *rv_geotiff_open(const char *path, char *err, int errsz);
+gty_raster *gty_geotiff_open(const char *path, char *err, int errsz);
 
-#endif /* RV_GEOTIFF_H */
+#endif /* GTY_GEOTIFF_H */

@@ -46,15 +46,15 @@ MUTATIONS = [
 
     # A panel that is not the manual does not send anybody to :h.
     ('every panel pointing at :h for a word it lacks',
-     '''        if (a->help_kind == RV_HELP_INDEX || a->help_kind == RV_HELP_TOPIC ||
-            a->help_kind == RV_HELP_SEARCH)
+     '''        if (a->help_kind == GTY_HELP_INDEX || a->help_kind == GTY_HELP_TOPIC ||
+            a->help_kind == GTY_HELP_SEARCH)
             status(a, "%s is not in this text   (:h %s looks in every topic)",''',
      '''        if (1)
             status(a, "%s is not in this text   (:h %s looks in every topic)",'''),
 
     ('the manual not saying where else to look',
-     '''        if (a->help_kind == RV_HELP_INDEX || a->help_kind == RV_HELP_TOPIC ||
-            a->help_kind == RV_HELP_SEARCH)
+     '''        if (a->help_kind == GTY_HELP_INDEX || a->help_kind == GTY_HELP_TOPIC ||
+            a->help_kind == GTY_HELP_SEARCH)
             status(a, "%s is not in this text   (:h %s looks in every topic)",''',
      '''        if (0)
             status(a, "%s is not in this text   (:h %s looks in every topic)",'''),
@@ -76,7 +76,7 @@ MUTATIONS = [
      '            if (0) {'),
 
     ('Up at the prompt not recalling the last word',
-     '            if (ev->ch == RV_K_UP && a->help_pat[0]) {',
+     '            if (ev->ch == GTY_K_UP && a->help_pat[0]) {',
      '            if (0) {'),
 
     ('n with nothing to look for doing nothing and saying nothing',

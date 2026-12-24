@@ -1,8 +1,8 @@
 # Architecture review at the first objective
 
 `CLAUDE.md` says to stop and evaluate when the first objective is met, before
-adding features. It is met: on Windows 11, `rv survey.rvr` — and now
-`rv survey.tif` — opens a raster larger than RAM, pans and zooms from the
+adding features. It is met: on Windows 11, `geotty survey.gty` — and now
+`geotty survey.tif` — opens a raster larger than RAM, pans and zooms from the
 keyboard and the mouse, inspects values and coordinates, changes the color
 scale, survives a resize, stays responsive while reading, and quits cleanly.
 
@@ -14,7 +14,7 @@ was found rather than only what was changed.
     src/          9,800 lines           tests/     4,300 lines
 
     app/        1,300   state, keys, commands, panels, the loop
-    data/       2,500   raster model, .rvr, TIFF, GeoTIFF, tile cache
+    data/       2,500   raster model, .gty, TIFF, GeoTIFF, tile cache
     render/       730   resampling, color, framebuffer, overlays
     terminal/   1,100   raw mode, VT input, five graphics backends
     util/       1,000   buffers, base64, PNG, inflate, deflate, LZW, log
@@ -40,11 +40,11 @@ was found rather than only what was changed.
 
 The dependency direction holds with no exceptions: nothing above `platform/`
 includes `windows.h`, `geo/` depends on nothing but itself, `ui/` on nothing
-but `util/`. The one inversion is `util/log.c` calling `rv_time_ns`, which is
+but `util/`. The one inversion is `util/log.c` calling `gty_time_ns`, which is
 deliberate and documented — a timestamp is the whole point of the file.
 
-> **Since:** that inversion is wider. `util/log.c` now calls `rv_file_create`,
-> `rv_file_pwrite` and `rv_file_close` as well, because `fopen` on Windows
+> **Since:** that inversion is wider. `util/log.c` now calls `gty_file_create`,
+> `gty_file_pwrite` and `gty_file_close` as well, because `fopen` on Windows
 > reads the process code page rather than UTF-8, so `:log 地質.txt` wrote a
 > mojibake file and reported success. Going through the platform layer is the
 > only way to open a file by the name the user gave. The direction is the same
@@ -71,12 +71,12 @@ the same reason. Nothing observable was broken — an `int` write does not tear
 on any machine this runs on — but it is the kind of thing that stops being
 harmless the moment somebody adds a second field.
 
-**The render options were built twice.** `draw_frame` and `rv_app_write_png`
-each assembled their own `rv_render_opts`, which is a slow way of arranging
+**The render options were built twice.** `draw_frame` and `gty_app_write_png`
+each assembled their own `gty_render_opts`, which is a slow way of arranging
 for an exported image to stop matching what the user was looking at. One
 function now, used by both.
 
-**Failure paths in `rv_app_open` leaked.** An unknown colormap returned -1
+**Failure paths in `gty_app_open` leaked.** An unknown colormap returned -1
 with the raster and the cache still allocated. The process is usually about to
 exit, so nothing was ever observed, but a test that opens a hundred bad files
 should not grow by a hundred rasters.
@@ -114,7 +114,7 @@ need designing in advance.
 > project set itself, that is a finding rather than a shrug.
 >
 > Three of the twenty-six are not coupling and should be read separately.
-> `rv_want_coarse`, `rv_want_refine` and `rv_status_wanted` are pure
+> `gty_want_coarse`, `gty_want_refine` and `gty_status_wanted` are pure
 > predicates over a few scalars, with the four constants that go with them;
 > they are shared the way `util/` is shared, and they live here only because
 > there was nowhere else to put them. Lifting them into a unit of their own
@@ -136,7 +136,7 @@ need designing in advance.
 > the direction that flatters nobody -- it was counting the file rather than
 > the seam. Seven of the twenty-six are never called across it. They are
 > declared in `internal.h` so a test can reach them without a terminal:
-> `auto_backend`, `rv_want_coarse`, `rv_status_wanted`, `help_is_live`,
+> `auto_backend`, `gty_want_coarse`, `gty_status_wanted`, `help_is_live`,
 > `probe_readout`, `status_text` and `info_text`, each used only inside the
 > file that defines it. An eighth, `shade_text`, was not even that: nothing
 > outside `draw.c` had ever called it, tests included, and it is now `static`.
@@ -173,7 +173,7 @@ need designing in advance.
 > shown the argument to be decoration. It did not.
 
 **Nothing in the app is per-pane yet.** View, colormap, contrast, marks,
-readout mode, the raster and the cache are all fields of `rv_app`. A second
+readout mode, the raster and the cache are all fields of `gty_app`. A second
 pane wants the first six per pane and the last two shared or not depending on
 whether the panes show the same file. That is the real content of the "splits"
 work, and it is a data-layout question rather than a widget question — which
@@ -187,15 +187,15 @@ anything else ever needs to invalidate.
 
 Two hundred and forty-six groups, 491,531 checks, run under two compilers and
 the address sanitizer. Covered directly: view mathematics, geotransforms,
-projections against PROJ, the raster model, `.rvr` round trips, the tile cache under
-eviction and with workers, color mapping, the renderer, the input parser, the
-TIFF container, GeoTIFF end to end, inflate, deflate, LZW, damaged files of
-two formats, and the key bindings driven through the real parser.
+projections against PROJ, the raster model, `.gty` round trips, the tile cache
+under eviction and with workers, color mapping, the renderer, the input
+parser, the TIFF container, GeoTIFF end to end, inflate, deflate, LZW, damaged
+files of two formats, and the key bindings driven through the real parser.
 
 > **Since,** 7 September 2026: 245 groups and 491,870 checks. The two
 > numbers above are left as they were written, which is what the last
 > section of this file promises; the correction is that the group count was
-> never 246. `grep -c rv_test_group tests/*.c` counts the definition in
+> never 246. `grep -c gty_test_group tests/*.c` counts the definition in
 > `test_main.c` along with the calls, and that is how it was taken. A run
 > prints 245 names.
 >
@@ -203,7 +203,7 @@ two formats, and the key bindings driven through the real parser.
 > worth knowing here rather than in a commit: the suite's own verdict
 > depended on the shell it was started in -- 133 of these checks name a
 > color escape byte for byte, and the depth came from `TERM` -- and
-> `rvbench` measured the gridded wrapper rather than `rv_render_vector`
+> `gtybench` measured the gridded wrapper rather than `gty_render_vector`
 > when it was handed a survey, so the one open performance item about
 > vector drawing could not be measured with anything in the tree. Both are
 > in the commit "Six things that were wrong, and the two benchmarks that
@@ -211,7 +211,7 @@ two formats, and the key bindings driven through the real parser.
 >
 > **Since, again,** later the same day: 253 groups and 492,091 checks. The
 > group count is taken the way the note above says it must be — a run prints
-> one line per group, and 253 lines agree with 254 `rv_test_group`
+> one line per group, and 253 lines agree with 254 `gty_test_group`
 > occurrences less the definition in `test_main.c`, which is the arithmetic
 > that was got wrong when this said 246.
 >
@@ -232,8 +232,8 @@ two formats, and the key bindings driven through the real parser.
 > `docs/TESTING.md` has all three with their numbers.
 >
 > One thing this section could not have said before and can now: **`main.c`
-> is not in these 492,091 checks at all.** It is compiled into `rv.exe`, and
-> `tests.exe` links `rv_core` and the test files. What covers it is
+> is not in these 492,091 checks at all.** It is compiled into `geotty.exe`, and
+> `tests.exe` links `gty_core` and the test files. What covers it is
 > `tools\exitcheck.ps1`, 83 checks driving the binary from outside, and
 > `mutate.py` now refuses a mutation file naming a source the suite cannot
 > reach rather than reporting it uncaught.
@@ -295,7 +295,7 @@ the viewer stays responsive; it is the price of the format.
 The architecture has not needed rescuing. The layers held while three file
 formats, two compressors, five graphics backends and a projection library were
 added underneath them, and none of that reached the parts above. The two
-decisions that paid best were the narrowest ones: `rv_raster` exposing nothing
+decisions that paid best were the narrowest ones: `gty_raster` exposing nothing
 but `read_tile`, so GeoTIFF arrived without the renderer noticing, and the
 framebuffer being the only thing a graphics backend sees, so the color scale,
 the distance scale and the labels were written once for all five.

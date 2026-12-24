@@ -13,16 +13,16 @@ that tells the two measures apart, which is what the group added for it does.
 SOURCE = 'src/app/buffer.c'
 MUTATIONS = [
     ('the buffer limit asked the high-water mark',
-     '''    for (slot = 0; slot < RV_MAX_BUFFERS && a->bufs[slot].used; slot++) {}
-    if (slot >= RV_MAX_BUFFERS) {
+     '''    for (slot = 0; slot < GTY_MAX_BUFFERS && a->bufs[slot].used; slot++) {}
+    if (slot >= GTY_MAX_BUFFERS) {
         int open = 0;
-        for (i = 0; i < RV_MAX_BUFFERS; i++) if (a->bufs[i].used) open++;
+        for (i = 0; i < GTY_MAX_BUFFERS; i++) if (a->bufs[i].used) open++;
         snprintf(err, (size_t)errsz, "%d buffers are open, which is the "
                  "limit  (:ls lists, :bd closes one)", open);
         return -1;
     }''',
-     '''    for (slot = 0; slot < RV_MAX_BUFFERS && a->bufs[slot].used; slot++) {}
-    if (a->nbufs >= RV_MAX_BUFFERS) {
+     '''    for (slot = 0; slot < GTY_MAX_BUFFERS && a->bufs[slot].used; slot++) {}
+    if (a->nbufs >= GTY_MAX_BUFFERS) {
         snprintf(err, (size_t)errsz, "%d buffers are open, which is the "
                  "limit  (:ls lists, :bd closes one)", a->nbufs);
         return -1;

@@ -2,11 +2,11 @@
 
 --swipe, --diff and --ternary were guarded by the dataset count:
 
-    if (cfg->diff && a->nds > 1) rv_app_command(a, "diff on");
-    if (cfg->ternary && a->nds > 2) rv_app_command(a, "ternary on");
+    if (cfg->diff && a->nds > 1) gty_app_command(a, "diff on");
+    if (cfg->ternary && a->nds > 2) gty_app_command(a, "ternary on");
     a->swipe = cfg->swipe && a->nds > 1;
 
-so an option that could not apply was skipped without a word.  `rv one.tif
+so an option that could not apply was skipped without a word.  `geotty one.tif
 --ternary` drew an ordinary picture, said nothing and exited 0.  A script
 asked for a ternary image, was handed a PNG that is not one, and had no
 way to tell -- while the same request through --cmd had always refused and
@@ -28,12 +28,12 @@ MUTATIONS = [
     ('--ternary skipped in silence again when it cannot apply',
      '    if (cfg->ternary && composite_option(a, "ternary on", "--ternary",\n'
      '                                         err, errsz)) return -1;',
-     '    if (cfg->ternary && a->nds > 2) rv_app_command(a, "ternary on");'),
+     '    if (cfg->ternary && a->nds > 2) gty_app_command(a, "ternary on");'),
 
     ('--diff likewise',
      '    if (cfg->diff    && composite_option(a, "diff on",    "--diff",\n'
      '                                         err, errsz)) return -1;',
-     '    if (cfg->diff && a->nds > 1) rv_app_command(a, "diff on");'),
+     '    if (cfg->diff && a->nds > 1) gty_app_command(a, "diff on");'),
 
     ('--swipe likewise, back to setting the flag past its own command',
      '    if (cfg->swipe   && composite_option(a, "swipe on",   "--swipe",\n'

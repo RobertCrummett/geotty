@@ -16,6 +16,6 @@ MUTATIONS = [
      '    if (sscanf(name, "WGS 84 / UTM zone %d%c%c", &zone, &hemi, &tail) == 2 &&',
      '    if (sscanf(name, "WGS 84 / UTM zone %d%c%c", &zone, &hemi, &tail) >= 2 &&'),
     ('the front of a name taken for the whole of it',
-     '        if (strcmp(RV_EPSG[i].name, name) == 0) return RV_EPSG[i].epsg;',
-     '        if (strncmp(RV_EPSG[i].name, name, strlen(name)) == 0) return RV_EPSG[i].epsg;'),
+     '        if (strcmp(GTY_EPSG[i].name, name) == 0) return GTY_EPSG[i].epsg;',
+     '        if (strncmp(GTY_EPSG[i].name, name, strlen(name)) == 0) return GTY_EPSG[i].epsg;'),
 ]

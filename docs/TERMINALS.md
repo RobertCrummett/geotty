@@ -182,10 +182,10 @@ the guess, and never over an explicit `:colors`.
 
 ## Terminals nobody here has sat at
 
-Three terminals are supported, which means three have been photographed.
-That is a statement about evidence, and it used to be mistaken for a statement
-about behavior: what rv would do in a fourth terminal was a matter of reading
-four functions and guessing.
+Three terminals are supported, which means three have been photographed. That
+is a statement about evidence, and it used to be mistaken for a statement
+about behavior: what geotty would do in a fourth terminal was a matter of
+reading four functions and guessing.
 
 `test_terminal_table` in `tests/test_interaction.c` is that reading written
 down and run. Each row is what a terminal says -- the environment a program
@@ -203,7 +203,7 @@ introducer on the wire is what a terminal draws or does not.
 | mintty | captured | quadrant | true |
 | the Windows console host | captured | quadrant | true |
 | Alacritty on Windows | captured | quadrant | true |
-| kitty, in WSL, running `rv.exe` | captured | quadrant | true |
+| kitty, in WSL, running `geotty.exe` | captured | quadrant | true |
 | WezTerm, started from Windows Terminal | captured | iterm | true |
 | Windows Terminal, started from WezTerm | recalled | quadrant | true |
 | xterm | recalled | quadrant | 256 |
@@ -227,9 +227,10 @@ introducer on the wire is what a terminal draws or does not.
 
 **"Recalled" is the word to read twice.** Those rows are what each terminal's
 documentation and source say it sends, as remembered by whoever wrote the row.
-Nobody captured them and nobody has run rv in any of those terminals. A row
-says what rv does *given* that reply; whether the terminal sends that reply is
-a separate fact, and for eighteen rows it is unverified. When one is captured
+Nobody captured them and nobody has run geotty in any of those terminals. A
+row says what geotty does *given* that reply; whether the terminal sends that
+reply is a separate fact, and for eighteen rows it is unverified. When one is
+captured
 -- `tools/passthru.exe` prints the reply -- the row's bytes are corrected, its
 `seen` column changes from `DOC` to `HERE`, and the test says whether anything
 else has to change. That is the use of having it as a table.
@@ -239,7 +240,7 @@ else has to change. That is the use of having it as a table.
 It takes a minute and needs nothing but the terminal in question:
 
     cd somewhere-you-can-write
-    C:\path\to\rv\build\passthru.exe
+    C:\path\to\geotty\build\passthru.exe
 
 run *inside that terminal*. It asks the terminal its name, its device
 attributes and its size, and writes what came back to `passthru.txt` in the
@@ -253,7 +254,7 @@ as it went would be wiped by the next one. The two lines a row is made of are
 
 Put those bytes in the row, change its `seen` from `DOC` to `HERE`, and run
 the suite. If the row's expected backend or depth no longer holds, that is a
-finding about rv in that terminal, which is the whole point.
+finding about geotty in that terminal, which is the whole point.
 
 Done this way on 15 November for the Windows console host, launched as
 `conhost.exe cmd /c passthru.exe`: the reply above, no answer to XTVERSION,
@@ -288,7 +289,7 @@ image data in three protocols, none of which this terminal draws.
 
 **kitty 0.50.0**, which has no Windows build. It was reached the one way this
 machine can: unpacked into a home directory under WSL, opened on WSLg, and
-`rv.exe` started from the Linux shell inside it.
+`geotty.exe` started from the Linux shell inside it.
 
     CSI ? 61;6;7;21;22;23;24;28;32;42 c
     CSI > 0 q   kitty(0.50.0)
@@ -301,20 +302,20 @@ iTerm2 images arriving and being refused as an OSC too long, so no pixel
 protocol reaches kitty by this route and quadrants is the right answer. Not
 photographed: the window belongs to WSLg's remote-desktop client and
 `shot.ps1` has no way to find it. The row with `TERM=xterm-kitty` stays
-recalled, because that is kitty with a Linux program in it, which rv is not.
+recalled, because that is kitty with a Linux program in it, which geotty is not.
 
 WSL passes a Windows program none of the Linux environment unless `WSLENV`
 lists it. That cuts both ways and is worth knowing before believing a capture:
 this one was first taken from a WezTerm shell, whose `WSLENV` carried
-`TERM_PROGRAM=WezTerm` straight through kitty and into rv.
+`TERM_PROGRAM=WezTerm` straight through kitty and into geotty.
 
 
 Three things the table cannot say, each a limit rather than an oversight:
 
-- **Whether Sixel is drawn.** "sixel" means rv would send it because the reply
+- **Whether Sixel is drawn.** "sixel" means geotty would send it because the reply
   claimed it. For the captured rows the claim is ConPTY's and is known to be
   right about the pipe. For the others it is the terminal's word.
-- **Anything about a terminal reached without ConPTY.** rv runs on Windows
+- **Anything about a terminal reached without ConPTY.** geotty runs on Windows
   only, so every recalled row describes a terminal at the far end of
   an ssh connection into a Windows machine, with ConPTY still in the path on
   this side. What ConPTY does to another terminal's replies on the way back

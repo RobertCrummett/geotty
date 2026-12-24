@@ -6,7 +6,7 @@ beside it did not.  Interactively nothing showed: every command arrives as
 the keys that typed it, and the Enter that runs it is an event.  Through the
 options it showed plainly.
 
-    rv --keys j --cmd "cmap turbo" --keys u
+    geotty --keys j --cmd "cmap turbo" --keys u
 
 undid the pan *and* the colormap.  The snapshot taken before `j` still held
 viridis, nothing had recorded the change since, so `u` restored a state from
@@ -43,7 +43,7 @@ MUTATIONS = [
 
     ('the snapshot taken after the command rather than before it',
      '        if (watch) undo_capture(a, &before);\n'
-     '        if (rv_app_command(a, cfg->cmds[c]) == 0) {',
-     '        if (rv_app_command(a, cfg->cmds[c]) == 0) {\n'
+     '        if (gty_app_command(a, cfg->cmds[c]) == 0) {',
+     '        if (gty_app_command(a, cfg->cmds[c]) == 0) {\n'
      '            if (watch) undo_capture(a, &before);'),
 ]

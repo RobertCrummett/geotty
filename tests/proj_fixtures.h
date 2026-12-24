@@ -19,8 +19,8 @@
  *
  * Do not edit by hand.  Re-run:  python tools/projref.py fixtures
  */
-#ifndef RV_PROJ_FIXTURES_H
-#define RV_PROJ_FIXTURES_H
+#ifndef GTY_PROJ_FIXTURES_H
+#define GTY_PROJ_FIXTURES_H
 
 typedef struct {
     int         epsg;
@@ -28,9 +28,9 @@ typedef struct {
     const char *proj4;      /* the same system, spelled out */
     double      lon, lat;   /* degrees */
     double      x, y;       /* what PROJ says those are in that system */
-} rv_proj_ref;
+} gty_proj_ref;
 
-static const rv_proj_ref PROJ_REFS[] = {
+static const gty_proj_ref PROJ_REFS[] = {
     { 4326, "WGS 84",
       "+proj=longlat +datum=WGS84 +no_defs +type=crs",
       0.0000000000, 0.0000000000, 0.000000, 0.000000 },
@@ -905,4 +905,4 @@ static const rv_proj_ref PROJ_REFS[] = {
 
 #define PROJ_NREFS ((int)(sizeof PROJ_REFS / sizeof PROJ_REFS[0]))
 
-#endif /* RV_PROJ_FIXTURES_H */
+#endif /* GTY_PROJ_FIXTURES_H */

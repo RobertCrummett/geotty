@@ -1,23 +1,23 @@
 """buffer.c -- a buffer opened by :edit has a window to look through.
 
-reset_workspace memsets the view, and rv_app_open was the only place that
+reset_workspace memsets the view, and gty_app_open was the only place that
 ever built one, so a buffer opened by :edit or :e had scale 0 and a center
 of 0,0 until something drew a frame.
 
 Interactively something does, one frame later, and the buffer looks right
 -- which is why this survived: draw_frame sizes the framebuffer from the
-terminal and rv_view_resize follows it.  The one-shot paths never get that
+terminal and gty_view_resize follows it.  The one-shot paths never get that
 frame.  On the Eagle survey:
 
-    rv mag.ers --cmd "edit k.ers" --render fig.png --size 900x650
+    geotty mag.ers --cmd "edit k.ers" --render fig.png --size 900x650
         wrote a PNG one pixel across, because the framebuffer is sized
         from the view and the view was nothing
 
-    rv mag.ers --cmd "edit k.ers|auto 2 98"
+    geotty mag.ers --cmd "edit k.ers|auto 2 98"
         answered "auto: nothing visible", because the window it measures
         had no area, and :range then showed the dataset's own default
 
-    rv mag.ers --cmd "edit k.ers" --print status
+    geotty mag.ers --cmd "edit k.ers" --print status
         answered "L0 inf:1" at the raster's corner, reading nodata
 
 and all three exited 0.
@@ -33,25 +33,25 @@ SOURCE = 'src/app/buffer.c'
 MUTATIONS = [
     ('no view built, which is where this started',
      '    if (old->w > 0 && old->h > 0) {\n'
-     '        rv_view_init(&a->view, old->w, old->h);\n'
-     '        if (old->par > 0.0) rv_view_set_par(&a->view, old->par);\n'
+     '        gty_view_init(&a->view, old->w, old->h);\n'
+     '        if (old->par > 0.0) gty_view_set_par(&a->view, old->par);\n'
      '        fit_view(a);\n'
      '    }',
      '    if (0 && old->w > 0 && old->h > 0) {\n'
-     '        rv_view_init(&a->view, old->w, old->h);\n'
-     '        if (old->par > 0.0) rv_view_set_par(&a->view, old->par);\n'
+     '        gty_view_init(&a->view, old->w, old->h);\n'
+     '        if (old->par > 0.0) gty_view_set_par(&a->view, old->par);\n'
      '        fit_view(a);\n'
      '    }'),
 
     ('a window but no fit, so the scale stays at zero',
-     '        rv_view_init(&a->view, old->w, old->h);\n'
-     '        if (old->par > 0.0) rv_view_set_par(&a->view, old->par);\n'
+     '        gty_view_init(&a->view, old->w, old->h);\n'
+     '        if (old->par > 0.0) gty_view_set_par(&a->view, old->par);\n'
      '        fit_view(a);',
-     '        rv_view_init(&a->view, old->w, old->h);\n'
-     '        if (old->par > 0.0) rv_view_set_par(&a->view, old->par);'),
+     '        gty_view_init(&a->view, old->w, old->h);\n'
+     '        if (old->par > 0.0) gty_view_set_par(&a->view, old->par);'),
 
     ('the pixel aspect forgotten, so the fit is for a square pixel',
-     '        if (old->par > 0.0) rv_view_set_par(&a->view, old->par);\n'
+     '        if (old->par > 0.0) gty_view_set_par(&a->view, old->par);\n'
      '        fit_view(a);',
      '        fit_view(a);'),
 ]

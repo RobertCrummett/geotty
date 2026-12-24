@@ -72,6 +72,6 @@ MUTATIONS = [
     # SHORT is two bytes.  Claiming four makes every SHORT tag out of line
     # when it should be inline, and reads a value as an offset.
     ('SHORT sized as four bytes',
-     '    case RV_TIFF_SHORT: case RV_TIFF_SSHORT:     return 2;',
-     '    case RV_TIFF_SHORT: case RV_TIFF_SSHORT:     return 4;'),
+     '    case GTY_TIFF_SHORT: case GTY_TIFF_SSHORT:     return 2;',
+     '    case GTY_TIFF_SHORT: case GTY_TIFF_SSHORT:     return 4;'),
 ]

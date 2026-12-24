@@ -24,13 +24,13 @@ source is restored afterward, including on an interrupt.
 
 A file may also set VERIFY to a checker to run beside the suite, and one has
 to when the code it mutates is not in the suite's binary.  `src/main.c` is
-compiled into rv.exe alone -- tests.exe links rv_core and the test files --
+compiled into geotty.exe alone -- tests.exe links gty_core and the test files --
 so five deliberate faults in the command line, including two exit statuses
 the manual documents, were all reported NOT CAUGHT by a tool that had not
 executed a line of the file.  That is a verdict from nothing, in the
 direction that looks like a finding: it reads as a weak suite rather than as
 a tool that cannot see.  What catches those is tools\exitcheck.ps1, which
-drives rv.exe from outside, and naming it here is how a mutation in main.c
+drives geotty.exe from outside, and naming it here is how a mutation in main.c
 gets a verdict at all.
 
     VERIFY = 'tools\\exitcheck.ps1'
@@ -67,10 +67,10 @@ TESTS = os.path.abspath(os.path.join('build', 'tests.exe'))
 # Rather than let that read as a row of NOT CAUGHT, it is refused up front and
 # says what to do about it -- the same rule mutcheck.py states about a
 # mutation whose `old` matches nothing.
-IN_RV_EXE = ('src' + os.sep + 'main.c',)
-if SRC.endswith(IN_RV_EXE) and not VERIFY:
+IN_GTY_EXE = ('src' + os.sep + 'main.c',)
+if SRC.endswith(IN_GTY_EXE) and not VERIFY:
     raise SystemExit(
-        '%s is compiled into rv.exe, not into tests.exe, so the suite cannot\n'
+        '%s is compiled into geotty.exe, not into tests.exe, so the suite cannot\n'
         'see a fault in it and every mutation would be reported NOT CAUGHT.\n'
         "Set VERIFY = 'tools\\exitcheck.ps1' in the mutation file." % SRC)
 

@@ -5,15 +5,15 @@
  * whose writer is a few hundred lines of format knowledge, which a second
  * suite must not reimplement to get a file to open.
  *
- * .rvr stores one band and always has, so a multi-band dataset can only be
+ * .gty stores one band and always has, so a multi-band dataset can only be
  * a TIFF here -- and the TIFF builder lives in test_tiff.c, where the
  * format is being tested.  That left the band commands' interaction with
  * the difference and the undo stacks resting on reasoning rather than on a
  * fixture, which REVIEW.md recorded as open.  One function closes it
  * without moving the builder or copying it.
  */
-#ifndef RV_TESTS_FIXTURES_H
-#define RV_TESTS_FIXTURES_H
+#ifndef GTY_TESTS_FIXTURES_H
+#define GTY_TESTS_FIXTURES_H
 
 /* Writes a two-band GeoTIFF at `path`: 100x60, float samples, tiled, with
    a geotransform and nodata holes.  The second band is not merely

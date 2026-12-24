@@ -372,11 +372,11 @@ static int epsg_from_ers(const char *proj, const char *datum, const char *ctype)
  * walked back from that cell to the top-left one.  RegistrationCellX and
  * RegistrationCellY default to zero, which is the corner and is what almost
  * every file uses. */
-static void read_geo(const hdr *h, rv_raster *r)
+static void read_geo(const hdr *h, gty_raster *r)
 {
     double xdim, ydim, cx, cy, x0, y0;
 
-    rv_gt_identity(&r->gt);
+    gty_gt_identity(&r->gt);
 
     if (hdr_has(h, "RasterInfo.RegistrationCoord.Eastings")) {
         x0 = hdr_num(h, "RasterInfo.RegistrationCoord.Eastings", 0.0);
@@ -461,7 +461,7 @@ static void data_path(const char *hdrpath, const char *named,
 /* ------------------------------------------------------------------ reader */
 
 typedef struct {
-    rv_file *f;
+    gty_file *f;
     uint64_t data_off;
     int      cell;
     int      itemsize;
@@ -514,7 +514,7 @@ static float sample_at(const ers_impl *im, const uint8_t *p)
  * tile_h reads however small it is.  That is the storage layout's price and
  * not something a reader can avoid; the tile cache is what stops it being
  * paid twice. */
-static int ers_read_tile(rv_raster *r, int level, int64_t tx, int64_t ty,
+static int ers_read_tile(gty_raster *r, int level, int64_t tx, int64_t ty,
                          float *dst)
 {
     ers_impl *im = r->impl;
@@ -524,7 +524,7 @@ static int ers_read_tile(rv_raster *r, int level, int64_t tx, int64_t ty,
     uint8_t  *raw;
 
     for (i = 0; i < n; i++) dst[i] = (float)NAN;
-    if (level != 0) return -1;                 /* no pyramid: see rv_ers_open */
+    if (level != 0) return -1;                 /* no pyramid: see gty_ers_open */
     if (x0 >= r->width || y0 >= r->height) return 0;
     if (w > r->tile_w) w = r->tile_w;
     if (w <= 0) return 0;
@@ -537,7 +537,7 @@ static int ers_read_tile(rv_raster *r, int level, int64_t tx, int64_t ty,
                        (uint64_t)((((y0 + y) * r->nbands) + im->band) *
                                   r->width + x0) * (uint64_t)im->itemsize;
 
-        if (rv_file_pread(im->f, raw, (size_t)w * (size_t)im->itemsize,
+        if (gty_file_pread(im->f, raw, (size_t)w * (size_t)im->itemsize,
                           off) != 0) {
             free(raw);
             return -1;
@@ -550,20 +550,20 @@ static int ers_read_tile(rv_raster *r, int level, int64_t tx, int64_t ty,
     return 0;
 }
 
-static void ers_close(rv_raster *r)
+static void ers_close(gty_raster *r)
 {
     ers_impl *im;
 
     if (!r) return;
     im = r->impl;
     if (im) {
-        rv_file_close(im->f);
+        gty_file_close(im->f);
         free(im);
     }
     free(r);
 }
 
-static int ers_select_band(rv_raster *r, int band)
+static int ers_select_band(gty_raster *r, int band)
 {
     ers_impl *im = r->impl;
 
@@ -574,7 +574,7 @@ static int ers_select_band(rv_raster *r, int band)
 
 /* A header may name some bands and not others, or name more than it stores.
    Anything not named answers NULL, which reads as "the file did not say". */
-static const char *ers_band_name(const rv_raster *r, int band)
+static const char *ers_band_name(const gty_raster *r, int band)
 {
     const ers_impl *im = r->impl;
 
@@ -582,12 +582,12 @@ static const char *ers_band_name(const rv_raster *r, int band)
     return im->name[band];
 }
 
-static const rv_raster_ops ERS_OPS = { ers_read_tile, ers_close,
+static const gty_raster_ops ERS_OPS = { ers_read_tile, ers_close,
                                        ers_select_band, ers_band_name };
 
 /* --------------------------------------------------------------- detection */
 
-int rv_ers_looks_like(const void *head, size_t n, int *is_algorithm)
+int gty_ers_looks_like(const void *head, size_t n, int *is_algorithm)
 {
     const char *p = head;
     int         alg;
@@ -606,11 +606,11 @@ int rv_ers_looks_like(const void *head, size_t n, int *is_algorithm)
     return contains(p, n, "DatasetHeader");
 }
 
-int rv_ers_header_beside(const char *datapath, char *out, int outsz)
+int gty_ers_header_beside(const char *datapath, char *out, int outsz)
 {
     char     probe[1024];
     char     head[512];
-    rv_file *f;
+    gty_file *f;
     int64_t  size;
     size_t   n;
     int      ok;
@@ -618,13 +618,13 @@ int rv_ers_header_beside(const char *datapath, char *out, int outsz)
     if (!datapath || !*datapath) return -1;
     snprintf(probe, sizeof probe, "%s.ers", datapath);
 
-    f = rv_file_open_read(probe);
+    f = gty_file_open_read(probe);
     if (!f) return -1;
-    size = rv_file_size(f);
+    size = gty_file_size(f);
     n = (size > 0 && (uint64_t)size < sizeof head) ? (size_t)size : sizeof head;
-    ok = size > 0 && rv_file_pread(f, head, n, 0) == 0 &&
-         rv_ers_looks_like(head, n, NULL);
-    rv_file_close(f);
+    ok = size > 0 && gty_file_pread(f, head, n, 0) == 0 &&
+         gty_ers_looks_like(head, n, NULL);
+    gty_file_close(f);
     if (!ok) return -1;
 
     snprintf(out, (size_t)outsz, "%s", probe);
@@ -640,40 +640,40 @@ int rv_ers_header_beside(const char *datapath, char *out, int outsz)
  * what says that out loud rather than assuming it. */
 static char *read_header_text(const char *path, char *err, int errsz)
 {
-    rv_file *f = rv_file_open_read(path);
+    gty_file *f = gty_file_open_read(path);
     int64_t  n;
     char    *text;
 
     if (!f) {
         char why[160];
 
-        rv_file_why(path, why, (int)sizeof why);
+        gty_file_why(path, why, (int)sizeof why);
         seterr(err, errsz, "cannot open %s: %s", path, why);
         return NULL;
     }
-    n = rv_file_size(f);
+    n = gty_file_size(f);
     if (n <= 0 || n > MAX_HEADER_BYTES) {
         seterr(err, errsz,
                "%s: an ERS header of %.1f MB is not a header -- the samples "
                "belong in the data file beside it, not in this one",
                path, (double)(n < 0 ? 0 : n) / 1048576.0);
-        rv_file_close(f);
+        gty_file_close(f);
         return NULL;
     }
     text = malloc((size_t)n + 1);
     if (!text) {
         seterr(err, errsz, "%s: out of memory reading the header", path);
-        rv_file_close(f);
+        gty_file_close(f);
         return NULL;
     }
-    if (rv_file_pread(f, text, (size_t)n, 0) != 0) {
+    if (gty_file_pread(f, text, (size_t)n, 0) != 0) {
         seterr(err, errsz, "%s: the header could not be read", path);
-        rv_file_close(f);
+        gty_file_close(f);
         free(text);
         return NULL;
     }
     text[n] = 0;
-    rv_file_close(f);
+    gty_file_close(f);
     return text;
 }
 
@@ -767,11 +767,11 @@ static int read_shape(const hdr *hd, const char *path, ers_shape *s,
 
 /* The other half of the dataset, opened and checked to be long enough.  Its
    name goes back in `dpath` because the messages after this one name it. */
-static rv_file *open_data(const char *path, const hdr *hd,
+static gty_file *open_data(const char *path, const hdr *hd,
                           const ers_shape *s, char *dpath, size_t dpathsz,
                           char *err, int errsz)
 {
-    rv_file *f;
+    gty_file *f;
     int64_t  dsize;
 
     data_path(path, hdr_find(hd, "DataFile"), dpath, dpathsz);
@@ -784,11 +784,11 @@ static rv_file *open_data(const char *path, const hdr *hd,
         return NULL;
     }
 
-    f = rv_file_open_read(dpath);
+    f = gty_file_open_read(dpath);
     if (!f) {
         char why[160];
 
-        rv_file_why(dpath, why, (int)sizeof why);
+        gty_file_why(dpath, why, (int)sizeof why);
         /* The mistake this format invites, and the one worth being good at:
            ERS is two files and only one of them has a name people recognize,
            so it is the data file that gets left behind by a copy. */
@@ -796,17 +796,17 @@ static rv_file *open_data(const char *path, const hdr *hd,
                "%s: this is only the header -- the samples live in a separate "
                "file, and %s: %s.  Copy %s alongside it, or point DataFile in "
                "the header at where it went",
-               path, dpath, why, rv_path_basename(dpath));
+               path, dpath, why, gty_path_basename(dpath));
         return NULL;
     }
 
-    dsize = rv_file_size(f);
+    dsize = gty_file_size(f);
     if (dsize >= 0 && (uint64_t)dsize < s->need) {
         char wants[32], has[32], missing[32];
 
-        rv_human_bytes(wants, sizeof wants, (double)s->need);
-        rv_human_bytes(has, sizeof has, (double)dsize);
-        rv_human_bytes(missing, sizeof missing,
+        gty_human_bytes(wants, sizeof wants, (double)s->need);
+        gty_human_bytes(has, sizeof has, (double)dsize);
+        gty_human_bytes(missing, sizeof missing,
                     (double)(s->need - (uint64_t)dsize));
         seterr(err, errsz,
                "%s: truncated -- %lldx%lld %s in %d band%s needs %s and "
@@ -814,16 +814,16 @@ static rv_file *open_data(const char *path, const hdr *hd,
                "download looks like this)",
                path, (long long)s->w, (long long)s->h, s->dtname, s->nb,
                s->nb == 1 ? "" : "s", wants,
-               rv_path_basename(dpath), has, missing);
-        rv_file_close(f);
+               gty_path_basename(dpath), has, missing);
+        gty_file_close(f);
         return NULL;
     }
     return f;
 }
 
 /* Everything the rest of the program reads off a raster.  Nothing here can
-   fail, which is what lets rv_ers_open below have no unwinding in it. */
-static void fill_raster(rv_raster *r, ers_impl *im, const hdr *hd,
+   fail, which is what lets gty_ers_open below have no unwinding in it. */
+static void fill_raster(gty_raster *r, ers_impl *im, const hdr *hd,
                         const ers_shape *s, const char *path)
 {
     const char *v;
@@ -834,7 +834,7 @@ static void fill_raster(rv_raster *r, ers_impl *im, const hdr *hd,
     im->itemsize = s->csize;
     im->band     = 0;
     /* The file is written in one order and read on a machine with another.
-       Everything rv runs on today is little-endian, so MSBFirst is the
+       Everything geotty runs on today is little-endian, so MSBFirst is the
        case that needs the work -- and it is the one ER Mapper wrote on the
        workstations a lot of older survey data came off. */
     v = hdr_find(hd, "ByteOrder");
@@ -846,7 +846,7 @@ static void fill_raster(rv_raster *r, ers_impl *im, const hdr *hd,
     r->tile_h  = OUT_TILE;
     r->nbands  = s->nb;
     r->band    = 0;
-    r->dt      = (s->cell == CELL_F64) ? RV_DT_F64 : RV_DT_F32;
+    r->dt      = (s->cell == CELL_F64) ? GTY_DT_F64 : GTY_DT_F32;
     snprintf(r->dtname, sizeof r->dtname, "%s", s->dtname);
 
     /* One level.  ERS has no overview mechanism at all -- there is nowhere in
@@ -856,7 +856,7 @@ static void fill_raster(rv_raster *r, ers_impl *im, const hdr *hd,
        the coarsest level would be a single tile covering the whole raster,
        and the range estimate taken at open would then read the entire file
        before the first frame.  `:h formats` says what to convert to instead. */
-    rv_raster_derive_levels(r, 1);
+    gty_raster_derive_levels(r, 1);
 
     if (hdr_has(hd, "RasterInfo.NullCellValue")) {
         r->has_nodata = 1;
@@ -889,7 +889,7 @@ static void fill_raster(rv_raster *r, ers_impl *im, const hdr *hd,
     /* The whole path as well as the basename: the name is for the status
        line and the path is what opens the file a second time, which is what
        reloading a rewritten file needs. */
-    rv_utf8_copy_str(r->name, sizeof r->name, rv_path_basename(path));
+    gty_utf8_copy_str(r->name, sizeof r->name, gty_path_basename(path));
     snprintf(r->path, sizeof r->path, "%s", path);
 
     /* The channel names travel with the raster rather than with the header,
@@ -913,13 +913,13 @@ static void fill_raster(rv_raster *r, ers_impl *im, const hdr *hd,
    describes, and only then build anything.  In that order there is one place
    that allocates the raster and nothing after it that can fail, so there is
    no unwinding here at all. */
-rv_raster *rv_ers_open(const char *path, char *err, int errsz)
+gty_raster *gty_ers_open(const char *path, char *err, int errsz)
 {
     char      *text;
     hdr       *hd;
     ers_shape  s;
-    rv_file   *df;
-    rv_raster *r;
+    gty_file   *df;
+    gty_raster *r;
     ers_impl  *im;
     char       dpath[1024];
 
@@ -945,18 +945,18 @@ rv_raster *rv_ers_open(const char *path, char *err, int errsz)
         return NULL;
     }
 
-    r  = rv_xcalloc(1, sizeof *r);
-    im = rv_xcalloc(1, sizeof *im);
+    r  = gty_xcalloc(1, sizeof *r);
+    im = gty_xcalloc(1, sizeof *im);
     im->f = df;
     fill_raster(r, im, hd, &s, path);
-    rv_raster_beside(r, dpath);
+    gty_raster_beside(r, dpath);
     r->ops  = &ERS_OPS;
     r->impl = im;
 
     if (hd->dropped)
-        rv_log("ers: %s has more than %d header entries; %d were not read",
+        gty_log("ers: %s has more than %d header entries; %d were not read",
                path, MAX_ENTRIES, hd->dropped);
-    rv_log("ers: %s -> %s, %lldx%lld %s, %d band%s, %s, offset %llu",
+    gty_log("ers: %s -> %s, %lldx%lld %s, %d band%s, %s, offset %llu",
            path, dpath, (long long)s.w, (long long)s.h, s.dtname, s.nb,
            s.nb == 1 ? "" : "s", im->swap ? "MSB first" : "LSB first",
            (unsigned long long)s.data_off);

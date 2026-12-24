@@ -1,4 +1,4 @@
-# exitcheck.ps1 -- does rv keep the promises its command line makes?
+# exitcheck.ps1 -- does geotty keep the promises its command line makes?
 #
 # A program driving this one has the exit status and nothing else to go on, so
 # the three codes are a contract:
@@ -7,22 +7,22 @@
 #   2   the command line was wrong
 #   1   the command line was fine and the work failed
 #
-# `rv --help options` states that.  Nothing held it there: main.c is not linked
+# `geotty --help options` states that.  Nothing held it there: main.c is not linked
 # into the test binary, so the codes are only observable by running the thing.
 # This runs it.
 #
 #   tools\exitcheck.ps1
-#   tools\exitcheck.ps1 -Rv build-gcc\rv.exe
+#   tools\exitcheck.ps1 -Geotty build-gcc\geotty.exe
 param(
-    [string]$Rv    = "build\rv.exe",
-    [string]$Data  = "data\small.rvr",
+    [string]$Geotty    = "build\geotty.exe",
+    [string]$Data  = "data\small.gty",
     # A second one, for the checks that need two names on one command line.
-    [string]$Data2 = "data\survey.rvr"
+    [string]$Data2 = "data\survey.gty"
 )
 
 $ErrorActionPreference = "Stop"
 
-if (-not (Test-Path $Rv))   { throw "$Rv not built -- run .\build.ps1 first" }
+if (-not (Test-Path $Geotty))   { throw "$Geotty not built -- run .\build.ps1 first" }
 if (-not (Test-Path $Data)) { throw "$Data not found -- run tools\mkdata.ps1 first" }
 if (-not (Test-Path $Data2)) { throw "$Data2 not found -- run tools\mkdata.ps1 first" }
 
@@ -38,15 +38,15 @@ function Check($want, $why, [string[]]$rvArgs) {
     # behaves exactly as intended -- so it is lifted for the call itself.
     $prev = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
-    & $Rv @rvArgs 2>&1 | Out-Null
+    & $Geotty @rvArgs 2>&1 | Out-Null
     $got = $LASTEXITCODE
     $ErrorActionPreference = $prev
     if ($got -ne $want) {
-        Write-Host ("  FAIL  wanted {0}, got {1}   rv {2}" -f $want, $got, ($rvArgs -join ' ')) -ForegroundColor Red
+        Write-Host ("  FAIL  wanted {0}, got {1}   geotty {2}" -f $want, $got, ($rvArgs -join ' ')) -ForegroundColor Red
         Write-Host ("        {0}" -f $why)
         $script:fails++
     } else {
-        Write-Host ("  ok    {0}   rv {1}" -f $got, ($rvArgs -join ' '))
+        Write-Host ("  ok    {0}   geotty {1}" -f $got, ($rvArgs -join ' '))
     }
 }
 
@@ -83,29 +83,29 @@ Check 2 "a syntax that is not one"        @("--syntax", "nosuch", $Data)
 
 # Three faults mutate.py found in main.c that nothing here could see.
 #
-# This file drives rv.exe from outside and is the only verdict a fault in
-# main.c can get -- tests.exe links rv_core and the test files, not main.c, so
+# This file drives geotty.exe from outside and is the only verdict a fault in
+# main.c can get -- tests.exe links gty_core and the test files, not main.c, so
 # the suite cannot see one at all.  Once mutate.py was taught to run this file
 # beside the suite, five deliberate faults in the command line got a real
 # answer for the first time and three of them were not caught by anything.
 Write-Host ""
 Write-Host "the command line's own boundaries"
 
-# `rv --help FILE` must not read the filename as a topic.  The guard is that
+# `geotty --help FILE` must not read the filename as a topic.  The guard is that
 # a topic contains no dot, and what it protects is the answer rather than the
 # status: --help prints and exits 0 whatever follows it, so an exit status
 # cannot tell the two apart.  Without the guard the name is looked up as a
-# word, the index is replaced by "no help for data\small.rvr", and the person
+# word, the index is replaced by "no help for data\small.gty", and the person
 # who typed it is told their file does not exist.
 #
 # Asserted on the output for that reason, inline rather than through Says,
 # which is defined further down this file and has not run yet.
 $script:ran++
-$helpOut = (& $Rv "--help" $Data 2>&1 | Out-String)
-if ($helpOut -match "rv \[options\] FILE") {
+$helpOut = (& $Geotty "--help" $Data 2>&1 | Out-String)
+if ($helpOut -match "geotty \[options\] FILE") {
     Write-Host "  ok    a filename after --help still prints the index"
 } else {
-    Write-Host "  FAIL  rv --help $Data did not print the index" -ForegroundColor Red
+    Write-Host "  FAIL  geotty --help $Data did not print the index" -ForegroundColor Red
     Write-Host ("        got: " + ($helpOut -split "`n" | Select-Object -First 1))
     $script:fails++
 }
@@ -113,8 +113,8 @@ if ($helpOut -match "rv \[options\] FILE") {
 # A session names its own files, so the two do not mix on one command line.
 # Allowed, the session opens and everything named beside it is dropped in
 # silence -- which is the shape this project refuses everywhere else.
-$Sess = Join-Path $env:TEMP "rv-exitcheck-session.rv"
-& $Rv "--cmd" "w $Sess" "--print" "value" $Data 2>&1 | Out-Null
+$Sess = Join-Path $env:TEMP "geotty-exitcheck-session.geotty"
+& $Geotty "--cmd" "w $Sess" "--print" "value" $Data 2>&1 | Out-Null
 if (Test-Path $Sess) {
     Check 2 "a session and a loose dataset on one command line" `
             @($Sess, $Data2, "--print", "value")
@@ -127,7 +127,7 @@ if (Test-Path $Sess) {
 }
 
 # The bound on repeated options, at the bound rather than past it.  Sixteen is
-# RV_MAX_CMDS and is what the refusal names; the seventeenth is the one that
+# GTY_MAX_CMDS and is what the refusal names; the seventeenth is the one that
 # has to be refused, and an off-by-one here writes a slot past the end of the
 # array rather than saying so.
 $many = @()
@@ -136,7 +136,7 @@ Check 2 "one --print more than the limit" ($many + @($Data))
 
 Write-Host ""
 Write-Host "1 -- the line was fine and the work failed"
-Check 1 "a file that is not there"         @("--print", "value", "data\nosuch.rvr")
+Check 1 "a file that is not there"         @("--print", "value", "data\nosuch.gty")
 Check 1 "a picture that cannot be written" @("--render", "\nowhere\x.png", $Data)
 Check 1 "a band the file does not have"    @("--band", "9", "--print", "value", $Data)
 Check 1 "a --cmd is an instruction, and a refused one stops the run" `
@@ -155,7 +155,7 @@ Check 1 "--swipe with one dataset likewise"  @("--swipe", "--print", "value", $D
 # kind of thing nobody notices, because it looks like documentation.
 Write-Host ""
 Write-Host "every documented option is accepted"
-$opts = & $Rv --help options 2>$null |
+$opts = & $Geotty --help options 2>$null |
         Select-String -Pattern "--[a-z][a-z-]*" -AllMatches |
         ForEach-Object { $_.Matches } | ForEach-Object { $_.Value } |
         Sort-Object -Unique
@@ -167,7 +167,7 @@ foreach ($o in $opts) {
     $ran++
     $prev = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
-    $said = & $Rv $o 2>&1 | Out-String
+    $said = & $Geotty $o 2>&1 | Out-String
     $ErrorActionPreference = $prev
     if ($said -match "unknown option") {
         Write-Host ("  FAIL  {0} is in the manual and the parser does not know it" -f $o) -ForegroundColor Red
@@ -193,12 +193,12 @@ function Says($want, $why, [string[]]$rvArgs) {
     $script:ran++
     $prev = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
-    # Read as the message rv wrote, not as the paragraph a console made of it.
+    # Read as the message geotty wrote, not as the paragraph a console made of it.
     #
-    # Two layers of wrapping sit between the two.  rv folds its own messages
+    # Two layers of wrapping sit between the two.  geotty folds its own messages
     # at 78 columns and indents the continuation four spaces.  On top of that,
     # stderr from a native program arrives as an ErrorRecord, and letting
-    # PowerShell *format* one prefixes it with "rv.exe : " and re-wraps the
+    # PowerShell *format* one prefixes it with "geotty.exe : " and re-wraps the
     # result to the console width -- so nine more columns, and a wrap position
     # that depends on how wide the window happens to be.
     #
@@ -208,12 +208,12 @@ function Says($want, $why, [string[]]$rvArgs) {
     # passed an hour earlier in a wider window and the edits in between were
     # the obvious suspects.  Nothing about the message had changed.
     #
-    # ToString on the record gives the line rv actually wrote, with no prefix
-    # and no reflowing; joining rv's own continuations undoes the other layer.
+    # ToString on the record gives the line geotty actually wrote, with no prefix
+    # and no reflowing; joining geotty's own continuations undoes the other layer.
     # Only line breaks are touched, because some of these checks assert the
     # column alignment inside a line -- "EPSG:32755  --  UTM 55S" is two
     # spaces either side and means to be.
-    $said = (& $Rv @rvArgs 2>&1 | ForEach-Object {
+    $said = (& $Geotty @rvArgs 2>&1 | ForEach-Object {
         if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.ToString() }
         else { $_ }
     }) -join "`n"
@@ -246,7 +246,7 @@ if (Test-Path $png) { Remove-Item $png -Force }
 
 # A dataset that will be slow to look at says so to a program too.
 #
-# The sentence lives in rv_app_attach_terminal, which a --render or --print
+# The sentence lives in gty_app_attach_terminal, which a --render or --print
 # run never reaches, so a person was told and a program was not: the Arizona
 # ternary is 4629x4658 in one-row strips with no pyramid, and a fit view of
 # it reads all 361 tiles.  The threshold is checked from both sides, or the
@@ -356,7 +356,7 @@ if (Test-Path $grd) {
 # rather than repeated here, so the check follows the sentence if somebody
 # adds a sixth or drops one -- :zoom was in the sentence and refused, which
 # is the defect this exists to keep from coming back.
-$topic = (& $Rv --help commands 2>&1 | Out-String) -replace "`r", ""
+$topic = (& $Geotty --help commands 2>&1 | Out-String) -replace "`r", ""
 if ($topic -match "(?s)spelled the older way:(.*?)\.\s") {
     $named = [regex]::Matches($matches[1], ":([a-z]+)") |
              ForEach-Object { $_.Groups[1].Value }
@@ -365,7 +365,7 @@ if ($topic -match "(?s)spelled the older way:(.*?)\.\s") {
         $fails++; $ran++
     }
     foreach ($n in $named) {
-        # It must name itself and its value; a usage line begins "rv:" and
+        # It must name itself and its value; a usage line begins "geotty:" and
         # silence matches nothing, so one pattern rules out both.
         Says ("(?m)^" + $n + " ") ("bare :$n answers, as the topic says") `
              @("--size", "80x24", "--cmd", $n, "--print", "messages", $Data)
@@ -386,9 +386,9 @@ if (Test-Path $az) {
     Write-Host ""
     Write-Host "a count that cannot drop, because there is no coarser level"
     $sel = "region 500000 3600000 505000 3595000"
-    $a = (& $Rv $az "--size" "700x550" "--cmd" "zoom 1|$sel" `
+    $a = (& $Geotty $az "--size" "700x550" "--cmd" "zoom 1|$sel" `
               "--print" "status" 2>$null | Out-String)
-    $b = (& $Rv $az "--size" "700x550" "--cmd" "zoom 8|$sel" `
+    $b = (& $Geotty $az "--size" "700x550" "--cmd" "zoom 8|$sel" `
               "--print" "status" 2>$null | Out-String)
     $na = if ($a -match "n=(\d+)") { $matches[1] } else { "" }
     $nb = if ($b -match "n=(\d+)") { $matches[1] } else { "" }
@@ -402,15 +402,15 @@ if (Test-Path $az) {
     }
 }
 
-# The coordinate-system line is two halves: what the file said, and what rv
-# made of it.  They earn two fields when a file names a code and rv resolves
+# The coordinate-system line is two halves: what the file said, and what geotty
+# made of it.  They earn two fields when a file names a code and geotty resolves
 # it -- "EPSG:32755  --  UTM 55S".  A file that spells its system out gives a
 # name that resolves to itself, and the line said it twice.
 $gdb = "data\geodawn\22103_mag_a1.gdb"
 if (Test-Path $gdb) {
     Write-Host ""
     Write-Host "a system that spells itself out is not said twice"
-    $line = ((& $Rv "--print" "info" $gdb 2>$null | Out-String) -split "\n" |
+    $line = ((& $Geotty "--print" "info" $gdb 2>$null | Out-String) -split "\n" |
              Where-Object { $_ -match "UTM zone 11N" } | Select-Object -First 1)
     $script:ran++
     $halves = $line -split "  --  "
@@ -425,7 +425,7 @@ if (Test-Path $gdb) {
 # And the halves still both appear where they differ, or the fix above would
 # be a fix by deletion.
 Says "EPSG:32755  --  UTM 55S" "a code and what it resolves to, both" `
-     @("--print", "info", "data\survey.rvr")
+     @("--print", "info", "data\survey.gty")
 
 # What a new buffer starts with, which the buffers topic states: the
 # colormap, the stretch and anything --cmap, --syntax or --zoom asked for go
@@ -433,8 +433,8 @@ Says "EPSG:32755  --  UTM 55S" "a code and what it resolves to, both" `
 # are checked, because a rule that resets everything and a rule that keeps
 # everything each satisfy one of them.
 Write-Host ""
-Write-Host "a new buffer starts as rv starts"
-$two = @($Data, "data\xy.rvr")
+Write-Host "a new buffer starts as geotty starts"
+$two = @($Data, "data\xy.gty")
 if ((Test-Path $two[0]) -and (Test-Path $two[1])) {
     $ed = "edit " + $two[1]
     Says "viridis" "--cmap does not cross into a new buffer" `
@@ -445,7 +445,7 @@ if ((Test-Path $two[0]) -and (Test-Path $two[1])) {
            "--cmd", $ed, "--print", "status", $two[0])
     # And the second buffer is really the second file, or the two checks
     # above would pass on a run that never left the first.
-    Says "xy.rvr" "and the buffer it landed in is the file :edit named" `
+    Says "xy.gty" "and the buffer it landed in is the file :edit named" `
          @("--cmap", "magma", "--size", "700x550",
            "--cmd", $ed, "--print", "status", $two[0])
     # ...and the first buffer really did have magma, or the check above
@@ -455,7 +455,7 @@ if ((Test-Path $two[0]) -and (Test-Path $two[1])) {
            $two[0])
 }
 
-# The tile cache is floored at eight tiles, for the reason rv_cache_create
+# The tile cache is floored at eight tiles, for the reason gty_cache_create
 # gives -- a slot refilled while the renderer reads it needs more outstanding
 # reads than slots, and eight against two workers keeps that out of reach.
 # So a budget under that is rounded up, the options topic says so, and the
@@ -494,7 +494,7 @@ Says "^[\d.]+ [\d.]+ [\d.]+ [\d.]+$" "a box is four numbers" `
 & {
     $prev = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
-    $n = (& $Rv --keys 10j10lv5k5h --print region $Data 2>$null) -split " "
+    $n = (& $Geotty --keys 10j10lv5k5h --print region $Data 2>$null) -split " "
     $ErrorActionPreference = $prev
     $script:ran++
     if ($n.Count -eq 4 -and [double]$n[0] -lt [double]$n[2] -and
@@ -511,7 +511,7 @@ Says "^[\d.]+ [\d.]+ [\d.]+ [\d.]+$" "a box is four numbers" `
 # Through cmd rather than through PowerShell's own pipe: Windows PowerShell
 # decodes what one native program writes and re-encodes it for the next, which
 # is harmless to a table of digits and fatal to a raster.  That is a property
-# of the shell and the manual says so; what is being measured here is rv, so
+# of the shell and the manual says so; what is being measured here is geotty, so
 # the bytes are handed over by something that does not touch them.
 Write-Host ""
 Write-Host "a dataset on standard input"
@@ -519,7 +519,7 @@ function Piped($want, $why, [string]$source, [string]$rvArgs) {
     $script:ran++
     $prev = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
-    $said = (& cmd /c "$source | `"$Rv`" $rvArgs 2>&1") -join "`n"
+    $said = (& cmd /c "$source | `"$Geotty`" $rvArgs 2>&1") -join "`n"
     $status = $LASTEXITCODE
     $ErrorActionPreference = $prev
     $said = $said -replace "`n {4}", " "
@@ -540,8 +540,8 @@ function Piped($want, $why, [string]$source, [string]$rvArgs) {
     $prev = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     $q = "--zoom 1 --print crs --print extent --print value --print position"
-    $fromFile = (& cmd /c "`"$Rv`" $q $Data 2>&1") -join "`n"
-    $fromPipe = (& cmd /c "type $Data | `"$Rv`" $q - 2>&1") -join "`n"
+    $fromFile = (& cmd /c "`"$Geotty`" $q $Data 2>&1") -join "`n"
+    $fromPipe = (& cmd /c "type $Data | `"$Geotty`" $q - 2>&1") -join "`n"
     $ErrorActionPreference = $prev
     $script:ran++
     if ($fromFile -eq $fromPipe -and $fromFile -match "EPSG") {
@@ -560,7 +560,7 @@ Piped 0 "which is a run that worked" "type data\survey.csv" "--print value -"
 # failed -- and it is refused as that rather than as a short raster.
 Piped "standard input was empty" "an empty pipe says it was empty" "type NUL" "--print info -"
 Piped 1 "and that is work that failed, not a bad command line" "type NUL" "--print info -"
-# Something rv does not read, arriving down a pipe, is offered the converter
+# Something geotty does not read, arriving down a pipe, is offered the converter
 # with FILE where the name would go: standard input has no name to hand to
 # another program, and "gdal_translate -of GTiff - out.tif" is advice nobody
 # can follow.
@@ -581,8 +581,8 @@ Write-Host ""
 Write-Host "a file is not trusted with the terminal"
 $esc  = [char]27
 $bel  = [char]7
-$evil = Join-Path $env:TEMP "rv-exitcheck-evil.ers"
-$evilData = Join-Path $env:TEMP "rv-exitcheck-evil"
+$evil = Join-Path $env:TEMP "geotty-exitcheck-evil.ers"
+$evilData = Join-Path $env:TEMP "geotty-exitcheck-evil"
 function ErsHeader([string]$cellType, [string]$bandName) {
     $t  = "DatasetHeader Begin`n`tVersion`t`t= `"5.5`"`n`tDataSetType`t= ERStorage`n"
     $t += "`tDataType`t= Raster`n`tByteOrder`t= LSBFirst`n`tRasterInfo Begin`n"
@@ -595,10 +595,10 @@ function ErsHeader([string]$cellType, [string]$bandName) {
     [System.IO.File]::WriteAllBytes($evilData, (New-Object byte[] 32))
 }
 function Raw([string[]]$rvArgs) {
-    # The bytes rv wrote, both streams, with nothing reformatting them: the
+    # The bytes geotty wrote, both streams, with nothing reformatting them: the
     # question is whether one particular byte is among them.
     $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = (Resolve-Path $Rv).Path
+    $psi.FileName = (Resolve-Path $Geotty).Path
     $psi.Arguments = ($rvArgs | ForEach-Object { '"' + $_ + '"' }) -join ' '
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
@@ -611,7 +611,7 @@ function Raw([string[]]$rvArgs) {
 }
 function Clean($why, [string]$mustSay, [string[]]$rvArgs) {
     $script:ran++
-    # rv folds a long message to the window, and where it folds is not what
+    # geotty folds a long message to the window, and where it folds is not what
     # is being asked.  The first run of this failed on a message that was
     # perfectly clean and broke between "CellType" and what followed it.
     $said = (Raw $rvArgs) -replace "\s+", " "

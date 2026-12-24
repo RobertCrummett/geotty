@@ -1,4 +1,4 @@
-# What rv rests on
+# What geotty rests on
 
 Nothing is linked in. These are the pieces of other people's work that the
 source contains or was written from.
@@ -54,4 +54,4 @@ Geodetic Parameter Dataset, maintained by IOGP. The projection code is ours.
 ## Names
 
 Geosoft and Oasis montaj belong to Seequent, ER Mapper to Hexagon, and Esri's
-names to Esri. rv is not affiliated with any of them; it reads their files.
+names to Esri. geotty is not affiliated with any of them; it reads their files.

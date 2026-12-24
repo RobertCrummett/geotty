@@ -40,7 +40,7 @@
 # in tests/test.h is called from test_main.c, since a suite nobody calls does
 # not fail, it disappears; that no error message reaches stderr without
 # going through the wrapper that breaks it to the window; and that the things
-# rv can write are the four the manual says it writes, read out of the code.
+# geotty can write are the four the manual says it writes, read out of the code.
 #
 # Not run from here, because they need a person to look or a decision made:
 # termcheck, passthru, glyphcheck, and interrupt (see docs/TESTING.md).
@@ -181,16 +181,16 @@ Step "tests (msvc)" {
 # A whole suite that is never called.
 #
 # tests.exe reports what it ran, and there is nothing in "0 failures" to say
-# that a file was left out -- add tests/test_foo.c, declare rv_tests_foo, and
+# that a file was left out -- add tests/test_foo.c, declare gty_tests_foo, and
 # forget the one line in test_main.c, and it never runs.  The count would fall
 # and no one reads a six-digit number closely enough to see it.
 #
 # Two greps and a set comparison, which is exact: no pattern to go stale, and
 # the answer is a name rather than a judgment.
 Step "every test suite is actually called" {
-    $decl = (Select-String -Path tests\test.h -Pattern 'rv_tests_\w+' -AllMatches).
+    $decl = (Select-String -Path tests\test.h -Pattern 'gty_tests_\w+' -AllMatches).
             Matches.Value | Sort-Object -Unique
-    $call = (Select-String -Path tests\test_main.c -Pattern 'rv_tests_\w+' -AllMatches).
+    $call = (Select-String -Path tests\test_main.c -Pattern 'gty_tests_\w+' -AllMatches).
             Matches.Value | Sort-Object -Unique
     $missing = $decl | Where-Object { $call -notcontains $_ }
     foreach ($m in $missing) {
@@ -213,7 +213,7 @@ Step "every test suite is actually called" {
 # check is that the old spelling is gone rather than that the new one is
 # used.
 Step "every error message goes through the wrapper" {
-    $raw = Select-String -Path src\main.c -Pattern 'fprintf\(stderr,\s*$|fprintf\(stderr, *"rv: '
+    $raw = Select-String -Path src\main.c -Pattern 'fprintf\(stderr,\s*$|fprintf\(stderr, *"geotty: '
     foreach ($m in $raw) {
         Write-Host ("   main.c:{0}: fprintf to stderr, not errf" -f $m.LineNumber) -ForegroundColor Red
     }
@@ -253,8 +253,8 @@ if (-not $Fast -and (Get-Command gcc -ErrorAction SilentlyContinue)) {
 # running anyway, and because a run that stops at its second step tells you
 # less than one that reaches the end and names what it could not do.
 Step "the test data the checks open" {
-    $want = @("data\survey.rvr", "data\small.rvr", "data\relief.rvr",
-              "data\xy.rvr", "data\survey.csv", "data\flight.shp")
+    $want = @("data\survey.gty", "data\small.gty", "data\relief.gty",
+              "data\xy.gty", "data\survey.csv", "data\flight.shp")
     $missing = @($want | Where-Object { -not (Test-Path $_) })
     if ($missing.Count -gt 0) {
         Write-Host ("   " + $missing.Count + " of " + $want.Count +
@@ -309,7 +309,7 @@ Step "the manual and the command table agree" {
     # keystrokes -- a checker whose inputs are wrong is worse than none,
     # because it fails loudly at something that is not a fault.
     $src = Get-Content -Raw src\app\help.c
-    $i = $src.IndexOf('static const rv_cmd_doc CMDS[] = {')
+    $i = $src.IndexOf('static const gty_cmd_doc CMDS[] = {')
     $j = if ($i -ge 0) { $src.IndexOf("`n};", $i) } else { -1 }
     if ($i -lt 0 -or $j -lt 0) {
         Write-Host "   cannot find the CMDS table in help.c" -ForegroundColor Red
@@ -389,7 +389,7 @@ Step "every --print value is in all three lists" {
     $bad -eq 0
 }
 
-# The first rule of this project is a list: the only things rv may write.
+# The first rule of this project is a list: the only things geotty may write.
 # It is stated in CLAUDE.md, in `:h limits` and in the README, and for two
 # months the three disagreed -- the clipboard was added, deliberately, as
 # the fourth, and the manual went on saying "Three things are written" and
@@ -397,42 +397,42 @@ Step "every --print value is in all three lists" {
 # this project calls absolute was being counted three different ways by its
 # own documents, and nothing read any of them.
 #
-# So read the code.  A file can only come into being through rv_file_create
-# and the clipboard only through rv_clipboard_set, both behind platform/, so
+# So read the code.  A file can only come into being through gty_file_create
+# and the clipboard only through gty_clipboard_set, both behind platform/, so
 # the callers of those two are the whole list.  Each is named here with what
 # it writes; a fifth caller fails this until somebody has decided, in this
 # table and in the manual, that it is a picture of a session and not data.
 #
-# rvr.c is the one that needs saying: the .rvr writer lives in the library
+# native.c is the one that needs saying: the .gty writer lives in the library
 # because mkraster and the tests need it, and the viewer never calls it.
 # That is checked rather than asserted -- nothing under app/ or in main.c
 # may name the writer.
-Step "what rv writes is what the manual says it writes" {
+Step "what geotty writes is what the manual says it writes" {
     $allowed = @{
         "src\app\draw.c"    = "a PNG of what is on screen"
         "src\app\session.c" = "a session file"
         "src\util\log.c"    = "a diagnostic log"
-        "src\data\rvr.c"    = "the fixture writer, which the viewer never calls"
+        "src\data\native.c"    = "the fixture writer, which the viewer never calls"
     }
     $bad = 0
     $creators = @(Get-ChildItem -Recurse src -Include *.c |
         Where-Object { $_.FullName -notlike '*\platform\*' } |
-        Select-String -Pattern 'rv_file_create\(' |
+        Select-String -Pattern 'gty_file_create\(' |
         ForEach-Object { (Resolve-Path -Relative $_.Path).TrimStart('.\') } |
         Sort-Object -Unique)
     if ($creators.Count -lt 3) {
-        Write-Host "   found $($creators.Count) callers of rv_file_create -- a broken grep" -ForegroundColor Red
+        Write-Host "   found $($creators.Count) callers of gty_file_create -- a broken grep" -ForegroundColor Red
         return $false
     }
     foreach ($c in $creators) {
         if (-not $allowed.ContainsKey($c)) {
-            Write-Host "   $c creates a file and is not on the list of what rv writes" -ForegroundColor Red
+            Write-Host "   $c creates a file and is not on the list of what geotty writes" -ForegroundColor Red
             $bad++
         }
     }
     $clip = @(Get-ChildItem -Recurse src -Include *.c |
         Where-Object { $_.FullName -notlike '*\platform\*' } |
-        Select-String -Pattern 'rv_clipboard_set\(' |
+        Select-String -Pattern 'gty_clipboard_set\(' |
         ForEach-Object { (Resolve-Path -Relative $_.Path).TrimStart('.\') } |
         Sort-Object -Unique)
     if ($clip.Count -ne 1 -or $clip[0] -ne "src\app\app.c") {
@@ -440,9 +440,9 @@ Step "what rv writes is what the manual says it writes" {
         $bad++
     }
     $viewer = @(Get-ChildItem -Recurse src\app -Include *.c) + @(Get-Item src\main.c)
-    $w = @($viewer | Select-String -Pattern 'rv_rvr_writer|rv_rvr_write_row|rv_rvr_create')
+    $w = @($viewer | Select-String -Pattern 'gty_native_writer|gty_native_write_row|gty_native_create')
     foreach ($m in $w) {
-        Write-Host ("   {0}:{1} names the .rvr writer -- the viewer does not write rasters" -f $m.Filename, $m.LineNumber) -ForegroundColor Red
+        Write-Host ("   {0}:{1} names the .gty writer -- the viewer does not write rasters" -f $m.Filename, $m.LineNumber) -ForegroundColor Red
         $bad++
     }
     # Three files and the clipboard make four, and the documents say four.
@@ -493,9 +493,9 @@ Step "every help topic fits the window" {
     $topics = @("agent")            # hidden, so not in the index
     # The whole name, not the abbreviation.  The index prints `u[ndo]`, and
     # capturing only what precedes the bracket named the topic "u" in every
-    # message this step writes -- true, since rv answers to it, and no help
+    # message this step writes -- true, since geotty answers to it, and no help
     # at all to somebody looking for where it is written.
-    foreach ($l in (& .\build\rv.exe --help)) {
+    foreach ($l in (& .\build\geotty.exe --help)) {
         if ($l -match '^\s{4}([a-z]+)\[([a-z]*)\]') {
             $topics += ($Matches[1] + $Matches[2])
         }
@@ -506,7 +506,7 @@ Step "every help topic fits the window" {
     # the source, so an edit that shortens one line leaves it ragged: the
     # undo topic carried "Session machinery --" alone on twenty-two columns,
     # mid-sentence, with the paragraph continuing underneath.  The panel
-    # reflows prose and hid it; `rv --help TOPIC` prints the lines as written
+    # reflows prose and hid it; `geotty --help TOPIC` prints the lines as written
     # and did not.  Two outputs of one text and only one of them looked
     # wrong, which is why this measures the shell's.
     #
@@ -514,7 +514,7 @@ Step "every help topic fits the window" {
     # example or a table, laid out by hand.  A short line is ragged only if
     # the paragraph goes on -- one at the end is where the sentence stopped.
     # And a third thing the same walk can see for nothing.  A topic body is a
-    # *value*, not a format: rv_help_render prints it with "%.*s".  So a
+    # *value*, not a format: gty_help_render prints it with "%.*s".  So a
     # doubled percent written out of printf habit reaches the reader as two
     # characters.  Three had, and one of them was a table transcribing what
     # :ls prints -- the program showing `%` against the current buffer and
@@ -522,7 +522,7 @@ Step "every help topic fits the window" {
     $ragged = @()
     $percent = @()
     foreach ($topic in $topics) {
-        $ls = @(& .\build\rv.exe --help $topic)
+        $ls = @(& .\build\geotty.exe --help $topic)
         for ($i = 0; $i -lt $ls.Count; $i++) {
             $l = $ls[$i]
             if ($l -match '%%') { $percent += ($topic + ": " + $l.Trim()) }
@@ -545,7 +545,7 @@ Step "every help topic fits the window" {
 
     # The coloring itself is NOT checked here, and the reason is worth
     # writing down so the next person does not spend the afternoon I did.
-    # rv_help_write_line copies each line out in pieces and a run-joining rule
+    # gty_help_write_line copies each line out in pieces and a run-joining rule
     # decides where the pieces end, so an off-by-one drops a character -- the
     # invariant being that the colored render, escapes stripped, is the plain
     # render.  PowerShell removes ANSI from a native program's captured
@@ -554,7 +554,7 @@ Step "every help topic fits the window" {
     # worth less than no check at all.  tools\inkcheck.py holds the
     # comparison and is run from a shell that does not strip:
     #
-    #   CLICOLOR_FORCE=1 rv --help $t > col.txt ; rv --help $t > plain.txt
+    #   CLICOLOR_FORCE=1 geotty --help $t > col.txt ; geotty --help $t > plain.txt
     #   python tools/inkcheck.py same col.txt plain.txt
     if ($worst -gt $limit) {
         # $where, not $topic: the loop variable is left holding whichever
@@ -573,7 +573,7 @@ Step "every help topic fits the window" {
 # A format the program reads and the manual has never heard of.
 #
 # The formats arrive one at a time and the prose does not follow on its own.
-# The usage line said "(.rvr or .tif)" long after ERS and Geosoft readers had
+# The usage line said "(.gty or .tif)" long after ERS and Geosoft readers had
 # been added -- the first line a new user sees, and the last one anybody
 # thinks to update.  It says nothing about extensions now, because every
 # format here is told apart by what is inside the file, but the topic still
@@ -583,9 +583,9 @@ Step "every help topic fits the window" {
 # must name.
 Step "every format the code reads is in the manual" {
     $src = Get-Content -Raw src\data\raster.c
-    $names = @([regex]::Matches($src, 'rv_([a-z0-9]+)_open\(path') |
+    $names = @([regex]::Matches($src, 'gty_([a-z0-9]+)_open\(path') |
               ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
-    $topic = ((& build\rv.exe --help formats) -join " ")
+    $topic = ((& build\geotty.exe --help formats) -join " ")
     $missing = @($names | Where-Object { $topic -notmatch [regex]::Escape($_) })
     foreach ($n in $missing) {
         Write-Host "   $n is read by the code and not named in :h formats" -ForegroundColor Red
@@ -605,11 +605,11 @@ Step "every format the code reads is in the manual" {
 # Read from the command line rather than the status line, because there the
 # list is wrapped rather than cut to fit the window.
 Step "every colormap is in the manual" {
-    $msg = (& build\rv.exe --cmap nosuch data\survey.rvr 2>&1) -join " "
+    $msg = (& build\geotty.exe --cmap nosuch data\survey.gty 2>&1) -join " "
     $tail = if ($msg -match "-- try (.+)$") { $Matches[1] } else { "" }
     $names = @($tail -split ",| or " | ForEach-Object { $_.Trim() } |
                Where-Object { $_ -match "^[a-z0-9][a-z0-9-]*$" } | Sort-Object -Unique)
-    $topic = ((& build\rv.exe --help display) -join " ")
+    $topic = ((& build\geotty.exe --help display) -join " ")
     $missing = @($names | Where-Object { $topic -notmatch [regex]::Escape($_) })
     foreach ($n in $missing) {
         Write-Host "   :cmap $n exists and is not in :h display" -ForegroundColor Red
@@ -678,7 +678,7 @@ Step "every mosaic glyph fills the right subpixels" {
 # non-static function is kept by the linker because it is exported, and
 # nothing objects however long it goes uncalled.
 #
-# rv_proj_set_oblique went that way.  Twenty-six lines and a paragraph in
+# gty_proj_set_oblique went that way.  Twenty-six lines and a paragraph in
 # proj.h explaining when to reach for it, with no caller anywhere: the
 # oblique Mercators are built from a PROJ string and from WKT, which set the
 # fields directly.  It was found by reading, which does not scale.
@@ -707,8 +707,8 @@ Step "exit statuses and options" {
 # PNG with a stored stream -- a different encoder, and the one that decides
 # what actually appears on screen.
 Step "the frame a terminal is handed" {
-    $png = Join-Path $env:TEMP "rv-frame.png"
-    & .\build\rvbench.exe --frames 1 --size 400x300 --png $png data\survey.rvr > $null 2>&1
+    $png = Join-Path $env:TEMP "geotty-frame.png"
+    & .\build\gtybench.exe --frames 1 --size 400x300 --png $png data\survey.gty > $null 2>&1
     if ($LASTEXITCODE -ne 0) { return $false }
     $out = & python tools\pngcheck.py $png 2>&1
     Write-Host (LastLine $out)
@@ -718,8 +718,8 @@ Step "the frame a terminal is handed" {
 }
 
 Step "a PNG read back by zlib" {
-    $png = Join-Path $env:TEMP "rv-check.png"
-    & .\build\rv.exe --render $png --size 400x300 data\survey.rvr > $null 2>&1
+    $png = Join-Path $env:TEMP "geotty-check.png"
+    & .\build\geotty.exe --render $png --size 400x300 data\survey.gty > $null 2>&1
     if ($LASTEXITCODE -ne 0) { return $false }
     $out = & python tools\pngcheck.py $png 2>&1
     Write-Host (LastLine $out)
@@ -784,7 +784,7 @@ if ($Visual) {
     }
 
     # And the same backends at sixteen colors with a gray map, which is what
-    # rv itself advises at that depth and what a terminal that has never had
+    # geotty itself advises at that depth and what a terminal that has never had
     # more than sixteen gives you.  Untested until recently for a reason
     # worth remembering: the measurement looked for hue, so it could not see
     # a gray picture and called a working backend blank.

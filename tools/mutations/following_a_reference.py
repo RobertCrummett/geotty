@@ -38,7 +38,7 @@ MUTATIONS = [
 
     # The index says "    tu[tor]   A first lesson" and no ":h" anywhere.
     ('a row of the index is not a topic to open',
-     '    if (a->help_kind != RV_HELP_INDEX && a->help_kind != RV_HELP_SEARCH)\n'
+     '    if (a->help_kind != GTY_HELP_INDEX && a->help_kind != GTY_HELP_SEARCH)\n'
      '        return 0;\n'
      '    i = 0;',
      '    if (1) return 0;\n'
@@ -58,15 +58,15 @@ MUTATIONS = [
     # list is a kind, a word and no topic.
     ('coming back to a search as though it were the index',
      '    a->help_kind  = a->help_trail[a->nhelp_trail].kind;',
-     '    a->help_kind  = RV_HELP_INDEX;'),
+     '    a->help_kind  = GTY_HELP_INDEX;'),
 
     # Nothing is pushed for a step that did not happen.
     ('a failed step still remembered',
-     '''    if (!rv_help_resolve(name, amb, &namb, 4)) {
+     '''    if (!gty_help_resolve(name, amb, &namb, 4)) {
         status(a, "%s is not a topic   (:h for the index)", name);
         return;
     }''',
-     '''    if (!rv_help_resolve(name, amb, &namb, 4)) {
+     '''    if (!gty_help_resolve(name, amb, &namb, 4)) {
         status(a, "%s is not a topic   (:h for the index)", name);
     }''',
      'no line of the manual at eighty columns has ":h" followed by a word '
@@ -90,7 +90,7 @@ MUTATIONS = [
     # Enter reaches the panel at all: it is a special key, and special keys
     # are dispatched somewhere the panel does not look.
     ('Enter not routed to the panel',
-     '            if (a->panel)             handle_char(a, RV_K_ENTER, 0);\n'
-     '            else if (RV_SELECTING(a))',
-     '            if (RV_SELECTING(a))'),
+     '            if (a->panel)             handle_char(a, GTY_K_ENTER, 0);\n'
+     '            else if (GTY_SELECTING(a))',
+     '            if (GTY_SELECTING(a))'),
 ]

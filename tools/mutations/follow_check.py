@@ -11,6 +11,6 @@ MUTATIONS = [
      'lost ? ", over unwritten changes" : "");',
      '"");'),
     ('a swapped survey back on its side when its file is saved',
-     '        rv_vector_swap_xy(fresh);\n\n    rv_cache_destroy(d->cache);',
-     '        (void)0;\n\n    rv_cache_destroy(d->cache);'),
+     '        gty_vector_swap_xy(fresh);\n\n    gty_cache_destroy(d->cache);',
+     '        (void)0;\n\n    gty_cache_destroy(d->cache);'),
 ]

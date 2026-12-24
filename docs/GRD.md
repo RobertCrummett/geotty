@@ -97,7 +97,7 @@ different inflate, different path into the viewer — render the same file to
 says the layout above is right, not merely that it is self-consistent.
 
 The Python decode is `tools/grd2ers.py`; it converts a grid to the flat float
-and header pair that `rv_ers_open` reads, which is how the file was looked at
+and header pair that `gty_ers_open` reads, which is how the file was looked at
 before the reader existed.
 
 ## Cost

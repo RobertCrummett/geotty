@@ -22,7 +22,7 @@
 
 #include "jpeg_fixtures.h"
 
-#define TMP_JPEG_TIFF "rv_test_jpeg.tif"
+#define TMP_JPEG_TIFF "gty_test_jpeg.tif"
 
 /* The largest difference between two buffers on one component of `comps`. */
 static int worst(const uint8_t *a, const uint8_t *b, int npix, int comps,
@@ -44,11 +44,11 @@ static void test_jpeg_streams(void)
     uint8_t out[40 * 24 * 3], again[16 * 16 * 3];
     int     c, d;
 
-    rv_test_group("jpeg: streams libjpeg wrote");
+    gty_test_group("jpeg: streams libjpeg wrote");
 
     /* One component. */
     memset(out, 0xee, sizeof out);
-    CHECK(rv_jpeg_decode(NULL, 0, JPG_GRAY, sizeof JPG_GRAY,
+    CHECK(gty_jpeg_decode(NULL, 0, JPG_GRAY, sizeof JPG_GRAY,
                          out, 16, 16, 1) == 0);
     d = worst(out, JPG_GRAY_OUT, 256, 1, 0);
     if (d > 1) printf("  gray is off by %d\n", d);
@@ -60,7 +60,7 @@ static void test_jpeg_streams(void)
        one coefficient and nothing else, and one that is the last of the
        sixty-four patterns alone, which is sent as "sixteen zeros" three
        times and then that coefficient. */
-    CHECK(rv_jpeg_decode(NULL, 0, JPG_EDGE, sizeof JPG_EDGE,
+    CHECK(gty_jpeg_decode(NULL, 0, JPG_EDGE, sizeof JPG_EDGE,
                          out, 16, 16, 1) == 0);
     d = worst(out, JPG_EDGE_OUT, 256, 1, 0);
     if (d > 1) printf("  flat and checkerboard blocks are off by %d\n", d);
@@ -72,7 +72,7 @@ static void test_jpeg_streams(void)
               (int)JPG_EDGE_OUT[3 * 16 + 12]) > 100);
 
     /* Three, none subsampled: every component to within one. */
-    CHECK(rv_jpeg_decode(NULL, 0, JPG_444, sizeof JPG_444,
+    CHECK(gty_jpeg_decode(NULL, 0, JPG_444, sizeof JPG_444,
                          out, 16, 16, 3) == 0);
     for (c = 0; c < 3; c++) {
         d = worst(out, JPG_444_OUT, 256, 3, c);
@@ -82,13 +82,13 @@ static void test_jpeg_streams(void)
 
     /* The same picture the way a TIFF keeps it: tables in one stream, the
        image in another with none.  Bit for bit what the whole one gave. */
-    CHECK(rv_jpeg_decode(JPG_444_TABLES, sizeof JPG_444_TABLES,
+    CHECK(gty_jpeg_decode(JPG_444_TABLES, sizeof JPG_444_TABLES,
                          JPG_444_REST, sizeof JPG_444_REST,
                          again, 16, 16, 3) == 0);
     CHECK(memcmp(out, again, sizeof again) == 0);
     /* Without its tables it is not a picture, and says so rather than
        decoding through whatever a table of zeros means. */
-    CHECK(rv_jpeg_decode(NULL, 0, JPG_444_REST, sizeof JPG_444_REST,
+    CHECK(gty_jpeg_decode(NULL, 0, JPG_444_REST, sizeof JPG_444_REST,
                          again, 16, 16, 3) == -1);
 
     /* With its Huffman tables and no quantization table it is refused as
@@ -115,14 +115,14 @@ static void test_jpeg_streams(void)
         only[n++] = 0xd9;
         /* Something was left out, and something was kept. */
         CHECK(n < sizeof JPG_444_TABLES && n > 100);
-        CHECK(rv_jpeg_decode(only, n, JPG_444_REST, sizeof JPG_444_REST,
+        CHECK(gty_jpeg_decode(only, n, JPG_444_REST, sizeof JPG_444_REST,
                              again, 16, 16, 3) == -1);
     }
 
     /* Chroma at half size, a height that is not a whole number of units,
        and a restart every two.  Luma to within one; chroma within what
        replicating instead of smoothing costs on a gentle slope. */
-    CHECK(rv_jpeg_decode(NULL, 0, JPG_420, sizeof JPG_420,
+    CHECK(gty_jpeg_decode(NULL, 0, JPG_420, sizeof JPG_420,
                          out, 40, 24, 3) == 0);
     d = worst(out, JPG_420_OUT, 40 * 24, 3, 0);
     if (d > 1) printf("  4:2:0 luma is off by %d\n", d);
@@ -136,23 +136,23 @@ static void test_jpeg_streams(void)
     /* The size is the caller's: a stream of another size, or another
        number of components, is refused rather than written somewhere it
        does not fit. */
-    CHECK(rv_jpeg_decode(NULL, 0, JPG_GRAY, sizeof JPG_GRAY,
+    CHECK(gty_jpeg_decode(NULL, 0, JPG_GRAY, sizeof JPG_GRAY,
                          out, 16, 8, 1) == -1);
-    CHECK(rv_jpeg_decode(NULL, 0, JPG_GRAY, sizeof JPG_GRAY,
+    CHECK(gty_jpeg_decode(NULL, 0, JPG_GRAY, sizeof JPG_GRAY,
                          out, 8, 16, 1) == -1);
-    CHECK(rv_jpeg_decode(NULL, 0, JPG_GRAY, sizeof JPG_GRAY,
+    CHECK(gty_jpeg_decode(NULL, 0, JPG_GRAY, sizeof JPG_GRAY,
                          out, 16, 16, 3) == -1);
-    CHECK(rv_jpeg_decode(NULL, 0, JPG_444, sizeof JPG_444,
+    CHECK(gty_jpeg_decode(NULL, 0, JPG_444, sizeof JPG_444,
                          out, 16, 16, 1) == -1);
 
     /* A kind of JPEG this does not read. */
-    CHECK(rv_jpeg_decode(NULL, 0, JPG_PROGRESSIVE, sizeof JPG_PROGRESSIVE,
+    CHECK(gty_jpeg_decode(NULL, 0, JPG_PROGRESSIVE, sizeof JPG_PROGRESSIVE,
                          out, 40, 24, 3) == -1);
     /* And things that are not JPEG at all. */
-    CHECK(rv_jpeg_decode(NULL, 0, JPG_GRAY_OUT, sizeof JPG_GRAY_OUT,
+    CHECK(gty_jpeg_decode(NULL, 0, JPG_GRAY_OUT, sizeof JPG_GRAY_OUT,
                          out, 16, 16, 1) == -1);
-    CHECK(rv_jpeg_decode(NULL, 0, JPG_GRAY, 0, out, 16, 16, 1) == -1);
-    CHECK(rv_jpeg_decode(NULL, 0, JPG_GRAY, 3, out, 16, 16, 1) == -1);
+    CHECK(gty_jpeg_decode(NULL, 0, JPG_GRAY, 0, out, 16, 16, 1) == -1);
+    CHECK(gty_jpeg_decode(NULL, 0, JPG_GRAY, 3, out, 16, 16, 1) == -1);
 }
 
 /* The color conversion, at the corners of its range and through the gray
@@ -171,8 +171,8 @@ static void test_jpeg_color(void)
     };
     int i, bad = 0;
 
-    rv_test_group("jpeg: luma and color differences to red, green and blue");
-    rv_jpeg_ycc_to_rgb(px, 5);
+    gty_test_group("jpeg: luma and color differences to red, green and blue");
+    gty_jpeg_ycc_to_rgb(px, 5);
     for (i = 0; i < 15; i++) {
         int d = (int)px[i] - (int)WANT[i];
 
@@ -200,14 +200,14 @@ static void test_jpeg_damage(void)
     size_t   i, k;
     int      v, refused = 0, decoded = 0, overrun = 0;
 
-    rv_test_group("jpeg: damaged streams are refused or decoded");
+    gty_test_group("jpeg: damaged streams are refused or decoded");
 
     for (i = 0; i < sizeof S / sizeof *S; i++) {
         size_t full = (size_t)S[i].w * S[i].h * S[i].c;
 
         for (k = 0; k < S[i].n; k++) {
             memset(out + full, 0x5a, 8);
-            if (rv_jpeg_decode(NULL, 0, S[i].p, k, out,
+            if (gty_jpeg_decode(NULL, 0, S[i].p, k, out,
                                S[i].w, S[i].h, S[i].c) == 0) decoded++;
             else refused++;
             if (out[full] != 0x5a || out[full + 7] != 0x5a) overrun++;
@@ -227,7 +227,7 @@ static void test_jpeg_damage(void)
             memcpy(copy, JPG_GRAY, sizeof JPG_GRAY);
             copy[k] ^= WITH[v] ? WITH[v] : (uint8_t)(copy[k] ? copy[k] : 1);
             memset(out + 256, 0x5a, 8);
-            (void)rv_jpeg_decode(NULL, 0, copy, sizeof JPG_GRAY,
+            (void)gty_jpeg_decode(NULL, 0, copy, sizeof JPG_GRAY,
                                  out, 16, 16, 1);
             if (out[256] != 0x5a || out[263] != 0x5a) overrun++;
         }
@@ -246,12 +246,12 @@ static void test_jpeg_damage(void)
 static void test_jpeg_geotiff(void)
 {
     char       err[256] = {0};
-    rv_raster *r;
+    gty_raster *r;
     float     *tile;
     FILE      *f;
     int        band, x, y, wrong = 0, far = 0;
 
-    rv_test_group("a geotiff whose tiles are jpeg");
+    gty_test_group("a geotiff whose tiles are jpeg");
 
     f = fopen(TMP_JPEG_TIFF, "wb");
     CHECK(f != NULL);
@@ -259,11 +259,11 @@ static void test_jpeg_geotiff(void)
     fwrite(TIF_JPEG_PHOTO, 1, sizeof TIF_JPEG_PHOTO, f);
     fclose(f);
 
-    r = rv_geotiff_open(TMP_JPEG_TIFF, err, sizeof err);
+    r = gty_geotiff_open(TMP_JPEG_TIFF, err, sizeof err);
     CHECK(r != NULL);
     if (!r) {
         printf("  (%s)\n", err);
-        rv_file_remove(TMP_JPEG_TIFF);
+        gty_file_remove(TMP_JPEG_TIFF);
         return;
     }
     CHECK(r->width == 64 && r->height == 48);
@@ -276,8 +276,8 @@ static void test_jpeg_geotiff(void)
 
     tile = malloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
     for (band = 0; band < 3; band++) {
-        CHECK(rv_raster_select_band(r, band) == 0);
-        CHECK(rv_raster_read_tile(r, 0, 0, 0, tile) == 0);
+        CHECK(gty_raster_select_band(r, band) == 0);
+        CHECK(gty_raster_read_tile(r, 0, 0, 0, tile) == 0);
         for (y = 0; y < 48; y++)
             for (x = 0; x < 64; x++) {
                 float got = tile[y * r->tile_w + x];
@@ -299,9 +299,9 @@ static void test_jpeg_geotiff(void)
     CHECK(far == 0);
 
     /* The overview is a picture too: half the size, the same slopes. */
-    CHECK(rv_raster_select_band(r, 0) == 0);
+    CHECK(gty_raster_select_band(r, 0) == 0);
     if (r->nlevels == 2) {
-        CHECK(rv_raster_read_tile(r, 1, 0, 0, tile) == 0);
+        CHECK(gty_raster_read_tile(r, 1, 0, 0, tile) == 0);
         CHECK(fabs(tile[0] - 2) <= 10);
         CHECK(fabs(tile[20] - 162) <= 10);
         CHECK(fabs(tile[10 * r->tile_w + 31] - 250) <= 10);
@@ -330,21 +330,21 @@ static void test_jpeg_geotiff(void)
             fclose(f);
         }
         free(bad);
-        r = rv_geotiff_open(TMP_JPEG_TIFF, err, sizeof err);
+        r = gty_geotiff_open(TMP_JPEG_TIFF, err, sizeof err);
         CHECK(r != NULL);
         if (r) {
             tile = malloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
             /* The whole read fails, which the cache turns into nodata and
                counts; what it must not do is hand back numbers. */
-            CHECK(rv_raster_read_tile(r, 0, 0, 0, tile) != 0);
+            CHECK(gty_raster_read_tile(r, 0, 0, 0, tile) != 0);
             free(tile);
             r->ops->close(r);
         }
     }
-    rv_file_remove(TMP_JPEG_TIFF);
+    gty_file_remove(TMP_JPEG_TIFF);
 }
 
-void rv_tests_jpeg(void)
+void gty_tests_jpeg(void)
 {
     test_jpeg_streams();
     test_jpeg_color();

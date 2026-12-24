@@ -1,4 +1,4 @@
-# rv test data.
+# geotty test data.
 #
 # Generates the standard set of synthetic rasters into data\.  They are never
 # committed -- one of them is 21 GB -- so this script is the definition of
@@ -9,7 +9,7 @@
 # made just now.
 #
 #   .\tools\mkdata.ps1          the everyday set (~100 MB, seconds)
-#   .\tools\mkdata.ps1 -Huge    add huge.rvr (21 GB, minutes)
+#   .\tools\mkdata.ps1 -Huge    add huge.gty (21 GB, minutes)
 #   .\tools\mkdata.ps1 -Force   rebuild files that already exist
 #   .\tools\mkdata.ps1 -List    say what exists and how big, make nothing
 
@@ -30,28 +30,28 @@ $dir = "data"
 # should be needed by a documented test; test data nobody runs is just files.
 $sets = @(
     @{
-        Name = "survey.rvr"
+        Name = "survey.gty"
         Why  = "the everyday one: float32, holes, a UTM grid"
         Args = @("--size", "4096x4096", "--nodata", "-9999", "--crs", "EPSG:32755")
     },
     @{
-        Name = "relief.rvr"
+        Name = "relief.gty"
         Why  = "the same survey from gradient noise, for anything lit"
         Args = @("--size", "2048x2048", "--pattern", "relief",
                  "--nodata", "-9999", "--crs", "EPSG:32755")
     },
     @{
-        Name = "small.rvr"
+        Name = "small.gty"
         Why  = "small enough to run under the address sanitizer"
         Args = @("--size", "320x320", "--nodata", "-9999")
     },
     @{
-        Name = "xy.rvr"
+        Name = "xy.gty"
         Why  = "value == x + y*width, so indexing is checkable by hand"
         Args = @("--size", "1024x1024", "--pattern", "xy", "--type", "f64", "--tile", "64")
     },
     @{
-        Name = "huge.rvr"
+        Name = "huge.gty"
         Why  = "65536x65536, far larger than RAM -- the point of the project"
         Args = @("--size", "65536x65536", "--pixel", "25", "--crs", "EPSG:32755")
         Big  = $true

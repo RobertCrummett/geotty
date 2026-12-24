@@ -30,19 +30,19 @@ BASE = ("https://raw.githubusercontent.com/holoviz/colorcet/main/"
 
 # (C identifier, CET name, upstream file, what it is for)
 MAPS = [
-    ("RV_CET_L1", "CET-L1", "linear_gray_0-100_c0_n256.csv",
+    ("GTY_CET_L1", "CET-L1", "linear_gray_0-100_c0_n256.csv",
      "gray, the reference linear map"),
-    ("RV_CET_L4", "CET-L4", "linear_kry_5-98_c75_n256.csv",
+    ("GTY_CET_L4", "CET-L4", "linear_kry_5-98_c75_n256.csv",
      "black-red-yellow heat, for counts"),
-    ("RV_CET_R2", "CET-R2", "rainbow_bgyrm_35-85_c69_n256.csv",
+    ("GTY_CET_R2", "CET-R2", "rainbow_bgyrm_35-85_c69_n256.csv",
      "the rainbow that is safe to use"),
-    ("RV_CET_D1A", "CET-D1A", "diverging_bwr_20-95_c54_n256.csv",
+    ("GTY_CET_D1A", "CET-D1A", "diverging_bwr_20-95_c54_n256.csv",
      "blue-white-red, for a signed field"),
-    ("RV_CET_L13", "CET-L13", "linear_ternary-red_0-50_c52_n256.csv",
+    ("GTY_CET_L13", "CET-L13", "linear_ternary-red_0-50_c52_n256.csv",
      "ternary basis: the red channel"),
-    ("RV_CET_L14", "CET-L14", "linear_ternary-green_0-46_c42_n256.csv",
+    ("GTY_CET_L14", "CET-L14", "linear_ternary-green_0-46_c42_n256.csv",
      "ternary basis: the green channel"),
-    ("RV_CET_L15", "CET-L15", "linear_ternary-blue_0-44_c57_n256.csv",
+    ("GTY_CET_L15", "CET-L15", "linear_ternary-blue_0-44_c57_n256.csv",
      "ternary basis: the blue channel"),
 ]
 
@@ -83,8 +83,8 @@ HEAD_H = '''/* cet.h -- the CET color map tables, as data.
  * the twenty lines that turn them into color maps.  See cet.c for where they
  * came from and why they are stored whole.
  */
-#ifndef RV_CET_H
-#define RV_CET_H
+#ifndef GTY_CET_H
+#define GTY_CET_H
 
 #include <stdint.h>
 
@@ -123,7 +123,7 @@ def main():
         hdr.append("extern const uint8_t %s[256][3];" % ident)
         hdr.append("")
         print("fetched %-8s %s" % (cet, fname), file=sys.stderr)
-    hdr.append("#endif /* RV_CET_H */")
+    hdr.append("#endif /* GTY_CET_H */")
 
     with open("src/render/cet.h", "w", newline="\n") as f:
         f.write("\n".join(hdr) + "\n")

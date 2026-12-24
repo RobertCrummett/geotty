@@ -17,7 +17,7 @@ static void check_image(const uint8_t *in, size_t inlen, int smooth)
     int64_t  n;
     int      x, y, bad = 0;
 
-    n = rv_lzw_decode(in, inlen, out, N + 16);
+    n = gty_lzw_decode(in, inlen, out, N + 16);
     CHECK(n == N);
     if (n != N) { free(out); return; }
 
@@ -46,13 +46,13 @@ static void test_lzw_refuses_nonsense(void)
     size_t   len = sizeof LZW_SMOOTH_IN, k;
 
     /* A destination too small is an error rather than an overrun. */
-    CHECK(rv_lzw_decode(LZW_SMOOTH_IN, len, out, 100) < 0);
-    CHECK(rv_lzw_decode(LZW_SMOOTH_IN, len, out, 0) < 0);
+    CHECK(gty_lzw_decode(LZW_SMOOTH_IN, len, out, 100) < 0);
+    CHECK(gty_lzw_decode(LZW_SMOOTH_IN, len, out, 0) < 0);
 
     /* Truncation gives a short result, never a long one, and never a crash:
        a stream that simply stops is what a truncated file looks like. */
     for (k = 1; k < len; k += 37) {
-        int64_t n = rv_lzw_decode(LZW_SMOOTH_IN, k, out, N + 16);
+        int64_t n = gty_lzw_decode(LZW_SMOOTH_IN, k, out, N + 16);
         CHECK(n <= N);
     }
 
@@ -66,21 +66,21 @@ static void test_lzw_refuses_nonsense(void)
         int64_t n;
         memcpy(copy, LZW_SMOOTH_IN, len);
         copy[k] ^= 0x40;
-        n = rv_lzw_decode(copy, len, out, N + 16);
+        n = gty_lzw_decode(copy, len, out, N + 16);
         CHECK(n <= (int64_t)(N + 16));
     }
 
     /* An empty stream decodes to nothing, rather than to an error: a tile of
        no bytes is a broken file, but that is the caller's judgment. */
-    CHECK(rv_lzw_decode(LZW_SMOOTH_IN, 0, out, N) == 0);
+    CHECK(gty_lzw_decode(LZW_SMOOTH_IN, 0, out, N) == 0);
 
     free(copy);
     free(out);
 }
 
-void rv_tests_lzw(void)
+void gty_tests_lzw(void)
 {
-    rv_test_group("lzw");
+    gty_test_group("lzw");
     test_lzw_images();
     test_lzw_refuses_nonsense();
 }

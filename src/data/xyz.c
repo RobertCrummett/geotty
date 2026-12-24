@@ -41,7 +41,7 @@
  * existed.  That is worse than the gap it was papering over, because the one
  * remedy a reader is given for a real failure is a command that does not
  * answer.  Written down as it stands instead: an ambiguous file is read the
- * way the numbers suggest, rv says which columns it took, and there is
+ * way the numbers suggest, geotty says which columns it took, and there is
  * nothing to type that changes its mind.
  *
  * How ambiguous a file has to be, measured rather than guessed at: every
@@ -69,7 +69,7 @@
    been a grid.  Read whole, because the columns cannot be identified without
    seeing the numbers and there is no second pass worth the complication. */
 #define XYZ_MAX_BYTES (512u * 1024u * 1024u)
-#define XYZ_MAXCOL    RV_VEC_MAXFIELDS
+#define XYZ_MAXCOL    GTY_VEC_MAXFIELDS
 
 typedef struct {
     double  *v;         /* nrows */
@@ -83,7 +83,7 @@ typedef struct {
        name-blind means rather than merely ignoring. */
     int      counter;
     double   step;
-    char     name[RV_VEC_NAMELEN];
+    char     name[GTY_VEC_NAMELEN];
 } column;
 
 /* ------------------------------------------------------------- scanning */
@@ -232,7 +232,7 @@ static double magnitude(const column *c)
  */
 static int name_says(const char *s, const char *const *words)
 {
-    char low[RV_VEC_NAMELEN];
+    char low[GTY_VEC_NAMELEN];
     size_t i;
     int    w;
 
@@ -563,7 +563,7 @@ static size_t utf8_len(const uint8_t *m, size_t n)
     return need;
 }
 
-int rv_xyz_looks_like(const uint8_t *m, size_t n)
+int gty_xyz_looks_like(const uint8_t *m, size_t n)
 {
     size_t i, printable = 0, digits = 0, seen = 0;
 
@@ -575,7 +575,7 @@ int rv_xyz_looks_like(const uint8_t *m, size_t n)
        first and a mutation removing it was NOT CAUGHT, because there was
        nothing left for it to break.  The reader still has to drop the mark
        so it is not glued to the first column's name; that is a different
-       job and is done in rv_xyz_open. */
+       job and is done in gty_xyz_open. */
     for (i = 0; i < n && seen < 512; i++, seen++) {
         int    c = m[i];
         size_t len;
@@ -585,7 +585,7 @@ int rv_xyz_looks_like(const uint8_t *m, size_t n)
         /* Above ASCII, accept a well-formed UTF-8 sequence and nothing
            else.  A column called Élévation is text; so is a degree sign in
            a units row.  Rejecting every high byte meant this program read
-           a path called aéroporté_données.rvr and refused to read the same
+           a path called aéroporté_données.gty and refused to read the same
            letters inside a file.  Checking the sequence rather than waving
            the byte through keeps the test against binary -- invalid UTF-8
            is now a refusal where before it was merely a high byte. */
@@ -604,9 +604,9 @@ int rv_xyz_looks_like(const uint8_t *m, size_t n)
     return printable > 0 && digits * 5 > seen;
 }
 
-rv_raster *rv_xyz_open(const char *path, char *err, int errsz)
+gty_raster *gty_xyz_open(const char *path, char *err, int errsz)
 {
-    rv_file    *f = NULL;
+    gty_file    *f = NULL;
     char       *text = NULL;
     column      col[XYZ_MAXCOL];
     const char *fs[XYZ_MAXCOL];
@@ -614,7 +614,7 @@ rv_raster *rv_xyz_open(const char *path, char *err, int errsz)
     int         counts[XYZ_MAXCOL + 1];
     const char *why = "spread";
     const char *p, *end;
-    rv_vector  *v = NULL;
+    gty_vector  *v = NULL;
     int64_t     size, nrow = 0, row;
     int         ncol = 0, i, cx = 0, cy = 0, cl, nf, guessed_order = 0;
     char        delim;
@@ -622,29 +622,29 @@ rv_raster *rv_xyz_open(const char *path, char *err, int errsz)
 
     memset(col, 0, sizeof col);
 
-    f = rv_file_open_read(path);
+    f = gty_file_open_read(path);
     if (!f) {
         char whybuf[160];
-        rv_file_why(path, whybuf, (int)sizeof whybuf);
+        gty_file_why(path, whybuf, (int)sizeof whybuf);
         snprintf(err, (size_t)errsz, "cannot open %s: %s", path, whybuf);
         return NULL;
     }
-    size = rv_file_size(f);
+    size = gty_file_size(f);
     if (size <= 0 || (uint64_t)size > XYZ_MAX_BYTES) {
         snprintf(err, (size_t)errsz,
                  "%s: %lld bytes of text is past what this reads whole; "
                  "a table that large wants to be a grid", path,
                  (long long)size);
-        rv_file_close(f);
+        gty_file_close(f);
         return NULL;
     }
-    text = rv_xmalloc((size_t)size + 1);
-    if (rv_file_pread(f, text, (size_t)size, 0) != 0) {
+    text = gty_xmalloc((size_t)size + 1);
+    if (gty_file_pread(f, text, (size_t)size, 0) != 0) {
         snprintf(err, (size_t)errsz, "%s: could not be read", path);
         goto fail;
     }
     text[size] = 0;
-    rv_file_close(f);
+    gty_file_close(f);
     f = NULL;
 
     /* Drop a byte-order mark, if there is one.  Without this the first
@@ -713,7 +713,7 @@ rv_raster *rv_xyz_open(const char *path, char *err, int errsz)
     }
 
     for (i = 0; i < ncol; i++) {
-        col[i].v = rv_xmalloc((size_t)nrow * sizeof *col[i].v);
+        col[i].v = gty_xmalloc((size_t)nrow * sizeof *col[i].v);
         col[i].integral = 1;
         snprintf(col[i].name, sizeof col[i].name, "column %d", i + 1);
     }
@@ -748,7 +748,7 @@ rv_raster *rv_xyz_open(const char *path, char *err, int errsz)
                        to fit by bytes can leave a lead byte with nothing
                        after it.  Reachable only since this reader started
                        accepting text above ASCII. */
-                    rv_utf8_copy(col[i].name, RV_VEC_NAMELEN,
+                    gty_utf8_copy(col[i].name, GTY_VEC_NAMELEN,
                                  fs[i] + j, (size_t)(k - j));
             }
             header = 1;
@@ -813,7 +813,7 @@ rv_raster *rv_xyz_open(const char *path, char *err, int errsz)
      * data/ak97_grd/ak_10km.grd is a USGS gdcnv grid: a line of title, then
      * Fortran-formatted numbers with .99999968E+38 where there is no
      * reading.  Every column of it parses, two of them were taken for x and
-     * y, and rv opened it -- 1001x1001, "x=column 1 y=column 2
+     * y, and geotty opened it -- 1001x1001, "x=column 1 y=column 2
      * (projected)", a pixel 1e+35 meters across and an extent running to
      * 1e+38.  A picture, a status line, exit 0, and every number in it
      * nonsense.  That is the worst answer this program can give; refusing
@@ -868,7 +868,7 @@ rv_raster *rv_xyz_open(const char *path, char *err, int errsz)
         if (cl >= 0) nfeat = col[cl].changes + 1;
         else         nfeat = nrow;
 
-        v = rv_vector_create(nrow, nfeat, nf);
+        v = gty_vector_create(nrow, nfeat, nf);
         if (!v) {
             snprintf(err, (size_t)errsz, "%s: could not be held in memory",
                      path);
@@ -884,7 +884,7 @@ rv_raster *rv_xyz_open(const char *path, char *err, int errsz)
         fi = 0;
         for (i = 0; i < ncol && fi < nf; i++) {
             if (i == cx || i == cy || i == cl) continue;
-            snprintf(v->name[fi], RV_VEC_NAMELEN, "%s", col[i].name);
+            snprintf(v->name[fi], GTY_VEC_NAMELEN, "%s", col[i].name);
             for (k = 0; k < nrow; k++)
                 v->val[(size_t)fi * (size_t)nrow + (size_t)k] =
                     (float)col[i].v[k];
@@ -907,7 +907,7 @@ rv_raster *rv_xyz_open(const char *path, char *err, int errsz)
         if (fi == 0) {
             /* Nothing but position.  One channel of zeroes, so the ramp has
                something to map and the marks are drawn in one color. */
-            snprintf(v->name[0], RV_VEC_NAMELEN, "position");
+            snprintf(v->name[0], GTY_VEC_NAMELEN, "position");
             for (k = 0; k < nrow; k++) v->val[k] = 0.0f;
         }
 
@@ -937,7 +937,7 @@ rv_raster *rv_xyz_open(const char *path, char *err, int errsz)
             }
         }
 
-        rv_vector_finish(v);
+        gty_vector_finish(v);
         snprintf(v->detail, sizeof v->detail,
                  "text, %lld readings%s%lld line%s, x=%s y=%s (%s)",
                  (long long)nrow,
@@ -957,12 +957,12 @@ rv_raster *rv_xyz_open(const char *path, char *err, int errsz)
 
     for (i = 0; i < ncol; i++) free(col[i].v);
     free(text);
-    return rv_vector_as_raster(v, path, err, errsz);
+    return gty_vector_as_raster(v, path, err, errsz);
 
 fail:
     for (i = 0; i < XYZ_MAXCOL; i++) free(col[i].v);
-    rv_vector_free(v);
+    gty_vector_free(v);
     free(text);
-    if (f) rv_file_close(f);
+    if (f) gty_file_close(f);
     return NULL;
 }

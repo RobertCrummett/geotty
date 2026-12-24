@@ -1,6 +1,6 @@
-"""Geosoft binary grid (.grd) -> flat float32 + an ER Mapper header rv reads.
+"""Geosoft binary grid (.grd) -> flat float32 + an ER Mapper header geotty reads.
 
-A stopgap so a real file can be looked at today.  The reader belongs in rv;
+A stopgap so a real file can be looked at today.  The reader belongs in geotty;
 this is here to prove the decode against the file before that is written.
 
 Layout, as read out of Abitibi_QC_ON_50m_mag_res_mask.GRD:

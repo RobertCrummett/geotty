@@ -3,7 +3,7 @@
  * Here because real data uses it: every one of the six most recent uploads
  * to OpenAerialMap on 15 November 2026 was a GeoTIFF whose tiles are JPEG,
  * and it is what orthophotographs are generally delivered in, because a
- * photograph compresses ten times smaller this way than any other.  rv
+ * photograph compresses ten times smaller this way than any other.  geotty
  * refused all six while reading every satellite product it was shown
  * (docs/IMAGERY.md).
  *
@@ -23,7 +23,7 @@
  *
  * It is not a color converter and does not guess one.  What comes out is
  * the components the file stored, and the TIFF says what they are -- which
- * is the only place that knows; rv_jpeg_ycc_to_rgb is there for the answer
+ * is the only place that knows; gty_jpeg_ycc_to_rgb is there for the answer
  * it usually gives.
  *
  * Subsampled chroma is replicated, not interpolated.  libjpeg smooths it by
@@ -32,8 +32,8 @@
  * terminal can show and is not below what somebody comparing numbers could
  * notice, so it is said here.
  */
-#ifndef RV_JPEG_H
-#define RV_JPEG_H
+#ifndef GTY_JPEG_H
+#define GTY_JPEG_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -53,13 +53,13 @@
    for, or is a kind of JPEG this does not read.  A stream that simply ends
    early decodes as far as it goes and the rest comes out flat, which is
    what every JPEG decoder does with a truncated file. */
-int rv_jpeg_decode(const uint8_t *tables, size_t ntables,
+int gty_jpeg_decode(const uint8_t *tables, size_t ntables,
                    const uint8_t *src, size_t n,
                    uint8_t *out, int w, int h, int comps);
 
 /* Y, Cb, Cr to R, G, B in place, `npix` pixels of three bytes.  The JFIF
    matrix, full range, which is what a TIFF with photometric 6 means unless
    it says otherwise -- and the ones that say otherwise are video. */
-void rv_jpeg_ycc_to_rgb(uint8_t *px, size_t npix);
+void gty_jpeg_ycc_to_rgb(uint8_t *px, size_t npix);
 
-#endif /* RV_JPEG_H */
+#endif /* GTY_JPEG_H */

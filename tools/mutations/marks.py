@@ -34,9 +34,9 @@ MUTATIONS = [
      '        if (0)'),
 
     ("the mark's position read through the geotransform sideways",
-     'rv_gt_apply(&a->raster->gt, k->cx, k->cy, &wx, &wy);\n'
+     'gty_gt_apply(&a->raster->gt, k->cx, k->cy, &wx, &wy);\n'
      '                snprintf(where, sizeof where, "%.2f %.2f", wx, wy);',
-     'rv_gt_apply(&a->raster->gt, k->cy, k->cx, &wx, &wy);\n'
+     'gty_gt_apply(&a->raster->gt, k->cy, k->cx, &wx, &wy);\n'
      '                snprintf(where, sizeof where, "%.2f %.2f", wx, wy);'),
 
     ('the zoom printed the wrong way round',

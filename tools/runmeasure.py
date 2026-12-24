@@ -24,7 +24,7 @@ picture whose light runs are all 7 and whose dark runs are all 13 is uniform
 in each color and has samples of two heights, which is the defect and not
 the absence of it.
 
-That distinction is the whole of `rv --help terminal`'s advice about zoom and
+That distinction is the whole of `geotty --help terminal`'s advice about zoom and
 font size, and this is how the numbers in docs/TESTING.md were taken.  Rerun
 it when a terminal or a font is updated: the tables there are measurements of
 one machine on one day, not properties of the protocols.
@@ -36,7 +36,7 @@ Three things learned by getting it wrong, all of which look like results:
     meaningless once the window clips them, which zooming in does.  The tell
     was that the light area grew by a third where a root-two zoom doubles it.
 
-  * The first edge along a row is rv's own outline.  Where the data stops is
+  * The first edge along a row is geotty's own outline.  Where the data stops is
     drawn as a one-pixel white line, so a scan looking for a color change
     finds the raster's border before anything inside it.
 
@@ -66,7 +66,7 @@ def main(argv):
         rest = [a for a in rest if a != argv[argv.index('--bottom') + 1]]
     if across:
         # A row through the middle of the picture, clear of the title bar and
-        # the status line -- and clear of rv's own edge.
+        # the status line -- and clear of geotty's own edge.
         #
         # Where the data stops is drawn as a white line one subpixel wide.
         # Down a column that line is the first and last run and gets dropped

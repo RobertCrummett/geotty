@@ -23,7 +23,7 @@
    at the radii this ever uses -- nought to four pixels -- a rasterized disc
    is a square with the corners chewed, and it costs a multiply per pixel to
    arrive at the same picture. */
-static void mark(rv_image *img, int cx, int cy, int rad,
+static void mark(gty_image *img, int cx, int cy, int rad,
                  const uint8_t rgb[3], int lo, int hi)
 {
     int x0 = cx - rad, x1 = cx + rad;
@@ -55,7 +55,7 @@ static void mark(rv_image *img, int cx, int cy, int rad,
  * ever formed, which bounds that; whether the remaining cost is worth forty
  * lines of Cohen-Sutherland has not been measured, and this says so rather
  * than implying it was. */
-static void segment(rv_image *img, int x0, int y0, int x1, int y1,
+static void segment(gty_image *img, int x0, int y0, int x1, int y1,
                     const uint8_t rgb[3], int lo, int hi)
 {
     int dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
@@ -81,10 +81,10 @@ static void segment(rv_image *img, int x0, int y0, int x1, int y1,
 
 /* How far apart two consecutive readings land on screen decides how big a
    reading should be drawn.  One raster pixel is one reading apart by
-   construction (see rv_vector_as_raster), so the gap in screen pixels is
+   construction (see gty_vector_as_raster), so the gap in screen pixels is
    1/scale, and a mark grows only once the readings have separated enough for
    single pixels to read as noise rather than as a line. */
-static int mark_radius(const rv_view *v)
+static int mark_radius(const gty_view *v)
 {
     double gap = v->scale > 0.0 ? 1.0 / v->scale : 1.0;
     int    r;
@@ -103,7 +103,7 @@ static int mark_radius(const rv_view *v)
  * does once for the frame.
  *
  * Measured on a million-reading survey at 1600x1000, with the pass timed on
- * its own by rvbench: 15.2 ms a frame as two transforms, 9.8 as one.  The
+ * its own by gtybench: 15.2 ms a frame as two transforms, 9.8 as one.  The
  * whole frame goes 16.6 to 11.2.  The picture does not change -- the two
  * forms are the same arithmetic reassociated -- and the four PNGs of the
  * four survey fixtures came back byte-identical across the change.
@@ -118,21 +118,21 @@ static int mark_radius(const rv_view *v)
  * tools/mutations/one_map_from_world_to_screen.py and both are caught.
  *
  * Kept as a struct rather than six locals because two functions here want
- * it, and the second, rv_render_vector_at, is asked once per status line
+ * it, and the second, gty_render_vector_at, is asked once per status line
  * rather than once per frame. */
 typedef struct {
     double ax, bx, cx_;      /* sx = ax + bx*wx + cx_*wy */
     double ay, by, cy_;      /* sy = ay + by*wx + cy_*wy */
 } world_to_screen;
 
-static int w2s_build(world_to_screen *m, const rv_raster *r, const rv_view *v)
+static int w2s_build(world_to_screen *m, const gty_raster *r, const gty_view *v)
 {
-    rv_geotransform inv;
+    gty_geotransform inv;
     double          sx, sy;
 
-    if (rv_gt_invert(&r->gt, &inv) != 0) return -1;
+    if (gty_gt_invert(&r->gt, &inv) != 0) return -1;
     sx = v->scale;
-    sy = rv_view_scale_y(v);
+    sy = gty_view_scale_y(v);
     if (!(sx > 0.0) || !(sy > 0.0)) return -1;
 
     /* rx = inv[0] + wx*inv[1] + wy*inv[2],  sx = (rx - v->cx)/sx + w/2 */
@@ -152,10 +152,10 @@ static void w2s(const world_to_screen *m, double wx, double wy,
     *sy = m->ay + wx * m->by + wy * m->cy_;
 }
 
-void rv_render_vector(rv_image *img, const rv_raster *r, const rv_view *v,
-                      const rv_render_opts *o, int cx0, int cx1)
+void gty_render_vector(gty_image *img, const gty_raster *r, const gty_view *v,
+                      const gty_render_opts *o, int cx0, int cx1)
 {
-    const rv_vector *vec = rv_raster_vector(r);
+    const gty_vector *vec = gty_raster_vector(r);
     world_to_screen  m;
     double  span, norm;
     int     rad, f;
@@ -174,13 +174,13 @@ void rv_render_vector(rv_image *img, const rv_raster *r, const rv_view *v,
     if (w2s_build(&m, r, v) != 0) return;
 
     span = o->vmax - o->vmin;
-    norm = span != 0.0 ? (RV_CMAP_SIZE - 1) / span : 0.0;
+    norm = span != 0.0 ? (GTY_CMAP_SIZE - 1) / span : 0.0;
     rad = mark_radius(v);
     f = vec->field;
     if (f < 0 || f >= vec->nfields) f = 0;
 
     for (k = 0; k < vec->nfeat; k++) {
-        const rv_vfeature *ft = &vec->feat[k];
+        const gty_vfeature *ft = &vec->feat[k];
         int      have_prev = 0, px = 0, py = 0;
         int64_t  i;
 
@@ -210,9 +210,9 @@ void rv_render_vector(rv_image *img, const rv_raster *r, const rv_view *v,
                aircraft went, and saying so is the point of drawing the
                geometry: it is the difference between "no survey here" and
                "surveyed, nothing recorded". */
-            value = rv_vector_value(vec, f, idx);
+            value = gty_vector_value(vec, f, idx);
             if (isfinite(value))
-                rv_render_color(rgb, o->cmap, (double)value, o->vmin, norm,
+                gty_render_color(rgb, o->cmap, (double)value, o->vmin, norm,
                                  o->invert, o->tf);
             else
                 memcpy(rgb, o->nodata_rgb, 3);
@@ -248,25 +248,25 @@ void rv_render_vector(rv_image *img, const rv_raster *r, const rv_view *v,
  * arithmetic and no allocation, and a regular subsample of a survey stands
  * for the survey -- the readings are in flight order, not in value order.
  *
- * The rectangle is in raster coordinates, which is what rv_view_bounds and
+ * The rectangle is in raster coordinates, which is what gty_view_bounds and
  * a region both give, so the same call serves a whole view and a selection
  * inside one.
  *
- * Lifted out of rv_render_vector_percentiles when the histogram turned out
+ * Lifted out of gty_render_vector_percentiles when the histogram turned out
  * to want the same readings: the gridded path samples tiles for both and
  * there was nothing here for the second caller to use.
  *
  * Returns how many were taken. */
-int rv_render_vector_sample(const rv_raster *r, double x0, double y0,
+int gty_render_vector_sample(const gty_raster *r, double x0, double y0,
                             double x1, double y1, float *out, int max)
 {
-    const rv_vector *vec = rv_raster_vector(r);
-    rv_geotransform  inv;
+    const gty_vector *vec = gty_raster_vector(r);
+    gty_geotransform  inv;
     int64_t i, seen = 0;
     int     n = 0, f;
 
     if (!vec || !out || max < 1) return 0;
-    if (rv_gt_invert(&r->gt, &inv) != 0) return 0;
+    if (gty_gt_invert(&r->gt, &inv) != 0) return 0;
 
     f = vec->field;
     if (f < 0 || f >= vec->nfields) f = 0;
@@ -276,7 +276,7 @@ int rv_render_vector_sample(const rv_raster *r, double x0, double y0,
         float  s;
 
         if (!isfinite(vec->x[i]) || !isfinite(vec->y[i])) continue;
-        rv_gt_apply(&inv, vec->x[i], vec->y[i], &rx, &ry);
+        gty_gt_apply(&inv, vec->x[i], vec->y[i], &rx, &ry);
         if (rx < x0 || rx > x1 || ry < y0 || ry > y1) continue;
         s = vec->val[(size_t)f * (size_t)vec->npts + (size_t)i];
         if (!isfinite(s)) continue;
@@ -287,7 +287,7 @@ int rv_render_vector_sample(const rv_raster *r, double x0, double y0,
     return n;
 }
 
-int rv_render_vector_percentiles(const rv_raster *r, const rv_view *v,
+int gty_render_vector_percentiles(const gty_raster *r, const gty_view *v,
                                  double plo, double phi,
                                  double *lo, double *hi)
 {
@@ -296,8 +296,8 @@ int rv_render_vector_percentiles(const rv_raster *r, const rv_view *v,
     double x0, y0, x1, y1;
     int    n, i0, i1, j, k;
 
-    rv_view_bounds(v, &x0, &y0, &x1, &y1);
-    n = rv_render_vector_sample(r, x0, y0, x1, y1, keep, NBIN);
+    gty_view_bounds(v, &x0, &y0, &x1, &y1);
+    n = gty_render_vector_sample(r, x0, y0, x1, y1, keep, NBIN);
     if (n < 2) return 0;
 
     for (j = 1; j < n; j++) {              /* insertion sort, n <= 4096 */
@@ -321,11 +321,11 @@ int rv_render_vector_percentiles(const rv_raster *r, const rv_view *v,
  * no grid.  It asks this instead, and gets "--" past the edge of the tolerance
  * rather than the value of a station half the window away -- which is what a
  * nearest-neighbor search with no limit would answer, confidently. */
-int rv_render_vector_at(const rv_raster *r, const rv_view *v,
+int gty_render_vector_at(const gty_raster *r, const gty_view *v,
                         double sx, double sy, double within,
                         float *value, int32_t *line)
 {
-    const rv_vector *vec = rv_raster_vector(r);
+    const gty_vector *vec = gty_raster_vector(r);
     world_to_screen  m;
     double  best = within * within;
     int64_t i, hit = -1;
@@ -348,7 +348,7 @@ int rv_render_vector_at(const rv_raster *r, const rv_view *v,
         if (d <= best) { best = d; hit = i; }
     }
     if (hit < 0) return 0;
-    *value = rv_vector_value(vec, f, hit);
+    *value = gty_vector_value(vec, f, hit);
     *line = -1;
     for (k = 0; k < (int)vec->nfeat; k++)
         if (hit >= vec->feat[k].first &&

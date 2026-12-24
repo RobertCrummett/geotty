@@ -1,4 +1,4 @@
-# rv build script.
+# geotty build script.
 #
 # Finds the MSVC toolchain, imports its environment, then configures and
 # builds with CMake + Ninja.  CMakeLists.txt is the single source of truth for
@@ -66,7 +66,7 @@ if ($Clean -and (Test-Path $buildDir)) {
 # CMake writes the absolute source and build paths into CMakeCache.txt, so
 # moving or renaming the checkout makes every later configure fail with
 #
-#   CMake Error: The current CMakeCache.txt directory .../rv/build/CMakeCache.txt
+#   CMake Error: The current CMakeCache.txt directory .../geotty/build/CMakeCache.txt
 #   is different than the directory .../its-old-path/build where CMakeCache.txt was
 #   created.
 #
@@ -93,10 +93,10 @@ if (Test-Path $cache) {
 }
 
 $cmakeArgs = @("-S", ".", "-B", $buildDir, "-DCMAKE_BUILD_TYPE=$Config")
-if ($Asan) { $cmakeArgs += "-DRV_ASAN=ON" }
+if ($Asan) { $cmakeArgs += "-DGTY_ASAN=ON" }
 # Its own directory, so the working build keeps its object files and the
 # checks keep measuring the runtime everybody actually runs.
-if ($Standalone) { $cmakeArgs += "-DRV_STATIC_CRT=ON" }
+if ($Standalone) { $cmakeArgs += "-DGTY_STATIC_CRT=ON" }
 
 if ($Gcc) {
     # Note: PowerShell variable names are case-insensitive, so this must not
@@ -116,8 +116,8 @@ if ($LASTEXITCODE -ne 0) { throw "cmake configure failed" }
 
 # A binary that is being used while it is being rebuilt.
 #
-# A running rv.exe holds its own image open, so the link fails with "LNK1104:
-# cannot open file rv.exe" and the build stops -- which means nobody can look
+# A running geotty.exe holds its own image open, so the link fails with "LNK1104:
+# cannot open file geotty.exe" and the build stops -- which means nobody can look
 # at a dataset while the program that draws it is being worked on.  That is a
 # poor arrangement for a tool whose whole point is looking at datasets.
 #
@@ -131,9 +131,9 @@ if ($LASTEXITCODE -ne 0) { throw "cmake configure failed" }
 # statically linked C program means DLLs and an architecture built around
 # them -- against the point of a self-contained executable.  What somebody
 # actually wants when they ask for it is to keep using the program while it
-# is rebuilt, and that is what this gives: the next `rv` picks up the change,
+# is rebuilt, and that is what this gives: the next `geotty` picks up the change,
 # and the one already open carries on undisturbed.
-foreach ($name in @("rv.exe", "tests.exe", "rvbench.exe", "passthru.exe",
+foreach ($name in @("geotty.exe", "tests.exe", "gtybench.exe", "passthru.exe",
                     "termcheck.exe", "mkraster.exe")) {
     $exe = Join-Path $buildDir $name
     if (-not (Test-Path $exe)) { continue }
@@ -171,11 +171,11 @@ Write-Host "ok -> $buildDir/" -ForegroundColor Green
 #
 # It was done by hand for a while, which is why the copy is here: a directory
 # somebody has to remember to refresh is a directory that ships last week's
-# program, and the failure is silent because an old rv still runs.
+# program, and the failure is silent because an old geotty still runs.
 if ($Standalone) {
     $null = New-Item -ItemType Directory -Force dist
-    $out = "dist\rv.exe"
-    # Same reason as above: a running rv holds its image open.  Renaming the
+    $out = "dist\geotty.exe"
+    # Same reason as above: a running geotty holds its image open.  Renaming the
     # old one frees the name and leaves the running copy alone.
     if (Test-Path $out) {
         try {
@@ -188,7 +188,7 @@ if ($Standalone) {
     }
     Get-ChildItem -Path dist -Filter "*.inuse-*" -ErrorAction SilentlyContinue |
         ForEach-Object { Remove-Item -LiteralPath $_.FullName -ErrorAction SilentlyContinue }
-    Copy-Item "$buildDir\rv.exe" $out -Force
+    Copy-Item "$buildDir\geotty.exe" $out -Force
     Write-Host "ok -> $out, the only thing in that directory" -ForegroundColor Green
     Write-Host ('  on PATH for this shell:  $env:PATH = "{0};$env:PATH"' -f (Resolve-Path dist)) -ForegroundColor DarkGray
     Write-Host '  and for good:             see "Putting it on a PATH" in docs\GUIDE.md' -ForegroundColor DarkGray

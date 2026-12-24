@@ -21,9 +21,9 @@ def drop_load(field, line):
 MUTATIONS = [
     # A switch that moves the view, back to doing it silently.  The
     # datasets topic says tab flips between surveys of the same place;
-    # when they are not, the flip moves you.  survey.rvr fitted whole is
+    # when they are not, the flip moves you.  survey.gty fitted whole is
     # centered at 603600E and a survey that stops at 516000E lands 87 km
-    # away in a corner, under the message "2/2  small.rvr".
+    # away in a corner, under the message "2/2  small.gty".
     ('a dataset switch that moves the view and does not say so',
      '        if (a->view.cx != cx || a->view.cy != cy)',
      '        if (0)'),

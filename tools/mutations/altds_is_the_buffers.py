@@ -6,7 +6,7 @@ sets of datasets, and a position in one means nothing in the other.
 
 So it parks and unparks with the rest of the workspace, like `cur` beside it.
 The header on park() states the rule -- "Adding a field to the workspace means
-adding it here twice and to rv_buffer once" -- and the buffer-isolation test
+adding it here twice and to gty_buffer once" -- and the buffer-isolation test
 is what enforces it: a field left behind leaks between two buffers whose
 serializations must differ.
 

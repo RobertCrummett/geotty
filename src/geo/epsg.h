@@ -6,7 +6,7 @@
  * Each row carries PROJ's own description of the system rather than a row of
  * transcribed numbers.  It is verbatim, so there is nothing to mistype; it
  * is one line per system, so adding one is a line and reviewing one is a
- * glance; and it is read by rv_proj_from_proj4, which is the same path a
+ * glance; and it is read by gty_proj_from_proj4, which is the same path a
  * file that spells its own projection out already takes.  A code and a
  * description are then not two implementations that can disagree.
  *
@@ -31,14 +31,14 @@
  * system is one this cannot place -- which is the honest answer and the one
  * the whole design turns on.
  */
-#ifndef RV_EPSG_H
-#define RV_EPSG_H
+#ifndef GTY_EPSG_H
+#define GTY_EPSG_H
 
 static const struct {
     int         epsg;
     const char *p4;
     const char *name;
-} RV_EPSG[] = {
+} GTY_EPSG[] = {
     /* historic UTM and Gauss-Kruger zones, whole families */
     {  2027, "+proj=utm +zone=15 +ellps=clrk66 +units=m",
       "NAD27(76) / UTM zone 15N" },
@@ -1356,6 +1356,6 @@ static const struct {
       "GDA94 / MGA zone 56" },
 };
 
-#define RV_EPSG_N ((int)(sizeof RV_EPSG / sizeof RV_EPSG[0]))
+#define GTY_EPSG_N ((int)(sizeof GTY_EPSG / sizeof GTY_EPSG[0]))
 
-#endif /* RV_EPSG_H */
+#endif /* GTY_EPSG_H */

@@ -6,7 +6,7 @@ lengths, floor(1/step) and ceil(1/step), and nothing else; the first
 mutations here are plausible ways to produce a third.
 
 The one that matters most is the y step taken from the x one.  That is the
-bug the sextant complaint would have if it were rv's fault: a 2x3
+bug the sextant complaint would have if it were geotty's fault: a 2x3
 subdivision is the only backend whose two axes differ by more than the
 character cell's own shape, so a renderer that assumed one step for both
 would look right in ansi and quadrant and wrong in sextant, at some zooms
@@ -29,31 +29,31 @@ MUTATIONS = [
     # wrong for 2x3 on any cell that is not exactly 2/3 as wide as it is
     # tall -- which is every font anyone uses.
     ('rows stepped by the column step',
-     '        int64_t  ly = rv_render_sample_at(y_origin, step_y, y);\n',
-     '        int64_t  ly = rv_render_sample_at(y_origin, step, y);\n'),
+     '        int64_t  ly = gty_render_sample_at(y_origin, step_y, y);\n',
+     '        int64_t  ly = gty_render_sample_at(y_origin, step, y);\n'),
 
     # Hoisting the sample out of the run: the kind of change that looks like
     # an optimization and draws a whole tile-run as one sample.
     ('the whole run drawn from the sample at its start',
      '''                for (int i = x; i < x_end; i++) {
-                    int64_t slx = rv_render_sample_at(x_origin, step, i)
+                    int64_t slx = gty_render_sample_at(x_origin, step, i)
                                   >> shift;
                     float   value = row[slx % tw];
 
-                    vout[i] = rv_raster_is_nodata(r, value) ? NOVALUE : value;''',
+                    vout[i] = gty_raster_is_nodata(r, value) ? NOVALUE : value;''',
      '''                for (int i = x; i < x_end; i++) {
-                    int64_t slx = rv_render_sample_at(x_origin, step, x)
+                    int64_t slx = gty_render_sample_at(x_origin, step, x)
                                   >> shift;
                     float   value = row[slx % tw];
 
-                    vout[i] = rv_raster_is_nodata(r, value) ? NOVALUE : value;'''),
+                    vout[i] = gty_raster_is_nodata(r, value) ? NOVALUE : value;'''),
 
     # Overshoot is the harmful direction: the run runs one pixel into the
     # next tile and that pixel is read from this one at the same offset, a
     # whole tile's width away from where it belongs.
     ('the run boundary not walked back',
      '''    while (x > from &&
-           (double)rv_render_sample_at(x_origin, step, x - 1) >= target)
+           (double)gty_render_sample_at(x_origin, step, x - 1) >= target)
         x--;
 ''',
      ''),
@@ -66,7 +66,7 @@ MUTATIONS = [
     # ever.
     ('the run boundary not walked forward',
      '''    while (x < wmax &&
-           (double)rv_render_sample_at(x_origin, step, x) < target)
+           (double)gty_render_sample_at(x_origin, step, x) < target)
         x++;
 ''',
      '',

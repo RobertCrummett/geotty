@@ -31,15 +31,15 @@ MUTATIONS = [
      '    if (0) { ternary_auto(a, plo, phi); return; }'),
 
     ('one dataset measured three times and copied into three slots',
-     '        if (!rv_render_visible_percentiles(d->cache, d->raster, &v,\n'
+     '        if (!gty_render_visible_percentiles(d->cache, d->raster, &v,\n'
      '                                           plo, phi, &lo, &hi))',
-     '        if (!rv_render_visible_percentiles(a->cache, a->raster, &v,\n'
+     '        if (!gty_render_visible_percentiles(a->cache, a->raster, &v,\n'
      '                                           plo, phi, &lo, &hi))'),
 
     ('each channel measured through the current one\'s window',
      '        relink(&v, a->raster, d->raster);\n'
-     '        if (!rv_render_visible_percentiles(d->cache, d->raster, &v,',
-     '        if (!rv_render_visible_percentiles(d->cache, d->raster, &v,'),
+     '        if (!gty_render_visible_percentiles(d->cache, d->raster, &v,',
+     '        if (!gty_render_visible_percentiles(d->cache, d->raster, &v,'),
 
     ('the live channel left holding what it had before',
      '    load_dataset(a);\n'

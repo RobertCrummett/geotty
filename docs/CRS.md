@@ -3,15 +3,15 @@
 A reference for somebody who has opened a survey and does not recognize the
 numbers in the status line.
 
-rv is a viewer. It reads a coordinate system in order to tell you
+geotty is a viewer. It reads a coordinate system in order to tell you
 where the cursor is; it never reprojects, never shifts a datum and never
 writes a spatial file. So this document has two jobs: to say exactly what
 the program computes, and to say enough about the systems themselves that a
 reader can decide whether the answer is the one they wanted. Where the
 answer is "use another tool", the tool is named.
 
-The short version is in the manual — `rv --help crs` and
-`rv --help projections`. This is the long version: the history, the
+The short version is in the manual — `geotty --help crs` and
+`geotty --help projections`. This is the long version: the history, the
 conventions, the traps, and the arithmetic.
 
 ## Contents
@@ -116,7 +116,7 @@ before concluding that an anomaly is real.
 
 Start with the file, because metadata lies less often than memory does.
 
-    rv --print info survey.tif
+    geotty --print info survey.tif
 
 prints the size, the storage layout, the nodata value, the coordinate
 system, the origin, the cell size, and the extent **in both the file's own
@@ -149,7 +149,7 @@ seem to disagree.
 ### When the file says nothing
 
 A great deal of geophysical data carries no coordinate system at all —
-delimited text, a bare `.grd`, an old `.xyz`. rv says `no CRS`, draws the
+delimited text, a bare `.grd`, an old `.xyz`. geotty says `no CRS`, draws the
 data in its own coordinates, and refuses to show degrees:
 
     cannot show degrees: the file's CRS is not a system this knows
@@ -171,7 +171,7 @@ data.
   `CoordinateSpace` fields. `SUTM07` means UTM zone 7 south; `NUTM07`
   north. Readable in any editor, which is a virtue when nothing else works.
 - **Geosoft `.grd`** — the coordinate system lives in the `.gi` file beside
-  it, and often again in a `.xml`. The `.gi` is what rv reads.
+  it, and often again in a `.xml`. The `.gi` is what geotty reads.
 - **Geosoft `.gdb`** — the projection is carried in the database.
 - **ESRI shapefile** — a `.prj` beside it, holding WKT. A shapefile with no
   `.prj` is extremely common and means exactly nothing about the data.
@@ -181,7 +181,7 @@ data.
 
 ## 4. Datums, and the size of the disagreement
 
-**rv does not apply datum shifts.** A position is computed on the ellipsoid
+**geotty does not apply datum shifts.** A position is computed on the ellipsoid
 the file names, and reported there. This is a deliberate refusal, not a gap:
 doing it properly needs the shift parameters, the correction grids that
 refine them, a policy for choosing among several published transformations
@@ -369,7 +369,7 @@ rounding:
 - **Variant B**, EPSG method 9815, `Hotine_Oblique_Mercator_Azimuth_Center`.
   The grid origin is the projection center itself.
 
-rv carries the distinction rather than guessing it, because it is not
+geotty carries the distinction rather than guessing it, because it is not
 recoverable from the other parameters. A file that says variant A and is
 read as variant B lands the survey a long way from where it belongs.
 
@@ -471,7 +471,7 @@ from the origin in the opposite direction to every other grid on this page,
 and a southing in South Africa is a positive number several million meters
 large. Both datums are carried, `Cape / Lo15` through `Cape / Lo33` and
 `Hartebeesthoek94 / Lo15` through `Lo33`; `Hartebeesthoek94 / Lo29` is
-EPSG:2053. rv reads the axis direction from the file and honors it.
+EPSG:2053. geotty reads the axis direction from the file and honors it.
 
 ### Asia and the Pacific
 
@@ -502,7 +502,7 @@ Three things that are not the projection and that will move a survey
 anyway.
 
 **Units.** The geotransform is in the file's own units, so a grid in feet
-read as meters is wrong by a factor of 3.28. rv reads the unit the file
+read as meters is wrong by a factor of 3.28. geotty reads the unit the file
 states. Two feet are in circulation:
 
 - the **international foot**, exactly 0.3048 m;
@@ -518,12 +518,12 @@ going anywhere. Indian and older British colonial data can be in **chains**
 **Axis order.** EPSG defines geographic systems as latitude-then-longitude.
 Nearly all software, and every PROJ string, writes longitude-then-latitude.
 This is the single most common cause of a survey appearing in the wrong
-hemisphere, at the mirror-image position. rv's readout is unambiguous
+hemisphere, at the mirror-image position. geotty's readout is unambiguous
 because it prints a hemisphere letter rather than a sign: `63.96403N
 143.39022W` cannot be read backward.
 
 **Axis direction.** Most grids run east and north. The South African Lo
-belts run **west and south**; a few others do too. rv honors what the file
+belts run **west and south**; a few others do too. geotty honors what the file
 says.
 
 **Grid north is not true north.** The angle between them is the *grid
@@ -533,9 +533,9 @@ a first order, the longitude difference times the sine of the latitude. At
 survey lines are flown on a true bearing and stored in a grid — a block
 flown due north sits a couple of degrees off vertical in its own grid, and
 so do its tie lines. That is the data being right, not the picture being
-wrong. rv does not compute the convergence; `:frame` turns a local grid by
+wrong. geotty does not compute the convergence; `:frame` turns a local grid by
 an angle you give it, which is how a survey grid with its own bearing is
-drawn square (`rv --help grid`).
+drawn square (`geotty --help grid`).
 
 ## 8. Reading a PROJ string and a WKT
 
@@ -581,7 +581,7 @@ If a WKT will not go in anywhere, `projinfo` will normalize it:
 
 ## 9. Recipes
 
-None of these is run by rv. They are the tools rv points at.
+None of these is run by geotty. They are the tools geotty points at.
 
 **What is this file in?**
 
@@ -617,20 +617,20 @@ comes out *latitude first*. And the default output is degrees, minutes and
 seconds; `-f "%.5f"` gives decimal degrees.
 
 **Check the readout against PROJ.** This is the one worth knowing, because
-it answers "is rv telling me the truth" in two commands:
+it answers "is geotty telling me the truth" in two commands:
 
-    $ rv --print position --cmd "crs file" eagle_residualmag.ers
+    $ geotty --print position --cmd "crs file" eagle_residualmag.ers
     441520.00 7163440.00
 
-    $ rv --print position --cmd "crs latlon" eagle_residualmag.ers
+    $ geotty --print position --cmd "crs latlon" eagle_residualmag.ers
     64.59103N 142.22154W
 
     $ echo 441520 7163440 | cs2cs -f "%.5f" EPSG:32607 EPSG:4326
     64.59103        -142.22154 0.00000
 
 Agreement to five decimal places is about a meter. Note the two conventions
-side by side: PROJ prints latitude first and signed, rv prints each with its
-hemisphere letter — which is why the rv form can be pasted straight back
+side by side: PROJ prints latitude first and signed, geotty prints each with its
+hemisphere letter — which is why the geotty form can be pasted straight back
 into `:goto` and the PROJ form cannot.
 
 **See what transformations exist between two datums, and how accurate each
@@ -645,7 +645,7 @@ claims to be.**
             -lco GEOMETRY=AS_XY out.csv in.csv
 
 **Add overviews**, which is not a coordinate system question but is the
-other thing rv will ask you for:
+other thing geotty will ask you for:
 
     gdaladdo -r average survey.tif 2 4 8 16
 
@@ -715,4 +715,4 @@ Stable, and worth having open.
 
 - `docs/FORMATS.md` — how each format is recognized and what it carries
 - `docs/GRD.md`, `docs/GDB.md` — the Geosoft readers, including the `.gi`
-- `rv --help crs`, `rv --help projections`, `rv --help limits`
+- `geotty --help crs`, `geotty --help projections`, `geotty --help limits`

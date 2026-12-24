@@ -5,13 +5,13 @@
 
 static void (*g_cleanup)(void);
 
-void rv_fatal_set_cleanup(void (*fn)(void)) { g_cleanup = fn; }
+void gty_fatal_set_cleanup(void (*fn)(void)) { g_cleanup = fn; }
 
-void rv_fatal(const char *fmt, ...)
+void gty_fatal(const char *fmt, ...)
 {
     va_list ap;
     if (g_cleanup) g_cleanup();
-    fputs("rv: ", stderr);
+    fputs("geotty: ", stderr);
     va_start(ap, fmt);
     vfprintf(stderr, fmt, ap);
     va_end(ap);
@@ -19,57 +19,57 @@ void rv_fatal(const char *fmt, ...)
     exit(1);
 }
 
-void *rv_xmalloc(size_t n)
+void *gty_xmalloc(size_t n)
 {
     void *p = malloc(n ? n : 1);
-    if (!p) rv_fatal("out of memory (%zu bytes)", n);
+    if (!p) gty_fatal("out of memory (%zu bytes)", n);
     return p;
 }
 
-void *rv_xcalloc(size_t n, size_t size)
+void *gty_xcalloc(size_t n, size_t size)
 {
     void *p = calloc(n ? n : 1, size ? size : 1);
-    if (!p) rv_fatal("out of memory (%zu x %zu bytes)", n, size);
+    if (!p) gty_fatal("out of memory (%zu x %zu bytes)", n, size);
     return p;
 }
 
-void *rv_xrealloc(void *p, size_t n)
+void *gty_xrealloc(void *p, size_t n)
 {
     void *q = realloc(p, n ? n : 1);
-    if (!q) rv_fatal("out of memory (%zu bytes)", n);
+    if (!q) gty_fatal("out of memory (%zu bytes)", n);
     return q;
 }
 
-void rv_buf_free(rv_buf *b)
+void gty_buf_free(gty_buf *b)
 {
     free(b->data);
     b->data = NULL;
     b->len = b->cap = 0;
 }
 
-void rv_buf_clear(rv_buf *b) { b->len = 0; }
+void gty_buf_clear(gty_buf *b) { b->len = 0; }
 
-void rv_buf_reserve(rv_buf *b, size_t extra)
+void gty_buf_reserve(gty_buf *b, size_t extra)
 {
     size_t need = b->len + extra + 1;
     if (need <= b->cap) return;
     size_t cap = b->cap ? b->cap : 256;
     while (cap < need) cap *= 2;
-    b->data = rv_xrealloc(b->data, cap);
+    b->data = gty_xrealloc(b->data, cap);
     b->cap = cap;
 }
 
-void rv_buf_append(rv_buf *b, const void *p, size_t n)
+void gty_buf_append(gty_buf *b, const void *p, size_t n)
 {
-    rv_buf_reserve(b, n);
+    gty_buf_reserve(b, n);
     memcpy(b->data + b->len, p, n);
     b->len += n;
     b->data[b->len] = 0;
 }
 
-void rv_buf_puts(rv_buf *b, const char *s) { rv_buf_append(b, s, strlen(s)); }
+void gty_buf_puts(gty_buf *b, const char *s) { gty_buf_append(b, s, strlen(s)); }
 
-void rv_buf_printf(rv_buf *b, const char *fmt, ...)
+void gty_buf_printf(gty_buf *b, const char *fmt, ...)
 {
     va_list ap;
     int n;
@@ -84,7 +84,7 @@ void rv_buf_printf(rv_buf *b, const char *fmt, ...)
             b->len += (size_t)n;
             return;
         }
-        rv_buf_reserve(b, (size_t)n + 1);
+        gty_buf_reserve(b, (size_t)n + 1);
     }
 }
 
@@ -132,7 +132,7 @@ static int edits(const char *a, const char *b)
 /* One already-laid-out line, broken only if it is too wide for the window.
    Continuations keep the line's own indentation so a wrapped table row still
    reads as belonging to the row above it. */
-void rv_wrap_line(rv_buf *dst, const char *p, size_t len, int indent,
+void gty_wrap_line(gty_buf *dst, const char *p, size_t len, int indent,
                      int width)
 {
     const char *stop = p + len;
@@ -144,13 +144,13 @@ void rv_wrap_line(rv_buf *dst, const char *p, size_t len, int indent,
 
         if (!first) {
             int k;
-            for (k = 0; k < indent; k++) rv_buf_append(dst, " ", 1);
+            for (k = 0; k < indent; k++) gty_buf_append(dst, " ", 1);
             while (p < stop && *p == ' ') p++;   /* no leading gap */
         }
         if (avail < 1) avail = 1;
         if (stop - p <= avail) {
-            rv_buf_append(dst, p, (size_t)(stop - p));
-            rv_buf_append(dst, "\n", 1);
+            gty_buf_append(dst, p, (size_t)(stop - p));
+            gty_buf_append(dst, "\n", 1);
             return;
         }
         /* Back up to a space; if there is none, break mid-word rather than
@@ -159,14 +159,14 @@ void rv_wrap_line(rv_buf *dst, const char *p, size_t len, int indent,
         while (brk > p && *brk != ' ') brk--;
         if (brk == p) brk = p + avail;
 
-        rv_buf_append(dst, p, (size_t)(brk - p));
-        rv_buf_append(dst, "\n", 1);
+        gty_buf_append(dst, p, (size_t)(brk - p));
+        gty_buf_append(dst, "\n", 1);
         p = brk;
         first = 0;
     }
 }
 
-void rv_utf8_copy(char *out, size_t outsz, const char *s, size_t n)
+void gty_utf8_copy(char *out, size_t outsz, const char *s, size_t n)
 {
     if (!out || outsz == 0) return;
     if (!s) { out[0] = 0; return; }
@@ -183,7 +183,7 @@ void rv_utf8_copy(char *out, size_t outsz, const char *s, size_t n)
     out[n] = 0;
 }
 
-void rv_text_scrub(char *s, size_t n)
+void gty_text_scrub(char *s, size_t n)
 {
     unsigned char *p = (unsigned char *)s;
     size_t i;
@@ -200,12 +200,12 @@ void rv_text_scrub(char *s, size_t n)
     }
 }
 
-void rv_utf8_copy_str(char *out, size_t outsz, const char *s)
+void gty_utf8_copy_str(char *out, size_t outsz, const char *s)
 {
-    rv_utf8_copy(out, outsz, s, s ? strlen(s) : 0);
+    gty_utf8_copy(out, outsz, s, s ? strlen(s) : 0);
 }
 
-void rv_human_bytes(char *out, size_t outsz, double n)
+void gty_human_bytes(char *out, size_t outsz, double n)
 {
     if (n >= 1024.0 * 1024.0 * 1024.0)
         snprintf(out, outsz, "%.1f GB", n / (1024.0 * 1024.0 * 1024.0));
@@ -217,7 +217,7 @@ void rv_human_bytes(char *out, size_t outsz, double n)
         snprintf(out, outsz, "%.0f bytes", n);
 }
 
-const char *rv_nearest_name(const char *want, const char *const *names, int n)
+const char *gty_nearest_name(const char *want, const char *const *names, int n)
 {
     const char *best = NULL;
     int bestd = 0, i, len;

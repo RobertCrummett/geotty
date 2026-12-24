@@ -12,9 +12,9 @@ MUTATIONS = [
 
     ('a directory completed without the separator that walks into it',
      '''        if (isdir) {
-            name = rv_xrealloc(name, len + 2);''',
+            name = gty_xrealloc(name, len + 2);''',
      '''        if (0) {
-            name = rv_xrealloc(name, len + 2);'''),
+            name = gty_xrealloc(name, len + 2);'''),
 
     ('nothing found reported as a directory that cannot be read',
      '''        return (e == ERROR_FILE_NOT_FOUND ||

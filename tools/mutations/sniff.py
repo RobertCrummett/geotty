@@ -32,8 +32,8 @@ MUTATIONS = [
 
     # A file that begins like a shapefile and does not continue like one is
     # a damaged download, and the dispatcher has already tried and failed to
-    # open it.  Calling it "vector data rv does not read" would be false --
-    # rv reads shapefiles -- and would hide a truncated file behind a
+    # open it.  Calling it "vector data geotty does not read" would be false --
+    # geotty reads shapefiles -- and would hide a truncated file behind a
     # limitation that is not there.
     ('a truncated shapefile described as a format we do not read',
      '        { "\\x00\\x00\\x27\\x0a",   4, "an ESRI shapefile",      ADV_BADSHP },',

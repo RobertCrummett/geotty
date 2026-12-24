@@ -1,7 +1,7 @@
 """draw.c -- the coordinate system, said once when once is all there is.
 
 The :info line is two halves: what the file said, and what this program
-made of it.  They earn two fields when a file names a code and rv resolves
+made of it.  They earn two fields when a file names a code and geotty resolves
 it --
 
     EPSG:32755  --  UTM 55S

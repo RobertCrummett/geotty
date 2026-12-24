@@ -81,7 +81,7 @@ caught the first time each file was mutated:
 | `data/geotiff.c` | 10 | 0 | 10 |
 | `data/gdb.c` | 7 | 1 | 7 |
 | `data/ers.c` | 7 | 6 | 7 |
-| `data/rvr.c` | 5 | 4 | 5 |
+| `data/native.c` | 5 | 4 | 5 |
 | `data/grd.c` | 8 | 8 | 8 |
 | `data/tilecache.c` | 5 | 3 | 3, and 2 that should survive |
 | `util/png.c` | 9 | 9 | 9 |
@@ -102,8 +102,8 @@ naming, because they are the two ways a suite ends up not testing something:
 The GDB reader had the same second problem in a smaller way: three of its
 refusals — no channel capacity, positions that are all no-data, every reading
 at one place — had no fixture at all, and its magic check was unreachable
-because `rv_raster_open` dispatches on the magic before calling it. Same for
-`rv_rvr_open`. Both are public entry points, so both keep the check and both
+because `gty_raster_open` dispatches on the magic before calling it. Same for
+`gty_native_open`. Both are public entry points, so both keep the check and both
 now have a test that calls them directly.
 
 ### Looking at a text backend without a terminal
@@ -113,7 +113,7 @@ photograph to a number, because that is the only way to check a pixel
 backend. A text backend needs neither, and it took far too long to notice:
 its framebuffer *is* the cell grid, and everything that reaches the screen is
 decided by the two-color split in `gfx_text.c`. So the same answer can be had
-by running that split over the framebuffer `rvbench --png` already writes.
+by running that split over the framebuffer `gtybench --png` already writes.
 
 `tools	extshot.py` does that, and with `-o` writes back the picture as the
 terminal would show it. It is how the questions below were answered without
@@ -149,7 +149,7 @@ because each looked like the answer.
 - **The overlays are not it.** Grid lines, their labels, the color bar and
   the scale bar all survive the 2x3 quantization legibly, checked by looking.
 
-**What it is, measured.** The sextant backend is the one place rv mixes two
+**What it is, measured.** The sextant backend is the one place geotty mixes two
 Unicode blocks in a single grid. Sixty of its sixty-four patterns are Legacy
 Computing (`U+1FB00..`, Unicode 13, 2020). The other four -- empty, full, left
 column, right column -- are Block Elements (`U+2588`, `U+258C`, `U+2590`,
@@ -164,7 +164,7 @@ metrics -- which leaves the two vertical halves, whose ink edge sits exactly on
 the half-cell line. Those are the cells that would look shifted by half a cell
 width, which is the reported symptom.
 
-`textshot.py` counts them. Over `relief.rvr` in an 80x25 window:
+`textshot.py` counts them. Over `relief.gty` in an 80x25 window:
 
 | zoom | 0.5 | 1 | 1.5 | 2 | 3 | 4 | 6 | 8 | 11 | 16 | 24 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -225,7 +225,7 @@ and is the only backend that does. That asymmetry, not the share, is why the
 report names sextant. `ansi` is immune for the same reason from the other
 direction: one glyph, `U+2580`, everywhere.
 
-This is now in `rv --help terminal`, under "When the picture looks wrong",
+This is now in `geotty --help terminal`, under "When the picture looks wrong",
 because it is the one thing a user can act on: `:gfx quadrant` cannot show
 it.
 
@@ -254,7 +254,7 @@ these magnitudes.
 whatever its size, so more subpixels means more of them sharing a color they
 do not have. `textshot.py` now measures that: the mean difference, in levels
 per subpixel, between the framebuffer the renderer produced and the picture the
-terminal will show. Over `relief.rvr` at 80×25 cells, gray:
+terminal will show. Over `relief.gty` at 80×25 cells, gray:
 
 | zoom | 0.5 | 1 | 2 | 4 | 8 | 16 | 24 |
 |---|---|---|---|---|---|---|---|
@@ -313,16 +313,16 @@ its neighbors; the narrow column on a 9×21 is twenty.
 Note that this is **not a property of one backend**. A 10×20 cell divides 2×2
 exactly and 2×3 not at all; a 9×21 is the other way round, and there quadrants
 are uneven in both axes while sextants are uneven in only one. The first
-version of this note, and of the message rv prints, said it for sextants
+version of this note, and of the message geotty prints, said it for sextants
 alone — which on a 9×21 would have warned about the better of the two.
 
-Exactly *how* a terminal rounds is its own business and not something rv can
+Exactly *how* a terminal rounds is its own business and not something geotty can
 know. That it must round is certain, and it fits the report in a way the
 Unicode mixing does not quite: it is present at every zoom and *visible* only
 where the picture has fine horizontal structure, which is the middle of the
 zoom range.
 
-rv says it now, for whichever backend is asked for:
+geotty says it now, for whichever backend is asked for:
 
     sextant: a cell of 10x20 does not divide 2x3 -- uneven rows
     quadrant: a cell of 9x21 does not divide 2x2 -- uneven rows and columns
@@ -334,7 +334,7 @@ you have.
 
 What is left, and is not yet established: the terminal itself. Windows
 Terminal has no sextant glyphs and draws a replacement character in every
-cell -- already recorded above, and `rv` suppresses the *suggestion* to try
+cell -- already recorded above, and `geotty` suppresses the *suggestion* to try
 sextants there without refusing the backend if it is asked for. And contours
 at a fine interval turn a text backend into noise, because a one-subpixel
 line cannot be drawn on a 2x3 grid; that is zoom-dependent, which fits the
@@ -401,8 +401,8 @@ two shared helpers without anything to worry about.
 
 ### Which corner of the framebuffer is which corner of the cell
 
-The one thing about a text backend rv does not get to decide, and the last
-step of the chain that had never been checked against anything outside rv.
+The one thing about a text backend geotty does not get to decide, and the last
+step of the chain that had never been checked against anything outside geotty.
 
 Get it wrong — transpose the axes, number the mask bits from the far end,
 fill `px[]` down the columns while the glyph table reads along the rows — and
@@ -508,11 +508,11 @@ so an exact picture there is the second clause alone.
 
 ### A short band, once every thirteen samples — the defect itself
 
-**This is the first thing found that is a defect in rv rather than a
+**This is the first thing found that is a defect in geotty rather than a
 property of the terminal, and it is what the report describes.**
 
 A taller window was given to `gridcheck` so that high zooms would have
-enough samples to judge. Sextant at 4:1 — the zoom rv names as even, and
+enough samples to judge. Sextant at 4:1 — the zoom geotty names as even, and
 which measured even in a fourteen-row window — came back **uneven** in a
 thirty-row one.
 
@@ -527,7 +527,7 @@ Seven pixels is one band of a 7/7/6 cell. One sample was drawn covering two
 bands instead of three. It is a full-width horizontal band, identical in
 every column, so it is in the picture and not in the measurement.
 
-#### It is rv's arithmetic, and here is the number
+#### It is geotty's arithmetic, and here is the number
 
 At this configuration — a 10×20 cell, sextant, 40×30 cells, `:zoom 4:1` —
 the row-to-sample mapping is
@@ -559,12 +559,12 @@ takes to accumulate the error, so every earlier photograph of 4:1 was even.
 **The defect was outside the window.**
 
 `gridcheck` reports it now, as one mismatch out of twenty, and that report is
-correct: rv predicts even and the picture is not. The fix is not in this
+correct: geotty predicts even and the picture is not. The fix is not in this
 commit.
 
 ### The check was comparing a prediction for the wrong cell
 
-`gridcheck` asks rv what zoom it expects to be even. rv run without a
+`gridcheck` asks geotty what zoom it expects to be even. geotty run without a
 terminal — which is how `--print` answers anything — falls back to a default
 cell and answers **for that one**, whatever font size the photograph was
 taken at.
@@ -582,11 +582,11 @@ not that shape, and there it would have stopped being an accident.
 
 So the cell is measured now, not assumed: `tools\cellmeasure.py` reads it off
 a photograph of `U+2588`, which inks the whole cell, and the result is handed
-to rv with `--cell`.
+to geotty with `--cell`.
 
 #### And the awkward cell is where the arithmetic earns its keep
 
-At 20×39, rv answers **13:1** — a number nobody would guess, and the reason
+At 20×39, geotty answers **13:1** — a number nobody would guess, and the reason
 is worth following. 39 divides by three, so the bands are equal (13/13/13);
 what is left is the requirement that a sample cover a whole number of rows,
 and `rows = N·20·3/(2·39)` = `10N/13`, which is whole only when N is a
@@ -611,7 +611,7 @@ both give the wrong answer here, and the right one is 13.
 
 "Shifted up **and over**." Every photograph so far measured runs down a
 column. The across direction had been measured on rows of isolated glyphs and
-never in a picture rv drew.
+never in a picture geotty drew.
 
 `mkraster --pattern vstripes` is `stripes` turned ninety degrees, and
 `runmeasure.py --across` walks a row instead of a column.
@@ -642,7 +642,7 @@ screen on a cell of any height.
 The first across readings said "runs of 5, 15" on a cell whose columns are
 provably even.
 
-Where the data stops, rv draws a white line one subpixel wide. Down a column
+Where the data stops, geotty draws a white line one subpixel wide. Down a column
 that line is the first and last run and gets dropped with them. Across a row
 it sits *inside* the scan, and one subpixel among samples of three is exactly
 what a badly drawn cell would look like.
@@ -656,7 +656,7 @@ plausible defect in a case that had none.
 ### The grid measurements are now a tool, not a transcript
 
 Everything above was measured with scripts written for the occasion and
-thrown away. The numbers went into this file and into `rv --help terminal`,
+thrown away. The numbers went into this file and into `geotty --help terminal`,
 where a reader is asked to act on them — and nobody could retake them, which
 makes a measurement an assertion with a number in it. They are all
 measurements of one machine on one day, not properties of the protocols.
@@ -673,9 +673,9 @@ which counts run lengths down a column. At font size 10 — a 10×20 cell:
 
 | | 1:1 | 2:1 | 3:1 | 4:1 | 1.41:1 |
 |---|---|---|---|---|---|
-| **ansi** (rv says 1:1) | even, 10 | even, 20 | even, 30 | even, 40 | uneven |
-| **quadrant** (rv says 2:1) | flat | even, 10 | uneven | even, 20 | uneven |
-| **sextant** (rv says 4:1) | uneven | uneven | uneven | **even, 20** | uneven |
+| **ansi** (geotty says 1:1) | even, 10 | even, 20 | even, 30 | even, 40 | uneven |
+| **quadrant** (geotty says 2:1) | flat | even, 10 | uneven | even, 20 | uneven |
+| **sextant** (geotty says 4:1) | uneven | uneven | uneven | **even, 20** | uneven |
 
 **Every even row is a multiple of what `even_zoom` names, and every other row
 is uneven.** That is the whole claim of the last several commits, in one
@@ -718,7 +718,7 @@ an anchor must move it to `anchor + (old − anchor)·√2`.
 **Zooming on the feature leaves it exactly where it was.** Off-anchor the
 picture scales about the anchor to within six pixels, and six is the right
 size: the terminal reports the mouse in character cells, 10 wide and 20 tall
-here, so the anchor rv receives is quantized to the cell and half a cell
+here, so the anchor geotty receives is quantized to the cell and half a cell
 scaled by √2 is 7 across and 14 down.
 
 #### Two measurements that had to be thrown away first
@@ -733,24 +733,24 @@ the numbers all along: the light area grew from 78,540 pixels to about
 99,000 where a √2 zoom should have doubled it. Three anchored-zoom readings
 were taken with that method and discarded.
 
-**And the first edge-walk found the wrong edge.** rv outlines where the data
+**And the first edge-walk found the wrong edge.** geotty outlines where the data
 stops with a one-pixel white line, so the first color change along a row is
 the raster's own border and not the boundary inside it — the measurement came
 back x=129, which is the left margin. Taking the change nearest the middle of
 the data instead gives x=319, which is the corner.
 
-Neither of these is a defect in rv. Both are a measurement that stopped
+Neither of these is a defect in geotty. Both are a measurement that stopped
 meaning what it meant when the thing being measured changed, which is the
 recurring hazard of photographing a program rather than asking it.
 
-### All three backends, photographed against rv's own suggestion
+### All three backends, photographed against geotty's own suggestion
 
 `even_zoom` computes the smallest zoom at which every sample is drawn the
 same height. On a 10×20 cell it answers 1 for ansi, 2 for quadrant and 4 for
 sextant — three different answers on one font, which is why it is computed
 rather than explained. All three are now photographed:
 
-| backend | rv says | photographed |
+| backend | geotty says | photographed |
 |---|---|---|
 | ansi | 1:1 | 1:1 → every run 10, 2:1 → 20, 3:1 → 30 |
 | quadrant | 2:1 | 2:1 → every run 10, 4:1 → 20 |
@@ -795,12 +795,12 @@ widths the column check is satisfied trivially and proves nothing.
 ### ansi, photographed across the zoom range
 
 The instruction that drove this investigation begins with ansi, and ansi had
-been the least photographed of the three. rv's own arithmetic says a 1×2 grid
-on a 10×20 cell is even at **every** whole ratio — the subpixel is 10×10,
-square, and twenty divides by two, so the bands are equal and any whole
-number of rows works. That is a prediction, so it was tested.
+been the least photographed of the three. geotty's own arithmetic says a 1×2
+grid on a 10×20 cell is even at **every** whole ratio — the subpixel is 10×10,
+square, and twenty divides by two, so the bands are equal and any whole number
+of rows works. That is a prediction, so it was tested.
 
-rv drawing the stripe raster in ansi on a 10×20 cell, run lengths down a
+geotty drawing the stripe raster in ansi on a 10×20 cell, run lengths down a
 column of the photograph:
 
 | zoom | runs |
@@ -848,7 +848,7 @@ square, and a sextant subpixel on the usual 10×20 cell is 5 wide and 6.67
 tall — so N across is 0.75N down, and the zoom that draws every sample alike
 is **4:1**, not the 3:1 that "a multiple of three" suggests.
 
-The last commit told the user 3:1. Photographing it settled it — rv drawing
+The last commit told the user 3:1. Photographing it settled it — geotty drawing
 the stripe raster in sextant on a 10×20 cell:
 
 | zoom | run lengths on screen |
@@ -862,7 +862,7 @@ A test over the same arithmetic could never have caught this. The computation
 was right about rows and the sentence about it was wrong, and both agreed
 with each other. It took a camera.
 
-#### So rv computes it instead of explaining it
+#### So geotty computes it instead of explaining it
 
     rows per sample = N * cell_w * parts_y / (parts_x * cell_h)
 
@@ -973,15 +973,15 @@ other way. The *sizes* are not a choice: twenty pixels cannot be three equal
 bands whoever draws it.
 
 At a 20-pixel cell the short band is **a seventh under** its neighbors, and
-that error repeats in every cell down the screen. rv renders on the assumption
-of equal thirds, so within each cell the picture is stretched and squeezed by
-up to a pixel, in a pattern with the period of the character grid. That is a
-subtly uneven grid, and it is the mechanism that survives.
+that error repeats in every cell down the screen. geotty renders on the
+assumption of equal thirds, so within each cell the picture is stretched and
+squeezed by up to a pixel, in a pattern with the period of the character grid.
+That is a subtly uneven grid, and it is the mechanism that survives.
 
 #### The remedy demonstrated in a real picture, not just in glyphs
 
 Everything above measures glyphs printed on their own. The claim that follows
-from it — that a cell height divisible by three makes rv's *picture* even —
+from it — that a cell height divisible by three makes geotty's *picture* even —
 was still an inference.
 
 `mkraster --pattern stripes` writes a raster that alternates every row.
@@ -1003,7 +1003,7 @@ band structure is uniform to the pixel, across the whole column. At the
 indivisible one the same picture comes out with four different run lengths,
 and 13 is not twice 7.
 
-That is the remedy working, measured through rv and a real terminal rather
+That is the remedy working, measured through geotty and a real terminal rather
 than argued from the glyph tables. It is also the first time in this
 investigation that the reported symptom — a picture whose grid is subtly
 irregular — has been produced and then removed on demand.
@@ -1034,18 +1034,18 @@ Note what the table shows about the two axes together: of five sizes, one is
 exact on both, two are wrong on one axis, one is wrong on the other, and one
 is wrong on both. Picking a size that fixes the rows can break the columns.
 
-#### Twelve numbers from outside rv
+#### Twelve numbers from outside geotty
 
-Every other check of this arithmetic compares rv against rv. These twelve
-came off photographs, and all twelve match what `split_sizes` prints — order
-included. `test_split_matches_a_photographed_terminal` pins them.
+Every other check of this arithmetic compares geotty against geotty. These
+twelve came off photographs, and all twelve match what `split_sizes` prints —
+order included. `test_split_matches_a_photographed_terminal` pins them.
 
 That the remainder goes to the *earliest* bands is WezTerm's choice, and
 another terminal may make the other one. The test says so, and says what to
 do if such a terminal turns up: stop naming an order, rather than change the
 order named. The multiset is arithmetic; the order is not.
 
-#### What rv says now
+#### What geotty says now
 
 The warning used to be `a cell of 10x20 does not divide 2x3 -- uneven rows`.
 It now names the sizes, because the sizes are the part that is true in every
@@ -1101,16 +1101,15 @@ left-half pairs make even bars with even gaps.
 
 So the family mixing is real, the cells that take a half block are real, and
 in this terminal they are drawn to the same grid as everything else. It stays
-in `rv --help terminal` as **a thing to rule out**, with the measurement, not
-as the answer — a font supplying its own Legacy Computing glyphs, or
-`custom_block_glyphs = false`, is still how the two families could come
-apart, and `glyphcheck.ps1` shows it in whichever terminal is in front of
-you.
+in `geotty --help terminal` as **a thing to rule out**, with the measurement,
+not as the answer — a font supplying its own Legacy Computing glyphs, or
+`custom_block_glyphs = false`, is still how the two families could come apart,
+and `glyphcheck.ps1` shows it in whichever terminal is in front of you.
 
 #### The measurement tool was broken, in a way that looked like something else
 
 Two attempts at this photograph failed with *"no new wezterm window matching
-class rv-shot appeared"*, and the obvious reading — WezTerm folding
+class geotty-shot appeared"*, and the obvious reading — WezTerm folding
 the new window into the user's already-running instance, so the class label
 never applied — was wrong. Testing it settled it: `--always-new-process`
 made no difference, and the window appeared without it.
@@ -1362,12 +1361,12 @@ tile walk swept only even window widths). The pattern is worth naming:
 **when a test compares two definitions, the input has to be chosen where they
 disagree** — and that is not the same as choosing a lot of input.
 
-### The sextant question, answered as far as rv can answer it
+### The sextant question, answered as far as geotty can answer it
 
 The complaint: at some zooms the sextant picture looks as though a few cells
 have been shifted by half a cell, while the rest of it is right. Thirteen
 candidate mechanisms had already been eliminated by measurement. Two more
-tests now close off rv's own arithmetic.
+tests now close off geotty's own arithmetic.
 
 A cell that looks shifted is a cell drawn a different width from its
 neighbors, and nearest-neighbor magnification permits exactly two run
@@ -1385,7 +1384,7 @@ to every edge and corner, four window shapes, a cache too small to hold a
 view. **6,383,520 pixels, 3,519,784 of them on the raster, none wrong, none
 missing, and none drawn where the raster does not reach.**
 
-So the framebuffer rv produces is exactly right, and whatever the eye is
+So the framebuffer geotty produces is exactly right, and whatever the eye is
 seeing is not in this arithmetic. What remains is the terminal's half: a 2×3
 subdivision of a character cell 20 pixels tall cannot have three equal bands,
 and comes out 7, 7, 6. That is real, visible, and not measurable from here —
@@ -1396,7 +1395,7 @@ and comes out 7, 7, 6. That is real, visible, and not measurable from here —
 Three mutations of `x_reaching` survived the first version of both tests,
 against 585,147 pixels. Two reasons, and each was a hole worth closing.
 
-**The coverage mask was thrown away.** `rv_render_values` writes NaN for two
+**The coverage mask was thrown away.** `gty_render_values` writes NaN for two
 unrelated things: a pixel the raster does not reach, and a pixel it does
 reach whose tile has not arrived. The test skipped every NaN — which is
 exactly the failure it existed to find, since a run boundary one pixel too
@@ -1475,7 +1474,7 @@ it is why `test_readout_names_the_sample_it_drew` needs no tolerance at all:
 3840 pixels of an 80x48 window, every one exact.
 
 It also settled a thing that had only ever been assumed. Mapping a pixel's
-**center** back through `rv_view_to_raster` reproduces the renderer's choice
+**center** back through `gty_view_to_raster` reproduces the renderer's choice
 of sample for all 3840, with nothing near enough to a boundary to need an
 excuse; mapping its **corner** is wrong for every pixel, by a half-pixel that
 looks exactly like a one-sample shift when zoomed out. The first version of
@@ -1507,7 +1506,7 @@ axis.
 
 #### What the profile does, and why it is allowed to differ
 
-`rv_render_sample_line` answers for the *point*, not the pixel: it divides the
+`gty_render_sample_line` answers for the *point*, not the pixel: it divides the
 raster coordinate down to the level and takes the sample it lands in. So the
 plot under a transect and the status line can differ, and at 3.77 units per
 pixel they differ at 88 points of 129.
@@ -1529,7 +1528,7 @@ question a user actually asks: is the number in the status line the number
 that was drawn in the cell under the cursor?
 
 `test_readout_matches_the_picture` asks it, over four backends, eight zoom
-steps and a grid of pixels, against `rv_render_values` — the renderer's own
+steps and a grid of pixels, against `gty_render_values` — the renderer's own
 answer in the raster's units, so it compares two numbers and not two colors.
 
 They agree everywhere except **one screen column per zoom step, out of
@@ -1549,7 +1548,7 @@ the one that was drawn. Invisible in the picture — one sample — and a real
 inconsistency in the readout, which is the part of the program whose whole job
 is to be exact.
 
-**Fixed by giving both one expression to share.** `rv_render_pixel_origin`
+**Fixed by giving both one expression to share.** `gty_render_pixel_origin`
 answers where screen pixel (0, 0) lands in a level's samples and how far one
 pixel steps; the renderer walks its rows from it and the readout asks it for
 the one pixel under the cursor. They now compute the number the same *way*
@@ -1575,7 +1574,7 @@ point where it was: a random view, a random factor, a random point, a
 thousand times a run. It never failed, and it was never able to.
 
 The check zooms and asks in the same breath, and clamps the scale only
-afterward. The bug lived in the gap between those two: `rv_view_zoom_at`
+afterward. The bug lived in the gap between those two: `gty_view_zoom_at`
 multiplied the scale, computed the center from the multiplied scale, and left
 the caller to clamp — so at either end of the zoom range the center belonged
 to a scale the view did not keep, and the point under the cursor moved by the
@@ -1600,8 +1599,8 @@ Two things about it are worth keeping:
   watching the answer change.
 
 What is still true after the fix: at the far zoom-out limit the point under
-the cursor moves once and then holds. That is `rv_view_clamp`, not
-`rv_view_clamp_scale` — holding the anchor there would need the view center
+the cursor moves once and then holds. That is `gty_view_clamp`, not
+`gty_view_clamp_scale` — holding the anchor there would need the view center
 off the dataset, which panning deliberately forbids. Four mutations in
 `tools\mutations\zoom.py` cover the floor, the ceiling, and both wrong
 places to put the clamp.
@@ -1664,7 +1663,7 @@ Two things came out of asking the file instead of reasoning about it:
 Three of the gaps were not missing tests but assertions too loose to
 distinguish anything:
 
-- A four-byte `.gdb` was refused by `rv_raster_open`'s own "too short to be a
+- A four-byte `.gdb` was refused by `gty_raster_open`'s own "too short to be a
   raster" before it ever reached the GDB reader, so a check for `too short`
   passed whether or not the reader had a length check. The fixture is 104
   bytes now — past the dispatcher, short of the header.
@@ -1738,21 +1737,21 @@ rather than opportunistically. The result is mostly negative, which is worth
 writing down: it says the priorities are largely answered, and it stops the
 next person repeating the search.
 
-**What was found.** One genuinely dead function. `rv_proj_set_oblique` —
+**What was found.** One genuinely dead function. `gty_proj_set_oblique` —
 twenty-six lines, a declaration in `proj.h` with a paragraph explaining when
 to reach for it, and no caller anywhere in the tree. The oblique Mercators
 are built from a PROJ string and from WKT, which set the fields directly and
-never go through it. Deleting it left `rv_proj_set`'s refusal of `OMERC` and
+never go through it. Deleting it left `gty_proj_set`'s refusal of `OMERC` and
 `SOMERC` pointing at a setter that no longer exists, so the reason was
 rewritten to the real one: the call has nowhere to put an azimuth and a
 rectified grid angle, and building one here would leave both at zero, which
 computes and is not the projection the file names.
 
 EPSG 26931, 3375 and 2056 — two Hotine variants and the Swiss — round-trip
-through `rv_proj_from_epsg` and still pass, which is the evidence that
+through `gty_proj_from_epsg` and still pass, which is the evidence that
 deleting the setter removed no capability.
 
-And one surface reduction: `rv_help_render_keys` was exported and used only
+And one surface reduction: `gty_help_render_keys` was exported and used only
 inside `help.c`, tests included. Now `static`, on the rule `shade_text` was
 made static under.
 
@@ -1789,36 +1788,37 @@ which design rule 2 charges for at every reading.
 covers `static` functions — `defined but not used`, and the build is held at
 zero warnings — so static dead code cannot survive a commit. A non-static one
 can survive for ever: the linker keeps it because it is exported and nothing
-objects. That is how `rv_proj_set_oblique` lived, and it was found by
+objects. That is how `gty_proj_set_oblique` lived, and it was found by
 reading, which does not scale.
 
 `tools\deadcheck.py` is the check, and it is in `check.ps1` as the
 twenty-fourth. Two things about it are deliberate. It refuses to give a
 verdict when it parses fewer than 150 exported functions, because a broken
 pattern and a tidy tree produce the same tidy output. And it strips comments
-and ignores prose: `rv_proj_set_oblique` is named in `CLAUDE.md`, and **the
+and ignores prose: `gty_proj_set_oblique` is named in `CLAUDE.md`, and **the
 first version of this check counted that mention as a caller and reported the
 tree clean** — a name surviving only in a sentence about it is dead code with
 an obituary, not a caller.
 
-Shown to fail, as everything here must be: an exported `rv_proj_deadcheck_probe`
-added to `proj.c` and declared in `proj.h` is reported by name and exits 1.
-The first version also reported `rv_event_init` and `rv_event_wait`, which are
-defined once and called once in the same file — the test is that a name occurs
-in its own file exactly once, as its definition, and never again.
+Shown to fail, as everything here must be: an exported
+`gty_proj_deadcheck_probe` added to `proj.c` and declared in `proj.h` is
+reported by name and exits 1. The first version also reported `gty_event_init`
+and `gty_event_wait`, which are defined once and called once in the same file
+— the test is that a name occurs in its own file exactly once, as its
+definition, and never again.
 
 ### The file the mutation runner could not see
 
 `src/main.c` is 658 lines and is the whole of what a script sees: which
 option takes an argument, what a bad one costs, and the difference between
 exit 2 — the command line named something that does not exist — and exit 1 —
-the work did not come off. Both statuses are documented, and `rv --help
+the work did not come off. Both statuses are documented, and `geotty --help
 agent` is written for programs that branch on them.
 
 Five deliberate faults were written against it. All five came back **NOT
 CAUGHT**, which reads as a finding about the tests. It was a finding about
-the tool: `main.c` is compiled into `rv.exe` alone. `tests.exe` links
-`rv_core` and the test files, and `mutate.py` runs only `tests.exe` — so it
+the tool: `main.c` is compiled into `geotty.exe` alone. `tests.exe` links
+`gty_core` and the test files, and `mutate.py` runs only `tests.exe` — so it
 had not executed a single line of the file it was reporting on. A verdict
 from nothing, in the direction that looks like news.
 
@@ -1826,7 +1826,7 @@ from nothing, in the direction that looks like news.
 beside the suite, and **refuses outright** for a source it knows the suite
 cannot reach:
 
-    src\main.c is compiled into rv.exe, not into tests.exe, so the suite
+    src\main.c is compiled into geotty.exe, not into tests.exe, so the suite
     cannot see a fault in it and every mutation would be reported NOT CAUGHT.
     Set VERIFY = 'tools\exitcheck.ps1' in the mutation file.
 
@@ -1837,11 +1837,11 @@ thing it was pointed at must say so, not produce a number.
 With `exitcheck.ps1` as the second verdict, two of the five were caught
 immediately and three were real gaps in it. All three are now checked:
 
-- **`rv --help FILE` must not read the filename as a topic.** A topic
+- **`geotty --help FILE` must not read the filename as a topic.** A topic
   contains no dot, and what that guard protects is the *answer*, not the
   status — `--help` prints and exits 0 whatever follows it, so no exit-status
   check can tell the two apart. Without it the name is looked up as a word
-  and the index is replaced by "no help for data\small.rvr", telling the
+  and the index is replaced by "no help for data\small.gty", telling the
   person who typed it that their file does not exist. The check asserts the
   output. **The first version of it asserted the status and passed against
   both**, which is the same fault it was written to catch, one level up.
@@ -1862,10 +1862,10 @@ then restoring the file from a copy taken beforehand. `Copy-Item` restored
 the *content* and, with it, the backup's timestamp:
 
     src\main.c   14:25:23
-    build\rv.exe  14:26:30
+    build\geotty.exe  14:26:30
 
 Ninja compares those two numbers and correctly concludes there is nothing to
-do. So `build.ps1` printed `ok -> build/`, `rv.exe` stayed the mutant, and
+do. So `build.ps1` printed `ok -> build/`, `geotty.exe` stayed the mutant, and
 every run afterward tested a binary that disagreed with the source in front
 of me. `exitcheck.ps1` failed, passed, then failed three times running, and
 the intermittency was the restore landing on either side of the build.
@@ -1895,7 +1895,7 @@ Seventeen mutations later, three of the tests were wrong and none of the code
 was.
 
 **A group that named no group.** `test_sixel_roundtrip` never called
-`rv_test_group`, so its fifty-odd checks were counted under whichever group
+`gty_test_group`, so its fifty-odd checks were counted under whichever group
 ran before it — `test_gfx_output`'s "graphics backends", which exercises the
 ansi backend and nothing else. A Sixel encoder fault would have reported a
 name that sends the reader to the wrong function.
@@ -1926,8 +1926,8 @@ makes it a check at all.
 
 **And the wrapper nothing tested.** The PNG inside an iterm frame was checked
 twice over — by a reference implementation in the suite and by zlib through
-`pngcheck.py` — but never through `iterm_draw`: `rvbench --png` calls
-`rv_png_encode_paletted` directly. So the framing, the base64, and the `size=`
+`pngcheck.py` — but never through `iterm_draw`: `gtybench --png` calls
+`gty_png_encode_paletted` directly. So the framing, the base64, and the `size=`
 field a terminal reads to know where the payload ends had no test at all.
 `test_iterm_frame` takes the sequence apart against the protocol and decodes
 the payload with a base64 decoder written against RFC 4648, then requires the
@@ -1938,7 +1938,7 @@ the last base64 character changed nothing.** When the payload length is not a
 multiple of three that character is `=` padding, and a decoder stops at
 padding, so the bytes returned are identical. The sequence is still malformed
 — base64 is defined in quanta of four — and the only thing that sees it is
-the character count, which is now asserted against `rv_base64_len`.
+the character count, which is now asserted against `gty_base64_len`.
 
 **The bracket that cannot be tested and is asserted anyway.** `gfx.h` records
 that an image emitted with the cursor hidden is *silently discarded*: the
@@ -1962,7 +1962,7 @@ proved the sanitizer works and nothing about the check.
 ### The suite writes 126 MB to stdout, and always has
 
 Noticed while measuring something else, and recorded because the *reason* it
-went unnoticed is the interesting half. `draw_frame` ends in `rv_term_flush`,
+went unnoticed is the interesting half. `draw_frame` ends in `gty_term_flush`,
 which writes to fd 1 — correctly, since the tests drive the real path
 including the write — so every frame any test draws is emitted for real.
 
@@ -2009,9 +2009,9 @@ origin -34.9960 32.7467, `africa.xyz` at 11.9083 -17.3333, and after
 
 **And the pictures are the same file, byte for byte.** Rendered at 500x400:
 
-    rv --render headed.png  africa.xyz                 2FB840B3...
-    rv --render swapped.png --cmd swapxy africa.ast    2FB840B3...
-    rv --render raw.png     africa.ast                 13F21A06...
+    geotty --render headed.png  africa.xyz             2FB840B3...
+    geotty --render swapped.png --cmd swapxy africa.ast    2FB840B3...
+    geotty --render raw.png     africa.ast             13F21A06...
 
 The first two SHA-256s are equal. That is a stronger statement than the
 origin comparison and was worth taking: the geotransform agreeing leaves open
@@ -2065,14 +2065,15 @@ Counted 7 September 2026, from a clean build of each:
 | unused variable | 1 | 1 |
 | **total** | **52** | **8** |
 
-Twenty-nine of the fifty-two were one deliberate choice repeated. `rv_help_topic`
-ends in `hidden`, and `help.h` says of it that it is "omitted from every
-ordinary topic, which C zero-fills, so adding one costs nothing anywhere
-else" — so every ordinary topic omits it and every one warns. That is the
-same shape as `-Wno-unused-parameter`, which this project already turns off
-for the same reason, and it is now off beside it with the reason written in
-`CMakeLists.txt`. **The cost of leaving it on was not the noise; it was that
-nobody could read past the noise to the twenty-three that meant something.**
+Twenty-nine of the fifty-two were one deliberate choice repeated.
+`gty_help_topic` ends in `hidden`, and `help.h` says of it that it is "omitted
+from every ordinary topic, which C zero-fills, so adding one costs nothing
+anywhere else" — so every ordinary topic omits it and every one warns. That is
+the same shape as `-Wno-unused-parameter`, which this project already turns
+off for the same reason, and it is now off beside it with the reason written
+in `CMakeLists.txt`. **The cost of leaving it on was not the noise; it was
+that nobody could read past the noise to the twenty-three that meant
+something.**
 
 Three of those twenty-three were defects rather than style:
 
@@ -2090,13 +2091,13 @@ and `dtname` from one row of `CELLS` and reads them only after a guard on
 `cell < 0`, which gcc cannot see and neither can a reader — they are set
 together at the top now. And the ten misleading-indentation reports were all
 `if (...) x; if (...) y;` on one line, correct as written and reading as
-though the second were guarded; `overlay.c`'s three became two `RV_MIN`/`RV_MAX`
-lines and `gdb.c`'s six now put `break;` on its own line, which is what the
-two cases beside them already did.
+though the second were guarded; `overlay.c`'s three became two
+`GTY_MIN`/`GTY_MAX` lines and `gdb.c`'s six now put `break;` on its own line,
+which is what the two cases beside them already did.
 
-`RV_MIN` re-evaluates its arguments and the contour cell loop is hot, so that
+`GTY_MIN` re-evaluates its arguments and the contour cell loop is hot, so that
 one was measured rather than argued. 1600x1000, `--zoom 0.2 --contour 2` over
-`relief.rvr`, three runs of sixty frames each, against `HEAD`'s own
+`relief.gty`, three runs of sixty frames each, against `HEAD`'s own
 `overlay.c` rather than against a half-reverted edit:
 
     before   7.34  7.56  7.36 ms a frame
@@ -2105,8 +2106,8 @@ one was measured rather than argued. 1600x1000, `--zoom 0.2 --contour 2` over
 The same, which is what four local doubles with no side effects should cost
 whether they are read once or twice. Worth recording because the first
 attempt to measure it was measuring nothing: `--contour 5` at the default
-zoom returns -2 from `rv_draw_contours` before the loop is reached, and
-rvbench still prints a time for the pass -- 3.16 ms of value sampling and no
+zoom returns -2 from `gty_draw_contours` before the loop is reached, and
+gtybench still prints a time for the pass -- 3.16 ms of value sampling and no
 contouring at all, under the word `refused` that is easy to read past.
 
 **The check that keeps it true builds from clean, and that is the whole of
@@ -2128,25 +2129,25 @@ verdict from input that did not support one.
 
 ### The else that put a line for programs into a panel for people
 
-`rv --help` ends by naming the topic written for programs. Its comment says it
-is "said out here and not in the panel", and the documentation standard says
-why: two audiences, and one text serving both serves neither.
+`geotty --help` ends by naming the topic written for programs. Its comment
+says it is "said out here and not in the panel", and the documentation
+standard says why: two audiences, and one text serving both serves neither.
 
 It was said in both. The `else` had no braces:
 
     if (for_panel)
-        rv_buf_printf(out, "\n  q or Escape closes this. ...");
+        gty_buf_printf(out, "\n  q or Escape closes this. ...");
     else
-        rv_buf_printf(out, "\n  rv --help all prints every topic ...");
+        gty_buf_printf(out, "\n  geotty --help all prints every topic ...");
         /* Said out here and not in the panel. ... */
-        rv_buf_printf(out, "\n  rv --help agent   a reference for programs "
-                           "driving rv, with examples\n");
+        gty_buf_printf(out, "\n  geotty --help agent   a reference for programs "
+                           "driving geotty, with examples\n");
 
 so every `:h` index a person opened carried a sentence about running `--help`
 from a shell.
 
 Two things had to miss it and both are worth keeping. The test beside it
-checks that the two forms differ — the panel has no `rv [options]`, the
+checks that the two forms differ — the panel has no `geotty [options]`, the
 printed form no `Escape closes this` — and it never asked about this line, so
 the assertion that would have failed is the one nobody wrote. And gcc had been
 calling it `-Wmisleading-indentation` since the day it was written.
@@ -2167,7 +2168,7 @@ runs of the same binary were clean, and the failing one happened inside a long
 `check.ps1` while a second Claude session was working in the same tree.
 
 Every suite writes its fixtures into the current directory under fixed names —
-`rv_test_interaction.rvr` and a dozen more. Two `tests.exe` processes in
+`gty_test_interaction.gty` and a dozen more. Two `tests.exe` processes in
 one directory therefore overwrite each other's fixtures, and what that looks
 like is a large number of failures once, in tests that have nothing to do with
 each other, never again.
@@ -2246,7 +2247,7 @@ eagle_residualmag.ers`, magnetic residual from -703 to 1072 nT, stretched
 2-98 and drawn through `linear`, `equal` and `log`. All three differ from
 each other, all three are legible, and each color bar is drawn through its
 own transfer function — the equal-area bar is not the ramp, which is the
-promise `rv_render_colorbar` makes in a comment and the one that is easiest
+promise `gty_render_colorbar` makes in a comment and the one that is easiest
 to break by accident. `log` on a field that crosses zero is a presentation
 choice rather than an error and is left as one.
 
@@ -2266,10 +2267,10 @@ curve becomes possible, not where it becomes obvious.
 
 ### The projections, against arithmetic this program did not do
 
-Run 27 August 2026, after `docs/CRS.md` made claims about what rv computes.
-A Snyder inverse written out in Python for the occasion, given the
-parameters read from each file rather than from rv, against what rv puts on
-its status line.
+Run 27 August 2026, after `docs/CRS.md` made claims about what geotty
+computes. A Snyder inverse written out in Python for the occasion, given the
+parameters read from each file rather than from geotty, against what geotty
+puts on its status line.
 
     file                          system                 apart      cell
     eagle_residualmag.ers         UTM 7N,  WGS84         112.7 m     80 m
@@ -2285,21 +2286,21 @@ is shown. The Eagle case reproduces `cs2cs` exactly -- 64.59103, -142.22154
 
 The extent is the sharper test, because an extent is computed from the
 geotransform and snapped to nothing. On the Abitibi grid the corners agree
-to every digit rv prints:
+to every digit geotty prints:
 
-    rv       47.32236N 83.29850W  ..  50.31524N 73.33008W
+    geotty   47.32236N 83.29850W  ..  50.31524N 73.33008W
     here     47.32236  -83.29850  ..  50.31524  -73.33008
 
 Its parameters are not in the `.gi` as text. They are binary doubles in the
 OLE stream -- 6378137 and 0.081819191 at one offset, then 50, 70, 40, -96 --
 so standard parallels 50 and 70, origin 40N, central meridian 96W, on GRS80.
-Reading them out of the file is what makes this a check on rv rather than a
-check that rv agrees with itself.
+Reading them out of the file is what makes this a check on geotty rather than a
+check that geotty agrees with itself.
 
 Two ellipsoids and two projection families, then: Clarke 1866 as well as
 GRS80/WGS84, and the conic as well as the transverse cylinder. Nothing was
 found wrong. What is *not* established: the oblique Mercators, Krovak, the
-polar aspects, and every datum shift -- rv recognizes far more systems than
+polar aspects, and every datum shift -- geotty recognizes far more systems than
 this compared, and five files is not a survey of them.
 
 ### The mouse, swept and found sound
@@ -2364,7 +2365,7 @@ different question being answered.
   pyramid level follows the finer axis, and that a nonsensical aspect is
   refused rather than propagated into every coordinate
 - raster indexing, tile counts, level derivation with odd dimensions
-- `.rvr` write/read round trip with predictable values, checked sample by
+- `.gty` write/read round trip with predictable values, checked sample by
   sample, including float64 and nodata
 - 2x2 pyramid means, including groups partly filled with nodata
 - tile cache hits, eviction and the level being part of the key
@@ -2391,7 +2392,7 @@ different question being answered.
 
 `tests\test_interaction.c` — the application, driven the way a user drives it.
 
-`rv_app_open` builds everything except the terminal, so real keystrokes go
+`gty_app_open` builds everything except the terminal, so real keystrokes go
 through the real parser into the real handlers:
 
 - every keybinding, count prefixes, and that fast motions are exactly five
@@ -2739,7 +2740,7 @@ sheds whole ones -- frame time, color range, size and type, name -- until it
 fits, and says `>` when it has. The metadata panel folds its long lines
 instead, indenting the continuation. Photographed at sixty columns in WezTerm:
 
-    survey.rvr  L2 1:6.8  673634.78 6897600.00 = 48.7439  >
+    survey.gty  L2 1:6.8  673634.78 6897600.00 = 48.7439  >
 
 and at sixty-two, the extent running onto a second line with every digit
 intact:
@@ -2784,9 +2785,9 @@ It writes an ESRI ASCII grid -- the one raster format a script can produce
 with no library at all, which keeps our own code out of the chain from values
 to file -- then has GDAL store it eleven ways: stripped, tiled, Deflate, LZW,
 both predictors, BigTIFF, float32, float64, and 512-pixel blocks. Every one
-holds the same values, so **`rv --render` must produce byte-identical PNGs**,
-and the SHA-256 of each says whether it did. A decoder that is wrong for one
-variant produces a different file and the table names it.
+holds the same values, so **`geotty --render` must produce byte-identical
+PNGs**, and the SHA-256 of each says whether it did. A decoder that is wrong
+for one variant produces a different file and the table names it.
 
     stripped           E975E95880C0
     tiled              E975E95880C0
@@ -2814,10 +2815,10 @@ longer works is worse than no example at all -- it costs the reader the time
 to work out whether they mistyped it. So the examples are run:
 
     python tools\examplecheck.py
-    python tools\examplecheck.py --rv build-gcc\rv.exe
+    python tools\examplecheck.py --geotty build-gcc\geotty.exe
     ok -- all 36 examples in the manual and README run (8 skipped)
 
-They come from the two places a reader arrives at: `rv --help all`, which is
+They come from the two places a reader arrives at: `geotty --help all`, which is
 the same text the panels show, and README.md, which is the front door. Both
 are read as output rather than as a list kept beside them, and an example that
 appears in both is run once.
@@ -2832,12 +2833,12 @@ says every option in it parsed and every file in it opened.
 ### Checking the exit statuses
 
 A program driving this one has the exit status and nothing else to go on, so
-the three codes are a contract, and `rv --help options` now states it. Nothing
-held it there: `main.c` is not linked into the test binary, so the codes are
-only observable by running the thing.
+the three codes are a contract, and `geotty --help options` now states it.
+Nothing held it there: `main.c` is not linked into the test binary, so the
+codes are only observable by running the thing.
 
     tools\exitcheck.ps1
-    tools\exitcheck.ps1 -Rv build-gcc\rv.exe
+    tools\exitcheck.ps1 -Geotty build-gcc\geotty.exe
     ok -- 41 checks: every exit status and every documented option
 
 | | |
@@ -2853,12 +2854,12 @@ that is refused stops the run and exits 1.
 
 ### Checking the PNG against zlib
 
-Our own suite parses what `rv_png_encode` produces and checks both checksums
+Our own suite parses what `gty_png_encode` produces and checks both checksums
 against a reference implementation written beside it. That proves the encoder
 agrees with our understanding of PNG. `tools/pngcheck.py` closes the other
 half:
 
-    build\rv.exe --render out.png --size 400x300 data\survey.rvr
+    build\geotty.exe --render out.png --size 400x300 data\survey.gty
     python tools\pngcheck.py out.png
     ok  400x300  truecolor  250 colors drawn  filters [1] -- every chunk
     inflated the stream, which means it accepted the Adler-32
@@ -2875,7 +2876,7 @@ two agree and not that either is right -- two halves written together can
 share a misunderstanding and be perfectly consistent about it. What settles it
 is asking zlib:
 
-    defbench raw.bin out.z          # compresses with rv_deflate_zlib
+    defbench raw.bin out.z          # compresses with gty_deflate_zlib
     python -c "import zlib; ..."    # decompresses, compares with raw.bin
 
 Last run: 4 MB of frame-shaped data compressed to 36,666 bytes at 436 MB/s,
@@ -2893,13 +2894,13 @@ Two files of the same 6000x6000 float raster, both with overviews, fitted to
 1200x800 and panned twenty frames:
 
 **These three figures are optimistic and the last of them is unreliable.**
-`rvbench --pan` used to walk five percent of the width east every frame with
+`gtybench --pan` used to walk five percent of the width east every frame with
 nothing to stop it, so at the *fit* zoom -- where a 6000-square raster
 occupies about 800 of 1200 pixels -- it left the dataset around frame
 seventeen and the last frames of the run drew an empty screen. The two
 cold-frame numbers come from frame zero and are unaffected; the steady-state
 pan is a mean over frames that were not all pictures. Worth re-measuring when
-those two files exist again. `--pan` turns back at the edges now, and rvbench
+those two files exist again. `--pan` turns back at the edges now, and gtybench
 says so when a run ends on a blank frame.
 
     uncompressed          3.8 ms to first pixels,   9.2 ms fully resolved
@@ -2921,7 +2922,7 @@ table and a dedicated literal loop.
 
 ### What overviews are worth
 
-Measured with `rvbench` on the same 6000x6000 float raster written twice, once
+Measured with `gtybench` on the same 6000x6000 float raster written twice, once
 with `gdaladdo -r average 2 4 8 16 32` and once without, fitted to a 1200x800
 view:
 
@@ -2940,7 +2941,7 @@ the viewer says so at startup rather than letting it look like a mystery.
 
 ## Damaged TIFF, ERS and GRD files, at last
 
-On 7 September `.rvr`, `.shp` and `.csv` were fed 240 damaged files and the
+On 7 September `.gty`, `.shp` and `.csv` were fed 240 damaged files and the
 other four readers were not, "because nothing in the tree writes one to
 corrupt and `gdal_translate` is not on this machine's PATH". It is now, so
 on 15 November they were.
@@ -2999,12 +3000,12 @@ Not a crash. One ERS refusal came back with bytes of the damaged header in it:
 refuses is doing the right thing, and the quote is the file's bytes.
 
 So a header was written on purpose with `CellType = Sig`, `ESC [ 2 J`, `ESC ]
-0 ; owned`, `BEL`, `ned`. rv refused it, correctly, with a message that cleared
+0 ; owned`, `BEL`, `ned`. geotty refused it, correctly, with a message that cleared
 the screen and set the window title on its way to standard error. The same was
 true of a band name in `--print info`, of the `:info` panel, and of any status
 message naming something out of a file.
 
-`rv_text_scrub` turns every control byte into `?` -- C0 except newline and
+`gty_text_scrub` turns every control byte into `?` -- C0 except newline and
 tab, DEL, and C1 as UTF-8 spells it, since U+009B is CSI to a terminal reading
 UTF-8. It is applied where text leaves the program rather than where it
 enters: there are seven readers with a dozen fields each, and four ways out
@@ -3061,7 +3062,7 @@ this raised and did not answer.
 
 ### Not established
 
-- **Anything about a TIFF rv did not get from GDAL.** Every seed is GDAL's
+- **Anything about a TIFF geotty did not get from GDAL.** Every seed is GDAL's
   idea of a TIFF. Files from Geosoft, ER Mapper or a scanner arrange their
   directories differently, and none was mutated.
 - **JPEG-in-TIFF, tiled Float64 with overviews, multi-band planar.** Not
@@ -3085,37 +3086,36 @@ otherwise.
 
 | pipeline | result |
 |---|---|
-| `ogr2ogr -f CSV -lco GEOMETRY=AS_XY /vsistdout/ st.gpkg \| rv --print info -` | 168 readings, `x=Longitude_NAD83 y=Latitude_NAD83` -- a GeoPackage, which rv does not read |
-| `gdal_translate -q -of GTiff tile.tif /vsistdout/ \| rv --print crs --print extent -` | `EPSG:3857` and the extent the file itself gives, to every digit |
-| `rv --zoom 1 --print position f \| cs2cs $(rv --print crs f) EPSG:4326` | `28d2'37.118"S 148d2'31.605"E`, against rv's own `28.04364S 148.04211E` |
+| `ogr2ogr -f CSV -lco GEOMETRY=AS_XY /vsistdout/ st.gpkg \| geotty --print info -` | 168 readings, `x=Longitude_NAD83 y=Latitude_NAD83` -- a GeoPackage, which geotty does not read |
+| `gdal_translate -q -of GTiff tile.tif /vsistdout/ \| geotty --print crs --print extent -` | `EPSG:3857` and the extent the file itself gives, to every digit |
+| `geotty --zoom 1 --print position f \| cs2cs $(geotty --print crs f) EPSG:4326` | `28d2'37.118"S 148d2'31.605"E`, against geotty's own `28.04364S 148.04211E` |
 | the same on `22103_mag_a1.gdb`, whose system is named in words | `37d44'59.535"N 117d40'49.276"W`, against `37.74987N 117.68035W` |
-| `gdalwarp -te $(rv --print region box.rv) AZ_SE_ternary.tif crop.tif` | asked for `600000 3550000 650000 3600000`; `rv --print extent crop.tif` says exactly that, 1000 x 1000 |
-| `vim -es -c "r !rv --print crs --print extent survey.rvr"` | both lines in the buffer |
+| `gdalwarp -te $(geotty --print region box.geotty) AZ_SE_ternary.tif crop.tif` | asked for `600000 3550000 650000 3600000`; `geotty --print extent crop.tif` says exactly that, 1000 x 1000 |
+| `vim -es -c "r !geotty --print crs --print extent survey.gty"` | both lines in the buffer |
 
-Each of those was run once, by hand. `examplecheck.py` runs rv's half of every
-pipeline the manual prints and `exitcheck.ps1` holds the shapes, but neither
-starts GDAL, PROJ or Vim, deliberately: they are companions this project does
-not require, and a check that needed them would be skipped on exactly the
-machines where nobody has looked. So the rows above are observations, not a
-regression suite, and a GDAL that changed what `/vsistdout/` writes would not
-turn anything red here.
+Each of those was run once, by hand. `examplecheck.py` runs geotty's half of
+every pipeline the manual prints and `exitcheck.ps1` holds the shapes, but
+neither starts GDAL, PROJ or Vim, deliberately: they are companions this
+project does not require, and a check that needed them would be skipped on
+exactly the machines where nobody has looked. So the rows above are
+observations, not a regression suite, and a GDAL that changed what
+`/vsistdout/` writes would not turn anything red here.
 
 `gdalinfo` printed nothing at all in this shell, for any file, with exit
 status 0. Not investigated; `gdal_translate`, `gdalwarp` and `ogr2ogr` from
 the same directory all worked. It is why the extent comparison above is
-against rv reading the file rather than against `gdalinfo`.
+against geotty reading the file rather than against `gdalinfo`.
 
 ### Two photographs
 
 Both in WezTerm, with `tools\shot.ps1`, keys posted to the window by handle.
 
-**The keyboard behind a pipe.** `type data\survey.csv | build\rv.exe -`, then
-`c`, `c`, `b` posted. The survey drew -- twenty-four flight lines -- in a
-colormap that is not the first one, with `color scale off` on the status
-line. So all three keys arrived, from a process whose standard input was a
-pipe that had already been read to its end. That is `CONIN$`, and a photograph
-is the only evidence there can be for it: no check can put a keyboard behind a
-pipe.
+**The keyboard behind a pipe.** `type data\survey.csv | build\geotty.exe -`,
+then `c`, `c`, `b` posted. The survey drew -- twenty-four flight lines -- in a
+colormap that is not the first one, with `color scale off` on the status line.
+So all three keys arrived, from a process whose standard input was a pipe that
+had already been read to its end. That is `CONIN$`, and a photograph is the
+only evidence there can be for it: no check can put a keyboard behind a pipe.
 
 The same in mintty, `-Terminal mintty`: the survey drew in quadrants, in the
 changed colormap, with `color scale off`. A second photograph of the same
@@ -3128,19 +3128,19 @@ top-level window is a frame around a child control, as that tool's header
 says -- so a photograph there would show a picture and prove nothing about
 the keyboard.
 
-**rv started from Vim.** `vim -u NONE -S run.vim data\survey.csv` where
-`run.vim` is the one line `!build\rv.exe %`, Vim 9.1, then `c` and `b`
-posted. The same picture, the tab titled `!(build\rv.exe data\survey.csv)`,
-and `color scale off`. So `:!rv %` hands the terminal over and the keys
+**geotty started from Vim.** `vim -u NONE -S run.vim data\survey.csv` where
+`run.vim` is the one line `!build\geotty.exe %`, Vim 9.1, then `c` and `b`
+posted. The same picture, the tab titled `!(build\geotty.exe data\survey.csv)`,
+and `color scale off`. So `:!geotty %` hands the terminal over and the keys
 reach the viewer.
 
 The first attempt at the second photograph showed Vim with an empty buffer
 and "1 of 2" in the title, which reads as `:!` not working. It was the
-command line: `+!build\rv.exe\ %` through `cmd /c` opened a file called `%`.
+command line: `+!build\geotty.exe\ %` through `cmd /c` opened a file called `%`.
 The harness, not the program -- the eighth entry in that list.
 
-**Following a reference.** `build\rv.exe --cmd "h tutor" data\survey.rvr`
-with `7j` and Enter posted: the panel showed *What rv does not do*, which is
+**Following a reference.** `build\geotty.exe --cmd "h tutor" data\survey.gty`
+with `7j` and Enter posted: the panel showed *What geotty does not do*, which is
 the `(:h limits)` on the tutor's eighth line. The same again with Ctrl-O
 posted after it: the tutor, with the cursor on that eighth line and the footer
 reading `(8/120)`. So both keys arrive through a real terminal as the codes
@@ -3175,7 +3175,7 @@ Alacritty a posted character closed the window, so nothing is posted there.
 
 ### Which shell passes what
 
-Measured with `gdal_translate ... /vsistdout/ | rv --print crs -`:
+Measured with `gdal_translate ... /vsistdout/ | geotty --print crs -`:
 
 | shell | a table of text | a raster |
 |---|---|---|
@@ -3186,14 +3186,14 @@ Measured with `gdal_translate ... /vsistdout/ | rv --print crs -`:
 
 Windows PowerShell 5 decodes what one native program writes and encodes it
 again for the next. A table survives that, because the text reader drops a
-byte-order mark; a TIFF does not. rv recognizes a TIFF behind a UTF-8 mark and
-names the shell, which is the one case it can see. With a different
+byte-order mark; a TIFF does not. geotty recognizes a TIFF behind a UTF-8 mark
+and names the shell, which is the one case it can see. With a different
 `$OutputEncoding` the damage takes another shape and is not recognized: the
 stream then begins `II` and fails inside the TIFF reader as a corrupt file.
 
 In Git Bash without `MSYS_NO_PATHCONV=1`, `/vsistdout/` is rewritten to
 `C:/Program Files/Git/vsistdout/` and GDAL fails to create it. `//vsistdout/`
-does not help: GDAL then writes nothing rv recognizes.
+does not help: GDAL then writes nothing geotty recognizes.
 
 ### What the example checker had not been doing
 
@@ -3219,7 +3219,7 @@ where nine did.
   and nothing larger than a 400 KB tile has been sent down one.
 - Whether `ogr2ogr` to CSV is a good route for anything but points. It is
   not a route at all for lines and polygons, which come out as WKT.
-- Anything about Neovim. `:terminal rv file` is the obvious thing to try in
+- Anything about Neovim. `:terminal geotty file` is the obvious thing to try in
   it and there is no Neovim on this machine.
 - The clipboard to Vim: `y` in a panel and `"+p` in Vim. Written in the
   manual from how the clipboard works, not from having done it.
@@ -3229,9 +3229,9 @@ where nine did.
 
 ### On a GeoTIFF rather than on our own format
 
-`.rvr` is the easiest possible case: our tiling, our layout, no compression.
+`.gty` is the easiest possible case: our tiling, our layout, no compression.
 Numbers from it say what the renderer and cache cost and nothing about what a
-real file costs. To measure that, build one with GDAL and point `rvbench` at
+real file costs. To measure that, build one with GDAL and point `gtybench` at
 it. The source is a raw float32 block plus a `.vrt` header describing it,
 which is the cheapest way to hand GDAL 64 MB of floats:
 
@@ -3243,26 +3243,26 @@ which is the cheapest way to hand GDAL 64 MB of floats:
     gdaladdo -r average plain.tif 2 4 8 16
     gdaladdo -r average deflate.tif 2 4 8 16
 
-    build\rvbench.exe --size 1600x900 --zoom 1 --pan --cache 64 --workers 2 deflate.tif
+    build\gtybench.exe --size 1600x900 --zoom 1 --pan --cache 64 --workers 2 deflate.tif
 
 `--workers 2` matters: without it the reads happen on the calling thread and
 the worst frame includes a decompression the viewer would never make anybody
 wait for. The numbers are in ROADMAP.md's budget table.
 
-`rvbench` renders frames without a terminal and can write the result as a
+`gtybench` renders frames without a terminal and can write the result as a
 PPM, so the render path can be timed and looked at in isolation.
 
-    build\rvbench.exe --size 1600x900 --frames 60 data\survey.rvr
-    build\rvbench.exe --size 1600x900 --zoom 1 --pan --cache 64 data\huge.rvr
-    build\rvbench.exe --zoom 0.25 --auto --ppm out.ppm data\huge.rvr
+    build\gtybench.exe --size 1600x900 --frames 60 data\survey.gty
+    build\gtybench.exe --size 1600x900 --zoom 1 --pan --cache 64 data\huge.gty
+    build\gtybench.exe --zoom 0.25 --auto --ppm out.ppm data\huge.gty
 
 `--png` writes the same frame as the PNG the iTerm2 backend would send --
-palette when the frame fits 256 colors, truecolor when it does not. That is
-a different encoder from the one `rv --render` uses for a file on disk, and it
-is the one the display depends on, so `tools\check.ps1` reads both back
+palette when the frame fits 256 colors, truecolor when it does not. That is a
+different encoder from the one `geotty --render` uses for a file on disk, and
+it is the one the display depends on, so `tools\check.ps1` reads both back
 through zlib:
 
-    build\rvbench.exe --frames 1 --size 400x300 --png frame.png data\survey.rvr
+    build\gtybench.exe --frames 1 --size 400x300 --png frame.png data\survey.gty
     python tools\pngcheck.py frame.png
 
 `--auto` sets the contrast from what the view covers rather than from the
@@ -3271,13 +3271,13 @@ anything: magnified far enough, the local values span a tiny fraction of the
 dataset's range and everything else maps to one flat color. It is the same
 computation the viewer's `a` key performs.
 
-### Handed a survey, rvbench measured the wrong renderer
+### Handed a survey, gtybench measured the wrong renderer
 
-Until 7 September 2026 it drew only `rv_render`, which walks the framebuffer
+Until 7 September 2026 it drew only `gty_render`, which walks the framebuffer
 and asks the data what is at each pixel. For a vector-backed raster that is
-the grid `rv_vector_as_raster` synthesizes so the view has something to
+the grid `gty_vector_as_raster` synthesizes so the view has something to
 frame; it is not what the viewer puts on the screen, because `draw.c`
-follows it with `rv_render_vector`, which walks the readings. So a survey of
+follows it with `gty_render_vector`, which walks the readings. So a survey of
 a million readings benchmarked at **1.39 ms a frame** -- a thousand times
 too fast to be the pass that transforms every one of them -- and nothing
 said so. The `--pan` note four sections up already warns that a benchmark
@@ -3287,7 +3287,7 @@ was the same fault one screen down in the same file.
 It draws the readings now when the file has them, timed on its own line the
 way `--contour` and `--border` are, because what a survey frame costs is not
 what drawing the readings costs. That made the open item about
-`rv_render_vector` measurable for the first time, and then fixable:
+`gty_render_vector` measurable for the first time, and then fixable:
 
     buildvbench.exe --frames 30 --size 1600x1000 survey.csv
 
@@ -3348,7 +3348,7 @@ average, and the bound is what matters on a slow disk or a network share.
 
 Encoding the frame is separate from rendering it, and `--gfx` times that too:
 
-    build\rvbench.exe --size 1896x1075 --gfx sixel data\survey.rvr
+    build\gtybench.exe --size 1896x1075 --gfx sixel data\survey.gty
 
 | Backend    | Encode  | Bytes per frame | Pixels drawn          |
 |------------|---------|-----------------|-----------------------|
@@ -3418,10 +3418,10 @@ design makes, and both columns stay inside the frame budget.
 
 ## Looking at the terminal without a human
 
-Set up the state with rv's own `--keys` rather than with the harness's
+Set up the state with geotty's own `--keys` rather than with the harness's
 `-Keys`, wherever it can be reached before the first frame:
 
-    tools\shot.ps1 -Command "build\rv.exe --keys xv8l6j data\survey.rvr"
+    tools\shot.ps1 -Command "build\geotty.exe --keys xv8l6j data\survey.gty"
 
 `-Keys` goes through `SendKeys`, which needs the window to have focus and
 does not reliably get it -- several photographs during this work came back
@@ -3449,7 +3449,7 @@ close.
 between the red, green and blue of a pixel, and a grayscale frame has none.
 `--colors 16 --cmap gray` drew a perfectly readable picture -- four grays,
 structure everywhere -- and measured 0.01%, reported as NOTHING DREW. That is
-the configuration rv itself recommends at sixteen colors, so the tool was
+the configuration geotty itself recommends at sixteen colors, so the tool was
 blind to the case it most needed to see, and would have called a working
 backend broken for anybody who looked. A pixel now counts if it has hue or is
 simply lighter than the terminal's background.
@@ -3514,7 +3514,7 @@ disabled, all four shapes fail, the widest by 902 pixels.
 
 Memory is the other headline claim -- a raster larger than RAM, navigated
 without loading it -- and it had no number written down anywhere. Measured on
-`data/huge.rvr`, which is 65536x65536 float32 and 21.3 GB on disk, panned
+`data/huge.gty`, which is 65536x65536 float32 and 21.3 GB on disk, panned
 with forty whole-screen jumps while a background job sampled the process:
 
     peak working set 53.1 MB, over 86 samples
@@ -3534,7 +3534,7 @@ So one was made that could not be. 98304x98304 float32, ten pyramid levels,
 no amount of caching holds it. Written by `mkraster` at 38 MB/s, which is
 twenty minutes, and deleted afterward; the command is
 
-    build\mkraster.exe --size 98304x98304 --pattern survey bigger.rvr
+    build\mkraster.exe --size 98304x98304 --pattern survey bigger.gty
 
 Panned at `--zoom 1`, where every screen wants full-resolution samples and the
 pyramid cannot help:
@@ -3548,7 +3548,7 @@ not the file. A raster half again the size of memory costs the same per frame
 as one a fiftieth of it, and 82 MB to look at.
 
 What the three targets actually cost, measured through the log with
-`RV_FRAME_LOG_MS=0` so that every frame is recorded rather than only
+`GEOTTY_FRAME_LOG_MS=0` so that every frame is recorded rather than only
 the slow ones. Each is the backend the viewer chose for itself, panning a
 65536x65536 float32 raster with nothing left to read from disk:
 
@@ -3586,7 +3586,7 @@ status line ("no Kitty graphics here; using..."), which is correct behavior
 and sits exactly where the thing being photographed would be.
 
     tools\shot.ps1 -Command "build
-v.exe demo.rvr" -Wait 5 -Out shot.png
+v.exe demo.gty" -Wait 5 -Out shot.png
 
 Runs the command in a WezTerm of its own and photographs that window, so a
 rendering change can be verified directly rather than described second hand.
@@ -3615,7 +3615,7 @@ refusal to photograph at all if it never arrives. Three consecutive matrix
 runs passed afterward where three consecutive runs had failed before.
 
     tools\shot.ps1 -Command "build
-v.exe demo.rvr" -Wait 3 -Resize "900x700"
+v.exe demo.gty" -Wait 3 -Resize "900x700"
 
 `-Resize` moves the window to a new size once the program has drawn, which is
 the only way to check that a resize is survived: no scrolling, no stale status
@@ -3640,12 +3640,12 @@ false conclusions got made here in an afternoon.
 
 ## Seeing what the program did
 
-    $env:RV_LOG = "rv.log"
+    $env:GEOTTY_LOG = "geotty.log"
     build
-v.exe survey.rvr
+v.exe survey.gty
 
 A full-screen program cannot print: stdout is the display. With that variable
-set, `rv` writes a timestamped line for each thing worth knowing -- what the
+set, `geotty` writes a timestamped line for each thing worth knowing -- what the
 terminal answered and when, which backend was chosen, why a size was rejected,
 what size each frame came out. Unset, it costs a load and a branch.
 
@@ -3661,7 +3661,7 @@ v.exe survey.tif"
 The harness can drive Windows Terminal as well as WezTerm. Identifying its
 window is the awkward part: there is no equivalent of WezTerm's `--class`, so
 every one of its windows carries `CASCADIA_HOSTING_WINDOW_CLASS`, including
-the user's. `--window -1 new-tab --title rv-shot` gives ours a name
+the user's. `--window -1 new-tab --title geotty-shot` gives ours a name
 nothing else has, and the match is class *and* title, against a snapshot of
 what already existed.
 
@@ -3797,10 +3797,10 @@ the ways one can be spelled on Windows are not obvious:
 
 | | |
 |---|---|
-| `data/small.rvr` | forward slashes, relative |
-| `data\small.rvr` | backslashes |
+| `data/small.gty` | forward slashes, relative |
+| `data\small.gty` | backslashes |
 | a folder with spaces | opens |
-| `levé-survéy.rvr` | UTF-8, opens |
+| `levé-survéy.gty` | UTF-8, opens |
 | 264 and 288 characters | opens, since the `\\?\` work above |
 | `\\localhost\c$\...` | UNC, both slash spellings |
 | a directory | `it is a directory` |
@@ -3810,10 +3810,10 @@ the ways one can be spelled on Windows are not obvious:
 | a name that is not there | `no such file` |
 | an empty name | `empty file name (an unset variable...)` |
 
-The last one was the only thing that came back wrong. `rv ""` -- which is how
-`rv "$FILE"` arrives with `FILE` unset, and therefore how it will actually
-happen -- said "cannot open : no such directory in that path", describing the
-filesystem rather than the mistake.
+The last one was the only thing that came back wrong. `geotty ""` -- which is
+how `geotty "$FILE"` arrives with `FILE` unset, and therefore how it will
+actually happen -- said "cannot open : no such directory in that path",
+describing the filesystem rather than the mistake.
 
 ### The legacy console, and why it is not photographed
 
@@ -3879,7 +3879,7 @@ A resize **while tiles are still loading** is clean. Driven with the 21 GB
 raster and an 8 MB cache so that reads are certainly outstanding, and resized
 a third of a second in:
 
-    tools\shot.ps1 -Command "build\rv.exe --cache 8 data\huge.rvr" ^
+    tools\shot.ps1 -Command "build\geotty.exe --cache 8 data\huge.gty" ^
         -Resize 900x700 -Wait 0.35
 
 The frame is refitted to the new window, the color bar and the scale bar
@@ -3897,7 +3897,7 @@ Not a terminal, an *interop* -- a Windows binary launched from a Linux shell,
 which is how a good many people on this platform work: editor and shell in
 WSL, data on the Windows filesystem.
 
-    wsl -e /mnt/c/.../build/rv.exe --print status C:/path/to/survey.rvr
+    wsl -e /mnt/c/.../build/geotty.exe --print status C:/path/to/survey.gty
 
 It works, unchanged, with no special handling anywhere -- the console goes
 through the same ConPTY and the picture draws. Worth knowing, because it was
@@ -3931,15 +3931,15 @@ being touched:
 The one thing that does not work is the path, and it is the first thing anyone
 there will type, because it is what their shell completes:
 
-    rv: cannot open /mnt/c/.../survey.rvr: no such directory in that path
+    geotty: cannot open /mnt/c/.../survey.gty: no such directory in that path
 
 Windows cannot resolve `/mnt/c/...` and reports `ERROR_PATH_NOT_FOUND`, which
 came out as a sentence meaning "the file is missing". It is not missing; it is
 the same file under a name this side of the boundary cannot spell. It now says
 so, and hands back a path that can be pasted:
 
-    rv: cannot open /mnt/c/.../survey.rvr: that is a WSL path and this is a
-    Windows program -- try C:/Users/you/rv/data/survey.rvr
+    geotty: cannot open /mnt/c/.../survey.gty: that is a WSL path and this is a
+    Windows program -- try C:/Users/you/geotty/data/survey.gty
 
 Forward slashes and all, because Windows opens those perfectly well -- checked
 before writing the message, since telling the reader to convert them would
@@ -3954,13 +3954,13 @@ two. `tools\shot.ps1 -Terminal mintty` photographs it.
 
 Two things had to be got right before it would run anything at all. mintty is
 a Cygwin program and re-splits its own command line, so `-e cmd.exe /c
-"build\rv.exe survey.rvr"` opened an interactive shell and ran nothing --
+"build\geotty.exe survey.gty"` opened an interactive shell and ran nothing --
 which photographs as a command prompt and reads as a program that produced no
 output. The command now goes into a one-argument batch file that cannot be
 re-split. And `ConfirmExit=no`, or the WM_CLOSE at the end raises a "close?"
-dialog instead of closing: that left an `rv.exe` running, holding its own
+dialog instead of closing: that left a `geotty.exe` running, holding its own
 binary open, and the next build failed with `LNK1104: cannot open file
-rv.exe`.
+geotty.exe`.
 
 What it found, in order of how much it mattered:
 
@@ -4026,7 +4026,7 @@ from nothing.
 So the rest were audited against the same question -- *can this print a good
 verdict about a picture of nothing?* -- and two more could:
 
-- `examplecheck.py` pulls its examples out of `rv --help all` and out of
+- `examplecheck.py` pulls its examples out of `geotty --help all` and out of
   markdown by pattern. Either pattern could stop matching, and the tool would
   print `ok -- all 0 examples in the manual and README run` and exit 0. Both
   sources certainly contain examples, so zero from one of them is the
@@ -4062,19 +4062,19 @@ a warning -- a test that did not run is not a test that passed:
 No group in the suite currently does. That was worth knowing on its own.
 
 A whole suite that is never *called* is the same fault one level up: add
-`tests/test_foo.c`, declare `rv_tests_foo` in `test.h`, forget the line in
+`tests/test_foo.c`, declare `gty_tests_foo` in `test.h`, forget the line in
 `test_main.c`, and it silently never runs. The gate compares the two files --
 two greps and a set difference, exact rather than heuristic, and the answer is
 a name:
 
-    rv_tests_forgotten is declared in test.h and never called
+    gty_tests_forgotten is declared in test.h and never called
     11 suites declared, 10 called
 
 The ones that already had it, for the record: `shotmeasure.py` fails a window
 that is under five percent colored, `matrix.ps1` requires the automatic
 choice to have drawn, `mousecheck.ps1` requires three clicks to come back,
 `keycheck.ps1` requires a letter and an arrow and control-and-a-letter,
-`rvbench` now warns on a single-colored frame, and the unit suite fails a group
+`gtybench` now warns on a single-colored frame, and the unit suite fails a group
 that asserted nothing and a suite nobody called.
 
 The rule, since it has earned being written down: **a tool that produces a
@@ -4138,10 +4138,10 @@ commands and one option named nowhere at all.
 
 None of those nineteen is a stale *sentence*. Every one is a **name, a count
 or a list**, and all three are mechanical. `tools\readmecheck.py` reads the
-names out of `rv --help commands` and `rv --help options` -- the program's own
-text, not a list kept beside the README -- and compares. It found all
-nineteen, and each of its five rules was afterward shown to fail by breaking
-the thing it names, which is this project's rule for a new check.
+names out of `geotty --help commands` and `geotty --help options` -- the
+program's own text, not a list kept beside the README -- and compares. It
+found all nineteen, and each of its five rules was afterward shown to fail by
+breaking the thing it names, which is this project's rule for a new check.
 
 So the line is not between documents that can be checked and documents that
 cannot. It is inside each document:
@@ -4170,7 +4170,7 @@ refused, and it was refused again for the same reason.
 
 ### A fixture that cannot be lit, and one that can
 
-`data/survey.rvr` is built from *value* noise -- a random height at each
+`data/survey.gty` is built from *value* noise -- a random height at each
 lattice point, interpolated with smoothstep. Smoothstep exists to meet its
 neighbor smoothly, and it does that by having zero derivative at both ends.
 So the surface is flat along every lattice line, in both directions,
@@ -4200,7 +4200,7 @@ instrument, because it produces confident wrong answers.
 
 ### Two copies of the suite at once
 
-The suite writes its fixtures under fixed names -- `rv_test_*.rvr` and
+The suite writes its fixtures under fixed names -- `gty_test_*.gty` and
 friends -- in whatever directory it was started from. Fine once, wrong twice.
 Two copies of `tests.exe` running together write and remove each other's
 files, and what comes out is a scatter of failures in whichever run lost the
@@ -4215,7 +4215,7 @@ you.
 The fixture names are not the thing to fix. There are over a hundred of them
 and several are compile-time concatenations -- `"open " TMPFILE2`, `BASE
 ".dat"` -- so making them run-time values would touch every suite to solve a
-problem none of them has. `tests.exe` now creates `rv-tests-<pid>`,
+problem none of them has. `tests.exe` now creates `geotty-tests-<pid>`,
 enters it before the first test and removes it after the last. Not one fixture
 name changed.
 
@@ -4228,7 +4228,7 @@ together, with the change:
 and with `enter_scratch()` disabled:
 
     264716 checks, 35 failures
-      FAIL tiff container:889  rv_raster_estimate_range(r, ...
+      FAIL tiff container:889  gty_raster_estimate_range(r, ...
 
 -- and three fixtures left in the repository afterward, which the change also
 stops. The directory is only removed when it is empty, so a test that forgets
@@ -4300,8 +4300,8 @@ Two harness faults surfaced while writing it, both worth keeping fixed:
   found the next fault in one run
 - which was that a quoted path inside `-Command` comes out of `cmd /c` with
   its quotes nested, so the program never started. The report path goes
-  through `RV_TERMCHECK_REPORT` instead, the same way `matrix.ps1`
-  already hands `RV_LOG` down
+  through `GEOTTY_TERMCHECK_REPORT` instead, the same way `matrix.ps1`
+  already hands `GEOTTY_LOG` down
 - and sending `q` to a program whose job is to quit used to be an error,
   because the capture came afterward and the window had gone. That is the run
   doing what it was asked; it now says "no capture taken" and exits 0
@@ -4316,21 +4316,21 @@ hope.
 
 It cannot be fired from outside in the ordinary way. `SendKeys` delivers the
 *keystroke* Ctrl+Break to a window and no terminal here turns that into a
-console control event; the photograph of that attempt shows rv still running,
-unbothered. So `tools\interrupt.c` asks Windows directly: let go of its own
-console, attach to the target's, raise `CTRL_BREAK_EVENT`. It takes a process
-id or an image name -- a name, because the alternative is a script finding the
-number and passing it through `cmd /c`, which has broken this harness twice
-already. When several processes share a name it takes the newest and says so,
-since interrupting last week's leftover and reporting it as this run is the
-failure that would look like success.
+console control event; the photograph of that attempt shows geotty still
+running, unbothered. So `tools\interrupt.c` asks Windows directly: let go of
+its own console, attach to the target's, raise `CTRL_BREAK_EVENT`. It takes a
+process id or an image name -- a name, because the alternative is a script
+finding the number and passing it through `cmd /c`, which has broken this
+harness twice already. When several processes share a name it takes the newest
+and says so, since interrupting last week's leftover and reporting it as this
+run is the failure that would look like success.
 
 `shot.ps1` gained `-Run` for it: a command run on *this* machine after the
 wait and before the photograph. `-Keys` and `-Click` reach the program through
 the terminal; `-Run` reaches it any other way.
 
-    tools\shot.ps1 -Terminal mintty -Command "build\rv.exe data\survey.rvr" `
-                  -Wait 4 -Run "build\interrupt.exe rv.exe" -Out int.png
+    tools\shot.ps1 -Terminal mintty -Command "build\geotty.exe data\survey.gty" `
+                  -Wait 4 -Run "build\interrupt.exe geotty.exe" -Out int.png
 
 The handler works. In mintty the screen after the break is normal -- cmd's
 `^CTerminate batch job (Y/N)?` on a clean screen, cursor visible, no raster,
@@ -4462,7 +4462,7 @@ switched off at the far end, and the whole conclusion with it.
 this is now a photograph rather than an argument:
 
     tools\shot.ps1 -Terminal wezterm -TermConfig "enable_kitty_graphics=true" `
-                  -Command "build\rv.exe data\survey.rvr --gfx kitty"
+                  -Command "build\geotty.exe data\survey.gty --gfx kitty"
 
 With the protocol explicitly enabled, the APC round trip is still unanswered
 and the frame still measures 0.01% of the window colored. The conclusion
@@ -4516,11 +4516,11 @@ laggy. Not major lag, just barely too slow." And separately, "support for
 pasting content into the command line should be supported."
 
 Measured before believing either, in WezTerm on a 1760x989 viewport of
-`22103_k_a1.grd`, with `RV_FRAME_LOG_MS=0` so that every frame is
+`22103_k_a1.grd`, with `GEOTTY_FRAME_LOG_MS=0` so that every frame is
 logged, and characters posted to the window one at a time 220 ms apart:
 
-    tools\shot.ps1 -Command "set RV_LOG=type.log&& set
-      RV_FRAME_LOG_MS=0&& build\rv.exe 22103_k_a1.grd"
+    tools\shot.ps1 -Command "set GEOTTY_LOG=type.log&& set
+      GEOTTY_FRAME_LOG_MS=0&& build\geotty.exe 22103_k_a1.grd"
       -Wait 3.0 -Post ":cmap turbo" -PostGapMs 220
 
 Eleven characters drew six full frames and five coarse ones:
@@ -4555,24 +4555,24 @@ where a paste is one write of the whole string to the pty. `shot.ps1` runs
 its terminal under its own `--class`, which is a separate WezTerm instance
 that `wezterm cli` cannot reach, so the route is a pane of one's own:
 
-    $pane = wezterm cli spawn --new-window -- build\rv.exe FILE
+    $pane = wezterm cli spawn --new-window -- build\geotty.exe FILE
     wezterm cli send-text --pane-id $pane --no-paste ":e <295 characters>"
     wezterm cli send-text --pane-id $pane --no-paste "`r"
     wezterm cli get-text  --pane-id $pane
     wezterm cli kill-pane --pane-id $pane
 
 Two things this establishes that a unit test cannot. WezTerm delivers a
-paste as ordinary bytes -- rv asks for no bracketed-paste mode, and does not
+paste as ordinary bytes -- geotty asks for no bracketed-paste mode, and does not
 need one. And the whole string arrives: the path repeated a 31-character
 segment nine times, and the log's `command:` line, which is written before
 anything else can shorten it, has all nine. The status line shows only 80
 columns of it and ends in `>`, which is why the log is where to look.
 
-It did not arrive before. `rv_input_feed` holds 256 bytes and, given more in
+It did not arrive before. `gty_input_feed` holds 256 bytes and, given more in
 one call, keeps the tail and discards the head -- right for a keyboard, where
 a burst that size is a stuck key, and exactly wrong for a paste, which is
 where the beginning of the path lives. 295 characters arrived as the last
-256. The prompt itself then held 128 bytes against `rv_app_command`'s 512,
+256. The prompt itself then held 128 bytes against `gty_app_command`'s 512,
 so a command that could be run from `--cmd` could not be typed.
 
 **Not established.** Whether Windows Terminal and mintty deliver a paste the
@@ -4637,7 +4637,7 @@ describes the machine the report was written on, and this describes the
 terminal that answered. It is printed in full when `termcheck` exits, and
 shortened on the status line while it runs.
 
-Unlike `rv`, it never switches backend on its own: the point is to show what
+Unlike `geotty`, it never switches backend on its own: the point is to show what
 the terminal actually said.
 
 Read the two report lines first — they decide whether the rest is worth
@@ -4690,7 +4690,7 @@ If the query succeeds, the pattern should show:
 Then the viewer itself:
 
     .\tools\mkdata.ps1
-    build\rv.exe data\survey.rvr
+    build\geotty.exe data\survey.gty
 
 - The dataset appears immediately, filling the window, with the nodata hole
   visible in gray.
