@@ -1,8 +1,9 @@
 /* gdb.c -- reading Geosoft Oasis montaj databases, and gridding them.
  *
- * The format is undocumented and this is a clean-room reimplementation of the
- * reverse-engineering in resources/pygdb, which derived the layout by
- * oracle-diffing controlled fixtures against Geosoft's own API.  Every offset
+ * The format is undocumented and this is a reimplementation in C of the
+ * read half of pygdb (github.com/jcapriot/pygdb, MIT; see THIRD_PARTY.md),
+ * which derived the layout by oracle-diffing controlled fixtures against
+ * Geosoft's own API.  Every offset
  * and constant below comes from there; docs/GDB.md says which parts are
  * verified against real files and which are inference.
  *

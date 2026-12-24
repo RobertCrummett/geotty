@@ -32,26 +32,26 @@ forgets the aspect is a differently wrong view rather than no view at all.
 SOURCE = 'src/app/buffer.c'
 MUTATIONS = [
     ('no view built, which is where this started',
-     '    if (vw > 0 && vh > 0) {\n'
-     '        rv_view_init(&a->view, vw, vh);\n'
-     '        if (par > 0.0) rv_view_set_par(&a->view, par);\n'
+     '    if (old->w > 0 && old->h > 0) {\n'
+     '        rv_view_init(&a->view, old->w, old->h);\n'
+     '        if (old->par > 0.0) rv_view_set_par(&a->view, old->par);\n'
      '        fit_view(a);\n'
      '    }',
-     '    if (0 && vw > 0 && vh > 0) {\n'
-     '        rv_view_init(&a->view, vw, vh);\n'
-     '        if (par > 0.0) rv_view_set_par(&a->view, par);\n'
+     '    if (0 && old->w > 0 && old->h > 0) {\n'
+     '        rv_view_init(&a->view, old->w, old->h);\n'
+     '        if (old->par > 0.0) rv_view_set_par(&a->view, old->par);\n'
      '        fit_view(a);\n'
      '    }'),
 
     ('a window but no fit, so the scale stays at zero',
-     '        rv_view_init(&a->view, vw, vh);\n'
-     '        if (par > 0.0) rv_view_set_par(&a->view, par);\n'
+     '        rv_view_init(&a->view, old->w, old->h);\n'
+     '        if (old->par > 0.0) rv_view_set_par(&a->view, old->par);\n'
      '        fit_view(a);',
-     '        rv_view_init(&a->view, vw, vh);\n'
-     '        if (par > 0.0) rv_view_set_par(&a->view, par);'),
+     '        rv_view_init(&a->view, old->w, old->h);\n'
+     '        if (old->par > 0.0) rv_view_set_par(&a->view, old->par);'),
 
     ('the pixel aspect forgotten, so the fit is for a square pixel',
-     '        if (par > 0.0) rv_view_set_par(&a->view, par);\n'
+     '        if (old->par > 0.0) rv_view_set_par(&a->view, old->par);\n'
      '        fit_view(a);',
      '        fit_view(a);'),
 ]

@@ -1,4 +1,6 @@
-"""readmecheck.py -- the README still describes the program it ships with.
+"""readmecheck.py -- the README and docs/GUIDE.md still describe the program.
+
+They were one file until December 2026, and "the README" below means both.
 
 The manual is checked from six directions.  The README was checked from one:
 examplecheck.py runs the command lines it prints.  Everything else in it --
@@ -184,8 +186,12 @@ def main(argv):
         return 2
 
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    readme = open(os.path.join(root, "README.md"),
-                  encoding="utf-8", errors="replace").read()
+    # Two files, read as one.  The lists live in the guide and the README is
+    # the front page, so "named somewhere a reader is sent" is the question,
+    # and a wrong name in either is wrong.
+    readme = "\n".join(open(os.path.join(root, f), encoding="utf-8",
+                            errors="replace").read()
+                       for f in ("README.md", os.path.join("docs", "GUIDE.md")))
 
     cmds = spellings(run(rv, "--help", "commands"))
     opts_text = run(rv, "--help", "options")

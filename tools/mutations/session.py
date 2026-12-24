@@ -85,10 +85,10 @@ MUTATIONS = [
      '''    snprintf(a->session_path, sizeof a->session_path, "%s", path);
     rv_buf_free(&a->session_base);
     a->session_base = text;              /* written and baseline are one */
-    return 0;''',
+    note_view(a);''',
      '''    snprintf(a->session_path, sizeof a->session_path, "%s", path);
     rv_buf_free(&text);
-    return 0;'''),
+    note_view(a);'''),
 
     ('everything is always clean',
      '''    differ = now.len != a->session_base.len ||

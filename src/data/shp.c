@@ -15,6 +15,7 @@
  * which is not a mistake in this reader.  It is in the specification.
  */
 #include "data/shp.h"
+#include "data/raster.h"
 
 #include "geo/proj.h"
 
@@ -90,6 +91,22 @@ int rv_shp_looks_like(const uint8_t *m, size_t n)
     return n >= 32 && be32(m) == SHP_MAGIC && le32(m + 28) == 1000;
 }
 
+/* survey.shp -> survey.dbf.  Returns where the extension starts, or 0 when
+   the name has none to replace. */
+static size_t name_beside(const char *path, const char *ext,
+                          char *name, size_t namesz)
+{
+    size_t i, dot = 0;
+
+    snprintf(name, namesz, "%s", path);
+    for (i = 0; name[i]; i++)
+        if (name[i] == '.') dot = i;
+        else if (name[i] == '/' || name[i] == '\\') dot = 0;
+    if (!dot || dot + 5 >= namesz) return 0;
+    memcpy(name + dot, ext, 5);
+    return dot;
+}
+
 /* Reads a whole companion file, or returns NULL.  The .dbf and .prj are
    small next to the geometry -- a table of a few numbers per shape -- and
    reading them whole is what makes the parsing straight-line. */
@@ -99,15 +116,9 @@ static uint8_t *slurp_beside(const char *path, const char *ext, int64_t *len)
     rv_file *f;
     uint8_t *buf;
     int64_t  size;
-    size_t   i, dot = 0;
+    size_t   i, dot = name_beside(path, ext, name, sizeof name);
 
-    snprintf(name, sizeof name, "%s", path);
-    for (i = 0; name[i]; i++)
-        if (name[i] == '.') dot = i;
-        else if (name[i] == '/' || name[i] == '\\') dot = 0;
-    if (!dot || dot + 5 >= sizeof name) return NULL;
-    memcpy(name + dot, ext, 5);
-
+    if (!dot) return NULL;
     f = rv_file_open_read(name);
     if (!f) {
         /* Shapefiles come off systems that do not agree about case, and a
@@ -501,7 +512,16 @@ rv_raster *rv_shp_open(const char *path, char *err, int errsz)
 
     free(d.raw);
     free(buf);
-    return rv_vector_as_raster(v, path, err, errsz);
+    {
+        rv_raster *r = rv_vector_as_raster(v, path, err, errsz);
+        char       name[1024];
+
+        if (r && name_beside(path, ".dbf", name, sizeof name))
+            rv_raster_beside(r, name);
+        if (r && name_beside(path, ".prj", name, sizeof name))
+            rv_raster_beside(r, name);
+        return r;
+    }
 
 fail:
     rv_vector_free(v);

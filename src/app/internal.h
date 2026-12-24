@@ -331,4 +331,12 @@ int  open_datasets(rv_app *a, const rv_app_config *cfg, char *err, int errsz);
 void init_slot(rv_app *a, int i);
 void stamp_slot(rv_app *a, int i);
 
+/* The live buffer rebuilt from its session file, in place.  Returns 0, or -1
+   with a reason and everything as it was.  `lost` is set when there was work
+   here the file did not have. */
+int  rv_buffer_replay(rv_app *a, int *lost, char *err, int errsz);
+
+/* Remembers the session file as it is now.  Called once it has been read. */
+void rv_session_stamp(rv_app *a);
+
 #endif /* RV_APP_INTERNAL_H */

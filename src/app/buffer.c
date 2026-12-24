@@ -24,6 +24,7 @@
 #include "app/app.h"
 #include "app/internal.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -84,6 +85,7 @@ static void park(rv_app *a)
     rv_buf_free(&b->session_base);
     b->session_base = a->session_base;
     memset(&a->session_base, 0, sizeof a->session_base);
+    b->follow = a->follow;
     b->equal_pending = a->equal_pending;
     memcpy(b->crs, a->crs, sizeof b->crs);
 
@@ -137,6 +139,7 @@ static void reset_workspace(rv_app *a)
     a->n_undo = a->n_redo = 0;
     a->session_path[0] = 0;
     rv_buf_free(&a->session_base);
+    memset(&a->follow, 0, sizeof a->follow);
     a->equal_pending = 0;
     a->crs[0] = 0;
     /* A new buffer starts as rv starts.  Without this the live colormap
@@ -211,6 +214,7 @@ static void unpark(rv_app *a, int to)
     rv_buf_free(&a->session_base);
     a->session_base = b->session_base;
     memset(&b->session_base, 0, sizeof b->session_base);
+    a->follow = b->follow;
     a->equal_pending = b->equal_pending;
     memcpy(a->crs, b->crs, sizeof a->crs);
 
@@ -319,19 +323,18 @@ static void discard_live(rv_app *a)
     reset_workspace(a);
 }
 
-int rv_buffer_open(rv_app *a, const char *path, char *err, int errsz)
+/* Reads `path` into `cfg`: a session's datasets and commands, or the one
+   dataset it names.  Returns 1 for a session, 0 for a dataset, -1 with a
+   reason.  `cfg` points into `text`, which must outlive it. */
+static int read_named(const char *path, rv_app_config *cfg,
+                      char *text, int textsz, char *err, int errsz)
 {
-    static char   text[64 * 1024];
-    rv_app_config cfg;
-    rv_file      *f;
-    char          probe[24] = {0};
-    int           is_session, slot, i, from = a->curbuf;
-    int64_t       size = 0;
-    /* The window the old buffer was looking through.  reset_workspace
-       memsets the view, and nothing else here puts one back -- see below. */
-    int           vw = a->view.w, vh = a->view.h;
-    double        par = a->view.par;
+    rv_file *f;
+    char     probe[24] = {0};
+    int      is_session;
+    int64_t  size = 0;
 
+    memset(cfg, 0, sizeof *cfg);
     f = rv_file_open_read(path);
     if (!f) {
         char why[160];
@@ -343,7 +346,7 @@ int rv_buffer_open(rv_app *a, const char *path, char *err, int errsz)
     is_session = rv_session_looks_like(probe, sizeof probe);
     if (is_session) {
         size = rv_file_size(f);
-        if (size <= 0 || size >= (int64_t)sizeof text ||
+        if (size <= 0 || size >= (int64_t)textsz ||
             rv_file_pread(f, text, (size_t)size, 0) != 0) {
             rv_file_close(f);
             snprintf(err, (size_t)errsz, "cannot read the session %s", path);
@@ -353,45 +356,24 @@ int rv_buffer_open(rv_app *a, const char *path, char *err, int errsz)
     }
     rv_file_close(f);
 
-    memset(&cfg, 0, sizeof cfg);
-    if (is_session) {
-        /* Already open in some buffer?  Then this is a switch, the way
-           vim's :e of a visible file is, and nothing is loaded twice. */
-        for (i = 0; i < a->nbufs; i++) {
-            const char *have = i == a->curbuf ? a->session_path
-                                              : a->bufs[i].session_path;
-            if (a->bufs[i].used && strcmp(have, path) == 0)
-                return rv_buffer_switch(a, i);
-        }
-        if (rv_session_parse(text, &cfg, err, errsz) != 0) return -1;
-        cfg.session_path = path;
-    } else {
-        cfg.paths[cfg.npaths++] = path;
+    if (!is_session) {
+        cfg->paths[cfg->npaths++] = path;
+        return 0;
     }
+    cfg->session_path = path;
+    return rv_session_parse(text, cfg, err, errsz) != 0 ? -1 : 1;
+}
 
-    /* A free slot, not a high-water mark.
-     *
-       nbufs is the highest slot ever used plus one, and :bd only trims it
-       when the buffer closed was the last one -- so closing the third of
-       eight left seven open, a hole at slot 3, and nbufs still 8.  Asking
-       nbufs refused the next :e with "8 buffers are open, which is the
-       limit" when seven were, and the slot the message told you to make by
-       closing one was already there.  Counting what is used answers both
-       halves: whether there is room, and how many are really open.
+/* Builds a workspace from `cfg` where the live one was, which the caller has
+   parked in slot `from`.  On failure that one is live again. */
+static int build(rv_app *a, const rv_app_config *cfg, int from,
+                 char *err, int errsz)
+{
+    /* The window the old buffer was looking through.  reset_workspace
+       memsets the view, and nothing else here puts one back -- see below. */
+    const rv_view *old = &a->bufs[from].view;
+    int            i;
 
-       Asked here rather than on the way in, so the two answers that cost
-       no slot come first: a path that does not open says so, and a session
-       already in a buffer switches to it.  Neither needs room. */
-    for (slot = 0; slot < RV_MAX_BUFFERS && a->bufs[slot].used; slot++) {}
-    if (slot >= RV_MAX_BUFFERS) {
-        int open = 0;
-        for (i = 0; i < RV_MAX_BUFFERS; i++) if (a->bufs[i].used) open++;
-        snprintf(err, (size_t)errsz, "%d buffers are open, which is the "
-                 "limit  (:ls lists, :bd closes one)", open);
-        return -1;
-    }
-
-    park(a);
     reset_workspace(a);
     a->undo = rv_xcalloc(RV_NUNDO, sizeof *a->undo);
     a->redo = rv_xcalloc(RV_NUNDO, sizeof *a->redo);
@@ -399,7 +381,7 @@ int rv_buffer_open(rv_app *a, const char *path, char *err, int errsz)
     /* open_datasets admits each dataset's CRS into the fresh buffer, so a
        session whose files disagree with each other fails here with the
        same words the command line uses. */
-    if (open_datasets(a, &cfg, err, errsz) != 0) goto fail;
+    if (open_datasets(a, cfg, err, errsz) != 0) goto fail;
     for (i = 0; i < a->nds; i++) {
         init_slot(a, i);
         stamp_slot(a, i);
@@ -425,32 +407,32 @@ int rv_buffer_open(rv_app *a, const char *path, char *err, int errsz)
        ask, and unchanged in a session, where every buffer shares one
        window.  The aspect goes with it: fit depends on the shape of a
        screen pixel, and a text backend's is nothing like square. */
-    if (vw > 0 && vh > 0) {
-        rv_view_init(&a->view, vw, vh);
-        if (par > 0.0) rv_view_set_par(&a->view, par);
+    if (old->w > 0 && old->h > 0) {
+        rv_view_init(&a->view, old->w, old->h);
+        if (old->par > 0.0) rv_view_set_par(&a->view, old->par);
         fit_view(a);
     }
 
+    /* Before the lines and not after: one of them may put a selection up,
+       and clearing afterward took away what the file had just asked for --
+       and left :q offering to save the difference. */
+    reset_transients(a);
     a->buf_busy = 1;
-    for (i = 0; i < cfg.nsession_cmds; i++)
-        if (rv_app_command(a, cfg.session_cmds[i]) != 0) {
+    for (i = 0; i < cfg->nsession_cmds; i++)
+        if (rv_app_command(a, cfg->session_cmds[i]) != 0) {
             snprintf(err, (size_t)errsz, "session line \"%.60s\": %s",
-                     cfg.session_cmds[i],
+                     cfg->session_cmds[i],
                      a->status[0] ? a->status : "not understood");
             a->buf_busy = 0;
             goto fail;
         }
     a->buf_busy = 0;
-    if (cfg.session_path)
+    if (cfg->session_path)
         snprintf(a->session_path, sizeof a->session_path, "%s",
-                 cfg.session_path);
+                 cfg->session_path);
     rv_session_baseline(a);
-
-    a->bufs[slot].used = 1;
-    if (slot >= a->nbufs) a->nbufs = slot + 1;
-    a->altbuf = from;
-    a->curbuf = slot;
-    reset_transients(a);
+    rv_session_stamp(a);
+    a->undo_skip = 1;                 /* arriving is not a change to undo */
     a->dirty = 1;
     return 0;
 
@@ -458,6 +440,142 @@ fail:
     discard_live(a);
     unpark(a, from);
     return -1;
+}
+
+int rv_buffer_open(rv_app *a, const char *path, char *err, int errsz)
+{
+    static char   text[64 * 1024];
+    rv_app_config cfg;
+    int           is_session, slot, i, from = a->curbuf;
+
+    is_session = read_named(path, &cfg, text, (int)sizeof text, err, errsz);
+    if (is_session < 0) return -1;
+    if (is_session) {
+        /* Already open in some buffer?  Then this is a switch, the way
+           vim's :e of a visible file is, and nothing is loaded twice. */
+        for (i = 0; i < a->nbufs; i++) {
+            const char *have = i == a->curbuf ? a->session_path
+                                              : a->bufs[i].session_path;
+            if (a->bufs[i].used && strcmp(have, path) == 0)
+                return rv_buffer_switch(a, i);
+        }
+    }
+
+    /* A free slot, not a high-water mark.
+     *
+       nbufs is the highest slot ever used plus one, and :bd only trims it
+       when the buffer closed was the last one -- so closing the third of
+       eight left seven open, a hole at slot 3, and nbufs still 8.  Asking
+       nbufs refused the next :e with "8 buffers are open, which is the
+       limit" when seven were, and the slot the message told you to make by
+       closing one was already there.  Counting what is used answers both
+       halves: whether there is room, and how many are really open.
+
+       Asked here rather than on the way in, so the two answers that cost
+       no slot come first: a path that does not open says so, and a session
+       already in a buffer switches to it.  Neither needs room. */
+    for (slot = 0; slot < RV_MAX_BUFFERS && a->bufs[slot].used; slot++) {}
+    if (slot >= RV_MAX_BUFFERS) {
+        int open = 0;
+        for (i = 0; i < RV_MAX_BUFFERS; i++) if (a->bufs[i].used) open++;
+        snprintf(err, (size_t)errsz, "%d buffers are open, which is the "
+                 "limit  (:ls lists, :bd closes one)", open);
+        return -1;
+    }
+
+    park(a);
+    if (build(a, &cfg, from, err, errsz) != 0) return -1;
+
+    a->bufs[slot].used = 1;
+    if (slot >= a->nbufs) a->nbufs = slot + 1;
+    a->altbuf = from;
+    a->curbuf = slot;
+    return 0;
+}
+
+/* Whether anything here but the position differs from the session file.  The
+   position is put where the file has it for the length of the question. */
+static int more_than_moved(rv_app *a)
+{
+    rv_view keep = a->view;
+    int     yes;
+
+    if (a->follow.fit) {
+        fit_view(a);
+    } else {
+        a->view.cx = a->follow.view.cx;
+        a->view.cy = a->follow.view.cy;
+        a->view.scale = a->follow.view.scale;
+    }
+    yes = rv_session_dirty(a);
+    a->view = keep;
+    return yes;
+}
+
+static int same_place(const rv_view *a, const rv_view *b)
+{
+    /* The rounding of a trip through the text, which is far below a sample,
+       and not a tolerance anybody could mean something by. */
+    return fabs(a->cx - b->cx) < 1e-6 && fabs(a->cy - b->cy) < 1e-6 &&
+           fabs(a->scale - b->scale) <= 1e-9 * fabs(b->scale);
+}
+
+/* Everything is opened again rather than compared with what is open.  A
+ * session is a list of commands and not a description, so what changed
+ * between two of them is only knowable by running both; replaying is the one
+ * reading of the file that cannot disagree with `rv FILE`.  The cost is the
+ * readers', and is what opening the session cost.
+ *
+ * The old workspace is parked in its own slot meanwhile, so a line that will
+ * not run puts back exactly what was on screen. */
+int rv_buffer_replay(rv_app *a, int *lost, char *err, int errsz)
+{
+    static char   text[64 * 1024];
+    char          path[1024];
+    rv_app_config cfg;
+    rv_buffer    *b = &a->bufs[a->curbuf];
+    rv_view       mine, asked;
+    int           i, rc, was_fit, asked_fit, is_fit;
+
+    memcpy(path, a->session_path, sizeof path);
+    rc = read_named(path, &cfg, text, (int)sizeof text, err, errsz);
+    if (rc == 0)
+        snprintf(err, (size_t)errsz, "%s is no longer a session", path);
+    if (rc != 1) return -1;
+
+    *lost     = more_than_moved(a);
+    mine      = a->view;
+    was_fit   = rv_view_is_fit(&mine, a->raster->width, a->raster->height);
+    asked     = a->follow.view;
+    asked_fit = a->follow.fit;
+
+    park(a);
+    if (build(a, &cfg, a->curbuf, err, errsz) != 0) return -1;
+
+    /* Somewhere the file did not ask to leave.  Compared on the ground, by
+       carrying both old views into the new first raster, so that a layer put
+       in front of the others does not count as having moved. */
+    relink(&mine, b->ds[b->cur].raster, a->raster);
+    relink(&asked, b->ds[b->cur].raster, a->raster);
+    is_fit = a->follow.fit;
+    if (!was_fit && (asked_fit ? is_fit : same_place(&asked, &a->view)) &&
+        mine.cx >= 0.0 && mine.cx <= (double)a->raster->width &&
+        mine.cy >= 0.0 && mine.cy <= (double)a->raster->height) {
+        a->view.cx = mine.cx;
+        a->view.cy = mine.cy;
+        a->view.scale = mine.scale;
+        rv_view_clamp_scale(&a->view, a->raster->width, a->raster->height);
+        rv_view_clamp(&a->view, a->raster->width, a->raster->height);
+    }
+
+    for (i = 0; i < b->nds; i++) rv_raster_close(b->ds[i].raster);
+    free(b->undo);
+    free(b->redo);
+    rv_buf_free(&b->session_base);
+    b->nds = 0;
+    b->undo = b->redo = NULL;
+    a->dirty = 1;
+    return 0;
 }
 
 int rv_buffer_close(rv_app *a)

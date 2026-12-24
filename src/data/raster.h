@@ -45,6 +45,9 @@ typedef struct {
     const char *(*band_name)(const rv_raster *r, int band);
 } rv_raster_ops;
 
+/* The most companion files any format here has. */
+#define RV_NBESIDE 2
+
 struct rv_raster {
     int64_t width, height;                   /* level 0 dimensions          */
     int     nlevels;
@@ -84,6 +87,13 @@ struct rv_raster {
        else and the picture on screen is of the old bytes.  The name above is
        the basename and cannot find the file a second time. */
     char            path[1024];
+    /* And the other files it was read from, or would have been: an ERS
+       header's data, a shapefile's .dbf and .prj, a Geosoft grid's .gi and
+       .xml.  Named by the reader, because only the reader knows, and named
+       even when absent -- a .prj that arrives later changes the dataset as
+       surely as one that is rewritten. */
+    char            beside[RV_NBESIDE][1024];
+    int             nbeside;
     /* How the file stores what it stores, in the reader's own words: block
        geometry, compression, container.  Shown by :info, because the answer
        to "why is this slow" is usually in here. */
@@ -126,6 +136,15 @@ int64_t rv_raster_tile_count(const rv_raster *r, int level);
 
 int  rv_raster_read_tile(rv_raster *r, int level, int64_t tx, int64_t ty, float *dst);
 void rv_raster_close(rv_raster *r);
+
+/* Records a companion file, for rv_raster_stamp to look at. */
+void rv_raster_beside(rv_raster *r, const char *path);
+
+/* rv_file_stamp for everything the dataset is made of, folded into one pair:
+   it moves when any of the files does.  Returns -1 when the file that was
+   opened is gone; a companion that is gone moves the stamp instead, since
+   the dataset may still open without it. */
+int rv_raster_stamp(const rv_raster *r, uint64_t *size, uint64_t *mtime);
 
 /* Chooses the band subsequent reads return.  Returns 0 on success, -1 if the
    index is out of range or the format has only one band.  The caller is

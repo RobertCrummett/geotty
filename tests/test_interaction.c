@@ -18901,6 +18901,316 @@ static void test_file_changes_under_the_viewer(void)
     write_ramp(TMPFILE, 256, 256);       /* what the other tests expect */
 }
 
+/* Two polls: one sees the stamp move, the next sees it stop. */
+static void poll_twice(rv_app *a)
+{
+    rv_app_check_files(a);
+    rv_app_check_files(a);
+}
+
+static void put_text(const char *path, const char *text)
+{
+    FILE *f = fopen(path, "wb");
+
+    CHECK(f != NULL);
+    if (!f) return;
+    fputs(text, f);
+    fclose(f);
+}
+
+/* A dataset that is more than one file.
+ *
+ * An ERS raster is a header that never changes and a data file that does, so
+ * watching the path that was opened watched the one half nobody rewrites:
+ * the samples were replaced on disk and the picture stayed as it was, for
+ * ever, with nothing said.  The .dbf and .prj of a shapefile and the .gi and
+ * .xml of a Geosoft grid are the same shape. */
+static void test_the_file_beside_it_changes(void)
+{
+    static const char HDR[] =
+        "DatasetHeader Begin\n"
+        "\tByteOrder\t= LSBFirst\n"
+        "\tRasterInfo Begin\n"
+        "\t\tCellType\t= IEEE4ByteReal\n"
+        "\t\tNrOfLines\t= 8\n"
+        "\t\tNrOfCellsPerLine\t= 8\n"
+        "\t\tNrOfBands\t= 1\n"
+        "\tRasterInfo End\n"
+        "DatasetHeader End\n";
+    rv_app        a;
+    rv_app_config cfg;
+    char          err[256] = {0};
+    float         cell[72];
+    const float  *t;
+    int           i, k;
+
+    rv_test_group("the half of a dataset nobody named, rewritten");
+
+    put_text("rv_test_beside.ers", HDR);
+    for (i = 0; i < 72; i++) cell[i] = 5.0f;
+    {
+        FILE *f = fopen("rv_test_beside", "wb");
+        CHECK(f != NULL);
+        if (!f) return;
+        fwrite(cell, sizeof cell[0], 64, f);
+        fclose(f);
+    }
+    memset(&cfg, 0, sizeof cfg);
+    cfg.path = "rv_test_beside.ers";
+    cfg.gfx_name = "ansi";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+        printf("  open failed: %s\n", err);
+        CHECK(0);
+        return;
+    }
+    t = rv_cache_get(a.cache, 0, 0, 0);
+    CHECK(t != NULL && t[0] == 5.0f);
+
+    /* Nothing changed, nothing said: the pair is not reloaded for being a
+       pair. */
+    a.status[0] = 0;
+    poll_twice(&a);
+    CHECK(a.status[0] == 0);
+
+    /* The samples only.  A row longer as well, so that the size moves and
+       the answer cannot turn on the resolution of a timestamp. */
+    for (i = 0; i < 72; i++) cell[i] = 9.0f;
+    {
+        FILE *f = fopen("rv_test_beside", "wb");
+        CHECK(f != NULL);
+        if (f) { fwrite(cell, sizeof cell[0], 72, f); fclose(f); }
+    }
+    poll_twice(&a);
+    CHECK(strstr(a.status, "reloaded") != NULL);
+    t = rv_cache_get(a.cache, 0, 0, 0);
+    CHECK(t != NULL && t[0] == 9.0f);
+
+    /* The data gone and the header still there: said, and the picture that
+       was read is kept, exactly as for the file itself. */
+    rv_file_remove("rv_test_beside");
+    for (k = 0; k < 2; k++) {
+        a.status[0] = 0;
+        poll_twice(&a);
+        if (k == 0) CHECK(strstr(a.status, "will not open") != NULL);
+        else        CHECK(a.status[0] == 0);       /* once */
+    }
+    CHECK(a.raster != NULL && a.raster->width == 8);
+
+    rv_app_close(&a);
+    remove("rv_test_beside.ers");
+}
+
+/* What :swapxy decided is not in the file, so a file written again cannot
+   bring it back -- and the survey used to fall over on its side the moment
+   somebody saved the table they were editing. */
+static void test_a_swapped_survey_is_edited(void)
+{
+    static char   body[80000];
+    rv_app        a;
+    rv_app_config cfg;
+    char          err[256] = {0};
+    double        want_x = 0.0, want_y = 0.0;
+    int           round, k;
+
+    rv_test_group("a swapped survey, edited while it is open");
+
+    for (round = 0; round < 2; round++) {
+        char *q = body;
+
+        for (k = 0; k < 900 + round * 30; k++)
+            q += snprintf(q, sizeof body - (size_t)(q - body),
+                          "%.5f %.5f %.2f\n",
+                          -34.996 + ((k % 900) / 30) * 0.58,
+                          11.9083 + (k % 30) * 0.69,
+                          978131.0 + (k % 97) * 16.0);
+        put_text(TMPVEC, body);
+        if (round == 0) {
+            memset(&cfg, 0, sizeof cfg);
+            cfg.path = TMPVEC;
+            cfg.gfx_name = "ansi";
+            cfg.cache_bytes = 1u << 20;
+            cfg.cols = 80;
+            cfg.rows = 25;
+            cfg.workers = -1;
+            if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+                CHECK(0); remove(TMPVEC); return;
+            }
+            CHECK(rv_app_command(&a, "swapxy") == 0);
+            want_x = a.raster->gt.a[0];
+            want_y = a.raster->gt.a[3];
+        }
+    }
+    poll_twice(&a);
+    CHECK(strstr(a.status, "reloaded") != NULL);
+    CHECK(rv_raster_vector(a.raster) != NULL);
+    if (rv_raster_vector(a.raster)) {
+        CHECK(rv_raster_vector(a.raster)->npts == 930);   /* the new file */
+        CHECK(rv_raster_vector(a.raster)->swapped == 1);
+    }
+    CHECK(a.raster->gt.a[0] == want_x);
+    CHECK(a.raster->gt.a[3] == want_y);
+    rv_app_close(&a);
+    remove(TMPVEC);
+}
+
+/* A session followed while it is open.
+ *
+ * The file is a list of commands, so an editor in another window is already
+ * a way to arrange layers -- all that was missing was for the viewer to
+ * notice.  Six things have to hold: an added layer arrives, the place being
+ * looked at stays, a place the file names is gone to, a line that is wrong
+ * costs nothing on screen, rv's own :w is not mistaken for somebody else's,
+ * and work the file did not have is not thrown away in silence. */
+static void test_a_session_is_followed(void)
+{
+    static char   text[8192];
+    rv_app        a;
+    rv_app_config cfg;
+    char          err[256] = {0};
+    double        cx, cy, scale;
+    FILE         *f;
+    size_t        n;
+
+    rv_test_group("a session edited in another window");
+
+    write_ramp(TMPFILE, 256, 256);
+    write_ramp(TMPFILE2, 256, 256);
+    snprintf(text, sizeof text, "# rv session\nopen %s\ncmap gray\nfit\n",
+             TMPFILE);
+    put_text(SESSFILE, text);
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.gfx_name = "ansi";
+    cfg.cache_bytes = 1u << 20;
+    cfg.cols = 80;
+    cfg.rows = 25;
+    cfg.workers = -1;
+    CHECK(rv_session_parse(text, &cfg, err, sizeof err) == 0);
+    cfg.session_path = SESSFILE;
+    if (rv_app_open(&a, &cfg, err, sizeof err) != 0) {
+        printf("  open failed: %s\n", err);
+        CHECK(0);
+        return;
+    }
+    a.status[0] = 0;
+    poll_twice(&a);
+    CHECK(a.status[0] == 0);
+    CHECK(a.nds == 1);
+
+    /* Look somewhere, then add a layer from the other window. */
+    CHECK(rv_app_command(&a, "zoom 0.5") == 0);
+    CHECK(rv_app_command(&a, "pan left 5") == 0);
+    cx = a.view.cx; cy = a.view.cy; scale = a.view.scale;
+    CHECK(cx != 128.0);
+    snprintf(text, sizeof text,
+             "# rv session\nopen %s\nopen %s\ncmap magma\nlayers on\nfit\n",
+             TMPFILE, TMPFILE2);
+    put_text(SESSFILE, text);
+    poll_twice(&a);
+    if (a.nds != 2) printf("  after an added layer: \"%s\"\n", a.status);
+    CHECK(a.nds == 2);
+    CHECK(a.stack == 1);
+    CHECK(strcmp(a.cmap->name, "magma") == 0);
+    CHECK(fabs(a.view.cx - cx) < 1e-6 && fabs(a.view.cy - cy) < 1e-6);
+    CHECK(fabs(a.view.scale - scale) < 1e-9);
+    CHECK(strstr(a.status, "changed on disk") != NULL);
+    /* Only the view had moved, and that was kept, so nothing was lost and
+       nothing is said to have been. */
+    CHECK(strstr(a.status, "unwritten") == NULL);
+    CHECK(a.nbufs == 1);                      /* the same buffer, not a new */
+
+    /* The place is the file's when the file is what changed it. */
+    snprintf(text, sizeof text,
+             "# rv session\nopen %s\nopen %s\ncmap magma\nlayers on\n"
+             "zoom 0.25\nfull\n", TMPFILE, TMPFILE2);
+    put_text(SESSFILE, text);
+    poll_twice(&a);
+    CHECK(fabs(a.view.scale - 0.25) < 1e-9);
+
+    /* A line nobody can run.  Everything on screen stays, the line is
+       named, and it is said once. */
+    snprintf(text, sizeof text,
+             "# rv session\nopen %s\ncmap nosuchmap\n", TMPFILE);
+    put_text(SESSFILE, text);
+    poll_twice(&a);
+    CHECK(a.nds == 2);
+    CHECK(strcmp(a.cmap->name, "magma") == 0);
+    if (!strstr(a.status, "nosuchmap"))
+        printf("  a broken line said: \"%s\"\n", a.status);
+    CHECK(strstr(a.status, "nosuchmap") != NULL);
+    a.status[0] = 0;
+    poll_twice(&a);
+    CHECK(a.status[0] == 0);
+
+    /* Its own write is not news. */
+    CHECK(rv_app_command(&a, "cmap viridis") == 0);
+    CHECK(rv_app_command(&a, "w") == 0);
+    a.status[0] = 0;
+    poll_twice(&a);
+    CHECK(a.status[0] == 0);
+    CHECK(strcmp(a.cmap->name, "viridis") == 0);
+
+    /* Work here that the file never had goes, because the file is what was
+       just asked for -- but not in silence. */
+    f = fopen(SESSFILE, "rb");
+    CHECK(f != NULL);
+    n = f ? fread(text, 1, sizeof text - 32, f) : 0;
+    if (f) fclose(f);
+    text[n] = 0;
+    CHECK(rv_app_command(&a, "cmap turbo") == 0);
+    strcat(text, "hist on\n");
+    put_text(SESSFILE, text);
+    poll_twice(&a);
+    CHECK(a.hist == 1);
+    CHECK(strcmp(a.cmap->name, "viridis") == 0);
+    CHECK(strstr(a.status, "unwritten") != NULL);
+
+    /* A box the file draws is up when the replay is done, and is not taken
+       for a change somebody made here. */
+    strcat(text, "region 100200 199800 100600 199400\n");
+    put_text(SESSFILE, text);
+    poll_twice(&a);
+    if (a.mode != RV_MODE_REGION)
+        printf("  a box in the file: \"%s\"\n", a.status);
+    CHECK(a.mode == RV_MODE_REGION);
+    CHECK(!rv_session_dirty(&a));
+
+    /* A layer being typed at the prompt when the file lands: the line is
+       not taken away, and the file is picked up once it is finished with. */
+    keys(&a, ":cma");
+    strcat(text, "border off\n");
+    put_text(SESSFILE, text);
+    poll_twice(&a);
+    CHECK(a.border == 1);
+    keys(&a, "\x1b");
+    rv_app_idle(&a);
+    poll_twice(&a);
+    CHECK(a.border == 0);
+
+    /* Edited while its buffer was not the one on screen: nothing happens to
+       the buffer that is, and the change is there on the way back. */
+    CHECK(rv_app_command(&a, "edit " TMPFILE2) == 0);
+    strcat(text, "border on\n");
+    put_text(SESSFILE, text);
+    a.status[0] = 0;
+    poll_twice(&a);
+    CHECK(a.nds == 1);
+    CHECK(a.status[0] == 0);
+    CHECK(rv_app_command(&a, "buffer 1") == 0);
+    CHECK(a.border == 0);
+    poll_twice(&a);
+    CHECK(a.border == 1);
+    CHECK(a.nds == 2);
+
+    rv_app_close(&a);
+    remove(SESSFILE);
+    remove(TMPFILE2);
+}
+
 /* A switch with no argument turns it on, and says so again if repeated.
  *
  * Nine commands share one reading of `on`, `off` and nothing at all.  The
@@ -20672,6 +20982,9 @@ void rv_tests_interaction(void)
     write_ramp(TMPFILE, 256, 256);
 
     test_file_changes_under_the_viewer();
+    test_the_file_beside_it_changes();
+    test_a_swapped_survey_is_edited();
+    test_a_session_is_followed();
     test_bare_switches_turn_on();
     test_bands_are_named();
     test_command_history();

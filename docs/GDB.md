@@ -2,8 +2,8 @@
 
 Oasis montaj's database format is undocumented and none of what follows came
 from Geosoft. It was worked out by comparing files whose contents were known
-against the bytes on disk — the reverse-engineering in `resources/pygdb`, an
-unaffiliated project that generated controlled fixtures through Geosoft's own
+against the bytes on disk — the reverse-engineering in
+[pygdb](https://github.com/jcapriot/pygdb), an unaffiliated project that generated controlled fixtures through Geosoft's own
 Python API and diffed them. `src/data/gdb.c` is a reimplementation of the read
 half of that work in C.
 
@@ -257,7 +257,7 @@ and only up to a size that is 16 MB.
 ## How it is tested
 
 `tests/test_gdb.c` builds databases byte by byte rather than using
-`resources/pygdb`'s fixtures. That clone is somebody else's work that happens
+pygdb's fixtures. That clone is somebody else's work that happens
 to be on this machine; a suite that only passes where it has been cloned is a
 suite that does not run.
 

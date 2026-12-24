@@ -3939,7 +3939,7 @@ the same file under a name this side of the boundary cannot spell. It now says
 so, and hands back a path that can be pasted:
 
     rv: cannot open /mnt/c/.../survey.rvr: that is a WSL path and this is a
-    Windows program -- try C:/Users/you/Documents/rv/data/survey.rvr
+    Windows program -- try C:/Users/you/rv/data/survey.rvr
 
 Forward slashes and all, because Windows opens those perfectly well -- checked
 before writing the message, since telling the reader to convert them would

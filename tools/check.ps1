@@ -366,7 +366,7 @@ Step "every --print value is in all three lists" {
             '--print %s: try([^"]|"\s*\n\s*")*')).Value
         "the manual"       = ([regex]::Match((Get-Content -Raw src\app\help.c),
             '--print WHAT(.|\n)*?repeatable')).Value
-        "the README"       = ([regex]::Match((Get-Content -Raw README.md),
+        "the guide"        = ([regex]::Match((Get-Content -Raw docs\GUIDE.md),
             '--print WHAT(.|\n)*?repeatable')).Value
     }
 
@@ -457,7 +457,7 @@ Step "what rv writes is what the manual says it writes" {
         }
     }
     foreach ($stale in @('Three things are written', 'writes a picture and a log, and')) {
-        foreach ($f in @("src\app\help.c", "README.md")) {
+        foreach ($f in @("src\app\help.c", "README.md", "docs\GUIDE.md")) {
             if ((Get-Content -Raw $f) -match [regex]::Escape($stale)) {
                 Write-Host "   $f still says: $stale" -ForegroundColor Red
                 $bad++

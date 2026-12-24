@@ -725,7 +725,7 @@ void stamp_slot(rv_app *a, int i)
     rv_dataset *d = &a->ds[i];
 
     d->loaded_size = d->loaded_time = 0;
-    rv_file_stamp(d->raster->path, &d->loaded_size, &d->loaded_time);
+    rv_raster_stamp(d->raster, &d->loaded_size, &d->loaded_time);
     d->seen_size = d->loaded_size;
     d->seen_time = d->loaded_time;
     d->gone_said = 0;
@@ -758,6 +758,10 @@ static int reload_slot(rv_app *a, int i)
         return -1;
     }
     if (band > 0 && band < fresh->nbands) rv_raster_select_band(fresh, band);
+    /* The one setting that lives in the raster and not in the slot. */
+    if (rv_raster_vector(old) && rv_raster_vector(old)->swapped &&
+        rv_raster_vector(fresh))
+        rv_vector_swap_xy(fresh);
 
     rv_cache_destroy(d->cache);
     d->cache  = rv_cache_create(fresh, a->cache_bytes, a->workers);
@@ -774,6 +778,54 @@ static int reload_slot(rv_app *a, int i)
     return 0;
 }
 
+/* The session file, when this buffer has one: an editor in another window
+ * writing it is somebody rearranging the layers, so it is run again.
+ *
+ * Not while a line is being typed here -- a replay rebuilds the workspace,
+ * and the prompt with it.  The stamp is left alone, so it happens as soon as
+ * the prompt closes.  A file that is missing says nothing: editors save by
+ * renaming, and gone for half a second is what that looks like. */
+static int check_session(rv_app *a)
+{
+    rv_follow *w = &a->follow;
+    uint64_t   sz = 0, tm = 0;
+    char       err[256] = { 0 };
+    int        lost = 0;
+
+    if (!a->session_path[0] || a->cmd_mode) return 0;
+    if (rv_file_stamp(a->session_path, &sz, &tm) != 0) return 0;
+    if (sz == w->loaded_size && tm == w->loaded_time) return 0;
+    if (sz != w->seen_size || tm != w->seen_time) {
+        w->seen_size = sz;
+        w->seen_time = tm;
+        return 0;
+    }
+    w->loaded_size = sz;           /* once per version, run or refused */
+    w->loaded_time = tm;
+    if (rv_buffer_replay(a, &lost, err, (int)sizeof err) != 0) {
+        /* The line, not the reason: the two together run past the window,
+           and the reason has just been said by the command that refused. */
+        const char *why = strstr(err, "\": ");
+
+        if (why)
+            status(a, "%.*s\" refused -- :messages says why",
+                   (int)(why - err > 40 ? 40 : why - err), err);
+        else
+            status(a, "%s", err);
+        rv_log("session: %s: %s", a->session_path, err);
+        return 0;
+    }
+    /* The version that was read, not the one there now: opening the datasets
+       may have taken seconds, and a save made meanwhile is still to come. */
+    w->loaded_size = w->seen_size = sz;
+    w->loaded_time = w->seen_time = tm;
+    rv_log("session: %s replayed", a->session_path);
+    status(a, "%s changed on disk -- replayed%s",
+           rv_path_basename(a->session_path),
+           lost ? ", over unwritten changes" : "");
+    return 1;
+}
+
 /* Whether the files on screen are still the files on disk.
  *
  * Polled rather than watched.  Watching costs a thread and a directory handle
@@ -787,13 +839,15 @@ void rv_app_check_files(rv_app *a)
 {
     int i;
 
+    if (check_session(a)) return;        /* every dataset was just opened */
+
     for (i = 0; i < a->nds; i++) {
         rv_dataset *d = &a->ds[i];
         uint64_t    sz = 0, tm = 0;
 
         if (!d->raster || !d->raster->path[0]) continue;
 
-        if (rv_file_stamp(d->raster->path, &sz, &tm) != 0) {
+        if (rv_raster_stamp(d->raster, &sz, &tm) != 0) {
             if (!d->gone_said) {
                 d->gone_said = 1;
                 status(a, "%s is gone from disk -- still showing what was "
@@ -7093,6 +7147,7 @@ int rv_app_open(rv_app *a, const rv_app_config *cfg, char *err, int errsz)
     if (cfg->session_path)
         snprintf(a->session_path, sizeof a->session_path, "%s",
                  cfg->session_path);
+    rv_session_stamp(a);
     {
         int rc = apply_options(a, cfg, err, errsz);
         if (rc != 0) { rv_app_close(a); return rc; }
@@ -7338,7 +7393,14 @@ void warn_about_the_dataset(rv_app *a)
             rv_log("overviews: %s has none, so a zoomed-out view must read "
                    "the full-resolution data.  gdaladdo -r average %s "
                    "2 4 8 16", a->raster->name, a->raster->name);
-            status(a, "no overviews -- gdaladdo -r average FILE 2 4 8 16");
+            /* gdaladdo gives a TIFF a pyramid rv reads.  A .grd or an .ers
+               has nowhere to put one, so the command would run, or refuse,
+               and change nothing here. */
+            if (strstr(a->raster->detail, "TIFF"))
+                status(a, "no overviews -- gdaladdo -r average FILE 2 4 8 16");
+            else
+                status(a, "no overviews, so a wide view reads every sample  "
+                          "(:h formats)");
         }
     }
 

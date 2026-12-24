@@ -601,6 +601,14 @@ rv_raster *rv_grd_open(const char *path, char *err, int errsz)
        unreferenced grid still pans, zooms and reads values. */
     r->crs[0] = 0;
     gi_crs(path, r->crs, sizeof r->crs);
+    {
+        char name[1024];
+
+        if (snprintf(name, sizeof name, "%s.gi", path) < (int)sizeof name)
+            rv_raster_beside(r, name);
+        if (snprintf(name, sizeof name, "%s.xml", path) < (int)sizeof name)
+            rv_raster_beside(r, name);
+    }
     /* The .gi names the system; the .xml beside it spells the system out.
        With both, a Geosoft grid places a coordinate instead of only saying
        what it would have been placed in. */

@@ -23,6 +23,8 @@
 
 # Screen captures and terminal transcripts from the manual harnesses.
 *.png
+# ...except the pictures the README shows.
+!/docs/img/*.png
 *.out
 /passthru.txt
 *.sixel

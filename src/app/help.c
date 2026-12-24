@@ -1107,9 +1107,9 @@ static const rv_help_topic TOPICS[] = {
 "\n"
 "  While you are looking at them\n"
 "\n"
-"A file is watched, not just read.  Write it again from another program and\n"
-"the picture follows within half a second, keeping the colormap, the\n"
-"contrast, the band and where you were:\n"
+"A file is watched, not just read  (:h live).  Write it again from\n"
+"another program and the picture follows within a second, keeping the\n"
+"colormap, the contrast, the band and where you were:\n"
 "\n"
 "    gdal_translate -of GTiff -co COMPRESS=DEFLATE in.tif survey.tif\n"
 "\n"
@@ -1904,6 +1904,8 @@ static const rv_help_topic TOPICS[] = {
 "A session is recognized by that first line, not by its name, like\n"
 "everything else rv opens.  Paths are written as they were opened, so a\n"
 "session written over relative paths reopens from the same directory.\n"
+"Edit it while rv has it open and rv follows  (:h live).\n"
+"\n"
 "It names its own files, so it is opened alone; its lines run before\n"
 "any --cmd, which is how to override one:\n"
 "\n"
@@ -1950,6 +1952,52 @@ static const rv_help_topic TOPICS[] = {
 "it again wherever it lands; a chosen zoom is samples per screen pixel\n"
 "and reloads exactly, though a smaller window clamps it the way it\n"
 "always does.\n"},
+
+{"live", 3, "Beside an editor: following what changes",
+"rv watches what it has open.  Change it from another window and the\n"
+"picture follows within a second, so one tab can hold rv and the next an\n"
+"editor, a script or GDAL.  rv still writes nothing to a dataset; it\n"
+"looks again when somebody else has.\n"
+"\n"
+"  A dataset\n"
+"\n"
+"Written again, it is read again.  The colormap, range, band, place and\n"
+":swapxy stay.  The files beside it count too: the data of an\n"
+".ers, the .dbf and .prj of a shapefile, the .gi and .xml of a .grd.\n"
+"\n"
+"    gdal_calc -A mag.tif --calc=\"A-52000\" --outfile=res.tif --overwrite\n"
+"\n"
+"Nothing is read until the writing has stopped, and a file that will not\n"
+"open leaves the picture as it was.\n"
+"\n"
+"  The layers\n"
+"\n"
+"A session file is a list of : commands  (:h session), so the way to\n"
+"arrange layers from outside is to edit it.  Write one with :w, or by\n"
+"hand, and open it in both places:\n"
+"\n"
+"    # rv session\n"
+"    open mag.grd\n"
+"    cmap cet-r2\n"
+"    open flight_lines.shp\n"
+"    layers on\n"
+"\n"
+"Each time you write it rv replays it.  You stay where you were looking,\n"
+"unless what changed was the place.  A line rv will not run is named on\n"
+"the status line, the reason is in :messages, and nothing on screen\n"
+"moves.\n"
+"\n"
+"A shell can do the same, one line at a time -- cmd, Git Bash or\n"
+"PowerShell 7, since Windows PowerShell 5 appends in UTF-16:\n"
+"\n"
+"    echo open gravity.grd >> day.rv\n"
+"\n"
+"The file wins.  Colors you changed here and did not :w are replaced by\n"
+"what it says, and the message tells you that happened.  Marks and :undo\n"
+"start again from the file.  While you are typing a : line it waits.\n"
+"\n"
+"Only the buffer on screen is followed.  Another catches up when you\n"
+"switch to it.\n"},
 
 {"commands", 3, "The command line",
 "`:` opens it.  Enter runs, Escape abandons, Backspace on an empty line\n"
@@ -3714,6 +3762,7 @@ static const struct { const char *typed, *means; } SYNONYM[] = {
        a curtain. */
     { "bookmark",     "mark"       },
     { "workspace",    "session"    },
+    { "refresh",      "live"       },
     { "curtain",      "swipe"      },
 
     /* Reading one sample.  Identify is the tool that does it elsewhere. */

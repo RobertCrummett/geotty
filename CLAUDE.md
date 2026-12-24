@@ -140,7 +140,9 @@ smaller" has to be earned by deletion rather than by splitting: a
 
 ## Where things stand
 
-Measured on 15 November 2026, on the `compose` branch. Older entries, each
+Measured on 15 November 2026, on the `compose` branch, except where a later
+date is given. The README became a front page on 24 December 2026 and the
+reference that was in it is `docs/GUIDE.md`. Older entries, each
 with its own numbers and its own findings, are in `docs/HISTORY.md` -- moved
 there whole and not edited, because they are a record of what was believed on
 the day and this file is the rules.
@@ -187,6 +189,13 @@ is the intended route rather than a gap: `:h shell`.
 
 ### Least proven
 
+- **Following a session file.** New on 24 December 2026. `rv day.rv` replays
+  the file when another program writes it, keeping the place unless the place
+  is what changed; a dataset's companion files (`.ers` data, `.dbf`, `.prj`,
+  `.gi`, `.xml`) are watched with it. Sixty-odd checks, eleven mutations and
+  one pair of photographs in WezTerm. Everything is opened again on each
+  replay, so a session over a large text survey or database pays its open
+  time per save; not measured.
 - **Standard input.** A day old. The readers are unchanged and a pipe is
   served to them as memory, so what is new is forty lines in `plat_win.c`.
   Checked through real `ogr2ogr` and `gdal_translate` pipes and by
@@ -404,7 +413,7 @@ ANSI/CSI output, graphics protocols, and capability detection.
 ### What actually works, measured
 
 Every Windows console program's output passes through ConPTY, which parses
-the stream and re-emits it. It forward unrecognized **OSC** and drops
+the stream and re-emits it. It forwards unrecognized **OSC** and drops
 unrecognized **DCS** and **APC**. That one asymmetry decides everything
 below.
 

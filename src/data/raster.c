@@ -315,6 +315,29 @@ static const char *looks_like(const uint8_t *m, int *advice)
    A kilobyte is read rather than eight bytes, because not every format
    announces itself in the first word: an ER Mapper header is text, and the
    line that identifies it is the first line rather than the first byte. */
+void rv_raster_beside(rv_raster *r, const char *path)
+{
+    if (r->nbeside < RV_NBESIDE)
+        snprintf(r->beside[r->nbeside++], sizeof r->beside[0], "%s", path);
+}
+
+int rv_raster_stamp(const rv_raster *r, uint64_t *size, uint64_t *mtime)
+{
+    int i;
+
+    if (rv_file_stamp(r->path, size, mtime) != 0) return -1;
+    for (i = 0; i < r->nbeside; i++) {
+        uint64_t sz = 0, tm = 0;
+
+        /* Multiplied rather than added, so that two files exchanging sizes
+           or times is a change and not a sum that comes out the same. */
+        if (rv_file_stamp(r->beside[i], &sz, &tm) != 0) sz = tm = 0;
+        *size  = *size * 1000003u + sz;
+        *mtime = *mtime * 1000003u + tm;
+    }
+    return 0;
+}
+
 rv_raster *rv_raster_open(const char *path, char *err, int errsz)
 {
     uint8_t  magic[1024];

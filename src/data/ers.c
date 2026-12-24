@@ -949,6 +949,7 @@ rv_raster *rv_ers_open(const char *path, char *err, int errsz)
     im = rv_xcalloc(1, sizeof *im);
     im->f = df;
     fill_raster(r, im, hd, &s, path);
+    rv_raster_beside(r, dpath);
     r->ops  = &ERS_OPS;
     r->impl = im;
 

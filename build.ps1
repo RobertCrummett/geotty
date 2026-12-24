@@ -191,7 +191,7 @@ if ($Standalone) {
     Copy-Item "$buildDir\rv.exe" $out -Force
     Write-Host "ok -> $out, the only thing in that directory" -ForegroundColor Green
     Write-Host ('  on PATH for this shell:  $env:PATH = "{0};$env:PATH"' -f (Resolve-Path dist)) -ForegroundColor DarkGray
-    Write-Host '  and for good:             see "Putting it on a PATH" in README.md' -ForegroundColor DarkGray
+    Write-Host '  and for good:             see "Putting it on a PATH" in docs\GUIDE.md' -ForegroundColor DarkGray
 }
 
 if ($Test) {

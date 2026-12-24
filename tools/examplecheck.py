@@ -101,19 +101,21 @@ def write_photo(path, w=64, h=48):
         f.write(out)
 
 
-write_photo("data/photo3.tif")
 for want in ("data/survey.rvr", "data/small.rvr", "data/xy.rvr",
              "data/flight.shp", "data/survey.csv"):
     if not os.path.exists(want):
         sys.exit("%s not found -- run tools\\mkdata.ps1 first" % want)
+# After the check, not before it: in a fresh clone there is no data\ to write
+# into, and the traceback hid the sentence above that says what to run.
+write_photo("data/photo3.tif")
 
 manual = subprocess.run([rv, "--help", "all"], capture_output=True, text=True)
 if manual.returncode != 0:
     sys.exit("rv --help all exited %d" % manual.returncode)
 
 sources = [("the manual", manual.stdout.splitlines())]
-if os.path.exists("README.md"):
-    with io.open("README.md", encoding="utf-8") as f:
+for page in ("README.md", "docs/GUIDE.md"):
+    with io.open(page, encoding="utf-8") as f:
         # A shell prompt is how README spells a command; strip it.
         # The indent is kept: it is what tells an example from a sentence
         # that begins with the program's name.  See check().
@@ -126,9 +128,9 @@ if os.path.exists("README.md"):
         # prose -- five of them, each with its answer printed underneath,
         # that this tool had never run.  Spelled with a named group now, so
         # there is no digit for a shell to turn into a byte.
-        sources.append(("README", [re.sub(r"^(?P<indent>\s*)\$ ",
-                                          lambda m: m.group("indent"), ln)
-                                   for ln in f.read().splitlines()]))
+        sources.append((page, [re.sub(r"^(?P<indent>\s*)\$ ",
+                                      lambda m: m.group("indent"), ln)
+                               for ln in f.read().splitlines()]))
 
 
 def without_settings(args):

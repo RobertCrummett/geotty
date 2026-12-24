@@ -364,11 +364,31 @@ void rv_session_text(rv_app *a, rv_buf *out)
     }
 }
 
+/* Where this session says to look, for a replay to compare with. */
+static void note_view(rv_app *a)
+{
+    a->follow.view = a->view;
+    a->follow.fit = rv_view_is_fit(&a->view, a->raster->width,
+                                   a->raster->height);
+}
+
+void rv_session_stamp(rv_app *a)
+{
+    rv_follow *w = &a->follow;
+
+    w->loaded_size = w->loaded_time = 0;
+    if (a->session_path[0])
+        rv_file_stamp(a->session_path, &w->loaded_size, &w->loaded_time);
+    w->seen_size = w->loaded_size;
+    w->seen_time = w->loaded_time;
+}
+
 /* Serialize now and remember it as the state :q measures change against.
    Called when a session is written or loaded, and once at startup so that
    an untouched viewer still quits without ceremony. */
 void rv_session_baseline(rv_app *a)
 {
+    note_view(a);
     rv_buf_clear(&a->session_base);
     rv_session_text(a, &a->session_base);
 }
@@ -419,6 +439,8 @@ int rv_session_write(rv_app *a, const char *path, char *err, int errsz)
     snprintf(a->session_path, sizeof a->session_path, "%s", path);
     rv_buf_free(&a->session_base);
     a->session_base = text;              /* written and baseline are one */
+    note_view(a);
+    rv_session_stamp(a);                 /* our own write is not news */
     return 0;
 }
 

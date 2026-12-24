@@ -298,6 +298,22 @@ typedef struct {
     int           shown;
 } rv_dataset;
 
+/* The session file as it was when it was last read or written, for noticing
+   that somebody else has written it since.  The stamps are the pair
+   rv_dataset keeps, for the reason given there.
+ *
+   The view is what the file asked for at that moment, so that a file edited
+   in its layers and not in its position can be told from one that says to go
+   somewhere: the first leaves you where you are looking.  `fit` apart from
+   the numbers, because a fitted scale belongs to the window and the window
+   may have been resized since. */
+typedef struct {
+    uint64_t loaded_size, loaded_time;
+    uint64_t seen_size, seen_time;
+    rv_view  view;
+    int      fit;
+} rv_follow;
+
 /* A buffer, in vim's sense: one whole workspace, parked.  A session file is
  * a buffer written down; a buffer is a session alive.
  *
@@ -338,6 +354,7 @@ typedef struct {
     int        n_undo, n_redo;
     char       session_path[1024];
     rv_buf     session_base;
+    rv_follow  follow;
     int        equal_pending;
     char       crs[64];
     /* Frozen at park time: a parked buffer cannot change, so whether it
@@ -667,8 +684,9 @@ typedef struct {
        that was written -- which is what :q measures change against.  One
        serializer answers both questions, so what the file does not carry,
        quitting does not guard.  See session.c. */
-    char   session_path[1024];
-    rv_buf session_base;
+    char      session_path[1024];
+    rv_buf    session_base;
+    rv_follow follow;
     /* :spread equal asked before any frame exists -- a session loading, a
        --cmd in an interactive start -- is honored at the first frame
        instead of quietly staying linear. */

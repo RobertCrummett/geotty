@@ -1,5 +1,11 @@
 # Roadmap
 
+> **Since:** this was the plan while the program was being built, and it is
+> kept as a record rather than kept current. Points, lines and stacked layers
+> arrived although it says they would not; the source is four times the size
+> it quotes; the Kitty backend is gone. What is open now is listed in
+> `CLAUDE.md`, and what rv does is in [`GUIDE.md`](GUIDE.md).
+
 `ARCHITECTURE.md` describes what exists. This describes what we are building
 toward, what we have learned that changed the plan, and what is next.
 
