@@ -4,13 +4,12 @@ A viewer for geospatial data that runs in a terminal. Rasters, imagery, map
 layers, flight lines and stations, with the keyboard, at full resolution, with
 real coordinates under the cursor.
 
-> **This project was developed with AI.** Nearly all of the code, tests and
-> documentation were written by Claude, Anthropic's model, working in Claude
-> Code under a person's direction. That person chose what to build and used it
-> on real surveys; they have not reviewed every line. The checks are extensive
-> and described in [`docs/TESTING.md`](docs/TESTING.md), including what they do
-> not cover. Judge it by those, and check a number that matters against
-> another program.
+> **This project was developed with AI.** The code, tests and documentation
+> were written with Claude, Anthropic's model, working in Claude Code under a
+> person's direction. Do not assume that a human has reviewed every line. The
+> checks are extensive, and [`docs/TESTING.md`](docs/TESTING.md) describes them
+> and what they do not cover. Judge it by those, and check a number that
+> matters against another program.
 
 ![A shaded magnetic survey open in geotty, in WezTerm](docs/img/magnetics.png)
 
@@ -152,7 +151,8 @@ report needs. A new feature has to argue its way in.
 
 ## License
 
-[MIT](LICENSE). The color maps carry their own license, which is CC BY 4.0.
+[MIT](LICENSE). The color maps carry their own Creative Commons BY license;
+see [`THIRD_PARTY.md`](THIRD_PARTY.md).
 
 ## Credits
 
