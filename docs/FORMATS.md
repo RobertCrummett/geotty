@@ -49,6 +49,10 @@ open.
 | `DEFN`, or text with a `.dfn` beside it that its records fit | ASEG-GDF2 (`src/data/gdf.c`) |
 | nothing: named `.hgt`                  | SRTM (`src/data/hgt.c`)     |
 | nothing: an ENVI or Esri `.hdr` beside it | ENVI or Esri             |
+| `{` and then `"`                       | GeoJSON (`src/data/geojson.c`) |
+| XML whose root is `kml`, or a zip with a `.kml` in it | KML (`src/data/kml.c`) |
+| XML whose root is `gpx`                | GPX (`src/data/gpx.c`)      |
+| a column named WKT, or a field that begins as a geometry does | WKT in a table (`src/data/wkt.c`) |
 | printable text with enough digits in it | text (`src/data/xyz.c`)    |
 
 A Geosoft grid is the one that cannot be told by a signature: its first field
@@ -104,13 +108,18 @@ in `looks_like()` in `src/data/raster.c`:
 | GRIB | `GRIB` | convert |
 | FITS | `SIMPLE` | convert |
 | a zip archive | `PK\x03\x04` | unpack first |
+| a Surfer ASCII grid | `DSAA` | convert |
+| a Surfer 6 binary grid | `DSBB` | convert |
+| a Surfer 7 binary grid | `DSRB` | convert |
+| an ESRI ASCII grid | `ncols`, `NCOLS` | convert |
+| a zip archive, with no `.kml` in it | `PK\x03\x04` | unpack first |
 | gzip-compressed | `1F 8B` | unpack first |
 | bzip2-compressed | `BZh` | unpack first |
 | xz-compressed | `FD 37 7A 58 5A` | unpack first |
 | zstd-compressed | `28 B5 2F FD` | unpack first |
 | a 7-zip archive | `7z\xBC\xAF` | unpack first |
 | a PDF | `%PDF` | none |
-| XML | `<?xml` | none |
+| XML that is not KML or GPX | `<?xml` | none |
 | HTML — a failed download, perhaps | `<!DOC`, `<html` | none |
 | a Windows program | `MZ` | none |
 | an ELF binary | `7F ELF` | none |
@@ -1169,6 +1178,99 @@ fault. Everything was written by GDAL, by GMT or by the tests from
 the specifications. No file from ENVI, ArcGIS or Surfer itself, and no SRTM tile
 from its archive, has been through these readers.
 
+## GeoJSON, KML, GPX and WKT
+
+Four ways of writing points, lines and polygons down as text. They fill the
+same model as a shapefile — see [Points and lines](#points-and-lines) — and
+four things are true of all of them:
+
+- **A polygon is drawn as its rings**, holes included, each a line of its own.
+  Nothing is filled. The points of a multipoint are never joined.
+- **Numbers are fields; words are not.** A feature's numbers are given to
+  every point in it. A point where a field has no value is drawn in the
+  no-data color, not as nought. Forty-eight fields are kept and `:info` says
+  `more not read` when there were others.
+- **Heights are a field** where they are given and are not all nought: `z`,
+  `altitude` in KML, `ele` in GPX. The measures of WKT are not read.
+- **The first field shown is the first that says something**: not one that
+  counts by the same step, as a record number does, and not one that never
+  changes. `:band` chooses another.
+
+A file is read whole and refused past 512 MB. One that stops short, or is
+damaged part way, is read as far as it goes and `:info` says where that was:
+`cut short at byte 81234`. A position the end of the file cut through is
+dropped rather than believed.
+
+### GeoJSON
+
+RFC 7946, all seven geometry types: a `FeatureCollection`, a `Feature`, a bare
+geometry, or any number of those one after another — newline-delimited, or an
+RFC 8142 sequence, where a damaged record costs that record and not the rest.
+Members may come in any order. Only numeric properties of the feature itself
+are fields; one inside a nested object is not.
+
+The system is WGS 84, which is what RFC 7946 says, with two exceptions. The
+`crs` member of the 2008 specification is honored in each spelling met —
+`EPSG:26911`, `urn:ogc:def:crs:EPSG::26911`, a URL — and a name with no code
+in it is shown and not transformed. And a file that names no system and whose
+coordinates cannot be degrees is left unknown: calling them WGS 84 would be
+following the letter of the RFC to a wrong answer.
+
+TopoJSON and the JSON an ArcGIS server answers with are recognized as JSON and
+refused, with the `ogr2ogr` command that converts them.
+
+### WKT in a table
+
+Delimited text with a column of geometry, which is how a line or a polygon
+comes down a pipe:
+
+    ogr2ogr -f CSV -lco GEOMETRY=AS_WKT /vsistdout/ in.gpkg | geotty -
+
+Comma, semicolon, tab or bar; quoted or not, since a geometry's own commas are
+told apart by its brackets; with a header or without. The column is found by
+what is in it. `SRID=26911;` in front, as PostGIS writes it, names the
+system, and a file with two different ones is refused. Without it a CSV has
+no way to say, so `EPSG:4326` is claimed on the same strict test the
+delimited-text reader uses and nothing is claimed otherwise.
+
+Curves — `CIRCULARSTRING` and what is built from it — are left out and
+counted, because joining the control points of an arc draws a shape that is
+not in the file. `ogr2ogr -nlt CONVERT_TO_LINEAR` makes lines of them. The
+hexadecimal WKB that PostGIS prints when it is not asked for text is not read.
+
+### KML and KMZ
+
+Points, lines, rings and `gx:Track`, wherever in the document they stand, with
+the numbers in `Data` and `SimpleData` as fields. A KMZ is opened at the first
+`.kml` in it, stored or deflated; an encrypted one is refused. Its checksum is
+not verified. Styles, overlays, models and the per-point arrays of a track
+are passed over. A network link is not followed, and `:info` counts them,
+because a file that is nothing but links otherwise looks empty.
+
+### GPX
+
+Waypoints are points, a route is a line, and a track is a line for each of its
+segments, so the gap where a receiver lost the sky stays a gap. Every number
+inside a point is a field — `ele`, `speed`, `hdop`, and whatever an extension
+adds, `depth` or `hr`, by its own name — and so is a number that belongs to
+the route or track. Names and comments are words even when they are digits.
+Times are not read.
+
+### What was checked
+
+Files written by ogr2ogr (GDAL 3.9.0dev), read here and by Python's own
+`json`, `csv` and `ElementTree`, and compared: a flight-line and a station shapefile, a survey boundary, and 300
+generated features of every multi- and single geometry, each written as
+GeoJSON, a sequence, CSV, KML and GPX as far as each format can hold them.
+Every position equal to the last bit, every part and record number equal, and
+no value different. `flight.geojson` renders to the same pixels as
+`flight.shp`. A 93 MB GeoJSON of 6,979,331 points opens in 2.0 seconds.
+31,187 randomly damaged copies of twelve of those files, under
+AddressSanitizer: no fault, and the slowest took half a second.
+
+Not checked: a file written by Google Earth, by a GPS receiver or by PostGIS —
+those fixtures were written from the specifications.
+
 ## What is not read
 
 Not a list of everything in the world — a list of what is deliberately absent
@@ -1182,6 +1284,7 @@ and what to do instead.
 | GeoPackage, GeoJSON, KML, MapInfo TAB | `ogr2ogr -f "ESRI Shapefile" out.shp in.gpkg` |
 | LAZ point clouds | `laszip -i in.laz -o out.las`, or `pdal translate in.laz out.las` |
 | well logs (`~Version` text, also `.las`) | nothing: a log has a depth and no place on a map |
+| GeoPackage, MapInfo TAB, TopoJSON, Esri JSON, GML | `ogr2ogr -f "ESRI Shapefile" out.shp in.gpkg` |
 | everything in the refusal table above | the message names the fix where there is one |
 
 GDAL and PROJ are companion programs here, not dependencies. Nothing needs

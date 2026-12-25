@@ -12,8 +12,14 @@
 #include "data/grd.h"
 #include "data/geotiff.h"
 #include "data/las.h"
+#include "data/geojson.h"
+#include "data/grd.h"
+#include "data/geotiff.h"
+#include "data/gpx.h"
+#include "data/kml.h"
 #include "data/native.h"
 #include "data/shp.h"
+#include "data/wkt.h"
 #include "data/xyz.h"
 #include "platform/platform.h"
 #include "util/util.h"
@@ -480,6 +486,13 @@ gty_raster *gty_raster_open(const char *path, char *err, int errsz)
                  "in one hole, with nothing in it to draw on a map", path);
         return NULL;
     }
+    if (gty_geojson_looks_like(magic, n))
+        return gty_geojson_open(path, err, errsz);
+    if (gty_kml_looks_like(magic, n) ||
+        (memcmp(magic, "PK\x03\x04", 4) == 0 && gty_kmz_looks_like(path)))
+        return gty_kml_open(path, err, errsz);
+    if (gty_gpx_looks_like(magic, n))
+        return gty_gpx_open(path, err, errsz);
     if (algorithm) {
         /* The .ers extension carries two unrelated things, and this is the
            other one.  "Not a raster" would be true and useless: the file is
@@ -509,7 +522,11 @@ gty_raster *gty_raster_open(const char *path, char *err, int errsz)
 
     /* Delimited text, last of all: it is identified by looking like a table
        of numbers rather than by a magic number, so every format that does
-       announce itself gets first refusal. */
+       announce itself gets first refusal.  A column of geometry is asked
+       about before columns of coordinates, because a table may have both and
+       only one of them says what it is. */
+    if (gty_wkt_looks_like(magic, n))
+        return gty_wkt_open(path, err, errsz);
     if (gty_xyz_looks_like(magic, n))
         return gty_xyz_open(path, err, errsz);
 

@@ -153,6 +153,7 @@ int main(void)
     gty_tests_vector();
     gty_tests_las();
     gty_tests_gdf();
+    gty_tests_geojson();
     gty_tests_stress();
 
     close_group();
