@@ -158,7 +158,7 @@ allowed to be long; it is not allowed to be known about outside `raster.c`.
 
     build\tests.exe                524,741 checks, 0 failures
     tools\exitcheck.ps1            102 checks
-    tools\examplecheck.py          155 examples
+    tools\examplecheck.py          160 examples
     tools\check.ps1                all 25 checks pass
     tools\mutcheck.py              960 mutations in 160 files
     both compilers                 0 warnings

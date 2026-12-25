@@ -1442,7 +1442,7 @@ static const gty_help_topic TOPICS[] = {
 "the track they were flown on by as much as they differ from the middle of\n"
 "the color range, so an anomaly is a bump and a spike is a spike.\n"
 "\n"
-"    geotty lines.csv\n"
+"    geotty --cmd \"wiggle 20\" flight.shp\n"
 "\n"
 "    W               on, and off again\n"
 "    :wiggle 20      the color range covers 20% of the window's height;\n"
