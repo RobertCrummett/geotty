@@ -472,8 +472,7 @@ static void test_placing(void)
     CHECK(strcmp(r->crs, "transverse_mercator") == 0 && !r->has_proj);
     gty_raster_close(r);
 
-    /* Stereographic is placed about a pole and only named about anywhere
-       else, which the projection layer accepts and gets wrong. */
+    /* Stereographic, about a pole and about somewhere else. */
     {
         static const att A[] = {
             { "grid_mapping_name", "stereographic" },
@@ -495,7 +494,10 @@ static void test_placing(void)
     v[3].a[2].num[0] = 45;
     r = open_built(1, D, 2, v, 4, 0, err);
     if (!r) { printf("  %s\n", err); CHECK(0); return; }
-    CHECK(strcmp(r->crs, "stereographic") == 0 && !r->has_proj);
+    CHECK(r->has_proj);
+    CHECK(gty_proj_to_lonlat(&r->proj, 300, 4000, &lon, &lat) == 0);
+    CHECK_NEAR(lon, 33.51141340, 1e-7);
+    CHECK_NEAR(lat, 79.49464999, 1e-7);
     gty_raster_close(r);
 
     /* A code, which has to be the system's own and not its datum's or its

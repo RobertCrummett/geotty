@@ -21,8 +21,8 @@ grid it was published as.*
 - **Any size.** Tiles are read as they are needed on worker threads. A 48 GB
   raster has been panned at 1:1 in 82 MB of memory.
 - **One executable, no libraries.** Plain C and the Windows API. No GDAL, no
-  Python, no GUI toolkit; the TIFF, inflate, LZW, JPEG and projection code is
-  here and short enough to read.
+  Python, no GUI toolkit; the TIFF, HDF5, SQLite, ZSTD, JPEG and projection
+  code is here to be read.
 - **It only looks.** geotty never writes, converts or repairs a dataset. What it
   can write is a PNG, a log, a session file, and text on the clipboard.
 - **Follows what other programs do.** Rewrite a file, or edit the session in
@@ -53,14 +53,16 @@ manual, which also prints without a terminal: `geotty --help all`.
 
 | | |
 |---|---|
-| Grids | GeoTIFF and BigTIFF, ER Mapper `.ers`, Geosoft `.grd`, its own `.gty` |
-| Surveys | Geosoft `.gdb` databases, delimited text, ESRI shapefiles |
-| Compression | Deflate, LZW, PackBits, JPEG, Geosoft's three |
+| Rasters | GeoTIFF, BigTIFF and COG, NetCDF, HDF5, ENVI, Esri `.bil` `.flt` and ASCII grid, SRTM `.hgt`, Surfer |
+| Vectors | GeoPackage, shapefile, GeoJSON, KML, KMZ, GPX, CSV with coordinates or WKT |
+| Point clouds | LAS |
+| Geophysics | Geosoft `.gdb` databases and `.grd` grids, ER Mapper `.ers`, ASEG-GDF2 |
+| Compression | Deflate, LZW, PackBits, JPEG, ZSTD, LERC, Geosoft's three |
 
 A file is recognized by what is in it, not by its name. Anything else is one
 converter and a pipe away, with no temporary file:
 
-    gdal_translate -q -of GTiff model.nc /vsistdout/ | geotty -
+    gdal_translate -q -of GTiff scene.jp2 /vsistdout/ | geotty -
 
 [`docs/FORMATS.md`](docs/FORMATS.md) says what is refused, and why.
 
@@ -108,7 +110,7 @@ If one of these fits better, use it.
 | [MapSCII](https://github.com/rastapasta/mapscii) | street maps in braille | a base map, not your data |
 | [QGIS](https://qgis.org) | everything | everything |
 
-They read far more formats than geotty and run on more systems. What geotty
+Most of them read more formats than geotty and run on more systems. What geotty
 has is panning and measuring a large raster without leaving the terminal, and
 Geosoft files without Geosoft.
 

@@ -569,7 +569,9 @@ static int wkt_param(const char *s, const char *name, double *v)
 static const struct {
     const char  *wkt;
     gty_proj_kind kind;
-    int          flags;      /* 1 south-orientated, 2 measured from center */
+    int          flags;      /* 1 south-orientated, 2 measured from center,
+                                4 polar, true at its latitude_of_origin,
+                                8 north pole, 16 south pole */
 } WKT_METHODS[] = {
     { "Transverse_Mercator_South_Orientated",       GTY_PROJ_TM,     1 },
     { "Transverse_Mercator",                        GTY_PROJ_TM,     0 },
@@ -583,11 +585,11 @@ static const struct {
     { "Mercator_2SP",                               GTY_PROJ_MERC,   0 },
     { "Mercator_Auxiliary_Sphere",                  GTY_PROJ_WEBMERC,0 },
     { "Mercator",                                   GTY_PROJ_MERC,   0 },
-    { "Polar_Stereographic",                        GTY_PROJ_STEREO, 0 },
+    { "Polar_Stereographic",                        GTY_PROJ_STEREO, 4 },
     { "Oblique_Stereographic",                      GTY_PROJ_STEREA, 0 },
     { "Double_Stereographic",                       GTY_PROJ_STEREA, 0 },
-    { "Stereographic_North_Pole",                   GTY_PROJ_STEREO, 0 },
-    { "Stereographic_South_Pole",                   GTY_PROJ_STEREO, 0 },
+    { "Stereographic_North_Pole",                   GTY_PROJ_STEREO, 8 },
+    { "Stereographic_South_Pole",                   GTY_PROJ_STEREO, 16 },
     { "Stereographic",                              GTY_PROJ_STEREO, 0 },
     { "Lambert_Azimuthal_Equal_Area",               GTY_PROJ_LAEA,   0 },
     { "Cassini_Soldner",                            GTY_PROJ_CASS,   0 },
@@ -730,6 +732,18 @@ int gty_proj_from_wkt(gty_proj *p, const char *wkt)
     if (wkt_param(wkt, "azimuth", &v))               p->alpha = v;
     if (wkt_param(wkt, "rectified_grid_angle", &v))  p->gamma = v;
     if (p->kind == GTY_PROJ_OMERC && p->gamma == 0.0) p->gamma = p->alpha;
+
+    /* Which pole, and where scale is true.  GDAL's method puts the true
+       parallel in latitude_of_origin; ESRI's two say the pole in the name of
+       the method and nowhere else.  Read as plain centers, EPSG:3031 without
+       its code was 3% out from the first and at the wrong pole from the
+       second. */
+    if ((flags & 4) && p->lat0 != 0.0 && fabs(p->lat0) < 89.9999) {
+        p->lat1 = p->lat0;
+        p->lat0 = p->lat0 > 0.0 ? 90.0 : -90.0;
+    }
+    if (flags & 8)  p->lat0 = 90.0;
+    if (flags & 16) p->lat0 = -90.0;
 
     /* False easting and northing are in the file's own linear unit here,
        which is where WKT and a PROJ string differ: +x_0 is always meters.
@@ -1238,7 +1252,65 @@ static int merc_inverse(const gty_proj *p, double x, double y,
     return 0;
 }
 
-/* -------------------------------------------------- polar stereographic */
+/* -------------------------------------------- ellipsoidal stereographic */
+
+/* Snyder pp. 160-161, the aspects that are not polar, which is what PROJ
+ * calls `stere` with a center between the poles.  Until 24 December 2026 any
+ * center was taken for the nearer pole: 45 north came out 99 degrees of
+ * longitude away.  The sphere is the conformal one, so conic_t gives its
+ * latitude directly. */
+static int stereo_is_polar(const gty_proj *p)
+{
+    return fabs(p->lat0) > 89.9999;
+}
+
+static double stereo_obl_k(const gty_proj *p, double e2, double *chi1)
+{
+    double phi1 = p->lat0 * DEG2RAD, e = sqrt(e2);
+
+    *chi1 = PI / 2.0 - 2.0 * atan(conic_t(phi1, e));
+    return 2.0 * p->a * p->k0 * conic_m(phi1, e2) / cos(*chi1);
+}
+
+static int stereo_obl_forward(const gty_proj *p, double lon, double lat,
+                              double *x, double *y)
+{
+    double e2 = 2.0 * p->f - p->f * p->f;
+    double chi1, k = stereo_obl_k(p, e2, &chi1);
+    double chi = PI / 2.0 - 2.0 * atan(conic_t(lat * DEG2RAD, sqrt(e2)));
+    double dlon = (lon - p->lon0) * DEG2RAD;
+    double b = 1.0 + sin(chi1) * sin(chi) + cos(chi1) * cos(chi) * cos(dlon);
+
+    if (b < 1e-10) return -1;                 /* the far side of the earth */
+    *x = p->x0 + k * cos(chi) * sin(dlon) / b;
+    *y = p->y0 + k * (cos(chi1) * sin(chi) -
+                      sin(chi1) * cos(chi) * cos(dlon)) / b;
+    return 0;
+}
+
+static int stereo_obl_inverse(const gty_proj *p, double x, double y,
+                              double *lon, double *lat)
+{
+    double e2 = 2.0 * p->f - p->f * p->f;
+    double chi1, k = stereo_obl_k(p, e2, &chi1);
+    double dx = x - p->x0, dy = y - p->y0, rho = sqrt(dx * dx + dy * dy);
+    double c = 2.0 * atan(rho / k), chi, s;
+
+    if (rho < 1e-9) {
+        *lon = p->lon0;
+        *lat = p->lat0;
+        return 0;
+    }
+    s = cos(c) * sin(chi1) + dy * sin(c) * cos(chi1) / rho;
+    chi = asin(s > 1.0 ? 1.0 : s < -1.0 ? -1.0 : s);
+    *lat = phi_from_t(tan(PI / 4.0 - chi / 2.0), sqrt(e2)) * RAD2DEG;
+    *lon = p->lon0 + atan2(dx * sin(c), rho * cos(chi1) * cos(c) -
+                                        dy * sin(chi1) * sin(c)) * RAD2DEG;
+    while (*lon > 180.0) *lon -= 360.0;
+    while (*lon < -180.0) *lon += 360.0;
+    return 0;
+}
+
 
 /* Snyder pp. 160-161.  The south polar aspect is the north one with the
  * signs of x, y, phi, lon and lon0 all reversed -- which is how Snyder
@@ -1252,7 +1324,7 @@ static int merc_inverse(const gty_proj *p, double x, double y,
 static int stereo_scale(const gty_proj *p, double s, double e, double e2,
                         double *num, double *den)
 {
-    if (p->lat1 != 0.0) {                    /* true at a standard parallel */
+    if (p->lat1 != 0.0 && fabs(p->lat1) < 89.9999) {   /* true at a parallel */
         double phic = s * p->lat1 * DEG2RAD;
         double tc = conic_t(phic, e);
 
@@ -1274,6 +1346,7 @@ static int stereo_forward(const gty_proj *p, double lon, double lat,
     double dlon = s * (lon - p->lon0);
     double num, den, rho;
 
+    if (!stereo_is_polar(p)) return stereo_obl_forward(p, lon, lat, x, y);
     while (dlon > 180.0) dlon -= 360.0;
     while (dlon < -180.0) dlon += 360.0;
     if (s * lat < -89.9999) return -1;        /* the pole it cannot reach */
@@ -1294,6 +1367,7 @@ static int stereo_inverse(const gty_proj *p, double x, double y,
     double rho = sqrt(dx * dx + dy * dy);
     double num, den;
 
+    if (!stereo_is_polar(p)) return stereo_obl_inverse(p, x, y, lon, lat);
     if (stereo_scale(p, s, e, e2, &num, &den) != 0) return -1;
     if (rho < 1e-9) {                         /* the pole: longitude is free */
         *lat = s * 90.0;

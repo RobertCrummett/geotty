@@ -109,8 +109,8 @@ The smallest of the six, 10901 x 11158 in 14 MB: 0.19 s to draw whole and
 pixels in 360,000. That residue is the chroma, which libjpeg smooths and geotty
 replicates.
 
-ZSTD, LERC and WebP were looked for and not found in any of these, and are
-not read. They are refused by name.
+ZSTD, LERC and WebP were looked for and not found in any of these. The first
+two are read now all the same; WebP is refused by name.
 
 
 ### How the JPEG decoder was checked
@@ -118,7 +118,7 @@ not read. They are refused by name.
 Against libjpeg on streams libjpeg wrote, to one count
 (`tests/jpeg_fixtures.h`); by 25 deliberate faults, every one of which the
 suite catches; by every prefix of three streams; under AddressSanitizer; and
-by `toolsuzz.py` with two JPEG GeoTIFFs among its seeds -- 8,550 runs over
+by `tools\fuzz.py` with two JPEG GeoTIFFs among its seeds -- 8,550 runs over
 19 seeds, no crash, no hang, 103 distinct refusals from the TIFF reader.
 
 Photographed: the drone survey in WezTerm, in pixels, three times alike; and
@@ -132,14 +132,14 @@ the window.
 
 ## What is not GeoTIFF
 
-Read by way of a converter and a pipe, which is the intended route
+NetCDF and HDF5 are read (`docs/FORMATS.md`), though no VIIRS, GOES or
+Sentinel-3 product has been tried. The rest go by way of a converter and a pipe
 (`:h shell`), not attempted here beyond the commands:
 
 | what | where it turns up | |
 |---|---|---|
 | JPEG 2000 | Sentinel-2 straight from Copernicus, as `.SAFE` | `gdal_translate -of GTiff B04.jp2 /vsistdout/ \| geotty -` |
 | HDF4, HDF-EOS | MODIS | the same, naming the subdataset |
-| netCDF, HDF5 | VIIRS, GOES, Sentinel-3 and 5P, climate models | the same |
 | GRIB | weather models | the same |
 
 These rows are recalled, not measured: none of those files was fetched.

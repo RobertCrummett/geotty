@@ -1,20 +1,17 @@
 # What geotty reads
 
-Most of what opens is grids: geotty's own `.gty` container; TIFF — classic or
-BigTIFF, plain or GeoTIFF; the ER Mapper `.ers` pair; Geosoft's two, the
-`.gdb` databases and the `.grd` grids; and the plain arrays — ENVI, Esri's
-`.bil`, `.flt` and ASCII grid, SRTM tiles and Surfer's grids. Two are not
-grids at all: ESRI shapefiles and delimited text, which hold the readings
-Nine kinds of file open today. Seven are grids: geotty's own `.gty`
-container; TIFF — classic or BigTIFF, plain or GeoTIFF; the ER Mapper `.ers`
-pair; Geosoft's two, the `.gdb` databases and the `.grd` grids; NetCDF; and HDF5. Two are
-not grids at all: ESRI shapefiles and delimited text, which hold the readings
-a grid was made from — flight lines, gravity stations, soil samples — and are
-drawn where they were taken rather than interpolated onto a raster first.
+Grids: geotty's own `.gty` container; TIFF — classic or BigTIFF, plain or
+GeoTIFF; NetCDF and HDF5; the ER Mapper `.ers` pair; Geosoft's two, the `.gdb`
+databases and the `.grd` grids; and the plain arrays — ENVI, Esri's `.bil`,
+`.flt` and ASCII grid, SRTM tiles and Surfer's grids.
+
+Points, lines and polygons: ESRI shapefiles, GeoPackage, GeoJSON, KML and KMZ,
+GPX, delimited text with coordinates or with WKT, LAS point clouds and
+ASEG-GDF2 survey data. These are drawn where they were taken rather than
+interpolated onto a raster first.
 
 Nothing was linked in to do any of them. Every reader is in this repository,
-and so are the LZW, Deflate, PackBits, JPEG, ZSTD and LERC decoders three of them
-use.
+and so are the LZW, Deflate, PackBits, JPEG, ZSTD and LERC decoders they use.
 
 The two Geosoft formats have their own documents, because both were worked out
 by reading files rather than from a specification and what matters about them
@@ -102,9 +99,7 @@ held.
 
 A refusal that says only "unsupported format" tells you nothing you did not
 already know, so the first bytes are matched against a table of signatures
-and the message says what the file appears to be. Twenty-six signatures,
-and the message says what the file appears to be. Thirty signatures,
-and the message says what the file appears to be. Twenty-four signatures,
+and the message says what the file appears to be. Twenty-two signatures,
 in `looks_like()` in `src/data/raster.c`:
 
 | Appears to be | Signature | Advice |
@@ -114,11 +109,6 @@ in `looks_like()` in `src/data/raster.c`:
 | a GIF | `GIF8` | convert |
 | GRIB | `GRIB` | convert |
 | FITS | `SIMPLE` | convert |
-| a zip archive | `PK\x03\x04` | unpack first |
-| a Surfer ASCII grid | `DSAA` | convert |
-| a Surfer 6 binary grid | `DSBB` | convert |
-| a Surfer 7 binary grid | `DSRB` | convert |
-| an ESRI ASCII grid | `ncols`, `NCOLS` | convert |
 | a zip archive, with no `.kml` in it | `PK\x03\x04` | unpack first |
 | gzip-compressed | `1F 8B` | unpack first |
 | bzip2-compressed | `BZh` | unpack first |
@@ -773,7 +763,7 @@ is three numbers that between them say nothing.
 
 ## Points and lines
 
-Two of the readers produce no samples on a grid at all, and the model
+Eight of the readers produce no samples on a grid at all, and the model
 Three of the eight readers produce no samples on a grid at all, and the model
 they share is in [`src/data/vector.h`](../src/data/vector.h): one array of
 points, one array of values per field, and a list of features that each name a
@@ -1416,9 +1406,8 @@ longitude and a latitude. With no `grid_mapping` such a file is reported as
 `degrees, datum not stated`. A `grid_mapping` variable is read for its
 `crs_wkt`, `spatial_ref` or `epsg_code`, and otherwise for the CF parameters
 of transverse Mercator, Lambert conformal, Albers, Lambert azimuthal and
-cylindrical equal area, Mercator, stereographic about a pole and
-sinusoidal. A stereographic centered anywhere else, any other method, or one
-that gives no ellipsoid, is named and not placed. Coordinates in
+cylindrical equal area, Mercator, stereographic and sinusoidal. Any other
+method, or one that gives no ellipsoid, is named and not placed. Coordinates in
 kilometers or feet are honored.
 
 **What a number means.** `_FillValue` and `missing_value` are compared with
@@ -1513,12 +1502,11 @@ and what to do instead.
 | WebP, JPEG 2000, JPEG XL, LZMA, CCITT compression | `gdal_translate -co COMPRESS=DEFLATE` |
 | signed samples of an odd width | `gdal_translate -ot Float32` |
 | palette and YCbCr color | this is a scalar viewer; convert or pick a band |
-| GeoPackage, GeoJSON, KML, MapInfo TAB | `ogr2ogr -f "ESRI Shapefile" out.shp in.gpkg` |
 | LAZ point clouds | `laszip -i in.laz -o out.las`, or `pdal translate in.laz out.las` |
 | well logs (`~Version` text, also `.las`) | nothing: a log has a depth and no place on a map |
-| GeoPackage, MapInfo TAB, TopoJSON, Esri JSON, GML | `ogr2ogr -f "ESRI Shapefile" out.shp in.gpkg` |
 | GeoPackage raster tiles, MBTiles | `gdal_translate -of GTiff in.mbtiles out.tif` |
-| GeoJSON, KML, MapInfo TAB | `ogr2ogr -f GPKG out.gpkg in.kml` |
+| MapInfo TAB, TopoJSON, Esri JSON, GML, Esri geodatabase | `ogr2ogr -f GPKG out.gpkg in.tab` |
+| ECW, MrSID, JPEG 2000, GRIB, HDF4 | `gdal_translate -of GTiff in.jp2 out.tif` |
 | everything in the refusal table above | the message names the fix where there is one |
 
 GDAL and PROJ are companion programs here, not dependencies. Nothing needs

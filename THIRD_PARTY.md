@@ -51,6 +51,15 @@ The table in `src/geo/epsg.h` is written by `tools/projtable.py` from the
 descriptions [PROJ](https://proj.org) prints, which come from the EPSG
 Geodetic Parameter Dataset, maintained by IOGP. The projection code is ours.
 
+## LERC and Zstandard
+
+`src/util/lerc.c` was written from the published description of Esri's
+[LERC](https://github.com/Esri/lerc) (Apache 2.0) and checked against that
+library; `src/util/zstd.c` was written from RFC 8878 and checked against the
+[reference implementation](https://github.com/facebook/zstd). Neither library is
+included. The small encoded samples in `tests/codec_fixtures.h` were written by
+them, as those in `tests/hdf5_fixtures.h` were by the HDF5 library.
+
 ## Names
 
 Geosoft and Oasis montaj belong to Seequent, ER Mapper to Hexagon, and Esri's

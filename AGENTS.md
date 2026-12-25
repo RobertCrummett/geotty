@@ -17,8 +17,8 @@ means something. GDAL, PROJ and Vim are companions, never dependencies.
 It opens a raster larger than memory, pans and zooms from the keyboard and
 the mouse, inspects values and coordinates, changes the color scale,
 survives a resize, stays responsive while reading, and quits cleanly
-(`docs/REVIEW.md`). It reads `.gty`, GeoTIFF/BigTIFF, ERS, Geosoft's `.gdb`
-and `.grd`, delimited text and shapefiles, with nothing linked in to do it.
+(`docs/REVIEW.md`). It reads the rasters, vectors and point clouds listed in
+`docs/FORMATS.md`, with nothing linked in to do it.
 
 The project should stay small, understandable, and almost free of third-party
 dependencies.
@@ -177,10 +177,9 @@ that runs (`test_terminal_table`), and `docs/TERMINALS.md` says which rows
 were captured and which were written from memory of a terminal's
 documentation.
 
-`.gty`, TIFF/BigTIFF/GeoTIFF, ERS, Geosoft `.gdb` and `.grd`, delimited text,
-ESRI shapefiles -- each told apart by what is inside the file -- and any of
-them on standard input. Anything else is one converter and a pipe away, which
-is the intended route rather than a gap: `:h shell`.
+What it reads is in `docs/FORMATS.md`, each told apart by what is inside the
+file where content can settle it, and any single-file format on standard input.
+Anything else is one converter and a pipe away: `:h shell`.
 
 ### Least proven
 
@@ -242,9 +241,11 @@ is the intended route rather than a gap: `:h shell`.
    changes nothing visible, by design, and `:info` does not count the
    blocks it could not use. The database is also the least fuzzed of the
    four, two distinct refusals against TIFF's 111.
-8. A line or polygon layer cannot come down a pipe: `ogr2ogr -f CSV` writes
-   points as two columns and everything else as WKT, which geotty does not read.
-   Those go by way of a shapefile. A WKT column reader would close it.
+8. **The readers written on 24 December 2026 have met few files from the wild.**
+   They were checked against GDAL, GMT, numpy and Esri's and Facebook's own
+   libraries, and fuzzed; but no file from ENVI, ArcGIS, Surfer, Google Earth,
+   a GPS receiver or PostGIS, and no LAS 1.4, has been opened. A vector file
+   with a single point is refused as nothing to frame.
 9. `tools\shot.ps1 -Post` loses some letters on the way into WezTerm --
    p, r, t, u and z at least -- so `:picture zoom` arrives as `:ice oom`.
    Found photographing search; not explained. A posted word has to be
@@ -355,11 +356,11 @@ The layers, and the direction of dependency:
     app/        state, keys, commands, panels, the loop
     ui/         viewport mathematics
     render/     resampling, color, framebuffer, overlays
-    data/       raster model, .gty, TIFF/GeoTIFF, ERS, GDB, tile cache
+    data/       raster and vector models, a reader per format, tile cache
     geo/        geotransform, extent, projections
     terminal/   raw mode, VT input, graphics backends
     platform/   files, threads, timers, console — Windows only
-    util/       buffers, base64, PNG, inflate, deflate, LZW, JPEG, log
+    util/       buffers, base64, PNG, inflate, deflate, LZW, JPEG, ZSTD, LERC, log
 
 Nothing above `platform/` may include `windows.h`. `geo/` depends on nothing
 but itself. `ui/` depends on nothing but `util/`. These hold today; check

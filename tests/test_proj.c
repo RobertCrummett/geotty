@@ -335,6 +335,56 @@ static void test_proj_from_description(void)
         CHECK(fabs(x - qx) < 1e-6 && fabs(y - qy) < 1e-6);
     }
 
+    /* The same system as GDAL and as ESRI write it, without the code: one
+       puts the true parallel where a center belongs, the other says which
+       pole only in the method's name.  Coordinates are cs2cs's. */
+    {
+#define SP "GEOGCS[\"g\",DATUM[\"d\",SPHEROID[\"s\",6378137,298.257223563]]," \
+           "UNIT[\"degree\",0.0174532925199433]],"
+        static const char *const W[] = {
+            "PROJCS[\"a\"," SP "PROJECTION[\"Polar_Stereographic\"],"
+            "PARAMETER[\"latitude_of_origin\",-71],"
+            "PARAMETER[\"central_meridian\",0],UNIT[\"metre\",1]]",
+            "PROJCS[\"a\"," SP "PROJECTION[\"Stereographic_South_Pole\"],"
+            "PARAMETER[\"Central_Meridian\",0.0],"
+            "PARAMETER[\"Standard_Parallel_1\",-71.0],UNIT[\"Meter\",1.0]]",
+        };
+#undef SP
+        int i;
+
+        for (i = 0; i < 2; i++) {
+            CHECK(gty_proj_from_wkt(&p, W[i]) == 0);
+            CHECK(gty_proj_from_lonlat(&p, 12.0, -75.0, &x, &y) == 0);
+            CHECK(fabs(x - 340722.1940) < 1e-3 && fabs(y - 1602971.8928) < 1e-3);
+        }
+    }
+
+    /* And centered between the poles, against cs2cs again. */
+    {
+        static const double V[][4] = {
+            {   3.0,  46.0,   445076.1570,   313058.9838 },
+            {   8.0,  44.5,   838536.3889,   148825.1825 },
+            {   6.0,   0.0,   730009.5685, -5048995.7001 },
+            { 140.0, -30.0, 37061944.6373,  4915307.0615 },
+        };
+        double lo, la;
+        int    i;
+
+        CHECK(gty_proj_from_proj4(&p, "+proj=stere +lat_0=45 +lon_0=5 "
+                  "+k=0.9999 +x_0=600000 +y_0=200000 +ellps=GRS80",
+                  "oblique") == 0);
+        for (i = 0; i < 4; i++) {
+            CHECK(gty_proj_from_lonlat(&p, V[i][0], V[i][1], &x, &y) == 0);
+            CHECK(fabs(x - V[i][2]) < 1e-3 && fabs(y - V[i][3]) < 1e-3);
+            CHECK(gty_proj_to_lonlat(&p, x, y, &lo, &la) == 0);
+            CHECK(fabs(lo - V[i][0]) < 1e-9 && fabs(la - V[i][1]) < 1e-9);
+        }
+        CHECK(gty_proj_from_proj4(&p, "+proj=stere +lat_0=0 +lon_0=5 "
+                                      "+ellps=GRS80", "equatorial") == 0);
+        CHECK(gty_proj_from_lonlat(&p, 4.0, 3.0, &x, &y) == 0);
+        CHECK(fabs(x + 111246.9942) < 1e-3 && fabs(y - 331826.9277) < 1e-3);
+    }
+
     /* Geographic, with no projection in the text at all. */
     CHECK(gty_proj_from_wkt(&p,
               "GEOGCS[\"GDA94\",DATUM[\"GDA94\","

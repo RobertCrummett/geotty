@@ -6,13 +6,17 @@ manual this follows: where they differ, the manual is right.
 
 ## What it opens
 
-GeoTIFF and BigTIFF open: tiled or stripped, either byte order,
-8/16/32/64-bit integer or floating point, uncompressed or compressed with
-Deflate, LZW, PackBits or JPEG and either predictor, and the overviews GDAL
-writes used as the pyramid. The format is
+GeoTIFF and BigTIFF open: tiled or stripped, either byte order, integers of
+1 to 64 bits or floating point, uncompressed or compressed with Deflate, LZW,
+PackBits, JPEG, ZSTD or LERC and either predictor, with the overviews GDAL
+writes, inside the file or beside it, used as the pyramid. The format is
 chosen by what is in the file rather than by what it is called. Nothing was
-linked in to do it -- the inflate is ours, about three hundred lines, and
-so is the JPEG decoder, under five hundred.
+linked in to do it: every decoder is in `src/util/`.
+
+NetCDF and HDF5 open, with each variable and each step of its time or level a
+named band. So do the plain arrays: ENVI, Esri's `.bil`, `.flt` and ASCII grid,
+SRTM's `.hgt`, and Surfer's grids. Where there is a header and a data file,
+open either.
 
 ERS opens too -- the ER Mapper pair a great deal of radiometric data is
 delivered as, a text header beside a headerless binary file. All eight cell
@@ -50,6 +54,12 @@ ESRI shapefiles open by their `.shp`. The `.dbf` beside it supplies the
 attributes and the `.prj` the coordinate system; both are optional. Each
 numeric column of the table is a band, so `:band` picks the channel and `I`
 names it, exactly as for a multi-band grid.
+
+GeoPackage, GeoJSON, KML, KMZ and GPX open the same way, and so does a CSV with
+a WKT column. A GeoPackage may hold several layers: `survey.gpkg` is the first
+and `survey.gpkg:roads` the one called roads. LAS point clouds open with
+elevation, intensity and class as bands, thinned past two million points, and
+ASEG-GDF2 survey data by either of its two files.
 
 Delimited text opens too -- comma, tab, semicolon, bar or whitespace, header
 or none -- and which columns hold the coordinates is worked out from the
@@ -204,8 +214,8 @@ Values are deterministic functions of position, so a regenerated file is the
 same file: a test that passed against one made last month passes against one
 made just now. `build\mkraster.exe --help` covers making something else.
 
-For a GeoTIFF that geotty will not open -- a ZSTD or LERC one, today -- GDAL
-is the companion tool rather than a dependency:
+For a file that geotty will not open -- JPEG 2000, GRIB, ECW -- GDAL is the
+companion tool rather than a dependency:
 
     gdal_translate -co TILED=YES -co COMPRESS=DEFLATE in.tif out.tif
     gdaladdo -r average out.tif 2 4 8 16
@@ -735,8 +745,7 @@ scene's ready-made true color -- and is drawn as it is.
 Sentinel-2 and Landsat bands, NAIP photographs, the Copernicus elevation
 model and OpenAerialMap's drone surveys open as they are published. Where a file carries GDAL's scale and
 offset the readout is the value rather than the stored count, and `I` says so.
-What is not GeoTIFF -- JPEG 2000, HDF, netCDF -- is one `gdal_translate` and
-a pipe away. `:h imagery` has the keys, and
+NetCDF and HDF5 open too; JPEG 2000 is one `gdal_translate` and a pipe away. `:h imagery` has the keys, and
 [`docs/IMAGERY.md`](IMAGERY.md) has where each product is downloaded
 from and what each measured to.
 
@@ -876,8 +885,8 @@ for a 1200x800 view, against nearly three uncompressed.
 `-` is standard input, so a format geotty does not read is one converter away
 and no temporary file is left behind:
 
-    ogr2ogr -f CSV -lco GEOMETRY=AS_XY /vsistdout/ wells.gpkg | geotty -
-    gdal_translate -q -of GTiff model.nc /vsistdout/ | geotty -
+    ogr2ogr -f GeoJSON /vsistdout/ wells.tab | geotty -
+    gdal_translate -q -of GTiff model.grib2 /vsistdout/ | geotty -
 
 The keys still work, because they come from the terminal rather than from the
 pipe. What comes down a pipe is held in memory -- it cannot be read backward
