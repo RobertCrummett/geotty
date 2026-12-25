@@ -1,0 +1,21 @@
+SOURCE = 'src/data/netcdf.c'
+MUTATIONS = [
+    ('a lone record variable padded like the rest',
+     '    if (nrec == 1) recsize = exact;',
+     '    if (nrec == 0) recsize = exact;'),
+    ('the records of several variables not padded',
+     '            recsize += (n + 3) & ~(uint64_t)3;',
+     '            recsize += n;'),
+    ('a streamed record count believed',
+     '    if (streaming)\n',
+     '    if (0)\n'),
+    ('CDF-5 counts read as four bytes',
+     '    int            n = c->version == 5 ? 8 : 4;',
+     '    int            n = 4;'),
+    ('a variable that runs past the end of the file read anyway',
+     '        if (bad || p->begin > size || end > size - p->begin)',
+     '        if (0)'),
+    ('a dimension that is not there believed',
+     '            if (id >= (uint64_t)nc->ndims) {',
+     '            if (0) {'),
+]

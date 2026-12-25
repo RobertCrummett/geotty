@@ -86,6 +86,8 @@ int gty_crs_is_geographic(const char *crs)
     if (strcmp(crs, "WGS84") == 0) return 1;
     /* A reader that was told the units and not the datum: GTY_CRS_DEGREES. */
     if (strcmp(crs, GTY_CRS_DEGREES) == 0) return 1;
+    /* A NetCDF file whose axes are in degrees and that names no datum. */
+    if (strncmp(crs, "degrees", 7) == 0) return 1;
     return 0;
 }
 

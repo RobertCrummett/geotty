@@ -11,6 +11,7 @@
 #include "data/gdf.h"
 #include "data/gpkg.h"
 #include "data/grd.h"
+#include "data/hdf5.h"
 #include "data/geotiff.h"
 #include "data/las.h"
 #include "data/geojson.h"
@@ -19,6 +20,7 @@
 #include "data/gpx.h"
 #include "data/kml.h"
 #include "data/native.h"
+#include "data/netcdf.h"
 #include "data/shp.h"
 #include "data/wkt.h"
 #include "data/xyz.h"
@@ -240,9 +242,6 @@ static const char *looks_like(const uint8_t *m, int *advice)
         { "\xfd" "7zXZ",        6, "xz-compressed",            ADV_UNPACK },
         { "\x28\xb5\x2f\xfd",   4, "zstd-compressed",          ADV_UNPACK },
         { "7z\xbc\xaf",         4, "a 7-zip archive",          ADV_UNPACK },
-        { "\x89HDF\r\n\x1a\n",  8, "HDF5",                     ADV_GDAL },
-        { "CDF\x01",            4, "NetCDF",                   ADV_GDAL },
-        { "CDF\x02",            4, "NetCDF",                   ADV_GDAL },
         { "GRIB",               4, "GRIB",                     ADV_GDAL },
         { "SIMPLE",             6, "FITS",                     ADV_GDAL },
         { "<?xml",              5, "XML",                      ADV_NONE },
@@ -450,6 +449,14 @@ gty_raster *gty_raster_open(const char *path, char *err, int errsz)
         if (v == 42 || v == 43 || !header_beside(path, NULL, hdr, sizeof hdr))
             return gty_geotiff_open(path, err, errsz);
     }
+        (magic[0] == 'M' && magic[1] == 'M'))
+        return gty_geotiff_open(path, err, errsz);
+    /* The byte after the three letters is the version, and a text file that
+       happens to start with them has a letter there. */
+    if (memcmp(magic, "CDF", 3) == 0 && magic[3] < 9)
+        return gty_netcdf_open(path, err, errsz);
+    if (gty_hdf5_looks_like(magic, n))
+        return gty_hdf5_open(path, err, errsz);
     if (memcmp(magic, GTY_GDB_MAGIC, 4) == 0)
         return gty_gdb_open(path, err, errsz);
     if (gty_grd_looks_like(magic, n))

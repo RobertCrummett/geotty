@@ -5,6 +5,10 @@ BigTIFF, plain or GeoTIFF; the ER Mapper `.ers` pair; Geosoft's two, the
 `.gdb` databases and the `.grd` grids; and the plain arrays — ENVI, Esri's
 `.bil`, `.flt` and ASCII grid, SRTM tiles and Surfer's grids. Two are not
 grids at all: ESRI shapefiles and delimited text, which hold the readings
+Nine kinds of file open today. Seven are grids: geotty's own `.gty`
+container; TIFF — classic or BigTIFF, plain or GeoTIFF; the ER Mapper `.ers`
+pair; Geosoft's two, the `.gdb` databases and the `.grd` grids; NetCDF; and HDF5. Two are
+not grids at all: ESRI shapefiles and delimited text, which hold the readings
 a grid was made from — flight lines, gravity stations, soil samples — and are
 drawn where they were taken rather than interpolated onto a raster first.
 
@@ -38,6 +42,8 @@ open.
 |----------------------------------------|-----------------------------|
 | `GEOTTYRS`                             | `.gty` (`src/data/native.c`) |
 | `II` or `MM`                           | TIFF (`src/data/geotiff.c`) |
+| `CDF` and a version byte               | NetCDF classic (`src/data/netcdf.c`) |
+| `89 48 44 46 0D 0A 1A 0A`, first or after 512 bytes | HDF5, NetCDF-4 (`src/data/hdf5.c`) |
 | `!CBD`                                 | GDB (`src/data/gdb.c`)      |
 | a whole header that is possible        | GRD (`src/data/grd.c`)      |
 | `DatasetHeader` in the first kilobyte  | ERS (`src/data/ers.c`)      |
@@ -98,6 +104,7 @@ A refusal that says only "unsupported format" tells you nothing you did not
 already know, so the first bytes are matched against a table of signatures
 and the message says what the file appears to be. Twenty-six signatures,
 and the message says what the file appears to be. Thirty signatures,
+and the message says what the file appears to be. Twenty-four signatures,
 in `looks_like()` in `src/data/raster.c`:
 
 | Appears to be | Signature | Advice |
@@ -105,8 +112,6 @@ in `looks_like()` in `src/data/raster.c`:
 | a PNG | `89 50 4E 47 0D 0A 1A 0A` | convert |
 | a JPEG | `FF D8 FF` | convert |
 | a GIF | `GIF8` | convert |
-| HDF5 | `89 48 44 46 0D 0A 1A 0A` | convert |
-| NetCDF | `CDF\x01`, `CDF\x02` | convert |
 | GRIB | `GRIB` | convert |
 | FITS | `SIMPLE` | convert |
 | a zip archive | `PK\x03\x04` | unpack first |
@@ -1367,6 +1372,136 @@ address sanitizer, with nothing found.
 
 Not checked: a GeoPackage written by QGIS or ArcGIS rather than by GDAL or
 SQLite; the 4 GB refusal, which no file was made big enough to reach.
+
+## NetCDF
+
+This section is about both kinds of NetCDF file. A NetCDF-4 one is HDF5
+underneath, and what is particular to that is under [HDF5](#hdf5).
+
+NetCDF classic is read from its published specification in all three
+versions: CDF-1, the 64-bit offsets of CDF-2 and the 64-bit counts of CDF-5.
+What the arrays in it mean is decided by the CF conventions, by COARDS before
+them, and by GMT's own rules for the grids it writes (`src/data/cf.c`).
+
+**Which variables are shown.** Every numeric variable with two dimensions or
+more, except those that describe others: anything named by a `bounds`,
+`climatology` or `coordinates` attribute. One raster has one size, so the
+variables shown are the ones that share a pair of dimensions — the pair best
+known to be a map, and the largest of those. `:info` counts what is left over
+(`; 2 more on other dimensions`); `gdal_translate NETCDF:"in.nc":name out.tif`
+is the way to one of them.
+
+**Bands.** Each variable is a band, and each index of its remaining dimensions
+is a further one, named by the position along that dimension: `t2m time=6`,
+`t level=500`. The number is the one the file holds, so a time counts whatever
+its `units` count. A dimension with no positions is given by index from zero,
+in brackets: `flux band[2]`. The limit is 9,999 bands; past it every variable
+gets the same share and `:info` says `the first 4999 of each variable's bands`.
+
+**Where it is.** The dimensions are matched to x and y by `axis`, `units`,
+`standard_name` or name, and failing all four are taken to be the last two. They may
+be in any order. A coordinate variable gives the centers of the cells, in both
+of GMT's registrations; the picture's edge is half a cell further out, as GDAL
+has it. Rows are turned so that north is up whichever way the latitudes run.
+Positions have to be evenly spaced to within a twentieth of a cell, which
+admits a Gaussian grid and refuses a stretched one. Uneven positions, and
+positions given sample by sample in two-dimensional arrays, leave the grid
+drawn but not placed, and the `stored as` line says why. With no
+positions at all the first row is at the bottom, which is where GDAL and
+ncview put it.
+
+**The coordinate system.** Degrees are believed only when the units say
+`degrees_east` and `degrees_north`, or say `degrees` of a `standard_name` that is a
+longitude and a latitude. With no `grid_mapping` such a file is reported as
+`degrees, datum not stated`. A `grid_mapping` variable is read for its
+`crs_wkt`, `spatial_ref` or `epsg_code`, and otherwise for the CF parameters
+of transverse Mercator, Lambert conformal, Albers, Lambert azimuthal and
+cylindrical equal area, Mercator, stereographic about a pole and
+sinusoidal. A stereographic centered anywhere else, any other method, or one
+that gives no ellipsoid, is named and not placed. Coordinates in
+kilometers or feet are honored.
+
+**What a number means.** `_FillValue` and `missing_value` are compared with
+the stored number, then `scale_factor` and `add_offset` applied, in that order.
+`_Unsigned` is honored. A file that declares no fill value has the library's
+default one, except for bytes. `valid_range` is not applied.
+
+**GMT's old grids**, one dimension called `xysize` and a handful of two-number
+variables, are recognized and read, `node_offset` included: it decides there
+whether `x_range` runs between nodes or edges. `gmt grdconvert` still writes
+them as `=cf`.
+
+**Refused**: a file with no variable of two dimensions — `ogr2ogr -f CSV`
+turns a list of points into a table geotty reads — and one whose best variable
+is cut short.
+
+**Checked** against files written by the NetCDF library 4.8.1 and by GMT 6 and
+read back by GDAL 3.10: a 517 by 300 grid at three times, a packed variable
+and a three-band projected one agreed on every sample, on which were missing,
+and on the geotransform to 5e-14. Four GMT grids, two of them one-dimensional
+and one packed, agreed with `gmt grd2xyz` exactly in value and position. CDF-5
+was compared with the same data in CDF-1, since that GDAL does not open it.
+Every prefix of a file, and a file with each byte in turn spoiled, is run
+by the suite. Rotated-pole and geostationary grids open and are named, and no
+real one has been tried. One point in each of the projections above agrees with
+`cs2cs` to 1e-7 of a degree; a stereographic about 45 north did not, which is
+why it is only named.
+
+There is no pyramid in the format, so a zoomed-out view of a large grid reads
+all of it.
+
+## HDF5
+
+Read from the HDF5 File Format Specification 3.0, as much of it as a NetCDF-4
+file uses and some way past. All variables go through the same rules as
+NetCDF's, above; a group's name comes before a variable's, `Grid/precip`.
+
+| Part | Read |
+|---|---|
+| superblock | versions 0 to 3, at the start or behind 512 bytes |
+| groups | symbol tables, compact links, links in a heap; hard links only |
+| object headers | versions 1 and 2, continued or not |
+| layout | compact, contiguous and chunked, message versions 3 and 4 |
+| chunk indexes | version 1 B-tree, single chunk, implicit, fixed array, extensible array, version 2 B-tree |
+| filters | deflate, shuffle, fletcher32, the last verified |
+| types | integers of 1 to 8 bytes, IEEE 32- and 64-bit floats, either byte order; enumerations as their integers |
+| attributes | numbers and strings, fixed and variable length, in the header or in a heap |
+| dimensions | dimension scales, as NetCDF-4 and `h5py` attach them |
+
+A chunk that was never written is the fill value. Unpacked chunks are kept,
+up to 128 MB of them, because a file stored as one chunk to a picture would
+otherwise be inflated whole for every tile.
+
+A plain HDF5 file, with nothing in it to say which way is east, opens
+ungeoreferenced with its first row at the top. Its dimensions have no names, so
+arrays of one shape are taken to lie over the same ones and become bands of one
+picture. HDF-EOS keeps its grid's corners in a block of text that is not
+interpreted, so those open the same way.
+
+**Refused by name**: szip, n-bit, scale-offset, bzip2, LZF, LZ4, Blosc,
+Zstandard and any other filter (`h5repack -f GZIP=4 IN OUT` rewrites the file);
+chunks over 256 MB; layout versions 1 and 2, from before HDF5 1.6.3; floats that are
+not IEEE single or double, bit fields and integers narrower than their bytes;
+virtual datasets and samples in external files; more than 8 dimensions; a file
+shorter than its superblock says. Soft and external links, and attributes
+over 4 kB kept in a heap of their own, are passed over in silence.
+
+**Checked** against files the HDF5 library 1.12.2 wrote, value by value: 73
+of them, covering every type above in both byte orders, every index above with
+filters and without, partly written and grown afterward, 4-byte offsets, and
+groups of 900 datasets. All agree. NetCDF-4 files from the
+NetCDF library 4.8.1, plain, deflated, checksummed and big-endian, agree with
+GDAL 3.10 on samples, missing samples and geotransform. One thing in them is not
+in the specification: how the bitmap of an extensible array's pages is laid
+out, which was found by a comparison that failed.
+
+Damage was tried in memory under the address sanitizer. The first run found one
+read outside an array, in the choice of variable; since that was fixed, 75,604
+mutants of nineteen files have not crashed it, and every one ended, the slowest
+in 1.4 seconds. The suite repeats a small part of it. Metadata checksums are not
+verified.
+
+No satellite product has been opened: only what the libraries and GMT write.
 
 ## What is not read
 
