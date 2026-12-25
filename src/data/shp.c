@@ -24,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "data/vecbuild.h"
 #include "data/vector.h"
 #include "platform/platform.h"
 #include "util/util.h"
@@ -149,8 +150,17 @@ static uint8_t *slurp_beside(const char *path, const char *ext, int64_t *len)
 typedef struct {
     char   name[GTY_VEC_NAMELEN];
     int    off, len;
-    int    numeric;
+    char   type;
 } dbf_field;
+
+/* A Census table has fifty columns and a Natural Earth one a hundred and
+   seventy; what is past this is counted. */
+#define MOST_SAID 256
+
+/* What the letters above ASCII are.  EITHER is a table that does not say, and
+   then each value is UTF-8 if it is well formed and Windows-1252 if it is not:
+   accented Latin-1 is almost never sound UTF-8 by accident. */
+enum { EITHER, UTF8, CP1252, UNKNOWN };
 
 typedef struct {
     uint8_t   *raw;
@@ -159,6 +169,12 @@ typedef struct {
     int        hlen, rlen;
     dbf_field  f[GTY_VEC_MAXFIELDS];
     int        nf;          /* numeric fields only */
+    dbf_field  w[MOST_SAID];
+    int        nw;          /* the rest: words, dates, logicals, and the
+                               numbers there was no room for */
+    int        enc;
+    char       enc_said[80];
+    char       unread[300]; /* fields whose contents are in another file */
     /* The table is shorter than its own header says.  Every field of every
        record past the cut reads as no value, which is right -- the value is
        not there -- and says nothing at all, which is not: the survey draws
@@ -168,6 +184,111 @@ typedef struct {
        identical and moved the range from [10010, 10120] to [10010, 10050]. */
     int        truncated;
 } dbf;
+
+/* `full` is that the value fills its field.  Only then can the last letter of
+   it have been cut in the middle; a lone accent at the end of a shorter one is
+   Latin-1, and French is full of them. */
+static int is_utf8(const uint8_t *s, size_t n, int full)
+{
+    size_t i = 0, k, need;
+
+    while (i < n) {
+        need = s[i] < 0x80 ? 1 : s[i] >= 0xc2 && s[i] <= 0xdf ? 2
+             : (s[i] & 0xf0) == 0xe0 ? 3 : s[i] >= 0xf0 && s[i] <= 0xf4 ? 4 : 0;
+        if (!need) return 0;
+        for (k = 1; k < need && i + k < n; k++)
+            if ((s[i + k] & 0xc0) != 0x80) return 0;
+        if (i + need > n && !full) return 0;
+        i += need;
+    }
+    return 1;
+}
+
+/* The table's bytes as the UTF-8 everything here is shown in. */
+static void to_utf8(int enc, const uint8_t *s, size_t n, int full,
+                    char *out, size_t outsz)
+{
+    /* Windows-1252 where it is not Latin-1, from Microsoft's table. */
+    static const uint16_t HIGH[32] = {
+        0x20ac, 0, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6,
+        0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017d, 0, 0, 0x2018, 0x2019,
+        0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x02dc, 0x2122, 0x0161,
+        0x203a, 0x0153, 0, 0x017e, 0x0178
+    };
+    size_t i, k = 0;
+
+    if (enc != CP1252 && enc != UNKNOWN && is_utf8(s, n, full)) {
+        /* Less the letter the field was too short for. */
+        for (i = n; i > 0 && n - i < 3 && (s[i - 1] & 0xc0) == 0x80; i--) { }
+        if (i > 0 && s[i - 1] >= 0xc0 &&
+            n - i + 1 < (size_t)(s[i - 1] >= 0xf0 ? 4 : s[i - 1] >= 0xe0 ? 3 : 2))
+            n = i - 1;
+        gty_utf8_copy(out, outsz, (const char *)s, n);
+        return;
+    }
+    for (i = 0; i < n && k + 4 < outsz; i++) {
+        unsigned c = s[i];
+
+        if (c >= 0x80 && enc == UNKNOWN) c = '?';
+        else if (c >= 0x80 && c < 0xa0) c = HIGH[c - 0x80] ? HIGH[c - 0x80] : '?';
+        if (c < 0x80) out[k++] = (char)c;
+        else if (c < 0x800) {
+            out[k++] = (char)(0xc0 | (c >> 6));
+            out[k++] = (char)(0x80 | (c & 63));
+        } else {
+            out[k++] = (char)(0xe0 | (c >> 12));
+            out[k++] = (char)(0x80 | ((c >> 6) & 63));
+            out[k++] = (char)(0x80 | (c & 63));
+        }
+    }
+    out[k] = 0;
+}
+
+/* The .cpg beside the table, which is one word and wins; then the byte of the
+   header that names a code page, by dBASE's numbering. */
+static void dbf_encoding(const char *path, dbf *d)
+{
+    int64_t  len = 0;
+    uint8_t *cpg = slurp_beside(path, ".cpg", &len);
+    char     word[40] = "", key[40];
+    size_t   i, k = 0;
+    int      id = d->raw[29];
+
+    if (cpg) {
+        gty_text_clean(word, sizeof word, (char *)cpg, (size_t)GTY_MIN(len, 200));
+        free(cpg);
+    }
+    /* "ISO-8859-1", "ISO 88591", "ANSI 1252", "UTF-8", "65001". */
+    for (i = 0; word[i]; i++) {
+        char c = word[i];
+
+        if (c >= 'a' && c <= 'z') c = (char)(c - 32);
+        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) key[k++] = c;
+    }
+    key[k] = 0;
+    if (key[0]) {
+        d->enc = strcmp(key, "UTF8") == 0 || strcmp(key, "65001") == 0 ? UTF8
+               : strstr(key, "1252") || strcmp(key, "ISO88591") == 0 ||
+                 strcmp(key, "88591") == 0 || strcmp(key, "LATIN1") == 0 ||
+                 strcmp(key, "ISO885915") == 0 ? CP1252
+               : strcmp(key, "ASCII") == 0 || strcmp(key, "USASCII") == 0
+                 ? EITHER : UNKNOWN;
+        snprintf(d->enc_said, sizeof d->enc_said, "%s, from the .cpg%s", word,
+                 d->enc == UNKNOWN ? "; letters above ASCII shown as ?" : "");
+    } else if (id == 0x03 || id == 0x57 || id == 0x58 || id == 0x59) {
+        d->enc = CP1252;
+        snprintf(d->enc_said, sizeof d->enc_said,
+                 "Windows-1252, from the .dbf header");
+    } else if (id) {
+        d->enc = UNKNOWN;
+        snprintf(d->enc_said, sizeof d->enc_said, "code page 0x%02x of the "
+                 ".dbf header; letters above ASCII shown as ?", id);
+    } else {
+        d->enc = EITHER;
+        snprintf(d->enc_said, sizeof d->enc_said,
+                 "not given; read as UTF-8, or Windows-1252 where it is not");
+    }
+}
 
 static int dbf_load(const char *path, dbf *d)
 {
@@ -193,25 +314,36 @@ static int dbf_load(const char *path, dbf *d)
        some do not, so a byte either way is not short. */
     if ((int64_t)d->hlen + (int64_t)d->nrec * d->rlen > d->size + 1)
         d->truncated = 1;
+    dbf_encoding(path, d);
 
     for (p = 32; p + 32 <= d->hlen && d->raw[p] != 0x0d; p += 32) {
         const uint8_t *fd = d->raw + p;
         int   type = fd[11], len = fd[16], k;
-        char  nm[12];
+        char  nm[12], shown[GTY_VEC_NAMELEN];
+        dbf_field *to = NULL;
 
         memcpy(nm, fd, 11);
         nm[11] = 0;
         for (k = 10; k >= 0 && (nm[k] == ' ' || nm[k] == 0); k--) nm[k] = 0;
 
-        if ((type == 'N' || type == 'F') && d->nf < GTY_VEC_MAXFIELDS) {
-            /* A .dbf field name is eleven bytes and the spec says
-               ASCII, but nothing enforces that and this is where a name
-               from a file becomes a name on the screen. */
-            gty_utf8_copy(d->f[d->nf].name, GTY_VEC_NAMELEN, nm, strlen(nm));
-            d->f[d->nf].off = off;
-            d->f[d->nf].len = len;
-            d->f[d->nf].numeric = 1;
-            d->nf++;
+        /* A .dbf field name is eleven bytes and the spec says ASCII, but
+           nothing enforces that and this is where a name from a file becomes
+           a name on the screen. */
+        to_utf8(d->enc, (const uint8_t *)nm, strlen(nm), strlen(nm) >= 10,
+                shown, sizeof shown);
+        if ((type == 'N' || type == 'F') && d->nf < GTY_VEC_MAXFIELDS)
+            to = &d->f[d->nf++];
+        else if (strchr("CNFDL", type) && type) {
+            if (d->nw < MOST_SAID) to = &d->w[d->nw];
+            d->nw++;
+        } else {
+            gty_text_list(d->unread, sizeof d->unread, shown);
+        }
+        if (to) {
+            memcpy(to->name, shown, sizeof shown);
+            to->off = off;
+            to->len = len;
+            to->type = (char)type;
         }
         off += len;
     }
@@ -243,6 +375,55 @@ static double dbf_value(const dbf *d, int32_t rec, int fi)
     return v;
 }
 
+/* What the other columns of a record say.  Returns 0 when it is nothing: a
+   blank field, a logical nobody answered, a row the table does not hold. */
+static int dbf_words(const dbf *d, int32_t rec, const dbf_field *f,
+                     char *out, size_t outsz)
+{
+    int64_t        at = (int64_t)d->hlen + (int64_t)rec * d->rlen + f->off;
+    size_t         n = (size_t)f->len;
+    const uint8_t *p;
+
+    if (rec < 0 || rec >= d->nrec || at + (int64_t)n > d->size) return 0;
+    p = d->raw + at;
+    if (memchr(p, 0, n)) n = strlen((const char *)p);
+    while (n > 0 && p[n - 1] <= ' ') n--;
+    while (n > 0 && *p <= ' ') { p++; n--; }
+    if (n == 0 || *p == '?' || (f->type != 'C' && *p == '*')) return 0;
+    if (f->type == 'D' && n == 8) {
+        if (memcmp(p, "00000000", 8) == 0) return 0;
+        snprintf(out, outsz, "%.4s-%.2s-%.2s", p, p + 4, p + 6);
+    } else {
+        char s[300];
+
+        to_utf8(d->enc, p, n, n == (size_t)f->len, s, sizeof s);
+        gty_text_clean(out, outsz, s, strlen(s));
+    }
+    return out[0] != 0;
+}
+
+static void dbf_describe(const dbf *d, gty_meta **m)
+{
+    char list[900] = "";
+    int  i;
+
+    if (d->raw[2])
+        gty_meta_addf(m, "table last updated", "%04d-%02d-%02d",
+                      1900 + d->raw[1], d->raw[2], d->raw[3]);
+    for (i = 0; i < d->nw && i < MOST_SAID; i++)
+        if (d->w[i].type != 'N' && d->w[i].type != 'F')
+            gty_text_list(list, sizeof list, d->w[i].name);
+    gty_meta_add(m, "text fields", list);
+    if (list[0]) gty_meta_add(m, "text encoding", d->enc_said);
+    for (list[0] = 0, i = 0; i < d->nw && i < MOST_SAID; i++)
+        if (d->w[i].type == 'N' || d->w[i].type == 'F')
+            gty_text_list(list, sizeof list, d->w[i].name);
+    gty_meta_add(m, "numbers past the first 48 fields", list);
+    if (d->nw > MOST_SAID)
+        gty_meta_addf(m, "fields not read", "%d more", d->nw - MOST_SAID);
+    gty_meta_add(m, "fields kept in another file and not read", d->unread);
+}
+
 /* -------------------------------------------------------------- the prj */
 
 static void read_prj(const char *path, gty_vector *v)
@@ -262,7 +443,34 @@ static void read_prj(const char *path, gty_vector *v)
     if (!v->crs[0] && (q = strchr((char *)wkt, '"')) != NULL &&
         (e = strchr(q + 1, '"')) != NULL && e - q - 1 < (int)sizeof v->crs)
         snprintf(v->crs, sizeof v->crs, "%.*s", (int)(e - q - 1), q + 1);
+    /* All of it, when a name is as much as could be made of it. */
+    if (!v->has_proj)
+        gty_meta_addn(&v->meta, "prj", (const char *)wkt, (size_t)len);
     free(wkt);
+}
+
+/* What the header says that a drawing does not: whether these are outlines or
+   lines, and the heights and measures that are in the file and not read. */
+static void describe(const uint8_t *h, gty_meta **m)
+{
+    static const char *const KIND[] = { "Point", 0, "PolyLine", 0, "Polygon",
+                                        0, 0, "MultiPoint" };
+    int32_t type = le32(h + 32);
+    int     base = type % 10;
+
+    if (type < 1 || type > 28 || base < 1 || base > 8 || !KIND[base - 1])
+        return;
+    gty_meta_addf(m, "shape type", "%s%s", KIND[base - 1],
+                  type > 20 ? "M" : type > 10 ? "Z" : "");
+    if (type > 10 && type < 20 && (led(h + 68) != 0.0 || led(h + 76) != 0.0))
+        gty_meta_addf(m, "Z", "%.10g to %.10g, not drawn", led(h + 68),
+                      led(h + 76));
+    /* Below -1e38 is the specification's "no data", and is what a writer with
+       no measures puts here. */
+    if (type > 10 && led(h + 84) > -1e38 &&
+        (led(h + 84) != 0.0 || led(h + 92) != 0.0))
+        gty_meta_addf(m, "M", "%.10g to %.10g, not drawn", led(h + 84),
+                      led(h + 92));
 }
 
 /* ------------------------------------------------------------------ read */
@@ -377,7 +585,7 @@ gty_raster *gty_shp_open(const char *path, char *err, int errsz)
         int32_t clen = be32(buf + at + 4);
         int64_t body = at + 8;
         int32_t type;
-        int64_t start = pi;
+        int64_t start = pi, feat = nfeat;
 
         if (clen < 0 || body + 2 * (int64_t)clen > size) break;
         if (2 * (int64_t)clen < 4) { at = body + 2 * (int64_t)clen; continue; }
@@ -444,10 +652,26 @@ gty_raster *gty_shp_open(const char *path, char *err, int errsz)
                     v->val[(size_t)i * (size_t)npts + (size_t)k] = val;
             }
         }
+        if (nfeat > feat) {
+            int pass;
+
+            for (pass = 0; pass < 2; pass++)
+                for (i = 0; i < d.nw && i < MOST_SAID; i++) {
+                    char    s[300];
+                    int64_t k;
+
+                    if (gty_text_is_name(d.w[i].name) != !pass ||
+                        !dbf_words(&d, rec, &d.w[i], s, sizeof s)) continue;
+                    for (k = feat; k < nfeat; k++)
+                        gty_vector_say(v, k, d.w[i].name, s);
+                }
+        }
         at = body + 2 * (int64_t)clen;
     }
     if (nfeat > 0) v->nfeat = nfeat;
 
+    describe(buf, &v->meta);
+    if (d.raw) dbf_describe(&d, &v->meta);
     read_prj(path, v);
     gty_vector_finish(v);
     {
@@ -501,6 +725,8 @@ gty_raster *gty_shp_open(const char *path, char *err, int errsz)
         if (r && name_beside(path, ".dbf", name, sizeof name))
             gty_raster_beside(r, name);
         if (r && name_beside(path, ".prj", name, sizeof name))
+            gty_raster_beside(r, name);
+        if (r && name_beside(path, ".cpg", name, sizeof name))
             gty_raster_beside(r, name);
         return r;
     }

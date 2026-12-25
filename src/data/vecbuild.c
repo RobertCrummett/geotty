@@ -27,6 +27,9 @@ void gty_vb_free(gty_vecbuild *b)
     free(b->z);
     free(b->feat);
     for (i = 0; i < b->nf; i++) free(b->col[i]);
+    free(b->words);
+    free(b->said);
+    gty_meta_free(b->meta);
     memset(b, 0, sizeof *b);
 }
 
@@ -102,8 +105,19 @@ int gty_vb_field(gty_vecbuild *b, const char *name)
     gty_utf8_copy_str(cut, sizeof cut, name);
     for (i = 0; i < b->nf; i++)
         if (strcmp(b->name[i], cut) == 0) return i;
-    if (b->nf >= GTY_VEC_MAXFIELDS) { b->dropped = 1; return -1; }
+    if (b->nf >= GTY_VEC_MAXFIELDS) {
+        b->dropped = 1;
+        gty_text_list(b->over, sizeof b->over, name);
+        return -1;
+    }
     memcpy(b->name[b->nf], cut, sizeof cut);
+    {
+        char unit[32];
+
+        if (gty_text_unit(name, strlen(name), unit, sizeof unit))
+            gty_meta_unit(&b->meta, b->nf, unit);
+        if (strlen(name) > strlen(cut)) gty_meta_add(&b->meta, cut, name);
+    }
     return b->nf++;
 }
 
@@ -142,6 +156,90 @@ void gty_vb_set_last(gty_vecbuild *b, int field, double v)
     fill(b, field, b->npts - 1, b->npts, v);
 }
 
+/* What a record may say, and all of them together.  gty_vector_say keeps less
+   of a feature than the first; the second is its bound too. */
+#define SAY_RECORD 2000
+#define SAY_ALL    (32u << 20)
+
+void gty_vb_say(gty_vecbuild *b, const char *key, const char *value, size_t n)
+{
+    char   k[64], v[160];
+    size_t nk, nv;
+
+    if (!gty_text_clean(k, sizeof k, key, strlen(key)) ||
+        !gty_text_clean(v, sizeof v, value, n)) return;
+    gty_text_list(b->texts, sizeof b->texts, k);
+    nk = strlen(k) + 1;
+    nv = strlen(v) + 1;
+    if (b->wlen - b->wrec + nk + nv > SAY_RECORD || b->wlen > SAY_ALL) return;
+    if (b->wlen + nk + nv > b->wcap) {
+        b->wcap = b->wcap ? b->wcap * 2 : 4096;      /* past SAY_RECORD */
+        b->words = gty_xrealloc(b->words, b->wcap);
+    }
+    memcpy(b->words + b->wlen, k, nk);
+    memcpy(b->words + b->wlen + nk, v, nv);
+    b->wlen += nk + nv;
+}
+
+void gty_vb_value(gty_vecbuild *b, const char *name, const char *s, size_t n)
+{
+    double d;
+    int    f = -1, code;
+
+    while (n > 0 && (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r')) {
+        s++;
+        n--;
+    }
+    if (gty_text_number(s, n, &d)) {
+        f = gty_vb_field(b, name);
+        gty_vb_set(b, f, d);
+    }
+    /* 0021 is not twenty-one: the noughts in front are how a code is told
+       from a quantity, and a number has nowhere to keep them. */
+    code = n > 1 && s[0] == '0' && s[1] >= '0' && s[1] <= '9';
+    if (f < 0 || code) gty_vb_say(b, name, s, n);
+}
+
+/* What the record just ended said goes to the features it made, or nowhere if
+   it made none. */
+static void keep_words(gty_vecbuild *b)
+{
+    if (b->wlen > b->wrec && b->nfeat > b->rec_feat) {
+        if (b->nsaid == b->saidcap) {
+            b->saidcap = b->saidcap ? b->saidcap * 2 : 256;
+            b->said = gty_xrealloc(b->said,
+                                   (size_t)b->saidcap * sizeof *b->said);
+        }
+        b->said[b->nsaid].from = b->rec_feat;
+        b->said[b->nsaid].to = b->nfeat;
+        b->said[b->nsaid].at = b->wrec;
+        b->said[b->nsaid++].end = b->wlen;
+        b->wrec = b->wlen;
+    }
+    b->wlen = b->wrec;
+    b->rec_feat = b->nfeat;
+}
+
+static void say_words(const gty_vecbuild *b, gty_vector *v)
+{
+    int64_t i, k;
+    int     pass;
+
+    for (i = 0; i < b->nsaid; i++)
+        for (k = b->said[i].from; k < b->said[i].to; k++)
+            for (pass = 0; pass < 2; pass++) {
+                const char *p = b->words + b->said[i].at;
+
+                while (p < b->words + b->said[i].end) {
+                    const char *key = p, *val = p + strlen(p) + 1;
+
+                    if (gty_text_is_name(key) == !pass)
+                        gty_vector_say(v, k, key, val);
+                    p = val + strlen(val) + 1;
+                }
+            }
+}
+
 void gty_vb_end_record(gty_vecbuild *b)
 {
     int i;
@@ -155,6 +253,7 @@ void gty_vb_end_record(gty_vecbuild *b)
     }
     b->rec_first = b->npts;
     b->in_path = 0;
+    keep_words(b);
     if (b->rec < INT32_MAX) b->rec++;
 }
 
@@ -266,8 +365,175 @@ gty_raster *gty_vb_finish(gty_vecbuild *b, const char *path, const char *what,
              (long long)b->nfeat, b->paths ? "line" : "shape",
              b->nfeat == 1 ? "" : "s", nf, nf == 1 ? "" : "s", b->dropped ? " (more not read)" : "",
              note[0] ? " -- " : "", note);
+    gty_meta_add(&b->meta, "text fields", b->texts);
+    gty_meta_add(&b->meta, "numbers past the first 48 fields", b->over);
+    v->meta = b->meta;
+    b->meta = NULL;
+    say_words(b, v);
     gty_vb_free(b);
     return gty_vector_as_raster(v, path, err, errsz);
+}
+
+/* ----------------------------------------------------------- the columns */
+
+/* Are the n letters at `a` this word? */
+static int same_word(const char *a, const char *b, size_t n)
+{
+    size_t i;
+
+    for (i = 0; i < n; i++) {
+        char c = a[i], d = b[i];
+
+        if (c >= 'A' && c <= 'Z') c += 32;
+        if (d >= 'A' && d <= 'Z') d += 32;
+        if (c != d) return 0;
+    }
+    return b[n] == 0;
+}
+
+size_t gty_text_clean(char *out, size_t outsz, const char *s, size_t n)
+{
+    /* What a web page put in a description comes to in letters. */
+    static const struct { const char *is, *was; } E[] = {
+        { " ", "&nbsp;" }, { "\xc2\xb0", "&deg;" }, { "&", "&amp;" },
+        { "<", "&lt;" },   { ">", "&gt;" },         { "\"", "&quot;" },
+        { "'", "&#39;" }
+    };
+    const char *end = s + n, *q;
+    size_t      k = 0, i, m;
+    int         gap = 0;
+
+    while (s < end && *s) {
+        /* A tag has a letter after the bracket, so "a < b" is not one; and
+           it closes, or it is only a bracket. */
+        if (*s == '<' && end - s > 2 &&
+            (((s[1] | 32) >= 'a' && (s[1] | 32) <= 'z') || s[1] == '/' ||
+             s[1] == '!') &&
+            (q = memchr(s, '>', (size_t)(end - s))) != NULL) {
+            /* Of all of them only this one has something inside it that is
+               not for reading. */
+            if (end - s > 6 && same_word(s + 1, "style", 5) &&
+                (s = memchr(q, '<', (size_t)(end - q))) == NULL) break;
+            if (s < q) s = q + 1;
+            gap = 1;
+        } else if (*s == '&' && end - s >= 4) {
+            for (i = 0; i < sizeof E / sizeof E[0]; i++) {
+                m = strlen(E[i].was);
+                if (m <= (size_t)(end - s) && memcmp(s, E[i].was, m) == 0)
+                    break;
+            }
+            if (k + 4 >= outsz) break;
+            if (i == sizeof E / sizeof E[0]) {
+                if (gap && k) out[k++] = ' ';
+                gap = 0;
+                out[k++] = *s++;
+                continue;
+            }
+            s += m;
+            if (i == 0) { gap = 1; continue; }
+            if (gap && k) out[k++] = ' ';
+            gap = 0;
+            memcpy(out + k, E[i].is, strlen(E[i].is));
+            k += strlen(E[i].is);
+        } else if ((unsigned char)*s <= ' ') {
+            gap = 1;
+            s++;
+        } else {
+            if (k + 2 >= outsz) break;
+            if (gap && k) out[k++] = ' ';
+            gap = 0;
+            out[k++] = *s++;
+        }
+    }
+    /* Cut inside a character: the bytes of it that fitted go too. */
+    if (s && s < end && ((unsigned char)*s & 0xc0) == 0x80) {
+        while (k > 0 && ((unsigned char)out[k - 1] & 0xc0) == 0x80) k--;
+        if (k > 0) k--;
+    }
+    out[k] = 0;
+    return k;
+}
+
+void gty_text_list(char *list, size_t size, const char *name)
+{
+    size_t n = strlen(name), at = strlen(list);
+    const char *p;
+
+    if (!n) return;
+    for (p = list; (p = strstr(p, name)) != NULL; p++)
+        if ((p == list || p[-1] == ' ') && (p[n] == 0 || p[n] == ',')) return;
+    if (at + n + 3 > size) return;
+    snprintf(list + at, size - at, "%s%s", at ? ", " : "", name);
+}
+
+int gty_text_is_name(const char *key)
+{
+    return same_word(key, "name", strlen(key));
+}
+
+int gty_text_is_unit(const char *s, size_t n)
+{
+    static const char *const U[] = {
+        "m", "km", "cm", "mm", "um", "nm", "ft", "feet", "foot", "usft",
+        "meter", "meters", "metre", "metres", "mile", "miles", "ha", "acres",
+        "deg", "degs", "degree", "degrees", "rad", "radians", "mrad",
+        "s", "sec", "secs", "second", "seconds", "ms", "msec", "us", "usec",
+        "ns", "min", "minutes", "h", "hr", "hrs", "hour", "hours", "days",
+        "nt", "pt", "ut", "gamma", "gammas", "tesla",
+        "mgal", "mgals", "ugal", "gal", "gu", "eotvos",
+        "ppm", "ppb", "ppt", "pct", "percent", "%", "cps", "cpm", "counts",
+        "kg", "g", "t", "pa", "hpa", "kpa", "mbar", "bar", "atm",
+        "mv", "uv", "nv", "pv", "volt", "volts", "amp", "amps",
+        "ohm", "ohms", "ohmm", "hz", "khz", "mhz", "si", "ev", "kev", "mev",
+        "db", "dbm", "ngy", "gy", "bq", "nsv", "usv", "msv", "knots", "kn",
+        "kph", "mph", "celsius", "kelvin", "degc", "degf", "liters", "litres",
+        "\xc2\xb0", "\xc2\xb0" "c", "\xc2\xb0" "f", "\xc2\xb5" "m",
+        "\xc2\xb5" "s", "\xc2\xb5" "t", "\xc2\xb5" "v", "\xce\xa9",
+        "\xe2\x84\xa6", "\xce\xbc" "m", "\xce\xbc" "s"
+    };
+    size_t i = 0, k;
+    int    sure = 0;
+
+    if (n > 24) return 0;
+    while (i < n) {
+        size_t from = i;
+
+        while (i < n && ((s[i] >= 'a' && s[i] <= 'z') || s[i] == '%' ||
+                         (s[i] >= 'A' && s[i] <= 'Z') ||
+                         ((unsigned char)s[i] >= 0x80 &&
+                          /* the superscripts and the dot between units */
+                          !(i + 1 < n && s[i] == '\xc2' &&
+                            strchr("\xb2\xb3\xb9\xb7", s[i + 1]))))) i++;
+        if (i == from) {
+            if (!strchr(" /*.^-+()0123456789\xc2\xb2\xb3\xb9\xb7", s[i]))
+                return 0;
+            i += s[i] == '\xc2' ? 2 : 1;
+            continue;
+        }
+        /* One capital is a unit only in company: "S/m" is one, and "(K)" is
+           potassium at least as often as it is a temperature. */
+        if (i - from == 1 && s[from] >= 'A' && s[from] <= 'Z') continue;
+        for (k = 0; k < sizeof U / sizeof U[0]; k++)
+            if (strlen(U[k]) == i - from && same_word(s + from, U[k], i - from))
+                break;
+        if (k == sizeof U / sizeof U[0]) return 0;
+        sure = 1;
+    }
+    return sure;
+}
+
+int gty_text_unit(const char *name, size_t n, char *out, size_t outsz)
+{
+    size_t from;
+    char   open;
+
+    while (n > 0 && (unsigned char)name[n - 1] <= ' ') n--;
+    if (n < 4 || (name[n - 1] != ')' && name[n - 1] != ']')) return 0;
+    open = name[n - 1] == ')' ? '(' : '[';
+    for (from = n - 1; from > 0 && name[from - 1] != open; from--) { }
+    if (from < 2 || !gty_text_is_unit(name + from, n - 1 - from)) return 0;
+    gty_utf8_copy(out, outsz, name + from, n - 1 - from);
+    return 1;
 }
 
 /* ------------------------------------------------------------ the text */

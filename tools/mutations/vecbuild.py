@@ -1,4 +1,5 @@
 SOURCE = 'src/data/vecbuild.c'
+SUITE = 'geojson vector'
 MUTATIONS = [
     ('a missing value written as nought',
      'for (i = b->have[f]; i < from; i++) b->col[f][i] = (float)NAN;',
@@ -15,4 +16,36 @@ MUTATIONS = [
     ('an infinite position counted as a place',
      'if (fabs(x) <= VB_FAR && fabs(y) <= VB_FAR) b->placed++;',
      'if (fabs(x) <= HUGE_VAL) b->placed++;'),
+
+    # What the format says besides positions and numbers.
+    ('words kept to the next record',
+     '    b->wlen = b->wrec;\n    b->rec_feat',
+     '    b->rec_feat'),
+    ("a record's words given to one line of it",
+     'for (k = b->said[i].from; k < b->said[i].to; k++)',
+     'for (k = b->said[i].from; k < b->said[i].from + 1; k++)'),
+    ('the name said where the file has it',
+     'if (gty_text_is_name(key) == !pass)',
+     'if (!pass)'),
+    ('numbers past the last channel dropped',
+     'if (f < 0 || code) gty_vb_say',
+     'if (code) gty_vb_say'),
+    ('a code said only as the number it makes',
+     'if (f < 0 || code) gty_vb_say',
+     'if (f < 0) gty_vb_say'),
+    ('a style sheet read as a description',
+     'same_word(s + 1, "style", 5)',
+     '0'),
+    ('the letters after a style sheet lost with it',
+     'if (s < q) s = q + 1;',
+     's = q + 1;'),
+    ('an entity shown as it is spelled',
+     'if (m <= (size_t)(end - s) && memcmp(s, E[i].was, m) == 0)',
+     'if (0)'),
+    ('a bracket in a sentence taken for a tag',
+     "(((s[1] | 32) >= 'a' && (s[1] | 32) <= 'z') || s[1] == '/' ||\n             s[1] == '!') &&",
+     '(s[1] > 0) &&'),
+    ('the unit in a name not taken',
+     'if (gty_text_unit(name, strlen(name), unit, sizeof unit))\n            gty_meta_unit(&b->meta, b->nf, unit);',
+     '(void)unit;'),
 ]

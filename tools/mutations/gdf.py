@@ -1,4 +1,5 @@
 SOURCE = 'src/data/gdf.c'
+SUITE = 'gdf'
 MUTATIONS = [
     ('the null a column declares not honored',
      'return c->has_null && v == c->null ? NAN : v;',
@@ -45,4 +46,24 @@ MUTATIONS = [
     ('no position where each instrument has its own',
      'if (n < nx || strcmp(a + n - nx, xw) != 0) continue;',
      'if (1) continue;'),
+
+    # What the format says besides positions and numbers.
+    ('UNIT in the middle of a word taken for the mark',
+     "if (*p != '=' && *p != ':') continue;",
+     ''),
+    ('what one reading of a line says given to the line',
+     'if (!w->same[i] || !w->now[i][0]) continue;',
+     'if (!w->now[i][0]) continue;'),
+    ('the words of loose stations given to the first',
+     'if (d.line < 0 && say.n) {',
+     'if (0) {'),
+    ('remarks not kept',
+     '            remark(&d, s, n);\n',
+     ''),
+    ('a remark that touches its name taken for the name',
+     'key[k = 4] = 0;',
+     ';'),
+    ('the unit of one channel given to another',
+     'gty_meta_unit(&v->meta, i, unit);',
+     'gty_meta_unit(&v->meta, 0, unit);'),
 ]

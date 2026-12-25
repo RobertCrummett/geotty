@@ -1,4 +1,5 @@
 SOURCE = 'src/data/geojson.c'
+SUITE = 'geojson'
 MUTATIONS = [
     ('latitude taken for x',
      'else        gty_vb_point(&r->b, v[0], v[1], v[2]);',
@@ -24,4 +25,24 @@ MUTATIONS = [
     ('an escaped pair of surrogates read as two letters',
      'if (u >= 0xd800 && u < 0xdc00 && r->end - p > 6 &&',
      'if (0 && r->end - p > 6 &&'),
+
+    # What the format says besides positions and numbers.
+    ('a list or a truth passed over',
+     "if (!r->bad && *at != 'n') gty_vb_say(&r->b, key, at, (size_t)(p - at));",
+     ''),
+    ('a null said as a word',
+     "if (!r->bad && *at != 'n') gty_vb_say",
+     'if (!r->bad) gty_vb_say'),
+    ("the feature's id not said",
+     'words(r, id, "id");',
+     ';'),
+    ('the box given as if it described something',
+     'strcmp(key, "bbox") != 0',
+     '1'),
+    ('numbers past the last channel dropped',
+     'if (f < 0) gty_vb_say(&r->b, key, at, (size_t)(p - at));',
+     ''),
+    ('an object in the description not opened',
+     "*at == '{' && depth < 3",
+     '0'),
 ]

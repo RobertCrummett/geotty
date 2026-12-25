@@ -22,6 +22,7 @@
 
 #include "data/raster.h"
 #include "data/sqlite.h"
+#include "data/vecbuild.h"
 #include "data/vector.h"
 #include "geo/proj.h"
 #include "platform/platform.h"
@@ -247,6 +248,7 @@ typedef struct {
     int         geom;
     int         field[GTY_VEC_MAXFIELDS], nf, nnumeric;
     sink        s;
+    char        texts[900], over[900], blobs[300];   /* columns, by kind */
     int64_t     none, bad;       /* rows with no shape, and with a bad one */
     int64_t     hurt;            /* pages the walk had to pass over */
 } gpkg;
@@ -437,11 +439,49 @@ static int choose(gpkg *g, layer *l, char *why, int whysz)
     return 0;
 }
 
+/* The columns of a row that are no channel: words and dates, and the numbers
+   there was no room for.  By what is in the row and not by what the column was
+   declared as, because SQLite lets a column of numbers hold a word. */
+static void say_row(gpkg *g, const gty_sqvalue *v, int64_t from)
+{
+    int     i, f, pass;
+    int64_t k;
+
+    for (pass = 0; pass < 2; pass++)
+        for (i = f = 0; i < g->t.ncol; i++) {
+            const gty_sqcolumn *c = &g->t.col[i];
+            const gty_sqvalue  *a = &v[i];
+            char                s[300], key[64];
+            int                 channel = f < g->nf && g->field[f] == i;
+
+            if (channel) f++;
+            if (i == g->geom || !c->stored || a->type == GTY_SQ_NULL ||
+                gty_text_is_name(c->name) != !pass) continue;
+            if (a->type == GTY_SQ_BLOB) {
+                gty_text_list(g->blobs, sizeof g->blobs, c->name);
+                continue;
+            }
+            if (a->type == GTY_SQ_TEXT) {
+                gty_text_list(g->texts, sizeof g->texts, c->name);
+                gty_text_clean(s, sizeof s, (const char *)a->p,
+                               GTY_MIN(a->n, 4000));
+            } else {
+                if (channel || c->rowid) continue;
+                if (is_number(c->type))
+                    gty_text_list(g->over, sizeof g->over, c->name);
+                snprintf(s, sizeof s, "%.15g", a->d);
+            }
+            gty_utf8_copy_str(key, sizeof key, c->name);
+            for (k = from; k < g->s.nfeat; k++)
+                gty_vector_say(g->s.v, k, key, s);
+        }
+}
+
 static int feature_row(void *ctx, int64_t rowid, const gty_sqvalue *v)
 {
     gpkg              *g = ctx;
     const gty_sqvalue *b = &v[g->geom];
-    int64_t            start = g->s.npts, k;
+    int64_t            start = g->s.npts, feat = g->s.nfeat, k;
     int                i;
 
     g->s.id = rowid >= 0 && rowid <= 0x7fffffff ? (int32_t)rowid : -1;
@@ -462,6 +502,7 @@ static int feature_row(void *ctx, int64_t rowid, const gty_sqvalue *v)
 
         for (k = start; k < g->s.npts; k++) to[k] = f;
     }
+    if (g->s.nfeat > feat) say_row(g, v, feat);
     return 0;
 }
 
@@ -560,6 +601,199 @@ static void describe(const gpkg *g, int which, const gty_vector *v,
     }
     if (g->n > 1 && add(out, outsz, "; also ") == 0)
         name_layers(g, which, out, outsz);
+}
+
+/* ------------------------------------------------ what it says of itself */
+
+/* gpkg_metadata is a table of documents and gpkg_metadata_reference says what
+   each is about, so the ones about another layer can be left to it. */
+#define MOST_DOCS 64
+#define DOC_BYTES (256u * 1024u)   /* of all of them, and QGIS writes 5 kB */
+
+typedef struct {
+    gpkg       *g;
+    const char *layer;
+    gty_meta  **m;
+    int         c[6];
+    int64_t     doc[MOST_DOCS];
+    int8_t      ours[MOST_DOCS];
+    int         ndoc;
+    size_t      left;
+} telling;
+
+static int optional(const gty_sqtable *t, telling *q, const char *const *names)
+{
+    int i;
+
+    for (i = 0; names[i]; i++) q->c[i] = gty_sqlite_column(t, names[i]);
+    return q->c[0] < 0 ? -1 : 0;
+}
+
+/* One table of these, when the file has it: every one of them is optional and
+   so is most of what is in them. */
+static void ask(gpkg *g, telling *q, const char *table,
+                const char *const *columns, gty_sqrow fn)
+{
+    gty_sqtable t;
+
+    if (gty_sqlite_table(g->db, table, &t) != 0) return;
+    if (optional(&t, q, columns) == 0) gty_sqlite_scan(g->db, &t, fn, q);
+    gty_sqlite_table_free(&t);
+}
+
+static void tell(telling *q, const char *key, const gty_sqvalue *v, int c)
+{
+    if (c >= 0 && v[c].type == GTY_SQ_TEXT)
+        gty_meta_addn(q->m, key, (const char *)v[c].p, GTY_MIN(v[c].n, 8000));
+}
+
+static int tell_contents(void *ctx, int64_t rowid, const gty_sqvalue *v)
+{
+    telling *q = ctx;
+    char     name[128], kind[32], more[200], line[400];
+
+    (void)rowid;
+    text(&v[q->c[0]], name, sizeof name);
+    if (gty_sqlite_same(name, q->layer)) {
+        char id[128] = "";
+
+        if (q->c[1] >= 0) text(&v[q->c[1]], id, sizeof id);
+        if (strcmp(id, name) != 0) tell(q, "identifier", v, q->c[1]);
+        tell(q, "description", v, q->c[2]);
+        tell(q, "last_change", v, q->c[3]);
+        return 0;
+    }
+    kind[0] = more[0] = 0;
+    if (q->c[4] >= 0) text(&v[q->c[4]], kind, sizeof kind);
+    if (q->c[2] >= 0) text(&v[q->c[2]], more, sizeof more);
+    snprintf(line, sizeof line, "%s (%s)%s%s", name, kind, more[0] ? ": " : "",
+             more);
+    gty_meta_add(q->m, "also in the file", line);
+    return 0;
+}
+
+static int tell_reference(void *ctx, int64_t rowid, const gty_sqvalue *v)
+{
+    telling *q = ctx;
+    char     table[128] = "";
+    int      i;
+
+    (void)rowid;
+    if (v[q->c[0]].type != GTY_SQ_INT) return 0;
+    if (q->c[1] >= 0) text(&v[q->c[1]], table, sizeof table);
+    for (i = 0; i < q->ndoc; i++) if (q->doc[i] == v[q->c[0]].i) break;
+    if (i == MOST_DOCS) return 1;
+    if (i == q->ndoc) { q->doc[q->ndoc++] = v[q->c[0]].i; q->ours[i] = 0; }
+    if (!table[0] || gty_sqlite_same(table, q->layer)) q->ours[i] = 1;
+    return 0;
+}
+
+static int tell_document(void *ctx, int64_t rowid, const gty_sqvalue *v)
+{
+    telling           *q = ctx;
+    const gty_sqvalue *a = &v[q->c[0]];
+    int64_t            id = rowid;
+    size_t             i, n = a->n;
+
+    if (q->c[1] >= 0 && v[q->c[1]].type == GTY_SQ_INT) id = v[q->c[1]].i;
+    for (i = 0; i < (size_t)q->ndoc; i++)
+        if (q->doc[i] == id && !q->ours[i]) return 0;
+    if (a->type != GTY_SQ_TEXT || n > q->left) return 0;
+    q->left -= n;
+    for (i = 0; i < n && (a->p[i] <= ' ' || a->p[i] >= 0x80); i++) { }
+    if (i < n && a->p[i] == '<') gty_meta_xml(q->m, (const char *)a->p, n);
+    else gty_meta_addn(q->m, "metadata", (const char *)a->p, n);
+    return 0;
+}
+
+/* gpkg_data_columns: what a column is called in full, and what it holds. */
+static int tell_column(void *ctx, int64_t rowid, const gty_sqvalue *v)
+{
+    static const char *const WHAT[] = { "name", "title", "description" };
+    telling *q = ctx;
+    char     name[128], column[128], key[200], s[300], was[300];
+    int      i, f;
+
+    (void)rowid;
+    if (q->c[1] < 0) return 0;
+    text(&v[q->c[0]], name, sizeof name);
+    if (!gty_sqlite_same(name, q->layer)) return 0;
+    text(&v[q->c[1]], column, sizeof column);
+    snprintf(was, sizeof was, "%s", column);
+    for (i = 0; i < 3; i++) {
+        char unit[32];
+
+        if (q->c[2 + i] < 0) continue;
+        text(&v[q->c[2 + i]], s, sizeof s);
+        /* Most programs write one of the three and copy it to the others. */
+        if (!s[0] || strcmp(s, column) == 0 || strcmp(s, was) == 0) continue;
+        memcpy(was, s, sizeof was);
+        snprintf(key, sizeof key, "%s/%s", column, WHAT[i]);
+        gty_meta_add(q->m, key, s);
+        if (!gty_text_unit(s, strlen(s), unit, sizeof unit)) continue;
+        for (f = 0; f < q->g->nf; f++)
+            if (gty_sqlite_same(q->g->t.col[q->g->field[f]].name, column))
+                gty_meta_unit(q->m, f, unit);
+    }
+    return 0;
+}
+
+static int tell_geometry(void *ctx, int64_t rowid, const gty_sqvalue *v)
+{
+    telling *q = ctx;
+    char     name[128], kind[32];
+    int      i, z[2] = { 0, 0 };
+
+    (void)rowid;
+    text(&v[q->c[0]], name, sizeof name);
+    if (!gty_sqlite_same(name, q->layer) || q->c[1] < 0) return 0;
+    text(&v[q->c[1]], kind, sizeof kind);
+    /* 1 is mandatory and 2 is optional, so only 1 says there are any. */
+    for (i = 0; i < 2; i++)
+        z[i] = q->c[2 + i] >= 0 && v[q->c[2 + i]].type == GTY_SQ_INT &&
+               v[q->c[2 + i]].i == 1;
+    gty_meta_addf(q->m, "geometry_type_name", "%s%s%s", kind,
+                  z[0] ? ", with heights that are not drawn" : "",
+                  z[1] ? ", with measures that are not drawn" : "");
+    return 1;
+}
+
+static void tell_all(gpkg *g, const layer *l, gty_vector *v)
+{
+    static const char *const CONTENTS[] = { "table_name", "identifier",
+        "description", "last_change", "data_type", NULL };
+    static const char *const REFERENCE[] = { "md_file_id", "table_name", NULL };
+    static const char *const DOCUMENT[] = { "metadata", "id", NULL };
+    static const char *const COLUMNS[] = { "table_name", "column_name", "name",
+        "title", "description", NULL };
+    static const char *const GEOMETRY[] = { "table_name",
+        "geometry_type_name", "z", "m", NULL };
+    telling q;
+    int     i;
+
+    memset(&q, 0, sizeof q);
+    q.g = g;
+    q.layer = l->name;
+    q.m = &v->meta;
+    q.left = DOC_BYTES;
+    ask(g, &q, "gpkg_contents", CONTENTS, tell_contents);
+    ask(g, &q, "gpkg_geometry_columns", GEOMETRY, tell_geometry);
+    if (l->srs == 0 || l->srs == -1)
+        gty_meta_add(q.m, "srs", l->srs ? "undefined, and not geographic"
+                                        : "undefined, and geographic");
+    for (i = 0; i < g->nf; i++) {
+        const char *name = g->t.col[g->field[i]].name;
+        char        unit[32];
+
+        if (gty_text_unit(name, strlen(name), unit, sizeof unit))
+            gty_meta_unit(q.m, i, unit);
+    }
+    gty_meta_add(q.m, "text fields", g->texts);
+    gty_meta_add(q.m, "numbers past the first 48 fields", g->over);
+    gty_meta_add(q.m, "binary fields, not read", g->blobs);
+    ask(g, &q, "gpkg_data_columns", COLUMNS, tell_column);
+    ask(g, &q, "gpkg_metadata_reference", REFERENCE, tell_reference);
+    ask(g, &q, "gpkg_metadata", DOCUMENT, tell_document);
 }
 
 /* A database that is not a GeoPackage, or one with nothing but pictures. */
@@ -721,6 +955,7 @@ gty_raster *gty_gpkg_open(const char *path, char *err, int errsz)
     read_srs(&g, g.l[which].srs, v);
     gty_vector_finish(v);
     describe(&g, which, v, file, v->detail, sizeof v->detail);
+    tell_all(&g, &g.l[which], v);
 
     r = gty_vector_as_raster(v, path, err, errsz);
     if (r) {

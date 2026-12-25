@@ -69,6 +69,39 @@ static int field_named(const gty_vector *v, const char *name)
     return -1;
 }
 
+/* What the metadata says under a name, or "" for nothing. */
+static const char *told(const gty_raster *r, const char *key)
+{
+    int i;
+
+    for (i = 0; i < gty_meta_count(r->meta); i++)
+        if (strcmp(gty_meta_key(r->meta, i), key) == 0)
+            return gty_meta_value(r->meta, i);
+    return "";
+}
+
+static void is(const char *got, const char *want)
+{
+    if (!got) got = "nothing";
+    if (strcmp(got, want) != 0) printf("  said: %s\n  not:  %s\n", got, want);
+    CHECK(strcmp(got, want) == 0);
+}
+
+/* What is said of the feature a point is in. */
+static const char *said(const gty_vector *v, int64_t point)
+{
+    const char *s = gty_vector_said_at(v, point);
+
+    return s ? s : "";
+}
+
+static const char *unit(const gty_raster *r, int band)
+{
+    const char *s = gty_meta_unit_of(r->meta, band);
+
+    return s ? s : "";
+}
+
 /* Every feature's points, as "x,y x,y; x,y" -- so that a whole geometry is
    one comparison and a wrong one prints itself. */
 static void shape_is(const gty_vector *v, const char *want)
@@ -275,6 +308,71 @@ static void test_geojson_fields(void)
             gty_raster_close(r);
         }
         gty_buf_free(&b);
+    }
+}
+
+static void test_geojson_words(void)
+{
+    gty_vector *v;
+    gty_raster *r;
+    gty_buf     b = { 0 };
+    int         i;
+
+    gty_test_group("geojson: what is not a number");
+    r = opens("{\"type\":\"FeatureCollection\",\"bbox\":[1,2,3,4],"
+              "\"name\":\"stations\",\"metadata\":{\"title\":\"A \\u00e9\","
+              "\"n\":{\"deep\":[1, 2]},\"none\":null},\"features\":["
+              "{\"type\":\"Feature\",\"id\":\"a1\",\"properties\":{"
+              "\"rock\":\"schist\",\"ok\":true,\"tags\":[1,2],"
+              "\"v (nT)\":3,\"Name\":\"Ak\"},\"geometry\":"
+              "{\"type\":\"Point\",\"coordinates\":[1,2]}},"
+              "{\"type\":\"Feature\",\"properties\":{\"rock\":\"lost\"},"
+              "\"geometry\":null},"
+              "{\"type\":\"Feature\",\"id\":7,\"properties\":{"
+              "\"rock\":null,\"v (nT)\":4},\"geometry\":{\"type\":"
+              "\"MultiLineString\",\"coordinates\":[[[1,2],[3,4]],"
+              "[[5,6],[7,8]]]}}]}", &v);
+    if (r) {
+        /* The name first, whatever order the file has, since what is shown
+           is cut at its end. */
+        is(said(v, 0), "Name=Ak  id=a1  rock=schist  ok=true  tags=[1,2]");
+        /* Both lines of the shape, and not the rock of the one before,
+           which was nowhere. */
+        is(said(v, 1), "id=7");
+        is(said(v, 4), "id=7");
+        is(told(r, "name"), "stations");
+        is(told(r, "metadata/title"), "A \xc3\xa9");
+        is(told(r, "metadata/n/deep"), "[1, 2]");
+        is(told(r, "metadata/none"), "");
+        is(told(r, "bbox"), "");
+        is(told(r, "text fields"), "id, rock, ok, tags, Name");
+        is(unit(r, field_named(v, "v (nT)")), "nT");
+        gty_raster_close(r);
+    }
+
+    /* More numbers than there are channels: said, since not drawn. */
+    gty_buf_puts(&b, "{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\","
+                     "\"coordinates\":[1,2]},\"properties\":{");
+    for (i = 0; i < 50; i++) gty_buf_printf(&b, "%s\"f%d\":%d.5", i ? "," : "",
+                                            i, i);
+    gty_buf_puts(&b, "}}");
+    r = open_bytes(b.data, b.len);
+    CHECK(r != NULL);
+    if (r) {
+        is(said(gty_raster_vector(r), 0), "f48=48.5  f49=49.5");
+        is(told(r, "numbers past the first 48 fields"), "f48, f49");
+        gty_raster_close(r);
+    }
+    gty_buf_free(&b);
+
+    /* What a web page in a value comes to. */
+    r = opens("{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\","
+              "\"coordinates\":[1,2]},\"properties\":{\"d\":\"<style>p {x}"
+              "</style><b>Fell</b>&nbsp;at 3&deg; &amp; &lt;b&gt; a < b > c\"}}",
+              &v);
+    if (r) {
+        is(said(v, 0), "d=Fell at 3\xc2\xb0 & <b> a < b > c");
+        gty_raster_close(r);
     }
 }
 
@@ -490,6 +588,28 @@ static void test_wkt(void)
     }
 }
 
+static void test_wkt_words(void)
+{
+    gty_vector *v;
+    gty_raster *r;
+
+    gty_test_group("wkt: what is not a number");
+    r = opens("# flown 2019\n"
+              "#\n"
+              "geom;rock;depth [m];code;an uncommonly long name for a column\n"
+              "\"POINT (1 2)\";\"a \"\"b\"\" c\";3;007;1\n"
+              "\"POINT (3 4)\";;4;12;2\n", &v);
+    if (!r) return;
+    is(told(r, "comment"), "flown 2019");
+    is(told(r, "text fields"), "rock, code");
+    is(said(v, 0), "rock=a \"b\" c  code=007");
+    is(said(v, 1), "");
+    is(unit(r, field_named(v, "depth [m]")), "m");
+    /* The code is a number all the same, and can be colored by. */
+    CHECK(gty_vector_value(v, field_named(v, "code"), 0) == 7.0f);
+    gty_raster_close(r);
+}
+
 static const char KML[] =
     "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
     "<!-- <Point><coordinates>9,9</coordinates></Point> -->\n"
@@ -654,6 +774,53 @@ static void test_kml(void)
     }
 }
 
+static void test_kml_words(void)
+{
+    gty_vector *v;
+    gty_raster *r;
+    int         i, k;
+
+    gty_test_group("kml: names, descriptions and times");
+    r = opens("<kml><Document><name>Wells</name>"
+              "<description><![CDATA[<b>Drilled</b> &amp; logged]]>"
+              "</description><atom:author><atom:name>A survey</atom:name>"
+              "</atom:author><Style id=\"s\"><name>not this</name></Style>"
+              "<ExtendedData><Data name=\"batch\"><value>12</value></Data>"
+              "</ExtendedData><Schema><SimpleField name=\"d\">"
+              "<displayName>Depth to rock</displayName></SimpleField></Schema>"
+              "<Folder><name>North</name><Placemark><TimeSpan><begin>2001"
+              "</begin><end>2003</end></TimeSpan><description>dry</description>"
+              "<name>W1</name><ExtendedData><Data name=\"id\"><value>0021"
+              "</value></Data><Data name=\"rock\"><value>tuff</value></Data>"
+              "</ExtendedData><Point><coordinates>1,2</coordinates></Point>"
+              "</Placemark></Folder>"
+              "<Placemark><gx:Track><when>2010-05-28</when>"
+              "<gx:coord>3 4 0</gx:coord><when>2010-05-29</when>"
+              "<gx:coord>4 5 0</gx:coord></gx:Track></Placemark>"
+              "<NetworkLink><name>more</name><Link><href>http://x/y.kml</href>"
+              "</Link></NetworkLink></Document></kml>", &v);
+    if (!r) return;
+    is(told(r, "name"), "Wells");
+    /* Once: a style's name is not another of the document's. */
+    for (i = k = 0; i < gty_meta_count(r->meta); i++)
+        k += strcmp(gty_meta_key(r->meta, i), "name") == 0;
+    CHECK(k == 1);
+    is(told(r, "description"), "Drilled & logged");
+    is(told(r, "author/name"), "A survey");
+    is(told(r, "Folder/name"), "North");
+    is(told(r, "NetworkLink/name"), "more");
+    is(told(r, "NetworkLink/href"), "http://x/y.kml");
+    is(told(r, "d/displayName"), "Depth to rock");
+    /* The document's own data is not the first placemark's. */
+    is(told(r, "batch"), "12");
+    CHECK(field_named(v, "batch") < 0);
+    is(said(v, 0), "name=W1  begin=2001  end=2003  description=dry  id=0021"
+                   "  rock=tuff");
+    is(said(v, 1), "when=2010-05-28 to 2010-05-29");
+    CHECK(gty_vector_value(v, field_named(v, "id"), 0) == 21.0f);
+    gty_raster_close(r);
+}
+
 static const char GPX[] =
     "<?xml version='1.0'?>\n<!DOCTYPE gpx [ <!ENTITY a \"<b></b>"
     "<wpt lat='5' lon='5'/>\"> ]>\n"
@@ -721,6 +888,43 @@ static void test_gpx(void)
         }
         gty_buf_free(&b);
     }
+}
+
+static void test_gpx_words(void)
+{
+    gty_vector *v;
+    gty_raster *r;
+
+    gty_test_group("gpx: names and times");
+    r = opens("<gpx version=\"1.1\" creator=\"a logger\"><metadata>"
+              "<name>Loop</name><author><name>A club</name></author>"
+              "<copyright author=\"them\"><year>2020</year></copyright>"
+              "<link href=\"http://x/\"/><time>2020-01-01T00:00:00Z</time>"
+              "</metadata>"
+              "<wpt lat=\"1\" lon=\"2\"><time>2020-01-02</time><name>17</name>"
+              "<sym>Dot</sym></wpt>"
+              "<rte><name>R</name><rtept lat=\"1\" lon=\"3\"><name>gate</name>"
+              "</rtept><rtept lat=\"2\" lon=\"3\"><name>top</name></rtept></rte>"
+              "<trk><name>T</name><type>hike</type><trkseg>"
+              "<trkpt lat=\"3\" lon=\"3\"><time>08:00</time></trkpt>"
+              "<trkpt lat=\"x\" lon=\"3\"><ele>900</ele></trkpt>"
+              "<trkpt lat=\"4\" lon=\"3\"><time>09:00</time><ele>5</ele></trkpt>"
+              "</trkseg></trk></gpx>", &v);
+    if (!r) return;
+    is(told(r, "creator"), "a logger");
+    is(told(r, "name"), "Loop");
+    is(told(r, "author/name"), "A club");
+    is(told(r, "copyright"), "them");
+    is(told(r, "copyright/year"), "2020");
+    is(told(r, "link"), "http://x/");
+    is(told(r, "time"), "2020-01-01T00:00:00Z");
+    is(said(v, 0), "name=17  time=2020-01-02  sym=Dot");
+    is(said(v, 1), "name=R  points=gate, top");
+    is(said(v, 3), "name=T  type=hike  time=08:00 to 09:00");
+    /* A point that is nowhere has no height to give the whole track. */
+    CHECK(isnan(gty_vector_value(v, field_named(v, "ele"), 3)));
+    CHECK(gty_vector_value(v, field_named(v, "ele"), 4) == 5.0f);
+    gty_raster_close(r);
 }
 
 /* Whatever is left of a file, and whatever has been written over it, either
@@ -799,13 +1003,17 @@ void gty_tests_geojson(void)
     test_numbers();
     test_geojson_geometries();
     test_geojson_fields();
+    test_geojson_words();
     test_geojson_sequences();
     test_geojson_cut();
     test_geojson_crs();
     test_geojson_refusals();
     test_wkt();
+    test_wkt_words();
     test_kml();
+    test_kml_words();
     test_gpx();
+    test_gpx_words();
     test_damage();
     gty_file_remove(GFILE);
 }

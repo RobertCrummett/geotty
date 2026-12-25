@@ -5,6 +5,7 @@ taken from the wrong place is still a number, and a survey colored by the
 wrong column still draws.  Every offset and every loop bound is moved here.
 """
 SOURCE = 'src/data/shp.c'
+SUITE = 'vector'
 MUTATIONS = [
     # The table's own length against the file's.  Without it the geometry
     # is whole, the counts are right, :info is word for word the same, and
@@ -48,8 +49,8 @@ MUTATIONS = [
      'int64_t pts = plist + 4 * (int64_t)nparts;',
      'int64_t pts = plist;'),
     ('the record header taken as four bytes rather than eight',
-     '        int64_t body = at + 8;\n        int32_t type;\n        int64_t start = pi;',
-     '        int64_t body = at + 4;\n        int32_t type;\n        int64_t start = pi;'),
+     '        int64_t body = at + 8;\n        int32_t type;\n        int64_t start = pi, feat = nfeat;',
+     '        int64_t body = at + 4;\n        int32_t type;\n        int64_t start = pi, feat = nfeat;'),
     ('the content length read little-endian, as the records are',
      '''    for (at = 100; at + 8 <= size; rec++) {
         int32_t clen = be32(buf + at + 4);''',
@@ -92,4 +93,30 @@ MUTATIONS = [
     ('the parameters of a .prj not used',
      'v->has_proj = gty_proj_from_wkt_horizontal(',
      'v->has_proj = 0 && gty_proj_from_wkt_horizontal('),
+
+    # What the format says besides positions and numbers.
+    ('Latin-1 cut for unfinished UTF-8',
+     'if (i + need > n && !full) return 0;',
+     ''),
+    ("the header's code page put before the .cpg",
+     'if (key[0]) {\n        d->enc',
+     'if (key[0] && !id) {\n        d->enc'),
+    ('a word given to the first part of a shape',
+     'for (k = feat; k < nfeat; k++)\n                        gty_vector_say',
+     'for (k = 0; k < 1; k++)\n                        gty_vector_say'),
+    ('a date of noughts given as a date',
+     'if (memcmp(p, "00000000", 8) == 0) return 0;',
+     ''),
+    ('a logical nobody answered given as an answer',
+     "*p == '?' || ",
+     ''),
+    ("the table's date a century out",
+     '1900 + d->raw[1]',
+     '2000 + d->raw[1]'),
+    ('the name said where the table has it',
+     'if (gty_text_is_name(d.w[i].name) != !pass ||',
+     'if (pass ||'),
+    ('letters of an unknown code page guessed at',
+     "if (c >= 0x80 && enc == UNKNOWN) c = '?';\n        else if",
+     'if'),
 ]

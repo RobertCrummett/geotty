@@ -206,6 +206,39 @@ static void test_not_a_table(void)
     free(body);
 }
 
+/* What the metadata says under a name, or "" for nothing. */
+static const char *told(const gty_raster *r, const char *key)
+{
+    int i;
+
+    for (i = 0; i < gty_meta_count(r->meta); i++)
+        if (strcmp(gty_meta_key(r->meta, i), key) == 0)
+            return gty_meta_value(r->meta, i);
+    return "";
+}
+
+static void is(const char *got, const char *want)
+{
+    if (!got) got = "nothing";
+    if (strcmp(got, want) != 0) printf("  said: %s\n  not:  %s\n", got, want);
+    CHECK(strcmp(got, want) == 0);
+}
+
+/* What is said of the feature a point is in. */
+static const char *said(const gty_vector *v, int64_t point)
+{
+    const char *s = gty_vector_said_at(v, point);
+
+    return s ? s : "";
+}
+
+static const char *unit(const gty_raster *r, int band)
+{
+    const char *s = gty_meta_unit_of(r->meta, band);
+
+    return s ? s : "";
+}
+
 /* ------------------------------------------------- the columns it picks */
 
 /* Each case is one file, written from scratch, and the columns its numbers
@@ -357,6 +390,133 @@ static void test_named_columns_win(void)
             CHECK(ymin >= 37.89 && ymax <= 37.93);
         }
         gty_raster_close(r);
+    }
+    gty_file_remove(VFILE);
+}
+
+/* Three lines so straight that the northing has three values in all. */
+static void straight(char *out, size_t size, const char *header)
+{
+    size_t n = (size_t)snprintf(out, size, "%s\n", header);
+    int    k, i;
+
+    for (k = 0; k < 3; k++)
+        for (i = 0; i < 40; i++)
+            n += (size_t)snprintf(out + n, size - n,
+                "%d,%d,%d,%d\n",
+                500000 + i * 10, 7000000 + k * 100, k + 1, (k + 1) * 100 + i);
+}
+
+static void test_a_letter_is_a_name(void)
+{
+    static char body[8192];
+    size_t      n;
+    int         i;
+
+    gty_test_group("columns named for an axis, and flown dead straight");
+    straight(body, sizeof body, "x,y,line,mag");
+    one_guess("x and y", body, "x=x ", "y=y ", 1, 120);
+    straight(body, sizeof body, "easting (m),northing (m),line,mag");
+    one_guess("words with units", body, "x=easting (m)", "y=northing (m)", 1,
+              120);
+    /* Even steps, and four of them. */
+    one_guess("a short traverse",
+              "name,lon,lat,v\na,1.5,50.1,3\nb,1.6,50.2,9\nc,1.7,50.15,4\n"
+              "d,1.8,50.3,8\n", "x=lon", "y=lat", 0, 4);
+    /* A name that only begins as an axis does is still held to moving. */
+    n = (size_t)snprintf(body, sizeof body, "north_ref,X,Y,mag\n");
+    for (i = 0; i < 200; i++)
+        n += (size_t)snprintf(body + n, sizeof body - n, "%d,%d,%d,%d\n",
+                              1000 + i, 500000 + (i * 37) % 211 * 10,
+                              6000000 + (i * 53) % 199 * 10, (i * i) % 97);
+    one_guess("a counter called north_ref", body, "x=X", "y=Y", 0, 200);
+    /* And a component called X loses to a longitude. */
+    n = (size_t)snprintf(body, sizeof body, "X,Y,Lat,Lon\n");
+    for (i = 0; i < 200; i++)
+        n += (size_t)snprintf(body + n, sizeof body - n, "%d,%d,%.2f,%.4f\n",
+                              (i * 37) % 211, (i * 53) % 199,
+                              40.0 + (i / 50) * 0.5, -110.0 + (i % 50) * 0.013);
+    one_guess("X beside Lon", body, "x=Lon", "y=Lat", 0, 200);
+}
+
+static void test_text_metadata(void)
+{
+    char        err[256] = { 0 };
+    gty_raster *r;
+    gty_vector *v;
+
+    gty_test_group("text: what is not a number");
+    CHECK(write_text(VFILE,
+        "A survey of the hills\n"
+        "# flown 2019\n"
+        "# -----\n"
+        "East,North,Tmi,Rock,U (ppm)\n"
+        "[m],[m],nT,,\n"
+        "500000.5,7000000.2,51000.1,granite,1\n"
+        "500010.7,7000003.2,51001.4,\"gneiss, banded\",2\n"
+        "500021.7,7000009.2,<0.5,schist,3\n"
+        "500031.7,7000011.2,51003.5,,5\n") == 0);
+    r = gty_raster_open(VFILE, err, sizeof err);
+    CHECK(r != NULL);
+    if (r) {
+        v = gty_raster_vector(r);
+        CHECK(v->npts == 4 && v->nfields == 2);
+        is(told(r, "heading"), "A survey of the hills");
+        is(told(r, "comment"), "flown 2019");
+        CHECK(gty_meta_count(r->meta) == 4);
+        is(told(r, "text fields"), "Rock");
+        is(told(r, "not numbers in Tmi"), "1, the first \"<0.5\"");
+        is(unit(r, 0), "nT");
+        is(unit(r, 1), "ppm");
+        is(said(v, 0), "Rock=granite");
+        is(said(v, 1), "Rock=gneiss, banded");
+        is(said(v, 3), "");
+        gty_raster_close(r);
+    } else printf("  %s\n", err);
+
+    /* A header behind a comment, as GMT and numpy write one, and a sentence
+       of as many words, which is not. */
+    CHECK(write_text(VFILE, "# lon lat mag\n10 40 5\n12 43 6\n11 41 9\n")
+          == 0);
+    r = gty_raster_open(VFILE, err, sizeof err);
+    CHECK(r != NULL);
+    if (r) {
+        CHECK(strstr(r->detail, "x=lon y=lat") != NULL);
+        is(gty_raster_vector(r)->name[0], "mag");
+        CHECK(gty_raster_vector(r)->npts == 3);
+        gty_raster_close(r);
+    }
+    CHECK(write_text(VFILE, "# lon then value\n10 40 5\n12 43 6\n11 41 9\n")
+          == 0);
+    r = gty_raster_open(VFILE, err, sizeof err);
+    CHECK(r != NULL);
+    if (r) {
+        CHECK(strncmp(gty_raster_vector(r)->name[0], "column", 6) == 0);
+        gty_raster_close(r);
+    }
+
+    /* A word is a line's where the whole line has it. */
+    {
+        static char body[8192];
+        size_t      n = (size_t)snprintf(body, sizeof body,
+                                         "line,x,y,v,date,pilot\n");
+        int         i;
+
+        for (i = 0; i < 120; i++)
+            n += (size_t)snprintf(body + n, sizeof body - n,
+                                  "%d,%d,%d,%d,2019/01/%02d,%s\n", i / 40,
+                                  500000 + i % 40 * 10, 7000000 + i / 40 * 100,
+                                  i * i % 83, i / 40 + 1, i % 2 ? "a" : "b");
+        CHECK(write_text(VFILE, body) == 0);
+        r = gty_raster_open(VFILE, err, sizeof err);
+        CHECK(r != NULL);
+        if (r) {
+            v = gty_raster_vector(r);
+            CHECK(v->nfeat == 3);
+            is(said(v, 0), "date=2019/01/01");
+            is(said(v, 119), "date=2019/01/03");
+            gty_raster_close(r);
+        }
     }
     gty_file_remove(VFILE);
 }
@@ -1360,6 +1520,135 @@ static void test_shapefile(void)
    gigabytes, and die -- a crash any hostile file could produce.  Points
    that are not in the file are not counted, so this opens as what it is:
    a shapefile with nothing in it, refused with words. */
+#define CPGFILE "gty_test.cpg"
+
+/* A table of the given fields, two records of them written out in full. */
+static void write_dbf(const char *names, const char *types, const int *len,
+                      int driver, const char *rows)
+{
+    uint8_t h[32 + 60 * 32 + 1];
+    int     n = (int)strlen(types), i, rlen = 1, hlen = 32 + 32 * n + 1;
+    FILE   *f = fopen(DBFFILE, "wb");
+
+    memset(h, 0, sizeof h);
+    h[0] = 3; h[1] = 119; h[2] = 7; h[3] = 4; h[29] = (uint8_t)driver;
+    put_le32(h + 4, 2);
+    for (i = 0; i < n; i++) {
+        size_t k = strcspn(names, ",");
+
+        memcpy(h + 32 + 32 * i, names, k);
+        names += k + (names[k] == ',');
+        h[32 + 32 * i + 11] = (uint8_t)types[i];
+        h[32 + 32 * i + 16] = (uint8_t)len[i];
+        rlen += len[i];
+    }
+    h[8] = (uint8_t)hlen;   h[9] = (uint8_t)(hlen >> 8);
+    h[10] = (uint8_t)rlen;  h[11] = (uint8_t)(rlen >> 8);
+    h[hlen - 1] = 0x0d;
+    CHECK(f != NULL);
+    if (!f) return;
+    fwrite(h, 1, (size_t)hlen, f);
+    fwrite(rows, 1, (size_t)(2 * rlen), f);
+    fclose(f);
+}
+
+static void test_dbf_words(void)
+{
+    static const int LEN[] = { 6, 8, 1, 4, 10, 4 };
+    static const char ROWS[] =
+        " Andr\xe9 20190704T 1.50000000012 Ann"
+        " abcde\xc3        ? 2.50000000013    ";
+    static const char SOUND[] =
+        " Andr\xc3\xa9""20190704T 1.50000000012 Ann"
+        " abcde\xc3""00000000F 2.50000000013    ";
+    static const struct { int driver; const char *cpg, *a, *b, *said; } E[] = {
+        { 0x57, NULL, "Andr\xc3\xa9", "abcde\xc3\x83",
+          "Windows-1252, from the .dbf header" },
+        { 0, "ISO-8859-1\r\n", "Andr\xc3\xa9", "abcde\xc3\x83",
+          "ISO-8859-1, from the .cpg" },
+        { 0, NULL, "Andr\xc3\xa9", "abcde",
+          "not given; read as UTF-8, or Windows-1252 where it is not" },
+        { 0x57, "UTF-8", "Andr\xc3\xa9", "abcde", "UTF-8, from the .cpg" },
+        { 0, "cp932", "Andr?", "abcde?",
+          "cp932, from the .cpg; letters above ASCII shown as ?" },
+        { 0x65, NULL, "Andr?", "abcde?", "code page 0x65 of the .dbf header; "
+          "letters above ASCII shown as ?" }
+    };
+    char        err[256], want[200];
+    gty_raster *r;
+    gty_vector *v;
+    int         i;
+
+    gty_test_group("a shapefile's words");
+    for (i = 0; i < 6; i++) {
+        CHECK(write_shapefile() == 0);
+        write_dbf("ROCK,FLOWN,OK,V,MEMO,NAME", "CDLNMC", LEN, E[i].driver,
+                  ROWS);
+        gty_file_remove(CPGFILE);
+        if (E[i].cpg) CHECK(write_text(CPGFILE, E[i].cpg) == 0);
+        r = gty_raster_open(SHPFILE, err, sizeof err);
+        CHECK(r != NULL);
+        if (!r) continue;
+        v = gty_raster_vector(r);
+        CHECK(v->nfields == 1 && gty_vector_value(v, 0, 5) == 2.5f);
+        snprintf(want, sizeof want, "NAME=Ann  ROCK=%s  FLOWN=2019-07-04  OK=T",
+                 E[i].a);
+        is(said(v, 2), want);
+        snprintf(want, sizeof want, "ROCK=%s", E[i].b);
+        is(said(v, 3), want);
+        is(told(r, "text encoding"), E[i].said);
+        if (!i) {
+            is(told(r, "table last updated"), "2019-07-04");
+            is(told(r, "text fields"), "ROCK, FLOWN, OK, NAME");
+            is(told(r, "fields kept in another file and not read"), "MEMO");
+            is(told(r, "shape type"), "PolyLine");
+        }
+        gty_raster_close(r);
+    }
+
+    /* UTF-8 with nothing to say so, and a date of noughts. */
+    gty_file_remove(CPGFILE);
+    write_dbf("ROCK,FLOWN,OK,V,MEMO,NAME", "CDLNMC", LEN, 0, SOUND);
+    r = gty_raster_open(SHPFILE, err, sizeof err);
+    CHECK(r != NULL);
+    if (r) {
+        v = gty_raster_vector(r);
+        is(said(v, 0), "NAME=Ann  ROCK=Andr\xc3\xa9  FLOWN=2019-07-04  OK=T");
+        is(said(v, 5), "ROCK=abcde  OK=F");
+        gty_raster_close(r);
+    }
+
+    /* Fifty numbers: two past the channels there are. */
+    {
+        char names[400] = "", types[51] = "", rows[400] = "";
+        int  len[50], n = 0;
+
+        for (i = 0; i < 50; i++) {
+            len[i] = 2;
+            types[i] = 'N';
+            n += snprintf(names + n, sizeof names - (size_t)n, "%sF%d",
+                          i ? "," : "", i);
+        }
+        for (n = 0; n < 2; n++)
+            for (strcat(rows, " "), i = 0; i < 50; i++)
+                snprintf(rows + strlen(rows), 4, "%2d", i + n);
+        write_dbf(names, types, len, 0, rows);
+        r = gty_raster_open(SHPFILE, err, sizeof err);
+        CHECK(r != NULL);
+        if (r) {
+            v = gty_raster_vector(r);
+            CHECK(v->nfields == 48);
+            is(said(v, 0), "F48=48  F49=49");
+            is(said(v, 3), "F48=49  F49=50");
+            is(told(r, "numbers past the first 48 fields"), "F48, F49");
+            is(told(r, "text fields"), "");
+            gty_raster_close(r);
+        }
+    }
+    gty_file_remove(SHPFILE);
+    gty_file_remove(DBFFILE);
+}
+
 static void test_shapefile_hostile_counts(void)
 {
     uint8_t    buf[256];
@@ -1670,6 +1959,8 @@ void gty_tests_vector(void)
 {
     test_named_columns_win();
     test_column_guessing();
+    test_a_letter_is_a_name();
+    test_text_metadata();
     test_values_and_readout();
     test_vector_spread();
     test_vector_positions();
@@ -1677,6 +1968,7 @@ void gty_tests_vector(void)
     test_text_above_ascii();
     test_comment_is_not_a_row();
     test_shapefile();
+    test_dbf_words();
     test_a_shapefile_cut_short();
     test_a_dbf_cut_short();
     test_shapefile_hostile_counts();

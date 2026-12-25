@@ -502,6 +502,79 @@ static void stations(const char *name, int nrow)
     t_end(&t);
 }
 
+/* What the metadata says under a name, or "" for nothing. */
+static const char *told(const gty_raster *r, const char *key)
+{
+    int i;
+
+    for (i = 0; i < gty_meta_count(r->meta); i++)
+        if (strcmp(gty_meta_key(r->meta, i), key) == 0)
+            return gty_meta_value(r->meta, i);
+    return "";
+}
+
+static void is(const char *got, const char *want)
+{
+    if (!got) got = "nothing";
+    if (strcmp(got, want) != 0) printf("  said: %s\n  not:  %s\n", got, want);
+    CHECK(strcmp(got, want) == 0);
+}
+
+/* What is said of the feature a point is in. */
+static const char *said(const gty_vector *v, int64_t point)
+{
+    const char *s = gty_vector_said_at(v, point);
+
+    return s ? s : "";
+}
+
+/* The tables a file may have about itself, all of them optional. */
+static void described(void)
+{
+    static table  t;
+    static record r;
+    static const struct { int id; const char *text; } DOC[] = {
+        { 1, "<qgis><title>ours</title></qgis>" },
+        { 2, "<a><b>another layer's</b></a>" }, { 3, "plain words" }
+    };
+    static const char *const REF[3] = { "stations", "scratch", NULL };
+    int i;
+
+    t_start(&t, db_table("table", "gpkg_data_columns",
+        "CREATE TABLE gpkg_data_columns (table_name TEXT, column_name TEXT, "
+        "name TEXT, title TEXT, description TEXT)"));
+    memset(&r, 0, sizeof r);
+    r_text(&r, "stations"); r_text(&r, "count"); r_text(&r, "count");
+    r_text(&r, "Total count [cps]"); r_text(&r, "all windows");
+    t_row(&t, 1, &r);
+    memset(&r, 0, sizeof r);
+    r_text(&r, "scratch"); r_text(&r, "flag"); r_text(&r, "no");
+    r_text(&r, "no [m]"); r_null(&r);
+    t_row(&t, 2, &r);
+    t_end(&t);
+
+    t_start(&t, db_table("table", "gpkg_metadata",
+        "CREATE TABLE gpkg_metadata (id INTEGER PRIMARY KEY, md_scope TEXT, "
+        "metadata TEXT)"));
+    for (i = 0; i < 3; i++) {
+        memset(&r, 0, sizeof r);
+        r_null(&r); r_text(&r, "dataset"); r_text(&r, DOC[i].text);
+        t_row(&t, DOC[i].id, &r);
+    }
+    t_end(&t);
+    t_start(&t, db_table("table", "gpkg_metadata_reference",
+        "CREATE TABLE gpkg_metadata_reference (reference_scope TEXT, "
+        "table_name TEXT, md_file_id INTEGER)"));
+    for (i = 0; i < 3; i++) {
+        memset(&r, 0, sizeof r);
+        r_text(&r, "table");
+        if (REF[i]) r_text(&r, REF[i]); else r_null(&r);
+        r_int(&r, DOC[i].id);
+        t_row(&t, i + 1, &r);
+    }
+    t_end(&t);
+}
+
 static void build_stations(void)
 {
     static const entry E[] = { { "stations", "features", 32611 } };
@@ -859,6 +932,51 @@ static void test_short_rows(void)
         CHECK(strcmp(ra->crs, "Mine grid") == 0 && !ra->has_proj);
         gty_raster_close(ra);
     }
+    gty_file_remove(GFILE);
+}
+
+static void test_metadata(void)
+{
+    static const entry E[] = { { "stations", "features", 32611 },
+                               { "scratch", "features", 32611 } };
+    char        err[256] = { 0 };
+    gty_raster *r;
+    gty_vector *v;
+
+    gty_test_group("gpkg metadata");
+    db_start();
+    system_tables(E, 2);
+    stations("stations", 20);
+    stations("scratch", 0);
+    described();
+    db_end();
+    CHECK(db_write(GFILE) == 0);
+    r = gty_raster_open(GFILE, err, sizeof err);
+    CHECK(r != NULL);
+    if (!r) { printf("  %s\n", err); return; }
+    v = gty_raster_vector(r);
+    /* A word by the column it is in, a date as it is stored. */
+    is(said(v, 0), "note, or not=12.5  seen=2026-12-24");
+    is(said(v, 19), "note, or not=12.5  seen=2026-12-24");
+    is(told(r, "text fields"), "note, or not, seen");
+    is(told(r, "last_change"), "2026-12-24T00:00:00Z");
+    is(told(r, "also in the file"), "scratch (features)");
+    /* Its 1 for measures is that every shape has them. */
+    is(told(r, "geometry_type_name"),
+       "GEOMETRY, with measures that are not drawn");
+    /* The identifier is the table's name, and said already. */
+    is(told(r, "identifier"), "");
+    is(told(r, "count/name"), "");
+    is(told(r, "count/title"), "Total count [cps]");
+    is(told(r, "count/description"), "all windows");
+    is(gty_meta_unit_of(r->meta, 1), "cps");
+    is(told(r, "flag/title"), "");
+    CHECK(gty_meta_unit_of(r->meta, 2) == NULL);
+    is(told(r, "title"), "ours");
+    is(told(r, "metadata"), "plain words");
+    is(told(r, "b"), "");
+    is(told(r, "srs"), "");
+    gty_raster_close(r);
     gty_file_remove(GFILE);
 }
 
@@ -1279,6 +1397,7 @@ void gty_tests_gpkg(void)
     test_shapes();
     test_columns();
     test_short_rows();
+    test_metadata();
     test_layers();
     test_refusals();
     test_wal();

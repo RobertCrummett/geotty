@@ -302,6 +302,38 @@ static const char *next_row(const char *p, const char *end)
     return end;
 }
 
+/* A field that is words, its doubled quotes made single. */
+static void say(gty_vecbuild *b, const char *name, const char *s, size_t n,
+                int quoted)
+{
+    char   t[400];
+    size_t i, k = 0;
+
+    for (i = 0; i < n && k < sizeof t; i++) {
+        t[k++] = s[i];
+        if (quoted && s[i] == '"') i++;
+    }
+    gty_vb_say(b, name, t, k);
+}
+
+/* The remarks before the table. */
+#define REMARKS 100
+
+static void remarks(gty_vecbuild *b, const char *p, const char *end)
+{
+    int k;
+
+    for (k = 0; k < REMARKS && p < end; k++) {
+        const char *e = memchr(p, '\n', (size_t)(end - p));
+
+        if (!e) e = end;
+        p = blank(p, e);
+        while (p < e && is_comment(p)) p++;
+        gty_meta_addn(&b->meta, "comment", p, (size_t)(e - p));
+        p = e + 1;
+    }
+}
+
 int gty_wkt_looks_like(const uint8_t *m, size_t n)
 {
     const char *p = (const char *)m, *end = p + n;
@@ -373,7 +405,7 @@ gty_raster *gty_wkt_open(const char *path, char *err, int errsz)
     const char *text, *p, *end;
     size_t      len;
     char       *buf, crs[64] = "", note[64] = "", delim;
-    char        (*name)[GTY_VEC_NAMELEN];
+    char        (*name)[96];
     int        *slot, i, row = 0;
 
     memset(&r, 0, sizeof r);
@@ -381,6 +413,7 @@ gty_raster *gty_wkt_open(const char *path, char *err, int errsz)
     if (!buf) return NULL;
     end = text + len;
     p = next_row(text, end);
+    remarks(&r.b, text, p);
     delim = pick_delim(p, end);
 
     name = gty_xcalloc(MAX_COLS, sizeof *name);
@@ -421,7 +454,7 @@ gty_raster *gty_wkt_open(const char *path, char *err, int errsz)
             while (n > 0 && blank_at(s + n - 1, end)) n--;
             if (header) {
                 if (col < MAX_COLS && n > 0)
-                    gty_utf8_copy(name[col], GTY_VEC_NAMELEN, s, n);
+                    gty_utf8_copy(name[col], sizeof name[col], s, n);
             } else if (is_geometry(s, n)) {
                 /* The first geometry of the row.  A second is usually the
                    label point or the bounding box of the first. */
@@ -437,6 +470,13 @@ gty_raster *gty_wkt_open(const char *path, char *err, int errsz)
             } else if (col < MAX_COLS && gty_text_number(s, n, &d)) {
                 if (slot[col] < 0) slot[col] = gty_vb_field(&r.b, name[col]);
                 gty_vb_set(&r.b, slot[col], d);
+                /* Past the fields there is room for, or a code: see
+                   gty_vb_value. */
+                if (slot[col] < 0 ||
+                    (n > 1 && s[0] == '0' && s[1] >= '0' && s[1] <= '9'))
+                    gty_vb_say(&r.b, name[col], s, n);
+            } else if (col < MAX_COLS && n > 0) {
+                say(&r.b, name[col], s, n, quoted);
             }
             if (p >= end || *p == '\n') break;
             p++;

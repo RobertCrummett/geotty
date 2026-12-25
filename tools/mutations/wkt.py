@@ -1,4 +1,5 @@
 SOURCE = 'src/data/wkt.c'
+SUITE = 'geojson'
 MUTATIONS = [
     ('a measure taken for a height',
      'if (n < 3 || m) v[2] = NAN;',
@@ -18,4 +19,15 @@ MUTATIONS = [
     ('a number cut short by the end of the file believed',
      'if (n < 2 || blank(p, end) >= end) return NULL;',
      'if (n < 2) return NULL;'),
+
+    # What the format says besides positions and numbers.
+    ('doubled quotes left double',
+     'if (quoted && s[i] == \'"\') i++;',
+     ''),
+    ('remarks above the table skipped',
+     '    remarks(&r.b, text, p);\n',
+     ''),
+    ('a code said only as the number it makes',
+     "(n > 1 && s[0] == '0' && s[1] >= '0' && s[1] <= '9'))",
+     '0)'),
 ]
