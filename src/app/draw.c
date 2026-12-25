@@ -928,11 +928,11 @@ void render_help(gty_app *a)
            more. */
         gty_buf_printf(&raw, "\n  'KEY jumps, mKEY sets one   (:h marks)\n");
     } else if (a->help_kind == GTY_HELP_INFO) {
-        /* Composed unwrapped and folded by wrap_into with everything else,
-           so the panel's own lines are the lines a yank takes.  info_text
-           does its own folding for --print and the log, where there is no
-           panel to fold to. */
-        info_compose(a, &raw);
+        /* Folded here and not by wrap_into below, which refills paragraphs:
+           every line of this is a fact of its own, and it ran them together
+           -- "774 x 645  float32 stored as Geosoft grid" -- which nobody saw
+           until there were sixty of them and somebody took a photograph. */
+        info_text(a, &raw, width);
     } else if (a->help_kind == GTY_HELP_SEARCH) {
         gty_help_search(&raw, a->help_find);
     } else if (a->help_which) {
@@ -945,7 +945,10 @@ void render_help(gty_app *a)
        :layers -- are made of what files say about themselves. */
     gty_text_scrub((char *)raw.data, raw.len);
     a->help.len = 0;
-    wrap_into(&a->help, (const char *)raw.data, raw.len, width);
+    if (a->help_kind == GTY_HELP_INFO)
+        gty_buf_append(&a->help, raw.data, raw.len);
+    else
+        wrap_into(&a->help, (const char *)raw.data, raw.len, width);
     gty_buf_free(&raw);
 
     a->help_width = width;
@@ -972,7 +975,7 @@ void render_help(gty_app *a)
  * So fields carry a rank, the least useful are dropped whole until the line
  * fits, and the line ends in `>` when any were.  Clipping is still the last
  * resort, for a window too narrow to hold even the readout. */
-enum { GTY_NFIELD = 10 };
+enum { GTY_NFIELD = 12 };
 
 typedef struct {
     char text[192];

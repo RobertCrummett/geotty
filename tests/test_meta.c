@@ -300,6 +300,7 @@ static void test_shown(void)
     char        line[1024], long_one[600];
     uint8_t    *plain;
     size_t      n;
+    int         wide;
 
     gty_test_group("metadata where it is shown");
     put_survey("mt_s.csv");
@@ -334,6 +335,23 @@ static void test_shown(void)
     s = ask(&a, "info", &t);
     CHECK(strstr(s, "In its own words\n\n  operator: a crew\n") != NULL);
     CHECK(strstr(s, "] nT through") != NULL);
+    /* In the panel each fact keeps its line, and a long one is folded. */
+    gty_meta_add(&a.raster->meta, "abstract", "one two three four five six "
+                 "seven eight nine ten eleven twelve thirteen fourteen "
+                 "fifteen sixteen seventeen eighteen nineteen");
+    a.term.cols = 60;
+    CHECK(gty_app_command(&a, "info") == 0);
+    render_help(&a);
+    gty_buf_append(&a.help, "", 1);
+    a.help.len--;
+    CHECK(strstr(a.help.data, "\n  operator: a crew\n  abstract: one") != NULL);
+    CHECK(strstr(a.help.data, "\n      ") != NULL);
+    for (wide = 0, s = a.help.data; *s; s++) {
+        wide = *s == '\n' ? 0 : wide + 1;
+        if (wide > 58) break;
+    }
+    CHECK(!*s);
+    gty_app_handle_input(&a, "q", 1);
     status_text(&a, line, sizeof line, 1, 0);
     CHECK(strstr(line, "= 219 nT") != NULL);
     CHECK(strcmp(ask(&a, "value", &t), "219\n") == 0);     /* for arithmetic */

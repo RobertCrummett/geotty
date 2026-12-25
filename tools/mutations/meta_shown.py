@@ -2,6 +2,9 @@
 SOURCE = 'src/app/draw.c'
 SUITE = 'meta'
 MUTATIONS = [
+    ('facts run together in the panel',
+     'if (a->help_kind == GTY_HELP_INFO)\n        gty_buf_append',
+     'if (0)\n        gty_buf_append'),
     ('a survey given its window\'s extent in :info',
      '        e = vec->extent;\n', ''),
     ('a unit after "nodata"',
