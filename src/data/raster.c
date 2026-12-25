@@ -9,16 +9,14 @@
 #include "data/flat.h"
 #include "data/gdb.h"
 #include "data/gdf.h"
+#include "data/geojson.h"
+#include "data/geotiff.h"
 #include "data/gpkg.h"
+#include "data/gpx.h"
 #include "data/grd.h"
 #include "data/hdf5.h"
-#include "data/geotiff.h"
-#include "data/las.h"
-#include "data/geojson.h"
-#include "data/grd.h"
-#include "data/geotiff.h"
-#include "data/gpx.h"
 #include "data/kml.h"
+#include "data/las.h"
 #include "data/native.h"
 #include "data/netcdf.h"
 #include "data/shp.h"
@@ -449,8 +447,6 @@ gty_raster *gty_raster_open(const char *path, char *err, int errsz)
         if (v == 42 || v == 43 || !header_beside(path, NULL, hdr, sizeof hdr))
             return gty_geotiff_open(path, err, errsz);
     }
-        (magic[0] == 'M' && magic[1] == 'M'))
-        return gty_geotiff_open(path, err, errsz);
     /* The byte after the three letters is the version, and a text file that
        happens to start with them has a letter there. */
     if (memcmp(magic, "CDF", 3) == 0 && magic[3] < 9)

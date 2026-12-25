@@ -131,34 +131,125 @@ static void fix_color_depth(void)
                "groups measure the escapes of whatever depth is in force\n");
 }
 
-int main(void)
+static const struct {
+    const char *name;
+    void      (*run)(void);
+} SUITES[] = {
+    { "core",        gty_tests_core },
+    { "interaction", gty_tests_interaction },
+    { "proj",        gty_tests_proj },
+    { "inflate",     gty_tests_inflate },
+    { "deflate",     gty_tests_deflate },
+    { "lzw",         gty_tests_lzw },
+    { "jpeg",        gty_tests_jpeg },
+    { "zstd",        gty_tests_zstd },
+    { "lerc",        gty_tests_lerc },
+    { "gdb",         gty_tests_gdb },
+    { "tiff",        gty_tests_tiff },
+    { "ers",         gty_tests_ers },
+    { "grd",         gty_tests_grd },
+    { "flat",        gty_tests_flat },
+    { "netcdf",      gty_tests_netcdf },
+    { "hdf5",        gty_tests_hdf5 },
+    { "vector",      gty_tests_vector },
+    { "las",         gty_tests_las },
+    { "gdf",         gty_tests_gdf },
+    { "geojson",     gty_tests_geojson },
+    { "gpkg",        gty_tests_gpkg },
+    { "stress",      gty_tests_stress },
+};
+#define NSUITES ((int)(sizeof SUITES / sizeof SUITES[0]))
+
+/* Every suite in a process of its own, a few at once.
+ *
+ * One after another they came to take most of two minutes when the formats
+ * arrived, nearly all of it opening damaged files, and a suite nobody waits
+ * for is a suite nobody runs.  They were already strangers: each has its own
+ * directory because two copies of this program had to be able to run at once.
+ *
+ * A child writes to a file rather than a pipe, so that its output is printed
+ * whole and in order, and a child that dies without its last line is a
+ * failure however it died. */
+#define ATONCE 8
+
+static int run_all(const char *exe)
 {
+    intptr_t pid[NSUITES];
+    char     out[NSUITES][64];
+    int      i, dead = 0;
+
+    for (i = 0; i < NSUITES + ATONCE; i++) {
+        int   k = i - ATONCE, rc = -1, checks = -1, fails = -1;
+        char  line[512];
+        FILE *f;
+
+        /* The oldest is waited for before another starts. */
+        if (k >= 0 && k < NSUITES) {
+            if (pid[k] != -1) (void)_cwait(&rc, pid[k], 0);
+            f = fopen(out[k], "r");
+            while (f && fgets(line, sizeof line, f)) {
+                int c, n;
+                if (sscanf(line, "%d checks, %d failures", &c, &n) == 2) {
+                    checks = c;
+                    fails = n;
+                } else if (line[0] != '\n') {
+                    fputs(line, stdout);
+                }
+            }
+            if (f) fclose(f);
+            (void)remove(out[k]);
+            if (checks < 0 || rc != (fails != 0)) {
+                printf("  FAIL %s  stopped before its end, status %d\n",
+                       SUITES[k].name, rc);
+                dead++;
+            }
+            if (checks > 0) gty_test_checks += checks;
+            if (fails > 0) gty_test_fails += fails;
+        }
+        if (i < NSUITES) {
+            snprintf(out[i], sizeof out[i], "geotty-tests-%d-%s.txt",
+                     (int)_getpid(), SUITES[i].name);
+            fflush(stdout);
+            pid[i] = _spawnl(_P_NOWAIT, exe, "tests", "-o", out[i],
+                             SUITES[i].name, NULL);
+        }
+    }
+    gty_test_fails += dead;
+    printf("\n%d checks, %d failures\n", gty_test_checks, gty_test_fails);
+    return gty_test_fails ? 1 : 0;
+}
+
+/* tests            every suite
+ * tests NAME ...   those, in this process, which is what a debugger wants */
+int main(int argc, char **argv)
+{
+    int i, k, at = 1;
+
+    if (argc < 2) {
+        char *exe = NULL;
+
+        if (_get_pgmptr(&exe) != 0 || !exe) return 2;
+        return run_all(exe);
+    }
+    if (strcmp(argv[1], "-o") == 0 && argc > 3) {
+        if (!freopen(argv[2], "w", stdout)) return 2;
+        at = 3;
+    }
+    for (i = at; i < argc; i++) {
+        for (k = 0; k < NSUITES && strcmp(argv[i], SUITES[k].name) != 0; k++) {}
+        if (k == NSUITES) {
+            printf("no suite called %s; there are:", argv[i]);
+            for (k = 0; k < NSUITES; k++) printf(" %s", SUITES[k].name);
+            printf("\n");
+            return 2;
+        }
+    }
+
     fix_color_depth();
     enter_scratch();
-
-    gty_tests_core();
-    gty_tests_interaction();
-    gty_tests_proj();
-    gty_tests_inflate();
-    gty_tests_deflate();
-    gty_tests_lzw();
-    gty_tests_jpeg();
-    gty_tests_zstd();
-    gty_tests_lerc();
-    gty_tests_gdb();
-    gty_tests_tiff();
-    gty_tests_ers();
-    gty_tests_grd();
-    gty_tests_flat();
-    gty_tests_netcdf();
-    gty_tests_hdf5();
-    gty_tests_vector();
-    gty_tests_las();
-    gty_tests_gdf();
-    gty_tests_geojson();
-    gty_tests_gpkg();
-    gty_tests_stress();
-
+    for (i = at; i < argc; i++)
+        for (k = 0; k < NSUITES; k++)
+            if (strcmp(argv[i], SUITES[k].name) == 0) SUITES[k].run();
     close_group();
     leave_scratch();
 

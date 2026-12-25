@@ -41,6 +41,6 @@
 # test was holding: measured at 352 KB, and 1.4 MB when the stress suite was
 # the one interrupted.  Not empty, as this said for a while, so five of them
 # are worth deleting rather than ignoring.
-/geotty-tests-*/
+/geotty-tests-*
 __pycache__/
 *.pyc
