@@ -8,6 +8,7 @@
 #include "data/ers.h"
 #include "data/gdb.h"
 #include "data/grd.h"
+#include "data/hdf5.h"
 #include "data/geotiff.h"
 #include "data/native.h"
 #include "data/netcdf.h"
@@ -231,7 +232,6 @@ static const char *looks_like(const uint8_t *m, int *advice)
         { "\xfd" "7zXZ",        6, "xz-compressed",            ADV_UNPACK },
         { "\x28\xb5\x2f\xfd",   4, "zstd-compressed",          ADV_UNPACK },
         { "7z\xbc\xaf",         4, "a 7-zip archive",          ADV_UNPACK },
-        { "\x89HDF\r\n\x1a\n",  8, "HDF5",                     ADV_GDAL },
         { "GRIB",               4, "GRIB",                     ADV_GDAL },
         { "SIMPLE",             6, "FITS",                     ADV_GDAL },
         { "DSAA",               4, "a Surfer ASCII grid",      ADV_GDAL },
@@ -394,6 +394,8 @@ gty_raster *gty_raster_open(const char *path, char *err, int errsz)
        happens to start with them has a letter there. */
     if (memcmp(magic, "CDF", 3) == 0 && magic[3] < 9)
         return gty_netcdf_open(path, err, errsz);
+    if (gty_hdf5_looks_like(magic, n))
+        return gty_hdf5_open(path, err, errsz);
     if (memcmp(magic, GTY_GDB_MAGIC, 4) == 0)
         return gty_gdb_open(path, err, errsz);
     if (gty_grd_looks_like(magic, n))

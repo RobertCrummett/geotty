@@ -586,6 +586,14 @@ static void read_crs(const gty_nc *nc, const gty_nc_var *v, int xd, int yd,
         gty_buf_free(&b);
     }
 
+    /* The projection layer takes a stereographic centered anywhere and works
+       out the polar one: 45 north came back 99 degrees of longitude away from
+       where cs2cs puts it.  A center of 0 with a parallel to the north is how
+       ESRI writes the north pole, and that one is right. */
+    if (have && p.kind == GTY_PROJ_STEREO && fabs(fabs(p.lat0) - 90.0) > 1e-6 &&
+        !(p.lat0 == 0.0 && p.lat1 > 0.0))
+        have = 0;
+
     if (have && degrees != (p.kind == GTY_PROJ_LATLON)) {
         /* The description and the axes disagree about whether these are
            degrees.  The axes are what the numbers were written as. */

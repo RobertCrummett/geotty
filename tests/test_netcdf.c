@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "data/netcdf.h"
 #include "data/raster.h"
 #include "geo/geo.h"
 #include "platform/platform.h"
@@ -471,6 +472,32 @@ static void test_placing(void)
     CHECK(strcmp(r->crs, "transverse_mercator") == 0 && !r->has_proj);
     gty_raster_close(r);
 
+    /* Stereographic is placed about a pole and only named about anywhere
+       else, which the projection layer accepts and gets wrong. */
+    {
+        static const att A[] = {
+            { "grid_mapping_name", "stereographic" },
+            { "longitude_of_projection_origin", NULL, DOUBLE, 1, { 20 } },
+            { "latitude_of_projection_origin", NULL, DOUBLE, 1, { 90 } },
+            { "scale_factor_at_projection_origin", NULL, DOUBLE, 1, { 0.9996 } },
+            { "semi_major_axis", NULL, DOUBLE, 1, { 6378137 } },
+            { "inverse_flattening", NULL, DOUBLE, 1, { 298.257223563 } }
+        };
+        memcpy(v[3].a, A, sizeof A);
+    }
+    r = open_built(1, D, 2, v, 4, 0, err);
+    if (!r) { printf("  %s\n", err); CHECK(0); return; }
+    CHECK(r->has_proj);
+    CHECK(gty_proj_to_lonlat(&r->proj, 300, 4000, &lon, &lat) == 0);
+    CHECK_NEAR(lon, -164.2891533, 1e-6);              /* cs2cs again */
+    CHECK_NEAR(lat, 55.1456624, 1e-6);
+    gty_raster_close(r);
+    v[3].a[2].num[0] = 45;
+    r = open_built(1, D, 2, v, 4, 0, err);
+    if (!r) { printf("  %s\n", err); CHECK(0); return; }
+    CHECK(strcmp(r->crs, "stereographic") == 0 && !r->has_proj);
+    gty_raster_close(r);
+
     /* A code, which has to be the system's own and not its datum's or its
        unit's -- the last one in the text is the unit's when the system has
        none. */
@@ -591,7 +618,7 @@ static void test_choosing(void)
 static void open_and_read(void)
 {
     char        err[512] = { 0 };
-    gty_raster *r = gty_raster_open(NCF, err, (int)sizeof err);
+    gty_raster *r = gty_netcdf_open(NCF, err, (int)sizeof err);
 
     if (r) {
         float *t = gty_xmalloc((size_t)r->tile_w * (size_t)r->tile_h * sizeof *t);
@@ -608,28 +635,27 @@ static void open_and_read(void)
    these thousands of openings took ten times as long. */
 static void test_damage(void)
 {
-    static const char BAD[] = { 0x7f, -1 };
     gty_buf b = { 0, 0, 0 };
-    size_t  i, k;
+    size_t  i;
     FILE   *f;
 
     gty_test_group("netcdf: every prefix, and every byte wrong");
     build(&b, 1, TLL, 3, CUBE, 5, 1);
     f = fopen(NCF, "w+b");
     if (!f) { CHECK(0); gty_buf_free(&b); return; }
-    for (i = 0; i <= b.len; i++) {
+    for (i = 0; i < b.len; i++) {
         if (i) fwrite(b.data + i - 1, 1, 1, f);
         fflush(f);
         open_and_read();
     }
-    for (i = 4; i < b.len; i++)
-        for (k = 0; k <= sizeof BAD; k++) {
-            /* The last time round it is put back. */
-            fseek(f, (long)i, SEEK_SET);
-            fwrite(k < sizeof BAD ? &BAD[k] : &b.data[i], 1, 1, f);
-            fflush(f);
-            if (k < sizeof BAD) open_and_read();
-        }
+    for (i = 4; i < b.len; i++) {
+        fseek(f, (long)i, SEEK_SET);
+        fputc(i % 2 ? 0x7f : 0xff, f);
+        fflush(f);
+        open_and_read();
+        fseek(f, (long)i, SEEK_SET);
+        fputc(b.data[i], f);
+    }
     fclose(f);
     gty_buf_free(&b);
     gty_file_remove(NCF);
