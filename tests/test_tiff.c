@@ -548,7 +548,8 @@ typedef struct {
     int deflate;     /* wrap each tile in a zlib stream         */
     int predictor;   /* 1 none, 3 floating point               */
     int spp;         /* samples per pixel; 0 means 1           */
-    int geokeys;     /* describe a projection with no EPSG code */
+    int geokeys;     /* describe a projection with no EPSG code; 2, and say
+                        the tie point is a sample's center */
     /* Rows per strip, or 0 for tiles.  Strips are the other half of the
        format and were the untested half: they are the width of the image and
        the last one is short, where a tile is padded to a full block.  A
@@ -737,9 +738,10 @@ static int build_image(twriter *w, const img_opts *o)
     unsigned long ifd, data, tiles;
     unsigned long off_tileoff, off_tilecnt, off_scale, off_tie, off_nodata;
     int i, t;
-    /* Eleven keys: the directory header, then the model type, the
-       user-defined code, the transform, and the parameters. */
-    static const int NGK = 11;
+    /* Twelve keys: the directory header, then the model type, what a
+       coordinate marks, the user-defined code, the transform, and the
+       parameters. */
+    static const int NGK = 12;
     static const int NGD = 8;
     /* One tag fewer for strips: a rows-per-strip in place of a tile width
        and a tile length. */
@@ -836,8 +838,9 @@ static int build_image(twriter *w, const img_opts *o)
     tw_bytes(w, "-9999", 6);
 
     if (o->geokeys) {
-        static const struct { int key, where, count, value; } GK[] = {
+        const struct { int key, where, count, value; } GK[] = {
             { 1024, 0, 1, 1 },          /* projected            */
+            { 1025, 0, 1, o->geokeys }, /* area, or point       */
             { 2057, GTY_TIFF_GeoDoubleParams, 1, 6 },   /* semi-major   */
             { 2059, GTY_TIFF_GeoDoubleParams, 1, 7 },   /* inverse flat */
             { 3072, 0, 1, 32767 },      /* user-defined code    */
@@ -1321,10 +1324,10 @@ static void test_geotiff_one(const img_opts *o)
     CHECK_NEAR(r->nodata, -9999.0, 0.0);
 
     /* North-up: origin at the tie point, y decreasing down the image. */
-    CHECK_NEAR(r->gt.a[0], 500000.0, 1e-9);
+    CHECK_NEAR(r->gt.a[0], o->geokeys == 2 ? 499987.5 : 500000.0, 1e-9);
     CHECK_NEAR(r->gt.a[1], 25.0, 1e-12);
     CHECK_NEAR(r->gt.a[2], 0.0, 0.0);
-    CHECK_NEAR(r->gt.a[3], 6940000.0, 1e-9);
+    CHECK_NEAR(r->gt.a[3], o->geokeys == 2 ? 6940012.5 : 6940000.0, 1e-9);
     CHECK_NEAR(r->gt.a[4], 0.0, 0.0);
     CHECK_NEAR(r->gt.a[5], -25.0, 1e-12);
 
@@ -1446,6 +1449,7 @@ static void test_geotiff_raster(void)
         { 0, 1, 3, 2, 0, 0 , 0 },   /* two bands, compressed and predicted   */
         { 0, 0, 1, 1, 1, 0 , 0 },   /* a projection with no EPSG code     */
         { 1, 1, 3, 1, 1, 0 , 0 },   /* the same, big-endian and compressed */
+        { 0, 0, 1, 1, 2, 0 , 0 },   /* its tie point a sample's center    */
         /* Strips.  16 into 60 leaves a last strip of 12 rows, which is the
            case a reader that assumes whole blocks reads past the end of. */
         { 0, 0, 1, 1, 0, 16 , 0 },

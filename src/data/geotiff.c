@@ -1163,11 +1163,20 @@ int gty_geokeys_crs(const gty_geokeys *g, char *crs, int crssz, gty_proj *p)
 
 static void read_crs(gty_tiff *t, const gty_tiff_dir *d, gty_raster *r)
 {
-    geokeys g;
+    geokeys  g;
+    uint64_t type;
 
     r->crs[0] = 0;
     r->has_proj = 0;
     if (gk_load(t, d, &g) != 0) return;
+    /* GTRasterTypeGeoKey: 2 says a coordinate is a sample's center, where
+       everything here means its outer corner.  The Copernicus elevation
+       model and most of SRTM's descendants are published that way, and were
+       half a sample to the southeast until this was read. */
+    if (gk_short(&g, 1025, &type) == 0 && type == 2) {
+        r->gt.a[0] -= 0.5 * (r->gt.a[1] + r->gt.a[2]);
+        r->gt.a[3] -= 0.5 * (r->gt.a[4] + r->gt.a[5]);
+    }
     r->has_proj = gty_geokeys_crs(&g, r->crs, (int)sizeof r->crs, &r->proj);
 }
 

@@ -504,6 +504,10 @@ Two ways of writing it, in the order they are preferred:
    a raster coordinate to a world coordinate, and y decreases down the image,
    which is what the negative scale in the derived transform records.
 
+Either way, a file whose `GTRasterTypeGeoKey` (1025) is 2 has given the center
+of a sample rather than its outer corner, and is moved half a sample to
+match. The Copernicus elevation model is published like that.
+
 A file with neither gets the identity transform and is shown in pixel
 coordinates, which is honest: `:info` reports what it found.
 

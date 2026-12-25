@@ -1,5 +1,7 @@
 SOURCE = 'src/data/geotiff.c'
 MUTATIONS = [
+    ('a center taken for a corner, half a sample out',
+     'if (gk_short(&g, 1025, &type) == 0 && type == 2) {', 'if (0) {'),
     ('a petapixel side accepted',
      '''    if (l->w <= 0 || l->h <= 0 ||
         l->w > ((int64_t)1 << 40) || l->h > ((int64_t)1 << 40)) {''',
