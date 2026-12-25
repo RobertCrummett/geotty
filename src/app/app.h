@@ -832,8 +832,8 @@ int  gty_app_write_png(gty_app *a, const char *path, char *err, int errsz);
 
 /* Puts the terminal into raw mode and sizes the view to the window. */
 /* Says once, when a dataset is opened, that it will be slow to look at: no
-   pyramid and big enough for that to cost, or a pyramid in a .ovr sidecar
-   this does not read.  Both name the command that fixes it.
+   pyramid and big enough for that to cost, or a .ovr sidecar that is not a
+   pyramid of it.  The first names the command that fixes it.
 
    Called from gty_app_attach_terminal, where it used to live outright, and
    from main.c for a run that attaches no terminal -- which is every

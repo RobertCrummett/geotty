@@ -9,7 +9,8 @@ lines, gravity stations, soil samples, laser returns — and are drawn where
 they were taken rather than interpolated onto a raster first.
 
 Nothing was linked in to do any of them. Every reader is in this repository,
-and so are the LZW, Deflate, PackBits and JPEG decoders three of them use.
+and so are the LZW, Deflate, PackBits, JPEG, ZSTD and LERC decoders three of them
+use.
 
 The two Geosoft formats have their own documents, because both were worked out
 by reading files rather than from a specification and what matters about them
@@ -252,6 +253,7 @@ gigabytes, and the pixels belong to the tile cache.
 | `ImageLength` | 257 | level height |
 | `BitsPerSample` | 258 | sample width |
 | `Compression` | 259 | how blocks are stored |
+| `FillOrder` | 266 | refused where it would matter: reversed bits under samples that are not whole bytes |
 | `StripOffsets` | 273 | block locations |
 | `SamplesPerPixel` | 277 | band count |
 | `RowsPerStrip` | 278 | strip geometry |
@@ -272,6 +274,7 @@ gigabytes, and the pixels belong to the tile cache.
 | `GeoAsciiParams` | 34737 | CRS |
 | `GDAL_METADATA` | 42112 | a band's scale and offset, and nothing else in it |
 | `GDAL_NODATA` | 42113 | nodata value |
+| `LercParameters` | 50674 | which LERC, and what it was compressed with again |
 
 `PhotometricInterpretation` (262) is recognized by the container and never
 consulted by the raster builder. This is a scalar viewer: what a band *means*
@@ -279,11 +282,21 @@ is the colormap's business and the user's, not the file's.
 
 ### Sample model
 
-- **Widths**: 8, 16, 32 and 64 bits. Anything else is refused as
-  `N bits per sample`. Sub-byte and 24-bit samples are not read.
+- **Widths**: 8, 16, 32 and 64 bits, and for unsigned samples every width
+  from 1 to 31 — masks, class codes, and the ten and twelve bits a sensor
+  counts in. Those are packed from the high end of each byte, whichever way
+  round the file is, and each row starts on a byte. A signed sample at an odd
+  width, or one under a predictor, is refused as `N bits per sample`: no
+  file with either has been seen.
+- **Twenty-four bits** is three whole bytes, and the specification does not
+  say in what order. GDAL writes the high byte first in a little-endian
+  file and the low byte first in a big-endian one, and they are read as GDAL
+  writes them. A file from a writer that did the obvious thing instead would
+  open and be wrong; none has been seen.
 - **Formats**: `SampleFormat` 1 (unsigned), 2 (signed) and 3 (floating
   point). A file with no `SampleFormat` is treated as unsigned, which is what
-  the specification says. Floating point is accepted at 32 and 64 bits only.
+  the specification says. Floating point is accepted at 16, 32 and
+  64 bits.
 - **Bands**: 1 to 64 samples per pixel. All bands must have the same width —
   a raster of mixed sample types is not something the data model can
   describe, and `samples of differing width` says so rather than reading the
@@ -311,12 +324,9 @@ whether it has `TileOffsets`, not on what it is called.
   file fails rather than allocates.
 - An offset of zero is GDAL's marker for a block that was never written — a
   sparse file. The truncation check below skips those, so a sparse file is
-  not reported as a short one. Nothing further is done with them: a sparse
-  *compressed* block has a byte count of zero, the read fails, and the tile
-  becomes nodata, which is the right picture by an accident of the failure
-  path; a sparse *uncompressed* block would be read from offset zero, which
-  is the TIFF header. No such file has been put in front of it. Worth
-  knowing before one is.
+  not reported as a short one, and such a block is drawn as missing. GDAL
+  itself reads one as zero where the file declares no nodata value; geotty
+  shows that there is nothing there.
 
 ### Compression
 
@@ -327,21 +337,26 @@ whether it has `TileOffsets`, not on what it is called.
 | 7 | JPEG: baseline, eight bits a sample, one to four components. What an aerial photograph is delivered in |
 | 8 | Deflate, as the TIFF supplement defines it |
 | 32946 | Deflate, under the older private tag; files in the wild use both |
+| 34887 | LERC, alone or compressed again with Deflate or ZSTD |
+| 50000 | ZSTD |
 | 32773 | PackBits, which software that treats a grid as a picture writes — every GeoTIFF of the USGS GeoDAWN survey is one |
 
 Anything else is refused, and the message carries the command that would fix
 it rather than making you look it up:
 
-    compression 7 is not supported -- gdal_translate -co COMPRESS=DEFLATE
-    will make a readable copy
+    WebP compression (50001) is not supported -- gdal_translate -co
+    COMPRESS=DEFLATE will make a readable copy
 
-JPEG (7), ZSTD (50000), LERC and the rest fall here today.
+WebP, JPEG 2000, JPEG XL, LZMA and the fax compressions fall here.
 
 Predictors 1 (none), 2 (horizontal differencing) and 3 (floating-point
 predictor) are all undone. The floating-point predictor is the awkward one:
 the bytes arrive as planes holding every sample's most significant byte, then
 every sample's next byte, and so on, so a sample is reassembled big-endian
-first and then reordered.
+first and then reordered. That is so in a big-endian file too. libtiff before
+December 2024 wrote big-endian files with predictor 3 the wrong way round and
+read its own back; those files are read here by the specification, and so
+wrongly.
 
 ### Overviews
 
@@ -373,6 +388,51 @@ photograph written that way kept two of its six levels under an exact match
 and took 24 seconds to draw whole instead of half of one. The column such a
 level lacks reads as missing. A level one sample *longer* than derived is
 still refused. `docs/IMAGERY.md` has the measurement.
+
+### Overviews in a file beside it
+
+`gdaladdo -ro` puts the pyramid in a second TIFF, `FILE.tif.ovr`, and some
+software names it `FILE.ovr`; both are looked for, in that order. Its
+directories are held to the same rule as the ones inside: each has to be half
+the level before it, and of the same type and band count. Compression and
+tiling may differ, and usually do.
+
+- Overviews inside the file win. The one beside it is then not opened.
+- One that does not fit, or is not a TIFF, is ignored, and `I` says so:
+  `.ovr ignored: does not fit`.
+- One that fits but was written before the image is used, and called `older`.
+  Copying two files in the wrong order looks the same as editing one of them,
+  and nothing in either file tells the two apart.
+- Both names are watched, so a pyramid made while the file is open is picked
+  up.
+- A dataset on standard input has nothing beside it.
+
+### ZSTD
+
+Compression 50000. `src/util/zstd.c` is written from RFC 8878: raw, RLE and
+compressed blocks, Huffman and FSE, repeat offsets, skippable frames, several
+frames end to end, and the checksum where a frame has one. A frame that wants
+a dictionary is refused, since a TIFF has nowhere to keep one.
+
+Tested against the reference library on 3,006 streams, at every level from
+-50 to 22 and from nothing to three megabytes; all came out
+identical. It decodes at about 150 MB/s on the machine this was written on.
+
+### LERC
+
+Compression 34887, Esri's *limited error raster compression*: each block of
+samples is stored to within an error the writer chose, so a grid written with
+`MAX_Z_ERROR=0.01` is within 0.01 of what it was. `src/util/lerc.c` is written
+from Esri's published format and reads codec versions 3, 4 and 5; libtiff
+writes 4. Versions 2 and 6 and the older Lerc1 are refused, because no TIFF
+holding one was found. The missing samples LERC keeps in a mask are NaN in
+floating point; in an integer raster they read as zero, which is what GDAL
+gives, unless the file has an alpha band to say otherwise.
+
+Tested against Esri's own library on 36,288 blobs -- every sample type, one
+to five samples a pixel, four kinds of mask -- with every one identical, and
+against GDAL on files of it. A LERC file whose bands are missing in different places could not be made with GDAL 3.9 and
+was tested as a stream only.
 
 ### JPEG
 
@@ -489,8 +549,10 @@ on the way out — which matters with four datasets on one command line.
 | `N samples per pixel` | fewer than 1 or more than 64 |
 | `directory N has no bits per sample` | a required tag is missing |
 | `samples of differing width` | bands of mixed sample width |
-| `N bits per sample` | not 8, 16, 32 or 64 |
-| `N-bit floating point` | floating point at a width other than 32 or 64 |
+| `N bits per sample` | wider than 32 and not 64, or an odd width that is signed or under a predictor |
+| `N-bit floating point` | floating point at a width other than 16, 32 or 64 |
+| `... (FillOrder 2)` | samples of an odd width with the bits of each byte reversed |
+| `LERC of a kind this does not read` | a codec version or a second compression not listed above |
 | `sample format N` | not unsigned, signed or floating point |
 | `tiled directory N has no tile width` / `no tile length` | `TileOffsets` without the geometry |
 | `directory N has a WxH block` | a non-positive block size |
@@ -987,8 +1049,8 @@ and what to do instead.
 
 | Not read | Instead |
 |---|---|
-| JPEG, ZSTD, LERC, CCITT compression | `gdal_translate -co COMPRESS=DEFLATE` |
-| sub-byte and 24-bit samples | `gdal_translate -ot Float32` |
+| WebP, JPEG 2000, JPEG XL, LZMA, CCITT compression | `gdal_translate -co COMPRESS=DEFLATE` |
+| signed samples of an odd width | `gdal_translate -ot Float32` |
 | palette and YCbCr color | this is a scalar viewer; convert or pick a band |
 | GeoPackage, GeoJSON, KML, MapInfo TAB | `ogr2ogr -f "ESRI Shapefile" out.shp in.gpkg` |
 | LAZ point clouds | `laszip -i in.laz -o out.las`, or `pdal translate in.laz out.las` |

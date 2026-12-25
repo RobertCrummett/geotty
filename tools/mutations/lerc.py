@@ -1,0 +1,25 @@
+"""lerc.c -- the forms a block may take, and what keeps a wrong one out."""
+SOURCE = 'src/util/lerc.c'
+MUTATIONS = [
+    ('a step taken as the error rather than twice it',
+     'q[i++] * (2.0 * b->err)', 'q[i++] * b->err'),
+    ('the check of a block against its own column dropped',
+     '((head >> 2) & check) != ((x0 >> 3) & check)', '0'),
+    ('a block relative to the sample before read as though it were not',
+     'if (relative) z += load(', 'if (0) z += load('),
+    ('the difference always from the left',
+     'y > 0 && valid(b, k - b->w))', '0)'),
+    ('signed Huffman symbols not brought back down',
+     'b->type == GTY_LERC_I8 ? 128 : 0', '0'),
+    ('long codes looked for in the table alone',
+     'if (k < 0)\n        for (k = 0; k < 256; k++)',
+     'if (k < 0)\n        for (k = 256; k < 256; k++)'),
+    ('the table of values without its leading zero',
+     'lut[0] = 0;', 'lut[0] = 1;'),
+    ('the checksum not compared',
+     'if (fletcher32(start + 14, (size_t)size - 14) != sum) return -1;', '(void)sum;'),
+    ('a missing float handed back as a number',
+     'type >= GTY_LERC_F32 ? (double)NAN : 0.0', '0.0'),
+    ('the mask not made into an alpha',
+     '= ok ? 255 : 0;', '= ok ? 255 : 255;'),
+]

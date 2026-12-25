@@ -12,9 +12,11 @@
 #include "platform/platform.h"
 #include "util/inflate.h"
 #include "util/jpeg.h"
+#include "util/lerc.h"
 #include "util/lzw.h"
 #include "util/packbits.h"
 #include "util/util.h"
+#include "util/zstd.h"
 
 /* The tile the raster model presents, whatever the file uses internally.  A
    stripped file can have strips as wide as the image, and a tiled one can use
@@ -25,7 +27,11 @@
    allocates.  A 2 GB block is far past anything a writer produces. */
 #define MAX_BLOCK_BYTES (1u << 31)
 
+#define COMP_LERC 34887
+#define COMP_ZSTD 50000
+
 typedef struct {
+    gty_tiff *t;              /* the file it is in: this one, or the .ovr */
     int      dir;             /* directory index in the TIFF          */
     int64_t  w, h;            /* pixel dimensions of this level       */
     int      tiled;
@@ -45,6 +51,9 @@ typedef struct {
     uint8_t *jtab;
     size_t   njtab;
     int      ycc;
+
+    /* LERC only: what the stream was compressed with again, 0 for nothing. */
+    int      lerc_add;
 } level;
 
 static void level_free(level *l)
@@ -60,6 +69,7 @@ static void level_free(level *l)
 
 typedef struct {
     gty_tiff *t;
+    gty_tiff *ovr;            /* the pyramid's own file, when it has one */
     level    lv[GTY_MAX_LEVELS];
     int      nlv;
     int      band;            /* which sample of a multi-sample pixel */
@@ -80,9 +90,22 @@ static void seterr(char *err, int errsz, const char *fmt, ...)
 
 /* ------------------------------------------------------------ geometry */
 
-/* A raster the whole of whose data is one sample: everything below assumes
-   sample size divides evenly, which every real type does. */
+/* Whether a row is a run of bits rather than of 1, 2, 4 or 8-byte samples. */
+static int packed(const level *l)
+{
+    return l->bits != 8 && l->bits != 16 && l->bits != 32 && l->bits != 64;
+}
+
+/* Bytes a sample, for a level that is not packed. */
 static int sample_bytes(const level *l) { return l->bits / 8; }
+
+/* A row starts on a byte whatever its samples do, so a row of twelve-bit
+   ones is padded and everything downstream counts in rows. */
+static uint64_t row_bytes(const level *l)
+{
+    return ((uint64_t)l->bw * (uint64_t)(l->planar == 2 ? 1 : l->spp) *
+            (uint64_t)l->bits + 7) / 8;
+}
 
 /* Pixel data is stored in the file's byte order, and nothing has converted it
    on the way here: the container reader converts tag values, but a tile is
@@ -98,6 +121,37 @@ static void order_sample(const level *l, const uint8_t *src, uint8_t *dst)
     for (i = 0; i < n; i++) dst[i] = src[n - 1 - i];
 }
 
+/* Sixteen-bit floating point: five bits of exponent, ten of fraction. */
+static float half(uint16_t v)
+{
+    int    e = (v >> 10) & 31, f = v & 1023;
+    double m = e == 0  ? ldexp(f, -24)
+             : e == 31 ? (f ? (double)NAN : (double)INFINITY)
+             : ldexp(1024 + f, e - 25);
+
+    return (float)(v & 0x8000 ? -m : m);
+}
+
+/* A sample of one to thirty-one bits, high end first whichever way round
+   the file's bytes are.  Except twenty-four, which is three whole bytes in an
+   order the specification leaves out: GDAL writes the high one first in a
+   little-endian file and the low one first in a big-endian one, being this
+   packing with libtiff's swab of byte triples over it.  Follow the writer
+   there is. */
+static float packed_sample(const level *l, const uint8_t *row, uint64_t index)
+{
+    uint64_t bit = index * (uint64_t)l->bits;
+    uint64_t v = 0;
+    int      need = (int)(bit & 7) + l->bits, have = 0;
+
+    if (l->bits == 24 && l->swap) {
+        row += index * 3;
+        return (float)(row[0] | (uint32_t)row[1] << 8 | (uint32_t)row[2] << 16);
+    }
+    for (row += bit >> 3; have < need; have += 8) v = v << 8 | *row++;
+    return (float)((v >> (have - need)) & (((uint64_t)1 << l->bits) - 1));
+}
+
 static float sample_at(const level *l, const uint8_t *raw)
 {
     uint8_t p[8];
@@ -105,6 +159,7 @@ static float sample_at(const level *l, const uint8_t *raw)
     order_sample(l, raw, p);
     switch (l->fmt) {
     case GTY_TIFF_FMT_FLOAT:
+        if (l->bits == 16) { uint16_t v; memcpy(&v, p, 2); return half(v); }
         if (l->bits == 32) { float v;  memcpy(&v, p, 4); return v; }
         if (l->bits == 64) { double v; memcpy(&v, p, 8); return (float)v; }
         return 0.0f;
@@ -127,13 +182,12 @@ static float sample_at(const level *l, const uint8_t *raw)
    short, and a reader that assumes otherwise walks off the end of the file. */
 static uint64_t block_bytes(const level *l, int64_t by)
 {
-    int64_t w = l->bw, h = l->bh;
+    int64_t h = l->bh;
 
     if (!l->tiled) {                    /* strips are clipped, tiles padded */
         if ((by + 1) * l->bh > l->h) h = l->h - by * l->bh;
     }
-    return (uint64_t)w * (uint64_t)h * (uint64_t)sample_bytes(l) *
-           (uint64_t)(l->planar == 2 ? 1 : l->spp);
+    return row_bytes(l) * (uint64_t)h;
 }
 
 /* --------------------------------------------------------------- levels */
@@ -179,14 +233,14 @@ static int read_sample_format(gty_tiff *t, const gty_tiff_dir *d, int dir,
     /* 7 is JPEG, which is what an aerial photograph is delivered in: all
        six of the newest OpenAerialMap uploads on the day it was added. */
     if (comp != 1 && comp != 5 && comp != 7 && comp != 8 && comp != 32946 &&
-        comp != 32773) {
-        /* By name where it has one.  "compression 50000" sends somebody to
-           a search engine; "ZSTD" tells them what they have. */
+        comp != 32773 && comp != COMP_LERC && comp != COMP_ZSTD) {
+        /* By name where it has one.  "compression 50001" sends somebody to
+           a search engine; "WebP" tells them what they have. */
         static const struct { unsigned id; const char *name; } KNOWN[] = {
             { 2, "CCITT fax" },     { 3, "CCITT fax" },   { 4, "CCITT fax" },
             { 6, "old-style JPEG" },
-            { 34712, "JPEG 2000" }, { 34887, "LERC" },    { 34925, "LZMA" },
-            { 50000, "ZSTD" },      { 50001, "WebP" },    { 50002, "JPEG XL" },
+            { 34712, "JPEG 2000" }, { 34925, "LZMA" },
+            { 50001, "WebP" },      { 50002, "JPEG XL" },
         };
         const char *name = NULL;
         size_t      k;
@@ -246,17 +300,33 @@ static int read_sample_format(gty_tiff *t, const gty_tiff_dir *d, int dir,
                             l->spp < 64 ? l->spp : 64);
         l->fmt = got >= 1 ? (int)fmts[0] : GTY_TIFF_FMT_UINT;
     }
-    if (l->bits != 8 && l->bits != 16 && l->bits != 32 && l->bits != 64) {
-        seterr(err, errsz, "%d bits per sample", l->bits);
+    /* Any width up to 32 when the samples are unsigned: a mask is one bit, a
+       classification four, a camera's count twelve.  A signed or floating
+       one at an odd width, or a predictor over one, is not something found
+       in a file and is refused rather than guessed at. */
+    if (packed(l) &&
+        (l->bits < 1 || l->bits > 32 || l->fmt == GTY_TIFF_FMT_INT ||
+         l->predictor != 1)) {
+        seterr(err, errsz, "%d bits per sample%s%s", l->bits,
+               l->fmt == GTY_TIFF_FMT_INT ? ", signed" : "",
+               l->predictor != 1 ? ", with a predictor" : "");
         return -1;
     }
-    if (l->fmt == GTY_TIFF_FMT_FLOAT && l->bits != 32 && l->bits != 64) {
+    if (l->fmt == GTY_TIFF_FMT_FLOAT && l->bits != 16 && l->bits != 32 &&
+        l->bits != 64) {
         seterr(err, errsz, "%d-bit floating point", l->bits);
         return -1;
     }
     if (l->fmt != GTY_TIFF_FMT_UINT && l->fmt != GTY_TIFF_FMT_INT &&
         l->fmt != GTY_TIFF_FMT_FLOAT) {
         seterr(err, errsz, "sample format %d", l->fmt);
+        return -1;
+    }
+    if (packed(l) && gty_tiff_uint(t, d, GTY_TIFF_FillOrder, &u) == 0 &&
+        u == 2) {
+        seterr(err, errsz, "%d-bit samples with the bits of each byte "
+               "reversed (FillOrder 2) -- gdal_translate makes a readable "
+               "copy", l->bits);
         return -1;
     }
     return 0;
@@ -394,6 +464,17 @@ fail:
     return -1;
 }
 
+/* What LERC calls the samples this level says it has, or -1. */
+static int lerc_type(const level *l)
+{
+    if (l->fmt == GTY_TIFF_FMT_FLOAT)
+        return l->bits == 32 ? GTY_LERC_F32 : l->bits == 64 ? GTY_LERC_F64 : -1;
+    if (l->bits == 64) return -1;
+    return (l->bits == 8 ? GTY_LERC_I8 : l->bits == 16 ? GTY_LERC_I16
+                                                       : GTY_LERC_I32) +
+           (l->fmt == GTY_TIFF_FMT_UINT);
+}
+
 /* Fills `l` from one TIFF directory.  Returns 0, or -1 with a message
    saying which unsupported thing was found, having left the level as
    empty as it was handed over. */
@@ -402,6 +483,7 @@ static int read_level(gty_tiff *t, int dir, level *l, char *err, int errsz)
     const gty_tiff_dir *d = gty_tiff_dir_at(t, dir);
 
     memset(l, 0, sizeof *l);
+    l->t = t;
     l->dir = dir;
     l->spp = 1;
     l->planar = 1;
@@ -430,6 +512,30 @@ static int read_level(gty_tiff *t, int dir, level *l, char *err, int errsz)
         }
         (void)gty_tiff_uint(t, d, GTY_TIFF_PhotometricInterpretation, &photo);
         l->ycc = photo == 6 && l->spp == 3 && l->planar != 2;
+    }
+    if (l->comp == COMP_LERC) {
+        uint64_t par[2] = { 4, 0 };
+
+        /* The codec's version, then what was done to the stream after it.
+           A file without the tag is one from before it was needed. */
+        (void)gty_tiff_uints(t, d, GTY_TIFF_LercParameters, par, 2);
+        if (par[0] < 3 || par[0] > 5 || par[1] > 2) {
+            seterr(err, errsz, "LERC of a kind this does not read (2.%llu, "
+                   "%llu) -- gdal_translate -co COMPRESS=DEFLATE will make "
+                   "a readable copy", (unsigned long long)par[0],
+                   (unsigned long long)par[1]);
+            return -1;
+        }
+        if (packed(l) || lerc_type(l) < 0) {
+            seterr(err, errsz, "LERC with %d-bit samples", l->bits);
+            return -1;
+        }
+        l->lerc_add = (int)par[1];
+        /* The codec does its own prediction and libtiff gives it none, so
+           the tag means nothing here.  The byte order still does: libtiff
+           turns samples round for a big-endian file before the codec sees
+           them, and codes the turned ones as though they were values. */
+        l->predictor = 1;
     }
     if (read_block_table(t, d, dir, l, err, errsz) != 0) return -1;
     if (l->comp == 7) {
@@ -529,23 +635,49 @@ static void unpredict_row(const level *l, uint8_t *row, int64_t cols,
     }
 }
 
-/* Reads one block and leaves it decompressed and unpredicted. */
-static int load_block(gty_tiff *t, const level *l, int64_t idx,
-                      uint8_t *out, uint64_t want)
+/* One LERC block, through whatever it was compressed with again. */
+static int decode_lerc(const level *l, const uint8_t *src, size_t n,
+                       uint8_t *out, uint64_t want)
+{
+    int      spp = l->planar == 2 ? 1 : l->spp;
+    int      rows = (int)(want / row_bytes(l)), rc;
+    size_t   room;
+    uint8_t *mid;
+    int64_t  got;
+
+    if (l->bw > INT32_MAX) return -1;
+    if (l->lerc_add == 0)
+        return gty_lerc_decode(src, n, out, (int)l->bw, rows, spp,
+                               lerc_type(l));
+    /* The most a stream can be: the samples as they are, a mask, and a
+       header for each sample when they come one after another. */
+    room = (size_t)want + (size_t)(want / 4) + 1024 + 256 * (size_t)spp;
+    mid = malloc(room);
+    if (!mid) return -1;
+    got = l->lerc_add == 1 ? gty_inflate_zlib(src, n, mid, room)
+                           : gty_zstd_decode(src, n, mid, room);
+    rc = got < 0 ? -1 : gty_lerc_decode(mid, (size_t)got, out, (int)l->bw,
+                                        rows, spp, lerc_type(l));
+    free(mid);
+    return rc;
+}
+
+/* Reads one block and leaves it decompressed, a predictor still applied. */
+static int load_block(const level *l, int64_t idx, uint8_t *out, uint64_t want)
 {
     if (l->comp == 1)
-        return gty_tiff_read(t, out, (size_t)want, l->off[idx]);
+        return gty_tiff_read(l->t, out, (size_t)want, l->off[idx]);
 
     {
         uint64_t n = l->cnt[idx];
-        uint8_t *packed;
+        uint8_t *stored;
         int64_t  got;
 
         if (n == 0 || n > want + (want >> 1) + (1u << 20)) return -1;
-        packed = malloc((size_t)n);
-        if (!packed) return -1;
-        if (gty_tiff_read(t, packed, (size_t)n, l->off[idx]) != 0) {
-            free(packed);
+        stored = malloc((size_t)n);
+        if (!stored) return -1;
+        if (gty_tiff_read(l->t, stored, (size_t)n, l->off[idx]) != 0) {
+            free(stored);
             return -1;
         }
         if (l->comp == 7) {
@@ -554,10 +686,10 @@ static int load_block(gty_tiff *t, const level *l, int64_t idx,
                `want` says, which for the last strip is fewer. */
             int comps = l->planar == 2 ? 1 : l->spp;
             int rows = (int)(want / ((uint64_t)l->bw * (uint64_t)comps));
-            int rc = gty_jpeg_decode(l->jtab, l->njtab, packed, (size_t)n,
+            int rc = gty_jpeg_decode(l->jtab, l->njtab, stored, (size_t)n,
                                     out, (int)l->bw, rows, comps);
 
-            free(packed);
+            free(stored);
             if (rc != 0) {
                 gty_log("geotiff: block %lld is not a JPEG this reads, or is "
                        "damaged -- reported as nodata", (long long)idx);
@@ -566,12 +698,25 @@ static int load_block(gty_tiff *t, const level *l, int64_t idx,
             if (l->ycc) gty_jpeg_ycc_to_rgb(out, (size_t)l->bw * (size_t)rows);
             return 0;
         }
-        got = l->comp == 5
-                  ? gty_lzw_decode(packed, (size_t)n, out, (size_t)want)
-                  : l->comp == 32773
-                  ? gty_packbits_decode(packed, (size_t)n, out, (size_t)want)
-                  : gty_inflate_zlib(packed, (size_t)n, out, (size_t)want);
-        free(packed);
+        switch (l->comp) {
+        case 5:
+            got = gty_lzw_decode(stored, (size_t)n, out, (size_t)want);
+            break;
+        case 32773:
+            got = gty_packbits_decode(stored, (size_t)n, out, (size_t)want);
+            break;
+        case COMP_ZSTD:
+            got = gty_zstd_decode(stored, (size_t)n, out, (size_t)want);
+            break;
+        case COMP_LERC:
+            got = decode_lerc(l, stored, (size_t)n, out, want) == 0
+                      ? (int64_t)want : -1;
+            break;
+        default:
+            got = gty_inflate_zlib(stored, (size_t)n, out, (size_t)want);
+            break;
+        }
+        free(stored);
         if (got < 0) return -1;
         /* A stream that stops early is a damaged one.  It used to be zero
            filled, on the reasoning that the last strip of a stripped image is
@@ -598,7 +743,7 @@ static int load_block(gty_tiff *t, const level *l, int64_t idx,
 }
 
 /* Copies the part of block (bx, by) that falls inside the requested window. */
-static int gather_block(gty_tiff *t, const level *l, int band,
+static int gather_block(const level *l, int band,
                         int64_t x0, int64_t y0, int tw, int th,
                         int64_t bx, int64_t by, float *dst)
 {
@@ -607,6 +752,7 @@ static int gather_block(gty_tiff *t, const level *l, int band,
     int64_t x, y, sx, sy;
     int      ss = sample_bytes(l);
     int64_t  stride_samples = l->planar == 2 ? 1 : l->spp;
+    int64_t  rb = (int64_t)row_bytes(l);
     uint8_t *raw;
     uint64_t bytes;
     int64_t  idx;
@@ -616,30 +762,32 @@ static int gather_block(gty_tiff *t, const level *l, int band,
     idx = (l->planar == 2 ? (int64_t)band * l->nbx * l->nby : 0) +
           by * l->nbx + bx;
     if (idx < 0 || idx >= l->nblocks) return -1;
+    /* A block at offset zero was never written: GDAL's sparse file.  It is
+       missing rather than damaged, and offset zero is the file's header,
+       which read as samples is what an uncompressed one used to show. */
+    if (l->off[idx] == 0) return 0;
 
     bytes = block_bytes(l, by);
     raw = malloc((size_t)bytes);
     if (!raw) return -1;
-    if (load_block(t, l, idx, raw, bytes) != 0) {
+    if (load_block(l, idx, raw, bytes) != 0) {
         free(raw);
         return -1;
     }
     if (l->predictor != 1) {
         int64_t  rr;
-        int64_t  row_bytes = cols * (l->planar == 2 ? 1 : l->spp) *
-                             sample_bytes(l);
         /* One scratch row for the whole block.  Allocating it per row cost
            more than the arithmetic did: a tile is 256 rows and a frame is
            fifty tiles, which was thirteen thousand allocations per frame. */
         uint8_t *scratch = l->predictor == 3
-                               ? malloc((size_t)row_bytes) : NULL;
+                               ? malloc((size_t)rb) : NULL;
 
         if (l->predictor == 3 && !scratch) {
             free(raw);
             return -1;
         }
         for (rr = 0; rr < rows; rr++)
-            unpredict_row(l, raw + rr * row_bytes, cols, scratch);
+            unpredict_row(l, raw + rr * rb, cols, scratch);
         free(scratch);
     }
 
@@ -648,12 +796,12 @@ static int gather_block(gty_tiff *t, const level *l, int band,
         sy = bpy + y;
         if (sy < y0 || sy >= y0 + th || sy >= l->h) continue;
         for (x = 0; x < cols; x++) {
-            const uint8_t *p;
+            int64_t at = x * stride_samples + (l->planar == 2 ? 0 : band);
             sx = bpx + x;
             if (sx < x0 || sx >= x0 + tw || sx >= l->w) continue;
-            p = raw + ((y * cols + x) * stride_samples +
-                       (l->planar == 2 ? 0 : band)) * ss;
-            dst[(sy - y0) * tw + (sx - x0)] = sample_at(l, p);
+            dst[(sy - y0) * tw + (sx - x0)] = packed(l)
+                ? packed_sample(l, raw + y * rb, (uint64_t)at)
+                : sample_at(l, raw + y * rb + at * ss);
         }
     }
     free(raw);
@@ -688,7 +836,7 @@ static int gt_read_tile(gty_raster *r, int lvl, int64_t tx, int64_t ty,
 
     for (by = by0; by <= by1; by++)
         for (bx = bx0; bx <= bx1; bx++)
-            if (gather_block(im->t, l, im->band, x0, y0,
+            if (gather_block(l, im->band, x0, y0,
                              r->tile_w, r->tile_h, bx, by, dst) != 0)
                 return -1;
 
@@ -729,6 +877,7 @@ static void gt_close(gty_raster *r)
 
     if (im) {
         for (i = 0; i < im->nlv; i++) level_free(&im->lv[i]);
+        gty_tiff_close(im->ovr);
         gty_tiff_close(im->t);
         free(im);
     }
@@ -1024,45 +1173,45 @@ static void read_crs(gty_tiff *t, const gty_tiff_dir *d, gty_raster *r)
 
 /* -------------------------------------------------------------- overviews */
 
-/* A directory is an overview if it says so, or -- for the writers that do not
-   set the flag -- if it is roughly half the size of the one before it.  The
-   raster model requires each level to be the previous one halved, so a chain
-   that does not do that is stopped rather than misrepresented. */
-static int is_halving(int64_t w, int64_t h, int64_t pw, int64_t ph)
+/* Whether `l` is level `n` of a pyramid whose first level is `w` by `h`.
+ *
+ * The derived dimensions are what the renderer uses to address levels, so a
+ * file whose overviews disagree with them would be sampled wrongly, and the
+ * chain is stopped where it stops matching rather than misrepresented.
+ *
+ * Matching is to within one sample, short.  The derivation rounds an odd
+ * dimension up and so did every overview this had met, until a 2024 NAIP
+ * photograph -- 10070 x 12360, written by GDAL's COG driver -- whose levels
+ * round *down*: 5035, then 2517 where the derivation says 2518.  Exact
+ * matching stopped the chain there, two levels of six, and the whole
+ * photograph took 24 seconds to draw from the 5035-wide one.  With the rest
+ * used it takes under one.
+ *
+ * What the one sample costs: the last column and row of such a level are not
+ * in the file and read as missing, which is half a sample of real ground at
+ * the far edge; and a level 2517 wide drawn as though it were 2517.5 is
+ * misplaced by at most that half sample, at a zoom where one sample is eight
+ * or more of the original.  A level that is *longer* than derived is still
+ * refused: nothing writes those, and reading past what the renderer will ask
+ * for hides nothing useful. */
+static int is_level(const level *l, int n, int64_t w, int64_t h)
 {
-    int64_t ew = (pw + 1) / 2, eh = (ph + 1) / 2;
-    int64_t dw = w > ew ? w - ew : ew - w;
-    int64_t dh = h > eh ? h - eh : eh - h;
-
-    return dw <= 1 && dh <= 1;
+    while (n-- > 0) {
+        w = (w + 1) / 2;
+        h = (h + 1) / 2;
+    }
+    return l->w <= w && l->w >= w - 1 && l->h <= h && l->h >= h - 1;
 }
 
-/* ------------------------------------------------------------------ open */
-
-gty_raster *gty_geotiff_open(const char *path, char *err, int errsz)
+/* Takes directories of `t` from `first` on as further levels, for as long as
+   they go on halving. */
+static void add_levels(gt_impl *im, gty_tiff *t, int first)
 {
-    gty_tiff   *t;
-    gty_raster *r;
-    gt_impl   *im;
-    const gty_tiff_dir *d0;
-    char       nodata[64];
-    int        i;
-
-    t = gty_tiff_open(path, err, errsz);
-    if (!t) return NULL;
-
-    r  = gty_xcalloc(1, sizeof *r);
-    im = gty_xcalloc(1, sizeof *im);
-    im->t = t;
-    r->impl = im;
-    r->ops = &GT_OPS;
-
-    if (read_level(t, 0, &im->lv[0], err, errsz) != 0) goto fail;
-    im->nlv = 1;
+    int i;
 
     /* Later directories are overviews when they halve.  Anything else -- a
        mask, a thumbnail, a second unrelated image -- is left alone. */
-    for (i = 1; i < gty_tiff_ndirs(t) && im->nlv < GTY_MAX_LEVELS; i++) {
+    for (i = first; i < gty_tiff_ndirs(t) && im->nlv < GTY_MAX_LEVELS; i++) {
         level    cand;
         char     ignored[128];
         uint64_t kind = 0;
@@ -1078,8 +1227,7 @@ gty_raster *gty_geotiff_open(const char *path, char *err, int errsz)
         if (kind & 4) continue;
 
         if (read_level(t, i, &cand, ignored, sizeof ignored) != 0) break;
-        if (!is_halving(cand.w, cand.h, im->lv[im->nlv - 1].w,
-                        im->lv[im->nlv - 1].h) ||
+        if (!is_level(&cand, im->nlv, im->lv[0].w, im->lv[0].h) ||
             cand.bits != im->lv[0].bits || cand.fmt != im->lv[0].fmt ||
             cand.spp != im->lv[0].spp) {
             level_free(&cand);
@@ -1087,12 +1235,105 @@ gty_raster *gty_geotiff_open(const char *path, char *err, int errsz)
         }
         im->lv[im->nlv++] = cand;
     }
+}
+
+/* The pyramid in a file of its own, which is where gdaladdo -ro and ArcGIS
+ * put one: FILE.tif.ovr, or FILE.ovr where the extension was replaced.
+ *
+ * Both names are recorded as companions whether they are there or not, since
+ * running gdaladdo beside an open viewer is how the second one appears.
+ *
+ * What can be checked is the shape: the size of the first level, the sample
+ * type, the band count.  A pyramid of some other raster, or of this one
+ * before it was cut, fails that and is left alone with `said` saying so.
+ * One of the same shape made from older samples cannot be told by looking.
+ * It is used, as GDAL uses it, and `said` mentions that it is the older
+ * file; to refuse it on a date would throw away the pyramid of every survey
+ * whose files were copied in the wrong order. */
+static void add_beside(gty_raster *r, gt_impl *im, const char *path,
+                       char *said, int saidsz)
+{
+    char        side[2][sizeof r->path];
+    const char *base = gty_path_basename(path), *dot = strrchr(base, '.');
+    int         n = 1, i;
+
+    if (strcmp(path, "-") == 0) return;          /* nothing is beside a pipe */
+    snprintf(side[0], sizeof side[0], "%s.ovr", path);
+    if (dot && dot != base) {
+        snprintf(side[n], sizeof side[n], "%.*s.ovr", (int)(dot - path), path);
+        /* An .ovr opened by its own name is not its own pyramid. */
+        if (strcmp(side[n], path) != 0) n++;
+    }
+    for (i = 0; i < n; i++) gty_raster_beside(r, side[i]);
+
+    /* A pyramid inside the file is the one to use, being the one that cannot
+       have been separated from it. */
+    for (i = 0; i < n && im->nlv == 1; i++) {
+        uint64_t  size, mine, theirs;
+        char      why[256];
+        gty_tiff *t;
+
+        if (gty_file_stamp(side[i], &size, &theirs) != 0) continue;
+        t = gty_tiff_open(side[i], why, sizeof why);
+        if (t) add_levels(im, t, 0);
+        if (im->nlv == 1) {
+            snprintf(said, (size_t)saidsz, ", .ovr ignored: %s",
+                     t ? "does not fit" : "not a TIFF");
+            gty_log("geotiff: %s is not a pyramid of %s -- ignored",
+                    side[i], path);
+            gty_tiff_close(t);
+            continue;
+        }
+        im->ovr = t;
+        snprintf(said, (size_t)saidsz, ", overviews in .ovr%s",
+                 gty_file_stamp(path, &size, &mine) == 0 && mine > theirs
+                     ? ", older" : "");
+    }
+}
+
+/* ------------------------------------------------------------------ open */
+
+static const char *comp_name(const level *l)
+{
+    switch (l->comp) {
+    case 1:         return "uncompressed";
+    case 5:         return "LZW";
+    case 7:         return "JPEG";
+    case 32773:     return "PackBits";
+    case COMP_ZSTD: return "ZSTD";
+    case COMP_LERC: return l->lerc_add == 1 ? "LERC, deflate"
+                         : l->lerc_add == 2 ? "LERC, ZSTD" : "LERC";
+    default:        return "deflate";
+    }
+}
+
+gty_raster *gty_geotiff_open(const char *path, char *err, int errsz)
+{
+    gty_tiff   *t;
+    gty_raster *r;
+    gt_impl   *im;
+    const gty_tiff_dir *d0;
+    char       nodata[64], beside[48] = "";
+
+    t = gty_tiff_open(path, err, errsz);
+    if (!t) return NULL;
+
+    r  = gty_xcalloc(1, sizeof *r);
+    im = gty_xcalloc(1, sizeof *im);
+    im->t = t;
+    r->impl = im;
+    r->ops = &GT_OPS;
+
+    if (read_level(t, 0, &im->lv[0], err, errsz) != 0) goto fail;
+    im->nlv = 1;
+
+    add_levels(im, t, 1);
+    add_beside(r, im, path, beside, sizeof beside);
 
     r->width  = im->lv[0].w;
     r->height = im->lv[0].h;
     r->tile_w = OUT_TILE;
     r->tile_h = OUT_TILE;
-    r->nlevels = im->nlv;
     r->nbands = im->lv[0].spp;
     r->band = 0;
     r->dt = (im->lv[0].fmt == GTY_TIFF_FMT_FLOAT && im->lv[0].bits == 64)
@@ -1102,35 +1343,6 @@ gty_raster *gty_geotiff_open(const char *path, char *err, int errsz)
                  : im->lv[0].fmt == GTY_TIFF_FMT_INT ? "int" : "uint",
              im->lv[0].bits);
     gty_raster_derive_levels(r, im->nlv);
-
-    /* The derived dimensions are what the renderer uses to address levels, so
-       a file whose overviews disagree with them would be sampled wrongly.
-       Trust the derivation and stop the chain where it stops matching.
-
-       Matching is to within one sample, short.  The derivation rounds an
-       odd dimension up and so did every overview this had met, until a
-       2024 NAIP photograph -- 10070 x 12360, written by GDAL's COG driver --
-       whose levels round *down*: 5035, then 2517 where the derivation says
-       2518.  Exact matching stopped the chain there, two levels of six,
-       and the whole photograph took 24 seconds to draw from the 5035-wide
-       one.  With the rest used it takes under one.
-
-       What the one sample costs: the last column and row of such a level
-       are not in the file and read as missing, which is half a sample of
-       real ground at the far edge; and a level 2517 wide drawn as though
-       it were 2517.5 is misplaced by at most that half sample, at a zoom
-       where one sample is eight or more of the original.  A level that is
-       *longer* than derived is still refused: nothing writes those, and
-       reading past what the renderer will ask for hides nothing useful. */
-    for (i = 1; i < r->nlevels; i++) {
-        if (im->lv[i].w > r->lw[i] || im->lv[i].w < r->lw[i] - 1 ||
-            im->lv[i].h > r->lh[i] || im->lv[i].h < r->lh[i] - 1) {
-            r->nlevels = i;
-            im->nlv = i;
-            gty_raster_derive_levels(r, r->nlevels);
-            break;
-        }
-    }
 
     d0 = gty_tiff_dir_at(t, 0);
     read_scaling(t, d0, im);
@@ -1151,16 +1363,14 @@ gty_raster *gty_geotiff_open(const char *path, char *err, int errsz)
        reloading a rewritten file needs. */
     gty_utf8_copy_str(r->name, sizeof r->name, gty_path_basename(path));
     snprintf(r->path, sizeof r->path, "%s", path);
-    snprintf(r->detail, sizeof r->detail, "%sTIFF, %s %lldx%lld, %s%s",
+    snprintf(r->detail, sizeof r->detail, "%sTIFF, %s %lldx%lld, %s%s%s",
              gty_tiff_is_bigtiff(t) ? "Big" : "",
              im->lv[0].tiled ? "tiles" : "strips",
              (long long)im->lv[0].bw, (long long)im->lv[0].bh,
-             im->lv[0].comp == 1 ? "uncompressed"
-                 : im->lv[0].comp == 5 ? "LZW"
-                 : im->lv[0].comp == 7 ? "JPEG"
-                 : im->lv[0].comp == 32773 ? "PackBits" : "deflate",
+             comp_name(&im->lv[0]),
              im->lv[0].predictor == 2 ? ", differenced"
-                 : im->lv[0].predictor == 3 ? ", float predictor" : "");
+                 : im->lv[0].predictor == 3 ? ", float predictor" : "",
+             beside);
     return r;
 
 fail:
