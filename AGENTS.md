@@ -128,7 +128,7 @@ Every change must leave the checks green and the documentation true. A
 removal that quietly drops behavior is a bug, not a simplification: say
 what went, in the commit, with the measurement that justified it.
 
-`app/` remains larger than anybody wants -- 18,203 lines -- and "meaningfully
+`app/` remains larger than anybody wants -- 18,643 lines -- and "meaningfully
 smaller" has to be earned by deletion rather than by splitting: a
 `command.c` split was measured at 44 names across the seam.
 
@@ -143,10 +143,10 @@ file is the rules.
 
 Counted with `cat $(git ls-files DIR) | wc -l` in bash, pictures left out.
 
-    src        54,847 lines in 116 files    tests     47,492
-    docs       12,367 lines in 15 files     tools     17,601
+    src        55,282 lines in 116 files    tests     48,190
+    docs       12,387 lines in 15 files     tools     17,430
 
-    app/       18,203   data/    19,998   render/   4,256
+    app/       18,643   data/    20,265   render/   4,403
     geo/        3,904   terminal/ 2,384   util/     3,761
     platform/   1,314   ui/         360
 
@@ -156,11 +156,11 @@ allowed to be long; it is not allowed to be known about outside `raster.c`.
 
 ### What passes
 
-    build\tests.exe                524,205 checks, 0 failures
+    build\tests.exe                524,741 checks, 0 failures
     tools\exitcheck.ps1            102 checks
     tools\examplecheck.py          155 examples
     tools\check.ps1                all 25 checks pass
-    tools\mutcheck.py              934 mutations in 156 files
+    tools\mutcheck.py              960 mutations in 160 files
     both compilers                 0 warnings
 
 `tests.exe` runs its suites eight at a time; `tests.exe NAME` runs one.
@@ -180,6 +180,11 @@ Anything else is one converter and a pipe away: `:h shell`.
 
 ### Least proven
 
+- **The curve, the traces and blink.** Hours old. Two hundred checks,
+  twenty-six mutations and three photographs in WezTerm. One real survey
+  has been drawn as traces, zoomed out, and it took 4.2 s to open and draw;
+  the time per frame was not measured. Nobody has yet used blink to find
+  something.
 - **Following a session file.** New on 24 December 2026. `geotty day.geotty` replays
   the file when another program writes it, keeping the place unless the place
   is what changed; a dataset's companion files (`.ers` data, `.dbf`, `.prj`,

@@ -15,11 +15,6 @@ MUTATIONS = [
      '    return strcmp(a->path, b->path) == 0;'),
     ('the same question asked again counted as a new one',
      'if (!d->asked || !same_question(&q, &d->want)) {', 'if (1) {'),
-    ('a sample off the edge read',
-     '''        q->x >= r->lw[q->level] || q->y >= r->lh[q->level])
-        return (float)NAN;''',
-     '''        0)
-        return (float)NAN;'''),
     ('news that is never old',
      '        d->told = d->done;\n', ''),
 ]

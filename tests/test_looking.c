@@ -283,6 +283,12 @@ static void test_curve(void)
     CHECK(same(&a, moved, on));
     CHECK(gty_app_command(&a, "curve on") == 0);
     CHECK(strstr(a.status, "one band") != NULL);
+    /* Nor does it take the histogram's place there. */
+    CHECK(gty_app_command(&a, "hist on") == 0);
+    free(on);
+    on = snap(&a);
+    CHECK(!same(&a, moved, on));
+    CHECK(gty_app_command(&a, "hist off") == 0);
 
     /* Under a swipe it is the file the cursor is over. */
     CHECK(gty_app_command(&a, "swipe 0.5") == 0);
@@ -441,6 +447,8 @@ static void test_traces(void)
     CHECK(track > 4);
     trace_offsets(0.0, 0, 0.0, 1.0, 10.0, off, &track);
     CHECK(track == 0);
+    trace_offsets(0.0, 0, 0.0, 1.0, (double)NAN, off, &track);
+    CHECK(track == 0);
 
     /* A value no picture could hold, and one that is not a value. */
     trace_offsets(80.0, 0, 0.0, 1.0, 1e30, off, &track);
@@ -486,14 +494,16 @@ static void test_swipe_of_surveys(void)
 
     /* The other one by itself, over the same ground. */
     {
-        gty_view held;
+        gty_view held, before = a.view;
 
         a.blink = 500;
         a.blink_side = 1;
         x = blink_show(&a, &held);
         CHECK(x == 0);
         alone = snap(&a);
+        CHECK(a.view.cx != before.cx);     /* its own samples, its own place */
         blink_hide(&a, x, &held);
+        CHECK(memcmp(&before, &a.view, sizeof before) == 0);
     }
     for (y = 0; y < 300; y++)
         for (x = 204; x < 400; x++) {

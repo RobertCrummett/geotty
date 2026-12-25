@@ -80,10 +80,10 @@ static float read_one(gty_drill *d, const question *q, int band)
     gty_raster *r = d->r;
     float       v;
 
-    /* A file that changed shape between the question and the opening. */
-    if (!r || band >= r->nbands || q->level >= r->nlevels ||
-        q->x >= r->lw[q->level] || q->y >= r->lh[q->level])
-        return (float)NAN;
+    /* A file may have changed shape between the question and the opening.  A
+       level or a place it no longer has reads as NaN, which raster.h promises
+       of every reader; a band it no longer has is the one to ask about. */
+    if (!r || band >= r->nbands) return (float)NAN;
     if (r->nbands > 1 && gty_raster_select_band(r, band) != 0)
         return (float)NAN;
     if (gty_raster_read_tile(r, q->level, q->x / r->tile_w, q->y / r->tile_h,
