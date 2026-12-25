@@ -19,14 +19,14 @@ list exists to show.
 SOURCE = 'src/app/draw.c'
 MUTATIONS = [
     ("the row width fixed rather than the window's",
-     '            room = a->term.cols - 6;',
-     '            room = 70;'),
+     '    room = a->term.cols - 6;',
+     '    room = 70;'),
 
     ('one name a row whatever the room, so a wide window wastes it',
-     '            per = room / (wide + 5);',
-     '            per = 1;'),
+     '    per = room / (wide + 5);',
+     '    per = 1;'),
 
     ('a column no wider than the shortest name, so long ones collide',
-     '                if (w > wide) wide = w;',
-     '                if (w > wide && 0) wide = w;'),
+     '        if (w > wide) wide = w;',
+     '        if (w > wide && 0) wide = w;'),
 ]

@@ -1,4 +1,5 @@
 SOURCE = 'src/data/hdf5.c'
+SUITE = 'hdf5'
 MUTATIONS = [
     ('a chunk nobody wrote read as the one before it',
      '            return cmp == 0 && at != UNDEF;',
@@ -54,4 +55,25 @@ MUTATIONS = [
     ('an old chunked layout read as having one dimension more',
      '        v->nd = nd - 1;\n        for (i = 0; i < v->nd; i++) v->chunk[i] = num(&s, 4);\n        v->elem = (uint32_t)num(&s, 4);\n        v->index = IX_BT1;\n        return;\n',
      '        v->nd = nd;\n        for (i = 0; i < v->nd; i++) v->chunk[i] = num(&s, 4);\n        v->elem = (uint32_t)num(&s, 4);\n        v->index = IX_BT1;\n        return;\n'),
+    ('attributes in the order of a hash',
+     '    if (x->order != y->order) return x->order < y->order ? -1 : 1;\n    return strcmp(x->name, y->name);\n}\n\nstatic int read_object',
+     '    (void)y;\n    return 0;\n}\n\nstatic int read_object'),
+    ('a long attribute passed over',
+     '    if (kind == 1) return huge_get(h, fh, id, len);',
+     '    if (kind == 1) return NULL;'),
+    ('only the first string of several',
+     '    for (i = 0; i < n && !*cut; i++) {',
+     '    for (i = 0; i < n && !*cut && !i; i++) {'),
+    ("a group's attributes dropped",
+     '            keep_group(nc, q[i].path, &o);',
+     '            ;'),
+    ("a group's attributes without its name",
+     '        if (*path) {',
+     '        if (0) {'),
+    ('a text not read',
+     '        if (!o->why[0]) v->said = said(hf, o, v->priv);',
+     '        ;'),
+    ('a number by itself not read',
+     '    if (v->nd < 0) return -1;',
+     '    if (v->nd < 1) return -1;'),
 ]

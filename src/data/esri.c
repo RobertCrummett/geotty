@@ -8,6 +8,9 @@
  * file, and the lines are the whole of the .hdr.  So one parser reads the
  * lines, and whether numbers follow is what tells the two apart: a .flt's
  * header and an .asc cut off after its header are otherwise the same bytes.
+ *
+ * Lines with any other keyword are somebody's own, and are handed on as they
+ * stand: WorldClim's headers give a unit, a datum and a date that way.
  */
 #include "data/flat.h"
 
@@ -39,6 +42,9 @@ typedef struct {
     char    has[NKEYS];
     char    order[16], layout[8], pixel[16];
     int64_t data;            /* where the numbers start, or -1 for none */
+    gty_meta *more;          /* what else it says, from tell()          */
+    char    unit[32], datum[32];
+    int     geographic;
 } header;
 
 /* Whether a line starts with a sample rather than a keyword. */
@@ -89,6 +95,101 @@ static void parse(const char *text, header *h)
         }
         p = eol + strspn(eol, "\r\n");
     }
+}
+
+/* The lines nothing above has a use for. */
+static void tell(const char *text, header *h)
+{
+    static const char *const USED[] = { "byteorder", "layout", "pixeltype",
+                                        "numbertype" };
+    const char *p = text, *end = h->data >= 0 ? text + h->data
+                                              : text + strlen(text);
+
+    while (p < end && *p) {
+        const char *eol = p + strcspn(p, "\r\n"), *k = p + strspn(p, " \t"), *v;
+        size_t      kn = strcspn(k, " \t\r\n"), vn;
+        int         i, used = kn == 0 || k >= end;
+        char        key[64];
+
+        v  = k + kn + strspn(k + kn, " \t");
+        vn = (size_t)GTY_MAX(eol - v, 0);
+        while (vn && (v[vn - 1] == ' ' || v[vn - 1] == '\t')) vn--;
+        for (i = 0; i < NKEYS; i++) used |= gty_flat_is(k, kn, KEY[i]);
+        for (i = 0; i < GTY_COUNT(USED); i++) used |= gty_flat_is(k, kn, USED[i]);
+        if (!used) {
+            snprintf(key, sizeof key, "%.*s", (int)GTY_MIN(kn, 63), k);
+            gty_meta_addn(&h->more, key, v, vn);
+            if (gty_flat_is(k, kn, "units"))
+                snprintf(h->unit, sizeof h->unit, "%.*s", (int)GTY_MIN(vn, 31), v);
+            if (gty_flat_is(k, kn, "datum"))
+                snprintf(h->datum, sizeof h->datum, "%.*s", (int)GTY_MIN(vn, 31), v);
+            if (gty_flat_is(k, kn, "projection"))
+                h->geographic = gty_flat_is(v, vn, "geographic");
+        }
+        p = eol + strspn(eol, "\r\n");
+    }
+}
+
+/* A .stx beside the samples: a line a band, of its number, least, greatest,
+   mean and deviation, and then perhaps a stretch.  `#` stands for one that
+   was not worked out. */
+static void read_stx(gty_raster *r, const char *path)
+{
+    static const char *const WHAT[] = { "min", "max", "mean", "std" };
+    char      name[1024], buf[4096], *p = buf;
+    gty_file *f;
+    size_t    n;
+
+    gty_flat_ext(path, ".stx", name, sizeof name);
+    f = gty_file_open_read(name);
+    if (!f) return;
+    n = (size_t)GTY_MAX(GTY_MIN(gty_file_size(f), (int64_t)sizeof buf - 1), 0);
+    if (n && gty_file_pread(f, buf, n, 0) != 0) n = 0;
+    gty_file_close(f);
+    buf[n] = 0;
+    while (*p) {
+        char  *eol = p + strcspn(p, "\r\n"), said[160] = "", key[32];
+        double d;
+        int    i, band = 0;
+
+        for (i = 0; i < 5 && p < eol; i++) {
+            size_t k, at = strlen(said);
+
+            p += strspn(p, " \t");
+            k = strcspn(p, " \t\r\n");
+            if (gty_flat_num(p, k, &d) != 0) {
+                if (i == 0) break;
+            } else if (i == 0) {
+                band = d >= 1.0 && d <= r->nbands ? (int)d : 0;
+            } else {
+                snprintf(said + at, sizeof said - at, "%s%s %.*s", at ? ", " : "",
+                         WHAT[i - 1], (int)GTY_MIN(k, 24), p);
+            }
+            p += k;
+        }
+        if (band) {
+            snprintf(key, sizeof key, "statistics of band %d", band);
+            gty_meta_add(&r->meta, key, said);
+        }
+        p = eol + strspn(eol, "\r\n");
+    }
+}
+
+/* Hands over what the header and its companion say. */
+static void finish(gty_raster *r, header *h, const char *path)
+{
+    int i;
+
+    /* Believed only with nothing better, and only where it is plain. */
+    if (!r->crs[0] && !r->has_proj && h->geographic) {
+        int code = gty_flat_epsg(0, h->datum, strlen(h->datum));
+        if (code) snprintf(r->crs, sizeof r->crs, "EPSG:%d", code);
+    }
+    r->meta = h->more;
+    h->more = NULL;
+    for (i = 0; h->unit[0] && i < r->nbands; i++)
+        gty_meta_unit(&r->meta, i, h->unit);
+    read_stx(r, path);
 }
 
 /* Both dimensions, each at the start of a line with a number after it, before
@@ -159,7 +260,7 @@ static void set_nodata(gty_raster *r, const header *h, int defaulted)
     }
 }
 
-static gty_raster *open_ascii(const char *path, const header *h,
+static gty_raster *open_ascii(const char *path, header *h,
                               char *err, int errsz)
 {
     gty_flat    g = { GTY_CELL_F32, 0, 0, 0, 0, 0 };
@@ -182,6 +283,7 @@ static gty_raster *open_ascii(const char *path, const header *h,
     gty_flat_prj(r, path);
     snprintf(r->dtname, sizeof r->dtname, "text");
     snprintf(r->detail, sizeof r->detail, "Esri ASCII grid");
+    finish(r, h, path);
     return r;
 }
 
@@ -248,8 +350,13 @@ gty_raster *gty_esri_open(const char *hdr, const char *data,
 
     if (!text) return NULL;
     parse(text, &h);
+    tell(text, &h);
     free(text);
-    if (!data && h.data >= 0) return open_ascii(hdr, &h, err, errsz);
+    if (!data && h.data >= 0) {
+        r = open_ascii(hdr, &h, err, errsz);
+        gty_meta_free(h.more);
+        return r;
+    }
 
     if (data) {
         f = gty_file_open_read(data);
@@ -262,6 +369,7 @@ gty_raster *gty_esri_open(const char *hdr, const char *data,
                  "no %s with .bil, .bip, .bsq, .flt, .dem, .img, .bin or .raw "
                  "beside it.  An ASCII grid cut short looks like this too",
                  hdr, gty_path_basename(found));
+        gty_meta_free(h.more);
         return NULL;
     }
 
@@ -318,7 +426,7 @@ gty_raster *gty_esri_open(const char *hdr, const char *data,
 
     r = gty_flat_raster(data ? data : hdr, found, f, NULL, &g, w, rows,
                         (int)nb, err, errsz);
-    if (!r) return NULL;
+    if (!r) { gty_meta_free(h.more); return NULL; }
     gty_raster_beside(r, data ? hdr : found);
     place(r, &h);
     set_nodata(r, &h, g.cell == GTY_CELL_F32 && !h.layout[0]);
@@ -327,6 +435,7 @@ gty_raster *gty_esri_open(const char *hdr, const char *data,
              il == GTY_BIP ? "BIP" : il == GTY_BSQ ? "BSQ" :
              !h.layout[0] && g.cell == GTY_CELL_F32 ? "float grid" : "BIL",
              g.big_endian && gty_cell_size(g.cell) > 1 ? ", big-endian" : "");
+    finish(r, &h, hdr);
     return r;
 
 padding:
@@ -334,6 +443,7 @@ padding:
              "or BANDGAPBYTES is smaller than the samples it has to hold",
              hdr);
 fail:
+    gty_meta_free(h.more);
     gty_file_close(f);
     return NULL;
 }

@@ -1,4 +1,5 @@
 SOURCE = 'src/data/netcdf.c'
+SUITE = 'netcdf'
 MUTATIONS = [
     ('a lone record variable padded like the rest',
      '    if (nrec == 1) recsize = exact;',
@@ -18,4 +19,7 @@ MUTATIONS = [
     ('a dimension that is not there believed',
      '            if (id >= (uint64_t)nc->ndims) {',
      '            if (0) {'),
+    ("the file's own attributes stepped over",
+     '    nc->att = take_atts(c, &nc->natts);',
+     '    { int none = 0; gty_nc_free_atts(take_atts(c, &none), none); }'),
 ]

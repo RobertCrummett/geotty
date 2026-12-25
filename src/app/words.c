@@ -381,8 +381,9 @@ static const gty_help_word WORDS[] = {
 
 {{"time", 2, "Time: a dataset with many dates",
 "Each step of a NetCDF variable is a band, so stepping through the bands\n"
-"steps through time, and the band's name says when.\n"
+"steps through time, and the band's name says when, in UTC.\n"
 "\n"
+"    :band 2013-01-02T06          a date, or enough of one\n"
 "    Ctrl-N  Ctrl-P               next, and back\n"
 "    P                            every step here, as a curve\n"
 "\n"

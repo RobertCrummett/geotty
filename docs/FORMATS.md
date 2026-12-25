@@ -1128,8 +1128,14 @@ Without one, UTM and degrees on WGS 84, NAD83 and NAD27 become a code and
 anything else is shown by name.
 
 Refused: complex types 6 and 9, `file compression = 1`, frame offsets that are
-not zero, and a header whose `file type` is TIFF. Not read and not mentioned:
-`geo points`, `rpc info`, `x start`, `reflectance scale factor`, wavelengths.
+not zero, and a header whose `file type` is TIFF.
+
+Every other key is shown by `:info` as it stands: `description`, `sensor type`,
+`acquisition time`, `wavelength`, `fwhm`, `geo points` and whatever else the
+header has, and `map info` when no system was made of it. `reflectance scale
+factor` and `x start` are shown and not applied. `bbl` is shortened to the bands
+it marks bad. `data units` is the unit of every band. Bands with no `band names`
+are called by their wavelength, `wavelength 865.21 nm`.
 
 ### Esri `.bil`, `.bip`, `.bsq` and `.flt`
 
@@ -1150,6 +1156,12 @@ left one.
   `TOTALROWBYTES`, so a padded file reads differently there.
 - **Nodata is -9999 for a `.flt` that gives none**, as its description says,
   and for an ASCII grid. A `.bil` that gives none has none.
+
+Any other keyword is shown by `:info`, in an ASCII grid's header too. Three of
+them do something: `Units` is the unit of the bands, and `Projection GEOGRAPHIC`
+with a `Datum` geotty knows is the system when there is no `.prj`, as in
+WorldClim's headers. A `.stx` beside the samples is shown as a line of
+statistics to a band; it does not set the stretch.
 
 Refused: `NBITS` below 8, VAX floating point, and a row length shorter than
 the samples in it.
@@ -1174,7 +1186,7 @@ or 3601 samples square. The position is the name's: the southwest corner
 *sample* is on the whole degree, so the raster reaches half a sample past the
 degree on every side. `N37W122.SRTMGL1.hgt` and `n37_w122_1arc_v3.hgt` are
 understood. A renamed tile opens unplaced, and `:info` says why. -32768 is
-nodata.
+nodata and the unit is meters.
 
 ### Surfer grids
 
@@ -1432,11 +1444,33 @@ known to be a map, and the largest of those. `:info` counts what is left over
 is the way to one of them.
 
 **Bands.** Each variable is a band, and each index of its remaining dimensions
-is a further one, named by the position along that dimension: `t2m time=6`,
-`t level=500`. The number is the one the file holds, so a time counts whatever
-its `units` count. A dimension with no positions is given by index from zero,
+is a further one, named by the position along that dimension with its unit:
+`t level=500 hPa`. A dimension with no positions is given by index from zero,
 in brackets: `flux band[2]`. The limit is 9,999 bands; past it every variable
 gets the same share and `:info` says `the first 4999 of each variable's bands`.
+Positions (`nav_lat`), quality flags, precisions and uncertainties are listed
+after everything else, so that a satellite's file opens on what it measured.
+They are known by `standard_name`, by a unit of `degrees_north`, or by a name
+such as `QF1`, `qa_value` or `sst_qc`, which is a guess.
+
+**Times** are dates: `air 2013-01-01T06:00`, and the time of day only where
+there is one. The calendars are CF's: standard (Julian to 4 October 1582),
+proleptic Gregorian, Julian, 365, 366 and 360 days. A zone in the reference is
+taken off, so dates are UTC. Months and years are the calendar's own, counted
+whole from the reference; UDUNITS would make a month 30.44 days, which puts
+monthly means on dates nobody meant. Half a month, a month without that day,
+a date before the year 1, or a unit or calendar geotty does not know leaves the
+number the file holds: `t2m time=6.5`.
+
+**What `:info` shows.** The file's own attributes, then each variable's as
+`air/long_name`, in the file's words and order. `units` is the unit of each of
+a variable's bands. Fill values, scales and the attributes of a projection that
+was understood are left out, being applied. A variable that is not drawn has a
+line: type, shape, unit, and its values when there are eight or fewer, or the
+first and last of a coordinate. That costs a read each, so it stops after 512
+of them or 8 MB of chunks, and gives shapes alone from there. An attribute of
+numbers is kept to 256 of them. An `actual_range` too small to be one is
+ignored: NOAA's Colorado elevations have integers there labeled as doubles.
 
 **Where it is.** The dimensions are matched to x and y by `axis`, `units`,
 `standard_name` or name, and failing all four are taken to be the last two. They may
@@ -1493,6 +1527,11 @@ of convention: GDAL applies `valid_range` and this does not; a geostationary
 grid is reported in the file's radians, where GDAL multiplies by the height of
 the satellite; and a grid in kilometers is reported in kilometers.
 
+What the files say was compared with `gdalmdiminfo` 3.10.3: in 98 of them, HDF5
+included, every attribute is there with the same value. Dates were compared
+with a script that counts days off one at a time, 20,000 of them in each of six
+calendars.
+
 There is no pyramid in the format, so a zoomed-out view of a large grid reads
 all of it.
 
@@ -1511,7 +1550,7 @@ NetCDF's, above; a group's name comes before a variable's, `Grid/precip`.
 | chunk indexes | version 1 B-tree, single chunk, implicit, fixed array, extensible array, version 2 B-tree |
 | filters | deflate, shuffle, fletcher32, the last verified |
 | types | integers of 1 to 8 bytes, IEEE 32- and 64-bit floats, either byte order; enumerations as their integers |
-| attributes | numbers and strings, fixed and variable length, in the header or in a heap |
+| attributes | numbers and strings, one or many, fixed and variable length, in the header, in a heap, or past 4 kB; of groups too |
 | dimensions | dimension scales, as NetCDF-4 and `h5py` attach them |
 
 A chunk that was never written is the fill value. Unpacked chunks are kept,
@@ -1521,16 +1560,23 @@ otherwise be inflated whole for every tile.
 A plain HDF5 file, with nothing in it to say which way is east, opens
 ungeoreferenced with its first row at the top. Its dimensions have no names, so
 arrays of one shape are taken to lie over the same ones and become bands of one
-picture. HDF-EOS keeps its grid's corners in a block of text that is not
-interpreted, so those open the same way.
+picture. HDF-EOS keeps its grid's corners in a block of text that is shown and
+not interpreted, so those open the same way.
+
+A group's attributes are shown under its path, `what/source`, which is where
+ODIM's radar volumes keep everything. Their `gain`, `offset` and `nodata` are
+there too and are not applied. HDF-EOS's `StructMetadata` is shown a group to a
+line. Attributes come in the order they were made, or by name where a heap holds
+them and does not record it. Tables, references and opaque values are named
+and not shown; a text cut into chunks is shown to the end of the first.
 
 **Refused by name**: szip, n-bit, scale-offset, bzip2, LZF, LZ4, Blosc,
 Zstandard and any other filter (`h5repack -f GZIP=4 IN OUT` rewrites the file);
 chunks over 256 MB; floats that are
 not IEEE single or double, bit fields and integers narrower than their bytes;
 virtual datasets and samples in external files; more than 8 dimensions; a file
-shorter than its superblock says. Soft and external links, and attributes
-over 4 kB kept in a heap of their own, are passed over in silence.
+shorter than its superblock says. Soft and external links are passed over in
+silence.
 
 **Checked** against files the HDF5 library 1.12.2 wrote, value by value: 73
 of them, covering every type above in both byte orders, every index above with

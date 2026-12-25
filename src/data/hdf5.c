@@ -41,6 +41,7 @@ enum {
     MAX_CHUNK   = 256 << 20,      /* and in one chunk of samples           */
     MAX_FILTERS = 8,
     MAX_DEPTH   = 16,             /* of a version 2 B-tree                 */
+    MAX_STRINGS = 64,             /* of varying length, of one thing       */
     CACHE_SLOTS = 64,
     CACHE_BYTES = 128 << 20
 };
@@ -227,7 +228,7 @@ static void bt2_visit(h5 *h, const bt2 *t, uint64_t at, int nrec, int depth,
    by row, and an identifier that is an offset into all of them laid end to
    end. */
 typedef struct {
-    uint64_t root, start, maxdirect;
+    uint64_t root, start, maxdirect, huge;
     int      idlen, offsz, lensz, width, nrows, filtered;
 } fheap;
 
@@ -246,7 +247,9 @@ static int fheap_open(h5 *h, uint64_t at, fheap *fh)
     fh->filtered = num(&s, 2) != 0;
     (void)num(&s, 1);
     maxobj = num(&s, 4);
-    (void)take(&s, (size_t)(h->sl + h->so + h->sl + h->so + 8 * h->sl));
+    (void)num(&s, h->sl);
+    fh->huge = num_offset(h, &s);
+    (void)take(&s, (size_t)(h->sl + h->so + 8 * h->sl));
     fh->width     = (int)num(&s, 2);
     fh->start     = num(&s, h->sl);
     fh->maxdirect = num(&s, h->sl);
@@ -265,9 +268,36 @@ static int fheap_open(h5 *h, uint64_t at, fheap *fh)
     return 0;
 }
 
-/* The bytes an identifier stands for.  The third kind of object, one too big
-   for the heap's own blocks, is left out: that is an attribute over 4 kB,
-   and none that is needed here is. */
+/* An object too big for the heap's own blocks, which is an attribute over 4 kB
+   -- a history, or a projection as WKT.  It is on its own in the file and a
+   tree says where, by a number that is all the identifier has in it. */
+typedef struct { uint64_t want, at, len; } hugeobj;
+
+static void huge_one(h5 *h, const uint8_t *rec, void *with)
+{
+    hugeobj *g = with;
+
+    if (rd(rec + h->so + h->sl, h->sl) != g->want) return;
+    g->at  = offset(rec, h->so);
+    g->len = rd(rec + h->so, h->sl);
+}
+
+static uint8_t *huge_get(h5 *h, const fheap *fh, const uint8_t *id, size_t *len)
+{
+    hugeobj g = { 0, UNDEF, 0 };
+    bt2     t;
+
+    if (fh->huge == UNDEF || bt2_open(h, fh->huge, &t) != 0 || t.type != 1 ||
+        t.rec != (uint32_t)(h->so + 2 * h->sl))
+        return NULL;
+    g.want = rd(id + 1, GTY_MIN(fh->idlen - 1, h->sl));
+    bt2_visit(h, &t, t.root, t.nroot, t.depth, huge_one, &g);
+    if (g.at == UNDEF || g.len > MAX_META) return NULL;
+    *len = (size_t)g.len;
+    return block(h, g.at, g.len);
+}
+
+/* The bytes an identifier stands for. */
 static uint8_t *fheap_get(h5 *h, const fheap *fh, const uint8_t *id, size_t *len)
 {
     int      kind = id[0] >> 4 & 3, rows = fh->nrows, level;
@@ -282,6 +312,7 @@ static uint8_t *fheap_get(h5 *h, const fheap *fh, const uint8_t *id, size_t *len
         memcpy(b, id + 1, *len);
         return b;
     }
+    if (kind == 1) return huge_get(h, fh, id, len);
     if (kind != 0 || 1 + fh->offsz + fh->lensz > fh->idlen) return NULL;
     rel = off = rd(id + 1, fh->offsz);
     n = rd(id + 1 + fh->offsz, fh->lensz);
@@ -408,7 +439,7 @@ typedef struct {
     char        why[128];
     uint64_t    scale[GTY_NC_MAXDIMS];    /* from DIMENSION_LIST            */
     gty_nc_att *att;
-    int         natt;
+    int         natt, ranked;             /* they came in another order     */
     h5link     *link;
     int         nlink;
     uint64_t    sym_tree, sym_heap;       /* an old group's                 */
@@ -419,9 +450,8 @@ static void object_free(object *o)
 {
     int i;
 
-    for (i = 0; i < o->natt; i++) { free(o->att[i].name); free(o->att[i].text); }
     for (i = 0; i < o->nlink; i++) free(o->link[i].name);
-    free(o->att);
+    gty_nc_free_atts(o->att, o->natt);
     free(o->link);
     free(o->v.compact);
 }
@@ -510,14 +540,58 @@ static void read_message(h5 *h, object *o, int type, int flags, span s);
    the rest. */
 static int shared_dtype(h5 *h, span *s, dtype *t);
 
+/* `n` strings one after another, of either kind, joined by commas; NULL when
+   there is nothing in them.  Those of varying length are each a length, and
+   an address and an index in a global heap. */
+static char *strings(h5 *h, const dtype *t, span s, uint64_t n, int *cut)
+{
+    gty_buf  b = { 0, 0, 0 };
+    uint64_t i;
+
+    for (i = 0; i < n && !*cut; i++) {
+        const uint8_t *p;
+        uint8_t       *g = NULL;
+        size_t         len = 0;
+
+        if (t->vstring) {
+            uint64_t at;
+            uint32_t ix;
+
+            if (s.end - s.p < 8 + h->so) break;
+            (void)num(&s, 4);
+            at = num_offset(h, &s);
+            ix = (uint32_t)num(&s, 4);
+            /* Each costs a read of the heap it is in.  A list of names is
+               dozens and not thousands. */
+            if (i >= MAX_STRINGS) { *cut = 1; break; }
+            p = g = at == UNDEF ? NULL : gheap_get(h, at, ix, &len);
+        } else {
+            p = take(&s, t->size);
+            len = t->size;
+        }
+        if (p) {
+            len = strnlen((const char *)p, len);
+            while (len && p[len - 1] == ' ') len--;
+            if (len && b.len) gty_buf_puts(&b, ", ");
+            *cut = b.len + len > GTY_NC_MAXTEXT;
+            gty_buf_append(&b, p, GTY_MIN(len, GTY_NC_MAXTEXT));
+        }
+        free(g);
+    }
+    if (!b.len) { gty_buf_free(&b); return NULL; }
+    gty_buf_append(&b, "", 1);
+    return b.data;
+}
+
 static void add_att(object *o, gty_nc_att *a)
 {
+    if (!o->ranked) a->order = (uint32_t)o->natt;
     if (o->natt % 32 == 0)
         o->att = gty_xrealloc(o->att, ((size_t)o->natt + 32) * sizeof *o->att);
     o->att[o->natt++] = *a;
 }
 
-static void read_att(h5 *h, object *o, span s)
+static void read_att(h5 *h, object *o, span s, uint32_t order)
 {
     int            ver = (int)num(&s, 1), flags = (int)num(&s, 1), pad;
     size_t         nn = (size_t)num(&s, 2), nt = (size_t)num(&s, 2);
@@ -551,23 +625,22 @@ static void read_att(h5 *h, object *o, span s)
     }
 
     memset(&a, 0, sizeof a);
+    a.order = order;
+    a.total = (int64_t)n;
     if (t.type != GTY_NC_NONE) {
-        const uint8_t *p = n && n <= GTY_NC_MAXNUMS
-                               ? take(&s, (size_t)n * t.size) : NULL;
+        const uint8_t *p = n ? take(&s, (size_t)n * t.size) : NULL;
+
         if (!p) return;
         a.type = t.type;
-        a.n = (int)n;
-        gty_nc_decode(t.type, t.big, p, t.size, (int64_t)n, a.num);
-    } else if (t.cls == 3) {
-        const uint8_t *p = t.size < GTY_NC_MAXTEXT ? take(&s, t.size) : NULL;
-
-        if (!p || n == 0) return;
+        a.n = (int)GTY_MIN(n, GTY_NC_MAXNUMS);
+        a.num = gty_xmalloc((size_t)a.n * sizeof *a.num);
+        gty_nc_decode(t.type, t.big, p, t.size, a.n, a.num);
+    } else if (t.cls == 3 || t.vstring) {
         a.type = GTY_NC_CHAR;
-        a.text = gty_xcalloc((size_t)t.size + 1, 1);
-        memcpy(a.text, p, t.size);
-    } else if (t.vstring || t.vref) {
-        /* Each value is a length, and an address and index in a global heap.
-           Of text the first is taken; of references, one per dimension. */
+        a.text = strings(h, &t, s, n, &a.cut);
+    } else if (t.vref) {
+        /* Each value is a length, and an address and index in a global heap:
+           one for each dimension. */
         for (i = 0; i < (int)n && i < GTY_NC_MAXDIMS; i++) {
             uint64_t at;
             uint32_t ix;
@@ -577,23 +650,16 @@ static void read_att(h5 *h, object *o, span s)
             (void)num(&s, 4);
             at = num_offset(h, &s);
             ix = (uint32_t)num(&s, 4);
-            if (at == UNDEF || (t.vstring && i > 0)) break;
+            if (at == UNDEF) break;
             g = gheap_get(h, at, ix, &len);
             if (!g) continue;
-            if (t.vstring && len < GTY_NC_MAXTEXT) {
-                a.type = GTY_NC_CHAR;
-                a.text = gty_xcalloc(len + 1, 1);
-                memcpy(a.text, g, len);
-            } else if (t.vref && len >= (size_t)h->so && nn >= 14 &&
-                       memcmp(name, "DIMENSION_LIST", 14) == 0) {
+            if (len >= (size_t)h->so && nn >= 14 &&
+                memcmp(name, "DIMENSION_LIST", 14) == 0)
                 o->scale[i] = offset(g, h->so);
-            }
             free(g);
         }
-        if (!a.text) return;
-    } else {
-        return;
     }
+    if (!a.text && !a.num) return;
     a.name = gty_xcalloc(nn + 1, 1);
     memcpy(a.name, name, nn);
     add_att(o, &a);
@@ -837,7 +903,7 @@ static void read_message(h5 *h, object *o, int type, int flags, span s)
     case 7:         say_why(o, "keeps its samples in another file"); break;
     case 8:         read_layout(h, o, s); break;
     case 11:        read_filters(o, s); break;
-    case 12:        read_att(h, o, s); break;
+    case 12:        read_att(h, o, s, 0); break;
     case 17:
         o->sym_tree = num_offset(h, &s);
         o->sym_heap = num_offset(h, &s);
@@ -970,8 +1036,10 @@ static void dense_one(h5 *h, const uint8_t *rec, void *with)
     if (!b) return;
     s.p = b;
     s.end = b + n;
+    /* The tree is in order of a hash.  The record has beside it which was
+       made first, all ones or all the same where that was not kept. */
     if (d->links) read_link(h, d->o, s);
-    else          read_att(h, d->o, s);
+    else          read_att(h, d->o, s, (uint32_t)rd(rec + d->fh->idlen + 1, 4));
     free(b);
 }
 
@@ -983,7 +1051,7 @@ static void read_dense(h5 *h, object *o, uint64_t heap, uint64_t tree, int links
 
     if (heap == UNDEF || tree == UNDEF) return;
     if (fheap_open(h, heap, &fh) != 0 || bt2_open(h, tree, &t) != 0) return;
-    if (t.type != (links ? 5 : 8) || t.rec < (uint32_t)(fh.idlen + (links ? 4 : 0)))
+    if (t.type != (links ? 5 : 8) || t.rec < (uint32_t)(fh.idlen + (links ? 4 : 5)))
         return;
     d.o = o;
     d.fh = &fh;
@@ -1058,12 +1126,22 @@ static void read_old_group(h5 *h, object *o)
     free(b);
 }
 
+static int by_rank(const void *a, const void *b)
+{
+    const gty_nc_att *x = a, *y = b;
+
+    if (x->order != y->order) return x->order < y->order ? -1 : 1;
+    return strcmp(x->name, y->name);
+}
+
 static int read_object(h5 *h, uint64_t at, object *o)
 {
     memset(o, 0, sizeof *o);
     o->lheap = o->ltree = o->aheap = o->atree = UNDEF;
     if (read_header(h, at, o, -1) != 0) return -1;
+    o->ranked = 1;
     read_dense(h, o, o->aheap, o->atree, 0);
+    if (o->natt > 1) qsort(o->att, (size_t)o->natt, sizeof *o->att, by_rank);
     if (o->is_group) {
         read_dense(h, o, o->lheap, o->ltree, 1);
         if (o->sym_heap) read_old_group(h, o);
@@ -1489,7 +1567,7 @@ static int h5_read(gty_nc *nc, const gty_nc_var *var, const int64_t *start,
     double        fill;
     int           d;
 
-    if (v->nd < 1) return -1;
+    if (v->nd < 0) return -1;
     for (d = 0; d < v->nd; d++) {
         if (start[d] < 0 || count[d] < 1) return -1;
         n *= count[d];
@@ -1519,7 +1597,8 @@ static int h5_read(gty_nc *nc, const gty_nc_var *var, const int64_t *start,
         last[d] = (end - 1) / v->chunk[d];
     }
     if (v->cls == 0) {
-        copy_chunk(v, v->compact, co, start, count, dst);
+        if (v->nd == 0) gty_nc_decode(v->type, v->big, v->compact, 1, 1, dst);
+        else copy_chunk(v, v->compact, co, start, count, dst);
         return 0;
     }
     for (;;) {
@@ -1706,14 +1785,60 @@ static const char *text_of(const object *o, const char *name)
     return "";
 }
 
+/* The text of a dataset of strings, as much of it as is in its first piece,
+   which for anything anybody would read here is all of it. */
+static char *said(h5_file *hf, const object *o, const h5_var *v)
+{
+    static const uint64_t first[GTY_NC_MAXDIMS] = { 0 };
+    h5      *h = &hf->h;
+    uint64_t n = 1, bytes;
+    uint8_t *own = NULL;
+    chunk   *c = NULL;
+    char    *text = NULL;
+    span     s = { NULL, NULL };
+    int      d, cut = 0;
+
+    for (d = 0; d < o->space.nd; d++) {
+        uint64_t len = v->cls == 2 ? GTY_MIN(v->chunk[d], v->dim[d]) : v->dim[d];
+
+        /* Rows of a chunk run on past the edge of the array. */
+        if (d > 0 && v->cls == 2 && v->chunk[d] != v->dim[d]) return NULL;
+        if (len > GTY_NC_MAXTEXT || n * len > GTY_NC_MAXTEXT) return NULL;
+        n *= len;
+    }
+    bytes = n * o->type.size;
+    if (o->space.nd < 0 || bytes == 0 || bytes > MAX_META) return NULL;
+    if (v->cls == 0) {
+        s.p = v->compact;
+    } else if (v->cls == 1 && v->at != UNDEF) {
+        s.p = own = block(h, v->at, bytes);
+    } else if (v->cls == 2 && v->cbytes <= MAX_META) {
+        c = get_chunk(hf, v, first);
+        if (c) s.p = c->data;
+    }
+    if (s.p) {
+        s.end = s.p + bytes;
+        text = strings(h, &o->type, s, n, &cut);
+    }
+    free(own);
+    if (c) {
+        gty_mutex_lock(&hf->lock);
+        unref(c);
+        gty_mutex_unlock(&hf->lock);
+    }
+    return text;
+}
+
 static void add_var(gty_nc *nc, seen **list, uint64_t at, char *path, object *o,
-                    h5 *h)
+                    h5_file *hf)
 {
     gty_nc_var *v;
     seen       *s;
-    int         d;
+    int         d, text = o->type.cls == 3 || o->type.vstring;
 
-    settle(h, o);
+    /* Strings are found the way numbers are, whatever is in them. */
+    if (text) o->type.type = GTY_NC_U8;
+    settle(&hf->h, o);
     if (nc->nvars % 64 == 0) {
         nc->var = gty_xrealloc(nc->var, ((size_t)nc->nvars + 64) * sizeof *nc->var);
         *list = gty_xrealloc(*list, ((size_t)nc->nvars + 64) * sizeof **list);
@@ -1739,6 +1864,19 @@ static void add_var(gty_nc *nc, seen **list, uint64_t at, char *path, object *o,
     v->priv  = gty_xmalloc(sizeof(h5_var));
     *(h5_var *)v->priv = o->v;
     if (!o->why[0]) describe(&o->v, v->stored, sizeof v->stored);
+    if (o->v.cls == 2)
+        v->lump = (uint32_t)GTY_MIN(o->v.cbytes, (uint64_t)MAX_CHUNK);
+    if (text) {
+        v->type = GTY_NC_NONE;
+        v->what = "text";
+        if (!o->why[0]) v->said = said(hf, o, v->priv);
+    } else if (v->type == GTY_NC_NONE) {
+        static const char *const WHAT[] = {
+            NULL, NULL, "times", NULL, "bit fields", "opaque bytes", "records",
+            "references", NULL, "lists", "arrays"
+        };
+        if (o->type.cls < GTY_COUNT(WHAT)) v->what = WHAT[o->type.cls];
+    }
     v->att   = o->att;
     v->natts = o->natt;
     /* All of it handed on. */
@@ -1778,7 +1916,7 @@ static void tie_dimensions(gty_nc *nc, seen *s)
         if (s[i].nd == 1 && !s[i].bare && nc->var[i].type != GTY_NC_NONE)
             nc->dim[s[i].dim].coord = i;
         /* A dimension kept as a dataset, not a variable at all. */
-        if (s[i].bare) nc->var[i].type = GTY_NC_NONE;
+        if (s[i].bare) { nc->var[i].type = GTY_NC_NONE; nc->var[i].what = NULL; }
     }
     nscale = nc->ndims;
     for (i = 0; i < nc->nvars; i++)
@@ -1813,10 +1951,34 @@ static void tie_dimensions(gty_nc *nc, seen *s)
         }
 }
 
+/* What is said of a group is kept as said of the file, under its path. */
+static void keep_group(gty_nc *nc, const char *path, object *o)
+{
+    int i;
+
+    if (!o->natt || nc->natts > MAX_OBJECTS) return;
+    nc->att = gty_xrealloc(nc->att, (size_t)(nc->natts + o->natt) * sizeof *nc->att);
+    for (i = 0; i < o->natt; i++) {
+        gty_nc_att *a = &nc->att[nc->natts++];
+
+        *a = o->att[i];
+        if (*path) {
+            size_t len = strlen(path) + strlen(a->name) + 2;
+            char  *full = gty_xmalloc(len);
+
+            snprintf(full, len, "%s/%s", path, a->name);
+            free(a->name);
+            a->name = full;
+        }
+    }
+    o->natt = 0;
+}
+
 /* Visits every object that can be reached from the root by hard links, each
    once however many ways lead to it. */
-static void walk(h5 *h, gty_nc *nc, uint64_t root, seen **list)
+static void walk(h5_file *hf, gty_nc *nc, uint64_t root, seen **list)
 {
+    h5       *h = &hf->h;
     todo     *q = gty_xcalloc(MAX_OBJECTS, sizeof *q);
     int       n = 0, i, k;
 
@@ -1827,6 +1989,8 @@ static void walk(h5 *h, gty_nc *nc, uint64_t root, seen **list)
 
         if (read_object(h, q[i].at, &o) != 0) { object_free(&o); free(q[i].path); continue; }
         if (i == 0 && text_of(&o, "_NCProperties")[0]) nc->netcdf = 1;
+        if (!(o.has_space && o.has_type && o.has_layout))
+            keep_group(nc, q[i].path, &o);
         if (o.is_group) {
             /* Links in the order they were made, where that was kept. */
             qsort(o.link, (size_t)o.nlink, o.link ? sizeof *o.link : 1, by_order);
@@ -1842,7 +2006,7 @@ static void walk(h5 *h, gty_nc *nc, uint64_t root, seen **list)
                          q[i].path[0] ? "/" : "", o.link[k].name);
             }
         } else if (o.has_space && o.has_type && o.has_layout) {
-            add_var(nc, list, q[i].at, q[i].path, &o, h);
+            add_var(nc, list, q[i].at, q[i].path, &o, hf);
             q[i].path = NULL;
         }
         object_free(&o);
@@ -1957,7 +2121,7 @@ gty_raster *gty_hdf5_open(const char *path, char *err, int errsz)
         goto fail;
     }
 
-    walk(h, nc, root, &list);
+    walk(hf, nc, root, &list);
     if (h->reads <= 0) {
         snprintf(err, (size_t)errsz, "%s: an HDF5 file whose parts point at "
                  "each other without end, or too many to list", path);

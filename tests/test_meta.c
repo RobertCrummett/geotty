@@ -469,8 +469,55 @@ static void test_words(void)
     remove("mt_s.csv");
 }
 
+/* Many bands: the list does not bury what the file says, and a name may
+   begin with a digit, as a wavelength and a date do. */
+static void test_many(void)
+{
+    gty_app     a;
+    gty_buf     b;
+    const char *s, *words, *list;
+    static char data[70 * 4];
+    int         i;
+
+    gty_test_group("a file of many bands");
+    memset(&b, 0, sizeof b);
+    gty_buf_puts(&b, "ENVI\nsamples = 2\nlines = 2\nbands = 70\n"
+                 "data type = 1\ninterleave = bsq\nsensor type = PROBE\n"
+                 "data units = nT\nband names = {");
+    for (i = 0; i < 70; i++)
+        gty_buf_printf(&b, "%s%d.5 nm", i ? ", " : "", 400 + i);
+    gty_buf_puts(&b, "}\n");
+    put_file("mt_e.hdr", b.data, b.len);
+    for (i = 0; i < 280; i++) data[i] = (char)(i / 4 + i % 4);
+    put_file("mt_e.img", data, sizeof data);
+    if (start(&a, "mt_e.hdr") != 0) return;
+    s = ask(&a, "info", &b);
+    words = strstr(s, "In its own words");
+    list = strstr(s, "469.5 nm");
+    CHECK(words && list && words < list);
+    CHECK(strstr(s, "PROBE") != NULL);
+    CHECK(strstr(s, "unit of every band: nT") != NULL);
+    CHECK(strstr(s, "unit of band") == NULL);
+    /* One of them in something else breaks the run in three. */
+    gty_meta_unit(&a.raster->meta, 9, "K");
+    s = ask(&a, "meta", &b);
+    CHECK(strstr(s, "unit of bands 1 to 9: nT\n") != NULL);
+    CHECK(strstr(s, "unit of band 10, 409.5 nm: K\n") != NULL);
+    CHECK(strstr(s, "unit of bands 11 to 70: nT\n") != NULL);
+
+    CHECK(gty_app_command(&a, "band 405.5 nm") == 0 && a.raster->band == 5);
+    CHECK(gty_app_command(&a, "band 405.5") == 0 && a.raster->band == 5);
+    CHECK(gty_app_command(&a, "band 40") == 0 && a.raster->band == 39);
+    CHECK(gty_app_command(&a, "band 405") != 0);          /* a number */
+    gty_buf_free(&b);
+    gty_app_close(&a);
+    remove("mt_e.hdr");
+    remove("mt_e.img");
+}
+
 void gty_tests_meta(void)
 {
+    test_many();
     test_words();
     test_one_line();
     test_units();

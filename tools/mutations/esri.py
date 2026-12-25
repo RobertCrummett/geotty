@@ -1,4 +1,5 @@
 SOURCE = 'src/data/esri.c'
+SUITE = 'flat'
 MUTATIONS = [
     ('a center taken for a corner in an ASCII grid',
      'h->v[XLLC] - dx / 2;',
@@ -30,4 +31,19 @@ MUTATIONS = [
     ('a NUMBERTYPE of floats read as integers',
      "h->pixel[0] = v[7] == 'F' ? 'F' : 'S';",
      "h->pixel[0] = 'S';"),
+    ('an unknown keyword dropped',
+     '            gty_meta_addn(&h->more, key, v, vn);',
+     '            ;'),
+    ('a known one said again',
+     '        for (i = 0; i < NKEYS; i++) used |= gty_flat_is(k, kn, KEY[i]);',
+     '        ;'),
+    ("the header's datum believed over a .prj",
+     '    if (!r->crs[0] && !r->has_proj && h->geographic) {',
+     '    if (h->geographic) {'),
+    ('statistics given to the wrong line',
+     '                band = d >= 1.0 && d <= r->nbands ? (int)d : 0;',
+     '                band = (int)d;'),
+    ('one that was not worked out counted as one',
+     '            if (gty_flat_num(p, k, &d) != 0) {\n                if (i == 0) break;',
+     '            if (gty_flat_num(p, k, &d) != 0) {\n                if (i == 0) break;\n                i--;'),
 ]

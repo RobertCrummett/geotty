@@ -2,6 +2,10 @@
 SOURCE = 'src/app/draw.c'
 SUITE = 'meta'
 MUTATIONS = [
+    ('three thousand dates above what the file says',
+     'enum { BANDS_FIRST = 60 };', 'enum { BANDS_FIRST = 6000 };'),
+    ('a line for the unit of every step',
+     "if (!u != !v || (u && strcmp(u, v) != 0)) break;", 'break;'),
     ('facts run together in the panel',
      'if (a->help_kind == GTY_HELP_INFO)\n        gty_buf_append',
      'if (0)\n        gty_buf_append'),

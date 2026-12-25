@@ -1969,23 +1969,97 @@ static void trim_right(char *s)
 /* What the file says about itself, a fact to a line: `key: value`. */
 static void meta_text(const gty_raster *r, gty_buf *out, const char *lead)
 {
-    int i, n = gty_meta_count(r->meta), b;
+    int i, n = gty_meta_count(r->meta), b, to;
 
     for (i = 0; i < n; i++)
         gty_buf_printf(out, "%s%s: %s\n", lead, gty_meta_key(r->meta, i),
                        gty_meta_value(r->meta, i));
     /* After the first, the unit of a band is seen by nobody until the band
-       is on screen. */
-    for (b = 0; r->nbands > 1 && b < r->nbands; b++) {
+       is on screen.  A run with one unit is one line: the steps of a
+       variable all have its own. */
+    for (b = 0; r->nbands > 1 && b < r->nbands; b = to) {
         const char *u = gty_raster_unit(r, b), *nm = gty_raster_band_name(r, b);
 
-        if (u) gty_buf_printf(out, "%sunit of band %d%s%s: %s\n", lead, b + 1,
-                              nm ? ", " : "", nm ? nm : "", u);
+        for (to = b + 1; to < r->nbands; to++) {
+            const char *v = gty_raster_unit(r, to);
+
+            if (!u != !v || (u && strcmp(u, v) != 0)) break;
+        }
+        if (!u) continue;
+        if (to - b == r->nbands)
+            gty_buf_printf(out, "%sunit of every band: %s\n", lead, u);
+        else if (to > b + 1)
+            gty_buf_printf(out, "%sunit of bands %d to %d: %s\n", lead, b + 1,
+                           to, u);
+        else
+            gty_buf_printf(out, "%sunit of band %d%s%s: %s\n", lead, b + 1,
+                           nm ? ", " : "", nm ? nm : "", u);
     }
     if (gty_meta_dropped(r->meta))
         gty_buf_printf(out, "%s%d more, past the %d kept\n", lead,
                        gty_meta_dropped(r->meta), GTY_META_MAXENTRIES);
 }
+
+/* The bands, where the file names them.
+ *
+   Naming the one on screen is what a reader needs while looking at
+   it; finding another one is a different question and had no answer
+   at all.  22103_mag_a1.gdb is 24 channels whose first five are
+   Line, flight, heading, fid and time and whose measurement is the
+   twenty-fourth, so the only way to reach final_mag was to press
+   Ctrl-N until it appeared.  :band takes a name now, and this is
+   where the names are.
+
+   Several to a row rather than one to a line: 24 channels is a
+   list somebody scrolls past.  How many fit is measured rather
+   than chosen, because the names decide it -- a radiometric grid
+   has K, Th and U and a leveled magnetic survey has
+   micro_leveled_correction, and a column wide enough for the
+   second wastes most of a row on the first.  Written with three
+   fixed columns first, and the two longest names in this very
+   survey ran the row past the panel. */
+static void band_list(const gty_app *a, const gty_raster *r, gty_buf *out)
+{
+    char row[256];
+    int  i, col = 0, wide = 0, per, room;
+
+    for (i = 0; i < r->nbands; i++) {
+        const char *nm = gty_raster_band_name(r, i);
+        int         w = nm ? (int)strlen(nm) : 0;
+
+        if (w > wide) wide = w;
+    }
+    /* What the window has room for, not a number chosen here.
+       The panel clips to the terminal like every other line, and a
+       clipped row of this list loses a name -- which is the one
+       thing the list exists to show.  Six for the indent this line
+       carries and the margin gty_term_put_clipped leaves. */
+    room = a->term.cols - 6;
+    if (room < 16) room = 16;
+    per = room / (wide + 5);
+    if (per < 1) per = 1;
+
+    row[0] = 0;
+    for (i = 0; i < r->nbands; i++) {
+        const char *nm = gty_raster_band_name(r, i);
+        size_t      at = strlen(row);
+
+        snprintf(row + at, sizeof row - at, "  %2d %-*s", i + 1,
+                 wide, nm ? nm : "");
+        if (++col == per) {
+            trim_right(row);
+            gty_buf_printf(out, "  %s\n", row);
+            row[0] = 0;
+            col = 0;
+        }
+    }
+    if (col) { trim_right(row); gty_buf_printf(out, "  %s\n", row); }
+}
+
+/* Past this many, the list of bands goes after everything else.  2,920 dates
+   of air temperature are 1,460 lines, and what the file said of itself was
+   under them. */
+enum { BANDS_FIRST = 60 };
 
 static void info_compose(gty_app *a, gty_buf *out)
 {
@@ -2020,60 +2094,8 @@ static void info_compose(gty_app *a, gty_buf *out)
         if (bn) INFO("  %d bands, showing %d, %s", r->nbands, r->band + 1, bn);
         else    INFO("  %d bands, showing %d", r->nbands, r->band + 1);
 
-        /* And all of them, where the file names them.
-         *
-           Naming the one on screen is what a reader needs while looking at
-           it; finding another one is a different question and had no answer
-           at all.  22103_mag_a1.gdb is 24 channels whose first five are
-           Line, flight, heading, fid and time and whose measurement is the
-           twenty-fourth, so the only way to reach final_mag was to press
-           Ctrl-N until it appeared.  :band takes a name now, and this is
-           where the names are.
-
-           Several to a row rather than one to a line: 24 channels is a
-           list somebody scrolls past.  How many fit is measured rather
-           than chosen, because the names decide it -- a radiometric grid
-           has K, Th and U and a leveled magnetic survey has
-           micro_leveled_correction, and a column wide enough for the
-           second wastes most of a row on the first.  Written with three
-           fixed columns first, and the two longest names in this very
-           survey ran the row past the panel. */
-        if (bn) {
-            char row[256];
-            int  i, col = 0, wide = 0, per, room;
-
-            for (i = 0; i < r->nbands; i++) {
-                const char *nm = gty_raster_band_name(r, i);
-                int         w = nm ? (int)strlen(nm) : 0;
-
-                if (w > wide) wide = w;
-            }
-            /* What the window has room for, not a number chosen here.
-               The panel clips to the terminal like every other line, and a
-               clipped row of this list loses a name -- which is the one
-               thing the list exists to show.  Six for the indent this line
-               carries and the margin gty_term_put_clipped leaves. */
-            room = a->term.cols - 6;
-            if (room < 16) room = 16;
-            per = room / (wide + 5);
-            if (per < 1) per = 1;
-
-            row[0] = 0;
-            for (i = 0; i < r->nbands; i++) {
-                const char *nm = gty_raster_band_name(r, i);
-                size_t      at = strlen(row);
-
-                snprintf(row + at, sizeof row - at, "  %2d %-*s", i + 1,
-                         wide, nm ? nm : "");
-                if (++col == per) {
-                    trim_right(row);
-                    INFO("  %s", row);
-                    row[0] = 0;
-                    col = 0;
-                }
-            }
-            if (col) { trim_right(row); INFO("  %s", row); }
-        }
+        if (bn && r->nbands <= BANDS_FIRST) band_list(a, r, out);
+        else if (bn) INFO("     all of them are at the end, and :band takes a name");
     }
     INFO("  stored as %s", r->detail[0] ? r->detail : "(unrecorded)");
     if (r->kind) INFO("  about the format  :h %s", r->kind);
@@ -2158,9 +2180,20 @@ static void info_compose(gty_app *a, gty_buf *out)
         if (ro.said) INFO("  pointing at %s", ro.said);
     }
 
-    if (gty_meta_count(r->meta)) {
-        gty_buf_printf(out, "\n  In its own words\n\n");
-        meta_text(r, out, "  ");
+    {
+        gty_buf said;
+
+        memset(&said, 0, sizeof said);
+        meta_text(r, &said, "  ");
+        if (said.len) {
+            gty_buf_printf(out, "\n  In its own words\n\n");
+            gty_buf_append(out, said.data, said.len);
+        }
+        gty_buf_free(&said);
+    }
+    if (r->nbands > BANDS_FIRST && gty_raster_band_name(r, 0)) {
+        gty_buf_printf(out, "\n  Every band\n\n");
+        band_list(a, r, out);
     }
     #undef INFO
 }

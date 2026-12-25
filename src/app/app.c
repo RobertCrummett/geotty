@@ -3795,7 +3795,7 @@ static int cmd_meta(gty_app *a, const char *verb, const char *rest)
         else if (strcmp(rest, "prev") == 0)
             want = (a->raster->band + a->raster->nbands - 1)
                        % a->raster->nbands + 1;
-        else if (rest[0] < '0' || rest[0] > '9') {
+        else if (rest[strspn(rest, "0123456789")]) {
             /* Not a number, so a name: `:cmap`, `:syntax`, `:gfx` and
                `:mode` all take one and this was the odd one out, for the
                command where names are most worth having. */

@@ -29,8 +29,12 @@ belong beside it rather than in three copies.
 SOURCE = 'src/app/app.c'
 MUTATIONS = [
     ('a name refused again, with a range nobody asked about',
-     "        else if (rest[0] < '0' || rest[0] > '9') {",
-     "        else if (0) {"),
+     '        else if (rest[strspn(rest, "0123456789")]) {',
+     '        else if (0) {'),
+
+    ('a name that begins with a digit taken for a number',
+     '        else if (rest[strspn(rest, "0123456789")]) {',
+     "        else if (rest[0] < '0' || rest[0] > '9') {"),
 
     ('the refusal made silent about where the names are',
      '                    status(a, "no band called \\"%s\\"  (:i lists them)", rest);',

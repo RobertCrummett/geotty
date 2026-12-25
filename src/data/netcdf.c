@@ -149,17 +149,23 @@ static gty_nc_att *take_atts(cursor *c, int *natts)
         }
         bytes = count * (uint64_t)sz;
 
-        if (a->type == GTY_NC_CHAR && count < GTY_NC_MAXTEXT) {
-            a->text = gty_xcalloc((size_t)count + 1, 1);
-            if (gty_file_pread(c->f, a->text, (size_t)count, c->at) != 0)
+        a->total = (int64_t)count;
+        if (a->type == GTY_NC_CHAR) {
+            size_t kept = (size_t)GTY_MIN(count, GTY_NC_MAXTEXT);
+
+            a->text = gty_xcalloc(kept + 1, 1);
+            a->cut  = kept < count;
+            if (kept && gty_file_pread(c->f, a->text, kept, c->at) != 0)
                 c->bad = "an attribute could not be read";
-        } else if (a->type != GTY_NC_CHAR && count <= GTY_NC_MAXNUMS) {
-            const uint8_t *p = take(c, (size_t)bytes);
+        } else if (count) {
+            size_t         kept = (size_t)GTY_MIN(count, GTY_NC_MAXNUMS);
+            const uint8_t *p = take(c, kept * (size_t)sz);
 
             if (!p) break;
-            gty_nc_decode(a->type, 1, p, (size_t)sz, (int64_t)count, a->num);
-            a->n = (int)count;
-            c->at -= bytes;
+            a->num = gty_xmalloc(kept * sizeof *a->num);
+            gty_nc_decode(a->type, 1, p, (size_t)sz, (int64_t)kept, a->num);
+            a->n = (int)kept;
+            c->at -= kept * (size_t)sz;
         }
         c->at += bytes;
         /* The padding after the last attribute of a truncated file may not
@@ -287,8 +293,7 @@ gty_raster *gty_netcdf_open(const char *path, char *err, int errsz)
     gty_nc   *nc;
     gty_file *f;
     uint64_t  numrecs;
-    int       i, d, recdim = -1, streaming, natts = 0;
-    gty_nc_att *att;
+    int       i, d, recdim = -1, streaming;
     const uint8_t *p;
 
     f = gty_file_open_read(path);
@@ -339,9 +344,8 @@ gty_raster *gty_netcdf_open(const char *path, char *err, int errsz)
     if (c->bad) goto bad;
 
     /* The file's own attributes: a title, a history, nothing that places or
-       scales a variable.  Read to get past them. */
-    att = take_atts(c, &natts);
-    gty_nc_free_atts(att, natts);
+       scales a variable. */
+    nc->att = take_atts(c, &nc->natts);
 
     nc->nvars = take_list(c, 11);
     if (nc->nvars) nc->var = gty_xcalloc((size_t)nc->nvars, sizeof *nc->var);

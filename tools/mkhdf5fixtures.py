@@ -162,6 +162,59 @@ def behind(path):
     h5('Fclose', f)
 
 
+def words(at, name, text, spread=0, count=0):
+    """An attribute of text: one string, or `count` of `spread` bytes each."""
+    t = h5('Tcopy', ident('H5T_C_S1_g'))
+    h5('Tset_size', t, C.c_size_t(spread or len(text)))
+    s = h5('Screate_simple', C.c_int(1), dims((count,)), None) if count \
+        else h5('Screate', C.c_int(0))
+    a = h5('Acreate2', at, name, t, s, 0, 0)
+    h5('Awrite', a, t, text)
+    h5('Aclose', a)
+
+
+def described(path):
+    """What a file says about itself: groups with attributes, one of them too
+    long for a heap, a text to itself, numbers alone and in a row, and a
+    quality flag that sorts before what it is about."""
+    f = create(path, 2)
+    words(f, b'Conventions', b'ODIM_H5/V2_3')
+    words(f, b'nodes', b'one   two   three ', 6, 3)
+    g = h5('Gcreate2', f, b'what', 0, 0, 0)
+    words(g, b'source', b'WMO:10410')
+    # More than eight, so that they go into a heap, made in the order of no
+    # alphabet; and one over 4 kB, which a heap keeps outside itself.
+    p = h5('Pcreate', ident('H5P_CLS_GROUP_CREATE_ID_g'))
+    h5('Pset_attr_creation_order', p, C.c_uint(3))
+    g = h5('Gcreate2', f, b'how', 0, p, 0)
+    for k in b'zulu yankee xray whiskey victor uniform tango sierra'.split():
+        words(g, k, b'said ' + k)
+    words(g, b'romeo', b'long ' + b'wind ' * 1000 + b'end')
+    words(g, b'quebec', b'last')
+    d = dataset(f, 'QF1', kind='H5T_STD_U8LE_g')
+    h5('Dclose', d)
+    d = dataset(f, 'Radiance')
+    words(d, b'Units', b'W m-2')
+    for name, shape, vals in ((b'alone', (), (7,)), (b'row', (3,), (1, 2, 3))):
+        s = h5('Screate_simple', C.c_int(1), dims(shape), None) if shape \
+            else h5('Screate', C.c_int(0))
+        d = h5('Dcreate2', f, name, ident('H5T_STD_I32LE_g'), s, 0, 0, 0)
+        h5('Dwrite', d, ident('H5T_NATIVE_INT_g'), 0, 0, 0,
+           (C.c_int * len(vals))(*vals))
+    odl = (b'GROUP=SwathStructure\nEND_GROUP=SwathStructure\n'
+           b'GROUP=GridStructure\n\tGROUP=GRID_1\n\t\tGridName="g"\n'
+           b'\t\tXDim=30\n\t\tGROUP=DataField\n\t\t\tOBJECT=DataField_1\n'
+           b'\t\t\t\tDataFieldName="z"\n\t\t\tEND_OBJECT=DataField_1\n'
+           b'\t\tEND_GROUP=DataField\n\tEND_GROUP=GRID_1\n'
+           b'END_GROUP=GridStructure\nEND\n')
+    t = h5('Tcopy', ident('H5T_C_S1_g'))
+    h5('Tset_size', t, C.c_size_t(len(odl)))
+    d = h5('Dcreate2', f, b'StructMetadata.0', t, h5('Screate', C.c_int(0)),
+           0, 0, 0)
+    h5('Dwrite', d, t, 0, 0, 0, odl)
+    h5('Fclose', f)
+
+
 def packed(path):
     f = create(path, 0)
     h5('Dclose', dataset(f, 'z', chunks=(NY, NX), filters='o'))
@@ -226,7 +279,8 @@ def main():
              'edit.\n *\n * HDF5 files the HDF5 library wrote, deflated.  Each '
              'is NAME, and NAME_RAW\n * is how long it is once inflated. */\n'
              '#ifndef GTY_HDF5_FIXTURES_H\n#define GTY_HDF5_FIXTURES_H\n']
-    for make in (old, new, paged, paged_ext, behind, packed, netcdf):
+    for make in (old, new, paged, paged_ext, behind, packed, netcdf,
+                 described):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             path = os.path.join(d, 'f')
             make(path)
