@@ -1,0 +1,21 @@
+SOURCE = 'src/data/envi.c'
+MUTATIONS = [
+    ('the first pixel counted from zero',
+     'r->gt.a[0] = v[2] - (v[0] - 1.0)',
+     'r->gt.a[0] = v[2] - (v[0])'),
+    ('rotation the other way',
+     'r->gt.a[4] = s * v[4];',
+     'r->gt.a[4] = -s * v[4];'),
+    ('south read as north',
+     'zone = -zone;',
+     '{}'),
+    ('a header offset ignored',
+     'g.off        = whole(v[OFFSET], 0);',
+     'g.off        = 0;'),
+    ('compressed samples read as they are',
+     'if (whole(v[PACKED], 0) != 0) {',
+     'if (0) {'),
+    ('a key inside a description believed',
+     "        if (*s == '{') {",
+     '        if (0) {'),
+]

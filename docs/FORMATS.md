@@ -1,12 +1,12 @@
 # What geotty reads
 
-Nine kinds of file open today. Five are grids: geotty's own `.gty`
-container; TIFF — classic or BigTIFF, plain or GeoTIFF; the ER Mapper `.ers`
-pair; and Geosoft's two, the `.gdb` databases and the `.grd` grids. Four are
-not grids at all: ESRI shapefiles, delimited text, ASEG-GDF2 survey data and
-LAS point clouds, which hold the readings a grid was made from — flight
-lines, gravity stations, soil samples, laser returns — and are drawn where
-they were taken rather than interpolated onto a raster first.
+Most of what opens is grids: geotty's own `.gty` container; TIFF — classic or
+BigTIFF, plain or GeoTIFF; the ER Mapper `.ers` pair; Geosoft's two, the
+`.gdb` databases and the `.grd` grids; and the plain arrays — ENVI, Esri's
+`.bil`, `.flt` and ASCII grid, SRTM tiles and Surfer's grids. Two are not
+grids at all: ESRI shapefiles and delimited text, which hold the readings
+a grid was made from — flight lines, gravity stations, soil samples — and are
+drawn where they were taken rather than interpolated onto a raster first.
 
 Nothing was linked in to do any of them. Every reader is in this repository,
 and so are the LZW, Deflate, PackBits, JPEG, ZSTD and LERC decoders three of them
@@ -29,9 +29,10 @@ refusing to open.
 
 ## Choosing a reader
 
-Formats are told apart by their first bytes, never by the name. A GeoTIFF may
-be called `.tif`, `.tiff`, `.gtiff`, `.ovr` or nothing at all, and a file with
-the wrong extension should still open.
+Formats are told apart by their first bytes, and by the name only where the
+bytes have nothing to say. A GeoTIFF may be called `.tif`, `.tiff`, `.gtiff`,
+`.ovr` or nothing at all, and a file with the wrong extension should still
+open.
 
 | First bytes                            | Reader                      |
 |----------------------------------------|-----------------------------|
@@ -40,9 +41,14 @@ the wrong extension should still open.
 | `!CBD`                                 | GDB (`src/data/gdb.c`)      |
 | a whole header that is possible        | GRD (`src/data/grd.c`)      |
 | `DatasetHeader` in the first kilobyte  | ERS (`src/data/ers.c`)      |
+| `ENVI`                                 | ENVI (`src/data/envi.c`)    |
+| `DSAA`, `DSBB` or `DSRB`               | Surfer (`src/data/surfer.c`)|
+| `nrows` and `ncols` lines              | Esri (`src/data/esri.c`)    |
 | `00 00 27 0a` and version 1000         | shapefile (`src/data/shp.c`)|
 | `LASF`                                 | LAS (`src/data/las.c`)      |
 | `DEFN`, or text with a `.dfn` beside it that its records fit | ASEG-GDF2 (`src/data/gdf.c`) |
+| nothing: named `.hgt`                  | SRTM (`src/data/hgt.c`)     |
+| nothing: an ENVI or Esri `.hdr` beside it | ENVI or Esri             |
 | printable text with enough digits in it | text (`src/data/xyz.c`)    |
 
 A Geosoft grid is the one that cannot be told by a signature: its first field
@@ -85,7 +91,7 @@ held.
 
 A refusal that says only "unsupported format" tells you nothing you did not
 already know, so the first bytes are matched against a table of signatures
-and the message says what the file appears to be. Twenty-seven signatures,
+and the message says what the file appears to be. Twenty-six signatures,
 in `looks_like()` in `src/data/raster.c`:
 
 | Appears to be | Signature | Advice |
@@ -97,10 +103,6 @@ in `looks_like()` in `src/data/raster.c`:
 | NetCDF | `CDF\x01`, `CDF\x02` | convert |
 | GRIB | `GRIB` | convert |
 | FITS | `SIMPLE` | convert |
-| a Surfer ASCII grid | `DSAA` | convert |
-| a Surfer 6 binary grid | `DSBB` | convert |
-| a Surfer 7 binary grid | `DSRB` | convert |
-| an ESRI ASCII grid | `ncols`, `NCOLS` | convert |
 | a zip archive | `PK\x03\x04` | unpack first |
 | gzip-compressed | `1F 8B` | unpack first |
 | bzip2-compressed | `BZh` | unpack first |
@@ -758,7 +760,7 @@ is three numbers that between them say nothing.
 
 ## Points and lines
 
-Four of the nine readers produce no samples on a grid at all, and the model
+Two of the readers produce no samples on a grid at all, and the model
 they share is in [`src/data/vector.h`](../src/data/vector.h): one array of
 points, one array of values per field, and a list of features that each name a
 run of consecutive points. A gravity survey is N features of one point; a
@@ -1041,6 +1043,131 @@ channel ranges and 136 single values, all equal. The attribute spellings in
 the tests are modelled on published definitions, but only that one delivery
 has been opened whole. A `PROJ` record is known from descriptions of it and
 not from a file: its projection parameters are not used, only its name.
+
+## ENVI, Esri, SRTM and Surfer: the plain arrays
+
+Five families with one thing in common: once the header is understood, the
+samples are one uncompressed array, and the sample at a band, column and row
+is at an offset plus three strides. So there is one reader of samples,
+`src/data/flat.c`, and each format is only the parser that finds those four
+numbers — ERS above goes through it too. The strides are signed, which is all
+that a file whose first row is the southernmost needs.
+
+None of them has anywhere to keep an overview, so a zoomed-out view is drawn
+from full resolution, as for an ERS grid.
+
+### Two files, either of them
+
+ENVI and the Esri `.bil` and `.flt` are a header beside a file of bare
+numbers. Either half opens the dataset. From the header, the samples are
+looked for under its own name with the extension replaced; from the samples,
+the header is `survey.hdr` or `survey.img.hdr`, and has to read as one of the
+two kinds. Nothing in the numbers says what they are, and they can begin like
+anything — a flat gray of 50 is a row of digits — so a file called `.bil`,
+`.bip`, `.bsq`, `.flt`, `.img`, `.dem`, `.dat`, `.raw`, `.bin` or `.envi` goes
+by its header whatever it resembles, and any other name only when it resembles
+nothing. A header with no samples to be found says which names were tried.
+
+### ENVI
+
+`src/data/envi.c`. Read: `samples`, `lines`, `bands`, `header offset`,
+`data type`, `interleave` (all three), `byte order`, `data ignore value`,
+`band names`, `data gain values` and `data offset values` (applied, band by
+band, after the nodata test), `coordinate system string` and `map info`. Every
+real type is read: 1, 2, 3, 4, 5, 12, 13, 14 and 15.
+
+`map info` counts pixels from one, and 1.0 is the *outer corner* of the first,
+so 1.5 is its center. A `rotation` is kept in the geotransform, so positions
+are right; the picture is drawn in the file's own rows and columns. Its sense
+was taken from GDAL, which agrees for square pixels. For pixels that are not
+square GDAL 3.10 scales the two off-diagonal terms by each other's size and
+ignores the rotation when moving the tie point, and this does neither. No
+rotated file from ENVI itself has been put in front of either.
+
+Where there is a coordinate system string it is believed over `map info`.
+Without one, UTM and degrees on WGS 84, NAD83 and NAD27 become a code and
+anything else is shown by name.
+
+Refused: complex types 6 and 9, `file compression = 1`, frame offsets that are
+not zero, and a header whose `file type` is TIFF. Not read and not mentioned:
+`geo points`, `rpc info`, `x start`, `reflectance scale factor`, wavelengths.
+
+### Esri `.bil`, `.bip`, `.bsq` and `.flt`
+
+`src/data/esri.c`. Read: `NROWS`, `NCOLS`, `NBANDS`, `NBITS`, `PIXELTYPE`,
+`BYTEORDER`, `LAYOUT`, `SKIPBYTES`, `BANDROWBYTES`, `TOTALROWBYTES`,
+`BANDGAPBYTES`, `NODATA`, `ULXMAP` with `ULYMAP`, `XDIM` and `YDIM`, and the
+ASCII grid's keywords, which are what a `.flt` header uses. `ULXMAP` is the
+center of the upper left pixel; `XLLCORNER` is the outer corner of the lower
+left one.
+
+- **Integers are unsigned** unless `PIXELTYPE` says otherwise, or unless
+  nodata is negative, which says it just as well. GTOPO30 is the case.
+- **A `.flt` is float32.** Its header does not say so; the name or an origin
+  written the ASCII grid's way does.
+- **Row padding is honored.** GDAL 3.10 ignores `BANDROWBYTES` and
+  `TOTALROWBYTES`, so a padded file reads differently there.
+- **Nodata is -9999 for a `.flt` that gives none**, as its description says,
+  and for an ASCII grid. A `.bil` that gives none has none.
+
+Refused: `NBITS` below 8, VAX floating point, and a row length shorter than
+the samples in it.
+
+### Esri ASCII grid
+
+A keyword and a value to a line, then the numbers, north row first. Either
+form of origin on either axis, `cellsize` or `dx` and `dy`, keywords in any
+order and case, decimal commas, and `nan` or `-1.#IND` as no value. Rows may
+be wrapped anywhere: the numbers are counted, not the lines.
+
+It is text, so it is parsed whole when it is opened, into four bytes a cell:
+25 million cells in 217 MB take 1.4 seconds. Past 512 MB it is refused with
+the `gdal_translate` that makes something better. A header cannot ask for more
+memory than twice the file's size, because a number takes two bytes to write.
+
+### SRTM tiles
+
+`src/data/hgt.c`. `N37W122.hgt` is big-endian 16-bit elevations and nothing
+else, so this is the one reader chosen by name. The size then has to be 1201
+or 3601 samples square. The position is the name's: the southwest corner
+*sample* is on the whole degree, so the raster reaches half a sample past the
+degree on every side. `N37W122.SRTMGL1.hgt` and `n37_w122_1arc_v3.hgt` are
+understood. A renamed tile opens unplaced, and `:info` says why. -32768 is
+nodata.
+
+### Surfer grids
+
+`src/data/surfer.c`: `DSAA` (text), `DSBB` (version 6) and `DSRB` (version 7).
+All three store the southernmost row first, and give the limits of the outer
+*nodes*, which are pixel centers. A node is blank at or above 1.70141e38 — at
+or above, not equal — except that version 2 of the `DSRB` layout made it an
+equality with the value it records. Fault sections are stepped over. `DSAA` is
+text and has the ASCII grid's bounds.
+
+### The `.prj`
+
+Read beside the Esri and Surfer files. WKT, or the older ARC/INFO form of a
+keyword to a line that GTOPO30 and the CGIAR copy of SRTM come with, of which
+geographic and UTM become a code. Esri's WKT carries no codes; its
+`WGS_1984_UTM_Zone_11N` family, the MGA zones and plain degrees are given
+theirs, and only when the parameters beside the name compute the same ground.
+
+### What was checked
+
+Against GDAL 3.10.3, every sample, position and nodata value in 51
+comparisons: ENVI in nine types and three interleaves, seven coordinate
+systems, a big-endian file with an offset and a centered tie point, gains,
+rotations, `.bil` in six types, the three layouts, a GTOPO30-style file,
+`.flt` in both orders and both registrations, ASCII grids, both sizes of SRTM
+tile, and the three Surfer forms. Forty-seven agree in every sample and to
+1e-14 in position; the other four are the padded file and the three oblong
+rotations described above. An ASCII grid and a Surfer 6 grid written by GMT
+6.5 agree with the function they were made from.
+
+Damage: 40,000 mutants of each of eight seeds under AddressSanitizer, with no
+fault. Everything was written by GDAL, by GMT or by the tests from
+the specifications. No file from ENVI, ArcGIS or Surfer itself, and no SRTM tile
+from its archive, has been through these readers.
 
 ## What is not read
 
