@@ -996,10 +996,10 @@ specification's tables; and one public file, PDAL's `1.2-with-color.las`,
 ranges and 99 single values, all equal. Since then eighteen public files of
 versions 1.0 to 1.4, formats 0, 1, 3, 6 and 7, from NOAA's VDatum and PDAL's
 collection. The ranges of elevation, intensity and class agree in all with the
-points unpacked by a separate script, and so does the corner with GDAL's in
-the twelve whose system both can compute. One, a New Mexico tile whose WKT
-gives its heights a foot of 1.0, was first placed eleven degrees north. Waveform packets (formats 4, 5, 9
-and 10) are skipped over and not read.
+points unpacked by a separate script, and the corner is GDAL's to within a
+cell in the twelve whose system both can compute. One, a New Mexico tile whose
+WKT gives its heights a foot of 1.0, was first placed eleven degrees north.
+Waveform packets (formats 4, 5, 9 and 10) are skipped over and not read.
 
 ## ASEG-GDF2
 
@@ -1066,8 +1066,8 @@ readings on 3 lines, against numpy splitting the same text — the extent, 15
 channel ranges and 136 single values, all equal. The attribute spellings in
 the tests are modelled on published definitions.
 
-Then twelve published pairs, eight of them electromagnetic surveys in
-Geoscience Australia's public repositories and four the ASEG's own examples.
+Then twelve published pairs, eight of them airborne electromagnetics, most
+from Geoscience Australia's `ga-aem`, and four the ASEG's own examples.
 Up to twelve values in each were compared with the text split by a
 separate script. They agree wherever the viewer lands on the reading asked
 for, which `--goto` does not always do at the end of a line. Three more are
@@ -1205,8 +1205,7 @@ Then real ones, at six cells each against GDAL 3.10, every value and position
 equal: SRTM tiles from NASA's archive, viewfinderpanoramas, ArduPilot and
 the AWS terrain set; Surfer 6, 7 and text grids, one written by Surfer 10; a
 WorldClim `.bil`; ASCII grids from the USGS and the German weather service.
-NOAA's ETOPO2 agrees with its own bytes at three of four places tried, the
-fourth lying on the edge between two cells. An AVIRIS-NG scene, ENVI and
+NOAA's ETOPO2 agrees with its own bytes at four places. An AVIRIS-NG scene, ENVI and
 rotated, has GDAL's position; only its first 80 MB were fetched. Still not
 seen: a `.flt` written by ArcGIS.
 
@@ -1402,8 +1401,9 @@ rows, the same as SQLite gave a second reader. 1,406 damaged copies under the
 address sanitizer, with nothing found.
 
 Nine GeoPackages of shapes from the QGIS project's own test data: in five the
-number of points is OGR's, and the four refused have no shapes in OGR either. Not checked: one written by ArcGIS;
-the 4 GB refusal, which no file was made big enough to reach.
+number of points is OGR's, and the four refused have no shapes in OGR either.
+Not checked: one written by ArcGIS; the 4 GB refusal, which no file was made
+big enough to reach.
 
 ## NetCDF
 
