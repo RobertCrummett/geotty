@@ -2620,7 +2620,7 @@ static const gty_help_topic TOPICS[] = {
 "either, and the two are worth telling apart before you go looking for\n"
 "a corrupt download.\n"
 "\n"
-"A column of geometry written as text -- POINT (3 4), LINESTRING and the\n"
+"A column of geometry written as WKT -- POINT (3 4), LINESTRING and the\n"
 "rest, which is what PostGIS and ogr2ogr write -- is read as the shapes\n"
 "it spells, and the search above is not needed.\n"
 "\n"

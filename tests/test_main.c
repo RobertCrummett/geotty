@@ -225,12 +225,7 @@ int main(int argc, char **argv)
 {
     int i, k, at = 1;
 
-    if (argc < 2) {
-        char *exe = NULL;
-
-        if (_get_pgmptr(&exe) != 0 || !exe) return 2;
-        return run_all(exe);
-    }
+    if (argc < 2) return run_all(argv[0]);
     if (strcmp(argv[1], "-o") == 0 && argc > 3) {
         if (!freopen(argv[2], "w", stdout)) return 2;
         at = 3;

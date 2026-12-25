@@ -584,7 +584,8 @@ Step "every help topic fits the window" {
 Step "every format the code reads is in the manual" {
     $src = Get-Content -Raw src\data\raster.c
     $names = @([regex]::Matches($src, 'gty_([a-z0-9]+)_open\(path') |
-              ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+              ForEach-Object { $_.Groups[1].Value -replace '^native$', '.gty' } |
+              Sort-Object -Unique)
     $topic = ((& build\geotty.exe --help formats) -join " ")
     $missing = @($names | Where-Object { $topic -notmatch [regex]::Escape($_) })
     foreach ($n in $missing) {

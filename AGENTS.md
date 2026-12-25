@@ -128,45 +128,42 @@ Every change must leave the checks green and the documentation true. A
 removal that quietly drops behavior is a bug, not a simplification: say
 what went, in the commit, with the measurement that justified it.
 
-`app/` remains larger than anybody wants -- 17,532 lines -- and "meaningfully
+`app/` remains larger than anybody wants -- 18,203 lines -- and "meaningfully
 smaller" has to be earned by deletion rather than by splitting: a
 `command.c` split was measured at 44 names across the seam.
 
 ## Where things stand
 
-Measured on 15 November 2026, on the `compose` branch, except where a later
-date is given. The README became a front page on 24 December 2026 and the
-reference that was in it is `docs/GUIDE.md`. Older entries, each
-with its own numbers and its own findings, are in `docs/HISTORY.md` -- moved
-there whole and not edited, because they are a record of what was believed on
-the day and this file is the rules.
+Measured on 24 December 2026, except where another date is given. Older
+entries, each with its own numbers and its own findings, are in
+`docs/HISTORY.md`: they are a record of what was believed on the day and this
+file is the rules.
 
 ### Size
 
-Counted with `cat $(git ls-files DIR) | wc -l` in bash.
+Counted with `cat $(git ls-files DIR) | wc -l` in bash, pictures left out.
 
-    src        40,860 lines in 78 files     tests     35,058
-    docs       10,199 lines in 12 files     tools     15,242
+    src        54,847 lines in 116 files    tests     47,492
+    docs       12,367 lines in 15 files     tools     17,601
 
-    app/       17,532   data/     8,741   render/   4,245
-    geo/        3,748   terminal/ 2,384   util/     1,878
+    app/       18,203   data/    19,998   render/   4,256
+    geo/        3,904   terminal/ 2,384   util/     3,761
     platform/   1,314   ui/         360
 
-Re-measure rather than difference against anything in `docs/HISTORY.md`.
-Against `7dc1ca1`, `src` is up 806 lines net and `app/` 552 of them: 299 in
-`help.c`, nearly all of it two manual topics; 177 in `app.c` and `app.h`,
-which is following a reference in the manual; and 76 in `draw.c` for three
-answers. `platform/` is up 166, which is standard input. `docs` is larger
-by `HISTORY.md`, which is this file's old middle and not new writing.
+Nearly all the growth since November is formats: eleven thousand lines in
+`data/` and two in `util/`, in files that touch nothing else. A reader is
+allowed to be long; it is not allowed to be known about outside `raster.c`.
 
 ### What passes
 
-    build\tests.exe                493,192 checks, 0 failures
-    tools\exitcheck.ps1            101 checks
-    tools\examplecheck.py          153 examples
+    build\tests.exe                524,205 checks, 0 failures
+    tools\exitcheck.ps1            102 checks
+    tools\examplecheck.py          155 examples
     tools\check.ps1                all 25 checks pass
-    tools\mutcheck.py              754 mutations in 130 files
+    tools\mutcheck.py              934 mutations in 156 files
     both compilers                 0 warnings
+
+`tests.exe` runs its suites eight at a time; `tests.exe NAME` runs one.
 
 ### What it reads, and on what
 

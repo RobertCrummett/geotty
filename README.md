@@ -124,6 +124,11 @@ was found by measuring. These may save you some time:
   answer is decided by ConPTY and not by the terminal.
 - [`docs/GDB.md`](docs/GDB.md) and [`docs/GRD.md`](docs/GRD.md): the Geosoft
   formats, with how sure each part is.
+- [`docs/FORMATS.md`](docs/FORMATS.md): every format, what is refused and what it
+  was checked against. The readers in `src/data/` and the decoders in `src/util/`
+  are plain C with no libraries, one format to a file, and can be read or lifted
+  out by themselves: HDF5 and NetCDF, GeoPackage with the SQLite underneath it,
+  GeoTIFF, LAS, shapefile, GeoJSON, KML, ZSTD (RFC 8878), LERC, JPEG, inflate.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): the layers, and the path from
   file to screen.
 - [`docs/CRS.md`](docs/CRS.md): the projections, and what they were checked
@@ -136,7 +141,7 @@ was found by measuring. These may save you some time:
 - [`docs/IMAGERY.md`](docs/IMAGERY.md): where to download satellite and aerial
   products, and what each opened as.
 
-Also there: [`FORMATS`](docs/FORMATS.md), [`FORMAT`](docs/FORMAT.md) (the
+Also there: [`FORMAT`](docs/FORMAT.md) (the
 `.gty` layout), [`SPLITS`](docs/SPLITS.md), and three that are records of what
 was thought at the time: [`ROADMAP`](docs/ROADMAP.md),
 [`REVIEW`](docs/REVIEW.md) and [`HISTORY`](docs/HISTORY.md).
