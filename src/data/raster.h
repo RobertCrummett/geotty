@@ -87,6 +87,9 @@ struct gty_raster {
        else and the picture on screen is of the old bytes.  The name above is
        the basename and cannot find the file a second time. */
     char            path[1024];
+    /* How much of that is the file's own name, when what follows is a layer
+       inside it -- "survey.gpkg:flight".  0 when all of it is. */
+    size_t          path_len;
     /* And the other files it was read from, or would have been: an ERS
        header's data, a shapefile's .dbf and .prj, a Geosoft grid's .gi and
        .xml.  Named by the reader, because only the reader knows, and named

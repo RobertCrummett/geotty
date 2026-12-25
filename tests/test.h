@@ -44,6 +44,7 @@ void gty_tests_jpeg(void);
 void gty_tests_zstd(void);
 void gty_tests_lerc(void);
 void gty_tests_gdb(void);
+void gty_tests_gpkg(void);
 void gty_tests_grd(void);
 void gty_tests_flat(void);
 void gty_tests_tiff(void);

@@ -69,6 +69,8 @@ add_library(gty_core STATIC
     src/data/xml.c
     src/data/kml.c
     src/data/gpx.c
+    src/data/sqlite.c
+    src/data/gpkg.c
     src/data/xyz.c
     src/data/ers.c
     src/data/flat.c
@@ -185,6 +187,7 @@ add_executable(tests
     tests/test_las.c
     tests/test_gdf.c
     tests/test_geojson.c
+    tests/test_gpkg.c
     tests/test_stress.c
 )
 

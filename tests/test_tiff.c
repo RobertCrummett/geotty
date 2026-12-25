@@ -1920,15 +1920,9 @@ static void test_open_failures(void)
                already opened it.  What reaches it is a file that begins like
                a shapefile and does not continue like one, which is what a
                truncated download looks like, and saying so is more use than
-               either "convert" or "unpack" would have been.
-             *
-               A GeoPackage is still refused, and its advice names the two
-               vector formats that do work rather than sending somebody to
-               grid their lines. */
+               either "convert" or "unpack" would have been. */
             { "sniff_shp.bin",  "\x00\x00\x27\x0azzzz", 8, "shapefile",
               "arrived damaged" },
-            { "sniff_gpkg.bin", "SQLite format 3\0", 16, "GeoPackage",
-              "points and lines" },
             /* Not a format: an encoding.  `>` in Windows PowerShell writes
                UTF-16LE and Excel's "Unicode Text (*.txt)" writes UTF-16
                tab-separated, so this is how a survey arrives from a
