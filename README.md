@@ -149,6 +149,7 @@ was thought at the time: [`ROADMAP`](docs/ROADMAP.md),
 ## Working on it
 
     .\build.ps1 -Test                 build and run the unit tests
+    git config core.hooksPath .githooks   do that before every commit
     .\tools\check.ps1                 every other check; needs mkdata, Python
 
 `AGENTS.md` holds the project's rules, for people and for coding agents alike.

@@ -1,0 +1,27 @@
+#!/bin/sh
+# Builds and runs the unit tests before a commit that could break either.
+# About a minute.  Turn it on once in a clone:
+#
+#     git config core.hooksPath .githooks
+#
+# It tests the files as they are on disk, so a commit of half a change is
+# judged with the other half in place.  The rest of tools\check.ps1 is not
+# here: it needs generated data, Python and gcc, and takes several minutes.
+
+git diff --cached --name-only --diff-filter=ACMRD |
+    grep -qE '^(src|tests|tools/[^/]*\.c$|CMakeLists\.txt|build\.ps1)' || exit 0
+
+# git sets these for a hook, and a build that calls git would obey them.
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
+
+out=$(mktemp) || exit 1
+pwsh -NoProfile -File build.ps1 -Test > "$out" 2>&1
+status=$?
+if [ $status -ne 0 ]; then
+    grep -aE 'error|  FAIL|failures' "$out" | head -20
+    echo "pre-commit: the build or the tests failed; nothing was committed"
+else
+    tail -n 1 "$out"
+fi
+rm -f "$out"
+exit $status
