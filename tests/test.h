@@ -42,6 +42,7 @@ void gty_tests_deflate(void);
 void gty_tests_lzw(void);
 void gty_tests_jpeg(void);
 void gty_tests_gdb(void);
+void gty_tests_gpkg(void);
 void gty_tests_grd(void);
 void gty_tests_tiff(void);
 void gty_tests_ers(void);

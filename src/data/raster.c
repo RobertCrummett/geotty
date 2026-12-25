@@ -7,6 +7,7 @@
 
 #include "data/ers.h"
 #include "data/gdb.h"
+#include "data/gpkg.h"
 #include "data/grd.h"
 #include "data/geotiff.h"
 #include "data/native.h"
@@ -209,7 +210,7 @@ int gty_raster_estimate_range(gty_raster *r, double *vmin, double *vmax)
  * The advice differs by as much as the diagnosis does.  An archive wants
  * unpacking, not converting, and telling somebody to run gdal_translate on
  * their .zip is worse than saying nothing: it is confident and wrong. */
-enum { ADV_GDAL, ADV_UNPACK, ADV_NONE, ADV_VECTOR, ADV_BADSHP,
+enum { ADV_GDAL, ADV_UNPACK, ADV_NONE, ADV_BADSHP,
        ADV_UTF16, ADV_REENCODED };
 
 static const char *looks_like(const uint8_t *m, int *advice)
@@ -247,14 +248,6 @@ static const char *looks_like(const uint8_t *m, int *advice)
                                                                ADV_NONE },
         { "MZ",                 2, "a Windows program",        ADV_NONE },
         { "\x7f" "ELF",         4, "an ELF binary",            ADV_NONE },
-        /* Vector data geotty does not read.  Shapefiles are not in this table
-           any more: they are opened, and the dispatcher reaches them long
-           before anything gets here.  A GeoPackage is a whole SQLite
-           database with a schema on top of it, which is a different size of
-           job from a file of points -- so until it is done the advice names
-           the two vector formats that do work, rather than sending somebody
-           to grid their lines.  Gridding is interpolation, and interpolation
-           is what somebody opening the raw readings is trying to see past. */
         /* A shapefile reaching this table is one that failed the full check
            in gty_shp_looks_like -- the dispatcher tries that first, and
            anything sound is already open.  So the row is not "vector data,
@@ -262,8 +255,6 @@ static const char *looks_like(const uint8_t *m, int *advice)
            starts like a shapefile and does not continue like one, which is
            what a truncated download looks like. */
         { "\x00\x00\x27\x0a",   4, "an ESRI shapefile",      ADV_BADSHP },
-        { "SQLite format 3",   15, "a GeoPackage or SQLite database",
-                                                               ADV_VECTOR },
         /* Not a format at all -- an encoding, and one this program does not
            read.  It earns two rows because of where it comes from: `>` in
            Windows PowerShell writes UTF-16LE, and Excel's "Unicode Text
@@ -323,9 +314,12 @@ void gty_raster_beside(gty_raster *r, const char *path)
 
 int gty_raster_stamp(const gty_raster *r, uint64_t *size, uint64_t *mtime)
 {
-    int i;
+    char file[sizeof r->path];
+    int  i;
 
-    if (gty_file_stamp(r->path, size, mtime) != 0) return -1;
+    snprintf(file, sizeof file, "%s", r->path);
+    if (r->path_len) file[r->path_len] = 0;
+    if (gty_file_stamp(file, size, mtime) != 0) return -1;
     for (i = 0; i < r->nbeside; i++) {
         uint64_t sz = 0, tm = 0;
 
@@ -349,6 +343,7 @@ gty_raster *gty_raster_open(const char *path, char *err, int errsz)
     f = gty_file_open_read(path);
     if (!f) {
         char why[160];
+        if (gty_gpkg_split(path)) return gty_gpkg_open(path, err, errsz);
         gty_file_why(path, why, (int)sizeof why);
         snprintf(err, (size_t)errsz, "cannot open %s: %s", path, why);
         return NULL;
@@ -404,6 +399,8 @@ gty_raster *gty_raster_open(const char *path, char *err, int errsz)
        interpolate away the thing they opened the file to see. */
     if (gty_shp_looks_like(magic, n))
         return gty_shp_open(path, err, errsz);
+    if (gty_gpkg_looks_like(magic, n))
+        return gty_gpkg_open(path, err, errsz);
     if (algorithm) {
         /* The .ers extension carries two unrelated things, and this is the
            other one.  "Not a raster" would be true and useless: the file is
@@ -481,15 +478,6 @@ gty_raster *gty_raster_open(const char *path, char *err, int errsz)
                      "down the pipe -- Windows PowerShell 5 does that to "
                      "bytes.  PowerShell 7.4, cmd and Git Bash do not, and "
                      "neither does a file", path, seems);
-        else if (advice == ADV_VECTOR)
-            /* geotty draws points and lines now, so this is the narrower thing
-               it always should have said: not "we view rasters", which was
-               never the reason, but which container is not read -- with the
-               two that are named, so the next move is obvious. */
-            snprintf(err, (size_t)errsz,
-                     "%s: %s -- geotty draws points and lines from shapefiles "
-                     "and from delimited text.  ogr2ogr -f \"ESRI Shapefile\" "
-                     "out.shp %s converts it", path, seems, in);
         else
             snprintf(err, (size_t)errsz,
                      "%s: not a raster this program reads -- %s",

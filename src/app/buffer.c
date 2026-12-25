@@ -28,6 +28,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "data/gpkg.h"
 #include "platform/platform.h"
 #include "render/colormap.h"
 #include "render/render.h"
@@ -338,6 +339,11 @@ static int read_named(const char *path, gty_app_config *cfg,
     f = gty_file_open_read(path);
     if (!f) {
         char why[160];
+        /* A layer inside a file is not itself a file, and is a dataset. */
+        if (gty_gpkg_split(path)) {
+            cfg->paths[cfg->npaths++] = path;
+            return 0;
+        }
         gty_file_why(path, why, (int)sizeof why);
         snprintf(err, (size_t)errsz, "cannot open %s: %s", path, why);
         return -1;

@@ -39,6 +39,7 @@ the wrong extension should still open.
 | a whole header that is possible        | GRD (`src/data/grd.c`)      |
 | `DatasetHeader` in the first kilobyte  | ERS (`src/data/ers.c`)      |
 | `00 00 27 0a` and version 1000         | shapefile (`src/data/shp.c`)|
+| `SQLite format 3`                      | GeoPackage (`src/data/gpkg.c`) |
 | printable text with enough digits in it | text (`src/data/xyz.c`)    |
 
 A Geosoft grid is the one that cannot be told by a signature: its first field
@@ -69,7 +70,7 @@ held.
 
 A refusal that says only "unsupported format" tells you nothing you did not
 already know, so the first bytes are matched against a table of signatures
-and the message says what the file appears to be. Twenty-seven signatures,
+and the message says what the file appears to be. Thirty signatures,
 in `looks_like()` in `src/data/raster.c`:
 
 | Appears to be | Signature | Advice |
@@ -97,7 +98,6 @@ in `looks_like()` in `src/data/raster.c`:
 | a Windows program | `MZ` | none |
 | an ELF binary | `7F ELF` | none |
 | a damaged shapefile | `00 00 27 0A` | it arrived damaged |
-| a GeoPackage or SQLite database | `SQLite format 3` | convert to a vector format geotty reads |
 
 Anything unrecognized whose first eight bytes are printable ASCII is reported
 as `text`, which is most of the way to knowing what to do with it: most
@@ -105,7 +105,7 @@ remaining grid formats are somebody's own plain-text layout. Anything else is
 reported by its first four bytes in hex, because four bytes somebody can look
 up beat a refusal with no evidence in it.
 
-The five kinds of advice produce five messages. Where converting would
+The six kinds of advice produce six messages. Where converting would
 help, the command is spelled out with this file's name already in it — a
 suggestion you have to assemble is a suggestion you have to think about:
 
@@ -118,11 +118,9 @@ suggestion you have to assemble is a suggestion you have to think about:
     geotty: survey.tif: not a raster this program reads -- it looks like HTML --
     a failed download, perhaps
 
-The two vector rows carry their own advice. A file that begins like a
-shapefile but stops before its header ends is reported as one that arrived
-damaged rather than as a format this program does not read, and a GeoPackage
-or SQLite database gets the `ogr2ogr` command that would convert it, with
-this file's name already in it.
+A file that begins like a shapefile but stops before its header ends is
+reported as one that arrived damaged rather than as a format this program
+does not read.
 
 Unrecognized binary gets the same treatment with the evidence in hex:
 `it starts 01 02 03 04`. The opening clause is deliberately not a fixed
@@ -681,7 +679,7 @@ is three numbers that between them say nothing.
 
 ## Points and lines
 
-Two of the seven readers produce no samples on a grid at all, and the model
+Three of the eight readers produce no samples on a grid at all, and the model
 they share is in [`src/data/vector.h`](../src/data/vector.h): one array of
 points, one array of values per field, and a list of features that each name a
 run of consecutive points. A gravity survey is N features of one point; a
@@ -844,6 +842,103 @@ station half the window away, confidently.
   has not been measured.
 - Z and M values are not read, and neither is any string field of a `.dbf`.
 
+## GeoPackage
+
+An SQLite database in which three tables say which of the others are layers,
+which column holds the shape, and what system it is in. `src/data/sqlite.c`
+walks the database and `src/data/gpkg.c` reads what is in it. Nothing is
+linked in: there is no SQL here, only the b-tree a table is kept in, its
+overflow pages, and enough of `CREATE TABLE` to name the columns. Both are
+written from the published descriptions, SQLite's "Database File Format" and
+OGC 12-128r18.
+
+What arrives is the model under [Points and lines](#points-and-lines): a
+mark per point, a feature per line or ring, and a field per numeric column.
+A row's values are given to every point of its shape.
+
+### Several layers in one file
+
+A dataset is one layer. The file's name alone is the first layer, in the
+order `gpkg_contents` lists them, that has anything to draw; a colon and a
+name is that one, wherever a dataset can be named:
+
+    geotty survey.gpkg
+    geotty survey.gpkg:flight survey.gpkg:stations
+    :open survey.gpkg:flight
+
+Case does not matter, and a name may hold spaces or colons of its own. A path
+that opens as it stands is never taken apart. Where there is a choice the
+status line names the layer shown, `:info` lists as many of the others as its
+line holds, and asking for one that is not there lists them all:
+
+    geotty: survey.gpkg:x: no layer called "x" -- it has flight, stations
+
+So `geotty survey.gpkg:` is how to ask what is in a file.
+
+### What is read
+
+- Every geometry type of OGC 06-103 and the curves: points, lines, polygons,
+  their collections nested up to 32 deep, compound curves, triangles and
+  surfaces. Both byte orders. Heights and measures are stepped over, in the
+  ISO spelling and in the older one PostGIS uses.
+- **Arcs are drawn as chords** through the vertices the file has, and `:info`
+  says how many.
+- Columns declared as one of the standard's number types, or `BIGINT`,
+  `NUMERIC` or `DECIMAL`. A NULL is a missing reading. Dates, text and the
+  row's key are not fields; when a layer has no numbers at all the key is
+  offered, since it at least answers which feature is under the cursor. The
+  first 48 are taken and `:info` says when there were more.
+- The system: the EPSG code, and the definition when it is one geotty can
+  compute with. Systems 0 and -1 are the standard's "undefined" and stay
+  unknown.
+- Rows with no shape, or an empty one, are skipped and counted.
+
+### While something else is writing it
+
+A program holding a GeoPackage open often leaves its changes in `FILE-wal`,
+beside the database rather than in it, and the file alone is then the survey
+as it was. The log is read too, up to its last finished transaction, and
+`:info` says how many pages came from it. Both that file and `FILE-journal`
+are watched, so a save is noticed wherever it lands. A rollback journal that
+is still live means a write has not ended; that is said as `mid-write` and
+not undone, because undoing it is writing.
+
+A GeoPackage on standard input has neither beside it, and is what the
+database holds.
+
+### Damage
+
+A page that cannot be used is passed over, the rest is drawn, and `:info`
+counts what was lost. A file cut short opens if its first pages say what it
+holds, which is how `ogr2ogr` writes one, and says `truncated`.
+
+### What is refused
+
+| | Told |
+|---|---|
+| raster tiles | `gdal_translate -of GTiff GPKG:FILE:TABLE out.tif` |
+| MBTiles | `gdal_translate -of GTiff FILE out.tif` |
+| SpatiaLite and other databases with shapes | `ogr2ogr -f GPKG out.gpkg FILE` |
+| any other SQLite database | that it is not a GeoPackage |
+| a layer that is a view, or a table without rowids | `ogr2ogr out.gpkg FILE LAYER` |
+| text in UTF-16 | `ogr2ogr -f GPKG out.gpkg FILE` |
+| a layer needing more than 4 GB in memory | `ogr2ogr -select` or `-spat` |
+
+### What was checked
+
+Against two shapefiles of real flight lines converted by `ogr2ogr` (GDAL
+3.9): 2.9 and 7.0 million points, every coordinate and value the same as the
+shapefile reader's, in 0.4 and 0.7 seconds. Against `ogr2ogr -f CSV` on
+47,059 random points at page sizes of 512, 1024, 4096 and 65536, after rows had been
+deleted: 188,236 numbers each and none different. Twenty-one geometry types
+written by `ogr2ogr`, every vertex as written. A database SQLite had open in
+write-ahead mode, with two transactions committed and a third not: 28,236
+rows, the same as SQLite gave a second reader. 1,406 damaged copies under the
+address sanitizer, with nothing found.
+
+Not checked: a GeoPackage written by QGIS or ArcGIS rather than by GDAL or
+SQLite; the 4 GB refusal, which no file was made big enough to reach.
+
 ## What is not read
 
 Not a list of everything in the world — a list of what is deliberately absent
@@ -854,7 +949,8 @@ and what to do instead.
 | JPEG, ZSTD, LERC, CCITT compression | `gdal_translate -co COMPRESS=DEFLATE` |
 | sub-byte and 24-bit samples | `gdal_translate -ot Float32` |
 | palette and YCbCr color | this is a scalar viewer; convert or pick a band |
-| GeoPackage, GeoJSON, KML, MapInfo TAB | `ogr2ogr -f "ESRI Shapefile" out.shp in.gpkg` |
+| GeoPackage raster tiles, MBTiles | `gdal_translate -of GTiff in.mbtiles out.tif` |
+| GeoJSON, KML, MapInfo TAB | `ogr2ogr -f GPKG out.gpkg in.kml` |
 | everything in the refusal table above | the message names the fix where there is one |
 
 GDAL and PROJ are companion programs here, not dependencies. Nothing needs
