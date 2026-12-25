@@ -1,11 +1,12 @@
 # What geotty reads
 
-Seven kinds of file open today. Five are grids: geotty's own `.gty`
+Nine kinds of file open today. Five are grids: geotty's own `.gty`
 container; TIFF — classic or BigTIFF, plain or GeoTIFF; the ER Mapper `.ers`
-pair; and Geosoft's two, the `.gdb` databases and the `.grd` grids. Two are
-not grids at all: ESRI shapefiles and delimited text, which hold the readings
-a grid was made from — flight lines, gravity stations, soil samples — and are
-drawn where they were taken rather than interpolated onto a raster first.
+pair; and Geosoft's two, the `.gdb` databases and the `.grd` grids. Four are
+not grids at all: ESRI shapefiles, delimited text, ASEG-GDF2 survey data and
+LAS point clouds, which hold the readings a grid was made from — flight
+lines, gravity stations, soil samples, laser returns — and are drawn where
+they were taken rather than interpolated onto a raster first.
 
 Nothing was linked in to do any of them. Every reader is in this repository,
 and so are the LZW, Deflate, PackBits and JPEG decoders three of them use.
@@ -39,6 +40,8 @@ the wrong extension should still open.
 | a whole header that is possible        | GRD (`src/data/grd.c`)      |
 | `DatasetHeader` in the first kilobyte  | ERS (`src/data/ers.c`)      |
 | `00 00 27 0a` and version 1000         | shapefile (`src/data/shp.c`)|
+| `LASF`                                 | LAS (`src/data/las.c`)      |
+| `DEFN`, or text with a `.dfn` beside it that its records fit | ASEG-GDF2 (`src/data/gdf.c`) |
 | printable text with enough digits in it | text (`src/data/xyz.c`)    |
 
 A Geosoft grid is the one that cannot be told by a signature: its first field
@@ -49,6 +52,18 @@ for a compressed grid it also requires the one real magic word the format has
 — at offset 512, where the first block starts. It is tried before ERS because
 ERS is recognized by text anywhere in the first kilobyte, which is the looser
 test of the two.
+
+ASEG-GDF2 is the one format here that needs a second file to be recognized
+from its larger half: the data is bare columns of numbers. `NAME.dat` with
+`NAME.dfn` beside it is taken as the pair without further question. Any other
+text is offered to a definition only if it is the same-named one or the only
+one in the directory, and only if the first thirty-two records fit it, so a
+spreadsheet's CSV beside a survey is still a CSV.
+
+A text file whose first section is `~Version` is a well log, which is also
+called `.las` and is a different thing: the message says so and says why
+there is nothing to draw, instead of offering its curves to the text reader
+as a table with no coordinates.
 
 Delimited text is tried last of all, and deliberately: it is recognized by
 looking like a table rather than by a signature, so every format that does
@@ -681,7 +696,7 @@ is three numbers that between them say nothing.
 
 ## Points and lines
 
-Two of the seven readers produce no samples on a grid at all, and the model
+Four of the nine readers produce no samples on a grid at all, and the model
 they share is in [`src/data/vector.h`](../src/data/vector.h): one array of
 points, one array of values per field, and a list of features that each name a
 run of consecutive points. A gravity survey is N features of one point; a
@@ -844,6 +859,127 @@ station half the window away, confidently.
   has not been measured.
 - Z and M values are not read, and neither is any string field of a `.dbf`.
 
+## LAS point clouds
+
+Versions 1.0 to 1.4 and point formats 0 to 10, written from the ASPRS
+specification. A cloud lands in the points model above as one feature holding
+every point, never joined up, with these channels:
+
+| Channel | In formats | |
+|---|---|---|
+| elevation | all | what is shown first |
+| intensity | all | as stored, 0 to 65535 |
+| classification | all | five bits before format 6, a whole byte from it on; the flags stored beside it are dropped |
+| return number | all | |
+| point source | all | the flight line, in most deliveries; user data in 1.0 |
+| gps time - N | 1, 3 to 10 | seconds after N, the whole second of the first record |
+| red, green, blue | 2, 3, 5, 7, 8, 10 | |
+| near infrared | 8, 10 | |
+
+GPS time is given from a base because channels are 32-bit floats: an adjusted
+GPS time needs ten figures before the point and a float has seven, so stored
+whole the times along a flight line would come out in steps of sixteen
+seconds or more.
+The base is in the channel's name, so the original is one addition away.
+
+**A cloud past 2,000,000 points is thinned as it opens**, by taking every Nth
+record, and `:info` says so on its `stored as` line:
+
+    stored as LAS 1.2 format 1, every 20th of 40000000 points
+
+The bound is what can be panned: a frame walks every point, at about 10 ms a
+million. The stride is regular, so the same file always gives the same
+points, and it is not fair to returns — the returns of one pulse are
+consecutive records and a stride keeps whichever it lands on. A range, a
+minimum or a maximum of a thinned cloud is of the points kept. The 40
+million-point file above, 1.1 GB, opened in 0.6 s from the system's cache.
+
+The coordinate system comes from the GeoTIFF keys or the WKT in the variable
+length records, including the one 1.4 allows after the points; the header's
+flag decides when both are there. From a compound system the horizontal half
+is taken: the last `AUTHORITY` and the last `UNIT` in such a text belong to
+the heights, and a cloud in meters with heights in feet would otherwise be
+placed by the feet. Elevations are shown in whatever unit the file uses, and
+that unit is not reported.
+
+Points flagged as withheld are drawn. So are points classed as noise, which
+can stretch the elevation range; `a` takes the range of what is in view.
+
+Refused, each by name: LAZ, told by the top bit of the point format or by the
+compressor's own record; a version, point format, record length or header
+that the specification does not allow; a scale of zero, or one that puts
+points past 10^12. A file cut off part way opens with the points that
+arrived, and `:info` gives both counts.
+
+What was tested: every point format, from fixtures written out of the
+specification's tables; and one public file, PDAL's `1.2-with-color.las`,
+1,065 points of format 3, against numpy reading the same bytes — nine channel
+ranges and 99 single values, all equal. **No real file of version 1.4, or of
+any format from 4 up, has been through it.** Waveform packets (formats 4, 5, 9
+and 10) are skipped over and not read.
+
+## ASEG-GDF2
+
+The Australian standard for located survey data: a `.dfn` that names each
+column and gives its Fortran format, and a `.dat` of fixed-width records with
+no header. Naming either one opens the pair. The halves are matched by name,
+and failing that by being the only `.dfn` or the only `.dat` in the
+directory, since deliveries rename one without the other.
+
+Every numeric format is read — `I`, `F`, `E`, `D`, `G`, repeated or not —
+with `A` and `L` columns and `X` gaps stepped over. A repeated field
+is an array and becomes one channel an element, `COND[1]` onward. `NULL=` is
+honored for every column, coordinates included: a reading with no position
+is kept and not drawn. A field full of asterisks is no value. `COMM` and any
+other record type are told from the readings by the name they start with; the
+readings are the type with no name, or the one that has coordinates in it,
+whether or not its records carry their type's name.
+
+**The coordinate columns are chosen by name**, not worked out from the
+numbers as they are for plain text: `EASTING`, `EAST`, `E`, `X` and their
+partners first, then longitude and latitude, looking at the field name and
+then at `NAME=`, with datum and grid (`EASTMGA56`, `GDA94LONG`) set aside.
+Where a file has both pairs the projected one is used and the other stays on
+as channels. A file with neither is refused with the names it does have.
+
+**Readings are split into lines** wherever the `LINE` column changes, so a
+line flown twice is two. They are joined up only if the groups are thin, by
+the same test the text reader uses: gravity stations delivered under one line
+number are stations.
+
+**When the definition is wrong about the widths** — it happens; the USGS file
+this was tested on defines a column three wide and writes it eight — the
+records are measured first. Records of exactly the defined length are cut by
+width, the only way to read values that touch. Failing that, records with as
+many blank-separated words as there are columns are read as words, and
+`:info` says `.dfn widths wrong`. Failing that, short records are taken to
+lack their last columns. Anything else is refused with both lengths.
+
+The coordinate system is taken from the first of these that states one:
+
+1. a `.prj` with the name of either half, or the only one there if its name
+   begins theirs;
+2. a `PROJ` record in the definition or the data, by the name of the system;
+3. the coordinate columns' own words: `MGA` or `AMG` and a zone with a datum,
+   or, for longitude, `GDA94`, `GDA2020` or `WGS84`.
+
+An MGA zone with no datum anywhere in the definition is left unknown, since
+GDA94 and GDA2020 are nearly two meters apart. Longitudes with no datum are
+`degrees, datum not given`.
+
+Limits: 48 channels, like every survey here. When there are more, columns
+that stand alone are kept before arrays, so a 256-channel spectrum does not
+crowd out potassium, and `:info` says `48 of 188 channels`. The text is read
+through rather than held, so what is bounded is the readings, at 1 GB. A
+500 MB file of 197,080 readings opened in 4 s.
+
+What was tested: a 25 MB USGS airborne electromagnetic delivery, 9,854
+readings on 3 lines, against numpy splitting the same text — the extent, 15
+channel ranges and 136 single values, all equal. The attribute spellings in
+the tests are modelled on published definitions, but only that one delivery
+has been opened whole. A `PROJ` record is known from descriptions of it and
+not from a file: its projection parameters are not used, only its name.
+
 ## What is not read
 
 Not a list of everything in the world — a list of what is deliberately absent
@@ -855,6 +991,8 @@ and what to do instead.
 | sub-byte and 24-bit samples | `gdal_translate -ot Float32` |
 | palette and YCbCr color | this is a scalar viewer; convert or pick a band |
 | GeoPackage, GeoJSON, KML, MapInfo TAB | `ogr2ogr -f "ESRI Shapefile" out.shp in.gpkg` |
+| LAZ point clouds | `laszip -i in.laz -o out.las`, or `pdal translate in.laz out.las` |
+| well logs (`~Version` text, also `.las`) | nothing: a log has a depth and no place on a map |
 | everything in the refusal table above | the message names the fix where there is one |
 
 GDAL and PROJ are companion programs here, not dependencies. Nothing needs

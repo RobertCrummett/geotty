@@ -45,6 +45,8 @@ void gty_tests_gdb(void);
 void gty_tests_grd(void);
 void gty_tests_tiff(void);
 void gty_tests_ers(void);
+void gty_tests_las(void);
+void gty_tests_gdf(void);
 void gty_tests_stress(void);
 
 #endif /* GTY_TEST_H */

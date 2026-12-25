@@ -48,6 +48,11 @@ gty_extent gty_gt_extent(const gty_geotransform *gt, double width, double height
    Degrees are printed with more precision than meters. */
 void gty_format_coord(char *out, int outsz, const char *crs, double x, double y);
 
+/* What a dataset's CRS is called when the file says its coordinates are a
+   longitude and a latitude and does not say on which datum.  Known to be
+   degrees, and not known to be any particular system. */
+#define GTY_CRS_DEGREES "degrees, datum not given"
+
 /* Heuristic: does this CRS identifier denote geographic (degree) units? */
 int gty_crs_is_geographic(const char *crs);
 

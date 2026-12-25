@@ -84,6 +84,8 @@ int gty_crs_is_geographic(const char *crs)
     if (strcmp(crs, "EPSG:4283") == 0) return 1;   /* GDA94  */
     if (strcmp(crs, "EPSG:7844") == 0) return 1;   /* GDA2020 */
     if (strcmp(crs, "WGS84") == 0) return 1;
+    /* A reader that was told the units and not the datum: GTY_CRS_DEGREES. */
+    if (strcmp(crs, GTY_CRS_DEGREES) == 0) return 1;
     return 0;
 }
 

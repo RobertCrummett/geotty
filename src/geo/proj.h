@@ -142,6 +142,19 @@ int gty_proj_same(const gty_proj *p, const gty_proj *q);
 int gty_proj_from_proj4(gty_proj *p, const char *s, const char *name);
 int gty_proj_from_wkt(gty_proj *p, const char *wkt);
 
+/* The horizontal half of a WKT, taken on its own, as a label and -- where it
+   can be computed -- a projection.
+
+   A compound system is PROJCS and VERT_CS side by side, and anything that
+   takes the last AUTHORITY or the last UNIT in the text gets the vertical
+   one.  So the first projected (or else geographic) system is cut out to
+   its matching bracket and read alone.  `crs` receives "EPSG:n" when that
+   system carries a code of its own, in either generation of WKT, and its
+   name otherwise.  Returns 0 when `p` can be computed with, -1 when only
+   the label (or nothing, and then crs is empty) is known. */
+int gty_proj_from_wkt_horizontal(gty_proj *p, const char *wkt,
+                                char *crs, int crssz);
+
 /* Projected coordinates to geographic degrees, and back.  Return 0 on
    success.  Both are exact inverses of one another to the accuracy of the
    series, which the tests check by round trip as well as against reference

@@ -59,6 +59,8 @@ add_library(gty_core STATIC
     src/data/raster.c
     src/data/vector.c
     src/data/shp.c
+    src/data/las.c
+    src/data/gdf.c
     src/data/xyz.c
     src/data/ers.c
     src/data/gdb.c
@@ -164,6 +166,8 @@ add_executable(tests
     tests/test_ers.c
     tests/test_grd.c
     tests/test_vector.c
+    tests/test_las.c
+    tests/test_gdf.c
     tests/test_stress.c
 )
 

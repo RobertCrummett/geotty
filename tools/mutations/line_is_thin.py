@@ -31,8 +31,8 @@ iowa, adirondack and gravity_stations files that never had any.
 SOURCE = 'src/data/xyz.c'
 MUTATIONS = [
     ('the shape never checked, so a year is a flight line again',
-     '    if (cl >= 0 && !runs_are_lines(col, nrow, cx, cy, cl)) cl = -1;',
-     '    if (0 && cl >= 0 && !runs_are_lines(col, nrow, cx, cy, cl)) cl = -1;'),
+     '    if (cl >= 0 && !gty_runs_are_lines(',
+     '    if (0 && cl >= 0 && !gty_runs_are_lines('),
 
     ('every grouping called too fat, so real flight lines become points',
      '    if (counted < 2) return 1;              /* nothing to go on; leave it */\n'

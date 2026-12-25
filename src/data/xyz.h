@@ -17,4 +17,11 @@ int gty_xyz_looks_like(const uint8_t *magic, size_t n);
 
 gty_raster *gty_xyz_open(const char *path, char *err, int errsz);
 
+/* Whether the runs of equal `key` are strung out like flight lines, or are
+   a year or a batch scattered over the survey.  Shared with gdf.c, which
+   knows a column is called LINE and still has to ask: a gravity survey
+   delivered with one line number for every station is a real file. */
+int gty_runs_are_lines(const double *x, const double *y, const double *key,
+                       int64_t nrow);
+
 #endif /* GTY_XYZ_H */

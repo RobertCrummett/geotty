@@ -475,15 +475,15 @@ static int pick_xy(const column *col, int ncol, int64_t nrow,
  * flown in lines.  Runs of fewer than four readings are not counted either
  * way -- two points are perfectly thin whatever they are -- and if there are
  * not two countable runs this does not second-guess the column at all. */
-static int runs_are_lines(const column *col, int64_t nrow,
-                          int cx, int cy, int cl)
+int gty_runs_are_lines(const double *x, const double *y, const double *key,
+                       int64_t nrow)
 {
     int64_t i, start = 0, thin = 0, counted = 0;
 
     for (i = 1; i <= nrow; i++) {
         int64_t n;
 
-        if (i < nrow && col[cl].v[i] == col[cl].v[start]) continue;
+        if (i < nrow && key[i] == key[start]) continue;
 
         n = i - start;
         if (n >= 4) {
@@ -491,12 +491,11 @@ static int runs_are_lines(const column *col, int64_t nrow,
             double tr, det, d, l1, l2;
             int64_t k;
 
-            for (k = start; k < i; k++) { mx += col[cx].v[k];
-                                          my += col[cy].v[k]; }
+            for (k = start; k < i; k++) { mx += x[k]; my += y[k]; }
             mx /= (double)n;
             my /= (double)n;
             for (k = start; k < i; k++) {
-                double dx = col[cx].v[k] - mx, dy = col[cy].v[k] - my;
+                double dx = x[k] - mx, dy = y[k] - my;
                 sxx += dx * dx; syy += dy * dy; sxy += dx * dy;
             }
             sxx /= (double)n; syy /= (double)n; sxy /= (double)n;
@@ -850,8 +849,9 @@ gty_raster *gty_xyz_open(const char *path, char *err, int errsz)
 
     cl = pick_line_column(col, ncol, nrow, cx, cy);
     /* And what it grouped has to look like lines, or it is a year,
-       a batch or a job number.  See runs_are_lines. */
-    if (cl >= 0 && !runs_are_lines(col, nrow, cx, cy, cl)) cl = -1;
+       a batch or a job number.  See gty_runs_are_lines. */
+    if (cl >= 0 && !gty_runs_are_lines(col[cx].v, col[cy].v, col[cl].v, nrow))
+        cl = -1;
 
     /* Every column that is not a coordinate or the line number is a channel.
        Including the line number would put a step function in the color ramp
