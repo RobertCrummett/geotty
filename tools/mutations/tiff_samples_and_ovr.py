@@ -1,6 +1,7 @@
 """geotiff.c -- the .ovr beside a file, odd sample widths, and which decoder a
 block goes to."""
 SOURCE = 'src/data/geotiff.c'
+SUITE = 'tiff'
 MUTATIONS = [
     ('an .ovr opened by name found to be its own pyramid',
      'if (strcmp(side[n], path) != 0) n++;', 'n++;'),

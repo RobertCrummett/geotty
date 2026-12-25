@@ -46,6 +46,9 @@ typedef struct {
     double  x0, y0, dx, dy;         /* the southwest node, and the spacing */
     double  blank;
     int     blank_is_exact;
+    double  z0, z1;
+    double  turned;                 /* degrees, and version 7 only         */
+    int     traces;                 /* and faults, likewise                */
 } surfer;
 
 /* Limits to spacing.  One node has a position and no spacing, and is left
@@ -86,6 +89,8 @@ static int read_dsaa(const char *path, surfer *s, char *err, int errsz)
     s->ny  = fabs(v[1]) < 1e9 ? (int64_t)v[1] : 0;
     s->off = p - text;
     from_limits(s, v + 2);
+    s->z0 = v[6];
+    s->z1 = v[7];
     free(text);
     return 0;
 }
@@ -93,21 +98,23 @@ static int read_dsaa(const char *path, surfer *s, char *err, int errsz)
 static int read_dsbb(gty_file *f, surfer *s)
 {
     uint8_t b[56];
-    double  v[4];
+    double  v[6];
     int     i;
 
     if (gty_file_pread(f, b, sizeof b, 0) != 0) return -1;
     s->nx  = (int16_t)le(b + 4, 2);
     s->ny  = (int16_t)le(b + 6, 2);
     s->off = 56;
-    for (i = 0; i < 4; i++) v[i] = lef64(b + 8 + 8 * i);
+    for (i = 0; i < 6; i++) v[i] = lef64(b + 8 + 8 * i);
     from_limits(s, v);
+    s->z0 = v[4];
+    s->z1 = v[5];
     return 0;
 }
 
 /* Sections of a four-byte tag, a four-byte length and that many bytes.  The
-   grid section comes before the data one; fault traces and anything newer are
-   stepped over.  Sixty-four is a bound on a damaged file and not on a real
+   grid section comes before the data one, and fault traces after it; anything
+   newer is stepped over.  Sixty-four is a bound on a damaged file and not on a real
    one, which has three or four. */
 static int read_dsrb(gty_file *f, surfer *s)
 {
@@ -118,10 +125,15 @@ static int read_dsrb(gty_file *f, surfer *s)
         uint8_t  t[8], b[72];
         uint32_t len;
 
-        if (gty_file_pread(f, t, 8, at) != 0) return -1;
+        if (gty_file_pread(f, t, 8, at) != 0) break;    /* the end */
         len = le(t + 4, 4);
         at += 8;
-        if (memcmp(t, "DSRB", 4) == 0) {
+        if (memcmp(t, "FLTI", 4) == 0) {
+            if (len >= 4 && gty_file_pread(f, b, 4, at) == 0)
+                s->traces = (int32_t)le(b, 4);
+        } else if (s->off) {
+            /* The samples are found, and nothing past them moves them. */
+        } else if (memcmp(t, "DSRB", 4) == 0) {
             if (len < 4 || gty_file_pread(f, b, 4, at) != 0) return -1;
             s->blank_is_exact = le(b, 4) >= 2;
         } else if (memcmp(t, "GRID", 4) == 0) {
@@ -132,15 +144,18 @@ static int read_dsrb(gty_file *f, surfer *s)
             s->y0    = lef64(b + 16);
             s->dx    = lef64(b + 24);
             s->dy    = lef64(b + 32);
+            s->z0    = lef64(b + 40);
+            s->z1    = lef64(b + 48);
+            s->turned = lef64(b + 56);
             s->blank = lef64(b + 64);
             have = 1;
         } else if (memcmp(t, "DATA", 4) == 0) {
-            s->off = (int64_t)at;
-            return have ? 0 : -1;
+            if (!have) return -1;
+            s->off = (int64_t)at;       /* and on, for faults after them */
         }
         at += len;
     }
-    return -1;
+    return s->off ? 0 : -1;
 }
 
 gty_raster *gty_surfer_open(const char *path, char *err, int errsz)
@@ -205,6 +220,16 @@ gty_raster *gty_surfer_open(const char *path, char *err, int errsz)
     gty_flat_prj(r, path);
     snprintf(r->detail, sizeof r->detail, "Surfer grid, %s", what);
     if (mem) snprintf(r->dtname, sizeof r->dtname, "text");
+    /* All that any of the three has room to say.  The limits are the whole
+       grid's, where the range on screen may be an estimate. */
+    if (isfinite(s.z0) && isfinite(s.z1) && s.z0 <= s.z1 && s.z1 < BLANK)
+        gty_meta_addf(&r->meta, "z limits", "%.9g to %.9g", s.z0, s.z1);
+    if (s.turned != 0.0 && isfinite(s.turned))
+        gty_meta_addf(&r->meta, "rotation", "%g degrees, which is not applied",
+                      s.turned);
+    if (s.traces > 0)
+        gty_meta_addf(&r->meta, "fault traces", "%d, which are not drawn",
+                      s.traces);
     return r;
 
 fail:

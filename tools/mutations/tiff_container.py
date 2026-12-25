@@ -19,6 +19,7 @@ and the file that exercises it is the one a writer somewhere actually
 produces.
 """
 SOURCE = 'src/data/tiff.c'
+SUITE = 'tiff'
 MUTATIONS = [
     # The inline threshold.  Four bytes fit inside a classic entry and eight
     # inside a BigTIFF one; using the classic bound for both sends BigTIFF

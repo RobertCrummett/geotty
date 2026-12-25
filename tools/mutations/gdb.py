@@ -1,4 +1,5 @@
 SOURCE = 'src/data/gdb.c'
+SUITE = 'gdb'
 MUTATIONS = [
     ('a block whose header will not parse counted as absent',
      '''                if (memcmp(buf + data + 8, SPEED_MAGIC, 4) != 0 &&
@@ -77,7 +78,7 @@ MUTATIONS += [
      'for (at = 0; at < w->n && at + DESC_SIZE <= w->n; at++) {',
      'nor does any line descriptor: 0 of 280 candidates lie in an overlap'),
     ('the line table not filtered to the channel table alignment',
-     'if (!used[c->v[i].off % DESC_SIZE]) continue;', '',
+     'if (used[c->v[i].off % DESC_SIZE]) push_line(', 'push_line(',
      'the filter rejects 0 of 280 candidates on the survey, so removing it '
      'removes nothing; the comment that claimed otherwise is corrected'),
     ('every registry residue kept, not the dominant one',
@@ -87,4 +88,22 @@ MUTATIONS += [
      '''    return n;''',
      'rejects 63 of 116 candidates and neither the picture nor --print info '
      'changes, so the 63 were unnecessary rather than demonstrably wrong'),
+    ('a unit put on the channel after its own',
+     'n = strtol(who + 2, &end, 10) - (int64_t)g->chan_first;',
+     'n = strtol(who + 2, &end, 10) - (int64_t)g->chan_first + 1;'),
+    ('a registry count taken at its word',
+     """        r.n > REG_MAX_RECORDS || g->nregs""",
+     """        g->nregs"""),
+    ('feet taken for meters',
+     'if (best.prj[0] && best.unit != 0.0 && fabs(best.unit - 1.0) > 1e-9) {',
+     'if (best.unit < 0.0) {'),
+    ('the display pair not asked which columns are the position',
+     'else if (strcmp(k, "DB_CHAN_X") == 0)',
+     'else if (strcmp(k, "DB_CHAN_") == 0)'),
+    ('a leap year taken for a common one',
+     'leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;',
+     'leap = 0;'),
+    ('tie lines not told from the rest',
+     'tie += l->kind == 2;',
+     'tie += l->kind == 0 && l->flight < 0;'),
 ]

@@ -32,9 +32,35 @@ asks whether every one of them is possible together.
 | 60 | double | `ZBASE` | 0 | inferred |
 | 68 | double | `ZMULT` | 1 | inferred |
 
-The rest is a label, a map file name and space for a projection. In the file
-seen it is zero apart from four copies of the 4-byte dummy value — which is a
-useful cross-check on the element type and is not used as one.
+| 76 | char[48] | label | empty | shown |
+| 124 | char[16] | map number | empty | shown |
+| 140 | int32 ×4 | codes: projection, units of x, y and z | 0 | shown as numbers |
+| 156 | int32 | `NVPTS` cells with a value | 971769 | shown |
+| 160 | float ×4 | minimum, maximum, median, mean | 1.2959 … | shown |
+| 176 | double | variance | 0.0897 | shown |
+
+From 76 on is what the grid says rather than where it is, and `:info` lists
+what is filled in. The statistics were checked against the `.gi` beside the
+same grids. A writer that did not work them out leaves four copies of the
+dummy. No file seen has a label or a code, so those rows are Geosoft's
+description and not a measurement.
+
+## The `.gi`
+
+An OLE compound document. Its name for the coordinate system is found by a
+tag, and its registry by another: `REG `, sixteen bytes on `VV  `, and sixteen
+after that the first of a run of 256-byte records, `KEY\0VALUE\0`. Streams are
+cut into 64-byte sectors with other streams between them, so records are
+looked for every 64 bytes. `:info` lists them, less the `LOC_` ones, which are
+the geometry over again; the header's statistics are then left out, being the
+same to fewer digits.
+
+A grid without its `.xml` is placed from the name alone when the name is a UTM
+zone or a datum EPSG has a number for.
+
+The metadata object in the same document is compressed and holds a schema and
+statistics in the files seen; there was no title or unit in it, and it is not
+read.
 
 `SF` is read as a type code with 2 meaning IEEE. Only `ES 4, SF 2` has been
 seen, so only that is read; anything else is refused by name. Integer grids

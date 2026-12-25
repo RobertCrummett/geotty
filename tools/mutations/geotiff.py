@@ -1,4 +1,5 @@
 SOURCE = 'src/data/geotiff.c'
+SUITE = 'tiff'
 MUTATIONS = [
     ('a center taken for a corner, half a sample out',
      'if (gk_short(&g, 1025, &type) == 0 && type == 2) {', 'if (0) {'),

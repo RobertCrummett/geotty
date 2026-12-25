@@ -206,8 +206,37 @@ latitude of origin, central meridian, scale factor, false easting, false
 northing — in that order, which the test pins down by round-tripping a known
 point rather than by assertion.
 
-`_PJ_X` and `_PJ_Y` are the authority on which columns hold position. Guessing
-from channel names is the fallback, not the rule.
+`_PJ_X` and `_PJ_Y` are the authority on which columns hold position.
+`DB_CHAN_X` and `DB_CHAN_Y`, the pair the database was last displayed by, come
+next, and guessing from channel names last.
+
+A system whose `_PJ_UNITS` factor is not 1 keeps its name and is not used to
+place anything. Which unit its false origin is in has not been seen, and
+taking feet for meters puts a survey somewhere else with nothing to show it.
+
+### What a channel says about itself
+
+Each channel can have a registry of its own: `UNITS`, `LABEL`, `CLASS`,
+`FORMULA`. The unit goes with the band; the rest is listed by `:info` as
+`mag/LABEL`. Finding whose a registry is takes two tables:
+
+- Symbols are numbered blobs first, then lines, then channels, with the number
+  of the first channel at offset 76 of the header. Their descriptors are one
+  table in the same order.
+- A registry's page has `REG ` at 96, `VV  ` at 112, minus the record size at
+  120, the number of records at 124 and the records from 128. The symbol
+  number at 12 is past all the line-and-channel ones, by the number of a blob.
+- That blob's descriptor is named `__14152`, and 14152 is the channel. The
+  database's own is `__dbreg`.
+
+Anything that does not resolve to a channel is dropped.
+
+A channel's descriptor has its display format at 84: 2 is a time, 3 a date, 4
+an angle. A line's has the date at 84, in years with the day of the year as
+the fraction; the kind at 96, 2 being a tie; and the flight at 100. `:info`
+gives the range of each. These were read out of one survey and checked against
+its own `date` and `flight` channels. It was flown within one ordinary year,
+so dividing by 366 in a leap year is an assumption.
 
 ## Gridding
 
@@ -248,11 +277,10 @@ and only up to a size that is 16 MB.
 - Writing anything at all.
 - Array-per-cell channels. They decode, but there is no single value in a
   256-window spectrum to grid, and picking one silently would be a decision
-  the file does not support. They are left out of the band list.
+  the file does not support. They are left out of the band list, and `:info`
+  says which they are; the same goes for channels of text.
 - The page allocation and index structures, which are what creating a file
   from scratch would need.
-- Registry keys other than `_PJ_*`: `UNITS`, `LABEL`, `FORMULA` are read as
-  strings and ignored.
 
 ## How it is tested
 

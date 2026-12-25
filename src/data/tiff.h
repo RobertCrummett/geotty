@@ -46,12 +46,15 @@ enum {
     GTY_TIFF_Compression               = 259,
     GTY_TIFF_PhotometricInterpretation = 262,
     GTY_TIFF_FillOrder                 = 266,
+    GTY_TIFF_Orientation               = 274,
     GTY_TIFF_StripOffsets              = 273,
     GTY_TIFF_SamplesPerPixel           = 277,
     GTY_TIFF_RowsPerStrip              = 278,
     GTY_TIFF_StripByteCounts           = 279,
     GTY_TIFF_PlanarConfiguration       = 284,
+    GTY_TIFF_ResolutionUnit            = 296,
     GTY_TIFF_Predictor                 = 317,
+    GTY_TIFF_ExtraSamples              = 338,
     GTY_TIFF_JPEGTables                = 347,
     GTY_TIFF_TileWidth                 = 322,
     GTY_TIFF_TileLength                = 323,
@@ -69,6 +72,7 @@ enum {
     GTY_TIFF_GeoAsciiParams            = 34737,
     GTY_TIFF_GdalMetadata              = 42112,
     GTY_TIFF_GdalNodata                = 42113,
+    GTY_TIFF_RPCCoefficient            = 50844,
     GTY_TIFF_LercParameters            = 50674
 };
 
@@ -127,7 +131,9 @@ int64_t gty_tiff_doubles(gty_tiff *t, const gty_tiff_dir *d, int tag,
 int gty_tiff_uint(gty_tiff *t, const gty_tiff_dir *d, int tag, uint64_t *out);
 int gty_tiff_double(gty_tiff *t, const gty_tiff_dir *d, int tag, double *out);
 
-/* Copies an ASCII tag, NUL-terminated and truncated to fit. */
+/* Copies an ASCII tag, NUL-terminated and truncated to fit.  One typed as
+   bytes will do: that is how XMP is stored, and what a careless writer does
+   with the rest. */
 int gty_tiff_string(gty_tiff *t, const gty_tiff_dir *d, int tag,
                    char *out, int outsz);
 

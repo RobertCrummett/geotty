@@ -20,6 +20,7 @@ until something has gone wrong -- a channel that cannot be gridded is
 reported by number, and by then the number is all there is.
 """
 SOURCE = 'src/data/gdb.c'
+SUITE = 'gdb'
 MUTATIONS = [
     ('the raster index again, so the log disagrees with the status line',
      '           band + 1, g->chans[chan].name, (long long)w, (long long)h,',

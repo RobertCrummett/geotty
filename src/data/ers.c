@@ -20,11 +20,9 @@ enum {
     MAX_HEADER_BYTES = 1 << 20,
     MAX_ENTRIES      = 512,
     MAX_KEY          = 96,
-    MAX_VAL          = 160,
     MAX_DEPTH        = 8,
     MAX_BLOCK_NAME   = 40,
     MAX_BAND_NAMES   = 64,
-    MAX_BAND_NAME    = 24,
     MAX_BANDS        = 4096
 };
 
@@ -101,23 +99,25 @@ static int contains(const char *hay, size_t n, const char *needle)
  * every lookup below.
  */
 typedef struct {
-    char key[MAX_KEY];
-    char val[MAX_VAL];
+    char        key[MAX_KEY];
+    const char *val;            /* in the header's own text              */
+    int         band;           /* the BandId block it is in, or -1      */
 } hentry;
 
 typedef struct {
     hentry e[MAX_ENTRIES];
     int    n;
     int    dropped;                                 /* entries that did not fit */
-    char   band[MAX_BAND_NAMES][MAX_BAND_NAME];     /* channel names, in order  */
+    const char *band[MAX_BAND_NAMES];               /* channel names, in order  */
     int    nbandnames;
 } hdr;
 
-static void hdr_add(hdr *h, const char *key, const char *val)
+static void hdr_add(hdr *h, const char *key, const char *val, int band)
 {
     if (h->n >= MAX_ENTRIES) { h->dropped++; return; }
     snprintf(h->e[h->n].key, sizeof h->e[h->n].key, "%s", key);
-    snprintf(h->e[h->n].val, sizeof h->e[h->n].val, "%s", val);
+    h->e[h->n].val = val;
+    h->e[h->n].band = band;
     h->n++;
 }
 
@@ -202,12 +202,30 @@ static void path_join(char path[MAX_DEPTH][MAX_BLOCK_NAME], int depth,
     snprintf(out + k, outsz - k, "%s%s", k ? "." : "", leaf);
 }
 
-/* Parses in place; `text` is modified. */
+/* Where a value that began on this line ends, which may be lines further on:
+   a description is quoted and may be a paragraph, and a list is in braces.
+   Returns NULL when it is neither, or never ends.  The close has to be the
+   last thing on its line: after a quote somebody forgot to close, the next
+   one opens another key's value, and taking it for this one's end would
+   swallow the keys between -- the cell type among them. */
+static char *runs_on(char *val)
+{
+    char *q, *s;
+
+    while (*val == ' ' || *val == '\t') val++;
+    if (*val != '"' && *val != '{') return NULL;
+    q = strchr(val + 1, *val == '{' ? '}' : '"');
+    if (!q) return NULL;
+    for (s = q + 1; *s == ' ' || *s == '\t' || *s == '\r'; s++) {}
+    return *s == '\n' || *s == 0 ? q + 1 : NULL;
+}
+
+/* Parses in place; `text` is modified, and is what the values point into. */
 static void hdr_parse(hdr *h, char *text)
 {
     char path[MAX_DEPTH][MAX_BLOCK_NAME];
     char *p = text;
-    int   depth = 0;
+    int   depth = 0, bands = 0;
 
     memset(h, 0, sizeof *h);
     memset(path, 0, sizeof path);
@@ -215,6 +233,14 @@ static void hdr_parse(hdr *h, char *text)
     while (*p) {
         char *line = p, *end = p, *eq;
 
+        while (*end && *end != '\n' && *end != '\r') end++;
+        /* On past the line for a value that is not finished by its end. */
+        eq = memchr(line, '=', (size_t)(end - line));
+        if (eq) {
+            char *stop = runs_on(eq + 1);
+
+            if (stop && stop > end) end = stop;
+        }
         while (*end && *end != '\n' && *end != '\r') end++;
         p = end;
         while (*p == '\n' || *p == '\r') p++;
@@ -240,6 +266,7 @@ static void hdr_parse(hdr *h, char *text)
             if (eqi(word, "Begin")) {
                 if (depth < MAX_DEPTH)
                     snprintf(path[depth], MAX_BLOCK_NAME, "%s", trim(line));
+                if (eqi(trim(line), "BandId")) bands++;
                 depth++;
             } else if (eqi(word, "End")) {
                 if (depth > 0) depth--;
@@ -252,18 +279,19 @@ static void hdr_parse(hdr *h, char *text)
             char        full[MAX_KEY];
             const char *leaf = trim(line);
             char       *val  = unquote(trim(eq + 1));
+            int         here = depth > 0 && depth <= MAX_DEPTH &&
+                               eqi(path[depth - 1], "BandId");
 
             path_join(path, depth, leaf, full, sizeof full);
-            hdr_add(h, full, val);
+            hdr_add(h, full, val, here ? bands - 1 : -1);
 
             /* The channel names, in the order the bands are stored.  Kept
-               separately because they are the one thing in the file that
-               repeats, and because they are what tells potassium from
-               thorium in a survey that stores four grids in one array. */
-            if (depth > 0 && depth <= MAX_DEPTH &&
-                eqi(path[depth - 1], "BandId") && eqi(leaf, "Value") &&
-                h->nbandnames < MAX_BAND_NAMES)
-                snprintf(h->band[h->nbandnames++], MAX_BAND_NAME, "%s", val);
+               separately because they are what tells potassium from thorium
+               in a survey that stores four grids in one array. */
+            if (here && eqi(leaf, "Value") && bands <= MAX_BAND_NAMES) {
+                h->band[bands - 1] = val;
+                h->nbandnames = bands;
+            }
         }
     }
 }
@@ -633,7 +661,52 @@ static gty_file *open_data(const char *path, const hdr *hd,
     return f;
 }
 
-/* Everything the header says beyond where the samples are. */
+/* And what of it nobody has used, in the file's words and order.  What is
+ * left out is on the screen already, or was turned into where the samples
+ * are.  A key about one band goes under the band's name. */
+static void fill_meta(gty_raster *r, const hdr *hd)
+{
+    static const char *const USED[] = {
+        "DataFile", "ByteOrder", "RasterInfo.CellType",
+        "RasterInfo.NrOfLines", "RasterInfo.NrOfCellsPerLine",
+        "RasterInfo.NrOfBands", "RasterInfo.HeaderOffset",
+        "RasterInfo.NullCellValue", "RasterInfo.CellInfo.Xdimension",
+        "RasterInfo.CellInfo.Ydimension", "RasterInfo.RegistrationCellX",
+        "RasterInfo.RegistrationCellY", "RasterInfo.BandId.Value",
+        /* An outline in cells, of a region the picture is not about. */
+        "RasterInfo.RegionInfo.SubRegion"
+    };
+    int i, k;
+
+    for (i = 0; i < hd->n; i++) {
+        const hentry *e = &hd->e[i];
+        const char   *leaf = strrchr(e->key, '.'), *nm;
+        char          key[MAX_KEY + 64];
+
+        for (k = 0; k < GTY_COUNT(USED) && !eqi(e->key, USED[k]); k++) {}
+        if (k < GTY_COUNT(USED)) continue;
+        if (strncmp(e->key, "RasterInfo.RegistrationCoord.", 29) == 0) continue;
+        if (eqi(e->key, "CoordinateSpace.Rotation")) {
+            if (dms2dec(e->val) != 0.0)
+                gty_meta_addf(&r->meta, e->key, "%s, which is not applied",
+                              e->val);
+            continue;
+        }
+        leaf = leaf ? leaf + 1 : e->key;
+        if (e->band >= 0 && eqi(leaf, "Units")) {
+            if (e->band < r->nbands) gty_meta_unit(&r->meta, e->band, e->val);
+            continue;
+        }
+        nm = e->band >= 0 ? gty_raster_band_name(r, e->band) : NULL;
+        if (nm)                snprintf(key, sizeof key, "%s/%s", nm, leaf);
+        else if (e->band >= 0) snprintf(key, sizeof key, "band %d/%s",
+                                        e->band + 1, leaf);
+        else                   snprintf(key, sizeof key, "%s", e->key);
+        gty_meta_add(&r->meta, key, e->val);
+    }
+}
+
+/* What the header says that the viewer has a place for. */
 static void fill_raster(gty_raster *r, const hdr *hd, int big_endian)
 {
     const char *proj  = hdr_find(hd, "CoordinateSpace.Projection");
@@ -665,7 +738,8 @@ static void fill_raster(gty_raster *r, const hdr *hd, int big_endian)
     /* The channel names, which are the answer to the question a four-band
        radiometric grid actually raises -- which of these is thorium. */
     for (i = 0; i < hd->nbandnames; i++)
-        gty_flat_name_band(r, i, hd->band[i], strlen(hd->band[i]));
+        if (hd->band[i])
+            gty_flat_name_band(r, i, hd->band[i], strlen(hd->band[i]));
 
     /* What :info says under "stored as".  The byte order is named only when
        it is the one that needed work, because "LSB first" on every line is a
@@ -694,10 +768,7 @@ gty_raster *gty_ers_open(const char *path, char *err, int errsz)
         free(text);
         return NULL;
     }
-    /* hdr_add copies every key and value into hd, so the text has no reader
-       after this line and no lifetime worth tracking through the rest. */
     hdr_parse(hd, text);
-    free(text);
 
     if (read_shape(hd, path, &g, &w, &h, &nb, err, errsz) == 0)
         df = open_data(path, hd, dpath, sizeof dpath, err, errsz);
@@ -707,10 +778,12 @@ gty_raster *gty_ers_open(const char *path, char *err, int errsz)
     if (r) {
         gty_raster_beside(r, dpath);
         fill_raster(r, hd, g.big_endian && gty_cell_size(g.cell) > 1);
+        fill_meta(r, hd);
     }
     if (hd->dropped)
         gty_log("ers: %s has more than %d header entries; %d were not read",
                path, MAX_ENTRIES, hd->dropped);
     free(hd);
+    free(text);
     return r;
 }

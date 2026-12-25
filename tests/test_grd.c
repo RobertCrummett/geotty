@@ -19,6 +19,7 @@
 #include <string.h>
 
 #include "data/grd.h"
+#include "data/meta.h"
 #include "data/raster.h"
 #include "geo/geo.h"
 #include "platform/platform.h"
@@ -606,8 +607,94 @@ static void test_grd_bad_block(void)
     }
 }
 
+/* What the file said about itself, by key, or "" for nothing. */
+static const char *said(const gty_raster *r, const char *key)
+{
+    int i;
+
+    for (i = 0; i < gty_meta_count(r->meta); i++)
+        if (strcmp(gty_meta_key(r->meta, i), key) == 0)
+            return gty_meta_value(r->meta, i);
+    return "";
+}
+
+/* The header after its numbers, and the registry of the .gi. */
+static void test_grd_words(void)
+{
+    head_spec   h = plain(0);
+    gty_raster *r;
+    char        err[256] = { 0 };
+    uint8_t     b[2048], head[512];
+    gty_file   *f;
+    FILE       *o;
+
+    gty_test_group("grd: what it says about itself");
+    write_flat(&h, 0);
+    r = gty_raster_open(GRDF, err, (int)sizeof err);
+    if (!r) { printf("  %s\n", err); CHECK(0); return; }
+    CHECK(gty_meta_count(r->meta) == 0);        /* zeros say nothing */
+    gty_raster_close(r);
+
+    put_head(head, &h);
+    memset(head + 76, 'L', 48);                 /* full, so no NUL ends it */
+    memcpy(head + 124, "sheet 4", 7);
+    put32(head + 156, 34);
+    putf32(head + 160, -7.5f);
+    putf32(head + 164, 12.0f);
+    putf32(head + 168, DUMMY);
+    o = fopen(GRDF, "r+b");
+    if (!o) { CHECK(0); return; }
+    CHECK(fwrite(head, 1, sizeof head, o) == sizeof head);
+    fclose(o);
+    r = gty_raster_open(GRDF, err, (int)sizeof err);
+    if (!r) { printf("  %s\n", err); CHECK(0); return; }
+    CHECK(strlen(said(r, "LABEL")) == 48);
+    CHECK(strcmp(said(r, "MAPNO"), "sheet 4") == 0);
+    CHECK(strcmp(said(r, "NVPTS"), "34") == 0);
+    CHECK(strcmp(said(r, "ZMIN"), "-7.5") == 0);
+    CHECK(!said(r, "ZMED")[0]);                 /* the dummy */
+    gty_raster_close(r);
+
+    /* A record, a sector of somebody else's, and a record after it. */
+    memset(b, 0, sizeof b);
+    memcpy(b + 96, "REG ", 4);
+    memcpy(b + 112, "VV  ", 4);
+    memcpy(b + 128, "ZMIN\0-7.25", 11);
+    memcpy(b + 384, "not a record", 12);
+    memcpy(b + 448, "LOC_DX\0" "25", 10);
+    memcpy(b + 704, "RENDER\0" "3", 9);
+    f = gty_file_create(GRDGI);
+    if (!f) { CHECK(0); return; }
+    CHECK(gty_file_pwrite(f, b, sizeof b, 0) == 0);
+    gty_file_close(f);
+    r = gty_raster_open(GRDF, err, (int)sizeof err);
+    if (!r) { printf("  %s\n", err); CHECK(0); return; }
+    CHECK(strcmp(said(r, "ZMIN"), "-7.25") == 0);
+    CHECK(strcmp(said(r, "RENDER"), "3") == 0);
+    CHECK(!said(r, "LOC_DX")[0]);
+    CHECK(!said(r, "ZMAX")[0]);                 /* the header's, not mixed in */
+    gty_raster_close(r);
+
+    /* A name EPSG has numbers for places the grid by itself. */
+    write_gi("WGS 84 / UTM zone 55S", 8);
+    r = gty_raster_open(GRDF, err, (int)sizeof err);
+    if (!r) { printf("  %s\n", err); CHECK(0); return; }
+    CHECK(r->has_proj);
+    if (r->has_proj) {
+        double lon = 0, lat = 0;
+
+        gty_proj_to_lonlat(&r->proj, 500000, 7000000, &lon, &lat);
+        CHECK_NEAR(lon, 147.0, 1e-9);
+        CHECK(lat < -27.0 && lat > -27.3);
+    }
+    gty_raster_close(r);
+    gty_file_remove(GRDGI);
+    gty_file_remove(GRDF);
+}
+
 void gty_tests_grd(void)
 {
+    test_grd_words();
     test_grd_detection();
     test_grd_compressed();
     test_grd_crs_from_gi();

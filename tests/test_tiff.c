@@ -17,7 +17,9 @@
 #include <stdio.h>
 
 #include "data/geotiff.h"
+#include "data/meta.h"
 #include "data/raster.h"
+#include "util/util.h"
 #include "geo/proj.h"
 #include "data/tiff.h"
 #include "util/inflate.h"
@@ -2437,8 +2439,232 @@ static void test_geotiff_overviews_beside(void)
     gty_file_remove(TMP_TIFF);
 }
 
+/* What the file said about itself, by key, or "" for nothing. */
+static const char *said(const gty_raster *r, const char *key)
+{
+    int i;
+
+    for (i = 0; i < gty_meta_count(r->meta); i++)
+        if (strcmp(gty_meta_key(r->meta, i), key) == 0)
+            return gty_meta_value(r->meta, i);
+    return "";
+}
+
+static int unit_is(const gty_raster *r, int band, const char *want)
+{
+    const char *u = gty_meta_unit_of(r->meta, band);
+
+    return want ? u && strcmp(u, want) == 0 : u == NULL;
+}
+
+/* A two-by-two raster of bytes with whatever tags the caller wants beside the
+   ones it needs.  Tags in order, values little-endian and out of line past
+   four bytes, as the format has it. */
+typedef struct { int tag, type, count; const void *data; int size; } word_tag;
+
+static void le_put(unsigned char *p, unsigned v, int n)
+{
+    int i;
+
+    for (i = 0; i < n; i++) p[i] = (unsigned char)(v >> (8 * i));
+}
+
+static gty_raster *with_tags(int photometric, int spp, const word_tag *x, int nx)
+{
+    static unsigned char f[16384];
+    unsigned char *e = f + 10;
+    unsigned       at = 1024, base[10], tags = 0;
+    int            i, k = 0;
+    char           err[256] = { 0 };
+    gty_raster    *r;
+    FILE          *o;
+    static const int T[10] = { 256, 257, 258, 259, 262, 273, 277, 278, 279, 284 };
+
+    memset(f, 0, sizeof f);
+    memcpy(f, "II*\0\10\0\0\0", 8);
+    base[0] = base[1] = base[7] = 2;
+    base[2] = 512;                      /* the depths, out of line */
+    base[3] = base[9] = 1;
+    base[4] = (unsigned)photometric;
+    base[5] = 600;
+    base[6] = (unsigned)spp;
+    base[8] = 4u * (unsigned)spp;
+    for (i = 0; i < 8; i++) le_put(f + 512 + 2 * i, 8, 2);
+    for (i = 0; i < 10 || k < nx; tags++, e += 12) {
+        if (k < nx && (i == 10 || x[k].tag < T[i])) {
+            le_put(e, (unsigned)x[k].tag, 2);
+            le_put(e + 2, (unsigned)x[k].type, 2);
+            le_put(e + 4, (unsigned)x[k].count, 4);
+            if (x[k].size <= 4) memcpy(e + 8, x[k].data, (size_t)x[k].size);
+            else {
+                le_put(e + 8, at, 4);
+                memcpy(f + at, x[k].data, (size_t)x[k].size);
+                at += (unsigned)x[k].size + (x[k].size & 1);
+            }
+            k++;
+            continue;
+        }
+        le_put(e, (unsigned)T[i], 2);
+        le_put(e + 2, T[i] == 258 ? 3 : 4, 2);
+        le_put(e + 4, T[i] == 258 ? (unsigned)spp : 1, 4);
+        le_put(e + 8, T[i] == 258 && spp <= 2 ? 0x80008u : base[i], 4);
+        i++;
+    }
+    le_put(f + 8, tags, 2);
+    o = fopen(TMP_TIFF, "wb");
+    if (!o) { CHECK(0); return NULL; }
+    fwrite(f, 1, at, o);
+    fclose(o);
+    r = gty_geotiff_open(TMP_TIFF, err, sizeof err);
+    if (!r) { printf("  %s\n", err); CHECK(0); }
+    gty_file_remove(TMP_TIFF);
+    return r;
+}
+
+#define TEXT_TAG(tag, s) { tag, 2, (int)sizeof s, s, (int)sizeof s }
+
+static int band_is(gty_raster *r, int band, const char *want)
+{
+    const char *s = gty_raster_band_name(r, band);
+
+    return want ? s && strcmp(s, want) == 0 : !s || !s[0];
+}
+
+static void test_geotiff_words(void)
+{
+    static const char ITEMS[] =
+        "<GDALMetadata>"
+        "<Item name=\"SURVEYED\">1968 &amp;amp; 1969</Item>"
+        "<Item name=\"MEAN\" sample=\"0\">4</Item>"
+        "<Item name=\"MEAN\" sample=\"1\">5</Item>"
+        "<Item name=\"MEAN\" sample=\"9\">6</Item>"
+        "<Item name=\"UNITTYPE\" sample=\"0\" role=\"unittype\">nT</Item>"
+        "<Item name=\"DESCRIPTION\" sample=\"0\" role=\"description\">final"
+        "</Item></GDALMetadata>";
+    static const char XMP[] = "<x><rights>free to use</rights></x>";
+    static const unsigned char DPI[8] = { 44, 1, 0, 0, 1, 0, 0, 0 };
+    static const unsigned char VOID_RES[8] = { 1, 0, 0, 0, 1, 0, 0, 0 };
+    static const unsigned char TURNED[2] = { 6, 0 }, INCH[2] = { 2, 0 },
+                               ALPHA[4] = { 2, 0, 0, 0 };
+    const word_tag WORDS[] = {
+        TEXT_TAG(270, "Total field,\n 200 m lines"),
+        TEXT_TAG(271, "GG"),
+        { 274, 3, 1, TURNED, 2 }, { 282, 5, 1, DPI, 8 }, { 283, 5, 1, DPI, 8 },
+        { 296, 3, 1, INCH, 2 },
+        TEXT_TAG(305, "a program"), TEXT_TAG(306, "1998:03:04 05:06:07"),
+        { 700, 1, (int)sizeof XMP - 1, XMP, (int)sizeof XMP - 1 },
+        TEXT_TAG(33432, "nobody"), TEXT_TAG(42112, ITEMS)
+    };
+    const word_tag VOID_TAG[] = {
+        { 282, 5, 1, VOID_RES, 8 }, { 338, 3, 1, ALPHA, 2 }
+    };
+    gty_raster *r;
+
+    gty_test_group("a geotiff in its own words");
+    r = with_tags(1, 2, WORDS, GTY_COUNT(WORDS));
+    if (r) {
+        CHECK(strcmp(said(r, "ImageDescription"),
+                     "Total field, 200 m lines") == 0);
+        CHECK(strcmp(said(r, "Make"), "GG") == 0);          /* inline */
+        CHECK(strcmp(said(r, "Software"), "a program") == 0);
+        CHECK(strcmp(said(r, "DateTime"), "1998:03:04 05:06:07") == 0);
+        CHECK(strcmp(said(r, "Copyright"), "nobody") == 0);
+        CHECK(strcmp(said(r, "Orientation"), "6, and drawn as stored") == 0);
+        CHECK(strcmp(said(r, "XResolution"), "300") == 0);
+        CHECK(strcmp(said(r, "ResolutionUnit"), "inch") == 0);
+        CHECK(!said(r, "XMP")[0]);
+        CHECK(strcmp(said(r, "SURVEYED"), "1968 & 1969") == 0);
+        /* Filed under a name that the tag only gives further down. */
+        CHECK(strcmp(said(r, "final/MEAN"), "4") == 0);
+        CHECK(strcmp(said(r, "band 2/MEAN"), "5") == 0);
+        CHECK(!said(r, "band 10/MEAN")[0]);
+        CHECK(!said(r, "PhotometricInterpretation")[0]);
+        CHECK(band_is(r, 0, "final") && band_is(r, 1, NULL));
+        CHECK(unit_is(r, 0, "nT") && unit_is(r, 1, NULL));
+        {
+            int i, found = 0;
+
+            for (i = 0; i < gty_meta_count(r->meta); i++)
+                found += strcmp(gty_meta_value(r->meta, i), "free to use") == 0;
+            CHECK(found == 1);
+        }
+        gty_raster_close(r);
+    }
+
+    r = with_tags(2, 4, VOID_TAG, 2);
+    if (r) {
+        CHECK(band_is(r, 0, "red") && band_is(r, 1, "green") &&
+              band_is(r, 2, "blue") && band_is(r, 3, "alpha"));
+        CHECK(!said(r, "XResolution")[0]);      /* one, per nothing */
+        CHECK(strcmp(said(r, "PhotometricInterpretation"), "RGB") == 0);
+        gty_raster_close(r);
+    }
+    r = with_tags(1, 2, VOID_TAG, 2);
+    if (r) {
+        CHECK(band_is(r, 0, "gray") && band_is(r, 1, "alpha"));
+        gty_raster_close(r);
+    }
+}
+
+/* GeoKeys: the citations, by the keys that index them; what the heights are
+   measured from; and a system spelled out in a citation. */
+static void test_geotiff_citations(void)
+{
+    static const char ASCII[] =
+        "A grid|ESRI PE String = PROJCS[\"Mine\",GEOGCS[\"GCS_WGS_1984\","
+        "DATUM[\"D_WGS_1984\",SPHEROID[\"WGS_1984\",6378137.0,298.257223563]],"
+        "PRIMEM[\"Greenwich\",0.0],UNIT[\"Degree\",0.0174532925199433]],"
+        "PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"False_Easting\",500000.0],"
+        "PARAMETER[\"False_Northing\",0.0],PARAMETER[\"Central_Meridian\",-116.0],"
+        "PARAMETER[\"Scale_Factor\",0.9996],PARAMETER[\"Latitude_Of_Origin\",0.0],"
+        "UNIT[\"Meter\",1.0]]|";
+    unsigned char keys[4 * 2 * 7];
+    unsigned      k[] = {
+        1, 1, 0, 6,      1024, 0, 1, 1,   1025, 0, 1, 2,
+        1026, 34737, 7, 0,   3073, 34737, sizeof ASCII - 8, 7,
+        4096, 0, 1, 5703,    4099, 0, 1, 9003
+    };
+    word_tag      t[4];
+    gty_raster   *r;
+    int           i;
+
+    gty_test_group("a geotiff's citations");
+    for (i = 0; i < GTY_COUNT(k); i++) le_put(keys + 2 * i, k[i], 2);
+    t[0] = (word_tag){ 34735, 3, GTY_COUNT(k), keys, (int)sizeof keys };
+    t[1] = (word_tag)TEXT_TAG(34737, ASCII);
+    r = with_tags(1, 1, t, 2);
+    if (r) {
+        double lon = 0, lat = 0;
+
+        CHECK(strcmp(said(r, "AREA_OR_POINT"), "Point") == 0);
+        CHECK(strcmp(said(r, "GTCitationGeoKey"), "A grid") == 0);
+        CHECK(strncmp(said(r, "PCSCitationGeoKey"), "ESRI PE", 7) == 0);
+        CHECK(strcmp(said(r, "VerticalCSTypeGeoKey"), "EPSG:5703") == 0);
+        CHECK(strcmp(said(r, "VerticalUnitsGeoKey"),
+                     "EPSG:9003, US survey feet") == 0);
+        CHECK(unit_is(r, 0, NULL));             /* heights, not the samples */
+        CHECK(r->has_proj);
+        gty_proj_to_lonlat(&r->proj, 500000, 0, &lon, &lat);
+        CHECK_NEAR(lon, -116.0, 1e-9);
+        CHECK(r->crs[0] != 0);
+        gty_raster_close(r);
+    }
+
+    /* A citation past the end of the text it indexes is not read. */
+    le_put(keys + 2 * 15, 60000, 2);
+    le_put(keys + 2 * 14, 60000, 2);
+    r = with_tags(1, 1, t, 2);
+    if (r) {
+        CHECK(!said(r, "GTCitationGeoKey")[0]);
+        CHECK(said(r, "PCSCitationGeoKey")[0]);
+        gty_raster_close(r);
+    }
+}
+
 void gty_tests_tiff(void)
 {
+    test_geotiff_words();
+    test_geotiff_citations();
     test_open_failures();
     gty_test_group("tiff container");
     test_tiff_shapes();

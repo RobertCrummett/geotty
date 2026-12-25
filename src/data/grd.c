@@ -1,11 +1,13 @@
 #include "data/grd.h"
 
+#include <ctype.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "data/flat.h"
 #include "geo/proj.h"
 #include "platform/platform.h"
 #include "util/inflate.h"
@@ -75,6 +77,8 @@ static float rdf32(const uint8_t *p)
     return f;
 }
 
+static int finite_num(double v) { return v == v && v > -HUGE_VAL && v < HUGE_VAL; }
+
 /* ------------------------------------------------------------- the header */
 
 /* The 512-byte header, as far as this reader uses it:
@@ -92,8 +96,7 @@ static float rdf32(const uint8_t *p)
  *   60   double  ZBASE  the value a stored zero means
  *   68   double  ZMULT  what a stored one is worth
  *
- * The rest is a label, a map file name, and space Geosoft may put a
- * projection in; every file seen leaves that space zero. */
+ * The rest says what the grid is rather than where: see head_words. */
 typedef struct {
     int     esize, sf, compressed, kx;
     int64_t ne, nv;
@@ -123,38 +126,13 @@ typedef struct {
  * started.  It can lose a name; it cannot invent one.
  *
  * Fills `out` and returns 1, or returns 0 having touched nothing. */
-static int gi_crs(const char *path, char *out, size_t outsz)
+static int gi_crs(const uint8_t *buf, size_t n, char *out, size_t outsz)
 {
-    /* The whole file, and small: a grid's .gi is tens of kilobytes.  The cap
-       is what stops a file that is not one from being read into memory
-       because it happened to be named like it. */
-    enum { GI_MAX = 1 << 20 };
     static const char TAG[4] = { ' ', 'J', 'P', 'I' };
-
-    char     gipath[1024];
-    gty_file *f;
-    int64_t  size;
-    uint8_t *buf;
-    size_t   i, n;
-    int      ok = 0;
-
-    if (snprintf(gipath, sizeof gipath, "%s.gi", path) >= (int)sizeof gipath)
-        return 0;
-    f = gty_file_open_read(gipath);
-    if (!f) return 0;
-    size = gty_file_size(f);
-    if (size < 16 || size > GI_MAX) { gty_file_close(f); return 0; }
-    n = (size_t)size;
-    buf = gty_xmalloc(n);
-    if (gty_file_pread(f, buf, n, 0) != 0) {
-        gty_file_close(f);
-        free(buf);
-        return 0;
-    }
-    gty_file_close(f);
+    size_t i;
 
     /* The name follows the tag and a four-byte count. */
-    for (i = 0; i + 8 < n && !ok; i++) {
+    for (i = 0; i + 8 < n; i++) {
         size_t j, len;
 
         if (memcmp(buf + i, TAG, sizeof TAG) != 0) continue;
@@ -170,10 +148,118 @@ static int gi_crs(const char *path, char *out, size_t outsz)
         if (len == 0) continue;
         memcpy(out, buf + i + 8, len);
         out[len] = 0;
-        ok = 1;
+        return 1;
     }
-    free(buf);
-    return ok;
+    return 0;
+}
+
+/* A grid whose .xml was left behind has a name and no numbers, and the name
+   is enough where it is one of EPSG's: "WGS 84 / UTM zone 11N", or a datum
+   alone, which is degrees.  The name stays as the file has it. */
+static void code_from_name(gty_raster *r)
+{
+    const char *cut = strstr(r->crs, " / UTM zone ");
+    size_t      n = cut ? (size_t)(cut - r->crs) : strlen(r->crs);
+    int         zone = 0, code;
+    char        ns = 0, more = 0;
+
+    if (cut && (sscanf(cut, " / UTM zone %2d%c%c", &zone, &ns, &more) != 2 ||
+                zone < 1 || (ns != 'N' && ns != 'S'))) return;
+    code = gty_flat_epsg(ns == 'S' ? -zone : zone, r->crs, n);
+    r->has_proj = code && gty_proj_from_epsg(&r->proj, code) == 0;
+}
+
+/* The .gi itself, or NULL. */
+static uint8_t *gi_load(const char *path, size_t *np)
+{
+    /* The whole file, and small: a grid's .gi is tens of kilobytes.  The cap
+       is what stops a file that is not one from being read into memory
+       because it happened to be named like it. */
+    enum { GI_MAX = 1 << 20 };
+    char     gipath[1024];
+    gty_file *f;
+    int64_t  size;
+    uint8_t *buf;
+
+    if (snprintf(gipath, sizeof gipath, "%s.gi", path) >= (int)sizeof gipath)
+        return NULL;
+    f = gty_file_open_read(gipath);
+    if (!f) return NULL;
+    size = gty_file_size(f);
+    if (size < 16 || size > GI_MAX) { gty_file_close(f); return NULL; }
+    buf = gty_xmalloc((size_t)size);
+    if (gty_file_pread(f, buf, (size_t)size, 0) != 0) {
+        free(buf);
+        buf = NULL;
+    }
+    gty_file_close(f);
+    *np = (size_t)size;
+    return buf;
+}
+
+/* The registry in it: "REG " and "VV  " sixteen bytes apart, then records of
+ * 256 bytes, each a key and a value with a NUL after both.  The compound
+ * document cuts a stream into sectors of 64 bytes or more and puts others
+ * between them, so a record is looked for at every 64 bytes from the first
+ * and not only every 256; what is there has to be a name in capitals.  A
+ * record's own padding is zeros, which are not one.
+ *
+ * Where the grid lies is left out, being on the screen already. */
+static void gi_registry(const uint8_t *buf, size_t n, gty_meta **m)
+{
+    static const char REG[] = "REG ", VV[] = "VV  ";
+    size_t i, k;
+
+    for (i = 0; i + 32 < n; i++)
+        if (memcmp(buf + i, REG, 4) == 0 && memcmp(buf + i + 16, VV, 4) == 0)
+            break;
+    for (i += 32; i < n; i += 64) {
+        const char *key = (const char *)buf + i;
+        size_t      room = GTY_MIN(n - i, (size_t)256), v;
+
+        for (k = 0; k < room && (isupper(buf[i + k]) || isdigit(buf[i + k]) ||
+                                 buf[i + k] == '_'); k++) {}
+        if (k < 3 || k >= room || buf[i + k] || isdigit(buf[i]) ||
+            strncmp(key, "LOC_", 4) == 0) continue;
+        for (v = ++k; v < room && buf[i + v] >= 0x20; v++) {}
+        if (v < room && !buf[i + v]) gty_meta_addn(m, key, key + k, v - k);
+    }
+}
+
+/* What the header says after its numbers: a label, the name of a map, codes
+ * for a projection and three units, and the statistics.  From Geosoft's
+ * description of the format; the statistics agree with the registry of the
+ * grids that have both, and no label or code has been seen filled in, so the
+ * codes are given as they stand. */
+static void head_words(const uint8_t *p, gty_meta **m)
+{
+    static const struct { int at; const char *name; } I[] = {
+        { 140, "PROJ" }, { 144, "UNITX" }, { 148, "UNITY" }, { 152, "UNITZ" }
+    }, F[] = {
+        { 160, "ZMIN" }, { 164, "ZMAX" }, { 168, "ZMED" }, { 172, "ZMEAN" }
+    };
+    double v = rdf64(p + 176);
+    int    i, n = rds32(p + 156);
+
+    gty_meta_addn(m, "LABEL", (const char *)p + 76, 48);
+    gty_meta_addn(m, "MAPNO", (const char *)p + 124, 16);
+    for (i = 0; i < GTY_COUNT(I); i++)
+        if (rds32(p + I[i].at) > 0)
+            gty_meta_addf(m, I[i].name, "%d", rds32(p + I[i].at));
+    /* A writer that has not looked says there are none, or minus one, and
+       zero or the dummy for the rest. */
+    if (n <= 0) return;
+    /* The .gi has the same figures to twice the digits. */
+    for (i = 0; i < gty_meta_count(*m); i++)
+        if (strcmp(gty_meta_key(*m, i), "ZMIN") == 0) return;
+    gty_meta_addf(m, "NVPTS", "%d", n);
+    for (i = 0; i < GTY_COUNT(F); i++) {
+        double x = rdf32(p + F[i].at);
+
+        if (finite_num(x) && x > DUMMY_F32 && !(x == 0.0 && F[i].at == 168))
+            gty_meta_addf(m, F[i].name, "%.9g", x);
+    }
+    if (finite_num(v) && v > 0.0) gty_meta_addf(m, "ZVAR", "%.9g", v);
 }
 
 /* And the parameters, out of the .xml beside the grid.
@@ -242,8 +328,6 @@ static int xml_proj(const char *path, gty_proj *p)
     free(buf);
     return ok;
 }
-
-static int finite_num(double v) { return v == v && v > -HUGE_VAL && v < HUGE_VAL; }
 
 /* Reads the header and says whether every field in it is possible.  This is
    the whole of the format detection, so it is deliberately unforgiving: a
@@ -600,7 +684,17 @@ gty_raster *gty_grd_open(const char *path, char *err, int errsz)
        companion names a system or the grid is unreferenced, and an
        unreferenced grid still pans, zooms and reads values. */
     r->crs[0] = 0;
-    gi_crs(path, r->crs, sizeof r->crs);
+    {
+        size_t   gn = 0;
+        uint8_t *gi = gi_load(path, &gn);
+
+        if (gi) {
+            gi_crs(gi, gn, r->crs, sizeof r->crs);
+            gi_registry(gi, gn, &r->meta);
+            free(gi);
+        }
+    }
+    head_words(head, &r->meta);
     {
         char name[1024];
 
@@ -616,6 +710,8 @@ gty_raster *gty_grd_open(const char *path, char *err, int errsz)
         r->has_proj = 1;
         if (!r->crs[0])
             snprintf(r->crs, sizeof r->crs, "%s", r->proj.name);
+    } else {
+        code_from_name(r);
     }
 
     /* The whole path as well as the basename: the name is for the status

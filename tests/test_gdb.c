@@ -19,6 +19,7 @@
 #include <string.h>
 
 #include "data/gdb.h"
+#include "data/meta.h"
 #include "data/raster.h"
 #include "platform/platform.h"   /* gty_file_remove: gcc caught this, MSVC did not */
 #include "test.h"
@@ -507,7 +508,6 @@ static void test_three_ways(void)
             }
         }
         gty_raster_close(r);
-        free(r);
     }
     remove(TMPGDB);
 }
@@ -548,7 +548,6 @@ static void test_coordinate_system(void)
     }
 
     gty_raster_close(r);
-    free(r);
     remove(TMPGDB);
 }
 
@@ -599,7 +598,6 @@ static void test_the_log_counts_bands_from_one(void)
     }
     CHECK(gty_raster_select_band(r, 1) == 0);
     gty_raster_close(r);
-    free(r);
     gty_log_close();
 
     {
@@ -666,7 +664,6 @@ static void test_bands(void)
     CHECK_NEAR((double)cell(r, 3, 0), 3.0, 1e-6);
 
     gty_raster_close(r);
-    free(r);
     remove(TMPGDB);
 }
 
@@ -721,7 +718,6 @@ static void test_dummies(void)
         CHECK_NEAR(hi, 50.0, 1e-6);
     }
     gty_raster_close(r);
-    free(r);
     remove(TMPGDB);
 }
 
@@ -761,7 +757,7 @@ static void test_refusals(void)
        somebody back to the file with nothing to look for. */
     CHECK(strstr(err, "ramp") != NULL);
     CHECK(strstr(err, "noise") != NULL);
-    if (r) { gty_raster_close(r); free(r); }
+    gty_raster_close(r);
 
     /* Position channels and nothing else. */
     memset(&b, 0, sizeof b);
@@ -784,7 +780,7 @@ static void test_refusals(void)
     CHECK(r == NULL);
     CHECK(strstr(err, "X") != NULL && strstr(err, "Y") != NULL);
     CHECK(strstr(err, "flight path") != NULL);
-    if (r) { gty_raster_close(r); free(r); }
+    gty_raster_close(r);
 
     /* Something that starts like a database and is not one.  The message is
        compared rather than merely required to exist: with the length check
@@ -808,7 +804,7 @@ static void test_refusals(void)
     r = gty_raster_open(TMPGDB, err, (int)sizeof err);
     CHECK(r == NULL);
     CHECK(strstr(err, "too short") != NULL);
-    if (r) { gty_raster_close(r); free(r); }
+    gty_raster_close(r);
 
     /* A file long enough to read but not a database.  gty_raster_open picks a
        reader by the magic, so the only way to the magic check inside this one
@@ -1020,8 +1016,158 @@ static void test_speed(void)
     }
 }
 
+/* What the file said about itself, by key, or "" for nothing. */
+static const char *said(const gty_raster *r, const char *key)
+{
+    int i;
+
+    for (i = 0; i < gty_meta_count(r->meta); i++)
+        if (strcmp(gty_meta_key(r->meta, i), key) == 0)
+            return gty_meta_value(r->meta, i);
+    return "";
+}
+
+static int unit_is(const gty_raster *r, int band, const char *want)
+{
+    const char *u = gty_meta_unit_of(r->meta, band);
+
+    return want ? u && strcmp(u, want) == 0 : u == NULL;
+}
+
+/* A registry with an owner: its page, and the symbol that says whose it is.
+   Symbols are numbered blobs first and channels after, in one table. */
+enum { BLOBS = 4 };
+
+static void write_owned(blob *b, int slot, const char *owner,
+                        const char *const (*kv)[2], int n)
+{
+    size_t at = OFF_DATA + (size_t)(10 + slot * 2) * PAGE;
+    int    i;
+
+    put_name(b, OFF_CHANS - (size_t)(BLOBS - slot) * 128, owner);
+    put(b, at, "\xcc\xcc\x00\xff", 4);
+    put_i32(b, at + 12, 8 * CHANS_MAX + slot);
+    put(b, at + 96, "REG ", 4);
+    put(b, at + 112, "VV  ", 4);
+    put_i32(b, at + 120, -256);
+    put_i32(b, at + 124, n);
+    for (i = 0; i < n; i++) {
+        size_t k = at + 128 + (size_t)i * 256, len = strlen(kv[i][0]) + 1;
+
+        put(b, k, kv[i][0], len);
+        put(b, k + len, kv[i][1], strlen(kv[i][1]) + 1);
+        put_i32(b, k + 252, 0);
+    }
+}
+
+static gty_raster *open_built(blob *b)
+{
+    char        err[256] = { 0 };
+    gty_raster *r;
+
+    save(b, TMPGDB);
+    free(b->d);
+    r = gty_raster_open(TMPGDB, err, (int)sizeof err);
+    if (!r) { printf("  %s\n", err); CHECK(0); }
+    return r;
+}
+
+/* Units, labels and formulas belong to a channel, and which one is worked out
+   through two tables.  Everything here is about landing on the right one. */
+static void test_what_it_says(void)
+{
+    static const char *const MAG[][2] = {
+        { "LABEL", "Total field" }, { "UNITS", "nT" },
+        { "FORMULA", "raw - base" }
+    };
+    static const char *const XCH[][2] = { { "UNITS", "m" } };
+    static const char *const LOST[][2] = { { "UNITS", "cps" } };
+    static const char *const DB[][2] = { { "OWNER", "a survey" } };
+    blob        b;
+    gty_raster *r;
+
+    gty_test_group("what a database says about its channels and lines");
+    build(&b, 0, 0);
+    put_i32(&b, 76, BLOBS);
+    write_owned(&b, 0, "__6", MAG, 3);          /* 4 + 2: mag               */
+    write_owned(&b, 1, "__4", XCH, 1);          /* X, which is not a band   */
+    write_owned(&b, 2, "__99", LOST, 1);        /* no such channel          */
+    write_owned(&b, 3, "__dbreg", DB, 1);
+    write_channel(&b, 3, "clock", 5);
+    put_i16(&b, OFF_CHANS + 3 * 128 + 84, 2);
+    write_channel(&b, 4, "day", -11);
+    put_f64(&b, OFF_LINES + 84, 2022.0 + 256.0 / 365.0);
+    put_i32(&b, OFF_LINES + 96, 0);
+    put_i32(&b, OFF_LINES + 100, 7);
+    put_f64(&b, OFF_LINES + 128 + 84, 2024.0 + 60.0 / 366.0);
+    put_i32(&b, OFF_LINES + 128 + 96, 2);
+    put_i32(&b, OFF_LINES + 128 + 100, 12);
+    r = open_built(&b);
+    if (r) {
+        CHECK(strcmp(gty_raster_band_name(r, 0), "mag") == 0);
+        CHECK(unit_is(r, 0, "nT"));
+        CHECK(unit_is(r, 1, NULL));
+        CHECK(strcmp(said(r, "mag/LABEL"), "Total field") == 0);
+        CHECK(strcmp(said(r, "mag/FORMULA"), "raw - base") == 0);
+        CHECK(strcmp(said(r, "X/UNITS"), "m") == 0);
+        CHECK(strcmp(said(r, "OWNER"), "a survey") == 0);
+        CHECK(strcmp(said(r, "clock/format"), "time") == 0);
+        CHECK(strstr(said(r, "day/type"), "text, 10 wide") != NULL);
+        CHECK(strcmp(said(r, "lines"),
+                     "2, L10 to L20, 1 of them tie lines") == 0);
+        /* The day after the 256th, and the 61st of a leap year. */
+        CHECK(strcmp(said(r, "flown"), "2022-09-14 to 2024-03-01") == 0);
+        CHECK(strcmp(said(r, "flights"), "7 to 12") == 0);
+        gty_raster_close(r);
+    }
+
+    /* A count nobody could have written is not believed. */
+    build(&b, 0, 0);
+    put_i32(&b, 76, BLOBS);
+    write_owned(&b, 0, "__6", MAG, 3);
+    put_i32(&b, OFF_DATA + 10 * PAGE + 124, 0x7fffffff);
+    r = open_built(&b);
+    if (r) {
+        CHECK(!said(r, "mag/LABEL")[0]);
+        CHECK(!said(r, "flown")[0]);            /* and no date was given */
+        gty_raster_close(r);
+    }
+}
+
+/* A unit that is not the meter: the system keeps its name and is not used.
+   And the columns that hold position, when only the display pair names them. */
+static void test_feet_and_position(void)
+{
+    blob        b;
+    gty_raster *r;
+
+    gty_test_group("positions in feet, and which columns they are");
+    build(&b, 0, 1);
+    write_reg(&b, 4, "_PJ_UNITS", "ft,0.3048");
+    r = open_built(&b);
+    if (r) {
+        CHECK(!r->has_proj);
+        CHECK(strcmp(r->crs, "WGS 84 / UTM zone 55S") == 0);
+        gty_raster_close(r);
+    }
+
+    build(&b, 0, 0);
+    write_channel(&b, 0, "P1", 5);
+    write_channel(&b, 1, "P2", 5);
+    write_reg(&b, 0, "DB_CHAN_X", "P1");
+    write_reg(&b, 1, "DB_CHAN_Y", "P2");
+    r = open_built(&b);
+    if (r) {
+        CHECK(r->nbands == 1);
+        CHECK_NEAR(r->gt.a[0], ORIGIN_X, 2.0 * STEP);
+        gty_raster_close(r);
+    }
+}
+
 void gty_tests_gdb(void)
 {
+    test_what_it_says();
+    test_feet_and_position();
     test_speed();
     test_three_ways();
     test_a_block_that_will_not_decode();

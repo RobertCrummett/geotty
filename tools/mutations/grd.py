@@ -1,4 +1,5 @@
 SOURCE = 'src/data/grd.c'
+SUITE = 'grd'
 MUTATIONS = [
     ('rows not flipped',
      'int64_t        frow = r->height - 1 - (y0 + y);',
@@ -28,4 +29,19 @@ MUTATIONS = [
     ('scaled samples read as though they were not',
      'if (g.zbase != 0.0 || g.zmult != 1.0) {',
      'if (0) {'),
+    ('a sector that is not ours ending the registry',
+     '    for (i += 32; i < n; i += 64) {',
+     '    for (i += 32; i < n; i += 256) {'),
+    ('the geometry said twice',
+     """            strncmp(key, "LOC_", 4) == 0) continue;""",
+     """            0 != 0) continue;"""),
+    ('the dummy given as a statistic',
+     'if (finite_num(x) && x > DUMMY_F32 && ',
+     'if (finite_num(x) && '),
+    ('the header repeating the registry to fewer digits',
+     'if (strcmp(gty_meta_key(*m, i), "ZMIN") == 0) return;',
+     'if (strcmp(gty_meta_key(*m, i), "ZMIN?") == 0) return;'),
+    ('a name EPSG numbers not used to place the grid',
+     'r->has_proj = code && gty_proj_from_epsg(&r->proj, code) == 0;',
+     'r->has_proj = code < 0;'),
 ]

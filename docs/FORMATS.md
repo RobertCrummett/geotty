@@ -277,13 +277,38 @@ gigabytes, and the pixels belong to the tile cache.
 | `GeoKeyDirectory` | 34735 | CRS |
 | `GeoDoubleParams` | 34736 | CRS |
 | `GeoAsciiParams` | 34737 | CRS |
-| `GDAL_METADATA` | 42112 | a band's scale and offset, and nothing else in it |
+| `GDAL_METADATA` | 42112 | a band's scale, offset, unit and name; the rest is shown |
 | `GDAL_NODATA` | 42113 | nodata value |
 | `LercParameters` | 50674 | which LERC, and what it was compressed with again |
 
-`PhotometricInterpretation` (262) is recognized by the container and never
-consulted by the raster builder. This is a scalar viewer: what a band *means*
-is the colormap's business and the user's, not the file's.
+`PhotometricInterpretation` (262) moves no sample outside a JPEG. It names
+bands: red, green and blue; the four inks; with `ExtraSamples` (338), alpha. A
+name written in tag 42112 is preferred. A palette is reported and not used.
+
+### In its own words
+
+What describes a file rather than its samples is listed by `:info` and
+`geotty --print meta`:
+
+- `DocumentName`, `ImageDescription`, `Make`, `Model`, `PageName`, `Software`,
+  `DateTime`, `Artist`, `HostComputer`, `Copyright`, under those names. One
+  that holds XML is taken apart, and so are XMP (700) and `GEO_METADATA`
+  (50909).
+- An orientation other than upright, with the note that the raster is drawn as
+  stored; the resolution, unless it is the one-per-nothing writers put when
+  they have none; the sample limits (280, 281, 340, 341).
+- `AREA_OR_POINT`, the four citation GeoKeys, and the vertical system, datum
+  and unit.
+- Every item of tag 42112. One about a band is filed under its name:
+  `Red/STATISTICS_MEAN`, or `band 2/STATISTICS_MEAN` where it has none. GDAL
+  writes its values escaped twice, and they are decoded twice.
+- Ground control points and an RPC camera model, neither of which is applied.
+
+The unit of the heights is *not* taken for the unit of the samples. GDAL does
+take it, and so reports a class raster and the bands of an orthophoto in
+meters when their system happens to be a compound one.
+
+EXIF and ICC profiles are not looked at.
 
 ### Sample model
 
@@ -478,7 +503,7 @@ HDF is the same. GDAL records what a count means in tag 42112, as
     <Item name="SCALE" sample="0" role="scale">0.0001</Item>
     <Item name="OFFSET" sample="0" role="offset">-0.1</Item>
 
-and geotty applies it, band by band, so the readout, the range and the color
+and geotty applies it, band by band (up to the sixty-four a file may have), so the readout, the range and the color
 scale are in the file's own units. `I` says that it has. The `role` is what
 is matched; a scale of zero, or one that is not a number, is ignored.
 
@@ -615,9 +640,14 @@ a line without an `=` is a `Begin`/`End` or nothing — which is what lets the
 vertex lists inside a `RegionInfo` block be bare numbers without the parser
 having to know that `RegionInfo` exists.
 
-Bounded rather than trusted: 512 entries, keys of 96 bytes, values of 160,
-eight levels of nesting, and a megabyte of header in total. A `.ers` larger
-than that is not a header, and the refusal says so.
+A quoted value may run over several lines, as a description does, and so may a
+list in braces. The closing mark has to end its line; otherwise a quote that
+was never closed would take the next key's opening one for its own and swallow
+the keys between.
+
+Bounded rather than trusted: 512 entries, keys of 96 bytes, eight levels of
+nesting, and a megabyte of header in total. A `.ers` larger than that is not a
+header, and the refusal says so.
 
 ### Fields that are read
 
@@ -636,6 +666,11 @@ than that is not a header, and the refusal says so.
 | `RasterInfo.RegistrationCellX`, `...Y` | which cell that origin is on |
 | `RasterInfo.BandId.Value` | the name of each band, in order |
 | `CoordinateSpace.Projection`, `.Datum`, `.CoordinateType` | the coordinate system |
+
+Every other key is listed by `:info` as the header has it. A band's are filed
+under its name, `Thorium/Width`, except its `Units`, which become the unit of
+the readout. The one thing left out is a region's outline, which is a list of
+cells.
 
 ### Cell types
 
@@ -703,8 +738,8 @@ size is not a position, and putting the raster at the origin of a projected
 system would draw an Australian survey in the Gulf of Guinea and print
 coordinates for it.
 
-Rotation is not applied. `CoordinateSpace.Rotation` lands in the header table
-like every other key and nothing reads it, so a rotated ERS is drawn north-up.
+Rotation is not applied. A `CoordinateSpace.Rotation` that is not zero is
+reported by `:info` with those words, and the ERS is drawn north-up.
 Applying it would mean picking a sign convention with no reference file to
 check it against, and a wrong one tilts a survey silently — worse than not
 turning it at all. This is the one thing here that is known to be missing
@@ -1174,8 +1209,9 @@ nodata.
 All three store the southernmost row first, and give the limits of the outer
 *nodes*, which are pixel centers. A node is blank at or above 1.70141e38 — at
 or above, not equal — except that version 2 of the `DSRB` layout made it an
-equality with the value it records. Fault sections are stepped over. `DSAA` is
-text and has the ASCII grid's bounds.
+equality with the value it records. `DSAA` is text and has the ASCII grid's
+bounds. `:info` gives the limits of z the file states and, for version 7, a
+rotation and a count of fault traces, neither of which is drawn.
 
 ### The `.prj`
 
