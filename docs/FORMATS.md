@@ -1,8 +1,8 @@
 # What geotty reads
 
-Seven kinds of file open today. Five are grids: geotty's own `.gty`
+Eight kinds of file open today. Six are grids: geotty's own `.gty`
 container; TIFF — classic or BigTIFF, plain or GeoTIFF; the ER Mapper `.ers`
-pair; and Geosoft's two, the `.gdb` databases and the `.grd` grids. Two are
+pair; Geosoft's two, the `.gdb` databases and the `.grd` grids; and NetCDF. Two are
 not grids at all: ESRI shapefiles and delimited text, which hold the readings
 a grid was made from — flight lines, gravity stations, soil samples — and are
 drawn where they were taken rather than interpolated onto a raster first.
@@ -35,6 +35,7 @@ the wrong extension should still open.
 |----------------------------------------|-----------------------------|
 | `GEOTTYRS`                             | `.gty` (`src/data/native.c`) |
 | `II` or `MM`                           | TIFF (`src/data/geotiff.c`) |
+| `CDF` and a version byte               | NetCDF classic (`src/data/netcdf.c`) |
 | `!CBD`                                 | GDB (`src/data/gdb.c`)      |
 | a whole header that is possible        | GRD (`src/data/grd.c`)      |
 | `DatasetHeader` in the first kilobyte  | ERS (`src/data/ers.c`)      |
@@ -69,7 +70,7 @@ held.
 
 A refusal that says only "unsupported format" tells you nothing you did not
 already know, so the first bytes are matched against a table of signatures
-and the message says what the file appears to be. Twenty-seven signatures,
+and the message says what the file appears to be. Twenty-five signatures,
 in `looks_like()` in `src/data/raster.c`:
 
 | Appears to be | Signature | Advice |
@@ -78,7 +79,6 @@ in `looks_like()` in `src/data/raster.c`:
 | a JPEG | `FF D8 FF` | convert |
 | a GIF | `GIF8` | convert |
 | HDF5 | `89 48 44 46 0D 0A 1A 0A` | convert |
-| NetCDF | `CDF\x01`, `CDF\x02` | convert |
 | GRIB | `GRIB` | convert |
 | FITS | `SIMPLE` | convert |
 | a Surfer ASCII grid | `DSAA` | convert |
@@ -843,6 +843,77 @@ station half the window away, confidently.
   let most of them be skipped when zoomed in; whether that is worth having
   has not been measured.
 - Z and M values are not read, and neither is any string field of a `.dbf`.
+
+## NetCDF
+
+NetCDF classic is read from its published specification in all three
+versions: CDF-1, the 64-bit offsets of CDF-2 and the 64-bit counts of CDF-5.
+What the arrays in it mean is decided by the CF conventions, by COARDS before
+them, and by GMT's own rules for the grids it writes (`src/data/cf.c`).
+
+**Which variables are shown.** Every numeric variable with two dimensions or
+more, except those that describe others: anything named by a `bounds`,
+`climatology` or `coordinates` attribute. One raster has one size, so the
+variables shown are the ones that share a pair of dimensions — the pair best
+known to be a map, and the largest of those. `:info` counts what is left over
+(`; 2 more on other dimensions`); `gdal_translate NETCDF:"in.nc":name out.tif`
+is the way to one of them.
+
+**Bands.** Each variable is a band, and each index of its remaining dimensions
+is a further one, named by the position along that dimension: `t2m time=6`,
+`t level=500`. The number is the one the file holds, so a time counts whatever
+its `units` count. A dimension with no positions is given by index from zero,
+in brackets: `flux band[2]`. The limit is 9,999 bands; past it every variable
+gets the same share and `:info` says `the first 4999 of each variable's bands`.
+
+**Where it is.** The dimensions are matched to x and y by `axis`, `units`,
+`standard_name` or name, and failing all four are taken to be the last two. They may
+be in any order. A coordinate variable gives the centers of the cells, in both
+of GMT's registrations; the picture's edge is half a cell further out, as GDAL
+has it. Rows are turned so that north is up whichever way the latitudes run.
+Positions have to be evenly spaced to within a twentieth of a cell, which
+admits a Gaussian grid and refuses a stretched one. Uneven positions, and
+positions given sample by sample in two-dimensional arrays, leave the grid
+drawn but not placed, and the `stored as` line says why. With no
+positions at all the first row is at the bottom, which is where GDAL and
+ncview put it.
+
+**The coordinate system.** Degrees are believed only when the units say
+`degrees_east` and `degrees_north`, or say `degrees` of a `standard_name` that is a
+longitude and a latitude. With no `grid_mapping` such a file is reported as
+`degrees, datum not stated`. A `grid_mapping` variable is read for its
+`crs_wkt`, `spatial_ref` or `epsg_code`, and otherwise for the CF parameters
+of transverse Mercator, Lambert conformal, Albers, Lambert azimuthal and
+cylindrical equal area, Mercator, stereographic, polar stereographic and
+sinusoidal. Any other method, or one that gives no ellipsoid, is
+named and not placed. Coordinates in kilometers or feet are honored.
+
+**What a number means.** `_FillValue` and `missing_value` are compared with
+the stored number, then `scale_factor` and `add_offset` applied, in that order.
+`_Unsigned` is honored. A file that declares no fill value has the library's
+default one, except for bytes. `valid_range` is not applied.
+
+**GMT's old grids**, one dimension called `xysize` and a handful of two-number
+variables, are recognized and read, `node_offset` included: it decides there
+whether `x_range` runs between nodes or edges. `gmt grdconvert` still writes
+them as `=cf`.
+
+**Refused**: a file with no variable of two dimensions — `ogr2ogr -f CSV`
+turns a list of points into a table geotty reads — and one whose best variable
+is cut short.
+
+**Checked** against files written by the NetCDF library 4.8.1 and by GMT 6 and
+read back by GDAL 3.10: a 517 by 300 grid at three times, a packed variable
+and a three-band projected one agreed on every sample, on which were missing,
+and on the geotransform to 5e-14. Four GMT grids, two of them one-dimensional
+and one packed, agreed with `gmt grd2xyz` exactly in value and position. CDF-5
+was compared with the same data in CDF-1, since that GDAL does not open it.
+Every prefix of a file, and every byte of one set to two other values, is run
+by the suite. Rotated-pole and geostationary grids open and are named, and no
+real one has been tried.
+
+There is no pyramid in the format, so a zoomed-out view of a large grid reads
+all of it.
 
 ## What is not read
 

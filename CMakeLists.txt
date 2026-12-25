@@ -65,6 +65,8 @@ add_library(gty_core STATIC
     src/data/grd.c
     src/data/geotiff.c
     src/data/native.c
+    src/data/cf.c
+    src/data/netcdf.c
     src/data/tiff.c
     src/data/tilecache.c
     src/render/cet.c
@@ -163,6 +165,7 @@ add_executable(tests
     tests/test_tiff.c
     tests/test_ers.c
     tests/test_grd.c
+    tests/test_netcdf.c
     tests/test_vector.c
     tests/test_stress.c
 )

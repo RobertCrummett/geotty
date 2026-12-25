@@ -97,7 +97,7 @@ struct gty_raster {
     /* How the file stores what it stores, in the reader's own words: block
        geometry, compression, container.  Shown by :info, because the answer
        to "why is this slow" is usually in here. */
-    char            detail[96];
+    char            detail[192];
 
     /* A dataset may hold several bands -- a radiometric survey is usually
        potassium, uranium, thorium and total count together -- but the viewer

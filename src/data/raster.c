@@ -10,6 +10,7 @@
 #include "data/grd.h"
 #include "data/geotiff.h"
 #include "data/native.h"
+#include "data/netcdf.h"
 #include "data/shp.h"
 #include "data/xyz.h"
 #include "platform/platform.h"
@@ -231,8 +232,6 @@ static const char *looks_like(const uint8_t *m, int *advice)
         { "\x28\xb5\x2f\xfd",   4, "zstd-compressed",          ADV_UNPACK },
         { "7z\xbc\xaf",         4, "a 7-zip archive",          ADV_UNPACK },
         { "\x89HDF\r\n\x1a\n",  8, "HDF5",                     ADV_GDAL },
-        { "CDF\x01",            4, "NetCDF",                   ADV_GDAL },
-        { "CDF\x02",            4, "NetCDF",                   ADV_GDAL },
         { "GRIB",               4, "GRIB",                     ADV_GDAL },
         { "SIMPLE",             6, "FITS",                     ADV_GDAL },
         { "DSAA",               4, "a Surfer ASCII grid",      ADV_GDAL },
@@ -391,6 +390,10 @@ gty_raster *gty_raster_open(const char *path, char *err, int errsz)
     if ((magic[0] == 'I' && magic[1] == 'I') ||
         (magic[0] == 'M' && magic[1] == 'M'))
         return gty_geotiff_open(path, err, errsz);
+    /* The byte after the three letters is the version, and a text file that
+       happens to start with them has a letter there. */
+    if (memcmp(magic, "CDF", 3) == 0 && magic[3] < 9)
+        return gty_netcdf_open(path, err, errsz);
     if (memcmp(magic, GTY_GDB_MAGIC, 4) == 0)
         return gty_gdb_open(path, err, errsz);
     if (gty_grd_looks_like(magic, n))

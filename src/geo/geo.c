@@ -84,6 +84,8 @@ int gty_crs_is_geographic(const char *crs)
     if (strcmp(crs, "EPSG:4283") == 0) return 1;   /* GDA94  */
     if (strcmp(crs, "EPSG:7844") == 0) return 1;   /* GDA2020 */
     if (strcmp(crs, "WGS84") == 0) return 1;
+    /* A NetCDF file whose axes are in degrees and that names no datum. */
+    if (strncmp(crs, "degrees", 7) == 0) return 1;
     return 0;
 }
 
