@@ -7,6 +7,7 @@
 #include "app/help.h"
 
 #include <stddef.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -92,7 +93,7 @@ static const gty_cmd_doc CMDS[] = {
    contour/contrast pair below follows -- the resolver offers a command only
    once the typed length reaches that command's own minimum, so :swa takes
    this and leaves :s and :sw meaning swipe. */
-{"swapxy", 3, "",           "x and y the other way round  (:h formats)",
+{"swapxy", 3, "",           "x and y the other way round  (:h csv)",
                             ":swapxy"},
 /* Five, not three: contrast got here first and owns con, cont and every
    shorter form of both.  The resolver only offers a command once the
@@ -283,6 +284,7 @@ static const gty_help_topic TOPICS[] = {
 "    :h keys       every key\n"
 "    :h commands   every command\n"
 "    :h options    every command-line option\n"
+"    :h words      a short answer to a format or a term: :h shapefile\n"
 "    :h shell      working with other programs\n"},
 
 {"tutor", 2, "A first lesson",
@@ -2410,355 +2412,61 @@ static const gty_help_topic TOPICS[] = {
 "See also  :h options  :h session  :h formats  :h limits\n"},
 
 {"formats", 1, "What it opens",
-"Every one of them told apart by what is inside the file rather than by\n"
-"what it is called.\n"
-"\n"
-"  Its own format\n"
-"\n"
-".gty is a dull container with a fixed header, a level table and tiled\n"
-"samples.  It exists so that the viewer could be finished before\n"
-"file-format complexity arrived.  mkraster makes them, including ones far\n"
-"larger than memory.\n"
-"\n"
-"  TIFF, BigTIFF and GeoTIFF\n"
-"\n"
-"Tiled or stripped, either byte order, integers of 1 to 64 bits and\n"
-"floating point of 16, 32 or 64, uncompressed or compressed with Deflate,\n"
-"LZW, PackBits, JPEG, ZSTD or LERC, and either predictor.  Nothing was\n"
-"linked in to do it.\n"
-"\n"
-"The overviews GDAL writes are the pyramid, whether they are inside the\n"
-"file or in a FILE.ovr beside it.  A .ovr that does not fit the image is\n"
-"left alone, and I says so.\n"
-"\n"
-"  ERS, the ER Mapper pair\n"
-"\n"
-"Which is how a great deal of radiometric data is delivered: a text\n"
-"header beside a headerless binary file.  All eight of its cell types,\n"
-"either byte order, any number of bands, band interleaved by line, and\n"
-"the channel names -- so `I` says the third band is thorium rather than\n"
-"that it is the third.\n"
-"\n"
-"The header is the half to open.  The samples live beside it under the\n"
-"same name without the .ers, and because only one of the two files has a\n"
-"name anybody recognizes, it is the other one that gets left behind by a\n"
-"copy.  Both mistakes are named rather than described:\n"
-"\n"
-"    geotty: survey.ers: this is only the header -- the samples live in a\n"
-"    separate file, and survey: no such file.  Copy survey alongside it\n"
-"\n"
-"    geotty: survey: this is the data half of an ER Mapper pair -- open\n"
-"    survey.ers instead, which says what these bytes are\n"
-"\n"
-"The same extension also names an ER Mapper *algorithm*, which is not a\n"
-"raster and is refused as itself rather than as a bad file.  There is\n"
-"nowhere in the format to put an overview, so a large ERS is worth\n"
-"converting -- see below.\n"
-"\n"
-"  GDB, a Geosoft Oasis montaj database\n"
-"\n"
-"Which is what a survey looks like before anybody grids it: flight lines\n"
-"down one axis and channels across the other, holding the readings as\n"
-"they were flown.  All three of its compression settings are read --\n"
-"None, Size and Speed -- along with every scalar channel type, string\n"
-"channels, and the coordinate system it spells out in its parameter\n"
-"registry.\n"
-"\n"
-"Nothing in one is on a grid, so opening it grids it: readings are binned\n"
-"into cells at the survey's own along-line sample spacing, cells holding\n"
-"more than one reading are averaged, and cells holding none take the\n"
-"mean of their neighbors within four cells, nearest ring first.  Past\n"
-"that they stay empty, because empty is what they are.  That is a quick\n"
-"look and a way to read values off the lines; it is not a gridding\n"
-"anybody should contour, and nothing here pretends otherwise.  `I` says\n"
-"what cell size was chosen.\n"
-"\n"
-"Which columns hold position comes from the file where its registry names\n"
-"them, and from their names where it does not: x, easting, longitude and\n"
-"the matching northings and latitudes.  Every other numeric channel\n"
-"becomes a band, named, so `I` says the band is mag rather than that it\n"
-"is the second, and `:band mag` picks it without counting.  Array\n"
-"channels -- a 256-window spectrum in one column -- are left out,\n"
-"because there is no single value in one to grid.\n"
-"\n"
-"`I` lists every channel, which is the answer to a database with two\n"
-"dozen of them: 22103_mag_a1.gdb opens on Line, its first five channels\n"
-"are navigation, and what anybody wants is final_mag, the twenty-\n"
-"fourth.  A name is matched exactly first and then as any unambiguous\n"
-"part of one, so `:band fin` reaches it, `:band base` means base and\n"
-"not filtered_base, and `:band mag` says it named six rather than\n"
-"choosing one of them.  Part rather than beginning because what tells\n"
-"two channels apart is usually in the middle: raw_mag against\n"
-"comp_mag.  :ds and :buffer take a name the same way.\n"
-"\n"
-"A database that cannot be drawn says which kind it is:\n"
-"\n"
-"    geotty: survey.gdb: no position channels -- it holds ramp, noise, and\n"
-"    none of those is named as x/y by the file or looks like a\n"
-"    coordinate.  A database has to say where its readings were taken\n"
-"    before they can be drawn\n"
-"\n"
-"    geotty: line.gdb: X and Y are the only numeric channels, so there is\n"
-"    nothing to draw but the flight path\n"
-"\n"
-"The format is undocumented and none of this came from Geosoft.  It was\n"
-"worked out by comparing files whose contents were known; docs/GDB.md\n"
-"says which parts are certain and which are inference.\n"
-"\n"
-"  GRD, a Geosoft binary grid\n"
-"\n"
-"Which is the same survey after somebody has gridded it: a fixed\n"
-"512-byte header, then the samples row by row from the south, either\n"
-"flat or in deflate blocks of whole rows.  It is what the national\n"
-"compilations are published as.\n"
-"\n"
-"Grids of 4-byte IEEE samples are read.  Any other form of the format\n"
-"-- scaled samples, columns for vectors, a turned grid -- says which\n"
-"one it is and is refused, because none of them has been checked\n"
-"against a file that uses it:\n"
-"\n"
-"    geotty: k.grd: samples are 2 bytes of type 1; only 4-byte IEEE\n"
-"    floats (ES 4, SF 2) have been checked against a real grid\n"
-"\n"
-"There is no magic number to recognize -- the first field is a size,\n"
-"so a compressed 4-byte grid begins 04 04 00 00 -- and no coordinate\n"
-"system in the header either.  That travels beside the file, and the .gi\n"
-"is the one read: its projection object holds the system's name, which\n"
-"is what :crs and :i report.\n"
-"\n"
-"A .xml often sits there too and is not read.  On a national compilation\n"
-"it commonly holds the whole projection spelled out -- the standard\n"
-"parallels, the central meridian, the ellipsoid -- which is exactly what\n"
-"the name in the .gi lacks and what placing a position in degrees needs.\n"
-"Reading it would mean parsing a projection out of somebody's metadata\n"
-"document, which is GDAL's job: gdal_translate -a_srs, or gdalsrsinfo on\n"
-"the .xml to find the code to stamp.  docs/GRD.md says what was checked\n"
-"and what was not.\n"
-"\n"
-"  NetCDF and HDF5\n"
-"\n"
-"NetCDF of every kind -- classic, 64-bit and NetCDF-4 -- and plain HDF5.\n"
-"Each variable that is a picture is a band, and so is each step of its\n"
-"time or level, by name: :band picks t2m time=3 the way it picks a\n"
-"channel.  Positions, packing, missing values and the coordinate system\n"
-"come from the CF attributes, and GMT's grids open as they are.\n"
-"\n"
-"A grid whose spacing is uneven, or whose positions are arrays, as a\n"
-"satellite swath's are, is drawn without coordinates, and I says why.\n"
-"\n"
-"  Plain arrays: ENVI, Esri, SRTM, Surfer\n"
-"\n"
-"ENVI with its .hdr, in any interleave.  Esri's .bil, .bip, .bsq and .flt\n"
-"with theirs, and the ASCII grid.  SRTM's .hgt, which is placed by its\n"
-"name and by nothing inside it.  Surfer's grids, text and binary.  Where\n"
-"there are two files, open either.\n"
-"\n"
-"  What a value is\n"
-"\n"
-"Samples are read as float32 whatever they are stored as, and the file's\n"
-"real type is carried alongside so the status line can say uint16 rather\n"
-"than pretending.  NaN always means no value.\n"
-"\n"
-"  A file cut short\n"
-"\n"
-"It is refused rather than opened.  Every reader works out where the data\n"
-"has to end, compares that with the file, and says how much never\n"
-"arrived:\n"
-"\n"
-"    geotty: survey.gty: truncated -- 4096x4096 float32 in 5 levels needs\n"
-"    85.3 MB and the file has 40.0 MB, so 45.3 MB never arrived\n"
-"\n"
-"This is worth refusing rather than working around.  The header and the\n"
-"directory live at the front of a file and survive being cut, so a\n"
-"truncated raster looks perfectly well formed; every read past the end\n"
-"then fails, and a failed read is drawn as nodata.  An interrupted\n"
-"download would show as a survey with a hole in it -- a claim about the\n"
-"ground made out of a fact about the file.  Copy it again.\n"
-"\n"
-"  Points and lines\n"
-"\n"
-"Not every survey is a grid, and the grid is not the measurement.  Flight\n"
-"lines, gravity stations and soil samples are drawn where they were taken,\n"
-"one mark per reading, through the same color ramp the grids use.  Nothing\n"
-"is interpolated: between two flight lines there is no reading, and the gap\n"
-"stays a gap.\n"
-"\n"
-"An ESRI shapefile opens by its .shp.  The .dbf beside it supplies the\n"
-"attributes and the .prj the coordinate system; both are optional.  Points,\n"
-"multipoints, polylines and polygons are read, including their Z and M\n"
-"variants.  Each numeric column of the .dbf is a band, so :band picks the\n"
-"channel and :info names it, exactly as for a multi-band grid.\n"
-"\n"
-"    geotty flight.shp             the lines, colored by the first field\n"
-"    geotty --cmd \"band 2\" flight.shp   colored by the second\n"
-"\n"
-"  GeoPackage\n"
-"\n"
-"Every layer with shapes in it.  survey.gpkg opens the first, and\n"
-"survey.gpkg:roads the one called roads, anywhere a file is named; I\n"
-"lists them.  What another program has written and not yet merged is read\n"
-"too, so a layer being edited in QGIS is current.\n"
-"\n"
-"  GeoJSON, KML, KMZ and GPX\n"
-"\n"
-"Every kind of point, line and polygon, with each number a feature\n"
-"carries as a band.  A polygon is drawn as its outline.\n"
-"\n"
-"  LAS and ASEG-GDF2\n"
-"\n"
-"LAS point clouds: elevation, intensity, class, return, time and color as\n"
-"bands.  Past two million points every Nth is taken, and I says which N.\n"
-"LAZ is compressed LAS and is refused with the command that unpacks it.\n"
-"\n"
-"ASEG-GDF2 is survey lines as a .dfn that describes a .dat; open either.\n"
-"\n"
-"  Delimited text -- CSV, XYZ, whatever it is called\n"
-"\n"
-"Comma, tab, semicolon, bar or whitespace, with a header or without one.\n"
-"Which columns hold the coordinates is worked out from the numbers, not\n"
-"from their names and not from their order, because in practice neither can\n"
-"be relied on -- the same survey arrives as X,Y or EASTING,NORTHING or E,N\n"
-"or nothing at all, in any order.\n"
-"\n"
-"What it looks for, and why it works:\n"
-"\n"
-"  Plot two channels of a survey against each other and you get a curve --\n"
-"  both are smooth functions of where the aircraft was, so the pair leaves\n"
-"  most of the plane empty.  Plot the coordinates against each other and\n"
-"  you get the survey, which reaches nearly everywhere.  So the coordinate\n"
-"  pair is the one that fills its own bounding box.\n"
-"\n"
-"  Where two pairs fill it equally -- and they do, since the easting is as\n"
-"  constant along a north-south line as the line number is -- the one whose\n"
-"  two ranges are closest in size wins.  That is a statement about units:\n"
-"  eastings and northings are both meters, line numbers are neither.\n"
-"\n"
-"  A column that climbs by the same step every row is a fiducial or a\n"
-"  record number, never a coordinate, however well it correlates with one.\n"
-"\n"
-"  A column that holds one value for a long run of readings and then\n"
-"  another is a candidate for the line number, which is what groups the\n"
-"  file into flight lines.  Without one the readings are drawn as loose\n"
-"  points.\n"
-"\n"
-"  It has to group them into something line-shaped, though, or it is a\n"
-"  survey year, a batch or a job number -- all of which repeat the same\n"
-"  way and none of which is a line.  So each run is measured across its\n"
-"  own long axis: a flight line is thin whichever way it was flown, and\n"
-"  a year of gravity stations covers the survey.  A published survey of\n"
-"  168 stations whose Year held three values was drawn as three flight\n"
-"  lines before this, joining stations hundreds of kilometers apart.\n"
-"\n"
-"Every remaining numeric column is a band.  What it decided is in :info and\n"
-"is worth a glance the first time a file is opened:\n"
-"\n"
-"    stored as text, 16000 readings on 40 lines, x=X y=Y (projected)\n"
-"\n"
-"The word in brackets is how it knew: degrees where the pair is a bounded\n"
-"longitude and latitude, in which case the coordinate system is taken to be\n"
-"EPSG:4326; projected where the numbers are large; spread where it fell\n"
-"back on which pair covers the most ground.\n"
-"\n"
-"Which of the pair is east and which is north is a separate question, and\n"
-"the numbers answer it only sometimes: a value past ninety cannot be a\n"
-"latitude, so a survey wider than that settles itself.  Inside ninety, a\n"
-"name settles it; with no header there is nothing left, the file's order\n"
-"stands, and the brackets say so rather than letting a survey drawn on\n"
-"its side look as certain as one drawn right:\n"
-"\n"
-"    stored as text, 14559 readings, x=column 1 y=column 2\n"
-"    (degrees, order guessed)\n"
-"\n"
-"And it says so when the file opens, rather than waiting to be asked:\n"
-"`:info` is the one place somebody who does not already suspect a\n"
-"problem will not look.\n"
-"\n"
-"    x and y were guessed; :swapxy if the survey is on its side\n"
-"\n"
-"`:swapxy` is the remedy, and it is the only thing that can be: no rule\n"
-"read off the file settles which column is which, so the answer has to\n"
-"come from the person looking at the picture.  It exchanges the two\n"
-"columns of the survey already open, re-frames it, and says which way\n"
-"round it now is; typing it again puts the file back the way it has\n"
-"them.  Nothing is written -- the readings are the ones already in\n"
-"memory, read the other way round.\n"
-"\n"
-"    geotty survey.csv             the columns as the file has them\n"
-"    geotty --cmd swapxy survey.csv    the other way round\n"
-"\n"
-"Marks and any selection are dropped, because both are positions and\n"
-"every one of them would now name a different reading.  A session\n"
-"records it, so a survey put right stays right.  On a grid it refuses:\n"
-"a grid's axes are in its geotransform and are not a guess.\n"
-"\n"
-"A header in the file is the better remedy, and it need only name one\n"
-"of the two.\n"
-"\n"
-"    geotty survey.csv             the readings, colored by the first\n"
-"                                  channel that is not a counter\n"
-"    geotty --cmd \"auto 2 98\" survey.csv    stretched to the readings in view\n"
-"\n"
-"`a` stretches the color range to the readings on screen, the way it does\n"
-"to the samples on screen for a grid, and `:hist` counts those same\n"
-"readings -- which is where one hot line shows itself, and the reason to\n"
-"reach for either.  A selection narrows both.  The readout answers from\n"
-"the nearest reading within three screen pixels of the cursor, and says\n"
-"-- beyond that, which between two lines is the honest answer.\n"
-"\n"
-"`:contour` and `:hillshade` are the two that cannot follow, and say so\n"
-"by name: one traces a sampled grid and the other differentiates it, and\n"
-"readings are neither  (:h contour).\n"
-"\n"
-"One thing to know about color here, which does not arise for a grid: the\n"
-"background between readings means there is no reading, so a reading\n"
-"drawn the color of the background cannot be seen.  gray starts at black\n"
-"and magma within four of it, so under either the coldest line of a\n"
-"survey disappears and the survey looks as though it has a gap in it.\n"
-"viridis, turbo and coolwarm start well clear; so does gray inverted.\n"
-"The color is the value and geotty will not nudge it, so this is a note\n"
-"rather than a fix.\n"
-"\n"
-"Text with numbers in it but no table is refused, and the refusal says\n"
-"the shape it found: a compilation delivered as one reading a line is\n"
-"\"1 column of 510000 rows\", which is not something geotty can draw -- one\n"
-"column cannot say where a reading is -- but is not an empty file\n"
-"either, and the two are worth telling apart before you go looking for\n"
-"a corrupt download.\n"
-"\n"
-"A column of geometry written as WKT -- POINT (3 4), LINESTRING and the\n"
-"rest, which is what PostGIS and ogr2ogr write -- is read as the shapes\n"
-"it spells, and the search above is not needed.\n"
-"\n"
-"  Standard input\n"
-"\n"
-"- in place of a file name is standard input, and whatever arrives is\n"
-"told apart the same way as a file.  It is held in memory, so it is for\n"
-"what fits; a format with a second file beside it -- an ERS pair, a\n"
-"shapefile's attributes -- has nowhere to find the other half.\n"
-"\n"
-"    ogr2ogr -f GeoJSON /vsistdout/ wells.tab | geotty -\n"
-"\n"
-"  Something else entirely\n"
-"\n"
-"A file that is none of the above is refused by what is inside it rather\n"
-"than by what it is called, and the message says what it appears to be: a\n"
-"PNG, a GRIB file, a zip that wants unpacking first, or the HTML error\n"
-"page a failed download leaves behind under the name of the dataset it\n"
-"did not fetch.  Where converting would help, it names the command\n"
-"with the file already in it.\n"
-"\n"
-"  When GDAL is the answer\n"
-"\n"
-"For a file this cannot open -- JPEG 2000, GRIB, ECW, MrSID, MapInfo, an\n"
-"Esri geodatabase -- GDAL is a companion program, not a dependency:\n"
-"\n"
-"    gdal_translate -co TILED=YES -co COMPRESS=DEFLATE in.tif out.tif\n"
-"    gdaladdo -r average out.tif 2 4 8 16\n"
-"\n"
-"The second line is worth running on anything large.  Without overviews\n"
-"the viewer has to read full-resolution data to draw a zoomed-out view,\n"
-"and it will be slower for it -- measurably: 149 ms against 3.8 ms on one\n"
-"survey.\n"},
+"Each of these has a page of its own, and the extension finds it too:\n"
+":h .shp is :h shapefile.  :info names the page for the file you have open.\n"
+"\n"
+"  Grids and images\n"
+"\n"
+"    :h tiff         GeoTIFF, BigTIFF, cloud-optimized: .tif\n"
+"    :h netcdf       weather, climate, ocean; GMT grids: .nc .grd\n"
+"    :h hdf5         satellite and instrument arrays: .h5\n"
+"    :h envi         .hdr and its data, often hyperspectral\n"
+"    :h esri         ASCII grid, .flt, .bil\n"
+"    :h hgt          SRTM elevation tiles\n"
+"    :h surfer       Golden Software grids: .grd\n"
+"    :h ers          ER Mapper: .ers and its data\n"
+"    :h grd          Geosoft grid\n"
+"    :h gdb          Geosoft database: flight lines, averaged into cells\n"
+"    :h gty          geotty's own: .gty\n"
+"\n"
+"  Points, lines and polygons\n"
+"\n"
+"    :h shapefile    .shp, with its .dbf and .prj\n"
+"    :h geopackage   .gpkg, a layer to a table\n"
+"    :h geojson      .geojson and .json\n"
+"    :h kml          Google Earth: .kml .kmz\n"
+"    :h gpx          tracks from a GPS\n"
+"    :h csv          any table of readings: .csv .xyz .txt\n"
+"    :h wkt          shapes as text, from PostGIS\n"
+"    :h las          laser-scanned point clouds\n"
+"    :h gdf          ASEG-GDF2 survey lines: .dfn .dat\n"
+"\n"
+"  True of all of them\n"
+"\n"
+"A file is told apart by what is inside it, so the wrong extension does no\n"
+"harm.  It is opened for reading and never changed.  Where a format is two\n"
+"files, keep them together.  - in place of a name reads a pipe  (:h stdin).\n"
+"\n"
+"Readings are drawn where they were taken, one mark each, and nothing is\n"
+"interpolated between them.  Samples are read as 32-bit floats, and the\n"
+"status line says what the file really holds.\n"
+"\n"
+"A file cut short is refused with how much is missing, or opened with what\n"
+"arrived where the format allows it, and :info says so.  Copy it again.\n"
+"\n"
+"  Anything else\n"
+"\n"
+"JPEG 2000, ECW, GRIB, MapInfo, a file geodatabase: one command, which the\n"
+"refusal names  (:h convert).\n"
+"\n"
+"docs/FORMATS.md has the detail: what is read in each, what is refused,\n"
+"and what it was checked against.\n"},
+
+{"words", 3, "Formats and terms, a short answer to each",
+"Any of these after :h.  Most answer to other names too: an extension,\n"
+"or what another program calls the thing.  Enter opens the one on a row.\n"
+"\n"
+"@WORDS@\n"},
 
 /* Four, not one: `ternary` arrived and `t`, `te` and `ter` stopped
    naming one topic.  Vim resolves an ambiguous abbreviation by
@@ -3499,6 +3207,8 @@ static const gty_help_topic TOPICS[] = {
 
 /* ------------------------------------------------------------- resolving */
 
+static int ascii_lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
+
 static int prefix_of(const char *typed, const char *name)
 {
     while (*typed) {
@@ -3613,10 +3323,11 @@ void gty_help_ambiguity(char *out, int outsz, const char *typed,
 
 const char *gty_help_nearest(const char *word)
 {
-    const char *names[192];
+    const char *names[256];
     const gty_help_topic *t;
     const gty_cmd_doc    *c;
-    int i, nt, nc, k = 0;
+    const gty_help_word  *w;
+    int i, nt, nc, nw, k = 0;
     const int cap = (int)(sizeof names / sizeof names[0]);
 
     t = gty_help_table(&nt);
@@ -3628,13 +3339,52 @@ const char *gty_help_nearest(const char *word)
     for (i = 0; i < nt && k < cap; i++)
         if (!t[i].hidden) names[k++] = t[i].name;
     for (i = 0; i < nc && k < cap; i++) names[k++] = c[i].name;
+    w = gty_help_words(&nw);
+    for (i = 0; i < nw && k < cap; i++) names[k++] = w[i].topic.name;
     return gty_nearest_name(word, names, k);
 }
 
+const gty_help_word *gty_help_word_for(const char *word)
+{
+    int                  i, n;
+    const gty_help_word *w = gty_help_words(&n);
+    size_t               len;
+
+    if (*word == '.') word++;
+    len = strlen(word);
+    if (!len) return NULL;
+    for (i = 0; i < n; i++) {
+        const char *p = w[i].topic.name;
+        int         own = 1;
+
+        while (*p) {
+            size_t k = strcspn(p, " "), j;
+
+            for (j = 0; j < k && j < len; j++)
+                if (ascii_lower((unsigned char)word[j]) != p[j]) break;
+            if (k == len && j == k) return &w[i];
+            p += k;
+            p += strspn(p, " ");
+            if (!*p && own) { p = w[i].also; own = 0; }
+        }
+    }
+    return NULL;
+}
+
+/* A word with an entry, then a topic, whole or by the start of its name:
+   `las` is a file somebody has and `la` is short for language.  No entry
+   has a topic's name; tools/wordcheck.py sees to it. */
 const gty_help_topic *gty_help_resolve(const char *name, const char **amb,
                                      int *namb, int maxamb)
 {
-    int i = resolve(name, TOPICS, sizeof TOPICS[0],
+    const gty_help_word *w = gty_help_word_for(name);
+    int i;
+
+    if (w) {
+        if (namb) *namb = 1;
+        return &w->topic;
+    }
+    i = resolve(name, TOPICS, sizeof TOPICS[0],
                     (int)(sizeof TOPICS / sizeof TOPICS[0]),
                     offsetof(gty_help_topic, name),
                     offsetof(gty_help_topic, least),
@@ -3719,7 +3469,6 @@ void gty_help_render_commands(gty_buf *out)
    thing as one typing "color".  Folded here rather than with tolower()
    because that one reads the locale, and which letters are the same letter
    is not a thing this should ask the environment about. */
-static int ascii_lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 
 /* Anchored to the start of a word, searching `hay` from `from` onward.
  *
@@ -4247,6 +3996,13 @@ int gty_help_search(gty_buf *out, const char *word)
     else
         gty_buf_printf(out, "  \"%s\" is in no topic\n", word);
 
+    /* A word translated into one with an entry has its answer here, and the
+       lists after it: "dummy" is not only in ten topics, it is this. */
+    if (also && gty_help_word_for(also)) {
+        gty_help_render(&gty_help_word_for(also)->topic, out);
+        gty_buf_printf(out, "\n");
+    }
+
     /* Sorted by printing the busiest first and walking down, which needs no
        array to sort and no stable-sort question answered: the table is
        twenty-seven rows.
@@ -4388,7 +4144,9 @@ void gty_help_render_index(gty_buf *out, int for_panel)
                            "commands that\n             mention it, the ones "
                            "that say most about it first.\n             Plurals, "
                            "and a few words this manual does not use,\n"
-                           "             are understood -- :h dummy finds nodata\n\n");
+                           "             are understood -- :h dummy finds nodata\n"
+                           "  :h words   formats and terms with a short answer:"
+                           "\n             :h shapefile, :h .nc, :h epsg\n\n");
     } else {
         /* Printed into a shell rather than drawn in a panel, so it says how
            to run the program and how to read a topic from out here.  It used
@@ -4400,7 +4158,10 @@ void gty_help_render_index(gty_buf *out, int for_panel)
         gty_buf_printf(out, "  geotty --help KEY     one character: what that key does;\n                    its case is part of it\n");
         gty_buf_printf(out, "  geotty --help WORD    any other word: the topics "
                            "that mention it,\n                    the ones "
-                           "that say most about it first\n\n");
+                           "that say most about it first\n"
+                           "  geotty --help words   formats and terms with a "
+                           "short answer:\n                    geotty --help "
+                           "shapefile, .nc, epsg\n\n");
     }
     for (i = 0; i < n; i++) {
         char spelled[40];
@@ -4436,6 +4197,17 @@ void gty_help_render_index(gty_buf *out, int for_panel)
     }
 }
 
+/* :h words: a row to an entry, the way the index has a row to a topic. */
+static void render_words(gty_buf *out)
+{
+    int                  i, n;
+    const gty_help_word *w = gty_help_words(&n);
+
+    for (i = 0; i < n; i++)
+        gty_buf_printf(out, "    %-12s %s\n", w[i].topic.name,
+                       w[i].topic.title);
+}
+
 /* Bodies carry @KEYS@ and @COMMANDS@ where a generated table belongs, so the
    prose and the table cannot disagree about what exists. */
 void gty_help_render(const gty_help_topic *t, gty_buf *out)
@@ -4452,6 +4224,8 @@ void gty_help_render(const gty_help_topic *t, gty_buf *out)
             gty_help_render_keys(out);
         } else if (len == 10 && memcmp(p, "@COMMANDS@", 10) == 0) {
             gty_help_render_commands(out);
+        } else if (len == 7 && memcmp(p, "@WORDS@", 7) == 0) {
+            render_words(out);
         } else if (len == 0) {
             gty_buf_printf(out, "\n");    /* no indent on a blank line */
         } else {
@@ -4605,6 +4379,14 @@ void gty_help_write_line(gty_buf *out, const char *line, size_t len,
             }
         }
 
+        /* "(:h crs)" is a reference in brackets, and the bracket was hiding
+           it: nearly every link in the manual is written that way, and none
+           of them was the color of one. */
+        if (line[i] == '(' && i + 1 < len && line[i + 1] == ':') {
+            gty_buf_append(out, line + i, 1);
+            i++;
+        }
+
         j = token_end(line, len, i);
         /* A separator is its own token of one character.  Without this the
            scanner stops dead on the first comma in the manual: token_end
@@ -4618,6 +4400,11 @@ void gty_help_write_line(gty_buf *out, const char *line, size_t len,
         }
 
         if (line[i] == ':' && j > i + 1) {
+            /* The topic belongs to the reference: it is what Enter opens. */
+            if (j == i + 2 && line[i + 1] == 'h' && j + 1 < len &&
+                (ascii_lower((unsigned char)line[j + 1]) == line[j + 1]) &&
+                isalpha((unsigned char)line[j + 1]))
+                j = token_end(line, len, j + 1);
             ink(out, C_CMD, color);
         } else if (i + 1 < len && line[i] == '-' && line[i + 1] == '-' &&
                    j > i + 2) {

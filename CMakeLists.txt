@@ -104,6 +104,7 @@ add_library(gty_core STATIC
     src/terminal/gfx_iterm.c
     src/app/app.c
     src/app/help.c
+    src/app/words.c
     src/app/draw.c
     src/app/session.c
     src/app/buffer.c

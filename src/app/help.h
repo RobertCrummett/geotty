@@ -43,6 +43,21 @@ typedef struct {
     int         hidden;
 } gty_help_topic;
 
+/* A word with an answer of its own: a format, or a thing a reader has a name
+   for.  It renders as a topic does and is found by gty_help_resolve, so every
+   way of opening a topic opens one of these. */
+typedef struct {
+    gty_help_topic topic;       /* first: a pointer to one is a pointer to
+                                   the other                               */
+    const char    *also;        /* other names for it, blanks between      */
+} gty_help_word;
+
+const gty_help_word  *gty_help_words(int *n);
+
+/* The entry `word` names: itself or another of its names, in any case and
+   with or without the dot of an extension.  NULL when there is none. */
+const gty_help_word  *gty_help_word_for(const char *word);
+
 const gty_cmd_doc    *gty_cmd_table(int *n);
 const gty_help_topic *gty_help_table(int *n);
 

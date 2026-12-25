@@ -456,6 +456,14 @@ viewer uses.
     :h motion     one topic -- abbreviations work here too
     :h commands   every command
     :h options    every command-line option
+    :h words      a short answer to every format and term
+
+Look up the word you have. A format answers to its name, its extension and
+what other programs call it -- `:h shapefile`, `:h .shp` and `:h dbf` are one
+page -- and so do the terms: `:h nodata`, `:h epsg`, `:h time`. Each fits a
+screen: what the thing is, something to type, and what surprises people about
+it. `:info` names the page for the file that is open. From a shell it is
+`geotty --help .shp`.
 
 It is colored by what things are, not by where they sit: **amber for the
 heading, green for keys, blue for commands and options, magenta for the

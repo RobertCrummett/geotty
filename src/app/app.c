@@ -5485,10 +5485,13 @@ static int words_topic(gty_app *a, const char **out, int max)
 {
     int n, i, k = 0;
     const gty_help_topic *t = gty_help_table(&n);
+    const gty_help_word  *w;
     (void)a;
 
     for (i = 0; i < n && k < max; i++)
         if (!t[i].hidden) out[k++] = t[i].name;
+    w = gty_help_words(&n);
+    for (i = 0; i < n && k < max; i++) out[k++] = w[i].topic.name;
     return k;
 }
 
@@ -6606,7 +6609,8 @@ static int help_ref_on(const gty_app *a, int at, int col,
         while (j < wl && w[j] == ' ') j++;
         e = j;
         while (e < wl && ((w[e] >= 'a' && w[e] <= 'z') ||
-                          (w[e] >= 'A' && w[e] <= 'Z')))
+                          (w[e] >= 'A' && w[e] <= 'Z') ||
+                          (w[e] >= '0' && w[e] <= '9')))
             e++;
         if (e == j || e - j >= outsz) continue;
         memcpy(out, w + j, (size_t)(e - j));
@@ -6618,7 +6622,9 @@ static int help_ref_on(const gty_app *a, int at, int col,
     }
     if (found) return 1;
 
-    if (a->help_kind != GTY_HELP_INDEX && a->help_kind != GTY_HELP_SEARCH)
+    if (a->help_kind != GTY_HELP_INDEX && a->help_kind != GTY_HELP_SEARCH &&
+        !(a->help_which &&
+          strcmp(((const gty_help_topic *)a->help_which)->name, "words") == 0))
         return 0;
     i = 0;
     while (i < len && line[i] == ' ') i++;

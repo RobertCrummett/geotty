@@ -75,7 +75,127 @@ DATA = {
     # nothing about the reader the example is there to demonstrate.
     "flight.shp": "data/flight.shp",
     "survey.csv": "data/survey.csv",
+    # One example to a format, from :h words.  These are written below, each
+    # in its own format, so the example goes through its own reader.
+    "wells.geojson": "data/ex/wells.geojson",
+    "places.kml": "data/ex/places.kml",
+    "track.gpx":  "data/ex/track.gpx",
+    "dem.asc":    "data/ex/dem.asc",
+    "surfer.grd": "data/ex/surfer.grd",
+    "scene.hdr":  "data/ex/scene.hdr",
+    "dem.flt":    "data/ex/dem.flt",
+    "N37W122.hgt": "data/ex/N37W122.hgt",
+    "lines.dfn":  "data/ex/lines.dfn",
+    "survey.gpkg": "data/ex/survey.gpkg",
+    "survey.gpkg:stations": "data/ex/survey.gpkg:stations",
+    "cloud.las":  "data/ex/cloud.las",
+    "survey.ers": "data/ex/survey.ers",
+    # And these are not: writing a NetCDF, an HDF5 or a Geosoft file here
+    # would be a second implementation of each.  What runs is the command
+    # line, on a grid; the readers have the suite and docs/FORMATS.md.
+    "sst.nc":     "data/survey.gty",
+    "scene.h5":   "data/survey.gty",
+    "survey.gdb": "data/survey.gty",
+    "survey.grd": "data/survey.gty",
 }
+def write_formats(d):
+    """A small file of each format an example names."""
+    os.makedirs(d, exist_ok=True)
+
+    def text(name, s):
+        with io.open(os.path.join(d, name), "w", encoding="utf-8",
+                     newline="\n") as f:
+            f.write(s)
+
+    def raw(name, b):
+        with open(os.path.join(d, name), "wb") as f:
+            f.write(b)
+
+    at = [(-122.0 + i * 0.013, 37.0 + (i * 7 % 10) * 0.011, 100 + i * i)
+          for i in range(20)]
+    text("wells.geojson", '{"type":"FeatureCollection","features":[' + ",".join(
+        '{"type":"Feature","properties":{"depth":%d},"geometry":'
+        '{"type":"Point","coordinates":[%.4f,%.4f]}}' % (z, x, y)
+        for x, y, z in at) + "]}")
+    text("places.kml", '<?xml version="1.0"?><kml '
+         'xmlns="http://www.opengis.net/kml/2.2"><Document>' + "".join(
+             "<Placemark><Point><coordinates>%.4f,%.4f,%d</coordinates>"
+             "</Point></Placemark>" % p for p in at) + "</Document></kml>")
+    text("track.gpx", '<?xml version="1.0"?><gpx version="1.1"><trk><trkseg>' +
+         "".join('<trkpt lon="%.4f" lat="%.4f"><ele>%d</ele><speed>%.1f</speed>'
+                 "</trkpt>" % (p + (p[2] / 9,)) for p in at) + "</trkseg></trk></gpx>")
+    cells = [[r * 10 + c for c in range(12)] for r in range(8)]
+    rows = "\n".join(" ".join(map(str, r)) for r in cells) + "\n"
+    head = ("ncols 12\nnrows 8\nxllcorner 500000\nyllcorner 7000000\n"
+            "cellsize 50\nNODATA_value -9999\n")
+    text("dem.asc", head + rows)
+    text("dem.hdr", head + "byteorder LSBFIRST\n")
+    flat = [float(v) for r in cells for v in r]
+    raw("dem.flt", struct.pack("<96f", *flat))
+    text("surfer.grd", "DSAA\n12 8\n0 11\n0 7\n0 81\n" + rows)
+    text("scene.hdr", "ENVI\nsamples = 12\nlines = 8\nbands = 40\n"
+         "header offset = 0\ndata type = 4\ninterleave = bsq\n"
+         "byte order = 0\n")
+    raw("scene.img", struct.pack("<96f", *flat) * 40)
+    raw("N37W122.hgt", struct.pack(">1201h", *range(1201)) * 1201)
+    text("survey.ers", 'DatasetHeader Begin\n\tVersion = "6.0"\n'
+         "\tDataSetType = ERStorage\n\tDataType = Raster\n"
+         "\tByteOrder = LSBFirst\n\tRasterInfo Begin\n"
+         "\t\tCellType = IEEE4ByteReal\n\t\tNrOfLines = 8\n"
+         "\t\tNrOfCellsPerLine = 12\n\t\tNrOfBands = 2\n" + "".join(
+             '\t\tBandId Begin\n\t\t\tValue = "%s"\n\t\tBandId End\n' % n
+             for n in ("Potassium", "Thorium")) +
+         "\tRasterInfo End\nDatasetHeader End\n")
+    raw("survey", struct.pack("<96f", *flat) * 2)
+    text("lines.dfn", "DEFN   ST=RECD,RT=COMM;RT:A4;COMMENTS:A76\n"
+         "DEFN 1 ST=RECD,RT=;LINE:I6\nDEFN 2 ST=RECD,RT=;EASTING:F10.1\n"
+         "DEFN 3 ST=RECD,RT=;NORTHING:F11.1\n"
+         "DEFN 4 ST=RECD,RT=;K:F8.3\nDEFN 5 ST=RECD,RT=;TH:F8.3;END DEFN\n")
+    text("lines.dat", "".join("%6d%10.1f%11.1f%8.3f%8.3f\n" %
+                              (k + 1, 500000 + i * 10, 7000000 + k * 200, i / 7,
+                               9 - i / 7)
+                              for k in range(3) for i in range(30)))
+    # LAS 1.2, point format 0.
+    pts = b"".join(struct.pack("<3iHBBbBH", i * 10, i * 7 % 50, i, i, 9, 2, 0,
+                               0, 1) for i in range(20))
+    raw("cloud.las", b"LASF" + struct.pack("<HH16xBB", 0, 0, 1, 2) +
+        bytes(64) + struct.pack("<HHHIIBHI5I", 1, 2026, 227, 227, 0, 0, 20, 20,
+                                20, 0, 0, 0, 0) +
+        struct.pack("<12d", .01, .01, .01, 0, 0, 0, 1.9, 0, .49, 0, .19, 0) +
+        pts)
+    import sqlite3
+    db = os.path.join(d, "survey.gpkg")
+    if os.path.exists(db):
+        os.remove(db)
+    q = sqlite3.connect(db)
+    q.executescript("""
+        PRAGMA application_id = 1196444487;
+        CREATE TABLE gpkg_spatial_ref_sys (srs_name TEXT, srs_id INTEGER
+          PRIMARY KEY, organization TEXT, organization_coordsys_id INTEGER,
+          definition TEXT, description TEXT);
+        INSERT INTO gpkg_spatial_ref_sys VALUES
+          ('WGS 84', 4326, 'EPSG', 4326, '', '');
+        CREATE TABLE gpkg_contents (table_name TEXT PRIMARY KEY, data_type TEXT,
+          identifier TEXT, description TEXT, last_change TEXT, min_x DOUBLE,
+          min_y DOUBLE, max_x DOUBLE, max_y DOUBLE, srs_id INTEGER);
+        CREATE TABLE gpkg_geometry_columns (table_name TEXT, column_name TEXT,
+          geometry_type_name TEXT, srs_id INTEGER, z TINYINT, m TINYINT);
+        """)
+    for name in ("flight", "stations"):
+        q.execute("CREATE TABLE %s (fid INTEGER PRIMARY KEY, geom POINT, "
+                  "mag DOUBLE)" % name)
+        q.execute("INSERT INTO gpkg_contents VALUES (?, 'features', ?, '', '',"
+                  " -122, 37, -121, 38, 4326)", (name, name))
+        q.execute("INSERT INTO gpkg_geometry_columns VALUES (?, 'geom', "
+                  "'POINT', 4326, 0, 0)", (name,))
+        for x, y, z in at:
+            q.execute("INSERT INTO %s (geom, mag) VALUES (?, ?)" % name,
+                      (b"GP\x00\x01" + struct.pack("<iBIdd", 4326, 1, 1, x, y),
+                       z))
+    q.commit()
+    q.close()
+
+
 def write_photo(path, w=64, h=48):
     """A three-band byte TIFF: uncompressed, one strip, a gradient."""
     px = bytearray()
@@ -108,6 +228,7 @@ for want in ("data/survey.gty", "data/small.gty", "data/xy.gty",
 # After the check, not before it: in a fresh clone there is no data\ to write
 # into, and the traceback hid the sentence above that says what to run.
 write_photo("data/photo3.tif")
+write_formats("data/ex")
 
 manual = subprocess.run([geotty, "--help", "all"], capture_output=True, text=True)
 if manual.returncode != 0:

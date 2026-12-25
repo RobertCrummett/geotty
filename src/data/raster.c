@@ -389,6 +389,14 @@ static int header_beside(const char *path, const char *seems,
     return HDR_NONE;
 }
 
+/* Which reader it was, as `:h` names it, so that :info can say where the
+   manual talks about this file.  tools/wordcheck.py asks for each. */
+static gty_raster *as(const char *kind, gty_raster *r)
+{
+    if (r) r->kind = kind;
+    return r;
+}
+
 static gty_raster *open_by_content(const char *path, char *err, int errsz)
 {
     uint8_t  magic[2056];                /* as far in as an HDF5 file may begin */
@@ -402,7 +410,7 @@ static gty_raster *open_by_content(const char *path, char *err, int errsz)
     f = gty_file_open_read(path);
     if (!f) {
         char why[160];
-        if (gty_gpkg_split(path)) return gty_gpkg_open(path, err, errsz);
+        if (gty_gpkg_split(path)) return as("geopackage", gty_gpkg_open(path, err, errsz));
         gty_file_why(path, why, (int)sizeof why);
         snprintf(err, (size_t)errsz, "cannot open %s: %s", path, why);
         return NULL;
@@ -442,7 +450,7 @@ static gty_raster *open_by_content(const char *path, char *err, int errsz)
     }
 
     if (memcmp(magic, GTY_NATIVE_MAGIC, 8) == 0)
-        return gty_native_open(path, err, errsz);
+        return as("gty", gty_native_open(path, err, errsz));
     if ((magic[0] == 'I' && magic[1] == 'I') ||
         (magic[0] == 'M' && magic[1] == 'M')) {
         /* Two bytes are thin evidence against a file of samples: an 8-bit
@@ -453,36 +461,36 @@ static gty_raster *open_by_content(const char *path, char *err, int errsz)
                                 : magic[3] | magic[2] << 8;
 
         if (v == 42 || v == 43 || !header_beside(path, NULL, hdr, sizeof hdr))
-            return gty_geotiff_open(path, err, errsz);
+            return as("tiff", gty_geotiff_open(path, err, errsz));
     }
     /* The byte after the three letters is the version, and a text file that
        happens to start with them has a letter there. */
     if (memcmp(magic, "CDF", 3) == 0 && magic[3] < 9)
-        return gty_netcdf_open(path, err, errsz);
+        return as("netcdf", gty_netcdf_open(path, err, errsz));
     if (gty_hdf5_looks_like(magic, whole))
-        return gty_hdf5_open(path, err, errsz);
+        return as("hdf5", gty_hdf5_open(path, err, errsz));
     if (memcmp(magic, GTY_GDB_MAGIC, 4) == 0)
-        return gty_gdb_open(path, err, errsz);
+        return as("gdb", gty_gdb_open(path, err, errsz));
     if (gty_grd_looks_like(magic, n))
-        return gty_grd_open(path, err, errsz);
+        return as("grd", gty_grd_open(path, err, errsz));
     if (gty_ers_looks_like(magic, n, &algorithm))
-        return gty_ers_open(path, err, errsz);
+        return as("ers", gty_ers_open(path, err, errsz));
     if (gty_envi_looks_like(magic, n))
-        return gty_envi_open(path, NULL, err, errsz);
+        return as("envi", gty_envi_open(path, NULL, err, errsz));
     if (gty_surfer_looks_like(magic, n))
-        return gty_surfer_open(path, err, errsz);
+        return as("surfer", gty_surfer_open(path, err, errsz));
     /* Before delimited text, which an ASCII grid would also pass for. */
     if (gty_esri_looks_like(magic, n))
-        return gty_esri_open(path, NULL, err, errsz);
+        return as("esri", gty_esri_open(path, NULL, err, errsz));
     /* Vector data, which is a different kind of thing and not a bad raster.
        Both are read here rather than refused with advice: a survey directory
        holds the grids and the flight lines side by side, and telling somebody
        to grid their flight lines before looking at them is telling them to
        interpolate away the thing they opened the file to see. */
     if (gty_shp_looks_like(magic, n))
-        return gty_shp_open(path, err, errsz);
+        return as("shapefile", gty_shp_open(path, err, errsz));
     if (gty_las_looks_like(magic, n))
-        return gty_las_open(path, err, errsz);
+        return as("las", gty_las_open(path, err, errsz));
     /* The other .las, which is full of numbers and would go to the text
        reader as a table with no coordinates in it. */
     if (gty_las_is_well_log(magic, n)) {
@@ -493,14 +501,14 @@ static gty_raster *open_by_content(const char *path, char *err, int errsz)
         return NULL;
     }
     if (gty_geojson_looks_like(magic, n))
-        return gty_geojson_open(path, err, errsz);
+        return as("geojson", gty_geojson_open(path, err, errsz));
     if (gty_kml_looks_like(magic, n) ||
         (memcmp(magic, "PK\x03\x04", 4) == 0 && gty_kmz_looks_like(path)))
-        return gty_kml_open(path, err, errsz);
+        return as("kml", gty_kml_open(path, err, errsz));
     if (gty_gpx_looks_like(magic, n))
-        return gty_gpx_open(path, err, errsz);
+        return as("gpx", gty_gpx_open(path, err, errsz));
     if (gty_gpkg_looks_like(magic, n))
-        return gty_gpkg_open(path, err, errsz);
+        return as("geopackage", gty_gpkg_open(path, err, errsz));
     if (algorithm) {
         /* The .ers extension carries two unrelated things, and this is the
            other one.  "Not a raster" would be true and useless: the file is
@@ -516,16 +524,16 @@ static gty_raster *open_by_content(const char *path, char *err, int errsz)
        Ahead of plain text, which the data half also looks like and which
        would have to guess at what the definition says. */
     if (gty_gdf_looks_like(magic, n) || gty_gdf_is_data(path, magic, n))
-        return gty_gdf_open(path, err, errsz);
+        return as("gdf", gty_gdf_open(path, err, errsz));
     /* Files of bare samples, which are known by their name or by the header
        beside them and by nothing in themselves. */
     seems = looks_like(magic, &advice);
     hgt = gty_hgt_looks_like(path, size);
     if (hgt == 2 || (hgt && !seems))
-        return gty_hgt_open(path, err, errsz);
+        return as("hgt", gty_hgt_open(path, err, errsz));
     switch (header_beside(path, seems, hdr, sizeof hdr)) {
-    case HDR_ENVI: return gty_envi_open(hdr, path, err, errsz);
-    case HDR_ESRI: return gty_esri_open(hdr, path, err, errsz);
+    case HDR_ENVI: return as("envi", gty_envi_open(hdr, path, err, errsz));
+    case HDR_ESRI: return as("esri", gty_esri_open(hdr, path, err, errsz));
     }
 
     /* Delimited text, last of all: it is identified by looking like a table
@@ -534,9 +542,9 @@ static gty_raster *open_by_content(const char *path, char *err, int errsz)
        about before columns of coordinates, because a table may have both and
        only one of them says what it is. */
     if (gty_wkt_looks_like(magic, n))
-        return gty_wkt_open(path, err, errsz);
+        return as("wkt", gty_wkt_open(path, err, errsz));
     if (gty_xyz_looks_like(magic, n))
-        return gty_xyz_open(path, err, errsz);
+        return as("csv", gty_xyz_open(path, err, errsz));
 
     /* The data half of an ERS pair has no extension and no magic number, so
        it arrives here looking like nothing at all -- when the whole dataset

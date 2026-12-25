@@ -318,6 +318,14 @@ topic table, are left out of the index, answer to their name, and are as long
 as they need to be. `geotty --help agent` is the first of them, and `geotty
 --help` names it in the shell output only.
 
+**A word gets an answer, not a list of places to look.** A reader has an
+extension, or what their last program called the thing. `:h words` is the
+table of those (`src/app/words.c`): one screen each, what it is, something to
+type, what surprises people. A new format or a new idea is not finished until
+it has one, under every name people have for it. `tools\wordcheck.py` opens
+each by each name, runs every command it gives, and fails when a reader has
+no entry.
+
 **The reason lives in `docs/`, not in the manual.** A topic that has grown
 into an essay is a topic somebody will stop reading. Move the derivation, the
 measurement and the rejected alternative into `docs/`, keep the conclusion in

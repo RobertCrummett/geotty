@@ -38,7 +38,9 @@ MUTATIONS = [
 
     # The index says "    tu[tor]   A first lesson" and no ":h" anywhere.
     ('a row of the index is not a topic to open',
-     '    if (a->help_kind != GTY_HELP_INDEX && a->help_kind != GTY_HELP_SEARCH)\n'
+     '    if (a->help_kind != GTY_HELP_INDEX && a->help_kind != GTY_HELP_SEARCH &&\n'
+     '        !(a->help_which &&\n'
+     '          strcmp(((const gty_help_topic *)a->help_which)->name, "words") == 0))\n'
      '        return 0;\n'
      '    i = 0;',
      '    if (1) return 0;\n'

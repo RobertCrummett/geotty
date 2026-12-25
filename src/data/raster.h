@@ -118,6 +118,7 @@ struct gty_raster {
        NULL when it says nothing.  gty_raster_close frees it, so a reader
        adds to it only once nothing more can fail. */
     gty_meta            *meta;
+    const char          *kind;   /* the reader that opened it, as :h names it */
 
     const gty_raster_ops *ops;
     void                *impl;

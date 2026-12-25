@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "app/app.h"
+#include "app/help.h"
 #include "app/internal.h"
 #include "data/meta.h"
 #include "data/vector.h"
@@ -397,8 +398,80 @@ static void test_shown(void)
     remove("mt_s.csv");
 }
 
+/* A word somebody has, answered: tools/wordcheck.py reads every entry, and
+   this is the finding of them. */
+static void test_words(void)
+{
+    static const char *const SAME[] = { "shapefile", "shp", ".shp", "SHP",
+                                        ".Dbf" };
+    const gty_help_topic *t, *n;
+    gty_app a;
+    gty_buf b;
+    int     i, namb = 0;
+
+    gty_test_group("a word with an answer of its own");
+    t = &gty_help_word_for("shapefile")->topic;
+    for (i = 0; i < 5; i++)
+        CHECK(gty_help_resolve(SAME[i], NULL, NULL, 0) == t);
+    CHECK(gty_help_word_for("") == NULL && gty_help_word_for(".") == NULL);
+    CHECK(gty_help_word_for("shapefil") == NULL);
+    CHECK(gty_help_word_for("shapefiles") == NULL);
+    CHECK(gty_help_word_for("shp dbf") == NULL);
+    /* A topic keeps its name, and its abbreviations where no file has it. */
+    n = gty_help_resolve("traces", NULL, NULL, 0);
+    CHECK(n && strcmp(n->name, "traces") == 0);
+    n = gty_help_resolve("la", NULL, &namb, 0);
+    CHECK(n && strcmp(n->name, "language") == 0);
+    n = gty_help_resolve("las", NULL, &namb, 0);
+    CHECK(n && strcmp(n->name, "las") == 0 && namb == 1);
+    CHECK(strcmp(gty_help_nearest("shapfile"), "shapefile") == 0);
+
+    /* A reference is the color of one, bracket or not, and loses nothing. */
+    {
+        static const char L[] = "  its columns  (:h feature).  Then :h KEY";
+        gty_buf c;
+
+        memset(&b, 0, sizeof b);
+        memset(&c, 0, sizeof c);
+        gty_help_write_line(&b, L, sizeof L - 1, 0, 1);
+        gty_help_write_line(&c, L, sizeof L - 1, 0, 0);
+        gty_buf_append(&b, "", 1);
+        CHECK(strstr(b.data, "m:h feature\x1b") != NULL);
+        CHECK(c.len == sizeof L - 1 && memcmp(c.data, L, c.len) == 0);
+        gty_buf_free(&b);
+        gty_buf_free(&c);
+    }
+
+    /* Another program's word for one of these gets the answer itself. */
+    memset(&b, 0, sizeof b);
+    CHECK(gty_help_search(&b, "dummy") > 0);
+    gty_buf_append(&b, "", 1);
+    CHECK(strstr(b.data, "where there is no reading") != NULL);
+    gty_buf_free(&b);
+
+    put_survey("mt_s.csv");
+    if (start(&a, "mt_s.csv") != 0) return;
+    memset(&b, 0, sizeof b);
+    CHECK(strstr(ask(&a, "info", &b), "about the format  :h csv\n") != NULL);
+    /* Enter on a row of :h words opens it, digits and all. */
+    a.term.rows = 60;
+    a.term.cols = 100;
+    CHECK(gty_app_command(&a, "h words") == 0);
+    for (i = 0; i < 12; i++) {
+        gty_app_handle_input(&a, "j", 1);
+        if (i < 11) continue;
+        gty_app_handle_input(&a, "\r", 1);
+    }
+    t = a.help_which;
+    CHECK(t && strcmp(t->name, "hdf5") == 0);
+    gty_buf_free(&b);
+    gty_app_close(&a);
+    remove("mt_s.csv");
+}
+
 void gty_tests_meta(void)
 {
+    test_words();
     test_one_line();
     test_units();
     test_xml();

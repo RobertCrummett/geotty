@@ -2076,6 +2076,7 @@ static void info_compose(gty_app *a, gty_buf *out)
         }
     }
     INFO("  stored as %s", r->detail[0] ? r->detail : "(unrecorded)");
+    if (r->kind) INFO("  about the format  :h %s", r->kind);
     /* Said under the line it corrects.  That line names the columns as the
        file has them -- "x=column 1 y=column 2" -- and after :swapxy the pair
        is being read the other way round, so leaving it alone would print a

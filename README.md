@@ -68,6 +68,8 @@ converter and a pipe away, with no temporary file:
 
     gdal_translate -q -of GTiff scene.jp2 /vsistdout/ | geotty -
 
+Each has a page in the manual, found by its name or its extension:
+`geotty --help shapefile`, or `:h .nc` inside. `:h words` lists them, and
 [`docs/FORMATS.md`](docs/FORMATS.md) says what is refused, and why.
 
 ## Beside an editor

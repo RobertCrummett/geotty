@@ -85,6 +85,14 @@ static void print_help(const char *topic)
             gty_buf_printf(&out, "\n\n");
             gty_help_render(&t[i], &out);
         }
+        {
+            const gty_help_word *w = gty_help_words(&n);
+
+            for (i = 0; i < n; i++) {
+                gty_buf_printf(&out, "\n\n");
+                gty_help_render(&w[i].topic, &out);
+            }
+        }
     } else {
         const char          *amb[12];
         int                  namb = 0;
@@ -258,9 +266,12 @@ int main(int argc, char **argv)
 
         if (strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0) {
             /* `--help TOPIC` prints one topic; the topic is optional, and a
-               following filename is not mistaken for one. */
+               following filename is not mistaken for one.  An extension on
+               its own is a topic: `--help .nc`. */
             const char *topic = (i + 1 < argc && argv[i + 1][0] != '-' &&
-                                 !strchr(argv[i + 1], '.')) ? argv[++i] : "";
+                                 (!strchr(argv[i + 1], '.') ||
+                                  gty_help_word_for(argv[i + 1])))
+                                    ? argv[++i] : "";
             print_help(topic);
             return 0;
         }

@@ -34,7 +34,9 @@ MUTATIONS = [
     # sees success and no picture.
     ('a filename after --help taken as a topic',
      """            const char *topic = (i + 1 < argc && argv[i + 1][0] != '-' &&
-                                 !strchr(argv[i + 1], '.')) ? argv[++i] : "";""",
+                                 (!strchr(argv[i + 1], '.') ||
+                                  gty_help_word_for(argv[i + 1])))
+                                    ? argv[++i] : "";""",
      """            const char *topic = (i + 1 < argc && argv[i + 1][0] != '-')
                                 ? argv[++i] : "";"""),
 

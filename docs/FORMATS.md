@@ -24,9 +24,9 @@ layout of `.gty` itself is a separate document,
 [`docs/FORMAT.md`](FORMAT.md), because that one is a specification somebody
 might implement against and this one describes a reader.
 
-For the two-paragraph version, `geotty --help formats` (or `:h formats` inside
-the viewer) says the same thing at the length somebody wants while a file is
-refusing to open.
+For the short version, `geotty --help formats` (`:h formats` inside the viewer)
+lists them, and each has a page: `geotty --help netcdf`, or its extension,
+`geotty --help .nc`.
 
 ## Choosing a reader
 
@@ -926,6 +926,14 @@ two flight lines that is the honest answer, and it is what a
 nearest-neighbor search with no limit would never give: it would report a
 station half the window away, confidently.
 
+### Colors that hide a reading
+
+The background between readings means there is no reading, so a reading drawn
+in the color of the background cannot be seen. `gray` starts at black and
+`magma` within four of it: under either, the coldest line of a survey
+disappears and looks like a gap. `viridis`, `turbo` and `coolwarm` start well
+clear, and so does `gray` inverted. The color is the value and is not nudged.
+
 ### Limits
 
 - A text file is read whole, and refused past 512 MB. A table that large
@@ -1590,6 +1598,11 @@ The names come from the `BandId` blocks in the order the bands are stored. A
 format with no names for its bands answers none, rather than answering
 "band 3" — which would be the index dressed up as a name.
 
+A name picks a band too, and part of one is enough when it names only one:
+exact first, then anywhere in the name, because what tells two channels apart
+is usually in the middle -- `raw_mag` against `comp_mag`. `:band mag` on a
+database with six such channels says there are six rather than choosing.
+
 ## Reporting
 
 `:info` (or `geotty --print info`) says what the reader found. The `stored as`
@@ -1617,6 +1630,9 @@ file's name, so they are worth reading first when a file behaves
 unexpectedly.
 
 ## Adding a format
+
+A reader is not finished until it has its page: an entry in `src/app/words.c`
+and a row in `:h formats`. `tools/wordcheck.py` fails until both are there.
 
 `gty_raster` is the whole interface: dimensions, bands, datatype, nodata,
 geotransform, CRS, and a windowed read. A reader adapts its source format to
