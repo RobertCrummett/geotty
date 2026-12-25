@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "data/ers.h"
+#include "data/flat.h"
 #include "data/gdb.h"
 #include "data/grd.h"
 #include "data/geotiff.h"
@@ -200,8 +201,8 @@ int gty_raster_estimate_range(gty_raster *r, double *vmin, double *vmax)
 /* What a file that is not one of ours appears to be, and what to do about it.
  *
  * Worth the table because of what people actually have on disk in this line of
- * work: a Surfer grid, an ESRI ASCII grid, a downloaded archive, or -- the one
- * that wastes an afternoon -- an HTML error page saved under the name of the
+ * work: a NetCDF grid, a photograph, a downloaded archive, or -- the one that
+ * wastes an afternoon -- an HTML error page saved under the name of the
  * dataset it failed to fetch.  "not a raster" sends somebody to look at their
  * command line.  "it looks like HTML" sends them to look at the file, which is
  * where the answer is.
@@ -235,11 +236,6 @@ static const char *looks_like(const uint8_t *m, int *advice)
         { "CDF\x02",            4, "NetCDF",                   ADV_GDAL },
         { "GRIB",               4, "GRIB",                     ADV_GDAL },
         { "SIMPLE",             6, "FITS",                     ADV_GDAL },
-        { "DSAA",               4, "a Surfer ASCII grid",      ADV_GDAL },
-        { "DSBB",               4, "a Surfer 6 binary grid",   ADV_GDAL },
-        { "DSRB",               4, "a Surfer 7 binary grid",   ADV_GDAL },
-        { "ncols",              5, "an ESRI ASCII grid",       ADV_GDAL },
-        { "NCOLS",              5, "an ESRI ASCII grid",       ADV_GDAL },
         { "<?xml",              5, "XML",                      ADV_NONE },
         { "<!DOC",              5, "HTML -- a failed download, perhaps",
                                                                ADV_NONE },
@@ -338,13 +334,64 @@ int gty_raster_stamp(const gty_raster *r, uint64_t *size, uint64_t *mtime)
     return 0;
 }
 
+/* The header of a bare file of samples, when one is beside it.
+ *
+ * survey.bil and survey.img are numbers from the first byte, so what they are
+ * is decided by survey.hdr or survey.img.hdr being there and reading as one
+ * of the two kinds of header.  Returns 0 when neither does.
+ *
+ * Numbers can also begin like anything: an even gray of 50 is a table of
+ * digits, and 255 254 is the mark UTF-16 starts with.  So a file with an
+ * extension samples are given goes by its header whatever its first bytes
+ * resemble, and any other -- survey.zip, survey.txt, survey.prj -- only when
+ * `seems`, which is what they do resemble, is nothing. */
+enum { HDR_NONE, HDR_ENVI, HDR_ESRI };
+
+static int header_beside(const char *path, const char *seems,
+                         char *out, size_t outsz)
+{
+    static const char *const EXT[] = { ".bil", ".bip", ".bsq", ".flt", ".img",
+                                       ".dem", ".dat", ".raw", ".bin",
+                                       ".envi" };
+    const char *dot = strrchr(gty_path_basename(path), '.');
+    int         i, trusted = 0;
+    char        name[2][1024];
+
+    if (strcmp(path, "-") == 0) return HDR_NONE;
+    if (snprintf(name[0], sizeof name[0], "%s.hdr", path) >=
+        (int)sizeof name[0])
+        return HDR_NONE;
+    gty_flat_ext(path, ".hdr", name[1], sizeof name[1]);
+    for (i = 0; dot && i < GTY_COUNT(EXT); i++)
+        trusted |= gty_flat_is(dot, strlen(dot), EXT[i]);
+    for (i = 0; i < 2; i++) {
+        char junk[64], *text;
+        int  kind = HDR_NONE;
+
+        if (i == 1 && ((seems && !trusted) || strcmp(name[1], path) == 0))
+            break;
+        text = gty_flat_head(name[i], 1024, junk, sizeof junk);
+        if (!text) continue;
+        if (gty_envi_looks_like(text, strlen(text)))      kind = HDR_ENVI;
+        else if (gty_esri_looks_like(text, strlen(text))) kind = HDR_ESRI;
+        free(text);
+        if (kind) {
+            snprintf(out, outsz, "%s", name[i]);
+            return kind;
+        }
+    }
+    return HDR_NONE;
+}
+
 gty_raster *gty_raster_open(const char *path, char *err, int errsz)
 {
     uint8_t  magic[1024];
+    char     hdr[1024];
     gty_file *f;
     int64_t  size;
     size_t   n;
-    int      got, algorithm = 0;
+    const char *seems;
+    int      got, algorithm = 0, advice, hgt;
 
     f = gty_file_open_read(path);
     if (!f) {
@@ -389,14 +436,30 @@ gty_raster *gty_raster_open(const char *path, char *err, int errsz)
     if (memcmp(magic, GTY_NATIVE_MAGIC, 8) == 0)
         return gty_native_open(path, err, errsz);
     if ((magic[0] == 'I' && magic[1] == 'I') ||
-        (magic[0] == 'M' && magic[1] == 'M'))
-        return gty_geotiff_open(path, err, errsz);
+        (magic[0] == 'M' && magic[1] == 'M')) {
+        /* Two bytes are thin evidence against a file of samples: an 8-bit
+           image whose corner is a flat 73 or 77 begins this way too.  So a
+           version that is not a TIFF's sends it on when a header explains
+           it, and only then -- the TIFF reader words the refusal better. */
+        int v = magic[0] == 'I' ? magic[2] | magic[3] << 8
+                                : magic[3] | magic[2] << 8;
+
+        if (v == 42 || v == 43 || !header_beside(path, NULL, hdr, sizeof hdr))
+            return gty_geotiff_open(path, err, errsz);
+    }
     if (memcmp(magic, GTY_GDB_MAGIC, 4) == 0)
         return gty_gdb_open(path, err, errsz);
     if (gty_grd_looks_like(magic, n))
         return gty_grd_open(path, err, errsz);
     if (gty_ers_looks_like(magic, n, &algorithm))
         return gty_ers_open(path, err, errsz);
+    if (gty_envi_looks_like(magic, n))
+        return gty_envi_open(path, NULL, err, errsz);
+    if (gty_surfer_looks_like(magic, n))
+        return gty_surfer_open(path, err, errsz);
+    /* Before delimited text, which an ASCII grid would also pass for. */
+    if (gty_esri_looks_like(magic, n))
+        return gty_esri_open(path, NULL, err, errsz);
     /* Vector data, which is a different kind of thing and not a bad raster.
        Both are read here rather than refused with advice: a survey directory
        holds the grids and the flight lines side by side, and telling somebody
@@ -415,6 +478,17 @@ gty_raster *gty_raster_open(const char *path, char *err, int errsz)
         return NULL;
     }
 
+    /* Files of bare samples, which are known by their name or by the header
+       beside them and by nothing in themselves. */
+    seems = looks_like(magic, &advice);
+    hgt = gty_hgt_looks_like(path, size);
+    if (hgt == 2 || (hgt && !seems))
+        return gty_hgt_open(path, err, errsz);
+    switch (header_beside(path, seems, hdr, sizeof hdr)) {
+    case HDR_ENVI: return gty_envi_open(hdr, path, err, errsz);
+    case HDR_ESRI: return gty_esri_open(hdr, path, err, errsz);
+    }
+
     /* Delimited text, last of all: it is identified by looking like a table
        of numbers rather than by a magic number, so every format that does
        announce itself gets first refusal. */
@@ -424,21 +498,15 @@ gty_raster *gty_raster_open(const char *path, char *err, int errsz)
     /* The data half of an ERS pair has no extension and no magic number, so
        it arrives here looking like nothing at all -- when the whole dataset
        is in fact present and only the argument is wrong. */
-    {
-        char hdr[1024];
-
-        if (gty_ers_header_beside(path, hdr, (int)sizeof hdr) == 0) {
-            snprintf(err, (size_t)errsz,
-                     "%s: this is the data half of an ER Mapper pair -- open "
-                     "%s instead, which is the header that says what these "
-                     "bytes are", path, gty_path_basename(hdr));
-            return NULL;
-        }
+    if (gty_ers_header_beside(path, hdr, (int)sizeof hdr) == 0) {
+        snprintf(err, (size_t)errsz,
+                 "%s: this is the data half of an ER Mapper pair -- open "
+                 "%s instead, which is the header that says what these "
+                 "bytes are", path, gty_path_basename(hdr));
+        return NULL;
     }
 
     {
-        int         advice;
-        const char *seems = looks_like(magic, &advice);
         char        head[64];
         /* What the command should be run on.  Standard input has no name
            to hand to another program, and "gdal_translate - out.tif" is

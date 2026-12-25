@@ -147,6 +147,7 @@ int main(void)
     gty_tests_tiff();
     gty_tests_ers();
     gty_tests_grd();
+    gty_tests_flat();
     gty_tests_vector();
     gty_tests_stress();
 
