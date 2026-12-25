@@ -599,6 +599,106 @@ static void test_blink(void)
     gty_app_close(&a);
 }
 
+static double printed(gty_app *a, const char *what)
+{
+    gty_buf t;
+    double  v;
+
+    memset(&t, 0, sizeof t);
+    CHECK(gty_app_print(a, what, &t) == 0);
+    gty_buf_append(&t, "", 1);
+    v = atof((char *)t.data);
+    gty_buf_free(&t);
+    return v;
+}
+
+/* A place asked for by name is the place that answers, at any zoom. */
+static void test_goto(void)
+{
+    static const double ZOOM[] = { 0.01, 0.5, 1.0, 1.7, 2.0, 3.0 };
+    gty_app  a;
+    gty_buf  t;
+    char     cmd[96], want[96], line[1024];
+    int      i, k;
+
+    gty_test_group("goto answers for the place it was given");
+    CHECK(write_cube("lk_flat", 1, 0.0f) == 0);
+    if (open_two(&a, "lk_flat.img", NULL, -1) != 0) return;
+    a.raster->nlevels = 1;             /* the stored samples at every zoom */
+    memset(&t, 0, sizeof t);
+    for (i = 0; i < 6; i++)
+        for (k = 0; k < 40; k++) {
+            int x = k * 7, y = k * 5;
+
+            snprintf(cmd, sizeof cmd, "zoom %g | goto %d %d", ZOOM[i],
+                     500005 + x * 10, 6999995 - y * 10);
+            CHECK(gty_app_command(&a, cmd) == 0);
+            CHECK(printed(&a, "value") == (double)cube_at(x, y, 0));
+            gty_buf_clear(&t);
+            CHECK(gty_app_print(&a, "position", &t) == 0);
+            gty_buf_append(&t, "", 1);
+            CHECK(atof((char *)t.data) == 500005.0 + x * 10);
+        }
+    /* Zooming about it afterward does not move off it. */
+    CHECK(gty_app_command(&a, "fit | goto 500505 6999495 | zoom 1") == 0);
+    CHECK(printed(&a, "value") == (double)cube_at(50, 50, 0));
+
+    /* Off every side of it a script is told so, not given the edge. */
+    for (i = 0; i < 4; i++) {
+        snprintf(cmd, sizeof cmd, "goto %d %d", i & 1 ? 0 : 999999999,
+                 i & 2 ? 0 : 999999999);
+        CHECK(gty_app_command(&a, cmd) == 0);
+        for (k = 0; k < 2; k++) {
+            gty_buf_clear(&t);
+            CHECK(gty_app_print(&a, k ? "curve" : "value", &t) == 0);
+            gty_buf_append(&t, "", 1);
+            CHECK(strcmp((char *)t.data, k ? "1 --\n" : "--\n") == 0);
+        }
+    }
+    gty_app_handle_input(&a, "l", 1);
+    CHECK(printed(&a, "value") != 0.0);
+    gty_app_close(&a);
+
+    /* The ends of the lines of a survey, and the box round its readings. */
+    CHECK(write_survey("lk_a.csv", 500000.0, 0.0) == 0);
+    if (open_two(&a, "lk_a.csv", NULL, -1) != 0) return;
+    CHECK(gty_app_command(&a, "zoom 1 | goto 500000 7000000") == 0);
+    CHECK(printed(&a, "value") == 0.0);
+    CHECK(gty_app_command(&a, "goto 500990 7000750") == 0);
+    CHECK(printed(&a, "value") == 99.0);
+    gty_buf_clear(&t);
+    CHECK(gty_app_print(&a, "extent", &t) == 0);
+    gty_buf_append(&t, "", 1);
+    snprintf(want, sizeof want, "500000 7000000 500990 7000750\n");
+    CHECK(strcmp((char *)t.data, want) == 0);
+    gty_app_handle_input(&a, "V\x1b[Cll", 6);
+    status_text(&a, line, sizeof line, 1, 0);
+    CHECK(strstr(line, " m") != NULL);
+    gty_app_close(&a);
+
+    /* One value throughout; and coordinates that might be degrees. */
+    {
+        static const char ONE[] = "lon,lat,mag\n1.5,2,42\n1.63,2.02,42\n"
+                                  "1.7,2.1,42\n1.8,2.2,42\n";
+
+        CHECK(put("lk_a.csv", ONE, sizeof ONE - 1) == 0);
+        if (open_two(&a, "lk_a.csv", NULL, -1) != 0) return;
+        CHECK(a.vmin == 41.5 && a.vmax == 42.5);
+        a.raster->crs[0] = 0;
+        a.raster->has_proj = 0;
+        CHECK(ground_unit(a.raster) == -1);
+        snprintf(a.raster->crs, sizeof a.raster->crs, "EPSG:4326");
+        CHECK(ground_unit(a.raster) == 0);
+        snprintf(a.raster->crs, sizeof a.raster->crs, "EPSG:32755");
+        CHECK(ground_unit(a.raster) == 1);
+        a.raster->crs[0] = 0;
+        a.raster->gt.a[0] = 500000.0;
+        CHECK(ground_unit(a.raster) == 1);
+        gty_app_close(&a);
+    }
+    gty_buf_free(&t);
+}
+
 /* What is kept: by undo, by a session, and by a buffer left and returned to. */
 static void test_kept(void)
 {
@@ -693,6 +793,7 @@ void gty_tests_looking(void)
     test_traces();
     test_swipe_of_surveys();
     test_blink();
+    test_goto();
     test_kept();
     test_both_caches();
     for (i = 0; i < (int)(sizeof MADE / sizeof MADE[0]); i++) remove(MADE[i]);

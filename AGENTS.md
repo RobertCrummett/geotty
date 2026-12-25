@@ -128,7 +128,7 @@ Every change must leave the checks green and the documentation true. A
 removal that quietly drops behavior is a bug, not a simplification: say
 what went, in the commit, with the measurement that justified it.
 
-`app/` remains larger than anybody wants -- 18,643 lines -- and "meaningfully
+`app/` remains larger than anybody wants -- 18,711 lines -- and "meaningfully
 smaller" has to be earned by deletion rather than by splitting: a
 `command.c` split was measured at 44 names across the seam.
 
@@ -143,11 +143,11 @@ file is the rules.
 
 Counted with `cat $(git ls-files DIR) | wc -l` in bash, pictures left out.
 
-    src        55,282 lines in 116 files    tests     48,190
-    docs       12,387 lines in 15 files     tools     17,430
+    src        55,450 lines in 116 files    tests     48,569
+    docs       12,456 lines in 15 files     tools     17,525
 
-    app/       18,643   data/    20,265   render/   4,403
-    geo/        3,904   terminal/ 2,384   util/     3,761
+    app/       18,711   data/    20,342   render/   4,404
+    geo/        3,926   terminal/ 2,384   util/     3,761
     platform/   1,314   ui/         360
 
 Nearly all the growth since November is formats: eleven thousand lines in
@@ -156,11 +156,11 @@ allowed to be long; it is not allowed to be known about outside `raster.c`.
 
 ### What passes
 
-    build\tests.exe                524,741 checks, 0 failures
+    build\tests.exe                526,268 checks, 0 failures
     tools\exitcheck.ps1            102 checks
     tools\examplecheck.py          160 examples
     tools\check.ps1                all 25 checks pass
-    tools\mutcheck.py              960 mutations in 160 files
+    tools\mutcheck.py              986 mutations in 164 files
     both compilers                 0 warnings
 
 `tests.exe` runs its suites eight at a time; `tests.exe NAME` runs one.
@@ -243,11 +243,17 @@ Anything else is one converter and a pipe away: `:h shell`.
    changes nothing visible, by design, and `:info` does not count the
    blocks it could not use. The database is also the least fuzzed of the
    four, two distinct refusals against TIFF's 111.
-8. **The readers written on 24 December 2026 have met few files from the wild.**
-   They were checked against GDAL, GMT, numpy and Esri's and Facebook's own
-   libraries, and fuzzed; but no file from ENVI, ArcGIS, Surfer, Google Earth,
-   a GPS receiver or PostGIS, and no LAS 1.4, has been opened. A vector file
-   with a single point is refused as nothing to frame.
+8. **What the newest readers have still not met.** Some two hundred files
+   from agencies and other people's programs were opened on 24 December 2026
+   and compared with GDAL at a few cells or by extent and point count
+   (`docs/FORMATS.md`, under each format): NetCDF and HDF5 products, SRTM,
+   Surfer 6 to 10, Esri grids and shapefiles, LAS 1.0 to 1.4, KML, GPX,
+   GeoJSON, QGIS GeoPackages and ASEG-GDF2. Ten defects came of it, four of
+   them a wrong position or a wrong system. Not opened: anything NASA keeps
+   behind a login (ICESat-2, SMAP, MODIS), a `.flt` or GeoPackage written by
+   ArcGIS, a whole ENVI scene. An ICGEM grid is refused. Not fixed: a VIIRS file
+   opens on its quality flags, and an extent in radians or kilometers does
+   not name its unit.
 9. `tools\shot.ps1 -Post` loses some letters on the way into WezTerm --
    p, r, t, u and z at least -- so `:picture zoom` arrives as `:ice oom`.
    Found photographing search; not explained. A posted word has to be

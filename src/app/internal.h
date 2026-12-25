@@ -289,7 +289,9 @@ void layers_text(gty_app *a, gty_buf *out);
 int  arrivals_all(gty_app *a, int64_t *evictions);
 void blink_turn(gty_app *a, uint64_t now);
 
-/* draw.c: the swap that puts the other dataset on for one frame. */
+/* draw.c: what a length on the ground is measured in, and the swap that puts
+   the other dataset on for one frame. */
+int  ground_unit(const gty_raster *r);
 int  blink_show(gty_app *a, gty_view *held);
 void blink_hide(gty_app *a, int from, const gty_view *held);
 

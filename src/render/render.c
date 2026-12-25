@@ -937,7 +937,7 @@ static double nice_below(double v)
     return (m >= 5.0 ? 5.0 : m >= 2.0 ? 2.0 : 1.0) * p;
 }
 
-void gty_render_scalebar(gty_image *img, double world_per_px, int meters)
+void gty_render_scalebar(gty_image *img, double world_per_px, int unit)
 {
     static const uint8_t INK[3] = { 235, 235, 238 };
     char   label[32];
@@ -963,11 +963,11 @@ void gty_render_scalebar(gty_image *img, double world_per_px, int meters)
     px = (int)(len / world_per_px + 0.5);
     if (px < 8 || px > img->w / 2) return;
 
-    if (meters) {
+    if (unit > 0) {
         if (len >= 1000.0) snprintf(label, sizeof label, "%g km", len / 1000.0);
         else               snprintf(label, sizeof label, "%g m", len);
     } else {
-        snprintf(label, sizeof label, "%g deg", len);
+        snprintf(label, sizeof label, unit ? "%g" : "%g deg", len);
     }
 
     tw = gty_render_text_width(label, tscale);

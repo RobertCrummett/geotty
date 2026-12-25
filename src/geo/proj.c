@@ -610,16 +610,33 @@ static const struct {
     { "Oblique_Mercator",                           GTY_PROJ_OMERC,  2 }
 };
 
+/* Where a vertical system begins, or the end of the text.  ArcGIS appends
+   one after the PROJCS, a compound system holds both, and some lidar
+   software puts it inside.  Either way its UNIT and its AUTHORITY come last
+   and are about height: a New Mexico survey in feet, whose heights gave
+   their foot as 1.0, was placed eleven degrees north of itself. */
+static const char *wkt_vertical(const char *s)
+{
+    static const char *const KW[] = { "VERTCS", "VERT_CS", "VERTCRS" };
+    const char *at = s + strlen(s), *q;
+    size_t      i;
+
+    for (i = 0; i < sizeof KW / sizeof KW[0]; i++)
+        if ((q = wkt_find(s, KW[i])) != NULL && q < at) at = q;
+    return at;
+}
+
 int gty_proj_from_wkt(gty_proj *p, const char *wkt)
 {
     char        buf[128], val[64];
-    const char *q;
+    const char *q, *up;
     double      a = WGS84_A, f = WGS84_F, v, unit = 1.0;
     size_t      i;
     int         flags = 0;
     gty_proj_kind kind = GTY_PROJ_NONE;
 
     if (!p || !wkt || !*wkt) return -1;
+    up = wkt_vertical(wkt);
 
     /* A code, if the text carries one and it is one we know, is the better
        answer: it names the system as well as describing it, and a file that
@@ -634,7 +651,7 @@ int gty_proj_from_wkt(gty_proj *p, const char *wkt)
            system's code and be believed.  The outermost is the one that
            names the whole thing, and in WKT1 the outermost is the last. */
         q = wkt;
-        while ((q = wkt_find(q, "AUTHORITY")) != NULL) {
+        while ((q = wkt_find(q, "AUTHORITY")) != NULL && q < up) {
             char who[32];
 
             if (wkt_arg(q, 0, who, (int)sizeof who) == 0 &&
@@ -642,7 +659,12 @@ int gty_proj_from_wkt(gty_proj *p, const char *wkt)
                 wkt_arg(q, 1, val, (int)sizeof val) == 0 && val[0])
                 last = (int)strtol(val, NULL, 10);
         }
-        if (last > 0 && gty_proj_from_epsg(p, last) == 0) return 0;
+        /* Unless the outermost has none, and what is left is the code of the
+           degrees a projected system was made from: then the coordinates
+           are not degrees, and the parameters say what they are. */
+        if (last > 0 && gty_proj_from_epsg(p, last) == 0 &&
+            (p->kind != GTY_PROJ_LATLON || !wkt_find(wkt, "PROJCS")))
+            return 0;
     }
 
     memset(p, 0, sizeof *p);
@@ -701,12 +723,12 @@ int gty_proj_from_wkt(gty_proj *p, const char *wkt)
     }
     if (!(a > 0.0) || f < 0.0 || f >= 1.0) return -1;
 
-    /* The linear unit is the last UNIT in the text: WKT puts the angular
-       one inside GEOGCS, which comes first.  Guarded by size rather than by
+    /* The linear unit is the last UNIT before any vertical system: WKT puts
+       the angular one inside GEOGCS, which comes first.  Guarded by size rather than by
        position as well, since a degree is 0.0175 of a radian and no linear
        unit any file uses is anywhere near that small. */
     q = wkt;
-    while ((q = wkt_find(q, "UNIT")) != NULL)
+    while ((q = wkt_find(q, "UNIT")) != NULL && q < up)
         if (wkt_arg(q, 1, val, (int)sizeof val) == 0 && val[0]) {
             double u = strtod(val, NULL);
 

@@ -21,4 +21,13 @@ MUTATIONS = [
     ('a .flt read as bytes',
      "        kind = 'F';\n",
      ''),
+    ('NUMBERTYPE ignored',
+     'if (gty_flat_is(k, kn, "numbertype") &&',
+     'if (0 &&'),
+    ('NOAA integers read as unsigned',
+     "h->pixel[0] = v[7] == 'F' ? 'F' : 'S';",
+     "h->pixel[0] = v[7] == 'F' ? 'F' : 'U';"),
+    ('a NUMBERTYPE of floats read as integers',
+     "h->pixel[0] = v[7] == 'F' ? 'F' : 'S';",
+     "h->pixel[0] = 'S';"),
 ]

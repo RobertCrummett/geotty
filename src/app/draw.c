@@ -642,8 +642,11 @@ int gty_app_print(gty_app *a, const char *what, gty_buf *out)
        a column. */
     if (strcmp(what, "extent") == 0) {
         const gty_raster *r = a->raster;
-        gty_extent e = gty_gt_extent(&r->gt, (double)r->width,
-                                   (double)r->height);
+        /* A survey's is its readings', not the window's drawn round them. */
+        const gty_vector *vec = gty_raster_vector(r);
+        gty_extent e = vec ? vec->extent
+                           : gty_gt_extent(&r->gt, (double)r->width,
+                                           (double)r->height);
 
         gty_buf_printf(out, "%.15g %.15g %.15g %.15g\n",
                       e.xmin, e.ymin, e.xmax, e.ymax);
@@ -1048,14 +1051,33 @@ static void fields_join(const gty_fields *fs, char *out, int outsz, int cols)
         snprintf(out + k, (size_t)(outsz - k), "  >");
 }
 
+/* The unit of the ground: 1 for meters, 0 for degrees, and -1 for a file that
+   names no system and whose every coordinate would do as a longitude and a
+   latitude.  Those are nearly always degrees and sometimes a local grid in
+   meters, so no unit is said: ETOPO2 had a scale bar reading "50 m" across
+   the Atlantic. */
+int ground_unit(const gty_raster *r)
+{
+    gty_extent e;
+
+    if (gty_crs_is_geographic(r->crs)) return 0;
+    if (r->crs[0] || r->has_proj) return 1;
+    e = gty_gt_extent(&r->gt, (double)r->width, (double)r->height);
+    return e.xmin >= -181.0 && e.xmax <= 361.0 &&
+           e.ymin >= -91.0 && e.ymax <= 91.0 ? -1 : 1;
+}
+
 /* How far across something is, on the ground, in a unit a person would use.
    Meters up to ten kilometers and kilometers past it; degrees stay degrees,
    because a fraction of a degree is what a geographic grid is measured in. */
 static void format_extent(char *out, int outsz, const gty_raster *r,
                           double w, double h)
 {
-    if (gty_crs_is_geographic(r->crs))
-        snprintf(out, (size_t)outsz, "%.4g x %.4g deg", w, h);
+    int unit = ground_unit(r);
+
+    if (unit <= 0)
+        snprintf(out, (size_t)outsz, "%.4g x %.4g%s", w, h,
+                 unit ? "" : " deg");
     else if (GTY_MAX(w, h) >= 10000.0)
         snprintf(out, (size_t)outsz, "%.4g x %.4g km", w / 1000.0, h / 1000.0);
     else
@@ -1101,12 +1123,32 @@ static void probe_sample(const gty_app *a, const gty_view *v, int level,
                          int64_t *lx, int64_t *ly)
 {
     double ox, oy, sx, sy;
-    double px = a->probe_from_mouse ? a->probe_sx : a->view.w * 0.5;
-    double py = a->probe_from_mouse ? a->probe_sy : a->view.h * 0.5;
+    double px = a->probe_sx, py = a->probe_sy;
 
+    /* Not aimed, it answers for the middle of the view, which is a place and
+       not a pixel: an even window has a boundary there, and the pixel past it
+       is centered half a pixel on.  At 1:1 that is half a sample, so --goto
+       to a sample's own center reported the value and the position of the
+       sample one over and one down.  Moving the view half a pixel in :goto
+       instead would hold only until the next :zoom. */
+    if (!a->probe_from_mouse) {
+        const double lscale = (double)((int64_t)1 << level);
+
+        *lx = gty_render_sample_at(v->cx / lscale, 0.0, 0);
+        *ly = gty_render_sample_at(v->cy / lscale, 0.0, 0);
+        return;
+    }
     gty_render_pixel_origin(v, level, v->w, v->h, &ox, &oy, &sx, &sy);
     *lx = gty_render_sample_at(ox, sx, (int)floor(px));
     *ly = gty_render_sample_at(oy, sy, (int)floor(py));
+}
+
+/* Whether a script is asking about a place a :goto could not get to.  The
+   screen is not told so: there the middle of the window is what it is. */
+static int off_the_data(const gty_app *a, int wait)
+{
+    return wait && a->missed && !a->probe_from_mouse &&
+           a->view.cx == a->missed_cx && a->view.cy == a->missed_cy;
 }
 
 void probe_readout(gty_app *a, int wait, gty_readout *r)
@@ -1231,6 +1273,15 @@ void probe_readout(gty_app *a, int wait, gty_readout *r)
         gty_format_coord(r->coord, sizeof r->coord, probe->raster->crs, wx, wy);
     }
 
+    if (off_the_data(a, wait)) {
+        snprintf(r->valtxt, sizeof r->valtxt, "--");
+        r->ds = probe;
+        r->rx = rx;
+        r->ry = ry;
+        r->level = level;
+        return;
+    }
+
     /* A survey has readings, not a value everywhere.  So the readout answers
        from the nearest one within a few screen pixels and says "--" beyond
        that -- which is the honest answer between two flight lines, and is
@@ -1341,6 +1392,7 @@ static int curve_measure(gty_app *a, int wait, const gty_raster **of)
     a->curve_n = r->nbands;
     a->curve_band = r->band;
     for (i = 0; i < a->curve_n; i++) a->curve_v[i] = (float)NAN;
+    if (off_the_data(a, wait)) return 0;
 
     vec = gty_raster_vector(r);
     if (vec) {
@@ -1439,8 +1491,10 @@ static void line_status(gty_app *a, char *out, int outsz, int cols)
         double gy = dy * gty_gt_pixel_height(&a->raster->gt);
         double g  = sqrt(gx * gx + gy * gy);
 
-        if (gty_crs_is_geographic(a->raster->crs))
-            snprintf(ground, sizeof ground, "%.4g deg", g);
+        int    unit = ground_unit(a->raster);
+
+        if (unit <= 0)
+            snprintf(ground, sizeof ground, "%.4g%s", g, unit ? "" : " deg");
         else if (g >= 10000.0)
             snprintf(ground, sizeof ground, "%.4g km", g / 1000.0);
         else
@@ -2473,7 +2527,7 @@ static void draw_overlays(gty_app *a, const gty_render_opts *o)
     px = gty_gt_pixel_width(&a->raster->gt) * a->view.scale;
     if (px > 0.0 && a->raster->gt.a[1] != 1.0)
         gty_render_scalebar(&a->img, px,
-                           !gty_crs_is_geographic(a->raster->crs));
+                           ground_unit(a->raster));
 }
 
 /* The distribution of what is on screen -- or of what is inside the region,

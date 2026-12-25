@@ -845,7 +845,7 @@ words rather than as a picture, so a program driving this one can act, ask and
 see without a terminal anywhere.
 
     $ geotty --print value --zoom 1 --cmd "goto 27.5S 147.5E" survey.tif
-    47.5837326
+    47.4343681
 
 `value`, `position` and `level` are one answer with no sentence around them,
 which is what something parsing the output wants. **A place with no value
@@ -854,7 +854,7 @@ the raster -- so an answer can never be mistaken for a reading. `status` gives
 the whole line instead:
 
     $ geotty --print status --zoom 1 --cmd "goto 27.5S 147.5E" survey.gty
-    survey.gty  4096x4096 float32  L0 1:1  549425.00 6958025.00 = 47.5837 ...
+    survey.gty  4096x4096 float32  L0 1:1  549375.00 6958075.00 = 47.4344 ...
 
 Keys and questions compose, so measuring an area needs no option of its own:
 put a selection up with `--keys`, then ask for the line it changes.

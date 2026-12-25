@@ -514,9 +514,9 @@ static void describe(const gpkg *g, int which, const gty_vector *v,
     uint8_t  m[8];
     gty_file *f;
 
-    snprintf(out, outsz, "GeoPackage, %lld point%s in %lld %s, %d field%s",
+    snprintf(out, outsz, "GeoPackage, %lld point%s in %lld %s%s, %d field%s",
              (long long)v->npts, v->npts == 1 ? "" : "s", (long long)v->nfeat,
-             v->lines ? "lines" : "shapes", v->nfields,
+             v->lines ? "line" : "shape", v->nfeat == 1 ? "" : "s", v->nfields,
              v->nfields == 1 ? "" : "s");
     if (g->nnumeric > g->nf) {
         snprintf(part, sizeof part, " of %d", g->nnumeric);

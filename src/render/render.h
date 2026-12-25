@@ -351,7 +351,8 @@ void gty_render_colorbar(gty_image *img, const gty_render_opts *o,
 void gty_render_text_halo(gty_image *img, int x, int y, int scale,
                          const char *s, const uint8_t rgb[3]);
 
-void gty_render_scalebar(gty_image *img, double world_per_px, int meters);
+/* `unit` is 1 for meters, 0 for degrees, -1 for a length nobody named. */
+void gty_render_scalebar(gty_image *img, double world_per_px, int unit);
 
 /* The smallest text this can draw and still be read: five pixels tall, and
    only the characters a number or a distance needs.  Exposed because the

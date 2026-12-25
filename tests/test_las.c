@@ -227,7 +227,7 @@ static void test_thinning(void)
         { 9,   5, "every 2nd of 10 points" },
         { 5,   5, "every 2nd of 10 points" },
         { 4,   4, "every 3rd of 10 points" },
-        { 1,   1, NULL },                     /* one place is no picture */
+        { 1,   1, "every 10th of 10 points" },
     };
     char err[512];
     int  k, i;
@@ -240,7 +240,6 @@ static void test_thinning(void)
         gty_vector *v;
         int         stride = (10 + T[k].max - 1) / T[k].max;
 
-        if (!T[k].say) { CHECK(r == NULL); continue; }
         CHECK(r != NULL);
         if (!r) continue;
         v = gty_raster_vector(r);

@@ -729,6 +729,10 @@ typedef struct {
     /* Inspection: the viewport center unless the mouse is over the image. */
     double probe_sx, probe_sy;
     int    probe_from_mouse;
+    /* Where a :goto off the data came to rest.  A script asking there is told
+       `--` rather than the value at the edge, until the view moves. */
+    int    missed;
+    double missed_cx, missed_cy;
 
     /* Mouse drag. */
     int drag_active, drag_col, drag_row;

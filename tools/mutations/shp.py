@@ -86,4 +86,10 @@ MUTATIONS = [
     ('the magic number not checked',
      'return n >= 32 && be32(m) == SHP_MAGIC && le32(m + 28) == 1000;',
      'return n >= 32;'),
+    ('a system nobody registered left without its name',
+     'v->crs, (int)sizeof v->crs) == 0;',
+     'v->crs, 1) == 0;'),
+    ('the parameters of a .prj not used',
+     'v->has_proj = gty_proj_from_wkt_horizontal(',
+     'v->has_proj = 0 && gty_proj_from_wkt_horizontal('),
 ]

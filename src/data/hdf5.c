@@ -677,33 +677,68 @@ static void read_filters(object *o, span s)
     o->v.nf = n;
 }
 
+/* The samples of an array small enough to be kept in its header. */
+static void keep_compact(h5_var *v, span *s)
+{
+    const uint8_t *p = take(s, (size_t)v->nbytes);
+
+    free(v->compact);
+    v->compact = NULL;
+    if (p && v->nbytes) {
+        v->compact = gty_xmalloc((size_t)v->nbytes);
+        memcpy(v->compact, p, (size_t)v->nbytes);
+    }
+}
+
 static void read_layout(h5 *h, object *o, span s)
 {
     h5_var *v = &o->v;
     int     ver = (int)num(&s, 1), nd, i, enc = 4, flags = 0;
 
     o->has_layout = 1;
+    if (ver == 1 || ver == 2) {
+        /* HDF5 1.6.2 and before, which is what the Aura satellite's products
+           and KNMI's radar volumes are still written as.  The sizes here are
+           the array's own again except when it is chunked, and a
+           contiguous one does not say how long it is. */
+        nd = (int)num(&s, 1);
+        v->cls = (int)num(&s, 1);
+        (void)take(&s, 5);
+        if (v->cls != 0) v->at = num_offset(h, &s);
+        if (v->cls > 2) {
+            say_why(o, "is stored in a way this does not know");
+            return;
+        }
+        if (v->cls != 2) {
+            (void)take(&s, 4 * (size_t)nd);
+            if (v->cls == 0) {
+                v->nbytes = num(&s, 4);
+                keep_compact(v, &s);
+            }
+            return;
+        }
+        if (nd < 2 || nd > GTY_NC_MAXDIMS + 1) {
+            say_why(o, "is chunked in a way this does not know");
+            return;
+        }
+        v->nd = nd - 1;
+        for (i = 0; i < v->nd; i++) v->chunk[i] = num(&s, 4);
+        v->elem = (uint32_t)num(&s, 4);
+        v->index = IX_BT1;
+        return;
+    }
     if (ver < 3 || ver > 4) {
         char why[96];
 
-        /* 1 and 2 are HDF5 1.6.2 and before, and no such file was to hand. */
         snprintf(why, sizeof why, "is stored in layout version %d, and this "
-                 "reads 3 and 4 -- h5repack IN OUT rewrites it", ver);
+                 "reads 1 to 4 -- h5repack IN OUT rewrites it", ver);
         say_why(o, why);
         return;
     }
     v->cls = (int)num(&s, 1);
     if (v->cls == 0) {
-        const uint8_t *p;
-
         v->nbytes = num(&s, 2);
-        p = take(&s, (size_t)v->nbytes);
-        free(v->compact);
-        v->compact = NULL;
-        if (p && v->nbytes) {
-            v->compact = gty_xmalloc((size_t)v->nbytes);
-            memcpy(v->compact, p, (size_t)v->nbytes);
-        }
+        keep_compact(v, &s);
         return;
     }
     if (v->cls == 1) {
@@ -1818,17 +1853,23 @@ static void walk(h5 *h, gty_nc *nc, uint64_t root, seen **list)
 
 static const uint8_t SIGNATURE[8] = { 0x89, 'H', 'D', 'F', '\r', '\n', 0x1a, '\n' };
 
+/* How much of somebody else's may come first.  The format allows any power of
+   two from 512 up. */
+#define FURTHEST 2048
+
 int gty_hdf5_looks_like(const void *head, size_t n)
 {
     const uint8_t *p = head;
+    size_t         at;
 
-    return (n >= 8 && memcmp(p, SIGNATURE, 8) == 0) ||
-           (n >= 520 && memcmp(p + 512, SIGNATURE, 8) == 0);
+    for (at = 0; at + 8 <= n && at <= FURTHEST; at = at ? 2 * at : 512)
+        if (memcmp(p + at, SIGNATURE, 8) == 0) return 1;
+    return 0;
 }
 
 gty_raster *gty_hdf5_open(const char *path, char *err, int errsz)
 {
-    uint8_t   b[600] = { 0 };
+    uint8_t   b[FURTHEST + 88] = { 0 };
     h5_file  *hf;
     h5       *h;
     gty_nc   *nc;
@@ -1858,7 +1899,10 @@ gty_raster *gty_hdf5_open(const char *path, char *err, int errsz)
     h->reads = OPEN_READS;
 
     (void)gty_file_pread(f, b, (size_t)GTY_MIN(h->size, sizeof b), 0);
-    if (memcmp(p, SIGNATURE, 8) != 0) { p += 512; h->base = 512; }
+    while (memcmp(p, SIGNATURE, 8) != 0 && h->base < FURTHEST) {
+        h->base = h->base ? 2 * h->base : 512;
+        p = b + h->base;
+    }
     ver = p[8];
     s.p = p + 9;
     s.end = b + sizeof b;

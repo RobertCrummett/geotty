@@ -40,7 +40,7 @@ open.
 | `GEOTTYRS`                             | `.gty` (`src/data/native.c`) |
 | `II` or `MM`                           | TIFF (`src/data/geotiff.c`) |
 | `CDF` and a version byte               | NetCDF classic (`src/data/netcdf.c`) |
-| `89 48 44 46 0D 0A 1A 0A`, first or after 512 bytes | HDF5, NetCDF-4 (`src/data/hdf5.c`) |
+| `89 48 44 46 0D 0A 1A 0A`, first or after 512, 1024 or 2048 bytes | HDF5, NetCDF-4 (`src/data/hdf5.c`) |
 | `!CBD`                                 | GDB (`src/data/gdb.c`)      |
 | a whole header that is possible        | GRD (`src/data/grd.c`)      |
 | `DatasetHeader` in the first kilobyte  | ERS (`src/data/ers.c`)      |
@@ -801,6 +801,10 @@ One raster pixel is one reading apart on the ground — the median gap between
 consecutive readings along a feature — so a fitted view frames the survey and
 1:1 puts one reading in one screen pixel.
 
+A file with one place in it — a pin saved out of Google Earth, a single
+waypoint — has no extent to frame. It opens in a window of 101 cells with the
+place in the middle, a cell being one unit, or 0.00001 of a degree.
+
 **Fields are bands.** A survey's columns are exactly what `nbands` already
 means to the rest of the program, so `:band` selects a channel here too and
 `:info` names it. None of that had to be written twice, and that
@@ -835,9 +839,12 @@ file.
 
 Attributes are per shape, and each numeric (`N` or `F`) field of the `.dbf`
 becomes a band, copied down onto every point of its shape. That is what makes
-a line-number field color a whole line. A `.prj` is read for the last
-`AUTHORITY["EPSG","nnnn"]` in it; failing that, the first quoted name, so the
-readout can at least say which system the numbers are in.
+a line-number field color a whole line. A `.prj` is read for the
+`AUTHORITY["EPSG","nnnn"]` of the system itself; failing that, its name, so the
+readout can at least say which system the numbers are in. A vertical system
+in the same text (`VERTCS`, `VERT_CS`) is about heights, and neither its code
+nor its unit is taken for the grid's; that holds for every format that
+carries WKT.
 
 Shapes are counted rather than trusted: a shapefile with a gap in its record
 numbering would otherwise read the wrong row of the table.
@@ -986,9 +993,13 @@ arrived, and `:info` gives both counts.
 What was tested: every point format, from fixtures written out of the
 specification's tables; and one public file, PDAL's `1.2-with-color.las`,
 1,065 points of format 3, against numpy reading the same bytes — nine channel
-ranges and 99 single values, all equal. **No real file of version 1.4, or of
-any format from 4 up, has been through it.** Waveform packets (formats 4, 5, 9
-and 10) are skipped over and not read.
+ranges and 99 single values, all equal. Since then eighteen public files of
+versions 1.0 to 1.4, formats 0, 1, 3, 6 and 7, from NOAA's VDatum and PDAL's
+collection. The ranges of elevation, intensity and class agree in all with the
+points unpacked by a separate script, and the corner is GDAL's to within a
+cell in the twelve whose system both can compute. One, a New Mexico tile whose
+WKT gives its heights a foot of 1.0, was first placed eleven degrees north.
+Waveform packets (formats 4, 5, 9 and 10) are skipped over and not read.
 
 ## ASEG-GDF2
 
@@ -1011,6 +1022,11 @@ whether or not its records carry their type's name.
 numbers as they are for plain text: `EASTING`, `EAST`, `E`, `X` and their
 partners first, then longitude and latitude, looking at the field name and
 then at `NAME=`, with datum and grid (`EASTMGA56`, `GDA94LONG`) set aside.
+A field called a latitude or a longitude stays one whatever its `NAME=` says.
+Failing all of those, the first two names that begin alike and end in
+`easting` and `northing`, or `longitude` and `latitude`: `heli_easting` and
+`heli_northing`, where the helicopter and the loop below it have a position
+each.
 Where a file has both pairs the projected one is used and the other stays on
 as channels. A file with neither is refused with the names it does have.
 
@@ -1048,9 +1064,16 @@ through rather than held, so what is bounded is the readings, at 1 GB. A
 What was tested: a 25 MB USGS airborne electromagnetic delivery, 9,854
 readings on 3 lines, against numpy splitting the same text — the extent, 15
 channel ranges and 136 single values, all equal. The attribute spellings in
-the tests are modelled on published definitions, but only that one delivery
-has been opened whole. A `PROJ` record is known from descriptions of it and
-not from a file: its projection parameters are not used, only its name.
+the tests are modelled on published definitions.
+
+Then twelve published pairs, eight of them airborne electromagnetics, most
+from Geoscience Australia's `ga-aem`, and four the ASEG's own examples.
+Up to twelve values in each were compared with the text split by a
+separate script. They agree wherever the viewer lands on the reading asked
+for, which `--goto` did not always do at the end of a line until later that day. Three more are
+refused: a file of waveforms with no positions, and two examples whose
+records do not follow their definitions. A `PROJ` record's projection
+parameters are not used, only its name.
 
 ## ENVI, Esri, SRTM and Surfer: the plain arrays
 
@@ -1105,14 +1128,16 @@ not zero, and a header whose `file type` is TIFF. Not read and not mentioned:
 `src/data/esri.c`. Read: `NROWS`, `NCOLS`, `NBANDS`, `NBITS`, `PIXELTYPE`,
 `BYTEORDER`, `LAYOUT`, `SKIPBYTES`, `BANDROWBYTES`, `TOTALROWBYTES`,
 `BANDGAPBYTES`, `NODATA`, `ULXMAP` with `ULYMAP`, `XDIM` and `YDIM`, and the
-ASCII grid's keywords, which are what a `.flt` header uses. `ULXMAP` is the
-center of the upper left pixel; `XLLCORNER` is the outer corner of the lower
+ASCII grid's keywords, which are what a `.flt` header uses. `NUMBERTYPE`,
+which NOAA's ETOPO grids have in its place (`2_BYTE_INTEGER`, `4_BYTE_FLOAT`),
+gives the size and the kind at once, and its integers are signed. `ULXMAP` is
+the center of the upper left pixel; `XLLCORNER` is the outer corner of the lower
 left one.
 
 - **Integers are unsigned** unless `PIXELTYPE` says otherwise, or unless
   nodata is negative, which says it just as well. GTOPO30 is the case.
 - **A `.flt` is float32.** Its header does not say so; the name or an origin
-  written the ASCII grid's way does.
+  written the ASCII grid's way does, unless there is a `NUMBERTYPE`.
 - **Row padding is honored.** GDAL 3.10 ignores `BANDROWBYTES` and
   `TOTALROWBYTES`, so a padded file reads differently there.
 - **Nodata is -9999 for a `.flt` that gives none**, as its description says,
@@ -1173,9 +1198,16 @@ rotations described above. An ASCII grid and a Surfer 6 grid written by GMT
 6.5 agree with the function they were made from.
 
 Damage: 40,000 mutants of each of eight seeds under AddressSanitizer, with no
-fault. Everything was written by GDAL, by GMT or by the tests from
-the specifications. No file from ENVI, ArcGIS or Surfer itself, and no SRTM tile
-from its archive, has been through these readers.
+fault. All of that was written by GDAL, by GMT or by the tests from
+the specifications.
+
+Then real ones, at six cells each against GDAL 3.10, every value and position
+equal: SRTM tiles from NASA's archive, viewfinderpanoramas, ArduPilot and
+the AWS terrain set; Surfer 6, 7 and text grids, one written by Surfer 10; a
+WorldClim `.bil`; ASCII grids from the USGS and the German weather service.
+NOAA's ETOPO2 agrees with its own bytes at four places. An AVIRIS-NG scene, ENVI and
+rotated, has GDAL's position; only its first 80 MB were fetched. Still not
+seen: a `.flt` written by ArcGIS.
 
 ## GeoJSON, KML, GPX and WKT
 
@@ -1267,8 +1299,12 @@ no value different. `flight.geojson` renders to the same pixels as
 31,187 randomly damaged copies of twelve of those files, under
 AddressSanitizer: no fault, and the slowest took half a second.
 
-Not checked: a file written by Google Earth, by a GPS receiver or by PostGIS —
-those fixtures were written from the specifications.
+Then real ones against OGR: Google's `KML_Samples.kml`, KML from the Census
+Bureau, KMZ from an ArcGIS server and the National Hurricane Center, a dozen
+GPX tracks including a Garmin's, and GeoJSON from the USGS, an ArcGIS server
+and CARTO, which is PostGIS. The number of points agrees in all but two. OGR
+counts five more in `KML_Samples.kml`, the outline of a ground overlay, which
+is a picture and is not drawn here; and one fewer in a small test file.
 
 ## GeoPackage
 
@@ -1364,8 +1400,10 @@ write-ahead mode, with two transactions committed and a third not: 28,236
 rows, the same as SQLite gave a second reader. 1,406 damaged copies under the
 address sanitizer, with nothing found.
 
-Not checked: a GeoPackage written by QGIS or ArcGIS rather than by GDAL or
-SQLite; the 4 GB refusal, which no file was made big enough to reach.
+Nine GeoPackages of shapes from the QGIS project's own test data: in five the
+number of points is OGR's, and the four refused have no shapes in OGR either.
+Not checked: one written by ArcGIS; the 4 GB refusal, which no file was made
+big enough to reach.
 
 ## NetCDF
 
@@ -1435,10 +1473,17 @@ and on the geotransform to 5e-14. Four GMT grids, two of them one-dimensional
 and one packed, agreed with `gmt grd2xyz` exactly in value and position. CDF-5
 was compared with the same data in CDF-1, since that GDAL does not open it.
 Every prefix of a file, and a file with each byte in turn spoiled, is run
-by the suite. Rotated-pole and geostationary grids open and are named, and no
-real one has been tried. One point in each of the projections above agrees with
+by the suite. One point in each of the projections above agrees with
 `cs2cs` to 1e-7 of a degree; a stereographic about 45 north did not, which is
 why it is only named.
+
+**And against real products**, up to six cells of a band and compared with
+GDAL: NOAA's daily sea surface temperature, NCEP and ECMWF reanalyses, GPCP,
+Coral Reef Watch, output of WRF, ROMS, CESM, NEMO and the Met Office, rotated
+pole grids of CORDEX. Position and value agree, but for three differences
+of convention: GDAL applies `valid_range` and this does not; a geostationary
+grid is reported in the file's radians, where GDAL multiplies by the height of
+the satellite; and a grid in kilometers is reported in kilometers.
 
 There is no pyramid in the format, so a zoomed-out view of a large grid reads
 all of it.
@@ -1451,10 +1496,10 @@ NetCDF's, above; a group's name comes before a variable's, `Grid/precip`.
 
 | Part | Read |
 |---|---|
-| superblock | versions 0 to 3, at the start or behind 512 bytes |
+| superblock | versions 0 to 3, at the start or behind 512, 1024 or 2048 bytes |
 | groups | symbol tables, compact links, links in a heap; hard links only |
 | object headers | versions 1 and 2, continued or not |
-| layout | compact, contiguous and chunked, message versions 3 and 4 |
+| layout | compact, contiguous and chunked, message versions 1 to 4 |
 | chunk indexes | version 1 B-tree, single chunk, implicit, fixed array, extensible array, version 2 B-tree |
 | filters | deflate, shuffle, fletcher32, the last verified |
 | types | integers of 1 to 8 bytes, IEEE 32- and 64-bit floats, either byte order; enumerations as their integers |
@@ -1473,7 +1518,7 @@ interpreted, so those open the same way.
 
 **Refused by name**: szip, n-bit, scale-offset, bzip2, LZF, LZ4, Blosc,
 Zstandard and any other filter (`h5repack -f GZIP=4 IN OUT` rewrites the file);
-chunks over 256 MB; layout versions 1 and 2, from before HDF5 1.6.3; floats that are
+chunks over 256 MB; floats that are
 not IEEE single or double, bit fields and integers narrower than their bytes;
 virtual datasets and samples in external files; more than 8 dimensions; a file
 shorter than its superblock says. Soft and external links, and attributes
@@ -1494,7 +1539,11 @@ mutants of nineteen files have not crashed it, and every one ended, the slowest
 in 1.4 seconds. The suite repeats a small part of it. Metadata checksums are not
 verified.
 
-No satellite product has been opened: only what the libraries and GMT write.
+Then real products, by value against GDAL: GPM's radar and IMERG, a VIIRS
+channel from NOAA-20 behind its 1,024 bytes of XML, Sentinel-5P, GOES-16, and
+weather radar volumes from KNMI and the Bureau of Meteorology. KNMI's and
+Aura MLS's are in the layout of HDF5 before 1.6.3. No ICESat-2, SMAP or
+MODIS file: those need an account.
 
 ## What is not read
 

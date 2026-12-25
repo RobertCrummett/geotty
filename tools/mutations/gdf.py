@@ -36,4 +36,13 @@ MUTATIONS = [
     ('arrays kept ahead of the columns behind them',
      '(c->repeat > 1) != pass) continue;',
      '0 * pass) continue;'),
+    ('an easting made of a column called a latitude',
+     'if (!strncmp(buf, "lat", 3) || !strncmp(buf, "lon", 3))',
+     'if (0)'),
+    ("an easting paired with another instrument's northing",
+     'memcmp(a, b, n - nx) != 0) continue;',
+     '0) continue;'),
+    ('no position where each instrument has its own',
+     'if (n < nx || strcmp(a + n - nx, xw) != 0) continue;',
+     'if (1) continue;'),
 ]

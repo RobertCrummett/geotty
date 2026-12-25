@@ -3289,7 +3289,8 @@ way `--contour` and `--border` are, because what a survey frame costs is not
 what drawing the readings costs. That made the open item about
 `gty_render_vector` measurable for the first time, and then fixable:
 
-    buildvbench.exe --frames 30 --size 1600x1000 survey.csv
+    build
+vbench.exe --frames 30 --size 1600x1000 survey.csv
 
     30 frames: mean 11.22 ms, worst 11.83 ms
       of which the 1000000 readings: 9.78 ms a frame
@@ -4707,3 +4708,22 @@ Then the viewer itself:
 
 The last point is worth repeating deliberately, including quitting from
 inside the command line and while the mouse is held down.
+
+## A place is not a pixel
+
+The readout answers for the pixel under the mouse. With no mouse it answered
+for "the pixel at the middle of the window", and an even window has no such
+pixel: it took the one past the middle, whose center is half a pixel on. At
+1:1 that is half a sample. So `--goto 0,90 --zoom 1` on an NCEP temperature
+grid, a place that is exactly a sample's center, printed -29.2428 at
+`2.5 87.5`. The sample asked for holds -28.1347. The value and the position
+agreed with each other, which is why nobody noticed.
+
+Found on 24 December 2026 by comparing real files with GDAL, after half a
+million checks had passed over it. Now the middle of the view is a place, and
+the sample holding it answers. A mouse still answers for its pixel.
+
+The manual had two of the wrong numbers in it, checked on every run against
+the program that had made them. And `--goto` off the data printed `--` as
+promised only because the overshoot fell outside, at three corners of four.
+It is asked for now.

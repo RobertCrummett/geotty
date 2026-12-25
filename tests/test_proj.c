@@ -461,6 +461,40 @@ static void test_proj_from_description(void)
     CHECK(gty_proj_from_proj4(&p, "+proj=tmerc +lon_0=0 +ellps=WGS84 "
                                  "+units=nosuch", "odd") == -1);
 
+    /* Heights have a unit of their own, and it is not the grid's.  Inside
+       the PROJCS, as a New Mexico lidar tile has it, and after it, as
+       ArcGIS writes a .prj.  The position is cs2cs's. */
+    {
+#define NM(tail) "PROJCS[\"NM\",GEOGCS[\"g\",DATUM[\"d\"," \
+            "SPHEROID[\"GRS 1980\",6378137,298.257222101]]," \
+            "UNIT[\"degree\",0.0174532925199433]]," \
+            "PROJECTION[\"Transverse_Mercator\"]," \
+            "PARAMETER[\"latitude_of_origin\",31]," \
+            "PARAMETER[\"central_meridian\",-106.25]," \
+            "PARAMETER[\"scale_factor\",0.9999]," \
+            "PARAMETER[\"false_easting\",1640416.667]," \
+            "PARAMETER[\"false_northing\",0]," \
+            "UNIT[\"US survey foot\",0.3048006096012192]" tail
+        static const char *const W[] = {
+            NM(",VERTCS[\"h\",VERT_DATUM[\"v\",2005],"
+               "UNIT[\"US survey foot\",1.0]]]"),
+            NM("],VERTCS[\"NAVD_1988\",VDATUM[\"v\"],"
+               "PARAMETER[\"Vertical_Shift\",0.0],UNIT[\"Meter\",1.0]]"),
+            /* and a height's code is not the system's */
+            NM("],VERT_CS[\"v\",UNIT[\"metre\",1],"
+               "AUTHORITY[\"EPSG\",\"32750\"]]"),
+        };
+#undef NM
+        int i;
+
+        for (i = 0; i < 3; i++) {
+            CHECK(gty_proj_from_wkt(&p, W[i]) == 0);
+            CHECK(gty_proj_to_lonlat(&p, 1694038.0, 1816491.0, &lon, &lat)
+                  == 0);
+            CHECK(fabs(lon - (-106.068731452)) < 1e-7 && fabs(lat - 35.992243926) < 1e-7);
+        }
+    }
+
     /* Rubbish in, refusal out. */
     CHECK(gty_proj_from_proj4(&p, "", NULL) == -1);
     CHECK(gty_proj_from_proj4(&p, "not a proj string", NULL) == -1);

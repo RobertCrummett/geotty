@@ -178,6 +178,90 @@ static void test_indexes(void)
     gty_file_remove(H5F);
 }
 
+/* The nth layout message rewritten as HDF5 1.6.2 and before wrote it, which
+   no library does any more.  It is the longer of the two for a chunked
+   array and for a compact one, so it takes the room of the message after
+   it, which is the time of writing. */
+static void backdate(uint8_t *b, size_t n, int nth, int ver)
+{
+    static const uint8_t DIMS[8] = { 20, 0, 0, 0, 30, 0, 0, 0 };
+    uint8_t m[32];
+    size_t  i;
+
+    for (i = 8; i + 1300 < n; i++)
+        if (b[i - 8] == 8 && !b[i - 7] && !b[i - 3] && !b[i - 2] &&
+            !b[i - 1] && b[i] == 3 && b[i + 1] < 3 && nth-- == 0) break;
+    CHECK(i + 1300 < n);
+    if (i + 1300 >= n) return;
+    memcpy(m, b + i, sizeof m);
+    CHECK(m[1] == 1 || b[i + b[i - 6] + (b[i - 5] << 8)] == 18);
+    if (m[1] == 0) memmove(b + i + 20, b + i + 4, 1200);
+    b[i] = (uint8_t)ver;
+    b[i + 1] = 2;
+    b[i + 2] = m[1];
+    memset(b + i + 3, 0, 5);
+    if (m[1] == 1) {
+        memcpy(b + i + 8, m + 2, 8);
+        memcpy(b + i + 16, DIMS, 8);
+        return;
+    }
+    b[i - 6] += 16;
+    if (m[1] == 2) {
+        b[i + 1] = m[2];
+        memcpy(b + i + 8, m + 3, 20);
+        return;
+    }
+    memcpy(b + i + 8, DIMS, 8);
+    memcpy(b + i + 16, m + 2, 2);
+    memset(b + i + 18, 0, 2);
+}
+
+static void test_older_still(void)
+{
+    char        err[512];
+    uint8_t    *b = RAW(HDF5_OLD), *more;
+    gty_raster *r;
+    size_t      by;
+
+    gty_test_group("hdf5: layouts from before 1.6.3");
+    backdate(b, HDF5_OLD_RAW, 2, 1);
+    backdate(b, HDF5_OLD_RAW, 1, 2);
+    backdate(b, HDF5_OLD_RAW, 0, 1);
+    r = open_raw(b, HDF5_OLD_RAW, err);
+    if (!r) { printf("  %s\n", err); CHECK(0); return; }
+    CHECK(r->nbands == 3);
+    CHECK(gty_raster_select_band(r, band_called(r, "group/inner")) == 0);
+    CHECK(wrong(r, half) == 0);
+    CHECK(gty_raster_select_band(r, band_called(r, "part")) == 0);
+    CHECK(wrong(r, part) == 0);
+    CHECK(gty_raster_select_band(r, band_called(r, "whole")) == 0);
+    CHECK(wrong(r, plain) == 0);
+    gty_raster_close(r);
+
+    b = RAW(HDF5_BEHIND);
+    backdate(b, HDF5_BEHIND_RAW, 0, 1);
+    r = open_raw(b, HDF5_BEHIND_RAW, err);
+    if (!r) { printf("  %s\n", err); CHECK(0); return; }
+    CHECK(wrong(r, plain) == 0);
+    gty_raster_close(r);
+
+    /* Behind 1,024 bytes, where the weather satellites' XML goes, and 2,048;
+       and behind 4,096, which is not looked for. */
+    for (by = 1024; by <= 4096; by *= 2) {
+        b = RAW(HDF5_BEHIND);
+        more = gty_xcalloc(by - 512 + HDF5_BEHIND_RAW, 1);
+        memcpy(more, "<?xml version=\"1.0\"?>", 21);
+        memcpy(more + by, b + 512, HDF5_BEHIND_RAW - 512);
+        free(b);
+        r = open_raw(more, by - 512 + HDF5_BEHIND_RAW, err);
+        CHECK((r != NULL) == (by <= 2048));
+        if (!r) continue;
+        CHECK(wrong(r, plain) == 0);
+        gty_raster_close(r);
+    }
+    gty_file_remove(H5F);
+}
+
 /* -------------------------------------------------------------- NetCDF-4 */
 
 static void test_netcdf4(void)
@@ -363,6 +447,7 @@ void gty_tests_hdf5(void)
 {
     test_old();
     test_indexes();
+    test_older_still();
     test_netcdf4();
     test_refusals();
     test_damage();

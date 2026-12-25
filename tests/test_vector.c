@@ -1045,6 +1045,7 @@ static void test_comment_is_not_a_row(void)
 
 #define SHPFILE "gty_test.shp"
 #define DBFFILE "gty_test.dbf"
+#define PRJFILE "gty_test.prj"
 
 static void put_be32(uint8_t *p, int32_t v)
 {
@@ -1402,6 +1403,81 @@ static void test_shapefile_hostile_counts(void)
     gty_file_remove(SHPFILE);
 }
 
+/* A .prj with heights in it: the code at the end of one is the heights' own,
+   and the shapefile was named after it. */
+static void test_a_prj_with_heights(void)
+{
+    static const char *const PRJ =
+        "COMPD_CS[\"both\",PROJCS[\"UTM 13\",GEOGCS[\"g\",DATUM[\"d\","
+        "SPHEROID[\"s\",6378137,298.257222101]],UNIT[\"degree\","
+        "0.0174532925199433],AUTHORITY[\"EPSG\",\"4269\"]],PROJECTION["
+        "\"Transverse_Mercator\"],PARAMETER[\"central_meridian\",-105],"
+        "PARAMETER[\"scale_factor\",0.9996],PARAMETER[\"false_easting\","
+        "500000],UNIT[\"metre\",1]%s],VERT_CS[\"NAVD88\",UNIT[\"foot\","
+        "0.3048],AUTHORITY[\"EPSG\",\"5703\"]]]";
+    static const char *const OWN[] = { ",AUTHORITY[\"EPSG\",\"26913\"]", "" };
+    char wkt[1024], err[256] = {0};
+    int  k;
+
+    gty_test_group("a shapefile whose .prj has heights in it");
+    for (k = 0; k < 2; k++) {
+        gty_raster *r;
+
+        if (write_shapefile() != 0) { CHECK(0); return; }
+        snprintf(wkt, sizeof wkt, PRJ, OWN[k]);
+        CHECK(write_text(PRJFILE, wkt) == 0);
+        r = gty_raster_open(SHPFILE, err, sizeof err);
+        CHECK(r != NULL);
+        if (r) {
+            const gty_vector *v = gty_raster_vector(r);
+
+            CHECK(strcmp(v->crs, k ? "UTM 13" : "EPSG:26913") == 0);
+            CHECK(v->has_proj && v->proj.kind == GTY_PROJ_TM);
+            CHECK(v->proj.x0 == 500000);
+            gty_raster_close(r);
+        }
+    }
+    gty_file_remove(SHPFILE);
+    gty_file_remove(DBFFILE);
+    gty_file_remove(PRJFILE);
+}
+
+/* One pin saved out of Google Earth is a file people have.  It has no extent
+   to fit, so the window is made around it. */
+static void test_one_place(void)
+{
+    static const char *const KML =
+        "<?xml version=\"1.0\"?><kml><Placemark><name>a</name><Point>"
+        "<coordinates>-122.5,37.25,0</coordinates></Point></Placemark></kml>";
+    static const char *const JSON =
+        "{\"type\":\"Feature\",\"crs\":{\"type\":\"name\",\"properties\":{"
+        "\"name\":\"EPSG:32610\"}},\"properties\":{\"v\":7},\"geometry\":{"
+        "\"type\":\"Point\",\"coordinates\":[500000,4100000]}}";
+    int k;
+
+    gty_test_group("a file with one place in it");
+    for (k = 0; k < 2; k++) {
+        const char *path = k ? "gty_one.geojson" : "gty_one.kml";
+        double      x = k ? 500000 : -122.5, y = k ? 4100000 : 37.25;
+        double      cell = k ? 1.0 : 1e-5;
+        char        err[256] = {0};
+        gty_raster *r;
+
+        if (write_text(path, k ? JSON : KML) != 0) { CHECK(0); continue; }
+        r = gty_raster_open(path, err, sizeof err);
+        CHECK(r != NULL);
+        if (r) {
+            CHECK(gty_raster_vector(r)->npts == 1);
+            CHECK(r->width == 101 && r->height == 101);
+            CHECK_NEAR(r->gt.a[1], cell, cell * 1e-9);
+            CHECK_NEAR(r->gt.a[0] + 50.5 * r->gt.a[1], x, cell * 1e-3);
+            CHECK_NEAR(r->gt.a[3] + 50.5 * r->gt.a[5], y, cell * 1e-3);
+            gty_raster_close(r);
+        } else printf("  %s\n", err);
+        gty_file_remove(path);
+    }
+}
+
 static void test_vector_refusals(void)
 {
     char       err[256] = {0};
@@ -1409,16 +1485,11 @@ static void test_vector_refusals(void)
 
     gty_test_group("text that is not a survey");
 
-    /* Every reading at one place.  A viewer cannot frame a point -- the fit
-       divides by the extent -- so this is refused with a reason rather than
-       opened into a division by zero.
-     *
-       The reason given is that no two columns look like coordinates, not
-       that they are all in one place, and that is the right one: a column
-       with no range in it is not a coordinate, so the pair is never formed.
-       gty_vector_as_raster guards the same-place case too, and that guard
-       belongs to the shapefile path, where the geometry is not chosen by
-       looking at it. */
+    /* Every reading at one place.  The reason given is that no two columns
+       look like coordinates, and that is the right one: a column with no
+       range in it is not a coordinate, so the pair is never formed.  Where
+       the geometry is not chosen by looking at it one place is a pin, and
+       opens: see test_one_place. */
     if (write_text(VFILE, "X,Y,V\n1,1,5\n1,1,6\n1,1,7\n1,1,8\n") == 0) {
         err[0] = 0;
         r = gty_raster_open(VFILE, err, sizeof err);
@@ -1609,6 +1680,8 @@ void gty_tests_vector(void)
     test_a_shapefile_cut_short();
     test_a_dbf_cut_short();
     test_shapefile_hostile_counts();
+    test_a_prj_with_heights();
+    test_one_place();
     test_vector_refusals();
     test_markers_are_not_coordinates();
     test_not_a_table();

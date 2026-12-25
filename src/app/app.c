@@ -297,7 +297,12 @@ static void set_full_range(gty_app *a)
         a->vmax = a->raster->vmax;
         return;
     }
-    if (gty_raster_estimate_range(a->raster, &lo, &hi) == 0) {
+    /* A survey's channel measured as one value throughout has no tiles to
+       estimate from, and needs none. */
+    lo = a->raster->vmin;
+    hi = a->raster->vmax;
+    if ((a->raster->has_range && gty_raster_vector(a->raster) && lo == hi) ||
+        gty_raster_estimate_range(a->raster, &lo, &hi) == 0) {
         if (hi > lo) {
             a->vmin = lo;
             a->vmax = hi;
@@ -1129,8 +1134,11 @@ static int goto_world(gty_app *a, double x, double y)
        so a script that went on to ask for a value got one -- from somewhere
        else entirely.  Said after the move, so the view is where it can get to
        and the message says where that is not. */
-    if (rx < 0 || ry < 0 ||
-        rx >= (double)a->raster->width || ry >= (double)a->raster->height)
+    a->missed = rx < 0 || ry < 0 || rx >= (double)a->raster->width ||
+                ry >= (double)a->raster->height;
+    a->missed_cx = a->view.cx;
+    a->missed_cy = a->view.cy;
+    if (a->missed)
         status(a, "%s does not cover that position; stopped at the nearest "
                   "edge", a->raster->name);
     return 0;

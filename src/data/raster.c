@@ -384,11 +384,11 @@ static int header_beside(const char *path, const char *seems,
 
 gty_raster *gty_raster_open(const char *path, char *err, int errsz)
 {
-    uint8_t  magic[1024];
+    uint8_t  magic[2056];                /* as far in as an HDF5 file may begin */
     char     hdr[1024];
     gty_file *f;
     int64_t  size;
-    size_t   n;
+    size_t   n, whole;
     const char *seems;
     int      got, algorithm = 0, advice, hgt;
 
@@ -401,9 +401,10 @@ gty_raster *gty_raster_open(const char *path, char *err, int errsz)
         return NULL;
     }
     size = gty_file_size(f);
-    n = (size > 0 && (uint64_t)size < sizeof magic) ? (size_t)size
-                                                    : sizeof magic;
-    got = size >= 8 && gty_file_pread(f, magic, n, 0) == 0;
+    whole = (size > 0 && (uint64_t)size < sizeof magic) ? (size_t)size
+                                                        : sizeof magic;
+    got = size >= 8 && gty_file_pread(f, magic, whole, 0) == 0;
+    n = GTY_MIN(whole, 1024);
     gty_file_close(f);
     if (!got) {
         snprintf(err, (size_t)errsz, "%s: too short to be a raster", path);
@@ -451,7 +452,7 @@ gty_raster *gty_raster_open(const char *path, char *err, int errsz)
        happens to start with them has a letter there. */
     if (memcmp(magic, "CDF", 3) == 0 && magic[3] < 9)
         return gty_netcdf_open(path, err, errsz);
-    if (gty_hdf5_looks_like(magic, n))
+    if (gty_hdf5_looks_like(magic, whole))
         return gty_hdf5_open(path, err, errsz);
     if (memcmp(magic, GTY_GDB_MAGIC, 4) == 0)
         return gty_gdb_open(path, err, errsz);
