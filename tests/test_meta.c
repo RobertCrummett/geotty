@@ -64,6 +64,8 @@ static void test_one_line(void)
     SAYS(m, "c?]", "z");
     gty_meta_add(&m, "d", "<DIV STYLE=\"x\"><P>Grid</P><P>of</P></DIV> a < b <3");
     SAYS(m, "d", "Grid of a < b <3");
+    gty_meta_add(&m, "d4", "<p>2 < 3 and 5 > 4</p>");
+    SAYS(m, "d4", "2 < 3 and 5 > 4");
     gty_meta_add(&m, "d3", "1968 & 1969 <late>");
     SAYS(m, "d3", "1968 & 1969 <late>");
     gty_meta_add(&m, "d2", "2 < 3 and 5 > 4");

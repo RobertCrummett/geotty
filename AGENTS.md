@@ -156,7 +156,7 @@ allowed to be long; it is not allowed to be known about outside `raster.c`.
 
 ### What passes
 
-    build\tests.exe                528,046 checks, 0 failures
+    build\tests.exe                528,047 checks, 0 failures
     tools\exitcheck.ps1            102 checks
     tools\examplecheck.py          189 examples
     tools\check.ps1                all 25 checks pass
