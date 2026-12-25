@@ -30,6 +30,7 @@
 
 #include <stdint.h>
 
+#include "data/meta.h"
 #include "geo/geo.h"
 #include "geo/proj.h"
 
@@ -76,6 +77,16 @@ typedef struct gty_vector {
        lines" answers more questions than the file size does. */
     char         detail[96];
 
+    /* Units by field, and everything else the file says: meta.h.  Handed to
+       the raster face when it is put on. */
+    gty_meta     *meta;
+
+    /* What the text columns say of each feature: "NAME=Arizona STUSPS=AZ".
+       NULL until something is said.  Not a band, there being no color for
+       it, and the first thing somebody pointing at a shape wants. */
+    char       **said;
+    size_t       said_bytes;
+
     /* Set when nothing in the file said which coordinate column is which
        and its own order was taken.  Both columns inside ninety degrees and
        no name to settle it: the survey may be on its side, and it looks
@@ -97,6 +108,14 @@ void       gty_vector_free(gty_vector *v);
 
 /* Value of field `f` at point `i`, or NaN. */
 float gty_vector_value(const gty_vector *v, int f, int64_t i);
+
+/* Adds "key=value" to what is said of a feature.  Bounded: a feature keeps the
+   first few hundred bytes and a dataset the first 32 MB, and past that it is
+   not kept. */
+void        gty_vector_say(gty_vector *v, int64_t feat, const char *key,
+                           const char *value);
+/* What is said of the feature a point belongs to, or NULL. */
+const char *gty_vector_said_at(const gty_vector *v, int64_t point);
 
 /* Fills extent, per-field ranges and the nominal spacing from the points that
    are there.  Call once the arrays are filled; readers all end with it. */

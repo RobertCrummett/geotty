@@ -103,6 +103,8 @@ int gty_raster_read_tile(gty_raster *r, int level, int64_t tx, int64_t ty, float
 void gty_raster_close(gty_raster *r)
 {
     if (!r) return;
+    gty_meta_free(r->meta);
+    r->meta = NULL;
     if (r->ops && r->ops->close) r->ops->close(r);
 }
 
@@ -157,6 +159,11 @@ const char *gty_raster_band_name(const gty_raster *r, int band)
     if (band < 0 || band >= r->nbands) return NULL;
     s = r->ops->band_name(r, band);
     return (s && *s) ? s : NULL;
+}
+
+const char *gty_raster_unit(const gty_raster *r, int band)
+{
+    return r ? gty_meta_unit_of(r->meta, band) : NULL;
 }
 
 /* Enough tiles to characterize a raster without reading it.  On a file with
@@ -382,7 +389,7 @@ static int header_beside(const char *path, const char *seems,
     return HDR_NONE;
 }
 
-gty_raster *gty_raster_open(const char *path, char *err, int errsz)
+static gty_raster *open_by_content(const char *path, char *err, int errsz)
 {
     uint8_t  magic[2056];                /* as far in as an HDF5 file may begin */
     char     hdr[1024];
@@ -591,4 +598,45 @@ gty_raster *gty_raster_open(const char *path, char *err, int errsz)
                      path, head);
     }
     return NULL;
+}
+
+/* The description beside a file, which is where an agency puts everything it
+ * was asked to say: FGDC and ISO 19139 as FILE.xml, ESRI's and Geosoft's under
+ * the same name, and GDAL's FILE.aux.xml.  And NAME.xml for NAME.tif, which is
+ * how the USGS ships them. */
+static void beside(gty_raster *r)
+{
+    static const char *const EXT[] = { ".xml", ".aux.xml" };
+    char   file[sizeof r->path], x[3][sizeof r->path + 16];
+    char  *dot, *base;
+    int    i;
+
+    if (strcmp(r->path, "-") == 0) return;
+    snprintf(file, sizeof file, "%s", r->path);
+    if (r->path_len) file[r->path_len] = 0;
+    for (i = 0; i < 2; i++) {
+        snprintf(x[i], sizeof x[i], "%s%s", file, EXT[i]);
+    }
+    base = (char *)gty_path_basename(file);
+    dot = strrchr(base, '.');
+    x[2][0] = 0;
+    if (dot && dot != base) {
+        *dot = 0;
+        snprintf(x[2], sizeof x[2], "%s.xml", file);
+    }
+    for (i = 0; i < 3; i++) {
+        gty_meta *said = NULL;
+
+        if (!x[i][0] || !gty_meta_xml_file(&said, x[i])) continue;
+        gty_meta_add(&r->meta, "described in", gty_path_basename(x[i]));
+        gty_meta_join(&r->meta, said);
+    }
+}
+
+gty_raster *gty_raster_open(const char *path, char *err, int errsz)
+{
+    gty_raster *r = open_by_content(path, err, errsz);
+
+    if (r) beside(r);
+    return r;
 }

@@ -467,6 +467,7 @@ static void render_stats(gty_app *a, gty_buf *out)
  *
  * Returns 0 if `what` named something. */
 static int curve_measure(gty_app *a, int wait, const gty_raster **of);
+static void meta_text(const gty_raster *r, gty_buf *out, const char *lead);
 
 int gty_app_print(gty_app *a, const char *what, gty_buf *out)
 {
@@ -672,6 +673,7 @@ int gty_app_print(gty_app *a, const char *what, gty_buf *out)
         return 0;
     }
     if (strcmp(what, "info") == 0)  { info_text(a, out, 0); return 0; }
+    if (strcmp(what, "meta") == 0)  { meta_text(a->raster, out, ""); return 0; }
     if (strcmp(what, "stats") == 0) { render_stats(a, out); return 0; }
     if (strcmp(what, "buffers") == 0) { buffers_text(a, out); return 0; }
     if (strcmp(what, "layers") == 0)  { layers_text(a, out);  return 0; }
@@ -1273,6 +1275,10 @@ void probe_readout(gty_app *a, int wait, gty_readout *r)
         gty_format_coord(r->coord, sizeof r->coord, probe->raster->crs, wx, wy);
     }
 
+    if (gty_raster_unit(probe->raster, probe->raster->band))
+        snprintf(r->unit, sizeof r->unit, "%s",
+                 gty_raster_unit(probe->raster, probe->raster->band));
+
     if (off_the_data(a, wait)) {
         snprintf(r->valtxt, sizeof r->valtxt, "--");
         r->ds = probe;
@@ -1603,7 +1609,11 @@ void status_text(gty_app *a, char *out, int outsz, int wait, int cols)
 
     probe_readout(a, wait, &ro);
     probe = ro.ds;
-    snprintf(valtxt, sizeof valtxt, "%s", ro.valtxt);
+    /* With its unit, which is what makes it a measurement.  --print value
+       stays a bare number: that one is for arithmetic. */
+    snprintf(valtxt, sizeof valtxt, "%s%s%s", ro.valtxt,
+             ro.have_value && ro.unit[0] ? " " : "",
+             ro.have_value ? ro.unit : "");
 
     if (a->ternary && a->nds > 2) ternary_readout(a, wait, valtxt,
                                                   (int)sizeof valtxt);
@@ -1935,9 +1945,32 @@ static void trim_right(char *s)
     while (n && s[n - 1] == ' ') s[--n] = 0;
 }
 
+/* What the file says about itself, a fact to a line: `key: value`. */
+static void meta_text(const gty_raster *r, gty_buf *out, const char *lead)
+{
+    int i, n = gty_meta_count(r->meta), b;
+
+    for (i = 0; i < n; i++)
+        gty_buf_printf(out, "%s%s: %s\n", lead, gty_meta_key(r->meta, i),
+                       gty_meta_value(r->meta, i));
+    /* After the first, the unit of a band is seen by nobody until the band
+       is on screen. */
+    for (b = 0; r->nbands > 1 && b < r->nbands; b++) {
+        const char *u = gty_raster_unit(r, b), *nm = gty_raster_band_name(r, b);
+
+        if (u) gty_buf_printf(out, "%sunit of band %d%s%s: %s\n", lead, b + 1,
+                              nm ? ", " : "", nm ? nm : "", u);
+    }
+    if (gty_meta_dropped(r->meta))
+        gty_buf_printf(out, "%s%d more, past the %d kept\n", lead,
+                       gty_meta_dropped(r->meta), GTY_META_MAXENTRIES);
+}
+
 static void info_compose(gty_app *a, gty_buf *out)
 {
     const gty_raster *r = a->raster;
+    const gty_vector *vec = gty_raster_vector(r);
+    const char       *unit;
     gty_extent e = gty_gt_extent(&r->gt, (double)r->width, (double)r->height);
     char line[512];
 
@@ -1950,8 +1983,13 @@ static void info_compose(gty_app *a, gty_buf *out)
     if (a->nds > 1) INFO("%s   (%d of %d open)", r->name, a->cur + 1, a->nds);
     else            INFO("%s", r->name);
     gty_buf_printf(out, "\n");
-    INFO("  %lld x %lld  %s", (long long)r->width, (long long)r->height,
-         r->dtname[0] ? r->dtname : gty_dt_name(r->dt));
+    if (vec)
+        INFO("  %lld reading%s in %lld %s%s", (long long)vec->npts,
+             vec->npts == 1 ? "" : "s", (long long)vec->nfeat,
+             vec->lines ? "line" : "shape", vec->nfeat == 1 ? "" : "s");
+    else
+        INFO("  %lld x %lld  %s", (long long)r->width, (long long)r->height,
+             r->dtname[0] ? r->dtname : gty_dt_name(r->dt));
     if (r->nbands > 1) {
         const char *bn = gty_raster_band_name(r, r->band);
 
@@ -2027,11 +2065,12 @@ static void info_compose(gty_app *a, gty_buf *out)
         if (vv && vv->swapped)
             INFO("  those two the other way round -- :swapxy is on");
     }
-    INFO("  read in %dx%d tiles, %d pyramid level%s", r->tile_w, r->tile_h,
-         r->nlevels, r->nlevels == 1 ? " (no overviews)" : "s");
+    if (!vec)
+        INFO("  read in %dx%d tiles, %d pyramid level%s", r->tile_w, r->tile_h,
+             r->nlevels, r->nlevels == 1 ? " (no overviews)" : "s");
     if (r->has_nodata) INFO("  nodata %g%s", r->nodata,
                             r->scaled ? ", as stored" : "");
-    else               INFO("  no nodata value");
+    else if (!vec)     INFO("  no nodata value");
     /* Said, because the numbers on screen are then not the numbers in the
        file, and somebody comparing a readout with another program's needs
        to know which of the two they are looking at. */
@@ -2058,9 +2097,15 @@ static void info_compose(gty_app *a, gty_buf *out)
         if (made && strcmp(said, made) != 0) INFO("  %s  --  %s", said, made);
         else                                 INFO("  %s", said);
     }
-    INFO("  origin %.4f %.4f", r->gt.a[0], r->gt.a[3]);
-    INFO("  pixel  %.6g x %.6g", gty_gt_pixel_width(&r->gt),
-         gty_gt_pixel_height(&r->gt));
+    /* A survey has no pixels, and its extent is its readings'. */
+    if (vec) {
+        e = vec->extent;
+        INFO("  readings about %.6g apart", vec->spacing);
+    } else {
+        INFO("  origin %.4f %.4f", r->gt.a[0], r->gt.a[3]);
+        INFO("  pixel  %.6g x %.6g", gty_gt_pixel_width(&r->gt),
+             gty_gt_pixel_height(&r->gt));
+    }
     if (!gty_gt_is_north_up(&r->gt))
         INFO("  rotated: [%g %g %g %g]", r->gt.a[1], r->gt.a[2],
              r->gt.a[4], r->gt.a[5]);
@@ -2078,9 +2123,16 @@ static void info_compose(gty_app *a, gty_buf *out)
         }
     }
     gty_buf_printf(out, "\n");
-    INFO("  showing [%.6g, %.6g] through %s%s", a->vmin, a->vmax,
+    unit = gty_raster_unit(r, r->band);
+    INFO("  showing [%.6g, %.6g]%s%s through %s%s", a->vmin, a->vmax,
+         unit ? " " : "", unit ? unit : "",
          a->cmap->name, a->invert ? " inverted" : "");
     INFO("  mode %s", gty_kind_name(a->ds[a->cur].kind));
+
+    if (gty_meta_count(r->meta)) {
+        gty_buf_printf(out, "\n  In its own words\n\n");
+        meta_text(r, out, "  ");
+    }
     #undef INFO
 }
 
@@ -2518,6 +2570,17 @@ static void draw_overlays(gty_app *a, const gty_render_opts *o)
         !(a->stack && !a->ds[a->cur].shown)) {
         snprintf(lo, sizeof lo, "%.4g", a->vmin);
         snprintf(hi, sizeof hi, "%.4g", a->vmax);
+        /* And the unit, where there is room for it: a figure gets passed on
+           without the file it was made from. */
+        if (!a->diff && gty_raster_unit(a->raster, a->raster->band)) {
+            char with[80];
+
+            snprintf(with, sizeof with, "%s %s", hi,
+                     gty_raster_unit(a->raster, a->raster->band));
+            if (gty_render_label_scale(lo, with, GTY_MIN(a->img.w / 4, 240),
+                                       1) > 0)
+                snprintf(hi, sizeof hi, "%s", with);
+        }
         gty_render_colorbar(&a->img, o, lo, hi);
     }
 

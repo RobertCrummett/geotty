@@ -14,6 +14,7 @@
 
 #include <stdint.h>
 
+#include "data/meta.h"
 #include "geo/geo.h"
 #include "geo/proj.h"
 
@@ -113,6 +114,11 @@ struct gty_raster {
     int    has_range;
     double vmin, vmax;
 
+    /* What the file says about itself beyond all of the above -- see meta.h.
+       NULL when it says nothing.  gty_raster_close frees it, so a reader
+       adds to it only once nothing more can fail. */
+    gty_meta            *meta;
+
     const gty_raster_ops *ops;
     void                *impl;
 
@@ -156,6 +162,9 @@ int gty_raster_select_band(gty_raster *r, int band);
 
 /* The file's own name for a band, or NULL if it has none. */
 const char *gty_raster_band_name(const gty_raster *r, int band);
+
+/* The unit of a band's values, or NULL where the file does not say. */
+const char *gty_raster_unit(const gty_raster *r, int band);
 
 /* An estimate of the value range, for files that do not record one -- which
    is most of them, since only our own writer does.  It reads the coarsest

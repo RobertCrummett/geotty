@@ -244,6 +244,7 @@ typedef struct {
     int    have_value;
     double value;
     char   valtxt[80];        /* the value, or "--", "nodata" or "..." */
+    char   unit[32];          /* what the value is in, or "" */
     char   coord[96];         /* the position, in whichever units are showing */
     /* The second reading, when a difference is being shown. */
     int    differencing, have_b;

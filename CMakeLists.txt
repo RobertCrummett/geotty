@@ -61,6 +61,7 @@ add_library(gty_core STATIC
     src/data/raster.c
     src/data/vector.c
     src/data/drill.c
+    src/data/meta.c
     src/data/shp.c
     src/data/las.c
     src/data/gdf.c

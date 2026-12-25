@@ -661,8 +661,8 @@ wrong. `tools\readmecheck.py` holds this list to that one.
     --cmd COMMAND     run a : command before the first frame; repeatable
     --keys KEYS       press keys before the first frame; repeatable
     --print WHAT      value, position, level, evenzoom, curve, status,
-                      info, crs, extent, region, stats, buffers, layers
-                      or messages; repeatable
+                      info, meta, crs, extent, region, stats, buffers,
+                      layers or messages; repeatable
     --help [TOPIC]    print the manual, or one topic of it
     --version         the version, and nothing else
 

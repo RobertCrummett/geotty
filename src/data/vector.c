@@ -27,13 +27,61 @@ gty_vector *gty_vector_create(int64_t npts, int64_t nfeat, int nfields)
     return v;
 }
 
+#define SAID_FEATURE 400
+#define SAID_TOTAL   (32u << 20)
+
+void gty_vector_say(gty_vector *v, int64_t feat, const char *key,
+                    const char *value)
+{
+    char   s[SAID_FEATURE], val[160];
+    size_t n, had, used;
+    char  *was;
+
+    if (!v || feat < 0 || feat >= v->nfeat || !key || !value) return;
+    value += strspn(value, " \t\r\n");
+    if (!*value || v->said_bytes >= SAID_TOTAL) return;
+    gty_utf8_copy_str(val, sizeof val, value);
+    for (n = strlen(val); n > 0 && (unsigned char)val[n - 1] <= ' '; n--) {}
+    val[n] = 0;
+    for (n = 0; val[n]; n++) if ((unsigned char)val[n] < ' ') val[n] = ' ';
+    if (!v->said) v->said = gty_xcalloc((size_t)v->nfeat, sizeof *v->said);
+    was = v->said[feat];
+    had = was ? strlen(was) : 0;
+    used = (size_t)snprintf(s, sizeof s, "%s%s=%s", had ? "  " : "", key, val);
+    if (used >= sizeof s || had + used >= SAID_FEATURE) return;
+    v->said[feat] = gty_xrealloc(was, had + used + 1);
+    memcpy(v->said[feat] + had, s, used + 1);
+    v->said_bytes += used + 1;
+}
+
+const char *gty_vector_said_at(const gty_vector *v, int64_t point)
+{
+    int64_t lo = 0, hi = v->nfeat;
+
+    if (!v->said || point < 0) return NULL;
+    /* Features stand in the order of their points. */
+    while (hi - lo > 1) {
+        int64_t mid = lo + (hi - lo) / 2;
+
+        if (v->feat[mid].first <= point) lo = mid;
+        else                             hi = mid;
+    }
+    return point < v->feat[lo].first + v->feat[lo].n ? v->said[lo] : NULL;
+}
+
 void gty_vector_free(gty_vector *v)
 {
+    int64_t i;
+
     if (!v) return;
+    if (v->said)
+        for (i = 0; i < v->nfeat; i++) free(v->said[i]);
+    free(v->said);
     free(v->x);
     free(v->y);
     free(v->val);
     free(v->feat);
+    gty_meta_free(v->meta);
     free(v);
 }
 
@@ -307,6 +355,8 @@ gty_raster *gty_vector_as_raster(gty_vector *v, const char *path,
     snprintf(r->path, sizeof r->path, "%s", path);
     snprintf(r->detail, sizeof r->detail, "%s", v->detail);
     r->ops = &VECTOR_OPS;
+    r->meta = v->meta;
+    v->meta = NULL;
     r->vec = v;
     return r;
 }

@@ -146,6 +146,45 @@ int gty_xml_is(const gty_xml *x, const char *name)
     return x->n == strlen(name) && memcmp(x->s, name, x->n) == 0;
 }
 
+/* What a numbered reference stands for, as UTF-8.  Returns the bytes of it
+   read past the '&', or 0 when it is not one. */
+static size_t numbered(const char *s, size_t n, char out[5])
+{
+    unsigned long c = 0;
+    size_t        i = 1, from;
+    int           hex;
+
+    if (n < 3 || s[0] != '#') return 0;
+    hex = s[1] == 'x' || s[1] == 'X';
+    if (hex) i++;
+    for (from = i; i < n && i < 10 && s[i] != ';'; i++) {
+        int d = s[i] >= '0' && s[i] <= '9' ? s[i] - '0' :
+                (s[i] | 32) >= 'a' && (s[i] | 32) <= 'f' ? (s[i] | 32) - 'a' + 10
+                                                         : 16;
+
+        if (d >= (hex ? 16 : 10)) return 0;
+        c = c * (hex ? 16u : 10u) + (unsigned)d;
+    }
+    if (i == from || i >= n || s[i] != ';' || c == 0 || c > 0x10ffff ||
+        (c >= 0xd800 && c < 0xe000)) return 0;
+    memset(out, 0, 5);
+    if (c < 0x80) out[0] = (char)c;
+    else if (c < 0x800) {
+        out[0] = (char)(0xc0 | c >> 6);
+        out[1] = (char)(0x80 | (c & 63));
+    } else if (c < 0x10000) {
+        out[0] = (char)(0xe0 | c >> 12);
+        out[1] = (char)(0x80 | (c >> 6 & 63));
+        out[2] = (char)(0x80 | (c & 63));
+    } else {
+        out[0] = (char)(0xf0 | c >> 18);
+        out[1] = (char)(0x80 | (c >> 12 & 63));
+        out[2] = (char)(0x80 | (c >> 6 & 63));
+        out[3] = (char)(0x80 | (c & 63));
+    }
+    return i + 1;
+}
+
 /* Adds [s, s+n) to a string, with the five entities XML has of its own and
    the numbered ones turned into what they stand for.  Stops at a character
    boundary when it runs out of room. */
@@ -155,25 +194,41 @@ static void add(char *out, size_t outsz, const char *s, size_t n, int raw)
         { "amp;", '&' }, { "lt;", '<' }, { "gt;", '>' }, { "quot;", '"' },
         { "apos;", '\'' },
     };
-    size_t at = strlen(out), i, k;
-    char   tmp[256];
-    size_t t = 0;
+    size_t at = strlen(out), i, k, m;
+    char   c[5];
 
-    for (i = 0; i < n && t < sizeof tmp - 1; i++) {
-        tmp[t] = s[i];
+    for (i = 0; i < n; i++) {
+        size_t len = 1;
+
+        c[0] = s[i];
         if (s[i] == '&' && !raw) {
-            for (k = 0; k < sizeof E / sizeof E[0]; k++) {
-                size_t m = strlen(E[k].is);
-                if (n - i > m && memcmp(s + i + 1, E[k].is, m) == 0) {
-                    tmp[t] = E[k].c;
-                    i += m;
-                    break;
+            if ((m = numbered(s + i + 1, n - i - 1, c)) != 0) {
+                i += m;
+                len = strlen(c);
+            } else {
+                c[0] = '&';
+                for (k = 0; k < sizeof E / sizeof E[0]; k++) {
+                    m = strlen(E[k].is);
+                    if (n - i > m && memcmp(s + i + 1, E[k].is, m) == 0) {
+                        c[0] = E[k].c;
+                        i += m;
+                        break;
+                    }
                 }
             }
         }
-        t++;
+        if (at + len >= outsz) {
+            /* Back over a character that did not all fit. */
+            while (at > 0 && i < n && ((unsigned char)s[i] & 0xc0) == 0x80 &&
+                   ((unsigned char)out[at - 1] & 0xc0) == 0x80) at--;
+            if (at > 0 && i < n && ((unsigned char)s[i] & 0xc0) == 0x80 &&
+                (unsigned char)out[at - 1] >= 0xc0) at--;
+            break;
+        }
+        memcpy(out + at, c, len);
+        at += len;
     }
-    if (at < outsz) gty_utf8_copy(out + at, outsz - at, tmp, t);
+    if (outsz) out[at] = 0;
 }
 
 int gty_xml_attr(const gty_xml *x, const char *name, char *out, size_t outsz)
