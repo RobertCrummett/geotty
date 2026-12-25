@@ -387,6 +387,7 @@ int main(int argc, char **argv)
             cfg.render_h = (int)sh;
         } else if (strcmp(arg, "--band") == 0 && i + 1 < argc) {
             cfg.band = atoi(argv[++i]) - 1;   /* bands are 1-based outside */
+            cfg.band_asked = 1;
             if (cfg.band < 0) {
                 errf("geotty: --band counts from 1, so 1 is the "
                      "first -- got %s\n", argv[i]);

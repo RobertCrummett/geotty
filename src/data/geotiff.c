@@ -842,20 +842,21 @@ static void read_geo(gty_tiff *t, const gty_tiff_dir *d, gty_raster *r)
    value is indexed out of.  Doubles live in GeoDoubleParams and strings in
    GeoAsciiParams, which is why reading a projection out of a file means
    reading three tags rather than one. */
-typedef struct {
-    uint64_t keys[512];
-    int64_t  nkeys;             /* entries, not shorts */
-    double   dbl[256];
-    int64_t  ndbl;
-} geokeys;
+typedef gty_geokeys geokeys;
+
+int gty_geokeys_count(gty_geokeys *g, int64_t got)
+{
+    if (got < 4) return -1;
+    g->nkeys = (got - 4) / 4;
+    if (g->nkeys > (int64_t)(g->keys[3])) g->nkeys = (int64_t)g->keys[3];
+    return 0;
+}
 
 static int gk_load(gty_tiff *t, const gty_tiff_dir *d, geokeys *g)
 {
     int64_t got = gty_tiff_uints(t, d, GTY_TIFF_GeoKeyDirectory, g->keys, 512);
 
-    if (got < 4) return -1;
-    g->nkeys = (got - 4) / 4;
-    if (g->nkeys > (int64_t)(g->keys[3])) g->nkeys = (int64_t)g->keys[3];
+    if (gty_geokeys_count(g, got) != 0) return -1;
     g->ndbl = gty_tiff_doubles(t, d, GTY_TIFF_GeoDoubleParams, g->dbl, 256);
     if (g->ndbl < 0) g->ndbl = 0;
     return 0;
@@ -922,9 +923,10 @@ static void gk_ellipsoid(const geokeys *g, double *a, double *f)
    this can do. */
 static int gk_projection(const geokeys *g, gty_proj *p)
 {
-    uint64_t trans = 0;
-    double   a, f, lon0 = 0, lat0 = 0, lat1 = 0, lat2 = 0;
+    uint64_t trans = 0, unit = 0;
+    double   a, f, m = 1.0, lon0 = 0, lat0 = 0, lat1 = 0, lat2 = 0;
     double   k0 = 1.0, x0 = 0, y0 = 0;
+    int      rc;
 
     if (gk_short(g, 3075, &trans) != 0) return -1;   /* ProjCoordTrans */
     gk_ellipsoid(g, &a, &f);
@@ -946,50 +948,78 @@ static int gk_projection(const geokeys *g, gty_proj *p)
     (void)gk_double(g, 3078, &lat1);
     (void)gk_double(g, 3079, &lat2);
 
+    /* Feet.  The coordinates and the false origin are both in the unit the
+       file names, and a state plane survey read as meters is somewhere else
+       by a factor of three.  A unit that is neither known nor spelled out
+       is a refusal: the parameters cannot be used without it. */
+    if (gk_short(g, 3076, &unit) == 0 && unit != 0 && unit != 9001) {
+        if (unit == 9002)      m = 0.3048;
+        else if (unit == 9003) m = 1200.0 / 3937.0;
+        else if (gk_double(g, 3077, &m) != 0 || !(m > 0.0)) return -1;
+    }
+    x0 *= m;
+    y0 *= m;
+
     switch (trans) {
     case 1:      /* CT_TransverseMercator */
-        return gty_proj_set(p, GTY_PROJ_TM, a, f, lon0, lat0, 0, 0, k0, x0, y0,
-                           "transverse Mercator");
+        rc = gty_proj_set(p, GTY_PROJ_TM, a, f, lon0, lat0, 0, 0, k0, x0, y0,
+                          "transverse Mercator");
+        break;
     case 8:      /* CT_LambertConfConic_2SP */
         if (lat1 == 0.0 && lat2 == 0.0) return -1;
-        return gty_proj_set(p, GTY_PROJ_LCC, a, f, lon0, lat0, lat1, lat2,
-                           1.0, x0, y0, "Lambert conformal conic");
+        rc = gty_proj_set(p, GTY_PROJ_LCC, a, f, lon0, lat0, lat1, lat2,
+                          1.0, x0, y0, "Lambert conformal conic");
+        break;
     case 11:     /* CT_AlbersEqualArea */
         if (lat1 == 0.0 && lat2 == 0.0) return -1;
-        return gty_proj_set(p, GTY_PROJ_AEA, a, f, lon0, lat0, lat1, lat2,
-                           1.0, x0, y0, "Albers equal area");
+        rc = gty_proj_set(p, GTY_PROJ_AEA, a, f, lon0, lat0, lat1, lat2,
+                          1.0, x0, y0, "Albers equal area");
+        break;
     default:
         return -1;
     }
+    p->unit = m;
+    return rc;
 }
 
-static void read_crs(gty_tiff *t, const gty_tiff_dir *d, gty_raster *r)
+int gty_geokeys_crs(const gty_geokeys *g, char *crs, int crssz, gty_proj *p)
 {
-    geokeys  g;
-    uint64_t code;
+    uint64_t code, model = 0;
 
-    r->crs[0] = 0;
-    r->has_proj = 0;
-    if (gk_load(t, d, &g) != 0) return;
+    crs[0] = 0;
 
-    /* A code first, since it names the system as well as describing it. */
-    if (gk_short(&g, 3072, &code) == 0 && code != 0 && code != 32767)
-        snprintf(r->crs, sizeof r->crs, "EPSG:%llu", (unsigned long long)code);
-    else if (gk_short(&g, 2048, &code) == 0 && code != 0 && code != 32767)
-        snprintf(r->crs, sizeof r->crs, "EPSG:%llu", (unsigned long long)code);
+    /* A code first, since it names the system as well as describing it.  The
+       geographic one is believed only where nothing says there is a
+       projection: a file whose projected system is user-defined (32767)
+       still names the geographic system underneath it, and taking that for
+       the answer read meters as degrees. */
+    if (gk_short(g, 3072, &code) == 0) {
+        if (code != 0 && code != 32767)
+            snprintf(crs, (size_t)crssz, "EPSG:%llu",
+                     (unsigned long long)code);
+    } else if ((gk_short(g, 1024, &model) != 0 || model != 1) &&
+               gk_short(g, 2048, &code) == 0 && code != 0 && code != 32767)
+        snprintf(crs, (size_t)crssz, "EPSG:%llu", (unsigned long long)code);
 
     /* Then the parameters, which are used when the code is missing or is one
        we cannot look up.  A file that carries both and disagrees with itself
        is trusting its code, which is the reading everything else takes. */
-    if (r->crs[0] && gty_proj_from_crs(&r->proj, r->crs) == 0) {
-        r->has_proj = 1;
-        return;
+    if (crs[0] && gty_proj_from_crs(p, crs) == 0) return 1;
+    if (gk_projection(g, p) == 0) {
+        if (!crs[0]) snprintf(crs, (size_t)crssz, "%s", p->name);
+        return 1;
     }
-    if (gk_projection(&g, &r->proj) == 0) {
-        r->has_proj = 1;
-        if (!r->crs[0])
-            snprintf(r->crs, sizeof r->crs, "%s", r->proj.name);
-    }
+    return 0;
+}
+
+static void read_crs(gty_tiff *t, const gty_tiff_dir *d, gty_raster *r)
+{
+    geokeys g;
+
+    r->crs[0] = 0;
+    r->has_proj = 0;
+    if (gk_load(t, d, &g) != 0) return;
+    r->has_proj = gty_geokeys_crs(&g, r->crs, (int)sizeof r->crs, &r->proj);
 }
 
 /* -------------------------------------------------------------- overviews */

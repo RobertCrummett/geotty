@@ -7,8 +7,10 @@
 
 #include "data/ers.h"
 #include "data/gdb.h"
+#include "data/gdf.h"
 #include "data/grd.h"
 #include "data/geotiff.h"
+#include "data/las.h"
 #include "data/native.h"
 #include "data/shp.h"
 #include "data/xyz.h"
@@ -404,6 +406,17 @@ gty_raster *gty_raster_open(const char *path, char *err, int errsz)
        interpolate away the thing they opened the file to see. */
     if (gty_shp_looks_like(magic, n))
         return gty_shp_open(path, err, errsz);
+    if (gty_las_looks_like(magic, n))
+        return gty_las_open(path, err, errsz);
+    /* The other .las, which is full of numbers and would go to the text
+       reader as a table with no coordinates in it. */
+    if (gty_las_is_well_log(magic, n)) {
+        snprintf(err, (size_t)errsz,
+                 "%s: a well log (Log ASCII Standard), not a LAS point cloud "
+                 "-- the two share an extension.  It is curves against depth "
+                 "in one hole, with nothing in it to draw on a map", path);
+        return NULL;
+    }
     if (algorithm) {
         /* The .ers extension carries two unrelated things, and this is the
            other one.  "Not a raster" would be true and useless: the file is
@@ -414,6 +427,12 @@ gty_raster *gty_raster_open(const char *path, char *err, int errsz)
                  path);
         return NULL;
     }
+
+    /* A definition of survey columns, or the data that has one beside it.
+       Ahead of plain text, which the data half also looks like and which
+       would have to guess at what the definition says. */
+    if (gty_gdf_looks_like(magic, n) || gty_gdf_is_data(path, magic, n))
+        return gty_gdf_open(path, err, errsz);
 
     /* Delimited text, last of all: it is identified by looking like a table
        of numbers rather than by a magic number, so every format that does

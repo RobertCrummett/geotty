@@ -90,6 +90,8 @@ typedef struct {
     const char *cmap_name;
     size_t      cache_bytes;
     int         band;            /* which band of a multi-band file  */
+    int         band_asked;      /* and that it was asked for: a survey
+                                    does not always open on its first    */
     int         have_goto;
     double      goto_x, goto_y;   /* the file's own coordinates */
     const char *render_to;        /* write one frame here and exit    */

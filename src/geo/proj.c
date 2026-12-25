@@ -747,6 +747,67 @@ int gty_proj_from_wkt(gty_proj *p, const char *wkt)
     return 0;
 }
 
+int gty_proj_from_wkt_horizontal(gty_proj *p, const char *wkt,
+                                char *crs, int crssz)
+{
+    static const char *const KW[] = { "PROJCS", "PROJCRS", "GEOGCS",
+                                      "GEOGCRS", "GEODCRS" };
+    const char *s = NULL, *q, *own = NULL;
+    char       *part, name[64];
+    size_t      n;
+    int         i, depth = 1, quoted = 0, code = 0, rc = -1;
+
+    memset(p, 0, sizeof *p);
+    crs[0] = 0;
+    for (i = 0; i < 5 && !s; i++) s = wkt_find(wkt, KW[i]);
+    if (!s) return -1;
+    i--;
+
+    /* To the matching bracket, noticing on the way the authority that hangs
+       off this system rather than off one of its parts. */
+    for (q = s; *q && depth > 0; q++) {
+        if (*q == '"') quoted = !quoted;
+        if (quoted) continue;
+        if (*q == '[' || *q == '(') depth++;
+        else if (*q == ']' || *q == ')') depth--;
+        else if (depth == 1 && (strncmp(q, "AUTHORITY", 9) == 0 ||
+                                (strncmp(q, "ID", 2) == 0 && q[-1] == ',')))
+            own = q;
+    }
+    if (depth != 0) return -1;                       /* cut off part way */
+
+    if (own) {
+        char who[32], val[32];
+
+        own = strpbrk(own, "[(");
+        if (own && wkt_arg(own + 1, 0, who, (int)sizeof who) == 0 &&
+            str_eq_ci(who, "EPSG") &&
+            wkt_arg(own + 1, 1, val, (int)sizeof val) == 0)
+            code = (int)strtol(val, NULL, 10);
+    }
+    if (code > 0) {
+        snprintf(crs, (size_t)crssz, "EPSG:%d", code);
+        if (gty_proj_from_epsg(p, code) == 0) return 0;
+    } else if (wkt_arg(s, 0, name, (int)sizeof name) == 0) {
+        snprintf(crs, (size_t)crssz, "%s", name);
+    }
+
+    /* The parameters, in WKT1 only: the second generation spells every one
+       of them differently and a file that uses it carries the code. */
+    if (i == 0 || i == 2) {
+        n = strlen(KW[i]);
+        part = malloc((size_t)(q - s) + n + 2);
+        if (!part) return -1;
+        memcpy(part, KW[i], n);
+        part[n] = '[';
+        memcpy(part + n + 1, s, (size_t)(q - s));
+        part[n + 1 + (size_t)(q - s)] = 0;
+        rc = gty_proj_from_wkt(p, part);
+        free(part);
+    }
+    return rc;
+}
+
 static int near_enough(double x, double y, double tol)
 {
     double d = x - y;

@@ -6767,7 +6767,7 @@ int open_datasets(gty_app *a, const gty_app_config *cfg,
         if (!d->raster) return -1;
         /* Before the cache exists, so no reader thread can be in the
            middle of a tile while the band it reads changes underneath. */
-        if (cfg->band > 0 &&
+        if ((cfg->band > 0 || cfg->band_asked) &&
             gty_raster_select_band(d->raster, cfg->band) != 0) {
             /* cfg->band is zero based -- main.c subtracts one, because
                bands are one based everywhere a person can see them.  The
