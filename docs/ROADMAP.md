@@ -202,7 +202,7 @@ ignore.
 three supported terminals, in every window size, is not a portability margin
 -- it is a protocol in every backend list, every warning, every manual topic
 and every capability probe that had never once put a pixel on a machine
-anybody runs this on. Removed in `c45e206`, the first job of the consolidate
+anybody runs this on. Removed in `55e404b`, the first job of the consolidate
 phase. The row stays in this table because the measurement is the reason
 there is no such backend, and a reader who does not know that will propose
 writing one. Roughly a hundred and fifteen lines to write again if a platform

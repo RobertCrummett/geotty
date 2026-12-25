@@ -319,7 +319,7 @@ Counted with `cat $(git ls-files DIR) | wc -l` in bash, at `HEAD`.
     platform/   1,148   ui/         360
 
 **The entry before this one reported `src` at 35,150 and it was not that.**
-Counted the same way at the same commit it is 38,931, and at `58f58c2` — the
+Counted the same way at the same commit it is 38,931, and at `ebbac7c` — the
 commit the entry *before that* named — 38,717. Neither the `.c` files alone
 (33,438) nor any other slicing tried reproduces 35,150, so the number was
 wrong by about 3,800 and its method is not recoverable. Two entries running
@@ -355,7 +355,7 @@ not matched, so the file was unchanged.
 
 ### The entry before, for comparison
 
-Written 27 August 2026, at `58f58c2`, after a day of seventy-eight commits
+Written 27 August 2026, at `ebbac7c`, after a day of seventy-eight commits
 driven by two loops: a cron asking for workflow tests on real data, and a
 self-paced one asking for a better interface and a better manual. Almost
 every commit is a defect closed. Re-measure rather than trust this — the
@@ -374,13 +374,13 @@ Counted with `cat $(git ls-files DIR) | wc -l` in bash, at `HEAD`.
     platform/   1,148   ui/         360
 
 The entry before this reported `src` at 39,723 and `app/` at 16,771. The
-second was true at `851e5ff` and stale by two commits when it was written;
-the first was never true at any of the three — 39,730 at `851e5ff` and
+second was true at `ab30b47` and stale by two commits when it was written;
+the first was never true at any of the three — 39,730 at `ab30b47` and
 39,736 at the two after it. Small, and the same fault this section exists to
 warn about, so it is written down rather than quietly overwritten. The
 rename itself changed no count: a substitution moves no lines.
 
-`src` grew 144 lines against `ce4b674`, `tests` 296, all of it the comments
+`src` grew 144 lines against `bae0df5`, `tests` 296, all of it the comments
 and the checks the six defects came with. `app/` is up 78 and remains the
 phase's own target, unshrunk — the fifth entry running to say so. The seam between `app.c` and
 `draw.c` is unchanged at seventeen names, with sixteen on the test-only list

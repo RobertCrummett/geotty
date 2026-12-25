@@ -425,7 +425,7 @@ does not.
 **The Kitty backend drew in none of the three targets and is gone.** It was
 APC, and ConPTY never let it out; keeping it meant a protocol in every
 backend list, every warning, every topic and every capability probe that had
-never once put a pixel on a supported terminal. Removed in `c45e206`, which
+never once put a pixel on a supported terminal. Removed in `55e404b`, which
 was the first job of this phase. The row stays in the table above because
 the measurement is the reason there is no such backend, and a reader who
 does not know that will propose writing one. If a platform ever arrives

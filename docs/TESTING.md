@@ -4011,7 +4011,7 @@ Running the whole backend matrix there -- `tools\matrix.ps1 -Terminal mintty`
   names the terminal that answered: `iterm may not draw: mintty has no iTerm2
   images -- :gfx quadrant`
 
-Both fixes landed in commit `3ddec37` rather than in a commit of their own:
+Both fixes landed in commit `4c62a71` rather than in a commit of their own:
 they were sitting uncommitted in a shared tree when another agent staged the
 directory. The test and this entry are the record of what they are.
 

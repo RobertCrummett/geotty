@@ -770,7 +770,7 @@ if ($Visual) {
     # mintty last, and included at all because it is the one terminal here
     # that is neither of the other two: the automatic choice lands on a text
     # backend there and nowhere else, which is how the stretched-frame bug in
-    # 3ddec37 was found after a week of green runs in the other two.
+    # 4c62a71 was found after a week of green runs in the other two.
     foreach ($term in @("wezterm", "wt", "mintty")) {
         Step "every backend in $term" {
             # One window size here rather than three: this is a door people
