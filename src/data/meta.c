@@ -218,12 +218,38 @@ static void attributes(const gty_xml *x, char *out, size_t outsz)
     }
 }
 
+typedef struct {
+    const char *s;                             /* its name, in the text     */
+    size_t      n;
+    char        said[256];                     /* its attributes            */
+    char        name[96];                      /* <Item name="">: its key   */
+    int         done;                          /* nothing more to say of it */
+} element;
+
+/* The last four names that mean something: enough to tell a contact's city
+   from a survey's.  The outermost is the document and is left out. */
+static void key_of(const element *at, int d, char *key, size_t keysz)
+{
+    int i, k = 0;
+
+    for (i = d; i > 0; i--)
+        if (!only_a_type(at[i].s, at[i].n) && ++k == 4) break;
+    key[0] = 0;
+    for (i = i > 0 ? i : (d > 0 ? 1 : 0); i <= d; i++) {
+        size_t len = strlen(key);
+
+        if (only_a_type(at[i].s, at[i].n)) continue;
+        snprintf(key + len, keysz - len, "%s%.*s", len ? "/" : "",
+                 (int)GTY_MIN(at[i].n, 60), at[i].s);
+    }
+}
+
 void gty_meta_xml(gty_meta **m, const char *text, size_t n)
 {
-    struct { const char *s; size_t n; char said[256]; int kids; } at[DEEP];
+    element at[DEEP];
     char    v[GTY_META_MAXVALUE * 2], key[256];
     gty_xml x;
-    int     tok, d = 0, i;
+    int     tok, d = 0;
 
     if (n >= 3 && memcmp(text, "\xef\xbb\xbf", 3) == 0) { text += 3; n -= 3; }
     v[0] = 0;
@@ -232,25 +258,34 @@ void gty_meta_xml(gty_meta **m, const char *text, size_t n)
         if (tok == GTY_XML_TEXT) {
             gty_xml_text(&x, v, sizeof v);
         } else if (tok == GTY_XML_OPEN) {
-            if (d > 0 && d <= DEEP) at[d - 1].kids++;
+            /* What its parent said of itself comes before what is in it: who
+               ran a process, and then the parameters. */
+            if (d > 0 && d <= DEEP && at[d - 1].said[0]) {
+                key_of(at, d - 1, key, sizeof key);
+                gty_meta_add(m, key, at[d - 1].said);
+                at[d - 1].said[0] = 0;
+            }
             if (d < DEEP) {
-                at[d].s = x.s;
-                at[d].n = x.n;
-                at[d].kids = 0;
-                attributes(&x, at[d].said, sizeof at[d].said);
+                element *e = &at[d];
+
+                e->s = x.s;
+                e->n = x.n;
+                e->done = 0;
+                e->name[0] = 0;
+                attributes(&x, e->said, sizeof e->said);
                 /* <Item name="k">v</Item>, <MDI key="k">v</MDI>, and
                    <parameter name="k" value="v"/>. */
                 if (gty_xml_is(&x, "Item") || gty_xml_is(&x, "MDI") ||
                     gty_xml_is(&x, "parameter") || gty_xml_is(&x, "attribute")) {
-                    char k[128], val[GTY_META_MAXVALUE];
+                    char val[GTY_META_MAXVALUE];
 
-                    if (!gty_xml_attr(&x, "name", k, sizeof k))
-                        gty_xml_attr(&x, "key", k, sizeof k);
-                    if (k[0] && gty_xml_attr(&x, "value", val, sizeof val)) {
-                        gty_meta_add(m, k, val);
-                        at[d].kids = -1;
+                    if (!gty_xml_attr(&x, "name", e->name, sizeof e->name))
+                        gty_xml_attr(&x, "key", e->name, sizeof e->name);
+                    if (e->name[0]) e->said[0] = 0;
+                    if (e->name[0] && gty_xml_attr(&x, "value", val, sizeof val)) {
+                        gty_meta_add(m, e->name, val);
+                        e->done = 1;
                     }
-                    snprintf(at[d].said, sizeof at[d].said, "\n%s", k);
                 }
             }
             d++;
@@ -258,25 +293,11 @@ void gty_meta_xml(gty_meta **m, const char *text, size_t n)
         } else {
             if (d < 1) break;                      /* more closed than open */
             d--;
-            if (d < DEEP && at[d].kids == 0) {
-                const char *val = v + strspn(v, " \t\r\n");
-                int         from = 0, k = 0, named = at[d].said[0] == '\n';
-
-                if (!*val && !named) val = at[d].said;
-                /* The last four names that mean something: enough to tell a
-                   contact's city from a survey's. */
-                for (i = d; i > 0; i--)
-                    if (!only_a_type(at[i].s, at[i].n) && ++k == 4) break;
-                key[0] = 0;
-                for (from = i > 0 ? i : (d > 0 ? 1 : 0); from <= d; from++) {
-                    size_t len = strlen(key);
-
-                    if (only_a_type(at[from].s, at[from].n)) continue;
-                    snprintf(key + len, sizeof key - len, "%s%.*s",
-                             len ? "/" : "", (int)GTY_MIN(at[from].n, 60),
-                             at[from].s);
-                }
-                gty_meta_add(m, named ? at[d].said + 1 : key, val);
+            if (d < DEEP && !at[d].done) {
+                key_of(at, d, key, sizeof key);
+                if (v[strspn(v, " \t\r\n")])
+                    gty_meta_add(m, at[d].name[0] ? at[d].name : key, v);
+                gty_meta_add(m, key, at[d].said);
             }
             v[0] = 0;
         }

@@ -192,6 +192,7 @@ add_executable(tests
     tests/test_hdf5.c
     tests/test_vector.c
     tests/test_looking.c
+    tests/test_meta.c
     tests/test_las.c
     tests/test_gdf.c
     tests/test_geojson.c

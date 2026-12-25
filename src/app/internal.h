@@ -254,6 +254,9 @@ typedef struct {
        -1.  A survey is navigated by line number as much as by position: "the
        anomaly on line 10230" is how it gets written down. */
     int32_t line;
+    /* What the file's text columns say of the feature there, or NULL.  The
+       dataset's own copy: good until it is closed. */
+    const char *said;
 } gty_readout;
 
 /* How near the cursor a reading has to be to be the one reported, in screen

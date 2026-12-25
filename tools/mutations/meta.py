@@ -1,0 +1,31 @@
+"""meta.c -- one safe line for each fact, and XML under readable names."""
+SOURCE = 'src/data/meta.c'
+SUITE = 'meta'
+MUTATIONS = [
+    ('an escape sequence let through to the terminal',
+     '    gty_text_scrub(out, strlen(out));\n', ''),
+    ('markup left in the text',
+     "if (*s == '<' && (t = past_tag(s, end)) != NULL) {", 'if (0) {'),
+    ('"a < b" taken for a tag',
+     "if (q >= end || !isalpha((unsigned char)*q)) return NULL;",
+     'if (q >= end) return NULL;'),
+    ('a thumbnail listed',
+     "if (len > 200 && !strchr(v, ' ')) return;", ''),
+    ('a cut value that does not say so', 'memcpy(v + len, " ...", 5);', ''),
+    ('the same fact four times',
+     'strcmp(m->value[cut], v) == 0) return;', '0) return;'),
+    ('no limit on entries',
+     'if (m->n >= GTY_META_MAXENTRIES) { m->dropped++; return; }', ''),
+    ('"none" shown as a unit', 'if (same_word(u, NOT[i])) return;', ''),
+    ('ISO type names kept in the key',
+     'if (only_a_type(at[i].s, at[i].n)) continue;', ''),
+    ('a type counted toward the four names',
+     'if (!only_a_type(at[i].s, at[i].n) && ++k == 4) break;',
+     'if (++k == 4) break;'),
+    ('who ran a process lost, for its having parameters',
+     'gty_meta_add(m, key, at[d - 1].said);', ''),
+    ('attributes of an empty element lost',
+     'gty_meta_add(m, key, at[d].said);', ''),
+    ('namespace declarations listed',
+     '(n >= 5 && memcmp(k, "xmlns", 5) == 0)) continue;', '0) continue;'),
+]

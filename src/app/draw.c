@@ -673,6 +673,13 @@ int gty_app_print(gty_app *a, const char *what, gty_buf *out)
         return 0;
     }
     if (strcmp(what, "info") == 0)  { info_text(a, out, 0); return 0; }
+    if (strcmp(what, "feature") == 0) {
+        gty_readout r;
+
+        probe_readout(a, 1, &r);
+        gty_buf_printf(out, "%s\n", r.said ? r.said : "--");
+        return 0;
+    }
     if (strcmp(what, "meta") == 0)  { meta_text(a->raster, out, ""); return 0; }
     if (strcmp(what, "stats") == 0) { render_stats(a, out); return 0; }
     if (strcmp(what, "buffers") == 0) { buffers_text(a, out); return 0; }
@@ -1307,6 +1314,10 @@ void probe_readout(gty_app *a, int wait, gty_readout *r)
                 r->have_value = 1;
             }
             r->line = line;
+            r->said = gty_vector_said_at(
+                gty_raster_vector(probe->raster),
+                gty_render_vector_near(probe->raster, &pv, psx, psy,
+                                       GTY_VEC_REACH));
         } else {
             snprintf(r->valtxt, sizeof r->valtxt, "--");
             r->line = -1;
@@ -1780,6 +1791,13 @@ void status_text(gty_app *a, char *out, int outsz, int wait, int cols)
      * when there is one: a dataset of scattered stations has no lines, and
      * -1 is how that arrives. */
     if (ro.line >= 0) field_add(&fs, 3, "line %ld", (long)ro.line);
+    /* Enough of it to know the thing by.  All of it is in :info. */
+    if (ro.said) {
+        char some[64];
+
+        gty_utf8_copy_str(some, sizeof some, ro.said);
+        field_add(&fs, 4, "%s%s", some, ro.said[strlen(some)] ? "..." : "");
+    }
     if (a->ternary && a->nds > 2)
         /* Which channel the contrast keys are working on: three ranges are
            in play and only one of them moves when `a` or `[` is pressed. */
@@ -2100,7 +2118,7 @@ static void info_compose(gty_app *a, gty_buf *out)
     /* A survey has no pixels, and its extent is its readings'. */
     if (vec) {
         e = vec->extent;
-        INFO("  readings about %.6g apart", vec->spacing);
+        if (vec->lines) INFO("  readings about %.6g apart", vec->spacing);
     } else {
         INFO("  origin %.4f %.4f", r->gt.a[0], r->gt.a[3]);
         INFO("  pixel  %.6g x %.6g", gty_gt_pixel_width(&r->gt),
@@ -2128,6 +2146,13 @@ static void info_compose(gty_app *a, gty_buf *out)
          unit ? " " : "", unit ? unit : "",
          a->cmap->name, a->invert ? " inverted" : "");
     INFO("  mode %s", gty_kind_name(a->ds[a->cur].kind));
+
+    if (vec && vec->said) {
+        gty_readout ro;
+
+        probe_readout(a, 0, &ro);
+        if (ro.said) INFO("  pointing at %s", ro.said);
+    }
 
     if (gty_meta_count(r->meta)) {
         gty_buf_printf(out, "\n  In its own words\n\n");
