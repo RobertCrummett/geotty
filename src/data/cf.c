@@ -1,11 +1,13 @@
 #include "data/cf.h"
 
+#include <float.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "data/cftime.h"
 #include "geo/proj.h"
 #include "util/util.h"
 
@@ -93,12 +95,18 @@ int gty_nc_read_box(gty_file *f, uint64_t at, gty_nc_type type, int big, int nd,
                     const uint64_t *step, const int64_t *start,
                     const int64_t *count, double *dst)
 {
-    int      sz = gty_nc_type_size(type), k = nd - 1, d;
+    int      sz = gty_nc_type_size(type), k = GTY_MAX(nd - 1, 0), d;
     int64_t  i[GTY_NC_MAXDIMS] = { 0 }, run;
     uint64_t span;
     uint8_t *buf;
 
-    if (nd < 1) return -1;
+    if (nd < 1) {                                    /* one, with no index */
+        uint8_t one[8];
+
+        if (gty_file_pread(f, one, (size_t)sz, at) != 0) return -1;
+        gty_nc_decode(type, big, one, (size_t)sz, 1, dst);
+        return 0;
+    }
     while (k > 0 && count[k] == 1) k--;
     run = count[k];
     if ((uint64_t)run > MAX_SPAN / step[k]) run = 1;
@@ -142,11 +150,12 @@ const gty_nc_att *gty_nc_find_att(const gty_nc_var *v, const char *name)
 }
 
 /* The text of an attribute, or "" -- never NULL, so a missing one compares
-   unequal to everything instead of needing a test at every use. */
+   unequal to everything instead of needing a test at every use.  One that was
+   cut is as good as missing: half of a projection reads as another. */
 static const char *att_text(const gty_nc_var *v, const char *name)
 {
     const gty_nc_att *a = gty_nc_find_att(v, name);
-    return a && a->text ? a->text : "";
+    return a && a->text && !a->cut ? a->text : "";
 }
 
 static int att_num(const gty_nc_var *v, const char *name, double *out)
@@ -161,7 +170,11 @@ static int att_num(const gty_nc_var *v, const char *name, double *out)
 void gty_nc_free_atts(gty_nc_att *a, int n)
 {
     int i;
-    for (i = 0; a && i < n; i++) { free(a[i].name); free(a[i].text); }
+    for (i = 0; a && i < n; i++) {
+        free(a[i].name);
+        free(a[i].num);
+        free(a[i].text);
+    }
     free(a);
 }
 
@@ -174,11 +187,13 @@ void gty_nc_free(gty_nc *nc)
     for (i = 0; nc->dim && i < nc->ndims; i++) free(nc->dim[i].name);
     for (i = 0; nc->var && i < nc->nvars; i++) {
         free(nc->var[i].name);
+        free(nc->var[i].said);
         gty_nc_free_atts(nc->var[i].att, nc->var[i].natts);
     }
+    gty_nc_free_atts(nc->att, nc->natts);
     free(nc->dim);
     free(nc->var);
-        gty_file_close(nc->f);
+    gty_file_close(nc->f);
     free(nc);
 }
 
@@ -632,7 +647,7 @@ static void read_crs(const gty_nc *nc, const gty_nc_var *v, int xd, int yd,
 typedef struct {
     int     var;
     int64_t step;                      /* which index of the leading ones   */
-    char    name[64];
+    char    name[128];
 } cf_band;
 
 typedef struct {
@@ -735,10 +750,12 @@ static int cf_select_band(gty_raster *r, int band)
 
     /* The range the file gives, when it is a range of this picture: one that
        covers fifty levels of the atmosphere is not, and writers disagree on
-       whether that of a packed variable is packed. */
+       whether that of a packed variable is packed.  Nor is one of 1e-317 to
+       1e-314 any range at all: that is a writer's integers read as doubles,
+       and a survey of Colorado was drawn in one color for it. */
     r->has_range = 0;
     if (a && a->n >= 2 && !r->scaled && isfinite(a->num[0]) &&
-        isfinite(a->num[1]) && a->num[1] > a->num[0]) {
+        isfinite(a->num[1]) && a->num[1] - a->num[0] >= DBL_MIN) {
         int64_t others = 1;
 
         for (d = 0; !im->flat && d < v->ndims; d++)
@@ -773,6 +790,329 @@ static void cf_close(gty_raster *r)
 static const gty_raster_ops CF_OPS = {
     cf_read_tile, cf_close, cf_select_band, cf_band_name
 };
+
+/* ------------------------------------------------ what it says about itself */
+
+/* What opening may cost beyond the picture: how many variables are asked for
+   their values, and how many bytes may be unpacked to answer.  A radar volume
+   has a few hundred numbers beside its sweeps; a chunk is megabytes when a
+   writer let the library choose. */
+enum { MOST_ASKED = 512, MOST_UNPACKED = 8 << 20 };
+
+static void put_number(gty_buf *b, gty_nc_type t, double v)
+{
+    char s[40];
+
+    if (t == GTY_NC_F32) {
+        snprintf(s, sizeof s, "%.7g", v);
+    } else if (t == GTY_NC_F64) {
+        snprintf(s, sizeof s, "%.15g", v);
+        if (strtod(s, NULL) != v) snprintf(s, sizeof s, "%.17g", v);
+    } else {
+        snprintf(s, sizeof s, "%.0f", v);
+    }
+    gty_buf_puts(b, s);
+}
+
+/* Attributes that say how the file is put together, or that :info has already
+   said the meaning of.  A missing value is said there once, so one that is
+   another number is not one of these. */
+static int plumbing(const gty_nc_var *v, const gty_nc_att *a, const meaning *m)
+{
+    static const char *const N[] = {
+        "_Netcdf4Dimid", "_Netcdf4Coordinates", "_nc3_strict", "_FillValue",
+        "scale_factor", "add_offset", "DIMENSION_LIST", "REFERENCE_LIST"
+    };
+    int i;
+
+    if (strcmp(a->name, "missing_value") == 0)
+        return a->n == 1 && m->nmiss && a->num[0] == m->miss[0];
+    if (strcmp(a->name, "CLASS") == 0 || strcmp(a->name, "NAME") == 0)
+        return strcmp(att_text(v, "CLASS"), "DIMENSION_SCALE") == 0;
+    for (i = 0; i < GTY_COUNT(N); i++)
+        if (strcmp(a->name, N[i]) == 0)
+            return a->text == NULL || a->name[0] == '_';
+    return 0;
+}
+
+/* NASA's own notation, which HDF-EOS keeps a description of the whole file
+   in: thousands of characters of GROUP = x, KEY = value and END_GROUP = x.
+   Each group becomes an entry of what is directly in it.  Returns 0 for text
+   that is something else. */
+static int say_odl(gty_meta **m, const char *key, const char *s)
+{
+    enum { DEEP = 8 };
+    char    at[DEEP][48];
+    int     d = 0, any = 0;
+    gty_buf b = { 0, 0, 0 };
+
+    if (!strstr(s, "END_GROUP")) return 0;
+    while (*s) {
+        const char *e = s + strcspn(s, "\r\n"), *eq, *v;
+        int         open, close;
+
+        s += strspn(s, " \t");
+        eq = s < e ? memchr(s, '=', (size_t)(e - s)) : NULL;
+        open  = strncmp(s, "GROUP", 5) == 0 || strncmp(s, "OBJECT", 6) == 0;
+        close = strncmp(s, "END_", 4) == 0;
+        if ((open && eq) || close) {
+            if (b.len) {
+                char k[128];
+
+                /* The grid it is about and the field itself.  What stands
+                   round the grid and between the two only names kinds. */
+                snprintf(k, sizeof k, "%s%s%s%s%s", leaf(key),
+                         d > 0 ? "/" : "", d > 0 ? at[GTY_MIN(d - 1, 1)] : "",
+                         d > 2 ? "/" : "", d > 2 ? at[GTY_MIN(d, DEEP) - 1] : "");
+                gty_meta_addn(m, k, b.data, b.len);
+                gty_buf_clear(&b);
+                any = 1;
+            }
+            if (open) {
+                v = eq + 1 + strspn(eq + 1, " \t\"");
+                snprintf(at[GTY_MIN(d, DEEP - 1)], sizeof at[0], "%.*s",
+                         (int)GTY_MIN((size_t)GTY_MAX(e - v, 0),
+                                      strcspn(v, " \t\"\r\n")), v);
+                d++;
+            } else if (d > 0) {
+                d--;
+            }
+        } else if (eq && strncmp(s, "NUM_VAL", 7) != 0) {
+            v = eq + 1;
+            if (b.len) gty_buf_puts(&b, ", ");
+            if (strncmp(s, "VALUE", 5) == 0) {
+                s = v + strspn(v, " \"");
+                gty_buf_append(&b, s, GTY_MIN((size_t)GTY_MAX(e - s, 0),
+                                              strcspn(s, "\"\r\n")));
+            } else {
+                gty_buf_append(&b, s, (size_t)(e - s));
+            }
+        } else if (!eq && e > s && b.len) {
+            gty_buf_append(&b, s, (size_t)(e - s));
+        }
+        s = e + strspn(e, "\r\n");
+    }
+    gty_buf_free(&b);
+    return any;
+}
+
+static void say_text(gty_meta **m, const char *key, const char *s)
+{
+    if (!say_odl(m, key, s)) gty_meta_add(m, key, s);
+}
+
+/* `of` is the variable an attribute belongs to, or "" for the file's. */
+static void say_att(gty_meta **m, const char *of, const gty_nc_att *a)
+{
+    char    key[256];
+    gty_buf b = { 0, 0, 0 };
+    int     i;
+
+    /* A key is cut to 96, and the end is the part that says what it is. */
+    if (strlen(of) + strlen(a->name) > 90) of = leaf(of);
+    snprintf(key, sizeof key, "%.*s%s%.120s",
+             GTY_MAX(90 - (int)strlen(a->name), 0), of, *of ? "/" : "", a->name);
+    if (a->text) { say_text(m, key, a->text); return; }
+    for (i = 0; i < a->n && b.len < GTY_META_MAXVALUE; i++) {
+        if (i) gty_buf_puts(&b, ", ");
+        put_number(&b, a->type, a->num[i]);
+    }
+    if (i < a->total && b.len < GTY_META_MAXVALUE)
+        gty_buf_printf(&b, ", ... %lld in all", (long long)a->total);
+    if (b.len) gty_meta_addn(m, key, b.data, b.len);
+    gty_buf_free(&b);
+}
+
+/* The unit of a variable, however its writer spelled the word. */
+static const gty_nc_att *unit_att(const gty_nc_var *v)
+{
+    static const char *const N[] = { "units", "Units", "UNITS", "unit", "Unit" };
+    int i;
+
+    for (i = 0; i < GTY_COUNT(N); i++) {
+        const gty_nc_att *a = gty_nc_find_att(v, N[i]);
+        if (a && a->text && a->text[0]) return a;
+    }
+    return NULL;
+}
+
+/* The unit in a few characters, or "" where there is none worth writing after
+   a number: "1", "level", "yyyymm", or a sentence. */
+static const char *short_unit(const gty_nc_var *v)
+{
+    const gty_nc_att *a = unit_att(v);
+    gty_meta         *m = NULL;
+    int               ok;
+
+    if (!a || strlen(a->text) > 16 || gty_cf_is_time(a->text)) return "";
+    if (strncmp(a->text, "level", 5) == 0 || strncmp(a->text, "yyyy", 4) == 0 ||
+        strncmp(a->text, "YYYY", 4) == 0) return "";
+    gty_meta_unit(&m, 0, a->text);
+    ok = gty_meta_unit_of(m, 0) != NULL;
+    gty_meta_free(m);
+    return ok ? a->text : "";
+}
+
+/* One value of a coordinate as somebody would say it: a date, or a number.
+   Returns whether it is a date. */
+static int put_value(gty_buf *b, const gty_nc_var *v, const meaning *m, double x)
+{
+    const gty_nc_att *u = gty_nc_find_att(v, "units");
+    char              t[48];
+
+    if (u && u->text &&
+        gty_cf_time(x, m->as_float ? fabs(x) * 6e-8 : 0.0, u->text,
+                    att_text(v, "calendar"), t, sizeof t)) {
+        gty_buf_puts(b, t);
+        return 1;
+    }
+    /* Twelve digits, so that a tenth is written as one. */
+    if (m->scaled || v->type == GTY_NC_F64) gty_buf_printf(b, "%.12g", x);
+    else put_number(b, v->type, x);
+    return 0;
+}
+
+/* The strings in an array of characters, whose last dimension is their
+   length. */
+static void put_chars(gty_nc *nc, const gty_nc_var *v, int64_t n, gty_buf *b)
+{
+    int64_t start[GTY_NC_MAXDIMS] = { 0 }, count[GTY_NC_MAXDIMS], i, k, wide = 1;
+    double *x = gty_xmalloc((size_t)n * sizeof *x);
+    int     d;
+
+    for (d = 0; d < v->ndims; d++) wide = count[d] = dim_len(nc, v, d);
+    if (nc->read(nc, v, start, count, x) == 0)
+        for (i = 0; i < n; i += wide) {
+            int64_t end = i + wide;
+
+            while (end > i && (x[end - 1] == 0.0 || x[end - 1] == ' ')) end--;
+            if (end > i && b->len) gty_buf_puts(b, ", ");
+            for (k = i; k < end && x[k] != 0.0; k++) {
+                char c = (char)(int)x[k];
+                gty_buf_append(b, &c, 1);
+            }
+        }
+    free(x);
+}
+
+/* A line for a variable that is not one of the bands: how it is shaped, in
+   what units, and -- when there are few enough of them -- its values. */
+static void say_var(gty_nc *nc, gty_meta **m, int which, int *asked, int64_t *spent)
+{
+    const gty_nc_var *v = &nc->var[which];
+    const gty_nc_att *u = unit_att(v);
+    const char       *key = strlen(v->name) > 90 ? leaf(v->name) : v->name;
+    gty_buf           b = { 0, 0, 0 };
+    meaning           mean;
+    int64_t           n = 1, i;
+    int               d, date = 0, coord = 0, all;
+
+    if (u && strcmp(u->text, "1") == 0) u = NULL;
+    if (v->said) { say_text(m, key, v->said); return; }
+    if (v->type == GTY_NC_NONE && !v->what) return;
+    /* Somewhere to hang the attributes of a projection, and its value is
+       whatever happened to be written there. */
+    if (gty_nc_find_att(v, "grid_mapping_name") || gty_nc_find_att(v, "crs_wkt") ||
+        gty_nc_find_att(v, "spatial_ref")) return;
+
+    for (d = 0; d < v->ndims; d++) {
+        int64_t len = dim_len(nc, v, d);
+        n = len && n > MAX_COORD ? n : n * len;
+        coord |= nc->dim[v->dim[d]].coord == which;
+    }
+    if (v->type == GTY_NC_CHAR && n > 0 && n <= GTY_META_MAXVALUE && !v->why[0] &&
+        v->ndims && ++*asked <= MOST_ASKED) {
+        put_chars(nc, v, n, &b);
+        if (b.len) gty_meta_addn(m, key, b.data, b.len);
+        gty_buf_free(&b);
+        return;
+    }
+
+    read_meaning(nc, v, &mean);
+    all = n <= 8;
+    if (v->type != GTY_NC_NONE && v->type != GTY_NC_CHAR && !v->why[0] && n > 0 &&
+        (all || (coord && v->ndims == 1)) && *asked < MOST_ASKED &&
+        *spent + v->lump <= MOST_UNPACKED) {
+        int64_t at[GTY_NC_MAXDIMS] = { 0 }, count[GTY_NC_MAXDIMS];
+        double  x[8];
+
+        ++*asked;
+        *spent += v->lump;
+        for (d = 0; d < v->ndims; d++) count[d] = all ? dim_len(nc, v, d) : 1;
+        if (nc->read(nc, v, at, count, x) == 0 && !all) {
+            *spent += v->lump;
+            at[0] = n - 1;
+            all = nc->read(nc, v, at, count, x + 1) == 0 ? -1 : 0;
+        }
+        for (i = 0; all && i < (all < 0 ? 2 : n); i++) {
+            if (i) gty_buf_puts(&b, all < 0 ? " to " : ", ");
+            date = put_value(&b, v, &mean, meant(&mean, x[i]));
+        }
+        if (b.len && !date && u) gty_buf_printf(&b, " %s", u->text);
+        if (b.len && date && all > 0 && n == 1) {
+            gty_buf_puts(&b, " (");
+            put_number(&b, v->type, x[0]);
+            gty_buf_printf(&b, " %s)", u->text);
+        }
+        if (all > 0 && b.len && n == 1) goto say;
+    }
+    {
+        gty_buf s = { 0, 0, 0 };
+
+        gty_buf_puts(&s, v->what ? v->what : type_name(v->type));
+        for (d = 0; d < v->ndims; d++) {
+            const char *dn = leaf(nc->dim[v->dim[d]].name);
+
+            gty_buf_puts(&s, d ? ", " : " [");
+            /* dim3 is a name this made up. */
+            if (strncmp(dn, "dim", 3) != 0) gty_buf_printf(&s, "%.40s ", dn);
+            gty_buf_printf(&s, "%lld", (long long)dim_len(nc, v, d));
+        }
+        if (v->ndims) gty_buf_puts(&s, "]");
+        if (b.len) gty_buf_printf(&s, ", %.*s", (int)b.len, b.data);
+        if (u && (!b.len || date)) gty_buf_printf(&s, ", %.200s", u->text);
+        if (v->why[0]) gty_buf_printf(&s, "; %s", v->why);
+        gty_buf_free(&b);
+        b = s;
+    }
+say:
+    gty_meta_addn(m, key, b.data, b.len);
+    gty_buf_free(&b);
+}
+
+/* Everything the file says, in the file's order: what is said of the whole of
+   it, then each variable -- a line for it where it is not a band, and what is
+   said of it. */
+static void describe(gty_nc *nc, gty_raster *r)
+{
+    const cf_impl *im = r->impl;
+    int           *band = gty_xcalloc((size_t)nc->nvars + 1, sizeof *band);
+    int            i, k, asked = 0;
+    int64_t        spent = 0;
+
+    for (i = r->nbands - 1; i >= 0; i--) band[im->band[i].var] = i + 1;
+    for (i = 0; i < r->nbands; i++) {
+        const gty_nc_att *u = unit_att(&nc->var[im->band[i].var]);
+        if (u) gty_meta_unit(&r->meta, i, u->text);
+    }
+    for (k = 0; k < nc->natts; k++)
+        if (nc->att[k].name && strcmp(nc->att[k].name, "_nc3_strict") != 0)
+            say_att(&r->meta, "", &nc->att[k]);
+    for (i = 0; i < nc->nvars; i++) {
+        const gty_nc_var *v = &nc->var[i];
+        const gty_nc_att *u = unit_att(v);
+        meaning           m;
+
+        read_meaning(nc, v, &m);
+        if (!band[i]) say_var(nc, &r->meta, i, &asked, &spent);
+        /* A unit that is no unit, or too long to stand after a number. */
+        else if (u && !gty_raster_unit(r, band[i] - 1)) u = NULL;
+        for (k = 0; k < v->natts; k++)
+            if (v->att[k].name && &v->att[k] != u && !plumbing(v, &v->att[k], &m))
+                say_att(&r->meta, v->name, &v->att[k]);
+    }
+    free(band);
+}
 
 /* --------------------------------------------------- choosing what to show */
 
@@ -848,26 +1188,76 @@ static int64_t steps_of(const gty_nc *nc, const gty_nc_var *v, int xd, int yd)
     return n;
 }
 
-/* "t2m time=3": the variable, and the position along each leading dimension
-   it has more than one of.  A dimension with no positions is given by index,
+/* Whether a variable is about the others: how far to trust a sample, or where
+   it is.  It is a band like the rest and comes after them, so that a file does
+   not open on its own footnotes.  JPSS puts QF1_VIIRSMBANDSDR in front of
+   Radiance because Q comes before R. */
+static int is_aside(const gty_nc_var *v)
+{
+    static const char *const IN[]  = { "quality", "flag", "precision",
+                                       "uncertainty", "error" };
+    static const char *const END[] = { "_qc", "_qa", "latitude", "longitude" };
+    static const char *const PRE[] = { "qf", "dqf", "qc_", "qa_" };
+    const char *std = att_text(v, "standard_name"), *u = att_text(v, "units");
+    char        s[128];
+    size_t      n;
+    int         i;
+
+    if (is_degrees(u, 'E') || is_degrees(u, 'N')) return 1;
+    if (strcmp(std, "latitude") == 0 || strcmp(std, "longitude") == 0 ||
+        strstr(std, "flag"))
+        return 1;
+    snprintf(s, sizeof s, "%s", leaf(v->name));
+    for (n = 0; s[n]; n++)
+        if (s[n] >= 'A' && s[n] <= 'Z') s[n] = (char)(s[n] - 'A' + 'a');
+    for (i = 0; i < GTY_COUNT(IN); i++)
+        if (strstr(s, IN[i])) return 1;
+    for (i = 0; i < GTY_COUNT(PRE); i++)
+        if (strncmp(s, PRE[i], strlen(PRE[i])) == 0) return 1;
+    for (i = 0; i < GTY_COUNT(END); i++) {
+        size_t k = strlen(END[i]);
+        if (n >= k && strcmp(s + n - k, END[i]) == 0) return 1;
+    }
+    return 0;
+}
+
+/* What a variable is called in a band's name: all of an HDF5 path when there
+   is room for it, and otherwise the end, which is the part that says what it
+   is -- unless another ends the same way. */
+static const char *called(const gty_nc *nc, int var)
+{
+    const char *name = nc->var[var].name, *s = leaf(name);
+    int         i;
+
+    if (strlen(name) <= 40) return name;
+    for (i = 0; i < nc->nvars; i++)
+        if (i != var && nc->var[i].type != GTY_NC_NONE &&
+            strcmp(leaf(nc->var[i].name), s) == 0) return name;
+    return s;
+}
+
+/* "t2m 2001-01-01 level=850 hPa": the variable, and the position along each
+   leading dimension it has more than one of.  A date needs no telling what it
+   is, unless there are two.  A dimension with no positions is given by index,
    in brackets, so that the two cannot be taken for each other. */
-static void name_band(gty_nc *nc, const cf_impl *im, cf_band *b)
+static void name_band(gty_nc *nc, const cf_impl *im, cf_band *b, const char *base)
 {
     const gty_nc_var *v = &nc->var[b->var];
     int64_t           idx[GTY_NC_MAXDIMS] = { 0 }, rest = b->step;
-    char              s[256];
-    int               d, at;
+    gty_buf           s = { 0, 0, 0 };
+    size_t            keep;
+    int               d, times = 0;
 
     for (d = v->ndims - 1; !im->flat && d >= 0; d--) {
+        const gty_nc_dim *dm = &nc->dim[v->dim[d]];
+
         if (v->dim[d] == im->xd || v->dim[d] == im->yd) continue;
+        if (dm->len > 1 && dm->coord >= 0)
+            times += gty_cf_is_time(att_text(&nc->var[dm->coord], "units"));
         idx[d] = rest % dim_len(nc, v, d);
         rest  /= dim_len(nc, v, d);
     }
-    /* All of an HDF5 path when there is room for it, and otherwise the end,
-       which is the part that says what it is. */
-    at = snprintf(s, sizeof s, "%.100s",
-                  strlen(v->name) > 40 ? leaf(v->name) : v->name);
-    for (d = 0; !im->flat && d < v->ndims && at < (int)sizeof s; d++) {
+    for (d = 0; !im->flat && d < v->ndims; d++) {
         const gty_nc_dim *dm = &nc->dim[v->dim[d]];
         const char       *dn = leaf(dm->name);
         int64_t           one = 1;
@@ -876,20 +1266,32 @@ static void name_band(gty_nc *nc, const cf_impl *im, cf_band *b)
         if (v->dim[d] == im->xd || v->dim[d] == im->yd || dm->len < 2) continue;
         if (dm->coord >= 0 && !nc->var[dm->coord].why[0] &&
             nc->read(nc, &nc->var[dm->coord], &idx[d], &one, &x) == 0) {
-            meaning m;
+            const gty_nc_var *cv = &nc->var[dm->coord];
+            const char       *u = short_unit(cv);
+            gty_buf           t = { 0, 0, 0 };
+            meaning           m;
+            int               date;
 
-            read_meaning(nc, &nc->var[dm->coord], &m);
-            at += snprintf(s + at, sizeof s - (size_t)at, " %.24s=%.*g", dn,
-                           m.as_float ? 7 : 12, meant(&m, x));
+            read_meaning(nc, cv, &m);
+            date = put_value(&t, cv, &m, meant(&m, x));
+            if (date && times == 1) gty_buf_printf(&s, " %s", t.data);
+            else gty_buf_printf(&s, " %.24s=%s%s%s", dn, t.data, *u ? " " : "", u);
+            gty_buf_free(&t);
         } else {
-            at += snprintf(s + at, sizeof s - (size_t)at, " %.24s[%lld]", dn,
-                           (long long)idx[d]);
+            gty_buf_printf(&s, " %.24s[%lld]", dn, (long long)idx[d]);
         }
     }
-    gty_utf8_copy_str(b->name, sizeof b->name, s);
+    /* Where it does not all fit, it is the variable that gives way: what
+       comes after it is all that tells one band of it from the next. */
+    keep = s.len < sizeof b->name - 24 ? sizeof b->name - s.len : 24;
+    gty_utf8_copy_str(b->name, keep, base);
+    keep = strlen(b->name);
+    if (s.len) gty_utf8_copy(b->name + keep, sizeof b->name - keep, s.data, s.len);
+    gty_buf_free(&s);
 }
 
-static void add_band(gty_raster *r, cf_impl *im, int var, int64_t step)
+static void add_band(gty_raster *r, cf_impl *im, int var, int64_t step,
+                     const char *base)
 {
     cf_band *b;
 
@@ -899,7 +1301,7 @@ static void add_band(gty_raster *r, cf_impl *im, int var, int64_t step)
     b = &im->band[r->nbands++];
     b->var  = var;
     b->step = step;
-    name_band(im->nc, im, b);
+    name_band(im->nc, im, b, base);
 }
 
 /* Appends to what :info says of how the file is stored. */
@@ -952,7 +1354,7 @@ static int open_flat(gty_nc *nc, gty_raster *r, cf_impl *im)
         r->gt.a[3] = got[3][1] + (node == 0.0 ? dy / 2.0 : 0.0);
         r->gt.a[5] = -dy;
     }
-    add_band(r, im, at[0], 0);
+    add_band(r, im, at[0], 0, "z");
     note(r, ", GMT's old one-dimensional grid");
     return 1;
 }
@@ -1005,7 +1407,7 @@ gty_raster *gty_cf_open(gty_nc *nc, const char *path, char *err, int errsz)
     cf_impl    *im = gty_xcalloc(1, sizeof *im);
     char       *helper = gty_xcalloc((size_t)nc->nvars + 1, 1);
     int         i, best = 0, xd = 0, yd = 0, others = 0, unread = 0, shown = 0;
-    int         first_unread = -1, lost = 0, each;
+    int         first_unread = -1, lost = 0, each, last;
     int64_t     cells = 0, total = 0;
 
     r->impl = im;
@@ -1073,12 +1475,16 @@ gty_raster *gty_cf_open(gty_nc *nc, const char *path, char *err, int errsz)
         else { shown++; total += steps_of(nc, &nc->var[i], xd, yd); }
     }
     each = total > MAX_BANDS ? GTY_MAX(MAX_BANDS / shown, 1) : MAX_BANDS;
-    for (i = 0; i < nc->nvars && r->nbands < MAX_BANDS; i++) {
-        int64_t s, n = helper[i] ? 0 : steps_of(nc, &nc->var[i], xd, yd);
+    for (last = 0; last < 2; last++)
+        for (i = 0; i < nc->nvars && r->nbands < MAX_BANDS; i++) {
+            int64_t     s, n = helper[i] ? 0 : steps_of(nc, &nc->var[i], xd, yd);
+            const char *base;
 
-        for (s = 0; s < GTY_MIN(n, each) && r->nbands < MAX_BANDS; s++)
-            add_band(r, im, i, s);
-    }
+            if (!n || is_aside(&nc->var[i]) != last) continue;
+            base = called(nc, i);
+            for (s = 0; s < GTY_MIN(n, each) && r->nbands < MAX_BANDS; s++)
+                add_band(r, im, i, s, base);
+        }
 
     note(r, "%s", nc->var[im->band[0].var].stored);
     place(nc, r, im);
@@ -1098,5 +1504,6 @@ opened:
     cf_select_band(r, 0);
     gty_utf8_copy_str(r->name, sizeof r->name, gty_path_basename(path));
     snprintf(r->path, sizeof r->path, "%s", path);
+    describe(nc, r);
     return r;
 }

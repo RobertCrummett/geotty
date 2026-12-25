@@ -85,6 +85,7 @@ add_library(gty_core STATIC
     src/data/geotiff.c
     src/data/native.c
     src/data/cf.c
+    src/data/cftime.c
     src/data/netcdf.c
     src/data/hdf5.c
     src/data/tiff.c

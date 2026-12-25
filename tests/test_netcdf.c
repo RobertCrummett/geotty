@@ -14,6 +14,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "data/cftime.h"
+#include "data/meta.h"
 #include "data/netcdf.h"
 #include "data/raster.h"
 #include "geo/geo.h"
@@ -88,6 +90,10 @@ static void put_atts(gty_buf *b, const att *a, int cnt)
     }
 }
 
+/* The file's own, for whoever builds one next. */
+static const att  NOTHING = { 0 };
+static const att *global = &NOTHING;
+
 /* Builds the file in memory.  `recs` is the length of the unlimited dimension
    and is written as the all-ones of a stream when negative. */
 static void build(gty_buf *out, int version, const dim *d, int nd,
@@ -113,8 +119,7 @@ static void build(gty_buf *out, int version, const dim *d, int nd,
             put_name(out, d[i].name, cnt);
             put_be(out, d[i].len, cnt);
         }
-        put_be(out, 0, 4);
-        put_be(out, 0, cnt);
+        put_atts(out, global, cnt);
         put_be(out, 11, 4);
         put_be(out, (uint64_t)nv, cnt);
         for (i = 0; i < nv; i++) {
@@ -203,6 +208,8 @@ static double lon_at(int i)  { return 100.0 + 0.5 * i; }
 static double hour_at(int i) { return 6.0 * i; }
 static double t_at(int i)    { return i == FILLED ? -9999 : 10 * i; }
 static double flag_at(int i) { return i % 100; }
+static double rec_at(int i)  { return i; }
+static double zero_at(int i) { (void)i; return 0; }
 
 static const dim TLL[] = { { "time", 0 }, { "lat", NY }, { "lon", NX } };
 
@@ -238,8 +245,8 @@ static void test_cube(void)
         CHECK(strcmp(r->dtname, "int16") == 0);
         CHECK(r->has_nodata && r->nodata == -9999.0);
         CHECK(r->scaled && r->scale == 0.5 && r->offset == -3.0);
-        CHECK(strcmp(gty_raster_band_name(r, 0), "t2m time=0") == 0);
-        CHECK(strcmp(gty_raster_band_name(r, 2), "t2m time=12") == 0);
+        CHECK(strcmp(gty_raster_band_name(r, 0), "t2m 2001-01-01") == 0);
+        CHECK(strcmp(gty_raster_band_name(r, 2), "t2m 2001-01-01T12:00") == 0);
 
         /* Latitude ascends in the file, so the file's last row is the top
            one; and a position is the center of its cell. */
@@ -271,9 +278,189 @@ static void test_cube(void)
     gty_file_remove(NCF);
 }
 
+/* --------------------------------------------------------------- dates */
+
+/* The first is NCEP's, whose own attribute says 0001/01/01; those beside a
+   calendar's name were counted off a day at a time from the year 1 by a
+   script that knows nothing of this code. */
+static void test_dates(void)
+{
+    static const struct { double v; const char *units, *cal, *is; } T[] = {
+        { -15769752, "hours since 1800-01-01 00:00:0.0", "", "0001-01-01" },
+        { 1, "days since 1582-10-04", "standard", "1582-10-15" },
+        { 1, "days since 1582-10-04", "proleptic_gregorian", "1582-10-05" },
+        { 59, "days since 1900-01-01", "gregorian", "1900-03-01" },
+        { 59, "days since 1900-01-01", "julian", "1900-02-29" },
+        { 59, "days since 2000-01-01", "noleap", "2000-03-01" },
+        { 59, "days since 2001-01-01", "366_day", "2001-02-29" },
+        { 59, "days since 2001-01-01", "360_day", "2001-02-30" },
+        { 722593.5, "days since 0001-1-1", "365_day", "1980-09-16T12:00" },
+        { 0, "seconds since 2001-01-01T00:30:00 +01:00", "", "2000-12-31T23:30" },
+        { 0.25, "minutes since 2001-01-01 00:00", "", "2001-01-01T00:00:15" },
+        { 1.5, "sec since 2001-01-01 23:59:59Z", "", "2001-01-02T00:00:00.500" },
+        { 1.0 / 3, "days since 2001-01-01", "", "2001-01-01T08:00" },
+        /* The calendar's months, and only whole ones of them, but where all
+           are alike. */
+        { 5, "months since 1979-11-30", "", "1980-04-30" },
+        { 3, "months since 1979-11-30", "", "" },
+        { 0.5, "months since 1979-11-01", "", "" },
+        { -131.5, "months since 1960-01-01", "360", "1949-01-16" },
+        /* Nothing to go on. */
+        { 1, "days since 0-0-0 00:00:0.0", "", "" },
+        { 1, "days since 2001-02-29", "", "" },
+        { 1, "days since 1900-02-29", "", "" },
+        { 1, "days since 2000-02-29", "", "2000-03-01" },
+        { 1, "days since 2001-01-01", "lunar", "" },
+        { 1, "days", "", "" },
+        { 1, "hPa since 2001-01-01", "", "" },
+        { -1, "days since 0001-01-01", "", "" },
+        { NAN, "days since 2001-01-01", "", "" },
+        { 1e300, "days since 2001-01-01", "", "" }
+    };
+    char   s[48];
+    size_t i;
+
+    gty_test_group("netcdf: what a number of days since is");
+    for (i = 0; i < sizeof T / sizeof T[0]; i++) {
+        int ok;
+
+        s[0] = 0;
+        ok = gty_cf_time(T[i].v, 0.0, T[i].units, T[i].cal, s, sizeof s);
+        if (ok != (T[i].is[0] != 0) || strcmp(s, T[i].is) != 0) {
+            printf("  %g %s (%s): %s and not %s\n", T[i].v, T[i].units,
+                   T[i].cal, s, T[i].is);
+            CHECK(0);
+        } else {
+            CHECK(1);
+        }
+    }
+    /* A float32 of a third of a day in a century's worth is minutes out. */
+    CHECK(gty_cf_time((float)(36500 + 1.0 / 3), 36500 * 6e-8,
+                      "days since 1900-01-01", "", s, sizeof s) == 1);
+    CHECK(strcmp(s, "1999-12-08T08:00") == 0);
+}
+
+/* ------------------------------------------- what it says about itself */
+
+static const char *said(const gty_raster *r, const char *key)
+{
+    int i;
+
+    for (i = 0; i < gty_meta_count(r->meta); i++)
+        if (strcmp(gty_meta_key(r->meta, i), key) == 0)
+            return gty_meta_value(r->meta, i);
+    return "";
+}
+
+static double level_at(int i) { return i ? 850 : 1000; }
+static double name_at(int i)  { return "one two\0"[i]; }
+static double seven_at(int i) { return 7 + i; }
+
+static void test_said(void)
+{
+    static const dim D[] = { { "time", 2 }, { "level", 2 }, { "lat", NY },
+                             { "lon", NX }, { "run", 1 }, { "len", 4 } };
+    static const att G[] = {
+        { "title", "A  title\nin two lines" },
+        { "version", NULL, DOUBLE, 1, { 0.1 } },
+        { "numbers", NULL, INT, 3, { 1, -2, 3 } }, { 0 }, { 0 }, { 0 }, { 0 }
+    };
+    static const var V[] = {
+        { "lat", FLOAT, 1, { 2 }, { { "units", "degrees_north" } }, lat_at },
+        { "lon", DOUBLE, 1, { 3 }, { { "units", "degrees_east" } }, lon_at },
+        { "time", DOUBLE, 1, { 0 }, { { "units", "hours since 2001-01-01" } },
+          hour_at },
+        { "level", SHORT, 1, { 1 }, { { "units", "hPa" } }, level_at },
+        { "nav_lat", SHORT, 2, { 2, 3 },
+          { { "units", "degrees_north" }, { "scale_factor", NULL, DOUBLE, 1, { 2 } } },
+          zero_at },
+        { "a_variable_with_a_name_that_is_a_good_deal_longer_than_there_is_any_"
+          "need_of_and_then_some_more_of_it_to_be_quite_sure", SHORT, 4,
+          { 0, 1, 2, 3 },
+          { { "units", "m s-1" }, { "long_name", "Wind" },
+            { "missing_value", NULL, SHORT, 2, { -1, -2 } },
+            { "scale_factor", NULL, DOUBLE, 1, { 2 } } }, zero_at },
+        { "run", INT, 1, { 4 }, { { "units", "days since 2001-02-28" } },
+          seven_at },
+        { "names", CHAR, 2, { 1, 5 }, { { 0 } }, name_at }
+    };
+    char        err[512];
+    const char *nm;
+    gty_raster *r;
+    int         i, k;
+
+    gty_test_group("netcdf: what a file says about itself");
+    global = G;
+    r = open_built(1, D, 6, V, 8, 0, err);
+    global = &NOTHING;
+    if (!r) { printf("  %s\n", err); CHECK(0); return; }
+
+    CHECK(strcmp(said(r, "title"), "A title in two lines") == 0);
+    CHECK(strcmp(said(r, "version"), "0.1") == 0);
+    CHECK(strcmp(said(r, "numbers"), "1, -2, 3") == 0);
+
+    /* What is drawn has its unit, whichever band of it is on screen, and is
+       not said again in a line of its own. */
+    CHECK(r->nbands == 5);
+    for (i = 0; i < 4; i++)
+        CHECK(gty_raster_unit(r, i) && strcmp(gty_raster_unit(r, i), "m s-1") == 0);
+    CHECK(strcmp(said(r, "nav_lat"), "") == 0);
+    for (i = k = 0; i < gty_meta_count(r->meta); i++) {
+        const char *key = gty_meta_key(r->meta, i);
+
+        /* The end of a long key is the part that says what it is. */
+        if (strcmp(gty_meta_value(r->meta, i), "Wind") == 0)
+            k += strlen(key) > 10 && strcmp(key + strlen(key) - 10, "/long_name") == 0;
+        CHECK(!strstr(gty_meta_key(r->meta, i), "scale_factor"));
+        CHECK(!strstr(gty_meta_key(r->meta, i), "/units"));
+    }
+    CHECK(k == 1);
+
+    /* And what is not drawn has one. */
+    CHECK(strcmp(said(r, "lon"), "float64 [lon 5], 100, 100.5, 101, 101.5, 102 "
+                                 "degrees_east") == 0);
+    CHECK(strcmp(said(r, "level"), "int16 [level 2], 1000, 850 hPa") == 0);
+    CHECK(strcmp(said(r, "run"), "2001-03-07 (7 days since 2001-02-28)") == 0);
+    CHECK(strcmp(said(r, "names"), "one, two") == 0);
+
+    /* However long the variable's name, the bands of it are told apart, and
+       where each sample is comes last of all. */
+    nm = gty_raster_band_name(r, 1);
+    CHECK(strlen(nm) == 127);
+    CHECK(strcmp(nm + 127 - 25, " 2001-01-01 level=850 hPa") == 0);
+    nm = gty_raster_band_name(r, 2);
+    CHECK(strstr(nm, " 2001-01-01T06:00 level=1000 hPa") != NULL);
+    CHECK(strcmp(gty_raster_band_name(r, 4), "nav_lat") == 0);
+    gty_raster_close(r);
+    gty_file_remove(NCF);
+}
+
+/* A range of 1e-317 to 1e-314 is integers read as doubles by whoever wrote it,
+   and the picture is one color if it is believed. */
+static void test_range(void)
+{
+    static const dim D[] = { { "y", 2 }, { "x", 3 } };
+    var         v[] = { { "z", INT, 2, { 0, 1 },
+                          { { "actual_range", NULL, DOUBLE, 2, { 0, 5 } } },
+                          rec_at } };
+    char        err[512];
+    gty_raster *r = open_built(1, D, 2, v, 1, 0, err);
+
+    gty_test_group("netcdf: a range that is not one");
+    if (!r) { printf("  %s\n", err); CHECK(0); return; }
+    CHECK(r->has_range && r->vmax == 5);
+    gty_raster_close(r);
+    v[0].a[0].num[0] = 2.4e-317;
+    v[0].a[0].num[1] = 1.1e-314;
+    r = open_built(1, D, 2, v, 1, 0, err);
+    if (!r) { printf("  %s\n", err); CHECK(0); return; }
+    CHECK(!r->has_range);
+    gty_raster_close(r);
+    gty_file_remove(NCF);
+}
+
 /* ------------------------------------------------------ order and packing */
 
-static double rec_at(int i) { return i; }
 
 static void test_order(void)
 {
@@ -390,7 +577,6 @@ static double uneven_at(int i)
 static double wobble_at(int i) { return -30.0 + 2.0 * i + (i == 1 ? 0.05 : 0.0); }
 static double down_at(int i)   { return 4000.0 - i; }
 static double east_at(int i)   { return 300.0 + i; }
-static double zero_at(int i)   { (void)i; return 0; }
 
 #define WKT "PROJCS[\"x\",GEOGCS[\"y\",DATUM[\"z\",SPHEROID[\"s\",6378137," \
     "298.257223563,AUTHORITY[\"EPSG\",\"7030\"]],AUTHORITY[\"EPSG\",\"6326\"]]]," \
@@ -666,6 +852,9 @@ static void test_damage(void)
 void gty_tests_netcdf(void)
 {
     test_cube();
+    test_dates();
+    test_said();
+    test_range();
     test_order();
     test_missing();
     test_placing();

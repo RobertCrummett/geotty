@@ -34,18 +34,21 @@ typedef enum {
    named and refused by the reader that met it. */
 #define GTY_NC_MAXDIMS 8
 
-/* Numbers beyond the first few and text beyond 64 kB are dropped, not cut:
-   nothing here reads a long attribute except a projection, and half of one
-   is not one. */
-#define GTY_NC_MAXNUMS 16
+/* How much of an attribute is kept.  What was cut says so: a projection is
+   read out of a long one, and half of a projection is not one. */
+#define GTY_NC_MAXNUMS 256
 #define GTY_NC_MAXTEXT 65536
 
 typedef struct {
     char       *name;
     gty_nc_type type;
-    int         n;                          /* how many of num are set      */
-    double      num[GTY_NC_MAXNUMS];
+    int         n;                          /* how many numbers are kept    */
+    int64_t     total;                      /* and how many there were      */
+    double     *num;
     char       *text;                       /* NULL unless it is text       */
+    int         cut;                        /* only the start of the text   */
+    uint32_t    order;                      /* among its fellows, where the
+                                               file gives them in another   */
 } gty_nc_att;
 
 typedef struct {
@@ -67,6 +70,14 @@ typedef struct {
     char        why[128];
     /* How they are kept, for :info, where that varies: ", chunks 64x64". */
     char        stored[80];
+    /* What it says, where it is text and there is little of it, and what it
+       is when it is neither text nor numbers: "records".  Both NULL as a
+       rule.  `said` is the model's to free. */
+    char       *said;
+    const char *what;
+    /* Bytes that have to be unpacked to have one sample, for a caller that
+       wants a few of many variables. */
+    uint32_t    lump;
     void       *priv;                       /* the reader's; it frees it    */
 } gty_nc_var;
 
@@ -78,6 +89,10 @@ struct gty_nc {
     int         ndims, nvars;
     gty_nc_dim *dim;
     gty_nc_var *var;
+    /* The file's own attributes and its groups', the second kind with the
+       path of the group before the name: "what/date". */
+    int         natts;
+    gty_nc_att *att;
     void       *priv;
     /* A box of one variable, as stored, as doubles, last dimension fastest.
        Called from several threads at once.  Returns 0 on success. */

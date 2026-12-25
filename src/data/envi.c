@@ -5,7 +5,7 @@
  * ENVI and then `key = value` lines, where a value in braces may run over as
  * many lines as it likes; hyperspectral headers run to hundreds of kilobytes
  * of wavelengths that way.  This reads the keys that place a sample and
- * steps over the rest.
+ * hands the rest on in the header's own words, for :info to show.
  */
 #include "data/flat.h"
 
@@ -50,20 +50,18 @@ static span trimmed(const char *s, const char *e)
     return v;
 }
 
-static void parse(const char *p, span v[NKEYS])
+/* The next `key = value`, and where to look for the one after it. */
+static const char *next_pair(const char *p, span *key, span *value)
 {
-    memset(v, 0, NKEYS * sizeof *v);
     while (*p) {
         const char *eol = p + strcspn(p, "\r\n"), *eq, *s, *e;
-        span        key;
-        int         i;
 
         eq = memchr(p, '=', (size_t)(eol - p));
         if (!eq || *p == ';') {
             p = eol + strspn(eol, "\r\n");
             continue;
         }
-        key = trimmed(p, eq);
+        *key = trimmed(p, eq);
         s = eq + 1 + strspn(eq + 1, " \t");
         if (*s == '{') {
             s++;
@@ -72,9 +70,21 @@ static void parse(const char *p, span v[NKEYS])
         } else {
             e = p = eol;
         }
-        for (i = 0; i < NKEYS; i++)
-            if (gty_flat_is(key.s, key.n, KEY[i])) v[i] = trimmed(s, e);
+        *value = trimmed(s, e);
+        return p;
     }
+    return NULL;
+}
+
+static void parse(const char *p, span v[NKEYS])
+{
+    span key, value;
+    int  i;
+
+    memset(v, 0, NKEYS * sizeof *v);
+    while ((p = next_pair(p, &key, &value)) != NULL)
+        for (i = 0; i < NKEYS; i++)
+            if (gty_flat_is(key.s, key.n, KEY[i])) v[i] = value;
 }
 
 /* The next item of a braced list, and whether there was one. */
@@ -90,6 +100,55 @@ static int item(span *list, span *out)
     list->s = c;
     if (list->n) { list->s++; list->n--; }
     return 1;
+}
+
+/* A one or a nought for each band, and the noughts are bands the atmosphere or
+   the instrument spoiled.  Four hundred of them are longer than an entry may
+   be and say nothing at a glance, so it is said which. */
+static void say_bad_bands(gty_raster *r, span list)
+{
+    gty_buf b = { 0, 0, 0 };
+    span    it;
+    double  d;
+    int     i, from = 0;
+
+    for (i = 1; i <= r->nbands + 1; i++) {
+        int bad = item(&list, &it) && gty_flat_num(it.s, it.n, &d) == 0 && d == 0.0;
+
+        if (bad && !from) from = i;
+        if (bad || !from) continue;
+        gty_buf_printf(&b, b.len ? ", %d" : "0 for band %d", from);
+        if (i - 1 > from) gty_buf_printf(&b, "-%d", i - 1);
+        from = 0;
+    }
+    gty_meta_add(&r->meta, "bbl", b.len ? b.data : "1 for every band");
+    gty_buf_free(&b);
+}
+
+/* What the header says that nothing above made use of -- a list that places
+   the picture included, when it could not be made to. */
+static void say(gty_raster *r, const char *p)
+{
+    int  named = strncmp(r->crs, "EPSG:", 5) != 0 && !r->has_proj;
+    span key, value;
+    int  i;
+
+    while ((p = next_pair(p, &key, &value)) != NULL) {
+        char k[96];
+
+        for (i = 0; i < NKEYS; i++)
+            if (gty_flat_is(key.s, key.n, KEY[i])) break;
+        if (i < NKEYS && !((i == MAPINFO || i == SYSTEM) && named)) continue;
+        if (gty_flat_is(key.s, key.n, "bbl")) { say_bad_bands(r, value); continue; }
+        snprintf(k, sizeof k, "%.*s", (int)GTY_MIN(key.n, 95), key.s);
+        gty_meta_addn(&r->meta, k, value.s, value.n);
+        if (strcmp(k, "data units") == 0 || strcmp(k, "units") == 0) {
+            char u[64];
+
+            snprintf(u, sizeof u, "%.*s", (int)GTY_MIN(value.n, 63), value.s);
+            for (i = 0; i < r->nbands; i++) gty_meta_unit(&r->meta, i, u);
+        }
+    }
 }
 
 static int64_t whole(span v, int64_t dflt)
@@ -161,6 +220,39 @@ static void map_info(gty_raster *r, span list)
         snprintf(r->crs, sizeof r->crs, "%.*s%s%.*s",
                  (int)GTY_MIN(name.n, 30), name.s, datum.n ? " / " : "",
                  (int)GTY_MIN(datum.n, 28), datum.n ? datum.s : "");
+}
+
+/* A spectrometer's bands have no names and are known by their wavelengths, so
+   that is what they are called: "wavelength 865.21 nm".  The word is there for
+   whoever types it: `:band 865.21 nm` is band 865. */
+static void name_by_wavelength(gty_raster *r, const char *text)
+{
+    static const struct { const char *said, *is; } U[] = {
+        { "nanometers", " nm" }, { "nm", " nm" }, { "micrometers", " um" },
+        { "um", " um" }, { "microns", " um" }, { "millimeters", " mm" },
+        { "wavenumber", " cm-1" }, { "ghz", " GHz" }, { "mhz", " MHz" }
+    };
+    const char *unit = NULL, *p = text;
+    span        list = { 0 }, key, value, it;
+    int         i;
+
+    while ((p = next_pair(p, &key, &value)) != NULL) {
+        if (gty_flat_is(key.s, key.n, "wavelength")) list = value;
+        if (gty_flat_is(key.s, key.n, "wavelength units"))
+            for (i = 0; i < GTY_COUNT(U); i++)
+                if (gty_flat_is(value.s, value.n, U[i].said)) unit = U[i].is;
+    }
+    for (i = 0; i < r->nbands && item(&list, &it); i++) {
+        char   name[48];
+        double d;
+
+        if (gty_flat_num(it.s, it.n, &d) != 0 || !(d > 0.0)) continue;
+        /* Seven digits, which is what a float32 had: ENVI writes 376.86 as
+           376.859985. */
+        snprintf(name, sizeof name, "wavelength %.*g%s", d < 1e4 ? 6 : 7, d,
+                 unit ? unit : "");
+        gty_flat_name_band(r, i, name, strlen(name));
+    }
 }
 
 /* The file of samples: the header's name without .hdr, or with one of the
@@ -277,6 +369,7 @@ gty_raster *gty_envi_open(const char *hdr, const char *data,
     if (v[IGNORED].n &&
         gty_flat_num(v[IGNORED].s, v[IGNORED].n, &r->nodata) == 0)
         r->has_nodata = 1;
+    if (!v[NAMES].n) name_by_wavelength(r, text);
     for (list = v[NAMES], i = 0; i < r->nbands && item(&list, &it); i++)
         gty_flat_name_band(r, i, it.s, it.n);
     {
@@ -303,6 +396,7 @@ gty_raster *gty_envi_open(const char *hdr, const char *data,
     map_info(r, v[MAPINFO]);
     snprintf(r->detail, sizeof r->detail, "ENVI, %s%s", LAID[il],
              g.big_endian && gty_cell_size(g.cell) > 1 ? ", big-endian" : "");
+    say(r, text);
 
 done:
     free(text);

@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "data/hdf5.h"
+#include "data/meta.h"
 #include "data/raster.h"
 #include "geo/geo.h"
 #include "platform/platform.h"
@@ -66,6 +67,17 @@ static int band_called(const gty_raster *r, const char *name)
     for (i = 0; i < r->nbands; i++)
         if (strcmp(gty_raster_band_name(r, i), name) == 0) return i;
     return -1;
+}
+
+/* What the file says under this key, or "". */
+static const char *said(const gty_raster *r, const char *key)
+{
+    int i;
+
+    for (i = 0; i < gty_meta_count(r->meta); i++)
+        if (strcmp(gty_meta_key(r->meta, i), key) == 0)
+            return gty_meta_value(r->meta, i);
+    return "";
 }
 
 /* How many cells of the band differ from `want`. */
@@ -278,7 +290,9 @@ static void test_netcdf4(void)
        in a fractal one.  The edges of the latitudes are not a picture. */
     CHECK(strncmp(r->detail, "NetCDF-4, chunks 1x9x16, shuffle, deflate", 41) == 0);
     CHECK(r->nbands == 2);
-    CHECK(strcmp(gty_raster_band_name(r, 1), "t2m time=6") == 0);
+    CHECK(strcmp(gty_raster_band_name(r, 1), "t2m 2001-01-01T06:00") == 0);
+    CHECK(gty_raster_unit(r, 1) && strcmp(gty_raster_unit(r, 1), "K") == 0);
+    CHECK(strcmp(said(r, "lat/bounds"), "lat_bnds") == 0);
     CHECK_NEAR(r->gt.a[0], 9.75, 1e-9);
     CHECK_NEAR(r->gt.a[1], 0.5, 1e-9);
     CHECK_NEAR(r->gt.a[3], 19.0, 1e-9);
@@ -299,6 +313,66 @@ static void test_netcdf4(void)
     CHECK(t[14 * r->tile_w + 7] != t[14 * r->tile_w + 7]);
     CHECK(t[14 * r->tile_w + 8] == 127.0f);
     free(t);
+    gty_raster_close(r);
+    gty_file_remove(H5F);
+}
+
+/* ------------------------------------------- what it says about itself */
+
+static int entry(const gty_raster *r, const char *key)
+{
+    int i;
+
+    for (i = 0; i < gty_meta_count(r->meta); i++)
+        if (strcmp(gty_meta_key(r->meta, i), key) == 0) return i;
+    return -1;
+}
+
+static void test_described(void)
+{
+    static const char *const MADE[] = {
+        "zulu", "yankee", "xray", "whiskey", "victor", "uniform", "tango",
+        "sierra", "romeo", "quebec"
+    };
+    char        err[512], key[32];
+    const char *s;
+    gty_raster *r = open_raw(RAW(HDF5_DESCRIBED), HDF5_DESCRIBED_RAW, err);
+    int         i;
+
+    gty_test_group("hdf5: what a file says about itself");
+    if (!r) { printf("  %s\n", err); CHECK(0); return; }
+
+    /* Strings by themselves and in a row, of the file and of a group. */
+    CHECK(strcmp(said(r, "Conventions"), "ODIM_H5/V2_3") == 0);
+    CHECK(strcmp(said(r, "nodes"), "one, two, three") == 0);
+    CHECK(strcmp(said(r, "what/source"), "WMO:10410") == 0);
+
+    /* In the order they were made and not the one a heap has them in, which
+       is that of a hash.  The ninth is over 4 kB and is kept outside it. */
+    for (i = 0; i < 10; i++) {
+        snprintf(key, sizeof key, "how/%s", MADE[i]);
+        CHECK(entry(r, key) >= 0 && entry(r, key) == entry(r, "how/zulu") + i);
+    }
+    s = said(r, "how/romeo");
+    CHECK(strncmp(s, "long wind wind", 14) == 0);
+    CHECK(strlen(s) > 900 && strcmp(s + strlen(s) - 4, " ...") == 0);
+
+    /* HDF-EOS's text, a group to an entry. */
+    CHECK(strcmp(said(r, "StructMetadata.0/GRID_1"),
+                 "GridName=\"g\", XDim=30") == 0);
+    CHECK(strcmp(said(r, "StructMetadata.0/GRID_1/DataField_1"),
+                 "DataFieldName=\"z\"") == 0);
+
+    /* What is not a picture has its value here. */
+    CHECK(strcmp(said(r, "alone"), "7") == 0);
+    CHECK(strcmp(said(r, "row"), "int32 [3], 1, 2, 3") == 0);
+
+    /* Q comes before R and a quality flag does not come before radiance. */
+    CHECK(r->nbands == 2 && band_called(r, "Radiance") == 0);
+    CHECK(band_called(r, "QF1") == 1);
+    CHECK(gty_raster_unit(r, 0) && strcmp(gty_raster_unit(r, 0), "W m-2") == 0);
+    CHECK(!gty_raster_unit(r, 1));
+    CHECK(wrong(r, plain) == 0);
     gty_raster_close(r);
     gty_file_remove(H5F);
 }
@@ -441,6 +515,7 @@ static void test_damage(void)
     spoil(RAW(HDF5_OLD), HDF5_OLD_RAW, 40);
     spoil(RAW(HDF5_NEW), HDF5_NEW_RAW, 28);
     spoil(RAW(HDF5_NETCDF), HDF5_NETCDF_RAW, 40);
+    spoil(RAW(HDF5_DESCRIBED), HDF5_DESCRIBED_RAW, 40);
 }
 
 void gty_tests_hdf5(void)
@@ -449,6 +524,7 @@ void gty_tests_hdf5(void)
     test_indexes();
     test_older_still();
     test_netcdf4();
+    test_described();
     test_refusals();
     test_damage();
 }

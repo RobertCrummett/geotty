@@ -162,7 +162,7 @@ static void clean(void)
 {
     static const char *const F[] = { "f.hdr", "f.img", "f.img.hdr", "f.bil",
         "f.bip", "f.bsq", "f.flt", "f.dem", "f.asc", "f.prj", "f.grd", "f.txt",
-        "f.zip", "f", "f.xyz" };
+        "f.zip", "f", "f.xyz", "f.stx" };
     size_t i;
 
     for (i = 0; i < sizeof F / sizeof F[0]; i++) gty_file_remove(F[i]);
@@ -182,6 +182,119 @@ static void envi_hdr(const char *path, int type, const char *il, int big,
              "interleave = %s\nbyte order = %d\n%s", W, H, NB, type, il, big,
              more);
     put_text(path, t);
+}
+
+/* What the file says under this key, or "". */
+static const char *said(const gty_raster *r, const char *key)
+{
+    int i;
+
+    for (i = 0; i < gty_meta_count(r->meta); i++)
+        if (strcmp(gty_meta_key(r->meta, i), key) == 0)
+            return gty_meta_value(r->meta, i);
+    return "";
+}
+
+static void test_envi_said(void)
+{
+    uint8_t     a[W * H * NB];
+    gty_raster *r;
+    int         i;
+
+    gty_test_group("flat: what an ENVI header says besides");
+    put_file("f.img", a, array(a, GTY_CELL_U8, 0, GTY_BSQ));
+    envi_hdr("f.hdr", 1, "bsq", 0,
+             "map info = {UTM, 1, 1, 500000, 6000000, 30, 20, 55, South,"
+             " WGS-84, units=Meters}\n"
+             "Wavelength Units = Nanometers\nwavelength = {\n 376.859985,\n"
+             " 1250, 11450.5}\nbbl = {0, 1, 0}\ndata units = nT\n"
+             "acquisition time = 2001-02-03T04:05:06Z\ncloud cover = 12\n");
+    r = opened("f.img");
+    if (r) {
+        CHECK(strcmp(said(r, "description"),
+                     "samples = 9999 is only a remark here, and so is this") == 0);
+        CHECK(strcmp(said(r, "acquisition time"), "2001-02-03T04:05:06Z") == 0);
+        CHECK(strcmp(said(r, "cloud cover"), "12") == 0);
+        CHECK(strcmp(said(r, "Wavelength Units"), "Nanometers") == 0);
+        CHECK(strcmp(said(r, "bbl"), "0 for band 1, 3") == 0);
+        /* What was made use of is not said over again. */
+        CHECK(!*said(r, "samples") && !*said(r, "Lines") && !*said(r, "map info"));
+        CHECK(strcmp(gty_raster_band_name(r, 0), "wavelength 376.86 nm") == 0);
+        CHECK(strcmp(gty_raster_band_name(r, 2), "wavelength 11450.5 nm") == 0);
+        for (i = 0; i < NB; i++)
+            CHECK(gty_raster_unit(r, i) && strcmp(gty_raster_unit(r, i), "nT") == 0);
+        gty_raster_close(r);
+    }
+
+    /* Its own names are better, and a system that came to nothing is said. */
+    envi_hdr("f.hdr", 1, "bsq", 0,
+             "band names = {a, b, c}\nwavelength = {0.45, 0.55, 0.65}\n"
+             "map info = {Albers, 1, 1, 0, 0, 1, 1, NAD83}\nbbl = {1, 1, 1}\n");
+    r = opened("f.img");
+    if (r) {
+        CHECK(strcmp(gty_raster_band_name(r, 1), "b") == 0);
+        CHECK(strcmp(said(r, "map info"), "Albers, 1, 1, 0, 0, 1, 1, NAD83") == 0);
+        CHECK(strcmp(said(r, "bbl"), "1 for every band") == 0);
+        CHECK(!gty_raster_unit(r, 0));
+        gty_raster_close(r);
+    }
+
+    /* No unit is said, so none is made up. */
+    envi_hdr("f.hdr", 1, "bsq", 0, "wavelength = {0.45, 0.55, 0.65}\n");
+    r = opened("f.img");
+    if (r) {
+        CHECK(strcmp(gty_raster_band_name(r, 1), "wavelength 0.55") == 0);
+        gty_raster_close(r);
+    }
+    clean();
+}
+
+static void test_esri_said(void)
+{
+    uint8_t     a[W * H * NB * 2];
+    gty_raster *r;
+    size_t      n = array(a, GTY_CELL_I16, 0, GTY_BIL);
+
+    gty_test_group("flat: what an Esri header says besides");
+    put_file("f.bil", a, n);
+    put_text("f.hdr",
+             "NROWS 5\r\nNCOLS 7\r\nNBANDS 3\r\nNBITS 16\r\nLAYOUT BIL\r\n"
+             "BYTEORDER I\r\nULXMAP 0.5\r\nULYMAP 4.5\r\nXDIM 1\r\nYDIM 1\r\n\r\n"
+             "DatabaseName  World Clim \r\nProjection GEOGRAPHIC\r\n"
+             "Datum WGS84\r\nUnits m\r\n");
+    put_text("f.stx", "1 -14.1050 22.6220 1.2865 6.8652\r\n"
+                      "3 1 2 # 4 0 255\n9 1 2 3 4\nremark\n");
+    r = opened("f.bil");
+    if (r) {
+        CHECK(strcmp(said(r, "DatabaseName"), "World Clim") == 0);
+        CHECK(strcmp(said(r, "Datum"), "WGS84") == 0);
+        CHECK(!*said(r, "NROWS") && !*said(r, "LAYOUT") && !*said(r, "BYTEORDER"));
+        CHECK(gty_raster_unit(r, 2) && strcmp(gty_raster_unit(r, 2), "m") == 0);
+        CHECK(strcmp(r->crs, "EPSG:4326") == 0);
+        CHECK(strcmp(said(r, "statistics of band 1"),
+                     "min -14.1050, max 22.6220, mean 1.2865, std 6.8652") == 0);
+        CHECK(strcmp(said(r, "statistics of band 3"), "min 1, max 2, std 4") == 0);
+        CHECK(!*said(r, "statistics of band 9"));
+        CHECK(wrong(r, NB) == 0);
+        gty_raster_close(r);
+    }
+    /* A .prj is believed over the header's two words. */
+    put_text("f.prj", "Projection    GEOGRAPHIC\r\nDatum         NAD83\r\n"
+                      "Units         DD\r\n");
+    r = opened("f.bil");
+    if (r) {
+        CHECK(strcmp(r->crs, "EPSG:4269") == 0);
+        gty_raster_close(r);
+    }
+    /* An ASCII grid's stop where its numbers start. */
+    put_text("f.asc", "ncols 3\nnrows 1\ncreated by hand\n1 2 3\n");
+    r = opened("f.asc");
+    if (r) {
+        CHECK(strcmp(said(r, "created"), "by hand") == 0);
+        CHECK(gty_meta_count(r->meta) == 1 + 1);           /* and the .stx */
+        gty_raster_close(r);
+    }
+    clean();
 }
 
 static void test_envi_layouts(void)
@@ -708,6 +821,7 @@ static void test_hgt(void)
         CHECK(at(r, 257, 513) == 513 * 7 - 257 * 3);
         CHECK(at(r, 1200, 1200) == 4800);
         CHECK(gty_raster_is_nodata(r, at(r, 700, 300)));
+        CHECK(gty_raster_unit(r, 0) && strcmp(gty_raster_unit(r, 0), "m") == 0);
         gty_raster_close(r);
     }
     put_file("renamed.hgt", a, (size_t)n * (size_t)n * 2);
@@ -995,6 +1109,8 @@ void gty_tests_flat(void)
     test_envi_systems();
     test_envi_refusals();
     test_samples_that_look_like_something();
+    test_envi_said();
+    test_esri_said();
     test_esri_pairs();
     test_esri_float();
     test_esri_ascii();

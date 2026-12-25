@@ -87,6 +87,7 @@ gty_raster *gty_hgt_open(const char *path, char *err, int errsz)
         r->gt.a[5] = -d;
         snprintf(r->crs, sizeof r->crs, "EPSG:4326");
     }
+    gty_meta_unit(&r->meta, 0, "m");
     /* The one thing somebody has to know when the file has been renamed. */
     snprintf(r->detail, sizeof r->detail, "SRTM tile, %d arc-second, %s",
              n == 1201 ? 3 : 1, r->crs[0] ? "placed by its name"

@@ -1,4 +1,5 @@
 SOURCE = 'src/data/envi.c'
+SUITE = 'flat'
 MUTATIONS = [
     ('the first pixel counted from zero',
      'r->gt.a[0] = v[2] - (v[0] - 1.0)',
@@ -18,4 +19,22 @@ MUTATIONS = [
     ('a key inside a description believed',
      "        if (*s == '{') {",
      '        if (0) {'),
+    ('bands of a spectrum left without names',
+     '    if (!v[NAMES].n) name_by_wavelength(r, text);\n',
+     '    ;\n'),
+    ('a unit made up for a wavelength',
+     'unit ? unit : "");',
+     'unit ? unit : " nm");'),
+    ('what the header says dropped',
+     '    say(r, text);\n',
+     '    ;\n'),
+    ('what was made use of said again',
+     '        if (i < NKEYS && !((i == MAPINFO || i == SYSTEM) && named)) continue;',
+     '        ;'),
+    ('a system that came to nothing not said',
+     '&& named)) continue;',
+     '&& 0)) continue;'),
+    ('the bands marked bad called good',
+     '== 0 && d == 0.0;',
+     '== 0 && d != 0.0;'),
 ]
