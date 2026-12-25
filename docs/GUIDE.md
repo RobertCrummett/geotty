@@ -250,6 +250,9 @@ viewer has to sample the full-resolution data to draw a zoomed-out view.
 | `B`            | the alternate buffer; `2B` is buffer 2          |
 | `w`            | swipe: two datasets split by a line             |
 | `<` `>`        | move the swipe line                             |
+| `f`            | blink: two datasets taking turns in place       |
+| `P`            | a curve of every band's value at the readout    |
+| `W`            | flight lines drawn as traces                    |
 | `s`            | hillshade: off, into the colors, alone in gray |
 | `S`            | turn the light 45 degrees (`2S` turns it 90)    |
 | `b`            | color scale on or off                          |
@@ -603,6 +606,7 @@ wrong. `tools\readmecheck.py` holds this list to that one.
     :col[ors] [true|256|16]   how many colors to ask the terminal for
 
     :s[wipe] [on|off|F]       compare two datasets across a line
+    :bl[ink] [on|off|SECS]    two datasets taking turns in place
     :di[ff] [on|off]          one dataset minus the next
     :t[ernary] [on|off]       three datasets as one radiometric image
     :rgb [on|off]             three bands as red, green and blue
@@ -612,6 +616,8 @@ wrong. `tools\readmecheck.py` holds this list to that one.
     :b[ar] [on|off]           the color scale down the side
     :hi[st] [on|off]          the distribution of what is on screen
     :bo[rder] [on|off]        the white line round the data and its holes
+    :cu[rve] [on|off]         every band's value under the readout
+    :wi[ggle] [on|off|PCT]    survey lines drawn as traces
     :conto[ur] [on|off|N]     contour lines N apart
     :gr[id] [on|off|N]        a coordinate grid, N apart
     :fr[ame] [SETTING]        a local grid, turned and shifted
@@ -654,9 +660,9 @@ wrong. `tools\readmecheck.py` holds this list to that one.
     --goto X,Y        open centered there; 27.3S,147.3E works too
     --cmd COMMAND     run a : command before the first frame; repeatable
     --keys KEYS       press keys before the first frame; repeatable
-    --print WHAT      value, position, level, evenzoom, status, info,
-                      crs, extent, region, stats, buffers, layers or
-                      messages; repeatable
+    --print WHAT      value, position, level, evenzoom, curve, status,
+                      info, crs, extent, region, stats, buffers, layers
+                      or messages; repeatable
     --help [TOPIC]    print the manual, or one topic of it
     --version         the version, and nothing else
 
@@ -681,6 +687,12 @@ line reads one file and then the other at the same place on the ground.
     geotty --render compare.png --swipe 2019.tif 2024.tif
 
 writes that out without a terminal.
+
+`f` makes the two take turns in the same place, every half second, or
+`:blink 0.3`. The eye is caught by what moves, so a flicker finds a line that
+was leveled or a grid half a cell out where a split screen leaves you to hunt.
+It stops at five changes a second, because faster full-screen flicker can bring
+on a seizure in some people.
 
 `:diff` shows one **minus** the other instead of either. Both are resampled
 through the same view and translated into each file's own pixels on the way, so

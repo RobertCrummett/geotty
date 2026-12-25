@@ -181,6 +181,8 @@ void gty_session_text(gty_app *a, gty_buf *out)
         gty_buf_printf(out, "range %.17g %.17g\n", a->vmin, a->vmax);
     } else if (a->swipe)
         gty_buf_printf(out, "swipe %.17g\n", a->swipe_at);
+    else if (a->blink)
+        gty_buf_printf(out, "blink %.17g\n", a->blink / 1000.0);
 
     /* A setting somebody chose outlives the overlay being turned off.
      *
@@ -243,6 +245,8 @@ void gty_session_text(gty_app *a, gty_buf *out)
     if (!a->colorbar) gty_buf_printf(out, "bar off\n");
     if (!a->border)   gty_buf_printf(out, "border off\n");
     if (a->hist)      gty_buf_printf(out, "hist on\n");
+    if (a->curve)     gty_buf_printf(out, "curve on\n");
+    if (a->wiggle > 0.0) gty_buf_printf(out, "wiggle %.17g\n", a->wiggle);
 
     /* A mark is a place and a zoom, and :mark takes neither -- it takes
        "here".  So each mark is rebuilt by going there: zoom, goto, mark,

@@ -72,6 +72,11 @@ int  swipe_other(const gty_app *a);
 /* Frames the whole dataset. */
 void fit_view(gty_app *a);
 
+/* Reads outstanding and reads to wait for, over every open dataset: a swipe,
+   a stack and a blink draw from more caches than the current one. */
+int  pending_all(const gty_app *a);
+void drain_all(gty_app *a);
+
 /* The selection, ordered, in raster samples. */
 void region_box(const gty_app *a, double *x0, double *y0,
                 double *x1, double *y1);
@@ -277,6 +282,16 @@ void buffers_text(gty_app *a, gty_buf *out);
    program had no way to ask for -- the status line names the active dataset
    and no other. */
 void layers_text(gty_app *a, gty_buf *out);
+
+/* app.c: what the loop asks between frames.  Here because the loop itself
+   needs a terminal: whether any dataset's tiles have landed, and whether it
+   is the other dataset's turn to blink. */
+int  arrivals_all(gty_app *a, int64_t *evictions);
+void blink_turn(gty_app *a, uint64_t now);
+
+/* draw.c: the swap that puts the other dataset on for one frame. */
+int  blink_show(gty_app *a, gty_view *held);
+void blink_hide(gty_app *a, int from, const gty_view *held);
 
 /* ================================================== tuning constants */
 

@@ -1399,8 +1399,28 @@ int gty_render_sample_line(gty_tilecache *tc, gty_raster *r, int level,
     return n;
 }
 
-void gty_render_profile(gty_image *img, const gty_render_opts *o,
-                       const float *v, int n)
+/* What a column of the plot shows, when there are fewer values than columns.
+ *
+ * Halfway between two bands is drawn as halfway between their values, which
+ * is a line joining two readings and claims no more than that.  Beside a gap
+ * there is nothing to join to, so the band keeps the few columns nearest it:
+ * a lone band between two empty ones would otherwise not appear at all. */
+static float between(const float *v, int n, double at)
+{
+    int    i = (int)at;
+    double t = at - i;
+
+    if (i >= n - 1) return v[n - 1];
+    if (v[i] == v[i] && v[i + 1] == v[i + 1])
+        return (float)(v[i] + (v[i + 1] - v[i]) * t);
+    if (t < 0.1) return v[i];
+    if (t > 0.9) return v[i + 1];
+    return (float)NAN;
+}
+
+/* `band` is negative for a profile along the ground. */
+static void plot(gty_image *img, const gty_render_opts *o,
+                 const float *v, int n, int band)
 {
     static const uint8_t INK[3] = { 235, 235, 238 };
     int    x, w, h, pad, x0, y0, i, prev = -1, any = 0;
@@ -1427,7 +1447,7 @@ void gty_render_profile(gty_image *img, const gty_render_opts *o,
         if (v[i] < lo) lo = v[i];
         if (v[i] > hi) hi = v[i];
     }
-    if (!any) return;
+    if (!any && band < 0) return;
     /* Its own vertical scale, not the color range: a profile is read for
        the shape of the variation along it, and clipping that to whatever the
        picture happens to be stretched to would flatten the shape. */
@@ -1436,10 +1456,16 @@ void gty_render_profile(gty_image *img, const gty_render_opts *o,
 
     fill_rect(img, x0 - 1, y0 - 1, w + 2, h + 2, 200, 200, 204);
     fill_rect(img, x0, y0, w, h, 20, 20, 26);
+    if (band >= 0)
+        fill_rect(img, x0 + (int)((double)band * (w - 1) / (n - 1) + 0.5), y0,
+                  1, h, 110, 110, 118);
+    if (!any) return;
 
     for (x = 0; x < w; x++) {
-        int   i0 = (int)((double)x * (n - 1) / (w - 1) + 0.5);
-        float value = v[i0 < n ? i0 : n - 1];
+        double at = (double)x * (n - 1) / (w - 1);
+        int   i0 = (int)(at + 0.5);
+        float value = band >= 0 && n < w ? between(v, n, at)
+                                         : v[i0 < n ? i0 : n - 1];
         int   yv, idx;
         double t;
         const uint8_t *c;
@@ -1478,6 +1504,18 @@ void gty_render_profile(gty_image *img, const gty_render_opts *o,
         gty_render_text_halo(img, x0 + 2, y0 + h - GLYPH_H * ts - 2, ts, txt,
                             INK);
     }
+}
+
+void gty_render_profile(gty_image *img, const gty_render_opts *o,
+                       const float *v, int n)
+{
+    plot(img, o, v, n, -1);
+}
+
+void gty_render_curve(gty_image *img, const gty_render_opts *o,
+                      const float *v, int n, int band)
+{
+    plot(img, o, v, n, band < 0 ? 0 : band >= n ? n - 1 : band);
 }
 
 void gty_render_line(gty_image *img, int x0, int y0, int x1, int y1)

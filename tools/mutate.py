@@ -60,6 +60,10 @@ exec(io.open(sys.argv[1], encoding='utf-8').read(), ns)
 MUTATIONS = ns['MUTATIONS']
 SRC = os.path.normpath(ns['SOURCE'])
 VERIFY = ns.get('VERIFY')
+# The suites to run, for a file whose checks all live in one: the whole of
+# them takes most of a minute, for every mutation.  Naming the wrong one shows
+# as NOT CAUGHT, so this cannot make a weak test look strong.
+SUITE = ns.get('SUITE', '').split()
 
 TESTS = os.path.abspath(os.path.join('build', 'tests.exe'))
 
@@ -81,7 +85,7 @@ def build_and_run():
                        errors='replace')
     if 'ok -> build/' not in (b.stdout or ''):
         return None, ((b.stdout or '') + (b.stderr or ''))[-300:]
-    t = subprocess.run([TESTS], capture_output=True, text=True,
+    t = subprocess.run([TESTS] + SUITE, capture_output=True, text=True,
                        encoding='utf-8', errors='replace')
     m = re.search(r'(\d+) checks, (\d+) failures', t.stdout or '')
     if not m:

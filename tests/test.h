@@ -35,6 +35,7 @@ void gty_test_group(const char *name);
 /* Suites. */
 void gty_tests_core(void);
 void gty_tests_vector(void);
+void gty_tests_looking(void);
 void gty_tests_interaction(void);
 void gty_tests_proj(void);
 void gty_tests_inflate(void);

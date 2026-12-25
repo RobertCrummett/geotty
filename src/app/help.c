@@ -63,6 +63,8 @@ static const gty_cmd_doc CMDS[] = {
                             ":zoom 3:1"},
 {"swipe", 1, "[on|off|F]",  "compare two datasets across a line",
                             ":swipe 0.5"},
+{"blink", 2, "[on|off|SECS]", "two datasets taking turns in place -- f",
+                            ":blink 0.3"},
 {"diff",  2, "[on|off]",    "show one dataset minus the next",        ":diff"},
 {"ternary", 1, "[on|off]",  "three datasets as one color image",
                             ":ter on"},
@@ -109,6 +111,10 @@ static const gty_cmd_doc CMDS[] = {
 {"border", 2, "[on|off]",  "the white line round the data and its holes",
                             ":bo off"},
 {"hist",  2, "[on|off]",    "the distribution of what is on screen",  ":hist"},
+{"curve", 2, "[on|off]",   "every band's value under the readout -- P",
+                            ":curve"},
+{"wiggle", 2, "[on|off|PCT]", "survey lines drawn as traces -- W",
+                            ":wiggle 20"},
 {"band",  3, "N|NAME|next|prev",
                             "band of a multi-band file -- Ctrl-N/P",
                             ":ban next"},
@@ -210,6 +216,9 @@ static const gty_key_doc KEYS[] = {
 {"B",           "the alternate buffer; 2B is buffer 2  (:h buffers)"},
 {"w",           "swipe: two datasets split by a line"},
 {"<  >",        "move the swipe line"},
+{"f",           "blink: two datasets taking turns in place"},
+{"P",           "a curve of every band's value under the readout"},
+{"W",           "flight lines drawn as traces, like a seismogram"},
 {"?",           "says where the manual is; :h opens it"},
 {":",           "the command line"},
 {"Ctrl-L",      "redraw"},
@@ -368,6 +377,7 @@ static const gty_help_topic TOPICS[] = {
 "\n"
 "    tab         the other dataset, over the same ground at the same scale\n"
 "    w           both at once, split by a line; < and > move the line\n"
+"    f           each in turn, in the same place; f again stops\n"
 "    :diff       one minus the other\n"
 "\n"
 "(:h datasets  :h layers  :h ternary)\n"
@@ -646,6 +656,24 @@ static const gty_help_topic TOPICS[] = {
 "p switches the position between degrees and the file's own coordinates.\n"
 "The raster is never reprojected: it stays in the grid it was written in,\n"
 "and only the number in the status line is translated.\n"
+"\n"
+"  Every band at once\n"
+"\n"
+"P draws a curve across the top of the picture: every band's value at the\n"
+"readout, first band on the left, last on the right, with a line down it at\n"
+"the band the map is showing.  For a file of time steps that is a history,\n"
+"for depths a sounding, for a satellite image a spectrum, and for a survey\n"
+"the channels of the nearest reading.  It has its own vertical scale, whose\n"
+"ends are written on it, and a band with no value is a gap.\n"
+"\n"
+"    :curve          on; :curve off, or P again\n"
+"    :band 40        moves the line, and the map with it\n"
+"\n"
+"The curve is read behind the picture and fills in from the left when there\n"
+"are hundreds of bands.  Like the readout it answers from the level being\n"
+"drawn, so `:zoom 1` for the stored numbers.  From a script, a line a band:\n"
+"\n"
+"    geotty --zoom 1 --print curve survey.gty\n"
 "\n"
 "  Taking the text away\n"
 "\n"
@@ -1089,6 +1117,21 @@ static const gty_help_topic TOPICS[] = {
 "    :swipe          on or off\n"
 "    :swipe 0.25     put the line a quarter of the way across\n"
 "\n"
+"f makes the same two take turns instead, in the same place and the whole\n"
+"width of the window.  The eye is caught by what moves, so a flicker finds\n"
+"what a split screen leaves you to hunt for: a line that was leveled, a\n"
+"grid half a cell out, a building that was not there.  Each comes with its\n"
+"own colors, scale bar and readout, as tab would show it.  The keys go on\n"
+"working on the one you were on, and it holds still while you type a\n"
+"command, read a panel or have a box up:\n"
+"\n"
+"    :blink          every half second\n"
+"    :blink 0.3      seconds each, 0.2 to 10\n"
+"    :blink off      or f again\n"
+"\n"
+"Full-screen flicker troubles some people, and can bring on a seizure in a\n"
+"few.  It stops at five changes a second for that reason.\n"
+"\n"
 ":diff shows one dataset minus the next instead of either of them.  Both are\n"
 "resampled through the same view and translated into each file\'s own pixels\n"
 "on the way, so a pixel of the result is one place on the ground in both\n"
@@ -1392,6 +1435,37 @@ static const gty_help_topic TOPICS[] = {
 "    geotty --render fig.png --cmd \"grid 20000\" survey.gty\n"
 "    geotty --render fig.png --cmd \"frame bearing 30 | grid 10000\" survey.gty\n"
 "\n"},
+
+{"traces", 2, "Survey lines drawn as traces",
+"A flight line is a string of readings, and color alone hides its shape.  W\n"
+"draws each line as a trace, the way a seismogram is: the readings leave\n"
+"the track they were flown on by as much as they differ from the middle of\n"
+"the color range, so an anomaly is a bump and a spike is a spike.\n"
+"\n"
+"    geotty lines.csv\n"
+"\n"
+"    W               on, and off again\n"
+"    :wiggle 20      the color range covers 20% of the window's height;\n"
+"                    10 to begin with, 0.5 to 200\n"
+"    a               stretch the range, and so the traces, to the screen\n"
+"    {  }            slide the traces along, off their tracks and back\n"
+"\n"
+"What it is for is telling one line from four.  A feature in the ground\n"
+"crosses neighboring lines and its bumps stack up; a leveling error lifts\n"
+"one whole trace off its fellows; a spike stands alone.  A grid smooths\n"
+"all three into the same soft patch.\n"
+"\n"
+"High values lean up, or to the right on lines that run north, whichever\n"
+"way the aircraft was going.  The thin gray line is the track.  Nothing is\n"
+"averaged or left out, and a value beyond the range goes on past it, which\n"
+"is how a spike shows.  A reading with no value breaks the trace.\n"
+"\n"
+"The readout still answers from the track, where the reading was taken,\n"
+"not from the trace.  Zoom in to where the lines have room; a whole survey\n"
+"at once is a texture.  Loose stations have no line to be drawn along, and\n"
+"a grid has no readings.\n"
+"\n"
+"See also  :h region  :h display  :h datasets\n"},
 
 {"hillshade", 3, "Shaded relief",
 "The surface lit from a low sun, so that shape is read as shape instead of\n"
@@ -2124,8 +2198,8 @@ static const gty_help_topic TOPICS[] = {
 "                        as --cmd \"normal KEYS\", and repeatable too\n"
 "    --print WHAT        write an answer to standard output and exit;\n"
 "                        value, position, level, evenzoom, status, info,\n"
-"                        crs, extent, region, stats, buffers, layers or\n"
-"                        messages, repeatable\n"
+"                        curve, crs, extent, region, stats, buffers,\n"
+"                        layers or messages, repeatable\n"
 "    --render FILE.png   write one frame and exit; no terminal needed\n"
 "    --size WxH          pixel size for --render, default 1200x800; at\n"
 "                        least 8x8 and at most 268 megapixels\n"
@@ -3139,6 +3213,7 @@ static const gty_help_topic TOPICS[] = {
 "    value      one number, or a word: nodata, or -- for outside\n"
 "    position   two numbers, in the file's own units\n"
 "    level      the pyramid level drawn; 0 is the data itself\n"
+"    curve      every band there: number, value, name, a line a band\n"
 "    status     the whole readout line\n"
 "    info       size, tiling, nodata, CRS, extent\n"
 "    crs        the system as EPSG:N; a name if it has no code, or none\n"

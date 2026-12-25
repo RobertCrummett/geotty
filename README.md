@@ -16,8 +16,12 @@ real coordinates under the cursor.
 *Reduced-to-pole magnetics from a USGS airborne survey, opened from the Geosoft
 grid it was published as.*
 
-- **Interactive.** Pan, zoom, restretch, read values, draw profiles, swipe or
-  subtract two surveys, stack layers. The keys are Vim's where Vim has one.
+- **Interactive.** Pan, zoom, restretch, read values, draw profiles; swipe,
+  blink or subtract two surveys; stack layers. The keys are Vim's where Vim has
+  one.
+- **Made for surveys.** Flight lines drawn as stacked traces, ternary
+  radiometrics, and a curve through every band, time step or depth under the
+  cursor.
 - **Any size.** Tiles are read as they are needed on worker threads. A 48 GB
   raster has been panned at 1:1 in 82 MB of memory.
 - **One executable, no libraries.** Plain C and the Windows API. No GDAL, no

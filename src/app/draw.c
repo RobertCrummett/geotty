@@ -434,6 +434,8 @@ static void stats_datasets(gty_app *a, gty_buf *out)
                                        "top\n");
     if (a->diff)  gty_buf_printf(out, "    showing the difference\n");
     if (a->swipe) gty_buf_printf(out, "    swiping at %.2f\n", a->swipe_at);
+    if (a->blink) gty_buf_printf(out, "    blinking every %.3g s\n",
+                                a->blink / 1000.0);
     gty_buf_printf(out, "\n");
 }
 
@@ -464,6 +466,8 @@ static void render_stats(gty_app *a, gty_buf *out)
  * could be told everything and asked nothing.
  *
  * Returns 0 if `what` named something. */
+static int curve_measure(gty_app *a, int wait, const gty_raster **of);
+
 int gty_app_print(gty_app *a, const char *what, gty_buf *out)
 {
     if (strcmp(what, "status") == 0) {
@@ -533,6 +537,25 @@ int gty_app_print(gty_app *a, const char *what, gty_buf *out)
             gty_buf_printf(out, "%.9g\n", r.value);
         } else {
             gty_buf_printf(out, "%s\n", r.valtxt);
+        }
+        return 0;
+    }
+    /* A line a band: its number, its value, and its name where it has one.
+       The name last, because it is the one that may have spaces in it. */
+    if (strcmp(what, "curve") == 0) {
+        const gty_raster *r;
+        int i, inside = curve_measure(a, 1, &r);
+
+        for (i = 0; i < a->curve_n; i++) {
+            const char *name = gty_raster_band_name(r, i);
+            char        v[32];
+
+            if (a->curve_v[i] == a->curve_v[i])
+                snprintf(v, sizeof v, "%.9g", (double)a->curve_v[i]);
+            else
+                snprintf(v, sizeof v, "%s", inside ? "nodata" : "--");
+            gty_buf_printf(out, name && *name ? "%d %s %s\n" : "%d %s\n",
+                           i + 1, v, name);
         }
         return 0;
     }
@@ -1289,6 +1312,64 @@ void probe_readout(gty_app *a, int wait, gty_readout *r)
     }
 }
 
+/* Reads every band at the readout into curve_v, for the plot and for
+ * --print curve.  Returns 0 when the readout is off the data, where every
+ * value is NaN.
+ *
+ * At the pyramid level the readout answers from, so that the curve passes
+ * through the number on the status line; `:zoom 1` is what makes both of
+ * them the stored samples.
+ *
+ * A survey's channels are in memory and are simply copied.  A grid's are
+ * asked for, and what has not been read yet is a gap until it has. */
+static int curve_measure(gty_app *a, int wait, const gty_raster **of)
+{
+    gty_readout       ro;
+    const gty_raster *r;
+    const gty_vector *vec;
+    double            n;
+    int               i;
+
+    probe_readout(a, 0, &ro);
+    r = ro.ds->raster;
+    if (of) *of = r;
+    if (r->nbands > a->curve_cap) {
+        free(a->curve_v);
+        a->curve_v = gty_xmalloc((size_t)r->nbands * sizeof *a->curve_v);
+        a->curve_cap = r->nbands;
+    }
+    a->curve_n = r->nbands;
+    a->curve_band = r->band;
+    for (i = 0; i < a->curve_n; i++) a->curve_v[i] = (float)NAN;
+
+    vec = gty_raster_vector(r);
+    if (vec) {
+        gty_view v = a->view;
+        int64_t  at;
+
+        relink(&v, a->raster, r);
+        at = gty_render_vector_near(
+            r, &v, a->probe_from_mouse ? a->probe_sx : a->view.w * 0.5,
+            a->probe_from_mouse ? a->probe_sy : a->view.h * 0.5,
+            GTY_VEC_REACH);
+        if (at < 0) return 0;
+        for (i = 0; i < a->curve_n; i++)
+            a->curve_v[i] = gty_vector_value(vec, i, at);
+        return 1;
+    }
+
+    if (ro.rx < 0 || ro.ry < 0 || ro.rx >= r->width || ro.ry >= r->height)
+        return 0;
+    n = (double)((int64_t)1 << ro.level);
+    if (!a->drill) a->drill = gty_drill_create(a->workers > 0);
+    gty_drill_ask(a->drill, r, ro.ds->loaded_size, ro.ds->loaded_time,
+                  ro.level, (int64_t)floor(ro.rx / n),
+                  (int64_t)floor(ro.ry / n));
+    if (wait) gty_drill_wait(a->drill);
+    gty_drill_read(a->drill, a->curve_v, a->curve_n);
+    return 1;
+}
+
 /* All three channels at the probe, as text.
  *
  * A ternary pixel is a color made of three numbers, and the one number the
@@ -1728,10 +1809,52 @@ void draw_status(gty_app *a, gty_buf *out)
  * keystroke that drew one row is not evidence about the cost of drawing the
  * picture, and letting it set fine_ms would tell that rule the frame had
  * become fast and leave it drawing at half resolution for the wrong reason. */
+/* Puts the other dataset on for the length of a frame when it is its turn to
+ * show, and takes it off again.
+ *
+ * All of it, the way tab would: its own colors, range, scale bar, contours,
+ * relief and readout, through a view of the same ground.  The alternative was
+ * a swipe with its line at the edge, which is less code by a function and
+ * would have left one dataset's scale beside the other's picture.
+ *
+ * Between frames the current dataset is the current dataset, so nothing that
+ * handles a key has to know about this.  Not while a box or a line is up:
+ * those are in the current dataset's samples.  Returns what blink_hide needs
+ * to put back, or -1. */
+int blink_show(gty_app *a, gty_view *held)
+{
+    const gty_raster *was = a->raster;
+    int               from = a->cur;
+
+    if (!a->blink || !a->blink_side || a->nds < 2 || a->panel ||
+        GTY_SELECTING(a))
+        return -1;
+    save_dataset(a);
+    *held = a->view;
+    a->cur = swipe_other(a);
+    load_dataset(a);
+    relink(&a->view, was, a->raster);
+    a->shade_z_used = 0.0;          /* measured on the other surface */
+    return from;
+}
+
+void blink_hide(gty_app *a, int from, const gty_view *held)
+{
+    if (from < 0) return;
+    a->cur = from;
+    load_dataset(a);
+    a->view = *held;
+    a->shade_z_used = 0.0;
+}
+
 void draw_status_frame(gty_app *a)
 {
+    gty_view held;
+    int      from = blink_show(a, &held);
+
     gty_buf_clear(&a->out);
     draw_status(a, &a->out);
+    blink_hide(a, from, &held);
     gty_term_flush(&a->out);
 }
 
@@ -2154,6 +2277,9 @@ static void render_opts(const gty_app *a, gty_render_opts *o)
        cheaper.  The table lives in the working set, so it follows a dataset
        change the way the colormap does. */
     o->tf = a->dist == GTY_DIST_LINEAR ? NULL : a->tf;
+    /* Of the frame being drawn, which may be a half-size one: the height is
+       a share of the picture and not a number of pixels. */
+    o->wiggle = a->wiggle / 100.0 * a->img.h;
     /* Black, and the same black for a place with no survey and a place in
        the survey with no reading.  They were two grays six values apart,
        which is a distinction the eye reports as a smudge rather than as
@@ -2358,6 +2484,19 @@ static void draw_overlays(gty_app *a, const gty_render_opts *o)
  * this.  Four thousand samples: enough for sixty-four bins, and a quarter of
  * what the stretch uses, because a shape does not need the precision a
  * percentile does. */
+/* The curve has the top of the frame, unless a line is up: its profile is
+   about the line just drawn. */
+static int curve_shown(const gty_app *a)
+{
+    return a->curve && a->curve_n > 1 && a->mode != GTY_MODE_LINE;
+}
+
+static void draw_curve(gty_app *a, const gty_render_opts *o)
+{
+    if (curve_shown(a))
+        gty_render_curve(&a->img, o, a->curve_v, a->curve_n, a->curve_band);
+}
+
 static void draw_histogram(gty_app *a)
 {
     enum { MAXS = 64 * 64 };
@@ -2369,7 +2508,7 @@ static void draw_histogram(gty_app *a)
     /* Both want the top of the frame, and a profile is the more specific
        answer: it is about the line just drawn, and the distribution is about
        the whole view whether or not one was asked for. */
-    if (!a->hist || a->mode == GTY_MODE_LINE) return;
+    if (!a->hist || a->mode == GTY_MODE_LINE || curve_shown(a)) return;
 
     /* A difference is not in any file, so it is sampled from the frame that
        was just composed rather than from the raster. */
@@ -2501,6 +2640,12 @@ static void render_band(gty_app *a, const gty_dataset *d, int x0, int w,
 
     gty_image_resize(&a->scratch, w, a->img.h);
     gty_render(&a->scratch, d->cache, d->raster, &v, &o);
+    /* In here, where the view and the colors are this dataset's.  It was
+       drawn into the finished frame afterward, through the current dataset's
+       view and range, so two surveys with different corners were compared
+       with one of them lying where the other was. */
+    if (gty_raster_vector(d->raster))
+        gty_render_vector(&a->scratch, d->raster, &v, &o, 0, w - 1);
 
     for (y = 0; y < a->img.h; y++) {
         memcpy(a->img.rgb + ((size_t)y * a->img.w + x0) * 3,
@@ -2673,13 +2818,14 @@ static double frame_log_ms(void)
 void draw_frame(gty_app *a)
 {
     uint64_t t0 = gty_time_ns(), t_render, t_encode, t1;
-    int w, h, rw, rh, coarse;
-    gty_view fine;
+    int w, h, rw, rh, coarse, from;
+    gty_view fine, held;
     int img_rows = a->term.rows - 1;
 
     if (img_rows < 1) img_rows = 1;
     a->gfx->viewport(a->gfx, a->term.cols, img_rows, &w, &h);
     relayout_view(a, w, h);
+    from = blink_show(a, &held);
 
     /* Half resolution while the view is moving -- see the comment on fine_ms
        in app.h for what this buys and what it costs.  A panel is text and
@@ -2703,6 +2849,8 @@ void draw_frame(gty_app *a)
        length of the render and taken away again -- which is why the scale on
        the status line, the readout, and where the mouse points are the same
        whether the last frame was coarse or not. */
+    if (a->curve) curve_measure(a, 0, NULL);
+
     /* THE RULE, because getting it wrong has cost five bugs.
      *
      * For the length of this render, a->img is the coarse image and a->view
@@ -2805,6 +2953,7 @@ void draw_frame(gty_app *a)
                a->frame_write_ms, (double)a->frame_bytes / 1024.0,
                a->img.w, a->img.h, a->view.scale,
                gty_view_level(&a->view, a->raster->nlevels), a->pending);
+    blink_hide(a, from, &held);
 }
 
 /* Draws the current view into the framebuffer and emits nothing.
@@ -3083,6 +3232,7 @@ void gty_app_render(gty_app *a)
     gty_render_opts o;
     int have_values = 0;
 
+    if (a->curve && !a->frame_coarse) curve_measure(a, 0, NULL);
     render_opts(a, &o);
     if (a->ternary && a->nds > 2) {
         render_ternary(a, &o);
@@ -3093,9 +3243,10 @@ void gty_app_render(gty_app *a)
         if (a->border) gty_render_outline(&a->img, EDGE_RGB);
         draw_marks(a, NULL);
         draw_overlays(a, &o);
+        draw_curve(a, &o);
         draw_region(a);
         gty_render_prefetch(a->cache, a->raster, &a->view);
-        a->pending = gty_cache_pending(a->cache);
+        a->pending = pending_all(a);
         return;
     }
     if (a->stack && a->nds > 1) {
@@ -3109,9 +3260,10 @@ void gty_app_render(gty_app *a)
         draw_overlays(a, &o);
         draw_histogram(a);
         draw_region(a);
+        draw_curve(a, &o);
         draw_profile(a);
         gty_render_prefetch(a->cache, a->raster, &a->view);
-        a->pending = gty_cache_pending(a->cache);
+        a->pending = pending_all(a);
         return;
     }
     if (a->diff && a->nds > 1) {
@@ -3125,9 +3277,10 @@ void gty_app_render(gty_app *a)
         draw_overlays(a, &o);
         draw_histogram(a);
         draw_region(a);
+        draw_curve(a, &o);
         draw_profile(a);
         gty_render_prefetch(a->cache, a->raster, &a->view);
-        a->pending = gty_cache_pending(a->cache);
+        a->pending = pending_all(a);
         return;
     }
     if (a->swipe && a->nds > 1) {
@@ -3137,15 +3290,6 @@ void gty_app_render(gty_app *a)
         save_dataset(a);
         render_band(a, &a->ds[a->cur], 0, split, &o);
         render_band(a, &a->ds[swipe_other(a)], split, a->img.w - split, &o);
-        /* Each side clipped to its own columns.  A renderer that walks the
-           data rather than the pixels cannot be held to a half of the window
-           by its loop bounds, so it is told which columns it owns. */
-        if (gty_raster_vector(a->ds[a->cur].raster))
-            gty_render_vector(&a->img, a->ds[a->cur].raster, &a->view, &o,
-                             0, split - 1);
-        if (gty_raster_vector(a->ds[swipe_other(a)].raster))
-            gty_render_vector(&a->img, a->ds[swipe_other(a)].raster, &a->view,
-                             &o, split, a->img.w - 1);
         /* A line, so the join is a comparison rather than a coincidence.
          *
          * Two tones, the same way a grid line and a selection are drawn:
@@ -3211,9 +3355,10 @@ void gty_app_render(gty_app *a)
     draw_overlays(a, &o);
     draw_histogram(a);
     draw_region(a);
+    draw_curve(a, &o);
     draw_profile(a);
     gty_render_prefetch(a->cache, a->raster, &a->view);
-    a->pending = gty_cache_pending(a->cache);
+    a->pending = pending_all(a);
     /* And what the selection measures, from the tiles this frame just used.
        See region_measure in app/internal.h for what it was measuring
        before. */
@@ -3279,7 +3424,8 @@ int gty_app_write_png(gty_app *a, const char *path, char *err, int errsz)
            which is the same reason the drain and the second render below are
            here. */
         gty_image_resize(&a->img, a->view.w, a->view.h);
-        gty_cache_drain(a->cache);
+        if (a->curve) curve_measure(a, 1, NULL);
+        drain_all(a);
         gty_app_render(a);
 
         /* Until two renders running agree, rather than until nothing is
@@ -3294,7 +3440,7 @@ int gty_app_write_png(gty_app *a, const char *path, char *err, int errsz)
         if (prev) {
             for (spin = 0; spin < 8; spin++) {
                 memcpy(prev, a->img.rgb, n);
-                gty_cache_drain(a->cache);
+                drain_all(a);
                 gty_app_render(a);
                 if (memcmp(prev, a->img.rgb, n) == 0) break;
             }

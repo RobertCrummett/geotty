@@ -14,10 +14,10 @@ MUTATIONS = [
      '''    d->cmap = a->cmap;'''),
 
     ('ternary survives a close',
-     '''    a->swipe = 0;
+     '''    a->blink = 0;
     a->ternary = 0;
     if (a->diff) { a->diff = 0; load_dataset(a); }''',
-     '''    a->swipe = 0;
+     '''    a->blink = 0;
     if (a->diff) { a->diff = 0; load_dataset(a); }'''),
 
     ('the spread table left out of the snapshot',

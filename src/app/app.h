@@ -7,6 +7,7 @@
 #ifndef GTY_APP_H
 #define GTY_APP_H
 
+#include "data/drill.h"
 #include "data/native.h"
 #include "geo/frame.h"
 #include "geo/proj.h"
@@ -246,7 +247,8 @@ typedef struct {
     int      shade;
     double   shade_az, shade_alt, shade_z;
     int      colorbar, hist, ternary, diff, swipe, stack, border;
-    double   swipe_at;
+    int      blink, curve;
+    double   swipe_at, wiggle;
 } gty_undo;
 
 typedef struct {
@@ -342,7 +344,8 @@ typedef struct {
     int        nds, cur, altds;
     gty_view    view;
     int        colorbar, hist, swipe, diff, ternary, stack, border;
-    double     swipe_at;
+    int        blink, curve;
+    double     swipe_at, wiggle;
     int        contour, contour_index;
     double     contour_base, contour_interval;
     int        grid, grid_label;
@@ -470,6 +473,24 @@ typedef struct {
     int           swipe;
     double        swipe_at;       /* fraction of the width, 0..1 */
     gty_image      scratch;        /* one pane's worth, reused per frame */
+    /* Blink: the current dataset and the next one taking turns, `blink`
+       milliseconds each, 0 when off.  `blink_side` is which of them the
+       next frame shows and is not a setting: `cur` does not move, so the
+       keys, the undo stack and a written session all go on meaning the
+       dataset the user picked.  See blink_show in draw.c. */
+    int           blink, blink_side;
+    uint64_t      blink_ns;       /* when it last changed sides */
+    /* The curve through every band at the readout, and what was read for
+       it: `curve_n` values, of the dataset showing `curve_band`.  Measured
+       by curve_measure and drawn from here, because a frame drawn at half
+       size cannot ask where the readout is -- see THE RULE in draw.c. */
+    int           curve;
+    gty_drill    *drill;
+    float        *curve_v;
+    int           curve_n, curve_cap, curve_band;
+    /* Survey lines drawn as traces: the percentage of the window's height
+       that the color range covers, 0 when off. */
+    double        wiggle;
     /* Difference: the current dataset minus the next one, at the same
        position on the ground.  Held as values rather than colors because
        subtracting colors would be meaningless -- `dbuf` is the difference

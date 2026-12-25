@@ -57,6 +57,9 @@ static void park(gty_app *a)
     b->hist = a->hist;
     b->swipe = a->swipe;
     b->swipe_at = a->swipe_at;
+    b->blink = a->blink;
+    b->curve = a->curve;
+    b->wiggle = a->wiggle;
     b->diff = a->diff;
     b->ternary = a->ternary;
     b->stack = a->stack;
@@ -116,6 +119,9 @@ static void reset_workspace(gty_app *a)
     a->hist = 0;
     a->swipe = 0;
     a->swipe_at = 0.0;
+    a->blink = 0;
+    a->curve = 0;
+    a->wiggle = 0.0;
     a->diff = 0;
     a->ternary = 0;
     a->stack = 0;
@@ -168,6 +174,7 @@ static void reset_transients(gty_app *a)
     a->undo_skip = 1;
     a->drag_saved = 0;
     a->probe_from_mouse = 0;
+    a->blink_side = 0;
     a->shade_z_used = 0.0;
 }
 
@@ -186,6 +193,9 @@ static void unpark(gty_app *a, int to)
     a->hist = b->hist;
     a->swipe = b->swipe;
     a->swipe_at = b->swipe_at;
+    a->blink = b->blink;
+    a->curve = b->curve;
+    a->wiggle = b->wiggle;
     a->diff = b->diff;
     a->ternary = b->ternary;
     a->stack = b->stack;

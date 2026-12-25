@@ -152,6 +152,7 @@ static const struct {
     { "netcdf",      gty_tests_netcdf },
     { "hdf5",        gty_tests_hdf5 },
     { "vector",      gty_tests_vector },
+    { "looking",     gty_tests_looking },
     { "las",         gty_tests_las },
     { "gdf",         gty_tests_gdf },
     { "geojson",     gty_tests_geojson },

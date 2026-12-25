@@ -152,9 +152,67 @@ static void w2s(const world_to_screen *m, double wx, double wy,
     *sy = m->ay + wx * m->by + wy * m->cy_;
 }
 
+/* How a line of a survey is drawn as a trace: which way a high value leans,
+ * and how far.  The middle of the color range lies on the track, so the same
+ * numbers that choose the colors choose the shape and `a` tunes both.
+ *
+ * Square to the line as a whole, from its first reading to its last, and not
+ * to each step of it: a track wanders, and an offset that turned with every
+ * wander would draw the pilot rather than the field.
+ *
+ * And the same way for every line, whichever way each was flown.  Alternate
+ * lines are flown in opposite directions, so an offset to the left of travel
+ * would turn every second trace over and an anomaly crossing three lines
+ * would point three ways.  Any rule that picks a side has some bearing where
+ * it changes its mind; `n . (0.92, -0.38)` puts that at a bearing of 067 or
+ * 247 rather than at north, where lines are flown and where a degree of
+ * drift would tip neighbors onto opposite sides. */
+typedef struct {
+    double ux, uy;          /* framebuffer pixels per unit of value */
+    double mid, most;       /* and the furthest a value may be from mid */
+} trace;
+
+static int trace_of(trace *t, const gty_vector *vec, const gty_vfeature *ft,
+                    const world_to_screen *m, const gty_view *v,
+                    const gty_render_opts *o, const gty_image *img)
+{
+    double  par = v->scale > 0.0 ? gty_view_scale_y(v) / v->scale : 1.0;
+    double  span = fabs(o->vmax - o->vmin), len, dx, dy, nx, ny, tall;
+    double  ax, ay, bx, by;
+    int64_t i = ft->first, j = ft->first + ft->n - 1;
+
+    if (!(o->wiggle > 0.0) || !(span > 0.0) || !vec->lines) return 0;
+    if (i < 0 || j >= vec->npts) return 0;
+    while (i < j && !(isfinite(vec->x[i]) && isfinite(vec->y[i]))) i++;
+    while (j > i && !(isfinite(vec->x[j]) && isfinite(vec->y[j]))) j--;
+    if (i >= j) return 0;
+    w2s(m, vec->x[i], vec->y[i], &ax, &ay);
+    w2s(m, vec->x[j], vec->y[j], &bx, &by);
+
+    /* A text cell's subpixel is not square, and square to the line has to
+       mean square on the screen. */
+    dx = bx - ax;
+    dy = (by - ay) * par;
+    len = sqrt(dx * dx + dy * dy);
+    if (!(len > 0.0)) return 0;
+    nx = -dy / len;
+    ny = dx / len;
+    if (nx * 0.92 - ny * 0.38 < 0.0) { nx = -nx; ny = -ny; }
+
+    tall = o->wiggle * par;
+    t->ux = nx * tall / span;
+    t->uy = ny * tall / span / par;
+    t->mid = (o->vmin + o->vmax) * 0.5;
+    /* Far enough to leave the window, and no further: a spike should run off
+       the edge, and 1e30 should not become an integer. */
+    t->most = span * (img->w + img->h) / o->wiggle;
+    return 1;
+}
+
 void gty_render_vector(gty_image *img, const gty_raster *r, const gty_view *v,
                       const gty_render_opts *o, int cx0, int cx1)
 {
+    static const uint8_t TRACK[3] = { 72, 72, 80 };
     const gty_vector *vec = gty_raster_vector(r);
     world_to_screen  m;
     double  span, norm;
@@ -182,8 +240,11 @@ void gty_render_vector(gty_image *img, const gty_raster *r, const gty_view *v,
     for (k = 0; k < vec->nfeat; k++) {
         const gty_vfeature *ft = &vec->feat[k];
         int      have_prev = 0, px = 0, py = 0;
+        int      have_track = 0, tx = 0, ty = 0, traced;
         int64_t  i;
+        trace    tr;
 
+        traced = trace_of(&tr, vec, ft, &m, v, o, img);
         for (i = 0; i < ft->n; i++) {
             int64_t idx = ft->first + i;
             double  sx, sy;
@@ -193,18 +254,28 @@ void gty_render_vector(gty_image *img, const gty_raster *r, const gty_view *v,
 
             if (idx < 0 || idx >= vec->npts) break;
             if (!isfinite(vec->x[idx]) || !isfinite(vec->y[idx])) {
-                have_prev = 0;
+                have_prev = have_track = 0;
                 continue;
             }
             w2s(&m, vec->x[idx], vec->y[idx], &sx, &sy);
             if (!isfinite(sx) || !isfinite(sy) ||
                 sx < -SLACK || sx > img->w + SLACK ||
                 sy < -SLACK || sy > img->h + SLACK) {
-                have_prev = 0;
+                have_prev = have_track = 0;
                 continue;
             }
             cx = (int)floor(sx);
             cy = (int)floor(sy);
+            if (traced) {
+                /* The track under its trace, so that a flat line and a line
+                   with no readings do not look alike, and so that there is
+                   something to measure the wiggle from. */
+                if (have_track)
+                    segment(img, tx, ty, cx, cy, TRACK, cx0, cx1);
+                tx = cx;
+                ty = cy;
+                have_track = 1;
+            }
 
             /* A reading with no value in this channel is still a place the
                aircraft went, and saying so is the point of drawing the
@@ -216,6 +287,20 @@ void gty_render_vector(gty_image *img, const gty_raster *r, const gty_view *v,
                                  o->invert, o->tf);
             else
                 memcpy(rgb, o->nodata_rgb, 3);
+            if (traced) {
+                double d = (double)value - tr.mid;
+
+                if (!isfinite(value)) { have_prev = 0; continue; }
+                d = d > tr.most ? tr.most : d < -tr.most ? -tr.most : d;
+                cx = (int)floor(sx + d * tr.ux);
+                cy = (int)floor(sy + d * tr.uy);
+                if (have_prev) segment(img, px, py, cx, cy, rgb, cx0, cx1);
+                else           mark(img, cx, cy, 0, rgb, cx0, cx1);
+                px = cx;
+                py = cy;
+                have_prev = 1;
+                continue;
+            }
 
             on = cx >= -rad && cx < img->w + rad &&
                  cy >= -rad && cy < img->h + rad;
@@ -321,21 +406,16 @@ int gty_render_vector_percentiles(const gty_raster *r, const gty_view *v,
  * no grid.  It asks this instead, and gets "--" past the edge of the tolerance
  * rather than the value of a station half the window away -- which is what a
  * nearest-neighbor search with no limit would answer, confidently. */
-int gty_render_vector_at(const gty_raster *r, const gty_view *v,
-                        double sx, double sy, double within,
-                        float *value, int32_t *line)
+int64_t gty_render_vector_near(const gty_raster *r, const gty_view *v,
+                               double sx, double sy, double within)
 {
     const gty_vector *vec = gty_raster_vector(r);
     world_to_screen  m;
     double  best = within * within;
     int64_t i, hit = -1;
-    int     f, k;
 
-    if (!vec) return 0;
-    if (w2s_build(&m, r, v) != 0) return 0;
-
-    f = vec->field;
-    if (f < 0 || f >= vec->nfields) f = 0;
+    if (!vec) return -1;
+    if (w2s_build(&m, r, v) != 0) return -1;
 
     for (i = 0; i < vec->npts; i++) {
         double px, py, ex, ey, d;
@@ -347,7 +427,20 @@ int gty_render_vector_at(const gty_raster *r, const gty_view *v,
         d = ex * ex + ey * ey;
         if (d <= best) { best = d; hit = i; }
     }
+    return hit;
+}
+
+int gty_render_vector_at(const gty_raster *r, const gty_view *v,
+                        double sx, double sy, double within,
+                        float *value, int32_t *line)
+{
+    const gty_vector *vec = gty_raster_vector(r);
+    int64_t hit = gty_render_vector_near(r, v, sx, sy, within);
+    int     f, k;
+
     if (hit < 0) return 0;
+    f = vec->field;
+    if (f < 0 || f >= vec->nfields) f = 0;
     *value = gty_vector_value(vec, f, hit);
     *line = -1;
     for (k = 0; k < (int)vec->nfeat; k++)

@@ -625,7 +625,7 @@ int main(int argc, char **argv)
         memset(&text, 0, sizeof text);
         if (gty_app_print(&app, cfg.prints[i], &text) != 0) {
             errf("geotty: --print %s: try value, position, level, evenzoom, "
-                 "status, info, crs, extent, region, stats, buffers, "
+                 "curve, status, info, crs, extent, region, stats, buffers, "
                  "layers or messages\n", cfg.prints[i]);
             gty_buf_free(&text);
             gty_app_close(&app);

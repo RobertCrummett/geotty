@@ -894,8 +894,26 @@ static void borrow_diff(gty_app *a);
 static void leave_composites(gty_app *a)
 {
     a->swipe = 0;
+    a->blink = 0;
     a->ternary = 0;
     if (a->diff) { a->diff = 0; load_dataset(a); }
+}
+
+int pending_all(const gty_app *a)
+{
+    int i, n = 0;
+
+    for (i = 0; i < a->nds; i++)
+        if (a->ds[i].cache) n += gty_cache_pending(a->ds[i].cache);
+    return n;
+}
+
+void drain_all(gty_app *a)
+{
+    int i;
+
+    for (i = 0; i < a->nds; i++)
+        if (a->ds[i].cache) gty_cache_drain(a->ds[i].cache);
 }
 
 static int switch_dataset(gty_app *a, int to)
@@ -2328,10 +2346,49 @@ static int cmd_dataset(gty_app *a, const char *verb, const char *rest)
             if (a->diff)    gty_app_command(a, "diff off");
             if (a->ternary) gty_app_command(a, "ternary off");
             a->stack = 0;
+            a->blink = 0;
         }
         a->swipe = want;
         a->dirty = 1;
         swipe_status(a);
+        return 0;
+    }
+    if (strcmp(verb, "blink") == 0) {
+        int    want;
+        double secs = a->blink ? a->blink / 1000.0 : 0.5;
+
+        if (a->nds < 2) {
+            status(a, "blink needs two datasets open");
+            return -1;
+        }
+        want = on_off(a, rest, a->blink != 0);
+        if (want < 0) {
+            /* Not faster than five changes a second.  A flash is a change
+               and a change back, and three of those a second over most of a
+               screen is where guidance on photosensitive epilepsy draws the
+               line. */
+            if (parse_double(rest, &secs) != 0 || secs < 0.2 || secs > 10.0) {
+                status(a, "blink on | off | SECONDS, from 0.2 to 10");
+                return -1;
+            }
+            want = 1;
+        }
+        if (want && !a->blink) {
+            if (a->diff)    gty_app_command(a, "diff off");
+            if (a->ternary) gty_app_command(a, "ternary off");
+            a->stack = 0;
+            a->swipe = 0;
+        }
+        a->blink = want ? (int)(secs * 1000.0 + 0.5) : 0;
+        a->blink_side = 0;
+        a->blink_ns = gty_time_ns();
+        a->dirty = 1;
+        if (want)
+            status(a, "blink: %.20s | %.20s every %.3g s   f stops",
+                   a->ds[a->cur].raster->name,
+                   a->ds[swipe_other(a)].raster->name, secs);
+        else
+            status(a, "blink off");
         return 0;
     }
     if (strcmp(verb, "open") == 0) {
@@ -2529,6 +2586,7 @@ static int cmd_dataset(gty_app *a, const char *verb, const char *rest)
             save_dataset(a);
             a->diff = 1;
             a->swipe = 0;
+            a->blink = 0;
             a->ternary = 0;
             a->stack = 0;
             borrow_diff(a);
@@ -3350,6 +3408,7 @@ static int cmd_picture(gty_app *a, const char *verb, const char *rest)
                each other: a stack is every dataset at once, and a swipe
                or a difference is a statement about exactly two. */
             a->swipe = 0;
+            a->blink = 0;
             a->ternary = 0;
             if (a->diff) { a->diff = 0; load_dataset(a); }
             {
@@ -3424,6 +3483,7 @@ static int cmd_picture(gty_app *a, const char *verb, const char *rest)
             a->ternary = mode;
             a->diff = 0;
             a->swipe = 0;
+            a->blink = 0;
             a->stack = 0;
             /* The same file three times says nothing by its name. */
             if (strcmp(a->ds[0].raster->path, a->ds[1].raster->path) == 0 &&
@@ -3501,6 +3561,56 @@ static int cmd_picture(gty_app *a, const char *verb, const char *rest)
         if (want < 0) { status(a, "border on | off"); return -1; }
         a->border = want;
         a->dirty = 1;
+        return 0;
+    }
+    /* Neither of these is refused for the dataset being the wrong kind.
+       They are settings of the workspace, a session writes them down, and
+       tab may be on its way to the dataset they are for.  But the reason
+       nothing has changed is said. */
+    if (strcmp(verb, "curve") == 0) {
+        int want = on_off(a, rest, a->curve);
+
+        if (want < 0) { status(a, "curve on | off"); return -1; }
+        if (!a->cmd_query && want && a->raster->nbands < 2)
+            status(a, "curve on -- but %.24s has one band, so none is drawn",
+                   a->raster->name);
+        else if (!a->cmd_query && want)
+            status(a, "curve: the %d bands under the readout, first to last",
+                   a->raster->nbands);
+        else if (!a->cmd_query)
+            status(a, "curve off");
+        a->curve = want;
+        a->dirty = 1;
+        if (!want) {                      /* and its handle on the file */
+            gty_drill_destroy(a->drill);
+            a->drill = NULL;
+        }
+        return 0;
+    }
+    if (strcmp(verb, "wiggle") == 0) {
+        const gty_vector *vec = gty_raster_vector(a->raster);
+        int    want = on_off(a, rest, a->wiggle > 0.0);
+        double pct = a->wiggle > 0.0 ? a->wiggle : 10.0;
+
+        if (want < 0) {
+            if (parse_double(rest, &pct) != 0 || pct < 0.5 || pct > 200.0) {
+                status(a, "wiggle on | off | PERCENT of the window's height");
+                return -1;
+            }
+            want = 1;
+        }
+        a->wiggle = want ? pct : 0.0;
+        a->dirty = 1;
+        if (a->cmd_query) {
+            if (want) status(a, "wiggle %.4g", pct);
+        } else if (!want)
+            status(a, "wiggle off");
+        else if (!vec || !vec->lines)
+            status(a, "wiggle on -- but %.24s has no lines to draw it along",
+                   a->raster->name);
+        else
+            status(a, "wiggle: the color range is %.4g%% of the window high",
+                   pct);
         return 0;
     }
     if (strcmp(verb, "hist") == 0) {
@@ -5073,8 +5183,14 @@ static void handle_char(gty_app *a, int ch, int mods)
             break;
         }
         a->swipe = !a->swipe;
+        if (a->swipe) a->blink = 0;
         a->dirty = 1;
         swipe_status(a);
+        break;
+    case 'f': gty_app_command(a, a->blink ? "blink off" : "blink on"); break;
+    case 'P': gty_app_command(a, a->curve ? "curve off" : "curve on"); break;
+    case 'W':
+        gty_app_command(a, a->wiggle > 0.0 ? "wiggle off" : "wiggle on");
         break;
     case '<':
         if (a->swipe) {
@@ -5833,6 +5949,9 @@ static void undo_capture(gty_app *a, gty_undo *u)
     u->diff             = a->diff;
     u->swipe            = a->swipe;
     u->swipe_at         = a->swipe_at;
+    u->blink            = a->blink;
+    u->curve            = a->curve;
+    u->wiggle           = a->wiggle;
 }
 
 static void undo_apply(gty_app *a, const gty_undo *u)
@@ -5882,6 +6001,9 @@ static void undo_apply(gty_app *a, const gty_undo *u)
     a->diff             = u->diff;
     a->swipe            = u->swipe;
     a->swipe_at         = u->swipe_at;
+    a->blink            = u->blink;
+    a->curve            = u->curve;
+    a->wiggle           = u->wiggle;
     /* Landing in a difference: the live fields were just loaded from the
        slot, which holds the dataset's own presentation on purpose, so the
        difference's borrowed dressing has to be put on again. */
@@ -7551,6 +7673,11 @@ void gty_app_close(gty_app *a)
     a->dbuf = a->dtmp = a->tbuf = NULL;
     a->dcov = NULL;
     a->dcap = 0;
+    gty_drill_destroy(a->drill);
+    a->drill = NULL;
+    free(a->curve_v);
+    a->curve_v = NULL;
+    a->curve_n = a->curve_cap = 0;
     free(a->vbuf);
     free(a->shbuf);
     a->vbuf = a->shbuf = NULL;
@@ -7642,12 +7769,53 @@ void gty_app_idle(gty_app *a)
     if (gty_input_timeout(&a->input, &ev)) handle_event(a, &ev);
 }
 
+/* Whether a tile has landed for any dataset since this was last asked, and
+ * how many every cache has thrown out.
+ *
+ * Every cache, because more than one may be on screen.  Asking the current
+ * one alone left the right-hand side of a swipe as coarse as its first frame
+ * until a key was pressed.  And every cache every time, with no stopping at
+ * the first yes: asking is what resets the count. */
+int arrivals_all(gty_app *a, int64_t *evictions)
+{
+    int i, any = 0;
+
+    *evictions = 0;
+    for (i = 0; i < a->nds; i++) {
+        gty_cache_stats cs;
+
+        if (!a->ds[i].cache) continue;
+        if (gty_cache_take_arrivals(a->ds[i].cache)) any = 1;
+        gty_cache_get_stats(a->ds[i].cache, &cs);
+        *evictions += cs.evictions;
+    }
+    return any;
+}
+
+/* The other one's turn, when it is due.
+ *
+ * Not under a panel, which covers the picture, and not while a command is
+ * being typed, where a whole frame twice a second would be drawn to blink
+ * behind the prompt.  Drawn sharp: two frames this close together are
+ * otherwise taken for movement, and a softened frame against a sharp one is
+ * a difference that is not in the data. */
+void blink_turn(gty_app *a, uint64_t now)
+{
+    if (!a->blink || a->nds < 2 || a->panel || a->cmd_mode) return;
+    if (now - a->blink_ns < (uint64_t)a->blink * 1000000ull) return;
+    a->blink_ns = now;
+    a->blink_side = !a->blink_side;
+    a->want_fine = 1;
+    a->dirty = 1;
+}
+
 void gty_app_run(gty_app *a)
 {
     char bytes[4096];
 
     while (!a->quit) {
-        int n;
+        int64_t evictions;
+        int     n;
 
         if (gty_term_poll_size(&a->term)) {
             gty_buf_clear(&a->out);
@@ -7708,13 +7876,10 @@ void gty_app_run(gty_app *a)
            needs and this loop never stops.  The count is of input-free
            frames that evicted something, which a viewport merely still
            loading does not do. */
-        if (gty_cache_take_arrivals(a->cache)) {
-            gty_cache_stats cs;
-
-            gty_cache_get_stats(a->cache, &cs);
-            if (cs.evictions > a->last_evictions) a->churn++;
-            else                                  a->churn = 0;
-            a->last_evictions = cs.evictions;
+        if (arrivals_all(a, &evictions)) {
+            if (evictions > a->last_evictions) a->churn++;
+            else                               a->churn = 0;
+            a->last_evictions = evictions;
 
             if (a->churn < GTY_CHURN_MAX) {
                 a->dirty = 1;
@@ -7722,7 +7887,7 @@ void gty_app_run(gty_app *a)
             } else if (!a->churn_said) {
                 a->churn_said = 1;
                 gty_log("cache: %lld evictions and no progress -- giving up "
-                       "on refining this view", (long long)cs.evictions);
+                       "on refining this view", (long long)evictions);
                 /* 72 columns.  The first draft ran to 106 and was cut at
                    "-- a l" in a 110-column window, which loses the remedy
                    and keeps the complaint -- the one way round that is no
@@ -7742,6 +7907,10 @@ void gty_app_run(gty_app *a)
         } else {
             gty_app_idle(a);
         }
+
+        if (a->curve && a->drill && gty_drill_news(a->drill)) a->dirty = 1;
+
+        blink_turn(a, gty_time_ns());
 
         /* Twice a second, whether anything happened or not: a file rewritten
            while nobody is touching the keyboard is exactly the case this is

@@ -55,6 +55,10 @@ typedef struct {
        out of step with the picture -- which it would, drawn from the ramp
        while the picture came from a formula. */
     const uint8_t *tf;
+    /* Draw each line of a survey as a trace: how many framebuffer rows the
+       range vmin..vmax covers, or 0 to draw the readings where they lie.
+       See trace_of in vecdraw.c. */
+    double  wiggle;
 } gty_render_opts;
 
 /* Where screen pixel (0, 0) lands in the samples of a pyramid level, and how
@@ -316,6 +320,10 @@ int gty_render_vector_at(const gty_raster *r, const gty_view *v,
                         double sx, double sy, double within,
                         float *value, int32_t *line);
 
+/* Which reading that is, as an index into the survey's points, or -1. */
+int64_t gty_render_vector_near(const gty_raster *r, const gty_view *v,
+                               double sx, double sy, double within);
+
 /* Draws the color scale into a corner of the framebuffer: the ramp the
    values are being mapped through, so a picture can be read as data rather
    than as a picture.  It goes in here rather than in the terminal layer
@@ -428,6 +436,14 @@ int gty_render_sample_line(gty_tilecache *tc, gty_raster *r, int level,
  * on the map are the same color and can be found by eye. */
 void gty_render_profile(gty_image *img, const gty_render_opts *o,
                        const float *v, int n);
+
+/* The same plot with the bands of one place across it instead of a distance,
+   and a line down it at `band`, the one the map is showing.  A handful of
+   values is joined by straight lines rather than drawn as steps, and a band
+   with nothing there is a gap.  Drawn empty when no value has arrived yet,
+   so that the box does not blink as the cursor moves. */
+void gty_render_curve(gty_image *img, const gty_render_opts *o,
+                      const float *v, int n, int band);
 
 typedef struct {
     int    n;              /* valid samples found; 0 means nothing else is set */

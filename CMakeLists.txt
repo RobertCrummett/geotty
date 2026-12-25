@@ -60,6 +60,7 @@ add_library(gty_core STATIC
     src/geo/proj.c
     src/data/raster.c
     src/data/vector.c
+    src/data/drill.c
     src/data/shp.c
     src/data/las.c
     src/data/gdf.c
@@ -189,6 +190,7 @@ add_executable(tests
     tests/test_netcdf.c
     tests/test_hdf5.c
     tests/test_vector.c
+    tests/test_looking.c
     tests/test_las.c
     tests/test_gdf.c
     tests/test_geojson.c

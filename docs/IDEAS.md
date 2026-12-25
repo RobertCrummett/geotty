@@ -1,24 +1,32 @@
 # Ideas from other trades
 
 Other people also stare at grids of numbers for a living. This is what they
-have that geotty does not, judged by whether it would help somebody reading a
-survey. Nothing here is built, and nothing here is a promise: each one still
-has to argue its way in.
+have that would help somebody reading a survey.
 
-The first column is ordered. The top three are cheap, because geotty already
-has the parts, and each answers a question it cannot answer today.
+## Taken
+
+Built on 24 December 2026, each because geotty already had the parts:
+
+- **The curve under the cursor** (`P`, `:curve`), from hyperspectral imaging
+  and oceanography: every band's value at one place. What does this pixel do
+  through time, depth or wavelength?
+- **Stacked traces** (`W`, `:wiggle`), from seismic sections: each flight line
+  drawn along its own track. Is that anomaly on one line or on four?
+- **Blink** (`f`, `:blink`), from astronomy, where it found Pluto: two datasets
+  alternating in place. What moved?
+
+## Not built
+
+Nothing below is a promise: each one still has to argue its way in. In order.
 
 | | Idea | Where it is routine | What it would answer here |
 |---|---|---|---|
-| 1 | **Depth plot under the cursor.** Every band's value at one place, drawn as a curve | hyperspectral imaging ("spectral profile"), oceanography | What does this pixel do through time, depth or wavelength? NetCDF and ENVI files arrive with hundreds of bands and `:band` shows one |
-| 2 | **Stacked profiles.** Each flight line drawn as a wiggle along its own track | airborne geophysics, seismic sections | Is that anomaly on one line or on four? Gridding hides leveling errors and single-line spikes; the wiggles do not |
-| 3 | **Blink.** Two datasets alternating in place at a steady rate | astronomy, where it found Pluto | What moved? The eye catches a flicker that `:swipe` and `:diff` leave it to hunt for. `#` already does one beat of it by hand |
-| 4 | **Crossplot, with brushing.** Two bands against each other as a density cloud; box a cluster and see where it lies on the map | well logging, flow cytometry, remote sensing | Which ground has high thorium and low potassium? A ternary image shows it and cannot isolate it |
-| 5 | **Cine.** Play through the bands | radiology, weather radar | Where does the plume go? Only worth having once time-series files are common here |
-| 6 | **A section along a line.** Distance across, band down, value as color | microscopy ("kymograph"), meteorology ("Hovmöller"), geophysics (conductivity-depth) | The same drill as 1 along the whole of `:line`. It is how airborne EM is read |
-| 7 | **Named windows.** One key for a range that suits a purpose | radiology, where bone and lung are two presets of one scan | `:syntax magnetic` is halfway to this. It lacks fixed ranges, so two surveys can be compared by eye |
-| 8 | **Asinh stretch** | astronomy | Faint and bright together, and unlike `:spread log` it takes negative values, which a magnetic field has |
-| 9 | **Matched displays.** Two datasets locked to one range as well as one place | astronomy, change detection | A fair side-by-side: today each keeps its own range |
+| 1 | **Crossplot, with brushing.** Two bands against each other as a density cloud; box a cluster and see where it lies on the map | well logging, flow cytometry, remote sensing | Which ground has high thorium and low potassium? A ternary image shows it and cannot isolate it |
+| 2 | **Cine.** Play through the bands | radiology, weather radar | Where does the plume go? Only worth having once time-series files are common here |
+| 3 | **A section along a line.** Distance across, band down, value as color | microscopy ("kymograph"), meteorology ("Hovmöller"), geophysics (conductivity-depth) | The curve under the cursor, along the whole of `:line`. It is how airborne EM is read |
+| 4 | **Named windows.** One key for a range that suits a purpose | radiology, where bone and lung are two presets of one scan | `:syntax magnetic` is halfway to this. It lacks fixed ranges, so two surveys can be compared by eye |
+| 5 | **Asinh stretch** | astronomy | Faint and bright together, and unlike `:spread log` it takes negative values, which a magnetic field has |
+| 6 | **Matched displays.** Two datasets locked to one range as well as one place | astronomy, change detection | A fair side-by-side: today each keeps its own range |
 
 ## Left out on purpose
 
