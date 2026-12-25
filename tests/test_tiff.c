@@ -24,6 +24,7 @@
 #include "util/packbits.h"
 #include "platform/platform.h"
 
+#include "codec_fixtures.h"
 #include "fixtures.h"
 
 #define TMP_TIFF "gty_test_tmp.tif"
@@ -560,6 +561,7 @@ typedef struct {
        struct quietly moves every one of them along -- which is what happened,
        and showed up as a case claiming zero samples per pixel. */
     int packbits;
+    int zstd;        /* or a ZSTD frame of raw blocks */
 } img_opts;
 
 /* The projection the GeoKey case describes: an Albers with parameters that
@@ -623,6 +625,29 @@ static size_t zlib_store(uint8_t *dst, const uint8_t *src, size_t n)
     return pos;
 }
 
+/* A ZSTD frame made of raw blocks, for the same reason: util/zstd is held to
+   the reference encoder's streams in test_zstd.c, and what is wanted here is
+   the path from a TIFF's block to it. */
+static size_t zstd_store(uint8_t *dst, const uint8_t *src, size_t n)
+{
+    static const uint8_t HEAD[5] = { 0x28, 0xb5, 0x2f, 0xfd, 0xa0 };
+    size_t pos = 5, off = 0;
+    int    i;
+
+    memcpy(dst, HEAD, 5);           /* one segment, a four-byte size */
+    for (i = 0; i < 4; i++) dst[pos++] = (uint8_t)(n >> (8 * i));
+    do {
+        size_t   chunk = n - off < 65536u ? n - off : 65536u;
+        unsigned h = (unsigned)chunk << 3 | (off + chunk == n);
+
+        for (i = 0; i < 3; i++) dst[pos++] = (uint8_t)(h >> (8 * i));
+        memcpy(dst + pos, src + off, chunk);
+        pos += chunk;
+        off += chunk;
+    } while (off < n);
+    return pos;
+}
+
 /* PackBits, applied forward: runs of three or more identical bytes become
    a repeat, everything else becomes literals in chunks of 128.  That is what
    an encoder does and it is enough to exercise both halves of the decoder --
@@ -675,6 +700,27 @@ static void predict3_row(uint8_t *row, int cols, int ss, int msb)
         tmp[i] = (uint8_t)(tmp[i] - tmp[i - 1]);
     memcpy(row, tmp, (size_t)cols * ss);
     free(tmp);
+}
+
+/* The horizontal predictor, applied forward: each sample less the one before
+   it in the same band, as whole words that wrap. */
+static void predict2_row(uint8_t *row, int cols, int spp, int msb)
+{
+    int i, k;
+
+    for (i = cols * spp - 1; i >= spp; i--) {
+        uint32_t a = 0, b = 0;
+
+        for (k = 0; k < 4; k++) {
+            int at = msb ? 3 - k : k;
+
+            a |= (uint32_t)row[i * 4 + at] << (8 * k);
+            b |= (uint32_t)row[(i - spp) * 4 + at] << (8 * k);
+        }
+        a -= b;
+        for (k = 0; k < 4; k++)
+            row[i * 4 + (msb ? 3 - k : k)] = (uint8_t)(a >> (8 * k));
+    }
 }
 
 /* Writes a tiled float32 GeoTIFF.  Offsets are computed rather than guessed:
@@ -744,7 +790,7 @@ static int build_image(twriter *w, const img_opts *o)
     LONG_TAG(GTY_TIFF_ImageLength, IMG_H);
     SHORT2_TAG(GTY_TIFF_BitsPerSample, 32);
     SHORT_TAG(GTY_TIFF_Compression,
-              o->deflate ? 8 : o->packbits ? 32773 : 1);
+              o->deflate ? 8 : o->packbits ? 32773 : o->zstd ? 50000 : 1);
     SHORT_TAG(GTY_TIFF_Predictor, o->predictor);
     SHORT_TAG(GTY_TIFF_SamplesPerPixel, spp);
     SHORT_TAG(GTY_TIFF_PlanarConfiguration, 1);
@@ -866,10 +912,15 @@ static int build_image(twriter *w, const img_opts *o)
             if (o->predictor == 3)
                 predict3_row(raw + (size_t)py * bw * 4 * spp,
                              bw * spp, 4, o->msb);
+            if (o->predictor == 2)
+                predict2_row(raw + (size_t)py * bw * 4 * spp, bw, spp, o->msb);
         }
 
         if (o->packbits) {
             nbytes = packbits_encode(packed, raw, used);
+            tw_bytes(w, packed, nbytes);
+        } else if (o->zstd) {
+            nbytes = zstd_store(packed, raw, used);
             tw_bytes(w, packed, nbytes);
         } else if (o->deflate) {
             nbytes = zlib_store(packed, raw, used);
@@ -1338,6 +1389,7 @@ static void test_geotiff_one(const img_opts *o)
 
     /* A second band must be reachable and must be the other band -- a reader
        that quietly returns band 0 for every index passes nothing here. */
+    CHECK(!strstr(r->detail, "ZSTD") == !o->zstd);
     CHECK(r->nbands == (o->spp > 0 ? o->spp : 1));
     if (r->nbands > 1) {
         int wrong = 0;
@@ -1406,7 +1458,14 @@ static void test_geotiff_raster(void)
            one row, which is how that survey stores it. */
         { 0, 0, 1, 1, 0, 0, 1 },
         { 0, 0, 1, 1, 0, 1, 1 },
-        { 1, 0, 3, 2, 0, 8, 1 }  /* big-endian, predicted, two bands     */
+        { 1, 0, 3, 2, 0, 8, 1 }, /* big-endian, predicted, two bands     */
+        /* ZSTD, under each predictor and in both shapes of block.  The
+           differencing one had never been through this fixture at all. */
+        { 0, 0, 1, 1, 0, 0, 0, 1 },
+        { 0, 0, 2, 2, 0, 0, 0, 1 },
+        { 0, 0, 3, 1, 0, 16, 0, 1 },
+        { 1, 0, 2, 2, 0, 16, 0, 1 },
+        { 1, 0, 3, 1, 0, 0, 0, 1 },
     };
     int i;
 
@@ -1671,10 +1730,10 @@ static void test_geotiff_refusals(void)
            still refused by its number... */
         { "an unsupported compression", 1,
           GTY_TIFF_Compression, 0, 77, 0, "compression 77 is not supported" },
-        /* ... and one with a name, by the name: "50000" sends somebody to
-           a search engine and "ZSTD" tells them what they have. */
+        /* ... and one with a name, by the name: "50001" sends somebody to
+           a search engine and "WebP" tells them what they have. */
         { "a compression that has a name", 1,
-          GTY_TIFF_Compression, 0, 50000, 0, "ZSTD compression (50000)" },
+          GTY_TIFF_Compression, 0, 50001, 0, "WebP compression (50001)" },
         { "another, which is a different thing from JPEG", 1,
           GTY_TIFF_Compression, 0, 34712, 0, "JPEG 2000 compression" },
         /* JPEG itself is eight bits a sample, and a float raster claiming
@@ -1683,10 +1742,10 @@ static void test_geotiff_refusals(void)
           GTY_TIFF_Compression, 0, 7, 0, "JPEG with 32-bit samples" },
         { "a predictor nothing undoes", 1,
           GTY_TIFF_Predictor, 0, 4, 0, "predictor 4" },
-        { "samples of an odd width", 1,
-          GTY_TIFF_BitsPerSample, 0, 24, 0, "24 bits per sample" },
-        { "16-bit floating point, which is not a thing here", 1,
-          GTY_TIFF_BitsPerSample, 0, 16, 0, "floating point" },
+        { "samples wider than a word and no whole number of them", 1,
+          GTY_TIFF_BitsPerSample, 0, 40, 0, "40 bits per sample" },
+        { "24-bit floating point, which nothing here writes", 1,
+          GTY_TIFF_BitsPerSample, 0, 24, 0, "24-bit floating point" },
         { "samples of two different widths", 2,
           GTY_TIFF_BitsPerSample, 1, 16, 0, "differing width" },
         { "a sample format with no meaning", 1,
@@ -1925,6 +1984,465 @@ static void test_open_failures(void)
     }
 }
 
+/* ------------------------------- one strip, stored as the caller says */
+
+/* A whole little- or big-endian file of one strip, whose bytes the caller
+   has already made.  `lerc` is the LercParameters pair, or NULL. */
+typedef struct {
+    int             w, h, spp, bits, fmt, comp, predictor, fill, msb;
+    const uint64_t *lerc;
+} strip_opts;
+
+static void set_tag(tag_spec *t, int *n, int tag, int type, uint64_t v)
+{
+    memset(&t[*n], 0, sizeof *t);
+    t[*n].tag = tag;
+    t[*n].type = type;
+    t[*n].count = 1;
+    t[*n].u[0] = v;
+    ++*n;
+}
+
+static int write_strip(const strip_opts *o, const uint8_t *px, size_t n)
+{
+    tag_spec tags[16];
+    twriter  w;
+    int      k = 0, i, at, rc;
+
+    set_tag(tags, &k, GTY_TIFF_ImageWidth, GTY_TIFF_LONG, (uint64_t)o->w);
+    set_tag(tags, &k, GTY_TIFF_ImageLength, GTY_TIFF_LONG, (uint64_t)o->h);
+    set_tag(tags, &k, GTY_TIFF_BitsPerSample, GTY_TIFF_SHORT, 0);
+    tags[k - 1].count = (uint64_t)o->spp;
+    for (i = 0; i < o->spp; i++) tags[k - 1].u[i] = (uint64_t)o->bits;
+    set_tag(tags, &k, GTY_TIFF_Compression, GTY_TIFF_SHORT, (uint64_t)o->comp);
+    if (o->fill)
+        set_tag(tags, &k, GTY_TIFF_FillOrder, GTY_TIFF_SHORT, (uint64_t)o->fill);
+    at = k;
+    set_tag(tags, &k, GTY_TIFF_StripOffsets, GTY_TIFF_LONG, 0);
+    set_tag(tags, &k, GTY_TIFF_SamplesPerPixel, GTY_TIFF_SHORT, (uint64_t)o->spp);
+    set_tag(tags, &k, GTY_TIFF_StripByteCounts, GTY_TIFF_LONG, n);
+    if (o->predictor)
+        set_tag(tags, &k, GTY_TIFF_Predictor, GTY_TIFF_SHORT,
+                (uint64_t)o->predictor);
+    set_tag(tags, &k, GTY_TIFF_SampleFormat, GTY_TIFF_SHORT, (uint64_t)o->fmt);
+    if (o->lerc) {
+        set_tag(tags, &k, GTY_TIFF_LercParameters, GTY_TIFF_LONG, o->lerc[0]);
+        tags[k - 1].count = 2;
+        tags[k - 1].u[1] = o->lerc[1];
+    }
+
+    memset(&w, 0, sizeof w);
+    w.msb = o->msb;
+    build(&w, tags, k, 0);          /* once to learn how long it is ... */
+    tags[at].u[0] = w.len;
+    build(&w, tags, k, 0);          /* ... and again to say so */
+    tw_bytes(&w, px, n);
+    rc = write_file(&w);
+    free(w.b);
+    return rc;
+}
+
+/* Samples that are not a whole number of bytes, and the three-byte one whose
+   order the specification leaves out.  Packed here from the high end, with
+   each row starting on a byte. */
+static void test_geotiff_packed_samples(void)
+{
+    static const int BITS[] = { 1, 2, 4, 7, 12, 17, 24, 31 };
+    enum { PW = 11, PH = 5 };
+    size_t i;
+
+    gty_test_group("samples of one to thirty-one bits");
+    for (i = 0; i < sizeof BITS / sizeof *BITS; i++) {
+        int spp;
+
+        for (spp = 1; spp <= 2; spp++) {
+            strip_opts  o = { 0 };
+            uint8_t     px[PH * ((PW * 2 * 31 + 7) / 8)];
+            uint32_t    want[PH][PW * 2];
+            size_t      row = (size_t)(PW * spp * BITS[i] + 7) / 8;
+            char        err[256] = { 0 }, name[16];
+            gty_raster *r;
+            float      *tile;
+            int         x, y, b, bad = 0;
+
+            memset(px, 0, sizeof px);
+            for (y = 0; y < PH; y++)
+                for (x = 0; x < PW * spp; x++) {
+                    uint32_t v = (uint32_t)(x * 2654435761u + y * 40503u) >>
+                                 (32 - BITS[i]);
+                    int      at = x * BITS[i];
+
+                    want[y][x] = v;
+                    for (b = BITS[i] - 1; b >= 0; b--, at++)
+                        if (v >> b & 1)
+                            px[(size_t)y * row + at / 8] |=
+                                (uint8_t)(0x80 >> (at % 8));
+                }
+            /* Two bands go in a big-endian file.  Only twenty-four bits is
+               any different there, and that is low byte first. */
+            o.msb = spp == 2;
+            if (o.msb && BITS[i] == 24)
+                for (b = 0; b < (int)row * PH; b += 3) {
+                    uint8_t t = px[b];
+
+                    px[b] = px[b + 2];
+                    px[b + 2] = t;
+                }
+            o.w = PW;
+            o.h = PH;
+            o.spp = spp;
+            o.bits = BITS[i];
+            o.fmt = GTY_TIFF_FMT_UINT;
+            o.comp = 1;
+            CHECK(write_strip(&o, px, row * PH) == 0);
+            r = gty_geotiff_open(TMP_TIFF, err, sizeof err);
+            CHECK(r != NULL);
+            if (!r) { printf("  %d bits: %s\n", BITS[i], err); continue; }
+            snprintf(name, sizeof name, "uint%d", BITS[i]);
+            CHECK(strcmp(r->dtname, name) == 0);
+            tile = malloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
+            for (b = 0; b < spp; b++) {
+                CHECK(gty_raster_select_band(r, b) == 0);
+                CHECK(gty_raster_read_tile(r, 0, 0, 0, tile) == 0);
+                for (y = 0; y < PH; y++)
+                    for (x = 0; x < PW; x++)
+                        if (tile[y * r->tile_w + x] !=
+                            (float)want[y][x * spp + b])
+                            bad++;
+            }
+            if (bad) printf("  %d bits, %d bands: %d bad\n", BITS[i], spp, bad);
+            CHECK(bad == 0);
+            free(tile);
+            gty_raster_close(r);
+        }
+    }
+
+    {   /* The ones that would have to be guessed at. */
+        static const struct { int fmt, predictor, fill; const char *says; } NO[] = {
+            { GTY_TIFF_FMT_INT,  0, 0, "12 bits per sample, signed" },
+            { GTY_TIFF_FMT_UINT, 2, 0, "12 bits per sample, with a pred" },
+            { GTY_TIFF_FMT_UINT, 0, 2, "FillOrder 2" },
+        };
+        static const uint8_t px[32] = { 0 };
+
+        for (i = 0; i < sizeof NO / sizeof *NO; i++) {
+            strip_opts  o = { 0 };
+            char        err[256] = { 0 };
+            gty_raster *r;
+
+            o.w = o.h = 2;
+            o.spp = 1;
+            o.bits = 12;
+            o.comp = 1;
+            o.fmt = NO[i].fmt;
+            o.predictor = NO[i].predictor;
+            o.fill = NO[i].fill;
+            CHECK(write_strip(&o, px, sizeof px) == 0);
+            r = gty_geotiff_open(TMP_TIFF, err, sizeof err);
+            CHECK(r == NULL);
+            if (r) gty_raster_close(r);
+            CHECK(strstr(err, NO[i].says) != NULL);
+        }
+    }
+    gty_file_remove(TMP_TIFF);
+}
+
+/* Sixteen-bit floating point, at the edges of its three kinds of number. */
+static void test_geotiff_half(void)
+{
+    static const struct { unsigned bits; double v; } H[] = {
+        { 0x3c00, 1.0 },      { 0xc000, -2.0 },     { 0x7bff, 65504.0 },
+        { 0x0400, 6.103515625e-05 },                /* smallest normal   */
+        { 0x0001, 5.9604644775390625e-08 },         /* smallest there is */
+        { 0x83ff, -6.0975551605224609e-05 },        /* largest subnormal */
+        { 0x3555, 0.333251953125 },                 { 0x0000, 0.0 },
+    };
+    enum { N = sizeof H / sizeof *H };
+    int msb;
+
+    gty_test_group("sixteen-bit floating point");
+    for (msb = 0; msb < 2; msb++) {
+        strip_opts  o = { 0 };
+        uint8_t     px[(N + 2) * 2];
+        char        err[256] = { 0 };
+        gty_raster *r;
+        float      *tile;
+        int         i;
+
+        for (i = 0; i < N + 2; i++) {
+            unsigned v = i < N ? H[i].bits : i == N ? 0x7c00u : 0x7e00u;
+
+            px[2 * i + msb] = (uint8_t)v;
+            px[2 * i + !msb] = (uint8_t)(v >> 8);
+        }
+        o.w = N + 2;
+        o.h = 1;
+        o.spp = 1;
+        o.bits = 16;
+        o.comp = 1;
+        o.msb = msb;
+        o.fmt = GTY_TIFF_FMT_FLOAT;
+        CHECK(write_strip(&o, px, sizeof px) == 0);
+        r = gty_geotiff_open(TMP_TIFF, err, sizeof err);
+        CHECK(r != NULL);
+        if (!r) { printf("  %s\n", err); continue; }
+        tile = malloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
+        CHECK(gty_raster_read_tile(r, 0, 0, 0, tile) == 0);
+        for (i = 0; i < N; i++) CHECK(tile[i] == (float)H[i].v);
+        CHECK(isinf(tile[N]) && tile[N] > 0);
+        CHECK(isnan(tile[N + 1]));
+        free(tile);
+        gty_raster_close(r);
+    }
+    gty_file_remove(TMP_TIFF);
+}
+
+/* LERC in a TIFF: alone, inside a zlib stream and inside a ZSTD one, which
+   the second LercParameters value says. */
+static void test_geotiff_lerc(void)
+{
+    static const uint64_t PAR[] = { 0, 1, 2 };
+    uint8_t     packed[2048];
+    strip_opts  o = { 0 };
+    gty_raster *r;
+    float      *tile;
+    char        err[256] = { 0 };
+    size_t      i;
+
+    gty_test_group("a geotiff in LERC");
+    o.w = 30;
+    o.h = 26;
+    o.spp = 1;
+    o.bits = 32;
+    o.fmt = GTY_TIFF_FMT_FLOAT;
+    o.comp = 34887;
+    /* libtiff ignores a predictor on LERC, and so does this. */
+    o.predictor = 3;
+    for (i = 0; i < 3; i++) {
+        uint64_t par[2] = { 4, 0 };
+        size_t   n = sizeof LE_FLOAT;
+        int      x, y, bad = 0;
+
+        par[1] = PAR[i];
+        o.lerc = par;
+        if (i == 0) memcpy(packed, LE_FLOAT, n);
+        else n = i == 1 ? zlib_store(packed, LE_FLOAT, n)
+                        : zstd_store(packed, LE_FLOAT, n);
+        CHECK(write_strip(&o, packed, n) == 0);
+        r = gty_geotiff_open(TMP_TIFF, err, sizeof err);
+        CHECK(r != NULL);
+        if (!r) { printf("  %s\n", err); continue; }
+        CHECK(strstr(r->detail, i == 0 ? "LERC" : i == 1 ? "LERC, deflate"
+                                                       : "LERC, ZSTD") != NULL);
+        tile = malloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
+        CHECK(gty_raster_read_tile(r, 0, 0, 0, tile) == 0);
+        for (y = 0; y < 26; y++)
+            for (x = 0; x < 30; x++) {
+                float v = tile[y * r->tile_w + x];
+
+                if ((x + y / 3) % 7 < 2) bad += !isnan(v);
+                else bad += !(fabs(v - (x * x + 3 * y * y) / 40 % 100) < 0.0101);
+            }
+        CHECK(bad == 0);
+        free(tile);
+        gty_raster_close(r);
+    }
+
+    {   /* A codec version and a second stage nobody here reads, and a sample
+           type LERC does not have. */
+        uint64_t par[2] = { 6, 0 };
+
+        o.lerc = par;
+        for (i = 0; i < 3; i++) {
+            if (i == 1) { par[0] = 4; par[1] = 3; }
+            if (i == 2) { par[1] = 0; o.bits = 16; }
+            CHECK(write_strip(&o, LE_FLOAT, sizeof LE_FLOAT) == 0);
+            err[0] = 0;
+            r = gty_geotiff_open(TMP_TIFF, err, sizeof err);
+            CHECK(r == NULL);
+            if (r) gty_raster_close(r);
+            CHECK(strstr(err, "LERC") != NULL);
+        }
+    }
+    gty_file_remove(TMP_TIFF);
+}
+
+/* A strip whose offset is zero was never written.  Offset zero is also
+   where the header is, and an uncompressed one was read from there. */
+static void test_geotiff_sparse(void)
+{
+    static const uint8_t px[16] = { 0 };
+    strip_opts  o = { 0 };
+    char        err[256] = { 0 };
+    twriter     w;
+    gty_raster *r;
+    gty_file   *f;
+    float      *tile;
+
+    gty_test_group("a block that was never written");
+    o.w = o.h = 4;
+    o.spp = 1;
+    o.bits = 8;
+    o.comp = 1;
+    o.fmt = GTY_TIFF_FMT_UINT;
+    CHECK(write_strip(&o, px, sizeof px) == 0);
+    /* Read back, the one field changed, and put again. */
+    memset(&w, 0, sizeof w);
+    f = gty_file_open_read(TMP_TIFF);
+    w.len = w.cap = (size_t)gty_file_size(f);
+    w.b = malloc(w.len);
+    CHECK(gty_file_pread(f, w.b, w.len, 0) == 0);
+    gty_file_close(f);
+    CHECK(tw_patch_long(&w, GTY_TIFF_StripOffsets, 0) == 0);
+    CHECK(write_file(&w) == 0);
+    free(w.b);
+    r = gty_geotiff_open(TMP_TIFF, err, sizeof err);
+    CHECK(r != NULL);
+    if (r) {
+        tile = malloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
+        CHECK(gty_raster_read_tile(r, 0, 0, 0, tile) == 0);
+        CHECK(isnan(tile[0]) && isnan(tile[3 * r->tile_w + 3]));
+        free(tile);
+        gty_raster_close(r);
+    }
+    gty_file_remove(TMP_TIFF);
+}
+
+/* A pyramid in a file of its own.  The base is 5 x 5 of sevens and the
+   level that fits it 3 x 3 of nines, so a tile says which it came from. */
+static void test_geotiff_overviews_beside(void)
+{
+    static const char *SIDE = TMP_TIFF ".ovr", *SHORT = "gty_test_tmp.ovr";
+    static const struct {
+        const char *what;
+        int         w, h, bits, use_short, levels;
+        const char *says;
+    } CASES[] = {
+        { "FILE.tif.ovr", 3, 3, 8, 0, 2, "overviews in .ovr" },
+        { "FILE.ovr", 3, 3, 8, 1, 2, "overviews in .ovr" },
+        { "of some other raster", 4, 4, 8, 0, 1, ".ovr ignored: does not fit" },
+        { "of another type", 3, 3, 16, 0, 1, ".ovr ignored: does not fit" },
+    };
+    unsigned char px[64], low[64];
+    char          err[256] = { 0 };
+    gty_raster   *r;
+    size_t        i;
+    uint64_t      s0 = 0, t0 = 0, s1 = 0, t1 = 0;
+
+    gty_test_group("overviews in a file beside the image");
+    memset(px, 7, sizeof px);
+    memset(low, 9, sizeof low);
+    CHECK(fixture_plain_tiff(TMP_TIFF, 5, 5, 1, 8, px, NULL, NULL) == 0);
+
+    /* Neither is there, and both are watched for. */
+    r = gty_geotiff_open(TMP_TIFF, err, sizeof err);
+    CHECK(r != NULL);
+    if (!r) { printf("  %s\n", err); return; }
+    CHECK(r->nlevels == 1);
+    CHECK(strstr(r->detail, ".ovr") == NULL);
+    CHECK(r->nbeside == 2);
+    CHECK(strcmp(r->beside[0], SIDE) == 0);
+    CHECK(strcmp(r->beside[1], SHORT) == 0);
+    CHECK(gty_raster_stamp(r, &s0, &t0) == 0);
+    CHECK(fixture_plain_tiff(SIDE, 3, 3, 1, 8, low, NULL, NULL) == 0);
+    CHECK(gty_raster_stamp(r, &s1, &t1) == 0);
+    CHECK(s0 != s1 || t0 != t1);
+    gty_raster_close(r);
+    gty_file_remove(SIDE);
+
+    for (i = 0; i < sizeof CASES / sizeof *CASES; i++) {
+        const char *side = CASES[i].use_short ? SHORT : SIDE;
+
+        CHECK(fixture_plain_tiff(side, CASES[i].w, CASES[i].h, 1,
+                                 CASES[i].bits, low, NULL, NULL) == 0);
+        r = gty_geotiff_open(TMP_TIFF, err, sizeof err);
+        CHECK(r != NULL);
+        if (r) {
+            float *tile = malloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
+
+            if (r->nlevels != CASES[i].levels || !strstr(r->detail, CASES[i].says))
+                printf("  %s: %d levels, %s\n", CASES[i].what, r->nlevels,
+                       r->detail);
+            CHECK(r->nlevels == CASES[i].levels);
+            CHECK(strstr(r->detail, CASES[i].says) != NULL);
+            CHECK(gty_raster_read_tile(r, 0, 0, 0, tile) == 0);
+            CHECK(tile[0] == 7.0f);
+            if (r->nlevels == 2) {
+                CHECK(r->lw[1] == 3 && r->lh[1] == 3);
+                CHECK(gty_raster_read_tile(r, 1, 0, 0, tile) == 0);
+                CHECK(tile[0] == 9.0f && tile[2 * r->tile_w + 2] == 9.0f);
+            }
+            free(tile);
+            gty_raster_close(r);
+        }
+        gty_file_remove(side);
+    }
+
+    /* Of the right shape and written before the image was: used, since a
+       copy made in the wrong order looks the same, and said. */
+    CHECK(fixture_plain_tiff(SIDE, 3, 3, 1, 8, low, NULL, NULL) == 0);
+    CHECK(gty_file_stamp(SIDE, &s0, &t0) == 0);
+    for (i = 0, t1 = 0; i < 10000 && t1 <= t0; i++) {
+        /* The clock files are stamped by moves in steps, so how many times
+           round is not the same twice, and no check is counted here. */
+        if (fixture_plain_tiff(TMP_TIFF, 5, 5, 1, 8, px, NULL, NULL) != 0 ||
+            gty_file_stamp(TMP_TIFF, &s1, &t1) != 0)
+            break;
+    }
+    CHECK(t1 > t0);
+    r = gty_geotiff_open(TMP_TIFF, err, sizeof err);
+    CHECK(r != NULL);
+    if (r) {
+        CHECK(r->nlevels == 2);
+        CHECK(strstr(r->detail, "overviews in .ovr, older") != NULL);
+        gty_raster_close(r);
+    }
+    gty_file_remove(SIDE);
+
+    /* Something by that name that is not a TIFF at all. */
+    {
+        gty_file *f = gty_file_create(SIDE);
+
+        CHECK(f != NULL && gty_file_pwrite(f, "x", 1, 0) == 0);
+        gty_file_close(f);
+        r = gty_geotiff_open(TMP_TIFF, err, sizeof err);
+        CHECK(r != NULL);
+        if (r) {
+            CHECK(r->nlevels == 1);
+            CHECK(strstr(r->detail, ".ovr ignored: not a TIFF") != NULL);
+            gty_raster_close(r);
+        }
+        gty_file_remove(SIDE);
+    }
+
+    /* One inside wins over one outside, being the one that belongs. */
+    CHECK(append_overview(TMP_TIFF, 3, 3, 8) == 0);
+    CHECK(fixture_plain_tiff(SIDE, 3, 3, 1, 8, low, NULL, NULL) == 0);
+    r = gty_geotiff_open(TMP_TIFF, err, sizeof err);
+    CHECK(r != NULL);
+    if (r) {
+        float *tile = malloc((size_t)r->tile_w * r->tile_h * sizeof *tile);
+
+        CHECK(r->nlevels == 2);
+        CHECK(gty_raster_read_tile(r, 1, 0, 0, tile) == 0);
+        CHECK(tile[0] == 8.0f);
+        CHECK(strstr(r->detail, ".ovr") == NULL);
+        free(tile);
+        gty_raster_close(r);
+    }
+
+    /* And an .ovr opened by name does not find itself. */
+    r = gty_geotiff_open(SIDE, err, sizeof err);
+    CHECK(r != NULL);
+    if (r) {
+        CHECK(r->nbeside == 1);
+        CHECK(strcmp(r->beside[0], SIDE) != 0);
+        gty_raster_close(r);
+    }
+    gty_file_remove(SIDE);
+    gty_file_remove(TMP_TIFF);
+}
+
 void gty_tests_tiff(void)
 {
     test_open_failures();
@@ -1940,4 +2458,9 @@ void gty_tests_tiff(void)
     test_geotiff_damaged();
     test_geotiff_scale_and_offset();
     test_geotiff_overview_rounding();
+    test_geotiff_overviews_beside();
+    test_geotiff_packed_samples();
+    test_geotiff_half();
+    test_geotiff_lerc();
+    test_geotiff_sparse();
 }

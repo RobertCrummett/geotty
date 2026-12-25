@@ -6,21 +6,15 @@ the whole picture took 24 seconds from the 5035-wide one.  A level short by
 one sample is used; a level long by one is nobody's and is not.
 """
 SOURCE = 'src/data/geotiff.c'
+RULE = 'return l->w <= w && l->w >= w - 1 && l->h <= h && l->h >= h - 1;'
 MUTATIONS = [
     ('an overview rounded down refused, as it was',
-     '''        if (im->lv[i].w > r->lw[i] || im->lv[i].w < r->lw[i] - 1 ||
-            im->lv[i].h > r->lh[i] || im->lv[i].h < r->lh[i] - 1) {''',
-     '''        if (im->lv[i].w > r->lw[i] || im->lv[i].w < r->lw[i] ||
-            im->lv[i].h > r->lh[i] || im->lv[i].h < r->lh[i]) {'''),
+     RULE, 'return l->w == w && l->h == h;'),
 
     ('a level longer than half taken as the overview',
-     '''        if (im->lv[i].w > r->lw[i] || im->lv[i].w < r->lw[i] - 1 ||
-            im->lv[i].h > r->lh[i] || im->lv[i].h < r->lh[i] - 1) {''',
-     '''        if (im->lv[i].w > r->lw[i] + 1 || im->lv[i].w < r->lw[i] - 1 ||
-            im->lv[i].h > r->lh[i] + 1 || im->lv[i].h < r->lh[i] - 1) {'''),
+     RULE, """return l->w <= w + 1 && l->w >= w - 1 &&
+           l->h <= h + 1 && l->h >= h - 1;"""),
 
     ('only the width checked',
-     '''        if (im->lv[i].w > r->lw[i] || im->lv[i].w < r->lw[i] - 1 ||
-            im->lv[i].h > r->lh[i] || im->lv[i].h < r->lh[i] - 1) {''',
-     '''        if (im->lv[i].w > r->lw[i] || im->lv[i].w < r->lw[i] - 1) {'''),
+     RULE, 'return l->w <= w && l->w >= w - 1;'),
 ]

@@ -49,7 +49,9 @@ add_library(gty_core STATIC
     src/util/inflate.c
     src/util/lzw.c
     src/util/jpeg.c
+    src/util/lerc.c
     src/util/packbits.c
+    src/util/zstd.c
     src/util/log.c
     src/util/base64.c
     src/util/png.c
@@ -159,6 +161,8 @@ add_executable(tests
     tests/test_deflate.c
     tests/test_lzw.c
     tests/test_jpeg.c
+    tests/test_zstd.c
+    tests/test_lerc.c
     tests/test_gdb.c
     tests/test_tiff.c
     tests/test_ers.c

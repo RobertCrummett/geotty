@@ -45,6 +45,7 @@ enum {
     GTY_TIFF_BitsPerSample             = 258,
     GTY_TIFF_Compression               = 259,
     GTY_TIFF_PhotometricInterpretation = 262,
+    GTY_TIFF_FillOrder                 = 266,
     GTY_TIFF_StripOffsets              = 273,
     GTY_TIFF_SamplesPerPixel           = 277,
     GTY_TIFF_RowsPerStrip              = 278,
@@ -67,7 +68,8 @@ enum {
     GTY_TIFF_GeoDoubleParams           = 34736,
     GTY_TIFF_GeoAsciiParams            = 34737,
     GTY_TIFF_GdalMetadata              = 42112,
-    GTY_TIFF_GdalNodata                = 42113
+    GTY_TIFF_GdalNodata                = 42113,
+    GTY_TIFF_LercParameters            = 50674
 };
 
 /* SampleFormat values. */

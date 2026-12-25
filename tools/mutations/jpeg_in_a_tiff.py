@@ -7,8 +7,8 @@ a transparency mask sits between the image and its overviews.
 SOURCE = 'src/data/geotiff.c'
 MUTATIONS = [
     ('the tables in the tag not handed to the decoder',
-     '            int rc = gty_jpeg_decode(l->jtab, l->njtab, packed, (size_t)n,',
-     '            int rc = gty_jpeg_decode(NULL, 0, packed, (size_t)n,'),
+     '            int rc = gty_jpeg_decode(l->jtab, l->njtab, stored, (size_t)n,',
+     '            int rc = gty_jpeg_decode(NULL, 0, stored, (size_t)n,'),
 
     ('luma and color differences shown as red, green and blue',
      '            if (l->ycc) gty_jpeg_ycc_to_rgb(out, (size_t)l->bw * (size_t)rows);',

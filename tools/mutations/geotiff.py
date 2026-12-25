@@ -24,14 +24,15 @@ MUTATIONS = [
      'if (0) {'),
     ('unsupported compression accepted',
      '''if (comp != 1 && comp != 5 && comp != 7 && comp != 8 && comp != 32946 &&
-        comp != 32773) {''',
+        comp != 32773 && comp != COMP_LERC && comp != COMP_ZSTD) {''',
      'if (0) {'),
     ('samples of differing width accepted',
      'if ((int)bps[k] != l->bits) {',
      'if (0) {'),
     ('an odd sample width accepted',
-     'if (l->bits != 8 && l->bits != 16 && l->bits != 32 && l->bits != 64) {',
-     'if (0) {'),
+     '''(l->bits < 1 || l->bits > 32 || l->fmt == GTY_TIFF_FMT_INT ||
+         l->predictor != 1)) {''',
+     '0) {'),
     ('an unknown sample format accepted',
      '''    if (l->fmt != GTY_TIFF_FMT_UINT && l->fmt != GTY_TIFF_FMT_INT &&
         l->fmt != GTY_TIFF_FMT_FLOAT) {''',

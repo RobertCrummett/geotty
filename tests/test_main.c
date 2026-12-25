@@ -143,6 +143,8 @@ int main(void)
     gty_tests_deflate();
     gty_tests_lzw();
     gty_tests_jpeg();
+    gty_tests_zstd();
+    gty_tests_lerc();
     gty_tests_gdb();
     gty_tests_tiff();
     gty_tests_ers();

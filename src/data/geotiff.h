@@ -3,11 +3,10 @@
  * The TIFF container is parsed by `data/tiff.c`; this turns one into the
  * single-band, tiled, pyramided raster the rest of the program understands.
  *
- * What it supports, and why the list is short on purpose: uncompressed data,
- * tiled or stripped, in any of the integer and floating types survey data
- * actually uses, with the reduced-resolution directories GDAL writes as
- * overviews.  Compression comes next; it needs an inflate, which is a piece of
- * work in its own right and is not on the way to proving the rest.
+ * What it supports: tiles or strips, plain or in any of the compressions
+ * GDAL writes for grids and photographs, in the sample types survey data
+ * uses, with a pyramid from the file's own directories or from the .ovr
+ * beside it.  docs/FORMATS.md has the list, and what is refused.
  */
 #ifndef GTY_GEOTIFF_H
 #define GTY_GEOTIFF_H

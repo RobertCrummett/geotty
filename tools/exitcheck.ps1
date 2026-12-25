@@ -273,15 +273,13 @@ if (Test-Path "data\abitibi\Abitibi_QC_ON_50m_mag_res_mask.GRD") {
 Says "!no overviews" "nor is a file that has them" `
      @("--print", "messages", $Data)
 
-# And the other advice, for a pyramid that is there and out of reach.
+# And the other advice, for a .ovr that is there and does not fit.
 #
-# gdaladdo writes the pyramid inside the file; gdaladdo -ro writes it beside
-# the file as FILE.ovr, which is a second TIFF this does not open.  Telling
-# somebody to run gdaladdo then is worse than saying nothing: it updates the
-# sidecar, changes nothing here, and they run it again.  Found on a real
-# delivery, so it is worth a check.  Copied out of data\ rather than tested
-# in place, because the sidecar has to be created and a killed run must not
-# leave one behind in the repository.
+# gdaladdo -ro writes the pyramid beside the file as FILE.ovr, and one that
+# belongs to some other raster is ignored.  Telling somebody to run gdaladdo
+# then is worse than saying nothing: it goes to the sidecar that is wrong.
+# Copied out of data\ rather than tested in place, because the sidecar has to
+# be created and a killed run must not leave one behind in the repository.
 $src = "data\arizona\AZ_SE_ternary.tif"
 if (Test-Path $src) {
     $tmp = Join-Path $env:TEMP "exitcheck-ovr.tif"
