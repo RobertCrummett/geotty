@@ -998,6 +998,8 @@ static void field_add(gty_fields *fs, int rank, const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(fs->f[fs->n].text, sizeof fs->f[fs->n].text, fmt, ap);
     va_end(ap);
+    /* Names of files, bands and shapes are in here, as the file spells them. */
+    gty_text_scrub(fs->f[fs->n].text, strlen(fs->f[fs->n].text));
     if (fs->f[fs->n].text[0]) fs->n++;
 }
 
@@ -1727,7 +1729,19 @@ void status_text(gty_app *a, char *out, int outsz, int wait, int cols)
        readout and after everything that merely describes the file. */
     if (a->mode == GTY_MODE_LAYER) field_add(&fs, 1, "-- LAYER --");
     field_add(&fs, 3, "%s%s", name, band);
-    field_add(&fs, 4, "%lldx%lld %s",
+    /* The band by name, when the file has one: b1/2920 is a place in a list
+       and 2013-01-01T06:00 is what is on screen. */
+    {
+        const char *named = probe->raster->nbands > 1
+            ? gty_raster_band_name(probe->raster, probe->raster->band) : NULL;
+        char some[41];
+
+        if (named && !a->diff && !a->ternary) {
+            gty_utf8_copy_str(some, sizeof some, named);
+            field_add(&fs, 3, "%s", some);
+        }
+    }
+    field_add(&fs, 5, "%lldx%lld %s",
               (long long)probe->raster->width,
               (long long)probe->raster->height,
               probe->raster->dtname[0] ? probe->raster->dtname
@@ -1799,7 +1813,7 @@ void status_text(gty_app *a, char *out, int outsz, int wait, int cols)
         char some[64];
 
         gty_utf8_copy_str(some, sizeof some, ro.said);
-        field_add(&fs, 4, "%s%s", some, ro.said[strlen(some)] ? "..." : "");
+        field_add(&fs, 3, "%s%s", some, ro.said[strlen(some)] ? "..." : "");
     }
     if (a->ternary && a->nds > 2)
         /* Which channel the contrast keys are working on: three ranges are
@@ -2635,11 +2649,15 @@ static void draw_overlays(gty_app *a, const gty_render_opts *o)
         /* And the unit, where there is room for it: a figure gets passed on
            without the file it was made from. */
         if (!a->diff && gty_raster_unit(a->raster, a->raster->band)) {
-            char with[80];
+            char        with[80];
+            const char *u = gty_raster_unit(a->raster, a->raster->band);
 
+            /* The font has no percent sign -- five rows of three cannot hold
+               one without loose pixels -- and potassium is given in it. */
             snprintf(with, sizeof with, "%s %s", hi,
-                     gty_raster_unit(a->raster, a->raster->band));
-            if (gty_render_label_scale(lo, with, GTY_MIN(a->img.w / 4, 240),
+                     strcmp(u, "%") == 0 ? "pct" : u);
+            if (gty_render_can_write(with) &&
+                gty_render_label_scale(lo, with, GTY_MIN(a->img.w / 4, 240),
                                        1) > 0)
                 snprintf(hi, sizeof hi, "%s", with);
         }

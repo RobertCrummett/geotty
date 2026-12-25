@@ -143,24 +143,24 @@ file is the rules.
 
 Counted with `cat $(git ls-files DIR) | wc -l` in bash, pictures left out.
 
-    src        55,450 lines in 116 files    tests     48,569
-    docs       12,456 lines in 15 files     tools     17,525
+    src        60,595 lines in 123 files    tests     51,160
+    docs       12,700 lines in 15 files     tools     18,685
 
-    app/       18,711   data/    20,342   render/   4,404
+    app/       19,203   data/    24,501   render/   4,468
     geo/        3,926   terminal/ 2,384   util/     3,761
     platform/   1,314   ui/         360
 
-Nearly all the growth since November is formats: eleven thousand lines in
-`data/` and two in `util/`, in files that touch nothing else. A reader is
+Nearly all the growth since November is formats, and what they say about
+themselves: fifteen thousand lines in `data/` and two in `util/`, in files that touch nothing else. A reader is
 allowed to be long; it is not allowed to be known about outside `raster.c`.
 
 ### What passes
 
-    build\tests.exe                526,268 checks, 0 failures
+    build\tests.exe                528,046 checks, 0 failures
     tools\exitcheck.ps1            102 checks
-    tools\examplecheck.py          160 examples
+    tools\examplecheck.py          189 examples
     tools\check.ps1                all 25 checks pass
-    tools\mutcheck.py              986 mutations in 164 files
+    tools\mutcheck.py              1,159 mutations in 172 files
     both compilers                 0 warnings
 
 `tests.exe` runs its suites eight at a time; `tests.exe NAME` runs one.
@@ -180,6 +180,14 @@ Anything else is one converter and a pipe away: `:h shell`.
 
 ### Least proven
 
+- **What a file says about itself.** Hours old: titles, units, dates,
+  processing history, the words of a shape, in every reader, shown by
+  `:info`, `--print meta`, `--print feature`, the status line and the color
+  bar. Attributes of 98 NetCDF and HDF5 files, tags of 36 TIFFs and 31,747
+  text values of four vector files agree with GDAL. The Geosoft, ER Mapper,
+  Surfer, ENVI, GDF2, KML and GPX side was read by eye. Which variable of an
+  HDF5 file is a quality flag, and so listed last, is partly a guess from
+  its name.
 - **The curve, the traces and blink.** Hours old. Two hundred checks,
   twenty-six mutations and three photographs in WezTerm. One real survey
   has been drawn as traces, zoomed out, and it took 4.2 s to open and draw;
@@ -251,9 +259,9 @@ Anything else is one converter and a pipe away: `:h shell`.
    GeoJSON, QGIS GeoPackages and ASEG-GDF2. Ten defects came of it, four of
    them a wrong position or a wrong system. Not opened: anything NASA keeps
    behind a login (ICESat-2, SMAP, MODIS), a `.flt` or GeoPackage written by
-   ArcGIS, a whole ENVI scene. An ICGEM grid is refused. Not fixed: a VIIRS file
-   opens on its quality flags, and an extent in radians or kilometers does
-   not name its unit.
+   ArcGIS, a whole ENVI scene. An ICGEM grid is refused. Not fixed: an extent in
+   radians or kilometers does not name its unit. HDF-EOS corners and ODIM's
+   gain and offset are shown and not applied.
 9. `tools\shot.ps1 -Post` loses some letters on the way into WezTerm --
    p, r, t, u and z at least -- so `:picture zoom` arrives as `:ice oom`.
    Found photographing search; not explained. A posted word has to be

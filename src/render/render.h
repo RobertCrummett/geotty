@@ -360,6 +360,10 @@ void gty_render_scalebar(gty_image *img, double world_per_px, int unit);
    framebuffer is the only surface every backend shares. */
 void gty_render_text(gty_image *img, int x, int y, int scale, const char *s,
                     const uint8_t rgb[3]);
+/* Whether every character of `s` has a shape in the font.  One that has not
+   is drawn as nothing, which can make another word of it. */
+int  gty_render_can_write(const char *s);
+
 int  gty_render_text_width(const char *s, int scale);
 
 /* The text scale the two color-bar labels can be drawn at without touching,

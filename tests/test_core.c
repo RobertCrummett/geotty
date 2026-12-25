@@ -1319,7 +1319,8 @@ static void test_the_scale_bar_never_touches_the_picture(void)
 static void test_no_glyph_has_a_pixel_on_its_own(void)
 {
     static const uint8_t INK[3] = { 235, 235, 238 };
-    static const char ALPHABET[] = "0123456789-+ekmdgna";
+    static const char ALPHABET[] =
+        "0123456789-+ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz/^_()";
     gty_image img;
     size_t   ci;
     int      lit = 0;
@@ -1363,6 +1364,9 @@ static void test_no_glyph_has_a_pixel_on_its_own(void)
     /* And the glyphs really were drawn.  A font that rendered nothing would
        pass the loop above without ever entering it. */
     CHECK(lit > 100);
+    /* And all of them: a letter with no shape is a gap, and degK was "deg". */
+    CHECK(gty_render_can_write(ALPHABET));
+    CHECK(!gty_render_can_write("5 %") && !gty_render_can_write("\xc2\xb0"));
 
     gty_image_free(&img);
 }

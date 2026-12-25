@@ -840,7 +840,7 @@ static void fill_rect(gty_image *img, int x0, int y0, int w, int h,
     }
 }
 
-/* A five-pixel font, holding only what a number or a distance needs.
+/* A five-pixel font: what a number, a distance or a unit is written in.
  *
  * Five pixels is the smallest height at which digits stay apart, and it is
  * chosen for the sextant grid: the whole framebuffer there is 69 pixels tall,
@@ -877,6 +877,59 @@ static const struct { char c; uint8_t row[5]; } GLYPHS[] = {
     { 'g', { 7, 5, 7, 1, 7 } },
     { 'n', { 0, 0, 6, 5, 5 } },
     { 'a', { 0, 3, 5, 5, 7 } },
+    /* The rest of the letters came with units.  Only the ones above were here
+       when the first unit was drawn, and degK came out as "deg": a missing
+       letter leaves a gap, and at the end of a word nobody sees a gap. */
+    { 'A', { 7, 5, 7, 5, 5 } },
+    { 'B', { 7, 5, 6, 5, 7 } },
+    { 'C', { 7, 4, 4, 4, 7 } },
+    { 'D', { 6, 5, 5, 5, 6 } },
+    { 'E', { 7, 4, 6, 4, 7 } },
+    { 'F', { 7, 4, 6, 4, 4 } },
+    { 'G', { 7, 4, 5, 5, 7 } },
+    { 'H', { 5, 5, 7, 5, 5 } },
+    { 'I', { 7, 2, 2, 2, 7 } },
+    { 'J', { 1, 1, 1, 5, 7 } },
+    { 'K', { 5, 5, 6, 5, 5 } },
+    { 'L', { 4, 4, 4, 4, 7 } },
+    { 'M', { 5, 7, 7, 5, 5 } },
+    { 'N', { 7, 5, 5, 5, 5 } },
+    { 'O', { 7, 5, 5, 5, 7 } },
+    { 'P', { 7, 5, 7, 4, 4 } },
+    { 'Q', { 7, 5, 5, 7, 1 } },
+    { 'R', { 7, 5, 6, 5, 5 } },
+    { 'S', { 7, 4, 7, 1, 7 } },
+    { 'T', { 7, 2, 2, 2, 2 } },
+    { 'U', { 5, 5, 5, 5, 7 } },
+    { 'V', { 5, 5, 5, 7, 2 } },
+    { 'W', { 5, 5, 7, 7, 5 } },
+    { 'X', { 5, 7, 2, 7, 5 } },
+    { 'Y', { 5, 5, 7, 2, 2 } },
+    { 'Z', { 7, 3, 2, 6, 7 } },
+    { 'b', { 4, 4, 7, 5, 7 } },
+    { 'c', { 0, 0, 7, 4, 7 } },
+    { 'f', { 3, 2, 7, 2, 2 } },
+    { 'h', { 4, 4, 7, 5, 5 } },
+    { 'i', { 0, 6, 2, 2, 7 } },
+    { 'j', { 0, 1, 1, 5, 7 } },
+    { 'l', { 6, 2, 2, 2, 7 } },
+    { 'o', { 0, 0, 7, 5, 7 } },
+    { 'p', { 0, 7, 5, 7, 4 } },
+    { 'q', { 0, 7, 5, 7, 1 } },
+    { 'r', { 0, 0, 7, 4, 4 } },
+    { 's', { 0, 0, 3, 2, 6 } },
+    { 't', { 2, 7, 2, 2, 3 } },
+    { 'u', { 0, 0, 5, 5, 7 } },
+    { 'v', { 0, 0, 5, 7, 2 } },
+    { 'w', { 0, 0, 5, 7, 7 } },
+    { 'x', { 0, 5, 7, 7, 5 } },
+    { 'y', { 0, 5, 7, 1, 7 } },
+    { 'z', { 0, 7, 3, 6, 7 } },
+    { '/', { 1, 3, 2, 6, 4 } },
+    { '^', { 2, 7, 5, 0, 0 } },
+    { '_', { 0, 0, 0, 0, 7 } },
+    { '(', { 3, 2, 2, 2, 3 } },
+    { ')', { 6, 2, 2, 2, 6 } },
     { ' ', { 0, 0, 0, 0, 0 } }
 };
 
@@ -890,6 +943,13 @@ static const uint8_t *glyph_for(char c)
     for (i = 0; i < sizeof GLYPHS / sizeof GLYPHS[0]; i++)
         if (GLYPHS[i].c == c) return GLYPHS[i].row;
     return NULL;
+}
+
+int gty_render_can_write(const char *s)
+{
+    for (; *s; s++)
+        if (!glyph_for(*s)) return 0;
+    return 1;
 }
 
 int gty_render_text_width(const char *s, int scale)

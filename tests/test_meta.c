@@ -388,6 +388,11 @@ static void test_shown(void)
     CHECK(gty_app_command(&a, "goto 500190 7000101") == 0);
     gty_app_render(&a);
     CHECK(memcmp(plain, a.img.rgb, n) != 0);              /* on the bar */
+    /* A unit the bar's font cannot write is left off it, whole. */
+    gty_meta_unit(&a.raster->meta, 0, "\xc2\xb5T");
+    gty_app_render(&a);
+    CHECK(memcmp(plain, a.img.rgb, n) == 0);
+    gty_meta_unit(&a.raster->meta, 0, "nT");
     free(plain);
 
     /* A name on each line; the one pointed at is the one said. */
@@ -530,6 +535,13 @@ static void test_many(void)
     CHECK(strstr(s, "unit of bands 11 to 70: nT\n") != NULL);
 
     CHECK(gty_app_command(&a, "band 405.5 nm") == 0 && a.raster->band == 5);
+    {
+        char line[512];
+
+        a.status[0] = 0;
+        status_text(&a, line, sizeof line, 1, 0);
+        CHECK(strstr(line, "b6/70  405.5 nm") != NULL);
+    }
     CHECK(gty_app_command(&a, "band 405.5") == 0 && a.raster->band == 5);
     CHECK(gty_app_command(&a, "band 40") == 0 && a.raster->band == 39);
     CHECK(gty_app_command(&a, "band 405") != 0);          /* a number */

@@ -2,6 +2,10 @@
 SOURCE = 'src/app/draw.c'
 SUITE = 'meta'
 MUTATIONS = [
+    ('a unit drawn with letters missing', 'if (gty_render_can_write(with) &&',
+     'if ('),
+    ('which band it is, by number alone',
+     'if (named && !a->diff && !a->ternary) {', 'if (0) {'),
     ('three thousand dates above what the file says',
      'enum { BANDS_FIRST = 60 };', 'enum { BANDS_FIRST = 6000 };'),
     ('a line for the unit of every step',
