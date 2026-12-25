@@ -292,7 +292,10 @@ static int is_number_kind(char k) { return strchr("DEFGI", k) != NULL; }
 
 /* The column whose name, or failing that whose longer name, is one of the
    words, which are in order of how surely they mean it: a file with an
-   EASTING and a component called X has one easting. */
+   EASTING and a component called X has one easting.  A column that is called
+   a latitude is not made an easting by its longer name: a survey published
+   as an example of the format has LAT_GDA94 with NAME=Easting, and degrees
+   in it. */
 static int find_column(const rectype *t, const char *const *words, int text)
 {
     char buf[160], full[160];
@@ -304,12 +307,47 @@ static int find_column(const rectype *t, const char *const *words, int text)
 
             if (c->repeat != 1 || c->kind == 'X' ||
                 (!text && !is_number_kind(c->kind))) continue;
-            if (pass) long_name(full, sizeof full, c);
+            if (pass) {
+                axis_word(buf, sizeof buf, c->name);
+                if (!strncmp(buf, "lat", 3) || !strncmp(buf, "lon", 3))
+                    continue;
+                long_name(full, sizeof full, c);
+            }
             axis_word(buf, sizeof buf, pass ? full : c->name);
             for (k = 0; k < found && words[k]; k++)
                 if (strcmp(buf, words[k]) == 0) { found = k; best = i; }
         }
     return best;
+}
+
+/* The first two columns whose names end in these words and begin alike:
+   heli_easting and heli_northing, where an airborne survey gives the
+   aircraft, the loop below it and the magnetometer a position each. */
+static int find_pair(const rectype *t, const char *xw, const char *yw,
+                     int *x, int *y)
+{
+    char   a[160], b[160];
+    size_t n, m, nx = strlen(xw), ny = strlen(yw);
+    int    i, k;
+
+    for (i = 0; i < t->ncol; i++) {
+        if (t->col[i].repeat != 1 || !is_number_kind(t->col[i].kind)) continue;
+        axis_word(a, sizeof a, t->col[i].name);
+        n = strlen(a);
+        if (n < nx || strcmp(a + n - nx, xw) != 0) continue;
+        for (k = 0; k < t->ncol; k++) {
+            if (t->col[k].repeat != 1 || !is_number_kind(t->col[k].kind))
+                continue;
+            axis_word(b, sizeof b, t->col[k].name);
+            m = strlen(b);
+            if (m < ny || m - ny != n - nx || strcmp(b + m - ny, yw) != 0 ||
+                memcmp(a, b, n - nx) != 0) continue;
+            *x = i;
+            *y = k;
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static int find_position(defn *d, const rectype *t)
@@ -333,6 +371,9 @@ static int find_position(defn *d, const rectype *t)
         d->x = find_column(t, LON, 0);
         d->y = find_column(t, LAT, 0);
     }
+    if (d->x < 0 || d->y < 0)
+        d->lonlat = !find_pair(t, "easting", "northing", &d->x, &d->y) &&
+                    find_pair(t, "longitude", "latitude", &d->x, &d->y);
     d->line = find_column(t, LN, 1);
     return d->x >= 0 && d->y >= 0;
 }

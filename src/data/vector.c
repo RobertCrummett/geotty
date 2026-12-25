@@ -202,6 +202,15 @@ static void shape_raster(gty_raster *r, const gty_vector *v)
     double  cell = v->spacing;
     int64_t gw, gh;
 
+    /* One place, as a pin out of Google Earth or a waypoint out of a
+       receiver is: nothing to fit a window to, so the window is a hundred
+       meters or so with the place in the middle. */
+    if (!(w > 0.0) && !(h > 0.0)) {
+        cell = gty_crs_is_geographic(v->crs) ||
+               (v->has_proj && v->proj.kind == GTY_PROJ_LATLON) ? 1e-5 : 1.0;
+        gw = gh = 101;
+    } else
+
     /* One raster pixel is one reading apart on the ground, so that a fitted
        view frames the survey and 1:1 puts one reading in one screen pixel.
        Bounded because a survey a thousand kilometers across sampled every
@@ -224,9 +233,9 @@ static void shape_raster(gty_raster *r, const gty_vector *v)
 
     /* North up, origin at the top-left corner of the top-left pixel. */
     gty_gt_identity(&r->gt);
-    r->gt.a[0] = v->extent.xmin;
+    r->gt.a[0] = v->extent.xmin - (w > 0.0 || h > 0.0 ? 0.0 : 50.5 * cell);
     r->gt.a[1] = cell;
-    r->gt.a[3] = v->extent.ymax;
+    r->gt.a[3] = v->extent.ymax + (w > 0.0 || h > 0.0 ? 0.0 : 50.5 * cell);
     r->gt.a[5] = -cell;
 }
 
@@ -269,23 +278,10 @@ gty_raster *gty_vector_as_raster(gty_vector *v, const char *path,
                                char *err, int errsz)
 {
     gty_raster *r;
-    double     w, h;
 
     if (!v) return NULL;
     if (v->npts < 1 || v->nfeat < 1) {
         snprintf(err, (size_t)errsz, "%s: no readings in it", path);
-        gty_vector_free(v);
-        return NULL;
-    }
-    w = v->extent.xmax - v->extent.xmin;
-    h = v->extent.ymax - v->extent.ymin;
-    if (!(w > 0.0) && !(h > 0.0)) {
-        /* Every reading at one place.  It is a real file and a real mistake,
-           and a viewer cannot frame a point: fitting divides by the extent. */
-        snprintf(err, (size_t)errsz,
-                 "%s: every one of its %lld readings is at the same place, "
-                 "so there is nothing to frame",
-                 path, (long long)v->npts);
         gty_vector_free(v);
         return NULL;
     }

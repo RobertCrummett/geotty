@@ -515,6 +515,7 @@ static void test_esri_float(void)
 {
     uint8_t     a[W * H * NB * 4];
     gty_raster *r;
+    int         k;
 
     gty_test_group("flat: a .flt and its header");
     array(a, GTY_CELL_F32, 0, GTY_BSQ);
@@ -540,6 +541,28 @@ static void test_esri_float(void)
         check_gt(r, 995, 10, 2045, -10);
         gty_raster_close(r);
     }
+    /* The same header over integers, as NOAA gives its sea floor out. */
+    for (k = 0; k < 3; k++) {
+        static const gty_cell C[] = { GTY_CELL_I16, GTY_CELL_I32,
+                                      GTY_CELL_F32 };
+        static const char *const NAME[] = { "2_BYTE_INTEGER",
+                                            "4_BYTE_INTEGER", "4_BYTE_FLOAT" };
+        char h[256];
+
+        put_file("f.flt", a, array(a, C[k], 0, GTY_BSQ) / NB);
+        snprintf(h, sizeof h, "NCOLS 7\nNROWS 5\nXLLCORNER 1000\nYLLCORNER "
+                 "2000\nCELLSIZE 10\nNODATA_VALUE -32768\nBYTEORDER LSBFIRST\n"
+                 "NUMBERTYPE %s\nMIN_VALUE -10791\n", NAME[k]);
+        put_text("f.hdr", h);
+        r = opened("f.flt");
+        if (!r) continue;
+        CHECK(wrong(r, 1) == 0);
+        CHECK(strcmp(r->dtname, k == 0 ? "int16" : k == 1 ? "int32"
+                                                 : "float32") == 0);
+        check_gt(r, 1000, 10, 2050, -10);
+        gty_raster_close(r);
+    }
+
     put_text("f.hdr", "ncols 7\nnrows 5\nxllcenter 1000\nyllcenter 2000\n"
                       "cellsize 10\nbyteorder VMS_FFLOAT\n");
     refused("f.hdr", "VAX");

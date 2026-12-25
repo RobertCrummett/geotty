@@ -78,6 +78,15 @@ static void parse(const char *text, header *h)
             snprintf(h->layout, sizeof h->layout, "%.*s", (int)GTY_MIN(vn, 7), v);
         if (gty_flat_is(k, kn, "pixeltype"))
             snprintf(h->pixel, sizeof h->pixel, "%.*s", (int)GTY_MIN(vn, 15), v);
+        /* NOAA's own: 2_BYTE_INTEGER or 4_BYTE_FLOAT, on the ETOPO grids.
+           Its integers are signed, there being seas in them. */
+        if (gty_flat_is(k, kn, "numbertype") && vn > 7 &&
+            isdigit((unsigned char)*v)) {
+            h->has[NBITS] = 1;
+            h->v[NBITS] = 8.0 * (*v - '0');
+            h->pixel[0] = v[7] == 'F' ? 'F' : 'S';
+            h->pixel[1] = 0;
+        }
         p = eol + strspn(eol, "\r\n");
     }
 }

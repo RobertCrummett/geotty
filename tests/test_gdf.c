@@ -295,6 +295,66 @@ static void test_places(void)
     remove(PRJ);
 }
 
+/* Which columns say where, in two files as they were published: one whose
+   longer names are the wrong way round, and one that gives the helicopter
+   and the loop below it a position each. */
+static void test_whose_position(void)
+{
+    char        err[512];
+    gty_raster *r;
+
+    gty_test_group("gdf: whose position");
+    puts_to(DFN, "DEFN 1 ST=RECD,RT=;LAT_GDA94:F12.6:NAME=Easting\n"
+                 "DEFN 2 ST=RECD,RT=;LONG_GDA94:F12.6:NAME=Northing\n"
+                 "DEFN 3 ST=RECD,RT=;GRAV:F8.2\nDEFN 4 ST=RECD,RT=;END DEFN\n");
+    puts_to(DAT, "  -32.220000  146.090000   10.00\n"
+                 "  -32.210000  146.100000   11.00\n");
+    r = load(DAT, err);
+    CHECK(r != NULL);
+    if (r) {
+        CHECK_NEAR(gty_raster_vector(r)->x[0], 146.09, 1e-9);
+        CHECK_NEAR(gty_raster_vector(r)->y[0], -32.22, 1e-9);
+        CHECK(strcmp(r->crs, "EPSG:4283") == 0);
+        gty_raster_close(r);
+    } else printf("  said: %s\n", err);
+
+    puts_to(DFN, "DEFN 1 ST=RECD,RT=;base_easting:F10.1\n"
+                 "DEFN 2 ST=RECD,RT=;heli_northing:F12.1\n"
+                 "DEFN 3 ST=RECD,RT=;heli_easting:F10.1:UNIT=m,COMMENT="
+                 "Easting (GDA94, MGA Zone 55)\n"
+                 "DEFN 4 ST=RECD,RT=;loop_easting:F10.1\n"
+                 "DEFN 5 ST=RECD,RT=;loop_northing:F12.1\n"
+                 "DEFN 6 ST=RECD,RT=;END DEFN\n");
+    puts_to(DAT, "       1.0   6787473.8  237006.8  236999.5   6787474.4\n"
+                 "       1.0   6787473.3  237019.2  237011.7   6787474.0\n");
+    r = load(DAT, err);
+    CHECK(r != NULL);
+    if (r) {
+        CHECK_NEAR(gty_raster_vector(r)->x[0], 237006.8, 1e-6);
+        CHECK_NEAR(gty_raster_vector(r)->y[0], 6787473.8, 1e-6);
+        CHECK(strcmp(r->crs, "EPSG:28355") == 0);
+        gty_raster_close(r);
+    } else printf("  said: %s\n", err);
+
+    puts_to(DFN, "DEFN 1 ST=RECD,RT=;heli_longitude:F10.4\n"
+                 "DEFN 2 ST=RECD,RT=;heli_latitude:F10.4\n"
+                 "DEFN 3 ST=RECD,RT=;END DEFN\n");
+    puts_to(DAT, "  144.3000  -29.0138\n  144.3001  -29.0138\n");
+    r = load(DAT, err);
+    CHECK(r != NULL);
+    if (r) {
+        CHECK_NEAR(gty_raster_vector(r)->x[0], 144.3, 1e-9);
+        CHECK(gty_crs_is_geographic(r->crs));
+        gty_raster_close(r);
+    } else printf("  said: %s\n", err);
+    puts_to(DFN, "DEFN 1 ST=RECD,RT=;heli_easting:F10.1\n"
+                 "DEFN 2 ST=RECD,RT=;loop_northing:F12.1\n"
+                 "DEFN 3 ST=RECD,RT=;END DEFN\n");
+    refused(DAT, "no easting and northing", "heli_easting");
+    remove(DFN);
+    remove(DAT);
+}
+
 /* A survey opens on its first measurement, which here is the fifth channel,
    so `--band 1` is a request and not the default.  It used to be read as
    nothing having been asked. */
@@ -443,6 +503,7 @@ void gty_tests_gdf(void)
     test_types();
     test_disagreement();
     test_places();
+    test_whose_position();
     test_choices();
     test_damage();
     remove(DFN);

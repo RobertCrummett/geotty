@@ -249,40 +249,19 @@ static void read_prj(const char *path, gty_vector *v)
 {
     int64_t  len = 0;
     uint8_t *wkt = slurp_beside(path, ".prj", &len);
-    char    *at;
+    char    *q, *e;
 
     if (!wkt) return;
-    /* The EPSG code if the WKT carries one -- it is the last AUTHORITY in the
-       string, and it is what the projection layer can actually look up.  If
-       it does not, the name is still worth having: the readout says which
-       system the numbers are in even when it cannot transform them. */
-    at = strstr((char *)wkt, "AUTHORITY[\"EPSG\",\"");
-    while (at) {
-        char *next = strstr(at + 1, "AUTHORITY[\"EPSG\",\"");
-        if (!next) break;
-        at = next;
-    }
-    if (at) {
-        int code = atoi(at + 18);
-        if (code > 0) snprintf(v->crs, sizeof v->crs, "EPSG:%d", code);
-    }
-    if (!v->crs[0]) {
-        char *q = strchr((char *)wkt, '"');
-        if (q) {
-            char *e = strchr(q + 1, '"');
-            if (e && e - q - 1 < (int)sizeof v->crs)
-                snprintf(v->crs, sizeof v->crs, "%.*s",
-                         (int)(e - q - 1), q + 1);
-        }
-    }
-    /* And the parameters, which are what actually place a reading.  A .prj
-       written by ESRI routinely carries no AUTHORITY at all -- the name and
-       the numbers and nothing to look up -- so taking only the code meant a
-       survey whose system was fully described sat there described and
-       unplaceable.  The reader prefers the code itself when there is one,
-       so this is not a second answer competing with the first. */
-    if (gty_proj_from_wkt(&v->proj, (const char *)wkt) == 0)
-        v->has_proj = 1;
+    /* The code that hangs off the system itself, and not one of its parts or
+       of a vertical system beside it; else its name; and the parameters,
+       which are what place a reading, since a .prj written by ESRI has no
+       code at all. */
+    v->has_proj = gty_proj_from_wkt_horizontal(&v->proj, (const char *)wkt,
+                                               v->crs, (int)sizeof v->crs) == 0;
+    /* A kind of system it does not know still has a name worth showing. */
+    if (!v->crs[0] && (q = strchr((char *)wkt, '"')) != NULL &&
+        (e = strchr(q + 1, '"')) != NULL && e - q - 1 < (int)sizeof v->crs)
+        snprintf(v->crs, sizeof v->crs, "%.*s", (int)(e - q - 1), q + 1);
     free(wkt);
 }
 
@@ -489,24 +468,27 @@ gty_raster *gty_shp_open(const char *path, char *err, int errsz)
 
         if (said > size)
             snprintf(v->detail, sizeof v->detail,
-                     "shapefile, %lld point%s in %lld %s, %d field%s "
+                     "shapefile, %lld point%s in %lld %s%s, %d field%s "
                      "-- truncated, %lld of %lld bytes",
                      (long long)npts, npts == 1 ? "" : "s",
-                     (long long)v->nfeat, paths ? "lines" : "shapes",
+                     (long long)v->nfeat, paths ? "line" : "shape",
+                     v->nfeat == 1 ? "" : "s",
                      d.nf, d.nf == 1 ? "" : "s",
                      (long long)size, (long long)said);
         else if (d.truncated)
             snprintf(v->detail, sizeof v->detail,
-                     "shapefile, %lld point%s in %lld %s, %d field%s "
+                     "shapefile, %lld point%s in %lld %s%s, %d field%s "
                      "-- the .dbf table is short",
                      (long long)npts, npts == 1 ? "" : "s",
-                     (long long)v->nfeat, paths ? "lines" : "shapes",
+                     (long long)v->nfeat, paths ? "line" : "shape",
+                     v->nfeat == 1 ? "" : "s",
                      d.nf, d.nf == 1 ? "" : "s");
         else
             snprintf(v->detail, sizeof v->detail,
-                     "shapefile, %lld point%s in %lld %s, %d field%s",
+                     "shapefile, %lld point%s in %lld %s%s, %d field%s",
                      (long long)npts, npts == 1 ? "" : "s",
-                     (long long)v->nfeat, paths ? "lines" : "shapes",
+                     (long long)v->nfeat, paths ? "line" : "shape",
+                     v->nfeat == 1 ? "" : "s",
                      d.nf, d.nf == 1 ? "" : "s");
     }
 

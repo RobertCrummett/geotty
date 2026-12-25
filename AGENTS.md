@@ -238,11 +238,17 @@ Anything else is one converter and a pipe away: `:h shell`.
    changes nothing visible, by design, and `:info` does not count the
    blocks it could not use. The database is also the least fuzzed of the
    four, two distinct refusals against TIFF's 111.
-8. **The readers written on 24 December 2026 have met few files from the wild.**
-   They were checked against GDAL, GMT, numpy and Esri's and Facebook's own
-   libraries, and fuzzed; but no file from ENVI, ArcGIS, Surfer, Google Earth,
-   a GPS receiver or PostGIS, and no LAS 1.4, has been opened. A vector file
-   with a single point is refused as nothing to frame.
+8. **What the newest readers have still not met.** Some two hundred files
+   from agencies and other people's programs were opened on 24 December 2026
+   and compared with GDAL at a few cells or by extent and point count
+   (`docs/FORMATS.md`, under each format): NetCDF and HDF5 products, SRTM,
+   Surfer 6 to 10, Esri grids and shapefiles, LAS 1.0 to 1.4, KML, GPX,
+   GeoJSON, QGIS GeoPackages and ASEG-GDF2. Ten defects came of it, four of
+   them a wrong position or a wrong system. Not opened: anything NASA keeps
+   behind a login (ICESat-2, SMAP, MODIS), a `.flt` or GeoPackage written by
+   ArcGIS, a whole ENVI scene. An ICGEM grid is refused. Not fixed: `--goto`
+   can read the neighbor of the sample it names: at `--zoom 1`, the
+   one over and down.
 9. `tools\shot.ps1 -Post` loses some letters on the way into WezTerm --
    p, r, t, u and z at least -- so `:picture zoom` arrives as `:ice oom`.
    Found photographing search; not explained. A posted word has to be

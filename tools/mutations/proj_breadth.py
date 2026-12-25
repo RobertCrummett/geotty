@@ -78,4 +78,13 @@ MUTATIONS = [
      'rather than writing a fixture whose only purpose is to collide: the '
      'guard is cheap, correct by construction, and the collision is a '
      'matter of which numbers EPSG happened to assign.'),
+    ('the code of the degrees underneath taken for the grid built on them',
+     '(p->kind != GTY_PROJ_LATLON || !wkt_find(wkt, "PROJCS"))',
+     '1'),
+    ("the unit of heights taken for the grid's",
+     'while ((q = wkt_find(q, "UNIT")) != NULL && q < up)',
+     'while ((q = wkt_find(q, "UNIT")) != NULL)'),
+    ("the code of the heights taken for the system's",
+     'while ((q = wkt_find(q, "AUTHORITY")) != NULL && q < up) {',
+     'while ((q = wkt_find(q, "AUTHORITY")) != NULL) {'),
 ]
